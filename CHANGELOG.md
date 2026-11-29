@@ -2,7 +2,7 @@
 
 What changed in each version of Hitchcock Harness, newest first.
 
-## 0.4.0 (November 2026)
+## 0.4.0 (28 November 2026)
 
 New pages for the takes and the shots, a film that can be landscape, and a release that offers its texts as options. Every video is now a 480p draft first, with the 1080p the last paid step.
 
@@ -53,7 +53,7 @@ New pages for the takes and the shots, a film that can be landscape, and a relea
 - A start or end image counts as named in what was sent.
 - In sample mode, a sample film's Sound page and scene pages no longer report the film missing.
 
-## 0.3.0 (November 2026)
+## 0.3.0 (22 November 2026)
 
 The film rules move to Film Flow v3.3, and the app follows them.
 
@@ -101,7 +101,7 @@ The film rules move to Film Flow v3.3, and the app follows them.
 - A character's sheet shows its newest version.
 - Security: text you type counts for nothing as a button press in more places (card notes, chip labels, debrief answers, messages to helper agents); helper reports are cleaned of keys before the page shows them; a cut over 20 minutes, an odd track name or a library file that points elsewhere is refused.
 
-## 0.2.1 (November 2026)
+## 0.2.1 (20 November 2026)
 
 Security fixes.
 
@@ -113,7 +113,7 @@ Security fixes.
 - Blender no longer runs scripts stored inside a scene file, and the Python packages the setup installs are pinned to exact versions.
 - Next.js's usage statistics are turned off, and `.env.local` can be read only by your own account.
 
-## 0.2.0 (November 2026)
+## 0.2.0 (19 November 2026)
 
 ### New
 
