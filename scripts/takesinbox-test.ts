@@ -16,6 +16,9 @@ import { mockShotList } from '../src/fixtures/shotlist';
 import { leftSampleCut, leftSampleState } from '../src/fixtures/left';
 import { mockLanded } from '../src/fixtures/takesinbox';
 import { INBOX_SAMPLE } from '../src/fixtures/takesinbox-takes';
+import { aloneTimeline, barScale, fOf, inCutPlan, partAt, shotBefore, xOf } from '../src/components/takes/incut';
+import { endF, startF, totalF } from '../src/components/edit/model';
+import { mainTracks } from '../src/components/edit/shots';
 
 let n = 0;
 const check = (name: string, fn: () => void) => { fn(); n++; console.log(`PASS ${name}`); };
@@ -183,5 +186,98 @@ check('the sample: five takes came back, the pick-up newest; Use puts FIX-cork-S
   // the same Use on the cut after it changes nothing
   assert.equal(replaceOf(shotTimeline(r.after!, pv.by), pick, pv.by, takeNames(pv.takes, r.after), undefined, new Set()).after, undefined);
 });
+
+// ---- played in the cut: the cut as the Use would leave it, from the shot before on
+{
+  const { takes } = mockShots(INBOX_SAMPLE);
+  const state = leftSampleState(INBOX_SAMPLE)!;
+  const cut = leftSampleCut(INBOX_SAMPLE)!.current;
+  const sl = mockShotList(INBOX_SAMPLE);
+  const pv = pickupView({ takes, scenes: state.scenes, gens: sl.gens, checks: sl.checks, cut });
+  const tl = shotTimeline(cut, pv.by);
+  const names = takeNames(pv.takes, cut);
+  const order = state.scenes.map((s) => s.id);
+  const l: Looked = { ready: true, since: Date.UTC(2026, 10, 10, 12), seen: new Set(), keep: new Set(), old: new Set() };
+  const rows = inboxRows(pv.takes, l, {});
+  const take = (scene: string, name: string) => rows.find((r) => r.take.scene === scene && r.take.name === name)!.take;
+  const planOf = (t: TakeShots) => { const r = replaceOf(tl, t, pv.by, names, order, new Set()); return { r, p: inCutPlan(tl, t, r, inFilmOf(tl, t), pv.by) }; };
+  const V = (x: typeof tl) => mainTracks(x).v!.clips;
+  check('in the cut, one shot (FIX-cork-S2, longer than its place): the shot before, the take at the Use\'s in/out, the film on straight from its end', () => {
+    const before = JSON.stringify(tl);
+    const { r, p } = planOf(take('S2', 'FIX-cork-S2 · take 1'));
+    assert.ok(p, 'it has a place');
+    assert.equal(JSON.stringify(tl), before, 'the working cut is not changed: the Use is played on a copy');
+    assert.equal(p.tl, r.after, 'it plays exactly the cut the Use would make');
+    assert.deepEqual(p.pieces, [{ from: 928, to: 928 + 324 }]);
+    assert.deepEqual([p.before?.from, p.before?.to], [615, 928], 'the whole shot before');
+    assert.equal(p.start, 615);
+    const next = V(p.tl).find((c) => startF(c, 24) >= p.take.to)!;
+    assert.equal(startF(next, 24), p.take.to, 'the shot after starts where the take ends');
+    assert.equal(p.after, true);
+    assert.equal(p.end, totalF(p.tl), 'it plays on to the film\'s end');
+    assert.equal(p.end, totalF(tl) + r.delta);
+    // the other tracks: as the Use moves them, by the take's difference after it, untouched before it
+    const a2 = (x: typeof tl) => x.tracks.find((t) => t.id === 'A2')!.clips;
+    a2(tl).forEach((c, i) => { const d = startF(c, 24) >= p.take.to - r.delta ? r.delta : 0; assert.equal(startF(a2(p.tl)[i], 24), startF(c, 24) + d); });
+    const own = p.tl.tracks.find((t) => t.id === 'A1')!.clips.find((c) => c.src === take('S2', 'FIX-cork-S2 · take 1').src)!;
+    assert.deepEqual([startF(own, 24), endF(own, 24)], [928, 928 + 324], 'the take\'s own sound under the take');
+    assert.deepEqual([partAt(p, 615), partAt(p, 928), partAt(p, p.take.to)], ['before', 'take', 'after']);
+  });
+  check('in the cut, several shots and longer (S2 take A, 4.8 s longer): before the first, the pieces, on from the last', () => {
+    const { r, p } = planOf(take('S2', 'sample take A'));
+    assert.ok(p && r.delta > 0);
+    assert.equal(p.pieces.length, 5);
+    assert.deepEqual(p.take, { from: 615, to: 1216 });
+    assert.ok(p.before && p.before.to <= p.take.from, 'the shot before the first one');
+    const next = V(p.tl).find((c) => startF(c, 24) >= p.take.to)!;
+    assert.equal(startF(next, 24), p.take.to, 'the film on straight from where the longer take ends');
+  });
+  check('in the cut, the film\'s first shot: nothing before, it starts on the take', () => {
+    const { p } = planOf(take('S1', 'sample take A'));
+    assert.ok(p);
+    assert.equal(p.before, undefined);
+    assert.equal(p.start, 0);
+    assert.equal(p.start, p.take.from);
+    assert.equal(partAt(p, 0), 'take');
+  });
+  check('in the cut, the film\'s last shot: nothing after, it ends with the take', () => {
+    const last = V(tl)[V(tl).length - 1];
+    const t: TakeShots = { src: last.src!, scene: 'S3', name: 'grey 1', seconds: last.out - last.in, cuts: [], state: 'ready' };
+    const p = inCutPlan(tl, t, undefined, 'in', pv.by)!;
+    assert.ok(p, 'in the film already: plays in the cut as it is');
+    assert.equal(p.tl, tl);
+    assert.equal(p.after, false);
+    assert.equal(p.end, p.take.to);
+    assert.equal(p.take.to, endF(last, 24));
+    assert.equal(p.before?.to, startF(last, 24));
+    assert.equal(partAt(p, p.take.to), 'take', 'at the end and past it: never "the film after"');
+    assert.equal(partAt(p, p.take.to - 1), 'take');
+  });
+  check('no place in the cut: no plan, it plays alone (its picture and its own sound)', () => {
+    const t: TakeShots = { src: 'g/FIX-x-S99/takes/take1/x.mp4', scene: 'S99', name: 'take 1', seconds: 5, cuts: [], state: 'ready' };
+    const r = replaceOf(tl, t, pv.by, names, order, new Set());
+    assert.equal(r.after, undefined);
+    assert.equal(inCutPlan(tl, t, r, undefined, pv.by), undefined);
+    assert.equal(inCutPlan(undefined, t, undefined, undefined, pv.by), undefined, 'the cut not read yet: none either');
+    const a = aloneTimeline(t, 24, 1280, 720);
+    assert.deepEqual(a.tracks.map((x) => [x.id, x.clips[0].src, x.clips[0].out]), [['V1', t.src, 5], ['A1', t.src, 5]]);
+    assert.equal(totalF(a), 120);
+  });
+  check('the shot before keeps a place split in two together; the bar maps frames both ways', () => {
+    const fake = { ...tl, tracks: tl.tracks.map((x) => x.id === 'V1' ? { ...x, clips: [
+      { id: 'p1', src: 'assets/films/f/generations/S2/takes/take1/a.mp4', in: 0, out: 2, at: 0, scene: 'S2' },
+      { id: 'p2', src: 'assets/films/f/generations/S2/takes/take1/a.mp4', in: 2, out: 3, at: 2, scene: 'S2' },
+    ] } : x) };
+    assert.deepEqual([shotBefore(fake, 72, new Map())?.from, shotBefore(fake, 72, new Map())?.to], [48, 72], 'its shot not known: the last clip alone');
+    const by = new Map([[fake.tracks.find((x) => x.id === 'V1')!.clips[0].src!, { src: 'a', scene: 'S2', name: 'take 1', seconds: 3, cuts: [], state: 'ready' as const }]]);
+    assert.deepEqual([shotBefore(fake, 72, by)?.from, shotBefore(fake, 72, by)?.to], [0, 72], 'two pieces of one place: the whole shot');
+    const { p } = planOf(take('S2', 'FIX-cork-S2 · take 1'));
+    const s = barScale(p!);
+    assert.equal(xOf(s, p!.start), 0);
+    assert.equal(xOf(s, p!.end), 1);
+    for (const f of [p!.start, p!.take.from, p!.take.from + 100, p!.take.to, p!.end]) assert.ok(Math.abs(fOf(s, xOf(s, f)) - f) <= 1, `frame ${f}`);
+    assert.ok(xOf(s, p!.take.to) - xOf(s, p!.take.from) > 0.2, 'the take is never a sliver of the bar');
+  });
+}
 
 console.log(`\n${n} passed`);

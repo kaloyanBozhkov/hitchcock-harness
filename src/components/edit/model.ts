@@ -5,6 +5,7 @@
 // (a take dropped from the Takes view, a file from the Files list) are partners on whatever tracks they are.
 import type { Timeline, TimelineClip, TimelineTrack, TrackKind } from '@/server/types';
 import { followFilm, isLine, oneRow, rippleChange, splitText, type FilmChange } from './subs';
+import { takeChanged, twinOf } from './cleaned';
 
 export interface Edit { tl: Timeline; note: string }
 export interface ClipRef { trackId: string; clipId: string }
@@ -34,6 +35,12 @@ export function lockedWhy(tl: Timeline, refs: ClipRef[], from?: number): string 
     const p = partnerOf(tl, r);
     const mate = p ? findClip(tl, p) : undefined;
     if (mate?.track.locked) return `${mate.track.id} ${mate.track.name} is locked and holds the ${mate.track.kind === 'audio' ? 'sound' : 'picture'} linked to this clip: unlock it to change the two.`;
+    // a cleaned dialogue clip and its original are edited as one (cleaned.ts)
+    for (const x of [r, ...(p ? [p] : [])]) {
+      const tw = twinOf(tl, x);
+      const twin = tw ? findClip(tl, tw) : undefined;
+      if (twin?.track.locked) return `${twin.track.id} ${twin.track.name} is locked and holds the ${twin.track.cleanedFrom ? 'cleaned version' : 'original'} of this dialogue: unlock it to change the two.`;
+    }
   }
   if (from !== undefined) {
     const fps = tl.fps;
@@ -97,7 +104,8 @@ function linkedTracks(tl: Timeline): [string, string] | undefined {
 /** Gaps close only on the picture and its dialogue (the user, 13 Nov: "if it's effects, effects are on their
  *  own"). On every other track (inserts, effects, music, a second dialogue track) a clip is trimmed, moved and
  *  deleted by itself: nothing next to it follows. */
-export function ripples(tl: Timeline, r: ClipRef): boolean {
+export function ripples(tl: Timeline, r0: ClipRef): boolean {
+  const r = homeOf(tl, r0);
   const pair = linkedTracks(tl);
   if (!pair) return false;
   if (r.trackId === pair[0]) return true;
@@ -565,7 +573,25 @@ export function tidyOverlaps(tl0: Timeline): { tl: Timeline; moved: string[] } {
   return { tl, moved };
 }
 
-const withPartner = (tl: Timeline, r: ClipRef): ClipRef[] => {
+/** Where an edit of a clip starts from: a cleaned dialogue clip is edited through its original under it (cleaned.ts),
+ *  so a move, trim, split or speed change of either does the shot. Any other clip, itself. */
+export function homeOf(tl: Timeline, r: ClipRef): ClipRef {
+  if (!findClip(tl, r)?.track.cleanedFrom) return r;
+  return twinOf(tl, r) ?? r;
+}
+/** A clip with its partner (picture or sound), and the cleaned versions of either (cleaned.ts): what one edit moves. */
+const withPartner = (tl: Timeline, r0: ClipRef): ClipRef[] => {
+  const r = homeOf(tl, r0);
+  const p = partnerOf(tl, r);
+  const out = p ? [r, p] : [r];
+  for (const x of [...out]) {
+    const t = twinOf(tl, x);
+    if (t && !out.some((y) => y.trackId === t.trackId && y.clipId === t.clipId)) out.push(t);
+  }
+  return out;
+};
+/** A clip with its partner only (a change of file or fields that a cleaned version must not take, `patchClip`). */
+const withPartnerOnly = (tl: Timeline, r: ClipRef): ClipRef[] => {
   const p = partnerOf(tl, r);
   return p ? [r, p] : [r];
 };
@@ -581,7 +607,8 @@ function shiftFrom(t: TimelineTrack, from: number, d: number, fps: number, excep
 /** A ripple on the picture or its dialogue moves everything after it by the same amount: the other tracks
  *  (inserts, effects, music) and the markers too, as recipes/edit.md says (ASKS 16: "when you delete,
  *  everything kind of goes back"). Locked tracks stay. */
-function rippleRest(tl: Timeline, tl0: Timeline, r: ClipRef, from: number, d: number, change: FilmChange = rippleChange(from, d)) {
+function rippleRest(tl: Timeline, tl0: Timeline, r0: ClipRef, from: number, d: number, change: FilmChange = rippleChange(from, d)) {
+  const r = homeOf(tl0, r0);
   const pair = linkedTracks(tl0);
   if (!d || !pair || !pair.includes(r.trackId)) return;
   const touched = new Set(withPartner(tl0, r).map((x) => x.trackId));
@@ -625,8 +652,9 @@ function splitIn(t: TimelineTrack, f: number, fps: number, links: Map<string, st
 
 /** Move a clip (and its partner) by `d` frames along its track. Ripple off overwrites what it lands on;
  *  ripple on lifts it out, closes the gap and inserts it at the new place, pushing the rest along. */
-export function moveClip(tl0: Timeline, r: ClipRef, d: number, shuffle: boolean): Edit | undefined {
+export function moveClip(tl0: Timeline, r0: ClipRef, d: number, shuffle: boolean): Edit | undefined {
   if (!d) return undefined;
+  const r = homeOf(tl0, r0);
   const lock = lockedWhy(tl0, [r]);
   if (lock) return refuse(lock);
   const ripple = shuffle && ripples(tl0, r);
@@ -686,7 +714,8 @@ export function moveClip(tl0: Timeline, r: ClipRef, d: number, shuffle: boolean)
 
 /** Trim the head or the tail by `d` frames (positive = later). Ripple keeps the clip's place and moves
  *  what follows; without it the cut point moves and a gap opens or the neighbour bounds it. */
-export function trimClip(tl0: Timeline, r: ClipRef, edge: 'head' | 'tail', d: number, ripple0: boolean, frames?: ClipFrames): Edit | undefined {
+export function trimClip(tl0: Timeline, r0: ClipRef, edge: 'head' | 'tail', d: number, ripple0: boolean, frames?: ClipFrames): Edit | undefined {
+  const r = homeOf(tl0, r0);
   const ripple = ripple0 && ripples(tl0, r);
   const tl = clone(tl0);
   const fps = tl.fps;
@@ -797,7 +826,8 @@ const shotStop = (s: ShotFrames, edge: 'head' | 'tail') => (edge === 'head' ? `s
 /** The trim the clip can take: at least one frame left, the source's own length, the neighbours without ripple.
  *  A tail never goes past the end of its file; when the file's length is not known it does not grow at all
  *  (a captions file has no length: its clip may). A clip already past its file's end comes back to it. */
-export function clampTrim(tl: Timeline, r: ClipRef, edge: 'head' | 'tail', d: number, ripple0: boolean, frames?: ClipFrames, overNeighbours = false): number {
+export function clampTrim(tl: Timeline, r0: ClipRef, edge: 'head' | 'tail', d: number, ripple0: boolean, frames?: ClipFrames, overNeighbours = false): number {
+  const r = overNeighbours ? r0 : homeOf(tl, r0);
   // overNeighbours: a sound trimmed alone may grow over the clip next to it (it then goes on the track beside), and on
   // into the sound of its take's next shot
   const ripple = ripple0 && ripples(tl, r) && !overNeighbours;
@@ -852,7 +882,8 @@ export function clampTrim(tl: Timeline, r: ClipRef, edge: 'head' | 'tail', d: nu
 /** How far a trim goes of the `d` frames asked, and why it stops when it does, for the drag's tag: the shot's own
  *  first or last frame ("start of shot 3's frames"), the file's, the clip next to it when gaps stay open, one frame
  *  left. No `why` when it goes as far as asked. */
-export function trimLimit(tl: Timeline, r: ClipRef, edge: 'head' | 'tail', d: number, ripple0: boolean, frames?: ClipFrames): { d: number; why?: string } {
+export function trimLimit(tl: Timeline, r0: ClipRef, edge: 'head' | 'tail', d: number, ripple0: boolean, frames?: ClipFrames): { d: number; why?: string } {
+  const r = homeOf(tl, r0);
   const v = clampTrim(tl, r, edge, d, ripple0, frames) + 0;      // + 0: never −0
   const f = findClip(tl, r);
   if (v === d || !d || !f) return { d: v };
@@ -880,6 +911,13 @@ export function touching(tl: Timeline, left: ClipRef, right: ClipRef): boolean {
   return !!l && !!r && endF(l.clip, tl.fps) === startF(r.clip, tl.fps);
 }
 
+/** A join grabbed on a cleaned track moves the join of the originals under it (whose cleaned clips follow, cleaned.ts
+ *  keepCleaned); any other join, itself. */
+function rollHome(tl: Timeline, left: ClipRef, right: ClipRef): [ClipRef, ClipRef] {
+  const l = homeOf(tl, left), r = homeOf(tl, right);
+  return l !== left && r !== right && touching(tl, l, r) ? [l, r] : [left, right];
+}
+
 /** The joins that move together: the one grabbed, and the one between the linked picture or sound of both
  *  clips when both have it and those two touch too. Otherwise the grabbed track's join alone. */
 export function rollPairs(tl: Timeline, left: ClipRef, right: ClipRef): [ClipRef, ClipRef][] {
@@ -893,8 +931,9 @@ export function rollPairs(tl: Timeline, left: ClipRef, right: ClipRef): [ClipRef
  *  clip before it can read only to the end of its file ("end of the file"; not at all when the length is not
  *  known), the clip after it only back to the start of its file, and each keeps at least one frame. Speed
  *  counts: a sped-up clip uses its file faster. */
-export function clampRoll(tl: Timeline, left: ClipRef, right: ClipRef, d: number, srcSeconds: (src: string, c?: TimelineClip) => ClipFrames): { d: number; why?: string } {
+export function clampRoll(tl: Timeline, left0: ClipRef, right0: ClipRef, d: number, srcSeconds: (src: string, c?: TimelineClip) => ClipFrames): { d: number; why?: string } {
   const fps = tl.fps;
+  const [left, right] = rollHome(tl, left0, right0);
   if (!touching(tl, left, right)) return { d: 0 };
   let hi = Infinity, lo = -Infinity, hiWhy: string | undefined, loWhy: string | undefined;
   for (const [l, r] of rollPairs(tl, left, right)) {
@@ -924,7 +963,8 @@ export function clampRoll(tl: Timeline, left: ClipRef, right: ClipRef, d: number
 
 /** Move the join between `left` and `right` by `d` frames (positive = later): `left`'s out and `right`'s in
  *  and start move together, kept inside both files (`clampRoll`). Linked picture and sound move together. */
-export function rollEdit(tl0: Timeline, left: ClipRef, right: ClipRef, d0: number, srcSeconds: (src: string, c?: TimelineClip) => ClipFrames): Edit | undefined {
+export function rollEdit(tl0: Timeline, left0: ClipRef, right0: ClipRef, d0: number, srcSeconds: (src: string, c?: TimelineClip) => ClipFrames): Edit | undefined {
+  const [left, right] = rollHome(tl0, left0, right0);
   const { d } = clampRoll(tl0, left, right, d0, srcSeconds);
   if (!d) return undefined;
   const tl = clone(tl0);
@@ -1190,7 +1230,8 @@ export function relinkSound(tl0: Timeline, r: ClipRef, nameOf?: NameOf): Edit | 
 }
 
 /** Split the clip (and its partner) at timeline frame `f`. */
-export function splitClip(tl0: Timeline, r: ClipRef, f: number): Edit | undefined {
+export function splitClip(tl0: Timeline, r0: ClipRef, f: number): Edit | undefined {
+  const r = homeOf(tl0, r0);
   const tl = clone(tl0);
   const fps = tl.fps;
   const main = findClip(tl, r);
@@ -1218,21 +1259,34 @@ export function deleteClip(tl0: Timeline, r: ClipRef, ripple0: boolean): Edit | 
   if (!main) return undefined;
   const lock = lockedWhy(tl0, [r], ripple ? endF(main.clip, fps) : undefined);
   if (lock) return refuse(lock);
+  // a cleaned dialogue clip deleted by itself (cleaned.ts): the clean comes off there and the original plays again;
+  // the shot stays where it is
+  if (main.track.cleanedFrom) {
+    const tw = twinOf(tl0, r);
+    if (tw) {
+      main.track.clips = main.track.clips.filter((c) => c.id !== main.clip.id);
+      const o = findClip(tl, tw)!;
+      delete o.clip.muted;
+      return { tl, note: `took the cleaned dialogue off ${clipName(o.clip)} (${main.track.id} ${main.track.name}): the original plays there again` };
+    }
+  }
+  let cleaned = false;
   for (const ref of withPartner(tl0, r)) {
     const x = findClip(tl, ref);
     if (!x) continue;
     const s = startF(x.clip, fps), len = lenF(x.clip, fps);
     x.track.clips = x.track.clips.filter((c) => c.id !== x.clip.id);
+    if (x.track.cleanedFrom) cleaned = true;
     if (ripple) shiftFrom(x.track, s + len, -len, fps);
   }
   if (ripple) { const s = startF(main.clip, fps), len = lenF(main.clip, fps); rippleRest(tl, tl0, r, s + len, -len); }
-  return { tl, note: `deleted ${clipName(main.clip)}${ripple ? ', what follows moved back' : ''}` };
+  return { tl, note: `deleted ${clipName(main.clip)}${cleaned ? ' and its cleaned dialogue' : ''}${ripple ? ', what follows moved back' : ''}` };
 }
 
 /** Change fields of one clip; `linked` applies the same change to the partner (source, gain, fades). */
 export function patchClip(tl0: Timeline, r: ClipRef, patch: Partial<TimelineClip>, note: string, linked = false): Edit | undefined {
   const tl = clone(tl0);
-  const refs = linked ? withPartner(tl0, r) : [r];
+  const refs = linked ? withPartnerOnly(tl0, r) : [r];
   const lock = lockedWhy(tl0, linked ? [r] : []) ?? (findClip(tl0, r)?.track.locked ? lockedWhy(tl0, [r]) : undefined);
   if (lock) return refuse(lock);
   let any = false;
@@ -1260,7 +1314,17 @@ export function replaceTake(tl0: Timeline, r: ClipRef, src: string, take: { scen
   // a take shorter than the clip: the clip ends with the take (it gets shorter) rather than past it
   const outF = srcSeconds ? Math.min(inF + need, Math.floor(srcSeconds * fps + 1e-3)) : inF + need;
   const patch = { src, in: toS(inF, fps), out: toS(Math.max(inF + 1, outF), fps), takeRef: take, label };
-  return patchClip(tl0, r, patch, `replaced ${clipName(clip)} with ${label}`, true);
+  const e = patchClip(tl0, r, patch, `replaced ${clipName(clip)} with ${label}`, true);
+  if (!e) return e;
+  // the cleaned dialogue of the old take there comes off, and the new take's own sound plays, marked (cleaned.ts)
+  const snd = found.track.kind === 'audio' ? r : partnerOf(tl0, r);
+  const sc = snd ? findClip(e.tl, snd) : undefined;
+  if (snd && sc) {
+    const s0 = startF(sc.clip, fps);
+    const gone = takeChanged(e.tl, snd.trackId, s0, s0 + lenF(sc.clip, fps), [snd.clipId]);
+    if (gone) e.note += ', its cleaned dialogue taken off: take changed';
+  }
+  return e;
 }
 
 /** Retime a clip (and its partner): the clip keeps its place and length on the timeline and takes more or less
@@ -1291,7 +1355,9 @@ export function retimeClips(tl0: Timeline, refs: ClipRef[], speed: number, what?
   const tl = clone(tl0);
   const fps = tl.fps;
   // the clips and their partners, found before anything moves (a partner is matched by its place and source)
-  const groups = refs.map((r) => ({ r, ids: withPartner(tl0, r), at: (() => { const f = findClip(tl0, r); return f ? startF(f.clip, fps) : -1; })() }))
+  // a cleaned dialogue clip retimes through its original (cleaned.ts), once
+  const homes = refs.map((r) => homeOf(tl0, r)).filter((r, i, a) => a.findIndex((x) => x.trackId === r.trackId && x.clipId === r.clipId) === i);
+  const groups = homes.map((r) => ({ r, ids: withPartner(tl0, r), at: (() => { const f = findClip(tl0, r); return f ? startF(f.clip, fps) : -1; })() }))
     .filter((g) => g.at >= 0).sort((a, b) => a.at - b.at);
   // a lock refuses the whole change: a clip or its partner on a locked track, or a locked track with clips after a
   // clip that closes or opens space (14 Nov)
@@ -1400,8 +1466,12 @@ export function deleteTrack(tl0: Timeline, id: string): Edit | undefined {
   if (whyNotDeleteTrack(tl0, id)) return undefined;
   const tl = clone(tl0);
   const t = tl.tracks.find((x) => x.id === id)!;
+  // a cleaned track gone: the originals it stood over play again (cleaned.ts), or that dialogue would go silent
+  let back = 0;
+  if (t.cleanedFrom) for (const c of t.clips) { const tw = twinOf(tl0, { trackId: id, clipId: c.id }); const o = tw ? findClip(tl, tw) : undefined; if (o?.clip.muted) { delete o.clip.muted; back++; } }
   tl.tracks = tl.tracks.filter((x) => x.id !== id);
-  return { tl, note: t.clips.length ? `deleted track ${trackLabel(t)} (${clipCount(t.clips.length)})` : `deleted empty track ${trackLabel(t)}` };
+  const again = back ? `; the original dialogue under it plays again (${clipCount(back)})` : '';
+  return { tl, note: `${t.clips.length ? `deleted track ${trackLabel(t)} (${clipCount(t.clips.length)})` : `deleted empty track ${trackLabel(t)}`}${again}` };
 }
 
 /** The tracks "Delete empty tracks" would remove: no clips, not the main picture or dialogue, not locked. */
@@ -1435,6 +1505,11 @@ export function whyNotMoveTrack(tl: Timeline, id: string, dir: -1 | 1): string |
   const tracks = [...tl.tracks];
   [tracks[i], tracks[i + dir]] = [tracks[i + dir], tracks[i]];
   if ([...mainTrackIds({ ...tl, tracks })].join() !== before) return `the main ${kind} stays first`;
+  // a cleaned track stays right under the track it was cleaned from (cleaned.ts): no move puts another between them
+  const apart = (ts: TimelineTrack[]) => ts.filter((x, k) => { const oi = ts.findIndex((y) => y.id === x.cleanedFrom); return !!x.cleanedFrom && oi >= 0 && (oi > k || ts.slice(oi + 1, k).some((y) => y.cleanedFrom !== x.cleanedFrom)); }).map((x) => x.id);
+  const was = new Set(apart(tl.tracks));
+  const split = tl.tracks.find((x) => apart(tracks).includes(x.id) && !was.has(x.id));
+  if (split) return `${split.id} stays under ${split.cleanedFrom}, the track it was cleaned from`;
   return undefined;
 }
 

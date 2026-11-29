@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { claudeConfig, projectSlug } from './config';
 import { isUsageLimitText } from './limit';
+import { COUNT_LINE } from '@/components/edit/shotCount';
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
@@ -411,10 +412,13 @@ export function accountLinesFromPrompt(prompt: string): string[] {
   const m = /<harness-note>([\s\S]*?)<\/harness-note>/.exec(prompt);
   if (!m) return [];
   const out: string[] = [];
-  for (const line of m[1].replace(/&lt;/g, '<').split('\n')) {
+  const all = m[1].replace(/&lt;/g, '<').split('\n');
+  for (const line of all) {
     if (!ACCOUNT_LINE.test(line)) break;
     out.push(line.trim());
   }
+  // a take that landed with its count off its plan (process.ts tellNext): its line, wherever it stands in the note
+  for (const line of all) if (COUNT_LINE.test(line.trim()) && !out.includes(line.trim())) out.push(line.trim());
   return out;
 }
 

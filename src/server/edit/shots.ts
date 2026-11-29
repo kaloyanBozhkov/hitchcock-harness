@@ -8,7 +8,10 @@ import path from 'node:path';
 import type { FilmTarget } from '../actions/film';
 import { readShotTags, shotTagsFor } from '@/components/edit/shotCols';
 import { readVariedShots } from '@/components/edit/variedShots';
+import { countNote, shotCount, type ShotCount } from '@/components/edit/shotCount';
 import { FFMPEG, probe } from './probe';
+import { chooseCuts, CUT_METHOD, isShort, parseScores, softOf, type FrameScores, type TakePlan, type Tiny } from './cutChoose';
+import { readTakePlan } from './takePlan';
 
 export interface TakeShots {
   src: string;                  // "assets/films/<film>/…", the form the timeline's clips use
@@ -33,6 +36,9 @@ export interface TakeShots {
   /** The file's modification time (ms): when the take landed, so the Edit page can tell a take newer than the cut's
    *  (components/edit/openAt.ts newTakes). */
   made?: number;
+  /** Its cuts do not add up to its plan (cutChoose.ts, takePlan.ts): the shots found and planned, shown as one amber
+   *  mark. Absent when they do, when no plan is known, or when the take's cuts were corrected by hand (cuts.json). */
+  count?: ShotCount;
 }
 
 /** `<take folder>/variation.json`, written by Alma when she starts a variation of a take (recipes/edit.md). `from`:
@@ -57,7 +63,10 @@ export function readVariation(v: unknown): TakeVariation | undefined {
   return { from, note: str('note'), startedAt: str('startedAt'), ...(failed ? { failed } : {}), ...(copyOf ? { copyOf } : {}), ...(shots ? { shots } : {}) };
 }
 
-interface Kept { size: number; mtime: number; seconds?: number; cuts: number[] }
+/** A take as read: `v`, the reading's version (cutChoose.ts CUT_METHOD; absent: read by the earlier reading, the hard cuts
+ *  alone); `planned`, the shots its plan had when it was read. A take with fewer shots than its plan is read again once
+ *  when either is not the current one. */
+interface Kept { size: number; mtime: number; seconds?: number; cuts: number[]; v?: number; planned?: number }
 type Store = Record<string, Kept>;
 
 const ROOTS = ['generations', 'blocks', 'tests'];
@@ -65,7 +74,6 @@ const ROOTS = ['generations', 'blocks', 'tests'];
 const SCENE = /(?:^|[^A-Za-z0-9])(S\d+[A-Z]?)[a-z]?(?![A-Za-z0-9])/;
 /** The scene a take folder belongs to, from its path under the film: the folder's own name first, then the path. */
 export const sceneOfFolder = (rel: string[]): string | undefined => SCENE.exec(rel[rel.length - 1] ?? '')?.[1] ?? SCENE.exec(rel.join('/'))?.[1];
-const THRESHOLD = 0.25;         // found every cut and no false one in the fourteen takes tried (13 Nov)
 
 const g = globalThis as unknown as { __shots?: { busy: Map<string, Promise<void>>; stores: Map<string, Store>; failed: Set<string> } };
 const mem = (g.__shots ??= { busy: new Map(), stores: new Map(), failed: new Set() });
@@ -160,28 +168,65 @@ async function findTakes(film: FilmTarget): Promise<Found[]> {
   return out;
 }
 
-function detect(abs: string): Promise<number[] | undefined> {
+/** Every frame's scene score (the hard cuts are those over cutChoose.ts THRESHOLD, as in the earlier reading). */
+function scenes(abs: string): Promise<FrameScores | undefined> {
   return new Promise((resolve) => {
-    execFile(FFMPEG, ['-hide_banner', '-i', abs, '-vf', `select='gt(scene,${THRESHOLD})',showinfo`, '-an', '-f', 'null', '-'],
-      { signal: AbortSignal.timeout(120000), maxBuffer: 8 << 20 }, (err, _out, stderr) => {
+    execFile(FFMPEG, ['-hide_banner', '-nostats', '-i', abs, '-vf', "select='gte(scene,0)',metadata=print:file=-", '-an', '-f', 'null', '-'],
+      { signal: AbortSignal.timeout(120000), maxBuffer: 32 << 20 }, (err, out) => {
         if (err) return resolve(undefined);
-        const cuts = [...String(stderr).matchAll(/pts_time:([0-9.]+)/g)].map((m) => Math.round(Number(m[1]) * 1e6) / 1e6).filter((t) => t > 0.2);
-        resolve(cuts);
+        const sc = parseScores(String(out));
+        resolve(sc.t.length ? sc : undefined);
       });
   });
 }
 
+/** Every frame shrunk to 32 × 56 grey pixels, for the soft cuts (read only when a take has fewer shots than planned). */
+const TINY = { w: 32, h: 56 };
+function tinyFrames(abs: string): Promise<Tiny | undefined> {
+  return new Promise((resolve) => {
+    execFile(FFMPEG, ['-v', 'error', '-i', abs, '-vf', `scale=${TINY.w}:${TINY.h}:flags=area,format=gray`, '-an', '-f', 'rawvideo', '-'],
+      { signal: AbortSignal.timeout(120000), maxBuffer: 256 << 20, encoding: 'buffer' }, (err, out) => {
+        if (err || !out.length) return resolve(undefined);
+        resolve({ ...TINY, data: new Uint8Array(out.buffer, out.byteOffset, out.length) });
+      });
+  });
+}
+
+/** A take's cuts: the hard ones and, when its plan wants more shots, the soft ones that fit (cutChoose.ts). */
+export async function readTakeCuts(abs: string, plan: TakePlan | undefined, seconds: number | undefined): Promise<number[] | undefined> {
+  const sc = await scenes(abs);
+  if (!sc) return undefined;
+  const tiny = isShort(sc, plan, seconds) ? await tinyFrames(abs) : undefined;
+  return chooseCuts({ scores: sc, soft: tiny ? softOf(tiny, sc.t) : undefined, plan, seconds }).cuts;
+}
+
+interface Todo { abs: string; rel: string; size: number; mtime: number; plan?: TakePlan; hand: boolean; scene: string; name: string; seconds?: number; fresh: boolean }
+
+/** A take that landed this long ago or less, read for the first time, is told to Alma when its count is off. */
+const TELL_WITHIN_MS = 24 * 3600_000;
+
+/** Alma is told, with her next message, of a take that landed with a count off its plan; the thread shows the line. */
+async function tellAlma(film: FilmTarget, t: Todo, count: ShotCount): Promise<void> {
+  const { line, note } = countNote(`${t.scene} · ${t.name}`, path.relative(film.dir, t.abs), count);
+  const { getAlma } = await import('../claude/process');
+  getAlma(film.slug).tellNext(line, note);
+}
+
 /** One take at a time: a film with thirty takes must not start thirty ffmpegs. */
-function queue(film: FilmTarget, todo: { abs: string; rel: string; size: number; mtime: number }[], done: () => void): void {
+function queue(film: FilmTarget, todo: Todo[], done: () => void): void {
   if (mem.busy.has(film.slug) || !todo.length) return;
   const run = (async () => {
     const store = await readStore(film);
     for (const t of todo) {
-      const [cuts, pr] = await Promise.all([detect(t.abs), probe(t.abs)]);
+      const pr = t.seconds === undefined ? await probe(t.abs) : undefined;
+      const end = t.seconds ?? pr?.duration;
+      const cuts = await readTakeCuts(t.abs, t.hand ? undefined : t.plan, end);
       if (!cuts) { mem.failed.add(`${film.slug}:${t.rel}:${t.mtime}`); continue; }
-      const end = pr?.duration;
-      store[t.rel] = { size: t.size, mtime: t.mtime, seconds: end, cuts: end ? cuts.filter((c) => c < end - 0.2) : cuts };
+      store[t.rel] = { size: t.size, mtime: t.mtime, seconds: end, cuts: end ? cuts.filter((c) => c < end - 0.2) : cuts, v: CUT_METHOD, ...(t.plan ? { planned: t.plan.shots } : {}) };
       await writeStore(film, store).catch(() => undefined);
+      // a take that just landed with its count off its plan: Alma is told (not a hand-corrected one, not one read again)
+      const count = t.hand ? undefined : shotCount(store[t.rel].cuts, t.plan);
+      if (count && t.fresh && Date.now() - t.mtime < TELL_WITHIN_MS) await tellAlma(film, t, count).catch(() => undefined);
     }
   })().finally(() => { mem.busy.delete(film.slug); done(); });
   mem.busy.set(film.slug, run);
@@ -196,13 +241,19 @@ export function readCuts(v: unknown, seconds?: number): number[] | undefined {
   const ok = list.filter((x): x is number => typeof x === 'number' && Number.isFinite(x) && x > 0.2 && (seconds === undefined || x < seconds - 0.2));
   return [...new Set(ok.map((x) => Math.round(x * 1e6) / 1e6))].sort((x, y) => x - y);
 }
-const cutsOf = async (abs: string, kept: Kept): Promise<number[]> =>
-  readCuts(await fs.readFile(path.join(path.dirname(abs), 'cuts.json'), 'utf8').then((x) => JSON.parse(x) as unknown).catch(() => undefined), kept.seconds) ?? kept.cuts;
+/** The take's hand-corrected cuts (cuts.json), undefined without them. */
+const handCuts = async (abs: string, seconds?: number): Promise<number[] | undefined> =>
+  readCuts(await fs.readFile(path.join(path.dirname(abs), 'cuts.json'), 'utf8').then((x) => JSON.parse(x) as unknown).catch(() => undefined), seconds);
+const cutsOf = async (abs: string, kept: Kept): Promise<number[]> => (await handCuts(abs, kept.seconds)) ?? kept.cuts;
+
+/** Read again with the soft cuts (once): a take with fewer shots than its plan, read before them or for another plan. */
+export const readAgain = (kept: Kept, plan: TakePlan | undefined): boolean =>
+  !!plan && kept.cuts.length + 1 < plan.shots && (kept.v !== CUT_METHOD || kept.planned !== plan.shots);
 
 /** The film's takes with their shots; takes not read yet are queued and come back as "waiting". */
 export async function filmShots(film: FilmTarget, onDone: () => void = () => undefined): Promise<{ takes: TakeShots[]; waiting: number }> {
   const [found, store] = await Promise.all([findTakes(film), readStore(film)]);
-  const todo: { abs: string; rel: string; size: number; mtime: number }[] = [];
+  const todo: Todo[] = [];
   const takes: TakeShots[] = [];
   for (const t of found) {
     const v = t.variation ? { variation: t.variation } : {};
@@ -213,15 +264,23 @@ export async function filmShots(film: FilmTarget, onDone: () => void = () => und
     const mtime = Math.floor(st.mtimeMs);
     const kept = store[t.rel];
     const base = { src: film.show(t.abs), scene: t.scene, name: t.name, group: t.group, ...v, made: mtime };
-    if (kept && kept.size === st.size && kept.mtime === mtime) {
-      const cuts = await cutsOf(t.abs, kept);
+    const same = !!kept && kept.size === st.size && kept.mtime === mtime;
+    // its cuts corrected by hand win: never read again, never marked
+    const hand = await handCuts(t.abs, same ? kept!.seconds : undefined);
+    const plan = hand ? undefined : await readTakePlan(film.dir, t.abs).catch(() => undefined);
+    const item = { abs: t.abs, rel: t.rel, size: st.size, mtime, plan, hand: !!hand, scene: t.scene, name: t.name };
+    if (same) {
+      const cuts = hand ?? kept!.cuts;
       const tg = await tagsOf(film, t.abs, t.tags, cuts);
-      takes.push({ ...base, seconds: kept.seconds, cuts, ...(tg ?? {}), state: 'ready' });
+      const count = hand ? undefined : shotCount(cuts, plan);
+      takes.push({ ...base, seconds: kept!.seconds, cuts, ...(tg ?? {}), ...(count ? { count } : {}), state: 'ready' });
+      // read before the soft cuts, and fewer shots than planned: read again once, its shots shown meanwhile
+      if (!hand && readAgain(kept!, plan) && !mem.failed.has(`${film.slug}:${t.rel}:${mtime}`)) todo.push({ ...item, seconds: kept!.seconds, fresh: false });
       continue;
     }
     if (mem.failed.has(`${film.slug}:${t.rel}:${mtime}`)) { takes.push({ ...base, state: 'failed' }); continue; }
     takes.push({ ...base, state: 'waiting' });
-    todo.push({ abs: t.abs, rel: t.rel, size: st.size, mtime });
+    todo.push({ ...item, fresh: true });
   }
   queue(film, todo, onDone);
   takes.sort((a, b) => a.scene.localeCompare(b.scene, undefined, { numeric: true }) || a.name.localeCompare(b.name, undefined, { numeric: true }));

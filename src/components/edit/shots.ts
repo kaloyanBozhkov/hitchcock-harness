@@ -4,7 +4,9 @@
 import type { Timeline, TimelineClip, TimelineTrack } from '@/server/types';
 import { deleteClips, endF, lenF, refuse, speedOf, startF, toF, type ClipFrames, type Edit } from './model';
 import { followFilm, isLine, rippleChange } from './subs';
+import { TAKE_CHANGED, takeChanged } from './cleaned';
 import { parseShotId } from './shotCols';
+import type { ShotCount } from './shotCount';
 
 export interface TakeShots {
   src: string; scene: string; name: string; group?: string;
@@ -20,6 +22,8 @@ export interface TakeShots {
   variation?: { from: string; note: string; startedAt: string; failed?: string; copyOf?: string; shots?: string[] };
   /** When the take's file landed (its modification time, ms): what tells a take newer than the one in the cut. */
   made?: number;
+  /** Its cuts do not add up to its plan: the shots found and planned (server/edit/shots.ts, shotCount.ts). */
+  count?: ShotCount;
 }
 /** A shot of a take. `n`: the scene's shot it is, the number the page shows and its column in the Takes view (a pick-up
  *  that redoes shot 5 has one shot, `n` 5); `i`: its place in the take, 1, 2, 3 …; `tag`: its own id when its take's
@@ -390,6 +394,9 @@ export function putShot(tl0: Timeline, scene: string, n: number, take: TakeShots
     });
   }
   v.clips = v.clips.filter((c) => !gone.has(c.id));
+  // the cleaned dialogue of the old take there was made from its sound: it comes off, and the new take's own sound plays,
+  // marked on the cleaned track until Alma cleans it (cleaned.ts, the user)
+  const uncleaned = a && oldLen && !a.locked && !tl.tracks.some((t) => t.cleanedFrom === a.id && t.locked) ? takeChanged(tl, a.id, at, at + oldLen) : 0;
   const d = newLen - oldLen;
   // a locked track is never changed (14 Nov): not the picture or its sound, nor one whose clips after the shot would
   // be left behind while the rest moves by the difference
@@ -411,11 +418,11 @@ export function putShot(tl0: Timeline, scene: string, n: number, take: TakeShots
     ...(into ? { shot: to, layout: into.layout } : {}) };
   v.clips.push(clip);
   v.clips.sort((x, y) => x.at - y.at);
-  if (a) { a.clips.push({ ...clip, id: `${clipId}a` }); a.clips.sort((x, y) => x.at - y.at); }
+  if (a) { a.clips.push({ ...clip, id: `${clipId}a`, ...(uncleaned ? { notCleaned: TAKE_CHANGED } : {}) }); a.clips.sort((x, y) => x.at - y.at); }
   const wasName = was?.takeRef?.take;
   const diff = d ? `, ${Math.abs(d)} f ${d > 0 ? 'longer' : 'shorter'}` : '';
   const moved = to !== n ? `${scene} shot ${to}: ${takeName} shot ${name}` : `${scene} shot ${name}: ${takeName}`;
-  return { tl, clipId, at, frames: newLen, note: `${moved}${wasName && wasName !== takeName ? ` in place of ${wasName}` : slot.length ? (slot.some((c) => c.plan) ? ' in place of its boards' : '') : ' added'}${diff}` };
+  return { tl, clipId, at, frames: newLen, note: `${moved}${wasName && wasName !== takeName ? ` in place of ${wasName}` : slot.length ? (slot.some((c) => c.plan) ? ' in place of its boards' : '') : ' added'}${diff}${uncleaned ? ', its cleaned dialogue taken off: take changed' : ''}` };
 }
 
 // ---- several shots of other takes selected at once (ASKS 52, 14 Nov 2026: "select multiple takes to taste check the

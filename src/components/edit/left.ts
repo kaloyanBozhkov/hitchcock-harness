@@ -11,6 +11,7 @@
 import type { FeedCard, PictureMade, Timeline, TimelineClip } from '@/server/types';
 import type { CutGap, RenderPart } from './sameCut';
 import { PENDING_STATE } from './history';
+import { dialogueTrackIds } from './cleaned';
 import { isRemovedAnswer } from '@/components/lib/remove';
 import { isPostedRaw } from '@/components/release/places';
 import { EARLY_NAME, EARLY_SHORT, type EarlyDo, type EarlyId, type EarlyStep } from './early';
@@ -182,17 +183,15 @@ export function stepsSince(h: LeftHistory | undefined, ref: { cut: string; state
   return Math.abs(h.at - i);
 }
 
-/** The dialogue tracks as the render counts them (render-options.ts dialogueTracks): the main sound track and the ones
- *  named after it with a number. Music: a sound track named for music. Everything else on a sound track: effects. */
+/** The dialogue tracks as the render counts them (render-options.ts dialogueTracks): the main sound track, the ones
+ *  named after it with a number and their cleaned tracks (a cleaned dialogue is not an effect). Music: a sound track named for music. Everything else on a sound track: effects. */
 export function soundCounts(tl: Pick<Timeline, 'tracks'>): { music: number; effects: number; first?: { trackId: string; clipId: string; at: number } } {
   const audio = tl.tracks.filter((t) => t.kind === 'audio');
-  const main = audio.find((t) => t.id === 'A1') ?? audio[0];
-  const esc = main ? main.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
-  const beside = new RegExp(`^${esc} \\d+$`);
+  const dialogue = dialogueTrackIds(tl);
   let music = 0, effects = 0;
   let first: { trackId: string; clipId: string; at: number } | undefined;
   for (const t of audio) {
-    if (main && (t.id === main.id || beside.test(t.name))) continue;
+    if (dialogue.has(t.id)) continue;
     if (/music|score|song/i.test(t.name)) music += t.clips.length; else effects += t.clips.length;
     for (const c of t.clips) if (!first || c.at < first.at) first = { trackId: t.id, clipId: c.id, at: c.at };
   }

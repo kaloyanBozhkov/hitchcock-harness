@@ -397,7 +397,7 @@ async function stepIn(s: CutStore, input: StepInput): Promise<WorkingAnswer & { 
     fps: input.fps ?? before.fps, width: input.width ?? before.width, height: input.height ?? before.height,
     tracks: input.tracks, markers: input.markers ?? before.markers,
   };
-  const { timeline, problems } = await validateTimeline(raw, s.film, { files: s.files, base: before });
+  const { timeline, problems } = await validateTimeline(raw, s.film, { files: s.files, base: before, drop: !!input.drop });
   if (!timeline) throw new CutError(`not kept: ${problems.length} problem${problems.length === 1 ? '' : 's'}`, 422, problems);
   const content = contentOf(timeline);
   const state = contentHash(content);

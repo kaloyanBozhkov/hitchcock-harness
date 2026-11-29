@@ -20,6 +20,7 @@ import { trimStop } from './trimStop';
 import { addGainPoint, maxDissolveF, moveGainPoint, pointRange, pointsDb, setDissolve, setFade } from './controls';
 import { asFades, fadeDb, fmtLevel } from './fades';
 import { isLine, oneRow } from './subs';
+import { notCleanedMarks, twinOf } from './cleaned';
 import { retypeLine } from './subsEdit';
 import { LineField } from './Subtitles';
 import { flagPlaces, markerName } from './bookmarks';
@@ -190,6 +191,7 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
   const total = Math.max(totalF(tl), fps * 10);
   const scroller = useRef<HTMLDivElement>(null);
   useDrawCount('Tracks');
+  const uncleanMarks = useMemo(() => notCleanedMarks(tl), [tl]);
   const content = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [zoom, setZoom] = useState<number>();
@@ -324,6 +326,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     s.add(sel.clipId);
     const p = partnerOf(tl, sel);
     if (p) s.add(p.clipId);
+    // a cleaned dialogue clip and its original select together (cleaned.ts)
+    for (const x of [sel, ...(p ? [p] : [])]) { const tw = twinOf(tl, x); if (tw) { s.add(tw.clipId); const tp = partnerOf(tl, tw); if (tp) s.add(tp.clipId); } }
     for (const r of withPartners(tl, group ?? [])) s.add(r.clipId);
     return s;
   }, [tl, sel, group]);
@@ -923,7 +927,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     const p = partnerOf(tl, ref);
     // Option on a trim handle (DaVinci's): that edge alone, its linked picture or sound left where it is
     const alone = part !== 'body' && e.altKey && !e.metaKey && !e.ctrlKey;
-    const ids = new Set([c.id, ...(p && !alone ? [p.clipId] : [])]);
+    // with the cleaned version of either (cleaned.ts), so it moves and trims with the shot as it is dragged
+    const ids = new Set([c.id, ...(p && !alone ? [p.clipId] : []), ...(!alone ? withPartners(tl, [ref]).map((x) => x.clipId) : [])]);
     if (part === 'body') begin({ kind: 'move', ref, ids, x0: e.clientX, y0: e.clientY, d: 0, moved: false, shuffle }, e);
     else begin({ kind: part, ref, ids, x0: e.clientX, d: 0, moved: false, alone }, e);
   };
@@ -1036,6 +1041,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
 
           {tl.tracks.map((t) => {
             const h = rowH(t, tl);
+            // a cleaned track (cleaned.ts): where another take went in after the clean, the place is marked until Alma cleans it
+            const unclean = t.cleanedFrom ? uncleanMarks.filter((m) => m.trackId === t.id) : [];
             // the joins of this track that can be moved: two touching clips, both wide enough for trim handles
             const sorted = [...t.clips].sort((a, b) => startF(a, fps) - startF(b, fps));
             const joins = readOnly || t.locked || tool !== 'select' ? [] : sorted.flatMap((a, i) => {
@@ -1058,6 +1065,13 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                       <span data-lane-note={t.id} className="sticky left-[156px] flex items-center whitespace-nowrap rounded-[5px] bg-white/[0.035] px-2 text-[12px] text-mute duration-200 animate-in fade-in-0">{laneNote[t.id]}</span>
                     </div>
                   )}
+                  {unclean.map((m) => (
+                    <div key={`nc-${m.clipId}`} data-not-cleaned={m.clipId} title={`Not cleaned: ${m.why}. Another take went in here after the clean; its own sound plays, unmuted, until Alma cleans it.`}
+                      className="pointer-events-none absolute top-[3px] box-border flex items-center overflow-hidden rounded-[5px] border border-dashed border-warn/60 bg-[repeating-linear-gradient(135deg,transparent_0_5px,rgba(251,191,36,0.07)_5px_10px)] px-1.5 text-[11px] text-warn transition-[left,width] duration-200 ease-out animate-in fade-in-0"
+                      style={{ left: m.from * z, width: Math.max(MIN_CLIP, (m.to - m.from) * z), height: h - 7 }}>
+                      {(m.to - m.from) * z >= 80 && <span className="truncate">not cleaned: {m.why}</span>}
+                    </div>
+                  ))}
                   {t.clips.map((c) => {
                     const s = startF(c, fps), len = lenF(c, fps);
                     const { dx, dw } = offsetOf(c);
@@ -1115,7 +1129,7 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                         onDoubleClick={line && !readOnly && !t.locked ? () => setEditing({ trackId: t.id, clipId: c.id }) : undefined}
                         onContextMenu={(e) => { if (onMenu) { e.preventDefault(); e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY, frame: frameAtClient(e.clientX), trackId: t.id, clipId: (nearClip(t, e.clientX, 6, 3) ?? c).id }); } }}
                         className={cn('absolute top-[3px] box-border overflow-hidden border text-[11.5px]', w >= 12 ? 'rounded-[5px]' : 'rounded-[2px]', t.locked || readOnly ? 'cursor-default' : cursor,
-                          still && 'transition-[left,width,border-color,box-shadow] duration-200 ease-out',
+                          still && 'transition-[left,width,border-color,box-shadow,opacity] duration-200 ease-out',
                           c.plan === 'shot' ? 'border-dashed bg-[#131316]' : t.kind === 'video' ? 'bg-raised' : line ? 'bg-[#26262b]' : 'bg-panel', w < 6 && 'z-[2]', isTry ? 'z-[3] border-dashed border-warn shadow-[0_0_0_1px_#FBBF24]' : isSel ? 'border-ink shadow-[inset_0_0_0_1px_#FAFAFA]' : 'border-edge-strong hover:border-sub',
                           (c.muted || t.muted || sup) && 'opacity-45', 'group/clip', ((isMove(drag) && drag.ids.has(c.id)) || (drag?.kind === 'roll' && (drag.lefts.has(c.id) || drag.rights.has(c.id)))) && 'z-[4] opacity-90')}
                         data-clip={`${t.id}:${c.id}`} data-clip-src={c.src} data-seedance={mark?.marked ? 'marked' : undefined}
@@ -1456,7 +1470,7 @@ function TrackHead({ t, tl, onEdit, disabled, solo, onSolo, pasteHere, onPasteTo
         </button>
       ) : <span className="w-[20px] flex-none font-mono text-[11px] font-medium text-ink">{t.id}</span>}
       {renaming ? <RenameField name={t.name} id={t.id} onDone={(name) => onRenamed?.(t.id, name)} />
-        : <span title={t.name} className={cn('min-w-0 flex-1 truncate text-[12px]', t.muted ? 'text-mute' : 'text-ink-3')}>{t.name}</span>}
+        : <span title={t.cleanedFrom ? `${t.name}: cleaned from ${t.cleanedFrom}. Where a clip of it plays, the original under it on ${t.cleanedFrom} is muted; mute one and unmute the other to compare` : t.name} className={cn('min-w-0 flex-1 truncate text-[12px]', t.muted ? 'text-mute' : 'text-ink-3')}>{t.cleanedFrom && <span aria-hidden="true" className="mr-0.5 text-mute">↳</span>}{t.name}</span>}
       {btn('muted', 'M', 'muted', 'Mute')}
       {onSolo && t.kind === 'audio' ? (
         // heard alone while the page is open; a solo saved in the cut (an older version's) is cleared by the same button

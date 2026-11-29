@@ -12,6 +12,7 @@
 //     place. A swap is never refused for them (the user's choice, 19 Nov: "Way 2 with safe swaps marked");
 //   - the step that puts a layout in the film (`chooseLayout`).
 import type { Timeline, TimelineClip } from '@/server/types';
+import { keepCleaned } from './cleaned';
 import { buildScene, type Pace, type PlanScene, type PrevizLine, type TakeIn } from './planned';
 
 /** One shot of a previz take as its json says it: its id, its start and end in the scene, and its framing where the
@@ -305,7 +306,9 @@ export function chooseLayout(tl0: Timeline, scene: string, l: Layout, put: { tak
   v.clips = [...v.clips, ...pic].sort((x, y) => x.at - y.at);
   a.clips = [...a.clips, ...snd].sort((x, y) => x.at - y.at);
   const src = `previz take ${l.key}${l.storyboard ? `, boards ${l.storyboard}` : ''}`;
-  return { tl, words: `${scene}: Layout ${l.n} in the film (${src}), ${what}${was && was.n !== l.n ? `, in place of Layout ${was.n}` : ''}` };
+  // the cleaned dialogue of the clips that went goes with them (cleaned.ts)
+  const kept = keepCleaned(tl0, tl);
+  return { tl: kept.tl, words: `${scene}: Layout ${l.n} in the film (${src}), ${what}${was && was.n !== l.n ? `, in place of Layout ${was.n}` : ''}${kept.said.length ? `; ${kept.said.join('; ')}` : ''}` };
 }
 
 /** "Layout 2 · previz take 9 · boards v6 · 1 take": a layout in a few words. */

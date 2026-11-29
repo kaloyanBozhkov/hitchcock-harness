@@ -96,8 +96,8 @@ export const INTROS: Record<IntroKey, Intro> = {
   },
   newtakes: {
     name: 'new takes',
-    text: 'Fresh from the oven: every take that came back since you last looked. Each one plays beside what the cut has in its place, so you judge it in context, not in a vacuum. Use it, keep it for later or throw it out; one key each.',
-    phone: 'Fresh from the oven: every take that came back since you last looked. Each one plays beside what the cut has in its place. Use it, keep it for later or throw it out.',
+    text: 'Fresh from the oven: every take that came back since you last looked. Each one plays right in the cut, from the shot before it on, so you judge it in context, not in a vacuum. Use it, keep it for later or throw it out; one key each.',
+    phone: 'Fresh from the oven: every take that came back since you last looked. Each one plays in the cut, from the shot before it. Use it, keep it for later or throw it out.',
   },
   edit: {
     name: 'the edit',

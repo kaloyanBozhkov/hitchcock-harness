@@ -3,6 +3,10 @@
 // subtitles (the subtitles track left out, as "More renders" does), the smaller file for posting, and the subtitle
 // file written from the Subtitles track's lines (subs.ts linesToSrt) beside the renders. Never writes over a file.
 // The 480p preview is a companion too, but it is not made by naming: the Release page shows it "not made" with "Make it"; one already on disk is shown as before.
+// The sharing set (masters.ts): "Render master" makes the copy without subtitles with the master,
+// both at −14 LUFS: naming such a master takes that file as the final's `clean`, nothing is rendered again, and the
+// companions still to make (the 480p preview, a smaller final's copy) carry the same loudness. A master made before is
+// named exactly as it always was.
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { FilmTarget } from '../actions/film';
@@ -38,14 +42,14 @@ export async function subtitleLines(film: FilmTarget, t: Timeline): Promise<Time
 const captionIds = (t: Timeline): string[] => t.tracks.filter((x) => x.kind === 'captions' && !x.muted && x.clips.length).map((x) => x.id);
 
 /** What a master is made of, from its render's file and its version. */
-async function factsOf(film: FilmTarget, f: { options?: RenderOptions; picture?: RenderFile['picture']; seconds?: number; bytes?: number; small?: RenderFile['small'] }, t: Timeline): Promise<MasterFacts> {
+async function factsOf(film: FilmTarget, f: { options?: RenderOptions; picture?: RenderFile['picture']; seconds?: number; bytes?: number; small?: RenderFile['small']; loudness?: RenderFile['loudness'] }, t: Timeline): Promise<MasterFacts> {
   const left = new Set(f.options?.leaveOut?.tracks ?? []);
   const caps = captionIds(t);
   const audio = t.tracks.filter((x) => x.kind === 'audio' && !x.muted && x.clips.length);
   return {
     picture: f.picture, lines: (await subtitleLines(film, t)).length, subtitlesLeft: caps.length > 0 && caps.every((id) => left.has(id)),
     sound: audio.map((x) => x.name), soundLeft: audio.filter((x) => left.has(x.id)).map((x) => x.name),
-    lufs: f.options?.loudness?.lufs, seconds: f.seconds ?? timelineLength(t), width: t.width, height: t.height, bytes: f.bytes,
+    lufs: f.options?.loudness?.lufs ?? f.loudness?.target, seconds: f.seconds ?? timelineLength(t), width: t.width, height: t.height, bytes: f.bytes,
     ...(f.small ? { fromBytes: f.small.fromBytes } : {}),
   };
 }
@@ -55,7 +59,9 @@ async function factsOf(film: FilmTarget, f: { options?: RenderOptions; picture?:
  *  master from the record when the app did not make it. Each with its four rows; the newest master of each version
  *  says when it is out of date. */
 export async function listMasters(film: FilmTarget, current: Timeline | undefined, outside?: FilmMaster): Promise<MasterOption[]> {
-  const files = (await renderFiles(film)).filter((f) => f.kind === 'master' && !f.earlier && /\.mp4$/i.test(f.path) && !/\.picture\.mp4$/i.test(f.path)
+  const all = await renderFiles(film);
+  // a master's copy without subtitles is not on offer itself: it goes out as that master's `clean`
+  const files = all.filter((f) => f.kind === 'master' && !f.earlier && !f.main && /\.mp4$/i.test(f.path) && !/\.picture\.mp4$/i.test(f.path)
     && (!f.tag || f.path === `${variantBase(f.version, 'master', f.tag)}.mp4`));
   const versions = new Map<string, Timeline | undefined>();
   const tl = async (v: string) => { if (!versions.has(v)) versions.set(v, await readVersion(film, v).catch(() => undefined)); return versions.get(v); };
@@ -68,8 +74,9 @@ export async function listMasters(film: FilmTarget, current: Timeline | undefine
     if (!t) continue;
     const words = fileWords(f, t.width, t.height);
     const stale = !f.tag ? await masterStaleness(film, f.version).then((a) => (a.state === 'stale' && a.path === f.path ? a.reason : undefined), () => undefined) : undefined;
+    const clean = !f.tag ? all.find((x) => x.main === f.path)?.path : undefined;
     out.push({ path: f.path, version: f.version, title: `Master of ${f.version}${words.extra ? ` · ${words.extra}` : ''}`, at: f.at, bytes: f.bytes, ...(f.small ? { fromBytes: f.small.fromBytes } : {}), seconds: f.seconds,
-      rows: masterRows(await factsOf(film, f, t), cutNow), ...(stale ? { stale } : {}), current: isNow(t), still: f.path });
+      rows: masterRows(await factsOf(film, f, t), cutNow), ...(stale ? { stale } : {}), current: isNow(t), still: f.path, ...(clean ? { clean } : {}), ...(f.loudness ? { lufs: f.loudness.target, truePeak: f.loudness.ceiling } : {}) });
   }
   if (outside && !out.some((m) => m.path === outside.path)) {
     const t = outside.version ? await tl(outside.version) : undefined;
@@ -83,20 +90,30 @@ export async function listMasters(film: FilmTarget, current: Timeline | undefine
   return out.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
 }
 
-/** The final for a master the user named, with where its companions will be. A string: why it cannot be the final. */
+/** The final for a master the user named, with where its companions will be. A string: why it cannot be the final.
+ *  A master whose sound was brought to a loudness without an option asking for it (the sharing set, or a smaller file
+ *  of one: `master.lufs`) gives that loudness to the companions still to render, so that they sound as the final does. */
 export async function buildFinal(film: FilmTarget, master: MasterOption, options: RenderOptions | undefined, now: Date): Promise<ReleaseFinal | string> {
   if (master.stale) return `The master of ${master.version} is out of date: ${master.stale}. Render it again in the Renders tab first.`;
   const t = await readVersion(film, master.version).catch(() => undefined);
   if (!t) return `Cut ${master.version} cannot be read.`;
+  const loud = options?.loudness ?? (master.lufs !== undefined ? { lufs: master.lufs, truePeak: master.truePeak ?? -1 } : undefined);
   // the companions follow the final's options: a smaller final (ASKS 56) has a smaller copy without subtitles too;
   // the 480p phone copy is small already and takes the rest of them (the smaller file is of the master only)
-  const phoneOwn: RenderOptions = { ...(options?.loudness ? { loudness: options.loudness } : {}), ...(options?.leaveOut ? { leaveOut: options.leaveOut } : {}) };
-  const own: RenderOptions = { ...phoneOwn, ...(options?.small ? { small: true as const } : {}) };
+  const phoneOwn: RenderOptions = { ...(loud ? { loudness: loud } : {}), ...(options?.leaveOut ? { leaveOut: options.leaveOut } : {}) };
+  // the master's own copies (clean, post) take that loudness only when made from a render with options (a smaller
+  // final): from the plain master of the sharing set they are made from a file that has it already
+  const ownLoud = options?.loudness ?? (options ? loud : undefined);
+  const own: RenderOptions = { ...(ownLoud ? { loudness: ownLoud } : {}), ...(options?.leaveOut ? { leaveOut: options.leaveOut } : {}), ...(options?.small ? { small: true as const } : {}) };
   const hasOwn = Object.keys(phoneOwn).length > 0;
   const lines = await subtitleLines(film, t);
   const caps = captionIds(t).filter((id) => !(own.leaveOut?.tracks ?? []).includes(id));
   const companions: ReleaseFinal['companions'] = {};
-  if (lines.length && caps.length) {
+  if (master.clean && !options) {
+    // the sharing set: the copy without subtitles was made with the master, in the same run; nothing to render
+    companions.clean = { path: master.clean };
+    if (lines.length && caps.length) companions.srt = { path: `${RENDERS_DIR}/${master.version}.srt` };
+  } else if (lines.length && caps.length) {
     const clean: RenderOptions = { ...own, leaveOut: { ...(own.leaveOut ?? {}), tracks: [...(own.leaveOut?.tracks ?? []), ...caps] } };
     companions.clean = { path: `${variantBase(master.version, 'master', optionsTag(clean))}.mp4`, options: clean as Record<string, unknown> };
     companions.srt = { path: `${RENDERS_DIR}/${master.version}.srt` };
@@ -124,8 +141,9 @@ export async function queueCompanions(film: FilmTarget, final: ReleaseFinal): Pr
   const v = final.version;
   const { clean, srt, post } = final.companions;
   // the smaller file first: it is the one that goes out (a final named before 14 Nov has none, and nothing is asked)
-  if (post && post.path !== final.path) await queueRender(film.slug, v, 'master', { options: post.options as RenderOptions }).catch(() => undefined);
-  if (clean && clean.path !== final.path) await queueRender(film.slug, v, 'master', { options: clean.options as RenderOptions }).catch(() => undefined);
+  // (a companion without options is a file made already: the master's copy without subtitles of the sharing set)
+  if (post && post.path !== final.path && post.options) await queueRender(film.slug, v, 'master', { options: post.options as RenderOptions }).catch(() => undefined);
+  if (clean && clean.path !== final.path && clean.options) await queueRender(film.slug, v, 'master', { options: clean.options as RenderOptions }).catch(() => undefined);
   if (srt) await writeSrt(film, v, srt.path).catch(() => undefined);
 }
 

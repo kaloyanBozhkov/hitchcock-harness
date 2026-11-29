@@ -4,13 +4,15 @@
 // version file once for its length and what renders.master recorded. No ffmpeg. The 480p of each version is left out
 // of the list (there was one per change until 14 Nov, hundreds on a long edit): the page has the one of the version it
 // shows, and the others are only counted, with their size (renderProxies, from the same reading of the folder).
+// (the sharing set, masters.ts) a master's copy without subtitles (v<n>-master.no-subtitles.mp4) is listed
+// right after it, as a file of the same render (`main` names the master), with what the record says of each.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { FilmTarget } from '../actions/film';
-import type { PictureMade, RenderKind, RenderState, Timeline } from '../types';
+import type { PictureMade, RenderKind, RenderLoudness, RenderOutput, RenderState, Timeline } from '../types';
 import type { RenderFile } from '@/components/edit/renderList';
 import { variantBase } from './render';
-import { mastersOf, masterNo } from '@/components/edit/masters';
+import { masterCleanNo, masterCleanRel, mastersOf, masterNo } from '@/components/edit/masters';
 import { RENDERS_DIR, timelineLength, versionFile } from './timeline';
 
 /** The plain 480p files on disk, one per version that has one: counted on the Renders tab, never listed. */
@@ -23,7 +25,7 @@ const MANIFEST = /^(v\d+)-(proxy|master)-([a-z].*)\.json$/;
 
 /** A version's length and what its file recorded of each of its masters (the newest and the earlier ones, by path),
  *  read once per version file change. */
-interface MasterFacts { at: string; seconds?: number; picture?: PictureMade }
+interface MasterFacts { at: string; seconds?: number; picture?: PictureMade; outputs?: RenderOutput[]; loudness?: RenderLoudness }
 const versions = ((globalThis as unknown as { __cutRenderVersions2?: Map<string, { mtime: number; seconds?: number; masters?: Record<string, MasterFacts> }> }).__cutRenderVersions2 ??= new Map());
 async function versionFacts(film: FilmTarget, v: string): Promise<{ seconds?: number; masters?: Record<string, MasterFacts> }> {
   const file = versionFile(film, v);
@@ -33,7 +35,7 @@ async function versionFacts(film: FilmTarget, v: string): Promise<{ seconds?: nu
     if (hit && hit.mtime === mtime) return hit;
     const t = JSON.parse(await fs.readFile(file, 'utf8')) as Timeline;
     const masters: Record<string, MasterFacts> = {};
-    for (const r of [...(t.renders?.earlierMasters ?? []), ...(t.renders?.master ? [t.renders.master] : [])]) if (r?.path) masters[r.path] = { at: r.at, seconds: r.seconds, picture: r.picture };
+    for (const r of [...(t.renders?.earlierMasters ?? []), ...(t.renders?.master ? [t.renders.master] : [])]) if (r?.path) masters[r.path] = { at: r.at, seconds: r.seconds, picture: r.picture, outputs: r.outputs, loudness: r.loudness };
     const facts = { mtime, seconds: Array.isArray(t.tracks) ? Math.round(timelineLength(t) * 1000) / 1000 : undefined, masters };
     versions.set(file, facts);
     return facts;
@@ -87,8 +89,28 @@ async function listing(film: FilmTarget): Promise<Kept> {
       if (!s) continue;
       const facts = await versionFacts(film, v);
       const rec = facts.masters?.[rel];
+      // of the sharing set: what the record says it is (with subtitles or not, its loudness); one made before: as ever
+      const own = rec?.outputs?.find((o) => o.path === rel);
       out.push({ path: rel, version: v, kind: 'master', bytes: s.bytes, at: rec?.at ?? s.at, took: rec?.seconds, seconds: facts.seconds, index: 0, picture: rec?.picture,
-        n: mn.n, ...(mn.n < all[all.length - 1].n ? { earlier: true } : {}) });
+        n: mn.n, ...(mn.n < all[all.length - 1].n ? { earlier: true } : {}),
+...(own ? { what: own.what, subtitles: own.subtitles ?? false }: have.has(path.basename(masterCleanRel(v, mn.n))) ? { subtitles: true }: {}),...(rec?.loudness ? { loudness: rec.loudness }: {}) });
+      continue;
+    }
+    const cn = masterCleanNo(name);
+    if (cn) {
+      // a master's copy without subtitles: listed with its master (the same number), never on its own
+      const v = cn.version;
+      const all = mastersOf(names, v);
+      const main = all.find((x) => x.n === cn.n);
+      if (!main) continue;
+      const rel = masterCleanRel(v, cn.n);
+      const s = await stat(rel);
+      if (!s) continue;
+      const facts = await versionFacts(film, v);
+      const rec = facts.masters?.[main.path];
+      const own = rec?.outputs?.find((o) => o.path === rel);
+      out.push({ path: rel, version: v, kind: 'master', bytes: s.bytes, at: rec?.at ?? s.at, took: rec?.seconds, seconds: facts.seconds, index: 1, picture: rec?.picture,
+        n: cn.n, ...(cn.n < all[all.length - 1].n ? { earlier: true } : {}), main: main.path, subtitles: false, ...(own ? { what: own.what } : {}), ...(rec?.loudness ? { loudness: rec.loudness } : {}) });
       continue;
     }
     const m = MANIFEST.exec(name);

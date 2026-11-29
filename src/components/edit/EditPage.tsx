@@ -48,6 +48,7 @@ import { RendersButton } from './Renders';
 import { ProxyPill } from './ProxyPill';
 import { MasterButton, RendersTab } from './RendersTab';
 import { gapsOf, leftInputOf, masterStaleOf } from './leftInput';
+import { isMasterSet } from './masters';
 import { HistoryPanel } from './HistoryPanel';
 import { VersionsMenu } from './VersionsMenu';
 import { RenderPlayer } from './RenderPlayer';
@@ -61,6 +62,7 @@ import {
   addMarker, clipName, deleteClip, deleteTrack, deleteEmptyTracks, emptyTracks, moveTrack, renameTrack, whyNotDeleteTrack, whyNotMoveTrack, deleteClips, groupDelta, moveClips, withPartners, canMoveToTrack, moveToTrack, optionWindow, swapSound, endF, findClip, lenF, partnerOf, patchClip, pictureAt, replaceTake, sameEdit, setLinked, speedOf, splitClip, startF, tidyOverlaps, toF, totalF, trimClip,
   carryPlan, carrySound, relinkSound, takeRefusal, lockedWhy, pasteClips, type ClipRef, type Copied, type Edit,
 } from './model';
+import { keepCleaned, pairPlaying, playHere, twinOf } from './cleaned';
 import { dissolvePlan, maxDissolveF, pressWords, removeGainPoint, saveStatus, setDissolve, setFlip, setSoundDissolve, smoothChange, soundJoin, stepTitle, stepUndoLine, tidyDissolves, withPresses, type Presses } from './controls';
 import { isLine, isSrtClip } from './subs';
 import { addBookmark, deleteMarker, markerName, moveMarker, nextMarker, renameMarker, unnamed } from './bookmarks';
@@ -84,7 +86,8 @@ import { useEditRefSource } from './refSource';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { freshCount, hasOpenAt, intoOf, newTakes, readOpenAt, resolveOpenAt, withoutOpenAt, type NewTake, type OpenAt, type Opened } from './openAt';
 import { isNewTake, notNew, useBeginSeen, useSeenTakes } from './seenTakes';
-import { countWords, cutSrcs } from '@/components/takes/inbox';
+import { countWords, cutSrcs, inboxRows } from '@/components/takes/inbox';
+import { shotBefore } from '@/components/takes/incut';
 import { useDecided } from '@/components/takes/useDecided';
 import { otherKey, pickupView, type Placed } from './pickupRows';
 import type { ShotList } from '@/server/films/read/shotlist';
@@ -441,6 +444,9 @@ export function EditPage() {
   const masterRec = cut.refRenders?.master;
   const cutRef = cut.ref;
   const masterStale = useMemo(() => masterStaleOf(masterNow, masterDone, masterRec, cutRef), [masterNow, masterDone, masterRec, cutRef]);
+  // the master there was made before the sharing set: no copy without subtitles, the sound as mixed.
+  // Not out of date (it lists and can be the final as ever); "Render master again" makes the set beside it
+  const masterOld = !!masterDone?.path && masterDone.version === cutRef && !isMasterSet(masterDone) && !(masterRec?.path === masterDone.path && isMasterSet(masterRec));
   useEffect(() => { checkStarts.current = check?.shots.map((s) => s.from) ?? []; }, [check]);
   // What's next (14 Nov, ASKS 47): read from what the page has, plus the route's ticks, record, masters and release
   // file (read once and on the film watcher's change; set only when it changed, so no draw is added)
@@ -519,7 +525,7 @@ export function EditPage() {
   // not apply it over the user's later moves); applied when what it needs has loaded (the takes and the options come
   // after the cut), or after 6 s with what was not found said in the toolbar's line. Nothing is saved or played.
   const openQ = hasOpenAt(params) ? params.toString() : '';
-  const [opening, setOpening] = useState<{ o: OpenAt; t0: number }>();
+  const [opening, setOpening] = useState<{ o: OpenAt; t0: number; before?: boolean }>();
   const [openTick, setOpenTick] = useState(0);
   useEffect(() => {
     if (!openQ) return;
@@ -542,6 +548,17 @@ export function EditPage() {
     if (r.kind === 'take') { setHearing(undefined); setSel(undefined); setBoxFolded(false); setLowerTab('takes'); setPicks((cur) => [...cur.filter((p) => !r.picks.some((q) => samePlace(p, q))), ...r.picks]); }
     if (r.kind === 'clip' || r.kind === 'sound') { setSel(r.ref); setExtra(undefined); }
     if (r.kind !== 'none' || r.frame !== undefined) setFrameRaw(Math.max(0, r.kind === 'none' ? r.frame! : r.frame));
+    // a new take stepped to (the New takes stepper): the playhead on the whole shot before it, in the cut with
+    // it in place, ready to play it in the cut; its scene stays open in the Takes view while that shot plays
+    if (r.kind === 'take' && opening.before && tl) {
+      const all = [...picks.filter((p) => !r.picks.some((q) => samePlace(p, q))), ...r.picks];
+      const tried = withPicks(tl, all, shots.by, names, 'try');
+      const f0 = tried ? shotBefore(tried.tl, r.span[0], shots.by)?.from ?? r.span[0] : r.span[0];
+      setFrameRaw(f0);
+      setPin({ scene: r.picks[0].scene, from: f0, to: r.span[1] });
+      const src = r.picks[0].src;
+      setTimeout(() => document.querySelector<HTMLElement>(`[data-take-row="${CSS.escape(src)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 320);
+    }
     /* eslint-enable react-hooks/set-state-in-effect */
     if (r.kind === 'clip' || r.kind === 'sound' || r.kind === 'take') {
       // the place eases into view (the film strip's scene zoom, Tracks focus), with some film either side
@@ -557,17 +574,19 @@ export function EditPage() {
         if (b.top < a.top + 28 || b.bottom > a.bottom) sc.scrollTo({ top: sc.scrollTop + (b.top - a.top) - Math.max(28, (a.height - b.height) / 2), behavior: 'smooth' });
       }, 260);
     }
-    if (r.kind !== 'frame' && r.say) say(r.say, { ms: 9000 });
+    if (r.kind !== 'frame' && r.say) say(opening.before && r.kind === 'take' ? r.say.replace('Press play to see it;', 'Press play to see it in the cut, from the shot before;') : r.say, { ms: 9000 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a place waits and when what it needs changes
   }, [opening, openTick, tl, cut.mode, shots.by, shots.takes, names, sceneIds, options, layouts]);
   // the takes not looked at yet (seenTakes.ts, the server's list, the same on every device): the "new" tag in the Takes
   // view, the dot on their scene in the strip; and those newer than the one a shot of the cut uses (openAt.ts newTakes):
   // the clip's quiet "1 new take" mark puts the newest in place as a shot selected, as the Takes view's click does
   const seenT = useSeenTakes(film);
-  const { looked, add: addSeen } = seenT;
+  const { looked, add: addSeen, flush: flushSeen } = seenT;
   useBeginSeen(seenT, tl, shots);
   // a take played or a shot of it selected is a take looked at
-  useEffect(() => { if (picks.length) addSeen(picks.map((p) => p.src)); }, [picks, addSeen]);
+  // (while the cut plays with them it is looked at here at once and told to the server once it stops)
+  useEffect(() => { if (picks.length) addSeen(picks.map((p) => p.src), rate !== 0); }, [picks, rate, addSeen]);
+  useEffect(() => { if (rate === 0) flushSeen(); }, [rate, flushSeen]);
   useEffect(() => { if (watching) addSeen([watching.src]); }, [watching, addSeen]);
   const isNew = useCallback((t: TakeShots) => isNewTake(t, looked), [looked]);
   // the takes that came back and wait to be looked at: "5 new takes" beside the Takes tab, to the New takes page
@@ -575,6 +594,29 @@ export function EditPage() {
   const inboxCut = useMemo(() => cutSrcs(savedCut), [savedCut]);
   const inboxWords = shots.loaded && takesDecidedReady && savedCut ? countWords(shots.takes, looked, takesDecided, inboxCut) : '';
   const newScenes = useMemo(() => new Set(shots.takes.filter(isNew).map((t) => t.scene)), [shots.takes, isNew]);
+  // stepping through the new takes here, from one to the other in the timeline view: the New takes page's list (inbox.ts inboxRows, the same looked-at
+  // and decided state); a take stepped to stays listed while the page is open, so "2 of 5" holds still
+  const [newHold, setNewHold] = useState<Set<string>>(() => new Set());
+  const [newAt, setNewAt] = useState<string>();
+  const newRows = useMemo(() => (shots.loaded && takesDecidedReady && savedCut && looked.ready ? inboxRows(shots.takes, looked, takesDecided, { inCut: inboxCut, hold: newHold }) : []), [shots.loaded, takesDecidedReady, savedCut, looked, shots.takes, takesDecided, inboxCut, newHold]);
+  const newIdx = newRows.findIndex((r) => r.take.src === newAt);
+  /** Next: the next take after this one not looked at yet (else the one after); previous: the one before. The take is
+   *  put in its place as shots selected (the link's way, openAt.ts), the playhead on the shot before it. */
+  const stepNew = (d: 1 | -1) => {
+    if (!newRows.length) return;
+    let k: number;
+    if (d > 0) { const from = newIdx + 1; const j = newRows.findIndex((r, i) => i >= from && r.isNew); k = j >= 0 ? j : Math.min(newRows.length - 1, from); }
+    else k = newIdx < 0 ? newRows.length - 1 : Math.max(0, newIdx - 1);
+    const t = newRows[k].take;
+    if (t.src === newAt) return;
+    setRate(0); setWatching(undefined);
+    if (newAt) setPicks((cur) => cur.filter((p) => p.src !== newAt));
+    setNewHold((h) => new Set([...h, t.src]));
+    setNewAt(t.src);
+    setOpening({ o: { take: t.src }, t0: Date.now(), before: true });
+  };
+  const stepNewRef = useRef(stepNew);
+  useEffect(() => { stepNewRef.current = stepNew; });
   const fresh = useMemo(() => (tl && !viewing ? newTakes(tl, shots.by, shots.takes, looked.seen, notNew(looked)) : undefined), [tl, viewing, shots.by, shots.takes, looked]);
   const tryNew = useCallback((x: NewTake) => {
     if (!tl) return;
@@ -616,8 +658,12 @@ export function EditPage() {
     const count = (x: Timeline) => x.tracks.reduce((k, t) => k + t.clips.length, 0);
     // the first change after the shots were found also saves the clips split at them
     const split = tl && count(tl) !== count(cut.current) ? ' · clips cut at their shots' : '';
+    // a cleaned dialogue clip follows its original whatever the edit did to it (cleaned.ts): moved, trimmed, rolled,
+    // sped up, or gone with its shot
+    const kept = keepCleaned(tl, e.tl);
+    const clean = kept.said.length ? ` · ${kept.said.join(', ')}` : '';
     // two sounds left overlapping on a track (an unlinked sound kept long) go side by side on a track of their own
-    const tidy = tidyOverlaps(e.tl);
+    const tidy = tidyOverlaps(kept.tl);
     const side = tidy.moved.length ? ` · overlapping sound moved to ${tidy.moved.join(', ')}` : '';
     // every dissolve kept valid whatever the edit did to its join (13 Nov): shortened to fit, or dropped with its join
     const dz = tidyDissolves(tidy.tl, noteNameOf);
@@ -635,7 +681,7 @@ export function EditPage() {
     const pw = o?.presses ? '' : pressWords(cut.current, pressOn?.p);
     const pressed = pw ? ` · ${pw}` : '';
     setPress(undefined);
-    return cut.commit({ tracks: dz.tl.tracks, markers: dz.tl.markers, base: e.tl.version }, `${e.note}${split}${side}${fit}${pressed}`,
+    return cut.commit({ tracks: dz.tl.tracks, markers: dz.tl.markers, base: e.tl.version }, `${e.note}${clean}${split}${side}${fit}${pressed}`,
       dz.said.length ? () => say(`${cap(dz.said.join('; '))}, so the cut stays valid.`) : undefined);
   }, [cut, viewing, tl, noteNameOf, pressOn, say]);
 
@@ -860,6 +906,18 @@ export function EditPage() {
   useEffect(() => { setMarkerSel((i) => (i !== undefined && i < nMarkers ? i : undefined)); }, [nMarkers]);
   // a delete refused (a lock) keeps the selection, and the status line says why
   const deleteSel = () => { if (tl && sel) { const e = group.length > 1 ? deleteClips(tl, group, ripple) : deleteClip(tl, sel, ripple); void apply(e); if (e) setSel(undefined); } };
+  // D (DaVinci's enable/disable clip): the selected clips muted, or unmuted when all of them are; one step. Part of a clip:
+  // split it at the two edges first (⌘B), then D on the piece (the cleaned dialogue)
+  const muteSel = () => {
+    if (!tl || !sel || readOnly) return;
+    const refs = (group.length > 1 ? group : [sel]).filter((r) => { const x = findClip(tl, r); return x && x.track.kind !== 'captions'; });
+    if (!refs.length) return;
+    const allMuted = refs.every((r) => findClip(tl, r)?.clip.muted);
+    let x: Timeline | undefined;
+    for (const r of refs) { const e = patchClip(x ?? tl, r, { muted: allMuted ? undefined : true }, ''); if (!e) { void apply(undefined); return; } x = e.tl; }
+    const one = refs.length === 1 ? findClip(tl, refs[0])?.clip : undefined;
+    if (x) void apply({ tl: x, note: `${allMuted ? 'unmuted' : 'muted'} ${one ? clipName(one) : `${refs.length} clips`}` });
+  };
   /** The reason the edit just asked for was refused (a lock), on the status line; for the paths that do not go on to `apply`. */
   const sayRefused = () => { const w = takeRefusal(); if (w) say(w); };
   // ---- subtitle lines (14 Nov): retype the selected line in the field over its block; an .srt clip split into lines
@@ -1122,8 +1180,10 @@ export function EditPage() {
       if (k === 'o') { setInOut('tail'); return; }
       if (k === 'b') { setTool((t) => (t === 'blade' ? 'select' : 'blade')); return; }
       if (k === 'a' || k === 'v') { setTool('select'); return; }
+      if (e.shiftKey && (k === 'n' || k === 'p')) { e.preventDefault(); stepNewRef.current(k === 'n' ? 1 : -1); return; }
       if (k === 'n') { setSnap((s) => !s); return; }
-      // ripple has no button: the key says what it now does, or a trim that stops at its neighbour seems broken
+      if (k === 'd' && !e.repeat) { e.preventDefault(); muteSel(); return; }
+      // ripple has no button: the key says what it now does, or a trim that stops at its neighbour seems broken 
       if (k === 'r') { setRipple(!ripple); say(ripple ? 'Ripple off (R): a trim stops at the clip next to it, and gaps stay open.' : 'Ripple on (R): a trim moves the clips after it along.'); return; }
       // an effect with options is selected: up and down play the next one in the film, Enter uses it
       if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && selOptions && stepOption(e.key === 'ArrowDown' ? 1 : -1)) { e.preventDefault(); return; }
@@ -1434,7 +1494,7 @@ export function EditPage() {
       case 'subs': showClip(subsCounts(tl).first); return;
       case 'subs-ask': askSubtitles(); return;
       case 'master':
-        if (d.retry) void cut.renderMaster(true); else void cut.renderMaster(false, !!masterStale);
+        if (d.retry) void cut.renderMaster(true); else void cut.renderMaster(false, !!masterStale || masterOld);
         openRenders(true);
         return;
       case 'renders': openRenders(); return;
@@ -1583,8 +1643,9 @@ export function EditPage() {
     setRate(0); setSel(undefined); setRenderOn(undefined);
     const key = pickKey({ src: t.src, n, tag });
     if (picks.some((p) => pickKey(p) === key)) { unpick(t, n, tag); return; }
-    setWatching({ scene: t.scene, n, src: t.src, k: nextK(), ...(tag ? { tag } : {}) });
-    if (inFilm(tl, by).has(key)) return;
+    // in the film already: watched from its take, as before
+    if (inFilm(tl, by).has(key)) { setWatching({ scene: t.scene, n, src: t.src, k: nextK(), ...(tag ? { tag } : {}) }); return; }
+    setWatching(undefined);
     // a shot of another layout's take goes into a place of the layout the cut uses: one shot a place
     const sw = swapOf(t, n, undefined, tag);
     const into = sw ? { to: sw.to, layout: sw.layout } : undefined;
@@ -1592,8 +1653,16 @@ export function EditPage() {
     // one shot a place: a shot with a letter ("7b") shares its column with the other letters
     const next = [...picks.filter((p) => !samePlace(p, one)), one];
     setPicks(next);
-    const at = withPicks(tl, next, by, names, 'try', order)?.placed.find((x) => x.src === t.src && x.n === n && x.tag === tag)?.at;
-    if (at !== undefined) setFrameRaw(at);
+    // not in the film: it plays in the cut, the cut with it in place as the viewer and the
+    // timeline show it: the whole shot before, this shot, then the film on until stopped; nothing is saved
+    const e = withPicks(tl, next, by, names, 'try', order);
+    const pl = e?.placed.find((x) => x.src === t.src && x.n === n && x.tag === tag);
+    if (e && pl) {
+      const f0 = shotBefore(e.tl, pl.at, by)?.from ?? pl.at;
+      setFrameRaw(f0);
+      setPin({ scene: t.scene, from: f0, to: pl.at + pl.frames });
+      setRate(1);
+    }
   };
   const unpick = (t: TakeShots, n: number, tag?: string) => {
     setRate(0);
@@ -2033,8 +2102,18 @@ export function EditPage() {
           onPick: () => setPanel({ kind: 'fades', ref, title: `${hit.track.kind === 'video' ? 'Picture' : 'Sound'} fades · ${describeClip(hit.clip)}`, anchor: anchorOf(ref), start: { fin, fout } }) }];
       })() : []),
       ...(smooth ? [{ label: 'Smooth the change', hint: `from ${fmtLevel(smooth.from)}`, disabled: readOnly || !!hit.track.locked, onPick: () => void apply(smoothChange(tl, ref)) }] : []),
-      ...(hit.track.kind !== 'captions' ? [{ label: hit.clip.muted ? 'Unmute this clip' : 'Mute this clip', disabled: readOnly || !!hit.track.locked,
+...(hit.track.kind !== 'captions' ? [{ label: hit.clip.muted ? 'Unmute this clip': 'Mute this clip', hint: 'D', disabled: readOnly || !!hit.track.locked,
         onPick: () => void apply(patchClip(tl, ref, { muted: hit.clip.muted ? undefined : true }, `${hit.clip.muted ? 'unmuted' : 'muted'} ${clipName(hit.clip)}`)) }] : []),
+      // a cleaned dialogue clip and its original (cleaned.ts): one press plays the other one here
+...((): MenuItem[] => {
+        const now = pairPlaying(tl, ref);
+        if (!now) return [];
+        const which: 'original' | 'cleaned' = now === 'cleaned' ? 'original' : 'cleaned';
+        const tw = twinOf(tl, ref)!;
+        const cleanedTrack = hit.track.cleanedFrom ? hit.track : tl.tracks.find((t) => t.id === tw.trackId)!;
+        return [{ label: which === 'original' ? 'Play the original here' : 'Play the cleaned here', hint: which === 'original' ? `mutes ${cleanedTrack.id}'s` : 'mutes the original',
+          disabled: readOnly || !!hit.track.locked || !!findClip(tl, tw)?.track.locked, onPick: () => void apply(playHere(tl, ref, which)) }];
+      })(),
       ...(hit.track.kind === 'video' ? [{
         // the render's mirror (flip), on the picture alone: its sound is never touched
         label: hit.clip.flip ? 'Stop mirroring' : 'Mirror this shot', hint: hit.clip.flip ? 'mirrored now' : 'left to right', disabled: readOnly || !!hit.track.locked,
@@ -2223,7 +2302,7 @@ export function EditPage() {
         meta={empty ? <>{[state.film.aspect, `${fps} fps`, plan.data?.locked ? 'the script is locked: the timeline is being made' : 'no script yet'].filter(Boolean).join(' · ')}</> : <>{[state.film.aspect, `${fps} fps`, planned ? `planned ${smpte(total / fps, fps)}` : smpte(total / fps, fps), planned ? plannedWords : `${total} f`, planned ? '' : `${clips} clips`].filter(Boolean).join(' · ')}{fixture && state.cut ? <span className="text-mute"> · {state.cut.source.label}</span> : <span className="text-mute"> · cut/{viewing?.version ?? cut.equals ?? 'working'}.json</span>}{ahead && !settled && <ToConfirm title={`${aheadFigures}: the record has a newer cut than the timeline`} />}</>}
         actions={<>
           {!settled && (
-            <MasterButton store={cut.rendersStore} version={cut.ref ?? ''} hint={masterHint} stale={masterStale?.reason} blocked={planned || empty ? PLANNED_RENDER_WHY : undefined} onClick={() => { void cut.renderMaster(false, !!masterStale); openRenders(true); }} />
+            <MasterButton store={cut.rendersStore} version={cut.ref ?? ''} hint={masterHint} stale={masterStale?.reason} old={masterOld} blocked={planned || empty ? PLANNED_RENDER_WHY : undefined} onClick={() => { void cut.renderMaster(false, !!masterStale || masterOld); openRenders(true); }} />
           )}
           <RendersButton film={state.film.slug} tl={namedTl} fixture={fixture} blocked={planned || empty ? PLANNED_RENDER_WHY : undefined} renderWith={cut.renderWith} onStarted={() => openRenders(true)} onShowList={() => openRenders()} />
           {cut.canExport && !planned && !empty && <button type="button" onClick={() => void exportFcpxml()} data-export title={cut.equals ? `The FCPXML of ${cut.equals}` : 'Saves the cut as a version first, then downloads its FCPXML'}
@@ -2567,12 +2646,20 @@ export function EditPage() {
                 </button>
               ))}
             </div>
-              {inboxWords && (
-                <Link href={`/films/${film}/takes`} data-new-takes-link
-                  className="ml-auto inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 text-[12.5px] text-ink-3 no-underline transition-colors duration-200 animate-in fade-in-0 hover:bg-raised hover:text-ink">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-warn" />{inboxWords}<span aria-hidden="true" className="text-sub">›</span>
+              {/* the new takes: step through them here, previous and next (Shift+P, Shift+N); the words open the
+                  New takes page. Fades in with the first, out with the last */}
+              <div data-new-takes-step aria-hidden={!newRows.length || undefined}
+                className={cn('ml-auto inline-flex h-7 items-center whitespace-nowrap rounded-[7px] text-[12.5px] text-ink-3 transition-opacity duration-200', newRows.length ? 'opacity-100' : 'pointer-events-none opacity-0')}>
+                <button type="button" data-new-prev onClick={() => stepNew(-1)} disabled={!newRows.length || newIdx === 0} aria-label="Previous new take (Shift+P)" title="Previous new take (Shift+P)"
+                  className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[7px] text-sub transition-colors duration-200 hover:bg-raised hover:text-ink disabled:cursor-default disabled:opacity-35"><IconChevronLeft size={13} /></button>
+                <Link href={`/films/${film}/takes`} data-new-takes-link title={inboxWords ? `${inboxWords}: open the New takes page` : 'Open the New takes page'}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-[7px] px-1.5 text-ink-3 no-underline transition-colors duration-200 hover:text-ink">
+                  <span aria-hidden="true" className={cn('size-1.5 rounded-full transition-colors duration-200', newRows.some((r) => r.isNew) ? 'bg-warn' : 'bg-mute')} />
+                  <span data-new-count className="tabular-nums">New takes · {newIdx >= 0 ? `${newIdx + 1} of ${newRows.length}` : newRows.length}</span>
                 </Link>
-              )}
+                <button type="button" data-new-next onClick={() => stepNew(1)} disabled={!newRows.length || newIdx === newRows.length - 1} aria-label="Next new take (Shift+N)" title="Next new take (Shift+N)"
+                  className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[7px] text-sub transition-colors duration-200 hover:bg-raised hover:text-ink disabled:cursor-default disabled:opacity-35"><IconChevronRight size={13} /></button>
+              </div>
             </div>
           </div>
           {lowerTab === 'left' && leftInput ? (

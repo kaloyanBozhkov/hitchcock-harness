@@ -140,6 +140,7 @@ export class AlmaSession {
   private limitHit: (LimitHit & { at: string; running: string[] }) | undefined; // the plan's limit refused a request
   private fallbackTimer: NodeJS.Timeout | null = null;
   private accountLines: string[] = [];          // account lines posted since Alma's last message: told to her with the next
+  private harnessNotes: string[] = [];          // what the harness found since her last message (a take's count off its plan): told with the next
   private waitTimer: NodeJS.Timeout | null = null; // every account at its limit: Alma resumes at the earliest reset
   private watchConnectors: string | undefined;  // the account just moved to: say so if Higgsfield is not connected there
   // a turn Alma started on her own schedule that changed nothing leaves the chat when it ends
@@ -309,8 +310,9 @@ export class AlmaSession {
     // the account lines posted since her last message open the note, so she (and the history) sees them
     const lines = this.accountLines ?? [];
     this.accountLines = [];
-    const notes = [next.make ? next.make(lines) : lines.length ? earlyNote(lines.join('\n')) : undefined, this.earlierNote].filter((n): n is string => !!n);
+    const notes = [next.make ? next.make(lines) : lines.length ? earlyNote(lines.join('\n')) : undefined, this.earlierNote, ...this.harnessNotes].filter((n): n is string => !!n);
     this.earlierNote = undefined;
+    this.harnessNotes = [];
     const note = notes.length ? notes.join('\n\n') : undefined;
     const line = {
       type: 'user',
@@ -799,6 +801,14 @@ export class AlmaSession {
   private postLine(line: string): void {
     this.emit({ kind: 'system', id: accountLineId(line), at: new Date().toISOString(), text: line });
     (this.accountLines ??= []).push(line);
+  }
+
+  /** Something the harness found that Alma should know, without starting a turn (for one, a take landed with fewer
+   *  or more shots than its plan, server/edit/shots.ts): the thread shows `line` now, and `note` rides on her next
+   *  message, as the account lines do; the history shows the line again from that message (accounts.ts). */
+  tellNext(line: string, note: string): void {
+    this.emit({ kind: 'system', id: accountLineId(line), at: new Date().toISOString(), text: line });
+    if (!this.harnessNotes.includes(note)) this.harnessNotes.push(note);
   }
 
   /** Ends the running process and waits for it: stdin closed (the CLI finishes and exits), or SIGTERM when `kill`;

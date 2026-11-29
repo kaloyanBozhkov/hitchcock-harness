@@ -9,6 +9,7 @@ import { Poppins } from 'next/font/google';
 import type { Chip, FilmState, Timeline, TimelineClip, TimelineTrack } from '@/server/types';
 import { smpte } from '@/components/lib/format';
 import { endF, startF } from './model';
+import { dialogueTrackIds } from './cleaned';
 import { isLine, isSrtClip, lineAt, linesToSrt, shownLines, srtClipCues, type Shown } from './subs';
 
 const poppins = Poppins({ weight: '500', subsets: ['latin'], display: 'swap' });
@@ -108,13 +109,16 @@ export function LineField({ text, label, left, width, onDone }: { text: string; 
 
 // ---- asking Alma
 
-/** The dialogue the page knows, for "Create subtitles": each clip of the dialogue tracks with its timecodes and take,
+/** The dialogue the page knows, for "Create subtitles": each clip of the dialogue tracks that plays (a cleaned clip in
+ *  the place of its muted original) with its timecodes and take,
  *  and the script's lines of each scene where the film has them. */
 function dialogueList(tl: Timeline, state: FilmState | undefined, sceneOf: (c: TimelineClip) => string | undefined, takeOf: (c: TimelineClip) => string): string[] {
   const fps = tl.fps;
-  const main = tl.tracks.find((t) => t.id === 'A1') ?? tl.tracks.find((t) => t.kind === 'audio');
-  if (!main) return [];
-  const dlg: TimelineTrack[] = [main, ...tl.tracks.filter((t) => t.kind === 'audio' && t.id !== main.id && t.name.startsWith(`${main.name} `) && /^\d+$/.test(t.name.slice(main.name.length + 1)))];
+  // the dialogue in use, stretch by stretch: the main sound track, the ones beside it and their cleaned tracks, each clip
+  // that is not muted (where a cleaned clip plays, its original under it is muted and left out; components/edit/cleaned.ts)
+  const ids = dialogueTrackIds(tl);
+  const dlg: TimelineTrack[] = tl.tracks.filter((t) => ids.has(t.id));
+  if (!dlg.length) return [];
   const clips = dlg.flatMap((t) => t.muted ? [] : t.clips.filter((c) => !c.muted).map((c) => ({ t, c }))).sort((a, b) => a.c.at - b.c.at);
   const said = new Set<string>();
   const out: string[] = [];

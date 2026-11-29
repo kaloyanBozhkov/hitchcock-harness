@@ -13,6 +13,9 @@
 // A queued or running render has a quiet
 // "Cancel" (DELETE …/cut/render, one tap, no confirm: it is free to ask again); the row then reads "Cancelled" with
 // "Render it".
+// (the sharing set) a master comes with its copy without subtitles: one render, two rows, the
+// copy's row set in under its master's, each saying what it is and the loudness it has. A master made before that
+// lists as it always has; the button then reads "Render master again" and makes the set beside it.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RenderInfo, RenderKind, RenderOptions, RenderState, Timeline } from '@/server/types';
 import { fmtDate } from '@/components/lib/format';
@@ -39,15 +42,17 @@ const FOLD = 4;
  *  what the master would scale up from 480p (fullsize.ts scaledUpWords), said on hover; nothing stops the render.
  *  `stale`: the master there is out of date (masters.ts masterAge): the button reads "Render master again", its
  *  tooltip says why, and a press makes a new master beside the one there. */
-export function MasterButton({ store, version, hint, stale, onClick, blocked }: { store: RendersStore; version: string; hint?: string; stale?: string; onClick: () => void; /** Why it cannot render yet (15 Nov). */ blocked?: string }) {
+export function MasterButton({ store, version, hint, stale, old, onClick, blocked }: { store: RendersStore; version: string; hint?: string; stale?: string; /** The master there was made before the sharing set (no copy without subtitles, the sound as mixed). */ old?: boolean; onClick: () => void; /** Why it cannot render yet. */ blocked?: string }) {
   const m = useRendersLive(store).master;
   const mine = m && m.version === version ? m : undefined;
   const busy = mine?.state === 'queued' || mine?.state === 'running';
   const cap = (x: string) => x.replace(/^\w/, (c) => c.toUpperCase());
   const title = stale && !busy
     ? `${cap(stale)}. Render master again makes a new file beside it; the one there stays.${hint ? ` ${cap(hint)}.` : ''}`
-    : `ffmpeg at full size, each shot from the full-size picture the 1080p view shows (no credits)${hint ? `. ${cap(hint)}` : ''}`;
-  const words = mine?.state === 'running' ? `Rendering master · ${Math.round(mine.percent ?? 0)}%` : mine?.state === 'queued' ? 'Master queued' : stale ? 'Render master again' : 'Render master';
+    : old && !busy
+      ? `The master there was made before masters came with the sound at −14 LUFS and a copy without subtitles. Render master again makes both beside it; the one there stays.${hint ? ` ${cap(hint)}.` : ''}`
+      : `ffmpeg at full size, each shot from the full-size picture the 1080p view shows (no credits): the master with subtitles and the same without them, the sound at −14 LUFS under −1 dBTP${hint ? `. ${cap(hint)}` : ''}`;
+  const words = mine?.state === 'running' ? `Rendering master · ${Math.round(mine.percent ?? 0)}%` : mine?.state === 'queued' ? 'Master queued' : stale || old ? 'Render master again' : 'Render master';
   // the words fade when they change from one kind to another (not on every percent)
   const kind = mine?.state === 'running' ? 'running' : words;
   return (
@@ -323,7 +328,8 @@ function Row({ r, playing, lit, aspect, mediaOf, absOf, onPlay, onRetry, onCance
   useEffect(() => { if (!copied) return; const t = setTimeout(() => setCopied(false), 1600); return () => clearTimeout(t); }, [copied]);
   const done = r.state === 'done' && !!r.path;
   // a whole film at full size, the master of its version, made from what the page would use now
-  const wholeMaster = done && r.kind === 'master' && !r.sound && !r.earlier && !r.stale && /\.mp4$/i.test(r.path!) && !/\.picture\.mp4$/i.test(r.path!);
+  // (a master's copy without subtitles goes out as the final's companion, never as the final itself)
+  const wholeMaster = done && r.kind === 'master' && !r.sound && !r.earlier && !r.stale && !r.partOf && /\.mp4$/i.test(r.path!) && !/\.picture\.mp4$/i.test(r.path!);
   const isFinal = !!finalPath && r.path === finalPath;
   const [naming, setNaming] = useState(false);
   const pct = Math.round(r.percent ?? 0);
@@ -336,11 +342,11 @@ function Row({ r, playing, lit, aspect, mediaOf, absOf, onPlay, onRetry, onCance
   const link = 'inline-flex h-7 cursor-pointer items-center rounded-md px-2 text-[12px] text-sub no-underline transition-colors duration-150 hover:bg-raised hover:text-ink';
   return (
     // a row fades in when it arrives; a click plays the file (the buttons at the right do their own thing)
-    <li data-render-row={r.path ?? r.key} data-row-state={r.state} data-version={r.version} data-playing={playing ? '' : undefined}
+    <li data-render-row={r.path ?? r.key} data-row-state={r.state} data-version={r.version} data-playing={playing ? '' : undefined} data-part-of={r.partOf}
       onClick={done ? () => onPlay(r) : undefined}
       style={lit ? { animation: 'hh-render-lit 1.8s ease-out' } : undefined}
       className={cn('group/row flex items-center gap-3 rounded-[10px] border px-2.5 py-1.5 transition-[opacity,translate,border-color,background-color] duration-200 ease-out starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none',
-        playing ? 'border-ink bg-raised/60' : 'border-line', done && 'cursor-pointer hover:border-edge-strong')}>
+        playing ? 'border-ink bg-raised/60' : 'border-line', done && 'cursor-pointer hover:border-edge-strong', r.partOf && 'ml-[42px] -mt-0.5')}>
       {/* a still from the file, or a plain mark for a sound file */}
       <span className="relative flex w-[30px] flex-none items-center justify-center overflow-hidden rounded-[5px] border border-line bg-black" style={{ aspectRatio: aspect }}>
         {done && !r.sound ? (
@@ -407,7 +413,7 @@ function Row({ r, playing, lit, aspect, mediaOf, absOf, onPlay, onRetry, onCance
         )}
         {wholeMaster && isFinal && <span data-render-final className="px-2 text-[12px] text-ink-3 duration-200 animate-in fade-in-0">The final</span>}
         {wholeMaster && !isFinal && onFinal && (
-          <button type="button" disabled={naming || !!finalLock} title={finalLock ?? 'Every platform gets this file. Its copy without subtitles, the smaller file for posting and the subtitle file are made too; nothing is spent.'} data-make-final
+          <button type="button" disabled={naming || !!finalLock} title={finalLock ?? 'Every platform gets this file. Its copy without subtitles (already made with it, when it has one), the smaller file for posting and the subtitle file are made too; nothing is spent.'} data-make-final
             onClick={async () => { setNaming(true); await onFinal(r.path!); setNaming(false); }}
             className="inline-flex h-7 cursor-pointer items-center rounded-lg border border-edge-strong px-2.5 text-[12px] text-ink transition-colors duration-200 animate-in fade-in-0 hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40">Make this the final</button>
         )}

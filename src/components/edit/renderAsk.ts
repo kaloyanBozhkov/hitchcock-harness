@@ -3,6 +3,7 @@
 // and read the answer back with the same words the panel shows. The options themselves: types.ts RenderOptions,
 // src/server/edit/render-options.ts.
 import type { RenderKind, RenderLoudness, RenderOptions, RenderState, Timeline } from '@/server/types';
+import { MASTER_SOUND } from './masters';
 
 /** The panel's choices, as typed (the numbers are text until they check out). */
 export interface RenderAsk {
@@ -47,7 +48,11 @@ export function askOptions(a: RenderAsk): { options?: RenderOptions; why?: strin
   if (a.stems) o.stems = true;
   if (a.cards || a.tracks.length) o.leaveOut = { ...(a.tracks.length ? { tracks: [...a.tracks].sort() } : {}), ...(a.cards ? { cards: true } : {}) };
   if (a.small && !smallOff(a)) o.small = true;
-  if (!Object.keys(o).length) return { why: 'Choose a loudness, the separate files, something to leave out or a smaller file: without any, it is the plain render that Render master and the 480p after each change already make.' };
+  if (!Object.keys(o).length) return { why: 'Choose a loudness, the separate files, something to leave out or a smaller file: without any, it is the master that Render master makes (with and without subtitles, at −14 LUFS) or the plain 480p.' };
+  // the master's own loudness at full size and nothing else: that is the file Render master makes 
+  if (a.kind === 'master' && Object.keys(o).length === 1 && o.loudness && o.loudness.lufs === MASTER_SOUND.lufs && (o.loudness.truePeak ?? -1) === MASTER_SOUND.truePeak) {
+    return { why: 'Render master already makes the full size with its sound at −14 LUFS under −1 dBTP, with and without subtitles. Choose another loudness, or something to add.' };
+  }
   return { options: o };
 }
 

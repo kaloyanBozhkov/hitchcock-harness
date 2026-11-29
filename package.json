@@ -101,6 +101,8 @@
     "thumb-frame:test": "tsx scripts/thumb-frame-test.ts",
     "reddit-two:test": "tsx scripts/reddit-two-test.ts",
     "variation-shots:test": "tsx scripts/variation-shots-test.ts",
+    "cleaned-dialogue:test": "tsx scripts/cleaned-dialogue-test.ts",
+    "cutdetect:test": "tsx scripts/cut-detect-test.ts",
     "test:quick": "node tests/run.mjs quick",
     "test:changed": "node tests/run.mjs changed",
     "test:slow": "node tests/run.mjs slow"

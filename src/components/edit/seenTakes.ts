@@ -47,7 +47,7 @@ function readOld(film: string): Set<string> {
 }
 const dropOld = (film: string) => { try { localStorage.removeItem(localKey(film)); } catch { /* none kept */ } };
 
-export function useSeenTakes(film: string): { looked: Looked; add: (srcs: string[]) => void; begin: (keep: string[]) => void } {
+export function useSeenTakes(film: string): { looked: Looked; add: (srcs: string[], later?: boolean) => void; flush: () => void; begin: (keep: string[]) => void } {
   const [looked, setLooked] = useState<Looked>(EMPTY);
   const began = useRef(false);
   const take = useCallback((j: { since: number | null; seen: string[]; keep: string[] }, old?: Set<string>) => {
@@ -93,13 +93,23 @@ export function useSeenTakes(film: string): { looked: Looked; add: (srcs: string
 
   const now = useRef(looked);
   useEffect(() => { now.current = looked; });
-  const add = useCallback((srcs: string[]) => {
+  // `later` (nothing is sent while the cut plays): looked at here at once, told to the server by `flush`
+  const pending = useRef<string[]>([]);
+  const add = useCallback((srcs: string[], later = false) => {
     const fresh = [...new Set(srcs)].filter((s) => !now.current.seen.has(s));
     if (!fresh.length) return;
     now.current = { ...now.current, seen: new Set([...now.current.seen, ...fresh]) };
     setLooked((cur) => ({ ...cur, seen: new Set([...cur.seen, ...fresh]) }));
+    if (later) { pending.current.push(...fresh); return; }
     void post({ seen: fresh });
   }, [post]);
+  const flush = useCallback(() => {
+    if (!pending.current.length) return;
+    const seen = [...new Set(pending.current)];
+    pending.current = [];
+    void post({ seen });
+  }, [post]);
+  useEffect(() => () => flush(), [flush]);
 
   const begin = useCallback((keep: string[]) => {
     if (began.current) return;
@@ -108,7 +118,7 @@ export function useSeenTakes(film: string): { looked: Looked; add: (srcs: string
     void post({ seen: [...new Set([...old].map(srcOfOld))], begin: { keep } }).then((ok) => { if (ok) dropOld(film); else began.current = false; });
   }, [film, post]);
 
-  return { looked, add, begin };
+  return { looked, add, flush, begin };
 }
 
 /** The first page to load after the change begins the film's list, once its cut and takes are read: the takes it still

@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import { NotifyToggle } from '@/components/notify/NotifyToggle';
 import { useIsPhone } from './useIsPhone';
 import { barState, clockWords, type BarState } from './phoneBar';
-import { useTyping } from './typing';
+import { usePageField, useTyping } from './typing';
 import { keyboardLift } from './keyboard';
 import { useHydrated, useSize } from '@/components/lib/sizes';
 import { Edge } from './Edge';
@@ -318,6 +318,12 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
   // while the user types into the page (the story, a script line), the bar slides down out of the way (ASKS 64)
   const typing = useTyping();
   const away = barOn && typing;
+  // a page's field has the focus but no key went into it (a touch, words selected to copy): the bar stays, and on an
+  // iPhone, whose keyboard is then up, it rides on the keyboard as it does for her own box, the draft and its buttons
+  // in reach (the user)
+  const field = usePageField();
+  const ride = useRef(false);
+  const relift = useRef<(slide: boolean) => void>(undefined);
   useLayoutEffect(() => {
     const el = aside.current;
     const html = document.documentElement;
@@ -341,7 +347,7 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
     let on = el.contains(document.activeElement);
     let at = 0;
     const put = (slide: boolean) => {
-      const lift = on ? keyboardLift(window.innerHeight, vv) : 0;
+      const lift = on || ride.current ? keyboardLift(window.innerHeight, vv) : 0;
       if (lift === at) return;
       at = lift;
       if (!slide || still.matches) el.style.transitionDuration = '0s';
@@ -359,7 +365,9 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
     el.addEventListener('focusin', focus);
     el.addEventListener('focusout', focus);
     put(false);
+    relift.current = put;
     return () => {
+      relift.current = undefined;
       vv.removeEventListener('resize', resize);
       vv.removeEventListener('scroll', pan);
       el.removeEventListener('focusin', focus);
@@ -367,6 +375,7 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
       el.style.transform = '';
     };
   }, [barOn]);
+  useEffect(() => { ride.current = field && !away; relift.current?.(true); }, [field, away]);
   // Open at the newest message.
   useLayoutEffect(() => {
     const el = scroller.current;

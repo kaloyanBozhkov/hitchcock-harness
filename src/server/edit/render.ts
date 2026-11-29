@@ -10,6 +10,10 @@
 // Seedance, its upscaled file, a card's full-size original, else its 480p scaled up), and over that, frame for frame, the
 // stretches the upscaled cut (the base) already shows exactly as this cut draws them. A render with options.small (ASKS
 // 56) is a master encoded again smaller (makeSmall): from the finished one when it is up to date, else made first.
+// (the sharing set, masters.ts) the plain master is made in one run with its copy without
+// subtitles beside it, both with the sound brought to −14 LUFS under −1 dBTP (makeMasterSet): the graph once, its
+// picture split just before the subtitle cards, two encodes of the picture, one mix, one loudness pass, the same sound
+// copied into both files. The 480p is made as before.
 import { hasPlanned, PLANNED_RENDER_WHY } from '@/components/edit/planned';
 import { spawn, execFile } from 'node:child_process';
 import { constants, promises as fs } from 'node:fs';
@@ -19,7 +23,7 @@ import { harnessConfig, pythonBin } from '../config';
 import { childEnv } from '../childEnv';
 import type { FilmTarget } from '../actions/film';
 import { Writer } from '../actions/writes';
-import type { CutRenders, RenderKind, RenderOptions, RenderSmall, RenderState, Timeline, TimelineClip, TimelineTrack } from '../types';
+import type { CutRenders, RenderKind, RenderLoudness, RenderOptions, RenderOutput, RenderSmall, RenderState, Timeline, TimelineClip, TimelineTrack } from '../types';
 import { countFrames, FFMPEG, FFPROBE, probe } from './probe';
 import { applyLeaveOut, dialogueTracks, ffmpegText, fileWord, kindProblems, loudnessFilter, mbWords, measureEbur128, measureLoudnorm, optionsTag, SMALL_CRF, SMALL_PRESET, smallVerdict, withoutSmall } from './render-options';
 import { clipLength, CutError, cutFilm, frameOf, isVersion, logWrite, readVersion, recordRender, RENDERS_DIR, resolveSrc, smpte, timelineHash, timelineLength, validateTimeline } from './timeline';
@@ -29,7 +33,7 @@ import { shotTimeline } from '@/components/edit/shots';
 import { fadeFilters } from '@/components/edit/fades';
 import type { PictureMade } from '../types';
 import { readFullSize } from './fullsize';
-import { masterAge, masterLogRel, masterNo, masterRel, newestMaster, type MasterAge } from '@/components/edit/masters';
+import { isMasterSet, MASTER_SOUND, masterAge, masterCleanRel, masterLogRel, masterNo, masterRel, newestMaster, type MasterAge } from '@/components/edit/masters';
 import { storedShots } from './shots';
 import { adopt, checkCancelled, jobScope, RenderCancelled, stopJob, type JobProcs } from './render-job';
 
@@ -144,6 +148,10 @@ export interface Graph {
   inputArgs: string[]; script: string;   // for renders with options, which map the graph's outputs to several files
   stems: StemOut[];                      // with opts.stems: [vout] and [aout] plus these
   picture?: PictureMade;                 // a master: what its picture is made from
+  /** With opts.clean and subtitles to draw: the graph also gives [vclean], the same picture without them. */
+  clean?: boolean;
+  /** Subtitle cues drawn (0: the cut has none, or none playing). */
+  cues: number;
 }
 export interface GraphOptions {
   /** A silent bed from 0 under every sum, so that every sum starts at 0 whatever its sounds (the plain render's
@@ -152,6 +160,9 @@ export interface GraphOptions {
   bed?: boolean;
   /** Stems: each sound track summed alone, then the dialogue tracks (these ids), everything else, and the mix. */
   stems?: { dialogue: Set<string> };
+  /** The sharing set (masters.ts): when there are subtitles, the picture is split just before they are drawn, and
+   *  [vclean] is the same picture without them, frame for frame. */
+  clean?: boolean;
 }
 
 export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind, out: string, scratch: string, opts: GraphOptions = {}): Promise<Graph> {
@@ -372,6 +383,11 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
         err ? reject(new Error(`caption cards failed: ${String(stderr).slice(-300)}`)) : resolve(String(stdout).trim().split('\n').pop()!));
     });
     const i = addInput(['-f', 'concat', '-safe', '0', '-i', list]);
+    if (opts.clean) {
+      // the picture as it is before the cards: one copy gets them, the other is the copy without subtitles
+      filters.push(`[${v}]split=2[vpre][vcl]`, `[vcl]trim=end_frame=${frames},setpts=PTS-STARTPTS,format=yuv420p[vclean]`);
+      v = 'vpre';
+    }
     filters.push(`[${i}:v]format=rgba,fps=${fps},setpts=PTS-STARTPTS[cap]`, `[${v}][cap]overlay=0:0:eof_action=pass:repeatlast=0[vcap]`);
     v = 'vcap';
     summary.push(`captions: ${cues.length} cues as PNG cards, one overlay`);
@@ -381,6 +397,7 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
   // sound
   const mix: string[] = [];
   const byTrack = new Map<string, string[]>();
+  const startOf = new Map<string, number>();     // each mixed stream's first second on the timeline
   for (const tr of audio) {
     byTrack.set(tr.id, []);
     const on = tr.clips.filter((c) => !c.muted).map((c, k) => { const start = frameOf(c.at, fps); return { c, k, start, n: Math.max(1, frameOf(c.at + clipLength(c), fps) - start) }; });
@@ -423,6 +440,7 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
       const l = `a${mix.length}`;
       filters.push(`[${i}:a]${chain.join(',')}[${l}]`);
       mix.push(`[${l}]`);
+      startOf.set(`[${l}]`, jin ? c.at - jin.h1 / fps : c.at);
       byTrack.get(tr.id)!.push(`[${l}]`);
     }
   }
@@ -430,6 +448,11 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
   const sum = (ins0: string[], label: string): void => {
     const tail = `apad=whole_dur=${f3(T)},atrim=end=${f3(T)}[${label}]`;
     const ins = [...ins0];
+    // amix starts its output where its FIRST input starts: a stream that starts earlier is lost up to there (for one,
+    // the first dialogue clip muted under its cleaned version, and the cleaned clip at 0 on the track below was not
+    // heard in the 480p). The stream that starts first goes first; when it is first already nothing changes
+    const first = ins.reduce((b, x, k) => ((startOf.get(x) ?? 0) < (startOf.get(ins[b]) ?? 0) ? k : b), 0);
+    if (first > 0) ins.unshift(...ins.splice(first, 1));
     if (opts.bed && ins.length) {
       filters.push(`anullsrc=r=48000:cl=stereo,atrim=end=${f3(T)}[bed${label}]`);
       ins.unshift(`[bed${label}]`);
@@ -463,7 +486,7 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
   const args = ['-hide_banner', '-nostdin', '-y', '-v', 'error', '-progress', 'pipe:1', '-nostats',
     ...inputs.flat(), '-filter_complex_script', script, '-map', '[vout]', '-map', '[aout]',
     '-r', String(fps), '-frames:v', String(frames), ...ENC[kind], '-movflags', '+faststart', out];
-  return { args, frames, seconds: T, inputs: inputs.length, summary, inputArgs: inputs.flat(), script, stems, picture: plan?.made };
+  return { args, frames, seconds: T, inputs: inputs.length, summary, inputArgs: inputs.flat(), script, stems, picture: plan?.made, cues: cues.length, ...(opts.clean && cues.length ? { clean: true } : {}) };
 }
 
 /** A sound clip's level points (gainPoints) as a volume filter on its source, before any change of speed: in
@@ -528,7 +551,9 @@ export async function queueRender(slug: string, version: string, kind: RenderKin
     // "Try again" on a master made again that failed asks again too, and "Render it" on one cancelled
     const retrying = !!opts.force && (live?.state === 'failed' || live?.state === 'cancelled') && (masterNo(live.path ?? '')?.n ?? 1) > 1;
     if (!((opts.again || retrying) && kind === 'master' && !tag)) return done;
-    if ((await masterStaleness(film, version)).state !== 'stale') return done;
+    // made again when out of date, or when it was made before the sharing set (no copy without subtitles, the sound
+    // as mixed): then the set is made beside it, and the one there stays as it is
+    if ((await masterStaleness(film, version)).state !== 'stale' && (await masterSetThere(film, version, done.path))) return done;
     n = (masterNo(done.path ?? '')?.n ?? 1) + 1;
   } else if (live?.state === 'failed' && !opts.force) return live;
   // a master asked again that failed: only again with retry (force), as any failed render
@@ -730,6 +755,17 @@ async function fromFiles(film: FilmTarget, version: string, kind: RenderKind, li
   }
 }
 
+/** Is the master at `rel` of the sharing set (masters.ts)? Its record in the version file says so; a record lost, the
+ *  copy without subtitles beside it does. */
+export async function masterSetThere(film: FilmTarget, version: string, rel: string | undefined): Promise<boolean> {
+  if (!rel) return false;
+  const t = await readVersion(film, version).catch(() => undefined);
+  const rec = t?.renders?.master?.path === rel ? t.renders.master : t?.renders?.earlierMasters?.find((r) => r.path === rel);
+  if (isMasterSet(rec)) return true;
+  const n = masterNo(rel)?.n ?? 1;
+  return fs.access(path.join(film.dir, masterCleanRel(version, n))).then(() => true, () => false);
+}
+
 /** Is the master of a version out of date (masters.ts masterAge)? Its record (the version file's renders.master when
  *  it names this file), against what a master would be built from now: the same reading the render makes (readFullSize,
  *  the base, the pieces counted by shot). No ffmpeg; the bases' frame counts are probed as the page's reading does. */
@@ -775,7 +811,7 @@ async function smallSource(film: FilmTarget, version: string, src: RenderOptions
     if (age.state === 'stale' && age.path === done.path) return { stale: `${done.path} is out of date (${age.reason})` };
     const t = await readVersion(film, version);
     const rec = t.renders?.master?.path === done.path ? t.renders.master : t.renders?.earlierMasters?.find((r) => r.path === done.path);
-    return { use: { ...done, path: done.path, ...(rec?.picture ? { picture: rec.picture } : {}), what: 'the master' } };
+    return { use: { ...done, path: done.path, ...(rec?.picture ? { picture: rec.picture } : {}), ...(rec?.loudness ? { loudness: rec.loudness } : {}), what: rec?.outputs?.[0]?.what || 'the master' } };
   }
   const tag = optionsTag(src);
   const st = await variantFromFiles(film, version, 'master', tag);
@@ -849,6 +885,10 @@ async function run(job: Job): Promise<void> {
       job.seconds = seconds;
       await w.writeNew(path.join(film.dir, `${variantBase(job.version, job.kind, job.tag)}.json`), JSON.stringify(strip(job), null, 1) + '\n', 'what this render wrote and measured');
       logLines.push(`done in ${seconds} s → ${(job.outputs ?? []).map((o) => o.path).join(', ')}`);
+      return;
+    }
+    if (job.kind === 'master') {
+      await runMasterSet(job, film, t, scratch, w, logLines, rel, n, t0);
       return;
     }
     const tmpOut = path.join(scratch, 'out.mp4');
@@ -947,22 +987,11 @@ async function makeVariant(job: Job, o: RenderOptions, film: FilmTarget, t0: Tim
     const m = await measureLoudnorm(mixWav, target, ceiling);
     if (!Number.isFinite(m.i) || m.i < -69) throw new Error('the mix is silent: there is no loudness to bring to the target');
     logLines.push(`loudness: the mix measures ${m.i} LUFS, true peak ${m.tp} dBTP, range ${m.lra} LU; target ${target} LUFS, ceiling ${ceiling} dBTP`);
-    let margin = 0, extra = 0;
-    let last: { f: ReturnType<typeof loudnessFilter>; after: { i: number; tp: number }; mp4: string } | undefined;
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const f = loudnessFilter(m, target, ceiling, margin, extra);
-      const wav = path.join(scratch, `loud${attempt}.wav`);
-      const mp4 = path.join(scratch, `main${attempt}.mp4`);
-      await ffmpegText(['-y', '-v', 'error', '-i', mixWav, '-af', f.af, '-c:a', 'pcm_f32le', '-ar', '48000', wav]);
-      await mux(wav, mp4);
-      const after = await measureEbur128(mp4);
-      last = { f, after, mp4 };
-      logLines.push(`  pass ${attempt + 1}: gain ${f.gain} dB${f.mode === 'limiter' ? `, limiter at ${(ceiling - margin).toFixed(2)} dBTP` : ''} → ${after.i} LUFS, true peak ${after.tp} dBTP`);
-      if (after.tp > ceiling) margin += after.tp - ceiling + 0.1;          // the encoder or the resampling went over: aim lower
-      else if (f.mode === 'limiter' && Math.abs(after.i - target) > 0.3) extra += target - after.i;   // the limiter took some loudness: more gain
-      else break;
-    }
-    const { f, after, mp4 } = last!;
+    const { f, after, file: mp4 } = await loudnessPasses(mixWav, m, target, ceiling, scratch, logLines, async (wav, attempt) => {
+      const out = path.join(scratch, `main${attempt}.mp4`);
+      await mux(wav, out);
+      return out;
+    });
     job.loudness = { target, ceiling, before: { i: m.i, tp: m.tp, lra: m.lra }, after, mode: f.mode, gain: f.gain };
     if (after.tp > ceiling) throw new Error(`the loudness pass left the true peak at ${after.tp} dBTP, over the ${ceiling} dBTP ceiling (${after.i} LUFS): nothing written`);
     outs.push({ from: mp4, to: `${base}.mp4`, what: `the film${lefts}, its sound at ${after.i} LUFS, true peak ${after.tp} dBTP (${f.mode === 'linear' ? `one gain of ${f.gain} dB` : `a gain of ${f.gain} dB and a limiter`})` });
@@ -979,6 +1008,121 @@ async function makeVariant(job: Job, o: RenderOptions, film: FilmTarget, t0: Tim
     outs.push({ from: mix24, to: `${base}.mix.wav`, what: 'the full mix at the cut\'s own levels (no loudness pass), the stems add up to it' });
   }
   return outs;
+}
+
+/** The loudness pass on a mix measured `m` (render-options.ts loudnessFilter): one gain, or the gain and a true-peak
+ *  limiter when one gain would pass the ceiling. Each try's sound is made into a file by `make` and measured as written
+ *  (ebur128, true peak): aimed lower when it passed the ceiling, given more gain when the limiter took loudness away;
+ *  six tries at most. The last try is the answer (the caller refuses one still over the ceiling). */
+async function loudnessPasses(mixWav: string, m: Awaited<ReturnType<typeof measureLoudnorm>>, target: number, ceiling: number, scratch: string, logLines: string[],
+  make: (wav: string, attempt: number) => Promise<string>): Promise<{ f: ReturnType<typeof loudnessFilter>; after: { i: number; tp: number }; file: string }> {
+  let margin = 0, extra = 0;
+  let last: { f: ReturnType<typeof loudnessFilter>; after: { i: number; tp: number }; file: string } | undefined;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const f = loudnessFilter(m, target, ceiling, margin, extra);
+    const wav = path.join(scratch, `loud${attempt}.wav`);
+    await ffmpegText(['-y', '-v', 'error', '-i', mixWav, '-af', f.af, '-c:a', 'pcm_f32le', '-ar', '48000', wav]);
+    const file = await make(wav, attempt);
+    const after = await measureEbur128(file);
+    last = { f, after, file };
+    logLines.push(`  pass ${attempt + 1}: gain ${f.gain} dB${f.mode === 'limiter' ? `, limiter at ${(ceiling - margin).toFixed(2)} dBTP` : ''} → ${after.i} LUFS, true peak ${after.tp} dBTP`);
+    if (after.tp > ceiling) margin += after.tp - ceiling + 0.1;          // the encoder or the resampling went over: aim lower
+    else if (f.mode === 'limiter' && Math.abs(after.i - target) > 0.3) extra += target - after.i;   // the limiter took some loudness: more gain
+    else break;
+  }
+  return last!;
+}
+
+/** What `makeMasterSet` made in the scratch folder: the master, its copy without subtitles when the cut has any, and
+ *  the sound they share. */
+interface MasterSet { graph: Graph; main: string; clean?: string; loudness?: RenderLoudness; measured: { main: { i: number; tp: number }; clean?: { i: number; tp: number } }; frames: number }
+
+/** The master as "Render master" makes it (the sharing set, masters.ts), in `scratch`: the graph once, with
+ *  its picture split just before the subtitle cards when `withClean` and the cut has subtitles, so one ffmpeg run writes
+ *  the picture with them, the picture without them and the mix (a float WAV). Then the loudness pass once, on the mix,
+ *  to −14 LUFS under −1 dBTP (MASTER_SOUND) as the `loudness` option does it, the sound encoded once (AAC 192k) and
+ *  copied into both files, so both have the same sound to the byte and the same frames (checked). A silent mix is
+ *  written as it is, said in the log. What it measured goes on the job (picture, loudness). */
+async function makeMasterSet(job: Job, film: FilmTarget, t: Timeline, scratch: string, logLines: string[], onPercent: (p: number) => void, withClean: boolean): Promise<MasterSet> {
+  const graph = await buildGraph(film, t, 'master', path.join(scratch, 'unused.mp4'), scratch, { bed: true, clean: withClean });
+  if (graph.picture) job.picture = graph.picture;
+  const enc = ENC.master;
+  const vEnc = enc.slice(0, enc.indexOf('-c:a'));
+  const aEnc = enc.slice(enc.indexOf('-c:a'));
+  const pic = path.join(scratch, 'picture.mp4');
+  const picClean = path.join(scratch, 'picture-clean.mp4');
+  const mixWav = path.join(scratch, 'mix.wav');
+  const vOut = (label: string, file: string) => ['-map', `[${label}]`, '-r', String(t.fps), '-frames:v', String(graph.frames), ...vEnc, '-movflags', '+faststart', file];
+  const args = ['-hide_banner', '-nostdin', '-y', '-v', 'error', '-progress', 'pipe:1', '-nostats', ...graph.inputArgs, '-filter_complex_script', graph.script,
+...vOut('vout', pic),...(graph.clean ? vOut('vclean', picClean): []), '-map', '[aout]', '-c:a', 'pcm_f32le', mixWav];
+  logLines.push(`length ${smpte(graph.seconds, t.fps)} (${graph.frames} frames at ${t.fps} fps), ${graph.inputs} inputs`, ...graph.summary.map((x) => `  ${x}`),
+...(graph.clean ? ['  the copy without subtitles: the same picture, split before the subtitle cards, encoded beside it in the same run']: withClean ? ['  no subtitles in the cut: one file']: []),
+    `ffmpeg ${args.map((a) => (/[\s'"]/.test(a) ? JSON.stringify(a) : a)).join(' ')}`, `-- filter_complex_script\n${await fs.readFile(graph.script, 'utf8')}`);
+  const err = await ffmpeg(args, graph.seconds, (p) => onPercent(p * 0.9));
+  if (err) throw new Error(`ffmpeg failed:\n${err}`);
+  checkCancelled();
+  // the sound, once for both files
+  const target = MASTER_SOUND.lufs, ceiling = MASTER_SOUND.truePeak;
+  const toAac = (wav: string, out: string) => ffmpegText(['-y', '-v', 'error', '-i', wav, '-map', '0:a', ...aEnc, out]);
+  const m = await measureLoudnorm(mixWav, target, ceiling);
+  let sound: string;
+  let loudness: RenderLoudness | undefined;
+  if (!Number.isFinite(m.i) || m.i < -69) {
+    logLines.push(`loudness: the mix is silent: there is no loudness to bring to ${target} LUFS; the sound is written as it is`);
+    sound = path.join(scratch, 'sound.m4a');
+    await toAac(mixWav, sound);
+  } else {
+    logLines.push(`loudness: the mix measures ${m.i} LUFS, true peak ${m.tp} dBTP, range ${m.lra} LU; target ${target} LUFS, ceiling ${ceiling} dBTP`);
+    const r = await loudnessPasses(mixWav, m, target, ceiling, scratch, logLines, async (wav, attempt) => {
+      const out = path.join(scratch, `sound${attempt}.m4a`);
+      await toAac(wav, out);
+      return out;
+    });
+    loudness = { target, ceiling, before: { i: m.i, tp: m.tp, lra: m.lra }, after: r.after, mode: r.f.mode, gain: r.f.gain };
+    if (r.after.tp > ceiling) throw new Error(`the loudness pass left the true peak at ${r.after.tp} dBTP, over the ${ceiling} dBTP ceiling (${r.after.i} LUFS): nothing written`);
+    sound = r.file;
+  }
+  onPercent(95);
+  const mux = (picture: string, out: string) => ffmpegText(['-y', '-v', 'error', '-i', picture, '-i', sound, '-map', '0:v', '-map', '1:a', '-c', 'copy', '-movflags', '+faststart', out]);
+  const main = path.join(scratch, 'main.mp4');
+  const clean = graph.clean ? path.join(scratch, 'clean.mp4') : undefined;
+  await mux(pic, main);
+  if (clean) await mux(picClean, clean);
+  // each file measured as written, and counted: the two must be the same length
+  const [mMain, mClean, fMain, fClean] = await Promise.all([measureEbur128(main), clean ? measureEbur128(clean) : undefined, countFrames(main), clean ? countFrames(clean) : undefined]);
+  if (fMain !== graph.frames) throw new Error(`the master has ${fMain} frames, the cut ${graph.frames}: nothing written`);
+  if (clean && fClean !== fMain) throw new Error(`the copy without subtitles has ${fClean} frames, the master ${fMain}: nothing written`);
+  logLines.push(`the master: ${fMain} frames, ${mMain.i} LUFS, true peak ${mMain.tp} dBTP${clean ? `; without subtitles: ${fClean} frames, ${mClean!.i} LUFS, true peak ${mClean!.tp} dBTP (the same sound, copied)` : ''}`);
+  onPercent(99);
+  return { graph, main, clean, loudness, measured: { main: mMain, ...(mClean ? { clean: mClean } : {}) }, frames: fMain };
+}
+
+/** The plain master (the sharing set): made in the scratch folder (makeMasterSet), then the master and its copy without
+ *  subtitles copied into cut/renders/ (never over a file: both names are checked first), and recorded in the version
+ *  with what each file is and the loudness both have. */
+async function runMasterSet(job: Job, film: FilmTarget, t: Timeline, scratch: string, w: Writer, logLines: string[], rel: string, n: number, t0: number): Promise<void> {
+  const set = await makeMasterSet(job, film, t, scratch, logLines, (p) => (job.percent = Math.min(99, Math.round(p * 10) / 10)), true);
+  const cleanRel = set.clean ? masterCleanRel(job.version, n) : undefined;
+  if (cleanRel && (await fs.access(path.join(film.dir, cleanRel)).then(() => true, () => false))) throw new Error(`${cleanRel} is already there: nothing written (a render never writes over a file)`);
+  const L = set.loudness;
+  const sound = (mm: { i: number; tp: number }) => (L ? `its sound at ${mm.i} LUFS, true peak ${mm.tp} dBTP (${L.mode === 'linear' ? `one gain of ${L.gain} dB` : `a gain of ${L.gain} dB and a limiter`})` : 'its sound as mixed (the mix is silent)');
+  const outputs: RenderOutput[] = cleanRel
+    ? [{ path: rel, subtitles: true, what: `the master with subtitles, ${sound(set.measured.main)}`, measured: set.measured.main },
+      { path: cleanRel, subtitles: false, what: `the master without subtitles, the same picture and sound, ${sound(set.measured.clean!)}`, measured: set.measured.clean! }]
+    : [{ path: rel, subtitles: false, what: `the master (the cut has no subtitles), ${sound(set.measured.main)}`, measured: set.measured.main }];
+  checkCancelled();
+  // from here its files are being written: a cancel now is too late (cancelRender says so)
+  job.committing = true;
+  await w.copyNew(set.main, path.join(film.dir, rel), `${set.frames} frames${cleanRel ? ', with subtitles' : ''}`);
+  if (cleanRel) await w.copyNew(set.clean!, path.join(film.dir, cleanRel), `${set.frames} frames, without subtitles`);
+  const seconds = Math.round((Date.now() - t0) / 100) / 10;
+  job.outputs = outputs;
+  if (L) job.loudness = L;
+  await recordRender(film, job.version, 'master', { path: rel, at: new Date().toISOString(), hash: timelineHash(t), seconds, ...(set.graph.picture ? { picture: set.graph.picture } : {}), outputs, ...(L ? { loudness: L } : {}) });
+  job.state = 'done';
+  job.percent = 100;
+  job.seconds = seconds;
+  logLines.push(`done in ${seconds} s → ${outputs.map((o) => o.path).join(' and ')}`);
 }
 
 /** The smaller file (options.small, ASKS 56): the render with the same other options, encoded again smaller. From
@@ -1006,15 +1150,11 @@ async function makeSmall(job: Job, film: FilmTarget, t: Timeline, scratch: strin
     const sub = path.join(scratch, 'normal');
     await fs.mkdir(sub, { recursive: true });
     if (!src) {
-      const tmp = path.join(sub, 'out.mp4');
-      const graph = await buildGraph(film, t, 'master', tmp, sub);
-      if (graph.picture) job.picture = graph.picture;
-      logLines.push(`length ${smpte(graph.seconds, t.fps)} (${graph.frames} frames at ${t.fps} fps), ${graph.inputs} inputs`, ...graph.summary.map((x) => `  ${x}`),
-        `ffmpeg ${graph.args.map((a) => (/[\s'"]/.test(a) ? JSON.stringify(a) : a)).join(' ')}`);
-      const err = await ffmpeg(graph.args, graph.seconds, step(0, 35));
-      if (err) throw new Error(`ffmpeg failed:\n${err}`);
-      from = tmp;
-      what = 'the master';
+      // the master as Render master makes it (the sharing set's master, its sound at −14 LUFS), without the copy
+      const set = await makeMasterSet(job, film, t, sub, logLines, step(0, 35), false);
+      if (set.loudness) job.loudness = set.loudness;
+      from = set.main;
+      what = set.loudness ? `the master, its sound at ${set.measured.main.i} LUFS, true peak ${set.measured.main.tp} dBTP` : 'the master';
     } else {
       const outs = await makeVariant(job, src, film, t, sub, logLines, variantBase(job.version, job.kind, optionsTag(src)), step(0, 35));
       if (!outs[0]) throw new Error('the normal render made no film to make smaller');

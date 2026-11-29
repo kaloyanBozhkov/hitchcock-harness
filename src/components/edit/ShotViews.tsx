@@ -9,6 +9,7 @@ import { shortViewNames, ViewThumb } from '@/components/media/ViewThumb';
 import { cn } from '@/lib/utils';
 import { inFilm, shotClips, shotKey, shotsOf, subTag, type BySrc, type SceneRun, type Shot, type TakeShots } from './shots';
 import { cellLabel, cellsOf, columnBox, columnsOf, columnWeights, gridColumns } from './shotCols';
+import { countTitle, countWords } from './shotCount';
 import { useNoSwipeBack } from './swipe';
 import type { TakeDrag } from './dragTake';
 import { isPickup, otherKey, pickupView, withAliases } from './pickupRows';
@@ -461,6 +462,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
               )}
               {t.state === 'waiting' && <span className="text-[11px] font-normal text-sub">being cut…</span>}
               {t.state === 'failed' && <span className="text-[11px] font-normal text-warn">could not be read</span>}
+              {t.state === 'ready' && t.count && <span data-shot-count={`${t.count.found}/${t.count.planned}`} className="line-in text-[11px] font-normal leading-tight text-warn" title={countTitle(t.count)}>{countWords(t.count)}</span>}
             </span>
           );
           // a variation Alma has started and that has no video yet: being made, or it could not be made

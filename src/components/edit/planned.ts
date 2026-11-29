@@ -8,6 +8,7 @@
 // is the reverse (`boardsBack`). `bringUp` brings a cut up to date with the files as ONE step: it keeps every take in
 // place and every planned clip changed by hand, and fills or refreshes only what the files changed.
 import type { PlanKind, Timeline, TimelineClip, TimelineMarker, TimelineTrack } from '@/server/types';
+import { keepCleaned } from './cleaned';
 
 /** Reading pace when the script names none: words a second, and the pause between two spoken lines (seconds). The
  *  films' scripts say "about 2.9 words a second, 0.5 s word to word between lines" (The Lighthouse). */
@@ -573,7 +574,9 @@ export function boardsBack(tl0: Timeline, scene: string, src: PlanSource): PlanE
   // a planned clip's `made` is relative to its scene: moved with it, it still reads as the app's
   const names = [...new Set(takes.map((c) => c.takeRef!.take))].join(', ');
   const kind = fresh.kind === 'boards' ? 'boards' : fresh.kind === 'shots' ? 'planned shots' : fresh.kind === 'none' ? 'lines' : 'boards and planned shots';
-  return { tl, words: `${scene}: the ${kind} put back in place of ${names}` };
+  // the cleaned dialogue of the take's sound goes with it (cleaned.ts)
+  const kept = keepCleaned(tl0, tl);
+  return { tl: kept.tl, words: `${scene}: the ${kind} put back in place of ${names}${kept.said.length ? `; ${kept.said.join('; ')}` : ''}` };
 }
 
 // ---- a retake of a planned shot 

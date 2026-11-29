@@ -15,6 +15,7 @@ import { setFade, setFadeLevel, setFlip, smoothChange } from './controls';
 import { asFades, clipAfter, clipBefore, fmtLevel, levelAtEnd, levelAtStart, smoothOffer } from './fades';
 import type { HistoryStep } from './history';
 import { isLine } from './subs';
+import { pairPlaying, playHere, twinOf } from './cleaned';
 import { SpeedControl } from './SpeedControl';
 import { retypeLine } from './subsEdit';
 
@@ -139,7 +140,7 @@ export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, f
         <div className="flex flex-col gap-1 border-t border-line pt-3 text-[12px] leading-normal text-mute">
           <span>Space play · J K L shuttle · ← → frame</span>
           <span>I / O set in / out · B blade · ⌘B split</span>
-          <span>⌫ delete · ⌘Z undo · ⇧⌘Z redo</span>
+          <span>⌫ delete · D mute · ⌘Z undo · ⇧⌘Z redo</span>
           <span>pinch, ⌘ or ⌥ + scroll zoom</span>
         </div>
       </div>
@@ -162,6 +163,10 @@ export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, f
   const before = track.kind === 'audio' ? clipBefore(track, clip, fps) : undefined, after = track.kind === 'audio' ? clipAfter(track, clip, fps) : undefined;
   const nearIn = before ? levelAtEnd(before) : undefined, nearOut = after ? levelAtStart(after) : undefined;
   const smooth = track.kind === 'audio' ? smoothOffer(tl, track.id, clip) : undefined;
+  // a cleaned dialogue clip and its original (cleaned.ts): which one plays here, and the press that plays the other
+  const twin = twinOf(tl, ref);
+  const twinTrack = twin ? tl.tracks.find((t) => t.id === twin.trackId) : undefined;
+  const playing = pairPlaying(tl, ref);
 
   const replace = (takeId: string) => {
     const t = takes.find((x) => x.id === takeId);
@@ -186,6 +191,12 @@ export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, f
           {speedOf(clip) !== 1 && <span title="TimelineClip.speed" className="inline-flex h-5 items-center rounded-[10px] border border-edge-strong px-[7px] font-mono text-[11px] text-ink-3">{Math.round(speedOf(clip) * 100)}%</span>}
         </div>
         {sup && <p className="m-0 text-[12px] text-mute">{sup}</p>}
+        {twin && twinTrack && playing && (
+          <div className="flex items-center justify-between gap-2 rounded-[7px] border border-edge-strong px-2.5 py-2 text-[12px] text-sub duration-200 animate-in fade-in-0">
+            <span className="min-w-0">{track.cleanedFrom ? `Cleaned version of ${twinTrack.id} ${twinTrack.name}` : `Its cleaned version is on ${twinTrack.id} ${twinTrack.name}`} · {playing === 'both' ? 'both play' : playing === 'none' ? 'neither plays' : `the ${playing} plays`}</span>
+            <Btn className="h-7 flex-none px-2.5 text-[12px]" disabled={locked || !!twinTrack.locked} onClick={() => onEdit(playHere(tl, ref, playing === 'cleaned' ? 'original' : 'cleaned'))}>{playing === 'cleaned' ? 'Play the original' : 'Play the cleaned'}</Btn>
+          </div>
+        )}
         {toConfirm(clip) && (
           <div className="flex items-center justify-between gap-2 rounded-[7px] border border-dashed border-edge-strong px-2.5 py-2 text-[12px] text-sub">
             <span>The record does not settle this placement.</span>
@@ -266,7 +277,7 @@ export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, f
         {track.kind === 'audio' && (
           <Row k="Level points" mono={false}><span className="text-[12px] text-ink-3">{fc.gainPoints?.length ? `${fc.gainPoints.length} · drag them on the level line` : '⌥-click the level line to add'}</span></Row>
         )}
-        <label className="flex items-center justify-between py-[5px] text-[12.5px]">
+        <label className="flex items-center justify-between py-[5px] text-[12.5px]" title="Mute this clip, or unmute it (D): it drops out of the player, the 480p, the master and the stems. Part of a clip: split it at the two edges (⌘B) and mute the piece">
           <span className="text-sub">Clip muted</span>
           <input type="checkbox" checked={!!clip.muted} disabled={locked} onChange={() => onEdit(patchClip(tl, ref, { muted: clip.muted ? undefined : true }, `${clip.muted ? 'unmuted' : 'muted'} ${name}`))} className="accent-[#FAFAFA]" />
         </label>
