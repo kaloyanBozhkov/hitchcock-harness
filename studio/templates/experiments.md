@@ -1,5 +1,5 @@
 <!-- Read by: no script; Alma writes each entry before an experiment is sent and reads them all again for the post-analysis.
-     Described in: Flow v3.3 - 8 Redos (step 17: Experiments) and Flow v3.3 - 12 Release (step 43: the post-analysis). -->
+     Described in: Flow v3.4 - 8 Redos (step 17: Experiments) and Flow v3.4 - 12 Release (step 43: the post-analysis). -->
 # Experiments · <Film>
 
 One entry per experiment: a take or a redo made on purpose to learn how the tools behave. The first four lines are written before it is sent; the result and the lesson after it lands.
@@ -14,4 +14,4 @@ One entry per experiment: a take or a redo made on purpose to learn how the tool
 - **Lesson:** <what it shows about the tools>
 
 ## Post-analysis
-<Written when the master that goes out as the final is rendered (Flow v3.3 - 12 Release, step 43): what each experiment showed; which lessons hold across films, read against the post-analyses of the films before; which should become a fix to the flow, each proposed to the user and written into flow-fixes.md only on the user's word.>
+<Written when the master that goes out as the final is rendered (Flow v3.4 - 12 Release, step 43): what each experiment showed; which lessons hold across films, read against the post-analyses of the films before; which should become a fix to the flow, each proposed to the user and written into flow-fixes.md only on the user's word.>

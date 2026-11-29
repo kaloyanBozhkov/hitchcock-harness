@@ -1,5 +1,5 @@
 """Cut the element line, "This is how I look and this is how I sound.", from the picked candidate itself, exactly as
-it sounds: no new take, no tags, no speed change, no clean-up (Flow v3.3 - 3 Voices and video elements, step 7).
+it sounds: no new take, no tags, no speed change, no clean-up (Flow v3.4 - 3 Voices and video elements, step 7).
     FILM=<film> .venv/bin/python tools/voices/element_line.py C02 [--option N | --preview FILE] [--dry-run] [--force]
         [--out-dir DIR] [--transcribe]
 The candidate is the chosen option's file in voices/options.json (or option N of it, or FILE: a picked preset speaks the

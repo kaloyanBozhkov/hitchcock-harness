@@ -1,8 +1,8 @@
 <!-- Read by: no script; every stage reads it by hand (the cast, locations, props and every decision the user made for this film).
-     Described in: Flow v3.3 - 1 Setup and story (step 5); the Cast, Locations and Props entries grow in Flow v3.3 - 2 Characters, Flow v3.3 - 3 Voices and video elements and Flow v3.3 - 4 Locations and props. -->
+     Described in: Flow v3.4 - 1 Setup and story (step 5); the Cast, Locations and Props entries grow in Flow v3.4 - 2 Characters, Flow v3.4 - 3 Voices and video elements and Flow v3.4 - 4 Locations and props. -->
 # <Film> (<named by the user on <YYYY-MM-DD> | working title>; the folder is <film-slug>)
 
-Started <YYYY-MM-DD>. Film Flow v3.3: Seedance 2.5 video built from character video elements; every paid job on Higgsfield through the `higgsfield` MCP server.
+Started <YYYY-MM-DD>. Film Flow v3.4: Seedance 2.5 video built from character video elements; every paid job on Higgsfield through the `higgsfield` MCP server.
 
 - Title: <Film>
 - Code: <CODE> (Higgsfield element and upload names start with `<CODE>-`)
@@ -26,9 +26,11 @@ The setup defaults hold unless the user said otherwise at the start:
 - <decision>.
 
 ## Cast (working names until the user names them)
-- **<CID> <Name>**, <the role: what they do, in which generations>.
+- **<CID> <Name>**, <the role: what they do, in which generations>. <"(no lines)" right after the name for a character who never speaks: the app counts them as non-speaking.>
+  **Wardrobe brief (written before any look is made):** situation: <the occasion, what they are there to do, who they want to impress>; background: <class, wealth, trade, age, how they would want to be seen>; world and time: <what people of that kind really wore then and there: cloth, dye, borders, jewellery, shoes, hair; for a historical film from refs/research/, each point attested or inferred>. Contrast with the cast, after these: <the colour that keeps them apart from the others>. <Plain only if the story wants it, and why.>
   **Locked <YYYY-MM-DD>: face <round and pick> (cast/<CID>-<name>/pick-face.png), sheet <pick> (cast/<CID>-<name>/pick.png; element <CODE>-<CID>-<Name>-v<n>).** <Age and build; skin (Monk tone, texture); eyes, brows, nose, mouth closed at rest; hair; every costume piece head to toe; shoes.>
   **Voice:** <the Higgsfield voice: preset name, or the saved voice <Film> – <Name>> (<voice id>, <voice_type>), <pitch in Hz on the element line>, <accent and texture>.
+  **Looks** (every change of look in the story, listed at the lock and again as each scene's references are chosen): <CID>a <what changes: a sword drawn, a helmet off, wet clothes, a wound>, first in <G>, in <G>, <G>; folder cast/<CID>a-<name>-<look>/, picked <YYYY-MM-DD>; element <CODE>-<CID>a-<Name>-<look>-v<n> where the cast is given as elements. <None: say so.>
 - **<CID>a / <CID>b <Name>** (one character in two forms keeps its number with a letter): <what each form is, in which generations>.
 - **<CID>, <CID> <the extras>** (no element): one group picture, cast/<CID>-<CID>-<name>/pick.png, cropped for each scene. <What they wear; how to tell them apart.>
 
@@ -41,4 +43,5 @@ The setup defaults hold unless the user said otherwise at the start:
 <Lensing (anamorphic or not), the practical light sources, film stock and grain, the grade direction. Set with the first plate.>
 
 ## Props (image references)
-- **<PID> <name>**: <size against a body part, material, colour; where it sits at the start; who handles it, in which generations>. Reference: props/<PID>-<name>/<PID>-<name>-v<n>.png.
+- **<PID> <name>**: <size against a body part, material, colour; where it sits at the start; who handles it, in which generations>. Reference: props/<PID>-<name>/<PID>-<name>-v<n>.png, the picked one copied to props/<PID>-<name>/pick.png.
+- **<PID> <name>, seen from inside and outside** (a car, a pod, a room with windows, a door): <the features seen from both, written once: the shape of its doors and windows, its materials, where things sit>. Inside references: <files; a place the scenes stand in has a location folder of the prop folder's name, locations/<LID>-<name>/>; outside references: <files>; checked side by side, matching, <YYYY-MM-DD>.

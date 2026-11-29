@@ -1,4 +1,4 @@
-"""Assemble a block's Seedance 2.5 prompt (Flow v3.3 - 6 Scene prompts, steps 12 and 13) from what already exists, and write its media list.
+"""Assemble a block's Seedance 2.5 prompt (Flow v3.4 - 6 Scene prompts, steps 12 and 13) from what already exists, and write its media list.
     .venv/bin/python tools/prompts/assemble.py <film> <block> [--version vN]
 Sources (nothing here is typed twice):
   blocks/<B>/<B>-scene.md         the shots (the *Builder* lines and the kit's *Previz numbers* lines dropped) and the ACTING TASKS

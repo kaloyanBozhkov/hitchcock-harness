@@ -1,7 +1,7 @@
 # tools/edit
 
 Local helpers for the edit. The cut itself is made on the Edit page of the Hitchcock Harness (the app's edit recipe and
-`flow/Flow v3.3 - 9 Edit.md`); these scripts measure clips and make the few files the edit drops in beside the takes.
+`flow/Flow v3.4 - 9 Edit.md`); these scripts measure clips and make the few files the edit drops in beside the takes.
 Run from the studio folder with `.venv/bin/python` (numpy, Pillow); ffmpeg and ffprobe on PATH.
 
 | Script | Command | What it does |
@@ -16,6 +16,6 @@ Run from the studio folder with `.venv/bin/python` (numpy, Pillow); ffmpeg and f
 | `filmlib.py` | library | the film folder helpers the prompt and edit tools share: a generation's folder and files, a take, the media list a take was made from, its planned shots, its transcript |
 
 The AI editor (`AI_EDITOR.md`: what it is given, how it works, its lessons) and the measured rules (`FIRST_CUT.md`) are
-the first cut of `flow/Flow v3.3 - 9 Edit.md`, step 4.
+the first cut of `flow/Flow v3.4 - 9 Edit.md`, step 4.
 
 Frames are always pulled by frame index from a decode from the start, never by `-ss` seeking.

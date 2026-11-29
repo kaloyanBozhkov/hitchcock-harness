@@ -1,5 +1,5 @@
 """Get Higgsfield media ids for a film's local files without a signed link ever reaching the chat, a log or a command line.
-Flow v3.3 - 7 Takes, step 3. The registry is <film>/generations/upload-registry.json: film-relative path -> {media_id, sha1, size,
+Flow v3.4 - 7 Takes, step 3. The registry is <film>/generations/upload-registry.json: film-relative path -> {media_id, sha1, size,
 type, uploaded}. A film made before generations/ keeps blocks/upload-registry.json, read and written in place; its older
 entries are a bare media id with no sha1.
 
