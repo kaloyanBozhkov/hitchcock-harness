@@ -11,7 +11,7 @@
 //   "api_error_params":{"rate_limit_info":{"status":"rejected",…}},"message":{"content":[{"type":"text",
 //   "text":"You've hit your 5-hour limit · resets 3pm"}]}} and a result with is_error true and the same words.
 import { createHash } from 'node:crypto';
-import { constants, readFileSync } from 'node:fs';
+import { constants, readFileSync, statSync } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, realpath, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,7 +127,16 @@ export interface AccountsState { films: Record<string, FilmAccount>; accounts: R
 
 const stateFile = () => path.join(claudeConfig().harnessDir, 'alma-accounts.json');
 // one copy per server process, shared by every module copy a dev server makes; the file is written behind it
-const g = globalThis as unknown as { __almaAccounts?: { file: string; state: AccountsState; chain: Promise<void>; dirty: boolean } };
+const g = globalThis as unknown as { __almaAccounts?: { file: string; state: AccountsState; chain: Promise<void>; dirty: boolean; mtime?: number }; __almaAccountsFollow?: boolean };
+
+/** A web app whose Almas run in the keeper (docs/keeper.md) only reads the record, which the keeper writes: from now on
+ *  each read takes the file again when it changed on disk. Never set in process, so nothing changes there. */
+export function followAccountsFile(): void {
+  g.__almaAccountsFollow = true;
+}
+function mtimeOf(file: string): number | undefined {
+  try { return statSync(file).mtimeMs; } catch { return undefined; }
+}
 
 function parseState(text: string): AccountsState {
   const j = obj(JSON.parse(text));
@@ -159,10 +168,18 @@ function parseState(text: string): AccountsState {
 /** The record (read from the file once per server process, then kept in memory and written behind every change). */
 export function readAccountsState(): AccountsState {
   const file = stateFile();
-  if (g.__almaAccounts?.file === file) return g.__almaAccounts.state;
+  const box = g.__almaAccounts;
+  if (box?.file === file) {
+    if (!g.__almaAccountsFollow || box.dirty) return box.state;
+    const m = mtimeOf(file);
+    if (m === box.mtime) return box.state;
+    try { box.state = parseState(readFileSync(file, 'utf8')); box.mtime = m; } catch { /* mid-write: the last copy */ }
+    return box.state;
+  }
+  const mtime = g.__almaAccountsFollow ? mtimeOf(file) : undefined;
   let state: AccountsState = { films: {}, accounts: {} };
   try { state = parseState(readFileSync(file, 'utf8')); } catch { /* no file yet */ }
-  g.__almaAccounts = { file, state, chain: Promise.resolve(), dirty: false };
+  g.__almaAccounts = { file, state, chain: Promise.resolve(), dirty: false, mtime };
   return state;
 }
 

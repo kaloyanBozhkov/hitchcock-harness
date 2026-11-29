@@ -103,6 +103,7 @@
     "variation-shots:test": "tsx scripts/variation-shots-test.ts",
     "cleaned-dialogue:test": "tsx scripts/cleaned-dialogue-test.ts",
     "cutdetect:test": "tsx scripts/cut-detect-test.ts",
+    "keeper:test": "tsx scripts/keeper-test.ts",
     "test:quick": "node tests/run.mjs quick",
     "test:changed": "node tests/run.mjs changed",
     "test:slow": "node tests/run.mjs slow"

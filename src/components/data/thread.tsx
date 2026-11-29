@@ -283,7 +283,7 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
     const run = async (): Promise<boolean> => {
       let why = '';
       try {
-        const r = await almaFetch(film, `/api/films/${film}/thread`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: p.text, context: p.context }) });
+        const r = await almaFetch(film, `/api/films/${film}/thread`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: p.text, context: p.context, key: p.key }) });
         if (r.ok) {
           const body = (await r.json().catch(() => undefined)) as { event?: ThreadEvent } | undefined;
           patch(p.key, { state: 'sent', serverId: body?.event?.id });

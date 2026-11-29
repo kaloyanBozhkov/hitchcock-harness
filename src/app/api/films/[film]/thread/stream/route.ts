@@ -5,7 +5,7 @@
 // what came after it. Through a Cloudflare tunnel the stream is short (see src/server/sse.ts).
 import { connection } from 'next/server';
 import { isMock, mockSubscribe, sseResponse } from '@/fixtures/mock';
-import { getAlma } from '@/server/claude/process';
+import { alma as almaOf } from '@/server/claude/almas';
 import { validFilm } from '@/server/claude/thread';
 import type { ThreadEvent, ThreadInfo } from '@/server/types';
 import { lastEventId, shortStream, TUNNEL_RETRY_MS, viaTunnel } from '@/server/sse';
@@ -17,7 +17,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   const { film } = await ctx.params;
   if (!validFilm(film)) return Response.json({ error: 'unknown film' }, { status: 404 });
   if (isMock()) return sseResponse((write) => mockSubscribe(film, write), req.signal); // fixture shim, removed at integration
-  const alma = getAlma(film);
+  const alma = almaOf(film);
   await alma.currentSessionId();
   const enc = new TextEncoder();
   let cleanup = (): void => undefined;

@@ -208,8 +208,9 @@ const TELL_WITHIN_MS = 24 * 3600_000;
 /** Alma is told, with her next message, of a take that landed with a count off its plan; the thread shows the line. */
 async function tellAlma(film: FilmTarget, t: Todo, count: ShotCount): Promise<void> {
   const { line, note } = countNote(`${t.scene} · ${t.name}`, path.relative(film.dir, t.abs), count);
-  const { getAlma } = await import('../claude/process');
-  getAlma(film.slug).tellNext(line, note);
+  // the film's Alma wherever she runs: in this server, or in her keeper (docs/keeper.md)
+  const { alma } = await import('../claude/almas');
+  alma(film.slug).tellNext(line, note);
 }
 
 /** One take at a time: a film with thirty takes must not start thirty ffmpegs. */

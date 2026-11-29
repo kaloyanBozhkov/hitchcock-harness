@@ -556,6 +556,8 @@ export interface ThreadInfo {
    *  `since`: when the turn now running was handed to her; `queued`: messages waiting behind it. A turn the CLI starts
    *  by itself (a background job's report) is not counted: the pages see it in the thread. */
   turn?: { working: boolean; since?: string; queued: number };
+  /** HARNESS_KEEPER=1 only: the web app has lost its connection to Alma's keeper and is getting it back (docs/keeper.md). */
+  keeper?: 'reconnecting';
 }
 
 // ---- The edit (build step 4). The timeline is a file in the film folder: cut/<version>.json.

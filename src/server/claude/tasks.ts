@@ -363,7 +363,7 @@ export class TaskTracker {
   }
 
   /** Takes over the end of jobs another reading (the transcript) knows about and this tracker never heard. */
-  learnEnded(from: TaskTracker): boolean {
+  learnEnded(from: Pick<TaskTracker, 'get'>): boolean {
     let changed = false;
     for (const c of this.cards.values()) {
       if (c.state !== 'running' && c.state !== 'queued') continue;

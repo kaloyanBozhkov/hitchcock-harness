@@ -97,7 +97,13 @@ interface LiveTurn { own: boolean; since: number; ids: Set<string>; need: Set<st
 /** `make`: a message from the harness itself (the resume after an account limit), written when it goes out. */
 interface Queued { id: string; text: string; context?: HarnessContext; startedAt?: string; make?: (lines: string[]) => string }
 
-const MAX_BUFFER = 3000;
+export const MAX_BUFFER = 3000;
+
+/** A buffer over MAX_BUFFER: finals kept, the oldest partial texts dropped first. The keeper's client mirror trims
+ *  with the same function, so its copy stays the keeper's. */
+export function trimBuffer(buffer: ThreadEvent[]): ThreadEvent[] {
+  return buffer.filter((e, i) => !(e.kind === 'assistant_text' && e.partial && i < buffer.length - 200)).slice(-MAX_BUFFER);
+}
 
 export class AlmaSession {
   readonly film: string;
@@ -198,7 +204,7 @@ export class AlmaSession {
       turn: { working: this.busy, ...(this.inFlight?.startedAt ? { since: this.inFlight.startedAt } : {}), queued: this.queue.length } };
   }
   /** The transcript shows some jobs ended that the live stream never reported: take that over. */
-  learnEnded(from: TaskTracker): void {
+  learnEnded(from: Pick<TaskTracker, 'get'>): void {
     // a tracker made before a dev hot reload keeps its old class: give it the new methods (as getAlma does for the session)
     if (!(this.tasks instanceof TaskTracker)) Object.setPrototypeOf(this.tasks, TaskTracker.prototype);
     if (this.tasks.learnEnded(from)) this.emitInfo();
@@ -255,13 +261,27 @@ export class AlmaSession {
     };
   }
 
+  /** What a keeper's client mirrors (src/server/keeper): the buffer with each event's emission number, the range of
+   *  this session's numbers and the ids hidden so far. */
+  snapshot(): { cwd: string; firstSeq: number; seq: number; events: [number, ThreadEvent][]; hidden: string[] } {
+    return { cwd: this.cwd, firstSeq: this.firstSeq, seq: this.seq, events: this.buffer.map((e) => [this.seqOf.get(e) ?? 0, e]), hidden: [...this.hiddenIds()] };
+  }
+  /** The state a keeper's client reads synchronously. `working`: a turn, a queued message, a sub-agent or a background
+   *  job of the CLI's is under way (what a keeper restart waits for, and what keeper-live.json records). */
+  state(): { busy: boolean; alive: boolean; midTurn: boolean; sessionId?: string; working: boolean } {
+    const working = this.inFlight !== null || this.queue.length > 0 || this.tasks.running().length > 0 || (!!this.child && (this.bgCount ?? 0) > 0) || this.switching || this.starting;
+    return { busy: this.busy, alive: this.alive, midTurn: this.midTurn, sessionId: this.sessionId, working };
+  }
+  /** A line in the thread from the harness itself (the keeper's restart notes); `tellAlma` rides on her next message. */
+  note(text: string, tellAlma?: string): void {
+    this.emit({ kind: 'system', id: randomUUID(), at: new Date().toISOString(), text });
+    if (tellAlma) this.earlierNote = this.earlierNote ? `${this.earlierNote}\n\n${tellAlma}` : tellAlma;
+  }
+
   private emit(ev: ThreadEvent): void {
     this.seqOf.set(ev, ++this.seq);
     this.buffer.push(ev);
-    if (this.buffer.length > MAX_BUFFER) {
-      // keep finals; drop the oldest partial texts first
-      this.buffer = this.buffer.filter((e, i) => !(e.kind === 'assistant_text' && e.partial && i < this.buffer.length - 200)).slice(-MAX_BUFFER);
-    }
+    if (this.buffer.length > MAX_BUFFER) this.buffer = trimBuffer(this.buffer);
     for (const fn of this.listeners) {
       try { fn(ev); } catch { /* a closed stream */ }
     }

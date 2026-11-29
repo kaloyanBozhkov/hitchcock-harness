@@ -42,6 +42,7 @@ export default [
   { file: 'scripts/harden-test.ts', tier: 'quick', covers: ['src/proxy.ts', 'src/lib/defuse.ts', 'src/server/claude/thread.ts', 'src/server/context.ts', 'src/server/actions/progress.ts', 'src/server/edit/timeline.ts', 'src/server/childEnv.ts', 'src/server/claude/redact.ts', 'src/components/lib/debrief.ts'], secs: 2 },
   { file: 'scripts/hearit-test.ts', tier: 'quick', covers: ['src/components/feed/hearIt.ts', 'src/server/films/read/feed.ts', 'src/server/edit/hear.ts', 'src/fixtures/soundcards.ts'], secs: 1 },
   { file: 'scripts/history-list-test.ts', tier: 'quick', covers: ['src/components/edit/historyList.ts', 'src/components/edit/history.ts'], secs: 1 },
+  { file: 'scripts/keeper-test.ts', tier: 'slow', covers: ['src/server/keeper/**', 'src/server/claude/almas.ts', 'src/server/claude/process.ts', 'src/server/claude/thread.ts', 'src/server/claude/notify.ts', 'src/server/claude/accounts.ts', 'src/app/api/keeper/**', 'src/app/api/films/*/thread/**', 'src/instrumentation.ts', 'scripts/fixtures/fake-claude.mjs'], secs: 150 },
   { file: 'scripts/keyboard-test.ts', tier: 'quick', covers: ['src/components/shell/keyboard.ts', 'src/components/shell/ThreadColumn.tsx'], secs: 1 },
   { file: 'scripts/layouts-test.ts', tier: 'quick', covers: ['src/components/edit/layouts.ts', 'src/server/edit/layouts.ts', 'src/server/edit/plan.ts', 'src/components/edit/planned.ts', 'src/components/edit/LayoutsBar.tsx', 'src/fixtures/day1.ts'], secs: 1 },
   { file: 'scripts/left-test.ts', tier: 'quick', covers: [...LEFT], secs: 1 },

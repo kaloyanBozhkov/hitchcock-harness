@@ -5,7 +5,8 @@
 // DELETE → interrupts Alma's current turn (a sample film's open turn ends: src/fixtures/mock.ts mockStop)
 import { connection } from 'next/server';
 import { defuse } from '@/lib/defuse';
-import { getAlma } from '@/server/claude/process';
+import { alma } from '@/server/claude/almas';
+import { KeeperUnavailable, NOT_SENT_WORDS } from '@/server/keeper/client';
 import { isAlmaModel } from '@/server/claude/model';
 import { hasReserveKey, readReserve } from '@/server/claude/reserve';
 import { isMock, mockPost, mockStop, mockThread } from '@/fixtures/mock';
@@ -44,7 +45,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   } catch {
     return Response.json({ error: 'body must be JSON {text, context}' }, { status: 400 });
   }
-  const b = (body ?? {}) as { text?: unknown; context?: unknown };
+  const b = (body ?? {}) as { text?: unknown; context?: unknown; key?: unknown };
   // a <harness-action> tag typed by hand is defused: only the harness's own buttons write the real one
   const text = typeof b.text === 'string' ? defuse(b.text.trim()) : '';
   // a message can be a button's ask alone (a chip that carries it, the box left empty: 22 Nov 2026)
@@ -59,8 +60,16 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   // "/compact" (alone, or followed by what to keep) is Claude Code's own command: it only works as the first thing
   // in the message, so it goes to Alma without the page context in front of it
   const command = /^\/compact(\s|$)/.test(text);
-  const result = await sendToAlma(film, text, command ? undefined : context);
-  return Response.json(result, { status: 202 });
+  // the page's key for the message: a retry of one Alma's keeper already took is the same message (docs/keeper.md)
+  const key = typeof b.key === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(b.key) ? `page:${b.key}` : undefined;
+  try {
+    const result = await sendToAlma(film, text, command ? undefined : context, key);
+    return Response.json(result, { status: 202 });
+  } catch (e) {
+    // only with HARNESS_KEEPER=1: the keeper could not be reached, so nothing was queued; the page shows "Not sent"
+    if (e instanceof KeeperUnavailable) return Response.json({ error: e.message.startsWith(NOT_SENT_WORDS) ? e.message : `${NOT_SENT_WORDS} (${e.message})` }, { status: 503 });
+    throw e;
+  }
 }
 
 export async function PATCH(req: Request, ctx: Ctx): Promise<Response> {
@@ -70,9 +79,9 @@ export async function PATCH(req: Request, ctx: Ctx): Promise<Response> {
   const b = ((await req.json().catch(() => ({}))) ?? {}) as { model?: unknown };
   if (!isAlmaModel(b.model)) return Response.json({ error: 'model is not one of the offered ones' }, { status: 400 });
   if (isMock()) return Response.json({ ok: true });
-  const alma = getAlma(film);
-  const r = await alma.setModel(b.model);
-  return Response.json({ ...r, info: alma.info() }, { status: r.ok ? 200 : 409 });
+  const a = alma(film);
+  const r = await a.setModel(b.model);
+  return Response.json({ ...r, info: a.info() }, { status: r.ok ? 200 : 409 });
 }
 
 export async function DELETE(_req: Request, ctx: Ctx): Promise<Response> {
@@ -83,6 +92,6 @@ export async function DELETE(_req: Request, ctx: Ctx): Promise<Response> {
     mockStop(film);
     return Response.json({ ok: true });
   }
-  const r = await getAlma(film).interrupt();
+  const r = await alma(film).interrupt();
   return Response.json(r, { status: r.ok ? 200 : 409 });
 }
