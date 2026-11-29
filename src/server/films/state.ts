@@ -258,7 +258,11 @@ function markPick(rounds: Round[] | undefined, id: string | undefined): void {
 }
 
 // Survive Next.js dev reloads: one cache per process, shared with the watcher.
-interface Cached { promise: Promise<FilmStateX>; at: number; seq: number; used: number; settled: boolean }
+interface Cached {
+  promise: Promise<FilmStateX>; at: number; seq: number; used: number; settled: boolean;
+  /** The registry's entry the state was built from (as JSON), and when it was last found unchanged. */
+  ref: string; refAt: number;
+}
 /** The last state's content (a hash without its stamp) and the stamp it carried, per film: a state built again with
  *  the same content and no change seen in between keeps the stamp, so it is the same frame and is not pushed again. */
 interface Stamp { hash: string; stamp: string; gen: number }
@@ -287,6 +291,9 @@ const UNWATCHED_MS = 5_000;
 /** The ceiling while a watcher runs (it tells of every change, invalidateFilmState): a change it missed (the drive
  *  remounted, a file deeper than it looks) still shows after this. */
 const WATCHED_MS = 10 * 60_000;
+/** The registry's part of a kept state (status, stage, the delivery folders: from folders no watch sees; the registry
+ *  refreshes itself once a minute) is looked at again when older than this: changed, the state is built again. */
+const REF_MS = Number(process.env.HARNESS_STATE_REF_MS || 60_000);
 /** At most this many film states are kept (2 to 10 MB each); the oldest used goes first. Unwatched ones older than
  *  UNWATCHED_MS are dropped at once: they would be built again anyway. */
 export const MAX_STATES = 6;
@@ -318,12 +325,21 @@ const realDeps: StateDeps = { find: findFilm, build: buildFilmState };
 export async function getFilmState(slug: string, deps: StateDeps = realDeps): Promise<FilmStateX | undefined> {
   const now = Date.now();
   const hit = cache.get(slug);
-  if (hit && trusted(slug, hit, now)) { hit.used = now; return hit.promise; }
+  if (hit && trusted(slug, hit, now)) {
+    hit.used = now;
+    // the registry's part looked at again behind the answer (finding the film can rebuild the registry: ~0.1 s); when it
+    // changed, the state is dropped and the watcher pushes the rebuilt one to the pages (onFilmRefChanged)
+    if (now - hit.refAt >= REF_MS && hit.settled) {
+      hit.refAt = now;
+      void refChanged(slug, hit, deps).then((changed) => { if (changed) for (const fn of refListeners) { try { fn(slug); } catch { /* a listener's own trouble */ } } }, () => undefined);
+    }
+    return hit.promise;
+  }
   // the registry (status, stage, the delivery folders) refreshes itself once a minute
   const film = await deps.find(slug);
   if (!film) return undefined;
   const gen = gens.get(slug) ?? 0;
-  const entry: Cached = { promise: deps.build(film).then((s) => stampState(slug, s, gen)), at: Date.now(), seq: ++seq.n, used: Date.now(), settled: false };
+  const entry: Cached = { promise: deps.build(film).then((s) => stampState(slug, s, gen)), at: Date.now(), seq: ++seq.n, used: Date.now(), settled: false, ref: refJson(film), refAt: Date.now() };
   cache.set(slug, entry);
   trimCache(entry);
   entry.promise.then((state) => {
@@ -336,6 +352,32 @@ export async function getFilmState(slug: string, deps: StateDeps = realDeps): Pr
     if (cache.get(slug) === entry) cache.delete(slug);
   });
   return entry.promise;
+}
+
+const refJson = (film: FilmRefX | undefined): string => JSON.stringify(film ?? null);
+const refListeners = ((globalThis as unknown as { __filmRefListeners?: Set<(slug: string) => void> }).__filmRefListeners ??= new Set());
+/** Told when a kept state was dropped because the registry's part of it changed (found on a read): the watcher pushes. */
+export function onFilmRefChanged(fn: (slug: string) => void): () => void {
+  refListeners.add(fn);
+  return () => { refListeners.delete(fn); };
+}
+
+/** True (and the kept state dropped, with a new stamp to come) when the registry's entry for the film is no longer the
+ *  one the kept state was built from; false when it is (looked at again after REF_MS). */
+async function refChanged(slug: string, hit: Cached, deps: StateDeps): Promise<boolean> {
+  const film = await deps.find(slug).catch(() => undefined);
+  if (cache.get(slug) !== hit) return true;   // replaced meanwhile: the caller builds or finds the newer one
+  if (film && refJson(film) === hit.ref) { hit.refAt = Date.now(); return false; }
+  invalidateFilmState(slug);
+  return true;
+}
+
+/** For the watcher's look every minute: true when the film's kept state was built from a registry entry that has
+ *  changed since (it is then dropped; the caller pushes the rebuilt one). */
+export async function filmRefStale(slug: string, deps: StateDeps = realDeps): Promise<boolean> {
+  const hit = cache.get(slug);
+  if (!hit || !hit.settled || Date.now() - hit.refAt < REF_MS) return false;
+  return refChanged(slug, hit, deps);
 }
 
 /** A state whose content is what the last one had, with no change told in between (`gen`), carries the last one's

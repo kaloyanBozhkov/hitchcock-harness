@@ -3,9 +3,11 @@
 // whenever the film's files change, sizes, frame counts as SMPTE, and the small rows the boards use.
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { keptGet } from '@/components/lib/sharedGet';
 
-// The last answer of each route, so a page opened again draws at once (then reads it again), and one read in
-// flight per address and change, so a page and a section of it asking the same route make one request.
+// The last answer of each route, so a page opened again draws at once (then reads it again), and one read per address
+// and change, so a page and a section of it asking the same route make one request (sharedGet.ts keptGet: also one
+// asking a few seconds later, for the same state of the film).
 // An answer word for word the same as the last one keeps the last one's object: the film's state sent again with only a
 // new time in it reads the routes again, and the same answers then draw nothing (the board's cut and shots).
 const lastAnswer = new Map<string, unknown>();
@@ -15,13 +17,12 @@ function getJson(url: string, dep?: string): Promise<{ ok: boolean; status: numb
   const key = `${url}\n${dep ?? ''}`;
   let p = inFlight.get(key);
   if (!p) {
-    p = fetch(url, { cache: 'no-store' }).then(async (r) => {
-      const text = await r.text().catch(() => '');
-      if (r.ok && lastText.get(url) === text && lastAnswer.has(url)) return { ok: true, status: r.status, body: lastAnswer.get(url) };
+    p = keptGet(url, dep).then(({ ok, status, text }) => {
+      if (ok && lastText.get(url) === text && lastAnswer.has(url)) return { ok: true, status, body: lastAnswer.get(url) };
       let body: unknown;
       try { body = JSON.parse(text); } catch { body = {}; }
-      if (r.ok) lastText.set(url, text);
-      return { ok: r.ok, status: r.status, body };
+      if (ok) lastText.set(url, text);
+      return { ok, status, body };
     });
     inFlight.set(key, p);
     void p.finally(() => { if (inFlight.get(key) === p) inFlight.delete(key); }).catch(() => undefined);

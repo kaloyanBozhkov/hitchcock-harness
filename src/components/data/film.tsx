@@ -10,13 +10,15 @@
 // state at once and reads it afresh behind it; until the fresh one lands `stale` is true (the frame shows a quiet
 // "Updating" mark, and what sends a choice or an answer waits for the fresh state). The page tells the server which
 // state it holds (the kept copy's id, or the last read's), so an unchanged state is not sent again: a 304 for the read,
-// a "same" frame for the stream.
+// a "same" frame for the stream. The stream never carries the state (src/server/films/stateStream.ts): it says a new state
+// is there (`changed`: the page reads it, compressed, or 304) or that only its time moved (`stamp`: the page puts the new
+// time in its copy, and the pages read their side files again on it).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { FilmState } from '@/server/types';
 import { listedKeys, withSent } from '@/components/lib/sent';
 import { unsend, useSent } from './choices';
 import { keptState, keepState } from './keptStates';
-import { fromWire } from '@/lib/stateWire';
+import { fromWire, withStamp } from '@/lib/stateWire';
 
 interface FilmValue {
   state?: FilmState; raw?: FilmState; error?: string; refresh?: () => void;
@@ -47,6 +49,8 @@ export function FilmProvider({ film, children }: { film: string; children: React
     let lastRaw = kept?.raw ?? '';
     // the server's id of that state: a read says it has it (If-None-Match) and gets a 304 with no body when unchanged
     let lastId = kept?.id ?? '';
+    // that state as parsed (a `stamp` event gives it a new time)
+    let held: FilmState | undefined = kept?.state;
     let fresh = false;
     const markFresh = (): void => { if (live && !fresh) { fresh = true; setV((p) => ({ ...p, fresh: true })); } };
     const take = (raw: string, id: string | undefined): void => {
@@ -57,25 +61,61 @@ export function FilmProvider({ film, children }: { film: string; children: React
         const state = fromWire(JSON.parse(raw) as FilmState);
         lastRaw = raw;
         lastId = id ?? '';
+        held = state;
         fresh = true;
         keepState(film, state, raw, lastId || undefined);
         setV({ state, fresh: true });
       } catch { /* a partial frame */ }
     };
-    const load = (initial: boolean) =>
-      fetch(`/api/films/${film}/state`, { cache: 'no-store', signal: ac.signal, headers: lastId && lastRaw ? { 'if-none-match': `"${lastId}"` } : {} })
+    // reads answer in the order sent: an answer to an older read that comes after a newer one's is dropped
+    let sentN = 0;
+    let tookN = 0;
+    // a read the stream asked for (`changed`) that failed is tried again, so the page is never left on an older state
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const load = (initial: boolean): Promise<void> => {
+      const n = ++sentN;
+      clearTimeout(retry);
+      const again = (): void => { if (live && !initial) { clearTimeout(retry); retry = setTimeout(() => { void load(false); }, 2000); } };
+      return fetch(`/api/films/${film}/state`, { cache: 'no-store', signal: ac.signal, headers: lastId && lastRaw ? { 'if-none-match': `"${lastId}"` } : {} })
         .then(async (r) => {
-          if (r.status === 304) { markFresh(); return; }
-          if (r.ok) { const raw = await r.text(); take(raw, r.headers.get('etag')?.replace(/^W\//, '').replace(/"/g, '') || undefined); return; }
+          if (r.status === 304) { if (n > tookN) tookN = n; markFresh(); return; }
+          if (r.ok) {
+            const raw = await r.text();
+            if (n < tookN) return;
+            tookN = n;
+            take(raw, r.headers.get('etag')?.replace(/^W\//, '').replace(/"/g, '') || undefined);
+            return;
+          }
           const error = ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `state: ${r.status}`;
           // a kept copy stays on screen (still marked as not fresh) when the read fails
           if (live && initial) setV((p) => ({ ...p, error: p.state ? undefined : error }));
+          again();
         })
-        .catch(() => { if (live && initial) setV((p) => ({ ...p, error: p.state ? undefined : 'The harness server is not answering' })); });
+        .catch(() => {
+          if (live && initial) setV((p) => ({ ...p, error: p.state ? undefined : 'The harness server is not answering' }));
+          again();
+        });
+    };
+    /** Only the time moved: the new time in the copy held, when the copy is the one the server named. */
+    const stamp = (data: string, id: string | undefined): void => {
+      let d: { from?: string; updatedAt?: string };
+      try { d = JSON.parse(data) as typeof d; } catch { d = {}; }
+      const raw = d.from && d.from === lastId && d.updatedAt && id ? withStamp(lastRaw, d.updatedAt) : undefined;
+      if (!live) return;
+      if (!raw || !held) { void load(false); return; }
+      sentN++; tookN = sentN;   // a read in flight from before is older than this
+      const state = { ...held, updatedAt: d.updatedAt! };
+      held = state;
+      lastRaw = raw;
+      lastId = id!;
+      fresh = true;
+      keepState(film, state, raw, lastId);
+      setV({ state, fresh: true });
+    };
     reload.current = () => { void load(false); };
     // The stream opens once the first read is back, saying which state the page holds: its first frame is then only
     // "same" when nothing changed in between (it carried the whole state again before). A change in between
-    // comes as a whole frame, so the page is never left on an older state.
+    // comes as `changed`, and the page reads it, so the page is never left on an older state.
     let es: EventSource | undefined;
     const openStream = (): void => {
       if (!live || es) return;
@@ -83,6 +123,10 @@ export function FilmProvider({ film, children }: { film: string; children: React
       es.onopen = () => { lastHeard = Date.now(); };
       es.addEventListener('ping', () => { lastHeard = Date.now(); });
       es.addEventListener('same', () => { lastHeard = Date.now(); markFresh(); });
+      // a new state: read it (compressed, or a 304 when the page has it already)
+      es.addEventListener('changed', (m) => { lastHeard = Date.now(); if ((m as MessageEvent).data !== lastId) void load(false); });
+      es.addEventListener('stamp', (m) => { lastHeard = Date.now(); const e = m as MessageEvent; stamp(e.data, e.lastEventId || undefined); });
+      // a whole state in the frame (a server from before the change)
       es.onmessage = (m) => {
         lastHeard = Date.now();
         take(m.data, m.lastEventId || undefined);
@@ -96,7 +140,7 @@ export function FilmProvider({ film, children }: { film: string; children: React
         void load(false);
       }
     }, 1000);
-    return () => { live = false; ac.abort(); es?.close(); clearInterval(timer); };
+    return () => { live = false; ac.abort(); es?.close(); clearInterval(timer); clearTimeout(retry); };
   }, [film]);
   const sent = useSent(film);
   const raw = v.state;

@@ -13,16 +13,30 @@ import { toWire } from '@/lib/stateWire';
 // The page says which state it holds, and the same state is not sent again (1 to 7 MB a film switch):
 // the plain read answers 304 with no body to If-None-Match "<its ETag>", and the stream's first frame is
 // `event: same` (with the id) instead of the whole state when the page opened it with ?have=<that id>.
+// a sample film's time, moved on each change in memory, so the plain read gives what the stream announced (the stream
+// sends only the new id: the page reads the state, src/server/films/stateStream.ts)
+const mockStamps = ((globalThis as unknown as { __hhMockStateStamps?: Map<string, string> }).__hhMockStateStamps ??= new Map());
+/** One new time per change, however many pages listen (each stream's listener is told the same change at once). */
+const newMockStamp = (film: string): void => {
+  const at = mockStamps.get(film);
+  if (!at || Date.now() - Date.parse(at) > 100) mockStamps.set(film, new Date().toISOString());
+};
+const mockNow = (film: string): ReturnType<typeof mockState> => {
+  const s = mockState(film);
+  const at = mockStamps.get(film);
+  return s && at ? { ...s, updatedAt: at } : s;
+};
+
 export async function GET(req: Request, { params }: RouteContext<'/api/films/[film]/state'>) {
   await connection();
   const { film } = await params;
   const stream = new URL(req.url).searchParams.get('stream') === '1';
   if (isMock()) {
-    const state = mockState(film);
+    const state = mockNow(film);
     if (!state) return Response.json({ error: `No film "${film}"` }, { status: 404 });
     // a change in memory (a sample release, stage 3; a sample story or script saved, ASKS 64) sends the state again,
     // read afresh, with a new time, as the watcher would
-    return stream ? sse(req, (write) => { write(state); return mockWatch(film, () => write({ ...(mockState(film) ?? state), updatedAt: new Date().toISOString() })); }) : jsonOrUnchanged(req, toWire(state));
+    return stream ? sse(req, (write) => { write(state); return mockWatch(film, () => { newMockStamp(film); write(mockNow(film) ?? state); }); }) : jsonOrUnchanged(req, toWire(state));
   }
   // a page that follows the film: its watch first, so the state read next is newer than it and stays trusted while it
   // runs (no second build and push when the watch starts; src/server/films/watcher.ts)

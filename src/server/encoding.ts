@@ -15,6 +15,10 @@ import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 
 export const ENCODED = 'x-hh-content-encoding';
+/** Next drops a route answer's Content-Length too (send-response.js, with Content-Encoding), so a file's answer went
+ *  chunked with no length: a range answer (206) should say its length (Safari on the phone is strict about its video).
+ *  The private header LENGTH becomes Content-Length, as ENCODED becomes Content-Encoding. */
+export const LENGTH = 'x-hh-content-length';
 /** Below this many characters an answer goes as it is (as Next's own compression does below 1 kB). */
 const MIN_CHARS = 2048;
 
@@ -29,6 +33,7 @@ export function fixResponses(): void {
     const n = typeof name === 'string' ? name.toLowerCase() : '';
     if (n === 'content-type' && Array.isArray(value) && value.length === 1) value = value[0];
     if (n === ENCODED) return set.call(this, 'content-encoding', Array.isArray(value) ? value[0] : value);
+    if (n === LENGTH) return set.call(this, 'content-length', Array.isArray(value) ? value[0] : value);
     return set.call(this, name, value);
   };
   g.__hhResponsesFixed = true;
@@ -36,6 +41,10 @@ export function fixResponses(): void {
 
 /** False until fixResponses ran in this process: an answer is never sent encoded without its Content-Encoding. */
 export const canEncode = (): boolean => !!g.__hhResponsesFixed;
+
+/** The headers that give a file's answer its length on the wire: Content-Length (dropped by Next) and, once
+ *  fixResponses ran, the private header that becomes it. */
+export const lengthHeaders = (n: number): Record<string, string> => ({ 'content-length': String(n), ...(canEncode() ? { [LENGTH]: String(n) } : {}) });
 
 export type Encoding = 'br' | 'gzip';
 

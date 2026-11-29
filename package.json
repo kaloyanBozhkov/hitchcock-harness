@@ -111,6 +111,8 @@
     "state-wire:test": "tsx scripts/state-wire-test.ts",
     "encoding:test": "tsx scripts/encoding-test.ts",
     "move-over-link:test": "tsx scripts/move-over-link-test.ts",
+    "watch-guard:test": "tsx scripts/watch-guard-test.ts",
+    "media-length:test": "tsx scripts/media-length-test.ts",
     "test:quick": "node tests/run.mjs quick",
     "test:changed": "node tests/run.mjs changed",
     "test:slow": "node tests/run.mjs slow"

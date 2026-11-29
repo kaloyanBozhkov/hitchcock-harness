@@ -5,17 +5,19 @@
 // 18 to 64 thousand files and its close froze the whole server 0.7 to 1.7 s per switch of film (8.6 s for four at once).
 // A watch stays open for IDLE_MS after its last page leaves, so a quick switch back finds it (and the state it keeps
 // valid, state.ts) still there; at most MAX_WATCHES stay open, the longest idle closes first.
-import { realpathSync, watch, type FSWatcher } from 'node:fs';
+import { promises as fsp, realpathSync, statSync, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { harnessConfig } from '../config';
 import { findFilm } from './registry';
-import { getFilmState, invalidateFilmState, markWatched, type FilmStateX, type StateDeps } from './state';
+import { filmRefStale, getFilmState, invalidateFilmState, markWatched, onFilmRefChanged, type FilmStateX, type StateDeps } from './state';
 import type { FilmRefX } from './registry';
 
 type Listener = (state: FilmStateX) => void;
 
 interface FilmWatch {
   root: string;
+  /** The folder's identity when the watch opened (device and inode): a drive unmounted and mounted again gives another. */
+  ino?: string;
   taste: string;
   handles: FSWatcher[];
   listeners: Set<Listener>;
@@ -25,6 +27,8 @@ interface FilmWatch {
   retry?: ReturnType<typeof setTimeout>;
   timer?: ReturnType<typeof setTimeout>;
   fire?: () => void;
+  /** Stops trusting the watch and opens it again in a while (the drive went away, or the folder did). */
+  broken?: () => void;
   deps?: StateDeps;                               // tests only: how the state is found and built
 }
 
@@ -35,6 +39,15 @@ export interface WatchOpts { find?: (slug: string) => Promise<FilmRefX | undefin
 export const IDLE_MS = Number(process.env.HARNESS_WATCH_IDLE_MS || 10 * 60_000);
 /** At most this many films are watched at once (pages open on more keep theirs; only idle ones are closed). */
 export const MAX_WATCHES = 4;
+/** A watch younger than this is never closed to make room: it was opened for a page that is about to subscribe (else
+ *  a fifth film's watch was closed as soon as it opened, and its subscription reopened it in a loop that froze the
+ *  server). Pages keep theirs, so more than MAX_WATCHES can be open while pages need them. */
+export const GRACE_MS = Number(process.env.HARNESS_WATCH_GRACE_MS || 15_000);
+/** How often every watch is looked over: the folder still there and the same (a drive unmounted gives no event), the
+ *  registry's part of the state (status, stage: from folders the watch does not see), and the cap. */
+export const CHECK_MS = Number(process.env.HARNESS_WATCH_CHECK_MS || 60_000);
+/** How long after a folder went away its watch is tried again. */
+const RETRY_MS = Number(process.env.HARNESS_WATCH_RETRY_MS || 5_000);
 
 // survive Next.js dev reloads: one watcher per film per process
 const g = globalThis as unknown as { __filmWatches2?: Map<string, FilmWatch>; __filmWatchesOpening?: Map<string, Promise<FilmWatch | undefined>> };
@@ -101,9 +114,10 @@ function openHandles(slug: string, fw: FilmWatch): void {
       fw.since = Date.now();
       openHandles(slug, fw);
       if (fw.handles.length) { markWatched(slug, true); fire(); }
-    }, 5_000);
+    }, RETRY_MS);
     fw.retry.unref?.();
   };
+  fw.broken = onError;
   try {
     const h = watch(fw.root, { recursive: true, persistent: false }, (_ev, name) => {
       if (name == null || counts(fw.root, String(name))) fire();
@@ -113,6 +127,7 @@ function openHandles(slug: string, fw: FilmWatch): void {
   } catch {
     return onError();
   }
+  fw.ino = inoOf(fw.root);
   try {
     const base = path.basename(fw.taste);
     const h = watch(path.dirname(fw.taste), { persistent: false }, (_ev, name) => {
@@ -135,12 +150,18 @@ function closeWatch(slug: string): void {
   fw.handles = [];
 }
 
-/** Closes the longest idle watches while more than MAX_WATCHES are open. */
+/** The folder's device and inode ("" when it is not there). */
+function inoOf(dir: string): string {
+  try { const st = statSync(dir); return `${st.dev}:${st.ino}`; } catch { return ''; }
+}
+
+/** Closes the longest idle watches while more than MAX_WATCHES are open; never one with a page, nor one just opened. */
 function trimWatches(): void {
+  const now = Date.now();
   while (watches.size > MAX_WATCHES) {
     let old: string | undefined;
     let oldIdle = Infinity;
-    for (const [slug, fw] of watches) if (!fw.listeners.size && fw.idleSince !== undefined && fw.idleSince < oldIdle) { old = slug; oldIdle = fw.idleSince; }
+    for (const [slug, fw] of watches) if (!fw.listeners.size && now - fw.since >= GRACE_MS && fw.idleSince !== undefined && fw.idleSince < oldIdle) { old = slug; oldIdle = fw.idleSince; }
     if (!old) return;
     closeWatch(old);
   }
@@ -190,9 +211,14 @@ function armIdle(slug: string, fw: FilmWatch): void {
 
 /** Calls `fn` with the rebuilt state after each burst of changes; returns the unsubscribe. */
 export async function subscribeFilm(slug: string, fn: Listener, opts: WatchOpts = {}): Promise<(() => void) | undefined> {
-  const fw = await watchFilm(slug, opts);
+  let fw = await watchFilm(slug, opts);
+  // closed meanwhile (the folder went away): open it again, a few times at most and letting the server breathe between
+  for (let tries = 0; fw && watches.get(slug) !== fw; tries++) {
+    if (tries >= 3) return undefined;
+    await new Promise((r) => setTimeout(r, 50 * (tries + 1)));
+    fw = await watchFilm(slug, opts);
+  }
   if (!fw) return undefined;
-  if (watches.get(slug) !== fw) return subscribeFilm(slug, fn, opts);   // closed meanwhile: open it again
   fw.listeners.add(fn);
   fw.idleSince = undefined;
   clearTimeout(fw.idleTimer);
@@ -212,6 +238,33 @@ export async function subscribeFilm(slug: string, fn: Listener, opts: WatchOpts 
 export function pokeFilm(slug: string): void {
   invalidateFilmState(slug);
   watches.get(slug)?.fire?.();
+}
+
+/** Looks every watch over (every CHECK_MS): a folder gone or replaced (a drive unmounted, then mounted again: FSEvents
+ *  may say nothing) is not trusted and is opened again; a page's state whose registry part changed (a delivery in the
+ *  final cuts, a new stage folder: the registry refreshes once a minute, the watch does not see them) is rebuilt and
+ *  pushed; and the cap is kept. */
+export async function checkWatches(): Promise<void> {
+  for (const [slug, fw] of [...watches]) {
+    if (watches.get(slug) !== fw) continue;
+    if (fw.handles.length) {
+      // async, so a drive that hangs holds up nothing else
+      const now = await fsp.stat(fw.root).then((st) => `${st.dev}:${st.ino}`, () => '');
+      if (watches.get(slug) !== fw) continue;
+      if (!now || now !== fw.ino) { fw.broken?.(); continue; }
+    }
+    if (fw.listeners.size && await filmRefStale(slug, fw.deps).catch(() => false)) fw.fire?.();
+  }
+  trimWatches();
+}
+{
+  const gc = globalThis as unknown as { __filmWatchCheck?: ReturnType<typeof setInterval>; __filmRefOff?: () => void };
+  // a read that found the registry's part changed dropped the state: the pages get the rebuilt one
+  gc.__filmRefOff?.();
+  gc.__filmRefOff = onFilmRefChanged((slug) => { const fw = watches.get(slug); if (fw?.listeners.size) fw.fire?.(); });
+  clearInterval(gc.__filmWatchCheck);
+  gc.__filmWatchCheck = setInterval(() => { void checkWatches().catch(() => undefined); }, CHECK_MS);
+  gc.__filmWatchCheck.unref?.();
 }
 
 /** For tests and the timing script: which films are watched, and closing every watch. */

@@ -2,8 +2,8 @@
 //   node scripts/switch-timing.mjs <base> <filmA,filmB,filmC,filmD> <threadFilm> <warmFilm>
 //   (base: the harness's address, $HARNESS_URL when left out; the films: slugs of four films of yours, a fifth with a
 //   long Alma thread, and a small one not in the list that warms the routes first)
-// 1. film A cold: time to its first state frame (the state stream a page opens), and how many frames it pushes in the
-//    8 s after (a page switching in should get one: the state; a second whole push is waste)
+// 1. film A cold: time to its first state frame (the state stream a page opens: a `changed` event), and how many it
+//    pushes in the 8 s after (a page switching in should get one; a second is waste)
 // 2. A again after 10 s away, and after 60 s away
 // 3. the longest stall while switching between four films twice (a tiny request, /api/keeper, timed in a loop)
 // 4. the first and second read of an Alma thread
@@ -39,7 +39,8 @@ function openState(film) {
       while ((i = buf.indexOf('\n\n')) >= 0) {
         const frame = buf.slice(0, i);
         buf = buf.slice(i + 2);
-        if (/^data: \{/m.test(frame)) {
+        // a whole state (an older server), or the event that a new state is there (the page reads it)
+        if (/^data: \{/m.test(frame) || /^event: (changed|stamp)$/m.test(frame)) {
           frames++;
           if (frames === 1) resolveFirst(now() - t0);
         }

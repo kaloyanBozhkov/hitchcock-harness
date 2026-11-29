@@ -37,7 +37,10 @@ function roundTrip(name: string, s: FilmState): void {
   }
   const { qc: _q1, spend: _s1, ...restA } = s;
   const { qc: _q2, spend: _s2, ...restB } = back;
-  check(`${name}: the rest of the state the same`, same(restA, restB));
+  // (the wire puts the time first: the same keys in the state's own order)
+  const a = JSON.parse(JSON.stringify(restA)) as Record<string, unknown>;
+  check(`${name}: the rest of the state the same`, same(a, Object.fromEntries(Object.keys(a).map((k) => [k, (restB as Record<string, unknown>)[k]]))) && Object.keys(a).length === Object.keys(restB).length);
+  check(`${name}: the wire JSON starts with the time`, JSON.stringify(wire).startsWith(`{"updatedAt":${JSON.stringify(s.updatedAt)},`));
 }
 
 function main(): void {

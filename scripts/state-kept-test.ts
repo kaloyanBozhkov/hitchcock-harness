@@ -7,12 +7,13 @@
 // - a file written in the folder (or taste.md in the repo) makes the next read fresh, and a page listening gets it pushed
 // - scratch (.nosync, .DS_Store) changes nothing
 // - after its last page leaves the watch stays open a while (HARNESS_WATCH_IDLE_MS here 1.5 s) and then closes; at
-//   most MAX_WATCHES stay open
+//   most MAX_WATCHES stay open once the newest are past their first moments (HARNESS_WATCH_GRACE_MS, here 0.3 s)
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 process.env.HARNESS_WATCH_IDLE_MS = '1500';
+process.env.HARNESS_WATCH_GRACE_MS = '300';
 const root = mkdtempSync(path.join(os.tmpdir(), 'state-kept-test-'));
 let checks = 0;
 function check(what: string, ok: boolean, got?: unknown): void {
@@ -114,6 +115,11 @@ async function main(): Promise<void> {
 
   // ---- the cap
   for (const slug of ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']) { makeFilm(slug); await watchFilm(slug, opts); await sleep(5); }
+  check('watches just opened are never closed to make room (a page is about to subscribe)', filmWatches.open().length === 6, filmWatches.open());
+  filmWatches.closeAll();
+  for (const slug of ['c1', 'c2', 'c3', 'c4', 'c5']) { await watchFilm(slug, opts); await sleep(5); }
+  await sleep(400);
+  await watchFilm('c6', opts);
   check(`at most ${MAX_WATCHES} watches stay open, the longest idle closes first`, filmWatches.open().length === MAX_WATCHES && !filmWatches.open().includes('c1') && filmWatches.open().includes('c6'), filmWatches.open());
   for (const slug of ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']) await get(slug);
   check(`at most ${MAX_STATES} states are kept`, filmStateCache.size() <= MAX_STATES, filmStateCache.size());

@@ -36,3 +36,10 @@ export async function jsonOrUnchanged(req: Request, value: object, headers: Reco
 export function jsonAnswer(req: Request, value: unknown, headers: Record<string, string> = {}): Promise<Response> {
   return encodedJson(req, JSON.stringify(value), { 'cache-control': 'no-store', ...headers });
 }
+
+/** The length of a wire state's leading `{"updatedAt":"…"` (stateWire.ts puts the time first), 0 when it has none. */
+export function stampPrefix(json: string): number {
+  if (!json.startsWith('{"updatedAt":"')) return 0;
+  const end = json.indexOf('"', 14);
+  return end < 0 ? 0 : end + 1;
+}

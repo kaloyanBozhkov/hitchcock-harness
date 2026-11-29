@@ -7,6 +7,8 @@
 //   `inputs` (file and sha1 list) is read by no page.
 // - spend lines: `more` (the reader's side channel) was `details` again, plus the row's place in spend.md; the pages read
 //   `details` only.
+// - the time (`updatedAt`) goes first in the JSON, so a state whose time alone changed is told in a few bytes on the
+//   stream (src/server/films/stateStream.ts `stamp`) and the page puts the new time in its copy of the text (withStamp).
 // Pure: the state route, the page (film.tsx) and scripts/state-wire-test.ts use it.
 import type { FilmState, QCEntry, QCReport } from '@/server/types';
 
@@ -16,7 +18,8 @@ const made = new WeakMap<object, object>();
 export function toWire<T extends FilmState>(s: T): T {
   const hit = made.get(s);
   if (hit) return hit as T;
-  const out: T = { ...s };
+  // the time first (Object.assign keeps the first place of a key it sets again)
+  const out: T = Object.assign({ updatedAt: s.updatedAt }, s);
   if (s.qc) {
     const qc: Record<string, QCEntry> = {};
     for (const [k, e] of Object.entries(s.qc)) {
@@ -38,4 +41,13 @@ export function toWire<T extends FilmState>(s: T): T {
 export function fromWire<T extends FilmState>(s: T): T {
   if (s.qc) for (const e of Object.values(s.qc)) if (!e.latest && e.history?.length) e.latest = e.history[e.history.length - 1];
   return s;
+}
+
+/** The wire text with another time: `raw` must start with `{"updatedAt":"<old>"` (toWire puts it first); undefined
+ *  when it does not (the page then reads the state). */
+export function withStamp(raw: string, updatedAt: string): string | undefined {
+  if (!raw.startsWith('{"updatedAt":"')) return undefined;
+  const end = raw.indexOf('"', 14);
+  if (end < 0) return undefined;
+  return `{"updatedAt":${JSON.stringify(updatedAt)}${raw.slice(end + 1)}`;
 }

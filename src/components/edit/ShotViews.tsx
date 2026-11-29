@@ -15,6 +15,7 @@ import type { TakeDrag } from './dragTake';
 import { isPickup, otherKey, pickupView, withAliases } from './pickupRows';
 import { genOf } from '@/components/shots/places';
 import { variedOf } from './variedShots';
+import { keptGet } from '@/components/lib/sharedGet';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const secs = (n: number) => `${(Math.round(n * 10) / 10).toFixed(1)} s`;
@@ -28,9 +29,10 @@ export function useShots(film: string): { takes: TakeShots[]; all: TakeShots[]; 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
-        const r = await fetch(`/api/films/${encodeURIComponent(film)}/shots`, { cache: 'no-store' });
-        if (!r.ok) return;
-        const text = await r.text();
+        // one read for the page's parts that ask it a moment apart (sharedGet.ts keptGet)
+        const g = await keptGet(`/api/films/${encodeURIComponent(film)}/shots`);
+        if (!g.ok) return;
+        const text = g.text;
         if (!live) return;
         const j = JSON.parse(text) as { takes?: TakeShots[]; waiting?: number };
         // the same answer draws nothing (the page is idle between looks)

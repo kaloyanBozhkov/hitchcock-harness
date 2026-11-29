@@ -1,14 +1,27 @@
-// The film state's event stream (GET /api/films/<film>/state?stream=1): one `data:` frame per state, with a hash of it as
-// the frame's id, and a ping event every 15 s. A state the client already holds is not sent: on a reconnect
-// (Last-Event-ID) nothing until the next change; on a first open with ?have=<id> an `event: same` frame with that id.
-// What is sent is the state's wire copy (src/lib/stateWire.ts), as for the plain read.
-import { jsonWithId } from '../answer';
+// The film state's event stream (GET /api/films/<film>/state?stream=1). It never carries the state itself (a
+// change pushed the whole raw state, 1.36 MB for another film, to every open page, on every step of the Edit page):
+// - `event: changed` with the new state's id: the page reads the state (GET …/state with If-None-Match: compressed, or
+//   304 when it has it already); the read gives the newest state, never an older one than the event named
+// - `event: stamp` when only the state's time changed (a change told whose content is the same, as a step of the Edit
+//   page: the cut lives in its own files): `{"from":<id the page holds>,"updatedAt":<new time>}`; the page puts the new
+//   time in its copy (the wire JSON starts with updatedAt, stateWire.ts) and has the new id, so it reads its side files
+//   again (the cut, the shots) without reading the state. A page holding another state reads it, as for `changed`
+// - `event: same` on a first open with ?have=<id> of the state now; on a reconnect (Last-Event-ID) holding it, nothing
+// - a ping event every 15 s
+import { jsonWithId, stampPrefix } from '../answer';
 import { toWire } from '@/lib/stateWire';
 import type { FilmState } from '../types';
 import { shortStream, TUNNEL_RETRY_MS, viaTunnel } from '../sse';
 
-/** A text/event-stream response: one `data:` frame per state (skipped when the client has it), a ping event every 15 s.
- *  The first state, when it is the one the page said it holds (?have=), is an `event: same` frame with its id only. */
+/** True when two wire JSONs of a state differ only in their time (both start with it, stateWire.ts). */
+export function sameButTime(a: string, b: string): boolean {
+  const pa = stampPrefix(a), pb = stampPrefix(b);
+  return pa > 0 && pb > 0 && a.length - pa === b.length - pb && a.slice(pa) === b.slice(pb);
+}
+
+/** A text/event-stream response: per new state a small `changed` or `stamp` event (never the state), nothing for the
+ *  state the client has, a ping event every 15 s. The first state, when it is the one the page said it holds (?have=),
+ *  is an `event: same` frame with its id only. */
 export function stateSse(req: Request, start: (write: (s: object) => void) => (() => void) | void): Response {
   const signal = req.signal;
   const enc = new TextEncoder();
@@ -16,6 +29,8 @@ export function stateSse(req: Request, start: (write: (s: object) => void) => ((
   const reconnect = req.headers.get('last-event-id') ?? undefined;
   const have = new URL(req.url).searchParams.get('have') ?? undefined;
   let last = reconnect ?? have;
+  // the JSON of the state named `last`, when this stream knows it (to tell a change of time only from a change)
+  let lastJson: string | undefined;
   let first = true;
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -50,16 +65,22 @@ export function stateSse(req: Request, start: (write: (s: object) => void) => ((
       if (short) send(`retry: ${TUNNEL_RETRY_MS}\n\n`);
       stop = start((s) => {
         // the copy for the browser, without what the state carries twice (src/lib/stateWire.ts)
-        const { json, id } = jsonWithId(toWire(s as FilmState));
+        const w = toWire(s as FilmState);
+        const { json, id } = jsonWithId(w);
         const opening = first;
         first = false;
         if (id === last) {
+          lastJson = json;
           // the page opened the stream holding this very state: it hears it is current (and the id, for a reconnect)
           if (opening && !reconnect) send(`id: ${id}\nevent: same\ndata: ${id}\n\n`);
           return;
         }
+        const from = last;
+        const same = lastJson !== undefined && sameButTime(lastJson, json);
         last = id;
-        send(`id: ${id}\ndata: ${json}\n\n`);
+        lastJson = json;
+        if (same && from) send(`id: ${id}\nevent: stamp\ndata: ${JSON.stringify({ from, updatedAt: w.updatedAt })}\n\n`);
+        else send(`id: ${id}\nevent: changed\ndata: ${id}\n\n`);
         ender.news();
       });
       signal.addEventListener('abort', close);
