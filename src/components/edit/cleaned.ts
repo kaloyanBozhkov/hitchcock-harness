@@ -137,7 +137,8 @@ export function takeChanged(tl: Timeline, trackId: string, from: number, to: num
  *  in the cut after it by id. The original moved, trimmed, rolled or sped up: the cleaned clip takes its place, its
  *  speed and the same change of in and out. The original gone (the shot deleted): the cleaned clip goes too. The
  *  original's file changed (another take in its place): the cleaned clip comes off and the original plays, marked "take
- *  changed". A cleaned clip the edit took away itself, or one moved off its track, is left as the edit left it. The
+ *  changed". The original carried onto a track made beside its own ("Dialogue 2"): the cleaned clip goes along, onto a
+ *  cleaned track of that one. A cleaned clip the edit took away itself, or one moved off its track, is left as the edit left it. The
  *  same timeline comes back when nothing needed doing; `said` is what to add to the step's words. */
 export function keepCleaned(before: Timeline | undefined, after: Timeline): { tl: Timeline; said: string[] } {
   const pairs = before ? cleanedPairs(before) : [];
@@ -146,13 +147,38 @@ export function keepCleaned(before: Timeline | undefined, after: Timeline): { tl
   let tl: Timeline | undefined;
   const own = () => (tl ??= clone(after));
   const find = (t: Timeline, id: string) => { for (const track of t.tracks) { const clip = track.clips.find((c) => c.id === id); if (clip) return { track, clip }; } return undefined; };
-  let gone = 0, changed = 0;
+  let gone = 0, changed = 0, moved = 0;
   for (const p of pairs) {
     const O0 = at(before, p.original)!.clip, C0 = at(before, p.cleaned)!.clip;
-    const C1a = find(tl ?? after, C0.id);
-    if (!C1a || C1a.track.id !== p.cleaned.trackId) continue;
-    const O1a = find(tl ?? after, O0.id);
-    if (O1a && O1a.track.id !== p.original.trackId) continue;
+    const C1x = find(tl ?? after, C0.id);
+    if (!C1x) continue;
+    if (C1x.track.id !== p.cleaned.trackId) {
+      // carried by the edit onto a track beside its cleaned track (no room there): back on it, to be placed with its
+      // original below; that track goes again when this edit made it and left it empty
+      const ct = before.tracks.find((x) => x.id === p.cleaned.trackId)!;
+      if (!sideOf(C1x.track, ct)) continue;
+      const w = own();
+      const st = w.tracks.find((x) => x.id === C1x.track.id)!;
+      const c = st.clips.find((x) => x.id === C0.id)!;
+      st.clips = st.clips.filter((x) => x !== c);
+      w.tracks.find((x) => x.id === p.cleaned.trackId)!.clips.push(c);
+      if (!st.clips.length && !before.tracks.some((x) => x.id === st.id)) w.tracks = w.tracks.filter((x) => x !== st);
+    }
+    let O1a = find(tl ?? after, O0.id);
+    if (O1a && O1a.track.id !== p.original.trackId) {
+      // the original carried onto the track made beside its own ("Dialogue 2": a shot dragged over its neighbour, a sound
+      // run over the next): its cleaned clip goes along, onto a cleaned track of that one, so the two stay a pair
+      const from = before.tracks.find((x) => x.id === p.original.trackId)!;
+      if (!sideOf(O1a.track, from)) continue;
+      const w = own();
+      O1a = find(w, O0.id)!;
+      const home = cleanedHome(w, O1a.track, w.tracks.find((x) => x.id === p.cleaned.trackId)!, from, O1a.clip, fps);
+      const was = w.tracks.find((x) => x.id === p.cleaned.trackId)!;
+      const c = was.clips.find((x) => x.id === C0.id)!;
+      was.clips = was.clips.filter((x) => x !== c);
+      home.clips.push(c);
+      moved++;
+    }
     if (!O1a) {
       const t = own().tracks.find((x) => x.id === p.cleaned.trackId)!;
       t.clips = t.clips.filter((c) => c.id !== C0.id);
@@ -169,7 +195,7 @@ export function keepCleaned(before: Timeline | undefined, after: Timeline): { tl
       changed++;
       continue;
     }
-    const O1 = O1a.clip, C1 = C1a.clip;
+    const O1 = O1a.clip, C1 = find(tl ?? after, C0.id)!.clip;
     const want = { at: O1.at, in: r6(C0.in + (O1.in - O0.in)), out: r6(C0.out + (O1.out - O0.out)), speed: O1.speed };
     if (C1.at === want.at && C1.in === want.in && C1.out === want.out && C1.speed === want.speed) continue;
     const c = find(own(), C0.id)!.clip;
@@ -185,7 +211,27 @@ export function keepCleaned(before: Timeline | undefined, after: Timeline): { tl
   const said: string[] = [];
   if (gone) said.push(`its cleaned dialogue went with it${gone > 1 ? ` (${gone} clips)` : ''}`);
   if (changed) said.push(`the cleaned dialogue there taken off: take changed${changed > 1 ? ` (${changed} clips)` : ''}`);
+  if (moved) said.push(`its cleaned dialogue moved with it${moved > 1 ? ` (${moved} clips)` : ''}`);
   return { tl, said };
+}
+
+/** Is `t` a track made beside `from` for sounds that overlap ("Dialogue 2" beside "Dialogue", model.ts sideTrack)? */
+const sideOf = (t: TimelineTrack, from: TimelineTrack) => t.kind === 'audio' && !t.cleanedFrom && t.name.startsWith(`${from.name} `) && /^\d+$/.test(t.name.slice(from.name.length + 1));
+
+/** A cleaned track of `t` with room for `c`'s stretch, made when missing ("Dialogue 2 demucsed", after `was`'s name),
+ *  right under `t` and its other cleaned tracks. Works on `tl` in place. */
+function cleanedHome(tl: Timeline, t: TimelineTrack, was: TimelineTrack, from: TimelineTrack, c: TimelineClip, fps: number): TimelineTrack {
+  const s = startF(c, fps), e = s + lenF(c, fps);
+  const free = (x: TimelineTrack) => !x.locked && !x.clips.some((k) => startF(k, fps) < e && startF(k, fps) + lenF(k, fps) > s);
+  const mine = cleanedTracksOf(tl, t.id);
+  const ok = mine.find(free);
+  if (ok) return ok;
+  const num = Math.max(0, ...tl.tracks.filter((x) => x.id.startsWith('A')).map((x) => Number(x.id.slice(1)) || 0)) + 1;
+  const name = was.name.startsWith(from.name) ? `${t.name}${was.name.slice(from.name.length)}` : `${t.name} cleaned`;
+  const home: TimelineTrack = { id: `A${num}`, kind: 'audio', name, cleanedFrom: t.id, clips: [] };
+  const last = mine.length ? tl.tracks.indexOf(mine[mine.length - 1]) : tl.tracks.indexOf(t);
+  tl.tracks.splice(last + 1, 0, home);
+  return home;
 }
 
 /** The one-press swap on a pair (the clip menu's "Play the original here" / "Play the cleaned here"): the one asked for

@@ -468,7 +468,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
           // a variation Alma has started and that has no video yet: being made, or it could not be made
           if (t.state === 'making') {
             return (
-              <div key={t.src} data-take-row={t.src} data-making={v?.failed ? undefined : ''} data-failed-variation={v?.failed ? '' : undefined} className="line-in grid items-stretch gap-1" style={grid}>
+              <div key={t.src} data-take-row={t.src} data-making={v?.failed ? undefined : ''} data-failed-variation={v?.failed ? '' : undefined} className="line-in grid scroll-mb-[72px] items-stretch gap-1" style={grid}>
                 {nameCell}
                 {v?.failed ? (
                   <span className="col-span-full col-start-2 flex h-7 min-w-0 items-center self-center rounded-[7px] border border-dashed border-edge-strong px-3 text-[12px] text-sub" title={v.failed}>
@@ -489,7 +489,8 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
           }
           return (
             <div key={t.src} className="flex flex-col gap-1">
-            <div data-take-row={t.src} className={cn('grid items-stretch gap-1 rounded-[9px] transition-colors duration-500', flash === t.src && 'bg-[#1c1c20]')} style={grid}>
+            {/* scrolled to (a new take stepped to, a variation's source), a row stops above the floating box at the window's foot */}
+            <div data-take-row={t.src} className={cn('grid scroll-mb-[72px] items-stretch gap-1 rounded-[9px] transition-colors duration-500', flash === t.src && 'bg-[#1c1c20]')} style={grid}>
               {nameCell}
               {[...cellsOf(shots.filter((s) => !isOther(t, s)), cols), ...(others ? [shots.filter((s) => isOther(t, s))] : [])].map((cell, i) => {
                 // a cell's key carries where the take's shots are: moved to other columns, they are drawn anew and fade in

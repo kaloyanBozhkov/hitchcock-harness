@@ -36,6 +36,9 @@ export function SpeedControl({ pct, srcs, nowF, fps, disabled, mode, autoFocus, 
   const rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // the value tried last (set and cancel keep it), and the owner's callbacks as they are now, for the timers
   const live = useRef(v);
+  // the dial held down: in the Inspector the value is not kept while the pointer still holds it (a pause mid-drag kept
+  // it and the row, drawn again for the new speed, dropped the drag)
+  const holding = useRef(false);
   const cb = useRef({ onChange, onCommit, onCancel });
   useEffect(() => { cb.current = { onChange, onCommit, onCancel }; });
   useEffect(() => () => { clearTimeout(typed.current); clearTimeout(rest.current); }, []);
@@ -52,7 +55,14 @@ export function SpeedControl({ pct, srcs, nowF, fps, disabled, mode, autoFocus, 
     const n = clampPct(p);
     setV(n); live.current = n;
     cb.current.onChange(n === clampPct(pct) ? undefined : n);
-    if (mode === 'row') { clearTimeout(rest.current); rest.current = setTimeout(() => commit(live.current), 1500); }
+    if (mode === 'row') { clearTimeout(rest.current); if (!holding.current) rest.current = setTimeout(() => commit(live.current), 1500); }
+  }, [pct, mode, commit]);
+  /** The dial pressed (true) or let go (false): let go in the Inspector, the value rests from then on. */
+  const hold = useCallback((on: boolean) => {
+    holding.current = on;
+    if (mode !== 'row') return;
+    clearTimeout(rest.current);
+    if (!on && live.current !== clampPct(pct)) rest.current = setTimeout(() => commit(live.current), 1500);
   }, [pct, mode, commit]);
   const cancel = () => {
     clearTimeout(rest.current); clearTimeout(typed.current);
@@ -74,7 +84,7 @@ export function SpeedControl({ pct, srcs, nowF, fps, disabled, mode, autoFocus, 
       onBlur={mode === 'row' ? (e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null) && live.current !== clampPct(pct)) commit(live.current); } : undefined}
       className={cn('flex flex-col', mode === 'panel' ? 'gap-3' : 'gap-2')}>
       <div className={cn('flex items-center', mode === 'panel' ? 'gap-3' : 'justify-end gap-2')}>
-        <Dial pct={v} disabled={disabled} size={mode === 'panel' ? 52 : 30} onPct={(p) => { setText(undefined); set(p); }} />
+        <Dial pct={v} disabled={disabled} size={mode === 'panel' ? 52 : 30} onPct={(p) => { setText(undefined); set(p); }} onHold={hold} />
         <div className={cn('flex min-w-0 flex-col gap-1.5', mode === 'panel' ? 'flex-1' : 'flex-none')}>
           <div className={cn('flex items-center gap-1', mode === 'row' && 'justify-end')}>
             <button type="button" aria-label="Slower by 1% (Shift: 5%)" title="Slower by 1% (Shift: 5%)" disabled={disabled || v <= SPEED_MIN} className={btn}
@@ -118,7 +128,7 @@ export function SpeedControl({ pct, srcs, nowF, fps, disabled, mode, autoFocus, 
 }
 
 /** A small dial: drag (right or up faster), scroll, or the arrow keys, 1% a step, Shift 5%; a double-click is 100%. */
-function Dial({ pct, size, disabled, onPct }: { pct: number; size: number; disabled?: boolean; onPct: (p: number) => void }) {
+function Dial({ pct, size, disabled, onPct, onHold }: { pct: number; size: number; disabled?: boolean; onPct: (p: number) => void; onHold?: (on: boolean) => void }) {
   const el = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; from: number } | undefined>(undefined);
   const acc = useRef(0);
@@ -149,10 +159,10 @@ function Dial({ pct, size, disabled, onPct }: { pct: number; size: number; disab
       title="Drag or scroll: 1% a step, Shift 5%. Double-click: 100%"
       className={cn('flex-none touch-none select-none rounded-full outline-none transition-shadow duration-150 focus-visible:ring-1 focus-visible:ring-sub', disabled ? 'opacity-40' : 'cursor-ns-resize')}
       style={{ width: size, height: size }}
-      onPointerDown={(e) => { if (disabled || e.button !== 0) return; e.preventDefault(); (e.currentTarget as HTMLElement).focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, from: pct }; }}
+      onPointerDown={(e) => { if (disabled || e.button !== 0) return; e.preventDefault(); (e.currentTarget as HTMLElement).focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, from: pct }; onHold?.(true); }}
       onPointerMove={(e) => { const g = drag.current; if (!g) return; const p = dragPct(g.from, e.clientX - g.x, e.clientY - g.y, e.shiftKey); if (p !== pct) onPct(p); }}
-      onPointerUp={(e) => { drag.current = undefined; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }}
-      onPointerCancel={() => { drag.current = undefined; }}
+      onPointerUp={(e) => { const was = !!drag.current; drag.current = undefined; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); if (was) onHold?.(false); }}
+      onPointerCancel={() => { const was = !!drag.current; drag.current = undefined; if (was) onHold?.(false); }}
       onDoubleClick={() => { if (!disabled) onPct(100); }}
       onKeyDown={(e) => {
         if (e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft') {

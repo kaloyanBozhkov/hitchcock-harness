@@ -196,7 +196,11 @@ export function sideTrack(tl: Timeline, t: TimelineTrack, from: number, to: numb
     if (!cand) {
       const num = Math.max(0, ...tl.tracks.filter((x) => x.id.startsWith('A')).map((x) => Number(x.id.slice(1)) || 0)) + 1;
       cand = { id: `A${num}`, kind: 'audio', name, clips: [] };
-      tl.tracks.splice(tl.tracks.indexOf(t) + n - 1, 0, cand);
+      // after the track, its cleaned tracks (which stay right under it, cleaned.ts) and the ones made beside it before
+      const mine = new Set([t.id, ...tl.tracks.filter((x) => x.kind === 'audio' && x.name.startsWith(`${t.name} `) && /^\d+$/.test(x.name.slice(t.name.length + 1))).map((x) => x.id)]);
+      let i = tl.tracks.indexOf(t);
+      while (i + 1 < tl.tracks.length && (mine.has(tl.tracks[i + 1].id) || (!!tl.tracks[i + 1].cleanedFrom && mine.has(tl.tracks[i + 1].cleanedFrom!)))) i++;
+      tl.tracks.splice(i + 1, 0, cand);
     }
     // a locked track is never written to (14 Nov): the next one beside is tried
     if (!cand.locked && !cand.clips.some((c) => startF(c, fps) < to && endF(c, fps) > from)) return cand;

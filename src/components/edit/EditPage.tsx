@@ -816,7 +816,8 @@ export function EditPage() {
       const pair = pairOf(r);
       const has = cur.some((x) => pair.has(keyOf(x)));
       if (has) takeOut([r]);
-      else selectMany([...cur, r], sel);
+      // the clip clicked last leads the selection (what "Just one" keeps, and where a Shift-click range starts)
+      else selectMany([...cur, r], r);
       return;
     }
     if (r && how === 'range' && sel && tl) {
@@ -2078,7 +2079,7 @@ export function EditPage() {
         { label: 'Cut', hint: '⌘X', disabled: readOnly, onPick: () => { copySel(true); } },
         { label: `Delete these ${n} clips`, hint: '⌫', danger: true, disabled: readOnly, onPick: deleteSel },
         { label: 'Add them to what Alma sees', sepBefore: true, onPick: () => { for (const r of refs) { const x = findClip(tl, r); if (x) ui.addChip(clipChip(x.track, x.clip)); } } },
-        { label: 'Keep only this one selected', onPick: () => setExtra(undefined) },
+        { label: 'Keep only this one selected', onPick: () => { if (ref) setSel(ref); setExtra(undefined); } },
         ...pointItems,
       ];
       return { title: `${at} · ${n} clips`, items };
