@@ -102,8 +102,8 @@ async function main(): Promise<void> {
     assert.equal(clipOf(C.setFade(music({ dissolve: 0.5 }), MB, 'fadeIn', 1)!.tl, 'mb').fadeInFrom, undefined);
     assert.equal(F.defaultFadeLevel(music(), 'M1', clipOf(music(), 'ma'), 'fadeIn'), undefined);
   });
-  await ok('a neighbour of another file (a title card\'s boom between the two pieces) is no split: from silence, no offer (item 24)', () => {
-    // The Future Wake-up v55: the title card's ripple left its boom (0 dB) touching the music's second piece (−1 dB);
+  await ok('a neighbour of another file (a title card\'s boom between the two pieces) is no split: from silence, no offer', () => {
+    // for one, a title card's ripple left its boom (0 dB) touching the music's second piece (−1 dB);
     // the new fade in started from 0 dB, a 1 dB fall nobody could hear or see
     const tl = music({ gain: -1, in: 4, at: 5 }, { gain: -1 });
     tl.tracks[2].clips.splice(1, 0, { id: 'boom', src: 'media/boom.wav', in: 0, out: 1, at: 4 });

@@ -15,7 +15,7 @@ ok('"12 × 0.12 = 1.44 credits": the result', cr('12 × 0.12 = 1.44 credits').co
 ok('"3 credits each" × 4', cr('3 credits each', 'Higgsfield', 4).cost.credits === 12, cr('3 credits each', 'Higgsfield', 4));
 ok('"about 6 credits" is an estimate', cr('about 6 credits').estimate && cr('about 6 credits').cost.credits === 6);
 ok('"+2 credits" is a refund', cr('+2 credits').refund && cr('+2 credits').cost.credits === -2, cr('+2 credits'));
-ok('"$0.18" stays dollars', cr('$0.18', 'fal.ai').cost.usd?.[0].amount === 0.18 && cr('$0.18', 'fal.ai').cost.credits === undefined);
+ok('"$0.18" stays dollars', cr('$0.18', 'another service').cost.usd?.[0].amount === 0.18 && cr('$0.18', 'another service').cost.credits === undefined);
 ok('"credited back" is not a number of credits', cr('credited back').unpriced, cr('credited back'));
 console.log(`${n - bad} of ${n} checks passed`);
 if (bad) process.exit(1);

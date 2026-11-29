@@ -147,9 +147,9 @@ try {
   ok('C08: still at the face round: nothing done', castLines(boy).every((l) => l.mark === 'todo'), castLines(boy));
   ok('C08: his page shows the sheet first while there is no element', blockOrder(boy).join() === 'sheet,element,face,voice', blockOrder(boy));
   // the script's note "(no lines)" is not kept in the shown name (Maren's "the lamp boy (no lines)")
-  const script = { versions: [], lines: [], markdown: '', names: new Map([['C03', 'Scirpalus (no lines)'], ['C08', 'the Boy']]), roles: new Map() } as unknown as ScriptInfo;
+  const script = { versions: [], lines: [], markdown: '', names: new Map([['C03', 'the Lamplighter (no lines)'], ['C08', 'the Boy']]), roles: new Map() } as unknown as ScriptInfo;
   const named = await readCharacters(ctx, script, [], false);
-  ok('name: "(no lines)" is taken off the name, the character still silent', named.find((c) => c.id === 'C03')?.name === 'Scirpalus' && named.find((c) => c.id === 'C03')?.silent === true, named.find((c) => c.id === 'C03'));
+  ok('name: "(no lines)" is taken off the name, the character still silent', named.find((c) => c.id === 'C03')?.name === 'the Lamplighter' && named.find((c) => c.id === 'C03')?.silent === true, named.find((c) => c.id === 'C03'));
   ok('C08: clothing waits for the face pick, truly', clothingParts({ characters: chars, film: { status: 'in-progress' } } as unknown as FilmState, []).find((p) => p.id === 'C08')?.line === 'waiting for the face pick');
 } finally {
   await rm(dir, { recursive: true, force: true });

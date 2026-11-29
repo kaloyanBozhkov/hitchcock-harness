@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const FFMPEG = '/opt/homebrew/bin/ffmpeg';
+const FFMPEG = process.env.HARNESS_FFMPEG || 'ffmpeg';
 const root = mkdtempSync(path.join(os.tmpdir(), 'render-queue-now-test-'));
 const repo = path.join(root, 'repo');
 process.env.HARNESS_FILM_REPO = repo;

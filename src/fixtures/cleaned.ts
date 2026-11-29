@@ -47,7 +47,7 @@ export function cleanedCut(): Timeline {
       { id: 'A1', kind: 'audio', name: 'Dialogue', clips: snd },
       { id: 'A4', kind: 'audio', name: 'Dialogue demucsed', cleanedFrom: 'A1', clips: clean },
       { id: 'A2', kind: 'audio', name: 'Effects', clips: [{ id: 'boom', src: CLEANED_BOOM, in: 0, out: 1, at: 9.5, label: 'boom', gain: -6 }] },
-      { id: 'C1', kind: 'captions', name: 'Subtitles', clips: [{ id: 'l1', in: 0, out: 1.5, at: 6.5, text: 'What is a cup, Plato?' }] },
+      { id: 'C1', kind: 'captions', name: 'Subtitles', clips: [{ id: 'l1', in: 0, out: 1.5, at: 6.5, text: 'Is the lamp lit yet?' }] },
     ],
   } as Timeline;
 }

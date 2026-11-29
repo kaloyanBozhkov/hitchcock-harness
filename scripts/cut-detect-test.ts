@@ -48,17 +48,17 @@ for (const t of takes) ok(`no plan, the hard cuts alone: ${t.rel}`, near(choose(
 {
   const t = fx('S4/takes/take1');
   const c = choose(t);
-  ok('Future S4 take 1: 6 shots', c.cuts.length + 1 === 6, c.cuts);
-  ok('Future S4 take 1: split at about 19.36 s', c.added.length === 1 && Math.abs(c.added[0].t - 19.36) < 0.03, c.added);
-  ok('Future S4 take 1: as the hand correction, within a frame', near(c.cuts, t.hand!), c.cuts);
+  ok('film B S4 take 1: 6 shots', c.cuts.length + 1 === 6, c.cuts);
+  ok('film B S4 take 1: split at about 19.36 s', c.added.length === 1 && Math.abs(c.added[0].t - 19.36) < 0.03, c.added);
+  ok('film B S4 take 1: as the hand correction, within a frame', near(c.cuts, t.hand!), c.cuts);
 }
 // ---- film B S2 take 2: a dissolve of about a second, scored under 0.01 a frame, splits on its middle
 {
   const t = fx('S2/takes/take2');
   const c = choose(t);
-  ok('Future S2 take 2: 7 shots', c.cuts.length + 1 === 7, c.cuts);
-  ok('Future S2 take 2: the dissolve at 20.4 s', c.added.length === 1 && c.added[0].kind === 'dissolve' && Math.abs(c.added[0].t - 20.4167) < 0.05, c.added);
-  ok('Future S2 take 2: the soft frame one frame before the cut at 17.2 s is not added', !c.cuts.some((x) => Math.abs(x - 17.12) < 0.01), c.cuts);
+  ok('film B S2 take 2: 7 shots', c.cuts.length + 1 === 7, c.cuts);
+  ok('film B S2 take 2: the dissolve at 20.4 s', c.added.length === 1 && c.added[0].kind === 'dissolve' && Math.abs(c.added[0].t - 20.4167) < 0.05, c.added);
+  ok('film B S2 take 2: the soft frame one frame before the cut at 17.2 s is not added', !c.cuts.some((x) => Math.abs(x - 17.12) < 0.01), c.cuts);
 }
 // ---- good takes keep their cuts, plan or not
 for (const p of ['film-c/generations/S3/takes/take1', 'film-b/generations/S19/takes/take2']) {
