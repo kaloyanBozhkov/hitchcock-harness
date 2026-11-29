@@ -10,7 +10,8 @@ import { IconChevronDown } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
 import { StepGlyph, glyphOf, type Glyph } from './FlowBoard';
 
-const ROWS: [string, FlowKey[]][] = [['Places', PLACES], ['People', PEOPLE], ['Then', ['gate', 'edit', 'release']]];
+// the people steps sit under Cast, whose own tab comes first
+const ROWS: [string, FlowKey[]][] = [['Places', PLACES], ['Cast', PEOPLE], ['Then', ['gate', 'edit', 'release']]];
 
 export function StepMenu({ flow, base, label, g }: { flow: Flow; base: string; label: string; g: Glyph }) {
   const [open, setOpen] = useState(false);
@@ -52,6 +53,12 @@ export function StepMenu({ flow, base, label, g }: { flow: Flow; base: string; l
           {ROWS.map(([row, keys]) => (
             <span key={row} className="flex flex-col">
               <span className="px-2 pb-0.5 pt-1.5 text-[11px] uppercase tracking-[0.08em] text-mute">{row}</span>
+              {row === 'Cast' && (
+                <Link role="menuitem" href={`${base}?open=cast`} onClick={() => setOpen(false)} data-menu-cast
+                  className="flex h-8 items-center gap-2 rounded-md px-2 text-[12.5px] font-medium text-ink no-underline transition-colors duration-150 hover:bg-raised">
+                  <StepGlyph g={PEOPLE.some((k) => flow.nodes[k].state === 'pick') ? 'now' : PEOPLE.every((k) => flow.nodes[k].state === 'done') ? 'done' : 'todo'} />The cast, by kind
+                </Link>
+              )}
               {keys.map((k) => {
                 const n = flow.nodes[k];
                 return (

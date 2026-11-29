@@ -120,7 +120,7 @@ When you need the user to choose among options, say yes to what is shown, or giv
 }
 ```
 
-- `"ask"` is `"pick"` (one of several), `"yes"` (approve what the card shows) or `"go"` (a paid job; put the quote in `"cost"`, as you would say it: `"cost": "12 credits at 480p draft"`). Nothing else asks: the harness reads no question out of a card's words.
+- `"ask"` is `"pick"` (one of several), `"yes"` (approve what the card shows) or `"go"` (a paid job; put the quote in `"cost"`, as you would say it: `"cost": "12 credits at 480p draft"`). Not every paid job gets one: a redo or retake the user asked for and agreed to, a small paid still within its limits and a sound effect run without a go card (Flow v3.4 - 0 Standing rules, Spending). Nothing else asks: the harness reads no question out of a card's words.
 - **A `yes` or a `go` is for one named thing.** Its `"for"` names the exact asset, take or version it covers (`"C01"`, `"S4"`, `"FIX-S3-laugh"`), and its title says the version (`"C01 sheet v2: approve"`), because the button press counts as the user's yes naming that thing. One go covers what its card quotes and nothing more; where a stage note asks for a go per job, write a card per job.
 - **A card about the story or the script does not paste their text.** Put it `"at": "story"` and name the thing and its version in the title (`"Script v2: lock it?"`, `"Story v8: settle it?"`); the harness gives the card a "Read the script ›" or "Read the story ›" link that opens the Story page at that version. Every other card shows its thing in the card itself (its pictures, clips, sounds), so the user can answer without leaving it.
 - **The card needs an `"id"` of its own**, and it cannot be an `asset` card (an asset card's id is the asset's). Use any other card type (`card`, `video`, `videos`, `images`, `audio`). A `card` with one file per block works too: each block's `file` is an option. Two asking cards never share an id.
@@ -129,7 +129,7 @@ When you need the user to choose among options, say yes to what is shown, or giv
 - **The card's `"text"` is a few short lines.** Where it names several things (scenes, takes, beats), write a list, one short `- ` line per item; the details go in the thread or on the page the card links. Long text is folded under "Show more".
 - `"who"`: for a card about a character, who they are in a sentence or two (the part, where they speak, the look in the brief). The harness shows it at the top of the card. Without it the harness shows that character's line from the `## Cast` list of `brief.md`, so write `who` only when the brief's line is not the right words for this choice. On a card that is not a face round the harness also shows the character's picked face by itself (from `"for"`), so a voice is picked looking at the face it belongs to: no extra picture card is needed.
 - `"prediction"`: the option you expect the user to take, as `taste.md` asks, written before the pick.
-- **A new round is a new card with a new id**, at the top. Close the old round's card with `"answer": "replaced by <the new card's id>"` so it stops asking; never rewrite it into the new round and never delete it.
+- **A new round is a new card with a new id**, at the top (new tries of a sound already on the cut are not a round: they are chosen at the clip, "Sound picks" below). Close the old round's card with `"answer": "replaced by <the new card's id>"` so it stops asking; never rewrite it into the new round and never delete it.
 - A card with no `"ask"` is history: it shows, and nothing waits on it.
 
 ## A character's video element: one go card
@@ -137,6 +137,8 @@ When you need the user to choose among options, say yes to what is shown, or giv
 The board's step and page are called **Character elements**. Every character has a row there: a speaking character's video element (from the library, a draft waiting for a yes, being made, or done), and for a silent character or a group of extras "Image element only": they need no video element and are done at once. Only a speaking character not brought whole from the library counts as an element to make.
 
 When a speaking character's element is ready to make, write **one** go card for that character and nothing else about it: `"ask": "go"`, `"at": "elements"`, `"for": "<the character>"`, the quote in `"cost"`, and as its `items` the approved sheet, the picked face and the element line (the sound cut from the picked voice), each with a label (`"the sheet"`, `"the face"`, `"the line · <the voice>"`). The element line is never a card of its own and never asks for a yes: the voice was picked, the line is cut from it, and the user approves it with the element's go. The user answers the whole character in that card: the go, or something else in words.
+
+A change of look within the film (a sword drawn, other clothes) gets an element of its own where the scenes give the cast as elements (Flow v3.4 - 3 Voices and video elements, step 19): one more go card of this shape for that look, its quote in `"cost"`, with the look's picked picture in place of the sheet and the same element line. The look's picture comes first, made under the small-still limits without a quote and put on a card that asks for a pick (Flow v3.4 - 2 Characters, steps 57 to 63); the element waits for that pick.
 
 ```json
 {
@@ -166,12 +168,12 @@ When the sound designer's tries of a scene's sounds are made, write one card tha
 - The user chooses one try per sound, or "None of these", with a line of why if they want. A choice is set aside like every pick and sent with "Done picking".
 - **Recording the pick**: the harness runs the studio's `tools/sound/sfx.py "$FILM" <sound> --pick N [--note "<their words>"] [--predicted M]` itself, which writes the sound's `pick.json`, `prompts.json` "picked" and the `taste.md` row; do not run it again. If that tool is missing, the harness writes nothing in the film folder and its message asks you to record those three yourself. A pick reaches you as `<harness-action kind="pick" what="sfx" target="<sound>" candidate="<N>" card="<the card>"/>`; "None of these" as `candidate="none"`, with the user's words for the next prompt when they gave some.
 - The card stops asking once every sound on it has an answer. Then set `"answer"` on it yourself, as for any card.
-- More tries after "None of these" are a new round: a new card with a new id, naming only the sounds it asks about.
+- More tries of a sound (after "None of these", or asked later) go into the same folder as its earlier tries, numbered on from the last, none removed (Flow v3.4 - 11 Sound and music, steps 32 and 33). They are not a new card: once the sound is on the cut, put them on that clip's options (every try in the folder of the clip's file is one, recipes/edit.md) and send the user to the Edit page at that clip, where they choose. Write no pick card in "Waiting for you" for them. Where a card is still needed, the sound designer's first pass of a scene's sounds, it is this sound card, which plays each try.
 - Each try plays on the card, and "In the film" plays the sound's moment of the current cut with that try laid at the plan's place, level and fades (below).
 
 ## A pick among sounds: heard on the card and in the film
 
-A pick among sound files (tries of one effect, music takes) can be written with its options as words and a plain list of `"files"` beside them, **one file per option, in the options' order**; options after the last file (`"none of these"`) have none. Each option then plays on the card (a play button and the sound's shape), on the phone too.
+A pick among sound files (tries of one effect, music takes) can be written with its options as words and a plain list of `"files"` beside them, **one file per option, in the options' order**; options after the last file (`"none of these"`) have none. Each option then plays on the card (a play button and the sound's shape), on the phone too. Tries of an effect already on the cut never get this card: they are chosen at the clip on the Edit page ("Sound picks" above).
 
 ```json
 {

@@ -27,6 +27,11 @@ export interface MasterOption {
   current: boolean;
   /** A still to show: the file itself (the media route makes a poster). */
   still?: string;
+  /** A master of the sharing set: its copy without subtitles, made with it (the final's `clean`). */
+  clean?: string;
+  /** The loudness its sound was brought to (LUFS, and the true-peak ceiling in dBTP), when its render recorded one. */
+  lufs?: number;
+  truePeak?: number;
 }
 
 /** What the rows are built from. */

@@ -154,10 +154,15 @@ const LATER: Record<string, (t: TakeShots) => boolean> = {
 };
 // sample-takes-inbox: five takes came back on one morning, each at its own time (fixtures/takesinbox.ts)
 const LATER_AT: Record<string, (t: TakeShots) => number | undefined> = { [INBOX_SAMPLE]: inboxLanded };
+// sample-takes-inbox: its S4 retake was cut into one shot fewer than its prompt planned (shotCount.ts), so
+// the amber mark can be seen in the Takes view and on New takes
+const countOf = (film: string, t: TakeShots): Pick<TakeShots, 'count'> =>
+  film === INBOX_SAMPLE && t.scene === 'S4' && t.name === 'sample take A' && t.cuts
+    ? { count: { found: t.cuts.length + 1, planned: t.cuts.length + 2, from: 'the prompt it was sent with' } } : {};
 const madeOf = (film: string, t: TakeShots): TakeShots => {
   if (t.state === 'making') return t;
   const at = LATER_AT[film];
-  if (at) return { ...t, made: LANDED + (at(t) ?? 0) };
+  if (at) return { ...t, made: LANDED + (at(t) ?? 0), ...countOf(film, t) };
   return !LATER[film] ? t : { ...t, made: LANDED + (LATER[film](t) ? 10 * 86400000 : 0) };
 };
 const memo = new Map<string, TakeShots[]>();

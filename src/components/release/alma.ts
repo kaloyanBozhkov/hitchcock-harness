@@ -54,7 +54,9 @@ export const wantsTexts = (file: { platforms: unknown[]; final?: unknown }, said
 /** Alma is drafting the texts for the final: the release has a final and no platforms, the thread holds the user's
  *  "Release texts · cut <the final's version>" ask, and her turn after it has not ended, or a release task of hers is
  *  live. Her turn ending without texts lets the step read "no texts yet" again (the Release page can ask again). */
-export function textsAsked(events: ThreadEvent[], tasks: TaskCard[], release: { final?: { version: string }; platforms: number } | undefined): boolean {
+export function textsAsked(events: ThreadEvent[], tasks: TaskCard[], release: { final?: { version: string }; platforms: number } | undefined,
+  /** The whole thread's asks (useThread's facts.textsAsks: label → answered), for an ask older than the events held. */
+  older?: Record<string, boolean>): boolean {
   const v = release?.final?.version;
   if (!v || release.platforms > 0) return false;
   const label = textsLabel(v);
@@ -63,7 +65,9 @@ export function textsAsked(events: ThreadEvent[], tasks: TaskCard[], release: { 
     const e = events[k];
     if (e.kind === 'user' && e.context?.selected?.some((c) => c.id === TEXTS_CHIP_ID && c.label === label)) i = k;
   }
-  if (i < 0) return false;
+  // an ask older than the part of the thread the page holds: the server's facts say whether a result followed it
+  if (i < 0 && !(older && label in older)) return false;
   if (tasks.some((t) => (t.state === 'running' || t.state === 'queued') && /release|texts?\b|caption/i.test(t.title))) return true;
+  if (i < 0) return !older![label];
   return !events.slice(i + 1).some((e) => e.kind === 'result');
 }

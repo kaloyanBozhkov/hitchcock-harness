@@ -16,6 +16,7 @@
 // Every render goes through `ensureSaved(why)`: a working cut with edits since the newest version is saved as a version
 // first (the status line says so), and the render is of that version. Under MOCK=boards the same routes keep a sample
 // film's working cut, history and saved versions in the server's memory (working.ts memoryStore); nothing is written.
+import { gotJson, sharedGet, type Got } from '@/components/lib/sharedGet';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CutRenders, RenderOptions, RenderState, Timeline, TimelineMarker, TimelineTrack, TimelineVersionRef } from '@/server/types';
 import { addStep, goToOf, PENDING_STATE, redoOf, summaryOf, undoOf, workingOf, type CutHistory, type HistorySummary, type SaveWhy, type WorkingCut } from './history';
@@ -206,10 +207,11 @@ export function useCut(film: string) {
   }, [show]);
 
   /** GET …/cut/working: the working cut and its history (made the first time from the newest version). */
-  const loadWorking = useCallback(async (): Promise<'ok' | 'none' | 'error'> => {
+  const loadWorking = useCallback(async (first = false): Promise<'ok' | 'none' | 'error'> => {
     try {
-      const r = await fetch(`/api/films/${film}/cut/working`, { cache: 'no-store' });
-      const j = (await r.json().catch(() => ({}))) as WorkingAnswerJ;
+      // the page's first read is shared with any other part of the page asking at the same moment (sharedGet.ts)
+      const r = first ? await sharedGet(`/api/films/${film}/cut/working`) : await fetch(`/api/films/${film}/cut/working`, { cache: 'no-store' }).then(async (x) => ({ ok: x.ok, status: x.status, text: await x.text().catch(() => '') }));
+      const j = gotJson<WorkingAnswerJ>(r);
       if (r.status === 404) return 'none';
       if (!r.ok) { setErrorRaw(j.error ?? `GET …/cut/working answered ${r.status}`); return 'error'; }
       adopt(j.working, j.history);
@@ -222,16 +224,17 @@ export function useCut(film: string) {
   /** GET …/cut: the saved versions, the newest one's renders, the files' lengths, the names; and, when the server's
    *  working cut is ahead of the page's (Alma, another tab, a version file that appeared on disk), the working cut again
    *  (`followServer`, the hook for changes made outside this page). */
-  const load = useCallback(async (): Promise<void> => {
-    let r: Response;
+  const load = useCallback(async (first = false): Promise<void> => {
+    let r: Got;
     const seq = namesSeq.current;
     try {
-      r = await fetch(`/api/films/${film}/cut`, { cache: 'no-store' });
+      // the page's first read is shared with any other part of the page asking at the same moment (sharedGet.ts)
+      r = first ? await sharedGet(`/api/films/${film}/cut`) : await fetch(`/api/films/${film}/cut`, { cache: 'no-store' }).then(async (x) => ({ ok: x.ok, status: x.status, text: await x.text().catch(() => '') }));
     } catch {
       if (modeRef.current === 'loading') { setMode('error'); setErrorRaw('The harness server is not answering'); }
       return;
     }
-    const j = (await r.json().catch(() => ({}))) as CutGet;
+    const j = gotJson<CutGet>(r);
     if (!r.ok) {
       // a film with no cut folder is a 404; the drive missing is a 503: both leave what the page has
       if (modeRef.current === 'loading') { setMode(r.status === 404 ? 'none' : 'error'); setErrorRaw(j.error ?? `GET …/cut answered ${r.status}`); }
@@ -262,7 +265,7 @@ export function useCut(film: string) {
       // the newest step the page knew: only a step made after it is news (15 Nov: another tab's undo or save that
       // left the pointer on an older step of Alma's said "Alma changed the cut" though she did nothing)
       const knew = (historyRef.current?.steps ?? []).reduce((m, x) => Math.max(m, x.rev), -1);
-      const w = await loadWorking();
+      const w = await loadWorking(first);
       // a step of Alma's (a drop), or a version written by hand, taken in while the page is open: said in the status
       // line, in plain words (it fades in)
       const h = historyRef.current, here = h?.steps[h.at];
@@ -284,7 +287,7 @@ export function useCut(film: string) {
   // change is being written
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the state is set when the fetch answers, not synchronously
-    void load();
+    void load(true);
     const t = setInterval(() => { if ((modeRef.current === 'live' || modeRef.current === 'fixture') && !savingRef.current && !busyRef.current) void load(); }, 10_000);
     return () => clearInterval(t);
   }, [load]);

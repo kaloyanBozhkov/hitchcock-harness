@@ -12,6 +12,7 @@ import { ELEMENT_GO, elementsSampleState } from '../src/fixtures/elements';
 import { flowOf } from '../src/components/lib/flow';
 import { elementParts } from '../src/components/lib/derive';
 import { castBoxLines, castLine } from '../src/components/characters/Cards';
+import { castByKind } from '../src/components/lib/castKinds';
 import { askLayout } from '../src/components/feed/askMedia';
 import { readCharacters } from '../src/server/films/read/cast';
 import { readScript } from '../src/server/films/read/script';
@@ -49,7 +50,7 @@ const gp = elementParts(g, []);
 ok('C02 waits for your go', gp.find((p) => p.id === 'C02')?.line === 'Video element · waiting for your go' && gp.find((p) => p.id === 'C02')?.state === 'ready', gp.find((p) => p.id === 'C02'));
 const gf = flowOf(g, []);
 ok('waiting for the go: the box waits for you, no spinner', gf.nodes.elements.short === 'waits' && gf.nodes.elements.state === 'pick', [gf.nodes.elements.short, gf.nodes.elements.state]);
-ok('the page line counts the new ones', /^0 of 1 done, 1 from the library/.test(castLine(g, 'elements')), castLine(g, 'elements'));
+ok('the page line counts the new ones', /^0 of 1 done, 1 from the library/.test(castLine(castByKind(g, gf), 'elements')), castLine(castByKind(g, gf), 'elements'));
 
 // done: "1 of 1" final, the cards' words count the new ones
 const d = elementsSampleState('sample-elements')!;
@@ -57,7 +58,7 @@ d.feed = { counts: {}, asks: [] };
 d.characters = d.characters.map((c) => (c.id === 'C02' ? { ...c, element: { path: 'elements/C02/takes/take1/E-C02-take1-1080p.mp4', state: 'final' as const } } : c));
 const df = flowOf(d, []);
 ok('done: "1 of 1", the step done', df.nodes.elements.short === '1 of 1' && df.nodes.elements.state === 'done', [df.nodes.elements.short, df.nodes.elements.state]);
-ok('done: the box line in the cards\' words', castBoxLines(d, df).elements === '1 of 1 done, 1 from the library', castBoxLines(d, df));
+ok('done: the box line in the cards\' words', castBoxLines(castByKind(d, df), df).elements === '1 of 1 done, 1 from the library', castBoxLines(castByKind(d, df), df));
 
 // the one go card: the sheet, the face and the line, the quote; the pictures as a row of tiles
 ok('the go card holds the sheet, the face and the line', ELEMENT_GO.media.map((m) => m.kind).join() === 'image,image,audio' && ELEMENT_GO.ask?.kind === 'go' && !!ELEMENT_GO.ask.cost);

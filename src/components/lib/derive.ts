@@ -137,8 +137,10 @@ function partOf(o: { id: string; name: string; done?: string; rounds?: Round[]; 
   return { ...base, state: 'waiting', line: o.blocked ?? o.idle ?? 'not started', round: r };
 }
 
+/** One face per person: a look (C01a beside C01) wears its person's face, so the Faces step lists the person only
+ *  (Maren read "Faces 11 of 11" for 5 faces). */
 export function faceParts(s: FilmState, tasks: TaskCard[]): Part[] {
-  return castOf(s).map((c) => partOf({ id: c.id, name: c.name, rounds: c.face?.rounds, aims: liveAims(tasks, 'faces', c.id),
+  return castOf(s).filter((c) => !isLookOf(s, c)).map((c) => partOf({ id: c.id, name: c.name, rounds: c.face?.rounds, aims: liveAims(tasks, 'faces', c.id),
     done: faceDone(c) ? (c.face?.pick ? `${c.face.pick.candidateId} picked` : 'picked') : undefined }));
 }
 export function clothingParts(s: FilmState, tasks: TaskCard[]): Part[] {
@@ -146,8 +148,10 @@ export function clothingParts(s: FilmState, tasks: TaskCard[]): Part[] {
     done: clothingDone(c) ? (c.wardrobe?.pick ? `${c.wardrobe.pick.candidateId} picked` : 'done') : undefined,
     blocked: faceDone(c) ? undefined : 'waiting for the face pick', strict: true }));
 }
+/** A person whose looks carry the sheets (C01 with C01a, C01b, and no sheet of its own): the Sheet step lists the looks. */
+const sheetsOnLooks = (s: FilmState, c: CharacterRef): boolean => !c.sheet && s.characters.some((x) => new RegExp(`^${c.id}[a-z]$`).test(x.id));
 export function sheetParts(s: FilmState, tasks: TaskCard[]): Part[] {
-  return castOf(s).map((c) => {
+  return castOf(s).filter((c) => !sheetsOnLooks(s, c)).map((c) => {
     const aims = liveAims(tasks, 'sheet', c.id);
     if (c.sheet?.approved) return { id: c.id, name: c.name, state: 'done', line: 'approved', aims };
     if (aims.length) return { id: c.id, name: c.name, state: aims.some((a) => a.task.state === 'running') ? 'running' : 'queued', line: 'running', aims };
@@ -157,8 +161,15 @@ export function sheetParts(s: FilmState, tasks: TaskCard[]): Part[] {
 }
 /** The voices to make or pick: every speaking character but those taken from the library (they bring their voice, so
  *  no voice step is shown for them). Before the face pick a voice is not started, whatever is on file (strict). */
+/** A look of a person on file (C01b beside C01): it shares the person's voice and video element, so the Voices and
+ *  Character elements steps do not list it (a look is counted only in the
+ *  stages it belongs to, its clothing, its sheet). */
+export const isLookOf = (s: FilmState, c: CharacterRef): boolean => {
+  const m = /^(C\d+)[a-z]$/.exec(c.id);
+  return !!m && s.characters.some((x) => x.id === m[1]);
+};
 export function voiceParts(s: FilmState, tasks: TaskCard[]): Part[] {
-  return castOf(s).filter(speaks).filter((c) => !c.reused).map((c) => partOf({ id: c.id, name: c.name, rounds: c.voice?.rounds, aims: liveAims(tasks, 'voices', c.id),
+  return castOf(s).filter(speaks).filter((c) => !c.reused && !isLookOf(s, c)).map((c) => partOf({ id: c.id, name: c.name, rounds: c.voice?.rounds, aims: liveAims(tasks, 'voices', c.id),
     done: voiceDone(c) ? (c.voice?.pick ? `${/^\d+$/.test(c.voice.pick.candidateId) ? 'option ' : ''}${c.voice.pick.candidateId} picked` : 'picked') : undefined,
     blocked: faceDone(c) ? undefined : 'after the face pick', strict: true }));
 }
@@ -182,7 +193,7 @@ export function elementPart(s: FilmState, tasks: TaskCard[], c: CharacterRef): P
 }
 export function elementParts(s: FilmState, tasks: TaskCard[]): Part[] {
   const cast = new Set(castOf(s));
-  return s.characters.filter((c) => cast.has(c) || c.extra).map((c) => elementPart(s, tasks, c));
+  return s.characters.filter((c) => (cast.has(c) || c.extra) && !isLookOf(s, c)).map((c) => elementPart(s, tasks, c));
 }
 export function locationParts(s: FilmState, tasks: TaskCard[]): Part[] {
   return s.locations.map((l) => {

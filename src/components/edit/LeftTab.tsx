@@ -26,6 +26,7 @@ import { useFilm } from '@/components/data/film';
 import { useThread } from '@/components/data/thread';
 import { editWork } from '@/components/lib/editWork';
 import { StepGlyph } from '@/components/flow/FlowBoard';
+import { forgetGet, gotJson, keptGet } from '@/components/lib/sharedGet';
 
 /** Pick-ups or retakes being made for scenes in the cut (lib/editWork.ts), as What's next reads them. */
 export function useEditWork(): LeftInput['work'] {
@@ -50,9 +51,10 @@ export function useLeft(film: string, changed?: string, also?: string) {
   }, []);
   useEffect(() => {
     let live = true;
-    void fetch(`/api/films/${film}/left${also ? `?v=${encodeURIComponent(also)}` : ''}`, { cache: 'no-store' }).then(async (r) => {
-      if (!r.ok || !live || busy.current) return;
-      put((await r.json()) as LeftAnswer);
+    // one read for the board's box and the list under it, asked a moment apart (sharedGet.ts keptGet)
+    void keptGet(`/api/films/${film}/left${also ? `?v=${encodeURIComponent(also)}` : ''}`, changed).then((g) => {
+      if (!g.ok || !live || busy.current) return;
+      put(gotJson<LeftAnswer>(g));
     }, () => undefined);
     return () => { live = false; };
   }, [film, changed, also, put]);
@@ -69,6 +71,8 @@ export function useLeft(film: string, changed?: string, also?: string) {
     busy.current++;
     try {
       const r = await fetch(`/api/films/${film}/left`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(op) });
+      forgetGet(`/api/films/${film}/left`);
+      if (also) forgetGet(`/api/films/${film}/left?v=${encodeURIComponent(also)}`);
       const j = (await r.json().catch(() => ({}))) as { ticks?: LeftAnswer['ticks']; error?: string };
       if (!r.ok || !j.ticks) throw new Error(j.error ?? `the server answered ${r.status}`);
       const ticks = j.ticks;
@@ -79,7 +83,7 @@ export function useLeft(film: string, changed?: string, also?: string) {
     } finally {
       busy.current--;
     }
-  }, [film, data, put]);
+  }, [film, data, put, also]);
   return useMemo(() => ({ data, error, tick }), [data, error, tick]);
 }
 
@@ -137,8 +141,8 @@ export function LeftTab({ film, tl, input, onDo, onUntick, error, here, from, fr
   const cues = useSrtCues(film, tl);
   const work = useEditWork();
   // Alma asked for the platforms' texts for the final and on them (naming the final sends the ask)
-  const { events, tasks } = useThread();
-  const drafting = useMemo(() => textsAsked(events, tasks, input.release), [events, tasks, input.release]);
+  const { events, tasks, facts } = useThread();
+  const drafting = useMemo(() => textsAsked(events, tasks, input.release, facts?.textsAsks), [events, tasks, input.release, facts?.textsAsks]);
   const view = useMemo(() => whatIsLeft({ ...input, subs: subsCounts(tl, cues), work, fresh, board, drafting }), [input, tl, cues, work, fresh, board, drafting]);
   // the step the film page sent the user to: into view, once it is drawn
   const listRef = useRef<HTMLOListElement>(null);

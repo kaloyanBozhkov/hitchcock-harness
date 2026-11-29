@@ -3,9 +3,33 @@
 // WebP thumbnails from /api/media (&w=); a video plays in place on click with the native controls when
 // `play` is set. The box (size and aspect) is the caller's, so each context keeps the board's look;
 // the file only fills it (object-fit). A missing file shows the grey tile with the file's name.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { zoom, zoomVideo } from './Lightbox';
+
+/** Stops a player's download: a <video> or <audio> taken off the page keeps loading its whole file until the browser
+ *  collects it (the Edit page's cut went on downloading after the page was left). Paused, its file taken off, emptied. */
+export function releaseMedia(el: HTMLMediaElement | null | undefined): void {
+  if (!el) return;
+  // a moment later, and only when it really left the page: React's development double mount runs a cleanup on an
+  // element that stays, and its file must not be taken off then
+  setTimeout(() => {
+    if (el.isConnected) return;
+    try { el.pause(); el.removeAttribute('src'); el.load(); } catch { /* already gone */ }
+  }, 0);
+}
+
+/** A ref for a player that stops its download when the element leaves the page (a new `key` or the component going),
+ *  keeping `ref.current` as an object ref would. */
+export function useReleasingRef<T extends HTMLMediaElement>(ref?: React.RefObject<T | null>): (el: T | null) => (() => void) | undefined {
+  const own = useRef<T | null>(null);
+  const r = ref ?? own;
+  return useCallback((el: T | null) => {
+    r.current = el;
+    if (!el) return undefined;
+    return () => { releaseMedia(el); if (r.current === el) r.current = null; };
+  }, [r]);
+}
 
 const VIDEO = /\.(mp4|mov|m4v)$/i;
 const IMAGE = /\.(png|jpe?g|webp|gif|pdf)$/i;  // a PDF shows its first page
@@ -48,6 +72,7 @@ export interface MediaProps {
 const baseName = (p?: string): string => (p ? p.split('/').pop() ?? p : '');
 
 export function Media({ path, w = 320, t = 0.5, fit = 'cover', play, autoPlay, alt, missingLabel, className, style, children, onPlay }: MediaProps) {
+  const videoRef = useReleasingRef<HTMLVideoElement>();
   const [failed, setFailed] = useState(0);
   const [playing, setPlaying] = useState(!!autoPlay);
   const [retry, setRetry] = useState(0);
@@ -95,12 +120,14 @@ export function Media({ path, w = 320, t = 0.5, fit = 'cover', play, autoPlay, a
     return (
       <span className={box} style={style}>
         <video
+          ref={videoRef}
           src={mediaUrl(path!, { retry })}
           poster={mediaUrl(path!, { w: Math.max(w, 640), t, retry })}
           controls
           autoPlay
           playsInline
-          preload="auto"
+          // it plays at once (autoPlay loads what it needs as it goes): nothing more is asked ahead of that
+          preload="metadata"
           className={cn('absolute inset-0 size-full bg-black', 'object-contain')}
           onError={() => setFailed((f) => f + 1)}
         />

@@ -19,7 +19,7 @@ import { findFilm, getRegistry } from '../films/registry';
 import { noteAttention } from '../films/recent';
 import { getFilmState, invalidateFilmState, onFilmStateBuilt, type FilmStateX } from '../films/state';
 import { Warnings } from '../films/util';
-import { allAlmas, type AlmaSession } from './process';
+import { almaList as allAlmas, type AlmaHandle as AlmaSession } from './almas';
 import { oneLine } from './summarize';
 
 type Listener = (n: HarnessNotice) => void;
@@ -178,10 +178,13 @@ class NotifyHub {
     for (const alma of allAlmas()) {
       if (this.attached.has(alma) || alma.film === 'smoke-test') continue;
       const film = alma.film;
-      // the hub looks for new Almas every 2 s: what one did in that gap is still news; older events are not
+      // the hub looks for new Almas every 2 s: what one did in that gap is still news; older events are not. With the
+      // keeper, what she did while no web app was connected is news too (takeGap, docs/keeper.md)
       const recent = Date.now() - ATTACH_EVERY_MS * 3;
+      const gap = alma.takeGap?.();
+      const from = typeof gap === 'number' ? Math.min(gap, Math.max(recent, this.bornAt)) : Math.max(recent, this.bornAt);
       for (const ev of alma.liveEvents()) {
-        if (Date.parse(ev.at) >= Math.max(recent, this.bornAt)) this.onEvent(film, ev);
+        if (Date.parse(ev.at) >= from) this.onEvent(film, ev);
         else if (ev.kind === 'task') this.cardState.set(ev.task.id, ev.task.state);
       }
       this.attached.set(alma, alma.subscribe((ev) => { this.onEvent(film, ev); this.checkRunning(alma); }, () => this.checkRunning(alma)));

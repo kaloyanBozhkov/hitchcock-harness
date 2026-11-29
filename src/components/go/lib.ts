@@ -57,15 +57,6 @@ export function creditsBasis(s: GoScene, r?: GoReview): string {
   return `${s.duration} s (${from}) × ${r.rate.crPerSec} cr/s = ${fmtCr(s.credits)}. Rate: ${r.rate.basis}. Alma quotes the exact price with get_cost before submitting.`;
 }
 
-const BALANCE = /\bbalance\b[^\n.]{0,40}?\b(\d[\d,]*(?:\.\d+)?)\s*(?:cr|credits)\b|\b(\d[\d,]*(?:\.\d+)?)\s*(?:cr|credits)\s+(?:left|remaining|in the balance)\b/i;
-
-/** The last Higgsfield balance the thread mentions (Alma's text or a tool line), with its date. */
-export function threadBalance(events: ThreadEvent[]): { credits: number; date?: string; source: string } | undefined {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    const text = e.kind === 'assistant_text' && !e.partial ? e.text : e.kind === 'tool_result' || e.kind === 'system' ? ('summary' in e ? e.summary : e.text) : '';
-    const m = text ? BALANCE.exec(text) : null;
-    if (m) return { credits: Number((m[1] ?? m[2]).replace(/,/g, '')), date: e.at, source: 'the thread' };
-  }
-  return undefined;
-}
+/** The last Higgsfield balance the thread mentions (Alma's text or a tool line), with its date (src/lib/threadTail.ts: the
+ *  thread route gives the whole thread's as a fact too). */
+export { threadBalance } from '@/lib/threadTail';

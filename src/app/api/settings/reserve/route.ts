@@ -2,7 +2,7 @@
 // and answers the new ReserveView; turning it on without a saved key answers 409 with the reason in words.
 // The key itself is never part of an answer.
 import { connection } from 'next/server';
-import { reserveChanged } from '@/server/claude/process';
+import { reserveChangedAll } from '@/server/claude/almas';
 import { reserveView, setReserveOn } from '@/server/claude/reserve';
 
 export async function GET() {
@@ -16,6 +16,6 @@ export async function POST(req: Request) {
   if (typeof b.on !== 'boolean') return Response.json({ error: 'The body must be {"on": true} or {"on": false}.' }, { status: 400 });
   const r = await setReserveOn(b.on);
   if (!r.ok) return Response.json({ error: r.error }, { status: r.status });
-  reserveChanged();
+  await reserveChangedAll();
   return Response.json(r.view);
 }

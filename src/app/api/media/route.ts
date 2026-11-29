@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import { connection } from 'next/server';
 import { etagOf, isImage, isPdf, isVideo, limited, MediaError, resolveMedia, thumbnail, THUMB_WIDTHS } from '@/server/media';
 import { isMock } from '@/fixtures/mock';
+import { lengthHeaders } from '@/server/encoding';
 import { mockMedia } from '@/fixtures/masters';
 import { castMedia } from '@/fixtures/cast';
 import { day1Media } from '@/fixtures/day1';
@@ -36,7 +37,7 @@ export async function GET(req: Request) {
       const body = await fs.readFile(th.file);
       return new Response(new Uint8Array(body), {
         headers: {
-          'content-type': 'image/webp', 'content-length': String(body.length), etag, 'cache-control': CACHE,
+          'content-type': 'image/webp', ...lengthHeaders(body.length), etag, 'cache-control': CACHE,
           'x-media-size': `${th.srcWidth}x${th.srcHeight}`, 'access-control-expose-headers': 'x-media-size',
         },
       });
@@ -75,7 +76,8 @@ export async function GET(req: Request) {
     const stream = fh.createReadStream({ start, end, autoClose: true });
     req.signal.addEventListener('abort', () => stream.destroy());
     const body = Readable.toWeb(stream) as ReadableStream<Uint8Array>;
-    const headers = { ...base, 'content-length': String(end - start + 1), ...(partial ? { 'content-range': `bytes ${start}-${end}/${size}` } : {}) };
+    // the length on the wire too (Next drops Content-Length: encoding.ts LENGTH)
+    const headers = { ...base, ...lengthHeaders(end - start + 1), ...(partial ? { 'content-range': `bytes ${start}-${end}/${size}` } : {}) };
     return new Response(body, { status: partial ? 206 : 200, headers });
   } catch (e) {
     const err = e instanceof MediaError ? e : new MediaError(500, 'the file could not be read');

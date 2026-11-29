@@ -2,6 +2,9 @@
 // server-wide). The 480p ('proxy') is made only this way or by Alma's marker (watch.ts) since 14 Nov (ASKS 44). A rendered version answers "done" at once (renders never overwrite); a failed one is retried only with
 // retry: true. again: true on a master: when the master there is out of date (masters.ts), a new one is made beside it
 // (v<n>-master-2.mp4, then -3), and the newest is the master of the version; when it is not, the answer is "done".
+//  A master is the sharing set: v<n>-master.mp4 with subtitles and v<n>-master.no-subtitles.mp4
+// beside it, both at −14 LUFS under −1 dBTP (render.ts runMasterSet); again: true also makes the set beside a master
+// made before it.
 // options (RenderOptions in types.ts: loudness, stems, leaveOut, small) make a separate render whose files sit beside the
 // plain one, cut/renders/<version>-<kind>-<tag>…; it is listed in the version's renders as one of `variants`. small is
 // for the master only, not with stems (refused in words, 400).

@@ -13,11 +13,14 @@
 // the page shows it out of date ("Render master again"); a master made again plays the same life and lands as
 // v1-master-2.mp4 (then -3), beside the first, with the record of its picture as the real render would write it. A
 // master made here always has that record. The sample server keeps them for as long as it runs.
+// (the sharing set) a master made here is the set a real one is: the master with subtitles and
+// v<n>-master.no-subtitles.mp4 beside it (one file when the sample's cut has no subtitles), with made-up loudness
+// numbers (the mix at −17.9 LUFS brought to −14.0). The seeded masters are of before: one file, the sound as mixed.
 import type { PictureMade, RenderKind, RenderOptions, RenderState, Timeline } from '@/server/types';
 import type { RenderFile } from '@/components/edit/renderList';
 import type { CancelAnswer } from '@/server/edit/render';
 import { baseFor, picturePieces, pictureMade, type FullInfo } from '@/components/edit/fullsize';
-import { masterRel } from '@/components/edit/masters';
+import { MASTER_SOUND, masterCleanRel, masterRel } from '@/components/edit/masters';
 import { applyLeaveOut, dialogueTracks, fileWord, optionsTag } from '@/server/edit/render-options';
 import { timelineLength } from '@/server/edit/timeline';
 import { mockCut } from './mock';
@@ -26,7 +29,7 @@ import { leftMasterSeed } from './left';
 
 /** tag '' is the plain render (the master: \"Render master\"); `fail` makes it end failed with these words. A plain
  *  master: `n` its number (masters.ts), `picture` the record of its picture (none on the seeded one). */
-interface MockJob { film: string; version: string; kind: RenderKind; tag: string; options: RenderOptions; queuedAt: number; start: number; end: number; fail?: string; n?: number; picture?: PictureMade; /** Cancelled at. */ cancelled?: number }
+interface MockJob { film: string; version: string; kind: RenderKind; tag: string; options: RenderOptions; queuedAt: number; start: number; end: number; fail?: string; n?: number; picture?: PictureMade; /** Cancelled at. */ cancelled?: number; /** A master of the sharing set (made here as Render master makes it). */ set?: boolean }
 const g = globalThis as unknown as { __hhMockRenders?: { jobs: Map<string, MockJob>; busyUntil: number } };
 const S = (g.__hhMockRenders ??= { jobs: new Map(), busyUntil: 0 });
 
@@ -56,6 +59,7 @@ function stateOf(j: MockJob, now = Date.now()): RenderState {
   const done = { ...base, startedAt: iso(j.start), finishedAt: iso(j.end), seconds: r1((j.end - j.start) / 1000) };
   if (j.fail) return { ...done, state: 'failed', error: j.fail };
   // the plain master: one file, as render.ts names it, with the record of its picture
+  if (!j.tag && j.kind === 'master' && j.set) return { ...done, ...masterSetOf(j) };
   if (!j.tag) return { ...done, state: 'done', percent: 100, path: j.kind === 'master' ? masterRel(j.version, j.n ?? 1) : `cut/renders/${j.version}-${j.kind}.mp4`, ...(j.picture ? { picture: j.picture } : {}) };
   const t = sampleTimeline(j.film);
   let left: string[] = [];
@@ -99,12 +103,33 @@ function stateOf(j: MockJob, now = Date.now()): RenderState {
   if (o.small) {
     const fromBytes = Math.round((t ? timelineLength(t) : 60) * 1_100_000), bytes = Math.round(fromBytes * 0.594);
     const mbw = (b: number) => `${Math.max(1, Math.round(b / 1e6))} MB`;
-    small = { from: o.loudness || o.leaveOut ? 'made for it, not kept' : masterRel(j.version), made: !!(o.loudness || o.leaveOut), fromBytes, bytes, frames: Math.round((t ? timelineLength(t) : 60) * (t?.fps ?? 24)), ssim: 0.992,
+    // from the newest master: one of the sharing set gives it its −14 LUFS, as render.ts smallSource carries it
+    const src = !o.loudness && !o.leaveOut ? mastersOf(j.film, j.version).filter((x) => stateOf(x, now).state === 'done').pop() : undefined;
+    const srcState = src ? stateOf(src, now) : undefined;
+    if (srcState?.loudness) loudness = srcState.loudness;
+    small = { from: o.loudness || o.leaveOut ? 'made for it, not kept' : srcState?.path ?? masterRel(j.version), made: !!(o.loudness || o.leaveOut), fromBytes, bytes, frames: Math.round((t ? timelineLength(t) : 60) * (t?.fps ?? 24)), ssim: 0.992,
       sound: { codec: 'aac', seconds: r1(t ? timelineLength(t) : 60), copied: true }, encode: 'libx264 veryslow CRF 21' };
     const what = `${outputs[0]?.what ?? 'the master'}, as a smaller file: ${mbw(bytes)}, from ${mbw(fromBytes)} (SSIM 0.992, the sound copied)`;
     outputs.splice(0, outputs.length, { path: `${fileBase}.mp4`, what });
   }
   return { ...done, state: 'done', percent: 100, path: outputs[0]?.path, outputs, leftOut, ...(loudness ? { loudness } : {}), ...(small ? { small } : {}) };
+}
+
+/** A master of the sharing set, done: its two files (one when the sample's cut has no subtitles playing) and the
+ *  loudness both have, as render.ts runMasterSet records them. */
+function masterSetOf(j: MockJob): RenderState {
+  const t = sampleVersion(j.film, j.version) ?? sampleTimeline(j.film);
+  const subs = !!t?.tracks.some((tr) => tr.kind === 'captions' && !tr.muted && tr.clips.some((c) => !c.muted));
+  const before = { i: -17.9, tp: -6.2, lra: 6.8 };
+  const gain = Math.round((MASTER_SOUND.lufs - before.i) * 100) / 100;
+  const after = { i: -14, tp: r1(before.tp + gain) };
+  const loudness = { target: MASTER_SOUND.lufs, ceiling: MASTER_SOUND.truePeak, before, after, mode: 'linear' as const, gain };
+  const sound = `its sound at ${after.i} LUFS, true peak ${after.tp} dBTP (one gain of ${gain} dB)`;
+  const main = masterRel(j.version, j.n ?? 1);
+  const outputs = subs
+    ? [{ path: main, subtitles: true, what: `the master with subtitles, ${sound}`, measured: after }, { path: masterCleanRel(j.version, j.n ?? 1), subtitles: false, what: `the master without subtitles, the same picture and sound, ${sound}`, measured: after }]
+    : [{ path: main, subtitles: false, what: `the master (the cut has no subtitles), ${sound}`, measured: after }];
+  return { version: j.version, kind: 'master', state: 'done', percent: 100, path: main, outputs, loudness, ...(j.picture ? { picture: j.picture } : {}) };
 }
 
 /** What a master of the sample film is made from, as the real render counts it (render.ts masterPlan): the sample's
@@ -135,7 +160,8 @@ export function mockQueueRender(film: string, version: string, kind: RenderKind,
   const was = plainMaster ? mastersOf(film, version).pop() : S.jobs.get(keyOf(film, version, kind, tag));
   if (was) {
     const st = stateOf(was);
-    if (plainMaster && st.state === 'done' && again && !was.picture) n = (was.n ?? 1) + 1;
+    // made again when out of date (no record of its picture) or made before the sharing set
+    if (plainMaster && st.state === 'done' && again && (!was.picture || !was.set)) n = (was.n ?? 1) + 1;
     else if (st.state === 'cancelled') n = was.n ?? 1;   // a cancelled one is asked again like one never made
     else if (st.state !== 'failed' || !retry) return st;   // live or done: the same answer at once; failed: only again with retry
     else n = was.n ?? 1;
@@ -144,7 +170,7 @@ export function mockQueueRender(film: string, version: string, kind: RenderKind,
   const now = Date.now();
   const start = Math.max(now + WAIT, S.busyUntil);
   const job: MockJob = { film, version, kind, tag, options: options ?? {}, queuedAt: now, start, end: start + (plainMaster ? RUN_MASTER : RUN),
-    ...(plainMaster ? { n, picture: samplePicture(film) } : {}) };
+    ...(plainMaster ? { n, picture: samplePicture(film), set: true } : {}) };
   S.busyUntil = job.end;
   S.jobs.set(key, job);
   return stateOf(job, now);
@@ -217,6 +243,7 @@ export function mockRenderFiles(film: string): RenderFile[] {
     const plain = j.kind === 'master' && !j.tag;
     const newest = plain ? mastersOf(film, j.version).filter((x) => stateOf(x).state === 'done').pop() : undefined;
     files.forEach((o, i) => out.push({ path: o.path, version: j.version, kind: j.kind, ...(j.tag ? { tag: j.tag, options: j.options } : {}), what: o.what || undefined, index: i,
+      ...(plain && j.set ? { subtitles: o.subtitles ?? false, ...(i > 0 ? { main: files[0].path } : {}) } : {}),
       bytes: i === 0 && st.small ? st.small.bytes : Math.round((seconds ?? 60) * (o.path.endsWith('.wav') ? 288_000 : j.kind === 'master' ? 1_100_000 : 160_000)), at: st.finishedAt, took: st.seconds, seconds, loudness: st.loudness, leftOut: st.leftOut,
       ...(i === 0 && st.small ? { small: st.small } : {}),
       ...(plain ? { n: j.n ?? 1, ...(j.picture ? { picture: j.picture } : {}), ...(newest && newest !== j ? { earlier: true } : {}) } : {}) }));

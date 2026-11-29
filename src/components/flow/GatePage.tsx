@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils';
 import { AskCard } from '@/components/feed/Feed';
 import { Who } from '@/components/feed/Who';
 import { SheetVoice } from '@/components/characters/SheetVoice';
-import { castBoxLines } from '@/components/characters/Cards';
+import { castByKind } from '@/components/lib/castKinds';
 import { VoiceRounds } from './VoiceOptions';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { beingMade, waitItemsOf, type WaitItem } from './waitList';
@@ -329,9 +329,12 @@ export function GatePage({ s, flow, base, onChip, onPrefill }: { s: FilmState; f
     ? { title: `Nothing waits for you · ${working.length} in progress`, sub: `Alma is working on ${working.length === 1 ? 'a question' : `${working.length} questions`}. ${working.length === 1 ? 'It comes' : 'They come'} back here when she needs your answer.` }
     : idleLines(s, flow);
   const toRepo = (rel: string) => repoPath(s.film.folder, s.film.repo, rel);
-  // the people steps in the board's own words ("5 picked, 1 group"), so the list under the gate and the boxes above it
-  // count the same characters (QC round two: the board said "5 picked, 1 group", this list "6 of 6 picked")
-  const boxWords = castBoxLines(s, flow);
+  // the people steps counted as the board's stages line counts them ("Faces, 5 of 5"), so the list under the gate and
+  // the board above it count the same characters (QC round two; since the cast by kind the board's count is the stage's,
+  // where the list said "0 of 4 picked" beside "Clothing, 0 of 3")
+  const boxWords: Partial<Record<string, string>> = Object.fromEntries(castByKind(s, flow).stages
+    .filter((st) => st.key !== 'props' && st.key !== 'elements' && flow.nodes[st.key].state === 'done' && !flow.nodes[st.key].aims.length)
+    .map((st) => [st.key, `${st.done} of ${st.of} ${st.key === 'sheet' ? 'approved' : 'picked'}`]));
   return (
     <>
       <div className="flex min-w-0 flex-col gap-1.5">

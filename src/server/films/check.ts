@@ -61,15 +61,15 @@ async function main(): Promise<void> {
       for (const w of s.warnings) console.log(`    ! ${w}`);
     } else console.log('  everything parsed');
     if (writeFixtures) {
-      const out = path.join(process.cwd(), 'harness', 'snapshots', `${slug}.json`);
+      const out = path.join(/*turbopackIgnore: true*/ process.cwd(), 'harness', 'snapshots', `${slug}.json`);
       await fs.mkdir(path.dirname(out), { recursive: true });
       await fs.writeFile(out, JSON.stringify(s, null, 1) + '\n');
       console.log(`  snapshot: ${path.relative(process.cwd(), out)} (${Math.round(JSON.stringify(s).length / 1024)} KB)`);
     }
   }
   if (writeFixtures && !slugs.length) {
-    await fs.mkdir(path.join(process.cwd(), 'harness', 'snapshots'), { recursive: true });
-    await fs.writeFile(path.join(process.cwd(), 'harness', 'snapshots', 'films.json'), JSON.stringify(reg.films, null, 1) + '\n');
+    await fs.mkdir(path.join(/*turbopackIgnore: true*/ process.cwd(), 'harness', 'snapshots'), { recursive: true });
+    await fs.writeFile(path.join(/*turbopackIgnore: true*/ process.cwd(), 'harness', 'snapshots', 'films.json'), JSON.stringify(reg.films, null, 1) + '\n');
     console.log('\nsnapshot: harness/snapshots/films.json');
   }
   if (failed) process.exitCode = 1;

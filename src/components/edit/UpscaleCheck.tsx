@@ -18,6 +18,7 @@ import { liveMarks, markOf, marksLabel, marksText, refreshMarks, shotLabel, type
 import { lenF, startF } from './model';
 import { sceneOf, shotNo, type BySrc } from './shots';
 import { hasOwnFull, madeFull, type FullInfo, type Piece } from './fullsize';
+import { forgetGet, gotJson, keptGet } from '@/components/lib/sharedGet';
 
 type Cut = { takes: CutTake[]; version: string; fps: number };
 
@@ -35,22 +36,23 @@ export function useSeedanceMarks(film: string, info: FullInfo | undefined, chang
   const seq = useRef(0);                       // one more per toggle: a read begun before a toggle is stale
   const cut = useRef<Cut>(undefined);
   const queue = useRef<Promise<unknown>>(Promise.resolve());   // saves go one after another, in the order made
-  const read = useCallback(async () => {
+  // one read for the page's parts that ask it a moment apart (sharedGet.ts keptGet); the page back in view reads afresh
+  const read = useCallback(async (fresh = false) => {
     const at = seq.current;
     try {
-      const r = await fetch(`/api/films/${film}/marks`, { cache: 'no-store' });
-      if (!r.ok) return;
-      const j = (await r.json()) as { seedance?: SeedanceMark[] };
+      const g = await keptGet(`/api/films/${film}/marks`, changed, fresh);
+      if (!g.ok) return;
+      const j = gotJson<{ seedance?: SeedanceMark[] }>(g);
       if (busy.current || at !== seq.current || !Array.isArray(j.seedance)) return;
       saved.current = j.seedance;
       if (JSON.stringify(j.seedance) !== JSON.stringify(latest.current)) { latest.current = j.seedance; setList(j.seedance); }
       setLoaded(true);
     } catch { /* the server is not answering: the marks stay as shown */ }
-  }, [film]);
+  }, [film, changed]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the list is set after the fetch answers, not in the effect itself
-  useEffect(() => { void read(); }, [read, changed]);
+  useEffect(() => { void read(); }, [read]);
   useEffect(() => {
-    const back = () => { if (document.visibilityState !== 'hidden') void read(); };
+    const back = () => { if (document.visibilityState !== 'hidden') void read(true); };
     window.addEventListener('focus', back);
     document.addEventListener('visibilitychange', back);
     return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back); };
@@ -69,7 +71,7 @@ export function useSeedanceMarks(film: string, info: FullInfo | undefined, chang
     setList(next);
     setError((e) => (e?.on ? { ...e, on: false } : e));
     busy.current++;
-    queue.current = queue.current.then(() => fetch(`/api/films/${film}/marks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seedance: next }) }))
+    queue.current = queue.current.then(() => fetch(`/api/films/${film}/marks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seedance: next }) }).finally(() => forgetGet(`/api/films/${film}/marks`)))
       .then(async (r) => { if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `the server answered ${r.status}`); saved.current = next; })
       .catch((e: unknown) => {
         // only the newest toggle puts the list back; an older failure is covered by the save after it

@@ -12,6 +12,7 @@ import { promises as fs } from 'node:fs';
 import type { CharacterRef, FilmRef, FilmState, LocationRef, Round } from '@/server/types';
 import boardFilm from './boards/the-lighthouse.json';
 import { approvalBlock, type Approval } from '@/components/lib/approve';
+import { KIND_SLUGS } from './castkinds';
 
 const lighthouse = boardFilm as unknown as FilmState;
 const repo = lighthouse.film.repo;
@@ -123,7 +124,8 @@ export function drawingFor(rel: string): string | undefined {
   return undefined;
 }
 export async function castMedia(p: string | null): Promise<{ abs: string; real: string; stat: import('node:fs').Stats; type: string } | undefined> {
-  const prefix = [CAST_SLUG, SHEET_SLUG].map((x) => `assets/films/${x}/`).find((x) => p?.startsWith(x));
+  // the cast-by-kind samples (castkinds.ts) use the same drawings
+  const prefix = [CAST_SLUG, SHEET_SLUG, ...KIND_SLUGS].map((x) => `assets/films/${x}/`).find((x) => p?.startsWith(x));
   if (!p || !prefix) return undefined;
   const d = drawingFor(p.slice(prefix.length));
   if (!d) return undefined;

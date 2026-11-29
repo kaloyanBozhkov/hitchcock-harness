@@ -81,7 +81,7 @@ export function ContextMenu({ x, y, title, items, onClose }: { x: number; y: num
         <div key={it.label}>
           {it.sepBefore && <div className="mx-1.5 my-1 h-px bg-edge" />}
           <button type="button" role="menuitem" data-checked={it.checked === undefined ? undefined : String(it.checked)} disabled={it.disabled} onClick={() => { if (it.sub) { setOpen(it); return; } onClose(); it.onPick?.(); }}
-            className={cn('flex w-full cursor-pointer items-baseline justify-between gap-3 rounded-[7px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] outline-none transition-colors duration-100 hover:bg-raised focus-visible:bg-raised disabled:cursor-default disabled:opacity-40',
+            className={cn('flex w-full cursor-pointer items-baseline justify-between gap-3 rounded-[7px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] outline-none transition-colors duration-100 hover:bg-edge focus-visible:bg-edge disabled:cursor-default disabled:hover:bg-transparent disabled:opacity-40',
               it.danger ? 'text-bad' : 'text-ink')}>
             <span className="flex min-w-0 items-baseline gap-1.5">
               {list.some((x) => x.checked !== undefined) && (

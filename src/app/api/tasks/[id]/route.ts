@@ -2,14 +2,14 @@
 // POST {message} → Alma forwards it to the sub-agent with SendMessage (a user turn in the thread)
 // DELETE → stops the sub-agent (stop_task control request to the CLI)
 import { connection } from 'next/server';
-import { findTaskOwner } from '@/server/claude/process';
+import { taskOwner } from '@/server/claude/almas';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   await connection();
   const { id } = await ctx.params;
-  const alma = findTaskOwner(id);
+  const alma = await taskOwner(id);
   if (!alma) return Response.json({ error: 'no such task in this server' }, { status: 404 });
   let message = '';
   try {
@@ -24,7 +24,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
 export async function DELETE(_req: Request, ctx: Ctx): Promise<Response> {
   await connection();
   const { id } = await ctx.params;
-  const alma = findTaskOwner(id);
+  const alma = await taskOwner(id);
   if (!alma) return Response.json({ error: 'no such task in this server' }, { status: 404 });
   const r = await alma.stopTask(id);
   return Response.json(r, { status: r.ok ? 200 : 409 });

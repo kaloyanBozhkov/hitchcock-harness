@@ -8,15 +8,24 @@
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { elementKeys, readCharacters } from '../src/server/films/read/cast';
+import { elementKeys, idRowSilent, readCharacters } from '../src/server/films/read/cast';
+import { readLocations } from '../src/server/films/read/locations';
 import { Warnings, type FilmCtx } from '../src/server/films/util';
 import { castLines, facePath } from '../src/components/characters/Cards';
 import { blockOrder } from '../src/components/characters/CharacterView';
-import { clothingParts, faceDone, elementParts, voiceDone } from '../src/components/lib/derive';
+import { clothingParts, faceDone, faceParts, elementParts, voiceDone } from '../src/components/lib/derive';
 import { flowOf } from '../src/components/lib/flow';
 import { waitItemsOf } from '../src/components/flow/waitList';
 import type { TastePickX } from '../src/server/films/read/taste';
 import type { CharacterRef, FilmState } from '../src/server/types';
+import { asksId, castByKind, castKey, groupLine, lookOfWait, memberOf, plainName, scenesWords, waitAbout } from '../src/components/lib/castKinds';
+import { memberLine, castTabLine } from '../src/components/cast/CastTab';
+import { CAST_PARTS, castLine, countedIn, stepWords } from '../src/components/characters/Cards';
+import type { ScriptInfo } from '../src/server/films/read/script';
+import { castKindState } from '../src/fixtures/castkinds';
+import { isFilePath, wordsOnly } from '../src/lib/notPath';
+import { voiceDoneLine } from '../src/components/lib/castKinds';
+import { memberRows } from '../src/lib/spendMatch';
 
 let bad = 0, n = 0;
 const ok = (name: string, cond: boolean, got?: unknown): void => { n++; if (!cond) { bad++; console.error(`✗ ${name}${got === undefined ? '' : `: ${JSON.stringify(got)}`}`); } };
@@ -137,13 +146,217 @@ try {
   const boy = by('C08');
   ok('C08: still at the face round: nothing done', castLines(boy).every((l) => l.mark === 'todo'), castLines(boy));
   ok('C08: his page shows the sheet first while there is no element', blockOrder(boy).join() === 'sheet,element,face,voice', blockOrder(boy));
+  // the script's note "(no lines)" is not kept in the shown name (Maren's "the lamp boy (no lines)")
+  const script = { versions: [], lines: [], markdown: '', names: new Map([['C03', 'the Lamplighter (no lines)'], ['C08', 'the Boy']]), roles: new Map() } as unknown as ScriptInfo;
+  const named = await readCharacters(ctx, script, [], false);
+  ok('name: "(no lines)" is taken off the name, the character still silent', named.find((c) => c.id === 'C03')?.name === 'the Lamplighter' && named.find((c) => c.id === 'C03')?.silent === true, named.find((c) => c.id === 'C03'));
   ok('C08: clothing waits for the face pick, truly', clothingParts({ characters: chars, film: { status: 'in-progress' } } as unknown as FilmState, []).find((p) => p.id === 'C08')?.line === 'waiting for the face pick');
 } finally {
   await rm(dir, { recursive: true, force: true });
 }
 await voiceFromTaste();
+await propVersions();
+byKind();
+reviewR3();
 console.log(`${n - bad} of ${n} checks passed`);
 if (bad) process.exit(1);
+}
+
+/** A prop made in versions at its root, no round folders (a rowing boat, P05-rowing-boat-v1 … v4 and
+ *  pick.png a copy of v4: its page showed no earlier pictures): the versions are its one round, the
+ *  pick the one pick.png copies, the three others its earlier pictures. A prop of one picture has none. */
+async function propVersions(): Promise<void> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cast-test-prop-'));
+  try {
+    await put(dir, 'locations/L01-street/master.png');
+    for (let i = 1; i <= 4; i++) await put(dir, `props/P05-rowing-boat/P05-rowing-boat-v${i}.png`, Buffer.concat([PNG, Buffer.from('v'.repeat(i))]));
+    await put(dir, 'props/P05-rowing-boat/pick.png', Buffer.concat([PNG, Buffer.from('vvvv')]));
+    await put(dir, 'props/P05-rowing-boat/P05-rowing-boat-v1.prompt.txt', 'a prompt');
+    await put(dir, 'props/P06-fruit/P06-fruit-v1.png', Buffer.concat([PNG, Buffer.from('f')]));
+    await put(dir, 'props/P06-fruit/pick.png', Buffer.concat([PNG, Buffer.from('f')]));
+    const locs = await readLocations({ dir, warn: new Warnings() }, new Map(), new Map(), new Map(), new Map(), []);
+    const car = locs[0]?.props?.find((p) => p.id === 'P05');
+    ok('a prop in root versions: one round of its four versions', car?.rounds?.length === 1 && car.rounds[0].candidates.map((c) => c.id).join() === 'v1,v2,v3,v4', car?.rounds);
+    ok('a prop in root versions: the pick is the version pick.png copies', car?.pick === 'v4', car?.pick);
+    const st = structuredClone(castKindState('sample-cast-looks')!);
+    st.locations = [{ ...st.locations[0], props: locs[0].props }, ...st.locations.slice(1).map((l) => ({ ...l, props: [] }))];
+    const cb = castByKind(st, flowOf(st, []));
+    ok('the rowing boat\'s page: its three earlier pictures', memberOf(cb, 'P05')?.earlier?.length === 3, memberOf(cb, 'P05')?.earlier);
+    ok('a prop of one picture: no earlier pictures', !memberOf(cb, 'P06')?.earlier, memberOf(cb, 'P06')?.earlier);
+    // root versions beside a round folder (another film's City Plan: v1, v2 at the root, r2-map of 3 here, pick.png
+    // a copy of v2): the versions are a round of their own, the pick is v2, and every other picture is an earlier one
+    await put(dir, 'props/P08-city-plan/P08-city-plan-v1.png', Buffer.concat([PNG, Buffer.from('c')]));
+    await put(dir, 'props/P08-city-plan/P08-city-plan-v2.png', Buffer.concat([PNG, Buffer.from('cc')]));
+    for (let i = 1; i <= 3; i++) await put(dir, `props/P08-city-plan/r2-map/P08-map-${i}.png`, Buffer.concat([PNG, Buffer.from('m'.repeat(i + 2))]));
+    await put(dir, 'props/P08-city-plan/pick.png', Buffer.concat([PNG, Buffer.from('cc')]));
+    const locs2 = await readLocations({ dir, warn: new Warnings() }, new Map(), new Map(), new Map(), new Map(), []);
+    const plan = locs2[0]?.props?.find((p) => p.id === 'P08');
+    ok('root versions beside a round folder: both are rounds', plan?.rounds?.map((r) => r.id).sort().join() === 'r2-map,versions', plan?.rounds?.map((r) => r.id));
+    ok('root versions beside a round folder: the pick is the version pick.png copies', plan?.pick === 'v2', plan?.pick);
+    const st2 = structuredClone(castKindState('sample-cast-looks')!);
+    st2.locations = [{ ...st2.locations[0], props: locs2[0].props }, ...st2.locations.slice(1).map((l) => ({ ...l, props: [] }))];
+    const cb2 = castByKind(st2, flowOf(st2, []));
+    ok('the City Plan\'s page: its four earlier pictures (5 made, 1 picked)', memberOf(cb2, 'P08')?.earlier?.length === 4, memberOf(cb2, 'P08')?.earlier);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** The cast by kind on the sample states: one person per lettered look family, the
+ *  groups, the counts the board, the Cast tab and the person's page share, the stages equal to the step pages. */
+function byKind(): void {
+  const row = '| character | C01, C02… | C01 Maren · C02 Tobias · C04 the lamp boy (no lines) · C05 the fiddler (no lines) |';
+  ok('ID row of several: "no lines" is the lamp boy\'s, not Maren\'s', !idRowSilent(row, 'C01') && !idRowSilent(row, 'C02') && idRowSilent(row, 'C04') && idRowSilent(row, 'C05'));
+  ok('ID row of one: said anywhere in it', idRowSilent('| character | C03 | THE ASSISTANT, a young man; silent; reused |', 'C03') && !idRowSilent('| character | C05 | THE FIRST STUDENT, who asks |', 'C05'));
+  ok('key: a look', JSON.stringify(castKey({ id: 'C01b' })) === '{"base":"C01","look":"b"}');
+  ok('key: a group look', JSON.stringify(castKey({ id: 'C06a-C06a', extra: true })) === '{"base":"C06","look":"a"}');
+  ok('key: a group of one number', JSON.stringify(castKey({ id: 'C04-C04', extra: true })) === '{"base":"C04"}');
+  ok('key: two numbers stay one group', castKey({ id: 'C06-C07', extra: true }).base === 'C06-C07');
+  ok('scenes: four or more read as a span', scenesWords(['S1', 'S2', 'S3', 'S5']) === 'S1 to S5' && scenesWords(['S1', 'S3']) === 'S1, S3');
+
+  const start = castKindState('sample-cast-start')!;
+  const c0 = castByKind(start, flowOf(start, []));
+  ok('just started: nothing listed, the six stages at 0', !c0.listed && c0.stages.length === 6 && c0.stages.every((x) => x.done === 0), c0.stages);
+
+  const s = castKindState('sample-cast-looks')!;
+  const flow = flowOf(s, []);
+  const c = castByKind(s, flow);
+  const names = (k: 'speaking' | 'silent' | 'object') => c.groups[k].members.map((m) => m.id).join();
+  ok('looks: Maren is one person, not four', names('speaking') === 'C01,C02,C03', names('speaking'));
+  ok('looks: silent first, then the groups', names('silent') === 'C04,C06,C07-C07', names('silent'));
+  ok('objects: every prop once', names('object') === 'P01,P02,P03', names('object'));
+  const maren = memberOf(c, 'C01b')!;
+  ok('a look\'s ID finds its person', maren.id === 'C01');
+  ok('Maren: three looks in film order', maren.looks.map((l) => l.id).join() === 'C01a,C01b,C01c', maren.looks.map((l) => l.id));
+  ok('Maren: a look\'s scenes from the scene files', maren.looks[0].scenes.join() === 'S1,S2', maren.looks[0].scenes);
+  ok('Maren: the storm-coat sheet waits, in her look and on her row', maren.looks[2].state === 'waiting' && maren.state === 'now' && maren.waiting.length === 1, maren.waiting.map((w) => w.key));
+  ok('Maren: her count is face, voice, her element and 3 parts a look', maren.of === 12 && maren.done === 10, [maren.done, maren.of]);
+  ok('the wait is the same item as in Waiting for you', waitItemsOf(flow).some((w) => w.key === maren.waiting[0].key));
+  const ant = memberOf(c, 'C02')!;
+  ok('Tobias: a look named in the scenes with no folder is to make', ant.looks.some((l) => l.id === 'C02b' && l.toMake && l.scenes.join() === 'S3,S5,S7'), ant.looks);
+  const lib = memberOf(c, 'C03')!;
+  ok('Edda: from the library, done, its film named', lib.reused === true && lib.state === 'done' && lib.reusedFrom === 'The Tide Line');
+  const guests = memberOf(c, 'C06b-C06b')!;
+  ok('guests: one group with two looks, non-speaking', guests.id === 'C06' && guests.kind === 'silent' && guests.group === true && guests.looks.length === 2 && guests.name === 'Guests', guests);
+  ok('guests: a group look\'s scenes from "C06a"', guests.looks[0].scenes.join() === 'S1,S2', guests.looks[0].scenes);
+  const cls = memberOf(c, 'C07-C07')!;
+  ok('the class: no face, no voice, 0 of 3', cls.of === 3 && cls.done === 0 && cls.tiles[0].mark === 'none', [cls.done, cls.of]);
+  ok('board line names what is not started', groupLine(c.groups.silent) === '2 of 3 done · The class: not started', groupLine(c.groups.silent));
+  const cup = memberOf(c, 'P02')!;
+  ok('the plain cup: not used, not counted', cup.notUsed === true && c.groups.object.of === 2, [cup.notUsed, c.groups.object.of]);
+  const car = memberOf(c, 'P03')!;
+  ok('the rowing boat: its place is the location of the same name', car.place?.id === 'L02' && car.tiles.map((t) => t.key).join() === 'picture,inside', car.place);
+  ok('the rowing boat: its pictures not picked are the earlier ones', car.earlier?.length === 3, car.earlier);
+  const st = (k: string) => c.stages.find((x) => x.key === k)!;
+  ok('stages: Faces counts what the Faces step lists', st('faces').of === flow.nodes.faces.parts.length && st('faces').done === flow.nodes.faces.parts.filter((p) => p.state === 'done').length);
+  ok('stages: Sheets waits for you while a sheet waits', st('sheet').mark === 'now', st('sheet'));
+  ok('stages: Props counts the used props', st('props').of === 2 && st('props').done === 2, st('props'));
+
+  ok('faces: one face per person, a look is not a face', st('faces').of === 4 && !flow.nodes.faces.parts.some((p) => /^C\d+[a-z]$/.test(p.id)), flow.nodes.faces.parts.map((p) => p.id));
+  ok('faces: the Faces step never lists a look', !faceParts(s, []).some((p) => p.id === 'C01a'));
+  ok('Tobias\'s look to make: its element is an image element like his other looks', ant.looks.find((l) => l.id === 'C02b')?.tiles.find((t) => t.key === 'element')?.label === 'Image el.', ant.looks.map((l) => l.tiles.map((t) => t.label)));
+  ok('stages: a look to make keeps Clothing and Sheets from reading done', st('clothing').done < st('clothing').of && st('clothing').mark !== 'done' && st('sheet').done < st('sheet').of, [st('clothing'), st('sheet')]);
+  ok('a silent one\'s name drops "(no lines)"', plainName('the lamp boy (no lines)') === 'the lamp boy' && plainName('Silent Bob') === 'Silent Bob');
+  ok('a group\'s row line says it is a group of extras', memberLine(cls).startsWith('Group of extras'), memberLine(cls));
+  ok('Pick on its card: the look\'s own block, one id each', asksId('C01c') === 'asks-C01c' && asksId() === 'asks' && lookOfWait(maren, maren.waiting[0])?.id === 'C01c');
+  ok('the tab line counts the objects as the box does', /2 objects \(1 not used\)/.test(castTabLine(c)), castTabLine(c));
+  // a ticked face shows a picture: a silent one with no face round wears the face made inside the sheet
+  const noFace = structuredClone(s);
+  const lampBoy = noFace.characters.find((x) => x.id === 'C04')!;
+  delete lampBoy.face; delete lampBoy.picks!.face;
+  const lampM = memberOf(castByKind(noFace, flowOf(noFace, [])), 'C04')!;
+  ok('a ticked face tile has a picture (the sheet when there is no face file)', lampM.tiles[0].mark === 'done' && lampM.tiles[0].path === lampBoy.sheet?.path && lampM.avatar === lampBoy.sheet?.path, lampM.tiles[0]);
+
+  // amber only when a card asks: a group picture with no record of a yes, and nothing about it in Waiting for you
+  const grp = structuredClone(s);
+  grp.characters = grp.characters.filter((x) => x.id !== 'C07-C07');
+  grp.characters.push({ id: 'C08-C08', name: 'Students', folder: 'cast/C08-C08-students', extra: true, sheet: { path: 'cast/C08-C08-students/pick.png' }, element: { state: 'none' } } as CharacterRef);
+  const gc = castByKind(grp, flowOf(grp, []));
+  const stu = memberOf(gc, 'C08-C08')!;
+  ok('a group picture nothing asks about: done, not amber', stu.state === 'done' && stu.tiles.every((t) => t.mark !== 'now') && !/yours to look at/.test(groupLine(gc.groups.silent)), [stu.state, stu.tiles.map((t) => `${t.key}:${t.mark}`), groupLine(gc.groups.silent)]);
+  grp.feed = { counts: {}, ...grp.feed, asks: [...(grp.feed?.asks ?? []), { key: 'stu', place: 'sheet', title: 'Students: the group picture, yes?', ids: ['C08-C08'], ask: { kind: 'yes' } } as never] };
+  const stu2 = memberOf(castByKind(grp, flowOf(grp, [])), 'C08-C08')!;
+  ok('the same picture with a card asking: amber, and the card is on the row', stu2.state === 'now' && stu2.waiting.length === 1 && stu2.tiles.some((t) => t.mark === 'now'), [stu2.state, stu2.waiting.length]);
+  ok('no member is amber without a card in Waiting for you', c.all.every((m) => m.state !== 'now' || m.waiting.length > 0), c.all.filter((m) => m.state === 'now' && !m.waiting.length).map((m) => m.id));
+
+  // a delivered film whose silent people and groups have no image element id in elements.json (for one): every counted member is done, as every stage is
+  const dlv = structuredClone(castKindState('sample-cast-done')!);
+  dlv.film = { ...dlv.film, status: 'delivered' };
+  for (const x of dlv.characters) if (x.silent || x.extra) delete x.imageElement;
+  const cdl = castByKind(dlv, flowOf(dlv, []));
+  ok('delivered, no image element ids: every counted member done', cdl.all.filter((m) => !m.notUsed).every((m) => m.state === 'done'), cdl.all.filter((m) => !m.notUsed && m.state !== 'done').map((m) => `${m.id} ${m.done}/${m.of}`));
+  ok('delivered, no id: the image element says, in plain words, it is not in the elements list (not "registered")', /^Made from the sheet · not recorded in the elements list$/.test(memberOf(cdl, 'C04')!.tiles.find((t) => t.key === 'element')?.words ?? ''), memberOf(cdl, 'C04')!.tiles);
+  ok('delivered: the Non-speaking box reads all done', cdl.groups.silent.done === cdl.groups.silent.of && cdl.stages.every((x) => x.done === x.of), [cdl.groups.silent, cdl.stages]);
+  // in progress, the same: a silent one's image element is done once its sheet is, as the Elements step says
+  const inProg = structuredClone(castKindState('sample-cast-done')!);
+  for (const x of inProg.characters) if (x.silent || x.extra) delete x.imageElement;
+  const cip = castByKind(inProg, flowOf(inProg, []));
+  const cupDone = memberOf(cip, 'C04')!;
+  ok('in progress: the sheet done, the image element done', cupDone.tiles.find((t) => t.key === 'element')?.mark === 'done' && cupDone.state === 'done', cupDone.tiles);
+  const noSheet = structuredClone(inProg);
+  delete noSheet.characters.find((x) => x.id === 'C04')!.sheet;
+  const cupTodo = memberOf(castByKind(noSheet, flowOf(noSheet, [])), 'C04')!;
+  ok('in progress: no sheet yet, the image element is still to make', cupTodo.tiles.find((t) => t.key === 'element')?.mark === 'todo', cupTodo.tiles);
+
+  // Alma's own card about a look's sheet keeps only the person's ID; the
+  // look still waits on it, its card sits in the look's block, the person's own marks are not taken by it
+  const alma = structuredClone(s);
+  alma.feed = { counts: {}, ...alma.feed, asks: [...(alma.feed?.asks ?? []), { key: 'c01c-sheet', id: 'C01c-sheet', place: 'sheet', title: 'C01c Storm coat: approve the sheet?', ids: ['C01'], ask: { kind: 'yes' } } as never] };
+  const af = flowOf(alma, []);
+  const ac = memberOf(castByKind(alma, af), 'C01')!;
+  const c01c = ac.looks.find((l) => l.id === 'C01c')!;
+  const almaItem = waitItemsOf(af).find((w) => w.card?.key === 'c01c-sheet');
+  ok('Alma\'s card about a look: the gate\'s pick for it is dropped as covered, her card is the one waiting', !!almaItem && !waitItemsOf(af).some((w) => w.gate?.id === 'C01c'), waitItemsOf(af).map((w) => w.key));
+  ok('Alma\'s card about a look: the look waits, its Sheet tile is yours to look at', c01c.state === 'waiting' && c01c.tiles.find((t) => t.key === 'sheet')?.mark === 'now', c01c.tiles.map((t) => `${t.key}:${t.mark}`));
+  ok('Alma\'s card about a look: it sits in the look\'s block, not the person\'s loose one', !!almaItem && lookOfWait(ac, ac.waiting.find((w) => w.key === almaItem.key)!)?.id === 'C01c', ac.waiting.map((w) => w.key));
+  ok('a card naming a look is about the look, not its person; a look of another number is not', !!almaItem && waitAbout(almaItem, 'C01c') && !waitAbout(almaItem, 'C01') && !waitAbout(almaItem, 'C01b'));
+  ok('the person\'s face is not amber over a card about a look', ac.tiles.find((t) => t.key === 'face')?.mark !== 'now');
+
+  // the step pages the stages open count and list as the pills do ("Sheets 8 of 8" opened
+  // "12 of 15 done"): a person's looks are counted inside their card, the groups shown and not counted
+  for (const [label, st0] of [['looks', s], ['done', castKindState('sample-cast-done')!], ['started', start]] as const) {
+    const cx = castByKind(st0, flowOf(st0, []));
+    const people = [...cx.groups.speaking.members, ...cx.groups.silent.members];
+    for (const part of CAST_PARTS) {
+      const st = cx.stages.find((x) => x.key === part)!;
+      const counted = people.filter((m) => countedIn(m, part));
+      const items = part === 'clothing' || part === 'sheet' ? counted.reduce((k, m) => k + (m.looks.length || 1), 0) : counted.length;
+      ok(`${label}, ${part}: the page's header is the pill's count`, stepWords(cx, part).startsWith(`${st.done} of ${st.of} `) && (!people.length || castLine(cx, part).startsWith(stepWords(cx, part))), [stepWords(cx, part), st]);
+      ok(`${label}, ${part}: the page lists what the pill counts (a look in its person's card)`, items === st.of, [part, items, st.of, counted.map((m) => m.id)]);
+    }
+  }
+  // Clothing: a person in looks wears the looks' clothing, their own wardrobe round is not counted beside them
+  const cloth = structuredClone(s);
+  const cleoRef = cloth.characters.find((x) => x.id === 'C01')!;
+  cleoRef.wardrobe = { rounds: [{ id: 'r5-wardrobe', candidates: [{ id: 'look-a', path: 'cast/C01-maren/r5-wardrobe/a.png' }] }], pick: { candidateId: 'look-a' } } as never;
+  const clc = castByKind(cloth, flowOf(cloth, []));
+  const clothTiles = [...clc.groups.speaking.members, ...clc.groups.silent.members].filter((m) => !m.group).reduce((k, m) => k + (m.looks.length ? m.looks.filter((l) => l.tiles.some((t) => t.key === 'clothing')).length : 1), 0);
+  ok('Clothing: the pill counts the clothing tiles of the rows, not a person\'s own round beside their looks', clc.stages.find((x) => x.key === 'clothing')!.of === clothTiles, [clc.stages.find((x) => x.key === 'clothing'), clothTiles]);
+
+  const done = castKindState('sample-cast-done')!;
+  const cd = castByKind(done, flowOf(done, []));
+  ok('all done: every stage done, a look not listed at Voices or Elements', cd.stages.every((x) => x.done === x.of), cd.stages.map((x) => `${x.key} ${x.done}/${x.of}`));
+  ok('all done: every counted member done', cd.all.filter((m) => !m.notUsed).every((m) => m.state === 'done'), cd.all.filter((m) => m.state !== 'done').map((m) => `${m.id} ${m.done}/${m.of}`));
+}
+
+/** A voice note that is a file path is never shown, a voice brought with a
+ *  library character says where from, and a person of several records totals the spend of every ID. */
+function reviewR3(): void {
+  ok('a file path is not words', isFilePath('the preview cast/C01-edda/C02-edda-r1-3.mp3') && isFilePath('voices/cast/x.mp3') && isFilePath('/mnt/x/y'));
+  ok('words are words', !isFilePath('warm, low, a little rough') && !isFilePath('option 3 · 1/2 speed') && wordsOnly('warm and low') === 'warm and low' && wordsOnly('cast/C01/a.mp3') === undefined);
+  const edda = { id: 'C01', name: 'Edda', reused: true, reusedFrom: { title: 'The Tide Line' }, voice: { rounds: [], pick: { candidateId: 'preview' } } } as unknown as CharacterRef;
+  const line = voiceDoneLine(edda, 'the preview cast/C01-edda/C02-edda-r1-3.mp3');
+  ok('a reused voice: "Brought from The Tide Line", no path', line === 'Brought from The Tide Line', line);
+  const own = { id: 'C02', name: 'Tobias', voice: { rounds: [], pick: { candidateId: '2' } } } as unknown as CharacterRef;
+  ok('a voice made here: "Picked", and its note when it is words', voiceDoneLine(own, 'warm and low') === 'Picked · warm and low', voiceDoneLine(own, 'warm and low'));
+  const rows = [
+    { what: 'Guests wardrobe', details: { label: 'C06a r1-wardrobe' }, cost: { credits: 3 } },
+    { what: 'Guests wardrobe', details: { label: 'C06b r1-wardrobe' }, cost: { credits: 4 } },
+    { what: 'Maren face', details: { label: 'C01 r1-1' }, cost: { credits: 9 } },
+    { what: 'C06a and C06b sheet', details: { label: 'C06a C06b r2-sheet' }, cost: { credits: 1 } },
+  ];
+  const g = memberRows(rows, ['C06', 'C06a-C06a', 'C06a', 'C06b-C06b', 'C06b'], 'Guests');
+  ok('a group in looks: the rows of every look, each once', g.length === 3 && g.reduce((n, r) => n + r.cost.credits, 0) === 8, g.map((r) => r.details.label));
 }
 
 void main();

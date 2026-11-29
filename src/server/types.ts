@@ -116,6 +116,9 @@ export interface SceneRef {
   /** The painted view of the location behind each shot that names one, from the scene's newest prompt with a
    *  media list (shotViews.ts). A shot that names no view is not in the list. */
   shotViews?: ShotView[];
+  /** The cast, look and prop IDs the scene file names (C01, C01b, C06a, P02), in the order they first appear: who and
+   *  what is in the scene, as the Cast tab shows it (lib/castKinds.ts). Undefined while the scene has no scene file. */
+  names?: string[];
 }
 /** The painted view behind one shot: the shot's number in its scene, the view's [TAG] in the prompt, its file relative
  *  to the film folder (locations/L02-shore/L02-shore-back-v2.png), and the prompt version it was read from. */
@@ -498,6 +501,9 @@ export interface TaskCard {
   toolUses?: number;            // the sub-agent's tool calls so far (task_progress usage.tool_uses; live cards, 9 Nov)
   steps: { at: string; text: string }[];   // tool lines, Claude Code style
   result?: { text: string; opens?: { page: string; target?: string } };
+  /** A short copy of a card spawned before the part of the thread the page holds (src/lib/threadTail.ts): no steps and
+   *  no result text; the whole card comes with the older part of the thread when it is read. */
+  brief?: boolean;
 }
 
 /** What the composer sends with every message, built from the chips. Serialised as
@@ -556,6 +562,8 @@ export interface ThreadInfo {
    *  `since`: when the turn now running was handed to her; `queued`: messages waiting behind it. A turn the CLI starts
    *  by itself (a background job's report) is not counted: the pages see it in the thread. */
   turn?: { working: boolean; since?: string; queued: number };
+  /** HARNESS_KEEPER=1 only: the web app has lost its connection to Alma's keeper and is getting it back (docs/keeper.md). */
+  keeper?: 'reconnecting';
 }
 
 // ---- The edit (build step 4). The timeline is a file in the film folder: cut/<version>.json.
@@ -574,7 +582,11 @@ export interface TimelineClip {
   /** Sound clips: the level a fade in starts from and a fade out ends at, dB on the scale of `gain`
    *  (−13.5 = "from −13.5 dB"), straight in dB over the fade (components/edit/fades.ts). Unset: from or to silence. */
   fadeInFrom?: number; fadeOutTo?: number;
-  muted?: boolean;
+  muted?: boolean;              // the clip drops out of everything that plays or mixes (the page's player, the 480p, the master, the stems); a muted dialogue clip with a cleaned clip over it on its track's cleaned track (`cleanedFrom`) is the original kept beside its cleaned version
+  /** A dialogue clip whose cleaned version was taken off because another take went in at its place (the
+   *  cleaned dialogue): the words the page draws on the cleaned track there ("take changed") until Alma cleans the new
+   *  take, whose drop leaves the field out. Set by the page only. */
+  notCleaned?: string;
   speed?: number;               // playback rate, default 1 (0.75 = slowed); the clip lasts (out − in) / speed on the timeline (step 4a, 8 Nov)
   unlinked?: boolean;           // a picture clip or its sound, set free of the other (13 Nov): an edit on one no longer touches the other
   link?: string;                // a picture clip and its sound kept together on any tracks: the same id on exactly the two; a move, trim, split, delete or speed change of one does the other too. Without it the V1/A1 pair is found by place. `unlinked` still sets the two free
@@ -609,6 +621,11 @@ export interface TimelineTrack {
   kind: TrackKind;
   name: string;
   muted?: boolean; solo?: boolean; locked?: boolean;
+  /** A sound track that holds cleaned versions (Demucs, a cleaned voice) of parts of another sound track, this the
+   *  other's id (the cleaned dialogue: "Dialogue demucsed" under A1 Dialogue). It sits right under that
+   *  track; each of its clips lies exactly over a clip of it (same place, same length), the one there muted while the
+   *  cleaned one plays. A move, trim, split, ripple or delete of the shot does the same to the cleaned clip. */
+  cleanedFrom?: string;
   clips: TimelineClip[];
 }
 export interface TimelineMarker { at: number; text: string; by?: 'user' | 'alma' }
@@ -622,7 +639,10 @@ export interface PictureMade {
   /** The upscaled cut used: its version, its file (relative to the film repo) and the cheap pass's name. */
   base?: { version: string; path: string; label: string };
 }
-export interface RenderInfo { path: string; at: string; hash: string; seconds?: number; picture?: PictureMade }
+/** `outputs` and `loudness`: a master made by "Render master" (the sharing set): the files it
+ *  wrote, the first the master itself (with subtitles when the cut has any), the second the same film without them,
+ *  and the loudness pass both share. Absent on masters made before, which are read exactly as they always were. */
+export interface RenderInfo { path: string; at: string; hash: string; seconds?: number; picture?: PictureMade; outputs?: RenderOutput[]; loudness?: RenderLoudness }
 export interface Timeline {
   version: string;              // "v12" — the file is cut/v12.json; every change writes the next version
   fps: 24 | 25 | 30;
@@ -668,8 +688,9 @@ export interface RenderSmall {
   sound: { codec: string; seconds: number; copied: boolean };   // the sound stream: its codec, its length, and that its packets are byte for byte the source's
   encode: string;               // "libx264 veryslow CRF 21"
 }
-/** One file a render wrote, relative to the film folder. */
-export interface RenderOutput { path: string; what: string }
+/** One file a render wrote, relative to the film folder. A master's (the sharing set): `subtitles`, whether its picture
+ *  has the subtitles drawn in; `measured`, its own sound measured after it was written (ebur128, true peak). */
+export interface RenderOutput { path: string; what: string; subtitles?: boolean; measured?: { i: number; tp: number } }
 /** The loudness pass of a render: what the mix measured before, what the written file measured after. */
 export interface RenderLoudness {
   target: number; ceiling: number;                  // LUFS, dBTP asked for

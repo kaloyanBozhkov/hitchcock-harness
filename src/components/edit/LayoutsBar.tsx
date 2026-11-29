@@ -8,17 +8,20 @@ import { useEffect, useMemo, useState } from 'react';
 import { mediaUrl } from '@/components/media/Media';
 import { cn } from '@/lib/utils';
 import { layoutWords, sameShotIn, type Layout } from './layouts';
+import { sharedGet } from '@/components/lib/sharedGet';
 
-/** The film's scenes with two layouts or more, by scene; asks again when the takes change. */
+/** The film's scenes with two layouts or more, by scene; asks again when the takes change. `takesKey` empty: the takes
+ *  are not read yet, nothing is asked (it was asked once before the takes came and again once they had). */
 export function useLayouts(film: string, takesKey: string): Map<string, Layout[]> {
   const [data, setData] = useState<{ key: string; text: string; by: Map<string, Layout[]> }>({ key: '', text: '', by: new Map() });
   useEffect(() => {
+    if (!takesKey) return;
     let live = true;
     void (async () => {
       try {
-        const r = await fetch(`/api/films/${encodeURIComponent(film)}/layouts`, { cache: 'no-store' });
+        const r = await sharedGet(`/api/films/${encodeURIComponent(film)}/layouts`);
         if (!r.ok) return;
-        const text = await r.text();
+        const text = r.text;
         if (!live) return;
         const j = JSON.parse(text) as { scenes?: { scene: string; layouts: Layout[] }[] };
         // the same answer draws nothing

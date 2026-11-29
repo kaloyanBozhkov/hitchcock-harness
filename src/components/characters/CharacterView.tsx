@@ -16,6 +16,7 @@ import { IconChevronDown } from '@/components/shell/icons';
 import { Tile } from '@/components/shell/atoms';
 import { AskCard } from '@/components/feed/Feed';
 import { cn } from '@/lib/utils';
+import { wordsOnly } from '@/lib/notPath';
 import { MakingLines, useMaking } from '@/components/flow/Making';
 import { makingFor } from '@/components/lib/making';
 import { castLines, facePath, MarkGlyph, pickedVoice, WholePicture, wardrobePath, type CastPart } from './Cards';
@@ -132,10 +133,11 @@ export function CharacterView({ s, c, base, onChip, faceRounds }: {
       </section>
     ),
     face: (
-      <section key="face" data-block="face" aria-label="Face and clothing" className="grid min-w-0 grid-cols-1 gap-4 @[600px]/char:grid-cols-2">
+      <section key="face" data-block="face" aria-label="Face and clothing" className="grid min-w-0 grid-cols-1 gap-4 @[540px]/char:grid-cols-2">
         {/* with its rounds open (to pick a face) the face takes the whole width and Clothing goes under it: side by side
-            the round was crushed into a 150 px column at 1280 (QC round two); folded, the two stay side by side as drawn */}
-        <div data-face-cell className="flex min-w-0 flex-col items-start gap-2 @[560px]/char:flex-row @[560px]/char:gap-4 @[600px]/char:has-[details[open]]:col-span-2">
+            the round was crushed into a 150 px column at 1280 (QC round two); folded, the two stay side by side as drawn,
+            from 540 px, so inside the person page's "Every round" fold (566 px at 1280) they do too */}
+        <div data-face-cell className="flex min-w-0 flex-col items-start gap-2 @[560px]/char:flex-row @[560px]/char:gap-4 @[540px]/char:has-[details[open]]:col-span-2">
           <Label title="Face" mark={mark('faces')} word={c.reused ? 'from the library' : c.face?.pick ? `picked${c.face.pick.date ? ` ${fmtDate(c.face.pick.date)}` : ''}` : faceDone(c) ? 'picked' : 'not picked yet'} />
           <div className="flex w-full min-w-0 flex-1 flex-col gap-2">
             {facePath(c) && <span className="block w-[72px]"><WholePicture path={toRepo(facePath(c))} alt={`${c.name}, face`} className="rounded-[6px] border border-edge" /></span>}
@@ -176,7 +178,7 @@ export function CharacterView({ s, c, base, onChip, faceRounds }: {
               <PlayLine path={toRepo(voiceFile)!} idle seconds={voiceSecs} className="min-w-0 flex-1" />
             </span>
           )}
-          {v?.note && v.note !== voiceAll.find((k) => k.id === v.id)?.round && <span className="text-[12.5px] leading-normal text-ink-3">{v.note}</span>}
+          {v && wordsOnly(v.note) && v.note !== voiceAll.find((k) => k.id === v.id)?.round && <span className="text-[12.5px] leading-normal text-ink-3">{v.note}</span>}
           {voiceAll.length > 0 ? (
             <Fold label={`${plural(voiceAll.length, 'voice')}, in ${plural(c.voice!.rounds.length, 'round')}`} open={!voiceDone(c)}>
               <div className="flex flex-col">
@@ -184,7 +186,7 @@ export function CharacterView({ s, c, base, onChip, faceRounds }: {
                   <span key={`${o.round}:${o.id}`} className="flex items-center gap-2.5 border-t border-line py-1.5 text-[12.5px] first:border-t-0">
                     {o.path ? <PlayButton path={toRepo(o.path)!} label={/^\d+$/.test(o.id) ? `option ${o.id}` : o.id} className="size-6" /> : <span className="size-6" />}
                     <span className={cn('w-16 flex-none', o.id === c.voice?.pick?.candidateId ? 'font-medium text-ink' : 'text-ink-3')}>{/^\d+$/.test(o.id) ? `option ${o.id}` : o.id}</span>
-                    <span className="min-w-0 flex-1 truncate text-sub">{o.note && o.note !== o.round ? o.note : o.round}</span>
+                    <span className="min-w-0 flex-1 truncate text-sub">{wordsOnly(o.note) && o.note !== o.round ? o.note : o.round}</span>
                     <span className="flex-none font-mono text-[11px] text-mute">{o.hz !== undefined ? `${o.hz.toFixed(0)} Hz` : ''}</span>
                   </span>
                 ))}

@@ -187,6 +187,24 @@ export async function readLocations(
       }
       rounds.push({ id: e.name, date, candidates });
     }
+    // the versions at the root ("P05-rowing-boat-v1.png" … "-v4.png", "P09-…-v1-word.png") are pictures made too, one
+    // round, read always, beside any round folders, and pick.png may copy one of them (a prop showed no earlier
+    // pictures, and another, v1 and v2 at the root beside r2-map, read "Picked from 9 pictures" with the pick none of
+    // those 9). The round goes after the folders when it is the newest work, before them otherwise.
+    const own = files.filter((f) => !/^pick\./i.test(f) && f.startsWith(`${pid}-`)).sort(natCmp);
+    if (own.length) {
+      const candidates: Round['candidates'] = [];
+      let date: string | undefined, newest: string | undefined;
+      for (const f of own) {
+        const rel = `${folder}/${f}`;
+        const st = await statOf(abs(ctx, rel));
+        if (st) { sizes.set(rel, st.size); const d = isoDay(st.mtime); if (!date || d < date) date = d; if (!newest || d > newest) newest = d; }
+        candidates.push({ id: f.replace(/\.[^.]+$/, '').replace(new RegExp(`^${pid}-${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`), ''), path: rel });
+      }
+      const round: Round = { id: 'versions', date, candidates };
+      const later = rounds.every((r) => !r.date || !newest || newest >= r.date);
+      if (later) rounds.push(round); else rounds.unshift(round);
+    }
     let picked: string | undefined;
     const pickStat = pick && /^pick\./i.test(pick) ? await statOf(abs(ctx, `${folder}/${pick}`)) : undefined;
     if (pickStat) {

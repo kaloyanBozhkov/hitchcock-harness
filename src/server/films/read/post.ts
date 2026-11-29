@@ -42,11 +42,12 @@ export async function readPost(ctx: FilmCtx): Promise<PostInfo | undefined> {
   // with how many platforms have texts and are posted, and the user's "Done" on publishing (What's next's tick)
   const brief = postBrief(rel, cleanLeft(left)?.ticks);
   if (brief) out.release = { path: RELEASE, ...brief };
+  // the stats run side by side; the map is filled in the files' own order, not the order they answer (a different key
+  // order gave the same content a new hash, src/server/films/state.ts)
+  const paths = [...new Set([...out.cuts, ...finals])];
+  const stats = await Promise.all(paths.map((p) => statOf(abs(ctx, p))));
   const written: Record<string, string> = {};
-  await Promise.all([...new Set([...out.cuts, ...finals])].map(async (p) => {
-    const st = await statOf(abs(ctx, p));
-    if (st) written[p] = st.mtime.toISOString();
-  }));
+  paths.forEach((p, i) => { const st = stats[i]; if (st) written[p] = st.mtime.toISOString(); });
   if (Object.keys(written).length) out.written = written;
   return out.cuts.length || out.masters.length || out.captions.length || out.kit || out.finals || out.pieces || out.release ? out : undefined;
 }

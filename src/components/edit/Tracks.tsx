@@ -18,8 +18,9 @@ import {
 import { wheelPastEdge } from './swipe';
 import { trimStop } from './trimStop';
 import { addGainPoint, maxDissolveF, moveGainPoint, pointRange, pointsDb, setDissolve, setFade } from './controls';
-import { asFades, fadeDb, fmtLevel } from './fades';
+import { asFades, defaultFadeLevel, fadeDb, fmtLevel } from './fades';
 import { isLine, oneRow } from './subs';
+import { notCleanedMarks, twinOf } from './cleaned';
 import { retypeLine } from './subsEdit';
 import { LineField } from './Subtitles';
 import { flagPlaces, markerName } from './bookmarks';
@@ -168,9 +169,12 @@ type Drag =
   // `alone` (Option held at the press): that clip is trimmed by itself, its picture or sound left as it is, nothing
   // closing up; a sound may grow over its neighbour. `why`: why it stops, at a limit
   | { kind: 'head' | 'tail'; ref: ClipRef; ids: Set<string>; x0: number; d: number; moved: boolean; alone?: boolean; why?: string; say?: string }
-  | { kind: 'gain'; ref: ClipRef; y0: number; h: number; db0: number; db: number; moved: boolean }
-  | { kind: 'fadeIn'; ref: ClipRef; x0: number; f0: number; f: number; max: number; moved: boolean }
-  | { kind: 'fadeOut'; ref: ClipRef; x0: number; f0: number; f: number; max: number; moved: boolean }
+  // `x0` and `side`: a level line dragged sideways (it only moves up and down) says so at the release
+  | { kind: 'gain'; ref: ClipRef; y0: number; h: number; db0: number; db: number; moved: boolean; x0: number; side?: boolean }
+  // `why`: the fade held at its longest (it meets the other fade, or the clip's end), said in its tag and, when the
+  // fade could not change at all, at the release
+  | { kind: 'fadeIn'; ref: ClipRef; x0: number; f0: number; f: number; max: number; moved: boolean; stop: string; why?: string }
+  | { kind: 'fadeOut'; ref: ClipRef; x0: number; f0: number; f: number; max: number; moved: boolean; stop: string; why?: string }
   // the join between two touching clips moved (and the linked picture or sound's join with it): `lefts` get
   // longer by d frames at their ends, `rights` start d frames later; `j` is the join's frame before the drag
   | { kind: 'roll'; left: ClipRef; right: ClipRef; lefts: Set<string>; rights: Set<string>; j: number; x0: number; d: number; why?: string; moved: boolean }
@@ -179,6 +183,13 @@ type Drag =
   // a level point dragged: `t` in seconds of the source file (between its neighbours), `db` added to the clip's level
   | { kind: 'point'; ref: ClipRef; i: number; x0: number; y0: number; t0: number; db0: number; t: number; db: number; h: number; gain: number; lo: number; hi: number; sp: number; moved: boolean }
   | { kind: 'scrub' };
+
+/** A fade dot's press area, wider than the 11 px dot: the level
+ *  line's 10 px press band runs through the top of a clip near 0 dB, right under the dots, and a press on a dot's
+ *  black ring or a pixel below it went to the line, which only moves up and down, so a sideways drag did nothing. The
+ *  area reaches 4 px above, below and inward, and 1 px outward (the trim handle and the join stay where they were). */
+const DOT_HIT_IN = "before:absolute before:-top-1 before:-bottom-1 before:-left-px before:-right-1 before:rounded-full before:content-['']";
+const DOT_HIT_OUT = "before:absolute before:-top-1 before:-bottom-1 before:-right-px before:-left-1 before:rounded-full before:content-['']";
 
 type MoveDrag = Extract<Drag, { ids: Set<string> }>;
 const isMove = (d?: Drag): d is MoveDrag => !!d && (d.kind === 'move' || d.kind === 'head' || d.kind === 'tail');
@@ -190,6 +201,7 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
   const total = Math.max(totalF(tl), fps * 10);
   const scroller = useRef<HTMLDivElement>(null);
   useDrawCount('Tracks');
+  const uncleanMarks = useMemo(() => notCleanedMarks(tl), [tl]);
   const content = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [zoom, setZoom] = useState<number>();
@@ -241,6 +253,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
   const flagMove = (e: React.PointerEvent) => {
     const d = flagDrag;
     if (!d) return;
+    // a pointerup that never came: let go where it was last held
+    if (e.buttons === 0) { flagUp(); return; }
     const dx = e.clientX - d.x0;
     if (!d.moved && Math.abs(dx) < 3) return;
     const f = Math.max(0, Math.min(totalF(tl), Math.round(d.f0 + dx / live.current.z)));
@@ -251,6 +265,16 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     setFlagDrag(undefined);
     if (d?.moved && d.f !== d.f0) onMarkerMove?.(d.i, d.f);
   };
+  // the flag's drag taken away (the window losing focus, the page hidden): dropped, the marker stays where it was
+  const flagHeld = !!flagDrag;
+  useEffect(() => {
+    if (!flagHeld) return;
+    const drop = () => setFlagDrag(undefined);
+    const hidden = () => { if (document.visibilityState === 'hidden') drop(); };
+    window.addEventListener('blur', drop);
+    document.addEventListener('visibilitychange', hidden);
+    return () => { window.removeEventListener('blur', drop); document.removeEventListener('visibilitychange', hidden); };
+  }, [flagHeld]);
   const fit = Math.max(0.02, (width - HEAD - 24) / total);
   const z = zoom ?? fit;
   // what the zoom's own listeners and animation frames read (they outlive a render)
@@ -324,6 +348,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     s.add(sel.clipId);
     const p = partnerOf(tl, sel);
     if (p) s.add(p.clipId);
+    // a cleaned dialogue clip and its original select together (cleaned.ts)
+    for (const x of [sel, ...(p ? [p] : [])]) { const tw = twinOf(tl, x); if (tw) { s.add(tw.clipId); const tp = partnerOf(tl, tw); if (tp) s.add(tp.clipId); } }
     for (const r of withPartners(tl, group ?? [])) s.add(r.clipId);
     return s;
   }, [tl, sel, group]);
@@ -506,13 +532,19 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
   const begin = (d: Drag, e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    // a drag still open (its pointerup lost, no buttonless move since) is dropped first, before this one is set up,
+    // so the old drag's ending can never clear the drag this press starts (the press always works)
+    endDrag.current?.();
+    endDrag.current = undefined;
+    const gen = ++dragGen.current;
     dragRef.current = d;
     setDrag(d);
     // the drag is anchored at the frame it was pressed on, and every move reads the frame under the pointer now, at
     // the scroll and the zoom of now: the thing in hand stays under the pointer while the timeline scrolls at its edge
     // (the user, 13 Nov) and through a zoom made with the button held (F12)
     const f0 = fAt(e.clientX);
-    let last: Pt = ptOf(e);
+    const press = ptOf(e);
+    let last: Pt = press;
     let moves = 0;
     let raf = 0;
     const move = (pe: Pt) => {
@@ -550,7 +582,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
       }
       if (cur.kind === 'gain') {
         const db = Math.max(DB_BOTTOM, Math.min(DB_TOP, yToDb(dbToY(cur.db0, cur.h) + ev.clientY - cur.y0, cur.h)));
-        const nd = { ...cur, db, moved: cur.moved || db !== cur.db0 };
+        const side = cur.side || Math.abs(ev.clientX - cur.x0) > 6;
+        const nd = { ...cur, db, side, moved: cur.moved || db !== cur.db0 };
         dragRef.current = nd; setDrag(nd);
         return;
       }
@@ -589,8 +622,11 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
         return;
       }
       if (cur.kind === 'fadeIn' || cur.kind === 'fadeOut') {
-        const f = Math.max(0, Math.min(cur.max, Math.round(cur.f0 + (cur.kind === 'fadeIn' ? df : -df))));
-        const nd = { ...cur, f, moved: cur.moved || Math.abs(dpx) > 2 };
+        const want = Math.round(cur.f0 + (cur.kind === 'fadeIn' ? df : -df));
+        const f = Math.max(0, Math.min(cur.max, want));
+        // held past its longest: the tag says what stops it
+        const why = want > cur.max ? cur.stop : undefined;
+        const nd = { ...cur, f, why, moved: cur.moved || Math.abs(dpx) > 2 };
         dragRef.current = nd; setDrag(nd);
         return;
       }
@@ -656,8 +692,13 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
       const live = cur.kind === 'scrub' ? moves > 0 : cur.kind !== 'gain' && cur.moved;      // never on a plain click
       if (live) {
         const r = el.getBoundingClientRect(), ox = r.left + el.clientLeft, oy = r.top + el.clientTop;
-        const vx = edgeV(last.clientX, ox + HEAD, ox + el.clientWidth);                        // the names column covers the left
-        const vy = cur.kind === 'box' ? edgeV(last.clientY, oy + RULER, oy + el.clientHeight) : 0;
+        // only toward the edge the pointer has gone toward since the press: a fade dot pressed
+        // within the edge zone and dragged inward used to scroll the timeline toward that edge every frame, which pulled
+        // the fade back to none as fast as it was dragged ("I can't move the slider"; "the button on the left side
+        // doesn't work"); the same for an edge, a join or a point pressed near the edge
+        const toward = (v: number, p: number, p0: number) => (v < 0 && p < p0) || (v > 0 && p > p0) ? v : 0;
+        const vx = toward(edgeV(last.clientX, ox + HEAD, ox + el.clientWidth), last.clientX, press.clientX);   // the names column covers the left
+        const vy = cur.kind === 'box' ? toward(edgeV(last.clientY, oy + RULER, oy + el.clientHeight), last.clientY, press.clientY) : 0;
         const bx = el.scrollLeft, by = el.scrollTop;
         if (vx) el.scrollLeft = bx + vx;
         if (vy) el.scrollTop = by + vy;
@@ -671,16 +712,79 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
       if (dragRef.current?.kind !== 'box') return;
       move({ ...last, metaKey: ke.metaKey, ctrlKey: ke.ctrlKey, shiftKey: ke.shiftKey, altKey: ke.altKey });
     };
-    const up = () => {
+    // How a drag ends. Let go: what it shows is
+    // kept. A pointerup that never came (let go outside the window, or lost on the way): the first move with no button
+    // held lets it go where it was last held. Taken away (pointercancel from a pen or a touchscreen, the window losing
+    // focus, the page hidden): the drag is dropped, nothing changes, and the next press starts a new one. Never a drag
+    // left following the pointer, and never a handle left dead. A new press ends any drag still open first.
+    const pid = e.pointerId;
+    let done = false;
+    const stop = () => {
+      done = true;
       cancelAnimationFrame(raf);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('lostpointercapture', onLost);
+      window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', onHidden);
       window.removeEventListener('keydown', keys);
       window.removeEventListener('keyup', keys);
+      if (endDrag.current === cancel) endDrag.current = undefined;
+    };
+    const cancel = () => {
+      if (done) return;
+      stop();
+      // only this drag is cleared: a newer drag already in hand is left alone
+      if (dragGen.current !== gen) return;
       const cur = dragRef.current;
       dragRef.current = undefined;
       setDrag(undefined);
-      if (cur?.kind === 'roll') {
+      if (cur?.kind === 'roll') { clearTimeout(peekT.current); onPeek?.(undefined); }
+    };
+    const up = () => {
+      if (done) return;
+      stop();
+      if (dragGen.current !== gen) return;
+      const cur = dragRef.current;
+      dragRef.current = undefined;
+      setDrag(undefined);
+      // the edit is made on the cut as it is now, by this render's code (a change that landed while the drag was
+      // held, the Inspector's rest or Alma's, is kept: the drag's change goes on top of it, never over it)
+      if (cur) finish.current(cur);
+    };
+    const onMove = (pe: PointerEvent) => {
+      if (pe.pointerId !== pid) return;
+      if (pe.buttons === 0) { up(); return; }
+      move(pe);
+    };
+    const onUp = (pe: PointerEvent) => { if (pe.pointerId === pid) up(); };
+    const onCancel = (pe: PointerEvent) => { if (pe.pointerId === pid) cancel(); };
+    // a touch or pen press holds its pointer on the element pressed: losing it with the button still down goes on
+    // through the window's listeners; losing it with nothing held is a let go
+    const onLost = (pe: PointerEvent) => { if (pe.pointerId === pid && pe.buttons === 0) up(); };
+    const onHidden = () => { if (document.visibilityState === 'hidden') cancel(); };
+    endDrag.current = cancel;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('lostpointercapture', onLost);
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('keydown', keys);
+    window.addEventListener('keyup', keys);
+  };
+
+  /** What a drag let go does to the cut, with this render's cut, selection and callbacks (`begin`'s `up` calls the
+   *  newest one). */
+  const finish = useRef<(cur: Drag) => void>(() => {});
+  const endDrag = useRef<(() => void) | undefined>(undefined);
+  /** Counts the drags begun: a drag's ending clears the drag in hand only while it is still the newest one. */
+  const dragGen = useRef(0);
+  useEffect(() => () => endDrag.current?.(), []);
+  useLayoutEffect(() => {
+    finish.current = (cur: Drag) => {
+      if (cur.kind === 'roll') {
         clearTimeout(peekT.current);
         onPeek?.(undefined);
         // a click on the join without a drag puts the playhead on it
@@ -711,6 +815,10 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
         else if (cur.d) onEdit(moveClips(tl, group ?? [], cur.d));
         return;
       }
+      // a level line dragged sideways only, its level unchanged: it says what it does
+      if (cur?.kind === 'gain' && !cur.moved && cur.side) { onEdit(refuse('The level line only moves up and down. To fade, drag the dot at the clip\'s top corner sideways.')); return; }
+      // a fade dot dragged outward or inward past what it can take, nothing changed: why
+      if ((cur?.kind === 'fadeIn' || cur?.kind === 'fadeOut') && cur.moved && cur.f === cur.f0 && cur.why) { onEdit(refuse(`The ${cur.kind === 'fadeIn' ? 'fade in' : 'fade out'} cannot be longer: ${cur.why}.`)); return; }
       if (!cur || cur.kind === 'scrub' || !cur.moved) return;
       if (cur.kind === 'fadeIn' || cur.kind === 'fadeOut') {
         // on this clip alone: a picture's fade fades the picture, a sound's the sound (13 Nov)
@@ -751,11 +859,7 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
         if (t && k && t.id !== cur.ref.trackId) onSelect({ trackId: t.id, clipId: k.id }, k, t);
       } else { const c = clipOf(cur.ref); onEdit(trimClip(tl, cur.ref, cur.kind, cur.d, ripple, c ? lim(c) : undefined)); }
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('keydown', keys);
-    window.addEventListener('keyup', keys);
-  };
+  });
 
   const clipOf = (r: ClipRef) => tl.tracks.find((t) => t.id === r.trackId)?.clips.find((c) => c.id === r.clipId);
   /** What a clip may use of its file: its shot's own frames when the page knows its take's shots, else its file's ends. */
@@ -811,12 +915,25 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
       return;
     }
     onPoint?.(undefined);
-    begin({ kind: 'gain', ref: cref, y0: e.clientY, h: H, db0: gain, db: gain, moved: false }, e);
+    begin({ kind: 'gain', ref: cref, x0: e.clientX, y0: e.clientY, h: H, db0: gain, db: gain, moved: false }, e);
+  };
+  /** Of a clip's level points whose press areas (17 px) overlap under the pointer, the one whose dot is nearest:
+   *  points a few pixels apart (a dip a quarter second long) used to give every press to the later one. */
+  const nearestPoint = (el: HTMLElement, x: number, y: number): HTMLElement => {
+    const d = (k: Element) => { const r = k.getBoundingClientRect(); return Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y); };
+    let best = el, bd = d(el);
+    const key = el.getAttribute('data-level-of') ?? '';
+    for (const k of el.parentElement?.querySelectorAll<HTMLElement>('[data-point]') ?? []) {
+      if (k.getAttribute('data-level-of') !== key) continue;
+      const dk = d(k);
+      if (dk < bd) { best = k; bd = dk; }
+    }
+    return best;
   };
   /** A level point pressed: it is the one Delete removes, and it drags in level and time. */
   const pointDown = (e: React.PointerEvent<HTMLSpanElement>) => {
     const f = e.button === 0 ? levelOf(e.currentTarget, 'data-level-of') : undefined;
-    const i = Number(e.currentTarget.dataset.point);
+    const i = Number(nearestPoint(e.currentTarget, e.clientX, e.clientY).dataset.point);
     const p = f?.c.gainPoints?.[i];
     if (!f || !p) return;
     const { t, c, H, gain } = f;
@@ -923,7 +1040,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     const p = partnerOf(tl, ref);
     // Option on a trim handle (DaVinci's): that edge alone, its linked picture or sound left where it is
     const alone = part !== 'body' && e.altKey && !e.metaKey && !e.ctrlKey;
-    const ids = new Set([c.id, ...(p && !alone ? [p.clipId] : [])]);
+    // with the cleaned version of either (cleaned.ts), so it moves and trims with the shot as it is dragged
+    const ids = new Set([c.id, ...(p && !alone ? [p.clipId] : []), ...(!alone ? withPartners(tl, [ref]).map((x) => x.clipId) : [])]);
     if (part === 'body') begin({ kind: 'move', ref, ids, x0: e.clientX, y0: e.clientY, d: 0, moved: false, shuffle }, e);
     else begin({ kind: part, ref, ids, x0: e.clientX, d: 0, moved: false, alone }, e);
   };
@@ -989,7 +1107,7 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                       <button type="button" data-flag={p.i} aria-pressed={on}
                         title={`${name} · ${at}${m.by === 'alma' ? ' · Alma' : ''}\nClick: go there · drag: move · double-click: name it · right-click: more`}
                         aria-label={`Bookmark at ${at}: ${name}`}
-                        onPointerDown={(e) => flagDown(e, p.i)} onPointerMove={flagMove} onPointerUp={flagUp} onPointerCancel={() => setFlagDrag(undefined)}
+                        onPointerDown={(e) => flagDown(e, p.i)} onPointerMove={flagMove} onPointerUp={flagUp} onPointerCancel={() => setFlagDrag(undefined)} onLostPointerCapture={() => setFlagDrag(undefined)}
                         onDoubleClick={(e) => { e.stopPropagation(); openName(p.i); }}
                         onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onMarkerSelect?.(p.i); onMarkerMenu?.({ x: e.clientX, y: e.clientY, i: p.i }); }}
                         className={cn('group absolute z-[2] flex h-4 -translate-x-1/2 touch-none select-none outline-none items-end justify-center px-[3px] duration-200 animate-in fade-in-0', dragging ? 'cursor-grabbing' : 'cursor-pointer')}
@@ -1036,6 +1154,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
 
           {tl.tracks.map((t) => {
             const h = rowH(t, tl);
+            // a cleaned track (cleaned.ts): where another take went in after the clean, the place is marked until Alma cleans it
+            const unclean = t.cleanedFrom ? uncleanMarks.filter((m) => m.trackId === t.id) : [];
             // the joins of this track that can be moved: two touching clips, both wide enough for trim handles
             const sorted = [...t.clips].sort((a, b) => startF(a, fps) - startF(b, fps));
             const joins = readOnly || t.locked || tool !== 'select' ? [] : sorted.flatMap((a, i) => {
@@ -1058,6 +1178,13 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                       <span data-lane-note={t.id} className="sticky left-[156px] flex items-center whitespace-nowrap rounded-[5px] bg-white/[0.035] px-2 text-[12px] text-mute duration-200 animate-in fade-in-0">{laneNote[t.id]}</span>
                     </div>
                   )}
+                  {unclean.map((m) => (
+                    <div key={`nc-${m.clipId}`} data-not-cleaned={m.clipId} title={`Not cleaned: ${m.why}. Another take went in here after the clean; its own sound plays, unmuted, until Alma cleans it.`}
+                      className="pointer-events-none absolute top-[3px] box-border flex items-center overflow-hidden rounded-[5px] border border-dashed border-warn/60 bg-[repeating-linear-gradient(135deg,transparent_0_5px,rgba(251,191,36,0.07)_5px_10px)] px-1.5 text-[11px] text-warn transition-[left,width] duration-200 ease-out animate-in fade-in-0"
+                      style={{ left: m.from * z, width: Math.max(MIN_CLIP, (m.to - m.from) * z), height: h - 7 }}>
+                      {(m.to - m.from) * z >= 80 && <span className="truncate">not cleaned: {m.why}</span>}
+                    </div>
+                  ))}
                   {t.clips.map((c) => {
                     const s = startF(c, fps), len = lenF(c, fps);
                     const { dx, dw } = offsetOf(c);
@@ -1100,11 +1227,16 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                       const meet = Math.min(w - DOT / 2, Math.max(DOT / 2, (dotIn + dotOut) / 2));
                       dotIn = meet - DOT / 2; dotOut = meet + DOT / 2;
                     }
+                    // the level a fade dragged now starts from (or ends at), for its tag: its own, or for a new one on a
+                    // sound the level setFade will give it (the same piece's level at a split, fades.ts defaultFadeLevel)
+                    const fadeLv = (kind: 'fadeIn' | 'fadeOut') => t.kind !== 'audio' ? undefined : (cf.clip[kind] ?? 0) > 0 ? cf.clip[kind === 'fadeIn' ? 'fadeInFrom' : 'fadeOutTo'] : defaultFadeLevel(tl, t.id, c, kind);
                     const fadeDown = (e: React.PointerEvent, kind: 'fadeIn' | 'fadeOut') => {
                       if (e.button !== 0) return;
                       const ref = { trackId: t.id, clipId: c.id };
                       onSelect(ref, c, t);
-                      begin({ kind, ref, x0: e.clientX, f0: kind === 'fadeIn' ? fIn : fOut, f: kind === 'fadeIn' ? fIn : fOut, max: Math.max(0, len - (kind === 'fadeIn' ? fOut : fIn)), moved: false }, e);
+                      const other = kind === 'fadeIn' ? fOut : fIn;
+                      const stop = other > 0 ? `it meets the fade ${kind === 'fadeIn' ? 'out' : 'in'}` : 'it already covers the whole clip';
+                      begin({ kind, ref, x0: e.clientX, f0: kind === 'fadeIn' ? fIn : fOut, f: kind === 'fadeIn' ? fIn : fOut, max: Math.max(0, len - other), moved: false, stop }, e);
                     };
                     // a planned shot is drawn as a shot (its number and words), not as a line of text (15 Nov)
                     const line = isLine(c) && c.plan !== 'shot';
@@ -1115,7 +1247,7 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                         onDoubleClick={line && !readOnly && !t.locked ? () => setEditing({ trackId: t.id, clipId: c.id }) : undefined}
                         onContextMenu={(e) => { if (onMenu) { e.preventDefault(); e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY, frame: frameAtClient(e.clientX), trackId: t.id, clipId: (nearClip(t, e.clientX, 6, 3) ?? c).id }); } }}
                         className={cn('absolute top-[3px] box-border overflow-hidden border text-[11.5px]', w >= 12 ? 'rounded-[5px]' : 'rounded-[2px]', t.locked || readOnly ? 'cursor-default' : cursor,
-                          still && 'transition-[left,width,border-color,box-shadow] duration-200 ease-out',
+                          still && 'transition-[left,width,border-color,box-shadow,opacity] duration-200 ease-out',
                           c.plan === 'shot' ? 'border-dashed bg-[#131316]' : t.kind === 'video' ? 'bg-raised' : line ? 'bg-[#26262b]' : 'bg-panel', w < 6 && 'z-[2]', isTry ? 'z-[3] border-dashed border-warn shadow-[0_0_0_1px_#FBBF24]' : isSel ? 'border-ink shadow-[inset_0_0_0_1px_#FAFAFA]' : 'border-edge-strong hover:border-sub',
                           (c.muted || t.muted || sup) && 'opacity-45', 'group/clip', ((isMove(drag) && drag.ids.has(c.id)) || (drag?.kind === 'roll' && (drag.lefts.has(c.id) || drag.rights.has(c.id)))) && 'z-[4] opacity-90')}
                         data-clip={`${t.id}:${c.id}`} data-clip-src={c.src} data-seedance={mark?.marked ? 'marked' : undefined}
@@ -1249,14 +1381,14 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                           <>
                             <span role="slider" tabIndex={-1} aria-label={`Fade in on ${clipName(c)}`} aria-valuenow={fIn} aria-valuemin={0} aria-valuemax={len} title={`${fIn ? `The ${t.kind === 'video' ? 'picture' : 'sound'} fades in over ${fIn} f · drag to change` : `Drag inward to fade the ${t.kind === 'video' ? 'picture in from black' : 'sound in'}`}${t.kind === 'video' ? ' (the picture only; its sound has its own)' : ''}`}
                               onPointerDown={(e) => fadeDown(e, 'fadeIn')}
-                              className={cn('absolute top-[2px] z-[6] size-[11px] -translate-x-1/2 cursor-ew-resize rounded-full shadow-[0_0_0_1.5px_#000] transition-opacity duration-150', fIn > 0 ? 'bg-ink' : 'bg-sub hover:bg-ink', fIn > 0 || isSel || drag?.kind === 'fadeIn' ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/clip:pointer-events-auto group-hover/clip:opacity-100')}
+                              className={cn('absolute top-[2px] z-[6] size-[11px] -translate-x-1/2 cursor-ew-resize rounded-full shadow-[0_0_0_1.5px_#000] transition-opacity duration-150', DOT_HIT_IN, fIn > 0 ? 'bg-ink' : 'bg-sub hover:bg-ink', fIn > 0 || isSel || drag?.kind === 'fadeIn' ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/clip:pointer-events-auto group-hover/clip:opacity-100')}
                               style={{ left: dotIn }} />
                             <span role="slider" tabIndex={-1} aria-label={`Fade out on ${clipName(c)}`} aria-valuenow={fOut} aria-valuemin={0} aria-valuemax={len} title={`${fOut ? `The ${t.kind === 'video' ? 'picture' : 'sound'} fades out over ${fOut} f · drag to change` : `Drag inward to fade the ${t.kind === 'video' ? 'picture out to black' : 'sound out'}`}${t.kind === 'video' ? ' (the picture only; its sound has its own)' : ''}`}
                               onPointerDown={(e) => fadeDown(e, 'fadeOut')}
-                              className={cn('absolute top-[2px] z-[6] size-[11px] translate-x-1/2 cursor-ew-resize rounded-full shadow-[0_0_0_1.5px_#000] transition-opacity duration-150', fOut > 0 ? 'bg-ink' : 'bg-sub hover:bg-ink', fOut > 0 || isSel || drag?.kind === 'fadeOut' ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/clip:pointer-events-auto group-hover/clip:opacity-100')}
+                              className={cn('absolute top-[2px] z-[6] size-[11px] translate-x-1/2 cursor-ew-resize rounded-full shadow-[0_0_0_1.5px_#000] transition-opacity duration-150', DOT_HIT_OUT, fOut > 0 ? 'bg-ink' : 'bg-sub hover:bg-ink', fOut > 0 || isSel || drag?.kind === 'fadeOut' ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/clip:pointer-events-auto group-hover/clip:opacity-100')}
                               style={{ right: w - dotOut }} />
                             {drag && (drag.kind === 'fadeIn' || drag.kind === 'fadeOut') && drag.ref.clipId === c.id && (
-                              <span className={cn('pointer-events-none absolute bottom-1 z-[5] rounded-[4px] bg-ink px-1.5 text-[10.5px] font-medium leading-4 text-bg', drag.kind === 'fadeIn' ? 'left-1' : 'right-1')}>{drag.kind === 'fadeIn' ? 'in' : 'out'} {(drag.f / fps).toFixed(1)} s</span>
+                              <span className={cn('pointer-events-none absolute bottom-1 z-[5] rounded-[4px] bg-ink px-1.5 text-[10.5px] font-medium leading-4 text-bg', drag.kind === 'fadeIn' ? 'left-1' : 'right-1')}>{drag.kind === 'fadeIn' ? 'in' : 'out'} {(drag.f / fps).toFixed(1)} s{fadeLv(drag.kind) !== undefined ? ` ${drag.kind === 'fadeIn' ? 'from' : 'to'} ${fmtLevel(fadeLv(drag.kind))}` : ''}{drag.why ? ` · ${drag.why.replace(/^it /, '')}` : ''}</span>
                             )}
                           </>
                         )}
@@ -1456,7 +1588,7 @@ function TrackHead({ t, tl, onEdit, disabled, solo, onSolo, pasteHere, onPasteTo
         </button>
       ) : <span className="w-[20px] flex-none font-mono text-[11px] font-medium text-ink">{t.id}</span>}
       {renaming ? <RenameField name={t.name} id={t.id} onDone={(name) => onRenamed?.(t.id, name)} />
-        : <span title={t.name} className={cn('min-w-0 flex-1 truncate text-[12px]', t.muted ? 'text-mute' : 'text-ink-3')}>{t.name}</span>}
+        : <span title={t.cleanedFrom ? `${t.name}: cleaned from ${t.cleanedFrom}. Where a clip of it plays, the original under it on ${t.cleanedFrom} is muted; mute one and unmute the other to compare` : t.name} className={cn('min-w-0 flex-1 truncate text-[12px]', t.muted ? 'text-mute' : 'text-ink-3')}>{t.cleanedFrom && <span aria-hidden="true" className="mr-0.5 text-mute">↳</span>}{t.name}</span>}
       {btn('muted', 'M', 'muted', 'Mute')}
       {onSolo && t.kind === 'audio' ? (
         // heard alone while the page is open; a solo saved in the cut (an older version's) is cleared by the same button

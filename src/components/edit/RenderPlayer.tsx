@@ -5,6 +5,7 @@
 // playhead; paused, a click or a drag on the ruler moves the file; backwards (J) the playhead walks and the file
 // seeks. A sound file plays with no picture: its name on black.
 import { useEffect, useRef, useState } from 'react';
+import { useReleasingRef } from '@/components/media/Media';
 
 export function RenderPlayer({ url, path, sound, name, fps, frame, rate, onFrame, onEnd, className }: {
   /** The file's /api/media address. */
@@ -22,6 +23,8 @@ export function RenderPlayer({ url, path, sound, name, fps, frame, rate, onFrame
   className?: string;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
+  // the file is read as it plays, not all ahead (a master is hundreds of MB), and its download stops when it is left
+  const vidRef = useReleasingRef(ref);
   const cb = useRef({ onFrame, onEnd, frame, rate });
   useEffect(() => { cb.current = { onFrame, onEnd, frame, rate }; });
   // until the file has loaded and been moved to the playhead it does not drive the playhead (as the phone's 480p player)
@@ -67,7 +70,7 @@ export function RenderPlayer({ url, path, sound, name, fps, frame, rate, onFrame
 
   return (
     <span className={className} style={{ position: 'absolute', inset: 0 }}>
-      <video ref={ref} src={url} data-render={path} playsInline preload="auto" title={path.split('/').pop()}
+      <video ref={vidRef} src={url} data-render={path} playsInline preload="metadata" title={path.split('/').pop()}
         className={`absolute inset-0 size-full bg-black object-contain transition-opacity duration-200 ${sound ? 'opacity-0' : 'opacity-100'}`}
         onEnded={() => cb.current.onEnd()}
         onError={() => setFailed(true)}

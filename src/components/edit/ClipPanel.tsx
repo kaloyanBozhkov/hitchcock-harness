@@ -81,7 +81,7 @@ export function ClipPanel({ anchor, title, label, onDismiss, onDone, children }:
       style={{ left: pos.left, top: pos.top }}>
       <div className="mb-2.5 flex items-baseline justify-between gap-2">
         <span className="min-w-0 truncate text-[11.5px] text-sub" title={title}>{title}</span>
-        <button type="button" onClick={onDone} className="flex-none cursor-pointer rounded-[6px] border-0 bg-transparent px-1.5 py-0.5 text-[12px] font-medium text-ink outline-none transition-colors duration-100 hover:bg-raised focus-visible:bg-raised">Done</button>
+        <button type="button" onClick={onDone} className="flex-none cursor-pointer rounded-[6px] border-0 bg-transparent px-1.5 py-0.5 text-[12px] font-medium text-ink outline-none transition-colors duration-100 hover:bg-edge focus-visible:bg-edge">Done</button>
       </div>
       {children}
     </div>

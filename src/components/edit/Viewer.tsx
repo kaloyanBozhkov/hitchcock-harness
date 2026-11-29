@@ -7,9 +7,15 @@
 // (FileViewer) only on the phone, which decodes one file far better than many takes with a live mix.
 // The page owns the playhead (in frames) and the rate (J/K/L: −4…4, 0 = paused); the viewer follows them
 // and reports where playback has got to.
+// Paused, every element asks only for its file's head and the frame it is parked at ("metadata"): the picture at the
+// playhead, the next stretch and the sounds parked there; play turns them to "auto" and they read ahead from there.
+// (The picture and the sounds at the playhead used to read ahead while paused: a paused Edit page then downloaded
+// ~20 MB in its first seconds, the whole 480p take at the playhead and a WAV.) scripts/edit-idle-measure.mjs measures it.
+// Every player's download stops when the page is left (else the
+// whole 1080p cut was downloaded by a page left idle, and went on downloading after it was left).
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Timeline, TimelineClip } from '@/server/types';
-import { mediaUrl } from '@/components/media/Media';
+import { mediaUrl, releaseMedia } from '@/components/media/Media';
 import { endF, pictureSegments, speedOf, startF } from './model';
 import { dissolveJoins, placeClip, picturePieces, videoLayout, type FullBase, type FullInfo, type Piece, type Placed } from './fullsize';
 import { levelAt } from './controls';
@@ -92,12 +98,14 @@ function useAudioMix(tl: Timeline, solo?: Set<string>) {
   // only when play was pressed, so play waited a third of a second for them; a scrub moves them once, not every frame)
   const park = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(park.current), []);
-  const self = useRef<(f: number, playing: boolean, rate: number, settle?: boolean) => { ready: boolean; lag: number }>(undefined);
+  const self = useRef<(f: number, playing: boolean, rate: number, settle?: boolean, ahead?: boolean) => { ready: boolean; lag: number }>(undefined);
 
   /** Mixes frame f; answers whether every sound heard there can play now (`ready`) and how far the furthest one lags
    *  behind the frame, in seconds (`lag`), so the clock waits for the sound as it does for the picture (16 Nov).
-   *  `settle` (paused): the levels now, the sounds parked at f once the playhead has stayed there PARK_MS. */
-  const run = useCallback((f: number, playing: boolean, rate: number, settle = false): { ready: boolean; lag: number } => {
+   *  `settle` (paused): the levels now, the sounds parked at f once the playhead has stayed there PARK_MS.
+   *  `ahead`: the clock runs forward (playing, or held waiting for a file): the sounds read ahead ("auto"); paused they ask
+   *  only for their head and the place they are parked at. */
+  const run = useCallback((f: number, playing: boolean, rate: number, settle = false, ahead = playing): { ready: boolean; lag: number } => {
     const s = st.current;
     let ready = true, lag = 0;
     clearTimeout(park.current);
@@ -108,7 +116,8 @@ function useAudioMix(tl: Timeline, solo?: Set<string>) {
     if (playing && s.ctx?.state === 'suspended') void s.ctx.resume().catch(() => undefined);
     const make = (): Voice => {
       const el = new Audio();
-      el.preload = 'auto';
+      // paused, only the head and the place it is parked at; it reads ahead once it plays (drive)
+      el.preload = ahead ? 'auto' : 'metadata';
       const v: Voice = { el };
       wire(v);
       return v;
@@ -142,6 +151,7 @@ function useAudioMix(tl: Timeline, solo?: Set<string>) {
       if (Math.abs(v.el.currentTime - t) > (playing && !before ? 0.14 : 0.03)) { try { v.el.currentTime = t; } catch { /* not loaded yet */ } }
       const lv = before ? 0 : level;
       if (v.gain) v.gain.gain.value = lv; else v.el.volume = Math.max(0, Math.min(1, lv));
+      if (ahead && v.el.preload !== 'auto') v.el.preload = 'auto';
       if (playing && !before) { v.el.playbackRate = Math.max(0.25, Math.min(4, rate * speedOf(e.c))); if (v.el.paused) void v.el.play().catch(() => undefined); } else v.el.pause();
       // what the clock waits for: a sound that will come (no error) and is not there yet, or one playing behind
       if (!before && !v.el.error) {
@@ -175,7 +185,7 @@ function useAudioMix(tl: Timeline, solo?: Set<string>) {
       if (playing && next && next.from - f < 4 * fps) {
         const nurl = mediaUrl((next.c.src ?? ''));
         if (fr.src !== nurl || !main) {
-          if (bk.src !== nurl && fr.src !== nurl) { bk.el.src = nurl; bk.src = nurl; }
+          if (bk.src !== nurl && fr.src !== nurl) { bk.el.preload = 'auto'; bk.el.src = nurl; bk.src = nurl; }
           if (bk.src === nurl && bk.el.readyState >= 1 && Math.abs(bk.el.currentTime - next.c.in) > 0.05) { try { bk.el.currentTime = next.c.in; } catch { /* loading */ } }
         }
       }
@@ -201,6 +211,7 @@ function FileViewer({ tl, frame, rate, total, file, onFrame, onEnd, className }:
   // drive the playhead: a file that landed while the cut was playing used to report its own start, frame 0,
   // and the film jumped back to the beginning (the user, 13 Nov).
   const ready = useRef(false);
+  useEffect(() => { const v = ref.current; return () => releaseMedia(v); }, []);
 
   // forward: the video plays and drives the playhead; reverse: the playhead walks back and the video seeks
   useEffect(() => {
@@ -239,7 +250,7 @@ function FileViewer({ tl, frame, rate, total, file, onFrame, onEnd, className }:
   }, [frame, rate, fps]);
 
   return (
-    <video ref={ref} src={mediaUrl(file)} playsInline preload="auto" data-file={file} className={className} onEnded={() => onEnd()}
+    <video ref={ref} src={mediaUrl(file)} playsInline preload="metadata" data-file={file} className={className} onEnded={() => onEnd()}
       onLoadedMetadata={(e) => {
         const v = e.currentTarget;
         v.currentTime = cb.current.frame / fps;
@@ -295,6 +306,11 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
       watch();
     }
     return () => { for (const [el, id] of ids) el.cancelVideoFrameCallback(id); };
+  }, []);
+  // the page left: both players stop their downloads (an element off the page loads on until it is collected)
+  useEffect(() => {
+    const [ea, eb] = [a.current, b.current];
+    return () => { releaseMedia(ea); releaseMedia(eb); };
   }, []);
   const els = () => [a.current, b.current] as const;
   const srcOf = (p: Piece) => mediaUrl(p.src);
@@ -372,7 +388,10 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     if (!ea || !eb) return { at: -1, frame: true, pic: true, picLag: 0, snd: true, sndLag: 0, ahead: Infinity };
     // the sound comes from the sound tracks; backwards there is none
     // paused (`settle`): the sounds are parked once the playhead stays (useAudioMix)
-    const sound = mix(f, playing && rateRef.current > 0, Math.abs(rateRef.current) || 1, settle && !playing);
+    const sound = mix(f, playing && rateRef.current > 0, Math.abs(rateRef.current) || 1, settle && !playing, rateRef.current > 0);
+    // the files read ahead while the clock runs (playing, or held waiting for one: a hold that set them back to "metadata"
+    // would wait for ever for a second loaded ahead); paused, their head and the frame shown only
+    const reading = playing || rateRef.current !== 0;
     const i = segAt(f);
     const pair = [ea, eb];
     let fr = pair[front.current];
@@ -382,7 +401,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
       fr.pause(); back.pause();
       // a gap in the cut is black, as rendered; the stretch after it is loaded meanwhile, so it starts with its picture
       const after = segs.find((x) => x.from > f);
-      if (after && back.dataset.src !== srcOf(after) && fr.dataset.src !== srcOf(after) && settled(back, playing)) { back.src = srcOf(after); back.dataset.src = srcOf(after); back.preload = 'auto'; }
+      if (after && back.dataset.src !== srcOf(after) && fr.dataset.src !== srcOf(after) && settled(back, playing)) { back.preload = reading ? 'auto' : 'metadata'; back.src = srcOf(after); back.dataset.src = srcOf(after); }
       const pk = after ? [fr, back].find((x) => x.dataset.src === srcOf(after)) : undefined;
       const a0 = after ? Math.max(0, timeIn(after, after.from)) : 0;
       if (pk && pk.readyState >= 1 && Math.abs(pk.currentTime - a0) > 0.02 && settled(pk, playing)) { try { pk.currentTime = a0; } catch { /* loading */ } }
@@ -395,10 +414,13 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     const t0 = Math.max(0, timeIn(seg, f));
     const parked = back.dataset.src === want && Math.abs(back.currentTime - t0) < 0.3;
     if (fr.dataset.src !== want || (parked && Math.abs(fr.currentTime - t0) > 0.3)) {
-      if (back.dataset.src !== want) { back.src = want; back.dataset.src = want; back.preload = 'auto'; }
+      if (back.dataset.src !== want) { back.preload = reading ? 'auto' : 'metadata'; back.src = want; back.dataset.src = want; }
       front.current = (1 - front.current) as 0 | 1;
       [fr, back] = [back, fr];
     }
+    // the picture at the playhead reads ahead while playing; paused, its head and the frame shown only
+    const pre = reading ? 'auto' : 'metadata';
+    if (fr.preload !== pre) fr.preload = pre;
     // the picture as the render makes it (13 Nov): mirrored when its clip says so, dimmed to black over its own fades
     // (over the black behind it: on an upper track the render fades to the picture under it, this player to black).
     // A full-size base file has the mirror and the fades in it already (seg.drawn false), except a fade to black the
@@ -415,7 +437,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     const other = d ? (c === d.out ? segs.find((x) => x.clip === d.inn && x.from === d.at) : segs.find((x) => x.clip === d.out && x.to === d.at)) : undefined;
     if (d && other && other.drawn) {
       const osrc = srcOf(other);
-      if (back.dataset.src !== osrc) { back.src = osrc; back.dataset.src = osrc; back.preload = 'auto'; }
+      if (back.dataset.src !== osrc) { back.preload = reading ? 'auto' : 'metadata'; back.src = osrc; back.dataset.src = osrc; }
       drive(back, other, f, playing);
       if (!hasFrame(fr) || !hasFrame(back)) return { at: i, frame: false, pic: false, picLag: 0, snd: sound.ready, sndLag: sound.lag, ahead: 0 };
       look(fr, seg);
@@ -448,7 +470,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     const next = nextApart(i);
     if (next && settled(back, playing)) {
       const nsrc = srcOf(next);
-      if (back.dataset.src !== nsrc) { back.src = nsrc; back.dataset.src = nsrc; back.preload = 'auto'; }
+      if (back.dataset.src !== nsrc) { back.preload = reading ? 'auto' : 'metadata'; back.src = nsrc; back.dataset.src = nsrc; }
       const n0 = Math.max(0, timeIn(next, next.from));
       if (back.readyState >= 1 && Math.abs(back.currentTime - n0) > 0.02) { try { back.currentTime = n0; } catch { /* loading */ } }
     }
@@ -478,7 +500,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
   useEffect(() => {
     if (rate === 0) return;
     const [ea, eb] = els();
-    for (const e of [ea, eb]) if (e) e.playbackRate = Math.abs(rate);
+    for (const e of [ea, eb]) if (e) { e.playbackRate = Math.abs(rate); e.preload = 'auto'; }
     let raf = 0;
     let last = performance.now();
     // the clock's exact place, kept when it starts again on the same frame (a new cut object while playing used to drop
@@ -557,8 +579,8 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
   const ev = { onLoadedMetadata: again, onLoadedData: again, onSeeked: again, onCanPlay: again, onError };
   return (
     <span className={className} style={{ position: 'absolute', inset: 0 }}>
-      <video ref={a} playsInline muted preload="auto" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: first ? 1 : 0 }} {...ev} />
-      <video ref={b} playsInline muted preload="auto" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: 0 }} {...ev} />
+      <video ref={a} playsInline muted preload="metadata" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: first ? 1 : 0 }} {...ev} />
+      <video ref={b} playsInline muted preload="metadata" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: 0 }} {...ev} />
       {pieces && (
         <span data-source={here?.kind} className={`pointer-events-none absolute bottom-2 left-2 whitespace-nowrap rounded-[4px] bg-black/60 px-1.5 py-px font-mono text-[10px] transition-colors duration-200 ${here?.kind === 'small' ? 'text-warn' : 'text-sub'}`}>
           {here ? (here.kind === 'small' ? '480p · not upscaled' : `1080p · ${here.label}`) : 'no picture'}

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Timeline } from '@/server/types';
 import { newTakes } from './openAt';
 import type { BySrc, TakeShots } from './shots';
+import { forgetGet, gotJson, keptGet } from '@/components/lib/sharedGet';
 
 const localKey = (film: string) => `hh:takes-seen:${film}`;
 /** The take an old entry names: a shot tried was kept as "<src>#<shot>", a variation clicked as its src. */
@@ -47,7 +48,7 @@ function readOld(film: string): Set<string> {
 }
 const dropOld = (film: string) => { try { localStorage.removeItem(localKey(film)); } catch { /* none kept */ } };
 
-export function useSeenTakes(film: string): { looked: Looked; add: (srcs: string[]) => void; begin: (keep: string[]) => void } {
+export function useSeenTakes(film: string): { looked: Looked; add: (srcs: string[], later?: boolean) => void; flush: () => void; begin: (keep: string[]) => void } {
   const [looked, setLooked] = useState<Looked>(EMPTY);
   const began = useRef(false);
   const take = useCallback((j: { since: number | null; seen: string[]; keep: string[] }, old?: Set<string>) => {
@@ -60,6 +61,7 @@ export function useSeenTakes(film: string): { looked: Looked; add: (srcs: string
   const post = useCallback(async (body: { seen: string[]; begin?: { keep: string[] } }) => {
     try {
       const r = await fetch(`/api/films/${encodeURIComponent(film)}/seen`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      forgetGet(`/api/films/${encodeURIComponent(film)}/seen`);
       if (!r.ok) return false;
       take(await r.json() as { since: number | null; seen: string[]; keep: string[] });
       return true;
@@ -71,11 +73,12 @@ export function useSeenTakes(film: string): { looked: Looked; add: (srcs: string
     began.current = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- another film: its own list, asked of the server below
     setLooked(EMPTY);
-    const load = async () => {
+    // one read for the parts of the page that ask it a moment apart (sharedGet.ts keptGet); back in view, afresh
+    const load = async (fresh = false) => {
       try {
-        const r = await fetch(`/api/films/${encodeURIComponent(film)}/seen`, { cache: 'no-store' });
-        if (!r.ok || !live) return;
-        const j = await r.json() as { since: number | null; seen: string[]; keep: string[] };
+        const g = await keptGet(`/api/films/${encodeURIComponent(film)}/seen`, undefined, fresh);
+        if (!g.ok || !live) return;
+        const j = gotJson<{ since: number | null; seen: string[]; keep: string[] }>(g);
         const old = readOld(film);
         if (!live) return;
         take(j, old);
@@ -85,7 +88,7 @@ export function useSeenTakes(film: string): { looked: Looked; add: (srcs: string
     };
     void load();
     // looked at on the other device: asked again when this page comes back into view
-    const back = () => { if (document.visibilityState === 'visible') void load(); };
+    const back = () => { if (document.visibilityState === 'visible') void load(true); };
     document.addEventListener('visibilitychange', back);
     window.addEventListener('focus', back);
     return () => { live = false; document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
@@ -93,13 +96,23 @@ export function useSeenTakes(film: string): { looked: Looked; add: (srcs: string
 
   const now = useRef(looked);
   useEffect(() => { now.current = looked; });
-  const add = useCallback((srcs: string[]) => {
+  // `later` (nothing is sent while the cut plays): looked at here at once, told to the server by `flush`
+  const pending = useRef<string[]>([]);
+  const add = useCallback((srcs: string[], later = false) => {
     const fresh = [...new Set(srcs)].filter((s) => !now.current.seen.has(s));
     if (!fresh.length) return;
     now.current = { ...now.current, seen: new Set([...now.current.seen, ...fresh]) };
     setLooked((cur) => ({ ...cur, seen: new Set([...cur.seen, ...fresh]) }));
+    if (later) { pending.current.push(...fresh); return; }
     void post({ seen: fresh });
   }, [post]);
+  const flush = useCallback(() => {
+    if (!pending.current.length) return;
+    const seen = [...new Set(pending.current)];
+    pending.current = [];
+    void post({ seen });
+  }, [post]);
+  useEffect(() => () => flush(), [flush]);
 
   const begin = useCallback((keep: string[]) => {
     if (began.current) return;
@@ -108,7 +121,7 @@ export function useSeenTakes(film: string): { looked: Looked; add: (srcs: string
     void post({ seen: [...new Set([...old].map(srcOfOld))], begin: { keep } }).then((ok) => { if (ok) dropOld(film); else began.current = false; });
   }, [film, post]);
 
-  return { looked, add, begin };
+  return { looked, add, flush, begin };
 }
 
 /** The first page to load after the change begins the film's list, once its cut and takes are read: the takes it still

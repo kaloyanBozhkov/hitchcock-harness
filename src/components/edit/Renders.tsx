@@ -5,8 +5,9 @@
 // The render learned them as options (src/server/edit/render-options.ts); this panel asks for them. What each wrote
 // is listed under the timeline, in the Renders tab (RendersTab.tsx, 14 Nov), which opens by itself when a render
 // starts. A popover anchored to its button: the timeline and the player stay where they are under it. The choices
-// and their words: renderAsk.ts. The request: useCut.ts renderWith; the states: useRenderVariants. Since 14 Nov
-// (ASKS 56) the master can be asked as a smaller file ("Smaller file", under the size).
+// and their words: renderAsk.ts. The request: useCut.ts renderWith; the states: useRenderVariants. The
+// master can be asked as a smaller file ("Smaller file", under the size). The
+// master from Render master already has its sound at −14 LUFS under −1 dBTP: the loudness here is for another one.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RenderKind, RenderOptions, RenderState, Timeline } from '@/server/types';
 import { Dot } from '@/components/shell/atoms';
@@ -141,7 +142,7 @@ export function RendersButton({ film, tl, fixture, renderWith, onStarted, onShow
                 </span>
               </div>
               <p className="m-0 text-[12px] leading-[1.5] text-sub">
-                Empty leaves the mix as it is. With a number, the mix is measured, raised or lowered to that loudness and held under the ceiling; what it measured is shown in the list when it is done. If it cannot be held under the ceiling, nothing is written.
+                The master from Render master already has its sound at −14 LUFS under −1 dBTP, with and without subtitles. Here, empty leaves the mix as it is; with a number, the mix is measured, raised or lowered to that loudness and held under the ceiling, and what it measured is shown in the list. If it cannot be held under the ceiling, nothing is written.
               </p>
             </fieldset>
 

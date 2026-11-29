@@ -19,7 +19,7 @@
 import type { FilmRef, FilmState, PictureMade, RenderState, Timeline } from '@/server/types';
 import type { ReleaseFile, ReleaseFinal } from '@/components/release/file';
 import { COMPANION_LABEL, finalNames, masterRows, type CompanionStatus, type MasterOption } from '@/components/release/masters';
-import { parseKit, type ReleaseInfo } from '@/server/films/read/release';
+import { parseKit, RELEASE_NOTE, type ReleaseInfo } from '@/server/films/read/release';
 import boardFilm from './boards/the-lighthouse.json';
 import cutFilm from './boards/cut-the-lighthouse.json';
 
@@ -83,12 +83,14 @@ export const SAMPLE_MASTERS: MasterOption[] = [
 
 /** The final as the server would build it for a sample master. */
 export function sampleFinal(title: string, m: MasterOption, now: Date): ReleaseFinal {
-  const tag = m.path.replace(/^cut\/renders\/v\d+-master-?/, '').replace(/\.mp4$/, '');
+  // (a master made again, v1-master-2.mp4, has no tag: its number is not one, as render.ts names its companions)
+  const tag = m.path.replace(/^cut\/renders\/v\d+-master(?:-\d+(?=\.mp4$))?-?/, '').replace(/\.mp4$/, '');
   return {
     path: m.path, version: m.version, namedAt: now.toISOString(), name: finalNames(title).final,
     companions: {
-      clean: { path: `cut/renders/${m.version}-master-${tag ? `${tag}-` : ''}without-c1.mp4`, options: { leaveOut: { tracks: ['C1'] } } },
-      phone: { path: `cut/renders/${m.version}-proxy${tag ? `-${tag}` : ''}.mp4` },
+      // a master of the sharing set: its copy without subtitles was made with it, nothing to render
+      clean: m.clean ? { path: m.clean } : { path: `cut/renders/${m.version}-master-${tag ? `${tag}-` : ''}without-c1.mp4`, options: { leaveOut: { tracks: ['C1'] } } },
+      phone: m.clean && m.lufs !== undefined ? { path: `cut/renders/${m.version}-proxy-lufs${Math.abs(m.lufs)}-tp${Math.abs(m.truePeak ?? -1)}.mp4`, options: { loudness: { lufs: m.lufs, truePeak: m.truePeak ?? -1 } } } : { path: `cut/renders/${m.version}-proxy${tag ? `-${tag}` : ''}.mp4` },
       srt: { path: `cut/renders/${m.version}.srt` },
       // the file that goes out (ASKS 56): the final's smaller file, or the final when it is one already
       post: /-small\.mp4$/.test(m.path) ? { path: m.path } : { path: `cut/renders/${m.version}-master-${tag ? `${tag}-` : ''}small.mp4`, options: { small: true } },
@@ -110,6 +112,8 @@ export function sampleCompanions(final: ReleaseFinal, now: Date, live?: (kind: '
     const path = c.path;
     if (key === 'post' && path === final.path) return { key, label, path, state: 'same', bytes: 60_000_000 };
     if (key === 'srt' || old) return { key, label, path, state: 'done', bytes: bytes[key] };
+    // the sharing set's copy without subtitles: made with the master
+    if (key === 'clean' && !c.options) return { key, label, path, state: 'done', bytes: bytes[key] };
     const st = live?.(key === 'phone' ? 'proxy' : 'master', c.options);
     if (st && st.state !== 'none') return st.state === 'done' ? { key, label, path, state: 'done', bytes: bytes[key] } : { key, label, path, state: st.state, percent: st.percent, error: st.error };
     if (key === 'phone') return { key, label, path, state: 'none' };
@@ -372,7 +376,7 @@ B. He counts the boats
 export function sampleKitRelease(slug: string): ReleaseInfo {
   return {
     film: slug, delivery: [], thumbs: { rounds: [], plain: [] }, kit: { path: 'social/kit.md', ...parseKit(KIT) },
-    checklist: { general: [], from: 'the Release stage note', available: false }, picks: [], warnings: [],
+    checklist: { general: [], from: RELEASE_NOTE, available: false }, picks: [], warnings: [],
   };
 }
 

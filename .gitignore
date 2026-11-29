@@ -53,3 +53,13 @@ studio/film-records/
 studio/finished-scripts/
 studio/.claude/settings.local.json
 __pycache__/
+
+# the keeper test's own data folders (scripts/keeper-test.ts)
+/.keeper-test/
+
+# Alma's keeper (docs/keeper.md): its bundle and its socket
+harness/keeper/
+harness/keeper*.sock
+
+# the built app (docs/built-app.md): the copy of tsconfig.json a build checks with (builds live in .next/builds/)
+/tsconfig.build-live.json

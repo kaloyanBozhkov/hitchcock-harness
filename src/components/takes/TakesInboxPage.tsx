@@ -1,7 +1,8 @@
 'use client';
 // New takes: when takes come back, one place to go through them and see what is up with each. One place for every take that came back and is not looked at
-// or decided yet, newest first: a list on the left, the take in focus on the right, played beside what the cut has at
-// the place it stands for. Step with ← → or J K, Enter plays both, U uses it in the film, L keeps it for later, X
+// or decided yet, newest first: a list on the left, the take in focus on the right, played in the cut at
+// the place it stands for: the shot before, the take, the film on until stopped
+// (InCutPlayer.tsx, incut.ts). Step with ← → or J K, Enter plays it in the cut, U uses it in the film, L keeps it for later, X
 // rejects it. Reached from the film page's "5 new takes" and the Edit page's Takes tab.
 //
 // Which takes, and what a Use changes: inbox.ts. What is known of each: landed.ts (GET …/landed). Decisions:
@@ -26,6 +27,7 @@ import { useJson } from '@/components/pages/postCommon';
 import { useShots } from '@/components/edit/ShotViews';
 import { otherKey, pickupView } from '@/components/edit/pickupRows';
 import { shotsOf, shotTimeline, takeNames, type TakeShots } from '@/components/edit/shots';
+import { countTitle, countWords } from '@/components/edit/shotCount';
 import { useBeginSeen, useSeenTakes } from '@/components/edit/seenTakes';
 import { useFilmCut } from '@/components/shots/useShotPlaces';
 import { takeFolder } from '@/components/shots/places';
@@ -36,7 +38,8 @@ import { cutSrcs, deltaWords, inboxRows, inFilmOf, landedWords, placesLine, repl
 import { modelChip, verdictOf, VERDICT_WORDS, type LandedMap, type LandedTake, type Verdict } from './landed';
 import type { Decision } from './decisions';
 import { useDecided } from './useDecided';
-import { PairPlayer, type PairHandle, type Seg } from './PairPlayer';
+import { InCutPlayer, type PlayHandle } from './InCutPlayer';
+import { aloneTimeline, inCutPlan } from './incut';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** A frame taller than wide ("9 / 16"): its thumbnail narrower, so a row stays short. */
@@ -68,6 +71,11 @@ const tlOfWorking = (w: NonNullable<CutWorking['working']>): Timeline => ({ vers
 const VERDICT_TONE: Record<Verdict, string> = { use: 'border-[#14532d] text-ok', fix: 'border-[#78350f] text-warn', reject: 'border-[#7f1d1d] text-bad', watch: 'border-edge-strong text-ink-3' };
 function Chip({ children, className, title }: { children: React.ReactNode; className?: string; title?: string }) {
   return <span title={title} className={cn('inline-flex h-[20px] max-w-full items-center gap-1 truncate whitespace-nowrap rounded-[5px] border border-edge px-1.5 text-[11px] leading-none text-ink-3', className)}>{children}</span>;
+}
+/** The take's cuts do not add up to its plan (edit/shotCount.ts): one quiet amber mark, what it means on hover. */
+function CountChip({ t }: { t: TakeShots }) {
+  if (!t.count || t.state !== 'ready') return null;
+  return <span data-shot-count={`${t.count.found}/${t.count.planned}`} className="line-in inline-flex max-w-full"><Chip className="border-[#78350f] text-warn" title={countTitle(t.count)}>{countWords(t.count)}</Chip></span>;
 }
 function VerdictChip({ l }: { l?: LandedTake }) {
   const v = verdictOf(l);
@@ -120,6 +128,7 @@ function Row({ row, on, title, line, landed, film, ratio, onPick }: { row: Inbox
         <span className="flex flex-wrap gap-1">
           {model && <Chip data-model>{model}</Chip>}
           <VerdictChip l={landed} />
+          <CountChip t={t} />
           <StatusChip row={row} film={film} />
         </span>
       </span>
@@ -307,20 +316,16 @@ export function TakesInboxPage() {
   const stands = useMemo(() => (take ? standsOf(take) : []), [take, standsOf]);
   const inFilm = useMemo(() => (take ? inFilmOf(tl, take) : undefined), [tl, take]);
   const reading = useMemo(() => (take && tl && inFilm !== 'in' ? replaceOf(tl, take, pv.by, names, order, otherOf(take)) : undefined), [take, tl, inFilm, pv.by, names, order, otherOf]);
-  // the cut's side of the pair: what a Use would take out; for a take in the film already, its own clips
-  const cutSegs: Seg[] = useMemo(() => {
-    if (!take || !tl) return [];
-    if (inFilm) return (tl.tracks.find((t) => t.id === 'V1') ?? tl.tracks.find((t) => t.kind === 'video'))?.clips.filter((c) => c.src === take.src && !c.muted).map((c) => ({ src: c.src!, from: c.in, to: c.out })) ?? [];
-    return (reading?.out ?? []).filter((p) => p.src).map((p) => ({ src: p.src, from: p.in, to: p.out }));
-  }, [take, tl, inFilm, reading]);
-  const takeSegs: Seg[] = useMemo(() => (take ? [{ src: take.src, from: 0, to: take.seconds ?? 0.1 }] : []), [take]);
+  // how it plays: in the cut as "Use in the film" would leave it (incut.ts); with no place there, alone
+  const plan = useMemo(() => (take ? inCutPlan(tl, take, reading, inFilm, pv.by) : undefined), [take, tl, reading, inFilm, pv.by]);
+  const alone = useMemo(() => (take && tl && !plan ? aloneTimeline(take, tl.fps, tl.width, tl.height) : undefined), [take, tl, plan]);
 
   const title = take ? takeTitle(take) : '';
   const line = take ? placesLine(take.scene, stands) : '';
   usePage(take ? `New takes · ${title}` : 'New takes', 'Ask Alma about this take…', take ? [`What is wrong with ${title}?`] : ['Which new takes are worth using?'], ['What was redone, and why?']);
 
   // ---- the actions
-  const pair = useRef<PairHandle>(null);
+  const pair = useRef<PlayHandle>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void>; k: number }>();
   const [busy, setBusy] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -405,7 +410,7 @@ export function TakesInboxPage() {
       `Put ${title} (${take.src}) in the film${where}, as one step of the cut (${line}).`);
   }, [take, addSeen, reading, ui, title, line]);
 
-  // ---- the keys: ← → or J K step, Enter plays both, U uses, L keeps for later, X rejects
+  // ---- the keys: ← → or J K step, Enter plays it in the cut, U uses, L keeps for later, X rejects
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || editable(e.target) || document.querySelector('[data-lightbox-open]')) return;
@@ -413,6 +418,7 @@ export function TakesInboxPage() {
       if (k === 'arrowright' || k === 'j') { e.preventDefault(); step(1); }
       else if (k === 'arrowleft' || k === 'k') { e.preventDefault(); step(-1); }
       else if (k === 'enter' || k === ' ') { if (e.target instanceof HTMLButtonElement && k === 'enter') return; e.preventDefault(); pair.current?.toggle(); }
+      else if (k === 'f') { e.preventDefault(); pair.current?.full(); }
       else if (k === 'u' && !touch) { e.preventDefault(); void decideOn('used'); }
       else if (k === 'l') { e.preventDefault(); void decideOn('later'); }
       else if (k === 'x') { e.preventDefault(); void decideOn('rejected'); }
@@ -463,6 +469,7 @@ export function TakesInboxPage() {
             {take.seconds !== undefined && <><span aria-hidden="true">·</span><span>{secs(take.seconds)}</span></>}
             {modelChip(l?.spend) && <Chip>{modelChip(l?.spend)}</Chip>}
             <VerdictChip l={l} />
+            <CountChip t={take} />
             <StatusChip row={row!} film={inFilm} />
           </div>
         </div>
@@ -474,9 +481,9 @@ export function TakesInboxPage() {
           </div>
         )}
       </div>
-      <PairPlayer ref={pair} a={takeSegs} b={cutSegs} labelA="New take" labelB={inFilm ? 'In the film now' : 'In the cut now'} ratio={ratio} tall={!wide} stacked={phone && wide}
-        subA={title} subB={inFilm ? 'this take, as the film plays it' : reading?.out.map((p) => p.label).join(' + ') || undefined}
-        emptyB={!tl ? 'Reading the cut…' : 'Nothing in the cut at this place now: the take would be added.'} onPlayed={() => addSeen([take.src])} />
+      {plan || alone ? (
+        <InCutPlayer key={plan ? `cut:${plan.tl.version}:${plan.take.from}` : 'alone'} ref={pair} plan={plan} alone={plan ? undefined : alone} ratio={ratio} tall={!wide} phone={phone} onPlayed={() => addSeen([take.src])} />
+      ) : <Quiet>Reading the cut…</Quiet>}
       <div data-actions className="flex flex-wrap items-center gap-2">
         {touch ? (
           <button type="button" onClick={askAlma} data-act="ask" className="inline-flex h-11 cursor-pointer items-center rounded-lg bg-ink px-4 text-[13.5px] font-medium text-bg transition-opacity duration-200 hover:opacity-90">Ask Alma to use it</button>
@@ -496,7 +503,7 @@ export function TakesInboxPage() {
         <Replace r={reading} fps={fps} film={inFilm} stands={stands} />
         <Model l={l} t={take} />
       </div>
-      {!phone && <p className="m-0 text-[11.5px] text-mute">← → or J K to step · Enter plays both · U uses it · L keeps it for later · X rejects it</p>}
+      {!phone && <p className="m-0 text-[11.5px] text-mute">← → or J K to step · Enter plays it in the cut · F full screen · U uses it · L keeps it for later · X rejects it</p>}
     </div>
   ) : undefined;
 
@@ -526,7 +533,7 @@ export function TakesInboxPage() {
             </>
           ) : (
             <>
-              <p className="m-0 text-[13px] leading-normal text-sub">Every take that came back and is not looked at or decided yet, newest first. Tap one to play it beside the cut.</p>
+              <p className="m-0 text-[13px] leading-normal text-sub">Every take that came back and is not looked at or decided yet, newest first. Tap one to play it in the cut.</p>
               <StepIntro step="newtakes" />
               {listHead}
               {rows.length ? list : empty}
@@ -545,7 +552,7 @@ export function TakesInboxPage() {
         <div className="flex items-end gap-6 border-b border-line pb-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <h1 className="m-0 text-[20px] font-semibold tracking-[-0.01em]">New takes</h1>
-            <p className="m-0 max-w-[720px] text-[13px] leading-normal text-sub">Every take that came back and is not looked at or decided yet, newest first. Play each beside what the cut has at its place, then use it, keep it for later or reject it.</p>
+            <p className="m-0 max-w-[720px] text-[13px] leading-normal text-sub">Every take that came back and is not looked at or decided yet, newest first. Play each in the cut, from the shot before it on, then use it, keep it for later or reject it.</p>
             <StepIntro step="newtakes" />
           </div>
           {listHead}

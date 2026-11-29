@@ -78,6 +78,8 @@ async function readSceneFile(ctx: FilmCtx, rel: string) {
     characters: chars ? chars.replace(/\(.*?\)/g, '').split(/,\s*/).map((s) => s.trim()).filter(Boolean) : undefined,
     linesNote: field(md, 'Lines'),
     props: [...new Set(md.match(/\bP\d{2}\b/g) ?? [])].sort(natCmp),
+    // every cast, look and prop ID the file names, for the Cast tab's scenes per person, look and object
+    names: [...new Set(md.match(/\b[CP]\d{2}[a-z]?\b/g) ?? [])],
   };
 }
 
@@ -305,6 +307,7 @@ export async function readScenes(
         planShots: p?.shots,
         promptVersions: pv,
         ...(views.length ? { shotViews: views } : {}),
+        ...(sf ? { names: sf.names } : {}),
         takes,
         previzPath: previzFiles.length ? `previz/${sid}/${previzFiles[previzFiles.length - 1]}` : undefined,
         more: {

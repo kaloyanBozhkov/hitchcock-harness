@@ -594,7 +594,8 @@ async function main(): Promise<void> {
     const listed = (await renderFiles(film)).find((f) => f.path === 'cut/renders/v80-master-small.mp4');
     const words = listed ? L.fileWords(listed, 360, 640) : undefined;
     const mb = (b: number) => `${Math.max(1, Math.round(b / 1e6))} MB`;
-    check('small: the Renders tab lists it as a smaller file with both sizes', !!listed?.small && words?.title === 'Full size of cut v80' && words.extra === `smaller file (${mb(listed.small.bytes)}, from ${mb(listed.small.fromBytes)})`, `${words?.title} · ${words?.extra}`);
+    // (from a master of the sharing set: its sound at −14 LUFS, carried and said)
+    check('small: the Renders tab lists it as a smaller file with both sizes', !!listed?.small && words?.title === 'Full size of cut v80' && words.extra === `−14 LUFS · smaller file (${mb(listed.small.bytes)}, from ${mb(listed.small.fromBytes)})`, `${words?.title} · ${words?.extra}`);
     // never over a file: its list gone, the film there: refused, the film untouched
     const smMd5 = md5(smFile);
     unlinkSync(path.join(rd, 'v80-master-small.json'));
@@ -682,6 +683,110 @@ async function main(): Promise<void> {
     const shown = plain.st?.state === 'done' && plain.st.path ? frames(path.join(dir, plain.st.path)) : [];
     check('subtitles: "leave out" of the subtitles track in More renders gives the picture without them', left.length === 96 && shown.length === 96 && mean(left[24])[0] < 2 && mean(shown[24])[0] > mean(left[24])[0] + 0.5,
       `${st?.state} ${st?.error ?? ''} · frame 24: without ${left[24] ? mean(left[24])[0].toFixed(2) : '?'}, with ${shown[24] ? mean(shown[24])[0].toFixed(2) : '?'}`);
+  }
+
+  // ---- the sharing set: "Render master" makes the master with subtitles and the same without them in
+  // one run, both with the sound at −14 LUFS under −1 dBTP; one file when the cut has no subtitles playing; a master
+  // made before stays as it is, and is listed, made again and named as the final as before
+  {
+    const { existsSync, readdirSync, unlinkSync } = await import('node:fs');
+    const L = await import('../src/components/edit/renderList');
+    const F = await import('../src/server/release/final');
+    const { renderFiles } = await import('../src/server/edit/render-files');
+    const rd = path.join(dir, 'cut', 'renders');
+    const soundMd5 = (f: string): string => ff(['-i', f, '-map', '0:a:0', '-c', 'copy', '-f', 'md5', '-']).toString().trim();
+    const pic = { id: 'V1', kind: 'video', name: 'Picture', clips: [{ id: 'p', src: M('black.mov'), in: 0, out: 2, at: 0 }] };
+    const snd = { id: 'A1', kind: 'audio', name: 'Dialogue', clips: [{ id: 'q', src: M('quiet.wav'), in: 0, out: 2, at: 0 }] };
+    const lines = [{ id: 's1', text: 'Who opened\nthe door?', in: 0, out: 1, at: 0.5 }] as unknown as Clip[];
+    const cut = (v: string, caps?: { muted?: boolean }): Record<string, unknown> => ({ ...timeline(v, [pic as never, snd as never, ...(caps ? [{ id: 'C1', kind: 'captions', name: 'Subtitles', clips: lines, ...(caps.muted ? { muted: true } : {}) } as never] : [])]), width: 360, height: 640 });
+    const master = async (v: string, raw: Record<string, unknown>, again = false) => {
+      writeFileSync(path.join(dir, 'cut', `${v}.json`), JSON.stringify(raw, null, 1));
+      const q = await R.queueRender(slug, v, 'master', again ? { again: true } : {});
+      await R.drain();
+      const rec = (JSON.parse(readFileSync(path.join(dir, 'cut', `${v}.json`), 'utf8')) as { renders?: { master?: import('../src/server/types').RenderInfo } }).renders?.master;
+      return { q, st: (await R.renderStates(slug, v)).master, rec };
+    };
+
+    // 1. a cut with subtitles: two files, frame for frame the same length, the same sound at −14 LUFS
+    const a = await master('v70', cut('v70', {}));
+    const main = path.join(rd, 'v70-master.mp4'), clean = path.join(rd, 'v70-master.no-subtitles.mp4');
+    const mm = existsSync(main) ? loudness(main) : { i: NaN, tp: NaN }, mc = existsSync(clean) ? loudness(clean) : { i: NaN, tp: NaN };
+    check('set: one press makes the master with subtitles and v70-master.no-subtitles.mp4 beside it', a.st?.state === 'done' && a.st.path === 'cut/renders/v70-master.mp4' && existsSync(main) && existsSync(clean)
+      && JSON.stringify(readdirSync(rd).filter((n) => n.startsWith('v70')).sort()) === JSON.stringify(['v70-master.mp4', 'v70-master.no-subtitles.mp4', 'v70.log']), `${a.st?.state} ${a.st?.error ?? ''} · ${readdirSync(rd).filter((n) => n.startsWith('v70')).join(' ')}`);
+    check('set: both frame for frame the same length as the cut', frameCount(main) === 48 && frameCount(clean) === 48, `${frameCount(main)} and ${frameCount(clean)} frames`);
+    check('set: both at −14 LUFS under −1 dBTP, the same sound to the byte', Math.abs(mm.i + 14) <= 0.5 && mm.tp <= -1 && Math.abs(mc.i - mm.i) < 0.05 && mc.tp === mm.tp && soundMd5(main) === soundMd5(clean),
+      `${mm.i} LUFS ${mm.tp} dBTP / ${mc.i} LUFS ${mc.tp} dBTP`);
+    const fm = frames(main), fc = frames(clean);
+    check('set: the subtitles only in the master, the picture otherwise the same', mean(fm[24])[0] > mean(fc[24])[0] + 0.5 && mean(fc[24])[0] < 2 && dist(mean(fm[6]), mean(fc[6])) < 1 && dist(mean(fm[42]), mean(fc[42])) < 1,
+      `frame 24: ${mean(fm[24])[0].toFixed(2)} with, ${mean(fc[24])[0].toFixed(2)} without; frame 6 ${rgb(mean(fm[6]))}/${rgb(mean(fc[6]))}`);
+    const o = a.rec?.outputs ?? [];
+    check('set: the version records each file (with subtitles, without), the loudness before and after', o.length === 2 && o[0].path === 'cut/renders/v70-master.mp4' && o[0].subtitles === true && o[1].path === 'cut/renders/v70-master.no-subtitles.mp4' && o[1].subtitles === false
+      && a.rec?.loudness?.target === -14 && a.rec.loudness.ceiling === -1 && a.rec.loudness.before.i < -30 && Math.abs((o[0].measured?.i ?? 0) - mm.i) < 0.2 && Math.abs((o[1].measured?.i ?? 0) - mc.i) < 0.2 && !!a.rec.picture,
+      `${o.map((x) => `${x.path.split('/').pop()} ${x.subtitles} · ${x.what}`).join(' | ')} · before ${a.rec?.loudness?.before.i}`);
+    check('set: its log says what it did', /no-subtitles\.mp4/.test(readFileSync(path.join(rd, 'v70.log'), 'utf8')) && /loudness: the mix measures/.test(readFileSync(path.join(rd, 'v70.log'), 'utf8')), 'v70.log');
+    const again = await R.queueRender(slug, 'v70', 'master', { again: true });
+    check('set: "again" on an up-to-date set answers it', again.state === 'done' && again.path === 'cut/renders/v70-master.mp4', JSON.stringify(again));
+
+    // 2. the Renders tab: one render, two files, each in words
+    const files = (await renderFiles(film)).filter((f) => f.version === 'v70');
+    const lists = L.renderLists({ shown: 'v70', width: 360, height: 640, seconds: 2, master: a.st, recorded: { master: a.rec }, variants: [], files });
+    const rows = lists.shown.filter((r) => r.kind === 'master');
+    check('set: the Renders tab lists the two files together, each said in plain words', rows.length === 2 && rows[0].path === 'cut/renders/v70-master.mp4' && rows[0].extra === 'with subtitles · −14 LUFS'
+      && rows[1].path === 'cut/renders/v70-master.no-subtitles.mp4' && rows[1].extra === 'without subtitles · −14 LUFS' && rows[1].partOf === rows[0].key, rows.map((r) => `${r.path} · ${r.extra} · ${r.partOf ?? ''}`).join(' | '));
+
+    // 3. no subtitles (none in the cut; a muted subtitles track): one file, said so
+    const b = await master('v71', cut('v71'));
+    const c = await master('v72', cut('v72', { muted: true }));
+    for (const [what, x, v] of [['none in the cut', b, 'v71'], ['a muted subtitles track', c, 'v72']] as const) {
+      const f = path.join(rd, `${v}-master.mp4`);
+      const m = existsSync(f) ? loudness(f) : { i: NaN, tp: NaN };
+      const listed = (await renderFiles(film)).filter((y) => y.version === v);
+      check(`set, ${what}: one file, recorded as without subtitles, at −14 LUFS`, x.st?.state === 'done' && !existsSync(path.join(rd, `${v}-master.no-subtitles.mp4`)) && x.rec?.outputs?.length === 1 && x.rec.outputs[0].subtitles === false
+        && Math.abs(m.i + 14) <= 0.5 && listed.length === 1 && L.fileWords(listed[0], 360, 640).extra === 'no subtitles in the cut · −14 LUFS', `${x.st?.state} ${x.st?.error ?? ''} · ${m.i} LUFS · ${listed.map((y) => L.fileWords(y, 360, 640).extra).join(', ')}`);
+    }
+
+    // 4. a master made before: listed, played and named as ever; "again" makes the set beside it
+    const v73 = cut('v73', {});
+    const rec70 = a.rec!;
+    writeFileSync(path.join(dir, 'cut', 'v73.json'), JSON.stringify({ ...v73, renders: { master: { path: 'cut/renders/v73-master.mp4', at: new Date(Date.now() + 1000).toISOString(), hash: 'before the set', picture: rec70.picture } } }, null, 1));
+    ff(['-i', main, '-c', 'copy', '-y', path.join(rd, 'v73-master.mp4')]);
+    const oldListed = (await renderFiles(film)).filter((f) => f.version === 'v73');
+    const plainAsk = await R.queueRender(slug, 'v73', 'master');
+    check('set: a master made before is listed as ever (one row, no words added), and Render master answers it', oldListed.length === 1 && L.fileWords(oldListed[0], 360, 640).extra === undefined && oldListed[0].subtitles === undefined && !oldListed[0].loudness
+      && plainAsk.state === 'done' && plainAsk.path === 'cut/renders/v73-master.mp4' && (await R.masterStaleness(slug, 'v73')).state === 'fresh', JSON.stringify(oldListed.map((f) => f.path)));
+    const t73 = await T.readVersion(film, 'v73');
+    const offered = await F.listMasters(film, t73);
+    const old = offered.find((m) => m.path === 'cut/renders/v73-master.mp4');
+    const oldFinal = old ? await F.buildFinal(film, old, undefined, new Date()) : 'not offered';
+    check('set: naming a master made before as the final is as it was: the copy without subtitles is rendered as a leave-out', typeof oldFinal !== 'string' && oldFinal.companions.clean?.path === 'cut/renders/v73-master-without-C1.mp4'
+      && JSON.stringify(oldFinal.companions.clean.options) === '{"leaveOut":{"tracks":["C1"]}}' && oldFinal.companions.phone?.path === 'cut/renders/v73-proxy.mp4' && !old?.clean, JSON.stringify(typeof oldFinal === 'string' ? oldFinal : oldFinal.companions));
+    const remade = await master('v73', JSON.parse(readFileSync(path.join(dir, 'cut', 'v73.json'), 'utf8')) as Record<string, unknown>, true);
+    check('set: "again" on a master made before makes the set beside it, the old one kept', remade.st?.path === 'cut/renders/v73-master-2.mp4' && existsSync(path.join(rd, 'v73-master-2.no-subtitles.mp4')) && existsSync(path.join(rd, 'v73-master.mp4'))
+      && remade.rec?.outputs?.[1]?.path === 'cut/renders/v73-master-2.no-subtitles.mp4', `${remade.st?.state} ${remade.st?.error ?? ''} ${remade.st?.path}`);
+
+    // 5. naming a master of the set as the final: its copy without subtitles is the final's clean, nothing rendered again
+    const t70 = await T.readVersion(film, 'v70');
+    const set = (await F.listMasters(film, t70)).find((m) => m.path === 'cut/renders/v70-master.mp4');
+    const notOffered = (await F.listMasters(film, t70)).some((m) => m.path.endsWith('.no-subtitles.mp4'));
+    const fin = set ? await F.buildFinal(film, set, undefined, new Date()) : 'not offered';
+    check('set: the master is on offer as the final (its copy is not), titled with what it is', !!set && !notOffered && set.title === 'Master of v70 · with subtitles · −14 LUFS' && set.clean === 'cut/renders/v70-master.no-subtitles.mp4'
+      && set.rows.find((r) => r.label === 'Sound')?.text.endsWith('−14 LUFS') === true, `${set?.title} · ${set?.rows.map((r) => r.text).join(' | ')}`);
+    check('set: naming it takes the copy without subtitles as clean, and the 480p preview at the same loudness', typeof fin !== 'string' && fin.companions.clean?.path === 'cut/renders/v70-master.no-subtitles.mp4' && !fin.companions.clean.options
+      && fin.companions.phone?.path === 'cut/renders/v70-proxy-lufs14-tp1.mp4' && fin.companions.post?.path === 'cut/renders/v70-master-small.mp4' && fin.companions.srt?.path === 'cut/renders/v70.srt',
+      JSON.stringify(typeof fin === 'string' ? fin : fin.companions));
+    if (typeof fin !== 'string') {
+      const before = readdirSync(rd).length;
+      await F.queueCompanions(film, { ...fin, companions: { clean: fin.companions.clean } });
+      await R.drain();
+      const status = await F.companionStatus(film, { ...fin, companions: { clean: fin.companions.clean } });
+      check('set: nothing is rendered for the clean companion; it reads done', readdirSync(rd).length === before && status[0]?.state === 'done' && (status[0].bytes ?? 0) > 0, JSON.stringify(status));
+    }
+    // a smaller file of a master of the set  named as the final: its copy without subtitles is made smaller,
+    // and at the loudness the final has
+    const smallFin = set ? await F.buildFinal(film, { ...set, path: 'cut/renders/v70-master-small.mp4', clean: undefined, title: 'Master of v70 · −14 LUFS · smaller file' }, { small: true }, new Date()) : 'not offered';
+    check('set: a smaller final of it: its copy without subtitles made smaller, at −14 LUFS', typeof smallFin !== 'string' && smallFin.companions.clean?.path === 'cut/renders/v70-master-without-C1-lufs14-tp1-small.mp4'
+      && smallFin.companions.post?.path === 'cut/renders/v70-master-small.mp4' && smallFin.companions.phone?.path === 'cut/renders/v70-proxy-lufs14-tp1.mp4', JSON.stringify(typeof smallFin === 'string' ? smallFin : smallFin.companions));
+    for (const n of readdirSync(rd)) if (/^v7[0-3][-.]/.test(n)) unlinkSync(path.join(rd, n));
   }
 
   // ---- 7. the master's picture (14 Nov): the page's own pieces, the upscaled cut (the base) included

@@ -38,10 +38,13 @@ export class Writer {
     await this.log({ op: 'mkdir', where: this.show(dir) });
   }
 
-  /** Copies a file to a path that must not exist yet (COPYFILE_EXCL: a race loses, it never overwrites). */
+  /** Copies a file to a path that must not exist yet: a race loses, it never overwrites. The copy is made under a
+   *  hidden temporary name beside it, then linked into place whole (link fails if the name exists), so a copy cut
+   *  halfway (the server stopped, the drive pulled) never sits under the real name; at worst a
+   *  `.<name>.harness-partial-<pid>` file is left. A file system without hard links gets the plain exclusive copy. */
   async copyNew(from: string, to: string, note?: string): Promise<void> {
     await this.mkdir(path.dirname(to));
-    if (!this.dryRun) await fs.copyFile(from, to, constants.COPYFILE_EXCL);
+    if (!this.dryRun) await copyWhole(from, to);
     await this.log({ op: 'copy', where: this.show(to), from: this.show(from), note });
   }
 
@@ -73,6 +76,31 @@ export class Writer {
   /** A script of the film flow that writes its own record files (pick.py and cast.json). */
   async ran(cmd: string, where: string, note?: string): Promise<void> {
     await this.log({ op: 'run', where, from: cmd, note });
+  }
+}
+
+/** The temporary name copyWhole writes under, beside the target (hidden, and never a name a reader looks for). */
+export const partialName = (to: string): string => path.join(path.dirname(to), `.${path.basename(to)}.harness-partial-${process.pid}`);
+
+/** Copies `from` to `to` (which must not exist) so that `to` appears only once complete (see Writer.copyNew). */
+export async function copyWhole(from: string, to: string): Promise<void> {
+  // refused early, as before, when the name is taken: no temporary copy of a large file for nothing
+  if (await fs.lstat(to).then(() => true, () => false)) {
+    throw Object.assign(new Error(`EEXIST: file already exists, copyfile '${from}' -> '${to}'`), { code: 'EEXIST', path: to });
+  }
+  const tmp = partialName(to);
+  await fs.rm(tmp, { force: true });
+  try {
+    await fs.copyFile(from, tmp, constants.COPYFILE_EXCL);
+    try {
+      await fs.link(tmp, to);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'ENOTSUP' && code !== 'EPERM' && code !== 'EXDEV' && code !== 'ENOSYS') throw e;
+      await fs.copyFile(from, to, constants.COPYFILE_EXCL);
+    }
+  } finally {
+    await fs.rm(tmp, { force: true }).catch(() => undefined);
   }
 }
 

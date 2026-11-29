@@ -54,7 +54,7 @@ export function claudeConfig(): ClaudeConfig {
   return {
     claudeBin: process.env.HARNESS_CLAUDE_BIN || claudeOnPath(),
     filmRepo: studioDir(),
-    harnessDir: process.env.HARNESS_DIR || path.join(process.cwd(), 'harness'),
+    harnessDir: process.env.HARNESS_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), 'harness'),
     idleMs: Number(process.env.HARNESS_ALMA_IDLE_MS || 20 * 60 * 1000),
   };
 }

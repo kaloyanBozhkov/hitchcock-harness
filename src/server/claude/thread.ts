@@ -7,7 +7,7 @@ import { noteUserWrote } from '../films/recent';
 import { claudeHome } from './accounts';
 import { FILM_SLUG } from './config';
 import { isOwnUpload } from '../uploads';
-import { getAlma } from './process';
+import { alma as almaOf } from './almas';
 import { mergeEvents, readHistory } from './transcript';
 import { hideable, quietScheduled } from './quietTurns';
 
@@ -26,7 +26,7 @@ export async function knownThread(film: string, find: (slug: string) => Promise<
 }
 
 export async function threadHistory(film: string): Promise<{ events: ThreadEvent[]; warnings: string[] }> {
-  const alma = getAlma(film);
+  const alma = almaOf(film);
   const sessionId = await alma.currentSessionId();
   const live = alma.liveEvents();
   if (!sessionId) return { events: live, warnings: [] };
@@ -45,7 +45,7 @@ export async function threadHistory(film: string): Promise<{ events: ThreadEvent
 }
 
 export async function threadInfo(film: string): Promise<ThreadInfo> {
-  const alma = getAlma(film);
+  const alma = almaOf(film);
   await alma.currentSessionId();
   const info = alma.info();
   if (info.sessionId) {
@@ -78,12 +78,13 @@ export function parseContext(film: string, v: unknown): HarnessContext | undefin
   };
 }
 
-export async function sendToAlma(film: string, text: string, context?: HarnessContext): Promise<{ event: ThreadEvent; info: ThreadInfo }> {
-  const alma = getAlma(film);
+/** `key` (keeper only): the page's own key for the message, so a retry of one the keeper already took is not doubled. */
+export async function sendToAlma(film: string, text: string, context?: HarnessContext, key?: string): Promise<{ event: ThreadEvent; info: ThreadInfo }> {
+  const alma = almaOf(film);
   // the notices (her reply landed, a new card waits) and her working state are followed from her first message, open
   // page or not: the sidebar's order and marks read them (attached before the send, so her orb shows at once)
   await import('./notify').then((m) => m.notifyHub().start()).catch(() => undefined);
-  const event = await alma.send(text, context);
+  const event = await alma.send(text, context, key);
   // the user wrote in the film: it goes to the top of the sidebar
   noteUserWrote(film);
   // a message about a card that asks (its chip rides along) puts that card in progress: its options lock

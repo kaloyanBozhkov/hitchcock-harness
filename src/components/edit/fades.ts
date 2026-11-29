@@ -144,14 +144,18 @@ export function levelAtStart(c: TimelineClip): number | undefined {
   return r1((f.gain ?? 0) + ptsDb(f.gainPoints, f.in));
 }
 
-/** Where a new fade on a sound clip starts or ends by default: at a split (the clip before ends where this one
- *  starts, or the next starts where this one ends, with no cross-fade between them), at that neighbour's level there,
+/** Where a new fade on a sound clip starts or ends by default: at a split (the clip before, of the same file, ends
+ *  where this one starts, or the next starts where this one ends, with no cross-fade between them), at that neighbour's level there,
  *  so the fade is a smooth change between the two; with no neighbour, or one at the same level, silence (undefined). */
 export function defaultFadeLevel(tl: Timeline, trackId: string, c: TimelineClip, kind: 'fadeIn' | 'fadeOut'): number | undefined {
   const t = findIn(tl, trackId);
   if (!t || t.kind !== 'audio') return undefined;
   const o = kind === 'fadeIn' ? clipBefore(t, c, tl.fps) : clipAfter(t, c, tl.fps);
   if (!o) return undefined;
+  // only the other piece of the same sound is a split: a title card's boom touching the music
+  // after a ripple insert gave the music's new fade in its 0 dB, louder than the music's −1, so the "fade in" fell 1 dB
+  // and was neither heard nor seen ("the button on the left side doesn't work")
+  if ((o.src ?? '') !== (c.src ?? '')) return undefined;
   if (kind === 'fadeIn' ? c.dissolve : o.dissolve) return undefined;
   const lv = kind === 'fadeIn' ? levelAtEnd(o) : levelAtStart(o);
   if (lv === undefined) return undefined;

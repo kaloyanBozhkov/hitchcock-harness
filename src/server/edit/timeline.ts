@@ -11,6 +11,7 @@ import type { CutRenders, RenderInfo, Timeline, TimelineClip, TimelineMarker, Ti
 import { madeOf } from '../types';
 import { probe } from './probe';
 import { renderPart, type RenderPart } from '@/components/edit/sameCut';
+import { cleanedDropProblems, cleanedShapeProblems } from '@/components/edit/cleaned';
 import { frameSize as filmFrame } from '@/lib/frame';
 
 export class CutError extends Error {
@@ -92,8 +93,9 @@ export function sizeArg(v: unknown): number | undefined {
 /** Checks a timeline's shape and its files; returns it normalised (clips in time order) or the problems.
  *  `files: false` skips the disk checks (a quick look before the full check). `base`, the version this one is
  *  based on: a clip past the end of its file is refused only when the base did not already read that far into
- *  the same file (old damage carried over does not block every later save; `checkFiles`). */
-export async function validateTimeline(raw: unknown, film: FilmTarget, opts: { files?: boolean; base?: Pick<Timeline, 'tracks'> } = {}): Promise<{ timeline?: Timeline; problems: string[] }> {
+ *  the same file (old damage carried over does not block every later save; `checkFiles`). `drop`: an Alma drop, whose
+ *  cleaned dialogue (a track with `cleanedFrom`) is also checked to lie over what it cleans (components/edit/cleaned.ts). */
+export async function validateTimeline(raw: unknown, film: FilmTarget, opts: { files?: boolean; base?: Pick<Timeline, 'tracks'>; drop?: boolean } = {}): Promise<{ timeline?: Timeline; problems: string[] }> {
   const problems: string[] = [];
   const t = raw as Partial<Timeline> | undefined;
   if (!t || typeof t !== 'object') return { problems: ['not an object'] };
@@ -171,12 +173,14 @@ export async function validateTimeline(raw: unknown, film: FilmTarget, opts: { f
     problems.push(...dissolveProblems(clips, fps, where));
     tracks.push({ ...tr, clips });
   }
+  problems.push(...cleanedShapeProblems(tracks));
+  if (!problems.length && opts.drop) problems.push(...cleanedDropProblems({ ...(t as Timeline), tracks }, opts.base));
+  if (!problems.length && timelineLength({ tracks }) > MAX_SECONDS) problems.push(`the cut is longer than ${MAX_SECONDS / 60} minutes`);
   const markers: TimelineMarker[] = [];
   for (const m of t.markers ?? []) {
     if (!m || !num(m.at) || typeof m.text !== 'string') problems.push('a marker needs at (seconds) and text');
     else markers.push(m);
   }
-  if (!problems.length && timelineLength({ tracks }) > MAX_SECONDS) problems.push(`the cut is longer than ${MAX_SECONDS / 60} minutes`);
   if (opts.files !== false && !problems.length) problems.push(...(await checkFiles(film, tracks, fps, opts.base)));
   if (problems.length) return { problems };
   return { timeline: { ...(t as Timeline), tracks, markers }, problems };

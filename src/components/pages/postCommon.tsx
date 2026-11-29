@@ -3,16 +3,27 @@
 // whenever the film's files change, sizes, frame counts as SMPTE, and the small rows the boards use.
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { keptGet } from '@/components/lib/sharedGet';
 
-// The last answer of each route, so a page opened again draws at once (then reads it again), and one read in
-// flight per address and change, so a page and a section of it asking the same route make one request.
+// The last answer of each route, so a page opened again draws at once (then reads it again), and one read per address
+// and change, so a page and a section of it asking the same route make one request (sharedGet.ts keptGet: also one
+// asking a few seconds later, for the same state of the film).
+// An answer word for word the same as the last one keeps the last one's object: the film's state sent again with only a
+// new time in it reads the routes again, and the same answers then draw nothing (the board's cut and shots).
 const lastAnswer = new Map<string, unknown>();
+const lastText = new Map<string, string>();
 const inFlight = new Map<string, Promise<{ ok: boolean; status: number; body: unknown }>>();
 function getJson(url: string, dep?: string): Promise<{ ok: boolean; status: number; body: unknown }> {
   const key = `${url}\n${dep ?? ''}`;
   let p = inFlight.get(key);
   if (!p) {
-    p = fetch(url, { cache: 'no-store' }).then(async (r) => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }));
+    p = keptGet(url, dep).then(({ ok, status, text }) => {
+      if (ok && lastText.get(url) === text && lastAnswer.has(url)) return { ok: true, status, body: lastAnswer.get(url) };
+      let body: unknown;
+      try { body = JSON.parse(text); } catch { body = {}; }
+      if (ok) lastText.set(url, text);
+      return { ok, status, body };
+    });
     inFlight.set(key, p);
     void p.finally(() => { if (inFlight.get(key) === p) inFlight.delete(key); }).catch(() => undefined);
   }
@@ -29,7 +40,8 @@ export function useJson<T>(url: string | undefined, dep?: string): { data?: T; e
       .then(({ ok, status, body }) => {
         const j = body as T & { error?: string };
         if (!live) return;
-        if (ok) { lastAnswer.set(url, j); setV({ data: j, url }); }
+        // the same object as shown (the same answer again): nothing is drawn
+        if (ok) { lastAnswer.set(url, j); setV((p) => (p.url === url && p.data === j && !p.error ? p : { data: j, url })); }
         else setV((p) => ({ data: p.url === url ? p.data : undefined, error: j.error ?? `${status}`, url }));
       })
       .catch(() => { if (live) setV((p) => ({ data: p.url === url ? p.data : undefined, error: 'The harness server is not answering', url })); });

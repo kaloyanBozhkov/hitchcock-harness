@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import type { AlmaModel, HarnessContext, TaskCard, ThreadEvent, ThreadInfo } from '../types';
 import { prefixContext } from '../context';
 import { defuse } from '../../lib/defuse';
+import { flowNote } from '../../lib/flow-version';
 import { claudeConfig } from './config';
 import { harnessConfig, harnessUrl } from '../config';
 import { redact } from './redact';
@@ -47,8 +48,8 @@ export const almaAppendPrompt = (url: string = harnessUrl()): string => [
   `QC reports are written only through the recipe ${RECIPES.qc}, to qc/ in the film folder, in its JSON shape.`,
   `A film's release (the final, the facts to confirm, each platform's texts, the sending record) is social/release.json in the film folder, read by the Release page and one page per platform; the user's picks, their own text, facts, ticks and go are written there by the page. Read the recipe ${RECIPES.release} before you first touch it in a session, re-read the file right before every write and change only your parts.`,
   `Edits of the cut are made only through the recipe ${RECIPES.edit}: read cut/working.json, keep its rev, and write one drop, cut/alma/<YYYYMMDD-HHMMSS>.json, per piece of work, then read its answer beside it; the harness takes the drop in as one step the user can undo and saves it as a version with your note. Never write cut/working.json, a cut/v<n>.json or the history yourself, and never delete a drop or an answer. Every rough assembly or cut change, one built the terminal way (an ffmpeg concat) included, is written as a drop before it is rendered; the recipe says how to turn a concat list into one. The renders of a version (its 480p and its master, which carries the film's finished picture and sound), the 1080p files and the final are not cut changes and need no drop. A film's frame is the aspect ratio in its brief.md ("- Aspect ratio: 16:9"): 9:16 is 1080x1920, 16:9 is 1920x1080, 21:9 is 2520x1080, 1:1 is 1080x1080, and 9:16 when the brief gives none; cut/working.json's width and height say the cut's frame. Generate takes, stills and cards in the film's aspect, never assume 9:16, and when the brief's aspect changes, change the cut's frame with a drop that carries "aspect" (the recipe says how).`,
-  `Every film the user has made (title, folder, flow, record files, delivered cuts) is listed in ${path.join(process.cwd(), 'harness', 'films.json')}, rebuilt by the harness from the folders. When the user mentions an earlier film ("like the keeper in The Lighthouse"), read it there and go to that film's folder; never search the disk for it. The cross-film library (faces, voices, characters, locations, each with meta.json) is at ${harnessConfig().library ?? path.join(harnessConfig().driveRoot, 'library')}/.`,
-  'Spend gates in the harness (these take precedence over the per-round go in the film notes for films made here, and only here): the script lock is the go for the whole first round of assets after it (location style images, faces, clothing, each character\'s voices once that character\'s face is picked, previz, each at the round size its stage note gives): run them in parallel as background sub-agents without asking again, say each round\'s size and cost in one line, and see that every paid job has its one row in spend.md, written by whoever submitted it. If the user said during the script work that characters, voices or locations from an earlier film are reused, take those from the library instead. Setup defaults are never asked (9:16 unless the brief says another aspect, voices from Higgsfield\'s voices, elements 1920x1080 5 s, 1080p by Seedance 2.5 finalize, about 2000 credits) unless the user says otherwise at the start. The one hard gate is before the video generations: when every asset and every scene prompt is ready, stop and ask "Go for the video?" with the quote; the user reviews every scene, its prompt and the assets fed into it on the harness\'s go page before saying go. Every later paid job (another round, a variant, an upscale, the video elements, redos and pick-ups, 1080p) keeps its own quote and go.',
+  `Every film the user has made (title, folder, flow, record files, delivered cuts) is listed in ${path.join(/*turbopackIgnore: true*/ process.cwd(), 'harness', 'films.json')}, rebuilt by the harness from the folders. When the user mentions an earlier film ("like the keeper in The Lighthouse"), read it there and go to that film's folder; never search the disk for it. The cross-film library (faces, voices, characters, locations, each with meta.json) is at ${harnessConfig().library ?? path.join(harnessConfig().driveRoot, 'library')}/.`,
+  'Spend gates in the harness (these take precedence over the per-round go in the film notes for films made here, and only here): the script lock is the go for the whole first round of assets after it (location style images, faces, clothing, each character\'s voices once that character\'s face is picked, previz, each at the round size its stage note gives): run them in parallel as background sub-agents without asking again, say each round\'s size and cost in one line, and see that every paid job has its one row in spend.md, written by whoever submitted it. If the user said during the script work that characters, voices or locations from an earlier film are reused, take those from the library instead. Setup defaults are never asked (9:16 unless the brief says another aspect, voices from Higgsfield\'s voices, elements 1920x1080 5 s, 1080p by Seedance 2.5 finalize, about 2000 credits) unless the user says otherwise at the start. The one hard gate is before the video generations: when every asset and every scene prompt is ready, stop and ask "Go for the video?" with the quote; the user reviews every scene, its prompt and the assets fed into it on the harness\'s go page before saying go. Every later paid job (another round, a variant, an upscale, the video elements, a look\'s video element, a redo you propose, 1080p) keeps its own quote and go. The exceptions are the standing rules\' (' + flowNote('0 Standing rules') + ', Spending): a redo or retake the user asked for and agreed to is submitted with no go card once its previz, boards and prompt pass their checks (one line with what runs and its cost, its spend.md row naming the user\'s ask), with one retry when its first take fails its check, then ask; a redo whose new ending means the shots after it must be redone asks again on a go card naming them; a small paid still (up to 5 credits a still, 20 for one pick-up\'s or scene\'s stills together) and a sound effect need no quote and no go.',
 ].join('\n');
 
 /** Alma's process environment: the user's own (minus what almaEnv strips), with HARNESS_URL, the address the
@@ -97,7 +98,13 @@ interface LiveTurn { own: boolean; since: number; ids: Set<string>; need: Set<st
 /** `make`: a message from the harness itself (the resume after an account limit), written when it goes out. */
 interface Queued { id: string; text: string; context?: HarnessContext; startedAt?: string; make?: (lines: string[]) => string }
 
-const MAX_BUFFER = 3000;
+export const MAX_BUFFER = 3000;
+
+/** A buffer over MAX_BUFFER: finals kept, the oldest partial texts dropped first. The keeper's client mirror trims
+ *  with the same function, so its copy stays the keeper's. */
+export function trimBuffer(buffer: ThreadEvent[]): ThreadEvent[] {
+  return buffer.filter((e, i) => !(e.kind === 'assistant_text' && e.partial && i < buffer.length - 200)).slice(-MAX_BUFFER);
+}
 
 export class AlmaSession {
   readonly film: string;
@@ -140,6 +147,7 @@ export class AlmaSession {
   private limitHit: (LimitHit & { at: string; running: string[] }) | undefined; // the plan's limit refused a request
   private fallbackTimer: NodeJS.Timeout | null = null;
   private accountLines: string[] = [];          // account lines posted since Alma's last message: told to her with the next
+  private harnessNotes: string[] = [];          // what the harness found since her last message (a take's count off its plan): told with the next
   private waitTimer: NodeJS.Timeout | null = null; // every account at its limit: Alma resumes at the earliest reset
   private watchConnectors: string | undefined;  // the account just moved to: say so if Higgsfield is not connected there
   // a turn Alma started on her own schedule that changed nothing leaves the chat when it ends
@@ -197,7 +205,7 @@ export class AlmaSession {
       turn: { working: this.busy, ...(this.inFlight?.startedAt ? { since: this.inFlight.startedAt } : {}), queued: this.queue.length } };
   }
   /** The transcript shows some jobs ended that the live stream never reported: take that over. */
-  learnEnded(from: TaskTracker): void {
+  learnEnded(from: Pick<TaskTracker, 'get'>): void {
     // a tracker made before a dev hot reload keeps its old class: give it the new methods (as getAlma does for the session)
     if (!(this.tasks instanceof TaskTracker)) Object.setPrototypeOf(this.tasks, TaskTracker.prototype);
     if (this.tasks.learnEnded(from)) this.emitInfo();
@@ -254,13 +262,27 @@ export class AlmaSession {
     };
   }
 
+  /** What a keeper's client mirrors (src/server/keeper): the buffer with each event's emission number, the range of
+   *  this session's numbers and the ids hidden so far. */
+  snapshot(): { cwd: string; firstSeq: number; seq: number; events: [number, ThreadEvent][]; hidden: string[] } {
+    return { cwd: this.cwd, firstSeq: this.firstSeq, seq: this.seq, events: this.buffer.map((e) => [this.seqOf.get(e) ?? 0, e]), hidden: [...this.hiddenIds()] };
+  }
+  /** The state a keeper's client reads synchronously. `working`: a turn, a queued message, a sub-agent or a background
+   *  job of the CLI's is under way (what a keeper restart waits for, and what keeper-live.json records). */
+  state(): { busy: boolean; alive: boolean; midTurn: boolean; sessionId?: string; working: boolean } {
+    const working = this.inFlight !== null || this.queue.length > 0 || this.tasks.running().length > 0 || (!!this.child && (this.bgCount ?? 0) > 0) || this.switching || this.starting;
+    return { busy: this.busy, alive: this.alive, midTurn: this.midTurn, sessionId: this.sessionId, working };
+  }
+  /** A line in the thread from the harness itself (the keeper's restart notes); `tellAlma` rides on her next message. */
+  note(text: string, tellAlma?: string): void {
+    this.emit({ kind: 'system', id: randomUUID(), at: new Date().toISOString(), text });
+    if (tellAlma) this.earlierNote = this.earlierNote ? `${this.earlierNote}\n\n${tellAlma}` : tellAlma;
+  }
+
   private emit(ev: ThreadEvent): void {
     this.seqOf.set(ev, ++this.seq);
     this.buffer.push(ev);
-    if (this.buffer.length > MAX_BUFFER) {
-      // keep finals; drop the oldest partial texts first
-      this.buffer = this.buffer.filter((e, i) => !(e.kind === 'assistant_text' && e.partial && i < this.buffer.length - 200)).slice(-MAX_BUFFER);
-    }
+    if (this.buffer.length > MAX_BUFFER) this.buffer = trimBuffer(this.buffer);
     for (const fn of this.listeners) {
       try { fn(ev); } catch { /* a closed stream */ }
     }
@@ -309,8 +331,9 @@ export class AlmaSession {
     // the account lines posted since her last message open the note, so she (and the history) sees them
     const lines = this.accountLines ?? [];
     this.accountLines = [];
-    const notes = [next.make ? next.make(lines) : lines.length ? earlyNote(lines.join('\n')) : undefined, this.earlierNote].filter((n): n is string => !!n);
+    const notes = [next.make ? next.make(lines) : lines.length ? earlyNote(lines.join('\n')) : undefined, this.earlierNote, ...this.harnessNotes].filter((n): n is string => !!n);
     this.earlierNote = undefined;
+    this.harnessNotes = [];
     const note = notes.length ? notes.join('\n\n') : undefined;
     const line = {
       type: 'user',
@@ -799,6 +822,14 @@ export class AlmaSession {
   private postLine(line: string): void {
     this.emit({ kind: 'system', id: accountLineId(line), at: new Date().toISOString(), text: line });
     (this.accountLines ??= []).push(line);
+  }
+
+  /** Something the harness found that Alma should know, without starting a turn (for one, a take landed with fewer
+   *  or more shots than its plan, server/edit/shots.ts): the thread shows `line` now, and `note` rides on her next
+   *  message, as the account lines do; the history shows the line again from that message (accounts.ts). */
+  tellNext(line: string, note: string): void {
+    this.emit({ kind: 'system', id: accountLineId(line), at: new Date().toISOString(), text: line });
+    if (!this.harnessNotes.includes(note)) this.harnessNotes.push(note);
   }
 
   /** Ends the running process and waits for it: stdin closed (the CLI finishes and exits), or SIGTERM when `kill`;

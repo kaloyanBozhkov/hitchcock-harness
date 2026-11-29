@@ -1,7 +1,10 @@
 'use client';
-// One character, as drawn in the timeline design (Character, CharacterWaiting): "Back to <step>" and the
-// trail in the header, the tab row ("Waiting for you in this film", "Characters"), then the made things in the order
-// the takes use them; its brief and its spend under them. Picks and saves work as before.
+// One person or one object of the cast: "Back to Cast"
+// (or to the step it was opened from) and the trail with the Cast menu in the header, the tab row ("Waiting for you in
+// this film", the name), then the person (cast/PersonView.tsx: where they stand, face and voice, their looks in film
+// order, a pick about them in place) or the object (its picture, its place, inside and outside side by side). A look's
+// address (/character/C01b) opens its person. The rounds and the picking as before sit in a fold; the brief and the
+// spend under them.
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { CharacterRef, Cost, FilmState, Round, SpendLine, TaskCard } from '@/server/types';
@@ -21,7 +24,7 @@ import { PickButton, SaveButton } from '@/components/library/PickButton';
 import { savedFrom, useLibrary } from '@/components/library/data';
 import { Media } from '@/components/media/Media';
 import { cn } from '@/lib/utils';
-import { characterRowTest } from '@/lib/spendMatch';
+import { characterRowTest, memberRows } from '@/lib/spendMatch';
 import { Feed, ShownLink } from '@/components/feed/Feed';
 import { CharacterView } from '@/components/characters/CharacterView';
 import { flowOf, PEOPLE } from '@/components/lib/flow';
@@ -30,6 +33,9 @@ import { StepBar } from '@/components/flow/StepBar';
 import { StepMenu } from '@/components/flow/StepMenu';
 import { glyphOf, type Glyph } from '@/components/flow/FlowBoard';
 import { StepIntro } from '@/components/intro/StepIntro';
+import { castByKind, memberOf } from '@/components/lib/castKinds';
+import { ObjectView, PersonView } from '@/components/cast/PersonView';
+import { repoPath } from '@/components/lib/format';
 
 export function castStatus(c: CharacterRef, tasks: TaskCard[]): { text: string; dot: DotState } {
   if (c.extra) return { text: c.sheet?.approved ? 'group sheet · done' : 'group sheet · waiting', dot: c.sheet?.approved ? 'done' : 'waiting' };
@@ -230,46 +236,76 @@ export function CharacterPage() {
   const search = useSearchParams();
   const router = useRouter();
   const flow = useMemo(() => (state ? flowOf(state, tasks) : undefined), [state, tasks]);
-  // the people step the character was opened from (a card's ?from=), for the way back
-  const from = (PEOPLE as string[]).includes(search.get('from') ?? '') ? (search.get('from') as FlowKey) : 'faces';
+  const cast = useMemo(() => (state && flow ? castByKind(state, flow) : undefined), [state, flow]);
+  // the people step the character was opened from (a card's ?from=), for the way back; else the Cast tab
+  const fromStep = (PEOPLE as string[]).includes(search.get('from') ?? '') ? (search.get('from') as FlowKey) : undefined;
+  const from: FlowKey = fromStep ?? 'faces';
+  const member = cast && params.id ? memberOf(cast, decodeURIComponent(params.id)) : undefined;
   const chars = state?.characters ?? [];
-  const c = chars.find((x) => x.id === params.id) ?? chars[0];
+  // a look's address opens its person; the person's own record (else its first look's) is the character shown
+  const c = member?.ref ?? (member?.prop ? undefined : chars.find((x) => x.id === params.id) ?? chars[0]);
   const st = c ? castStatus(c, tasks) : undefined;
   const ready = c && faceState(c, tasks) === 'ready';
   const pred = c ? lastRound(c.face?.rounds)?.prediction : undefined;
   usePage(c && st ? `${c.id} ${c.name} · ${st.text.replace(' · your pick', '')}` : undefined, undefined,
     ready && pred ? [`Pick ${pred} for ${c.id}`, 'Show round 1 again'] : c ? [`What is ${c.name} waiting for?`] : [], c ? [`Where did ${c.name} appear?`] : []);
-  if (!state || !flow) return <Loading error={error} />;
-  if (!c) return <Loading error="No characters in cast/ yet" />;
+  if (!state || !flow || !cast) return <Loading error={error} />;
   const people = PEOPLE.map((k) => glyphOf(flow.nodes[k].state));
   const peopleG: Glyph = people.every((g) => g === 'done') ? 'done' : people.includes('now') ? 'now' : people.includes('run') ? 'run' : 'todo';
-  const back = `${base}?open=${from}`;
-  // the way back names the step the character was opened from: "Back to Voices"
-  const backWords = `Back to ${flow.nodes[from].name}`;
+  // the way back names the step the character was opened from: "Back to Voices"; from anywhere else, the Cast tab at the member's group
+  const back = fromStep ? `${base}?open=${fromStep}` : `${base}?open=cast${member ? `&group=${member.kind}` : ''}`;
+  const backWords = fromStep ? `Back to ${flow.nodes[fromStep].name}` : 'Back to Cast';
+  const toRepo = (rel?: string) => (rel ? repoPath(state.film.folder, state.film.repo, rel) : undefined);
+  const chipTo = (id: string, label: string) => ui.addChip({ id, label });
+  const prefill = (t: string, id: string, label: string) => ui.command({ id, label }, t);
+  const crumbs = (name: string) => [{ label: state.film.title, href: base }, { label: 'Cast', node: <StepMenu flow={flow} base={base} label="Cast" g={peopleG} /> }, { label: name }];
+  if (member?.prop) {
+    return (
+      <>
+        <Header crumbs={crumbs(member.name)} back={{ label: backWords, href: back }} phoneSub={`Cast · ${state.film.title}`} />
+        <PageBody wide>
+          <StepBar waiting={flow.waiting} step={member.name} deep back={backWords} backPhoneOnly onBack={() => router.push(back)} onWaiting={() => router.push(`${base}?open=gate`)} />
+          <StepIntro step="object" />
+          <ObjectView s={state} m={member} base={base} toRepo={toRepo} onChip={chipTo} onPrefill={prefill} />
+          <Feed query={`id=${member.id}`} title={`Shown to you · ${member.name}`} note="the object's pictures" from={`${member.name}'s page`} />
+        </PageBody>
+      </>
+    );
+  }
+  if (!c) return <Loading error="No characters in cast/ yet" />;
 
   const brief = characterBrief(state.brief?.markdown, c.id);
-  const spend = characterSpend(state, c);
+  // a person of several records (looks, a group in looks) totals the rows of every ID that is them, under their name
+  const many = !!member && member.ids.length > 1;
+  const spend = many ? memberRows(state.spend.lines, member!.ids, member!.name) : characterSpend(state, c);
   const groups = spendGroups(spend, c);
-  const total = c.cost ?? { credits: sumCredits(spend.map((l) => l.cost)) };
+  const total = many || !c.cost ? { credits: sumCredits(spend.map((l) => l.cost)), usd: mergeUsd(spend.map((l) => l.cost)) } : c.cost;
+  const spendName = member?.name ?? c.name;
   const onPick = (text: string, chip: string) => ui.command({ id: `pick:${c.id}`, label: chip }, text);
   const faceDone = faceDoneOf(c);
 
   return (
     <>
-      <Header crumbs={[{ label: state.film.title, href: base }, { label: 'Characters', node: <StepMenu flow={flow} base={base} label="Characters" g={peopleG} /> }, { label: c.name }]}
+      <Header crumbs={crumbs(member?.name ?? c.name)}
         back={{ label: backWords, href: back }}
-        phoneSub={`${c.id} · ${st?.text}`}
+        phoneSub={member ? `Cast · ${state.film.title}` : `${c.id} · ${st?.text}`}
         actions={<ShownLink places={['faces', 'clothing', 'sheet', 'voices', 'elements']} />} />
       <PageBody wide>
-        <StepBar waiting={flow.waiting} step="Characters" deep back={backWords} backPhoneOnly onBack={() => router.push(back)} onWaiting={() => router.push(`${base}?open=gate`)}
+        <StepBar waiting={flow.waiting} step={member?.name ?? c.name} deep back={backWords} backPhoneOnly onBack={() => router.push(back)} onWaiting={() => router.push(`${base}?open=gate`)}
           right={<QCChip spec={qcSpec('sheet')} targets={{ target: c.id, label: `${c.id} sheet`, entry: qcEntry(state, 'sheet', c.id), ready: !!c.sheet?.path, waitsFor: c.sheet?.path ? `${c.id}'s sheet` : faceDone ? 'the sheet' : 'the face pick, then the sheet' }} />} />
 
         <StepIntro step="character" />
         <div className="flex min-w-0 flex-col gap-5">
           <div className="flex min-w-0 flex-col gap-4">
             {/* the made things in the order the takes use them (ASKS 46): the video element, the sheet, the face, the voice */}
-            <CharacterView s={state} c={c} base={base} onChip={(id, label, ref) => ui.addChip({ id, label, ref })}
-              faceRounds={<FaceRounds key={c.id} c={c} spend={spend} onPick={onPick} />} />
+            {member ? (
+              <PersonView s={state} m={member} base={base} toRepo={toRepo} onChip={chipTo} onPrefill={prefill}
+                rounds={<CharacterView s={state} c={c} base={base} onChip={(id, label, ref) => ui.addChip({ id, label, ref })}
+                  faceRounds={<FaceRounds key={c.id} c={c} spend={spend} onPick={onPick} />} />} />
+            ) : (
+              <CharacterView s={state} c={c} base={base} onChip={(id, label, ref) => ui.addChip({ id, label, ref })}
+                faceRounds={<FaceRounds key={c.id} c={c} spend={spend} onPick={onPick} />} />
+            )}
             {brief.length > 0 && (
               <details className="group border-t border-line pt-3">
                 <summary className="flex cursor-pointer list-none items-center gap-2 text-[12.5px] [&::-webkit-details-marker]:hidden">
@@ -284,7 +320,7 @@ export function CharacterPage() {
           </div>
 
           <Card>
-            <div className="flex items-center justify-between border-b border-line px-4 py-3"><span className="lbl">Spend · {c.id}</span><span className="font-mono text-[11px] text-mute">spend.md</span></div>
+            <div className="flex items-center justify-between border-b border-line px-4 py-3"><span className="lbl">Spend · {spendName}</span><span className="font-mono text-[11px] text-mute">spend.md</span></div>
             <div className="scroll max-h-[620px] overflow-y-auto">
               {groups.length ? groups.map((g) => (
                 <div key={g.key} className="flex flex-col gap-0.5 border-b border-line px-4 py-3 text-[12.5px]">
@@ -293,7 +329,7 @@ export function CharacterPage() {
                   {g.n > 1 && g.rate && <span className="font-mono text-[11px] text-sub">{g.n} × {g.rate}</span>}
                   <span className="text-[11px] leading-normal text-mute">{fmtDate(g.date)}{g.words ? ` · ${g.words.replace(/^the user,\s*/, 'on ')}` : ''}</span>
                 </div>
-              )) : <div className="px-4 py-3 text-[12.5px] text-sub">Nothing spent on {c.id} yet.</div>}
+              )) : <div className="px-4 py-3 text-[12.5px] text-sub">Nothing spent on {spendName} yet.</div>}
             </div>
             <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-3 text-[13px] font-semibold"><span>Total</span><span className="flex flex-wrap justify-end gap-x-2 text-right tabular-nums">{[total.credits !== undefined ? fmtCredits(total.credits) : '', ...(total.usd ?? []).map((u) => fmtUsd(u.amount, u.service))].filter(Boolean).map((p) => <span key={p} className="whitespace-nowrap">{p}</span>)}</span></div>
           </Card>

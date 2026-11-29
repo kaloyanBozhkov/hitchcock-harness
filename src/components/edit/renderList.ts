@@ -2,6 +2,8 @@
 // rendered file of the version on screen, newest first, a render still running or that failed among them; under it
 // the masters and the "More renders" files of the other versions. The words follow the "More renders" panel
 // (renderAsk.ts). The server lists the files on disk as RenderFile (src/server/edit/render-files.ts, GET …/cut/renders).
+// (the sharing set, masters.ts) a master and its copy without subtitles are one render: the copy's row
+// follows its master's (`partOf`), and each says what it is ("with subtitles · −14 LUFS", "without subtitles · −14 LUFS").
 import type { PictureMade, RenderInfo, RenderKind, RenderLoudness, RenderOptions, RenderSmall, RenderState } from '@/server/types';
 import { madeWords } from './fullsize';
 import { earlierWords } from './masters';
@@ -36,6 +38,10 @@ export interface RenderFile {
    *  a newer one is on disk (then it is not the master of the version). */
   n?: number;
   earlier?: boolean;
+  /** A master of the sharing set (masters.ts): whether its picture has the subtitles in it. Absent on masters made before. */
+  subtitles?: boolean;
+  /** A master's copy without subtitles: the path of the master it was made with. */
+  main?: string;
 }
 
 /** cancelled: stopped on request; its row offers "Render it" to ask again. */
@@ -78,6 +84,8 @@ export interface RenderRow {
   /** The master of the version on screen when it is out of date (masters.ts masterAge): why, said in amber, with
    *  "Render again" beside it. */
   stale?: string;
+  /** A master's copy without subtitles (the sharing set): the key of its master's row, which it follows. */
+  partOf?: string;
   index: number;
 }
 
@@ -137,14 +145,25 @@ export const mbWords = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e
 /** A smaller file in words: "smaller file (60 MB, from 101 MB)", or "smaller file" before it is measured. */
 export const smallWords = (s: Pick<RenderSmall, 'bytes' | 'fromBytes'> | undefined): string => (s ? `smaller file (${mbWords(s.bytes)}, from ${mbWords(s.fromBytes)})` : 'smaller file');
 
+/** A master of the sharing set in words: "with subtitles · −14 LUFS", "without subtitles · −14 LUFS", "no subtitles in
+ *  the cut · −14 LUFS"; nothing for a master made before it (it says nothing it did not record). */
+export function setWords(f: Pick<RenderFile, 'subtitles' | 'loudness' | 'main'>): string | undefined {
+  const subs = f.subtitles === true ? 'with subtitles' : f.subtitles === false ? (f.main ? 'without subtitles' : 'no subtitles in the cut') : undefined;
+  const loud = f.loudness ? `${signed(f.loudness.target).replace(/^\+/, '')} LUFS` : undefined;
+  return [subs, loud].filter(Boolean).join(' · ') || undefined;
+}
+
 /** What a file of a render is: its title, its size and what is in it, from its name and the render's options. */
-export function fileWords(f: Pick<RenderFile, 'path' | 'version' | 'kind' | 'tag' | 'options' | 'loudness' | 'small'>, width: number, height: number, trackName: (id: string) => string | undefined = () => undefined): { title: string; size: string; extra?: string; sound: boolean } {
+export function fileWords(f: Pick<RenderFile, 'path' | 'version' | 'kind' | 'tag' | 'options' | 'loudness' | 'small' | 'subtitles' | 'main'>, width: number, height: number, trackName: (id: string) => string | undefined = () => undefined): { title: string; size: string; extra?: string; sound: boolean } {
   const name = baseName(f.path);
   const cut = `cut ${f.version}`;
   const sound = isSound(name);
   const left = leaveWords(f.options, trackName);
   const big = f.kind === 'master' ? 'Full size' : '480p';
-  if (!f.tag) return { title: `${f.kind === 'master' ? 'Master' : '480p'} of ${cut}`, size: sizeWords(width, height, f.kind), sound: false };
+  if (!f.tag) {
+    const extra = f.kind === 'master' ? setWords(f) : undefined;
+    return { title: `${f.kind === 'master' ? 'Master' : '480p'} of ${cut}`, size: sizeWords(width, height, f.kind), ...(extra ? { extra } : {}), sound: false };
+  }
   // <version>-<kind>-<tag>[.<part>].<ext>
   const part = name.slice(`${f.version}-${f.kind}-${f.tag}`.length).replace(/\.[^.]+$/, '').replace(/^\./, '');
   if (sound) {
@@ -184,7 +203,7 @@ export function renderLists(x: ListInput): RenderLists {
     const w = fileWords(f, x.width, x.height, name);
     return { key: f.path, version: f.version, kind: f.kind, tag: f.tag, state: 'done', path: f.path, sound: w.sound, title: w.title, size: w.size, extra: w.extra, what: f.what,
       seconds: f.seconds ?? (f.version === x.shown ? x.seconds : undefined), at: f.at, took: f.took, index: f.index ?? i, ...made(f.kind, f.picture),
-      ...(f.kind === 'master' && !f.tag && f.earlier ? { earlier: earlierWords(f.version, f.picture) } : {}) };
+      ...(f.kind === 'master' && !f.tag && f.earlier ? { earlier: earlierWords(f.version, f.picture) } : {}), ...(f.main ? { partOf: f.main } : {}) };
   };
   const put = (r: RenderRow) => { rows.set(r.key, { ...rows.get(r.key), ...r }); };
 
@@ -203,7 +222,16 @@ export function renderLists(x: ListInput): RenderLists {
     const path = (s && s.version === x.shown && s.state === 'done' ? s.path : undefined) ?? rec?.path;
     if (!path) continue;
     const f = known.get(path);
-    put({ key: path, version: x.shown, kind, state: 'done', path, sound: false, title, size, seconds: f?.seconds ?? x.seconds,
+    // a master of the sharing set: what each of its files is, from the listing, else the render's state or record
+    const from = kind !== 'master' ? undefined : (s && s.version === x.shown && s.path === path && s.outputs?.length ? s : undefined) ?? (rec?.path === path && rec.outputs?.length ? rec : undefined);
+    const own = from?.outputs?.find((o) => o.path === path);
+    const extra = kind === 'master' ? (f ? setWords(f) : undefined) ?? (own ? setWords({ subtitles: own.subtitles ?? false, loudness: from?.loudness }) : undefined) : undefined;
+    for (const [i, o] of (from?.outputs ?? []).entries()) {
+      if (o.path === path || known.has(o.path) || rows.has(o.path)) continue;
+      put({ key: o.path, version: x.shown, kind, state: 'done', path: o.path, sound: false, title, size, seconds: x.seconds, at: (s && s.version === x.shown ? finishedOf(s) : undefined) ?? rec?.at,
+        index: i, extra: setWords({ subtitles: o.subtitles ?? false, loudness: from?.loudness, main: path }), what: o.what, partOf: path, ...made(kind, from?.picture) });
+    }
+    put({ key: path, version: x.shown, kind, state: 'done', path, sound: false, title, size, seconds: f?.seconds ?? x.seconds, ...(extra ? { extra } : {}), ...(f?.what || own?.what ? { what: f?.what ?? own?.what } : {}),
       at: (s && s.version === x.shown ? finishedOf(s) : undefined) ?? (rec?.path === path ? rec.at : undefined) ?? f?.at,
       took: (s && s.version === x.shown ? s.seconds : undefined) ?? (rec?.path === path ? rec.seconds : undefined) ?? f?.took, index: 0,
       ...made(kind, (s && s.version === x.shown ? s.picture : undefined) ?? (rec?.path === path ? rec.picture : undefined) ?? f?.picture),
@@ -235,7 +263,21 @@ export function renderLists(x: ListInput): RenderLists {
     .filter((f) => f.version !== x.shown && (f.kind === 'master' || !!f.tag))
     .map((f, i) => fromFile(f, i))
     .sort(byNewest);
-  return { shown: [...rows.values()].sort(byNewest), earlier };
+  return { shown: withParts([...rows.values()].sort(byNewest)), earlier: withParts(earlier) };
+}
+
+/** Each master's copy without subtitles right after its master's row (one render, two files); one whose master is
+ *  not listed keeps its place. */
+export function withParts(rows: RenderRow[]): RenderRow[] {
+  const keys = new Set(rows.map((r) => r.key));
+  const kids = rows.filter((r) => r.partOf && keys.has(r.partOf));
+  if (!kids.length) return rows;
+  const out: RenderRow[] = [];
+  for (const r of rows) {
+    if (r.partOf && keys.has(r.partOf)) continue;
+    out.push(r, ...kids.filter((k) => k.partOf === r.key));
+  }
+  return out;
 }
 
 /** "1:53" or "0:07". */

@@ -4,6 +4,7 @@
 // Naming. The first master of cut v<n> is cut/renders/v<n>-master.mp4; a master made again is a new file beside it,
 // v<n>-master-2.mp4, then -3, and so on. Nothing is ever written over. The newest one on disk (the highest number) is
 // "the master of v<n>". A number cannot be a "More renders" tag: a tag always starts with a word (without, lufs, stems).
+// A master comes with its copy without subtitles beside it (the sharing set, below).
 //
 // Out of date. A master's picture is built from the best full-size source of every shot (fullsize.ts picturePieces)
 // and records what it used (`picture`). It is out of date, although the cut has not changed, when:
@@ -29,6 +30,25 @@ export function masterNo(name: string): { version: string; n: number } | undefin
   if (!m || m[2] === '1') return undefined;
   return { version: m[1], n: m[2] ? Number(m[2]) : 1 };
 }
+
+// The sharing set: "Render master" makes, in one run, the master as above (with subtitles
+// when the cut has any) and beside it the same film without them, v<n>-master.no-subtitles.mp4 (v<n>-master-2.no-
+// subtitles.mp4 for the second master, and so on), both with the sound brought to −14 LUFS under −1 dBTP. A cut with
+// no subtitles gets the one file. The master's name is unchanged, so everything that reads masters reads these too.
+
+/** The loudness every master is brought to since the sharing set: −14 LUFS integrated, the true peak under −1 dBTP. */
+export const MASTER_SOUND = { lufs: -14, truePeak: -1 } as const;
+/** The master's copy without subtitles: cut/renders/v231-master.no-subtitles.mp4, v231-master-2.no-subtitles.mp4. */
+export const masterCleanRel = (version: string, n = 1): string => `${DIR}/${version}-master${n > 1 ? `-${n}` : ''}.no-subtitles.mp4`;
+const CLEAN = /^(v\d+)-master(?:-([1-9]\d*))?\.no-subtitles\.mp4$/;
+/** The version and number of a master's copy without subtitles, from its name (or path), else undefined. */
+export function masterCleanNo(name: string): { version: string; n: number } | undefined {
+  const m = CLEAN.exec(name.split('/').pop() ?? name);
+  if (!m || m[2] === '1') return undefined;
+  return { version: m[1], n: m[2] ? Number(m[2]) : 1 };
+}
+/** A master's record says it is of the sharing set (it lists its files); one made before does not. */
+export const isMasterSet = (rec: { outputs?: unknown[] } | undefined): boolean => !!rec?.outputs?.length;
 
 /** The masters of a version among a folder's names, oldest first. */
 export function mastersOf(names: string[], version: string): { n: number; path: string }[] {

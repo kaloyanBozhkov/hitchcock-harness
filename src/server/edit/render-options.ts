@@ -5,6 +5,7 @@
 // The plain proxy and master are untouched by all of this.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { dialogueTrackIds } from '@/components/edit/cleaned';
 import type { RenderKind, RenderOptions, Timeline, TimelineTrack } from '../types';
 import { FFMPEG } from './probe';
 import { adopt, checkCancelled } from './render-job';
@@ -136,14 +137,12 @@ export function applyLeaveOut(t: Timeline, lo: RenderOptions['leaveOut']): { t: 
 }
 const version = (t: Timeline): string => t.version;
 
-/** The dialogue tracks: the first audio track (A1 when there is one, the one the page links to the picture) and the
- *  tracks the page made beside it for overlapping sounds, named after it with a number ("Dialogue 2"). */
+/** The dialogue tracks: the first audio track (A1 when there is one, the one the page links to the picture), the
+ *  tracks the page made beside it for overlapping sounds, named after it with a number ("Dialogue 2"), and their cleaned
+ *  tracks (`cleanedFrom`): the stems' "dialogue only" is whichever of an original and its cleaned clip is
+ *  not muted, stretch by stretch, since a muted clip is never mixed (components/edit/cleaned.ts dialogueTrackIds). */
 export function dialogueTracks(t: Pick<Timeline, 'tracks'>): Set<string> {
-  const main = t.tracks.find((tr) => tr.id === 'A1') ?? t.tracks.find((tr) => tr.kind === 'audio');
-  if (!main) return new Set();
-  const esc = main.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const beside = new RegExp(`^${esc} \\d+$`);
-  return new Set(t.tracks.filter((tr: TimelineTrack) => tr.kind === 'audio' && (tr.id === main.id || beside.test(tr.name))).map((tr) => tr.id));
+  return dialogueTrackIds(t);
 }
 
 /** A track's name as part of a file name. */

@@ -9,11 +9,13 @@ import { shortViewNames, ViewThumb } from '@/components/media/ViewThumb';
 import { cn } from '@/lib/utils';
 import { inFilm, shotClips, shotKey, shotsOf, subTag, type BySrc, type SceneRun, type Shot, type TakeShots } from './shots';
 import { cellLabel, cellsOf, columnBox, columnsOf, columnWeights, gridColumns } from './shotCols';
+import { countTitle, countWords } from './shotCount';
 import { useNoSwipeBack } from './swipe';
 import type { TakeDrag } from './dragTake';
 import { isPickup, otherKey, pickupView, withAliases } from './pickupRows';
 import { genOf } from '@/components/shots/places';
 import { variedOf } from './variedShots';
+import { keptGet } from '@/components/lib/sharedGet';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const secs = (n: number) => `${(Math.round(n * 10) / 10).toFixed(1)} s`;
@@ -27,9 +29,10 @@ export function useShots(film: string): { takes: TakeShots[]; all: TakeShots[]; 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
-        const r = await fetch(`/api/films/${encodeURIComponent(film)}/shots`, { cache: 'no-store' });
-        if (!r.ok) return;
-        const text = await r.text();
+        // one read for the page's parts that ask it a moment apart (sharedGet.ts keptGet)
+        const g = await keptGet(`/api/films/${encodeURIComponent(film)}/shots`);
+        if (!g.ok) return;
+        const text = g.text;
         if (!live) return;
         const j = JSON.parse(text) as { takes?: TakeShots[]; waiting?: number };
         // the same answer draws nothing (the page is idle between looks)
@@ -295,6 +298,14 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   const seekRef = useRef({ cols, weights, onSeek, onSeekEdge });
   useEffect(() => { seekRef.current = { cols, weights, onSeek, onSeekEdge }; });
   const drag = useRef<{ id: number; shift: number; x0: number; moved: boolean; line: boolean } | null>(null);
+  // the window losing focus mid-drag (or the page hidden) ends it where it was: a drag is never left following the pointer
+  useEffect(() => {
+    const drop = () => { drag.current = null; };
+    const hidden = () => { if (document.visibilityState === 'hidden') drop(); };
+    window.addEventListener('blur', drop);
+    document.addEventListener('visibilitychange', hidden);
+    return () => { window.removeEventListener('blur', drop); document.removeEventListener('visibilitychange', hidden); };
+  }, []);
   /** The pointer's place in the grid: a shot and how far through it, or past an edge. */
   const placeAt = (clientX: number, shift: number): { n: number; p: number } | { edge: -1 | 1 } | undefined => {
     const el = box.current;
@@ -339,6 +350,8 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   const seekMove = (e: React.PointerEvent<HTMLElement>) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
+    // a pointerup that never came: the drag ends where it was last held (each move already put the playhead there)
+    if (e.buttons === 0) { drag.current = null; return; }
     if (!d.moved && Math.abs(e.clientX - d.x0) < 3) return;
     d.moved = true;
     seekTo(e.clientX);
@@ -410,7 +423,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
         {head && ((head.other && others > 0) || (!head.other && head.n >= 1 && head.n <= cols)) && (
           // the film's playhead across the takes: a handle at its top; dragged, it moves the playhead (ASKS 53)
           <span data-takes-head="" role={onSeek ? 'slider' : undefined} aria-label={onSeek ? 'The playhead: drag to move through the film' : undefined} aria-valuenow={onSeek ? Math.round(head.p * 100) : undefined}
-            onPointerDown={lineDown} onPointerMove={seekMove} onPointerUp={seekUp} onPointerCancel={() => { drag.current = null; }} onContextMenu={lineMenu}
+            onPointerDown={lineDown} onPointerMove={seekMove} onPointerUp={seekUp} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }} onContextMenu={lineMenu}
             className={cn('absolute bottom-0 top-[19px] z-[3] w-[11px] -translate-x-[4.75px] touch-none', onSeek ? 'cursor-ew-resize' : 'pointer-events-none')}
             style={{ left: head.other && others > 0 ? left(allCols, head.p) : left(head.n, head.p) }}>
             <span aria-hidden="true" className="pointer-events-none absolute bottom-0 left-[4.75px] top-[7px] w-[1.5px] rounded-full bg-ink shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" />
@@ -418,7 +431,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
           </span>
         )}
         <div data-shot-names="" className={cn('grid items-end gap-1', onSeek && 'cursor-ew-resize select-none')} style={grid}
-          onPointerDown={namesDown} onPointerMove={seekMove} onPointerUp={seekUp} onPointerCancel={() => { drag.current = null; }}
+          onPointerDown={namesDown} onPointerMove={seekMove} onPointerUp={seekUp} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}
           title={onSeek ? 'Click or drag to move the playhead' : undefined}>
           <span />
           {Array.from({ length: cols }, (_, i) => (
@@ -461,12 +474,13 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
               )}
               {t.state === 'waiting' && <span className="text-[11px] font-normal text-sub">being cut…</span>}
               {t.state === 'failed' && <span className="text-[11px] font-normal text-warn">could not be read</span>}
+              {t.state === 'ready' && t.count && <span data-shot-count={`${t.count.found}/${t.count.planned}`} className="line-in text-[11px] font-normal leading-tight text-warn" title={countTitle(t.count)}>{countWords(t.count)}</span>}
             </span>
           );
           // a variation Alma has started and that has no video yet: being made, or it could not be made
           if (t.state === 'making') {
             return (
-              <div key={t.src} data-take-row={t.src} data-making={v?.failed ? undefined : ''} data-failed-variation={v?.failed ? '' : undefined} className="line-in grid items-stretch gap-1" style={grid}>
+              <div key={t.src} data-take-row={t.src} data-making={v?.failed ? undefined : ''} data-failed-variation={v?.failed ? '' : undefined} className="line-in grid scroll-mb-[72px] items-stretch gap-1" style={grid}>
                 {nameCell}
                 {v?.failed ? (
                   <span className="col-span-full col-start-2 flex h-7 min-w-0 items-center self-center rounded-[7px] border border-dashed border-edge-strong px-3 text-[12px] text-sub" title={v.failed}>
@@ -487,7 +501,8 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
           }
           return (
             <div key={t.src} className="flex flex-col gap-1">
-            <div data-take-row={t.src} className={cn('grid items-stretch gap-1 rounded-[9px] transition-colors duration-500', flash === t.src && 'bg-[#1c1c20]')} style={grid}>
+            {/* scrolled to (a new take stepped to, a variation's source), a row stops above the floating box at the window's foot */}
+            <div data-take-row={t.src} className={cn('grid scroll-mb-[72px] items-stretch gap-1 rounded-[9px] transition-colors duration-500', flash === t.src && 'bg-[#1c1c20]')} style={grid}>
               {nameCell}
               {[...cellsOf(shots.filter((s) => !isOther(t, s)), cols), ...(others ? [shots.filter((s) => isOther(t, s))] : [])].map((cell, i) => {
                 // a cell's key carries where the take's shots are: moved to other columns, they are drawn anew and fade in

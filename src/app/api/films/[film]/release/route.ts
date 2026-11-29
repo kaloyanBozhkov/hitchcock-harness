@@ -42,12 +42,15 @@ const mockFile = (slug: string): ReleaseFile | undefined => (mockReleases.has(sl
 /** The masters a sample film offers: the board's three, or the masters the sample renders made (the Edit page). */
 function mockMasters(slug: string): MasterOption[] {
   if (RELEASE_SAMPLES[slug] && slug !== 'sample-release-kit') return SAMPLE_MASTERS;
-  return mockRenderFiles(slug).filter((f) => f.kind === 'master' && !f.earlier && /\.mp4$/.test(f.path) && !/\.picture\./.test(f.path)).map((f) => {
+  const files = mockRenderFiles(slug);
+  // a master's copy without subtitles (the sharing set) is not on offer itself: it is that master's `clean`
+  return files.filter((f) => f.kind === 'master' && !f.earlier && !f.main && /\.mp4$/.test(f.path) && !/\.picture\./.test(f.path)).map((f) => {
     // a "More renders" file says what it is, as the real list does (final.ts listMasters): "· smaller file (60 MB, from 101 MB)"
-    const extra = f.tag ? fileWords(f, 1080, 1920).extra : undefined;
-    return {
+    const extra = fileWords(f, 1080, 1920).extra;
+    const clean = !f.tag ? files.find((x) => x.main === f.path)?.path : undefined;
+    return { ...(clean ? { clean } : {}), ...(f.loudness ? { lufs: f.loudness.target, truePeak: f.loudness.ceiling } : {}),
       path: f.path, version: f.version, title: `Master of ${f.version}${extra ? ` · ${extra}` : ''}`, at: f.at, bytes: f.bytes, ...(f.small ? { fromBytes: f.small.fromBytes } : {}), seconds: f.seconds, current: true, still: f.path,
-      rows: masterRows({ picture: f.picture, lines: 8, subtitlesLeft: false, sound: ['Dialogue', 'Music'], soundLeft: [], seconds: f.seconds, width: 1080, height: 1920, bytes: f.bytes, ...(f.small ? { fromBytes: f.small.fromBytes } : {}) }, { seconds: f.seconds, lines: 8 }),
+      rows: masterRows({ picture: f.picture, lines: 8, subtitlesLeft: false, sound: ['Dialogue', 'Music'], soundLeft: [], lufs: f.options?.loudness?.lufs ?? f.loudness?.target, seconds: f.seconds, width: 1080, height: 1920, bytes: f.bytes, ...(f.small ? { fromBytes: f.small.fromBytes } : {}) }, { seconds: f.seconds, lines: 8 }),
     };
   });
 }

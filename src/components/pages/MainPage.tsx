@@ -6,6 +6,8 @@
 // or Views opens deeper with ?at=<id>. The change between them fades in; the flow above never moves.
 // A step that is its own page (Story, Scenes, Finish, Sound, Release; lib/flow.ts PAGE_STEPS) opens that page at once,
 // with nothing in between; an old ?open= address of one goes on to the page.
+// ?open=cast is the Cast tab, in place of the Characters page; &group= scrolls it
+// to the group pressed on the board.
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePage } from '@/components/data/ui';
@@ -32,6 +34,9 @@ import { WhatsNextReader, type WhatsNext } from '@/components/flow/useWhatsNext'
 import { waitWords } from '@/components/edit/left';
 import { waitItemsOf } from '@/components/flow/waitList';
 import { castBoxLines, castLine, type CastPart } from '@/components/characters/Cards';
+import { castByKind, KINDS, type CastByKind, type CastKind } from '@/components/lib/castKinds';
+import { CastTab, castTabLine } from '@/components/cast/CastTab';
+import { repoPath } from '@/components/lib/format';
 import { useFilmPage, filmMeta, filmMetaText } from './common';
 import { StepIntro } from '@/components/intro/StepIntro';
 
@@ -51,7 +56,7 @@ function stagePinned(stage: Stage | undefined, flow: Flow): string {
 }
 
 /** The line beside the chips: what the open step shows, in a few words. */
-function stepLine(s: FilmState, flow: Flow, k: FlowKey, wn: WhatsNext): string {
+function stepLine(s: FilmState, flow: Flow, k: FlowKey, wn: WhatsNext, cast?: CastByKind): string {
   if (k === 'gate') return 'Press a step on the flow to see its content here.';
   if (k === 'loc') return placesLine(s);
   if (k === 'views') return viewsLine(s);
@@ -59,7 +64,7 @@ function stepLine(s: FilmState, flow: Flow, k: FlowKey, wn: WhatsNext): string {
   // while pick-ups or retakes are being made it says what they are and where each stands instead
   if (k === 'edit') { const n = waitItemsOf(flow).length; return (flow.work ? [flow.work.line, n && !flow.work.go.length ? waitWords(n) : ''] : ["What's next", n ? waitWords(n) : '', wn.view?.count]).filter(Boolean).join(' · '); }
   if (k === 'release' && wn.posted) return [flow.nodes.release.status, `${wn.posted.n} of ${wn.posted.of} posted`].filter(Boolean).join(' · ');
-  if (k === 'faces' || k === 'clothing' || k === 'sheet' || k === 'voices' || k === 'elements') return castLine(s, k as CastPart);
+  if (k === 'faces' || k === 'clothing' || k === 'sheet' || k === 'voices' || k === 'elements') return cast ? castLine(cast, k as CastPart) : flow.nodes[k].status;
   return flow.nodes[k].status;
 }
 
@@ -72,7 +77,11 @@ export function MainPage() {
   const asked = params.get('open') as FlowKey | null;
   const toPage = asked && PAGE_STEPS.includes(asked) ? stepHref(base, asked) : undefined;
   useEffect(() => { if (toPage) router.replace(toPage); }, [toPage, router]);
-  const open: FlowKey = asked && ORDER.includes(asked) && !toPage ? asked : flow ? defaultOpen(flow) : 'gate';
+  const castOpen = params.get('open') === 'cast';
+  const group = params.get('group') as CastKind | null;
+  const castOn: CastKind | undefined = group && KINDS.includes(group) ? group : undefined;
+  const cast = useMemo(() => (state && flow ? castByKind(state, flow) : undefined), [state, flow]);
+  const open: FlowKey = asked && ORDER.includes(asked) && !toPage ? asked : castOpen ? 'gate' : flow ? defaultOpen(flow) : 'gate';
   const at = (open === 'loc' || open === 'views') ? params.get('at') ?? undefined : undefined;
 
   const firstReady = flow?.gate.find((i) => i.state === 'ready' && i.prediction);
@@ -95,11 +104,16 @@ export function MainPage() {
   const newTakes = shots.loaded && decidedReady && filmCut.read ? countWords(shots.takes, looked, decided, inCut) : '';
   const lines = useMemo(() => {
     if (!state || !flow) return undefined;
-    const l = boardLines(state, flow, wn, shots.loaded ? shots.takes : undefined);
+    const l = boardLines(state, flow, wn, shots.loaded ? shots.takes : undefined, cast);
     return newTakes ? { ...l, takes: { words: newTakes, href: `${base}/takes` } } : l;
-  }, [state, flow, wn, shots.loaded, shots.takes, newTakes, base]);
-  if (!state || !flow || toPage) return <Loading error={error} />;
+  }, [state, flow, wn, shots.loaded, shots.takes, newTakes, base, cast]);
+  if (!state || !flow || !cast || toPage) return <Loading error={error} />;
 
+  const onCast = (k?: CastKind) => {
+    ui.addChip({ id: 'node', label: k ? `Cast · ${k === 'speaking' ? 'Speaking' : k === 'silent' ? 'Non-speaking' : 'Objects'}` : 'Cast' });
+    router.replace(`${pathname}?open=cast${k ? `&group=${k}` : ''}`, { scroll: false });
+  };
+  const toRepo = (rel?: string) => (rel ? repoPath(state.film.folder, state.film.repo, rel) : undefined);
   const onOpen = (k: FlowKey) => {
     ui.addChip({ id: 'node', label: flow.nodes[k].chip });
     // a step that is its own page opens it, as a link does (Back returns to the flow)
@@ -125,18 +139,21 @@ export function MainPage() {
       ) : (
         <Header crumbs={[{ label: 'Films' }, { label: state.film.title }]} meta={filmMeta(state)} phoneSub={filmMetaText(state).split(' · ').slice(2).join(' · ')} />
       )}
-      {!place && <div className="duration-200 animate-in fade-in-0"><FlowBoard flow={flow} open={open} onOpen={onOpen} lines={lines} /></div>}
+      {!place && <div className="duration-200 animate-in fade-in-0"><FlowBoard flow={flow} open={castOpen ? 'cast' : open} onOpen={onOpen} lines={lines} cast={{ data: cast, on: castOpen ? castOn : undefined, toRepo, onCast }} /></div>}
       <PageBody>
-        <StepBar waiting={flow.waiting} step={open === 'gate' ? undefined : n.name} line={place ? undefined : stepLine(state, flow, open, wn)} deep={!!place}
-          right={place || open === 'gate' ? undefined : <NodeRight s={state} n={n} base={base} />}
+        <StepBar waiting={flow.waiting} step={castOpen ? 'Cast' : open === 'gate' ? undefined : n.name} line={place ? undefined : castOpen ? `${castTabLine(cast)} · a box on the board scrolls here to its group` : stepLine(state, flow, open, wn, cast)} deep={!!place}
+          right={place || open === 'gate' || castOpen ? undefined : <NodeRight s={state} n={n} base={base} />}
           back={place ? `Back to ${n.name}` : undefined} backPhoneOnly onBack={() => goBack(router, `${pathname}?open=${open}`)} onWaiting={() => onOpen('gate')} />
+        {castOpen && <StepIntro key="cast" step="cast" className="duration-200 animate-in fade-in-0 motion-reduce:animate-none" />}
         {open !== 'gate' && <StepIntro key={open} step={open} className="duration-200 animate-in fade-in-0 motion-reduce:animate-none" />}
         {/* a new step or place fades in; the flow above stays where it is */}
-        <div key={`${open}:${place?.id ?? ''}`} data-step-view={open} aria-label={open === 'gate' ? 'Your picks' : n.name} role="region"
+        <div key={`${castOpen ? 'cast' : open}:${place?.id ?? ''}`} data-step-view={castOpen ? 'cast' : open} aria-label={castOpen ? 'Cast' : open === 'gate' ? 'Your picks' : n.name} role="region"
           className="flex flex-col gap-5 duration-200 ease-out animate-in fade-in-0 motion-reduce:animate-none">
-          {open === 'gate'
+          {castOpen
+            ? <CastTab s={state} cast={cast} base={base} toRepo={toRepo} focus={castOn} onChip={(id, label) => chip(id, label)} />
+            : open === 'gate'
             ? <GatePage s={state} flow={flow} base={base} onChip={chip} onPrefill={prefill} />
-            : <NodePage s={state} n={n} base={base} onChip={chip} at={place?.id} onAt={onAt} />}
+            : <NodePage s={state} n={n} base={base} onChip={chip} at={place?.id} onAt={onAt} cast={cast} />}
         </div>
         <ReadingNotes notes={state.warnings} />
       </PageBody>
@@ -146,7 +163,7 @@ export function MainPage() {
 
 /** The board's own words where the drawn board says more than a node's short line: the people boxes from the same
  *  Characters cards, Edit's two lines and Release's posts from What's next. */
-function boardLines(s: FilmState, flow: Flow, wn: WhatsNext, takes?: TakeShots[]): BoardLines {
+function boardLines(s: FilmState, flow: Flow, wn: WhatsNext, takes?: TakeShots[], cast?: CastByKind): BoardLines {
   const N = flow.nodes;
   // Shots: "10 scenes planned · 103 made", every shot of every take of the film's scenes (the Shots page's count)
   const ids = new Set(s.scenes.map((x) => x.id));
@@ -167,5 +184,5 @@ function boardLines(s: FilmState, flow: Flow, wn: WhatsNext, takes?: TakeShots[]
   const release: BoardLines['release'] = p
     ? { line: `${p.n} of ${p.of} posted`, g: p.n >= p.of ? 'done' : wn.view?.current === 'posted' ? 'now' : 'todo' }
     : { line: N.release.short || 'not yet', g: delivered ? 'done' : 'todo' };
-  return { box: { ...castBoxLines(s, flow), ...(shotsBox ? { shots: shotsBox } : {}) }, edit: editW, next: work ? work.detail : wn.next, nextG: work ? (work.go.length ? 'now' : 'run') : undefined, release };
+  return { box: { ...(cast ? castBoxLines(cast, flow) : {}), ...(shotsBox ? { shots: shotsBox } : {}) }, edit: editW, next: work ? work.detail : wn.next, nextG: work ? (work.go.length ? 'now' : 'run') : undefined, release };
 }
