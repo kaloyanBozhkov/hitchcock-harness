@@ -116,6 +116,9 @@ export interface SceneRef {
   /** The painted view of the location behind each shot that names one, from the scene's newest prompt with a
    *  media list (shotViews.ts). A shot that names no view is not in the list. */
   shotViews?: ShotView[];
+  /** The cast, look and prop IDs the scene file names (C01, C01b, C06a, P02), in the order they first appear: who and
+   *  what is in the scene, as the Cast tab shows it (lib/castKinds.ts). Undefined while the scene has no scene file. */
+  names?: string[];
 }
 /** The painted view behind one shot: the shot's number in its scene, the view's [TAG] in the prompt, its file relative
  *  to the film folder (locations/L02-shore/L02-shore-back-v2.png), and the prompt version it was read from. */

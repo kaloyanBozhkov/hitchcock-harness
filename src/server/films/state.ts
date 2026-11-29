@@ -1,6 +1,7 @@
 // FilmState: everything a film's pages render, assembled from its files only.
 // The contract's fields are filled where the files say so; what the contract has no field for rides
 // in `extra` (film level) and `more` (on characters, locations, scenes, takes, spend lines).
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { Cost, FilmState, Round, SoundSummary } from '../types';
 import { harnessConfig } from '../config';
@@ -257,12 +258,22 @@ function markPick(rounds: Round[] | undefined, id: string | undefined): void {
 }
 
 // Survive Next.js dev reloads: one cache per process, shared with the watcher.
-interface Cached { promise: Promise<FilmStateX>; at: number }
+interface Cached { promise: Promise<FilmStateX>; at: number; seq: number; used: number; settled: boolean }
+/** The last state's content (a hash without its stamp) and the stamp it carried, per film: a state built again with
+ *  the same content and no change seen in between keeps the stamp, so it is the same frame and is not pushed again. */
+interface Stamp { hash: string; stamp: string; gen: number }
 type BuiltListener = (slug: string, state: FilmStateX) => void;
-const g = globalThis as unknown as { __filmStateCache?: Map<string, Cached>; __filmStateWatched?: Set<string>; __filmStateBuilt?: Set<BuiltListener> };
+const g = globalThis as unknown as {
+  __filmStateCache?: Map<string, Cached>; __filmStateWatchedSince?: Map<string, number>; __filmStateBuilt?: Set<BuiltListener>;
+  __filmStateStamps?: Map<string, Stamp>; __filmStateGens?: Map<string, number>; __filmStateSeq?: { n: number };
+};
 const cache = (g.__filmStateCache ??= new Map());
-const watched = (g.__filmStateWatched ??= new Set());
+const watchedSince = (g.__filmStateWatchedSince ??= new Map());
 const built = (g.__filmStateBuilt ??= new Set());
+const stamps = (g.__filmStateStamps ??= new Map());
+const gens = (g.__filmStateGens ??= new Map());
+/** Orders builds and watch starts exactly (two in the same millisecond included). */
+const seq = (g.__filmStateSeq ??= { n: 0 });
 
 /** Told each film state built afresh, whoever asked for it (a page, the folder watcher, the notify hub): the hub counts
  *  the film's "Waiting for you" from it at no extra cost (src/server/claude/notify.ts). */
@@ -271,41 +282,100 @@ export function onFilmStateBuilt(fn: BuiltListener): () => void {
   return () => { built.delete(fn); };
 }
 
-/** How long a state is trusted with no watcher on the film's folder (no page open on it). */
+/** How long a state is trusted with no watcher on the film's folder. */
 const UNWATCHED_MS = 5_000;
-/** The ceiling while a watcher runs: a change the watcher missed (the drive remounted, a file deeper than it looks) still shows. */
-const WATCHED_MS = 60_000;
+/** The ceiling while a watcher runs (it tells of every change, invalidateFilmState): a change it missed (the drive
+ *  remounted, a file deeper than it looks) still shows after this. */
+const WATCHED_MS = 10 * 60_000;
+/** At most this many film states are kept (2 to 10 MB each); the oldest used goes first. Unwatched ones older than
+ *  UNWATCHED_MS are dropped at once: they would be built again anyway. */
+export const MAX_STATES = 6;
 
-/** The watcher says when it starts and stops looking at a film's folder; only a watched state is trusted for long. */
+/** The watcher says when it starts and stops looking at a film's folder. A state built after the watch began is
+ *  trusted while it runs: every change after that comes as an invalidation. One built before is not (a change in
+ *  between was seen by no one): it is dropped. */
 export function markWatched(slug: string, on: boolean): void {
-  if (on) watched.add(slug);
-  else watched.delete(slug);
+  if (!on) { watchedSince.delete(slug); return; }
+  const since = ++seq.n;
+  watchedSince.set(slug, since);
+  const hit = cache.get(slug);
+  if (hit && hit.seq < since) cache.delete(slug);
 }
 
-/** The film's state. While a page is open the watcher keeps it fresh; with no page open it is rebuilt when older
- *  than a few seconds, so a film Alma finished overnight never reads as it stood when the last page closed. */
-export async function getFilmState(slug: string): Promise<FilmStateX | undefined> {
+/** True when the film has a state kept that is trusted now. */
+function trusted(slug: string, hit: Cached, now: number): boolean {
+  const since = watchedSince.get(slug);
+  if (since !== undefined && hit.seq > since && now - hit.at < WATCHED_MS) return true;
+  return now - hit.at < UNWATCHED_MS;
+}
+
+export interface StateDeps { find: (slug: string) => Promise<FilmRefX | undefined>; build: (film: FilmRefX) => Promise<FilmStateX> }
+const realDeps: StateDeps = { find: findFilm, build: buildFilmState };
+
+/** The film's state. While a watcher runs on its folder (a page open, or left in the last ten minutes) it is kept until
+ *  something changes; with none it is rebuilt when older than a few seconds, so a film Alma finished overnight never
+ *  reads as it stood when the last page closed. `deps`: for tests. */
+export async function getFilmState(slug: string, deps: StateDeps = realDeps): Promise<FilmStateX | undefined> {
+  const now = Date.now();
   const hit = cache.get(slug);
-  if (hit && Date.now() - hit.at < (watched.has(slug) ? WATCHED_MS : UNWATCHED_MS)) return hit.promise;
+  if (hit && trusted(slug, hit, now)) { hit.used = now; return hit.promise; }
   // the registry (status, stage, the delivery folders) refreshes itself once a minute
-  const film = await findFilm(slug);
+  const film = await deps.find(slug);
   if (!film) return undefined;
-  const entry: Cached = { promise: buildFilmState(film), at: Date.now() };
+  const gen = gens.get(slug) ?? 0;
+  const entry: Cached = { promise: deps.build(film).then((s) => stampState(slug, s, gen)), at: Date.now(), seq: ++seq.n, used: Date.now(), settled: false };
   cache.set(slug, entry);
+  trimCache(entry);
   entry.promise.then((state) => {
+    entry.settled = true;
     for (const fn of built) {
       try { fn(slug, state); } catch { /* a listener's own trouble */ }
     }
   }, () => {
+    entry.settled = true;
     if (cache.get(slug) === entry) cache.delete(slug);
   });
   return entry.promise;
 }
 
-export function invalidateFilmState(slug?: string): void {
-  if (slug) cache.delete(slug);
-  else cache.clear();
+/** A state whose content is what the last one had, with no change told in between (`gen`), carries the last one's
+ *  stamp (`updatedAt`): the pages see the same frame and fetch nothing again. A change told (a watch event, a poke)
+ *  always gives a new stamp, even with the same content: pages fetch side files on a new stamp (the cut, the shot list). */
+function stampState(slug: string, s: FilmStateX, gen: number): FilmStateX {
+  const { updatedAt, ...rest } = s;
+  const hash = createHash('sha1').update(JSON.stringify(rest)).digest('hex');
+  const prev = stamps.get(slug);
+  if (prev && prev.hash === hash && prev.gen === gen && (gens.get(slug) ?? 0) === gen) s.updatedAt = prev.stamp;
+  else stamps.set(slug, { hash, stamp: updatedAt, gen });
+  return s;
 }
+
+/** Drops unwatched states that are no longer trusted, then the least recently used beyond MAX_STATES (never `keep`). */
+function trimCache(keep: Cached): void {
+  const now = Date.now();
+  for (const [slug, c] of cache) if (c !== keep && c.settled && !watchedSince.has(slug) && now - c.at >= UNWATCHED_MS) cache.delete(slug);
+  while (cache.size > MAX_STATES) {
+    let old: string | undefined;
+    let oldUsed = Infinity;
+    for (const [slug, c] of cache) if (c !== keep && c.settled && c.used < oldUsed) { old = slug; oldUsed = c.used; }
+    if (!old) break;
+    cache.delete(old);
+  }
+}
+
+/** Something in the film changed (or may have): its kept state goes, and the next one gets a new stamp. */
+export function invalidateFilmState(slug?: string): void {
+  if (slug) {
+    cache.delete(slug);
+    gens.set(slug, (gens.get(slug) ?? 0) + 1);
+  } else {
+    cache.clear();
+    for (const k of new Set([...gens.keys(), ...stamps.keys()])) gens.set(k, (gens.get(k) ?? 0) + 1);
+  }
+}
+
+/** For tests: how many states are kept, and whether one is. */
+export const filmStateCache = { size: (): number => cache.size, has: (slug: string): boolean => cache.has(slug) };
 
 /** The Sound node's counts with the user's yes on a master beside them (either may be missing). */
 function withMasterYes(counts: SoundSummary | undefined, yes: SoundSummary['masterYes']): SoundSummary | undefined {

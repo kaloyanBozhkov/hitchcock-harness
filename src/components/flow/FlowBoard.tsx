@@ -7,9 +7,15 @@
 // that shows its step under the board and puts its chip in "Alma sees". A box with a live sub-agent shimmers and
 // names the agent in its line. On the phone the flow folds behind a one-line summary and the rows stack; a press on a
 // step folds it again (sliding up) as the step opens, so it never has to be closed by hand.
+// The people row is Cast: three boxes (Speaking, Non-speaking,
+// Objects) and, always shown under them, the stages line (Faces to Props), each stage opening its step as before
+// (cast/CastBoard.tsx); the props left the Locations box for Objects. The board is four boxes wide.
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { PEOPLE, PLACES, type Flow, type FlowNode, type NodeState } from '@/components/lib/flow';
+import type { CastByKind, CastKind } from '@/components/lib/castKinds';
+import { CastRow } from '@/components/cast/CastBoard';
+import type { ToRepo } from '@/components/cast/parts';
 import type { FlowKey } from '@/components/lib/derive';
 import { IconCheck, IconChevronRight } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
@@ -108,12 +114,17 @@ function RowLabel({ children }: { children: React.ReactNode }) {
   return <span className="self-center text-[11px] uppercase tracking-[0.08em] text-mute max-[760px]:col-span-2 max-[760px]:self-start max-[760px]:pt-1">{children}</span>;
 }
 
-export function FlowBoard({ flow, open, onOpen: openStep, lines = {} }: { flow: Flow; open: FlowKey; onOpen: (k: FlowKey) => void; lines?: BoardLines }) {
+/** The Cast row's data and its press: the cast by kind (lib/castKinds.ts), the group the Cast tab shows, a picture's
+ *  path for the media route. */
+export interface BoardCast { data: CastByKind; on?: CastKind; toRepo: ToRepo; onCast: (k?: CastKind) => void }
+
+export function FlowBoard({ flow, open, onOpen: openStep, lines = {}, cast }: { flow: Flow; open: FlowKey | 'cast'; onOpen: (k: FlowKey) => void; lines?: BoardLines; cast?: BoardCast }) {
   const N = flow.nodes;
   const [tick, setTick] = useState(0);
   const [expanded, setExpanded] = useState(false);
   // on the phone a press folds the flow and opens the step in the same tap (on the desktop the board stays as it is)
   const onOpen = (k: FlowKey) => { setExpanded(false); openStep(k); };
+  const onCast = (k?: CastKind) => { setExpanded(false); cast?.onCast(k); };
   const live = Object.values(N).some((n) => n.aims.some((a) => a.task.state === 'running'));
   useEffect(() => {
     if (!live) return;
@@ -174,15 +185,23 @@ export function FlowBoard({ flow, open, onOpen: openStep, lines = {} }: { flow: 
             {KEY.map(([g, w]) => <span key={g} className="inline-flex items-center gap-[5px] whitespace-nowrap"><StepGlyph g={g} />{w}</span>)}
           </span>
         </div>
-        <div className="grid grid-cols-[52px_repeat(5,minmax(0,1fr))] items-stretch gap-x-2 gap-y-1.5 max-[760px]:grid-cols-2">
+        <div className="grid grid-cols-[52px_repeat(4,minmax(0,1fr))] items-stretch gap-x-2 gap-y-1.5 max-[760px]:grid-cols-2">
           <RowLabel>Places</RowLabel>
           {PLACES.map(box)}
-          <span aria-hidden="true" className="max-[760px]:hidden" />
-          <RowLabel>People</RowLabel>
-          {PEOPLE.map(box)}
+          {cast ? (
+            <>
+              <RowLabel>Cast</RowLabel>
+              <CastRow cast={cast.data} open={open} castOn={cast.on} toRepo={cast.toRepo} onOpen={onOpen} onCast={onCast} locked={story.state === 'locked'} />
+            </>
+          ) : (
+            <>
+              <RowLabel>People</RowLabel>
+              <div className="col-span-4 grid grid-cols-5 gap-2 max-[760px]:col-span-2 max-[760px]:grid-cols-2">{PEOPLE.map(box)}</div>
+            </>
+          )}
           <RowLabel>Then</RowLabel>
           <Box n={N.gate} on={open === 'gate'} tick={tick} onOpen={onOpen} name="Your picks" short={gateLine} g={gateG} gate />
-          <Box n={editNode} on={open === 'edit' || open === 'scenes' || open === 'finish' || open === 'sound'} tick={tick} onOpen={onOpen} short={edit.line} g={edit.g} second={lines.next} secondG={lines.nextG} className="col-span-2 max-[760px]:col-span-1" />
+          <Box n={editNode} on={open === 'edit' || open === 'scenes' || open === 'finish' || open === 'sound'} tick={tick} onOpen={onOpen} short={edit.line} g={edit.g} second={lines.next} secondG={lines.nextG} />
           <Box n={N.release} on={open === 'release'} tick={tick} onOpen={onOpen} short={release.line} g={release.g} className="max-[760px]:col-span-2" />
           {lines.takes && <TakesBox words={lines.takes.words} href={lines.takes.href} />}
         </div>

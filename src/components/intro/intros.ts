@@ -6,7 +6,7 @@
 
 export const INTRO_KEYS = [
   'idea', 'story', 'loc', 'views', 'shots', 'shotlist', 'shotdetails', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'gate', 'elements',
-  'character', 'go', 'scenes', 'scene', 'newtakes', 'edit', 'finish', 'sound', 'release', 'platform', 'debrief', 'library',
+  'cast', 'character', 'object', 'go', 'scenes', 'scene', 'newtakes', 'edit', 'finish', 'sound', 'release', 'platform', 'debrief', 'library',
 ] as const;
 
 export type IntroKey = (typeof INTRO_KEYS)[number];
@@ -78,9 +78,18 @@ export const INTROS: Record<IntroKey, Intro> = {
     name: 'video elements',
     text: 'Each speaking character gets a five-second clip: face, clothes and voice, saying one line. Every scene gets it as a reference, which keeps them the same from first scene to last. It’s real video, so each has a price and waits for your go-ahead.',
   },
+  cast: {
+    name: 'the cast',
+    text: 'Everyone and everything in your film, in one place: the people who speak, the ones who don’t, and the objects. Each row shows how far that one has come, from face to video element, and whatever waits for your pick glows amber. Open a row to meet them up close.',
+    phone: 'Everyone and everything in your film: the people who speak, the ones who don’t, and the objects. Amber means it waits for your pick.',
+  },
   character: {
     name: 'this character',
     text: 'One character, one page. The face, the outfit, the character sheet (their reference photos), the voice and the short clip that carries them into the scenes. Each is built on the pick before it, so a new face means the rest is made again.',
+  },
+  object: {
+    name: 'this object',
+    text: 'One prop, one page: its picture, the scenes it turns up in, and inside and outside side by side if it has both. Props just need a yes. If one looks off, tell me how (“older wood”, “half the size”) and I’ll make it again.',
   },
   go: {
     name: 'the go',

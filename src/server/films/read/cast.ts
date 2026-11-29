@@ -224,6 +224,19 @@ async function presentFiles(ctx: FilmCtx, vf: VoiceFiles): Promise<Set<string>> 
   return out;
 }
 
+/** The script's ID table says this character has no lines: its own row, or, in a row that lists several characters, its
+ *  own entry (from its ID to the next " · " or the next ID). */
+export function idRowSilent(md: string, cid: string): boolean {
+  const esc = cid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const said = /\b(no lines|silent)\b/i;
+  for (const row of md.split('\n').filter((l) => /^\|/.test(l) && new RegExp(`\\b${esc}\\b`).test(l))) {
+    const others = new Set((row.match(/\bC\d+[a-z]?\b/g) ?? []).filter((x) => x !== cid));
+    if (!others.size) { if (said.test(row)) return true; continue; }
+    for (const m of row.matchAll(new RegExp(`\\b${esc}\\b([^|·]*?)(?=\\bC\\d+[a-z]?\\b|[|·]|$)`, 'g'))) if (said.test(m[1])) return true;
+  }
+  return false;
+}
+
 /** The keys a character's element can be filed under: its own ID, then its looks' (C04a, C04b: one character in two
  *  looks keeps an element per look, ASKS 46), the first look first. Folders and elements.json use the same keys. */
 export function elementKeys(cid: string, keys: string[]): string[] {
@@ -327,7 +340,10 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
     // "silent" (a sample film's ID row says "silent": its assistant counted as speaking), or the
     // script's cast note calls them silent
     const cidRe = cid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const noLines = new RegExp(`^\\|[^\\n]*\\b${cidRe}\\b[^\\n]*\\b(no lines|silent)\\b`, 'im').test(script?.markdown ?? '')
+    // a row that lists several characters ("| character | C01, C02… | C01 Maren · … · C04 the lamp boy (no lines)
+    // · …", Maren's script) says it of the one it follows, not of every ID in the row: there only that entry counts
+    // (for one, Maren, Tobias and the Harbourmaster read as silent, so their voices were never counted)
+    const noLines = idRowSilent(script?.markdown ?? '', cid)
       || new RegExp(`^\\s*[-*]\\s*\\*\\*${cidRe}\\b[^\\n]*\\b(no lines|silent)\\b`, 'im').test(briefMd)
       || /\b(silent|no lines)\b/i.test(script?.roles.get(cid) ?? '');
     const noRounds = !byKind.face.length && !byKind.wardrobe.length && !byKind.sheet.length;

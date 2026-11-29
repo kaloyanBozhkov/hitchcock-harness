@@ -8,7 +8,7 @@
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { elementKeys, readCharacters } from '../src/server/films/read/cast';
+import { elementKeys, idRowSilent, readCharacters } from '../src/server/films/read/cast';
 import { Warnings, type FilmCtx } from '../src/server/films/util';
 import { castLines, facePath } from '../src/components/characters/Cards';
 import { blockOrder } from '../src/components/characters/CharacterView';
@@ -17,6 +17,8 @@ import { flowOf } from '../src/components/lib/flow';
 import { waitItemsOf } from '../src/components/flow/waitList';
 import type { TastePickX } from '../src/server/films/read/taste';
 import type { CharacterRef, FilmState } from '../src/server/types';
+import { castByKind, castKey, groupLine, memberOf, scenesWords } from '../src/components/lib/castKinds';
+import { castKindState } from '../src/fixtures/castkinds';
 
 let bad = 0, n = 0;
 const ok = (name: string, cond: boolean, got?: unknown): void => { n++; if (!cond) { bad++; console.error(`✗ ${name}${got === undefined ? '' : `: ${JSON.stringify(got)}`}`); } };
@@ -142,8 +144,65 @@ try {
   await rm(dir, { recursive: true, force: true });
 }
 await voiceFromTaste();
+byKind();
 console.log(`${n - bad} of ${n} checks passed`);
 if (bad) process.exit(1);
+}
+
+/** The cast by kind, on the sample states: one person per lettered look family, the
+ *  groups, the counts the board, the Cast tab and the person's page share, the stages equal to the step pages. */
+function byKind(): void {
+  const row = '| character | C01, C02… | C01 Maren · C02 Tobias · C04 the lamp boy (no lines) · C05 the fiddler (no lines) |';
+  ok('ID row of several: "no lines" is the lamp boy\'s, not Maren\'s', !idRowSilent(row, 'C01') && !idRowSilent(row, 'C02') && idRowSilent(row, 'C04') && idRowSilent(row, 'C05'));
+  ok('ID row of one: said anywhere in it', idRowSilent('| character | C03 | THE ASSISTANT, a young man; silent; reused |', 'C03') && !idRowSilent('| character | C05 | THE FIRST STUDENT, who asks |', 'C05'));
+  ok('key: a look', JSON.stringify(castKey({ id: 'C01b' })) === '{"base":"C01","look":"b"}');
+  ok('key: a group look', JSON.stringify(castKey({ id: 'C06a-C06a', extra: true })) === '{"base":"C06","look":"a"}');
+  ok('key: a group of one number', JSON.stringify(castKey({ id: 'C04-C04', extra: true })) === '{"base":"C04"}');
+  ok('key: two numbers stay one group', castKey({ id: 'C06-C07', extra: true }).base === 'C06-C07');
+  ok('scenes: four or more read as a span', scenesWords(['S1', 'S2', 'S3', 'S5']) === 'S1 to S5' && scenesWords(['S1', 'S3']) === 'S1, S3');
+
+  const start = castKindState('sample-cast-start')!;
+  const c0 = castByKind(start, flowOf(start, []));
+  ok('just started: nothing listed, the six stages at 0', !c0.listed && c0.stages.length === 6 && c0.stages.every((x) => x.done === 0), c0.stages);
+
+  const s = castKindState('sample-cast-looks')!;
+  const flow = flowOf(s, []);
+  const c = castByKind(s, flow);
+  const names = (k: 'speaking' | 'silent' | 'object') => c.groups[k].members.map((m) => m.id).join();
+  ok('looks: Maren is one person, not four', names('speaking') === 'C01,C02,C03', names('speaking'));
+  ok('looks: silent first, then the groups', names('silent') === 'C04,C06,C07-C07', names('silent'));
+  ok('objects: every prop once', names('object') === 'P01,P02,P03', names('object'));
+  const maren = memberOf(c, 'C01b')!;
+  ok('a look\'s ID finds its person', maren.id === 'C01');
+  ok('Maren: three looks in film order', maren.looks.map((l) => l.id).join() === 'C01a,C01b,C01c', maren.looks.map((l) => l.id));
+  ok('Maren: a look\'s scenes from the scene files', maren.looks[0].scenes.join() === 'S1,S2', maren.looks[0].scenes);
+  ok('Maren: the storm-coat sheet waits, in her look and on her row', maren.looks[2].state === 'waiting' && maren.state === 'now' && maren.waiting.length === 1, maren.waiting.map((w) => w.key));
+  ok('Maren: her count is face, voice, her element and 3 parts a look', maren.of === 12 && maren.done === 10, [maren.done, maren.of]);
+  ok('the wait is the same item as in Waiting for you', waitItemsOf(flow).some((w) => w.key === maren.waiting[0].key));
+  const ant = memberOf(c, 'C02')!;
+  ok('Tobias: a look named in the scenes with no folder is to make', ant.looks.some((l) => l.id === 'C02b' && l.toMake && l.scenes.join() === 'S3,S5,S7'), ant.looks);
+  const lib = memberOf(c, 'C03')!;
+  ok('Edda: from the library, done, its film named', lib.reused === true && lib.state === 'done' && lib.reusedFrom === 'The Tide Line');
+  const guests = memberOf(c, 'C06b-C06b')!;
+  ok('guests: one group with two looks, non-speaking', guests.id === 'C06' && guests.kind === 'silent' && guests.group === true && guests.looks.length === 2 && guests.name === 'Guests', guests);
+  ok('guests: a group look\'s scenes from "C06a"', guests.looks[0].scenes.join() === 'S1,S2', guests.looks[0].scenes);
+  const cls = memberOf(c, 'C07-C07')!;
+  ok('the class: no face, no voice, 0 of 3', cls.of === 3 && cls.done === 0 && cls.tiles[0].mark === 'none', [cls.done, cls.of]);
+  ok('board line names what is not started', groupLine(c.groups.silent) === '2 of 3 done · The class: not started', groupLine(c.groups.silent));
+  const cup = memberOf(c, 'P02')!;
+  ok('the plain cup: not used, not counted', cup.notUsed === true && c.groups.object.of === 2, [cup.notUsed, c.groups.object.of]);
+  const car = memberOf(c, 'P03')!;
+  ok('the rowing boat: its place is the location of the same name', car.place?.id === 'L02' && car.tiles.map((t) => t.key).join() === 'picture,inside', car.place);
+  ok('the rowing boat: its pictures not picked are the earlier ones', car.earlier?.length === 3, car.earlier);
+  const st = (k: string) => c.stages.find((x) => x.key === k)!;
+  ok('stages: Faces counts what the Faces step lists', st('faces').of === flow.nodes.faces.parts.length && st('faces').done === flow.nodes.faces.parts.filter((p) => p.state === 'done').length);
+  ok('stages: Sheets waits for you while a sheet waits', st('sheet').mark === 'now', st('sheet'));
+  ok('stages: Props counts the used props', st('props').of === 2 && st('props').done === 2, st('props'));
+
+  const done = castKindState('sample-cast-done')!;
+  const cd = castByKind(done, flowOf(done, []));
+  ok('all done: every stage done, a look not listed at Voices or Elements', cd.stages.every((x) => x.done === x.of), cd.stages.map((x) => `${x.key} ${x.done}/${x.of}`));
+  ok('all done: every counted member done', cd.all.filter((m) => !m.notUsed).every((m) => m.state === 'done'), cd.all.filter((m) => m.state !== 'done').map((m) => `${m.id} ${m.done}/${m.of}`));
 }
 
 void main();

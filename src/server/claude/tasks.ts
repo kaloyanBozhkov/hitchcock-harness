@@ -3,7 +3,7 @@
 // parent_tool_use_id = the Agent tool_use id; each becomes a step on its card and the newest one is the
 // card's live line ("higgsfield · generate_image_batch · 12 jobs", "higgsfield · jobs_wait · 14/15").
 // The CLI's task_progress events add the tool-call count. See docs/claude-p.md "Live task cards".
-import { open, readFile, stat } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { TaskCard } from '../types';
 import { homeForSession, subagentsDir } from './accounts';
@@ -321,8 +321,7 @@ export class TaskTracker {
       let ended = false;
       try {
         age = now - (await stat(file)).mtimeMs;
-        const raw = await readFile(file, 'utf8');
-        const last = obj(JSON.parse(raw.trimEnd().split('\n').pop() ?? '{}'));
+        const last = obj(JSON.parse((await lastLineOf(file)) || '{}'));
         ended = last.type === 'assistant' && obj(last.message).stop_reason === 'end_turn';
       } catch { continue; }
       if ((ended && age > 45 * 60_000) || age > 6 * 3_600_000) {
@@ -401,36 +400,156 @@ export class TaskTracker {
       const agentId = m.agentId ?? m.taskId;
       const c = this.cards.get(toolUseId);
       if (!agentId || !c) continue;
-      // The tracker now lives across reads (the history is kept, not rebuilt): a finished job's file is read once;
-      // a running job's is read again each time, from the start, since it is still growing.
+      // The tracker lives across reads (the history is kept, not rebuilt): a finished job's file is read once; a
+      // running job's again each time, only the part that grew since (subagentParse below)
       const running = c.state === 'running' || c.state === 'queued';
       if (this.filled.has(toolUseId)) {
         if (!running && this.filledDone.has(toolUseId)) continue;
-        // read again from the start: forget what the last read counted for this card
-        c.steps = [];
-        this.jobs.delete(toolUseId);
-        for (const [k, s] of this.steps) if (s.card === toolUseId) this.steps.delete(k);
       } else if (c.steps.length) continue;
-      let raw: string;
-      try { raw = await readFile(path.join(dir, `agent-${agentId}.jsonl`), 'utf8'); } catch { continue; }
+      const file = path.join(dir, `agent-${agentId}.jsonl`);
+      let size: number, mtimeMs: number;
+      try { ({ size, mtimeMs } = await stat(file)); } catch { continue; }
       this.filled.add(toolUseId);
       if (!running) this.filledDone.add(toolUseId);
       const live = { state: c.state, liveLine: c.liveLine };
-      for (const line of raw.split('\n')) {
-        if (!line.trim()) continue;
-        let e: Json;
-        try { e = obj(JSON.parse(line)); } catch { continue; }
-        const at = str(e.timestamp) ?? c.startedAt;
-        const content = arr(obj(e.message).content).map(obj);
-        if (e.type === 'assistant') {
-          for (const b of content) if (b.type === 'tool_use') this.step(toolUseId, str(b.id), str(b.name) ?? '?', b.input, at);
-        } else if (e.type === 'user') {
-          for (const b of content) if (b.type === 'tool_result') this.stepResult(str(b.tool_use_id) ?? '', b.content, b.is_error !== true, at);
-        }
+      const kept = subagentParsed.get(file);
+      if (kept) { subagentParsed.delete(file); subagentParsed.set(file, kept); }   // most recently used last
+      if (kept && kept.size === size && kept.mtimeMs === mtimeMs) {
+        this.restoreParse(toolUseId, kept);
+      } else {
+        let from = 0;
+        let tail: Buffer = Buffer.alloc(0);
+        if (kept && size > kept.offset) { this.restoreParse(toolUseId, kept); from = kept.offset; tail = kept.tail; }
+        else this.restoreParse(toolUseId, undefined);
+        let buf: Buffer;
+        try {
+          const fh = await open(file, 'r');
+          try {
+            buf = Buffer.alloc(size - from);
+            const { bytesRead } = await fh.read(buf, 0, buf.length, from);
+            buf = buf.subarray(0, bytesRead);
+          } finally { await fh.close(); }
+        } catch { continue; }
+        const all = tail.length ? Buffer.concat([tail, buf]) : buf;
+        const end = all.lastIndexOf(0x0a);
+        if (end >= 0) this.applySubagentLines(toolUseId, all.subarray(0, end), c.startedAt);
+        this.keepParse(file, toolUseId, { size, mtimeMs, offset: from + buf.length, tail: Buffer.from(end < 0 ? all : all.subarray(end + 1)) });
       }
       if (live.state !== 'running' && live.state !== 'queued') c.liveLine = live.liveLine === 'done' ? doneLine(c) : live.liveLine;
       if (!c.toolUses && c.steps.length) c.toolUses = c.steps.length;
     }
+  }
+
+  /** Whole lines of a sub-agent's file, as bytes. Nearly all of a file is tool results (images, file reads, 30 MB in
+   *  one file) that change nothing on the card, so the bytes are searched, not decoded: a tool call's line is parsed;
+   *  a result's line only when its step can change by it (a failure, or a wait on generation jobs); any other line not
+   *  at all. One pass per marker over the bytes. */
+  private applySubagentLines(card: string, buf: Buffer, startedAt: string): void {
+    const next = { use: -2, result: -2, id: -2, error: -2 };
+    const find = (k: keyof typeof next, from: number): number => {
+      if (next[k] !== -1 && next[k] < from) next[k] = buf.indexOf(MARK[k], from);
+      return next[k] < 0 ? Infinity : next[k];
+    };
+    for (let pos = 0; pos < buf.length;) {
+      let nl = buf.indexOf(0x0a, pos);
+      if (nl < 0) nl = buf.length;
+      let parse = find('use', pos) < nl;
+      if (!parse && find('result', pos) < nl) {
+        const error = find('error', pos) < nl;
+        let matters = false;
+        const ids: string[] = [];
+        for (let at = find('id', pos); at < nl; at = find('id', at + 1)) {
+          const s0 = at + MARK.id.length;
+          const q = buf.indexOf(0x22, s0);
+          if (q < 0 || q > nl) break;
+          const id = buf.toString('utf8', s0, q);
+          ids.push(id);
+          const r = this.steps.get(id);
+          if (r && (error || (/^mcp__/.test(r.name) && !r.submits))) matters = true;
+        }
+        if (matters) parse = true;
+        else for (const id of ids) this.steps.delete(id);
+      }
+      if (parse) this.applySubagentLine(card, buf.toString('utf8', pos, nl), startedAt);
+      pos = nl + 1;
+    }
+  }
+
+  private applySubagentLine(toolUseId: string, line: string, startedAt: string): void {
+    let e: Json;
+    try { e = obj(JSON.parse(line)); } catch { return; }
+    const at = str(e.timestamp) ?? startedAt;
+    const content = arr(obj(e.message).content).map(obj);
+    if (e.type === 'assistant') {
+      for (const b of content) if (b.type === 'tool_use') this.step(toolUseId, str(b.id), str(b.name) ?? '?', b.input, at);
+    } else if (e.type === 'user') {
+      for (const b of content) if (b.type === 'tool_result') this.stepResult(str(b.tool_use_id) ?? '', b.content, b.is_error !== true, at);
+    }
+  }
+
+  /** Puts a card back as a kept parse left it (or empty, with none): its steps, job counts and open tool calls. */
+  private restoreParse(card: string, p: ParsedSubagent | undefined): void {
+    const c = this.cards.get(card)!;
+    for (const [k, s] of this.steps) if (s.card === card) this.steps.delete(k);
+    this.jobs.delete(card);
+    c.steps = p ? p.steps.map((s) => ({ ...s })) : [];
+    if (!p) return;
+    if (p.jobs) this.jobs.set(card, { submitted: p.jobs.submitted, done: new Set(p.jobs.done), failed: new Set(p.jobs.failed) });
+    for (const [k, s] of p.open) this.steps.set(k, { ...s, card });
+  }
+
+  private keepParse(file: string, card: string, at: Pick<ParsedSubagent, 'size' | 'mtimeMs' | 'offset' | 'tail'>): void {
+    const c = this.cards.get(card)!;
+    const j = this.jobs.get(card);
+    const open: [string, StepRef][] = [];
+    for (const [k, s] of this.steps) if (s.card === card) open.push([k, { ...s }]);
+    subagentParsed.delete(file);
+    subagentParsed.set(file, { ...at, steps: c.steps.map((s) => ({ ...s })), jobs: j ? { submitted: j.submitted, done: [...j.done], failed: [...j.failed] } : undefined, open });
+    while (subagentParsed.size > SUBAGENT_PARSED_MAX) subagentParsed.delete(subagentParsed.keys().next().value as string);
+  }
+}
+
+/** The byte patterns a sub-agent's line is sorted by (Claude Code writes compact JSON; inside a string they are escaped). */
+const MARK = { use: Buffer.from('"type":"tool_use"'), result: Buffer.from('"type":"tool_result"'), id: Buffer.from('"tool_use_id":"'), error: Buffer.from('"is_error":true') };
+
+/** What reading a sub-agent's file gave its card, kept per file (path, size and mtime) for every tracker in the
+ *  process: a history read again after its transcript was let go (transcript.ts keeps 9), the keeper's and the web
+ *  app's readers, and a growing file read on from where it stopped. About 5 KB each (50 steps at most). */
+interface ParsedSubagent {
+  size: number;
+  mtimeMs: number;
+  offset: number;          // bytes read
+  tail: Buffer;            // the bytes after the last full line
+  steps: TaskCard['steps'];
+  jobs?: { submitted: number; done: string[]; failed: string[] };
+  open: [string, StepRef][];   // tool calls whose result has not come yet
+}
+/** At most this many files are kept (a long film has 200 to 550 sub-agents; about 10 MB at the cap). */
+export const SUBAGENT_PARSED_MAX = 2000;
+const sgp = globalThis as unknown as { __subagentParsed?: Map<string, ParsedSubagent> };
+const subagentParsed: Map<string, ParsedSubagent> = (sgp.__subagentParsed ??= new Map());
+/** For tests: how many sub-agent files are kept, and forgetting them. */
+export const subagentParseCache = { size: (): number => subagentParsed.size, clear: (): void => subagentParsed.clear() };
+
+/** The last non-empty line of a file, read from the end (a running sub-agent's file can be tens of megabytes). */
+async function lastLineOf(file: string): Promise<string> {
+  const fh = await open(file, 'r');
+  try {
+    const { size } = await fh.stat();
+    let chunk = 64 * 1024;
+    for (;;) {
+      const len = Math.min(size, chunk);
+      const buf = Buffer.alloc(len);
+      await fh.read(buf, 0, len, size - len);
+      let end = len;
+      while (end > 0 && (buf[end - 1] === 0x0a || buf[end - 1] === 0x0d || buf[end - 1] === 0x20)) end--;
+      if (end === 0) { if (len === size) return ''; chunk *= 4; continue; }
+      const nl = buf.lastIndexOf(0x0a, end - 1);
+      if (nl >= 0 || len === size) return buf.subarray(nl + 1, end).toString('utf8');
+      chunk *= 4;
+    }
+  } finally {
+    await fh.close();
   }
 }
 

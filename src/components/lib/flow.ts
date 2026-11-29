@@ -170,7 +170,8 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
     : !open.length ? (locs.length === 1 ? `${locs[0].id} picked${propsNote}` : `${locs.length} of ${locs.length} picked${propsNote}`)
     : open.map((p) => (p.round ? `${p.id} round ${roundNo(p.round)}${p.state === 'ready' ? ' · ready' : ''}` : `${p.id} not started`)).join(' · ') + propsNote;
   const locShort = !locs.length ? 'none yet'
-    : !open.length ? `${locs.length === 1 ? locs[0].id : `${locs.length} of ${locs.length}`}${propsNote}`
+    // the props are not counted here any more: they are Objects in the Cast row
+    : !open.length ? `${locs.length === 1 ? locs[0].id : `${locs.length} of ${locs.length}`}`
     : open.length === 1 ? (open[0].round ? `${open[0].id} round ${roundNo(open[0].round)}${open[0].state === 'ready' ? ' · ready' : ''}` : `${open[0].id} not started`)
     : `${open.length} of ${locs.length} open`;
   const loc = node('loc', '4', 'Locations', {

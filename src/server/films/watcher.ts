@@ -1,32 +1,56 @@
 // Watches a film's folder (and the film repo's taste.md) and rebuilds its FilmState on every change,
 // so the state route's SSE can push it. Media contents are never read: only names and sizes.
-import { realpathSync } from 'node:fs';
+// One native recursive watch per film (fs.watch, FSEvents on macOS): no scan of the folder to start it and nothing to
+// walk to close it. Before, this was chokidar, one watch per folder (230 to 690 per film): its start scanned
+// 18 to 64 thousand files and its close froze the whole server 0.7 to 1.7 s per switch of film (8.6 s for four at once).
+// A watch stays open for IDLE_MS after its last page leaves, so a quick switch back finds it (and the state it keeps
+// valid, state.ts) still there; at most MAX_WATCHES stay open, the longest idle closes first.
+import { realpathSync, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
-import { watch, type FSWatcher } from 'chokidar';
 import { harnessConfig } from '../config';
 import { findFilm } from './registry';
-import { getFilmState, invalidateFilmState, markWatched, type FilmStateX } from './state';
+import { getFilmState, invalidateFilmState, markWatched, type FilmStateX, type StateDeps } from './state';
+import type { FilmRefX } from './registry';
 
 type Listener = (state: FilmStateX) => void;
 
 interface FilmWatch {
-  watcher: FSWatcher;
+  root: string;
+  taste: string;
+  handles: FSWatcher[];
   listeners: Set<Listener>;
+  since: number;                                  // when the watch began
+  idleSince?: number;                             // when its last page left
+  idleTimer?: ReturnType<typeof setTimeout>;
+  retry?: ReturnType<typeof setTimeout>;
   timer?: ReturnType<typeof setTimeout>;
   fire?: () => void;
+  deps?: StateDeps;                               // tests only: how the state is found and built
 }
 
+/** For tests: how a film is found and its state built (the registry and the folder otherwise). */
+export interface WatchOpts { find?: (slug: string) => Promise<FilmRefX | undefined>; state?: StateDeps }
+
+/** How long a film's watch stays open after its last page left. */
+export const IDLE_MS = Number(process.env.HARNESS_WATCH_IDLE_MS || 10 * 60_000);
+/** At most this many films are watched at once (pages open on more keep theirs; only idle ones are closed). */
+export const MAX_WATCHES = 4;
+
 // survive Next.js dev reloads: one watcher per film per process
-const g = globalThis as unknown as { __filmWatches?: Map<string, FilmWatch> };
-const watches = (g.__filmWatches ??= new Map());
+const g = globalThis as unknown as { __filmWatches2?: Map<string, FilmWatch>; __filmWatchesOpening?: Map<string, Promise<FilmWatch | undefined>> };
+const watches = (g.__filmWatches2 ??= new Map());
+const opening = (g.__filmWatchesOpening ??= new Map());
 
 /** Rebuilds the film's state after a burst of changes and hands it to every page that listens. */
 function makeFire(slug: string, fw: FilmWatch): () => void {
   return () => {
+    // the state is out of date from the first event of a burst (a page that asks now gets a fresh one)
+    invalidateFilmState(slug);
     clearTimeout(fw.timer);
     fw.timer = setTimeout(async () => {
       invalidateFilmState(slug);
-      const state = await getFilmState(slug).catch(() => undefined);
+      if (!fw.listeners.size) return;   // an idle watch only keeps the state honest; the next page builds it
+      const state = await getFilmState(slug, fw.deps).catch(() => undefined);
       if (state) for (const l of fw.listeners) l(state);
     }, 500);
   };
@@ -36,58 +60,149 @@ function makeFire(slug: string, fw: FilmWatch): () => void {
 // as a page stayed open (13 Nov 2026: a new field never reached the pages). Each load of this file takes the
 // watches over: they rebuild with the code of this load.
 for (const [slug, fw] of watches) {
-  fw.watcher.removeAllListeners('all');
-  const fire = makeFire(slug, fw);
-  fw.fire = fire;
-  fw.watcher.on('all', fire);
+  fw.fire = makeFire(slug, fw);
+  openHandles(slug, fw);
+}
+// the chokidar watches of the earlier code (a dev server running across the change) are closed
+{
+  const old = (globalThis as unknown as { __filmWatches?: Map<string, { watcher?: { close: () => Promise<void> } }> }).__filmWatches;
+  if (old) {
+    for (const [slug, fw] of old) { void fw.watcher?.close().catch(() => undefined); markWatched(slug, false); }
+    old.clear();
+  }
 }
 
 // scratch, caches, frame dumps and Blender autosaves change often and mean nothing to the pages; the working cut's
 // snapshots (harness/cut-states/, one per step, working.ts) neither: the history file beside them says the same
 const IGNORED = /(\.nosync|__pycache__|\.DS_Store|\.blend1$|\.lock$|\.tmp$|\/harness\/cut-states(\/|$)|\/(fr|frames[^/]*|[^/]*-frames|compare|segs[^/]*)(\/|$))/;
+/** Changes deeper than this many folders below the film's folder are not looked at (as chokidar's depth 6 did). */
+const DEPTH = 6;
 
-/** Calls `fn` with the rebuilt state after each burst of changes; returns the unsubscribe. */
-export async function subscribeFilm(slug: string, fn: Listener): Promise<(() => void) | undefined> {
-  let w = watches.get(slug);
-  if (!w) {
-    const film = await findFilm(slug);
+/** True when a change at `rel` (relative to the film's folder) should rebuild the state. */
+export function counts(root: string, rel: string): boolean {
+  if (rel.split(path.sep).length > DEPTH + 1) return false;
+  return !IGNORED.test(path.join(root, rel));
+}
+
+/** Opens (again) the native watches of a film: its folder, recursively, and the repo folder for taste.md. */
+function openHandles(slug: string, fw: FilmWatch): void {
+  for (const h of fw.handles) { try { h.close(); } catch { /* closed */ } }
+  fw.handles = [];
+  const fire = (): void => fw.fire?.();
+  const onError = (): void => {
+    // the drive went away, or the folder did: stop trusting the state, and look again in a while if a page waits
+    for (const h of fw.handles) { try { h.close(); } catch { /* closed */ } }
+    fw.handles = [];
+    markWatched(slug, false);
+    invalidateFilmState(slug);
+    clearTimeout(fw.retry);
+    fw.retry = setTimeout(() => {
+      if (watches.get(slug) !== fw) return;
+      fw.since = Date.now();
+      openHandles(slug, fw);
+      if (fw.handles.length) { markWatched(slug, true); fire(); }
+    }, 5_000);
+    fw.retry.unref?.();
+  };
+  try {
+    const h = watch(fw.root, { recursive: true, persistent: false }, (_ev, name) => {
+      if (name == null || counts(fw.root, String(name))) fire();
+    });
+    h.on('error', onError);
+    fw.handles.push(h);
+  } catch {
+    return onError();
+  }
+  try {
+    const base = path.basename(fw.taste);
+    const h = watch(path.dirname(fw.taste), { persistent: false }, (_ev, name) => {
+      if (name == null || String(name) === base) fire();
+    });
+    h.on('error', () => undefined);
+    fw.handles.push(h);
+  } catch { /* no repo folder: taste.md is not watched */ }
+}
+
+function closeWatch(slug: string): void {
+  const fw = watches.get(slug);
+  if (!fw) return;
+  watches.delete(slug);
+  clearTimeout(fw.timer);
+  clearTimeout(fw.idleTimer);
+  clearTimeout(fw.retry);
+  markWatched(slug, false);
+  for (const h of fw.handles) { try { h.close(); } catch { /* closed */ } }
+  fw.handles = [];
+}
+
+/** Closes the longest idle watches while more than MAX_WATCHES are open. */
+function trimWatches(): void {
+  while (watches.size > MAX_WATCHES) {
+    let old: string | undefined;
+    let oldIdle = Infinity;
+    for (const [slug, fw] of watches) if (!fw.listeners.size && fw.idleSince !== undefined && fw.idleSince < oldIdle) { old = slug; oldIdle = fw.idleSince; }
+    if (!old) return;
+    closeWatch(old);
+  }
+}
+
+/** Starts watching the film's folder (or finds the watch open). The state route calls it before it reads the state, so
+ *  the state it builds is newer than the watch and is trusted from then on. */
+export function watchFilm(slug: string, opts: WatchOpts = {}): Promise<FilmWatch | undefined> {
+  const w = watches.get(slug);
+  if (w) return Promise.resolve(w);
+  let p = opening.get(slug);
+  if (p) return p;
+  p = (async () => {
+    const film = await (opts.find ?? findFilm)(slug);
     if (!film || !film.repo) return undefined;
-    let root = film.folder;
+    let root: string;
     try {
       root = realpathSync(film.folder); // through the assets link to the drive
     } catch {
       return undefined;
     }
+    const again = watches.get(slug);
+    if (again) return again;
     const taste = path.join(film.repo || harnessConfig().filmRepo, 'taste.md');
-    const watcher = watch([root, taste], {
-      ignoreInitial: true,
-      ignored: (p: string) => IGNORED.test(p),
-      depth: 6,
-      ignorePermissionErrors: true,
-      awaitWriteFinish: { stabilityThreshold: 400, pollInterval: 100 },
-    });
-    const fw: FilmWatch = { watcher, listeners: new Set() };
-    const fire = makeFire(slug, fw);
-    fw.fire = fire;
-    watcher.on('all', fire);
-    watcher.on('error', () => undefined);
-    // from here on the state is kept fresh by events; whatever changed between the last build and now is caught by one rebuild
-    watcher.on('ready', () => {
-      markWatched(slug, true);
-      fire();
-    });
+    const fw: FilmWatch = { root, taste, handles: [], listeners: new Set(), since: Date.now(), deps: opts.state };
+    fw.fire = makeFire(slug, fw);
+    openHandles(slug, fw);
+    if (!fw.handles.length) return undefined;
     watches.set(slug, fw);
-    w = fw;
-  }
-  const fw = w;
+    // from here on the state is kept fresh by events; a state built before this was seen by no one and is dropped
+    markWatched(slug, true);
+    // a new watch counts as idle until a page subscribes (watchFilm alone, then the page went away)
+    fw.idleSince = Date.now();
+    armIdle(slug, fw);
+    trimWatches();
+    return fw;
+  })().finally(() => opening.delete(slug));
+  opening.set(slug, p);
+  return p;
+}
+
+function armIdle(slug: string, fw: FilmWatch): void {
+  clearTimeout(fw.idleTimer);
+  fw.idleTimer = setTimeout(() => { if (watches.get(slug) === fw && !fw.listeners.size) closeWatch(slug); }, IDLE_MS);
+  fw.idleTimer.unref?.();
+}
+
+/** Calls `fn` with the rebuilt state after each burst of changes; returns the unsubscribe. */
+export async function subscribeFilm(slug: string, fn: Listener, opts: WatchOpts = {}): Promise<(() => void) | undefined> {
+  const fw = await watchFilm(slug, opts);
+  if (!fw) return undefined;
+  if (watches.get(slug) !== fw) return subscribeFilm(slug, fn, opts);   // closed meanwhile: open it again
   fw.listeners.add(fn);
+  fw.idleSince = undefined;
+  clearTimeout(fw.idleTimer);
   return () => {
     fw.listeners.delete(fn);
-    if (!fw.listeners.size) {
-      clearTimeout(fw.timer);
-      void fw.watcher.close();
-      watches.delete(slug);
-      markWatched(slug, false);
+    if (!fw.listeners.size && watches.get(slug) === fw) {
+      // kept open a while: a quick switch back finds the watch and its state
+      fw.idleSince = Date.now();
+      armIdle(slug, fw);
+      trimWatches();
     }
   };
 }
@@ -98,3 +213,6 @@ export function pokeFilm(slug: string): void {
   invalidateFilmState(slug);
   watches.get(slug)?.fire?.();
 }
+
+/** For tests and the timing script: which films are watched, and closing every watch. */
+export const filmWatches = { open: (): string[] => [...watches.keys()], closeAll: (): void => { for (const s of [...watches.keys()]) closeWatch(s); } };

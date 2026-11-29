@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { connection } from 'next/server';
 import { isMock, mockState, mockWatch } from '@/fixtures/mock';
 import { getFilmState, type FilmStateX } from '@/server/films/state';
-import { subscribeFilm } from '@/server/films/watcher';
+import { subscribeFilm, watchFilm } from '@/server/films/watcher';
 import { shortStream, TUNNEL_RETRY_MS, viaTunnel } from '@/server/sse';
 
 // GET FilmState (with `warnings` and an `extra` side channel); ?stream=1 → SSE: the state now,
@@ -20,6 +20,9 @@ export async function GET(req: Request, { params }: RouteContext<'/api/films/[fi
     // read afresh, with a new time, as the watcher would
     return stream ? sse(req, (write) => { write(state); return mockWatch(film, () => write({ ...(mockState(film) ?? state), updatedAt: new Date().toISOString() })); }) : Response.json(state);
   }
+  // a page that follows the film: its watch first, so the state read next is newer than it and stays trusted while it
+  // runs (no second build and push when the watch starts; src/server/films/watcher.ts)
+  if (stream) await watchFilm(film).catch(() => undefined);
   const state = await getFilmState(film);
   if (!state) return Response.json({ error: `No film "${film}" in the registry (or the studio folder is missing)` }, { status: 404 });
   if (!stream) return Response.json(state, { headers: { 'cache-control': 'no-store' } });
@@ -27,7 +30,13 @@ export async function GET(req: Request, { params }: RouteContext<'/api/films/[fi
     write(state);
     let stop: (() => void) | undefined;
     let closed = false;
-    void subscribeFilm(film, write).then((un) => (closed ? un?.() : (stop = un)));
+    void subscribeFilm(film, write).then(async (un) => {
+      if (closed) return un?.();
+      stop = un;
+      // a change between the first read and the subscription reached no one: the state as it is now, when it is another
+      const now = await getFilmState(film).catch(() => undefined);
+      if (!closed && now && now !== state) write(now);
+    });
     return () => {
       closed = true;
       stop?.();
