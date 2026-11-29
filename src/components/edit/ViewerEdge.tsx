@@ -5,7 +5,7 @@
 // width is kept in this browser and comes back on the next visit, before the first paint (the column mounts with the
 // page, after its data). Double click or double tap puts it back, easing; the arrow keys move it, Home and End go to
 // either end. A press of the mouse does not focus it, so after a drag the arrow keys still move the playhead; Tab does. It looks and lights like the films list's and Alma's edges (shell/Edge.tsx).
-import { memo, useLayoutEffect, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { clampWidth, isDoubleTap, keyWidth, maxWidth, parseWidth, TAP_SLOP, VIEWER_W, widthKey } from './viewerWidth';
 
@@ -93,6 +93,8 @@ export const ViewerEdge = memo(function ViewerEdge({ colRef, aspect, className }
   const move = (e: React.PointerEvent<HTMLDivElement>): void => {
     const d = drag.current;
     if (!d || e.pointerId !== d.id) return;
+    // a pointerup that never came: let go where it was last held
+    if (e.buttons === 0) { end(e); return; }
     d.x = e.clientX;
     if (Math.abs(d.x - d.x0) > TAP_SLOP) d.moved = true;
     if (d.moved && !d.raf) d.raf = requestAnimationFrame(() => { d.raf = 0; put(clampWidth(d.w0 + d.x - d.x0, d.max), d.max); });
@@ -118,6 +120,15 @@ export const ViewerEdge = memo(function ViewerEdge({ colRef, aspect, className }
     const t = performance.now();
     if (isDoubleTap(tap.current, t, e.clientX)) { tap.current = undefined; back(); } else tap.current = { t, x: e.clientX };
   };
+  // the window losing focus mid-drag (or the page hidden): the pointer is let go, and its lostpointercapture ends the
+  // drag at the width it had reached, so the edge never keeps following the pointer
+  useEffect(() => {
+    const drop = () => { const d = drag.current; if (d && self.current?.hasPointerCapture(d.id)) self.current.releasePointerCapture(d.id); };
+    const hidden = () => { if (document.visibilityState === 'hidden') drop(); };
+    window.addEventListener('blur', drop);
+    document.addEventListener('visibilitychange', hidden);
+    return () => { window.removeEventListener('blur', drop); document.removeEventListener('visibilitychange', hidden); };
+  }, []);
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     const m = max();
     const w = keyWidth(e.key, e.shiftKey, clampWidth(want.current, m), m);

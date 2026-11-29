@@ -51,6 +51,7 @@ export default [
   { file: 'scripts/link-test.ts', tier: 'quick', covers: ['src/components/edit/model.ts', 'src/components/edit/dragTake.ts', 'src/components/edit/placeFile.ts', 'src/server/edit/timeline.ts'], secs: 1 },
   { file: 'scripts/marks-test.ts', tier: 'quick', covers: ['src/server/edit/marks.ts', 'src/components/edit/marks.ts', 'src/server/context.ts'], secs: 1 },
   { file: 'scripts/master-test.ts', tier: 'quick', covers: ['src/server/films/registry.ts', 'src/server/films/read/master.ts', 'src/server/films/read/post.ts', 'src/server/films/read/feed.ts', 'src/server/edit/state.ts', 'src/server/release/final.ts', 'src/components/edit/fullsize.ts', 'src/components/edit/sameCut.ts'], secs: 1 },
+  { file: 'scripts/move-over-link-test.ts', tier: 'quick', covers: ['src/components/edit/model.ts', 'src/components/edit/cleaned.ts', 'src/fixtures/cleaned.ts'], secs: 1 },
   { file: 'scripts/multimove-test.ts', tier: 'quick', covers: ['src/components/edit/model.ts'], secs: 1 },
   { file: 'scripts/ondemand-test.ts', tier: 'slow', covers: ['src/server/edit/render*.ts', 'src/server/edit/watch.ts', 'src/server/edit/working*.ts', 'src/server/edit/alma-drop.ts'], secs: 11 },
   { file: 'scripts/one-alma-test.ts', tier: 'quick', covers: ['src/server/claude/procs.ts', 'src/server/claude/process.ts', 'src/server/context.ts'], secs: 4 },

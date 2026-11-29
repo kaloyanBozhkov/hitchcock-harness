@@ -110,6 +110,7 @@
     "thread-tail:test": "tsx scripts/thread-tail-test.ts",
     "state-wire:test": "tsx scripts/state-wire-test.ts",
     "encoding:test": "tsx scripts/encoding-test.ts",
+    "move-over-link:test": "tsx scripts/move-over-link-test.ts",
     "test:quick": "node tests/run.mjs quick",
     "test:changed": "node tests/run.mjs changed",
     "test:slow": "node tests/run.mjs slow"

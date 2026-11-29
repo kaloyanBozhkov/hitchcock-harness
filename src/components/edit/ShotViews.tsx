@@ -296,6 +296,14 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   const seekRef = useRef({ cols, weights, onSeek, onSeekEdge });
   useEffect(() => { seekRef.current = { cols, weights, onSeek, onSeekEdge }; });
   const drag = useRef<{ id: number; shift: number; x0: number; moved: boolean; line: boolean } | null>(null);
+  // the window losing focus mid-drag (or the page hidden) ends it where it was: a drag is never left following the pointer
+  useEffect(() => {
+    const drop = () => { drag.current = null; };
+    const hidden = () => { if (document.visibilityState === 'hidden') drop(); };
+    window.addEventListener('blur', drop);
+    document.addEventListener('visibilitychange', hidden);
+    return () => { window.removeEventListener('blur', drop); document.removeEventListener('visibilitychange', hidden); };
+  }, []);
   /** The pointer's place in the grid: a shot and how far through it, or past an edge. */
   const placeAt = (clientX: number, shift: number): { n: number; p: number } | { edge: -1 | 1 } | undefined => {
     const el = box.current;
@@ -340,6 +348,8 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   const seekMove = (e: React.PointerEvent<HTMLElement>) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
+    // a pointerup that never came: the drag ends where it was last held (each move already put the playhead there)
+    if (e.buttons === 0) { drag.current = null; return; }
     if (!d.moved && Math.abs(e.clientX - d.x0) < 3) return;
     d.moved = true;
     seekTo(e.clientX);
@@ -411,7 +421,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
         {head && ((head.other && others > 0) || (!head.other && head.n >= 1 && head.n <= cols)) && (
           // the film's playhead across the takes: a handle at its top; dragged, it moves the playhead (ASKS 53)
           <span data-takes-head="" role={onSeek ? 'slider' : undefined} aria-label={onSeek ? 'The playhead: drag to move through the film' : undefined} aria-valuenow={onSeek ? Math.round(head.p * 100) : undefined}
-            onPointerDown={lineDown} onPointerMove={seekMove} onPointerUp={seekUp} onPointerCancel={() => { drag.current = null; }} onContextMenu={lineMenu}
+            onPointerDown={lineDown} onPointerMove={seekMove} onPointerUp={seekUp} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }} onContextMenu={lineMenu}
             className={cn('absolute bottom-0 top-[19px] z-[3] w-[11px] -translate-x-[4.75px] touch-none', onSeek ? 'cursor-ew-resize' : 'pointer-events-none')}
             style={{ left: head.other && others > 0 ? left(allCols, head.p) : left(head.n, head.p) }}>
             <span aria-hidden="true" className="pointer-events-none absolute bottom-0 left-[4.75px] top-[7px] w-[1.5px] rounded-full bg-ink shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" />
@@ -419,7 +429,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
           </span>
         )}
         <div data-shot-names="" className={cn('grid items-end gap-1', onSeek && 'cursor-ew-resize select-none')} style={grid}
-          onPointerDown={namesDown} onPointerMove={seekMove} onPointerUp={seekUp} onPointerCancel={() => { drag.current = null; }}
+          onPointerDown={namesDown} onPointerMove={seekMove} onPointerUp={seekUp} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}
           title={onSeek ? 'Click or drag to move the playhead' : undefined}>
           <span />
           {Array.from({ length: cols }, (_, i) => (

@@ -654,6 +654,9 @@ function splitIn(t: TimelineTrack, f: number, fps: number, links: Map<string, st
   t.clips.push(right);
 }
 
+/** A clip by its id, on whatever track it is now. */
+const findClipAnywhere = (tl: Timeline, id: string): TimelineClip | undefined => { for (const t of tl.tracks) { const c = t.clips.find((x) => x.id === id); if (c) return c; } return undefined; };
+
 /** Move a clip (and its partner) by `d` frames along its track. Ripple off overwrites what it lands on;
  *  ripple on lifts it out, closes the gap and inserts it at the new place, pushing the rest along. */
 export function moveClip(tl0: Timeline, r0: ClipRef, d: number, shuffle: boolean): Edit | undefined {
@@ -712,6 +715,15 @@ export function moveClip(tl0: Timeline, r0: ClipRef, d: number, shuffle: boolean
       }
     }
     sortClips(track, fps);
+  }
+  // the picture and its sound sent over their neighbour (onto V2 and "Dialogue 2") are no longer on V1 and A1, where a
+  // pair is found by place: they keep one `link`, so a delete, a nudge or a trim of the moved shot takes its
+  // sound with it, and the sound's cleaned clip follows that (cleaned.ts keepCleaned). Before, the two came apart
+  // here: the moved shot deleted left its (cleaned) voice playing, a nudge left the voice a frame behind
+  const mate = over.length ? partnerOf(tl0, r) : undefined;
+  if (mate) {
+    const a = findClipAnywhere(tl, r.clipId), b = findClipAnywhere(tl, mate.clipId);
+    if (a && b && !(a.link && a.link === b.link)) { const l = newLink(); a.link = l; b.link = l; }
   }
   return { tl, note: `moved ${clipName(main.clip)} ${signed(d)} f${ripple ? ' (shuffled: the others closed up)' : over.length ? `, now over its neighbour on ${over.join(' and ')}` : ''}` };
 }

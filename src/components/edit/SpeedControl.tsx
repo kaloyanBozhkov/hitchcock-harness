@@ -132,8 +132,18 @@ function Dial({ pct, size, disabled, onPct, onHold }: { pct: number; size: numbe
   const el = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; from: number } | undefined>(undefined);
   const acc = useRef(0);
-  const live = useRef({ pct, onPct, disabled });
-  useEffect(() => { live.current = { pct, onPct, disabled }; });
+  const live = useRef({ pct, onPct, disabled, onHold });
+  useEffect(() => { live.current = { pct, onPct, disabled, onHold }; });
+  /** The dial let go, however (the button up, a pointerup that never came, the pointer taken away by a pen or a
+   *  touchscreen or by the window losing focus): it stops following the pointer and the value it shows is the one
+   *  tried, kept as any let go. */
+  const release = useCallback(() => { const was = !!drag.current; drag.current = undefined; if (was) live.current.onHold?.(false); }, []);
+  useEffect(() => {
+    const hidden = () => { if (document.visibilityState === 'hidden') release(); };
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', hidden);
+    return () => { window.removeEventListener('blur', release); document.removeEventListener('visibilitychange', hidden); };
+  }, [release]);
   useEffect(() => {
     const d = el.current;
     if (!d) return;
@@ -160,9 +170,9 @@ function Dial({ pct, size, disabled, onPct, onHold }: { pct: number; size: numbe
       className={cn('flex-none touch-none select-none rounded-full outline-none transition-shadow duration-150 focus-visible:ring-1 focus-visible:ring-sub', disabled ? 'opacity-40' : 'cursor-ns-resize')}
       style={{ width: size, height: size }}
       onPointerDown={(e) => { if (disabled || e.button !== 0) return; e.preventDefault(); (e.currentTarget as HTMLElement).focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, from: pct }; onHold?.(true); }}
-      onPointerMove={(e) => { const g = drag.current; if (!g) return; const p = dragPct(g.from, e.clientX - g.x, e.clientY - g.y, e.shiftKey); if (p !== pct) onPct(p); }}
-      onPointerUp={(e) => { const was = !!drag.current; drag.current = undefined; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); if (was) onHold?.(false); }}
-      onPointerCancel={() => { const was = !!drag.current; drag.current = undefined; if (was) onHold?.(false); }}
+      onPointerMove={(e) => { const g = drag.current; if (!g) return; if (e.buttons === 0) { release(); return; } const p = dragPct(g.from, e.clientX - g.x, e.clientY - g.y, e.shiftKey); if (p !== pct) onPct(p); }}
+      onPointerUp={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); release(); }}
+      onPointerCancel={release} onLostPointerCapture={release}
       onDoubleClick={() => { if (!disabled) onPct(100); }}
       onKeyDown={(e) => {
         if (e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft') {

@@ -253,6 +253,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
   const flagMove = (e: React.PointerEvent) => {
     const d = flagDrag;
     if (!d) return;
+    // a pointerup that never came: let go where it was last held
+    if (e.buttons === 0) { flagUp(); return; }
     const dx = e.clientX - d.x0;
     if (!d.moved && Math.abs(dx) < 3) return;
     const f = Math.max(0, Math.min(totalF(tl), Math.round(d.f0 + dx / live.current.z)));
@@ -263,6 +265,16 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     setFlagDrag(undefined);
     if (d?.moved && d.f !== d.f0) onMarkerMove?.(d.i, d.f);
   };
+  // the flag's drag taken away (the window losing focus, the page hidden): dropped, the marker stays where it was
+  const flagHeld = !!flagDrag;
+  useEffect(() => {
+    if (!flagHeld) return;
+    const drop = () => setFlagDrag(undefined);
+    const hidden = () => { if (document.visibilityState === 'hidden') drop(); };
+    window.addEventListener('blur', drop);
+    document.addEventListener('visibilitychange', hidden);
+    return () => { window.removeEventListener('blur', drop); document.removeEventListener('visibilitychange', hidden); };
+  }, [flagHeld]);
   const fit = Math.max(0.02, (width - HEAD - 24) / total);
   const z = zoom ?? fit;
   // what the zoom's own listeners and animation frames read (they outlive a render)
@@ -695,16 +707,75 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
       if (dragRef.current?.kind !== 'box') return;
       move({ ...last, metaKey: ke.metaKey, ctrlKey: ke.ctrlKey, shiftKey: ke.shiftKey, altKey: ke.altKey });
     };
-    const up = () => {
+    // How a drag ends. Let go: what it shows is
+    // kept. A pointerup that never came (let go outside the window, or lost on the way): the first move with no button
+    // held lets it go where it was last held. Taken away (pointercancel from a pen or a touchscreen, the window losing
+    // focus, the page hidden): the drag is dropped, nothing changes, and the next press starts a new one. Never a drag
+    // left following the pointer, and never a handle left dead. A new press ends any drag still open first.
+    const pid = e.pointerId;
+    let done = false;
+    const stop = () => {
+      done = true;
       cancelAnimationFrame(raf);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('lostpointercapture', onLost);
+      window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', onHidden);
       window.removeEventListener('keydown', keys);
       window.removeEventListener('keyup', keys);
+      if (endDrag.current === cancel) endDrag.current = undefined;
+    };
+    const cancel = () => {
+      if (done) return;
+      stop();
       const cur = dragRef.current;
       dragRef.current = undefined;
       setDrag(undefined);
-      if (cur?.kind === 'roll') {
+      if (cur?.kind === 'roll') { clearTimeout(peekT.current); onPeek?.(undefined); }
+    };
+    const up = () => {
+      if (done) return;
+      stop();
+      const cur = dragRef.current;
+      dragRef.current = undefined;
+      setDrag(undefined);
+      // the edit is made on the cut as it is now, by this render's code (a change that landed while the drag was
+      // held, the Inspector's rest or Alma's, is kept: the drag's change goes on top of it, never over it)
+      if (cur) finish.current(cur);
+    };
+    const onMove = (pe: PointerEvent) => {
+      if (pe.pointerId !== pid) return;
+      if (pe.buttons === 0) { up(); return; }
+      move(pe);
+    };
+    const onUp = (pe: PointerEvent) => { if (pe.pointerId === pid) up(); };
+    const onCancel = (pe: PointerEvent) => { if (pe.pointerId === pid) cancel(); };
+    // a touch or pen press holds its pointer on the element pressed: losing it with the button still down goes on
+    // through the window's listeners; losing it with nothing held is a let go
+    const onLost = (pe: PointerEvent) => { if (pe.pointerId === pid && pe.buttons === 0) up(); };
+    const onHidden = () => { if (document.visibilityState === 'hidden') cancel(); };
+    endDrag.current?.();
+    endDrag.current = cancel;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('lostpointercapture', onLost);
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('keydown', keys);
+    window.addEventListener('keyup', keys);
+  };
+
+  /** What a drag let go does to the cut, with this render's cut, selection and callbacks (`begin`'s `up` calls the
+   *  newest one). */
+  const finish = useRef<(cur: Drag) => void>(() => {});
+  const endDrag = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => endDrag.current?.(), []);
+  useLayoutEffect(() => {
+    finish.current = (cur: Drag) => {
+      if (cur.kind === 'roll') {
         clearTimeout(peekT.current);
         onPeek?.(undefined);
         // a click on the join without a drag puts the playhead on it
@@ -779,11 +850,7 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
         if (t && k && t.id !== cur.ref.trackId) onSelect({ trackId: t.id, clipId: k.id }, k, t);
       } else { const c = clipOf(cur.ref); onEdit(trimClip(tl, cur.ref, cur.kind, cur.d, ripple, c ? lim(c) : undefined)); }
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('keydown', keys);
-    window.addEventListener('keyup', keys);
-  };
+  });
 
   const clipOf = (r: ClipRef) => tl.tracks.find((t) => t.id === r.trackId)?.clips.find((c) => c.id === r.clipId);
   /** What a clip may use of its file: its shot's own frames when the page knows its take's shots, else its file's ends. */
@@ -1031,7 +1098,7 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                       <button type="button" data-flag={p.i} aria-pressed={on}
                         title={`${name} · ${at}${m.by === 'alma' ? ' · Alma' : ''}\nClick: go there · drag: move · double-click: name it · right-click: more`}
                         aria-label={`Bookmark at ${at}: ${name}`}
-                        onPointerDown={(e) => flagDown(e, p.i)} onPointerMove={flagMove} onPointerUp={flagUp} onPointerCancel={() => setFlagDrag(undefined)}
+                        onPointerDown={(e) => flagDown(e, p.i)} onPointerMove={flagMove} onPointerUp={flagUp} onPointerCancel={() => setFlagDrag(undefined)} onLostPointerCapture={() => setFlagDrag(undefined)}
                         onDoubleClick={(e) => { e.stopPropagation(); openName(p.i); }}
                         onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onMarkerSelect?.(p.i); onMarkerMenu?.({ x: e.clientX, y: e.clientY, i: p.i }); }}
                         className={cn('group absolute z-[2] flex h-4 -translate-x-1/2 touch-none select-none outline-none items-end justify-center px-[3px] duration-200 animate-in fade-in-0', dragging ? 'cursor-grabbing' : 'cursor-pointer')}

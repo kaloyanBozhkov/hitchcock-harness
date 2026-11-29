@@ -805,7 +805,8 @@ export function EditPage() {
     const out = new Set(refs.flatMap((r) => [...pairOf(r)]));
     const cur = group.length ? group : sel ? [sel] : [];
     const left = cur.filter((x) => !out.has(keyOf(x)));
-    selectMany(left, sel && !out.has(keyOf(sel)) ? sel : undefined);
+    // the clip that led taken out: the one added last of those left leads (the clip clicked before it)
+    selectMany(left, sel && !out.has(keyOf(sel)) ? sel : left[left.length - 1]);
   };
   const onSelect = (r: ClipRef | undefined, c?: TimelineClip, t?: TimelineTrack, how?: 'toggle' | 'range' | 'remove') => {
     if (r && how === 'remove') { takeOut([r]); return; }
@@ -817,7 +818,9 @@ export function EditPage() {
       const has = cur.some((x) => pair.has(keyOf(x)));
       if (has) takeOut([r]);
       // the clip clicked last leads the selection (what "Just one" keeps, and where a Shift-click range starts)
-      else selectMany([...cur, r], r);
+      // (the lead goes last before it, so the list keeps the order of the clicks: a lead taken out falls back to the
+      // clip clicked before it)
+      else selectMany([...cur.slice(1), cur[0], r], r);
       return;
     }
     if (r && how === 'range' && sel && tl) {
@@ -828,8 +831,9 @@ export function EditPage() {
         const from = Math.min(startF(a.clip, fps), startF(b.clip, fps)), to = Math.max(endF(a.clip, fps), endF(b.clip, fps));
         const refs = tl.tracks.slice(Math.min(ia, ib), Math.max(ia, ib) + 1).filter((x) => x.kind === a.track.kind || x.kind === b.track.kind)
           .flatMap((x) => x.clips.filter((k) => startF(k, fps) >= from && endF(k, fps) <= to).map((k) => ({ trackId: x.id, clipId: k.id })));
-        // added to what is selected, so a range continues a selection instead of replacing it (13 Nov)
-        selectMany([sel, ...group, ...refs], sel);
+        // added to what is selected, so a range continues a selection instead of replacing it ; the clip
+        // Shift-clicked is the one clicked last, so it leads (what "Just one" keeps, and where the next range starts)
+        selectMany([...group.slice(1), sel, ...refs], r);
         return;
       }
     }
@@ -2131,7 +2135,9 @@ export function EditPage() {
       ...(isLine(hit.clip) ? [{ label: 'Retype…', hint: 'Enter', disabled: readOnly || hit.track.locked, onPick: () => retypeSel(ref) }] : []),
       ...(isSrtClip(hit.clip) ? [{ label: 'Split into lines to edit', hint: 'a line a cue', disabled: readOnly || hit.track.locked, onPick: () => void splitSrtClip(ref) }] : []),
       // -- what edits it in the cut
-      { label: 'Split here', hint: '⌘B', sepBefore: true, disabled: readOnly || f <= startF(hit.clip, fps) || f >= endF(hit.clip, fps), onPick: () => void apply(splitClip(tl, ref, f)) },
+      // at the frame under the pointer, as the menu's other "here" entries; ⌘B splits at the playhead, so its hint is
+      // not this entry's (the hint once promised a key that does something else)
+      { label: 'Split here', hint: 'at the pointer', sepBefore: true, disabled: readOnly || f <= startF(hit.clip, fps) || f >= endF(hit.clip, fps), onPick: () => void apply(splitClip(tl, ref, f)) },
       { label: 'Copy', hint: '⌘C', onPick: () => { copySel(); } },
       { label: 'Cut', hint: '⌘X', disabled: readOnly, onPick: () => { copySel(true); } },
       ...((hit.track.id === mainV || hit.track.kind === 'audio' || hit.clip.link) ? (() => {
