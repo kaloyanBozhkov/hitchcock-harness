@@ -102,6 +102,19 @@ async function main(): Promise<void> {
     assert.equal(clipOf(C.setFade(music({ dissolve: 0.5 }), MB, 'fadeIn', 1)!.tl, 'mb').fadeInFrom, undefined);
     assert.equal(F.defaultFadeLevel(music(), 'M1', clipOf(music(), 'ma'), 'fadeIn'), undefined);
   });
+  await ok('a neighbour of another file (a title card\'s boom between the two pieces) is no split: from silence, no offer (item 24)', () => {
+    // The Future Wake-up v55: the title card's ripple left its boom (0 dB) touching the music's second piece (−1 dB);
+    // the new fade in started from 0 dB, a 1 dB fall nobody could hear or see
+    const tl = music({ gain: -1, in: 4, at: 5 }, { gain: -1 });
+    tl.tracks[2].clips.splice(1, 0, { id: 'boom', src: 'media/boom.wav', in: 0, out: 1, at: 4 });
+    const mb = clipOf(tl, 'mb');
+    assert.equal(F.defaultFadeLevel(tl, 'M1', mb, 'fadeIn'), undefined);
+    assert.equal(F.defaultFadeLevel(tl, 'M1', clipOf(tl, 'ma'), 'fadeOut'), undefined);
+    assert.equal(F.smoothOffer(tl, 'M1', mb), undefined);
+    const e = C.setFade(tl, MB, 'fadeIn', 2)!;
+    assert.ok(clipOf(e.tl, 'mb').fadeIn === 2 && clipOf(e.tl, 'mb').fadeInFrom === undefined, JSON.stringify(clipOf(e.tl, 'mb')));
+    assert.match(e.note, /: 48 f$/);
+  });
   await ok('"Smooth the change": offered on the second piece only, makes a 2 s fade from −13.5, then is not offered again', async () => {
     const tl = music();
     assert.deepEqual(F.smoothOffer(tl, 'M1', clipOf(tl, 'mb')), { from: -13.5, len: 2 });

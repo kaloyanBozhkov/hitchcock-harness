@@ -19,7 +19,7 @@
 import type { FilmRef, FilmState, PictureMade, RenderState, Timeline } from '@/server/types';
 import type { ReleaseFile, ReleaseFinal } from '@/components/release/file';
 import { COMPANION_LABEL, finalNames, masterRows, type CompanionStatus, type MasterOption } from '@/components/release/masters';
-import { parseKit, type ReleaseInfo } from '@/server/films/read/release';
+import { parseKit, RELEASE_NOTE, type ReleaseInfo } from '@/server/films/read/release';
 import boardFilm from './boards/the-lighthouse.json';
 import cutFilm from './boards/cut-the-lighthouse.json';
 
@@ -376,7 +376,7 @@ B. He counts the boats
 export function sampleKitRelease(slug: string): ReleaseInfo {
   return {
     film: slug, delivery: [], thumbs: { rounds: [], plain: [] }, kit: { path: 'social/kit.md', ...parseKit(KIT) },
-    checklist: { general: [], from: 'the Release stage note', available: false }, picks: [], warnings: [],
+    checklist: { general: [], from: RELEASE_NOTE, available: false }, picks: [], warnings: [],
   };
 }
 

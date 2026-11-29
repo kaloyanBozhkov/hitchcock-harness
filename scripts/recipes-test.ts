@@ -20,6 +20,7 @@ import { checkDrop, DROP_DIR, DROP_NAME, isDropFile } from '../src/server/edit/a
 import { QC_SPECS } from '../src/components/lib/qc';
 import { SCRIPT_EDITED_KIND, scriptEditedMessage } from '../src/lib/script-edit';
 import { BEFORE_EVERY_UPLOAD, beforeEveryUploadIn, FLOW_DIR, RELEASE_NOTE } from '../src/server/films/read/release';
+import { FLOW_VERSION, flowNote } from '../src/lib/flow-version';
 
 // it only reads Alma's prompt from process.ts; the dry run anyway, so nothing loaded here can start a real claude
 process.env.HARNESS_ALMA_DRYRUN = '1';
@@ -156,18 +157,20 @@ for (const n of [1, 2]) {
 if (!edit.includes(`${MASTER_SOUND.lufs} LUFS integrated with its true peak under ${MASTER_SOUND.truePeak} dBTP`.replace(/-/g, '−'))) fail('edit.md does not give the master\'s loudness as the render makes it');
 if (!/that master's `v<n>-master\.no-subtitles\.mp4`, made in the same run, with no `options`/.test(rel)) fail('release.md does not say the master\'s copy without subtitles is the final\'s clean');
 
-// Film Flow v3.3: every note the app and the QC recipe name is a v3.3 note, and none of the recipes or
+// Film Flow v3.4 (FLOW_VERSION in src/lib/flow-version.ts): every note the app and the QC recipe name is a
+// note of the current version, and none of the recipes or
 // Alma's prompt still speaks of the old way (the review page and its build and tunnel, DaVinci Resolve, the long take,
 // a finished film apart from the app's master, answers "by ID"). When the rules folder answers (read under a time limit, it can
 // hang on a permission prompt), each note named is there and the Release note's "Before every upload" still reads.
-const FLOW = 'Flow v3.3 - ';
+const FLOW = flowNote('');
 const qcRecipe = readFileSync(RECIPES.qc, 'utf8');
 const recipeNotes = [...qcRecipe.matchAll(/\| (Flow v[\d.]+ - [^|(]+?)\s*(?:\(|\|)/g)].map((m) => m[1].trim());
 if (recipeNotes.length < 12) fail(`qc-critic.md: only ${recipeNotes.length} stage notes found in its table`);
 for (const nm of [...QC_SPECS.map((q) => q.note), ...recipeNotes, RELEASE_NOTE]) if (!nm.startsWith(FLOW)) fail(`a note named the old way: "${nm}"`);
 for (const q of QC_SPECS) if (!recipeNotes.includes(q.note)) fail(`qc-critic.md does not name ${q.note} (the ${q.stage} chip's note)`);
 if (!/\/flow$/.test(FLOW_DIR) && !process.env.HARNESS_FLOW_DIR) fail(`the rules folder is not studio/flow: ${FLOW_DIR}`);
-const OLD_WAY = ['build.py', 'review page', 'tunnel', 'final-clean', 'Resolve', 'long take', 'longtake', 'by ID', 'Flow v3.1', 'Film Flow v3.1'];
+if (FLOW_VERSION !== '3.4') fail(`the app follows Film Flow v${FLOW_VERSION}, not v3.4`);
+const OLD_WAY = ['build.py', 'review page', 'tunnel', 'final-clean', 'Resolve', 'long take', 'longtake', 'by ID', 'Flow v3.1', 'Film Flow v3.1', 'Flow v3.2 - ', 'Flow v3.3 - ', 'Film Flow v3.3'];
 for (const [k, p] of Object.entries(RECIPES)) {
   const text = readFileSync(p, 'utf8');
   for (const w of OLD_WAY) if (text.includes(w)) fail(`recipes/${path.basename(p)} (${k}) still says "${w}"`);
@@ -178,18 +181,20 @@ const newStep16 = '15. Write all copy to these rules:\n    - Bring the evidence.
 const oldStep16 = '16. Write the **Before every upload** checklist:\n    - Upload the FINAL.\n17. **TikTok**';
 if (beforeEveryUploadIn(newStep16).join('|') !== 'Upload the smaller encode.|Turn the AI label on.') fail(`"Before every upload" as the release note writes it reads as ${JSON.stringify(beforeEveryUploadIn(newStep16))}`);
 if (beforeEveryUploadIn(oldStep16).join('|') !== 'Upload the FINAL.') fail('"Before every upload" in its older form no longer reads');
-const vaultRead = (file: string): string | undefined => { try { return execFileSync('/bin/cat', [file], { timeout: 8000, encoding: 'utf8' }); } catch { return undefined; } };
-let vaultNotes = 0;
-const releaseMd = vaultRead(path.join(FLOW_DIR, `${RELEASE_NOTE}.md`));
+const rulesRead = (file: string): string | undefined => { try { return execFileSync('/bin/cat', [file], { timeout: 8000, encoding: 'utf8' }); } catch { return undefined; } };
+let ruleNotes = 0;
+const releaseMd = rulesRead(path.join(FLOW_DIR, `${RELEASE_NOTE}.md`));
 if (releaseMd === undefined) console.log(`· the rules folder did not answer (${FLOW_DIR}): the notes on disk were not checked`);
 else {
-  for (const nm of new Set([...QC_SPECS.map((q) => q.note), ...recipeNotes, 'Flow v3.3 - 6b Acting', 'Flow v3.3 - 6c Fight scene'])) {
-    if (vaultRead(path.join(FLOW_DIR, `${nm}.md`)) === undefined) fail(`the rules folder has no note "${nm}" in ${FLOW_DIR}`); else vaultNotes++;
+  for (const nm of new Set([...QC_SPECS.map((q) => q.note), ...recipeNotes, flowNote('6b Acting'), flowNote('6c Fight scene')])) {
+    if (rulesRead(path.join(FLOW_DIR, `${nm}.md`)) === undefined) fail(`the rules folder has no note "${nm}" in ${FLOW_DIR}`); else ruleNotes++;
   }
   if (!releaseMd.split('\n').some((l) => BEFORE_EVERY_UPLOAD.test(l))) fail(`${RELEASE_NOTE}: no step opens "Before every upload" any more`);
   else if (beforeEveryUploadIn(releaseMd).length < 3) fail(`${RELEASE_NOTE}: "Before every upload" reads as only ${beforeEveryUploadIn(releaseMd).length} items`);
-  const five = vaultRead(path.join(FLOW_DIR, 'Flow v3.3 - 5 Previz and storyboards.md')) ?? '';
-  if (!/Size, Placement, Angle, Lens, Mount, Focus/.test(five)) fail('Flow v3.3 - 5 no longer has the shot block qc-critic.md names (Size, Placement, Angle, Lens, Mount, Focus)');
+  else if (!/^Upload the smaller encode of the FINAL captioned file natively everywhere\..*no loudness render is made for posting/.test(beforeEveryUploadIn(releaseMd)[0] ?? '')) fail(`${RELEASE_NOTE}: "Before every upload" no longer opens with the smaller encode at the final's own sound (v3.4): ${JSON.stringify(beforeEveryUploadIn(releaseMd)[0])}`);
+  if (/request the loudness master|v<n>-master-lufs14-tp1/.test(releaseMd)) fail(`${RELEASE_NOTE}: still asks for a separate loudness master (gone in v3.4)`);
+  const five = rulesRead(path.join(FLOW_DIR, `${flowNote('5 Previz and storyboards')}.md`)) ?? '';
+  if (!/Size, Placement, Angle, Lens, Mount, Focus/.test(five)) fail(`${flowNote('5')} no longer has the shot block qc-critic.md names (Size, Placement, Angle, Lens, Mount, Focus)`);
 }
 
 // the Story page's script save (ASKS 64): the message kind the harness sends is the one the story recipe explains
@@ -198,9 +203,9 @@ else {
   const sent = scriptEditedMessage({ from: 'v1', version: 'v2', changes: [{ scene: 'S2', index: 6, kind: 'line', old: 'a', new: 'b', status: 'applies', label: 'S2 line 4' }] }, 'assets/films/x/script.md');
   if (!sent.includes(`<harness-action kind="${SCRIPT_EDITED_KIND}"`)) fail('the script save does not send its harness-action kind');
   if (!story.includes(`kind="${SCRIPT_EDITED_KIND}"`)) fail(`story.md does not explain kind="${SCRIPT_EDITED_KIND}"`);
-  if (!story.includes('Flow v3.3 - 1 Setup and story')) fail('story.md does not point to the stage 1 note for the script\'s rules');
+  if (!story.includes(flowNote('1 Setup and story'))) fail('story.md does not point to the stage 1 note for the script\'s rules');
   if (!sent.includes('recipes/story.md')) fail('the script save\'s message does not name recipes/story.md');
   for (const bit of ['## Earlier drafts', 'the user\'s edit on the Story page', 'Re-time']) if (!story.includes(bit)) fail(`story.md does not say "${bit}"`);
 }
-console.log(bad ? `${bad} problem(s)` : `ok · ${checked} job names and ${said.length} places agree with the code; the release recipe's example, ${kinds.length} platform kinds and the platform page link too; the edit recipe's ${EDIT_SAYS.length} drop sentences and the edit line of Alma's prompt; the smaller file's names; ${QC_SPECS.length} QC notes and the release note are v3.3's${vaultNotes ? ` (${vaultNotes} found in studio/flow, \"Before every upload\" reads)` : ''}, no recipe speaks of the old way`);
+console.log(bad ? `${bad} problem(s)` : `ok · ${checked} job names and ${said.length} places agree with the code; the release recipe's example, ${kinds.length} platform kinds and the platform page link too; the edit recipe's ${EDIT_SAYS.length} drop sentences and the edit line of Alma's prompt; the smaller file's names; ${QC_SPECS.length} QC notes and the release note are v${FLOW_VERSION}'s${ruleNotes ? ` (${ruleNotes} found in studio/flow, \"Before every upload\" reads)` : ''}, no recipe speaks of the old way`);
 process.exit(bad ? 1 : 0);
