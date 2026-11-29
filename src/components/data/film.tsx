@@ -71,7 +71,7 @@ export function FilmProvider({ film, children }: { film: string; children: React
           // a kept copy stays on screen (still marked as not fresh) when the read fails
           if (live && initial) setV((p) => ({ ...p, error: p.state ? undefined : error }));
         })
-.catch(() => { if (live && initial) setV((p) => ({...p, error: p.state ? undefined: 'The harness server is not answering' })); });
+        .catch(() => { if (live && initial) setV((p) => ({ ...p, error: p.state ? undefined : 'The harness server is not answering' })); });
     reload.current = () => { void load(false); };
     // The stream opens once the first read is back, saying which state the page holds: its first frame is then only
     // "same" when nothing changed in between (it carried the whole state again before). A change in between

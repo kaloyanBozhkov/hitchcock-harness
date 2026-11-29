@@ -72,7 +72,7 @@ export function cleanedSampleState(slug: string): FilmState | undefined {
     { ...s4.takes[0], id: 'take2', path: 'generations/S4/takes/take2/S4-take2-480p.mp4', seconds: 26 },
   ];
   return {
-...lighthouse, film: ref, master: undefined, post: undefined, feed: undefined,
+    ...lighthouse, film: ref, master: undefined, post: undefined, feed: undefined,
     scenes: [{ ...s4, takes }],
     cut: { name: `cut ${cur.version}`, fps: cur.fps, source: { cut: `cut ${cur.version}`, from: [`cut/${cur.version}.json`], date: '2026-11-28', label: `from cut/${cur.version}.json` },
       versions: c.versions as CutInfo['versions'], current: cur },

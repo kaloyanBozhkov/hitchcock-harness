@@ -49,7 +49,7 @@ function cast(done: boolean): CharacterRef[] {
     look('C01c', 'maren-storm-coat', 'Maren Storm coat', done),
     person('C02', 'tobias', 'Tobias'),
     look('C02a', 'tobias-night1', 'Tobias Night1', true),
-...(done ? [look('C02b', 'tobias-night2', 'Tobias Night2', true)]: []),
+    ...(done ? [look('C02b', 'tobias-night2', 'Tobias Night2', true)] : []),
     // from the library, whole: no rounds, its five stages arrive done
     { id: 'C03', name: 'Edda', folder: 'cast/C03-edda', reused: true, reusedFrom: { title: 'The Tide Line', slug: 'the-tide-line' }, imageElement: true,
       picks: { face: 'cast/C03-edda/pick-face.png' }, sheet: { path: 'cast/C03-edda/pick.png', approved: true },
@@ -93,7 +93,7 @@ export function castKindState(slug: string): FilmState | undefined {
   const film = REFS.find((r) => r.slug === slug);
   if (!film) return undefined;
   const base: FilmState = {
-...lighthouse, film, master: undefined, cut: undefined, post: { cuts: [], masters: [], captions: [] }, feed: { counts: {}, asks: [] }, qc: {}, warnings: [],
+    ...lighthouse, film, master: undefined, cut: undefined, post: { cuts: [], masters: [], captions: [] }, feed: { counts: {}, asks: [] }, qc: {}, warnings: [],
     characters: [], locations: [], scenes: [],
   };
   if (slug === 'sample-cast-start') {

@@ -93,7 +93,7 @@ async function listing(film: FilmTarget): Promise<Kept> {
       const own = rec?.outputs?.find((o) => o.path === rel);
       out.push({ path: rel, version: v, kind: 'master', bytes: s.bytes, at: rec?.at ?? s.at, took: rec?.seconds, seconds: facts.seconds, index: 0, picture: rec?.picture,
         n: mn.n, ...(mn.n < all[all.length - 1].n ? { earlier: true } : {}),
-...(own ? { what: own.what, subtitles: own.subtitles ?? false }: have.has(path.basename(masterCleanRel(v, mn.n))) ? { subtitles: true }: {}),...(rec?.loudness ? { loudness: rec.loudness }: {}) });
+        ...(own ? { what: own.what, subtitles: own.subtitles ?? false } : have.has(path.basename(masterCleanRel(v, mn.n))) ? { subtitles: true } : {}), ...(rec?.loudness ? { loudness: rec.loudness } : {}) });
       continue;
     }
     const cn = masterCleanNo(name);

@@ -273,13 +273,13 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
     // the first read: the kept copy's end read again from the start of its last turn, or the tail; the stream opens
     // when it is back, from the place the read stood at
     read(ac.signal)
-.then((r) => {
+      .then((r) => {
         if (!live) return;
         if (r.ok) { setLoaded(true); setFresh(true); }
         else { setError(r.error); setFresh(true); }
         openStream(r.ok ? r.seq : undefined);
       })
-.catch(() => { if (live) { setError('The harness server is not answering'); setFresh(true); openStream(undefined); } });
+      .catch(() => { if (live) { setError('The harness server is not answering'); setFresh(true); openStream(undefined); } });
     const heard = () => { lastHeard.current = Date.now(); };
     const takeInfo = (i: ThreadInfo) => { if (live) setModelState({ choice: i.model ?? '', fallback: i.defaultModel, served: i.servedModel }); };
     const takeReserve = (i: ThreadInfo) => { if (live && i.reserve) setReserve(i.reserve); };

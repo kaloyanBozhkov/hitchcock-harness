@@ -2110,10 +2110,10 @@ export function EditPage() {
           onPick: () => setPanel({ kind: 'fades', ref, title: `${hit.track.kind === 'video' ? 'Picture' : 'Sound'} fades · ${describeClip(hit.clip)}`, anchor: anchorOf(ref), start: { fin, fout } }) }];
       })() : []),
       ...(smooth ? [{ label: 'Smooth the change', hint: `from ${fmtLevel(smooth.from)}`, disabled: readOnly || !!hit.track.locked, onPick: () => void apply(smoothChange(tl, ref)) }] : []),
-...(hit.track.kind !== 'captions' ? [{ label: hit.clip.muted ? 'Unmute this clip': 'Mute this clip', hint: 'D', disabled: readOnly || !!hit.track.locked,
+      ...(hit.track.kind !== 'captions' ? [{ label: hit.clip.muted ? 'Unmute this clip' : 'Mute this clip', hint: 'D', disabled: readOnly || !!hit.track.locked,
         onPick: () => void apply(patchClip(tl, ref, { muted: hit.clip.muted ? undefined : true }, `${hit.clip.muted ? 'unmuted' : 'muted'} ${clipName(hit.clip)}`)) }] : []),
       // a cleaned dialogue clip and its original (cleaned.ts): one press plays the other one here
-...((): MenuItem[] => {
+      ...((): MenuItem[] => {
         const now = pairPlaying(tl, ref);
         if (!now) return [];
         const which: 'original' | 'cleaned' = now === 'cleaned' ? 'original' : 'cleaned';

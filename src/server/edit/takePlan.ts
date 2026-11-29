@@ -69,7 +69,7 @@ export async function readTakePlan(filmDir: string, abs: string): Promise<TakePl
   const sent = own.find((n) => /-sent\.json$/i.test(n));
   const variation = own.includes('variation.json');
   const files = [sent && path.join(takeDir, sent), path.join(genDir, `${gen}-stands.json`), path.join(genDir, `${gen}-shots.json`), path.join(takeDir, 'check.json'), path.join(genDir, 'prompt')]
-.filter((f): f is string => !!f);
+    .filter((f): f is string => !!f);
   // read again only when one of its files changed
   const sig = (await Promise.all(files.map((f) => fs.stat(f).then((s) => `${s.size}:${Math.floor(s.mtimeMs)}`, () => '-')))).join('|') + (variation ? '|v' : '');
   const hit = memo.get(abs);
@@ -103,7 +103,7 @@ export async function readTakePlan(filmDir: string, abs: string): Promise<TakePl
     const planned = Array.isArray(check) ? check.filter((x): x is number => typeof x === 'number' && Number.isFinite(x) && x > 0) : [];
     if (planned.length) return { shots: planned.length + 1, cuts: planned, from: 'its check' };
     const prompts = (await names(path.join(genDir, 'prompt'))).map((n) => ({ n, v: new RegExp(`^${gen}-prompt-v(\\d+)\\.txt$`).exec(n)?.[1] }))
-.filter((x): x is { n: string; v: string } => !!x.v).sort((a, b) => Number(a.v) - Number(b.v));
+      .filter((x): x is { n: string; v: string } => !!x.v).sort((a, b) => Number(a.v) - Number(b.v));
     const newest = prompts[prompts.length - 1];
     const p = newest ? promptPlan(await fs.readFile(path.join(genDir, 'prompt', newest.n), 'utf8').catch(() => '')) : undefined;
     return p ? { shots: p.shots, ...(p.lengths && p.shots > 1 ? fromLengths(p.lengths) : {}), from: 'the scene\'s newest prompt' } : undefined;

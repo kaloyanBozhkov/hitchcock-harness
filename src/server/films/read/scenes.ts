@@ -307,7 +307,7 @@ export async function readScenes(
         planShots: p?.shots,
         promptVersions: pv,
         ...(views.length ? { shotViews: views } : {}),
-...(sf ? { names: sf.names }: {}),
+        ...(sf ? { names: sf.names } : {}),
         takes,
         previzPath: previzFiles.length ? `previz/${sid}/${previzFiles[previzFiles.length - 1]}` : undefined,
         more: {

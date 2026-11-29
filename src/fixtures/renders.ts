@@ -170,7 +170,7 @@ export function mockQueueRender(film: string, version: string, kind: RenderKind,
   const now = Date.now();
   const start = Math.max(now + WAIT, S.busyUntil);
   const job: MockJob = { film, version, kind, tag, options: options ?? {}, queuedAt: now, start, end: start + (plainMaster ? RUN_MASTER : RUN),
-...(plainMaster ? { n, picture: samplePicture(film), set: true }: {}) };
+    ...(plainMaster ? { n, picture: samplePicture(film), set: true } : {}) };
   S.busyUntil = job.end;
   S.jobs.set(key, job);
   return stateOf(job, now);
@@ -243,7 +243,7 @@ export function mockRenderFiles(film: string): RenderFile[] {
     const plain = j.kind === 'master' && !j.tag;
     const newest = plain ? mastersOf(film, j.version).filter((x) => stateOf(x).state === 'done').pop() : undefined;
     files.forEach((o, i) => out.push({ path: o.path, version: j.version, kind: j.kind, ...(j.tag ? { tag: j.tag, options: j.options } : {}), what: o.what || undefined, index: i,
-...(plain && j.set ? { subtitles: o.subtitles ?? false,...(i > 0 ? { main: files[0].path }: {}) }: {}),
+      ...(plain && j.set ? { subtitles: o.subtitles ?? false, ...(i > 0 ? { main: files[0].path } : {}) } : {}),
       bytes: i === 0 && st.small ? st.small.bytes : Math.round((seconds ?? 60) * (o.path.endsWith('.wav') ? 288_000 : j.kind === 'master' ? 1_100_000 : 160_000)), at: st.finishedAt, took: st.seconds, seconds, loudness: st.loudness, leftOut: st.leftOut,
       ...(i === 0 && st.small ? { small: st.small } : {}),
       ...(plain ? { n: j.n ?? 1, ...(j.picture ? { picture: j.picture } : {}), ...(newest && newest !== j ? { earlier: true } : {}) } : {}) }));

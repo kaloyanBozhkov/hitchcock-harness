@@ -212,7 +212,7 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
     if (group && many) {
       // a group in looks: its group picture per look, and its image elements
       tiles = [
-...looks.map((l): CastTile => { const t = l.tiles[0]; return {...t, key: 'look', label: l.name }; }),
+        ...looks.map((l): CastTile => { const t = l.tiles[0]; return { ...t, key: 'look', label: l.name }; }),
         agg('element', 'Image el.', ownElement),
       ];
     } else {
@@ -269,7 +269,7 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
     const earlier = (p.rounds ?? []).flatMap((r) => r.candidates.filter((c) => c.path && c.id !== p.pick).map((c) => c.path!));
     return {
       id: p.id, name: p.name, kind: 'object' as const, avatar: p.path, scenes, tiles, looks: [], done, of: tiles.length, waiting, ids: [p.id], prop: p,
-...(place ? { place }: {}),...(earlier.length ? { earlier }: {}),...(notUsed ? { notUsed: true }: {}),
+      ...(place ? { place } : {}), ...(earlier.length ? { earlier } : {}), ...(notUsed ? { notUsed: true } : {}),
       state: notUsed ? 'unused' as const : done === tiles.length ? 'done' as const : waiting.length || pic === 'now' ? 'now' as const : 'todo' as const,
     };
   });

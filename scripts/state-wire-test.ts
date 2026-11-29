@@ -55,7 +55,7 @@ function main(): void {
   const round = (n: number, misses: QCMiss[]): QCReport => ({ stage: 'previz', target: 'S1', round: n, score: 5 + n, model: 'm', at: `2026-11-2${n}T10:00:00Z`, inputs: Array.from({ length: 40 }, (_, i) => ({ path: `boards/S1/p${i}.png`, sha1: 'a'.repeat(40) })), misses, next: 'go on', file: `qc/previz-S1-r${n}.json` });
   const history = [round(1, [miss('m1'), miss('m2')]), round(2, [miss('m1', 'r2'), miss('m2'), miss('m3')]), round(3, [miss('m1', 'r2'), miss('m2', 'r3'), miss('m3')])];
   const made = {
-...(mockState(mockFilms()[0].slug) as FilmState),
+    ...(mockState(mockFilms()[0].slug) as FilmState),
     qc: { 'previz-S1': { key: 'previz-S1', stage: 'previz', target: 'S1', latest: history[2], history } },
     spend: { lines: [{ date: '2026-11-20', what: 'S1 take 1', service: 'seedance', cost: { credits: 10 }, details: { stage: '7 Takes', label: 'S1 take 1' }, more: { stage: '7 Takes', label: 'S1 take 1', costText: '10 credits', line: 4 } }], total: { credits: 10 } },
   } as unknown as FilmState;

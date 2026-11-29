@@ -27,7 +27,7 @@ let n = 0;
 const id = (p: string) => `${p}-${++n}`;
 const card = (tid: string, state: TaskCard['state'], steps = 3): TaskCard => ({
   id: tid, title: `Alma › faces · C0${tid.length % 9} round ${tid.slice(-2)}`, state, startedAt: new Date(clock).toISOString(),
-...(state === 'done' || state === 'failed' ? { endedAt: new Date(clock + 60_000).toISOString() }: {}),
+  ...(state === 'done' || state === 'failed' ? { endedAt: new Date(clock + 60_000).toISOString() } : {}),
   steps: Array.from({ length: steps }, (_, i) => ({ at: new Date(clock + i).toISOString(), text: `step ${i} ${'x'.repeat(40)}` })),
   result: state === 'done' ? { text: 'long result '.repeat(30), opens: { page: 'faces', target: 'C01' } } : undefined,
 });

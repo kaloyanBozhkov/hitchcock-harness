@@ -203,7 +203,7 @@ export function renderLists(x: ListInput): RenderLists {
     const w = fileWords(f, x.width, x.height, name);
     return { key: f.path, version: f.version, kind: f.kind, tag: f.tag, state: 'done', path: f.path, sound: w.sound, title: w.title, size: w.size, extra: w.extra, what: f.what,
       seconds: f.seconds ?? (f.version === x.shown ? x.seconds : undefined), at: f.at, took: f.took, index: f.index ?? i, ...made(f.kind, f.picture),
-...(f.kind === 'master' && !f.tag && f.earlier ? { earlier: earlierWords(f.version, f.picture) }: {}),...(f.main ? { partOf: f.main }: {}) };
+      ...(f.kind === 'master' && !f.tag && f.earlier ? { earlier: earlierWords(f.version, f.picture) } : {}), ...(f.main ? { partOf: f.main } : {}) };
   };
   const put = (r: RenderRow) => { rows.set(r.key, { ...rows.get(r.key), ...r }); };
 

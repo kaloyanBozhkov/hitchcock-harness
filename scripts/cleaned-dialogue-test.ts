@@ -343,4 +343,4 @@ async function main(): Promise<void> {
 }
 
 main().then(() => { console.log(`\n${n} checks passed`); }, (e) => { console.error(e); process.exitCode = 1; })
-.finally(() => { if (existsSync(root)) rmSync(root, { recursive: true, force: true }); });
+  .finally(() => { if (existsSync(root)) rmSync(root, { recursive: true, force: true }); });

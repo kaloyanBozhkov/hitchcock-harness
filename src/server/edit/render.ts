@@ -1054,9 +1054,9 @@ async function makeMasterSet(job: Job, film: FilmTarget, t: Timeline, scratch: s
   const mixWav = path.join(scratch, 'mix.wav');
   const vOut = (label: string, file: string) => ['-map', `[${label}]`, '-r', String(t.fps), '-frames:v', String(graph.frames), ...vEnc, '-movflags', '+faststart', file];
   const args = ['-hide_banner', '-nostdin', '-y', '-v', 'error', '-progress', 'pipe:1', '-nostats', ...graph.inputArgs, '-filter_complex_script', graph.script,
-...vOut('vout', pic),...(graph.clean ? vOut('vclean', picClean): []), '-map', '[aout]', '-c:a', 'pcm_f32le', mixWav];
+    ...vOut('vout', pic), ...(graph.clean ? vOut('vclean', picClean) : []), '-map', '[aout]', '-c:a', 'pcm_f32le', mixWav];
   logLines.push(`length ${smpte(graph.seconds, t.fps)} (${graph.frames} frames at ${t.fps} fps), ${graph.inputs} inputs`, ...graph.summary.map((x) => `  ${x}`),
-...(graph.clean ? ['  the copy without subtitles: the same picture, split before the subtitle cards, encoded beside it in the same run']: withClean ? ['  no subtitles in the cut: one file']: []),
+    ...(graph.clean ? ['  the copy without subtitles: the same picture, split before the subtitle cards, encoded beside it in the same run'] : withClean ? ['  no subtitles in the cut: one file'] : []),
     `ffmpeg ${args.map((a) => (/[\s'"]/.test(a) ? JSON.stringify(a) : a)).join(' ')}`, `-- filter_complex_script\n${await fs.readFile(graph.script, 'utf8')}`);
   const err = await ffmpeg(args, graph.seconds, (p) => onPercent(p * 0.9));
   if (err) throw new Error(`ffmpeg failed:\n${err}`);
