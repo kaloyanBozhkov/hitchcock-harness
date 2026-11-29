@@ -60,3 +60,6 @@ __pycache__/
 # Alma's keeper (docs/keeper.md): its bundle and its socket
 harness/keeper/
 harness/keeper*.sock
+
+# the built app (docs/built-app.md): the copy of tsconfig.json a build checks with (builds live in .next/builds/)
+/tsconfig.build-live.json

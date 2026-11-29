@@ -12,7 +12,13 @@
 // A `hide` event takes a turn out of the chat (a turn Alma started on her own schedule that changed nothing):
 // its rows on screen fade out first (`leaving`), then go; its ids never come back from a later read or the stream.
 // The thread of a film visited lately is kept in this browser's memory (keptStates.ts): going back shows it at once,
-// `stale` until the fresh read has come back; that read replaces what was kept.
+// `stale` until the fresh read has come back; that read replaces what was kept from the start of its last turn on.
+// Only the end of the thread is read (the whole thread was 1.7 to 5.9 MB a film switch): the last turns,
+// then on every later read only what follows the start of the last turn held (threadPages.ts, src/lib/threadTail.ts);
+// older turns come when the column scrolls up (`loadOlder`). What the readers need from the whole thread comes with
+// the tail as facts: the cards spawned earlier (`tasks` has them all), the messages before (`olderMessages`), the last
+// balance and the "Release texts" asks (`facts`). The stream opens after the first read, from the place that read
+// stood at (?after=), so its replay does not send the thread's end a second time.
 import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { HIDEABLE_KINDS, type AlmaModel, type HarnessContext, type SpendLine, type TaskCard, type ThreadEvent, type ThreadInfo } from '@/server/types';
 import { latestTasks } from '@/components/lib/derive';
@@ -21,6 +27,8 @@ import { useFilm } from './film';
 import { almaFetch, arrived, onPosted, outbound, subscribeOutbox } from './almaOutbox';
 import { pendingKey, settle, userIds, type PendingSend } from './pendingSends';
 import { keepThread, keptThread } from './keptStates';
+import { anchorOf, applyFrom, beforeHeld, fromTail, prependOlder, trimToTail, type Held } from './threadPages';
+import { TAIL_TURNS, type ThreadFacts, type ThreadPage } from '@/lib/threadTail';
 
 interface ThreadValue {
   events: ThreadEvent[];
@@ -48,9 +56,20 @@ interface ThreadValue {
   stop: () => Promise<boolean>;
   /** Ids of events leaving the chat now (a hidden turn's rows fade out, then go). */
   leaving: ReadonlySet<string>;
+  /** `events` is the end of the thread: older turns exist on the server. */
+  more: boolean;
+  /** Reads the turns before `events[0]` and puts them in front; false when there was nothing to read. */
+  loadOlder: () => Promise<boolean>;
+  /** Reads older turns until `found(events)` holds or the thread's start is reached (a card opened from the tray). */
+  loadUntil: (found: (events: ThreadEvent[]) => boolean) => Promise<boolean>;
+  /** The user's and Alma's messages before `events[0]` (the column's count adds the ones held). */
+  olderMessages: number;
+  /** What the readers need from the whole thread (the last balance, the "Release texts" asks). */
+  facts?: ThreadFacts;
 }
 const NONE: ReadonlySet<string> = new Set();
-const Ctx = createContext<ThreadValue>({ events: [], loaded: false, tasks: [], sending: false, toAlma: false, send: async () => false, stop: async () => false, model: { choice: '' }, setModel: async () => false, turnOnReserve: async () => ({ ok: false }), leaving: NONE });
+const Ctx = createContext<ThreadValue>({ events: [], loaded: false, tasks: [], sending: false, toAlma: false, send: async () => false, stop: async () => false, model: { choice: '' }, setModel: async () => false, turnOnReserve: async () => ({ ok: false }), leaving: NONE,
+  more: false, loadOlder: async () => false, loadUntil: async () => false, olderMessages: 0 });
 
 /** The messages sent from here that the thread has not got back yet, in a context of their own: a tap redraws the
  *  thread column, not every reader of the thread (the sidebar, the pages). */
@@ -107,6 +126,14 @@ const ends = (e: ThreadEvent) => e.kind === 'result' || e.kind === 'error';
 /** A card seen within this long of its start is "seen starting": the spend rows already there are not its. */
 const SEEN_STARTING_MS = 15_000;
 
+/** Cards (the ones spawned before the thread held) with their credits from spend.md, as withCosts does for events. */
+function costCards(cards: TaskCard[], lines: SpendLine[] | undefined, baselines: Map<string, Set<string>>): TaskCard[] {
+  if (!lines?.length) return cards;
+  return cards.map((t) => { if (t.cost) return t; const cost = cardCost(t, lines, baselines.get(t.id)); return cost ? { ...t, cost } : t; });
+}
+
+const EMPTY: Held = { events: [], more: false, olderMessages: 0, older: new Map() };
+
 /** Every task card gets its credits from spend.md (TaskCardCost.ts); a card already carrying a cost keeps it. */
 function withCosts(events: ThreadEvent[], lines: SpendLine[] | undefined, baselines: Map<string, Set<string>>): ThreadEvent[] {
   if (!lines?.length) return events;
@@ -124,13 +151,22 @@ function withCosts(events: ThreadEvent[], lines: SpendLine[] | undefined, baseli
 export function ThreadProvider({ film, children }: { film: string; children: React.ReactNode }) {
   // the kept copy of this thread (keptStates.ts), shown until the fresh read replaces it
   const [kept0] = useState(() => keptThread(film));
-  const fromKept = useRef<ReadonlySet<ThreadEvent>>(new Set(kept0?.events ?? []));
-  const [events, setEvents] = useState<ThreadEvent[]>(() => kept0?.events ?? []);
+  const [held, setHeld] = useState<Held>(() => (kept0 ? { events: kept0.events, more: kept0.more ?? false, olderMessages: kept0.olderMessages ?? 0, older: new Map((kept0.older ?? []).map((t) => [t.id, t])) } : EMPTY));
+  const events = held.events;
+  const setEvents = useCallback((f: (l: ThreadEvent[]) => ThreadEvent[]) => setHeld((h) => { const ev = f(h.events); return ev === h.events ? h : { ...h, events: ev }; }), []);
+  const heldNow = useRef(held);
+  useEffect(() => { heldNow.current = held; }, [held]);
+  const [facts, setFacts] = useState<ThreadFacts | undefined>(() => kept0?.facts);
   const [loaded, setLoaded] = useState(!!kept0);
   const [freshRead, setFresh] = useState(false);
   const [model, setModelState] = useState<ThreadValue['model']>(() => kept0?.model ?? { choice: '' });
   const [reserve, setReserve] = useState<ThreadValue['reserve']>(() => kept0?.reserve);
-  useEffect(() => { if (loaded) keepThread(film, { events, model, reserve }); }, [film, loaded, events, model, reserve]);
+  // the kept copy holds the thread's end only (the last turns), as the first read gives it
+  useEffect(() => {
+    if (!loaded) return;
+    const t = trimToTail(held, TAIL_TURNS);
+    keepThread(film, { events: t.events, more: t.more, olderMessages: t.olderMessages, older: [...t.older.values()], facts, model, reserve });
+  }, [film, loaded, held, facts, model, reserve]);
   const [error, setError] = useState<string>();
   const [queue, setQueue] = useState<PendingSend[]>([]);
   // event id → the key of the pending bubble it replaced, kept after the pending one is gone
@@ -170,47 +206,89 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
     return rest;
   }, []);
 
+  /** Reads the thread's end: from the start of the last turn held, or the tail when nothing is held. The events held
+   *  before that start stay; the ones that came on the stream after the server's read stay too. */
+  const read = useCallback(async (signal?: AbortSignal): Promise<{ ok: true; seq?: number } | { ok: false; error: string }> => {
+    const anchor = anchorOf(heldNow.current.events);
+    const r = await fetch(`/api/films/${film}/thread?view=tail${anchor ? `&from=${encodeURIComponent(anchor)}` : ''}`, { cache: 'no-store', signal });
+    if (!r.ok) return { ok: false, error: ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `thread: ${r.status}` };
+    const page = (await r.json()) as ThreadPage & { seq?: number };
+    page.events = take(page.events);
+    setHeld((h) => {
+      const next = anchor && !page.reset && h.events.some((e) => e.id === anchor) ? applyFrom(h, anchor, page) : fromTail(page);
+      const last = next.events.length ? Date.parse(next.events[next.events.length - 1].at) : -Infinity;
+      const ids = new Set(next.events.map((e) => e.id));
+      const extra = h.events.filter((e) => !ids.has(e.id) && Date.parse(e.at) >= last && !(e.kind === 'assistant_text' && e.partial && page.events.some((x) => x.id === e.id)));
+      return extra.length ? { ...next, events: mergeAll(next.events, extra) } : next;
+    });
+    if (page.facts) setFacts(page.facts);
+    return { ok: true, seq: page.seq };
+  }, [film, take]);
+
   const refresh = useCallback(async () => {
     lastPoll.current = Date.now();
-    try {
-      const r = await fetch(`/api/films/${film}/thread`, { cache: 'no-store' });
-      if (!r.ok) return;
-      const list = take((await r.json()) as ThreadEvent[]);
-      setEvents((l) => mergeAll(l, list));
-    } catch { /* the next poll tries again */ }
+    try { await read(); } catch { /* the next poll tries again */ }
+  }, [read]);
+
+  // older turns, read when the column scrolls up (one read at a time)
+  const olderRead = useRef<Promise<boolean> | null>(null);
+  const loadOlder = useCallback((): Promise<boolean> => {
+    if (olderRead.current) return olderRead.current;
+    const h = heldNow.current;
+    if (!h.more || !h.events.length) return Promise.resolve(false);
+    const first = h.events[0].id;
+    const p = (async () => {
+      try {
+        const r = await fetch(`/api/films/${film}/thread?view=tail&before=${encodeURIComponent(first)}`, { cache: 'no-store' });
+        if (!r.ok) return false;
+        const page = (await r.json()) as ThreadPage;
+        page.events = take(page.events);
+        setHeld((cur) => (cur.events[0]?.id === first ? prependOlder(cur, page) : cur));
+        return page.events.length > 0;
+      } catch {
+        return false;
+      } finally {
+        olderRead.current = null;
+      }
+    })();
+    olderRead.current = p;
+    return p;
   }, [film, take]);
+  const loadUntil = useCallback(async (found: (events: ThreadEvent[]) => boolean): Promise<boolean> => {
+    for (let i = 0; i < 100; i++) {
+      if (found(heldNow.current.events)) return true;
+      if (!heldNow.current.more) return false;
+      if (!(await loadOlder())) return found(heldNow.current.events);
+      // the older turns drawn (the ref follows the render)
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    return found(heldNow.current.events);
+  }, [loadOlder]);
 
   useEffect(() => {
     let live = true;
     hiddenIds.current = new Set();
-    fetch(`/api/films/${film}/thread`, { cache: 'no-store' })
-      .then(async (r) => {
+    const ac = new AbortController();
+    let es: EventSource | undefined;
+    // the first read: the kept copy's end read again from the start of its last turn, or the tail; the stream opens
+    // when it is back, from the place the read stood at
+    read(ac.signal)
+.then((r) => {
         if (!live) return;
-        if (r.ok) {
-          const list = take((await r.json()) as ThreadEvent[]);
-          // a message sent moments ago and not answered yet (the Idea page's first message) opens her turn below; of
-          // the kept copy only what this read also has stays (the rest came from the stream since, or is gone)
-          const was = fromKept.current;
-          fromKept.current = new Set();
-          setEvents((l) => mergeAll(list, was.size ? l.filter((e) => !was.has(e)) : l));
-          setLoaded(true);
-          setFresh(true);
-        }
-        else { setError(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `thread: ${r.status}`); setFresh(true); }
+        if (r.ok) { setLoaded(true); setFresh(true); }
+        else { setError(r.error); setFresh(true); }
+        openStream(r.ok ? r.seq : undefined);
       })
-.catch(() => { if (live) { setError('The harness server is not answering'); setFresh(true); } });
-    const es = new EventSource(`/api/films/${film}/thread/stream`);
+.catch(() => { if (live) { setError('The harness server is not answering'); setFresh(true); openStream(undefined); } });
     const heard = () => { lastHeard.current = Date.now(); };
-    es.onopen = heard;
-    es.addEventListener('ping', heard);
     const takeInfo = (i: ThreadInfo) => { if (live) setModelState({ choice: i.model ?? '', fallback: i.defaultModel, served: i.servedModel }); };
     const takeReserve = (i: ThreadInfo) => { if (live && i.reserve) setReserve(i.reserve); };
     fetch(`/api/films/${film}/thread?info=1`, { cache: 'no-store' }).then(async (r) => { if (r.ok) { const i = (await r.json()) as ThreadInfo; takeInfo(i); takeReserve(i); } }).catch(() => undefined);
-    es.addEventListener('info', (m) => {
+    const onInfo = (m: Event) => {
       heard();
       // the first frame of a stream can come before the saved choice is read: only a frame that knows the default counts
       try { const i = JSON.parse((m as MessageEvent<string>).data) as ThreadInfo; if (i.defaultModel !== undefined || i.model) takeInfo(i); takeReserve(i); } catch { /* a partial frame */ }
-    });
+    };
     // Events are applied in batches, a few hundredths of a second apart: on connect the stream replays up to 500
     // events, which were 500 renders of the whole thread, and a task replayed as running and then as finished
     // lit the running tray for a moment.
@@ -220,12 +298,31 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
       flushAt = undefined;
       const batch = live ? take(queue) : [];
       queue = [];
-      if (batch.length) setEvents((l) => mergeAll(l, batch));
+      if (!batch.length) return;
+      setHeld((h) => {
+        // a replayed event of a turn before the ones held is left for the older read; a card goes aside for `tasks`
+        const known = new Set(h.events.map((e) => e.id));
+        let older = h.older;
+        const keep: ThreadEvent[] = [];
+        for (const e of batch) {
+          if (!beforeHeld(h, e, (id) => known.has(id))) { keep.push(e); continue; }
+          if (e.kind === 'task') { if (older === h.older) older = new Map(older); (older as Map<string, TaskCard>).set(e.task.id, e.task); }
+        }
+        const ev = keep.length ? mergeAll(h.events, keep) : h.events;
+        return ev === h.events && older === h.older ? h : { ...h, events: ev, older };
+      });
     };
-    es.onmessage = (m) => {
-      heard();
-      try { queue.push(JSON.parse(m.data) as ThreadEvent); } catch { return; /* a partial frame */ }
-      flushAt ??= setTimeout(flush, 30);
+    const openStream = (after: number | undefined) => {
+      if (!live || es) return;
+      es = new EventSource(`/api/films/${film}/thread/stream${after ? `?after=${after}` : ''}`);
+      es.onopen = heard;
+      es.addEventListener('ping', heard);
+      es.addEventListener('info', onInfo);
+      es.onmessage = (m) => {
+        heard();
+        try { queue.push(JSON.parse(m.data) as ThreadEvent); } catch { return; /* a partial frame */ }
+        flushAt ??= setTimeout(flush, 30);
+      };
     };
     lastHeard.current = Date.now();
     const timer = setInterval(() => {
@@ -243,8 +340,8 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
       fastUntil.current = Date.now() + FAST_POLL_FOR_MS;
       void refresh();
     });
-    return () => { live = false; es.close(); clearInterval(timer); clearTimeout(flushAt); offPosted(); };
-  }, [film, refresh, take]);
+    return () => { live = false; ac.abort(); es?.close(); clearInterval(timer); clearTimeout(flushAt); offPosted(); };
+  }, [film, read, refresh]);
 
   const out = useSyncExternalStore(subscribeOutbox, () => outbound(film) > 0, () => false);
   useEffect(() => {
@@ -375,8 +472,17 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
     setBaselines((m) => { const next = new Map(m); for (const e of fresh) if (!next.has(e.task.id)) next.set(e.task.id, keys); return next; });
   }, [events, lines, baselines]);
   const costed = useMemo(() => withCosts(events, lines, baselines), [events, lines, baselines]);
+  const olderCards = useMemo(() => costCards([...held.older.values()], lines, baselines), [held.older, lines, baselines]);
 
-  const tasks = useMemo(() => latestTasks(costed), [costed]);
+  // every card of the thread: the ones spawned before the turns held (from the server's list), then the ones held
+  const tasks = useMemo(() => {
+    const held = latestTasks(costed);
+    if (!olderCards.length) return held;
+    const m = new Map<string, TaskCard>();
+    for (const t of olderCards) m.set(t.id, t);
+    for (const t of held) m.set(t.id, t);
+    return [...m.values()];
+  }, [costed, olderCards]);
   const setModel = useCallback(async (m: AlmaModel): Promise<boolean> => {
     const before = model;
     setModelState((x) => ({ ...x, choice: m, served: undefined }));
@@ -400,8 +506,10 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
     }
   }, []);
   const stale = loaded && !freshRead;
-  const value = useMemo(() => ({ events: costed, loaded, stale, tasks, error, sending, toAlma, workingSince, send, stop, model, setModel, reserve, turnOnReserve, leaving }),
-    [costed, loaded, stale, tasks, error, sending, toAlma, workingSince, send, stop, model, setModel, reserve, turnOnReserve, leaving]);
+  const more = held.more;
+  const olderMessages = held.olderMessages;
+  const value = useMemo(() => ({ events: costed, loaded, stale, tasks, error, sending, toAlma, workingSince, send, stop, model, setModel, reserve, turnOnReserve, leaving, more, loadOlder, loadUntil, olderMessages, facts }),
+    [costed, loaded, stale, tasks, error, sending, toAlma, workingSince, send, stop, model, setModel, reserve, turnOnReserve, leaving, more, loadOlder, loadUntil, olderMessages, facts]);
   return <Ctx.Provider value={value}><PendingCtx.Provider value={pendingValue}>{children}</PendingCtx.Provider></Ctx.Provider>;
 }
 

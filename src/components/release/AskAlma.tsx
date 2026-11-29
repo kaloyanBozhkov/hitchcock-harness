@@ -73,12 +73,12 @@ export function SinceRead({ film, p }: { film: string; p: Platform }) {
  *  task of hers about the release) it says so. */
 export function NoTexts({ film, final }: { film: string; final: ReleaseFinal }) {
   const sendAs = useSendAsUser(film);
-  const { workingSince, tasks, events } = useThread();
+  const { workingSince, tasks, events, facts } = useThread();
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string>();
   const releaseTask = tasks.some((t) => (t.state === 'running' || t.state === 'queued') && /release|texts?\b|caption/i.test(t.title));
   // naming the final already asked for them: said as sent, not offered again
-  const asked = useMemo(() => textsAsked(events, tasks, { final: { version: final.version }, platforms: 0 }), [events, tasks, final.version]);
+  const asked = useMemo(() => textsAsked(events, tasks, { final: { version: final.version }, platforms: 0 }, facts?.textsAsks), [events, tasks, final.version, facts]);
   const working = (sent && workingSince !== undefined) || releaseTask || asked;
   const ask = async () => {
     const ok = await sendAs(draftAsk(film, final));

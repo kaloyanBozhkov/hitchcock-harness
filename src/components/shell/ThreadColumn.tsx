@@ -226,7 +226,7 @@ function ReserveOffer({ onUse }: { onUse: () => Promise<{ ok: boolean; error?: s
 }
 
 export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: () => void }) {
-  const { events, loaded, tasks, error, toAlma, workingSince, model, setModel, reserve, turnOnReserve, leaving } = useThread();
+  const { events, loaded, tasks, error, toAlma, workingSince, model, setModel, reserve, turnOnReserve, leaving, more: olderOnServer, loadOlder, loadUntil, olderMessages } = useThread();
   const { pending, keyOf, retry } = usePendingSends();
   const threadW = useSize('thread');
   const ready = useHydrated();
@@ -238,7 +238,8 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
     ...rows(events, keyOf),
     ...pending.map((p): Row => ({ kind: 'event', key: p.key, pending: p, e: { kind: 'user', id: p.key, at: new Date(p.at).toISOString(), text: p.text, context: p.context } })),
   ], [events, keyOf, pending]);
-  // a long thread is thousands of elements: show the newest, the rest on a click (12 Nov: the page was slow to type in)
+  // a long thread is thousands of elements: show the newest, the rest on a click or a scroll to the top (12 Nov: the page
+  // was slow to type in); the thread itself is read from its end, older turns from the server when the rows held run out
   const [more, setMore] = useState(0);
   const KEEP = 40;
   const hidden = Math.max(0, all.length - KEEP - more);
@@ -249,7 +250,8 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
   const queued = tasks.filter((t) => t.state === 'queued');
   const tray = [...running, ...queued];
   const trayLabel = tray.length ? `${running.length} running${queued.length ? ` · ${queued.length} queued` : ''}` : 'Nothing running';
-  const messages = events.filter((e) => e.kind === 'user' || e.kind === 'assistant_text').length;
+  // the whole thread's count: the messages before the turns held (the server's count) and the ones held
+  const messages = olderMessages + events.filter((e) => e.kind === 'user' || e.kind === 'assistant_text').length;
   const stage = state?.film.stage;
   const lastUser = [...events].reverse().find((e) => e.kind === 'user');
   // one line that never wraps; the film's name is in the page header, so it is not repeated here
@@ -278,9 +280,60 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
 
   // Follow the newest message while the reader is at the bottom; leave them be when they scrolled up.
   const atBottom = useRef(true);
+  // Earlier rows (and older turns from the server once the rows held are all shown) come on "Show earlier messages" or
+  // when the reader nears the top; the row they were reading stays where it was on the screen through every render of
+  // that (a date line that goes or comes above it included), the browser's own anchoring off meanwhile.
+  // a few rows from the top of the screen down: a date line above the first of them can go when older turns of the same
+  // day come, so the first one still drawn is the one kept in place
+  const pinned = useRef<{ node: Element; y: number }[] | null>(null);
+  const revealing = useRef(false);
+  // the scroll position this column set itself (its scroll event is not the reader's)
+  const ownScroll = useRef(-1);
+  const earlier = hidden > 0 || olderOnServer;
+  const pin = (): void => {
+    const el = scroller.current;
+    const inner = content.current;
+    if (!el || !inner) return;
+    const top = el.getBoundingClientRect().top;
+    const kids = [...inner.children];
+    // the rows that start on the screen: one above them growing (a late height) is made up for, not passed on
+    let i = kids.findIndex((x) => x.getBoundingClientRect().top >= top);
+    if (i < 0) i = kids.findIndex((x) => x.getBoundingClientRect().bottom > top + 1);
+    pinned.current = i < 0 ? null : kids.slice(i, i + 6).map((node) => ({ node, y: node.getBoundingClientRect().top - top }));
+  };
+  const reveal = async (): Promise<void> => {
+    if (revealing.current) return;
+    revealing.current = true;
+    const el = scroller.current;
+    pin();
+    if (el) el.style.overflowAnchor = 'none';
+    try {
+      if (hidden === 0 && olderOnServer) await loadOlder();
+      setMore((m) => m + 80);
+    } finally {
+      // let go once the rows are drawn and have settled their height (a row grows a frame after it is drawn)
+      setTimeout(() => {
+        pinned.current = null;
+        if (el) el.style.overflowAnchor = '';
+        revealing.current = false;
+      }, 400);
+    }
+  };
+  const holdPinned = (): void => {
+    const el = scroller.current;
+    const p = pinned.current?.find((x) => x.node.isConnected);
+    if (!el || !p) return;
+    const moved = p.node.getBoundingClientRect().top - el.getBoundingClientRect().top - p.y;
+    if (Math.abs(moved) >= 1) { el.scrollTop += moved; ownScroll.current = el.scrollTop; }
+  };
+  useLayoutEffect(holdPinned, [list]);
   const onScroll = () => {
     const el = scroller.current;
-    if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    if (!el) return;
+    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    // the reader scrolls while older rows come: the row kept in place is the one they are at now
+    if (pinned.current) { if (Math.abs(el.scrollTop - ownScroll.current) >= 1) pin(); }
+    else if (earlier && el.scrollTop < 400 && !atBottom.current) void reveal();
   };
   const working = workingSince !== undefined;
   // any message to Alma, from the box or a page's button, reads as on its way at once (almaOutbox.ts)
@@ -306,7 +359,7 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
     const el = scroller.current;
     const inner = content.current;
     if (!el || !inner) return;
-    const ro = new ResizeObserver(() => { if (atBottom.current) el.scrollTop = el.scrollHeight; });
+    const ro = new ResizeObserver(() => { if (atBottom.current) el.scrollTop = el.scrollHeight; else holdPinned(); });
     ro.observe(inner);
     return () => ro.disconnect();
   }, []);
@@ -389,10 +442,14 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
     ui.setOpenTask(open ? undefined : t.id);
     ui.addChip({ id: `task:${t.id}`, label: taskChipLabel(t), ref: t.id });
   }
-  function fromTray(t: Task) {
+  async function fromTray(t: Task) {
     ui.setOpenTask(t.id);
     ui.addChip({ id: `task:${t.id}`, label: taskChipLabel(t), ref: t.id });
     ui.setThreadOpen(true);
+    // a card spawned before the turns held: the older turns are read down to it, and every row shown, so it is there
+    const has = (l: ThreadEvent[]) => l.some((e) => e.kind === 'task' && e.task.id === t.id);
+    if (!has(events)) await loadUntil(has);
+    if (!document.getElementById(`task-${t.id}`)) setMore((m) => m + 100_000);
     setTimeout(() => document.getElementById(`task-${t.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
   }
 
@@ -461,9 +518,9 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
         <div ref={scroller} onScroll={onScroll} className="scroll min-h-0 flex-1 overflow-y-auto">
           <div ref={content} className="flex flex-col gap-3 p-4">
             {error && <div className="rounded-lg border border-dashed border-edge-strong p-3 text-[12px] text-sub">{error}</div>}
-            {hidden > 0 && (
-              <button type="button" onClick={() => setMore((m) => m + 80)} className="mx-auto cursor-pointer rounded-full border border-edge bg-transparent px-3 py-1 text-[12px] text-sub hover:bg-raised hover:text-ink">
-                Show earlier messages · {hidden} more
+            {earlier && (
+              <button type="button" onClick={() => void reveal()} className="mx-auto cursor-pointer rounded-full border border-edge bg-transparent px-3 py-1 text-[12px] text-sub hover:bg-raised hover:text-ink">
+                Show earlier messages{hidden > 0 ? ` · ${hidden} more` : ''}
               </button>
             )}
             {list.map((r) => {

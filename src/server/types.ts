@@ -501,6 +501,9 @@ export interface TaskCard {
   toolUses?: number;            // the sub-agent's tool calls so far (task_progress usage.tool_uses; live cards, 9 Nov)
   steps: { at: string; text: string }[];   // tool lines, Claude Code style
   result?: { text: string; opens?: { page: string; target?: string } };
+  /** A short copy of a card spawned before the part of the thread the page holds (src/lib/threadTail.ts): no steps and
+   *  no result text; the whole card comes with the older part of the thread when it is read. */
+  brief?: boolean;
 }
 
 /** What the composer sends with every message, built from the chips. Serialised as

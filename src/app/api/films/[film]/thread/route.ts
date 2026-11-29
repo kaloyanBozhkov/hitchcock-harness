@@ -1,4 +1,7 @@
 // GET  → ThreadEvent[] (history: the session transcript merged with this server's live events)
+// GET ?view=tail → ThreadPage & {seq} (src/lib/threadTail.ts): the last turns only, with the facts the page needs from the
+//     whole thread; &from=<event id> every event from that one on (the page holds the rest); &before=<event id> the turns
+//     before it (the page scrolled up). `seq`: open the stream with ?after=<seq> for what comes next.
 // GET ?info=1 → ThreadInfo
 // POST {text, context?} → 202 {event, info}: queued for Alma; follow the stream route for her answer
 // PATCH {model} → changes the model this film's Alma runs on; answers the new ThreadInfo
@@ -12,6 +15,8 @@ import { hasReserveKey, readReserve } from '@/server/claude/reserve';
 import { isMock, mockPost, mockStop, mockThread } from '@/fixtures/mock';
 import { hasCommand } from '@/server/context';
 import { knownThread, parseContext, sendToAlma, threadHistory, threadInfo, validFilm } from '@/server/claude/thread';
+import { threadPage } from '@/lib/threadTail';
+import { jsonAnswer } from '@/server/answer';
 
 type Ctx = { params: Promise<{ film: string }> };
 
@@ -25,14 +30,22 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   await connection();
   const { film } = await ctx.params;
   if (!validFilm(film)) return Response.json({ error: 'unknown film' }, { status: 404 });
+  const q = new URL(req.url).searchParams;
+  const tail = q.get('view') === 'tail';
+  const opts = { from: q.get('from') || undefined, before: q.get('before') || undefined, turns: Number(q.get('turns')) || undefined };
   if (isMock()) {
     // workstream A's fixture shim, removed at integration; the info answer carries the real reserve switch
-    if (new URL(req.url).searchParams.get('info')) return Response.json({ film, messageCount: 0, running: [], reserve: mockReserve() });
-    return Response.json(mockThread(film));
+    if (q.get('info')) return Response.json({ film, messageCount: 0, running: [], reserve: mockReserve() });
+    return jsonAnswer(req, tail ? threadPage(mockThread(film), opts) : mockThread(film));
   }
-  if (new URL(req.url).searchParams.get('info')) return Response.json(await threadInfo(film));
+  if (q.get('info')) return Response.json(await threadInfo(film));
+  // the stream's place before the history is read: the stream opened after it from here misses nothing
+  const seq = tail ? alma(film).currentSeq() : 0;
   const { events, warnings } = await threadHistory(film);
-  return Response.json(events, { headers: warnings.length ? { 'X-Harness-Warnings': encodeURIComponent(warnings.join(' | ')) } : {} });
+  const headers: Record<string, string> = warnings.length ? { 'X-Harness-Warnings': encodeURIComponent(warnings.join(' | ')) } : {};
+  // compressed when the browser accepts it (src/server/encoding.ts)
+  if (tail) return jsonAnswer(req, { ...threadPage(events, opts), seq }, headers);
+  return jsonAnswer(req, events, headers);
 }
 
 export async function POST(req: Request, ctx: Ctx): Promise<Response> {

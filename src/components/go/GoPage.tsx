@@ -14,6 +14,7 @@ import { Loading, PageBody, StageTitle } from '@/components/shell/StageTitle';
 import { QCChip } from '@/components/shell/QCChip';
 import { Btn } from '@/components/shell/atoms';
 import { useFilmPage, filmMeta } from '@/components/pages/common';
+import { useThread } from '@/components/data/thread';
 import { Reveal } from '@/components/shell/Reveal';
 import { takesReady } from '@/components/edit/takesReady';
 import { GoSceneCard } from './GoScene';
@@ -46,6 +47,8 @@ function useThreadPanelHeight(): number {
 
 export function GoPage() {
   const { film, state, error, ui, base, events } = useFilmPage();
+  // the thread held is its end: an older balance comes from the whole thread's facts
+  const threadFacts = useThread().facts;
   const { review, error: goError } = useGo(film);
   const [withTakes, setWithTakes] = useState(false);
   const [selected, setSelected] = useState<string>();
@@ -65,7 +68,7 @@ export function GoPage() {
   if (!state) return <Loading error={error} />;
   if (!review) return <Loading error={goError ?? 'Reading the prompts, media lists and checks…'} />;
 
-  const balance = review.balance ?? threadBalance(events);
+  const balance = review.balance ?? threadBalance(events) ?? threadFacts?.balance;
   const after = balance ? Math.round((balance.credits - total) * 100) / 100 : undefined;
   const go = () => {
     // the go as a chip with its quote on it; the press on Send stays the user's

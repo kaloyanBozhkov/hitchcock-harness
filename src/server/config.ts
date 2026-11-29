@@ -69,7 +69,8 @@ export function harnessConfig(): HarnessConfig {
     finalCuts: env.HARNESS_FINAL_CUTS ? split(env.HARNESS_FINAL_CUTS) : [path.join(/*turbopackIgnore: true*/ assets, 'final-cuts')],
     library: env.HARNESS_LIBRARY || path.join(/*turbopackIgnore: true*/ assets, 'library'),
     port: harnessPort(),
-    harnessDir: path.join(process.cwd(), 'harness'),
+    // HARNESS_DIR as in claude/config.ts, so a side server (the built app's smoke check) writes nothing into harness/
+    harnessDir: process.env.HARNESS_DIR || path.join(process.cwd(), 'harness'),
     driveRoot: assets,
     auto480p: env.HARNESS_AUTO_480P === '1',
   };

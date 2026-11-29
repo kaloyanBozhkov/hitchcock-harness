@@ -1,8 +1,22 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import type { NextConfig } from "next";
 import packageJson from "./package.json";
 
+// A plain `next build` (no HARNESS_DIST) empties .next before it builds, .next/builds/ included: in a folder that runs
+// the built app that deletes the build its server reads. Refuse it there (docs/built-app.md); worktrees have no builds.
+if (!process.env.HARNESS_DIST && process.argv.includes("build") && existsSync(path.join(process.cwd(), ".next", "builds", "current"))) {
+  throw new Error("This folder runs the built app (.next/builds/current): a plain `next build` would delete its builds. Use scripts/build-live.sh (or set HARNESS_DIST).");
+}
+
 const nextConfig: NextConfig = {
-  /* config options here */
+  // The built app (docs/built-app.md): each build goes into its own folder under .next/builds/, named by
+  // HARNESS_DIST at build and at start, so a new build never overwrites the files a running `next start` reads.
+  // Unset (next dev, a plain next build): .next as before.
+  distDir: process.env.HARNESS_DIST || '.next',
+  // A build names a new distDir, and Next then adds that folder's types to the tsconfig it checks with. build-live.sh
+  // points it at a copy (tsconfig.build-live.json, ignored by git), so tsconfig.json never changes under `next dev`.
+  typescript: { tsconfigPath: process.env.HARNESS_TSCONFIG || 'tsconfig.json' },
   cacheComponents: true,
   // the version the sidebar shows under the name (package.json's)
   env: { HARNESS_VERSION: packageJson.version },

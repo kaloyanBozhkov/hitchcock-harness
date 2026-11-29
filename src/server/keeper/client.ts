@@ -3,7 +3,7 @@
 // read as they read an AlmaSession in process; and starting the keeper when nothing answers on its socket.
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import type { AlmaModel, HarnessContext, TaskCard, ThreadEvent, ThreadInfo } from '../types';
@@ -196,15 +196,25 @@ async function startKeeper(paths: KeeperPaths, mode: string, harnessDir: string)
   mkdirSync(paths.bundleDir, { recursive: true });
   const out = path.join(paths.bundleDir, 'keeper.cjs');
   const tmp = `${out}.${process.pid}-${randomUUID().slice(0, 8)}.tmp.cjs`;
-  await new Promise<void>((resolve, reject) => {
-    execFile(esbuild, [entry, '--bundle', '--platform=node', '--format=cjs', '--target=node22', `--tsconfig=${path.join(root, 'tsconfig.json')}`, `--outfile=${tmp}`, '--log-level=error'],
-      { cwd: root, env: childEnv(), timeout: 60_000 }, (err, _o, stderr) => (err ? reject(new Error(`could not build the keeper: ${String(stderr || err.message).slice(0, 500)}`)) : resolve()));
-  });
+  // The built app (docs/built-app.md): the keeper was bundled with the build, from the same commit as the pages, and
+  // start-live.sh names it in HARNESS_KEEPER_BUNDLE; the source on disk may be newer than the build, so it is not used.
+  const prebuilt = process.env.HARNESS_KEEPER_BUNDLE;
+  if (prebuilt && existsSync(prebuilt)) {
+    copyFileSync(prebuilt, tmp);
+  } else {
+    if (prebuilt) console.warn(`keeper: HARNESS_KEEPER_BUNDLE ${prebuilt} is missing; bundling the keeper from the source on disk`);
+    await new Promise<void>((resolve, reject) => {
+      execFile(esbuild, [entry, '--bundle', '--platform=node', '--format=cjs', '--target=node22', `--tsconfig=${path.join(root, 'tsconfig.json')}`, `--outfile=${tmp}`, '--log-level=error'],
+        { cwd: root, env: childEnv(), timeout: 60_000 }, (err, _o, stderr) => (err ? reject(new Error(`could not build the keeper: ${String(stderr || err.message).slice(0, 500)}`)) : resolve()));
+    });
+  }
   renameSync(tmp, out);
   mkdirSync(path.dirname(paths.log), { recursive: true });
   const fd = openSync(paths.log, 'a');
   const env = childEnv();
-  for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'NODE_OPTIONS']) delete env[k];
+  // NODE_ENV: next dev sets development and next start production; neither belongs in Alma's shell (an `npm install`
+  // under production skips dev dependencies), so the keeper and its Almas get the same environment from either.
+  for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'NODE_OPTIONS', 'NODE_ENV', 'HARNESS_DIST', 'HARNESS_KEEPER_BUNDLE']) delete env[k];
   try {
     const child = spawn(process.execPath, [out, KEEPER_MARKER, harnessDir, mode], { cwd: root, detached: true, stdio: ['ignore', fd, fd], env });
     child.on('error', () => undefined);

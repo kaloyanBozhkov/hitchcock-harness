@@ -137,8 +137,8 @@ export function LeftTab({ film, tl, input, onDo, onUntick, error, here, from, fr
   const cues = useSrtCues(film, tl);
   const work = useEditWork();
   // Alma asked for the platforms' texts for the final and on them (naming the final sends the ask)
-  const { events, tasks } = useThread();
-  const drafting = useMemo(() => textsAsked(events, tasks, input.release), [events, tasks, input.release]);
+  const { events, tasks, facts } = useThread();
+  const drafting = useMemo(() => textsAsked(events, tasks, input.release, facts?.textsAsks), [events, tasks, input.release, facts?.textsAsks]);
   const view = useMemo(() => whatIsLeft({ ...input, subs: subsCounts(tl, cues), work, fresh, board, drafting }), [input, tl, cues, work, fresh, board, drafting]);
   // the step the film page sent the user to: into view, once it is drawn
   const listRef = useRef<HTMLOListElement>(null);

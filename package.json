@@ -106,6 +106,10 @@
     "keeper:test": "tsx scripts/keeper-test.ts",
     "state-kept:test": "tsx scripts/state-kept-test.ts",
     "subagent-parse:test": "tsx scripts/subagent-parse-test.ts",
+    "state-same:test": "tsx scripts/state-same-test.ts",
+    "thread-tail:test": "tsx scripts/thread-tail-test.ts",
+    "state-wire:test": "tsx scripts/state-wire-test.ts",
+    "encoding:test": "tsx scripts/encoding-test.ts",
     "test:quick": "node tests/run.mjs quick",
     "test:changed": "node tests/run.mjs changed",
     "test:slow": "node tests/run.mjs slow"
