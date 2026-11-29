@@ -11,7 +11,7 @@ export type WorkStage = 'boards' | 'check' | 'prompt' | 'go' | 'take';
 const ORDER: WorkStage[] = ['boards', 'check', 'prompt', 'go', 'take'];
 
 export interface WorkItem {
-  /** "FIX-S1-sit", or "S2 retake". */
+  /** "FIX-S1-kneel", or "S2 retake". */
   name: string;
   kind: 'pick-up' | 'retake';
   scenes: string[];

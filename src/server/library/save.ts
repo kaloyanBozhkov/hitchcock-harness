@@ -1,4 +1,4 @@
-// "Save to the library" (Flow v3.3 - 2 Characters step 11): copies one candidate of a film into the library
+// "Save to the library" (Flow v3.4 - 2 Characters step 11): copies one candidate of a film into the library
 // across films, with its meta.json. Shared by POST /api/library/save and its unit check (scripts/library-save-test.ts).
 // The film's own files and its pick are never changed: the library gets a copy.
 import { promises as fs } from 'node:fs';

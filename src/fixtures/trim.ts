@@ -3,11 +3,11 @@
 //   S4 take 1        one generation of 26.042 s whose shots are different angles: cuts at 2.333, 4.292, 8.333, 10.583,
 //                    13.292, 15.708, 19.917 and 22.708 s. In the cut: its shot 2 (whole), shot 3 (6.625 → 8.333: its
 //                    head trimmed), shots 4, 5 and 6 (whole), then after the pick-up shots 8 (its head trimmed) and 9.
-//   FIX-S4-reel      a pick-up of 10.042 s with cuts at 3.75 and 6.875: its shot 1 (0 → 3.292) opens the cut, its
+//   FIX-S4-oar      a pick-up of 10.042 s with cuts at 3.75 and 6.875: its shot 1 (0 → 3.292) opens the cut, its
 //                    shots 2 and 3 sit between S4's shots 6 and 8.
 //   title card       a file with no shots (5 s), used from 0.5 to 3.5 s at the end: trimmed to its file's own ends.
-// The page (GET …/shots) gets the pick-ups' shots numbered as their shots files number them, like a real film's: FIX-S4-reel's three are "1", "7a" and "7b" (Shot 1, and two shots added to Shot 7), and a second pick-up,
-// FIX-S4-tap, of 5.042 s and one shot "7a", not in the cut. The unit test of trimming reads trimShots(), without them.
+// The page (GET …/shots) gets the pick-ups' shots numbered as their shots files number them, like a real film's: FIX-S4-oar's three are "1", "7a" and "7b" (Shot 1, and two shots added to Shot 7), and a second pick-up,
+// FIX-S4-knock, of 5.042 s and one shot "7a", not in the cut. The unit test of trimming reads trimShots(), without them.
 // An effect on A2, two subtitle lines and two markers sit after the shots, for what a ripple moves.
 // Its pictures are made up with ffmpeg (scripts/sample-media.sh does the sample film's; for this one, each shot of the
 // take in its own colour, its time burnt in): MOCK_MEDIA_DIR=<dir> with <dir>/generations/…, <dir>/title-card.mp4.
@@ -20,11 +20,11 @@ import boardFilm from './boards/the-lighthouse.json';
 export const TRIM_FILM = 'sample-trim-shots';
 const D = `assets/films/${TRIM_FILM}`;
 export const TRIM_TAKE = `${D}/generations/S4/takes/take1/S4-take1-480p.mp4`;
-export const TRIM_FIX = `${D}/generations/FIX-S4-reel/takes/take1/FIX-S4-reel-take1-480p.mp4`;
-export const TRIM_TAP = `${D}/generations/FIX-S4-tap/takes/take1/FIX-S4-tap-take1-480p.mp4`;
+export const TRIM_FIX = `${D}/generations/FIX-S4-oar/takes/take1/FIX-S4-oar-take1-480p.mp4`;
+export const TRIM_TAP = `${D}/generations/FIX-S4-knock/takes/take1/FIX-S4-knock-take1-480p.mp4`;
 export const TRIM_TITLE = `${D}/title-card.mp4`;
 export const TRIM_BOOM = `${D}/audio/sfx/boom.wav`;
-/** The pick-ups' shots files, as the real film's `generations/FIX-S4-reel/FIX-S4-reel-shots.json` and `…/FIX-S4-tap/…`. */
+/** The pick-ups' shots files, as the real film's `generations/FIX-S4-oar/FIX-S4-oar-shots.json` and `…/FIX-S4-knock/…`. */
 export const REEL_FILE = { duration: 10, shots: [{ id: '1', t0: 0, t1: 2.4 }, { id: '7a', t0: 2.4, t1: 6.6 }, { id: '7b', t0: 6.6, t1: 10 }] };
 export const TAP_FILE = { duration: 5, shots: [{ id: '7a', t0: 0, t1: 5 }] };
 /** The take's cuts, as harness/shots.json has them for the real film. */
@@ -37,7 +37,7 @@ const ref: FilmRef = { slug: TRIM_FILM, title: 'Sample · a take cut into its sh
 const take = (id: string, src: string, inn: number, out: number, at: number, label: string, t: string): TimelineClip =>
   ({ id, src, in: inn, out, at, label, takeRef: { scene: 'S4', take: t } });
 const s4 = (id: string, inn: number, out: number, at: number, n: number) => take(id, TRIM_TAKE, inn, out, at, `S4 · take 1 · shot ${n}`, 'take 1');
-const fix = (id: string, inn: number, out: number, at: number, n: number) => take(id, TRIM_FIX, inn, out, at, `S4 · FIX-S4-reel · take 1 · shot ${n}`, 'FIX-S4-reel · take 1');
+const fix = (id: string, inn: number, out: number, at: number, n: number) => take(id, TRIM_FIX, inn, out, at, `S4 · FIX-S4-oar · take 1 · shot ${n}`, 'FIX-S4-oar · take 1');
 
 /** The sample cut (v1): a real film's v20 from S4 on, 52.333 s earlier. */
 export function trimCut(): Timeline {
@@ -71,7 +71,7 @@ export function trimCut(): Timeline {
 /** The take's shots and the pick-up's, as GET …/shots answers them for the real film; the title card has none. */
 export function trimShots(): TakeShots[] {
   return [
-    { src: TRIM_FIX, scene: 'S4', name: 'FIX-S4-reel · take 1', group: undefined, seconds: TRIM_SECONDS[TRIM_FIX], cuts: [3.75, 6.875], state: 'ready' },
+    { src: TRIM_FIX, scene: 'S4', name: 'FIX-S4-oar · take 1', group: undefined, seconds: TRIM_SECONDS[TRIM_FIX], cuts: [3.75, 6.875], state: 'ready' },
     { src: TRIM_TAKE, scene: 'S4', name: 'take 1', seconds: TRIM_SECONDS[TRIM_TAKE], cuts: TRIM_CUTS, state: 'ready' },
   ];
 }
@@ -97,10 +97,10 @@ export function trimSampleState(slug: string): FilmState | undefined {
 }
 
 /** The takes as GET …/shots answers them for this sample: trimShots() with each pick-up's shots numbered from its shots
- *  file, read as the server reads a real one (readShotTags, shotTagsFor), and FIX-S4-tap beside them. */
+ *  file, read as the server reads a real one (readShotTags, shotTagsFor), and FIX-S4-knock beside them. */
 export function trimSampleTakes(): TakeShots[] {
   const numbered = (t: TakeShots, file: unknown): TakeShots => ({ ...t, ...(shotTagsFor([readShotTags(file)], t.cuts) ?? {}) });
-  const tap: TakeShots = { src: TRIM_TAP, scene: 'S4', name: 'FIX-S4-tap · take 1', seconds: TRIM_SECONDS[TRIM_TAP], cuts: [], state: 'ready' };
+  const tap: TakeShots = { src: TRIM_TAP, scene: 'S4', name: 'FIX-S4-knock · take 1', seconds: TRIM_SECONDS[TRIM_TAP], cuts: [], state: 'ready' };
   return [...trimShots().map((t) => (t.src === TRIM_FIX ? numbered(t, REEL_FILE) : t)), numbered(tap, TAP_FILE)];
 }
 

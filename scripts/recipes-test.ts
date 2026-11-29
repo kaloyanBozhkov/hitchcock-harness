@@ -55,9 +55,9 @@ if (checked < 40) fail(`dispatch.md: only ${checked} names found in the table (t
 for (const [name, want] of [['qc · S4 take 2', 'scenes'], ['QC · C01', 'sheet'], ['qc · L01', 'loc'], ['QC · S3', 'scenes'], ['QC · film', 'edit'], ['voice fix · C02', 'sound'], ['caption cut · v3', 'edit'], ['1080p master · v12', 'finish'], ['master · L01', 'loc']] as const) {
   if (node(name) !== want) fail(`"${name}" should light ${want}, lights ${node(name) ?? 'nothing'}`);
 }
-const ids = aimOf({ title: 'Alma › pick-up · FIX-S3-laugh for C05-C06 at L01' } as TaskCard).ids.join(',');
-const two = aimOf({ title: 'Alma › pick-up · FIX-S2S3-reel' } as TaskCard);
-if (two.ids.join(',') !== 'S2,S3' || two.node !== 'scenes') fail(`"FIX-S2S3-reel" read as ${two.node} on "${two.ids.join(',')}"`);
+const ids = aimOf({ title: 'Alma › pick-up · FIX-S3-grin for C05-C06 at L01' } as TaskCard).ids.join(',');
+const two = aimOf({ title: 'Alma › pick-up · FIX-S2S3-gull' } as TaskCard);
+if (two.ids.join(',') !== 'S2,S3' || two.node !== 'scenes') fail(`"FIX-S2S3-gull" read as ${two.node} on "${two.ids.join(',')}"`);
 if (ids !== 'S3,C05-C06,L01') fail(`ids read as "${ids}"`);
 
 const show = readFileSync(RECIPES.show, 'utf8');
@@ -170,7 +170,11 @@ for (const nm of [...QC_SPECS.map((q) => q.note), ...recipeNotes, RELEASE_NOTE])
 for (const q of QC_SPECS) if (!recipeNotes.includes(q.note)) fail(`qc-critic.md does not name ${q.note} (the ${q.stage} chip's note)`);
 if (!/\/flow$/.test(FLOW_DIR) && !process.env.HARNESS_FLOW_DIR) fail(`the rules folder is not studio/flow: ${FLOW_DIR}`);
 if (FLOW_VERSION !== '3.4') fail(`the app follows Film Flow v${FLOW_VERSION}, not v3.4`);
-const OLD_WAY = ['build.py', 'review page', 'tunnel', 'final-clean', 'Resolve', 'long take', 'longtake', 'by ID', 'Flow v3.1', 'Film Flow v3.1', 'Flow v3.2 - ', 'Flow v3.3 - ', 'Film Flow v3.3'];
+// every earlier version's note names (v3.0 up to the one before FLOW_VERSION), worked out so a new version needs no edit here
+const [major, minor] = FLOW_VERSION.split('.').map(Number);
+const OLDER = Array.from({ length: minor }, (_, i) => `${major}.${i}`).flatMap((v) => [`Flow v${v} - `, `Film Flow v${v}`]);
+const OLD_WAY = ['build.py', 'review page', 'tunnel', 'final-clean', 'Resolve', 'long take', 'longtake', 'by ID', ...OLDER];
+if (!OLDER.includes(`Flow v${major}.${minor - 1} - `)) fail('the list of earlier note names misses the version before this one');
 for (const [k, p] of Object.entries(RECIPES)) {
   const text = readFileSync(p, 'utf8');
   for (const w of OLD_WAY) if (text.includes(w)) fail(`recipes/${path.basename(p)} (${k}) still says "${w}"`);

@@ -123,7 +123,7 @@ export interface StoryboardPick {
   newer?: string;
   /** The previz take the version was made from, where something records it: the take the version's
    *  newest previz check ran on (its `inputs`), else the take its boards card names. The storyboard folder itself does
-   *  not record it (tools/previz/asvlib.py `--panels` writes panels.json and the pictures only). */
+   *  not record it (tools/previz/storyboard.py writes panels.json and the pictures only). */
   take?: { n: number; how: 'check' | 'card' };
   /** When anything in the version was last written (ms). */
   touched: number;

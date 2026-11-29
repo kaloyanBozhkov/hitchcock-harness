@@ -28,9 +28,9 @@ const before = scriptCards(S(`**Title card, before S1** (the house card, about 3
 ok('"Title card, before S1" with "and under it the line"', before?.where === 'before S1' && before.seconds === 3 && before.lines.join('|') === 'THE POINT, NORTH COAST · 1890|The lighthouse keeper', before);
 const here = scriptCards(S(S1.replace('**TOBIAS:** "There are countless bottles."', '**TOBIAS:** "There are countless bottles."\n**Title card, here** (the house card, about 3 s): NORTH COAST · 1890, and under it the line *The lighthouse keeper*.')))[0];
 ok('"Title card, here" inside a scene: after the row above it', here?.place.in === 'S1' && here.place.afterRow === 1 && here.where === 'in S1, after line 1', here);
-const italic = S(`${S1.replace('`[1 s]` He looks up.', '*Title card: ALEXANDRIA · 41 BC, and under it "The palace of Queen Maren". A hard cut in and out, with the boom.*\n`[1 s]` He looks up.')}\n\n*Card: THE NEXT NIGHT. The same house style, with the boom.*\n\n${S2}\n\n### Timing (whole film)\n\n| generation | lines | words | action s | ≈ s | ends at |\n|---|---|---|---|---|---|\n| S1 | 1 | 4 | 2.5 | 4 | 0:04 (with the title card, 1.5 s) |\n| card: THE NEXT NIGHT | | | | 1.5 | 0:06 |`);
+const italic = S(`${S1.replace('`[1 s]` He looks up.', '*Title card: HARBOUR TOWN · 1888, and under it "The house of Maren Holt". A hard cut in and out, with the boom.*\n`[1 s]` He looks up.')}\n\n*Card: THE NEXT NIGHT. The same house style, with the boom.*\n\n${S2}\n\n### Timing (whole film)\n\n| generation | lines | words | action s | ≈ s | ends at |\n|---|---|---|---|---|---|\n| S1 | 1 | 4 | 2.5 | 4 | 0:04 (with the title card, 1.5 s) |\n| card: THE NEXT NIGHT | | | | 1.5 | 0:06 |`);
 const [it1, it2] = scriptCards(italic);
-ok('an italic title card: its words, not the note after them', it1?.lines.join('|') === 'ALEXANDRIA · 41 BC|The palace of Queen Maren' && it1.where === 'in S1, after line 1', it1);
+ok('an italic title card: its words, not the note after them', it1?.lines.join('|') === 'HARBOUR TOWN · 1888|The house of Maren Holt' && it1.where === 'in S1, after line 1', it1);
 ok('an italic card between scenes: one line, after S1', it2?.kind === 'card' && it2.label === 'Card' && it2.lines.join('|') === 'THE NEXT NIGHT' && it2.where === 'after S1', it2);
 ok('a card with no length of its own takes the timing table\'s', it1?.seconds === 1.5 && it2?.seconds === 1.5, [it1?.seconds, it2?.seconds]);
 const end = scriptCards(S(`${S1}\n\n${S2}\n\n**End card** (2 s): **Tobias kept rowing** · then: *Maren kept the light*.`)).at(-1);
@@ -76,7 +76,7 @@ function roundTrip(name: string, md: string, ci: number, part: number, words: st
 roundTrip('bold, "· then:", first line', md, 0, 0, 'NORTH COAST · 1891', ['NORTH COAST · 1891', 'The lighthouse keeper']);
 roundTrip('bold, "· then:", second line', md, 0, 1, 'At the lighthouse', ['NORTH COAST · 1890', 'At the lighthouse']);
 roundTrip('"and under it the line"', S(`**Title card, before S1** (about 3 s): THE POINT, NORTH COAST · 1890, and under it the line *The lighthouse keeper*.\n\n${S1}`), 0, 1, 'The lamp room', ['THE POINT, NORTH COAST · 1890', 'The lamp room']);
-roundTrip('italic with a note after it', italic, 0, 0, 'ALEXANDRIA · 40 BC', ['ALEXANDRIA · 40 BC', 'The palace of Queen Maren']);
+roundTrip('italic with a note after it', italic, 0, 0, 'HARBOUR TOWN · 1889', ['HARBOUR TOWN · 1889', 'The house of Maren Holt']);
 // the shape of a real film's script v2: italic, the words in bold, a note after them
 const card1 = S(`${S1}\n\n*Title card, between S1 and S2, the user's words (story v3 on): **Lighthouse Point, 1911.** About 3 s, with the boom.*\n\n${S2}`);
 ok('the title card is read', scriptCards(card1)[0]?.lines.join('|') === 'Lighthouse Point, 1911.', scriptCards(card1)[0]);

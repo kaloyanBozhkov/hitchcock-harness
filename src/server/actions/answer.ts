@@ -108,7 +108,7 @@ export async function answerCard(raw: AnswerInput, film: string, opts: { dryRun?
   return { ok: true, dryRun: !!opts.dryRun, film: ft.slug, card: card.key, kind, option: opt?.id, writes: w.records, tasteRow, message, notified };
 }
 
-/** The answer to a why card (Flow v3.3 - 9 Edit step 8): a likely answer tapped, the user's own words, or a
+/** The answer to a why card (Flow v3.4 - 9 Edit step 8): a likely answer tapped, the user's own words, or a
  *  skip. Kept in harness/answers.json at once; Alma keeps it on the card in the user's words. No taste.md row: it is
  *  not a choice between candidates. */
 async function answerWhy(card: FeedCard, input: AnswerInput, ft: NonNullable<Awaited<ReturnType<typeof filmTarget>>>, opts: { dryRun?: boolean; notify?: boolean }): Promise<AnswerResult> {

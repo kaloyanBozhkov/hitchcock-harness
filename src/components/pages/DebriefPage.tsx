@@ -1,5 +1,5 @@
 'use client';
-// The debrief (Flow v3.3 - 12 Release steps 39 to 42). The user: "when
+// The debrief (Flow v3.4 - 12 Release steps 39 to 42). The user: "when
 // the film is done, I think Alma should start asking questions around 'Why did you make the changes that you made?'
 // ... kind of like a debrief session at the end of every video". One page per film: Alma's questions from
 // review/debrief.json, grouped by kind (cutting, sound, previz, prompts) in the film's order, each showing its change

@@ -109,7 +109,7 @@ export interface SceneBuild {
 
 /** Words as compared: lower case, one kind of apostrophe, no punctuation. */
 const norm = (s: string) => s.toLowerCase().replace(/[’‘`´]/g, '\'').replace(/[^\p{L}\p{N}']+/gu, ' ').replace(/\s+/g, ' ').trim();
-/** A speaker as compared: "OLD_THANE" and "Old thane" are one. */
+/** A speaker as compared: "LAMP_BOY" and "Lamp boy" are one. */
 const whoKey = (s: string) => s.toUpperCase().replace(/[_\s]+/g, ' ').trim();
 interface Run<T> { who: string; xs: T[] }
 function runsOf<T extends { who: string }>(xs: T[]): Run<T>[] {

@@ -76,7 +76,7 @@ ok('kinds: the ten kinds and nothing else', ['moment', 'clip', 'panel', 'scene',
 
 // ---- the draft in the message box
 const A: InlineRef = { kind: 'scene', label: 'S1', scene: 'S1' };
-const B: InlineRef = { kind: 'take', label: 'FIX-chair S6 · take 1', scene: 'S6', take: 'FIX-chair-S6' };
+const B: InlineRef = { kind: 'take', label: 'FIX-chair S6 · take 1', scene: 'S6', take: 'FIX-stool-S6' };
 ok('draft: a token is the key between two private-use marks', tokenOf('k1') === 'k1');
 ok('draft: a chip shows as one unbreakable word, a narrow space each end', shownLabel(B.label) === ' FIX‑chair S6 · take 1 ', [...shownLabel(B.label)].map((c) => c.charCodeAt(0).toString(16)));
 const d0 = draftParts(`Look at ${tokenOf('a')} and ${tokenOf('gone')}here`, { a: A });
@@ -171,7 +171,7 @@ off();
 ok('page: once the page goes, its source goes with it', momentRef() === undefined && sourceItems().length === 0 && !goOnPage(clip) && eq(resolveRefAt(leaf as unknown as EventTarget), B) && allItems(s1)[0].group === 'Scenes');
 
 // ---- the @ list (refItems.ts)
-ok('names: a take in the references\' words, a fix\'s take by its own id', takeRefLabel('S6', 'take1') === 'S6 · take 1' && takeRefLabel('S6', 'pickup2') === 'S6 · pickup 2' && takeRefLabel('S6', 'FIX-chair-S6') === 'FIX-chair-S6', [takeRefLabel('S6', 'take1'), takeRefLabel('S6', 'pickup2')]);
+ok('names: a take in the references\' words, a fix\'s take by its own id', takeRefLabel('S6', 'take1') === 'S6 · take 1' && takeRefLabel('S6', 'pickup2') === 'S6 · pickup 2' && takeRefLabel('S6', 'FIX-stool-S6') === 'FIX-stool-S6', [takeRefLabel('S6', 'take1'), takeRefLabel('S6', 'pickup2')]);
 const sc = s1.scenes[0];
 ok('names: a scene and its shot', eq(sceneRefOf(sc), { kind: 'scene', label: 'S1', scene: 'S1', title: sc.title, length: sc.seconds }) && eq(shotRefOf(sc, 2), { kind: 'shot', label: 'S1 · shot 2', scene: 'S1', shot: 2 }), sceneRefOf(sc));
 const longCard: FeedCard = { key: 'k-77', title: 'A question far longer than forty letters, asked at length', section: 'S', place: 'edit', ids: [], placed: 'guess', media: [] };
@@ -188,15 +188,15 @@ ok('@ list: the cards that ask, by their ids', wcards.map((x) => x.ref.label).jo
 const S1q = filterItems(items, 'S1');
 ok('@ list: "@S1" lists the shots of S1 first, then its takes, then the scene', S1q.map((x) => x.ref.label).join() === 'S1 · shot 1,S1 · shot 2,S1 · shot 3,S1 · shot 4,S1 · take 1,S1', S1q.map((x) => x.ref.label));
 const it = (group: string, label: string, o: Partial<InlineRef> = {}): RefItem => ({ group, ref: { kind: 'shot', label, ...o } });
-const words6 = filterItems([it('Shots of S6', 'S6 · shot 1'), it('Takes of S6', 'FIX-chair-S6'), it('Shots of S16', 'S16 · shot 1')], 's6');
+const words6 = filterItems([it('Shots of S6', 'S6 · shot 1'), it('Takes of S6', 'FIX-stool-S6'), it('Shots of S16', 'S16 · shot 1')], 's6');
 const inside = filterItems([it('Shots of S6', 'S6 · shot 1'), it('Shots of S16', 'S16 · shot 1')], 'hot');
-ok('@ list: a word is found at the start of a word only ("s6" finds S6 and FIX-chair-S6, not S16; "hot" not inside "shot")', words6.map((x) => x.ref.label).join() === 'S6 · shot 1,FIX-chair-S6' && inside.length === 0, [words6.map((x) => x.ref.label), inside.length]);
+ok('@ list: a word is found at the start of a word only ("s6" finds S6 and FIX-stool-S6, not S16; "hot" not inside "shot")', words6.map((x) => x.ref.label).join() === 'S6 · shot 1,FIX-stool-S6' && inside.length === 0, [words6.map((x) => x.ref.label), inside.length]);
 const grey = filterItems([{ group: 'The playhead', ref: { kind: 'moment', label: '00:00:01:00 · v3', title: 'grey take' } }, it('Clips on the timeline · v3', 'grey take · S1')], 'grey');
 ok('@ list: the things whose names match come before those that match only beside them', grey.map((x) => x.group).join() === 'Clips on the timeline · v3,The playhead', grey.map((x) => x.group));
 const many = Array.from({ length: 20 }, (_, k) => it('Shots of S9', `S9 · shot ${k + 1}`));
 const twelve = Array.from({ length: 12 }, (_, g) => Array.from({ length: 20 }, (_, k) => it(`Shots of S${g + 1}`, `S${g + 1} · shot ${k + 1}`))).flat();
 ok('@ list: a few of each group when nothing is typed, more when something is, never more than forty', filterItems(many, '').length === 4 && filterItems(many, 'shot').length === 12 && filterItems(twelve, '').length === 40 && filterItems(items, 'zzz').length === 0);
-ok('@ list: the typed word drawn in bold where it starts a word', eq(matchIn('S6 · shot 1', 'shot'), [5, 9]) && eq(matchIn('FIX-chair-S6', 's6 more'), [10, 12]) && matchIn('S16', 's6') === undefined && matchIn('S6', '  ') === undefined);
+ok('@ list: the typed word drawn in bold where it starts a word', eq(matchIn('S6 · shot 1', 'shot'), [5, 9]) && eq(matchIn('FIX-stool-S6', 's6 more'), [10, 12]) && matchIn('S16', 's6') === undefined && matchIn('S6', '  ') === undefined);
 ok('@ list: an empty film state lists nothing', stateItems(undefined).length === 0 && stateItems({ ...s1, scenes: [], characters: [], locations: [], feed: undefined } as FilmState).length === 0);
 
 console.log(bad ? `${bad} of ${n} failed` : `ok · ${n} checks`);

@@ -36,7 +36,7 @@ const kindOf = (p: string): FeedMedia['kind'] => (VIDEO_RE.test(p) ? 'video' : A
 
 // ---- what a card is about
 
-/** C01, L01, P02, S3 and whole pick-up names (FIX-name-S2a, which is also about S2). */
+/** C01, L01, P02, S3 and whole pick-up names (FIX-call-S2a, which is also about S2). */
 export function idsIn(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(/\bFIX-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/g)) {
@@ -185,7 +185,7 @@ function askOf(card: Record<string, unknown>, media: FeedMedia[]): FeedAsk | und
 
 // ---- the walk
 
-/** The card types the record knows (the old review build stopped on any other; 16 Nov, Film Flow v3.3, it is gone). A
+/** The card types the record knows (the old review build, which stopped on any other, is gone). A
  *  card with another type is still shown as a plain card, with the files it names, and the film's warnings say so. */
 export const CARD_TYPES = ['card', 'asset', 'group', 'video', 'videos', 'audio', 'images', 'script', 'lines', 'shotlist'] as const;
 function parse(data: Record<string, unknown>, warn: (m: string) => void): FeedCard[] {

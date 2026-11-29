@@ -3,7 +3,7 @@
 // land. Every take's shot
 // sits under the column of the scene's shot its id names: "4" under Shot 4, "7a" and "7b" side by side under Shot 7; a
 // take whose ids are 1, 2, 3 … or that has none, or whose ids do not fit its shots, keeps its shots left to right. On the
-// a real film’s numbers (S4 take 1, FIX-S4-reel, FIX-S4-tap, FIX-S1-sit, FIX-S3-bench), a brand-new
+// a real film’s numbers (S4 take 1, FIX-S4-oar, FIX-S4-knock, FIX-S1-kneel, FIX-S3-ledge), a brand-new
 // pick-up "3a"/"3b", broken files, the fallback to the previz take a take's sent record names, the cut's marks, putting a
 // shot with a letter in and taking it out; and, through the server's reader on a small film in the temp folder, that a
 // shots file written after its take landed places the take the next time the takes are read, with nothing refreshed.
@@ -57,7 +57,7 @@ async function main(): Promise<void> {
     assert.equal(readShotTags(null), undefined);
   });
 
-  await ok('S4: take 1 in Shots 1-9 as before; FIX-S4-reel "1" under Shot 1, "7a" and "7b" both under Shot 7; FIX-S4-tap "7a" under Shot 7', () => {
+  await ok('S4: take 1 in Shots 1-9 as before; FIX-S4-oar "1" under Shot 1, "7a" and "7b" both under Shot 7; FIX-S4-knock "7a" under Shot 7', () => {
     assert.equal(S4.ids, undefined, 'take 1: 1 to 9, nothing carried');
     const cols = columnsOf([S4, REEL, TAP].map(shotsOf));
     assert.equal(cols, 9);
@@ -70,13 +70,13 @@ async function main(): Promise<void> {
     assert.deepEqual(shotsOf(REEL).map((s) => [s.n, s.i, s.in, s.out, s.tag]), [[1, 1, 0, 3.75, '1'], [7, 2, 3.75, 6.875, '7a'], [7, 3, 6.875, 10.041667, '7b']]);
   });
 
-  await ok('S1: FIX-S1-sit "2" and "2b" both under Shot 2 (its shots file times are the scene\'s, not the take\'s: matched in order)', () => {
+  await ok('S1: FIX-S1-kneel "2" and "2b" both under Shot 2 (its shots file times are the scene\'s, not the take\'s: matched in order)', () => {
     const cols = columnsOf([S1, SIT].map(shotsOf));
     assert.deepEqual(row(S1, cols), ['1', '2', '3', '4']);
     assert.deepEqual(row(SIT, cols), ['', '2+2b', '', '']);
   });
 
-  await ok('S3: FIX-S3-bench lists "1" and "4" but was cut into one shot: left to right, under Shot 1 (as before); cut in two, under 1 and 4', () => {
+  await ok('S3: FIX-S3-ledge lists "1" and "4" but was cut into one shot: left to right, under Shot 1 (as before); cut in two, under 1 and 4', () => {
     assert.equal(BENCH.ids, undefined);
     const S3 = take('S3', 'S3', 17.041667, [4.208333, 9.208333, 13.416667], file('1', '2', '3', '4'));
     assert.deepEqual(row(S3, 4), ['1', '2', '3', '4']);
@@ -164,10 +164,10 @@ async function main(): Promise<void> {
   } as Timeline);
   // the real cut v22's S4, from 0: reel shot 1, take 1 shots 2-6, the tap (7a), reel 7b, take 1 shots 8 and 9
   const v22 = cut([
-    clip('f4a', 'REEL', 0, 3.291667, 0, 'S4 · FIX-S4-reel · take 1 · shot 1'),
+    clip('f4a', 'REEL', 0, 3.291667, 0, 'S4 · FIX-S4-oar · take 1 · shot 1'),
     clip('s2', 'S4', 2.333333, 4.291667, 3.291667, 'S4 · take 1 · shot 2'),
-    clip('tap', 'TAP', 0, 4, 5.25, 'S4 · FIX-S4-tap · take 1'),
-    clip('f4b', 'REEL', 6.875, 10.041667, 9.25, 'S4 · FIX-S4-reel · take 1 · shot 3'),
+    clip('tap', 'TAP', 0, 4, 5.25, 'S4 · FIX-S4-knock · take 1'),
+    clip('f4b', 'REEL', 6.875, 10.041667, 9.25, 'S4 · FIX-S4-oar · take 1 · shot 3'),
     clip('s8', 'S4', 20.833333, 22.708333, 12.416667, 'S4 · take 1 · shot 8'),
   ]);
   const v1 = (tl: Timeline) => tl.tracks[0].clips;
@@ -184,19 +184,19 @@ async function main(): Promise<void> {
   });
 
   await ok('putting the reel\'s 7a in: it takes the tap\'s place (the same id), the reel\'s 7b stays; take 1\'s shot 7 takes both', () => {
-    const e = putShot(v22, 'S4', 7, REEL, 'FIX-S4-reel · take 1', by, 'x', undefined, undefined, '7a')!;
+    const e = putShot(v22, 'S4', 7, REEL, 'FIX-S4-oar · take 1', by, 'x', undefined, undefined, '7a')!;
     assert.ok(e, 'put');
     assert.deepEqual(v1(e.tl).map((c) => c.id), ['f4a', 's2', 'x', 'f4b', 's8']);
     const x = v1(e.tl).find((c) => c.id === 'x')!;
-    assert.deepEqual([x.in, x.out, x.label], [3.75, 6.875, 'S4 · FIX-S4-reel · take 1 · shot 7a']);
-    assert.match(e.note, /^S4 shot 7a: FIX-S4-reel · take 1/);
+    assert.deepEqual([x.in, x.out, x.label], [3.75, 6.875, 'S4 · FIX-S4-oar · take 1 · shot 7a']);
+    assert.match(e.note, /^S4 shot 7a: FIX-S4-oar · take 1/);
     const w = putShot(v22, 'S4', 7, S4, 'take 1', by, 'y')!;
     assert.deepEqual(v1(w.tl).map((c) => c.id), ['f4a', 's2', 'y', 's8'], 'the whole of Shot 7: the tap and the reel\'s 7b');
-    assert.equal(putShot(v22, 'S4', 7, REEL, 'FIX-S4-reel · take 1', by, 'z', undefined, undefined, '7b'), undefined, 'already in the film');
+    assert.equal(putShot(v22, 'S4', 7, REEL, 'FIX-S4-oar · take 1', by, 'z', undefined, undefined, '7b'), undefined, 'already in the film');
   });
 
   await ok('taking the reel\'s 7b out: only it goes; without a letter the whole of Shot 7 goes, as before', () => {
-    const e = takeOutShot(v22, by, 'S4', 7, 'FIX-S4-reel · take 1', '7b')!;
+    const e = takeOutShot(v22, by, 'S4', 7, 'FIX-S4-oar · take 1', '7b')!;
     assert.deepEqual(v1(e.tl).map((c) => c.id), ['f4a', 's2', 'tap', 's8']);
     assert.match(e.note, /^S4 shot 7b taken out/);
     assert.deepEqual(v1(takeOutShot(v22, by, 'S4', 7)!.tl).map((c) => c.id), ['f4a', 's2', 's8']);
@@ -213,7 +213,7 @@ async function main(): Promise<void> {
   });
 
   await ok('the cut shown at its shots: a piece of a shot with a letter is named by it ("shot 7b"), the others as before', () => {
-    const whole = cut([clip('r', 'REEL', 0, 10.041667, 0, 'S4 · FIX-S4-reel · take 1')]);
+    const whole = cut([clip('r', 'REEL', 0, 10.041667, 0, 'S4 · FIX-S4-oar · take 1')]);
     assert.deepEqual(v1(shotTimeline(whole, by)).map((c) => c.label), ['S4 · REEL · shot 1', 'S4 · REEL · shot 7a', 'S4 · REEL · shot 7b']);
   });
 

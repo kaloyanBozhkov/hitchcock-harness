@@ -119,7 +119,7 @@ async function main() {
     const b = drag(trimCut(), R('V1', 's4-take~2'), 'head', 10);
     assert.equal(b.note, 'trimmed head of S4 · take 1 · shot 3 +10 f, what follows moved back');
     const c = drag(trimCut(), R('V1', 'c-f4a'), 'tail', 40);
-    assert.equal(c.note, "trimmed tail of S4 · FIX-S4-reel · take 1 · shot 1 +11 f to shot 1's last frame, what follows moved on");
+    assert.equal(c.note, "trimmed tail of S4 · FIX-S4-oar · take 1 · shot 1 +11 f to shot 1's last frame, what follows moved on");
   });
 
   // ---- the four moves, on each edge
@@ -144,7 +144,7 @@ async function main() {
     const a = drag(r0, R('V1', 'c-f4a'), 'tail', -12);
     const b = drag(a.raw, R('V1', 'c-f4a'), 'tail', 12);
     sameCut(b.raw, r0, 'grown back exactly');
-    // FIX-S4-reel's shot 1 ends at 3.75; the clip at 3.292: 11 f
+    // FIX-S4-oar's shot 1 ends at 3.75; the clip at 3.292: 11 f
     const c = drag(b.raw, R('V1', 'c-f4a'), 'tail', 30);
     assert.equal(c.d, 11);
     assert.equal(c.why, "end of shot 1's frames");

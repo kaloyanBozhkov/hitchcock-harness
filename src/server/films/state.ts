@@ -140,7 +140,7 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
     const lines = spendLines.filter((l) => mine(l.more.label, l.what));
     if (lines.length) charCosts[c.id] = addCosts(lines.map((l) => l.cost));
   }
-  // a scene's cost: when the record labels its rows ("S3 prompt v5, take 1", "FIX-S3-laugh take 2"), every row of
+  // a scene's cost: when the record labels its rows ("S3 prompt v5, take 1", "FIX-S3-grin take 2"), every row of
   // stages 6 to 8 and every pick-up row whose label names that scene, pick-ups and refunds included; the rows no single scene owns (probes,
   // a reel across S2 and S3) are the scenes' rest. Older records without labels: the takes' and pick-ups' own costs.
   const sceneCosts: Record<string, Cost> = {};
@@ -237,8 +237,8 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
   };
 }
 
-/** The scene a spend label names: "S3 prompt v5, take 1" → S3; a pick-up "FIX-name-S2a take 1" → S2; a pick-up
- *  across scenes ("FIX-S2S3-reel") or a probe → undefined. */
+/** The scene a spend label names: "S3 prompt v5, take 1" → S3; a pick-up "FIX-call-S2a take 1" → S2; a pick-up
+ *  across scenes ("FIX-S2S3-gull") or a probe → undefined. */
 function sceneOfLabel(label: string | undefined): string | undefined {
   if (!label) return undefined;
   const direct = /^(S\d+)\b/.exec(label);
@@ -249,7 +249,7 @@ function sceneOfLabel(label: string | undefined): string | undefined {
   return ids.length === 1 ? ids[0] : undefined;
 }
 
-/** "name matrix probe 7 (generations/…)" → "name matrix probe 7"; "FIX-S2S3-reel take 1, prompt v1: …" → "FIX-S2S3-reel take 1". */
+/** "name matrix probe 7 (generations/…)" → "name matrix probe 7"; "FIX-S2S3-gull take 1, prompt v1: …" → "FIX-S2S3-gull take 1". */
 const restName = (label: string): string => label.replace(/\s*[(:,].*$/, '').trim();
 
 /** Marks the round a pick came from: the round whose candidates include the picked id. */

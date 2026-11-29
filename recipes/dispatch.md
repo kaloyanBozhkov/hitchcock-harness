@@ -47,7 +47,7 @@ Write every sub-agent's description as `<job> · <target>`. The harness lights t
 | Sheet | sheet | `sheet · C01` |
 | Voices | voice | `voices · C02 options` |
 | Elements | element | `element · C01 clip` |
-| Scenes | prompt, take, scene, generation, redo, pick-up, speed | `take · S4 take 2`, `pick-up · FIX-S3-laugh`, `speeds · S2 pacing` |
+| Scenes | prompt, take, scene, generation, redo, pick-up, speed | `take · S4 take 2`, `pick-up · FIX-S3-grin`, `speeds · S2 pacing` |
 | Edit | edit, cut, stitch, proxy, timeline, render, draft | `cut · v12 trims`, `render · v14 480p` |
 | Finish | 1080, finish, upscale, upscaled, caption, subtitle, title card | `upscale · S5 take 3`, `captions · final` |
 | Sound | music, score, sound, mix, sfx, loudness, lufs, mux, stem, table read, clone, voice fix | `music · score take 3`, `voice fix · C02 "island"`, `stems · S3 music out` |
@@ -56,7 +56,7 @@ Write every sub-agent's description as `<job> · <target>`. The harness lights t
 - Use one job word. A name with two goes to the first match in this order: Sound, then `1080`, `upscale` or `upscaled` (Finish), then Faces, Clothing, Sheet, Voices, Views, Shots, Previz, Locations, Elements, Scenes, Edit, the rest of Finish, Release, Story. So `voice fix` lights Sound, and `caption cut` would light Edit, not Finish: say `captions`.
 - `master` alone means a location's master image. For the film's 1080p file say `1080p`.
 - A check names its target and the word `qc`: `qc · S4 take 2` lights Scenes, on S4. A check that names only an ID goes by the ID's kind (`qc · C01` lights Sheet, `qc · L01` Locations, `qc · S3` Scenes, `qc · film` Edit). Its report goes through the QC recipe.
-- IDs in the target (`C01`, `L01`, `P01`, `S3`, `C05-C06` for a range) put the task on that character, location, prop or scene. Without one it shows on the step only. A pick-up that covers two scenes names both: `pick-up · FIX-S2S3-reel` shows on S2 and on S3.
+- IDs in the target (`C01`, `L01`, `P01`, `S3`, `C05-C06` for a range) put the task on that character, location, prop or scene. Without one it shows on the step only. A pick-up that covers two scenes names both: `pick-up · FIX-S2S3-gull` shows on S2 and on S3.
 
 ## Who writes what
 

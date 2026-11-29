@@ -128,7 +128,7 @@ def main():
             return 0
         ap.error('give <film> <generation>, or --explain alone')
     if not a.gen:
-        ap.error('give the generation (S9, FIX-sword-S9)')
+        ap.error('give the generation (S9, FIX-hook-S9)')
     FILM = os.path.abspath(os.path.expanduser(a.film)); B = a.gen; VER = L.norm_version(a.version)
     GD = L.gen_dir(FILM, B)
     stops, notes = [], []

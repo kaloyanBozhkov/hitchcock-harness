@@ -7,7 +7,7 @@
 //   **Opening title card** (3 s, …): **The point, about 1890** · subtitle line: *The lighthouse on the point*.
 //   **Title card, before S1** (the house card, about 3 s, …): THE POINT, NORTH COAST · 1890, and under it the line *The lighthouse keeper*.
 //   **Title card, here** (…): NORTH COAST · 1890, and under it the line *…*.      (inside a scene, after the row above it)
-//   *Title card: ALEXANDRIA · 41 BC, and under it "The palace of Queen Maren". A hard cut in and out, with the boom.*
+//   *Title card: HARBOUR TOWN · 1888, and under it "The house of Maren Holt". A hard cut in and out, with the boom.*
 //   *Card: THE NEXT NIGHT. The same house style, with the boom.*
 //   **Card** / **End card** in any of the same shapes.
 import { ACTION_RE, ROW_LINE_RE, sectionSpan } from './script-edit';

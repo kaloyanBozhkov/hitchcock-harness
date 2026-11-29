@@ -67,10 +67,10 @@ After the takes, a decision about something on the cut is made on the Edit page,
 |---|---|
 | One clip of the cut (an effect, a title card, a shot) | `[the laugh in the cut](page:edit?clip=s-laugh2)`: that clip selected and brought into view; the id as `cut/working.json` has it (`A4:s-laugh2` names its track too) |
 | A moment | `[00:01:12](page:edit?t=72.0)` (seconds) or `page:edit?at=1732` (frames) |
-| A take, tried in its shot's place | `[take 3 in the cut](page:edit?take=FIX-S4-tap-take3&shot=S4:7a)`: shown in place and not in the film, as a shot selected in the Takes view; the user keeps it with "Use in the film" or drops it with "Back to the film". `take` is the take's file (its path from the film folder, or its end), `FIX-S4-tap-take3` or `S4 take 2`; `shot` (`S4:7`, `S4:7a`) when the take has several shots and only one is meant (without it, every shot of the take goes in) |
+| A take, tried in its shot's place | `[take 3 in the cut](page:edit?take=FIX-S4-knock-take3&shot=S4:7a)`: shown in place and not in the film, as a shot selected in the Takes view; the user keeps it with "Use in the film" or drops it with "Back to the film". `take` is the take's file (its path from the film folder, or its end), `FIX-S4-knock-take3` or `S4 take 2`; `shot` (`S4:7`, `S4:7a`) when the take has several shots and only one is meant (without it, every shot of the take goes in) |
 | A sound's try, heard in its place | `[try 4 in the cut](page:edit?sound=crowd-laugh-long&try=4)`: the sound's clip selected (its folder under `audio/sfx/`) and that try in its place; Enter uses it, Esc goes back, ↑ ↓ steps through the other tries |
 
-A card about one of these says so with `"cut"`, and shows the button "See it in the cut" (a sound: "Hear it in the cut") that opens the same place: `"cut": {"clip": "s-laugh2"}`, `{"take": "generations/FIX-S4-tap/takes/take3/FIX-S4-tap-take3-480p.mp4", "shot": "S4:7a"}`, `{"sound": "crowd-laugh-long", "try": 4}`, `{"t": 72.0}`. A sound pick card (`"sfx"`) and a pick among takes of a scene that is in the cut get their buttons without it. What the page cannot find (a clip not in the cut, a sound not on the timeline yet) leaves the page as it is and its toolbar says what was not found. A take that lands for a shot already in the cut is shown by itself: its clip on the timeline gets a quiet "1 new take" mark, which puts it in place the same way.
+A card about one of these says so with `"cut"`, and shows the button "See it in the cut" (a sound: "Hear it in the cut") that opens the same place: `"cut": {"clip": "s-laugh2"}`, `{"take": "generations/FIX-S4-knock/takes/take3/FIX-S4-knock-take3-480p.mp4", "shot": "S4:7a"}`, `{"sound": "crowd-laugh-long", "try": 4}`, `{"t": 72.0}`. A sound pick card (`"sfx"`) and a pick among takes of a scene that is in the cut get their buttons without it. What the page cannot find (a clip not in the cut, a sound not on the timeline yet) leaves the page as it is and its toolbar says what was not found. A take that lands for a shot already in the cut is shown by itself: its clip on the timeline gets a quiet "1 new take" mark, which puts it in place the same way.
 
 Link the most exact page: a scene's own page for a take, a character's own page for a face. One link per thing named is enough. A plain "the Story page" is linked by the harness anyway; a card's title is not, so name the page the card is on and link that. A link to a web address opens in a new tab; never link a file path.
 
@@ -101,7 +101,7 @@ When the user writes to you about a card that asks (its chip rides along with th
 Older cards are placed by their section and title words, which is a guess. A card you write now says it. Add these to any card; all are optional:
 
 - `"at"`: the page it belongs to. One of `story`, `loc`, `views`, `previz`, `faces`, `clothing`, `sheet`, `voices`, `elements`, `scenes`, `edit`, `finish`, `sound`, `release`. Any other word is reported as a warning and the card falls back to the guess.
-- `"for"`: the ID, or the list of IDs, it is about (`"C01"`, `["S2", "S3"]`, `"FIX-S3-laugh"`). The card then also shows on that character, location or scene. A pick-up that covers two scenes lists both.
+- `"for"`: the ID, or the list of IDs, it is about (`"C01"`, `["S2", "S3"]`, `"FIX-S3-grin"`). The card then also shows on that character, location or scene. A pick-up that covers two scenes lists both.
 - `"updated"`: when you wrote or last changed the card, ISO (`"2026-11-11T14:05:00Z"`). The pages list cards newest first by it; a card without one sinks to the end.
 
 ## A card that asks
@@ -110,18 +110,18 @@ When you need the user to choose among options, say yes to what is shown, or giv
 
 ```json
 {
-  "type": "videos", "id": "ASK-S3-laugh-take", "title": "S3 laugh: which take",
+  "type": "videos", "id": "ASK-S3-grin-take", "title": "S3 grin: which take",
   "at": "scenes", "for": "S3", "updated": "2026-11-11T14:05:00Z",
   "ask": "pick", "prediction": "take2",
   "items": [
-    {"id": "take1", "label": "Take 1", "file": "generations/FIX-S3-laugh/takes/take1/FIX-S3-laugh-take1-480p.mp4"},
-    {"id": "take2", "label": "Take 2", "file": "generations/FIX-S3-laugh/takes/take2/FIX-S3-laugh-take2-480p.mp4"}
+    {"id": "take1", "label": "Take 1", "file": "generations/FIX-S3-grin/takes/take1/FIX-S3-grin-take1-480p.mp4"},
+    {"id": "take2", "label": "Take 2", "file": "generations/FIX-S3-grin/takes/take2/FIX-S3-grin-take2-480p.mp4"}
   ]
 }
 ```
 
 - `"ask"` is `"pick"` (one of several), `"yes"` (approve what the card shows) or `"go"` (a paid job; put the quote in `"cost"`, as you would say it: `"cost": "12 credits at 480p draft"`). Not every paid job gets one: a redo or retake the user asked for and agreed to, a small paid still within its limits and a sound effect run without a go card (Flow v3.4 - 0 Standing rules, Spending). Nothing else asks: the harness reads no question out of a card's words.
-- **A `yes` or a `go` is for one named thing.** Its `"for"` names the exact asset, take or version it covers (`"C01"`, `"S4"`, `"FIX-S3-laugh"`), and its title says the version (`"C01 sheet v2: approve"`), because the button press counts as the user's yes naming that thing. One go covers what its card quotes and nothing more; where a stage note asks for a go per job, write a card per job.
+- **A `yes` or a `go` is for one named thing.** Its `"for"` names the exact asset, take or version it covers (`"C01"`, `"S4"`, `"FIX-S3-grin"`), and its title says the version (`"C01 sheet v2: approve"`), because the button press counts as the user's yes naming that thing. One go covers what its card quotes and nothing more; where a stage note asks for a go per job, write a card per job.
 - **A card about the story or the script does not paste their text.** Put it `"at": "story"` and name the thing and its version in the title (`"Script v2: lock it?"`, `"Story v8: settle it?"`); the harness gives the card a "Read the script ›" or "Read the story ›" link that opens the Story page at that version. Every other card shows its thing in the card itself (its pictures, clips, sounds), so the user can answer without leaving it.
 - **The card needs an `"id"` of its own**, and it cannot be an `asset` card (an asset card's id is the asset's). Use any other card type (`card`, `video`, `videos`, `images`, `audio`). A `card` with one file per block works too: each block's `file` is an option. Two asking cards never share an id.
 - **The options of a pick are the card's own files**, in order: the card's `items` (or each block's `file`). Give each one an `"id"` (it is what comes back, and what goes into `taste.md`). Add an `"options"` list, `{id, label}` each or plain strings, only when the choices are not files (two wordings of a line, two release times).
@@ -240,7 +240,7 @@ The user answers with a button in the harness, or in the thread in words. Either
 A button press arrives as:
 
 ```
-<harness-action kind="answer" ask="pick" card="ASK-S3-laugh-take" option="take2" prediction="take2"/>
+<harness-action kind="answer" ask="pick" card="ASK-S3-grin-take" option="take2" prediction="take2"/>
 ```
 
 followed by one line that names the card, the option and what the harness already wrote. This is the user's own answer, naming the card. Then:
@@ -314,7 +314,7 @@ curl -s -X POST "$HARNESS_URL/api/library/save" -H 'content-type: application/js
 - The checks the stage note gives before something counts as presented are done (looked at by you, the checks run). This file adds to them and replaces none.
 - The card is in `review/cards.json` with its `at` and its `updated`, and the page shows it with no warning about the file.
 - Every file the card names exists under the film folder, with a path relative to it. An absolute path or a path outside the film folder does not show.
-- Say in the thread what is up and where ("three takes of the laugh, on S3"), with the card's ID if it asks.
+- Say in the thread what is up and where ("three takes of the grin, on S3"), with the card's ID if it asks.
 
 ## The reserve switch
 

@@ -119,11 +119,11 @@ export const INTROS: Record<IntroKey, Intro> = {
   },
   sound: {
     name: 'sound',
-    text: 'Sound comes once the picture is final, so it fits the cut exactly. I clean stray music out of the takes (free, on your Mac), then you choose: a score I make on Higgsfield, with its price, or a track of your own. You set the mix on the Edit page.',
+    text: 'Sound comes once the picture is final, so it fits the cut exactly. You tell me where you still hear music in a take and I take it out (free, on your Mac), then you choose: a score I make on Higgsfield, with its price, or a track of your own. You set the mix on the Edit page.',
   },
   release: {
     name: 'the release',
-    text: 'The finish line: your film gets its subtitles, a copy at the loudness social apps expect, and lands in the final-cuts folder. For each platform I write two or three options for every text: title, description, caption. The posting is yours: you post each one by hand.',
+    text: 'The finish line: your film’s master, with its subtitles and without, already at the loudness social apps expect, lands in the final-cuts folder. For each platform I write two or three options for every text: title, description, caption. The posting is yours: you post each one by hand.',
   },
   platform: {
     name: 'this platform',

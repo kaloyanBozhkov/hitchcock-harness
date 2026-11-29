@@ -8,7 +8,7 @@ import { DRIVE_MISSING, driveConnected } from '../actions/film';
 import { isDir, isFile, type Writer } from '../actions/writes';
 
 /** What a library voice's voiceId is. 'saved voice': saved on Higgsfield, reused by its id. 'picked preview': a film's
- *  pick recorded without saving (Flow v3.3 - 3 step 5): no voice id, the picked preview file is the voice, reused by that
+ *  pick recorded without saving (Flow v3.4 - 3 step 5): no voice id, the picked preview file is the voice, reused by that
  *  file or its design. 'design preview': an option that was not picked (its id is the design's). 'deleted voice': saved
  *  once, deleted from Higgsfield since; its preview and samples remain. */
 export type VoiceIdKind = 'saved voice' | 'picked preview' | 'design preview' | 'deleted voice';

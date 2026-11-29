@@ -45,8 +45,8 @@ export interface QCTarget {
   /** What the check needs that is not there yet (the cut's 480p, 14 Nov): Run QC asks for it first, says so in
    *  `words`, waits, and only then asks Alma; `run` answers why it could not be had, if so. */
   before?: { words: string; run: () => Promise<string | undefined> };
-  /** A pick-up's own check shown as its scene's current one (lib/pickupCheck.ts): the pick-up ("FIX-S1-sit"),
-   *  which the panel's requests name as the file target (qc/<stage>-FIX-S1-sit-r<n>.json). */
+  /** A pick-up's own check shown as its scene's current one (lib/pickupCheck.ts): the pick-up ("FIX-S1-kneel"),
+   *  which the panel's requests name as the file target (qc/<stage>-FIX-S1-kneel-r<n>.json). */
   pickup?: string;
   /** The scene's own check while a pick-up's is current: kept below the misses as the earlier record, folded. */
   earlier?: { label: string; entry: QCEntry };
@@ -387,7 +387,7 @@ function ScoreTrack({ history }: { history: QCEntry['history'] }) {
   );
 }
 
-/** A finding's sentences: split at a full stop that ends one, never inside "1.5" or "S5_doctor_helmsman.py". */
+/** A finding's sentences: split at a full stop that ends one, never inside "1.5" or "S5_lamp_room.py". */
 function sentences(t: string): string[] {
   return t.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[A-Z"“(])/).filter(Boolean);
 }

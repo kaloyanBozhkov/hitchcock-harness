@@ -1,5 +1,5 @@
 // A pick-up's own check as its scene's current one . The user, of S1's boards card still
-// reading "round 3 of 3" while the pick-up FIX-S1-sit was being re-boarded and checked: "Can we update what it says
+// reading "round 3 of 3" while the pick-up FIX-S1-kneel was being re-boarded and checked: "Can we update what it says
 // on the previous page when you do this, when you redo previses?". When a pick-up of a scene (FilmState.pickups, read
 // by src/server/films/read/pickups.ts: its scenes come from its name, else from the scene its folder sits under) has
 // its own boards check (qc/previz-FIX-<name>-r<n>.json) or prompt check (qc/prompt-FIX-<name>-r<n>.json), the
@@ -10,7 +10,7 @@ import type { QCTarget } from '@/components/qc/QCPanel';
 
 export type PickupStage = 'previz' | 'prompt';
 
-/** "FIX-S1-sit" → "sit", "FIX-sword-S9" → "sword", "FIX-S2S3-reel" → "reel"; a name that is only scenes → undefined. */
+/** "FIX-S1-kneel" → "kneel", "FIX-hook-S9" → "hook", "FIX-S2S3-gull" → "gull"; a name that is only scenes → undefined. */
 export function pickupWord(name: string): string | undefined {
   const parts = name.replace(/^FIX-/, '').split('-').filter((p) => p && !/^(?:S\d+)+[a-z]?$/.test(p));
   return parts.length ? parts.join(' ') : undefined;
@@ -28,7 +28,7 @@ export function pickupCheck(s: FilmState | undefined, stage: PickupStage, scene:
   return { pickup: last.p.name, entry: last.entry };
 }
 
-/** How the card names a pick-up's check: "S1 pick-up “sit” boards v3" (from the report's "FIX-S1-sit boards v3"). */
+/** How the card names a pick-up's check: "S1 pick-up “kneel” boards v3" (from the report's "FIX-S1-kneel boards v3"). */
 export function pickupLabel(scene: string, pickup: string, stage: PickupStage, reportLabel?: string): string {
   const rest = (reportLabel ?? '').replace(pickup, '').replace(/\(\s*\)/g, '').replace(new RegExp(`^\\s*${scene}\\b`), '')
     .replace(/^[\s·:,-]+|[\s·:,-]+$/g, '').replace(/\s+/g, ' ') || (stage === 'previz' ? 'boards' : 'prompt');

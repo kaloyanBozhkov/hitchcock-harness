@@ -18,7 +18,7 @@
 //                         approved yet, and three pick-ups being made for S1, S2 and S3 (new previz and boards, the
 //                         board check), each a running sub-agent "pick-up · FIX-…"; no take of theirs landed
 //   sample-left-pickupqc  pick-ups with their own checks: S1's first boards check ended at round 3 of 3
-//                         and its pick-up FIX-S1-sit is at round 2 of its own (an older S1 pick-up checked before it);
+//                         and its pick-up FIX-S1-kneel is at round 2 of its own (an older S1 pick-up checked before it);
 //                         S4's pick-up has its boards and its prompt checked; S3's pick-up its boards; S2's pick-up
 //                         was dropped, so S2 shows its own check; S5 has no pick-up (S4 to S6 are scenes this
 //                         sample adds after S3)
@@ -154,10 +154,10 @@ const EXTRA_SCENES: FilmState['scenes'] = [['S4', 'Morning'], ['S5', 'The answer
  *  before; S3's and S4's pick-ups have their board checks, S4's its prompt check too; S2's pick-up was dropped. */
 const PICKUPS_QC: PickupWork[] = [
   pickup('FIX-S1-door', 'S1', { boards: 2, checked: true, prompts: 1, promptPassed: true, landed: 1 }),
-  pickup('FIX-S1-sit', 'S1', { boards: 4, checked: true }),
+  pickup('FIX-S1-kneel', 'S1', { boards: 4, checked: true }),
   pickup('FIX-S2-cup', 'S2', { boards: 1, checked: true, dropped: true }),
-  pickup('FIX-S3-bench', 'S3', { boards: 3, checked: true }),
-  pickup('FIX-S4-reel', 'S4', { boards: 6, checked: true, prompts: 1 }),
+  pickup('FIX-S3-ledge', 'S3', { boards: 3, checked: true }),
+  pickup('FIX-S4-oar', 'S4', { boards: 6, checked: true, prompts: 1 }),
 ];
 const miss = (id: string, category: QCCategory, sub: string, where: string, title: string, fix: string, fixedIn?: string): QCMiss =>
   ({ id, category, sub, where, title, finding: `${title}.`, fix, open: !fixedIn, ...(fixedIn ? { fixedIn } : {}) });
@@ -181,11 +181,11 @@ const PICKUP_QC: Record<string, QCEntry> = Object.fromEntries([
   ),
   qcOf(qcRound('previz', 'FIX-S1-door', 'FIX-S1-door boards v2', 1, 8.6, '2026-11-20T16:00:00Z', [])),
   qcOf(
-    qcRound('previz', 'FIX-S1-sit', 'FIX-S1-sit boards v3', 1, 7.4, '2026-11-21T10:01:00Z', [
+    qcRound('previz', 'FIX-S1-kneel', 'FIX-S1-kneel boards v3', 1, 7.4, '2026-11-21T10:01:00Z', [
       miss('m1', 'blocking+fluidity', 'blocking', 'shot 2', 'He sits in the end seat, which the wide shows taken', 'Free the end seat in the wide.'),
       miss('m2', 'camera+geometry', 'geometry', 'shot 2b', 'The new close-up is on the far side of the line', 'Put the camera on the students’ side.'),
     ]),
-    qcRound('previz', 'FIX-S1-sit', 'FIX-S1-sit boards v4', 2, 7.9, '2026-11-21T11:20:00Z', [
+    qcRound('previz', 'FIX-S1-kneel', 'FIX-S1-kneel boards v4', 2, 7.9, '2026-11-21T11:20:00Z', [
       miss('m1', 'blocking+fluidity', 'blocking', 'shot 2', 'He sits in the end seat, which the wide shows taken', 'Free the end seat in the wide.', 'boards v4'),
       miss('m2', 'camera+geometry', 'geometry', 'shot 2b', 'The new close-up is on the far side of the line', 'Put the camera on the students’ side.', 'boards v4'),
       miss('m3', 'blocking+fluidity', 'fluidity', '2 → 2b', 'His hand is on the bench in 2 and on his knee in 2b', 'Keep the hand on the bench across the cut.'),
@@ -202,7 +202,7 @@ const PICKUP_QC: Record<string, QCEntry> = Object.fromEntries([
     qcRound('previz', 'S3', 'S3 boards v3', 1, 8.1, '2026-11-20T09:50:00Z', [miss('m1', 'lines', 'lines', 'shot 2', 'Two lines share one shot', 'Give each line its own shot.', 'boards v4')]),
     qcRound('previz', 'S3', 'S3 boards v4', 2, 8.7, '2026-11-20T10:50:00Z', [miss('m1', 'lines', 'lines', 'shot 2', 'Two lines share one shot', 'Give each line its own shot.', 'boards v4')]),
   ),
-  qcOf(qcRound('previz', 'FIX-S3-bench', 'FIX-S3-bench boards v3', 1, 8.0, '2026-11-21T10:30:00Z', [
+  qcOf(qcRound('previz', 'FIX-S3-ledge', 'FIX-S3-ledge boards v3', 1, 8.0, '2026-11-21T10:30:00Z', [
     miss('m1', 'camera+geometry', 'camera', 'shot 1', 'From behind Tobias the front bench is cut off', 'Re-aim to show the whole front bench.'),
   ])),
   qcOf(
@@ -210,14 +210,14 @@ const PICKUP_QC: Record<string, QCEntry> = Object.fromEntries([
     qcRound('previz', 'S4', 'S4 boards v5', 2, 8.9, '2026-11-20T11:10:00Z', [miss('m1', 'blocking+fluidity', 'fluidity', 'shot 3', 'The tap lands between beats', 'Put the tap on the beat.', 'boards v5')]),
   ),
   qcOf(
-    qcRound('previz', 'FIX-S4-reel', 'FIX-S4-reel boards v5', 1, 7.9, '2026-11-21T09:50:00Z', [miss('m1', 'camera+geometry', 'camera', 'shot 7a', 'Tobias looks off the lens at the end of 7a', 'Turn his eye line to Maren.', 'boards v6')]),
-    qcRound('previz', 'FIX-S4-reel', 'FIX-S4-reel boards v6', 2, 8.7, '2026-11-21T10:04:00Z', [miss('m1', 'camera+geometry', 'camera', 'shot 7a', 'Tobias looks off the lens at the end of 7a', 'Turn his eye line to Maren.', 'boards v6')]),
+    qcRound('previz', 'FIX-S4-oar', 'FIX-S4-oar boards v5', 1, 7.9, '2026-11-21T09:50:00Z', [miss('m1', 'camera+geometry', 'camera', 'shot 7a', 'Tobias looks off the lens at the end of 7a', 'Turn his eye line to Maren.', 'boards v6')]),
+    qcRound('previz', 'FIX-S4-oar', 'FIX-S4-oar boards v6', 2, 8.7, '2026-11-21T10:04:00Z', [miss('m1', 'camera+geometry', 'camera', 'shot 7a', 'Tobias looks off the lens at the end of 7a', 'Turn his eye line to Maren.', 'boards v6')]),
   ),
   qcOf(
     qcRound('prompt', 'S4', 'S4 prompt v3', 1, 8.2, '2026-11-20T12:00:00Z', [miss('m1', 'lines', 'lines', 'shot 2', 'The line is cut a word short', 'Write the whole line.', 'prompt v4')]),
     qcRound('prompt', 'S4', 'S4 prompt v4', 2, 8.8, '2026-11-20T12:40:00Z', [miss('m1', 'lines', 'lines', 'shot 2', 'The line is cut a word short', 'Write the whole line.', 'prompt v4')]),
   ),
-  qcOf(qcRound('prompt', 'FIX-S4-reel', 'FIX-S4-reel prompt v1', 1, 7.6, '2026-11-21T11:40:00Z', [
+  qcOf(qcRound('prompt', 'FIX-S4-oar', 'FIX-S4-oar prompt v1', 1, 7.6, '2026-11-21T11:40:00Z', [
     miss('m1', 'lines', 'lines', 'shot 7a', 'The laughter is written as a line, not a sound', 'Write the laughter as a sound under the tap.'),
     miss('m2', 'camera+geometry', 'camera', 'shot 1', 'The close-up names the wide’s view', 'Name the close-up’s own view.'),
   ])),

@@ -21,8 +21,10 @@ Run each once. Run it again only after a fix.
   whose row in `tests/map.mjs` covers a changed file, and every check you changed. When nothing matches, it runs the
   quick tier. `-- --base HEAD` tests only what is not committed yet.
 - **`test:slow`** runs every check, with the slow ones: `render-test` (makes real renders with ffmpeg, about a minute),
-  `files-test`, `ondemand-test`, `alma-drop-test`, and the ffmpeg checks `cancel-render-test`, `fadefrom-test`,
-  `frame-render-test` and `realres-test`.
+  `files-test`, `ondemand-test`, `alma-drop-test`, the film watch checks `state-kept-test` and `watch-guard-test`, the
+  ffmpeg checks `cancel-render-test`, `cleaned-dialogue-test`, `fadefrom-test`, `frame-render-test`, `realres-test`
+  and `render-term-test`, and the keeper's `keeper-test` (a stand-in for the claude CLI, web servers on 127.0.0.1:8991
+  and 8992, or the two ports in `KEEPER_TEST_PORTS`; it also makes a production build in `.next`) and `keeper-ctl-test`.
 
 The checks run four at a time, the longest first, each with `HARNESS_ALMA_DRYRUN=1`, so none reaches a real Alma.
 `--plan` says what would run and runs nothing. The log goes to a folder under the system's temp folder (`TEST_OUT` to
@@ -43,3 +45,7 @@ These are hand tools, and no tier runs them:
 
 - `npm run smoke:thread` sends a real message to Alma.
 - `npm run films:check` reads the films in the studio.
+- `node scripts/switch-timing.mjs <address> <filmA,filmB,filmC,filmD> <threadFilm> <warmFilm>` times switching
+  between films on a running app (GET requests only).
+- `scripts/live-scripts-test.sh <build id>` checks the built app's scripts against a build made by
+  `scripts/build-live.sh`, on a side port (docs/built-app.md).

@@ -384,7 +384,7 @@ function cutNameFromFile(rel: string): string {
   return `${word === 'rough' ? 'rough assembly' : word}${v ? ` v${v}` : ''}`;
 }
 
-/** The video a concat list was rendered to: same words and version ("rough-v1-list.txt" ↔ "DMA-rough-assembly-v1-480p.mp4"). */
+/** The video a concat list was rendered to: same words and version ("rough-v1-list.txt" ↔ "LH-rough-assembly-v1-480p.mp4"). */
 function sameStem(video: string, listRel: string): boolean {
   const stem = listRel.split('/').pop()!.replace(/-list\.txt$/, '');
   const words = stem.split(/[-_]/).filter(Boolean);
@@ -459,7 +459,7 @@ export async function readRecordAhead(ctx: FilmCtx, cutVideos: string[]): Promis
   };
 }
 
-/** "cut/DMA-rough-assembly-v7-480p.mp4" → "rough assembly v7", "cut/<film-slug>-final-clean.mp4" → "final clean":
+/** "cut/LH-rough-assembly-v7-480p.mp4" → "rough assembly v7", "cut/<film-slug>-final-clean.mp4" → "final clean":
  *  the film's short code or slug and the size dropped. */
 function labelOfCutFile(rel: string, slug: string): string {
   let stem = rel.split('/').pop()!.replace(/\.[^.]+$/, '').replace(/\s*\(?\b\d{3,4}p\)?$/i, '').replace(/-$/, '');

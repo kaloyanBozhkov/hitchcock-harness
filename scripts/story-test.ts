@@ -35,25 +35,25 @@ async function main(): Promise<void> {
   const refused = async (p: Promise<unknown>): Promise<number | undefined> => p.then(() => undefined, (e: { status?: number }) => e.status ?? 500);
 
   check((await read()) === undefined, 'no story folder reads as no story');
-  const dry = await saveStory({ text: 'A man kicks a jar.' }, FILM, { dryRun: true });
+  const dry = await saveStory({ text: 'A man rings a bell.' }, FILM, { dryRun: true });
   check(dry.version === 'v1' && (await read()) === undefined, 'a dry run names v1 and writes nothing');
   check((await refused(saveStory({ text: '   ' }, FILM))) === 400, 'an empty story is refused');
 
-  const a = await saveStory({ text: 'A man kicks a jar.\r\n\r\n"Get up," he says.  \n' }, FILM);
+  const a = await saveStory({ text: 'A man rings a bell.\r\n\r\n"Not yet," he says.  \n' }, FILM);
   let s = await read();
-  check(a.version === 'v1' && s?.current === 'v1' && s.text === 'A man kicks a jar.\n\n"Get up," he says.\n' && s.versions[0].by === 'you', 'the first save is v1, yours, with line ends tidied');
-  const same = await saveStory({ text: 'A man kicks a jar.\n\n"Get up," he says.', base: 'v1' }, FILM);
+  check(a.version === 'v1' && s?.current === 'v1' && s.text === 'A man rings a bell.\n\n"Not yet," he says.\n' && s.versions[0].by === 'you', 'the first save is v1, yours, with line ends tidied');
+  const same = await saveStory({ text: 'A man rings a bell.\n\n"Not yet," he says.', base: 'v1' }, FILM);
   check(same.unchanged === true && (await read())?.versions.length === 1, 'the same text again makes no new version');
 
   // Alma writes a version the way her recipe says: the next file, nothing else
-  await fs.writeFile(path.join(dir, 'story', 'v2.md'), 'A townsman kicks a jar.\n\n"Get up," he says.\n');
+  await fs.writeFile(path.join(dir, 'story', 'v2.md'), 'A ferryman rings a bell.\n\n"Not yet," he says.\n');
   s = await read();
   check(s?.current === 'v2' && s.versions[1].by === 'alma', 'a file Alma adds is the newest, marked hers');
-  check((await refused(saveStory({ text: 'A man kicks a big jar.', base: 'v1' }, FILM))) === 409, 'a save from v1 is refused once v2 exists');
-  const forced = await saveStory({ text: 'A man kicks a big jar.', base: 'v1', force: true }, FILM);
+  check((await refused(saveStory({ text: 'A man rings a big bell.', base: 'v1' }, FILM))) === 409, 'a save from v1 is refused once v2 exists');
+  const forced = await saveStory({ text: 'A man rings a big bell.', base: 'v1', force: true }, FILM);
   s = await read();
   check(forced.version === 'v3' && s?.versions.map((v) => `${v.version}:${v.by}`).join(' ') === 'v1:you v2:alma v3:you', 'forced, it becomes v3; v1 and v2 stay');
-  check((await fs.readFile(path.join(dir, 'story', 'v2.md'), 'utf8')).startsWith('A townsman'), 'v2 is untouched');
+  check((await fs.readFile(path.join(dir, 'story', 'v2.md'), 'utf8')).startsWith('A ferryman'), 'v2 is untouched');
 
   check((await refused(settleStory('v2', FILM))) === 409, 'settling an older version is refused');
   const dset = await settleStory('v3', FILM, { dryRun: true });
@@ -61,7 +61,7 @@ async function main(): Promise<void> {
   const set = await settleStory('v3', FILM, { notify: false });
   s = await read();
   check(s?.settled?.version === 'v3' && /kind="story-settled" version="v3"/.test(set.message) && set.message.includes('assets/films/test-film/story/v3.md'), 'settled at v3; the line for Alma names the action and the file');
-  await saveStory({ text: 'A man kicks a very big jar.', base: 'v3' }, FILM);
+  await saveStory({ text: 'A man rings a very big bell.', base: 'v3' }, FILM);
   s = await read();
   check(s?.current === 'v4' && s.settled?.version === 'v3', 'a save after the settle is v4; the settle still names v3');
 

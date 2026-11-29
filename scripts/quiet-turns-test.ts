@@ -80,7 +80,7 @@ rl.on('line', (l) => {
     init();
     if (tag === 'quiet') { say('msg_s_' + tag, 'Still waiting on your cards.'); return result('res_s_' + tag); }
     if (tag === 'look') { bash('toolu_look', 'cd "/films/x" && find generations/S3 -type f -mmin -20 2>/dev/null | wc -l; date'); say('msg_s_' + tag, 'The S3 job is still running; nothing is stuck.'); return result('res_s_' + tag); }
-    if (tag === 'busy') { bash('toolu_busy', "echo 'u' > /tmp/dpsc/tap.url"); say('msg_s_' + tag, 'I saved the link.'); return result('res_s_' + tag); }
+    if (tag === 'busy') { bash('toolu_busy', "echo 'u' > /tmp/film/tap.url"); say('msg_s_' + tag, 'I saved the link.'); return result('res_s_' + tag); }
     if (tag === 'slow') { say('msg_s_' + tag, 'Still waiting (slow transcript).', 700); return result('res_s_' + tag); }
     if (tag === 'silent') { say('msg_s_' + tag, 'No response requested.'); return result('res_s_' + tag); }
     if (tag === 'hold') { say('msg_s_' + tag, 'Still waiting (held).'); return setTimeout(() => result('res_s_' + tag), 900); }
@@ -102,12 +102,12 @@ async function main(): Promise<void> {
   const looks = [
     // Maren' watchdog turns, 21 Nov 2026
     'ls -lt "/path/to/hitchcock-harness/studio/assets/films/the-lighthouse/generations/S4/takes/take1/" | head -4; date',
-    'cd "/path/to/hitchcock-harness/studio/assets/films/the-lighthouse" && for d in generations/FIX-S1-sit previz/FIX-S1-sit; do printf "%s: " $d; find $d -type f -newermt "-20 minutes" 2>/dev/null | wc -l; done; date',
-    'cd "/x" && for n in FIX-S1-sit FIX-S3-bench; do printf "%s: " $n; find generations/$n previz/$n -type f -mmin -20 2>/dev/null | grep -ic "$n\\|fix-s" ; done; date',
-    'cd "/x" && find generations/FIX-S3-bench previz/FIX-S3-bench -type f -mmin -20 2>/dev/null | wc -l; date',
+    'cd "/path/to/hitchcock-harness/studio/assets/films/the-lighthouse" && for d in generations/FIX-S1-kneel previz/FIX-S1-kneel; do printf "%s: " $d; find $d -type f -newermt "-20 minutes" 2>/dev/null | wc -l; done; date',
+    'cd "/x" && for n in FIX-S1-kneel FIX-S3-ledge; do printf "%s: " $n; find generations/$n previz/$n -type f -mmin -20 2>/dev/null | grep -ic "$n\\|fix-s" ; done; date',
+    'cd "/x" && find generations/FIX-S3-ledge previz/FIX-S3-ledge -type f -mmin -20 2>/dev/null | wc -l; date',
     'cd "/x" && find a b -newer qc/r2.json -type f 2>/dev/null | head; ls -l qc/r2.json; date; ls -lt /tmp | head -5',
     'cd "/x/generations" && for g in A B; do echo "$g: $(find $g/takes/take1 -type f -mmin -20 | wc -l) files in 20 min; findings: $(ls $g/takes/take1/*findings* 2>/dev/null)"; done',
-    'cd "/x" && ls -la generations/FIX-S4-tap previz/FIX-S4-tap 2>&1 | head; date',
+    'cd "/x" && ls -la generations/FIX-S4-knock previz/FIX-S4-knock 2>&1 | head; date',
     'cd "/x" && /usr/bin/python3 -c "\nimport json;d=json.load(open(\'review/cards.json\'))\nfor s in d[\'sections\']:\n  for c in s.get(\'cards\',[]):\n    if c.get(\'ask\') and \'answer\' not in c: print(c.get(\'id\'),c.get(\'ask\'))"',
     'cd "/x" && /usr/bin/python3 -c "\nimport json;d=json.load(open(\'review/cards.json\'))\nprint([c.get(\'id\') for s in d[\'sections\'] for c in s.get(\'cards\',[]) if c.get(\'ask\') and \'answer\' not in c])"',
     // more that only look
@@ -130,8 +130,8 @@ async function main(): Promise<void> {
     // Maren: the card writes and the landing turns
     "cd \"/x\" && /usr/bin/python3 - <<'EOF'\nimport json,datetime\np=\"review/cards.json\"; d=json.load(open(p))\njson.dump(d,open(p,\"w\"),indent=2)\nEOF",
     "cd \"/x\" && ls previz/ | grep page; /usr/bin/python3 - <<'EOF'\np='locations/views.md'; t=open(p).read()\nopen(p,'w').write(t)\nEOF",
-    "cd \"/x\" && echo 'https://example/x.mp4' > /tmp/dpsc/tap-t5.url && PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/film/land.py \"$PWD\" --take 5 2>&1 | tail -2",
-    'cd /tmp/dpsc && sed -e "s/take4/take5/g" a.txt > b.txt && cat >> b.txt <<\'EOF\'\nmore\nEOF',
+    "cd \"/x\" && echo 'https://example/x.mp4' > /tmp/film/tap-t5.url && PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/film/land.py \"$PWD\" --take 5 2>&1 | tail -2",
+    'cd /tmp/film && sed -e "s/take4/take5/g" a.txt > b.txt && cat >> b.txt <<\'EOF\'\nmore\nEOF',
     // write signs
     'echo hi >> log.txt', 'ls | tee out.txt', 'rm -rf /tmp/x', 'mv a b', 'cp a b', 'mkdir -p x', 'touch x', 'ln -s a b', 'chmod +x a',
     "sed -i '' 's/a/b/' f", 'sed -i.bak s/a/b/ f', 'curl -s https://x', 'wget x', 'ffmpeg -i a.mp4 b.mp4', 'git commit -m x', 'git checkout main', 'git branch new',
@@ -213,7 +213,7 @@ async function main(): Promise<void> {
   said('m_span', 'Checking the cards.');
   h = await readHistory(cwd, SID);
   check('two reads: after the first, the open turn is quiet and the one before it closed as hidden', h.open?.quiet === true && h.hidden.has('m_q3:t1') && !h.hidden.has('m_span:t1'), h.open);
-  used('t_span', 'Bash', { command: 'echo done > /tmp/dpsc/flag' });
+  used('t_span', 'Bash', { command: 'echo done > /tmp/film/flag' });
   h = await readHistory(cwd, SID);
   check('two reads: the write in the second read makes the same turn busy', h.open?.quiet === false && JSON.stringify(h.open.ids) === '["m_span:t1","t_span","result:t_span"]', h.open);
   started('sdk', 'next');

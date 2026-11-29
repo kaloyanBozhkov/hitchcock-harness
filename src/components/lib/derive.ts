@@ -81,7 +81,7 @@ export function aimOf(t: TaskCard): TaskAim {
   const j = job.toLowerCase();
   const qc = /\b(qc|critic|check)\b/.test(j);
   const hay = qc ? `${j.replace(/\b(qc|critic|check)\b/g, ' ')} ${target.toLowerCase()}` : j;
-  // "FIX-S2S3-reel" names two scenes in one word
+  // "FIX-S2S3-gull" names two scenes in one word
   const ids = [...new Set((body.match(/\b(?:C\d+[a-z]?(?:-C\d+)?|L\d+|P\d+|(?:S\d+)+)\b/g) ?? []).flatMap((m) => (/^(?:S\d+){2,}$/.test(m) ? m.match(/S\d+/g)! : [m])))];
   let node = JOBS.find(([re]) => re.test(hay))?.[1];
   // a check that names only what it checks ("QC · C01", "QC · film") goes by the ID's kind
@@ -108,7 +108,7 @@ export const speaks = (c: CharacterRef) => !c.extra && !c.silent;
 export const faceDone = (c: CharacterRef) => !!(c.face?.pick || c.reused || c.sheet?.approved || c.element?.state === 'final');
 export const clothingDone = (c: CharacterRef) => !!(c.wardrobe?.pick || c.reused || c.sheet?.approved || c.element?.state === 'final');
 export const voiceDone = (c: CharacterRef) => !!(c.voice?.pick || c.voice?.elementLine || c.element?.state === 'final' || c.reused);
-/** The Voices step is one of this character's steps (Flow v3.3): it speaks, it was not taken from the
+/** The Voices step is one of this character's steps (Flow v3.4): it speaks, it was not taken from the
  *  library (a reused character brings its voice), and its face is picked (a voice comes inside the character's
  *  creation, after the face). */
 export const voiceStepFor = (c: CharacterRef) => speaks(c) && !c.reused && faceDone(c);
@@ -176,7 +176,7 @@ export function voiceParts(s: FilmState, tasks: TaskCard[]): Part[] {
 /** The Character elements step : one row per character, the people and the groups. Only a speaking
  *  character not brought whole from the library needs a new video element, and only those count ("1 of 1" while
  *  Tobias's is made); a reused one with its final element is done "from the library"; a silent character or a group of
- *  extras has its image element only and is done at once (Flow v3.3, 3, step 19: extras get no video element). */
+ *  extras has its image element only and is done at once (Flow v3.4, 3, step 19: extras get no video element). */
 export const needsNewElement = (c: CharacterRef) => speaks(c) && !(c.reused && c.element?.state === 'final');
 export function elementPart(s: FilmState, tasks: TaskCard[], c: CharacterRef): Part {
   const base = { id: c.id, name: c.name, newElement: needsNewElement(c) || undefined };
@@ -261,7 +261,7 @@ export function gateItems(s: FilmState, tasks: TaskCard[]): GateItem[] {
   if (s.film.status === 'delivered') return [];
   const items: GateItem[] = [];
   const cast = castOf(s);
-  // after the lock the location pick is the first thing put in front of the user (Flow v3.3): the masters
+  // after the lock the location pick is the first thing put in front of the user (Flow v3.4): the masters
   // come before the faces
   for (const lp of locationParts(s, tasks)) {
     if (lp.state === 'done') continue;
@@ -306,7 +306,7 @@ export function gateItems(s: FilmState, tasks: TaskCard[]): GateItem[] {
     items.push({ key: `pick:${c.id}:sheet`, id: c.id, title: `${c.name} sheet`, chip: `${c.id} · ${c.name} sheet`, state: 'ready', meta: 'Made from the picked face and clothing · waiting for your yes', group: 'gate', kind: 'sheet' });
   }
   // a voice is asked only inside a character's creation, once its face is picked, and never for a character taken from
-  // the library (Flow v3.3); and only once its options exist: one card per character whose voice round
+  // the library (Flow v3.4); and only once its options exist: one card per character whose voice round
   // landed, nothing before ("Waiting for faces" is not a card)
   for (const v of voiceParts(s, tasks).filter((x) => x.state === 'ready' && x.round)) {
     const r = v.round!;
@@ -788,7 +788,7 @@ export function scenesWhere(s: FilmState, c: CharacterRef): string {
 
 // ---- Props
 
-/** The prop's one-line description from the brief: "- **P01 the bottle (pithos)**: a large clay storage jar of …, about …" → its first clause. */
+/** The prop's one-line description from the brief: "- **P01 the lantern (brass)**: a storm lantern of …, about …" → its first clause. */
 export function propBrief(md: string | undefined, id: string): string | undefined {
   if (!md) return undefined;
   const m = new RegExp(`^-\\s+\\*\\*${id}\\b[^*]*\\*\\*:?\\s*(.+)$`, 'm').exec(md);

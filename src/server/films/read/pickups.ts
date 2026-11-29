@@ -6,7 +6,7 @@ import type { PickupInfo, SceneRefX } from './scenes';
 import { abs, exists, list, type FilmCtx } from '../util';
 
 const FIX = /^FIX-.+$/;
-/** "FIX-S2S3-reel" → S2, S3; "FIX-sword-S9" → S9. */
+/** "FIX-S2S3-gull" → S2, S3; "FIX-hook-S9" → S9. */
 const scenesOfName = (name: string): string[] =>
   [...new Set(name.split('-').flatMap((part) => (/^(?:S\d+)+[a-z]?$/.test(part) ? [...part.matchAll(/S(\d+)/g)].map((m) => `S${m[1]}`) : [])))];
 

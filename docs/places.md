@@ -53,7 +53,7 @@ A ninth kind is one case in `places.ts`'s evidence order, or one field in the re
 
 ## Who calls it
 - **Shots page and Shot details:** both call `shots/useShotPlaces.ts`, which calls `shotPlaces`. Shot details names each shot by its place ("5–6") before its prompt part.
-- **Takes view:** `pickupRows.ts pickupView` calls `shotPlaces` and keeps no fallback of its own. Its old "stays in its own column" fallback is removed. `stands` gives the cell its "5–6" label, its note, and the amber colour for a disagreement. A pick-up's shot that the film plays but whose place nothing knows (the sample's FIX-void take 2) sits under "Other shots", and the playhead line stands over that column while the film plays it, not over its own number.
+- **Takes view:** `pickupRows.ts pickupView` calls `shotPlaces` and keeps no fallback of its own. Its old "stays in its own column" fallback is removed. `stands` gives the cell its "5–6" label, its note, and the amber colour for a disagreement. A pick-up's shot that the film plays but whose place nothing knows (the sample's FIX-fog take 2) sits under "Other shots", and the playhead line stands over that column while the film plays it, not over its own number.
 
 **Not moved yet:**
 - The server's first numbering (`server/edit/shots.ts tagsOf`, the same count-fit as step 2) still names the scene's own takes' shots. The whole edit model keys shots by it: `shotKey`, the cut's split, putShot. Pick-ups are renumbered from `shotPlaces`.

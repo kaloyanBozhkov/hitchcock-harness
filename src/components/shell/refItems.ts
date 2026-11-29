@@ -11,7 +11,7 @@ import { momentRef, sourceItems, type RefItem } from '@/components/lib/refPick';
 
 const secs = (s?: number) => (s === undefined ? '' : `${Number.isInteger(s) ? s : s.toFixed(1)} s`);
 
-/** "S6 · take 1", "FIX-chair-S6 · take 1": a take as the references name it (lower case "take" everywhere). */
+/** "S6 · take 1", "FIX-stool-S6 · take 1": a take as the references name it (lower case "take" everywhere). */
 export function takeRefLabel(scene: string, id: string): string {
   const name = takeLabel(id).replace(/\bTake\b/g, 'take');
   return id.startsWith('FIX-') || name.includes(scene) ? name : `${scene} · ${name}`;
@@ -105,7 +105,7 @@ export function allItems(s: FilmState | undefined): RefItem[] {
 const word = (hay: string, w: string) => {
   const i = hay.indexOf(w);
   if (i < 0) return -1;
-  // at the start of a word: "s6" finds "S6 · shot 1" and "FIX-chair-S6", not "S16"
+  // at the start of a word: "s6" finds "S6 · shot 1" and "FIX-stool-S6", not "S16"
   for (let k = i; k >= 0; k = hay.indexOf(w, k + 1)) if (k === 0 || !/[a-z0-9]/.test(hay[k - 1])) return k;
   return -1;
 };

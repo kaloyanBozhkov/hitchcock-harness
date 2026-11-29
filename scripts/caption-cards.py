@@ -2,7 +2,7 @@
 concat list that shows each card for exactly its cue (blank between), so the render overlays one stream instead of a
 filter per cue. This ffmpeg has no drawtext, so the text is drawn here with PIL.
 
-The style is the films' approved caption style, as the film repo's tools/release/burn_captions.py draws it (Poppins
+The style is the films' caption style (Poppins
 Medium, champagne gold fill, thin dark outline and a soft shadow, centred, the block's bottom edge at 79% of the height,
 46 px at 1080 wide, scaled with the width). The font is looked for under <studio>/assets/brand/fonts/ (or
 <studio>/brand/fonts/), then Geist, then a system sans.

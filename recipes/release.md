@@ -30,24 +30,13 @@ A full example (three platforms of the release on the day, all by hand: TikTok r
  "v": 1,
  "day": "2026-11-14",
  "final": {
-  "path": "cut/renders/v236-master-lufs-14.mp4",
+  "path": "cut/renders/v236-master.mp4",
   "version": "v236",
   "namedAt": "2026-11-14T17:02:00.000Z",
   "name": "The Lighthouse - FINAL captioned.mp4",
   "companions": {
    "clean": {
-    "path": "cut/renders/v236-master-lufs-14-without-c1.mp4",
-    "options": {
-     "loudness": {
-      "lufs": -14,
-      "truePeak": -1
-     },
-     "leaveOut": {
-      "tracks": [
-       "C1"
-      ]
-     }
-    }
+    "path": "cut/renders/v236-master.no-subtitles.mp4"
    },
    "phone": {
     "path": "cut/renders/v236-proxy-lufs-14.mp4",
@@ -288,7 +277,7 @@ A full example (three platforms of the release on the day, all by hand: TikTok r
       },
       {
        "id": "b",
-       "text": "\"Fish get sold lying down. Why not people?\" A short film.",
+       "text": "\"Somebody has to keep the light.\" A short film.",
        "does": "a line from the film"
       }
      ],
@@ -434,7 +423,7 @@ The user's go is given one platform at a time: on the platform page by working t
   "title": "TikTok, from sample_studio, by hand.",
   "sub": "Only TikTok. Instagram gets its own go.",
   "quote": "<the text exactly as it will be posted>",
-  "fileLine": {"name": "The Lighthouse - FINAL captioned.mp4", "sub": "1:09, 60 MB", "path": "cut/renders/v236-master-lufs-14-small.mp4"},
+  "fileLine": {"name": "The Lighthouse - FINAL captioned.mp4", "sub": "1:09, 60 MB", "path": "cut/renders/v236-master-small.mp4"},
   "text": ["Save the video to your phone, copy the caption, open TikTok, turn on AI-generated content and turn off auto-captions, post it, then paste its link on the TikTok page."],
   "note": "<any note of yours, one or two sentences; leave the key out when there is none>",
   "ask": "yes", "yesLabel": "I posted it", "noLabel": "Not now"

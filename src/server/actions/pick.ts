@@ -9,7 +9,7 @@
 //   prop      props/<PID>-<name>/pick.png (for example P01, P02)
 //   take      nothing in the film folder: the taste row and the message only
 //   sfx       tools/sound/sfx.py "$FILM" <sound> --pick N --note '…' [--predicted M] (the studio's tool): the sound's
-//             pick.json and prompts.json "picked", and the taste.md row with the tries not picked (Flow v3.3 - 11 step
+//             pick.json and prompts.json "picked", and the taste.md row with the tries not picked (Flow v3.4 - 11 step
 //             34); if the tool is missing the message asks Alma to record them. "none" runs nothing: Alma makes more tries.
 //             The target is the sound's folder name under audio/sfx/; `card` is the pick card it was made on.
 // A file that is already there is never overwritten: the new pick takes the next version (pick-face-v2.png).
@@ -249,7 +249,7 @@ export async function makePick(raw: PickInput, film: string, opts: PickOptions =
     choice = `${target} ${name} voice`;
     const words = input.note ? `The user, ${day(date)}: "${input.note}"` : `The user, ${day(date)}, picked ${pickedWhere(where)}`;
     if (libEntry) {
-      // A library voice is reused by its preview (Flow v3.3 - 3 step 5): the file comes into the film and pick.py records
+      // A library voice is reused by its preview (Flow v3.4 - 3 step 5): the file comes into the film and pick.py records
       // it as the pick, saving nothing. A voice that was saved on Higgsfield keeps its voice id.
       const v = libEntry.meta.voice;
       const saved = v?.voiceIdKind === 'saved voice' && v.voiceId ? v.voiceId : undefined;
@@ -384,7 +384,7 @@ export async function makePick(raw: PickInput, film: string, opts: PickOptions =
   };
 }
 
-/** A sound of the sound designer picked on its card (Flow v3.3 - 11 Sound and music, steps 33 and 34): sfx.py
+/** A sound of the sound designer picked on its card (Flow v3.4 - 11 Sound and music, steps 33 and 34): sfx.py
  *  records the pick (pick.json, prompts.json "picked", the taste.md row with the tries not picked); the harness keeps
  *  the answer by the card, so the card stops asking once every sound on it has one. "none": none of these. */
 async function pickSound(input: PickInput, film: string, opts: PickOptions): Promise<PickResult> {

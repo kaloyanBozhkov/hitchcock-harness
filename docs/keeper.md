@@ -17,7 +17,7 @@ Not done yet:
   it, but no page draws it yet (see "Where it logs, and what the app shows").
 - Turning it on or off ends the idle Almas once (the next message resumes each session), so do it when every Alma is
   idle.
-- It has been run for real on one Mac only; treat it as an advanced setting.
+- Treat it as an advanced setting.
 
 ## Process model
 

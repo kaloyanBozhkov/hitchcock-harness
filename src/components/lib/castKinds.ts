@@ -120,9 +120,13 @@ function wardrobePathOf(c?: CharacterRef): string | undefined {
   return (id ? [...(c.wardrobe?.rounds ?? [])].reverse().flatMap((r) => r.candidates).find((k) => k.id === id)?.path : undefined) ?? c.picks?.wardrobe;
 }
 
-/** A look's own words: "Maren Night1" under Maren → "Night 1"; "Guests Night2" → "Night 2". */
+/** A look's own words: "Maren Night1" under Maren → "Night 1"; "Guests Night2" → "Night 2". A look the script's ID
+ *  table names as its person ("C01a Maren, wet": the name Maren, the role wet) takes its role, else its folder's
+ *  words after the person's (cast/C01a-maren-wet/ → "Wet"). */
 function lookName(look: CharacterRef, person: string): string {
-  const own = look.name.replace(new RegExp(`^${person.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s,·:-]*`, 'i'), '').trim() || look.name;
+  const strip = (s: string) => s.replace(new RegExp(`^${person.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s,·:-]*`, 'i'), '').trim();
+  const slug = /^C\d+[a-z]?(?:-C\d+[a-z]?)*-(.+)$/.exec(look.folder?.split('/').pop() ?? '')?.[1]?.replace(/-/g, ' ');
+  const own = strip(look.name) || (look.role ? strip(look.role) : '') || (slug ? strip(slug) : '') || look.name;
   return own.replace(/^([a-z]+)(\d+)$/i, '$1 $2').replace(/^./, (x) => x.toUpperCase());
 }
 /** A group's name from its looks' names: "Guests Night1" and "Guests Night2" → "Guests". */

@@ -20,7 +20,7 @@ export interface PickupInfo {
   folder: string;                 // blocks/FIX-lamp-S3
   name: string;                   // FIX-lamp-S3
   sceneGuess: boolean;            // true when the scene came from a mention count, not the folder name
-  scenes?: string[];              // every scene the folder name names, when more than one ("FIX-S2S3-reel" → S2, S3)
+  scenes?: string[];              // every scene the folder name names, when more than one ("FIX-S2S3-gull" → S2, S3)
   promptVersions: SceneRef['promptVersions'];
 }
 
@@ -36,7 +36,7 @@ export interface SceneExtra {
   inserts: { id: string; file: string; seconds?: number; shots?: number }[];
   legacyPrompts: string[];        // older prompt files outside prompt/ ("S1-prompt-take2.txt")
   pickups: PickupInfo[];
-  /** Pick-ups that also cover this scene and whose takes sit under another one ("FIX-S2S3-reel", under S2). */
+  /** Pick-ups that also cover this scene and whose takes sit under another one ("FIX-S2S3-gull", under S2). */
   sharedPickups?: { name: string; folder: string; under: string }[];
   previzTakes?: number;
   cutSource?: CutSource;          // how inCut was derived (read/cut.ts)
@@ -327,8 +327,8 @@ export async function readScenes(
       });
     }
 
-    // pick-ups: FIX-<what>/ joins the scene its name names (FIX-lamp-S3, FIX-name-S2a, FIX-S3-laugh); one that
-    // names two (FIX-S2S3-reel) joins the first and is listed under the other; one that names none joins the
+    // pick-ups: FIX-<what>/ joins the scene its name names (FIX-lamp-S3, FIX-call-S2a, FIX-S3-grin); one that
+    // names two (FIX-S2S3-gull) joins the first and is listed under the other; one that names none joins the
     // scene its files and spend rows name most
     for (const d of entries.filter((e) => e.dir && FIX_DIR.test(e.name))) {
       const rel = `${lay}/${d.name}`;

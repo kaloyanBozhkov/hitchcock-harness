@@ -1,4 +1,4 @@
-// The record of what was sent to the video model for one take (Flow v3.3 - 7 Takes, step 8):
+// The record of what was sent to the video model for one take (Flow v3.4 - 7 Takes, step 8):
 // <G>-take<N>-sent.json beside the take, written at submission by the kit's tools/takes/record_sent.py. Its shape is
 // that script's header. Read on request only (GET /api/films/[film]/sent): a prompt runs to 25,000 characters, too
 // much for every FilmState frame. The scene reader only notes where the file is (TakeRef.sent).
@@ -54,7 +54,7 @@ export function parseSent(raw: unknown, rel: string, mediaList?: unknown): SentR
       ...(asString(r.uploaded) ? { uploaded: asString(r.uploaded) } : {}),
     });
   }
-  // the media list writes another reference as {AUDIO:YOUNG THANE VOICE}; the prompt sent it as AUDIO REFERENCE 1
+  // the media list writes another reference as {AUDIO:LAMP BOY VOICE}; the prompt sent it as AUDIO REFERENCE 1
   for (const r of refs) {
     if (r.desc) r.desc = r.desc.replace(/\{(VIDEO|IMAGE|AUDIO):([^}]*)\}/g, (x, k: string, t: string) => refs.find((o) => o.kind === k && o.tag === t)?.label ?? x);
   }

@@ -21,7 +21,7 @@ check('readOpenAt reads each key and leaves out what is not one', () => {
   assert.deepEqual(q('clip=s-laugh2'), { clip: 's-laugh2' });
   assert.deepEqual(q('t=72.5'), { t: 72.5 });
   assert.deepEqual(q('at=1732'), { at: 1732 });
-  assert.deepEqual(q('take=FIX-S4-tap-take3&shot=S4:7a'), { take: 'FIX-S4-tap-take3', shot: { scene: 'S4', n: 7, tag: '7a' } });
+  assert.deepEqual(q('take=FIX-S4-knock-take3&shot=S4:7a'), { take: 'FIX-S4-knock-take3', shot: { scene: 'S4', n: 7, tag: '7a' } });
   assert.deepEqual(q('sound=crowd-laugh-long&try=4'), { sound: 'crowd-laugh-long', try: 4 });
   assert.equal(q('tab=next'), undefined);
   assert.equal(q('t=-3&at=1.5&try=0&clip=%20'), undefined);

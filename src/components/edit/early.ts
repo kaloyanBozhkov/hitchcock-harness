@@ -9,7 +9,7 @@ import { hasPlanned, plannedCounts, sceneKinds } from './planned';
 import { takesReady } from './takesReady';
 
 export type EarlyId = 'script' | 'characters' | 'places' | 'shots' | 'boards' | 'takes';
-// places before characters: after the lock the location pick is the first thing put in front of the user (Flow v3.3)
+// places before characters: after the lock the location pick is the first thing put in front of the user (Flow v3.4)
 export const EARLY_IDS: EarlyId[] = ['script', 'places', 'characters', 'shots', 'boards', 'takes'];
 export const EARLY_NAME: Record<EarlyId, string> = {
   script: 'Script', characters: 'Characters', places: 'Locations', shots: 'Shot lists', boards: 'Boards', takes: 'First takes',
@@ -120,7 +120,7 @@ export function earlySteps(s: FilmState, tl?: Pick<Timeline, 'tracks'>): EarlySt
       facts: `${plural(waiting.length, 'take')}, one for each scene${planned ? ` · ${mmss(planned)} of film` : ''}${go?.ask?.cost ? ` · ${go.ask.cost}` : ''}`,
       ...(r.ready ? { act: { label: `Go for the ${plural(waiting.length, 'take')}`, do: { kind: 'go-takes', n: waiting.length, scenes: waiting } } } : { wait: r.line, waitFull: r.full }) });
   } else {
-    // a take goes into its boards' place the moment it lands, before its check (Flow v3.3 - 7 step 19, 9 step 1)
+    // a take goes into its boards' place the moment it lands, before its check (Flow v3.4 - 7 step 19, 9 step 1)
     steps.push({ id: 'takes', done: false, row: { kind: 'takes-tab' }, facts: `${inFilm.length} of ${ids.length} in the film${making.length ? ` · ${making.length} being made, each into the edit as it lands` : ''}` });
   }
 

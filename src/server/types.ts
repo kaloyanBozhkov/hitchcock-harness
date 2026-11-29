@@ -88,7 +88,7 @@ export interface LocationRef {
   master?: { path?: string; picked?: boolean; measured?: boolean };
   views?: { camera: string; path: string; measured?: boolean }[];
   /** The view cameras that have a colour plate (previz/<LID>/plates-colour/cam<X>-colour.png, the plan's TOP left out),
-   *  lower case ("master", "front", "back"): each wants a painted view, measured against it (Flow v3.3, 4, steps 8 to
+   *  lower case ("master", "front", "back"): each wants a painted view, measured against it (Flow v3.4, 4, steps 8 to
    *  11). Undefined when the film keeps no colour plates. */
   plates?: string[];
   props?: PropRef[];
@@ -178,7 +178,7 @@ export interface CutInfo {
  *  wrote. The user's own trims and undos do not count as catching up (10 Nov). The Edit page asks Alma to bring
  *  the timeline up to it. */
 export interface RecordAhead {
-  file: string;                 // relative to the film folder: cut/DMA-rough-assembly-v7-480p.mp4
+  file: string;                 // relative to the film folder: cut/LH-rough-assembly-v7-480p.mp4
   date: string;                 // ISO date of that file
   label: string;                // "rough assembly v7"
   timeline: string;             // the newest timeline version it is ahead of ("v1")
@@ -284,8 +284,8 @@ export interface QCReport {
 /** One (stage, target): its latest report and every round in order. */
 /** One pick-up's files: new previz, boards, the board check (a previz QC report on it), the prompt, takes. */
 export interface PickupWork {
-  name: string;                 // "FIX-S4-reel"
-  scenes: string[];             // the scenes its name names ("FIX-S2S3-reel" → S2, S3); one guessed from its files when none
+  name: string;                 // "FIX-S4-oar"
+  scenes: string[];             // the scenes its name names ("FIX-S2S3-gull" → S2, S3); one guessed from its files when none
   previz: boolean;              // previz/FIX-…/ holds a scene file or a built scene
   boards: number;               // storyboard versions under previz/FIX-…/storyboard/
   checked: boolean;             // the board check: a previz QC report on it (qc/previz-FIX-…-r<n>.json)
@@ -331,7 +331,7 @@ export interface PostInfo {
   /** Pieces made for the cut that are not takes: title cards, graphics, inserts. Videos in cut/cards/ and edits/ (one folder deep) (11 Nov). */
   pieces?: string[];
   /** The film's release file, social/release.json (Release, 14 Nov), in brief: there, and the master named as the final
-   *  when one is (Film Flow v3.3: the release starts from it; no social/kit.md is made). */
+   *  when one is (Film Flow v3.4: the release starts from it; no social/kit.md is made). */
   release?: { path: string; final?: { path: string; version?: string };
     /** How many platforms the file has (Alma writes them with their texts) and how many are posted; `done`: when the
      *  user ticked publishing done in What's next (harness/left.json, the `posted` tick); read for "Waiting
@@ -387,7 +387,7 @@ export interface FeedCard {
   section: string;              // the review record's section heading
   group?: string;               // the group path inside the section ("S3", "C01 Maren › Earlier rounds")
   place: FeedPlace;
-  ids: string[];                // C01, L01, P02, S3, FIX-S3-laugh: what the card is about
+  ids: string[];                // C01, L01, P02, S3, FIX-S3-grin: what the card is about
   /** "card": the card says where it belongs (its "at" and "for"); "guess": read from its group and title (older cards). */
   placed: 'card' | 'guess';
   media: FeedMedia[];
@@ -424,7 +424,7 @@ export interface FeedHear { moments: HearMoment[]; from?: string }
  *  (`t` in seconds, `at` in frames). The Edit page opens there with the link `page:edit?<the same keys>`. */
 export interface FeedCut { clip?: string; take?: string; shot?: string; t?: number; at?: number; sound?: string; try?: number }
 
-/** One planned sound of the sound designer, on its pick card (Flow v3.3 - 11 Sound and music, steps 31 to 34).
+/** One planned sound of the sound designer, on its pick card (Flow v3.4 - 11 Sound and music, steps 31 to 34).
  *  Read from audio/sfx/plan.json (its place) and audio/sfx/<name>/prompts.json (its tries). */
 export interface FeedSound {
   name: string;                 // its folder under audio/sfx/, the name sfx.py takes
@@ -465,7 +465,7 @@ export interface SoundGroup { key: string; title: string; note: string; folder: 
 /** How many sound files each folder group holds; the keys are SoundGroup keys. */
 export interface SoundSummary {
   counts: Record<string, number>;
-  /** The user's yes on a master at the Sound page (Film Flow v3.3, 11 Sound and music, the gate after the master): the
+  /** The user's yes on a master at the Sound page (Film Flow v3.4, 11 Sound and music, the gate after the master): the
    *  newest answered yes card placed at `sound` whose title names a master. The finished sound is in the app's master. */
   masterYes?: { key: string; id?: string; title: string };
 }
@@ -756,7 +756,7 @@ export interface SentRef {
   missing?: boolean;            // the file is not on disk now
 }
 /** What was sent to the video model for one take: the record tools/takes/record_sent.py writes beside it
- *  (<G>-take<N>-sent.json; Flow v3.3 - 7 Takes, step 8), as GET /api/films/[film]/sent reads it. */
+ *  (<G>-take<N>-sent.json; Flow v3.4 - 7 Takes, step 8), as GET /api/films/[film]/sent reads it. */
 export interface SentRecord {
   path: string;                 // the record, relative to the film folder
   take: string;                 // "S3-take1"

@@ -52,6 +52,7 @@ export default [
   { file: 'scripts/left-test.ts', tier: 'quick', covers: [...LEFT], secs: 1 },
   { file: 'scripts/library-save-test.ts', tier: 'quick', covers: ['src/server/library/save.ts', 'src/server/library/sources.ts', 'src/server/library/store.ts', 'src/app/api/library/**', 'src/fixtures/library.ts'], secs: 2 },
   { file: 'scripts/link-test.ts', tier: 'quick', covers: ['src/components/edit/model.ts', 'src/components/edit/dragTake.ts', 'src/components/edit/placeFile.ts', 'src/server/edit/timeline.ts'], secs: 1 },
+  { file: 'scripts/looks-film-test.ts', tier: 'quick', covers: [...CHARACTERS, 'src/components/lib/castKinds.ts', 'src/server/films/read/locations.ts', 'src/server/films/read/scenes.ts', 'studio/flow/**', 'studio/templates/**'], secs: 2 },
   { file: 'scripts/marks-test.ts', tier: 'quick', covers: ['src/server/edit/marks.ts', 'src/components/edit/marks.ts', 'src/server/context.ts'], secs: 1 },
   { file: 'scripts/master-test.ts', tier: 'quick', covers: ['src/server/films/registry.ts', 'src/server/films/read/master.ts', 'src/server/films/read/post.ts', 'src/server/films/read/feed.ts', 'src/server/edit/state.ts', 'src/server/release/final.ts', 'src/components/edit/fullsize.ts', 'src/components/edit/sameCut.ts'], secs: 1 },
   { file: 'scripts/media-length-test.ts', tier: 'quick', covers: ['src/server/encoding.ts', 'src/app/api/media/route.ts'], secs: 1 },

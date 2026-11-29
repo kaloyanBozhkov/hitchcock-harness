@@ -2,6 +2,48 @@
 
 What changed in each version of Hitchcock Harness, newest first.
 
+## 0.5.0 (29 November 2026)
+
+The film rules move to Film Flow v3.4. A cast board that shows everyone and everything in the film, a master that comes as the files you post, new takes that play in the cut, and faster switching between films.
+
+### New
+
+- **The Cast.** Under the board, three boxes: the characters who speak, the ones who don't, and the objects, with a line saying how far the faces, clothing, sheets, voices, elements and props have come. The Cast tab lists each person and object in a row, and each has a page of its own: a person with their looks, an object with its picture, its earlier pictures and, for something seen from inside and outside, its inside with its views.
+- **Looks.** A character who changes look in the story (soaked clothes, a coat off, a wound) gets one look per change, each with its own ID (`C01a`, `C01b`), folder, picture and element, listed under that person. A look named in a scene before it is made shows as a look still to make.
+- **Render master makes the files you post.** One press makes the master with its subtitles and the same master without them, both with the sound at -14 LUFS under -1 dBTP. Naming the final takes the copy without subtitles with it; there is no separate loudness render any more.
+- **New takes play in the cut**, from the shot before them on, on the New takes page and from the Edit page, which steps through them (Shift+P, Shift+N) and plays a take whose shot is not in the film yet in its place.
+- **A cleaned dialogue under its track.** A voice with the music taken out, or cleaned, goes on its own track right under the dialogue, clip for clip, with the original muted under it; mute one or the other to compare. It stays with its shot through trims, moves and swaps.
+- **A take's cuts checked against its plan.** When a take has fewer shots than its prompt planned, the app looks again for softer cuts (a fade, a dissolve) where the plan expects them. A take that still does not add up shows an amber "7 shots found, 8 planned" in the Takes view and on New takes, and Alma is told once with her next message.
+- **Timeline handles**, and the Edit page's controls written down in `docs/edit-controls.md`.
+- **Alma's keeper, optional** (`HARNESS_KEEPER=1`, `docs/keeper.md`): a separate process owns the Almas, so the app can restart without cutting a reply. Off by default.
+- **The built app, optional** (`docs/built-app.md`): scripts to build the app into a folder of its own, check it on a side port, start it, swap a new build in and stop it, each touching only the server it started.
+
+### Changed
+
+- **Film Flow v3.4.** The notes are named `Flow v3.4 - <n> <name>.md`, and the app reads the version from one place.
+- **A redo or retake you asked for and agreed to is its own go.** Alma sends it once its plan has passed its checks, says in one line what it costs, retries once if the first take fails its check, and reports once. A redo that changes how its shot ends asks again for the shots after it.
+- **Small stills are made without asking.** A picture a scene or a redo needs (up to 5 credits each, 20 for one scene's together) is made at once and listed with its cost; so is any job under 20 credits that serves something you already asked for.
+- **A redo starts from the film's own frames**, and the prompt checker lets a redo carry one frame of the film: its first frame as the start picture when the pose stays, or that frame with the person painted out as the place behind them when it changes.
+- **Stray music is found by your ear.** The Sound card plays each take's own sound beside what would be taken out, and you say where music plays; the music-out sound plays only there.
+- **A silent character** is marked "(no lines)" in the script and the brief, and the app counts them as non-speaking. A prop's picked picture is its `pick.png`; an object's inside is the place with the same folder name.
+- **Wardrobes and places are briefed from who, where and when**, and a location's layout is written before its candidates.
+- **The cost of a paid job** is counted whether it is written "2 cr", "2 credits" or "1 credit".
+- **Switching between films is faster**: the last six films stay in the browser and show at once, with a quiet Updating mark when a fresh read takes a moment; a film's state is sent only when it changed, and compressed; a thread is read from its end.
+- **The Edit page** reads the cut once when it opens, players no longer load whole files ahead, and a film's page asks each route once.
+- **On the phone**, Alma's bar steps aside only while you type into the story or a script line.
+
+### Fixed
+
+- A shot dragged over its neighbour keeps one link with its sound, and takes its cleaned dialogue along.
+- Every drag on the Edit page ends cleanly, and a press after a drag that was left open drags at once.
+- The speed dial keeps its drag through a pause; Just one and Keep only this one keep the clip meant; a Shift-clicked clip leads the selection.
+- A row of the Takes view scrolled to stops above the floating box.
+- A film no file watch can follow is read again every 10 seconds for its open pages, and a watch just opened is never closed to make room.
+- The same film gives the same state every time it is read.
+- A render stops cleanly when the app is stopped, and a copy never sits half-made under a render's name.
+- A voice note that is a file path is not shown as words; an image element done with no id on file says so.
+- A look's name is read from its folder when the script names the look by its person.
+
 ## 0.4.0 (28 November 2026)
 
 New pages for the takes and the shots, a film that can be landscape, and a release that offers its texts as options. Every video is now a 480p draft first, with the 1080p the last paid step.

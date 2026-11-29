@@ -116,7 +116,7 @@ function moment(o: OpenAt, fps: number): number | undefined {
   return o.at !== undefined ? Math.round(o.at) : o.t !== undefined ? Math.round(o.t * fps) : undefined;
 }
 
-/** The take a link names: its file (whole, or the end of its path), "S4-take2", "S4 take 2", "FIX-S4-tap · take 3",
+/** The take a link names: its file (whole, or the end of its path), "S4-take2", "S4 take 2", "FIX-S4-knock · take 3",
  *  or its name in the Takes view. A take of the scene `shot` names first; one ready before one still being read. */
 export function findTake(takes: TakeShots[], raw: string, scene?: string): TakeShots | undefined {
   const s = raw.trim().replace(/^\.?\//, '');

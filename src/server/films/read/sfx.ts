@@ -1,4 +1,4 @@
-// The sound designer's pick card (Flow v3.3 - 11 Sound and music, steps 31 to 34). A card in
+// The sound designer's pick card (Flow v3.4 - 11 Sound and music, steps 31 to 34). A card in
 // review/cards.json names the sounds it asks about ("sfx": ["surf-bed", {"sound": "gull-cry", "prediction": 2}]);
 // the harness reads, for each, where it sits on the cut (audio/sfx/plan.json, else the effect sfx.py kept in the
 // sound's prompts.json) and its tries (prompts.json "tries", else the older shape: "prompts" and the
@@ -126,7 +126,7 @@ export async function readSounds(filmDir: string, refs: SfxRef[]): Promise<FeedS
 /** The answers store keeps one entry per sound of a card: "<card key>#sfx:<name>". */
 export const soundAnswerKey = (card: string, name: string): string => `${card}#sfx:${name}`;
 
-/** The command the pick runs (Flow v3.3 - 11, step 34), as arguments after the script. Pure. */
+/** The command the pick runs (Flow v3.4 - 11, step 34), as arguments after the script. Pure. */
 export function sfxPickArgs(filmDir: string, name: string, n: number, note?: string, predicted?: number): string[] {
   return [filmDir, name, '--pick', String(n), ...(note ? ['--note', note] : []), ...(predicted ? ['--predicted', String(predicted)] : [])];
 }

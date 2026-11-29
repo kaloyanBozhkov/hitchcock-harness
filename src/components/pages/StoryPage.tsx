@@ -27,7 +27,7 @@ import { StepIntro } from '@/components/intro/StepIntro';
 type Tab = 'story' | 'script' | 'brief';
 const TABS: Tab[] = ['story', 'script', 'brief'];
 
-/** A brief fact: the value, with a trailing "(…)" muted and backticks dropped ("DMA (… `DMA-`)"). */
+/** A brief fact: the value, with a trailing "(…)" muted and backticks dropped ("LH (… `LH-`)"). */
 function FieldValue({ k, v }: { k: string; v: string }) {
   const m = /^(.*?)\s+(\(.*\))$/.exec(v.replace(/`/g, ''));
   return (

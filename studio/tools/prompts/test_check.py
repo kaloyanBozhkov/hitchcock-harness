@@ -8,11 +8,11 @@ CHECK = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'check.py')
 SCRATCH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'scratch.nosync')
 
 PROMPT = """ACTIVE REFERENCES
-[NIA] IMAGE REFERENCE 1: Nia, the young woman, exactly as in this picture.
+[IRIS] IMAGE REFERENCE 1: Iris, the young woman, exactly as in this picture.
 [ROOM BACK] IMAGE REFERENCE 2: the room behind her, empty of people.
 
-SHOT 1: Nia at the window (CAM FACING: north)
-[NIA] stands at the window in front of [ROOM BACK], looking out.
+SHOT 1: Iris at the window (CAM FACING: north)
+[IRIS] stands at the window in front of [ROOM BACK], looking out.
 """
 
 
@@ -39,7 +39,7 @@ class Film:
         os.makedirs(os.path.join(self.root, 'previz', parent))
         wjson(dict(duration=4, shot_plan=[dict(label='1', t0=0, t1=4)], lines=[]),
               os.path.join(self.root, 'previz', parent, f'{parent}-previz-take-1.json'))
-        wjson(dict(duration=4, shots=[dict(id='1', in_frame=['NIA'])]), os.path.join(gd, f'{gen}-shots.json'))
+        wjson(dict(duration=4, shots=[dict(id='1', in_frame=['IRIS'])]), os.path.join(gd, f'{gen}-shots.json'))
         wtext(PROMPT, os.path.join(gd, 'prompt', f'{gen}-prompt-v1.txt'))
         M = dict(block=gen, version='v1', settings=dict(model='seedance_2_5', duration=5 if span else 4),
                  previz_take=f'previz/{parent}/{parent}-previz-take-1.json', media=media)
@@ -60,7 +60,7 @@ class Film:
         return r.returncode, r.stdout + r.stderr
 
 
-SHEET = 'cast/C01-nia/pick.png'
+SHEET = 'cast/C01-iris/pick.png'
 VIEW = 'locations/L01-room/L01-room-back-v1.png'
 FIX = 'FIX-window-S4'
 START = f'generations/{FIX}/refs/{FIX}-shot1-first-frame.png'
@@ -68,7 +68,7 @@ EMPTY = f'generations/{FIX}/refs/{FIX}-shot1-painted-out.png'
 
 
 def base(view_file=VIEW, **view_kw):
-    return [entry('IMAGE', 'NIA', SHEET, 1), entry('IMAGE', 'ROOM BACK', view_file, 2, view=True, **view_kw)]
+    return [entry('IMAGE', 'IRIS', SHEET, 1), entry('IMAGE', 'ROOM BACK', view_file, 2, view=True, **view_kw)]
 
 
 class Stop10(unittest.TestCase):
@@ -99,7 +99,7 @@ class Stop10(unittest.TestCase):
         self.assertStop10(Film('S4', [dict(role='start_image', kind='IMAGE', file='generations/S4/takes/take1/S4-take1-f0001.png')] + base()))
 
     def test_first_take_with_a_take_frame_as_reference(self):
-        self.assertStop10(Film('S4', [entry('IMAGE', 'NIA', 'generations/S4/takes/take1/S4-take1-f0001.png', 1),
+        self.assertStop10(Film('S4', [entry('IMAGE', 'IRIS', 'generations/S4/takes/take1/S4-take1-f0001.png', 1),
                                       entry('IMAGE', 'ROOM BACK', VIEW, 2, view=True)]))
 
     def test_first_take_with_a_declared_start_frame(self):
@@ -118,14 +118,14 @@ class Stop10(unittest.TestCase):
         self.assertStop10(Film(FIX, [dict(role='start_image', kind='IMAGE', file=START)] + base(), redo=dict(replaces='1', pose='kept'), span=['1']))
 
     def test_redo_whole_frame_as_an_image_reference(self):
-        self.assertStop10(Film(FIX, [entry('IMAGE', 'NIA', START, 1, film_frame='start'), entry('IMAGE', 'ROOM BACK', VIEW, 2, view=True)],
+        self.assertStop10(Film(FIX, [entry('IMAGE', 'IRIS', START, 1, film_frame='start'), entry('IMAGE', 'ROOM BACK', VIEW, 2, view=True)],
                                redo=dict(replaces='1', pose='kept'), span=['1']))
 
     def test_redo_painted_out_frame_when_the_pose_stays(self):
         self.assertStop10(Film(FIX, base(view_file=EMPTY, film_frame='background'), redo=dict(replaces='1', pose='kept'), span=['1']))
 
     def test_redo_painted_out_frame_not_given_as_a_view(self):
-        self.assertStop10(Film(FIX, [entry('IMAGE', 'NIA', SHEET, 1), entry('IMAGE', 'ROOM BACK', EMPTY, 2, view=False, film_frame='background')],
+        self.assertStop10(Film(FIX, [entry('IMAGE', 'IRIS', SHEET, 1), entry('IMAGE', 'ROOM BACK', EMPTY, 2, view=False, film_frame='background')],
                                redo=dict(replaces='1', pose='changed'), span=['1']))
 
     def test_redo_frame_outside_its_refs_folder(self):
@@ -137,7 +137,7 @@ class Stop10(unittest.TestCase):
         self.assertStop10(Film(FIX, [start] + base(), redo=dict(replaces='7', pose='kept'), span=['1']))
 
     def test_redo_undeclared_take_frame_as_reference(self):
-        self.assertStop10(Film(FIX, [entry('IMAGE', 'NIA', 'generations/S4/takes/take2/S4-take2-f0010.png', 1), entry('IMAGE', 'ROOM BACK', VIEW, 2, view=True)],
+        self.assertStop10(Film(FIX, [entry('IMAGE', 'IRIS', 'generations/S4/takes/take2/S4-take2-f0010.png', 1), entry('IMAGE', 'ROOM BACK', VIEW, 2, view=True)],
                                redo=dict(replaces='1', pose='kept'), span=['1']))
 
     def test_redo_end_image(self):
