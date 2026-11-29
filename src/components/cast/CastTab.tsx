@@ -10,7 +10,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { FilmState } from '@/server/types';
-import { KINDS, scenesWords, standWords, type CastByKind, type CastGroup, type CastKind, type CastLook, type CastMember } from '@/components/lib/castKinds';
+import { asksId, KINDS, lookOfWait, scenesWords, standWords, type CastByKind, type CastGroup, type CastKind, type CastLook, type CastMember } from '@/components/lib/castKinds';
 import { IconChevronDown, IconChevronRight } from '@/components/shell/icons';
 import { Reveal } from '@/components/shell/Reveal';
 import { cn } from '@/lib/utils';
@@ -30,7 +30,8 @@ export function memberLine(m: CastMember): string {
   if (m.looks.length && m.kind === 'speaking') return `${m.group ? 'Group' : 'Face'}, voice and ${m.looks.length} looks${where ? ` · in ${where}` : ''}`;
   const from = m.reusedFrom ? ` · from ${m.reusedFrom}` : m.reused ? ' · from the library' : '';
   if (m.kind === 'speaking') return `${where ? `Speaks in ${where}` : 'Speaking'}${from}`;
-  return `Silent${where ? ` · in ${where}` : ''}${from}`;
+  // a group says it is one (on the phone its tag is hidden): "Group of extras · in S1, S2, S3"
+  return `${m.group ? 'Group of extras' : 'Silent'}${where ? ` · in ${where}` : ''}${from}`;
 }
 
 /** The amber line of a row with something waiting: the question, as "Waiting for you" words it. */
@@ -38,8 +39,10 @@ const waitLine = (m: CastMember) => (m.waiting.length ? `${m.waiting[0].title}${
 
 const LOOK_WORD: Record<CastLook['state'], string> = { picked: 'Picked', waiting: 'Waiting for your pick', making: 'Being made', todo: 'To make' };
 
-function LookRow({ l, toRepo, href }: { l: CastLook; toRepo: ToRepo; href: string }) {
+function LookRow({ l, toRepo, href: page, own }: { l: CastLook; toRepo: ToRepo; href: string; own: boolean }) {
   const wait = l.state === 'waiting';
+  // "Pick on its card" lands on the look's own block of cards when it holds one, else on the person's
+  const href = `${page}#${asksId(own ? l.id : undefined)}`;
   return (
     <div data-look={l.id} className="grid grid-cols-[minmax(0,1fr)_auto_168px] items-center gap-4 py-2.5 max-[760px]:grid-cols-[minmax(0,1fr)_auto] max-[760px]:gap-2 max-[760px]:rounded-lg max-[760px]:border max-[760px]:px-3 max-[760px]:py-2.5"
       style={{ borderColor: wait ? 'rgba(245,158,11,.45)' : undefined }}>
@@ -56,14 +59,14 @@ function LookRow({ l, toRepo, href }: { l: CastLook; toRepo: ToRepo; href: strin
           <CastGlyph m={l.state === 'picked' ? 'done' : wait ? 'now' : l.state === 'making' ? 'run' : 'todo'} />{LOOK_WORD[l.state]}
         </span>
         {wait && (
-          <Link href={`${href}#asks`} data-pick-on-card
+          <Link href={href} data-pick-on-card
             className="inline-flex h-7 items-center gap-1 rounded-md border border-warn/50 bg-warn/10 px-2.5 text-[12.5px] font-medium text-warn no-underline transition-colors duration-200 hover:bg-warn/20 max-[760px]:hidden">
             Pick on its card<IconChevronRight size={12} />
           </Link>
         )}
       </span>
       {wait && (
-        <Link href={`${href}#asks`} className="col-span-2 inline-flex h-11 items-center justify-center gap-1 rounded-lg border border-warn/50 bg-warn/10 text-[13px] font-medium text-warn no-underline min-[761px]:hidden">
+        <Link href={href} className="col-span-2 inline-flex h-11 items-center justify-center gap-1 rounded-lg border border-warn/50 bg-warn/10 text-[13px] font-medium text-warn no-underline min-[761px]:hidden">
           Pick on its card<IconChevronRight size={12} />
         </Link>
       )}
@@ -123,7 +126,7 @@ function MemberRow({ s, m, toRepo, base, onChip, first }: { s: FilmState; m: Cas
           <div className="ml-[68px] mr-3.5 mb-3 border-l border-line pl-4 max-[760px]:ml-3.5 max-[760px]:border-l-0 max-[760px]:pl-0">
             <span className="block pb-1 text-[11px] uppercase tracking-[0.08em] text-mute">{looksWord}, in film order</span>
             <div className="flex flex-col max-[760px]:gap-2">
-              {m.looks.map((l, i) => <div key={l.id} className={cn(i > 0 && 'min-[761px]:border-t min-[761px]:border-line/60')}><LookRow l={l} toRepo={toRepo} href={href} /></div>)}
+              {m.looks.map((l, i) => <div key={l.id} className={cn(i > 0 && 'min-[761px]:border-t min-[761px]:border-line/60')}><LookRow l={l} toRepo={toRepo} href={href} own={m.waiting.some((it) => lookOfWait(m, it) === l)} /></div>)}
             </div>
           </div>
         </Reveal>
@@ -153,7 +156,7 @@ function GroupView({ s, g, toRepo, base, onChip, focus }: { s: FilmState; g: Cas
             <h2 className="m-0 text-[15px] font-semibold tracking-[-0.01em]">{g.title}</h2>
             <span className={cn('inline-flex items-center gap-1.5 text-[12.5px] max-[760px]:ml-auto', waitM ? 'text-warn' : 'text-sub')}>
               <CastGlyph m={waitM ? 'now' : allDone ? 'done' : g.members.some((m) => m.state === 'run') ? 'run' : 'todo'} />
-              {head}{waitM ? <span className="max-[760px]:hidden"> · {waitM.name} {waitM.waiting.length ? 'waits for you' : 'is yours to look at'}</span> : null}
+              {head}{waitM ? <span className="max-[760px]:hidden"> · {waitM.name} waits for you</span> : null}
             </span>
           </div>
           {NOTE[g.kind] && <span className="text-[12.5px] text-sub max-[760px]:hidden">{NOTE[g.kind]}</span>}
@@ -175,7 +178,7 @@ function GroupView({ s, g, toRepo, base, onChip, focus }: { s: FilmState; g: Cas
   );
 }
 
-/** "3 speaking, 4 non-speaking, 5 objects · 10 of 11 done · 1 waits for you": the tab's line beside the chips. */
+/** "3 speaking, 4 non-speaking, 4 objects (1 not used) · 10 of 11 done · 1 waits for you": the tab's line beside the chips. */
 export function castTabLine(cast: CastByKind): string {
   const g = cast.groups;
   if (!cast.listed) return 'The cast is listed when the script is locked: every row starts at 0.';
@@ -183,9 +186,11 @@ export function castTabLine(cast: CastByKind): string {
   const done = counted.filter((m) => m.state === 'done').length;
   const unused = cast.all.length - counted.length;
   const waits = counted.reduce((n, m) => n + m.waiting.length, 0);
+  // the objects counted as the Objects box counts them: the used ones, the unused named apart ("4 objects (1 not used)")
+  const objs = g.object.members.filter((m) => !m.notUsed).length;
   return [
-    `${g.speaking.members.length} speaking, ${g.silent.members.length} non-speaking, ${g.object.members.length} ${g.object.members.length === 1 ? 'object' : 'objects'}`,
-    `${done} of ${counted.length} done${unused ? `, ${unused} not used` : ''}`,
+    `${g.speaking.members.length} speaking, ${g.silent.members.length} non-speaking, ${objs} ${objs === 1 ? 'object' : 'objects'}${unused ? ` (${unused} not used)` : ''}`,
+    `${done} of ${counted.length} done`,
     waits ? `${waits} ${waits === 1 ? 'waits' : 'wait'} for you` : '',
   ].filter(Boolean).join(' · ');
 }

@@ -12,12 +12,14 @@ import { elementKeys, idRowSilent, readCharacters } from '../src/server/films/re
 import { Warnings, type FilmCtx } from '../src/server/films/util';
 import { castLines, facePath } from '../src/components/characters/Cards';
 import { blockOrder } from '../src/components/characters/CharacterView';
-import { clothingParts, faceDone, elementParts, voiceDone } from '../src/components/lib/derive';
+import { clothingParts, faceDone, faceParts, elementParts, voiceDone } from '../src/components/lib/derive';
 import { flowOf } from '../src/components/lib/flow';
 import { waitItemsOf } from '../src/components/flow/waitList';
 import type { TastePickX } from '../src/server/films/read/taste';
 import type { CharacterRef, FilmState } from '../src/server/types';
-import { castByKind, castKey, groupLine, memberOf, scenesWords } from '../src/components/lib/castKinds';
+import { asksId, castByKind, castKey, groupLine, lookOfWait, memberOf, plainName, scenesWords } from '../src/components/lib/castKinds';
+import { memberLine, castTabLine } from '../src/components/cast/CastTab';
+import type { ScriptInfo } from '../src/server/films/read/script';
 import { castKindState } from '../src/fixtures/castkinds';
 
 let bad = 0, n = 0;
@@ -139,6 +141,10 @@ try {
   const boy = by('C08');
   ok('C08: still at the face round: nothing done', castLines(boy).every((l) => l.mark === 'todo'), castLines(boy));
   ok('C08: his page shows the sheet first while there is no element', blockOrder(boy).join() === 'sheet,element,face,voice', blockOrder(boy));
+  // the script's note "(no lines)" is not kept in the shown name (Maren's "the lamp boy (no lines)")
+  const script = { versions: [], lines: [], markdown: '', names: new Map([['C03', 'Scirpalus (no lines)'], ['C08', 'the Boy']]), roles: new Map() } as unknown as ScriptInfo;
+  const named = await readCharacters(ctx, script, [], false);
+  ok('name: "(no lines)" is taken off the name, the character still silent', named.find((c) => c.id === 'C03')?.name === 'Scirpalus' && named.find((c) => c.id === 'C03')?.silent === true, named.find((c) => c.id === 'C03'));
   ok('C08: clothing waits for the face pick, truly', clothingParts({ characters: chars, film: { status: 'in-progress' } } as unknown as FilmState, []).find((p) => p.id === 'C08')?.line === 'waiting for the face pick');
 } finally {
   await rm(dir, { recursive: true, force: true });
@@ -198,6 +204,52 @@ function byKind(): void {
   ok('stages: Faces counts what the Faces step lists', st('faces').of === flow.nodes.faces.parts.length && st('faces').done === flow.nodes.faces.parts.filter((p) => p.state === 'done').length);
   ok('stages: Sheets waits for you while a sheet waits', st('sheet').mark === 'now', st('sheet'));
   ok('stages: Props counts the used props', st('props').of === 2 && st('props').done === 2, st('props'));
+
+  ok('faces: one face per person, a look is not a face', st('faces').of === 4 && !flow.nodes.faces.parts.some((p) => /^C\d+[a-z]$/.test(p.id)), flow.nodes.faces.parts.map((p) => p.id));
+  ok('faces: the Faces step never lists a look', !faceParts(s, []).some((p) => p.id === 'C01a'));
+  ok('Tobias\'s look to make: its element is an image element like his other looks', ant.looks.find((l) => l.id === 'C02b')?.tiles.find((t) => t.key === 'element')?.label === 'Image el.', ant.looks.map((l) => l.tiles.map((t) => t.label)));
+  ok('stages: a look to make keeps Clothing and Sheets from reading done', st('clothing').done < st('clothing').of && st('clothing').mark !== 'done' && st('sheet').done < st('sheet').of, [st('clothing'), st('sheet')]);
+  ok('a silent one\'s name drops "(no lines)"', plainName('the lamp boy (no lines)') === 'the lamp boy' && plainName('Silent Bob') === 'Silent Bob');
+  ok('a group\'s row line says it is a group of extras', memberLine(cls).startsWith('Group of extras'), memberLine(cls));
+  ok('Pick on its card: the look\'s own block, one id each', asksId('C01c') === 'asks-C01c' && asksId() === 'asks' && lookOfWait(maren, maren.waiting[0])?.id === 'C01c');
+  ok('the tab line counts the objects as the box does', /2 objects \(1 not used\)/.test(castTabLine(c)), castTabLine(c));
+  // a ticked face shows a picture: a silent one with no face round wears the face made inside the sheet
+  const noFace = structuredClone(s);
+  const lampBoy = noFace.characters.find((x) => x.id === 'C04')!;
+  delete lampBoy.face; delete lampBoy.picks!.face;
+  const lampM = memberOf(castByKind(noFace, flowOf(noFace, [])), 'C04')!;
+  ok('a ticked face tile has a picture (the sheet when there is no face file)', lampM.tiles[0].mark === 'done' && lampM.tiles[0].path === lampBoy.sheet?.path && lampM.avatar === lampBoy.sheet?.path, lampM.tiles[0]);
+
+  // amber only when a card asks: a group picture with no record of a yes, and nothing about it in Waiting for you
+  const grp = structuredClone(s);
+  grp.characters = grp.characters.filter((x) => x.id !== 'C07-C07');
+  grp.characters.push({ id: 'C08-C08', name: 'Students', folder: 'cast/C08-C08-students', extra: true, sheet: { path: 'cast/C08-C08-students/pick.png' }, element: { state: 'none' } } as CharacterRef);
+  const gc = castByKind(grp, flowOf(grp, []));
+  const stu = memberOf(gc, 'C08-C08')!;
+  ok('a group picture nothing asks about: done, not amber', stu.state === 'done' && stu.tiles.every((t) => t.mark !== 'now') && !/yours to look at/.test(groupLine(gc.groups.silent)), [stu.state, stu.tiles.map((t) => `${t.key}:${t.mark}`), groupLine(gc.groups.silent)]);
+  grp.feed = { counts: {}, ...grp.feed, asks: [...(grp.feed?.asks ?? []), { key: 'stu', place: 'sheet', title: 'Students: the group picture, yes?', ids: ['C08-C08'], ask: { kind: 'yes' } } as never] };
+  const stu2 = memberOf(castByKind(grp, flowOf(grp, [])), 'C08-C08')!;
+  ok('the same picture with a card asking: amber, and the card is on the row', stu2.state === 'now' && stu2.waiting.length === 1 && stu2.tiles.some((t) => t.mark === 'now'), [stu2.state, stu2.waiting.length]);
+  ok('no member is amber without a card in Waiting for you', c.all.every((m) => m.state !== 'now' || m.waiting.length > 0), c.all.filter((m) => m.state === 'now' && !m.waiting.length).map((m) => m.id));
+
+  // a delivered film whose silent people and groups have no image element id in elements.json (for one): every counted member is done, as every stage is
+  const dlv = structuredClone(castKindState('sample-cast-done')!);
+  dlv.film = { ...dlv.film, status: 'delivered' };
+  for (const x of dlv.characters) if (x.silent || x.extra) delete x.imageElement;
+  const cdl = castByKind(dlv, flowOf(dlv, []));
+  ok('delivered, no image element ids: every counted member done', cdl.all.filter((m) => !m.notUsed).every((m) => m.state === 'done'), cdl.all.filter((m) => !m.notUsed && m.state !== 'done').map((m) => `${m.id} ${m.done}/${m.of}`));
+  ok('delivered, no id: the image element says no id is on file, not "registered"', /no element id on file/.test(memberOf(cdl, 'C04')!.tiles.find((t) => t.key === 'element')?.words ?? ''), memberOf(cdl, 'C04')!.tiles);
+  ok('delivered: the Non-speaking box reads all done', cdl.groups.silent.done === cdl.groups.silent.of && cdl.stages.every((x) => x.done === x.of), [cdl.groups.silent, cdl.stages]);
+  // in progress, the same: a silent one's image element is done once its sheet is, as the Elements step says
+  const inProg = structuredClone(castKindState('sample-cast-done')!);
+  for (const x of inProg.characters) if (x.silent || x.extra) delete x.imageElement;
+  const cip = castByKind(inProg, flowOf(inProg, []));
+  const cupDone = memberOf(cip, 'C04')!;
+  ok('in progress: the sheet done, the image element done', cupDone.tiles.find((t) => t.key === 'element')?.mark === 'done' && cupDone.state === 'done', cupDone.tiles);
+  const noSheet = structuredClone(inProg);
+  delete noSheet.characters.find((x) => x.id === 'C04')!.sheet;
+  const cupTodo = memberOf(castByKind(noSheet, flowOf(noSheet, [])), 'C04')!;
+  ok('in progress: no sheet yet, the image element is still to make', cupTodo.tiles.find((t) => t.key === 'element')?.mark === 'todo', cupTodo.tiles);
 
   const done = castKindState('sample-cast-done')!;
   const cd = castByKind(done, flowOf(done, []));

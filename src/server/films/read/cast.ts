@@ -373,12 +373,14 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
       if (f) { element = { path: f, state: /1080p/.test(f) ? 'final' : 'draft' }; files = /1080p/.test(f) ? { final: f } : { draft: f }; }
     }
 
-    const name =
+    // the script's note on a silent person ("the lamp boy (no lines)") is read as `silent`, not kept in the name
+    const name = (
       script?.names.get(cid) ??
       asString(asRecord(vf.cast?.[cid])?.name) ??
       asString(asRecord(lineFor(vf.lines, cid))?.name) ??
       asString(asRecord(vf.options?.[cid])?.name) ??
-      titleCase(slug);
+      titleCase(slug)
+    ).replace(/\s*\((?:no lines|silent|non-speaking)\)\s*$/i, '').trim() || titleCase(slug);
 
     out.push({
       id: cid,

@@ -6,9 +6,10 @@
 // Waiting for you": answering it here answers it there, one tap picks, it is never asked twice. One object opened:
 // its picture and its place, the inside and the outside side by side, its replaced pictures in a fold.
 import Link from 'next/link';
+import { useState } from 'react';
 import type { CharacterRef, FilmState } from '@/server/types';
 import type { CastLook, CastMember, CastTile } from '@/components/lib/castKinds';
-import { scenesWords, standWords } from '@/components/lib/castKinds';
+import { asksId, lookOfWait, scenesWords, standWords } from '@/components/lib/castKinds';
 import type { WaitItem } from '@/components/flow/waitList';
 import { fmtDate, repoPath } from '@/components/lib/format';
 import { propBrief } from '@/components/lib/derive';
@@ -17,6 +18,8 @@ import { PlayButton } from '@/components/media/Sound';
 import { AskCard } from '@/components/feed/Feed';
 import { GoCard, PickCard } from '@/components/flow/GatePage';
 import { IconChevronDown, IconChevronRight } from '@/components/shell/icons';
+import { Reveal } from '@/components/shell/Reveal';
+import { useIsPhone } from '@/components/shell/useIsPhone';
 import { cn } from '@/lib/utils';
 import { pickedVoice } from '@/components/characters/Cards';
 import { Avatar, CastGlyph, SceneChip, Tag, type ToRepo } from './parts';
@@ -52,7 +55,11 @@ function Bar({ m }: { m: CastMember }) {
   );
 }
 
-const TILE_WORD: Record<string, string> = { clothing: 'Clothing', sheet: 'Sheet', element: 'Video element', look: 'Group picture' };
+const TILE_WORD: Record<string, string> = { clothing: 'Clothing', sheet: 'Sheet', look: 'Group picture' };
+/** A tile's name in full, from its own label: "Image element" for a silent one's or a group's, "Video element" for a
+ *  speaking one's (the Next line said "the video element" for people who never get one). */
+export const tileName = (t: CastTile): string =>
+  t.key === 'element' ? (t.label === 'Image el.' ? 'Image element' : 'Video element') : t.key === 'sheet' && t.label === 'Group picture' ? 'Group picture' : TILE_WORD[t.key] ?? t.label;
 
 /** A look's (or the person's own) three made things side by side: clothing, sheet, element, with their words. */
 function MadeColumns({ tiles, toRepo, words }: { tiles: CastTile[]; toRepo: ToRepo; words: (t: CastTile) => string }) {
@@ -60,7 +67,7 @@ function MadeColumns({ tiles, toRepo, words }: { tiles: CastTile[]; toRepo: ToRe
     <div className="grid grid-cols-3 gap-3 max-[760px]:grid-cols-2">
       {tiles.map((t) => (
         <div key={t.key} className="flex min-w-0 flex-col gap-1.5">
-          <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink"><CastGlyph m={t.mark} />{t.key === 'element' ? (t.label === 'Image el.' ? 'Image element' : 'Video element') : t.key === 'sheet' && t.label === 'Group picture' ? 'Group picture' : TILE_WORD[t.key] ?? t.label}</span>
+          <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink"><CastGlyph m={t.mark} />{tileName(t)}</span>
           {t.path && t.media !== 'none' && t.media !== 'audio'
             ? <Media path={toRepo(t.path)} w={640} t={0.5} play={t.media === 'video'} fit="cover" alt={t.label} className="aspect-[16/7.4] w-full rounded-[8px] border border-edge bg-black" />
             : <span className={cn('box-border flex aspect-[16/7.4] w-full items-center justify-center rounded-[8px] border border-dashed px-4 text-center text-[12px] text-mute', t.mark === 'now' ? 'border-warn/40' : 'border-edge-strong')}>{t.mark === 'none' ? 'Not needed' : 'Not made yet'}</span>}
@@ -72,11 +79,12 @@ function MadeColumns({ tiles, toRepo, words }: { tiles: CastTile[]; toRepo: ToRe
 }
 
 const tileWords = (t: CastTile): string => {
+  if (t.words) return t.words;
   if (t.mark === 'now') return t.key === 'sheet' ? 'Made · waiting for your yes' : 'Waiting for you';
   if (t.mark === 'run') return 'Being made';
   if (t.mark === 'todo') return t.key === 'element' ? 'To make, after the sheet' : 'To make';
   if (t.mark === 'none') return 'Not needed';
-  if (t.key === 'element') return t.label === 'Image el.' ? 'Registered as an image element' : t.badge ? 'Made' : 'Made';
+  if (t.key === 'element') return t.label === 'Image el.' ? 'Registered as an image element' : 'Made';
   return t.key === 'sheet' ? 'Approved' : 'Your pick';
 };
 
@@ -84,21 +92,40 @@ const LOOK_WORD: Record<CastLook['state'], string> = { picked: 'Picked', waiting
 
 function LookCard({ l, toRepo, asks }: { l: CastLook; toRepo: ToRepo; asks: React.ReactNode[] }) {
   const wait = l.state === 'waiting' || asks.length > 0;
+  // on the phone a picked look folds to its one line, with its small picture; a tap opens it (sliding)
+  const phone = useIsPhone();
+  const fold = l.state === 'picked' && !asks.length;
+  const [open, setOpen] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const pic = l.tiles.find((t) => t.key === 'sheet' && t.path) ?? l.tiles.find((t) => t.path && t.media === 'image');
+  const toggle = fold && phone ? () => { setTouched(true); setOpen((x) => !x); } : undefined;
   return (
     <article data-look-card={l.id} className={cn('flex min-w-0 flex-col overflow-hidden rounded-[10px] border bg-panel transition-colors duration-200', wait ? 'border-warn/50' : 'border-edge')}>
-      <div className={cn('flex min-w-0 items-start justify-between gap-3 px-4 pb-1 pt-3.5', l.state === 'picked' && !asks.length && 'max-[760px]:pb-3.5')}>
-        <span className="flex min-w-0 flex-col gap-1.5">
+      <div role={toggle ? 'button' : undefined} tabIndex={toggle ? 0 : undefined} aria-expanded={toggle ? open : undefined}
+        aria-label={toggle ? `${open ? 'Fold' : 'Open'} ${l.name}` : undefined} data-look-toggle={fold || undefined}
+        onClick={toggle} onKeyDown={toggle ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } } : undefined}
+        className={cn('flex min-w-0 items-start justify-between gap-3 px-4 pb-1 pt-3.5', fold && 'max-[760px]:min-h-11 max-[760px]:cursor-pointer max-[760px]:items-center max-[760px]:pb-3.5')}>
+        {fold && (pic?.path
+          ? <Media path={toRepo(pic.path)} w={160} alt={`${l.name}, ${pic.label.toLowerCase()}`} missingLabel="" className="aspect-square w-10 flex-none rounded-[6px] border border-edge min-[761px]:hidden" />
+          : <span aria-hidden="true" className="box-border aspect-square w-10 flex-none rounded-[6px] border border-dashed border-edge-strong min-[761px]:hidden" />)}
+        <span className="flex min-w-0 flex-1 flex-col gap-1.5">
           <span className="text-[14px] font-medium text-ink">{l.name}{l.toMake && <span className="font-normal text-sub"> · named in the scenes, not made yet</span>}</span>
           {l.scenes.length > 0 && <span className="flex flex-wrap gap-1">{l.scenes.map((x) => <SceneChip key={x} id={x} />)}</span>}
         </span>
         <span className={cn('inline-flex flex-none items-center gap-1.5 pt-0.5 text-[12.5px]', wait ? 'text-warn' : l.state === 'picked' ? 'text-ink-3' : 'text-sub')}>
           <CastGlyph m={wait ? 'now' : l.state === 'picked' ? 'done' : l.state === 'making' ? 'run' : 'todo'} />{wait ? 'Waiting for your pick' : LOOK_WORD[l.state]}
+          {fold && <IconChevronDown size={13} aria-hidden="true" className={cn('text-sub transition-transform duration-200 min-[761px]:hidden', open && 'rotate-180')} />}
         </span>
       </div>
-      {asks.length > 0 && <div id="asks" className="flex scroll-mt-4 flex-col gap-2.5 border-b border-t border-warn/20 bg-warn/[0.03] px-4 py-3.5">{asks}</div>}
-      {/* on the phone a picked look folds to its one line */}
-      <div className={cn('px-4 pb-4 pt-3', l.state === 'picked' && !asks.length && 'max-[760px]:hidden')}>
-        <MadeColumns tiles={l.tiles} toRepo={toRepo} words={tileWords} />
+      {asks.length > 0 && <div id={asksId(l.id)} className="flex scroll-mt-4 flex-col gap-2.5 border-b border-t border-warn/20 bg-warn/[0.03] px-4 py-3.5">{asks}</div>}
+      {/* folded on the phone until it is tapped (hidden by the stylesheet before the first tap, so nothing moves while
+          the page loads); from then on it slides open and shut */}
+      <div className={cn(fold && !touched && 'max-[760px]:hidden')}>
+        <Reveal open={!fold || !phone || open}>
+          <div className="px-4 pb-4 pt-3">
+            <MadeColumns tiles={l.tiles} toRepo={toRepo} words={tileWords} />
+          </div>
+        </Reveal>
       </div>
     </article>
   );
@@ -110,6 +137,8 @@ const owner = (name: string) => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
 function facePicked(c?: CharacterRef): string {
   if (!c) return '';
   if (c.reused) return c.reusedFrom ? `From the library · made for ${c.reusedFrom.title}` : 'From the library';
+  // no face round and no face file: the face was made inside the sheet (a silent one made from the clothing)
+  if (!c.face?.rounds.length && !c.picks?.face && c.sheet?.path) return 'Made with the sheet';
   const p = c.face?.pick;
   const rounds = c.face?.rounds.length ?? 0;
   return [p ? `Picked${p.date ? ` ${fmtDate(p.date)}` : ''}` : c.face?.rounds.length ? 'Not picked yet' : 'Picked', rounds > 1 ? `from ${rounds} rounds` : ''].filter(Boolean).join(' · ');
@@ -124,16 +153,19 @@ export function PersonView({ s, m, base, toRepo, onChip, onPrefill, rounds }: {
   const face = m.tiles.find((t) => t.key === 'face');
   const voice = m.tiles.find((t) => t.key === 'voice');
   const from = `${owner(m.name)} page`;
-  const lookOf = (it: WaitItem) => m.looks.find((l) => (it.card?.ids ?? []).includes(l.id) || it.gate?.id === l.id || (it.voiceIds ?? []).includes(l.id));
+  const lookOf = (it: WaitItem) => lookOfWait(m, it);
   const loose = m.waiting.filter((it) => !lookOf(it));
   const card = (it: WaitItem) => <InPlace key={it.key} s={s} it={it} base={base} onChip={onChip} onPrefill={onPrefill} from={from} />;
   const kindWord = m.group ? 'Group of extras' : m.kind === 'speaking' ? 'Speaking character' : 'Non-speaking character';
   const where = m.scenes.length ? (m.kind === 'speaking' ? `speaks in ${scenesWords(m.scenes)}` : `in ${scenesWords(m.scenes)}`) : '';
   const firstWait = m.waiting[0];
   const nextTile = [...m.tiles, ...m.looks.flatMap((l) => l.tiles)].find((t) => t.mark === 'run' || t.mark === 'todo');
-  const now = firstWait ? `Now: ${firstWait.title}` : m.state === 'done' ? 'Every part made' : nextTile ? `Next: the ${(TILE_WORD[nextTile.key] ?? nextTile.label).toLowerCase()}` : '';
+  const now = firstWait ? `Now: ${firstWait.title}` : m.state === 'done' ? 'Every part made' : nextTile ? `Next: the ${tileName(nextTile).toLowerCase()}` : '';
   const v = c ? pickedVoice(c) : undefined;
   const own: CastTile[] = m.looks.length ? [] : m.tiles.filter((t) => t.key === 'clothing' || t.key === 'sheet' || t.key === 'element');
+  // a speaking person with looks: their own video element (the one the scenes are given, counted on the bar) is shown
+  // beside the face and the voice, so every part counted is on the page
+  const shared = m.looks.length && m.kind === 'speaking' ? m.tiles.find((t) => t.key === 'element') : undefined;
   return (
     <div data-person={m.id} className="flex min-w-0 flex-col gap-6">
       <div className="flex min-w-0 items-center gap-4 max-[760px]:flex-wrap">
@@ -151,12 +183,12 @@ export function PersonView({ s, m, base, toRepo, onChip, onPrefill, rounds }: {
         </div>
       </div>
 
-      {loose.length > 0 && <section id="asks" aria-label="Waiting for you here" className="flex scroll-mt-4 flex-col gap-2.5">{loose.map(card)}</section>}
+      {loose.length > 0 && <section id={asksId()} aria-label="Waiting for you here" className="flex scroll-mt-4 flex-col gap-2.5">{loose.map(card)}</section>}
 
       {!m.group && (
         <section aria-label="The same in every scene" className="flex min-w-0 flex-col gap-2.5">
-          <h2 className="m-0 flex items-baseline gap-2 text-[14px] font-semibold">The same in every scene<span className="text-[12.5px] font-normal text-sub">{m.kind === 'speaking' ? 'the face and the voice' : 'the face'}</span></h2>
-          <div className="grid grid-cols-2 gap-3 max-[760px]:gap-2">
+          <h2 className="m-0 flex flex-wrap items-baseline gap-x-2 text-[14px] font-semibold">The same in every scene<span className="text-[12.5px] font-normal text-sub">{shared ? 'the face, the voice and the video element' : m.kind === 'speaking' ? 'the face and the voice' : 'the face'}</span></h2>
+          <div className={cn('grid gap-3 max-[760px]:grid-cols-2 max-[760px]:gap-2', shared ? 'grid-cols-3' : 'grid-cols-2')}>
             {face && (
               <div className="flex min-w-0 items-center gap-3 rounded-[10px] border border-edge bg-panel p-3 max-[760px]:p-2.5">
                 {face.path ? <Media path={toRepo(face.path)} w={320} alt={`${m.name}, face`} className="aspect-square w-16 flex-none rounded-[6px] border border-edge max-[760px]:w-11" />
@@ -174,6 +206,17 @@ export function PersonView({ s, m, base, toRepo, onChip, onPrefill, rounds }: {
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="inline-flex items-center gap-1.5 text-[13px] font-medium"><CastGlyph m={voice.mark} />Voice</span>
                   <span className="line-clamp-2 text-[12px] leading-snug text-sub">{voice.mark === 'done' ? [c?.voice?.pick ? `Picked${c.voice.pick.date ? ` ${fmtDate(c.voice.pick.date)}` : ''}` : c?.reused ? 'Brought from the library' : 'Picked', v?.note].filter(Boolean).join(' · ') : voice.mark === 'now' ? 'Waiting for your pick' : 'After the face'}</span>
+                </span>
+              </div>
+            )}
+            {shared && (
+              <div data-shared-element className="flex min-w-0 items-center gap-3 rounded-[10px] border border-edge bg-panel p-3 max-[760px]:col-span-2 max-[760px]:p-2.5">
+                {shared.path && shared.media !== 'none' && shared.media !== 'audio'
+                  ? <Media path={toRepo(shared.path)} w={320} t={0.5} fit="cover" alt={`${owner(m.name)} ${tileName(shared).toLowerCase()}`} className="aspect-square w-16 flex-none rounded-[6px] border border-edge bg-black max-[760px]:w-11" />
+                  : <span className="box-border aspect-square w-16 flex-none rounded-[6px] border border-dashed border-edge-strong max-[760px]:w-11" />}
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="inline-flex items-center gap-1.5 text-[13px] font-medium"><CastGlyph m={shared.mark} />{tileName(shared)}</span>
+                  <span className="text-[12px] leading-snug text-sub">{shared.mark === 'done' ? (c?.reused ? 'From the library' : 'Made · the scenes are given it') : tileWords(shared)}</span>
                 </span>
               </div>
             )}

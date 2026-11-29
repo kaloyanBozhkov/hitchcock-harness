@@ -137,8 +137,10 @@ function partOf(o: { id: string; name: string; done?: string; rounds?: Round[]; 
   return { ...base, state: 'waiting', line: o.blocked ?? o.idle ?? 'not started', round: r };
 }
 
+/** One face per person: a look (C01a beside C01) wears its person's face, so the Faces step lists the person only
+ *  (Maren read "Faces 11 of 11" for 5 faces). */
 export function faceParts(s: FilmState, tasks: TaskCard[]): Part[] {
-  return castOf(s).map((c) => partOf({ id: c.id, name: c.name, rounds: c.face?.rounds, aims: liveAims(tasks, 'faces', c.id),
+  return castOf(s).filter((c) => !isLookOf(s, c)).map((c) => partOf({ id: c.id, name: c.name, rounds: c.face?.rounds, aims: liveAims(tasks, 'faces', c.id),
     done: faceDone(c) ? (c.face?.pick ? `${c.face.pick.candidateId} picked` : 'picked') : undefined }));
 }
 export function clothingParts(s: FilmState, tasks: TaskCard[]): Part[] {
