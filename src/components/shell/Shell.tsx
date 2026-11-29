@@ -71,19 +71,49 @@ function ThreadRail({ onOpen }: { onOpen: () => void }) {
 }
 
 /** A film opened again shows the copy this browser kept of it at once (keptStates.ts) and reads it afresh behind it:
- *  meanwhile a quiet "Updating" mark at the top right of the page, which fades in and out. It takes no room. */
-function UpdatingMark() {
+ *  meanwhile a quiet "Updating" mark in the page header, just left of the page's actions (Header.tsx). It slides its
+ *  width open and fades in, and goes the same way, so it takes room only while it shows and never sits over a control
+ *  (once drawn over the header's "…" button, the corner read as two overlapping controls). */
+/** How long a read may take before the Updating mark shows (ms). */
+const SHOW_AFTER = 200;
+
+export function UpdatingMark({ phone }: { phone?: boolean }) {
   const film = useFilm().stale;
   const thread = useThread().stale;
-  const p = usePresence(!!(film || thread));
+  const stale = !!(film || thread);
+  // shown only when the fresh read takes longer than SHOW_AFTER (a quick 304 on a switch back shows nothing), and then
+  // mounted shut and opened a frame later, so it slides in as it slides out (it was once drawn fully
+  // open on the first paint, then slid shut 150 ms later)
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!stale) { setLate(false); return; }
+    const t = setTimeout(() => setLate(true), SHOW_AFTER);
+    return () => clearTimeout(t);
+  }, [stale]);
+  const on = stale && late;
+  const p = usePresence(on);
+  // the header draws one for the desktop and one for the phone's bar, and the hidden one (display: none) hears no end of
+  // its transition: it goes after the transition's time instead
+  const { done } = p;
+  const doneRef = useRef(done);
+  doneRef.current = done;
+  useEffect(() => {
+    if (on) return;
+    const t = setTimeout(() => doneRef.current(), 350);
+    return () => clearTimeout(t);
+  }, [on]);
   if (!p.mounted) return null;
   return (
-    <div className="pointer-events-none sticky top-0 z-30 h-0">
-      <span role="status" data-updating onTransitionEnd={(e) => { if (e.target === e.currentTarget) p.done(); }}
-        className={cn('absolute right-3 top-2.5 inline-flex items-center gap-1.5 rounded-full border border-line bg-bg/85 px-2 py-0.5 text-[11px] text-mute backdrop-blur transition-opacity duration-300 ease-out motion-reduce:transition-none', p.shown ? 'opacity-100' : 'opacity-0')}>
-        <span aria-hidden="true" className="dot-run size-1.5 rounded-full bg-sub" />Updating
+    <span onTransitionEnd={(e) => { if (e.target === e.currentTarget && e.propertyName === 'grid-template-columns') p.done(); }}
+      // the row's gap is taken back while it is shut (the margin) and given inside it (the padding), so opening and
+      // shutting moves nothing by a jump
+      className={cn('grid flex-none items-center self-center transition-[grid-template-columns,opacity] duration-300 ease-out motion-reduce:transition-none', p.shown ? 'grid-cols-[1fr] opacity-100' : 'grid-cols-[0fr] opacity-0', phone ? '-mr-1' : '-mr-2')}>
+      <span className={cn('min-w-0 overflow-hidden', phone ? 'pr-1' : 'pr-2')}>
+        <span role="status" data-updating className="pointer-events-none inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-2 py-0.5 text-[11px] text-mute">
+          <span aria-hidden="true" className="dot-run size-1.5 rounded-full bg-sub" />Updating
+        </span>
       </span>
-    </div>
+    </span>
   );
 }
 

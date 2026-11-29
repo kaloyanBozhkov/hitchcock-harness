@@ -2,7 +2,7 @@
 // The page header: breadcrumb, one meta line, the page's actions. On the phone, a top bar with the menu button.
 import Link from 'next/link';
 import { Fragment } from 'react';
-import { useNav } from './Shell';
+import { UpdatingMark, useNav } from './Shell';
 import { IconMenu } from './icons';
 import { MoreMenu } from './MoreMenu';
 import { BackLink, useRememberedBack, type Back } from './BackLink';
@@ -30,6 +30,7 @@ export function Header({ crumbs, meta, actions, phoneSub, crumbExtra, back }: { 
           <span className="truncate text-[15px] font-semibold tracking-[-0.01em]">{last?.label}</span>
           {sub && <span className="truncate text-[12px] text-sub">{sub}</span>}
         </div>
+        <UpdatingMark phone />
         <MoreMenu phone />
       </div>
       {/* a deeper page without a row of its own: its way back under the top bar, on the phone */}
@@ -60,6 +61,7 @@ export function Header({ crumbs, meta, actions, phoneSub, crumbExtra, back }: { 
           {meta && <div className="truncate text-[12px] text-sub">{meta}</div>}
         </div>
         <div className="flex flex-none gap-2">
+          <UpdatingMark />
           {actions}
           <MoreMenu />
         </div>

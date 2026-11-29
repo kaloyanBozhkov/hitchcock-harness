@@ -11,6 +11,8 @@ import type { CharacterRef, FilmState, LocationRef, PropRef } from '@/server/typ
 import type { Flow } from './flow';
 import { clothingDone, faceDone, locationSettled, speaks, voiceDone, type FlowKey, type Part, type PartState } from './derive';
 import { waitItemsOf, type WaitItem } from '@/components/flow/waitList';
+import { fmtDate } from '@/components/lib/format';
+import { wordsOnly } from '@/lib/notPath';
 
 /** The board's marks: done, yours to look at, being made, not yet; and not needed (a dash). */
 export type CastMark = 'done' | 'now' | 'run' | 'todo' | 'none';
@@ -397,4 +399,13 @@ export function lookOfWait(m: Pick<CastMember, 'looks'>, it: WaitItem): CastLook
 /** The member a character or prop ID belongs to: C01b → Maren, P05 → the rowing boat. */
 export function memberOf(cast: CastByKind, id: string): CastMember | undefined {
   return cast.all.find((m) => m.id === id) ?? cast.all.find((m) => m.ids.includes(id));
+}
+
+/** A made voice's line on the person page: a voice brought with a library character says where it came from ("Brought
+ *  from The Tide Line"); one designed here says when it was picked. The candidate's note follows only when it
+ *  is words, never a file path. */
+export function voiceDoneLine(c: CharacterRef | undefined, note?: string): string {
+  const head = c?.reused ? `Brought from ${c.reusedFrom?.title ?? 'the library'}`
+    : c?.voice?.pick ? `Picked${c.voice.pick.date ? ` ${fmtDate(c.voice.pick.date)}` : ''}` : 'Picked';
+  return [head, wordsOnly(note)].filter(Boolean).join(' · ');
 }

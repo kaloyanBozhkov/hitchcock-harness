@@ -24,7 +24,7 @@ import { PickButton, SaveButton } from '@/components/library/PickButton';
 import { savedFrom, useLibrary } from '@/components/library/data';
 import { Media } from '@/components/media/Media';
 import { cn } from '@/lib/utils';
-import { characterRowTest } from '@/lib/spendMatch';
+import { characterRowTest, memberRows } from '@/lib/spendMatch';
 import { Feed, ShownLink } from '@/components/feed/Feed';
 import { CharacterView } from '@/components/characters/CharacterView';
 import { flowOf, PEOPLE } from '@/components/lib/flow';
@@ -275,9 +275,12 @@ export function CharacterPage() {
   if (!c) return <Loading error="No characters in cast/ yet" />;
 
   const brief = characterBrief(state.brief?.markdown, c.id);
-  const spend = characterSpend(state, c);
+  // a person of several records (looks, a group in looks) totals the rows of every ID that is them, under their name
+  const many = !!member && member.ids.length > 1;
+  const spend = many ? memberRows(state.spend.lines, member!.ids, member!.name) : characterSpend(state, c);
   const groups = spendGroups(spend, c);
-  const total = c.cost ?? { credits: sumCredits(spend.map((l) => l.cost)) };
+  const total = many || !c.cost ? { credits: sumCredits(spend.map((l) => l.cost)), usd: mergeUsd(spend.map((l) => l.cost)) } : c.cost;
+  const spendName = member?.name ?? c.name;
   const onPick = (text: string, chip: string) => ui.command({ id: `pick:${c.id}`, label: chip }, text);
   const faceDone = faceDoneOf(c);
 
@@ -317,7 +320,7 @@ export function CharacterPage() {
           </div>
 
           <Card>
-            <div className="flex items-center justify-between border-b border-line px-4 py-3"><span className="lbl">Spend · {c.id}</span><span className="font-mono text-[11px] text-mute">spend.md</span></div>
+            <div className="flex items-center justify-between border-b border-line px-4 py-3"><span className="lbl">Spend · {spendName}</span><span className="font-mono text-[11px] text-mute">spend.md</span></div>
             <div className="scroll max-h-[620px] overflow-y-auto">
               {groups.length ? groups.map((g) => (
                 <div key={g.key} className="flex flex-col gap-0.5 border-b border-line px-4 py-3 text-[12.5px]">
@@ -326,7 +329,7 @@ export function CharacterPage() {
                   {g.n > 1 && g.rate && <span className="font-mono text-[11px] text-sub">{g.n} × {g.rate}</span>}
                   <span className="text-[11px] leading-normal text-mute">{fmtDate(g.date)}{g.words ? ` · ${g.words.replace(/^the user,\s*/, 'on ')}` : ''}</span>
                 </div>
-              )) : <div className="px-4 py-3 text-[12.5px] text-sub">Nothing spent on {c.id} yet.</div>}
+              )) : <div className="px-4 py-3 text-[12.5px] text-sub">Nothing spent on {spendName} yet.</div>}
             </div>
             <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-3 text-[13px] font-semibold"><span>Total</span><span className="flex flex-wrap justify-end gap-x-2 text-right tabular-nums">{[total.credits !== undefined ? fmtCredits(total.credits) : '', ...(total.usd ?? []).map((u) => fmtUsd(u.amount, u.service))].filter(Boolean).map((p) => <span key={p} className="whitespace-nowrap">{p}</span>)}</span></div>
           </Card>

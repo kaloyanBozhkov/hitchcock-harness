@@ -5,14 +5,14 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
 function findRoot(): string {
-  let dir = process.cwd();
+  let dir = /*turbopackIgnore: true*/ process.cwd();
   for (;;) {
     try {
-      const pkg = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as { name?: string };
-      if (pkg.name === 'hitchcock-harness' && existsSync(path.join(dir, 'recipes'))) return realpathSync(dir);
+      const pkg = JSON.parse(readFileSync(/*turbopackIgnore: true*/ path.join(dir, 'package.json'), 'utf8')) as { name?: string };
+      if (pkg.name === 'hitchcock-harness' && existsSync(/*turbopackIgnore: true*/ path.join(dir, 'recipes'))) return realpathSync(/*turbopackIgnore: true*/ dir);
     } catch { /* no package.json here */ }
     const up = path.dirname(dir);
-    if (up === dir) return process.cwd();
+    if (up === dir) return /*turbopackIgnore: true*/ process.cwd();
     dir = up;
   }
 }

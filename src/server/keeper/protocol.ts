@@ -36,8 +36,11 @@ export function keeperPaths(harnessDir: string, mode: KeeperMode, env: NodeJS.Pr
   const dir = path.resolve(harnessDir);
   const suffix = mode === 'dryrun' ? '-dryrun' : '';
   const hash = createHash('sha256').update(`${dir}\n${mode}`).digest('hex').slice(0, 8);
-  const live = dir === path.resolve(process.cwd(), 'harness') && mode === 'live';
-  const log = env.HARNESS_KEEPER_LOG || path.join(os.homedir(), 'Library', 'Logs', 'hitchcock-harness', live ? 'keeper.log' : `keeper${suffix}-${hash}.log`);
+  const live = dir === path.resolve(/*turbopackIgnore: true*/ process.cwd(), 'harness') && mode === 'live';
+  // a dry run (a test, a sample server, the build's smoke check) logs into its own data folder, which goes with it:
+  // never a stray file in the real logs folder
+  const log = env.HARNESS_KEEPER_LOG || (mode === 'dryrun' ? path.join(dir, 'keeper-dryrun.log')
+    : path.join(os.homedir(), 'Library', 'Logs', 'hitchcock-harness', live ? 'keeper.log' : `keeper-${hash}.log`));
   return {
     dir,
     socket: path.join(dir, `keeper${suffix}.sock`),

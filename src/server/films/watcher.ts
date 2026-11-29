@@ -233,6 +233,37 @@ export async function subscribeFilm(slug: string, fn: Listener, opts: WatchOpts 
   };
 }
 
+/** How often the state of a film no watch follows (a film with no repo, a folder whose watch would not open) is built
+ *  again for a page that follows it. */
+export const POLL_MS = Number(process.env.HARNESS_STATE_POLL_MS || 10_000);
+
+/** As subscribeFilm, for a page's stream: when the film cannot be watched, its state is built again every POLL_MS and
+ *  handed on when its stamp moved from the last one handed (`since`: the page's; the same content keeps its stamp,
+ *  state.ts), and the watch is tried again each time.
+ *  Before, such a film's stream sent only pings, which kept the page from its own poll: a change on disk never
+ *  reached an open page. Returns the stop. */
+export async function followFilm(slug: string, fn: Listener, opts: WatchOpts = {}, since?: string): Promise<() => void> {
+  const un = await subscribeFilm(slug, fn, opts);
+  if (un) return un;
+  let stop: (() => void) | undefined;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let last = since;
+  const tick = async (): Promise<void> => {
+    if (stopped) return;
+    const sub = await subscribeFilm(slug, fn, opts).catch(() => undefined);
+    if (stopped) return sub?.();
+    const s = await getFilmState(slug, opts.state).catch(() => undefined);
+    if (stopped) return sub?.();
+    // (with the watch open now, a change since the last look is handed on here; the watch tells of the ones after)
+    if (s && s.updatedAt !== last) { last = s.updatedAt; fn(s); }
+    if (sub) { stop = sub; return; }
+    timer = setTimeout(() => void tick(), POLL_MS);
+  };
+  timer = setTimeout(() => void tick(), POLL_MS);
+  return () => { stopped = true; clearTimeout(timer); stop?.(); };
+}
+
 /** After the harness itself changed something the watcher does not see (harness/answers.json): drop the cached
  *  state and, when a page is listening, push the rebuilt one. */
 export function pokeFilm(slug: string): void {

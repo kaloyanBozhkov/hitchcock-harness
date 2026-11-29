@@ -1,7 +1,7 @@
 import { connection } from 'next/server';
 import { isMock, mockState, mockWatch } from '@/fixtures/mock';
 import { getFilmState } from '@/server/films/state';
-import { subscribeFilm, watchFilm } from '@/server/films/watcher';
+import { followFilm, watchFilm } from '@/server/films/watcher';
 import { jsonOrUnchanged } from '@/server/answer';
 import { stateSse as sse } from '@/server/films/stateStream';
 import { toWire } from '@/lib/stateWire';
@@ -49,8 +49,10 @@ export async function GET(req: Request, { params }: RouteContext<'/api/films/[fi
     write(state);
     let stop: (() => void) | undefined;
     let closed = false;
-    void subscribeFilm(film, write).then(async (un) => {
-      if (closed) return un?.();
+    // a film no watch can follow (no repo, a watch that would not open) is built again every few seconds instead: with
+    // pings alone the page never polled and a change on disk never reached it (review)
+    void followFilm(film, write, {}, state.updatedAt).then(async (un) => {
+      if (closed) return un();
       stop = un;
       // a change between the first read and the subscription reached no one: the state as it is now, when it is another
       const now = await getFilmState(film).catch(() => undefined);

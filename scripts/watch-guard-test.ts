@@ -8,6 +8,8 @@
 // - the registry's part of the state (status, stage) changing with nothing in the folder: the look rebuilds the state
 //   and pushes it to the page; a page reading a kept state after the registry changed gets the new one
 // - a file written slowly (a long copy): the last push has its whole size (the write's end is an event of its own)
+// - a film no watch can follow (no repo): its page still gets a change (the state built again every POLL_MS, here
+//   0.3 s), and nothing while the content stays the same (it keeps its stamp)
 import { mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync, closeSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +19,8 @@ process.env.HARNESS_WATCH_GRACE_MS = '300';
 process.env.HARNESS_WATCH_CHECK_MS = '3600000';   // the test calls checkWatches itself
 process.env.HARNESS_WATCH_RETRY_MS = '400';
 process.env.HARNESS_STATE_REF_MS = '200';
+process.env.HARNESS_STATE_POLL_MS = '300';
+process.env.HARNESS_STATE_UNWATCHED_MS = '400';
 const root = mkdtempSync(path.join(os.tmpdir(), 'watch-guard-test-'));
 let checks = 0;
 function check(what: string, ok: boolean, got?: unknown): void {
@@ -33,7 +37,7 @@ async function until(fn: () => boolean, ms = 4000): Promise<boolean> {
 
 async function main(): Promise<void> {
   const { getFilmState } = await import('../src/server/films/state');
-  const { subscribeFilm, filmWatches, checkWatches, MAX_WATCHES } = await import('../src/server/films/watcher');
+  const { subscribeFilm, followFilm, filmWatches, checkWatches, MAX_WATCHES } = await import('../src/server/films/watcher');
   type Deps = NonNullable<Parameters<typeof getFilmState>[1]>;
   type Film = NonNullable<Awaited<ReturnType<Deps['find']>>>;
 
@@ -138,6 +142,27 @@ async function main(): Promise<void> {
 
   un!();
   filmWatches.closeAll();
+
+  // ---- a film with no repo: no watch, the state is built again for the page
+  const N = 'no-repo';
+  const nfolder = makeFilm(N);
+  films.get(N)!.repo = '' as never;
+  const first = (await getFilmState(N, deps)) as unknown as S;
+  const got: S[] = [];
+  const stopN = await followFilm(N, (s) => got.push(s as unknown as S), opts, first.updatedAt);
+  check('no repo: no watch opens', !filmWatches.open().includes(N), filmWatches.open());
+  await sleep(1000);
+  check('…the content unchanged: nothing is handed on (it keeps its stamp)', got.length === 0, got.map((s) => s.updatedAt));
+  writeFileSync(path.join(nfolder, 'brief.md'), 'changed');
+  check('…a change on disk reaches the page', await until(() => got.some((s) => s.brief === 'changed'), 3000), got.map((s) => s.brief));
+  const g1 = got.length;
+  await sleep(1000);
+  check('…once', got.length === g1, got.length);
+  stopN();
+  writeFileSync(path.join(nfolder, 'brief.md'), 'after stop');
+  await sleep(800);
+  check('…and nothing after the page left', got.length === g1, got.map((s) => s.brief));
+
   console.log(`watch-guard-test: ${checks} checks passed`);
 }
 

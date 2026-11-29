@@ -87,7 +87,8 @@ async function main(): Promise<void> {
     const pids = R.jobChildPids('synth', 'v1', 'master');
     const running = await R.renderStates(film, 'v1');
     check('it is running, its ffmpeg alive', running.master?.state === 'running' && pids.length > 0 && pids.every(alive), `${running.master?.state} ${Math.round(running.master?.percent ?? 0)}% pids ${pids.join(',')}`);
-    check('its scratch folder holds its partial file', scratchOf('synth-v1-master-').length === 1 && readdirSync(path.join(tmpDir, scratchOf('synth-v1-master-')[0])).includes('out.mp4'));
+    // a master is the sharing set: its picture is made first, as picture.mp4 (render.ts makeMasterSet)
+    check('its scratch folder holds its partial file', scratchOf('synth-v1-master-').length === 1 && readdirSync(path.join(tmpDir, scratchOf('synth-v1-master-')[0])).includes('picture.mp4'), scratchOf('synth-v1-master-').map((d) => readdirSync(path.join(tmpDir, d)).join(',')).join(' '));
     const t0 = Date.now();
     const ca = await R.cancelRender('synth', 'v1', 'master');
     check('it answers cancelled', ca.cancelled && ca.state.state === 'cancelled', `${ca.said} (${Date.now() - t0} ms)`);

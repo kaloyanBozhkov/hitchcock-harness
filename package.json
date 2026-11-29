@@ -115,6 +115,11 @@
     "media-length:test": "tsx scripts/media-length-test.ts",
     "keeper-ctl:test": "tsx scripts/keeper-ctl-test.ts",
     "render-queue-now:test": "tsx scripts/render-queue-now-test.ts",
+    "render-term:test": "tsx scripts/render-term-test.ts",
+    "copy-whole:test": "tsx scripts/copy-whole-test.ts",
+    "keeper-paths:test": "tsx scripts/keeper-paths-test.ts",
+    "state-stable:test": "tsx scripts/state-stable-test.ts",
+    "spend-credits:test": "tsx scripts/spend-credits-test.ts",
     "test:quick": "node tests/run.mjs quick",
     "test:changed": "node tests/run.mjs changed",
     "test:slow": "node tests/run.mjs slow"

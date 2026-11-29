@@ -532,6 +532,11 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
   const begin = (d: Drag, e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    // a drag still open (its pointerup lost, no buttonless move since) is dropped first, before this one is set up,
+    // so the old drag's ending can never clear the drag this press starts (the press always works)
+    endDrag.current?.();
+    endDrag.current = undefined;
+    const gen = ++dragGen.current;
     dragRef.current = d;
     setDrag(d);
     // the drag is anchored at the frame it was pressed on, and every move reads the frame under the pointer now, at
@@ -730,6 +735,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     const cancel = () => {
       if (done) return;
       stop();
+      // only this drag is cleared: a newer drag already in hand is left alone
+      if (dragGen.current !== gen) return;
       const cur = dragRef.current;
       dragRef.current = undefined;
       setDrag(undefined);
@@ -738,6 +745,7 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     const up = () => {
       if (done) return;
       stop();
+      if (dragGen.current !== gen) return;
       const cur = dragRef.current;
       dragRef.current = undefined;
       setDrag(undefined);
@@ -756,7 +764,6 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     // through the window's listeners; losing it with nothing held is a let go
     const onLost = (pe: PointerEvent) => { if (pe.pointerId === pid && pe.buttons === 0) up(); };
     const onHidden = () => { if (document.visibilityState === 'hidden') cancel(); };
-    endDrag.current?.();
     endDrag.current = cancel;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -772,6 +779,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
    *  newest one). */
   const finish = useRef<(cur: Drag) => void>(() => {});
   const endDrag = useRef<(() => void) | undefined>(undefined);
+  /** Counts the drags begun: a drag's ending clears the drag in hand only while it is still the newest one. */
+  const dragGen = useRef(0);
   useEffect(() => () => endDrag.current?.(), []);
   useLayoutEffect(() => {
     finish.current = (cur: Drag) => {

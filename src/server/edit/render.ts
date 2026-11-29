@@ -378,10 +378,12 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
   if (cues.length) {
     const job = path.join(scratch, 'captions.json');
     await fs.writeFile(job, JSON.stringify({ width: w, height: h, duration: T, out_dir: path.join(scratch, 'captions'), font_roots: [film.repo, harnessConfig().filmRepo], cues }));
+    // the job's own child, like its ffmpeg: a Cancel or the server's TERM stops it too
     const list = await new Promise<string>((resolve, reject) => {
-      execFile(pythonBin(), [CAPTION_SCRIPT, job], { timeout: 120000, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }) }, (err, stdout, stderr) =>
-        err ? reject(new Error(`caption cards failed: ${String(stderr).slice(-300)}`)) : resolve(String(stdout).trim().split('\n').pop()!));
+      adopt(execFile(pythonBin(), [CAPTION_SCRIPT, job], { timeout: 120000, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }) }, (err, stdout, stderr) =>
+        err ? reject(new Error(`caption cards failed: ${String(stderr).slice(-300)}`)) : resolve(String(stdout).trim().split('\n').pop()!)));
     });
+    checkCancelled();
     const i = addInput(['-f', 'concat', '-safe', '0', '-i', list]);
     if (opts.clean) {
       // the picture as it is before the cards: one copy gets them, the other is the copy without subtitles
@@ -522,9 +524,34 @@ export function atempo(speed: number): string[] {
  *  processes it spawned while it runs, and whether it was asked to stop (render-job.ts). `committing`: its files are
  *  being copied into cut/renders/ (too late to cancel: it ends done in a moment). */
 interface Job extends RenderState { film: string; checked?: boolean; procs?: JobProcs; committing?: boolean }
-interface Queue { jobs: Map<string, Job>; waiting: string[]; running?: string }
-const g = globalThis as unknown as { __cutRenderQueue?: Queue };
+/** `closing`: the server got SIGTERM (a swap or a stop of the built app): nothing more starts. */
+interface Queue { jobs: Map<string, Job>; waiting: string[]; running?: string; closing?: boolean }
+const g = globalThis as unknown as { __cutRenderQueue?: Queue; __cutRenderOnTerm?: boolean };
 const Q: Queue = (g.__cutRenderQueue ??= { jobs: new Map(), waiting: [] });
+
+// ---- the server stops (scripts/swap-live.sh and stop-live.sh, docs/built-app.md)
+/** On SIGTERM: the queue starts nothing more, and the running render's own ffmpeg (the ChildProcess objects kept on the
+ *  job, never a pid looked up) get SIGTERM, then SIGKILL after 2 s, so none outlives the server. Returns how many
+ *  children it stopped. The job then ends as cancelled, and its scratch folder goes as after any cancel. */
+export function stopRendersOnTerm(graceMs = 2000): number {
+  const q = g.__cutRenderQueue;
+  if (!q) return 0;
+  q.closing = true;
+  const job = q.running ? q.jobs.get(q.running) : undefined;
+  return job?.procs ? stopJob(job.procs, graceMs) : 0;
+}
+// Registered once per process (dev reloads keep the flag on globalThis), and only when something already handles
+// SIGTERM (Next's own shutdown, which then exits): a listener of ours alone would keep the process alive on TERM.
+// 'exit' is the last moment: any child still running then gets SIGKILL (kill is synchronous).
+if (!g.__cutRenderOnTerm && process.listenerCount('SIGTERM') > 0) {
+  g.__cutRenderOnTerm = true;
+  process.on('SIGTERM', () => { stopRendersOnTerm(); });
+  process.on('exit', () => {
+    const q = g.__cutRenderQueue;
+    const job = q?.running ? q.jobs.get(q.running) : undefined;
+    for (const p of job?.procs?.children ?? []) if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL');
+  });
+}
 const keyOf = (film: string, version: string, kind: RenderKind, tag?: string): string => `${film}/${version}/${kind}${tag ? `/${tag}` : ''}`;
 
 /** `again`: a master of a version that already has one is made again, as a new file beside it, when (and only when)
@@ -544,6 +571,7 @@ export async function queueRender(slug: string, version: string, kind: RenderKin
   const key = keyOf(slug, version, kind, tag);
   const live = Q.jobs.get(key);
   if (live && (live.state === 'queued' || live.state === 'running')) return live;
+  if (Q.closing) throw new CutError('The app is restarting; ask for the render again in a moment.', 503);
   const done = tag ? await variantFromFiles(film, version, kind, tag) : await fromFiles(film, version, kind);
   let n = 1;
   if (done.state === 'done') {
@@ -826,7 +854,7 @@ async function smallSource(film: FilmTarget, version: string, src: RenderOptions
 }
 
 async function pump(): Promise<void> {
-  if (Q.running) return;
+  if (Q.running || Q.closing) return;
   const key = Q.waiting.shift();
   if (!key) return;
   const job = Q.jobs.get(key);

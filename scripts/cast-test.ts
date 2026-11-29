@@ -23,6 +23,9 @@ import { memberLine, castTabLine } from '../src/components/cast/CastTab';
 import { CAST_PARTS, castLine, countedIn, stepWords } from '../src/components/characters/Cards';
 import type { ScriptInfo } from '../src/server/films/read/script';
 import { castKindState } from '../src/fixtures/castkinds';
+import { isFilePath, wordsOnly } from '../src/lib/notPath';
+import { voiceDoneLine } from '../src/components/lib/castKinds';
+import { memberRows } from '../src/lib/spendMatch';
 
 let bad = 0, n = 0;
 const ok = (name: string, cond: boolean, got?: unknown): void => { n++; if (!cond) { bad++; console.error(`✗ ${name}${got === undefined ? '' : `: ${JSON.stringify(got)}`}`); } };
@@ -154,6 +157,7 @@ try {
 await voiceFromTaste();
 await propVersions();
 byKind();
+reviewR3();
 console.log(`${n - bad} of ${n} checks passed`);
 if (bad) process.exit(1);
 }
@@ -179,6 +183,20 @@ async function propVersions(): Promise<void> {
     const cb = castByKind(st, flowOf(st, []));
     ok('the rowing boat\'s page: its three earlier pictures', memberOf(cb, 'P05')?.earlier?.length === 3, memberOf(cb, 'P05')?.earlier);
     ok('a prop of one picture: no earlier pictures', !memberOf(cb, 'P06')?.earlier, memberOf(cb, 'P06')?.earlier);
+    // root versions beside a round folder (another film's City Plan: v1, v2 at the root, r2-map of 3 here, pick.png
+    // a copy of v2): the versions are a round of their own, the pick is v2, and every other picture is an earlier one
+    await put(dir, 'props/P08-city-plan/P08-city-plan-v1.png', Buffer.concat([PNG, Buffer.from('c')]));
+    await put(dir, 'props/P08-city-plan/P08-city-plan-v2.png', Buffer.concat([PNG, Buffer.from('cc')]));
+    for (let i = 1; i <= 3; i++) await put(dir, `props/P08-city-plan/r2-map/P08-map-${i}.png`, Buffer.concat([PNG, Buffer.from('m'.repeat(i + 2))]));
+    await put(dir, 'props/P08-city-plan/pick.png', Buffer.concat([PNG, Buffer.from('cc')]));
+    const locs2 = await readLocations({ dir, warn: new Warnings() }, new Map(), new Map(), new Map(), new Map(), []);
+    const plan = locs2[0]?.props?.find((p) => p.id === 'P08');
+    ok('root versions beside a round folder: both are rounds', plan?.rounds?.map((r) => r.id).sort().join() === 'r2-map,versions', plan?.rounds?.map((r) => r.id));
+    ok('root versions beside a round folder: the pick is the version pick.png copies', plan?.pick === 'v2', plan?.pick);
+    const st2 = structuredClone(castKindState('sample-cast-looks')!);
+    st2.locations = [{ ...st2.locations[0], props: locs2[0].props }, ...st2.locations.slice(1).map((l) => ({ ...l, props: [] }))];
+    const cb2 = castByKind(st2, flowOf(st2, []));
+    ok('the City Plan\'s page: its four earlier pictures (5 made, 1 picked)', memberOf(cb2, 'P08')?.earlier?.length === 4, memberOf(cb2, 'P08')?.earlier);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -319,6 +337,26 @@ function byKind(): void {
   const cd = castByKind(done, flowOf(done, []));
   ok('all done: every stage done, a look not listed at Voices or Elements', cd.stages.every((x) => x.done === x.of), cd.stages.map((x) => `${x.key} ${x.done}/${x.of}`));
   ok('all done: every counted member done', cd.all.filter((m) => !m.notUsed).every((m) => m.state === 'done'), cd.all.filter((m) => m.state !== 'done').map((m) => `${m.id} ${m.done}/${m.of}`));
+}
+
+/** A voice note that is a file path is never shown, a voice brought with a
+ *  library character says where from, and a person of several records totals the spend of every ID. */
+function reviewR3(): void {
+  ok('a file path is not words', isFilePath('the preview cast/C01-edda/C02-edda-r1-3.mp3') && isFilePath('voices/cast/x.mp3') && isFilePath('/mnt/x/y'));
+  ok('words are words', !isFilePath('warm, low, a little rough') && !isFilePath('option 3 · 1/2 speed') && wordsOnly('warm and low') === 'warm and low' && wordsOnly('cast/C01/a.mp3') === undefined);
+  const edda = { id: 'C01', name: 'Edda', reused: true, reusedFrom: { title: 'The Tide Line' }, voice: { rounds: [], pick: { candidateId: 'preview' } } } as unknown as CharacterRef;
+  const line = voiceDoneLine(edda, 'the preview cast/C01-edda/C02-edda-r1-3.mp3');
+  ok('a reused voice: "Brought from The Tide Line", no path', line === 'Brought from The Tide Line', line);
+  const own = { id: 'C02', name: 'Tobias', voice: { rounds: [], pick: { candidateId: '2' } } } as unknown as CharacterRef;
+  ok('a voice made here: "Picked", and its note when it is words', voiceDoneLine(own, 'warm and low') === 'Picked · warm and low', voiceDoneLine(own, 'warm and low'));
+  const rows = [
+    { what: 'Guests wardrobe', details: { label: 'C06a r1-wardrobe' }, cost: { credits: 3 } },
+    { what: 'Guests wardrobe', details: { label: 'C06b r1-wardrobe' }, cost: { credits: 4 } },
+    { what: 'Maren face', details: { label: 'C01 r1-1' }, cost: { credits: 9 } },
+    { what: 'C06a and C06b sheet', details: { label: 'C06a C06b r2-sheet' }, cost: { credits: 1 } },
+  ];
+  const g = memberRows(rows, ['C06', 'C06a-C06a', 'C06a', 'C06b-C06b', 'C06b'], 'Guests');
+  ok('a group in looks: the rows of every look, each once', g.length === 3 && g.reduce((n, r) => n + r.cost.credits, 0) === 8, g.map((r) => r.details.label));
 }
 
 void main();

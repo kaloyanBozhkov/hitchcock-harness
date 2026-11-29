@@ -17,6 +17,14 @@ const nextConfig: NextConfig = {
   // A build names a new distDir, and Next then adds that folder's types to the tsconfig it checks with. build-live.sh
   // points it at a copy (tsconfig.build-live.json, ignored by git), so tsconfig.json never changes under `next dev`.
   typescript: { tsconfigPath: process.env.HARNESS_TSCONFIG || 'tsconfig.json' },
+  // The build traces the files each route might read (*.nft.json, used only by `output: standalone`, which the app does
+  // not use; `next start` never reads them). Code that reads harness/ at run time made it list every file there (about
+  // a million thumbnail paths, 128 MB of traces per build). The data and tool folders are read from the working folder
+  // at run time, never from the build: left out of the traces. This reaches the routes only: the instrumentation trace
+  // is kept small by /*turbopackIgnore: true*/ on the calls it followed (src/server/recipes.ts, the harness/ paths).
+  outputFileTracingExcludes: {
+    '*': ['harness/**', 'studio/**', 'design/**', 'brand/**', 'docs/**', 'tests/**', 'scripts/**', 'recipes/**', 'assets/**', '.next/**', '*.md'],
+  },
   cacheComponents: true,
   // the version the sidebar shows under the name (package.json's)
   env: { HARNESS_VERSION: packageJson.version },

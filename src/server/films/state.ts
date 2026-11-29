@@ -215,7 +215,9 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
     research: await readResearch(ctx),
     story: withSettled(await readStory(ctx), script),
     updatedAt: new Date().toISOString(),
-    warnings: warn.list,
+    // sorted: the readers run side by side and add theirs in the order they finish, which gave the same content a new
+    // hash (a new stamp, a `changed` instead of `same`, a 200 instead of a 304) about half the time (review)
+    warnings: [...warn.list].sort(),
     extra: {
       layout,
       previz,
@@ -286,8 +288,8 @@ export function onFilmStateBuilt(fn: BuiltListener): () => void {
   return () => { built.delete(fn); };
 }
 
-/** How long a state is trusted with no watcher on the film's folder. */
-const UNWATCHED_MS = 5_000;
+/** How long a state is trusted with no watcher on the film's folder (tests set it shorter). */
+const UNWATCHED_MS = Number(process.env.HARNESS_STATE_UNWATCHED_MS || 5_000);
 /** The ceiling while a watcher runs (it tells of every change, invalidateFilmState): a change it missed (the drive
  *  remounted, a file deeper than it looks) still shows after this. */
 const WATCHED_MS = 10 * 60_000;

@@ -18,6 +18,7 @@ import { Media, mediaUrl } from '@/components/media/Media';
 import { PlayButton, PlayLine } from '@/components/media/Sound';
 import { IconCheck } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
+import { wordsOnly } from '@/lib/notPath';
 import { refData } from '@/components/lib/refPick';
 import type { InlineRef } from '@/lib/refs';
 
@@ -239,7 +240,7 @@ function Picture({ s, m, part, line }: { s: FilmState; m: CastMember; part: Cast
           <PlayLine path={toRepo(file)!} idle seconds={secs} className="min-w-0 flex-1" />
         </span>
       ) : <span className="text-[12px] text-sub">{c.voice?.rounds.length ? 'not picked yet' : 'no voices made yet'}</span>}
-      <span className="line-clamp-2 text-[12px] leading-snug text-ink-3">{v?.note && v.note !== c.voice?.rounds.find((r) => r.candidates.includes(v))?.id ? v.note : v ? `option ${v.id}` : c.voice?.pick ? `option ${c.voice.pick.candidateId.replace(/^option-/, '')}` : c.voice?.elementLine ? (c.reused ? 'brought with the character' : 'the element line') : ''}</span>
+      <span className="line-clamp-2 text-[12px] leading-snug text-ink-3">{wordsOnly(v?.note) && v!.note !== c.voice?.rounds.find((r) => r.candidates.includes(v!))?.id ? v!.note : c.reused && c.voice?.pick?.candidateId === 'preview' ? `brought from ${c.reusedFrom?.title ?? 'the library'}` : v ? `option ${v.id}` : c.voice?.pick ? `option ${c.voice.pick.candidateId.replace(/^option-/, '')}` : c.voice?.elementLine ? (c.reused ? 'brought with the character' : 'the element line') : ''}</span>
     </span>
   );
 }

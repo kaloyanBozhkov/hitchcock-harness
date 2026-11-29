@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { CharacterRef, FilmState } from '@/server/types';
 import type { CastLook, CastMember, CastTile } from '@/components/lib/castKinds';
-import { asksId, lookOfWait, scenesWords, standWords } from '@/components/lib/castKinds';
+import { asksId, lookOfWait, scenesWords, standWords, voiceDoneLine } from '@/components/lib/castKinds';
 import type { WaitItem } from '@/components/flow/waitList';
 import { fmtDate, repoPath } from '@/components/lib/format';
 import { propBrief } from '@/components/lib/derive';
@@ -205,7 +205,7 @@ export function PersonView({ s, m, base, toRepo, onChip, onPrefill, rounds }: {
                   : <span className="box-border size-16 flex-none rounded-[6px] border border-dashed border-edge-strong max-[760px]:size-11" />}
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="inline-flex items-center gap-1.5 text-[13px] font-medium"><CastGlyph m={voice.mark} />Voice</span>
-                  <span className="line-clamp-2 text-[12px] leading-snug text-sub">{voice.mark === 'done' ? [c?.voice?.pick ? `Picked${c.voice.pick.date ? ` ${fmtDate(c.voice.pick.date)}` : ''}` : c?.reused ? 'Brought from the library' : 'Picked', v?.note].filter(Boolean).join(' · ') : voice.mark === 'now' ? 'Waiting for your pick' : 'After the face'}</span>
+                  <span className="line-clamp-2 text-[12px] leading-snug text-sub">{voice.mark === 'done' ? voiceDoneLine(c, v?.note) : voice.mark === 'now' ? 'Waiting for your pick' : 'After the face'}</span>
                 </span>
               </div>
             )}

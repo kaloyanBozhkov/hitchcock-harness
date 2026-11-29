@@ -3,8 +3,8 @@
 // board, the way a step's tab is; it replaces the Characters page. Three groups (Speaking characters, Non-speaking
 // characters, Objects), one row per person or object: its face or picture, its name and where it is used, five small
 // tiles (face, clothing, sheet, voice, element) carrying the board's marks, and where it stands. A character's looks sit
-// under that one person, in film order. A finished row folds to one line, a finished group to one line of faces; a row
-// with work left stays open. What waits for the user is amber, and "Pick on its card" opens the one card on the
+// under that one person, in film order. A finished row folds to one line, a finished group to one line of faces (its header opens
+// and folds it again, sliding); a row with work left stays open. What waits for the user is amber, and "Pick on its card" opens the one card on the
 // person's page (the same card as in "Waiting for you"; the options are never tapped on a row). Rows slide open and
 // shut. On the phone the rows are one line each, the open one with its tiles and looks under it.
 import Link from 'next/link';
@@ -147,33 +147,41 @@ function GroupView({ s, g, toRepo, base, onChip, focus }: { s: FilmState; g: Cas
   }, [focus]);
   if (!g.members.length) return null;
   const waitM = g.members.find((m) => m.state === 'now');
-  const head = `${g.done} of ${g.of} done${g.members.some((m) => m.notUsed) ? ` · ${g.members.filter((m) => m.notUsed).length} not used` : ''}`;
+  const unused = g.members.filter((m) => m.notUsed).length;
+  const head = `${g.done} of ${g.of} done${unused ? ` · ${unused} not used` : ''}`;
+  const glyph = waitM ? 'now' : allDone ? 'done' : g.members.some((m) => m.state === 'run') ? 'run' : 'todo';
+  // One header that opens and folds the group, both ways. Folded, it is one line of faces, the group's name and its
+  // count; open, the name as a heading over the rows. The name is never squeezed (the phone, 390 px): the faces give way
+  // first (3 at most there, cut by the space left), and the count is short there ("8/8") as the stages say it.
   return (
-    <section ref={box} data-cast-group={g.kind} aria-label={g.title} className="flex min-w-0 scroll-mt-4 flex-col gap-2.5">
-      {open ? (
-        <div className="flex flex-col gap-1 px-0.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 className="m-0 text-[15px] font-semibold tracking-[-0.01em]">{g.title}</h2>
-            <span className={cn('inline-flex items-center gap-1.5 text-[12.5px] max-[760px]:ml-auto', waitM ? 'text-warn' : 'text-sub')}>
-              <CastGlyph m={waitM ? 'now' : allDone ? 'done' : g.members.some((m) => m.state === 'run') ? 'run' : 'todo'} />
-              {head}{waitM ? <span className="max-[760px]:hidden"> · {waitM.name} waits for you</span> : null}
+    <section ref={box} data-cast-group={g.kind} aria-label={g.title} className="flex min-w-0 scroll-mt-4 flex-col">
+      <h2 className="m-0 text-[length:inherit] font-[inherit]">
+        <button type="button" onClick={() => setOpen((x) => !x)} aria-expanded={open} data-group-toggle data-group-folded={open ? undefined : ''}
+          aria-label={`${open ? 'Fold' : 'Open'} ${g.title}, ${head}`}
+          className={cn('flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-[10px] border text-left transition-[background-color,border-color,padding,min-height] duration-200 ease-out',
+            open ? 'min-h-8 border-transparent bg-transparent px-0.5 hover:bg-raised/40' : 'min-h-12 border-edge bg-panel px-3.5 hover:bg-raised')}>
+          <span aria-hidden className={cn('grid min-w-0 transition-[grid-template-columns,opacity,margin] duration-200 ease-out', open ? '-mr-3 grid-cols-[0fr] opacity-0' : 'grid-cols-[1fr] opacity-100')}>
+            <span data-group-faces className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+              {g.members.slice(0, 6).map((m, i) => <span key={m.id} className={cn('flex flex-none', i >= 3 && 'max-[760px]:hidden')}><Avatar m={m} toRepo={toRepo} size={22} /></span>)}
             </span>
-          </div>
-          {NOTE[g.kind] && <span className="text-[12.5px] text-sub max-[760px]:hidden">{NOTE[g.kind]}</span>}
-        </div>
-      ) : null}
-      {open ? (
-        <div className="flex flex-col overflow-hidden rounded-[10px] border border-edge bg-panel duration-200 animate-in fade-in-0">
-          {g.members.map((m, i) => <MemberRow key={m.id} s={s} m={m} toRepo={toRepo} base={base} onChip={onChip} first={i === 0} />)}
-        </div>
-      ) : (
-        <button type="button" onClick={() => setOpen(true)} aria-expanded={false} data-group-folded
-          className="flex h-12 min-w-0 cursor-pointer items-center gap-3 rounded-[10px] border border-edge bg-panel px-3.5 text-left transition-colors duration-200 hover:bg-raised">
-          <span className="flex flex-none items-center gap-1.5">{g.members.slice(0, 6).map((m) => <Avatar key={m.id} m={m} toRepo={toRepo} size={22} />)}</span>
-          <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink">{g.title}</span>
-          <span className="inline-flex flex-none items-center gap-1.5 text-[12.5px] text-sub"><CastGlyph m="done" />{head}</span>
+          </span>
+          <span data-group-title className={cn('flex-none whitespace-nowrap tracking-[-0.01em] text-ink transition-[font-size] duration-200', open ? 'text-[15px] font-semibold' : 'text-[13.5px] font-medium')}>{g.title}</span>
+          <span className={cn('ml-auto inline-flex min-w-0 items-center gap-1.5 text-[12.5px]', waitM ? 'text-warn' : 'text-sub')}>
+            <CastGlyph m={glyph} />
+            <span className="truncate max-[760px]:hidden">{head}{open && waitM ? ` · ${waitM.name} waits for you` : ''}</span>
+            <span className="whitespace-nowrap min-[761px]:hidden">{g.done}/{g.of}</span>
+          </span>
+          <IconChevronDown size={13} className={cn('flex-none text-sub transition-transform duration-200', open && 'rotate-180')} />
         </button>
-      )}
+      </h2>
+      <Reveal open={open}>
+        <div className="flex flex-col gap-2.5 pt-1">
+          {NOTE[g.kind] && <span className="px-0.5 text-[12.5px] text-sub max-[760px]:hidden">{NOTE[g.kind]}</span>}
+          <div className="flex flex-col overflow-hidden rounded-[10px] border border-edge bg-panel">
+            {g.members.map((m, i) => <MemberRow key={m.id} s={s} m={m} toRepo={toRepo} base={base} onChip={onChip} first={i === 0} />)}
+          </div>
+        </div>
+      </Reveal>
     </section>
   );
 }

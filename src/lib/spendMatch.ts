@@ -13,3 +13,12 @@ export function characterRowTest(id: string, name: string, labelled: boolean): (
   const word = new RegExp(`\\b(${esc(id)}|${esc(name.replace(/^the /i, '').replace(/[^\w ]/g, ''))})\\b`, 'i');
   return (label, what) => word.test(`${label ?? ''} ${what}`);
 }
+
+/** The rows of a person made of several records (a group in looks: "Guests" is C06a-C06a and C06b-C06b, its rows
+ *  labelled "C06a r1-wardrobe" and "C06b r1-wardrobe"): a row is theirs when it is any one ID's, each row once
+ *  (else the group's page read 0 cr, totalling only its first look's record). */
+export function memberRows<L extends { details?: { label?: string }; what: string }>(lines: L[], ids: string[], name: string): L[] {
+  const labelled = lines.some((l) => !!l.details?.label);
+  const tests = [...new Set(ids)].map((id) => characterRowTest(id, name, labelled));
+  return lines.filter((l) => tests.some((t) => t(l.details?.label, l.what)));
+}

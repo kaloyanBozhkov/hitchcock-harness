@@ -61,8 +61,9 @@ function parseAmount(costText: string, serviceText: string, count?: number): { c
   const each = /\beach\b/i.test(t);
   const mult = each && count && count > 1 ? count : 1;
   const cost: Cost = {};
-  // Higgsfield credits: the number right before "cr" (the result of "12 × 0.12 = 1.4 cr")
-  const cr = [...t.matchAll(/(\d+(?:\.\d+)?)\s*cr\b/gi)];
+  // Higgsfield credits: the number right before "cr", "credit" or "credits" (the result of "12 × 0.12 = 1.4 cr"; "2
+  // credits" was once read as unpriced)
+  const cr = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(?:cr|credits?)\b/gi)];
   if (cr.length) cost.credits = round(Number(cr[cr.length - 1][1]) * mult);
   const usd = /\$\s*(\d+(?:\.\d+)?)/.exec(t);
   if (usd) {

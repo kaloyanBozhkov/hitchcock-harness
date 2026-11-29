@@ -70,7 +70,7 @@ export function harnessConfig(): HarnessConfig {
     library: env.HARNESS_LIBRARY || path.join(/*turbopackIgnore: true*/ assets, 'library'),
     port: harnessPort(),
     // HARNESS_DIR as in claude/config.ts, so a side server (the built app's smoke check) writes nothing into harness/
-    harnessDir: process.env.HARNESS_DIR || path.join(process.cwd(), 'harness'),
+    harnessDir: process.env.HARNESS_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), 'harness'),
     driveRoot: assets,
     auto480p: env.HARNESS_AUTO_480P === '1',
   };
