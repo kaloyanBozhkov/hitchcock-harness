@@ -20,7 +20,7 @@ import { almaFetch } from '@/components/data/almaOutbox';
 
 export function ChoicesTray({ film }: { film: string }) {
   const all = useChoices(film);
-  const { raw: state, refresh } = useFilm();
+  const { raw: state, refresh, stale } = useFilm();
   const sentNow = useSent(film);
   const saving = sentNow.filter((x) => x.alma);
   const [p, setP] = useState<{ k: 'idle' | 'busy' } | { k: 'error'; text: string } | { k: 'sent'; n: number }>({ k: 'idle' });
@@ -62,6 +62,7 @@ export function ChoicesTray({ film }: { film: string }) {
     );
   }
   const send = async () => {
+    if (stale) return;
     setP({ k: 'busy' });
     // out of "Waiting for you" at once: kept aside until the state shows each answered (data/film.tsx)
     const openSounds = (card: string) => state?.feed?.asks.find((c) => c.key === card)?.sounds?.filter((x) => !x.answer).map((x) => x.name);
@@ -91,7 +92,9 @@ export function ChoicesTray({ film }: { film: string }) {
         <span className="lbl flex-none">{list.length === 1 ? '1 choice' : `${list.length} choices`} · not sent yet</span>
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <Btn ghost disabled={p.k === 'busy'} onClick={() => { unchoose(film, all.map((c) => c.id)); setP({ k: 'idle' }); }}>Clear</Btn>
-          <Btn primary disabled={p.k === 'busy'} onClick={() => void send()}>{p.k === 'busy' ? 'Sending…' : 'Done picking · send to Alma'}</Btn>
+          {/* the choices are checked against the film's state before they go (answered elsewhere, dropped): on a copy kept
+              from an earlier visit the press waits for the fresh state */}
+          <Btn primary disabled={p.k === 'busy' || stale} title={stale ? 'Updating the film first' : undefined} onClick={() => void send()}>{p.k === 'busy' ? 'Sending…' : stale ? 'Updating…' : 'Done picking · send to Alma'}</Btn>
         </span>
       </div>
       <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">

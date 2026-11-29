@@ -11,6 +11,8 @@
 // sending, then replaced by the thread's own copy under the same key, or kept as "Not sent" with a retry.
 // A `hide` event takes a turn out of the chat (a turn Alma started on her own schedule that changed nothing):
 // its rows on screen fade out first (`leaving`), then go; its ids never come back from a later read or the stream.
+// The thread of a film visited lately is kept in this browser's memory (keptStates.ts): going back shows it at once,
+// `stale` until the fresh read has come back; that read replaces what was kept.
 import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { HIDEABLE_KINDS, type AlmaModel, type HarnessContext, type SpendLine, type TaskCard, type ThreadEvent, type ThreadInfo } from '@/server/types';
 import { latestTasks } from '@/components/lib/derive';
@@ -18,11 +20,14 @@ import { cardCost, lineKey } from '@/components/shell/TaskCardCost';
 import { useFilm } from './film';
 import { almaFetch, arrived, onPosted, outbound, subscribeOutbox } from './almaOutbox';
 import { pendingKey, settle, userIds, type PendingSend } from './pendingSends';
+import { keepThread, keptThread } from './keptStates';
 
 interface ThreadValue {
   events: ThreadEvent[];
-  /** False until the first read of the thread has come back, so a count is not shown as 0 meanwhile. */
+  /** False until the first read of the thread has come back (or a kept copy of it is shown), so a count is not shown as 0 meanwhile. */
   loaded: boolean;
+  /** The events shown are the copy kept from an earlier visit; the fresh read has not come back yet. */
+  stale?: boolean;
   tasks: TaskCard[];
   error?: string;
   sending: boolean;
@@ -117,10 +122,15 @@ function withCosts(events: ThreadEvent[], lines: SpendLine[] | undefined, baseli
 }
 
 export function ThreadProvider({ film, children }: { film: string; children: React.ReactNode }) {
-  const [events, setEvents] = useState<ThreadEvent[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [model, setModelState] = useState<ThreadValue['model']>({ choice: '' });
-  const [reserve, setReserve] = useState<ThreadValue['reserve']>();
+  // the kept copy of this thread (keptStates.ts), shown until the fresh read replaces it
+  const [kept0] = useState(() => keptThread(film));
+  const fromKept = useRef<ReadonlySet<ThreadEvent>>(new Set(kept0?.events ?? []));
+  const [events, setEvents] = useState<ThreadEvent[]>(() => kept0?.events ?? []);
+  const [loaded, setLoaded] = useState(!!kept0);
+  const [freshRead, setFresh] = useState(false);
+  const [model, setModelState] = useState<ThreadValue['model']>(() => kept0?.model ?? { choice: '' });
+  const [reserve, setReserve] = useState<ThreadValue['reserve']>(() => kept0?.reserve);
+  useEffect(() => { if (loaded) keepThread(film, { events, model, reserve }); }, [film, loaded, events, model, reserve]);
   const [error, setError] = useState<string>();
   const [queue, setQueue] = useState<PendingSend[]>([]);
   // event id → the key of the pending bubble it replaced, kept after the pending one is gone
@@ -178,13 +188,17 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
         if (!live) return;
         if (r.ok) {
           const list = take((await r.json()) as ThreadEvent[]);
-          // a message sent moments ago and not answered yet (the Idea page's first message) opens her turn below
-          setEvents((l) => mergeAll(list, l));
+          // a message sent moments ago and not answered yet (the Idea page's first message) opens her turn below; of
+          // the kept copy only what this read also has stays (the rest came from the stream since, or is gone)
+          const was = fromKept.current;
+          fromKept.current = new Set();
+          setEvents((l) => mergeAll(list, was.size ? l.filter((e) => !was.has(e)) : l));
           setLoaded(true);
+          setFresh(true);
         }
-        else setError(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `thread: ${r.status}`);
+        else { setError(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `thread: ${r.status}`); setFresh(true); }
       })
-      .catch(() => live && setError('The harness server is not answering'));
+.catch(() => { if (live) { setError('The harness server is not answering'); setFresh(true); } });
     const es = new EventSource(`/api/films/${film}/thread/stream`);
     const heard = () => { lastHeard.current = Date.now(); };
     es.onopen = heard;
@@ -243,7 +257,8 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
   // Every message to her that arrives opens her turn (or queues behind it); the turn is over when as many new
   // results (or an error) have arrived as messages did.
   useEffect(() => {
-    if (!loaded) return;
+    // not on a kept copy: a message there may have been answered since; the fresh read says
+    if (!loaded || !freshRead) return;
     const found = arrived(events, seenUsers.current, Date.now(), WORKING_WINDOW_MS);
     if (found.length) {
       if (!pending.current) endsAtSend.current = new Set(events.filter(ends).map((e) => e.id));
@@ -259,7 +274,7 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
       fastUntil.current = 0;
       setWorkingSince(undefined);
     }
-  }, [events, loaded]);
+  }, [events, loaded, freshRead]);
 
   // the thread's copy of a pending message is matched in the same render it arrives in: never drawn twice
   const settled = useMemo(() => settle(queue, events, new Set(kept.keys())), [queue, events, kept]);
@@ -384,8 +399,9 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
       return { ok: false, error: 'The harness server is not answering' };
     }
   }, []);
-  const value = useMemo(() => ({ events: costed, loaded, tasks, error, sending, toAlma, workingSince, send, stop, model, setModel, reserve, turnOnReserve, leaving }),
-    [costed, loaded, tasks, error, sending, toAlma, workingSince, send, stop, model, setModel, reserve, turnOnReserve, leaving]);
+  const stale = loaded && !freshRead;
+  const value = useMemo(() => ({ events: costed, loaded, stale, tasks, error, sending, toAlma, workingSince, send, stop, model, setModel, reserve, turnOnReserve, leaving }),
+    [costed, loaded, stale, tasks, error, sending, toAlma, workingSince, send, stop, model, setModel, reserve, turnOnReserve, leaving]);
   return <Ctx.Provider value={value}><PendingCtx.Provider value={pendingValue}>{children}</PendingCtx.Provider></Ctx.Provider>;
 }
 

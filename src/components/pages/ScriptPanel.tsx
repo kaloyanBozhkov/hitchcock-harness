@@ -15,6 +15,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { FilmState, TaskCard } from '@/server/types';
 import { useUI } from '@/components/data/ui';
+import { useFilm } from '@/components/data/film';
 import { clothingDone, faceDone, faceState, lastRound, locationState, roundProgress, scriptScenes, taskFor, type ScriptScene } from '@/components/lib/derive';
 import { fmtClock, fmtDate } from '@/components/lib/format';
 import { FILM_TARGET, openOf, qcEntry } from '@/components/lib/qc';
@@ -114,6 +115,8 @@ const label = (sc: string, r: Row, rows: Row[]) => (r.kind === 'line' ? `${sc} l
 
 export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { state: FilmState; film: string; tasks: TaskCard[]; base: string; onEdits: (n: number) => void; /** The version to open at (a card's link). */ version?: string }) {
   const ui = useUI();
+  // shown from the copy kept of the film (keptStates.ts): the lock names a version, so it waits for the fresh state
+  const stale = !!useFilm().stale;
   const md = state.script?.markdown ?? '';
   // oldest first, as on the board (the reader lists them newest first)
   const versions = useMemo(() => [...(state.script?.versions ?? [])].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || order(a.version) - order(b.version)), [state.script?.versions]);
@@ -134,7 +137,7 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
   // "Lock vN" goes to Alma at once (ASKS 65): the press is the user's yes; the page then waits for the lock to show in script.md
   const [lockAsk, setLockAsk] = useState<{ version: string; sent?: boolean; error?: string }>();
   const lock = async () => {
-    if (!current) return;
+    if (!current || stale) return;
     setLockAsk({ version: current });
     try {
       const r = await almaFetch(film, `/api/films/${film}/script`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lock: current }) });
@@ -385,7 +388,7 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
                   </span>
                 </div>
                 <span className="flex flex-col items-end gap-1 max-[520px]:w-full max-[520px]:items-start">
-                  <Btn primary className="max-[760px]:h-11" disabled={unsaved || lockAsk?.version === current} title={unsaved ? 'Save or discard your edits first' : `Tells Alma to lock ${current}, at once`} data-lock
+                  <Btn primary className="max-[760px]:h-11" disabled={unsaved || stale || lockAsk?.version === current} title={unsaved ? 'Save or discard your edits first' : stale ? 'Updating the film first' : `Tells Alma to lock ${current}, at once`} data-lock
                     onClick={() => void lock()}>{lockAsk?.version === current && <Dot state="running" />}{lockAsk?.version === current && lockAsk.sent ? `Lock ${current} sent` : `Lock ${current}`}</Btn>
                   <Reveal open={unsaved}><span className="block pt-0.5 text-[11.5px] text-sub">Save or discard your edits first</span></Reveal>
                   <Reveal open={lockAsk?.version === current && !!lockAsk.sent}><span className="block pt-0.5 text-[11.5px] text-sub" data-lock-sent>Sent to Alma. She locks it and says so in the thread.</span></Reveal>

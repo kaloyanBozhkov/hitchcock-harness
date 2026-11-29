@@ -223,7 +223,7 @@ export function EditPage() {
   }, [rawTakes, rawWaiting, rawLoaded, shotScenes, shotList, savedCut]);
   useEffect(() => { keepPlaced.current = shots.placed; }, [shots.placed]);
   // a scene's layouts: read again when the takes change; the layout whose takes the Takes view shows
-  const layouts = useLayouts(film, useMemo(() => shots.takes.map((t) => `${t.src}:${t.state}`).join('|'), [shots.takes]));
+  const layouts = useLayouts(film, useMemo(() => (rawLoaded ? `takes|${shots.takes.map((t) => `${t.src}:${t.state}`).join('|')}` : ''), [rawLoaded, shots.takes]));
   const [viewLay, setViewLay] = useState<{ scene: string; key: number }>();
   // the shots of other takes selected in the Takes view (ASKS 52): one a shot column of a scene, in any scenes. While
   // there is any, the film is shown and played with all of them in place (as one shot tried in place used to be);
@@ -458,7 +458,15 @@ export function EditPage() {
   // again when the server's is ahead of the page's (useCut followServer; nothing is drawn when nothing changed)
   const followCut = cut.followServer;
   const updatedAt = state?.updatedAt;
-  useEffect(() => { if (updatedAt) void followCut(); }, [updatedAt, followCut]);
+  // not for the state the page opened with: useCut's own first read covers that one (it was read twice more on opening)
+  const openedOn = useRef(updatedAt);
+  useEffect(() => {
+    if (!updatedAt) return;
+    if (openedOn.current === undefined) openedOn.current = updatedAt;
+    if (updatedAt === openedOn.current) return;
+    openedOn.current = '';
+    void followCut();
+  }, [updatedAt, followCut]);
   const leftTl = tl && tl.version === currentVersion ? tl : cut.current;
   const versionList = useMemo(() => cut.versions.map((v) => v.version), [cut.versions]);
   const masterState = cut.renders.master?.state;

@@ -199,7 +199,7 @@ function AskPanel({ film, card, toRepo, from, onAnswered }: { film: string; card
   const mediaOf = (o: FeedOption): FeedMedia | undefined => optionMediaOf(card, o);
   const withFile = ask.options.map((o) => ({ o, m: mediaOf(o) }));
   const tiles = withFile.filter((x) => x.m && visual(x.m));
-  const { state } = useFilm();
+  const { state, stale } = useFilm();
   const inCut = sceneInCut(state, card.ids.find((x) => /^S\d+$/.test(x)));
   const rows = withFile.filter((x) => !x.m || !visual(x.m));
   // a pick among sounds: each heard on the card, and in the film where the card places them
@@ -284,8 +284,9 @@ function AskPanel({ film, card, toRepo, from, onAnswered }: { film: string; card
           <Btn disabled>Sending…</Btn>
         ) : ask.yesLabel ? (
           <>
-            <Btn primary data-card-yes onClick={() => void send()}>{ask.yesLabel}</Btn>
-            {ask.noLabel && <Btn data-card-no onClick={() => void send(true)}>{ask.noLabel}</Btn>}
+            {/* a card shown from the copy kept of the film may have been answered since: its answer waits for the fresh state */}
+            <Btn primary data-card-yes disabled={stale} title={stale ? 'Updating the film first' : undefined} onClick={() => void send()}>{ask.yesLabel}</Btn>
+            {ask.noLabel && <Btn data-card-no disabled={stale} title={stale ? 'Updating the film first' : undefined} onClick={() => void send(true)}>{ask.noLabel}</Btn>}
           </>
         ) : ask.kind === 'pick' ? (
           <>

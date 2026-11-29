@@ -5,7 +5,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigat
 import Link from 'next/link';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FilmsProvider } from '@/components/data/films';
-import { FilmProvider } from '@/components/data/film';
+import { FilmProvider, useFilm } from '@/components/data/film';
 import { ThreadProvider, useThread } from '@/components/data/thread';
 import { UIProvider } from '@/components/data/ui';
 import { Sidebar } from './Sidebar';
@@ -67,6 +67,23 @@ function ThreadRail({ onOpen }: { onOpen: () => void }) {
         {workingSince ? <span className="absolute -right-0.5 -top-0.5"><Dot state="running" /></span> : null}
       </button>
     </>
+  );
+}
+
+/** A film opened again shows the copy this browser kept of it at once (keptStates.ts) and reads it afresh behind it:
+ *  meanwhile a quiet "Updating" mark at the top right of the page, which fades in and out. It takes no room. */
+function UpdatingMark() {
+  const film = useFilm().stale;
+  const thread = useThread().stale;
+  const p = usePresence(!!(film || thread));
+  if (!p.mounted) return null;
+  return (
+    <div className="pointer-events-none sticky top-0 z-30 h-0">
+      <span role="status" data-updating onTransitionEnd={(e) => { if (e.target === e.currentTarget) p.done(); }}
+        className={cn('absolute right-3 top-2.5 inline-flex items-center gap-1.5 rounded-full border border-line bg-bg/85 px-2 py-0.5 text-[11px] text-mute backdrop-blur transition-opacity duration-300 ease-out motion-reduce:transition-none', p.shown ? 'opacity-100' : 'opacity-0')}>
+        <span aria-hidden="true" className="dot-run size-1.5 rounded-full bg-sub" />Updating
+      </span>
+    </div>
   );
 }
 
@@ -206,7 +223,7 @@ function Frame({ film, thread, children }: { film?: string; thread?: React.React
             window the root shrank to the window's height and its content spilled out below it. The choices bar comes
             after the root and a sticky box can only rise from its own place, never sink, so once scrolled it stayed
             where the root ended: mid-page (only on a page taller than the window). */}
-        <main ref={mainRef} className={cn('scroll flex h-dvh min-w-0 flex-1 flex-col overflow-y-auto [&>*]:shrink-0', (film || thread) && 'max-[760px]:pb-[var(--hh-phone-bar,150px)] max-[760px]:transition-[padding] max-[760px]:duration-200')}>{children}{film && <ChoicesTray film={film} />}</main>
+        <main ref={mainRef} className={cn('scroll flex h-dvh min-w-0 flex-1 flex-col overflow-y-auto [&>*]:shrink-0', (film || thread) && 'max-[760px]:pb-[var(--hh-phone-bar,150px)] max-[760px]:transition-[padding] max-[760px]:duration-200')}>{film && <UpdatingMark />}{children}{film && <ChoicesTray film={film} />}</main>
         {film ? (
           // Alma's column folds to a rail and back like the films list: the width slides, the column fades out as
           // the rail fades in. On a phone the column is a sheet of its own, so the frame steps aside (contents).

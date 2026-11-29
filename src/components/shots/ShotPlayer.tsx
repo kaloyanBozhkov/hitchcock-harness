@@ -4,7 +4,7 @@
 // shot and that shot opens. On the whole take it plays through. The full-screen
 // button or a double-click opens it in the app's viewer, still only the shot, looping (the whole take when none is open).
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { mediaUrl } from '@/components/media/Media';
+import { mediaUrl, useReleasingRef } from '@/components/media/Media';
 import { zoomItems } from '@/components/media/Lightbox';
 import { cn } from '@/lib/utils';
 import { aspectStyle } from '@/lib/frame';
@@ -22,6 +22,8 @@ export const ShotPlayer = forwardRef<PlayerHandle, {
   aspect?: string;
 }>(function ShotPlayer({ path, shots, sel, total: given, phone, onTell, onShot, badge, standing, aspect }, ref) {
   const vid = useRef<HTMLVideoElement>(null);
+  // the clip's download stops when it is left (another take, another page)
+  const vidRef = useReleasingRef(vid);
   const stopAt = useRef<number | null>(null);
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -89,7 +91,7 @@ export const ShotPlayer = forwardRef<PlayerHandle, {
       <div {...pickProps(() => onTell(t))} onClick={(e) => { if (!e.altKey) toggle(); }} onDoubleClick={(e) => { if (!e.altKey) full(); }} role="button" tabIndex={-1} aria-label={playing ? 'Pause' : 'Play'}
         style={aspectStyle(aspect)} className={cn('relative aspect-[9/16] w-full flex-none cursor-pointer overflow-hidden rounded-[10px] border border-edge bg-black', phone && 'max-h-[72vh] rounded-[12px]', PICK)}>
         {path ? (
-          <video ref={vid} key={path} src={mediaUrl(path)} playsInline preload="auto" className="size-full object-contain"
+          <video ref={vidRef} key={path} src={mediaUrl(path)} playsInline preload="metadata" className="size-full object-contain"
             onTimeUpdate={tick} onSeeked={tick} onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d)) setDur(d); ready(); }}
             onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
         ) : (

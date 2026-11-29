@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FilmState } from '@/server/types';
 import { useUI } from '@/components/data/ui';
+import { useFilm } from '@/components/data/film';
 import { fmtDate } from '@/components/lib/format';
 import { Btn, Card, Dot } from '@/components/shell/atoms';
 import { Reveal } from '@/components/shell/Reveal';
@@ -182,6 +183,8 @@ export function StoryEditor({ state, film, locked, hasScript, version }: { state
   const [viewing, setViewing] = useState<string | undefined>(() => (version && version !== story?.current && story?.versions.some((x) => x.version === version) ? version : undefined));
   const [earlier, setEarlier] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<'save' | 'settle'>();
+  // shown from the copy kept of the film (keptStates.ts): the settle names a version, so it waits for the fresh state
+  const stale = !!useFilm().stale;
   const [error, setError] = useState<{ text: string; conflict?: boolean; settle?: boolean }>();
   const [saved, setSaved] = useState<string>();               // the version this visit just saved
   const [focused, setFocused] = useState(false);
@@ -343,7 +346,7 @@ export function StoryEditor({ state, film, locked, hasScript, version }: { state
     setError({ text: r.error ?? `Not saved (${r.status})`, conflict: r.status === 409 });
   };
   const settle = async () => {
-    if (!current || dirty) return;
+    if (!current || dirty || stale) return;
     setBusy('settle');
     const r = await post({ settle: current });
     setBusy(undefined);
@@ -500,7 +503,7 @@ export function StoryEditor({ state, film, locked, hasScript, version }: { state
         <span className="ml-auto flex flex-wrap items-center gap-2">
           {!record && !shownV && story && !dirty && (settled
             ? <span className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-3"><Dot state="done" />Settled at {current}{settledHow(story.settled)}{hasScript ? ' · the script is written from it' : ' · Alma writes the script from it'}</span>
-            : <Btn primary onClick={() => void settle()} disabled={!!busy} title={`Tells Alma to write the script from ${current}`} data-settle>
+            : <Btn primary onClick={() => void settle()} disabled={!!busy || stale} title={`Tells Alma to write the script from ${current}`} data-settle>
                 {busy === 'settle' && <Dot state="running" />}Settle {current} and write the script
               </Btn>)}
         </span>

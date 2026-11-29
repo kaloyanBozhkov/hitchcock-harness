@@ -7,9 +7,14 @@
 // (FileViewer) only on the phone, which decodes one file far better than many takes with a live mix.
 // The page owns the playhead (in frames) and the rate (J/K/L: −4…4, 0 = paused); the viewer follows them
 // and reports where playback has got to.
+// The picture at the playhead and the sounds parked there read ahead (preload "auto"), so play starts at once; paused,
+// the element holding the next stretch asks only for its head and the frame it is parked at ("metadata") and reads
+// ahead once play starts. A full-size piece (the 1080p view's upscaled base is one file of hundreds of MB) is read
+// ahead only while playing, even on screen. Every player's download stops when the page is left (else the
+// whole 1080p cut was downloaded by a page left idle, and went on downloading after it was left).
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Timeline, TimelineClip } from '@/server/types';
-import { mediaUrl } from '@/components/media/Media';
+import { mediaUrl, releaseMedia } from '@/components/media/Media';
 import { endF, pictureSegments, speedOf, startF } from './model';
 import { dissolveJoins, placeClip, picturePieces, videoLayout, type FullBase, type FullInfo, type Piece, type Placed } from './fullsize';
 import { levelAt } from './controls';
@@ -201,6 +206,7 @@ function FileViewer({ tl, frame, rate, total, file, onFrame, onEnd, className }:
   // drive the playhead: a file that landed while the cut was playing used to report its own start, frame 0,
   // and the film jumped back to the beginning (the user, 13 Nov).
   const ready = useRef(false);
+  useEffect(() => { const v = ref.current; return () => releaseMedia(v); }, []);
 
   // forward: the video plays and drives the playhead; reverse: the playhead walks back and the video seeks
   useEffect(() => {
@@ -239,7 +245,7 @@ function FileViewer({ tl, frame, rate, total, file, onFrame, onEnd, className }:
   }, [frame, rate, fps]);
 
   return (
-    <video ref={ref} src={mediaUrl(file)} playsInline preload="auto" data-file={file} className={className} onEnded={() => onEnd()}
+    <video ref={ref} src={mediaUrl(file)} playsInline preload="metadata" data-file={file} className={className} onEnded={() => onEnd()}
       onLoadedMetadata={(e) => {
         const v = e.currentTarget;
         v.currentTime = cb.current.frame / fps;
@@ -295,6 +301,11 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
       watch();
     }
     return () => { for (const [el, id] of ids) el.cancelVideoFrameCallback(id); };
+  }, []);
+  // the page left: both players stop their downloads (an element off the page loads on until it is collected)
+  useEffect(() => {
+    const [ea, eb] = [a.current, b.current];
+    return () => { releaseMedia(ea); releaseMedia(eb); };
   }, []);
   const els = () => [a.current, b.current] as const;
   const srcOf = (p: Piece) => mediaUrl(p.src);
@@ -382,7 +393,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
       fr.pause(); back.pause();
       // a gap in the cut is black, as rendered; the stretch after it is loaded meanwhile, so it starts with its picture
       const after = segs.find((x) => x.from > f);
-      if (after && back.dataset.src !== srcOf(after) && fr.dataset.src !== srcOf(after) && settled(back, playing)) { back.src = srcOf(after); back.dataset.src = srcOf(after); back.preload = 'auto'; }
+      if (after && back.dataset.src !== srcOf(after) && fr.dataset.src !== srcOf(after) && settled(back, playing)) { back.preload = playing ? 'auto' : 'metadata'; back.src = srcOf(after); back.dataset.src = srcOf(after); }
       const pk = after ? [fr, back].find((x) => x.dataset.src === srcOf(after)) : undefined;
       const a0 = after ? Math.max(0, timeIn(after, after.from)) : 0;
       if (pk && pk.readyState >= 1 && Math.abs(pk.currentTime - a0) > 0.02 && settled(pk, playing)) { try { pk.currentTime = a0; } catch { /* loading */ } }
@@ -395,10 +406,13 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     const t0 = Math.max(0, timeIn(seg, f));
     const parked = back.dataset.src === want && Math.abs(back.currentTime - t0) < 0.3;
     if (fr.dataset.src !== want || (parked && Math.abs(fr.currentTime - t0) > 0.3)) {
-      if (back.dataset.src !== want) { back.src = want; back.dataset.src = want; back.preload = 'auto'; }
+      if (back.dataset.src !== want) { back.preload = playing ? 'auto' : 'metadata'; back.src = want; back.dataset.src = want; }
       front.current = (1 - front.current) as 0 | 1;
       [fr, back] = [back, fr];
     }
+    // the picture at the playhead reads ahead: play starts from it (a full-size file only while playing)
+    const pre = playing || seg.kind === 'small' ? 'auto' : 'metadata';
+    if (fr.preload !== pre) fr.preload = pre;
     // the picture as the render makes it (13 Nov): mirrored when its clip says so, dimmed to black over its own fades
     // (over the black behind it: on an upper track the render fades to the picture under it, this player to black).
     // A full-size base file has the mirror and the fades in it already (seg.drawn false), except a fade to black the
@@ -415,7 +429,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     const other = d ? (c === d.out ? segs.find((x) => x.clip === d.inn && x.from === d.at) : segs.find((x) => x.clip === d.out && x.to === d.at)) : undefined;
     if (d && other && other.drawn) {
       const osrc = srcOf(other);
-      if (back.dataset.src !== osrc) { back.src = osrc; back.dataset.src = osrc; back.preload = 'auto'; }
+      if (back.dataset.src !== osrc) { back.preload = playing ? 'auto' : 'metadata'; back.src = osrc; back.dataset.src = osrc; }
       drive(back, other, f, playing);
       if (!hasFrame(fr) || !hasFrame(back)) return { at: i, frame: false, pic: false, picLag: 0, snd: sound.ready, sndLag: sound.lag, ahead: 0 };
       look(fr, seg);
@@ -448,7 +462,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     const next = nextApart(i);
     if (next && settled(back, playing)) {
       const nsrc = srcOf(next);
-      if (back.dataset.src !== nsrc) { back.src = nsrc; back.dataset.src = nsrc; back.preload = 'auto'; }
+      if (back.dataset.src !== nsrc) { back.preload = playing ? 'auto' : 'metadata'; back.src = nsrc; back.dataset.src = nsrc; }
       const n0 = Math.max(0, timeIn(next, next.from));
       if (back.readyState >= 1 && Math.abs(back.currentTime - n0) > 0.02) { try { back.currentTime = n0; } catch { /* loading */ } }
     }
@@ -478,7 +492,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
   useEffect(() => {
     if (rate === 0) return;
     const [ea, eb] = els();
-    for (const e of [ea, eb]) if (e) e.playbackRate = Math.abs(rate);
+    for (const e of [ea, eb]) if (e) { e.playbackRate = Math.abs(rate); e.preload = 'auto'; }
     let raf = 0;
     let last = performance.now();
     // the clock's exact place, kept when it starts again on the same frame (a new cut object while playing used to drop
@@ -557,8 +571,8 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
   const ev = { onLoadedMetadata: again, onLoadedData: again, onSeeked: again, onCanPlay: again, onError };
   return (
     <span className={className} style={{ position: 'absolute', inset: 0 }}>
-      <video ref={a} playsInline muted preload="auto" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: first ? 1 : 0 }} {...ev} />
-      <video ref={b} playsInline muted preload="auto" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: 0 }} {...ev} />
+      <video ref={a} playsInline muted preload="metadata" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: first ? 1 : 0 }} {...ev} />
+      <video ref={b} playsInline muted preload="metadata" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: 0 }} {...ev} />
       {pieces && (
         <span data-source={here?.kind} className={`pointer-events-none absolute bottom-2 left-2 whitespace-nowrap rounded-[4px] bg-black/60 px-1.5 py-px font-mono text-[10px] transition-colors duration-200 ${here?.kind === 'small' ? 'text-warn' : 'text-sub'}`}>
           {here ? (here.kind === 'small' ? '480p · not upscaled' : `1080p · ${here.label}`) : 'no picture'}
