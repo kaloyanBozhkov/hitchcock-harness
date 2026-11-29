@@ -1,4 +1,4 @@
-"""The pre-submit check (Flow v3.3 - 6 Scene prompts and 8 Redos): a script, not a read-through. Exits 1 and prints STOP lines
+"""The pre-submit check (Flow v3.4 - 6 Scene prompts and 8 Redos): a script, not a read-through. Exits 1 and prints STOP lines
 on any failure; the last line reads PASS when there is none.
     .venv/bin/python tools/prompts/check.py <film> <generation> [--version vN] [--media FILE] [--explain]
     .venv/bin/python tools/prompts/check.py --explain          (what every STOP means, one line each)
@@ -7,7 +7,7 @@ prompt/<G>-media-vN.json (or the same names at the folder root, as pick-ups made
 <G>-prompt-spec.md, and the take medias <G>-take-medias-vN.json in prompt/ or at the root (both are read).
 A pick-up (generations/FIX-<name>/) has the same layout. Its media list's `previz_take` is its own previz json, or a parent
 generation's with "span": ["4","5"]: the shot plan, the lines and the length are then that span's, and the generation may run
-from the span's length rounded down to 2 s over it (Flow v3.3 - 8 Redos, step 2: a second or two of room). Without its own
+from the span's length rounded down to 2 s over it (Flow v3.4 - 8 Redos, step 2: a second or two of room). Without its own
 shots file it uses the parent's. Shots numbered 1..k against a span of k shots are matched in order (noted).
 Stops the submit on:
   0. a file the check needs is missing (prompt, media list, shots file, previz take, a media file), or more than 30 images
@@ -24,11 +24,19 @@ Stops the submit on:
      'N seconds' other than the total length), a shot not in the previz plan or a plan shot missing from the prompt, a line not
      word for word, a generation length that doesn't fit the block (or the span), or one outside 4 to 30 whole seconds
   9. another block's name, a take number, Blender or previz talk, a working note or a leftover '@' in the prompt
-  10. a start_image or end_image in the media list or the take medias, or a frame of the film as a reference
+  10. a start_image or end_image in the media list or the take medias, or a frame of the film as a reference, except what a redo
+      may carry (Flow v3.4 - 8 Redos, steps 3, 5, 9 and 14). A redo is a generation named FIX-<name> whose media list declares
+      "redo": {"replaces": "<shot label>", "pose": "kept" | "changed"}, and each frame of the film in it says what it is:
+        pose kept:    the first frame of the shot it replaces (cleaned of the fault if need be) as the one start_image,
+                      {"role": "start_image", "kind": "IMAGE", "film_frame": "start", "file": "generations/FIX-<name>/refs/..."}
+        pose changed: that frame with the person painted out, as a location view,
+                      {"kind": "IMAGE", "view": true, "film_frame": "background", "role": "image_references", ...}
+      Both live in the pick-up's own refs/. Never an end_image; never a whole frame as an image reference; never a whole frame
+      when the pose changes; no other frame of a take or of any video; none of this in a first pass of a scene.
   11. a '## ' section in <G>-prompt-spec.md that assemble.py does not know (read from assemble.py's `order`): its text would
       never reach the prompt
   12. a template placeholder left in the prompt (<G>, <CID>, <Film>, <Something>) or an @KEY that did not resolve
-The prompt's length is reported, not limited: its size (Flow v3.3 - 6 Scene prompts, step 2) is checked in the manual read."""
+The prompt's length is reported, not limited: its size (Flow v3.4 - 6 Scene prompts, step 2) is checked in the manual read."""
 import argparse, ast, json, os, re, subprocess, sys
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,13 +48,13 @@ EXPLAIN = {
     1: 'a reference the scene never shows: in the media list, but no shot names its [TAG] (or a voice audio never named in AUDIO).',
     2: 'a Blender panel, plate or frame sent on its own: it becomes the look of the clip; panels go in only on storyboard pages.',
     3: "the storyboard pages lack the 'Position only' line beside their IMAGE REFERENCES numbers.",
-    4: 'the reference videos add up to more than 30 s, the model\'s limit, or there are more than three reference videos (Flow v3.3 - 6 Scene prompts, step 11).',
+    4: 'the reference videos add up to more than 30 s, the model\'s limit, or there are more than three reference videos (Flow v3.4 - 6 Scene prompts, step 11).',
     5: 'a shot names something outside its frame (a tag not in its in_frame list) or says behind the camera / off screen / out of frame: the camera turns to what is named.',
     6: "a character is in a shot's frame (in_frame in <G>-shots.json) but the shot never names its [TAG].",
     7: 'a [TAG] with no reference behind it, or a REFERENCE n that is not the n-th of its kind in the media list.',
     8: 'per-second timings outside FIGHT BEATS, a shot the previz plan does not have (or a plan shot not written), a line not word for word, or a length that does not fit the block/span or 4-30 whole seconds.',
     9: "the prompt mentions another block, a take, Blender/previz/builder talk, a working note or a leftover '@'.",
-    10: 'a start_image or end_image, or a frame of the film, among the references: the first frame is described in words.',
+    10: 'a start_image or end_image, or a frame of the film, among the references: the first frame is described in words. The one exception is a redo (FIX-<name>) whose media list declares "redo": {"replaces": <shot>, "pose": "kept"|"changed"}: pose kept, the replaced shot\'s first frame as the one start_image ("film_frame": "start"); pose changed, that frame with the person painted out as a location view ("film_frame": "background", "view": true); both in the pick-up\'s refs/ (Flow v3.4 - 8 Redos, steps 3, 5, 9 and 14).',
     11: "a '## ' section in the prompt spec that assemble.py does not emit, so its text would silently drop out of the prompt.",
     12: 'a template placeholder (<G>, <CID>, <Film>, <Something>) or an unresolved @KEY left in the prompt text.',
 }
@@ -154,7 +162,8 @@ def main():
              + (f'; the reference checks below ran against {os.path.basename(lower[-1][1])}' if lower else '; the reference, plan and in-frame checks are skipped'))
         if lower:
             M = L.load_json(lower[-1][1]); mp = lower[-1][1]
-    media = M['media'] if M else []
+    media_all = M['media'] if M else []
+    media = [m for m in media_all if m.get('role') not in ('start_image', 'end_image')]   # start/end images are not numbered references (Flow v3.4 - 8 Redos, step 9); STOP 10 judges them
     kinds = {'VIDEO': [], 'IMAGE': [], 'AUDIO': []}
     for m in media: kinds[m['kind']].append(m)
     # ---- the plan (previz take, maybe a span of a parent's)
@@ -189,11 +198,12 @@ def main():
     in_fight = lambda pos: any(x <= pos < y for x, y in fight)
 
     # ---- 0, 2: files exist; no Blender stills on their own; counts
-    for m in media:
+    for m in media_all:
         f = os.path.join(FILM, m['file'])
         if not os.path.exists(f): stop(0, f"missing file {m['file']}")
         if BLENDER.search(m['file']): stop(2, f"Blender still on its own: {m['file']}")
-        if is_film_frame(m['file']) and not m.get('page'): stop(10, f"a frame of the film as a reference: {m['file']} (never, Flow v3.3 - 8 Redos, step 5)")
+        if is_film_frame(m['file']) and not m.get('page') and not m.get('film_frame') and m.get('role') != 'start_image':
+            stop(10, f"a frame of the film as a reference: {m['file']} (never, but the frames a redo declares: Flow v3.4 - 8 Redos, step 5; --explain)")
     if len(kinds['IMAGE']) > 30: stop(0, f"{len(kinds['IMAGE'])} images, over the 30 ceiling")
     # ---- 4: video length
     tot = 0.0
@@ -206,7 +216,7 @@ def main():
         stop(4, f"{len(kinds['VIDEO'])} reference videos ({', '.join('[' + str(m.get('tag')) + ']' for m in kinds['VIDEO'])}): at most three. "
                 'Keep the video elements of the three characters who act most in the scene; give each one beyond them as a '
                 'picture (an IMAGE line) and a voice reference (an AUDIO line) in ## MEDIA, then assemble again '
-                '(Flow v3.3 - 6 Scene prompts, step 11)')
+                '(Flow v3.4 - 6 Scene prompts, step 11)')
     # ---- 3: pages carry their line
     pg = [m for m in media if m.get('page')]
     if pg:
@@ -360,9 +370,56 @@ def main():
             txt = (l.get('text') or '').strip()
             if not txt: note(f"previz line for {l.get('who')} has no text to compare"); continue
             if f'"{txt}"' not in P and txt not in P: stop(8, f'line not word for word: "{txt}"')
-    # ---- 10: no start or end image; the take medias
-    for m in media:
-        if m.get('role') in ('start_image', 'end_image'): stop(10, f"{m['role']}: {m['file']} (never a frame as start or end image; references only)")
+    # ---- 10: no start or end image, no frame of the film, but the frames a redo declares (Flow v3.4 - 8 Redos, steps 3, 5, 9, 14)
+    is_redo = B.startswith('FIX-')
+    redo = M.get('redo') if M else None
+    refs_dir = os.path.relpath(os.path.join(GD, 'refs'), FILM) + '/'
+    declare = '"redo": {"replaces": "<shot label>", "pose": "kept" or "changed"}'
+
+    def frame_problem(m):
+        f, ff, role = m['file'], m.get('film_frame'), m.get('role')
+        if not is_redo:
+            return (f"{role}: {f} in a first pass of a scene (no start_image and no frame of the film outside a redo: "
+                    'Flow v3.4 - 6 Scene prompts, step 11; 7 Takes, step 7)') if role == 'start_image' else \
+                   f'a frame of the film ("film_frame": {ff!r}) in a first pass of a scene: {f} (only a redo, FIX-<name>, may carry one)'
+        if role == 'start_image' and ff != 'start':
+            return (f'start_image {f} is not declared as the first frame of the shot the redo replaces: give it "film_frame": "start" '
+                    '(Flow v3.4 - 8 Redos, steps 5 and 9)')
+        if ff not in ('start', 'background'):
+            return (f'"film_frame": {ff!r} on {f}: only "start" (the first frame of the replaced shot, as the start_image) or '
+                    '"background" (that frame with the person painted out, as a location view)')
+        if not isinstance(redo, dict) or redo.get('pose') not in ('kept', 'changed') or not str(redo.get('replaces') or '').strip():
+            return (f'{f}: a frame of the film in a redo whose media list does not declare {declare} '
+                    '(Flow v3.4 - 8 Redos, step 5: which frame may go in depends on whether the pose stays)')
+        if span and str(redo['replaces']) not in span:
+            return f"\"redo\" replaces shot {redo['replaces']}, which is not in the span {span}: the frame must be of the shot the redo replaces"
+        if not f.startswith(refs_dir):
+            return f'{f}: a frame of the film for the redo goes in {refs_dir} (pulled from the cut by frame index, Flow v3.4 - 8 Redos, step 3)'
+        if ff == 'start':
+            if role != 'start_image':
+                return f'a whole frame of the film as a reference ({role}): {f}; the first frame goes in only as the start_image (Flow v3.4 - 8 Redos, step 5)'
+            if redo['pose'] != 'kept':
+                return (f'start_image {f} in a redo that changes the pose: never feed the frame whole, the model copies the pose in it; '
+                        'paint the person out and give that as the background view ("film_frame": "background", "view": true) (Flow v3.4 - 8 Redos, step 5)')
+        else:
+            if redo['pose'] != 'changed':
+                return (f'painted-out frame {f} in a redo that keeps the pose: there the first frame itself is the start_image; a painted-out '
+                        'frame serves only as the background view of a redo whose pose changes (Flow v3.4 - 8 Redos, step 5)')
+            if m.get('kind') != 'IMAGE' or not m.get('view'):
+                return f'painted-out frame {f} must be given as a location view ("kind": "IMAGE", "view": true) (Flow v3.4 - 8 Redos, step 5)'
+        return None
+    allowed_frames, start_files = set(), []
+    for m in media_all:
+        if m.get('role') == 'end_image':
+            stop(10, f"end_image: {m['file']} (never; Flow v3.4 - 8 Redos, steps 5 and 14)"); continue
+        if m.get('role') != 'start_image' and not m.get('film_frame'): continue
+        why = frame_problem(m)
+        if why: stop(10, why); continue
+        allowed_frames.add(m['file'])
+        if m.get('role') == 'start_image': start_files.append(m['file'])
+    if len(start_files) > 1: stop(10, f"{len(start_files)} start images ({', '.join(start_files)}): a redo has one, the first frame of the shot it replaces")
+    if is_redo and isinstance(redo, dict) and redo.get('pose') == 'kept' and not start_files:
+        note('the redo keeps the pose but has no start_image: the first frame of the shot it replaces goes in as one (Flow v3.4 - 8 Redos, step 5)')
     reg_p = L.film_file(FILM, 'upload-registry.json')
     by_id = {}
     if reg_p:
@@ -375,10 +432,13 @@ def main():
         if os.path.exists(p) and p not in tms: tms.append(p)
     for TM in tms:
         for e in L.load_json(TM):
-            if e.get('role') in ('start_image', 'end_image'): stop(10, f"{e['role']} in {os.path.basename(TM)} (never a frame as start or end image)")
             f = by_id.get(e.get('value') or e.get('media_id') or e.get('id'))
+            if e.get('role') == 'end_image': stop(10, f"end_image in {os.path.basename(TM)} (never)")
+            elif e.get('role') == 'start_image':
+                if not start_files: stop(10, f"start_image in {os.path.basename(TM)}, but the media list has no start image a redo may carry (--explain)")
+                elif f and f not in start_files: stop(10, f"start_image in {os.path.basename(TM)} is {f}, not the media list's declared first frame {start_files[0]}")
             if f and BLENDER.search(f): stop(2, f'Blender still on its own in {os.path.basename(TM)}: {f}')
-            if f and is_film_frame(f): stop(10, f'a frame of the film in {os.path.basename(TM)}: {f}')
+            if f and is_film_frame(f) and f not in allowed_frames: stop(10, f'a frame of the film in {os.path.basename(TM)}: {f}')
     if tms:
         note('take medias read: ' + ', '.join(os.path.relpath(t, FILM) for t in tms) + ('' if reg_p else ' (no upload-registry.json: media ids not mapped to files)'))
     # ---- 11: spec sections assemble.py knows
@@ -393,7 +453,7 @@ def main():
     size = ('inside the aim of about 8,000 to 10,000' if len(P) <= 10000 else
             'over the aim of about 8,000 to 10,000, under the ceiling of about 15,000' if len(P) <= 15000 else
             'PAST the ceiling of about 15,000: cut the acting tasks down to the least the note allows before sending')
-    note(f'{len(P)} characters, {size} (Flow v3.3 - 6 Scene prompts, step 2; said here, not a STOP)')
+    note(f'{len(P)} characters, {size} (Flow v3.4 - 6 Scene prompts, step 2; said here, not a STOP)')
     if M:
         header = (f"{B} {VER}: {len(P)} chars | {len(kinds['VIDEO'])} videos ({tot:.1f} s) | {len(kinds['IMAGE'])} images ({len(pg)} pages) | "
                   f"{len(kinds['AUDIO'])} audio | {M['settings']['duration']} s generation" + (f" | span {', '.join(span)} of {plan['previz_take']}" if span else ''))
