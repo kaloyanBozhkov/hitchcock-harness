@@ -1,5 +1,5 @@
 <!-- Read by: no script; every generations/<G>/<G>-scene.md and social/script.json take their lines from it, word for word.
-     Described in: Flow v3.3 - 1 Setup and story (step 4 for the IDs, step 19 for the story, steps 20-29 for the script, the timing and the lock); the audit with Flow v3.3 - 6a Prompt engine. -->
+     Described in: Flow v3.4 - 1 Setup and story (step 4 for the IDs, step 19 for the story, steps 20-29 for the script, the timing and the lock); the audit with Flow v3.4 - 6a Prompt engine. -->
 # <Film>: script
 
 ## IDs (an ID never changes and is never reused; a cut shot leaves a gap)
@@ -19,7 +19,7 @@
 
 The user cites by ID and version ("C01 v4b").
 
-In the film's own script the table's last column holds the film's entries, separated in one cell by a semicolon (`C01 <Name>; C02 <Name>`), a character written `C01 <Name>, <role>` at most.
+In the film's own script the table's last column holds the film's entries, separated in one cell by a semicolon (`C01 <Name>; C02 <Name>`), a character written `C01 <Name>, <role>` at most, and one who never speaks `C04 <Name> (no lines)`: the app lists the cast as speaking and non-speaking from that. A change of look takes the next letter (`C01a <Name>, <the look>`) from the lock on.
 
 ## Story (the settled story, story/v<n>.md, <YYYY-MM-DD>, word for word)
 

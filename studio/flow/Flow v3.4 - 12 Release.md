@@ -1,6 +1,6 @@
 ---
-tags: [ai-filmmaking, film-flow, film-flow-v3-3]
-version: 3.3
+tags: [ai-filmmaking, film-flow, film-flow-v3-4]
+version: 3.4
 status: live
 ---
 # 12 · Release
@@ -8,15 +8,15 @@ status: live
 **Purpose.** Turn the approved 1080p cut into the release: subtitles that land on the words, laid as lines on the cut's subtitle track and burnt into the master the app renders; the final the user names on the Release page; the FINAL files in the film's `Social kit` in its delivery folder, named from the public title; the copy for every platform on its own Release page, the cover frames and each platform's posting time; the film's records at the studio root; and, last, the debrief, where Alma asks why the user changed what she proposed and the answers become lessons.
 
 ## Inputs
-- The cut on the Edit page, as this stage finds it: approved at 480p ([[Flow v3.3 - 9 Edit]]), moved to 1080p on the same timeline ([[Flow v3.3 - 10 Finish and 1080p]]), with its music and effects on its own tracks ([[Flow v3.3 - 11 Sound and music]]). Here the subtitles go on its subtitle track, and the master the app renders from it carries them.
-- The final: the master the user names on the Release page. The harness records it in `social/release.json` (`final`) with its companions: the copy without subtitles, the `.srt` of the lines and the smaller file for posting, made when the final is named; and the 480p phone preview, made only when the user presses "Make it" on the Release page (one already on disk is used). The harness makes them; you never write `final` (the app's release recipe, `recipes/release.md` in the app's folder; its full path is in your instructions).
-- The app's edit recipe, `recipes/edit.md` in the app's folder ("Subtitle lines", "Renders with options"), for how lines go on the subtitle track and which renders the Edit page asks for.
-- The public title, in `$FILM/brief.md` (`- Title:`), asked for at setup ([[Flow v3.3 - 1 Setup and story]]). The slug and every release file name come from it.
+- The cut on the Edit page, as this stage finds it: approved at 480p ([[Flow v3.4 - 9 Edit]]), moved to 1080p on the same timeline ([[Flow v3.4 - 10 Finish and 1080p]]), with its music and effects on its own tracks ([[Flow v3.4 - 11 Sound and music]]). Here the subtitles go on its subtitle track, and the master the app renders from it carries them.
+- The final: the master the user names on the Release page. The harness records it in `social/release.json` (`final`) with its companions: the copy without subtitles (made with the master in the same run), the `.srt` of the lines and the smaller file for posting, made when the final is named; and the 480p phone preview, made only when the user presses "Make it" on the Release page (one already on disk is used). The harness makes them; you never write `final` (the app's release recipe, `recipes/release.md` in the app's folder; its full path is in your instructions).
+- The app's edit recipe, `recipes/edit.md` in the app's folder ("Subtitle lines", "Master (1080p)", "Renders with options"), for how lines go on the subtitle track, what "Render master" makes and which other renders the Edit page asks for.
+- The public title, in `$FILM/brief.md` (`- Title:`), asked for at setup ([[Flow v3.4 - 1 Setup and story]]). The slug and every release file name come from it.
 - `$FILM/script.md`, current: its `## Script` holds every line as the final cut speaks it, under a `### S<n>` heading per generation, one `**NAME:** "words"` row per line, names spelt as the script spells them. `audio/lines.json` instead when the film has a line table.
-- The film's delivery folder `assets/final-cuts/<YYYY-MM-DD> <Title>/` under the studio folder, named in `brief.md` ([[Flow v3.3 - 1 Setup and story]]).
-- The Higgsfield account's transactions, net of refunds, the film's spend log for anything else, and the price per credit the user confirms from their own plan (`show_plans_and_credits`; [[Flow v3.3 - 13 Services and costs]]), for the cost line.
+- The film's delivery folder `assets/final-cuts/<YYYY-MM-DD> <Title>/` under the studio folder, named in `brief.md` ([[Flow v3.4 - 1 Setup and story]]).
+- The Higgsfield account's transactions, net of refunds, the film's spend log for anything else, and the price per credit the user confirms from their own plan (`show_plans_and_credits`; [[Flow v3.4 - 13 Services and costs]]), for the cost line.
 - Templates: `templates/social/script.json`, `templates/records/film-record.md`, `templates/records/voices-row.md`.
-- Standing rules: [[Flow v3.3 - 0 Standing rules]]
+- Standing rules: [[Flow v3.4 - 0 Standing rules]]
 
 ## Steps
 
@@ -60,15 +60,15 @@ status: live
     ```bash
     awk 'BEGIN{RS="";FS="\n"}{t=$2;sub(/ --> .*/,"",t);l=$3;if($4!="")l=l" / "$4;print t"  "l}' social/<slug>-w30.srt
     ```
-7. Lay the lines on the subtitle track. Where a word inside a spoken line was replaced after a refusal ([[Flow v3.3 - 0 Standing rules#Moderation]]), the line shows the word that was spoken in the take that is in the film. "Create subtitles" on the Edit page puts a request in your box that names the cut's version and lists the dialogue it knows. Write every cue of `social/<slug>-w30.srt` as one line on `C1 Subtitles`, with the cue's words, its two rows at most and its times on whole frames, in one drop (the app's edit recipe, "Subtitle lines"). When the request says the lines there are to be replaced, replace them.
+7. Lay the lines on the subtitle track. Where a word inside a spoken line was replaced after a refusal ([[Flow v3.4 - 0 Standing rules#Moderation]]), the line shows the word that was spoken in the take that is in the film. "Create subtitles" on the Edit page puts a request in your box that names the cut's version and lists the dialogue it knows. Write every cue of `social/<slug>-w30.srt` as one line on `C1 Subtitles`, with the cue's words, its two rows at most and its times on whole frames, in one drop (the app's edit recipe, "Subtitle lines"). When the request says the lines there are to be replaced, replace them.
     - The app draws the lines as cards in the film's caption style, the gold style: Poppins Medium 46 px at 1080 wide, champagne gold, a thin dark outline, the block's bottom edge at 0.79 of the frame height. The 480p and the master burn them in. Never ask about style or position.
     - Put only dialogue on the subtitle track: no headline, no hook sticker, no "AI film" band. A small series card ("Part N of M") is the most text to add.
     - The user moves, trims, splits and retypes lines on the Edit page. Read the version notes before you write lines again, and keep the user's words unless asked.
-    - The master with the lines in it is rendered on the user's word ([[Flow v3.3 - 10 Finish and 1080p]]). The user names it the final on the Release page; the app then makes its companions.
-8. **The loudness master.** The final that goes out is the loudness master of the version, at -14 LUFS integrated and -1 dBTP true peak, as social apps expect; the plain master itself is never trimmed or changed.
-    - When the master that is to go out as the final is rendered, also request the loudness master of the same version, without being asked: the app's render with options, loudness (the app's edit recipe, "Renders with options"). Renders with options are otherwise sent by the Edit page; this one request is the user's standing word for you to send it yourself: `curl -s -X POST "$HARNESS_URL/api/films/<film>/cut/render" -H 'content-type: application/json' -d '{"version": "v<n>", "kind": "master", "options": {"loudness": {"lufs": -14, "truePeak": -1}}}'`. It lands as `cut/renders/v<n>-master-lufs14-tp1.mp4`.
-    - Measure it when it lands, integrated loudness and true peak, with ffmpeg's `ebur128` filter (`peak=true`), and measure the plain master the same way. Propose the loudness master as the final on the Release page, with both readings; the user names it there.
-    - Any other reading over -1 dBTP: report it to the user; the trim is the user's call, so change nothing.
+    - The master with the lines in it is rendered on the user's word ([[Flow v3.4 - 10 Finish and 1080p]]). The user names it the final on the Release page; the app then makes its companions.
+8. **The loudness.** Read the final's integrated loudness and true peak. "Render master" makes the master already at -14 LUFS integrated and -1 dBTP true peak, as social apps expect, with the same master without subtitles beside it (`cut/renders/v<n>-master.mp4` and `v<n>-master.no-subtitles.mp4`, [[Flow v3.4 - 10 Finish and 1080p]], step 11). There is no separate loudness master to request, none to choose between, and no render for you to send yourself.
+    - Measure the master when it lands, integrated loudness and true peak, with ffmpeg's `ebur128` filter (`peak=true`), and put both readings beside it when you propose it as the final on the Release page; the user names it there.
+    - When the user names it the final, its copy without subtitles from the same run is the final's clean copy; nothing is rendered again for it.
+    - A reading over -1 dBTP: report it to the user; the trim is the user's call, so change nothing.
     - When the master that is to go out as the final is rendered, write the experiments' post-analysis at the same time as the final and the social files are made (step 43).
 9. Grab four captioned frames from the final, by frame index, on the busiest backgrounds, and show them on a card at Release (the app's show recipe):
     ```bash
@@ -115,7 +115,7 @@ status: live
     - State making-of numbers as facts, never as boasts: the hours from the session transcripts' timestamps; the cost from the Higgsfield account's transactions (the `higgsfield` server's `transactions` tool), net of refunds, from the film's first charge, at the price per credit the user confirms from their own plan, and anything paid elsewhere from the spend log. Keep each one a fact to confirm (step 24) until the user confirms it.
     - Check a new @handle in autocomplete before tagging it the first time. A handle that resolved in an earlier post needs no check. Tag each company once, in its credit. Credit the reference film by plain name until its handle is verified.
 16. Before every upload, on each platform (the platform's own settings at upload, the steps after it posts, the steps by hand):
-    - Upload the smaller encode of the FINAL captioned file natively everywhere. The app makes it when the final is named, with no visible loss. It goes out in place of the final once it has passed its checks. While it is still being made, nothing is posted. If it fails its checks or comes out no smaller, the final goes out. Never post a TikTok download on another platform, because watermarked clips are pushed down.
+    - Upload the smaller encode of the FINAL captioned file natively everywhere. The app makes it when the final is named, with no visible loss. It goes out in place of the final once it has passed its checks. While it is still being made, nothing is posted. If it fails its checks or comes out no smaller, the final goes out. Either way the sound that goes out is the final's own, already at -14 LUFS and -1 dBTP (step 8): no loudness render is made for posting. Never post a TikTok download on another platform, because watermarked clips are pushed down.
     - Turn the platform's AI label on at upload: TikTok "AI-generated content", YouTube "Altered or synthetic content", Instagram "AI info". Flagging a post afterwards costs reach.
     - Instagram: "Upload at highest quality".
     - X: a film over 2:20 needs Premium, or a 2:20 cut.
@@ -167,7 +167,7 @@ status: live
     - Write the findings to `$FILM/social/research-<YYYY-MM-DD>.md`, with the numbers and the links to the posts behind them. Say plainly where a page could not be read.
 26. **GATE:** write the candidates for each platform's fields into `social/release.json`, with the cover frames. The user writes or picks every line, on the platform's Release page or in the chat, platform by platform, and picks the cover frame there. To offer another text, add it as one more candidate of that field: the options are the way to choose. A note under a field is for a reason, a question, or a change that is not a plain candidate (a new text, an unlink), never a button that only sets a candidate (the app's release recipe). Wait for each pick: the text that is posted is only what the user picked or wrote.
     - A text the user gives in the chat (a title, a description, the tags, or which text goes on which platforms) is written straight into those platforms' boxes in `social/release.json`, word for word; say what you wrote. Never put it behind a note with buttons or ask for a confirmation: candidates and notes with buttons are only for texts the user has not given or picked. The go for posting stays its own gate, one platform at a time.
-    - Every release choice the user makes (a title, a line, the tags, the thumbnail) gets a row in `taste.md` at the studio root. From the next film on, each release round is shown with a prediction of the user's pick, as every other round is ([[Flow v3.3 - 0 Standing rules]]).
+    - Every release choice the user makes (a title, a line, the tags, the thumbnail) gets a row in `taste.md` at the studio root. From the next film on, each release round is shown with a prediction of the user's pick, as every other round is ([[Flow v3.4 - 0 Standing rules]]).
     - One cover frame serves every platform that takes one (YouTube Shorts, TikTok, Instagram Reels). The thumbnail the user picks for one platform is the pick for all of them. Use a different cover on one platform only when the user asks for it.
     - The user may also pick any frame of the final as the cover ("Pick any frame" on a platform's page). The page writes it as the user's own option (`by: "user"`): never change or remove it, never offer it again among yours, and keep it when you rewrite the options. Its time is the cover frame's time when a platform asks for one.
 27. Deliver the picked thumbnails into the Social kit:
@@ -201,7 +201,7 @@ status: live
 
 34. Before the first post, write the film record `film-records/<Title>.md` at the studio root, from `templates/records/film-record.md`:
     - The final video: the FINAL files' paths and length, the picture lock (the cut version the final is a master of), the 1080p route and the mix; the published links once posted.
-    - Every voice heard in the final cut: its Higgsfield voice name and voice id only for a preset or a voice that was saved ([[Flow v3.3 - 3 Voices and video elements]], step 6), otherwise the picked candidate's file, which is the record; how it was made (the preset, the face, or the sample it was made from), the characters and the recordings folder.
+    - Every voice heard in the final cut: its Higgsfield voice name and voice id only for a preset or a voice that was saved ([[Flow v3.4 - 3 Voices and video elements]], step 6), otherwise the picked candidate's file, which is the record; how it was made (the preset, the face, or the sample it was made from), the characters and the recordings folder.
     - The official references, last versions only: each character's sheet and video element with their Higgsfield element ids; each location view and prop with its Higgsfield media id.
     - The notes: the takes and pick-ups in the cut, each with its prompt version; the cut version on the Edit page; anything not checked, marked unverified.
     - Only what is in the final video, never the candidates.
@@ -216,18 +216,18 @@ status: live
     - The user posts by hand on each platform. On the go, show the exact text and the file to upload on the go card of the app's release recipe ("By hand"), with the platform's steps by hand in order, and wait for the user to say it is posted.
     - When the user sends the link (on the Release page or in the chat), the record takes it (the app's release recipe), and it goes into `published-links.md` at once.
     - Keep the steps by hand to what the platform needs: the settings of step 16 and the platform's own steps on its Release page. A thing that went through once needs no check each time.
-38. After the release, write down what happened (views, what worked, what did not): the rule into this note, its evidence into [[Film Flow v3.3 - record]].
+38. After the release, write down what happened (views, what worked, what did not): the rule into this note, its evidence into [[Film Flow v3.4 - record]].
 
 ### The debrief
 At the end of every film, once it is released, ask the user why they made the changes they made to your proposals, so the next film's first proposals come closer to how the user works.
 
 39. **Read what changed between your proposals and the finished film:**
-    - the AI editor's first cut against the user's final cut, change by change, from the cut's history ([[Flow v3.3 - 9 Edit]], step 4);
-    - the sound variations the user picked and the ones passed over, with their prompts ([[Flow v3.3 - 11 Sound and music]], step 34);
+    - the AI editor's first cut against the user's final cut, change by change, from the cut's history ([[Flow v3.4 - 9 Edit]], step 4);
+    - the sound variations the user picked and the ones passed over, with their prompts ([[Flow v3.4 - 11 Sound and music]], step 34);
     - the previz and storyboard corrections;
     - the takes redone, and why;
     - anything the user rewrote in a prompt or a script line.
-    Read first the reasons already given during the work (the answers on the why cards and the reasons kept with the History tab's steps, [[Flow v3.3 - 9 Edit]], step 8), and ask nothing they already answer.
+    Read first the reasons already given during the work (the answers on the why cards and the reasons kept with the History tab's steps, [[Flow v3.4 - 9 Edit]], step 8), and ask nothing they already answer.
 40. **Ask only where the reason is not plain.** At most about a dozen questions, in the film's order, grouped by kind (cutting, sound, previz, prompts). Each question names the change and shows it:
     - the change in frames, or the two prompts side by side;
     - a frame, or a play button;
@@ -235,11 +235,11 @@ At the end of every film, once it is released, ask the user why they made the ch
     Put them on the app's debrief page for the film: write them to `$FILM/review/debrief.json` as the app's show recipe says ("The debrief page"). It is answerable from the phone, every question skippable; the answers come back in one message and stay in `review/debrief-answers.json`. Say in the thread that it is up.
 41. **The answers become lessons and fixes, through the user's word.** Keep each answer in the user's words, with the film and the change it explains.
     - A lesson for the AI editor goes into its lessons in `tools/edit/AI_EDITOR.md` at once, and a lesson for the sound designer into its lessons in `tools/sound/SOUND_DESIGNER.md`: those are taste, not flow rules.
-    - A change to the flow itself goes into `flow-fixes.md` at the studio root ([[Flow v3.3 - 0 Standing rules]], The flow's text), and is decided with the user before it is written into a stage note.
+    - A change to the flow itself goes into `flow-fixes.md` at the studio root ([[Flow v3.4 - 0 Standing rules]], The flow's text), and is decided with the user before it is written into a stage note.
 42. **What the debrief measures**, film by film, written into the film's record: the number of changes the user made to the AI editor's first cut and the time the edit took; the sounds re-picked ("none of these"); the redos. They go down when the lessons work.
 
 ### The experiments' post-analysis
-43. **When the master that is to go out as the final is rendered**, alongside making the final and the files for the social platforms, read the film's `$FILM/experiments.md` ([[Flow v3.3 - 8 Redos]], step 17) and its redo history (the `FIX-` generations, their prompt diffs and their rows in `spend.md`). Write a `## Post-analysis` section at the end of `experiments.md`:
+43. **When the master that is to go out as the final is rendered**, alongside making the final and the files for the social platforms, read the film's `$FILM/experiments.md` ([[Flow v3.4 - 8 Redos]], step 17) and its redo history (the `FIX-` generations, their prompt diffs and their rows in `spend.md`). Write a `## Post-analysis` section at the end of `experiments.md`:
     - what each experiment showed;
     - which lessons hold across films, read against the post-analyses of the films before;
     - which of them should become a fix to the flow. Propose each to the user. It goes into `flow-fixes.md` only on the user's word.
@@ -258,7 +258,7 @@ At the end of every film, once it is released, ask the user why they made the ch
 
 ## Outputs
 - In `$FILM/social/`: `script.json`, `dialogue-stem.wav`, `<slug>.words.json`, `<slug>-w30.srt` (the lines on the subtitle track), `thumbnails-sheet.jpg`, `youtube-thumbnail-<name>.jpg` (the picked options; the others in `thumbnail-options/`), `research-<YYYY-MM-DD>.md` when a look at the niche was made, and `release.json`: each platform's texts, the user's picks, the facts and the sending record.
-- In the cut: the subtitle lines on `C1 Subtitles`. In `$FILM/cut/renders/`: the master and its loudness master at -14 LUFS and -1 dBTP (step 8), the one the user named the final with its companions (the copy without subtitles, the `.srt`, the smaller file, and the 480p once the user made it), made by the app.
+- In the cut: the subtitle lines on `C1 Subtitles`. In `$FILM/cut/renders/`: the master and its copy without subtitles, both at -14 LUFS and -1 dBTP (step 8), the one the user named the final with its companions (the copy without subtitles, the `.srt`, the smaller file, and the 480p once the user made it), made by the app.
 - In `assets/final-cuts/<YYYY-MM-DD> <Title>/Social kit/`:
     - `<Title> - FINAL captioned.mp4`: the full-size final. Its smaller encode is the file posted everywhere.
     - `<Title> - FINAL captioned 480p.mp4`: the phone and friends copy.

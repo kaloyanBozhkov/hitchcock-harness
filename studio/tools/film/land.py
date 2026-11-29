@@ -1,4 +1,4 @@
-"""Land a generated clip (Flow v3.3 - 7 Takes, steps 10 and 19): put it in its place, write its job id, put its card at the
+"""Land a generated clip (Flow v3.4 - 7 Takes, steps 10 and 19): put it in its place, write its job id, put its card at the
 very top of review/cards.json, the cards file the Hitchcock Harness reads, and, for a scene's take, put it in its boards'
 place on the film's timeline in the same step. Nothing else comes before this; the checks come after.
 
@@ -35,7 +35,7 @@ scene has its take in the film already (a later take waits on the Takes view for
 the scene has no boards or planned shots on the cut, or when the film has no cut yet. --no-timeline skips it (a test take).
 Exit 2: the take landed but the harness refused the drop (its reason is printed); run the app's call instead or ask.
 
-The stands record (--kind pickup; Flow v3.3 - 8 Redos, step 14): one --stands-for per shot the pick-up was asked for, in
+The stands record (--kind pickup; Flow v3.4 - 8 Redos, step 14): one --stands-for per shot the pick-up was asked for, in
 order, each the place ids of its scene that shot replaces ("4", or "5,6" for one shot that replaces two). It writes
 generations/FIX-<name>/FIX-<name>-stands.json once, {"schema": 1, "scene", "by": "land.py", "at", "shots":
 [{"stands_for": [...]}]}, which the app reads to show each shot of the pick-up under the place it stands for. The scene
@@ -430,11 +430,11 @@ def main():
     print(f'landed {rel} ({secs:.2f} s, {size}); job {job} in {os.path.relpath(jobid_p, film)}')
     print(f'card first in "{A.section}"' + (' (new section)' if made_section else '') + ', section first in review/cards.json')
 
-    # where a pick-up stands (Flow v3.3 - 8 Redos, step 14)
+    # where a pick-up stands (Flow v3.4 - 8 Redos, step 14)
     if A.kind == 'pickup':
         write_stands(film, gid, stands, A.scene)
 
-    # the take in its boards' place on the timeline, in the same step, before any check (Flow v3.3 - 7 Takes, step 19)
+    # the take in its boards' place on the timeline, in the same step, before any check (Flow v3.4 - 7 Takes, step 19)
     if A.kind == 'take' and not A.no_timeline:
         code, msg = to_timeline(film, gid, A.take, dest, A.drop_wait)
         print(msg)

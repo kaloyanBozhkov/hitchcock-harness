@@ -1,4 +1,4 @@
-"""Record the user's voice pick in voices/cast.json and the chosen option in voices/options.json (Flow v3.3 - 3 Voices
+"""Record the user's voice pick in voices/cast.json and the chosen option in voices/options.json (Flow v3.4 - 3 Voices
 and video elements, steps 5 and 6). Calls no service: every Higgsfield voice job is made by Alma through the MCP server,
 and this script only writes down what was picked. A pick is recorded, never saved: its preview file and the user's words.
 The video model learns the voice from the element line cut from that preview (element_line.py); a voice is saved on

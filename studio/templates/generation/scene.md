@@ -1,13 +1,14 @@
 <!-- Read by: tools/prompts/assemble.py, which copies only ## Shots (each ### SHOT block, the *Builder* lines dropped), ## ACTING TASKS and ## FIGHT BEATS into the prompt; tools/prompts/check.py then checks that prompt against <G>-shots.json and the previz take.
-     Described in: Flow v3.3 - 5 Previz and storyboards (steps 1-4) and Flow v3.3 - 6 Scene prompts (steps 3-9); the methods in Flow v3.3 - 6a Prompt engine, 6b Acting and 6c Fight scene. -->
+     Described in: Flow v3.4 - 5 Previz and storyboards (steps 1-4) and Flow v3.4 - 6 Scene prompts (steps 3-9); the methods in Flow v3.4 - 6a Prompt engine, 6b Acting and 6c Fight scene. -->
 # <G> · <generation name>
 
 **Location:** <LID> <location>  
 **Length:** <n> s (the lines at each speaker's pace plus about 1 s a shot; whole seconds, 4 to 30)  
 **Shots:** <n>  
-**Characters:** <TAG>, <TAG> (<TAG> is present but out of every frame)  
+**Characters:** <TAG> (<CID>), <TAG> (<CID>a: the look worn from this scene on) (<TAG> is present but out of every frame)  
+**Props:** <PID> <name>, <PID> <name> <the app lists a scene under every cast, look and prop ID its file names; none: say so>  
 **Lines:** word for word from script v<N> (LOCKED).  
-**Fight:** <none: delete ## FIGHT BEATS | yes: ## FIGHT BEATS from Flow v3.3 - 6c Fight scene>
+**Fight:** <none: delete ## FIGHT BEATS | yes: ## FIGHT BEATS from Flow v3.4 - 6c Fight scene>
 
 ## The scene (prompt engine)
 

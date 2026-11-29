@@ -1,6 +1,6 @@
 # tools/takes
 
-The record of what was sent for a take, and the check of a landed take (`flow/Flow v3.3 - 7 Takes.md`, step 8 and the checks after landing).
+The record of what was sent for a take, and the check of a landed take (`flow/Flow v3.4 - 7 Takes.md`, step 8 and the checks after landing).
 
 | Script | Command | What it does |
 |---|---|---|

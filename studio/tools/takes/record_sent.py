@@ -1,4 +1,4 @@
-"""The record of what was sent to the model for one take (Flow v3.3 - 7 Takes, step 8): run right after generate_video
+"""The record of what was sent to the model for one take (Flow v3.4 - 7 Takes, step 8): run right after generate_video
 returns its job id, with the same inputs the submit used. Takes are submitted through the higgsfield MCP server, not a
 script, so this records them from the files the submit was built from (and, best, from the arguments as sent).
 
@@ -249,7 +249,7 @@ def build(A):
     if not sp['row']: diffs.append('no spend.md row with this job id yet (step 8 writes it at submission)')
     now = datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z'
     rec = {
-        'about': 'What was sent to the model for this take, written at submission (Flow v3.3 - 7 Takes, step 8).',
+        'about': 'What was sent to the model for this take, written at submission (Flow v3.4 - 7 Takes, step 8).',
         'written_by': 'tools/takes/record_sent.py', 'written': now,
         'take': stem, 'kind': A.kind, 'id': gid, 'take_number': A.take,
         'job_id': A.job, 'submitted': A.submitted or now,
