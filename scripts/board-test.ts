@@ -5,7 +5,8 @@
 // Characters cards' own words. Pure: a sample film's state with a few fields changed.
 import { castSampleState } from '../src/fixtures/cast';
 import { BOX_OF, defaultOpen, flowOf, ORDER, PEOPLE, PLACES, THEN, type Flow } from '../src/components/lib/flow';
-import { castAll, castBoxLines, castLine } from '../src/components/characters/Cards';
+import { castBoxLines, castLine } from '../src/components/characters/Cards';
+import { castByKind } from '../src/components/lib/castKinds';
 import type { FeedCard, FilmState } from '../src/server/types';
 import { masterYesOf } from '../src/server/films/read/master';
 import { cardsOf, CARD_TYPES } from '../src/server/films/read/feed';
@@ -58,13 +59,17 @@ ok('a running Sound opens Edit', defaultOpen(fake('sound')) === 'edit');
 ok('a running Faces opens Faces', defaultOpen(fake('faces')) === 'faces');
 
 // the Characters cards: the people first, then the groups; the faces line
-const order = castAll(base).map((c) => c.id);
-ok('the cards: the people in cast order, then the groups', order.join() === 'C01,C02,C03,C04,C08,C06-C07', order);
-ok('the faces line counts people and groups apart', /^4 picked · press a card/.test(castLine(base, 'faces')), castLine(base, 'faces'));
+// (the step pages show the Cast view's people since the cast by kind: a person's looks inside their card, the count the
+// stage's)
+const bc = castByKind(base, flowOf(base, []));
+const order = [...bc.groups.speaking.members, ...bc.groups.silent.members].map((m) => m.id);
+ok('the cards: the speaking people, then the silent ones, then the groups', order.join() === 'C01,C02,C04,C08,C03,C06-C07', order);
+const fst = bc.stages.find((x) => x.key === 'faces')!;
+ok('the faces line counts as the Faces pill, the groups apart', castLine(bc, 'faces').startsWith(`${fst.done} of ${fst.of} picked, 1 group shown by its group picture · press a card`), castLine(bc, 'faces'));
 const done = clone(base);
 const fd = flowOf(done, []);
-const lines = castBoxLines(done, { ...fd, nodes: { ...fd.nodes, sheet: { ...fd.nodes.sheet, state: 'done', aims: [] }, faces: { ...fd.nodes.faces, state: 'pick' } } });
-ok('a done box takes the cards\' words', /^\d+ of \d+ done$/.test(lines.sheet ?? ''), lines);
+const lines = castBoxLines(castByKind(done, fd), { ...fd, nodes: { ...fd.nodes, sheet: { ...fd.nodes.sheet, state: 'done', aims: [] }, faces: { ...fd.nodes.faces, state: 'pick' } } });
+ok('a done box takes the cards\' words', /^\d+ of \d+ done(, 1 group picture)?$/.test(lines.sheet ?? ''), lines);
 ok('a box still open keeps the flow\'s words', lines.faces === undefined, lines);
 
 // Sound and Release the Film Flow v3.3 way: the finished sound is in the app's master (cut/renders/v<n>-master.mp4),

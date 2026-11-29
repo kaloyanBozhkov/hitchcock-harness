@@ -34,7 +34,7 @@ import { WhatsNextReader, type WhatsNext } from '@/components/flow/useWhatsNext'
 import { waitWords } from '@/components/edit/left';
 import { waitItemsOf } from '@/components/flow/waitList';
 import { castBoxLines, castLine, type CastPart } from '@/components/characters/Cards';
-import { castByKind, KINDS, type CastKind } from '@/components/lib/castKinds';
+import { castByKind, KINDS, type CastByKind, type CastKind } from '@/components/lib/castKinds';
 import { CastTab, castTabLine } from '@/components/cast/CastTab';
 import { repoPath } from '@/components/lib/format';
 import { useFilmPage, filmMeta, filmMetaText } from './common';
@@ -56,7 +56,7 @@ function stagePinned(stage: Stage | undefined, flow: Flow): string {
 }
 
 /** The line beside the chips: what the open step shows, in a few words. */
-function stepLine(s: FilmState, flow: Flow, k: FlowKey, wn: WhatsNext): string {
+function stepLine(s: FilmState, flow: Flow, k: FlowKey, wn: WhatsNext, cast?: CastByKind): string {
   if (k === 'gate') return 'Press a step on the flow to see its content here.';
   if (k === 'loc') return placesLine(s);
   if (k === 'views') return viewsLine(s);
@@ -64,7 +64,7 @@ function stepLine(s: FilmState, flow: Flow, k: FlowKey, wn: WhatsNext): string {
   // while pick-ups or retakes are being made it says what they are and where each stands instead
   if (k === 'edit') { const n = waitItemsOf(flow).length; return (flow.work ? [flow.work.line, n && !flow.work.go.length ? waitWords(n) : ''] : ["What's next", n ? waitWords(n) : '', wn.view?.count]).filter(Boolean).join(' · '); }
   if (k === 'release' && wn.posted) return [flow.nodes.release.status, `${wn.posted.n} of ${wn.posted.of} posted`].filter(Boolean).join(' · ');
-  if (k === 'faces' || k === 'clothing' || k === 'sheet' || k === 'voices' || k === 'elements') return castLine(s, k as CastPart);
+  if (k === 'faces' || k === 'clothing' || k === 'sheet' || k === 'voices' || k === 'elements') return cast ? castLine(cast, k as CastPart) : flow.nodes[k].status;
   return flow.nodes[k].status;
 }
 
@@ -104,9 +104,9 @@ export function MainPage() {
   const newTakes = shots.loaded && decidedReady && filmCut.read ? countWords(shots.takes, looked, decided, inCut) : '';
   const lines = useMemo(() => {
     if (!state || !flow) return undefined;
-    const l = boardLines(state, flow, wn, shots.loaded ? shots.takes : undefined);
+    const l = boardLines(state, flow, wn, shots.loaded ? shots.takes : undefined, cast);
     return newTakes ? { ...l, takes: { words: newTakes, href: `${base}/takes` } } : l;
-  }, [state, flow, wn, shots.loaded, shots.takes, newTakes, base]);
+  }, [state, flow, wn, shots.loaded, shots.takes, newTakes, base, cast]);
   if (!state || !flow || !cast || toPage) return <Loading error={error} />;
 
   const onCast = (k?: CastKind) => {
@@ -141,7 +141,7 @@ export function MainPage() {
       )}
       {!place && <div className="duration-200 animate-in fade-in-0"><FlowBoard flow={flow} open={castOpen ? 'cast' : open} onOpen={onOpen} lines={lines} cast={{ data: cast, on: castOpen ? castOn : undefined, toRepo, onCast }} /></div>}
       <PageBody>
-        <StepBar waiting={flow.waiting} step={castOpen ? 'Cast' : open === 'gate' ? undefined : n.name} line={place ? undefined : castOpen ? `${castTabLine(cast)} · a box on the board scrolls here to its group` : stepLine(state, flow, open, wn)} deep={!!place}
+        <StepBar waiting={flow.waiting} step={castOpen ? 'Cast' : open === 'gate' ? undefined : n.name} line={place ? undefined : castOpen ? `${castTabLine(cast)} · a box on the board scrolls here to its group` : stepLine(state, flow, open, wn, cast)} deep={!!place}
           right={place || open === 'gate' || castOpen ? undefined : <NodeRight s={state} n={n} base={base} />}
           back={place ? `Back to ${n.name}` : undefined} backPhoneOnly onBack={() => goBack(router, `${pathname}?open=${open}`)} onWaiting={() => onOpen('gate')} />
         {castOpen && <StepIntro key="cast" step="cast" className="duration-200 animate-in fade-in-0 motion-reduce:animate-none" />}
@@ -153,7 +153,7 @@ export function MainPage() {
             ? <CastTab s={state} cast={cast} base={base} toRepo={toRepo} focus={castOn} onChip={(id, label) => chip(id, label)} />
             : open === 'gate'
             ? <GatePage s={state} flow={flow} base={base} onChip={chip} onPrefill={prefill} />
-            : <NodePage s={state} n={n} base={base} onChip={chip} at={place?.id} onAt={onAt} />}
+            : <NodePage s={state} n={n} base={base} onChip={chip} at={place?.id} onAt={onAt} cast={cast} />}
         </div>
         <ReadingNotes notes={state.warnings} />
       </PageBody>
@@ -163,7 +163,7 @@ export function MainPage() {
 
 /** The board's own words where the drawn board says more than a node's short line: the people boxes from the same
  *  Characters cards, Edit's two lines and Release's posts from What's next. */
-function boardLines(s: FilmState, flow: Flow, wn: WhatsNext, takes?: TakeShots[]): BoardLines {
+function boardLines(s: FilmState, flow: Flow, wn: WhatsNext, takes?: TakeShots[], cast?: CastByKind): BoardLines {
   const N = flow.nodes;
   // Shots: "10 scenes planned · 103 made", every shot of every take of the film's scenes (the Shots page's count)
   const ids = new Set(s.scenes.map((x) => x.id));
@@ -184,5 +184,5 @@ function boardLines(s: FilmState, flow: Flow, wn: WhatsNext, takes?: TakeShots[]
   const release: BoardLines['release'] = p
     ? { line: `${p.n} of ${p.of} posted`, g: p.n >= p.of ? 'done' : wn.view?.current === 'posted' ? 'now' : 'todo' }
     : { line: N.release.short || 'not yet', g: delivered ? 'done' : 'todo' };
-  return { box: { ...castBoxLines(s, flow), ...(shotsBox ? { shots: shotsBox } : {}) }, edit: editW, next: work ? work.detail : wn.next, nextG: work ? (work.go.length ? 'now' : 'run') : undefined, release };
+  return { box: { ...(cast ? castBoxLines(cast, flow) : {}), ...(shotsBox ? { shots: shotsBox } : {}) }, edit: editW, next: work ? work.detail : wn.next, nextG: work ? (work.go.length ? 'now' : 'run') : undefined, release };
 }

@@ -132,10 +132,11 @@ export function CharacterView({ s, c, base, onChip, faceRounds }: {
       </section>
     ),
     face: (
-      <section key="face" data-block="face" aria-label="Face and clothing" className="grid min-w-0 grid-cols-1 gap-4 @[600px]/char:grid-cols-2">
+      <section key="face" data-block="face" aria-label="Face and clothing" className="grid min-w-0 grid-cols-1 gap-4 @[540px]/char:grid-cols-2">
         {/* with its rounds open (to pick a face) the face takes the whole width and Clothing goes under it: side by side
-            the round was crushed into a 150 px column at 1280 (QC round two); folded, the two stay side by side as drawn */}
-        <div data-face-cell className="flex min-w-0 flex-col items-start gap-2 @[560px]/char:flex-row @[560px]/char:gap-4 @[600px]/char:has-[details[open]]:col-span-2">
+            the round was crushed into a 150 px column at 1280 (QC round two); folded, the two stay side by side as drawn,
+            from 540 px, so inside the person page's "Every round" fold (566 px at 1280) they do too */}
+        <div data-face-cell className="flex min-w-0 flex-col items-start gap-2 @[560px]/char:flex-row @[560px]/char:gap-4 @[540px]/char:has-[details[open]]:col-span-2">
           <Label title="Face" mark={mark('faces')} word={c.reused ? 'from the library' : c.face?.pick ? `picked${c.face.pick.date ? ` ${fmtDate(c.face.pick.date)}` : ''}` : faceDone(c) ? 'picked' : 'not picked yet'} />
           <div className="flex w-full min-w-0 flex-1 flex-col gap-2">
             {facePath(c) && <span className="block w-[72px]"><WholePicture path={toRepo(facePath(c))} alt={`${c.name}, face`} className="rounded-[6px] border border-edge" /></span>}

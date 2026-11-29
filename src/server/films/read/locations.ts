@@ -187,6 +187,23 @@ export async function readLocations(
       }
       rounds.push({ id: e.name, date, candidates });
     }
+    // no round folders: the versions at the root ("P05-rowing-boat-v1.png" … "-v4.png", "P09-…-v1-word.png") are the
+    // pictures made, one round, and pick.png copies one of them (another film's rowing boat showed no earlier
+    // pictures)
+    if (!rounds.length) {
+      const own = files.filter((f) => !/^pick\./i.test(f) && f.startsWith(`${pid}-`)).sort(natCmp);
+      if (own.length) {
+        const candidates: Round['candidates'] = [];
+        let date: string | undefined;
+        for (const f of own) {
+          const rel = `${folder}/${f}`;
+          const st = await statOf(abs(ctx, rel));
+          if (st) { sizes.set(rel, st.size); const d = isoDay(st.mtime); if (!date || d < date) date = d; }
+          candidates.push({ id: f.replace(/\.[^.]+$/, '').replace(new RegExp(`^${pid}-${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`), ''), path: rel });
+        }
+        rounds.push({ id: 'versions', date, candidates });
+      }
+    }
     let picked: string | undefined;
     const pickStat = pick && /^pick\./i.test(pick) ? await statOf(abs(ctx, `${folder}/${pick}`)) : undefined;
     if (pickStat) {

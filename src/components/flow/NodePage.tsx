@@ -23,6 +23,7 @@ import type { FlowKey } from '@/components/lib/derive';
 import { LocationsStep, PlaceDeep, ViewsStep } from './Places';
 import { EditNext } from './CutSteps';
 import { CharacterCards, type CastPart } from '@/components/characters/Cards';
+import type { CastByKind } from '@/components/lib/castKinds';
 import { RunningLines } from './RunningNow';
 import { rememberBack } from '@/components/shell/BackLink';
 import { refData } from '@/components/lib/refPick';
@@ -171,8 +172,10 @@ export function NodeRight({ s, n, base }: { s: FilmState; n: FlowNode; base: str
 }
 
 
-export function NodePage({ s, n, base, onChip, at, onAt }: {
+export function NodePage({ s, n, base, onChip, at, onAt, cast }: {
   s: FilmState; n: FlowNode; base: string; onChip: (id: string, label: string, ref?: string) => void;
+  /** The cast by kind (castKinds): the people steps show its people and count as its stages line. */
+  cast?: CastByKind;
   /** A place opened inside the Locations or Views step. */
   at?: string;
   onAt?: (id: string) => void;
@@ -194,7 +197,7 @@ export function NodePage({ s, n, base, onChip, at, onAt }: {
       {n.key === 'loc' ? <LocationsStep s={s} onAt={open} onChip={onChip} />
         : n.key === 'views' ? <ViewsStep s={s} onAt={open} onChip={onChip} />
         : n.key === 'edit' ? null
-        : CAST_STEP[n.key] ? <CharacterCards s={s} part={CAST_STEP[n.key]!} base={base} onChip={onChip} parts={n.key === 'elements' ? n.parts : undefined} />
+        : CAST_STEP[n.key] ? (cast ? <CharacterCards s={s} cast={cast} part={CAST_STEP[n.key]!} base={base} onChip={onChip} parts={n.key === 'elements' ? n.parts : undefined} /> : null)
         : n.parts.length ? <Rows parts={n.parts} onChip={onChip} /> : null}
       <Feed query={`place=${n.key}`} from={`the ${n.name} node on Main`} />
     </>

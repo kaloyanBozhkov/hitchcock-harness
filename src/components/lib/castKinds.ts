@@ -139,10 +139,10 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
   const sceneIds = s.scenes.map((x) => x.id);
   const namedIn = (ids: string[]) => s.scenes.filter((sc) => sc.names?.some((n) => ids.includes(n))).map((sc) => sc.id);
   const delivered = s.film.status === 'delivered';
-  /** A card of "Waiting for you" asks about this ID (a character's, a look's, a prop's). */
-  const waitsOn = (id: string) => items.some((it) => (it.card?.ids ?? []).includes(id) || it.gate?.id === id || (it.voiceIds ?? []).includes(id));
+  /** A card of "Waiting for you" asks about this ID (a character's, a look's, a prop's): waitAbout. */
+  const waitsOn = (id: string) => items.some((it) => waitAbout(it, id));
 
-  // a delivered film's character with no files at all needed none (derive.ts castOf, Cards.tsx castAll): left out
+  // a delivered film's character with no files at all needed none (derive.ts castOf): left out
   const chars = s.characters.filter((c) => !delivered || c.extra || c.face?.rounds.length || c.sheet?.path || c.voice?.rounds.length || c.voice?.elementLine || (c.element && c.element.state !== 'none'));
   const byBase = new Map<string, { base?: CharacterRef; looks: { letter: string; c: CharacterRef }[] }>();
   for (const c of chars) {
@@ -183,8 +183,8 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
     // "Non-speaking 0 of N")
     const imageMark = (c: CharacterRef): CastMark => (c.imageElement || delivered || sheetMark(c) === 'done' ? 'done' : 'todo');
     const imagePath = (c: CharacterRef) => (imageMark(c) === 'done' ? c.sheet?.path : undefined);
-    // done by the rule with no element id on file: said so, never "registered"
-    const imageWords = (c: CharacterRef) => (imageMark(c) === 'done' && !c.imageElement ? `From the ${c.extra ? 'group picture' : 'sheet'} · no element id on file` : undefined);
+    // done by the rule with no id in elements.json: said so in plain words, never "registered"
+    const imageWords = (c: CharacterRef) => (imageMark(c) === 'done' && !c.imageElement ? `Made from the ${c.extra ? 'group picture' : 'sheet'} · not recorded in the elements list` : undefined);
     // a part ticked done shows a picture: the face made inside the sheet (a silent one with no face round), the
     // clothing brought with a sheet from the library
     const faceShown = (c?: CharacterRef) => facePathOf(c) ?? (c && faceDone(c) ? c.picks?.face ?? c.sheet?.path : undefined);
@@ -297,7 +297,8 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
     const scenes = namedIn([p.id]);
     const notUsed = known && !scenes.length;
     const done = tiles.filter((t) => t.mark === 'done').length;
-    const earlier = (p.rounds ?? []).flatMap((r) => r.candidates.filter((c) => c.path && c.id !== p.pick).map((c) => c.path!));
+    // the pictures not picked: only when the pick is known (a picture pick.png copies none of is no earlier one)
+    const earlier = p.pick ? (p.rounds ?? []).flatMap((r) => r.candidates.filter((c) => c.path && c.id !== p.pick).map((c) => c.path!)) : [];
     return {
       id: p.id, name: p.name, kind: 'object' as const, avatar: p.path, scenes, tiles, looks: [], done, of: tiles.length, waiting, ids: [p.id], prop: p,
       ...(place ? { place } : {}), ...(earlier.length ? { earlier } : {}), ...(notUsed ? { notUsed: true } : {}),
@@ -318,11 +319,17 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
   // the stages: exactly what each step lists and counts (Character elements: the new video elements only)
   // a look named in the scene files with no folder yet (Tobias's look b) is a clothing and a sheet still to make: the
   // steps cannot list what has no folder, but the stages count it, so they never read done beside a row that is not
-  const toMakeLooks = people.flatMap((m) => m.looks.filter((l) => l.toMake));
+  // (a group's look to make is a group picture, which neither step lists: not counted)
+  const toMakeLooks = people.filter((m) => !m.group).flatMap((m) => m.looks.filter((l) => l.toMake));
+  // a person in looks wears the looks' clothing and sheets: the person's own wardrobe round or sheet (the base the looks
+  // came from) is not counted beside them, as their row and their page count only the looks' (else
+  // Maren read "Clothing 11 of 11" beside 8 clothing tiles); it stays in "Every round"
+  const inLooks = new Set(people.filter((m) => m.looks.length && m.ref && !castKey(m.ref).look).map((m) => m.id));
   const stageOf = (k: FlowKey, label: string): CastStage => {
     const n = N[k];
-    const parts = k === 'elements' && n.parts.some((p) => p.newElement) ? n.parts.filter((p) => p.newElement) : n.parts;
-    const more = k === 'clothing' ? toMakeLooks.filter((l) => l.tiles.some((t) => t.key === 'clothing')).length : k === 'sheet' ? toMakeLooks.length : 0;
+    const parts = k === 'elements' && n.parts.some((p) => p.newElement) ? n.parts.filter((p) => p.newElement)
+      : k === 'clothing' || k === 'sheet' ? n.parts.filter((p) => !inLooks.has(p.id)) : n.parts;
+    const more = k === 'clothing' || k === 'sheet' ? toMakeLooks.length : 0;
     const mark: CastMark = n.state === 'done' || n.state === 'locked' ? (more ? 'todo' : 'done') : n.state === 'pick' ? 'now' : n.state === 'running' ? 'run' : 'todo';
     return { key: k, label, done: parts.filter((p) => p.state === 'done').length, of: parts.length + more, mark: parts.length + more ? mark : 'todo' };
   };
@@ -366,9 +373,25 @@ export const standWords = (m: CastMember): string => (m.notUsed ? 'Not used' : m
  *  block). */
 export const asksId = (lookId?: string): string => (lookId ? `asks-${lookId}` : 'asks');
 
-/** The look a waiting item is about (its card or pick names the look's ID), else none: the item is the person's own. */
+/** Whether a waiting item is about this ID: its card's ids, its pick or its voices name it. A look ("C01c", a group's
+ *  "C06a-C06a" named "C06a" in the files) also when the card's ids hold its person and the card's own id or title names
+ *  the look: Alma's card about a look's sheet keeps only the person's ID (derive.ts aboutSheet; else
+ *  the look read "Being made" while Waiting for you asked for a yes). A person's ID does not take a card that
+ *  names one of its looks. */
+export function waitAbout(it: WaitItem, id: string): boolean {
+  if (it.gate?.id === id || (it.voiceIds ?? []).includes(id)) return true;
+  const c = it.card;
+  if (!c) return false;
+  const k = castKey({ id });
+  const words = `${c.id ?? ''} ${c.title}`;
+  if (!k.look) return c.ids.includes(id) && !(/^C\d+$/.test(id) && new RegExp(`\\b${id}[a-z]\\b`).test(words));
+  const named = `${k.base}${k.look}`;
+  return c.ids.includes(id) || c.ids.includes(named) || (c.ids.includes(k.base) && new RegExp(`\\b${named}\\b`).test(words));
+}
+
+/** The look a waiting item is about (waitAbout names the look), else none: the item is the person's own. */
 export function lookOfWait(m: Pick<CastMember, 'looks'>, it: WaitItem): CastLook | undefined {
-  return m.looks.find((l) => (it.card?.ids ?? []).includes(l.id) || it.gate?.id === l.id || (it.voiceIds ?? []).includes(l.id));
+  return m.looks.find((l) => waitAbout(it, l.id));
 }
 
 /** The member a character or prop ID belongs to: C01b → Maren, P05 → the rowing boat. */

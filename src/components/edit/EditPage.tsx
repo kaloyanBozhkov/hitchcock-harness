@@ -831,9 +831,12 @@ export function EditPage() {
         const from = Math.min(startF(a.clip, fps), startF(b.clip, fps)), to = Math.max(endF(a.clip, fps), endF(b.clip, fps));
         const refs = tl.tracks.slice(Math.min(ia, ib), Math.max(ia, ib) + 1).filter((x) => x.kind === a.track.kind || x.kind === b.track.kind)
           .flatMap((x) => x.clips.filter((k) => startF(k, fps) >= from && endF(k, fps) <= to).map((k) => ({ trackId: x.id, clipId: k.id })));
-        // added to what is selected, so a range continues a selection instead of replacing it ; the clip
-        // Shift-clicked is the one clicked last, so it leads (what "Just one" keeps, and where the next range starts)
-        selectMany([...group.slice(1), sel, ...refs], r);
+        // added to what is selected, so a range continues a selection instead of replacing it; the clip
+        // Shift-clicked is the one clicked last, so it leads (what "Just one" keeps, and where the next range starts).
+        // The range's own clips go first and the anchor just before the lead, so the lead taken out falls back to the
+        // clip clicked before it (the anchor), never to a clip nobody clicked
+        const k = new Set([keyOf(sel), keyOf(r)]);
+        selectMany([...group.slice(1), ...refs.filter((x) => !k.has(keyOf(x))), sel, r], r);
         return;
       }
     }

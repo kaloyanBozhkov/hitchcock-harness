@@ -113,6 +113,8 @@
     "move-over-link:test": "tsx scripts/move-over-link-test.ts",
     "watch-guard:test": "tsx scripts/watch-guard-test.ts",
     "media-length:test": "tsx scripts/media-length-test.ts",
+    "keeper-ctl:test": "tsx scripts/keeper-ctl-test.ts",
+    "render-queue-now:test": "tsx scripts/render-queue-now-test.ts",
     "test:quick": "node tests/run.mjs quick",
     "test:changed": "node tests/run.mjs changed",
     "test:slow": "node tests/run.mjs slow"
