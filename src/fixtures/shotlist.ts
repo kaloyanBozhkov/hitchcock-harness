@@ -9,7 +9,7 @@
 import type { GenPlan } from '@/components/shots/places';
 import { genOf } from '@/components/shots/places';
 import type { ShotList } from '@/server/films/read/shotlist';
-import { mockShots, PICKUP_FILE, PICKUP_ROWS_FILM } from './shots';
+import { FILM_NUMBERS_SAMPLE, mockShots, PICKUP_FILE, PICKUP_ROWS_FILM } from './shots';
 
 /** The sample pick-ups of the-lighthouse's S1 (shots.ts): FIX-rock-S1 redoes shot 2, FIX-hall-S1 shots 3 and 4. */
 export const PICKUP_ROWS_GENS: GenPlan[] = [
@@ -31,6 +31,8 @@ export function mockShotList(film: string): ShotList {
   }
   gens.push({ name: 'FIX-cork-S2', scene: 'S2', plan: PICKUP_FILE.shots.map((s) => ({ id: s.id, t0: s.t0, t1: s.t1 })), written: LATER });
   if (film === PICKUP_ROWS_FILM) gens.push(...PICKUP_ROWS_GENS);
+  // sample-film-numbers' pick-up redoes the plan's shot 7
+  if (film === FILM_NUMBERS_SAMPLE) gens.push({ name: 'FIX-win-S2', scene: 'S2', plan: [{ id: '7', t0: 0, t1: 6 }], prompt: ['7'], written: LATER });
   if (gens.some((g) => g.name === 'S3')) {
     const times = [[0, 5.2], [5.2, 10.6], [10.6, 16]];
     gens.push({ name: 'FIX-S3-again', scene: 'S3', written: LATER + 3600000, previz: `${PV}/S3/S3-previz-take-2.mp4`,

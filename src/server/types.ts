@@ -620,6 +620,11 @@ export interface TimelineClip {
   unlinked?: boolean;           // a picture clip or its sound, set free of the other (13 Nov): an edit on one no longer touches the other
   link?: string;                // a picture clip and its sound kept together on any tracks: the same id on exactly the two; a move, trim, split, delete or speed change of one does the other too. Without it the V1/A1 pair is found by place. `unlinked` still sets the two free
   flip?: 'h';                   // picture clips: mirrored left to right (the render's hflip), wherever the clip is used
+  /** The edits of the takes that played this place before (a trim is never lost by trying another take): when another take's shot takes a clip's place,
+   *  the old clips as the user had cut them (trims, speed, pieces, mirror) and their sound (track, offset, fades, level)
+   *  are kept here, on a picture clip of the new take; putting that take back there brings them back
+   *  (components/edit/editMemory.ts). Set by the page and the take tool; never rendered. Newest first. */
+  was?: KeptEdit[];
   dissolve?: number;            // seconds of dissolve (picture) or cross-fade (sound) with the clip that ends where this one starts on its track, centred on the join
   gainPoints?: { t: number; db: number }[];   // sound: level changes inside the clip, t in seconds of the source file (the clock of in and out), dB added to gain, linear in dB between points, flat before the first and after the last
   // ---- the timeline from day one (15 Nov 2026, ASKS 47; ARCHITECTURE.md "The timeline from day one"). A planned clip is
@@ -645,6 +650,18 @@ export interface TimelineClip {
 }
 export interface BoardPanel { k: number; of: number; n: number; s: number }
 export type PlanKind = 'line' | 'shot' | 'board';
+/** One remembered edit of a place (TimelineClip.was): the clips of one take as they played there, each `rel` frames
+ *  from the place's start (a sound that led its picture is negative). `src` the take's file; `cuts` and `seconds` the
+ *  take as it was read then, so a take whose file or shots changed since is laid whole instead. `whole`: the scene's
+ *  whole take, every clip of the scene. */
+export interface KeptEdit {
+  id: string; src: string; scene: string; take: string;
+  seconds?: number; cuts?: number[];
+  frames: number;
+  pics: { rel: number; clip: TimelineClip }[];
+  sounds: { rel: number; track: string; trackName?: string; clip: TimelineClip }[];
+  whole?: boolean;
+}
 export interface TimelineTrack {
   id: string;                   // "V1", "A1", "A2", "C1"
   kind: TrackKind;

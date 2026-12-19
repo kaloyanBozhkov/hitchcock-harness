@@ -140,8 +140,8 @@ export function newerWords(x: NewerTake, name: string): string {
 }
 
 /** What the press does, for its title. */
-export function newerTryTitle(x: NewerTake, name: string): string {
+export function newerTryTitle(x: NewerTake, name: string, word?: (scene: string, id: string) => string): string {
   const more = x.count > 1 ? ` ${x.count === 2 ? 'One more later take waits' : `${x.count - 1} more later takes wait`} too, in the Takes view.` : '';
-  const what = x.shot ? `Shows shot ${x.shot.tag ?? x.shot.n} of ${name} in this shot's place` : `Shows ${name} in the place of ${x.scene}, its shots in order`;
+  const what = x.shot ? `Shows ${word ? word(x.scene, x.shot.tag ?? String(x.shot.n)) : `shot ${x.shot.tag ?? x.shot.n}`} of ${name} in this shot's place` : `Shows ${name} in the place of ${x.scene}, its shots in order`;
   return `${what}, not in the film yet: Use in the film keeps it, Back to the film drops it.${more}`;
 }

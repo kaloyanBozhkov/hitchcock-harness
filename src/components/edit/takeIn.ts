@@ -23,9 +23,10 @@ import { smpte } from '@/components/lib/format';
 import { deleteClips, endF, findClip, lenF, startF, takeRefusal, toF, totalF, trimClip } from './model';
 import { parseShotId } from './shotCols';
 import {
-  clipFrames, madeFromOf, mainTracks, ownShotOf, pickupOf, sceneOf, shotClips, shotNo, shotsOf, shotTimeline, subTag, takeFile, withMadeFrom, withPicks,
+  clipFrames, clipPlaceId, takesOf, madeFromOf, mainTracks, ownShotOf, pickupOf, placeIdOf, putTake, takeShotOf, sceneOf, shotClips, shotNo, shotsOf, shotTimeline, subTag, takeFile, withMadeFrom, withPicks,
   type BySrc, type Pick, type Shot, type TakeShots,
 } from './shots';
+import { layCheck, layWords } from './layCheck';
 
 export interface TakeInAsk {
   /** The scene the take goes in ("S5"); it must be the take's own scene. */
@@ -51,6 +52,11 @@ export interface TakeInAsk {
   at?: number;
   /** Put the take in although its scene has no clip in the cut: where the page would, after the scene before it. */
   newScene?: boolean;
+  /** The clips (ids on the main picture track, one run) the one shot named goes in place of, exactly. */
+  inPlaceOf?: string[];
+  /** A scene's own take in the scene's place whole, in its own order, every clip of the scene going (shots.ts putTake),
+   *  whatever its numbers; taken by itself when the take's numbers are not sure against the film's. */
+  wholeTake?: boolean;
 }
 
 /** A picture clip the change takes out or puts in. */
@@ -71,6 +77,8 @@ export interface TakeInDone {
   said: string[];
   /** The cut's other clips that were one clip over several shots, cut at their shots as the page cuts them. */
   split: boolean;
+  /** The placement check on the cut after the change (layCheck.ts), as sentences: each to fix or report. */
+  check: string[];
 }
 
 const r6 = (s: number) => Math.round(s * 1e6) / 1e6;
@@ -171,13 +179,40 @@ export function takeIn(raw: Timeline, by0: BySrc, names: Map<string, string>, or
   // a shot of the take the film shows already (from the file it would be put in from) stays as it is, the user's trims
   // kept, as a click on such a shot in the Takes view only plays it; unless a trim is asked for it
   const wantSrc = ask.copy?.src ?? t.src;
-  const shown = new Set(v.clips.filter((c) => !c.muted && !c.plan && c.src === wantSrc).map((c) => ownShotOf(c, by)?.i).filter((i): i is number => i !== undefined));
+  // (by the take as read now: a clip laid before a recut shows the new piece its middle falls in, shots.ts takeShotOf)
+  const shown = new Set(v.clips.filter((c) => !c.muted && !c.plan && c.src === wantSrc).map((c) => takeShotOf(c, by)?.i).filter((i): i is number => i !== undefined));
   const already = chosen.filter((s) => shown.has(s.i) && !trimsAt.has(s));
   if (already.length) said.push(`${ask.scene} ${already.length === 1 ? 'shot' : 'shots'} ${and(already.map(idOf))} of ${name}: in the film already, left as ${already.length === 1 ? 'it is' : 'they are'} (trims kept).`);
-  const toPut = chosen.filter((s) => !already.includes(s));
+  let toPut = chosen.filter((s) => !already.includes(s));
+  // in place of named clips: one shot, exactly there
+  if (ask.inPlaceOf?.length) {
+    const one = ask.shots?.length ? chosen : shots.length === 1 ? shots : [];
+    if (one.length !== 1) return { error: `--in-place-of puts one shot in place of the clips named: name that shot with --shot (${name}'s shots are ${and(shots.map(idOf))}).` };
+    const s = one[0];
+    const playing = v.clips.find((c) => !c.muted && !c.plan && takeFile(c) === t.src && takeShotOf(c, by)?.i === s.i && !ask.inPlaceOf!.some((x) => x === c.id || x === c.id.split(/[~.]/)[0]));
+    if (playing) return { error: `${name} shot ${idOf(s)} plays in the film already, at ${smpte(playing.at, fps)} (${playing.id}, “${playing.label ?? playing.id}”): putting it in place of ${and(ask.inPlaceOf)} too would play that moment twice. Take that clip out first, or name it with --in-place-of.` };
+    toPut = [s];
+    said.splice(0, said.length, ...said.filter((x) => !x.includes('in the film already')));
+  }
+  // a scene's own take whose numbers are not sure against the film's (cut into another count, numbered on its own): it
+  // goes in whole, in the scene's place, never shot by shot by number
+  const sceneClips0 = scene.filter((c) => !c.muted);
+  const peers = [...takesOf(sceneClips0, by), t];
+  const numbersUnsure = !pickup && !ask.shots?.length && !ask.inPlaceOf?.length && (shots.some((s) => !placeIdOf(t, s, peers).sure) || sceneClips0.some((c) => takeFile(c) !== t.src && !c.plan && !!by.get(c.src ?? '') && !clipPlaceId(c, by, peers)?.sure));
+  if ((ask.wholeTake || numbersUnsure) && (ask.trims?.length || ask.copy || ask.keep?.length || ask.leaveOut?.length)) return { error: `${name} goes in whole here, in the scene's place (${ask.wholeTake ? '--whole-take' : 'its shots are not numbered as the film\'s take: cut into another count, or numbered on its own'}): --trim, --copy, --keep and --leave-out do not apply. Lay it first, then change it in a second step, or swap one shot with --shot and --in-place-of.` };
+  if (ask.wholeTake && (pickup || ask.shots?.length || ask.leaveOut?.length || ask.keep?.length || ask.inPlaceOf?.length)) return { error: '--whole-take puts a scene\'s own take in whole, in the scene\'s place: it cannot be used with --shot, --leave-out, --keep or --in-place-of, nor for a pick-up.' };
+  if (ask.wholeTake || numbersUnsure) {
+    takeRefusal();
+    const w = putTake(tl, ask.scene, t, name, by, undefined, order);
+    const no = takeRefusal();
+    if (no) return { error: no };
+    if (!w) return { note: `${ask.scene}: ${name} is in the film as asked already; nothing to change.`, out: [], in: [], delta: 0, take: t, shots, said, split: tl !== raw, check: [] };
+    if (numbersUnsure && !ask.wholeTake) said.push(`${name}'s shots are not numbered as the film's take of ${ask.scene} (cut into another count, or numbered on its own), so it goes in whole, in the scene's place, every clip of the scene taken out; name one shot with --shot and --in-place-of to swap only that.`);
+    return finish(w.tl, w.placed.map((x) => ({ n: x.n, tag: x.tag, clipId: x.clipId })), [], w.note, []);
+  }
   // the Takes view's "Use in the film" for each shot (shots.ts withPicks → putShot), one after the other
   takeRefusal();
-  const picks: Pick[] = toPut.map((s) => ({ scene: ask.scene, n: s.n, src: t.src, ...(subTag(s) ? { tag: subTag(s) } : {}), ...(ask.at !== undefined ? { at: ask.at } : {}) }));
+  const picks: Pick[] = toPut.map((s) => ({ scene: ask.scene, n: s.n, src: t.src, ...(subTag(s) ? { tag: subTag(s) } : {}), ...(ask.at !== undefined ? { at: ask.at } : {}), ...(ask.inPlaceOf?.length ? { inPlaceOf: ask.inPlaceOf } : {}) }));
   const e = withPicks(tl, picks, by, nm, undefined, order);
   const why = takeRefusal();
   if (why) return { error: why };
@@ -189,7 +224,7 @@ export function takeIn(raw: Timeline, by0: BySrc, names: Map<string, string>, or
   // a scene's own take: the scene's clips it did not replace go too (not a pick-up's new beat, not a place kept)
   const placedIds = new Set(placed.map((x) => x.clipId));
   let gone: TimelineClip[] = [];
-  if (!pickup && !ask.shots?.length) {
+  if (!pickup && !ask.shots?.length && !ask.inPlaceOf?.length) {
     // (a clip of the take's own shot already there, which putShot left as it was, stays)
     const ownChosen = (c: TimelineClip) => takeFile(c) === t.src && !c.muted && chosen.some((s) => (c.in + c.out) / 2 >= s.in && (c.in + c.out) / 2 < s.out);
     gone = shotClips(cur, by, ask.scene).filter((c) => !placedIds.has(c.id) && !ownChosen(c) && !by.get(takeFile(c) ?? '')?.newBeat && !keepNs.has(shotNo(c, by) ?? -1));
@@ -201,6 +236,35 @@ export function takeIn(raw: Timeline, by0: BySrc, names: Map<string, string>, or
     }
     const kept = shotClips(cur, by, ask.scene).filter((c) => keepNs.has(shotNo(c, by) ?? -1));
     if (kept.length) said.push(`Kept as ${kept.length === 1 ? 'it is' : 'they are'}: ${and(kept.map((c) => c.label ?? c.id))}.`);
+  }
+  // a pick-up's whole take in place of another take of it cut into more shots: the old take's shots it had no shot for,
+  // played beside the new ones, go too, so nothing of the take replaced is left (a take of two pieces replaced by one
+  // of shots 6a and 6b)
+  if (pickup && !ask.shots?.length && !ask.inPlaceOf?.length && placed.length) {
+    const gen = pickupOf(t.src, t, ask.scene);
+    const vNow = mainTracks(cur).v!;
+    const mineNow = (c: TimelineClip) => placedIds.has(c.id) || (takeFile(c) === t.src);
+    const fps0 = cur.fps;
+    const run = vNow.clips.filter(mineNow).sort((x, y) => x.at - y.at);
+    const lo = Math.min(...run.map((c) => startF(c, fps0))), hi = Math.max(...run.map((c) => endF(c, fps0)));
+    const left: TimelineClip[] = [];
+    let grew = true;
+    let a0 = lo, b0 = hi;
+    while (grew) {
+      grew = false;
+      for (const c of vNow.clips) {
+        if (left.includes(c) || mineNow(c) || c.muted || sceneOf(c, by) !== ask.scene) continue;
+        if (takeFile(c) === t.src || pickupOf(takeFile(c), by.get(takeFile(c) ?? ''), ask.scene) !== gen) continue;
+        if (Math.abs(startF(c, fps0) - b0) <= 1 || Math.abs(endF(c, fps0) - a0) <= 1) { left.push(c); a0 = Math.min(a0, startF(c, fps0)); b0 = Math.max(b0, endF(c, fps0)); grew = true; }
+      }
+    }
+    if (left.length) {
+      const d = deleteClips(cur, left.map((c) => ({ trackId: vNow.id, clipId: c.id })), true);
+      const no = takeRefusal();
+      if (no || !d) return { error: no ?? `The old clips of ${gen} could not be taken out.` };
+      cur = d.tl;
+      gone = [...gone, ...left];
+    }
   }
 
   // the trims, as the page trims a shot with gaps closing (its sound with it)
@@ -236,30 +300,36 @@ export function takeIn(raw: Timeline, by0: BySrc, names: Map<string, string>, or
     }
   }
 
-  // what changed, read from the two cuts (a clip only moved is neither)
-  const was = v.clips;
-  const now = mainTracks(cur).v?.clips ?? [];
-  const out = was.filter((c) => !now.some((x) => same(x, c))).map((c) => pieceOf(c, fps));
-  const put = now.filter((c) => !was.some((x) => same(x, c))).map((c) => pieceOf(c, fps));
-  const delta = totalF(cur) - totalF(tl);
-  const split = tl !== raw;
-  if (!out.length && !put.length) return { note: `${ask.scene}: ${name} is in the film as asked already; nothing to change.`, out, in: put, delta: 0, take: t, shots, said, split };
+  return finish(cur, placed, gone, e?.note, trimWords);
 
-  // the note, in the words of the page's own steps
-  const firstAt = Math.min(...put.map((p) => p.at), ...out.map((p) => p.at));
-  const oldTakes = [...new Set(out.map((p) => { const c = was.find((k) => k.id === p.id); return c ? nm.get(takeFile(c) ?? '') ?? c.takeRef?.take ?? p.label : p.label; }).filter((x) => x !== name))];
-  const ids = placed.map((p) => p.tag ?? String(p.n));
-  const head = !ids.length ? `${ask.scene}: ${name} as the film has it, its other clips taken out${oldTakes.length ? ` (${and(oldTakes)})` : ''}`
-    : ask.shots?.length
-    ? (placed.length === 1 && e ? e.note.replace(/, \d+ f (longer|shorter)/, '') : `${ask.scene} ${ids.length === 1 ? 'shot' : 'shots'} ${and(ids)}: ${name}`)
-    : `${ask.scene}: ${name} put in, one clip per shot (${ids.length === 1 ? 'shot' : 'shots'} ${and(ids)})${oldTakes.length ? ` in place of ${and(oldTakes)}` : ''}`;
-  const parts = [
-    head,
-    ask.copy ? `played from its ${ask.copy.what?.trim() || 'processed'} copy (${ask.copy.src.replace(/^assets\/films\/[^/]+\//, '')})` : '',
-    trimWords.length ? `trimmed: ${trimWords.join('; ')}` : '',
-    gone.length && ids.length ? `${gone.length} old ${gone.length === 1 ? 'clip' : 'clips'} of the scene taken out` : '',
-    delta ? `${Math.abs(delta)} f ${delta > 0 ? 'longer' : 'shorter'}` : '',
-  ].filter(Boolean);
-  const note = `${parts.join(', ')}, at ${smpte(firstAt / fps, fps)} (take tool)${split ? ' · clips cut at their shots' : ''}`;
-  return { tl: cur, note, out, in: put, delta, take: t, shots, said, split };
+  /** What changed, read from the two cuts (a clip only moved is neither), the note in the words of the page's own steps,
+   *  and the placement check on the cut after. */
+  function finish(cur: Timeline, placed: { n: number; tag?: string; clipId: string }[], gone: TimelineClip[], putNote: string | undefined, trimWords: string[]): TakeInDone {
+    const was = v!.clips;
+    const now = mainTracks(cur).v?.clips ?? [];
+    const out = was.filter((c) => !now.some((x) => same(x, c))).map((c) => pieceOf(c, fps));
+    const put = now.filter((c) => !was.some((x) => same(x, c))).map((c) => pieceOf(c, fps));
+    const delta = totalF(cur) - totalF(tl);
+    const split = tl !== raw;
+    if (!out.length && !put.length) return { note: `${ask.scene}: ${name} is in the film as asked already; nothing to change.`, out, in: put, delta: 0, take: t, shots, said, split, check: [] };
+    const firstAt = Math.min(...put.map((p) => p.at), ...out.map((p) => p.at));
+    const oldTakes = [...new Set(out.map((p) => { const c = was.find((k) => k.id === p.id); return c ? nm.get(takeFile(c) ?? '') ?? c.takeRef?.take ?? p.label : p.label; }).filter((x) => x !== name))];
+    const ids = placed.map((p) => p.tag ?? String(p.n));
+    const whole = !!putNote && /: the whole of /.test(putNote);
+    const head = whole ? putNote!.replace(/, \d+ f (longer|shorter)/, '')
+      : !ids.length ? `${ask.scene}: ${name} as the film has it, its other clips taken out${oldTakes.length ? ` (${and(oldTakes)})` : ''}`
+      : ask.shots?.length || ask.inPlaceOf?.length
+      ? (placed.length === 1 && putNote ? putNote.replace(/, \d+ f (longer|shorter)/, '') : `${ask.scene} ${ids.length === 1 ? 'shot' : 'shots'} ${and(ids)}: ${name}`)
+      : `${ask.scene}: ${name} put in, one clip per shot (${ids.length === 1 ? 'shot' : 'shots'} ${and(ids)})${oldTakes.length ? ` in place of ${and(oldTakes)}` : ''}${putNote && /earlier edit/.test(putNote) ? ', with your earlier edit put back' : ''}`;
+    const parts = [
+      head,
+      ask.copy ? `played from its ${ask.copy.what?.trim() || 'processed'} copy (${ask.copy.src.replace(/^assets\/films\/[^/]+\//, '')})` : '',
+      trimWords.length ? `trimmed: ${trimWords.join('; ')}` : '',
+      gone.length && ids.length ? `${gone.length} old ${gone.length === 1 ? 'clip' : 'clips'} of the scene taken out` : '',
+      delta ? `${Math.abs(delta)} f ${delta > 0 ? 'longer' : 'shorter'}` : '',
+    ].filter(Boolean);
+    const note = `${parts.join(', ')}, at ${smpte(firstAt / fps, fps)} (take tool)${split ? ' · clips cut at their shots' : ''}`;
+    const check = layWords(layCheck(tl, cur, by));
+    return { tl: cur, note, out, in: put, delta, take: t, shots, said, split, check };
+  }
 }

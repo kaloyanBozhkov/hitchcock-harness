@@ -13,7 +13,7 @@
 import type { Timeline, TimelineClip } from '@/server/types';
 import { OPEN_KEYS } from './cutLink';
 import { startF, endF, takeRefusal, type ClipRef } from './model';
-import { inFilm, mainTracks, ownShotOf, pickKey, samePlace, sceneOf, shotKey, shotNo, shotOf, shotsOf, subTag, withPicks, type BySrc, type Pick, type Shot, type TakeShots } from './shots';
+import { inFilm, mainTracks, ownShotOf, pickKey, samePlace, sceneOf, shotKey, shotNo, shotOf, shotsOf, subTag, takeShotOf, withPicks, type BySrc, type Pick, type Shot, type TakeShots } from './shots';
 import { parseShotId } from './shotCols';
 import { cutDifferently } from './shotPlan';
 import { layoutInCut, layoutOfTake, layoutShotOfTake, sameShotIn, type Layout } from './layouts';
@@ -200,7 +200,8 @@ export function resolveOpenAt(o: OpenAt, x: OpenCtx): Opened {
     if (!fresh.length) {
       // the film uses it already: its clip, selected
       const v = mainTracks(tl).v;
-      const c = v?.clips.find((k) => k.src === take.src && want.some((s) => ownShotOf(k, by)?.i === s.i));
+      // (the take as read now, as `used` is: a clip laid before a recut, by the new piece it shows: shots.ts takeShotOf)
+      const c = v?.clips.find((k) => k.src === take.src && want.some((s) => takeShotOf(k, by)?.i === s.i));
       if (v && c) return { kind: 'clip', ref: { trackId: v.id, clipId: c.id }, frame: lead(startF(c, fps), fps), span: clipSpan(c, fps), say: `${shotWords(take.scene, want)} of ${name} is in the cut already.` };
       return missing(`${shotWords(take.scene, want)} of ${name} is in the cut already.`);
     }

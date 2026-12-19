@@ -40,7 +40,7 @@ const lighthouse = boardFilm as unknown as FilmState;
 const repo = lighthouse.film.repo;
 const FROM = 'assets/films/the-lighthouse/';
 
-type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-released' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox' | 'sample-newer-take';
+type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-released' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox' | 'sample-newer-take' | 'sample-film-numbers';
 const ref = (slug: Id, title: string, stage: FilmRef['stage']): FilmRef => ({ slug, title, folder: `${repo}/assets/films/${slug}`, repo, flow: 'video-driven', status: 'in-progress', stage, aspect: '9:16' });
 export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   'sample-left-start': ref('sample-left-start', "Sample · what's next: nothing done", 9),
@@ -59,6 +59,9 @@ export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   'sample-takes-inbox': ref('sample-takes-inbox', 'Sample · five takes came back', 9),
   // a later take of a scene, looked at, not in the film (its takes in fixtures/shots.ts newerSample)
   'sample-newer-take': ref('sample-newer-take', 'Sample · newer takes not in the film', 9),
+  // a scene whose film's take is placed by its under.json (its takes in fixtures/shots.ts filmNumbersSample):
+  // S2's grey take 1 is the planned take's shots 3–7, and a pick-up standing for the plan's 7 plays in its fifth place
+  'sample-film-numbers': ref('sample-film-numbers', 'Sample · shot numbers by the take in the film', 9),
 };
 /** The samples where nothing is approved, ticked or full size yet. */
 const START = (slug: string) => slug === 'sample-left-start' || slug === 'sample-left-pickups' || slug === 'sample-left-pickupqc' || slug === 'sample-left-landed';
@@ -106,6 +109,15 @@ export function leftSampleCut(slug: string): Cut | undefined {
     Object.assign(v2, { version: 'v2', basedOn: 'v1', note: 'moved the first line −28 f', at: '2026-11-14T09:00:00.000Z' });
     const v3: Timeline = { ...(JSON.parse(JSON.stringify(v1)) as Timeline), version: 'v3', basedOn: 'v2', note: 'undo: back to v1', at: '2026-11-14T09:01:00.000Z' };
     c = { current: v3, versions: [refOf(v1), refOf(v2), refOf(v3)], timelines: [v1, v2], sourceSeconds: seconds };
+  } else if (slug === 'sample-film-numbers') {
+    // S2's last clip of grey take 1 (its fifth shot, the plan's 7) played from the pick-up FIX-win-S2 instead
+    const t: Timeline = JSON.parse(JSON.stringify(v1)) as Timeline;
+    const src = `assets/films/${slug}/generations/FIX-win-S2/takes/take1/FIX-win-S2-take1-480p.mp4`;
+    for (const [tr, id] of [['V1', 'c8'], ['A1', 'c8a']] as const) {
+      const k = t.tracks.find((x) => x.id === tr)!.clips.find((x) => x.id === id)!;
+      Object.assign(k, { src, in: 0, out: 5.833, label: 'S2 · FIX-win-S2 · take 1 · shot 7', takeRef: { scene: 'S2', take: 'FIX-win-S2 · take 1' } });
+    }
+    c = { current: t, versions: [refOf(t)], sourceSeconds: { ...seconds, [src]: 6 } };
   } else {
     c = { current: v1, versions: [refOf(v1)], sourceSeconds: seconds };
   }

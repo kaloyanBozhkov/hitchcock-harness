@@ -11,6 +11,7 @@ import { readVariedShots } from '@/components/edit/variedShots';
 import { readUnder } from '@/components/edit/underShots';
 import { countNote, shotCount, type ShotCount } from '@/components/edit/shotCount';
 import { FFMPEG, probe } from './probe';
+import { readTakeCutsNew } from './cutEngine';
 import { chooseCuts, CUT_METHOD, isShort, parseScores, softOf, type FrameScores, type TakePlan, type Tiny } from './cutChoose';
 import { readTakePlan } from './takePlan';
 import type { TakeMade } from '@/components/edit/takeMade';
@@ -51,6 +52,9 @@ export interface TakeShots {
    *  (components/edit/underShots.ts readUnder): a shot id ("2", "2b") or null. Read every time, as cuts.json is; the page
    *  uses it only when it has one entry a shot. Absent without the file. */
   under?: (string | null)[];
+  /** The reading from before the take was recut, for the clips of the cut laid by it (recut.ts; components/edit/shots.ts
+   *  clipTake), each with its shot numbers as tagsOf gives them. Absent for a take never recut or with hand cuts. */
+  laid?: { cuts: number[]; ids?: number[]; tags?: string[]; clips: string[] }[];
 }
 
 /** `<take folder>/variation.json`, written by Alma when she starts a variation of a take (recipes/edit.md). `from`:
@@ -75,11 +79,28 @@ export function readVariation(v: unknown): TakeVariation | undefined {
   return { from, note: str('note'), startedAt: str('startedAt'), ...(failed ? { failed } : {}), ...(copyOf ? { copyOf } : {}), ...(shots ? { shots } : {}) };
 }
 
-/** A take as read: `v`, the reading's version (cutChoose.ts CUT_METHOD; absent: read by the earlier reading, the hard cuts
- *  alone); `planned`, the shots its plan had when it was read. A take with fewer shots than its plan is read again once
- *  when either is not the current one. */
-interface Kept { size: number; mtime: number; seconds?: number; cuts: number[]; v?: number; planned?: number }
-type Store = Record<string, Kept>;
+/** A take as read: `v`, the reading's version (absent: an early reading by the hard cuts alone; 2, cutChoose.ts
+ *  CUT_METHOD: ffmpeg's scene score with the soft cuts; 3, NEW_ENGINE: cutEngine.ts); `planned`, the shots
+ *  its plan had when it was read. A take with fewer shots than its plan is read again once when it was read before the
+ *  soft cuts or for another plan (readAgain). */
+export interface Kept {
+  size: number; mtime: number; seconds?: number; cuts: number[]; v?: number; planned?: number;
+  /** Written only by the recut tool (recut.ts): the reading of before, with the ids (clipRoot) of the clips of the
+   *  film's cuts laid by it. Those clips keep their shots by it (components/edit/shots.ts clipTake). */
+  laid?: Laid[];
+}
+/** `ids`, `tags`: the shot numbers the page gave the take's shots by those cuts (its pick-up places, under.json, copies
+ *  included), absent when they were 1, 2, 3 …. */
+export interface Laid { cuts: number[]; ids?: number[]; tags?: string[]; clips: string[] }
+export type Store = Record<string, Kept>;
+
+/** The reading of cutEngine.ts: every take that lands is cut by it. A take stored before keeps its reading (and is read again, when readAgain says so, by the
+ *  engine that read it) until the film is recut on purpose: `npm run take-cut:recut -- --film <slug>` (recut.ts). */
+export const NEW_ENGINE = 3;
+/** Which engine reads a take: the new one for a take that just landed (or a file that changed), and for a take it read
+ *  already; the reading of before for a take stored before it, so the switch alone changes no stored take. */
+export const readWith = (fresh: boolean, kept: Pick<Kept, 'v'> | undefined): 'new' | 'old' =>
+  fresh || !kept || (kept.v ?? 0) >= NEW_ENGINE ? 'new' : 'old';
 
 const ROOTS = ['generations', 'blocks', 'tests'];
 // A pick-up's own letter after the scene number is lowercase ("FIX-S6b" is a pick-up of S6): it is not part of the scene.
@@ -87,25 +108,35 @@ const SCENE = /(?:^|[^A-Za-z0-9])(S\d+[A-Z]?)[a-z]?(?![A-Za-z0-9])/;
 /** The scene a take folder belongs to, from its path under the film: the folder's own name first, then the path. */
 export const sceneOfFolder = (rel: string[]): string | undefined => SCENE.exec(rel[rel.length - 1] ?? '')?.[1] ?? SCENE.exec(rel.join('/'))?.[1];
 
-const g = globalThis as unknown as { __shots?: { busy: Map<string, Promise<void>>; stores: Map<string, Store>; failed: Set<string> } };
-const mem = (g.__shots ??= { busy: new Map(), stores: new Map(), failed: new Set() });
+const g = globalThis as unknown as { __shots?: { busy: Map<string, Promise<void>>; stores: Map<string, Store>; failed: Set<string>; stamps?: Map<string, string> } };
+type Mem = { busy: Map<string, Promise<void>>; stores: Map<string, Store>; failed: Set<string>; stamps?: Map<string, string> };
+const mem: Mem = (g.__shots ??= { busy: new Map(), stores: new Map(), failed: new Set() });
+const stamps = (mem.stamps ??= new Map());
 
-const storeFile = (film: FilmTarget) => path.join(film.dir, 'harness', 'shots.json');
+export const storeFile = (film: FilmTarget) => path.join(film.dir, 'harness', 'shots.json');
+const stampOf = (f: string): Promise<string> => fs.stat(f).then((st) => `${st.size}:${st.mtimeMs}`, () => 'none');
 
-async function readStore(film: FilmTarget): Promise<Store> {
+/** The film's store, kept in memory and read again when the file changed on disk (the recut tool,
+ *  recut.ts, writes it while the app runs; the page's next look, within a minute, shows the new pieces). */
+export async function readStore(film: FilmTarget): Promise<Store> {
+  const f = storeFile(film);
+  const stamp = await stampOf(f);
   const hit = mem.stores.get(film.slug);
-  if (hit) return hit;
+  if (hit && stamps.get(film.slug) === stamp) return hit;
   let s: Store = {};
-  try { s = JSON.parse(await fs.readFile(storeFile(film), 'utf8')) as Store; } catch { /* none yet */ }
+  try { s = JSON.parse(await fs.readFile(f, 'utf8')) as Store; } catch { /* none yet */ }
   mem.stores.set(film.slug, s);
+  stamps.set(film.slug, stamp);
   return s;
 }
-async function writeStore(film: FilmTarget, s: Store): Promise<void> {
+export async function writeStore(film: FilmTarget, s: Store): Promise<void> {
   const f = storeFile(film);
   await fs.mkdir(path.dirname(f), { recursive: true });
-  const tmp = `${f}.${process.pid}.tmp`;
+  const tmp = `${f}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
   await fs.writeFile(tmp, `${JSON.stringify(s, null, 1)}\n`);
   await fs.rename(tmp, f);
+  mem.stores.set(film.slug, s);
+  stamps.set(film.slug, await stampOf(f));
 }
 
 const words = (s: string) => s.replace(/[-_]+/g, ' ').trim();
@@ -120,7 +151,7 @@ interface Found { abs: string; rel: string; scene: string; name: string; group?:
 const readTags = (file: string): Promise<string[] | undefined> =>
   fs.readFile(file, 'utf8').then((x) => readShotTags(JSON.parse(x) as unknown)).catch(() => undefined);
 /** `<generation>/<generation>-shots.json`'s shot ids (components/edit/shotCols.ts readShotTags); undefined without one. */
-const shotTagsIn = (dir: string): Promise<string[] | undefined> => readTags(path.join(dir, `${path.basename(dir)}-shots.json`));
+export const shotTagsIn = (dir: string): Promise<string[] | undefined> => readTags(path.join(dir, `${path.basename(dir)}-shots.json`));
 
 /** The shot ids of the previz take a take was made from: its folder's `*-sent.json` (record_sent.py) names it as
  *  `layout.previz_take`, a path in the film; that file lists the shots with their ids. Undefined when any is missing. */
@@ -136,15 +167,27 @@ async function sentTagsIn(film: FilmTarget, takeDir: string): Promise<string[] |
 
 /** A take's shot numbers and ids for its cuts: the generation's shots file (`tags`), else the previz take its sent
  *  record names, read only then. Nothing when neither fits the take's shots (left to right, as before). */
-async function tagsOf(film: FilmTarget, abs: string, fileTags: string[] | undefined, cuts: number[]): Promise<{ ids: number[]; tags?: string[] } | undefined> {
+export async function tagsOf(film: FilmTarget, abs: string, fileTags: string[] | undefined, cuts: number[]): Promise<{ ids: number[]; tags?: string[] } | undefined> {
   const own = shotTagsFor([fileTags], cuts);
   if (own || (fileTags && fileTags.length === cuts.length + 1)) return own;
   return shotTagsFor([await sentTagsIn(film, path.dirname(abs))], cuts);
 }
 
+/** A recut take's readings of before, with the shot numbers the page gave them then (recut.ts keeps them); none with
+ *  hand cuts (they win). */
+function laidOf(kept: Kept, hand: boolean): TakeShots['laid'] {
+  if (hand || !kept.laid?.length) return undefined;
+  const ints = (x: unknown): x is number[] => Array.isArray(x) && x.every((n) => Number.isInteger(n));
+  const strs = (x: unknown): x is string[] => Array.isArray(x) && x.every((n) => typeof n === 'string');
+  const out = kept.laid.filter((l) => Array.isArray(l?.cuts) && strs(l?.clips)).map((l) => ({
+    cuts: l.cuts, ...(ints(l.ids) ? { ids: l.ids } : {}), ...(strs(l.tags) ? { tags: l.tags } : {}), clips: l.clips,
+  }));
+  return out.length ? out : undefined;
+}
+
 /** The takes with a video file: <root>/…/<scene or pick-up>/takes/<take>/<file>.mp4; and a take folder with a
  *  `variation.json` and no video yet, a variation being made (`making`, `abs` is then the folder). */
-async function findTakes(film: FilmTarget): Promise<Found[]> {
+export async function findTakes(film: FilmTarget): Promise<Found[]> {
   const out: Found[] = [];
   const walk = async (dir: string, depth: number): Promise<void> => {
     if (depth > 5) return;
@@ -233,13 +276,16 @@ async function tellAlma(film: FilmTarget, t: Todo, count: ShotCount): Promise<vo
 function queue(film: FilmTarget, todo: Todo[], done: () => void): void {
   if (mem.busy.has(film.slug) || !todo.length) return;
   const run = (async () => {
-    const store = await readStore(film);
     for (const t of todo) {
       const pr = t.seconds === undefined ? await probe(t.abs) : undefined;
       const end = t.seconds ?? pr?.duration;
-      const cuts = await readTakeCuts(t.abs, t.hand ? undefined : t.plan, end);
+      // a take that just landed: the new engine; a take stored before it, read again: the engine that read it
+      const engine = readWith(t.fresh, (await readStore(film))[t.rel]);
+      const cuts = await (engine === 'new' ? readTakeCutsNew : readTakeCuts)(t.abs, t.hand ? undefined : t.plan, end);
       if (!cuts) { mem.failed.add(`${film.slug}:${t.rel}:${t.mtime}`); continue; }
-      store[t.rel] = { size: t.size, mtime: t.mtime, seconds: end, cuts: end ? cuts.filter((c) => c < end - 0.2) : cuts, v: CUT_METHOD, ...(t.plan ? { planned: t.plan.shots } : {}) };
+      // the store as it is now on disk (the recut tool may have written it meanwhile), with this one take changed
+      const store = await readStore(film);
+      store[t.rel] = { size: t.size, mtime: t.mtime, seconds: end, cuts: end ? cuts.filter((c) => c < end - 0.2) : cuts, v: engine === 'new' ? NEW_ENGINE : CUT_METHOD, ...(t.plan ? { planned: t.plan.shots } : {}) };
       await writeStore(film, store).catch(() => undefined);
       // a take that just landed with its count off its plan: Alma is told (not a hand-corrected one, not one read again)
       const count = t.hand ? undefined : shotCount(store[t.rel].cuts, t.plan);
@@ -259,16 +305,16 @@ export function readCuts(v: unknown, seconds?: number): number[] | undefined {
   return [...new Set(ok.map((x) => Math.round(x * 1e6) / 1e6))].sort((x, y) => x - y);
 }
 /** The take's hand-corrected cuts (cuts.json), undefined without them. */
-const handCuts = async (abs: string, seconds?: number): Promise<number[] | undefined> =>
+export const handCuts = async (abs: string, seconds?: number): Promise<number[] | undefined> =>
   readCuts(await fs.readFile(path.join(path.dirname(abs), 'cuts.json'), 'utf8').then((x) => JSON.parse(x) as unknown).catch(() => undefined), seconds);
-const cutsOf = async (abs: string, kept: Kept): Promise<number[]> => (await handCuts(abs, kept.seconds)) ?? kept.cuts;
 
-/** Read again with the soft cuts (once): a take with fewer shots than its plan, read before them or for another plan. */
+/** Read again with the soft cuts (once): a take with fewer shots than its plan, read before them or for another plan.
+ *  A reading of the new engine (NEW_ENGINE) has them too: read again only for another plan. */
 export const readAgain = (kept: Kept, plan: TakePlan | undefined): boolean =>
-  !!plan && kept.cuts.length + 1 < plan.shots && (kept.v !== CUT_METHOD || kept.planned !== plan.shots);
+  !!plan && kept.cuts.length + 1 < plan.shots && ((kept.v ?? 0) < CUT_METHOD || kept.planned !== plan.shots);
 
 /** The film's takes with their shots; takes not read yet are queued and come back as "waiting". */
-export async function filmShots(film: FilmTarget, onDone: () => void = () => undefined): Promise<{ takes: TakeShots[]; waiting: number }> {
+export async function filmShots(film: FilmTarget, onDone: () => void = () => undefined, o: { queue?: boolean } = {}): Promise<{ takes: TakeShots[]; waiting: number }> {
   const [found, store] = await Promise.all([findTakes(film), readStore(film)]);
   const todo: Todo[] = [];
   const takes: TakeShots[] = [];
@@ -290,7 +336,8 @@ export async function filmShots(film: FilmTarget, onDone: () => void = () => und
       const cuts = hand ?? kept!.cuts;
       const tg = await tagsOf(film, t.abs, t.tags, cuts);
       const count = hand ? undefined : shotCount(cuts, plan);
-      takes.push({ ...base, seconds: kept!.seconds, cuts, ...(tg ?? {}), ...(count ? { count } : {}), state: 'ready' });
+      const laid = laidOf(kept!, !!hand);
+      takes.push({ ...base, seconds: kept!.seconds, cuts, ...(tg ?? {}), ...(count ? { count } : {}), ...(laid ? { laid } : {}), state: 'ready' });
       // read before the soft cuts, and fewer shots than planned: read again once, its shots shown meanwhile
       if (!hand && readAgain(kept!, plan) && !mem.failed.has(`${film.slug}:${t.rel}:${mtime}`)) todo.push({ ...item, seconds: kept!.seconds, fresh: false });
       continue;
@@ -299,7 +346,8 @@ export async function filmShots(film: FilmTarget, onDone: () => void = () => und
     takes.push({ ...base, state: 'waiting' });
     todo.push({ ...item, fresh: true });
   }
-  queue(film, todo, onDone);
+  // (`queue: false`: read only, as the recut tool reads the takes; nothing is cut or written)
+  if (o.queue !== false) queue(film, todo, onDone);
   takes.sort((a, b) => a.scene.localeCompare(b.scene, undefined, { numeric: true }) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   return { takes, waiting: todo.length };
 }
@@ -316,9 +364,14 @@ export async function storedShots(film: FilmTarget): Promise<Map<string, TakeSho
     const src = film.show(abs);
     // <generation>/takes/<take>/<file>: the generation's shots file numbers the shots, as filmShots does
     const parts = rel.split(/[\\/]/);
-    const cuts = await cutsOf(abs, kept);
-    const tg = parts.length >= 4 && parts[parts.length - 3] === 'takes' ? await tagsOf(film, abs, await shotTagsIn(path.join(film.dir, ...parts.slice(0, -3))), cuts) : undefined;
-    out.set(src, { src, scene: '', name: '', seconds: kept.seconds, cuts, ...(tg ?? {}), state: 'ready' });
+    const hand = await handCuts(abs, kept.seconds);
+    const cuts = hand ?? kept.cuts;
+    const inTakes = parts.length >= 4 && parts[parts.length - 3] === 'takes';
+    const fileTags = inTakes ? await shotTagsIn(path.join(film.dir, ...parts.slice(0, -3))) : undefined;
+    const tg = inTakes ? await tagsOf(film, abs, fileTags, cuts) : undefined;
+    // a recut take's clips laid before it keep their shots in the render's count too (components/edit/shots.ts clipTake)
+    const laid = laidOf(kept, !!hand);
+    out.set(src, { src, scene: '', name: '', seconds: kept.seconds, cuts, ...(tg ?? {}), ...(laid ? { laid } : {}), state: 'ready' });
   }
   return out;
 }

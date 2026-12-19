@@ -3,7 +3,7 @@
 // or undefined when nothing would change. V1 and A1 of a block move together: an A1 clip with the same
 // source, in-point and position as a V1 clip is its partner. A picture and its sound carrying the same `link` id
 // (a take dropped from the Takes view, a file from the Files list) are partners on whatever tracks they are.
-import type { Timeline, TimelineClip, TimelineTrack, TrackKind } from '@/server/types';
+import type { KeptEdit, Timeline, TimelineClip, TimelineTrack, TrackKind } from '@/server/types';
 import { followFilm, isLine, oneRow, rippleChange, splitText, type FilmChange } from './subs';
 import { cleanedMoveWhy, keepCleaned, takeChanged, twinOf } from './cleaned';
 
@@ -1383,8 +1383,20 @@ export function replaceTake(tl0: Timeline, r: ClipRef, src: string, take: { scen
   if (srcSeconds) inF = Math.max(0, Math.min(inF, toF(srcSeconds, fps) - need));
   // a take shorter than the clip: the clip ends with the take (it gets shorter) rather than past it
   const outF = srcSeconds ? Math.min(inF + need, Math.floor(srcSeconds * fps + 1e-3)) : inF + need;
-  const patch = { src, in: toS(inF, fps), out: toS(Math.max(inF + 1, outF), fps), takeRef: take, label };
-  const e = patchClip(tl0, r, patch, `replaced ${clipName(clip)} with ${label}`, true);
+  // the cut remembers each take's in and out and speed here (editMemory.ts): a take put back finds them
+  const fileOfC = (c: TimelineClip) => c.madeFrom ?? c.src;
+  const mem = (clip.was ?? []).find((k) => k.src === src && k.pics.length === 1 && lenF(k.pics[0].clip, fps) === len);
+  const back = mem?.pics[0].clip;
+  const kept: KeptEdit | undefined = fileOfC(clip) && fileOfC(clip) !== src && !clip.plan
+    ? { id: `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, src: fileOfC(clip)!, scene: take.scene, take: clip.takeRef?.take ?? clipName(clip), frames: len, pics: [{ rel: 0, clip: (({ was: _w, ...x }) => x)(clip) }], sounds: [] }
+    : undefined;
+  const was = [...(kept ? [kept] : []), ...(clip.was ?? []).filter((k) => k.src !== src && k.id !== kept?.id)].slice(0, 6);
+  const patch: Partial<TimelineClip> = back
+    ? { src, in: back.in, out: back.out, speed: back.speed, takeRef: take, label, was: was.length ? was : undefined }
+    : { src, in: toS(inF, fps), out: toS(Math.max(inF + 1, outF), fps), takeRef: take, label, was: was.length ? was : undefined };
+  const e = patchClip(tl0, r, patch, `replaced ${clipName(clip)} with ${label}${back ? ', with your earlier trim put back' : ''}`, true);
+  // the partner carries no memory of its own (a sound is not where a place is kept)
+  if (e) { const p = partnerOf(e.tl, r); const pc = p ? findClip(e.tl, p)?.clip : undefined; if (pc) delete pc.was; }
   if (!e) return e;
   // the cleaned dialogue of the old take there comes off, and the new take's own sound plays, marked (cleaned.ts)
   const snd = found.track.kind === 'audio' ? r : partnerOf(tl0, r);

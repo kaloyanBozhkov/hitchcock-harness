@@ -18,6 +18,7 @@ import type { FilmTarget } from '../actions/film';
 import type { Timeline, TimelineMarker, TimelineTrack } from '../types';
 import { dropFrame } from '@/lib/frame';
 import { dropWordFaults } from './cut-check-files';
+import { layCheck, layWords } from '@/components/edit/layCheck';
 import { CUT_DIR, CutError, MAX_SIDE, isVersion, listVersions, logWrite, readVersion, sourceOverlaps, validateTimeline, versionNum, writeNextVersion, writtenByServer, type NewVersion } from './timeline';
 import {
   commitNow, contentHash, diskStore, ensureNow, historyNow, inFilmQueue, saveNow, stateNow, stepNow, WorkingError, type CutStore,
@@ -32,7 +33,7 @@ export const isDropFile = (name: string): boolean => /^[^.][^/]*\.json$/.test(na
 export const answerName = (dropFile: string): string => dropFile.replace(/\.json$/, '.answer.json');
 
 export type DropAnswer =
-  | { taken: true; rev: number; version?: string; same?: true; unsaved?: true; why?: string; warnings?: string[]; cutCheck?: string[] }
+  | { taken: true; rev: number; version?: string; same?: true; unsaved?: true; why?: string; warnings?: string[]; cutCheck?: string[]; placement?: string[] }
   | { taken: false; why: string; rev?: number; since?: string[]; problems?: string[] };
 
 // ---- reading a drop
@@ -134,6 +135,20 @@ async function quietCheck(film: FilmTarget, file: string, before: Promise<CutCon
   }
 }
 
+/** The placement check on the cut a drop made (components/edit/layCheck.ts): a moment played twice, a shot
+ *  added in place of nothing, the length changed past what the picture put in and taken out explains, a clip away from
+ *  its scene, sound left out of step with the picture after the place, a replaced clip's sound left under the new
+ *  picture; in plain words for Alma's answer. Never in the way: an error leaves the answer as it would be. */
+async function placementOf(before: Promise<CutContent | undefined>, after: CutContent): Promise<string[]> {
+  try {
+    const b = await before;
+    return b ? layWords(layCheck(b as unknown as Timeline, after as unknown as Timeline)) : [];
+  } catch (e) {
+    console.warn(`[placement check] ${(e as Error)?.message ?? String(e)}`);
+    return [];
+  }
+}
+
 // ---- takeIn
 
 export interface TakeInResult { file: string; answer?: DropAnswer; already?: boolean }
@@ -198,7 +213,8 @@ async function answerFor(s: CutStore, name: string, file: string): Promise<DropA
   }
   // taken all the same, with a word for Alma: pieces of one file that play a few of its frames twice
   const over = sourceOverlaps(stepped.working).map((o) => o.words);
-  const warnings = { ...(over.length ? { warnings: over } : {}), ...(await quietCheck(s.film, file, cutBefore, stepped.working)) };
+  const placement = await placementOf(cutBefore, stepped.working);
+  const warnings = { ...(over.length ? { warnings: over } : {}), ...(await quietCheck(s.film, file, cutBefore, stepped.working)), ...(placement.length ? { placement } : {}) };
   try {
     const saved = await saveNow(s, { rev: stepped.working.rev, why: 'alma', note: drop.note });
     if (saved.made) void afterVersion(s.film, saved.version);

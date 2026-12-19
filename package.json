@@ -129,7 +129,12 @@
     "looks-film:test": "tsx scripts/looks-film-test.ts",
     "test:quick": "node tests/run.mjs quick",
     "test:changed": "node tests/run.mjs changed",
-    "test:slow": "node tests/run.mjs slow"
+    "test:slow": "node tests/run.mjs slow",
+    "take-cut:test": "tsx scripts/take-cut-test.ts",
+    "take-cut:recut": "tsx scripts/take-cut-recut.ts",
+    "take-cut-recut:test": "tsx scripts/take-cut-recut-test.ts",
+    "lay:test": "tsx scripts/lay-test.ts",
+    "shown-number:test": "tsx scripts/shown-number-test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

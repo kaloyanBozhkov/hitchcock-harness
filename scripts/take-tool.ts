@@ -10,7 +10,13 @@
 //                          harness's own (harness/shots.json, or the take's cuts.json). With --write and cut points
 //                          that differ from the take's, they are written as the take's cuts.json first, so the page cuts
 //                          it the same way.
-//   --shot 4[,5]           only these shots, each in place of the cut's clips of its place (a swap); the rest stays
+//   --shot 4[,5]           only these shots, each in place of the cut's clips that show the same moment (a swap); the
+//                          rest stays. Refused, in words, when that moment is not sure (the two takes are numbered
+//                          differently): then name the clip with --in-place-of
+//   --in-place-of c9[,c9~2] the one shot named (--shot) goes exactly in place of these clips (their ids in
+//                          cut/working.json, one run of the film), whatever their numbers: "instead of this clip, that shot"
+//   --whole-take           a scene's own take in whole, in its own order, in the scene's place: every clip of the scene
+//                          goes. Taken by itself when the take is not numbered as the film's take of the scene
 //   --leave-out 3[,6]      shots of the take not put in (for a scene's take, their places go with its other old clips)
 //   --keep 6[,7]           places of the scene whose clips stay as they are (a pick-up cut in there)
 //   --trim 4:6,0           frames off shot 4's head and tail once it is in, what follows closing up (repeatable)
@@ -158,6 +164,7 @@ async function main() {
     scene: sceneId, take: take0, name, ...(cuts ? { cuts } : {}),
     ...(list('shot') ? { shots: list('shot') } : {}), ...(list('leave-out') ? { leaveOut: list('leave-out') } : {}), ...(list('keep') ? { keep: list('keep') } : {}),
     ...(trims.length ? { trims } : {}), ...(copy ? { copy } : {}), ...(at !== undefined ? { at } : {}), ...(flag('new-scene') ? { newScene: true } : {}),
+    ...(list('in-place-of') ? { inPlaceOf: list('in-place-of') } : {}), ...(flag('whole-take') ? { wholeTake: true } : {}),
   });
   if ('error' in r) stop(r.error);
 
@@ -176,6 +183,10 @@ async function main() {
   console.log(r.delta ? `The film gets ${Math.abs(r.delta)} f (${(Math.abs(r.delta) / fps).toFixed(2)} s) ${r.delta > 0 ? 'longer' : 'shorter'}; everything after moves by that on every track, markers and subtitles too.` : 'The film keeps its length.');
   if (r.split) console.log('Other clips of the cut that ran over several shots are cut at their shots, as the Edit page cuts them.');
   console.log(`Note of the step: ${r.note}`);
+  if (r.check.length) {
+    console.log(`The placement check (${r.check.length}): fix each, or tell the user, before you say it is done:`);
+    for (const x of r.check) console.log(`  ${x}`);
+  } else console.log('The placement check: nothing played twice, nothing left behind, the length as the step says.');
 
   const drop = { basedOnRev: working.rev, note: r.note, tracks: r.tl.tracks, markers: r.tl.markers ?? [] };
   // the take's cut points written as its cuts.json, so the page cuts it the same way (only when they differ)

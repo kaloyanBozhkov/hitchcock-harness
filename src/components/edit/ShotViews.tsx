@@ -17,6 +17,7 @@ import { genOf } from '@/components/shots/places';
 import { leftOut, variedOf } from './variedShots';
 import { keptGet } from '@/components/lib/sharedGet';
 import { cutDifferently, differentWords } from './shotPlan';
+import { headTitle, shownId, shownIds, type SceneNumbers } from './filmNumbers';
 import { underLayout } from './underShots';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -211,7 +212,7 @@ function NewTag({ on }: { on: boolean }) {
  *  ringed; a click watches another and selects it (ASKS 52). A take with no clip is one slim row; a variation sits
  *  under the take it came from (ASKS 51). The line across the takes is the film's playhead: drag it, or click the row
  *  of shot names (ASKS 53). */
-export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecting, selShot, base, isNew, onShot, onUnpick, onTryWhole, onUnpickWhole, head, onBring, onTakeOut, onSceneOut, onMenu, onSeek, onSeekEdge, foreign, markOf, views, viewSrc, onDragTake, other, alias, stands }: {
+export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecting, selShot, base, isNew, onShot, onUnpick, onTryWhole, onUnpickWhole, head, onBring, onTakeOut, onSceneOut, onMenu, onSeek, onSeekEdge, foreign, markOf, views, viewSrc, onDragTake, other, alias, stands, numbers }: {
   scene: SceneRef | { id: string; title?: string; takes?: SceneRef['takes'] }; takes: TakeShots[]; by: BySrc; names: Map<string, string>; tl: Timeline;
   /** Where the video is: the shot, and how far through it (0 to 1). The line crosses a long shot slowly, a short one fast. */
   /** The film's playhead over the takes: the column and how far across it; `other`, over "Other shots" (a pick-up's
@@ -258,6 +259,9 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   /** What a pick-up's shot stands for where its column alone does not say it ("5–6"), and how that was known
    *  (pickupRows.ts `stands`, places.ts). */
   stands?: Map<string, { label?: string; note?: string; conflict?: string }>;
+  /** The numbers shown when the film's take of the scene is placed by its under.json: each
+   *  column by its shot's place in that take, its title the plan's number. Undefined: the plan's numbers, as before. */
+  numbers?: SceneNumbers;
 }) {
   const used = useMemo(() => withAliases(inFilm(tl, by), alias), [tl, by, alias]);
   const isOther = (t: TakeShots, s: Shot) => !!other?.has(otherKey(t.src, s.i));
@@ -446,12 +450,19 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
           onPointerDown={namesDown} onPointerMove={seekMove} onPointerUp={seekUp} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}
           title={onSeek ? 'Click or drag to move the playhead' : undefined}>
           <span />
-          {Array.from({ length: cols }, (_, i) => (
-            <span key={i} data-col={i + 1} data-out={out.has(i + 1) ? '' : undefined} title={out.has(i + 1) ? `Shot ${i + 1} is not in the film: the film goes from the shot before to the shot after. Click one of its takes to put it back.` : undefined}
-              className={cn('truncate rounded-t-[7px] px-1.5 pb-0.5 pt-1 text-[11.5px] font-medium transition-colors duration-200', hot === i + 1 ? 'bg-[#141417] text-ink' : out.has(i + 1) ? 'text-mute' : 'text-sub')}>
-              Shot {i + 1}{out.has(i + 1) && <span className="line-in font-normal"> · out</span>}
-            </span>
-          ))}
+          {Array.from({ length: cols }, (_, i) => {
+            // the number shown: the plan's, or its shot's place in the film's take, none when that take has no
+            // shot there; the title then says the plan's number
+            const m = numbers ? shownId(numbers, i + 1) : String(i + 1);
+            const why = headTitle(numbers, i + 1);
+            const outWhy = out.has(i + 1) ? `${m === null ? `The plan's shot ${i + 1}` : `Shot ${m}`} is not in the film: the film goes from the shot before to the shot after. Click one of its takes to put it back.` : undefined;
+            return (
+              <span key={i} data-col={i + 1} data-shown={numbers ? m ?? '' : undefined} data-out={out.has(i + 1) ? '' : undefined} title={why && outWhy ? `${why}\n${outWhy}` : why ?? outWhy}
+                className={cn('truncate rounded-t-[7px] px-1.5 pb-0.5 pt-1 text-[11.5px] font-medium transition-colors duration-200', hot === i + 1 ? 'bg-[#141417] text-ink' : out.has(i + 1) || m === null ? 'text-mute' : 'text-sub')}>
+                {m === null ? <span className="font-normal">–</span> : <>Shot {m}</>}{out.has(i + 1) && <span className="line-in font-normal"> · out</span>}
+              </span>
+            );
+          })}
           {others > 0 && (
             <span data-col-other="" title="Shots of pick-ups whose place in the scene is not known: their shot lists do not say which place each stands for. A click still tries one in the film."
               className="line-in truncate px-1.5 pb-0.5 pt-1 text-[11.5px] font-medium text-mute">Other shots</span>
@@ -602,8 +613,12 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                 const shotCell = (s: Shot, share: boolean) => {
                 const tag = subTag(s);
                 const st = stands?.get(otherKey(t.src, s.i));
-                const label = otherCol ? `#${s.i}` : st?.label ?? cellLabel(s, share);
-                const said = otherCol ? (subTag(s) ?? String(s.n)) : label ?? String(s.n);
+                const planLabel = otherCol ? `#${s.i}` : st?.label ?? cellLabel(s, share);
+                const planSaid = otherCol ? (subTag(s) ?? String(s.n)) : planLabel ?? String(s.n);
+                // as the page shows it: by the film's take's numbers; the plan's when there are none
+                const label = numbers && !otherCol && planLabel ? shownIds(numbers, planLabel) : planLabel;
+                const shownN = numbers && !otherCol ? shownId(numbers, s.n) : String(s.n);
+                const said = otherCol || !numbers ? planSaid : label ?? shownN;
                 const key = shotKey(t.src, s);
                 const isIn = used.has(key);
                 const isPick = !!picks?.has(key);
@@ -621,11 +636,11 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                   <div key={share ? key : ck} data-col={share || otherCol ? undefined : s.n} data-other={otherCol ? '' : undefined} className={cn('group/cell relative rounded-[9px] p-0.5 transition-[background-color,opacity] duration-200', !share && hot === i + 1 && 'bg-[#141417]', !share && moved && 'line-in', isOut && !isWatch && 'opacity-45 hover:opacity-90 has-[:focus-visible]:opacity-90')}
                     data-varied={changed ? 'changed' : same ? 'same' : undefined}>
                     <button type="button" aria-pressed={isWatch} onClick={() => { if (bring) onBring!(t, s.n, tag); else onShot(t, s.n, tag); }} data-shot={key} data-in={isIn ? '' : undefined} data-pick={isPick ? '' : undefined}
-                      draggable={drags || undefined} onDragStart={drags ? (e) => { e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', `${baseName} · shot ${said}`); onDragTake!({ t, n: s.n, ...(tag ? { tag } : {}) }); } : undefined}
+                      draggable={drags || undefined} onDragStart={drags ? (e) => { e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', `${baseName} · shot ${planSaid}`); onDragTake!({ t, n: s.n, ...(tag ? { tag } : {}) }); } : undefined}
                       onDragEnd={drags ? () => onDragTake!(undefined) : undefined}
                       onContextMenu={(e) => menuAt(e, t, s.n, tag)} onKeyDown={(e) => menuKey(e, t, s.n, tag)}
                       data-safe={mark?.safe ? mark.to : undefined} data-warn={mark && !mark.safe ? mark.warnings.length : undefined}
-                      title={`${baseName} · shot ${otherCol ? `${s.i} of the take (its place in ${scene.id} is not known)` : said} · ${secs(s.out - s.in)}${isIn ? ' · in the film now · click to watch it' : bring ? ' · not in the film · click to put it back in its place (⌘Z takes it out again)' : isPick ? ' · selected · click to unselect it' : ' · click to watch it and select it'}${drags ? ' · or drag it onto the timeline to place it' : ''}${mark ? `\n${mark.safe ? `A safe swap for shot ${mark.to}${foreign ? ` of Layout ${foreign.into}` : ''}: the same framing and line.` : `Goes in place of shot ${mark.to}${foreign ? ` of Layout ${foreign.into}` : ''}.`}${mark.warnings.length ? `\n${mark.warnings.join('\n')}` : ''}` : ''}${st?.note ? `\n${st.note}` : ''}${changed ? `\nChanged in this variation` : same ? `\nThe same as ${sameAs}: this variation changed only ${vs!.words.replace(/ only$/, '')}` : ''}`}
+                      title={`${baseName} · ${otherCol ? `shot ${s.i} of the take (its place in ${scene.id} is not known)` : said === null ? `the plan's shot ${s.n}` : `shot ${said}`} · ${secs(s.out - s.in)}${isIn ? ' · in the film now · click to watch it' : bring ? ' · not in the film · click to put it back in its place (⌘Z takes it out again)' : isPick ? ' · selected · click to unselect it' : ' · click to watch it and select it'}${drags ? ' · or drag it onto the timeline to place it' : ''}${mark ? `\n${mark.safe ? `A safe swap for shot ${mark.to}${foreign ? ` of Layout ${foreign.into}` : ''}: the same framing and line.` : `Goes in place of shot ${mark.to}${foreign ? ` of Layout ${foreign.into}` : ''}.`}${mark.warnings.length ? `\n${mark.warnings.join('\n')}` : ''}` : ''}${st?.note ? `\n${st.note}` : ''}${changed ? `\nChanged in this variation` : same ? `\nThe same as ${sameAs}: this variation changed only ${vs!.words.replace(/ only$/, '')}` : ''}`}
                       className={cn('group @container relative block h-[64px] w-full overflow-hidden rounded-[7px] border bg-panel text-left transition-[border-color,box-shadow,transform] duration-200 ease-out active:scale-[0.98] disabled:cursor-default', drags ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
                         isWatch ? 'border-dashed border-ink shadow-[0_0_0_1px_#FAFAFA]' : isIn ? 'border-ink shadow-[0_0_0_1px_#FAFAFA]' : isOut ? 'border-dashed border-edge-strong hover:border-sub' : 'border-edge hover:border-sub')}>
                       {/* eslint-disable-next-line @next/next/no-img-element -- a poster frame from /api/media, cached on disk */}

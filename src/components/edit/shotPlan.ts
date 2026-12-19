@@ -77,22 +77,36 @@ export function filmTakeOf(scene: string, takes: TakeShots[], used: Set<string>,
 /** `t`'s under.json maps its shots one to one onto `onto`'s. */
 export const underOnto = (t: TakeShots, onto: TakeShots): boolean => !!t.under && underOneToOne(t.under, shotsOf(t).length, shotsOf(onto));
 
+/** A take's under.json that names its own shots, in order (a take 1 with [1..7]): it says nothing and is read
+ *  as none. */
+export function idleUnder(t: TakeShots): boolean {
+  if (!t.under) return false;
+  const own = shotsOf(t).map((s) => subTag(s) ?? String(s.n));
+  return t.under.length === own.length && t.under.every((x, k) => x === own[k]);
+}
+
+/** A take another take's list may map onto: one with no list of its own, an idle one (idleUnder), or one made from a plan
+ *  (its record names a previz take or a storyboard): a list on the planned take never stops the others from pairing
+ *  with it. A take with any other list is itself placed by it, never the one mapped onto. */
+const pointable = (o: TakeShots): boolean => !o.under || idleUnder(o) || !!o.plan;
+
 /** The takes with each scene's own take whose under.json maps it one to one onto another of the scene's own takes
  *  numbered as that take's shots, shot for shot (pairedIds), so every shot-by-shot way of the Takes view and
  *  the cut (columns, putShot, a newer take's shot) puts shot k of it in the place `under[k]` names. The take it maps
  *  onto: the film's take of the scene (from `cut`, the cut as saved), else the first other own take it maps onto, so it
- *  stays paired when it becomes the film's take itself. A take with an under.json is never the one mapped onto. */
+ *  stays paired when it becomes the film's take itself. A take with an under.json is never the one mapped onto, unless
+ *  the list is idle or the take was made from a plan (pointable); an idle list renumbers nothing. */
 export function withUnderPlan(takes: TakeShots[], cut: Timeline | undefined): TakeShots[] {
   if (!takes.some((t) => t.under)) return takes;
   const by: BySrc = new Map(takes.filter((t) => t.state === 'ready').map((t) => [t.src, t]));
   const used = cut ? inFilm(shotTimeline(cut, by), by) : new Set<string>();
   const film = new Map<string, TakeShots | undefined>();
   return takes.map((t) => {
-    if (!t.under || t.state !== 'ready' || !sceneTake(t, t.scene)) return t;
+    if (!t.under || idleUnder(t) || t.state !== 'ready' || !sceneTake(t, t.scene)) return t;
     if (!film.has(t.scene)) film.set(t.scene, filmTakeOf(t.scene, takes, used, by));
     const f = film.get(t.scene);
     const onto = [...(f ? [f] : []), ...takes.filter((o) => o !== f)]
-      .find((o) => o.src !== t.src && !o.under && o.state === 'ready' && sceneTake(o, t.scene) && underOnto(t, o));
+      .find((o) => o.src !== t.src && pointable(o) && o.state === 'ready' && sceneTake(o, t.scene) && underOnto(t, o));
     if (!onto) return t;
     const { ids: _i, tags: _t, ...rest } = t;
     void _i; void _t;

@@ -87,15 +87,17 @@ const ok = (what: string, f: () => void | Promise<void>) => Promise.resolve(f())
     assert.equal(plays(r.tl!), plays(page.after!));
   });
 
-  await ok('a take with fewer shots than the scene: the scene\'s old shot 3 goes too; --keep 3 keeps it', () => {
+  // (a take cut into another count than the film's is never laid by its numbers; it goes in
+  // whole, and --keep, which names places by number, is refused for it)
+  await ok('a take with fewer shots than the scene goes in whole: the scene\'s old shot 3 goes too; --keep 3 is refused', () => {
     const tl = cut();
     const r = done(takeIn(tl, by, names(tl), order, { scene: 'S2', take: T(S2t3), name: 'take 3' }));
     assert.deepEqual(scene(r.tl!, 'S2').map((c) => c.label), ['S2 · take 3 · shot 1', 'S2 · take 3 · shot 2']);
     assert.equal(A(r.tl!).filter((c) => c.takeRef?.scene === 'S2').length, 2);
     assert.equal(totalF(r.tl!), totalF(tl) - 24);
-    assert.match(r.note, /1 old clip of the scene taken out, 24 f shorter/);
-    const k = done(takeIn(tl, by, names(tl), order, { scene: 'S2', take: T(S2t3), name: 'take 3', keep: ['3'] }));
-    assert.deepEqual(scene(k.tl!, 'S2').map((c) => c.label), ['S2 · take 3 · shot 1', 'S2 · take 3 · shot 2', 'S2 · take 1 · shot 3']);
+    assert.match(r.note, /^S2: the whole of take 3 \(2 shots\) in place of take 1, 24 f shorter/);
+    assert.ok(r.said.some((x) => /not numbered as the film's take/.test(x)));
+    assert.match(err(takeIn(tl, by, names(tl), order, { scene: 'S2', take: T(S2t3), name: 'take 3', keep: ['3'] })), /--keep/);
     const lo = done(takeIn(tl, by, names(tl), order, { scene: 'S2', take: T(S2t2), name: 'take 2', leaveOut: ['2'] }));
     assert.deepEqual(scene(lo.tl!, 'S2').map((c) => c.label), ['S2 · take 2 · shot 1', 'S2 · take 2 · shot 3']);
   });

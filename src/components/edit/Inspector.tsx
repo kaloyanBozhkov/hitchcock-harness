@@ -39,6 +39,10 @@ interface Props {
    *  says it, and the press that shows one in place, not in the film. */
   newer?: Map<string, NewerTake>;
   nameOf?: (src: string) => string | undefined;
+  /** The clip's name as the page shows it, for its heading; the history still matches its own name. */
+  showName?: (c: TimelineClip) => string;
+  /** A shot of a scene as the page shows it ("shot 4"), for the newer take's title. */
+  shotWord?: (scene: string, id: string) => string;
   onTryNewer?: (x: NewerTake) => void;
   onEdit: (e: Edit | undefined) => void;
   /** A speed tried in the Speed row, shown and heard on the timeline before it is kept (undefined: none). */
@@ -135,7 +139,7 @@ function WordsField({ text, disabled, onCommit }: { text: string; disabled?: boo
   );
 }
 
-export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, framesOf, takeOf, newer, nameOf, onTryNewer, onEdit, onTrySpeed, onClose, onAsk, onChip }: Props) {
+export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, framesOf, takeOf, newer, nameOf, showName, shotWord, onTryNewer, onEdit, onTrySpeed, onClose, onAsk, onChip }: Props) {
   const fps = tl.fps;
   const track: TimelineTrack | undefined = sel ? tl.tracks.find((t) => t.id === sel.trackId) : undefined;
   const clip: TimelineClip | undefined = track?.clips.find((c) => c.id === sel?.clipId);
@@ -196,7 +200,7 @@ export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, f
       </div>
       <div className="flex flex-col gap-1.5 border-b border-line px-4 py-3.5">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className={cn('m-0 text-[16px] font-semibold tracking-[-0.01em]', sup && 'text-mute')}>{name}</h2>
+          <h2 className={cn('m-0 text-[16px] font-semibold tracking-[-0.01em]', sup && 'text-mute')}>{showName?.(clip) ?? name}</h2>
           {toConfirm(clip) && <span className="inline-flex h-5 items-center rounded-[10px] border border-dashed border-warn px-[7px] text-[11px] font-medium text-warn">to confirm</span>}
           {speedOf(clip) !== 1 && <span title="TimelineClip.speed" className="inline-flex h-5 items-center rounded-[10px] border border-edge-strong px-[7px] font-mono text-[11px] text-ink-3">{Math.round(speedOf(clip) * 100)}%</span>}
         </div>
@@ -241,7 +245,7 @@ export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, f
               <span className="text-sub">Newer take</span>
               <span className="flex min-w-0 flex-col items-end gap-1.5 text-right">
                 <span data-newer-words="" className="text-[12px] leading-snug text-ink">{newerWords(x, name)}</span>
-                {onTryNewer && <Btn data-newer-try="" className="h-7 px-2.5 text-[12px]" title={newerTryTitle(x, name)} onClick={() => onTryNewer(x)}>Try in place</Btn>}
+                {onTryNewer && <Btn data-newer-try="" className="h-7 px-2.5 text-[12px]" title={newerTryTitle(x, name, shotWord)} onClick={() => onTryNewer(x)}>Try in place</Btn>}
               </span>
             </div>
           );

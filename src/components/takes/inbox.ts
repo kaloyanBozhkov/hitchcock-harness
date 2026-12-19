@@ -16,6 +16,7 @@ import type { Timeline, TimelineClip } from '@/server/types';
 import { isNewTake, type Looked } from '@/components/edit/seenTakes';
 import { endF, startF, totalF } from '@/components/edit/model';
 import { mainTracks, shotsOf, takeFile, withPicks, type BySrc, type Pick, type TakeShots } from '@/components/edit/shots';
+import { layNoteTail } from '@/components/edit/layCheck';
 import { genOf, takeFolder, takeLabel } from '@/components/shots/places';
 import { placesLabel } from '@/components/shots/stands';
 import type { Decided, DecidedMap } from './decisions';
@@ -149,7 +150,7 @@ export function replaceOf(tl: Timeline, t: TakeShots, by: BySrc, names: Map<stri
   const now = mainTracks(e.tl).v?.clips ?? [];
   const out = was.filter((c) => !now.some((x) => x.id === c.id && sameClip(x, c))).map((c) => pieceOf(c, fps));
   const put = now.filter((c) => !was.some((x) => x.id === c.id && sameClip(x, c))).map((c) => pieceOf(c, fps));
-  return { after: e.tl, note: e.note, out, in: put, delta: totalF(e.tl) - totalF(tl), skipped };
+  return { after: e.tl, note: `${e.note}${layNoteTail(tl, e.tl, by)}`, out, in: put, delta: totalF(e.tl) - totalF(tl), skipped };
 }
 
 /** "1.2 s shorter", "0.5 s longer", "the same length". */
