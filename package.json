@@ -138,11 +138,16 @@
     "test:quick": "node tests/run.mjs quick",
     "test:changed": "node tests/run.mjs changed",
     "test:slow": "node tests/run.mjs slow",
+    "words": "tsx scripts/words.ts",
+    "words:test": "tsx scripts/words-test.ts && PYTHONDONTWRITEBYTECODE=1 ${HARNESS_PYTHON:-python3} scripts/words/words-test.py",
     "take-cut:test": "tsx scripts/take-cut-test.ts",
     "take-cut:recut": "tsx scripts/take-cut-recut.ts",
     "take-cut-recut:test": "tsx scripts/take-cut-recut-test.ts",
     "lay:test": "tsx scripts/lay-test.ts",
-    "shown-number:test": "tsx scripts/shown-number-test.ts"
+    "shown-number:test": "tsx scripts/shown-number-test.ts",
+    "take-place:apply": "tsx scripts/take-place-apply.ts",
+    "take-place:switch": "tsx scripts/take-place-switch.ts",
+    "take-place-wire:test": "tsx scripts/take-place-wire-test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

@@ -146,6 +146,7 @@ const LANDED_SAMPLE = 'sample-left-landed';
 export const NEWER_SAMPLE = 'sample-newer-take';
 export const FILM_NUMBERS_SAMPLE = 'sample-film-numbers';
 export const TWO_SCENES_SAMPLE = 'sample-two-scenes';
+export const PLACE_SAMPLE = 'sample-place-engine';
 const ownCut = (slug: string): FixtureCut => JSON.parse(JSON.stringify(cutFilm).split('assets/films/the-lighthouse/').join(`assets/films/${slug}/`)) as FixtureCut;
 const CUTS: Record<string, FixtureCut> = { 'the-lighthouse': cutFilm as unknown as FixtureCut, 'sample-sound-picks': cutFilm as unknown as FixtureCut, [LANDED_SAMPLE]: ownCut(LANDED_SAMPLE),
   // the 16:9 samples (masters.ts): the same takes, their pictures the 1920x1080 test clip
@@ -157,7 +158,9 @@ const CUTS: Record<string, FixtureCut> = { 'the-lighthouse': cutFilm as unknown 
   // the shot numbers the Edit page shows by the take in the film (filmNumbersSample below)
   [FILM_NUMBERS_SAMPLE]: ownCut(FILM_NUMBERS_SAMPLE),
   // a pick-up over two scenes (twoScenesSample below)
-  [TWO_SCENES_SAMPLE]: ownCut(TWO_SCENES_SAMPLE) };
+  [TWO_SCENES_SAMPLE]: ownCut(TWO_SCENES_SAMPLE),
+  // takes filed by the placing engine (placeSample below)
+  [PLACE_SAMPLE]: ownCut(PLACE_SAMPLE) };
 const LANDED = Date.UTC(2026, 10, 10, 12);
 const LATER: Record<string, (t: TakeShots) => boolean> = {
   'sample-sound-picks': (t) => t.scene === 'S1' && t.name === 'sample take A',
@@ -238,6 +241,21 @@ function filmNumbersSample(film: string, base: TakeShots[]): TakeShots[] {
 function twoScenesSample(film: string, base: TakeShots[]): TakeShots[] {
   return [...base, { src: `assets/films/${film}/generations/FIX-S12-flow/takes/take1/FIX-S12-flow-take1-480p.mp4`, scene: 'S2', name: 'FIX S12 flow · take 1', cuts: [2, 4, 9], seconds: 10, state: 'ready', made: Date.UTC(2026, 10, 15, 12) }];
 }
+// sample-place-engine: S1's take 3 (four pieces, not in the film) comes with the placing
+// engine's record, as GET …/shots sends it from harness/place.json: piece 1 under S1 shot 1; piece 2 one continuous shot
+// over S1 shots 2 and 3, a moment mark at 8.5 s; piece 3 under S2 shot 1 (another scene); piece 4 not sure
+function placeSample(film: string, base: TakeShots[]): TakeShots[] {
+  const why = (w: string) => w;
+  return [...base, {
+    src: `assets/films/${film}/generations/S1/takes/take3/S1-take3-480p.mp4`, scene: 'S1', name: 'take 3', cuts: [5, 12, 16], seconds: 20, state: 'ready', made: LATE,
+    place: { by: 'place engine', pieces: [
+      { k: 1, from: 0, to: 5, places: ['S1:1'], kind: 'one', confidence: 0.92, why: why('S1 shot 1: speaks S1\'s line "Where is she now?"'), marks: [], flags: [] },
+      { k: 2, from: 5, to: 12, places: ['S1:2', 'S1:3'], kind: 'span', confidence: 0.81, why: why('S1 shots 2–3: speaks S1\'s line "Gone." and S1\'s line "When?"'), marks: [{ t: 8.5, place: 'S1:3' }], flags: ['one continuous piece over 2 shots of the plan: moment marks at 8.50 s, not picture cuts'] },
+      { k: 3, from: 12, to: 16, places: ['S2:1'], kind: 'one', confidence: 0.77, why: why('S2 shot 1 (belongs to S2, not S1): speaks S2\'s line "Light the lamp."'), marks: [], flags: [] },
+      { k: 4, from: 16, to: 20, places: [], kind: 'none', confidence: 0.08, unsure: ['S1 shot 4', 'S2 shot 2'], why: 'not sure: S1 shot 4 or S2 shot 2; from the order of the take', marks: [], flags: [] },
+    ] },
+  }];
+}
 const memo = new Map<string, TakeShots[]>();
 // which sample films have their variation being made landed (this server's memory; survives a dev reload)
 const g = globalThis as unknown as { __sampleLanded?: Set<string> };
@@ -250,7 +268,7 @@ export function mockShots(film: string): { takes: TakeShots[]; waiting: number }
   if (trim) return trim;
   const cut = CUTS[film];
   if (!cut) return { takes: [], waiting: 0 };
-  if (!memo.has(film)) { const d = derive(film, cut); memo.set(film, film === NEWER_SAMPLE ? [...d, ...newerSample(film, d)] : film === FILM_NUMBERS_SAMPLE ? filmNumbersSample(film, d) : film === TWO_SCENES_SAMPLE ? twoScenesSample(film, d) : d); }
+  if (!memo.has(film)) { const d = derive(film, cut); memo.set(film, film === NEWER_SAMPLE ? [...d, ...newerSample(film, d)] : film === FILM_NUMBERS_SAMPLE ? filmNumbersSample(film, d) : film === TWO_SCENES_SAMPLE ? twoScenesSample(film, d) : film === PLACE_SAMPLE ? placeSample(film, d) : d); }
   const base = memo.get(film)!;
   const takes = [...base, ...variations(film, base, landedSet.has(film))].map((t) => sentMade(film, madeOf(film, t)));
   takes.sort((x, y) => x.scene.localeCompare(y.scene, undefined, { numeric: true }) || x.name.localeCompare(y.name, undefined, { numeric: true }));

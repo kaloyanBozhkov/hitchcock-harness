@@ -98,6 +98,8 @@ import { countWords, cutSrcs, inboxRows } from '@/components/takes/inbox';
 import { shotBefore } from '@/components/takes/incut';
 import { useDecided } from '@/components/takes/useDecided';
 import { otherKey, pickupView, type Placed } from './pickupRows';
+import { placedView } from './placeView';
+import { genOf } from '@/components/shots/places';
 import { bothSaid, filmNumbers, idWord, shotSaid as filmShotSaid, shownId, shownName, type SceneNumbers } from './filmNumbers';
 import type { ShotList } from '@/server/films/read/shotlist';
 import { useLinesGone } from './useLinesGone';
@@ -230,8 +232,12 @@ export function EditPage() {
   const shotScenes = state?.scenes;
   const savedCut = cut.current;
   const shots = useMemo(() => {
-    const v = pickupView({ takes: rawTakes, scenes: shotScenes ?? [], gens: shotList?.gens, checks: shotList?.checks, cut: savedCut, keep: keepPlaced.current });
-    return { ...v, waiting: rawWaiting, loaded: rawLoaded };
+    // the placing engine's records first (placeView.ts; only takes the server sent one for, the engine on
+    // for the film): each piece under the scene and shot it shows; a pick-up's hand record (stands, shots file) wins
+    const handOf = (t: TakeShots) => { const g = shotList?.gens.find((x) => x.name === genOf(t.src)); return !!g && genOf(t.src) !== t.scene && (!!g.stands || (g.plan?.length ?? 0) === (t.cuts?.length ?? -2) + 1); };
+    const pv = placedView(rawTakes, handOf);
+    const v = pickupView({ takes: pv.takes, scenes: shotScenes ?? [], gens: shotList?.gens, checks: shotList?.checks, cut: savedCut, keep: keepPlaced.current });
+    return { ...v, ...(pv.notes.size ? { stands: new Map([...v.stands, ...pv.notes]) } : {}), joins: pv.joins, away: pv.away, waiting: rawWaiting, loaded: rawLoaded };
   }, [rawTakes, rawWaiting, rawLoaded, shotScenes, shotList, savedCut]);
   useEffect(() => { keepPlaced.current = shots.placed; }, [shots.placed]);
   // a scene's layouts: read again when the takes change; the layout whose takes the Takes view shows
@@ -1964,6 +1970,8 @@ export function EditPage() {
   // (the shots selected stay: they belong to the selection, not to what the playhead or the timeline does)
   const leaveTries = () => { setRate(0); setWatching(undefined); setExtra(undefined); };
   const openAbsent = (sc: string, at: number) => { leaveTries(); setSel(undefined); setFrameRaw(at); setPin({ scene: sc, from: at, to: at }); };
+  // a link of the Takes view to a piece the placing engine filed in another scene: that scene opens
+  const goScene = (sc: string) => { const r = runs.find((x) => x.scene === sc); if (r) openRun(r); else { const a = absent.find((x) => x.scene === sc); if (a) openAbsent(sc, a.at); } };
   const shotOut = (t: TakeShots, n: number, tag?: string) => {
     if (readOnly) return;
     // a shot with a letter ("7b"): only its own pieces, the other shots of its column stay
@@ -2955,7 +2963,7 @@ export function EditPage() {
                           <EmptyCard title={`No take of Layout ${l.n} yet.`} text={b.foreign ? `Its storyboard is on its own tab above, with “Use Layout ${l.n} in the film”, which puts its boards and lines in ${gridScene.id}’s place.` : `Its boards are in the film. Shots of the other layouts’ takes can go into its places: click one.`} />
                         ) : (
                           <ShotGrid scene={gridScene} numbers={b.home && !b.foreign ? filmNo.get(gridScene.id) : undefined} takes={b.takes}
-                            by={by} names={names} tl={tl} watching={watching} picks={pickSet} selecting={picks.length > 0} isNew={isNew} other={shots.other} alias={shots.alias} stands={shots.stands}
+                            by={by} names={names} tl={tl} watching={watching} picks={pickSet} selecting={picks.length > 0} isNew={isNew} other={shots.other} alias={shots.alias} stands={shots.stands} joins={shots.joins} away={shots.away} onGoScene={goScene}
                             selShot={!b.home || b.foreign ? undefined : watching ? gridHead?.n ?? watching.n : selShotN ?? (picScene === openId ? picShot : undefined)} base={base} onShot={clickShot} onUnpick={unpick} onTryWhole={tryWhole} onUnpickWhole={unpickWhole} head={!b.home || b.foreign ? undefined : gridHead}
                             onMenu={(at, t, n, tag) => { setMenu(undefined); setHeadMenu(undefined); setTakeMenu({ ...at, src: t.src, n, ...(tag ? { tag } : {}) }); }}
                             onSeek={!b.home || b.foreign ? undefined : seekTakes} onSeekEdge={seekEdge}
@@ -2973,7 +2981,7 @@ export function EditPage() {
                   <EmptyCard title={`No take of Layout ${layView.n} yet.`} text={layForeign ? `Its storyboard is above. “Use Layout ${layView.n} in the film” puts its boards and lines in ${gridScene.id}’s place.` : `Its boards are in the film. Shots of the other layouts’ takes can go into its places: open their layout above and click one.`} />
                 ) : (
                 <ShotGrid scene={gridScene} numbers={layForeign ? undefined : filmNo.get(gridScene.id)} takes={layView && sceneLays.length > 1 ? shots.takes.filter((t) => t.scene !== gridScene.id || !layoutOfTake(sceneLays, t.src) || layView.takes.some((x) => x.src === t.src)) : shots.takes}
-                  by={by} names={names} tl={tl} watching={watching} picks={pickSet} selecting={picks.length > 0} isNew={isNew} other={shots.other} alias={shots.alias} stands={shots.stands}
+                  by={by} names={names} tl={tl} watching={watching} picks={pickSet} selecting={picks.length > 0} isNew={isNew} other={shots.other} alias={shots.alias} stands={shots.stands} joins={shots.joins} away={shots.away} onGoScene={goScene}
                   selShot={layForeign ? undefined : watching ? gridHead?.n ?? watching.n : selShotN ?? (picScene === openId ? picShot : undefined)} base={base} onShot={clickShot} onUnpick={unpick} onTryWhole={tryWhole} onUnpickWhole={unpickWhole} head={layForeign ? undefined : gridHead}
                   onMenu={(at, t, n, tag) => { setMenu(undefined); setHeadMenu(undefined); setTakeMenu({ ...at, src: t.src, n, ...(tag ? { tag } : {}) }); }}
                   onSeek={layForeign ? undefined : seekTakes} onSeekEdge={seekEdge}

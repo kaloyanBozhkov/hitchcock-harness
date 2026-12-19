@@ -212,7 +212,7 @@ function NewTag({ on }: { on: boolean }) {
  *  ringed; a click watches another and selects it (ASKS 52). A take with no clip is one slim row; a variation sits
  *  under the take it came from (ASKS 51). The line across the takes is the film's playhead: drag it, or click the row
  *  of shot names (ASKS 53). */
-export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecting, selShot, base, isNew, onShot, onUnpick, onTryWhole, onUnpickWhole, head, onBring, onTakeOut, onSceneOut, onMenu, onSeek, onSeekEdge, foreign, block, markOf, views, viewSrc, onDragTake, other, alias, stands, numbers }: {
+export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecting, selShot, base, isNew, onShot, onUnpick, onTryWhole, onUnpickWhole, head, onBring, onTakeOut, onSceneOut, onMenu, onSeek, onSeekEdge, foreign, block, markOf, views, viewSrc, onDragTake, other, alias, stands, numbers, joins, away: awayLinks, onGoScene }: {
   scene: SceneRef | { id: string; title?: string; takes?: SceneRef['takes'] }; takes: TakeShots[]; by: BySrc; names: Map<string, string>; tl: Timeline;
   /** Where the video is: the shot, and how far through it (0 to 1). The line crosses a long shot slowly, a short one fast. */
   /** The film's playhead over the takes: the column and how far across it; `other`, over "Other shots" (a pick-up's
@@ -261,8 +261,11 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   alias?: Map<string, string>;
   /** What a pick-up's shot stands for where its column alone does not say it ("5–6"), and how that was known
    *  (pickupRows.ts `stands`, places.ts). */
-  stands?: Map<string, { label?: string; note?: string; conflict?: string }>;
-  /** The numbers shown when the film's take of the scene is placed by its under.json: each
+  stands?: Map<string, { label?: string; note?: string; conflict?: string; kind?: string }>;
+  /** The placing engine's view (placeView.ts): where two parts of one continuous shot meet (a dotted edge, by
+   *  otherKey), a take's parts filed in other scenes ("in S7 shot 1", by its src), and how to open such a scene. */
+  joins?: Map<string, 'l' | 'r' | 'lr'>; away?: Map<string, { scene: string; words: string; key: string }[]>; onGoScene?: (scene: string, src: string) => void;
+  /** The numbers shown when the film's take of the scene is placed by its under.json (filmNumbers.ts): each
    *  column by its shot's place in that take, its title the plan's number. Undefined: the plan's numbers, as before. */
   numbers?: SceneNumbers;
 }) {
@@ -626,10 +629,12 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                 const shotCell = (s: Shot, share: boolean) => {
                 const tag = subTag(s);
                 const st = stands?.get(otherKey(t.src, s.i));
+                // a part of one continuous shot that meets the next (or the one before) with no picture cut: a dotted edge
+                const join = joins?.get(otherKey(t.src, s.i));
                 const planLabel = otherCol ? `#${s.i}` : st?.label ?? cellLabel(s, share);
                 const planSaid = otherCol ? (subTag(s) ?? String(s.n)) : planLabel ?? String(s.n);
                 // as the page shows it: by the film's take's numbers; the plan's when there are none
-                const label = numbers && !otherCol && planLabel ? shownIds(numbers, planLabel) : planLabel;
+                const label = numbers && !otherCol && planLabel && st?.kind !== 'from' ? shownIds(numbers, planLabel) : planLabel;
                 const shownN = numbers && !otherCol ? shownId(numbers, s.n) : String(s.n);
                 const said = otherCol || !numbers ? planSaid : label ?? shownN;
                 const key = shotKey(t.src, s);
@@ -653,6 +658,8 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                       onDragEnd={drags ? () => onDragTake!(undefined) : undefined}
                       onContextMenu={(e) => menuAt(e, t, s.n, tag)} onKeyDown={(e) => menuKey(e, t, s.n, tag)}
                       data-safe={mark?.safe ? mark.to : undefined} data-warn={mark && !mark.safe ? mark.warnings.length : undefined}
+                      data-place={st?.kind} data-part-join={join}
+                      style={join ? { borderLeftStyle: join.includes('l') ? 'dotted' : undefined, borderRightStyle: join.includes('r') ? 'dotted' : undefined } : undefined}
                       title={`${baseName} · ${otherCol ? `shot ${s.i} of the take (its place in ${scene.id} is not known)` : said === null ? `the plan's shot ${s.n}` : `shot ${said}`} · ${secs(s.out - s.in)}${isIn ? ' · in the film now · click to watch it' : bring ? ' · not in the film · click to put it back in its place (⌘Z takes it out again)' : isPick ? ' · selected · click to unselect it' : ' · click to watch it and select it'}${drags ? ' · or drag it onto the timeline to place it' : ''}${mark ? `\n${mark.safe ? `A safe swap for shot ${mark.to}${foreign ? ` of Layout ${foreign.into}` : ''}: the same framing and line.` : `Goes in place of shot ${mark.to}${foreign ? ` of Layout ${foreign.into}` : ''}.`}${mark.warnings.length ? `\n${mark.warnings.join('\n')}` : ''}` : ''}${st?.note ? `\n${st.note}` : ''}${changed ? `\nChanged in this variation` : same ? `\nThe same as ${sameAs}: this variation changed only ${vs!.words.replace(/ only$/, '')}` : ''}`}
                       className={cn('group @container relative block h-[64px] w-full overflow-hidden rounded-[7px] border bg-panel text-left transition-[border-color,box-shadow,transform] duration-200 ease-out active:scale-[0.98] disabled:cursor-default', drags ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
                         isWatch ? 'border-dashed border-ink shadow-[0_0_0_1px_#FAFAFA]' : isIn ? 'border-ink shadow-[0_0_0_1px_#FAFAFA]' : isOut ? 'border-dashed border-edge-strong hover:border-sub' : 'border-edge hover:border-sub')}>
@@ -665,7 +672,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                           "safe" with the place it is the same as, else the place it would go, in amber */}
                       {(label || mark) && (
                         <span className="absolute left-1 top-1 flex max-w-[calc(100%-8px)] items-center gap-0.5">
-                          {label && <span data-shot-tag={label} data-conflict={st?.conflict ? '' : undefined} className={cn('rounded-[4px] bg-black/80 px-1 text-[10px] font-medium leading-[14px] [font-variant-numeric:tabular-nums]', st?.conflict ? 'text-warn' : 'text-ink')}>{label}</span>}
+                          {label && <span data-shot-tag={label} data-conflict={st?.conflict ? '' : undefined} className={cn('min-w-0 truncate rounded-[4px] bg-black/80 px-1 text-[10px] font-medium leading-[14px] [font-variant-numeric:tabular-nums]', st?.conflict ? 'text-warn' : 'text-ink')}>{label}</span>}
                           {mark && (
                             <span data-mark={mark.safe ? 'safe' : 'warn'} className={cn('line-in truncate rounded-[4px] bg-black/80 px-1 text-[10px] leading-[14px] [font-variant-numeric:tabular-nums]', mark.safe ? 'text-ink' : 'text-warn')}>
                               {mark.safe ? `safe → ${mark.to}` : `→ ${mark.to}`}
@@ -707,8 +714,19 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                 );
               })}
             </div>
-            {/* a pick-up over two scenes: where the rest of it is */}
-            {awayBy.length > 0 && (
+            {/* the placing engine filed some of its pieces in other scenes: a quiet link to each, in its own scene */}
+            {!t.home && (awayLinks?.get(t.src)?.length ?? 0) > 0 ? (
+              <div className="line-in grid gap-1" style={grid} data-away={t.src} data-away-links="">
+                <span />
+                <p className="col-span-full col-start-2 m-0 -mt-0.5 flex min-w-0 flex-wrap gap-x-2 px-1 text-[11.5px] leading-[15px] text-ink-3">
+                  {awayLinks!.get(t.src)!.map((a) => (
+                    <button key={a.key} type="button" data-away-link={a.scene} disabled={!onGoScene} onClick={() => onGoScene?.(a.scene, t.src)}
+                      title={`This piece shows ${a.words.replace(/^in /, '')}: it is offered there. Click to open ${a.scene}.`}
+                      className="cursor-pointer text-ink-3 underline decoration-[#45454d] underline-offset-2 transition-colors duration-150 hover:text-ink disabled:cursor-default">{a.words}</button>
+                  ))}
+                </p>
+              </div>
+            ) : awayBy.length > 0 && (
               <div className="line-in grid gap-1" style={grid} data-away={t.src}>
                 <span />
                 <p className="col-span-full col-start-2 m-0 -mt-0.5 px-1 text-[11.5px] leading-[15px] text-ink-3">

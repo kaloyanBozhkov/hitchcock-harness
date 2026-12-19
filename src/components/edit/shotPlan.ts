@@ -120,7 +120,7 @@ export function cutDifferently(scene: string, takes: TakeShots[], used: Set<stri
   const ref = filmTakeOf(scene, takes, used, by);
   const out = new Set<string>();
   if (!ref) return out;
-  for (const t of takes) if (t.state === 'ready' && t.src !== ref.src && sceneTake(t, scene) && shotsOf(t).length && !samePlan(ref, t)) out.add(t.src);
+  for (const t of takes) if (t.state === 'ready' && t.src !== ref.src && t.placed !== 'engine' && sceneTake(t, scene) && shotsOf(t).length && !samePlan(ref, t)) out.add(t.src);
   return out;
 }
 

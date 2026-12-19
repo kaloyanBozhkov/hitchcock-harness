@@ -7,6 +7,7 @@ import type { Timeline } from '../src/server/types';
 import { dropAim, dropTake, joinZone, placeTake, takePieces, type DropAim } from '../src/components/edit/dragTake';
 import { labelShot, shotNo, type BySrc, type TakeShots } from '../src/components/edit/shots';
 import { layCheck } from '../src/components/edit/layCheck';
+import { placedView } from '../src/components/edit/placeView';
 
 let checks = 0;
 function check(what: string, ok: boolean, got: unknown): void {
@@ -218,5 +219,20 @@ const lockedV = JSON.parse(cutSnap) as Timeline;
 lockedV.tracks.find((t) => t.id === 'V1')!.locked = true;
 check('replace on a locked picture track: refused, why', /V1 Main is locked/.test(dropTake(lockedV, { t: take, n: 1 }, 'take 1', by2, { kind: 'replace', clipId: 'b', from: 96, to: 156 }).error ?? ''), dropTake(lockedV, { t: take, n: 1 }, 'take 1', by2, { kind: 'replace', clipId: 'b', from: 96, to: 156 }).error);
 check('a take whose shots are not read yet: refused on a body, laid at a join', /not read yet/.test(dropTake(cut, { t: uncut }, 'take 1', by2, { kind: 'replace', clipId: 'b', from: 96, to: 156 }).error ?? '') && !!dropTake(cut, { t: uncut }, 'take 1', by2, { kind: 'insert', f: 96, left: 'a', right: 'b' }).edit, 'ok');
+
+// a part of a continuous piece the placing engine filed under another scene's shot (placeView.ts) is dragged as
+// a trim of its take between its moment mark and the piece's end
+{
+  const z = placedView([{ src: 'assets/films/f/generations/S2/takes/take4/S2-take4-480p.mp4', scene: 'S2', name: 'take 4', seconds: 10, cuts: [4], state: 'ready', place: { by: 'place engine', pieces: [
+    { k: 1, from: 0, to: 4, places: ['S2:1'], kind: 'one', confidence: 0.9, why: '', marks: [], flags: [] },
+    { k: 2, from: 4, to: 10, places: ['S7:1', 'S7:2'], kind: 'span', confidence: 0.9, why: '', marks: [{ t: 7, place: 'S7:2' }], flags: [] },
+  ] } }]).takes[0];
+  const p1 = takePieces({ t: z, n: 1, tag: 'S7:1' }, 'take 4', fps);
+  check('a cross-scene part drags as its own trim (4–7 s)', !('error' in p1) && p1.clips[0].in === 4 && p1.clips[0].out === 7 && p1.frames === 72, p1);
+  const p2 = takePieces({ t: z, n: 2, tag: 'S7:2' }, 'take 4', fps);
+  check('the part after the moment mark drags from the mark to the piece\'s end (7–10 s)', !('error' in p2) && p2.clips[0].in === 7 && p2.clips[0].out === 10, p2);
+  const wz = takePieces({ t: z }, 'take 4', fps);
+  check('the whole take lays one clip a part, back to back', !('error' in wz) && wz.clips.map((c) => `${c.in}-${c.out}`).join(',') === '0-4,4-7,7-10', !('error' in wz) ? wz.clips.map((c) => `${c.in}-${c.out}`) : wz);
+}
 
 console.log(`${checks} checks passed`);

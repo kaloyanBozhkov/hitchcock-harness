@@ -16,6 +16,7 @@ import { readTakeCutsNew } from './cutEngine';
 import { chooseCuts, CUT_METHOD, isShort, parseScores, softOf, type FrameScores, type TakePlan, type Tiny } from './cutChoose';
 import { readTakePlan } from './takePlan';
 import type { TakeMade } from '@/components/edit/takeMade';
+import type { TakePlace } from '@/components/edit/placeView';
 
 export interface TakeShots {
   src: string;                  // "assets/films/<film>/…", the form the timeline's clips use
@@ -56,6 +57,9 @@ export interface TakeShots {
   /** The reading from before the take was recut, for the clips of the cut laid by it (recut.ts; components/edit/shots.ts
    *  clipTake), each with its shot numbers as tagsOf gives them. Absent for a take never recut or with hand cuts. */
   laid?: { cuts: number[]; ids?: number[]; tags?: string[]; clips: string[] }[];
+  /** The placing engine's record of the take (placeRecord.ts viewOf), added by GET …/shots unless the engine is off
+   *  for the film. */
+  place?: TakePlace;
 }
 
 /** `<take folder>/variation.json`, written by Alma when she starts a variation of a take (recipes/edit.md). `from`:
@@ -280,6 +284,7 @@ async function tellAlma(film: FilmTarget, t: Todo, count: ShotCount): Promise<vo
 function queue(film: FilmTarget, todo: Todo[], done: () => void): void {
   if (mem.busy.has(film.slug) || !todo.length) return;
   const run = (async () => {
+    let placed = false;
     for (const t of todo) {
       const pr = t.seconds === undefined ? await probe(t.abs) : undefined;
       const end = t.seconds ?? pr?.duration;
@@ -294,7 +299,11 @@ function queue(film: FilmTarget, todo: Todo[], done: () => void): void {
       // a take that just landed with its count off its plan: Alma is told (not a hand-corrected one, not one read again)
       const count = t.hand ? undefined : shotCount(store[t.rel].cuts, t.plan);
       if (count && t.fresh && Date.now() - t.mtime < TELL_WITHIN_MS) await tellAlma(film, t, count).catch(() => undefined);
+      // a take that just landed, now cut: the placing engine files its pieces, unless it is off for the film
+      // (placeRun.ts)
+      if (t.fresh) placed = true;
     }
+    if (placed) void import('./placeRun').then((m) => m.kickPlacing(film)).catch(() => undefined);
   })().finally(() => { mem.busy.delete(film.slug); done(); });
   mem.busy.set(film.slug, run);
 }

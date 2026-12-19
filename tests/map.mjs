@@ -136,6 +136,7 @@ export default [
   { file: 'scripts/subs-test.ts', tier: 'quick', covers: ['src/components/edit/subs*.ts', 'src/components/edit/model.ts', 'src/server/edit/timeline.ts'], secs: 1 },
   { file: 'scripts/take-cut-test.ts', tier: 'slow', covers: ['src/server/edit/cutEngine.ts', 'src/server/edit/cutChoose.ts', 'src/server/edit/shots.ts'], secs: 4 },
   { file: 'scripts/take-cut-recut-test.ts', tier: 'slow', covers: ['src/server/edit/recut.ts', 'src/server/edit/cutEngine.ts', 'src/server/edit/shots.ts', 'scripts/take-cut-recut.ts', 'src/components/edit/shots.ts'], secs: 15 },
+  { file: 'scripts/take-place-wire-test.ts', tier: 'quick', covers: ['src/server/edit/place*.ts', 'src/server/edit/placing.ts', 'src/server/edit/takeHolds.ts', 'src/components/edit/placeView.ts', 'src/server/films/read/sent.ts', 'scripts/take-place-*.ts'], secs: 2 },
   { file: 'scripts/take-tool-test.ts', tier: 'quick', covers: ['scripts/take-tool.ts', 'src/components/edit/takeIn.ts', 'src/components/edit/shots.ts'], secs: 2 },
   { file: 'scripts/takecols-test.ts', tier: 'quick', covers: ['src/components/edit/shotCols.ts', 'src/components/edit/shots.ts', 'src/server/edit/shots.ts', 'src/components/edit/ShotViews.tsx', 'src/fixtures/shots.ts'], secs: 1 },
   { file: 'scripts/takesinbox-test.ts', tier: 'quick', covers: ['src/components/takes/**', 'src/server/edit/takeDecisions.ts', 'src/server/films/read/landed.ts', 'src/fixtures/takesinbox*.ts'], secs: 1 },
@@ -151,6 +152,7 @@ export default [
   { file: 'scripts/waitlist-test.ts', tier: 'quick', covers: ['src/components/flow/waitList.ts', 'src/components/edit/left.ts', 'src/components/lib/flow.ts', 'src/components/lib/derive.ts', 'src/fixtures/day1.ts', 'src/fixtures/index.ts'], secs: 1 },
   { file: 'scripts/watch-guard-test.ts', tier: 'slow', covers: ['src/server/films/watcher.ts', 'src/server/films/state.ts', 'src/app/api/films/[film]/state/route.ts'], secs: 8 },
   { file: 'scripts/working-test.ts', tier: 'quick', covers: ['src/server/edit/working*.ts', 'src/components/edit/history.ts', 'src/server/edit/timeline.ts'], secs: 4 },
+  { file: 'scripts/words-test.ts', tier: 'quick', covers: ['src/server/edit/localWords.ts', 'scripts/words.ts'], secs: 3 },
   { file: 'scripts/zoom-math-test.ts', tier: 'quick', covers: ['src/components/media/zoomMath.ts', 'src/components/media/useZoom.ts'], secs: 1 },
   { file: 'scripts/zoom-set-test.ts', tier: 'quick', covers: ['src/components/media/zoomSet.ts', 'src/components/media/Lightbox.tsx'], secs: 1 },
 ];

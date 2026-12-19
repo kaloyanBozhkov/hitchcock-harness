@@ -40,7 +40,7 @@ const lighthouse = boardFilm as unknown as FilmState;
 const repo = lighthouse.film.repo;
 const FROM = 'assets/films/the-lighthouse/';
 
-type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-released' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox' | 'sample-newer-take' | 'sample-film-numbers' | 'sample-two-scenes';
+type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-released' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox' | 'sample-newer-take' | 'sample-film-numbers' | 'sample-two-scenes' | 'sample-place-engine';
 const ref = (slug: Id, title: string, stage: FilmRef['stage']): FilmRef => ({ slug, title, folder: `${repo}/assets/films/${slug}`, repo, flow: 'video-driven', status: 'in-progress', stage, aspect: '9:16' });
 export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   'sample-left-start': ref('sample-left-start', "Sample · what's next: nothing done", 9),
@@ -65,6 +65,9 @@ export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   // a pick-up over two scenes (its take in fixtures/shots.ts, its stands record in fixtures/shotlist.ts): four
   // shots, the first two for S1's places 3 and 4, the last two for S2's 1 and 2, in the film
   'sample-two-scenes': ref('sample-two-scenes', 'Sample · a pick-up over two scenes', 9),
+  // the placing engine on (its take and record in fixtures/shots.ts placeSample): S1's take 3 filed piece
+  // by piece, one piece in S2, one continuous over S1's shots 2 and 3, one not sure
+  'sample-place-engine': ref('sample-place-engine', 'Sample · takes filed by the placing engine', 9),
 };
 /** The samples where nothing is approved, ticked or full size yet. */
 const START = (slug: string) => slug === 'sample-left-start' || slug === 'sample-left-pickups' || slug === 'sample-left-pickupqc' || slug === 'sample-left-landed';

@@ -1,5 +1,6 @@
 // Hitchcock Harness · shared types between the server (files, claude -p) and the UI.
 // This file is the contract of build step 1. Change it only by agreement (note the change in ARCHITECTURE.md).
+import type { Hold } from './edit/takeHolds';
 
 import type { Aspect } from '@/lib/frame';
 export type { Aspect } from '@/lib/frame';
@@ -858,6 +859,9 @@ export interface SentRecord {
   layout?: { previzTake?: string; previzTakeNumber?: number; storyboard?: string; storyboardVersion?: string };
   spend?: { row: boolean; cost?: string };
   differences: string[];        // where what was sent differs from the files, in plain words
+  /** What the take holds, stretch by stretch (docs/take-holds.md, server/edit/takeHolds.ts): absent unless
+   *  the record has a well-formed list. */
+  holds?: Hold[];
 }
 export interface GoCheck {
   path: string;

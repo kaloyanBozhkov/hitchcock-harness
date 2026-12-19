@@ -99,9 +99,18 @@ export const DEFAULTS: PlaceOptions = {
 // ------------------------------------------------------------------------------------------------ words
 
 const STOP = new Set('a an and the of to in on at is it its it\'s for with as by be are was this that his her their him she he they them i you we my your our me from or but so oh uh um mm hmm into then than shot shots cut frame camera screen left right lens locked still same exactly reference image video take seconds second'.split(' '));
-/** A text's words, lower case, without punctuation or the commonest words. */
+/** A text's words, lower case, without punctuation or the commonest words. Kept per text (the placing engines ask for
+ *  the same lines and pieces' words thousands of times a take); callers never change the list they get. */
+const TOKENS = new Map<string, string[]>();
 export function tokens(s: string | undefined): string[] {
-  return (s ?? '').toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !STOP.has(w));
+  const k = s ?? '';
+  let t = TOKENS.get(k);
+  if (!t) {
+    t = k.toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !STOP.has(w));
+    if (TOKENS.size > 20000) TOKENS.clear();
+    TOKENS.set(k, t);
+  }
+  return t;
 }
 /** How alike two spoken texts are, 0 to 1: the share of their words in common (Dice over the words, each counted once
  *  as often as it is said), the shorter one's containment counted half. */
@@ -126,11 +135,16 @@ export function cover(a: string | undefined, b: string | undefined): number {
   for (const w of A) { const n = cb.get(w) ?? 0; if (n > 0) { common++; cb.set(w, n - 1); } }
   return common / A.length;
 }
-/** Cosine of two texts' word counts, each word weighed by how few of `docs` hold it. */
-function textLike(a: string, b: string, idf: (w: string) => number): number {
-  const va = new Map<string, number>(), vb = new Map<string, number>();
-  for (const w of tokens(a)) va.set(w, (va.get(w) ?? 0) + idf(w));
-  for (const w of tokens(b)) vb.set(w, (vb.get(w) ?? 0) + idf(w));
+/** A text's word counts, each word weighed by `idf` (how few of the places' texts hold it). */
+function weighed(ws: string[], idf: (w: string) => number): Map<string, number> {
+  const v = new Map<string, number>();
+  for (const w of ws) v.set(w, (v.get(w) ?? 0) + idf(w));
+  return v;
+}
+/** Cosine of two texts' weighed word counts (`b` given as the parts it is joined from, each weighed already). */
+function textLike(va: Map<string, number>, parts: Map<string, number>[]): number {
+  const vb = parts.length === 1 ? parts[0] : new Map<string, number>();
+  if (parts.length > 1) for (const p of parts) for (const [w, x] of p) vb.set(w, (vb.get(w) ?? 0) + x);
   let dot = 0, na = 0, nb = 0;
   for (const [w, x] of va) { na += x * x; const y = vb.get(w); if (y) dot += x * y; }
   for (const y of vb.values()) nb += y * y;
@@ -151,7 +165,8 @@ export function evidence(scene: SceneIn, take: NewTake, o: PlaceOptions = DEFAUL
   const filedAt = (id: string) => scene.filed.filter((f) => f.at.kind === 'one' && f.at.places[0] === id);
   // idf over the places' planned texts
   const docs = P.map((p) => new Set(tokens([p.title, p.text, ...(p.lines ?? [])].join(' '))));
-  const idf = (w: string) => Math.log(1 + P.length / (1 + docs.filter((d) => d.has(w)).length));
+  const idfs = new Map<string, number>();
+  const idf = (w: string) => { let v = idfs.get(w); if (v === undefined) { v = Math.log(1 + P.length / (1 + docs.filter((d) => d.has(w)).length)); idfs.set(w, v); } return v; };
   // the spoken references of each place: the words of the pieces filed under it, and its planned lines
   const refs = P.map((p) => [...filedAt(p.id).map((f) => f.words ?? ''), ...(p.lines ?? [])].filter((r) => tokens(r).length));
   const said = (piece: string | undefined, run: number[]) => {
@@ -186,8 +201,9 @@ export function evidence(scene: SceneIn, take: NewTake, o: PlaceOptions = DEFAUL
     const sec = secs.length === N.length ? secs[i] : undefined;
     return sec ? [sec.title, sec.text, ...(sec.lines ?? [])].join(' ') : N.length === 1 && take.pickup ? [take.prompt.head, ...(take.prompt.lines ?? []), ...secs.map((x) => [x.title, x.text].join(' '))].join(' ') : undefined;
   });
-  const placeText = P.map((p) => [p.title, p.text, ...(p.lines ?? [])].join(' '));
-  const prmRun = (i: number, run: number[]) => (prmText[i] ? textLike(prmText[i]!, run.map((j) => placeText[j]).join(' '), idf) : undefined);
+  const placeVec = P.map((p) => weighed(tokens([p.title, p.text, ...(p.lines ?? [])].join(' ')), idf));
+  const prmVec = prmText.map((t) => (t ? weighed(tokens(t), idf) : undefined));
+  const prmRun = (i: number, run: number[]) => (prmVec[i] ? textLike(prmVec[i]!, run.map((j) => placeVec[j])) : undefined);
   const prmBest = N.map((_, i) => Math.max(0, ...P.map((__, j) => prmRun(i, [j]) ?? 0)));
   // a pick-up whose prompt asks for one continuous shot: a run of places is as likely as one
   const continuous = take.pickup && N.length === 1 && /\b(continuous|unbroken)\b/i.test(take.prompt?.head ?? '');

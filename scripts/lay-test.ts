@@ -7,7 +7,10 @@
 // back when the take is put back. Pure: nothing on disk.
 import assert from 'node:assert/strict';
 import type { Timeline, TimelineClip } from '../src/server/types';
-import { mainTracks, putShot, putTake, shotOf, shotTimeline, shotsOf, takeNames, withPicks, type BySrc, type TakeShots } from '../src/components/edit/shots';
+import {
+  clipFrames, mainTracks, putShot, putTake, sceneOf, shotOf, shotTimeline, shotsOf, takeNames, withPicks, type BySrc, type TakeShots,
+} from '../src/components/edit/shots';
+import { placedView } from '../src/components/edit/placeView';
 import { takeIn, type TakeInDone } from '../src/components/edit/takeIn';
 import { withUnderPlan } from '../src/components/edit/shotPlan';
 import { endF, speedOf, startF, totalF, trimClip } from '../src/components/edit/model';
@@ -189,6 +192,49 @@ ok('the placement check: a later take laid beside the shot it remakes (both kept
     const g = linesGone(mixed, r.tl, wordsOf);
     assert.ok(g, 'something said');
     assert.deepEqual(g!.lines.map((l) => l.text), ['Row to the rock.', 'Hold the light.']);
+  });
+}
+
+// ---- pieces the placing engine files (components/edit/placeView.ts): a piece of another scene, and the parts of
+// one continuous piece between its moment marks, laid from their new columns
+{
+  const F = 'assets/films/x/generations';
+  const Z = `${F}/S2/takes/take4/S2-take4-480p.mp4`, Y = `${F}/S7/takes/take1/S7-take1-480p.mp4`, X = `${F}/S2/takes/take1/S2-take1-480p.mp4`;
+  const clip = (id: string, src: string, i0: number, o: number, at0: number, scene: string, take: string, shot: number) => ({ id, src, in: i0, out: o, at: at0, label: `${scene} · ${take} · shot ${shot}`, takeRef: { scene, take } });
+  const tl0 = { version: 'v1', fps: 24, width: 1080, height: 1920, markers: [], tracks: [
+    { id: 'V1', kind: 'video', name: 'Picture', clips: [clip('a', X, 0, 4, 0, 'S2', 'take 1', 1), clip('b', Y, 0, 3, 4, 'S7', 'take 1', 1), clip('c', Y, 3, 6, 7, 'S7', 'take 1', 2)] },
+    { id: 'A1', kind: 'audio', name: 'Dialogue', clips: [{ ...clip('a', X, 0, 4, 0, 'S2', 'take 1', 1), id: 'aa' }, { ...clip('b', Y, 0, 3, 4, 'S7', 'take 1', 1), id: 'ba' }, { ...clip('c', Y, 3, 6, 7, 'S7', 'take 1', 2), id: 'ca' }] },
+  ] } as unknown as Timeline;
+  const z0: TakeShots = { src: Z, scene: 'S2', name: 'take 4', seconds: 10, cuts: [4], state: 'ready', place: { by: 'place engine', pieces: [
+    { k: 1, from: 0, to: 4, places: ['S2:1'], kind: 'one', confidence: 0.9, why: 'S2 shot 1', marks: [], flags: [] },
+    { k: 2, from: 4, to: 10, places: ['S7:1', 'S7:2'], kind: 'span', confidence: 0.9, why: 'S7 shots 1–2', marks: [{ t: 7, place: 'S7:2' }], flags: [] },
+  ] } };
+  const y: TakeShots = { src: Y, scene: 'S7', name: 'take 1', seconds: 6, cuts: [3], state: 'ready' };
+  const x: TakeShots = { src: X, scene: 'S2', name: 'take 1', seconds: 4, cuts: [], state: 'ready' };
+  const z = placedView([z0]).takes[0];
+  const by: BySrc = new Map([[Z, z], [Y, y], [X, x]]);
+  const order = ['S2', 'S7'];
+  let after: Timeline | undefined;
+  ok('placing engine · a piece of another scene (S2 take 4\'s first part of S7) goes in place of S7 shot 1, and of nothing else', () => {
+    const r = putShot(tl0, 'S2', 1, z, 'take 4', by, undefined, order, undefined, 'S7:1');
+    assert.ok(r, 'refused');
+    const v = V(r!.tl);
+    assert.deepEqual(v.map((c) => [c.src === Z ? 'Z' : c.id, c.in, c.out]), [['a', 0, 4], ['Z', 4, 7], ['c', 3, 6]]);
+    assert.equal(sceneOf(v[1], by), 'S7');
+    assert.deepEqual(layCheck(tl0, r!.tl, by).map((k) => k.kind), []);
+    after = r!.tl;
+  });
+  ok('placing engine · a moment-mark part (S7 shot 2 of the same continuous piece) is a trim of the same take: in at the mark, never split there, its trim running on across the mark', () => {
+    const r = putShot(after!, 'S7', 2, z, 'take 4', by, undefined, order, undefined, 'S7:2');
+    assert.ok(r, 'refused');
+    const v = V(r!.tl);
+    assert.deepEqual(v.map((c) => [c.src === Z ? 'Z' : c.id, c.in, c.out]), [['a', 0, 4], ['Z', 4, 7], ['Z', 7, 10]]);
+    // one clip over both parts is not cut at the mark
+    const whole = { ...tl0, tracks: tl0.tracks.map((t) => (t.id === 'V1' ? { ...t, clips: [{ ...v[1], id: 'w', in: 4, out: 10 }] } : { ...t, clips: [] })) } as Timeline;
+    assert.equal(V(shotTimeline(whole, by)).length, 1);
+    const fr = clipFrames(v[1], by, 10, 24);
+    assert.ok(typeof fr === 'object' && fr.shot!.from === 4 && fr.shot!.to === 10, JSON.stringify(fr));
+    assert.deepEqual(layCheck(after!, r!.tl, by).map((k) => k.kind), []);
   });
 }
 

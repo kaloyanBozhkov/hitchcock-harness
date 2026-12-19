@@ -9,6 +9,7 @@ import { parseShotId, plainTag, sceneTag } from './shotCols';
 import { carried, keptOf, layRecall, placeSounds, recall, recallWords } from './editMemory';
 import type { ShotCount } from './shotCount';
 import type { TakeMade } from './takeMade';
+import type { TakePlace } from './placeView';
 
 export interface TakeShots {
   src: string; scene: string; name: string; group?: string;
@@ -55,6 +56,14 @@ export interface TakeShots {
    *  cuts that were laid by it (their ids' roots, clipRoot): those clips keep their pieces, shot numbers and trim limits
    *  by it (clipTake); the Takes view shows the take as it is read now. Absent for a take never recut. */
   laid?: LaidShots[];
+  /** The placing engine's record of where each piece goes (placeView.ts), sent unless the engine is off for the film. */
+  place?: TakePlace;
+  /** Times among `cuts` that are moment marks inside one continuous shot, not changes of picture (placeView.ts): the Takes
+   *  view offers the parts between them under their planned shots, but the cut is never split there and a clip's trim
+   *  runs on across them, as the same take. */
+  marks?: number[];
+  /** Numbered by the placing engine's record (placeView.ts). */
+  placed?: 'engine';
 }
 /** A reading of a take kept for the clips laid by it (TakeShots.laid). */
 export interface LaidShots { cuts: number[]; ids?: number[]; tags?: string[]; clips: string[] }
@@ -79,6 +88,9 @@ export const shotEdge = (sec: number, fps: number): number => toS(toF(sec, fps),
 /** A take's cuts and length on the cut's frame grid (shotEdge): what the server hands the page, and what the page uses
  *  again before it splits a clip, so a cut read before this rule, or a hand-written cuts.json, is put on the grid too.
  *  Cuts that fall on one frame, or on the take's first or last frame, count once or not at all. */
+/** A cut of `t` (on the cut's frame grid) that is a moment mark, not a change of picture (TakeShots.marks). */
+export const isMark = (t: TakeShots | undefined, b: number, fps: number): boolean => !!t?.marks?.some((x) => Math.abs(shotEdge(x, fps) - b) < 0.5 / fps);
+
 export function onGrid(t: TakeShots, fps: number): TakeShots {
   if (!t.cuts || !(fps > 0)) return t;
   const seconds = t.seconds !== undefined ? shotEdge(t.seconds, fps) : undefined;
@@ -264,7 +276,13 @@ export function clipFrames(c: TimelineClip, by: BySrc, seconds: number | undefin
   const own = namedShot(c, shots, fps);
   const t = own ? [own] : touched(c, shots, fps);
   if (!t.length) return seconds;
-  const a = t[0], b = t[t.length - 1];
+  let a = t[0], b = t[t.length - 1];
+  // the parts of one continuous shot (moment marks) are one picture: a trim runs on across them
+  const take = clipTake(c, by);
+  if (take?.marks?.length) {
+    for (let k = shots.indexOf(a); k > 0 && isMark(take, shots[k].in, fps); k--) a = shots[k - 1];
+    for (let k = shots.indexOf(b); k >= 0 && k < shots.length - 1 && isMark(take, shots[k].out, fps); k++) b = shots[k + 1];
+  }
   return { seconds, shot: { from: a.in, to: b.out, first: a.n, last: b.n } };
 }
 
@@ -309,7 +327,8 @@ export function shotTimeline(tl: Timeline, by: BySrc): Timeline {
     const take = onGrid(raw, fps);
     // already one shot (its name says which), only run on past its own frames: kept whole
     if (namedShot(c, shotsOf(take), fps)) return [c];
-    const inner = take.cuts!.filter((b) => b > c.in + m && b < c.out - m);
+    // a moment mark is no cut: the clip stays whole across it
+    const inner = take.cuts!.filter((b) => b > c.in + m && b < c.out - m && !isMark(raw, b, fps));
     if (!inner.length) return [c];
     changed = true;
     const bounds = [c.in, ...inner, c.out];
@@ -384,7 +403,14 @@ export function takeNames(takes: TakeShots[], tl?: Timeline): Map<string, string
  *  its middle falls in. */
 export function inFilm(tl: Timeline, by: BySrc): Set<string> {
   const out = new Set<string>();
-  for (const c of mainTracks(tl).v?.clips ?? []) { const s = takeShotOf(c, by); if (s && !c.muted) out.add(shotKey(c.src ?? '', s)); }
+  for (const c of mainTracks(tl).v?.clips ?? []) {
+    const s = takeShotOf(c, by);
+    if (!s || c.muted) continue;
+    out.add(shotKey(c.src ?? '', s));
+    // a clip over several parts of one continuous shot (moment marks) plays each of them
+    const t = by.get(c.src ?? '');
+    if (t?.marks?.length) for (const x of touched(c, shotsOf(t), tl.fps)) out.add(shotKey(c.src ?? '', x));
+  }
   return out;
 }
 /** The letter id of the shot of its take a clip shows ("7a"), or undefined (an ordinary shot, or no shots known). */

@@ -170,7 +170,8 @@ export function pickupView(input: {
       for (const x of s.extras) put(x.v);
     }
     takes = listed.map((t) => {
-      if (!isPickup(t) || t.state !== 'ready') return t;
+      // a take the placing engine numbered (placeView.ts) keeps its numbers
+      if (!isPickup(t) || t.state !== 'ready' || t.placed === 'engine') return t;
       const own = shotsOf(t);
       if (!own.length) return t;
       const was = input.keep?.get(t.src);
