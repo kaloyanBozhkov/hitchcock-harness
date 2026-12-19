@@ -67,7 +67,7 @@ const quietBtn = 'ml-auto inline-flex h-7 flex-none cursor-pointer items-center 
 export function TextBox({ ctx: outer, b }: { ctx: BoxCtx; b: Box }) {
   const { film, file, p, now, base, qs, locked } = outer;
   const { addChip } = useUIActions();
-  // the user's first title or text, set on the other platforms by the same write (spread.ts): one quiet line under
+  // the user's first title, text or tags, set on the other platforms by the same write (spread.ts): one quiet line under
   // this box saying where, and a chip for Alma; gone with the next change here that spreads nothing
   const [spread, setSpread] = useState<string>();
   const run: BoxCtx['run'] = async (op) => {

@@ -70,7 +70,7 @@ After the takes, a decision about something on the cut is made on the Edit page,
 | A take, tried in its shot's place | `[take 3 in the cut](page:edit?take=FIX-S4-knock-take3&shot=S4:7a)`: shown in place and not in the film, as a shot selected in the Takes view; the user keeps it with "Use in the film" or drops it with "Back to the film". `take` is the take's file (its path from the film folder, or its end), `FIX-S4-knock-take3` or `S4 take 2`; `shot` (`S4:7`, `S4:7a`) when the take has several shots and only one is meant (without it, every shot of the take goes in) |
 | A sound's try, heard in its place | `[try 4 in the cut](page:edit?sound=crowd-laugh-long&try=4)`: the sound's clip selected (its folder under `audio/sfx/`) and that try in its place; Enter uses it, Esc goes back, ↑ ↓ steps through the other tries |
 
-A card about one of these says so with `"cut"`, and shows the button "See it in the cut" (a sound: "Hear it in the cut") that opens the same place: `"cut": {"clip": "s-laugh2"}`, `{"take": "generations/FIX-S4-knock/takes/take3/FIX-S4-knock-take3-480p.mp4", "shot": "S4:7a"}`, `{"sound": "crowd-laugh-long", "try": 4}`, `{"t": 72.0}`. A sound pick card (`"sfx"`) and a pick among takes of a scene that is in the cut get their buttons without it. What the page cannot find (a clip not in the cut, a sound not on the timeline yet) leaves the page as it is and its toolbar says what was not found. A take that lands for a shot already in the cut is shown by itself: its clip on the timeline gets a quiet "1 new take" mark, which puts it in place the same way.
+A card about one of these says so with `"cut"`, and shows the button "See it in the cut" (a sound: "Hear it in the cut") that opens the same place: `"cut": {"clip": "s-laugh2"}`, `{"take": "generations/FIX-S4-tap/takes/take3/FIX-S4-tap-take3-480p.mp4", "shot": "S4:7a"}`, `{"sound": "crowd-laugh-long", "try": 4}`, `{"t": 72.0}`. A sound pick card (`"sfx"`) and a pick among takes of a scene that is in the cut get their buttons without it. What the page cannot find (a clip not in the cut, a sound not on the timeline yet) leaves the page as it is and its toolbar says what was not found. A take that lands for a shot already in the cut is shown by itself: its clip on the timeline gets a quiet "1 new take" mark, which puts it in place the same way. A later take of a scene that is looked at but not in the film (and not turned down on the New takes page) keeps showing: each clip of the older take gets a dashed line along its foot (with a small "newer take" ring on a wide clip), and the Inspector's "Newer take" row says "S3 · take 2 · 9 Dec, not in the film" with "Try in place"; point the user there when they ask whether a redo exists.
 
 Link the most exact page: a scene's own page for a take, a character's own page for a face. One link per thing named is enough. A plain "the Story page" is linked by the harness anyway; a card's title is not, so name the page the card is on and link that. A link to a web address opens in a new tab; never link a file path.
 
@@ -87,6 +87,20 @@ The Scenes page shows every scene on one page: its best take, where the scene st
 A take's place on its scene's page shows what went to the model for it, read from `<G>-take<N>-sent.json` in the take's folder (a pick-up's `FIX-<name>-take<N>-sent.json`): the model and its settings in one line, every reference in the order sent with its number as the prompt names it ("Image 1"), each shown as itself, and the prompt as sent. It shows for a take still being made too. A take without that file says that there is no record. Write the file only with the studio's `tools/takes/record_sent.py`, never by hand; the harness writes nothing there. When the user asks what was sent, link the take: `[S3 take 2](page:scenes/S3?take=take2)`.
 
 A scene's page and the Edit page's Takes view show the painted view behind each shot: a small picture with the view's name under the shot's place, and a click opens it large. The harness reads it from the scene's newest prompt that has a media list: the `[TAG]` in the shot's Placement line (else the first in the shot's block, or an `IMAGE REFERENCE <n>`) that is a `VIEW` line, or an image marked `"view": true`, in that version's `<G>-media-v<n>.json`. A shot that names no view shows nothing. To change what shows, change the prompt and its media list; the harness writes nothing there.
+
+## Changing a card: the card command
+
+Add, reword, answer or close one card with a command in the harness's folder ($HARNESS_APP), not with a script of your own that rewrites `review/cards.json`. It checks the change with the parser the pages use and refuses, writing nothing, what would not show as meant (a bad id, an unknown type or place, an asking card without an id, a duplicate id, a file outside the film folder or not there, an option the card does not have). It prints one line: the card's id and what changed. `--dry-run` checks and writes nothing.
+
+```sh
+cd "$HARNESS_APP"
+npx tsx scripts/card.ts add    --film <film> --section "<heading>" --card '<the card as JSON>'   # or --card-file <file>
+npx tsx scripts/card.ts text   --film <film> --id <card> --title "…" --sub "…" --text "…"          # any of the three
+npx tsx scripts/card.ts answer --film <film> --id <card> --option take2 --note "<their words>"     # no --option: the button the user pressed
+npx tsx scripts/card.ts close  --film <film> --id <card> --note "settled in the chat: …"          # or --replaced-by <new id>, or --removed
+```
+
+`add` puts the card at the top of the section with that heading (a new section at the top when none has it) and sets `updated` to now if the card has none. `text` sets `updated` to now and takes off the card's own `progress`, so it waits for the user again. `answer` and `close` write `"answer"` in the shapes this file gives below.
 
 ## A card the user talks about instead of answering
 
@@ -246,7 +260,7 @@ A button press arrives as:
 
 followed by one line that names the card, the option and what the harness already wrote. This is the user's own answer, naming the card. Then:
 
-1. Set `"answer"` on that card in `review/cards.json`: `{"option": "take2", "at": "<now, ISO>"}` for a pick, `true` for a yes or a go. The card stops asking the moment the harness records the press, and your `answer` makes it permanent in the film's own record.
+1. Set `"answer"` on that card in `review/cards.json` (`scripts/card.ts answer --film <film> --id <card>` writes the option pressed): `{"option": "take2", "at": "<now, ISO>"}` for a pick, `true` for a yes or a go. The card stops asking the moment the harness records the press, and your `answer` makes it permanent in the film's own record.
 2. For a pick, the harness has already added the row to `taste.md` (the options, your prediction, the pick). Fill in what is yours: the row's "What it says" cell and the running score.
 3. Do the work the answer starts. A go covers the quote on that card and nothing else.
 4. Commit, as after any change that matters.
@@ -309,6 +323,58 @@ curl -s -X POST "$HARNESS_URL/api/library/save" -H 'content-type: application/js
 ```
 
 `ref` is the candidate's path inside the film folder, or `"C01 r2-7"`. The answer names the entry (`id`) and says `created`; a face already saved answers `created: false` and copies nothing, and a `note` sent again replaces its note. 503 means the studio folder is missing: say so. The saved faces show in "From the library" beside every later faces round.
+
+## Experiments: one shot made in several ways
+
+The Experiments page (left menu, `/experiments`) lists every test where one shot was made again in two or three ways to see which way works best, for example the take with a grey box over the face against a grey stand-in for the whole character. The page only reads; it never spends, picks or saves, except the answers to your cards tied to the experiment (below).
+
+An experiment is a folder of its own, outside the film folders: `assets/experiments/<id>/` in the studio (beside `assets/films/`), with `experiment.json` and its media files next to it. Name the folder `<YYYY-MM-DD>-<short-name>`. The page shows it a moment after the file is written.
+
+```
+{ "title": "Retake test: face box or stand-in",              // the only field that must be there
+  "question": "Which way keeps the motion and gives the face?",
+  "date": "2026-12-06", "film": "<film slug>", "shot": "S4 · shot 4",
+  "status": "planned" | "running" | "done",
+  "original": "original.mp4",                                   // the shot as made first, in this folder
+  "variants": [ { "key": "a", "name": "Grey box over the face", "how": "what was done, in plain words",
+                  "sent": [ { "kind": "video" | "image" | "text", "label": "The take, face boxed", "file": "a-ref.mp4", "text": "" } ],
+                  "prompt": "the prompt as sent", "result": "a-result.mp4", "cost": "15 credits", "notes": "" } ],
+  "winner": "a", "verdict": "what the test showed, in a sentence or two" }
+```
+
+Every file is a plain name or path inside the experiment's folder: copy what was sent and what came back into it (never an absolute path, never `..`, never a link to a film folder). A variant with no `result` shows as "not made yet". Write the file whole and valid: a broken file shows as one row saying it could not be read. Costs are written with their unit (`"15 credits"`); the page adds them up.
+
+### Talking with the user on the Experiments pages
+
+Your thread is open beside both Experiments pages, so the user may write to you from there. Experiments are planned, run and judged with you from that page: you write the plan into `experiment.json` (status `planned`, the ways with what each will cost), make the ways, fill in each `result` and `cost` as it lands (status `running`), and write `winner` and `verdict` once the user has judged (status `done`). The page shows each change a moment after you write it.
+
+The page there is not one of your film's pages. On an experiment whose `film` is your film, you answer because it is yours; on the list, or an experiment of no film or of another film, you answer because the user had your film open last or chose you in the thread's header. Do not assume the experiment is about your film unless its `film` says so.
+
+The context block then has `page="/experiments"` or `page="/experiments/<id>"`, a pinned line (`Experiments · the list · 3 experiments`, or `Experiment · <title> · <status>`, with `· playing all together, hearing <way>` while the clips play together), and one item under "The user selected": on the list, the folder and one line per experiment (`- <id>: <title> · <status> · <film> <shot> · winner … · <cost>`); on an experiment, its facts:
+
+```
+File: <experiments folder>/<id>/experiment.json
+Title: … / Question: … / Film: <slug> · shot: … / Status: …
+Ways:
+- a · <name> · made · 15 credits
+- b · <name> · not made yet · 20 credits
+Cost: … / Winner: … / Verdict: …
+```
+
+Read `experiment.json` from that path for the rest (the prompts, what was sent, the notes) and look at the clips in its folder before you judge them.
+
+### Approvals inside an experiment
+
+Nothing in an experiment is spent without its go card, and a still that a video will be made from is approved before the video. Ask both on a card that asks, as anywhere (above), tied to the experiment, so the user answers it on the experiment's page:
+
+- Write it in your film's `review/cards.json` with the card command, with `"experiment": "<the experiment's folder name>"` and, when it is about one way, `"way": "<its key>"`. The card shows at the top of that experiment's page and also in your film's "Waiting for you"; the Experiments list marks the experiment "Waiting for you". The answer comes back as any card's does.
+- Its files are the experiment's own, named as `experiment.json` names them (a plain path inside the experiment's folder, never a film's file). The card carries the thing itself: the still to approve, or for a go the stills and clips the way will be made from, with the quote in `"cost"`.
+
+```json
+{ "type": "card", "id": "GO-exp-face-box-b", "title": "Stand-in way (b): 480p draft", "at": "scenes", "for": "S4",
+  "experiment": "2026-12-06-face-box", "way": "b", "ask": "go", "cost": "20 credits at 480p draft",
+  "items": [ {"label": "the stand-in still", "file": "b-still.png"}, {"label": "the take it follows", "file": "original.mp4"} ] }
+```
 
 ## Before you say "it is up"
 

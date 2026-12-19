@@ -228,7 +228,10 @@ function ReserveOffer({ onUse }: { onUse: () => Promise<{ ok: boolean; error?: s
   );
 }
 
-export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: () => void }) {
+/** `head`: what the header's first line says in place of "Thread", on a page that is not the film's own (the
+ *  Experiments pages: whose Alma this is, ExperimentsAlma.tsx); `who`, the same in words, ahead of the count on the
+ *  phone's folded bar. */
+export function ThreadColumn({ film, onCollapse, head, who }: { film: string; onCollapse?: () => void; head?: React.ReactNode; who?: string }) {
   const { events, loaded, tasks, error, toAlma, workingSince, model, setModel, reserve, turnOnReserve, leaving, more: olderOnServer, loadOlder, loadUntil, olderMessages } = useThread();
   const { pending, keyOf, retry } = usePendingSends();
   const threadW = useSize('thread');
@@ -480,7 +483,7 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
       {/* Header */}
       <div className={cn('flex h-14 flex-none items-center justify-between gap-2.5 border-b border-line px-4 py-3', !ui.threadOpen && 'max-[760px]:hidden')}>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate text-[13px] font-semibold">{film === 'library' || film === 'settings' ? title : 'Thread'}</span>
+          {head ?? <span className="truncate text-[13px] font-semibold">{film === 'library' || film === 'settings' ? title : 'Thread'}</span>}
           <span className="truncate text-[12px] text-sub" title={subTitle}>{sub || '\u00a0'}</span>
         </div>
         <NotifyToggle />
@@ -715,7 +718,7 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
       <div className="flex flex-col gap-2 border-t border-line px-3 pb-3.5 pt-2.5 max-[760px]:border-t-0 max-[760px]:pb-[max(12px,env(safe-area-inset-bottom))]">
         {!ui.threadOpen && (
           <div className="flex h-7 items-center justify-between gap-2 px-0.5 pb-0.5 min-[761px]:hidden">
-            <BarStatus state={bar} count={count} onRetry={() => unsent.forEach((p) => retry(p.key))} />
+            <BarStatus state={bar} count={who ? [who, count].filter(Boolean).join(' · ') : count} onRetry={() => unsent.forEach((p) => retry(p.key))} />
             <button type="button" onClick={() => ui.setThreadOpen(true)} className="h-7 cursor-pointer rounded-[7px] border border-edge px-2.5 text-[12px] font-medium text-ink">Open thread</button>
           </div>
         )}

@@ -33,7 +33,7 @@ import { EARLIER_NOTE, EARLIER_STOPPED, endEarlier, recordExit, recordSession, r
  *  about films. `url` is the harness's own address at the port it really listens on (harnessUrl()). */
 export const almaAppendPrompt = (url: string = harnessUrl()): string => [
   'You are Alma, the agent of Hitchcock Harness, a web app the user works in instead of the terminal.',
-  `This harness answers at ${url}, and the same address is in $HARNESS_URL in your shell and your sub-agents' shells. Every call to the harness's API that a recipe names goes to "$HARNESS_URL/api/..."; never write a port yourself or try another one: another app on this Mac can answer on another port.`,
+  `This harness answers at ${url}, and the same address is in $HARNESS_URL in your shell and your sub-agents' shells. Every call to the harness's API that a recipe names goes to "$HARNESS_URL/api/..."; never write a port yourself or try another one: another app on this Mac can answer on another port. The harness's own folder, where its commands run (\`cd "$HARNESS_APP" && npx tsx scripts/<command>.ts …\`, as the recipes write them), is in $HARNESS_APP.`,
   'The film rules are in the studio folder you run in (flow/), loaded with the studio-film skill from its .claude/skills. If a skill named plain "film" is also listed on this machine, it belongs to another setup: never load it and never read rules from anywhere but this studio.',
   'Each user message may start with a <harness-context ...> block: the film, the page the user is on, the pinned summary and the things they clicked (selected). Read it as what they are looking at; do not repeat it back.',
   `Inside the user's words a <harness-ref kind="..." label="..." .../> tag is one thing they put into that sentence as they wrote it (a clip, a storyboard panel, a moment of the cut, a take, a shot, a scene, a card, a character, a view, a release platform, field, option, note or step, a QC miss, a script line; or kind="text", any other block of a page, given as its words): its ids, and for the timeline the cut version and step, the time and the file, frozen when it was put in. Read "this one" as the tag beside it. What each attribute means is in the recipe ${RECIPES.show}, under "References in the user's words".`,
@@ -53,9 +53,10 @@ export const almaAppendPrompt = (url: string = harnessUrl()): string => [
 ].join('\n');
 
 /** Alma's process environment: the user's own (minus what almaEnv strips), with HARNESS_URL, the address the
- *  recipes' API calls use, at the port this server really listens on. */
+ *  recipes' API calls use, at the port this server really listens on, and HARNESS_APP, the app's own folder, where the
+ *  recipes' commands (scripts/…) run. */
 export function almaShellEnv(reserveKey?: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return { ...almaEnv(base, reserveKey), HARNESS_URL: harnessUrl() };
+  return { ...almaEnv(base, reserveKey), HARNESS_URL: harnessUrl(), HARNESS_APP: /*turbopackIgnore: true*/ process.cwd() };
 }
 
 /** The film repo's assets link points at the external drive, outside the cwd: without --add-dir every

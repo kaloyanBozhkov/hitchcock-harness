@@ -31,5 +31,5 @@ export interface ReleaseView {
   legacy?: ReleaseInfo;
 }
 
-/** `spread`: the user's first title or text, set on the other platforms by the same operation (spread.ts). */
+/** `spread`: the user's first title, text or tags, set on the other platforms by the same operation (spread.ts). */
 export type ReleaseAnswer = { ok: true; file: ReleaseFile; said: string; derived: Derived; companions?: CompanionStatus[]; spread?: Spread[] } | { ok: false; error: string };

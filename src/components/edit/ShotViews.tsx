@@ -16,6 +16,8 @@ import { isPickup, otherKey, pickupView, withAliases } from './pickupRows';
 import { genOf } from '@/components/shots/places';
 import { leftOut, variedOf } from './variedShots';
 import { keptGet } from '@/components/lib/sharedGet';
+import { cutDifferently, differentWords } from './shotPlan';
+import { underLayout } from './underShots';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const secs = (n: number) => `${(Math.round(n * 10) / 10).toFixed(1)} s`;
@@ -106,7 +108,7 @@ export function FilmStrip({ runs, total, frame, open, shots, absent = [], fresh,
 }
 
 /** A shot of a take being watched or chosen: `tag` tells it from another shot of its take with the same number ("7b"). */
-export interface Trying { scene: string; n: number; src: string; k?: number; into?: { to: number; layout: number }; tag?: string; at?: number }
+export interface Trying { scene: string; n: number; src: string; k?: number; into?: { to: number; layout: number }; tag?: string; at?: number; whole?: boolean }
 
 /** One shot of one take, played from the take's own file: the player jumps to where the shot starts, plays it
  *  and stops at its end. The take's whole length stays under the controls. A second click plays it again. */
@@ -209,7 +211,7 @@ function NewTag({ on }: { on: boolean }) {
  *  ringed; a click watches another and selects it (ASKS 52). A take with no clip is one slim row; a variation sits
  *  under the take it came from (ASKS 51). The line across the takes is the film's playhead: drag it, or click the row
  *  of shot names (ASKS 53). */
-export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecting, selShot, base, isNew, onShot, onUnpick, head, onBring, onTakeOut, onSceneOut, onMenu, onSeek, onSeekEdge, foreign, markOf, views, viewSrc, onDragTake, other, alias, stands }: {
+export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecting, selShot, base, isNew, onShot, onUnpick, onTryWhole, onUnpickWhole, head, onBring, onTakeOut, onSceneOut, onMenu, onSeek, onSeekEdge, foreign, markOf, views, viewSrc, onDragTake, other, alias, stands }: {
   scene: SceneRef | { id: string; title?: string; takes?: SceneRef['takes'] }; takes: TakeShots[]; by: BySrc; names: Map<string, string>; tl: Timeline;
   /** Where the video is: the shot, and how far through it (0 to 1). The line crosses a long shot slowly, a short one fast. */
   /** The film's playhead over the takes: the column and how far across it; `other`, over "Other shots" (a pick-up's
@@ -221,6 +223,10 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   onShot: (t: TakeShots, n: number, tag?: string) => void;
   /** The shots selected to watch the film with ("<src>#<n>", "<src>#7b"), in any scene; `selecting` while there is any. */
   picks?: Set<string>; selecting?: boolean; onUnpick?: (t: TakeShots, n: number, tag?: string) => void;
+  /** A take cut differently from the film's take of the scene: drawn as one strip in its own
+   *  order, never under the scene's shots; `onTryWhole` puts the whole take in the scene's place, not in the film, and
+   *  `onUnpickWhole` takes it back out of the selection. Without `onTryWhole` the strip only shows. */
+  onTryWhole?: (t: TakeShots) => void; onUnpickWhole?: (t: TakeShots) => void;
   /** A take not looked at yet (seenTakes.ts): "new" beside its name. */
   isNew?: (t: TakeShots) => boolean;
   /** A shot (or a scene) can be out of the film (13 Nov). Without these the grid only watches; a column with
@@ -257,7 +263,11 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   const isOther = (t: TakeShots, s: Shot) => !!other?.has(otherKey(t.src, s.i));
   const sceneIn = useMemo(() => shotClips(tl, by, scene.id).length > 0, [tl, by, scene.id]);
   const rows = useMemo(() => rowsOf(takes.filter((t) => t.scene === scene.id), used, names), [takes, scene.id, used, names]);
-  const mine = useMemo(() => rows.map((r) => r.t).filter((t) => t.state !== 'making'), [rows]);
+  const all = useMemo(() => rows.map((r) => r.t).filter((t) => t.state !== 'making'), [rows]);
+  // the scene's own takes cut differently from the film's take: one strip each in their own order, out of the
+  // columns, which stay the film's take's shots. Not for another layout's takes: they have their own columns
+  const strips = useMemo(() => (foreign ? new Set<string>() : cutDifferently(scene.id, all, used, by)), [foreign, scene.id, all, used, by]);
+  const mine = useMemo(() => all.filter((t) => !strips.has(t.src)), [all, strips]);
   // a column a shot of the scene: a pick-up that redoes shot 5 sits in column 5, the cells before it empty;
   // its shots "7a" and "7b" both sit in column 7, side by side, the column as wide as they need
   const lists = useMemo(() => mine.map((t) => shotsOf(t).filter((s) => !other?.has(otherKey(t.src, s.i)))), [mine, other]);
@@ -268,7 +278,9 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   const allCols = cols + (others ? 1 : 0);
   // a column none of whose takes is in the film: that shot is out, the film goes from the shot before to the one after
   const out = useMemo(() => (foreign ? new Set<number>() : new Set(Array.from({ length: cols }, (_, i) => i + 1).filter((n) => !mine.some((t, k) => lists[k].some((s) => s.n === n && used.has(shotKey(t.src, s))))))), [cols, mine, lists, used, foreign]);
-  const anyShot = mine.some((t) => shotsOf(t).length > 0);
+  const anyShot = all.some((t) => shotsOf(t).length > 0);
+  // the lettered shot ids of the columns' takes ("2b"): a take cut differently names such a column cell in its under.json
+  const colTags = useMemo(() => new Set(lists.flat().map(subTag).filter((x): x is string => !!x)), [lists]);
   const hot = selShot;
   const stopped = (scene.takes ?? []).filter((t) => t.stopped && !t.path);
   const grid = { gridTemplateColumns: gridColumns(weights) };
@@ -498,6 +510,73 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                     </b>
                   </span>
                 )}
+              </div>
+            );
+          }
+          // a take cut differently from the film's: one strip across the columns, its shots left to right in time,
+          // each as wide as it is long; a press tries the whole take in the scene's place, never one shot of it
+          if (strips.has(t.src)) {
+            const keys = shots.map((s) => shotKey(t.src, s));
+            const tried = keys.length > 0 && keys.every((k) => picks?.has(k));
+            const live = !!onTryWhole && t.state === 'ready';
+            const said = differentWords(t, names.get(t.src) ?? t.name);
+            const press = () => { if (tried) onUnpickWhole?.(t); else onTryWhole?.(t); };
+            // Alma's under.json: which column of the film's take each shot goes under; none valid, one strip
+            const under = underLayout(t.under, shots.length, cols, colTags);
+            const underSig = under ? JSON.stringify(under.cells) : '';
+            const stripShot = (s: Shot, k: number, none: boolean) => {
+              const isIn = used.has(keys[k]);
+              return (
+                <span key={keys[k]} data-strip-shot={keys[k]} data-in={isIn ? '' : undefined} data-under-none={none ? '' : undefined}
+                  title={`${baseName} · shot ${k + 1} of the take · ${secs(s.out - s.in)}${isIn ? ' · in the film now' : ''}${none ? ' · matches no shot of the film\'s take' : ''}`}
+                  className={cn('group @container relative block h-[64px] min-w-[30px] overflow-hidden rounded-[7px] border bg-panel transition-[border-color,opacity] duration-200', isIn ? 'border-ink' : 'border-edge')}
+                  style={{ flex: `${Math.max(0.1, s.out - s.in)} 1 0px` }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a poster frame from /api/media, cached on disk */}
+                  <img alt="" draggable={false} loading="lazy" src={mediaUrl(t.src, { w: 160, t: Math.round(((s.in + s.out) / 2) * 100) / 100 })}
+                    className="absolute inset-y-0 left-0 h-full w-full object-cover object-[50%_28%] @[84px]:w-[36px] @[84px]:object-center" style={{ opacity: isIn || tried ? 1 : 0.72 }} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                  <span className={cn('absolute bottom-1 left-1 rounded-[4px] bg-black/75 px-1.5 text-[11px] leading-4 text-ink [font-variant-numeric:tabular-nums] @[84px]:bottom-auto @[84px]:left-[44px] @[84px]:top-1/2 @[84px]:-translate-y-1/2 @[84px]:bg-transparent @[84px]:px-0 @[84px]:text-[13px]', under && 'whitespace-nowrap @max-[44px]:px-0.5 @max-[44px]:text-[10px]')}>{secs(s.out - s.in)}</span>
+                  {/* a shot that matches no shot of the film's take: a quiet mark, its words where the cell has room */}
+                  {none && <span aria-hidden="true" className="absolute left-1 top-1 rounded-[4px] bg-black/80 px-1 text-[10px] leading-[14px] text-ink-3"><span className="hidden @[56px]:inline">extra</span><i className="inline-block size-[6px] rounded-full border border-ink-3 align-[1px] @[56px]:hidden" /></span>}
+                </span>
+              );
+            };
+            return (
+              <div key={t.src} className="flex flex-col gap-1">
+              <div data-take-row={t.src} data-take-strip="" className={cn('line-in grid scroll-mb-[72px] items-stretch gap-1 rounded-[9px] transition-colors duration-500', flash === t.src && 'bg-[#1c1c20]')} style={grid}>
+                {nameCell}
+                <button type="button" data-strip-try={t.src} data-strip-under={under ? '' : undefined} aria-pressed={tried} disabled={!live} onClick={press} onContextMenu={(e) => menuAt(e, t)} onKeyDown={(e) => menuKey(e, t)}
+                  title={`${said} ${under ? 'Each shot sits under the shot of the film\'s take that shows the same moment, but the take' : 'Its shots are not the scene\'s shots, so it'} goes in whole, in its own order.${tried ? ' In the scene\'s place now, not in the film: Use in the film keeps it, Back to the film drops it. Click to unselect it.' : live ? ' Click to try the whole take in the scene\'s place, not in the film yet.' : ''}`}
+                  className={cn('col-span-full col-start-2 min-w-0 rounded-[9px] border text-left transition-[border-color,box-shadow,transform] duration-200 ease-out active:scale-[0.995] disabled:cursor-default',
+                    under ? 'grid gap-1' : 'flex gap-1 p-0.5',
+                    live && 'cursor-pointer', tried ? 'border-dashed border-ink shadow-[0_0_0_1px_#FAFAFA]' : 'border-transparent hover:border-edge-strong')}
+                  style={under ? { gridTemplateColumns: gridColumns(weights).replace(/^104px /, '') } : undefined}>
+                  {under
+                    // under.json: each shot under the column it names, shots naming one column side by side in
+                    // it, a column none names left empty; a shot that matches none sits after the shot before it
+                    ? Array.from({ length: allCols }, (_, c) => {
+                      const ks = under.cells[c] ?? [];
+                      return (
+                        <span key={`${c}:${underSig}`} data-under-col={c < cols ? c + 1 : undefined} data-under-shots={ks.length}
+                          className={cn('line-in flex min-w-0 gap-1 p-px', !ks.length && 'h-[66px]')}>
+                          {ks.map((k) => stripShot(shots[k], k, under.none.has(k)))}
+                        </span>
+                      );
+                    })
+                    : shots.map((s, k) => stripShot(s, k, false))}
+                </button>
+              </div>
+              <div className="grid gap-1" style={grid} data-strip-words={t.src}>
+                <span />
+                <p className="col-span-full col-start-2 m-0 -mt-0.5 flex min-w-0 items-baseline gap-1.5 px-1 text-[11.5px] leading-[15px] text-ink-3">
+                  <span className="truncate">{said}</span>
+                  {live && (
+                    <button type="button" data-strip-try-words={t.src} onClick={press}
+                      className="flex-none cursor-pointer text-ink underline decoration-[#55555e] underline-offset-2 transition-colors duration-150 hover:decoration-ink">
+                      {tried ? 'In place · unselect' : 'Try the whole take in place'}
+                    </button>
+                  )}
+                </p>
+              </div>
               </div>
             );
           }

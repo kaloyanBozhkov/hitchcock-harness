@@ -20,6 +20,8 @@ It is not a script. No scene headings, no IDs, no generations, no timings, no sh
 
 When a film starts with the New film form, the first message carries the idea in the user's words.
 
+- Files the user attached with the idea (a page, a picture, a PDF) are in the film's `refs/` by then, and the first message names each by its path. Read every one before you write the story: they are part of the idea.
+
 - If the idea already reads as a story, `story/v1.md` is that text word for word. Fix nothing in it, not even spelling; the user edits their own words.
 - If it is a seed (a premise, a few lines, a source to adapt), write `story/v1.md` as a first telling of it in that prose form, as short as the film (under three minutes when spoken and acted). Do the research the stage 1 note asks for first where the story needs it.
 - Say in the thread, in one line, which of the two you did, and that the story is on the Story page to read and edit.

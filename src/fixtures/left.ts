@@ -40,7 +40,7 @@ const lighthouse = boardFilm as unknown as FilmState;
 const repo = lighthouse.film.repo;
 const FROM = 'assets/films/the-lighthouse/';
 
-type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-released' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox';
+type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-released' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox' | 'sample-newer-take';
 const ref = (slug: Id, title: string, stage: FilmRef['stage']): FilmRef => ({ slug, title, folder: `${repo}/assets/films/${slug}`, repo, flow: 'video-driven', status: 'in-progress', stage, aspect: '9:16' });
 export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   'sample-left-start': ref('sample-left-start', "Sample · what's next: nothing done", 9),
@@ -57,6 +57,8 @@ export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   'sample-left-landed': ref('sample-left-landed', 'Sample · three pick-ups landed, not looked at', 8),
   // the New takes page: five takes came back one morning (fixtures/takesinbox.ts)
   'sample-takes-inbox': ref('sample-takes-inbox', 'Sample · five takes came back', 9),
+  // a later take of a scene, looked at, not in the film (its takes in fixtures/shots.ts newerSample)
+  'sample-newer-take': ref('sample-newer-take', 'Sample · newer takes not in the film', 9),
 };
 /** The samples where nothing is approved, ticked or full size yet. */
 const START = (slug: string) => slug === 'sample-left-start' || slug === 'sample-left-pickups' || slug === 'sample-left-pickupqc' || slug === 'sample-left-landed';

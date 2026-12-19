@@ -86,7 +86,7 @@ export type ReleaseOp =
 export type OpName = ReleaseOp['op'];
 export const OP_NAMES: OpName[] = ['pick', 'setText', 'saveOption', 'addOption', 'setPartText', 'confirm', 'tick', 'setRoute', 'unlink', 'link', 'nameFinal', 'ask', 'cancelAsk', 'go', 'pasteLink', 'postedNoLink', 'removeLink', 'answer', 'undoAnswer', 'pickThumbnail', 'thumbnailOwn', 'pickFrame', 'frameToOthers', 'request'];
 
-/** `spread`: the user's first title or text, set on the other platforms in the same write (spread.ts). */
+/** `spread`: the user's first title, text or tags, set on the other platforms in the same write (spread.ts). */
 export type OpResult = { ok: true; file: ReleaseFile; said: string; spread?: Spread[] } | { ok: false; refused: string };
 
 const no = (refused: string): OpResult => ({ ok: false, refused });
@@ -160,7 +160,7 @@ function snapshot(file: ReleaseFile, keys: { platform: string; field: string }[]
 }
 
 /** Applies one operation to a copy of the file. `now` is the clock the rules read (locks, the go). Then the fields the
- *  user touched are theirs (their spread marker goes), and a title or text the user chose is spread (spread.ts). */
+ *  user touched are theirs (their spread marker goes), and a title, text or tags the user chose is spread (spread.ts). */
 export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date): OpResult {
   const r = applyOne(file, op, now);
   if (!r.ok || !('platform' in op)) return r;
@@ -170,8 +170,9 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
   const fids = 'field' in op ? [op.field, ...('fields' in op ? op.fields ?? [] : [])] : box ? box.fields.map((k) => k.id) : [];
   dropMarkers(r.file, p.id, fids);
   let role: Role | undefined;
-  if (op.op === 'pick' || op.op === 'setText' || op.op === 'saveOption' || op.op === 'addOption') role = op.op === 'setText' && op.tags ? undefined : roleOf(p, op.field);
-  else if (op.op === 'setPartText' && !op.tags && !op.back) role = roleOfBox(p, fids);
+  // the tags too: a field written in the Tags box is marked tags first, so roleOf finds it there
+  if (op.op === 'pick' || op.op === 'setText' || op.op === 'saveOption' || op.op === 'addOption') role = roleOf(p, op.field);
+  else if (op.op === 'setPartText' && !op.back) role = roleOfBox(p, fids);
   const s = role && spreadRole(r.file, p.id, role, now);
   return s ? { ...r, said: `${r.said}. ${spreadLine(s)}`, spread: [s] } : r;
 }
@@ -565,7 +566,8 @@ function applyOne(file: ReleaseFile | undefined, op: ReleaseOp, now: Date): OpRe
       // the others, read before anything changes: a pick here is the pick there, unless locked or their own
       const g = coverGroup(f, x.p.id, now);
       t.pick = o.id;
-      for (const q of g.follow) q.thumbnail!.pick = putFrame(q.thumbnail!, o);
+      delete t.recheck;
+      for (const q of g.follow) { q.thumbnail!.pick = putFrame(q.thumbnail!, o); delete q.thumbnail!.recheck; }
       if (!g.follow.length && !g.held.length && !g.own.length) return { ok: true, file: f, said: `Picked the ${coverWord(x.p.kind)} "${o.does}" for ${x.p.name}` };
       const rest = [
         ...g.held.map((h) => `${h.p.name} ${lockedVerb(h.st)}, so it keeps the frame it has.`),
@@ -586,7 +588,8 @@ function applyOne(file: ReleaseFile | undefined, op: ReleaseOp, now: Date): OpRe
       const g = coverGroup(f, x.p.id, now);
       const o: ThumbOption = { id: USER_FRAME, at: toMs(op.at), does: USER_DOES, by: 'user' };
       t.pick = putFrame(t, o);
-      for (const q of g.follow) q.thumbnail!.pick = putFrame(q.thumbnail!, o);
+      delete t.recheck;
+      for (const q of g.follow) { q.thumbnail!.pick = putFrame(q.thumbnail!, o); delete q.thumbnail!.recheck; }
       const rest = [
         ...g.held.map((h) => `${h.p.name} ${lockedVerb(h.st)}, so it keeps the frame it has.`),
         ...(g.own.length ? [`${nameList(g.own.map((q) => q.name))} ${g.own.length > 1 ? 'keep their' : 'keeps its'} own.`] : []),
@@ -613,6 +616,7 @@ function applyOne(file: ReleaseFile | undefined, op: ReleaseOp, now: Date): OpRe
         const qt = coverOf(f, q)!;
         qt.pick = putFrame(qt, o);
         delete qt.own;
+        delete qt.recheck;
         took.push(q);
       }
       delete t.own;
@@ -738,16 +742,32 @@ function names(file: ReleaseFile, p: Platform, f: Field): string {
 function nameFinal(file: ReleaseFile | undefined, final: ReleaseFinal, now: Date): OpResult {
   const f = file ? copy(file) : emptyRelease(localDay(now));
   if (f.final?.path === final.path) return { ok: true, file: f, said: `The final is already the master of ${final.version}` };
-  const out = f.platforms.filter((p) => anyPosted(p));
-  if (out.length) {
-    const ns = out.map((p) => appName(p));
-    return no(`${ns.length > 1 ? `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}` : ns[0]} already ${ns.length > 1 ? 'have' : 'has'} this file.`);
-  }
-  const going = f.platforms.find((p) => { const st = platformStatus(f, p.id, now); return st.state === 'sending' || st.state === 'scheduled' || (st.state === 'needs' && !!st.since); });
+  // a new final after a post (version 31 in place of version 30, Reddit's post included): it is the final everywhere, posted platforms included; their posts stay as they are, never sent again.
+  // Only a platform going out right now holds the final.
+  const going = f.platforms.find((p) => { if (anyPosted(p)) return false; const st = platformStatus(f, p.id, now); return st.state === 'sending' || st.state === 'scheduled' || (st.state === 'needs' && !!st.since); });
   if (going) return no(`${appName(going)} is ${platformStatus(f, going.id, now).state === 'scheduled' ? 'scheduled' : 'going out'} with this file.`);
-  const before = f.final ? [...(f.final.before ?? []), { path: f.final.path, version: f.final.version, namedAt: f.final.namedAt }] : undefined;
-  f.final = { ...final, namedAt: final.namedAt || now.toISOString(), ...(before ? { before } : {}) };
-  return { ok: true, file: f, said: `Named the master of ${final.version} as the final (${final.path})` };
+  const old = f.final;
+  const at = now.toISOString();
+  const check: string[] = [];
+  if (old) for (const p of f.platforms) {
+    if (anyPosted(p)) {
+      // a quiet record in the file only (the page does not show it): stamped once, a later change keeps it
+      if (!p.send.wentOut) p.send.wentOut = { final: old.path, version: old.version, ...(p.send.asked?.file ? { file: p.send.asked.file } : {}), at };
+      continue;
+    }
+    // still to post: an ask waiting for its go sends the new final (or its smaller file) instead of the old one
+    const a = p.send.asked;
+    if (a?.file !== undefined) {
+      if (a.file === old.path) a.file = final.path;
+      else if (a.file === old.companions.post?.path) a.file = final.companions.post?.path ?? final.path;
+    }
+    // a cover frame picked by its time on the old final: kept, flagged to check on the new one
+    const t = p.thumbnail;
+    if (t?.pick && !t.recheck) { t.recheck = { at, from: old.path }; check.push(p.name); }
+  }
+  const before = old ? [...(old.before ?? []), { path: old.path, version: old.version, namedAt: old.namedAt }] : undefined;
+  f.final = { ...final, namedAt: final.namedAt || at, ...(before ? { before } : {}) };
+  return { ok: true, file: f, said: `Named the master of ${final.version} as the final (${final.path})${check.length ? `. Check the cover frame on ${nameList(check)}.` : ''}` };
 }
 
 /** "2026-11-14": the local day of a clock. */

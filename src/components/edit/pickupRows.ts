@@ -17,7 +17,8 @@
 import type { Timeline } from '@/server/types';
 import { genOf, placeTag, shotPlaces, takeFolder, takeLabel, type GenPlan, type Made } from '@/components/shots/places';
 import { parseShotId } from './shotCols';
-import { shotsOf, type BySrc, type TakeShots } from './shots';
+import { madeFromOf, shotsOf, withMadeFrom, type BySrc, type TakeShots } from './shots';
+import { withUnderPlan } from './shotPlan';
 
 /** A shot shown in the "Other shots" column: its take's file and its place in the take (1, 2, 3 …). */
 export const otherKey = (src: string, i: number): string => `${src}|${i}`;
@@ -82,10 +83,14 @@ export function newBeatOf(t: TakeShots, gens: GenPlan[]): boolean {
   return !!whole && Math.max(...lists.map((x) => x.length)) < whole;
 }
 
-/** The cut with every clip of a copy played from the take it copies. */
+/** The cut with every clip of a copy played from the take it copies, and every clip of a processed copy (`madeFrom`,
+ * ) from the take it was made from. */
 export function unCopied(cut: Timeline | undefined, alias: Map<string, string>): Timeline | undefined {
-  if (!cut || !alias.size) return cut;
-  return { ...cut, tracks: cut.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => (c.src && alias.has(c.src) ? { ...c, src: alias.get(c.src)! } : c)) })) };
+  if (!cut) return cut;
+  const made = madeFromOf(cut);
+  if (!alias.size && !made.size) return cut;
+  const orig = (src: string) => alias.get(made.get(src) ?? src) ?? made.get(src);
+  return { ...cut, tracks: cut.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => { const o = c.src ? orig(c.src) : undefined; return o ? { ...c, src: o } : c; }) })) };
 }
 
 /** The numbers a take's shots get from their places, or undefined when they do not make a whole set (two shots of one
@@ -169,6 +174,9 @@ export function pickupView(input: {
       return { ...rest, ids: p.ids, ...(p.tags ? { tags: p.tags } : {}), ...(newBeatOf(t, input.gens!) ? { newBeat: true } : {}) };
     });
   }
+  // a take whose under.json maps it one to one onto another of its scene's takes is numbered as that take
+  // (shotPlan.ts withUnderPlan): its shots pair with that take's shot by shot
+  takes = withUnderPlan(takes, input.cut);
   // a copy carries the numbers of the take it copies, so its clip in the cut stands in the same place
   const bySrc = new Map(takes.map((t) => [t.src, t]));
   const copies = input.takes.filter((t) => alias.has(t.src)).map((t) => {
@@ -178,7 +186,10 @@ export function pickupView(input: {
     void _i; void _t;
     return { ...rest, ...(o.ids ? { ids: o.ids } : {}), ...(o.tags ? { tags: o.tags } : {}), ...(o.newBeat ? { newBeat: true } : {}) };
   });
-  const by: BySrc = new Map([...takes, ...copies].filter((t) => t.state === 'ready').map((t) => [t.src, t]));
+  // a processed copy the cut plays (cropped, a colour pass: `madeFrom`) is known as the take it was made from,
+  // as a copy is: its clips are that take's shots, and the Takes view marks them in the film under that take
+  const by: BySrc = withMadeFrom(new Map([...takes, ...copies].filter((t) => t.state === 'ready').map((t) => [t.src, t])), input.cut);
+  for (const [copy, take] of madeFromOf(input.cut)) if (by.has(copy) && !alias.has(copy)) alias.set(copy, alias.get(take) ?? take);
   return { takes, by, other, alias, placed, stands };
 }
 

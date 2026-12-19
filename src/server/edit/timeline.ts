@@ -186,6 +186,28 @@ export async function validateTimeline(raw: unknown, film: FilmTarget, opts: { f
   return { timeline: { ...(t as Timeline), tracks, markers }, problems };
 }
 
+/** A warning, never a refusal: two pieces of one file that touch on a track, the second starting
+ *  in the file a little before the first one stops (half a source frame to 3 frames), so those frames play twice: the
+ *  "glitching motion where you basically see two frames". More than 3 frames back is taken as meant (a replay). */
+export interface SourceOverlap { track: string; clip: string; before: string; frames: number; at: string; words: string }
+export function sourceOverlaps(t: Pick<Timeline, 'fps' | 'tracks'>): SourceOverlap[] {
+  const fps = t.fps;
+  const out: SourceOverlap[] = [];
+  for (const tr of t.tracks) {
+    if (tr.kind === 'captions') continue;
+    const clips = tr.clips.filter((c) => c.src && c.text === undefined && c.plan === undefined && !c.muted).sort((a, b) => a.at - b.at);
+    for (let i = 1; i < clips.length; i++) {
+      const a = clips[i - 1], b = clips[i];
+      if (a.src !== b.src || frameOf(clipEnd(a), fps) !== frameOf(b.at, fps)) continue;
+      const frames = Math.round((a.out - b.in) * fps * 100) / 100;
+      if (frames < 0.5 || frames > 3) continue;
+      const at = smpte(b.at, fps);
+      out.push({ track: tr.id, clip: b.id, before: a.id, frames, at, words: `${tr.id} ${b.id} at ${at} starts ${frames} frames of ${path.basename(b.src!)} before ${a.id} stops there: those frames play twice` });
+    }
+  }
+  return out;
+}
+
 /** A subtitle line: on a captions track, one or two rows of words (none empty), in 0 and out its length in seconds,
  *  and none of a picture's or a sound's fields (speed, gain, fades). */
 function lineProblems(c: TimelineClip, kind: TrackKind, cw: string): string[] {
@@ -240,6 +262,8 @@ function newFieldProblems(c: TimelineClip, kind: TrackKind, cw: string): string[
     else if (pts.some((p: { t: number; db: number }) => p.t < 0 || p.db < -96 || p.db > 24)) out.push(`${cw}: a gain point's t must be 0 or more and its db between -96 and 24`);
     else if (pts.some((p: { t: number }, i: number) => i > 0 && !(p.t > pts[i - 1].t))) out.push(`${cw}: gain points must be in time order, each later than the one before`);
   }
+  // a processed copy of a take names the take's own file: a path in the film repo, on a picture or sound clip
+  if (c.madeFrom !== undefined && (typeof c.madeFrom !== 'string' || !resolveSrc({ dir: '/', repo: '/' } as FilmTarget, c.madeFrom) || kind === 'captions' || c.madeFrom === c.src)) out.push(`${cw}: madeFrom is the path of the take this clip's file was made from (assets/films/<film>/…), not the clip's own file, on a picture or sound clip`);
   if (c.link !== undefined && (typeof c.link !== 'string' || !/^[A-Za-z0-9_.~-]{1,128}$/.test(c.link) || kind === 'captions')) out.push(`${cw}: link is an id (letters, digits, . ~ - _), the same on a picture clip and its sound`);
   if (c.dissolve !== undefined && (kind === 'captions' || !num(c.dissolve) || c.dissolve <= 0 || c.dissolve > 10)) out.push(`${cw}: dissolve must be seconds, more than 0 and at most 10, on a picture or sound clip`);
   // a fade from or to a level: dB on gain's scale, on a sound clip

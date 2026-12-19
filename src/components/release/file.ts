@@ -97,7 +97,7 @@ export interface Field {
   /** The text Alma last read, and when. */
   readByAlma?: { at: string; text: string };
   notes?: Note[];
-  /** Set by the app, not chosen here: the user's first title or text choice on the platform `from`, spread to this one
+  /** Set by the app, not chosen here: the user's first title, text or tags choice on the platform `from`, spread to this one
    *  (spread.ts). `added`: the option in use was added for it. Gone once the user does anything to this field here. */
   spread?: { from: string; added?: true };
 }
@@ -128,6 +128,10 @@ export interface Send {
   postedIn?: Record<string, { at: string; link?: string }>;
   failed?: { at: string; reason: string; checked?: { at: string; text: string }; fix?: string; fixAction?: { label: string; href?: string; ask?: string }; cleared?: string };
   requested?: { unschedule?: string; stop?: string; check?: string };
+  /** A quiet record, in the file only: the final it was posted with, stamped when a new final is named after it
+   *  posted: `final` that final's path ("cut/renders/v30-master.mp4"), `version` its cut version, `file`
+   *  the ask's file when it had one, `at` when stamped. Kept through later changes. The page does not show it. */
+  wentOut?: { final: string; version: string; file?: string; at: string };
 }
 
 /** A frame of the final to pick as the thumbnail (stage 2): `at` its time in seconds, `does` what it shows. `by:
@@ -138,7 +142,13 @@ export interface ThumbOption { id: string; at: number; does: string; by?: 'user'
 /** The thumbnail choice of a platform that has one: the options Alma offers, the one in use, and where it is set
  *  ("the frame to pick in YouTube"). A pick on one platform is the pick on every platform with a thumbnail (ASKS 55);
  *  `own: true` marks one that keeps its own (its picks do not spread, the others' do not change it). */
-export interface Thumbnail { options: ThumbOption[]; pick?: string; where?: string; own?: true }
+export interface Thumbnail {
+  options: ThumbOption[]; pick?: string; where?: string; own?: true;
+  /** A new final was named after this frame was picked: the frame's time may now show something else.
+   *  `at`: when; `from`: the final it was picked on ("cut/renders/v30-master.mp4"). Removed by the next pick here
+   *  (the same frame picked again keeps it). */
+  recheck?: { at: string; from: string };
+}
 
 export interface Platform {
   id: string;
@@ -280,6 +290,7 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
       if (!good) p.push(`${name}: "thumbnail" needs options (an id, its time "at" in seconds, and what it shows).`);
       else if (t.pick !== undefined && !(t.options as { id: string }[]).some((o) => o.id === t.pick)) p.push(`${name}: the thumbnail "${String(t.pick)}" is not one of its options.`);
       if (obj(t) && t.own !== undefined && t.own !== true) p.push(`${name}: the thumbnail's "own" is true or left out.`);
+      if (obj(t) && t.recheck !== undefined && !(obj(t.recheck) && iso(t.recheck.at) && str(t.recheck.from))) p.push(`${name}: the thumbnail's "recheck" needs at (a time) and from (the final's path).`);
     }
     const up = x.upload;
     const steps = (v: unknown) => Array.isArray(v) && v.every((s) => obj(s) && str(s.id) && str(s.text) && (s.done === undefined || iso(s.done)));
@@ -311,6 +322,7 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
       if (obj(sd.sending) && sd.sending.steps !== undefined && !(Array.isArray(sd.sending.steps) && sd.sending.steps.every((s) => obj(s) && str(s.label) && (s.at === undefined || iso(s.at))))) p.push(`${name}: send.sending.steps are {label, at?}.`);
       if (obj(sd.failed) && sd.failed.cleared !== undefined && !iso(sd.failed.cleared)) p.push(`${name}: send.failed.cleared must be a time.`);
       if (obj(sd.failed) && sd.failed.fixAction !== undefined && !(obj(sd.failed.fixAction) && str(sd.failed.fixAction.label) && (str(sd.failed.fixAction.href) || str(sd.failed.fixAction.ask)))) p.push(`${name}: send.failed.fixAction needs a label and an href or an ask.`);
+      if (sd.wentOut !== undefined && !(obj(sd.wentOut) && str(sd.wentOut.final) && str(sd.wentOut.version) && iso(sd.wentOut.at) && (sd.wentOut.file === undefined || str(sd.wentOut.file)))) p.push(`${name}: send.wentOut needs final, version and at (and the file sent when known).`);
       if (sd.requested !== undefined && !(obj(sd.requested) && Object.entries(sd.requested).every(([k, v]) => ['unschedule', 'stop', 'check'].includes(k) && iso(v)))) p.push(`${name}: send.requested holds unschedule, stop or check, each a time.`);
     }
   });

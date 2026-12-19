@@ -39,7 +39,7 @@ export function outFile(file: ReleaseFile, companions: CompanionStatus[] | undef
   const post = f.companions.post;
   const st = companions?.find((c) => c.key === 'post');
   const plat = pid ? file.platforms.find((p) => p.id === pid) : undefined;
-  if (plat?.send.asked) {
+  if (plat?.send.asked && !plat.send.wentOut) {
     const path = plat.send.asked.file ?? f.path;
     const small = path !== f.path || post?.path === f.path;
     // its file is the smaller file, and that is not the final's now (made from another master) or being made again:

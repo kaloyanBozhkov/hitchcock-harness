@@ -27,7 +27,6 @@ import { clockLen, renderLists, tookWords, type RenderFile, type RenderRow } fro
 import { SoundMark } from './RenderPlayer';
 import { useRenderVariants, useRendersLive, type RendersStore } from './useCut';
 import { textsSaid, useNameFinal, useRelease } from '@/components/release/ui';
-import { anyPosted } from '@/components/release/places';
 
 const when = (iso?: string) => {
   if (!iso) return '';
@@ -190,12 +189,10 @@ export function RendersTab({ film, tl, current, edited, seconds, store, recorded
   const newer = others.some((r) => Number(r.version.slice(1)) > Number(shown.slice(1)));
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string>();
-  // the final (Release, 14 Nov): a whole-film master can be named from its row, until anything is posted
+  // the final (Release): a whole-film master can be named from its row, also after a post
   const rel = useRelease(film, { light: true });
   const nameFinal = useNameFinal(rel.run, film);
   const relFile = rel.view?.file;
-  const out = relFile?.platforms.filter((p) => anyPosted(p)).map((p) => p.name) ?? [];
-  const finalLock = out.length ? `${out.join(' and ')} already ${out.length > 1 ? 'have' : 'has'} the final: it cannot change now.` : undefined;
   // naming the final asks Alma for the platforms' texts when there are none: a quiet line says it went
   const [sent, setSent] = useState<string>();
   const makeFinal = async (path: string) => {
@@ -255,7 +252,7 @@ export function RendersTab({ film, tl, current, edited, seconds, store, recorded
   const row = (r: RenderRow) => (
     <Row key={r.key} r={r} playing={!!r.path && r.path === playing} lit={r.state === 'done' && lit.includes(idOf(r))} aspect={`${tl.width} / ${tl.height}`}
       mediaOf={mediaOf} absOf={absOf} onPlay={onPlay} onRetry={() => void retry(r)} onCancel={() => void cancel(r)} busy={busy} canRetry={!r.tag ? r.kind === 'proxy' || r.version === current : !!r.retry?.options} onAgain={onRenderAgain}
-      finalPath={relFile?.final?.path} finalLock={finalLock} onFinal={rel.view ? makeFinal : undefined} />
+      finalPath={relFile?.final?.path} onFinal={rel.view ? makeFinal : undefined} />
   );
 
   return (

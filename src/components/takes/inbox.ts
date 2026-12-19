@@ -15,7 +15,7 @@
 import type { Timeline, TimelineClip } from '@/server/types';
 import { isNewTake, type Looked } from '@/components/edit/seenTakes';
 import { endF, startF, totalF } from '@/components/edit/model';
-import { mainTracks, shotsOf, withPicks, type BySrc, type Pick, type TakeShots } from '@/components/edit/shots';
+import { mainTracks, shotsOf, takeFile, withPicks, type BySrc, type Pick, type TakeShots } from '@/components/edit/shots';
 import { genOf, takeFolder, takeLabel } from '@/components/shots/places';
 import { placesLabel } from '@/components/shots/stands';
 import type { Decided, DecidedMap } from './decisions';
@@ -35,7 +35,7 @@ export interface InboxRow {
 
 /** The files the cut's picture plays (unmuted): a take among them is in the film. */
 export function cutSrcs(tl: Timeline | undefined): Set<string> | undefined {
-  return tl ? new Set((mainTracks(tl).v?.clips ?? []).filter((c) => !c.muted && c.src).map((c) => c.src!)) : undefined;
+  return tl ? new Set((mainTracks(tl).v?.clips ?? []).filter((c) => !c.muted && c.src).flatMap((c) => [c.src!, takeFile(c)!])) : undefined;
 }
 
 /** The takes the page lists. `all`: every take that came back, the decided too (greyed by the page); else the ones to
@@ -162,7 +162,7 @@ export function deltaWords(frames: number, fps: number): string {
 /** Where the take sits now: every shot of it in the film (by its own file) → 'in'; some → 'part'; none → undefined. */
 export function inFilmOf(tl: Timeline | undefined, t: TakeShots): 'in' | 'part' | undefined {
   if (!tl) return undefined;
-  const clips = (mainTracks(tl).v?.clips ?? []).filter((c) => c.src === t.src && !c.muted);
+  const clips = (mainTracks(tl).v?.clips ?? []).filter((c) => takeFile(c) === t.src && !c.muted);
   if (!clips.length) return undefined;
   const shots = shotsOf(t);
   if (!shots.length) return 'in';

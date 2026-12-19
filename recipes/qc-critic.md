@@ -6,7 +6,7 @@ Alma reads this file when a QC round is due and hands the brief below to one sub
 
 - Tool: Agent. `model: "opus"`, `run_in_background: true`. Description: `QC · <target>` (the task card then reads `Alma › QC · <target>`), for example `QC · S1 boards v4`.
 - One critic per artefact and round. Alma does not wait on it: she says in one line that round n is running and carries on.
-- The 480p of a cut is made only when asked for. For the `cut` stage, when `cut/renders/v<n>-proxy.mp4` of the version to grade is not there, Alma writes an empty `cut/renders/v<n>.proxy-requested` and waits for the file (or for a `FAILED:` line in `cut/renders/v<n>.log`, then says so and stops) before spawning the critic. Run QC from the Edit page renders it first by itself.
+- The 480p of a cut is made only when asked for. For the `cut` stage, when `cut/renders/v<n>-proxy.mp4` of the version to grade is not there, Alma asks for it and waits with `cd "$HARNESS_APP" && npx tsx scripts/render-wait.ts --film <film> --version v<n> --kind proxy` (it writes the empty `cut/renders/v<n>.proxy-requested` and prints the file, or `FAILED` with the log's last lines: then she says so and stops) before spawning the critic. The marker file stays after the render and is not a signal; never wait on it with a loop of her own. Run QC from the Edit page renders it first by itself.
 - Before spawning, Alma fills the brief's blanks: the film folder (`assets/films/<film>/`), the stage, the target, the QC folder (`qc/` unless the run is a test beside the film, which names its own), the round number n (one more than the newest `<qc-folder>/<stage>-<target>-r*.json`, else 1), the artefact's files, and the text of the stage note's checks and the film record's rules (she has them from the `film` skill; the critic may also read the stage notes in `studio/flow/` itself).
 - When it finishes, Alma reads the report and says the score, the open misses in one line each, and the "Next" sentence. She then applies the critic's fixes herself and runs the next round, up to three rounds or until it passes, and shows the user the result, as the QC step of the stage note says (the user's choice, 12 Nov 2026). What a fix may touch, and what still goes to the user first (anything that spends, anything the user picked or wrote), is the stage note's to say. The panel's "Fix these now" button only asks her to start at once.
 
@@ -76,7 +76,7 @@ Alma reads this file when a QC round is due and hands the brief below to one sub
 >
 > `score` may be `null` only when the artefact could not be graded (a file missing); say why in `next`. `inputs` lists every file you read with its SHA-1 (`shasum -a 1`). `at` is now, ISO. `label` is how the page names the target ("S1 boards v4", "script v3"). Do not set `locked`; the user locks.
 >
-> End with one line: the file you wrote, the score, the number of open misses.
+> End with one line: the file you wrote, the score, the number of open misses. Send back only that line; the misses are in the file.
 
 ## Rules
 

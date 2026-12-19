@@ -958,6 +958,12 @@ export function rollPairs(tl: Timeline, left: ClipRef, right: ClipRef): [ClipRef
   return pairs;
 }
 
+/** Whether `R` goes on in its file where `L` stops: two pieces of one take that a split made, or that met that way
+ *  (half a source frame of rounding allowed). A join between them moves the point where one take changes speed, not
+ *  a cut between two shots (a roll between a piece at 100% and the next at 115% moved the
+ *  left one's out by d frames at 100% and the right one's in by d frames at 115%, so 1.65 source frames played twice). */
+const goesOn = (L: TimelineClip, R: TimelineClip, fps: number) => !!L.src && L.src === R.src && !isLine(L) && !isLine(R) && Math.abs(R.in - L.out) * fps < 0.5;
+
 /** How far the join can move of the `d` frames asked (positive = later), and why it stops when it does: the
  *  clip before it can read only to the end of its file ("end of the file"; not at all when the length is not
  *  known), the clip after it only back to the start of its file, and each keeps at least one frame. Speed
@@ -980,6 +986,12 @@ export function clampRoll(tl: Timeline, left0: ClipRef, right0: ClipRef, d: numb
     const ls = isLine(L.clip) ? undefined : shotFrames(lf);
     if (ls && shotRoom(L.clip, ls, 'tail', fps) < hi) { hi = shotRoom(L.clip, ls, 'tail', fps); hiWhy = shotStop(ls, 'tail'); }
     if (lenF(R.clip, fps) - 1 < hi) { hi = lenF(R.clip, fps) - 1; hiWhy = 'one frame left'; }
+    // one take at two speeds (goesOn): the right piece starts where the left one stops, so it gives up the left one's
+    // d frames of file at its own speed; it keeps at least one frame of it
+    if (goesOn(L.clip, R.clip, fps) && speedOf(L.clip) !== speedOf(R.clip)) {
+      const keep = Math.floor(((R.clip.out - L.clip.out) * fps - speedOf(R.clip)) / speedOf(L.clip) + 1e-6);
+      if (keep < hi) { hi = Math.max(0, keep); hiWhy = 'one frame left'; }
+    }
     // a subtitle line has no file: its start can move back as far as the line before it lets it
     const back = isLine(R.clip) ? Infinity : Math.floor((R.clip.in * fps) / speedOf(R.clip) + 1e-3);
     if (0 - back > lo) { lo = 0 - back; loWhy = 'start of the file'; }
@@ -1002,15 +1014,42 @@ export function rollEdit(tl0: Timeline, left0: ClipRef, right0: ClipRef, d0: num
   const fps = tl.fps;
   // exact seconds, not snapped to the file's frames: each length then changes by exactly d frames
   const plus = (c: TimelineClip, sec: number) => Math.round((sec + (d * speedOf(c)) / fps) * 1e6) / 1e6;
+  // one take at two speeds: the right piece goes on where the left one now stops and keeps its out, so its length
+  // changes by the left one's frames at the right one's speed, not by d. What follows on its track closes up or opens
+  // by the whole frames its end moved (and on every track when the join is the picture's or its dialogue's, as a
+  // ripple); off the picture, a piece that would run into the next clip is refused
+  let moved = 0, at = -1;
   for (const [l, r] of rollPairs(tl0, left, right)) {
-    const L = findClip(tl, l)!.clip, R = findClip(tl, r)!.clip;
+    const x = findClip(tl, l)!, y = findClip(tl, r)!;
+    const L = x.clip, R = y.clip;
     const j = startF(R, fps);
+    const on = goesOn(L, R, fps);
+    const end0 = endF(R, fps);
     L.out = plus(L, L.out);
     if (isLine(R)) R.out = toS(lenF(R, fps) - d, fps);
-    else R.in = Math.max(0, plus(R, R.in));
+    else R.in = on ? L.out : Math.max(0, plus(R, R.in));
     R.at = toS(j + d, fps);
     fitFades(L); fitFades(R);
+    const e = on ? endF(R, fps) - end0 : 0;
+    if (!e) continue;
+    if (r.trackId === right.trackId) { moved = e; at = end0; }
+    if (ripples(tl0, r)) shiftFrom(y.track, end0, e, fps, R.id);
+    else if (e > 0 && y.track.clips.some((k) => k.id !== R.id && startF(k, fps) < endF(R, fps) && endF(k, fps) > startF(R, fps))) {
+      return refuse(`${clipName(R)} plays at ${Math.round(speedOf(R) * 100)}%, ${clipName(L)} at ${Math.round(speedOf(L) * 100)}%: moving their join ${signed(d)} f makes ${clipName(R)} ${e} f longer and it would run into the next clip on ${y.track.id} ${y.track.name}. Make room after it first.`);
+    }
   }
+  if (moved && ripples(tl0, right)) {
+    const lock = lockedWhy(tl0, [right], at);
+    if (lock) return refuse(lock);
+    // the linked picture or sound whose own join did not move (theirs do not touch) still has its track follow
+    const done = new Set(rollPairs(tl0, left, right).map(([, r]) => r.trackId));
+    for (const p of withPartner(tl0, right)) {
+      const t = tl.tracks.find((k) => k.id === p.trackId);
+      if (t && !t.locked && !done.has(t.id)) { done.add(t.id); shiftFrom(t, at, moved, fps); }
+    }
+    rippleRest(tl, tl0, right, at, moved);
+  }
+  for (const t of tl.tracks) sortClips(t, fps);
   const L0 = findClip(tl0, left)!.clip, R0 = findClip(tl0, right)!.clip;
   // a clip of the join that moved without its linked picture or sound (theirs do not touch) is no longer in step
   // with it: the two are marked unlinked in the same version, as an Option-trim does, so the timeline shows it and

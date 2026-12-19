@@ -31,7 +31,7 @@ import { applyLeaveOut, dialogueTracks, ffmpegText, fileWord, kindProblems, loud
 import { clipLength, CutError, cutFilm, frameOf, isVersion, logWrite, readVersion, recordRender, RENDERS_DIR, resolveSrc, smpte, timelineHash, timelineLength, validateTimeline } from './timeline';
 import { parseSrt, type Cue } from '@/components/edit/subs';
 import { baseFor, dissolveJoins, madeWords, picturePieces, pictureMade, videoLayout, type FullBase, type FullInfo, type Join, type Piece, type Placed } from '@/components/edit/fullsize';
-import { shotTimeline } from '@/components/edit/shots';
+import { shotTimeline, withMadeFrom } from '@/components/edit/shots';
 import { fadeFilters } from '@/components/edit/fades';
 import type { PictureMade } from '../types';
 import { readFullSize } from './fullsize';
@@ -119,7 +119,7 @@ async function masterPlan(film: FilmTarget, t: Timeline, frames: number): Promis
   const base = b && btl ? { b, tl: btl } : undefined;
   const pieces = picturePieces(t, info, base);
   // counted by shot, the way the page counts them (a clip split at its take's shot cuts)
-  const by = await storedShots(film).catch(() => new Map());
+  const by = withMadeFrom(await storedShots(film).catch(() => new Map()), t);
   const made = pictureMade(picturePieces(shotTimeline(t, by), info, base), b);
   const covered = new Uint8Array(frames);
   for (const p of pieces) if (p.kind === 'base') covered.fill(1, Math.max(0, p.from), Math.min(frames, p.to));
@@ -867,7 +867,7 @@ async function pictureNow(film: FilmTarget, t: Timeline): Promise<Parameters<typ
   const b = baseFor(info, t.version);
   const btl = b ? await readVersion(film, b.version).catch(() => undefined) : undefined;
   const base = b && btl ? { b, tl: btl } : undefined;
-  const by = await storedShots(film).catch(() => new Map());
+  const by = withMadeFrom(await storedShots(film).catch(() => new Map()), t);
   const pieces = picturePieces(shotTimeline(t, by), info, base);
   return { pieces, made: pictureMade(pieces, b), times: info.times };
 }

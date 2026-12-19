@@ -53,6 +53,8 @@ interface Props {
   ripple: boolean;
   snap: boolean;
   readOnly?: boolean;
+  /** A cut or a drag tried while the timeline is read only: the page says why and the way back. */
+  onLocked?: (what: 'blade' | 'move') => void;
   srcSeconds: (src: string) => number | undefined;
   /** What a clip may use of its file (shots.ts clipFrames): with its take's shots known, a trim, a moved join and a
    *  picture trimmed alone stop at its shot's own first and last frame. Without it, the file's ends. */
@@ -74,8 +76,11 @@ interface Props {
    *  the exception: an upscaled take a thin light line along the top, Seedance the line in blue and a tiny label, no full-size
    *  picture an amber dashed top and an amber "480p". `marked`: its take is marked to redo in Seedance (dashed amber). */
   clipMark?: (c: TimelineClip, t: TimelineTrack) => { kind: 'upscaled' | 'seedance' | 'full' | 'small'; marked?: boolean } | undefined;
-  /** A quiet mark on a picture clip that can be pressed ("1 new take": a take newer than the cut's). */
-  clipNote?: (c: TimelineClip, t: TimelineTrack) => { text: string; title: string; onPress: () => void } | undefined;
+  /** A quiet mark on a picture clip that can be pressed ("1 new take", a take newer than the cut's, never looked
+   *  at: an amber dot). `quiet` ("newer take", a later take of the scene looked at but not in the film): a
+   *  dashed line along the clip's foot, and on a clip wide enough a hollow ring to press (its words wider still), the
+   *  clip's own name kept clear of it. */
+  clipNote?: (c: TimelineClip, t: TimelineTrack) => { text: string; title: string; onPress: () => void; quiet?: boolean } | undefined;
   /** The tracks listened to alone, and the S button's click: a way of listening, never saved (13 Nov). */
   solo?: Set<string>;
   onSolo?: (trackId: string) => void;
@@ -196,7 +201,7 @@ const isMove = (d?: Drag): d is MoveDrag => !!d && (d.kind === 'move' || d.kind 
 /** The ramp drawn over a faded end: the line from full sound to none, the lost part darkened. */
 const ramp = (dir: 'in' | 'out') => `linear-gradient(to top ${dir === 'in' ? 'left' : 'right'}, transparent calc(50% - 1px), #fafafa calc(50% - 1px), #fafafa calc(50% + .5px), rgba(0,0,0,.72) calc(50% + .5px))`;
 
-export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, ripple, snap, readOnly, srcSeconds, framesOf, toolbar, notice, zoomCmd, focus, scenes, openScene, clipText, tryIds, clipMark, clipNote, solo, onSolo, pasteTo, onPasteTo, group, onBox, nudge, onMenu, onHeadMenu, renaming, onRenamed, onPeek, nameOf, onPress, point, onPoint, fileDrag, onDropFile, retype, laneNote, markerSel, onMarkerSelect, onMarkerMove, markerRename, onMarkerRenamed, onMarkerMenu }: Props) {
+export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, ripple, snap, readOnly, onLocked, srcSeconds, framesOf, toolbar, notice, zoomCmd, focus, scenes, openScene, clipText, tryIds, clipMark, clipNote, solo, onSolo, pasteTo, onPasteTo, group, onBox, nudge, onMenu, onHeadMenu, renaming, onRenamed, onPeek, nameOf, onPress, point, onPoint, fileDrag, onDropFile, retype, laneNote, markerSel, onMarkerSelect, onMarkerMove, markerRename, onMarkerRenamed, onMarkerMenu }: Props) {
   const fps = tl.fps;
   const total = Math.max(totalF(tl), fps * 10);
   const scroller = useRef<HTMLDivElement>(null);
@@ -1025,7 +1030,17 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     if (!shuffle && (e.metaKey || e.ctrlKey || e.shiftKey)) { e.preventDefault(); e.stopPropagation(); onSelect(ref, c, t, e.shiftKey ? 'range' : 'toggle'); return; }
     const many = !shuffle && !!group && group.length > 1 && selected.has(c.id);
     if (!many) onSelect(ref, c, t);
-    if (readOnly || t.locked) { e.stopPropagation(); return; }
+    if (readOnly || t.locked) {
+      e.stopPropagation();
+      if (!readOnly || !onLocked) return;
+      if (tool === 'blade' && part === 'body') { onLocked('blade'); return; }
+      // a drag of a clip that cannot move says so once it has moved a few pixels, not on a plain click
+      const x0 = e.clientX, y0 = e.clientY;
+      const mv = (m: PointerEvent) => { if (Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) > 4) { off(); onLocked('move'); } };
+      const off = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', off); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', off);
+      return;
+    }
     if (many && tool !== 'blade') {
       if (part !== 'body') onSelect(ref, c, t);        // an edge trims that clip alone
       else { begin({ kind: 'move', ref, ids: selected, x0: e.clientX, y0: e.clientY, d: 0, moved: false, group: true }, e); return; }
@@ -1195,6 +1210,11 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                     const txt = t.kind === 'video' ? clipText?.(c, t) : undefined;
                     const mark = t.kind === 'video' ? clipMark?.(c, t) : undefined;
                     const note = t.kind === 'video' ? clipNote?.(c, t) : undefined;
+                    // a quiet note is a dashed line along the clip's foot at any width, its pressable ring only on
+                    // a clip of 96 px or more and its words from 150 px, the clip's own name kept clear of them
+                    const noteBox = !!note && w >= (note.quiet ? 96 : 18);
+                    const noteWords = !!note && w >= (note.quiet ? 150 : 76);
+                    const notePad = note?.quiet && noteBox ? (noteWords ? 'pr-[78px]' : 'pr-5') : undefined;
                     const isTry = !!tryIds?.has(c.id) || !!mark?.marked;
                     const still = !isMove(drag) && drag?.kind !== 'roll';
                     const over = pastEnd(c, srcSeconds((c.src ?? '')), fps);
@@ -1263,13 +1283,13 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                           w >= 16 && <span data-line-words="" className={cn('pointer-events-none relative block truncate px-1.5 pt-[5px] text-[11.5px] leading-4', sup ? 'text-mute' : 'text-ink-3', c.plan === 'line' && !c.who && 'italic text-sub')}>{c.plan === 'line' && c.who ? <><b className="mr-1 font-mono text-[10px] font-medium tracking-[0.04em] text-ink">{c.who}</b>{oneRow(c.text ?? '')}</> : oneRow(c.text ?? '')}</span>
                         ) : txt ? (w >= 96 ? (
                           <span className={cn('pointer-events-none relative flex h-full flex-col justify-between py-1.5 pr-1.5', c.src ? 'pl-[41px]' : 'pl-2')}>
-                            <span className={cn('truncate text-[12px] font-medium', sup ? 'text-mute' : 'text-ink')}>{txt.title}</span>
+                            <span className={cn('truncate text-[12px] font-medium', notePad, sup ? 'text-mute' : 'text-ink')}>{txt.title}</span>
                             {txt.sub && <span className="line-clamp-2 text-[10.5px] leading-[1.15] text-sub">{txt.sub}</span>}
                           </span>
                         ) : w >= 30 ? (
                           <span className="pointer-events-none absolute left-[3px] top-[3px] rounded-[4px] bg-black px-1 text-[10.5px] leading-4 text-ink">{w >= 46 ? txt.title : txt.title.replace(/^\D+/, '')}</span>
                         ) : null) : (
-                          <span className={cn('pointer-events-none relative flex items-center gap-1.5 truncate px-1.5 pt-1 font-medium', t.kind === 'video' && w >= 70 && 'pl-[calc(min(40%,56px)+6px)]', sup ? 'text-mute' : 'text-ink')}>
+                          <span className={cn('pointer-events-none relative flex items-center gap-1.5 truncate px-1.5 pt-1 font-medium', t.kind === 'video' && w >= 70 && 'pl-[calc(min(40%,56px)+6px)]', notePad, sup ? 'text-mute' : 'text-ink')}>
                             {w >= 70 ? <span className="truncate">{clipName(c)}</span> : t.kind === 'video' && c.takeRef && w >= 20 ? <span className="truncate font-mono text-[10.5px]">{c.takeRef.scene}</span> : null}
                           </span>
                         )}
@@ -1285,13 +1305,17 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true"><path d="M8 1.5v13" strokeDasharray="1.6 1.6" /><path d="M5.5 4.5 1.5 12h4z" /><path d="M10.5 4.5l4 7.5h-4z" fill="currentColor" /></svg>
                           </span>
                         )}
-                        {note && w >= 18 && (
+                        {note?.quiet && w >= 6 && <span data-newer-line="" aria-hidden="true" className="pointer-events-none absolute inset-x-[3px] bottom-[2px] z-[2] border-b border-dashed border-white/40 duration-200 animate-in fade-in-0" />}
+                        {note && noteBox && (() => {
                           // pressed without selecting or dragging the clip under it
-                          <button type="button" data-new-take="" title={note.title} aria-label={note.text} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); note.onPress(); }}
-                            className={cn('absolute top-1 z-[3] inline-flex h-4 cursor-pointer items-center gap-1 rounded-[4px] border border-white/15 bg-black/75 text-[10px] leading-none text-ink-3 transition-colors duration-200 animate-in fade-in-0 hover:border-warn/60 hover:text-ink', speedOf(c) !== 1 && w >= 34 ? 'right-12' : 'right-1', w >= 76 ? 'px-1' : 'w-4 justify-center')}>
-                            <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-warn" />{w >= 76 && note.text}
-                          </button>
-                        )}
+                          const words = noteWords;
+                          return (
+                            <button type="button" data-new-take={note.quiet ? undefined : ''} data-newer-take={note.quiet ? '' : undefined} title={note.title} aria-label={note.text} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); note.onPress(); }}
+                              className={cn('absolute top-1 z-[3] inline-flex h-4 cursor-pointer items-center gap-1 rounded-[4px] border border-white/15 bg-black/75 text-[10px] leading-none text-ink-3 transition-colors duration-200 animate-in fade-in-0', note.quiet ? 'hover:border-white/40 hover:text-ink' : 'hover:border-warn/60 hover:text-ink', speedOf(c) !== 1 && w >= 34 ? 'right-12' : 'right-1', words ? 'px-1' : 'w-4 justify-center')}>
+                              <span aria-hidden="true" className={cn('size-1.5 flex-none rounded-full', note.quiet ? 'border border-ink-3' : 'bg-warn')} />{words && note.text}
+                            </button>
+                          );
+                        })()}
                         {mark && <span data-mark={mark.kind} aria-hidden="true" className={cn('pointer-events-none absolute inset-x-0 top-0 z-[2] duration-200 animate-in fade-in-0', mark.kind === 'small' ? 'border-t-2 border-dashed border-warn' : mark.kind === 'seedance' ? 'h-[2px] bg-sky-400' : 'h-px bg-white/40')} />}
                         {mark && mark.kind !== 'upscaled' && w >= 40 && <span className={cn('pointer-events-none absolute bottom-1 right-1 z-[2] inline-flex h-4 items-center rounded-[4px] bg-black/80 px-1 font-mono text-[9.5px] duration-200 animate-in fade-in-0', mark.kind === 'small' ? 'text-warn' : 'text-sky-300')}>{mark.kind === 'small' ? '480p' : mark.kind === 'full' ? '1080p' : 'Seedance'}</span>}
                         {toConfirm(c) && w >= 70 && <span className="pointer-events-none absolute bottom-1 right-1.5 inline-flex h-4 items-center rounded-[8px] border border-dashed border-warn px-1.5 text-[10px] text-warn">to confirm</span>}

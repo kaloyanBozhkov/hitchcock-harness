@@ -18,6 +18,9 @@ import { isLine } from './subs';
 import { pairPlaying, playHere, twinOf } from './cleaned';
 import { SpeedControl } from './SpeedControl';
 import { retypeLine } from './subsEdit';
+import type { TakeShots } from './shots';
+import { MADE_FROM, madeWords } from './takeMade';
+import { newerTryTitle, newerWords, type NewerTake } from './newerTake';
 
 interface Props {
   tl: Timeline;
@@ -30,6 +33,13 @@ interface Props {
   srcSeconds: (src: string) => number | undefined;
   /** What a clip may use of its file (shots.ts clipFrames), for the note on a clip that shows another shot's frames. */
   framesOf?: (c: TimelineClip) => ClipFrames;
+  /** The take a clip plays (a processed copy's take), with what made it; undefined for a clip that is no take. */
+  takeOf?: (c: TimelineClip) => TakeShots | undefined;
+  /** The later takes of the scenes not in the film, by picture clip, a take's name as the page
+   *  says it, and the press that shows one in place, not in the film. */
+  newer?: Map<string, NewerTake>;
+  nameOf?: (src: string) => string | undefined;
+  onTryNewer?: (x: NewerTake) => void;
   onEdit: (e: Edit | undefined) => void;
   /** A speed tried in the Speed row, shown and heard on the timeline before it is kept (undefined: none). */
   onTrySpeed?: (ref: ClipRef, pct: number | undefined) => void;
@@ -125,7 +135,7 @@ function WordsField({ text, disabled, onCommit }: { text: string; disabled?: boo
   );
 }
 
-export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, framesOf, onEdit, onTrySpeed, onClose, onAsk, onChip }: Props) {
+export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, framesOf, takeOf, newer, nameOf, onTryNewer, onEdit, onTrySpeed, onClose, onAsk, onChip }: Props) {
   const fps = tl.fps;
   const track: TimelineTrack | undefined = sel ? tl.tracks.find((t) => t.id === sel.trackId) : undefined;
   const clip: TimelineClip | undefined = track?.clips.find((c) => c.id === sel?.clipId);
@@ -214,6 +224,28 @@ export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, f
       ) : (
       <div className="flex flex-col border-b border-line px-4 py-2.5">
         <Row k="Source" mono={false}><span className="font-mono text-[12px]" title={clip.src}>{clip.takeRef ? `${clip.takeRef.scene} · ${takeLabel(clip.takeRef.take)}` : (clip.src ?? '').split('/').pop()}</span></Row>
+        {(() => {
+          // what made the take: its record of what was sent, never its file's name
+          const t = takeOf?.(clip);
+          if (!t) return null;
+          const w = madeWords(t.madeBy);
+          return <Row k="Made with" mono={false}><span data-take-made="" title={w ? `As ${MADE_FROM[t.madeBy!.from]} says` : 'Nothing on record says what made this take'} className={w ? undefined : 'text-mute'}>{w ?? 'Not recorded'}</span></Row>;
+        })()}
+        {(() => {
+          // a later take of the scene not in the film: the clip's own, or its linked picture's when a sound is selected
+          const x = newer?.get(clip.id) ?? (partner ? newer?.get(partner.clipId) : undefined);
+          if (!x) return null;
+          const name = nameOf?.(x.take.src) ?? x.take.name;
+          return (
+            <div data-newer-row="" className="grid grid-cols-[92px_minmax(0,1fr)] items-baseline gap-2 py-[5px] text-[12.5px] duration-200 animate-in fade-in-0">
+              <span className="text-sub">Newer take</span>
+              <span className="flex min-w-0 flex-col items-end gap-1.5 text-right">
+                <span data-newer-words="" className="text-[12px] leading-snug text-ink">{newerWords(x, name)}</span>
+                {onTryNewer && <Btn data-newer-try="" className="h-7 px-2.5 text-[12px]" title={newerTryTitle(x, name)} onClick={() => onTryNewer(x)}>Try in place</Btn>}
+              </span>
+            </div>
+          );
+        })()}
         <Row k="Source in"><span title={`${clip.in.toFixed(3)} s`}>{smpte(clip.in, fps)}</span></Row>
         <Row k="Source out"><span title={`${clip.out.toFixed(3)} s`}>{smpte(clip.out, fps)}</span></Row>
         <Row k="Length"><span title={`${(len / fps).toFixed(2)} s`}>{len} f · {smpte(len / fps, fps)}</span></Row>

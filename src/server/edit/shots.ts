@@ -8,10 +8,12 @@ import path from 'node:path';
 import type { FilmTarget } from '../actions/film';
 import { readShotTags, shotTagsFor } from '@/components/edit/shotCols';
 import { readVariedShots } from '@/components/edit/variedShots';
+import { readUnder } from '@/components/edit/underShots';
 import { countNote, shotCount, type ShotCount } from '@/components/edit/shotCount';
 import { FFMPEG, probe } from './probe';
 import { chooseCuts, CUT_METHOD, isShort, parseScores, softOf, type FrameScores, type TakePlan, type Tiny } from './cutChoose';
 import { readTakePlan } from './takePlan';
+import type { TakeMade } from '@/components/edit/takeMade';
 
 export interface TakeShots {
   src: string;                  // "assets/films/<film>/…", the form the timeline's clips use
@@ -39,6 +41,16 @@ export interface TakeShots {
   /** Its cuts do not add up to its plan (cutChoose.ts, takePlan.ts): the shots found and planned, shown as one amber
    *  mark. Absent when they do, when no plan is known, or when the take's cuts were corrected by hand (cuts.json). */
   count?: ShotCount;
+  /** The model and size the take was made with, added by GET …/shots; absent
+   *  when nothing on record says. */
+  madeBy?: TakeMade;
+  /** The shot plan it was made from (its sent record's previz take or storyboard; '' when it names none), added by GET
+   *  …/shots (server/films/read/takeMade.ts); absent without a record. */
+  plan?: string;
+  /** The scene's shot column each of its shots goes under, from `under.json` in the take's folder
+   *  (components/edit/underShots.ts readUnder): a shot id ("2", "2b") or null. Read every time, as cuts.json is; the page
+   *  uses it only when it has one entry a shot. Absent without the file. */
+  under?: (string | null)[];
 }
 
 /** `<take folder>/variation.json`, written by Alma when she starts a variation of a take (recipes/edit.md). `from`:
@@ -103,7 +115,7 @@ const takeWords = (folder: string) => {
   return { lead: words(m[1]), n: Number(m[2]) };
 };
 
-interface Found { abs: string; rel: string; scene: string; name: string; group?: string; variation?: TakeVariation; making?: boolean; tags?: string[] }
+interface Found { abs: string; rel: string; scene: string; name: string; group?: string; variation?: TakeVariation; making?: boolean; tags?: string[]; under?: (string | null)[] }
 
 const readTags = (file: string): Promise<string[] | undefined> =>
   fs.readFile(file, 'utf8').then((x) => readShotTags(JSON.parse(x) as unknown)).catch(() => undefined);
@@ -156,11 +168,15 @@ async function findTakes(film: FilmTarget): Promise<Found[]> {
           ? readVariation(await fs.readFile(path.join(p, t.name, 'variation.json'), 'utf8').then((x) => JSON.parse(x) as unknown).catch(() => undefined))
           : undefined;
         if (!file && !variation) continue;
+        // which column of the film's take each shot goes under, read on every look as cuts.json is
+        const under = file && names.includes('under.json')
+          ? readUnder(await fs.readFile(path.join(p, t.name, 'under.json'), 'utf8').then((x) => JSON.parse(x) as unknown).catch(() => undefined))
+          : undefined;
         const tw = takeWords(t.name);
         const lead = [group ? words(group) : rel[rel.length - 1] !== scene ? words(rel[rel.length - 1]) : '', typeof tw === 'string' ? '' : tw.lead].filter(Boolean).join(' ');
         const name = typeof tw === 'string' ? [lead, tw].filter(Boolean).join(' · ') : [lead, `take ${tw.n}`].filter(Boolean).join(' · ');
         const abs = file ? path.join(p, t.name, file) : path.join(p, t.name);
-        out.push({ abs, rel: path.relative(film.dir, abs), scene, name, group, ...(variation ? { variation } : {}), ...(file ? {} : { making: true }), ...(tags ? { tags } : {}) });
+        out.push({ abs, rel: path.relative(film.dir, abs), scene, name, group, ...(variation ? { variation } : {}), ...(file ? {} : { making: true }), ...(tags ? { tags } : {}), ...(under ? { under } : {}) });
       }
     }
   };
@@ -264,7 +280,7 @@ export async function filmShots(film: FilmTarget, onDone: () => void = () => und
     if (!st) continue;
     const mtime = Math.floor(st.mtimeMs);
     const kept = store[t.rel];
-    const base = { src: film.show(t.abs), scene: t.scene, name: t.name, group: t.group, ...v, made: mtime };
+    const base = { src: film.show(t.abs), scene: t.scene, name: t.name, group: t.group, ...v, made: mtime, ...(t.under ? { under: t.under } : {}) };
     const same = !!kept && kept.size === st.size && kept.mtime === mtime;
     // its cuts corrected by hand win: never read again, never marked
     const hand = await handCuts(t.abs, same ? kept!.seconds : undefined);

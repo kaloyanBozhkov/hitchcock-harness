@@ -95,15 +95,21 @@ class Client {
   subbed = false;
   /** A look from outside (keeper-ctl, a test), not a web app: it never hides or makes the gap of "no web app". */
   watch = false;
-  constructor(readonly sock: net.Socket) {}
+  /** Bytes of snapshots written and not yet read: they never count as "behind". The snapshots sent on a connect are
+   *  written in one go, and once the sessions' buffers together passed MAX_UNREAD every new web app was cut off the
+   *  moment it connected, for ever (no Alma could be reached after a swap). */
+  private snapBytes = 0;
+  constructor(readonly sock: net.Socket) { sock.on('drain', () => { this.snapBytes = 0; }); }
   send(msg: KeeperMsg): void {
     if (this.sock.destroyed) return;
-    if (this.sock.writableLength > MAX_UNREAD) {
+    const line = JSON.stringify(msg) + '\n';
+    if (msg.t === 'snap') this.snapBytes += Buffer.byteLength(line);
+    else if (this.sock.writableLength > MAX_UNREAD + this.snapBytes) {
       log('a client fell too far behind; cut off (it reconnects)');
       this.sock.destroy();
       return;
     }
-    this.sock.write(JSON.stringify(msg) + '\n');
+    this.sock.write(line);
   }
 }
 

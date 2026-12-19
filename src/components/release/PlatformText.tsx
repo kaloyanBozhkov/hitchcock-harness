@@ -83,7 +83,8 @@ function Thumbs({ media, file, p, now, run, locked, phone, final }: { media: str
   const inUse = pickedFrame(p);
   const fps = final?.fps;
   const pick = async (id: string) => {
-    if (locked || id === t.pick) return;
+    // the frame in use picked again after a new final clears the check
+    if (locked || (id === t.pick && !t.recheck)) return;
     setPending(id);
     setDone(undefined);
     const r = await run({ op: 'pickThumbnail', platform: p.id, option: id });
@@ -162,6 +163,9 @@ function Thumbs({ media, file, p, now, run, locked, phone, final }: { media: str
           </button>
         )}
       </div>
+      <Reveal open={!locked && !!t.recheck}>
+        <p data-cover-recheck className="m-0 text-[11.5px] leading-[1.45] text-warn">The final changed: check the {word}. Tap it to keep it.</p>
+      </Reveal>
       <Reveal open={picking && !locked}>
         <div className="pt-2">
           {picking && (

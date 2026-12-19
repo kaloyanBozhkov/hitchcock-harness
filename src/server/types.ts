@@ -424,6 +424,11 @@ export interface FeedCard {
    *  option's placement there. Read from the card's "places", its "lay" file, else the film's audio/sfx/lay*.json;
    *  for a card of sound picks ("sfx"), from each sound's place in the plan. Absent when nothing places them. */
   hear?: FeedHear;
+  /** The experiment the card is about (its `"experiment"`, an experiment's folder name): the card also
+   *  shows at the top of that experiment's page, and its files are that experiment's (`assets/experiments/<id>/…`). */
+  experiment?: string;
+  /** With `experiment`: the key of the way it is about (`"way": "b"`). */
+  way?: string;
 }
 
 /** A sound option's placement at one moment of the film: its file, where it starts on the cut (`at`, seconds),
@@ -596,6 +601,11 @@ export interface TimelineClip {
   at: number;                   // position on the timeline, seconds
   label?: string;               // "S3 · lamp take 2 · shot 4"
   takeRef?: { scene: string; take: string };
+  /** A picture (or sound) played from a processed copy of a take (cropped, a colour pass: a new file made beside it on
+   *  the same clock, recipes/edit.md "What the timeline cannot say"): the take's own file, "assets/films/<film>/…". The
+   *  page then knows the clip as that take's shots, by this file: its shot number, its take in the Takes view, a swap or
+   *  a put-back in its place (components/edit/shots.ts withMadeFrom, takeFile;). The render reads only `src`. */
+  madeFrom?: string;
   gain?: number;                // dB, audio clips and the audio of video clips; default 0
   fadeIn?: number; fadeOut?: number;   // seconds
   /** Sound clips: the level a fade in starts from and a fade out ends at, dB on the scale of `gain`

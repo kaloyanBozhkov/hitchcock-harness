@@ -30,7 +30,7 @@ import { StepIntro } from '@/components/intro/StepIntro';
 import { refData } from '@/components/lib/refPick';
 import { platformRef, finalRef } from './refs';
 import { useCompanionAct, type CompanionAct } from './companionAct';
-import { anyPosted, linkToAdd, placePosts, placesOf } from './places';
+import { linkToAdd, placePosts, placesOf } from './places';
 
 type Rel = ReturnType<typeof useRelease>;
 const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -248,7 +248,6 @@ function FinalColumn({ rel, file }: { rel: Rel; file: ReleaseFile }) {
   }, [change, masters, film]);
   if (!state) return null;
   const final = file.final!;
-  const out = file.platforms.filter((p) => anyPosted(p)).map((p) => appName(p));
   const ff = rel.view?.finalFile;
   const newer = cutNewerLine(final.version, rel.view?.cut);
   // the file that goes out (outfile.ts, ASKS 56): said only for a final with a smaller file asked for
@@ -264,13 +263,12 @@ function FinalColumn({ rel, file }: { rel: Rel; file: ReleaseFile }) {
           <span className="text-[12px] text-sub" data-final-facts>{[clock(ff?.seconds), ff?.width ? `${ff.width} × ${ff.height}` : '', mb(ff?.bytes), ff?.fromBytes && ff.bytes !== undefined ? `from ${mb(ff.fromBytes)}` : ''].filter(Boolean).join(', ')}</span>
           {goesOut && <span key={goesOut} data-final-out className="text-[12px] leading-[1.45] text-sub duration-200 animate-in fade-in-0">{goesOut}</span>}
         </div>
-        {!out.length && <Btn ghost onClick={() => setChange(!change)} aria-expanded={change} data-change-final className="h-7 px-1.5 text-[12px]">Change…</Btn>}
+        <Btn ghost onClick={() => setChange(!change)} aria-expanded={change} data-change-final className="h-7 px-1.5 text-[12px]">Change…</Btn>
       </div>
-      {out.length > 0 && <p data-final-locked className="m-0 text-[12.5px] leading-[1.45] text-sub">{out.length > 1 ? `${out.slice(0, -1).join(', ')} and ${out[out.length - 1]} already have` : `${out[0]} already has`} this file.</p>}
       {/* what changed since the final, in words, none when the content is the same; the two version names on hover (ASKS 49) */}
       {newer && <p data-cut-newer title={newer.title} className="m-0 text-[12.5px] leading-[1.45] text-warn">{newer.text}</p>}
       <div className="empty:hidden">
-      <Reveal open={change && !out.length}>
+      <Reveal open={change}>
         <div className="flex flex-col gap-2 pb-1">
           {!masters ? <span className="text-[12px] text-sub">Reading the masters…</span>
             : <MasterList aspect={state.film.aspect} masters={masters} media={(r) => filmPath(state, r)} goesOutAs={final.name} editHref={`${base}/edit`} current={final.path}

@@ -24,6 +24,8 @@ import cutFilm from './boards/cut-the-lighthouse.json';
 import { trimSampleShots } from './trim';
 import { gapsSampleShots } from './framegaps';
 import { INBOX_SAMPLE, inboxLanded } from './takesinbox-takes';
+import { parseSent } from '@/server/films/read/sent';
+import { madeOf as madeBy } from '@/components/edit/takeMade';
 
 interface FixtureClip { id: string; src: string; in: number; out: number; at: number; takeRef?: { scene: string; take: string } }
 interface FixtureCut { current: { tracks: { id: string; kind: string; clips: FixtureClip[] }[] }; sourceSeconds?: Record<string, number> }
@@ -141,12 +143,15 @@ function variations(film: string, takes: TakeShots[], landed: boolean): TakeShot
 // sample-left-landed (left.ts) the same, its files in its own folder as the left samples' cut has them, and
 // "sample take A" of S1, S2 and S3 landed later: three new takes to check
 const LANDED_SAMPLE = 'sample-left-landed';
+export const NEWER_SAMPLE = 'sample-newer-take';
 const ownCut = (slug: string): FixtureCut => JSON.parse(JSON.stringify(cutFilm).split('assets/films/the-lighthouse/').join(`assets/films/${slug}/`)) as FixtureCut;
 const CUTS: Record<string, FixtureCut> = { 'the-lighthouse': cutFilm as unknown as FixtureCut, 'sample-sound-picks': cutFilm as unknown as FixtureCut, [LANDED_SAMPLE]: ownCut(LANDED_SAMPLE),
   // the 16:9 samples (masters.ts): the same takes, their pictures the 1920x1080 test clip
   'sample-wide': ownCut('sample-wide'), 'sample-wide-portrait': ownCut('sample-wide-portrait'),
   // the New takes page's sample (fixtures/takesinbox.ts)
-  [INBOX_SAMPLE]: ownCut(INBOX_SAMPLE) };
+  [INBOX_SAMPLE]: ownCut(INBOX_SAMPLE),
+  // a later take of a scene not in the film (newerSample below)
+  [NEWER_SAMPLE]: ownCut(NEWER_SAMPLE) };
 const LANDED = Date.UTC(2026, 10, 10, 12);
 const LATER: Record<string, (t: TakeShots) => boolean> = {
   'sample-sound-picks': (t) => t.scene === 'S1' && t.name === 'sample take A',
@@ -165,6 +170,49 @@ const madeOf = (film: string, t: TakeShots): TakeShots => {
   if (at) return { ...t, made: LANDED + (at(t) ?? 0), ...countOf(film, t) };
   return !LATER[film] ? t : { ...t, made: LANDED + (LATER[film](t) ? 10 * 86400000 : 0) };
 };
+// What made the sample's takes, as their records of what was sent say (record_sent.py's -sent.json), read through the
+// reader the server uses. S1's grey take 1 a Seedance draft; the FIX-bottle pick-up named -480p but sent to Happy Wan at
+// 1080p; the FIX-rock-S1 pick-up's take 1 a Seedance draft (its hand copy under S1 says the same). Every other sample take has no record: "Model not recorded".
+const SENT: Record<string, { model: string; settings: Record<string, unknown> }> = {
+  'blocks/S1/takes/S1-grey-take1-480p.mp4': { model: 'seedance_2_5', settings: { mode: 'omni_reference', resolution: '480p', draft: true, aspect_ratio: '9:16', duration: 15 } },
+  'blocks/FIX-bottle/takes/FIX-bottle-seedance-take2-480p.mp4': { model: 'happy_wan', settings: { resolution: '1080p', aspect_ratio: '9:16', duration: 5 } },
+  'generations/FIX-rock-S1/takes/take1/FIX-rock-S1-take1-480p.mp4': { model: 'seedance_2_5', settings: { resolution: '480p', draft: true, duration: 5 } },
+};
+const sentMade = (film: string, t: TakeShots): TakeShots => {
+  const rel = film === PICKUP_ROWS_FILM ? t.src.replace(`assets/films/${film}/`, '') : undefined;
+  const r = rel ? SENT[rel] ?? (t.variation?.copyOf ? SENT[t.variation.copyOf.replace(`assets/films/${film}/`, '')] : undefined) : undefined;
+  if (!r) return t;
+  const m = madeBy(parseSent({ ...r, prompt: { text: 'PROMPT', version: 'v1' } }, `${rel}-sent.json`), undefined, new Map());
+  return m ? { ...t, madeBy: { ...(m.model ? { model: m.model } : {}), ...(m.size ? { size: m.size } : {}), ...(m.draft ? { draft: true } : {}), from: m.from } } : t;
+};
+// sample-newer-take (components/edit/newerTake.ts): the cut's takes, and four that landed later and are not in the
+// film: S2's grey take 2, its shots lined up with take 1's (each a little longer); S3's take 5, a long take of two shots
+// where take 4 has more; S1's grey take 2, one shot like take 1's; and a pick-up of S3 (FIX-late-S3), which is no redo
+// of the scene. They landed before the sample's list of takes looked at begins, so none is "new".
+const NEWER_DAY = Date.UTC(2026, 11, 9, 12);
+function newerSample(film: string, base: TakeShots[]): TakeShots[] {
+  const F = `assets/films/${film}`;
+  const s2 = base.find((t) => t.src === `${F}/blocks/S2/takes/S2-grey-take1-480p.mp4`);
+  const out: TakeShots[] = [];
+  if (s2?.cuts && s2.seconds) out.push({ src: `${F}/blocks/S2/takes/S2-grey-take2-480p.mp4`, scene: 'S2', name: 'grey-take2', cuts: s2.cuts.map((c) => r3(c * 1.04)), seconds: r3(s2.seconds * 1.04), state: 'ready', made: NEWER_DAY });
+  out.push({ src: `${F}/blocks/S3/takes/S3-take5-480p.mp4`, scene: 'S3', name: 'take5', cuts: [9.5], seconds: 21, state: 'ready', made: NEWER_DAY + 3600000 });
+  const s8 = base.find((t) => t.src === `${F}/blocks/S1/takes/S1-grey-take1-480p.mp4`);
+  if (s8?.seconds) out.push({ src: `${F}/blocks/S1/takes/S1-grey-take2-480p.mp4`, scene: 'S1', name: 'grey-take2', cuts: s8.cuts ?? [], seconds: s8.seconds, state: 'ready', made: NEWER_DAY + 7200000 });
+  out.push({ src: `${F}/generations/FIX-late-S3/takes/take1/FIX-late-S3-take1-480p.mp4`, scene: 'S3', name: 'FIX-late-S3 · take 1', cuts: [], seconds: 4, state: 'ready', made: NEWER_DAY + 10800000 });
+  // S1's long take, cut differently from grey take 1 (four shots), with Alma's under.json: its shots 2 and 3
+  // under Shot 2, shot 4 matching no shot of the film's take, shot 5 under Shot 4, Shot 3 left empty. Of another series
+  // and with no landing time, so it is never the scene's "newer take"
+  out.push({ src: `${F}/generations/S1-long/takes/take1/S1-long-take1-480p.mp4`, scene: 'S1', name: 'S1-long · take 1', cuts: [6, 10, 13, 15], seconds: 20, state: 'ready', under: ['1', '2', '2', null, '4'] });
+  // S2's redo, cut differently from grey take 1 (five shots of other lengths, numbered 4 to 8 by its own
+  // shots file) with an under.json naming grey take 1's five shots one to one: tried shot by shot, its shot 4 in Shot
+  // 1's place and so on. No landing time, so never the scene's "newer take"
+  out.push({ src: `${F}/generations/S2-redo/takes/take1/S2-redo-take1-480p.mp4`, scene: 'S2', name: 'S2-redo · take 1', cuts: [3, 8, 12, 14], seconds: 18, ids: [4, 5, 6, 7, 8], state: 'ready', under: ['1', '2', '3', '4', '5'] });
+  // S2's pick-up from Shot 3 on, three shots with an under.json naming grey take 1's Shots 3, 4 and 5 and
+  // nothing for Shots 1 and 2: tried shot by shot, Shots 1 and 2 left empty in its row. No landing time, so never the
+  // scene's "newer take"
+  out.push({ src: `${F}/generations/S2-from3/takes/take1/S2-from3-take1-480p.mp4`, scene: 'S2', name: 'S2-from3 · take 1', cuts: [2, 5], seconds: 9, state: 'ready', under: ['3', '4', '5'] });
+  return out;
+}
 const memo = new Map<string, TakeShots[]>();
 // which sample films have their variation being made landed (this server's memory; survives a dev reload)
 const g = globalThis as unknown as { __sampleLanded?: Set<string> };
@@ -177,9 +225,9 @@ export function mockShots(film: string): { takes: TakeShots[]; waiting: number }
   if (trim) return trim;
   const cut = CUTS[film];
   if (!cut) return { takes: [], waiting: 0 };
-  if (!memo.has(film)) memo.set(film, derive(film, cut));
+  if (!memo.has(film)) { const d = derive(film, cut); memo.set(film, film === NEWER_SAMPLE ? [...d, ...newerSample(film, d)] : d); }
   const base = memo.get(film)!;
-  const takes = [...base, ...variations(film, base, landedSet.has(film))].map((t) => madeOf(film, t));
+  const takes = [...base, ...variations(film, base, landedSet.has(film))].map((t) => sentMade(film, madeOf(film, t)));
   takes.sort((x, y) => x.scene.localeCompare(y.scene, undefined, { numeric: true }) || x.name.localeCompare(y.name, undefined, { numeric: true }));
   return { takes, waiting: 0 };
 }

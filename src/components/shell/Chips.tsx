@@ -33,7 +33,7 @@ function Pinned({ text }: { text: string }) {
   );
 }
 
-function Removable({ c, onRemove, leaving }: { c: Chip; onRemove?: () => void; leaving?: boolean }) {
+export function Removable({ c, onRemove, leaving }: { c: Chip; onRemove?: () => void; leaving?: boolean }) {
   return (
     <span data-chip={leaving ? undefined : ''} data-leaving={leaving ? '' : undefined} aria-hidden={leaving || undefined}
       className={cn('inline-flex h-[22px] min-w-0 max-w-full flex-none items-center gap-[5px] rounded-[6px] border border-edge-strong bg-raised pl-[7px] pr-1 text-[11.5px] text-ink duration-200',

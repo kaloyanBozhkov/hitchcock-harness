@@ -7,6 +7,7 @@
 export const INTRO_KEYS = [
   'idea', 'story', 'loc', 'views', 'shots', 'shotlist', 'shotdetails', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'gate', 'elements',
   'cast', 'character', 'object', 'go', 'scenes', 'scene', 'newtakes', 'edit', 'finish', 'sound', 'release', 'platform', 'debrief', 'library',
+  'experiments',
 ] as const;
 
 export type IntroKey = (typeof INTRO_KEYS)[number];
@@ -136,5 +137,10 @@ export const INTROS: Record<IntroKey, Intro> = {
   library: {
     name: 'the library',
     text: 'Every face, voice, character and place you’ve picked, kept across films. Reuse one instead of making it again: just tell me when you start a film (“the same narrator as last time”).',
+  },
+  experiments: {
+    name: 'experiments',
+    text: 'When a shot won’t come out right, I make it again two or three ways and put the results side by side here, with what each way cost. Play them together and tell me which one wins; anything I need from you first, a still to approve or a go for a paid way, waits at the top.',
+    phone: 'When a shot won’t come out right, I make it two or three ways and put them side by side here. Tell me which one works.',
   },
 };

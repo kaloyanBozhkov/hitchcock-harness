@@ -19,6 +19,7 @@ import { readSounds, sfxRefs, soundAnswerKey } from './sfx';
 import { cutOf } from '../../../components/edit/cutLink';
 import { checkAnswers, checkDebrief, countsOf, DEBRIEF_ANSWERS_REL, DEBRIEF_REL } from '../../../components/lib/debrief';
 import { isAudioPath, momentOfSound, momentsFromLay, momentsFromPlaces, pairFiles } from '../../../components/feed/hearIt';
+import { experimentMediaPath, validId } from '../../experiments';
 
 export interface Feed { cards: FeedCard[]; warnings: string[] }
 
@@ -211,6 +212,14 @@ function parse(data: Record<string, unknown>, warn: (m: string) => void): FeedCa
       }
       const media = mediaOf(c);
       const ask = askOf(c, media);
+      // a card tied to an experiment: its files are the experiment's, so the pages fetch them from there
+      const exp = asString(c.experiment)?.trim();
+      const experiment = exp && validId(exp) ? exp : undefined;
+      if (c.experiment !== undefined && !experiment) warn(`"${title.slice(0, 50)}": experiment ${JSON.stringify(c.experiment)} is not an experiment's folder name; the card shows as a card of the film only`);
+      if (experiment) {
+        for (const m of media) m.path = experimentMediaPath(experiment, m.path);
+        for (const o of ask?.options ?? []) if (o.path) o.path = experimentMediaPath(experiment, o.path);
+      }
       const own = str(c.id);
       const said = asString(c.at);
       const at = FEED_PLACES.find((p) => p === said);
@@ -254,6 +263,11 @@ function parse(data: Record<string, unknown>, warn: (m: string) => void): FeedCa
         media,
         ask,
       };
+      if (experiment) {
+        card.experiment = experiment;
+        const way = str(c.way);
+        if (way) card.way = way;
+      }
       // Release, stage 3: exact words kept as written (only trimmed), one file named in a line, a note of Alma's
       if (typeof c.quote === 'string' && c.quote.trim()) card.quote = c.quote.replace(/^\s*\n|\s+$/g, '');
       const fl = asRecord(c.fileLine);

@@ -27,7 +27,8 @@ import { outgoingText } from './outgoing';
 import { hasUnsaved, saveUnsavedFirst } from '@/components/data/unsavedEdits';
 import { IconSend, IconStop } from './icons';
 import { cn } from '@/lib/utils';
-import { isUploadChip, sendUpload, UPLOAD_PART } from '@/components/lib/uploads';
+import { isUploadChip, uploadChipId } from '@/components/lib/uploads';
+import { AttachButton, AttachStatus, pasteFiles, useAttach, useFileDrop } from './attach';
 import { useSize } from '@/components/lib/sizes';
 import { Edge } from './Edge';
 import { Reveal } from './Reveal';
@@ -97,12 +98,12 @@ export function Composer({ film, compact }: { film: string; compact?: boolean })
   const mac = useSyncExternalStore(noSub, isMac, () => true);
   const hasMoment = useHasMoment();
   const [focus, setFocus] = useState(false);
-  const [uploading, setUploading] = useState(0);
-  const [uploadError, setUploadError] = useState<string>();
-  // the file being sent and how much of it is in, for a file that goes in parts
-  const [progress, setProgress] = useState<{ name: string; done: number }>();
-  const [over, setOver] = useState(false);
-  const picker = useRef<HTMLInputElement>(null);
+  // a pasted, dropped or picked file is sent to the harness, which keeps it and answers with its path; it then rides
+  // along as a chip (attach.tsx, shared with the New film form)
+  const files = useAttach(film, (f) => addChip({ id: uploadChipId(film, f.file), label: f.name ?? f.file, ref: f.path }));
+  const { attach, uploading } = files;
+  const drop = useFileDrop(attach);
+  const over = drop.over;
   const boxH = useSize('box');
   const attached = chips.filter(isUploadChip).length;
   // a button's whole ask in the box as a chip: Send with nothing typed sends it
@@ -239,25 +240,6 @@ export function Composer({ film, compact }: { film: string; compact?: boolean })
   const lastPointer = useRef('mouse');
   const cardRef = card.open ? refs[card.open.key] : undefined;
 
-  /** Sends each file to the harness, which keeps it and answers with its path; it then rides along as a chip. */
-  async function attach(files: File[]) {
-    if (!files.length) return;
-    setUploadError(undefined);
-    setUploading((n) => n + files.length);
-    for (const f of files) {
-      const big = f.size > UPLOAD_PART;
-      if (big) setProgress({ name: f.name || 'the file', done: 0 });
-      try {
-        const r = await sendUpload(film, f, big ? (done) => setProgress({ name: f.name || 'the file', done }) : undefined);
-        if (r.ok) addChip({ id: `upload:${film}/${r.file.file}`, label: r.file.name ?? r.file.file, ref: r.file.path });
-        else setUploadError(r.error);
-      } finally {
-        setProgress(undefined);
-        setUploading((n) => n - 1);
-      }
-    }
-  }
-
   // just sent: the button stays Send (not Stop) for a moment, so a second touch cannot stop Alma by accident
   const [justSent, setJustSent] = useState(false);
   const justSentTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -348,26 +330,11 @@ export function Composer({ film, compact }: { film: string; compact?: boolean })
           {first?.error ?? 'Saving your edit first…'}
         </div>
       </Reveal>
-      {(uploading > 0 || uploadError) && (
-        <div role="status" className="line-in flex flex-col gap-1 px-0.5 text-[11.5px] text-sub">
-          <span>{uploading > 0
-            ? (progress ? `Attaching ${progress.name}… ${Math.floor(progress.done * 100)}%` : `Attaching ${uploading === 1 ? 'the file' : `${uploading} files`}…`)
-            : uploadError}</span>
-          {uploading > 0 && progress && (
-            <span aria-hidden="true" className="line-in h-px w-full overflow-hidden rounded-full bg-edge">
-              <span className="block h-full bg-ink transition-[width] duration-300 ease-out motion-reduce:transition-none" style={{ width: `${Math.round(progress.done * 100)}%` }} />
-            </span>
-          )}
-        </div>
-      )}
-      <div ref={boxEl}
-        onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setOver(false); void attach(Array.from(e.dataTransfer.files)); }}
+      <AttachStatus s={files} />
+      <div ref={boxEl} {...drop.props}
         className={cn('relative flex rounded-xl border bg-well transition-colors duration-150', over ? 'border-ink' : 'border-edge has-[textarea:focus]:border-sub', showAll ? 'flex-col' : 'flex-row items-center')}>
         {showAll && <Edge name="box" axis="y" sign={-1} label="The height of the message box" className="-top-[5px]" measure={() => composerRef.current?.offsetHeight ?? 0} />}
         {at && <RefList items={items} query={at.query} active={pickedOn} onActive={setActive} onChoose={choose} />}
-        <input ref={picker} type="file" multiple hidden aria-hidden="true" tabIndex={-1} onChange={(e) => { void attach(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
         <label htmlFor="composer" className="sr-only">Message Alma</label>
         <div className={cn('relative', showAll ? 'w-full' : 'min-w-0 flex-1')}>
           {showAll && (hasRefs || at) && <Backdrop parts={parts} at={at} innerRef={backdrop} />}
@@ -425,8 +392,7 @@ export function Composer({ film, compact }: { film: string; compact?: boolean })
             }}
             onPaste={(e) => {
               // a pasted picture or file is attached
-              const files = Array.from(e.clipboardData.files);
-              if (files.length) { e.preventDefault(); void attach(files); return; }
+              if (pasteFiles(e, attach)) return;
               // Pasted words are put in here, from the paste event itself. Left to the browser, it reads the
               // clipboard a second time a moment later, and a dictation tool that pastes (Wispr Flow) has by then
               // put the old clipboard back: the recorder showed the words arriving and nothing being inserted.
@@ -506,10 +472,7 @@ export function Composer({ film, compact }: { film: string; compact?: boolean })
             </div>
           )}
           {pickButton}
-          <button type="button" onClick={() => picker.current?.click()} aria-label="Attach a file" title="Attach a picture or a file. You can also paste one or drop it here."
-            className="flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg text-sub hover:bg-raised hover:text-ink">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.9-8.9a3.7 3.7 0 015.2 5.2l-8.9 8.9a1.8 1.8 0 01-2.6-2.6l8.2-8.2" /></svg>
-          </button>
+          <AttachButton onFiles={attach} />
           {asStop ? (
             <button type="button" onClick={() => void halt()} aria-label="Stop Alma" title="Stop Alma’s turn" disabled={stopping}
               className="flex h-8 flex-none cursor-pointer items-center gap-1.5 rounded-lg border border-edge-strong bg-raised px-2.5 text-[12px] font-medium text-ink hover:bg-edge disabled:cursor-default disabled:opacity-60">

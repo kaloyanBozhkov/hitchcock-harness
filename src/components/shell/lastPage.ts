@@ -83,3 +83,25 @@ export function readLastPages(s: Store | undefined = store()): Record<string, st
   } catch { /* storage blocked: nothing kept */ }
   return out;
 }
+
+// The film the user last had open in this browser: the Experiments pages are outside any film,
+// and Alma's column there is that film's Alma unless the experiment names a film of its own. Written by every page of
+// a film as it opens (Shell's useLastPage) and by the film chosen in the Experiments pages' thread header.
+export const LAST_FILM_KEY = 'hh-last-film';
+/** Said on the window when the last film changed. */
+export const LAST_FILM_EVENT = 'hh:last-film';
+
+/** Notes `slug` as the film last open. */
+export function keepLastFilm(slug: string, s: Store | undefined = store()): void {
+  if (!slug || !s) return;
+  try {
+    if (s.getItem(LAST_FILM_KEY) === slug) return;
+    s.setItem(LAST_FILM_KEY, slug);
+  } catch { return; /* storage blocked: the Experiments pages ask for a film */ }
+  try { globalThis.dispatchEvent?.(new Event(LAST_FILM_EVENT)); } catch { /* no window */ }
+}
+
+/** The film last open in this browser, if one was noted. */
+export function readLastFilm(s: Store | undefined = store()): string | undefined {
+  try { return s?.getItem(LAST_FILM_KEY) || undefined; } catch { return undefined; }
+}

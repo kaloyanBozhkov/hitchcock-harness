@@ -81,8 +81,17 @@ Write it as the standing rules ask (the intent and the hard constraints; creativ
 1. The film folder and the unit's own folder, and that it writes nowhere else except its one `spend.md` line per paid job and its scratch (viewing copies, crops, downloaded previews), which goes in `$FILM/scratch.nosync/<job>/`, never `/tmp`.
 2. The stage note to read for the job, by name. Do not paste rules into the brief.
 3. What it may spend: the round the script lock or the user's go covers, in the words of that go, and that it stops there.
-4. What to send back: the files it made (paths relative to the film folder), what it checked and what it found, each job's id and cost, and anything it could not do. No keys and no signed URLs: a result still to be landed is handed over as its job id and the path of the URL file it left in its unit's folder, never the link itself.
+4. What to send back: its report in the short shape below, and nothing more. The details stay in the files it wrote. No keys and no signed URLs: a result still to be landed is handed over as its job id and the path of the URL file it left in its unit's folder, never the link itself.
 5. That it deletes, moves and overwrites nothing, and never asks the user.
+
+**The report's shape** (paste it into the brief as it is). Four headings, about a dozen lines in all:
+
+```
+Verdict: use | fix | reject | watch (a check), or done | stopped (other work), then one sentence why
+Frames: up to five frames or moments that show it (file and second, or timecode)
+Faults: one line each, what is wrong and where, and anything it could not do ("none" when none)
+Files: the files it wrote, relative to the film folder; for each paid job its id and cost
+```
 
 ## When a report comes in
 

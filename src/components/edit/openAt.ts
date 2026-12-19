@@ -15,6 +15,7 @@ import { OPEN_KEYS } from './cutLink';
 import { startF, endF, takeRefusal, type ClipRef } from './model';
 import { inFilm, mainTracks, ownShotOf, pickKey, samePlace, sceneOf, shotKey, shotNo, shotOf, shotsOf, subTag, withPicks, type BySrc, type Pick, type Shot, type TakeShots } from './shots';
 import { parseShotId } from './shotCols';
+import { cutDifferently } from './shotPlan';
 import { layoutInCut, layoutOfTake, layoutShotOfTake, sameShotIn, type Layout } from './layouts';
 import type { SoundOption } from './Options';
 
@@ -185,7 +186,17 @@ export function resolveOpenAt(o: OpenAt, x: OpenCtx): Opened {
     const want = o.shot ? all.filter((s) => s.n === o.shot!.n && (!o.shot!.tag || (s.tag ?? String(s.n)) === o.shot!.tag)) : all;
     if (!want.length) return missing(`${take.scene} · ${name} has no shot ${o.shot ? (o.shot.tag ?? o.shot.n) : ''}.`.replace(' .', '.'));
     const used = inFilm(tl, by);
+    // a take cut differently from the film's take of its scene: tried whole, in the scene's place,
+    // its shots in its own order; never one shot of it in a shot of the scene's place
+    const whole = !o.shot && cutDifferently(take.scene, x.takes, used, by).has(take.src);
     const fresh = want.filter((s) => !used.has(shotKey(take.src, s)));
+    if (whole && fresh.length) {
+      const picks: Pick[] = all.map((s) => { const tag = subTag(s); return { scene: take.scene, n: s.n, src: take.src, whole: true, ...(tag ? { tag } : {}) }; });
+      const e = withPicks(tl, picks, by, x.names, 'try', x.order);
+      if (!e) return missing(takeRefusal() ?? `${name} could not be put in ${take.scene}'s place (a locked track?).`);
+      const from = Math.min(...e.placed.map((p) => p.at)), to = Math.max(...e.placed.map((p) => p.at + p.frames));
+      return { kind: 'take', picks, frame: lead(from, fps), span: [from, to], say: `The whole of ${name} is in place, not in the film yet: its ${all.length} ${all.length === 1 ? 'shot' : 'shots'} in their own order, in ${take.scene}'s place. Press play to see it; Use in the film keeps it, Back to the film drops it.` };
+    }
     if (!fresh.length) {
       // the film uses it already: its clip, selected
       const v = mainTracks(tl).v;

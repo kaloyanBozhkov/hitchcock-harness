@@ -1,4 +1,5 @@
-// GET → every take of the film that has a video file, cut into its shots ({takes, waiting}). Takes not read
+// GET → every take of the film that has a video file, cut into its shots ({takes, waiting}), each with the model and
+// size it was made with (`madeBy`, server/films/read/takeMade.ts). Takes not read
 // yet are queued (one ffmpeg at a time) and come back as "waiting"; the Edit page asks again until none wait.
 import { connection } from 'next/server';
 import { isMock } from '@/fixtures/mock';
@@ -6,6 +7,7 @@ import { landSample, mockShots } from '@/fixtures/shots';
 import { day1Shots } from '@/fixtures/day1';
 import { errorResponse, NO_STORE, routeFilm } from '@/server/edit/http';
 import { filmShots } from '@/server/edit/shots';
+import { withMadeBy } from '@/server/films/read/takeMade';
 
 type Ctx = { params: Promise<{ film: string }> };
 
@@ -15,7 +17,9 @@ export async function GET(_req: Request, ctx: Ctx): Promise<Response> {
   if (isMock()) { const f = (await ctx.params).film; return Response.json(day1Shots(f, () => mockShots('the-lighthouse')) ?? mockShots(f), { headers: NO_STORE }); }
   try {
     const film = await routeFilm((await ctx.params).film);
-    return Response.json(await filmShots(film), { headers: NO_STORE });
+    // each take with the model and size it was made with: the Edit page names them, no request of its own
+    const r = await filmShots(film);
+    return Response.json({ ...r, takes: await withMadeBy(film, r.takes) }, { headers: NO_STORE });
   } catch (e) {
     return errorResponse(e);
   }
