@@ -11,17 +11,19 @@
 // are stacked by the number in their id, a leave-out names track ids), its kind, muted, and solo on a sound track
 // (solo is read only there); each clip in time order (the order validateTimeline gives them), its src, the words of a
 // subtitle line (only when it has no src), in, out, at, speed (1 when absent or not above 0), gain (0 when absent),
-// level points, fade in and out, dissolve, muted, and the mirror (`flip: 'h'`).
+// level points, fade in and out, dissolve, muted, and the mirror (`flip: 'h'`); a captions track's `reveal` when it is
+// "words", and then its lines' `words` (word by word; on a track drawn whole the words are not drawn); a
+// captions track's `fade` when it is true (lines fade in).
 // Left out because the render never reads them: the version's name, basedOn, note, by, at, markers and renders; a
 // track's name (said only in the stems' file names and the leave-out summary, never in the picture or the mix) and
 // locked; a clip's id (it names a clip in a log line and in a "More renders" leave-out only), label (read only by the
 // "leave out the title cards" option of More renders, never by the plain master), takeRef, unlinked and link (edit
 // behaviour). The files themselves are not read: an .srt or a take whose file changed under the same name is the
 // master's own out-of-date check's business (masters.ts), not this one's.
-import type { TimelineClip, TimelineTrack } from '@/server/types';
+import type { LineWord, TimelineClip, TimelineTrack } from '@/server/types';
 
 /** Anything with a cut's content: a whole Timeline, or the part of one the render reads (RenderPart). */
-export type CutLike = { fps: number; width: number; height: number } & { tracks: (Pick<TimelineTrack, 'id' | 'kind' | 'muted' | 'solo'> & { clips: AnyClip[] })[] };
+export type CutLike = { fps: number; width: number; height: number } & { tracks: (Pick<TimelineTrack, 'id' | 'kind' | 'muted' | 'solo' | 'reveal' | 'fade'> & { clips: AnyClip[] })[] };
 type AnyClip = Omit<Partial<TimelineClip>, 'flip'> & { flip?: 'h' | boolean };
 
 /** A clip as the render reads it, its defaults filled in as the render fills them. `id` is kept to match clips when
@@ -31,6 +33,8 @@ export interface RenderClip {
   src?: string;
   /** A subtitle line's words (a clip with no src). */
   text?: string;
+  /** Its words' times, on a track drawn word by word only. */
+  words?: LineWord[];
   in: number; out: number; at: number;
   speed: number;
   gain: number;
@@ -42,18 +46,19 @@ export interface RenderClip {
   muted: boolean;
   flip: boolean;
 }
-export interface RenderTrack { id: string; kind: TimelineTrack['kind']; muted: boolean; solo: boolean; clips: RenderClip[] }
+export interface RenderTrack { id: string; kind: TimelineTrack['kind']; muted: boolean; solo: boolean; reveal?: 'words'; fade?: true; clips: RenderClip[] }
 /** The part of a version the master render reads (small: the route sends it to the page instead of the whole file). */
 export interface RenderPart { fps: number; width: number; height: number; tracks: RenderTrack[] }
 
 const num = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
-function renderClip(c: AnyClip): RenderClip {
+function renderClip(c: AnyClip, byWords = false): RenderClip {
   const speed = num(c.speed, 1);
   return {
     id: String(c.id ?? ''),
     ...(c.src !== undefined ? { src: c.src } : {}),
     ...(c.src === undefined && typeof c.text === 'string' ? { text: c.text } : {}),
+    ...(byWords && c.src === undefined && Array.isArray(c.words) ? { words: c.words.map((w) => ({ t: num(w.t), text: String(w.text) })) } : {}),
     in: num(c.in), out: num(c.out), at: num(c.at),
     speed: speed > 0 ? speed : 1,
     gain: num(c.gain),
@@ -72,19 +77,26 @@ function renderClip(c: AnyClip): RenderClip {
 export function renderPart(t: CutLike): RenderPart {
   return {
     fps: t.fps, width: t.width, height: t.height,
-    tracks: t.tracks.map((tr) => ({
-      id: tr.id, kind: tr.kind, muted: !!tr.muted, solo: tr.kind === 'audio' && !!tr.solo,
-      clips: [...tr.clips].sort((a, b) => num(a.at) - num(b.at)).map(renderClip),
-    })),
+    tracks: t.tracks.map((tr) => {
+      const words = tr.kind === 'captions' && tr.reveal === 'words';
+      return {
+        id: tr.id, kind: tr.kind, muted: !!tr.muted, solo: tr.kind === 'audio' && !!tr.solo, ...(words ? { reveal: 'words' as const } : {}),
+        ...(tr.kind === 'captions' && tr.fade === true ? { fade: true as const } : {}),
+        clips: [...tr.clips].sort((a, b) => num(a.at) - num(b.at)).map((c) => renderClip(c, words)),
+      };
+    }),
   };
 }
 
 /** The same clip for the render (everything but its id). */
 function sameClip(a: RenderClip, b: RenderClip): boolean {
-  return a.src === b.src && a.text === b.text && a.in === b.in && a.out === b.out && a.at === b.at && a.speed === b.speed && a.gain === b.gain
+  return a.src === b.src && a.text === b.text && sameWords(a, b) && a.in === b.in && a.out === b.out && a.at === b.at && a.speed === b.speed && a.gain === b.gain
     && a.fadeIn === b.fadeIn && a.fadeOut === b.fadeOut && a.fadeInFrom === b.fadeInFrom && a.fadeOutTo === b.fadeOutTo && a.dissolve === b.dissolve && a.muted === b.muted && a.flip === b.flip
     && a.gainPoints.length === b.gainPoints.length && a.gainPoints.every((p, i) => p.t === b.gainPoints[i].t && p.db === b.gainPoints[i].db);
 }
+
+/** The same words' times (both absent, or the same words at the same seconds). */
+const sameWords = (a: RenderClip, b: RenderClip): boolean => JSON.stringify(a.words ?? null) === JSON.stringify(b.words ?? null);
 
 const partOf = (t: CutLike | RenderPart): RenderPart => renderPart(t);
 
@@ -95,7 +107,7 @@ export function sameCut(x: CutLike | RenderPart, y: CutLike | RenderPart): boole
   if (a.fps !== b.fps || a.width !== b.width || a.height !== b.height || a.tracks.length !== b.tracks.length) return false;
   return a.tracks.every((ta, i) => {
     const tb = b.tracks[i];
-    return ta.id === tb.id && ta.kind === tb.kind && ta.muted === tb.muted && ta.solo === tb.solo && ta.clips.length === tb.clips.length
+    return ta.id === tb.id && ta.kind === tb.kind && ta.muted === tb.muted && ta.solo === tb.solo && ta.reveal === tb.reveal && ta.fade === tb.fade && ta.clips.length === tb.clips.length
       && ta.clips.every((c, k) => sameClip(c, tb.clips[k]));
   });
 }
@@ -109,7 +121,7 @@ export interface Change { area: ChangeArea; noun: string; nouns: string; verb: s
 
 const AREA_ORDER: ChangeArea[] = ['picture', 'sound', 'subtitles', 'fades', 'dissolves', 'mutes', 'tracks', 'film'];
 const AREA_WORD: Record<ChangeArea, string> = { picture: 'picture', sound: 'sound', subtitles: 'subtitles', fades: 'fades', dissolves: 'dissolves', mutes: 'mutes', tracks: 'tracks', film: 'the picture size or frame rate' };
-const VERB_ORDER = ['added', 'removed', 'swapped', 'reworded', 'trimmed', 'moved', 'sped up or slowed', 'mirrored', 'changed', 'muted', 'unmuted', 'soloed', 'unsoloed', 'reordered'];
+const VERB_ORDER = ['added', 'removed', 'swapped', 'reworded', 'retimed', 'trimmed', 'moved', 'sped up or slowed', 'mirrored', 'changed', 'set to word by word', 'set to whole lines', 'set to fade in', 'set to no fade', 'muted', 'unmuted', 'soloed', 'unsoloed', 'reordered'];
 
 /** What a clip is called, by its track. */
 function clipNoun(kind: TimelineTrack['kind'], c: RenderClip): { area: ChangeArea; noun: string; nouns: string } {
@@ -140,6 +152,7 @@ function clipChanges(kind: TimelineTrack['kind'], a: RenderClip, b: RenderClip, 
   else if (a.text !== b.text) t.add(area, noun, nouns, line ? 'reworded' : 'changed');
   else if (a.in !== b.in || a.out !== b.out) t.add(area, noun, nouns, 'trimmed');
   else if (a.at !== b.at) t.add(area, noun, nouns, 'moved');
+  else if (!sameWords(a, b)) t.add(area, noun, nouns, 'retimed');
   if (a.speed !== b.speed) t.add(area, noun, nouns, 'sped up or slowed');
   if (a.flip !== b.flip) t.add(area, noun, nouns, 'mirrored');
   const level = a.gain !== b.gain || a.gainPoints.length !== b.gainPoints.length || a.gainPoints.some((p, i) => p.t !== b.gainPoints[i].t || p.db !== b.gainPoints[i].db);
@@ -188,7 +201,11 @@ export function cutChanges(x: CutLike | RenderPart, y: CutLike | RenderPart): Ch
     if (!tb) { const [one, many] = TRACK_NOUN[ta.kind]; t.add('tracks', one, many, 'removed'); continue; }
     if (ta.muted !== tb.muted) t.add('mutes', 'track', 'tracks', tb.muted ? 'muted' : 'unmuted');
     if (ta.solo !== tb.solo) t.add('mutes', 'track', 'tracks', tb.solo ? 'soloed' : 'unsoloed');
-    trackChanges(ta.kind, ta.clips, tb.clips, t);
+    if (ta.reveal !== tb.reveal) t.add('subtitles', 'subtitles track', 'subtitles tracks', tb.reveal === 'words' ? 'set to word by word' : 'set to whole lines');
+    if (ta.fade !== tb.fade) t.add('subtitles', 'subtitles track', 'subtitles tracks', tb.fade ? 'set to fade in' : 'set to no fade');
+    // a switch of the track says it all: its lines' word times are not counted again as re-timed
+    const plain = (cs: RenderClip[]) => (ta.reveal !== tb.reveal ? cs.map(({ words: _w, ...c }) => c) : cs);
+    trackChanges(ta.kind, plain(ta.clips), plain(tb.clips), t);
   }
   for (const tb of b.tracks) if (!inA.has(key(tb))) { const [one, many] = TRACK_NOUN[tb.kind]; t.add('tracks', one, many, 'added'); }
   // the tracks both have, in another order

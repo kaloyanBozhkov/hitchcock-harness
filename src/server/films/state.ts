@@ -16,6 +16,8 @@ import { readPreviz, type PrevizInfo } from './read/previz';
 import { readQC } from './read/qc';
 import { readPickupWork } from './read/pickups';
 import { feedSummary, isWaiting, readFeed } from './read/feed';
+import { markSettled } from './read/settled';
+import { tellSettled } from './settledNotes';
 import { readRemoved } from '../actions/removed';
 import { isRemovedAnswer } from '@/components/lib/remove';
 import { aboutLook, answeredStanding } from '@/components/lib/derive';
@@ -83,6 +85,10 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
 
   // the record's cut, plus the harness's own timeline versions (cut/v<n>.json, build step 4a)
   const cut = await withTimeline(film.slug, film.folder, film.repo || cfg.filmRepo, film.title, await readCut(ctx, scenes, post?.cuts ?? [], post?.masters ?? []));
+  // the cards the user's own edit probably settled: marked, never answered; read only
+  await markSettled(ctx.dir, feed.cards, cut?.versions).catch(() => undefined);
+  // and Alma is told, once per card and edit, with her next message
+  void tellSettled(film.slug, feed.cards).catch(() => undefined);
   // the timeline's "(to confirm)" clips (facts the migration could not settle) badge their takes until the user confirms
   if (cut?.current) {
     const tl = cut.current;

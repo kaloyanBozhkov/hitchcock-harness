@@ -69,7 +69,8 @@ async function readGen(film: FilmTarget, root: string, name: string): Promise<Ge
   const dropped = await fs.stat(path.join(dir, 'dropped.txt')).then(() => true, () => false)
     || await fs.stat(path.join(film.dir, 'previz', name, 'dropped.txt')).then(() => true, () => false);
   return {
-    name, scene,
+    // a pick-up's scene: its stands record's when it names one
+    name, scene: stands?.scene ?? scene,
     ...(plan ? { plan } : {}),
     ...(prompt.length ? { prompt } : {}),
     ...(st ? { written: Math.floor(st.mtimeMs) } : {}),

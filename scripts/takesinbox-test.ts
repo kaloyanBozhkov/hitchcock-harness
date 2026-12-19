@@ -61,12 +61,12 @@ check('decisions: used and rejected leave the list; kept for later stays, after 
   assert.equal(all.find((r) => r.take === C)!.decided?.d, 'rejected');
   assert.equal(all.find((r) => r.take === C)!.isNew, false, 'a decided take is never new');
 });
-check('a take the cut plays already is not one to look at (unless kept for later); "all" shows it', () => {
+check('a take the cut plays already stays one to look at until looked at (Alma put it in); "all" shows it', () => {
   const inCut = new Set([C.src]);
-  assert.deepEqual(srcs(inboxRows(TAKES, look(), {}, { inCut })), ['b.mp4', 'a.mp4']);
-  assert.deepEqual(srcs(inboxRows(TAKES, look(), { [C.src]: { d: 'later', at: 1 } }, { inCut })), ['b.mp4', 'a.mp4', 'c.mp4']);
+  assert.deepEqual(srcs(inboxRows(TAKES, look(), {}, { inCut })), ['b.mp4', 'c.mp4', 'a.mp4']);
+  assert.deepEqual(srcs(inboxRows(TAKES, look([C.src]), {}, { inCut })), ['b.mp4', 'a.mp4'], 'looked at: it leaves the list');
   assert.equal(inboxRows(TAKES, look(), {}, { inCut, all: true }).length, 3);
-  assert.equal(countWords(TAKES, look(), {}, inCut), '2 new takes');
+  assert.equal(countWords(TAKES, look(), {}, inCut), '3 new takes');
 });
 check('the count is the list as the page opens it', () => {
   assert.equal(inboxCount(TAKES, look(), {}), 3);

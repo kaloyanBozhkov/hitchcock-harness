@@ -1,6 +1,7 @@
 // The generations in flight the thread panel's running tray shows (so it never says "nothing running" while takes are being
 // made). Read from the film state only:
-// a take whose job id has no video beside it yet (TakeRef.flight, server/films/read/scenes.ts). Nothing asks a service.
+// a take whose job id has no video beside it yet (TakeRef.flight, server/films/read/scenes.ts), and a take's full-size
+// job whose file has not landed (TakeRef.fullFlights). Nothing asks a service.
 //
 // A job id left behind for a take that failed or was dropped must not read as rendering forever:
 //   - a blocked.txt / failed.txt beside it, or a refund or "failed" spend row for its job: not in flight (the reader);
@@ -9,6 +10,7 @@
 //   - older than 24 h: not shown (the take stays on its scene's page as one with no video).
 import type { FilmState } from '@/server/types';
 import { clockWords } from './phoneBar';
+import { fullPassWords } from '@/components/takes/fullJob';
 
 export const STALE_MS = 3 * 3600_000;
 export const GONE_MS = 24 * 3600_000;
@@ -30,6 +32,13 @@ export function flightRows(state: Pick<FilmState, 'scenes'> | undefined, now = D
   const out: FlightRow[] = [];
   for (const sc of state?.scenes ?? []) {
     for (const t of sc.takes) {
+      // a take's full-size job still being made: "S2 take 1 · full size, Seedance"; one whose file landed is
+      // not in fullFlights (the reader), so it is never listed
+      for (const ff of t.fullFlights ?? []) {
+        const age = now - Date.parse(ff.at);
+        if (Number.isNaN(age) || age >= GONE_MS) continue;
+        out.push({ key: `${sc.id}:${t.id}:full-${ff.pass}`, label: t.kind === 'pickup' ? t.id : `${sc.id} ${takeWords(t.id)}`, model: fullPassWords(ff.pass), at: ff.at, stale: age >= STALE_MS });
+      }
       const f = t.flight;
       if (!f || t.path || t.stopped) continue;
       const age = now - Date.parse(f.at);

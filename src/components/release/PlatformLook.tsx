@@ -25,7 +25,9 @@ const SHAPE: Record<PlatformKind, Shape> = {
 /** The still when no thumbnail is picked: a moment into the film, as the Release page's player starts. */
 const STILL_AT = 8;
 
-type LookProps = { film: string; state: FilmState; file: ReleaseFile; p: Platform };
+/** `still`: with no final, the film file the still is taken from (the newest cut's 480p preview or master,
+ *  GET …/release `preview`); absent too, a plain tile with the text layer still drawn. */
+type LookProps = { film: string; state: FilmState; file: ReleaseFile; p: Platform; still?: string };
 
 /** The part as a column of its own (the three-column page). */
 export function PlatformLook(props: LookProps) {
@@ -66,10 +68,11 @@ export function LookFold(props: LookProps & { phone?: boolean }) {
   );
 }
 
-function LookBody({ film, state, file, p }: LookProps) {
+function LookBody({ film, state, file, p, still }: LookProps) {
   const [opened, setOpened] = useState(false);
   const draft = useDraftOf(draftsOf(film, p.id));
-  const media = filmPath(state, file.final?.path ?? '');
+  const src = file.final?.path ?? still;
+  const media = src ? filmPath(state, src) : undefined;
   const parts = postedParts(file, p.id, draft);
   const shape = SHAPE[p.kind];
   const yt = p.kind === 'youtube-shorts';
@@ -79,7 +82,8 @@ function LookBody({ film, state, file, p }: LookProps) {
   const reply = parts.find((x) => x.part.id === 'reply')?.text ?? '';
   const cut = previewCut(p.kind, main);
   const thumb = p.thumbnail?.options.find((o) => o.id === p.thumbnail?.pick);
-  const t = thumb?.at ?? STILL_AT;
+  // the picked cover frame is a moment of the final; with no final the still is the cut's, at the usual moment
+  const t = (file.final ? thumb?.at : undefined) ?? STILL_AT;
   const name = appName(p);
   const shown = opened || !cut.more ? main : cut.shown;
   const line = yt
@@ -173,14 +177,15 @@ function LookBody({ film, state, file, p }: LookProps) {
   );
 }
 
-/** A frame of the final, fading in once loaded; a grey tile when there is no picture (sample films). */
-function Still({ media, t, className }: { media: string; t: number; className?: string }) {
-  const src = mediaUrl(media, { w: 480, t });
+/** A frame of the final, fading in once loaded; a grey tile when there is no picture (sample films, or no final and no
+ *  render of the cut yet). */
+function Still({ media, t, className }: { media?: string; t: number; className?: string }) {
+  const src = media ? mediaUrl(media, { w: 480, t }) : undefined;
   const [loaded, setLoaded] = useState<string>();
   const [failed, setFailed] = useState<string>();
   return (
     <span className={cn('block overflow-hidden bg-tile', className)}>
-      {failed !== src && (
+      {src && failed !== src && (
         // eslint-disable-next-line @next/next/no-img-element -- the media route serves sized frames
         <img key={src} src={src} alt="" draggable={false} onLoad={() => setLoaded(src)} onError={() => setFailed(src)}
           className={cn('absolute inset-0 size-full object-cover transition-opacity duration-200', loaded === src ? 'opacity-100' : 'opacity-0')} />

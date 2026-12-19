@@ -5,6 +5,8 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { checkCut, filmRel, wordDirs, type CutLike, type CutReport, type Word, type WordsOf } from './cut-check';
+import { linesGone, wordsNeeded } from '@/components/edit/linesGone';
+import type { Timeline } from '../types';
 
 const cache = new Map<string, { sig: string; words: Word[] | undefined }>();
 
@@ -74,4 +76,14 @@ export async function dropWordFaults(filmDir: string, before: CutLike | undefine
   const out = fresh.slice(0, MAX).map((f) => `A word is chopped: ${f.words}`);
   if (fresh.length > MAX) out.push(`And ${fresh.length - MAX} more chopped words: run the cut check to see them all.`);
   return out;
+}
+
+/** The spoken lines a drop takes out of the film that what it put in does not speak (components/edit/linesGone.ts), as
+ *  one sentence for its answer; none when no line leaves or a sound it changed has no word times. */
+export async function dropLinesGone(filmDir: string, before: CutLike | undefined, after: CutLike): Promise<string[]> {
+  if (!before) return [];
+  const b = before as Timeline, a = after as Timeline;
+  const m = await loadWords(filmDir, wordsNeeded(b, a));
+  const g = linesGone(b, a, (d) => m.get(d));
+  return g ? [`Spoken lines: ${g.words}. Tell the user, or put them back.`] : [];
 }

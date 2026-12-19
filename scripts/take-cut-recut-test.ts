@@ -99,7 +99,10 @@ const cli = (...a: string[]) => spawnSync(process.execPath, [path.join(__dirname
     const graph = async () => {
       const s = mkdtempSync(path.join(root, 'scratch-'));
       const g = await R.buildGraph(film, tl!, 'master', path.join(s, 'out.mp4'), s);
-      return JSON.stringify({ args: g.args.map((a) => a.split(s).join('<s>')), summary: g.summary, picture: g.picture, frames: g.frames });
+      // picture.sourcesAt is the clock at the moment the plan read its sources (render.ts masterPlan), a new time on
+      // every call: kept out of the comparison, but it must be there and be a time
+      const { sourcesAt, ...picture } = g.picture ?? {};
+      return JSON.stringify({ args: g.args.map((a) => a.split(s).join('<s>')), summary: g.summary, picture, read: !!sourcesAt && !Number.isNaN(Date.parse(sourcesAt)), frames: g.frames });
     };
     const page = async () => {
       const { takes } = await S.filmShots(film);

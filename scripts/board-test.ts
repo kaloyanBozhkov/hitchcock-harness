@@ -87,7 +87,8 @@ const named = v32((s) => { s.master = master; s.post = { cuts: [], masters: [], 
 ok('Sound: a final named in social/release.json means the sound is made', named.nodes.sound.state === 'done', named.nodes.sound.state);
 ok('Release: the release file started is in work, with no social/kit.md', named.nodes.release.state === 'running' && named.nodes.release.short === 'final named', [named.nodes.release.state, named.nodes.release.short]);
 const relOnly = v32((s) => { s.post = { cuts: [], masters: [], captions: [], release: { path: 'social/release.json' } }; });
-ok('Release: a release file without a final is in work; the Sound step does not take it as done', relOnly.nodes.release.state === 'running' && relOnly.nodes.release.short === 'in work' && relOnly.nodes.sound.state !== 'done', [relOnly.nodes.release.state, relOnly.nodes.release.short, relOnly.nodes.sound.state]);
+// a release file without a final is the texts started early, said so ("texts, no final")
+ok('Release: a release file without a final is in work, the texts with no final; the Sound step does not take it as done', relOnly.nodes.release.state === 'running' && relOnly.nodes.release.short === 'texts, no final' && relOnly.nodes.release.status === 'Texts started · no final yet' && relOnly.nodes.sound.state !== 'done', [relOnly.nodes.release.state, relOnly.nodes.release.short, relOnly.nodes.release.status, relOnly.nodes.sound.state]);
 const old = v32((s) => { s.post = { cuts: [], masters: [], captions: [], finals: ['cut/old-film-final-clean.mp4'], kit: 'social/kit.md' }; });
 ok('older films: a finished film named final still makes Sound done, the kit still starts Release', old.nodes.sound.state === 'done' && old.nodes.release.state === 'running' && old.nodes.release.short === 'kit', [old.nodes.sound.state, old.nodes.release.state, old.nodes.release.short]);
 const mix = v32((s) => { s.sound = { counts: { mix: 1 } }; });

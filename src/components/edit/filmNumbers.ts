@@ -11,7 +11,7 @@
 import type { Timeline } from '@/server/types';
 import { inFilm, labelShot, shotsOf, shotTimeline, subTag, type BySrc, type Shot, type TakeShots } from './shots';
 import { filmTakeOf } from './shotPlan';
-import { parseShotId } from './shotCols';
+import { parseShotId, plainTag } from './shotCols';
 
 /** A scene whose film's take is renumbered by its list: that take, its name, and each plan column's shown number. */
 export interface SceneNumbers { scene: string; take: TakeShots; name: string; cols: Map<number, number> }
@@ -57,6 +57,8 @@ export const shownNo = (sn: SceneNumbers | undefined, n: number): number | null 
 /** The id shown for the plan's shot id ("6" → "4", "7b" → "5b"); null when the film's take has no shot in its column;
  *  the id itself without `sn` (or when it is no shot id). */
 export function shownId(sn: SceneNumbers | undefined, id: string | number): string | null {
+  // (a shot named with its scene, "S3:4", is shot 4 of that scene:)
+  if (typeof id === 'string') id = plainTag(id);
   const p = parseShotId(id);
   if (!sn || !p) return String(id);
   const m = shownNo(sn, p.n);
@@ -82,6 +84,7 @@ export function headTitle(sn: SceneNumbers | undefined, n: number): string | und
 
 /** "shot 4" as the page shows it; "the plan's shot 1" for a shot the film's take has no place for. */
 export function shotSaid(sn: SceneNumbers | undefined, id: string | number): string {
+  if (typeof id === 'string') id = plainTag(id);
   const m = shownId(sn, id);
   return m === null ? `the plan's shot ${id}` : `shot ${m}`;
 }
@@ -89,6 +92,7 @@ export function shotSaid(sn: SceneNumbers | undefined, id: string | number): str
 /** The words for Alma, both numberings: "shot 4 of take 2 (the plan's shot 6)"; "the plan's shot 1 (not in take 2)";
  *  "shot 6" without `sn`. */
 export function bothSaid(sn: SceneNumbers | undefined, id: string | number): string {
+  if (typeof id === 'string') id = plainTag(id);
   if (!sn) return `shot ${id}`;
   const m = shownId(sn, id);
   return m === null ? `the plan's shot ${id} (not in ${tn(sn)})` : `shot ${m} of ${tn(sn)} (the plan's shot ${id})`;
@@ -109,6 +113,7 @@ export function shownName(name: string, sn: SceneNumbers | undefined, id?: strin
 /** A shot's id in a list of shots of a scene ("S4 shots 1 and 4", shots.ts picksWords): the shown one ("4"), "1 of the
  *  plan" for one not in the film's take; `alma`: "4 of take 2 (the plan's shot 6)". The id itself without `sn`. */
 export function idWord(sn: SceneNumbers | undefined, id: string, alma = false): string {
+  if (typeof id === 'string') id = plainTag(id);
   if (!sn) return id;
   const m = shownId(sn, id);
   if (m === null) return alma ? `${id} of the plan (not in ${tn(sn)})` : `${id} of the plan`;

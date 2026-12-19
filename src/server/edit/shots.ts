@@ -2,6 +2,7 @@
 // A take is one generation; the hard cuts inside it are found with ffmpeg's scene detector and kept in
 // <film>/harness/shots.json, keyed by the file with its size and time, so a take is read once. The Edit page
 // shows the timeline shot by shot and, under it, each scene's takes by shot.
+import { readStands } from '@/components/shots/stands';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -198,7 +199,10 @@ export async function findTakes(film: FilmTarget): Promise<Found[]> {
       const p = path.join(dir, e.name);
       if (e.name !== 'takes') { await walk(p, depth + 1); continue; }
       const rel = path.relative(film.dir, dir).split(path.sep);
-      const scene = sceneOfFolder(rel);
+      // a pick-up's scene is its stands record's when it names one ("FIX-S34-fluid" over S3 and S4 is no scene
+      // "S34"; its record says S4), else its folder's
+      const rec = await fs.readFile(path.join(dir, `${rel[rel.length - 1]}-stands.json`), 'utf8').then((x) => readStands(JSON.parse(x) as unknown)).catch(() => undefined);
+      const scene = rec?.scene ?? sceneOfFolder(rel);
       if (!scene) continue;
       const tags = await shotTagsIn(dir);
       const group = rel[0] === 'tests' ? rel[1] : undefined;

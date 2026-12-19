@@ -1,12 +1,15 @@
 // Scenes in either layout: blocks/S<n>/ (older films) or generations/S<n>/ (newer films).
 // Length and shots come from the scene file (S<n>-scene.md, then S<n>-shots.json), never from the plan;
 // the plan's numbers ride along so the UI can grey them as "superseded". Takes come from *.jobid files
-// and the take videos; pick-ups (FIX-<what>/) join the scene they fix.
+// and the take videos (a take's full-size job file, "<G>-take<N>-1080p.jobid", is that take's job, not a take:); pick-ups (FIX-<what>/) join the scene they fix.
+import { readStands, standsScenes } from '@/components/shots/stands';
 import type { CutSource, SceneRef, ShotView, TakeRef } from '../../types';
 import { shotViewsOf } from './shotViews';
 import type { ReviewMiss } from './review';
 import { serviceOf, type SpendLineX } from './spend';
 import { modelOf } from '@/components/takes/landed';
+import { fullFileOf, fullJobOf, type FullPass } from '@/components/takes/fullJob';
+import { fileComplete } from '../../edit/complete';
 import { abs, exists, isoDay, list, natCmp, readJson, readText, statOf, tables, VIDEO_RE, asRecord, asNumber, type FilmCtx } from '../util';
 
 export interface TakeExtra {
@@ -21,7 +24,8 @@ export interface PickupInfo {
   folder: string;                 // blocks/FIX-lamp-S3
   name: string;                   // FIX-lamp-S3
   sceneGuess: boolean;            // true when the scene came from a mention count, not the folder name
-  scenes?: string[];              // every scene the folder name names, when more than one ("FIX-S2S3-gull" → S2, S3)
+  scenes?: string[];              // every scene the folder name names, when more than one ("FIX-S2S3-reel" → S2, S3); or its stands record's
+  fromRecord?: boolean;           // its scene and `scenes` come from its stands record, not its folder's name
   promptVersions: SceneRef['promptVersions'];
 }
 
@@ -191,13 +195,26 @@ async function readTakes(
   const videos = [...under.keys()].filter((n) => VIDEO_RE.test(n));
   const ids = new Map<string, string | undefined>(); // take id → jobid file
   const ownPrefix = new RegExp(`^${prefix.replace(/-/g, '\\-')}-`);
-  for (const jf of jobFiles) ids.set(jf.split('/').pop()!.replace(/\.jobid$/, '').replace(ownPrefix, ''), jf);
+  // a take's full-size job ("S2-take1-1080p.jobid", "…-1080p-up.jobid") is not a take of its own: it is
+  // read below as that take's full-size job, running until its file is there complete
+  const fullJobs: { take: string; pass: FullPass; file: string }[] = [];
+  for (const jf of jobFiles) {
+    const stem = jf.split('/').pop()!.replace(/\.jobid$/, '').replace(ownPrefix, '');
+    const fj = fullJobOf(stem);
+    if (fj) fullJobs.push({ ...fj, file: jf });
+    else ids.set(stem, jf);
+  }
   // takes with a video and no job file ("S1-take3A-480p.mp4" when take3A.jobid is missing)
   for (const v of videos) {
     const m = new RegExp(`^${prefix.replace(/-/g, '\\-')}-((?:(?:grey|seedance|genjutsu)-)?take\\w*?)-(\\d{3,4}p)\\.\\w+$`).exec(v);
     // "seedance-take1" is the video of take1.jobid when that exists
     if (m && !ids.has(m[1]) && !ids.has(m[1].replace(/^(?:seedance|genjutsu)-/, ''))) ids.set(m[1], undefined);
   }
+  // a full-size job whose take has neither its own job file nor a video: a take sent at full size from the start; the
+  // job file is that take's own (it shows in flight until its file lands, as any take)
+  const ownJob = new Set<string>();
+  for (const fj of fullJobs) if (!ids.has(fj.take)) { ids.set(fj.take, fj.file); ownJob.add(fj.file); }
+  const now = Date.now();
   const out: TakeRefX[] = [];
   for (const [id, jf] of [...ids].sort((a, b) => natCmp(a[0], b[0]))) {
     const exact = (res: string): string | undefined => videos.find((v) => v === `${prefix}-${id}-${res}.mp4`);
@@ -229,8 +246,20 @@ async function readTakes(
     // sent and not back: a job id, no video, no blocked/failed file, no refund row for its job
     const flight = !main && !stop && jf && jobId && !paid.some((l) => l.more.refund || /\bfail/i.test(l.more.costText))
       ? await flightOf(ctx, sent, paid, st?.mtime) : undefined;
+    // its full-size jobs still being made: no complete file beside the job file (the Edit page's rule), no refund or
+    // failed row for the job; once the file is there the job is done and says nothing
+    const fullFlights: NonNullable<TakeRef['fullFlights']> = [];
+    for (const fj of fullJobs.filter((f) => f.take === id && !ownJob.has(f.file))) {
+      if (await fileComplete(abs(ctx, fullFileOf(fj.file)), now)) continue;
+      const fid = (await readText(abs(ctx, fj.file)))?.trim().split(/\s+/)[0]?.toLowerCase();
+      const fpaid = fid && /^[0-9a-f-]{8,}$/.test(fid) ? spendByJob(fid) : [];
+      if (fpaid.some((l) => l.more.refund || /\bfail/i.test(l.more.costText))) continue;
+      const fst = await statOf(abs(ctx, fj.file));
+      if (fst) fullFlights.push({ at: fst.mtime.toISOString(), pass: fj.pass });
+    }
     out.push({
       ...(flight ? { flight } : {}),
+      ...(fullFlights.length ? { fullFlights } : {}),
       sent,
       verdict: found.verdict,
       finding: found.finding,
@@ -353,7 +382,14 @@ export async function readScenes(
     // scene its files and spend rows name most
     for (const d of entries.filter((e) => e.dir && FIX_DIR.test(e.name))) {
       const rel = `${lay}/${d.name}`;
-      const named = [...new Set(d.name.split('-').flatMap((part) => (/^(?:S\d+)+[a-z]?$/.test(part) ? [...part.matchAll(/S(\d+)/g)].map((m) => `S${m[1]}`) : [])))];
+      // its stands record says which, when it puts shots in more than one scene or the name names no scene of the film
+      // ("FIX-S34-fluid" names no scene "S34"; its record says S4, and S3 for two of its shots): the record's
+      // scene first, then each other scene its shots stand in
+      const rec = readStands(await readJson(ctx, `${rel}/${d.name}-stands.json`));
+      const byName = [...new Set(d.name.split('-').flatMap((part) => (/^(?:S\d+)+[a-z]?$/.test(part) ? [...part.matchAll(/S(\d+)/g)].map((m) => `S${m[1]}`) : [])))];
+      const byRec = rec?.scene ? standsScenes(rec) : [];
+      const fromRecord = byRec.length > 1 || (byRec.length > 0 && !byName.some((x) => scenes.some((sc) => sc.id === x)));
+      const named = fromRecord ? byRec : byName;
       let sid: string | undefined = named[0];
       let guess = false;
       if (!sid) {
@@ -372,7 +408,7 @@ export async function readScenes(
         sid = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
         guess = true;
       }
-      const info: PickupInfo = { folder: rel, name: d.name, sceneGuess: guess, scenes: named.length > 1 ? named : undefined, promptVersions: await promptVersions(ctx, rel, d.name) };
+      const info: PickupInfo = { folder: rel, name: d.name, sceneGuess: guess, scenes: named.length > 1 ? named : undefined, ...(fromRecord ? { fromRecord: true } : {}), promptVersions: await promptVersions(ctx, rel, d.name) };
       const scene = scenes.find((s) => s.id === sid && s.folder.startsWith(lay));
       if (!scene) {
         unassigned.push(info);

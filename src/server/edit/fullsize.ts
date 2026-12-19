@@ -18,17 +18,55 @@
 // to upscale it again).
 // The cheap pass is called "Higgsfield" when the film's folder shows an upscale run (video/1080/upscale/ or
 // video/1080/segments/segments.json), else "upscaled".
+// A full-size file is listed only once it is complete: not empty, not written to for SETTLE_MS
+// (components/edit/fullsize.ts rested), and, for an MP4 or MOV, whole (mp4Whole: its boxes end where the file ends and
+// its index, the moov, is in; an encoder writes a few bytes, then nothing until it ends, so time alone is not enough).
+// One still being written is left out; the folder watcher reads the film again once it has rested
+// (server/films/watcher.ts), and the open pages then take it.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Timeline } from '../types';
-import { atCutSize, resClass, type FullBase, type FullInfo, type ResClass } from '@/components/edit/fullsize';
+import { atCutSize, resClass, SETTLE_MS, type FullBase, type FullInfo, type ResClass } from '@/components/edit/fullsize';
 import { probe } from './probe';
+import { fileComplete as complete } from './complete';
 import type { FilmTarget } from '../actions/film';
 import { readVersion, readVersions, resolveSrc } from './timeline';
 import { diskStore, peekWorking } from './working';
 
 const exists = (p: string) => fs.access(p).then(() => true, () => false);
+
+// the "complete" rule lives in ./complete (the scenes reader asks it too, of a take's full-size file;)
+export { mp4Whole } from './complete';
 const names = (p: string) => fs.readdir(p).catch(() => [] as string[]);
+
+/** How long until every full-size file a timeline's clips could use (a take's "…-1080p" and "…-1080p-up" beside
+ *  its "…-480p", a card's "…-<W>x<H>" original, an upscaled cut video/1080/cut-v<n>-1080.mp4) has rested SETTLE_MS
+ *  since its last write, in ms; 0 when none was written that recently. A file written (or touched) a moment ago reads
+ *  as not there yet (readFullSize), so a master asked again right then would be judged against the file before it
+ *  (a marker written right after a take's 1080p was touched once did nothing at the first ask). One stat a file. */
+export async function settlingMs(film: FilmTarget, t: Pick<Timeline, 'tracks' | 'width' | 'height'>): Promise<number> {
+  const W = t.width ?? 1080, H = t.height ?? 1920;
+  const cands = new Set<string>();
+  for (const tr of t.tracks) if (tr.kind === 'video') for (const c of tr.clips) {
+    const src = c.src;
+    if (!src) continue;
+    if (/-480p\.[a-z0-9]+$/i.test(src)) {
+      cands.add(src.replace(/-480p\.([a-z0-9]+)$/i, '-1080p.$1'));
+      cands.add(src.replace(/-480p\.([a-z0-9]+)$/i, '-1080p-up.$1'));
+    }
+    const sized = /-(\d+)x(\d+)(\.[a-z0-9]+)$/i.exec(src);
+    if (sized) cands.add(src.slice(0, sized.index) + `-${W}x${H}${sized[3]}`);
+  }
+  const abs = [...cands].map((s) => resolveSrc(film, s)).filter((p): p is string => !!p);
+  for (const n of await names(path.join(film.dir, 'video/1080'))) if (/^cut-v\d+-1080\.mp4$/.test(n)) abs.push(path.join(film.dir, 'video/1080', n));
+  const now = Date.now();
+  let wait = 0;
+  for (const p of abs) {
+    const st = await fs.stat(p).catch(() => undefined);
+    if (st && st.size > 0) wait = Math.max(wait, SETTLE_MS - (now - st.mtimeMs));
+  }
+  return Math.min(SETTLE_MS, Math.max(0, Math.ceil(wait)));   // a file dated ahead of the clock waits once, no longer
+}
 
 /** `also`: timelines whose clips need their files too (a render of a version that is not the current one). The
  *  current version, the working cut and every base's version are always read. */
@@ -36,10 +74,12 @@ export async function readFullSize(film: FilmTarget, also: Timeline[] = []): Pro
   const rel = (p: string) => path.relative(film.repo, path.join(film.dir, p)).split(path.sep).join('/');
   const seed = (await exists(path.join(film.dir, 'video/1080/upscale'))) || (await exists(path.join(film.dir, 'video/1080/segments/segments.json')));
   const label = seed ? 'Higgsfield' : 'upscaled';
+  const now = Date.now();
+  const done = (abs: string) => complete(abs, now);
   const bases: FullBase[] = [];
   for (const n of await names(path.join(film.dir, 'video/1080'))) {
     const m = /^cut-(v\d+)-1080\.mp4$/.exec(n);
-    if (m) bases.push({ version: m[1], path: rel(`video/1080/${n}`), frames: (await probe(path.join(film.dir, 'video/1080', n)))?.video?.frames, label });
+    if (m && await done(path.join(film.dir, 'video/1080', n))) bases.push({ version: m[1], path: rel(`video/1080/${n}`), frames: (await probe(path.join(film.dir, 'video/1080', n)))?.video?.frames, label });
   }
   // each take's own full-size file, for the clips of the current version and of every base's version
   const tls: Pick<Timeline, 'tracks' | 'width' | 'height'>[] = [...also];
@@ -53,7 +93,8 @@ export async function readFullSize(film: FilmTarget, also: Timeline[] = []): Pro
   const upscaled: Record<string, string> = {};
   const originals: Record<string, string> = {};
   const W = tls[0]?.width ?? 1080, H = tls[0]?.height ?? 1920;
-  const on = (src: string) => { const p = resolveSrc(film, src); return p ? exists(p) : Promise.resolve(false); };
+  // a full-size file beside a clip's own: there and complete (never one still being written)
+  const on = (src: string) => { const p = resolveSrc(film, src); return p ? done(p) : Promise.resolve(false); };
   const srcs = new Set(tls.flatMap((t) => t.tracks.filter((x) => x.kind === 'video').flatMap((x) => x.clips.flatMap((c) => (c.src ? [c.src] : [])))));
   const sizes: Record<string, ResClass> = {};
   for (const src of srcs) {

@@ -137,8 +137,9 @@ export interface Send {
 /** A frame of the final to pick as the thumbnail (stage 2): `at` its time in seconds, `does` what it shows. `by:
  *  "user"`: the user's own frame, picked by scrubbing through the final on the page, not one of Alma's;
  *  its `at` is the start of that frame, rounded up to the millisecond, so `at` × 1000 lands inside it. At most one
- *  per platform; written by the page only. */
-export interface ThumbOption { id: string; at: number; does: string; by?: 'user' }
+ *  per platform; written by the page only. `at` left out: one of Alma's written before there is a final,
+ *  in words only; it shows as its words and cannot be picked until she gives it its time in the final. */
+export interface ThumbOption { id: string; at?: number; does: string; by?: 'user' }
 /** The thumbnail choice of a platform that has one: the options Alma offers, the one in use, and where it is set
  *  ("the frame to pick in YouTube"). A pick on one platform is the pick on every platform with a thumbnail (ASKS 55);
  *  `own: true` marks one that keeps its own (its picks do not spread, the others' do not change it). */
@@ -180,6 +181,8 @@ export interface ReleaseFile {
 
 // ---- the check
 
+/** Everything under `send` that says it was asked, sent or posted: none of it may be there before a final. */
+const SEND_KEYS = ['asked', 'go', 'scheduled', 'sending', 'posted', 'postedIn', 'failed', 'requested', 'wentOut'] as const;
 const str = (v: unknown): v is string => typeof v === 'string';
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (v: unknown): boolean => str(v) && !Number.isNaN(Date.parse(v));
@@ -285,10 +288,12 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
     });
     if (x.thumbnail !== undefined) {
       const t = x.thumbnail;
-      const good = obj(t) && Array.isArray(t.options) && t.options.every((o) => obj(o) && str(o.id) && typeof o.at === 'number' && o.at >= 0 && str(o.does) && (o.by === undefined || o.by === 'user'))
+      // `at` may be left out of one of Alma's options (written before there is a final); never the user's own
+      const good = obj(t) && Array.isArray(t.options) && t.options.every((o) => obj(o) && str(o.id) && (o.at === undefined ? o.by === undefined : typeof o.at === 'number' && o.at >= 0) && str(o.does) && (o.by === undefined || o.by === 'user'))
         && (t.where === undefined || str(t.where));
       if (!good) p.push(`${name}: "thumbnail" needs options (an id, its time "at" in seconds, and what it shows).`);
       else if (t.pick !== undefined && !(t.options as { id: string }[]).some((o) => o.id === t.pick)) p.push(`${name}: the thumbnail "${String(t.pick)}" is not one of its options.`);
+      else if (t.pick !== undefined && (t.options as ThumbOption[]).find((o) => o.id === t.pick)!.at === undefined) p.push(`${name}: the thumbnail "${String(t.pick)}" has no time in the final yet, so it cannot be the pick.`);
       if (obj(t) && t.own !== undefined && t.own !== true) p.push(`${name}: the thumbnail's "own" is true or left out.`);
       if (obj(t) && t.recheck !== undefined && !(obj(t.recheck) && iso(t.recheck.at) && str(t.recheck.from))) p.push(`${name}: the thumbnail's "recheck" needs at (a time) and from (the final's path).`);
     }
@@ -324,6 +329,11 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
       if (obj(sd.failed) && sd.failed.fixAction !== undefined && !(obj(sd.failed.fixAction) && str(sd.failed.fixAction.label) && (str(sd.failed.fixAction.href) || str(sd.failed.fixAction.ask)))) p.push(`${name}: send.failed.fixAction needs a label and an href or an ask.`);
       if (sd.wentOut !== undefined && !(obj(sd.wentOut) && str(sd.wentOut.final) && str(sd.wentOut.version) && iso(sd.wentOut.at) && (sd.wentOut.file === undefined || str(sd.wentOut.file)))) p.push(`${name}: send.wentOut needs final, version and at (and the file sent when known).`);
       if (sd.requested !== undefined && !(obj(sd.requested) && Object.entries(sd.requested).every(([k, v]) => ['unschedule', 'stop', 'check'].includes(k) && iso(v)))) p.push(`${name}: send.requested holds unschedule, stop or check, each a time.`);
+      // a release started before its final: the texts may be written, nothing may be sent
+      if (raw.final === undefined) {
+        const held = SEND_KEYS.filter((k) => sd[k] !== undefined);
+        if (held.length) p.push(`${name} has ${held.map((k) => `send.${k}`).join(', ')} but there is no final: nothing is asked, sent or posted before the final is named ("send" stays {}).`);
+      }
     }
   });
   // a shared text is one text: both ways, the same words
@@ -427,5 +437,7 @@ export function withLeftOut(written: ReleaseFile, disk: ReleaseFile | undefined)
   return out;
 }
 
-/** A new file for a film with no release yet: the day, no facts, no platforms (Alma adds them). */
+/** A new file for a film with no release yet: the day, no facts, no platforms (Alma adds them). Started by naming the
+ *  final, or before one ("Start the texts now", the `start` operation): then it has no `final` until one is
+ *  named, and everything about the texts works while what needs the file waits. */
 export const emptyRelease = (day: string): ReleaseFile => ({ v: 1, day, facts: [], platforms: [] });

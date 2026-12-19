@@ -191,10 +191,10 @@ export function layWords(f: LayFinding[]): string[] {
 }
 
 /** The check said at the end of a page step's words (the history), when it finds anything: the step itself is not
- *  changed and nothing else is shown. */
-export function layNoteTail(before: Timeline, after: Timeline, by?: BySrc): string {
+ *  changed and nothing else is shown. `skip`: kinds the step's own words say already (a drop that plays a shot twice). */
+export function layNoteTail(before: Timeline, after: Timeline, by?: BySrc, skip?: LayFinding['kind'][]): string {
   let f: LayFinding[];
-  try { f = layCheck(before, after, by); } catch { return ''; }
+  try { f = layCheck(before, after, by).filter((x) => !skip?.includes(x.kind)); } catch { return ''; }
   if (!f.length) return '';
   // the finding's first sentence: what is wrong, not what to do
   const first = f.slice(0, 2).map((x) => { const k = x.words.search(/\.\s/); return k > 0 ? x.words.slice(0, k) : x.words.replace(/\.$/, ''); });

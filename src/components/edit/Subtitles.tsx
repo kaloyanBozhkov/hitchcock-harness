@@ -11,6 +11,7 @@ import { smpte } from '@/components/lib/format';
 import { endF, startF } from './model';
 import { dialogueTrackIds } from './cleaned';
 import { isLine, isSrtClip, lineAt, linesToSrt, shownLines, srtClipCues, type Shown } from './subs';
+import { fadeAt, shownAt } from './wordSubs';
 
 const poppins = Poppins({ weight: '500', subsets: ['latin'], display: 'swap' });
 
@@ -44,7 +45,8 @@ function useSrtLines(film: string, tl: Timeline): Shown[] {
 
 /**
  * The line under the playhead over the picture, in the 480p and the 1080p view. Found by halving a list made once per
- * cut, so it costs nothing per frame; a line comes in and goes out with a short fade. Always drawn over the live player
+ * cut, so it costs nothing per frame; a line shows from its first frame and is gone at its last, with no fade and nothing kept over, as in the 480p and the
+ * master. Always drawn over the live player
  * (14 Nov); `burnt`: the phone plays the version's 480p file, which has the lines in its picture, so nothing is drawn.
  */
 export function SubtitleOverlay({ film, tl, frame, burnt }: { film: string; tl: Timeline; frame: number; burnt?: boolean }) {
@@ -52,31 +54,45 @@ export function SubtitleOverlay({ film, tl, frame, burnt }: { film: string; tl: 
   const fromSrt = useSrtLines(film, tl);
   const lines = useMemo(() => (fromSrt.length ? [...own, ...fromSrt].sort((a, b) => a.from - b.from) : own), [own, fromSrt]);
   const now = burnt ? undefined : lineAt(lines, frame);
-  // the line shown and the one before it, kept while it fades out (state set while drawing, the way React allows)
-  const [shown, setShown] = useState<{ cur?: Shown; was?: Shown }>({});
-  if (now?.id !== shown.cur?.id || (now && now.text !== shown.cur?.text)) setShown({ cur: now, was: shown.cur && shown.cur.id !== now?.id ? shown.cur : shown.was });
   const W = tl.width, H = tl.height;
   return (
     <span aria-hidden="true" data-subs-overlay="" className={`pointer-events-none absolute inset-0 z-[4] flex items-center justify-center [container-type:size] ${poppins.className}`}>
       <span className="relative [container-type:inline-size]" style={{ width: `min(100cqw, calc(100cqh * ${W} / ${H}))`, aspectRatio: `${W} / ${H}` }}>
-        {shown.was && shown.was.id !== shown.cur?.id && <Words key={`was:${shown.was.id}`} line={shown.was} out />}
-        {shown.cur && <Words key={`${shown.cur.id}:${shown.cur.text}`} line={shown.cur} />}
+        {now && <Words key={`${now.id}:${now.text}`} line={now} n={now.steps ? shownAt(now.steps, frame - now.from) : undefined}
+          fade={now.fade ? fadeAt(now.steps, now.to - now.from, frame - now.from, tl.fps) : undefined} />}
       </span>
     </span>
   );
 }
 
-function Words({ line, out }: { line: Shown; out?: boolean }) {
+/** `n`: a line word by word shows its first n words. The whole line is laid out as always and the words not
+ *  yet spoken are only hidden (visibility), so each word appears in its final place and nothing moves; it appears hard,
+ *  as the render's cards do, and so does the line itself. `fade`: the
+ *  words from `from` on are drawn at strength `s`, an opacity set from the frame number (wordSubs.ts fadeAt), never a
+ *  CSS clock, so a paused or scrubbed frame shows what the 480p and the master show there. */
+function Words({ line, n, fade }: { line: Shown; n?: number; fade?: { from: number; s: number } }) {
+  const whole = n === undefined && fade && fade.s < 1 ? fade.s : undefined;
   return (
-    <span data-subs-line={out ? undefined : line.id}
-      className={`absolute inset-x-0 mx-auto w-[84%] text-center whitespace-pre-line [text-wrap:balance] duration-200 ${out ? 'animate-out fade-out-0 fill-mode-forwards' : 'animate-in fade-in-0'}`}
+    <span data-subs-line={line.id} data-fade={fade ? String(fade.s) : undefined}
+      className={`absolute inset-x-0 mx-auto w-[84%] text-center whitespace-pre-line [text-wrap:balance]`}
       style={{
         bottom: '21%', fontSize: 'calc(46 / 1080 * 100cqw)', lineHeight: 1.22, color: 'rgb(246 214 128)', paintOrder: 'stroke fill',
         WebkitTextStroke: 'calc(6 / 1080 * 100cqw) rgb(20 14 8)', textShadow: '0 calc(3 / 1080 * 100cqw) calc(8 / 1080 * 100cqw) rgb(0 0 0 / 0.6)',
+        ...(whole !== undefined ? { opacity: whole } : {}),
       }}>
-      {line.text}
+      {n === undefined ? line.text : <ByWord text={line.text} n={n} fade={fade} />}
     </span>
   );
+}
+
+function ByWord({ text, n, fade }: { text: string; n: number; fade?: { from: number; s: number } }) {
+  let k = 0;
+  return <>{text.split(/(\s+)/).filter((p) => p !== '').map((p, i) => {
+    if (/^\s+$/.test(p)) return p;
+    const at = k++;
+    const coming = fade && fade.s < 1 && at >= fade.from && at < n;
+    return <span key={i} data-word={at} data-said={at < n ? '' : undefined} style={at < n ? (coming ? { opacity: fade.s } : undefined) : { visibility: 'hidden' }}>{p}</span>;
+  })}</>;
 }
 
 /**

@@ -18,6 +18,15 @@ export function parseShotId(raw: unknown): ShotTag | undefined {
   return { n, tag: m[2] ? `${n}${m[2].toLowerCase()}` : String(n) };
 }
 
+/** A shot id that names its scene too, "S3:4" or "S3:7a": a shot of a pick-up that stands in another scene than its
+ *  take's. Its scene and its id in that scene, or undefined for a plain id. */
+export function sceneTag(tag: string | undefined): { scene: string; id: string } | undefined {
+  const m = tag ? /^(S\d+[A-Z]?):(.+)$/i.exec(tag) : null;
+  return m ? { scene: m[1].toUpperCase(), id: m[2] } : undefined;
+}
+/** The id as a page says it: "S3:4" → "4"; any other as it is. */
+export const plainTag = (tag: string): string => sceneTag(tag)?.id ?? tag;
+
 /** The ids of a shots file, in its order: `{shots: [{id}, …]}` (a generation's `<G>-shots.json`, a previz take's json)
  *  or the list alone. Undefined when there is none, one is not such an id, or one comes twice. */
 export function readShotTags(v: unknown): string[] | undefined {
@@ -104,5 +113,7 @@ export function fromCellP(shots: Shot[], s: Shot, p: number): number {
 
 /** The little name a thumbnail carries ("7a"), when its column alone does not say which shot it is: a shot whose id
  *  has a letter, or one sharing its cell. Undefined for every shot of an ordinary take. */
-export const cellLabel = (s: Shot, shareCell: boolean): string | undefined =>
-  s.tag && (shareCell || s.tag !== String(s.n)) ? s.tag : undefined;
+export const cellLabel = (s: Shot, shareCell: boolean): string | undefined => {
+  const tag = s.tag ? plainTag(s.tag) : undefined;
+  return tag && (shareCell || tag !== String(s.n)) ? tag : undefined;
+};

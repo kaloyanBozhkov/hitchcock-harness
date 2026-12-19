@@ -4,8 +4,8 @@
 // Which takes: a take "came back" when it is ready and landed after the film's list of takes looked at began
 // (seenTakes.ts: its `since`, or kept new then). The list ("To look at") holds the ones that came back and are new (not
 // looked at: not played here or on the Edit page, not put in the film) or kept for later; a take used or rejected here
-// leaves it, and so does one the cut already plays (Alma put it in: a scene's first take, a pick-up she cut in), which
-// "All takes that came back" shows as in the film. Newest first; the ones kept for later after the rest, newest first again. "All takes that came back" shows
+// leaves it. One the cut already plays stays in it until the user has looked at it (Alma's own lay of a take is
+// not his look); "All takes that came back" shows it as in the film. Newest first; the ones kept for later after the rest, newest first again. "All takes that came back" shows
 // every one, the decided too. A take looked at while the page is open stays listed until the page is left (`hold`), so
 // stepping back to it works; the count is the list as the page opens it.
 //
@@ -15,10 +15,11 @@
 import type { Timeline, TimelineClip } from '@/server/types';
 import { isNewTake, type Looked } from '@/components/edit/seenTakes';
 import { endF, startF, totalF } from '@/components/edit/model';
-import { mainTracks, shotsOf, takeFile, withPicks, type BySrc, type Pick, type TakeShots } from '@/components/edit/shots';
+import { mainTracks, shotScene, shotsOf, takeFile, withPicks, type BySrc, type Pick, type TakeShots } from '@/components/edit/shots';
 import { layNoteTail } from '@/components/edit/layCheck';
 import { genOf, takeFolder, takeLabel } from '@/components/shots/places';
 import { placesLabel } from '@/components/shots/stands';
+import { plainTag, sceneTag } from '@/components/edit/shotCols';
 import type { Decided, DecidedMap } from './decisions';
 
 /** Ready, and landed after the film's list of takes looked at began (or kept new when it began). */
@@ -47,7 +48,9 @@ export function inboxRows(takes: TakeShots[], l: Looked, decided: DecidedMap, o:
   for (const t of takes) {
     if (!cameBack(t, l)) continue;
     const d = decided[t.src];
-    const isNew = isNewTake(t, l) && !o.inCut?.has(t.src);
+    // in the film is not looked at: a take Alma put in stays new until
+    // the user plays it, tries it or puts it in himself (each of those marks it looked at, seenTakes.ts)
+    const isNew = isNewTake(t, l);
     const open = d ? d.d === 'later' : isNew || !!o.hold?.has(t.src);
     if (o.all || open) rows.push({ take: t, isNew: isNew && !d, ...(d ? { decided: d } : {}) });
   }
@@ -104,6 +107,13 @@ export interface ShotStand { place?: string; label?: string; note?: string; conf
 export function placesLine(scene: string, stands: ShotStand[]): string {
   const known = stands.filter((s) => s.place);
   if (!known.length) return `${scene} · place not known`;
+  // a pick-up over two scenes: its places named "S3:4" are said per scene, in the take's order:
+  // "S3 · places 4–5 · S4 · places 2–5"
+  if (known.some((s) => sceneTag(s.place))) {
+    const of = (s: ShotStand) => sceneTag(s.place)?.scene ?? scene;
+    const order = [...new Set(known.map(of))];
+    return order.map((sc) => placesLine(sc, known.filter((s) => of(s) === sc).map((s) => ({ ...s, place: plainTag(s.place!) })))).join(' · ');
+  }
   // a run of plain places reads as one ("1–4", a whole scene's retake); a shot that stands for several keeps its own label
   const words = known.some((s) => s.label) ? [...new Set(known.map((s) => s.label ?? s.place!))] : [placesLabel([...new Set(known.map((s) => s.place!))])];
   const many = known.length > 1 || words.some((w) => /[–,]/.test(w));
@@ -117,7 +127,8 @@ export function picksOf(t: TakeShots, other: Set<number>): { picks: Pick[]; skip
   const skipped: number[] = [];
   for (const s of shotsOf(t)) {
     if (other.has(s.i)) { skipped.push(s.i); continue; }
-    picks.push({ scene: t.scene, n: s.n, src: t.src, ...(s.tag && s.tag !== String(s.n) ? { tag: s.tag } : {}) });
+    // (a shot of a pick-up over two scenes goes in the scene it stands in)
+    picks.push({ scene: shotScene(t, s), n: s.n, src: t.src, ...(s.tag && s.tag !== String(s.n) ? { tag: s.tag } : {}) });
   }
   return { picks, skipped };
 }

@@ -5,6 +5,7 @@
 // (a take dropped from the Takes view, a file from the Files list) are partners on whatever tracks they are.
 import type { KeptEdit, Timeline, TimelineClip, TimelineTrack, TrackKind } from '@/server/types';
 import { followFilm, isLine, oneRow, rippleChange, splitText, type FilmChange } from './subs';
+import { putWords, splitWords, wordsAfterHead } from './wordSubs';
 import { cleanedMoveWhy, keepCleaned, takeChanged, twinOf } from './cleaned';
 
 export interface Edit { tl: Timeline; note: string }
@@ -648,8 +649,13 @@ function splitIn(t: TimelineTrack, f: number, fps: number, links: Map<string, st
     // a subtitle line: its words split at the word nearest the cut, by how far into the line it is
     const len = lenF(c, fps);
     const words = splitText(c.text ?? '', cut / len) ?? [c.text ?? '', c.text ?? ''];
-    t.clips.push({ ...c, id: newId(c.id), text: words[1], in: 0, out: toS(len - cut, fps), at: toS(f, fps) });
+    // its words' times split with it, the right half's from its own start
+    const [wl, wr] = c.words ? splitWords(c, words[0], words[1], toS(cut, fps), toS(len, fps)) : [undefined, undefined];
+    const right: TimelineClip = { ...c, id: newId(c.id), text: words[1], in: 0, out: toS(len - cut, fps), at: toS(f, fps) };
+    putWords(right, wr);
+    t.clips.push(right);
     c.text = words[0]; c.in = 0; c.out = toS(cut, fps);
+    putWords(c, wl);
     return;
   }
   const len = lenF(c, fps);
@@ -795,7 +801,12 @@ export function trimClip(tl0: Timeline, r0: ClipRef, edge: 'head' | 'tail', d: n
  *  shorter, each fade is cut to the clip's new length. */
 function fitFades(c: TimelineClip) {
   // a subtitle line keeps in 0 and out its length, whichever edge moved
-  if (isLine(c)) { c.out = Math.round((c.out - c.in) * 1e6) / 1e6; c.in = 0; }
+  if (isLine(c)) {
+    // its words stay on the lips: a head trimmed (in above 0) or grown back (below) moves them by as much
+    const head = c.in;
+    c.out = Math.round((c.out - c.in) * 1e6) / 1e6; c.in = 0;
+    if (c.words) putWords(c, wordsAfterHead(c, head, c.out));
+  }
   const len = Math.round(((c.out - c.in) / speedOf(c)) * 1e6) / 1e6;
   if (c.fadeIn !== undefined && c.fadeIn > len) c.fadeIn = len;
   if (c.fadeOut !== undefined && c.fadeOut > len) c.fadeOut = len;
@@ -1026,7 +1037,7 @@ export function rollEdit(tl0: Timeline, left0: ClipRef, right0: ClipRef, d0: num
     const on = goesOn(L, R, fps);
     const end0 = endF(R, fps);
     L.out = plus(L, L.out);
-    if (isLine(R)) R.out = toS(lenF(R, fps) - d, fps);
+    if (isLine(R)) { R.out = toS(lenF(R, fps) - d, fps); if (R.words) putWords(R, wordsAfterHead(R, d / fps, R.out)); }
     else R.in = on ? L.out : Math.max(0, plus(R, R.in));
     R.at = toS(j + d, fps);
     fitFades(L); fitFades(R);

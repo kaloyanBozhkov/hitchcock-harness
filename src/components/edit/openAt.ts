@@ -13,7 +13,7 @@
 import type { Timeline, TimelineClip } from '@/server/types';
 import { OPEN_KEYS } from './cutLink';
 import { startF, endF, takeRefusal, type ClipRef } from './model';
-import { inFilm, mainTracks, ownShotOf, pickKey, samePlace, sceneOf, shotKey, shotNo, shotOf, shotsOf, subTag, takeShotOf, withPicks, type BySrc, type Pick, type Shot, type TakeShots } from './shots';
+import { inFilm, mainTracks, ownShotOf, pickKey, samePlace, sceneOf, shotKey, shotScene, shotNo, shotOf, shotsOf, subTag, takeShotOf, withPicks, type BySrc, type Pick, type Shot, type TakeShots } from './shots';
 import { parseShotId } from './shotCols';
 import { cutDifferently } from './shotPlan';
 import { layoutInCut, layoutOfTake, layoutShotOfTake, sameShotIn, type Layout } from './layouts';
@@ -256,8 +256,9 @@ export function newTakes(tl: Timeline, by: BySrc, takes: TakeShots[], seen: Set<
     done.add(place);
     const found: { t: TakeShots; p: Pick }[] = [];
     for (const t of takes) {
-      if (t.state !== 'ready' || t.scene !== scene || t.src === c.src || !t.made || t.made <= cur.made || seen.has(t.src) || old?.(t)) continue;
-      const sh = shotsOf(t).find((x) => { const tag = subTag(x); return samePlace({ scene, n: x.n, src: t.src, ...(tag ? { tag } : {}) }, here); });
+      if (t.state !== 'ready' || t.src === c.src || !t.made || t.made <= cur.made || seen.has(t.src) || old?.(t)) continue;
+      // (a pick-up over two scenes has shots in each: those of this scene)
+      const sh = shotsOf(t).find((x) => { const tag = subTag(x); return shotScene(t, x) === scene && samePlace({ scene, n: x.n, src: t.src, ...(tag ? { tag } : {}) }, here); });
       if (!sh) continue;
       const p: Pick = { scene, n: sh.n, src: t.src, ...(subTag(sh) ? { tag: subTag(sh) } : {}) };
       if (seen.has(pickKey(p)) || used.has(shotKey(t.src, sh))) continue;

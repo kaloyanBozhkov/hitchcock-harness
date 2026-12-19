@@ -10,6 +10,8 @@
 // folder watcher); pushed only when a film's count changes.
 // A new item in a film's "Waiting for you" moves the film to the top of the sidebar (src/server/films/recent.ts);
 // Alma's reply alone does not.
+// The bell in the header is fed from here: each item new in a film's "Waiting for you" (with
+// its question and its page), each sub-agent that ends, each turn, and each film state built afresh (what landed).
 import type { FilmState, HarnessNotice, NoticeKind, TaskCard, ThreadEvent } from '../types';
 import { latestTasks, waitingKeys, waitingWords } from '@/components/lib/derive';
 import { sentItems, stillSent, withSent, type Sent } from '@/components/lib/sent';
@@ -21,6 +23,10 @@ import { getFilmState, invalidateFilmState, onFilmStateBuilt, type FilmStateX } 
 import { Warnings } from '../films/util';
 import { almaList as allAlmas, type AlmaHandle as AlmaSession } from './almas';
 import { oneLine } from './summarize';
+import { bell } from '../bell';
+import { flowOf } from '@/components/lib/flow';
+import { itemHref, waitItemsOf } from '@/components/flow/waitList';
+import type { WaitDetail } from '@/lib/bell';
 
 type Listener = (n: HarnessNotice) => void;
 /** Told the films whose Alma is at work, sorted, each time that set changes. */
@@ -71,6 +77,7 @@ class NotifyHub {
   private running = new Set<string>();                 // films whose Alma is at work
   private runningListeners = new Set<RunningListener>();
   private checking = new Set<string>();                // films whose state is looked at once the current event is done
+  private describe = new Map<string, (key: string) => WaitDetail | undefined>(); // film → its waiting items in words, from the last count
 
   subscribe(fn: Listener): () => void {
     this.listeners.add(fn);
@@ -140,6 +147,7 @@ class NotifyHub {
   /** Attaches to every Alma there is now (one just made by a send included), and to each new one every 2 s; counts
    *  every film's "Waiting for you" once, and from then on each film state built afresh. */
   start(): void {
+    bell().start();
     this.attachAll();
     this.offBuilt ??= onFilmStateBuilt((film, state) => this.fromBuilt(film, state));
     if (isMock()) this.offMock ??= mockWatchAll((film) => this.schedule(film, 'soon'));
@@ -233,6 +241,7 @@ class NotifyHub {
       const said = firstLine(this.lastText.get(film));
       this.lastText.delete(film);
       void this.emit(film, 'turn', `turn:${ev.id}`, ev.ok ? said || 'finished' : 'the turn failed');
+      if (film !== 'smoke-test') void bell().turn(film, `turn:${ev.id}`, ev.ok, said).catch(() => undefined);
       this.schedule(film, 'later');
     } else if (ev.kind === 'task') {
       const was = this.cardState.get(ev.task.id);
@@ -242,6 +251,7 @@ class NotifyHub {
         const job = ev.task.title.replace(/^Alma\s*›\s*/, '');
         const what = ev.task.state === 'failed' ? (ev.task.liveLine === 'stopped' ? 'stopped' : 'failed') : firstLine(ev.task.result?.text, 80) || 'done';
         void this.emit(film, 'task', `task:${ev.task.id}`, `${job} · ${what}`, ev.task.id);
+        void bell().task(film, ev.task).catch(() => undefined);
         this.schedule(film, 'later');
       } else if (ev.task.state !== was) {
         // a sub-agent starting takes its round off the list until it lands (gateItems reads the running tasks)
@@ -304,6 +314,7 @@ class NotifyHub {
   /** A film state built afresh for anyone (a page, the folder watcher, a count): the film's count from it. */
   private fromBuilt(film: string, state: FilmStateX): void {
     if (!countable(film) || isMock()) return;
+    void bell().fromState(film, state).catch(() => undefined);
     const ticket = ++this.ticket;
     try { this.apply(film, this.keysFrom(film, state as unknown as FilmState, this.tasksOf(film)), ticket); } catch { /* as above */ }
   }
@@ -318,7 +329,9 @@ class NotifyHub {
     const sent = stillSent(s, this.sent.get(film) ?? []);
     if (sent.length) this.sent.set(film, sent);
     else this.sent.delete(film);
-    return waitingKeys(withSent(s, sent), tasks);
+    const shown = withSent(s, sent);
+    this.describe.set(film, describer(film, shown, tasks));
+    return waitingKeys(shown, tasks);
   }
 
   /** Keeps the film's count; an item that was not there before is news (a notice, and the film moves up the sidebar);
@@ -329,6 +342,9 @@ class NotifyHub {
     const before = this.waiting.get(film);
     this.waiting.set(film, keys);
     const added = before ? keys.filter((k) => !before.includes(k)) : [];
+    // the bell lists every item waiting now, the first count included (what waits when the server starts is listed)
+    void bell().waits(film, keys, this.describe.get(film)).catch(() => undefined);
+    this.describe.delete(film);
     if (added.length) void this.emit(film, 'pick', `pick:${film}:${Date.now()}`, waitingWords(keys, true));
     if (!before || before.length !== keys.length) this.tellWaiting();
   }
@@ -355,6 +371,24 @@ class NotifyHub {
       try { fn(n); } catch { /* a closed stream */ }
     }
   }
+}
+
+/** Each waiting item's question and page, worked out only when the bell asks for one (an item new to its list). */
+function describer(film: string, s: FilmState, tasks: TaskCard[]): (key: string) => WaitDetail | undefined {
+  let byKey: Map<string, WaitDetail> | undefined;
+  return (key) => {
+    if (!byKey) {
+      byKey = new Map();
+      try {
+        const flow = flowOf(s, tasks);
+        for (const it of waitItemsOf(flow)) {
+          const href = itemHref(it, flow);
+          byKey.set(it.key, { title: `${it.word}: ${it.title}`, link: `/films/${film}${href}` });
+        }
+      } catch { /* the bell says it plainly without the question */ }
+    }
+    return byKey.get(key);
+  };
 }
 
 // one hub per process; a dev hot reload replaces it (the old one lets go of the Almas first)

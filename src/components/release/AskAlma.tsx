@@ -15,7 +15,7 @@ import type { Chip } from '@/server/types';
 import { changedSinceRead, fieldList } from './derive';
 import type { Platform, ReleaseFinal } from './file';
 import { hasUnsaved, saveUnsavedFirst } from '@/components/data/unsavedEdits';
-import { draftAsk, editedChip, editedChipId, readAsk, textsAsked } from './alma';
+import { draftAsk, draftAskEarly, editedChip, editedChipId, readAsk, textsAsked } from './alma';
 
 /** Sends words to Alma as the user's own message, with what "Alma sees" holds (plus `extra`), as the composer does:
  *  the removable chips that went out leave, a chip a page keeps stays. The words in the message box are left alone. */
@@ -80,18 +80,20 @@ export function SinceRead({ film, p }: { film: string; p: Platform }) {
 }
 
 /** A release with a final and no platforms: one calm block, and while Alma works on it (her turn after the ask, or a
- *  task of hers about the release) it says so. */
-export function NoTexts({ film, final }: { film: string; final: ReleaseFinal }) {
+ *  task of hers about the release) it says so. With no final the same block; the
+ *  ask then says there is no final and names the cut (`cut`). */
+export function NoTexts({ film, final, cut }: { film: string; final?: ReleaseFinal; cut?: string }) {
   const sendAs = useSendAsUser(film);
   const { workingSince, tasks, events, facts } = useThread();
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string>();
   const releaseTask = tasks.some((t) => (t.state === 'running' || t.state === 'queued') && /release|texts?\b|caption/i.test(t.title));
   // naming the final already asked for them: said as sent, not offered again
-  const asked = useMemo(() => textsAsked(events, tasks, { final: { version: final.version }, platforms: 0 }, facts?.textsAsks), [events, tasks, final.version, facts]);
+  const v = final?.version;
+  const asked = useMemo(() => textsAsked(events, tasks, { ...(v ? { final: { version: v } } : { early: true }), platforms: 0 }, facts?.textsAsks), [events, tasks, v, facts]);
   const working = (sent && workingSince !== undefined) || releaseTask || asked;
   const ask = async () => {
-    const ok = await sendAs(draftAsk(film, final));
+    const ok = await sendAs(final ? draftAsk(film, final) : draftAskEarly(film, cut));
     setSent(ok);
     setError(ok ? undefined : 'The message did not go. Try again.');
   };

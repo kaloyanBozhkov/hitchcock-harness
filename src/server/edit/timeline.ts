@@ -12,6 +12,7 @@ import { madeOf } from '../types';
 import { probe } from './probe';
 import { renderPart, type RenderPart } from '@/components/edit/sameCut';
 import { cleanedDropProblems, cleanedShapeProblems } from '@/components/edit/cleaned';
+import { fadeProblems, revealProblems, wordsDropProblems, wordsShapeProblems } from '@/components/edit/wordSubs';
 import { frameSize as filmFrame } from '@/lib/frame';
 
 export class CutError extends Error {
@@ -164,6 +165,7 @@ export async function validateTimeline(raw: unknown, film: FilmTarget, opts: { f
       if (c.gain !== undefined && (!num(c.gain) || c.gain > 24 || c.gain < -96)) problems.push(`${cw}: gain must be dB between -96 and 24`);
       for (const k of ['fadeIn', 'fadeOut'] as const) if (c[k] !== undefined && (!num(c[k]) || c[k]! < 0 || c[k]! > clipLength(c) + half)) problems.push(`${cw}: ${k} must fit in the clip`);
       problems.push(...newFieldProblems(c, tr.kind, cw));
+      problems.push(...wordsShapeProblems(c, tr.kind, cw));
       if (!line && tr.kind === 'captions' && !/\.srt$/i.test(c.src!)) problems.push(`${cw}: a captions clip's src is an .srt file`);
       if (!line && tr.kind !== 'captions' && /\.srt$/i.test(c.src!)) problems.push(`${cw}: an .srt goes on a captions track`);
       if (c.at < prevEnd - overlapOk) problems.push(`${cw}: overlaps ${prevId} on the same track (put one of them on another track)`);
@@ -171,10 +173,13 @@ export async function validateTimeline(raw: unknown, film: FilmTarget, opts: { f
       prevId = c.id;
     }
     problems.push(...dissolveProblems(clips, fps, where));
+    problems.push(...revealProblems(tr, where));
+    problems.push(...fadeProblems(tr, where));
     tracks.push({ ...tr, clips });
   }
   problems.push(...cleanedShapeProblems(tracks));
   if (!problems.length && opts.drop) problems.push(...cleanedDropProblems({ ...(t as Timeline), tracks }, opts.base));
+  if (!problems.length && opts.drop) problems.push(...wordsDropProblems({ fps, tracks }, opts.base));
   if (!problems.length && timelineLength({ tracks }) > MAX_SECONDS) problems.push(`the cut is longer than ${MAX_SECONDS / 60} minutes`);
   const markers: TimelineMarker[] = [];
   for (const m of t.markers ?? []) {

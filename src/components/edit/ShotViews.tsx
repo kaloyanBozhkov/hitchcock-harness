@@ -7,7 +7,7 @@ import type { SceneRef, ShotView, Timeline } from '@/server/types';
 import { mediaUrl } from '@/components/media/Media';
 import { shortViewNames, ViewThumb } from '@/components/media/ViewThumb';
 import { cn } from '@/lib/utils';
-import { inFilm, shotClips, shotKey, shotsOf, subTag, type BySrc, type SceneRun, type Shot, type TakeShots } from './shots';
+import { inFilm, shotClips, shotKey, shotScene, shotsOf, subTag, takeInScene, type BySrc, type SceneRun, type Shot, type TakeShots } from './shots';
 import { cellLabel, cellsOf, columnBox, columnsOf, columnWeights, gridColumns } from './shotCols';
 import { countTitle, countWords } from './shotCount';
 import { useNoSwipeBack } from './swipe';
@@ -212,7 +212,7 @@ function NewTag({ on }: { on: boolean }) {
  *  ringed; a click watches another and selects it (ASKS 52). A take with no clip is one slim row; a variation sits
  *  under the take it came from (ASKS 51). The line across the takes is the film's playhead: drag it, or click the row
  *  of shot names (ASKS 53). */
-export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecting, selShot, base, isNew, onShot, onUnpick, onTryWhole, onUnpickWhole, head, onBring, onTakeOut, onSceneOut, onMenu, onSeek, onSeekEdge, foreign, markOf, views, viewSrc, onDragTake, other, alias, stands, numbers }: {
+export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecting, selShot, base, isNew, onShot, onUnpick, onTryWhole, onUnpickWhole, head, onBring, onTakeOut, onSceneOut, onMenu, onSeek, onSeekEdge, foreign, block, markOf, views, viewSrc, onDragTake, other, alias, stands, numbers }: {
   scene: SceneRef | { id: string; title?: string; takes?: SceneRef['takes'] }; takes: TakeShots[]; by: BySrc; names: Map<string, string>; tl: Timeline;
   /** Where the video is: the shot, and how far through it (0 to 1). The line crosses a long shot slowly, a short one fast. */
   /** The film's playhead over the takes: the column and how far across it; `other`, over "Other shots" (a pick-up's
@@ -243,6 +243,9 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
    *  film uses. Their columns are their own layout's shots; nothing of theirs is "out", a click selects a shot to try in
    *  a place of the film's layout. */
   foreign?: { from: number; into: number };
+  /** Drawn as one block of the "All layouts" view, not foreign: its layout's number, and whether the film uses
+   *  it; the head line names it. */
+  block?: { n: number; inFilm: boolean };
   /** A shot of another layout's take: the place it goes in the film's layout, whether that is a safe swap, and the
    *  warnings of the swap (never a reason to refuse it). */
   markOf?: (t: TakeShots, n: number, tag?: string) => { to: number; safe: boolean; warnings: string[] } | undefined;
@@ -266,7 +269,10 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   const used = useMemo(() => withAliases(inFilm(tl, by), alias), [tl, by, alias]);
   const isOther = (t: TakeShots, s: Shot) => !!other?.has(otherKey(t.src, s.i));
   const sceneIn = useMemo(() => shotClips(tl, by, scene.id).length > 0, [tl, by, scene.id]);
-  const rows = useMemo(() => rowsOf(takes.filter((t) => t.scene === scene.id), used, names), [takes, scene.id, used, names]);
+  // a pick-up over two scenes is a row of each, drawn with that scene's shots only (takeInScene)
+  const rows = useMemo(() => rowsOf(takes.map((t) => takeInScene(t, scene.id)).filter((t): t is TakeShots => !!t), used, names), [takes, scene.id, used, names]);
+  const here = (t: TakeShots) => (s: Shot) => shotScene(t, s) === scene.id;
+  const hereOf = (t: TakeShots) => shotsOf(t).filter(here(t));
   const all = useMemo(() => rows.map((r) => r.t).filter((t) => t.state !== 'making'), [rows]);
   // the scene's own takes cut differently from the film's take: one strip each in their own order, out of the
   // columns, which stay the film's take's shots. Not for another layout's takes: they have their own columns
@@ -274,10 +280,12 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   const mine = useMemo(() => all.filter((t) => !strips.has(t.src)), [all, strips]);
   // a column a shot of the scene: a pick-up that redoes shot 5 sits in column 5, the cells before it empty;
   // its shots "7a" and "7b" both sit in column 7, side by side, the column as wide as they need
-  const lists = useMemo(() => mine.map((t) => shotsOf(t).filter((s) => !other?.has(otherKey(t.src, s.i)))), [mine, other]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- hereOf reads only the take and scene.id
+  const lists = useMemo(() => mine.map((t) => hereOf(t).filter((s) => !other?.has(otherKey(t.src, s.i)))), [mine, other, scene.id]);
   const cols = columnsOf(lists);
   // the "Other shots" column at the end: as wide as the most such shots of one take, up to three cells' room
-  const others = useMemo(() => Math.min(3, Math.max(0, ...mine.map((t) => shotsOf(t).filter((s) => other?.has(otherKey(t.src, s.i))).length))), [mine, other]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- hereOf reads only the take and scene.id
+  const others = useMemo(() => Math.min(3, Math.max(0, ...mine.map((t) => hereOf(t).filter((s) => other?.has(otherKey(t.src, s.i))).length))), [mine, other, scene.id]);
   const weights = useMemo(() => { const w = columnWeights(lists, cols); return others ? [...w, others] : w; }, [lists, cols, others]);
   const allCols = cols + (others ? 1 : 0);
   // a column none of whose takes is in the film: that shot is out, the film goes from the shot before to the one after
@@ -418,7 +426,9 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
         {foreign ? (
           <span key="foreign" data-takes-foreign={foreign.from} className="line-in min-w-0"><span className="font-medium text-ink">Layout {foreign.from}’s takes</span> · click a shot to try it in Layout {foreign.into}.</span>
         ) : sceneIn || !anyShot ? (
-          <span key="in" className="min-w-0"><span className="font-medium text-ink">{scene.id}{scene.title ? ` · ${scene.title}` : ''}</span> · every take, already cut into its shots. Click any shot to watch it.</span>
+          block ? (
+            <span key="block" data-takes-block={block.n} className="line-in min-w-0"><span className="font-medium text-ink">Layout {block.n}’s takes</span>{block.inFilm ? ' · in the film' : ''} · click any shot to watch it.</span>
+          ) : <span key="in" className="min-w-0"><span className="font-medium text-ink">{scene.id}{scene.title ? ` · ${scene.title}` : ''}</span> · every take, already cut into its shots. Click any shot to watch it.</span>
         ) : (
           <span key="out" data-scene-out className="line-in min-w-0"><span className="font-medium text-ink">{scene.id}{scene.title ? ` · ${scene.title}` : ''}</span> · not in the film now. Click any shot to bring it back in its place.</span>
         )}
@@ -469,7 +479,10 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
           )}
         </div>
         {rows.map(({ t, source, n: vn, depth }) => {
-          const shots = shotsOf(t);
+          const shots = hereOf(t);
+          // its shots that stand in another scene: a quiet note under the row says where
+          const away = shotsOf(t).filter((s) => !here(t)(s));
+          const awayBy = [...new Set(away.map((s) => shotScene(t, s)))].map((sc) => ({ sc, k: away.filter((s) => shotScene(t, s) === sc).length }));
           const place = placeOf(t);
           const moved = placed.moved.has(t.src);
           const v = t.variation;
@@ -694,6 +707,15 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                 );
               })}
             </div>
+            {/* a pick-up over two scenes: where the rest of it is */}
+            {awayBy.length > 0 && (
+              <div className="line-in grid gap-1" style={grid} data-away={t.src}>
+                <span />
+                <p className="col-span-full col-start-2 m-0 -mt-0.5 px-1 text-[11.5px] leading-[15px] text-ink-3">
+                  {awayBy.map(({ sc, k }) => `${k} more ${k === 1 ? 'shot' : 'shots'} in ${sc}`).join(' · ')}
+                </p>
+              </div>
+            )}
             {/* the user's words the variation was made from */}
             {v?.note && (
               <div className="grid gap-1" style={grid} data-variation-note={t.src}>

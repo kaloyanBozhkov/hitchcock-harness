@@ -8,7 +8,8 @@ import {
   type ReleaseWait, type StoryWait, type TaskAim,
 } from './derive';
 import { fmtDate } from './format';
-import { asksLeft } from './remove';
+import { asksLeft, asksSettled } from './remove';
+import { fullBusyWords } from '@/components/takes/fullJob';
 import { editWork, type EditWork } from './editWork';
 
 /** locked = a check; done = white dot; running = pulsing dot; pick = ring (waits for the user); waiting = dashed border. */
@@ -36,6 +37,8 @@ export interface Flow {
   gate: GateItem[];
   /** The review cards that ask and have no answer yet (a round of readings, a yes, a go): they wait at the gate too. */
   asks: FeedCard[];
+  /** Alma's cards that still ask but that the user's own edit probably settled: listed after, not counted. */
+  settled: FeedCard[];
   /** Cards that ask and are being worked on instead of answered: shown as in progress, options locked. */
   working: FeedCard[];
   /** Everything waiting for the user to choose now: the story or the script waiting on them, the open asks, and the
@@ -101,6 +104,16 @@ export function releaseWords(f: FilmState['film']): string {
   if (f.status === 'delivered') return f.delivered?.length ? `delivered ${fmtDate(f.delivered[0].date)}` : 'delivered';
   const c = f.copies?.[f.copies.length - 1];
   return c ? `nothing released yet · a copy in final cuts since ${fmtDate(c.date)}` : 'nothing released yet';
+}
+
+/** A step's words with the film's count of what waits: the step's own count ("3 wait for you", the cards at
+ *  that step, node() below) is dropped, so a line never says two numbers for what waits ("3 wait for you · … · 7 picks
+ *  waiting" read as a contradiction: 3 cards at Scenes, 7 in all); the film's count
+ *  (waitingWords, the one rule) is said once, unless the step's words say it already ("v3 draft · waits for your lock"). */
+export function withFilmWaits(status: string, filmWaits: string): string[] {
+  if (!filmWaits) return [status];
+  const bare = status.replace(/^(?:waits for you|\d+ wait for you)(?: · |$)/, '');
+  return bare.includes(filmWaits) ? [bare] : [bare, filmWaits].filter(Boolean);
 }
 
 export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
@@ -262,6 +275,8 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
   const withTake = scenes.filter((sc) => sc.takes.some((t) => t.kind === 'take' && t.path)).length;
   const passed = scenes.filter((sc) => sc.promptVersions[sc.promptVersions.length - 1]?.checkPassed).length;
   const prompted = scenes.filter((sc) => sc.promptVersions.length).length;
+  // full-size jobs of takes still being made: said in words while they run, nothing once landed
+  const fullBusy = fullBusyWords(scenes);
   const go = goScenes(s, tasks);
   const sceneAims = liveAims(tasks, 'scenes');
   const sceneParts: Part[] = scenes.map((sc) => {
@@ -281,7 +296,7 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
     status: !scenes.length ? 'no scenes yet'
       : delivered ? `${plural(scenes.length, 'scene')} · ${plural(landed.length, 'take')}${pickups ? ` · ${plural(pickups, 'pick-up')}` : ''}`
       : go.length && !pending.length ? `go ready · ${plural(go.length, 'prompt')}`
-      : landed.length || pending.length || stoppedTakes.length ? [pending.length ? `${pending.join(' ')} running` : '', stoppedTakes.join(', '), `${withTake} of ${scenes.length} scenes taken`].filter(Boolean).join(' · ')
+      : landed.length || pending.length || stoppedTakes.length ? [pending.length ? `${pending.join(' ')} running` : '', fullBusy, stoppedTakes.join(', '), `${withTake} of ${scenes.length} scenes taken`].filter(Boolean).join(' · ')
       : prompted ? `${passed} of ${scenes.length} prompts${go.length ? ' · waiting for go' : ''}`
       : range(scenes.map((sc) => sc.id)),
     short: !scenes.length ? 'none yet' : delivered ? plural(scenes.length, 'scene')
@@ -353,11 +368,13 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
   const posting = releasingWords(s.film, s.post?.release);
   // released only when the record shows it went out (the registry's `released`); a copy in final cuts is said as one (ASKS 37)
   const copies = s.film.copies ?? [];
+  // a release file started before its final: the texts are under way, the final still to name
+  const early = !delivered && !posting && !!post?.release && !post.release.final;
   const release = node('release', '12', 'Release', {
     // started once the release file exists (Film Flow v3.4), or the social kit of the films before it
     state: finished ? 'done' : posting || post?.kit || post?.release ? 'running' : 'waiting',
-    status: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : releaseWords(s.film)),
-    short: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : post?.kit ? 'kit' : !delivered && post?.release?.final ? 'final named' : !delivered && post?.release ? 'in work' : copies.length ? 'not yet' : ''),
+    status: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : early ? `${post!.release!.platforms ? 'Texts in progress' : 'Texts started'} · no final yet` : releaseWords(s.film)),
+    short: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : post?.kit ? 'kit' : !delivered && post?.release?.final ? 'final named' : early ? 'texts, no final' : !delivered && post?.release ? 'in work' : copies.length ? 'not yet' : ''),
     aims: liveAims(tasks, 'release'), kicker: 'Stage 12 · last', href: 'release',
     parts: [...(post?.kit ? [{ id: '', name: 'Social kit', state: 'done' as const, line: post.kit, aims: [] }] : []),
       ...out.map((d) => ({ id: '', name: `Delivered ${fmtDate(d.date)}`, state: 'done' as const, line: `final cuts/${d.folder.split('/').pop()}`, aims: [] })),
@@ -369,6 +386,7 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
     nodes: { story, loc, views, shots, previz, faces, clothing, sheet, voices, gate: gateNode, elements, scenes: scenesNode, edit, finish, sound: soundNode, release },
     gate,
     asks,
+    settled: asksSettled(s),
     working: s.feed?.working ?? [],
     waiting,
     waitWords: waiting ? waitingWords(keys) : '',

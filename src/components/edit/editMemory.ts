@@ -41,15 +41,43 @@ export function ownSounds(tl: Timeline, pics: TimelineClip[]): { track: Timeline
   return out;
 }
 
+/** The sound clips that go with a whole place's picture clips when they are all replaced (a whole take laid
+ *  over a scene of mixed takes once left two of its sounds behind, a split edit on A1 and a line carried onto Dialogue 2). `ownSounds`, any clip linked to one of them by `link` (same file), and a sound of one
+ *  of their files, in step with one of them, lying wholly inside the place (`from`–`to`, frames): a line carried over
+ *  another of the scene's shots (Dialogue 2's line carried over a listener's shot). Cleaned dialogue tracks
+ *  are left out (their clips follow their originals, cleaned.ts). A sound that is none of these (music, effects, a
+ *  sound of another file, one running out of the place that no picture of it holds) is not theirs: it stays. */
+export function placeSounds(tl: Timeline, pics0: TimelineClip[], from: number, to: number): { track: TimelineTrack; clip: TimelineClip; pic: TimelineClip }[] {
+  const fps = tl.fps;
+  const pics = pics0.filter((c) => !c.plan && fileOf(c));
+  const out = ownSounds(tl, pics);
+  const has = new Set(out.map((s) => s.clip));
+  for (const t of tl.tracks) {
+    if (t.kind !== 'audio' || t.cleanedFrom) continue;
+    for (const c of t.clips) {
+      if (has.has(c) || c.plan || !fileOf(c)) continue;
+      const linked = c.link ? pics.find((x) => x.link === c.link && fileOf(x) === fileOf(c)) : undefined;
+      const inStep = !linked && startF(c, fps) >= from && endF(c, fps) <= to
+        ? pics.find((x) => fileOf(x) === fileOf(c) && speedOf(x) === speedOf(c) && Math.abs(zero(x) - zero(c)) * fps <= 1) : undefined;
+      const p = linked ?? inStep;
+      if (p) { out.push({ track: t, clip: c, pic: p }); has.add(c); }
+    }
+  }
+  return out;
+}
+
 /** The edit of `pics` (a place's picture clips, of one take, or the whole scene's) to keep: undefined when they are
- *  boards or planned shots (nothing of the user's to keep). `take`: the take as read now (its cuts and length). */
+ *  boards or planned shots (nothing of the user's to keep). `take`: the take as read now (its cuts and length). A whole
+ *  scene's (`whole`) keeps every sound that goes with it (placeSounds), so a mix of takes, its split edits and its lines
+ *  carried onto another track come back as they were. */
 export function keptOf(tl: Timeline, pics0: TimelineClip[], o: { src: string; scene: string; take: string; seconds?: number; cuts?: number[]; whole?: boolean }): KeptEdit | undefined {
   const fps = tl.fps;
   const pics = pics0.filter((c) => !c.plan && c.src).sort((a, b) => startF(a, fps) - startF(b, fps));
   if (!pics.length) return undefined;
   const at0 = startF(pics[0], fps);
   const frames = Math.max(...pics.map((c) => endF(c, fps))) - at0;
-  const sounds = ownSounds(tl, pics).map((s) => ({ rel: startF(s.clip, fps) - at0, track: s.track.id, trackName: s.track.name, clip: strip(s.clip) }));
+  const own = o.whole ? placeSounds(tl, pics, at0, at0 + frames) : ownSounds(tl, pics);
+  const sounds = own.map((s) => ({ rel: startF(s.clip, fps) - at0, track: s.track.id, trackName: s.track.name, clip: strip(s.clip) }));
   return {
     id: `k${Date.now().toString(36)}${(seq++).toString(36)}`, src: o.src, scene: o.scene, take: o.take,
     ...(o.seconds !== undefined ? { seconds: o.seconds } : {}), ...(o.cuts ? { cuts: o.cuts } : {}),
@@ -83,15 +111,19 @@ export interface Recall { entry: KeptEdit; pics: KeptEdit['pics']; sounds: KeptE
  *  `whole` the whole take. `stale`: there is one, but the take changed since (its length or its cuts), so it is laid
  *  whole; why, in words. Undefined when nothing of it is kept. */
 export function recall(entries: KeptEdit[], take: { src: string; seconds?: number; cuts?: number[] }, fps: number, want: { i?: number; whole?: boolean }): Recall | { stale: string } | undefined {
+  // a shot of the take: only the take's own clips of it (a whole scene's memory of a mix of takes holds the other take's
+  // pieces too, and the take's cuts say nothing about where they are)
+  const ofShot = (e: KeptEdit, p: KeptEdit['pics'][number]) => fileOf(p.clip) === e.src && shotIndex(e, p.clip) === want.i;
   for (const e of entries) {
     if (e.src !== take.src) continue;
-    if (want.whole ? !e.whole : !e.pics.some((p) => shotIndex(e, p.clip) === want.i)) continue;
+    if (want.whole ? !e.whole : !e.pics.some((p) => ofShot(e, p))) continue;
     const f = (s: number) => toF(s, fps);
     if (e.seconds !== undefined && take.seconds !== undefined && Math.abs(f(e.seconds) - f(take.seconds)) > 1) return { stale: `the take's file is another length now (${take.seconds.toFixed(2)} s, it was ${e.seconds.toFixed(2)} s)` };
     if (e.cuts && take.cuts && (e.cuts.length !== take.cuts.length || e.cuts.some((c, k) => Math.abs(f(c) - f(take.cuts![k])) > 1))) return { stale: 'the take is cut into its shots differently now' };
-    const pics = want.whole ? e.pics : e.pics.filter((p) => shotIndex(e, p.clip) === want.i);
+    const pics = want.whole ? e.pics : e.pics.filter((p) => ofShot(e, p));
     const ids = new Set(pics.map((p) => p.clip));
-    const sounds = e.sounds.filter((s) => {
+    // the whole scene: every sound kept with it (a line carried over another shot of the scene too); a shot: its own
+    const sounds = want.whole ? e.sounds : e.sounds.filter((s) => {
       const mid = (s.clip.in + s.clip.out) / 2;
       return [...ids].some((p) => fileOf(p) === fileOf(s.clip) && mid >= p.in - 1e-6 && mid <= p.out + 1e-6 && speedOf(p) === speedOf(s.clip));
     });

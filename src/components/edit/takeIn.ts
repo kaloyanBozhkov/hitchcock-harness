@@ -27,6 +27,8 @@ import {
   type BySrc, type Pick, type Shot, type TakeShots,
 } from './shots';
 import { layCheck, layWords } from './layCheck';
+import { linesGone } from './linesGone';
+import type { WordsOf } from '@/server/edit/cut-check';
 
 export interface TakeInAsk {
   /** The scene the take goes in ("S5"); it must be the take's own scene. */
@@ -57,6 +59,9 @@ export interface TakeInAsk {
   /** A scene's own take in the scene's place whole, in its own order, every clip of the scene going (shots.ts putTake),
    *  whatever its numbers; taken by itself when the take's numbers are not sure against the film's. */
   wholeTake?: boolean;
+  /** The takes' word times (stt.json, cut-check-files.ts): with them the spoken lines the change takes out of the film
+   *  that the take put in does not speak are said (linesGone.ts), in `lines` and at the end of the note. */
+  wordsOf?: WordsOf;
 }
 
 /** A picture clip the change takes out or puts in. */
@@ -79,6 +84,9 @@ export interface TakeInDone {
   split: boolean;
   /** The placement check on the cut after the change (layCheck.ts), as sentences: each to fix or report. */
   check: string[];
+  /** The spoken lines the change takes out of the film ("3 lines leave the film: “…”, …"), when the word times say
+   *  so (ask.wordsOf); absent when none leave or the word times are missing. */
+  lines?: string;
 }
 
 const r6 = (s: number) => Math.round(s * 1e6) / 1e6;
@@ -328,8 +336,9 @@ export function takeIn(raw: Timeline, by0: BySrc, names: Map<string, string>, or
       gone.length && ids.length ? `${gone.length} old ${gone.length === 1 ? 'clip' : 'clips'} of the scene taken out` : '',
       delta ? `${Math.abs(delta)} f ${delta > 0 ? 'longer' : 'shorter'}` : '',
     ].filter(Boolean);
-    const note = `${parts.join(', ')}, at ${smpte(firstAt / fps, fps)} (take tool)${split ? ' · clips cut at their shots' : ''}`;
+    const spoken = ask.wordsOf ? linesGone(tl, cur, ask.wordsOf) : undefined;
+    const note = `${parts.join(', ')}, at ${smpte(firstAt / fps, fps)} (take tool)${split ? ' · clips cut at their shots' : ''}${spoken ? ` · ${spoken.words}` : ''}`;
     const check = layWords(layCheck(tl, cur, by));
-    return { tl: cur, note, out, in: put, delta, take: t, shots, said, split, check };
+    return { tl: cur, note, out, in: put, delta, take: t, shots, said, split, check, ...(spoken ? { lines: spoken.words } : {}) };
   }
 }

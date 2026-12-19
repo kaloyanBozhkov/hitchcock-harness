@@ -10,6 +10,9 @@
 // each film (`moved`, the sidebar's order), and when a film's group changed (`event: groups`: In progress or Delivered,
 // after a tick of "Publish on every platform" or a platform posted, here, in another tab or by Alma), so none of them
 // needs a poll.
+// And the header bell's numbers (`event: bell`, what needs the user, the other unread events; the list is the
+// server's, src/server/bell.ts): a turn of Alma's that ends while the user looks at that film is said to the server
+// (POST /api/notify/bell {seen}), so it does not go in the bell's list.
 //
 // TODO(web-push): a notification on a locked iPhone needs real Web Push (a VAPID key, a push subscription
 // stored on the server, a push handler in public/sw.js), and that needs a stable https origin: the quick
@@ -21,6 +24,9 @@ import type { FilmRef, HarnessNotice } from '@/server/types';
 
 export interface Unread { count: number; last?: string; at?: string }
 /** A film's sidebar group as the server last told it (src/server/films/groups.ts). */
+/** `needs`: cards waiting and stops not opened (the amber count); `news`: the other events not read (a plain dot). */
+export interface BellNumbers { needs: number; news: number; waits: number; stopped: number; tick: number }
+const NO_BELL: BellNumbers = { needs: 0, news: 0, waits: 0, stopped: 0, tick: 0 };
 export interface FilmGroup { status: FilmRef['status']; releasing: NonNullable<FilmRef['releasing']> | null }
 type Permission = NotificationPermission | 'unsupported';
 
@@ -36,6 +42,9 @@ interface NotifyValue {
   moved: Readonly<Record<string, string>>;
   /** The films whose group changed since the films list was read, as the server told it (`event: groups`). */
   groups: Readonly<Record<string, FilmGroup>>;
+  /** The header bell: what needs the user and the other unread events, as the server last said; `tick` grows with each change
+   *  of its list (an open panel reads the list again). */
+  bell: BellNumbers;
   total: number;
   /** Notifications switched on in this browser (and allowed by it). */
   enabled: boolean;
@@ -49,7 +58,7 @@ interface NotifyValue {
 const NONE: ReadonlySet<string> = new Set();
 const NO_COUNTS: Readonly<Record<string, number>> = {};
 const NO_GROUPS: Readonly<Record<string, FilmGroup>> = {};
-const Ctx = createContext<NotifyValue>({ unread: {}, running: NONE, waiting: NO_COUNTS, moved: {}, groups: NO_GROUPS, total: 0, enabled: false, permission: 'unsupported', enable: async () => {}, disable: () => {}, clear: () => {} });
+const Ctx = createContext<NotifyValue>({ unread: {}, running: NONE, waiting: NO_COUNTS, moved: {}, groups: NO_GROUPS, bell: NO_BELL, total: 0, enabled: false, permission: 'unsupported', enable: async () => {}, disable: () => {}, clear: () => {} });
 
 const UNREAD_KEY = 'hh:unread';
 const SEQ_KEY = 'hh:notify:seq';
@@ -92,6 +101,7 @@ export function NotifyProvider({ children }: { children: React.ReactNode }) {
   const [waiting, setWaiting] = useState<Readonly<Record<string, number>>>(NO_COUNTS);
   const [moved, setMoved] = useState<Record<string, string>>({});
   const [groups, setGroups] = useState<Readonly<Record<string, FilmGroup>>>(NO_GROUPS);
+  const [bell, setBell] = useState<BellNumbers>(NO_BELL);
   const [on, setOn] = useState(false);
   const [permission, setPermission] = useState<Permission>('unsupported');
   const [looking, setLooking] = useState(true);
@@ -183,6 +193,8 @@ export function NotifyProvider({ children }: { children: React.ReactNode }) {
         // same); her reply alone does not
         if (n.kind === 'pick') setMoved((m) => (m[n.film] && m[n.film] >= n.at ? m : { ...m, [n.film]: n.at }));
         const watching = lookingRef.current && currentRef.current === n.film;
+        // the bell lists a turn only when nobody watched it end (server/bell.ts holds it a moment for this word)
+        if (watching && n.kind === 'turn') void fetch('/api/notify/bell', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seen: n.id }) }).catch(() => undefined);
         if (watching) return;
         setUnread((u) => {
           const next = { ...u, [n.film]: { count: (u[n.film]?.count ?? 0) + 1, last: n.text, at: n.at } };
@@ -210,6 +222,14 @@ export function NotifyProvider({ children }: { children: React.ReactNode }) {
           const a = Object.keys(cur), b = Object.keys(next);
           return a.length === b.length && b.every((f) => cur[f] === next[f]) ? cur : b.length ? next : NO_COUNTS;
         });
+      });
+      // the bell's numbers; each one is a change of its list
+      es.addEventListener('bell', (m) => {
+        let raw: unknown;
+        try { raw = JSON.parse((m as MessageEvent<string>).data); } catch { return; }
+        const r = raw as Partial<BellNumbers> | null;
+        if (!r || typeof r.needs !== 'number' || typeof r.news !== 'number') return;
+        setBell((cur) => ({ needs: r.needs!, news: r.news!, waits: typeof r.waits === 'number' ? r.waits : 0, stopped: typeof r.stopped === 'number' ? r.stopped : 0, tick: cur.tick + 1 }));
       });
       // a film moved between In progress and Delivered: laid over the films list (data/films.tsx), no list read again
       es.addEventListener('groups', (m) => {
@@ -274,8 +294,8 @@ export function NotifyProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const disable = useCallback(() => { setOn(false); write(ON_KEY, false); }, []);
 
-  const value = useMemo<NotifyValue>(() => ({ unread, running, waiting, moved, groups, total, enabled: on && permission === 'granted', permission, enable, disable, clear }),
-    [unread, running, waiting, moved, groups, total, on, permission, enable, disable, clear]);
+  const value = useMemo<NotifyValue>(() => ({ unread, running, waiting, moved, groups, bell, total, enabled: on && permission === 'granted', permission, enable, disable, clear }),
+    [unread, running, waiting, moved, groups, bell, total, on, permission, enable, disable, clear]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

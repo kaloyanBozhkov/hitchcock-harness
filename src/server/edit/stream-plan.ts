@@ -19,7 +19,8 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { pictureLooks, videoLayout, type Placed } from '@/components/edit/fullsize';
-import { parseSrt, type Cue } from '@/components/edit/subs';
+import { lineCue, parseSrt, type Cue } from '@/components/edit/subs';
+import { wordsFromSteps } from '@/components/edit/wordSubs';
 import type { FilmTarget } from '../actions/film';
 import type { Timeline, TimelineClip, TimelineTrack } from '../types';
 import { outputSize } from './render';
@@ -73,7 +74,7 @@ export async function cutCues(film: FilmTarget, t: Timeline): Promise<Cue[]> {
   for (const tr of t.tracks.filter((x) => x.kind === 'captions' && !x.muted)) {
     for (const c of tr.clips.filter((x) => !x.muted)) {
       if (c.src === undefined) {
-        if (typeof c.text === 'string' && c.text.trim()) cues.push({ a: c.at, b: c.at + clipLength(c), lines: c.text.split('\n') });
+        if (typeof c.text === 'string' && c.text.trim()) cues.push(lineCue(c, tr, t.fps));
         continue;
       }
       const file = resolveSrc(film, c.src);
@@ -103,6 +104,9 @@ function clipsFor(L: ReturnType<typeof videoLayout>[number], A: number, B: numbe
   return new Set([...keep].filter((i) => i >= 0 && i < L.clips.length));
 }
 
+/** A cue that fades in: the whole line's ramp, or a step's. */
+const faded = (q: Cue): boolean => !!q.fade || !!q.steps?.some((x) => x.fade);
+
 /** The window of the cut that draws the frames [A, B). */
 export function windowOf(t: Timeline, cues: Cue[], A: number, B: number): { w: WindowPlan; placed: Placed[]; cues: Cue[] } {
   const fps = t.fps;
@@ -124,10 +128,22 @@ export function windowOf(t: Timeline, cues: Cue[], A: number, B: number): { w: W
   const byTrack = new Map(layout.map((L, ti) => [L.track.id, chosen[ti]]));
   const tracks: TimelineTrack[] = t.tracks.filter((tr) => tr.kind === 'video').map((tr) => ({ ...tr, clips: tr.muted ? [] : (byTrack.get(tr.id) ?? []).map((e) => shift(e.c)) }));
   // the subtitle cues as lines on one captions track (a cue that started before the window starts with it)
-  if (inCues.length) {
-    tracks.push({ id: 'C1', kind: 'captions', name: 'Subtitles', clips: inCues.map((q, k) => {
+  const hard = inCues.filter((q) => !faded(q)), soft = inCues.filter(faded);
+  if (hard.length) {
+    // a line word by word keeps its steps: its words' times from where it starts in the window
+    tracks.push({ id: 'C1', kind: 'captions', name: 'Subtitles', ...(hard.some((q) => q.steps) ? { reveal: 'words' as const } : {}), clips: hard.map((q, k) => {
       const a = Math.max(q.a, O / fps);
-      return { id: `q${k}`, at: r6(a - O / fps), in: 0, out: r6(q.b - a), text: q.lines.join('\n') };
+      const text = q.lines.join('\n');
+      return { id: `q${k}`, at: r6(a - O / fps), in: 0, out: r6(q.b - a), text, ...(q.steps ? { words: wordsFromSteps(text, q.steps, a) } : {}) };
+    }) });
+  }
+  if (soft.length) {
+    // lines that fade in on a track of their own that fades, each kept from its own first frame, even one
+    // that started before the window (its start falls before the window's first frame and is cut off there), so a
+    // fade already done, or half done, at the window's start is drawn as it is in the whole film, never started again
+    tracks.push({ id: 'C2', kind: 'captions', name: 'Subtitles', fade: true, ...(soft.some((q) => q.steps) ? { reveal: 'words' as const } : {}), clips: soft.map((q, k) => {
+      const text = q.lines.join('\n');
+      return { id: `f${k}`, at: r6(q.a - O / fps), in: 0, out: r6(q.b - q.a), text, ...(q.steps ? { words: wordsFromSteps(text, q.steps, q.a) } : {}) };
     }) });
   }
   // the window lasts at least to the piece's end (a muted track only gives it its length; nothing of it is drawn)
@@ -164,7 +180,7 @@ export async function planStream(film: FilmTarget, t: Timeline): Promise<StreamP
     const key = sha({
       f: STREAM_FORMAT, fps, w, h, n: B - A,
       looks: looks.slice(A, B),
-      cues: qs.map((q) => [r6(q.a - A / fps), r6(q.b - A / fps), q.lines]),
+      cues: qs.map((q) => [r6(q.a - A / fps), r6(q.b - A / fps), q.lines, ...(q.steps ? [q.steps.map((x) => [r6(x.a - A / fps), x.n, ...(x.fade ? [x.fade] : [])])] : []), ...(q.fade ? [q.fade] : [])]),
       files: files.map((s) => [s, ids[s]]),
       // where in a source frame each clip's in point falls (the render trims on it): sub-frame, not position
       ins: placed.map((e) => [e.c.src, r6(((e.c.in * fps) % 1 + 1) % 1), e.c.speed ?? 1]),

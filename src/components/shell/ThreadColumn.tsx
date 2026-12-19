@@ -256,7 +256,7 @@ export function ThreadColumn({ film, onCollapse, head, who }: { film: string; on
   const queued = tasks.filter((t) => t.state === 'queued');
   const tray = [...running, ...queued];
   // the takes sent and not back yet, from the film state; the minutes since tick on a local clock
-  const hasFlight = (state?.scenes ?? []).some((sc) => sc.takes.some((t) => t.flight));
+  const hasFlight = (state?.scenes ?? []).some((sc) => sc.takes.some((t) => t.flight || t.fullFlights?.length));
   const now = useMinuteClock(hasFlight);
   const flights = useMemo(() => flightRows(state ?? undefined, now), [state, now]);
   const rendering = flights.filter((f) => !f.stale).length;

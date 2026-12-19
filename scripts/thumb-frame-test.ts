@@ -83,7 +83,7 @@ ok(!hasCover(shorts, plat(shorts, 'x')) && !hasCover(shorts, plat(shorts, 'reddi
 ok(takesCover('youtube-shorts') && takesCover('tiktok') && takesCover('instagram-reels') && !takesCover('x'), 'the kinds that take a cover frame');
 const noFinal = shortsRelease(); delete noFinal.final;
 ok(!hasCover(noFinal, plat(noFinal, 'tiktok')), 'no final to scrub: no row');
-refused(run(noFinal, { op: 'pickFrame', platform: 'tiktok', at: 3 }, SHORTS_NOW), /no final to pick a cover frame from/, 'no final: refused in words');
+refused(run(noFinal, { op: 'pickFrame', platform: 'tiktok', at: 3 }, SHORTS_NOW), /No final yet: the cover frame is picked from the final/, 'no final: refused in words');
 const nt = run(shorts, { op: 'pickFrame', platform: 'tiktok', at: 41.5 }, SHORTS_NOW);
 const n1 = yes(nt, 'pickFrame on TikTok with no thumbnail yet');
 eq(plat(n1, 'tiktok').thumbnail, { options: [{ id: 'mine', at: 41.5, does: 'your own frame', by: 'user' }], pick: 'mine' }, 'written whole: the user\'s frame its only option, and the pick');

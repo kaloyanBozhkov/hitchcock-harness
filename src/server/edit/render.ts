@@ -29,13 +29,13 @@ import type { CutRenders, RenderKind, RenderLoudness, RenderOptions, RenderOutpu
 import { countFrames, FFMPEG, FFPROBE, probe } from './probe';
 import { applyLeaveOut, dialogueTracks, ffmpegText, fileWord, kindProblems, loudnessFilter, mbWords, measureEbur128, measureLoudnorm, optionsTag, SMALL_CRF, SMALL_PRESET, smallVerdict, withoutSmall } from './render-options';
 import { clipLength, CutError, cutFilm, frameOf, isVersion, logWrite, readVersion, recordRender, RENDERS_DIR, resolveSrc, smpte, timelineHash, timelineLength, validateTimeline } from './timeline';
-import { parseSrt, type Cue } from '@/components/edit/subs';
-import { baseFor, dissolveJoins, madeWords, picturePieces, pictureMade, videoLayout, type FullBase, type FullInfo, type Join, type Piece, type Placed } from '@/components/edit/fullsize';
+import { lineCue, parseSrt, type Cue } from '@/components/edit/subs';
+import { baseFor, dissolveJoins, madeWords, picturePieces, pictureMade, SETTLE_MS, videoLayout, type FullBase, type FullInfo, type Join, type Piece, type Placed } from '@/components/edit/fullsize';
 import { shotTimeline, withMadeFrom } from '@/components/edit/shots';
 import { fadeFilters } from '@/components/edit/fades';
 import type { PictureMade } from '../types';
-import { readFullSize } from './fullsize';
-import { isMasterSet, MASTER_SOUND, masterAge, masterCleanRel, masterLogRel, masterNo, masterRel, newestMaster, type MasterAge } from '@/components/edit/masters';
+import { readFullSize, settlingMs } from './fullsize';
+import { isMasterSet, MASTER_SOUND, masterAge, masterCleanRel, masterLogRel, masterNo, masterRel, newestMaster, ownFiles, type MasterAge } from '@/components/edit/masters';
 import { storedShots } from './shots';
 import { adopt, checkCancelled, jobScope, RenderCancelled, stopJob, type JobProcs } from './render-job';
 
@@ -113,6 +113,9 @@ async function sourceFor(film: FilmTarget, c: TimelineClip, kind: RenderKind): P
  *  made from in counts, and which frames the base gives (`covered`). */
 interface MasterPlan { info: FullInfo; base?: { b: FullBase; tl: Timeline }; pieces: Piece[]; made: PictureMade; covered: Uint8Array }
 async function masterPlan(film: FilmTarget, t: Timeline, frames: number): Promise<MasterPlan> {
+  // the moment the sources are read, less the rest a full-size file needs to be taken (SETTLE_MS): a file written
+  // after it is not in this master (masters.ts masterAge judges the master against it, PictureMade.sourcesAt)
+  const sourcesAt = new Date(Date.now() - SETTLE_MS).toISOString();
   const info = await readFullSize(film, [t]);
   const b = baseFor(info, t.version);
   const btl = b ? await readVersion(film, b.version).catch(() => undefined) : undefined;
@@ -120,7 +123,8 @@ async function masterPlan(film: FilmTarget, t: Timeline, frames: number): Promis
   const pieces = picturePieces(t, info, base);
   // counted by shot, the way the page counts them (a clip split at its take's shot cuts)
   const by = withMadeFrom(await storedShots(film).catch(() => new Map()), t);
-  const made = pictureMade(picturePieces(shotTimeline(t, by), info, base), b);
+  const files = ownFiles(pieces);
+  const made: PictureMade = { ...pictureMade(picturePieces(shotTimeline(t, by), info, base), b), sourcesAt, ...(Object.keys(files).length ? { files } : {}) };
   const covered = new Uint8Array(frames);
   for (const p of pieces) if (p.kind === 'base') covered.fill(1, Math.max(0, p.from), Math.min(frames, p.to));
   return { info, base, pieces, made, covered };
@@ -366,7 +370,8 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
     for (const c of tr.clips.filter((c) => !c.muted)) {
       // a subtitle line (14 Nov): its own words, drawn as a cue's are
       if (c.src === undefined) {
-        if (typeof c.text === 'string' && c.text.trim()) cues.push({ a: c.at, b: c.at + clipLength(c), lines: c.text.split('\n') });
+        // word by word when its track says so: one card per step, all from the line laid out once
+        if (typeof c.text === 'string' && c.text.trim()) cues.push(lineCue(c, tr, fps));
         continue;
       }
       const text = await fs.readFile(resolveSrc(film, c.src)!, 'utf8').catch(() => '');
@@ -379,7 +384,9 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
   }
   if (cues.length) {
     const job = path.join(scratch, 'captions.json');
-    await fs.writeFile(job, JSON.stringify({ width: w, height: h, duration: T, out_dir: path.join(scratch, 'captions'), font_roots: [film.repo, harnessConfig().filmRepo], cues }));
+    // lines that fade in carry their ramps; the cards are then drawn at those strengths, one a frame
+    const soft = cues.filter((q) => q.fade || q.steps?.some((x) => x.fade));
+    await fs.writeFile(job, JSON.stringify({ width: w, height: h, duration: T, out_dir: path.join(scratch, 'captions'), font_roots: [film.repo, harnessConfig().filmRepo], cues, ...(soft.length ? { fps } : {}) }));
     // the job's own child, like its ffmpeg: a Cancel or the server's TERM stops it too
     const list = await new Promise<string>((resolve, reject) => {
       adopt(execFile(pythonBin(), [CAPTION_SCRIPT, job], { timeout: 120000, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }) }, (err, stdout, stderr) =>
@@ -394,7 +401,8 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
     }
     filters.push(`[${i}:v]format=rgba,fps=${fps},setpts=PTS-STARTPTS[cap]`, `[${v}][cap]overlay=0:0:eof_action=pass:repeatlast=0[vcap]`);
     v = 'vcap';
-    summary.push(`captions: ${cues.length} cues as PNG cards, one overlay`);
+    const stepped = cues.filter((q) => q.steps);
+    summary.push(`captions: ${cues.length} cues as PNG cards, one overlay${stepped.length ? `; ${stepped.length} word by word (${stepped.reduce((n, q) => n + q.steps!.length, 0)} steps)` : ''}${soft.length ? `; ${soft.length} fading in` : ''}`);
   }
   filters.push(`[${v}]trim=end_frame=${frames},setpts=PTS-STARTPTS,format=yuv420p[vout]`);
 
@@ -583,6 +591,15 @@ export async function queueRender(slug: string, version: string, kind: RenderKin
     if (!((opts.again || retrying) && kind === 'master' && !tag)) return done;
     // made again when out of date, or when it was made before the sharing set (no copy without subtitles, the sound
     // as mixed): then the set is made beside it, and the one there stays as it is
+    // a full-size file written a moment ago (landed, or touched to say "use this") is not taken until it has rested
+    // (SETTLE_MS): wait that long first, so the ask is judged with it rather than without it
+    const settle = await readVersion(film, version).then((tl) => settlingMs(film, tl), () => 0);
+    if (settle > 0) {
+      await new Promise((r) => setTimeout(r, settle + 50));
+      // another ask may have queued it meanwhile
+      const queued = Q.jobs.get(key);
+      if (queued && (queued.state === 'queued' || queued.state === 'running')) return queued;
+    }
     if ((await masterStaleness(film, version)).state !== 'stale' && (await masterSetThere(film, version, done.path))) return done;
     n = (masterNo(done.path ?? '')?.n ?? 1) + 1;
   } else if (live?.state === 'failed' && !opts.force) return live;

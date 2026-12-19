@@ -5,6 +5,8 @@
 //   POST {op, …} → one operation (ops.ts) applied to the file read fresh, checked and written; 409 {error} with the
 //          plain reason when the rules refuse it. {op: "nameFinal", path} names a master on offer as the final and
 //          asks the render queue for its companions (nothing is spent), the 480p preview not among them.
+//          {op: "start"} starts the release file with no final, once the film has a cut: Alma's command too,
+//          `curl -s -X POST "$HARNESS_URL/api/films/<film>/release" -H 'content-type: application/json' -d '{"op":"start"}'`.
 // Outside production both take ?now= (the tests' clock). In sample-data mode the file lives in memory.
 import path from 'node:path';
 import { connection } from 'next/server';
@@ -22,6 +24,8 @@ import { errorResponse, NO_STORE, routeFilm } from '@/server/edit/http';
 import { clockOf } from '@/server/release/clock';
 import { mockOperate, mockReleases, operate, readReleaseFile } from '@/server/release/file';
 import { buildFinal, companionStatus, finalFacts, listMasters, optionsOf, queueCompanions } from '@/server/release/final';
+import { renderProxies } from '@/server/edit/render-files';
+import { RENDERS_DIR } from '@/server/edit/timeline';
 import { deriveAll } from '@/components/release/derive';
 import { cutNowView as cutView, finalNames, masterRows, type MasterOption } from '@/components/release/masters';
 import { parseOp, type ReleaseOp } from '@/components/release/ops';
@@ -33,6 +37,17 @@ import { mockMedia } from '@/fixtures/masters';
 import type { RenderKind, RenderOptions, Timeline } from '@/server/types';
 
 type Ctx = { params: Promise<{ film: string }> };
+/** The texts can start before the final once the film has a cut. */
+const NO_CUT = 'The film has no cut yet: the texts can start once there is one.';
+const vno = (v: string) => Number(v.replace(/^v/, '')) || 0;
+/** The still for the preview of a release with no final: the newest cut's 480p preview when there is one, else the
+ *  newest master on offer (the cheaper file to take a 480-wide frame from wins a tie). */
+function previewOf(proxies: { version: string }[], masters: MasterOption[] | undefined): string | undefined {
+  const px = [...proxies].sort((a, b) => vno(b.version) - vno(a.version))[0];
+  const m = masters?.[0];
+  if (px && (!m || vno(px.version) >= vno(m.version))) return `${RENDERS_DIR}/${px.version}-proxy.mp4`;
+  return m?.still;
+}
 const refused = (error: string, status = 409) => Response.json({ ok: false, error }, { status, headers: NO_STORE });
 
 // ---- sample-data mode
@@ -78,9 +93,10 @@ async function mockGet(slug: string, now: Date, wantMasters: boolean, light: boo
   if (light) return { film: slug, mock: true, file };
   const fm = file?.final ? mockMasters(slug).find((m) => m.path === file.final!.path) : undefined;
   const legacy = slug === 'sample-release-kit' && !file ? sampleKitRelease(slug) : undefined;
+  const masters = !legacy && (!file?.final || wantMasters) ? mockMasters(slug) : undefined;
   return {
     film: slug, mock: true, file, derived: file ? deriveAll(file, now) : undefined,
-    masters: !legacy && (!file?.final || wantMasters) ? mockMasters(slug) : undefined,
+    masters, ...(file && !file.final ? { preview: previewOf([], masters) } : {}),
     companions: file?.final ? sampleCompanions(file.final, now, mockLive(slug, file.final)) : undefined,
     finalFile: fm ? { bytes: fm.bytes, seconds: fm.seconds, width: 1080, height: 1920, ...(fm.fromBytes ? { fromBytes: fm.fromBytes } : {}), ...(await mockFps(slug, fm.path)) } : undefined,
     cut: cutView(st?.cut?.current, file?.final, ((mockCut(slug)?.timelines ?? []) as Timeline[]).find((t) => t.version === file?.final?.version)),
@@ -117,9 +133,10 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
       const k = top?.find((e) => e.dir && /^social kit$/i.test(e.name));
       if (k) { kit = { folder: path.join(d.folder, k.name), shown: `${shownFolder(d.folder)}/${k.name}` }; break; }
     }
+    const masters = !legacy && (!r.file?.final || q.get('masters') === '1') ? await listMasters(film, current, state.master) : undefined;
     const view: ReleaseView = {
       film: slug, file: r.file, problems: r.problems.length ? r.problems : undefined, derived: r.file ? deriveAll(r.file, now) : undefined,
-      masters: !legacy && (!r.file?.final || q.get('masters') === '1') ? await listMasters(film, current, state.master) : undefined,
+      masters, ...(r.file && !r.file.final ? { preview: previewOf(await renderProxies(film).catch(() => []), masters) } : {}),
       companions: r.file?.final ? await companionStatus(film, r.file.final) : undefined,
       finalFile: r.file?.final ? await finalFacts(film, r.file.final) : undefined,
       cut: cutView(current, r.file?.final, r.file?.final && current && r.file.final.version !== current.version ? await versionPart(film, r.file.final.version) : undefined), kit, legacy,
@@ -143,6 +160,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   try {
     if (isMock()) {
       let op = parsed as ReleaseOp;
+      if (op?.op === 'start' && !mockState(slug)?.cut?.current) return refused(NO_CUT);
       if (naming) {
         const m = mockMasters(slug).find((x) => x.path === body.path);
         if (!m) return refused('That is not one of the masters on offer.', 404);
@@ -159,6 +177,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     }
     const film = await routeFilm(slug);
     let op = parsed as ReleaseOp;
+    if (op?.op === 'start' && !(await getFilmState(slug))?.cut?.current) return refused(NO_CUT);
     if (naming) {
       const state = await getFilmState(slug);
       const masters = await listMasters(film, state?.cut?.current, state?.master);

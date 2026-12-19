@@ -71,6 +71,39 @@ export const madeFull = (info: Pick<FullInfo, 'sizes'> | undefined, src: string)
 export const hasOwnFull = (info: Pick<FullInfo, 'takes' | 'sizes'> | undefined, src: string): boolean =>
   !!info?.takes[src] || madeFull(info, src);
 
+// ---- a full-size file that lands while a page is open (the owner: "I needed to refresh the page
+// for it to land for some reason"). The server listed a take's "…-1080p.mp4" the moment it existed, still being written
+// (48 bytes, no index yet): the page put it in the player, the browser could not read it and the 1080p view fell back
+// to 480p for the page, and the same file once complete came back under the same address, so nothing changed until a
+// reload. Now a full-size file is taken only once it has rested (nothing written to it for SETTLE_MS); the folder
+// watcher looks again that long after a full-size file changed (server/films/watcher.ts), so it lands by itself.
+
+/** How long a full-size file must go unwritten before it is taken: a file still being written never plays. */
+export const SETTLE_MS = 1500;
+/** A full-size file complete enough to play: not empty, and nothing written to it for SETTLE_MS (a file renamed in
+ *  whole, the writer's last step, has rested as long as it has existed since its last write). */
+export const rested = (st: { size: number; mtimeMs: number } | undefined, now: number): boolean =>
+  !!st && st.size > 0 && now - st.mtimeMs >= SETTLE_MS;
+/** The names of full-size pictures (a path in the film's folder): a take's "…-1080p.mp4" or "…-1080p-up.mp4", a
+ *  made piece's "…-1080x1920.mp4", an upscaled cut "video/1080/cut-v<n>-1080.mp4". */
+export const FULL_PICTURE_RE = /(?:-1080p(?:-up)?|-\d{3,4}x\d{3,4}|(?:^|[\\/])cut-v\d+-1080)\.(?:mp4|mov)$/i;
+
+/** The clips whose picture comes from elsewhere in `b` than in `a` (another file, or the same file at another place). */
+export function changedClips(a: Piece[], b: Piece[]): Set<string> {
+  const sig = (ps: Piece[]) => {
+    const m = new Map<string, string>();
+    for (const p of ps) m.set(p.clip.id, `${m.get(p.clip.id) ?? ''}|${p.from}-${p.to}:${p.kind}:${p.src}@${p.t0.toFixed(4)}x${p.rate}`);
+    return m;
+  };
+  const x = sig(a), y = sig(b);
+  return new Set([...x.keys(), ...y.keys()].filter((id) => x.get(id) !== y.get(id)));
+}
+/** Whether the player takes new full-size pictures now: paused, at once; playing, only when the clip under the playhead
+ *  keeps its picture (the swap waits for a pause or for the playhead to leave that clip, so playback never stalls on a
+ *  file loading under it). */
+export const takeFullNow = (playing: boolean, clipHere: string | undefined, changed: Set<string>): boolean =>
+  !playing || !clipHere || !changed.has(clipHere);
+
 /** Any full-size picture at all: an upscaled base of a version, a take's own 1080p file, a whole take upscaled, or a
  *  piece's full-size original. The 1080p view and its switch show when this is true (also when the only full-size
  *  files are upscaled takes, with no base and no take's own 1080p). */

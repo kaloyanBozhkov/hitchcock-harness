@@ -7,6 +7,8 @@ import type { GateItem, ReleaseWait, StoryWait } from '@/components/lib/derive';
 import { gateChoices, voiceParts } from '@/components/lib/derive';
 import { ORDER, type Flow } from '@/components/lib/flow';
 import { lockAskOf } from '@/components/feed/askMedia';
+import { settledLine } from '@/components/feed/settled';
+import { clockWords } from '@/components/shell/phoneBar';
 import type { FlowKey } from '@/components/lib/derive';
 import type { LeftStep, StepId } from '@/components/edit/left';
 
@@ -80,7 +82,7 @@ export function waitItemsOf(flow: Flow): WaitItem[] {
       ...(k === 'go' && c.ask?.cost ? { cost: c.ask.cost } : {}), ...(c.sub ? { line: c.sub } : {}),
       answer: k === 'go' ? 'your go' : k === 'pick' ? 'your pick' : k === 'why' || k === 'debrief' ? 'your answer' : 'your yes' };
   });
-  const picks: WaitItem[] = gateChoices(flow.gate, flow.asks).map((g) => ({
+  const picks: WaitItem[] = gateChoices(flow.gate, [...flow.asks, ...(flow.settled ?? [])]).map((g) => ({
     key: `gate:${g.key}`, gate: g, place: GATE_PLACE[g.kind], title: g.kind === 'go' ? g.title : `${g.id ? `${g.id} · ` : ''}${g.title}`,
     word: g.kind === 'go' ? 'Your go' : g.kind === 'sheet' ? 'Yes or no' : 'Pick one', ready: true, line: g.meta,
     answer: g.kind === 'go' ? 'your go' : g.kind === 'sheet' ? 'your yes' : 'your pick',
@@ -89,6 +91,16 @@ export function waitItemsOf(flow: Flow): WaitItem[] {
   const rw = flow.release;
   const release: WaitItem[] = rw ? [{ key: rw.key, release: rw, place: 'release', title: rw.title, line: rw.line, ready: true, word: 'Your post', answer: 'your post' }] : [];
   return byImportance([...story, ...cards, ...picks, ...release]);
+}
+
+/** Alma's cards that still ask but that the user's own edit probably settled, listed after what truly waits
+ *  under "Probably settled by your edits": the same cards, the same buttons, not counted. */
+export function settledItemsOf(flow: Flow): WaitItem[] {
+  return byImportance((flow.settled ?? []).map((c) => {
+    const k = c.ask?.kind ?? 'yes';
+    return { key: `card:${c.key}`, card: c, place: c.place, title: c.title, word: ASK_WORD[k], ready: true, line: c.settledBy ? settledLine(c.settledBy, (at) => clockWords(at)) : c.sub,
+      answer: k === 'pick' ? 'your pick' as const : 'your yes' as const };
+  }));
 }
 
 /** The gate's picks still being made (a round running or queued) and Alma's questions being worked on: no choice yet,

@@ -40,7 +40,7 @@ const lighthouse = boardFilm as unknown as FilmState;
 const repo = lighthouse.film.repo;
 const FROM = 'assets/films/the-lighthouse/';
 
-type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-released' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox' | 'sample-newer-take' | 'sample-film-numbers';
+type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-released' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox' | 'sample-newer-take' | 'sample-film-numbers' | 'sample-two-scenes';
 const ref = (slug: Id, title: string, stage: FilmRef['stage']): FilmRef => ({ slug, title, folder: `${repo}/assets/films/${slug}`, repo, flow: 'video-driven', status: 'in-progress', stage, aspect: '9:16' });
 export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   'sample-left-start': ref('sample-left-start', "Sample · what's next: nothing done", 9),
@@ -62,6 +62,9 @@ export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   // a scene whose film's take is placed by its under.json (its takes in fixtures/shots.ts filmNumbersSample):
   // S2's grey take 1 is the planned take's shots 3–7, and a pick-up standing for the plan's 7 plays in its fifth place
   'sample-film-numbers': ref('sample-film-numbers', 'Sample · shot numbers by the take in the film', 9),
+  // a pick-up over two scenes (its take in fixtures/shots.ts, its stands record in fixtures/shotlist.ts): four
+  // shots, the first two for S1's places 3 and 4, the last two for S2's 1 and 2, in the film
+  'sample-two-scenes': ref('sample-two-scenes', 'Sample · a pick-up over two scenes', 9),
 };
 /** The samples where nothing is approved, ticked or full size yet. */
 const START = (slug: string) => slug === 'sample-left-start' || slug === 'sample-left-pickups' || slug === 'sample-left-pickupqc' || slug === 'sample-left-landed';
@@ -118,6 +121,30 @@ export function leftSampleCut(slug: string): Cut | undefined {
       Object.assign(k, { src, in: 0, out: 5.833, label: 'S2 · FIX-win-S2 · take 1 · shot 7', takeRef: { scene: 'S2', take: 'FIX-win-S2 · take 1' } });
     }
     c = { current: t, versions: [refOf(t)], sourceSeconds: { ...seconds, [src]: 6 } };
+  } else if (slug === 'sample-two-scenes') {
+    // S1's shots 3 and 4 (c3, c4) and S2's 1 and 2 (c5, c6) played from the pick-up FIX-S12-flow's four shots, laid as Alma
+    // laid The Lighthouse's: every clip labelled with the record's scene (S2) and the take's own shot numbers; what follows
+    // moves up by the difference, on every track
+    const t: Timeline = JSON.parse(JSON.stringify(v1)) as Timeline;
+    const src = `assets/films/${slug}/generations/FIX-S12-flow/takes/take1/FIX-S12-flow-take1-480p.mp4`;
+    const b = [0, 2, 4, 9, 10];
+    const gone = ['c3', 'c4', 'c5', 'c6'];
+    const v = t.tracks.find((x) => x.id === 'V1')!;
+    const from = v.clips.find((x) => x.id === 'c3')!.at;
+    const end = Math.max(...v.clips.filter((x) => gone.includes(x.id)).map((x) => x.at + x.out - x.in));
+    // the first clip after them starts where the pick-up ends
+    const d = from + 10 - Math.min(...v.clips.filter((x) => x.at >= end - 0.01).map((x) => x.at));
+    for (const tr of t.tracks) {
+      tr.clips = tr.clips.filter((x) => !gone.includes(x.id) && !gone.includes(x.id.replace(/a$/, '')));
+      for (const x of tr.clips) if (x.at >= end - 0.01) x.at = Math.round((x.at + d) * 1000) / 1000;
+    }
+    for (const m of t.markers) if (m.at >= end - 0.01) m.at = Math.round((m.at + d) * 1000) / 1000;
+    for (const [tr, suf] of [['V1', ''], ['A1', 'a']] as const) {
+      const k = t.tracks.find((x) => x.id === tr)!;
+      for (let i = 0; i < 4; i++) k.clips.push({ id: `flow${i + 1}${suf}`, src, in: b[i], out: b[i + 1], at: Math.round((from + b[i]) * 1000) / 1000, label: `S2 · FIX-S12-flow · take 1 · shot ${i + 1}`, takeRef: { scene: 'S2', take: 'FIX-S12-flow · take 1' } });
+      k.clips.sort((x, y) => x.at - y.at);
+    }
+    c = { current: t, versions: [refOf(t)], sourceSeconds: { ...seconds, [src]: 10 } };
   } else {
     c = { current: v1, versions: [refOf(v1)], sourceSeconds: seconds };
   }

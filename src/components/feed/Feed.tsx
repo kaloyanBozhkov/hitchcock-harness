@@ -4,6 +4,8 @@
 // yes, the go for a quoted job) sits on top: a tap sets the answer aside and "Done picking" sends them all;
 // the rest is history, one row per card, newest first, folded until opened. This is the place for every kind
 // of work the pages have no panel of their own for.
+import { settledLine } from './settled';
+import { clockWords } from '@/components/shell/phoneBar';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -415,6 +417,8 @@ export function AskCard({ film, card, toRepo, from, where, onAnswered }: { film:
         <Badge>{askWord(card)}</Badge>
         <span className="ml-auto flex flex-none items-center gap-2 text-[12px] text-mute">{where}{card.date && <span>{fmtDate(card.date)}</span>}</span>
       </div>
+      {/* the user's own edit probably settled it: one quiet line; the buttons stay, nothing is answered */}
+      {card.settledBy && <p data-settled-line className="m-0 text-[12.5px] leading-normal text-sub duration-200 animate-in fade-in-0">{settledLine(card.settledBy, (at) => clockWords(at))}</p>}
       {state && <Who state={state} ids={card.ids} text={card.who} face={card.place !== 'faces'} shown={card.media.map((m) => m.path)} />}
       {/* the yes on the 1080p master shows the master it is about (ASKS 37: "I can't see where the video is") */}
       {state?.master && state.master.ask?.key === card.key && !card.media.length && (

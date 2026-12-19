@@ -919,6 +919,13 @@ async function main(): Promise<void> {
     const baseFile = path.join(v1080, 'cut-v1-1080.mp4');
     ff(['-i', p480.file, '-map', '0:v', '-vf', 'scale=1080:1920:flags=lanczos,drawbox=x=0:y=1700:w=1080:h=220:color=white:t=fill', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '10', '-g', '48', '-pix_fmt', 'yuv420p',
       '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-y', baseFile]);   // tagged as the upscale's is
+    // landed a while ago, as an upscale's files have: a full-size file written a moment ago is not taken until it has
+    // rested (components/edit/fullsize.ts SETTLE_MS), and the master here is built at once
+    {
+      const { utimesSync, readdirSync } = await import('node:fs');
+      const landed = new Date(Date.now() - 10_000);
+      for (const f of [baseFile, ...readdirSync(fm).map((n) => path.join(fm, n))]) utimesSync(f, landed, landed);
+    }
     const base = frames(baseFile), baseY = luma(baseFile);
     check('master: the base is as long as cut v1', base.length === 360, `${base.length} frames`);
     const A = (n: number, flipped = false): Want => ({ n, tag: 'A', flipped, base: false });
@@ -1070,10 +1077,12 @@ async function main(): Promise<void> {
       check('again: the new one is up to date', now.state === 'fresh' && now.path === 'cut/renders/v1-master-2.mp4', JSON.stringify(now));
       const twice = await R.queueRender(slug, 'v1', 'master', { again: true });
       check('again: "again" on an up-to-date master answers it, no third', twice.state === 'done' && twice.path === 'cut/renders/v1-master-2.mp4', JSON.stringify(twice));
-      // a take's Seedance file lands after it
-      const later = new Date(Date.now() + 60_000);
+      // a take's Seedance file lands after it: written after the master read its sources, and rested since (a file dated
+      // ahead of the clock has not rested, so it is not taken yet:)
+      const later = new Date(Date.parse(rec.renders.master.picture?.sourcesAt ?? new Date().toISOString()) + 1);
       const { utimesSync } = await import('node:fs');
       utimesSync(path.join(fm, 'C-1080p.mp4'), later, later);
+      await new Promise((r) => setTimeout(r, Math.max(0, later.getTime() + 1600 - Date.now())));
       const stale = await R.masterStaleness(slug, 'v1');
       check('again: a take\'s full-size file newer than it: out of date', stale.state === 'stale' && stale.reason === 'The master of v1 was made before 1 take got its full-size picture', JSON.stringify(stale));
       const { renderFiles } = await import('../src/server/edit/render-files');

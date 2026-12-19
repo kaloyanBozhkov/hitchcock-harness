@@ -59,7 +59,8 @@ export function ReleasePage() {
   const rel = useRelease(film);
   if (!state || !rel.view) return <Loading error={error ?? rel.error} />;
   if (rel.view.legacy) return <KitRelease r={rel.view.legacy} />;
-  return rel.view.file?.final ? <OpenRelease rel={rel} /> : <ClosedRelease rel={rel} />;
+  // open once the release file exists, with its final or before one (the texts started early)
+  return rel.view.file ? <OpenRelease rel={rel} /> : <ClosedRelease rel={rel} />;
 }
 
 /** The page for a film with only social/kit.md, unchanged. */

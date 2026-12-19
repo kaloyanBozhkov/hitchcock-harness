@@ -9,7 +9,8 @@
 import type { GenPlan } from '@/components/shots/places';
 import { genOf } from '@/components/shots/places';
 import type { ShotList } from '@/server/films/read/shotlist';
-import { FILM_NUMBERS_SAMPLE, mockShots, PICKUP_FILE, PICKUP_ROWS_FILM } from './shots';
+import { FILM_NUMBERS_SAMPLE, mockShots, PICKUP_FILE, PICKUP_ROWS_FILM, TWO_SCENES_SAMPLE } from './shots';
+import { readStands } from '@/components/shots/stands';
 
 /** The sample pick-ups of the-lighthouse's S1 (shots.ts): FIX-rock-S1 redoes shot 2, FIX-hall-S1 shots 3 and 4. */
 export const PICKUP_ROWS_GENS: GenPlan[] = [
@@ -33,6 +34,12 @@ export function mockShotList(film: string): ShotList {
   if (film === PICKUP_ROWS_FILM) gens.push(...PICKUP_ROWS_GENS);
   // sample-film-numbers' pick-up redoes the plan's shot 7
   if (film === FILM_NUMBERS_SAMPLE) gens.push({ name: 'FIX-win-S2', scene: 'S2', plan: [{ id: '7', t0: 0, t1: 6 }], prompt: ['7'], written: LATER });
+  // sample-two-scenes' pick-up over S1's places 3–4 and S2's 1–2, its record as Alma writes one
+  if (film === TWO_SCENES_SAMPLE) {
+    gens.push({ name: 'FIX-S12-flow', scene: 'S2', written: LATER, stands: readStands({ schema: 1, scene: 'S2', by: 'alma', shots: [
+      { stands_for: ['3'], scene: 'S1', t0: 0, t1: 2 }, { stands_for: ['4'], scene: 'S1', t0: 2, t1: 4 },
+      { stands_for: ['1'], scene: 'S2', t0: 4, t1: 9 }, { stands_for: ['2'], scene: 'S2', t0: 9, t1: 10 }] })! });
+  }
   if (gens.some((g) => g.name === 'S3')) {
     const times = [[0, 5.2], [5.2, 10.6], [10.6, 16]];
     gens.push({ name: 'FIX-S3-again', scene: 'S3', written: LATER + 3600000, previz: `${PV}/S3/S3-previz-take-2.mp4`,

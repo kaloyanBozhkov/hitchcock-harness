@@ -4,7 +4,10 @@
 // takes, and which one the film uses), the viewed layout's storyboard, and "Use Layout n in the film", one step that
 // Undo takes back. The takes under it are the viewed layout's; a shot of another layout's take goes into a place of the
 // layout the film uses, safe swaps marked and every warning said, never refused.
-import { useEffect, useMemo, useState } from 'react';
+// "All layouts": one more tab after them that shows every layout's takes at once, one block a
+// layout under the other (EditPage.tsx, layouts.ts layoutBlocks); the bar then shows no storyboard and no "Use" row,
+// which stay on each layout's own tab.
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { mediaUrl } from '@/components/media/Media';
 import { cn } from '@/lib/utils';
 import { layoutWords, sameShotIn, type Layout } from './layouts';
@@ -33,21 +36,48 @@ export function useLayouts(film: string, takesKey: string): Map<string, Layout[]
   return data.by;
 }
 
+/** The scenes of the film shown with "All layouts", kept in the browser per film so the choice stays when the
+ *  scene is left, the page opened again or a layout put in the film; a layout's own tab pressed ends it for that scene.
+ *  Each scene opens on one layout until it is chosen (the tabs as before). */
+export function useAllLayouts(film: string): [Set<string>, (scene: string, on: boolean) => void] {
+  const key = `hh:layouts-all:${film}`;
+  const [scenes, setScenes] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from the browser's storage, which the server render cannot see
+      setScenes(new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []));
+    } catch { setScenes(new Set()); }
+  }, [key]);
+  const set = useCallback((scene: string, on: boolean) => setScenes((cur) => {
+    if (cur.has(scene) === on) return cur;
+    const next = new Set(cur);
+    if (on) next.add(scene); else next.delete(scene);
+    try { localStorage.setItem(key, JSON.stringify([...next])); } catch { /* this page only */ }
+    return next;
+  }), [key]);
+  return [scenes, set];
+}
+
 const secs = (n: number) => `${(Math.round(n * 10) / 10).toFixed(1)} s`;
 
-export function LayoutsBar({ scene, title, layouts, inFilm, viewing, busy, readOnly, onView, onUse, picksWarn }: {
+export function LayoutsBar({ scene, title, layouts, inFilm, viewing, all, busy, readOnly, onView, onAll, onUse, picksWarn }: {
   scene: string; title?: string; layouts: Layout[];
   /** The layout the cut uses for the scene now. */
   inFilm?: Layout;
   /** The layout whose takes and storyboard are shown. */
   viewing: Layout;
+  /** Every layout's takes are shown at once: the "All layouts" tab is the selected one. */
+  all?: boolean;
   busy?: boolean; readOnly?: boolean;
   onView: (l: Layout) => void;
+  /** The "All layouts" tab pressed; without it there is no such tab. */
+  onAll?: () => void;
   onUse: (l: Layout) => void;
   /** What the shots selected from another layout bring: per shot, its words and its warnings. */
   picksWarn?: { label: string; safe: boolean; warnings: string[] }[];
 }) {
-  const foreign = !!inFilm && inFilm.key !== viewing.key;
+  const foreign = !all && !!inFilm && inFilm.key !== viewing.key;
   const landed = viewing.takes.filter((t) => t.landed);
   const puts = landed.length ? `${landed[0].name.charAt(0).toUpperCase()}${landed[0].name.slice(1)} takes ${scene}’s place` : `Its boards and lines take ${scene}’s place`;
   // the viewed layout's shots that are the same in the layout the film uses (its safe swaps)
@@ -60,7 +90,7 @@ export function LayoutsBar({ scene, title, layouts, inFilm, viewing, busy, readO
       </p>
       <div role="tablist" aria-label={`Layouts of ${scene}`} className="flex flex-wrap gap-1.5">
         {layouts.map((l) => {
-          const on = l.key === viewing.key;
+          const on = !all && l.key === viewing.key;
           const used = inFilm?.key === l.key;
           return (
             <button key={l.key} type="button" role="tab" aria-selected={on} data-layout={l.n} data-layout-in={used ? '' : undefined} onClick={() => onView(l)}
@@ -75,10 +105,20 @@ export function LayoutsBar({ scene, title, layouts, inFilm, viewing, busy, readO
             </button>
           );
         })}
+        {onAll && (
+          <button type="button" role="tab" aria-selected={!!all} data-layout="all" onClick={onAll}
+            title={`Every take of ${scene}, one layout under the other, each with its own shots. A click on a shot does what it does from its layout's own tab.`}
+            aria-label="All layouts together"
+            className={cn('flex cursor-pointer flex-col items-start gap-0.5 rounded-[9px] border px-3 py-1.5 text-left transition-[border-color,background-color] duration-200',
+              all ? 'border-ink bg-raised' : 'border-edge hover:border-sub')}>
+            <span className="flex h-[17px] items-center text-[12.5px] font-medium text-ink">All</span>
+            <span className="text-[11.5px] text-sub">together</span>
+          </button>
+        )}
       </div>
       {/* the viewed layout's storyboard: a board a shot, its length, and (another layout's) the shot it is the same as.
           Not for the layout the film uses once it has takes: the takes under it are the picture then */}
-      {(foreign || !landed.length) && <div key={viewing.key} data-layout-boards={viewing.n} className="grid gap-1 duration-200 animate-in fade-in-0 slide-in-from-bottom-1" style={cols}>
+      {!all && (foreign || !landed.length) && <div key={viewing.key} data-layout-boards={viewing.n} className="grid gap-1 duration-200 animate-in fade-in-0 slide-in-from-bottom-1" style={cols}>
         <span className="flex flex-col justify-center pr-1.5 text-[12px] leading-tight text-sub">{viewing.storyboard ? `Storyboard ${viewing.storyboard}` : 'Its shots'}</span>
         {viewing.shots.map((s) => {
           const to = same.get(s.n);

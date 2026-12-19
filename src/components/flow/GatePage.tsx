@@ -30,7 +30,7 @@ import { SheetVoice } from '@/components/characters/SheetVoice';
 import { castByKind } from '@/components/lib/castKinds';
 import { VoiceRounds } from './VoiceOptions';
 import { StepIntro } from '@/components/intro/StepIntro';
-import { beingMade, waitItemsOf, type WaitItem } from './waitList';
+import { beingMade, settledItemsOf, waitItemsOf, type WaitItem } from './waitList';
 import { useKept } from './useKept';
 import { refData } from '@/components/lib/refPick';
 import type { InlineRef } from '@/lib/refs';
@@ -322,6 +322,9 @@ export function GatePage({ s, flow, base, onChip, onPrefill }: { s: FilmState; f
   // the same list while the flow is the same: the kept rows compare it by identity
   const items = useMemo(() => waitItemsOf(flow), [flow]);
   const rows = useKept(items);
+  // the cards the user's own edit probably settled: after what truly waits, not counted
+  const settled = useMemo(() => settledItemsOf(flow), [flow]);
+  const settledRows = useKept(settled);
   const made = beingMade(flow);
   const working = flow.working;
   // nothing waits, but questions are being worked on: say that, not the next stage
@@ -368,6 +371,20 @@ export function GatePage({ s, flow, base, onChip, onPrefill }: { s: FilmState; f
               </Reveal>
             );
           })}
+        </div>
+      )}
+      {settledRows.length > 0 && (
+        <div data-settled-list className="flex flex-col gap-2.5 duration-200 animate-in fade-in-0">
+          <span className="lbl">Probably settled by your edits</span>
+          <div className="-mb-2.5 flex flex-col">
+            {settledRows.map(({ it, here }) => (
+              <Reveal key={it.key} open={here} className="min-w-0">
+                <WaitRow s={s} it={it}>
+                  {it.card ? <AskCard film={s.film.slug} card={it.card} toRepo={toRepo} from="the gate on Main" where={<span>{flow.nodes[it.card.place]?.name}</span>} /> : null}
+                </WaitRow>
+              </Reveal>
+            ))}
+          </div>
         </div>
       )}
       {items.some((i) => i.gate?.prediction) && <p className="m-0 text-[12.5px] leading-normal text-sub">Alma predicts your pick from your earlier picks; every pick is recorded.</p>}

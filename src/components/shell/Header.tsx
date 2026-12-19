@@ -1,10 +1,12 @@
 'use client';
-// The page header: breadcrumb, one meta line, the page's actions. On the phone, a top bar with the menu button.
+// The page header: breadcrumb, one meta line, the page's actions. On the phone, a top bar with the menu button. Every
+// page's header carries the bell: the latest events of every film.
 import Link from 'next/link';
 import { Fragment } from 'react';
 import { UpdatingMark, useNav } from './Shell';
 import { IconMenu } from './icons';
 import { MoreMenu } from './MoreMenu';
+import { Bell } from '@/components/notify/Bell';
 import { BackLink, useRememberedBack, type Back } from './BackLink';
 
 /** `node`: a crumb drawn by the page itself (a deeper page's step, with its menu). */
@@ -31,6 +33,7 @@ export function Header({ crumbs, meta, actions, phoneSub, crumbExtra, back }: { 
           {sub && <span className="truncate text-[12px] text-sub">{sub}</span>}
         </div>
         <UpdatingMark phone />
+        <Bell phone />
         <MoreMenu phone />
       </div>
       {/* a deeper page without a row of its own: its way back under the top bar, on the phone */}
@@ -63,6 +66,7 @@ export function Header({ crumbs, meta, actions, phoneSub, crumbExtra, back }: { 
         <div className="flex flex-none gap-2">
           <UpdatingMark />
           {actions}
+          <Bell />
           <MoreMenu />
         </div>
       </header>

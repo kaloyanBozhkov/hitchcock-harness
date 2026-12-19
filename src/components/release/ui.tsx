@@ -15,7 +15,7 @@ import { factsOf, type PlatformKind } from './platforms';
 import { nowParam, useMinute } from './clock';
 import type { ReleaseAnswer, ReleaseView } from './view';
 import { useSendAsUser } from './AskAlma';
-import { textsChip, wantsTexts } from './alma';
+import { recheckChip, textsChip, wantsRecheck, wantsTexts } from './alma';
 
 // ---- glyphs
 
@@ -156,10 +156,16 @@ export function finalChip(final: ReleaseFinal, film: string): Chip {
 export function useNameFinal(run: ReturnType<typeof useRelease>['run'], film: string) {
   const { addChip } = useUIActions();
   const sendAs = useSendAsUser(film);
-  return useCallback(async (path: string): Promise<ReleaseAnswer & { texts?: 'sent' | 'failed' }> => {
+  return useCallback(async (path: string): Promise<ReleaseAnswer & { texts?: TextsSent }> => {
     const r = await run({ op: 'nameFinal', path });
     if (!r.ok || !r.file.final) return r;
     const final = r.file.final;
+    // texts written before the final: she is told once, at the press, to read them again against it
+    if (wantsRecheck(r.file, r.said)) {
+      const ok = await sendAs('', [finalChip(final, film), recheckChip(film, final)]).catch(() => false);
+      if (!ok) addChip(finalChip(final, film));
+      return { ...r, texts: ok ? 'recheck' : 'recheck-failed' };
+    }
     if (!wantsTexts(r.file, r.said)) { addChip(finalChip(final, film)); return r; }
     // the final's own line goes with the ask, so Alma reads both in one message
     const ok = await sendAs('', [finalChip(final, film), textsChip(film, final)]).catch(() => false);
@@ -168,7 +174,12 @@ export function useNameFinal(run: ReturnType<typeof useRelease>['run'], film: st
   }, [run, addChip, film, sendAs]);
 }
 
+/** Whether the ask that follows naming the final went: the texts for every platform (`sent`, `failed`), or, for texts
+ *  written before the final, the ask to read them again against it (`recheck`, `recheck-failed`). */
+export type TextsSent = 'sent' | 'failed' | 'recheck' | 'recheck-failed';
 /** The line that says the texts' ask went (or did not), under the button that named the final. */
-export const textsSaid = (t: 'sent' | 'failed' | undefined, version?: string): string | undefined =>
+export const textsSaid = (t: TextsSent | undefined, version?: string): string | undefined =>
   t === 'sent' ? `Sent to Alma: the text for every platform${version ? ` for the final of ${version}` : ''}. The texts appear on the Release page as she writes them.`
-    : t === 'failed' ? 'The final is named. The ask for the texts did not go: use "Ask Alma to draft them" on the Release page.' : undefined;
+    : t === 'failed' ? 'The final is named. The ask for the texts did not go: use "Ask Alma to draft them" on the Release page.'
+      : t === 'recheck' ? `Sent to Alma: read the texts again against the final${version ? ` of ${version}` : ''}. Every pick and text of yours stays.`
+        : t === 'recheck-failed' ? 'The final is named and the texts are kept. The ask to read them again did not go: tell Alma in the chat.' : undefined;

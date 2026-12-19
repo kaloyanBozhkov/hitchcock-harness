@@ -25,6 +25,7 @@ import type { Timeline, TimelineClip } from '@/server/types';
 import { labelShot, mainTracks } from '@/components/edit/shots';
 import { parseShotId } from '@/components/edit/shotCols';
 import { fitsGap, gapOf, gapWords, matchShots, placeCmp, placesLabel, placeTag, standsOfTake, type Claim, type Inside, type StandsRecord } from './stands';
+import type { Seg } from './stands';
 
 export { placeCmp, placeTag } from './stands';
 
@@ -166,8 +167,25 @@ export function shotPlaces(input: { scenes: { id: string; title: string; shots?:
   const { cut } = input;
   const ready = input.takes.filter((t) => t.state === 'ready' && !t.group && t.seconds);
   const v1 = cut ? (mainTracks(cut).v?.clips ?? []).filter((c) => !c.plan && c.src && !c.muted) : [];
-  const sceneOfClip = (c: TimelineClip) => c.takeRef?.scene ?? c.scene;
   const genPlans = new Map(input.gens.map((g) => [g.name, g]));
+  // a pick-up whose record puts its shots in more than one scene (FIX-S34-fluid, S3's places 4–5 and S4's 2–5):
+  // each shot's claim and scene, by its take's folder. Such a take is listed in every scene it has shots in, with only
+  // those shots; a clip of it in the cut is of the scene its shot stands in, whatever its label says.
+  const segsOf = (t: TakeIn): Seg[] => { const b = [0, ...(t.cuts ?? []), t.seconds!]; return b.slice(0, -1).map((x, k) => ({ i: k + 1, from: x, to: b[k + 1] })); };
+  const split = new Map<string, { segs: Seg[]; claims: Claim[]; scenes: string[] }>();
+  for (const t of ready) {
+    const st = genPlans.get(genOf(t.src))?.stands;
+    if (!st || !st.shots.concat(...Object.values(st.takes ?? {})).some((x) => x.scene && x.scene !== (st.scene ?? t.scene))) continue;
+    const segs = segsOf(t);
+    const claims = matchShots(standsOfTake(st, takeFolder(t.src).split('/').pop() ?? ''), segs);
+    split.set(takeFolder(t.src), { segs, claims, scenes: claims.map((c) => c.scene ?? st.scene ?? t.scene) });
+  }
+  const sceneOfClip = (c: TimelineClip) => {
+    const sp = split.get(takeFolder(c.src!));
+    const k = sp ? sp.segs.findIndex((g) => mid(c) >= g.from - 1e-6 && mid(c) < g.to + 1e-6) : -1;
+    return k >= 0 ? sp!.scenes[k] : c.takeRef?.scene ?? c.scene;
+  };
+  const inScene = (t: TakeIn, sid: string) => t.scene === sid || !!split.get(takeFolder(t.src))?.scenes.includes(sid);
   // the scenes in the order the film runs (first appearance in the cut), then the rest as the film lists them
   const order: string[] = [];
   for (const c of [...v1].sort((a, b) => a.at - b.at)) { const s = sceneOfClip(c); if (s && !order.includes(s) && input.scenes.some((x) => x.id === s)) order.push(s); }
@@ -177,7 +195,7 @@ export function shotPlaces(input: { scenes: { id: string; title: string; shots?:
   const scenes: SceneShots[] = [];
   for (const sid of order) {
     const sc = input.scenes.find((x) => x.id === sid)!;
-    const takes = ready.filter((t) => t.scene === sid);
+    const takes = ready.filter((t) => inScene(t, sid));
     // the scene's generations: its shots files, and any folder its takes are in
     const names = new Set<string>([...input.gens.filter((g) => g.scene === sid).map((g) => g.name), ...takes.map((t) => genOf(t.src))]);
     const firstMade = (g: string) => Math.min(Infinity, ...takes.filter((t) => genOf(t.src) === g).map((t) => t.made ?? Infinity));
@@ -243,7 +261,8 @@ export function shotPlaces(input: { scenes: { id: string; title: string; shots?:
       const ver = genVersion.get(gen) ?? versions[versions.length - 1];
       const b = [0, ...(t.cuts ?? []), t.seconds!];
       const segs = b.slice(0, -1).map((x, k) => ({ i: k + 1, from: x, to: b[k + 1] }));
-      made += segs.length;
+      const sp = split.get(takeFolder(t.src));
+      made += sp ? sp.scenes.filter((x) => x === sid).length : segs.length;
       const label = takeLabel(t.name, gen);
       const mine = clipsOf(t.src);
       const entry = (s: { i: number; from: number; to: number }, place: string | undefined, note?: string): Entry => {
@@ -263,8 +282,9 @@ export function shotPlaces(input: { scenes: { id: string; title: string; shots?:
       // 0. the pick-up's stands record, written when it landed: what it stands for, matched to the shots found
       if (g?.stands) {
         const dir = takeFolder(t.src).split('/').pop() ?? '';
-        const claims = matchShots(standsOfTake(g.stands, dir), segs);
-        segs.forEach((s, k) => entries.push(claimed(s, claims[k], 'record')));
+        const claims = sp?.claims ?? matchShots(standsOfTake(g.stands, dir), segs);
+        // a shot that stands in another scene is listed there, not here
+        segs.forEach((s, k) => { if (!sp || sp.scenes[k] === sid) entries.push(claimed(s, claims[k], 'record')); });
         continue;
       }
       const lists: [string, string[] | undefined][] = [

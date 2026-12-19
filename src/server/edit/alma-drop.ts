@@ -17,7 +17,7 @@ import { addStep, contentOf, editsSince, markSaved, type CutContent, type CutHis
 import type { FilmTarget } from '../actions/film';
 import type { Timeline, TimelineMarker, TimelineTrack } from '../types';
 import { dropFrame } from '@/lib/frame';
-import { dropWordFaults } from './cut-check-files';
+import { dropLinesGone, dropWordFaults } from './cut-check-files';
 import { layCheck, layWords } from '@/components/edit/layCheck';
 import { CUT_DIR, CutError, MAX_SIDE, isVersion, listVersions, logWrite, readVersion, sourceOverlaps, validateTimeline, versionNum, writeNextVersion, writtenByServer, type NewVersion } from './timeline';
 import {
@@ -107,7 +107,8 @@ function stepsSince(h: CutHistory, rev: number): string[] {
 /** The check run on the cut a drop made (cut-check.ts): the words it chopped that the cut before did not, in plain
  *  words for Alma's answer. Replaceable for the test of a check that throws. */
 export const dropCheck = {
-  run: (film: FilmTarget, before: CutContent | undefined, after: CutContent): Promise<string[]> => dropWordFaults(film.dir, before, after),
+  // the chopped words, then the spoken lines the drop takes out of the film (linesGone.ts)
+  run: async (film: FilmTarget, before: CutContent | undefined, after: CutContent): Promise<string[]> => [...await dropWordFaults(film.dir, before, after), ...await dropLinesGone(film.dir, before, after)],
   /** The most the check may hold the answer back; past it the answer goes without it. */
   budgetMs: 400,
 };

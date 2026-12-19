@@ -24,6 +24,8 @@
 //   --grace <s>      seconds after the ask before "the app took it without rendering" is believed (default 15)
 //   --repo <dir>     the film repo (default: the harness's, HARNESS_FILM_REPO)
 // Prints one result. Exit: 0 done, 1 failed (or refused), 2 still running at the limit.
+// A Done line for a render this run's ask did not make says so (madeByWords, keptWords): one that began
+// before the ask, one that answers an older marker under --no-ask, the one there when the app made no new one.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { masterCleanRel, masterLogRel, masterNo, newestMaster } from '../src/components/edit/masters';
@@ -63,7 +65,29 @@ export function sections(text: string, file: string): Section[] {
   return out.filter((s) => s.done || s.failed || s.cancelled);
 }
 
+/** What the Done line adds about who made the render it answers with, so a master not made by this ask never reads as
+ *  made now. `ask`: this run wrote the marker at `asked`; else (--no-ask) `marker` is the time of the marker there, if
+ *  any. `began`: when the render that made it started (its log section); `waitStart`: when this run started. Empty when
+ *  the render began after this run's own ask (it was made for it). */
+export function madeByWords(o: { ask: boolean; asked: number; marker?: number; began: number; waitStart: number }): string {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  if (o.ask) {
+    if (o.began >= o.asked) return '';
+    return ` (not made by this ask: its render began at ${iso(o.began)}, ${Math.max(1, Math.round((o.asked - o.began) / 1000))} s before the ask, and the app joined the ask to it. A full-size file that landed after it began is not in it: ask again now that it is done)`;
+  }
+  const what = o.marker !== undefined ? `it answers the marker of ${iso(o.marker)}` : 'there is no marker';
+  return ` (no ask was written now (--no-ask): ${what}; its render began at ${iso(o.began)}${o.began < o.waitStart ? ', and was done before this wait started' : ''})`;
+}
+
+/** The Done line's words when the app took the ask without rendering and the master there is the answer. */
+export function keptWords(o: { ask: boolean; marker?: number }): string {
+  if (o.ask) return ' is up to date: the app made no new one, the one there is the answer';
+  if (o.marker !== undefined) return ` is the one there: no ask was written now (--no-ask), and the app made no new one after the marker of ${new Date(o.marker).toISOString()}`;
+  return ' is the one there: no ask was written now (--no-ask) and there is no marker, so the app was not asked for a new one';
+}
+
 async function main() {
+  const waitStart = Date.now();
   const slug = opt('film');
   const version = opt('version');
   const kind = opt('kind') as Kind | undefined;
@@ -108,8 +132,11 @@ async function main() {
   const marker = `${RENDERS}/${version}.${kind}-requested`;
   const masterBefore = newestMaster(await names(), version)?.path;
   let asked: number;
-  if (flag('no-ask')) {
+  const ask = !flag('no-ask');
+  let markerAt: number | undefined;
+  if (!ask) {
     const st = await fs.stat(abs(marker)).catch(() => undefined);
+    markerAt = st?.mtimeMs;
     asked = st ? st.mtimeMs : Date.now();
   } else {
     await fs.mkdir(abs(RENDERS), { recursive: true });
@@ -154,7 +181,7 @@ async function main() {
     if (s?.done) {
       const files = s.done.filter((f) => f.startsWith(`${RENDERS}/`));
       const again = kind === 'master' && (masterNo(files[0] ?? '')?.n ?? 1) > 1 ? ' (made again, beside the one before)' : '';
-      doneWith(files.length ? files : kind === 'master' ? await masterFiles(newestMaster(await names(), version)!.path) : [proxyRel], again);
+      doneWith(files.length ? files : kind === 'master' ? await masterFiles(newestMaster(await names(), version)!.path) : [proxyRel], again + madeByWords({ ask, asked, marker: markerAt, began: s.at, waitStart }));
     }
     if (s?.failed || s?.cancelled) {
       console.log(`FAILED: ${what}${s.cancelled ? ' was cancelled' : ''}: ${s.failed ?? s.cancelled}\nThe last lines of ${show(s.file)}:\n${await tail(s.file)}`);
@@ -172,7 +199,7 @@ async function main() {
     if (st && !busy && pastGrace && quietSince !== undefined && Date.now() - quietSince >= 1000) {
       const fresh = st.finishedAt && Date.parse(st.finishedAt) >= since;
       if (st.state === 'done' && kind === 'master' && st.path && !fresh && st.path === masterBefore) {
-        doneWith(await masterFiles(st.path), ' is up to date: the app made no new one, the one there is the answer');
+        doneWith(await masterFiles(st.path), keptWords({ ask, marker: markerAt }));
       }
       if (st.state === 'failed' && !fresh) {
         const log = st.log ?? masterLogRel(version);

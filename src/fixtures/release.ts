@@ -15,6 +15,8 @@
 //                          with the same three frames, "her face" picked on all three; X with a reply (ASKS 58),
 //                          posted by hand as a reply to the post
 //   sample-release-empty   a final named and no platforms yet: Alma has not written the texts
+//   sample-release-nofinal the texts drafted before any final: the cover sample's platforms and facts with no
+//                          final, nothing sent, nothing picked as a cover frame, the third frame in words only (no time)
 // The clock: the pages take ?now=2026-11-14T18:52 outside production (src/components/release/clock.ts).
 import type { FilmRef, FilmState, PictureMade, RenderState, Timeline } from '@/server/types';
 import type { ReleaseFile, ReleaseFinal } from '@/components/release/file';
@@ -43,6 +45,7 @@ export const RELEASE_SAMPLES: Record<string, FilmRef> = {
   'sample-release-shorts': ref('sample-release-shorts', 'Sample · YouTube Shorts waiting for a fact', 12),
   'sample-release-empty': ref('sample-release-empty', 'Sample · a final and no texts yet', 12),
   'sample-release-cover': ref('sample-release-cover', 'Sample · one cover frame for all', 12),
+  'sample-release-nofinal': ref('sample-release-nofinal', 'Sample · texts before the final', 9),
 };
 export const releaseSampleFilms = (): FilmRef[] => Object.values(RELEASE_SAMPLES);
 
@@ -335,6 +338,24 @@ export function emptyRelease(): ReleaseFile {
   return { v: 1, day: f.day, final: f.final, facts: [], platforms: [] };
 }
 
+/** The texts drafted before there is a final: the cover sample's platforms, texts, tags, facts and notes,
+ *  no final, every `send` empty, no step ticked; the cover frames offered and none picked, "the buyer laughing" in
+ *  words only (Alma gives it its time once there is a final). */
+export function noFinalRelease(): ReleaseFile {
+  const f = coverRelease();
+  delete f.final;
+  for (const p of f.platforms) {
+    p.send = {};
+    for (const s of [...p.upload.after, ...p.upload.hand]) delete s.done;
+    if (p.thumbnail) {
+      delete p.thumbnail.pick;
+      delete p.thumbnail.recheck;
+      p.thumbnail.options = p.thumbnail.options.map((o) => (o.id === 'buyer' ? { id: o.id, does: o.does } : o));
+    }
+  }
+  return f;
+}
+
 /** Each sample's release file as seeded (the route keeps changes in memory). */
 export const RELEASE_SEEDS: Record<string, () => ReleaseFile> = {
   'sample-release-open': boardRelease,
@@ -342,6 +363,7 @@ export const RELEASE_SEEDS: Record<string, () => ReleaseFile> = {
   'sample-release-shorts': shortsRelease,
   'sample-release-empty': emptyRelease,
   'sample-release-cover': coverRelease,
+  'sample-release-nofinal': noFinalRelease,
 };
 
 // ---- the older film with a kit (today's Release page, unchanged)

@@ -79,7 +79,8 @@ Nothing found broken was left.
 | Control | How it is pressed | What it does to the cut |
 |---|---|---|
 | Select | click, ⌘-click, ⇧-click, ⌥⌘-click, a box, ⌘A, Esc, Y ⌥Y ⌘Y ⌥⌘Y | nothing |
-| Move | drag a clip: along, onto its neighbour, to another track, ⌘⇧ (shuffle), several | moves the clip and its linked picture or sound; over a neighbour onto V2 / "Dialogue 2", the two keeping one link |
+| Move | drag a clip: along, onto its neighbour (⌥ pressed once the drag has begun, on V1), to another track, ⌘⇧ (shuffle), several | moves the clip and its linked picture or sound; over a neighbour onto V2 / "Dialogue 2", the two keeping one link. On V1 a plain drag that would cover a neighbour without being held over another clip moves nothing and says how |
+| A clip of V1 dragged onto another clip or a join (`moveShot.ts`) | drag along V1, the pointer held over another clip's middle or within 12 px of a join (dragTake's zones); a run of touching V1 clips selected moves as one | over the middle: the whole clip marked "Replace", and the drop puts the dragged clip in its place exactly as it is (trim, speed, label, its own sound, its subtitle lines and bookmarks), the clip landed on and its sound go (remembered on it), its old place closes up: "moved … in place of … at …; its old place closed, the film n f shorter"; near a join: the "Insert" line, and it goes between the two, its old place closed: "moved … between … and …"; on the join it sits at: no mark, nothing; over its own place or an empty stretch: the plain move. ⌥ pressed once the drag has begun: the old way, over the neighbour onto the track above (⌥ at the press is Option-click, which picks the clip for the message). One step each, ⌘Z; the step's words carry the lines it takes out of the film and the placement check |
 | Trim | drag either end; ⌥-drag one edge alone | the clip's in or out; what follows closes up (R off: stays) |
 | The join | drag a cut between two touching clips | one longer, the other shorter |
 | Fade dots, level line, level points | drag; ⌥-click adds a point, a click and Delete takes it out | the clip's fades, gain, gainPoints |
@@ -193,6 +194,7 @@ Nothing found broken was left.
 | A take's or shot's menu: Edit this video, Watch it, Copy its path, Shot details, Take it out, Use in the film, In place of shot n of Layout m | right-click | Take it out and Use in the film change the cut, one step; the rest nothing |
 | Take the scene out, its hatched mark | button, the strip | every shot of the scene out, one step |
 | A take dragged onto the timeline | drag | its shot in at the line, with its sound |
+| A take or shot dragged onto a clip of the picture track | drag; held over a clip's middle, or within 12 px of a join (a quarter of a narrow clip, at least 4 px, never more than a third of it) | over the middle: the whole clip marked "Replace", and the drop replaces it (its sound with it, its edit remembered, what follows moves by the difference: "replaced … with …"); near a join: an "Insert" line at the join, and the drop puts it between the two (what follows moves later: "put … between … and …"); one step each, ⌘Z; Esc: nothing. An empty stretch and every other track: at the line, as before |
 | The layouts bar | its buttons | nothing until a layout's shot is used |
 | Variations | the rows under a take | as any take |
 | New takes: Shift+N, Shift+P, ‹ › | keys, buttons beside the tabs | nothing: the take in place as shots selected |

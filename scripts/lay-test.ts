@@ -12,6 +12,7 @@ import { takeIn, type TakeInDone } from '../src/components/edit/takeIn';
 import { withUnderPlan } from '../src/components/edit/shotPlan';
 import { endF, speedOf, startF, totalF, trimClip } from '../src/components/edit/model';
 import { layCheck, layNoteTail } from '../src/components/edit/layCheck';
+import { linesGone } from '../src/components/edit/linesGone';
 
 const F = 'assets/films/lay-sample';
 const G = `${F}/generations`;
@@ -149,6 +150,47 @@ ok('the placement check: a later take laid beside the shot it remakes (both kept
   v.clips.push(...scene(tl, 'S2').map((c, k) => ({ ...c, id: `x${k}`, at: end + (c.at - 6) })));
   assert.ok(layCheck(r.tl!, both, by).length > 0, 'something said');
 });
+
+// ---- a whole take laid over a scene takes every sound of the clips that go (a split edit carried on a second dialogue
+// track included), a music bed across the scene stays, and putting the take back brings the mix back as it was
+{
+  const mixed = JSON.parse(JSON.stringify(tl)) as Timeline;
+  const a1 = mixed.tracks.find((t) => t.id === 'A1')!;
+  // take 1's shot 2 line carried on "Dialogue 2" (a split edit), off A1
+  const carried = a1.clips.find((c) => c.id === 'b2a')!;
+  a1.clips = a1.clips.filter((c) => c.id !== 'b2a');
+  mixed.tracks.push({ id: 'A2', kind: 'audio', name: 'Dialogue 2', clips: [{ ...carried }] } as Timeline['tracks'][number]);
+  mixed.tracks.push({ id: 'A9', kind: 'audio', name: 'Music', clips: [{ id: 'bed', src: `${F}/audio/music/bed.wav`, in: 0, out: 20, at: 0 }] } as Timeline['tracks'][number]);
+  const ids = (x: Timeline) => x.tracks.flatMap((t) => t.clips.map((c) => `${t.id}:${c.id}`));
+  const r = putTake(mixed, 'S2', T('S2', 3), 'take 3', by, 'w3', order)!;
+  ok('a whole take over a scene: no sound of the clips that went is left (the carried line on Dialogue 2 too), the music bed stays', () => {
+    const left = ids(r.tl).filter((k) => /:b[1-3]a$/.test(k));
+    assert.deepEqual(left, [], `left: ${left.join(', ')}`);
+    assert.ok(!kinds(mixed, r.tl).includes('sound-left'), JSON.stringify(layCheck(mixed, r.tl, by).map((x) => x.words)));
+    assert.deepEqual(r.tl.tracks.find((t) => t.id === 'A9')!.clips.map((c) => [c.id, c.at]), [['bed', 0]]);
+  });
+  ok('take 1 put back whole brings its mix back: its three shots, the carried line on Dialogue 2, the film\'s length', () => {
+    const back = putTake(r.tl, 'S2', T('S2', 1), 'take 1', by, 'w1', order)!;
+    assert.deepEqual(shape(back.tl, 'S2'), shape(mixed, 'S2'));
+    assert.equal(totalF(back.tl), totalF(mixed));
+    assert.ok(back.tl.tracks.find((t) => t.id === 'A2')!.clips.some((c) => c.id.startsWith('b2a')), 'the carried line is back on A2');
+  });
+  // the spoken lines a lay takes out, by the takes' word times (made-up lines)
+  const words: Record<string, { text: string; start: number; end: number }[]> = {
+    [`generations/S2/takes/take1`]: [
+      { text: 'The', start: 0.2, end: 0.4 }, { text: 'lamp', start: 0.4, end: 0.8 }, { text: 'is', start: 0.8, end: 1 }, { text: 'out.', start: 1, end: 1.5 },
+      { text: 'Row', start: 3.2, end: 3.5 }, { text: 'to', start: 3.5, end: 3.7 }, { text: 'the', start: 3.7, end: 3.9 }, { text: 'rock.', start: 3.9, end: 4.4 },
+      { text: 'Hold', start: 6.2, end: 6.5 }, { text: 'the', start: 6.5, end: 6.7 }, { text: 'light.', start: 6.7, end: 7.2 },
+    ],
+    [`generations/S2/takes/take3`]: [{ text: 'The', start: 0.3, end: 0.5 }, { text: 'lamp', start: 0.5, end: 0.9 }, { text: 'is', start: 0.9, end: 1.1 }, { text: 'out.', start: 1.1, end: 1.6 }],
+  };
+  const wordsOf = (d: string) => words[d.replace(/^.*?(generations\/)/, '$1')];
+  ok('the lines a lay takes out are said: take 3 keeps "The lamp is out." and loses the other two', () => {
+    const g = linesGone(mixed, r.tl, wordsOf);
+    assert.ok(g, 'something said');
+    assert.deepEqual(g!.lines.map((l) => l.text), ['Row to the rock.', 'Hold the light.']);
+  });
+}
 
 if (failed.length) { console.log(`lay-test: ${failed.length} of ${n + failed.length} failed`); process.exit(1); }
 console.log(`lay-test: ${n} checks passed`);

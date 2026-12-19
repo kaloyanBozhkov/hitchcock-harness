@@ -16,7 +16,7 @@
 // pick-up's own shot as in the film. Nothing on disk is changed.
 import type { Timeline } from '@/server/types';
 import { genOf, placeTag, shotPlaces, takeFolder, takeLabel, type GenPlan, type Made } from '@/components/shots/places';
-import { parseShotId } from './shotCols';
+import { parseShotId, plainTag, sceneTag } from './shotCols';
 import { madeFromOf, shotsOf, withMadeFrom, type BySrc, type TakeShots } from './shots';
 import { withUnderPlan } from './shotPlan';
 
@@ -115,6 +115,20 @@ function numbersOf(own: { n: number; i: number; tag?: string }[], place: (i: num
   return { ids: parts.map((x) => x.n), ...(lettered ? { tags: parts.map((x) => x.tag) } : {}) };
 }
 
+/** The numbers of a take whose shots stand in more than one scene: `ids` each shot's place number in its own
+ *  scene, `tags` every shot's id, a shot of another scene than `home` named with it ("S3:4"; shotCols.ts sceneTag).
+ *  Undefined when two shots of one scene stand for one place. */
+function splitNumbers(own: { n: number; i: number; tag?: string }[], place: (i: number) => string | undefined, scenes: string[], home: string): { ids: number[]; tags: string[] } | undefined {
+  const parts = own.map((s, k) => {
+    const p = place(s.i);
+    const id = p !== undefined ? parseShotId(plainTag(p)) : undefined;
+    const x = id ?? { n: s.n, tag: plainTag(s.tag ?? String(s.n)) };
+    return { n: x.n, tag: scenes[k] !== home ? `${scenes[k]}:${x.tag}` : x.tag };
+  });
+  if (new Set(parts.map((x) => x.tag)).size !== parts.length) return undefined;
+  return { ids: parts.map((x) => x.n), tags: parts.map((x) => x.tag) };
+}
+
 /** The takes as the Takes view lists them (see the head of this file). `gens` and `checks` are the Shots page's
  *  (GET …/shotlist); without them the pick-ups keep the numbers the server gave. `keep`: the last answer's `placed`. */
 export function pickupView(input: {
@@ -122,8 +136,11 @@ export function pickupView(input: {
   gens?: GenPlan[]; checks?: Record<string, number[]>; cut?: Timeline; keep?: Map<string, Placed>;
 }): PickupView {
   const alias = copiesOf(input.takes);
-  // a pick-up's take named as the cut names it: "FIX-tight-S6 · take 2" (the server says "FIX tight S6 · take 2")
-  const listed = input.takes.filter((t) => !alias.has(t.src)).map((t) => (isPickup(t) ? { ...t, name: `${genOf(t.src)} · ${lower(takeLabel(t.name, genOf(t.src)))}` } : t));
+  // a pick-up's take named as the cut names it: "FIX-close-S6 · take 2" (the server says "FIX close S6 · take 2")
+  // a pick-up's scene is its stands record's when it names one ("FIX-S34-fluid" is no scene "S34"; its record
+  // says S4, the scene of most of its shots)
+  const recScene = (t: TakeShots) => input.gens?.find((g) => g.name === genOf(t.src))?.stands?.scene;
+  const listed = input.takes.filter((t) => !alias.has(t.src)).map((t) => (isPickup(t) ? { ...t, ...(recScene(t) && recScene(t) !== t.scene ? { scene: recScene(t)! } : {}), name: `${genOf(t.src)} · ${lower(takeLabel(t.name, genOf(t.src)))}` } : t));
   const placed = new Map<string, Placed>();
   const other = new Set<string>();
   const stands = new Map<string, { label?: string; note?: string; conflict?: string }>();
@@ -139,13 +156,15 @@ export function pickupView(input: {
       cut: unCopied(input.cut, alias),
     });
     // every shot of every take: the place it stands for, or none (with whether the film uses it)
-    const where = new Map<string, { place?: string; inFilm: boolean }>();
+    const where = new Map<string, { place?: string; scene?: string; inFilm: boolean }>();
+    let sceneNow = '';
     const put = (m: Made, place?: string) => {
       const k = otherKey(m.src, m.i);
-      if (!where.has(k) || (place && !where.get(k)!.place)) where.set(k, { ...(place ? { place } : {}), inFilm: m.inFilm });
+      if (!where.has(k) || (place && !where.get(k)!.place)) where.set(k, { ...(place ? { place, scene: sceneNow } : {}), inFilm: m.inFilm });
       if (m.label || m.note || m.conflict) stands.set(k, { ...(m.label ? { label: m.label } : {}), ...(m.note ? { note: m.note } : {}), ...(m.conflict ? { conflict: m.conflict } : {}) });
     };
     for (const s of list.scenes) {
+      sceneNow = s.id;
       for (const v of s.versions) for (const p of v.places) for (const m of p.versions) put(m, p.id);
       for (const m of s.other) put(m);
       for (const x of s.extras) put(x.v);
@@ -163,10 +182,24 @@ export function pickupView(input: {
         // a place the cut gave before stays when the cut no longer says (the shot was swapped out)
         if (kept && !kept.other.includes(i)) return kept.tags?.[i - 1] ?? String(kept.ids[i - 1]);
         // nothing says which place it stands for, the cut included: it is one of the other shots, in the film or not
-        // (before the one rule, one in the film stayed under its own number)
-        unknown.push(i);
+        // (never under its own number, even when it is in the film)
+        if (!unknown.includes(i)) unknown.push(i);
         return undefined;
       };
+      // a pick-up whose shots stand in more than one scene: each shot keeps its own scene's place, and the shots
+      // of a scene other than the take's carry it in their id ("S3:4"), so S3's place 4 and S4's place 4 stay two shots
+      // (a place the cut gave before and keeps, "S3:4", keeps its scene too)
+      const scenes = own.map((s) => where.get(otherKey(t.src, s.i))?.scene ?? (kept && !kept.other.includes(s.i) ? sceneTag(kept.tags?.[s.i - 1])?.scene : undefined) ?? t.scene);
+      if (scenes.some((x) => x !== t.scene)) {
+        const split = splitNumbers(own, place, scenes, t.scene);
+        if (split) {
+          placed.set(t.src, { ...split, other: unknown });
+          for (const i of unknown) other.add(otherKey(t.src, i));
+          const { ids: _i, tags: _t, ...rest } = t;
+          void _i; void _t;
+          return { ...rest, ...split, ...(unknown.length ? { unplaced: unknown } : {}) };
+        }
+      }
       const nums = numbersOf(own, place);
       const p: Placed = { ...(nums ?? { ids: own.map((s) => s.n), ...(own.some((s) => s.tag) ? { tags: own.map((s) => s.tag ?? String(s.n)) } : {}) }), other: unknown };
       placed.set(t.src, p);

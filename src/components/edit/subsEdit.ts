@@ -5,6 +5,7 @@ import type { Timeline, TimelineClip, TimelineTrack } from '@/server/types';
 import { smpte } from '@/components/lib/format';
 import { endF, findClip, lockedWhy, refuse, startF, type ClipRef, type Edit } from './model';
 import { cleanText, cuesToLines, isLine, isSrtClip, srtClipCues } from './subs';
+import { putWords, wordsForText } from './wordSubs';
 
 const clone = (tl: Timeline): Timeline => JSON.parse(JSON.stringify(tl)) as Timeline;
 
@@ -27,7 +28,10 @@ export function retypeLine(tl0: Timeline, r: ClipRef, raw: string): Edit | undef
   if (!text) return refuse('A line needs words. To take it out, select it and press Delete.');
   if (text === f.clip.text) return undefined;
   const tl = clone(tl0);
-  findClip(tl, r)!.clip.text = text;
+  const c = findClip(tl, r)!.clip;
+  // its words' times follow the new words: kept where they match, put in between, dropped when gone
+  if (c.words) putWords(c, wordsForText(c, text));
+  c.text = text;
   return { tl, note: `retyped the subtitle at ${smpte(f.clip.at, tl0.fps)}` };
 }
 

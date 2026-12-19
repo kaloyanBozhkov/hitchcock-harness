@@ -5,7 +5,7 @@
 // (putShot's `into`), "Update the timeline" leaving a chosen layout alone, and the layouts sample.
 import assert from 'node:assert/strict';
 import type { Timeline } from '../src/server/types';
-import { chooseLayout, framingKey, layoutContent, layoutInCut, layoutOfTake, layoutShotOfTake, safeSwaps, sameLayout, sceneLayouts, swapCheck, type BoardsIn, type PrevizIn, type TakeLayoutIn } from '../src/components/edit/layouts';
+import { chooseLayout, framingKey, layoutBlocks, layoutContent, layoutInCut, layoutOfTake, layoutShotOfTake, safeSwaps, sameLayout, sceneLayouts, swapCheck, type BoardsIn, type PrevizIn, type TakeLayoutIn } from '../src/components/edit/layouts';
 import { bringUp, buildScene, type PlanScene } from '../src/components/edit/planned';
 import { inFilm, ownShot, putShot, shotNo, shotsOf, withPicks, type BySrc, type TakeShots } from '../src/components/edit/shots';
 import { sentLayout } from '../src/server/edit/layouts';
@@ -267,6 +267,33 @@ ok('the layouts sample: two layouts of S3, four safe swaps, the cut on Layout 1,
   assert.equal(src.scenes.find((x) => x.id === 'S3')!.shots!.length, 6);
   assert.equal(buildScene(src.scenes.find((x) => x.id === 'S3')!, src.pace, 24).timing.by, 'previz');
   assert.deepEqual(mockLayouts('sample-day1-takes'), []);
+});
+
+ok('every layout at once: one block a layout, oldest first, each with its own takes; the unclaimed takes in the film\'s', () => {
+  const [s3] = mockLayouts('sample-day1-layouts-both')!;
+  const [l1, l2] = s3.layouts;
+  assert.deepEqual([l1.takes.map((t) => t.name), l2.takes.map((t) => t.name)], [['take 1', 'take 2'], ['take 3']]);
+  const c = day1SampleCut('sample-day1-layouts-both')!.current!;
+  assert.equal(layoutInCut(c, 'S3', s3.layouts)?.n, 1);
+  const tk = (src: string, scene = 'S3') => ({ src, scene });
+  const takes = [...l1.takes.map((t) => tk(t.src)), ...l2.takes.map((t) => tk(t.src)), tk('FIX-S3/take1.mp4'), tk('S1/take1.mp4', 'S1')];
+  const short = (bs: ReturnType<typeof layoutBlocks<{ src: string; scene: string }>>) => bs.map((b) => [b.layout.n, b.takes.map((t) => t.src.split('/').slice(-2).join('/')), b.inFilm, b.home, b.foreign]);
+  // the film on Layout 1: Layout 1's block is the film's, with the pick-up and the other scene's take; Layout 2's foreign
+  assert.deepEqual(short(layoutBlocks(s3.layouts, 'S3', takes, l1)), [
+    [1, ['takes/take1.mp4', 'takes/take2.mp4', 'FIX-S3/take1.mp4', 'S1/take1.mp4'], true, true, false],
+    [2, ['takes/take3.mp4'], false, false, true],
+  ]);
+  // the film on Layout 2: the other way round
+  assert.deepEqual(short(layoutBlocks(s3.layouts, 'S3', takes, l2)).map((b) => [b[0], (b[1] as string[]).length, b[2], b[3], b[4]]), [[1, 2, false, false, true], [2, 3, true, true, false]]);
+  // nothing in the cut says: none foreign, the unclaimed takes with the shown storyboard's layout (the tabs open on it)
+  assert.deepEqual(short(layoutBlocks(s3.layouts, 'S3', takes)).map((b) => [b[0], (b[1] as string[]).length, b[2], b[3], b[4]]), [[1, 2, false, false, false], [2, 3, false, true, false]]);
+  // every take is drawn once: the blocks together are the takes
+  const all = layoutBlocks(s3.layouts, 'S3', takes, l1).flatMap((b) => b.takes);
+  assert.equal(all.length, takes.length);
+  assert.equal(new Set(all.map((t) => t.src)).size, takes.length);
+  // a layout with no take yet has an empty block (the layouts sample's Layout 2)
+  const [one] = mockLayouts('sample-day1-layouts')!;
+  assert.deepEqual(layoutBlocks(one.layouts, 'S3', one.layouts[0].takes.map((t) => tk(t.src)), one.layouts[0]).map((b) => b.takes.length), [2, 0]);
 });
 
 console.log(`ok · ${n} checks`);

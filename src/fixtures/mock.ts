@@ -23,6 +23,7 @@ import { gapsSampleCut, gapsSampleFilms, gapsSampleState } from './framegaps';
 import { cleanedSampleCut, cleanedSampleFilms, cleanedSampleState } from './cleaned';
 import { withMockRemoved } from './removed';
 import { withMockInFlight } from './inflight';
+import { withMockSettled } from './settled';
 
 export const isMock = () => process.env.MOCK === 'boards';
 const set = () => FIXTURES_BOARDS;
@@ -41,7 +42,7 @@ const runningListeners = (store.running ??= new Set());
 
 export const mockFilms = () => [...set().films, ...sampleFilms(), ...releaseSampleFilms(), ...leftSampleFilms(), ...castSampleFilms(), ...castKindFilms(), ...day1SampleFilms(), ...storySampleFilms(), ...soundSampleFilms(), ...soundCardsFilms(), ...afterlockSampleFilms(), ...elementsSampleFilms(), ...trimSampleFilms(), ...gapsSampleFilms(), ...cleanedSampleFilms()].map(withReleasing);
 export const mockLibrary = () => FIXTURE_LIBRARY;
-export const mockState = (film: string) => withMockInFlight(film, withMockRemoved(film, withRelease(film, baseState(film))));
+export const mockState = (film: string) => withMockSettled(film, withMockInFlight(film, withMockRemoved(film, withRelease(film, baseState(film)))));
 /** The sample's release in brief, as the real reader puts it in the state (read/post.ts): the release file in memory
  *  (server/release/file.ts mockReleases) or its seed, and the ticks in memory (server/edit/left.ts mockLeft) or theirs,
  *  read off their shared globals so this file imports neither ("Waiting for you" for posting). */

@@ -17,7 +17,7 @@ import { PlatformSend, useFinalInfo } from './PlatformSend';
 import { PlatformText } from './PlatformText';
 import { LookFold } from './PlatformLook';
 import { DockProvider } from './layout';
-import { Facts } from './ReleaseOpen';
+import { Facts, NoFinalLine } from './ReleaseOpen';
 import { NoTexts } from './AskAlma';
 import { useState } from 'react';
 import { PhoneBar, phoneMain } from './PhoneBar';
@@ -33,25 +33,26 @@ export function PhoneReleaseList({ rel, file, now, state, base }: { rel: Rel; fi
   const secs = rel.view?.finalFile?.seconds;
   return (
     <div data-phone-release className="touch-targets flex min-h-full flex-none flex-col">
-      <Header crumbs={[{ label: state.film.title, href: base }, { label: 'Release' }]} meta="" phoneSub={`Release · ${postedCount(file).words}`} />
+      <Header crumbs={[{ label: state.film.title, href: base }, { label: 'Release' }]} meta="" phoneSub={file.final ? `Release · ${postedCount(file).words}` : 'Release · no final yet'} />
       <div className="flex flex-col gap-1 px-4 pb-1 pt-4">
         <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em]">Release</h1>
         <span className="text-[13px] text-sub">{state.film.title}{secs ? `, ${clockOf(secs)}` : ''}</span>
       </div>
       <StepIntro step="release" className="px-4 pt-4" />
       <div className="flex flex-col gap-4 px-4 pt-3">
+        {!file.final && <NoFinalLine rel={rel} phone />}
         {waves(file, now).map((w) => (
           <section key={w.key} className="flex flex-col gap-2">
             <h2 className="m-0 text-[13px] font-normal text-sub">{w.label}</h2>
-            {w.ids.map((id) => <PhoneRow key={id} file={file} p={file.platforms.find((x) => x.id === id)!} now={now} href={`${base}/release/${id}`} next={n?.platform.id === id} />)}
+            {w.ids.map((id) => <PhoneRow key={id} file={file} p={file.platforms.find((x) => x.id === id)!} now={now} href={`${base}/release/${id}`} next={!!file.final && n?.platform.id === id} />)}
           </section>
         ))}
       </div>
       <div className="flex flex-col gap-4 px-4 pb-4 pt-4">
-        {!file.platforms.length && <NoTexts film={rel.view?.film ?? ''} final={file.final!} />}
+        {!file.platforms.length && <NoTexts film={rel.view?.film ?? ''} final={file.final} cut={rel.view?.cut?.version} />}
         <Facts file={file} run={rel.run} />
       </div>
-      {n && <PhoneBar><Link href={`${base}/release/${n.platform.id}`} data-phone-next className={phoneMain}>Go to {appName(n.platform)}</Link></PhoneBar>}
+      {n && file.final && <PhoneBar><Link href={`${base}/release/${n.platform.id}`} data-phone-next className={phoneMain}>Go to {appName(n.platform)}</Link></PhoneBar>}
     </div>
   );
 }
@@ -93,7 +94,7 @@ export function PhonePlatform({ rel, file, p, now, state, base }: { rel: Rel; fi
       <DockProvider value={dock}>
         {/* the whole text, editable as on the Mac: one box per platform part, full width */}
         <PlatformText film={rel.view?.film ?? ''} state={state} file={file} p={p} st={st} now={now} run={rel.run} base={base} layout="one" phone finalFile={rel.view?.finalFile}
-          look={<LookFold film={rel.view?.film ?? ''} state={state} file={file} p={p} phone />} />
+          look={<LookFold film={rel.view?.film ?? ''} state={state} file={file} p={p} still={rel.view?.preview} phone />} />
         <PlatformSend rel={rel} file={file} p={p} now={now} final={final} base={base} phone layout="one" />
       </DockProvider>
       <PhoneBar dock={<span className="flex min-w-0 items-center gap-2 text-[12px] text-sub"><span className="flex-none font-medium text-ink">Sending it</span><span className="text-faint">·</span><StateWords st={st} tags={false} className="min-w-0" /></span>}>

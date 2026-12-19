@@ -110,6 +110,10 @@ When the user writes to you about a card that asks (its chip rides along with th
 - **You can say it yourself.** `"progress": "one line of what is being done"` on a card that asks puts it in progress with that line; take the key off when you ask again.
 - **Never leave a card waiting whose question is no longer open.** A card overtaken by events, answered in words, or replaced by a newer card gets its `"answer"` with a note saying which. "Waiting for you" must hold only what really waits for the user.
 
+## Cards the user's edit probably settled
+
+The harness never answers or closes a card itself. When the user puts a take into the film on the timeline (or takes it out) and an open card offers that take as one of its files, the harness marks the card "Probably settled": it keeps its buttons, moves under "Probably settled by your edits" and stops counting as waiting. You are told once, with the user's next message, in a line like "The user put FIX-S6-shout take 2 in the film at 23:10; the card ASK-S6-shout-pick offers it and still asks. If that settles it, close the card with a note; if not, leave it." Check the card against the cut. If the edit answers it, set its `"answer"` to the option that matches, or to `{"note": "settled in the edit: <what the user did>", "at": "<now, ISO>"}`. If the card still asks something the edit did not answer (a fix in the sound, a retake), leave it, or rewrite it with a new `"updated"` so it asks only what is still open. The harness can only see this for a card that gives each take as a file (`items` with `"file"`, or options with a file). A card whose options are words only, such as "edited-take1" or "good-enough", is never marked, so give the takes a card is about as files.
+
 ## A card that says where it belongs
 
 Older cards are placed by their section and title words, which is a guess. A card you write now says it. Add these to any card; all are optional:

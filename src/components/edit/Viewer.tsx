@@ -17,7 +17,8 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Timeline, TimelineClip } from '@/server/types';
 import { mediaUrl, releaseMedia } from '@/components/media/Media';
 import { endF, pictureSegments, speedOf, startF } from './model';
-import { dissolveJoins, placeClip, picturePieces, videoLayout, type FullBase, type FullInfo, type Piece, type Placed } from './fullsize';
+import { dissolveJoins, placeClip, videoLayout, type FullBase, type FullInfo, type Piece, type Placed } from './fullsize';
+import { useLandedFull } from './landedFull';
 import { levelAt } from './controls';
 import { fadeDb } from './fades';
 import { ownPause } from './ownPause';
@@ -329,8 +330,9 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
   const a = useRef<HTMLVideoElement>(null);
   const b = useRef<HTMLVideoElement>(null);
   const front = useRef<0 | 1>(0);
-  // the stretches to play: the 1080p view's pieces, else each picture clip from its own file
-  const pieces = useMemo(() => (full ? picturePieces(tl, full.info, full.base) : undefined), [tl, full]);
+  // the stretches to play: the 1080p view's pieces, else each picture clip from its own file. A full-size file that
+  // lands meanwhile is taken at once when paused, and while playing once the playhead is not on its clip
+  const { pieces } = useLandedFull(full, tl, rate !== 0, frame);
   // a planned shot or a board is drawn over the player (PlannedView), never played as a file
   const live = useMemo(() => (tl.tracks.some((t) => t.clips.some((c) => c.plan)) ? { ...tl, tracks: tl.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => !c.plan) })) } : tl), [tl]);
   const segs = useMemo<Piece[]>(() => pieces ?? pictureSegments(live).map((g) => ({ from: g.from, to: g.to, src: g.clip.src ?? '', clip: g.clip,
@@ -544,14 +546,48 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
   }, [onLoading]);
   useEffect(() => () => loading(false), [loading]);
 
+  // Paused on a clip whose full-size file just landed: the frame shown is held over the player, drawn once,
+  // and fades out once the sharper one is there, so it sharpens in place rather than snapping
+  const veil = useRef<HTMLCanvasElement>(null);
+  const veiled = useRef(false);
+  const segsWas = useRef(segs);
+  const cover = (f: number) => {
+    const c = veil.current, el = els()[front.current];
+    if (!c || !el || el.readyState < 2 || !el.videoWidth) return;
+    const was = segsWas.current.find((x) => x.from <= f && x.to > f), now = segs.find((x) => x.from <= f && x.to > f);
+    if (!was || !now || was.clip.id !== now.clip.id || srcOf(was) === srcOf(now) || el.dataset.src !== srcOf(was)) return;
+    try {
+      c.width = el.videoWidth; c.height = el.videoHeight;
+      c.getContext('2d')?.drawImage(el, 0, 0, c.width, c.height);
+    } catch { return; }
+    c.style.transition = 'none';
+    c.style.transform = el.style.transform;
+    c.style.opacity = el.style.opacity || '1';
+    c.dataset.on = '1';
+    veiled.current = true;
+  };
+  const unveil = (now = false) => {
+    const c = veil.current;
+    if (!c || !veiled.current) return;
+    veiled.current = false;
+    if (now) { c.style.transition = 'none'; c.style.opacity = '0'; c.dataset.on = ''; return; }
+    // two frames: the new picture is on screen under it first
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (veiled.current) return; c.style.transition = 'opacity 320ms ease-out'; c.style.opacity = '0'; c.dataset.on = ''; }));
+  };
+  const paused = (f: number) => { const r = show(f, false, true); loading(!r.frame); if (r.frame) unveil(); };
+
   useEffect(() => {
+    const was = segsWas.current;
+    if (rate === 0 && was !== segs && pieces) cover(frame);
+    segsWas.current = segs;
     if (rate !== 0) return;
-    loading(!show(frame, false, true).frame);
+    paused(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- show reads the current segments; it is redefined each render
   }, [frame, rate, segs]);
 
   useEffect(() => {
     if (rate === 0) return;
+    unveil(true);
     const [ea, eb] = els();
     for (const e of [ea, eb]) if (e) { e.playbackRate = Math.abs(rate); e.preload = 'auto'; }
     let raf = 0;
@@ -620,7 +656,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
 
   const first = segs[0];
   // paused: a file that lands after the playhead moved is shown then (the picture before it stays until it does)
-  const again = () => { if (rateRef.current === 0) loading(!show(cb.current.frame, false, true).frame); };
+  const again = () => { if (rateRef.current === 0) paused(cb.current.frame); };
   useEffect(() => { againRef.current = again; });
   // the 1080p view: where the picture at the playhead comes from
   const here = pieces ? segs.find((x) => x.from <= frame && x.to > frame) : undefined;
@@ -634,6 +670,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     <span className={className} style={{ position: 'absolute', inset: 0 }}>
       <video ref={a} playsInline muted preload="metadata" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: first ? 1 : 0 }} {...ev} />
       <video ref={b} playsInline muted preload="metadata" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: 0 }} {...ev} />
+      <canvas ref={veil} data-landed-veil aria-hidden className="pointer-events-none absolute inset-0 size-full object-contain" style={{ opacity: 0 }} />
       {pieces && (
         <span data-source={here?.kind} className={`pointer-events-none absolute bottom-2 left-2 whitespace-nowrap rounded-[4px] bg-black/60 px-1.5 py-px font-mono text-[10px] transition-colors duration-200 ${here?.kind === 'small' ? 'text-warn' : 'text-sub'}`}>
           {here ? (here.kind === 'small' ? '480p · not upscaled' : `1080p · ${here.label}`) : 'no picture'}

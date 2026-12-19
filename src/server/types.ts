@@ -156,6 +156,9 @@ export interface TakeRef {
    *  `at`: when it went out (the sent record's `submitted`, else the job id file's time); `model`: "MAGI-2",
    *  "Seedance draft", from its spend row or sent record; `on`: the service ("Higgsfield", "fal"), when either names it. */
   flight?: { at: string; model?: string; on?: string };
+  /** The take's full-size jobs still being made: a `<G>-take<N>-1080p.jobid` (or `…-1080p-up.jobid`) beside
+   *  it with no complete `…-1080p.mp4` (`…-1080p-up.mp4`) yet, no refund or failed row. Absent once the file landed. */
+  fullFlights?: { at: string; pass: 'seedance' | 'upscale' }[];
 }
 
 /** How the current cut was read: the cut's name, the files it came from, the date, and a one-line label
@@ -413,6 +416,9 @@ export interface FeedCard {
   fileLine?: { name: string; sub?: string; path?: string };
   /** A short note of Alma's, set apart under the words. */
   note?: string;
+  /** The user's own edit since the card was asked probably settled it: the card
+   *  still asks and keeps its buttons, is listed after what truly waits and is not counted. Set by the state reader. */
+  settledBy?: { take: string; label: string; at: string; how: 'in' | 'out' };
   /** The sound designer's pick card: each sound of the scene with its place on the cut and its tries. */
   sounds?: FeedSound[];
   /** The debrief card: how many questions, how many answered or skipped. */
@@ -596,6 +602,10 @@ export interface TimelineClip {
   id: string;
   src?: string;                 // path relative to the film repo (assets/films/<film>/…), video or audio or an SRT for captions; absent on a subtitle line (text)
   text?: string;                // a subtitle line on a captions track (14 Nov): one or two lines, "\n" between them; such a clip has no src. On a planned clip (`plan`): the line's words, the shot's description
+  /** A subtitle line's words as spoken: each word as drawn (with its punctuation) and the second,
+   *  from the line's start, it appears at; in order, inside the line, the words of `text` in order. Drawn word by word
+   *  only on a track with `reveal: "words"` (components/edit/wordSubs.ts); the line stays one line to edit. */
+  words?: LineWord[];
   in: number;                   // source in-point, seconds
   out: number;                  // source out-point, seconds
   at: number;                   // position on the timeline, seconds
@@ -672,8 +682,18 @@ export interface TimelineTrack {
    *  track; each of its clips lies exactly over a clip of it (same place, same length), the one there muted while the
    *  cleaned one plays. A move, trim, split, ripple or delete of the shot does the same to the cleaned clip. */
   cleanedFrom?: string;
+  /** A captions track: "line" (the default) draws each line whole; "words" draws a line that
+   *  carries its words' times word by word as spoken, each word in its final place (components/edit/wordSubs.ts). */
+  reveal?: CaptionReveal;
+  /** A captions track: true fades each line in (word by word, each word as it comes) over a
+   *  few frames; absent or false, lines appear hard. Never a fade out: a line is gone at its last frame. */
+  fade?: boolean;
   clips: TimelineClip[];
 }
+/** How a captions track draws its lines: whole, or word by word as spoken. Room is left for "words-highlight". */
+export type CaptionReveal = 'line' | 'words';
+/** One word of a subtitle line: as drawn, and the second from the line's start it appears at. */
+export interface LineWord { t: number; text: string }
 export interface TimelineMarker {
   at: number; text: string; by?: 'user' | 'alma';
   /** A note the user left for Alma on the phone while watching (notesForAlma.ts): it waits on the cut as this
@@ -691,6 +711,16 @@ export interface PictureMade {
   shots: number; frames: number;
   /** The upscaled cut used: its version, its file (relative to the film repo) and the cheap pass's name. */
   base?: { version: string; path: string; label: string };
+  /** (a master read as up to date although a take's 1080p landed while it rendered): the moment its
+   *  sources were read, less the time a full-size file must rest before it is taken (SETTLE_MS). A full-size file
+   *  written after it was not in this picture; one written before it was seen. A master is judged against this rather
+   *  than its record's `at` (when it finished). Absent on masters made before: `at` is used, as it always was. */
+  sourcesAt?: string;
+  /** the full-size file of its own each shot's picture was drawn from, by the clip's own file (its
+   *  src): "…/S1-take4-480p.mp4" → "…/S1-take4-1080p-up.mp4". A shot that would now be drawn from another file (the
+   *  take's own 1080p in place of its upscaled file) makes the master out of date, whatever the times say. Only shots
+   *  drawn from a file of their own (take, upscaled, original) are here. Absent on masters made before. */
+  files?: Record<string, string>;
 }
 /** `outputs` and `loudness`: a master made by "Render master" (the sharing set): the files it
  *  wrote, the first the master itself (with subtitles when the cut has any), the second the same film without them,

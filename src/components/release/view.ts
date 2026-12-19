@@ -15,6 +15,10 @@ export interface ReleaseView {
   problems?: string[];
   /** Everything derive.ts works out, at the server's clock (for Alma and scripts; the page derives with its own). */
   derived?: Derived;
+  /** A release with no final: a film file the preview can take a still from, the newest of the 480p
+   *  previews and the masters on offer (a frame of it at 480 wide, through the media route); absent when the film has
+   *  neither, and the preview draws its text over a plain tile. */
+  preview?: string;
   /** The masters on offer, newest first: while no final is named, or with ?masters=1. */
   masters?: MasterOption[];
   /** The final's own file: its size and length. */

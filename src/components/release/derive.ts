@@ -250,6 +250,8 @@ export function platformStatus(file: ReleaseFile, pid: string, now: Date): Statu
     const done = p.upload.hand.filter((x) => x.done).length, m = p.upload.hand.length + extra;
     if (done > 0 && m > 0) tags.unshift({ text: `By hand, step ${Math.min(done + 1, m)} of ${m}`, tone: 'quiet' });
   }
+  // a release started before its final: the texts are ready, the post waits for the file
+  if (!file.final) tags.push({ text: WAITS_FOR_FINAL, tone: 'quiet' });
   return mk('ready');
 }
 
@@ -294,12 +296,19 @@ export function sharedTouch(file: ReleaseFile, pid: string, fid: string, now: Da
 
 // ---- the go
 
+/** A release started before its final: why nothing can be sent yet, on every send control. */
+export const NO_FINAL_WHY = 'No final yet: name the final first.';
+/** The quiet tag of a Ready platform in a release with no final: its texts are ready, its post waits. */
+export const WAITS_FOR_FINAL = 'waits for the final';
+/** The one line at the top of a Release page with no final. */
+export const NO_FINAL_LINE = 'No final yet. The texts can be written, picked and edited now; posting waits until a final is named.';
+
 /** Whether "Post now" and "Schedule…" may be pressed, and the reason on the button line when not. */
 /** `out`: the file that goes out (outfile.ts outFile); while its smaller file is being made the go waits for it. */
 export function goCheck(file: ReleaseFile, pid: string, now: Date, out?: { making?: { state: string; percent?: number } }): { ok: true } | { ok: false; why: string } {
   const p = platformOf(file, pid);
   if (!p) return { ok: false, why: `There is no platform "${pid}".` };
-  if (!file.final) return { ok: false, why: 'No final yet. Name the final first.' };
+  if (!file.final) return { ok: false, why: NO_FINAL_WHY };
   const st = platformStatus(file, pid, now);
   if (st.state === 'posted') return { ok: false, why: `${appName(p)} is already posted.` };
   if (st.state === 'waiting') return { ok: false, why: 'Already asked. Alma shows you the exact text and file first.' };
@@ -379,7 +388,7 @@ export function deriveAll(file: ReleaseFile, now: Date) {
     captions: Object.fromEntries(file.platforms.map((p) => [p.id, postedParts(file, p.id).map((x) => ({ part: x.part.id, text: x.text }))])),
     // the cover frame in use on each platform that has one, Alma's or the user's own, and its offset in
     // whole milliseconds (thumbnailOffset)
-    thumbnails: Object.fromEntries(file.platforms.flatMap((p) => { const o = pickedFrame(p); return o ? [[p.id, { option: o.id, at: o.at, thumbnailOffset: thumbOffset(p)!, ...(o.by ? { by: o.by } : {}) }]] : []; })),
+    thumbnails: Object.fromEntries(file.platforms.flatMap((p) => { const o = pickedFrame(p); return o && o.at !== undefined ? [[p.id, { option: o.id, at: o.at, thumbnailOffset: thumbOffset(p)!, ...(o.by ? { by: o.by } : {}) }]] : []; })),
   };
 }
 export type Derived = ReturnType<typeof deriveAll>;

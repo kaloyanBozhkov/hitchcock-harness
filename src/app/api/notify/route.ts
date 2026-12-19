@@ -10,9 +10,12 @@
 // `event: groups` with {slug: {status, releasing}} for the films whose sidebar group (In progress or Delivered) changed
 // (src/server/films/groups.ts): on connect the ones changed since the server started, if any, then each change as it
 // comes (a tick of "Publish on every platform", a platform posted, Alma's write to either file). No `id:` either.
+// `event: bell` with {needs, news, waits, stopped}: the header bell's numbers, once on connect and then
+// at each change of its list (an open panel reads the list again). No `id:` either.
 import { connection } from 'next/server';
 import { isMock, mockRunning, mockSubscribeRunning } from '@/fixtures/mock';
 import { notifyHub } from '@/server/claude/notify';
+import { bell } from '@/server/bell';
 import { filmGroupsNow, onFilmGroups, type FilmGroup } from '@/server/films/groups';
 import type { HarnessNotice } from '@/server/types';
 import { lastEventId, shortStream, TUNNEL_RETRY_MS, viaTunnel } from '@/server/sse';
@@ -58,6 +61,9 @@ export async function GET(req: Request): Promise<Response> {
       const groups = filmGroupsNow();
       if (Object.keys(groups).length) sendGroups(groups);
       const offGroups = onFilmGroups((changed) => { sendGroups(changed); ender.news(); });
+      const sendBell = (c: { needs: number; news: number; waits: number; stopped: number }): void => write(`event: bell\ndata: ${JSON.stringify(c)}\n\n`);
+      const offBell = bell().subscribe((c) => { sendBell(c); ender.news(); });
+      sendBell(bell().counts());
       const ping = setInterval(() => write(': ping\n\n'), 15000);
       cleanup = () => {
         if (done) return;
@@ -69,6 +75,7 @@ export async function GET(req: Request): Promise<Response> {
         offRunning();
         offWaiting();
         offGroups();
+        offBell();
         try { controller.close(); } catch { /* already closed */ }
       };
       req.signal.addEventListener('abort', () => cleanup());

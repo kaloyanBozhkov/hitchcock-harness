@@ -14,6 +14,7 @@ import type { FilmTarget } from '../actions/film';
 import { isDropFile, takeIn, takeInVersion, takeInWaiting } from './alma-drop';
 import { afterNewVersion, auto480p, queueRender } from './render';
 import { CUT_DIR, listVersions, RENDERS_DIR } from './timeline';
+import { noteAlmaCut } from '../bell';
 
 interface CutWatch { watcher: FSWatcher; film: FilmTarget; root: string }
 const g = globalThis as unknown as { __cutWatches?: Map<string, CutWatch | FSWatcher> };
@@ -27,9 +28,9 @@ function listen(cw: CutWatch): void {
     const rel = path.relative(cw.root, p);
     const v = /^(v\d+)\.json$/.exec(rel)?.[1];
     // the check first (its refusal log, as before), then the fallback for a version written by hand
-    if (v) return quiet(afterNewVersion(cw.film.slug, v, 'file').finally(() => takeInVersion(cw.film, v)));
+    if (v) return quiet(afterNewVersion(cw.film.slug, v, 'file').finally(() => takeInVersion(cw.film, v).then((r) => noteAlmaCut(cw.film.slug, r))));
     const drop = /^alma\/([^/]+)$/.exec(rel)?.[1];
-    if (drop) return isDropFile(drop) ? quiet(takeIn(cw.film, p)) : undefined;
+    if (drop) return isDropFile(drop) ? quiet(takeIn(cw.film, p).then((r) => noteAlmaCut(cw.film.slug, r))) : undefined;
     // the 480p asked for (Alma, when she needs to look at her change): made once; one there is the answer
     const asked = /^renders\/(v\d+)\.proxy-requested$/.exec(rel)?.[1];
     if (asked) return quiet(queueRender(cw.film.slug, asked, 'proxy'));

@@ -87,6 +87,14 @@ async function releasingOf(dir: string, warn: Warnings): Promise<FilmRef['releas
   return { platforms: r.platforms, posted: r.posted };
 }
 
+/** The release file names a final (`final.path`). A file that cannot be read or parsed counts as having one, as the
+ *  file's being there did before. */
+async function hasFinal(file: string): Promise<boolean> {
+  let text: string;
+  try { text = await fs.readFile(file, 'utf8'); } catch { return false; }
+  try { const j = JSON.parse(text) as { final?: { path?: unknown } }; return typeof j?.final?.path === 'string'; } catch { return true; }
+}
+
 /** The furthest stage the folder shows, from what exists (a cheap guess for the sidebar). */
 async function stageOf(dir: string, delivered: boolean): Promise<Stage | undefined> {
   if (delivered) return 12;
@@ -103,7 +111,8 @@ async function stageOf(dir: string, delivered: boolean): Promise<Stage | undefin
   // the release file (Film Flow v3.4: the release starts from it); after the edit: a mix of stage 11 (audio/master/, or
   // the clean finished film in cut/ of older films), a full-size master of stage 10
   // (the app's own master render, cut/*1080*, video/1080/, never a file whose name says a smaller size)
-  if (await exists(path.join(dir, 'social', 'release.json'))) return 12;
+  // (a release file started before its final, is the texts written early: the film is not at Release yet)
+  if (await hasFinal(path.join(dir, 'social', 'release.json'))) return 12;
   if (await has('audio/master', /\.(wav|mp3|m4a|aac|flac)$/i, 1) || (await has('cut', /final-clean.*\.(mp4|mov)$/i, 0))) return 11;
   if (await has('cut/renders', /^v\d+-master(-\d+)?\.mp4$/, 0) || (await has('cut', /1080.*\.(mp4|mov|m4v)$/i, 0))
     || (await has('video/1080', /^(?!.*(?:[^0-9](?:[1-9][0-9]{2})p[^a-z0-9]|proxy)).*\.(mp4|mov|m4v)$/i, 0))) return 10;

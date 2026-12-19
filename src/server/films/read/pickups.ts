@@ -29,7 +29,8 @@ export async function readPickupWork(ctx: FilmCtx, scenes: SceneRefX[], unassign
     const dropped = (pv && await exists(abs(ctx, `${pv}/dropped.txt`))) || (g && await exists(abs(ctx, `${g.info.folder}/dropped.txt`)));
     out.push({
       name,
-      scenes: named.length ? named : g?.scene ? [g.scene.id] : [],
+      // the scenes its stands record names, when it names any (scenes.ts), else its folder's name, else its scene
+      scenes: g?.scene && g.info.fromRecord ? [g.scene.id, ...(g.info.scenes ?? []).filter((x) => x !== g.scene!.id)] : named.length ? named : g?.scene ? [g.scene.id] : [],
       previz: pvFiles.some((e) => /\.blend$/i.test(e.name) || (e.dir && e.name === 'built')),
       boards,
       checked: Object.values(qc ?? {}).some((q) => q.stage === 'previz' && q.target === name),

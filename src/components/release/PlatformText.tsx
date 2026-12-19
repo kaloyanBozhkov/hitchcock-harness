@@ -104,11 +104,12 @@ function Thumbs({ media, file, p, now, run, locked, phone, final }: { media: str
     if (!r.ok) return r.error;
     const took = r.file.platforms.filter((q) => { const o = q.thumbnail && pickedFrame(q); return o?.by === 'user' && o.at === pickedFrame(r.file.platforms.find((x) => x.id === p.id)!)?.at; });
     const saved = pickedFrame(r.file.platforms.find((x) => x.id === p.id)!)!;
-    const tc = timecode(saved.at, fps);
+    const savedAt = saved.at ?? at;
+    const tc = timecode(savedAt, fps);
     addChip({
       id: `release:thumb:${p.id}`,
       label: `${appName(p)} ${word}: the user's own frame, ${tc}`,
-      ref: `The user scrolled through the final and picked their own ${word} for ${nameList(took.map((q) => q.name))}: ${saved.at} s into the final (${tc}, frame ${frame + 1} at ${Math.round(rate * 1000) / 1000} fps). Recorded in social/release.json as the thumbnail option "${saved.id}" with by: "user", now thumbnail.pick${took.length > 1 ? ' on each' : ''}. Your offered frames stay as suggestions; leave the user's frame as it is. Buffer's thumbnailOffset for it: ${offsetMs(saved.at)} ms.`,
+      ref: `The user scrolled through the final and picked their own ${word} for ${nameList(took.map((q) => q.name))}: ${savedAt} s into the final (${tc}, frame ${frame + 1} at ${Math.round(rate * 1000) / 1000} fps). Recorded in social/release.json as the thumbnail option "${saved.id}" with by: "user", now thumbnail.pick${took.length > 1 ? ' on each' : ''}. Your offered frames stay as suggestions; leave the user's frame as it is. Buffer's thumbnailOffset for it: ${offsetMs(savedAt)} ms.`,
     });
     setPicking(false);
     setSaid(undefined);
@@ -131,6 +132,10 @@ function Thumbs({ media, file, p, now, run, locked, phone, final }: { media: str
     addChip({ id: 'release:thumb:all', label: 'The user\'s frame on the other platforms', ref: `The user applied ${p.name}'s cover frame to the other platforms: ${r.said}. In social/release.json each of them now has the same thumbnail option (by: "user", the same "at") as its pick, and none keeps its own ("own" removed).` });
   };
   const almas = t.options.filter((o) => o.by !== 'user');
+  // a release with no final: Alma's frames are kept and shown as their words; nothing is picked until the
+  // final is named. With a final, one of hers still without its time is shown the same way.
+  const noFinal = !file.final;
+  const asWords = (o: { at?: number }) => noFinal || o.at === undefined;
   const shown = locked ? t.options.filter((o) => o.id === t.pick) : [...almas, ...(mine ? [mine] : [])];
   return (
     <div data-thumbs className="flex flex-col gap-1.5">
@@ -140,22 +145,22 @@ function Thumbs({ media, file, p, now, run, locked, phone, final }: { media: str
           const sel = o.id === on;
           const yours = o.by === 'user';
           return (
-            <button key={o.id} type="button" role="radio" aria-checked={sel} data-thumb={o.id} data-thumb-yours={yours ? '' : undefined} disabled={locked} onClick={() => void pick(o.id)}
-              title={yours ? `Your frame, ${timecode(o.at, fps)}` : o.does} className={cn('relative flex min-w-0 cursor-pointer flex-col gap-[5px] border-0 bg-transparent p-0 text-left transition-colors duration-200 disabled:cursor-default', yours && 'duration-200 animate-in fade-in-0', sel ? 'text-ink' : 'text-sub')}>
+            <button key={o.id} type="button" role="radio" aria-checked={sel} data-thumb={o.id} data-thumb-yours={yours ? '' : undefined} data-thumb-words={asWords(o) ? '' : undefined} disabled={locked || asWords(o)} onClick={() => void pick(o.id)}
+              title={yours ? `Your frame, ${timecode(o.at ?? 0, fps)}` : o.does} className={cn('relative flex min-w-0 cursor-pointer flex-col gap-[5px] border-0 bg-transparent p-0 text-left transition-colors duration-200 disabled:cursor-default', yours && 'duration-200 animate-in fade-in-0', sel ? 'text-ink' : 'text-sub')}>
               <span className={cn('relative block aspect-[9/16] w-full max-w-[76px] overflow-hidden rounded-[7px] border bg-tile transition-[border-color,box-shadow] duration-200', sel ? 'border-ink shadow-[inset_0_0_0_1px_#fafafa]' : 'border-edge-strong')}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- the media route serves sized frames */}
-                <img key={o.at} src={mediaUrl(media, { w: 160, t: o.at })} alt="" draggable={false} onError={(e) => { e.currentTarget.style.display = 'none'; }} className="absolute inset-0 size-full object-cover duration-200 animate-in fade-in-0" />
-                <span aria-hidden className={cn('absolute left-[5px] top-[5px] size-3.5 rounded-full transition-[border-width,background-color] duration-200', sel ? 'border-[4.5px] border-ink bg-black' : 'border-[1.5px] border-ink bg-black/50')} />
+                {!asWords(o) && <img key={o.at} src={mediaUrl(media, { w: 160, t: o.at })} alt="" draggable={false} onError={(e) => { e.currentTarget.style.display = 'none'; }} className="absolute inset-0 size-full object-cover duration-200 animate-in fade-in-0" />}
+                <span aria-hidden className={cn(asWords(o) && 'hidden', 'absolute left-[5px] top-[5px] size-3.5 rounded-full transition-[border-width,background-color] duration-200', sel ? 'border-[4.5px] border-ink bg-black' : 'border-[1.5px] border-ink bg-black/50')} />
               </span>
               {yours
-                ? <span className="flex flex-col text-[11px] leading-[1.3]"><span className={sel ? 'text-ink' : 'text-ink-3'}>Your frame</span><span className="tabular-nums">{timecode(o.at, fps)}</span></span>
-                : <span className="line-clamp-3 text-[11px] leading-[1.3]">{o.does}</span>}
+                ? <span className="flex flex-col text-[11px] leading-[1.3]"><span className={sel ? 'text-ink' : 'text-ink-3'}>Your frame</span><span className="tabular-nums">{timecode(o.at ?? 0, fps)}</span></span>
+                : <span className="line-clamp-3 text-[11px] leading-[1.3]">{o.does}{!noFinal && o.at === undefined && <span className="text-faint"> · its time to come</span>}</span>}
             </button>
           );
         })}
         {!locked && (
-          <button type="button" data-frame-open aria-expanded={picking} onClick={() => { setPicking((v) => !v); setDone(undefined); }}
-            className={cn('flex min-w-0 cursor-pointer flex-col gap-[5px] border-0 bg-transparent p-0 text-left transition-colors duration-200', picking ? 'text-ink' : 'text-sub hover:text-ink')}>
+          <button type="button" data-frame-open aria-expanded={picking} disabled={noFinal} title={noFinal ? NO_FRAME_YET : undefined} onClick={() => { setPicking((v) => !v); setDone(undefined); }}
+            className={cn('flex min-w-0 cursor-pointer flex-col gap-[5px] border-0 bg-transparent p-0 text-left transition-colors duration-200 disabled:cursor-default disabled:opacity-50', picking ? 'text-ink' : 'text-sub enabled:hover:text-ink')}>
             <span className={cn('grid aspect-[9/16] w-full max-w-[76px] place-items-center rounded-[7px] border border-dashed transition-[border-color,background-color] duration-200', picking ? 'border-sub bg-raised' : 'border-edge-strong hover:border-sub')}>
               <ScrubIcon />
             </span>
@@ -163,6 +168,9 @@ function Thumbs({ media, file, p, now, run, locked, phone, final }: { media: str
           </button>
         )}
       </div>
+      <Reveal open={noFinal}>
+        <p data-thumbs-wait className="m-0 text-[11.5px] leading-[1.45] text-sub">{NO_FRAME_YET}</p>
+      </Reveal>
       <Reveal open={!locked && !!t.recheck}>
         <p data-cover-recheck className="m-0 text-[11.5px] leading-[1.45] text-warn">The final changed: check the {word}. Tap it to keep it.</p>
       </Reveal>
@@ -209,6 +217,8 @@ function Thumbs({ media, file, p, now, run, locked, phone, final }: { media: str
 }
 
 const NO_FRAMES: Thumbnail = { options: [] };
+/** Why no frame can be picked in a release with no final. */
+const NO_FRAME_YET = 'No final yet: a frame is picked from the final, once it is named. Alma\'s frames are kept as words until then.';
 
 /** A film strip with a play-head: "scrub through the video". */
 function ScrubIcon() {

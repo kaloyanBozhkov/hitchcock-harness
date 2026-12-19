@@ -10,7 +10,8 @@
 //   - the safe swaps (`safeSwaps`): the shots that are the same in two layouts, the same framing and the same line;
 //   - the warnings of a swap (`swapCheck`): a line that no longer matches the picture, a shot that no longer fits its
 //     place. A swap is never refused for them (the user's choice, 19 Nov: "Way 2 with safe swaps marked");
-//   - the step that puts a layout in the film (`chooseLayout`).
+//   - the step that puts a layout in the film (`chooseLayout`);
+//   - every layout's takes at once, one block a layout (`layoutBlocks`).
 import type { Timeline, TimelineClip } from '@/server/types';
 import { keepCleaned } from './cleaned';
 import { buildScene, type Pace, type PlanScene, type PrevizLine, type TakeIn } from './planned';
@@ -309,6 +310,39 @@ export function chooseLayout(tl0: Timeline, scene: string, l: Layout, put: { tak
   // the cleaned dialogue of the clips that went goes with them (cleaned.ts)
   const kept = keepCleaned(tl0, tl);
   return { tl: kept.tl, words: `${scene}: Layout ${l.n} in the film (${src}), ${what}${was && was.n !== l.n ? `, in place of Layout ${was.n}` : ''}${kept.said.length ? `; ${kept.said.join('; ')}` : ''}` };
+}
+
+// ---- every layout at once (Layout 2 under Layout 1): the Takes view's "All layouts" tab draws one block a layout, one under the other, each with its own
+// columns, as its own tab would draw it.
+
+export interface LayoutBlock<T> {
+  layout: Layout;
+  /** The takes its grid draws: the scene's takes made from it; the block of the film's layout also has every take the
+   *  scene's layouts do not claim (a pick-up, another scene's take), which each tab draws today, so none is drawn twice. */
+  takes: T[];
+  /** The layout the film uses for the scene. */
+  inFilm: boolean;
+  /** The block drawn as the film's layout's tab is (the playhead, the film's numbers, the unclaimed takes): the film's
+   *  layout, else the one the tabs open on. */
+  home: boolean;
+  /** Another layout than the film's: its shots go into places of the film's layout, as from its tab. */
+  foreign: boolean;
+}
+/** The blocks of the "All layouts" view of `scene`, oldest layout first. `inFilm`: the layout the cut uses (layoutInCut);
+ *  without one, none is foreign and the unclaimed takes go with the shown storyboard's layout, else the newest, as the
+ *  tabs open on it. */
+export function layoutBlocks<T extends { src: string; scene: string }>(layouts: Layout[], scene: string, takes: T[], inFilm?: Layout): LayoutBlock<T>[] {
+  const home = inFilm ?? layouts.find((l) => l.current) ?? layouts[layouts.length - 1];
+  return layouts.map((l) => ({
+    layout: l,
+    takes: takes.filter((t) => {
+      const own = t.scene === scene ? layoutOfTake(layouts, t.src) : undefined;
+      return own ? own.key === l.key : l.key === home?.key;
+    }),
+    inFilm: !!inFilm && inFilm.key === l.key,
+    home: l.key === home?.key,
+    foreign: !!inFilm && inFilm.key !== l.key,
+  }));
 }
 
 /** "Layout 2 · previz take 9 · boards v6 · 1 take": a layout in a few words. */

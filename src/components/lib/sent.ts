@@ -6,7 +6,7 @@
 import type { FilmState } from '@/server/types';
 import { gateItems, releaseWaiting, storyWait } from './derive';
 import { approvalWaitKey } from './approve';
-import { asksLeft, isRemoved, type Removal } from './remove';
+import { asksLeft, asksSettled, isRemoved, type Removal } from './remove';
 import { lockAskOf } from '@/components/feed/askMedia';
 
 export interface Sent {
@@ -83,7 +83,7 @@ export function listedKeys(s: FilmState): Set<string> {
   // state shows that card answered is not dropped as done (askMedia.ts lockAskOf)
   const story = storyWait(s.feed ? { ...s, feed: { ...s.feed, asks: s.feed.asks.filter((c) => !lockAskOf(c)) } } : s, []);
   const release = releaseWaiting(s);
-  return new Set([...(story && !isRemoved(s, story.key) ? [story.key] : []), ...asksLeft(s).map((c) => `card:${c.key}`), ...gateItems(s, []).map((g) => `gate:${g.key}`), ...(release ? [release.key] : [])]);
+  return new Set([...(story && !isRemoved(s, story.key) ? [story.key] : []), ...[...asksLeft(s), ...asksSettled(s)].map((c) => `card:${c.key}`), ...gateItems(s, []).map((g) => `gate:${g.key}`), ...(release ? [release.key] : [])]);
 }
 
 /** The sent items still kept aside: not run out, and still listed by the state. */

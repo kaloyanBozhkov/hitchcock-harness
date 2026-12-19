@@ -89,6 +89,8 @@ async function main() {
   const { pickupView } = await import('../src/components/edit/pickupRows');
   const { takeNames, shotsOf } = await import('../src/components/edit/shots');
   const { takeIn } = await import('../src/components/edit/takeIn');
+  const { loadWords } = await import('../src/server/edit/cut-check-files');
+  const { wordDirs, filmRel } = await import('../src/server/edit/cut-check');
   const { smpte } = await import('../src/components/lib/format');
 
   const repo = path.resolve(opt('repo') ?? harnessConfig().filmRepo);
@@ -160,8 +162,11 @@ async function main() {
   let at: number | undefined;
   if (opt('at') !== undefined) { at = framesOf(opt('at')!, fps); if (at === undefined) stop(`--at is a timecode (00:00:41:12) or seconds: "${opt('at')}" is not.`); }
 
+  // the takes' word times (stt.json): the cut's sounds and the take's, so the lines the change takes out are said
+  const dirOfSrc = (s: string) => { const x = filmRel(s); return x.slice(0, Math.max(0, x.lastIndexOf('/'))); };
+  const words = await loadWords(dir, [...new Set([...wordDirs(working), dirOfSrc(take0.src), ...(copy ? [dirOfSrc(copy.src)] : [])])]);
   const r = takeIn(working, view.by, names, order, {
-    scene: sceneId, take: take0, name, ...(cuts ? { cuts } : {}),
+    scene: sceneId, take: take0, name, ...(cuts ? { cuts } : {}), wordsOf: (d) => words.get(d),
     ...(list('shot') ? { shots: list('shot') } : {}), ...(list('leave-out') ? { leaveOut: list('leave-out') } : {}), ...(list('keep') ? { keep: list('keep') } : {}),
     ...(trims.length ? { trims } : {}), ...(copy ? { copy } : {}), ...(at !== undefined ? { at } : {}), ...(flag('new-scene') ? { newScene: true } : {}),
     ...(list('in-place-of') ? { inPlaceOf: list('in-place-of') } : {}), ...(flag('whole-take') ? { wholeTake: true } : {}),
@@ -183,6 +188,8 @@ async function main() {
   console.log(r.delta ? `The film gets ${Math.abs(r.delta)} f (${(Math.abs(r.delta) / fps).toFixed(2)} s) ${r.delta > 0 ? 'longer' : 'shorter'}; everything after moves by that on every track, markers and subtitles too.` : 'The film keeps its length.');
   if (r.split) console.log('Other clips of the cut that ran over several shots are cut at their shots, as the Edit page cuts them.');
   console.log(`Note of the step: ${r.note}`);
+  // spoken lines the change takes out that the take does not speak: the user is told in the step's words; say it too
+  if (r.lines) console.log(`Spoken lines: ${r.lines}. Tell the user, or put them back (another take, or --keep).`);
   if (r.check.length) {
     console.log(`The placement check (${r.check.length}): fix each, or tell the user, before you say it is done:`);
     for (const x of r.check) console.log(`  ${x}`);

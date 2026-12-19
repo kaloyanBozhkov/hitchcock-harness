@@ -6,7 +6,7 @@ import { fmtClock, fmtCredits, fmtDate, sumCredits, takeLabel } from './format';
 import { takesReady } from '@/components/edit/takesReady';
 import { scriptCards } from '@/lib/script-cards';
 import { sectionSpan, storyVersionOf } from '@/lib/script-edit';
-import { asksLeft, asksRemoved, gateMark, isRemoved, isRemovedAnswer, releaseMark } from './remove';
+import { asksLeft, asksRemoved, asksSettled, gateMark, isRemoved, isRemovedAnswer, releaseMark } from './remove';
 import { lockAskOf } from '@/components/feed/askMedia';
 
 export type PickState = 'ready' | 'running' | 'queued' | 'waiting' | 'picked';
@@ -441,7 +441,8 @@ export function waitingKeys(s: FilmState, tasks: TaskCard[], gate: GateItem[] = 
   const asks = asksLeft(s);
   const story = storyWaiting(s, tasks);
   const release = releaseWaiting(s);
-  return [...(story ? [story.key] : []), ...asks.map((c) => `card:${c.key}`), ...gateChoices(gate, asks).map((g) => `gate:${g.key}`), ...(release ? [release.key] : [])];
+  // a card probably settled by the user's edit is not counted and still stands for the app's own entry
+  return [...(story ? [story.key] : []), ...asks.map((c) => `card:${c.key}`), ...gateChoices(gate, [...asks, ...asksSettled(s)]).map((g) => `gate:${g.key}`), ...(release ? [release.key] : [])];
 }
 
 /** The story or the script as "Waiting for you" lists it: waiting on the user, not just sent, not removed. */

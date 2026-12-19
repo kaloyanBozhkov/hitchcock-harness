@@ -19,7 +19,7 @@ import { Reveal } from '@/components/shell/Reveal';
 import { IconChevronRight } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
 import { GoCard, PickCard, ReleaseWaitCard, StoryWaitCard } from './GatePage';
-import { itemHref, soundsOf, waitItemsOf, type WaitItem } from './waitList';
+import { itemHref, settledItemsOf, soundsOf, waitItemsOf, type WaitItem } from './waitList';
 import { useKept } from './useKept';
 import { refData } from '@/components/lib/refPick';
 import { waitRefOf } from '@/components/shell/refItems';
@@ -60,8 +60,11 @@ export function WaitingNow({ w, here, from, open, onOpen }: {
   onOpen: (key?: string) => void;
 }) {
   const rows = useKept(w.items);
+  // the cards the user's own edit probably settled: after what truly waits, not counted
+  const settled = useMemo(() => settledItemsOf(w.flow), [w.flow]);
+  const settledRows = useKept(settled);
   const n = w.items.length;
-  if (!rows.length) return null;
+  if (!rows.length && !settledRows.length) return null;
   return (
     <section data-waiting-now aria-label="Waiting for you" className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -76,6 +79,18 @@ export function WaitingNow({ w, here, from, open, onOpen }: {
           </Reveal>
         ))}
       </ol>
+      {settledRows.length > 0 && (
+        <div data-settled-list className="flex min-w-0 flex-col gap-2 pt-1 duration-200 animate-in fade-in-0">
+          <span className="lbl">Probably settled by your edits</span>
+          <ol className="m-0 flex list-none flex-col p-0" aria-label="Probably settled by your edits">
+            {settledRows.map(({ it, here: there }) => (
+              <Reveal key={it.key} open={there} className="min-w-0">
+                <Row it={it} w={w} here={here} from={from} open={open === it.key} onOpen={onOpen} />
+              </Reveal>
+            ))}
+          </ol>
+        </div>
+      )}
     </section>
   );
 }

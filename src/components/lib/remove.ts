@@ -43,8 +43,12 @@ export function isRemoved(s: Pick<FilmState, 'removed'>, key: string, mark = '')
   const r = s.removed?.find((x) => x.key === key);
   return !!r && (r.mark ?? '') === mark;
 }
-/** Alma's cards that ask, less the ones removed. */
-export const asksLeft = (s: Pick<FilmState, 'feed' | 'removed'>): FeedCard[] => (s.feed?.asks ?? []).filter((c) => !isRemoved(s, `card:${c.key}`));
+/** Alma's cards that ask, less the ones removed and the ones the user's own edit probably settled (listed
+ *  apart, under "Probably settled by your edits", and never counted in what waits). The one rule every count of what
+ *  waits goes by: the flow board's, the sidebar's line, the server's count for the bell and the notices. */
+export const asksLeft = (s: Pick<FilmState, 'feed' | 'removed'>): FeedCard[] => (s.feed?.asks ?? []).filter((c) => !c.settledBy && !isRemoved(s, `card:${c.key}`));
+/** Alma's cards that still ask and that the user's own edit probably settled (FeedCard.settledBy), not removed. */
+export const asksSettled = (s: Pick<FilmState, 'feed' | 'removed'>): FeedCard[] => (s.feed?.asks ?? []).filter((c) => !!c.settledBy && !isRemoved(s, `card:${c.key}`));
 /** The ones removed: an app entry they stand in for stays out too (one question, removed once). */
 export const asksRemoved = (s: Pick<FilmState, 'feed' | 'removed'>): FeedCard[] => (s.removed?.length ? (s.feed?.asks ?? []).filter((c) => isRemoved(s, `card:${c.key}`)) : []);
 

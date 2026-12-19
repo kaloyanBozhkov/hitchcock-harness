@@ -40,3 +40,13 @@ export const IconPlay = ({ size = 12, className }: P) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}><path d="M8 5v14l11-7z" /></svg>
 );
 export const IconFile = (p: P) => <S {...p}><path d="M14 3H6v18h12V7zM14 3v4h4" /></S>;
+/** The header bell and the kinds of its events. */
+export const IconBell = (p: P) => <S {...p}><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2.2 2.2 0 0 0 4 0" /></S>;
+export const IconAlert = (p: P) => <S {...p}><path d="M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7zM12 8v5M12 16.2v.3" /></S>;
+export const IconFilm = (p: P) => <S {...p}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 5v14M17 5v14M3 9.5h4M3 14.5h4M17 9.5h4M17 14.5h4" /></S>;
+export const IconExpand = (p: P) => <S {...p}><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></S>;
+export const IconMusic = (p: P) => <S {...p}><path d="M9 18V6l11-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" /></S>;
+export const IconScissors = (p: P) => <S {...p}><circle cx="6" cy="7" r="2.6" /><circle cx="6" cy="17" r="2.6" /><path d="M8.2 8.4L20 18M8.2 15.6L20 6" /></S>;
+export const IconChat = (p: P) => <S {...p}><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4.5 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" /></S>;
+export const IconUpdate = (p: P) => <S {...p}><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5" /></S>;
+export const IconHand = (p: P) => <S {...p}><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="3" /></S>;
