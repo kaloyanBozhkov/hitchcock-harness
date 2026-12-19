@@ -1,8 +1,8 @@
 <!-- Read by: no script; every stage reads it by hand (the cast, locations, props and every decision the user made for this film).
-     Described in: Flow v3.4 - 1 Setup and story (step 5); the Cast, Locations and Props entries grow in Flow v3.4 - 2 Characters, Flow v3.4 - 3 Voices and video elements and Flow v3.4 - 4 Locations and props. -->
+     Described in: Flow v3.5 - 1 Setup and story (step 5); the corrections and a standing word from Flow v3.5 - 0 Standing rules (Saving corrections; What counts as a go); the Cast, Locations and Props entries grow in Flow v3.5 - 2 Characters, Flow v3.5 - 3 Voices and video elements and Flow v3.5 - 4 Locations and props. -->
 # <Film> (<named by the user on <YYYY-MM-DD> | working title>; the folder is <film-slug>)
 
-Started <YYYY-MM-DD>. Film Flow v3.4: Seedance 2.5 video built from character video elements; every paid job on Higgsfield through the `higgsfield` MCP server.
+Started <YYYY-MM-DD>. Film Flow v3.5: Seedance 2.5 video built from character video elements; every paid job on Higgsfield through the `higgsfield` MCP server.
 
 - Title: <Film>
 - Code: <CODE> (Higgsfield element and upload names start with `<CODE>-`)
@@ -24,6 +24,10 @@ The setup defaults hold unless the user said otherwise at the start:
 
 ## Decisions, <YYYY-MM-DD> (<what this round was about>)
 - <decision>.
+
+## Corrections the user gave for this film
+<One line each, in the user's own words, with the date: a correction holds for the rest of this film's thread and changes no note of the flow. A standing word ("don't ask me", "do it all on your own") goes here too, as said: it lifts the asking for the rest of this film, within its budget.>
+- <YYYY-MM-DD>: "<the user's words>" (<what it is about>).
 
 ## Cast (working names until the user names them)
 - **<CID> <Name>**, <the role: what they do, in which generations>. <"(no lines)" right after the name for a character who never speaks: the app counts them as non-speaking.>

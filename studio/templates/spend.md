@@ -1,5 +1,5 @@
-<!-- Read by: the app, which adds up each row's cost cell as credits when it ends in "cr", "credit" or "credits" (the last number before the word is the cost; "about" marks an estimate, a leading "+" a refund; a cell with neither counts as unpriced); the film record and the cost line on the Release page (with the Higgsfield account's transactions, Flow v3.4 - 12 Release, step 15) are added up from it by hand.
-     Described in: Flow v3.4 - 0 Standing rules (log every paid job the moment it is submitted, a blocked job at 0; a job made without a quote names its standing word as the go) and Flow v3.4 - 13 Services and costs (units, rates, how to quote). -->
+<!-- Read by: the app, which adds up each row's cost cell as credits when it ends in "cr", "credit" or "credits" (the last number before the word is the cost; "about" marks an estimate, a leading "+" a refund; a cell with neither counts as unpriced); the film record and the cost line on the Release page (with the Higgsfield account's transactions, Flow v3.5 - 12 Release, step 15) are added up from it by hand.
+     Described in: Flow v3.5 - 0 Standing rules (log every paid job the moment it is submitted, a blocked job at 0; a job made without a quote names its standing word as the go) and Flow v3.5 - 13 Services and costs (units, rates, how to quote). -->
 # Spend: <Film>
 
 | date | stage | service | job id | units | rate | cost | version or take | purpose | the user's go |
