@@ -120,8 +120,8 @@ const alive = (pid: number): boolean => { try { process.kill(pid, 0); return tru
   ok('a Mac with Apple Silicon and the MLX setup: MLX', L.localEngine({}, 'darwin', 'arm64') === 'mlx');
 
   // ---- the stt.json beside the take comes first
-  const scribe = [{ text: 'Hello', start: 0.5, end: 0.9, type: 'word', logprob: 0 }, { text: '(laughs)', start: 1, end: 1.5, type: 'audio_event' }];
-  const t2 = await take('generations/S1/takes/take2/S1-take2-480p.mp4', { 'stt.json': JSON.stringify(scribe) });
+  const withEvents = [{ text: 'Hello', start: 0.5, end: 0.9, type: 'word', logprob: 0 }, { text: '(laughs)', start: 1, end: 1.5, type: 'audio_event' }];
+  const t2 = await take('generations/S1/takes/take2/S1-take2-480p.mp4', { 'stt.json': JSON.stringify(withEvents) });
   const b = await L.wordsFor(t2);
   ok('a take with stt.json: its words, the model not run', b?.source === 'beside' && b.by === 'Whisper (the studio\'s transcribe.py)' && b.words.length === 2 && (await runs()) === 0, b);
 

@@ -1,7 +1,7 @@
 'use client';
-// The phone's notes at a stop (the user, on an iPhone with Wispr Flow, the dictation keyboard: "when I
-// stop, the moment where I stop should be the moment where I can leave a note about it"; after a note play goes on by
-// itself; "It should collect as markers on the timeline that you sent together when you finish the pass"). What a note
+// The phone's notes at a stop (with a dictation keyboard, say): the moment the film stops is the moment a note is left
+// about; after a note play goes on by itself; the notes collect as markers on the timeline, sent together when the
+// pass is done. What a note
 // is and what Alma reads: notesForAlma.ts. Here: the note box with its moment, the stops it follows, the flags on the
 // phone's lane, the one button that sends the pass, and a list of the events a phone gives (`?notedebug=1`).
 //

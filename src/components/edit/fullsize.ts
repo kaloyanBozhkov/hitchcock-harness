@@ -1,6 +1,6 @@
-// Where the full-size picture of each stretch of the cut comes from (13 Nov 2026, ASKS 37; the owner: "The 480p finished
-// … The view goes to the 1080, with everything in the timeline, and I can do what I need to do there"). Pure: the Edit
-// page's 1080p view plays these pieces, and the master render (render.ts, 14 Nov) is built from the very same pieces,
+// Where the full-size picture of each stretch of the cut comes from (once the 480p is finished, the view goes to the
+// 1080p with everything in the timeline). Pure: the Edit page's 1080p view plays these pieces, and the master render
+// (render.ts) is built from the very same pieces,
 // so the two never disagree.
 //
 // In order, for each picture clip:
@@ -71,8 +71,7 @@ export const madeFull = (info: Pick<FullInfo, 'sizes'> | undefined, src: string)
 export const hasOwnFull = (info: Pick<FullInfo, 'takes' | 'sizes'> | undefined, src: string): boolean =>
   !!info?.takes[src] || madeFull(info, src);
 
-// ---- a full-size file that lands while a page is open (the owner: "I needed to refresh the page
-// for it to land for some reason"). The server listed a take's "…-1080p.mp4" the moment it existed, still being written
+// ---- a full-size file that lands while a page is open (it once needed a reload to show). The server listed a take's "…-1080p.mp4" the moment it existed, still being written
 // (48 bytes, no index yet): the page put it in the player, the browser could not read it and the 1080p view fell back
 // to 480p for the page, and the same file once complete came back under the same address, so nothing changed until a
 // reload. Now a full-size file is taken only once it has rested (nothing written to it for SETTLE_MS); the folder
