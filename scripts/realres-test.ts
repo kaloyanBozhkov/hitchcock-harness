@@ -6,7 +6,7 @@
 // readFullSize: the full-size take is its own original, the small one is still scaled up, the pair is counted once.
 // One line per check, a summary line, exit 1 when any check fails. Writes only in the OS temp folder.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { atCutSize, clipMarks, hasOwnFull, madeFull, picturePieces, pictureMade, resClass, scaledUpWords } from '../src/components/edit/fullsize';
@@ -45,6 +45,9 @@ const make = (rel: string, w: number, h: number) => {
   const f = path.join(film.dir, rel);
   mkdirSync(path.dirname(f), { recursive: true });
   execFileSync(FFMPEG, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=gray:s=${w}x${h}:r=24:d=2`, '-pix_fmt', 'yuv420p', '-y', f]);
+  // made a minute ago: a full-size file counts only once it has rested (server/edit/fullsize.ts SETTLE_MS)
+  const ago = new Date(Date.now() - 60_000);
+  utimesSync(f, ago, ago);
 };
 const BIG = 'generations/S9/takes/take5/S9-take5-480p.mp4';        // made at 1920x1080, named -480p
 const SMALL = 'generations/S6/takes/take1/S6-take1-480p.mp4';      // a real 854x480

@@ -161,7 +161,8 @@ const cli = (...a: string[]) => spawnSync(process.execPath, [path.join(__dirname
     // without the guard the laid clip would show 3 pieces: the test means something
     const bare = new Map([...after.by].map(([k, t]) => [k, { ...t, laid: undefined }]));
     ok('control: without the kept reading the page would cut the laid clip in 3, numbered 1 to 3', same(P.mainTracks(P.shotTimeline(tl!, bare)).v!.clips.map((c) => c.label), ['S1 · take 1 · shot 1', 'S1 · take 1 · shot 2', 'S1 · take 1 · shot 3']));
-    ok('the Takes view rings the new pieces the laid clip shows', same([...P.inFilm(after.split, after.by)].sort(), [`${src(rel('S1', 1))}#1`, `${src(rel('S1', 1))}#3`]), [...P.inFilm(after.split, after.by)]);
+    // every new piece the laid clip plays whole or for at least half of it is in the film (shots.ts inFilm): all three
+    ok('the Takes view rings the new pieces the laid clip plays', same([...P.inFilm(after.split, after.by)].sort(), [1, 2, 3].map((k) => `${src(rel('S1', 1))}#${k}`)), [...P.inFilm(after.split, after.by)]);
     // a shot laid after the recut: the new pieces
     const t1 = after.by.get(src(rel('S1', 1)))!;
     const put = P.putShot(after.split, 'S1', 2, t1, 'take 1', after.by, 'cnew');
