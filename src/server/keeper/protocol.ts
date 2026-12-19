@@ -74,9 +74,12 @@ export type KeeperMsg =
   | { t: 'ev'; film: string; seq: number; ev: ThreadEvent }
   | { t: 'info'; film: string; info: ThreadInfo }
   | { t: 'st'; film: string; st: SessionState }
-  | { t: 'res'; id: number; ok: boolean; value?: unknown; error?: string; code?: string };
+  | { t: 'res'; id: number; ok: boolean; value?: unknown; error?: string; code?: string }
+  /** The keeper's last line before it exits for a restart: it reads nothing after it, so no call still out was taken. */
+  | { t: 'bye' };
 
-/** A send the keeper did not take (it is closing for a restart): safe to send again to the next keeper. */
+/** A send the keeper did not take: safe to send again to the next keeper. Only older keepers say it
+ *  (they refused sends while closing for a restart); a keeper now takes the send and calls the closing off. */
 export const NOT_TAKEN = 'not-taken';
 
 /** Splits a stream of bytes into lines; a line over `max` bytes ends the connection (`onTooLong`). */

@@ -13,6 +13,7 @@ import { applyEdits, checkEdits, currentVersion, fingerprint, scriptEditedMessag
 import { pokeFilm } from '../films/watcher';
 import { isMock, mockPoke } from '@/fixtures/mock';
 import { storyMemory } from '@/fixtures/story';
+import { answerLockCards, lockCardsLine } from './answer';
 
 export interface ScriptBase { version?: string; fingerprint: string }
 export interface SaveScriptResult { ok: true; dryRun: boolean; film: string; from: string; version: string; changes: EditCheck[]; message: string; notified: boolean; writes: WriteRecord[] }
@@ -108,7 +109,7 @@ export async function saveScript(input: { edits: unknown; base: ScriptBase }, fi
 }
 
 export const SCRIPT_LOCK_KIND = 'script-lock';
-export interface LockScriptResult { ok: true; dryRun: boolean; film: string; version: string; message: string; notified: boolean }
+export interface LockScriptResult { ok: true; dryRun: boolean; film: string; version: string; message: string; notified: boolean; /** Alma's cards that asked for this lock, answered by it (answer.ts answerLockCards). */ answered: string[] }
 
 /** The user pressed "Lock vN" on the Story page (ASKS 65): the press is the user's yes naming the version, and it goes
  *  to Alma at once. The harness writes nothing: Alma records the lock in script.md and starts what the lock starts, as
@@ -123,10 +124,14 @@ export async function lockScript(version: string, film: string, opts: { dryRun?:
   if (!cur) throw new PickError('script.md has no version note yet', 409);
   if (cur.version !== version) throw new PickError(`the script is ${cur.version} now; lock that one`, 409);
   if (cur.locked) throw new PickError(`script ${version} is locked already`, 409);
+  // Alma's own card asking for this lock is answered by the press: one message to her names it, not two
+  const cards = await answerLockCards(film, 'script', { dryRun: opts.dryRun });
+  const cardsLine = lockCardsLine(cards, `"Lock ${version}"`);
   const message = [
     `<harness-action kind="${SCRIPT_LOCK_KIND}" version="${version}"/> The user pressed "Lock ${version}" on the Story page: ${st.rel}. That press is the user's yes naming the version, in these words: "Lock script ${version}."`,
     '',
     `Yours, as the stage 1 note says: check that ${version} is ready to lock (re-timed after any edit of the user's), record the lock in the version note with those words and the date, and start what the lock starts. If something stops the lock, say what in the thread.`,
+    ...(cardsLine ? ['', cardsLine] : []),
   ].join('\n');
   let notified = false;
   if (!opts.dryRun && opts.notify !== false) {
@@ -139,5 +144,6 @@ export async function lockScript(version: string, film: string, opts: { dryRun?:
     }
     notified = true;
   }
-  return { ok: true, dryRun: !!opts.dryRun, film, version, message, notified };
+  if (!opts.dryRun && cards.length) st.poke();
+  return { ok: true, dryRun: !!opts.dryRun, film, version, message, notified, answered: cards.map((c) => c.key) };
 }

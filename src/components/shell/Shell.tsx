@@ -20,6 +20,7 @@ import { IconLogo, IconPanel } from './icons';
 import { useIsPhone } from './useIsPhone';
 import { Dot } from './atoms';
 import { usePresence } from './Reveal';
+import { keepLastPage } from './lastPage';
 
 const NavCtx = createContext<{ openNav: () => void }>({ openNav: () => {} });
 export const useNav = () => useContext(NavCtx);
@@ -161,11 +162,19 @@ function useScrollMemory(ref: React.RefObject<HTMLElement | null>) {
   }, [key, ref]);
 }
 
+/** Notes each page of a film as it opens, so switching back to that film from the sidebar opens it (lastPage.ts). */
+function useLastPage() {
+  const path = usePathname();
+  const search = useSearchParams()?.toString() ?? '';
+  useEffect(() => { keepLastPage(path, search); }, [path, search]);
+}
+
 function Frame({ film, thread, children }: { film?: string; thread?: React.ReactNode; children: React.ReactNode }) {
   const [nav, setNav] = useState(false);
   const pageMin = pageMinFor(usePathname());
   const mainRef = useRef<HTMLElement>(null);
   useScrollMemory(mainRef);
+  useLastPage();
   const drawer = usePresence(nav);
   // Escape closes the phone's films list
   useEffect(() => {

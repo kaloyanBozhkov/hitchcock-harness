@@ -5,6 +5,9 @@
 // background, her reply alone, the app's writes, or opening the film. The server keeps the record (GET
 // /api/films/recent, so the phone and the Mac agree) and the page reads it again on focus and every 15 s while it is
 // shown; its own sends (almaOutbox's onPosted) and the notices it hears (useNotify's `moved`) move a film at once.
+// A film's group (In progress or Delivered: its `status` and `releasing`) follows the notices' stream too (useNotify's
+// `groups`): a tick of "Publish on every platform" or a platform posted, here, in another tab or by Alma, moves it
+// without a reload and without reading the whole list again (the user).
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { FilmRef } from '@/server/types';
 import { onPosted } from './almaOutbox';
@@ -78,7 +81,21 @@ export function FilmsProvider({ children }: { children: React.ReactNode }) {
   // a message, an answer or Done picking sent from this page moves its film at once (sendToAlma notes it on the server)
   useEffect(() => onPosted((film, ok) => { if (ok) bump(film); }), [bump]);
   // a new item waiting for the user, heard on the notices' stream
-  const { moved } = useNotify();
+  const { moved, groups } = useNotify();
+  // each film whose group the server told since, with that group laid over the list as read
+  const films = useMemo(() => {
+    if (!Object.keys(groups).length) return v.films;
+    let changed = false;
+    const out = v.films.map((f) => {
+      const g = groups[f.slug];
+      if (!g || (f.status === g.status && JSON.stringify(f.releasing ?? null) === JSON.stringify(g.releasing))) return f;
+      changed = true;
+      const { releasing: _was, ...rest } = f;
+      void _was;
+      return g.releasing ? { ...rest, status: g.status, releasing: g.releasing } : { ...rest, status: g.status };
+    });
+    return changed ? out : v.films;
+  }, [v.films, groups]);
   const order = useMemo(() => {
     let out = recent;
     for (const [k, at] of Object.entries(moved)) if (!out[k] || at > out[k]) out = { ...out, [k]: at };
@@ -91,7 +108,7 @@ export function FilmsProvider({ children }: { children: React.ReactNode }) {
     setStarted((l) => [film.slug, ...l.filter((s) => s !== film.slug)]);
     setV((cur) => ({ ...cur, films: [film, ...cur.films.filter((f) => f.slug !== film.slug)] }));
   }, [bump]);
-  return <Ctx.Provider value={{ ...v, started, add, reload, recent: order }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ ...v, films, started, add, reload, recent: order }}>{children}</Ctx.Provider>;
 }
 
 export const useFilms = () => useContext(Ctx);

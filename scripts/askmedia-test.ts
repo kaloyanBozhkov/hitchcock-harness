@@ -3,7 +3,7 @@
 // over an "images" card must show its pictures).
 // One line per check, a summary line, exit 1 when any check fails.
 import type { FeedCard, FeedMedia } from '../src/server/types';
-import { askLayout, bodyMedia, optionMediaOf, readHref, readOf, wideBox } from '../src/components/feed/askMedia';
+import { askLayout, bodyMedia, lockAskOf, optionMediaOf, readHref, readOf, wideBox } from '../src/components/feed/askMedia';
 
 let bad = 0, n = 0;
 const ok = (name: string, cond: boolean, got?: unknown): void => {
@@ -58,6 +58,16 @@ ok('a cast question at story links nothing', R('Edda: the one from The Lighthous
 ok('"scripts" (the tools) is not the script', R('Bring four small scripts and forms in line with the new flow', 'ASK-V31-scripts') === undefined);
 ok('a card on another page links nothing, whatever it says', R('S2 storyboard v4, the script line: approve', 'ASK-S2-boards-v4', 'previz') === undefined);
 ok('the address: the Story page at its tab and version', readHref('f', { what: 'script', version: 'v2' }) === '/films/f/story?tab=script&v=v2' && readHref('f', { what: 'story' }) === '/films/f/story?tab=story');
+
+// a card asking for the lock or the settle is not answered on the card (the user, on ASK-script-v3-lock)
+const L = (title: string, id?: string, kind: 'yes' | 'pick' | 'go' = 'yes', place: FeedCard['place'] = 'story') => lockAskOf({ title, id, place, ask: { kind, options: [] } });
+ok('"Script v3: lock it?" is the script\'s lock', L('Script v3: lock it?', 'ASK-script-v3-lock') === 'script');
+ok('"Story v8: settle it?" is the story\'s settle', L('Story v8: settle it?', 'ASK-story-v8-settle') === 'story');
+ok('a lock named only in the id is not (the title asks)', L('Script v3: ready?', 'ASK-script-v3-lock') === undefined);
+ok('a yes on one script line is not the lock', L("Script v1, S3: keep your wording?", 'ASK-script-v1-s3') === undefined);
+ok('a pick that mentions the lock is a pick, not the lock', L('Script v3: lock as is, or with S2 cut?', 'ASK-script-v3-s2', 'pick') === undefined);
+ok('a card on another page is not, whatever it says', L('Script v3: lock it?', 'ASK-x', 'yes', 'previz') === undefined);
+ok('a card with no ask is not', lockAskOf({ title: 'Script v3: lock it?', place: 'story' }) === undefined);
 
 console.log(`${n - bad} of ${n} checks pass`);
 if (bad) process.exit(1);

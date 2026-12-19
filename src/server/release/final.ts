@@ -7,6 +7,8 @@
 // both at −14 LUFS: naming such a master takes that file as the final's `clean`, nothing is rendered again, and the
 // companions still to make (the 480p preview, a smaller final's copy) carry the same loudness. A master made before is
 // named exactly as it always was.
+// The smaller file follows the final: it counts as the final's only when its record says it was made from
+// the final's own file; one made from another master shows as still to make, and naming the final asks for it again.
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { FilmTarget } from '../actions/film';
@@ -18,6 +20,7 @@ import { optionsTag } from '../edit/render-options';
 import { logWrite, readVersion, RENDERS_DIR, resolveSrc, timelineLength } from '../edit/timeline';
 import { cuesToLines, isLine, isSrtClip, linesToSrt, srtClipCues } from '@/components/edit/subs';
 import { sameCut } from '@/components/edit/sameCut';
+import { masterNo, newestMaster } from '@/components/edit/masters';
 import { fileWords, type RenderFile } from '@/components/edit/renderList';
 import type { ReleaseFinal } from '@/components/release/file';
 import { COMPANION_LABEL, finalNames, masterRows, type CompanionStatus, type MasterFacts, type MasterOption } from '@/components/release/masters';
@@ -173,15 +176,38 @@ export async function companionStatus(film: FilmTarget, final: ReleaseFinal): Pr
     if (!c) continue;
     if ((key === 'clean' || key === 'post') && c.path === final.path) { out.push({ key, label, path: c.path, state: 'same', bytes: await size(c.path) }); continue; }
     const bytes = await size(c.path);
-    if (bytes !== undefined) { out.push({ key, label, path: c.path, state: 'done', bytes }); continue; }
+    // the smaller file follows the final: it is the final's only when its record says it was made from the final
+    const other = key === 'post' && bytes !== undefined && (c.options as RenderOptions | undefined)?.small ? await smallFromOther(film, c.path, final.path) : undefined;
+    if (bytes !== undefined && !other) { out.push({ key, label, path: c.path, state: 'done', bytes }); continue; }
     let st: RenderState | undefined;
     if (key !== 'srt') {
       const kind = key === 'clean' || key === 'post' ? 'master' : 'proxy';
       st = c.options ? states.variants?.find((x) => x.kind === kind && x.tag === optionsTag(c.options as RenderOptions)) : kind === 'proxy' ? states.proxy : undefined;
     }
+    if (key === 'post' && (!st || st.state === 'done' || st.state === 'none')) {
+      // a final that is not the newest master: its smaller file cannot be made now (one is made from the newest)
+      const newest = await notNewest(film, final);
+      if (newest) { out.push({ key, label, path: c.path, state: 'failed', error: `Not available: a smaller file is made from the newest master of ${final.version} (${newest}), and the final is ${final.path}` }); continue; }
+      if (other) { out.push({ key, label, path: c.path, state: 'none', error: `The smaller file there was made from ${other}, not from the final: make it again` }); continue; }
+    }
     out.push({ key, label, path: c.path, state: st && st.state !== 'done' ? st.state : 'none', percent: st?.percent, error: st?.error });
   }
   return out;
+}
+
+/** The source a smaller file's record names (`small.from`, render.ts makeSmall) when it is not the final, else
+ *  undefined. A record that cannot be read or names no source: undefined (as before, the file counts). */
+async function smallFromOther(film: FilmTarget, rel: string, finalPath: string): Promise<string | undefined> {
+  const from = await fs.readFile(path.join(film.dir, rel.replace(/\.mp4$/i, '.json')), 'utf8').then((s) => (JSON.parse(s) as RenderState).small?.from, () => undefined);
+  return from && from !== finalPath ? from : undefined;
+}
+
+/** The newest master of the final's version when the final is a plain master and not that one, else undefined. */
+async function notNewest(film: FilmTarget, final: ReleaseFinal): Promise<string | undefined> {
+  if (!masterNo(final.path)) return undefined;
+  const names = await fs.readdir(path.join(film.dir, RENDERS_DIR)).catch(() => [] as string[]);
+  const m = newestMaster(names, final.version);
+  return m && m.path !== final.path ? m.path : undefined;
 }
 
 /** The final's own file: its size (a smaller file's: with its source's), and its version's length and picture size. */

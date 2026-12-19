@@ -105,7 +105,7 @@ export function StoryPage() {
 
         <div key={shown} className="flex min-w-0 flex-col gap-5 duration-200 ease-out animate-in fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none">
           {shown === 'story' && <StoryEditor key={film} state={state} film={film} locked={!!lockedV} hasScript={!!script} version={asked === 'story' ? askedV : undefined} />}
-          {shown === 'script' && (script ? <ScriptPanel state={state} film={film} tasks={tasks} base={base} onEdits={onEdits} version={asked === 'script' ? askedV : undefined} /> : (
+          {shown === 'script' && (script ? <ScriptPanel key={film} state={state} film={film} tasks={tasks} base={base} onEdits={onEdits} version={asked === 'script' ? askedV : undefined} /> : (
             <Card className="flex max-w-[760px] flex-col items-start gap-2.5 px-6 py-7">
               <span className="text-[15px] font-medium">No script yet</span>
               <span className="max-w-[56ch] text-[13px] leading-relaxed text-sub">Alma writes the script from the story once you settle it: the lines, the cut into generations and their timing. The lock comes after, and it is yours.</span>

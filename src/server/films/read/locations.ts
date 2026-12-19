@@ -15,6 +15,8 @@ export type LocationRefX = LocationRef & { more: LocationExtra };
 const LOC_DIR = /^(L\d+)-(.+)$/;
 const PROP_DIR = /^(P\d+)-(.+)$/;
 const SKIP_ROUNDS = /^(views|refs?|light-tests|master.*)$/i;
+/** A working file in a prop's folder, not a version: a small show copy, a side-by-side comparison, an input, a crop, a scan, an upscale. */
+const WORKING_FILE = /-(show|beside|compare|comparison|vs|input|crop(ped)?|scan|upscaled?|\d+x)(-|\.)/i;
 
 /** "L01-shore-steps-v3.png" → { camera: "steps", v: 3 }. */
 function viewOf(file: string, prefix: string): { camera: string; v: number } {
@@ -191,7 +193,9 @@ export async function readLocations(
     // round, read always, beside any round folders, and pick.png may copy one of them (a prop showed no earlier
     // pictures, and another, v1 and v2 at the root beside r2-map, read "Picked from 9 pictures" with the pick none of
     // those 9). The round goes after the folders when it is the newest work, before them otherwise.
-    const own = files.filter((f) => !/^pick\./i.test(f) && f.startsWith(`${pid}-`)).sort(natCmp);
+    // a working file beside the versions is not a picture made to pick (a painting's inputs and crops, "-show.jpg"
+    // copies, "-beside-…" comparisons and a 4x upscale once read as 17 candidates of a round), so it is left out
+    const own = files.filter((f) => !/^pick\./i.test(f) && f.startsWith(`${pid}-`) && !WORKING_FILE.test(f)).sort(natCmp);
     if (own.length) {
       const candidates: Round['candidates'] = [];
       let date: string | undefined, newest: string | undefined;

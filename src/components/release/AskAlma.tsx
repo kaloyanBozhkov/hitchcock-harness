@@ -7,12 +7,14 @@
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useThread } from '@/components/data/thread';
+import { useFilm } from '@/components/data/film';
 import { useUI, useUIActions } from '@/components/data/ui';
 import { Btn } from '@/components/shell/atoms';
 import { Reveal } from '@/components/shell/Reveal';
 import type { Chip } from '@/server/types';
 import { changedSinceRead, fieldList } from './derive';
 import type { Platform, ReleaseFinal } from './file';
+import { hasUnsaved, saveUnsavedFirst } from '@/components/data/unsavedEdits';
 import { draftAsk, editedChip, editedChipId, readAsk, textsAsked } from './alma';
 
 /** Sends words to Alma as the user's own message, with what "Alma sees" holds (plus `extra`), as the composer does:
@@ -20,15 +22,23 @@ import { draftAsk, editedChip, editedChipId, readAsk, textsAsked } from './alma'
 export function useSendAsUser(film: string) {
   const { send } = useThread();
   const { pinned, chips, removeChips, playhead } = useUI();
+  const filmState = useFilm().state;
   const page = usePathname();
   return useCallback(async (text: string, extra: Chip[] = []) => {
     // a request sent at the press (a chip with `command`) goes alone: one a button left in the box earlier stays there
+    // unsaved script or story edits of the film are saved first and said with the message, as the message box does
+    // (unsavedEdits.ts); a save that fails keeps the message from going
+    if (hasUnsaved(film, filmState)) {
+      const f = await saveUnsavedFirst(film, { quiet: true, state: filmState });
+      if (!f.ok) return false;
+      extra = [...extra, ...f.chips];
+    }
     const own = extra.some((e) => !!e.command);
     const selected = [...chips.filter((c) => !extra.some((e) => e.id === c.id) && !(own && (c.command || c.about))), ...extra];
     const ok = await send(text, { film, page, pinned, selected, ...(playhead ? { playhead } : {}) });
     if (ok) removeChips(selected.filter((c) => !c.id.startsWith('keep:')).map((c) => c.id));
     return ok;
-  }, [send, chips, removeChips, film, page, pinned, playhead]);
+  }, [send, chips, removeChips, film, page, pinned, playhead, filmState]);
 }
 
 /** "Since Alma last read it: the credit line, the tags" and its button; also keeps the platform's "Edited" chip in

@@ -30,7 +30,8 @@ import { CardText, longSub } from './CardText';
 import { WhyPanel } from './WhyPanel';
 import { isRemovedAnswer } from '@/components/lib/remove';
 import { almaFetch } from '@/components/data/almaOutbox';
-import { askLayout, bodyMedia, optionMediaOf, readHref, readOf, wideBox } from './askMedia';
+import { hasUnsaved, saveUnsavedFirst } from '@/components/data/unsavedEdits';
+import { askLayout, bodyMedia, lockAskOf, optionMediaOf, readHref, readOf, wideBox } from './askMedia';
 import { FilmButton, HearInFilm, RingPlay, useHearData, Wave, type HearHandle } from './SoundChoice';
 import { momentsOf } from './hearIt';
 
@@ -43,7 +44,27 @@ const short = (s: string, n = 44): string => (s.length > n ? `${s.slice(0, n - 1
 /** What a message opened from a card is about, as Alma reads it beside the card's chip: its whole title and its id. */
 const cardAbout = (card: FeedCard): string => `the card "${card.title}"${card.id ? ` (${card.id})` : ''}`;
 const ASK_WORD: Record<FeedAsk['kind'], string> = { pick: 'Pick one', yes: 'Yes or no', go: 'Your go', why: 'Why?', debrief: 'Your answers' };
-const askWord = (c: FeedCard): string => (c.sounds?.length ? 'Pick each' : ASK_WORD[c.ask!.kind]);
+/** A card asking for the lock or the settle offers no yes, so its badge says what the harness's own item says. */
+const askWord = (c: FeedCard): string => {
+  const lock = lockAskOf(c);
+  return c.sounds?.length ? 'Pick each' : lock === 'script' ? 'Your lock' : lock === 'story' ? 'Your read' : ASK_WORD[c.ask!.kind];
+};
+
+/** Alma's card asking for the script's lock or the story's settle (askMedia.ts lockAskOf): no Yes, never answered here.
+ *  In its place, the way to the Story page at that tab and version, as the harness's own item has it (GatePage.tsx
+ *  StoryWaitCard), where "Lock vN" or "Settle" is given; that answers the card. "Say something else" stays. */
+function OpenToLock({ film, card, what, onElse }: { film: string; card: FeedCard; what: 'script' | 'story'; onElse: () => void }) {
+  const r = readOf(card);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Link href={readHref(film, { what, ...(r?.what === what && r.version ? { version: r.version } : {}) })} data-card-open={what}
+        className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-ink px-3 text-[13px] font-medium text-bg no-underline transition-colors duration-200 hover:bg-ink-3">
+        {what === 'script' ? 'Open the script' : 'Open the story'}
+      </Link>
+      <Btn ghost onClick={onElse}>Say something else</Btn>
+    </div>
+  );
+}
 
 /** The debrief's card: how far the answers are, and the way to the page where they are given. */
 function DebriefLink({ film, card }: { film: string; card: FeedCard }) {
@@ -210,6 +231,12 @@ function AskPanel({ film, card, toRepo, from, onAnswered }: { film: string; card
   // a card with its own yes and no words (Release, stage 3) answers at once: the card itself is the second look
   const send = async (no?: boolean) => {
     setP({ k: 'busy' });
+    // unsaved script or story edits are saved first, as for a message (unsavedEdits.ts); this route has no context to
+    // say it, so a script save keeps its own message to Alma, and the answer follows it
+    if (hasUnsaved(film, state)) {
+      const f = await saveUnsavedFirst(film, { state });
+      if (!f.ok) { setP({ k: 'error', text: `${f.error} The answer was not sent.` }); return; }
+    }
     try {
       const r = await almaFetch(film, `/api/films/${film}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ card: card.key, option: no ? 'no' : undefined, from }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
@@ -223,6 +250,8 @@ function AskPanel({ film, card, toRepo, from, onAnswered }: { film: string; card
   };
   const elsewhere = () => ui.about({ id: `card:${card.key}`, label: `card · ${short(card.title, 32)}` }, cardAbout(card), 'Say something about this card…');
   if (p.k === 'done') return <p role="status" className="m-0 text-[12.5px] leading-normal text-ink-3">{p.text}</p>;
+  const lock = lockAskOf(card);
+  if (lock) return <OpenToLock film={film} card={card} what={lock} onElse={elsewhere} />;
   const chosenMark = <span data-chosen className="inline-flex items-center gap-1.5 text-[12.5px] text-ink duration-200 animate-in fade-in-0"><span aria-hidden="true" className="size-1.5 rounded-full bg-ink" />Chosen · goes with Done picking</span>;
   return (
     <div className="flex flex-col gap-3">
@@ -397,7 +426,7 @@ export function AskCard({ film, card, toRepo, from, where, onAnswered }: { film:
         </div>
       )}
       <CardBody card={card} toRepo={toRepo} hideOptions />
-      {read && !onReadPage && (
+      {read && !onReadPage && !lockAskOf(card) && (
         <Link href={readHref(film, read)} data-card-read={read.what}
           className="self-start text-[12.5px] text-sub no-underline transition-colors duration-200 animate-in fade-in-0 hover:text-ink">
           Read the {read.what} ›

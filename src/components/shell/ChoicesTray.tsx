@@ -17,6 +17,7 @@ import { IconX } from './icons';
 import { usePresence } from './Reveal';
 import { cn } from '@/lib/utils';
 import { almaFetch } from '@/components/data/almaOutbox';
+import { hasUnsaved, saveUnsavedFirst } from '@/components/data/unsavedEdits';
 
 export function ChoicesTray({ film }: { film: string }) {
   const all = useChoices(film);
@@ -64,6 +65,12 @@ export function ChoicesTray({ film }: { film: string }) {
   const send = async () => {
     if (stale) return;
     setP({ k: 'busy' });
+    // the user's unsaved script or story edits are saved first, as for a message (unsavedEdits.ts); this route has no
+    // context to say it, so a script save keeps its own message to Alma, and the answers follow it
+    if (hasUnsaved(film, state)) {
+      const f = await saveUnsavedFirst(film, { state });
+      if (!f.ok) { setP({ k: 'error', text: f.error }); return; }
+    }
     // out of "Waiting for you" at once: kept aside until the state shows each answered (data/film.tsx)
     const openSounds = (card: string) => state?.feed?.asks.find((c) => c.key === card)?.sounds?.filter((x) => !x.answer).map((x) => x.name);
     const batch = sentItems(list, openSounds);

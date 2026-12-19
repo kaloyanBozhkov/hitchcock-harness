@@ -42,7 +42,11 @@ export function outFile(file: ReleaseFile, companions: CompanionStatus[] | undef
   if (plat?.send.asked) {
     const path = plat.send.asked.file ?? f.path;
     const small = path !== f.path || post?.path === f.path;
-    return { path, small, bytes: path === f.path ? finalBytes : st?.bytes, finalBytes, kept: true };
+    // its file is the smaller file, and that is not the final's now (made from another master) or being made again:
+    // said, so that nothing reads the file there as the final's
+    const notYet = path !== f.path && path === post?.path && st && st.state !== 'done' && st.state !== 'same';
+    const making = notYet && (st.state === 'queued' || st.state === 'running') ? { state: st.state, percent: st.percent } : undefined;
+    return { path, small, bytes: path === f.path ? finalBytes : st?.bytes, finalBytes, kept: true, ...(making ? { making } : notYet ? { why: whyNot(st) } : {}) };
   }
   if (!post) return { path: f.path, small: false, bytes: finalBytes };
   if (post.path === f.path) return { path: f.path, small: true, bytes: finalBytes };
@@ -60,6 +64,9 @@ function whyNot(st: CompanionStatus): string {
   if (no) return `The smaller file came out no smaller (${no[1]}), so the final itself goes out.`;
   const lost = /^the smaller file lost too much: SSIM ([\d.]+)/i.exec(e);
   if (lost) return `The smaller file lost too much (SSIM ${lost[1]}), so the final itself goes out.`;
+  // the smaller file follows the final (final.ts companionStatus): one of another master is never sent
+  if (/^the smaller file there was made from /i.test(e)) return 'The smaller file there is of another master, so the final itself goes out until it is made again from the final.';
+  if (/^not available: a smaller file is made from the newest master/i.test(e)) return 'A smaller file is made only from the newest master, and the final is an earlier one, so the final itself goes out.';
   if (st.state === 'failed') return 'The smaller file could not be made, so the final itself goes out.';
   return 'The smaller file was not made, so the final itself goes out.';
 }

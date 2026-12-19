@@ -24,8 +24,14 @@ export interface FilmRef {
   flow: Flow;
   started?: string;             // ISO date
   delivered?: { date: string; folder: string }[];  // the "final cuts" folders of a film that went out (see `released`)
-  /** "delivered" only when the record shows the film went out (`released`); a copy in final cuts alone is not that (ASKS 37). */
+  /** "delivered" only when the record shows the film went out (`released`); a copy in final cuts alone is not that.
+   *  It says the film has a delivered final; whether the release is finished is `releaseFinished` (below), which alone
+   *  decides the sidebar's group. */
   status: 'in-progress' | 'delivered';
+  /** A film with a delivered final whose release is still under way: its release file (social/release.json) has
+   *  platforms, not every one is posted, and publishing is not ticked done in What's next. Listed under In progress, at
+   *  Release, with how many are posted, until the release is done. Absent on every other film. */
+  releasing?: { platforms: number; posted: number };
   /** What shows the film went out: its row in the published-links note ("posted"), or the release stage's FINAL
    *  files in its final-cuts folder ("final files": a Social kit folder with a video, or a video named FINAL or "as posted"). */
   released?: { date: string; by: 'posted' | 'final files' };
@@ -36,6 +42,11 @@ export interface FilmRef {
   aspect?: Aspect;              // the brief's aspect ratio (src/lib/frame.ts: the cut's frame follows it)
   supersededBy?: string;        // slug of the film that carried this draft folder on; the sidebar hides it (integration, 8 Nov)
 }
+
+/** The release is finished: a delivered final and no release still under way (`releasing`). The sidebar lists the film
+ *  under Delivered only then, and the board's Release step is done only then. A film delivered before the Release pages
+ *  (no release file, or one with no platforms) has no `releasing`, so it stays delivered as before. */
+export const releaseFinished = (f: { status: FilmRef['status']; releasing?: FilmRef['releasing'] }): boolean => f.status === 'delivered' && !f.releasing;
 
 export interface Cost { credits?: number; usd?: { amount: number; service: string }[] }
 
@@ -456,6 +467,10 @@ export interface FeedSummary {
   /** The user's yeses: cards that ask for a yes, answered with anything but a no or "replaced by …", in brief (the go
    *  for the first takes reads the yes on the boards and on each prop from them). */
   approvals?: FeedApproval[];
+  /** Cards the user answered whose answer the files do not show yet, in brief (their options' ids and files only): each
+   *  stands for the app's own entry of the same question so it does not pop up meanwhile (derive.ts
+   *  answeredStanding). */
+  answered?: FeedCard[];
 }
 export interface FeedApproval { key: string; id?: string; place: FeedPlace; ids: string[]; title: string; at?: string }
 
@@ -717,6 +732,7 @@ export interface RenderState {
   leftOut?: string[];           // what options.leaveOut took out, in words
   picture?: PictureMade;        // a master: what its picture was made from (14 Nov)
   small?: RenderSmall;          // with options.small, when measured
+  stale?: string;               // a smaller file on disk no longer of the render it would be made from now: why (it reads as not made)
 }
 export interface CutRenders { proxy?: RenderState; master?: RenderState; variants?: RenderState[] }
 

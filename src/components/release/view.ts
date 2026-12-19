@@ -4,6 +4,7 @@ import type { ReleaseInfo } from '@/server/films/read/release';
 import type { ReleaseFile } from './file';
 import type { Derived } from './derive';
 import type { CompanionStatus, MasterOption } from './masters';
+import type { Spread } from './spread';
 
 export interface ReleaseView {
   film: string;
@@ -30,4 +31,5 @@ export interface ReleaseView {
   legacy?: ReleaseInfo;
 }
 
-export type ReleaseAnswer = { ok: true; file: ReleaseFile; said: string; derived: Derived; companions?: CompanionStatus[] } | { ok: false; error: string };
+/** `spread`: the user's first title or text, set on the other platforms by the same operation (spread.ts). */
+export type ReleaseAnswer = { ok: true; file: ReleaseFile; said: string; derived: Derived; companions?: CompanionStatus[]; spread?: Spread[] } | { ok: false; error: string };

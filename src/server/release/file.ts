@@ -6,12 +6,15 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { FilmTarget } from '../actions/film';
 import { logWrite } from '../edit/timeline';
-import { RELEASE_REL, validateRelease, type ReleaseFile } from '@/components/release/file';
-import { applyOp, type OpResult, type ReleaseOp } from '@/components/release/ops';
+import { refreshReleasing } from '../films/registry';
+import { RELEASE_REL, shownRelease, validateRelease, type ReleaseFile } from '@/components/release/file';
+import { applyOpKeeping, type OpResult, type ReleaseOp } from '@/components/release/ops';
 
 export const releasePath = (film: FilmTarget): string => path.join(film.dir, RELEASE_REL);
 
-export interface ReadRelease { file?: ReleaseFile; problems: string[]; exists: boolean }
+/** `file`: the file as the app shows it (file.ts shownRelease: an unsent LinkedIn left out); `disk`: as it is on disk,
+ *  for a write to keep what is left out. */
+export interface ReadRelease { file?: ReleaseFile; disk?: ReleaseFile; problems: string[]; exists: boolean }
 
 export async function readReleaseFile(film: FilmTarget): Promise<ReadRelease> {
   let text: string;
@@ -19,7 +22,7 @@ export async function readReleaseFile(film: FilmTarget): Promise<ReadRelease> {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch (e) { return { problems: [`The file is not JSON: ${(e as Error).message}`], exists: true }; }
   const v = validateRelease(raw);
-  return { ...v, exists: true };
+  return v.file ? { file: shownRelease(v.file), disk: v.file, problems: v.problems, exists: true } : { ...v, exists: true };
 }
 
 export async function writeReleaseFile(film: FilmTarget, file: ReleaseFile, said: string): Promise<void> {
@@ -45,17 +48,20 @@ export function operate(film: FilmTarget, op: ReleaseOp, now: Date): Promise<OpR
   return serial(film.dir, async () => {
     const cur = await readReleaseFile(film);
     if (cur.exists && !cur.file) return { ok: false, refused: `The release file does not check out, so nothing was changed: ${cur.problems.slice(0, 3).join(' ')}` };
-    return commit(cur.file, op, now, (file, said) => writeReleaseFile(film, file, said));
+    const r = await commit(cur.disk, op, now, (file, said) => writeReleaseFile(film, file, said));
+    // a platform posted (or taken back) can finish the release or reopen it: the sidebar's group follows at once
+    if (r.ok) await refreshReleasing(film.slug).catch(() => false);
+    return r;
   });
 }
 
-async function commit(file: ReleaseFile | undefined, op: ReleaseOp, now: Date, write: (f: ReleaseFile, said: string) => Promise<void>): Promise<OpResult> {
-  const r = applyOp(file, op, now);
+/** The operation applied to the file as the app shows it; what is written is that with the left-out platforms put
+ *  back as they were on disk (file.ts withLeftOut). The answer carries the shown file. */
+async function commit(disk: ReleaseFile | undefined, op: ReleaseOp, now: Date, write: (f: ReleaseFile, said: string) => Promise<void>): Promise<OpResult> {
+  const r = applyOpKeeping(disk, op, now);
   if (!r.ok) return r;
-  const v = validateRelease(r.file);
-  if (!v.file) return { ok: false, refused: `That would leave the file not checking out: ${v.problems.slice(0, 3).join(' ')}` };
-  await write(r.file, r.said);
-  return r;
+  await write(r.disk, r.said);
+  return r.result;
 }
 
 // ---- sample-data mode: in memory only

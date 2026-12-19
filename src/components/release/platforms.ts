@@ -138,8 +138,12 @@ export const isKind = (v: unknown): v is PlatformKind => typeof v === 'string' &
 export const factsOf = (kind: PlatformKind): PlatformFacts => PLATFORMS[kind];
 /** A part of a platform by id, else its first. */
 export const partOf = (kind: PlatformKind, id?: string): PartFacts => PLATFORMS[kind].parts.find((p) => p.id === id) ?? PLATFORMS[kind].parts[0];
+const isCoverSetting = (x: string): boolean => x === 'thumbnail' || x === 'cover frame' || x === 'cover';
 /** What the platform calls the frame shown before the video plays, from its settings: "thumbnail" (YouTube), "cover
  *  frame" (TikTok), "cover" (Instagram); "cover frame" for one whose settings name none. */
-export const coverWord = (kind: PlatformKind): string => PLATFORMS[kind].settings.find((x) => x === 'thumbnail' || x === 'cover frame' || x === 'cover') ?? 'cover frame';
+export const coverWord = (kind: PlatformKind): string => PLATFORMS[kind].settings.find(isCoverSetting) ?? 'cover frame';
+/** Whether the platform takes a cover frame, from its settings (YouTube Shorts, TikTok, Instagram Reels): its page
+ *  always has the row to pick one once there is a final, Alma's frames offered or not (the user can pick any frame). */
+export const takesCover = (kind: PlatformKind): boolean => PLATFORMS[kind].settings.some(isCoverSetting);
 /** "2,200", or "about 125" for a number not confirmed. */
 export const numWords = (n: Sourced | undefined): string => (n ? `${n.unverified ? 'about ' : ''}${n.value.toLocaleString('en-GB')}` : '');

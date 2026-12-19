@@ -97,6 +97,9 @@ export interface Field {
   /** The text Alma last read, and when. */
   readByAlma?: { at: string; text: string };
   notes?: Note[];
+  /** Set by the app, not chosen here: the user's first title or text choice on the platform `from`, spread to this one
+   *  (spread.ts). `added`: the option in use was added for it. Gone once the user does anything to this field here. */
+  spread?: { from: string; added?: true };
 }
 
 export interface Step { id: string; text: string; done?: string }
@@ -245,6 +248,7 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
       if (f.ownWas !== undefined && !str(f.ownWas)) p.push(`${fl}: "ownWas" must be text.`);
       if (f.from !== undefined && !(f.own && Array.isArray(f.candidates) && f.candidates.some((c) => obj(c) && c.id === f.from))) p.push(`${fl}: "from" names one of its candidates, on the user's own text only.`);
       if (Array.isArray(f.candidates) && f.candidates.some((c) => obj(c) && c.edited !== undefined && c.edited !== true)) p.push(`${fl}: a candidate's "edited" is true or left out.`);
+      if (f.spread !== undefined && !(obj(f.spread) && str(f.spread.from) && ids.has(f.spread.from) && (f.spread.added === undefined || f.spread.added === true))) p.push(`${fl}: "spread" is {from: a platform id, added?: true}.`);
       if (f.tags !== undefined && typeof f.tags !== 'boolean') p.push(`${fl}: "tags" is true or false.`);
       if (f.aim !== undefined && !(obj(f.aim) && str(f.aim.words) && (f.aim.min === undefined || typeof f.aim.min === 'number') && (f.aim.max === undefined || typeof f.aim.max === 'number'))) p.push(`${fl}: an aim needs its words and numbers.`);
       if (f.sharedWith !== undefined) {
@@ -321,6 +325,94 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
     }
   }
   return p.length ? { problems: p } : { file: raw as unknown as ReleaseFile, problems: [] };
+}
+
+// ---- the platforms the app leaves out: LinkedIn is no longer a place to post (Threads is its own platform). A LinkedIn with nothing sent is not a place the user posts: the app shows the file
+// without it (the Release page, its platform page, every count, the spread, what goes to Alma) and never rewrites the
+// file for it. A write for any other reason puts it back as it was on disk (`withLeftOut`). A LinkedIn that was asked,
+// scheduled, sent, posted or failed stays, as history. The kind stays valid in the check, so old files still read.
+
+/** Left out: a platform of kind `linkedin` whose `send` holds nothing (no ask, go, schedule, sending, post or failure).
+ *  Takes the file as read raw from disk too (the briefs, left.ts). */
+export function leftOut(p: unknown): boolean {
+  if (!obj(p) || p.kind !== 'linkedin') return false;
+  const s = p.send;
+  return !(obj(s) && Object.values(s).some((v) => v !== undefined && v !== null));
+}
+
+/** A field without its links to the left-out platforms: shared with, spread from, a note's effect on them. */
+function withoutIds(f: Field, gone: Set<string>): Field {
+  const touches = (f.sharedWith ?? []).some((o) => gone.has(o)) || (f.spread && gone.has(f.spread.from))
+    || (f.notes ?? []).some((n) => n.actions.some((a) => a.effect.some((e) => (e.kind === 'unlink' ? gone.has(e.platform) : e.platforms.some((q) => gone.has(q)))))
+      || Object.keys(n.answered?.before ?? {}).some((q) => gone.has(q)));
+  if (!touches) return f;
+  const g: Field = { ...f };
+  if (f.sharedWith) {
+    const sw = f.sharedWith.filter((o) => !gone.has(o));
+    if (sw.length) g.sharedWith = sw; else delete g.sharedWith;
+  }
+  if (f.spread && gone.has(f.spread.from)) delete g.spread;
+  if (f.notes) g.notes = f.notes.map((n) => ({
+    ...n,
+    actions: n.actions.map((a) => ({
+      ...a,
+      effect: a.effect.flatMap((e): Effect[] => {
+        if (e.kind === 'unlink') return gone.has(e.platform) ? [] : [e];
+        const ps = e.platforms.filter((q) => !gone.has(q));
+        return (e.kind === 'link' ? ps.length > 1 : ps.length > 0) ? [{ ...e, platforms: ps }] : [];
+      }),
+    })),
+    ...(n.answered ? { answered: { ...n.answered, before: Object.fromEntries(Object.entries(n.answered.before).filter(([q]) => !gone.has(q))) } } : {}),
+  }));
+  return g;
+}
+
+/** The file as the app shows and uses it: the left-out platforms gone, and every link to them from the others. The
+ *  same file when nothing is left out. */
+export function shownRelease(file: ReleaseFile): ReleaseFile {
+  const gone = new Set(file.platforms.filter(leftOut).map((p) => p.id));
+  if (!gone.size) return file;
+  return { ...file, platforms: file.platforms.filter((p) => !gone.has(p.id)).map((p) => ({ ...p, fields: p.fields.map((f) => withoutIds(f, gone)) })) };
+}
+
+/** The file to write after a change made on the shown file: the left-out platforms of the file on disk put back where
+ *  they were, untouched, and the others' links to them kept where they still hold (a shared text whose words are
+ *  still the same; a spread mark on a field not changed since; a note's buttons, which are Alma's). A shared link
+ *  whose words now differ is dropped on both sides, as the check would refuse it. */
+export function withLeftOut(written: ReleaseFile, disk: ReleaseFile | undefined): ReleaseFile {
+  const hidden = (disk?.platforms ?? []).map((p, i) => ({ p, i })).filter((x) => leftOut(x.p));
+  if (!disk || !hidden.length) return written;
+  const out: ReleaseFile = JSON.parse(JSON.stringify(written));
+  const gone = new Set(hidden.map((x) => x.p.id));
+  for (const { p, i } of hidden) if (!out.platforms.some((q) => q.id === p.id)) out.platforms.splice(Math.min(i, out.platforms.length), 0, JSON.parse(JSON.stringify(p)));
+  const byId = (f: ReleaseFile, id: string) => f.platforms.find((q) => q.id === id);
+  for (const q of out.platforms) {
+    if (gone.has(q.id)) continue;
+    const was = byId(disk, q.id);
+    for (const f of q.fields) {
+      const o = was?.fields.find((x) => x.id === f.id);
+      if (!o) continue;
+      // shared with a left-out platform
+      for (const h of (o.sharedWith ?? []).filter((x) => gone.has(x))) {
+        const hf = byId(out, h)?.fields.find((x) => x.id === f.id);
+        if (hf && hf.text === f.text && (hf.sharedWith ?? []).includes(q.id)) f.sharedWith = [...(f.sharedWith ?? []), h];
+        else if (hf?.sharedWith) {
+          hf.sharedWith = hf.sharedWith.filter((x) => x !== q.id);
+          if (!hf.sharedWith.length) delete hf.sharedWith;
+        }
+      }
+      // spread from a left-out platform, the field untouched since
+      if (o.spread && gone.has(o.spread.from) && !f.spread && f.text === o.text && f.pick === o.pick && !!f.own === !!o.own) f.spread = o.spread;
+      // a note's buttons as Alma wrote them, and the snapshot of an answer given before
+      if (f.notes) f.notes = f.notes.map((n) => {
+        const on = o.notes?.find((x) => x.id === n.id);
+        if (!on) return n;
+        const keepAnswer = n.answered && on.answered && n.answered.action === on.answered.action && n.answered.at === on.answered.at;
+        return { ...n, actions: on.actions, ...(keepAnswer ? { answered: on.answered } : {}) };
+      });
+    }
+  }
+  return out;
 }
 
 /** A new file for a film with no release yet: the day, no facts, no platforms (Alma adds them). */

@@ -32,10 +32,12 @@ import { isSaveKey, SaveBar } from './SaveBar';
 import { IconClock, IconLink, IconLock, IconPen } from './storyIcons';
 import { almaFetch } from '@/components/data/almaOutbox';
 import { markSent } from '@/components/data/choices';
-import { storySent } from '@/components/lib/sent';
+import { lockSent } from '@/components/lib/sent';
 import { refData } from '@/components/lib/refPick';
 import { capWords } from '@/components/lib/refBlock';
 import type { InlineRef } from '@/lib/refs';
+import { registerUnsaved, type FlushResult } from '@/components/data/unsavedEdits';
+import { keepScriptDraft, loadScriptDraft, postScriptEdits } from '@/components/data/drafts';
 
 /** A spoken line or a direction of the script as a thing for Alma's message box (Option-click): its scene, its number
  *  among the scene's lines (a direction has none), the speaker and the words shown, of the version on screen. */
@@ -104,6 +106,14 @@ function ChainRowView({ r }: { r: ChainRow }) {
 }
 
 const wc = (t: string) => t.split(/\s+/).filter(Boolean).length;
+const norm = (t: string) => t.replace(/\s+/g, ' ').trim();
+/** The edits with one row's words kept: an edit of it, or none when the words are back to what they were (or empty). */
+function withKept(e: Record<string, ScriptEdit>, k: string, at: Omit<ScriptEdit, 'old' | 'new'>, was: string, value: string): Record<string, ScriptEdit> {
+  const n = { ...e };
+  if (norm(value) === norm(was) || !value.trim()) delete n[k];
+  else n[k] = { ...at, old: was, new: norm(value) };
+  return n;
+}
 const keyOf = (scene: string, index: number) => `${scene}:${index}`;
 /** A card's line: `card:<its place among the cards>:<0 first line, 1 the line under it>`. */
 const cardKey = (index: number, part: number) => `card:${index}:${part}`;
@@ -127,9 +137,14 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
   const shown = tab && tab !== current ? tab : current;
 
   // ---- the edits of this sitting
-  const [edits, setEdits] = useState<Record<string, ScriptEdit>>({});
-  const [editing, setEditing] = useState<{ key: string; value: string } | undefined>();
-  const [baseFp, setBaseFp] = useState<{ version?: string; fingerprint: string }>();
+  // the sitting's edits are kept in this browser (drafts.ts) and come back when the Script tab is shown again, after
+  // the Story or Brief tab, another page or a reload; if script.md changed meanwhile, the note below says where each goes
+  const [kept] = useState(() => loadScriptDraft(film));
+  const [edits, setEdits] = useState<Record<string, ScriptEdit>>(() => Object.fromEntries((kept?.edits ?? []).map((e) => [editKey(e), e])));
+  // `was`: the row's words when the field opened (before this sitting), so a row that moves in a newer script.md while
+  // the field is open is still matched by its words, not by its place
+  const [editing, setEditing] = useState<{ key: string; value: string; was: string } | undefined>();
+  const [baseFp, setBaseFp] = useState<{ version?: string; fingerprint: string } | undefined>(kept?.base);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState<{ version: string; from: string; n: number; scenes: string[]; cards: boolean }>();
@@ -144,7 +159,7 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       setLockAsk(r.ok ? { version: current, sent: true } : { version: '', error: j.error ?? `the harness answered ${r.status}` });
       // the script's item leaves "Waiting for you" (and the white dot goes) at once, until script.md shows the lock
-      if (r.ok) markSent(film, [storySent('script', current)]);
+      if (r.ok) markSent(film, lockSent(state, 'script', current));
     } catch {
       setLockAsk({ version: '', error: 'the harness did not answer' });
     }
@@ -200,37 +215,27 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
   const open = (scene: string, index: number, r: Row) => {
     if (lockedV || shown !== current) return;
     const k = keyOf(scene, index);
-    setEditing({ key: k, value: edits[k]?.new ?? rowWords(r) });
+    setEditing({ key: k, value: edits[k]?.new ?? rowWords(r), was: edits[k]?.old ?? rowWords(r) });
     if (!baseFp) setBaseFp({ version: current, fingerprint: fp });
     setError(undefined);
   };
   const keep = (scene: string, index: number, r: Row, value: string) => {
     const k = keyOf(scene, index);
-    const was = edits[k]?.old ?? rowWords(r);
-    setEdits((e) => {
-      const n = { ...e };
-      if (value.replace(/\s+/g, ' ').trim() === was.replace(/\s+/g, ' ').trim() || !value.trim()) delete n[k];
-      else n[k] = { scene, index, kind: r.kind, old: was, new: value.replace(/\s+/g, ' ').trim() };
-      return n;
-    });
+    const was = editing?.key === k ? editing.was : edits[k]?.old ?? rowWords(r);
+    setEdits((e) => withKept(e, k, { scene, index, kind: r.kind }, was, value));
     setEditing(undefined);
   };
   const openCard = (ci: number, part: number, c: ScriptCard) => {
     if (lockedV || shown !== current || c.lines[part] === undefined) return;
     const k = cardKey(ci, part);
-    setEditing({ key: k, value: edits[k]?.new ?? c.lines[part] });
+    setEditing({ key: k, value: edits[k]?.new ?? c.lines[part], was: edits[k]?.old ?? c.lines[part] });
     if (!baseFp) setBaseFp({ version: current, fingerprint: fp });
     setError(undefined);
   };
   const keepCard = (ci: number, part: number, c: ScriptCard, value: string) => {
     const k = cardKey(ci, part);
-    const was = edits[k]?.old ?? c.lines[part];
-    setEdits((e) => {
-      const n = { ...e };
-      if (value.replace(/\s+/g, ' ').trim() === was.replace(/\s+/g, ' ').trim() || !value.trim()) delete n[k];
-      else n[k] = { scene: cardScene(c), index: ci, kind: 'card', part, old: was, new: value.replace(/\s+/g, ' ').trim() };
-      return n;
-    });
+    const was = editing?.key === k ? editing.was : edits[k]?.old ?? c.lines[part];
+    setEdits((e) => withKept(e, k, { scene: cardScene(c), index: ci, kind: 'card', part }, was, value));
     setEditing(undefined);
   };
   const putBack = () => setEditing(undefined);
@@ -253,27 +258,78 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
     setFlash(k);
   };
 
-  const save = async () => {
-    if (!list.length || busy || toChoose.length || gone.length) return;
+  /** `notify` false: the save goes with a message to Alma that says it (unsavedEdits.ts), so it sends none of its own. */
+  const saveList = async (all: ScriptEdit[], notify = true): Promise<FlushResult> => {
+    if (!all.length) return { ok: false, error: 'nothing to save' };
+    if (busy) return { ok: false, error: 'a save is already on its way' };
+    // script.md changed since the sitting began: each edit is checked against the newer text first
+    const drift = !!baseFp && baseFp.fingerprint !== fp;
+    const placed = drift ? (all === list ? checks : checkEdits(md, all)) : [];
+    if (placed.some((c) => c.status !== 'applies')) return { ok: false, error: 'script.md changed and one of your lines changed there too: choose which words stay, in the note above the script' };
     // edits whose rows moved in the newer text go to their new places; the save starts from the text on the page now
-    const send = moved ? checks.filter((c) => c.status === 'applies').map(({ scene, index, kind, part, old, new: nw }) => ({ scene, index, kind, ...(kind === 'card' ? { part } : {}), old, new: nw })) : list;
+    const send = drift ? placed.map(({ scene, index, kind, part, old, new: nw }) => ({ scene, index, kind, ...(kind === 'card' ? { part } : {}), old, new: nw })) : all;
     setBusy(true);
     setError(undefined);
+    let out: FlushResult;
     try {
-      const r = await fetch(`/api/films/${film}/script`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ edits: send, base: { version: current, fingerprint: fp } }) });
-      const d = (await r.json().catch(() => ({}))) as { error?: string; version?: string; from?: string; changes?: { scene: string; kind?: string }[] };
-      if (r.ok && d.version) {
-        const ch = d.changes ?? send;
-        setSaved({ version: d.version, from: d.from ?? current ?? '', n: send.length, scenes: [...new Set(ch.filter((c) => c.kind !== 'card').map((c) => c.scene))], cards: ch.some((c) => c.kind === 'card') });
+      const r = await postScriptEdits(film, send, { version: current, fingerprint: fp }, notify);
+      if (r.ok) {
+        const ch = r.changes;
+        setSaved({ version: r.version, from: r.from ?? current ?? '', n: send.length, scenes: [...new Set(ch.filter((c) => c.kind !== 'card').map((c) => c.scene))], cards: ch.some((c) => c.kind === 'card') });
         setEdits({}); setBaseFp(undefined); setEditing(undefined);
+        keepScriptDraft(film);
+        out = { ok: true, version: r.version, changes: ch };
+      } else if (r.status === 0) {
+        setError('The harness server is not answering. Your edits are still here.');
+        out = { ok: false, error: r.error };
       } else {
-        setError(r.status === 409 ? `${d.error ?? 'script.md changed'}. Your edits are still here; the note above shows where each one goes.` : d.error ?? `Not saved (${r.status})`);
+        const why = r.status === 409 ? `${r.error}. Your edits are still here; the note above shows where each one goes.` : r.error;
+        setError(why);
+        out = { ok: false, error: why };
       }
     } catch {
       setError('The harness server is not answering. Your edits are still here.');
+      out = { ok: false, error: 'the harness server is not answering' };
     }
     setBusy(false);
+    return out;
   };
+  const save = () => saveList(list);
+  // A message to Alma sent while this sitting has unsaved edits saves them first, by this same save (unsavedEdits.ts):
+  // the field still open counts, kept as Enter would keep it. The next version is the user's; Alma is told so with
+  // the message. If the save cannot go (a line to choose, the server), the message waits and the edits stay.
+  /** The edits with the field still open kept, as Enter would keep it. */
+  const withOpen = (): Record<string, ScriptEdit> => {
+    if (!editing) return edits;
+    const [a, b, c2] = editing.key.split(':');
+    const card = a === 'card' ? cards[Number(b)] : undefined;
+    const row = a === 'card' ? undefined : scenes.find((x) => x.id === a)?.rows[Number(b)];
+    const at: Omit<ScriptEdit, 'old' | 'new'> | undefined = card ? { scene: cardScene(card), index: Number(b), kind: 'card', part: Number(c2) } : row ? { scene: a, index: Number(b), kind: row.kind } : undefined;
+    return at ? withKept(edits, editing.key, at, editing.was, editing.value) : edits;
+  };
+  const flush = (quiet: boolean): Promise<FlushResult> => {
+    const all = withOpen();
+    if (editing) { setEdits(all); setEditing(undefined); }
+    return saveList(Object.values(all), !quiet);
+  };
+  // the edits kept in this browser as they stand, the field still open counted as Enter would keep it
+  // (`at` stays as it was while the edits are the same: showing the tab again is not typing)
+  useEffect(() => {
+    const list = Object.values(withOpen());
+    const prev = loadScriptDraft(film);
+    const at = prev && JSON.stringify(prev.edits) === JSON.stringify(list) ? prev.at : Date.now();
+    keepScriptDraft(film, list.length && baseFp ? { base: baseFp, edits: list, at } : undefined);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the rows are read for the open field's place; the edits decide
+  }, [film, edits, editing, baseFp]);
+  const unsavedNow = !lockedV && (list.length > 0 || (!!editing && !!editing.value.trim() && norm(editing.value) !== norm(editing.was)));
+  const flushRef = useRef({ unsavedNow, flush, state });
+  useLayoutEffect(() => { flushRef.current = { unsavedNow, flush, state }; });
+  useEffect(() => registerUnsaved(film, 'script', {
+    what: 'script',
+    file: () => filmPath(flushRef.current.state, 'script.md'),
+    dirty: () => flushRef.current.unsavedNow,
+    flush: (quiet) => flushRef.current.flush(quiet),
+  }), [film]);
   // ⌘S / Ctrl+S anywhere on the page saves the script's edits (the story's own field handles its own)
   const saveRef = useRef(save);
   useLayoutEffect(() => { saveRef.current = save; });
@@ -456,7 +512,7 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
                 return (
                   <CardBlock key={`card-${shown}-${ci}`} card={c} change={cardDiff[ci]} version={shown} inline={c.place.in !== undefined} onAsk={ask}
                     editable={!readOnly} parts={parts} asked={ui.hasChip(`card:${c.kind}:${ci}`)} youVsWhom={current === baseFp?.version ? 'now' : 'alma'}
-                    onOpen={(part) => openCard(ci, part, c)} onChange={(part, v) => setEditing({ key: cardKey(ci, part), value: v })}
+                    onOpen={(part) => openCard(ci, part, c)} onChange={(part, v) => setEditing((o) => (o ? { ...o, key: cardKey(ci, part), value: v } : o))}
                     onKeep={(part, v) => keepCard(ci, part, c, v)} onPutBack={putBack}
                     onSave={(part, v) => { keepCard(ci, part, c, v); setTimeout(() => void saveRef.current(), 0); }}
                     onChoose={(cl, mine) => choose(cl, mine)} />
@@ -503,7 +559,7 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
                           <span className={cn('min-w-0', r.kind === 'line' ? 'max-[760px]:col-start-2' : 'col-start-3 max-[760px]:col-start-2')}>
                             {r.kind === 'line' && r.direction && <span className="italic text-sub">({r.direction}) </span>}
                             <LineField value={editing.value} italic={r.kind === 'action'} label={`${label(sc.id, r, sc.rows)}${r.kind === 'line' ? `, ${r.speaker}` : ''}`}
-                              onChange={(v) => setEditing({ key: k, value: v })} onKeep={(v) => keep(sc.id, i, r, v)} onPutBack={putBack} onSave={(v) => { keep(sc.id, i, r, v); setTimeout(() => void saveRef.current(), 0); }} />
+                              onChange={(v) => setEditing((o) => (o ? { ...o, key: k, value: v } : o))} onKeep={(v) => keep(sc.id, i, r, v)} onPutBack={putBack} onSave={(v) => { keep(sc.id, i, r, v); setTimeout(() => void saveRef.current(), 0); }} />
                             <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-sub">
                               <span><kbd className="rounded border border-edge-strong px-1 font-mono text-[11px]">⏎</kbd> keep</span>
                               <span><kbd className="rounded border border-edge-strong px-1 font-mono text-[11px]">esc</kbd> put back</span>

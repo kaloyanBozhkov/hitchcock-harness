@@ -12,7 +12,7 @@
 // quiet "1 new take" mark.
 import type { Timeline, TimelineClip } from '@/server/types';
 import { OPEN_KEYS } from './cutLink';
-import { startF, endF, type ClipRef } from './model';
+import { startF, endF, takeRefusal, type ClipRef } from './model';
 import { inFilm, mainTracks, ownShotOf, pickKey, samePlace, sceneOf, shotKey, shotNo, shotOf, shotsOf, subTag, withPicks, type BySrc, type Pick, type Shot, type TakeShots } from './shots';
 import { parseShotId } from './shotCols';
 import { layoutInCut, layoutOfTake, layoutShotOfTake, sameShotIn, type Layout } from './layouts';
@@ -196,9 +196,12 @@ export function resolveOpenAt(o: OpenAt, x: OpenCtx): Opened {
     const picks: Pick[] = fresh.map((s) => {
       const tag = subTag(s);
       const into = intoOf(tl, x.layouts, take, s.n, tag);
-      return { scene: take.scene, n: s.n, src: take.src, ...(into ? { into } : {}), ...(tag ? { tag } : {}) };
+      // a new beat with nothing of its own in the cut goes at the moment the link gives
+      return { scene: take.scene, n: s.n, src: take.src, ...(into ? { into } : {}), ...(tag ? { tag } : {}), ...(at !== undefined ? { at } : {}) };
     });
     const e = withPicks(tl, picks, by, x.names, 'try', x.order);
+    const why = e ? undefined : takeRefusal();
+    if (!e && why) return missing(why);
     if (!e) return missing(`${shotWords(take.scene, fresh)} of ${name} could not be put in its place (a locked track?).`);
     const from = Math.min(...e.placed.map((p) => p.at)), to = Math.max(...e.placed.map((p) => p.at + p.frames));
     return { kind: 'take', picks, frame: lead(from, fps), span: [from, to], say: `${shotWords(take.scene, fresh)} of ${name} ${fresh.length === 1 ? 'is' : 'are'} in place, not in the film yet. Press play to see it; Use in the film keeps it, Back to the film drops it.` };

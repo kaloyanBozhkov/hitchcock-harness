@@ -28,6 +28,7 @@ import { useShots } from '@/components/edit/ShotViews';
 import { otherKey, pickupView } from '@/components/edit/pickupRows';
 import { shotsOf, shotTimeline, takeNames, type TakeShots } from '@/components/edit/shots';
 import { countTitle, countWords } from '@/components/edit/shotCount';
+import { takeRefusal } from '@/components/edit/model';
 import { useBeginSeen, useSeenTakes } from '@/components/edit/seenTakes';
 import { useFilmCut } from '@/components/shots/useShotPlaces';
 import { takeFolder } from '@/components/shots/places';
@@ -375,7 +376,7 @@ export function TakesInboxPage() {
       for (let tries = 0; w && tries < 2; tries++) {
         const cur = shotTimeline(tlOfWorking(w), pv.by);
         const r = replaceOf(cur, take, pv.by, names, order, otherOf(take));
-        if (!r.after) { say(`${name} was not put in the film: nothing it stands for could be found in the cut, or a locked track refused it.`); return; }
+        if (!r.after) { const why = takeRefusal(); say(why ? `${name} was not put in the film: ${why}` : `${name} was not put in the film: nothing it stands for could be found in the cut, or a locked track refused it.`); return; }
         const res = await fetch(`/api/films/${encodeURIComponent(film)}/cut/working`, { method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ rev: w.rev, words: r.note ?? `${name} put in the film`, by: 'user', tracks: r.after.tracks, markers: r.after.markers }) });
         const j = await res.json().catch(() => ({})) as { working?: { rev: number }; error?: string; code?: string };

@@ -15,7 +15,7 @@
 // out of the rows and of every count of takes ("new" tags, the strip's dots); a clip of the copy in the cut marks the
 // pick-up's own shot as in the film. Nothing on disk is changed.
 import type { Timeline } from '@/server/types';
-import { genOf, shotPlaces, takeFolder, takeLabel, type GenPlan, type Made } from '@/components/shots/places';
+import { genOf, placeTag, shotPlaces, takeFolder, takeLabel, type GenPlan, type Made } from '@/components/shots/places';
 import { parseShotId } from './shotCols';
 import { shotsOf, type BySrc, type TakeShots } from './shots';
 
@@ -63,6 +63,24 @@ export function copiesOf(takes: TakeShots[]): Map<string, string> {
 /** A pick-up take: a take of another generation folder than its scene's own (generations/FIX-shell-S2 for S2). Tests and
  *  blocks keep their own ways (a take with a `group` is a test). */
 export const isPickup = (t: TakeShots): boolean => !t.group && !t.variation && genOf(t.src) !== t.scene && /^FIX-/i.test(genOf(t.src));
+
+/** A pick-up's take that is a new beat put into its scene, not a redo of any of its shots (FIX-settled-S1, two
+ *  close-ups that go after S1 shot 1): nothing on record says which shots it redoes. A pick-up redoes shots when its
+ *  folder has a stands record (`<G>-stands.json`); when the server numbered its shots by its scene's (`ids`/`tags`: its
+ *  shots file or its previz says "5", "4B", "3, 4"); when its shots file or newest prompt names any shot other than 1, 2,
+ *  3 … in order; or when it is the whole scene again (as many shots as the scene's own shots file, or more). A shots
+ *  file of "1", "2" alone cannot tell a redo of the scene's shots 1 and 2 from two new shots, and is read as new shots:
+ *  the take then goes in place of its own pick-up's clips, else at the playhead, never over a shot of the scene by guess.
+ *  Without its folder's shot list (not read yet, or none) it is not called new. */
+export function newBeatOf(t: TakeShots, gens: GenPlan[]): boolean {
+  if (!isPickup(t) || t.ids || t.tags) return false;
+  const g = gens.find((x) => x.name === genOf(t.src));
+  if (!g || g.stands) return false;
+  const lists = [g.plan?.map((p) => p.id), g.prompt].filter((x): x is string[] => !!x?.length);
+  if (!lists.length || !lists.every((ids) => ids.every((x, k) => placeTag(x) === String(k + 1)))) return false;
+  const whole = gens.find((x) => x.name === t.scene)?.plan?.length;
+  return !!whole && Math.max(...lists.map((x) => x.length)) < whole;
+}
 
 /** The cut with every clip of a copy played from the take it copies. */
 export function unCopied(cut: Timeline | undefined, alias: Map<string, string>): Timeline | undefined {
@@ -148,7 +166,7 @@ export function pickupView(input: {
       for (const i of unknown) other.add(otherKey(t.src, i));
       const { ids: _i, tags: _t, ...rest } = t;
       void _i; void _t;
-      return { ...rest, ids: p.ids, ...(p.tags ? { tags: p.tags } : {}) };
+      return { ...rest, ids: p.ids, ...(p.tags ? { tags: p.tags } : {}), ...(newBeatOf(t, input.gens!) ? { newBeat: true } : {}) };
     });
   }
   // a copy carries the numbers of the take it copies, so its clip in the cut stands in the same place
@@ -158,7 +176,7 @@ export function pickupView(input: {
     if (!o || shotsOf(o).length !== shotsOf(t).length || o.state !== 'ready' || t.state !== 'ready') return t;
     const { ids: _i, tags: _t, ...rest } = t;
     void _i; void _t;
-    return { ...rest, ...(o.ids ? { ids: o.ids } : {}), ...(o.tags ? { tags: o.tags } : {}) };
+    return { ...rest, ...(o.ids ? { ids: o.ids } : {}), ...(o.tags ? { tags: o.tags } : {}), ...(o.newBeat ? { newBeat: true } : {}) };
   });
   const by: BySrc = new Map([...takes, ...copies].filter((t) => t.state === 'ready').map((t) => [t.src, t]));
   return { takes, by, other, alias, placed, stands };

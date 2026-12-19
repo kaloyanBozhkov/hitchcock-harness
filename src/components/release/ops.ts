@@ -3,12 +3,13 @@
 // operation here, checks the result (validateRelease), writes it and returns it. Each operation is refused with a
 // plain reason when the spec forbids it: a locked platform's text, a shared edit that would change a locked platform,
 // a go while a fact is unconfirmed, changing the final after a post. Pure.
-import { emptyRelease, factIdsIn, type Field, type FieldSnapshot, type Platform, type ReleaseFile, type ReleaseFinal, type ThumbOption, type Thumbnail } from './file';
-import { appName, boxOf, type Box, boxShare, boxText, coverGroup, fillFacts, goCheck, heldWords, lockedVerb, nameList, platformOf, platformStatus, sharedTouch } from './derive';
-import { coverWord } from './platforms';
+import { emptyRelease, factIdsIn, shownRelease, validateRelease, withLeftOut, type Field, type FieldSnapshot, type Platform, type ReleaseFile, type ReleaseFinal, type ThumbOption, type Thumbnail } from './file';
+import { appName, boxOf, type Box, boxShare, boxText, coverGroup, fillFacts, hasCover, goCheck, heldWords, lockedVerb, nameList, platformOf, platformStatus, sharedTouch } from './derive';
+import { coverWord, factsOf, takesCover } from './platforms';
 import { toMs, USER_DOES, USER_FRAME } from './frames';
 import { handSteps, linkProblem, stoppable, WAIT_DROPPED } from './sendflow';
 import { anyPosted, placeForLink, placesOf, postIn } from './places';
+import { dropMarkers, roleOf, roleOfBox, spreadLine, spreadRole, type Role, type Spread } from './spread';
 
 export type ReleaseOp =
   /** Use one of Alma's candidates for a field (on every platform sharing it). */
@@ -67,10 +68,12 @@ export type ReleaseOp =
   | { op: 'thumbnailOwn'; platform: string; own: boolean }
   /** The user's own frame: `at`, its time in the final in seconds (the page sends the frame's start rounded
    *  up to the millisecond, frames.ts). It becomes the platform's one option marked `by: "user"` (replacing an earlier
-   *  one) and its pick; Alma's options stay as they are. It spreads as a pick does. */
+   *  one) and its pick; Alma's options stay as they are. It spreads as a pick does. A platform that takes a
+   *  cover frame and has no thumbnail yet gets one: `{ options: [the user's frame], pick: "mine" }`. */
   | { op: 'pickFrame'; platform: string; at: number }
   /** "Use for the other platforms too": the frame in use here becomes the pick of every platform with a
-   *  cover frame that is not locked, those keeping their own included, and they all share one cover frame again. */
+   *  cover frame that is not locked, those keeping their own included and those with no thumbnail yet (written then),
+   *  and they all share one cover frame again. */
   | { op: 'frameToOthers'; platform: string }
   /** Stage 3 (older files only: a post by hand is never scheduled or sent): the user asks Alma to unschedule a
    *  scheduled post, to stop one still going out, or to check on one that is late. Recorded in send.requested (the page says "Unscheduling…"); the words go to Alma as the user's. */
@@ -79,7 +82,8 @@ export type ReleaseOp =
 export type OpName = ReleaseOp['op'];
 export const OP_NAMES: OpName[] = ['pick', 'setText', 'saveOption', 'setPartText', 'confirm', 'tick', 'setRoute', 'unlink', 'link', 'nameFinal', 'ask', 'cancelAsk', 'go', 'pasteLink', 'postedNoLink', 'removeLink', 'answer', 'undoAnswer', 'pickThumbnail', 'thumbnailOwn', 'pickFrame', 'frameToOthers', 'request'];
 
-export type OpResult = { ok: true; file: ReleaseFile; said: string } | { ok: false; refused: string };
+/** `spread`: the user's first title or text, set on the other platforms in the same write (spread.ts). */
+export type OpResult = { ok: true; file: ReleaseFile; said: string; spread?: Spread[] } | { ok: false; refused: string };
 
 const no = (refused: string): OpResult => ({ ok: false, refused });
 const copy = (f: ReleaseFile): ReleaseFile => JSON.parse(JSON.stringify(f)) as ReleaseFile;
@@ -151,8 +155,38 @@ function snapshot(file: ReleaseFile, keys: { platform: string; field: string }[]
   return out;
 }
 
-/** Applies one operation to a copy of the file. `now` is the clock the rules read (locks, the go). */
+/** Applies one operation to a copy of the file. `now` is the clock the rules read (locks, the go). Then the fields the
+ *  user touched are theirs (their spread marker goes), and a title or text the user chose is spread (spread.ts). */
 export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date): OpResult {
+  const r = applyOne(file, op, now);
+  if (!r.ok || !('platform' in op)) return r;
+  const p = platformOf(r.file, op.platform);
+  if (!p) return r;
+  const box = op.op === 'setPartText' ? boxOf(p, op.tags && boxOf(p, op.part)?.kind !== 'tags' ? `${op.part}:tags` : op.part) : undefined;
+  const fids = 'field' in op ? [op.field, ...('fields' in op ? op.fields ?? [] : [])] : box ? box.fields.map((k) => k.id) : [];
+  dropMarkers(r.file, p.id, fids);
+  let role: Role | undefined;
+  if (op.op === 'pick' || op.op === 'setText' || op.op === 'saveOption') role = op.op === 'setText' && op.tags ? undefined : roleOf(p, op.field);
+  else if (op.op === 'setPartText' && !op.tags && !op.back) role = roleOfBox(p, fids);
+  const s = role && spreadRole(r.file, p.id, role, now);
+  return s ? { ...r, said: `${r.said}. ${spreadLine(s)}`, spread: [s] } : r;
+}
+
+/** One operation on the file as it is on disk: applied to the file as the app shows it (file.ts shownRelease, an
+ *  unsent LinkedIn left out), checked, and the file to write with the left-out platforms put back as they were
+ *  (withLeftOut). `result` is what the page gets (the shown file); `disk` is what is written. A refusal writes nothing. */
+export function applyOpKeeping(disk: ReleaseFile | undefined, op: ReleaseOp, now: Date): { ok: true; result: OpResult & { ok: true }; disk: ReleaseFile; said: string } | { ok: false; refused: string } {
+  const r = applyOp(disk && shownRelease(disk), op, now);
+  if (!r.ok) return r;
+  const full = withLeftOut(r.file, disk);
+  for (const f of full === r.file ? [r.file] : [r.file, full]) {
+    const v = validateRelease(f);
+    if (!v.file) return { ok: false, refused: `That would leave the file not checking out: ${v.problems.slice(0, 3).join(' ')}` };
+  }
+  return { ok: true, result: r, disk: full, said: r.said };
+}
+
+function applyOne(file: ReleaseFile | undefined, op: ReleaseOp, now: Date): OpResult {
   if (op.op === 'nameFinal') return nameFinal(file, op.final, now);
   if (!file) return no('There is no release file yet. Name the final first.');
   const f = copy(file);
@@ -512,7 +546,9 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
     case 'pickFrame': {
       const x = find(f, op.platform);
       if (typeof x === 'string') return no(x);
-      const t = x.p.thumbnail;
+      if (!x.p.thumbnail && takesCover(x.p.kind) && !f.final) return no(`There is no final to pick a ${coverWord(x.p.kind)} from yet. Name the final first.`);
+      // a platform that takes a cover frame and has no thumbnail written yet gets one here, the user's frame its option
+      const t = coverOf(f, x.p);
       if (!t) return no(`${appName(x.p)} has no ${coverWord(x.p.kind)} to pick.`);
       if (typeof op.at !== 'number' || !Number.isFinite(op.at) || op.at < 0) return no('"at" is the frame\'s time in seconds, 0 or more.');
       const st = platformStatus(f, x.p.id, now);
@@ -539,12 +575,14 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
       if (st.locked) return no(`${appName(x.p)}'s ${coverWord(x.p.kind)} is locked. ${st.lockWhy ?? ''}`.trim());
       const took: Platform[] = [];
       const held: string[] = [];
+      // every other platform with a cover frame, also one with no thumbnail written yet (it gets one here)
       for (const q of f.platforms) {
-        if (q.id === x.p.id || !q.thumbnail) continue;
+        if (q.id === x.p.id || !hasCover(f, q)) continue;
         const qs = platformStatus(f, q.id, now);
         if (qs.locked) { held.push(`${q.name} ${lockedVerb(qs)}, so it keeps the frame it has.`); continue; }
-        q.thumbnail.pick = putFrame(q.thumbnail, o);
-        delete q.thumbnail.own;
+        const qt = coverOf(f, q)!;
+        qt.pick = putFrame(qt, o);
+        delete qt.own;
         took.push(q);
       }
       delete t.own;
@@ -554,9 +592,11 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
     case 'thumbnailOwn': {
       const x = find(f, op.platform);
       if (typeof x === 'string') return no(x);
-      const t = x.p.thumbnail;
-      if (!t) return no(`${appName(x.p)} has no ${coverWord(x.p.kind)} to pick.`);
       if (typeof op.own !== 'boolean') return no('"own" is true or false.');
+      // keeping its own writes the thumbnail of a platform that has none yet; without one it already shares
+      if (!x.p.thumbnail && !op.own && hasCover(f, x.p)) return { ok: true, file: f, said: `${x.p.name} already has the same cover frame as the others` };
+      const t = op.own ? coverOf(f, x.p) : x.p.thumbnail;
+      if (!t) return no(`${appName(x.p)} has no ${coverWord(x.p.kind)} to pick.`);
       const st = platformStatus(f, x.p.id, now);
       if (st.locked) return no(`${appName(x.p)}'s ${coverWord(x.p.kind)} is locked. ${st.lockWhy ?? ''}`.trim());
       if (op.own) {
@@ -610,6 +650,16 @@ function backProblem(file: ReleaseFile, p: Platform, b: Box, back: Record<string
   const was = boxText(b, Object.fromEntries(ids.map((id) => [id, back[id].text])));
   if (fillFacts(file, was).trim() !== fillFacts(file, text).trim()) return 'The text is not the one the fields held before.';
   return undefined;
+}
+
+/** The thumbnail to write a pick into: the platform's own, or, for one that takes a cover frame and has none written
+ *  yet (derive.ts hasCover: there is a final), a new one with no options, which the pick then fills. Called on the
+ *  copy an operation works on, so a refusal after it leaves the file as it was. */
+function coverOf(f: ReleaseFile, p: Platform): Thumbnail | undefined {
+  if (p.thumbnail) return p.thumbnail;
+  if (!hasCover(f, p)) return undefined;
+  p.thumbnail = { options: [] };
+  return p.thumbnail;
 }
 
 /** The id of the frame `o` among `t`'s options: the same id at the same moment, else the same moment (within 0.05 s),

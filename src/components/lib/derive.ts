@@ -1,12 +1,13 @@
 // What the pages read off a FilmState: pick states, stage states, the gate inbox, scene summaries.
 // Pure functions, no I/O; everything here is derived from the contract in src/server/types.ts.
-import type { CharacterRef, CutInfo, FeedCard, FilmState, LocationRef, Round, SceneRef, ScriptLine, Stage, TakeRef, TaskCard, ThreadEvent } from '@/server/types';
+import type { CharacterRef, CutInfo, FeedCard, FilmRef, FilmState, LocationRef, Round, SceneRef, ScriptLine, Stage, TakeRef, TaskCard, ThreadEvent } from '@/server/types';
 import { cutTakeIds as timelineTakeIds } from './cut';
 import { fmtClock, fmtCredits, fmtDate, sumCredits, takeLabel } from './format';
 import { takesReady } from '@/components/edit/takesReady';
 import { scriptCards } from '@/lib/script-cards';
 import { sectionSpan, storyVersionOf } from '@/lib/script-edit';
-import { asksLeft, asksRemoved, gateMark, isRemoved, releaseMark } from './remove';
+import { asksLeft, asksRemoved, gateMark, isRemoved, isRemovedAnswer, releaseMark } from './remove';
+import { lockAskOf } from '@/components/feed/askMedia';
 
 export type PickState = 'ready' | 'running' | 'queued' | 'waiting' | 'picked';
 
@@ -301,8 +302,6 @@ export function gateItems(s: FilmState, tasks: TaskCard[]): GateItem[] {
   }
   for (const sp of sheetParts(s, tasks).filter((x) => x.state === 'ready')) {
     const c = cast.find((x) => x.id === sp.id)!;
-    // Alma's own card already asks about this sheet (under "Alma asks"): one question, not two
-    if (s.feed?.asks.some((k) => k.place === 'sheet' && k.ids.includes(c.id))) continue;
     items.push({ key: `pick:${c.id}:sheet`, id: c.id, title: `${c.name} sheet`, chip: `${c.id} · ${c.name} sheet`, state: 'ready', meta: 'Made from the picked face and clothing · waiting for your yes', group: 'gate', kind: 'sheet' });
   }
   // a voice is asked only inside a character's creation, once its face is picked, and never for a character taken from
@@ -317,15 +316,9 @@ export function gateItems(s: FilmState, tasks: TaskCard[]): GateItem[] {
       prediction: r.prediction, predictionNote: r.prediction ? predictionNote(r) : undefined,
     });
   }
-  const propsDone = new Set<string>(); // a prop used in several places is under each: one pick, not two
-  for (const l of s.locations) for (const pr of l.props ?? []) {
-    if (propsDone.has(pr.id)) continue;
-    propsDone.add(pr.id);
-    const r = lastRound(pr.rounds);
-    if (pr.pick || !r || !roundProgress(r).landed) continue;
-    items.push({ key: `pick:${pr.id}`, id: pr.id, title: pr.name, chip: `${pr.id} · ${pr.name}`, state: 'ready',
-      meta: `Round ${roundNo(r)} · ${roundProgress(r).landed} candidates landed ${fmtDate(r.date)}`, round: r, progress: roundProgress(r), group: 'gate', kind: 'prop' });
-  }
+  // a prop never waits here by itself: its folder holds working files (inputs, crops, show copies, comparisons) beside
+  // its versions, and Alma asks about each prop on her own card, so a prop entry only doubled or contradicted it (the
+  // user, "these should be removed from my list of options ... they really never appear")
   const go = goScenes(s, tasks);
   if (go.length) {
     const taken = s.scenes.filter((sc) => sc.takes.some((t) => t.kind === 'take')).map((sc) => sc.id);
@@ -339,31 +332,104 @@ export function gateItems(s: FilmState, tasks: TaskCard[]): GateItem[] {
   // and what the user removed from "Waiting for you" stays out while it is the same thing,
   // as does an entry a removed card of Alma's stood in for (one question, removed once)
   const gone = asksRemoved(s);
-  return items.filter((g) => !sent.has(g.key) && !isRemoved(s, `gate:${g.key}`, gateMark(g, s)) && !(gone.length && coveredBy(g, gone)));
+  // and one question is listed once: an entry Alma's card asks too stays out while she works on that card
+  // (the user wrote to her about it instead of answering), and once the card is answered, until the files show the pick
+  // or a new round lands (answeredStanding, roundAsked); her unanswered cards stand for it in gateChoices
+  const working = s.feed?.working ?? [];
+  const answered = s.feed?.answered ?? [];
+  return items.filter((g) => !sent.has(g.key) && !isRemoved(s, `gate:${g.key}`, gateMark(g, s)) && !(gone.length && coveredBy(g, gone))
+    && !(working.length && coveredBy(g, working)) && !(answered.length && coveredBy(g, answered, true)));
 }
 
-/** Whether Alma's card is about the sheet of `id`: a character by the card's ids; a form ("C01a") by its name in the
- *  card's id or title, since the ids hold its character. */
-function aboutSheet(c: FeedCard, id: string): boolean {
+/** Whether Alma's card is about the look of `id` (its clothing, its sheet): a character by the card's ids; a form
+ *  ("C01a") by its name in the card's id or title, since the ids hold its character. */
+export function aboutLook(c: Pick<FeedCard, 'id' | 'ids' | 'title'>, id: string): boolean {
   const base = /^(C\d+)[a-z]$/.exec(id)?.[1];
   if (!base) return c.ids.includes(id) && !new RegExp(`\\b${id}[a-z]\\b`).test(`${c.id ?? ''} ${c.title}`);
   return c.ids.includes(id) || (c.ids.includes(base) && new RegExp(`\\b${id}\\b`).test(`${c.id ?? ''} ${c.title}`));
 }
 
 /** The gate's picks that ask the user to choose now ("Waiting for you" is only cards to choose from): only those whose round has landed (a round being made, queued or not started is no
- *  choice yet), and each question once: a character's voice pick goes where Alma's own card at Voices asks to pick
- *  that character's voice. */
+ *  choice yet), and each question once: an entry goes where Alma's own card asks the same question (asksSame). */
 export function gateChoices(gate: GateItem[], asks: FeedCard[]): GateItem[] {
   return gate.filter((g) => g.state === 'ready' && !coveredBy(g, asks));
 }
 
-/** Alma's own card among `asks` asks the same question as the gate item: a character's voice pick or sheet. */
-function coveredBy(g: GateItem, asks: FeedCard[]): boolean {
-  return (g.kind === 'voices' && asks.some((c) => c.place === 'voices' && c.ask?.kind === 'pick' && c.ids.includes(g.id)))
-    // a character's sheet goes where Alma's own card at Sheet asks about that character's sheet: one question a sheet
-    // A form's sheet ("C01a"): a card's ids keep the character only ("C01"), so the form is read from the card's own
-    // id and title, and a card about C01a does not stand in for C01b's sheet.
-    || (g.kind === 'sheet' && asks.some((c) => c.place === 'sheet' && !!c.ask && aboutSheet(c, g.id)));
+// ---- One question is listed once: the app's own entry (a character's clothing, say) never shows beside or after
+// Alma's own card that asks the same question.
+
+/** Where Alma's own card asks what each kind of app entry asks, and which of her asks it is: a face, a clothing, a voice
+ *  or a location's look is a pick at that step; a sheet is any ask at Sheet (her sheet cards ask a yes); the go for the
+ *  video is a go at Scenes. */
+const ASKED_AT: Partial<Record<GateItem['kind'], { place: FeedCard['place']; asks: (k: NonNullable<FeedCard['ask']>['kind']) => boolean }>> = {
+  face: { place: 'faces', asks: (k) => k === 'pick' },
+  master: { place: 'loc', asks: (k) => k === 'pick' },
+  clothing: { place: 'clothing', asks: (k) => k === 'pick' },
+  voices: { place: 'voices', asks: (k) => k === 'pick' },
+  sheet: { place: 'sheet', asks: () => true },
+  go: { place: 'scenes', asks: (k) => k === 'go' },
+};
+
+/** Alma's card asks the same question as the app's entry: at the step the entry's kind is asked at, the ask that kind
+ *  is, about the same thing (a character, a form of one for its clothing and its sheet, a location, every scene the go
+ *  starts). Exact: a card about C01 never stands for C02, a card at another step or with another ask (a yes, a note)
+ *  never for a pick, a card about C01a never for C01b. */
+export function asksSame(c: FeedCard, g: GateItem): boolean {
+  const at = ASKED_AT[g.kind];
+  if (!at || c.place !== at.place || !c.ask || !at.asks(c.ask.kind)) return false;
+  // a pick between words only (L01's "how high does the lamp hang? 3 m or 1.5 m") is another question about the
+  // same place, not its round of pictures or voices
+  if (g.kind !== 'sheet' && c.ask.kind === 'pick' && c.ask.options.length > 0 && c.ask.options.every((o) => !o.path)) return false;
+  if (g.kind === 'go') return !!g.scenes?.length && g.scenes.every((x) => c.ids.includes(x));
+  if (g.kind === 'clothing' || g.kind === 'sheet') return aboutLook(c, g.id);
+  return c.ids.includes(g.id);
+}
+
+/** An answer on Alma's card that settles its question: anything but a removal (a removal keeps its own rule), a card
+ *  "replaced by" a newer one (that one asks now) and a no to a go (the go may still be given). A "none of these" stands:
+ *  that round is answered, and the next round, a new one, is listed again. */
+export function answerStands(c: FeedCard): boolean {
+  const a = c.ask?.answer;
+  if (!a || c.ask!.kind === 'debrief') return false;
+  const o = (a.option ?? '').trim();
+  if (isRemovedAnswer(o) || /^replaced by\b/i.test(o)) return false;
+  return !(c.ask!.kind === 'go' && o.toLowerCase() === 'no');
+}
+
+/** A file's or a candidate's name as a token ("cast/C01-maren/r5-wardrobe/C01-r5-2.png" → "c01-r5-2"); a bare
+ *  number ("2", a voice's option) says nothing about which round it is. */
+const tokenOf = (p?: string): string | undefined => {
+  const t = (p ?? '').split('/').pop()!.replace(/\.[a-z0-9]+$/i, '').toLowerCase();
+  return t.length >= 3 && !/^\d+$/.test(t) ? t : undefined;
+};
+/** The card asked about the round the app's entry shows now: one of its options is a candidate of that round (by the
+ *  candidate's file or id). A round landed after the card is not in it, so it is listed again (once: Alma's new card
+ *  stands for it). A sheet ends otherwise: an answer on its card approves it (server/films/state.ts); the go, once its
+ *  scenes have takes. */
+function roundAsked(c: FeedCard, g: GateItem): boolean {
+  if (g.kind === 'sheet' || g.kind === 'go') return true;
+  if (!g.round) return false;
+  const asked = new Set((c.ask?.options ?? []).flatMap((o) => [tokenOf(o.id), tokenOf(o.path)]).concat(c.media.map((m) => tokenOf(m.path))).filter(Boolean));
+  return g.round.candidates.some((k) => asked.has(tokenOf(k.path)) || asked.has(tokenOf(k.id)));
+}
+
+/** Alma's own card among `cards` asks the same question as the app's entry. `answered`: the cards are answered, and
+ *  stand for it only while their answer settles the question and they asked about the round it shows now. */
+function coveredBy(g: GateItem, cards: FeedCard[], answered = false): boolean {
+  return cards.some((c) => asksSame(c, g) && (!answered || (answerStands(c) && roundAsked(c, g))));
+}
+
+/** Alma's answered cards that still stand for an app entry, in brief, for the state (FeedSummary.answered): answered by
+ *  the user (on the card, or by the harness at the press) and not applied yet, so the entry for the same thing does not
+ *  pop up between the answer and the files showing the pick. Only the ones that stand for an entry now are kept. */
+export function answeredStanding(s: FilmState, cards: FeedCard[]): FeedCard[] {
+  const open = cards.filter((c) => answerStands(c) && Object.values(ASKED_AT).some((at) => at!.place === c.place && at!.asks(c.ask!.kind)));
+  if (!open.length) return [];
+  const gate = gateItems(s.feed ? { ...s, feed: { ...s.feed, answered: undefined } } : s, []);
+  return open.filter((c) => gate.some((g) => asksSame(c, g) && roundAsked(c, g))).map((c) => ({
+    key: c.key, ...(c.id ? { id: c.id } : {}), title: c.title, section: c.section, place: c.place, ids: c.ids, placed: c.placed, media: [],
+    ask: { kind: c.ask!.kind, options: c.ask!.options.map((o) => ({ id: o.id, label: o.id, ...(o.path ? { path: o.path } : {}) })), answer: c.ask!.answer },
+  }));
 }
 
 /** Every item of "Waiting for you" now, by its key ("story:<script|story>-<version>", "card:<card key>", "gate:<gate
@@ -478,7 +544,8 @@ const inStory = (line: string, story: string) => line.split(/[.,!?;:—–…]+/
 /** The story or the script, when it waits on the user (the one rule waitingKeys, the flow's Story step and the item of
  *  "Waiting for you" share):
  *  - the script: its current version is a draft and no version of it was ever locked, and Alma's own card does not
- *    ask for the lock already (one question, not two);
+ *    ask for the lock already (one question, not two: her card stands for it, drawn with the same "Open the script"
+ *    button and no Yes, askMedia.ts lockAskOf);
  *  - the story, before there is a script: its current version is not settled, and no card of Alma's asks to settle it.
  *  Never while a story sub-agent is running or queued (it is Alma's work then), and only at the story stage
  *  (atStoryStage): a settled story without a script waits on Alma, not the user. */
@@ -489,7 +556,7 @@ export function storyWait(s: FilmState, tasks: TaskCard[]): StoryWait | undefine
   const sc = s.script;
   if (sc) {
     const v = sc.current;
-    if (!v || sc.versions.some((x) => x.locked) || asks.some((c) => /\block/i.test(c.title))) return undefined;
+    if (!v || sc.versions.some((x) => x.locked) || asks.some((c) => lockAskOf(c) === 'script')) return undefined;
     const md = sc.markdown ?? '';
     const scenes = scriptScenes(s).filter((x) => x.rows.length);
     const spoken = scenes.flatMap((x) => x.rows.flatMap((r) => (r.kind === 'line' ? [{ scene: x.id, n: r.n, text: r.text }] : [])));
@@ -523,7 +590,7 @@ export function storyWait(s: FilmState, tasks: TaskCard[]): StoryWait | undefine
     };
   }
   const st = s.story;
-  if (!st || st.settled?.version === st.current || asks.some((c) => /\bsettl/i.test(c.title))) return undefined;
+  if (!st || st.settled?.version === st.current || asks.some((c) => lockAskOf(c) === 'story')) return undefined;
   const cur = st.versions.find((x) => x.version === st.current);
   const words = st.text.split(/\s+/).filter(Boolean).length;
   // its first sentence, past any heading
@@ -549,12 +616,30 @@ export const STAGE_SHORT: Record<Stage, string> = {
   9: 'Edit', 10: 'Finish', 11: 'Sound', 12: 'Release',
 };
 
+/** "0 of 6 posted", the Release page's words, for a delivered film whose release is still under way (FilmRef.releasing);
+ *  `live`: the release file as the film's state has it now, else the registry's count. */
+export function releasingWords(f: Pick<FilmRef, 'releasing'>, live?: { platforms?: number; posted?: number }): string | undefined {
+  if (!f.releasing) return undefined;
+  const of = live?.platforms || f.releasing.platforms;
+  const n = live?.platforms ? live.posted ?? 0 : f.releasing.posted;
+  return `${n} of ${of} posted`;
+}
+
+/** A film's line in the sidebar's In progress list when it is not the one open: its stage, and for a release under way
+ *  how many are posted ("Release · 0 of 6 posted"). */
+export function listSubtitle(f: Pick<FilmRef, 'stage' | 'releasing'>): string {
+  const name = f.stage ? STAGE_SHORT[f.stage] : '';
+  const r = releasingWords(f);
+  return r ? `${name || STAGE_SHORT[12]} · ${r}` : name;
+}
+
 /** `<stage> · <state>` for the sidebar and the pinned chip on Main. */
 export function filmSubtitle(s: FilmState, tasks: TaskCard[]): string {
   const stage = s.film.stage;
   const name = stage ? STAGE_SHORT[stage] : 'Story';
   const keys = waitingKeys(s, tasks);
-  return keys.length ? `${name} · ${waitingWords(keys)}` : name;
+  const r = releasingWords(s.film, s.post?.release);
+  return keys.length ? `${name} · ${waitingWords(keys)}` : r ? `${name} · ${r}` : name;
 }
 
 /** "1 pick waiting", "6 picks waiting" (never "0 of 6"). */

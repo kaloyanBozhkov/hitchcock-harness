@@ -94,6 +94,10 @@ const tasteKind = (what: string): Kind | 'voice' | undefined => {
   if (/sheet|skin|backdrop|lock/.test(s)) return 'sheet';
   if (/wardrobe|armou?r|cloak/.test(s)) return 'wardrobe';
   if (/face/.test(s)) return 'face';
+  // the row the harness writes at the press of a clothing card carries the card's title, "C01 Maren: which clothing?
+  // (round 1)" (the pick did not count until Alma's pick-wardrobe.png, so the app's own entry came back);
+  // after the face test, so a face row that mentions clothes stays a face
+  if (/\b(clothing|clothes|costume|outfit)\b/.test(s)) return 'wardrobe';
   return undefined;
 };
 

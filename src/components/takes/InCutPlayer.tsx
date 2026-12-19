@@ -110,7 +110,7 @@ export const InCutPlayer = forwardRef<PlayHandle, {
         <div data-incut-stage onClick={fs.full ? () => { wake(); toggle(); } : undefined} className="absolute inset-0"
           style={fs.sideways ? { inset: 'auto', left: '50%', top: '50%', width: '100dvh', height: '100dvw', transform: 'translate(-50%, -50%) rotate(90deg)' } : undefined}>
           <Viewer tl={tl} frame={frame} rate={rate} total={end} onFrame={setFrame} onEnd={() => { setRate(0); setFrame(Math.max(start, end - 1)); told(); }} className="absolute inset-0 size-full" />
-          {plan && <PlannedView tl={tl} frame={frame} />}
+          {plan && <PlannedView tl={tl} frame={frame} playing={rate !== 0} />}
           {part && (
             <span key={part} data-part-chip className={cn('pointer-events-none absolute left-2 top-2 rounded-[5px] bg-[rgba(9,9,11,0.78)] px-1.5 py-0.5 text-[11px] font-medium text-ink duration-200 animate-in fade-in-0', fs.full && 'left-[max(12px,env(safe-area-inset-left))] top-[max(12px,env(safe-area-inset-top))] transition-opacity', fs.full && !ctl && 'opacity-0')}>{PART_WORDS[part]}</span>
           )}

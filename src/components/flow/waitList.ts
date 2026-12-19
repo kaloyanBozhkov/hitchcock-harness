@@ -6,6 +6,7 @@ import type { FeedCard, FilmState } from '@/server/types';
 import type { GateItem, ReleaseWait, StoryWait } from '@/components/lib/derive';
 import { gateChoices, voiceParts } from '@/components/lib/derive';
 import { ORDER, type Flow } from '@/components/lib/flow';
+import { lockAskOf } from '@/components/feed/askMedia';
 import type { FlowKey } from '@/components/lib/derive';
 import type { LeftStep, StepId } from '@/components/edit/left';
 
@@ -71,6 +72,10 @@ export function waitItemsOf(flow: Flow): WaitItem[] {
     ...(st.kind === 'script' ? { word: 'Your lock', answer: 'your lock' as const } : { word: 'Settle', answer: 'your read' as const }) }] : [];
   const cards: WaitItem[] = flow.asks.map((c) => {
     const k = c.ask?.kind ?? 'yes';
+    // Alma's card asking for the lock or the settle has no yes: it says what the harness's own item says (askMedia.ts)
+    const lock = lockAskOf(c);
+    if (lock) return { key: `card:${c.key}`, card: c, place: c.place, title: c.title, ready: true, ...(c.sub ? { line: c.sub } : {}),
+      ...(lock === 'script' ? { word: 'Your lock', answer: 'your lock' as const } : { word: 'Settle', answer: 'your read' as const }) };
     return { key: `card:${c.key}`, card: c, place: c.place, title: c.title, word: c.sounds?.length ? 'Pick each' : ASK_WORD[k], ready: true,
       ...(k === 'go' && c.ask?.cost ? { cost: c.ask.cost } : {}), ...(c.sub ? { line: c.sub } : {}),
       answer: k === 'go' ? 'your go' : k === 'pick' ? 'your pick' : k === 'why' || k === 'debrief' ? 'your answer' : 'your yes' };

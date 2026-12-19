@@ -1,8 +1,9 @@
 // A variation of only some shots of a take: often only one shot is varied and the others are exactly as they were, and
 // the Takes view should show that. Alma writes the shots she changed in the variation's `variation.json` as `shots` (["3"], ["4a"]), named
 // as the Takes view names the take's shots: the column's number, with the letter a shot added to that one carries
-// ("4a"). The Takes view then marks those shots and shows the rest as the same as the source take. No `shots`, or none
-// that names a shot of the take: the whole take is varied, as before.
+// ("4a"). The Takes view then draws only those shots in the variation's row, each under its own shot, and leaves the
+// rest out (only what changed is shown; what is the same is not drawn at all); the row's label says which shots it changed ("shot 3 only"). No
+// `shots`, or none that names a shot of the take: the whole take is varied, as before.
 import { parseShotId } from './shotCols';
 import { subTag, type Shot } from './shots';
 
@@ -36,6 +37,10 @@ export function changedPlaces(shots: Shot[], varied: string[] | undefined): Set<
   const hit = new Set(shots.filter((s) => varied.some((id) => names(id, s))).map((s) => s.i));
   return hit.size ? hit : undefined;
 }
+
+/** Is shot `s` left out of a variation's row: the variation changed only some shots (`changed`), not this one, and the
+ *  film does not use it, nor is it selected or being watched (`inUse`: then it is still drawn, so it never goes missing). */
+export const leftOut = (changed: Set<number> | undefined, s: Shot, inUse: boolean): boolean => !!changed && !changed.has(s.i) && !inUse;
 
 /** "shot 3 only", "shots 3 and 4a", "shots 2, 3 and 5". */
 export function shotsWords(ids: string[]): string {

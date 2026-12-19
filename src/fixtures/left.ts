@@ -12,6 +12,9 @@
 //                         same content, so the master is current and the final has no amber note (ASKS 49)
 //   sample-left-posting   everything up to the final, which is the master of the cut; Reddit and YouTube posted of six
 //   sample-left-done      everything done: every platform posted
+//   sample-left-released  posting's shape on a film whose final went out (delivered): its release is still under way,
+//                         so the sidebar lists it under In progress until "Publish on every platform" is ticked done
+//                         (the sidebar follows the tick without a reload)
 //   sample-left-drafting  the final just named (the master of v1), no platforms yet, and the user's "Release texts ·
 //                         cut v1" ask in the thread with Alma's turn on it still going: Alma is drafting the texts
 //   sample-left-pickups   the shape of a real film at its edit: every scene in the cut, nothing
@@ -37,7 +40,7 @@ const lighthouse = boardFilm as unknown as FilmState;
 const repo = lighthouse.film.repo;
 const FROM = 'assets/films/the-lighthouse/';
 
-type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox';
+type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-released' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox';
 const ref = (slug: Id, title: string, stage: FilmRef['stage']): FilmRef => ({ slug, title, folder: `${repo}/assets/films/${slug}`, repo, flow: 'video-driven', status: 'in-progress', stage, aspect: '9:16' });
 export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   'sample-left-start': ref('sample-left-start', "Sample · what's next: nothing done", 9),
@@ -46,6 +49,8 @@ export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   'sample-left-same': ref('sample-left-same', "Sample · what's next: a move and its undo", 10),
   'sample-left-posting': ref('sample-left-posting', "Sample · what's next: posting", 12),
   'sample-left-done': ref('sample-left-done', "Sample · what's next: done", 12),
+  'sample-left-released': { ...ref('sample-left-released', "Sample · what's next: delivered, still posting", 12), status: 'delivered',
+    delivered: [{ date: '2026-11-28', folder: "final cuts/2026-11-28 Sample · what's next: delivered, still posting" }], released: { date: '2026-11-28', by: 'final files' } },
   'sample-left-drafting': ref('sample-left-drafting', "Sample · what's next: texts being drafted", 12),
   'sample-left-pickups': ref('sample-left-pickups', 'Sample · three pick-ups being made', 8),
   'sample-left-pickupqc': ref('sample-left-pickupqc', 'Sample · pick-ups with their own checks', 8),
@@ -276,16 +281,16 @@ export function leftTicksSeed(slug: string): LeftFile | undefined {
 
 /** The masters the sample starts with: a master of v1 with the record of its picture (renders.ts seeds it). */
 export function leftMasterSeed(slug: string): { version: string } | undefined {
-  return slug === 'sample-left-remaster' || slug === 'sample-left-same' || slug === 'sample-left-posting' || slug === 'sample-left-done' || slug === 'sample-left-drafting' ? { version: 'v1' } : undefined;
+  return slug === 'sample-left-remaster' || slug === 'sample-left-same' || slug === 'sample-left-posting' || slug === 'sample-left-released' || slug === 'sample-left-done' || slug === 'sample-left-drafting' ? { version: 'v1' } : undefined;
 }
 
 /** The release file the sample starts with: the board's six platforms, the final the master of v1. */
 export function leftReleaseSeed(slug: string): ReleaseFile | undefined {
-  if (slug !== 'sample-left-remaster' && slug !== 'sample-left-same' && slug !== 'sample-left-posting' && slug !== 'sample-left-done' && slug !== 'sample-left-drafting') return undefined;
+  if (slug !== 'sample-left-remaster' && slug !== 'sample-left-same' && slug !== 'sample-left-posting' && slug !== 'sample-left-released' && slug !== 'sample-left-done' && slug !== 'sample-left-drafting') return undefined;
   const f = boardRelease();
   const final = { path: 'cut/renders/v1-master.mp4', version: 'v1', namedAt: at('17:02'), name: `${LEFT_SAMPLES[slug].title} - FINAL.mp4`, companions: {} };
   if (slug === 'sample-left-remaster' || slug === 'sample-left-same') return { ...f, final, platforms: f.platforms.map((p) => ({ ...p, send: {} })) };
-  if (slug === 'sample-left-posting') return { ...f, final };
+  if (slug === 'sample-left-posting' || slug === 'sample-left-released') return { ...f, final };
   if (slug === 'sample-left-drafting') return { ...f, final, platforms: [] };
   return { ...f, final, platforms: f.platforms.map((p, k) => ({ ...p, send: { posted: p.send.posted ?? { at: at(`18:${String(10 + k * 5).padStart(2, '0')}`) }, ...(p.send.postedIn ? { postedIn: p.send.postedIn } : {}) } })) };
 }

@@ -1,10 +1,10 @@
 // The flow board on Main (design/boards/Main.dc.html): Story, then two chains in parallel (A the places,
 // B the people) with their small in-chain gates, the closing gate "Your picks", then the stages in order.
 // Every node's state is read off the FilmState; "running" also comes from the thread's live task cards.
-import type { FeedCard, FilmState, TaskCard } from '@/server/types';
+import { releaseFinished, type FeedCard, type FilmState, type TaskCard } from '@/server/types';
 import {
   atStoryStage, clothingParts, elementParts, faceParts, gateItems, goScenes, liveAims, locationParts, locationSettled,
-  partsStatus, releaseWaiting, roundNo, sheetParts, storyWait, storyWaiting, voiceParts, waitingKeys, waitingWords, type FlowKey, type GateItem, type Part,
+  partsStatus, releaseWaiting, releasingWords, roundNo, sheetParts, storyWait, storyWaiting, voiceParts, waitingKeys, waitingWords, type FlowKey, type GateItem, type Part,
   type ReleaseWait, type StoryWait, type TaskAim,
 } from './derive';
 import { fmtDate } from './format';
@@ -95,6 +95,9 @@ const SOUND_TITLE: Record<string, string> = { mix: 'Mixes', music: 'Music', sfx:
 
 /** The release in the words the board, the sidebar and the Release page share: what the record shows, and no more (ASKS 37). */
 export function releaseWords(f: FilmState['film']): string {
+  // a delivered final with the release still under way: how many are posted, as the Release page says it
+  const r = releasingWords(f);
+  if (r) return r;
   if (f.status === 'delivered') return f.delivered?.length ? `delivered ${fmtDate(f.delivered[0].date)}` : 'delivered';
   const c = f.copies?.[f.copies.length - 1];
   return c ? `nothing released yet · a copy in final cuts since ${fmtDate(c.date)}` : 'nothing released yet';
@@ -344,18 +347,22 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
     body: delivered ? 'The mix that went out is the finished film’s own sound; the takes, fixes and effects behind it are below.' : 'Music, effects, voice fixes and the mix. Every round of takes or readings is a card you answer here or on the Sound page.',
   });
   const out = s.film.delivered ?? [];
+  // the release is finished (types.ts releaseFinished): the step is done and the board reads as a record. A delivered
+  // final whose release is still under way keeps the step in work, with how many are posted
+  const finished = releaseFinished(s.film);
+  const posting = releasingWords(s.film, s.post?.release);
   // released only when the record shows it went out (the registry's `released`); a copy in final cuts is said as one (ASKS 37)
   const copies = s.film.copies ?? [];
   const release = node('release', '12', 'Release', {
     // started once the release file exists (Film Flow v3.4), or the social kit of the films before it
-    state: delivered ? 'done' : post?.kit || post?.release ? 'running' : 'waiting',
-    status: delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : releaseWords(s.film),
-    short: delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : post?.kit ? 'kit' : !delivered && post?.release?.final ? 'final named' : !delivered && post?.release ? 'in work' : copies.length ? 'not yet' : '',
+    state: finished ? 'done' : posting || post?.kit || post?.release ? 'running' : 'waiting',
+    status: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : releaseWords(s.film)),
+    short: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : post?.kit ? 'kit' : !delivered && post?.release?.final ? 'final named' : !delivered && post?.release ? 'in work' : copies.length ? 'not yet' : ''),
     aims: liveAims(tasks, 'release'), kicker: 'Stage 12 · last', href: 'release',
     parts: [...(post?.kit ? [{ id: '', name: 'Social kit', state: 'done' as const, line: post.kit, aims: [] }] : []),
       ...out.map((d) => ({ id: '', name: `Delivered ${fmtDate(d.date)}`, state: 'done' as const, line: `final cuts/${d.folder.split('/').pop()}`, aims: [] })),
       ...copies.map((d) => ({ id: '', name: `A copy in final cuts since ${fmtDate(d.date)}`, state: 'waiting' as const, line: `final cuts/${d.folder.split('/').pop()}`, aims: [] }))],
-    body: delivered ? '' : 'The captions, the FINAL files in the social kit, and the posts.',
+    body: finished ? '' : 'The captions, the FINAL files in the social kit, and the posts.',
   });
 
   return {
@@ -369,8 +376,8 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
     ...(releaseWaits ? { release: releaseWaits } : {}),
     faceGate: faceP.filter((p) => p.state !== 'done').length,
     masterGate: open.length,
-    done: delivered,
-    deliveredOn: delivered && out.length ? fmtDate(out[0].date) : undefined,
+    done: finished,
+    deliveredOn: finished && out.length ? fmtDate(out[0].date) : undefined,
     work,
   };
 }

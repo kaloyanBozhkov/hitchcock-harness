@@ -105,6 +105,30 @@ async function voiceFromTaste(): Promise<void> {
   }
 }
 
+/** The clothing picked on Alma's card: the harness writes the taste.md row at the press
+ *  with the card's title, "C01 Maren: which clothing? (round 1)", and the option "C01-r5-2"; that row is the pick at
+ *  once, before Alma copies pick-wardrobe.png, so the app's own clothing entry does not come back meanwhile. */
+async function clothingFromTaste(): Promise<void> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cast-test-clothing-'));
+  try {
+    await put(dir, 'cast/C01-maren/r1-faces/C01-r1-1.png', Buffer.concat([PNG, Buffer.from('f1')]));
+    await put(dir, 'cast/C01-maren/pick-face.png', Buffer.concat([PNG, Buffer.from('f1')]));
+    for (const i of [1, 2, 3, 4]) await put(dir, `cast/C01-maren/r5-wardrobe/C01-r5-${i}.png`, Buffer.concat([PNG, Buffer.from(`w${i}`)]));
+    const row = (what: string, pick: string): TastePickX => ({ film: 'Test', date: '2026-11-30', what, prediction: 'C01-r5-4', pick, right: false });
+    const read = async (rows: TastePickX[]) => (await readCharacters({ dir, warn: new Warnings() }, undefined, rows, false)).find((c) => c.id === 'C01')!;
+    const st = (c: CharacterRef) => ({ characters: [c], locations: [], scenes: [], spend: { lines: [] }, film: { status: 'in-progress' } } as unknown as FilmState);
+    const before = await read([]);
+    ok('clothing: the round landed and nothing picked, the app lists its clothing entry', waitItemsOf(flowOf(st(before), [])).some((x) => x.key === 'gate:pick:C01:clothing'), waitItemsOf(flowOf(st(before), [])).map((x) => x.key));
+    const after = await read([row('C01 Maren: which clothing? (round 1)', '**C01-r5-2**: 2 · Rich: the oilskin coat over a grey wool jumper')]);
+    ok('clothing: the harness\'s row "which clothing?" is the pick (r5-2), and the prediction is read', after.wardrobe?.pick?.candidateId === 'r5-2' && after.wardrobe.rounds[0]?.prediction === 'r5-4', [after.wardrobe?.pick, after.wardrobe?.rounds[0]?.prediction]);
+    ok('clothing: picked by that row, the entry is not on "Waiting for you"', !waitItemsOf(flowOf(st(after), [])).some((x) => x.key === 'gate:pick:C01:clothing'), waitItemsOf(flowOf(st(after), [])).map((x) => x.key));
+    const face = await read([row('C01 Maren: which face? (in the oilskin clothing)', '**C01-r5-2**: 2')]);
+    ok('clothing: a face row that mentions clothing stays a face row (no clothing pick from it)', !face.wardrobe?.pick, face.wardrobe?.pick);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
 const dir = await film();
 try {
@@ -155,6 +179,7 @@ try {
   await rm(dir, { recursive: true, force: true });
 }
 await voiceFromTaste();
+await clothingFromTaste();
 await propVersions();
 byKind();
 reviewR3();
@@ -178,6 +203,13 @@ async function propVersions(): Promise<void> {
     const car = locs[0]?.props?.find((p) => p.id === 'P05');
     ok('a prop in root versions: one round of its four versions', car?.rounds?.length === 1 && car.rounds[0].candidates.map((c) => c.id).join() === 'v1,v2,v3,v4', car?.rounds);
     ok('a prop in root versions: the pick is the version pick.png copies', car?.pick === 'v4', car?.pick);
+    // working files beside the versions (a painted tide chart): inputs, crops, show copies, comparisons
+    // and an upscale are not versions; a "-9x16" or "-cleaned" version still is
+    for (const f of ['P02-tide-chart-v1.png', 'P02-tide-chart-v4-9x16.png', 'P02-tide-chart-v5-cleaned.png', 'P02-input-chart-crop.png', 'P02-input-v2-cropped.png',
+      'P02-real-chart-scan-4x.png', 'P02-tide-chart-v4-show.jpg', 'P02-tide-chart-v3-beside-keeper.jpg', 'P02-v5-as-photographed-beside-cleaned.jpg', 'P05-closing-picture-v1.png']) await put(dir, `props/P02-tide-chart/${f}`, Buffer.concat([PNG, Buffer.from(f)]));
+    const chart = (await readLocations({ dir, warn: new Warnings() }, new Map(), new Map(), new Map(), new Map(), []))[0]?.props?.find((p) => p.id === 'P02');
+    ok('a prop\'s working files are not versions', chart?.rounds?.length === 1 && chart.rounds[0].candidates.map((c) => c.id).join() === 'v1,v4-9x16,v5-cleaned', chart?.rounds?.map((r) => r.candidates.map((c) => c.id)));
+    await rm(path.join(dir, 'props/P02-tide-chart'), { recursive: true, force: true });
     const st = structuredClone(castKindState('sample-cast-looks')!);
     st.locations = [{ ...st.locations[0], props: locs[0].props }, ...st.locations.slice(1).map((l) => ({ ...l, props: [] }))];
     const cb = castByKind(st, flowOf(st, []));

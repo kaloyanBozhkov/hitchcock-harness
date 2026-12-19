@@ -14,7 +14,7 @@ import { useNoSwipeBack } from './swipe';
 import type { TakeDrag } from './dragTake';
 import { isPickup, otherKey, pickupView, withAliases } from './pickupRows';
 import { genOf } from '@/components/shots/places';
-import { variedOf } from './variedShots';
+import { leftOut, variedOf } from './variedShots';
 import { keptGet } from '@/components/lib/sharedGet';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -106,7 +106,7 @@ export function FilmStrip({ runs, total, frame, open, shots, absent = [], fresh,
 }
 
 /** A shot of a take being watched or chosen: `tag` tells it from another shot of its take with the same number ("7b"). */
-export interface Trying { scene: string; n: number; src: string; k?: number; into?: { to: number; layout: number }; tag?: string }
+export interface Trying { scene: string; n: number; src: string; k?: number; into?: { to: number; layout: number }; tag?: string; at?: number }
 
 /** One shot of one take, played from the take's own file: the player jumps to where the shot starts, plays it
  *  and stops at its end. The take's whole length stays under the controls. A second click plays it again. */
@@ -452,7 +452,9 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
           const v = t.variation;
           const srcName = source ? cap(names.get(source.src) ?? source.name) : undefined;
           const baseName = v && vn ? `${srcName ?? cap(names.get(t.src) ?? t.name)}, variation ${vn}` : cap(names.get(t.src) ?? t.name);
-          // a variation of only some of its take's shots: those are marked, the rest are the same as the source
+          // a variation of only some of its take's shots: the row draws only those, each under its own shot; the
+          // rest are the same as the source take's and are not drawn, unless one is in the film, selected or
+          // being watched, so what the film uses never goes missing from the view
           const vs = v ? variedOf(shots, v.shots) : undefined;
           const name = vs ? `${baseName} · ${vs.words}` : baseName;
           const sameAs = srcName ?? 'the take it came from';
@@ -509,7 +511,13 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                 const ck = `${i}:${place}`;
                 // the "Other shots" column: its shots side by side, each named by its place in its take
                 const otherCol = i === cols;
-                if (!cell.length) return <span key={ck} className={cn('h-[68px] rounded-[9px] transition-colors duration-200', !otherCol && hot === i + 1 && 'bg-[#141417]')} />;
+                // a shot a variation of only some shots left as it was: not drawn (unless the film uses it, or it is selected
+                // or being watched), its place left empty
+                const unshown = (s: Shot) => {
+                  const key = shotKey(t.src, s), tag = subTag(s);
+                  return leftOut(vs?.changed, s, used.has(key) || !!picks?.has(key) || (watching?.src === t.src && watching.n === s.n && (watching.tag ?? undefined) === tag));
+                };
+                if (!cell.length || cell.every(unshown)) return <span key={ck} className={cn('h-[68px] rounded-[9px] transition-colors duration-200', !otherCol && hot === i + 1 && 'bg-[#141417]')} />;
                 // one shot of the take: drawn alone in its cell, as before; two or more of one number ("7a", "7b"):
                 // side by side in the column's cell, each named
                 const shotCell = (s: Shot, share: boolean) => {
@@ -526,11 +534,12 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                 const canOut = isIn && !!onTakeOut && !selecting;
                 const mark = markOf?.(t, s.n, tag);
                 const drags = !!onDragTake && t.state === 'ready';
-                // a variation of only some shots: this shot changed, or is the same as the source take's
+                // a variation of only some shots: this shot changed, or (drawn only while the film uses it, or it
+                // is selected or watched) is the same as the source take's
                 const changed = !!vs?.changed?.has(s.i);
                 const same = !!vs?.changed && !changed;
                 return (
-                  <div key={share ? key : ck} data-col={share || otherCol ? undefined : s.n} data-other={otherCol ? '' : undefined} className={cn('group/cell relative rounded-[9px] p-0.5 transition-[background-color,opacity] duration-200', !share && hot === i + 1 && 'bg-[#141417]', !share && moved && 'line-in', isOut && !isWatch && 'opacity-45 hover:opacity-90 has-[:focus-visible]:opacity-90', same && !isOut && !isWatch && !isIn && 'opacity-50 hover:opacity-90 has-[:focus-visible]:opacity-90')}
+                  <div key={share ? key : ck} data-col={share || otherCol ? undefined : s.n} data-other={otherCol ? '' : undefined} className={cn('group/cell relative rounded-[9px] p-0.5 transition-[background-color,opacity] duration-200', !share && hot === i + 1 && 'bg-[#141417]', !share && moved && 'line-in', isOut && !isWatch && 'opacity-45 hover:opacity-90 has-[:focus-visible]:opacity-90')}
                     data-varied={changed ? 'changed' : same ? 'same' : undefined}>
                     <button type="button" aria-pressed={isWatch} onClick={() => { if (bring) onBring!(t, s.n, tag); else onShot(t, s.n, tag); }} data-shot={key} data-in={isIn ? '' : undefined} data-pick={isPick ? '' : undefined}
                       draggable={drags || undefined} onDragStart={drags ? (e) => { e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', `${baseName} · shot ${said}`); onDragTake!({ t, n: s.n, ...(tag ? { tag } : {}) }); } : undefined}
@@ -547,7 +556,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                       <span className="absolute bottom-1 left-1 rounded-[4px] bg-black/75 px-1.5 text-[11px] leading-4 text-ink [font-variant-numeric:tabular-nums] @[84px]:bottom-auto @[84px]:left-[44px] @[84px]:top-1/2 @[84px]:-translate-y-1/2 @[84px]:bg-transparent @[84px]:px-0 @[84px]:text-[13px] [[data-frame=wide]_&]:bottom-1 [[data-frame=wide]_&]:left-1 [[data-frame=wide]_&]:top-auto [[data-frame=wide]_&]:translate-y-0 [[data-frame=wide]_&]:bg-black/75 [[data-frame=wide]_&]:px-1.5 [[data-frame=wide]_&]:text-[11px]">{secs(s.out - s.in)}</span>
                       {/* the shot's own name when its column alone does not say it ("7a"); another layout's shot:
                           "safe" with the place it is the same as, else the place it would go, in amber */}
-                      {(label || mark || changed || same) && (
+                      {(label || mark) && (
                         <span className="absolute left-1 top-1 flex max-w-[calc(100%-8px)] items-center gap-0.5">
                           {label && <span data-shot-tag={label} data-conflict={st?.conflict ? '' : undefined} className={cn('rounded-[4px] bg-black/80 px-1 text-[10px] font-medium leading-[14px] [font-variant-numeric:tabular-nums]', st?.conflict ? 'text-warn' : 'text-ink')}>{label}</span>}
                           {mark && (
@@ -555,8 +564,6 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                               {mark.safe ? `safe → ${mark.to}` : `→ ${mark.to}`}
                             </span>
                           )}
-                          {changed && <span data-varied-mark="changed" className="line-in truncate rounded-[4px] bg-ink px-1 text-[10px] font-medium leading-[14px] text-bg">changed</span>}
-                          {same && <span data-varied-mark="same" className="line-in truncate rounded-[4px] bg-black/80 px-1 text-[10px] leading-[14px] text-ink-3">same</span>}
                         </span>
                       )}
                     </button>
@@ -588,7 +595,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                 return (
                   <div key={ck} data-col={otherCol ? undefined : i + 1} data-col-other={otherCol ? cell.length : undefined} data-cell-shots={cell.length} className={cn('grid min-w-0 rounded-[9px] transition-colors duration-200', !otherCol && hot === i + 1 && 'bg-[#141417]', moved && 'line-in')}
                     style={{ gridTemplateColumns: `repeat(${cell.length}, minmax(0, 1fr))` }}>
-                    {cell.map((s) => shotCell(s, true))}
+                    {cell.map((s) => (unshown(s) ? <span key={shotKey(t.src, s)} aria-hidden="true" data-varied-gap="" className="h-[68px]" /> : shotCell(s, true)))}
                   </div>
                 );
               })}

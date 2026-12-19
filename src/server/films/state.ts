@@ -18,6 +18,7 @@ import { readPickupWork } from './read/pickups';
 import { feedSummary, isWaiting, readFeed } from './read/feed';
 import { readRemoved } from '../actions/removed';
 import { isRemovedAnswer } from '@/components/lib/remove';
+import { aboutLook, answeredStanding } from '@/components/lib/derive';
 import { soundCounts } from './read/sound';
 import { readResearch } from './read/research';
 import { readStory } from './read/story';
@@ -112,7 +113,8 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
   for (const c of characters) {
     if (!c.sheet?.path || c.sheet.approved) continue;
     // (a card Alma closed because the user removed it is no yes)
-    if (feed.cards.some((k) => k.place === 'sheet' && k.ids.includes(c.id) && k.ask?.kind === 'yes' && k.ask.answer && !isRemovedAnswer(k.ask.answer.option))) c.sheet.approved = true;
+    // a form's sheet (C01a) by the form named on the card, whose ids hold its character
+    if (feed.cards.some((k) => k.place === 'sheet' && aboutLook(k, c.id) && k.ask?.kind === 'yes' && k.ask.answer && !isRemovedAnswer(k.ask.answer.option))) c.sheet.approved = true;
   }
 
   // the scene files name the location (the truth) and the props each scene uses
@@ -189,7 +191,7 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
 
   const takes = scenes.reduce((n, s) => n + s.takes.filter((t) => t.kind === 'take').length, 0);
   const pickups = scenes.reduce((n, s) => n + s.takes.filter((t) => t.kind === 'pickup').length, 0);
-  return {
+  const state: FilmStateX = {
     film,
     brief: brief ? { path: brief.path, markdown: brief.markdown } : undefined,
     script: script
@@ -235,6 +237,12 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
       },
     },
   };
+  // the cards answered and not applied yet that stand for the app's own entry of the same question
+  if (state.feed) {
+    const answered = answeredStanding(state as unknown as FilmState, feed.cards);
+    if (answered.length) state.feed.answered = answered;
+  }
+  return state;
 }
 
 /** The scene a spend label names: "S3 prompt v5, take 1" → S3; a pick-up "FIX-call-S2a take 1" → S2; a pick-up

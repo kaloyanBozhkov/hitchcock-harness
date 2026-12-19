@@ -14,6 +14,7 @@ import { PENDING_STATE } from './history';
 import { dialogueTrackIds } from './cleaned';
 import { isRemovedAnswer } from '@/components/lib/remove';
 import { isPostedRaw } from '@/components/release/places';
+import { leftOut } from '@/components/release/file';
 import { EARLY_NAME, EARLY_SHORT, type EarlyDo, type EarlyId, type EarlyStep } from './early';
 
 export const LEFT_REL = 'harness/left.json';
@@ -93,7 +94,7 @@ export interface MasterFileBrief { version: string; path: string; at?: string; p
  *  several places counts once every place is). */
 export function releaseBrief(file: { final?: { version: string }; platforms: { kind?: unknown; send: { posted?: unknown; postedIn?: unknown } }[] } | undefined): LeftAnswer['release'] {
   if (!file) return undefined;
-  return { ...(file.final ? { final: { version: file.final.version } } : {}), platforms: file.platforms.length, posted: file.platforms.filter((p) => isPostedRaw(p)).length };
+  return { ...(file.final ? { final: { version: file.final.version } } : {}), platforms: file.platforms.filter((p) => !leftOut(p)).length, posted: file.platforms.filter((p) => !leftOut(p) && isPostedRaw(p)).length };
 }
 /** The release in brief as the film's state carries it (PostInfo.release, the server's reader and the samples), read
  *  from social/release.json as it is on disk and the ticks file: how many platforms have texts and how many are posted,
@@ -103,7 +104,8 @@ export function postBrief(raw: unknown, ticks?: LeftFile['ticks']): { final?: { 
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const r = raw as { final?: { path?: unknown; version?: unknown }; platforms?: unknown };
   const fp = r.final && typeof r.final.path === 'string' ? r.final.path : undefined;
-  const plats = Array.isArray(r.platforms) ? r.platforms.filter((p): p is object => !!p && typeof p === 'object') : [];
+  // an unsent LinkedIn is not counted (release/file.ts leftOut)
+  const plats = Array.isArray(r.platforms) ? r.platforms.filter((p): p is object => !!p && typeof p === 'object' && !leftOut(p)) : [];
   const done = ticks?.posted?.at;
   return {
     ...(fp ? { final: { path: fp, ...(typeof r.final!.version === 'string' ? { version: r.final!.version } : {}) } } : {}),
@@ -111,6 +113,11 @@ export function postBrief(raw: unknown, ticks?: LeftFile['ticks']): { final?: { 
     ...(done ? { done } : {}),
   };
 }
+/** Published on every platform: a release file with platforms, every one posted. */
+export const postedEverywhere = (r: { platforms: number; posted: number } | undefined): boolean => !!r && r.platforms > 0 && r.posted === r.platforms;
+/** The last step of What's next done, "Publish on every platform": posted everywhere, or publishing ticked done by the
+ *  user (the `posted` tick). The film is done then; the registry uses the same test for a delivered film's release. */
+export const publishingDone = (r: { platforms: number; posted: number } | undefined, ticked: unknown): boolean => postedEverywhere(r) || !!ticked;
 /** The newest master of any version among a render listing (the plain masters that are the master of their version). */
 export function newestMasterOf(files: { kind: string; tag?: string; earlier?: boolean; version: string; path: string }[]): string | undefined {
   return newestMasterFileOf(files)?.version;
@@ -455,7 +462,7 @@ export function whatIsLeft(i: LeftInput): LeftView {
 
   // 7. published on every platform: while Alma drafts the texts it is being made; once they are in it is the user's, with Open Release and a quiet "Done"
   const r = i.release;
-  const posted = !!r && r.platforms > 0 && r.posted === r.platforms;
+  const posted = postedEverywhere(r);
   const rel: LeftDo = { kind: 'release' };
   const open = { label: 'Open Release', do: rel };
   if (posted) drafts.push({ id: 'posted', done: true, facts: `${r!.posted} of ${r!.platforms} posted`, row: rel });

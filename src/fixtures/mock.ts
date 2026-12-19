@@ -1,14 +1,15 @@
 // MOCK=boards: serves workstream A's hand-written fixtures (the numbers on the design boards) from the
 // real API routes, for comparing the app with the boards. Unset, every route serves the real files.
 // Server-only (imported by route handlers).
-import type { FilmState, HarnessContext, ThreadEvent } from '@/server/types';
+import type { FilmRef, FilmState, HarnessContext, ThreadEvent } from '@/server/types';
+import { tellFilmGroups } from '@/server/films/groups';
 import { noteUserWrote } from '@/server/films/recent';
 import { FIXTURES_BOARDS, FIXTURE_LIBRARY, FIXTURE_THREADS } from './index';
 import cutFilm from './boards/cut-the-lighthouse.json';
 import { sampleCut, sampleFilms, sampleState } from './masters';
 import { releaseSampleFilms, releaseSampleState, releaseSeed } from './release';
 import { LEFT_THREADS, leftReleaseSeed, leftSampleCut, leftSampleFilms, leftSampleState, leftTicksSeed } from './left';
-import { postBrief, type LeftFile } from '@/components/edit/left';
+import { postBrief, publishingDone, type LeftFile } from '@/components/edit/left';
 import { castSampleFilms, castSampleState } from './cast';
 import { castKindFilms, castKindState } from './castkinds';
 import { day1SampleCut, day1SampleFilms, day1SampleState } from './day1';
@@ -37,19 +38,33 @@ const store = (g.__hhMock ??= {
 const open = (store.open ??= {});
 const runningListeners = (store.running ??= new Set());
 
-export const mockFilms = () => [...set().films, ...sampleFilms(), ...releaseSampleFilms(), ...leftSampleFilms(), ...castSampleFilms(), ...castKindFilms(), ...day1SampleFilms(), ...storySampleFilms(), ...soundSampleFilms(), ...soundCardsFilms(), ...afterlockSampleFilms(), ...elementsSampleFilms(), ...trimSampleFilms(), ...gapsSampleFilms(), ...cleanedSampleFilms()];
+export const mockFilms = () => [...set().films, ...sampleFilms(), ...releaseSampleFilms(), ...leftSampleFilms(), ...castSampleFilms(), ...castKindFilms(), ...day1SampleFilms(), ...storySampleFilms(), ...soundSampleFilms(), ...soundCardsFilms(), ...afterlockSampleFilms(), ...elementsSampleFilms(), ...trimSampleFilms(), ...gapsSampleFilms(), ...cleanedSampleFilms()].map(withReleasing);
 export const mockLibrary = () => FIXTURE_LIBRARY;
 export const mockState = (film: string) => withMockRemoved(film, withRelease(film, baseState(film)));
 /** The sample's release in brief, as the real reader puts it in the state (read/post.ts): the release file in memory
  *  (server/release/file.ts mockReleases) or its seed, and the ticks in memory (server/edit/left.ts mockLeft) or theirs,
  *  read off their shared globals so this file imports neither ("Waiting for you" for posting). */
-function withRelease<T extends FilmState | undefined>(slug: string, s: T): T {
-  if (!s) return s;
+function briefOf(slug: string): ReturnType<typeof postBrief> {
   const g = globalThis as unknown as { __hhMockRelease?: Map<string, unknown>; __mockLeft?: Map<string, LeftFile> };
   const file = g.__hhMockRelease?.has(slug) ? g.__hhMockRelease.get(slug) ?? undefined : releaseSeed(slug) ?? leftReleaseSeed(slug);
-  const brief = postBrief(file, (g.__mockLeft?.get(slug) ?? leftTicksSeed(slug))?.ticks);
+  return postBrief(file, (g.__mockLeft?.get(slug) ?? leftTicksSeed(slug))?.ticks);
+}
+function withRelease<T extends FilmState | undefined>(slug: string, s: T): T {
+  if (!s) return s;
+  const brief = briefOf(slug);
   if (!brief) return s;
-  return { ...s, post: { ...(s.post ?? { cuts: [], masters: [], captions: [] }), release: { path: 'social/release.json', ...brief } } };
+  return { ...s, film: withReleasing(s.film), post: { ...(s.post ?? { cuts: [], masters: [], captions: [] }), release: { path: 'social/release.json', ...brief } } };
+}
+/** A delivered sample's release still under way (`releasing`), by the registry's own test (registry.ts releasingOf):
+ *  platforms, not every one posted, publishing not ticked done. Read again on every call, so a tick in memory moves it. */
+function withReleasing<T extends FilmRef>(f: T): T {
+  if (f.status !== 'delivered') return f;
+  const r = briefOf(f.slug);
+  if (r?.platforms && !publishingDone(r, r.done)) return { ...f, releasing: { platforms: r.platforms, posted: r.posted } };
+  if (!f.releasing) return f;
+  const { releasing: _gone, ...rest } = f;
+  void _gone;
+  return rest as T;
 }
 const baseState = (film: string) => trimSampleState(film) ?? gapsSampleState(film) ?? cleanedSampleState(film) ?? elementsSampleState(film) ?? afterlockSampleState(film) ?? soundSampleState(film) ?? soundCardsState(film) ?? storySampleState(film) ?? releaseSampleState(film) ?? leftSampleState(film) ?? castSampleState(film) ?? castKindState(film) ?? day1SampleState(film) ?? sampleState(film, set().states[film]) ?? set().states[film];
 /** The Edit page's hand-written timeline (the Scenes page's cut lane as of 1 Nov), for the boards comparison:
@@ -134,5 +149,8 @@ export function mockWatchAll(fn: (film: string) => void): () => void {
 }
 export function mockPoke(film: string): void {
   pokes.get(film)?.forEach((fn: () => void) => fn());
+  // the sidebar's group of the sample, read again (a tick or a post in memory can move it between the groups)
+  const ref = mockFilms().find((f) => f.slug === film);
+  if (ref) tellFilmGroups([ref]);
   anyPoke.forEach((fn) => { try { fn(film); } catch { /* a listener's own trouble */ } });
 }

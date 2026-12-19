@@ -62,7 +62,7 @@ import {
   addMarker, clipName, deleteClip, deleteTrack, deleteEmptyTracks, emptyTracks, moveTrack, renameTrack, whyNotDeleteTrack, whyNotMoveTrack, deleteClips, groupDelta, moveClips, withPartners, canMoveToTrack, moveToTrack, optionWindow, swapSound, endF, findClip, lenF, partnerOf, patchClip, pictureAt, replaceTake, sameEdit, setLinked, speedOf, splitClip, startF, tidyOverlaps, toF, totalF, trimClip,
   carryPlan, carrySound, relinkSound, takeRefusal, lockedWhy, pasteClips, type ClipRef, type Copied, type Edit,
 } from './model';
-import { keepCleaned, pairPlaying, playHere, twinOf } from './cleaned';
+import { cleanedOptionFit, keepCleaned, pairPlaying, playHere, twinOf } from './cleaned';
 import { dissolvePlan, maxDissolveF, pressWords, removeGainPoint, saveStatus, setDissolve, setFlip, setSoundDissolve, smoothChange, soundJoin, stepTitle, stepUndoLine, tidyDissolves, withPresses, type Presses } from './controls';
 import { isLine, isSrtClip } from './subs';
 import { addBookmark, deleteMarker, markerName, moveMarker, nextMarker, renameMarker, unnamed } from './bookmarks';
@@ -400,7 +400,11 @@ export function EditPage() {
   }, [tl, sel, extra, selKey]);
   const nudgeOn = nudge && tl && nudge.v === tl.version && nudge.d ? nudge : undefined;
   const nudgeIds = useMemo(() => (nudgeOn && tl ? new Set(withPartners(tl, nudgeOn.refs).map((r) => r.clipId)) : undefined), [nudgeOn, tl]);
-  const selOptions = selAt && selAt.track.kind === 'audio' && isSoundFile(selAt.clip.src) ? options.get(dirOf(selAt.clip.src)) : undefined;
+  const selAll = selAt && selAt.track.kind === 'audio' && isSoundFile(selAt.clip.src) ? options.get(dirOf(selAt.clip.src)) : undefined;
+  // a cleaned clip lists only the cleanings of its own take that cover its stretch;
+  // why each other one cannot go there is said when it is asked for
+  const selFit = tl && sel && selAll ? cleanedOptionFit(tl, sel, selAll) : undefined;
+  const selOptions = selFit ? selFit.fit : selAll;
   const hearingOn = hearing && sel && sel.trackId === hearing.ref.trackId && sel.clipId === hearing.ref.clipId ? hearing : undefined;
   const heardOption = hearingOn ? selOptions?.find((o) => o.src === hearingOn.src) : undefined;
   const filmOption = selAt ? selOptions?.find((o) => o.src === selAt.clip.src || o.files.includes((selAt.clip.src ?? ''))) : undefined;
@@ -410,7 +414,8 @@ export function EditPage() {
     if (!tl || !heardSrc || !hearTrack || !hearClip) return undefined;
     const ref = { trackId: hearTrack, clipId: hearClip };
     const f = findClip(tl, ref);
-    const opts = f ? options.get(dirOf(f.clip.src)) : undefined;
+    const all = f ? options.get(dirOf(f.clip.src)) : undefined;
+    const opts = all ? (cleanedOptionFit(tl, ref, all)?.fit ?? all) : undefined;
     const o = opts?.find((x) => x.src === heardSrc);
     return f && o ? swapSound(tl, ref, o, opts?.find((x) => x.src === f.clip.src || x.files.includes((f.clip.src ?? '')))?.name) : undefined;
   }, [tl, options, heardSrc, hearTrack, hearClip]);
@@ -552,7 +557,14 @@ export function EditPage() {
     /* eslint-disable react-hooks/set-state-in-effect -- applies the place once, when what it needs has loaded */
     setOpening(undefined);
     setRenderOn(undefined); setRate(0); setWatching(undefined); stopAt.current = undefined;
-    if (r.kind === 'sound') { setPicks([]); setHearing(r.hear ? { ref: r.ref, src: r.hear } : undefined); }
+    let refusedTry: string | undefined;
+    if (r.kind === 'sound') {
+      // a link's try that cannot go in a cleaned clip's place is not put there; the page says why instead
+      const all = r.hear && tl ? options.get(dirOf(findClip(tl, r.ref)?.clip.src)) : undefined;
+      const no = r.hear && all && tl ? cleanedOptionFit(tl, r.ref, all)?.why.get(r.hear) : undefined;
+      setPicks([]); setHearing(r.hear && !no ? { ref: r.ref, src: r.hear } : undefined);
+      refusedTry = no;
+    }
     if (r.kind === 'take') { setHearing(undefined); setSel(undefined); setBoxFolded(false); setLowerTab('takes'); setPicks((cur) => [...cur.filter((p) => !r.picks.some((q) => samePlace(p, q))), ...r.picks]); }
     if (r.kind === 'clip' || r.kind === 'sound') { setSel(r.ref); setExtra(undefined); }
     if (r.kind !== 'none' || r.frame !== undefined) setFrameRaw(Math.max(0, r.kind === 'none' ? r.frame! : r.frame));
@@ -582,7 +594,8 @@ export function EditPage() {
         if (b.top < a.top + 28 || b.bottom > a.bottom) sc.scrollTo({ top: sc.scrollTop + (b.top - a.top) - Math.max(28, (a.height - b.height) / 2), behavior: 'smooth' });
       }, 260);
     }
-    if (r.kind !== 'frame' && r.say) say(opening.before && r.kind === 'take' ? r.say.replace('Press play to see it;', 'Press play to see it in the cut, from the shot before;') : r.say, { ms: 9000 });
+    if (refusedTry) say(refusedTry, { ms: 9000 });
+    else if (r.kind !== 'frame' && r.say) say(opening.before && r.kind === 'take' ? r.say.replace('Press play to see it;', 'Press play to see it in the cut, from the shot before;') : r.say, { ms: 9000 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a place waits and when what it needs changes
   }, [opening, openTick, tl, cut.mode, shots.by, shots.takes, names, sceneIds, options, layouts]);
   // the takes not looked at yet (seenTakes.ts, the server's list, the same on every device): the "new" tag in the Takes
@@ -952,6 +965,8 @@ export function EditPage() {
   // ---- the options of the selected effect
   const hearOption = (o: SoundOption) => {
     if (!selAt || !sel) return;
+    const no = selFit?.why.get(o.src);
+    if (no) { say(no); return; }
     const isFilm = o.src === selAt.clip.src || o.files.includes((selAt.clip.src ?? ''));
     setWatching(undefined); setPicks([]); setRenderOn(undefined);
     setHearing(isFilm ? undefined : { ref: sel, src: o.src });
@@ -971,8 +986,22 @@ export function EditPage() {
   };
   const stopHearing = () => { stopAt.current = undefined; setRate(0); setHearing(undefined); };
   const putHeard = async () => {
-    if (!hearEdit || readOnly) return;
+    if (readOnly) return;
+    // never nothing in silence: an option that cannot go in the clip's place says why
+    if (!hearEdit) {
+      if (hearingOn) { say(selFit?.why.get(hearingOn.src) ?? 'That option cannot go in this clip’s place, so the film keeps the one it has.'); stopHearing(); }
+      return;
+    }
     const e = hearEdit;
+    // a cleaned clip follows its take (keepCleaned): an option whose place it would undo is refused here, in words
+    if (tl && hearingOn) {
+      const was = findClip(e.tl, hearingOn.ref)?.clip, now = findClip(keepCleaned(tl, e.tl).tl, hearingOn.ref)?.clip;
+      if (was && now && (now.src !== was.src || now.in !== was.in || now.out !== was.out)) {
+        say(`${heardOption ? heardOption.name.charAt(0).toUpperCase() + heardOption.name.slice(1) : 'That option'} cannot go in this clip’s place: the clip has to play the same stretch as the take under it.`);
+        stopHearing();
+        return;
+      }
+    }
     stopAt.current = undefined; setRate(0); setHearing(undefined);
     await apply(e);
   };
@@ -1216,7 +1245,7 @@ export function EditPage() {
         if (e.key === 'Enter') { e.preventDefault(); nameMarker(markerSel); return; }
         if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); dropMarker(markerSel); return; }
       }
-      if (e.key === 'Enter' && hearingOn && hearEdit) { e.preventDefault(); void putHeard(); return; }
+      if (e.key === 'Enter' && hearingOn) { e.preventDefault(); void putHeard(); return; }
       if (k === 'escape' && renderOn) { setRate(0); setRenderOn(undefined); return; }
       // Enter with one subtitle line selected: its words open for retyping over its block
       if (e.key === 'Enter' && !e.shiftKey && sel && selAt && group.length <= 1 && isLine(selAt.clip) && !readOnly && !selAt.track.locked) { e.preventDefault(); retypeSel(); return; }
@@ -1414,7 +1443,7 @@ export function EditPage() {
         in its picture already */}
     <SubtitleOverlay film={film} tl={shown ?? tl} frame={frame} burnt={!fixture && !!phoneFile} />
     {/* before the takes are in (15 Nov): the line being read, the planned shot, the board; nothing at all yet */}
-    {planned && !phoneFile && <PlannedView tl={shown ?? tl} frame={frame} />}
+    {planned && !phoneFile && <PlannedView tl={shown ?? tl} frame={frame} playing={rate !== 0} />}
     {empty && <span data-nothing-yet className="pointer-events-none absolute inset-0 flex items-center justify-center"><span className="rounded-[5px] border border-white/15 px-1.5 py-px text-[11px] text-sub">Nothing to play yet</span></span>}
     {/* while a join on the picture is moved: the first frame after it, as it would be */}
     {peek && (
@@ -1665,7 +1694,8 @@ export function EditPage() {
     // a shot of another layout's take goes into a place of the layout the cut uses: one shot a place
     const sw = swapOf(t, n, undefined, tag);
     const into = sw ? { to: sw.to, layout: sw.layout } : undefined;
-    const one: Trying = { scene: t.scene, n, src: t.src, ...(into ? { into } : {}), ...(tag ? { tag } : {}) };
+    // `at`: the playhead now, where a new beat with nothing of its own in the cut goes
+    const one: Trying = { scene: t.scene, n, src: t.src, ...(into ? { into } : {}), ...(tag ? { tag } : {}), at: frame };
     // one shot a place: a shot with a letter ("7b") shares its column with the other letters
     const next = [...picks.filter((p) => !samePlace(p, one)), one];
     setPicks(next);
@@ -1714,7 +1744,7 @@ export function EditPage() {
     if (readOnly) return;
     addSeen([t.src]);
     const sw = swapOf(t, n, to, tag);
-    const one: Trying = { scene: t.scene, n, src: t.src, ...(sw ? { into: { to: sw.to, layout: sw.layout } } : {}), ...(tag ? { tag } : {}) };
+    const one: Trying = { scene: t.scene, n, src: t.src, ...(sw ? { into: { to: sw.to, layout: sw.layout } } : {}), ...(tag ? { tag } : {}), at: frame };
     const e = withPicks(tl, [one], by, names, undefined, order);
     const warned = layWarnings([one]), note = layNote([one]);
     setRate(0); setWatching(undefined);
@@ -1806,7 +1836,7 @@ export function EditPage() {
     if (readOnly) return;
     addSeen([t.src]);
     const name = names.get(t.src) ?? t.name;
-    const e = putShot(tl, t.scene, n, t, name, by, undefined, order, undefined, tag);
+    const e = putShot(tl, t.scene, n, t, name, by, undefined, order, undefined, tag, frame);
     if (!e) { sayRefused(); return; }
     leaveTries();
     await apply({ ...e, note: `${t.scene} ${shotSaid(n, tag)} put back in the film (${cap1(name)})` });

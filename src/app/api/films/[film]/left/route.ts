@@ -18,6 +18,7 @@ import { renderPart, type RenderPart } from '@/components/edit/sameCut';
 import type { Timeline } from '@/server/types';
 import { errorResponse, NO_STORE, routeFilm } from '@/server/edit/http';
 import { mockLeft, readLeft, writeTick } from '@/server/edit/left';
+import { refreshReleasing } from '@/server/films/registry';
 import { isVersion, listVersions, versionPart } from '@/server/edit/timeline';
 import { renderFiles } from '@/server/edit/render-files';
 import { readFeed } from '@/server/films/read/feed';
@@ -89,7 +90,11 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     return Response.json(next, { headers: NO_STORE });
   }
   try {
-    return Response.json(await writeTick(await routeFilm(slug), op, now), { headers: NO_STORE });
+    const next = await writeTick(await routeFilm(slug), op, now);
+    // "Publish on every platform" ticked or taken back moves a delivered film between the sidebar's groups: the kept
+    // registry reads the film's release again and the open pages are told (server/films/groups.ts)
+    await refreshReleasing(slug).catch(() => false);
+    return Response.json(next, { headers: NO_STORE });
   } catch (e) {
     return errorResponse(e);
   }

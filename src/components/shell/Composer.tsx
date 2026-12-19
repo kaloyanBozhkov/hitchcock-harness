@@ -24,11 +24,13 @@ import { useThread } from '@/components/data/thread';
 import { useFilm } from '@/components/data/film';
 import { Chips } from './Chips';
 import { outgoingText } from './outgoing';
+import { hasUnsaved, saveUnsavedFirst } from '@/components/data/unsavedEdits';
 import { IconSend, IconStop } from './icons';
 import { cn } from '@/lib/utils';
 import { isUploadChip, sendUpload, UPLOAD_PART } from '@/components/lib/uploads';
 import { useSize } from '@/components/lib/sizes';
 import { Edge } from './Edge';
+import { Reveal } from './Reveal';
 import { useIsPhone, useIsTouch } from './useIsPhone';
 import { enterAction, PHONE_BOX_LINES } from './phoneBar';
 import {
@@ -260,12 +262,30 @@ export function Composer({ film, compact }: { film: string; compact?: boolean })
   const [justSent, setJustSent] = useState(false);
   const justSentTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(justSentTimer.current), []);
+  // the user's unsaved script or story edits of this film being saved before the message goes, or why they were not
+  // (`open` false: the line fades out with the words it had)
+  const [first, setFirst] = useState<{ open: boolean; saving?: boolean; error?: string }>();
+  const closeFirst = () => setFirst((f) => (f?.open ? { ...f, open: false, saving: false } : f));
   function submit() {
     // a message can be only a file: Alma is told to look at it; a message of chips alone is their tags; a message can be
     // a button's ask alone (its chip carries the words Alma reads, so none are added here)
     const text = outgoingText(draftForAlma(parts), chips);
-    if (text === undefined || uploading > 0) return;
-    const selected = chips;
+    if (text === undefined || uploading > 0 || (first?.open && first.saving)) return;
+    // unsaved edits on the page are saved first, by their own save, and the message goes once they are
+    // (unsavedEdits.ts); if a save fails, nothing is sent and the box keeps the message
+    if (hasUnsaved(film, filmState)) {
+      setFirst({ open: true, saving: true });
+      void saveUnsavedFirst(film, { quiet: true, state: filmState }).then((r) => {
+        if (!r.ok) { setFirst({ open: true, error: `Not sent. ${r.error} Your edit and your message are both still here.` }); return; }
+        closeFirst();
+        go(text, [...chips.filter((c) => !r.chips.some((x) => x.id === c.id)), ...r.chips]);
+      });
+      return;
+    }
+    closeFirst();
+    go(text, chips);
+  }
+  function go(text: string, selected: typeof chips) {
     // the box clears and the message shows in the thread now; if it does not go, the thread keeps it with a retry
     void send(text, { film, page, pinned, selected, playhead });
     setDraft('');
@@ -323,6 +343,11 @@ export function Composer({ film, compact }: { film: string; compact?: boolean })
         </div>
       )}
       {showAll && <Chips />}
+      <Reveal open={!!first?.open}>
+        <div role={first?.error ? 'alert' : 'status'} data-send-first={first?.open ? (first.error ? 'error' : 'saving') : undefined} className="px-0.5 text-[11.5px] leading-normal text-sub">
+          {first?.error ?? 'Saving your edit first…'}
+        </div>
+      </Reveal>
       {(uploading > 0 || uploadError) && (
         <div role="status" className="line-in flex flex-col gap-1 px-0.5 text-[11.5px] text-sub">
           <span>{uploading > 0
@@ -353,6 +378,7 @@ export function Composer({ film, compact }: { film: string; compact?: boolean })
             enterKeyHint={touch ? 'enter' : undefined}
             style={showAll ? { height: boxH ? Math.max(boxH, 44) : undefined, maxHeight: '60dvh' } : undefined}
             value={plain}
+            readOnly={!!(first?.open && first.saving)}
             role={at ? 'combobox' : undefined}
             aria-expanded={at ? true : undefined}
             aria-controls={at ? 'ref-list' : undefined}
@@ -362,6 +388,7 @@ export function Composer({ film, compact }: { film: string; compact?: boolean })
               const out = editParts(parts, el.value, el.selectionEnd ?? el.value.length);
               commit(out.parts, out.caret, el.value);
               noteTyped();
+              if (first?.error) closeFirst();
             }}
             onSelect={(e) => {
               // the cursor never stands inside a chip: moving forward it lands after the chip, back before it; a

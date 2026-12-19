@@ -1,13 +1,15 @@
 import { connection } from 'next/server';
 import { isMock, mockFilms } from '@/fixtures/mock';
 import { getRegistry } from '@/server/films/registry';
+import { noteFilmGroups } from '@/server/films/groups';
 import { NewFilmError, parseNewFilm, startFilm } from '@/server/actions/newFilm';
 
 // GET the films registry: FilmRef[] (each with a `more` side channel). When the studio folder is missing the
 // list is empty and the header x-harness-drive says "not connected", so the UI can say so.
 export async function GET(req: Request) {
   await connection();
-  if (isMock()) return Response.json(mockFilms());
+  // the groups the page now shows are the baseline the notices' stream tells changes against (groups.ts)
+  if (isMock()) { const films = mockFilms(); noteFilmGroups(films); return Response.json(films); }
   const fresh = new URL(req.url).searchParams.get('fresh') === '1';
   const reg = await getRegistry(fresh ? 0 : undefined);
   return Response.json(reg.films, { headers: { 'x-harness-drive': reg.drive, 'cache-control': 'no-store' } });

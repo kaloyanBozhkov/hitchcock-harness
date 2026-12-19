@@ -3,8 +3,8 @@
 //   sample-release-closed  no final yet: three masters (v236 the newest, v234 dialogue only at −14 LUFS, v231 out of
 //                          date and without subtitles); the cut is v236
 //   sample-release-open    the release at the moment of board 15, every platform by hand: Reddit and YouTube posted
-//                          with links, TikTok and Instagram ready, X ready with a note from Alma, LinkedIn's text to
-//                          pick with the cost not confirmed. The final is the master of v236.
+//                          with links, TikTok and Instagram ready, X ready with a note from Alma, Threads' text to
+//                          pick with the cost not confirmed. The final is the master of v236. No LinkedIn.
 //   sample-release-kit     an older film with only social/kit.md: today's Release page, read-only
 //   sample-release-checked the moment of board 17 (stage 2): TikTok and Instagram both Ready and sharing three fields,
 //                          TikTok's first line and tags the user's own, its credit line edited since Alma read it,
@@ -205,7 +205,7 @@ export function boardRelease(): ReleaseFile {
         send: {},
       },
       {
-        id: 'instagram-reels', kind: 'instagram-reels', name: 'Instagram Reels', account: 'sample_studio', also: ['Facebook', 'Threads'], route: 'hand', wave: { day: 'today', about: '19:00' },
+        id: 'instagram-reels', kind: 'instagram-reels', name: 'Instagram Reels', account: 'sample_studio', also: ['Facebook'], route: 'hand', wave: { day: 'today', about: '19:00' },
         fields: [
           { id: 'first', label: 'First line', ...shared(['tiktok'], firstLine, 'a') },
           { id: 'credit', label: 'Credit line', ...shared(['tiktok'], credit, 'a') },
@@ -230,17 +230,19 @@ export function boardRelease(): ReleaseFile {
         send: {},
       },
       {
-        id: 'linkedin', kind: 'linkedin', name: 'LinkedIn', account: 'your account', route: 'hand', wave: { day: 'tomorrow', about: '9:00' },
+        // Threads on its own, where the sample's LinkedIn was (its place and wave kept, so the sample's other moments
+        // and their tests stay as they were)
+        id: 'threads', kind: 'threads', name: 'Threads', account: 'sample_studio', route: 'hand', wave: { day: 'tomorrow', about: '9:00' },
         fields: [
-          { id: 'text', label: 'Post', text: '', aim: { min: 400, max: 1200, words: 'aim 400 to 1,200' },
+          { id: 'text', label: 'Text', text: '', aim: { min: 150, max: 400, words: 'aim 150 to 400' },
             candidates: [
               { id: 'a', text: 'I made a one-minute film alone in {days} days for about {cost} Higgsfield credits. Here is what that took.', does: 'the making' },
               { id: 'b', text: 'A lighthouse keeper finds a letter asking her to flash the lamp twice. I made it into a short film.', does: 'the story' },
               { id: 'c', text: 'What one person can make now: a short film, {days} days, about {cost} credits.', does: 'the claim' },
             ] },
-          { id: 'comment', label: 'First comment', part: 'comment', text: 'The film is on YouTube too.', own: true, candidates: [] },
+          { id: 'reply', label: 'Reply', part: 'reply', text: 'The film is on YouTube too.', own: true, candidates: [] },
         ],
-        upload: { bufferSets: [], after: [], hand: [step('save', 'Save the video to this Mac'), step('open', 'Open LinkedIn and start a post with the video'), step('text', 'Copy the post'), step('link', 'Paste the post\'s link'), step('comment', 'Copy the first comment and post it under the post')] },
+        upload: { bufferSets: [], after: [], hand: [step('save', 'Save the video to this Mac'), step('open', 'Open Threads and start a post with the video'), step('text', 'Copy the post'), step('link', 'Paste the post\'s link'), step('comment', 'Copy the reply and post it under the post')] },
         send: {},
       },
     ],
@@ -424,9 +426,11 @@ export const releaseSeed = (slug: string): ReleaseFile | undefined => RELEASE_SE
 //                         first description line (changed since Alma read it), YouTube with five fields and nine
 //                         frames for its thumbnail, Reddit by hand in six steps with comments of 600 to 700
 //                         characters, LinkedIn's of nearly 800, the days it took not confirmed and used in three.
-//                         The words are invented; the lengths, counts and states are a real release's.
+//                         The words are invented; the lengths, counts and states are a real release's. Its LinkedIn
+//                         has nothing sent, so the app leaves it out (file.ts leftOut): five platforms.
 //   sample-release-long   the same, stretched: a long caption picked, a long title, a long account name, a long link,
-//                         seven tags, six notes from Alma on one field
+//                         seven tags, six notes from Alma on one field, a long reason in Needs you (LinkedIn did not
+//                         go out: a LinkedIn that was sent stays shown)
 export const TODAY_NOW = '2026-11-14T16:33';
 /** Invented words of about `n` characters, cut at a word. */
 const words = (n: number, seed = 0): string => {
@@ -562,8 +566,10 @@ Object.assign(RELEASE_SEEDS, { 'sample-release-today': todayRelease, 'sample-rel
 //   sample-release-radios  the day's release as Alma writes it now: Reddit's title the user's own words with three
 //                          candidates, its first comment of about 450 characters to pick from three, and TikTok's
 //                          caption shared with Instagram; each field with the note that offered its candidates as two
-//                          buttons ("Use it", "Use this one instead"), which the options now replace.
+//                          buttons ("Use it", "Use this one instead"), which the options now replace. Threads on its
+//                          own after Instagram, with an optional reply; LinkedIn never sent, so left out.
 export const RADIO_COMMENT = 'Made with Hitchcock Harness, the app I use to make these films with one agent.\nThe story: a lighthouse keeper on a rock finds a letter in a bottle, and it is in his own handwriting.\nThe hardest part was the lamp room: Seedance kept lighting the lamp in the day, and the whole film waits for night.\nWhat would you have cut? I read every comment.';
+export const THREADS_REPLY = 'Made alone, start to finish, in Hitchcock Harness.';
 export function radiosRelease(): ReleaseFile {
   const f = todayRelease();
   const p = (id: string) => f.platforms.find((x) => x.id === id)!;
@@ -592,6 +598,18 @@ export function radiosRelease(): ReleaseFile {
       notes: [plainNote('n-comment', 'Your last film’s comment, with this film’s source and hardest part.', ['reddit'], 'comment', comment[0].text, comment[1].text)], readByAlma: { at: at('15:58'), text: '' } },
   ];
   f.facts[0] = { ...f.facts[0], value: '6', confirmedAt: at('16:00') };
+  // Threads on its own, right after Instagram, which no longer lists it in
+  // `also`; its LinkedIn, never sent, is left out by the app (file.ts leftOut)
+  p('instagram-reels').also = ['Facebook'];
+  f.platforms.splice(f.platforms.indexOf(p('instagram-reels')) + 1, 0, {
+    id: 'threads', kind: 'threads', name: 'Threads', account: 'sample_studio', route: 'hand', wave: { day: 'today', about: '19:00' },
+    fields: [
+      { id: 'text', label: 'Text', text: '', candidates: cands([240, 180], [30, 24], 77), aim: { max: 400, words: 'under 400, the whole post shows' }, readByAlma: { at: at('15:58'), text: '' } },
+      { id: 'reply', label: 'Reply', part: 'reply', text: THREADS_REPLY, pick: 'a', candidates: [{ id: 'a', text: THREADS_REPLY, does: 'who made it' }], readByAlma: { at: at('15:58'), text: THREADS_REPLY } },
+    ],
+    upload: { bufferSets: [], after: [], hand: [] },
+    send: {},
+  });
   const tt = p('tiktok').fields.find((x) => x.id === 'first')!;
   tt.notes = [plainNote('n-first', 'The premise in one line; the twist stays out.', ['tiktok', 'instagram-reels'], 'first', tt.candidates[0].text, tt.candidates[1].text)];
   return f;

@@ -268,9 +268,11 @@ export class AlmaSession {
     return { cwd: this.cwd, firstSeq: this.firstSeq, seq: this.seq, events: this.buffer.map((e) => [this.seqOf.get(e) ?? 0, e]), hidden: [...this.hiddenIds()] };
   }
   /** The state a keeper's client reads synchronously. `working`: a turn, a queued message, a sub-agent or a background
-   *  job of the CLI's is under way (what a keeper restart waits for, and what keeper-live.json records). */
+   *  job of the CLI's is under way (what a keeper restart waits for, and what keeper-live.json records). A turn the CLI
+   *  started by itself (a sub-agent's end, her own schedule) is a turn too: it has no message in flight, only the
+   *  stream's open turn (midTurn). Left out, a restart when idle closed her mid-turn and cut it. */
   state(): { busy: boolean; alive: boolean; midTurn: boolean; sessionId?: string; working: boolean } {
-    const working = this.inFlight !== null || this.queue.length > 0 || this.tasks.running().length > 0 || (!!this.child && (this.bgCount ?? 0) > 0) || this.switching || this.starting;
+    const working = this.inFlight !== null || this.queue.length > 0 || this.tasks.running().length > 0 || (!!this.child && (this.bgCount ?? 0) > 0) || this.switching || this.starting || this.midTurn;
     return { busy: this.busy, alive: this.alive, midTurn: this.midTurn, sessionId: this.sessionId, working };
   }
   /** A line in the thread from the harness itself (the keeper's restart notes); `tellAlma` rides on her next message. */
@@ -981,6 +983,15 @@ export class AlmaSession {
     this.watchConnectors = undefined;
     if (state === 'connected') return;
     this.emit({ kind: 'system', id: randomUUID(), at: new Date().toISOString(), text: `Higgsfield is not connected on ${accountLabel(to)} (${state ?? 'not set up'}): Alma cannot make images or video there until you sign in to Higgsfield on that account` });
+  }
+
+  /** Closes stdin, as an idle close does, and never kills: the CLI finishes whatever it has and exits by itself; a
+   *  message sent meanwhile waits and resumes the session in a fresh process (onExit). The keeper's restart uses it. */
+  endInput(): void {
+    if (!this.child || this.closing) return;
+    this.clearIdle();
+    this.closing = true;
+    this.child.stdin.end();
   }
 
   /** Closes stdin and waits for the CLI to exit (smoke test, shutdown). */

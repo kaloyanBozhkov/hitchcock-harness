@@ -7,7 +7,9 @@
 // (NotifyToggle in the thread header). Unread never makes a row's dot white: only what waits for the user does.
 // The same stream says which films' Alma is at work (`event: running`, the sidebar's glowing orb), how many items each
 // film's "Waiting for you" lists (`event: waiting`, the sidebar's white dot), and when something new came to wait in
-// each film (`moved`, the sidebar's order), so none of them needs a poll.
+// each film (`moved`, the sidebar's order), and when a film's group changed (`event: groups`: In progress or Delivered,
+// after a tick of "Publish on every platform" or a platform posted, here, in another tab or by Alma), so none of them
+// needs a poll.
 //
 // TODO(web-push): a notification on a locked iPhone needs real Web Push (a VAPID key, a push subscription
 // stored on the server, a push handler in public/sw.js), and that needs a stable https origin: the quick
@@ -15,9 +17,11 @@
 // notification shows only while a harness page is open somewhere (a tab, or the home-screen app awake).
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { HarnessNotice } from '@/server/types';
+import type { FilmRef, HarnessNotice } from '@/server/types';
 
 export interface Unread { count: number; last?: string; at?: string }
+/** A film's sidebar group as the server last told it (src/server/films/groups.ts). */
+export interface FilmGroup { status: FilmRef['status']; releasing: NonNullable<FilmRef['releasing']> | null }
 type Permission = NotificationPermission | 'unsupported';
 
 interface NotifyValue {
@@ -30,6 +34,8 @@ interface NotifyValue {
   /** When a notice that moves a film up the sidebar (something new waits for the user) last came in, per film,
    *  watched or not. */
   moved: Readonly<Record<string, string>>;
+  /** The films whose group changed since the films list was read, as the server told it (`event: groups`). */
+  groups: Readonly<Record<string, FilmGroup>>;
   total: number;
   /** Notifications switched on in this browser (and allowed by it). */
   enabled: boolean;
@@ -42,7 +48,8 @@ interface NotifyValue {
 
 const NONE: ReadonlySet<string> = new Set();
 const NO_COUNTS: Readonly<Record<string, number>> = {};
-const Ctx = createContext<NotifyValue>({ unread: {}, running: NONE, waiting: NO_COUNTS, moved: {}, total: 0, enabled: false, permission: 'unsupported', enable: async () => {}, disable: () => {}, clear: () => {} });
+const NO_GROUPS: Readonly<Record<string, FilmGroup>> = {};
+const Ctx = createContext<NotifyValue>({ unread: {}, running: NONE, waiting: NO_COUNTS, moved: {}, groups: NO_GROUPS, total: 0, enabled: false, permission: 'unsupported', enable: async () => {}, disable: () => {}, clear: () => {} });
 
 const UNREAD_KEY = 'hh:unread';
 const SEQ_KEY = 'hh:notify:seq';
@@ -84,6 +91,7 @@ export function NotifyProvider({ children }: { children: React.ReactNode }) {
   const [running, setRunning] = useState<ReadonlySet<string>>(NONE);
   const [waiting, setWaiting] = useState<Readonly<Record<string, number>>>(NO_COUNTS);
   const [moved, setMoved] = useState<Record<string, string>>({});
+  const [groups, setGroups] = useState<Readonly<Record<string, FilmGroup>>>(NO_GROUPS);
   const [on, setOn] = useState(false);
   const [permission, setPermission] = useState<Permission>('unsupported');
   const [looking, setLooking] = useState(true);
@@ -203,6 +211,22 @@ export function NotifyProvider({ children }: { children: React.ReactNode }) {
           return a.length === b.length && b.every((f) => cur[f] === next[f]) ? cur : b.length ? next : NO_COUNTS;
         });
       });
+      // a film moved between In progress and Delivered: laid over the films list (data/films.tsx), no list read again
+      es.addEventListener('groups', (m) => {
+        let raw: unknown;
+        try { raw = JSON.parse((m as MessageEvent<string>).data); } catch { return; }
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+        const got: Record<string, FilmGroup> = {};
+        for (const [f, v] of Object.entries(raw as Record<string, Partial<FilmGroup>>)) {
+          if (!v || (v.status !== 'delivered' && v.status !== 'in-progress')) continue;
+          const r = v.releasing;
+          got[f] = { status: v.status, releasing: r && typeof r.platforms === 'number' && typeof r.posted === 'number' ? { platforms: r.platforms, posted: r.posted } : null };
+        }
+        setGroups((cur) => {
+          const same = Object.entries(got).every(([f, v]) => JSON.stringify(cur[f]) === JSON.stringify(v));
+          return same ? cur : { ...cur, ...got };
+        });
+      });
     };
     open();
     return () => { closed = true; es?.close(); };
@@ -250,8 +274,8 @@ export function NotifyProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const disable = useCallback(() => { setOn(false); write(ON_KEY, false); }, []);
 
-  const value = useMemo<NotifyValue>(() => ({ unread, running, waiting, moved, total, enabled: on && permission === 'granted', permission, enable, disable, clear }),
-    [unread, running, waiting, moved, total, on, permission, enable, disable, clear]);
+  const value = useMemo<NotifyValue>(() => ({ unread, running, waiting, moved, groups, total, enabled: on && permission === 'granted', permission, enable, disable, clear }),
+    [unread, running, waiting, moved, groups, total, on, permission, enable, disable, clear]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

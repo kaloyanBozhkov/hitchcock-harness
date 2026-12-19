@@ -5,6 +5,7 @@
 // exist: nothing plays, the list and the swap can be tested. Pure and free of randomness.
 import type { OptionGroup } from '@/server/edit/options';
 import { soundSampleOptions } from './soundpick';
+import { cleanedSampleOptions } from './cleaned';
 
 const peaks = (n: number, k: number) => Array.from({ length: 96 }, (_, i) => Math.round(Math.abs(Math.sin((i + k) / n)) * 100) / 100);
 
@@ -22,5 +23,5 @@ const GROUPS: Record<string, OptionGroup[]> = {
 
 /** The groups asked for (by folder) of the sample film; none for any other film or folder. */
 export function mockOptions(film: string, dirs: string[]): OptionGroup[] {
-  return soundSampleOptions(film, dirs) ?? (GROUPS[film] ?? []).filter((g) => dirs.includes(g.dir));
+  return soundSampleOptions(film, dirs) ?? cleanedSampleOptions(film, dirs) ?? (GROUPS[film] ?? []).filter((g) => dirs.includes(g.dir));
 }

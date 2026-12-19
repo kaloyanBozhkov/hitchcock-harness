@@ -3,6 +3,10 @@
 // player, the planned clip under the playhead. With only the script, the line being read (who, the words, what comes
 // next); a planned shot as its description and who is in frame; a board as its picture. The line under the playhead is
 // the subtitle under a shot or a board. A take plays as before and this draws nothing. Each change fades (200 ms).
+// A cut of boards (a storyboard of 100 stills or more, about a second each): the next boards are fetched ahead, and
+// the board before stays under the new one, so a change never passes through black. Playing, the new board is put on at
+// once (a 200 ms fade ate most of a short still); paused or scrubbing, it fades in over the one before.
+import { useEffect, useMemo, useState } from 'react';
 import type { Timeline, TimelineClip } from '@/server/types';
 import { mediaUrl } from '@/components/media/Media';
 import { endF, pictureAt, startF } from './model';
@@ -19,10 +23,45 @@ function scriptLines(tl: Timeline): TimelineClip[] {
   return (a?.clips ?? []).filter((c) => c.plan === 'line' && !c.muted).sort((x, y) => x.at - y.at);
 }
 
-/** The planned picture under the playhead, or the line being read; nothing while a take plays. */
-export function PlannedView({ tl, frame }: { tl: Timeline; frame: number }) {
+/** How many boards after the one shown are fetched ahead. */
+const AHEAD = 3;
+const boardUrl = (src: string) => mediaUrl(src, { w: 640 });
+/** The boards fetched ahead, kept (decoded) so the browser has them when they are put on; a few only (a 640 px still
+ *  is about 20 kB). */
+const kept = new Map<string, HTMLImageElement>();
+function fetchAhead(urls: string[]) {
+  for (const u of urls) {
+    if (kept.has(u)) { const im = kept.get(u)!; kept.delete(u); kept.set(u, im); continue; }
+    const im = new Image();
+    im.decoding = 'async';
+    im.src = u;
+    void im.decode().catch(() => undefined);
+    kept.set(u, im);
+  }
+  while (kept.size > 4 * AHEAD) kept.delete(kept.keys().next().value!);
+}
+
+/** The planned picture under the playhead, or the line being read; nothing while a take plays. `playing`: the playhead
+ *  runs (a new board is put on at once instead of fading in). */
+export function PlannedView({ tl, frame, playing = false }: { tl: Timeline; frame: number; playing?: boolean }) {
   const fps = tl.fps;
   const pic = pictureAt(tl, frame);
+  const board = pic?.clip.plan === 'board' && pic.clip.src ? pic.clip.src : undefined;
+  // the board shown and the one before it, kept under it while the new one comes in (only from board to board: after a
+  // take or a line the new board fades in from black, as before); whether it fades in is settled when it comes in, so a
+  // press of pause never starts its fade again
+  const [still, setStill] = useState<{ cur?: string; prev?: string; fade: boolean }>({ cur: board, fade: true });
+  if (still.cur !== board) setStill({ cur: board, prev: still.cur, fade: !playing || !still.cur });
+  // the boards that come after the playhead, in time order
+  const boards = useMemo(() => tl.tracks.filter((t) => t.kind === 'video' && !t.muted).flatMap((t) => t.clips.filter((c) => c.plan === 'board' && !c.muted && !!c.src).map((c) => ({ from: startF(c, fps), src: c.src! }))).sort((a, b) => a.from - b.from), [tl, fps]);
+  let ahead = '';
+  if (board) {
+    const k = boards.findIndex((b) => b.from > frame);
+    const next: string[] = [];
+    for (let i = k; i >= 0 && i < boards.length && next.length < AHEAD; i++) if (boards[i].src !== board && !next.includes(boards[i].src)) next.push(boards[i].src);
+    ahead = next.join('\n');
+  }
+  useEffect(() => { if (ahead) fetchAhead(ahead.split('\n').map(boardUrl)); }, [ahead]);
   if (pic && !pic.clip.plan) return null;
   const lines = scriptLines(tl);
   if (!pic && !lines.length) return null;
@@ -38,7 +77,16 @@ export function PlannedView({ tl, frame }: { tl: Timeline; frame: number }) {
     return (
       <span data-planned="board" className="absolute inset-0 z-[1] bg-black">
         {/* eslint-disable-next-line @next/next/no-img-element -- the board, a still from /api/media */}
-        <img key={c.src} alt={`Board for ${c.scene}, shot ${c.shot}: ${c.text ?? ''}`} src={mediaUrl(c.src ?? '', { w: 640 })} className="absolute inset-0 size-full object-contain duration-200 animate-in fade-in-0" />
+        <img key={c.src} alt={`Board for ${c.scene}, shot ${c.shot}: ${c.text ?? ''}`} src={boardUrl(c.src ?? '')} data-board-now
+          // once it is drawn (and its fade done) the board before is taken away: a board of another shape must not show it
+          // at its sides
+          onLoad={() => { const now = c.src; setTimeout(() => setStill((x) => (x.cur === now && x.prev ? { cur: x.cur, fade: x.fade } : x)), 260); }}
+          className={`absolute inset-0 z-[1] size-full object-contain${still.fade ? ' duration-200 animate-in fade-in-0' : ''}`} />
+        {/* the board before, under the new one until it is drawn (never black between two boards) */}
+        {still.prev && still.prev !== c.src && (
+          // eslint-disable-next-line @next/next/no-img-element -- the board before, the same still from /api/media
+          <img key={still.prev} alt="" aria-hidden src={boardUrl(still.prev)} data-board-before className="absolute inset-0 z-0 size-full object-contain" />
+        )}
         <Tag>{c.scene} · shot {c.shot} · {c.panel ? `board ${c.panel.k} of ${c.panel.of} · ${c.panel.s.toFixed(2)} s` : 'board'}</Tag>
         {subtitle}
       </span>

@@ -91,8 +91,10 @@ browser ──HTTP/SSE──▶ web app (next dev / next start) ──unix socke
   its "Not sent · tap to retry". If the connection drops after the call went out, the web app retries the same key
   once the same keeper (same boot id) is back; if a different keeper answers, the message is reported not sent,
   because the old keeper may or may not have taken it.
-- A keeper that is closing for a restart refuses sends with a code that means "not taken"; the client then waits for
-  the next keeper and sends there.
+- A keeper that is closing for a restart takes a send as usual: the message calls the closing off (see Restarts). Its
+  last line before it exits is `bye`: it reads nothing after it, so a send still waiting for its answer was not taken
+  and the client sends it to the next keeper. (An older keeper refused sends while closing with a code that means
+  "not taken"; the client still waits for the next keeper and sends there.)
 - The browser cannot reach a web app that is down: its POST fails and it shows "Not sent · tap to retry". That is the
   only answer possible while the web app is restarting.
 
@@ -103,9 +105,16 @@ browser ──HTTP/SSE──▶ web app (next dev / next start) ──unix socke
   missed (the in-process way sends it everything again). The notify hub counts what finished while no web app was
   connected as news (the keeper says when its last client left).
 - **The keeper** (to load new code): only when asked, never by itself. `POST /api/keeper {"restart": "when-idle"}`
-  marks it; `GET /api/keeper` shows `restartPending`. It closes once no film has a turn in flight, a message queued,
-  a sub-agent or a background job running: every Alma's stdin is closed (as an idle close) and waited for, then it
-  exits. The next request starts a fresh keeper; the next message resumes each session with `--resume`.
+  marks it; `GET /api/keeper` shows `restartPending`. It closes once no film has a turn in flight (one the CLI started
+  by itself, for a sub-agent's end or her own schedule, included), a message queued or being taken, a sub-agent or a
+  background job running, and no Alma has said anything for a quiet moment (`HARNESS_KEEPER_RESTART_QUIET_MS`, 5 s):
+  every Alma's stdin is closed (as an idle close, never a kill) and waited for, then it exits. If anything means work
+  while it closes (a message, a sub-agent's message or stop, an Alma starting a turn of her own), the closing is called
+  off: the keeper stays, the restart stays pending and is tried at the next quiet moment; a message for an Alma whose
+  stdin was already closed waits for her to exit and resumes the session in a fresh process. A restart when idle never
+  cuts a turn and never refuses a message (an Alma closed 0.5 s into a turn her CLI took for a sub-agent's end would
+  otherwise be waited on for 120 s and killed). The next request starts a fresh keeper; the next
+  message resumes each session with `--resume`.
 
 ## Crashes
 

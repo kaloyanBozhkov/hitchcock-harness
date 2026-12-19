@@ -27,6 +27,8 @@ import { fieldRef } from './refs';
 import { FactField } from './ReleaseOpen';
 import type { useRelease } from './ui';
 import type { ReleaseOp } from './ops';
+import { useUIActions } from '@/components/data/ui';
+import { spreadLine, spreadRef } from './spread';
 
 type Run = ReturnType<typeof useRelease>['run'];
 export interface BoxCtx { film: string; file: ReleaseFile; p: Platform; now: Date; run: Run; base: string; qs: string; locked: boolean; phone?: boolean }
@@ -61,8 +63,21 @@ export function Pieces({ pieces, open, onFact, plain }: { pieces: Piece[]; open?
 
 const quietBtn = 'ml-auto inline-flex h-7 flex-none cursor-pointer items-center whitespace-nowrap border-l border-edge-strong pl-[7px] text-[11.5px] text-ink underline decoration-faint underline-offset-2 transition-colors duration-150 hover:decoration-ink disabled:cursor-default';
 
-export function TextBox({ ctx, b }: { ctx: BoxCtx; b: Box }) {
-  const { film, file, p, now, run, base, qs, locked } = ctx;
+export function TextBox({ ctx: outer, b }: { ctx: BoxCtx; b: Box }) {
+  const { film, file, p, now, base, qs, locked } = outer;
+  const { addChip } = useUIActions();
+  // the user's first title or text, set on the other platforms by the same write (spread.ts): one quiet line under
+  // this box saying where, and a chip for Alma; gone with the next change here that spreads nothing
+  const [spread, setSpread] = useState<string>();
+  const run: BoxCtx['run'] = async (op) => {
+    const r = await outer.run(op);
+    if (!r.ok) return r;
+    const s = r.spread?.[0];
+    setSpread(s ? spreadLine(s) : undefined);
+    if (s) addChip({ id: `release:spread:${s.role}`, label: `${appName(p)} ${s.role}: also ${s.follow ? 'changed' : 'set'} on ${s.to.length} more`, ref: spreadRef(r.file, s) });
+    return r;
+  };
+  const ctx: BoxCtx = { ...outer, run };
   const drafts = draftsOf(film, p.id);
   const value = boxText(b);
   // the words in the box: the file's, until the user types; the file's again when it changes and nothing is unsaved
@@ -279,6 +294,9 @@ export function TextBox({ ctx, b }: { ctx: BoxCtx; b: Box }) {
       {question}
       {countLine}
       {status}
+      <Reveal open={!!spread}>
+        <p data-spread-line className="m-0 flex min-h-7 items-center text-[11.5px] leading-[1.4] text-sub"><span key={spread} className="min-w-0 duration-200 animate-in fade-in-0">{spread}</span></p>
+      </Reveal>
       {b.fields.map((f) => <Candidates key={f.id} ctx={ctx} f={f} text={many ? undefined : local} label={many} />)}
       {notes}
     </div>

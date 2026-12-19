@@ -8,7 +8,9 @@
 import { promises as fsp, realpathSync, statSync, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { harnessConfig } from '../config';
-import { findFilm } from './registry';
+import { findFilm, refreshReleasing } from './registry';
+import { LEFT_REL } from '@/components/edit/left';
+import { RELEASE_REL } from '@/components/release/file';
 import { filmRefStale, getFilmState, invalidateFilmState, markWatched, onFilmRefChanged, type FilmStateX, type StateDeps } from './state';
 import type { FilmRefX } from './registry';
 
@@ -30,7 +32,13 @@ interface FilmWatch {
   /** Stops trusting the watch and opens it again in a while (the drive went away, or the folder did). */
   broken?: () => void;
   deps?: StateDeps;                               // tests only: how the state is found and built
+  /** A change in the files the sidebar's group is read from (the release file, What's next's ticks) since the last
+   *  rebuild: the registry reads them again first (registry.ts refreshReleasing), so Alma's own write moves the film. */
+  group?: boolean;
 }
+
+/** The files whose change can move a delivered film between the sidebar's groups. */
+const GROUP_FILES = new Set([path.normalize(LEFT_REL), path.normalize(RELEASE_REL)]);
 
 /** For tests: how a film is found and its state built (the registry and the folder otherwise). */
 export interface WatchOpts { find?: (slug: string) => Promise<FilmRefX | undefined>; state?: StateDeps }
@@ -61,6 +69,7 @@ function makeFire(slug: string, fw: FilmWatch): () => void {
     invalidateFilmState(slug);
     clearTimeout(fw.timer);
     fw.timer = setTimeout(async () => {
+      if (fw.group) { fw.group = false; await refreshReleasing(slug).catch(() => false); }
       invalidateFilmState(slug);
       if (!fw.listeners.size) return;   // an idle watch only keeps the state honest; the next page builds it
       const state = await getFilmState(slug, fw.deps).catch(() => undefined);
@@ -120,6 +129,7 @@ function openHandles(slug: string, fw: FilmWatch): void {
   fw.broken = onError;
   try {
     const h = watch(fw.root, { recursive: true, persistent: false }, (_ev, name) => {
+      if (name != null && GROUP_FILES.has(path.normalize(String(name)))) fw.group = true;
       if (name == null || counts(fw.root, String(name))) fire();
     });
     h.on('error', onError);

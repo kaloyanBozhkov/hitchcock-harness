@@ -18,6 +18,8 @@ import path from 'node:path';
 import { approvalBlock, type Approval } from '../../components/lib/approve';
 import { choicesHead, removalBlock, type Removal } from '../../components/lib/remove';
 import { saveRemoved } from './removed';
+import { lockAskOf } from '../../components/feed/askMedia';
+import { isMock } from '../../fixtures/mock';
 
 export interface AnswerInput {
   card: string;                 // the card's key (its id)
@@ -106,6 +108,33 @@ export async function answerCard(raw: AnswerInput, film: string, opts: { dryRun?
   }
   if (!opts.dryRun) pokeFilm(ft.slug);
   return { ok: true, dryRun: !!opts.dryRun, film: ft.slug, card: card.key, kind, option: opt?.id, writes: w.records, tasteRow, message, notified };
+}
+
+/** "Lock vN" (the script) or "Settle vN" (the story) pressed on the Story page: Alma's open cards that ask for that lock
+ *  or settle (askMedia.ts lockAskOf; the user locks and settles on the page only, never on a card) are noted answered
+ *  with a yes in harness/answers.json, so they leave "Waiting for you" with the press. No message of their own: the
+ *  page's one message to Alma names them (lockCardsLine). A sample film's are noted in memory. */
+export async function answerLockCards(film: string, what: 'script' | 'story', opts: { dryRun?: boolean } = {}): Promise<FeedCard[]> {
+  if (isMock()) {
+    const { sampleLockCards } = await import('../../fixtures/story');
+    return sampleLockCards(film, what, !!opts.dryRun);
+  }
+  const ft = await filmTarget(film);
+  if (!ft) return [];
+  const feed = await readFeed({ dir: ft.dir, warn: new Warnings() }, ft.slug);
+  const cards = feed.cards.filter((c) => !!c.ask && !c.ask.answer && lockAskOf(c) === what);
+  if (!opts.dryRun) {
+    const at = new Date().toISOString();
+    for (const c of cards) await saveAnswer(ft.slug, c.key, { at, kind: 'yes' });
+  }
+  return cards;
+}
+
+/** The line the lock's or the settle's message carries for the cards it answered (answerLockCards); '' when none. */
+export function lockCardsLine(cards: FeedCard[], press: string): string {
+  if (!cards.length) return '';
+  const named = cards.map((c) => `“${c.title}”${c.id ? ` (${c.id})` : ''}`).join(', ');
+  return `The same press answers your ${cards.length === 1 ? 'card' : 'cards'} ${named}: the harness noted ${cards.length === 1 ? 'it' : 'them'} answered. Set "answer" on ${cards.length === 1 ? 'it' : 'each'} in review/cards.json to {"option": "yes", "at": "<now>", "note": "${press} on the Story page"}. The lock and the settle are given on the Story page, never on a card: do not write a card that asks for them.`;
 }
 
 /** The answer to a why card (Flow v3.4 - 9 Edit step 8): a likely answer tapped, the user's own words, or a

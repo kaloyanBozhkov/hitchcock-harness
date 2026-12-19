@@ -78,7 +78,7 @@ export function ClosedRelease({ rel }: { rel: Rel }) {
         <div className="flex flex-col gap-2.5 pt-2 opacity-50" aria-label="Platforms, closed">
           <span className="text-[12px] text-sub">Opens when the final is named</span>
           <div className="flex flex-wrap gap-2">
-            {(plats.length ? plats.map((p) => ({ kind: p.kind, name: p.name })) : (['reddit', 'youtube-shorts', 'tiktok', 'instagram-reels', 'x', 'linkedin'] as const).map((k) => ({ kind: k, name: PLATFORMS[k].name })))
+            {(plats.length ? plats.map((p) => ({ kind: p.kind, name: p.name })) : (['reddit', 'youtube-shorts', 'tiktok', 'instagram-reels', 'threads', 'x'] as const).map((k) => ({ kind: k, name: PLATFORMS[k].name })))
               .map((p) => (
                 <span key={p.name} className="inline-flex h-9 items-center gap-2 rounded-[9px] border border-dashed border-edge pl-1.5 pr-3 text-[12.5px] text-ink-3"><Mono kind={p.kind} className="size-6" />{p.name}</span>
               ))}

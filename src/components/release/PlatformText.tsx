@@ -2,8 +2,10 @@
 // "The text" (Release, stage 2; boards 16 to 18; ASKS 57): the middle part of a platform page. At the top, the posted
 // parts' counts against the platform's limits (they follow the typing), the one quiet line of a locked platform, and
 // the one row that says what Alma has not read. Then one box per thing the platform itself has, in its order, and a
-// Tags box (TextBox.tsx, derive.ts boxesOf), and the thumbnail to pick when the platform has one, with the one quiet
-// line that says whether a pick here is the pick on the other platforms too (ASKS 55). Writes only through operations.
+// Tags box (TextBox.tsx, derive.ts boxesOf), and the thumbnail to pick when the platform has one (derive.ts hasCover:
+// Alma wrote one, or the platform takes a cover frame and there is a final, "Pick any frame" then its only tile), with
+// the one quiet line that says whether a pick here is the pick on the other platforms too. Writes only
+// through operations.
 import { useState } from 'react';
 import { mediaUrl } from '@/components/media/Media';
 import { useUIActions } from '@/components/data/ui';
@@ -11,8 +13,8 @@ import { filmPath } from '@/components/pages/common';
 import { Reveal } from '@/components/shell/Reveal';
 import { cn } from '@/lib/utils';
 import type { FilmState } from '@/server/types';
-import { appName, boxesOf, coverLine, nameList, partWords, platformStatus, type Status } from './derive';
-import type { Platform, ReleaseFile } from './file';
+import { appName, boxesOf, coverLine, hasCover, nameList, partWords, platformStatus, type Status } from './derive';
+import type { Platform, ReleaseFile, Thumbnail } from './file';
 import { FramePicker } from './FramePicker';
 import { offsetMs, pickedFrame, timecode, userFrame } from './frames';
 import type { ReleaseView } from './view';
@@ -41,7 +43,7 @@ export function PlatformText({ film, state, file, p, st, now, run, base, layout 
       {locked && st.lockWhy && <p data-lock-line className="-mt-2 m-0 text-[12.5px] leading-[1.45] text-sub duration-200 animate-in fade-in-0">{st.lockWhy}</p>}
       <SinceRead film={film} p={p} />
       {boxesOf(p).map((b) => <TextBox key={b.key} ctx={ctx} b={b} />)}
-      {p.thumbnail && <Thumbs media={filmPath(state, file.final?.path ?? '')} file={file} p={p} now={now} run={run} locked={locked} phone={phone} final={finalFile} />}
+      {hasCover(file, p) && (p.thumbnail || !locked) && <Thumbs media={filmPath(state, file.final?.path ?? '')} file={file} p={p} now={now} run={run} locked={locked} phone={phone} final={finalFile} />}
     </section>
   );
 }
@@ -63,7 +65,8 @@ function Counts({ film, file, pid }: { film: string; file: ReleaseFile; pid: str
  *  there ("Only here" / "Same as the others again"), and, while the user's frame is in use here and another platform
  *  that can still change has a different one, "Use for the other platforms too". */
 function Thumbs({ media, file, p, now, run, locked, phone, final }: { media: string; file: ReleaseFile; p: Platform; now: Date; run: Run; locked: boolean; phone?: boolean; final?: ReleaseView['finalFile'] }) {
-  const t = p.thumbnail!;
+  // no thumbnail written yet (Alma offered no frames): no options, "Pick any frame" alone; the pick writes one
+  const t: Thumbnail = p.thumbnail ?? NO_FRAMES;
   const { addChip } = useUIActions();
   const [said, setSaid] = useState<string>();
   const [done, setDone] = useState<string>();
@@ -111,8 +114,8 @@ function Thumbs({ media, file, p, now, run, locked, phone, final }: { media: str
     setDone(undefined);
     return undefined;
   };
-  // the platforms that can still change and do not show the frame in use here
-  const others = file.platforms.filter((q) => q.id !== p.id && q.thumbnail);
+  // the platforms that can still change and do not show the frame in use here (one with no thumbnail yet among them)
+  const others = file.platforms.filter((q) => q.id !== p.id && hasCover(file, q));
   const differ = (q: Platform) => pickedFrame(q)?.at !== inUse?.at;
   const canTake = others.filter((q) => !platformStatus(file, q.id, now).locked && differ(q));
   const spreadable = !locked && inUse?.by === 'user' && canTake.length > 0;
@@ -200,6 +203,8 @@ function Thumbs({ media, file, p, now, run, locked, phone, final }: { media: str
     </div>
   );
 }
+
+const NO_FRAMES: Thumbnail = { options: [] };
 
 /** A film strip with a play-head: "scrub through the video". */
 function ScrubIcon() {

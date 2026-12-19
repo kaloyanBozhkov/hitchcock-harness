@@ -6,6 +6,10 @@
 //   #agent:<ms>       a background sub-agent: task_started, progress steps, its end after ms, then a turn of its own
 //   #use:<share>      a rate_limit_event at that share of the five-hour window
 //   #limit:<unix s>   a sub-agent, then the limit refuses a request (the CLI's message, event and result)
+//   #ownturn:<steps>:<ms>:<agent ms>   the turn the CLI takes by itself when a sub-agent ends is slow (steps ms apart)
+//                     and starts another sub-agent of agent ms (0: none); it begins 600 ms after the end, and the
+//                     second sub-agent's own turn is short
+//   #slowexit:<ms>    after stdin closes and everything is done, it waits ms before it exits
 // Anything else: a short answer. Control requests: interrupt ends the turn, stop_task ends a sub-agent, set_model ok.
 // Closing stdin: the turn and any sub-agent finish, then it exits. Its transcript goes to CLAUDE_CONFIG_DIR (it refuses
 // to run without one, so it can never write in ~/.claude). FAKE_LOG: a line per start, message, control and exit.
@@ -67,6 +71,7 @@ function toolResult(id, content, parent = null, extra = {}) {
   if (!parent) record({ type: 'user', uuid: u, message, ...extra });
 }
 function result(extra = {}) {
+  log({ kind: 'result' });
   total = Math.round((total + 0.01) * 100) / 100;
   write({ type: 'result', subtype: 'success', is_error: false, uuid: uid('r'), duration_ms: 5, num_turns: 1, total_cost_usd: total, ...extra });
 }
@@ -78,9 +83,11 @@ let turn = null;           // { stop: boolean }
 const agents = new Map();  // task id → { toolUseId, timer, desc }
 let stdinClosed = false;
 const queue = [];
+let ownTurn = null;        // { steps, ms, agentMs }: the next turn of its own is slow (#ownturn)
+let exitDelay = 20;        // #slowexit
 
 function maybeExit() {
-  if (stdinClosed && !turn && !agents.size && !queue.length) setTimeout(() => process.exit(0), 20);
+  if (stdinClosed && !turn && !agents.size && !queue.length) setTimeout(() => { if (!turn && !agents.size && !queue.length) process.exit(0); }, exitDelay);
 }
 function bgChanged() {
   write({ type: 'system', subtype: 'background_tasks_changed', uuid: uid('bg'), tasks: [...agents.keys()].map((task_id) => ({ task_id, task_type: 'local_agent' })) });
@@ -118,7 +125,9 @@ function endAgent(taskId, status, summary) {
   // the CLI takes a turn of its own with the result, when Alma is idle (and only then)
   const note = `<task-notification><task-id>${taskId}</task-id><tool-use-id>${a.toolUseId}</tool-use-id><status>${status}</status><summary>${summary}</summary></task-notification>`;
   queue.push({ own: true, text: note });
-  pump();
+  // a slow turn of its own (#ownturn) starts a moment later, as the real CLI's can (its first line came 0.5 s after)
+  if (ownTurn) setTimeout(() => void pump(), 600);
+  else pump();
 }
 
 async function runTurn(item) {
@@ -126,10 +135,27 @@ async function runTurn(item) {
   init();
   if (item.own) {
     record({ type: 'user', uuid: uid('u'), message: { role: 'user', content: text } });
+    const o = ownTurn;
+    ownTurn = null;
+    if (o) {
+      log({ kind: 'own-turn' });
+      for (let i = 1; i <= o.steps; i++) {
+        await say(`Looking at what the sub-agent made, ${i} of ${o.steps}.`);
+        const tid = `toolu_${uid('t')}`;
+        tool(tid, 'Bash', { command: `ls own${i}`, description: `Look ${i}` });
+        await sleep(o.ms);
+        toolResult(tid, `own${i}.txt`);
+      }
+      if (o.agentMs) startAgent(o.agentMs, 'second look');
+    }
     await say('The sub-agent finished.');
     result();
     return;
   }
+  const ot = /#ownturn:(\d+):(\d+):(\d+)/.exec(text);
+  if (ot) ownTurn = { steps: Number(ot[1]), ms: Number(ot[2]), agentMs: Number(ot[3]) };
+  const se = /#slowexit:(\d+)/.exec(text);
+  if (se) exitDelay = Number(se[1]);
   const u = /#use:([\d.]+)/.exec(text);
   if (u) usage(Number(u[1]), Math.round(Date.now() / 1000) + 3600);
   const lim = /#limit:(\d+)/.exec(text);

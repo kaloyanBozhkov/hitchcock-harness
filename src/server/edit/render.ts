@@ -10,7 +10,9 @@
 // Seedance, its upscaled file, a card's full-size original, else its 480p scaled up), and over that, frame for frame, the
 // stretches the upscaled cut (the base) already shows exactly as this cut draws them. A render with options.small (ASKS
 // 56) is a master encoded again smaller (makeSmall): from the finished one when it is up to date, else made first.
-// (the sharing set, masters.ts) the plain master is made in one run with its copy without
+// A smaller file is done only while it is of the master it would be made from now (smallStale): once a
+// master is made again it reads as not made, and asking for it makes it again in place of the old one.
+// The plain master is made in one run with its copy without
 // subtitles beside it, both with the sound brought to −14 LUFS under −1 dBTP (makeMasterSet): the graph once, its
 // picture split just before the subtitle cards, two encodes of the picture, one mix, one loudness pass, the same sound
 // copied into both files. The 480p is made as before.
@@ -623,17 +625,20 @@ export async function renderStates(slug: string | FilmTarget, version: string): 
   }
   // renders with options: their manifests on disk, then what the queue holds that is not done yet
   const variants = new Map<string, RenderState>();
+  // a smaller file out of date (smallStale): not made; a job of this process that made it does not say done either
+  const stale = new Set<string>();
   const re = new RegExp(`^${version}-(proxy|master)-(.+)\\.json$`);
   for (const name of await rendersDir(film)) {
     const m = re.exec(name);
     if (!m) continue;
     const st = await variantFromFiles(film, version, m[1] as RenderKind, m[2]);
     if (st.state === 'done') variants.set(`${m[1]}/${m[2]}`, st);
+    else if (st.stale) stale.add(`${m[1]}/${m[2]}`);
   }
   const prefix = `${film.slug}/${version}/`;
   for (const [key, job] of Q.jobs) {
     const rest = key.startsWith(prefix) ? key.slice(prefix.length) : '';
-    if (job.tag && rest.includes('/') && !variants.has(rest)) variants.set(rest, strip(job));
+    if (job.tag && rest.includes('/') && !variants.has(rest) && !(job.state === 'done' && stale.has(rest))) variants.set(rest, strip(job));
   }
   if (variants.size) out.variants = [...variants.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, st]) => st);
   return out;
@@ -655,14 +660,53 @@ async function rendersDir(film: FilmTarget): Promise<string[]> {
   }
 }
 
-/** A render with options is done when its list of files (<base>.json, written last) is there. */
+/** A render with options is done when its list of files (<base>.json, written last) is there; a smaller file only
+ *  while it is still of the render it would be made from now (smallStale): one that is not reads as not made, with
+ *  `stale` saying why, and asking for it makes it again in its place. */
 async function variantFromFiles(film: FilmTarget, version: string, kind: RenderKind, tag: string): Promise<RenderState> {
+  const st = await variantManifest(film, version, kind, tag);
+  if (st.state !== 'done' || kind !== 'master' || !st.options?.small) return st;
+  const stale = await smallStale(film, version, st, tag);
+  return stale ? { version, kind, tag, options: st.options, state: 'none', stale } : st;
+}
+
+/** A render with options' list of files as it is on disk, done when it is there, whatever it was made from. */
+async function variantManifest(film: FilmTarget, version: string, kind: RenderKind, tag: string): Promise<RenderState> {
   try {
     const st = JSON.parse(await fs.readFile(path.join(film.dir, `${variantBase(version, kind, tag)}.json`), 'utf8')) as RenderState;
     return { ...st, version, kind, tag, state: 'done', percent: 100 };
   } catch {
     return { version, kind, tag, state: 'none' };
   }
+}
+
+/** What a smaller file records as its source when the render it came from was made for it in the scratch folder. */
+export const SMALL_MADE_FOR_IT = 'made for it, not kept';
+
+/** Why a smaller file (its record `st`, tag `tag`) is no longer of the render it would be made from now, else
+ *  undefined. That render: the newest master of the version (a master made again is the master of it, masters.ts), or
+ *  for a smaller file with other options the render with those options. Out of date when it was made from another
+ *  file than that one, when that file has changed since (newer than the smaller file), or, made from a render made for
+ *  it and not kept, when that file was made after it. A record without a source (none is written so) counts as up to
+ *  date. Names and file times only. */
+async function smallStale(film: FilmTarget, version: string, st: RenderState, tag: string): Promise<string | undefined> {
+  const from = st.small?.from;
+  if (!from) return undefined;
+  const mtime = (rel: string) => fs.stat(path.join(film.dir, rel)).then((s) => s.mtimeMs, () => undefined);
+  const at = (await mtime(`${variantBase(version, 'master', tag)}.mp4`)) ?? (st.finishedAt ? Date.parse(st.finishedAt) : undefined);
+  const src = withoutSmall(st.options ?? {});
+  let now: string | undefined;
+  if (!src) now = newestMaster(await rendersDir(film), version)?.path;
+  else {
+    const srcTag = optionsTag(src);
+    if ((await variantManifest(film, version, 'master', srcTag)).state === 'done') now = `${variantBase(version, 'master', srcTag)}.mp4`;
+  }
+  if (!now) return undefined;
+  const nowAt = await mtime(now);
+  const later = nowAt !== undefined && at !== undefined && nowAt > at + 1000;
+  if (from === now) return later ? `${now} has changed since the smaller file was made from it` : undefined;
+  if (from === SMALL_MADE_FOR_IT) return later ? `${now} was made after the smaller file` : undefined;
+  return `the smaller file was made from ${from}, and ${src ? 'the render it is made from' : `the master of ${version}`} is now ${now}`;
 }
 
 const strip = (j: Job): RenderState => {
@@ -906,12 +950,19 @@ async function run(job: Job): Promise<void> {
     const { timeline: t, problems } = await checkTimeline(film, await readVersion(film, job.version));
     if (!t) throw new Error(`the timeline does not check out:\n  ${problems.join('\n  ')}`);
     if (job.tag) {
-      await runVariant(job, film, t, scratch, w, logLines);
+      // a smaller file out of date (smallStale) is made again in its place: the one file a render writes over
+      const old = job.kind === 'master' && job.options?.small ? await variantManifest(film, job.version, job.kind, job.tag) : undefined;
+      const replace = old?.state === 'done' ? (old.small?.from ?? 'an earlier render') : undefined;
+      if (replace) logLines.push(`smaller file: the one there, made from ${replace}, is out of date; it is replaced by the new one`);
+      await runVariant(job, film, t, scratch, w, logLines, !!replace);
       const seconds = Math.round((Date.now() - t0) / 100) / 10;
       job.state = 'done';
       job.percent = 100;
       job.seconds = seconds;
-      await w.writeNew(path.join(film.dir, `${variantBase(job.version, job.kind, job.tag)}.json`), JSON.stringify(strip(job), null, 1) + '\n', 'what this render wrote and measured');
+      const manifest = path.join(film.dir, `${variantBase(job.version, job.kind, job.tag)}.json`);
+      const record = JSON.stringify(strip(job), null, 1) + '\n';
+      if (replace) await replaceFile(w, manifest, (tmp) => fs.writeFile(tmp, record, { flag: 'wx' }), `what this render wrote and measured, in place of the record of the smaller file made from ${replace}`);
+      else await w.writeNew(manifest, record, 'what this render wrote and measured');
       logLines.push(`done in ${seconds} s → ${(job.outputs ?? []).map((o) => o.path).join(', ')}`);
       return;
     }
@@ -954,23 +1005,42 @@ async function run(job: Job): Promise<void> {
   }
 }
 
+/** Writes a file over the one at `to` (only a smaller file out of date and its record): made whole under a hidden
+ *  name beside it, then renamed into place in one step, so the name never holds half a file; logged as a write. */
+async function replaceFile(w: Writer, to: string, make: (tmp: string) => Promise<void>, note: string): Promise<void> {
+  const tmp = path.join(path.dirname(to), `.${path.basename(to)}.harness-replace-${process.pid}`);
+  await fs.rm(tmp, { force: true });
+  try {
+    await make(tmp);
+    await fs.rename(tmp, to);
+  } catch (e) {
+    await fs.rm(tmp, { force: true }).catch(() => undefined);
+    throw e;
+  }
+  await w.wrote(w.show(to), `replaced: ${note}`);
+}
+
 /** One file a render with options makes in its scratch folder, and where it goes in cut/renders/. */
 interface Out { from: string; to: string; what: string }
 
 /** A render with options (render-options.ts): its files made in the scratch folder (makeVariant, or makeSmall for the
  *  smaller file); nothing is copied into cut/renders/ unless all of it worked; every file is new there (never over
  *  another). */
-async function runVariant(job: Job, film: FilmTarget, t0: Timeline, scratch: string, w: Writer, logLines: string[]): Promise<void> {
+async function runVariant(job: Job, film: FilmTarget, t0: Timeline, scratch: string, w: Writer, logLines: string[], replace = false): Promise<void> {
   const o = job.options ?? {};
   const base = variantBase(job.version, job.kind, job.tag!);
   const outs = o.small
     ? await makeSmall(job, film, t0, scratch, logLines)
     : await makeVariant(job, o, film, t0, scratch, logLines, base, (p) => (job.percent = Math.min(95, p)));
   checkCancelled();
+  // replace: a smaller file out of date (smallStale), its one file written over; any other file there refuses
+  const mayReplace = (to: string) => replace && !!o.small && to === `${base}.mp4`;
+  const there = new Set<string>();
   for (const x of outs) {
     try {
       await fs.access(path.join(film.dir, x.to));
-      throw new Error(`${x.to} is already there: nothing written (a render never writes over a file)`);
+      if (!mayReplace(x.to)) throw new Error(`${x.to} is already there: nothing written (a render never writes over a file)`);
+      there.add(x.to);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     }
@@ -978,7 +1048,10 @@ async function runVariant(job: Job, film: FilmTarget, t0: Timeline, scratch: str
   // from here its files are being written: a cancel now is too late (cancelRender says so)
   checkCancelled();
   job.committing = true;
-  for (const x of outs) await w.copyNew(x.from, path.join(film.dir, x.to), x.what);
+  for (const x of outs) {
+    if (there.has(x.to)) await replaceFile(w, path.join(film.dir, x.to), (tmp) => fs.copyFile(x.from, tmp, constants.COPYFILE_EXCL), `${x.what}, in place of the smaller file made from an earlier render`);
+    else await w.copyNew(x.from, path.join(film.dir, x.to), x.what);
+  }
   job.outputs = outs.map((x) => ({ path: x.to, what: x.what }));
   job.path = outs[0]?.to;
 }
@@ -1189,7 +1262,7 @@ async function makeSmall(job: Job, film: FilmTarget, t: Timeline, scratch: strin
       from = outs[0].from;
       what = outs[0].what;
     }
-    fromRel = 'made for it, not kept';
+    fromRel = SMALL_MADE_FOR_IT;
     at = 35;
   }
   const seconds = (await probe(from))?.duration ?? timelineLength(t);

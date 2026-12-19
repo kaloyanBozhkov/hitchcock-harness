@@ -7,9 +7,13 @@
 // a sample's turn is open from a message until its result or Stop (src/fixtures/mock.ts).
 // `event: waiting` with how many items each film's "Waiting for you" lists, {slug: n} for the films that have any (the
 // sidebar's white dot): once on connect, then each time a film's count changes. No `id:` either.
+// `event: groups` with {slug: {status, releasing}} for the films whose sidebar group (In progress or Delivered) changed
+// (src/server/films/groups.ts): on connect the ones changed since the server started, if any, then each change as it
+// comes (a tick of "Publish on every platform", a platform posted, Alma's write to either file). No `id:` either.
 import { connection } from 'next/server';
 import { isMock, mockRunning, mockSubscribeRunning } from '@/fixtures/mock';
 import { notifyHub } from '@/server/claude/notify';
+import { filmGroupsNow, onFilmGroups, type FilmGroup } from '@/server/films/groups';
 import type { HarnessNotice } from '@/server/types';
 import { lastEventId, shortStream, TUNNEL_RETRY_MS, viaTunnel } from '@/server/sse';
 
@@ -50,6 +54,10 @@ export async function GET(req: Request): Promise<Response> {
       // and when something waits for the user, as for the orb
       if (Object.keys(waiting).length && !req.headers.has('last-event-id')) ender.news();
       const offWaiting = hub.subscribeWaiting((counts) => { sendWaiting(counts); ender.news(); });
+      const sendGroups = (changed: Record<string, FilmGroup>): void => write(`event: groups\ndata: ${JSON.stringify(changed)}\n\n`);
+      const groups = filmGroupsNow();
+      if (Object.keys(groups).length) sendGroups(groups);
+      const offGroups = onFilmGroups((changed) => { sendGroups(changed); ender.news(); });
       const ping = setInterval(() => write(': ping\n\n'), 15000);
       cleanup = () => {
         if (done) return;
@@ -60,6 +68,7 @@ export async function GET(req: Request): Promise<Response> {
         unsubscribe();
         offRunning();
         offWaiting();
+        offGroups();
         try { controller.close(); } catch { /* already closed */ }
       };
       req.signal.addEventListener('abort', () => cleanup());

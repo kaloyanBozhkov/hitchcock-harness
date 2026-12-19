@@ -343,12 +343,16 @@ export class KeeperClient {
     // calls that were out when the connection dropped: a send goes again to the same keeper (its key makes it once)
     for (const [id, p] of this.pending) {
       if (!p.retry) continue;
+      // the keeper said bye (it exited for a restart and read nothing after): not taken, so the new keeper takes it
+      if (p.boot !== msg.boot && p.boot !== undefined && this.byeFrom === p.boot) p.boot = msg.boot;
       if (p.boot !== msg.boot) { this.pending.delete(id); p.reject(new KeeperUnavailable("Alma's keeper restarted before it answered; the message may not have been taken, so it was not sent again")); continue; }
       sock.write(JSON.stringify(p.msg) + '\n');
     }
     for (const m of this.mirrors.values()) m.connectionChanged();
   }
   private gapSince: number | undefined;
+  /** The boot of a keeper that said bye: it read nothing after, so a call still out to it was never taken. */
+  private byeFrom: string | undefined;
 
   private onMessage(msg: KeeperMsg): void {
     switch (msg.t) {
@@ -360,6 +364,7 @@ export class KeeperClient {
       }
       case 'ev': this.mirror(msg.film).applyEv(msg.seq, msg.ev); return;
       case 'info': this.mirror(msg.film).applyInfo(msg.info); return;
+      case 'bye': this.byeFrom = this.boot; return;
       case 'st': this.mirror(msg.film).applySt(msg.st); return;
       case 'res': {
         const p = this.pending.get(msg.id);

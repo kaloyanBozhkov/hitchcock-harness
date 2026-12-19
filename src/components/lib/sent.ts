@@ -7,6 +7,7 @@ import type { FilmState } from '@/server/types';
 import { gateItems, releaseWaiting, storyWait } from './derive';
 import { approvalWaitKey } from './approve';
 import { asksLeft, isRemoved, type Removal } from './remove';
+import { lockAskOf } from '@/components/feed/askMedia';
 
 export interface Sent {
   /** The item of "Waiting for you" it answers: "card:<card key>", "gate:<gate item key>" or "story:<script|story>-<version>"
@@ -66,11 +67,21 @@ export function storySent(kind: 'script' | 'story', version: string, now = Date.
   return { key: `story:${kind}-${version}`, label: kind === 'script' ? `Lock ${version}` : `Settle ${version}`, at: now, until: now + (alma ? SENT_ALMA_MS : SENT_MS), ...(alma ? { alma } : {}) };
 }
 
+/** "Lock vN" or "Settle vN" pressed, with Alma's own cards that ask for that lock or settle (askMedia.ts lockAskOf):
+ *  the server notes the press as their answer (server/actions/answer.ts answerLockCards), so they leave "Waiting for
+ *  you" at once with the item, as answered cards do. */
+export function lockSent(s: Pick<FilmState, 'feed'>, kind: 'script' | 'story', version: string, now = Date.now()): Sent[] {
+  const cards = (s.feed?.asks ?? []).filter((c) => lockAskOf(c) === kind);
+  return [storySent(kind, version, now), ...sentItems(cards.map((c) => ({ label: c.title, answer: { card: c.key } })), () => undefined, now)];
+}
+
 /** The keys of "Waiting for you" the server's state still lists: the story or the script waiting, its cards that ask,
  *  its gate's picks. A sent item not among them is answered there and no longer kept aside. */
 export function listedKeys(s: FilmState): Set<string> {
   // what the user removed is not listed: a removal is kept aside only until the server's record has it
-  const story = storyWait(s, []);
+  // the draft counts as listed while Alma's own lock (or settle) card stands for it, so "Lock vN" pressed before the
+  // state shows that card answered is not dropped as done (askMedia.ts lockAskOf)
+  const story = storyWait(s.feed ? { ...s, feed: { ...s.feed, asks: s.feed.asks.filter((c) => !lockAskOf(c)) } } : s, []);
   const release = releaseWaiting(s);
   return new Set([...(story && !isRemoved(s, story.key) ? [story.key] : []), ...asksLeft(s).map((c) => `card:${c.key}`), ...gateItems(s, []).map((g) => `gate:${g.key}`), ...(release ? [release.key] : [])]);
 }
@@ -88,9 +99,13 @@ export function stillSent(s: FilmState, sent: Sent[], now = Date.now()): Sent[] 
 export function withSent(s: FilmState, sent: Sent[]): FilmState {
   if (!sent.length) return s;
   const keys = new Set(sent.map((x) => x.key));
+  // a card just answered (or removed) still stands for the app's own entry of the same question, as an answered card
+  // does on the server's state, so that entry does not pop up before the state shows the answer
+  const gone = s.feed?.asks.filter((c) => keys.has(`card:${c.key}`)) ?? [];
+  const answered = gone.map((c) => ({ ...c, ask: { ...c.ask!, answer: c.ask!.answer ?? { by: 'harness' as const } } }));
   return {
     ...s,
-    ...(s.feed ? { feed: { ...s.feed, asks: s.feed.asks.filter((c) => !keys.has(`card:${c.key}`)) } } : {}),
+    ...(s.feed ? { feed: { ...s.feed, asks: s.feed.asks.filter((c) => !keys.has(`card:${c.key}`)), ...(answered.length ? { answered: [...(s.feed.answered ?? []), ...answered] } : {}) } } : {}),
     sentKeys: sent.flatMap((x) => (x.key.startsWith('gate:') ? [x.key.slice(5)] : x.key.startsWith('story:') || x.key.startsWith('release:') ? [x.key] : [])),
   };
 }

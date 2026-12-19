@@ -333,12 +333,66 @@ async function main(): Promise<void> {
     const r = M.replaceTake(old, { trackId: 'V1', clipId: 'c1' }, TAKE2, { scene: 'S1', take: 'take 2' }, 'S1 · take 2', 6)!;
     assert.equal(C(r.tl, 'A1', 'c1a')!.notCleaned, undefined, 'no mark on a cut that has no cleaned track');
   });
-  await ok('the sample film\'s cut checks out as a drop would, with its two cleans paired', async () => {
+  await ok('the sample film\'s cut checks out as a drop would, with its three cleans paired (two of take 1, one of take 2)', async () => {
     const { cleanedCut } = await import('../src/fixtures/cleaned');
     const s = cleanedCut();
     const film2 = Tl.filmTargetOf('x', '/tmp/hh-cleaned-x', '/tmp/hh-cleaned-x');
     assert.deepEqual((await Tl.validateTimeline(s, film2, { files: false, drop: true })).problems, []);
-    assert.deepEqual(Cl.cleanedPairs(s).map((p) => p.original.clipId), ['s4-2a', 's4-5-p2a']);
+    assert.deepEqual(Cl.cleanedPairs(s).map((p) => p.original.clipId), ['s4-2a', 's4-5-p2a', 's4-6a']);
+  });
+
+  // ---- the options of a cleaned clip
+  const opt = (src: string, name: string, seconds?: number) => ({ src, files: [src], name, seconds });
+  await ok('the sample: a cleaned clip of take 1 lists take 1\'s cleanings only, one of take 2 lists take 2\'s; the other take\'s refused in one sentence', async () => {
+    const Fx = await import('../src/fixtures/cleaned');
+    const s = Fx.cleanedCut();
+    const g = Fx.cleanedSampleOptions(Fx.CLEANED_FILM, [Fx.CLEANED_FILE.replace(/\/[^/]+$/, '')])![0].options;
+    assert.equal(g.length, 3);
+    const one = Cl.cleanedOptionFit(s, { trackId: 'A4', clipId: 's4-2a-clean' }, g)!;
+    assert.deepEqual(one.fit.map((o) => o.src), [Fx.CLEANED_FILE, Fx.CLEANED_FILE_V2]);
+    assert.equal(one.why.get(Fx.CLEANED_FILE_TAKE2), 'S4 take 2 demucs is a cleaning of S4 take 2, not of S4 take 1, so it cannot go in this clip\'s place.');
+    const two = Cl.cleanedOptionFit(s, { trackId: 'A4', clipId: 's4-6a-clean' }, g)!;
+    assert.deepEqual(two.fit.map((o) => o.src), [Fx.CLEANED_FILE_TAKE2]);
+    assert.equal(two.why.get(Fx.CLEANED_FILE_V2), 'S4 take 1 demucs v 2 is a cleaning of S4 take 1, not of S4 take 2, so it cannot go in this clip\'s place.');
+    assert.equal(Cl.cleanedOptionFit(s, { trackId: 'A2', clipId: 'boom' }, g), undefined, 'any other clip: every option stands');
+    assert.equal(Cl.cleanedOptionFit(s, { trackId: 'A1', clipId: 's4-2a' }, g), undefined, 'the original under it is not a cleaned clip');
+  });
+  await ok('a file no cleaned clip plays goes by its name ("S1-take1-…", not "S1-take10-…"); one too short for the clip\'s stretch is refused, saying so', () => {
+    const tl = wholeClean(plain());
+    const r = { trackId: 'A4', clipId: 'c1a-clean' };
+    const D = `${F}/audio/cleaned`;
+    const g = [opt(CLEAN, 'take demucs', 6), opt(`${D}/S1-take1-demucs-v2.wav`, 'S1 take 1 demucs v 2', 6), opt(`${D}/S1-take10-demucs.wav`, 'S1 take 10 demucs', 6),
+      opt(`${D}/S1-take1-short.wav`, 'S1 take 1 short', 1.5), opt(`${D}/room-tone.wav`, 'room tone', 6)];
+    const f = Cl.cleanedOptionFit(tl, r, g)!;
+    assert.deepEqual(f.fit.map((o) => o.name), ['take demucs', 'S1 take 1 demucs v 2'], 'the one in the film and the one named after its take');
+    assert.equal(f.why.get(`${D}/S1-take10-demucs.wav`), 'S1 take 10 demucs is a cleaning of S1 take 10, not of S1 take 1, so it cannot go in this clip\'s place.');
+    assert.equal(f.why.get(`${D}/S1-take1-short.wav`), 'S1 take 1 short is 1.50 s long and this clip plays S1 take 1 up to 2.00 s, so it cannot go in its place.');
+    assert.equal(f.why.get(`${D}/room-tone.wav`), 'Room tone is not a cleaning of S1 take 1, so it cannot go in this clip\'s place.');
+  });
+  await ok('the shape of a real cut (S3 take 2 shot 8): S2\'s cleaning is not listed (it was, and Use snapped back: keepCleaned put the take\'s stretch back on the 10.1 s file); S3\'s too-short first try neither', () => {
+    const G = 'assets/films/d/generations', A = 'assets/films/d/audio/cleaned';
+    const s2 = { id: 'k2', src: `${G}/S2/takes/take2/S2-take2-480p.mp4`, in: 1.916667, out: 6.208333, at: 29.333333, label: 'S2 · take 2 · shot 2', takeRef: { scene: 'S2', take: 'take 2' } };
+    const s3 = { id: 'k3', src: `${G}/S3/takes/take2/S3-take2-480p.mp4`, in: 19.958333, out: 22.041667, at: 56.5, label: 'S3 · take 2 · shot 8', takeRef: { scene: 'S3', take: 'take 2' } };
+    const tl: Timeline = { version: 'v13', fps: 24, width: 480, height: 854, at: '', markers: [], tracks: [
+      { id: 'A1', kind: 'audio', name: 'Dialogue', clips: [{ ...s2, muted: true }, { ...s3, muted: true }] },
+      { id: 'A4', kind: 'audio', name: 'Dialogue demucsed', cleanedFrom: 'A1', clips: [{ ...s2, id: 'k2-clean', src: `${A}/S2-take2-demucs.wav` }, { ...s3, id: 'k3-clean', src: `${A}/S3-take2-demucs-v2.wav` }] },
+    ] };
+    const g = [opt(`${A}/S2-take2-demucs.wav`, 'S 2 take 2 demucs', 10.091678), opt(`${A}/S3-take2-demucs-drums-only-v3.wav`, 'S 3 take 2 demucs drums only v 3', 22.08),
+      opt(`${A}/S3-take2-demucs-v2.wav`, 'S 3 take 2 demucs v 2', 22.08), opt(`${A}/S3-take2-demucs.wav`, 'S 3 take 2 demucs', 21.952018)];
+    const r = { trackId: 'A4', clipId: 'k3-clean' };
+    // the cause: the swap keeps the clip's place, then keepCleaned puts the take's stretch back (19.96 to 22.04 s), past the end of the 10.1 s file
+    const sw = M.swapSound(tl, r, g[0])!;
+    const back = C(Cl.keepCleaned(tl, sw.tl).tl, 'A4', 'k3-clean')!;
+    assert.equal(back.src, g[0].src); assert.equal(back.out, 22.041667, 'out past the end of the file: the server refuses the step');
+    const f = Cl.cleanedOptionFit(tl, r, g)!;
+    assert.deepEqual(f.fit.map((o) => o.src), [g[1].src, g[2].src]);
+    assert.equal(f.why.get(g[0].src), 'S 2 take 2 demucs is a cleaning of S2 take 2, not of S3 take 2, so it cannot go in this clip\'s place.');
+    assert.equal(f.why.get(g[3].src), 'S 3 take 2 demucs is 21.95 s long and this clip plays S3 take 2 up to 22.04 s, so it cannot go in its place.');
+    // a fitting one goes in and stays: keepCleaned leaves it as the swap made it
+    const ok2 = M.swapSound(tl, r, g[1])!;
+    assert.deepEqual(C(Cl.keepCleaned(tl, ok2.tl).tl, 'A4', 'k3-clean'), C(ok2.tl, 'A4', 'k3-clean'));
+    // and the S2 clip lists only S2's
+    assert.deepEqual(Cl.cleanedOptionFit(tl, { trackId: 'A4', clipId: 'k2-clean' }, g)!.fit.map((o) => o.src), [g[0].src]);
   });
 }
 

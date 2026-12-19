@@ -25,7 +25,7 @@ import { buildFinal, companionStatus, finalFacts, listMasters, optionsOf, queueC
 import { deriveAll } from '@/components/release/derive';
 import { cutNowView as cutView, finalNames, masterRows, type MasterOption } from '@/components/release/masters';
 import { parseOp, type ReleaseOp } from '@/components/release/ops';
-import type { ReleaseFile, ReleaseFinal } from '@/components/release/file';
+import { shownRelease, type ReleaseFile, type ReleaseFinal } from '@/components/release/file';
 import type { ReleaseView } from '@/components/release/view';
 import { versionPart } from '@/server/edit/timeline';
 import { probe } from '@/server/edit/probe';
@@ -38,7 +38,8 @@ const refused = (error: string, status = 409) => Response.json({ ok: false, erro
 // ---- sample-data mode
 
 const mockSeed = (slug: string) => (): ReleaseFile | undefined => releaseSeed(slug) ?? leftReleaseSeed(slug);
-const mockFile = (slug: string): ReleaseFile | undefined => (mockReleases.has(slug) ? mockReleases.get(slug) ?? undefined : mockSeed(slug)());
+/** The sample's file as the app shows it (an unsent LinkedIn left out, file.ts shownRelease), as readReleaseFile gives a film's. */
+const mockFile = (slug: string): ReleaseFile | undefined => { const f = mockReleases.has(slug) ? mockReleases.get(slug) ?? undefined : mockSeed(slug)(); return f && shownRelease(f); };
 /** The masters a sample film offers: the board's three, or the masters the sample renders made (the Edit page). */
 function mockMasters(slug: string): MasterOption[] {
   if (RELEASE_SAMPLES[slug] && slug !== 'sample-release-kit') return SAMPLE_MASTERS;
@@ -154,7 +155,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
       if (naming && r.file.final) mockQueueCompanions(slug, r.file.final);
       // the sample's state carries the release in brief (fixtures/mock.ts): sent again, as the watcher does for a film
       mockPoke(slug);
-      return Response.json({ ok: true, file: r.file, said: r.said, derived: deriveAll(r.file, now), companions: r.file.final ? sampleCompanions(r.file.final, now, mockLive(slug, r.file.final)) : undefined }, { headers: NO_STORE });
+      return Response.json({ ok: true, file: r.file, said: r.said, ...(r.spread ? { spread: r.spread } : {}), derived: deriveAll(r.file, now), companions: r.file.final ? sampleCompanions(r.file.final, now, mockLive(slug, r.file.final)) : undefined }, { headers: NO_STORE });
     }
     const film = await routeFilm(slug);
     let op = parsed as ReleaseOp;
@@ -170,7 +171,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     const r = await operate(film, op, now);
     if (!r.ok) return refused(r.refused);
     if (naming && r.file.final) await queueCompanions(film, r.file.final);
-    return Response.json({ ok: true, file: r.file, said: r.said, derived: deriveAll(r.file, now), companions: r.file.final ? await companionStatus(film, r.file.final) : undefined }, { headers: NO_STORE });
+    return Response.json({ ok: true, file: r.file, said: r.said, ...(r.spread ? { spread: r.spread } : {}), derived: deriveAll(r.file, now), companions: r.file.final ? await companionStatus(film, r.file.final) : undefined }, { headers: NO_STORE });
   } catch (e) {
     return errorResponse(e);
   }

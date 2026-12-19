@@ -14,8 +14,8 @@
 //     shot that redoes the scene's shot 2, in its own generation folder whose shots file (`PICKUP_FILE`) lists one shot
 //     with id "2"; read as the server reads a real one (readShotTags, shotTagsFor), it carries `ids: [2]`.
 //   - S3 has three variations: one of "sample take A" landed, a second of it being made (no video yet), and
-//     one of "sample take B" that could not be made. The landed one changed only shot 2 (its variation.json's
-//     `shots`): the Takes view marks that shot and shows shot 1 as the same as sample take A. `landSample` lands the one being made, in this server's memory
+//     one of "sample take B" that could not be made. The landed one changed only shot 2 (its variation.json's `shots`,
+//    ): the Takes view draws only that shot in its row, under Shot 2, and leaves shot 1 out. `landSample` lands the one being made, in this server's memory
 //     only (the browser tests ask for it through POST …/shots in sample mode); nothing is written to disk.
 // Later test work reuses this: keep it pure and free of randomness.
 import type { TakeShots } from '@/server/edit/shots';

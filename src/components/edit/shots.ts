@@ -24,6 +24,10 @@ export interface TakeShots {
   made?: number;
   /** Its cuts do not add up to its plan: the shots found and planned (server/edit/shots.ts, shotCount.ts). */
   count?: ShotCount;
+  /** A pick-up that nothing on record says redoes a shot of its scene (pickupRows.ts newBeatOf: no stands record, its
+   *  shots numbered 1, 2 … of its own, fewer than the scene has): a new beat put into the scene, as FIX-settled-S1 is
+   *  two close-ups after S1 shot 1. Its shots never take a scene's shot's place, nor a scene's take theirs. */
+  newBeat?: boolean;
 }
 /** A shot of a take. `n`: the scene's shot it is, the number the page shows and its column in the Takes view (a pick-up
  *  that redoes shot 5 has one shot, `n` 5); `i`: its place in the take, 1, 2, 3 …; `tag`: its own id when its take's
@@ -346,13 +350,74 @@ export function takeOutScene(tl: Timeline, by: BySrc, scene: string): Edit | und
   return e && { tl: e.tl, note: `${scene} taken out of the film (${shots} ${shots === 1 ? 'shot' : 'shots'})` };
 }
 
+// ---- a pick-up's take put in the film: it replaces its own pick-up's clips; the scene's own shots always stay
+
+/** The pick-up folder a take's file is in ("FIX-settled-S1"), or undefined for a scene's own take, a test or a variation.
+ *  A copy of a pick-up's take kept as a variation (its `copyOf`) is of the pick-up it copies. */
+export function pickupOf(src: string | undefined, t: TakeShots | undefined, scene?: string): string | undefined {
+  if (!src) return undefined;
+  const file = t?.variation?.copyOf ?? src;
+  if (t && !t.variation?.copyOf && (t.group || t.variation)) return undefined;
+  const parts = file.split('/');
+  const k = parts.lastIndexOf('takes');
+  const g = k > 0 ? parts[k - 1] : undefined;
+  return g && /^FIX-/i.test(g) && g !== (scene ?? t?.scene) ? g : undefined;
+}
+
+/** Where a shot of a take goes, before putShot puts it there:
+ *  - `own`: a pick-up's shot goes in place of the clips of the same pick-up showing the same shot of their take (another
+ *    take of it, `slot`), wherever the cut has them, and nothing else; when they are in the cut more than once (takes
+ *    laid after the end to try), the first place in the film;
+ *  - `beside`: a new beat whose other shots are in the cut, but not this one: after its shots before this one, else
+ *    before its shots after it;
+ *  - `playhead`: a new beat with nothing of its own in the cut: at the playhead, moved to the nearer end of the picture
+ *    clip it falls inside, so no shot is cut in two;
+ *  - `nowhere`: a new beat with nothing of its own in the cut and no playhead (the New takes page): `why`;
+ *  - `scene`: anything else (a scene's take, a pick-up that redoes a shot) goes in place of the scene's shot, as before.
+ *  `at` is in frames. Pure. */
+export type ShotPlace =
+  | { kind: 'own'; slot: TimelineClip[] }
+  | { kind: 'beside' | 'playhead'; at: number }
+  | { kind: 'nowhere'; why: string }
+  | { kind: 'scene' };
+export function placeOfShot(tl: Timeline, take: TakeShots, shot: Shot, by: BySrc, playhead?: number): ShotPlace {
+  const gen = pickupOf(take.src, take, take.scene);
+  if (!gen) return { kind: 'scene' };
+  const fps = tl.fps;
+  const v = (mainTracks(tl).v?.clips ?? []).filter((c) => !c.plan);
+  const own = v.filter((c) => pickupOf(c.src, by.get(c.src ?? ''), take.scene) === gen).sort((x, y) => startF(x, fps) - startF(y, fps));
+  // the first of them in the film, with the ones right after it (a shot cut in pieces with the blade is one place)
+  const runOf = (clips: TimelineClip[]): TimelineClip[] => {
+    const run = [clips[0]];
+    for (const c of clips.slice(1)) { if (startF(c, fps) - endF(run[run.length - 1], fps) > 1) break; run.push(c); }
+    return run;
+  };
+  const same = own.filter((c) => ownShotOf(c, by)?.i === shot.i);
+  if (same.length) return { kind: 'own', slot: runOf(same) };
+  if (!take.newBeat) return { kind: 'scene' };
+  if (own.length) {
+    const run = runOf(own);
+    const i = (c: TimelineClip) => ownShotOf(c, by)?.i ?? 0;
+    const before = run.filter((c) => i(c) < shot.i);
+    return { kind: 'beside', at: before.length ? Math.max(...before.map((c) => endF(c, fps))) : Math.min(...run.map((c) => startF(c, fps))) };
+  }
+  if (playhead === undefined) {
+    return { kind: 'nowhere', why: `${gen} is a new beat of ${take.scene} with nothing of it in the film yet, and nothing on record says which shot it redoes: put it in from the Edit page, where it goes in at the playhead, or drag it onto the timeline.` };
+  }
+  const p = Math.max(0, Math.round(playhead));
+  const under = v.find((c) => !c.muted && startF(c, fps) < p && endF(c, fps) > p);
+  return { kind: 'playhead', at: under ? (p - startF(under, fps) < endF(under, fps) - p ? startF(under, fps) : endF(under, fps)) : p };
+}
+
 let seq = 0;
 /** Put shot `n` of `take` where the scene's shot `n` sits now (or, when the cut has none, after the scene's
  *  earlier shots, else before its later ones; a scene with no clip in the cut at all goes where `sceneAnchor`
  *  puts it). The picture and its sound go in together; when the lengths differ everything after moves by the
  *  difference, on every track, markers too. `tag` ("7b"): the take's shot of that id among its shots of `n`; it takes
- *  the place of the shot of the same id when the film has one there, else of the whole shot `n`. */
-export function putShot(tl0: Timeline, scene: string, n: number, take: TakeShots, takeName: string, by: BySrc, id?: string, order?: string[], into?: { to: number; layout: number }, tag?: string): (Edit & { clipId: string; at: number; frames: number }) | undefined {
+ *  the place of the shot of the same id when the film has one there, else of the whole shot `n`.
+ *  A pick-up's shot goes where placeOfShot says: in place of the same pick-up's clips of that shot, else, for
+ *  a new beat, beside its own other shots or at `playhead` (frames); the scene's own shots stay. */
+export function putShot(tl0: Timeline, scene: string, n: number, take: TakeShots, takeName: string, by: BySrc, id?: string, order?: string[], into?: { to: number; layout: number }, tag?: string, playhead?: number): (Edit & { clipId: string; at: number; frames: number }) | undefined {
   // the shot's in and out on the cut's frame grid (shotEdge), so it meets the shots beside it in its take exactly
   const shot = shotOf(take, n, tag, tl0.fps);
   const tl = clone(tl0);
@@ -361,12 +426,18 @@ export function putShot(tl0: Timeline, scene: string, n: number, take: TakeShots
   const fps = tl.fps;
   // the place: the scene's shot `n`, or (a shot of another layout's take, or put in another place) `into.to`
   const to = into?.to ?? n;
-  const mine = v.clips.filter((c) => sceneOf(c, by) === scene);
-  const whole = mine.filter((c) => shotNo(c, by) === to);
-  const same = into ? [] : sameTag(whole, by, subTag(shot));
+  const where = into ? ({ kind: 'scene' } as const) : placeOfShot(tl, take, shot, by, playhead);
+  if (where.kind === 'nowhere') return refuse(where.why);
+  // the scene's clips: a new beat's are not any shot of the scene, so a scene's take never takes their place
+  const mine = v.clips.filter((c) => sceneOf(c, by) === scene && !by.get(c.src ?? '')?.newBeat);
+  const whole = where.kind === 'own' ? where.slot : where.kind === 'scene' ? mine.filter((c) => shotNo(c, by) === to) : [];
+  const same = into || where.kind !== 'scene' ? [] : sameTag(whole, by, subTag(shot));
   const slot = same.length ? same : whole;
   let at: number, oldLen: number;
-  if (slot.length) {
+  if (where.kind === 'beside' || where.kind === 'playhead') {
+    at = where.at;
+    oldLen = 0;
+  } else if (slot.length) {
     at = Math.min(...slot.map((c) => startF(c, fps)));
     oldLen = Math.max(...slot.map((c) => endF(c, fps))) - at;
   } else {
@@ -422,7 +493,8 @@ export function putShot(tl0: Timeline, scene: string, n: number, take: TakeShots
   const wasName = was?.takeRef?.take;
   const diff = d ? `, ${Math.abs(d)} f ${d > 0 ? 'longer' : 'shorter'}` : '';
   const moved = to !== n ? `${scene} shot ${to}: ${takeName} shot ${name}` : `${scene} shot ${name}: ${takeName}`;
-  return { tl, clipId, at, frames: newLen, note: `${moved}${wasName && wasName !== takeName ? ` in place of ${wasName}` : slot.length ? (slot.some((c) => c.plan) ? ' in place of its boards' : '') : ' added'}${diff}${uncleaned ? ', its cleaned dialogue taken off: take changed' : ''}` };
+  const how = where.kind === 'playhead' ? ' put in at the playhead' : wasName && wasName !== takeName ? ` in place of ${wasName}` : slot.length ? (slot.some((c) => c.plan) ? ' in place of its boards' : '') : ' added';
+  return { tl, clipId, at, frames: newLen, note: `${moved}${how}${diff}${uncleaned ? ', its cleaned dialogue taken off: take changed' : ''}` };
 }
 
 // ---- several shots of other takes selected at once (ASKS 52, 14 Nov 2026: "select multiple takes to taste check the
@@ -431,7 +503,9 @@ export function putShot(tl0: Timeline, scene: string, n: number, take: TakeShots
 /** A shot of a take, chosen in the Takes view: scene, shot number, the take's file; `into`, the place it goes when
  *  that is not the scene's shot `n` of the take's own layout (another layout's take, or another place);
  *  `tag`, which of the take's shots of `n` when it has more than one ("7b"). */
-export interface Pick { scene: string; n: number; src: string; into?: { to: number; layout: number }; tag?: string }
+export interface Pick { scene: string; n: number; src: string; into?: { to: number; layout: number }; tag?: string;
+  /** The playhead (frames) when it was chosen: where a new beat with nothing of its own in the cut goes. */
+  at?: number }
 
 /** The key of a chosen shot, as the Takes view's cells name theirs: "<src>#<n>", "<src>#7b". */
 export const pickKey = (p: { src: string; n: number; tag?: string }): string => `${p.src}#${p.tag ?? p.n}`;
@@ -464,7 +538,7 @@ export function withPicks(tl: Timeline, picks: Pick[], by: BySrc, names: Map<str
   picks.forEach((p, i) => {
     const take = by.get(p.src);
     if (!take) return;
-    const e = putShot(cur, p.scene, p.n, take, names.get(p.src) ?? take.name, by, idBase !== undefined ? `${idBase}${i}` : undefined, order, p.into, p.tag);
+    const e = putShot(cur, p.scene, p.n, take, names.get(p.src) ?? take.name, by, idBase !== undefined ? `${idBase}${i}` : undefined, order, p.into, p.tag, p.at);
     if (!e) return;
     cur = e.tl; ids.push(e.clipId); note = e.note;
     placed.push({ ...p, clipId: e.clipId, at: e.at, frames: e.frames });

@@ -14,7 +14,7 @@ import path from 'node:path';
 import { readCharacters } from '../src/server/films/read/cast';
 import { readLocations } from '../src/server/films/read/locations';
 import { Warnings, type FilmCtx } from '../src/server/films/util';
-import { gateItems, voiceDone, voiceParts, voiceStepFor } from '../src/components/lib/derive';
+import { gateItems, voiceDone, voiceParts, voiceStepFor, waitingCount } from '../src/components/lib/derive';
 import { earlySteps } from '../src/components/edit/early';
 import { makingOf, makingFor } from '../src/components/lib/making';
 import { flowOf } from '../src/components/lib/flow';
@@ -101,6 +101,23 @@ async function main(): Promise<void> {
     // the order after the lock
     const g = gateItems(s, []);
     ok('gate: the location master comes first', g[0]?.kind === 'master' && g[0].id === 'L01', g.map((x) => x.key));
+    // a prop never waits by itself: one with a landed round and no pick adds no entry and no count; the rest stay
+    const pdir = await mkdtemp(path.join(os.tmpdir(), 'afterlock-test-prop-'));
+    try {
+      await put(pdir, 'locations/L01-academy/master.png');
+      for (const f of ['P02-tide-chart-v1.png', 'P02-tide-chart-v2.png', 'P02-input-chart-crop.png', 'P02-tide-chart-v2-show.jpg']) await put(pdir, `props/P02-tide-chart/${f}`, Buffer.concat([PNG, Buffer.from(f)]));
+      const props = (await readLocations({ dir: pdir, warn: new Warnings() }, new Map(), new Map(), new Map(), new Map(), []))[0]?.props ?? [];
+      ok('prop: read with a landed round and no pick', props.length === 1 && !props[0].pick && !!props[0].rounds?.[0]?.candidates.some((c) => c.path), props);
+      const withProp = state({ characters: chars, locations: locs.map((l, i) => (i === 0 ? { ...l, props } : l)) });
+      const gp = gateItems(withProp, []);
+      ok('prop: no entry in Waiting for you', !gp.some((x) => x.kind === 'prop' || x.id === 'P02'), gp.map((x) => x.key));
+      ok('prop: the other entries unchanged', gp.map((x) => x.key).join() === g.map((x) => x.key).join(), gp.map((x) => x.key));
+      ok('prop: no count', waitingCount(withProp, []) === waitingCount(s, []), [waitingCount(withProp, []), waitingCount(s, [])]);
+      const landedBoth = (st: FilmState) => state({ ...st, characters: landed.characters, locations: st.locations });
+      ok('prop: the voice pick still waits beside it', gateItems(landedBoth(withProp), []).filter((x) => x.kind === 'voices').map((x) => x.key).join() === 'pick:C02:voice');
+    } finally {
+      await rm(pdir, { recursive: true, force: true });
+    }
     const steps = earlySteps(s);
     ok('What\'s next: Locations before Characters', steps.map((x) => x.id).join() === 'script,places,characters,shots,boards,takes', steps.map((x) => x.id));
     ok('What\'s next: the first step to look at after the lock is Locations', steps.find((x) => !x.done)?.id === 'places', steps.map((x) => [x.id, x.done]));
