@@ -35,7 +35,7 @@ A scene split off another is named S2.1, S2.2, and a new one's folder and files 
 - **A carry-on** (a retake continued from the last 4 seconds of the shot before) replaces the whole shot, cut to cut; what the video carries beyond the shot is not part of it. Cut and file it as the takes before it were.
 - Swapping pieces between two takes of one prompt: [[Flow v3.5 - Tool - Retake - Fix in the edit]], step 4.
 
-## Not in use yet
-- The list of what a take holds, written when it is sent ([[Flow v3.5 - Task - About to send paid videos]], step 7, with `record_sent.py --holds`; its shape: `docs/take-holds.md` in the app's folder): the app reads it as the first fact when it files the take's pieces. Write it on a real take only once the app's placing engine is proven on such lists; until then, a dry run only.
+## What a take holds
+- The list of what a take holds, written when it is sent ([[Flow v3.5 - Task - About to send paid videos]], step 7, with `record_sent.py --holds`; its shape: `docs/take-holds.md` in the app's folder): the app reads it as the first fact when it files the take's pieces, and flags where what is heard disagrees with it. It is new: run `record_sent.py` with `--dry-run` first, and when a take's filing disagrees with its list, tell the user both sides rather than follow either.
 
 Commands, file names and the edit rules in full: [[Flow v3.5 - 9 Edit]].
