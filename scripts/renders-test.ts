@@ -14,6 +14,9 @@ import { byNewest, clockLen, fileWords, playTag, renderLists, tookWords, type Re
 import { mockNewestMaster, mockQueueRender, mockRenderFiles, mockRenderStates } from '../src/fixtures/renders';
 import { earlierWords, masterAge, masterLogRel, masterNo, masterRel, mastersOf, newestMaster } from '../src/components/edit/masters';
 import { hasFull, picturePieces, pictureMade, type FullInfo } from '../src/components/edit/fullsize';
+import { failureLine, RENDER_LINE, renderLine, renderNote, takeTell, type RenderEnd } from '../src/server/edit/render-note';
+import { accountLinesFromPrompt } from '../src/server/claude/accounts';
+import { prefixContext } from '../src/server/context';
 
 let n = 0;
 const check = (what: string, ok: boolean, detail?: unknown) => { n++; assert.ok(ok, `${what}${detail !== undefined ? `: ${JSON.stringify(detail)}` : ''}`); };
@@ -44,7 +47,7 @@ async function main() {
     check('mix and everything but dialogue', w('cut/renders/v12-proxy-stems.mix.wav', { tag: 'stems', options: { stems: true } }).extra === 'the full mix'
       && w('cut/renders/v12-proxy-stems.no-dialogue.wav', { tag: 'stems', options: { stems: true } }).extra === 'everything but dialogue');
     check('a landscape 480p', fileWords({ path: 'cut/renders/v1-proxy.mp4', version: 'v1', kind: 'proxy' }, 1920, 1080).size === '854 × 480');
-    // the smaller file (ASKS 56): "smaller file" and both sizes once measured; alone, with a loudness and a leave-out
+    // the smaller file: "smaller file" and both sizes once measured; alone, with a loudness and a leave-out
     const smallRec = { from: 'cut/renders/v12-master-lufs14-tp1.mp4', made: false, fromBytes: 101_000_000, bytes: 60_000_000, frames: 2722, ssim: 0.992, sound: { codec: 'aac', seconds: 113.4, copied: true }, encode: 'libx264 veryslow CRF 21' };
     const sm = w('cut/renders/v12-master-lufs14-tp1-small.mp4', { kind: 'master', tag: 'lufs14-tp1-small', options: { loudness: { lufs: -14, truePeak: -1 }, small: true }, small: smallRec });
     check('a smaller file with a loudness: both sizes', sm.title === 'Full size of cut v12' && sm.extra === '−14 LUFS · smaller file (60 MB, from 101 MB)' && sm.size === '1080 × 1920' && !sm.sound, sm);
@@ -124,7 +127,7 @@ async function main() {
     const o = playTag({ title: 'Master of cut v230', version: 'v230', sound: false }, 'v231');
     check('an older version', o.text === 'Render of v230 · the cut is now v231' && o.older, o);
     check('a sound file', playTag({ title: 'Sound of cut v2', version: 'v2', sound: true }, 'v2').text === 'Render · sound of v2');
-    // an older version whose cut is the same as the cut now, or differs, said by content (ASKS 49)
+    // an older version whose cut is the same as the cut now, or differs, said by content
     const same = playTag({ title: 'Master of cut v235', version: 'v235', sound: false }, 'v239', { same: true });
     check('an older version of the same content: not older', same.text === 'Render · master of v235 · nothing changed since' && !same.older, same);
     const gap = playTag({ title: 'Master of cut v235', version: 'v235', sound: false }, 'v236', { same: false, words: '1 subtitle line moved since' });
@@ -156,7 +159,7 @@ async function main() {
     const mix = got.find((f) => f.path.endsWith('mix.wav'))!;
     check('a file of a render with options: its words, place, options and time', mix.what === 'the full mix' && mix.index === 2 && mix.tag === 'stems' && mix.options?.stems === true && mix.took === 33 && mix.seconds === 10 && mix.at === '2026-11-13T07:00:00.000Z', mix);
     check('read again only when the folder changes (the same list)', (await renderFiles(film)) === got);
-    // a smaller file (ASKS 56): its record comes with it, and the list's row says both sizes
+    // a smaller file: its record comes with it, and the list's row says both sizes
     const small = { from: 'cut/renders/v2-master.mp4', made: false, fromBytes: 101_000_000, bytes: 60_000_000, frames: 300, ssim: 0.992, sound: { codec: 'aac', seconds: 12.5, copied: true }, encode: 'libx264 veryslow CRF 21' };
     await fs.writeFile(path.join(r, 'v2-master-small.mp4'), 'x'.repeat(10));
     await fs.writeFile(path.join(r, 'v2-master-small.json'), JSON.stringify({ version: 'v2', kind: 'master', tag: 'small', options: { small: true }, state: 'done', finishedAt: '2026-11-13T09:00:00.000Z', seconds: 80, small,
@@ -275,6 +278,35 @@ async function main() {
     const f = mockRenderFiles('the-lighthouse').find((x) => x.path === 'cut/renders/v1-master-lufs14-tp1-small.mp4');
     const w = f ? fileWords(f, 1080, 1920) : undefined;
     check('the sample: listed with its sizes in words', f?.bytes === st?.small?.bytes && /^−14 LUFS · smaller file \(\d+ MB, from \d+ MB\)$/.test(w?.extra ?? ''), w);
+  }
+
+  // ---- 7. the note Alma gets when a render she asked for is over (render-note.ts)
+  {
+    const master: RenderEnd = { film: 'the-lighthouse', version: 'v12', kind: 'master', state: 'done', path: 'cut/renders/v12-master.mp4', log: 'cut/renders/v12.log', seconds: 241.6,
+      outputs: [{ path: 'cut/renders/v12-master.mp4' }, { path: 'cut/renders/v12-master.no-subtitles.mp4' }] };
+    check('note · the line of a master done', renderLine(master) === 'Render done · v12 master · cut/renders/v12-master.mp4', renderLine(master));
+    const note = renderNote(master);
+    check('note · names the film, the version, the kind, both files, the log and how long', note.startsWith(renderLine(master) + '\n') && note.includes('The master of v12 of the-lighthouse you asked for is done in 242 s: cut/renders/v12-master.mp4 and cut/renders/v12-master.no-subtitles.mp4.') && note.includes('Its log: cut/renders/v12.log.'), note);
+    check('note · says nothing is left to wait for', /nothing is left to wait for/.test(note), note);
+    const failed: RenderEnd = { film: 'the-lighthouse', version: 'v13', kind: 'proxy', state: 'failed', error: 'ffmpeg failed:\n[aac] Too many bits\nmore', log: 'cut/renders/v13.log' };
+    check('note · the line of a 480p failed is its first failure line', renderLine(failed) === 'Render failed · v13 480p · ffmpeg failed:', renderLine(failed));
+    check('note · the failure note', renderNote(failed).includes('The 480p of v13 of the-lighthouse you asked for failed: ffmpeg failed:.'), renderNote(failed));
+    const there = { ...master, already: true, seconds: undefined };
+    check('note · already made: says no new render ran', renderNote(there).includes('it was already made, so nothing new was rendered'), renderNote(there));
+    check('note · failed before: says a marker does not retry, and how to', renderNote({ ...failed, already: true }).includes('a marker does not try it again') && renderNote({ ...failed, already: true }).includes('"retry": true'));
+    check('note · a render with options carries its tag', renderLine({ ...master, tag: 'lufs14-tp1', path: 'cut/renders/v12-master-lufs14-tp1.mp4', outputs: [{ path: 'cut/renders/v12-master-lufs14-tp1.mp4' }, { path: 'cut/renders/v12-master-lufs14-tp1.json' }] }) === 'Render done · v12 master (lufs14-tp1) · cut/renders/v12-master-lufs14-tp1.mp4');
+    check('note · cancelled', renderLine({ ...master, state: 'cancelled' }) === 'Render cancelled · v12 master');
+    check('note · a long failure line is cut', failureLine('x'.repeat(500)).length === 200 && failureLine(undefined) === 'no reason given');
+    for (const e of [master, failed, { ...master, state: 'cancelled' as const }]) check(`note · RENDER_LINE reads "${renderLine(e)}"`, RENDER_LINE.test(renderLine(e)));
+    check('note · RENDER_LINE does not read other lines', !RENDER_LINE.test('S1 · take 2 · 7 shots found, 8 planned') && !RENDER_LINE.test('Rendering the master'));
+    // the history shows the line from the stored prompt (accounts.ts), a message of the harness's alone
+    const stored = prefixContext('', undefined, renderNote(master));
+    check('note · the history reads the line back from the stored prompt', JSON.stringify(accountLinesFromPrompt(stored)) === JSON.stringify([renderLine(master)]), accountLinesFromPrompt(stored));
+    // once only
+    const job: { tellAlma?: boolean } = { tellAlma: true };
+    check('once · the first time for a render Alma asked for', takeTell(job));
+    check('once · never again for the same render', !takeTell(job) && !takeTell(job));
+    check('once · never for a render she did not ask for (the page\'s)', !takeTell({}));
   }
 
   console.log(`ok · ${n} checks of the Renders tab`);

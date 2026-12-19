@@ -2,12 +2,14 @@
 // B the people) with their small in-chain gates, the closing gate "Your picks", then the stages in order.
 // Every node's state is read off the FilmState; "running" also comes from the thread's live task cards.
 import { releaseFinished, type FeedCard, type FilmState, type TaskCard } from '@/server/types';
+import { textsCanStart } from '@/components/release/start';
 import {
   atStoryStage, clothingParts, elementParts, faceParts, gateItems, goScenes, liveAims, locationParts, locationSettled,
   partsStatus, releaseWaiting, releasingWords, roundNo, sheetParts, storyWait, storyWaiting, voiceParts, waitingKeys, waitingWords, type FlowKey, type GateItem, type Part,
   type ReleaseWait, type StoryWait, type TaskAim,
 } from './derive';
 import { fmtDate } from './format';
+import { oneApproval } from '@/lib/flow-version';
 import { asksLeft, asksSettled } from './remove';
 import { fullBusyWords } from '@/components/takes/fullJob';
 import { editWork, type EditWork } from './editWork';
@@ -278,6 +280,9 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
   // full-size jobs of takes still being made: said in words while they run, nothing once landed
   const fullBusy = fullBusyWords(scenes);
   const go = goScenes(s, tasks);
+  // from v3.5 the go for the first takes is the user's approval of the previz (D12): prompts ready is Alma's to send,
+  // not a second approval that waits for the user
+  const oneGo = oneApproval(s.flow?.version);
   const sceneAims = liveAims(tasks, 'scenes');
   const sceneParts: Part[] = scenes.map((sc) => {
     const v = sc.promptVersions[sc.promptVersions.length - 1];
@@ -292,19 +297,21 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
       state: gen.length || aims.length ? 'running' : took ? 'done' : go.includes(sc.id) ? 'ready' : 'waiting' };
   });
   const scenesNode = node('scenes', '6–8', 'Scenes', {
-    state: !scenes.length ? 'waiting' : pending.length || sceneAims.length ? 'running' : go.length ? 'pick' : withTake === scenes.length ? 'done' : 'waiting',
+    state: !scenes.length ? 'waiting' : pending.length || sceneAims.length ? 'running' : go.length ? (oneGo ? 'running' : 'pick') : withTake === scenes.length ? 'done' : 'waiting',
     status: !scenes.length ? 'no scenes yet'
       : delivered ? `${plural(scenes.length, 'scene')} · ${plural(landed.length, 'take')}${pickups ? ` · ${plural(pickups, 'pick-up')}` : ''}`
-      : go.length && !pending.length ? `go ready · ${plural(go.length, 'prompt')}`
+      : go.length && !pending.length ? (oneGo ? `${plural(go.length, 'prompt')} ready · the first takes go on the previz approval` : `go ready · ${plural(go.length, 'prompt')}`)
       : landed.length || pending.length || stoppedTakes.length ? [pending.length ? `${pending.join(' ')} running` : '', fullBusy, stoppedTakes.join(', '), `${withTake} of ${scenes.length} scenes taken`].filter(Boolean).join(' · ')
-      : prompted ? `${passed} of ${scenes.length} prompts${go.length ? ' · waiting for go' : ''}`
+      : prompted ? `${passed} of ${scenes.length} prompts${go.length && !oneGo ? ' · waiting for go' : ''}`
       : range(scenes.map((sc) => sc.id)),
     short: !scenes.length ? 'none yet' : delivered ? plural(scenes.length, 'scene')
-      : go.length && !pending.length ? 'go ready'
+      : go.length && !pending.length ? (oneGo ? 'prompts ready' : 'go ready')
       : landed.length || pending.length || stoppedTakes.length ? `${withTake} of ${scenes.length}`
       : prompted ? `${passed} of ${scenes.length}` : plural(scenes.length, 'scene'),
     aims: sceneAims, parts: sceneParts, href: 'scenes', kicker: 'Stages 6 to 8 · prompts, takes, redos',
-    body: 'Prompts, takes and redos per scene. The go for the video, before the first takes, is the one hard spend gate: you review every scene, its prompt and the assets fed in, read the quote and say go.',
+    body: oneGo
+      ? 'Prompts, takes and redos per scene. The go for the first takes is your approval of the previz on the Edit page, with their quote on it; the prompts are shown here and on the Go page as information.'
+      : 'Prompts, takes and redos per scene. The go for the video, before the first takes, is the one hard spend gate: you review every scene, its prompt and the assets fed in, read the quote and say go.',
   });
 
   const post = s.post;
@@ -370,11 +377,13 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
   const copies = s.film.copies ?? [];
   // a release file started before its final: the texts are under way, the final still to name
   const early = !delivered && !posting && !!post?.release && !post.release.final;
+  // no release file yet and the film has its first take (start.ts): the texts can start on the Release page
+  const startable = !finished && !delivered && !posting && !post?.release && !post?.kit && textsCanStart(s);
   const release = node('release', '12', 'Release', {
     // started once the release file exists (Film Flow v3.4), or the social kit of the films before it
     state: finished ? 'done' : posting || post?.kit || post?.release ? 'running' : 'waiting',
-    status: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : early ? `${post!.release!.platforms ? 'Texts in progress' : 'Texts started'} · no final yet` : releaseWords(s.film)),
-    short: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : post?.kit ? 'kit' : !delivered && post?.release?.final ? 'final named' : early ? 'texts, no final' : !delivered && post?.release ? 'in work' : copies.length ? 'not yet' : ''),
+    status: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : early ? `${post!.release!.platforms ? 'Texts in progress' : 'Texts started'} · no final yet` : startable ? 'The texts can start · no final yet' : releaseWords(s.film)),
+    short: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : post?.kit ? 'kit' : !delivered && post?.release?.final ? 'final named' : early ? 'texts, no final' : !delivered && post?.release ? 'in work' : startable ? 'texts can start' : copies.length ? 'not yet' : ''),
     aims: liveAims(tasks, 'release'), kicker: 'Stage 12 · last', href: 'release',
     parts: [...(post?.kit ? [{ id: '', name: 'Social kit', state: 'done' as const, line: post.kit, aims: [] }] : []),
       ...out.map((d) => ({ id: '', name: `Delivered ${fmtDate(d.date)}`, state: 'done' as const, line: `final cuts/${d.folder.split('/').pop()}`, aims: [] })),

@@ -4,6 +4,7 @@
 // window, and closes on a click elsewhere, Escape, a scroll or a pick. Arrow keys move, Enter picks.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { useSceneNames } from '@/components/data/sceneNames';
 
 export interface MenuItem { label: string; hint?: string; onPick?: () => void; danger?: boolean; sepBefore?: boolean; disabled?: boolean;
   /** A choice that is on now (a check mark before it); entries of a list where any has it keep the mark's room. */
@@ -13,6 +14,7 @@ export interface MenuItem { label: string; hint?: string; onPick?: () => void; d
 
 export function ContextMenu({ x, y, title, items, onClose }: { x: number; y: number; title?: string; items: MenuItem[]; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
+  const sn = useSceneNames();
   const [pos, setPos] = useState({ left: x, top: y });
   const [on, setOn] = useState(false);
   const [open, setOpen] = useState<MenuItem>();
@@ -74,9 +76,9 @@ export function ContextMenu({ x, y, title, items, onClose }: { x: number; y: num
       style={pos}>
       {open ? (
         <button type="button" onClick={() => setOpen(undefined)} className="flex w-full cursor-pointer items-center gap-1.5 rounded-[7px] border-0 bg-transparent px-2.5 pb-1 pt-1.5 text-left text-[11.5px] text-sub outline-none hover:text-ink focus-visible:text-ink">
-          <span aria-hidden="true">‹</span>{open.label.replace(/…$/, '')}
+          <span aria-hidden="true">‹</span>{sn.text(open.label.replace(/…$/, ''))}
         </button>
-      ) : title && <div className="truncate px-2.5 pb-1 pt-1.5 text-[11.5px] text-sub">{title}</div>}
+      ) : title && <div className="truncate px-2.5 pb-1 pt-1.5 text-[11.5px] text-sub">{sn.text(title)}</div>}
       {list.map((it) => (
         <div key={it.label}>
           {it.sepBefore && <div className="mx-1.5 my-1 h-px bg-edge" />}
@@ -87,9 +89,9 @@ export function ContextMenu({ x, y, title, items, onClose }: { x: number; y: num
               {list.some((x) => x.checked !== undefined) && (
                 <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={cn('flex-none self-center transition-opacity duration-150', it.checked ? 'opacity-100' : 'opacity-0')}><path d="M3 8.5l3.2 3L13 4.5" /></svg>
               )}
-              <span>{it.label}</span>
+              <span>{sn.text(it.label)}</span>
             </span>
-            {(it.hint || it.sub) && <span className="flex-none text-[11px] text-mute">{it.hint}{it.sub ? `${it.hint ? ' ' : ''}›` : ''}</span>}
+            {(it.hint || it.sub) && <span className="flex-none text-[11px] text-mute">{sn.text(it.hint)}{it.sub ? `${it.hint ? ' ' : ''}›` : ''}</span>}
           </button>
         </div>
       ))}

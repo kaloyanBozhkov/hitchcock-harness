@@ -247,6 +247,12 @@ export interface FilmState {
    *  previz/, with how far its files go. The board's Edit step reads them (lib/editWork.ts) to say what is being made
    *  while a pick-up has not landed. Read by src/server/films/read/pickups.ts. */
   pickups?: PickupWork[];
+  /** The scenes' shown names, folder id → name, from `<film>/harness/scene-names.json` (read/sceneNames.ts):
+   *  { "S7": "S2.1" }. Only scenes whose name differs; every display point shows them through lib/scene-id.ts. */
+  sceneNames?: Record<string, string>;
+  /** The live Film Flow's version (src/server/flow.ts liveFlow), for what the pages say and wait for that differs by
+   *  version (lib/flow-version.ts oneApproval). Absent: the app as it was before v3.5. */
+  flow?: { version: string };
   warnings?: string[];          // what the readers could not parse ("spend.md: 7 rows name no amount")
   updatedAt: string;            // ISO
   /** In the browser only, never from the server: the gate picks "Done picking" sent that the state does not show
@@ -545,6 +551,8 @@ export interface HarnessContext {
   pinned: string;               // the pinned chip's text, e.g. "Maren · stage 3 · 4 of 4 voices picked"
   selected: Chip[];             // removable chips
   playhead?: string;            // SMPTE, when on a page with a player
+  /** The film's shown scene names (FilmState.sceneNames): Alma is told each as "S2.1 (folder S7)". */
+  sceneNames?: Record<string, string>;
 }
 /** `text` is the newest version's. `by`: who wrote a version, the user on the Story page or Alma. `settled`: the version the
  *  user said the script is to be written from; `via` how that is known: story/settled.json (the page's button), the locked

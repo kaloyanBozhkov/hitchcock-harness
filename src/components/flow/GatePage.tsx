@@ -34,6 +34,7 @@ import { beingMade, settledItemsOf, waitItemsOf, type WaitItem } from './waitLis
 import { useKept } from './useKept';
 import { refData } from '@/components/lib/refPick';
 import type { InlineRef } from '@/lib/refs';
+import { useSceneNames } from '@/components/data/sceneNames';
 
 /** A pick, a go or a lock the gate asks for, as a card for Alma's message box (Option-click). */
 const GATE_PLACE: Record<GateItem['kind'], string> = { face: 'faces', master: 'loc', voices: 'voices', clothing: 'clothing', sheet: 'sheet', prop: 'loc', go: 'scenes' };
@@ -44,6 +45,7 @@ function stateDot(st: GateItem['state']): DotState {
 }
 
 export function PickCard({ p, onChip, onPrefill, from = 'the gate page', voices }: { p: GateItem; onChip: (id: string, label: string) => void; onPrefill: (t: string, id: string, label: string) => void; from?: string; voices?: string[] }) {
+  const sn = useSceneNames();
   const [sel, setSel] = useState<string | undefined>(p.prediction);
   const ui = useUIActions();
   const state = useFilm().state;
@@ -72,11 +74,11 @@ export function PickCard({ p, onChip, onPrefill, from = 'the gate page', voices 
         <span className="flex min-w-0 items-center gap-2">
           <Dot state={stateDot(p.state)} />
           {p.id && <span className="font-mono text-[12px] text-sub">{p.id}</span>}
-          <span className="truncate text-[14px] font-medium">{p.title}</span>
+          <span className="truncate text-[14px] font-medium">{sn.text(p.title)}</span>
           <Badge dashed={wait} dim={!ready}>{badge}</Badge>
         </span>
         <span className="flex items-baseline justify-between gap-3 pl-3.5 text-[12.5px] leading-normal text-sub">
-          <span>{p.meta}</span>
+          <span>{sn.text(p.meta)}</span>
           <span className="whitespace-nowrap text-[12px] tabular-nums">
             {p.state === 'running' && p.progress && p.progress.pending > 0 ? `${p.progress.landed} of ${p.progress.asked} landed` : p.state === 'queued' ? 'queued' : ''}
           </span>
@@ -175,22 +177,23 @@ export function PickCard({ p, onChip, onPrefill, from = 'the gate page', voices 
 /** The one hard spend gate: every remaining scene has a checked prompt and no take yet (SPEC principle 7).
  *  Its button opens the review (/films/[film]/go), where the go is sent from. */
 export function GoCard({ p, base, onChip }: { p: GateItem; base: string; onChip: (id: string, label: string) => void }) {
+  const sn = useSceneNames();
   const ui = useUIActions();
   return (
     <article {...refData(gateRefOf(p))} className="flex min-w-0 flex-col gap-3 rounded-[10px] border border-edge-strong bg-panel px-4 py-3.5">
       <button type="button" onClick={() => onChip(p.key, p.chip)} aria-label={`Add ${p.chip} to what Alma sees`} className="flex min-w-0 cursor-pointer flex-col gap-1 border-0 bg-transparent p-0 text-left text-ink">
         <span className="flex min-w-0 items-center gap-2">
           <Dot state="done" />
-          <span className="truncate text-[14px] font-medium">{p.title}</span>
+          <span className="truncate text-[14px] font-medium">{sn.text(p.title)}</span>
           <Badge>Ready</Badge>
-          <span className="ml-auto whitespace-nowrap font-mono text-[11.5px] text-sub">{p.scenes?.join(' ')}</span>
+          <span className="ml-auto whitespace-nowrap font-mono text-[11.5px] text-sub">{p.scenes?.map(sn.name).join(' ')}</span>
         </span>
-        <span className="pl-3.5 text-[12.5px] leading-normal text-sub">{p.meta}</span>
+        <span className="pl-3.5 text-[12.5px] leading-normal text-sub">{sn.text(p.meta)}</span>
       </button>
       <div className="flex flex-wrap items-center gap-2 pl-3.5">
         {/* the go itself is sent from the review: every scene, its prompt and the exact assets fed in, then the quote */}
         <Link href={`${base}/go`} onClick={() => onChip(p.key, p.chip)} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-ink px-3 text-[13px] font-medium text-bg no-underline hover:bg-ink-3">Review and go</Link>
-        <button type="button" onClick={() => ui.about({ id: p.key, label: `Go · ${p.scenes?.join(' ')}` }, `a change before the go for the video (${p.scenes?.join(', ')})`, 'What should change before the go…')} className="inline-flex h-8 cursor-pointer items-center rounded-lg px-2.5 text-[13px] font-medium text-sub hover:text-ink">Change something first</button>
+        <button type="button" onClick={() => ui.about({ id: p.key, label: `Go · ${p.scenes?.map(sn.name).join(' ')}` }, `a change before the go for the video (${p.scenes?.join(', ')})`, 'What should change before the go…')} className="inline-flex h-8 cursor-pointer items-center rounded-lg px-2.5 text-[13px] font-medium text-sub hover:text-ink">Change something first</button>
       </div>
     </article>
   );
@@ -200,6 +203,7 @@ export function GoCard({ p, base, onChip }: { p: GateItem; base: string; onChip:
  *  the draft is, what goes on in it, from the files, and the way to the Story page, where "Lock vN" (or
  *  "Settle") is. The lock is never given from here: it is the go for the first round of asset work. */
 export function StoryWaitCard({ w, base, onChip }: { w: StoryWait; base: string; onChip: (id: string, label: string) => void }) {
+  const sn = useSceneNames();
   const ui = useUIActions();
   const what = `${w.kind} ${w.version}`;
   return (
@@ -207,10 +211,10 @@ export function StoryWaitCard({ w, base, onChip }: { w: StoryWait; base: string;
       <button type="button" onClick={() => onChip(w.key, what)} aria-label={`Add ${what} to what Alma sees`} className="flex min-w-0 cursor-pointer flex-col gap-1 border-0 bg-transparent p-0 text-left text-ink">
         <span className="flex min-w-0 items-center gap-2">
           <Dot state="done" />
-          <span className="truncate text-[14px] font-medium">{w.title}</span>
+          <span className="truncate text-[14px] font-medium">{sn.text(w.title)}</span>
           <Badge>{w.kind === 'script' ? 'Your lock' : 'Your read'}</Badge>
         </span>
-        <span className="pl-3.5 text-[12.5px] leading-normal text-sub">{w.line}</span>
+        <span className="pl-3.5 text-[12.5px] leading-normal text-sub">{sn.text(w.line)}</span>
       </button>
       {/* what goes on in the story, from the files */}
       <div data-story-summary className="ml-3.5 flex max-w-[640px] flex-col gap-1 border-l border-line pl-3 text-[12.5px] leading-normal text-ink-3">
@@ -231,15 +235,16 @@ export function StoryWaitCard({ w, base, onChip }: { w: StoryWait; base: string;
 /** The film waiting for the user to post it (derive.ts releaseWait): what is posted and one button, to the
  *  Release page, where each platform is posted (or tick publishing done in What's next). */
 export function ReleaseWaitCard({ w, base, onChip }: { w: ReleaseWait; base: string; onChip: (id: string, label: string) => void }) {
+  const sn = useSceneNames();
   return (
     <article data-release-wait {...refData({ kind: 'card', label: 'Post the film', card: w.key, place: 'release', title: w.title })} className="flex min-w-0 flex-col gap-3 rounded-[10px] border border-edge bg-well px-4 py-3.5">
       <button type="button" onClick={() => onChip(w.key, 'the release')} aria-label="Add the release to what Alma sees" className="flex min-w-0 cursor-pointer flex-col gap-1 border-0 bg-transparent p-0 text-left text-ink">
         <span className="flex min-w-0 items-center gap-2">
           <Dot state="done" />
-          <span className="truncate text-[14px] font-medium">{w.title}</span>
+          <span className="truncate text-[14px] font-medium">{sn.text(w.title)}</span>
           <Badge>Your post</Badge>
         </span>
-        <span className="pl-3.5 text-[12.5px] leading-normal text-sub">{w.line}</span>
+        <span className="pl-3.5 text-[12.5px] leading-normal text-sub">{sn.text(w.line)}</span>
       </button>
       <div className="flex flex-wrap items-center gap-2 pl-3.5">
         <Link href={`${base}/release`} data-release-open

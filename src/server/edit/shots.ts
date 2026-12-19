@@ -109,7 +109,7 @@ export const readWith = (fresh: boolean, kept: Pick<Kept, 'v'> | undefined): 'ne
 
 const ROOTS = ['generations', 'blocks', 'tests'];
 // A pick-up's own letter after the scene number is lowercase ("FIX-S6b" is a pick-up of S6): it is not part of the scene.
-const SCENE = /(?:^|[^A-Za-z0-9])(S\d+[A-Z]?)[a-z]?(?![A-Za-z0-9])/;
+const SCENE = /(?:^|[^A-Za-z0-9])(S\d+(?:\.\d+)?[A-Z]?)[a-z]?(?![A-Za-z0-9]|\.\d)/;
 /** The scene a take folder belongs to, from its path under the film: the folder's own name first, then the path. */
 export const sceneOfFolder = (rel: string[]): string | undefined => SCENE.exec(rel[rel.length - 1] ?? '')?.[1] ?? SCENE.exec(rel.join('/'))?.[1];
 

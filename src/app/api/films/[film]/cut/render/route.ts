@@ -24,6 +24,9 @@ import { hasPlanned, PLANNED_RENDER_WHY } from '@/components/edit/planned';
 
 type Ctx = { params: Promise<{ film: string }> };
 
+/** Every browser sends Sec-Fetch-Site with a fetch; curl and scripts do not. The page's own renders are not told to Alma. */
+const fromAlma = (req: Request): boolean => !req.headers.get('sec-fetch-site');
+
 export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   await connection();
   let body: Record<string, unknown>;
@@ -54,7 +57,8 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     if (!kind) throw new CutError("kind must be 'proxy' or 'master'");
     const { options, problems } = parseRenderOptions(body.options);
     if (problems.length) throw new CutError(`the render options do not check out: ${problems.join('; ')}`, 400, problems);
-    const render = await queueRender(film.slug, body.version, kind, { force: body.retry === true, again: body.again === true, options });
+    // a request with no browser fetch metadata is Alma's curl (recipes/edit.md): she is told when the render is over
+    const render = await queueRender(film.slug, body.version, kind, { force: body.retry === true, again: body.again === true, options, ...(fromAlma(req) ? { by: 'alma' as const } : {}) });
     return Response.json(render, { status: 202, headers: NO_STORE });
   } catch (e) {
     return errorResponse(e);

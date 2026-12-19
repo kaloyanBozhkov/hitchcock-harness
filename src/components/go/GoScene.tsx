@@ -20,6 +20,7 @@ import { Reveal } from '@/components/shell/Reveal';
 import { useFilm } from '@/components/data/film';
 import { refData } from '@/components/lib/refPick';
 import { capWords } from '@/components/lib/refBlock';
+import { sceneLabel } from '@/lib/scene-id';
 
 const CLAMP = 12;
 
@@ -185,7 +186,7 @@ export function MediaList({ scene, s }: { scene: GoScene; s: FilmState }) {
       <span className="text-[12px] leading-normal text-mute">
         {[set.model, set.mode, set.duration !== undefined ? `${set.duration} s` : '', set.aspect, set.resolution ? `${set.resolution}${set.draft ? ' draft' : ''}` : '', set.audio ? 'audio' : '']
           .filter(Boolean).join(' · ')}
-        {media.previzTake ? ` · previz ${media.previzTake.split('/').pop()?.replace(/\.json$/, '').replace(/^S\d+-/, '')}` : ''}
+        {media.previzTake ? ` · previz ${media.previzTake.split('/').pop()?.replace(/\.json$/, '').replace(/^S\d+(?:\.\d+)?-/, '')}` : ''}
         {media.storyboard ? ` · boards ${media.storyboard.split('/').pop()}` : ''}
       </span>
     </div>
@@ -238,12 +239,12 @@ export function GoSceneCard({ scene, s, review, selected, onSelect, base }: {
   const chip = { id: `scene:${scene.id}`, label: `${scene.id} · ${scene.title}${p ? ` · prompt ${p.version}` : ''}`, ref: p ? repoPath(s.film.folder, s.film.repo, p.path) : undefined };
   const state = scene.ready ? 'Ready' : 'Not ready';
   return (
-    <article id={`go-${scene.id}`} aria-label={`${scene.id} ${scene.title}`}
+    <article id={`go-${scene.id}`} aria-label={`${sceneLabel(s.sceneNames, scene.id)} ${scene.title}`}
       className={cn('flex min-w-0 scroll-mt-4 flex-col rounded-[12px] border bg-well', selected ? 'border-sub' : 'border-edge', !scene.ready && 'border-dashed')}>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-3.5">
         <button type="button" onClick={() => { onSelect(); ui.addChip(chip); }} aria-pressed={selected} {...refData({ kind: 'scene', label: scene.id, scene: scene.id, title: scene.title, ...(scene.duration !== undefined ? { length: scene.duration } : {}) })} className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 border-0 bg-transparent p-0 text-left text-ink">
           <span className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="font-mono text-[12.5px] text-sub">{scene.id}</span>
+            <span className="font-mono text-[12.5px] text-sub">{sceneLabel(s.sceneNames, scene.id)}</span>
             <span className="truncate text-[15px] font-semibold tracking-[-0.01em]">{scene.title}</span>
             <Badge dashed={!scene.ready} dim={!scene.ready}>{state}</Badge>
             {scene.takes > 0 && <Badge dim>{scene.takes} {scene.takes === 1 ? 'take' : 'takes'} already</Badge>}
@@ -282,8 +283,8 @@ export function GoSceneCard({ scene, s, review, selected, onSelect, base }: {
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
         <span className="min-w-0 truncate font-mono text-[11px] text-mute">{p ? repoPath(s.film.folder, s.film.repo, p.path) : repoPath(s.film.folder, s.film.repo, scene.folder)}</span>
         <span className="flex flex-none gap-2">
-          <Link href={`${base}/scenes/${scene.id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-sub no-underline hover:text-ink"><IconFile size={13} />Open {scene.id}</Link>
-          <Btn onClick={() => { onSelect(); ui.about(chip, `${scene.id} ${scene.title}${p ? ` (prompt ${p.version})` : ''}`, `Ask Alma about ${scene.id}…`); }}>Ask Alma about {scene.id}</Btn>
+          <Link href={`${base}/scenes/${scene.id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-sub no-underline hover:text-ink"><IconFile size={13} />Open {sceneLabel(s.sceneNames, scene.id)}</Link>
+          <Btn onClick={() => { onSelect(); ui.about(chip, `${scene.id} ${scene.title}${p ? ` (prompt ${p.version})` : ''}`, `Ask Alma about ${sceneLabel(s.sceneNames, scene.id)}…`); }}>Ask Alma about {sceneLabel(s.sceneNames, scene.id)}</Btn>
         </span>
       </div>
     </article>

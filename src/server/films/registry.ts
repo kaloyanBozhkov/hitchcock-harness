@@ -317,6 +317,10 @@ export async function buildRegistry(cfg: HarnessConfig = harnessConfig()): Promi
     if (!f.more.record.brief || !f.repo) continue;
     const md = (await readText(path.join(f.folder, f.more.record.brief))) ?? '';
     for (const m of md.matchAll(/assets\/films\/([\w-]+)\/?/g)) {
+      // only when the same line says so before the path ("carried in here; that folder is kept at …"): a brief that names
+      // another film's folder for a thing it reuses or reads does not hide that film
+      const before = md.slice(md.lastIndexOf('\n', m.index) + 1, m.index);
+      if (!/\b(carried|kept at|superseded?|replaces)\b/i.test(before)) continue;
       const other = films.find((o) => o.slug === m[1] && o !== f);
       if (other && other.status !== 'delivered') other.more.supersededBy = other.supersededBy = f.slug;
     }

@@ -32,6 +32,15 @@ export interface ReleaseFinal {
    *  smaller file of the final, the file that goes out once it is made (outfile.ts); the final itself when the final
    *  is a smaller file already; absent on finals named before it existed (then the final goes out, as before). */
   companions: { clean?: Companion; phone?: Companion; srt?: Companion; post?: Companion };
+  /** Which file goes out: `"final"` the final itself, its smaller file neither made nor sent;
+   *  `"smaller"` its smaller file (`companions.post`). Absent: as before (the smaller file when there is a `post`).
+   *  The harness sets `"final"` on naming when the final is small enough already (outfile.ts SMALL_ENOUGH); the
+   *  user sets either with one tap on the Release page. */
+  posts?: 'final' | 'smaller';
+  /** Who set `posts`: `"size"` the harness on naming, `"user"` the user's tap. */
+  postsBy?: 'size' | 'user';
+  /** Why, in plain words ("The final is 38 MB, small enough to post as it is (60 MB or less)"). */
+  postsWhy?: string;
   /** The finals named before this one, oldest first. */
   before?: { path: string; version: string; namedAt: string }[];
 }
@@ -224,6 +233,8 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
         const c = f.companions[k];
         if (c !== undefined && !(obj(c) && str(c.path) && c.path)) p.push(`The final's ${k} needs a path.`);
       }
+      if (f.posts !== undefined && f.posts !== 'final' && f.posts !== 'smaller') p.push('The final\'s "posts" is "final" or "smaller".');
+      if (f.postsBy !== undefined && f.postsBy !== 'size' && f.postsBy !== 'user') p.push('The final\'s "postsBy" is "size" or "user".');
     }
   }
   const plats = Array.isArray(raw.platforms) ? raw.platforms : (p.push('"platforms" must be a list (it may be empty).'), []);

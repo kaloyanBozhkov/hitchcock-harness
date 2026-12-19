@@ -1,7 +1,7 @@
 // Stage 12 (Release): the delivery in the film's final-cuts folder, the thumbnails in social/, the social kit
 // (social/kit.md: the copy per platform, the tags, what only the user can confirm, the posting order) and the
 // upload checklist per platform (the kit's own instructions plus "Before every upload" from the rules note
-// Flow v3.4 - 12 Release in studio/flow). The final-cuts folder and the notes are read in a child process with a
+// 12 Release of the live flow, in studio/flow). The final-cuts folder and the notes are read in a child process with a
 // time limit (a read can hang on a macOS permission prompt); nothing is written. Served by GET /api/films/[film]/release.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -11,11 +11,11 @@ import { abs, list, listSlow, natCmp, readText, redact, Warnings, type FilmCtx }
 import { fileFact, reviewSections, sentences } from './record';
 import { childEnv } from '../../childEnv';
 import { runInPlace } from '../optional';
-import { flowNote } from '@/lib/flow-version';
+import { flowNoteOf } from '@/lib/flow-version';
+import { liveFlow, noteInFlow } from '../../flow';
 
-/** The rules folder the checklist cites (read-only; the rules live there): HARNESS_FLOW_DIR, else <studio>/flow. */
-export const FLOW_DIR = process.env.HARNESS_FLOW_DIR || path.join(/*turbopackIgnore: true*/ harnessConfig().filmRepo, 'flow');
-export const RELEASE_NOTE = flowNote('12 Release');
+/** The release stage note, by its number and name; its file is the live flow's ("Flow v<n> - 12 Release"). */
+export const RELEASE_STAGE = '12 Release';
 
 export type DeliveredKind = 'captioned' | 'captioned-480p' | 'clean' | 'srt' | 'kit' | 'thumbnail' | 'page' | 'video' | 'folder' | 'other';
 export interface DeliveredFile { name: string; bytes?: number; date?: string; kind: DeliveredKind; edition?: string; current?: boolean }
@@ -277,14 +277,17 @@ export function beforeEveryUploadIn(md: string): string[] {
   }
   return items;
 }
-/** "Before every upload" (step 16) of the stage note, read under a time limit. */
-async function beforeEveryUpload(): Promise<{ items: string[]; available: boolean }> {
-  const md = await run(path.join(FLOW_DIR, `${RELEASE_NOTE}.md`), '/bin/cat', [path.join(FLOW_DIR, `${RELEASE_NOTE}.md`)]);
-  if (md === undefined) return { items: [], available: false };
-  return { items: beforeEveryUploadIn(md), available: true };
+/** "Before every upload" (step 16) of the rules note, read under a time limit. */
+async function beforeEveryUpload(): Promise<{ items: string[]; available: boolean; from: string }> {
+  const live = await liveFlow();
+  const from = flowNoteOf(live.version, RELEASE_STAGE);
+  const note = noteInFlow(live.dir, RELEASE_STAGE);
+  const md = await run(note, '/bin/cat', [note]);
+  if (md === undefined) return { items: [], available: false, from };
+  return { items: beforeEveryUploadIn(md), available: true, from };
 }
 
-/** The film's posts, from the note the release stage keeps (Flow v3.4 - 12 Release, "Published links"): a section
+/** The film's posts, from the note the release stage keeps (12 Release, "Published links"): a section
  *  per film, a row per platform. Read-only, under a time limit; a film with no section has none.
  *  HARNESS_PUBLISHED_LINKS, else <studio>/published-links.md. */
 const PUBLISHED_NOTE = process.env.HARNESS_PUBLISHED_LINKS || path.join(/*turbopackIgnore: true*/ harnessConfig().filmRepo, 'published-links.md');
@@ -372,7 +375,7 @@ export async function readRelease(s: FilmStateX): Promise<ReleaseInfo> {
   const kitMd = await readText(abs(ctx, 'social/kit.md'));
   const kit: Kit | undefined = kitMd ? { path: 'social/kit.md', ...parseKit(redact(kitMd)) } : undefined;
   const [delivery, thumbs, general, published] = await Promise.all([readDelivery(s, warn), readThumbs(ctx), beforeEveryUpload(), readPublished(s.film.title, warn)]);
-  if (!general.available) warn.add(`${RELEASE_NOTE}.md`, 'the rules note did not answer within 4 s');
+  if (!general.available) warn.add(`${general.from}.md`, 'the rules note did not answer within 4 s');
 
   // times named in the kit's thumbnail note ("lamp lit (2:08.3, …)")
   if (kitMd) for (const r of thumbs.rounds) for (const t of r.thumbs) {
@@ -402,7 +405,7 @@ export async function readRelease(s: FilmStateX): Promise<ReleaseInfo> {
     delivery,
     thumbs: { ...thumbs, pick: thumbPick ? { pick: thumbPick.pick, date: thumbPick.date } : undefined },
     kit,
-    checklist: { general: general.items, from: RELEASE_NOTE, available: general.available },
+    checklist: { general: general.items, from: general.from, available: general.available },
     play,
     picks,
     warnings: warn.list,

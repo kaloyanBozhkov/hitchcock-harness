@@ -15,6 +15,7 @@
 //     nothing is renumbered, and a piece the engine would file elsewhere is marked amber with the sentence why.
 import { parseShotId, plainTag, sceneTag } from './shotCols';
 import { shotsOf, type TakeShots } from './shots';
+import { genOf, type GenPlan } from '@/components/shots/places';
 
 export interface PlaceMark { t: number; place: string }
 export interface PlacePieceView {
@@ -61,6 +62,13 @@ const fits = (t: TakeShots, p: TakePlace): boolean => {
 };
 
 interface Part { from: number; to: number; tag: string; k: number; unsure?: boolean; joinL?: boolean; joinR?: boolean; mark?: number; place?: string }
+
+/** A pick-up's hand record the page knows of from the shot lists (GET …/shotlist `gens`): its stands record, or a shots
+ *  file with as many shots as the take has pieces. The Edit page and the take tool (scripts/take-tool.ts) pass it to
+ *  placedView, so both keep the same takes' hand numbering. */
+export function handRecordOf(gens: GenPlan[] | undefined): (t: TakeShots) => boolean {
+  return (t) => { const g = gens?.find((x) => x.name === genOf(t.src)); return !!g && genOf(t.src) !== t.scene && (!!g.stands || (g.plan?.length ?? 0) === (t.cuts?.length ?? -2) + 1); };
+}
 
 /** The takes as the Takes view draws them by their records (see the head). `hand(t)`: the take has a hand record the page
  *  knows of (a pick-up's stands record or shots file, from the shot lists), beside what the record says. */

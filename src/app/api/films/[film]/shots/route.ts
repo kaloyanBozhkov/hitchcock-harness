@@ -7,9 +7,7 @@ import { landSample, mockShots } from '@/fixtures/shots';
 import { day1Shots } from '@/fixtures/day1';
 import { errorResponse, NO_STORE, routeFilm } from '@/server/edit/http';
 import { filmShots } from '@/server/edit/shots';
-import { withMadeBy } from '@/server/films/read/takeMade';
-import { kickPlacing, placeViews } from '@/server/edit/placeRun';
-import { viewOf } from '@/server/edit/placeRecord';
+import { kickPlacing, takesAsSent } from '@/server/edit/placeRun';
 
 type Ctx = { params: Promise<{ film: string }> };
 
@@ -21,13 +19,12 @@ export async function GET(_req: Request, ctx: Ctx): Promise<Response> {
     const film = await routeFilm((await ctx.params).film);
     // each take with the model and size it was made with: the Edit page names them, no request of its own
     const r = await filmShots(film);
-    const takes = await withMadeBy(film, r.takes);
-    // the placing engine's records, unless the engine is off for the film: each take's `place`; off, nothing is
-    // added and the answer is as before. A take that landed while nothing filed it is filed in the background.
-    const views = await placeViews(film, takes).catch(() => undefined);
-    if (!views) return Response.json({ ...r, takes }, { headers: NO_STORE });
-    void kickPlacing(film).catch(() => undefined);
-    return Response.json({ ...r, takes: takes.map((t) => { const v = views.get(t.src); return v ? { ...t, place: viewOf(v) } : t; }) }, { headers: NO_STORE });
+    // the placing engine's records, when the engine is on for the film (the default): each take's `place`; off, nothing
+    // is added (placeRun.ts takesAsSent, which the take tool reads too). A take that landed
+    // while nothing filed it is filed in the background.
+    const { takes, on } = await takesAsSent(film, r.takes);
+    if (on) void kickPlacing(film).catch(() => undefined);
+    return Response.json({ ...r, takes }, { headers: NO_STORE });
   } catch (e) {
     return errorResponse(e);
   }

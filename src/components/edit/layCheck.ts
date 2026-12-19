@@ -17,12 +17,14 @@ import type { Timeline, TimelineClip } from '@/server/types';
 import { smpte } from '@/components/lib/format';
 import { endF, lenF, startF, totalF } from './model';
 import { ownSounds } from './editMemory';
-import { clipPlaceId, mainTracks, pickupOf, shotsOf, takesOf, type BySrc } from './shots';
+import { clipPlaceId, clipTake, covered, mainTracks, ownShotOf, pickupOf, placeIdOf, sceneOf, shotScene, shotsOf, takesOf, type BySrc, type PlaceId } from './shots';
 
 export interface LayFinding { kind: 'twice' | 'same-place' | 'two-takes' | 'added' | 'length' | 'outside' | 'sound-step' | 'sound-left'; key: string; words: string; clip?: string; frames?: number }
 
 const fileOf = (c: TimelineClip) => c.madeFrom ?? c.src ?? '';
-const sceneOfClip = (c: TimelineClip, by?: BySrc): string | undefined => c.takeRef?.scene ?? c.scene ?? by?.get(c.src ?? '')?.scene ?? /^(S\d+[A-Za-z]?)\b/.exec(c.label ?? '')?.[1];
+// the scene a clip shows, as the Edit page reads it (shots.ts sceneOf: a piece the placing engine files under another
+// scene, or a pick-up's shot over two scenes, is of the scene it stands in, whatever its label says); else its label's
+const sceneOfClip = (c: TimelineClip, by?: BySrc): string | undefined => (by ? sceneOf(c, by) : undefined) ?? c.scene ?? c.takeRef?.scene ?? /^(S\d+(?:\.\d+)?[A-Za-z]?)\b/.exec(c.label ?? '')?.[1];
 const nameOf = (c: TimelineClip) => c.label || (c.src ?? '').split('/').pop() || c.id;
 const pics = (tl: Timeline) => (mainTracks(tl).v?.clips ?? []).filter((c) => !c.plan && c.src && !c.muted && c.out > c.in && !/\.(png|jpe?g|webp)$/i.test(c.src));
 const sig = (c: TimelineClip, fps: number) => `${fileOf(c)}|${Math.round(c.in * fps)}|${Math.round(c.out * fps)}`;
@@ -56,13 +58,17 @@ function samePlace(tl: Timeline, by: BySrc): LayFinding[] {
   const out: LayFinding[] = [];
   const peersOf = new Map<string, ReturnType<typeof takesOf>>();
   for (const c of ps) { const sc = sceneOfClip(c, by) ?? ''; if (!peersOf.has(sc)) peersOf.set(sc, takesOf(ps.filter((x) => sceneOfClip(x, by) === sc), by)); }
-  const placed = ps.map((c) => ({ c, p: clipPlaceId(c, by, peersOf.get(sceneOfClip(c, by) ?? '')), s: sceneOfClip(c, by) })).filter((x) => x.p?.sure && x.s);
+  const placed = ps.flatMap((c) => [{ c, p: clipPlaceId(c, by, peersOf.get(sceneOfClip(c, by) ?? '')), s: sceneOfClip(c, by) }, ...moreParts(c, by, peersOf)]).filter((x) => x.p?.sure && x.s);
+  const seen = new Set<string>();
   for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
     const a = placed[i], b = placed[j];
     if (a.s !== b.s || fileOf(a.c) === fileOf(b.c)) continue;
     const ta = a.p!.tag ?? String(a.p!.n), tb = b.p!.tag ?? String(b.p!.n);
     if (a.p!.n !== b.p!.n || (a.p!.tag && b.p!.tag && ta !== tb)) continue;
     const [x, y] = a.c.at <= b.c.at ? [a, b] : [b, a];
+    const k0 = `${x.s}|${ta}|${x.c.id}|${y.c.id}`;
+    if (seen.has(k0)) continue;
+    seen.add(k0);
     const remake = pickupOf(fileOf(y.c), by.get(fileOf(y.c)), y.s) ?? pickupOf(fileOf(x.c), by.get(fileOf(x.c)), x.s);
     out.push({
       kind: 'same-place', key: `place|${x.s}|${ta}|${[fileOf(x.c), fileOf(y.c)].sort().join('|')}`, clip: y.c.id,
@@ -70,6 +76,16 @@ function samePlace(tl: Timeline, by: BySrc): LayFinding[] {
     });
   }
   return out;
+}
+
+/** The other places a clip plays: a clip over several parts of a take the placing engine filed (a
+ *  continuous piece over several planned shots, or one left whole over pieces) plays every part it covers at least half
+ *  of (shots.ts covered, as inFilm rings them), each under its own scene and shot; its own (its middle's) is clipPlaceId's. */
+function moreParts(c: TimelineClip, by: BySrc, peersOf: Map<string, ReturnType<typeof takesOf>>): { c: TimelineClip; p: PlaceId | undefined; s: string | undefined }[] {
+  const t = clipTake(c, by);
+  if (!t || c.plan || !t.ids) return [];
+  const mid = ownShotOf(c, by);
+  return covered(c, shotsOf(t)).filter((x) => x !== mid && x.i !== mid?.i).map((x) => { const s = shotScene(t, x); return { c, p: placeIdOf(t, x, peersOf.get(s) ?? []), s }; });
 }
 
 /** A scene that plays two of its own takes (not pick-ups) whose shot counts differ, numbered each on its own. */

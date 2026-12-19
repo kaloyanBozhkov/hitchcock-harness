@@ -5,9 +5,10 @@ import { cutTakeIds as timelineTakeIds } from './cut';
 import { fmtClock, fmtCredits, fmtDate, sumCredits, takeLabel } from './format';
 import { takesReady } from '@/components/edit/takesReady';
 import { scriptCards } from '@/lib/script-cards';
-import { sectionSpan, storyVersionOf } from '@/lib/script-edit';
+import { currentScriptText, sectionSpan, storyVersionOf } from '@/lib/script-edit';
 import { asksLeft, asksRemoved, asksSettled, gateMark, isRemoved, isRemovedAnswer, releaseMark } from './remove';
 import { lockAskOf } from '@/components/feed/askMedia';
+import { oneApproval } from '@/lib/flow-version';
 
 export type PickState = 'ready' | 'running' | 'queued' | 'waiting' | 'picked';
 
@@ -83,7 +84,7 @@ export function aimOf(t: TaskCard): TaskAim {
   const qc = /\b(qc|critic|check)\b/.test(j);
   const hay = qc ? `${j.replace(/\b(qc|critic|check)\b/g, ' ')} ${target.toLowerCase()}` : j;
   // "FIX-S2S3-gull" names two scenes in one word
-  const ids = [...new Set((body.match(/\b(?:C\d+[a-z]?(?:-C\d+)?|L\d+|P\d+|(?:S\d+)+)\b/g) ?? []).flatMap((m) => (/^(?:S\d+){2,}$/.test(m) ? m.match(/S\d+/g)! : [m])))];
+  const ids = [...new Set((body.match(/\b(?:C\d+[a-z]?(?:-C\d+)?|L\d+|P\d+|(?:S\d+(?:\.\d+)?)+)\b/g) ?? []).flatMap((m) => (/^(?:S\d+(?:\.\d+)?){2,}$/.test(m) ? m.match(/S\d+(?:\.\d+)?/g)! : [m])))];
   let node = JOBS.find(([re]) => re.test(hay))?.[1];
   // a check that names only what it checks ("QC · C01", "QC · film") goes by the ID's kind
   if (!node && qc) node = /^S/.test(ids[0] ?? '') ? 'scenes' : /^[LP]/.test(ids[0] ?? '') ? 'loc' : /^C/.test(ids[0] ?? '') ? 'sheet' : /\b(film|cut)\b/.test(hay) ? 'edit' : undefined;
@@ -319,7 +320,8 @@ export function gateItems(s: FilmState, tasks: TaskCard[]): GateItem[] {
   // a prop never waits here by itself: its folder holds working files (inputs, crops, show copies, comparisons) beside
   // its versions, and Alma asks about each prop on her own card, so a prop entry only doubled or contradicted it (the
   // user, "these should be removed from my list of options ... they really never appear")
-  const go = goScenes(s, tasks);
+  // from v3.5 the user's approval of the previz is also the go for the first takes (D12): nothing waits here for a second
+  const go = oneApproval(s.flow?.version) ? [] : goScenes(s, tasks);
   if (go.length) {
     const taken = s.scenes.filter((sc) => sc.takes.some((t) => t.kind === 'take')).map((sc) => sc.id);
     items.push({
@@ -702,7 +704,8 @@ export function sceneLocations(markdown?: string, scenes?: SceneRef[]): Record<s
   const out: Record<string, string> = {};
   for (const sc of scenes ?? []) if (sc.location) out[sc.id] = sc.location;
   if (!markdown) return out;
-  for (const m of markdown.matchAll(/^###\s+(S\d+)\s+·\s+[^·\n]+·\s+(.+)$/gm)) if (!(m[1] in out)) out[m[1]] = m[2].trim();
+  // the current draft's headings only: a scene kept under "## Earlier drafts" is not in the film
+  for (const m of currentScriptText(markdown).matchAll(/^###\s+(S\d+(?:\.\d+)?)\s+·\s+[^·\n]+·\s+(.+)$/gm)) if (!(m[1] in out)) out[m[1]] = m[2].trim();
   return out;
 }
 
@@ -754,8 +757,10 @@ export function scriptScenes(s: FilmState): ScriptScene[] {
   const locs = sceneLocations(s.script?.markdown, s.scenes);
   const byId = new Map<string, ScriptScene>();
   for (const sc of s.scenes) byId.set(sc.id, { id: sc.id, title: sc.title, location: locs[sc.id], seconds: sc.seconds, rows: [] });
-  const md = s.script?.markdown ?? '';
-  const heads = [...md.matchAll(/^###\s+(S\d+)\s+·\s+([^·\n]+?)(?:\s+·.*)?$/gm)];
+  // the current draft only (its "## Script" section): a scene, direction or line under "## Earlier drafts" is not in it,
+  // even a scene no later draft has (v1's S6, merged into S5 in v2, showed as a live scene)
+  const md = currentScriptText(s.script?.markdown ?? '');
+  const heads = [...md.matchAll(/^###\s+(S\d+(?:\.\d+)?)\s+·\s+([^·\n]+?)(?:\s+·.*)?$/gm)];
   if (heads.length) {
     const seen = new Set<string>();
     heads.forEach((h, i) => {
@@ -861,7 +866,7 @@ export function characterBrief(md: string | undefined, id: string): string[] {
 export function briefScenes(md: string | undefined, id: string): string | undefined {
   if (!md) return undefined;
   const head = characterBullet(md, id)?.head;
-  return head ? /\b(S\d+(?:\s+(?:to|and)\s+S\d+)?)\b/.exec(head)?.[1] : undefined;
+  return head ? /\b(S\d+(?:\.\d+)?(?:\s+(?:to|and)\s+S\d+(?:\.\d+)?)?)\b/.exec(head)?.[1] : undefined;
 }
 
 export function scenesWhere(s: FilmState, c: CharacterRef): string {

@@ -19,6 +19,7 @@ import { claudeConfig, projectSlug } from './config';
 import { isUsageLimitText } from './limit';
 import { COUNT_LINE } from '@/components/edit/shotCount';
 import { SETTLED_LINE } from '@/components/feed/settled';
+import { RENDER_LINE } from '../edit/render-note';
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
@@ -439,6 +440,8 @@ export function accountLinesFromPrompt(prompt: string): string[] {
   for (const line of all) if (COUNT_LINE.test(line.trim()) && !out.includes(line.trim())) out.push(line.trim());
   // a card the user's own edit probably settled (films/settledNotes.ts): its line, the same way
   for (const line of all) if (SETTLED_LINE.test(line.trim()) && !out.includes(line.trim())) out.push(line.trim());
+  // a render Alma asked for is over (edit/render-note.ts, sent as a message of its own): its line, the same way
+  for (const line of all) if (RENDER_LINE.test(line.trim()) && !out.includes(line.trim())) out.push(line.trim());
   return out;
 }
 

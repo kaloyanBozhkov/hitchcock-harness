@@ -60,7 +60,7 @@ export function scriptCards(markdown: string): ScriptCard[] {
   const span = sectionSpan(lines, /^##\s+Script\s*$/);
   if (!span) return [];
   const out: ScriptCard[] = [];
-  const firstScene = lines.slice(span.head + 1, span.end).map((l) => /^###\s+(S\d+)\b/.exec(l.trim())?.[1]).find(Boolean);
+  const firstScene = lines.slice(span.head + 1, span.end).map((l) => /^###\s+(S\d+(?:\.\d+)?)\b/.exec(l.trim())?.[1]).find(Boolean);
   let scene: string | undefined;
   let last: string | undefined; // the last scene heading seen, for a card after the timing section
   let index = 0;
@@ -69,7 +69,7 @@ export function scriptCards(markdown: string): ScriptCard[] {
   let col = 4; // the "≈ s" column of the table read last
   for (let i = span.head + 1; i < span.end; i++) {
     const t = lines[i].trim();
-    const h = /^###\s+(S\d+)\b/.exec(t);
+    const h = /^###\s+(S\d+(?:\.\d+)?)\b/.exec(t);
     if (h || /^###\s/.test(t)) {
       pending = [];
       scene = h?.[1];
@@ -110,7 +110,7 @@ export function scriptCards(markdown: string): ScriptCard[] {
     const words = wordsOf(body, !!it);
     if (!words.length) continue;
     // its place: what it says ("after S1", "before S2"), else where it stands in the file
-    const said = /\b(before|after)\s+(S\d+)\b/i.exec(`${where} ${paren}`);
+    const said = /\b(before|after)\s+(S\d+(?:\.\d+)?)\b/i.exec(`${where} ${paren}`);
     let place: ScriptCard['place'];
     if (said) place = said[1].toLowerCase() === 'before' ? { before: said[2] } : { after: said[2] };
     else if (scene) place = { after: scene, afterRow: index - 1 };   // made "in" if a row of the scene follows
@@ -144,7 +144,7 @@ function placeWords(c: ScriptCard, markdown: string): string {
   let scene: string | undefined, index = 0, nl = 0, na = 0;
   for (let i = span.head + 1; i < span.end; i++) {
     const t = lines[i].trim();
-    const h = /^###\s+(S\d+)\b/.exec(t);
+    const h = /^###\s+(S\d+(?:\.\d+)?)\b/.exec(t);
     if (h || /^###\s/.test(t)) { scene = h?.[1]; index = 0; nl = 0; na = 0; continue; }
     if (scene !== c.place.in) continue;
     const isA = ACTION_RE.test(t), isL = !isA && ROW_LINE_RE.test(t);

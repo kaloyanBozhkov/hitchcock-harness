@@ -42,7 +42,7 @@ export interface StandShot { places: string[]; t0?: number; t1?: number; inside?
  *  one take differs (`takes`, by its folder name, "take2"). `scene` is the scene it is a pick-up of. */
 export interface StandsRecord { schema: 1; scene?: string; shots: StandShot[]; takes?: Record<string, StandShot[]>; by?: string; at?: string }
 
-const SCENE_ID = /^S\d+[A-Z]?$/i;
+const SCENE_ID = /^S\d+(?:\.\d+)?[A-Z]?$/i;
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const str = (v: unknown): string | undefined => (typeof v === 'number' ? String(v) : typeof v === 'string' && v.trim() ? v.trim() : undefined);
 

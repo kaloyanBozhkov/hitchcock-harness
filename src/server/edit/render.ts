@@ -27,10 +27,10 @@ import type { FilmTarget } from '../actions/film';
 import { Writer } from '../actions/writes';
 import type { CutRenders, RenderKind, RenderLoudness, RenderOptions, RenderOutput, RenderSmall, RenderState, Timeline, TimelineClip, TimelineTrack } from '../types';
 import { countFrames, FFMPEG, FFPROBE, probe } from './probe';
-import { applyLeaveOut, dialogueTracks, ffmpegText, fileWord, kindProblems, loudnessFilter, mbWords, measureEbur128, measureLoudnorm, optionsTag, SMALL_CRF, SMALL_PRESET, smallVerdict, withoutSmall } from './render-options';
+import { applyLeaveOut, dialogueTracks, ffmpegText, fileWord, keptLoudnessTry, kindProblems, loudnessFilter, mbWords, measureEbur128, measureLoudnorm, optionsTag, SMALL_CRF, SMALL_PRESET, smallVerdict, withoutSmall } from './render-options';
 import { clipLength, CutError, cutFilm, frameOf, isVersion, logWrite, readVersion, recordRender, RENDERS_DIR, resolveSrc, smpte, timelineHash, timelineLength, validateTimeline } from './timeline';
 import { lineCue, parseSrt, type Cue } from '@/components/edit/subs';
-import { baseFor, dissolveJoins, madeWords, picturePieces, pictureMade, SETTLE_MS, videoLayout, type FullBase, type FullInfo, type Join, type Piece, type Placed } from '@/components/edit/fullsize';
+import { baseFor, dissolveJoins, layBaseTrack, madeWords, picturePieces, pictureMade, SETTLE_MS, videoLayout, type FullBase, type FullInfo, type Join, type Piece, type Placed } from '@/components/edit/fullsize';
 import { shotTimeline, withMadeFrom } from '@/components/edit/shots';
 import { fadeFilters } from '@/components/edit/fades';
 import type { PictureMade } from '../types';
@@ -38,6 +38,7 @@ import { readFullSize, settlingMs } from './fullsize';
 import { isMasterSet, MASTER_SOUND, masterAge, masterCleanRel, masterLogRel, masterNo, masterRel, newestMaster, ownFiles, type MasterAge } from '@/components/edit/masters';
 import { storedShots } from './shots';
 import { adopt, checkCancelled, jobScope, RenderCancelled, stopJob, type JobProcs } from './render-job';
+import { renderLine, renderNote, takeTell, type RenderEnd } from './render-note';
 
 const CAPTION_SCRIPT = path.join(process.cwd(), 'scripts', 'caption-cards.py');
 
@@ -202,9 +203,10 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
   /** One clip's picture: its source frames, retimed, at the film's fps, exactly as many frames as it lasts.
    *  `pre` and `post` (dissolves) add frames before and after it: the source's own frames beyond its in and out
    *  points when the file has them, else its first or last frame held. Its fades stay at its own start and end. */
-  const pictureOf = async (c: TimelineClip, label: string, alpha: boolean, pre = 0, post = 0): Promise<number> => {
+  const pictureOf = async (c: TimelineClip, label: string, alpha: boolean, pre = 0, post = 0, laid?: number): Promise<number> => {
     const speed = c.speed && c.speed > 0 ? c.speed : 1;
-    const n = Math.max(1, frameOf(c.at + clipLength(c), fps) - frameOf(c.at, fps));
+    // `laid`: its length as laid on its track (a clip of the lowest track cut short where the next one starts)
+    const n = laid ?? Math.max(1, frameOf(c.at + clipLength(c), fps) - frameOf(c.at, fps));
     // trimmed on the decoded stream, not seeked: input seeking can land a frame off, which shows on fast shots
     const i = addInput(['-i', kind === 'master' ? pictureFile(film, c, plan) : await sourceFor(film, c, kind)]);
     const fromSrc = Math.min(pre, Math.floor((c.in * fps) / speed + 1e-6));   // frames before `in` the file has
@@ -224,11 +226,11 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
    *  dissolves is one piece, made exactly as before dissolves existed. */
   const piecesOf = async (e: Placed, label: string, alpha: boolean, jin?: Join, jout?: Join): Promise<{ head?: string; solo?: string; tail?: string }> => {
     if (!jin && !jout) {
-      await pictureOf(e.c, label, alpha);
+      await pictureOf(e.c, label, alpha, 0, 0, e.n);
       return { solo: label };
     }
     const pre = jin?.h1 ?? 0, post = jout?.h2 ?? 0;
-    await pictureOf(e.c, `${label}x`, alpha, pre, post);
+    await pictureOf(e.c, `${label}x`, alpha, pre, post, e.n);
     const a = pre + (jin?.h2 ?? 0), b = pre + e.n - (jout?.h1 ?? 0);
     const parts: [string, number, number][] = [];
     if (jin) parts.push([`${label}h`, 0, a]);
@@ -256,14 +258,17 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
     filters.push(`color=c=black:s=${w}x${h}:r=${fps}:d=${f3(n / fps + 1)},trim=end_frame=${n},setsar=1,format=yuv420p${bt709}[${l}]`);
     segs.push(`[${l}]`);
   };
-  const placed: Placed[] = [];
-  for (const [k, c] of (base?.clips ?? []).filter((c) => !c.muted).entries()) {
-    const start = frameOf(c.at, fps);
-    if (start < cursor) continue;               // validated away; a stray overlap is skipped, not stacked
-    placed.push({ c, k, start, n: Math.max(1, frameOf(c.at + clipLength(c), fps) - start) });
-    cursor = start + placed[placed.length - 1].n;
+  // laid as the page lays them (fullsize.ts layBaseTrack): a clip that starts inside the one before it cuts that
+  // one short, never skipped. Up to a frame of overlap is rounding (validateTimeline lets it through), said in the log; a
+  // real overlap is refused, naming the clips (validateTimeline refuses it too, so only a cut that skipped the check)
+  const { clips: placed, overlaps } = layBaseTrack((base?.clips ?? []).filter((c) => !c.muted), fps);
+  const real = overlaps.filter((o) => !o.rounding);
+  if (real.length) {
+    throw new Error(`the picture cannot be laid: on ${base!.id} ${real.map((o) => `${o.later.id} starts at ${smpte(o.later.at, fps)}, ${o.lost} frame${o.lost === 1 ? '' : 's'} before ${o.earlier.id} ends (${f3(o.earlier.at)} to ${f3(o.earlier.at + clipLength(o.earlier))} s)${o.gone ? `, so ${o.earlier.id} would not be seen at all` : ''}`).join('; ')}. Move one of them to another track or trim it: nothing rendered`);
   }
-  cursor = 0;
+  for (const o of overlaps) {
+    summary.push(`${base!.id}: ${o.earlier.id} ends ${f3(o.earlier.at + clipLength(o.earlier) - o.later.at)} s into ${o.later.id} (rounding): cut short by ${o.lost} frame${o.lost === 1 ? '' : 's'} to end where ${o.later.id} starts, at ${smpte(o.later.at, fps)}`);
+  }
   const baseJoins = liveJoins(placed, joinsOf(placed, fps, summary, base?.id ?? ''));
   let skipped = 0;
   for (const [i, e] of placed.entries()) {
@@ -533,7 +538,8 @@ export function atempo(speed: number): string[] {
 /** `checked`: a 480p refused by the check a new version gets (checkVersion), not by a render that ran. `procs`: the
  *  processes it spawned while it runs, and whether it was asked to stop (render-job.ts). `committing`: its files are
  *  being copied into cut/renders/ (too late to cancel: it ends done in a moment). */
-interface Job extends RenderState { film: string; checked?: boolean; procs?: JobProcs; committing?: boolean }
+/** `tellAlma`: Alma asked for it (her marker, or the route by curl); she is told once when it is over (render-note.ts). */
+interface Job extends RenderState { film: string; checked?: boolean; procs?: JobProcs; committing?: boolean; tellAlma?: boolean }
 /** `closing`: the server got SIGTERM (a swap or a stop of the built app): nothing more starts. */
 interface Queue { jobs: Map<string, Job>; waiting: string[]; running?: string; closing?: boolean }
 const g = globalThis as unknown as { __cutRenderQueue?: Queue; __cutRenderOnTerm?: boolean };
@@ -566,12 +572,44 @@ const keyOf = (film: string, version: string, kind: RenderKind, tag?: string): s
 
 /** `again`: a master of a version that already has one is made again, as a new file beside it, when (and only when)
  *  the one there is out of date (masterStaleness); otherwise the one there is the answer, as without it. */
-export interface QueueOptions { force?: boolean; options?: RenderOptions; again?: boolean }
+/** `by: 'alma'`: Alma asked (her marker in watch.ts, or the render route with curl): the app tells her when it is over. */
+export interface QueueOptions { force?: boolean; options?: RenderOptions; again?: boolean; by?: 'alma' }
 /** The files of a render with options start with this: cut/renders/<version>-<kind>-<tag> (.mp4, .json, .<stem>.wav). */
 export const variantBase = (version: string, kind: RenderKind, tag: string): string => `${RENDERS_DIR}/${version}-${kind}-${tag}`;
 
-/** Queues a render of a version unless it is already queued, running or rendered (its file exists). */
+/** Queues a render of a version unless it is already queued, running or rendered (its file exists). Asked by Alma
+ *  (`by: 'alma'`), she is told once when it is over: at its end when it is queued or running (a render already under
+ *  way that her ask joins included), at once when the ask was answered without a render (the file there, an earlier
+ *  failure, a refusal). */
 export async function queueRender(slug: string, version: string, kind: RenderKind, opts: QueueOptions = {}): Promise<RenderState> {
+  if (opts.by !== 'alma') return queueRenderNow(slug, version, kind, opts);
+  const tag = opts.options ? optionsTag(opts.options) || undefined : undefined;
+  let r: RenderState;
+  try {
+    r = await queueRenderNow(slug, version, kind, opts);
+  } catch (e) {
+    tellAlmaOf({ film: slug, version, kind, tag, state: 'failed', error: (e as Error).message, already: true });
+    throw e;
+  }
+  const job = Q.jobs.get(keyOf(slug, version, kind, tag));
+  if (job && (r === job || r.state === 'queued' || r.state === 'running') && (job.state === 'queued' || job.state === 'running')) {
+    job.tellAlma = true;
+    return r;
+  }
+  tellAlmaOf({ film: slug, version, kind, tag, state: r.state, path: r.path, outputs: r.outputs, error: r.error, log: r.log, already: true });
+  return r;
+}
+
+/** Sends the film's Alma the note of a render that is over (render-note.ts): a message of its own, queued like any. */
+function tellAlmaOf(e: RenderEnd): void {
+  void (async () => {
+    // the film's Alma wherever she runs: in this server, or in her keeper (docs/keeper.md)
+    const { alma } = await import('../claude/almas');
+    alma(e.film).tellNow(renderLine(e), renderNote(e));
+  })().catch((err: unknown) => console.warn(`render: could not tell ${e.film}'s Alma that a render is over: ${err instanceof Error ? err.message : String(err)}`));
+}
+
+async function queueRenderNow(slug: string, version: string, kind: RenderKind, opts: QueueOptions = {}): Promise<RenderState> {
   const film = await cutFilm(slug);
   // with options: its own job and files, beside the plain render (render-options.ts)
   const tag = opts.options ? optionsTag(opts.options) || undefined : undefined;
@@ -727,8 +765,8 @@ async function smallStale(film: FilmTarget, version: string, st: RenderState, ta
 }
 
 const strip = (j: Job): RenderState => {
-  const { film: _film, checked: _checked, procs: _procs, committing: _committing, ...rest } = j;
-  void _film; void _checked; void _procs; void _committing;
+  const { film: _film, checked: _checked, procs: _procs, committing: _committing, tellAlma: _tell, ...rest } = j;
+  void _film; void _checked; void _procs; void _committing; void _tell;
   return rest;
 };
 
@@ -759,6 +797,7 @@ export async function cancelRender(slug: string, version: string, kind: RenderKi
     job.state = 'cancelled';
     job.finishedAt = at;
     job.percent = undefined;
+    if (takeTell(job)) tellAlmaOf({ film: job.film, version: job.version, kind: job.kind, tag: job.tag, state: 'cancelled' });
     return { cancelled: true, state: strip(job), said: `Cancelled ${what} before it started.` };
   }
   if (job.committing) return { cancelled: false, state: strip(job), said: `Too late to cancel: ${what} is writing its file now and is done in a moment.` };
@@ -934,6 +973,8 @@ async function pump(): Promise<void> {
     job.procs = undefined;
     job.committing = undefined;
     Q.running = undefined;
+    // Alma asked for it: she is told now, once (render-note.ts)
+    if (takeTell(job)) tellAlmaOf({ film: job.film, version: job.version, kind: job.kind, tag: job.tag, state: job.state, path: job.path, outputs: job.outputs, error: job.error, log: job.log, seconds: job.seconds });
     void pump();
   }
 }
@@ -1131,24 +1172,33 @@ async function makeVariant(job: Job, o: RenderOptions, film: FilmTarget, t0: Tim
 /** The loudness pass on a mix measured `m` (render-options.ts loudnessFilter): one gain, or the gain and a true-peak
  *  limiter when one gain would pass the ceiling. Each try's sound is made into a file by `make` and measured as written
  *  (ebur128, true peak): aimed lower when it passed the ceiling, given more gain when the limiter took loudness away;
- *  six tries at most. The last try is the answer (the caller refuses one still over the ceiling). */
+ *  six tries at most. The answer is the try that fits the ceiling closest to the target (keptLoudnessTry, the
+ *  last try could be over the ceiling when an earlier one fitted), said in the log; when none fits, the last try (the
+ *  caller refuses it). */
 async function loudnessPasses(mixWav: string, m: Awaited<ReturnType<typeof measureLoudnorm>>, target: number, ceiling: number, scratch: string, logLines: string[],
   make: (wav: string, attempt: number) => Promise<string>): Promise<{ f: ReturnType<typeof loudnessFilter>; after: { i: number; tp: number }; file: string }> {
   let margin = 0, extra = 0;
-  let last: { f: ReturnType<typeof loudnessFilter>; after: { i: number; tp: number }; file: string } | undefined;
+  const tries: { f: ReturnType<typeof loudnessFilter>; after: { i: number; tp: number }; file: string }[] = [];
   for (let attempt = 0; attempt < 6; attempt++) {
     const f = loudnessFilter(m, target, ceiling, margin, extra);
     const wav = path.join(scratch, `loud${attempt}.wav`);
     await ffmpegText(['-y', '-v', 'error', '-i', mixWav, '-af', f.af, '-c:a', 'pcm_f32le', '-ar', '48000', wav]);
     const file = await make(wav, attempt);
     const after = await measureEbur128(file);
-    last = { f, after, file };
+    tries.push({ f, after, file });
     logLines.push(`  pass ${attempt + 1}: gain ${f.gain} dB${f.mode === 'limiter' ? `, limiter at ${(ceiling - margin).toFixed(2)} dBTP` : ''} → ${after.i} LUFS, true peak ${after.tp} dBTP`);
     if (after.tp > ceiling) margin += after.tp - ceiling + 0.1;          // the encoder or the resampling went over: aim lower
     else if (f.mode === 'limiter' && Math.abs(after.i - target) > 0.3) extra += target - after.i;   // the limiter took some loudness: more gain
     else break;
   }
-  return last!;
+  const k = keptLoudnessTry(tries.map((x) => x.after), target, ceiling);
+  if (k < 0) {
+    logLines.push(`  no pass fits the ${ceiling} dBTP ceiling`);
+    return tries[tries.length - 1];
+  }
+  const kept = tries[k];
+  logLines.push(`  kept pass ${k + 1} of ${tries.length}: ${kept.after.i} LUFS, true peak ${kept.after.tp} dBTP (gain ${kept.f.gain} dB${kept.f.mode === 'limiter' ? ', limiter' : ''})${k === tries.length - 1 ? '' : `: the one under the ceiling closest to ${target} LUFS`}`);
+  return kept;
 }
 
 /** What `makeMasterSet` made in the scratch folder: the master, its copy without subtitles when the cut has any, and

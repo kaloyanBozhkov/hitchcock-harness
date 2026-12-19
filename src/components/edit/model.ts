@@ -617,7 +617,8 @@ const withPartnerOnly = (tl: Timeline, r: ClipRef): ClipRef[] => {
 };
 
 let seq = 0;
-const newId = (base: string) => `${base.split('.')[0]}.${Date.now().toString(36)}${(seq++).toString(36)}`;
+// a split's own suffix is dropped before the new one (a scene id's part, "S2.1-p3", stays:)
+const newId = (base: string) => `${base.replace(/\.[0-9a-z]+$/, '')}.${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /** Shift every clip that starts at or after `from` by `d` frames. */
 function shiftFrom(t: TimelineTrack, from: number, d: number, fps: number, except?: string) {
@@ -1663,7 +1664,10 @@ export function pictureAt(tl: Timeline, f: number): { track: TimelineTrack; clip
   const num = (t: TimelineTrack) => Number(/\d+/.exec(t.id)?.[0] ?? 0);
   for (const t of tl.tracks.filter((x) => x.kind === 'video').sort((a, b) => num(b) - num(a))) {
     if (t.muted || (solo && !t.solo)) continue;
-    const c = t.clips.find((x) => !x.muted && startF(x, fps) <= f && endF(x, fps) > f);
+    // two clips of one track on the frame (one ends half a frame past the next one's start): the later one, as the render
+    // lays them (fullsize.ts layBaseTrack; on an upper track the later clip is drawn over the earlier one)
+    let c: TimelineClip | undefined;
+    for (const x of t.clips) if (!x.muted && startF(x, fps) <= f && endF(x, fps) > f) c = x;
     if (c) return { track: t, clip: c };
   }
   return undefined;

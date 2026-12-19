@@ -177,6 +177,14 @@ export class RemoteAlma {
   tellNext(line: string, note: string): void {
     void this.client.call('tellNext', this.film, { line, note }).catch((e: unknown) => console.warn(`keeper: could not tell ${this.film}'s Alma a note: ${e instanceof Error ? e.message : String(e)}`));
   }
+  /** As AlmaSession.tellNow, in the keeper's session. A keeper started before this op existed refuses it: the note then
+   *  rides on her next message instead (tellNext), so it is never lost. */
+  tellNow(line: string, note: string): void {
+    void this.client.call('tellNow', this.film, { line, note }).catch((e: unknown) => {
+      if (e instanceof Error && /unknown op/.test(e.message)) return this.tellNext(line, note);
+      console.warn(`keeper: could not tell ${this.film}'s Alma a note: ${e instanceof Error ? e.message : String(e)}`);
+    });
+  }
   hide(ids: string[], resultId?: string): void {
     void this.client.call('hide', this.film, { ids, resultId }).catch(() => undefined);
   }

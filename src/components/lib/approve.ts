@@ -1,9 +1,10 @@
 // A yes to a thing the app itself asks about in "Waiting for you" (today: a character's sheet),
 // set aside in one tap and sent with "Done picking" like every other choice. The user, on "C04 the cup servant (no
 // lines) sheet · Ready": "Why does clicking "Approve this sheet" take me to the text box? Shouldn't it be the same as
-// everything else?" The harness writes nothing for it: Alma records the approval, as she does when the user types
-// "I approve the C04 sheet." Pure, no React; the browser (choices.ts, ChoicesTray) and the server (POST …/done,
-// sendChoices) both use it.
+// everything else?" The harness keeps the yes in its own harness/answers.json under the approval's choice id, with the
+// sheet file approved (server/actions/answer.ts sendChoices), and the state counts it (server/films/state.ts): the
+// sheet stays approved whatever Alma writes (a sheet approved three times by button kept coming back).
+// Pure, no React; the browser (choices.ts, ChoicesTray) and the server (POST …/done, sendChoices) both use it.
 
 export interface Approval {
   kind: 'sheet';
@@ -21,6 +22,10 @@ export const approvalChoiceId = (a: Pick<Approval, 'id'>): string => `approve:sh
 
 /** The item of "Waiting for you" it answers: the gate's sheet entry (derive.ts gateItems, "pick:<id>:sheet"). */
 export const approvalWaitKey = (a: Pick<Approval, 'id'>): string => `gate:pick:${a.id}:sheet`;
+
+/** Whether the harness's record (harness/answers.json of the film) holds the button's yes to this very sheet file:
+ *  a new version of the sheet is a new question. */
+export const approvedByButton = (stored: Record<string, { option?: string } | undefined>, a: Approval): boolean => stored[approvalChoiceId(a)]?.option === a.path;
 
 /** The line Alma gets for it, inside the Done-picking message. */
 export const approvalLine = (a: Approval): string => `Sheet approved: ${a.id} (${a.path})`;
@@ -50,6 +55,6 @@ export function approvalBlock(approvals: Approval[]): string[] {
     '',
     'Sheets approved in "Waiting for you":',
     ...approvals.map((a) => `- ${approvalLine(a)}`),
-    `The harness wrote nothing in the film folder for ${approvals.length === 1 ? 'it' : 'these'}. Yours: record each approval of that sheet file, exactly as when the user writes "I approve the ${approvals[0].id} sheet.", and the work it starts.`,
+    `The harness has recorded ${approvals.length === 1 ? 'this approval' : 'these approvals'} itself (harness/answers.json): the ${approvals.length === 1 ? 'sheet shows' : 'sheets show'} approved from now on, whatever you write. Yours: the taste.md row of each, as for any yes of the user's, and the work it starts.`,
   ];
 }

@@ -295,9 +295,12 @@ const stemOf = (src = '') => (src.split('/').pop() ?? '').replace(/\.[^.]+$/, ''
 /** The take a clip plays: its `takeRef` (the scene and the take); else read from its file's name ("S3-take2-480p.mp4"). */
 function takeOf(c: TimelineClip | undefined): { key: string[]; words: string } | undefined {
   if (!c) return undefined;
-  if (c.takeRef?.scene && c.takeRef.take) return { key: runs(`${c.takeRef.scene} ${c.takeRef.take}`), words: takeWords(c.takeRef.scene, c.takeRef.take) };
   const m = /^([A-Za-z]*\d+)[-_ ]*(take)[-_ ]*(\d+)/i.exec(stemOf(c.src));
-  return m ? { key: runs(`${m[1]} take ${m[3]}`), words: takeWords(m[1], `take ${m[3]}`) } : undefined;
+  const file = m ? { key: runs(`${m[1]} take ${m[3]}`), words: takeWords(m[1], `take ${m[3]}`) } : undefined;
+  // (a piece of another scene's take laid by an older version can carry the scene it stands in as its takeRef, "S3 take 4"
+  // for S2's take 4 file: its file's own scene wins over another scene's)
+  if (c.takeRef?.scene && c.takeRef.take && !(file && m![1].toUpperCase() !== c.takeRef.scene.toUpperCase())) return { key: runs(`${c.takeRef.scene} ${c.takeRef.take}`), words: takeWords(c.takeRef.scene, c.takeRef.take) };
+  return file;
 }
 const startsWith = (a: string[], b: string[]) => b.length > 0 && b.every((x, i) => a[i] === x);
 

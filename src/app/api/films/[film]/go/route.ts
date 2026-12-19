@@ -6,6 +6,7 @@ import { connection } from 'next/server';
 import { getFilmState } from '@/server/films/state';
 import { readGo } from '@/server/films/read/prompts';
 import { Warnings } from '@/server/films/util';
+import { SCENE_PLAIN } from '@/lib/scene-id';
 
 export async function GET(req: Request, { params }: RouteContext<'/api/films/[film]/go'>) {
   await connection();
@@ -13,7 +14,7 @@ export async function GET(req: Request, { params }: RouteContext<'/api/films/[fi
   const state = await getFilmState(film);
   if (!state) return Response.json({ error: `No film "${film}" in the registry (or the studio folder is missing)` }, { status: 404 });
   const scene = new URL(req.url).searchParams.get('scene') ?? undefined;
-  if (scene && !/^S\d+$/.test(scene)) return Response.json({ error: 'scene must be "S<n>"' }, { status: 400 });
+  if (scene && !SCENE_PLAIN.test(scene)) return Response.json({ error: 'scene must be "S<n>" or "S<n>.<n>"' }, { status: 400 });
   const version = new URL(req.url).searchParams.get('version') ?? undefined;
   if (version && (!scene || !/^v\d+[\w-]*$/.test(version))) return Response.json({ error: 'version needs a scene and must be "v<n>"' }, { status: 400 });
   const warn = new Warnings();

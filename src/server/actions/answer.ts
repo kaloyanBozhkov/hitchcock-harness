@@ -15,7 +15,7 @@ import { appendTasteRow, pickedWhere, type TasteRow } from './taste';
 import { Writer, type WriteRecord } from './writes';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { approvalBlock, type Approval } from '../../components/lib/approve';
+import { approvalBlock, approvalChoiceId, type Approval } from '../../components/lib/approve';
 import { choicesHead, removalBlock, type Removal } from '../../components/lib/remove';
 import { saveRemoved } from './removed';
 import { lockAskOf } from '../../components/feed/askMedia';
@@ -188,7 +188,7 @@ export async function sendChoices(input: { answers: AnswerInput[]; picks: PickIn
   if (new Set(picks.map((i) => `${i.kind}:${i.target}`)).size !== picks.length) throw new PickError('one thing is picked twice');
   for (const i of answers) await answerCard(i, film, { dryRun: true, repo: opts.repo });
   for (const i of picks) await makePick(i, film, { dryRun: true, repo: opts.repo });
-  // a sheet's yes: the harness writes nothing for it, but the sheet it names must be in the film folder
+  // a sheet's yes: the sheet it names must be in the film folder
   if (approvals.length) {
     const ft0 = await filmTarget(film, opts.repo);
     if (!ft0) throw new PickError(`no film "${film}"`, 404);
@@ -217,6 +217,12 @@ export async function sendChoices(input: { answers: AnswerInput[]; picks: PickIn
   for (const i of picks) doneP.push(await makePick(i, film, { dryRun: opts.dryRun, notify: false, repo: opts.repo }));
   // kept in the harness's own record, so the entries stay off the list (lib/remove.ts); a removed card Alma has closed
   // since is dropped from it on the same write
+  // a sheet's yes is kept in the harness's own record, with the file approved, so the sheet stays approved
+  if (approvals.length && !opts.dryRun) {
+    const at = new Date().toISOString();
+    for (const a of approvals) await saveAnswer(ft1.slug, approvalChoiceId(a), { option: a.path, at, kind: 'yes' });
+    pokeFilm(ft1.slug);
+  }
   if (removals.length && !opts.dryRun) {
     await saveRemoved(ft1.slug, removals.map(({ card: _card, ...r }) => r), (k) => k.startsWith('card:') && !asking(k.slice(5)));
     pokeFilm(ft1.slug);

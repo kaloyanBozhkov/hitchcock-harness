@@ -15,7 +15,7 @@ import { IconX, IconPanel } from './icons';
 import { cn } from '@/lib/utils';
 import { NotifyToggle } from '@/components/notify/NotifyToggle';
 import { useIsPhone } from './useIsPhone';
-import { barState, clockWords, type BarState } from './phoneBar';
+import { barState, clockWords, longWait, longWaitWords, type BarState } from './phoneBar';
 import { usePageField, useTyping } from './typing';
 import { keyboardLift } from './keyboard';
 import { useHydrated, useSize } from '@/components/lib/sizes';
@@ -125,19 +125,30 @@ function Avatar({ empty }: { empty?: boolean }) {
   return <div className={cn('mt-px flex size-[22px] flex-none items-center justify-center rounded-full border text-[10.5px] font-semibold text-ink-3', empty ? 'border-transparent' : 'border-edge')}>{empty ? '' : 'A'}</div>;
 }
 
-/** "Alma is working…" with the seconds since the message went out, until the turn's result arrives. */
-function Working({ since }: { since: number }) {
+/** "Alma is working…" with the seconds since the message went out, until the turn's result arrives. Under it, when one
+ *  tool call of her turn has run past LONG_WAIT_MS, one quiet line says what she waits on and for how long. */
+function Working({ since, events }: { since: number; events: ThreadEvent[] }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
   const secs = Math.max(0, Math.floor((now - since) / 1000));
+  const wait = longWait(events, now);
+  // the words of the last wait stay while the line closes
+  const [last, setLast] = useState<string>();
+  const words = wait ? longWaitWords(wait) : undefined;
+  if (words && words !== last) setLast(words);
   return (
-    <div role="status" className="flex items-center gap-2.5 pl-8 text-[11.5px] text-sub">
-      <Dot state="running" />
-      <span>Alma is working…</span>
-      <span className="font-mono text-[11px]">{secs} s</span>
+    <div role="status" className="flex flex-col pl-8 text-[11.5px] text-sub">
+      <div className="flex items-center gap-2.5">
+        <Dot state="running" />
+        <span>Alma is working…</span>
+        <span className="font-mono text-[11px]">{secs} s</span>
+      </div>
+      <Reveal open={!!wait} className="min-w-0">
+        <div data-long-wait={wait ? '' : undefined} className="min-w-0 truncate pl-[18px] pt-1 text-[11px] text-mute">{words ?? last}</div>
+      </Reveal>
     </div>
   );
 }
@@ -709,7 +720,7 @@ export function ThreadColumn({ film, onCollapse, head, who }: { film: string; on
               return <Fragment key={r.key} />;
             })}
             {offerReserve && <ReserveOffer onUse={turnOnReserve} />}
-            {working && <Working since={workingSince} />}
+            {working && <Working since={workingSince} events={events} />}
           </div>
         </div>
       </div>

@@ -4,7 +4,7 @@
 // private window the work lives in the page only. And the two saves themselves, as plain functions that do not need
 // the editor on screen: the same POSTs the save controls make (each save is still the next version; nothing is
 // written over). unsavedEdits.ts uses them to save a kept draft before a message when its editor is not shown.
-import type { ScriptEdit } from '@/lib/script-edit';
+import { editOf, type ScriptEdit } from '@/lib/script-edit';
 
 /** The story being edited: `base` the version it started from, `at` when it was last typed in (ms). */
 export interface StoryDraft { base?: string; text: string; at?: number }
@@ -37,7 +37,7 @@ export const loadScriptDraft = (film: string): ScriptDraft | undefined =>
   read<ScriptDraft>(scriptKey(film), (d) => !!d.base && typeof d.base.fingerprint === 'string' && Array.isArray(d.edits) && d.edits.length > 0);
 export const keepScriptDraft = (film: string, d?: ScriptDraft): void => write(scriptKey(film), d && d.edits.length ? d : undefined);
 
-export interface SavedChange { scene: string; kind?: string; label?: string; old?: string; new?: string }
+export interface SavedChange { scene: string; kind?: string; label?: string; old?: string; new?: string; op?: ScriptEdit['op']; speaker?: string; seconds?: string }
 /** A 409's body: script.md as it is now, and where each edit lands in it. */
 interface Clash { version?: string; fingerprint: string; edits: (ScriptEdit & { status: string })[] }
 export type ScriptSave = { ok: true; version: string; from?: string; changes: SavedChange[] } | { ok: false; status: number; error: string; clash?: Clash };
@@ -61,7 +61,7 @@ export async function saveScriptDraft(film: string, d: ScriptDraft, notify: bool
   const r = await postScriptEdits(film, d.edits, d.base, notify);
   if (r.ok || r.status !== 409 || !r.clash) return r;
   if (r.clash.edits.some((e) => e.status !== 'applies')) return { ok: false, status: 409, error: 'script.md changed and one of your lines changed there too: open the Script tab to choose which words stay' };
-  const placed = r.clash.edits.map(({ scene, index, kind, part, old, new: nw }) => ({ scene, index, kind, ...(kind === 'card' ? { part } : {}), old, new: nw }));
+  const placed = r.clash.edits.map(editOf);
   return postScriptEdits(film, placed, { version: r.clash.version, fingerprint: r.clash.fingerprint }, notify);
 }
 

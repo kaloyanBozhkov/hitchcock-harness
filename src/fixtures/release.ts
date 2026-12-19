@@ -12,16 +12,21 @@
 //   sample-release-shorts  the moment of board 18 (18:10): YouTube Shorts not out yet, its description using the days
 //                          it took, not confirmed; title, tags and three thumbnails
 //   sample-release-cover   one cover frame for all (18:52): YouTube Shorts, TikTok and Instagram Reels each
-//                          with the same three frames, "her face" picked on all three; X with a reply (ASKS 58),
+//                          with the same three frames, "her face" picked on all three; X with a reply,
 //                          posted by hand as a reply to the post
 //   sample-release-empty   a final named and no platforms yet: Alma has not written the texts
 //   sample-release-nofinal the texts drafted before any final: the cover sample's platforms and facts with no
 //                          final, nothing sent, nothing picked as a cover frame, the third frame in words only (no time)
+//   sample-release-takes   the texts from the first take: the board film's scenes and landed takes, no cut,
+//                          no master, no release file (start.ts textsCanStart)
+//   sample-release-takes-texts the same film once Alma has drafted: sample-release-nofinal's texts, still no cut
 // The clock: the pages take ?now=2026-11-14T18:52 outside production (src/components/release/clock.ts).
 import type { FilmRef, FilmState, PictureMade, RenderState, Timeline } from '@/server/types';
 import type { ReleaseFile, ReleaseFinal } from '@/components/release/file';
 import { COMPANION_LABEL, finalNames, masterRows, type CompanionStatus, type MasterOption } from '@/components/release/masters';
-import { parseKit, RELEASE_NOTE, type ReleaseInfo } from '@/server/films/read/release';
+import { postsOnNaming } from '@/components/release/outfile';
+import { parseKit, RELEASE_STAGE, type ReleaseInfo } from '@/server/films/read/release';
+import { FALLBACK_FLOW_VERSION, flowNoteOf } from '@/lib/flow-version';
 import boardFilm from './boards/the-lighthouse.json';
 import cutFilm from './boards/cut-the-lighthouse.json';
 
@@ -46,7 +51,13 @@ export const RELEASE_SAMPLES: Record<string, FilmRef> = {
   'sample-release-empty': ref('sample-release-empty', 'Sample · a final and no texts yet', 12),
   'sample-release-cover': ref('sample-release-cover', 'Sample · one cover frame for all', 12),
   'sample-release-nofinal': ref('sample-release-nofinal', 'Sample · texts before the final', 9),
+  'sample-release-takes': ref('sample-release-takes', 'Sample · takes and no cut yet', 9),
+  'sample-release-takes-texts': ref('sample-release-takes-texts', 'Sample · texts from the takes, no cut yet', 9),
+  // a 0:29 film whose master is 38 MB (a film's sizes): small enough to post as it is
+  'sample-release-short': ref('sample-release-short', 'Sample · a short final', 12),
 };
+/** The samples with no cut and no master on offer. */
+export const NO_CUT_SAMPLES = new Set(['sample-release-takes', 'sample-release-takes-texts']);
 export const releaseSampleFilms = (): FilmRef[] => Object.values(RELEASE_SAMPLES);
 
 const CUT_VERSION = 'v236';
@@ -56,6 +67,8 @@ const timeline = (version: string): Timeline => ({ ...(cutFilm.current as unknow
 export function releaseSampleState(slug: string): FilmState | undefined {
   const film = RELEASE_SAMPLES[slug];
   if (!film) return undefined;
+  // the first takes landed, no cut made of them yet
+  if (NO_CUT_SAMPLES.has(slug)) return { ...lighthouse, film, cut: undefined, post: { cuts: [], masters: [], captions: [] }, feed: undefined };
   const cur = timeline(CUT_VERSION);
   return {
     ...lighthouse, film,
@@ -84,6 +97,13 @@ export const SAMPLE_MASTERS: MasterOption[] = [
     rows: masterRows({ picture: picture(0, 0, 34), lines: 0, subtitlesLeft: false, sound, soundLeft: [], lufs: -14, seconds: 71, width: 1080, height: 1920, bytes: 99_000_000 }, cutNow) },
 ];
 
+/** The master of a short film: 0:29 and 38 MB, as a film's v16 master; its smaller file
+ *  would be 23 MB. Named, it goes out as it is. */
+export const SHORT_MASTERS: MasterOption[] = [
+  { path: 'cut/renders/v236-master.mp4', version: 'v236', title: 'Master of v236', at: at('16:40'), bytes: 38_030_448, seconds: 29, current: true, still: 'cut/renders/v236-master.mp4',
+    rows: masterRows({ picture: picture(8, 1), lines: 9, subtitlesLeft: false, sound, soundLeft: [], lufs: -14, seconds: 29, width: 1080, height: 1920, bytes: 38_030_448 }, { seconds: 29, lines: 9 }) },
+];
+
 /** The final as the server would build it for a sample master. */
 export function sampleFinal(title: string, m: MasterOption, now: Date): ReleaseFinal {
   // (a master made again, v1-master-2.mp4, has no tag: its number is not one, as render.ts names its companions)
@@ -95,9 +115,11 @@ export function sampleFinal(title: string, m: MasterOption, now: Date): ReleaseF
       clean: m.clean ? { path: m.clean } : { path: `cut/renders/${m.version}-master-${tag ? `${tag}-` : ''}without-c1.mp4`, options: { leaveOut: { tracks: ['C1'] } } },
       phone: m.clean && m.lufs !== undefined ? { path: `cut/renders/${m.version}-proxy-lufs${Math.abs(m.lufs)}-tp${Math.abs(m.truePeak ?? -1)}.mp4`, options: { loudness: { lufs: m.lufs, truePeak: m.truePeak ?? -1 } } } : { path: `cut/renders/${m.version}-proxy${tag ? `-${tag}` : ''}.mp4` },
       srt: { path: `cut/renders/${m.version}.srt` },
-      // the file that goes out (ASKS 56): the final's smaller file, or the final when it is one already
+      // the file that goes out: the final's smaller file, or the final when it is one already
       post: /-small\.mp4$/.test(m.path) ? { path: m.path } : { path: `cut/renders/${m.version}-master-${tag ? `${tag}-` : ''}small.mp4`, options: { small: true } },
     },
+    // a final small enough already goes out as it is, as buildFinal records it
+    ...(/-small\.mp4$/.test(m.path) ? {} : postsOnNaming(m.bytes)),
   };
 }
 
@@ -108,12 +130,18 @@ export function sampleFinal(title: string, m: MasterOption, now: Date): ReleaseF
 export function sampleCompanions(final: ReleaseFinal, now: Date, live?: (kind: 'proxy' | 'master', options?: Record<string, unknown>) => RenderState | undefined): CompanionStatus[] {
   const t = (now.getTime() - Date.parse(final.namedAt)) / 1000;
   const old = t > 3600 || t < -60;
-  const bytes = { clean: 98_000_000, phone: 14_000_000, srt: 3_100, post: 60_000_000 } as const;
+  const short = SHORT_MASTERS.some((m) => m.path === final.path) && final.version === SHORT_MASTERS[0].version;
+  const bytes = { clean: short ? 38_017_880 : 98_000_000, phone: short ? 3_600_000 : 14_000_000, srt: 3_100, post: short ? 23_477_824 : 60_000_000 } as const;
   return (['clean', 'phone', 'srt', 'post'] as const).filter((k) => final.companions[k]).map((key, i): CompanionStatus => {
     const label = COMPANION_LABEL[key];
     const c = final.companions[key]!;
     const path = c.path;
     if (key === 'post' && path === final.path) return { key, label, path, state: 'same', bytes: 60_000_000 };
+    // the final itself goes out: its smaller file is made only when asked for (the user's tap)
+    if (key === 'post' && final.posts === 'final') {
+      const st = live?.('master', c.options);
+      return !st || st.state === 'none' ? { key, label, path, state: 'none' } : st.state === 'done' ? { key, label, path, state: 'done', bytes: bytes.post } : { key, label, path, state: st.state, percent: st.percent, error: st.error };
+    }
     if (key === 'srt' || old) return { key, label, path, state: 'done', bytes: bytes[key] };
     // the sharing set's copy without subtitles: made with the master
     if (key === 'clean' && !c.options) return { key, label, path, state: 'done', bytes: bytes[key] };
@@ -322,7 +350,7 @@ export function coverRelease(): ReleaseFile {
   const yt = plat(f, 'youtube-shorts').thumbnail!;
   plat(f, 'tiktok').thumbnail = { where: 'the cover frame to pick in TikTok', pick: yt.pick, options: yt.options.map((o) => ({ ...o })) };
   plat(f, 'instagram-reels').thumbnail = { where: 'the cover to pick in Instagram', pick: yt.pick, options: yt.options.map((o) => ({ ...o })) };
-  // X with a reply (ASKS 58): posted by hand as a reply to the post
+  // X with a reply: posted by hand as a reply to the post
   plat(f, 'x').fields.push({ id: 'reply', label: 'Reply', part: 'reply', text: REPLY_TEXT, pick: 'a', aim: { max: 200, words: 'one line, who made it and with what' },
     candidates: [{ id: 'a', text: REPLY_TEXT, does: 'who made it' }, { id: 'b', text: 'Made alone, start to finish, in Hitchcock Harness.', does: 'shorter' }],
     readByAlma: { at: at('18:30'), text: REPLY_TEXT } });
@@ -364,6 +392,8 @@ export const RELEASE_SEEDS: Record<string, () => ReleaseFile> = {
   'sample-release-empty': emptyRelease,
   'sample-release-cover': coverRelease,
   'sample-release-nofinal': noFinalRelease,
+  'sample-release-takes-texts': noFinalRelease,
+  'sample-release-short': noFinalRelease,
 };
 
 // ---- the older film with a kit (today's Release page, unchanged)
@@ -400,7 +430,7 @@ B. He counts the boats
 export function sampleKitRelease(slug: string): ReleaseInfo {
   return {
     film: slug, delivery: [], thumbs: { rounds: [], plain: [] }, kit: { path: 'social/kit.md', ...parseKit(KIT) },
-    checklist: { general: [], from: RELEASE_NOTE, available: false }, picks: [], warnings: [],
+    checklist: { general: [], from: flowNoteOf(FALLBACK_FLOW_VERSION, RELEASE_STAGE), available: false }, picks: [], warnings: [],
   };
 }
 

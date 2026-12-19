@@ -23,6 +23,7 @@ import { sameCut } from '@/components/edit/sameCut';
 import { masterNo, newestMaster } from '@/components/edit/masters';
 import { fileWords, type RenderFile } from '@/components/edit/renderList';
 import type { ReleaseFinal } from '@/components/release/file';
+import { postsOnNaming } from '@/components/release/outfile';
 import { COMPANION_LABEL, finalNames, masterRows, type CompanionStatus, type MasterFacts, type MasterOption } from '@/components/release/masters';
 
 /** The subtitle lines of a version (captions tracks not muted), as text lines in cut time; `.srt` clips read. */
@@ -130,7 +131,10 @@ export async function buildFinal(film: FilmTarget, master: MasterOption, options
   // itself when it is a smaller file already
   const post: RenderOptions = { ...own, small: true };
   companions.post = options?.small ? { path: master.path } : { path: `${variantBase(master.version, 'master', optionsTag(post))}.mp4`, options: post as Record<string, unknown> };
-  return { path: master.path, version: master.version, namedAt: now.toISOString(), name: finalNames(film.title).final, companions };
+  // a final small enough already goes out as it is: its smaller file stays described, made only on the
+  // user's tap ("Post the smaller file" on the Release page)
+  const posts = options?.small ? {} : postsOnNaming(master.bytes);
+  return { path: master.path, version: master.version, namedAt: now.toISOString(), name: finalNames(film.title).final, companions, ...posts };
 }
 
 /** The render options a master on offer was made with (none for the plain master). */
@@ -145,7 +149,8 @@ export async function queueCompanions(film: FilmTarget, final: ReleaseFinal): Pr
   const { clean, srt, post } = final.companions;
   // the smaller file first: it is the one that goes out (a final named before 14 Nov has none, and nothing is asked)
   // (a companion without options is a file made already: the master's copy without subtitles of the sharing set)
-  if (post && post.path !== final.path && post.options) await queueRender(film.slug, v, 'master', { options: post.options as RenderOptions }).catch(() => undefined);
+  // not when the final itself goes out: it is made on the user's tap for the smaller file
+  if (post && post.path !== final.path && post.options && final.posts !== 'final') await queueRender(film.slug, v, 'master', { options: post.options as RenderOptions }).catch(() => undefined);
   if (clean && clean.path !== final.path && clean.options) await queueRender(film.slug, v, 'master', { options: clean.options as RenderOptions }).catch(() => undefined);
   if (srt) await writeSrt(film, v, srt.path).catch(() => undefined);
 }

@@ -12,7 +12,7 @@ export type PickupStage = 'previz' | 'prompt';
 
 /** "FIX-S1-kneel" → "kneel", "FIX-hook-S9" → "hook", "FIX-S2S3-gull" → "gull"; a name that is only scenes → undefined. */
 export function pickupWord(name: string): string | undefined {
-  const parts = name.replace(/^FIX-/, '').split('-').filter((p) => p && !/^(?:S\d+)+[a-z]?$/.test(p));
+  const parts = name.replace(/^FIX-/, '').split('-').filter((p) => p && !/^(?:S\d+(?:\.\d+)?)+[a-z]?$/.test(p));
   return parts.length ? parts.join(' ') : undefined;
 }
 

@@ -20,6 +20,7 @@ import { cutOf } from '../../../components/edit/cutLink';
 import { checkAnswers, checkDebrief, countsOf, DEBRIEF_ANSWERS_REL, DEBRIEF_REL } from '../../../components/lib/debrief';
 import { isAudioPath, momentOfSound, momentsFromLay, momentsFromPlaces, pairFiles } from '../../../components/feed/hearIt';
 import { experimentMediaPath, validId } from '../../experiments';
+import { SCENE_PLAIN } from '@/lib/scene-id';
 
 export interface Feed { cards: FeedCard[]; warnings: string[] }
 
@@ -40,12 +41,12 @@ const kindOf = (p: string): FeedMedia['kind'] => (VIDEO_RE.test(p) ? 'video' : A
 /** C01, L01, P02, S3 and whole pick-up names (FIX-call-S2a, which is also about S2). */
 export function idsIn(text: string): string[] {
   const out = new Set<string>();
-  for (const m of text.matchAll(/\bFIX-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/g)) {
+  for (const m of text.matchAll(/\bFIX-[A-Za-z0-9]+(?:\.\d+)?(?:-[A-Za-z0-9]+(?:\.\d+)?)*/g)) {
     out.add(m[0]);
-    for (const s of m[0].matchAll(/S(\d{1,2})/g)) out.add(`S${s[1]}`);
+    for (const s of m[0].matchAll(/S(\d{1,2}(?:\.\d+)?)/g)) out.add(`S${s[1]}`);
   }
   for (const m of text.matchAll(/\b([CLP]\d{2})[a-z]?\b/g)) out.add(m[1]);
-  for (const m of text.matchAll(/\bS(\d{1,2})[a-z]?\b/g)) out.add(`S${m[1]}`);
+  for (const m of text.matchAll(/\bS(\d{1,2}(?:\.\d+)?)[a-z]?\b/g)) out.add(`S${m[1]}`);
   return [...out];
 }
 
@@ -81,7 +82,7 @@ function byWords(title: string): FeedPlace | undefined {
 
 function byGroup(groups: string[], title: string): FeedPlace | undefined {
   for (const g of groups) {
-    if (/^S\d+\b/.test(g)) return /previz|storyboard/i.test(title) ? 'previz' : 'scenes';
+    if (/^S\d+(?:\.\d+)?\b/.test(g)) return /previz|storyboard/i.test(title) ? 'previz' : 'scenes';
     if (/^C\d{2}\b/.test(g)) return charPlace(title);
     if (/^[LP]\d{2}\b/.test(g)) return /empty views|previz cameras|\bplan\b/i.test(title) ? 'views' : 'loc';
   }
@@ -230,7 +231,7 @@ function parse(data: Record<string, unknown>, warn: (m: string) => void): FeedCa
       });
       let ids = [...new Set([...forIds, ...idsIn([...groups, title].join(' · '))])];
       let place = at ?? byGroup(groups, title) ?? byWords(title);
-      if (!place && ids.some((x) => /^S\d+$/.test(x))) place = 'scenes';
+      if (!place && ids.some((x) => SCENE_PLAIN.test(x))) place = 'scenes';
       if (!place && above) {
         place = above.place;
         if (!ids.length) ids = above.ids;
@@ -449,6 +450,6 @@ export function feedFor(feed: Feed, q: FeedQuery): FeedCard[] {
     if (q.id && c.ids.includes(q.id)) return true;
     if (!q.places?.includes(c.place)) return false;
     if (!q.shared) return true;
-    return isOpen(c) || !(single(c, /^S\d+$/) || single(c, /^C\d{2}$/));
+    return isOpen(c) || !(single(c, SCENE_PLAIN) || single(c, /^C\d{2}$/));
   });
 }

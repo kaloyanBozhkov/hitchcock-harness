@@ -33,11 +33,12 @@ function listen(cw: CutWatch): void {
     if (drop) return isDropFile(drop) ? quiet(takeIn(cw.film, p).then((r) => noteAlmaCut(cw.film.slug, r))) : undefined;
     // the 480p asked for (Alma, when she needs to look at her change): made once; one there is the answer
     const asked = /^renders\/(v\d+)\.proxy-requested$/.exec(rel)?.[1];
-    if (asked) return quiet(queueRender(cw.film.slug, asked, 'proxy'));
+    // a marker written now is Alma's ask (render-wait.ts writes it for her too): she is told when it is over
+    if (asked) return quiet(queueRender(cw.film.slug, asked, 'proxy', { by: 'alma' }));
     const m = /^renders\/(v\d+)\.master-requested$/.exec(rel)?.[1];
     // a marker written now (Alma, on the user's word): a master out of date is made again beside it (masters.ts);
     // the markers found when the server starts only get the master a version does not have yet
-    if (m) quiet(queueRender(cw.film.slug, m, 'master', { again: true }));
+    if (m) quiet(queueRender(cw.film.slug, m, 'master', { again: true, by: 'alma' }));
   };
   cw.watcher.removeAllListeners('add');
   cw.watcher.removeAllListeners('change');

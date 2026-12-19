@@ -547,7 +547,7 @@ export function landed(prev: FilmMarks | undefined, s: StateLike, base: { film: 
   }
   const newFull = now.full.filter((p) => !seen.full.has(p));
   if (newFull.length) {
-    const sc = [...new Set(newFull.map((p) => /\/(S\d+[A-Za-z]?|FIX-[^/]+)\//.exec(p)?.[1]).filter((x): x is string => !!x))];
+    const sc = [...new Set(newFull.map((p) => /\/(S\d+(?:\.\d+)?[A-Za-z]?|FIX-[^/]+)\//.exec(p)?.[1]).filter((x): x is string => !!x))];
     events.push({ id: `full:${film}:${ms(at)}`, kind: 'full', film, filmTitle, at, group: `full:${film}`, count: newFull.length, items: sc,
       title: burstWords('full', newFull.length, sc), link: `${root}/edit` });
   }

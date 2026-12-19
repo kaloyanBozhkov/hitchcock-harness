@@ -26,6 +26,7 @@ import { LineField } from './Subtitles';
 import { flagPlaces, markerName } from './bookmarks';
 import { dropAim, type DropAim } from './dragTake';
 import { groupRun, moveAim, moveOnto, type MoveAim } from './moveShot';
+import { useSceneNames } from '@/components/data/sceneNames';
 
 export type Tool = 'select' | 'blade';
 /** What a selection box does: replace the selection, add to it, or take out of it (Option-Command). */
@@ -220,6 +221,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
   const total = Math.max(totalF(tl), fps * 10);
   const scroller = useRef<HTMLDivElement>(null);
   useDrawCount('Tracks');
+  // the scenes' shown names: every scene id this view prints, as the user knows it
+  const sn = useSceneNames();
   const uncleanMarks = useMemo(() => notCleanedMarks(tl), [tl]);
   const content = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -1232,8 +1235,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                     className={cn('pointer-events-none absolute top-[2px] flex h-[17px] items-center overflow-hidden whitespace-nowrap rounded-[4px] px-1.5 text-[11px] transition-[left,width,background-color,color] duration-200 ease-out',
                       s.scene && s.scene === openScene ? 'bg-[#26262b] text-ink' : 'bg-[#17171a] text-sub')}
                     style={{ left: s.from * z, width: Math.max(4, (s.to - s.from) * z - 2) }}>
-                    {s.making && <span data-take-making={s.scene} role="img" aria-label={`${s.label}: take being made`} title={`${s.label}: take being made`} className="pointer-events-auto mr-1 flex flex-none items-center duration-200 animate-in fade-in-0"><StepGlyph g="run" className="size-[9px]" /></span>}
-                    {s.title && (s.to - s.from) * z > 150 ? `${s.label} · ${s.title}` : s.label}</span>
+                    {s.making && <span data-take-making={s.scene} role="img" aria-label={`${sn.text(s.label)}: take being made`} title={`${sn.text(s.label)}: take being made`} className="pointer-events-auto mr-1 flex flex-none items-center duration-200 animate-in fade-in-0"><StepGlyph g="run" className="size-[9px]" /></span>}
+                    {s.title && (s.to - s.from) * z > 150 ? `${sn.text(s.label)} · ${s.title}` : sn.text(s.label)}</span>
                 ))}
               </div>
             </div>
@@ -1332,9 +1335,9 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                     };
                     // a planned shot is drawn as a shot (its number and words), not as a line of text (15 Nov)
                     const line = isLine(c) && c.plan !== 'shot';
-                    const tip = line ? `${c.who ? `${c.who}: ` : ''}${c.text}\n${smpte(s / fps, fps)} → ${smpte((s + len) / fps, fps)} · ${len} f (${(len / fps).toFixed(2)} s)${c.muted ? '\nmuted' : ''}${!readOnly && !t.locked ? '\ndouble-click or Enter to retype' : ''}` : `${showName?.(c) ?? clipName(c)}\n${smpte(s / fps, fps)} → ${smpte((s + len) / fps, fps)} · ${len} f (${(len / fps).toFixed(2)} s)\nsource ${smpte(c.in, fps)} → ${smpte(c.out, fps)} (${c.in.toFixed(2)}–${c.out.toFixed(2)} s)${speedOf(c) !== 1 ? `\nspeed ${Math.round(speedOf(c) * 100)}%` : ''}${c.gain !== undefined ? `\ngain ${fmtDb(c.gain)}` : ''}${c.flip ? '\nmirrored left to right' : ''}${cf.clip.fadeIn ? `\n${t.kind === 'video' ? 'picture' : 'sound'} fades in over ${toF(cf.clip.fadeIn, fps)} f${cf.clip.fadeInFrom !== undefined ? ` from ${fmtLevel(cf.clip.fadeInFrom)}` : ''}` : ''}${cf.clip.fadeOut ? `\n${t.kind === 'video' ? 'picture' : 'sound'} fades out over ${toF(cf.clip.fadeOut, fps)} f${cf.clip.fadeOutTo !== undefined ? ` to ${fmtLevel(cf.clip.fadeOutTo)}` : ''}` : ''}${c.dissolve ? `\n${t.kind === 'audio' ? 'cross-fades' : 'dissolves'} from the clip before over ${toF(c.dissolve, fps)} f` : ''}${c.gainPoints?.length ? `\n${c.gainPoints.length} level point${c.gainPoints.length === 1 ? '' : 's'}` : ''}${toConfirm(c) ? '\nto confirm' : ''}${sup ? `\n${sup}` : ''}${over ? `\nruns ${over} f (${(over / fps).toFixed(2)} s) past the end of its file: that part has no picture or sound of its own; drag its end in to fix` : ''}${psShot && ps.head ? `\nstarts ${ps.head} f (${(ps.head / fps).toFixed(2)} s) before shot ${psShot.first}'s own frames: those are the shot before's; drag its start in to fix` : ''}${psShot && ps.tail ? `\nruns ${ps.tail} f (${(ps.tail / fps).toFixed(2)} s) past shot ${psShot.last}'s own frames: those are the next shot's; drag its end in to fix` : ''}`;
+                    const tip = line ? `${c.who ? `${c.who}: ` : ''}${c.text}\n${smpte(s / fps, fps)} → ${smpte((s + len) / fps, fps)} · ${len} f (${(len / fps).toFixed(2)} s)${c.muted ? '\nmuted' : ''}${!readOnly && !t.locked ? '\ndouble-click or Enter to retype' : ''}` : `${sn.text(showName?.(c) ?? clipName(c))}\n${smpte(s / fps, fps)} → ${smpte((s + len) / fps, fps)} · ${len} f (${(len / fps).toFixed(2)} s)\nsource ${smpte(c.in, fps)} → ${smpte(c.out, fps)} (${c.in.toFixed(2)}–${c.out.toFixed(2)} s)${speedOf(c) !== 1 ? `\nspeed ${Math.round(speedOf(c) * 100)}%` : ''}${c.gain !== undefined ? `\ngain ${fmtDb(c.gain)}` : ''}${c.flip ? '\nmirrored left to right' : ''}${cf.clip.fadeIn ? `\n${t.kind === 'video' ? 'picture' : 'sound'} fades in over ${toF(cf.clip.fadeIn, fps)} f${cf.clip.fadeInFrom !== undefined ? ` from ${fmtLevel(cf.clip.fadeInFrom)}` : ''}` : ''}${cf.clip.fadeOut ? `\n${t.kind === 'video' ? 'picture' : 'sound'} fades out over ${toF(cf.clip.fadeOut, fps)} f${cf.clip.fadeOutTo !== undefined ? ` to ${fmtLevel(cf.clip.fadeOutTo)}` : ''}` : ''}${c.dissolve ? `\n${t.kind === 'audio' ? 'cross-fades' : 'dissolves'} from the clip before over ${toF(c.dissolve, fps)} f` : ''}${c.gainPoints?.length ? `\n${c.gainPoints.length} level point${c.gainPoints.length === 1 ? '' : 's'}` : ''}${toConfirm(c) ? '\nto confirm' : ''}${sup ? `\n${sup}` : ''}${over ? `\nruns ${over} f (${(over / fps).toFixed(2)} s) past the end of its file: that part has no picture or sound of its own; drag its end in to fix` : ''}${psShot && ps.head ? `\nstarts ${ps.head} f (${(ps.head / fps).toFixed(2)} s) before shot ${psShot.first}'s own frames: those are the shot before's; drag its start in to fix` : ''}${psShot && ps.tail ? `\nruns ${ps.tail} f (${(ps.tail / fps).toFixed(2)} s) past shot ${psShot.last}'s own frames: those are the next shot's; drag its end in to fix` : ''}`;
                     return (
-                      <div key={c.id} title={tip} role="button" tabIndex={-1} aria-pressed={isSel} aria-label={`${t.id} ${showName?.(c) ?? clipName(c)} at ${smpte(s / fps, fps)}`}
+                      <div key={c.id} title={tip} role="button" tabIndex={-1} aria-pressed={isSel} aria-label={`${t.id} ${sn.text(showName?.(c) ?? clipName(c))} at ${smpte(s / fps, fps)}`}
                         onPointerDown={(e) => clipDown(e, t, c, 'body')}
                         onDoubleClick={line && !readOnly && !t.locked ? () => setEditing({ trackId: t.id, clipId: c.id }) : undefined}
                         onContextMenu={(e) => { if (onMenu) { e.preventDefault(); e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY, frame: frameAtClient(e.clientX), trackId: t.id, clipId: (nearClip(t, e.clientX, 6, 3) ?? c).id }); } }}
@@ -1356,13 +1359,13 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                         ) : txt ? (w >= 96 ? (
                           <span className={cn('pointer-events-none relative flex h-full flex-col justify-between py-1.5 pr-1.5', c.src ? 'pl-[41px]' : 'pl-2')}>
                             <span className={cn('truncate text-[12px] font-medium', notePad, sup ? 'text-mute' : 'text-ink')}>{txt.title}</span>
-                            {txt.sub && <span className="line-clamp-2 text-[10.5px] leading-[1.15] text-sub">{txt.sub}</span>}
+                            {txt.sub && <span className="line-clamp-2 text-[10.5px] leading-[1.15] text-sub">{sn.text(txt.sub)}</span>}
                           </span>
                         ) : w >= 30 ? (
                           <span className="pointer-events-none absolute left-[3px] top-[3px] rounded-[4px] bg-black px-1 text-[10.5px] leading-4 text-ink">{w >= 46 ? txt.title : txt.title.replace(/^\D+/, '')}</span>
                         ) : null) : (
                           <span className={cn('pointer-events-none relative flex items-center gap-1.5 truncate px-1.5 pt-1 font-medium', t.kind === 'video' && w >= 70 && 'pl-[calc(min(40%,56px)+6px)]', notePad, sup ? 'text-mute' : 'text-ink')}>
-                            {w >= 70 ? <span className="truncate">{showName?.(c) ?? clipName(c)}</span> : t.kind === 'video' && c.takeRef && w >= 20 ? <span className="truncate font-mono text-[10.5px]">{c.takeRef.scene}</span> : null}
+                            {w >= 70 ? <span className="truncate">{sn.text(showName?.(c) ?? clipName(c))}</span> : t.kind === 'video' && c.takeRef && w >= 20 ? <span className="truncate font-mono text-[10.5px]">{sn.name(c.takeRef.scene)}</span> : null}
                           </span>
                         )}
                         {speedOf(c) !== 1 && w >= 34 && <span title={`plays at ${Math.round(speedOf(c) * 100)}% speed`} className="pointer-events-none absolute right-1.5 top-1 inline-flex h-4 items-center rounded-[4px] bg-black/55 px-1 font-mono text-[10px] text-ink-3">{Math.round(speedOf(c) * 100)}%</span>}

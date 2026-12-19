@@ -4,6 +4,10 @@
 // when the harness's cut points are wrong, where it cuts; this writes the change exactly as the Edit page makes it from
 // the Takes view (components/edit/takeIn.ts, on the page's own functions), as one drop in cut/alma/. A dry run by
 // default: it prints what it would take out and put in and writes nothing. recipes/edit.md says when Alma uses it.
+// It reads the takes as GET …/shots sends them and the Edit page numbers them (server/edit/placeRun.ts takesAsSent,
+// components/edit/placeView.ts placedView): on a film whose placing engine is on, each piece is of the scene and shot the
+// engine files it under, in the cut and in the take; a piece filed under another scene is laid with that scene
+// (--scene S7 --take "S2 take 4"), and the dry run says where each piece is filed when that is not its folder's.
 //
 // Options:
 //   --cuts 2.375,4.042,8   where the take cuts to a new shot (seconds; "48f" for frames of the cut); default: the
@@ -24,8 +28,13 @@
 //                          the clips name the take with "madeFrom" so the page still knows their shots
 //   --copy-what cropped    the word for what was done, put after each clip's label: "S5 · take 3 · shot 4 (cropped)"
 //   --copy-sound           the sound twins play the copy too (default: the take's own sound)
-//   --at 00:00:41:12       the playhead, for a pick-up that is a new beat with nothing of its own in the cut yet
-//   --new-scene            the scene has no clip in the cut: put the take where the page would put the scene back
+//   --at 00:00:41:12       for a pick-up's take, the place it is added at: its shots go there one after the other as
+//                          their own clips, nothing replaced, even when another take of the same pick-up is in the cut
+//                          (a place inside a clip moves to its nearer end); with --new-scene, where the scene goes (a cut
+//                          between two clips, else refused with the nearest)
+//   --after cmxtqno120     for a pick-up's take, added right after this clip (its id in cut/working.json), as --at
+//   --new-scene            the scene has no clip in the cut: put the take where the page would put the scene back, at
+//                          its place in the film's order (the script's "Play order:" sentence, components/edit/filmOrder.ts)
 //   --out <file>           write the drop there instead of the film (to look at it); nothing in the film is written
 //   --write                write the drop into the film's cut/alma/ and wait for the harness's answer
 //   --wait 20              seconds to wait for the answer (default 20)
@@ -87,7 +96,10 @@ async function main() {
   const { Warnings } = await import('../src/server/films/util');
   const { probe } = await import('../src/server/edit/probe');
   const { pickupView } = await import('../src/components/edit/pickupRows');
-  const { takeNames, shotsOf } = await import('../src/components/edit/shots');
+  const { takeNames, shotsOf, shotScene, takeInScene, takeScenes, subTag } = await import('../src/components/edit/shots');
+  const { takesAsSent } = await import('../src/server/edit/placeRun');
+  const { handRecordOf, placedView } = await import('../src/components/edit/placeView');
+  const { plainTag } = await import('../src/components/edit/shotCols');
   const { takeIn } = await import('../src/components/edit/takeIn');
   const { loadWords } = await import('../src/server/edit/cut-check-files');
   const { wordDirs, filmRel } = await import('../src/server/edit/cut-check');
@@ -104,11 +116,18 @@ async function main() {
   const g = globalThis as unknown as { __shots?: { busy: Map<string, Promise<void>>; stores: Map<string, unknown>; failed: Set<string> } };
   g.__shots ??= { busy: new Map(), stores: new Map(), failed: new Set() };
   g.__shots.busy.set(slug, new Promise<void>(() => undefined));
-  const [{ takes }, shotList, sc] = await Promise.all([filmShots(film), readShotList(film), readScenes({ dir, warn: new Warnings() }, [], [])]);
+  const [{ takes: raw }, shotList, sc] = await Promise.all([filmShots(film), readShotList(film), readScenes({ dir, warn: new Warnings() }, [], [])]);
   const scenes = sc.scenes.map((s) => ({ id: s.id, title: s.title, ...(s.shots ? { shots: s.shots } : {}) }));
+  // the takes as the Edit page reads them (GET …/shots, then EditPage.tsx): with the film's placing engine on, each take
+  // the engine filed numbered by its record, every piece under the scene and shot it shows (placeView.ts); off, as before
+  const sent = await takesAsSent(film, raw);
+  const takes = placedView(sent.takes, handRecordOf(shotList.gens)).takes;
   const view = pickupView({ takes, scenes, gens: shotList.gens, checks: shotList.checks, cut: working });
   const names = takeNames(view.takes, working);
-  const order = scenes.map((s) => s.id);
+  // the film's order of scenes, as the Edit page has it (filmOrder.ts): the script's "Play order:", else the cut's
+  const { playOrder, cutSceneOrder } = await import('../src/components/edit/filmOrder');
+  const scriptText = await fs.readFile(path.join(dir, 'script.md'), 'utf8').catch(() => '');
+  const order = playOrder(scriptText, scenes.map((s) => s.id), cutSceneOrder(working));
 
   // the take: its file, or its name among the scene's takes
   const asSrc = (p: string): string => {
@@ -119,17 +138,27 @@ async function main() {
   const all = [...view.takes, ...takes.filter((t) => !view.takes.some((x) => x.src === t.src))];
   const nameOf = (src: string, fallback: string) => names.get(src) ?? view.takes.find((x) => x.src === src)?.name ?? fallback;
   let hit = takeArg.includes('/') ? all.filter((t) => t.src === asSrc(takeArg) || t.src.endsWith(`/${takeArg.replace(/^\.\//, '')}`)) : [];
+  // (another scene's take the placing engine files pieces of under this scene is one of its takes too, as in the scene's
+  // Takes view: named "S2 take 4", or by its plain name when no take of the scene's own has it)
+  const norm = (x: string) => x.toLowerCase().replace(/[\s·]+/g, ' ').trim();
+  const otherHere = (t: (typeof all)[number]) => t.scene !== sceneId && takeScenes(view.by.get(t.src) ?? t).includes(sceneId);
   if (!takeArg.includes('/')) {
-    const want = takeArg.toLowerCase().replace(/\s+/g, ' ').trim();
+    const want = norm(takeArg);
     const mine = all.filter((t) => t.scene === sceneId);
-    hit = mine.filter((t) => [nameOf(t.src, t.name), t.name, t.src.split('/').slice(-2, -1)[0] ?? ''].some((n) => n.toLowerCase().replace(/\s+/g, ' ') === want));
+    const others = all.filter(otherHere);
+    const called = (t: (typeof all)[number], prefix: boolean) => [nameOf(t.src, t.name), t.name, t.src.split('/').slice(-2, -1)[0] ?? ''].some((n) => norm(n) === want || (prefix && norm(`${t.scene} ${n}`) === want));
+    hit = mine.filter((t) => called(t, false));
+    if (!hit.length) hit = others.filter((t) => called(t, true));
+    if (!hit.length) hit = others.filter((t) => called(t, false));
     if (hit.length !== 1) {
-      const known = mine.map((t) => `"${nameOf(t.src, t.name)}" (${t.src})`).join('\n  ');
+      const known = [...mine.map((t) => `"${nameOf(t.src, t.name)}" (${t.src})`), ...others.map((t) => `"${t.scene} ${nameOf(t.src, t.name)}" (${t.src}; pieces of it filed under ${sceneId} by the placing engine)`)].join('\n  ');
       stop(`${hit.length ? 'more than one' : 'no'} take of ${sceneId} is called "${takeArg}". Give its file instead. ${sceneId}'s takes:\n  ${known || '(none found)'}`);
     }
   }
   if (!hit.length) stop(`no take of ${slug} has the file ${takeArg} (a take is a video in a takes/<take>/ folder under generations/, blocks/ or tests/; a processed copy goes in --copy).`);
-  const take0 = view.by.get(hit[0].src) ?? hit[0];
+  const found = view.by.get(hit[0].src) ?? hit[0];
+  // a take of another scene asked for here: as that scene's Takes view draws it (its `scene` this one, `home` its own)
+  const take0 = found.scene !== sceneId ? takeInScene(found, sceneId) ?? found : found;
   const name = nameOf(take0.src, take0.name);
 
   // the cut points: "2.375", "48f"
@@ -168,7 +197,7 @@ async function main() {
   const r = takeIn(working, view.by, names, order, {
     scene: sceneId, take: take0, name, ...(cuts ? { cuts } : {}), wordsOf: (d) => words.get(d),
     ...(list('shot') ? { shots: list('shot') } : {}), ...(list('leave-out') ? { leaveOut: list('leave-out') } : {}), ...(list('keep') ? { keep: list('keep') } : {}),
-    ...(trims.length ? { trims } : {}), ...(copy ? { copy } : {}), ...(at !== undefined ? { at } : {}), ...(flag('new-scene') ? { newScene: true } : {}),
+    ...(trims.length ? { trims } : {}), ...(copy ? { copy } : {}), ...(at !== undefined ? { at } : {}), ...(opt('after') ? { after: opt('after') } : {}), ...(flag('new-scene') ? { newScene: true } : {}),
     ...(list('in-place-of') ? { inPlaceOf: list('in-place-of') } : {}), ...(flag('whole-take') ? { wholeTake: true } : {}),
   });
   if ('error' in r) stop(r.error);
@@ -176,8 +205,23 @@ async function main() {
   const tc = (f: number) => smpte(f / fps, fps);
   const sec = (s: number) => s.toFixed(3);
   console.log(`Take tool · ${slug} · cut rev ${working.rev} (${working.version ?? '?'}${working.edited ? ', with edits not saved as a version' : ''})`);
-  const shotWords = shotsOf(r.take, fps).map((s) => `${s.tag && s.tag !== String(s.n) ? s.tag : s.n} ${sec(s.in)}–${sec(s.out)}`).join(' · ');
-  console.log(`${sceneId} · ${name} (${r.take.src}), ${sec(r.take.seconds ?? 0)} s, ${r.shots.length} ${r.shots.length === 1 ? 'shot' : 'shots'} by ${cuts ? 'the cut points given' : "the harness's cut points"}: ${shotWords}`);
+  const shotWords = r.shots.map((s) => `${s.tag && s.tag !== String(s.n) ? plainTag(s.tag) : s.n} ${sec(s.in)}–${sec(s.out)}`).join(' · ');
+  console.log(`${sceneId} · ${r.take.home && r.take.home !== sceneId ? `${r.take.home} ` : ''}${name} (${r.take.src}), ${sec(r.take.seconds ?? 0)} s, ${r.shots.length} ${r.shots.length === 1 ? 'shot' : 'shots'} by ${cuts ? 'the cut points given' : "the harness's cut points"}: ${shotWords}`);
+  // where the placing engine files the take's pieces, when that is not the take's folder's scene or its own order
+  if (r.take.placed === 'engine') {
+    const rawTake = raw.find((x) => x.src === r.take.src);
+    const own = shotsOf(rawTake, fps);
+    const folder = rawTake?.scene ?? r.take.home ?? r.take.scene;
+    const moved = shotsOf(r.take, fps).flatMap((x) => {
+      const mid = (x.in + x.out) / 2;
+      const k = own.findIndex((o) => mid >= o.in && mid < o.out) + 1;
+      const where = shotScene(r.take, x);
+      const id = plainTag(subTag(x) ?? String(x.n));
+      if (where === folder && id === String(k)) return [];
+      return [`  ${sec(x.in)}–${sec(x.out)} s (piece ${k || '?'} of its own order): filed under ${where} shot ${id}${where !== folder ? ` (its folder is ${folder})` : ''}${where !== sceneId ? ', not put in here' : ''}`];
+    });
+    if (moved.length) { console.log(`The placing engine files ${moved.length === 1 ? 'this part' : 'these parts'} of ${folder} ${name} elsewhere than its folder and its own order say:`); for (const m of moved) console.log(m); }
+  }
   for (const s of r.said) console.log(`Note: ${s}`);
   if (!r.tl) { console.log(r.note); process.exit(0); }
   const row = (p: { id: string; label: string; src: string; in: number; out: number; at: number; frames: number }) => `  ${tc(p.at)}  ${String(p.frames).padStart(4)} f  ${p.label}  [${p.id}; ${p.src.split('/').pop()} ${sec(p.in)}–${sec(p.out)}]`;

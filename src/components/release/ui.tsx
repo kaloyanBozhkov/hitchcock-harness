@@ -142,11 +142,12 @@ export function useRelease(film: string, opts: { light?: boolean; masters?: bool
  *  (the way a click on a page tells her what the user looked at). */
 export function finalChip(final: ReleaseFinal, film: string): Chip {
   const c = final.companions;
-  const made = [c.clean && c.clean.path !== final.path ? `the copy without subtitles (${c.clean.path})` : '', c.srt ? `the subtitle file (${c.srt.path})` : '', c.post && c.post.path !== final.path ? `the smaller file that goes out (${c.post.path})` : ''].filter(Boolean);
+  const itself = final.posts === 'final';
+  const made = [c.clean && c.clean.path !== final.path ? `the copy without subtitles (${c.clean.path})` : '', c.srt ? `the subtitle file (${c.srt.path})` : '', c.post && c.post.path !== final.path && !itself ? `the smaller file that goes out (${c.post.path})` : ''].filter(Boolean);
   return {
     id: 'release:final',
     label: `Named the final: master of ${final.version}`,
-    ref: `The user named the master of ${final.version} as the final: ${final.path}, going out as "${final.name}". Recorded in assets/films/${film}/social/release.json.${made.length ? ` The app's render queue is making ${made.join(', ')}; nothing is spent.` : ''}`,
+    ref: `The user named the master of ${final.version} as the final: ${final.path}, going out as "${final.name}". Recorded in assets/films/${film}/social/release.json.${made.length ? ` The app's render queue is making ${made.join(', ')}; nothing is spent.` : ''}${itself ? ` The final itself is the file that goes out (final.posts "final"): ${final.postsWhy ?? 'small enough to post as it is.'}` : ''}`,
   };
 }
 

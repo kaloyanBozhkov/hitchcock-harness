@@ -31,6 +31,40 @@ export function stepOf(events: ThreadEvent[], running: TaskCard[], queued = 0): 
   return 'got your message';
 }
 
+/** A tool call of Alma's own turn still running past this long gets one quiet line under "Alma is working…". Her Bash calls move to the background at one minute of running (server/claude/foreground.ts), a few seconds
+ *  after the call shows in the thread; 70 s keeps the line from flashing up for each of those. */
+export const LONG_WAIT_MS = 70_000;
+
+/** "45 s", "1 min 5 s", "12 min". */
+export function waitWords(ms: number): string {
+  const secs = Math.max(0, Math.floor(ms / 1000));
+  if (secs < 60) return `${secs} s`;
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return m >= 10 || !s ? `${m} min` : `${m} min ${s} s`;
+}
+
+/** The tool call her turn has been in for longer than `threshold`: the oldest one of this turn with no result yet (a
+ *  sub-agent's own calls are on its card, not here). `what` is the call's own description ("Render master v12"). */
+export function longWait(events: ThreadEvent[], now: number, threshold = LONG_WAIT_MS): { what: string; ms: number } | undefined {
+  const done = new Set<string>();
+  let open: Extract<ThreadEvent, { kind: 'tool_use' }> | undefined;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.kind === 'user' || e.kind === 'result') break; // this turn only
+    if (e.kind === 'tool_result') done.add(e.toolUseId);
+    else if (e.kind === 'tool_use' && !done.has(e.id)) open = e;
+  }
+  if (!open) return undefined;
+  const ms = now - Date.parse(open.at);
+  if (!(ms > threshold)) return undefined;
+  const what = open.name === 'Bash' ? open.summary.replace(/^Bash · /, '') : open.summary;
+  return { what: short(what, 72), ms };
+}
+
+/** The line, the time first so a narrow column cuts only the words: "Waiting 2 min 5 s on “Render master v12”". */
+export const longWaitWords = (w: { what: string; ms: number }): string => `Waiting ${waitWords(w.ms)} on “${w.what}”`;
+
 /** What the folded bar shows. `workingSince` and `sending` are the thread's own (useThread); `unsent`: a message from
  *  the box did not go (its bubble, in the folded thread, cannot be seen); `rendering`: the takes in flight in words
  *  ("S3 take 3 rendering"), shown once her turn is over and it did not fail. */

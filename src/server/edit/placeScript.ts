@@ -66,15 +66,8 @@ export function sceneShots(text: string): MomentShot[] {
   });
 }
 
-/** The play order: the script's last "Play order:" sentence (two scenes or more), else the working cut's order of scenes,
- *  then every other scene by id. */
-export function playOrder(script: string, ids: string[], cutOrder: string[]): string[] {
-  const said = [...script.matchAll(/Play order:\s*([^.\n]+)/gi)].pop()?.[1];
-  const fromScript = said ? (said.match(/S\d+[A-Za-z]?/g) ?? []).filter((s) => ids.includes(s)) : [];
-  const base = fromScript.length >= 2 ? fromScript : cutOrder.filter((s) => ids.includes(s));
-  const rest = ids.filter((s) => !base.includes(s)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  return [...new Set([...base, ...rest])];
-}
+/** The play order (components/edit/filmOrder.ts: one rule for the engine, the Edit page and the take tool). */
+export { playOrder } from '@/components/edit/filmOrder';
 
 /** A generation of the film: its shots file's shots, its newest prompt's SHOT ids and sections. */
 export interface LiveGen { name: string; scene: string; plan?: { id: string; t0?: number; t1?: number }[]; prompt?: string[]; newest?: { shots: PromptShot[]; lines: string[] } }

@@ -269,7 +269,7 @@ export function Composer({ film, compact }: { film: string; compact?: boolean })
   }
   function go(text: string, selected: typeof chips) {
     // the box clears and the message shows in the thread now; if it does not go, the thread keeps it with a retry
-    void send(text, { film, page, pinned, selected, playhead });
+    void send(text, { film, page, pinned, selected, playhead, ...(filmState?.sceneNames ? { sceneNames: filmState.sceneNames } : {}) });
     setDraft('');
     setDraftRefs(() => ({}));
     card.setOpen(undefined);

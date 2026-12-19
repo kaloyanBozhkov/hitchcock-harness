@@ -1,6 +1,7 @@
 import { connection } from 'next/server';
 import { isMock, mockState, mockWatch } from '@/fixtures/mock';
 import { getFilmState } from '@/server/films/state';
+import { liveFlow } from '@/server/flow';
 import { followFilm, watchFilm } from '@/server/films/watcher';
 import { jsonOrUnchanged } from '@/server/answer';
 import { stateSse as sse } from '@/server/films/stateStream';
@@ -21,10 +22,13 @@ const newMockStamp = (film: string): void => {
   const at = mockStamps.get(film);
   if (!at || Date.now() - Date.parse(at) > 100) mockStamps.set(film, new Date().toISOString());
 };
+// a sample film follows the live flow too (HARNESS_FLOW_DIR on a side server), read when the route is asked
+let mockFlow: { version: string } | undefined;
 const mockNow = (film: string): ReturnType<typeof mockState> => {
   const s = mockState(film);
   const at = mockStamps.get(film);
-  return s && at ? { ...s, updatedAt: at } : s;
+  const f = s && mockFlow ? { ...s, flow: mockFlow } : s;
+  return f && at ? { ...f, updatedAt: at } : f;
 };
 
 export async function GET(req: Request, { params }: RouteContext<'/api/films/[film]/state'>) {
@@ -32,6 +36,7 @@ export async function GET(req: Request, { params }: RouteContext<'/api/films/[fi
   const { film } = await params;
   const stream = new URL(req.url).searchParams.get('stream') === '1';
   if (isMock()) {
+    mockFlow = { version: (await liveFlow()).version };
     const state = mockNow(film);
     if (!state) return Response.json({ error: `No film "${film}"` }, { status: 404 });
     // a change in memory (a sample release, stage 3; a sample story or script saved, ASKS 64) sends the state again,

@@ -89,6 +89,11 @@ ok('Release: the release file started is in work, with no social/kit.md', named.
 const relOnly = v32((s) => { s.post = { cuts: [], masters: [], captions: [], release: { path: 'social/release.json' } }; });
 // a release file without a final is the texts started early, said so ("texts, no final")
 ok('Release: a release file without a final is in work, the texts with no final; the Sound step does not take it as done', relOnly.nodes.release.state === 'running' && relOnly.nodes.release.short === 'texts, no final' && relOnly.nodes.release.status === 'Texts started · no final yet' && relOnly.nodes.sound.state !== 'done', [relOnly.nodes.release.state, relOnly.nodes.release.short, relOnly.nodes.release.status, relOnly.nodes.sound.state]);
+// no release file, and the film has its first take (no cut): the step says the texts can start
+const firstTake = v32((s) => { s.post = { cuts: [], masters: [], captions: [] }; s.cut = undefined; s.scenes = [{ ...s.scenes[0], takes: [{ id: 'take1', kind: 'take', path: 'generations/G1/takes/take1/G1-take1.mp4' }] }]; });
+ok('Release: a first take and no release file, the texts can start', firstTake.nodes.release.state === 'waiting' && firstTake.nodes.release.short === 'texts can start' && firstTake.nodes.release.status === 'The texts can start · no final yet', [firstTake.nodes.release.state, firstTake.nodes.release.short, firstTake.nodes.release.status]);
+const noTake = v32((s) => { s.post = { cuts: [], masters: [], captions: [] }; s.cut = undefined; s.scenes = [{ ...s.scenes[0], takes: [{ id: 'take1', kind: 'take', flight: { at: '2026-12-16T10:00:00.000Z' } }] }]; });
+ok('Release: a take still generating is not a first take', noTake.nodes.release.short !== 'texts can start', noTake.nodes.release.short);
 const old = v32((s) => { s.post = { cuts: [], masters: [], captions: [], finals: ['cut/old-film-final-clean.mp4'], kit: 'social/kit.md' }; });
 ok('older films: a finished film named final still makes Sound done, the kit still starts Release', old.nodes.sound.state === 'done' && old.nodes.release.state === 'running' && old.nodes.release.short === 'kit', [old.nodes.sound.state, old.nodes.release.state, old.nodes.release.short]);
 const mix = v32((s) => { s.sound = { counts: { mix: 1 } }; });

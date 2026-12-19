@@ -58,3 +58,15 @@ export function setPlaceSettings(film: string, change: Partial<PlaceSettings>): 
   chain = run.catch(() => undefined);
   return run;
 }
+
+/** A new film's entry: on, with the default engine named in it, so a later change of the default does not
+ *  move it. A film that already has an entry keeps it. Never throws: a film is made without it, with one log line. */
+export async function placeOnForNewFilm(film: string): Promise<PlaceSettings | undefined> {
+  try {
+    if ((await readAll())[film]) return undefined;
+    return await setPlaceSettings(film, { on: true, engine: PLACE_DEFAULTS.engine });
+  } catch (e) {
+    console.log(`[harness] place engine: could not turn it on for the new film ${film} (${String(e)}); turn it on with npm run take-place:switch -- --film ${film} --on`);
+    return undefined;
+  }
+}

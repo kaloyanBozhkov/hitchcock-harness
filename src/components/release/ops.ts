@@ -45,6 +45,10 @@ export type ReleaseOp =
   | { op: 'link'; platform: string; field: string; with: string; fields?: string[] }
   /** The master that goes out. The server builds `final` (companions, name); the page sends the master's path. */
   | { op: 'nameFinal'; final: ReleaseFinal }
+  /** "Post the final / Post the smaller file": which file goes out, the user's tap (`final.posts`). A
+   *  platform already asked keeps the file of its ask. The route asks for the smaller file when it is chosen and not
+   *  made yet. */
+  | { op: 'setPosts'; posts: 'final' | 'smaller' }
   /** "Start the texts now": the release file made with no final, so the texts can be written before there is
    *  one. Alma starts it the same way (recipes/release.md). A file that is there already is left as it is. The route
    *  allows it only once the film has a cut. */
@@ -88,7 +92,7 @@ export type ReleaseOp =
   | { op: 'request'; platform: string; what: 'unschedule' | 'stop' | 'check' };
 
 export type OpName = ReleaseOp['op'];
-export const OP_NAMES: OpName[] = ['start', 'pick', 'setText', 'saveOption', 'addOption', 'setPartText', 'confirm', 'tick', 'setRoute', 'unlink', 'link', 'nameFinal', 'ask', 'cancelAsk', 'go', 'pasteLink', 'postedNoLink', 'removeLink', 'answer', 'undoAnswer', 'pickThumbnail', 'thumbnailOwn', 'pickFrame', 'frameToOthers', 'request'];
+export const OP_NAMES: OpName[] = ['start', 'pick', 'setText', 'saveOption', 'addOption', 'setPartText', 'confirm', 'tick', 'setRoute', 'unlink', 'link', 'nameFinal', 'setPosts', 'ask', 'cancelAsk', 'go', 'pasteLink', 'postedNoLink', 'removeLink', 'answer', 'undoAnswer', 'pickThumbnail', 'thumbnailOwn', 'pickFrame', 'frameToOthers', 'request'];
 
 /** `spread`: the user's first title, text or tags, set on the other platforms in the same write (spread.ts). */
 export type OpResult = { ok: true; file: ReleaseFile; said: string; spread?: Spread[] } | { ok: false; refused: string };
@@ -418,6 +422,20 @@ function applyOne(file: ReleaseFile | undefined, op: ReleaseOp, now: Date): OpRe
       if (op.file !== undefined && op.file !== fin.path && op.file !== fin.companions.post?.path) return no('That file is not the final or its smaller file.');
       x.p.send = { asked: { at, when: op.when, text: Object.fromEntries(x.p.fields.map((k) => [k.id, k.text])), ...(op.file ? { file: op.file } : {}) } };
       return { ok: true, file: f, said: op.when === 'now' ? `Post ${x.p.name} now` : `Schedule ${x.p.name} for ${new Date(op.when).toISOString()}` };
+    }
+    case 'setPosts': {
+      const fin = f.final;
+      if (!fin) return no(NO_FINAL_WHY);
+      if (!fin.companions.post) return no('This final was named before the smaller file existed: the final itself goes out.');
+      if (fin.companions.post.path === fin.path) return no('The final is a smaller file already: there is no other file to post.');
+      const want = op.posts;
+      if ((want === 'final') === (fin.posts === 'final')) return { ok: true, file: f, said: want === 'final' ? 'The final itself already goes out' : 'The smaller file already goes out' };
+      fin.posts = want;
+      fin.postsBy = 'user';
+      fin.postsWhy = want === 'final' ? 'The user chose to post the final itself.' : 'The user chose to post the smaller file.';
+      // a platform asked (or past it) keeps the file of its ask (outfile.ts)
+      const kept = f.platforms.filter((p) => p.send.asked && !anyPosted(p)).map((p) => p.name);
+      return { ok: true, file: f, said: `${want === 'final' ? 'The final itself goes out, not its smaller file' : 'The smaller file of the final goes out'}${kept.length ? `. ${nameList(kept)} keep${kept.length === 1 ? 's' : ''} the file of ${kept.length === 1 ? 'its' : 'their'} ask` : ''}` };
     }
     case 'cancelAsk': {
       const x = find(f, op.platform);
@@ -775,8 +793,10 @@ function nameFinal(file: ReleaseFile | undefined, final: ReleaseFinal, now: Date
     // still to post: an ask waiting for its go sends the new final (or its smaller file) instead of the old one
     const a = p.send.asked;
     if (a?.file !== undefined) {
-      if (a.file === old.path) a.file = final.path;
-      else if (a.file === old.companions.post?.path) a.file = final.companions.post?.path ?? final.path;
+      // the file that goes out of the old final becomes the new one's (its final itself, when it posts that)
+      const outOf = (x: ReleaseFinal) => (x.posts === 'final' || !x.companions.post ? x.path : x.companions.post.path);
+      if (a.file === old.path) a.file = old.posts === 'final' ? outOf(final) : final.path;
+      else if (a.file === old.companions.post?.path) a.file = outOf(final);
     }
     // a cover frame picked by its time on the old final: kept, flagged to check on the new one
     const t = p.thumbnail;
@@ -802,12 +822,13 @@ export function parseOp(raw: unknown): ReleaseOp | string {
   const need = (...keys: string[]) => keys.filter((k) => typeof o[k] !== 'string');
   const want: Record<OpName, string[]> = {
     start: [], pick: ['platform', 'field', 'candidate'], saveOption: ['platform', 'field', 'candidate'], addOption: ['platform', 'field', 'text'], setText: ['platform', 'field', 'text'], setPartText: ['platform', 'part', 'text'], confirm: ['fact', 'value'], tick: ['platform', 'list', 'step'],
-    setRoute: ['platform', 'route'], unlink: ['platform', 'field'], link: ['platform', 'field', 'with'], nameFinal: [], ask: ['platform', 'when'],
+    setRoute: ['platform', 'route'], unlink: ['platform', 'field'], link: ['platform', 'field', 'with'], nameFinal: [], setPosts: ['posts'], ask: ['platform', 'when'],
     cancelAsk: ['platform'], go: ['platform'], pasteLink: ['platform', 'link'], postedNoLink: ['platform'], removeLink: ['platform'], answer: ['platform', 'field', 'note', 'action'], undoAnswer: [],
     pickThumbnail: ['platform', 'option'], thumbnailOwn: ['platform'], pickFrame: ['platform'], frameToOthers: ['platform'], request: ['platform', 'what'],
   };
   const missing = need(...want[o.op as OpName]);
   if (missing.length) return `"${o.op}" needs ${missing.map((m) => `"${m}"`).join(', ')} as text.`;
+  if (o.op === 'setPosts' && o.posts !== 'final' && o.posts !== 'smaller') return '"setPosts" needs "posts": "final" or "smaller".';
   if (o.op === 'tick' && typeof o.done !== 'boolean') return '"tick" needs "done": true or false.';
   if ((o.op === 'pasteLink' || o.op === 'postedNoLink' || o.op === 'removeLink') && o.place !== undefined && typeof o.place !== 'string') return '"place" is the id of one of the platform\'s places ("aivideos").';
   if (o.op === 'ask' && o.file !== undefined && typeof o.file !== 'string') return '"ask" takes "file" as text.';

@@ -255,6 +255,10 @@ export const STEP_SHORT: Record<StepId, string> = {
   master: 'the master', final: 'the final', posted: 'publishing',
 };
 
+/** The first step's name when the live flow has one yes at the end (v3.5, D19): the user's word, not a yes on the cut. */
+export const READY_NAME = 'Ready for 1080p';
+export const READY_SHORT = 'ready for 1080p';
+
 /** What a press does. The page maps each to its own call; only `release` leaves the page. */
 export type LeftDo =
   | { kind: 'tick'; tick: TickId }
@@ -342,6 +346,10 @@ export interface LeftInput {
   /** The list is the one on the film page: what the user ticks is ticked on the Edit page, so a tick there is a way to
    *  the Edit page's step, and a tick is taken back there. */
   board?: boolean;
+  /** The live flow has one yes at the end, on the master (Film Flow v3.5 and later, D19): no yes on the cut by version.
+   *  The first step is then the user's word that the film is ready for 1080p (the same tick, `approved`), and it is also
+   *  done once the 1080p is under way (a standing word can start it). */
+  oneYes?: boolean;
 }
 
 /** A step's tick, on the film page: the way to the Edit page where it is made. */
@@ -402,9 +410,13 @@ export function whatIsLeft(i: LeftInput): LeftView {
   for (const e of early) drafts.push({ id: e.id, done: e.done, facts: e.facts, row: e.row, ...(e.act ? { act: e.act } : {}), ...(e.wait ? { wait: e.wait, waitFull: e.waitFull } : {}) });
   const before = early.length > 0 && early.some((e) => !e.done);
 
-  // 1. the cut approved at 480p: the record's yes, else the user's tick
-  if (i.approved) drafts.push({ id: 'approved', done: true, facts: `approved at ${i.approved.version}${ch(i.approved.version)}`, row: { kind: 'start' } });
+  // 1. the cut approved at 480p: the record's yes, else the user's tick. One yes at the end (v3.5, D19): no yes on the cut;
+  //    the step is the user's word that the film is ready for 1080p, done too once the 1080p is under way
+  const oneYes = !!i.oneYes;
+  if (i.approved) drafts.push({ id: 'approved', done: true, facts: `${oneYes ? 'said ready' : 'approved'} at ${i.approved.version}${ch(i.approved.version)}`, row: { kind: 'start' } });
   else if (t.approved) drafts.push({ id: 'approved', done: true, ticked: 'approved', facts: `ticked by you ${at(t.approved)}${ch(t.approved.cut, t.approved)}`, row: { kind: 'start' } });
+  else if (oneYes && i.full && i.full.full > 0) drafts.push({ id: 'approved', done: true, facts: 'the 1080p is under way', row: { kind: 'start' } });
+  else if (oneYes) drafts.push({ id: 'approved', done: false, facts: 'say when the film is ready for 1080p; no yes on the cut is asked', row: { kind: 'start' }, act: { label: 'Ready for 1080p', do: { kind: 'tick', tick: 'approved' } } });
   else drafts.push({ id: 'approved', done: false, facts: 'the record does not say a cut was approved', row: { kind: 'start' }, act: { label: i.edited ? 'Approve this cut' : `Approve ${i.cut}`, do: { kind: 'tick', tick: 'approved' } } });
 
   // 2. the 1080p: every shot full size and no take marked to redo
@@ -475,7 +487,7 @@ export function whatIsLeft(i: LeftInput): LeftView {
     // nothing to approve or upscale before the takes are in
     for (const d of drafts) {
       if (d.id === 'approved') d.facts = 'after the first takes are in';
-      if (d.id === 'full') { d.facts = 'after the cut is approved'; d.done = false; }
+      if (d.id === 'full') { d.facts = oneYes ? 'after you say the film is ready for 1080p' : 'after the cut is approved'; d.done = false; }
       if (d.id === 'sound' && !t.sound && i.sound.music + i.sound.effects === 0) d.facts = 'no music yet';
     }
   }
@@ -499,11 +511,18 @@ export function whatIsLeft(i: LeftInput): LeftView {
       delete d.ticked;
     }
   }
-  const cur = drafts.find((d) => !d.done)?.id;
+  // One yes at the end (v3.5: the tick is kept, nothing is locked): the sound tick is the
+  // user's own reminder and holds nothing. The later steps run as if it were done; the unticked sound step keeps its
+  // "Listened through" beside them once every step before it is done. It is the current step only when no later step
+  // is left to do.
+  const si = drafts.findIndex((d) => d.id === 'sound');
+  const free = oneYes && !t.sound && si >= 0 && !drafts[si].done && drafts.slice(0, si).every((d) => d.done) ? drafts[si] : undefined;
+  const cur = (drafts.find((d) => !d.done && d !== free) ?? free)?.id;
   const steps: LeftStep[] = drafts.map((d, k) => {
     const { act, also, wait, waitFull, ...rest } = d;
     const on = d.id === cur;
-    return { ...rest, n: k + 1, name: STEP_NAME[d.id], current: on, ...(on && act ? { action: act } : {}), ...(on && also ? { also } : {}), ...(on && wait ? { wait, ...(waitFull ? { waitFull } : {}) } : {}) };
+    const offer = on || d === free;
+    return { ...rest, n: k + 1, name: oneYes && d.id === 'approved' ? READY_NAME : STEP_NAME[d.id], current: on, ...(offer && act ? { action: act } : {}), ...(offer && also ? { also } : {}), ...(on && wait ? { wait, ...(waitFull ? { waitFull } : {}) } : {}) };
   });
   const done = steps.filter((x) => x.done).length;
   return {
@@ -512,7 +531,7 @@ export function whatIsLeft(i: LeftInput): LeftView {
     ...(i.ready ? { left: steps.length - done } : {}),
     count: i.ready ? leftWords(steps.length - done) : '',
     footer: posted ? 'Published on every platform. The film is done.' : t.posted ? 'Publishing ticked done by you. The film is done.' : 'The film is done when it is published on every platform.',
-    next: cur ? STEP_SHORT[cur] : 'nothing left',
+    next: cur ? (oneYes && cur === 'approved' ? READY_SHORT : STEP_SHORT[cur]) : 'nothing left',
     ...(early.length ? { early: { n: early.length, done: !before } } : {}),
   };
 }

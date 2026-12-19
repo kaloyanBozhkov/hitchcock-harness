@@ -23,6 +23,7 @@ import { itemHref, settledItemsOf, soundsOf, waitItemsOf, type WaitItem } from '
 import { useKept } from './useKept';
 import { refData } from '@/components/lib/refPick';
 import { waitRefOf } from '@/components/shell/refItems';
+import { useSceneNames } from '@/components/data/sceneNames';
 
 /** The flow and what waits in it, for the film on screen; undefined until the film is read. */
 export function useWaitingNow(): { s: FilmState; flow: Flow; items: WaitItem[] } | undefined {
@@ -106,6 +107,7 @@ function Row({ it, w, here, from, open, onOpen }: { it: WaitItem; w: { s: FilmSt
   const place = where && where !== it.title ? where : undefined;
   const toRepo = (rel: string) => repoPath(s.film.folder, s.film.repo, rel);
   const li = useRef<HTMLLIElement>(null);
+  const sn = useSceneNames();
   // opened from a step's line: brought into view
   useEffect(() => { if (open) li.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [open]);
   const chip = (id: string, label: string) => ui.addChip({ id, label });
@@ -124,9 +126,9 @@ function Row({ it, w, here, from, open, onOpen }: { it: WaitItem; w: { s: FilmSt
           {it.word}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="line-clamp-2 text-[13px] font-medium leading-snug text-ink" title={it.title}>{it.title}</span>
-          <span className="line-clamp-2 text-[12px] leading-snug text-sub" title={[place, it.cost ?? it.line].filter(Boolean).join(' · ')}>
-            {place}{place && (it.cost || it.line) ? ' · ' : ''}{it.cost ? <span data-wait-cost className="text-ink-3">{it.cost}</span> : it.line ?? ''}
+          <span className="line-clamp-2 text-[13px] font-medium leading-snug text-ink" title={sn.text(it.title)}>{sn.text(it.title)}</span>
+          <span className="line-clamp-2 text-[12px] leading-snug text-sub" title={sn.text([place, it.cost ?? it.line].filter(Boolean).join(' · '))}>
+            {place}{place && (it.cost || it.line) ? ' · ' : ''}{it.cost ? <span data-wait-cost className="text-ink-3">{it.cost}</span> : sn.text(it.line ?? '')}
           </span>
           {/* the sounds to choose between, each heard right here */}
           {sounds.length > 0 && (

@@ -346,6 +346,7 @@ async function call(op: string, film: string | undefined, args: Record<string, u
       return a ? a.messageTask(String(args.id), String(args.message ?? '')) : { ok: false, error: 'no such task' };
     }
     case 'tellNext': ensure(need()).tellNext(String(args.line ?? ''), String(args.note ?? '')); return true;
+    case 'tellNow': callOff('a note for Alma'); ensure(need()).tellNow(String(args.line ?? ''), String(args.note ?? '')); return true; // it is a message to her
     case 'hide': ensure(need()).hide((args.ids as string[]) ?? [], typeof args.resultId === 'string' ? args.resultId : undefined); return true;
     case 'learnEnded': {
       const cards = new Map(((args.cards as TaskCard[]) ?? []).map((c) => [c.id, c]));

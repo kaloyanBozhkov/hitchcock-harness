@@ -118,16 +118,29 @@ export function cells(row: string): string[] {
 }
 
 /** Every markdown table in a text: header cells and data rows. */
-export function tables(text: string): { header: string[]; rows: string[][]; line: number }[] {
+export function tables(text: string, opts: { acrossBlank?: boolean } = {}): { header: string[]; rows: string[][]; line: number; rowLines: number[]; blanks: number[] }[] {
   const lines = text.split('\n');
-  const out: { header: string[]; rows: string[][]; line: number }[] = [];
+  const out: { header: string[]; rows: string[][]; line: number; rowLines: number[]; blanks: number[] }[] = [];
+  const isSep = (l: string | undefined): boolean => /^\s*\|\s*:?-{2,}/.test(l ?? '');
   for (let i = 0; i < lines.length - 1; i++) {
-    if (!lines[i].trim().startsWith('|') || !/^\s*\|\s*:?-{2,}/.test(lines[i + 1])) continue;
+    if (!lines[i].trim().startsWith('|') || !isSep(lines[i + 1])) continue;
     const header = cells(lines[i]).map((h) => h.toLowerCase());
     const rows: string[][] = [];
+    const rowLines: number[] = [];
+    const blanks: number[] = [];
     let j = i + 2;
-    for (; j < lines.length && lines[j].trim().startsWith('|'); j++) rows.push(cells(lines[j]));
-    out.push({ header, rows, line: i + 1 });
+    for (; j < lines.length; j++) {
+      if (lines[j].trim().startsWith('|')) { rows.push(cells(lines[j])); rowLines.push(j + 1); continue; }
+      // acrossBlank: blank lines between two rows of one table (a row written after a stray empty line in taste.md)
+      // keep the table going, unless what follows is a new table's header
+      if (!opts.acrossBlank || lines[j].trim()) break;
+      let k = j;
+      while (k < lines.length && !lines[k].trim()) k++;
+      if (k >= lines.length || !lines[k].trim().startsWith('|') || isSep(lines[k + 1])) break;
+      for (let b = j; b < k; b++) blanks.push(b + 1);
+      j = k - 1;
+    }
+    out.push({ header, rows, line: i + 1, rowLines, blanks });
     i = j - 1;
   }
   return out;

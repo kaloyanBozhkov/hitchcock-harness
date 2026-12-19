@@ -56,7 +56,7 @@ function record(scene: string, take: number, job: string, prompt: string, media:
       ...(/locations\//.test(file) ? { view: true } : { view: false }), ...(/page-(\d+)/.test(file) ? { page: Number(/page-(\d+)/.exec(file)![1]) } : {}), uploaded: '2026-11-14' };
   });
   return {
-    about: 'What was sent to the model for this take, written at submission (Flow v3.4 - 7 Takes, step 8).',
+    about: 'What was sent to the model for this take, written at submission (the flow note 7 Takes, step 8).',
     written_by: 'tools/takes/record_sent.py', written: '2026-11-14T09:12:40Z',
     take: `${scene}-take${take}`, kind: 'take', id: scene, take_number: take, job_id: job, submitted: '2026-11-14T09:12:31Z',
     model: 'seedance_2_5',

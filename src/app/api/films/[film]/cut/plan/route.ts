@@ -24,6 +24,7 @@ import { CutError } from '@/server/edit/timeline';
 import { WorkingError } from '@/server/edit/working';
 import { bodyOf, refusal, storeFor, type Ctx } from '@/server/edit/working-http';
 import type { TakeIn } from '@/components/edit/planned';
+import { SCENE_ID } from '@/lib/scene-id';
 
 async function sourceOf(slug: string) {
   if (isMock()) return mockPlanSource(slug);
@@ -86,7 +87,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     const b = await bodyOf(req);
     if (b.rev !== undefined && (typeof b.rev !== 'number' || !Number.isInteger(b.rev))) throw new WorkingError('bad-request', 'rev must be the working cut\'s rev (a whole number)', 400);
     const o = { by: b.by === 'user' ? 'user' as const : 'alma' as const, ...(typeof b.rev === 'number' ? { rev: b.rev } : {}) };
-    const scene = typeof b.scene === 'string' && /^S\d+[A-Za-z]?$/.test(b.scene) ? b.scene : undefined;
+    const scene = typeof b.scene === 'string' && SCENE_ID.test(b.scene) ? b.scene : undefined;
     let out;
     if (b.action === 'update') out = await planUpdate(s, await sourceOf(slug), o);
     else if (b.action === 'take') {

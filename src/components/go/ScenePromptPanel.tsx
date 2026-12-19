@@ -13,6 +13,8 @@ import { IconChevronRight } from '@/components/shell/icons';
 import { CheckLine, Credits, MediaList, PromptQC, PromptText } from './GoScene';
 import { creditsBasis, fmtCr, goMessage, useGo } from './lib';
 import { cn } from '@/lib/utils';
+import { sceneLabel } from '@/lib/scene-id';
+import { oneApproval } from '@/lib/flow-version';
 
 export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: FilmState; base: string }) {
   const ui = useUI();
@@ -28,6 +30,8 @@ export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: Fil
     const pv = sc.promptVersions.find((x) => x.version === v);
     ui.addChip({ id: `prompt:${sc.id}:${v}`, label: `${sc.id} · prompt ${v}`, ref: pv ? repoPath(state.film.folder, state.film.repo, pv.path) : undefined });
   };
+  // from v3.5 a scene's first take goes on the previz approval (D12): no go of its own is asked for it here
+  const firstCovered = oneApproval(state.flow?.version) && !sc.takes.some((t) => t.kind === 'take');
   const goOnly = () => {
     if (!g) return;
     ui.command({ id: `go:${g.id}`, label: `Go · ${g.id} only · ≈ ${fmtCr(g.credits ?? 0)}` }, goMessage([g]).replace(`Go for the video: ${g.id} `, `Go for the video: ${g.id} only `));
@@ -35,7 +39,7 @@ export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: Fil
   };
 
   return (
-    <article aria-label={`${sc.id} prompt`} className="flex min-w-0 flex-col rounded-[12px] border border-edge bg-well">
+    <article aria-label={`${sceneLabel(state.sceneNames, sc.id)} prompt`} className="flex min-w-0 flex-col rounded-[12px] border border-edge bg-well">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-3.5">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[14.5px] font-semibold">Prompt <span className="font-mono text-[13.5px] font-medium">{p?.version ?? newest ?? '—'}</span>{old && <span className="ml-2 text-[12px] font-normal text-warn">an older version · the newest is {newest}</span>}</span>
@@ -78,14 +82,14 @@ export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: Fil
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="flex items-baseline gap-2"><span className="lbl">Quote</span><Credits scene={g} review={review} /></span>
               <span className="text-[12px] leading-normal text-sub" title={creditsBasis(g, review)}>
-                {g.duration !== undefined ? `${g.duration} s at ${p?.media?.settings.resolution ?? '480p'}` : 'no length yet'}{review?.rate ? ` · ${review.rate.crPerSec} cr/s, as spend.md's seedance_2_5 rows` : ''} · nothing is spent until you say go
+                {g.duration !== undefined ? `${g.duration} s at ${p?.media?.settings.resolution ?? '480p'}` : 'no length yet'}{review?.rate ? ` · ${review.rate.crPerSec} cr/s, as spend.md's seedance_2_5 rows` : ''}{firstCovered ? ' · its first take goes on your approval of the previz' : ' · nothing is spent until you say go'}
               </span>
             </span>
             <span className="flex flex-none flex-wrap items-center gap-2">
               <Link href={`${base}/go`} className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium text-sub no-underline hover:text-ink">Review every scene<IconChevronRight size={13} /></Link>
-              <Btn disabled={!g.ready || old} onClick={goOnly} title={old ? `The go sends the newest prompt, ${newest}` : g.ready ? undefined : g.blockers[0]}>
-                Go for {sc.id} only{g.credits !== undefined ? <span className="font-normal text-sub tabular-nums">· ≈ {fmtCr(g.credits)}</span> : null}
-              </Btn>
+              {!firstCovered && <Btn disabled={!g.ready || old} onClick={goOnly} title={old ? `The go sends the newest prompt, ${newest}` : g.ready ? undefined : g.blockers[0]}>
+                Go for {sceneLabel(state.sceneNames, sc.id)} only{g.credits !== undefined ? <span className="font-normal text-sub tabular-nums">· ≈ {fmtCr(g.credits)}</span> : null}
+              </Btn>}
             </span>
           </div>
         </>

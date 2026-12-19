@@ -62,7 +62,7 @@ async function main() {
   const slug = opt('film');
   if (!slug) stop('say --film <film> (its folder name under assets/films/).');
   const scene = opt('scene')?.toUpperCase();
-  if (scene !== undefined && !/^S\d+[A-Z]?$/.test(scene)) stop(`--scene is a scene id like S5: "${opt('scene')}" is not.`);
+  if (scene !== undefined && !/^S\d+(?:\.\d+)?[A-Z]?$/.test(scene)) stop(`--scene is a scene id like S5: "${opt('scene')}" is not.`);
   const only = (['takes', 'cards', 'spend'] as const).filter((k) => flag(k));
   const all = flag('all');
   const show = (k: 'cut' | 'takes' | 'cards' | 'spend') => all || (only.length ? (only as readonly string[]).includes(k) : true);

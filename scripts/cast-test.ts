@@ -1,5 +1,5 @@
 // npm run cast:test
-// The cast as the board and the character pages read it (ASKS 46, 14 Nov 2026), on synthetic film folders of the shape
+// The cast as the board and the character pages read it, on synthetic film folders of the shape
 // A sample film has: a character taken whole from the library (a face pick file and a sheet, no rounds),
 // a character in two looks whose video element is filed under its looks (elements/C04a, elements.json "C04a"), a group,
 // a character with no lines, and one still at the face round. Checks the two lines that were false on 14 Nov ("no
@@ -16,7 +16,7 @@ import { blockOrder } from '../src/components/characters/CharacterView';
 import { clothingParts, faceDone, faceParts, elementParts, voiceDone } from '../src/components/lib/derive';
 import { flowOf } from '../src/components/lib/flow';
 import { waitItemsOf } from '../src/components/flow/waitList';
-import type { TastePickX } from '../src/server/films/read/taste';
+import { readTasteAll, tasteFor, type TastePickX } from '../src/server/films/read/taste';
 import type { CharacterRef, FilmState } from '../src/server/types';
 import { asksId, castByKind, castKey, groupLine, lookOfWait, memberOf, plainName, scenesWords, waitAbout } from '../src/components/lib/castKinds';
 import { memberLine, castTabLine } from '../src/components/cast/CastTab';
@@ -129,6 +129,41 @@ async function clothingFromTaste(): Promise<void> {
   }
 }
 
+/** A character made from one picture (a film's C03): cast/C03-boy/pick.png, no
+ *  pick-face.png, no rounds. Not approved by itself; Alma's taste row "C03 lock: … " with the pick **locked** approves
+ *  it, and so it does when it sits after an empty line inside the record's table (taste.md had one,
+ *  and every row after it was read as no row). */
+async function onePictureSheet(): Promise<void> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cast-test-onepic-'));
+  try {
+    await put(dir, 'cast/C03-boy/pick.png');
+    const read = async (rows: TastePickX[]) => (await readCharacters({ dir, warn: new Warnings() }, undefined, rows, false)).find((c) => c.id === 'C03')!;
+    const st = (c: CharacterRef) => ({ characters: [c], locations: [], scenes: [], spend: { lines: [] }, film: { status: 'in-progress' } } as unknown as FilmState);
+    const before = await read([]);
+    ok('one picture: the sheet is read, not approved', before.sheet?.path === 'cast/C03-boy/pick.png' && !before.sheet.approved && !before.reused, before.sheet);
+    ok('one picture: its sheet waits in "Waiting for you"', waitItemsOf(flowOf(st(before), [])).some((x) => x.key === 'gate:pick:C03:sheet'), waitItemsOf(flowOf(st(before), [])).map((x) => x.key));
+    const repo = await mkdtemp(path.join(os.tmpdir(), 'cast-test-taste-'));
+    try {
+      const head = '| Date | Film | Choice | The candidates | The pick | The user\'s words | Predicted | Right? | What it says |\n|---|---|---|---|---|---|---|---|---|\n';
+      const old = '| 2026-11-30 | Old Film | C01 sheet | v1 (1) | **approved** | – | – | – | x |\n';
+      const lock = '| 2026-12-18 | Test | C03 lock: the boy (sheet v1, made as a test picture; no face round, no voice) | cast/C03-boy/pick.png (1) | **locked** | "ok" | – | – | Locked as shown. |\n';
+      await writeFile(path.join(repo, 'taste.md'), `# Taste\n\n## The record\n\n${head}${old}\n${lock}\n## Score\n\n| a | b |\n|---|---|\n| 1 | 2 |\n`);
+      const w = new Warnings();
+      const all = await readTasteAll(repo, w);
+      const rows = tasteFor(all, ['Test']);
+      ok('taste: a row after an empty line inside the table is read', rows.length === 1 && rows[0].what.startsWith('C03 lock') && rows[0].pick === 'locked', all.map((r) => r.what));
+      ok('taste: the empty line is named in the warnings, and the next table stays its own', w.list.some((x) => /line 8: an empty line inside the table/.test(x)) && all.length === 2, w.list);
+      const after = await read(rows);
+      ok('one picture: Alma\'s "C03 lock" row approves it', after.sheet?.approved === true, after.sheet);
+      ok('one picture: approved, its sheet no longer waits', !waitItemsOf(flowOf(st(after), [])).some((x) => x.key === 'gate:pick:C03:sheet'), waitItemsOf(flowOf(st(after), [])).map((x) => x.key));
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
 const dir = await film();
 try {
@@ -180,6 +215,7 @@ try {
 }
 await voiceFromTaste();
 await clothingFromTaste();
+await onePictureSheet();
 await propVersions();
 byKind();
 reviewR3();

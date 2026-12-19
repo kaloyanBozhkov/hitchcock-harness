@@ -20,7 +20,9 @@ export interface SceneNow {
 const rank = (t: TakeRef): number => (t.verdict === 'good' ? 3 : t.verdict === 'usable' ? 2 : t.verdict === 'redo' ? 0 : 1);
 const lower = (s?: string): string => (s ? s[0].toLowerCase() + s.slice(1) : '');
 
-export function sceneNow(sc: SceneRef, cut: CutInfo | undefined, tasks: TaskCard[], delivered: boolean): SceneNow {
+/** `oneGo`: the live flow's previz approval is the go for the first takes (v3.5 and later, D12): a checked prompt is then
+ *  ready for its take, not for a go. */
+export function sceneNow(sc: SceneRef, cut: CutInfo | undefined, tasks: TaskCard[], delivered: boolean, oneGo = false): SceneNow {
   const takes = sc.takes;
   const landed = takes.filter((t) => t.path);
   const running = takes.filter((t) => !t.path && !t.stopped);
@@ -62,7 +64,7 @@ export function sceneNow(sc: SceneRef, cut: CutInfo | undefined, tasks: TaskCard
   const v = sc.promptVersions[sc.promptVersions.length - 1];
   if (!v) return { ...base, tone: 'idle', label: 'Not started', line: sc.sceneFile ? 'The shot list is written; no prompt yet' : 'No prompt yet' };
   if (v.checkPassed === false) return { ...base, tone: 'warn', label: 'Prompt check failed', line: `prompt ${v.version}` };
-  if (v.checkPassed) return { ...base, tone: 'idle', label: 'Ready for the go', line: `prompt ${v.version} passed its check; no take yet` };
+  if (v.checkPassed) return { ...base, tone: 'idle', label: oneGo ? 'Ready for its take' : 'Ready for the go', line: `prompt ${v.version} passed its check; no take yet` };
   return { ...base, tone: 'idle', label: 'Prompt being written', line: `prompt ${v.version}, not checked yet` };
 }
 

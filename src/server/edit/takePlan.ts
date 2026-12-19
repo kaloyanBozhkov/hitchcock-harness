@@ -96,7 +96,7 @@ export async function readTakePlan(filmDir: string, abs: string): Promise<TakePl
     }
     // 3. a scene's own take: the scene's shots file, the take's check, the newest prompt
     const rel = path.relative(filmDir, genDir).split(path.sep);
-    if (rel[0] !== 'generations' || rel.length !== 2 || !/^S\d+[A-Z]?$/.test(gen)) return undefined;
+    if (rel[0] !== 'generations' || rel.length !== 2 || !/^S\d+(?:\.\d+)?[A-Z]?$/.test(gen)) return undefined;
     const file = shotsFilePlan(await readJson(path.join(genDir, `${gen}-shots.json`)));
     if (file) return { ...file, from: 'the scene\'s shot list' };
     const check = rec(await readJson(path.join(takeDir, 'check.json')))?.planned_cuts;

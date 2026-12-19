@@ -673,9 +673,11 @@ async function main(): Promise<void> {
       check('small follows: master 2 there, the smaller file of master 1 no longer reads done', st2?.state !== 'done', `${st2?.state ?? 'not listed'}`);
       check('small follows: the final master 2 has no smaller file yet (the one there is of master 1); the final master 1 still has its own', fin2.companions.post?.path === 'cut/renders/v84-master-small.mp4'
         && post2?.state === 'none' && /made from cut\/renders\/v84-master\.mp4, not from the final/.test(post2.error ?? '') && post1b?.state === 'done', `post2 ${post2?.state} ${post2?.error} · post1 ${post1b?.state}`);
-      await F.queueCompanions(film, { ...fin2, companions: { post: fin2.companions.post } });
+      // the sample master is a few MB, so naming it posts the final as it is; the user's "Post the smaller file" asks for it
+      check('small follows: a final of 60 MB or less posts as it is, no smaller file asked on naming', fin2.posts === 'final' && fin2.postsBy === 'size', `${fin2.posts} ${fin2.postsBy}`);
+      await F.queueCompanions(film, { ...fin2, posts: 'smaller', postsBy: 'user', companions: { post: fin2.companions.post } });
       const waiting = (await F.companionStatus(film, fin2)).find((c) => c.key === 'post');
-      check('small follows: naming master 2 asks for its smaller file again', waiting?.state === 'queued' || waiting?.state === 'running', `${waiting?.state} ${waiting?.error ?? ''}`);
+      check('small follows: Post the smaller file on master 2 asks for its smaller file again', waiting?.state === 'queued' || waiting?.state === 'running', `${waiting?.state} ${waiting?.error ?? ''}`);
       await R.drain();
       const post2b = (await F.companionStatus(film, fin2)).find((c) => c.key === 'post');
       const rec = JSON.parse(readFileSync(path.join(rd, 'v84-master-small.json'), 'utf8')) as { small?: { from?: string } };

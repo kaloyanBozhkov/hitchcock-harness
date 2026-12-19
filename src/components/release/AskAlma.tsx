@@ -80,18 +80,19 @@ export function SinceRead({ film, p }: { film: string; p: Platform }) {
 }
 
 /** A release with a final and no platforms: one calm block, and while Alma works on it (her turn after the ask, or a
- *  task of hers about the release) it says so. With no final the same block; the
+ *  task of hers about the release once it was asked for) it says so. With no final (the texts started early) the same block; the
  *  ask then says there is no final and names the cut (`cut`). */
 export function NoTexts({ film, final, cut }: { film: string; final?: ReleaseFinal; cut?: string }) {
   const sendAs = useSendAsUser(film);
   const { workingSince, tasks, events, facts } = useThread();
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string>();
-  const releaseTask = tasks.some((t) => (t.state === 'running' || t.state === 'queued') && /release|texts?\b|caption/i.test(t.title));
   // naming the final already asked for them: said as sent, not offered again
   const v = final?.version;
   const asked = useMemo(() => textsAsked(events, tasks, { ...(v ? { final: { version: v } } : { early: true }), platforms: 0 }, facts?.textsAsks), [events, tasks, v, facts]);
-  const working = (sent && workingSince !== undefined) || releaseTask || asked;
+  // a task of hers whose title reads like the release ("captions", "texts") counts only after the ask (textsAsked):
+  // alone it locked the button while she worked on something else, the subtitles' captions for one
+  const working = (sent && workingSince !== undefined) || asked;
   const ask = async () => {
     const ok = await sendAs(final ? draftAsk(film, final) : draftAskEarly(film, cut));
     setSent(ok);

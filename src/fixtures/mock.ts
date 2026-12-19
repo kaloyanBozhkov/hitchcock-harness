@@ -24,6 +24,8 @@ import { cleanedSampleCut, cleanedSampleFilms, cleanedSampleState } from './clea
 import { withMockRemoved } from './removed';
 import { withMockInFlight } from './inflight';
 import { withMockSettled } from './settled';
+import { testSceneNames } from '@/server/films/read/sceneNames';
+import { checkSceneNames } from '@/lib/scene-id';
 
 export const isMock = () => process.env.MOCK === 'boards';
 const set = () => FIXTURES_BOARDS;
@@ -42,7 +44,15 @@ const runningListeners = (store.running ??= new Set());
 
 export const mockFilms = () => [...set().films, ...sampleFilms(), ...releaseSampleFilms(), ...leftSampleFilms(), ...castSampleFilms(), ...castKindFilms(), ...day1SampleFilms(), ...storySampleFilms(), ...soundSampleFilms(), ...soundCardsFilms(), ...afterlockSampleFilms(), ...elementsSampleFilms(), ...trimSampleFilms(), ...gapsSampleFilms(), ...cleanedSampleFilms()].map(withReleasing);
 export const mockLibrary = () => FIXTURE_LIBRARY;
-export const mockState = (film: string) => withMockSettled(film, withMockInFlight(film, withMockRemoved(film, withRelease(film, baseState(film)))));
+export const mockState = (film: string) => withMockSceneNames(film, withMockSettled(film, withMockInFlight(film, withMockRemoved(film, withRelease(film, baseState(film))))));
+/** A sample's shown scene names, only from the test record HARNESS_SCENE_NAMES_TEST names (read/sceneNames.ts),
+ *  checked as a film's own record is. Without it the samples keep their folder ids. */
+function withMockSceneNames<T extends FilmState | undefined>(slug: string, s: T): T {
+  const raw = s ? testSceneNames(slug) : undefined;
+  if (!s || raw === undefined) return s;
+  const { names } = checkSceneNames(raw, s.scenes.map((x) => x.id));
+  return Object.keys(names).length ? { ...s, sceneNames: names } : s;
+}
 /** The sample's release in brief, as the real reader puts it in the state (read/post.ts): the release file in memory
  *  (server/release/file.ts mockReleases) or its seed, and the ticks in memory (server/edit/left.ts mockLeft) or theirs,
  *  read off their shared globals so this file imports neither ("Waiting for you" for posting). */
@@ -107,10 +117,18 @@ export function mockSubscribe(film: string, l: Listener) {
 }
 
 /** Records the message as the user's and answers with a system line: nothing reaches Alma under MOCK. */
+/** The words that make the sample thread play a long wait (tests/flow/24-long-wait.mjs). */
+export const MOCK_LONG_WAIT = 'MOCK · a long wait';
+
 export function mockPost(film: string, text: string, context?: HarnessContext) {
   const at = new Date().toISOString();
   const id = Math.random().toString(36).slice(2, 10);
   emit(film, { kind: 'user', id: `u-${id}`, at, text, context });
+  // the long-wait line's sample (ThreadColumn Working): a message with these words plays a turn that has
+  // been in one Bash call for two minutes and five seconds, with no result yet
+  if (text.includes(MOCK_LONG_WAIT)) {
+    emit(film, { kind: 'tool_use', id: `t-${id}`, at: new Date(Date.now() - 125_000).toISOString(), name: 'Bash', summary: 'Bash · Render the master of v3 and wait for it', input: { command: 'npx tsx scripts/render-wait.ts --kind master', timeout: 600000 } });
+  }
   // the user wrote in the film: it goes to the top of the sidebar (sendToAlma does the same for a real film)
   noteUserWrote(film);
   setTimeout(() => emit(film, { kind: 'system', id: `s-${id}`, at: new Date().toISOString(), text: 'MOCK · not sent to Alma: the thread is served from fixtures' }), 400);

@@ -8,7 +8,7 @@ import { useFilm } from '@/components/data/film';
 import { useUI } from '@/components/data/ui';
 import { useThread } from '@/components/data/thread';
 import { repoPath } from '@/components/lib/format';
-import { fmtScore, nextSentence, openOf, passes, qcStatus, recipePath, runQCText, type QCSpec } from '@/components/lib/qc';
+import { fmtScore, nextSentence, openOf, passes, qcStatus, recipePath, qcNoteWords, runQCText, type QCSpec } from '@/components/lib/qc';
 import { Media, isImagePath, isVideoPath } from '@/components/media/Media';
 import { IconChevronDown, IconChevronRight } from '@/components/shell/icons';
 import { QC_CATEGORIES, QC_LOCK_SCORE, QC_MAX_ROUNDS, type QCCategory, type QCEntry, type QCMiss } from '@/server/types';
@@ -140,8 +140,8 @@ export function QCPanel({ spec, t, compact, onClose, lockWord }: {
             <span className="text-[15px] font-semibold tracking-[-0.01em] tabular-nums">QC · {label} · {status}</span>
             <span className="max-w-[560px] text-[12.5px] leading-normal text-sub">
               {t.source
-                ? `These misses come from ${t.source} on the takes in the cut. Alma’s critic (Opus) has not graded this yet; it reads ${spec.reads} against ${spec.note}.`
-                : `Alma’s critic (Opus) reads ${spec.reads}, and grades 1 to 10 against ${spec.note}${spec.stage === 'previz' ? ', camera design and action fluidity included' : ''}.`}
+                ? `These misses come from ${t.source} on the takes in the cut. Alma’s critic (Opus) has not graded this yet; it reads ${spec.reads} against ${qcNoteWords(spec)}.`
+                : `Alma’s critic (Opus) reads ${spec.reads}, and grades 1 to 10 against ${qcNoteWords(spec)}${spec.stage === 'previz' ? ', camera design and action fluidity included' : ''}.`}
             </span>
             {t.pickup && (
               <span data-qc-pickup className="max-w-[560px] text-[12.5px] leading-normal text-ink-3">
@@ -180,7 +180,7 @@ export function QCPanel({ spec, t, compact, onClose, lockWord }: {
               <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                 {spec.checks.map((c) => <li key={c} className="flex gap-2 text-[13px] leading-normal text-ink-3"><span className="text-mute">–</span>{c}</li>)}
               </ul>
-              <span className="text-[12px] text-mute">Checks from {spec.note}, loaded from studio/flow by the film skill.</span>
+              <span className="text-[12px] text-mute">Checks from {qcNoteWords(spec)}, loaded from studio/flow by the film skill.</span>
             </div>
           </details>
           <Footer compact={compact} note="Up to three rounds, or until 8.5.">

@@ -13,7 +13,9 @@ import { decodeFeature } from './placeFeatures';
 import type { FiledPiece, Placement } from './placeEngine';
 import { type FilmIn, type NewTakeV2, type Word } from './placeEngineV2';
 import { measureTake, placeable, readLiveFilm, type LiveFilmX, type LiveTakeX } from './placeFilm';
-import { byEngine, readPlaceFile, recordFits, writeEngineRecords, type PlaceRecord } from './placeRecord';
+import { byEngine, readPlaceFile, recordFits, viewOf, writeEngineRecords, type PlaceRecord } from './placeRecord';
+import { withMadeBy } from '../films/read/takeMade';
+import type { TakeShots } from '@/components/edit/shots';
 import { filmScenesOf, piecesOf, wordsIn } from './placeScript';
 import { placeSettingsOf } from './placeSettings';
 import { disagreements, placeTake, recordPieces } from './placing';
@@ -129,6 +131,17 @@ export async function kickPlacing(film: FilmTarget): Promise<void> {
       catch (e) { mem.failed.add(`${film.slug}:${t.rel}:${t.mtime}`); console.error('[place engine]', film.slug, t.rel, (e as Error).message); }
     }
   } finally { mem.busy.delete(film.slug); }
+}
+
+/** The takes as GET …/shots sends them, read only: each with the model and size it was made with (takeMade.ts) and, the
+ *  engine on for the film, its engine record (`place`, viewOf) when the record fits its cuts. `on`: the engine is on.
+ *  The route (app/api/films/[film]/shots) and the take tool (scripts/take-tool.ts) both read the takes through it, so
+ *  the tool files each piece where the page does. Nothing is placed or written here. */
+export async function takesAsSent(film: FilmTarget, raw: TakeShots[]): Promise<{ takes: TakeShots[]; on: boolean }> {
+  const takes = await withMadeBy(film, raw);
+  const views = await placeViews(film, takes).catch(() => undefined);
+  if (!views) return { takes, on: false };
+  return { takes: takes.map((t) => { const v = views.get(t.src); return v ? { ...t, place: viewOf(v) } : t; }), on: true };
 }
 
 /** The records the Takes view reads (GET …/shots): the engine on for the film, each take's record that fits its cuts. */

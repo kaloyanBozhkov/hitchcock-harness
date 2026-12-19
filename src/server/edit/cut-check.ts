@@ -7,17 +7,21 @@
 //   - the same frames of one take played twice by two picture clips close together;
 //   - a gap of black between two picture clips of one scene (a fault when the shot plainly runs on across it, else a
 //     thing to check: the cut cannot say whether a gap was meant);
+//   - a picture clip the render does not draw in full: on the lowest picture track a clip that
+//     starts more than a frame inside the one before it cuts that one short, or hides it whole (a whole shot can go to
+//     black over half a frame; the render lays the clips by fullsize.ts videoLayout, as this check does);
 //   - notes: a title card that is not about 2 s; the music not dipping under a line (the cut carries the music's
 //     level over time: a clip's gain, its level points `gainPoints` and its fades).
 // The library is pure: the caller hands it the word times (cut-check-files.ts reads them from the film).
-import type { TimelineClip, TimelineTrack } from '../types';
+import type { Timeline, TimelineClip, TimelineTrack } from '../types';
+import { placeClip, videoLayout } from '@/components/edit/fullsize';
 
 export interface Word { text: string; start: number; end: number }
 /** The words of a take, by its folder relative to the film (`generations/S2/takes/take1`); undefined: no word times. */
 export type WordsOf = (dir: string) => Word[] | undefined;
 export interface CutLike { fps: number; tracks: TimelineTrack[] }
 
-export type FindingKind = 'word-end' | 'word-start' | 'repeat' | 'gap' | 'gap-check' | 'title-card' | 'music';
+export type FindingKind = 'word-end' | 'word-start' | 'repeat' | 'gap' | 'gap-check' | 'undrawn' | 'title-card' | 'music';
 export interface Finding {
   kind: FindingKind;
   /** Stable across cuts for the same fault (the drop's answer lists only new ones). */
@@ -187,6 +191,7 @@ export function checkCut(cut: CutLike, wordsOf: WordsOf, opts: CheckOptions = {}
   }
 
   const pics = pictureClips(cut);
+  faults.push(...undrawn(cut));
   faults.push(...repeats(pics, fps));
   const g = gaps(pics, fps);
   faults.push(...g.faults);
@@ -230,6 +235,30 @@ function pictureClips(cut: CutLike): Pic[] {
 
 const STILL = /\.(png|jpe?g|webp)$/i;
 
+/** Picture clips the render does not draw in full: laid as the render lays them (fullsize.ts videoLayout), a clip that
+ *  shows more than a frame less than its own length (up to a frame is the rounding the render corrects quietly). */
+function undrawn(cut: CutLike): Finding[] {
+  const fps = cut.fps;
+  const out: Finding[] = [];
+  const layout = videoLayout({ version: 'v0', at: '', width: 16, height: 16, fps: fps as Timeline['fps'], tracks: cut.tracks, markers: [] });
+  for (const L of layout) {
+    const laid = new Map(L.clips.map((e) => [e.c, e.n] as const));
+    for (const [k, c] of L.track.clips.filter((x) => !x.muted && x.out > x.in).entries()) {
+      const own = placeClip(c, k, fps).n, n = laid.get(c) ?? 0, lost = own - n;
+      if (lost <= 1) continue;
+      const by = L.overlaps.find((o) => o.earlier === c);
+      const why = by ? `${by.later.id} (${nameOf(by.later)}) starts at ${smpte(by.later.at, fps)}, inside it` : 'it is not laid';
+      out.push({
+        kind: 'undrawn', key: `undrawn|${L.track.id}|${c.id}`, at: c.at, tc: smpte(c.at, fps), track: L.track.id, clip: c.id, label: c.label, frames: lost,
+        words: n === 0
+          ? `${smpte(c.at, fps)} · ${L.track.id} ${c.id} (${nameOf(c)}) is not drawn at all: ${why}, so the render would not show it (${plural(own, 'frame')}). Fix: move one of the two to another track, or trim so they meet.`
+          : `${smpte(c.at, fps)} · ${L.track.id} ${c.id} (${nameOf(c)}) is cut short by ${plural(lost, 'frame')} in the render: ${why}. Fix: trim it to end where the next one starts, or move one to another track.`,
+      });
+    }
+  }
+  return out;
+}
+
 /** Two picture clips of one take within a second of each other (one after the other, not one over the other) that
  *  read overlapping stretches of it. */
 function repeats(pics: Pic[], fps: number): Finding[] {
@@ -253,7 +282,7 @@ function repeats(pics: Pic[], fps: number): Finding[] {
   return out;
 }
 
-const sceneOf = (c: TimelineClip): string | undefined => c.takeRef?.scene ?? c.scene ?? /^(S\d+[A-Za-z]?)\b/.exec(c.label ?? '')?.[1];
+const sceneOf = (c: TimelineClip): string | undefined => c.scene ?? c.takeRef?.scene ?? /^(S\d+(?:\.\d+)?[A-Za-z]?)\b/.exec(c.label ?? '')?.[1];
 
 /** Black between picture clips inside one scene: a fault when the shot runs on across it (the same file, the next
  *  clip starting where the one before stopped), else one to check. Between scenes, or beside a card, nothing. */

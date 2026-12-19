@@ -2,7 +2,9 @@
 // The go for the video (/films/[film]/go): the one hard spend gate (SPEC principle 7). Every scene the go would
 // start, as a card: its shots, the newest prompt in full, every reference at its number, the check, the prompt QC
 // and the credits; a sticky footer with the total, the last balance the record or the thread mentions, and the
-// one white button, which only puts the go in the composer: Alma submits nothing until the user sends it.
+// one white button, which only puts the go in the composer: Alma submits nothing until the user sends it. From Film Flow
+// v3.5 (FilmState.flow, oneApproval) the go is the user's approval of the previz on the Edit page (D12): the page shows
+// the same scenes, prompts and credits as information, with no go button and no second approval asked.
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePage } from '@/components/data/ui';
@@ -21,6 +23,8 @@ import { GoSceneCard } from './GoScene';
 import { fmtCr, goList, goMessage, threadBalance, totalCredits, totalSeconds, useGo } from './lib';
 import { cn } from '@/lib/utils';
 import { StepIntro } from '@/components/intro/StepIntro';
+import { sceneLabel } from '@/lib/scene-id';
+import { oneApproval } from '@/lib/flow-version';
 
 /** On the phone the thread is a panel fixed at the bottom of the screen: the footer sits right above it. The page's
  *  scroll box (main) already keeps a bottom padding for the panel, and a sticky footer stops at that padding, so the
@@ -63,8 +67,11 @@ export function GoPage() {
   const whole = state && first.length ? takesReady(state, first) : undefined;
   const held = !!whole && !whole.ready;
   const taken = (review?.scenes ?? []).filter((s) => s.takes > 0).length;
-  usePage(state && review ? (shown.length ? `Go for the video · ${ready.length} ${ready.length === 1 ? 'generation' : 'generations'} · ≈ ${fmtCr(total)}` : 'Go for the video · every scene has a take') : undefined,
-    'Say go, or tell Alma what to change first…', ready.length ? [`Quote the go exactly`, 'What changed since the last prompts?'] : []);
+  // from v3.5 there is no go here: the previz approval gave it (D12)
+  const info = oneApproval(state?.flow?.version);
+  const name = info ? 'The first takes' : 'Go for the video';
+  usePage(state && review ? (shown.length ? `${name} · ${ready.length} ${ready.length === 1 ? 'generation' : 'generations'} · ≈ ${fmtCr(total)}` : `${name} · every scene has a take`) : undefined,
+    info ? 'Tell Alma what to change in a prompt…' : 'Say go, or tell Alma what to change first…', ready.length ? (info ? ['What changed since the last prompts?'] : [`Quote the go exactly`, 'What changed since the last prompts?']) : []);
   if (!state) return <Loading error={error} />;
   if (!review) return <Loading error={goError ?? 'Reading the prompts, media lists and checks…'} />;
 
@@ -77,18 +84,21 @@ export function GoPage() {
   };
   const sel = review.scenes.find((s) => s.id === selected);
   const change = () => {
-    if (sel) ui.about({ id: `scene:${sel.id}`, label: `${sel.id} · ${sel.title}${sel.prompt ? ` · prompt ${sel.prompt.version}` : ''}` }, `a change to ${sel.id} before the go for the video`, `What should change in ${sel.id} before the go…`);
-    else ui.about({ id: 'go:change', label: 'Go · change first' }, 'a change before the go for the video', 'What should change before the go…');
+    const before = info ? 'the first takes' : 'the go for the video', short = info ? 'the first takes' : 'the go';
+    if (sel) ui.about({ id: `scene:${sel.id}`, label: `${sel.id} · ${sel.title}${sel.prompt ? ` · prompt ${sel.prompt.version}` : ''}` }, `a change to ${sel.id} before ${before}`, `What should change in ${sel.id} before ${short}…`);
+    else ui.about({ id: 'go:change', label: info ? 'First takes · change first' : 'Go · change first' }, `a change before ${before}`, `What should change before ${short}…`);
     ui.setThreadOpen(true);
   };
 
   return (
     <>
-      <Header crumbs={[{ label: 'Films' }, { label: state.film.title, href: base }, { label: 'Scenes', href: `${base}/scenes` }, { label: 'Go for the video' }]}
+      <Header crumbs={[{ label: 'Films' }, { label: state.film.title, href: base }, { label: 'Scenes', href: `${base}/scenes` }, { label: name }]}
         meta={filmMeta(state, `${review.scenes.length} scenes`)} phoneSub={`${ready.length} generations · ≈ ${fmtCr(total)}`} />
       <PageBody wide>
-        <StageTitle kicker="Stage 7 · the one hard spend gate" title="Go for the video"
-          sub={<>Every scene the go starts: its shots, the newest prompt in full, every reference at the number the prompt cites it by, the check and the credits. Nothing runs until you send the go to Alma.{review.rate ? <> Credits at <span title={review.rate.basis} className="cursor-help underline decoration-faint decoration-dotted underline-offset-2">{review.rate.crPerSec} cr/s ({review.rate.resolution})</span>, from spend.md.</> : ' spend.md has no seedance_2_5 rate yet, so there is no quote.'}</>}
+        <StageTitle kicker={info ? 'Stage 7 · shown as information' : 'Stage 7 · the one hard spend gate'} title={name}
+          sub={<>{info
+            ? <>Every scene the first takes start: its shots, the newest prompt in full, every reference at the number the prompt cites it by, the check and the credits. Their go was your approval of the previz on the <Link href={`${base}/edit`} className="text-ink">Edit page</Link>; nothing more is asked here.</>
+            : 'Every scene the go starts: its shots, the newest prompt in full, every reference at the number the prompt cites it by, the check and the credits. Nothing runs until you send the go to Alma.'}{review.rate ? <> Credits at <span title={review.rate.basis} className="cursor-help underline decoration-faint decoration-dotted underline-offset-2">{review.rate.crPerSec} cr/s ({review.rate.resolution})</span>, from spend.md.</> : ' spend.md has no seedance_2_5 rate yet, so there is no quote.'}</>}
           right={shown.length ? <QCChip spec={qcSpec('prompt')} chipLabel="prompts"
             targets={shown.map((s) => withPickupCheck(state, 'prompt', { target: s.id, label: `${s.id} prompt${s.prompt ? ` ${s.prompt.version}` : ''}`, entry: qcEntry(state, 'prompt', s.id), ready: !!s.prompt, waitsFor: s.prompt ? `${s.id} prompt ${s.prompt.version}` : `${s.id}'s first prompt` }))} /> : undefined} />
         <StepIntro step="go" />
@@ -105,7 +115,7 @@ export function GoPage() {
             {shown.map((s) => (
               <a key={s.id} href={`#go-${s.id}`} onClick={() => setSelected(s.id)}
                 className={cn('inline-flex h-7 items-center gap-1.5 rounded-[14px] border px-2.5 font-mono text-[11.5px] no-underline', s.ready ? 'border-edge text-ink' : 'border-dashed border-edge-strong text-sub', selected === s.id && 'border-sub bg-raised')}>
-                <span className={cn('size-1.5 rounded-full', s.ready ? 'bg-ink' : 'border border-warn')} />{s.id}
+                <span className={cn('size-1.5 rounded-full', s.ready ? 'bg-ink' : 'border border-warn')} />{sceneLabel(state.sceneNames, s.id)}
               </a>
             ))}
           </span>
@@ -138,16 +148,16 @@ export function GoPage() {
                 <span className="text-[12.5px] text-sub">{ready.length} {ready.length === 1 ? 'generation' : 'generations'} · {totalSeconds(ready)} s{review.rate ? ` at ${review.rate.crPerSec} cr/s` : ''}</span>
               </span>
               <span className="truncate text-[12px] text-sub">
-                {balance ? <span title={`from ${balance.source}`}>Balance {fmtCr(balance.credits)}{balance.date ? ` (${fmtDate(balance.date)})` : ''}{after !== undefined ? ` · ≈ ${fmtCr(after)} after the go` : ''}</span> : null}
+                {balance ? <span title={`from ${balance.source}`}>Balance {fmtCr(balance.credits)}{balance.date ? ` (${fmtDate(balance.date)})` : ''}{after !== undefined ? ` · ≈ ${fmtCr(after)} after ${info ? 'the first takes' : 'the go'}` : ''}</span> : null}
                 {balance && left.length ? ' · ' : ''}
-                {left.length ? <span className="text-warn">{left.map((x) => x.id).join(' ')} not in the go ({left[0].blockers[0]}{left.length > 1 ? ', …' : ''})</span> : null}
+                {left.length ? <span className="text-warn">{left.map((x) => x.id).join(' ')} not in the {info ? 'first takes' : 'go'} ({left[0].blockers[0]}{left.length > 1 ? ', …' : ''})</span> : null}
               </span>
             </div>
             <div className="flex flex-none flex-wrap gap-2 max-[760px]:w-full max-[760px]:flex-nowrap">
               <Btn onClick={change} className="h-9 max-[760px]:flex-1 max-[760px]:justify-center">Change{sel ? ` ${sel.id}` : ''}<span className="max-[760px]:hidden">{sel ? '' : ' something'}</span></Btn>
-              <Btn primary disabled={!ready.length || held} title={held ? whole?.full : undefined} onClick={go} className="h-9 px-4 max-[760px]:flex-[2] max-[760px]:justify-center">
+              {!info && <Btn primary disabled={!ready.length || held} title={held ? whole?.full : undefined} onClick={go} className="h-9 px-4 max-[760px]:flex-[2] max-[760px]:justify-center">
                 Go for the video<span className="font-normal text-faint tabular-nums max-[760px]:hidden">· {ready.length} {ready.length === 1 ? 'generation' : 'generations'} · ≈ {fmtCr(total)}</span>
-              </Btn>
+              </Btn>}
             </div>
           </div>
           <Reveal open={held}><p className="m-0 pt-2 text-[12.5px] text-warn" title={whole?.full} data-go-held>{whole?.line}</p></Reveal>

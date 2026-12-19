@@ -3,6 +3,7 @@
 // is doing, in plain words; every take as a small tile; and what waits for the user. Redrawn 13 Nov 2026 after
 // the user's ask ("see all of the scenes and all of the takes on one single page with the most important bits"):
 // the table of numbers and the table/cards switch are gone, the numbers sit in one line under the title.
+import { oneApproval } from '@/lib/flow-version';
 import Link from 'next/link';
 import type { FeedCard, FilmState, SceneRef, TakeRef, TaskCard } from '@/server/types';
 import { usePage } from '@/components/data/ui';
@@ -26,6 +27,7 @@ import { refData } from '@/components/lib/refPick';
 import { sceneRefOf, takeRefOf } from '@/components/shell/refItems';
 import type { InlineRef } from '@/lib/refs';
 import { StepIntro } from '@/components/intro/StepIntro';
+import { byShownName, sceneLabel } from '@/lib/scene-id';
 
 interface FeedData { cards: FeedCard[] }
 // a test take: a clip kept under tests/, or a card that calls itself a test
@@ -82,6 +84,7 @@ function TestTile({ c, i, state, href, size, used, best }: { c: FeedCard; i: num
 function SceneRow({ sc, state, base, now, tests, asks, working, dense }: { sc: SceneRef; state: FilmState; base: string; now: SceneNow; tests: FeedCard[]; asks: FeedCard[]; working: FeedCard[]; dense: boolean }) {
   const wide = state.film.aspect === '16:9';
   const href = `${base}/scenes/${sc.id}`;
+  const shownId = sceneLabel(state.sceneNames, sc.id);
   const credits = sceneCredits(sc);
   const facts = [fmtSecs(sc.seconds), sc.shots ? plural(sc.shots, 'shot') : '', credits >= 1 ? fmtCredits(credits) : ''].filter(Boolean);
   const names = tileNames(sc.takes);
@@ -97,10 +100,10 @@ function SceneRow({ sc, state, base, now, tests, asks, working, dense }: { sc: S
   const testCap = wide ? 4 : 6;
   const testsShown = tests.length <= testCap ? tests : [...tests.filter(inCutTest), ...tests.filter((c) => !inCutTest(c))].slice(0, testCap).sort((a, b) => tests.indexOf(a) - tests.indexOf(b));
   return (
-    <article id={sc.id} aria-label={`${sc.id} ${sc.title}: ${now.label}`} {...refData(sceneRefOf(sc))}
+    <article id={sc.id} aria-label={`${shownId} ${sc.title}: ${now.label}`} {...refData(sceneRefOf(sc))}
       className={cn('group relative flex scroll-mt-4 rounded-[12px] border bg-panel transition-[border-color,background-color] duration-200 ease-out hover:bg-raised/40', asks.length ? 'border-ink/70' : 'border-edge hover:border-edge-strong', dense ? 'gap-3.5 p-2.5' : 'gap-4 p-3.5 max-[560px]:gap-3 max-[560px]:p-3')}>
       {/* the whole row opens the scene; the clip and the tiles sit above this link */}
-      <Link href={href} aria-label={`Open ${sc.id}`} className="absolute inset-0 z-0 rounded-[12px]" />
+      <Link href={href} aria-label={`Open ${shownId}`} className="absolute inset-0 z-0 rounded-[12px]" />
       {/* the take that stands for the scene, playing in place; its full-screen button shows on hover */}
       <div className={cn("relative z-[1] flex-none [&_[title='Full_screen']]:opacity-0 [&_[title='Full_screen']]:transition-opacity [&_[title='Full_screen']]:duration-200 hover:[&_[title='Full_screen']]:opacity-100",
         wide ? (dense ? 'w-[124px]' : 'w-[196px] max-[560px]:w-[124px]') : dense ? 'w-[62px]' : 'w-[88px] max-[560px]:w-[72px]')}>
@@ -120,7 +123,7 @@ function SceneRow({ sc, state, base, now, tests, asks, working, dense }: { sc: S
 
       <div className={cn('pointer-events-none relative z-[1] flex min-w-0 flex-1 flex-col py-0.5', dense ? 'gap-1.5' : 'gap-2.5')}>
         <div className="flex min-w-0 items-baseline gap-x-3">
-          <h2 className="m-0 flex min-w-0 items-baseline gap-2 text-[15px] font-semibold tracking-[-0.01em]"><span className="w-[22px] flex-none font-mono text-[12px] font-normal text-sub">{sc.id}</span><span className="truncate">{sc.title}</span></h2>
+          <h2 className="m-0 flex min-w-0 items-baseline gap-2 text-[15px] font-semibold tracking-[-0.01em]"><span className="min-w-[22px] flex-none font-mono text-[12px] font-normal text-sub">{shownId}</span><span className="truncate">{sc.title}</span></h2>
           <span className="ml-auto flex-none whitespace-nowrap text-[12px] tabular-nums text-mute">{facts.join(' · ')}</span>
         </div>
 
@@ -170,9 +173,11 @@ function SceneRow({ sc, state, base, now, tests, asks, working, dense }: { sc: S
 /** Everything the overview needs, worked out once: each scene's status, the film's tally, the tests and questions per scene. */
 function useScenes(state: FilmState | undefined, tasks: TaskCard[]) {
   const { data: feed } = useJson<FeedData>(state ? `/api/films/${state.film.slug}/feed?place=scenes` : undefined, state?.updatedAt);
-  const scenes = state?.scenes ?? [];
+  // in the order of their shown names (S2, S2.1, S3), folder order where none differs
+  const names = state?.sceneNames;
+  const scenes = byShownName(state?.scenes ?? [], names);
   const delivered = state?.film.status === 'delivered';
-  const rows = scenes.map((sc) => ({ sc, now: sceneNow(sc, state?.cut, tasks, delivered) }));
+  const rows = scenes.map((sc) => ({ sc, now: sceneNow(sc, state?.cut, tasks, delivered, oneApproval(state?.flow?.version)) }));
   const about = (list: FeedCard[] | undefined, id: string): FeedCard[] => (list ?? []).filter((c) => c.ids.includes(id));
   const tests = (id: string): FeedCard[] => (feed?.cards ?? []).filter((c) => c.ids.includes(id) && isTest(c));
   // the film in one sentence: how many scenes stand where
@@ -221,12 +226,12 @@ export function ScenesOverview({ state, base, tasks }: { state: FilmState; base:
               {rows.map(({ sc, now }) => {
                 const q = about(state.feed?.asks, sc.id).length > 0;
                 return (
-                  <a key={sc.id} href={`#${sc.id}`} title={`${sc.id} ${sc.title}: ${now.label}${now.line ? `. ${now.line}` : ''}${q ? '. A question waits for you.' : ''}`} style={{ flexGrow: Math.max(sc.seconds ?? 8, 3) }}
+                  <a key={sc.id} href={`#${sc.id}`} title={`${sceneLabel(state.sceneNames, sc.id)} ${sc.title}: ${now.label}${now.line ? `. ${now.line}` : ''}${q ? '. A question waits for you.' : ''}`} style={{ flexGrow: Math.max(sc.seconds ?? 8, 3) }}
                     onClick={(e) => { e.preventDefault(); document.getElementById(sc.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}
                     className="group/seg flex min-w-0 basis-0 cursor-pointer flex-col gap-1.5 no-underline">
                     <span className={cn('h-[6px] rounded-full transition-[transform,opacity] duration-200 ease-out group-hover/seg:scale-y-[1.5]', TONE_BAR[now.tone])} />
                     <span className="flex min-w-0 items-center gap-1 overflow-hidden font-mono text-[10.5px] text-mute transition-colors duration-200 group-hover/seg:text-ink">
-                      {q && <span aria-hidden="true" className="size-[5px] flex-none rounded-full bg-ink" />}<span className="truncate">{sc.id}</span>
+                      {q && <span aria-hidden="true" className="size-[5px] flex-none rounded-full bg-ink" />}<span className="truncate">{sceneLabel(state.sceneNames, sc.id)}</span>
                     </span>
                   </a>
                 );
@@ -277,7 +282,7 @@ export function ScenesPage() {
         meta={filmMeta(state, lockedV ? `script ${lockedV.version} locked` : '', `${scenes.length} scenes`)} phoneSub={`Scenes · ${scenes.length} · ${shots} shots`}
         actions={<>
           {/* the gate shows only while a scene still has no take */}
-          {!delivered && scenes.some((x) => !x.takes.some((t) => t.kind === 'take')) && <Link href={`${base}/go`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-edge px-3 text-[13px] font-medium text-ink no-underline transition-colors duration-200 hover:bg-raised">Go for the video<IconChevronRight size={13} /></Link>}
+          {!delivered && scenes.some((x) => !x.takes.some((t) => t.kind === 'take')) && <Link href={`${base}/go`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-edge px-3 text-[13px] font-medium text-ink no-underline transition-colors duration-200 hover:bg-raised">{oneApproval(state.flow?.version) ? 'The first takes' : 'Go for the video'}<IconChevronRight size={13} /></Link>}
           <ShownLink places={['scenes']} />
         </>} />
       <PageBody wide>
@@ -285,7 +290,7 @@ export function ScenesPage() {
           sub={<ScenesSummary state={state} tasks={tasks} />}
           right={<span className="flex flex-wrap items-center gap-2">
             <QCChip spec={qcSpec('prompt')} chipLabel="prompts"
-              targets={scenes.map((s) => { const p = s.promptVersions[s.promptVersions.length - 1]; return withPickupCheck(state, 'prompt', { target: s.id, label: `${s.id} prompt${p ? ` ${p.version}` : ''}`, entry: qcEntry(state, 'prompt', s.id), ready: !!p, waitsFor: p ? `${s.id} prompt ${p.version}` : `${s.id}'s first prompt` }); })} />
+              targets={scenes.map((s) => { const p = s.promptVersions[s.promptVersions.length - 1]; return withPickupCheck(state, 'prompt', { target: s.id, label: `${sceneLabel(state.sceneNames, s.id)} prompt${p ? ` ${p.version}` : ''}`, entry: qcEntry(state, 'prompt', s.id), ready: !!p, waitsFor: p ? `${s.id} prompt ${p.version}` : `${s.id}'s first prompt` }); })} />
             {/* the take checks' chip, as the Scenes step under the flow showed it beside the prompts' */}
             <QCChip spec={qcSpec('take')} chipLabel="take checks" targets={qcTargets(state, 'take')} />
           </span>} />

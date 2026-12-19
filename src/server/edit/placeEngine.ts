@@ -210,7 +210,7 @@ export function evidence(scene: SceneIn, take: NewTake, o: PlaceOptions = DEFAUL
   // name: the generation name's words in the place's planned text
   const nameHit = (() => {
     if (!take.pickup || !take.gen) return undefined;
-    const words = tokens(take.gen.replace(/^FIX-/i, '').replace(/-?S\d+[A-Z]?[a-z]?$/, '').replace(/-/g, ' ')).filter((w) => !/^\d+$/.test(w) && !/^(fresh\d*|a|b|c|d|shot\d*)$/.test(w));
+    const words = tokens(take.gen.replace(/^FIX-/i, '').replace(/-?S\d+(?:\.\d+)?[A-Z]?[a-z]?$/, '').replace(/-/g, ' ')).filter((w) => !/^\d+$/.test(w) && !/^(fresh\d*|a|b|c|d|shot\d*)$/.test(w));
     if (!words.length) return undefined;
     const hit = P.map((p) => { const d = new Set(tokens([p.title, p.text, ...(p.lines ?? [])].join(' ')).flatMap((w) => [w, w.replace(/s$/, '')])); return words.filter((w) => d.has(w) || d.has(w.replace(/s$/, ''))).length; });
     const best = Math.max(...hit);

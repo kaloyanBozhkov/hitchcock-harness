@@ -26,7 +26,7 @@ export { OPEN_KEYS };
 /** A scene's shot as a link names it: "S4:7", "S4:7b", "S4 shot 7", "S4#7". */
 export interface ShotAt { scene: string; n: number; tag?: string }
 export function parseShotAt(raw: string | null | undefined): ShotAt | undefined {
-  const m = raw ? /^\s*(S\d+)\s*(?::|#|·|\s)\s*(?:shot\s*)?(\d+[a-z]?)\s*$/i.exec(raw) : null;
+  const m = raw ? /^\s*(S\d+(?:\.\d+)?)\s*(?::|#|·|\s)\s*(?:shot\s*)?(\d+[a-z]?)\s*$/i.exec(raw) : null;
   const id = m ? parseShotId(m[2]) : undefined;
   if (!m || !id) return undefined;
   return { scene: m[1].toUpperCase(), n: id.n, ...(id.tag !== String(id.n) ? { tag: id.tag } : {}) };

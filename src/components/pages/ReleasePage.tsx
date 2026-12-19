@@ -21,7 +21,6 @@ import { Loading, PageBody, StageTitle } from '@/components/shell/StageTitle';
 import { Badge, Btn, Card, ReadingNotes } from '@/components/shell/atoms';
 import { IconCheck, IconChevronDown, IconChevronRight, IconFile, IconPlay } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
-import { flowNote } from '@/lib/flow-version';
 import { filmMeta, filmPath, useFilmPage } from './common';
 import { fmtBytes, PanelHead, smpteFrames, SubLabel, ToConfirm } from './postCommon';
 import { useRelease } from '@/components/release/ui';
@@ -263,7 +262,7 @@ function KitRelease({ r }: { r: ReleaseInfo }) {
         {/* ---- the delivery strip */}
         <Card>
           {r.delivery.length === 0 ? (
-            <p className="m-0 px-4 py-3 text-[13px] text-sub">No final-cuts folder for this film yet. Delivery copies the FINAL files into <span className="font-mono text-[12px]">assets/final-cuts/&lt;date&gt; {state.film.title}/Social kit/</span> ({flowNote('12')}).</p>
+            <p className="m-0 px-4 py-3 text-[13px] text-sub">No final-cuts folder for this film yet. Delivery copies the FINAL files into <span className="font-mono text-[12px]">assets/final-cuts/&lt;date&gt; {state.film.title}/Social kit/</span> (the flow note 12 Release).</p>
           ) : r.delivery.map((d) => {
             const shown = d.kit?.shown ?? d.shown;
             const n = d.kit?.files.length ?? d.files.length;

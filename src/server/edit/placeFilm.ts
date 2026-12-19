@@ -58,7 +58,7 @@ async function takeSent(dir: string): Promise<Pick<LiveTake, 'prompt' | 'holds' 
 async function readGens(film: FilmTarget): Promise<LiveGen[]> {
   const out: LiveGen[] = [];
   for (const root of ['generations', 'blocks']) {
-    const names = (await fs.readdir(path.join(film.dir, root), { withFileTypes: true }).catch(() => [])).filter((e) => (e.isDirectory() || e.isSymbolicLink()) && /^(S\d+[A-Z]?|FIX-.+)$/.test(e.name)).map((e) => e.name);
+    const names = (await fs.readdir(path.join(film.dir, root), { withFileTypes: true }).catch(() => [])).filter((e) => (e.isDirectory() || e.isSymbolicLink()) && /^(S\d+(?:\.\d+)?[A-Z]?|FIX-.+)$/.test(e.name)).map((e) => e.name);
     for (const name of names) {
       const dir = path.join(film.dir, root, name);
       const scene = sceneOfFolder([root, name]);

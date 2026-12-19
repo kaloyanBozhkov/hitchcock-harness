@@ -161,6 +161,25 @@ async function main() {
     assert.deepEqual([r3.faults.length, r3.check.length], [0, 0]);
   });
 
+  await ok('a picture clip the render would not draw in full is a fault; half a frame of overlap is not', () => {
+    const undrawn = (r: ReturnType<typeof C.checkCut>) => r.faults.filter((f) => (f.kind as string) === 'undrawn');
+    // a real cut: a clip ending at frame 46.5 (rounded to 47), the next starting at 46: laid, nothing lost
+    const a = clip('a', SRC1, 2.8125, 3.75, 1), b = clip('b', SRC2, 0.875, 2.875, 1.916667);
+    assert.equal(undrawn(C.checkCut(cutOf([clip('p', SRC2, 3, 4, 0), a, b], []), wordsOf)).length, 0);
+    // three frames of overlap (validateTimeline refuses it; a cut written by hand can carry it): the earlier one is cut short
+    const r3 = undrawn(C.checkCut(cutOf([a, { ...b, at: 1.8125 }], []), wordsOf));
+    assert.equal(r3.length, 1, JSON.stringify(r3));
+    assert.equal(r3[0].clip, 'a');
+    assert.equal(r3[0].frames, 3);
+    assert.match(r3[0].words, /^00:00:01:00 · V1 a \(S1 · take 1 · a\) is cut short by 3 frames in the render: b \(S2 · take 1 · b\) starts at 00:00:01:20, inside it\./);
+    // the later clip starting on the earlier one's first frame: the earlier one is not drawn at all
+    const r0 = undrawn(C.checkCut(cutOf([a, { ...b, at: 1 }], []), wordsOf));
+    assert.equal(r0.length, 1, JSON.stringify(r0));
+    assert.match(r0[0].words, /V1 a .* is not drawn at all: b .* starts at 00:00:01:00, inside it, so the render would not show it \(23 frames\)/);
+    // a muted clip and an upper track's clip over another (stacked, both drawn) are not faults
+    assert.equal(undrawn(C.checkCut(cutOf([a, { ...b, at: 1.5, muted: true }], [], [{ id: 'V2', kind: 'video', name: 'Over', clips: [{ ...b, id: 'o1', at: 1.2 }, { ...b, id: 'o2', at: 1.4 }] }]), wordsOf)).length, 0);
+  });
+
   await ok('a title card that is not about 2 s is a note; one of 2 s is not', () => {
     const card = (len: number): TimelineClip => ({ id: 'tc', src: `${F}/cut/cards/t.mp4`, in: 0, out: len, at: 0, label: 'Title card · ROME' });
     assert.equal(C.checkCut(cutOf([card(3)], []), wordsOf).notes.filter((x) => x.kind === 'title-card').length, 1);

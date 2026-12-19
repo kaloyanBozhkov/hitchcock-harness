@@ -8,7 +8,7 @@ import { abs, exists, list, type FilmCtx } from '../util';
 const FIX = /^FIX-.+$/;
 /** "FIX-S2S3-gull" → S2, S3; "FIX-hook-S9" → S9. */
 const scenesOfName = (name: string): string[] =>
-  [...new Set(name.split('-').flatMap((part) => (/^(?:S\d+)+[a-z]?$/.test(part) ? [...part.matchAll(/S(\d+)/g)].map((m) => `S${m[1]}`) : [])))];
+  [...new Set(name.split('-').flatMap((part) => (/^(?:S\d+(?:\.\d+)?)+[a-z]?$/.test(part) ? [...part.matchAll(/S(\d+(?:\.\d+)?)/g)].map((m) => `S${m[1]}`) : [])))];
 
 export async function readPickupWork(ctx: FilmCtx, scenes: SceneRefX[], unassigned: PickupInfo[], qc: Record<string, QCEntry> | undefined): Promise<PickupWork[]> {
   // the generations side: each pick-up joined to the scene it fixes, its prompts read

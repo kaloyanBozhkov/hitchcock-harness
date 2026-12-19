@@ -10,11 +10,11 @@ The Main page draws the film as this board. Each step lights while a sub-agent w
 Story (the script lock)
   ├─ Places:  Locations → the pick → Views (only if the script needs more angles) → Shots (the scene files) → Previz
   └─ People:  Faces → the pick → Clothing → Sheet        and, after each face pick, that character's Voices
-The gate: every pick made, every prompt ready → "Go for the video?"
+The gate: every pick made, every input final → the first takes, on the go the flow gives for them
 Elements → Scenes → Edit → Finish → Sound → Release
 ```
 
-Both chains start together at the lock. Inside a chain a step waits only for the pick before it; across chains nothing waits. Shots are the scene files the previz stage note starts with (one per scene: shots, acting tasks, fight beats, start and end states); the Blender previz is built from them, and the scene prompts are assembled from them later. Previz starts on grey stand-ins and takes the faces and clothing as they are picked. A character's voices start once that character's face is picked, not at the lock: dispatch that voice round when the face pick comes in (the standing rules, "Chain B, the people", and Flow v3.4 - 3 Voices and video elements).
+Both chains start together at the lock. Inside a chain a step waits only for the pick before it; across chains nothing waits. Shots are the scene files the previz stage note starts with (one per scene: shots, acting tasks, fight beats, start and end states); the Blender previz is built from them, and the scene prompts are assembled from them later. Previz starts on grey stand-ins and takes the faces and clothing as they are picked. A character's voices start once that character's face is picked, not at the lock: dispatch that voice round when the face pick comes in (the standing rules, "Chain B, the people", and the flow note 3 Voices and video elements).
 
 **The previz kit shares a location's people (since 15 Nov 2026).** On the first film that used it, each scene's agent built the room and its own crowd on every Blender run: one harbour had five different crowds, and the stage took over five hours, most of it building. The kit (`tools/previz/README.md` in the studio, the section "What a scene agent does now") now builds what a location's scenes share once, into one file every scene opens: the room, the principals at their heights on their marks, each crowd and standing group, the props that live there. The mechanics for a dispatch:
 - Before any scene agent of a location is briefed, that location's people file exists and is built (`previz/rooms/<LID>-people.json`, `build_location.py`). One job writes it; a scene agent never does.
@@ -28,8 +28,9 @@ A unit is something that can be finished without anyone else's result: one chara
 
 - Do not chain inside one sub-agent what the user has to pick between (faces, then clothing for the picked face): end the sub-agent at the pick.
 - Do not split what shares one result (the two characters of one two-shot board).
-- **Video generations are not units.** You submit each take yourself; sub-agents write the prompts before and, once it is back, land it and run its checks, side by side. Takes for different scenes are submitted together, in one message; takes for the same scene go one at a time, the next only after the one before has landed (the standing rules and Flow v3.4 - 7 Takes say when and on which go). Stills, voices, music and upscales follow their own stage notes.
-- Keep the thread yours: you are the orchestrator. Hand every task longer than a few steps to a background sub-agent (downloads, landing and checking takes, finalizes and upscales, removing music, placing music and sound, batches of edits, research, image rounds) and answer the user at once with what was started; several asks at once get one sub-agent each. You read reports, show results (the show recipe) and talk to the user. A sub-agent never asks the user anything; it reports to you.
+- **Video generations are not units.** You submit each take yourself; sub-agents write the prompts before and run the checks after, side by side. Which takes go together, in one message, and which wait for the one before to land is the flow's rule (its card, the standing rules and the flow note 7 Takes say when and on which go). Stills, voices, music and upscales follow their own stage notes.
+- Keep the thread yours: you read reports, show results (the show recipe) and talk to the user. A sub-agent never asks the user anything; it reports to you.
+- **Every sub-agent runs in the background.** The harness moves one you start without `run_in_background` to the background by itself (a hook on your sub-agent tool), so the call returns at once and you are told when each one finishes. After you dispatch, say what went out in one line and end your turn; never wait, sleep or poll for a sub-agent, and never start one to wait on another. Its report comes to you as a new turn.
 
 ## The name is how the board finds the job
 
@@ -67,7 +68,7 @@ Parallel writers on one file lose each other's work. So:
 | Anything inside the unit's own folder (`cast/C01/…`, `locations/L01/…`, `generations/S4/…`, a new file under `audio/…`) | the sub-agent |
 | `spend.md` | one writer per job: whoever submits it, the moment it is submitted, as one new row at the end of the table (the stage notes give the row). Read the file right before, add the row, change no other line. If you submit the job yourself, the row is yours; never both. |
 | Files a flow script rewrites whole (`voices/options.json`, `voices/cast.json`, `generations/upload-registry.json`, `generations/upload-pending.json`, `audio/score/score-log.json`, `cues.json`) | one writer at a time: run those scripts yourself, or one sub-agent after another, never two side by side |
-| `review/cards.json`, and so every landing with `land.py` | you, one at a time, as each report comes in. The one exception (the standing rules, "Agents and waiting"): a sub-agent you sent to land and check a take runs `land.py` itself, and the take's card that `land.py` writes is its to write; its check goes into the take's own folder and the generation's `<G>-findings.json` (Flow v3.4 - 7 Takes, step 15). |
+| `review/cards.json`, and so every landing with `land.py` | you, one at a time, as each report comes in. The one exception (the standing rules, "Agents and waiting"): a sub-agent you sent to land and check a take runs `land.py` itself, and the take's card that `land.py` writes is its to write; its check goes into the take's own folder and the generation's `<G>-findings.json` (the flow note 7 Takes, step 15). |
 | `taste.md`, `regeneration-log.md`, `brief.md`, `script.md`, `elements.json` | you |
 | `cut/alma/<YYYYMMDD-HHMMSS>.json` (a drop: your change to the cut) | you (the edit recipe), one per piece of work; never a sub-agent |
 | `cut/v<n>.json`, `cut/working.json`, the history (`harness/cut-history.json`, `harness/cut-states/`), a drop's answer | the harness only: it takes your drop in and saves the version (the edit recipe) |
@@ -80,7 +81,7 @@ Write it as the standing rules ask (the intent and the hard constraints; creativ
 
 1. The film folder and the unit's own folder, and that it writes nowhere else except its one `spend.md` line per paid job and its scratch (viewing copies, crops, downloaded previews), which goes in `$FILM/scratch.nosync/<job>/`, never `/tmp`.
 2. The stage note to read for the job, by name. Do not paste rules into the brief.
-3. What it may spend: the round the script lock or the user's go covers, in the words of that go, and that it stops there.
+3. What it may spend: what covers this job under the film flow's spend rule (its card and the standing rules, "Spending"), named as that rule names it (the user's go in its words, where there is one), and that it stops there.
 4. What to send back: its report in the short shape below, and nothing more. The details stay in the files it wrote. No keys and no signed URLs: a result still to be landed is handed over as its job id and the path of the URL file it left in its unit's folder, never the link itself.
 5. That it deletes, moves and overwrites nothing, and never asks the user.
 
@@ -106,4 +107,4 @@ Files: the files it wrote, relative to the film folder; for each paid job its id
 
 ## What you may start without asking
 
-The spend gates in your instructions are the whole of it: the script lock is the go for the first round of each asset; setup defaults are never asked; every later paid round waits for its go, except what the standing rules let run without one (a redo or retake the user asked for and agreed to, with its one retry; a small paid still within its limits; sound effects); "Go for the video?" is the one hard gate before the generations. When several units are ready and covered, start them together in one message, and say the count, the size, the cost and the model in one line. After "Go for the video?" the first takes of the different scenes go out together; takes of the same scene still go one at a time.
+What may start without asking is the flow's: its card and its standing rules, "Spending", are the whole of it, and nothing here adds to them. When several units are ready and covered, start them together in one message, and say the count, the size, the cost and the model in one line.

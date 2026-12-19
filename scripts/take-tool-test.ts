@@ -207,6 +207,51 @@ const ok = (what: string, f: () => void | Promise<void>) => Promise.resolve(f())
     assert.match(err(takeIn(cut(), by, names(cut()), order, { scene: 'S2', take: waiting, name: 'take 2' })), /still finding its cuts/);
   });
 
+  await ok('two takes of one pick-up as two beats: the second laid with --at or --after is added after the first, nothing replaced; without a place it replaces the first, as before; --keep with a place takes nothing out', () => {
+    // FIX-ext-S2: a chain of extensions after S2, both takes numbered as places 4 and 5 (as the placing engine filed a film's)
+    const E1 = `${G}/FIX-ext-S2/takes/take1/FIX-ext-S2-take1-480p.mp4`, E2 = `${G}/FIX-ext-S2/takes/take2/FIX-ext-S2-take2-480p.mp4`;
+    const byE: BySrc = new Map(by)
+      .set(E1, { src: E1, scene: 'S2', name: 'FIX-ext-S2 · take 1', seconds: 4, cuts: [2], ids: [4, 5], state: 'ready' })
+      .set(E2, { src: E2, scene: 'S2', name: 'FIX-ext-S2 · take 2', seconds: 3, cuts: [1.5], ids: [4, 5], state: 'ready' });
+    const ext = (id: string, from: number, to: number, at: number, k: number): TimelineClip => ({ id, src: E1, in: from, out: to, at, label: `S2 · FIX-ext-S2 · take 1 · shot ${k}`, takeRef: { scene: 'S2', take: 'FIX-ext-S2 · take 1' } });
+    const tl = cut([clip('b1', 'S2', S2t1, 0, 3, 6, 'S2 · take 1 · shot 1'), clip('b2', 'S2', S2t1, 3, 6, 9, 'S2 · take 1 · shot 2'), clip('b3', 'S2', S2t1, 6, 9, 12, 'S2 · take 1 · shot 3'), ext('e4', 0, 2, 15, 4), ext('e5', 2, 4, 17, 5)]);
+    const nm = new Map(takeNames([...byE.values()], tl));
+    const ask = { scene: 'S2', take: byE.get(E2)!, name: 'FIX-ext-S2 · take 2' };
+    // without a place: in place of take 1, as before
+    const rep = done(takeIn(tl, byE, nm, order, ask));
+    assert.deepEqual(rep.out.map((p) => p.id).sort(), ['e4', 'e5']);
+    assert.ok(!V(rep.tl!).some((c) => c.src === E1));
+    assert.match(rep.note, /in place of FIX-ext-S2 · take 1/);
+    for (const [how, extra] of [['--at', { at: 19 * 24 }], ['--after', { after: 'e5' }]] as const) {
+      const r = done(takeIn(tl, byE, nm, order, { ...ask, ...extra }));
+      assert.deepEqual(r.out, [], `${how}: nothing taken out`);
+      const s2 = V(r.tl!).filter((c) => c.takeRef?.scene === 'S2');
+      assert.deepEqual(s2.map((c) => [c.label, c.at]), [['S2 · take 1 · shot 1', 6], ['S2 · take 1 · shot 2', 9], ['S2 · take 1 · shot 3', 12],
+        ['S2 · FIX-ext-S2 · take 1 · shot 4', 15], ['S2 · FIX-ext-S2 · take 1 · shot 5', 17], ['S2 · FIX-ext-S2 · take 2 · shot 4', 19], ['S2 · FIX-ext-S2 · take 2 · shot 5', 20.5]], how);
+      assert.deepEqual(s2.slice(-2).map((c) => [c.src, c.in, c.out, c.takeRef?.take]), [[E2, 0, 1.5, 'FIX-ext-S2 · take 2'], [E2, 1.5, 3, 'FIX-ext-S2 · take 2']], how);
+      for (const c of s2.slice(-2)) assert.ok(A(r.tl!).some((a) => a.id === `${c.id}a` && a.src === E2 && a.at === c.at), `${how}: twin of ${c.id}`);
+      assert.equal(r.delta, 72, how);
+      assert.equal(totalF(r.tl!), totalF(tl) + 72, how);
+      assert.equal(V(r.tl!).find((c) => c.id === 'd1')!.at, 22, `${how}: S3 moved by the take's length`);
+      assert.equal(r.tl!.markers[0].at, 23, how);
+      assert.match(r.note, /^S2: FIX-ext-S2 · take 2 added after clip e5 \(“S2 · FIX-ext-S2 · take 1 · shot 5”\) at 00:00:19:00, nothing replaced, one clip per shot \(shots 4 and 5\), 72 f longer \(take tool\)/, how);
+    }
+    // --keep 4 --keep 5 with a place: the take's shots still go in (nothing is replaced anyway), said so
+    const kept = done(takeIn(tl, byE, nm, order, { ...ask, at: 19 * 24, keep: ['4', '5'] }));
+    assert.equal(kept.in.length, 2);
+    assert.deepEqual(kept.out, []);
+    assert.ok(kept.said.some((x) => /--keep: nothing is replaced when a place is named/.test(x)));
+    // without a place, --keep 4 --keep 5 leaves nothing, as before
+    assert.match(err(takeIn(tl, byE, nm, order, { ...ask, keep: ['4', '5'] })), /Nothing of FIX-ext-S2 · take 2 is left to put in/);
+    // a place inside a clip goes to its nearer end; --at and --after together, --after for a scene's own take, and a clip not in the cut are refused
+    const mid = done(takeIn(tl, byE, nm, order, { ...ask, at: Math.round(18.5 * 24) }));
+    assert.equal(mid.in[0].at, 19 * 24);
+    assert.ok(mid.said.some((x) => /inside “S2 · FIX-ext-S2 · take 1 · shot 5” \(e5\)/.test(x)));
+    assert.match(err(takeIn(tl, byE, nm, order, { ...ask, at: 19 * 24, after: 'e5' })), /not both/);
+    assert.match(err(takeIn(tl, byE, nm, order, { scene: 'S2', take: T(S2t2), name: 'take 2', after: 'b3' })), /--after places a pick-up's take/);
+    assert.match(err(takeIn(tl, byE, nm, order, { ...ask, after: 'zz' })), /No clip zz on the picture track/);
+  });
+
   await ok('the server checks madeFrom: a path in the film repo, not the clip\'s own file, not on a subtitle line', async () => {
     const { validateTimeline } = await import('../src/server/edit/timeline');
     const film = { slug: 'x', dir: '/r/assets/films/x', repo: '/r', title: 'x', show: (p: string) => p };

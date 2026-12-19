@@ -21,7 +21,7 @@ export function parseShotId(raw: unknown): ShotTag | undefined {
 /** A shot id that names its scene too, "S3:4" or "S3:7a": a shot of a pick-up that stands in another scene than its
  *  take's. Its scene and its id in that scene, or undefined for a plain id. */
 export function sceneTag(tag: string | undefined): { scene: string; id: string } | undefined {
-  const m = tag ? /^(S\d+[A-Z]?):(.+)$/i.exec(tag) : null;
+  const m = tag ? /^(S\d+(?:\.\d+)?[A-Z]?):(.+)$/i.exec(tag) : null;
   return m ? { scene: m[1].toUpperCase(), id: m[2] } : undefined;
 }
 /** The id as a page says it: "S3:4" → "4"; any other as it is. */

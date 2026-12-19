@@ -5,13 +5,16 @@
 //   POST {op, …} → one operation (ops.ts) applied to the file read fresh, checked and written; 409 {error} with the
 //          plain reason when the rules refuse it. {op: "nameFinal", path} names a master on offer as the final and
 //          asks the render queue for its companions (nothing is spent), the 480p preview not among them.
-//          {op: "start"} starts the release file with no final, once the film has a cut: Alma's command too,
+//          {op: "setPosts", posts}: which file goes out; "smaller" asks for the smaller file when it is not
+//          made yet (nothing is spent).
+//          {op: "start"} starts the release file with no final, once the film has its first take, cut or no
+//          cut (start.ts): Alma's command too,
 //          `curl -s -X POST "$HARNESS_URL/api/films/<film>/release" -H 'content-type: application/json' -d '{"op":"start"}'`.
 // Outside production both take ?now= (the tests' clock). In sample-data mode the file lives in memory.
 import path from 'node:path';
 import { connection } from 'next/server';
 import { isMock, mockCut, mockPoke, mockState, resetMockThread } from '@/fixtures/mock';
-import { RELEASE_SAMPLES, SAMPLE_MASTERS, releaseSeed, sampleCompanions, sampleFinal, sampleKitRelease } from '@/fixtures/release';
+import { NO_CUT_SAMPLES, RELEASE_SAMPLES, SAMPLE_MASTERS, SHORT_MASTERS, releaseSeed, sampleCompanions, sampleFinal, sampleKitRelease } from '@/fixtures/release';
 import { resetMockCards } from '@/server/release/mockAlma';
 import { leftReleaseSeed } from '@/fixtures/left';
 import { mockJobState, mockQueueRender, mockRenderFiles } from '@/fixtures/renders';
@@ -29,6 +32,7 @@ import { RENDERS_DIR } from '@/server/edit/timeline';
 import { deriveAll } from '@/components/release/derive';
 import { cutNowView as cutView, finalNames, masterRows, type MasterOption } from '@/components/release/masters';
 import { parseOp, type ReleaseOp } from '@/components/release/ops';
+import { NO_TAKE, textsCanStart } from '@/components/release/start';
 import { shownRelease, type ReleaseFile, type ReleaseFinal } from '@/components/release/file';
 import type { ReleaseView } from '@/components/release/view';
 import { versionPart } from '@/server/edit/timeline';
@@ -37,8 +41,6 @@ import { mockMedia } from '@/fixtures/masters';
 import type { RenderKind, RenderOptions, Timeline } from '@/server/types';
 
 type Ctx = { params: Promise<{ film: string }> };
-/** The texts can start before the final once the film has a cut. */
-const NO_CUT = 'The film has no cut yet: the texts can start once there is one.';
 const vno = (v: string) => Number(v.replace(/^v/, '')) || 0;
 /** The still for the preview of a release with no final: the newest cut's 480p preview when there is one, else the
  *  newest master on offer (the cheaper file to take a 480-wide frame from wins a tie). */
@@ -57,6 +59,8 @@ const mockSeed = (slug: string) => (): ReleaseFile | undefined => releaseSeed(sl
 const mockFile = (slug: string): ReleaseFile | undefined => { const f = mockReleases.has(slug) ? mockReleases.get(slug) ?? undefined : mockSeed(slug)(); return f && shownRelease(f); };
 /** The masters a sample film offers: the board's three, or the masters the sample renders made (the Edit page). */
 function mockMasters(slug: string): MasterOption[] {
+  if (NO_CUT_SAMPLES.has(slug)) return [];
+  if (slug === 'sample-release-short') return SHORT_MASTERS;
   if (RELEASE_SAMPLES[slug] && slug !== 'sample-release-kit') return SAMPLE_MASTERS;
   const files = mockRenderFiles(slug);
   // a master's copy without subtitles (the sharing set) is not on offer itself: it is that master's `clean`
@@ -75,7 +79,8 @@ function mockMasters(slug: string): MasterOption[] {
 const mockLive = (slug: string, final: ReleaseFinal) => (kind: RenderKind, options?: Record<string, unknown>) => mockJobState(slug, final.version, kind, options as RenderOptions | undefined);
 /** Naming a sample final asks the sample queue for its companions, as queueCompanions does (final.ts). */
 function mockQueueCompanions(slug: string, final: ReleaseFinal): void {
-  for (const c of [final.companions.post, final.companions.clean]) {
+  // not the smaller file when the final itself goes out
+  for (const c of [final.posts === 'final' ? undefined : final.companions.post, final.companions.clean]) {
     if (c && c.path !== final.path && c.options) mockQueueRender(slug, final.version, 'master', c.options as RenderOptions, false);
   }
 }
@@ -160,7 +165,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   try {
     if (isMock()) {
       let op = parsed as ReleaseOp;
-      if (op?.op === 'start' && !mockState(slug)?.cut?.current) return refused(NO_CUT);
+      if (op?.op === 'start' && !textsCanStart(mockState(slug))) return refused(NO_TAKE);
       if (naming) {
         const m = mockMasters(slug).find((x) => x.path === body.path);
         if (!m) return refused('That is not one of the masters on offer.', 404);
@@ -171,13 +176,15 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
       if (!r.ok) return refused(r.refused);
       // the sample render queue makes the copy without subtitles and the smaller file, not the 480p
       if (naming && r.file.final) mockQueueCompanions(slug, r.file.final);
+      // the smaller file chosen later: made then
+      if (op.op === 'setPosts' && op.posts === 'smaller' && r.file.final) mockQueueCompanions(slug, { ...r.file.final, companions: { post: r.file.final.companions.post } });
       // the sample's state carries the release in brief (fixtures/mock.ts): sent again, as the watcher does for a film
       mockPoke(slug);
       return Response.json({ ok: true, file: r.file, said: r.said, ...(r.spread ? { spread: r.spread } : {}), derived: deriveAll(r.file, now), companions: r.file.final ? sampleCompanions(r.file.final, now, mockLive(slug, r.file.final)) : undefined }, { headers: NO_STORE });
     }
     const film = await routeFilm(slug);
     let op = parsed as ReleaseOp;
-    if (op?.op === 'start' && !(await getFilmState(slug))?.cut?.current) return refused(NO_CUT);
+    if (op?.op === 'start' && !textsCanStart(await getFilmState(slug))) return refused(NO_TAKE);
     if (naming) {
       const state = await getFilmState(slug);
       const masters = await listMasters(film, state?.cut?.current, state?.master);
@@ -190,6 +197,8 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     const r = await operate(film, op, now);
     if (!r.ok) return refused(r.refused);
     if (naming && r.file.final) await queueCompanions(film, r.file.final);
+    // the smaller file chosen later: made then (a file there already, made from the final, is kept)
+    if (op.op === 'setPosts' && op.posts === 'smaller' && r.file.final) await queueCompanions(film, { ...r.file.final, companions: { post: r.file.final.companions.post } });
     return Response.json({ ok: true, file: r.file, said: r.said, ...(r.spread ? { spread: r.spread } : {}), derived: deriveAll(r.file, now), companions: r.file.final ? await companionStatus(film, r.file.final) : undefined }, { headers: NO_STORE });
   } catch (e) {
     return errorResponse(e);

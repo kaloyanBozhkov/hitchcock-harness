@@ -12,6 +12,7 @@ import { readCharacters, type CharacterRefX } from './read/cast';
 import { readLocations, type LocationRefX } from './read/locations';
 import { readPost } from './read/post';
 import { masterYesOf, readMaster } from './read/master';
+import { liveFlow } from '../flow';
 import { readPreviz, type PrevizInfo } from './read/previz';
 import { readQC } from './read/qc';
 import { readPickupWork } from './read/pickups';
@@ -19,6 +20,8 @@ import { feedSummary, isWaiting, readFeed } from './read/feed';
 import { markSettled } from './read/settled';
 import { tellSettled } from './settledNotes';
 import { readRemoved } from '../actions/removed';
+import { readAnswers } from '../actions/answers';
+import { approvedByButton } from '@/components/lib/approve';
 import { isRemovedAnswer } from '@/components/lib/remove';
 import { aboutLook, answeredStanding } from '@/components/lib/derive';
 import { soundCounts } from './read/sound';
@@ -28,6 +31,7 @@ import { withSettled } from '@/lib/story-settled';
 import { readReview } from './read/review';
 import { readScenes, type PickupInfo, type SceneRefX } from './read/scenes';
 import { readScript } from './read/script';
+import { readSceneNames } from './read/sceneNames';
 import { addCosts, readSpend, type SpendLineX } from './read/spend';
 import { readTasteAll, tasteFor, type TastePickX } from './read/taste';
 import { findFilm, type FilmRefX } from './registry';
@@ -54,6 +58,12 @@ export type FilmStateX = Omit<FilmState, 'film' | 'characters' | 'locations' | '
   warnings: string[];
   extra: FilmExtra;
 };
+
+/** The scenes' shown names, only when the film has some (a film without keeps its state, and its hash, as it was). */
+async function sceneNamesOf(film: FilmRefX, scenes: SceneRefX[]): Promise<{ sceneNames?: Record<string, string> }> {
+  const names = await readSceneNames(film.slug, film.folder, scenes.map((s) => s.id));
+  return Object.keys(names).length ? { sceneNames: names } : {};
+}
 
 export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
   const warn = new Warnings();
@@ -116,10 +126,13 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
   const characters = await readCharacters(ctx, script, taste, delivered);
   // a yes the user gave on a sheet's own card (a card that asks, at the sheet step, for that character) approves it,
   // the same as the taste.md row the reader looks for (12 Nov: sheets locked by button kept asking at the gate)
+  // and a yes given with the button in "Waiting for you", kept in the harness's own record
+  const stored = await readAnswers(film.slug);
   for (const c of characters) {
     if (!c.sheet?.path || c.sheet.approved) continue;
+    if (approvedByButton(stored, { kind: 'sheet', id: c.id, path: c.sheet.path })) { c.sheet.approved = true; continue; }
     // (a card Alma closed because the user removed it is no yes)
-    // a form's sheet (C01a) by the form named on the card, whose ids hold its character
+    // a form's sheet (C01a) by the form named on the card, whose ids hold its character (derive.ts aboutLook)
     if (feed.cards.some((k) => k.place === 'sheet' && aboutLook(k, c.id) && k.ask?.kind === 'yes' && k.ask.answer && !isRemovedAnswer(k.ask.answer.option))) c.sheet.approved = true;
   }
 
@@ -209,6 +222,7 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
     spend: { lines: spendLines, total: spend?.total ?? {}, charged: spend?.charged, refunded: spend?.refunded },
     taste,
     reviewCardsPath: review?.path,
+    ...(await sceneNamesOf(film, scenes)),
     previz: previz ? { film: previz.film.map((f) => ({ version: f.version, path: f.path })), storyboards: previz.storyboards } : undefined,
     post,
     cut,
@@ -222,6 +236,7 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
     pickups: await readPickupWork(ctx, scenes, unassignedPickups, qc),
     research: await readResearch(ctx),
     story: withSettled(await readStory(ctx), script),
+    flow: { version: (await liveFlow()).version },
     updatedAt: new Date().toISOString(),
     // sorted: the readers run side by side and add theirs in the order they finish, which gave the same content a new
     // hash (a new stamp, a `changed` instead of `same`, a 200 instead of a 304) about half the time (review)
@@ -255,11 +270,11 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
  *  across scenes ("FIX-S2S3-gull") or a probe → undefined. */
 function sceneOfLabel(label: string | undefined): string | undefined {
   if (!label) return undefined;
-  const direct = /^(S\d+)\b/.exec(label);
+  const direct = /^(S\d+(?:\.\d+)?)\b/.exec(label);
   if (direct) return direct[1];
   const fix = /^FIX-[\w-]+/.exec(label);
   if (!fix) return undefined;
-  const ids = [...new Set([...fix[0].matchAll(/S(\d+)/g)].map((m) => `S${m[1]}`))];
+  const ids = [...new Set([...fix[0].matchAll(/S(\d+(?:\.\d+)?)/g)].map((m) => `S${m[1]}`))];
   return ids.length === 1 ? ids[0] : undefined;
 }
 

@@ -17,7 +17,7 @@ export interface FilmPreviz { path: string; version: string; seconds?: number; s
 export interface ShotList { gens: GenPlan[]; checks: Record<string, number[]>; previz?: FilmPreviz }
 
 const ROOTS = ['generations', 'blocks'];
-const GEN = /^(S\d+|FIX-.+)$/;
+const GEN = /^(S\d+(?:\.\d+)?|FIX-.+)$/;
 
 const readJson = (f: string): Promise<unknown> => fs.readFile(f, 'utf8').then((x) => JSON.parse(x) as unknown, () => undefined);
 const dirs = async (p: string): Promise<string[]> =>

@@ -36,6 +36,8 @@ import { hasUnsaved, saveUnsavedFirst } from '@/components/data/unsavedEdits';
 import { askLayout, bodyMedia, lockAskOf, optionMediaOf, readHref, readOf, wideBox } from './askMedia';
 import { FilmButton, HearInFilm, RingPlay, useHearData, Wave, type HearHandle } from './SoundChoice';
 import { momentsOf } from './hearIt';
+import { namedCard, useNamedCard, useSceneNames } from '@/components/data/sceneNames';
+import { SCENE_PLAIN } from '@/lib/scene-id';
 
 interface FeedData { cards: FeedCard[]; total: number; warnings: string[] }
 type ToRepo = (rel: string) => string;
@@ -223,7 +225,7 @@ function AskPanel({ film, card, toRepo, from, onAnswered }: { film: string; card
   const withFile = ask.options.map((o) => ({ o, m: mediaOf(o) }));
   const tiles = withFile.filter((x) => x.m && visual(x.m));
   const { state, stale } = useFilm();
-  const inCut = sceneInCut(state, card.ids.find((x) => /^S\d+$/.test(x)));
+  const inCut = sceneInCut(state, card.ids.find((x) => SCENE_PLAIN.test(x)));
   const rows = withFile.filter((x) => !x.m || !visual(x.m));
   // a pick among sounds: each heard on the card, and in the film where the card places them
   const sounds = rows.some((x) => x.m?.kind === 'audio');
@@ -372,7 +374,9 @@ function CardBody({ card, toRepo, hideOptions }: { card: FeedCard; toRepo: ToRep
 }
 
 /** A card that waits for the user: always open, the answer inside it. Used on its page and at the gate. */
-export function AskCard({ film, card, toRepo, from, where, onAnswered }: { film: string; card: FeedCard; toRepo: ToRepo; from: string; where?: React.ReactNode; onAnswered?: (option?: string) => void }) {
+export function AskCard({ film, card: raw, toRepo, from, where, onAnswered }: { film: string; card: FeedCard; toRepo: ToRepo; from: string; where?: React.ReactNode; onAnswered?: (option?: string) => void }) {
+  // shown with the scenes' names
+  const card = useNamedCard(raw);
   const { state } = useFilm();
   const [busy, setBusy] = useState(false);
   const locked = !!card.ask?.progress;
@@ -441,7 +445,8 @@ export function AskCard({ film, card, toRepo, from, where, onAnswered }: { film:
   );
 }
 
-function HistoryRow({ card, toRepo }: { card: FeedCard; toRepo: ToRepo }) {
+function HistoryRow({ card: raw, toRepo }: { card: FeedCard; toRepo: ToRepo }) {
+  const card = useNamedCard(raw);
   const [open, setOpen] = useState(false);
   const ui = useUI();
   const { state } = useFilm();
@@ -486,6 +491,7 @@ function HistoryRow({ card, toRepo }: { card: FeedCard; toRepo: ToRepo }) {
  *  open, right under the takes, because a clip folded away under "Shown to you" was not found. `#tests` jumps here. */
 export function OtherClips({ scene }: { scene: string }) {
   const { state } = useFilm();
+  const sn = useSceneNames();
   const film = state?.film;
   const { data } = useJson<FeedData>(film ? `/api/films/${film.slug}/feed?id=${scene}` : undefined, state?.updatedAt);
   const ref = useRef<HTMLElement>(null);
@@ -497,13 +503,13 @@ export function OtherClips({ scene }: { scene: string }) {
   if (!film || !n) return null;
   const toRepo: ToRepo = (rel) => repoPath(film.folder, film.repo, rel);
   return (
-    <section ref={ref} id="tests" aria-label={`Test takes on ${scene}`} className="flex min-w-0 scroll-mt-4 flex-col gap-3">
+    <section ref={ref} id="tests" aria-label={`Test takes on ${sn.name(scene)}`} className="flex min-w-0 scroll-mt-4 flex-col gap-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <h2 className="m-0 text-[14px] font-medium">Test takes · {n}</h2>
         <span className="text-[12px] text-sub">clips made on this scene that are not takes of the film</span>
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3">
-        {cards.map((c) => (
+        {cards.map((raw) => namedCard(sn, raw)).map((c) => (
           <article key={c.key} className="flex min-w-0 flex-col gap-2 rounded-[10px] border border-edge bg-panel p-3">
             {c.media.filter((m) => m.kind === 'video').map((m) => <VisualTile key={m.path} m={{ ...m, label: undefined }} toRepo={toRepo} />)}
             <h3 className="m-0 text-[13px] font-medium leading-snug">{c.title}</h3>

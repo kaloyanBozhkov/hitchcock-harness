@@ -14,6 +14,7 @@
 // message does not go, and the user's text and message both stay where they were. Only the film named is touched.
 import type { Chip, FilmState } from '@/server/types';
 import { repoPath } from '@/components/lib/format';
+import { changeText, type ScriptEdit } from '@/lib/script-edit';
 import { keepScriptDraft, keepStoryDraft, loadScriptDraft, loadStoryDraft, postStory, saveScriptDraft, type SavedChange } from './drafts';
 
 /** What an editor's own save answered: the version it made (and the script's changes), or why it did not save. */
@@ -96,8 +97,9 @@ export function savedEditChip(what: 'script' | 'story', file: string, version?: 
   if (what !== 'script' || !changes?.length) return { id: savedEditChipId(what), label: `Your ${what} edit, saved${v}`, ref: `${head}.` };
   const scenes = [...new Set(changes.filter((c) => c.kind !== 'card').map((c) => c.scene))];
   const cards = changes.some((c) => c.kind === 'card');
-  const todo = [scenes.length ? `re-time ${scenes.join(', ')} and the whole film and check the changed lines against the video filter` : '', cards ? 'carry the card’s new words wherever the script names them' : ''].filter(Boolean).join(', and ');
-  const words = changes.map((c) => `${c.label ?? c.scene}: "${clip(c.new)}" (was "${clip(c.old)}")`).join('; ');
+  const rows = changes.some((c) => c.op);
+  const todo = [scenes.length ? `re-time ${scenes.join(', ')} and the whole film and check the changed lines against the video filter` : '', rows ? 'bring each changed scene’s notes and table in line with the lines and directions added or cut' : '', cards ? 'carry the card’s new words wherever the script names them' : ''].filter(Boolean).join(', and ');
+  const words = changes.map((c) => changeText({ ...c, kind: c.kind as ScriptEdit['kind'], old: c.old ?? '', new: c.new ?? '' }, (t) => clip(t))).join('; ');
   const named = words.length <= 700 ? words : changes.map((c) => c.label ?? c.scene).join(', ');
   return { id: savedEditChipId(what), label: `Your ${what} edit, saved${v}`, ref: `${head}; as part of that same change, ${todo}. Their edits: ${named}.` };
 }

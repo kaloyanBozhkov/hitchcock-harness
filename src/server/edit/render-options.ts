@@ -182,6 +182,21 @@ export async function measureEbur128(file: string): Promise<{ i: number; tp: num
   return { i, tp };
 }
 
+/** Which try of the loudness pass to keep: of the tries whose true peak is at or under the
+ *  ceiling, the one closest to the loudness target (on a tie the one with the lower peak, then the earlier one); -1
+ *  when none fits. Before, the last try was the answer: a master failed on its sixth (0.6 dBTP) though its
+ *  third (−14.8 LUFS at −1.9 dBTP) and fifth (−14.7 at −2.4) fitted. */
+export function keptLoudnessTry(tries: { i: number; tp: number }[], target: number, ceiling: number): number {
+  let best = -1;
+  for (const [k, t] of tries.entries()) {
+    if (!(t.tp <= ceiling) || !Number.isFinite(t.i)) continue;
+    const b = tries[best];
+    const d = Math.abs(t.i - target), db = b ? Math.abs(b.i - target) : Infinity;
+    if (d < db - 1e-9 || (Math.abs(d - db) <= 1e-9 && t.tp < b.tp)) best = k;
+  }
+  return best;
+}
+
 /** The filter that brings a measured mix to the target. One gain for the whole mix when its true peak stays under
  *  the ceiling (`margin` lower, for the encoder's overshoot); else the gain and a lookahead limiter at the ceiling,
  *  run at 192 kHz so that its sample peaks are the true peaks (alimiter, delay compensated, no auto level).

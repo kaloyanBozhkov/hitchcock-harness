@@ -4,6 +4,7 @@
 // attached with the idea: they wait in harness/uploads/.new/<form id>/ and are copied into the new film's
 // refs/ through its Writer, and Alma's first message names each. A film sent with no title is named from
 // its idea before anything is made (filmTitle.ts), and Alma's first message says so.
+import { placeOnForNewFilm } from '../edit/placeSettings';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -14,7 +15,8 @@ import type { AlmaModel } from '../types';
 import { isAlmaModel, setAlmaModel } from '../claude/model';
 import { CODE_RE, RATIOS, RESERVED_SLUGS, codeOf, setupLine, slugOf, SETUP_DEFAULTS, type NewFilmSetup, type Ratio } from '@/lib/newFilm';
 import { defuse } from '@/lib/defuse';
-import { FLOW_VERSION, flowNote } from '@/lib/flow-version';
+import { flowNoteOf } from '@/lib/flow-version';
+import { liveFlowSync } from '../flow';
 import { DRIVE_MISSING, driveConnected, showPathFor } from './film';
 import { Writer } from './writes';
 import { adoptPending, missingPending, pendingThread, type Adopted } from '../uploads';
@@ -153,9 +155,10 @@ export function attachedLines(slug: string, repo: string, a: Adopted | undefined
 
 /** Alma's first message: everything after the harness's own tag is defused (the title, the idea and the setup are the user's words). */
 export function firstMessage(slug: string, title: string, setup: NewFilmSetup, idea: string, output: string, attached = '', titleMade = false): string {
+  const v = liveFlowSync().version;
   const named = titleMade ? `The user left the title empty, so the harness made this one from the idea; say it back to the user first, so they can change it early. ` : '';
   return `<harness-action kind="new-film" slug="${slug}"/> ` + defuse(
-    `A new film: ${title}. ${named}The folder was made with new_film.py (output below). Start stage 1 with the studio-film skill (the one in this studio's .claude/skills; never a skill named plain film), which loads flow/Film Flow v${FLOW_VERSION}.md, then ${flowNote('0 Standing rules')} and ${flowNote('1 Setup and story')}; the story comes first, as story/v1.md, for the user to read and edit before any script. ` +
+    `A new film: ${title}. ${named}The folder was made with new_film.py (output below). Start stage 1 with the studio-film skill (the one in this studio's .claude/skills; never a skill named plain film), which loads flow/Film Flow v${v}.md, then ${flowNoteOf(v, '0 Standing rules')} and ${flowNoteOf(v, '1 Setup and story')}; the story comes first, as story/v1.md, for the user to read and edit before any script. ` +
     `Setup defaults are taken at face value: ${setupLine(setup)}. The idea, in the user's words:\n\n` +
     `${idea || '(the user gave no idea text yet)'}\n\n${attached}${output}`);
 }
@@ -243,6 +246,8 @@ export async function startFilm(input: NewFilmInput, opts: { repo?: string } = {
     const made = /^\s*made: (.*)$/m.exec(r.stdout)?.[1] ?? '';
     await writer.ran(cmd, shown, `made ${made.split(', ').length} folders and files; films.txt: ${/^\s*(.*films\.txt.*)$/m.exec(r.stdout)?.[1] ?? '?'}`);
 
+    // the cutting (placing) engine is on for every film made from here (D3); earlier films keep their switch
+    if (process.env.MOCK !== 'boards') await placeOnForNewFilm(slug);
     invalidateRegistry();
     const reg = await getRegistry(0);
     const film = reg.films.find((f) => f.slug === slug);

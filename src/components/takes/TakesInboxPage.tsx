@@ -47,6 +47,7 @@ import { repoPath } from '@/components/lib/format';
 import { useSendAsUser } from '@/components/release/AskAlma';
 import { usePendingSends } from '@/components/data/thread';
 import type { PendingSend } from '@/components/data/pendingSends';
+import { useSceneNames } from '@/components/data/sceneNames';
 
 type AskState = 'sending' | 'sent' | 'failed';
 
@@ -253,6 +254,8 @@ function Replace({ r, fps, film, stands }: { r?: UseReading; fps: number; film?:
 // ---------------------------------------------------------------------------------------------------- the page
 
 export function TakesInboxPage() {
+  // the scenes' shown names in what this page prints
+  const sn = useSceneNames();
   const { film } = useParams<{ film: string }>();
   const { state, error } = useFilm();
   const ui = useUIActions();
@@ -338,6 +341,10 @@ export function TakesInboxPage() {
   const aloneWhy = phone && plan && !playPlan
     ? cutAsIs ? 'In the cut, it plays on the desktop, or here once the cut\'s 480p is rendered on the Edit page.' : 'In the cut, it plays on the desktop, or here after it is put in the film.'
     : undefined;
+  // a take playing alone on the phone: its
+  // own file, played whole by one <video> (the Viewer's file player, as the cut's 480p is), never the live clip player
+  // with its two elements and the clock that waits for them, which plays badly on a phone. The desktop keeps the live one.
+  const aloneFile = phone && alone && take ? take.src : undefined;
 
   const title = take ? takeTitle(take) : '';
   const line = take ? placesLine(take.scene, stands) : '';
@@ -493,7 +500,7 @@ export function TakesInboxPage() {
   const list = (
     <div data-inbox-list className="flex flex-col gap-1">
       {rows.map((r) => (
-        <Row key={r.take.src} row={r} on={r.take.src === sel} title={takeTitle(r.take)} line={placesLine(r.take.scene, standsOf(r.take))} landed={landed?.[takeFolder(r.take.src)]}
+        <Row key={r.take.src} row={r} on={r.take.src === sel} title={sn.text(takeTitle(r.take))} line={sn.text(placesLine(r.take.scene, standsOf(r.take)))} landed={landed?.[takeFolder(r.take.src)]}
           film={inFilmOf(tl, r.take)} ratio={ratio} onPick={() => { go(r.take.src, phone); }} />
       ))}
     </div>
@@ -510,9 +517,9 @@ export function TakesInboxPage() {
     <div key={take.src} data-focus={take.src} className="@container/focus flex min-w-0 flex-col gap-4 duration-200 ease-out animate-in fade-in-0 slide-in-from-right-2 motion-reduce:animate-none">
       <div className="flex items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 data-focus-line className="m-0 text-[19px] font-semibold tracking-[-0.01em] max-[760px]:sr-only">{line}</h2>
+          <h2 data-focus-line className="m-0 text-[19px] font-semibold tracking-[-0.01em] max-[760px]:sr-only">{sn.text(line)}</h2>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-sub">
-            <span data-focus-title className="font-mono text-[11.5px] text-ink-3">{title}</span>
+            <span data-focus-title className="font-mono text-[11.5px] text-ink-3">{sn.text(title)}</span>
             <span aria-hidden="true">·</span><span>landed {landedWords(take.made)}</span>
             {take.seconds !== undefined && <><span aria-hidden="true">·</span><span>{secs(take.seconds)}</span></>}
             {modelChip(l?.spend) && <Chip>{modelChip(l?.spend)}</Chip>}
@@ -531,7 +538,7 @@ export function TakesInboxPage() {
       </div>
       {playPlan || alone ? (
         <InCutPlayer key={playPlan ? `cut:${playPlan.tl.version}:${playPlan.take.from}` : 'alone'} ref={pair} plan={playPlan} alone={playPlan ? undefined : alone} ratio={ratio} tall={!wide} phone={phone} onPlayed={() => addSeen([take.src])}
-          file={v480 && p480.path ? repoPath(state.film.folder, state.film.repo, p480.path) : undefined} playCtl={v480 && !p480.path ? (p480.read ? <Render480 r={p480.r} onAsk={p480.ask} big /> : <span aria-hidden="true" className="h-11" />) : undefined} aloneWhy={aloneWhy} />
+          file={v480 && p480.path ? repoPath(state.film.folder, state.film.repo, p480.path) : aloneFile} playCtl={v480 && !p480.path ? (p480.read ? <Render480 r={p480.r} onAsk={p480.ask} big /> : <span aria-hidden="true" className="h-11" />) : undefined} aloneWhy={aloneWhy} />
       ) : <Quiet>Reading the cut…</Quiet>}
       <div data-actions className="flex flex-wrap items-center gap-2">
         {touch ? (

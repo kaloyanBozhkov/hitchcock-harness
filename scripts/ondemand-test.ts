@@ -16,6 +16,12 @@ const repo = path.join(root, 'repo');
 process.env.HARNESS_FILM_REPO = repo;
 process.env.HARNESS_DIR = path.join(root, 'harness');
 delete process.env.HARNESS_NO_CUT_WATCH;
+// a marker is Alma's ask, and the app tells her when the render is over (render-note.ts): here her messages are only
+// recorded (a dry run), never sent to a claude process
+process.env.HARNESS_ALMA_DRYRUN = '1';
+const told = path.join(root, 'alma-dryrun.jsonl');
+process.env.HARNESS_ALMA_DRYRUN_FILE = told;
+const notes = (): { film: string; sent: string }[] => (existsSync(told) ? readFileSync(told, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 delete process.env.HARNESS_AUTO_480P;
 
 let checks = 0;
@@ -73,6 +79,8 @@ async function main(): Promise<void> {
   await R.drain();
   check('the current version is not rendered at start', !existsSync(rel(b, 'cut/renders/v2-proxy.mp4')) && (await R.renderStates(fb, 'v2')).proxy?.state === 'none');
   check('nor the other film\'s', !existsSync(rel(a, 'cut/renders/v1-proxy.mp4')));
+  await sleep(500);
+  check('a marker found at start is not told to Alma (it is not a new ask)', notes().length === 0, JSON.stringify(notes()));
 
   console.log('== a version written by hand');
   writeFileSync(path.join(a, 'cut', 'v2.json'), version('v2', 'v1', 1.2));
@@ -106,6 +114,19 @@ async function main(): Promise<void> {
   const done2 = await R.renderStates(fa, 'v2');
   check('it is done and recorded in the version', done2.proxy?.state === 'done' && (JSON.parse(readFileSync(rel(a, 'cut/v2.json'), 'utf8')) as { renders?: { proxy?: { path: string } } }).renders?.proxy?.path === 'cut/renders/v2-proxy.mp4');
   check('its log says it rendered', /== proxy render of v2 · [^\n]*\n[\s\S]*done in/.test(readFileSync(rel(a, 'cut/renders/v2.log'), 'utf8')));
+  check('Alma is told once that the 480p she asked for is done, with its file', await until(() => notes().length === 1) && notes()[0].film === 'synth'
+    && notes()[0].sent.startsWith('<harness-note>Render done · v2 480p · cut/renders/v2-proxy.mp4\n') && notes()[0].sent.includes('The 480p of v2 of synth you asked for is done'), JSON.stringify(notes()));
+  await sleep(800);
+  check('and only once', notes().length === 1, String(notes().length));
+  writeFileSync(path.join(a, 'cut', 'renders', 'v2.proxy-requested'), 'again');
+  check('asked again: told at once that it was already made, nothing rendered', await until(() => notes().length === 2) && notes()[1].sent.includes('Render done · v2 480p') && notes()[1].sent.includes('it was already made'), JSON.stringify(notes().slice(1)));
+  writeFileSync(path.join(a, 'cut', 'renders', 'v3.proxy-requested'), '');
+  check('a marker for a refused version: told it failed, with the failure line', await until(() => notes().length === 3) && /<harness-note>Render failed · v3 480p · /.test(notes()[2].sent), JSON.stringify(notes().slice(2)));
+  const fromPage = notes().length;
+  await R.queueRender('synth', 'v1', 'proxy');
+  await R.drain();
+  await sleep(800);
+  check('a render the page asks for (no by: alma) is not told', existsSync(rel(a, 'cut/renders/v1-proxy.mp4')) && notes().length === fromPage, String(notes().length));
 
   console.log('== a version from the page (the cut route)');
   const v5 = await T.writeNextVersion(fa, { basedOn: 'v3', note: 'from the page', by: 'user', tracks: JSON.parse(version('v4', 'v3', 1)).tracks });

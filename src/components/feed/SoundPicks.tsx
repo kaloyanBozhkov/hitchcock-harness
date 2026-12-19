@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils';
 import { kindWord, placeLine, stripOf, tryLabel } from './soundPick';
 import { CutButton } from './CutButton';
 import { FilmButton, HearInFilm, RingPlay, useHearData, Wave, type HearData, type HearHandle } from './SoundChoice';
+import { SCENE_PLAIN } from '@/lib/scene-id';
 
 type ToRepo = (rel: string) => string;
 
@@ -39,7 +40,7 @@ function SoundRow({ film, card, s, toRepo, from, open, data }: { film: string; c
   const mine = useChoices(film).find((c) => c.id === cid);
   const sel = mine?.pick?.candidate;
   const [note, setNote] = useState(mine?.pick?.note ?? '');
-  const scene = card.ids.find((x) => /^S\d+$/.test(x)) ?? s.scene;
+  const scene = card.ids.find((x) => SCENE_PLAIN.test(x)) ?? s.scene;
   const set = (candidate: string, words = note) => {
     const body: PickBody = { kind: 'sfx', target: s.name, candidate, ...(s.prediction ? { prediction: String(s.prediction) } : {}), ...(words.trim() ? { note: words.trim() } : {}), card: card.key, from };
     choose(film, { id: cid, label: `${scene ? `${scene} · ` : ''}${s.name} · ${candidate === 'none' ? 'none of these' : `try ${candidate}`}`, pick: body });

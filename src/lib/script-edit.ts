@@ -11,6 +11,13 @@
 // version's cards, `part` 0 or 1 its line, `scene` the scene it is placed by.
 // A save is the next script version: the version it replaces is copied word for word under "## Earlier drafts", and the
 // new version note goes in front of the old one, which stays after it.
+// Rows added and cut ("I should be able to remove or add new lines in here"): an edit with `op`
+// 'cut' takes a line or a direction out (found as a word edit is, by its place and its old words); one with `op` 'add'
+// puts a new line (`speaker`, the name as the script writes it) or a new direction (`seconds`, its `[N s]`) before the
+// scene's row `index` (the scene's row count: at its end), `old` being the words of the row it goes after ('' at the
+// scene's start) so it finds its place when rows above it moved. Every index names a row of the text the save starts
+// from. The rows are numbered again after the save as the kit numbers them (tools/lib/script_md.py): lines 1… and
+// directions 1… within each scene, the spoken lines L01… across the film. A whole scene is not added or cut here.
 
 import { cardLineLabel, cardWordSpans, scriptCards, type ScriptCard } from './script-cards';
 
@@ -27,7 +34,13 @@ export interface Row {
   words: string;
   at: number;             // the row's line number in the whole file, from 0
 }
-export interface ScriptEdit { scene: string; index: number; kind: EditKind; /** a card's line: 0 its first, 1 the one under it */ part?: number; old: string; new: string }
+export type EditOp = 'add' | 'cut';
+export interface ScriptEdit {
+  scene: string; index: number; kind: EditKind; /** a card's line: 0 its first, 1 the one under it */ part?: number; old: string; new: string;
+  /** a row added or cut (above); none: the words of a row that stays */ op?: EditOp;
+  /** an added line's speaker, as the script writes it ("KARL") */ speaker?: string;
+  /** an added direction's seconds, the "2" of `[2 s]` */ seconds?: string;
+}
 export type EditStatus = 'applies' | 'changed' | 'gone';
 export interface EditCheck extends ScriptEdit { status: EditStatus; at?: number; theirs?: string; label: string }
 
@@ -58,6 +71,64 @@ export function sectionSpan(lines: string[], heading: RegExp): { head: number; e
 const SCRIPT_H = /^##\s+Script\s*$/;
 const EARLIER_H = /^##\s+Earlier drafts/i;
 
+/** The text the current draft is read from: its "## Script" section (with the heading), or, in a file without one, the
+ *  whole file but its earlier drafts. A scene, a direction or a line kept under "## Earlier drafts" is never part of the
+ *  current draft (v1's S6 showed on the Story page after v2 had merged it into S5). */
+export function currentScriptText(markdown: string): string {
+  const lines = markdown.split('\n');
+  const span = sectionSpan(lines, SCRIPT_H);
+  return span ? lines.slice(span.head, span.end).join('\n') : withoutEarlierDrafts(markdown);
+}
+
+/** The file without its "## Earlier drafts" section(s). */
+export function withoutEarlierDrafts(markdown: string): string {
+  const lines = markdown.split('\n');
+  const out: string[] = [];
+  let skip = false;
+  for (const l of lines) {
+    if (/^##\s/.test(l)) skip = EARLIER_H.test(l);
+    if (!skip) out.push(l);
+  }
+  return out.join('\n');
+}
+
+/** The scenes of the current script: their ID and the line of their "### S<n>" heading, in file order. */
+export function scriptSceneHeads(markdown: string): { scene: string; at: number }[] {
+  const lines = markdown.split('\n');
+  const span = sectionSpan(lines, SCRIPT_H);
+  if (!span) return [];
+  const out: { scene: string; at: number }[] = [];
+  for (let i = span.head + 1; i < span.end; i++) {
+    const h = /^###\s+(S\d+(?:\.\d+)?)\b/.exec(lines[i].trim());
+    if (h) out.push({ scene: h[1], at: i });
+  }
+  return out;
+}
+
+/** The speakers a new line can have: the names the current script's lines are spoken by, in the order they first
+ *  speak, then the ID table's speaking characters not yet heard, by the capitalised name the kit writes ("Sergeant
+ *  HARRIS" → HARRIS). A character marked "(no lines)" is not offered. */
+export function scriptSpeakers(markdown: string): string[] {
+  const out: string[] = [];
+  const add = (n: string) => { const t = n.trim(); if (t && !out.some((x) => x.toUpperCase() === t.toUpperCase())) out.push(t); };
+  for (const r of scriptRows(markdown)) if (r.kind === 'line' && r.speaker) add(r.speaker);
+  const lines = markdown.split('\n');
+  const span = sectionSpan(lines, /^##\s+IDs\b/);
+  if (span) {
+    for (const l of lines.slice(span.head + 1, span.end)) {
+      const c = l.trim().replace(/^\||\|$/g, '').split('|').map((x) => x.trim());
+      if (!/^character/i.test(c[0] ?? '')) continue;
+      // one cell per character ("| character | C02 | Earl WULFRIC, … |") or all of them in one ("C01 TOM, … C02 Sergeant HARRIS, …")
+      for (const part of c.slice(1).join(' | ').split(/(?=\bC\d+[a-z]?\b)/)) {
+        if (!/^C\d/.test(part) || /\(no lines?\b|\bno lines\b/i.test(part)) continue;
+        const name = /\b([A-Z][A-Z'’-]+(?: [A-Z][A-Z'’-]+)?)\b/.exec(part.replace(/^C\d+[a-z]?\b[\s|,]*/, ''))?.[1];
+        if (name && name.replace(/[^A-Z]/g, '').length >= 2) add(name);
+      }
+    }
+  }
+  return out;
+}
+
 /** The rows of the current script ("## Script"), scene by scene, in file order. */
 export function scriptRows(markdown: string): Row[] {
   const lines = markdown.split('\n');
@@ -71,7 +142,7 @@ function rowsIn(lines: string[], from: number, to: number): Row[] {
   let index = 0, nl = 0, na = 0;
   for (let i = from; i < to; i++) {
     const t = lines[i].trim();
-    const h = /^###\s+(S\d+)\b/.exec(t);
+    const h = /^###\s+(S\d+(?:\.\d+)?)\b/.exec(t);
     if (h) { scene = h[1]; index = 0; nl = 0; na = 0; continue; }
     if (/^###\s/.test(t)) { scene = undefined; continue; }
     if (!scene) continue;
@@ -92,7 +163,7 @@ export function readerLines(markdown: string): { speaker: string; text: string; 
   let scene: string | undefined;
   for (let i = span.head + 1; i < span.end; i++) {
     const l = lines[i].trim();
-    const h = /^###\s+(S\d+[A-Za-z-]*)\b/.exec(l);
+    const h = /^###\s+(S\d+(?:\.\d+)?[A-Za-z-]*)\b/.exec(l);
     if (h) scene = h[1];
     else if (/^###\s/.test(l)) scene = undefined;
     const m = READER_LINE_RE.exec(l);
@@ -178,8 +249,10 @@ const clean = (w: string): string => w.replace(/\s+/g, ' ').trim();
 export function checkEdits(markdown: string, edits: ScriptEdit[]): EditCheck[] {
   const rows = scriptRows(markdown);
   const cards = edits.some((e) => e.kind === 'card') ? scriptCards(markdown) : [];
+  const heads = edits.some((e) => e.op === 'add') ? new Set(scriptSceneHeads(markdown).map((h) => h.scene)) : undefined;
   return edits.map((e) => {
     if (e.kind === 'card') return checkCard(cards, e);
+    if (e.op === 'add') return checkAdd(rows, heads!, e);
     const inScene = rows.filter((r) => r.scene === e.scene && r.kind === e.kind);
     const same = inScene.find((r) => r.index === e.index);
     if (same && clean(same.words) === clean(e.old)) return { ...e, status: 'applies', at: same.at, label: rowLabel(same) };
@@ -188,6 +261,25 @@ export function checkEdits(markdown: string, edits: ScriptEdit[]): EditCheck[] {
     if (same) return { ...e, status: 'changed', at: same.at, theirs: same.words, label: rowLabel(same) };
     return { ...e, status: 'gone', label: `${e.scene} ${e.kind === 'line' ? 'line' : 'direction'}` };
   });
+}
+
+/** A new row's place: before the scene's row `index`, after the row whose words are `old` (none: the scene's start).
+ *  When the rows above moved, it follows those words, if they are in the scene once; with no such row, it is gone. */
+function checkAdd(rows: Row[], heads: Set<string>, e: ScriptEdit): EditCheck {
+  const label = `${e.scene} new ${e.kind === 'line' ? 'line' : 'direction'}`;
+  if (!heads.has(e.scene)) return { ...e, status: 'gone', label };
+  const all = rows.filter((r) => r.scene === e.scene);
+  if (!clean(e.old)) return { ...e, index: 0, status: 'applies', label };
+  if (e.index > 0 && e.index <= all.length && clean(all[e.index - 1].words) === clean(e.old)) return { ...e, status: 'applies', label };
+  const byWords = all.filter((r) => clean(r.words) === clean(e.old));
+  if (byWords.length === 1) return { ...e, index: byWords[0].index + 1, status: 'applies', label };
+  return { ...e, status: 'gone', label };
+}
+
+/** The edit alone, without what a check adds to it (its status, place in the file, label): what a save sends. */
+export function editOf(c: ScriptEdit): ScriptEdit {
+  const { scene, index, kind, part, old, new: nw, op, speaker, seconds } = c;
+  return { scene, index, kind, ...(kind === 'card' ? { part } : {}), old, new: nw, ...(op ? { op } : {}), ...(speaker !== undefined ? { speaker } : {}), ...(seconds !== undefined ? { seconds } : {}) };
 }
 
 /** A card's edit, found by its place among the cards and the line's words, or by the words alone if they are on one
@@ -211,17 +303,39 @@ export interface Applied { markdown: string; from: string; version: string; chan
 /** One edit's words, checked: one line of text, not empty, nothing that would end the row early. */
 export function checkWords(e: ScriptEdit): string {
   const w = clean(e.new);
-  if (typeof e.new !== 'string' || !w) throw new ScriptEditError(`${e.scene}: the new words are empty; to cut a ${e.kind === 'line' ? 'line' : e.kind === 'card' ? 'card or its line' : 'direction'}, ask Alma`);
-  if (/[\r\n]/.test(e.new.trim())) throw new ScriptEditError(`${e.scene}: the new words run over more than one line; a new line goes through Alma`);
+  if (typeof e.new !== 'string' || !w) throw new ScriptEditError(e.kind === 'card' ? `${e.scene}: the new words are empty; to cut a card or its line, ask Alma` : `${e.scene}: the new words are empty; to cut a ${e.kind === 'line' ? 'line' : 'direction'}, remove it`);
+  if (/[\r\n]/.test(e.new.trim())) throw new ScriptEditError(`${e.scene}: the new words run over more than one line; add a line for the rest`);
   if (w.length > 2000) throw new ScriptEditError(`${e.scene}: the new words are longer than 2,000 characters`);
   if (e.kind === 'card' && /[*"“”]/.test(w)) throw new ScriptEditError('a card\'s words cannot hold * or quotation marks: the script marks the card\'s lines with them; ask Alma');
-  if (e.kind === 'action' && /^\*\*[^*]+\*\*/.test(w)) throw new ScriptEditError(`${e.scene}: a direction that starts with a speaker's name would read as a spoken line; a new line goes through Alma`);
+  if (e.kind === 'action' && /^\*\*[^*]+\*\*/.test(w)) throw new ScriptEditError(`${e.scene}: a direction that starts with a speaker's name would read as a spoken line; add a line instead`);
   if (e.kind === 'action' && /^`?\[\d/.test(w)) throw new ScriptEditError(`${e.scene}: a direction's seconds are not changed on the page; ask Alma`);
   return w;
 }
 
-/** The whole save as text: the earlier version kept, the words swapped, the new note in front. All or nothing: any
- *  edit that does not apply, or a result that reads differently from the old file in anything but those words, throws. */
+/** A speaker the script can write for a new line: a name of letters, spaces, dots, hyphens and apostrophes. */
+export const SPEAKER_RE = /^[A-Za-z][A-Za-z'’ .-]{0,39}$/;
+/** A new direction's seconds when none is given: Alma re-times it after the save. */
+export const NEW_DIRECTION_SECONDS = '2';
+
+/** The row a new line or direction is written as, the way the kit writes rows. */
+export function newRowText(e: Pick<ScriptEdit, 'kind' | 'new' | 'speaker' | 'seconds'>): string {
+  return e.kind === 'line' ? `**${clean(e.speaker ?? '')}:** "${clean(e.new)}"` : `\`[${e.seconds ?? NEW_DIRECTION_SECONDS} s]\` ${clean(e.new)}`;
+}
+
+/** One change in words, for the version note, Alma and the message's chip: `<where>: "<new>" (was "<old>")`, for a
+ *  new row `<where> (<speaker>), new: "<words>"`, for a cut one `<where> (<speaker>), cut: "<words>"`. */
+export function changeText(c: Pick<ScriptEdit, 'op' | 'kind' | 'old' | 'new' | 'speaker' | 'seconds'> & { label?: string; scene?: string }, clip: (t: string) => string = clean): string {
+  const where = c.label ?? c.scene ?? '';
+  if (c.op === 'add') return `${where}${c.kind === 'line' ? ` (${clean(c.speaker ?? '')})` : ` (${c.seconds ?? NEW_DIRECTION_SECONDS} s)`}, new: "${clip(c.new)}"`;
+  if (c.op === 'cut') return `${where}${c.kind === 'line' && c.speaker ? ` (${clean(c.speaker)})` : ''}, cut: "${clip(c.old)}"`;
+  return `${where}: "${clip(c.new)}" (was "${clip(c.old)}")`;
+}
+
+type Planned = { row: Row; cut?: false } | { add: EditCheck };
+
+/** The whole save as text: the earlier version kept, the words swapped, the rows added and cut, the new note in front.
+ *  All or nothing: any edit that does not apply, or a result that reads differently from the old file in anything but
+ *  those changes, throws. */
 export function applyEdits(markdown: string, edits: ScriptEdit[], opts: { date: string }): Applied {
   if (!edits.length) throw new ScriptEditError('nothing to save');
   const cur = currentVersion(markdown);
@@ -229,28 +343,67 @@ export function applyEdits(markdown: string, edits: ScriptEdit[], opts: { date: 
   if (cur.locked) throw new ScriptEditError(`script ${cur.version} is locked; to change a line, unlock it through Alma first`, 409);
   const seen = new Set<string>();
   for (const e of edits) {
-    const k = `${e.scene}:${e.index}:${e.kind}:${e.part ?? 0}`;
+    if (e.op && e.kind === 'card') throw new ScriptEditError('a card is added or cut through Alma');
+    if (e.op === 'add') continue;
+    // a row is changed once: its words, or cut
+    const k = e.kind === 'card' ? `card:${e.index}:${e.part ?? 0}` : `row:${e.scene}:${e.index}`;
     if (seen.has(k)) throw new ScriptEditError(`${e.scene}: the same row is edited twice`);
     seen.add(k);
   }
   const checks = checkEdits(markdown, edits);
   const off = checks.find((c) => c.status !== 'applies');
   if (off) throw new ScriptEditError(`${off.label} is not as it was when you started`, 409);
-  const changes = checks.filter((c) => clean(c.old) !== clean(c.new)) as Applied['changes'];
+  const changes = checks.filter((c) => c.op || clean(c.old) !== clean(c.new)) as Applied['changes'];
   if (!changes.length) throw new ScriptEditError('nothing changed');
+  const wordChanges = changes.filter((c) => !c.op);
+  const adds = changes.filter((c) => c.op === 'add');
+  const cuts = changes.filter((c) => c.op === 'cut');
+  for (const c of adds) {
+    checkWords(c);
+    if (c.kind === 'line' && !SPEAKER_RE.test(clean(c.speaker ?? ''))) throw new ScriptEditError(`${c.scene}: a new line needs its speaker, a name from the script`);
+    if (c.kind === 'action' && c.seconds !== undefined && !/^\d{1,2}(\.\d)?$/.test(c.seconds)) throw new ScriptEditError(`${c.scene}: a new direction's seconds are a number like 2`);
+  }
   // keyed by the row's line; a card's line by a negative key, as both of a card's lines sit on one line of the file
-  const words = new Map(changes.map((c) => [c.kind === 'card' ? -1 - (c.at! * 2 + (c.part ?? 0)) : c.at!, checkWords(c)]));
+  const words = new Map(wordChanges.map((c) => [c.kind === 'card' ? -1 - (c.at! * 2 + (c.part ?? 0)) : c.at!, checkWords(c)]));
 
   const lines = markdown.split('\n');
   const before = scriptRows(markdown);
   const cardsBefore = scriptCards(markdown);
   const span = sectionSpan(lines, SCRIPT_H)!;
   const kept = lines.slice(span.head + 1, span.end).join('\n').trim();
+  const heads = scriptSceneHeads(markdown);
+
+  // what the rows will be, scene by scene: the old ones that stay (cut ones out), the new ones in their places
+  const cutAt = new Set(cuts.map((c) => c.at!));
+  const planned = new Map<string, Planned[]>();
+  for (const h of heads) {
+    const rows = before.filter((r) => r.scene === h.scene);
+    const out: Planned[] = [];
+    for (let i = 0; i <= rows.length; i++) {
+      for (const a of adds) if (a.scene === h.scene && a.index === i) out.push({ add: a });
+      if (i < rows.length && !cutAt.has(rows[i].at)) out.push({ row: rows[i] });
+    }
+    planned.set(h.scene, out);
+  }
+  // each change's place in the new version (a cut row: its place in the old one), numbered as the kit numbers rows
+  const labelOf = new Map<EditCheck, string>();
+  for (const [scene, list] of planned) {
+    let nl = 0, na = 0;
+    for (const p of list) {
+      const kind = 'add' in p ? p.add.kind : p.row.kind;
+      const n = kind === 'line' ? ++nl : ++na;
+      const lbl = rowLabel({ scene, kind: kind as RowKind, n });
+      if ('add' in p) labelOf.set(p.add, lbl);
+      else { const w = wordChanges.find((c) => c.kind !== 'card' && c.at === p.row.at); if (w) labelOf.set(w, lbl); }
+    }
+  }
+  for (const c of cuts) { const r = before.find((x) => x.at === c.at)!; labelOf.set(c, rowLabel(r)); c.speaker = r.speaker; }
+  for (const c of changes) { const l = labelOf.get(c); if (l) c.label = l; }
 
   // 1. the words, in place: the rest of each row exactly as it was
-  const wordsOf = (c: EditCheck): string => words.get(c.kind === 'card' ? -1 - (c.at! * 2 + (c.part ?? 0)) : c.at!)!;
+  const wordsOf = (c: EditCheck): string => (c.op === 'add' ? clean(c.new) : words.get(c.kind === 'card' ? -1 - (c.at! * 2 + (c.part ?? 0)) : c.at!)!);
   // a card's words: both of its lines may change in one save; swapped from the end of the line so the spans hold
-  const cardChanges = changes.filter((c) => c.kind === 'card').sort((x, y) => x.at! - y.at! || (y.part ?? 0) - (x.part ?? 0));
+  const cardChanges = wordChanges.filter((c) => c.kind === 'card').sort((x, y) => x.at! - y.at! || (y.part ?? 0) - (x.part ?? 0));
   for (const c of cardChanges) {
     const raw = lines[c.at!];
     const spans = cardWordSpans(markdown.split('\n')[c.at!], cardsBefore[c.index]);
@@ -258,12 +411,15 @@ export function applyEdits(markdown: string, edits: ScriptEdit[], opts: { date: 
     if (!span) throw new ScriptEditError(`${c.label}: its words were not found on its line; ask Alma for that change`);
     lines[c.at!] = `${raw.slice(0, span[0])}${wordsOf(c)}${raw.slice(span[1])}`;
   }
-  for (const c of changes) {
+  for (const c of wordChanges) {
     if (c.kind === 'card') continue;
     const raw = lines[c.at!];
     const w = words.get(c.at!)!;
     if (c.kind === 'line') {
-      const q1 = raw.indexOf('"');
+      // the words' opening quote comes after the speaker and the delivery note, which may hold quotes of its own
+      // (*(the first "Maren!" from the gallery …)*: "Maren! …")
+      const lead = /^\s*\*\*[^*]+?:?\*\*\s*(?:\*\([^)]*\):?\*)?\s*:?\s*(?=")/.exec(raw);
+      const q1 = lead ? lead[0].length : raw.indexOf('"');
       const q2 = raw.lastIndexOf('"');
       lines[c.at!] = `${raw.slice(0, q1 + 1)}${w}${raw.slice(q2)}`;
     } else {
@@ -272,14 +428,32 @@ export function applyEdits(markdown: string, edits: ScriptEdit[], opts: { date: 
     }
   }
 
-  // 2. the new note in front of the old one (the old one stays whole after it)
-  const version = nextVersion(markdown, cur.version);
+  // 2. the rows cut and added, from the bottom up so every place above holds: a cut row's line goes; a new row goes in
+  // on the line of the row it comes before (at the scene's end, after its last row; in a scene with none, under its heading)
   const note = versionNote(markdown)!;
-  const said = changes.map((c) => `${c.label}${c.kind === 'line' ? ` (${before.find((r) => r.at === c.at)?.speaker ?? ''})` : ''}: "${wordsOf(c)}" (was "${clean(c.old)}")`).join('; ');
+  type Step = { pos: number; cut: boolean; seq: number; text?: string };
+  const steps: Step[] = cuts.map((c, i) => ({ pos: c.at!, cut: true, seq: i }));
+  adds.forEach((a, i) => {
+    const rows = before.filter((r) => r.scene === a.scene);
+    const head = heads.find((h) => h.scene === a.scene)!;
+    const pos = a.index < rows.length ? rows[a.index].at : rows.length ? rows[rows.length - 1].at + 1 : head.at + 1;
+    steps.push({ pos, cut: false, seq: i, text: newRowText(a) });
+  });
+  // the same place: the cut first (it is the old row there), then the new rows, the last one first so they read in order
+  steps.sort((x, y) => y.pos - x.pos || (x.cut === y.cut ? y.seq - x.seq : x.cut ? -1 : 1));
+  for (const st of steps) {
+    if (st.pos <= note.line) throw new ScriptEditError('a row would land above the version note; ask Alma for that change');
+    if (st.cut) lines.splice(st.pos, 1);
+    else lines.splice(st.pos, 0, st.text!);
+  }
+
+  // 3. the new note in front of the old one (the old one stays whole after it)
+  const version = nextVersion(markdown, cur.version);
+  const said = changes.map((c) => (c.op ? changeText({ ...c, new: wordsOf(c) }) : `${c.label}${c.kind === 'line' ? ` (${before.find((r) => r.at === c.at)?.speaker ?? ''})` : ''}: "${wordsOf(c)}" (was "${clean(c.old)}")`)).join('; ');
   const newNote = `*${version}, draft. ${opts.date}: the user's edit on the Story page, word for word: ${said}. ${note.text.replace(/^\*|\*$/g, '')}*`;
   lines[note.line] = lines[note.line].replace(note.text, newNote);
 
-  // 3. the version it replaces, word for word, under "## Earlier drafts", newest first
+  // 4. the version it replaces, word for word, under "## Earlier drafts", newest first
   const entry = [`### ${cur.version} (${opts.date}, as sent)`, '', kept, ''];
   const earlier = sectionSpan(lines, EARLIER_H);
   if (earlier) {
@@ -294,29 +468,37 @@ export function applyEdits(markdown: string, edits: ScriptEdit[], opts: { date: 
   let out = lines.join('\n').replace(/\n{3,}(?=### )/g, '\n\n');
   if (!out.endsWith('\n')) out += '\n';
 
-  // 4. the result reads as the old file did, but for the changed words
+  // 5. the result reads as the old file did, but for the changes: the same scenes, and in each the rows planned above
   const after = scriptRows(out);
-  const sameShape = after.length === before.length && after.every((r, i) => r.scene === before[i].scene && r.kind === before[i].kind && r.speaker === before[i].speaker && r.direction === before[i].direction && r.seconds === before[i].seconds);
-  if (!sameShape) throw new ScriptEditError('the new words would change the script\'s rows; ask Alma for that change');
-  const changed = new Set(changes.filter((c) => c.kind !== 'card').map((c) => `${c.scene}:${c.index}`));
-  for (let i = 0; i < after.length; i++) {
-    const k = `${after[i].scene}:${after[i].index}`;
-    const want = changed.has(k) ? words.get(before[i].at) : before[i].words;
-    if (clean(after[i].words) !== clean(want ?? '')) throw new ScriptEditError(`${rowLabel(after[i])} would not read as written; ask Alma for that change`);
-  }
-  // the cards read as they did, in the same places and lengths, but for the changed words
+  const want = heads.flatMap((h) => planned.get(h.scene)!.map((p) => ('add' in p
+    ? { scene: h.scene, kind: p.add.kind as RowKind, speaker: p.add.kind === 'line' ? clean(p.add.speaker ?? '') : undefined, direction: undefined, seconds: p.add.kind === 'action' ? p.add.seconds ?? NEW_DIRECTION_SECONDS : undefined, words: clean(p.add.new) }
+    : { ...p.row, words: words.get(p.row.at) ?? p.row.words })));
+  const sameShape = after.length === want.length && after.every((r, i) => r.scene === want[i].scene && r.kind === want[i].kind && r.speaker === want[i].speaker && r.direction === want[i].direction && r.seconds === want[i].seconds);
+  if (!sameShape) throw new ScriptEditError('the changes would not read back as the script\'s rows; ask Alma for that change');
+  for (let i = 0; i < after.length; i++) if (clean(after[i].words) !== clean(want[i].words)) throw new ScriptEditError(`${rowLabel(after[i])} would not read as written; ask Alma for that change`);
+  if (scriptSceneHeads(out).map((h) => h.scene).join() !== heads.map((h) => h.scene).join()) throw new ScriptEditError('the changes would change the script\'s scenes; ask Alma for that change');
+  // the cards read as they did, in the same places and lengths, but for the changed words; one inside a scene whose rows
+  // were added or cut keeps its row but may be named by another number ("after line 2" → "after line 3")
+  const touched = new Set([...adds, ...cuts].map((c) => c.scene));
   const cardsAfter = scriptCards(out);
-  if (cardsAfter.length !== cardsBefore.length) throw new ScriptEditError('the new words would change the script\'s cards; ask Alma for that change');
+  if (cardsAfter.length !== cardsBefore.length) throw new ScriptEditError('the changes would change the script\'s cards; ask Alma for that change');
   for (let i = 0; i < cardsAfter.length; i++) {
     const a = cardsAfter[i], b = cardsBefore[i];
-    if (a.kind !== b.kind || a.where !== b.where || a.seconds !== b.seconds || a.lines.length !== b.lines.length) throw new ScriptEditError(`${cardLineLabel(b, 0)}: the new words would change the card's place or length; ask Alma for that change`);
+    const moves = b.place.in !== undefined && touched.has(b.place.in);
+    if (a.kind !== b.kind || (!moves && a.where !== b.where) || a.seconds !== b.seconds || a.lines.length !== b.lines.length) throw new ScriptEditError(`${cardLineLabel(b, 0)}: the changes would change the card's place or length; ask Alma for that change`);
     for (let k = 0; k < b.lines.length; k++) {
       const c = cardChanges.find((x) => x.index === i && (x.part ?? 0) === k);
       if (clean(a.lines[k]) !== clean(c ? wordsOf(c) : b.lines[k])) throw new ScriptEditError(`${cardLineLabel(b, k)} would not read as written; ask Alma for that change`);
     }
   }
+  // the spoken lines as the reader counts them (L01… across the film): the old ones but the cut, the new ones in
   const rl0 = readerLines(markdown), rl1 = readerLines(out);
-  if (rl0.length !== rl1.length || rl0.some((l, i) => l.speaker !== rl1[i].speaker || l.scene !== rl1[i].scene)) throw new ScriptEditError('the new words would change the spoken lines\' count or speakers; ask Alma for that change');
+  const gone = rl0.slice();
+  for (const c of cuts.filter((x) => x.kind === 'line')) { const j = gone.findIndex((l) => l.scene === c.scene && clean(l.text) === clean(c.old)); if (j >= 0) gone.splice(j, 1); }
+  const rest = rl1.slice();
+  for (const a of adds.filter((x) => x.kind === 'line')) { const j = rest.findIndex((l) => l.scene === a.scene && clean(l.text) === clean(a.new) && l.speaker === clean(a.speaker ?? '')); if (j >= 0) rest.splice(j, 1); }
+  const addedLines = adds.filter((x) => x.kind === 'line').length, cutLines = cuts.filter((x) => x.kind === 'line').length;
+  if (rl1.length !== rl0.length - cutLines + addedLines || gone.length !== rest.length || gone.some((l, i) => l.speaker !== rest[i].speaker || l.scene !== rest[i].scene)) throw new ScriptEditError('the changes would change the spoken lines\' count or speakers otherwise than asked; ask Alma for that change');
   const nv = currentVersion(out);
   if (nv?.version !== version || nv.locked) throw new ScriptEditError('the new version note does not read back');
   if (earlierText(out, cur.version)?.trim() !== kept) throw new ScriptEditError(`${cur.version} would not be kept word for word`);
@@ -328,13 +510,15 @@ export const SCRIPT_EDITED_KIND = 'script-edited';
 export function scriptEditedMessage(a: Pick<Applied, 'from' | 'version' | 'changes'>, rel: string): string {
   const scenes = [...new Set(a.changes.filter((c) => c.kind !== 'card').map((c) => c.scene))];
   const cards = a.changes.some((c) => c.kind === 'card');
+  const rowsMoved = a.changes.some((c) => c.op);
   return [
     `<harness-action kind="${SCRIPT_EDITED_KIND}" version="${a.version}" from="${a.from}"/> The user edited the script on the Story page and saved it as ${a.version}: ${rel}. ${a.from} is kept word for word under "## Earlier drafts".`,
     '',
     'What changed, word for word:',
-    ...a.changes.map((c) => `- ${c.label}: "${c.new.replace(/\s+/g, ' ').trim()}" (was "${c.old.replace(/\s+/g, ' ').trim()}")`),
+    ...a.changes.map((c) => `- ${changeText(c)}`),
+    ...(rowsMoved ? ['', `Rows were added or cut: a new row is named by its place in ${a.version}, a cut one by its place in ${a.from}. The rows after them are numbered again (lines and directions within each scene, the spoken lines L01… across the film); a new direction has the seconds shown, for you to re-time.`] : []),
     '',
-    `Yours, as recipes/story.md says: ${scenes.length ? `re-time ${scenes.join(', ')} and the whole film, check the changed lines against the video filter, ` : ''}${cards ? 'carry the card\'s new words wherever the script names them (the timing table\'s card row, a note), ' : ''}fix any quote of the old words in the audit, and say in the thread whether the script now differs from the settled story. Finish ${a.version} in place: this is not a new version.`,
+    `Yours, as recipes/story.md says: ${scenes.length ? `re-time ${scenes.join(', ')} and the whole film, check the changed lines against the video filter, ` : ''}${rowsMoved ? 'bring each changed scene\'s own notes and table in line with its rows (the line count, "What each wants", a new speaker in the cast), ' : ''}${cards ? 'carry the card\'s new words wherever the script names them (the timing table\'s card row, a note), ' : ''}fix any quote of the old words in the audit, and say in the thread whether the script now differs from the settled story. Finish ${a.version} in place: this is not a new version.`,
   ].join('\n');
 }
 
@@ -350,7 +534,7 @@ export function sceneTableWords(markdown?: string): Record<string, number> {
   let col = -1;
   for (let i = span.head + 1; i < span.end; i++) {
     const t = lines[i].trim();
-    const h = /^###\s+(S\d+)\b/.exec(t);
+    const h = /^###\s+(S\d+(?:\.\d+)?)\b/.exec(t);
     if (h) { scene = h[1]; col = -1; continue; }
     if (/^###\s/.test(t)) { scene = undefined; continue; }
     if (!scene || !t.startsWith('|')) continue;

@@ -5,7 +5,7 @@
 // (putShot's `into`), "Update the timeline" leaving a chosen layout alone, and the layouts sample.
 import assert from 'node:assert/strict';
 import type { Timeline } from '../src/server/types';
-import { chooseLayout, framingKey, layoutBlocks, layoutContent, layoutInCut, layoutOfTake, layoutShotOfTake, safeSwaps, sameLayout, sceneLayouts, swapCheck, type BoardsIn, type PrevizIn, type TakeLayoutIn } from '../src/components/edit/layouts';
+import { chooseLayout, framingKey, layoutBlocks, layoutContent, layoutInCut, layoutOfTake, layoutShotOfTake, lineLikeness, safeSwaps, SAME_LINE, sameLayout, sameLines, sceneLayouts, swapCheck, type BoardsIn, type PrevizIn, type TakeLayoutIn } from '../src/components/edit/layouts';
 import { bringUp, buildScene, type PlanScene } from '../src/components/edit/planned';
 import { inFilm, ownShot, putShot, shotNo, shotsOf, withPicks, type BySrc, type TakeShots } from '../src/components/edit/shots';
 import { sentLayout } from '../src/server/edit/layouts';
@@ -294,6 +294,115 @@ ok('every layout at once: one block a layout, oldest first, each with its own ta
   // a layout with no take yet has an empty block (the layouts sample's Layout 2)
   const [one] = mockLayouts('sample-day1-layouts')!;
   assert.deepEqual(layoutBlocks(one.layouts, 'S3', one.layouts[0].takes.map((t) => tk(t.src)), one.layouts[0]).map((b) => b.takes.length), [2, 0]);
+});
+
+
+// ---- the lines rule (the films the placing engine is on for: two layouts with the same content are one): the same spoken lines in the same order are one layout, whatever the camera and times
+const ON = { byLines: true };
+// a made-up S1 as its previz takes have it (shots and lines), and the take's own words
+const S1L = [
+  { who: 'KEEPER', text: 'Welcome aboard. I can see you have reached the rock. Are you ready to climb?', t: [2.6, 7.4] as [number, number] },
+  { who: 'MAREN', text: 'Wait, what is the catch? Any danger?', t: [8, 10.4] as [number, number] },
+  { who: 'TOBIAS', text: 'Shh!', t: [11, 11.6] as [number, number] },
+  { who: 'KEEPER', text: 'Well, it depends. The tide decides when you sail.', t: [14.9, 18.4] as [number, number] },
+  { who: 'MAREN', text: 'Oh, right. Wait, does that mean that the lamp will stay dark tonight?', t: [18.7, 24] as [number, number] },
+];
+const s1Shots = (nudge = 0) => [[0, 2.5], [2.5, 7.6], [7.6, 10.6], [10.6, 12], [12, 14.8], [14.8, 18.6], [18.6, 25]].map(([t0, t1], i) => ({ id: String(i + 1), t0: i ? t0 - nudge : t0, t1: i < 6 ? t1 - nudge : t1, name: `${i + 1} shot`, ...cam(i * 0.3 + nudge, 1, 10 * i) }));
+const e1: PrevizIn = { n: 1, written: 1000, shots: s1Shots(), lines: S1L };
+const e4: PrevizIn = { n: 4, written: 4000, shots: s1Shots(0.2), lines: S1L.map((l, i) => (i === 4 ? { ...l, t: [18.5, 24] as [number, number] } : l)) };
+
+ok('the lines rule: the same lines with a camera nudge and a fifth of a second are one layout (the frame rule makes two)', () => {
+  assert.ok(sameLines(e1, e4));
+  assert.ok(!sameLayout(e1, e4), 'the rule of the other films still tells them apart');
+  const on = sceneLayouts([e1, e4], [], [{ src: 't4.mp4', name: 'take 4', made: 5000, landed: true }, { src: 't1.mp4', name: 'take 1', previzTake: 1, landed: true }], 24, ON);
+  assert.deepEqual(on.map((l) => [l.n, l.key, l.previz, l.shots.length, l.takes.map((t) => [t.name, t.how])]), [[1, 4, [1, 4], 7, [['take 4', 'time'], ['take 1', 'record']]]]);
+  assert.ok(Math.abs(on[0].shots[1].t1 - 7.4) < 1e-9, 'the columns are the newest plan\'s');
+});
+
+ok('the lines rule: a reworded line is the same line (the threshold)', () => {
+  const was = 'Oh, yes! Wait, does that mean that the lamp stays dark tonight?', now = 'Oh, right. Wait, does that mean that the lamp will stay dark tonight?';
+  const v = lineLikeness(was, now);
+  assert.ok(v >= SAME_LINE && v > 0.79 && v < 0.81, `the reworded line: ${v.toFixed(3)}`);
+  // the closest two different turns in the film: well under
+  assert.ok(lineLikeness('Well, it depends. The tide decides when you sail.', 'Well, I did say the tide decides, didn\'t I?') < 0.45);
+  assert.ok(lineLikeness('Wait, what is the catch? Any danger?', now) < 0.3);
+  const re: PrevizIn = { ...e4, n: 5, written: 5000, lines: S1L.map((l, i) => (i === 4 ? { ...l, text: was } : l)) };
+  assert.ok(sameLines(e1, re));
+  assert.equal(sceneLayouts([e1, re], [], [{ src: 'a', name: 'a', previzTake: 1, landed: true }, { src: 'b', name: 'b', previzTake: 5, landed: true }], 24, ON).length, 1);
+  // another speaker saying it is another line
+  assert.ok(!sameLines(e1, { ...re, lines: S1L.map((l, i) => (i === 4 ? { ...l, who: 'TOBIAS' } : l)) }));
+  // a line split in two by its speaker is still the same
+  assert.ok(sameLines(e1, { ...e1, n: 6, lines: [...S1L.slice(0, 4), { ...S1L[4], text: 'Oh, right.', t: [18.7, 19.5] }, { ...S1L[4], text: 'Wait, does that mean that the lamp will stay dark tonight?', t: [19.6, 24] }] }));
+});
+
+ok('the lines rule: a line moved into its own shot (S3: "every time" became shot 8) is the same layout, with the newest plan\'s eight columns', () => {
+  const lines = [{ who: 'MAREN', text: 'The lamp has never once gone out.', t: [14.9, 17] as [number, number] }, { who: 'TOBIAS', text: 'Every time.', t: [19.75, 20.6] as [number, number] }];
+  const seven: PrevizIn = { n: 2, written: 2000, lines, shots: [...Array(7)].map((_, i) => ({ id: String(i + 1), t0: i * 3, t1: i === 6 ? 21 : (i + 1) * 3 })) };
+  const eight: PrevizIn = { n: 6, written: 6000, lines: lines.map((l, i) => (i === 1 ? { ...l, t: [21.65, 22.5] as [number, number] } : l)), shots: [...seven.shots.slice(0, 6), { id: '7', t0: 18, t1: 21.5 }, { id: '8', t0: 21.5, t1: 23 }] };
+  const ls = sceneLayouts([seven, eight], [], [{ src: 'old.mp4', name: 'take 2', previzTake: 2, landed: true }, { src: 'new.mp4', name: 'take 3', previzTake: 6, landed: true }], 24, ON);
+  assert.deepEqual(ls.map((l) => [l.key, l.previz, l.shots.length, l.shots[7].line]), [[6, [2, 6], 8, 'every time']]);
+  assert.ok(layoutOfTake(ls, 'old.mp4') === ls[0] && layoutOfTake(ls, 'new.mp4') === ls[0]);
+});
+
+// S2: its old plan still held the line that now belongs to S7
+const S2L = [{ who: 'KEEPER', text: 'Well, I did say the tide decides, didn\'t I?', t: [0.15, 3] as [number, number] }, { who: 'MAREN', text: 'Wh... no! I will not leave the lamp. Not for a single night.', t: [3.7, 8] as [number, number] },
+  { who: 'KEEPER', text: 'You say this every time the storm comes, and just like the last times, I have to remind you that the boat will come back for you. But now you have some work to do on your own, and so does he.', t: [12.8, 28] as [number, number] }];
+const s2old: PrevizIn = { n: 6, written: 6000, lines: S2L, shots: [{ id: '1', t0: 0, t1: 3.6 }, { id: '2', t0: 3.6, t1: 8.4 }, { id: '3', t0: 8.4, t1: 29 }] };
+const s2new: PrevizIn = { n: 7, written: 7000, lines: S2L.slice(0, 2), shots: [{ id: '1', t0: 0, t1: 3.6 }, { id: '2', t0: 3.6, t1: 8.4 }, { id: '3', t0: 8.4, t1: 13 }] };
+const S2W1 = 'Well, it will be the same with the tide, yes. W- w- no. I, I will not leave the lamp, not for a single night. You say this every time. And just like the last times, the boat will come back for you. But now you have some work to do on your own, and so does he.';
+
+ok('the lines rule: lines moved to another scene make another layout', () => {
+  assert.ok(!sameLines(s2old, s2new));
+  const ls = sceneLayouts([s2new, s2old, { ...s2old, n: 1, written: 1000 }], [], [{ src: 'n.mp4', name: 'take 3', made: 8000, landed: true }], 24, ON);
+  assert.deepEqual(ls.map((l) => [l.n, l.key, l.previz, l.takes.length]), [[1, 7, [7], 1]], 'an old plan no take and no shown storyboard came from is not a layout');
+});
+
+ok('the lines rule: a take made before every previz take goes with the layout its words match best, "before"; with no words, the newest', () => {
+  const takes: TakeLayoutIn[] = [
+    { src: 'S2/take1.mp4', name: 'take 1', made: 500, words: S2W1, landed: true },
+    { src: 'S2/take2.mp4', name: 'take 2', made: 600, landed: true },
+    { src: 'S2/take3.mp4', name: 'take 3', made: 8000, landed: true },
+  ];
+  const ls = sceneLayouts([{ ...s2old, n: 1, written: 1000 }, s2old, s2new], [], takes, 24, ON);
+  assert.deepEqual(ls.map((l) => [l.n, l.key, l.previz, l.takes.map((t) => [t.name, t.how])]), [
+    [1, 6, [1, 6], [['take 1', 'before']]],
+    [2, 7, [7], [['take 2', 'before'], ['take 3', 'time']]],
+  ]);
+  // the frame rule of the other films: all three under previz take 1, the oldest, by their date
+  const off = sceneLayouts([{ ...s2old, n: 1, written: 1000 }, s2old, s2new], [], takes);
+  assert.deepEqual(off.map((l) => [l.key, l.takes.map((t) => t.how)]), [[1, ['time', 'time']], [7, ['time']]]);
+  // a record wins over a date
+  assert.equal(sceneLayouts([s2old, s2new], [], [{ src: 'r.mp4', name: 'take 9', made: 100, previzTake: 6, landed: true }], 24, ON)[0].takes[0].how, 'record');
+});
+
+ok('a film the engine is off for: the same layouts as before, whatever the takes carry', () => {
+  // every case above, by the frame rule, as the rule was: an empty rule is the old rule exactly
+  for (const [pv, bs, tk] of [[[p3, p2, p1], boards, takesIn], [[e1, e4], [], [{ src: 'x', name: 'x', made: 5000, landed: true }]], [[s2old, s2new], [], [{ src: 'w', name: 'w', made: 1, words: S2W1, landed: true }]]] as [PrevizIn[], BoardsIn[], TakeLayoutIn[]][]) {
+    assert.equal(JSON.stringify(sceneLayouts(pv, bs, tk, 24, {})), JSON.stringify(sceneLayouts(pv, bs, tk)));
+    assert.equal(JSON.stringify(sceneLayouts(pv, bs, tk, 24, { byLines: false })), JSON.stringify(sceneLayouts(pv, bs, tk)));
+  }
+  assert.equal(JSON.stringify(L), JSON.stringify(sceneLayouts([p3, p2, p1], boards, takesIn)));
+  assert.equal(sceneLayouts([e1, e4], [], [{ src: 'a', name: 'a', previzTake: 1, landed: true }, { src: 'b', name: 'b', previzTake: 4, landed: true }]).length, 2, 'the camera nudge is two layouts there, as before');
+});
+
+ok('a cut clip with a stale layout number: the merged layout is in the film, its shot number stands, no swap is offered, nothing is rewritten', () => {
+  // the cut was made when S1 had two layouts: its clips carry layout 1 (previz take 1); now one layout, previz take 4
+  const ls = sceneLayouts([e1, e4], [], [{ src: 'S1/take3.mp4', name: 'take 3', made: 500, landed: true }, { src: 'S1/take4.mp4', name: 'take 4', made: 5000, landed: true }], 24, ON);
+  assert.deepEqual(ls.map((l) => [l.n, l.key, l.previz]), [[1, 4, [1, 4]]]);
+  const tl: Timeline = { version: 'v1', fps: 24, width: 1080, height: 1920, at: '', markers: [], tracks: [
+    { id: 'V1', kind: 'video', name: 'Picture', clips: [{ id: 'a', src: 'S1/take3.mp4', in: 0, out: 2.5, at: 0, takeRef: { scene: 'S1', take: 'take 3' }, layout: 1, shot: 1 },
+      { id: 'b', src: 'S1/take4.mp4', in: 12, out: 14.8, at: 2.5, takeRef: { scene: 'S1', take: 'take 4' }, layout: 1, shot: 5 }] },
+    { id: 'A1', kind: 'audio', name: 'Dialogue', clips: [] }] };
+  const before = JSON.stringify(tl);
+  assert.equal(layoutInCut(tl, 'S1', ls)?.key, 4, 'the stored previz take 1 is one of the merged layout\'s');
+  const t4: TakeShots = { src: 'S1/take4.mp4', scene: 'S1', name: 'take 4', seconds: 25, cuts: [2.3, 7.4, 10.6, 12, 14.8, 18.4], state: 'ready' };
+  const by4: BySrc = new Map([[t4.src, t4]]);
+  assert.equal(shotNo(tl.tracks[0].clips[1], by4), 5, 'its place stays shot 5');
+  assert.equal(layoutOfTake(ls, 'S1/take3.mp4'), layoutInCut(tl, 'S1', ls), 'a take made before the plan is of the layout in the film: no swap');
+  assert.equal(JSON.stringify(tl), before, 'the cut is read, never changed');
+  // a number no layout has any more (a plan no take came from): read from the clip's take instead
+  const gone: Timeline = { ...tl, tracks: tl.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => ({ ...c, layout: 99 })) })) };
+  assert.equal(layoutInCut(gone, 'S1', ls)?.key, 4);
 });
 
 console.log(`ok · ${n} checks`);

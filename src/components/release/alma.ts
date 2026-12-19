@@ -58,9 +58,12 @@ export const wantsTexts = (file: { platforms: unknown[]; final?: unknown }, said
 /** The chip's label when the texts are asked for before there is a final. */
 export const EARLY_TEXTS_LABEL = 'Release texts · no final yet';
 /** The user's message behind "Start the texts now" (and "Ask Alma to draft them" on a release with no final): she drafts
- *  from the cut, the script and the story. `cut`: the cut's version now ("v12"), when the film has one. */
+ *  from the cut, the script and the story. `cut`: the cut's version now ("v12"), when the film has one; with none (the
+ *  texts start from the first take) she drafts from the takes so far, the script and the story. */
 export const draftAskEarly = (film: string, cut?: string): string =>
-  `Draft the release texts now, before the final. There is no final yet: draft them from the cut${cut ? ` (${cut})` : ''}, the script and the story. The release file is assets/films/${film}/${RELEASE_REL}, started without a final; recipes/release.md ("Before the final") says what you may write before one.`;
+  `Draft the release texts now, before the final. ${cut
+    ? `There is no final yet: draft them from the cut (${cut}), the script and the story.`
+    : 'There is no final and no cut yet: draft them from the takes so far, the script and the story.'} The release file is assets/films/${film}/${RELEASE_REL}, started without a final; recipes/release.md ("Before the final") says what you may write before one.`;
 /** The chip that goes with it (the same id as the final's texts ask, so the pages know the texts were asked for). */
 export const earlyTextsChip = (film: string, cut?: string): Chip & { command: string } =>
   ({ id: TEXTS_CHIP_ID, label: EARLY_TEXTS_LABEL, ref: `assets/films/${film}/${RELEASE_REL}`, command: draftAskEarly(film, cut) });
@@ -100,4 +103,16 @@ export function textsAsked(events: ThreadEvent[], tasks: TaskCard[], release: { 
   if (tasks.some((t) => (t.state === 'running' || t.state === 'queued') && /release|texts?\b|caption/i.test(t.title))) return true;
   if (i < 0) return !older![label];
   return !events.slice(i + 1).some((e) => e.kind === 'result');
+}
+
+/** The line Alma's next turn reads after the user picks which file goes out, as the route switch tells her. */
+export function postsChip(final: ReleaseFinal, film: string): Chip {
+  const itself = final.posts === 'final';
+  return {
+    id: 'release:posts',
+    label: itself ? 'Posts the final itself' : 'Posts the smaller file',
+    ref: itself
+      ? `The user chose to post the final itself (${final.path}), not its smaller file: final.posts is "final" in assets/films/${film}/social/release.json. From now on the asks name the final; a platform already asked keeps the file of its ask.`
+      : `The user chose to post the smaller file of the final (${final.companions.post?.path}): final.posts is "smaller" in assets/films/${film}/social/release.json. The app's render queue makes it if it is not made yet (nothing is spent); the asks wait for it and then name it. A platform already asked keeps the file of its ask.`,
+  };
 }

@@ -242,7 +242,7 @@ async function resolveRows(ctx: FilmCtx): Promise<{ edits: EditRow[]; renders: R
   return { edits, renders, all };
 }
 
-const SHOT_RE = /\b(S\d+) shots? ([\d+–-]+) replaced by the ([\w-]+(?: [\w-]+)*?) pick-up,? take (\d+)(?: \((\d+) fr at (\d+)\))?/i;
+const SHOT_RE = /\b(S\d+(?:\.\d+)?) shots? ([\d+–-]+) replaced by the ([\w-]+(?: [\w-]+)*?) pick-up,? take (\d+)(?: \((\d+) fr at (\d+)\))?/i;
 
 const fmtDay = (iso: string): string => {
   const d = new Date(`${iso}T12:00:00Z`);

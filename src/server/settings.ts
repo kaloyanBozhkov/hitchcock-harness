@@ -11,8 +11,7 @@ import { claudeConfig } from './claude/config';
 import { readLastInit } from './claude/lastInit';
 import { reserveView, type ReserveView } from './claude/reserve';
 import { readSessions } from './claude/sessions';
-import { FLOW_DIR } from './films/read/release';
-import { FLOW_VERSION } from '@/lib/flow-version';
+import { flowDir, flowVersionOf } from './flow';
 import { listSlow } from './films/util';
 
 export interface FolderFact { label: string; path: string; shown: string; state: 'connected' | 'missing' | 'no answer' | 'not set'; note?: string }
@@ -155,13 +154,14 @@ export async function readSettings(): Promise<SettingsInfo> {
     higgsfieldMcp(ccfg.claudeBin, cfg.filmRepo),
   ]);
 
+  const live = await flowDir();
   const folders: FolderFact[] = await Promise.all([
     folder('Studio', cfg.filmRepo, false, 'every Alma runs here: its CLAUDE.md, the film skill and the MCP servers load as in the terminal'),
     folder('Assets', assetsReal ?? path.join(cfg.filmRepo, 'assets'), false, 'the films, the library and the final cuts'),
     folder('Library', cfg.library, false, 'faces, voices, characters, locations across films'),
     ...cfg.otherRepos.map((r) => folder('Other studio', r, false, 'its films are listed in the registry')),
     ...cfg.finalCuts.map((r) => folder('Final cuts', r, true, 'deliveries: copied with a time limit')),
-    folder('Rules', FLOW_DIR, true, `studio/flow: Film Flow v${FLOW_VERSION}, read per stage by the film skill`),
+    folder('Rules', live.dir, true, `Film Flow v${flowVersionOf(live.dir)}, read per stage by the film skill`),
   ]);
 
   const envPath = path.join(cfg.filmRepo, '.env');

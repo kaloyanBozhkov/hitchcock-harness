@@ -1,5 +1,5 @@
-// POST {edits: [{scene, index, kind, part?, old, new}], base: {version, fingerprint}, dryRun?, notify?} → the user's edits to the
-// script's words, saved as its next version (src/server/actions/script.ts). 409 when the script is locked, or when
+// POST {edits: [{scene, index, kind, part?, old, new, op?, speaker?, seconds?}], base: {version, fingerprint}, dryRun?, notify?} →
+// the user's edits to the script's words, and the lines and directions they added or cut (op), saved as its next version (src/server/actions/script.ts). 409 when the script is locked, or when
 // script.md changed since the page read it: then the body carries `clash`, the newer text and each edit's place in it.
 import { connection } from 'next/server';
 import { DRIVE_MISSING, driveConnected } from '@/server/actions/film';

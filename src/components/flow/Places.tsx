@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { rememberBack } from '@/components/shell/BackLink';
 import { refData } from '@/components/lib/refPick';
 import { locationRefOf, viewRefOf } from '@/components/shell/refItems';
+import { byShownName, sceneLabel } from '@/lib/scene-id';
 
 type Chip = (id: string, label: string, ref?: string) => void;
 
@@ -29,10 +30,11 @@ export const pickedRound = (l: LocationRef): Round | undefined => [...(l.styleIm
 
 /** The scenes set in a place, from each scene file's location ("L01 the shore"): "S1 to S6", "S7", "S2 and S5". */
 export function scenesIn(s: FilmState, l: LocationRef): string {
-  const ids = s.scenes.filter((sc) => sc.location && new RegExp(`^${l.id}\\b`).test(sc.location)).map((sc) => sc.id);
+  // by their shown names; a run ("S1 to S6") only of whole numbers in a row
+  const ids = byShownName(s.scenes.filter((sc) => sc.location && new RegExp(`^${l.id}\\b`).test(sc.location)), s.sceneNames).map((sc) => sceneLabel(s.sceneNames, sc.id));
   if (ids.length < 3) return listWords(ids);
-  const nums = ids.map((i) => Number(/\d+/.exec(i)?.[0]));
-  const run = nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
+  const nums = ids.map((i) => (/^S\d+$/.test(i) ? Number(i.slice(1)) : NaN));
+  const run = nums.every((n, i) => !Number.isNaN(n) && (i === 0 || n === nums[i - 1] + 1));
   return run ? `${ids[0]} to ${ids[ids.length - 1]}` : listWords(ids);
 }
 

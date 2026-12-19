@@ -227,7 +227,7 @@ export function Sidebar({ current, onNavigate, onCollapse }: { current?: string;
 
       </div>
 
-      {/* The foot stays put too: Experiments, Settings and what is connected. */}
+      {/* The foot stays put too: Experiments and Settings. */}
       <div className="flex flex-none flex-col gap-2 border-t border-line px-2.5 pb-3 pt-2.5 text-[12px] text-sub">
         {/* the same shot made in different ways, side by side (the user); a little closer to Settings than
             the foot's gap, so the two read as one group */}
@@ -235,9 +235,10 @@ export function Sidebar({ current, onNavigate, onCollapse }: { current?: string;
           className={cn('-mb-1.5 flex h-9 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-[13.5px] no-underline hover:bg-panel', onExperiments ? 'bg-panel text-ink' : 'text-[#D4D4D8]')}><IconFlask />Experiments</Link>
         <Link href="/settings" onClick={onNavigate} aria-current={current === 'settings' ? 'page' : undefined}
           className={cn('flex h-9 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-[13.5px] no-underline hover:bg-panel', current === 'settings' ? 'bg-panel text-ink' : 'text-[#D4D4D8]')}><IconSettings />Settings</Link>
-        <div className="flex items-center gap-2 px-2.5"><span className={cn('size-1.5 rounded-full', !loaded ? 'bg-mute' : drive ? 'bg-ok' : 'bg-bad')} />{!loaded ? 'Studio folder…' : drive ? 'Studio folder ready' : 'Studio folder missing'}</div>
+        {/* "Studio folder ready" and "Alma · this Mac" live in Settings, which says both. Only a fault still shows here; a
+            missing studio folder has its own box above. */}
         {quiet && <div className="flex items-center gap-2 px-2.5 duration-200 animate-in fade-in motion-reduce:animate-none" title="Its last reading is shown; the app checks it again in the background"><span className="size-1.5 flex-none rounded-full bg-mute" /><span className="min-w-0 truncate">{quiet} not answering</span></div>}
-        <div className="flex items-center gap-2 px-2.5"><span className={cn('size-1.5 rounded-full', thread.error ? 'bg-bad' : 'bg-ok')} />Alma · this Mac</div>
+        {thread.error && <div className="flex items-center gap-2 px-2.5 duration-200 animate-in fade-in motion-reduce:animate-none" title={thread.error}><span className="size-1.5 flex-none rounded-full bg-bad" /><span className="min-w-0 truncate">Alma is not answering</span></div>}
       </div>
     </nav>
   );

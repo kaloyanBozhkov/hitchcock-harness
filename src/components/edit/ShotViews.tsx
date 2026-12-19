@@ -8,7 +8,7 @@ import { mediaUrl } from '@/components/media/Media';
 import { shortViewNames, ViewThumb } from '@/components/media/ViewThumb';
 import { cn } from '@/lib/utils';
 import { inFilm, shotClips, shotKey, shotScene, shotsOf, subTag, takeInScene, type BySrc, type SceneRun, type Shot, type TakeShots } from './shots';
-import { cellLabel, cellsOf, columnBox, columnsOf, columnWeights, gridColumns } from './shotCols';
+import { cellLabel, cellsOf, columnBox, columnsOf, columnWeights, gridColumns, plainTag } from './shotCols';
 import { countTitle, countWords } from './shotCount';
 import { useNoSwipeBack } from './swipe';
 import type { TakeDrag } from './dragTake';
@@ -19,6 +19,7 @@ import { keptGet } from '@/components/lib/sharedGet';
 import { cutDifferently, differentWords } from './shotPlan';
 import { headTitle, shownId, shownIds, type SceneNumbers } from './filmNumbers';
 import { underLayout } from './underShots';
+import { useSceneNames } from '@/components/data/sceneNames';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const secs = (n: number) => `${(Math.round(n * 10) / 10).toFixed(1)} s`;
@@ -67,6 +68,7 @@ export function FilmStrip({ runs, total, frame, open, shots, absent = [], fresh,
   onPick: (r: SceneRun) => void; onPickAbsent?: (scene: string, at: number) => void; onZoom: (dir: 1 | -1 | 0) => void;
 }) {
   const pct = (f: number) => `${(f / Math.max(1, total)) * 100}%`;
+  const sn = useSceneNames();
   const scenes = new Set(runs.map((r) => r.scene).filter(Boolean)).size;
   const seen = new Map<string, number>();
   const keyOf = (r: SceneRun) => { const k = r.scene ?? r.label; const i = seen.get(k) ?? 0; seen.set(k, i + 1); return `${k}@${i}`; };
@@ -84,12 +86,12 @@ export function FilmStrip({ runs, total, frame, open, shots, absent = [], fresh,
       <div className="relative h-[26px]">
         {empty && <span data-strip-empty className="absolute inset-0 flex items-center rounded-[5px] border border-dashed border-edge-strong pl-2 text-[11px] text-mute duration-200 animate-in fade-in-0">No scenes yet</span>}
         {runs.map((r) => (
-          <button key={keyOf(r)} type="button" onClick={() => onPick(r)} title={r.scene ? `Open ${r.scene}${fresh?.has(r.scene) ? ' · it has a new take' : ''}` : r.label} data-scene={r.scene}
+          <button key={keyOf(r)} type="button" onClick={() => onPick(r)} title={r.scene ? `Open ${sn.name(r.scene)}${fresh?.has(r.scene) ? ' · it has a new take' : ''}` : r.label} data-scene={r.scene}
             className={cn('absolute top-0 flex h-[26px] cursor-pointer items-center overflow-hidden whitespace-nowrap rounded-[5px] border pl-1.5 text-[11px] transition-[left,width,background-color,border-color,box-shadow] duration-200 ease-out',
               r.scene ? 'bg-panel' : 'bg-[repeating-linear-gradient(135deg,#19191c_0_3px,#2c2c31_3px_6px)]',
               r.scene && r.scene === open ? 'border-ink text-ink shadow-[0_0_0_1px_#FAFAFA]' : 'border-edge-strong text-sub hover:border-sub hover:text-ink')}
             style={{ left: pct(r.from), width: `calc(${pct(r.to - r.from)} - 2px)` }}>
-            {r.scene ?? ''}
+            {r.scene ? sn.name(r.scene) : ''}
             {r.scene && <i aria-hidden="true" data-scene-new={fresh?.has(r.scene) ? '' : undefined} className={cn('pointer-events-none absolute right-[4px] top-[4px] size-[5px] rounded-full bg-ink-3 transition-opacity duration-300 ease-out', fresh?.has(r.scene) ? 'opacity-100' : 'opacity-0')} />}
             {r.cuts.map((c) => <i key={c} aria-hidden="true" className="absolute bottom-0 h-[7px] w-px bg-[#55555e]" style={{ left: `${((c - r.from) / Math.max(1, r.to - r.from)) * 100}%` }} />)}
           </button>
@@ -97,7 +99,7 @@ export function FilmStrip({ runs, total, frame, open, shots, absent = [], fresh,
         {/* a scene taken out of the film: a slim hatched mark where it would be, between its neighbours */}
         {absent.map((a) => (
           <button key={`out:${a.scene}`} type="button" data-absent={a.scene} onClick={() => onPickAbsent?.(a.scene, a.at)}
-            title={`${a.scene}${a.title ? ` · ${a.title}` : ''} · not in the film · click to bring shots back`} aria-label={`${a.scene}, not in the film: open its takes`}
+            title={`${sn.name(a.scene)}${a.title ? ` · ${a.title}` : ''} · not in the film · click to bring shots back`} aria-label={`${sn.name(a.scene)}, not in the film: open its takes`}
             className={cn('line-in absolute top-0 z-[2] h-[26px] w-[12px] -translate-x-1/2 cursor-pointer rounded-[4px] border border-dashed bg-[repeating-linear-gradient(135deg,#19191c_0_3px,#2c2c31_3px_6px)] transition-[left,opacity,border-color,box-shadow] duration-200 ease-out',
               a.scene === open ? 'border-ink opacity-100 shadow-[0_0_0_1px_#FAFAFA]' : 'border-sub opacity-60 hover:opacity-100')}
             style={{ left: pct(Math.min(a.at, total)) }} />
@@ -212,7 +214,7 @@ function NewTag({ on }: { on: boolean }) {
  *  ringed; a click watches another and selects it (ASKS 52). A take with no clip is one slim row; a variation sits
  *  under the take it came from (ASKS 51). The line across the takes is the film's playhead: drag it, or click the row
  *  of shot names (ASKS 53). */
-export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecting, selShot, base, isNew, onShot, onUnpick, onTryWhole, onUnpickWhole, head, onBring, onTakeOut, onSceneOut, onMenu, onSeek, onSeekEdge, foreign, block, markOf, views, viewSrc, onDragTake, other, alias, stands, numbers, joins, away: awayLinks, onGoScene }: {
+export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecting, selShot, base, isNew, onShot, onUnpick, onTryWhole, onUnpickWhole, head, onBring, onTakeOut, onSceneOut, onMenu, onSeek, onSeekEdge, foreign, block, markOf, views, viewSrc, onDragTake, other, alias, stands, numbers, joins, away: awayLinks, onGoScene, beforePlan }: {
   scene: SceneRef | { id: string; title?: string; takes?: SceneRef['takes'] }; takes: TakeShots[]; by: BySrc; names: Map<string, string>; tl: Timeline;
   /** Where the video is: the shot, and how far through it (0 to 1). The line crosses a long shot slowly, a short one fast. */
   /** The film's playhead over the takes: the column and how far across it; `other`, over "Other shots" (a pick-up's
@@ -265,10 +267,17 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
   /** The placing engine's view (placeView.ts): where two parts of one continuous shot meet (a dotted edge, by
    *  otherKey), a take's parts filed in other scenes ("in S7 shot 1", by its src), and how to open such a scene. */
   joins?: Map<string, 'l' | 'r' | 'lr'>; away?: Map<string, { scene: string; words: string; key: string }[]>; onGoScene?: (scene: string, src: string) => void;
+  /** The takes made before any previz take of the scene (layouts.ts, the lines rule: `how` 'before'): a quiet note under
+   *  the name. */
+  beforePlan?: Set<string>;
   /** The numbers shown when the film's take of the scene is placed by its under.json (filmNumbers.ts): each
    *  column by its shot's place in that take, its title the plan's number. Undefined: the plan's numbers, as before. */
   numbers?: SceneNumbers;
 }) {
+  // the scene's shown name; its folder id beside it in the heading where they differ
+  const sn = useSceneNames();
+  const sceneShown = sn.name(scene.id);
+  const folderOf = sceneShown !== scene.id ? `folder ${scene.id}` : undefined;
   const used = useMemo(() => withAliases(inFilm(tl, by), alias), [tl, by, alias]);
   const isOther = (t: TakeShots, s: Shot) => !!other?.has(otherKey(t.src, s.i));
   const sceneIn = useMemo(() => shotClips(tl, by, scene.id).length > 0, [tl, by, scene.id]);
@@ -416,7 +425,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
     onMenu({ x: r.left + 8, y: r.bottom + 4 }, t, n, tag);
   };
 
-  if (!rows.length && !stopped.length) return <p className="text-[12.5px] text-sub">{scene.id} has no take with a clip yet. When one lands it is cut into its shots and shows here.</p>;
+  if (!rows.length && !stopped.length) return <p className="text-[12.5px] text-sub">{sceneShown} has no take with a clip yet. When one lands it is cut into its shots and shows here.</p>;
   // the line across the takes: column `n`, `p` of the way across its cell (each column as wide as its shares)
   const shares = weights.reduce((a, b) => a + b, 0);
   const left = (n: number, p: number) => {
@@ -431,13 +440,13 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
         ) : sceneIn || !anyShot ? (
           block ? (
             <span key="block" data-takes-block={block.n} className="line-in min-w-0"><span className="font-medium text-ink">Layout {block.n}’s takes</span>{block.inFilm ? ' · in the film' : ''} · click any shot to watch it.</span>
-          ) : <span key="in" className="min-w-0"><span className="font-medium text-ink">{scene.id}{scene.title ? ` · ${scene.title}` : ''}</span> · every take, already cut into its shots. Click any shot to watch it.</span>
+          ) : <span key="in" className="min-w-0"><span className="font-medium text-ink" title={folderOf}>{sceneShown}{scene.title ? ` · ${scene.title}` : ''}</span>{folderOf && <span data-scene-folder className="text-mute"> · {folderOf}</span>} · every take, already cut into its shots. Click any shot to watch it.</span>
         ) : (
-          <span key="out" data-scene-out className="line-in min-w-0"><span className="font-medium text-ink">{scene.id}{scene.title ? ` · ${scene.title}` : ''}</span> · not in the film now. Click any shot to bring it back in its place.</span>
+          <span key="out" data-scene-out className="line-in min-w-0"><span className="font-medium text-ink" title={folderOf}>{sceneShown}{scene.title ? ` · ${scene.title}` : ''}</span>{folderOf && <span data-scene-folder className="text-mute"> · {folderOf}</span>} · not in the film now. Click any shot to bring it back in its place.</span>
         )}
         <span className="flex flex-none items-center gap-3 whitespace-nowrap">
           {sceneIn && onSceneOut && !foreign && (
-            <button type="button" data-scene-take-out onClick={onSceneOut} title={`Take every shot of ${scene.id} out of the film. The scene before runs straight into the one after. ⌘Z brings it back.`}
+            <button type="button" data-scene-take-out onClick={onSceneOut} title={`Take every shot of ${sceneShown} out of the film. The scene before runs straight into the one after. ⌘Z brings it back.`}
               className="line-in group/out -my-px flex h-6 cursor-pointer items-center text-[11.5px] text-sub transition-colors duration-150 hover:text-ink"><span className="flex h-[22px] items-center rounded-md border border-edge-strong px-2 transition-colors duration-150 group-hover/out:border-sub">Take the scene out</span></button>
           )}
           {foreign && <span className="line-in flex items-center gap-1.5" title={`The same framing and line as a shot of Layout ${foreign.into}: it can go in that shot's place as it is.`}><i aria-hidden="true" className="rounded-[4px] bg-black/80 px-1 text-[10px] not-italic leading-[14px] text-ink">safe</i>safe swap</span>}
@@ -509,6 +518,9 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
               {depth > 0 && <i aria-hidden="true" className="absolute left-0.5 top-[-6px] bottom-1/2 w-1.5 rounded-bl-[4px] border-b border-l border-[#45454d]" />}
               <span className="line-clamp-2">{baseName}<NewTag on={fresh} /></span>
               {vs && <span data-varied-shots={vs.words} className="line-in truncate text-[11px] font-normal text-ink">{vs.words}</span>}
+              {beforePlan?.has(t.src) && t.state !== 'making' && (
+                <span data-before-plan="" className="line-in text-[11px] font-normal leading-tight text-ink-3" title="Made before the scene's first previz take: it is shown with the layout whose lines its words match best.">made before the plan</span>
+              )}
               {source && t.state !== 'making' && (
                 <button type="button" data-from={source.src} onClick={() => showSource(source.src)} title={`Show ${srcName}, the take this was made from`}
                   className="max-w-full cursor-pointer truncate text-left text-[11px] font-normal text-ink-3 underline decoration-[#55555e] underline-offset-2 transition-colors duration-150 hover:text-ink">from {srcName}</button>
@@ -660,7 +672,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                       data-safe={mark?.safe ? mark.to : undefined} data-warn={mark && !mark.safe ? mark.warnings.length : undefined}
                       data-place={st?.kind} data-part-join={join}
                       style={join ? { borderLeftStyle: join.includes('l') ? 'dotted' : undefined, borderRightStyle: join.includes('r') ? 'dotted' : undefined } : undefined}
-                      title={`${baseName} · ${otherCol ? `shot ${s.i} of the take (its place in ${scene.id} is not known)` : said === null ? `the plan's shot ${s.n}` : `shot ${said}`} · ${secs(s.out - s.in)}${isIn ? ' · in the film now · click to watch it' : bring ? ' · not in the film · click to put it back in its place (⌘Z takes it out again)' : isPick ? ' · selected · click to unselect it' : ' · click to watch it and select it'}${drags ? ' · or drag it onto the timeline to place it' : ''}${mark ? `\n${mark.safe ? `A safe swap for shot ${mark.to}${foreign ? ` of Layout ${foreign.into}` : ''}: the same framing and line.` : `Goes in place of shot ${mark.to}${foreign ? ` of Layout ${foreign.into}` : ''}.`}${mark.warnings.length ? `\n${mark.warnings.join('\n')}` : ''}` : ''}${st?.note ? `\n${st.note}` : ''}${changed ? `\nChanged in this variation` : same ? `\nThe same as ${sameAs}: this variation changed only ${vs!.words.replace(/ only$/, '')}` : ''}`}
+                      title={`${baseName} · ${otherCol ? `shot ${s.i} of the take (its place in ${sceneShown} is not known)` : said === null ? `the plan's shot ${s.n}` : `shot ${said}`} · ${secs(s.out - s.in)}${isIn ? ' · in the film now · click to watch it' : bring ? ' · not in the film · click to put it back in its place (⌘Z takes it out again)' : isPick ? ' · selected · click to unselect it' : ' · click to watch it and select it'}${drags ? ' · or drag it onto the timeline to place it' : ''}${mark ? `\n${mark.safe ? `A safe swap for shot ${mark.to}${foreign ? ` of Layout ${foreign.into}` : ''}: the same framing and line.` : `Goes in place of shot ${mark.to}${foreign ? ` of Layout ${foreign.into}` : ''}.`}${mark.warnings.length ? `\n${mark.warnings.join('\n')}` : ''}` : ''}${st?.note ? `\n${st.note}` : ''}${changed ? `\nChanged in this variation` : same ? `\nThe same as ${sameAs}: this variation changed only ${vs!.words.replace(/ only$/, '')}` : ''}`}
                       className={cn('group @container relative block h-[64px] w-full overflow-hidden rounded-[7px] border bg-panel text-left transition-[border-color,box-shadow,transform] duration-200 ease-out active:scale-[0.98] disabled:cursor-default', drags ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
                         isWatch ? 'border-dashed border-ink shadow-[0_0_0_1px_#FAFAFA]' : isIn ? 'border-ink shadow-[0_0_0_1px_#FAFAFA]' : isOut ? 'border-dashed border-edge-strong hover:border-sub' : 'border-edge hover:border-sub')}>
                       {/* eslint-disable-next-line @next/next/no-img-element -- a poster frame from /api/media, cached on disk */}
@@ -686,7 +698,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                     {onTakeOut && (
                       <button type="button" data-take-out={key} tabIndex={canOut ? 0 : -1} aria-hidden={!canOut} disabled={!canOut}
                         onClick={(e) => { e.stopPropagation(); if (canOut) onTakeOut(t, s.n, tag); }}
-                        aria-label={`Take ${scene.id} shot ${said} out of the film`} title="Take this shot out of the film. What follows closes up. ⌘Z brings it back."
+                        aria-label={`Take ${sceneShown} shot ${said} out of the film`} title="Take this shot out of the film. What follows closes up. ⌘Z brings it back."
                         className={cn('absolute right-1.5 top-1.5 z-[2] flex size-[18px] items-center justify-center rounded-full border border-edge-strong bg-black/85 text-ink transition-[opacity,background-color,border-color] duration-150 ease-out hover:border-ink hover:bg-[#1c1c20] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ink',
                           canOut ? 'cursor-pointer opacity-0 group-hover/cell:opacity-100 group-has-[:focus-visible]/cell:opacity-100 [@media(hover:none)]:opacity-90' : 'pointer-events-none opacity-0')}>
                         <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M1 1l6 6M7 1 1 7" /></svg>
@@ -721,8 +733,8 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
                 <p className="col-span-full col-start-2 m-0 -mt-0.5 flex min-w-0 flex-wrap gap-x-2 px-1 text-[11.5px] leading-[15px] text-ink-3">
                   {awayLinks!.get(t.src)!.map((a) => (
                     <button key={a.key} type="button" data-away-link={a.scene} disabled={!onGoScene} onClick={() => onGoScene?.(a.scene, t.src)}
-                      title={`This piece shows ${a.words.replace(/^in /, '')}: it is offered there. Click to open ${a.scene}.`}
-                      className="cursor-pointer text-ink-3 underline decoration-[#45454d] underline-offset-2 transition-colors duration-150 hover:text-ink disabled:cursor-default">{a.words}</button>
+                      title={`This piece shows ${sn.text(a.words.replace(/^in /, ''))}: it is offered there. Click to open ${sn.name(a.scene)}.`}
+                      className="cursor-pointer text-ink-3 underline decoration-[#45454d] underline-offset-2 transition-colors duration-150 hover:text-ink disabled:cursor-default">{sn.text(a.words)}</button>
                   ))}
                 </p>
               </div>
@@ -730,8 +742,47 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
               <div className="line-in grid gap-1" style={grid} data-away={t.src}>
                 <span />
                 <p className="col-span-full col-start-2 m-0 -mt-0.5 px-1 text-[11.5px] leading-[15px] text-ink-3">
-                  {awayBy.map(({ sc, k }) => `${k} more ${k === 1 ? 'shot' : 'shots'} in ${sc}`).join(' · ')}
+                  {awayBy.map(({ sc, k }) => `${k} more ${k === 1 ? 'shot' : 'shots'} in ${sn.name(sc)}`).join(' · ')}
                 </p>
+              </div>
+            )}
+            {/* the take's pieces filed under other scenes (nothing is cut in a way that cannot be
+                clicked): every one also a picture, as in its own scene's view,
+                tagged with that scene and shot, under the words above; one not in the film greyed as an out shot is (the
+                user: "a specific shot is completely grayed out if it's not in the video"); a click watches and selects it (it
+                goes in at that scene's place), the tag opens that scene */}
+            {away.length > 0 && (
+              <div className="line-in grid gap-1" style={grid} data-away-pictures={t.src}>
+                <span />
+                <div className="col-span-full col-start-2 flex min-w-0 flex-wrap gap-1">
+                  {away.map((s) => {
+                    const sc = shotScene(t, s);
+                    const id = plainTag(subTag(s) ?? String(s.n));
+                    const there = takeInScene(t, sc) ?? t;
+                    const tag = subTag(s);
+                    const key = shotKey(t.src, s);
+                    const isIn = used.has(key);
+                    const isWatch = !!picks?.has(key) || (watching?.src === t.src && watching.n === s.n && (watching.tag ?? undefined) === tag);
+                    const scShown = sn.name(sc);
+                    const word = `${scShown} · shot ${id}`;
+                    return (
+                      <div key={key} data-away-shot={key} data-away-scene={sc} className={cn('group/cell relative h-[68px] w-[92px] flex-none rounded-[9px] p-0.5 transition-opacity duration-200', !isIn && !isWatch && 'opacity-45 hover:opacity-90 has-[:focus-visible]:opacity-90')}>
+                        <button type="button" aria-pressed={isWatch} data-shot={key} data-in={isIn ? '' : undefined} onClick={() => onShot(there, s.n, tag)}
+                          title={`${baseName} · ${scShown} shot ${id} · ${secs(s.out - s.in)}${isIn ? ' · in the film now · click to watch it' : ` · click to watch it and select it (it goes in at ${scShown}'s place)`}\nFiled under ${scShown} shot ${id}: it shows that moment of ${scShown}.`}
+                          className={cn('group @container relative block h-[64px] w-full cursor-pointer overflow-hidden rounded-[7px] border bg-panel text-left transition-[border-color,box-shadow,transform] duration-200 ease-out active:scale-[0.98]',
+                            isWatch ? 'border-dashed border-ink shadow-[0_0_0_1px_#FAFAFA]' : isIn ? 'border-ink shadow-[0_0_0_1px_#FAFAFA]' : 'border-dashed border-edge-strong hover:border-sub')}>
+                          {/* eslint-disable-next-line @next/next/no-img-element -- a poster frame from /api/media, cached on disk */}
+                          <img alt="" draggable={false} loading="lazy" src={mediaUrl(t.src, { w: 160, t: Math.round(((s.in + s.out) / 2) * 100) / 100 })}
+                            className="absolute inset-0 h-full w-full object-cover object-[50%_28%] transition-opacity duration-200 group-hover:opacity-100" style={{ opacity: isIn || isWatch ? 1 : 0.72 }} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                          <span className="absolute bottom-1 left-1 rounded-[4px] bg-black/75 px-1.5 text-[11px] leading-4 text-ink [font-variant-numeric:tabular-nums]">{secs(s.out - s.in)}</span>
+                        </button>
+                        {/* the scene it is filed under: one click opens it */}
+                        <button type="button" data-away-tag={sc} disabled={!onGoScene} onClick={() => onGoScene?.(sc, t.src)} title={`Open ${scShown}: this piece is one of its shots there`}
+                          className="absolute left-1.5 top-1.5 z-[2] max-w-[calc(100%-12px)] cursor-pointer truncate rounded-[4px] bg-black/80 px-1 text-[10px] font-medium leading-[14px] text-ink transition-colors duration-150 hover:bg-[#1c1c20] hover:underline disabled:cursor-default">{word}</button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
             {/* the user's words the variation was made from */}

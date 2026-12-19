@@ -160,23 +160,45 @@ export function dissolveJoins(clips: Placed[], fps: number): { joins: (Join | un
 }
 
 const trackNo = (t: TimelineTrack) => Number(/\d+/.exec(t.id)?.[0] ?? 0);
+
+/** Where a clip of the lowest track starts before the one before it has ended (frames, as laid). `rounding`: the clips
+ *  overlap by no more than a frame in seconds (validateTimeline lets that through: a clip at another speed, or one whose
+ *  in point sits between two source frames, can end half a frame past the next clip's start); else a real overlap,
+ *  which validateTimeline refuses. `lost`: the frames the earlier clip gives up; `gone`: it gives up all of them. */
+export interface Overlap { earlier: TimelineClip; later: TimelineClip; at: number; lost: number; rounding: boolean; gone: boolean }
+
+/** The lowest picture track's clips as laid, one after the other. A clip that starts inside the
+ *  one before it wins its own start frame: the one before is cut short to end where it begins, so every clip plays in
+ *  sync with the timeline and the length stays. (Before, the later clip was skipped whole, and its stretch was black:
+ *  a clip ending at frame 1558.5, rounded up to 1559, and the next one starting at 1558 left 8.1 s of black.) The upper tracks stack, the later clip drawn over the earlier one, so they show the same frames. */
+export function layBaseTrack(clips: TimelineClip[], fps: number): { clips: Placed[]; overlaps: Overlap[] } {
+  const out: Placed[] = [];
+  const overlaps: Overlap[] = [];
+  for (const [k, c] of clips.entries()) {
+    const e = placeClip(c, k, fps);
+    for (let p = out[out.length - 1]; p && e.start < p.start + p.n; p = out[out.length - 1]) {
+      const lost = p.start + p.n - e.start;
+      const rounding = c.at >= p.c.at + secLen(p.c) - 1 / fps - 1e-9;
+      const gone = e.start <= p.start;
+      overlaps.push({ earlier: p.c, later: c, at: e.start, lost: gone ? p.n : lost, rounding, gone });
+      if (gone) out.pop();
+      else { p.n = e.start - p.start; break; }
+    }
+    out.push(e);
+  }
+  return { clips: out, overlaps };
+}
+
 /** The picture tracks the render draws, lowest first (muted ones left out), each with its clips as laid and its
- *  dissolves. The lowest track skips a clip that starts inside the one before it; the upper ones stack. */
-export function videoLayout(tl: Timeline): { track: TimelineTrack; clips: Placed[]; joins: (Join | undefined)[]; dropped: string[] }[] {
+ *  dissolves. On the lowest track a clip that starts inside the one before it cuts that one short (layBaseTrack); the
+ *  upper ones stack. */
+export function videoLayout(tl: Timeline): { track: TimelineTrack; clips: Placed[]; joins: (Join | undefined)[]; dropped: string[]; overlaps: Overlap[] }[] {
   const fps = tl.fps;
   const tracks = tl.tracks.filter((t) => t.kind === 'video' && !t.muted).sort((a, b) => (trackNo(a) - trackNo(b)) || a.id.localeCompare(b.id));
   return tracks.map((track, ti) => {
-    const clips: Placed[] = [];
-    let cursor = 0;
-    for (const [k, c] of track.clips.filter((x) => !x.muted).entries()) {
-      const e = placeClip(c, k, fps);
-      if (ti === 0) {
-        if (e.start < cursor) continue;     // validated away; a stray overlap is skipped, not stacked
-        cursor = e.start + e.n;
-      }
-      clips.push(e);
-    }
-    return { track, clips, ...dissolveJoins(clips, fps) };
+    const live = track.clips.filter((x) => !x.muted);
+    const { clips, overlaps } = ti === 0 ? layBaseTrack(live, fps) : { clips: live.map((c, k) => placeClip(c, k, fps)), overlaps: [] };
+    return { track, clips, ...dissolveJoins(clips, fps), overlaps };
   });
 }
 

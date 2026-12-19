@@ -12,11 +12,13 @@ import { mediaUrl } from '@/components/media/Media';
 import { cn } from '@/lib/utils';
 import { layoutWords, sameShotIn, type Layout } from './layouts';
 import { sharedGet } from '@/components/lib/sharedGet';
+import { useSceneNames } from '@/components/data/sceneNames';
 
-/** The film's scenes with two layouts or more, by scene; asks again when the takes change. `takesKey` empty: the takes
+/** The film's scenes with two layouts or more, by scene (`by`), and the takes made before their scene's plan (`before`);
+ *  asks again when the takes change. `takesKey` empty: the takes
  *  are not read yet, nothing is asked (it was asked once before the takes came and again once they had). */
-export function useLayouts(film: string, takesKey: string): Map<string, Layout[]> {
-  const [data, setData] = useState<{ key: string; text: string; by: Map<string, Layout[]> }>({ key: '', text: '', by: new Map() });
+export function useLayouts(film: string, takesKey: string): { by: Map<string, Layout[]>; before: Set<string> } {
+  const [data, setData] = useState<{ key: string; text: string; by: Map<string, Layout[]>; before: Set<string> }>({ key: '', text: '', by: new Map(), before: new Set() });
   useEffect(() => {
     if (!takesKey) return;
     let live = true;
@@ -28,12 +30,15 @@ export function useLayouts(film: string, takesKey: string): Map<string, Layout[]
         if (!live) return;
         const j = JSON.parse(text) as { scenes?: { scene: string; layouts: Layout[] }[] };
         // the same answer draws nothing
-        setData((cur) => (cur.text === text ? cur : { key: takesKey, text, by: new Map((j.scenes ?? []).filter((x) => x.layouts.length > 1).map((x) => [x.scene, x.layouts])) }));
+        // `before`: the takes made before any previz take of their scene (the lines rule, layouts.ts), in any scene, even
+        // one with a single layout: the Takes view says "made before the plan" under their names
+        setData((cur) => (cur.text === text ? cur : { key: takesKey, text, by: new Map((j.scenes ?? []).filter((x) => x.layouts.length > 1).map((x) => [x.scene, x.layouts])),
+          before: new Set((j.scenes ?? []).flatMap((x) => x.layouts.flatMap((l) => l.takes.filter((t) => t.how === 'before').map((t) => t.src)))) }));
       } catch { /* the page works without the layouts */ }
     })();
     return () => { live = false; };
   }, [film, takesKey]);
-  return data.by;
+  return data;
 }
 
 /** The scenes of the film shown with "All layouts", kept in the browser per film so the choice stays when the
@@ -77,24 +82,26 @@ export function LayoutsBar({ scene, title, layouts, inFilm, viewing, all, busy, 
   /** What the shots selected from another layout bring: per shot, its words and its warnings. */
   picksWarn?: { label: string; safe: boolean; warnings: string[] }[];
 }) {
+  const sn = useSceneNames();
+  const shown = sn.name(scene);
   const foreign = !all && !!inFilm && inFilm.key !== viewing.key;
   const landed = viewing.takes.filter((t) => t.landed);
-  const puts = landed.length ? `${landed[0].name.charAt(0).toUpperCase()}${landed[0].name.slice(1)} takes ${scene}’s place` : `Its boards and lines take ${scene}’s place`;
+  const puts = landed.length ? `${landed[0].name.charAt(0).toUpperCase()}${landed[0].name.slice(1)} takes ${shown}’s place` : `Its boards and lines take ${shown}’s place`;
   // the viewed layout's shots that are the same in the layout the film uses (its safe swaps)
   const same = useMemo(() => new Map(foreign && inFilm ? viewing.shots.flatMap((s) => { const t = sameShotIn(s, inFilm); return t ? [[s.n, t.n] as const] : []; }) : []), [foreign, inFilm, viewing]);
   const cols = { gridTemplateColumns: `104px repeat(${viewing.shots.length}, minmax(0, 1fr))` };
   return (
-    <section data-layouts={scene} aria-label={`The layouts of ${scene}`} className="flex flex-col gap-2 duration-200 animate-in fade-in-0">
+    <section data-layouts={scene} aria-label={`The layouts of ${shown}`} className="flex flex-col gap-2 duration-200 animate-in fade-in-0">
       <p className="m-0 text-[12.5px] text-sub">
-        <b className="font-medium text-ink">{scene}{title ? ` · ${title}` : ''}</b> · {layouts.length} layouts: the scene was changed after takes of it were made. Each keeps its takes and its storyboard.
+        <b className="font-medium text-ink">{shown}{title ? ` · ${title}` : ''}</b> · {layouts.length} layouts: the scene was changed after takes of it were made. Each keeps its takes and its storyboard.
       </p>
-      <div role="tablist" aria-label={`Layouts of ${scene}`} className="flex flex-wrap gap-1.5">
+      <div role="tablist" aria-label={`Layouts of ${shown}`} className="flex flex-wrap gap-1.5">
         {layouts.map((l) => {
           const on = !all && l.key === viewing.key;
           const used = inFilm?.key === l.key;
           return (
             <button key={l.key} type="button" role="tab" aria-selected={on} data-layout={l.n} data-layout-in={used ? '' : undefined} onClick={() => onView(l)}
-              title={`Layout ${l.n}: previz take ${l.key}${l.previz.length > 1 ? ` (the same as take${l.previz.length > 2 ? 's' : ''} ${l.previz.slice(0, -1).join(', ')})` : ''}${l.storyboard ? `, storyboard ${l.storyboard}` : ''}. ${l.takes.length ? `Takes made from it: ${l.takes.map((t) => `${t.name}${t.how === 'time' ? ' (by its date: its record does not say)' : ''}`).join(', ')}.` : 'No take made from it yet.'}`}
+              title={`Layout ${l.n}: previz take ${l.key}${l.previz.length > 1 ? ` (the same as take${l.previz.length > 2 ? 's' : ''} ${l.previz.slice(0, -1).join(', ')})` : ''}${l.storyboard ? `, storyboard ${l.storyboard}` : ''}. ${l.takes.length ? `Takes made from it: ${l.takes.map((t) => `${t.name}${t.how === 'time' ? ' (by its date: its record does not say)' : t.how === 'before' ? ' (made before the plan: by its words)' : ''}`).join(', ')}.` : 'No take made from it yet.'}`}
               className={cn('flex min-w-[148px] cursor-pointer flex-col items-start gap-0.5 rounded-[9px] border px-3 py-1.5 text-left transition-[border-color,background-color] duration-200',
                 on ? 'border-ink bg-raised' : 'border-edge hover:border-sub')}>
               <span className="flex items-center gap-2 text-[12.5px] font-medium text-ink">
@@ -107,7 +114,7 @@ export function LayoutsBar({ scene, title, layouts, inFilm, viewing, all, busy, 
         })}
         {onAll && (
           <button type="button" role="tab" aria-selected={!!all} data-layout="all" onClick={onAll}
-            title={`Every take of ${scene}, one layout under the other, each with its own shots. A click on a shot does what it does from its layout's own tab.`}
+            title={`Every take of ${shown}, one layout under the other, each with its own shots. A click on a shot does what it does from its layout's own tab.`}
             aria-label="All layouts together"
             className={cn('flex cursor-pointer flex-col items-start gap-0.5 rounded-[9px] border px-3 py-1.5 text-left transition-[border-color,background-color] duration-200',
               all ? 'border-ink bg-raised' : 'border-edge hover:border-sub')}>
@@ -158,7 +165,7 @@ export function LayoutsBar({ scene, title, layouts, inFilm, viewing, all, busy, 
         <ul data-layout-warnings className="m-0 flex list-none flex-col gap-1 rounded-[9px] border border-edge p-2.5 pl-3 text-[12px] leading-snug duration-200 animate-in fade-in-0">
           {picksWarn.map((p) => (
             <li key={p.label} className="flex flex-col gap-0.5">
-              <span className="text-ink">{p.label}{p.safe ? <span className="text-ink-3"> · a safe swap</span> : null}</span>
+              <span className="text-ink">{sn.text(p.label)}{p.safe ? <span className="text-ink-3"> · a safe swap</span> : null}</span>
               {p.warnings.map((w) => <span key={w} className="text-warn">{w}</span>)}
             </li>
           ))}

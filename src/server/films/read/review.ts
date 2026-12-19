@@ -43,7 +43,7 @@ export async function readReview(ctx: FilmCtx, pickupFolders: string[]): Promise
   const sections = Array.isArray(data.sections) ? data.sections : [];
   if (!Array.isArray(data.sections)) ctx.warn.add(rel, 'no "sections" list');
   const out: ReviewMiss[] = [];
-  const keys = pickupFolders.map((f) => ({ folder: f, key: norm(f.replace(/^FIX-/, '').replace(/-S\d+$/, '')) }));
+  const keys = pickupFolders.map((f) => ({ folder: f, key: norm(f.replace(/^FIX-/, '').replace(/-S\d+(?:\.\d+)?$/, '')) }));
 
   const visit = (node: unknown, heading: string): void => {
     if (Array.isArray(node)) return node.forEach((n) => visit(n, heading));
@@ -58,11 +58,11 @@ export async function readReview(ctx: FilmCtx, pickupFolders: string[]): Promise
       // the most specific mention is the last one ("Whole film · S1 to S10 · S5 grey take 1")
       const tm = [...where.matchAll(/\b(grey )?take (\d+[A-Z]?)\b/gi)].pop();
       const take = tm ? `${tm[1] ? 'grey-' : ''}${tm[2]}` : undefined;
-      const scene = [...where.matchAll(/\b(?:S|Scene )(\d+)\b/g)].pop()?.[1];
+      const scene = [...where.matchAll(/\b(?:S|Scene )(\d+(?:\.\d+)?)\b/g)].pop()?.[1];
       const n = norm(where);
       // a pick-up when the heading names a FIX folder's subject ("lamp", "bottle", "Who was it")
       const hits = keys.filter((k) => k.key && n.includes(k.key));
-      const fix = (scene ? hits.find((k) => k.folder.endsWith(`-S${scene}`)) : undefined)?.folder ?? hits.find((k) => !/-S\d+$/.test(k.folder))?.folder ?? hits[0]?.folder;
+      const fix = (scene ? hits.find((k) => k.folder.endsWith(`-S${scene}`)) : undefined)?.folder ?? hits.find((k) => !/-S\d+(?:\.\d+)?$/.test(k.folder))?.folder ?? hits[0]?.folder;
       if (take && (fix || scene)) out.push({ scene: scene ? `S${scene}` : undefined, pickup: fix, take: take.startsWith('grey-') ? `grey-take${take.slice(5)}` : `take${take}`, misses, heading: where });
       // misses about a scene or a pick-up whose take cannot be told; misses on anything else (a face, a look, a
       // sheet, a view: every card says its misses plainly) are not a take's, and nothing is wrong with them

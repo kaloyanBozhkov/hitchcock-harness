@@ -8,6 +8,7 @@ import { isMock } from '@/fixtures/mock';
 import { mockLayouts } from '@/fixtures/day1';
 import { errorResponse, NO_STORE, routeFilm } from '@/server/edit/http';
 import { readLayouts } from '@/server/edit/layouts';
+import { SCENE_ID } from '@/lib/scene-id';
 
 type Ctx = { params: Promise<{ film: string }> };
 
@@ -15,7 +16,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   await connection();
   const slug = (await ctx.params).film;
   const q = new URL(req.url).searchParams.get('scene');
-  const only = q && /^S\d+[A-Za-z]?$/.test(q) ? q : undefined;
+  const only = q && SCENE_ID.test(q) ? q : undefined;
   if (isMock()) {
     const all = mockLayouts(slug) ?? [];
     return Response.json({ film: slug, mock: true, scenes: all.filter((x) => !only || x.scene === only) }, { headers: NO_STORE });

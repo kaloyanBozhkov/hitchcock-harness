@@ -1,0 +1,79 @@
+// The one settings file of an Alma start. Claude Code does not merge two --settings files: the last one
+// wins (ARCHITECTURE.md "The live flow folder and the flow's card"). So every hook a start needs
+// goes into one file, built here, and the start passes it with a single --settings:
+//  - the foreground cap (foreground.ts): PreToolUse on Bash, scripts/foreground-cap-hook.py, when the cap is on the
+//    hook way;
+//  - her sub-agents in the background (below): PreToolUse on Agent|Task, scripts/agents-background-hook.py;
+//  - the flow's card after a compaction (flow.ts): SessionStart on "compact", scripts/flow-card-hook.py, when the live
+//    flow folder has a card.
+// With none of them the start passes no --settings at all. Each combination has its own file
+// (alma-hooks.<parts>.json in the harness folder), so an Alma started with one set never sees her file rewritten by a
+// start with another.
+//
+// Sub-agents in the background (a helper run in the foreground holds her thread for minutes). Her own Agent calls that do not ask for the background get run_in_background: true; a
+// sub-agent's own calls (agent_id in the hook input) are left alone. The hook answers "allow" with the changed input,
+// so like the cap's hook it is used only with permissions off (with HARNESS_ALMA_PERMISSIONS=ask it is off).
+// HARNESS_ALMA_AGENTS_BACKGROUND=off in .env.local switches it off. Read at each Alma start.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { HARNESS_ROOT } from '../recipes';
+import { onPath } from '../config';
+
+type Env = Record<string, string | undefined>;
+
+/** Which hooks a start carries. */
+export interface AlmaHooks { cap: boolean; agents: boolean; card: boolean }
+
+/** Her sub-agents are moved to the background: on unless HARNESS_ALMA_AGENTS_BACKGROUND=off, and only with
+ *  permissions off (the hook's "allow" would approve the call otherwise). */
+export function agentsBackground(env: Env = process.env): boolean {
+  return env.HARNESS_ALMA_AGENTS_BACKGROUND?.trim() !== 'off' && env.HARNESS_ALMA_PERMISSIONS !== 'ask';
+}
+
+/** The python the hooks run with (they use the standard library only): HARNESS_HOOK_PYTHON, else python3 on the PATH. */
+export const hookPython = (): string => process.env.HARNESS_HOOK_PYTHON || onPath('python3');
+const py = (file: string) => `'${hookPython().replace(/'/g, `'\\''`)}' '${file.replace(/'/g, `'\\''`)}'`;
+const script = (name: string) => path.join(HARNESS_ROOT, 'scripts', name);
+
+/** The settings of a start: the hooks that apply, in one object; undefined when none does. */
+export function almaSettings(h: AlmaHooks, scripts: (name: string) => string = script): Record<string, unknown> | undefined {
+  const pre: unknown[] = [];
+  if (h.cap) pre.push({ matcher: 'Bash', hooks: [{ type: 'command', command: py(scripts('foreground-cap-hook.py')), timeout: 10 }] });
+  if (h.agents) pre.push({ matcher: 'Agent|Task', hooks: [{ type: 'command', command: py(scripts('agents-background-hook.py')), timeout: 10 }] });
+  const hooks: Record<string, unknown[]> = {};
+  if (pre.length) hooks.PreToolUse = pre;
+  if (h.card) hooks.SessionStart = [{ matcher: 'compact', hooks: [{ type: 'command', command: py(scripts('flow-card-hook.py')), timeout: 10 }] }];
+  return Object.keys(hooks).length ? { hooks } : undefined;
+}
+
+/** The file a combination is written to. */
+export function almaSettingsFile(harnessDir: string, h: AlmaHooks): string {
+  const parts = (['cap', 'agents', 'card'] as const).filter((k) => h[k]);
+  return path.join(harnessDir, `alma-hooks.${parts.join('+')}.json`);
+}
+
+/** The --settings arguments of a start: the one file (written when it differs), or none when no hook applies or the
+ *  harness folder cannot be written (then Alma starts without the hooks rather than not at all; one log line). */
+export function almaSettingsArgs(harnessDir: string, h: AlmaHooks): string[] {
+  const settings = almaSettings(h);
+  if (!settings) return [];
+  const file = almaSettingsFile(harnessDir, h);
+  const text = JSON.stringify(settings, null, 2) + '\n';
+  try {
+    let now: string | undefined;
+    try { now = readFileSync(file, 'utf8'); } catch { /* not there yet */ }
+    if (now !== text) {
+      mkdirSync(harnessDir, { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`; // whole or not at all: another Alma starting now may be reading it
+      writeFileSync(tmp, text);
+      renameSync(tmp, file);
+    }
+  } catch (e) {
+    console.log(`[harness] alma: could not write the hook settings (${String(e)}); Alma starts without her hooks`);
+    return [];
+  }
+  return ['--settings', file];
+}
+
+/** The standing line that goes with the sub-agents' hook. */
+export const AGENTS_LINE = 'Your sub-agents always run in the background (one you start without asking for the background is moved there), and you are told when each one finishes: after you dispatch, end your turn; never wait, sleep or poll for a sub-agent.';

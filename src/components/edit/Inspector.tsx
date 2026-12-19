@@ -21,6 +21,7 @@ import { retypeLine } from './subsEdit';
 import type { TakeShots } from './shots';
 import { MADE_FROM, madeWords } from './takeMade';
 import { newerTryTitle, newerWords, type NewerTake } from './newerTake';
+import { sceneLabel, sceneText } from '@/lib/scene-id';
 
 interface Props {
   tl: Timeline;
@@ -200,7 +201,7 @@ export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, f
       </div>
       <div className="flex flex-col gap-1.5 border-b border-line px-4 py-3.5">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className={cn('m-0 text-[16px] font-semibold tracking-[-0.01em]', sup && 'text-mute')}>{showName?.(clip) ?? name}</h2>
+          <h2 className={cn('m-0 text-[16px] font-semibold tracking-[-0.01em]', sup && 'text-mute')}>{showName?.(clip) ?? sceneText(state.sceneNames, name)}</h2>
           {toConfirm(clip) && <span className="inline-flex h-5 items-center rounded-[10px] border border-dashed border-warn px-[7px] text-[11px] font-medium text-warn">to confirm</span>}
           {speedOf(clip) !== 1 && <span title="TimelineClip.speed" className="inline-flex h-5 items-center rounded-[10px] border border-edge-strong px-[7px] font-mono text-[11px] text-ink-3">{Math.round(speedOf(clip) * 100)}%</span>}
         </div>
@@ -227,7 +228,7 @@ export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, f
       </div>
       ) : (
       <div className="flex flex-col border-b border-line px-4 py-2.5">
-        <Row k="Source" mono={false}><span className="font-mono text-[12px]" title={clip.src}>{clip.takeRef ? `${clip.takeRef.scene} · ${takeLabel(clip.takeRef.take)}` : (clip.src ?? '').split('/').pop()}</span></Row>
+        <Row k="Source" mono={false}><span className="font-mono text-[12px]" title={clip.src}>{clip.takeRef ? `${sceneLabel(state.sceneNames, clip.takeRef.scene)} · ${takeLabel(clip.takeRef.take)}` : (clip.src ?? '').split('/').pop()}</span></Row>
         {(() => {
           // what made the take: its record of what was sent, never its file's name
           const t = takeOf?.(clip);
@@ -244,8 +245,8 @@ export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, f
             <div data-newer-row="" className="grid grid-cols-[92px_minmax(0,1fr)] items-baseline gap-2 py-[5px] text-[12.5px] duration-200 animate-in fade-in-0">
               <span className="text-sub">Newer take</span>
               <span className="flex min-w-0 flex-col items-end gap-1.5 text-right">
-                <span data-newer-words="" className="text-[12px] leading-snug text-ink">{newerWords(x, name)}</span>
-                {onTryNewer && <Btn data-newer-try="" className="h-7 px-2.5 text-[12px]" title={newerTryTitle(x, name, shotWord)} onClick={() => onTryNewer(x)}>Try in place</Btn>}
+                <span data-newer-words="" className="text-[12px] leading-snug text-ink">{sceneText(state.sceneNames, newerWords(x, name))}</span>
+                {onTryNewer && <Btn data-newer-try="" className="h-7 px-2.5 text-[12px]" title={sceneText(state.sceneNames, newerTryTitle(x, name, shotWord))} onClick={() => onTryNewer(x)}>Try in place</Btn>}
               </span>
             </div>
           );
@@ -329,7 +330,7 @@ export function Inspector({ tl, sel, state, base, steps, readOnly, srcSeconds, f
           </label>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          {scene && <Link href={`${base}/scenes/${scene.id}`} className="inline-flex h-8 items-center rounded-lg border border-edge-strong px-3 text-[13px] font-medium text-ink no-underline hover:bg-raised">Open {scene.id}</Link>}
+          {scene && <Link href={`${base}/scenes/${scene.id}`} className="inline-flex h-8 items-center rounded-lg border border-edge-strong px-3 text-[13px] font-medium text-ink no-underline hover:bg-raised">Open {sceneLabel(state.sceneNames, scene.id)}</Link>}
           <Btn onClick={onAsk}>Ask Alma</Btn>
           <button type="button" onClick={onChip} className="cursor-pointer text-[13px] text-sub hover:text-ink">Add to Alma sees</button>
         </div>

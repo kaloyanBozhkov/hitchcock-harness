@@ -4,11 +4,11 @@ import { aspectStyle } from '@/lib/frame';
 // dimmed below); then the film and where it goes (board 15): the final playing with its companions on the left;
 // "Where it goes" with the Next bar, the platforms by wave with their state, and the facts to confirm. The page writes
 // only social/release.json, one operation at a time (ops.ts), and asks the render queue for the companions.
-// Now the closed page has a second way in, "Start the texts now", once the film has a cut: the
-// release file starts with no final and Alma is asked to draft the texts. The open page then has no final column: one
+// Now the closed page has a second way in, "Start the texts now", once the film has its first
+// take, cut or no cut (start.ts): the release file starts with no final and Alma is asked to draft the texts. The open page then has no final column: one
 // quiet line at the top says so, with the masters to name the final from; everything about the texts works, and what
 // needs the file (posting, the cover frames) waits for it.
-import { outFile, outWords } from './outfile';
+import { canChoosePost, outFile, outWords } from './outfile';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePage } from '@/components/data/ui';
@@ -27,11 +27,13 @@ import { MasterList } from './MasterList';
 import { PLATFORMS } from './platforms';
 import { useMinute } from './clock';
 import { Mono, NowText, Pill, StateWords, TagPill, useNameFinal, type useRelease } from './ui';
+import { useUIActions } from '@/components/data/ui';
 import { useIsPhone } from '@/components/shell/useIsPhone';
 import { PhoneReleaseList } from './PhoneRelease';
 import { useTellAlma } from './useAsk';
 import { NoTexts, useSendAsUser } from './AskAlma';
-import { earlyTextsChip } from './alma';
+import { earlyTextsChip, postsChip } from './alma';
+import { NO_TAKE_LINE, textsCanStart } from './start';
 import { NO_FINAL_LINE } from './derive';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { refData } from '@/components/lib/refPick';
@@ -82,7 +84,7 @@ export function ClosedRelease({ rel }: { rel: Rel }) {
           <p className="m-0 rounded-[10px] border border-dashed border-edge px-4 py-3 text-[13px] text-sub">No master yet. Render one on the Edit page (Render master), then name it here.</p>
         )}
         <p className="m-0 text-[12.5px] text-sub">Naming it also makes the copy without subtitles, the subtitle file and the smaller file for posting. Nothing is spent.</p>
-        {!rel.view.problems && <StartTexts rel={rel} cut={rel.view.cut?.version} />}
+        {!rel.view.problems && <StartTexts rel={rel} cut={rel.view.cut?.version} can={textsCanStart(state)} />}
         <div className="flex flex-col gap-2.5 pt-2 opacity-50" aria-label="Platforms, closed">
           <span className="text-[12px] text-sub">Opens when the final is named</span>
           <div className="flex flex-wrap gap-2">
@@ -98,8 +100,9 @@ export function ClosedRelease({ rel }: { rel: Rel }) {
 }
 
 /** The second way in: the release file started with no final, and Alma asked at once to draft the texts
- *  from the cut, the script and the story. Only once the film has a cut; before that, one line says why not yet. */
-function StartTexts({ rel, cut }: { rel: Rel; cut?: string }) {
+ *  from the cut (or, with none yet, the takes so far), the script and the story. Once the film has its first take
+ *  (`can`, start.ts); before that, one line says why not yet. */
+function StartTexts({ rel, cut, can }: { rel: Rel; cut?: string; can: boolean }) {
   const { film } = useFilmPage();
   const sendAs = useSendAsUser(film);
   const [busy, setBusy] = useState(false);
@@ -118,11 +121,11 @@ function StartTexts({ rel, cut }: { rel: Rel; cut?: string }) {
     <div data-start-texts className="flex flex-col items-start gap-2.5 border-t border-line pt-4">
       <div className="flex flex-col gap-1">
         <h2 className="m-0 text-[14px] font-medium">Or start the texts now</h2>
-        <p className="m-0 text-[12.5px] text-sub">Alma drafts every platform&apos;s texts from the cut, the script and the story. You can pick and edit them here before there is a final; posting waits for it.</p>
+        <p className="m-0 text-[12.5px] text-sub">Alma drafts every platform&apos;s texts from {cut ? 'the cut' : 'the takes so far'}, the script and the story. You can pick and edit them here before there is a final; posting waits for it.</p>
       </div>
-      {cut
+      {can
         ? <Btn data-start-texts-go disabled={busy} onClick={() => void start()}>Start the texts now</Btn>
-        : <p data-start-texts-wait className="m-0 text-[12.5px] text-sub">The texts can start once the film has a cut.</p>}
+        : <p data-start-texts-wait className="m-0 text-[12.5px] text-sub">{NO_TAKE_LINE}</p>}
       {err && <span role="alert" className="text-[12px] text-warn duration-200 animate-in fade-in-0">{err}</span>}
     </div>
   );
@@ -322,7 +325,9 @@ function FinalColumn({ rel, file }: { rel: Rel; file: ReleaseFile }) {
   const newer = cutNewerLine(final.version, rel.view?.cut);
   // the file that goes out (outfile.ts, ASKS 56): said only for a final with a smaller file asked for
   const goes = final.companions.post ? outFile(file, rel.view?.companions, ff?.bytes) : undefined;
-  const goesOut = !goes ? undefined : goes.making || goes.why ? (outWords(goes).note ?? '').replace(/^\w/, (c) => c.toUpperCase()) : goes.small && goes.path !== final.path ? `Goes out as the smaller file${goes.bytes !== undefined ? `, ${mb(goes.bytes)}` : ''}.` : goes.small ? 'Goes out as it is: it is a smaller file.' : undefined;
+  const goesOut = !goes ? undefined : goes.making || goes.why ? (outWords(goes).note ?? '').replace(/^\w/, (c) => c.toUpperCase()) : goes.small && goes.path !== final.path ? `Goes out as the smaller file${goes.bytes !== undefined ? `, ${mb(goes.bytes)}` : ''}.` : goes.small ? 'Goes out as it is: it is a smaller file.'
+    // the final itself, small enough on naming: said once, quietly; the user's own tap needs no words
+    : final.posts === 'final' && final.postsBy === 'size' ? `Goes out as it is: ${mb(ff?.bytes) || 'it'} is small enough.` : undefined;
   const abs = (r: string) => `${state.film.folder}/${r}`;
   return (
     <aside data-final-column className="flex w-[300px] flex-none flex-col gap-3 border-r border-line p-4 @max-[759px]/rel:order-2 @max-[759px]/rel:grid @max-[759px]/rel:w-full @max-[759px]/rel:grid-cols-[112px_minmax(0,1fr)] @max-[759px]/rel:content-start @max-[759px]/rel:gap-x-4 @max-[759px]/rel:border-t @max-[759px]/rel:border-r-0 @max-[759px]/rel:px-4 [&>*]:@max-[759px]/rel:col-start-2">
@@ -335,6 +340,7 @@ function FinalColumn({ rel, file }: { rel: Rel; file: ReleaseFile }) {
         </div>
         <Btn ghost onClick={() => setChange(!change)} aria-expanded={change} data-change-final className="h-7 px-1.5 text-[12px]">Change…</Btn>
       </div>
+      {canChoosePost(final) && <PostChoice rel={rel} file={file} />}
       {/* what changed since the final, in words, none when the content is the same; the two version names on hover (ASKS 49) */}
       {newer && <p data-cut-newer title={newer.title} className="m-0 text-[12.5px] leading-[1.45] text-warn">{newer.text}</p>}
       <div className="empty:hidden">
@@ -358,6 +364,41 @@ function FinalColumn({ rel, file }: { rel: Rel; file: ReleaseFile }) {
         </div>
       )}
     </aside>
+  );
+}
+
+/** "Post the final / Post the smaller file": which file goes out, one tap, no confirm, the two sizes on
+ *  the buttons; written to the release file (`final.posts`) and told to Alma as the route switch is. The smaller file
+ *  not made yet is made on the tap. */
+function PostChoice({ rel, file }: { rel: Rel; file: ReleaseFile }) {
+  const { addChip } = useUIActions();
+  const { film } = useFilmPage();
+  const [err, setErr] = useState<string>();
+  const final = file.final!;
+  const on: 'final' | 'smaller' = final.posts === 'final' ? 'final' : 'smaller';
+  const st = rel.view?.companions?.find((c) => c.key === 'post');
+  const small = !st ? '' : st.state === 'done' || st.state === 'same' ? mb(st.bytes) : st.state === 'running' ? `being made, ${Math.round(st.percent ?? 0)}%` : st.state === 'queued' ? 'waiting to be made' : 'made on the tap';
+  const sizes = { final: mb(rel.view?.finalFile?.bytes), smaller: small };
+  const set = async (posts: 'final' | 'smaller') => {
+    if (posts === on) return;
+    const r = await rel.run({ op: 'setPosts', posts });
+    setErr(r.ok ? undefined : r.error);
+    if (r.ok && r.file.final) addChip(postsChip(r.file.final, film));
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div role="radiogroup" aria-label="Which file goes out" data-post-choice={on} className="relative grid grid-cols-2 rounded-[9px] border border-edge-strong p-[3px] text-[12.5px]">
+        <span aria-hidden="true" className={cn('absolute inset-y-[3px] left-[3px] w-[calc(50%-3px)] rounded-[6px] bg-raised transition-transform duration-200 ease-out', on === 'smaller' && 'translate-x-full')} />
+        {(['final', 'smaller'] as const).map((k) => (
+          <button key={k} type="button" role="radio" aria-checked={on === k} onClick={() => void set(k)} data-posts={k}
+            className={cn('relative flex cursor-pointer flex-col items-center justify-center rounded-[6px] border-0 bg-transparent px-1 py-1 leading-[1.3] transition-colors duration-150', on === k ? 'text-ink' : 'text-sub hover:text-ink')}>
+            <span>{k === 'final' ? 'Post the final' : 'Post the smaller file'}</span>
+            <span key={sizes[k]} data-posts-size className="text-[11.5px] tabular-nums text-sub duration-200 animate-in fade-in-0">{sizes[k] || '\u00a0'}</span>
+          </button>
+        ))}
+      </div>
+      {err && <span role="alert" className="text-[12px] text-warn duration-200 animate-in fade-in-0">{err}</span>}
+    </div>
   );
 }
 

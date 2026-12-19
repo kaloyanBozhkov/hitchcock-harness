@@ -16,6 +16,28 @@ import { connection } from 'next/server';
 import { isMock } from '@/fixtures/mock';
 import { bell } from '@/server/bell';
 import { NO_STORE } from '@/server/edit/http';
+import { mockState } from '@/fixtures/mock';
+import { findFilm } from '@/server/films/registry';
+import { sceneNamesOfFilm } from '@/server/films/read/sceneNames';
+import { sceneLabel, sceneText, type SceneNames } from '@/lib/scene-id';
+import type { BellEvent } from '@/lib/bell';
+
+/** Each film's events with its scenes' shown names: the title, the scenes a burst names, a stop's subject. */
+async function withSceneNames<T extends { events: BellEvent[]; pinned?: BellEvent[] }>(list: T): Promise<T> {
+  const films = [...new Set([...list.events, ...(list.pinned ?? [])].map((e) => e.film).filter((f): f is string => !!f && f !== 'library' && f !== 'settings'))];
+  const by = new Map<string, SceneNames>();
+  for (const f of films) {
+    const names = isMock() ? mockState(f)?.sceneNames : await findFilm(f).then((r) => (r ? sceneNamesOfFilm(f, r.folder) : undefined)).catch(() => undefined);
+    if (names && Object.keys(names).length) by.set(f, names);
+  }
+  if (!by.size) return list;
+  const one = (e: BellEvent): BellEvent => {
+    const n = e.film ? by.get(e.film) : undefined;
+    if (!n) return e;
+    return { ...e, title: sceneText(n, e.title), ...(e.items ? { items: e.items.map((x) => sceneText(n, sceneLabel(n, x))) } : {}), ...(e.subject ? { subject: sceneText(n, e.subject) } : {}) };
+  };
+  return { ...list, events: list.events.map(one), ...(list.pinned ? { pinned: list.pinned.map(one) } : {}) };
+}
 
 export async function GET(req: Request): Promise<Response> {
   await connection();
@@ -28,7 +50,7 @@ export async function GET(req: Request): Promise<Response> {
     ...(before && before.length < 400 ? { before } : {}),
     ...(Number.isFinite(limit) && limit > 0 ? { limit } : {}),
   });
-  return Response.json(list, { headers: NO_STORE });
+  return Response.json(await withSceneNames(list), { headers: NO_STORE });
 }
 
 export async function POST(req: Request): Promise<Response> {
