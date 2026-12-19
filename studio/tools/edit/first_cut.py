@@ -31,6 +31,8 @@ Times: the timeline is in whole frames at its fps; the frame helpers match the h
 (src/components/edit/model.ts: startF, lenF, endF, speedOf, srcPlus), with JavaScript's Math.round.
 """
 import argparse, copy, datetime, difflib, gzip, json, math, os, re, statistics, subprocess, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib'))
+import scene_id   # S2 and S2.1 (a part) read whole; a lettered S2b is not read from a label, as before
 
 try:
     import numpy as np
@@ -231,7 +233,7 @@ def script_lines(film):
     sect = m.group(1) if m else text
     scene, out = None, []
     for raw in sect.splitlines():
-        h = re.match(r'^###\s+(S\d+)\b', raw)
+        h = re.match(r'^###\s+(' + scene_id.SCENE_WORD + ')', raw)
         if h:
             scene = h.group(1)
             continue
@@ -342,12 +344,12 @@ def scene_of(c):
     tr = c.get('takeRef') or {}
     if tr.get('scene'):
         return tr['scene']
-    m = re.match(r'\s*(S\d+)\b', c.get('label') or '')
+    m = re.match(r'\s*(' + scene_id.SCENE_WORD + ')', c.get('label') or '')
     return m.group(1) if m else None
 
 
 def shot_key(c):
-    m = re.match(r'\s*(S\d+)\b.*\bshot (\w+)\s*$', c.get('label') or '')
+    m = re.match(r'\s*(' + scene_id.SCENE_WORD + r').*\bshot (\w+)\s*$', c.get('label') or '')
     return (m.group(1), m.group(2)) if m else None
 
 
@@ -589,7 +591,7 @@ def history_fades(film):
         steps = json.load(f).get('steps', [])
     out = {}
     for i, s in enumerate(steps):
-        m = re.match(r'fade (in|out) on the sound of (S\d+) shot (\w+): (\d+) f', s.get('words', ''))
+        m = re.match(r'fade (in|out) on the sound of (' + scene_id.SCENE_WORD + r') shot (\w+): (\d+) f', s.get('words', ''))
         if m and s.get('by') == 'user' and i > 0:
             out[(m.group(1), m.group(2), m.group(3))] = {'frames': int(m.group(4)), 'before': steps[i - 1].get('state'), 'at': s.get('at')}
     return [dict(v, edge=k[0], key=(k[1], k[2])) for k, v in out.items()]

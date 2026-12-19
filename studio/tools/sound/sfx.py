@@ -1,6 +1,6 @@
 """The sound designer's variations: one sound effect in several tries, or every effect of the sound designer's plan, made
 on Higgsfield (generate_audio, model mirelo_text_to_audio) by Alma through the higgsfield MCP server, and the user's pick
-recorded (Flow v3.4 - 11 Sound and music, "The sound designer"; the designer's brief is SOUND_DESIGNER.md here).
+recorded (Flow v3.5 - 11 Sound and music, "The sound designer"; the designer's brief is SOUND_DESIGNER.md here).
 This script makes no call itself: it writes and prints the calls, takes in each downloaded result, and records the pick.
 
     .venv/bin/python tools/sound/sfx.py "$FILM" --plan audio/sfx/plan.json [--only ID …] [--again] [--tries N] [--refreeze] [--dry-run]

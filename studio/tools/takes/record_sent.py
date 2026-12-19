@@ -1,16 +1,24 @@
-"""The record of what was sent to the model for one take (Flow v3.4 - 7 Takes, step 8): run right after generate_video
+"""The record of what was sent to the model for one take (Flow v3.5 - 7 Takes, step 8): run right after generate_video
 returns its job id, with the same inputs the submit used. Takes are submitted through the higgsfield MCP server, not a
 script, so this records them from the files the submit was built from (and, best, from the arguments as sent).
 
     .venv/bin/python tools/takes/record_sent.py <film folder> --kind take|pickup|element --id <G | FIX-name | CID> --take N
         --version vN --job <job id> [--params <file>] [--seed N] [--prompt FILE] [--media-list FILE] [--take-medias FILE]
-        [--submitted <ISO time>] [--dry-run]
+        [--submitted <ISO time>] [--holds FILE] [--dry-run]
 
 --params  a file holding the generate_video arguments exactly as sent (model, mode, aspect_ratio, resolution, draft,
           duration, generate_audio, count, use_unlim, folder_id, seed, prompt, medias), saved with the file tool. With it
           the record holds what was really sent and says where it differs from the files. Without it the record is built
           from the prompt file, the media list's settings and the take-medias file, plus the fixed settings of step 7
           (count 1, use_unlim false, the folder of higgsfield.json).
+--holds   a JSON file with the list of what the take is meant to hold, for a take NOT made shot for shot from its scene's
+          plan (a loose long take, one continuous shot for several planned shots, a take or pick-up over two scenes; the
+          shape is the app's docs/take-holds.md). A list in the take's order, one entry per stretch:
+          {"scene": "S2", "shots": ["3", "4"], "lines": ["Maren: ...", "..."], "continuous": true}. scene: the scene id
+          (its folder's name: "S2", "S2b", "S2.1"); shots: that scene's planned shot ids as strings, as in its
+          <G>-shots.json; lines: the words meant to be spoken in the stretch, in order ("Name: " in front is allowed);
+          continuous: true when the listed shots are meant as one unbroken shot; a moment the plan does not have: "shots": [] with "new": "<what it is>".
+          Never given for a take made from its scene's plan: without it the app files the take as before.
 The files, by default (vN as given; "8" means "v8"):
   take     generations/<G>/prompt/<G>-prompt-vN.txt, <G>-media-vN.json, <G>-take-medias-vN.json
   pickup   the same under generations/FIX-<name>/prompt/ (--id FIX-door-S4 or door-S4)
@@ -46,6 +54,7 @@ The record (JSON; the app's view of it is built from this shape):
                                        media_id, file (film-relative: the file that media id was uploaded from, by the
                                        registry), listed_file (only when the media list names another file at that
                                        place), view / page when the media list has them, uploaded (the registry's date)
+  holds                                only with --holds: the list of what the take is meant to hold, as given
   layout                               previz_take (file and number) and storyboard (folder and version) the media list
                                        names: the layout the take was made from; null for an element
   lists                                the media list and take-medias files read
@@ -53,6 +62,8 @@ The record (JSON; the app's view of it is built from this shape):
   differences                          plain-words list: where the arguments as sent differ from the files, a reference
                                        whose media id is not the registry's for its file, a missing spend row"""
 import argparse, datetime, hashlib, json, os, re, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib'))
+import scene_id
 
 URL = re.compile(r'https?://\S+')
 ROLE_KIND = {'video_references': 'VIDEO', 'image_references': 'IMAGE', 'audio_references': 'AUDIO'}
@@ -148,6 +159,43 @@ def spend_row(film, job):
             cells = [c.strip() for c in line.strip().strip('|').split('|')]
             return {'row': True, **({'cost': cells[6]} if len(cells) > 6 else {})}
     return {'row': False}
+
+
+def read_holds(film, path, kind):
+    """The list of what a take holds, checked: its shape, and each shot id against the scene's shots file when there is one."""
+    if kind == 'element': sys.exit('--holds is for a take or a pick-up, not an element')
+    try: h = json.load(open(path, encoding='utf-8'))
+    except (OSError, ValueError) as e: sys.exit(f'--holds {path}: {e}')
+    if isinstance(h, dict) and 'holds' in h: h = h['holds']
+    if not isinstance(h, list) or not h: sys.exit('--holds: a list with one entry per stretch of the take, in its order')
+    out = []
+    for i, e in enumerate(h, 1):
+        w = f'--holds entry {i}'
+        if not isinstance(e, dict): sys.exit(f'{w}: not an object')
+        extra = set(e) - {'scene', 'shots', 'lines', 'continuous', 'new'}
+        if extra: sys.exit(f'{w}: unknown field(s) {sorted(extra)}')
+        sc, shots, lines = e.get('scene'), e.get('shots', []), e.get('lines', [])
+        if not scene_id.is_scene_id(sc): sys.exit(f'{w}: "scene" must be a scene id like "S2", "S2b" or "S2.1"')
+        if not isinstance(shots, list) or not all(isinstance(x, str) and x for x in shots):
+            sys.exit(f'{w}: "shots" must be a list of shot ids as strings ("3", "4a")')
+        if not isinstance(lines, list) or not all(isinstance(x, str) and x.strip() for x in lines):
+            sys.exit(f'{w}: "lines" must be a list of the words spoken, each a string')
+        if not shots and not (isinstance(e.get('new'), str) and e['new'].strip()):
+            sys.exit(f'{w}: no shots: say what the moment is in "new"')
+        if shots and 'new' in e: sys.exit(f'{w}: "new" goes only with an empty "shots"')
+        if 'continuous' in e and not isinstance(e['continuous'], bool): sys.exit(f'{w}: "continuous" must be true or false')
+        if e.get('continuous') and len(shots) < 2: sys.exit(f'{w}: "continuous" is for two or more planned shots played as one')
+        sf = os.path.join(film, 'generations', sc, f'{sc}-shots.json')
+        if shots and os.path.exists(sf):
+            d = load(sf); rows = d.get('shots', d) if isinstance(d, dict) else d
+            ids = {str(r.get('id', r.get('n'))) for r in rows if isinstance(r, dict)}
+            bad = [x for x in shots if x not in ids]
+            if ids and bad: sys.exit(f'{w}: {sc} has no planned shot {", ".join(bad)} (its shots file has {", ".join(sorted(ids))})')
+        o = {'scene': sc, 'shots': shots, 'lines': [x.strip() for x in lines]}
+        if e.get('continuous'): o['continuous'] = True
+        if not shots: o['new'] = e['new'].strip()
+        out.append(o)
+    return out
 
 
 def build(A):
@@ -249,14 +297,14 @@ def build(A):
     if not sp['row']: diffs.append('no spend.md row with this job id yet (step 8 writes it at submission)')
     now = datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z'
     rec = {
-        'about': 'What was sent to the model for this take, written at submission (Flow v3.4 - 7 Takes, step 8).',
+        'about': 'What was sent to the model for this take, written at submission (Flow v3.5 - 7 Takes, step 8).',
         'written_by': 'tools/takes/record_sent.py', 'written': now,
         'take': stem, 'kind': A.kind, 'id': gid, 'take_number': A.take,
         'job_id': A.job, 'submitted': A.submitted or now,
         'model': model, 'settings': settings, 'settings_from': settings_from,
         'prompt': {'file': rel(prompt_p), 'version': v, 'text': text, 'sha1': hashlib.sha1(text.encode('utf-8')).hexdigest(),
                    'chars': len(text), 'same_as_file': same},
-        'references': refs, 'layout': layout,
+        'references': refs, **({'holds': read_holds(film, A.holds, A.kind)} if A.holds else {}), 'layout': layout,
         'lists': {'media_list': rel(media_p) if ml is not None else None, 'take_medias': rel(tm_p) if tm is not None else None},
         'spend': sp, 'differences': diffs,
     }
@@ -271,7 +319,7 @@ def main():
                                  epilog=__doc__.split('\n\n', 1)[1])
     ap.add_argument('film')
     ap.add_argument('--kind', default='take', choices=['take', 'pickup', 'element'])
-    ap.add_argument('--id', required=True, help='S3, FIX-door-S4 (or door-S4) or C01')
+    ap.add_argument('--id', required=True, help='S3, S2.1, FIX-door-S4 (or door-S4) or C01')
     ap.add_argument('--take', required=True, type=int)
     ap.add_argument('--version', required=True, help='the prompt version sent: v8 (or 8)')
     ap.add_argument('--job', required=True, help='the job id generate_video returned')
@@ -279,6 +327,7 @@ def main():
     ap.add_argument('--seed', type=int)
     ap.add_argument('--prompt'); ap.add_argument('--media-list'); ap.add_argument('--take-medias')
     ap.add_argument('--submitted', help='when it was submitted, ISO time (default: now)')
+    ap.add_argument('--holds', help='a JSON file: what the take is meant to hold, for a take not made from its scene\'s plan')
     ap.add_argument('--dry-run', action='store_true', help='print the record; write nothing')
     A = ap.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9-]{6,}', A.job.strip()): sys.exit(f'--job does not look like a job id: {A.job!r}')

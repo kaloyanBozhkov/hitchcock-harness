@@ -1,6 +1,6 @@
 # The AI editor: a first cut made by looking
 
-What it is: an AI editor (an Opus agent) tightens a film's assembled cut shot by shot, by looking at frames and reading the lines, with the user's own editing rules, and writes one line of reason for every decision. The rule tool (`first_cut.py`) only measures; the editor decides. The step and its rules are in `flow/Flow v3.4 - 9 Edit.md`, step 4. Each run's work is kept in the film, in `$FILM/ai-editor/<YYYY-MM-DD>/`.
+What it is: an AI editor (an Opus agent) tightens a film's assembled cut shot by shot, by looking at frames and reading the lines, with the user's own editing rules, and writes one line of reason for every decision. The rule tool (`first_cut.py`) only measures; the editor decides. The step and its rules are in `flow/Flow v3.5 - 9 Edit.md`, step 4. Each run's work is kept in the film, in `$FILM/ai-editor/<YYYY-MM-DD>/`.
 
 ## What the editor is given
 - The assembled cut before the user edits it (`cut/v<n>.json`), the film's `script.md` and `brief.md`.
@@ -11,7 +11,7 @@ What it is: an AI editor (an Opus agent) tightens a film's assembled cut shot by
   - the sound level at the cut.
 
   Each strip shows the outgoing shot's last frames, the incoming shot's first frames, and the incoming shot further in, where slow starts hide.
-- The user's rules (`flow/Flow v3.4 - 9 Edit.md`, step 4) and their measured habits. Until the user's own finished cuts have been measured (`first_cut.py --learn <finished version>`), these starting numbers, from the film this tool was first made on:
+- The user's rules (`flow/Flow v3.5 - 9 Edit.md`, step 4) and their measured habits. Until the user's own finished cuts have been measured (`first_cut.py --learn <finished version>`), these starting numbers, from the film this tool was first made on:
   - about 19 frames between lines when the speaker changes;
   - pauses within one speaker up to about 52 frames;
   - at least 3 frames before a first word and 4 after a last;
@@ -33,7 +33,7 @@ The editor only moves clips' in and out points on the original take files, sets 
 Music (the user chooses it), added sound effects (the sound designer's, `tools/sound/SOUND_DESIGNER.md`), levels and the title card. Take swaps and dropping scenes are proposals to the user, never made by the editor.
 
 ## The lessons
-Taste, not flow rules: each one comes from the user's corrections of a first cut, the reasons they gave for their own changes while editing, or the debrief after a release (`flow/Flow v3.4 - 12 Release.md`). Add each new one here at once, numbered, in plain words, with the film it came from. A lesson that a later correction contradicts is changed, not kept beside it.
+Taste, not flow rules: each one comes from the user's corrections of a first cut, the reasons they gave for their own changes while editing, or the debrief after a release (`flow/Flow v3.5 - 12 Release.md`). Add each new one here at once, numbered, in plain words, with the film it came from. A lesson that a later correction contradicts is changed, not kept beside it.
 
 <!-- One entry per lesson, in this shape:
 1. <The lesson, as a rule the editor can follow.> (From <film>, <what the user changed or said>.)

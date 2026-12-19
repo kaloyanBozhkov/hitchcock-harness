@@ -1,4 +1,4 @@
-"""Land a generated clip (Flow v3.4 - 7 Takes, steps 10 and 19): put it in its place, write its job id, put its card at the
+"""Land a generated clip (Flow v3.5 - 7 Takes, steps 10 and 19): put it in its place, write its job id, put its card at the
 very top of review/cards.json, the cards file the Hitchcock Harness reads, and, for a scene's take, put it in its boards'
 place on the film's timeline in the same step. Nothing else comes before this; the checks come after.
 
@@ -35,7 +35,7 @@ scene has its take in the film already (a later take waits on the Takes view for
 the scene has no boards or planned shots on the cut, or when the film has no cut yet. --no-timeline skips it (a test take).
 Exit 2: the take landed but the harness refused the drop (its reason is printed); run the app's call instead or ask.
 
-The stands record (--kind pickup; Flow v3.4 - 8 Redos, step 14): one --stands-for per shot the pick-up was asked for, in
+The stands record (--kind pickup; Flow v3.5 - 8 Redos, step 14): one --stands-for per shot the pick-up was asked for, in
 order, each the place ids of its scene that shot replaces ("4", or "5,6" for one shot that replaces two). It writes
 generations/FIX-<name>/FIX-<name>-stands.json once, {"schema": 1, "scene", "by": "land.py", "at", "shots":
 [{"stands_for": [...]}]}, which the app reads to show each shot of the pick-up under the place it stands for. The scene
@@ -43,6 +43,8 @@ comes from the scene number in the pick-up's name (FIX-door-S4, FIX-S6b: S4, S6)
 kept as it is (a later take lands with it); one that differs is named, never written over. Anything --stands-for cannot
 say (an insert, a take cut differently) goes into the record by hand (templates/generation/stands.json)."""
 import argparse, copy, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib'))
+import scene_id
 
 CHECKING = 'Checks running; this text gets the findings.'
 
@@ -108,9 +110,10 @@ def place(film, kind, gid, take, of):
 
 # ---- the timeline: the take in its boards' place (a port of the app's takeForBoards, components/edit/planned.ts)
 
-# the app's scene of a take folder (server/edit/shots.ts): a pick-up's own lowercase letter after the scene number
-# ("FIX-S6b", a pick-up of S6) is not part of the scene
-SCENE = re.compile(r'(?:^|[^A-Za-z0-9])(S\d+[A-Z]?)[a-z]?(?![A-Za-z0-9])')
+# the app's scene of a take folder (server/edit/shots.ts): a part kept whole ("S2.1", never S2's place), an upper-case
+# letter kept (S4B); a pick-up's own lowercase letter after the scene number ("FIX-S6b", a pick-up of S6) is not part of
+# the scene
+SCENE = re.compile(r'(?:^|[^A-Za-z0-9])(' + scene_id.SCENE_NUM + r'[A-Z]?)[a-z]?(?![A-Za-z0-9]|\.\d)')
 PLACE = re.compile(r'[0-9]+[A-Za-z]?')
 
 
@@ -297,7 +300,7 @@ def main():
                                  epilog=__doc__.split('\n\n', 1)[1])
     ap.add_argument('film')
     ap.add_argument('--kind', required=True, choices=['take', 'element', 'pickup', 'pass'])
-    ap.add_argument('--id', required=True, help='the generation (S1, S2), the element (C01) or the pick-up (FIX-door-S4)')
+    ap.add_argument('--id', required=True, help='the generation (S1, S2, S2.1), the element (C01) or the pick-up (FIX-door-S4)')
     ap.add_argument('--take', required=True, type=int)
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument('--file', help='the downloaded mp4 (moved into place)')
@@ -324,7 +327,7 @@ def main():
     if not os.path.exists(cards_p):
         sys.exit(f'no review manifest at {cards_p} (start the film with tools/film/new_film.py)')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', A.id):
-        sys.exit(f'--id must be a plain ID like S3, C01 or FIX-door-S4 (got {A.id!r})')
+        sys.exit(f'--id must be a plain ID like S3, S2.1, C01 or FIX-door-S4 (got {A.id!r})')
     if A.take < 1:
         sys.exit('--take starts at 1')
     job = A.job.strip()
@@ -430,11 +433,11 @@ def main():
     print(f'landed {rel} ({secs:.2f} s, {size}); job {job} in {os.path.relpath(jobid_p, film)}')
     print(f'card first in "{A.section}"' + (' (new section)' if made_section else '') + ', section first in review/cards.json')
 
-    # where a pick-up stands (Flow v3.4 - 8 Redos, step 14)
+    # where a pick-up stands (Flow v3.5 - 8 Redos, step 14)
     if A.kind == 'pickup':
         write_stands(film, gid, stands, A.scene)
 
-    # the take in its boards' place on the timeline, in the same step, before any check (Flow v3.4 - 7 Takes, step 19)
+    # the take in its boards' place on the timeline, in the same step, before any check (Flow v3.5 - 7 Takes, step 19)
     if A.kind == 'take' and not A.no_timeline:
         code, msg = to_timeline(film, gid, A.take, dest, A.drop_wait)
         print(msg)
