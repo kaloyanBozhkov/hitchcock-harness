@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { ffmpegBin, ffprobeBin, harnessConfig } from './config';
+import { placeDown, reportNoAnswer } from './films/optional';
 
 /** HARNESS_FFMPEG / HARNESS_FFPROBE, else the ones on the PATH. */
 export const FFMPEG = ffmpegBin();
@@ -71,6 +72,7 @@ async function roots(): Promise<Roots> {
   const allowed = new Set<string>();
   for (const r of raw) {
     allowed.add(path.resolve(r));
+    if (placeDown(r)) continue; // a final-cuts folder not answering: not even a realpath (an fs call that hangs holds a thread)
     try {
       allowed.add(await limited(fs.realpath(r), 3000));
     } catch {
@@ -102,19 +104,25 @@ export async function resolveMedia(p: string | null): Promise<Resolved> {
     const okWritten = allowed.some((root) => inside(abs, root) && abs !== root);
     if (!okWritten) continue;
     underRoot = true;
+    // a file in an optional place that is not answering (a final-cuts folder): 503 at once, no fs call left hanging
+    if (placeDown(abs)) throw new MediaError(503, 'the folder is not answering (it may be waiting on a macOS permission prompt)');
     let real: string;
     try {
       real = await limited(fs.realpath(abs));
     } catch (e) {
       const err = asMediaError(e);
       if (err.status === 404) continue;
+      if (err.status === 503 && /did not answer in time/.test(err.message)) reportNoAnswer(abs, 5000);
       throw err;
     }
     const okReal = allowed.some((root) => inside(real, root));
     if (!okReal) throw new MediaError(403, 'outside the film folders');
     const filmsRoot = allowed.find((root) => inside(real, root) && /assets\/films$|\/films$/.test(root));
     if (filmsRoot && path.relative(filmsRoot, real).split(path.sep).length < 2) throw new MediaError(403, 'not inside a film folder');
-    const stat = await limited(fs.stat(real));
+    const stat = await limited(fs.stat(/*turbopackIgnore: true*/ real)).catch((e: MediaError) => {
+      if (e.status === 503 && /did not answer in time/.test(e.message)) reportNoAnswer(abs, 5000);
+      throw e;
+    });
     if (!stat.isFile()) throw new MediaError(404, 'not a file');
     return { abs, real, stat, type };
   }

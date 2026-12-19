@@ -2,17 +2,20 @@ import { connection } from 'next/server';
 import { isMock, mockFilms } from '@/fixtures/mock';
 import { getRegistry } from '@/server/films/registry';
 import { noteFilmGroups } from '@/server/films/groups';
+import { notAnswering } from '@/server/films/optional';
 import { NewFilmError, parseNewFilm, startFilm } from '@/server/actions/newFilm';
 
 // GET the films registry: FilmRef[] (each with a `more` side channel). When the studio folder is missing the
-// list is empty and the header x-harness-drive says "not connected", so the UI can say so.
+// list is empty and the header x-harness-drive says "not connected", so the UI can say so. x-harness-not-answering
+// names the optional places (the final-cuts folders, the library) that are not answering: their last reading is shown.
 export async function GET(req: Request) {
   await connection();
   // the groups the page now shows are the baseline the notices' stream tells changes against (groups.ts)
   if (isMock()) { const films = mockFilms(); noteFilmGroups(films); return Response.json(films); }
   const fresh = new URL(req.url).searchParams.get('fresh') === '1';
   const reg = await getRegistry(fresh ? 0 : undefined);
-  return Response.json(reg.films, { headers: { 'x-harness-drive': reg.drive, 'cache-control': 'no-store' } });
+  const quiet = notAnswering();
+  return Response.json(reg.films, { headers: { 'x-harness-drive': reg.drive, ...(quiet.length ? { 'x-harness-not-answering': quiet.join(', ') } : {}), 'cache-control': 'no-store' } });
 }
 
 // POST {title, idea, ratio, code, budgetCredits, voices?, elements?, upscale?} → 201 {slug, film, cmd, output}:

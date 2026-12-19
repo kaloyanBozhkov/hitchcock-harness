@@ -87,6 +87,15 @@ export function landedWords(ms: number | undefined, now = Date.now()): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${hm(d)}`;
 }
 
+/** The touch screen's "Ask Alma to use it", sent to her at the tap as the user's whole message (nothing
+ *  for the user to write): the take, its file, what it goes in
+ *  place of when the cut says so, and its scene and places. "Put FIX-call-S5 · take 3 (…/take3/a.mp4) in the film in
+ *  place of S5 shot 3 and S5 shot 4, as one step of the cut (S5 · places 3, 4)." */
+export function askUseText(title: string, src: string, line: string, out: { label: string }[] = []): string {
+  const where = out.length ? ` in place of ${out.map((p) => p.label).join(' and ')}` : '';
+  return `Put ${title} (${src}) in the film${where}, as one step of the cut (${line}).`;
+}
+
 /** Where each of a take's shots stands, by its place in the take (1, 2, 3 …), as places.ts says it. */
 export interface ShotStand { place?: string; label?: string; note?: string; conflict?: string }
 

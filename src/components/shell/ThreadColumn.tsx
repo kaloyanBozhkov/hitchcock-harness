@@ -30,6 +30,8 @@ import { hasRefTags, splitRefTags, type InlineRef } from '@/lib/refs';
 import type { Chip } from '@/server/types';
 import type { PendingSend } from '@/components/data/pendingSends';
 import { Reveal } from './Reveal';
+import { FlightRows, useMinuteClock } from './FlightRows';
+import { flightRows, trayWords } from './inFlight';
 
 /** A selected chip ("Alma saw") that names the same thing as a chip in the words is shown once, in the words. */
 function sameThing(c: Chip, refs: InlineRef[]): boolean {
@@ -173,6 +175,7 @@ function BarStatus({ state, count, onRetry }: { state: BarState; count: string; 
       );
     }
     if (s.kind === 'failed') return <><Dot state="failed" /><span className="truncate">Her turn failed · {clockWords(s.at)}</span></>;
+    if (s.kind === 'rendering') return <><Dot state="running" /><span className="truncate">{s.what}</span></>;
     if (s.kind === 'done') return <span className="truncate">{count ? `${count} · ` : ''}done {clockWords(s.at)}</span>;
     return <span className="truncate">{count}</span>;
   };
@@ -249,7 +252,12 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
   const running = tasks.filter((t) => t.state === 'running');
   const queued = tasks.filter((t) => t.state === 'queued');
   const tray = [...running, ...queued];
-  const trayLabel = tray.length ? `${running.length} running${queued.length ? ` · ${queued.length} queued` : ''}` : 'Nothing running';
+  // the takes sent and not back yet, from the film state; the minutes since tick on a local clock
+  const hasFlight = (state?.scenes ?? []).some((sc) => sc.takes.some((t) => t.flight));
+  const now = useMinuteClock(hasFlight);
+  const flights = useMemo(() => flightRows(state ?? undefined, now), [state, now]);
+  const rendering = flights.filter((f) => !f.stale).length;
+  const trayLabel = trayWords(running.length, queued.length, rendering, flights.length - rendering);
   // the whole thread's count: the messages before the turns held (the server's count) and the ones held
   const messages = olderMessages + events.filter((e) => e.kind === 'user' || e.kind === 'assistant_text').length;
   const stage = state?.film.stage;
@@ -340,7 +348,8 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
   const unsent = pending.filter((p) => p.state === 'failed');
   // a message from the box reads as on its way from the tap, before its POST is even out
   const outNow = toAlma || pending.some((p) => p.state === 'sending');
-  const bar = useMemo(() => barState(events, tasks, { sending: outNow, workingSince, unsent: unsent.length > 0 }), [events, tasks, outNow, workingSince, unsent.length]);
+  const renderingWords = rendering === 1 ? `${flights.find((f) => !f.stale)!.label} rendering` : rendering ? `${rendering} takes rendering` : undefined;
+  const bar = useMemo(() => barState(events, tasks, { sending: outNow, workingSince, unsent: unsent.length > 0, rendering: renderingWords }), [events, tasks, outNow, workingSince, unsent.length, renderingWords]);
   const hitLimit = useMemo(() => lastTurnHitLimit(events), [events]);
   const offerReserve = hitLimit && !working && !!reserve?.hasKey && !reserve.on;
   // a message the user just sent is always brought into view
@@ -494,10 +503,10 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
       </div>
 
       {/* Running tray */}
-      <div className={cn('flex flex-none flex-col gap-2 border-b border-edge px-4 pb-3 pt-2.5', !ui.threadOpen && 'max-[760px]:hidden')}>
+      <div className={cn('flex flex-none flex-col border-b border-edge px-4 pb-3 pt-2.5', !ui.threadOpen && 'max-[760px]:hidden')}>
         <span className="lbl">{trayLabel}</span>
-        {tray.length > 0 && (
-          <div className="flex flex-wrap gap-1">
+        <Reveal open={tray.length > 0 || flights.length > 0} className="min-w-0">
+          <div className="flex min-w-0 flex-wrap gap-1 pt-2">
             {tray.map((t) => {
               const on = ui.openTask === t.id;
               return (
@@ -508,8 +517,9 @@ export function ThreadColumn({ film, onCollapse }: { film: string; onCollapse?: 
                 </button>
               );
             })}
+            <FlightRows rows={flights} now={now} />
           </div>
-        )}
+        </Reveal>
       </div>
 
       {/* Messages */}

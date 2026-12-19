@@ -5,7 +5,8 @@
 import type { CutSource, SceneRef, ShotView, TakeRef } from '../../types';
 import { shotViewsOf } from './shotViews';
 import type { ReviewMiss } from './review';
-import type { SpendLineX } from './spend';
+import { serviceOf, type SpendLineX } from './spend';
+import { modelOf } from '@/components/takes/landed';
 import { abs, exists, isoDay, list, natCmp, readJson, readText, statOf, tables, VIDEO_RE, asRecord, asNumber, type FilmCtx } from '../util';
 
 export interface TakeExtra {
@@ -140,6 +141,22 @@ export function readFinding(md: string): { verdict?: 'redo' | 'usable' | 'good';
   return { verdict, finding: finding || undefined };
 }
 
+/** When a take in flight went out and on what: the sent record's `submitted` and model (read only for a take in
+ *  flight, a few at most), else the job id file's time; the model and service from its spend row first. */
+async function flightOf(ctx: FilmCtx, sent: string | undefined, paid: SpendLineX[], mtime: Date | undefined): Promise<TakeRef['flight']> {
+  const rec = sent ? asRecord(await readJson(ctx, sent)) : undefined;
+  const submitted = typeof rec?.submitted === 'string' && !Number.isNaN(Date.parse(rec.submitted)) ? new Date(rec.submitted).toISOString() : undefined;
+  const at = submitted ?? mtime?.toISOString();
+  if (!at) return undefined;
+  const row = paid.find((l) => !l.more.refund);
+  const settings = asRecord(rec?.settings);
+  const words = row?.service ?? [rec?.model, settings?.resolution].filter((x) => typeof x === 'string').join(' ');
+  const m = modelOf(words);
+  const model = m.model ? (m.draft && /^Seedance/.test(m.model) ? 'Seedance draft' : m.model) : undefined;
+  const on = row ? serviceOf(row.service) : rec ? 'Higgsfield' : undefined;
+  return { at, ...(model ? { model } : {}), ...(on ? { on } : {}) };
+}
+
 /** Takes in a scene or pick-up folder: *.jobid (root and takes/) plus take videos in takes/. */
 async function readTakes(
   ctx: FilmCtx,
@@ -209,7 +226,11 @@ async function readTakes(
     // the record of what was sent, written at submission (so a take being made has one too)
     const sentName = `${prefix}-${id}-sent.json`;
     const sent = under.has(sentName) ? `${rel}/takes/${under.get(sentName)}` : undefined;
+    // sent and not back: a job id, no video, no blocked/failed file, no refund row for its job
+    const flight = !main && !stop && jf && jobId && !paid.some((l) => l.more.refund || /\bfail/i.test(l.more.costText))
+      ? await flightOf(ctx, sent, paid, st?.mtime) : undefined;
     out.push({
+      ...(flight ? { flight } : {}),
       sent,
       verdict: found.verdict,
       finding: found.finding,

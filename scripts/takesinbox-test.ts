@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import type { Looked } from '../src/components/edit/seenTakes';
 import { shotTimeline, takeNames, type TakeShots } from '../src/components/edit/shots';
 import { pickupView } from '../src/components/edit/pickupRows';
-import { cameBack, countWords, cutSrcs, deltaWords, inboxCount, inboxRows, inFilmOf, landedWords, placesLine, replaceOf, takeTitle } from '../src/components/takes/inbox';
+import { cameBack, countWords, cutSrcs, deltaWords, inboxCount, inboxRows, inFilmOf, landedWords, placesLine, replaceOf, takeTitle, askUseText } from '../src/components/takes/inbox';
 import { creditsOf, modelChip, modelOf, readCheck, readFindings, readFindingsNote, readReadme, readVerdict, verdictOf } from '../src/components/takes/landed';
 import { cleanDecision, readDecidedMap, type DecidedMap } from '../src/components/takes/decisions';
 import { applyDecision } from '../src/server/edit/takeDecisions';
@@ -185,6 +185,27 @@ check('the sample: five takes came back, the pick-up newest; Use puts FIX-cork-S
   assert.equal(inFilmOf(r.after, pick), 'in', 'after: in the film');
   // the same Use on the cut after it changes nothing
   assert.equal(replaceOf(shotTimeline(r.after!, pv.by), pick, pv.by, takeNames(pv.takes, r.after), undefined, new Set()).after, undefined);
+});
+
+// ---- the touch screen's "Ask Alma to use it": the whole ask, sent at the tap, nothing for the user to add
+check('"Ask Alma to use it" names the take, its file, what it replaces and its scene and places', () => {
+  const src = 'assets/films/f/generations/FIX-call-S5/takes/take3/a.mp4';
+  const title = takeTitle(tk(src, 1, { scene: 'S5', name: 'FIX call S5 · take 3' }));
+  const line = placesLine('S5', [{ place: '3' }, { place: '4' }]);
+  assert.equal(askUseText(title, src, line, [{ label: 'S5 shot 3' }, { label: 'S5 shot 4' }]),
+    `Put FIX-call-S5 · take 3 (${src}) in the film in place of S5 shot 3 and S5 shot 4, as one step of the cut (S5 · places 3–4).`);
+  assert.equal(askUseText(title, src, line), `Put FIX-call-S5 · take 3 (${src}) in the film, as one step of the cut (S5 · places 3–4).`, 'nothing known to replace: no "in place of"');
+  // the sample's pick-up, as the page reads it
+  const { takes } = mockShots(INBOX_SAMPLE);
+  const state = leftSampleState(INBOX_SAMPLE)!;
+  const cut = leftSampleCut(INBOX_SAMPLE)!.current;
+  const sl = mockShotList(INBOX_SAMPLE);
+  const pv = pickupView({ takes, scenes: state.scenes, gens: sl.gens, checks: sl.checks, cut });
+  const pick = inboxRows(pv.takes, { ready: true, since: Date.UTC(2026, 10, 10, 12), seen: new Set(), keep: new Set(), old: new Set() }, {})[0].take;
+  const r = replaceOf(shotTimeline(cut, pv.by), pick, pv.by, takeNames(pv.takes, cut), state.scenes.map((s) => s.id), new Set());
+  const text = askUseText(takeTitle(pick), pick.src, placesLine(pick.scene, [{ place: '2' }]), r.out);
+  assert.match(text, /^Put FIX-cork-S2 · take 1 \(.+\) in the film in place of .+, as one step of the cut \(S2 · place 2\)\.$/, text);
+  assert.ok(text.includes(pick.src) && text.includes(r.out[0].label), text);
 });
 
 // ---- played in the cut: the cut as the Use would leave it, from the shot before on

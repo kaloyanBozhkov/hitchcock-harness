@@ -11,7 +11,8 @@
 // first field holds it all, the others are emptied; Command-Z back to the text it started from puts the fields back
 // as they were, `back`). A refusal slides the text back and says why on the box's own line. An edit that would be this
 // platform's only (a partner locked, or a box shared only in part) asks first, before anything is kept. Facts show as
-// tokens; an unconfirmed one opens its own small field (`confirm`). A locked platform's box is read-only.
+// tokens; an unconfirmed one opens its own small field (`confirm`). A locked platform's box is read-only. A box of one
+// field whose words are none of its options' offers "Add to list" under it: they become its first option, selected.
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Btn } from '@/components/shell/atoms';
@@ -158,6 +159,18 @@ export function TextBox({ ctx: outer, b }: { ctx: BoxCtx; b: Box }) {
     setBusy(false);
     setSaid(r.ok ? undefined : r.error);
   };
+  // "Add to list" (the user): a box of one field whose words are none of its options' adds them as its
+  // first option, selected (`addOption`, ops.ts); the typing not yet saved goes with it, nothing else to confirm
+  const f0 = b.fields[0];
+  const addable = !many && b.kind === 'text' && f0.candidates.length > 0 && !!local.trim() && !f0.candidates.some((c) => c.text === local);
+  const addToList = async () => {
+    clearTimeout(timer.current);
+    setBusy(true);
+    const r = await run({ op: 'addOption', platform: p.id, field: f0.id, text: local });
+    setBusy(false);
+    clearDraft(local);
+    setSaid(r.ok ? undefined : r.error);
+  };
   const onBlur = () => {
     setEditing(false);
     if (!asking && local !== latest.current) void save(local);
@@ -290,6 +303,13 @@ export function TextBox({ ctx: outer, b }: { ctx: BoxCtx; b: Box }) {
         {editor}
         {ownTag}
       </div>
+      <Reveal open={addable && !asking}>
+        <div data-add-line className="flex min-h-7 items-center gap-2 text-[11.5px] leading-[1.4] text-sub">
+          <span className="min-w-0">Not in the list</span>
+          {/* the press keeps the typing in the box (no blur, no second save): the words go with the operation */}
+          <button type="button" data-add-to-list disabled={busy} onMouseDown={(e) => e.preventDefault()} onClick={() => void addToList()} className={quietBtn}>Add to list</button>
+        </div>
+      </Reveal>
       {factBox}
       {question}
       {countLine}

@@ -9,8 +9,9 @@
 // box differs from the option, the option says so and offers "Save to this option" (`saveOption`), and a tap on another
 // option asks first, here at the options: Save (the edit becomes the old option, then the switch), Discard (the switch
 // only) or Cancel. Without changes a tap switches at once. The user's own words that are no option's are one more
-// option, "Your text" (`setText` with `mine` brings them back). A refusal puts the selection back and says why.
-import { Fragment, useState } from 'react';
+// option, "Your text" (`setText` with `mine` brings them back). A refusal puts the selection back and says why. An option
+// that arrives while the list is drawn ("Add to list" puts the user's words first) slides in; "Your text" slides out.
+import { Fragment, useEffect, useState } from 'react';
 import { Btn } from '@/components/shell/atoms';
 import { Reveal } from '@/components/shell/Reveal';
 import { cn } from '@/lib/utils';
@@ -22,6 +23,17 @@ import { Pieces, type BoxCtx } from './TextBox';
 import { refData } from '@/components/lib/refPick';
 import { optionRef } from './refs';
 
+/** A row of the list that opens and closes by sliding (the list's 12 px gap travels with it, so nothing jumps). */
+function Slot({ open, children }: { open: boolean; children: React.ReactNode }) {
+  return <div className="-mb-3"><Reveal open={open}><div className="pb-3">{children}</div></Reveal></div>;
+}
+/** A row that was not in the list when it was first drawn: it slides in. */
+function Arrive({ children }: { children: React.ReactNode }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => { const id = requestAnimationFrame(() => setOn(true)); return () => cancelAnimationFrame(id); }, []);
+  return <Slot open={on}>{children}</Slot>;
+}
+
 /** `text`: the words in the box now, when the box is this one field (typing counts before it is saved). `label`: the
  *  field's name, for a box of several fields. */
 export function Candidates({ ctx, f, text, label }: { ctx: BoxCtx; f: Field; text?: string; label?: boolean }) {
@@ -31,6 +43,10 @@ export function Candidates({ ctx, f, text, label }: { ctx: BoxCtx; f: Field; tex
   const [said, setSaid] = useState<string>();
   const live = typedField(f, text);
   const own = ownOption(live);
+  // the options drawn first (a later one slides in), and the "Your text" words while that option slides out
+  const [first] = useState(() => new Set(f.candidates.map((c) => c.id)));
+  const [ownShown, setOwnShown] = useState(own);
+  if (own !== undefined && own !== ownShown) setOwnShown(own);
   if (!f.candidates.length) return null;
   const chosen = chosenOf(live);
   const changed = changedFrom(live);
@@ -67,8 +83,9 @@ export function Candidates({ ctx, f, text, label }: { ctx: BoxCtx; f: Field; tex
 
   const opts = [
     ...f.candidates.map((c) => ({ id: c.id, does: c.does, text: c.text, alma: !!reasons[c.id], why: reasons[c.id] ?? [], edited: !!c.edited })),
-    ...(own !== undefined ? [{ id: OWN, does: 'Your text', text: own, alma: false, why: [] as string[], edited: false }] : []),
+    ...(ownShown !== undefined ? [{ id: OWN, does: 'Your text', text: own ?? ownShown, alma: false, why: [] as string[], edited: false }] : []),
   ];
+  const wrap = (id: string, row: React.ReactElement) => (id === OWN ? <Slot open={own !== undefined}>{row}</Slot> : first.has(id) ? row : <Arrive>{row}</Arrive>);
   return (
     <div data-choices={f.id} className="flex flex-col gap-1.5">
       {label && <span className="text-[11.5px] text-sub">{f.label}</span>}
@@ -78,7 +95,7 @@ export function Candidates({ ctx, f, text, label }: { ctx: BoxCtx; f: Field; tex
           const diff = sel && !pending && changed === o.id;
           return (
             <Fragment key={o.id}>
-              <div data-choice-row={o.id} {...refData(optionRef(p, f, o, f.candidates))} className={cn('flex min-w-0 flex-col gap-1.5 rounded-lg border px-3 py-2 transition-colors duration-200', sel ? 'border-sub bg-raised' : 'border-edge hover:border-edge-strong')}>
+              {wrap(o.id, <div data-choice-row={o.id} {...refData(optionRef(p, f, o, f.candidates))} className={cn('flex min-w-0 flex-col gap-1.5 rounded-lg border px-3 py-2 transition-colors duration-200', sel ? 'border-sub bg-raised' : 'border-edge hover:border-edge-strong')}>
                 <button type="button" role="radio" aria-checked={sel} data-choice={o.id} data-chosen={sel ? '' : undefined} onClick={() => tap(o.id)}
                   className="flex w-full min-w-0 cursor-pointer items-start gap-2.5 border-0 bg-transparent p-0 text-left text-ink">
                   <span aria-hidden="true" className={cn('mt-[3px] flex size-3.5 flex-none items-center justify-center rounded-full border transition-colors duration-200', sel ? 'border-ink' : 'border-mute')}>
@@ -104,7 +121,7 @@ export function Candidates({ ctx, f, text, label }: { ctx: BoxCtx; f: Field; tex
                       className="ml-auto inline-flex h-7 flex-none cursor-pointer items-center whitespace-nowrap border-l border-edge-strong pl-[7px] text-[11.5px] text-ink underline decoration-faint underline-offset-2 transition-colors duration-150 hover:decoration-ink">Save to this option</button>
                   </div>
                 )}
-              </div>
+              </div>)}
               <Reveal open={asking === o.id && !!changed}>
                 <div data-switch-ask={o.id} role="alertdialog" aria-label="Keep the changes before switching" className="flex flex-col gap-2 rounded-[10px] border border-warn/40 bg-warn/5 px-3 py-2.5 text-[12.5px] leading-[1.45] text-ink-2">
                   <p className="m-0">You changed this text. Save your changes to this option (“{f.candidates.find((c) => c.id === changed)?.does}”) before switching?{also}</p>

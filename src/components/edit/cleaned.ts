@@ -118,27 +118,41 @@ export function notCleanedMarks(tl: Timeline): { trackId: string; from: number; 
 export function takeChanged(tl: Timeline, trackId: string, from: number, to: number, mark: string[] = []): number {
   const fps = tl.fps;
   let gone = 0;
+  // the originals under the cleaned clips that come off: one still in the cut and not the new sound (a sound of the old
+  // take the swap did not take away) plays again, as when only the cleaned clip is deleted
+  const under: string[] = [];
   for (const t of cleanedTracksOf(tl, trackId)) {
-    const keep = t.clips.filter((c) => !(startF(c, fps) < to && startF(c, fps) + lenF(c, fps) > from));
-    gone += t.clips.length - keep.length;
-    t.clips = keep;
+    const off = t.clips.filter((c) => startF(c, fps) < to && startF(c, fps) + lenF(c, fps) > from);
+    for (const c of off) { const tw = twinOf(tl, { trackId: t.id, clipId: c.id }); if (tw) under.push(tw.clipId); }
+    gone += off.length;
+    t.clips = t.clips.filter((c) => !off.includes(c));
   }
   if (!gone) return 0;
   const o = tl.tracks.find((t) => t.id === trackId);
   for (const c of o?.clips ?? []) {
-    if (!mark.includes(c.id)) continue;
-    delete c.muted;
-    c.notCleaned = TAKE_CHANGED;
+    if (mark.includes(c.id)) { delete c.muted; c.notCleaned = TAKE_CHANGED; }
+    else if (under.includes(c.id)) delete c.muted;
   }
   return gone;
+}
+
+/** Why a clip may not be moved by the page onto track `toId` for its cleaned dialogue's sake (a
+ *  sound of a pick-up dragged from A1 onto "A4 Dialogue demucsed", the row under it, sat there with nothing under it to
+ *  clean, and Alma's every drop was refused). A cleaned track holds only cleaned clips, each exactly over its original,
+ *  which only Alma's drop lays there: no clip is moved, pasted or dropped onto one. Undefined when the move may go. */
+export function cleanedMoveWhy(tl: Tracks, toId: string): string | undefined {
+  const to = tl.tracks.find((t) => t.id === toId);
+  if (!to?.cleanedFrom || to.kind !== 'audio') return undefined;
+  const o = originOf(tl, to);
+  return `${to.id} ${to.name} holds only the cleaned versions of ${o ? `${o.id} ${o.name}'s` : 'its track\'s'} clips, each over its original: put the sound on another sound track (one beside ${o ? o.name : 'it'}, or ${o ? o.name : 'its track'} itself)`;
 }
 
 /** After an edit on the page: every cleaned clip follows its original, found in the cut before the edit by place and
  *  in the cut after it by id. The original moved, trimmed, rolled or sped up: the cleaned clip takes its place, its
  *  speed and the same change of in and out. The original gone (the shot deleted): the cleaned clip goes too. The
  *  original's file changed (another take in its place): the cleaned clip comes off and the original plays, marked "take
- *  changed". The original carried onto a track made beside its own ("Dialogue 2"): the cleaned clip goes along, onto a
- *  cleaned track of that one. A cleaned clip the edit took away itself, or one moved off its track, is left as the edit left it. The
+ *  changed". The original carried onto another sound track ("Dialogue 2", made beside its own; or back): the cleaned
+ *  clip goes along, onto a cleaned track of that one. A cleaned clip the edit took away itself, or one moved off its track, is left as the edit left it. The
  *  same timeline comes back when nothing needed doing; `said` is what to add to the step's words. */
 export function keepCleaned(before: Timeline | undefined, after: Timeline): { tl: Timeline; said: string[] } {
   const pairs = before ? cleanedPairs(before) : [];
@@ -168,8 +182,10 @@ export function keepCleaned(before: Timeline | undefined, after: Timeline): { tl
     if (O1a && O1a.track.id !== p.original.trackId) {
       // the original carried onto the track made beside its own ("Dialogue 2": a shot dragged over its neighbour, a sound
       // run over the next): its cleaned clip goes along, onto a cleaned track of that one, so the two stay a pair
+      // (any other sound track as well, a cleaned clip left behind would lie over nothing, which the cut refuses;
+      // the original back from "Dialogue 2" onto the dialogue track takes its cleaned clip back under it the same way)
       const from = before.tracks.find((x) => x.id === p.original.trackId)!;
-      if (!sideOf(O1a.track, from)) continue;
+      if (O1a.track.kind !== 'audio' || O1a.track.cleanedFrom) continue;
       const w = own();
       O1a = find(w, O0.id)!;
       const home = cleanedHome(w, O1a.track, w.tracks.find((x) => x.id === p.cleaned.trackId)!, from, O1a.clip, fps);

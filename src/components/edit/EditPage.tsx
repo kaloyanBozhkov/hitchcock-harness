@@ -59,7 +59,7 @@ import { placeTake, takePieces, type TakeDrag } from './dragTake';
 import { clipFrames, clipTag, inFilm, mainTracks, ownShotOf, pickKey, picksWords, putShot, samePlace, sceneAnchor, sceneOrder, sceneOf, sceneRuns, shotClips, shotNo, shotOf, shotsOf, shotTimeline, subTag, takeNames, takeOutScene, takeOutShot, withPicks, type SceneRun, type TakeShots } from './shots';
 import { cellP, fromCellP } from './shotCols';
 import {
-  addMarker, clipName, deleteClip, deleteTrack, deleteEmptyTracks, emptyTracks, moveTrack, renameTrack, whyNotDeleteTrack, whyNotMoveTrack, deleteClips, groupDelta, moveClips, withPartners, canMoveToTrack, moveToTrack, optionWindow, swapSound, endF, findClip, lenF, partnerOf, patchClip, pictureAt, replaceTake, sameEdit, setLinked, speedOf, splitClip, startF, tidyOverlaps, toF, totalF, trimClip,
+  addMarker, clipName, deleteClip, deleteTrack, deleteEmptyTracks, emptyTracks, moveTrack, renameTrack, whyNotDeleteTrack, whyNotMoveTrack, deleteClips, groupDelta, moveClips, withPartners, canMoveToTrack, whyNotMoveToTrack, moveToTrack, optionWindow, swapSound, endF, findClip, lenF, partnerOf, patchClip, pictureAt, replaceTake, sameEdit, setLinked, speedOf, splitClip, startF, tidyOverlaps, toF, totalF, trimClip,
   carryPlan, carrySound, relinkSound, takeRefusal, lockedWhy, pasteClips, type ClipRef, type Copied, type Edit,
 } from './model';
 import { cleanedOptionFit, keepCleaned, pairPlaying, playHere, twinOf } from './cleaned';
@@ -82,6 +82,11 @@ import { LayoutsBar, useLayouts } from './LayoutsBar';
 import { layoutInCut, layoutOfTake, layoutShotOfTake, sameShotIn, swapCheck, type Layout } from './layouts';
 import { useSendAsUser } from '@/components/release/AskAlma';
 import { usePhoneFull } from './phoneFull';
+import { PhoneNoteBox, PhoneNoteFlags, usePhoneNotes, type PhoneNotesApi } from './PhoneNotes';
+import { pictureEquals } from './notesForAlma';
+import { Render480 } from './Render480';
+import { streamFlag, useCutStream } from './useCutStream';
+import { CutStreamCtl } from './CutStreamCtl';
 import { useEditRefSource } from './refSource';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { freshCount, hasOpenAt, intoOf, newTakes, readOpenAt, resolveOpenAt, withoutOpenAt, type NewTake, type OpenAt, type Opened } from './openAt';
@@ -1274,6 +1279,26 @@ export function EditPage() {
     return () => window.removeEventListener('keydown', h);
   }, [phone]);
 
+  // the phone's notes at a stop (PhoneNotes.tsx): markers for Alma on the cut, sent together with one button;
+  // each names its moment as the one note at a timecode does (the shot and the take under the playhead there)
+  const phoneNotes = usePhoneNotes({
+    film, cut, fps, on: phone && !viewing && !empty && !!cut.current, cutLabel: pictureEquals(cut) ?? almaCut,
+    where: (f) => {
+      const p = tl ? pictureAt(tl, f) : undefined;
+      if (!p) return 'no picture there';
+      const n = noteNameOf(p.clip), name = clipName(p.clip);
+      return n && n !== name ? `${n} · ${name}` : name;
+    },
+  });
+
+  // the phone's cut stream (useCutStream.ts): the working cut as one HLS stream of 480p pieces, made as it
+  // changes, no version saved; only where the phone has no file of this cut and the 480p could be asked for
+  const eqEarly = phone ? pictureEquals(cut) : undefined;
+  const fileEarly = !!eqEarly && ((cut.renders.proxy?.state === 'done' && cut.renders.proxy.version === eqEarly) || !!cut.refRenders?.proxy?.path
+    || (cut.renders.master?.state === 'done' && cut.renders.master.version === eqEarly) || !!cut.refRenders?.master?.path || (!!state?.master?.version && state.master.version === eqEarly));
+  // (?stream=1 tries it even where there is a file of the cut)
+  const cutStream = useCutStream(film, phone && !viewing && !empty && !planned && !!cut.current && (cut.mode === 'fixture' || state?.film.status !== 'delivered') && (!fileEarly || streamFlag() === '1'), cut.working?.rev);
+
   // the browser tests (tests/edit/) read the page's cut and state here; never in a production build
   useEffect(() => {
     if (process.env.NODE_ENV === 'production') return;
@@ -1286,7 +1311,7 @@ export function EditPage() {
       get steps() { return cut.landed(); }, rev: cut.working?.rev ?? null, newest: cut.newest ?? null, equals: cut.equals ?? null, edited: cut.edited, status: status ?? null,
       history: hist ? { at: hist.at, n: hist.steps.length, since: hist.since, words: hist.steps.map((x) => x.words) } : null, lastSave: cut.lastSave ?? null, names: cut.names,
       frame, rate, sel: sel ?? null, group, tool, ripple, snap, nudge: nudge ?? null, trying: picks.length ? picks : null, picks, tried: tryEdit ? { tl: tryEdit.tl, ids: tryEdit.ids } : null, boxFolded, takeMenu: takeMenu ?? null, watching: watching ?? null,
-      hearing: hearing ?? null, viewing: viewing?.version ?? null, total, undo, redo, said: said ?? null, tab: lowerTab, at: performance.now(),
+      hearing: hearing ?? null, viewing: viewing?.version ?? null, total, undo, redo, said: said ?? null, tab: lowerTab, at: performance.now(), stream: { ...cutStream, ctl: cutStream.ctl?.state ?? null },
     };
     (window as unknown as { __hhSetFrame?: (f: number) => void }).__hhSetFrame = (f: number) => { setRate(0); setFrame(f); };
   });
@@ -1309,9 +1334,11 @@ export function EditPage() {
   // Nov, ASKS 44: the player is always the live cut; a file is watched from the Renders tab); the phone does, as one
   // file decodes far better there than many takes under a live mix.
   // (the 480p of the version the cut equals: one of an older state is never played as this cut)
+  // (on the phone, also while the cut differs from its version only in markers: a note saved there, notesForAlma.ts)
+  const eqPic = phone ? pictureEquals(cut) : cut.equals;
   const proxyFile = viewing
     ? viewing.renders?.proxy?.path
-    : !cut.equals ? undefined : (proxyR?.state === 'done' && proxyR.path && proxyR.version === cut.equals ? proxyR.path : undefined) ?? cut.refRenders?.proxy?.path;
+    : !eqPic ? undefined : (proxyR?.state === 'done' && proxyR.path && proxyR.version === eqPic ? proxyR.path : undefined) ?? cut.refRenders?.proxy?.path;
   // the 1080p view plays the full-size pieces (never while trying a take or hearing an edit: those play the takes). The
   // phone never plays them: many full-size files started, stopped and sought in step is what stutters there (16 Nov)
   const fullView = phone || peek480 || tryEdit ? undefined : fullFor;
@@ -1321,11 +1348,13 @@ export function EditPage() {
   // none: it plays live, and PhoneEdit says so in its quiet line.
   const phoneOwn = phone ? phonePick({
     viewing: viewing ? { proxy: viewing.renders?.proxy?.path, master: viewing.renders?.master?.path } : undefined,
-    equals: cut.equals, proxy: proxyFile,
-    master: cut.equals ? (cut.renders.master?.state === 'done' && cut.renders.master.version === cut.equals ? cut.renders.master.path : undefined) ?? cut.refRenders?.master?.path : undefined,
-    delivered: state.master?.version && state.master.version === cut.equals ? state.master.path : undefined,
+    equals: eqPic, proxy: proxyFile,
+    master: eqPic ? (cut.renders.master?.state === 'done' && cut.renders.master.version === eqPic ? cut.renders.master.path : undefined) ?? cut.refRenders?.master?.path : undefined,
+    delivered: state.master?.version && state.master.version === eqPic ? state.master.path : undefined,
   }) : undefined;
   const phoneFile = phoneOwn ? repoPath(state.film.folder, state.film.repo, phoneOwn.path) : undefined;
+  // no file of this cut: its stream, once made (useCutStream.ts)
+  const phoneStream = !phoneFile || cutStream.forced ? cutStream.url : undefined;
   // the request for Alma's box: the marked takes, their shots and timecodes in the cut, the version; nothing is sent
   const askSeedance = () => {
     const takes = (check?.takes ?? []).filter((t) => seedance.marks.has(t.src));
@@ -1422,28 +1451,30 @@ export function EditPage() {
       },
     },
   };
-  const transport = (
+  // the phone, with no one file of this cut to play: no live play, "Render it in 480p" in the play button's place
+  const transportRow = (center?: React.ReactNode) => (
     <div className="flex items-center justify-center gap-2">
       <button type="button" aria-label="To the start" onClick={() => { setRate(0); setFrame(0); }} className="flex size-8 cursor-pointer items-center justify-center rounded-full text-sub hover:text-ink"><span className="flex items-center"><span className="h-3 w-[2px] bg-current" /><IconChevronLeft size={13} /></span></button>
       <button type="button" aria-label="Back one frame" onClick={() => { setRate(0); setFrame(frame - 1); }} className="flex size-8 cursor-pointer items-center justify-center rounded-full text-sub hover:text-ink"><IconChevronLeft size={14} /></button>
-      <button type="button" aria-label={rate ? 'Pause' : 'Play'} onClick={() => { if (watching) { setWatching(undefined); setRate(frame >= total ? (setFrame(0), 1) : 1); return; } setRate((r) => (r ? 0 : (frame >= total ? (setFrame(0), 1) : 1))); }} className="flex size-11 cursor-pointer items-center justify-center rounded-full bg-ink text-bg">
+      {center ?? <button key="play" type="button" aria-label={rate ? 'Pause' : 'Play'} onClick={() => { if (watching) { setWatching(undefined); setRate(frame >= total ? (setFrame(0), 1) : 1); return; } setRate((r) => (r ? 0 : (frame >= total ? (setFrame(0), 1) : 1))); }} className={cn('flex size-11 cursor-pointer items-center justify-center rounded-full bg-ink text-bg', phone && 'duration-200 animate-in fade-in-0')}>
         {rate ? <span className="flex gap-[3px]"><span className="h-3 w-[3px] bg-bg" /><span className="h-3 w-[3px] bg-bg" /></span> : <IconPlay size={13} />}
-      </button>
+      </button>}
       <button type="button" aria-label="Forward one frame" onClick={() => { setRate(0); setFrame(frame + 1); }} className="flex size-8 cursor-pointer items-center justify-center rounded-full text-sub hover:text-ink"><IconChevronRight size={14} /></button>
       <button type="button" aria-label="To the end" onClick={() => { setRate(0); setFrame(total); }} className="flex size-8 cursor-pointer items-center justify-center rounded-full text-sub hover:text-ink"><span className="flex items-center"><IconChevronRight size={13} /><span className="h-3 w-[2px] bg-current" /></span></button>
     </div>
   );
+  const transport = transportRow();
   const viewer = (
     <>
-    <Viewer key={`${tryEdit ? `try:${picks.map(pickKey).join(',')}` : hearEdit ? 'hear' : fullView ? 'full' : soloed.size ? 'solo' : pressOn ? 'cut' : phoneFile ?? 'cut'}`} tl={shown ?? tl} frame={frame} rate={rate} total={total} file={phoneFile} solo={soloed}
+    <Viewer key={`${tryEdit ? `try:${picks.map(pickKey).join(',')}` : hearEdit ? 'hear' : fullView ? 'full' : soloed.size ? 'solo' : pressOn ? 'cut' : phoneStream ?? phoneFile ?? 'cut'}`} tl={shown ?? tl} frame={frame} rate={rate} total={total} file={phoneStream ? undefined : phoneFile} stream={phoneStream} onStreamFail={cutStream.failPlay} solo={soloed}
       full={fullView} onLoading={sw.setLoading} onFail={fullView ? sw.fail : undefined}
       onFrame={(f) => { setFrameRaw(f); if (stopAt.current !== undefined && f >= stopAt.current) { stopAt.current = undefined; setRate(0); } }} onEnd={() => setRate(0)}
-      className={cn('absolute inset-0 size-full bg-black object-contain', phoneFile && 'duration-200 animate-in fade-in-0')} />
+      className={cn('absolute inset-0 size-full bg-black object-contain', (phoneFile || phoneStream) && 'duration-200 animate-in fade-in-0')} />
     {/* the subtitle line under the playhead, always drawn over the live player; only the phone's 480p file has the lines
         in its picture already */}
-    <SubtitleOverlay film={film} tl={shown ?? tl} frame={frame} burnt={!fixture && !!phoneFile} />
+    <SubtitleOverlay film={film} tl={shown ?? tl} frame={frame} burnt={!fixture && (!!phoneFile || !!phoneStream)} />
     {/* before the takes are in (15 Nov): the line being read, the planned shot, the board; nothing at all yet */}
-    {planned && !phoneFile && <PlannedView tl={shown ?? tl} frame={frame} playing={rate !== 0} />}
+    {planned && !phoneFile && !phoneStream && <PlannedView tl={shown ?? tl} frame={frame} playing={rate !== 0} />}
     {empty && <span data-nothing-yet className="pointer-events-none absolute inset-0 flex items-center justify-center"><span className="rounded-[5px] border border-white/15 px-1.5 py-px text-[11px] text-sub">Nothing to play yet</span></span>}
     {/* while a join on the picture is moved: the first frame after it, as it would be */}
     {peek && (
@@ -1456,18 +1487,26 @@ export function EditPage() {
   const crumbs = [{ label: 'Films' }, { label: state.film.title, href: base }, { label: 'Edit' }, { label: cutName }];
 
   if (phone) {
+    // no one file of this cut, and one can be made here: no live play at all, "Render it in 480p" in the play
+    // button's place, here and in full screen; the play button comes back, with the file, when it lands
+    // the cut's stream first (useCutStream.ts): "Preparing · N%" in the play button's place while it is made, then the
+    // play button; where the stream's way is not open (no HLS here, a failure) the 480p file's way, as before
+    const render480 = !phoneFile && !phoneStream && !empty && !planned && !viewing && !settled
+      ? (cutStream.ctl && !cutStream.fallback ? <CutStreamCtl ctl={cutStream.ctl} big />
+        : <PhoneRender480 store={cut.rendersStore} version={cut.ref ?? ''} edited={!cut.equals} onAsk={() => void cut.renderProxy()} />)
+      : undefined;
     return (
       <PhoneEdit state={state} tl={tl} pic={picFrame} name={empty ? '' : viewing?.version ?? cut.equals ?? `${cutName} with edits`} frame={frame} fps={fps} total={total} setFrame={(f) => { setRate(0); setFrame(f); }}
-        playing={rate !== 0} onPlay={() => setRate((r) => (r ? 0 : (frame >= total ? (setFrame(0), 1) : 1)))} viewer={viewer} transport={transport} file={phoneOwn?.kind} ahead={ahead && !settled ? aheadFigures : undefined}
-        // played live (no file of this cut): the quiet line says so, and asks for the 480p where one can be made. No 480p
-        // to ask for before there is a cut, of a cut that still holds planned clips (as on the desktop), of an older
-        // version viewed, nor on a delivered film (nothing here runs)
-        smoother={phoneFile || empty ? undefined
+        playing={rate !== 0} onPlay={() => setRate((r) => (r ? 0 : (frame >= total ? (setFrame(0), 1) : 1)))} viewer={viewer} transport={render480 ? transportRow(render480) : transport} playCtl={render480} file={phoneStream ? 'stream' : phoneOwn?.kind} ahead={ahead && !settled ? aheadFigures : undefined}
+        // played live where no 480p can be asked for here: the quiet line says why. Not before there is a cut, of a cut
+        // that still holds planned clips (as on the desktop), of an older version viewed, nor on a delivered film
+        // the stream made but not playing here (useCutStream.ts didNotPlay): one quiet line, the 480p's way below it
+        smoother={cutStream.didNotPlay ? <PhoneLine words="The stream did not play on this phone: the 480p file's way instead" title={cutStream.didNotPlay} />
+          : phoneFile || phoneStream || empty || render480 ? undefined
           : planned ? <PhoneLine words="Played live: planned clips are not rendered yet" />
           : viewing ? <PhoneLine words={`Played live: ${viewing.version} has no 480p or master`} />
-          : settled ? <PhoneLine words="Played live: this cut has no 480p or master" />
-          : <PhoneSmoother store={cut.rendersStore} version={cut.ref ?? ''} edited={!cut.equals} onAsk={() => void cut.renderProxy()} />}
-        crumbs={crumbs} onNote={noteToAlma} />
+          : <PhoneLine words="Played live: this cut has no 480p or master" />}
+        crumbs={crumbs} onNote={noteToAlma} notes={phoneNotes.on ? phoneNotes : undefined} />
     );
   }
 
@@ -2185,7 +2224,7 @@ export function EditPage() {
         label: 'Move to another track…', hint: 'or drag it there',
         sub: tl.tracks.filter((t) => t.kind === hit.track.kind && t.id !== hit.track.id).map((t): MenuItem => {
           const ok = canMoveToTrack(tl, ref, t.id);
-          return { label: `${t.id} ${t.name}`, hint: ok ? 'same time' : t.locked ? 'locked' : 'no room there', disabled: readOnly || !ok, onPick: () => { void apply(moveToTrack(tl, ref, t.id)); setSel({ trackId: t.id, clipId: ref.clipId }); } };
+          return { label: `${t.id} ${t.name}`, hint: ok ? 'same time' : whyNotMoveToTrack(tl, ref, t.id), disabled: readOnly || !ok, onPick: () => { void apply(moveToTrack(tl, ref, t.id)); setSel({ trackId: t.id, clipId: ref.clipId }); } };
         }),
       }] : []),
       ...(scene && takes.length > 1 && hit.track.id === mainV ? [{
@@ -2840,15 +2879,19 @@ function phonePick(p: { viewing?: { proxy?: string; master?: string }; equals?: 
 // with both rows the lane keeps only the picture row, so nothing is ever cut by Alma's bar
 const PIC_MIN = 120, PIC_MAX = 340, ONE_ROW = 240, RULER = 24, ROW = 52;
 
-function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing, onPlay, viewer, transport, file, smoother, crumbs, onNote, ahead }: {
+function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing, onPlay, viewer, transport, playCtl, file, smoother, crumbs, onNote, ahead, notes }: {
   state: FilmState; tl: Timeline; pic: { width: number; height: number }; name: string; frame: number; fps: number; total: number; setFrame: (f: number) => void; ahead?: string;
   /** The film plays; `onPlay` plays or pauses it (the full screen's own button). */
   playing: boolean; onPlay: () => void;
   viewer: React.ReactNode; transport: React.ReactNode; crumbs: { label: string; href?: string }[]; onNote: () => void;
   /** The one file the player plays (smooth on a phone): the version's 480p or its master; absent while played live. */
-  file?: '480p' | 'master';
-  /** The quiet line above the timecodes while played live: why, and the ask for this version's 480p where one can be made. */
+  file?: '480p' | 'master' | 'stream';
+  /** The quiet line above the timecodes while played live where no 480p can be asked for here: why. */
   smoother?: React.ReactNode;
+  /** In the play button's place, here and in full screen: "Render it in 480p", while there is no file to play. */
+  playCtl?: React.ReactNode;
+  /** The notes at a stop (PhoneNotes.tsx), where notes can be left: the note box in the "Note at" button's place. */
+  notes?: PhoneNotesApi;
 }) {
   const lane = useRef<HTMLDivElement>(null);
   const Z = 1.6; // px per frame on the phone lane
@@ -2929,7 +2972,7 @@ function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing,
   const leaveFull = () => { fs.leave(); setBack(true); };
   return (
     <div ref={root} data-phone-edit className="flex flex-none flex-col">
-      <Header crumbs={[...crumbs.slice(0, 2)]} meta="" phoneSub={name ? `Edit ${name} · ${file === 'master' ? 'master file' : file ? '480p file' : 'played live'} · ${smpte(total / fps, fps)} · view only` : 'Edit · no cut yet · view only'} />
+      <Header crumbs={[...crumbs.slice(0, 2)]} meta="" phoneSub={name ? `Edit ${name} · ${file === 'master' ? 'master file' : file === 'stream' ? '480p stream' : file ? '480p file' : playCtl ? 'no 480p yet' : 'played live'} · ${smpte(total / fps, fps)} · view only` : 'Edit · no cut yet · view only'} />
       <StepIntro step="edit" lines={1} className="px-4 pt-3" />
       <div className="flex flex-col items-center gap-3 px-4 pt-3">
         {ahead && <p className="m-0 flex w-full items-center text-[12px] text-sub"><span className="min-w-0 truncate font-mono text-[11px]">{ahead}</span><ToConfirm title="The record has a newer cut than the timeline; ask Alma on the desktop to bring the timeline up to it" /></p>}
@@ -2948,9 +2991,9 @@ function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing,
               // full screen: play, where it is, a bar to move through the film, and the way out; they fade while it plays
               <div onClick={(e) => e.stopPropagation()} data-phone-full-bar
                 className={cn('absolute inset-x-0 bottom-0 z-[7] flex items-center gap-3 bg-gradient-to-t from-black/85 to-transparent px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-12 transition-opacity duration-300', ctl ? 'opacity-100' : 'pointer-events-none opacity-0')}>
-                <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={() => { onPlay(); wake(); }} className="flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-ink text-bg">
+                {playCtl ?? <button key="play" type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={() => { onPlay(); wake(); }} className="flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-ink text-bg duration-200 animate-in fade-in-0">
                   {playing ? <span className="flex gap-[3px]"><span className="h-3 w-[3px] bg-bg" /><span className="h-3 w-[3px] bg-bg" /></span> : <IconPlay size={13} />}
-                </button>
+                </button>}
                 <span className="flex-none font-mono text-[12px] text-ink">{tc.slice(3)}</span>
                 <input type="range" aria-label="Where the film is" min={0} max={Math.max(1, total)} value={Math.min(frame, total)} onChange={(e) => { setFrame(Number(e.target.value)); wake(); }}
                   className="h-1 min-w-0 flex-1 cursor-pointer accent-white" />
@@ -2970,9 +3013,13 @@ function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing,
         {smoother}
         <div className="flex w-full items-center justify-between font-mono text-[13px]"><span>{tc}</span><span className="text-mute">{smpte(total / fps, fps)}</span></div>
         {transport}
-        <button type="button" onClick={onNote} className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-ink text-[14px] font-medium text-bg">
-          Note at {tc}
-        </button>
+        {notes ? (
+          <PhoneNoteBox notes={notes} box={box} frame={frame} fps={fps} playing={playing} full={fs.full} onStop={setFrame} onResume={() => { if (!playing) onPlay(); }} />
+        ) : (
+          <button type="button" onClick={onNote} className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-ink text-[14px] font-medium text-bg">
+            Note at {tc}
+          </button>
+        )}
       </div>
       <div ref={laneBox} data-phone-lane={rows} className={cn('relative mt-3 overflow-hidden border-y border-line', eased && 'transition-[height] duration-300 ease-out motion-reduce:transition-none')}
         style={{ height: RULER + rows * ROW + 2 }}>
@@ -2982,6 +3029,7 @@ function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing,
               {Array.from({ length: Math.floor(total / step) + 1 }, (_, i) => (
                 <span key={i} className="absolute top-1 font-mono text-[10px] text-mute" style={{ left: i * step * Z }}>{smpte((i * step) / fps, fps).slice(3, 8)}</span>
               ))}
+              {notes && <PhoneNoteFlags markers={notes.markers} fps={fps} z={Z} onGo={setFrame} />}
             </div>
             {[video, audio].filter(Boolean).map((t, i) => (
               <div key={t!.id} data-phone-row={t!.id} aria-hidden={i >= rows || undefined} className={cn('relative h-[52px] transition-opacity duration-300 motion-reduce:transition-none', i >= rows && 'opacity-0')}>
@@ -3006,34 +3054,24 @@ function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing,
 }
 
 /** The phone, played live where nothing can be asked for here (planned clips, an older version, a delivered film): the
- *  same quiet line as PhoneSmoother's, with no button, so a live play is never a silent stutter (16 Nov). */
-function PhoneLine({ words }: { words: string }) {
+ *  one quiet line, with no button, so a live play is never a silent stutter. */
+function PhoneLine({ words, title }: { words: string; title?: string }) {
   return (
     <div data-phone-smoother data-phone-live className="flex min-h-[34px] w-full items-center rounded-[10px] border border-line px-3 py-1.5 text-[12.5px] duration-200 animate-in fade-in-0">
-      <span className="min-w-0 truncate text-sub" title={words}>{words}</span>
+      <span className="min-w-0 truncate text-sub" title={title ?? words}>{words}</span>
     </div>
   );
 }
 
-/** The phone, playing the takes live: one line and a button above the transport that ask for this version's 480p (the
- *  user saw the picture lag behind the sound on an iPhone). It follows the render's percent itself; when the file lands
- *  the player switches to it with a short fade. */
-function PhoneSmoother({ store, version, edited, onAsk }: { store: RendersStore; version: string; edited?: boolean; onAsk: () => void }) {
+/** The phone with no file of this cut: "Render it in 480p" in the play button's place (Render480.tsx). It
+ *  follows the render's percent itself; when the file lands the page plays it, with the play button back. */
+function PhoneRender480({ store, version, edited, onAsk }: { store: RendersStore; version: string; edited?: boolean; onAsk: () => void }) {
   const r = useRendersLive(store).proxy;
   // a cut with edits since its version: the render is of the version saved for it, which the store then follows
   const mine = r && (r.version === version || (edited && r.version !== version && /^v\d+$/.test(r.version))) && !(edited && r.state === 'done') ? r : undefined;
   const running = mine?.state === 'queued' || mine?.state === 'running';
   const failed = mine?.state === 'failed';
-  return (
-    <div data-phone-smoother className="flex w-full items-center justify-between gap-3 rounded-[10px] border border-line px-3 py-1.5 text-[12.5px] duration-200 animate-in fade-in-0">
-      <span key={running ? 'run' : failed ? 'failed' : 'ask'} className={cn('min-w-0 truncate duration-200 animate-in fade-in-0', failed ? 'text-bad' : 'text-sub')} title={failed ? mine?.error : undefined}>
-        {running ? `Rendering the 480p · ${Math.round(mine?.percent ?? 0)}%` : failed ? 'The 480p failed: see Renders on the desktop' : 'Smoother on the phone: render this cut'}
-      </span>
-      {!running && !failed && (
-        <button type="button" onClick={onAsk} data-phone-render className="inline-flex h-8 flex-none cursor-pointer items-center rounded-lg border border-edge-strong px-3 text-[12.5px] text-ink transition-colors duration-150 active:bg-raised">Render</button>
-      )}
-    </div>
-  );
+  return <Render480 r={running ? { state: 'running', percent: mine?.percent } : failed ? { state: 'failed', error: mine?.error } : { state: 'ask' }} onAsk={onAsk} big />;
 }
 
 /** ⌘ on a Mac, Ctrl elsewhere, for the keys the page shows ("⌘S", "Ctrl S"). Read once in the browser. */

@@ -292,7 +292,7 @@ function KitRelease({ r }: { r: ReleaseInfo }) {
                     ))}
                   </ul>
                 </Reveal>}
-                {!d.available && <p className="m-0 px-4 pb-3 text-[12px] text-sub">The folder did not answer within 5 s: macOS is likely waiting on a permission prompt on this Mac (Privacy &amp; Security → Files and Folders).</p>}
+                {!d.available && <p className="m-0 px-4 pb-3 text-[12px] text-sub">The folder is not answering (the app checks it again in the background): macOS is likely waiting on a permission prompt on this Mac (Privacy &amp; Security → Files and Folders).</p>}
                 {d.available && !n && <p className="m-0 px-4 pb-3 text-[12px] text-sub">The folder is there and empty: nothing delivered yet.</p>}
                 {d.kit && <Reveal open={openFiles}>
                   <ul className="m-0 flex list-none flex-col border-t border-line px-4 py-2 pl-4">

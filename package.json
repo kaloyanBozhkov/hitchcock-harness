@@ -38,6 +38,8 @@
     "reserve:test": "tsx scripts/reserve-test.ts",
     "waitlist:test": "tsx scripts/waitlist-test.ts",
     "phonefull:test": "tsx scripts/phonefull-test.ts",
+    "notesforalma:test": "tsx scripts/notesforalma-test.ts",
+    "askmedia:test": "tsx scripts/askmedia-test.ts",
     "refs:test": "tsx scripts/refs-test.ts",
     "port:test": "tsx scripts/port-test.ts",
     "security:test": "tsx scripts/security-test.ts",

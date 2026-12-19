@@ -12,8 +12,8 @@
 // A role of several fields is written the way a box written whole is (setPartText): its first field holds the text,
 // the others are emptied as the user's own empty text.
 //
-// The rule (`spreadRole`, run by applyOp after a pick, an own text, a kept option, or a box of exactly the role's
-// fields written whole):
+// The rule (`spreadRole`, run by applyOp after a pick, an own text, a kept option, an option added to the list, or a
+// box of exactly the role's fields written whole):
 //   - The user chose on a platform when a field of the role has `pick` or `own`.
 //   - Spread: its text becomes the chosen one on every other platform (outside its shared group) that has the role, is
 //     not locked and has no choice of the user's for it yet, in the same write: the option with the very same words

@@ -2,8 +2,8 @@
 // problems go to a warnings list the UI and `films:check` show.
 import { promises as fs, type Stats } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
 import path from 'node:path';
+import { ASK_MS, runInPlace } from './optional';
 
 /** Collects what a reader could not parse, as "file: what went wrong". */
 export class Warnings {
@@ -73,19 +73,16 @@ export async function list(p: string): Promise<Entry[]> {
   }
 }
 
-/** Lists a folder in a child process with a hard time limit: for cloud-drive folders, where a read
- *  can hang on a macOS permission prompt. A timeout or error returns undefined ("not available"). */
-export function listSlow(p: string, ms = 4000): Promise<Entry[] | undefined> {
-  return new Promise((resolve) => {
-    execFile('/bin/ls', ['-1p', p], { signal: AbortSignal.timeout(ms), maxBuffer: 4 << 20 }, (err, stdout) => {
-      if (err) return resolve(undefined);
-      const out = stdout
-        .split('\n')
-        .filter((l) => l && !l.startsWith('.'))
-        .map((l) => (l.endsWith('/') ? { name: l.slice(0, -1), dir: true } : { name: l, dir: false }));
-      resolve(out);
-    });
-  });
+/** Lists a folder of an optional place (a final-cuts folder or the library on a synced drive, where a read can hang
+ *  for ever on a macOS permission prompt) in a child process: at most `ms` (1 s) of waiting, and nothing at all while the place is marked
+ *  not answering (optional.ts). A timeout, a skip or an error returns undefined ("not available"). */
+export async function listSlow(p: string, ms = ASK_MS): Promise<Entry[] | undefined> {
+  const r = await runInPlace(p, '/bin/ls', ['-1p', p], { ms });
+  if (r.out === undefined || r.err) return undefined;
+  return r.out
+    .split('\n')
+    .filter((l) => l && !l.startsWith('.'))
+    .map((l) => (l.endsWith('/') ? { name: l.slice(0, -1), dir: true } : { name: l, dir: false }));
 }
 
 /** Natural order: S2 before S10, v9 before v10. */

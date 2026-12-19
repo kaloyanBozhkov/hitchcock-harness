@@ -5,7 +5,7 @@
 // (a take dropped from the Takes view, a file from the Files list) are partners on whatever tracks they are.
 import type { Timeline, TimelineClip, TimelineTrack, TrackKind } from '@/server/types';
 import { followFilm, isLine, oneRow, rippleChange, splitText, type FilmChange } from './subs';
-import { takeChanged, twinOf } from './cleaned';
+import { cleanedMoveWhy, keepCleaned, takeChanged, twinOf } from './cleaned';
 
 export interface Edit { tl: Timeline; note: string }
 export interface ClipRef { trackId: string; clipId: string }
@@ -286,12 +286,19 @@ export function deleteClips(tl0: Timeline, refs: ClipRef[], ripple: boolean): Ed
 
 /** Whether a clip could sit on another track at its time moved by `d` frames: same kind, not locked, free there. */
 export function canMoveToTrack(tl: Timeline, r: ClipRef, toId: string, d = 0): boolean {
+  return !whyNotMoveToTrack(tl, r, toId, d);
+}
+/** Why not (canMoveToTrack), in a few words for the menu: 'locked', 'no room there', 'cleaned versions only' (a cleaned
+ *  track takes no clip from the page, cleaned.ts cleanedMoveWhy); undefined when it can. */
+export function whyNotMoveToTrack(tl: Timeline, r: ClipRef, toId: string, d = 0): string | undefined {
   const fps = tl.fps;
   const x = findClip(tl, r);
   const to = tl.tracks.find((t) => t.id === toId);
-  if (!x || !to || to.id === x.track.id || to.kind !== x.track.kind || to.locked || x.track.locked) return false;
+  if (!x || !to || to.id === x.track.id || to.kind !== x.track.kind) return 'not a track of its kind';
+  if (to.locked || x.track.locked) return 'locked';
+  if (cleanedMoveWhy(tl, toId)) return 'cleaned versions only';
   const s = Math.max(0, startF(x.clip, fps) + d), e = s + lenF(x.clip, fps);
-  return !to.clips.some((k) => startF(k, fps) < e && endF(k, fps) > s);
+  return to.clips.some((k) => startF(k, fps) < e && endF(k, fps) > s) ? 'no room there' : undefined;
 }
 
 /** Move a clip to another track of its kind (the user, 13 Nov: "move one item from the dialogue track into …
@@ -363,6 +370,8 @@ export function planTrackMove(tl: Timeline, refs: ClipRef[], hand: ClipRef, toId
     if (!t) return { moves: [], mates: [], d, why: `${clipName(m.clip)} has no ${words(m.track.kind)} track ${Math.abs(n)} ${where} ${m.track.id} ${m.track.name}: nothing moved` };
     if (m.track.locked) return { moves: [], mates: [], d, why: `${m.track.id} ${m.track.name} is locked: nothing moved` };
     if (t.locked) return { moves: [], mates: [], d, why: `${t.id} ${t.name} is locked: nothing moved` };
+    const cw = cleanedMoveWhy(tl, t.id);
+    if (cw) return { moves: [], mates: [], d, why: `${cw}: nothing moved` };
     moves.push({ ref: m.ref, to: t.id });
   }
   // the clips that stay on each target track (those leaving it are not in the way)
@@ -488,6 +497,8 @@ export function pasteClip(tl0: Timeline, c: TimelineClip, trackId: string, f: nu
   let t = tl.tracks.find((x) => x.id === trackId);
   if (!t) return { error: 'That track is not in this cut.' };
   if (t.locked) return { error: `${t.id} ${t.name} is locked.` };
+  const cw = cleanedMoveWhy(tl, t.id);
+  if (cw) return { error: `${cw}.` };
   const at = Math.max(0, Math.round(f));
   const copy: TimelineClip = { ...c, id: `p${Date.now().toString(36)}${(pasteSeq++).toString(36)}`, at: Math.round((at / fps) * 1e6) / 1e6 };
   delete copy.unlinked;
@@ -532,8 +543,11 @@ export function pasteClips(tl0: Timeline, items: Copied[], f: number, mark: { vi
   const links = new Map<string, string>();
   const both = (l?: string) => !!l && items.filter((i) => i.clip.link === l).length === 2;
   for (const it of order) {
-    const usable = (id?: string) => (id ? tl.tracks.find((t) => t.id === id && t.kind === it.kind && !t.locked) : undefined);
-    const to = (count(it.kind) === 1 ? usable(mark[it.kind]) : undefined) ?? usable(it.trackId) ?? tl.tracks.find((t) => t.kind === it.kind && !t.locked);
+    // a cleaned track takes no paste (cleaned.ts cleanedMoveWhy): a clip copied from one goes back on the track it was
+    // cleaned from, or the first other track of its kind
+    const usable = (id?: string) => (id ? tl.tracks.find((t) => t.id === id && t.kind === it.kind && !t.locked && !t.cleanedFrom) : undefined);
+    const origin = tl.tracks.find((t) => t.id === it.trackId)?.cleanedFrom;
+    const to = (count(it.kind) === 1 ? usable(mark[it.kind]) : undefined) ?? usable(it.trackId) ?? usable(origin) ?? tl.tracks.find((t) => t.kind === it.kind && !t.locked && !t.cleanedFrom);
     if (!to) return { error: `No ${it.kind === 'video' ? 'picture' : it.kind === 'captions' ? 'subtitles' : 'sound'} track to paste ${clipName(it.clip)} on${items.length > 1 ? '; nothing was pasted' : ''}.` };
     const r = pasteClip(tl, it.clip, to.id, Math.max(0, Math.round(f)) + startF(it.clip, fps) - base);
     if (!r.edit) return { error: items.length > 1 ? `${clipName(it.clip)} does not fit, so nothing was pasted. ${r.error ?? ''}`.trim() : r.error };
@@ -574,7 +588,8 @@ export function tidyOverlaps(tl0: Timeline): { tl: Timeline; moved: string[] } {
       if (!moved.includes(home.name)) moved.push(home.name);
     }
   }
-  return { tl, moved };
+  // an original moved beside takes its cleaned clip along, so none is left over nothing (cleaned.ts)
+  return { tl: keepCleaned(tl0, tl).tl, moved };
 }
 
 /** Where an edit of a clip starts from: a cleaned dialogue clip is edited through its original under it (cleaned.ts),

@@ -8,7 +8,8 @@ export type BarState =
   | { kind: 'unsent' }                                   // a message from the box did not go: a tap sends it again
   | { kind: 'working'; step: string }                    // her turn runs, or her sub-agents do; step: what she does now
   | { kind: 'done'; at: string }                         // her last turn ended well, at
-  | { kind: 'failed'; at: string };                      // her last turn failed, at
+  | { kind: 'failed'; at: string }                       // her last turn failed, at
+  | { kind: 'rendering'; what: string };                 // her turn is over and a take she sent renders
 
 const short = (s: string, n = 48): string => {
   const t = s.replace(/\s+/g, ' ').trim();
@@ -31,8 +32,9 @@ export function stepOf(events: ThreadEvent[], running: TaskCard[], queued = 0): 
 }
 
 /** What the folded bar shows. `workingSince` and `sending` are the thread's own (useThread); `unsent`: a message from
- *  the box did not go (its bubble, in the folded thread, cannot be seen). */
-export function barState(events: ThreadEvent[], tasks: TaskCard[], o: { sending: boolean; workingSince?: number; unsent?: boolean }): BarState {
+ *  the box did not go (its bubble, in the folded thread, cannot be seen); `rendering`: the takes in flight in words
+ *  ("S3 take 3 rendering"), shown once her turn is over and it did not fail. */
+export function barState(events: ThreadEvent[], tasks: TaskCard[], o: { sending: boolean; workingSince?: number; unsent?: boolean; rendering?: string }): BarState {
   if (o.unsent) return { kind: 'unsent' };
   const running = tasks.filter((t) => t.state === 'running');
   if (o.sending && o.workingSince === undefined) return { kind: 'sending' };
@@ -46,10 +48,10 @@ export function barState(events: ThreadEvent[], tasks: TaskCard[], o: { sending:
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.kind === 'user') break;
-    if (e.kind === 'result') return e.ok ? { kind: 'done', at: e.at } : { kind: 'failed', at: e.at };
+    if (e.kind === 'result') return e.ok ? (o.rendering ? { kind: 'rendering', what: o.rendering } : { kind: 'done', at: e.at }) : { kind: 'failed', at: e.at };
     if (e.kind === 'error') return { kind: 'failed', at: e.at };
   }
-  return { kind: 'idle' };
+  return o.rendering ? { kind: 'rendering', what: o.rendering } : { kind: 'idle' };
 }
 
 /** "14:32" today, "20 Nov 14:32" another day. */

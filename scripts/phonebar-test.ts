@@ -20,6 +20,12 @@ const err: ThreadEvent = { kind: 'error', id: 'e1', at: at(9), text: 'Alma stopp
 const task = (id: string, state: TaskCard['state'], title = 'Alma › Scene 3 prompts'): TaskCard => ({ id, state, title, startedAt: at(3) } as TaskCard);
 
 ok('idle: nothing yet', barState([], [], { sending: false }).kind === 'idle');
+// a take in flight shows once her turn is over, never over a working or failed one
+const rend = barState([user, done], [], { sending: false, rendering: 'S3 take 3 rendering' });
+ok('rendering: a take in flight after a turn that ended well', rend.kind === 'rendering' && rend.what === 'S3 take 3 rendering', rend);
+ok('rendering: also with no turn yet', barState([], [], { sending: false, rendering: 'S3 take 3 rendering' }).kind === 'rendering');
+ok('rendering: her working turn comes first', barState([user], [], { sending: false, workingSince: T0, rendering: 'x' }).kind === 'working');
+ok('rendering: a failed turn comes first', barState([user, failed], [], { sending: false, rendering: 'x' }).kind === 'failed');
 ok('sending: the POST is out, the message not back', barState([], [], { sending: true, workingSince: T0 }).kind === 'sending');
 const got = barState([user], [], { sending: false, workingSince: T0 });
 ok('working: the message reached her', got.kind === 'working' && got.step === 'got your message', got);

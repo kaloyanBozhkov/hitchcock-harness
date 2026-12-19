@@ -75,7 +75,7 @@ function useFlip(list: React.RefObject<HTMLElement | null>, order: string, place
 }
 
 export function Sidebar({ current, onNavigate, onCollapse }: { current?: string; onNavigate?: () => void; onCollapse?: () => void }) {
-  const { films, library, drive: driveState, loaded, recent } = useFilms();
+  const { films, library, drive: driveState, quiet, loaded, recent } = useFilms();
   const onNew = usePathname() === '/films/new';
   const { state } = useFilm();
   const thread = useThread();
@@ -229,6 +229,7 @@ export function Sidebar({ current, onNavigate, onCollapse }: { current?: string;
         <Link href="/settings" onClick={onNavigate} aria-current={current === 'settings' ? 'page' : undefined}
           className={cn('flex h-9 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-[13.5px] no-underline hover:bg-panel', current === 'settings' ? 'bg-panel text-ink' : 'text-[#D4D4D8]')}><IconSettings />Settings</Link>
         <div className="flex items-center gap-2 px-2.5"><span className={cn('size-1.5 rounded-full', !loaded ? 'bg-mute' : drive ? 'bg-ok' : 'bg-bad')} />{!loaded ? 'Studio folder…' : drive ? 'Studio folder ready' : 'Studio folder missing'}</div>
+        {quiet && <div className="flex items-center gap-2 px-2.5 duration-200 animate-in fade-in motion-reduce:animate-none" title="Its last reading is shown; the app checks it again in the background"><span className="size-1.5 flex-none rounded-full bg-mute" /><span className="min-w-0 truncate">{quiet} not answering</span></div>}
         <div className="flex items-center gap-2 px-2.5"><span className={cn('size-1.5 rounded-full', thread.error ? 'bg-bad' : 'bg-ok')} />Alma · this Mac</div>
       </div>
     </nav>

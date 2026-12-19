@@ -29,7 +29,12 @@ export const InCutPlayer = forwardRef<PlayHandle, {
   ratio: string; tall?: boolean; phone?: boolean;
   /** Told when playing stops after it played (pause, the end, another take): the take was looked at. */
   onPlayed?: () => void;
-}>(function InCutPlayer({ plan, alone, ratio, tall, phone, onPlayed }, ref) {
+  /** The phone: the cut's one 480p file, played in place of the clips (relative to the film repo); and, while
+   *  there is none, what stands in the play button's place ("Render it in 480p"): the cut is never played live there. */
+  file?: string; playCtl?: React.ReactNode;
+  /** The line under a take that plays alone, when it is not the usual one. */
+  aloneWhy?: string;
+}>(function InCutPlayer({ plan, alone, ratio, tall, phone, onPlayed, file, playCtl, aloneWhy }, ref) {
   const tl = plan?.tl ?? alone!;
   const fps = tl.fps;
   const start = plan?.start ?? 0;
@@ -64,7 +69,9 @@ export const InCutPlayer = forwardRef<PlayHandle, {
     told();
   }, [told]);
   const playing = rate !== 0;
-  const toggle = useCallback(() => { if (rate !== 0) stop(); else play(); }, [rate, stop, play]);
+  // no live play of the cut where the play button is replaced (the phone with no 480p file yet)
+  const blocked = !!playCtl;
+  const toggle = useCallback(() => { if (rate !== 0) stop(); else if (!blocked) play(); }, [rate, stop, play, blocked]);
 
   // full screen (the Edit page's phone full screen, edit/phoneFull.ts, on the desktop too): the box itself, so the same
   // player plays on; the controls show while paused and for a moment after a move or a tap while it plays
@@ -86,7 +93,7 @@ export const InCutPlayer = forwardRef<PlayHandle, {
   const fullToggle = useCallback(() => { if (fs.full) fs.leave(); else { wake(); setBack(false); void fs.enter(); } }, [fs, wake]);
   useImperativeHandle(ref, () => ({ toggle, stop, full: fullToggle }), [toggle, stop, fullToggle]);
 
-  const seek = (f: number) => { if (rate !== 0) play(f); else setFrame(f); };
+  const seek = (f: number) => { if (rate !== 0 && !blocked) play(f); else setFrame(f); };
   const barRef = useRef<HTMLDivElement>(null);
   const fromBar = (clientX: number) => {
     const r = barRef.current?.getBoundingClientRect();
@@ -109,8 +116,8 @@ export const InCutPlayer = forwardRef<PlayHandle, {
         {/* the picture and what is drawn over it; turned a quarter for a wide film while the phone stands upright */}
         <div data-incut-stage onClick={fs.full ? () => { wake(); toggle(); } : undefined} className="absolute inset-0"
           style={fs.sideways ? { inset: 'auto', left: '50%', top: '50%', width: '100dvh', height: '100dvw', transform: 'translate(-50%, -50%) rotate(90deg)' } : undefined}>
-          <Viewer tl={tl} frame={frame} rate={rate} total={end} onFrame={setFrame} onEnd={() => { setRate(0); setFrame(Math.max(start, end - 1)); told(); }} className="absolute inset-0 size-full" />
-          {plan && <PlannedView tl={tl} frame={frame} playing={rate !== 0} />}
+          <Viewer key={file ?? 'clips'} tl={tl} frame={frame} rate={rate} total={end} file={file} onFrame={setFrame} onEnd={() => { setRate(0); setFrame(Math.max(start, end - 1)); told(); }} className={cn('absolute inset-0 size-full', file && 'duration-200 animate-in fade-in-0')} />
+          {plan && !file && <PlannedView tl={tl} frame={frame} playing={rate !== 0} />}
           {part && (
             <span key={part} data-part-chip className={cn('pointer-events-none absolute left-2 top-2 rounded-[5px] bg-[rgba(9,9,11,0.78)] px-1.5 py-0.5 text-[11px] font-medium text-ink duration-200 animate-in fade-in-0', fs.full && 'left-[max(12px,env(safe-area-inset-left))] top-[max(12px,env(safe-area-inset-top))] transition-opacity', fs.full && !ctl && 'opacity-0')}>{PART_WORDS[part]}</span>
           )}
@@ -118,10 +125,10 @@ export const InCutPlayer = forwardRef<PlayHandle, {
             // full screen: play, where it is, the way back to the take; they fade while it plays
             <div onClick={(e) => e.stopPropagation()} data-incut-full-bar
               className={cn('absolute inset-x-0 bottom-0 z-[7] flex items-center gap-3 bg-gradient-to-t from-black/85 to-transparent px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-12 transition-opacity duration-300', ctl ? 'opacity-100' : 'pointer-events-none opacity-0')}>
-              <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={() => { toggle(); wake(); }} className="flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-ink text-bg">
+              {playCtl ?? <button key="play" type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={() => { toggle(); wake(); }} className="flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-ink text-bg duration-200 animate-in fade-in-0">
                 {playing ? <span className="flex gap-[3px]"><span className="h-3 w-[3px] bg-bg" /><span className="h-3 w-[3px] bg-bg" /></span> : <IconPlay size={13} />}
-              </button>
-              {plan?.before && <button type="button" onClick={() => { play(plan.take.from); wake(); }} className="inline-flex h-9 flex-none cursor-pointer items-center rounded-lg border border-white/20 bg-black/40 px-3 text-[12.5px] text-ink">From the take</button>}
+              </button>}
+              {plan?.before && !blocked && <button type="button" onClick={() => { play(plan.take.from); wake(); }} className="inline-flex h-9 flex-none cursor-pointer items-center rounded-lg border border-white/20 bg-black/40 px-3 text-[12.5px] text-ink">From the take</button>}
               <span className="ml-auto flex-none font-mono text-[12px] tabular-nums text-ink">{clock(Math.max(0, frame - start) / fps)} / {clock((end - start) / fps)}</span>
             </div>
           )}
@@ -159,18 +166,18 @@ export const InCutPlayer = forwardRef<PlayHandle, {
       )}
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <button type="button" onClick={toggle} data-play aria-pressed={playing}
-          className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-ink px-3.5 text-[13px] font-medium text-bg transition-opacity duration-200 hover:opacity-90 max-[760px]:h-11">
+        {playCtl ?? <button key="play" type="button" onClick={toggle} data-play aria-pressed={playing}
+          className={cn('inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-ink px-3.5 text-[13px] font-medium text-bg transition-opacity duration-200 hover:opacity-90 max-[760px]:h-11', phone && 'duration-200 animate-in fade-in-0')}>
           {playing ? <span aria-hidden="true" className="flex gap-[3px]"><span className="h-3 w-[3px] rounded-sm bg-bg" /><span className="h-3 w-[3px] rounded-sm bg-bg" /></span> : <IconPlay size={11} />}
           {playing ? 'Pause' : plan ? 'Play in the cut' : 'Play'}<kbd className="ml-0.5 font-sans text-[11px] font-normal opacity-60 max-[760px]:hidden">Enter</kbd>
-        </button>
-        {plan?.before && (
+        </button>}
+        {plan?.before && !blocked && (
           <button type="button" onClick={() => play(plan.take.from)} data-from-take
             className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-edge px-3 text-[12.5px] text-ink-3 transition-colors duration-200 hover:bg-raised hover:text-ink max-[760px]:h-11">From the take</button>
         )}
         <span data-clock className="ml-auto flex-none whitespace-nowrap font-mono text-[11.5px] tabular-nums text-sub">{clock(Math.max(0, frame - start) / fps)} / {clock((end - start) / fps)}</span>
       </div>
-      {!plan && <p data-alone-why className="m-0 text-[12px] text-mute duration-200 animate-in fade-in-0">Not in the film yet: nothing before or after to play.</p>}
+      {!plan && <p data-alone-why className="m-0 text-[12px] text-mute duration-200 animate-in fade-in-0">{aloneWhy ?? 'Not in the film yet: nothing before or after to play.'}</p>}
     </div>
   );
 });

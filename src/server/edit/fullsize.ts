@@ -13,6 +13,9 @@
 //   - a made piece (a title card) has its full-size original beside it: `…-480x854.mp4` → `…-1080x1920.mp4` (the cut's
 //     size); a picture file that is already at the cut's size is its own original (14 Nov).
 // The master render reads the same (render.ts, through picturePieces).
+// The takes looked at are those of the working cut (cut/working.json, the unsaved edits the Edit page shows) as well as
+// the saved versions' (a take put in after the last save and already upscaled once read as 480p, and the page offered
+// to upscale it again).
 // The cheap pass is called "Higgsfield" when the film's folder shows an upscale run (video/1080/upscale/ or
 // video/1080/segments/segments.json), else "upscaled".
 import { promises as fs } from 'node:fs';
@@ -22,11 +25,13 @@ import { atCutSize, resClass, type FullBase, type FullInfo, type ResClass } from
 import { probe } from './probe';
 import type { FilmTarget } from '../actions/film';
 import { readVersion, readVersions, resolveSrc } from './timeline';
+import { diskStore, peekWorking } from './working';
 
 const exists = (p: string) => fs.access(p).then(() => true, () => false);
 const names = (p: string) => fs.readdir(p).catch(() => [] as string[]);
 
-/** `also`: timelines whose clips need their files too (a render of a version that is not the current one). */
+/** `also`: timelines whose clips need their files too (a render of a version that is not the current one). The
+ *  current version, the working cut and every base's version are always read. */
 export async function readFullSize(film: FilmTarget, also: Timeline[] = []): Promise<FullInfo> {
   const rel = (p: string) => path.relative(film.repo, path.join(film.dir, p)).split(path.sep).join('/');
   const seed = (await exists(path.join(film.dir, 'video/1080/upscale'))) || (await exists(path.join(film.dir, 'video/1080/segments/segments.json')));
@@ -37,9 +42,12 @@ export async function readFullSize(film: FilmTarget, also: Timeline[] = []): Pro
     if (m) bases.push({ version: m[1], path: rel(`video/1080/${n}`), frames: (await probe(path.join(film.dir, 'video/1080', n)))?.video?.frames, label });
   }
   // each take's own full-size file, for the clips of the current version and of every base's version
-  const tls: Timeline[] = [...also];
+  const tls: Pick<Timeline, 'tracks' | 'width' | 'height'>[] = [...also];
   const { current } = await readVersions(film).catch(() => ({ current: undefined }));
   if (current) tls.push(current);
+  // the working cut, read only (nothing seeded or repaired): a take put in since the last save counts as well
+  const working = (await peekWorking(diskStore(film)).catch(() => undefined))?.working;
+  if (working && Array.isArray(working.tracks)) tls.push(working);
   for (const b of bases) { const t = await readVersion(film, b.version).catch(() => undefined); if (t) tls.push(t); }
   const takes: Record<string, string> = {};
   const upscaled: Record<string, string> = {};

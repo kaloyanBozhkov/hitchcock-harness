@@ -124,8 +124,8 @@ async function folder(label: string, p: string | undefined, slow = false, note?:
   const app = process.cwd().replace(/\/$/, '');
   const shown = p.startsWith(app + path.sep) ? p.slice(app.length + 1) : p.replace(/^\/(?:Users|home)\/[^/]+\//, '~/');
   if (slow) {
-    const l = await listSlow(p, 4000);
-    return { label, path: p, shown, state: l ? 'connected' : 'no answer', note: l ? note : 'no answer within 4 s: macOS may be waiting on a permission prompt' };
+    const l = await listSlow(p);
+    return { label, path: p, shown, state: l ? 'connected' : 'no answer', note: l ? note : 'not answering (checked again in the background): macOS may be waiting on a macOS permission prompt' };
   }
   try {
     await fs.stat(p);

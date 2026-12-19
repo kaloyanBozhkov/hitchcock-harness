@@ -6,12 +6,13 @@
 // readFullSize: the full-size take is its own original, the small one is still scaled up, the pair is counted once.
 // One line per check, a summary line, exit 1 when any check fails. Writes only in the OS temp folder.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { atCutSize, clipMarks, hasOwnFull, madeFull, picturePieces, pictureMade, resClass, scaledUpWords } from '../src/components/edit/fullsize';
 import { liveMarks } from '../src/components/edit/marks';
 import { readFullSize } from '../src/server/edit/fullsize';
+import { diskStore, ensureWorking, step } from '../src/server/edit/working';
 import { FFMPEG } from '../src/server/edit/probe';
 import type { FilmTarget } from '../src/server/actions/film';
 import type { Timeline } from '../src/server/types';
@@ -81,6 +82,42 @@ try {
   const gone = { ...tl, tracks: [{ ...tl.tracks[0], clips: [clip('z', 'generations/S0/takes/take1/S0-take1-480p.mp4', 0)] }] } as unknown as Timeline;
   const info2 = await readFullSize(film, [gone]);
   ok('a missing file falls back to its name: 480p, nothing full size', info2.sizes?.[src('generations/S0/takes/take1/S0-take1-480p.mp4')] === '480p' && !Object.keys(info2.originals ?? {}).length, info2);
+
+  // ---- a take in the working cut only (put in after the last save), its upscaled file on disk
+  const UP = 'generations/S2/takes/take4/S2-take4-480p.mp4';
+  make(UP, 480, 854);
+  make(UP.replace('-480p.', '-1080p-up.'), 1080, 1920);
+  make(SMALL.replace('S6', 'S7'), 480, 854);
+  const vclip = (id: string, r: string, at: number) => ({ id, src: src(r), at, in: 0, out: 2 });
+  const v1 = { version: 'v1', fps: 24, width: 1080, height: 1920, at: '2026-12-02T10:00:00.000Z', note: 'saved', by: 'user',
+    tracks: [{ id: 'V1', kind: 'video', name: 'V1', clips: [vclip('s', SMALL.replace('S6', 'S7'), 0)] }] };
+  mkdirSync(path.join(film.dir, 'cut'), { recursive: true });
+  // the first fixture's version leaves no file behind: only this film's v1 is saved
+  writeFileSync(path.join(film.dir, 'cut/v1.json'), JSON.stringify(v1));
+  const store = diskStore(film);
+  const w0 = await ensureWorking(store);
+  ok('fixture: the working cut is seeded from v1', !!w0 && w0.working.version === 'v1', w0?.working);
+  const added = await step(store, { rev: w0!.working.rev, words: 'put S2 take 4 in', by: 'user',
+    tracks: [{ id: 'V1', kind: 'video', name: 'V1', clips: [vclip('s', SMALL.replace('S6', 'S7'), 0), vclip('u', UP, 2)] }] as unknown as Timeline['tracks'] });
+  ok('fixture: the take is in the working cut, unsaved', added.working.edited && added.working.tracks[0].clips.length === 2, added.working);
+  const workingFile = readFileSync(path.join(film.dir, 'cut/working.json'), 'utf8');
+  const info3 = await readFullSize(film);   // what GET …/full answers
+  ok('the working cut\'s take reads as upscaled (its upscaled file)', info3.upscaled?.[src(UP)] === src(UP.replace('-480p.', '-1080p-up.')), info3.upscaled);
+  ok('its size is still known (480p, the badge says upscaled, not "full")', info3.sizes?.[src(UP)] === '480p' && !madeFull(info3, src(UP)), info3.sizes);
+  ok('the saved take with no full-size file is still small', !info3.upscaled?.[src(SMALL.replace('S6', 'S7'))] && !info3.takes[src(SMALL.replace('S6', 'S7'))]);
+  ok('the file time of the upscaled take is read (master staleness)', !!info3.times?.[src(UP.replace('-480p.', '-1080p-up.'))]);
+  const wtl = { ...v1, tracks: added.working.tracks } as unknown as Timeline;
+  const wp = picturePieces(wtl, info3);
+  ok('the 1080p view plays the take from its upscaled file', wp.some((p) => p.clip.id === 'u' && p.kind === 'upscaled'), wp.map((p) => [p.clip.id, p.kind]));
+  const wm = pictureMade(wp);
+  const wshots = Object.fromEntries(wm.sources.map((x) => [x.kind, x.shots]));
+  ok('"Upscale on Higgsfield" offers only the 480p shot, not the upscaled take', wp.filter((p) => p.kind === 'small').map((p) => p.clip.id).join() === 's', wp.map((p) => [p.clip.id, p.kind]));
+  ok('Full size: 1 of 2 shots (1 upscaled, 1 scaled up)', wshots.upscaled === 1 && wshots.small === 1 && wm.shots === 2, wshots);
+  ok('reading it wrote nothing (working.json unchanged)', readFileSync(path.join(film.dir, 'cut/working.json'), 'utf8') === workingFile);
+  // a render of the saved v1 is unchanged: v1 has no such clip, and its own pieces are as before
+  const v1tl = { ...v1 } as unknown as Timeline;
+  const rp = picturePieces(v1tl, await readFullSize(film, [v1tl]));
+  ok('a render of saved v1: its one shot still scaled up, nothing else', rp.length === 1 && rp[0].kind === 'small', rp.map((p) => [p.clip.id, p.kind]));
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

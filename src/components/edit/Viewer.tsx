@@ -20,6 +20,8 @@ import { endF, pictureSegments, speedOf, startF } from './model';
 import { dissolveJoins, placeClip, picturePieces, videoLayout, type FullBase, type FullInfo, type Piece, type Placed } from './fullsize';
 import { levelAt } from './controls';
 import { fadeDb } from './fades';
+import { ownPause } from './ownPause';
+import { streamTrouble } from './streamWatch';
 
 interface Props {
   tl: Timeline;
@@ -28,6 +30,11 @@ interface Props {
   total: number;
   /** A rendered file to play whole instead of the cut (the phone's 480p), relative to the film repo. */
   file?: string;
+  /** The phone's cut stream (useCutStream.ts): an HLS master playlist's URL, played whole by the same file player (the
+   *  video's own clock, so a pause reports the frame on screen). */
+  stream?: string;
+  /** The stream did not play (streamWatch.ts: an error, no start after a press, a stall with nothing loaded): why. */
+  onStreamFail?: (why: string) => void;
   onFrame: (f: number) => void;
   onEnd: () => void;
   className?: string;
@@ -45,7 +52,7 @@ interface Props {
 interface Voice { el: HTMLAudioElement; gain?: GainNode; src?: string; wired?: boolean }
 /** Stops an element only when it plays (pause() on every element on every screen frame was about 20,000 calls in 30 s
  *  of play; on an element already paused it does nothing but costs a call into the browser). */
-const halt = (el: HTMLMediaElement) => { if (!el.paused) el.pause(); };
+const halt = (el: HTMLMediaElement) => ownPause(el);
 /** The element has loaded everything from where it is to the end of its file (at a file's end there is no more data to
  *  wait for, so it never reports that it can play on). */
 const loadedToEnd = (el: HTMLMediaElement): boolean => {
@@ -216,15 +223,42 @@ function useAudioMix(tl: Timeline, solo?: Set<string>) {
 const PARK_MS = 150;
 
 export function Viewer(p: Props) {
+  if (p.stream && !p.full) return <FileViewer {...p} file={p.stream} url={p.stream} />;
   return p.file && !p.full ? <FileViewer {...p} file={p.file} /> : <CutViewer {...p} />;
 }
 
 /** One file (the phone's 480p): the video's own clock while playing forward, seeks otherwise. */
-function FileViewer({ tl, frame, rate, total, file, onFrame, onEnd, className }: Props & { file: string }) {
+function FileViewer({ tl, frame, rate, total, file, url, onFrame, onEnd, onStreamFail, className }: Props & { file: string; url?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const fps = tl.fps;
-  const cb = useRef({ onFrame, onEnd, frame, rate });
-  useEffect(() => { cb.current = { onFrame, onEnd, frame, rate }; });
+  const cb = useRef({ onFrame, onEnd, frame, rate, onStreamFail });
+  useEffect(() => { cb.current = { onFrame, onEnd, frame, rate, onStreamFail }; });
+  // the stream's watch (streamWatch.ts): from the first play press, four looks a second; told once
+  const watch = useRef<{ pressed?: number; playable: boolean; t: number; at: number; told: boolean }>({ playable: false, t: -1, at: 0, told: false });
+  const tell = useCallback((why: string) => {
+    if (!url || watch.current.told) return;
+    watch.current.told = true;
+    cb.current.onStreamFail?.(why);
+  }, [url]);
+  useEffect(() => {
+    if (!url || rate <= 0) return;
+    const w = watch.current;
+    const now0 = performance.now();
+    w.pressed ??= now0;
+    w.at = now0; w.t = -1;
+    const look = setInterval(() => {
+      const v = ref.current;
+      if (!v) return;
+      const now = performance.now();
+      if (v.readyState >= 3) w.playable = true;
+      if (v.currentTime !== w.t || v.paused) { w.t = v.currentTime; w.at = now; }
+      let ahead = 0;
+      for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.05 && v.buffered.end(i) > v.currentTime) ahead = v.buffered.end(i) - v.currentTime;
+      const why = streamTrouble({ error: v.error?.code, sincePlay: now - w.pressed!, readyState: v.readyState, everPlayable: w.playable, stuckMs: now - w.at, aheadS: ahead, ended: v.ended });
+      if (why) tell(why);
+    }, 250);
+    return () => clearInterval(look);
+  }, [url, rate, tell]);
   // The file is not at the playhead until it has loaded and been moved there. Until then the player must not
   // drive the playhead: a file that landed while the cut was playing used to report its own start, frame 0,
   // and the film jumped back to the beginning (the user, 13 Nov).
@@ -268,7 +302,8 @@ function FileViewer({ tl, frame, rate, total, file, onFrame, onEnd, className }:
   }, [frame, rate, fps]);
 
   return (
-    <video ref={ref} src={mediaUrl(file)} playsInline preload="metadata" data-file={file} className={className} onEnded={() => onEnd()}
+    <video ref={ref} src={url ?? mediaUrl(file)} playsInline preload="metadata" data-file={file} className={className} onEnded={() => onEnd()}
+      onError={(e) => { if (url) tell(`the phone could not read the stream (error ${e.currentTarget.error?.code ?? '?'})`); }}
       onLoadedMetadata={(e) => {
         const v = e.currentTarget;
         v.currentTime = cb.current.frame / fps;

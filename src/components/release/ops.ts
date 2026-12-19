@@ -20,6 +20,10 @@ export type ReleaseOp =
   /** The text in the box kept as the option it was edited from: the candidate's text becomes the field's
    *  text, marked as the user's, on every platform sharing the field; then, with `switchTo`, that candidate is used. */
   | { op: 'saveOption'; platform: string; field: string; candidate: string; switchTo?: string }
+  /** "Add to list": the user's words, which are no option's, added as the field's FIRST option
+   *  (`{id: "mine-<n>", does: "your title", edited: true}`) and selected, on every platform sharing the field. So the
+   *  user's own options sit at the top, the newest first. Words that are an option already select that option. */
+  | { op: 'addOption'; platform: string; field: string; text: string }
   /** The user's own text for a whole box of several fields (ASKS 57): `part` is the posted part ("caption"), `tags`
    *  its Tags box instead of its text. The first field of the box holds the whole text as the user's own; the box's
    *  other fields become empty own text (an empty field is left out of the posted text), their candidates kept. On
@@ -80,7 +84,7 @@ export type ReleaseOp =
   | { op: 'request'; platform: string; what: 'unschedule' | 'stop' | 'check' };
 
 export type OpName = ReleaseOp['op'];
-export const OP_NAMES: OpName[] = ['pick', 'setText', 'saveOption', 'setPartText', 'confirm', 'tick', 'setRoute', 'unlink', 'link', 'nameFinal', 'ask', 'cancelAsk', 'go', 'pasteLink', 'postedNoLink', 'removeLink', 'answer', 'undoAnswer', 'pickThumbnail', 'thumbnailOwn', 'pickFrame', 'frameToOthers', 'request'];
+export const OP_NAMES: OpName[] = ['pick', 'setText', 'saveOption', 'addOption', 'setPartText', 'confirm', 'tick', 'setRoute', 'unlink', 'link', 'nameFinal', 'ask', 'cancelAsk', 'go', 'pasteLink', 'postedNoLink', 'removeLink', 'answer', 'undoAnswer', 'pickThumbnail', 'thumbnailOwn', 'pickFrame', 'frameToOthers', 'request'];
 
 /** `spread`: the user's first title or text, set on the other platforms in the same write (spread.ts). */
 export type OpResult = { ok: true; file: ReleaseFile; said: string; spread?: Spread[] } | { ok: false; refused: string };
@@ -166,7 +170,7 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
   const fids = 'field' in op ? [op.field, ...('fields' in op ? op.fields ?? [] : [])] : box ? box.fields.map((k) => k.id) : [];
   dropMarkers(r.file, p.id, fids);
   let role: Role | undefined;
-  if (op.op === 'pick' || op.op === 'setText' || op.op === 'saveOption') role = op.op === 'setText' && op.tags ? undefined : roleOf(p, op.field);
+  if (op.op === 'pick' || op.op === 'setText' || op.op === 'saveOption' || op.op === 'addOption') role = op.op === 'setText' && op.tags ? undefined : roleOf(p, op.field);
   else if (op.op === 'setPartText' && !op.tags && !op.back) role = roleOfBox(p, fids);
   const s = role && spreadRole(r.file, p.id, role, now);
   return s ? { ...r, said: `${r.said}. ${spreadLine(s)}`, spread: [s] } : r;
@@ -241,6 +245,32 @@ function applyOne(file: ReleaseFile | undefined, op: ReleaseOp, now: Date): OpRe
       return { ok: true, file: f, said: to
         ? `Kept the changed ${lower(x.f!.label)} as "${c.does}" and used "${to.does}" for ${names(f, x.p, x.f!)}`
         : `Kept the changed ${lower(x.f!.label)} as "${c.does}" for ${names(f, x.p, x.f!)}` };
+    }
+    case 'addOption': {
+      const x = find(f, op.platform, op.field);
+      if (typeof x === 'string') return no(x);
+      if (typeof op.text !== 'string' || !op.text.trim()) return no(`The ${lower(x.f!.label)} is empty: there is nothing to add.`);
+      const why = editCheck(f, x.p, x.f!, now);
+      if (why) return no(why);
+      for (const id of factIdsIn(op.text)) if (!f.facts.some((k) => k.id === id)) return no(`{${id}} is not a fact of this release.`);
+      const there = x.f!.candidates.find((k) => k.text === op.text);
+      if (there) {
+        setGroup(f, x.p, x.f!, there.text, { pick: there.id });
+        return { ok: true, file: f, said: `"${there.does}" is in the list already: picked it for the ${lower(x.f!.label)} of ${names(f, x.p, x.f!)}` };
+      }
+      // one id free on every platform of the group; each keeps its own list, the new option first in each
+      const gs = group(f, x.p, x.f!).map((q) => q.fields.find((k) => k.id === x.f!.id)).filter((g): g is Field => !!g);
+      const taken = new Set(gs.flatMap((g) => g.candidates.map((c) => c.id)));
+      let n = 1;
+      while (taken.has(`mine-${n}`)) n++;
+      const id = `mine-${n}`;
+      const does = `your ${lower(x.f!.label)}`;
+      // the user's own words in the box were being typed over: the added words are them now, not kept as "Your text"
+      const typedOver = new Set(gs.filter((g) => g.own && !g.from));
+      for (const g of gs) g.candidates.unshift({ id, text: op.text, does, edited: true });
+      setGroup(f, x.p, x.f!, op.text, { pick: id });
+      for (const g of gs) if (g.ownWas === op.text || typedOver.has(g)) delete g.ownWas;
+      return { ok: true, file: f, said: `Added their own ${lower(x.f!.label)} to the top of the list and picked it for ${names(f, x.p, x.f!)}` };
     }
     case 'setPartText': {
       const x = find(f, op.platform);
@@ -730,7 +760,7 @@ export function parseOp(raw: unknown): ReleaseOp | string {
   if (typeof o.op !== 'string' || !(OP_NAMES as string[]).includes(o.op)) return `"op" must be one of ${OP_NAMES.join(', ')}.`;
   const need = (...keys: string[]) => keys.filter((k) => typeof o[k] !== 'string');
   const want: Record<OpName, string[]> = {
-    pick: ['platform', 'field', 'candidate'], saveOption: ['platform', 'field', 'candidate'], setText: ['platform', 'field', 'text'], setPartText: ['platform', 'part', 'text'], confirm: ['fact', 'value'], tick: ['platform', 'list', 'step'],
+    pick: ['platform', 'field', 'candidate'], saveOption: ['platform', 'field', 'candidate'], addOption: ['platform', 'field', 'text'], setText: ['platform', 'field', 'text'], setPartText: ['platform', 'part', 'text'], confirm: ['fact', 'value'], tick: ['platform', 'list', 'step'],
     setRoute: ['platform', 'route'], unlink: ['platform', 'field'], link: ['platform', 'field', 'with'], nameFinal: [], ask: ['platform', 'when'],
     cancelAsk: ['platform'], go: ['platform'], pasteLink: ['platform', 'link'], postedNoLink: ['platform'], removeLink: ['platform'], answer: ['platform', 'field', 'note', 'action'], undoAnswer: [],
     pickThumbnail: ['platform', 'option'], thumbnailOwn: ['platform'], pickFrame: ['platform'], frameToOthers: ['platform'], request: ['platform', 'what'],

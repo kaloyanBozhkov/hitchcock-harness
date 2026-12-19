@@ -152,6 +152,10 @@ export interface TakeRef {
   /** The record of what was sent to the model for this take, relative to the film folder
    *  (generations/<G>/takes/take<N>/<G>-take<N>-sent.json, written at submission). */
   sent?: string;
+  /** Sent and not back yet: a job id with no video beside it, no blocked.txt or failed.txt and no refund row.
+   *  `at`: when it went out (the sent record's `submitted`, else the job id file's time); `model`: "MAGI-2",
+   *  "Seedance draft", from its spend row or sent record; `on`: the service ("Higgsfield", "fal"), when either names it. */
+  flight?: { at: string; model?: string; on?: string };
 }
 
 /** How the current cut was read: the cut's name, the files it came from, the date, and a one-line label
@@ -643,7 +647,14 @@ export interface TimelineTrack {
   cleanedFrom?: string;
   clips: TimelineClip[];
 }
-export interface TimelineMarker { at: number; text: string; by?: 'user' | 'alma' }
+export interface TimelineMarker {
+  at: number; text: string; by?: 'user' | 'alma';
+  /** A note the user left for Alma on the phone while watching (notesForAlma.ts): it waits on the cut as this
+   *  marker and goes to her with the others of the pass, in one message, with "Send notes to Alma". */
+  forAlma?: true;
+  /** When that note went to Alma (ISO time): it is shown as sent and never sent again. */
+  sent?: string;
+}
 /** What a master's picture was made from (14 Nov): per source, the shots (picture clips, split at their takes' shot
  *  cuts as the Edit page shows them) and frames. A shot counts as "small" when any of its frames is scaled up from
  *  480p, else under the source that gives most of its frames. Absent on renders made before it was recorded. */

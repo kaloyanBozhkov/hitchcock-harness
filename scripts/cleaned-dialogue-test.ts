@@ -394,6 +394,132 @@ async function main(): Promise<void> {
     // and the S2 clip lists only S2's
     assert.deepEqual(Cl.cleanedOptionFit(tl, { trackId: 'A4', clipId: 'k2-clean' }, g)!.fit.map((o) => o.src), [g[0].src]);
   });
+
+  // ---- the shape of a real cut with edits: a pick-up's take over a cleaned shot, and the
+  // sound that sat on "A4 Dialogue demucsed" with nothing under it, after which the cut refused every drop of Alma's
+  {
+    const G = 'assets/films/d/generations', A = 'assets/films/d/audio/cleaned';
+    const T2 = `${G}/S3/takes/take2/S3-take2-480p.mp4`, T1 = `${G}/S3/takes/take1/S3-take1-480p.mp4`, FX = `${G}/FIX-unsure-S3/takes/take1/FIX-unsure-S3-take1-480p.mp4`;
+    const s3 = { id: 'cmx0id2gwg', src: T2, in: 7.041667, out: 10.041667, at: 45.25, label: 'S3 · take 2 · shot 3', takeRef: { scene: 'S3', take: 'take 2' } };
+    const s4 = { id: 'cmx0ig0ehm', src: T1, in: 9.375, out: 11.041667, at: 48.25, label: 'S3 · take 1 · shot 4', takeRef: { scene: 'S3', take: 'take 1' } };
+    const s8 = { id: 'cmx0ie9mtl', src: T2, in: 19.958333, out: 22.041667, at: 59, label: 'S3 · take 2 · shot 8', takeRef: { scene: 'S3', take: 'take 2' } };
+    /** v36's S3 shots 3, 4 and 8, with shot 3 cleaned as Alma's drop cleans one (and shot 8 as in v36), take 2's shot 4
+     *  sound on A2 Dialogue 2, an empty V2 and an effects track. */
+    const real = (): Timeline => ({ version: 'v36', fps: 24, width: 480, height: 854, at: '', markers: [], tracks: [
+      { id: 'V2', kind: 'video', name: 'Inserts', clips: [] },
+      { id: 'V1', kind: 'video', name: 'Picture', clips: [s3, s4, s8] },
+      { id: 'A1', kind: 'audio', name: 'Dialogue', clips: [{ ...s3, id: 'cmx0id2gwga', muted: true }, { ...s4, id: 'cmx0ig0ehma' }, { ...s8, id: 'cmx0ie9mtla', muted: true }] },
+      { id: 'A4', kind: 'audio', name: 'Dialogue demucsed', cleanedFrom: 'A1', clips: [{ ...s3, id: 'cmx0id2gwga-clean', src: `${A}/S3-take2-demucs.wav` }, { ...s8, id: 'cmx0ie9mtla-clean', src: `${A}/S3-take2-demucs-drums-only-v3.wav` }] },
+      { id: 'A2', kind: 'audio', name: 'Dialogue 2', clips: [{ id: 'cmx0ig0ehm-t2snd', src: T2, in: 10.042, out: 11.708667, at: 48.25, unlinked: true, label: 'S3 · take 2 · shot 4 (sound)' }] },
+      { id: 'A3', kind: 'audio', name: 'Effects', clips: [] },
+    ] });
+    const by: import('../src/components/edit/shots').BySrc = new Map([
+      [T2, { src: T2, scene: 'S3', name: 'take 2', seconds: 22.08, cuts: [4.291667, 7.041667, 10.041667, 19.958333], state: 'ready' as const }],
+      [T1, { src: T1, scene: 'S3', name: 'take 1', seconds: 22.2, cuts: [1, 2, 9.375, 11.041667], state: 'ready' as const }],
+      [FX, { src: FX, scene: 'S3', name: 'take 1', seconds: 6.041667, cuts: [5.166667], ids: [3, 4], state: 'ready' as const }],
+    ]);
+    const film3 = Tl.filmTargetOf('x', '/tmp/hh-cleaned-x', '/tmp/hh-cleaned-x');
+    /** The page's own step (EditPage apply): keepCleaned, then the overlapping sounds side by side. */
+    const page = (before: Timeline, e: { tl: Timeline } | undefined) => { assert.ok(e, 'a step'); return M.tidyOverlaps(Cl.keepCleaned(before, e.tl).tl).tl; };
+    /** The cut after a page step takes any later drop of Alma's: every cleaned clip over its muted original (the drop's
+     *  own rule, the server's), checked with the step's cut as the base and without one. */
+    const takesDrops = async (tl: Timeline, what: string) => {
+      assert.deepEqual(Cl.cleanedDropProblems(tl), [], `${what}: the cut as a whole`);
+      assert.deepEqual((await Tl.validateTimeline(tl, film3, { files: false, drop: true, base: tl })).problems, [], `${what}: an unrelated drop on it`);
+    };
+    const strays = (tl: Timeline) => tl.tracks.filter((t) => t.cleanedFrom).flatMap((t) => t.clips.filter((c) => !Cl.twinOf(tl, { trackId: t.id, clipId: c.id })).map((c) => `${t.id}:${c.id}`));
+    const swapped = (tl: Timeline, what: string) => {
+      assert.ok(!T(tl, 'A4').clips.some((c) => c.at < 50 && c.at + c.out - c.in > 45.25), `${what}: the cleaned clip of the old take is off`);
+      assert.ok(T(tl, 'A4').clips.some((c) => c.id === 'cmx0ie9mtla-clean'), `${what}: shot 8's clean stays`);
+      const snd = T(tl, 'A1').clips.find((c) => c.src === FX)!;
+      assert.ok(snd && !snd.muted && snd.notCleaned === 'take changed', `${what}: the new sound on A1, playing, marked: ${JSON.stringify(snd)}`);
+      const pic = T(tl, 'V1').clips.find((c) => c.src === FX)!;
+      assert.ok(pic.at === snd.at && pic.out - pic.in === snd.out - snd.in, `${what}: the sound as long as its picture, under it`);
+      assert.ok(!T(tl, 'A1').clips.some((c) => c.src === T2 && c.at === 45.25), `${what}: the old take's sound gone`);
+      assert.deepEqual(strays(tl), [], what);
+    };
+    await ok('the pick-up\'s take put in place of a cleaned shot (Takes view click and bring back = putShot, the Takes view\'s and the New takes page\'s Use = withPicks): cleaned clip off, its own sound on A1 unmuted and marked, the cut takes a later drop', async () => {
+      const tl0 = real();
+      await takesDrops(tl0, 'the fixture');
+      const put = page(tl0, Sh.putShot(tl0, 'S3', 3, by.get(FX)!, 'FIX-unsure-S3 · take 1', by));
+      swapped(put, 'putShot');
+      await takesDrops(put, 'putShot');
+      const use = page(tl0, Sh.withPicks(tl0, [{ scene: 'S3', n: 3, src: FX }], by, new Map()));
+      swapped(use, 'withPicks');
+      await takesDrops(use, 'withPicks');
+    });
+    await ok('"Replace with another take…" (clip menu and Inspector) on the cleaned shot: the same, the cut takes a later drop', async () => {
+      const tl0 = real();
+      const e = page(tl0, M.replaceTake(tl0, { trackId: 'V1', clipId: 'cmx0id2gwg' }, FX, { scene: 'S3', take: 'FIX-unsure-S3 · take 1' }, 'S3 · FIX-unsure-S3 · take 1', 6.041667));
+      assert.equal(C(e, 'A1', 'cmx0id2gwga')!.src, FX);
+      assert.ok(!C(e, 'A1', 'cmx0id2gwga')!.muted && C(e, 'A1', 'cmx0id2gwga')!.notCleaned === 'take changed');
+      assert.equal(C(e, 'A4', 'cmx0id2gwga-clean'), undefined);
+      assert.deepEqual(strays(e), []);
+      await takesDrops(e, 'replaceTake');
+    });
+    await ok('what put the sound on A4 (the user unlinked it and dragged it a row down, as S1 shot 3 in v35): the page refuses a cleaned track as a move, a group move, a paste or a dropped file\'s or take\'s sound', async () => {
+      const tl0 = real();
+      const put = page(tl0, Sh.putShot(tl0, 'S3', 3, by.get(FX)!, 'FIX-unsure-S3 · take 1', by));
+      const pic = T(put, 'V1').clips.find((c) => c.src === FX)!, snd = T(put, 'A1').clips.find((c) => c.src === FX)!;
+      const un = page(put, M.setLinked(put, { trackId: 'V1', clipId: pic.id }, false));
+      const r = { trackId: 'A1', clipId: snd.id };
+      assert.equal(M.canMoveToTrack(un, r, 'A4'), false);
+      assert.equal(M.whyNotMoveToTrack(un, r, 'A4'), 'cleaned versions only');
+      assert.equal(M.moveToTrack(un, r, 'A4'), undefined);
+      assert.match(M.planTrackMove(un, [r], r, 'A4').why ?? '', /A4 Dialogue demucsed holds only the cleaned versions of A1 Dialogue's clips/);
+      // Dialogue 2 still takes it, as before
+      assert.ok(M.moveToTrack(un, r, 'A2'));
+      // a paste onto A4 is refused; a cleaned clip copied and pasted goes on the track it was cleaned from
+      assert.match(M.pasteClip(un, snd, 'A4', 2000).error ?? '', /holds only the cleaned versions/);
+      const cc = C(un, 'A4', 'cmx0ie9mtla-clean')!;
+      const pc = M.pasteClips(un, [{ clip: cc, kind: 'audio', trackId: 'A4' }], 24 * 70).edit!;
+      assert.deepEqual(pc.refs.map((x) => x.trackId), ['A1']);
+      // a take dragged onto V2 over shot 4 (A4 is free there): its sound goes on an effects track, never on A4
+      const P = await import('../src/components/edit/dragTake');
+      const d = P.placeTake(tl0, { t: by.get(FX)!, n: 3 }, 'take 1', 'V2', 24 * 48.25 + 2).edit!;
+      assert.deepEqual(strays(d.tl), []);
+      assert.ok(d.tl.tracks.find((t) => t.clips.some((c) => c.id === `${d.ref.clipId}a`))!.id !== 'A4');
+      const PF = await import('../src/components/edit/placeFile');
+      assert.equal(PF.trackForFile(tl0, 'audio', ['A4'], 1158, 1190)!.id, 'A3');
+    });
+    await ok('the sound run past its shorter picture over the next shot goes beside the dialogue (Dialogue 3, as Alma laid it in v37), and the cut takes a later drop', async () => {
+      const tl0 = real();
+      const put = page(tl0, Sh.putShot(tl0, 'S3', 3, by.get(FX)!, 'FIX-unsure-S3 · take 1', by));
+      const pic = T(put, 'V1').clips.find((c) => c.src === FX)!;
+      const un = page(put, M.setLinked(put, { trackId: 'V1', clipId: pic.id }, false));
+      const long = JSON.parse(JSON.stringify(un)) as Timeline;
+      const snd = T(long, 'A1').clips.find((c) => c.src === FX)!;
+      snd.out = 6.041667;
+      const tidy = M.tidyOverlaps(long);
+      const went = tidy.tl.tracks.find((t) => t.clips.some((c) => c.id === snd.id))!;
+      assert.equal(went.name, 'Dialogue 3');
+      assert.deepEqual(tidy.moved, ['Dialogue 3']);
+      await takesDrops(tidy.tl, 'overhang');
+    });
+    await ok('an original carried to another sound track and back takes its cleaned clip along (never left over nothing); a cleaned clip taken off by a swap that left the old sound unmutes it', async () => {
+      const tl0 = real();
+      const r = { trackId: 'A1', clipId: 'cmx0id2gwga' };
+      const a2 = page(tl0, M.moveToTrack(tl0, r, 'A2'));
+      assert.deepEqual(strays(a2), []);
+      assert.ok(a2.tracks.find((t) => t.cleanedFrom === 'A2')!.clips.some((c) => c.id === 'cmx0id2gwga-clean'));
+      const back = page(a2, M.moveToTrack(a2, { trackId: 'A2', clipId: 'cmx0id2gwga' }, 'A1'));
+      assert.deepEqual(strays(back), []);
+      assert.ok(C(back, 'A4', 'cmx0id2gwga-clean'));
+      await takesDrops(back, 'back on A1');
+      const fx = page(tl0, M.moveToTrack(tl0, r, 'A3'));
+      assert.deepEqual(strays(fx), []);
+      await takesDrops(fx, 'onto Effects');
+      // the old take's sound slid a few frames from its picture (unlinked): putShot leaves it; its clean comes off and it plays
+      const slid = real();
+      const o = C(slid, 'A1', 'cmx0id2gwga')!, k = C(slid, 'A4', 'cmx0id2gwga-clean')!;
+      o.in = k.in = 6.875; o.out = k.out = 9.875; o.unlinked = true;
+      const put = page(slid, Sh.putShot(slid, 'S3', 3, by.get(FX)!, 'FIX-unsure-S3 · take 1', by));
+      const left = put.tracks.flatMap((t) => t.clips).find((c) => c.id === 'cmx0id2gwga')!;
+      assert.ok(left && !left.muted, JSON.stringify(left));
+      assert.deepEqual(strays(put), []);
+      await takesDrops(put, 'slid');
+    });
+  }
 }
 
 main().then(() => { console.log(`\n${n} checks passed`); }, (e) => { console.error(e); process.exitCode = 1; })

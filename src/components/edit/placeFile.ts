@@ -20,8 +20,9 @@ const free = (tl: Timeline, t: TimelineTrack, from: number, to: number) => !t.cl
  * when there is none: a new track is made for it.
  */
 export function trackForFile(tl: Timeline, kind: 'video' | 'audio', prefer: (string | undefined)[], from: number, to: number): TimelineTrack | undefined {
+  // never a cleaned track (cleaned.ts cleanedMoveWhy): it holds only cleaned clips over their originals
   for (const id of prefer) {
-    const t = id ? tl.tracks.find((x) => x.id === id && x.kind === kind && !x.locked) : undefined;
+    const t = id ? tl.tracks.find((x) => x.id === id && x.kind === kind && !x.locked && !x.cleanedFrom) : undefined;
     if (t) return t;
   }
   const main = mainTrackIds(tl);
@@ -30,7 +31,7 @@ export function trackForFile(tl: Timeline, kind: 'video' | 'audio', prefer: (str
     // dialogue by the render's stems) unless nothing else is there: a file added by hand is music or an effect
     const dlg = tl.tracks.find((t) => t.kind === 'audio' && main.has(t.id))?.name;
     const beside = (t: TimelineTrack) => !!dlg && t.name.startsWith(`${dlg} `) && /^\d+$/.test(t.name.slice(dlg.length + 1));
-    const all = tl.tracks.filter((t) => t.kind === 'audio' && !t.locked && !main.has(t.id));
+    const all = tl.tracks.filter((t) => t.kind === 'audio' && !t.locked && !t.cleanedFrom && !main.has(t.id));
     const others = all.filter((t) => !beside(t));
     return others.find((t) => free(tl, t, from, to)) ?? others[0] ?? all.find((t) => free(tl, t, from, to)) ?? all[0];
   }
