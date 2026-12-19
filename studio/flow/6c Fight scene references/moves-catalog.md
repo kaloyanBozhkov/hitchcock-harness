@@ -4,7 +4,7 @@ Purpose: the user names a movement using ANY alias — the skill resolves it to 
 
 ## WRITING LAWS (Rewritten Following ULTRALORDGEN, v1.4)
 
-1. **Do NOT put terminology in the prompt body.** “Bai-jong,” “pak sao,” and “jeet tek” are noise with unrelated priors for the model: it does not know the terms and produces default movie kung fu. Only body geometry goes into the prompt: which limb, from where, along which path, to where, and what happens to the target. Terms belong in Victor's choreography breakdown and in this catalog as lookup keys.
+1. **Do NOT put terminology in the prompt body.** “Bai-jong,” “pak sao,” and “jeet tek” are noise with unrelated priors for the model: it does not know the terms and produces default movie kung fu. Only body geometry goes into the prompt: which limb, from where, along which path, to where, and what happens to the target. Terms belong in the choreography breakdown and in this catalog as lookup keys.
 2. **Zero prohibitions.** Naming something in a prohibition summons it (“no high kicks” produces a high kick; “zero windup” produces a windup). All locks are affirmative: “every kick stays below belt height,” “the first visible motion of the arm IS the strike already travelling.”
 3. **States, not transitions.** Describe the strike already travelling + the physics of its consequences (head snaps back, body folds). Do not write preparation (“draws back,” “gets ready”) at all.
 4. **Every strike carries the target's reaction** — without explicit physics, the model “misses” the contact.
@@ -185,7 +185,7 @@ Reaction: body is jerked forward and down, falling past the hero.
 
 ## Resolution Rules
 
-1. The user names a movement using any alias or code (“intercept T5, finish with K2,” “pak sao → backfist”) — find it here and insert the English snippet, adapting hand/gender/target/environment/shot size. Always preserve Victor's movement order.
+1. The user names a movement using any alias or code (“intercept T5, finish with K2,” “pak sao → backfist”) — find it here and insert the English snippet, adapting hand/gender/target/environment/shot size. Always preserve the user's movement order.
 2. Check the sequence against the SKILL.md checklist (interception, reaction physics, stop-stills between exchanges). If it breaks canon, do what was requested + add one line: “The canonical version would be this.”
 3. No movements named → choose from patterns P1–P6 (choreography-patterns.md).
 4. One beat = one movement = one frame event. Full S1 stance in the first frame; in every later frame, reprise “the narrow side-on stance” with identical wording.
