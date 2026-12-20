@@ -28,6 +28,7 @@ New here? After installing, press **New film**, tell your idea, and ask Alma to 
   - **Python**, which runs the studio's small tools (contact sheets, checks, the film's folders).
   - **Blender**, which Alma uses to lay out the rough preview of each scene (the previz). Everything before the previz works without it.
   - **uv**, which installs and runs the two tools that work on your Mac for free: removing the music from a sound (Demucs) and timing each spoken word (Whisper).
+  - Optional, on a Mac with Apple Silicon: a faster model for timing spoken words, installed by `scripts/words-setup.sh` when you run it (about 2 GB, in a folder of its own). Without it the studio's Whisper does the same job.
 
 ## Install
 
@@ -81,10 +82,18 @@ Two ways of running it are optional and off unless you turn them on: Alma's keep
 2. Give it a title and paste your idea in your own words. The rest of the form (9:16, a budget of 2,000 credits, Higgsfield voices, 1080p by Seedance 2.5) is already filled in; change only what you want different. The frame is upright 9:16; click it to make the film 16:9, landscape. For 21:9 or square 1:1, tell Alma when you start: she sets it in the film's brief, and the Edit page and the renders follow.
 3. Press **Start the film**. Alma makes the film's folder and writes a first story. Read it on the Story page, change it yourself or ask her to, and tell her when it is settled. Then she writes the script.
 4. From then on, Alma puts every choice in front of you as a card in one list, **Waiting for you**, the most important first: pick a place, a face, a voice, say yes to a script. Tap your choices, then press **Done picking** to send them all to her at once; or just write to her.
-5. The **Cast** row on the film's main page shows everyone and everything in the film in three boxes: the characters who speak, the ones who don't, and the objects. Its **Cast** tab has a row for each, and each person and object has a page of its own. When a character changes look in the story (wet clothes, a coat off), each look gets its own picture, listed under that person.
-6. When the videos come back, the **New takes** page lists every take you have not looked at yet and plays each one in the cut, from the shot before it; the **Shots** page shows every shot of the film in order, and **Shot details** shows exactly what was sent to the video model for one of them.
-7. **Render master** on the Edit page makes two files at once: the film with its subtitles and the same film without them, both with the sound already at -14 LUFS, the loudness social apps expect. You name the final on the Release page, and the copy without subtitles goes with it.
-8. At the release, Alma offers two or three texts for each part of each platform's post (the title, the description, the caption) as options you tap and then edit, and a few cover frames; you can also pick any frame of the film as the cover. You post on each platform yourself.
+5. When every scene's previz (the rough preview of each scene, laid out in Blender) is ready, Alma puts it on the Edit page with the price of the first take of every scene. Watch it, tell her what to change, and approve it: your approval is also the go for those first takes.
+6. The **Cast** row on the film's main page shows everyone and everything in the film in three boxes: the characters who speak, the ones who don't, and the objects. Its **Cast** tab has a row for each, and each person and object has a page of its own. When a character changes look in the story (wet clothes, a coat off), each look gets its own picture, listed under that person.
+7. When the videos come back, the **New takes** page lists every take you have not looked at yet and plays each one in the cut, from the shot before it; the **Shots** page shows every shot of the film in order, and **Shot details** shows exactly what was sent to the video model for one of them. The app cuts every take at its picture cuts and files each piece under the scene and shot it shows, by what is said in it and what it looks like, even a piece of one scene's take that belongs to another; the Takes view on the Edit page shows them there, every layout of a scene together. Drag a shot onto a clip of the cut to put it in that clip's place. To turn this filing off for one film, run `npm run take-place:switch -- --film <film> --off` in the app's folder (`--on` turns it back on); the takes are then filed by their own scene.
+8. There is no yes to give on each version of the cut: watch it on the Edit page as it changes and tell Alma when it is ready for 1080p. Subtitles can come word by word as they are spoken, with a fade if you like, instead of whole lines.
+9. **Render master** on the Edit page is the last step of the picture and sound, made once you say the film is finished. It makes two files at once: the film with its subtitles and the same film without them, both with the sound already at -14 LUFS, the loudness social apps expect. Alma puts the master on a card on the Sound page; your yes there is the film's one yes at the end, and then the master, and only the master, is copied into `studio/assets/final-cuts/`.
+10. At the release, Alma offers two or three texts for each part of each platform's post (the title, the description, the caption, the tags) as options you tap and then edit, and a few cover frames; you can also pick any frame of the film as the cover. She can start the texts from the film's first takes, before there is a final (**Start the texts now** on the Release page). The first title, text and tags you set are copied to the other platforms, and you change any of them there. Threads is a platform of its own; LinkedIn is not offered. A final of 60 MB or less goes out as it is; a larger one goes out as a smaller copy the app makes. You post on each platform yourself.
+
+A few more things you will find in the app:
+
+- **The bell** at the top of every page lists the latest events of all your films, the cards waiting for you first, so a stopped job or a question is never missed.
+- **Experiments**, in the menu: when a shot will not come out right, Alma can make it again two or three ways and put the results side by side, with what each way cost, for you to choose.
+- **On the phone** the Edit page plays the working cut as one stream; pause it and write a note for Alma at that moment. On New takes, **Ask Alma to use it** puts a take in the cut from the phone.
 
 Every step of a film opens with a few words from Alma: what you do there and why it comes at that point. **Hide**, after her last word, hides that step's intro, and **Show intro**, left in its place, brings it back. The **Step intros** switch in Settings turns all of them off, or back on.
 
@@ -93,9 +102,10 @@ Every step of a film opens with a few words from Alma: what you do there and why
 - Each new film starts with a budget of **2,000 Higgsfield credits** (change it on the New film form).
 - Alma quotes in **Higgsfield credits** before she spends.
 - Once you lock the script, she makes the first round of pictures and voices (the places first, then faces, clothing and each character's voice, and the rough previews of each scene) without asking again, and tells you each round's size and cost.
-- **There is one hard stop before the videos.** When every character, place and scene prompt is ready, she stops and asks "Go for the video?" with the total. You review every scene, its prompt and what goes into it on the **Go for the video** page before you say go.
-- Every video is made first as a 480p draft, which costs far less. The 1080p is the last paid step: once the cut is finished, each draft the cut uses is finalized to 1080p in Seedance 2.5, the same frames at full size.
+- **There is one approval before the videos.** When the whole film's previz is ready, it goes on the Edit page with the price of the first take of every scene. Your approval of the previz is also the go for those first takes: there is no second question. You can review every scene, its prompt and what goes into it on the **Go for the video** page. A long take (a fight, a chase) keeps its own go card.
+- Every video is made first as a 480p draft on Seedance 2.5, which costs far less, unless you name another model for a film or a take (Muse Video 2, for example). The 1080p is the last paid step: once you say the cut is ready for 1080p, each draft the cut uses is finalized to 1080p, the same frames at full size, on one card with its price.
 - Everything after the go (another round, the 1080p, a redo Alma proposes herself) gets its own quote and waits for your yes.
+- **There is one yes at the end**, on the master: the cut, the 1080p shots and the mix have no yes of their own; you check them on the Edit page as they change.
 - A redo or retake you asked for and agreed to is its own go: she makes it as soon as its plan has passed its checks, tells you in one line what it costs, and reports once when it is back and checked.
 - Small things are made without asking and then listed with their cost: a still a scene or a redo needs (up to 5 credits a picture, 20 for one scene's pictures together), a sound effect, and any job under 20 credits that serves something you already asked for.
 - Every paid job is written down in the film's `spend.md`, and the total shows at the top of the film's pages.
@@ -122,12 +132,14 @@ These are instructions she follows, not locks. To lower the risk:
 | `studio/assets/films/<film>/` | Each film: its story, script, pictures, voices, takes, the cut, the record of what was spent |
 | `studio/assets/library/` | Faces, voices, characters and places saved to use again in later films |
 | `studio/assets/final-cuts/<date> <Title>/` | The finished films, ready to watch and post |
-| `studio/flow/` | The film rules Alma follows, one note per stage |
+| `studio/flow/` | The film rules Alma follows: a card of ten rules she is given at every start, a page for each kind of task (with the retake drawer and its tools), and one note per stage |
+| `studio/assets/experiments/` | The experiments: one shot made in several ways, shown on the Experiments page |
+| `chest/` | The app's list of Alma's tools by drawer, which she opens with `npm run chest` |
 | `studio/published-links.md` | Where each film was posted |
 | `ASKS.md` | Changes to the app you asked Alma for, written down for whoever maintains your copy |
-| `docs/` | Notes for whoever maintains the app: the Edit page's controls, the optional keeper and built app |
+| `docs/` | Notes for whoever maintains the app: the Edit page's controls, how a take's pieces are filed, the optional keeper and built app |
 | `.env.local` | The app's settings (all optional; see `.env.example`) |
-| `harness/` | The app's own working files (chat sessions, thumbnails). Safe to leave alone |
+| `harness/` | The app's own working files (chat sessions, thumbnails, word times heard on this Mac, where each take's pieces were filed). Safe to leave alone |
 
 `studio/assets/` is yours: back it up the way you back up your other work.
 
@@ -143,13 +155,15 @@ Every paid job goes to Higgsfield, through Claude. Alma checks the model list an
 | Non-human characters | Nano Banana Pro |
 | Every other change to an existing picture (clothes, character sheets, a character's change of look, fixes) | Seedream 5.5 |
 | Each character's short reference clip, and every scene | Seedance 2.5, always as a 480p draft first |
-| 1080p | Seedance 2.5's finalize, the last paid step, once the cut is done: each 480p draft the cut uses comes back at 1080p with the same frames. A draft can be finalized for 7 days after it was made. Higgsfield's upscaler (Topaz first) is only for a take that cannot be finalized, or when you ask for it |
+| A film or a take on another model, when you name it | Muse Video 2 (720p, no draft, about 1 credit a second) |
+| One object replaced or changed inside a finished shot | Happy Wan, at 480p, without you naming it |
+| 1080p | Seedance 2.5's finalize, the last paid step, once the cut is done: each 480p draft the cut uses comes back at 1080p with the same frames. Higgsfield's upscaler (Topaz first) is only for a take that cannot be finalized (a Muse Video 2 or Happy Wan take among them), or when you ask for it |
 | Voices | Three kinds of candidate to pick from: Higgsfield's ready-made voices (free), a voice made to fit the character's face (Seed Audio, about 0.3 to 1.1 credits), and style variations of a ready-made voice (about 0.07 credits each). The one you pick is written into the film. A ready-made voice is used as it is. A voice from the face or a variation is used through its own sample: the line the character speaks in their short reference clip is cut from it, and that clip carries the voice into every scene. It is saved as a voice on your Higgsfield account only when lines must be spoken in it apart from the video (the film's lines as references for the scenes, a word fixed in the edit), and each save waits for its own price and your go |
 | Spoken lines outside the video | Eleven v4, on Higgsfield |
 | Music | ElevenLabs Music v2 (`elevenlabs_music_v2`), on Higgsfield, from a written description of each cue: about 0.064 credits a second (1.35 for 21 s) |
 | Sound effects | Higgsfield's sound-effects model (Mirelo), a few tries of each sound for you to pick from on one card; where it will not do, the sound Seedance makes with the take |
 
-Four things run on your Mac and cost nothing: laying out each scene's rough preview (Blender), removing music from a take where you hear it (Demucs), timing each spoken word for checks and subtitles (Whisper), and cutting and rendering the film (ffmpeg).
+Four things run on your Mac and cost nothing: laying out each scene's rough preview (Blender), removing music from a take where you hear it (Demucs), timing each spoken word for checks, subtitles and filing the takes (Whisper, or the faster model `scripts/words-setup.sh` installs on a Mac with Apple Silicon), and cutting and rendering the film (ffmpeg).
 
 ## If something goes wrong
 
@@ -175,4 +189,4 @@ Hitchcock Harness is open source under the MIT licence: see `LICENSE`. The Poppi
 
 ---
 
-Version 0.5.0. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+Version 0.6.0. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).

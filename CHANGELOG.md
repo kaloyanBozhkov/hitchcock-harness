@@ -2,6 +2,51 @@
 
 What changed in each version of Hitchcock Harness, newest first.
 
+## 0.6.0 (20 December 2026)
+
+The film rules move to Film Flow v3.5: one approval before the videos and one yes at the end. The app now files every take's pieces under the shots they show, and brings Experiments, the bell, the cut on the phone and subtitles word by word.
+
+### New
+
+- **Film Flow v3.5.** The rules come in three layers: a card of ten rules Alma is given at every start and again after every compaction, a page for each kind of task (a redo, takes that just landed, putting takes into the cut, the release texts, 1080p and more), and the reference notes, one per stage.
+- **The retake drawer and the chest.** Every way of redoing a shot is a tool page with what it is good for, its cost and how it went so far; `npm run chest` lists Alma's tools by drawer and opens one with the rules it depends on.
+- **Takes filed by their words and their pictures.** Every take is cut at its picture cuts, and each piece is filed under the scene and shot it shows, even a piece of one scene's take that belongs to another. The Takes view shows them there, with all of a scene's layouts together, and marks a piece the app is not sure of. It is on for every film; `npm run take-place:switch -- --film <film> --off` turns it off for one.
+- **The take tool.** Alma puts a take, a pick-up or one shot into the cut by the moment it shows, in place of the clips that show it, and checks the placement; a place you edited by hand is remembered.
+- **Drag a shot onto a clip** of the cut to put it in that clip's place.
+- **The words at every join** are checked (a word chopped, a line twice or missing), and any spoken line a change takes out of the film is said.
+- **Scene names like S2.1** for a scene split off another, shown on every page.
+- **Experiments**, in the menu: one shot made in two or three ways, played side by side and together, with what each way cost, its questions to you and Alma's chat beside it.
+- **The bell** at the top of every page: the latest events of all your films, the cards waiting for you first.
+- **The cut on the phone.** The phone plays the working cut as one stream; pause it and leave Alma a note at that moment. On New takes, **Ask Alma to use it** puts a take in from the phone. `HARNESS_PHONE_STREAM=0` turns the stream off.
+- **Subtitles word by word**, as they are spoken, and a fade in, as choices on the subtitles track.
+- **Word times heard on this computer** for any take without them: a faster model on a Mac with Apple Silicon after `scripts/words-setup.sh`, else the studio's Whisper. Nothing is sent anywhere.
+- **Files with the idea.** Attach pictures or documents on the New film form; a film started with no title is named from its idea.
+- **Muse Video 2 and Happy Wan** on Higgsfield: Muse Video 2 for a film or a take you name it for, Happy Wan for replacing or changing one object inside a finished shot.
+- **The model and size of each take** show on the Edit page.
+
+### Changed
+
+- **One approval before the videos.** The whole film's previz goes on the Edit page with the price of the first takes; your approval of it is their go, with no second question. A long take keeps its own go.
+- **One yes at the end.** No version of the cut waits for a yes; you say when it is ready for 1080p. The master is made once, when you say the film is finished, its yes is on the Sound page, and only the master goes into the final-cuts folder.
+- **Alma's turn stays short.** A command of her own that runs past a minute moves to the background, her helpers always run in the background, and a render she asked for wakes her with a note when it is done.
+- **Release.** The texts can start from the film's first takes (**Start the texts now**). The first title, text and tags you set are copied to the other platforms (at most 5 tags). Threads is a platform of its own, and LinkedIn is no longer offered. A final of 60 MB or less goes out as it is. A new final can be named after a post, **Add to list** keeps your own words as one of a text's options, and the Thumbnail row shows on every platform that takes a cover.
+- **Switching films** opens the page you last had open in that film.
+- **What's next** follows the one yes at the end, and the Story page keeps your unsaved drafts; edits not yet saved are saved before a message to Alma.
+- The cut engine finds the cuts inside every new take; `npm run take-cut:recut` cuts stored takes again (a dry run first, then `--write`, and `--undo`).
+- A draft's age no longer rules out its finalize to 1080p.
+
+### Fixed
+
+- A shot whose place is not sure is not selected on its own, and a scene or shot with no clip goes back at its place in the film's order.
+- A clip inside the one before it no longer cuts the master short, and the master is judged by when it read its sources.
+- A full-size file that lands shows without a reload, and a take's full-size job is not counted as a take.
+- A card you probably settled by your own edits is marked so; one question is listed once in Waiting for you.
+- A pick-up over two scenes, a newer take of a scene not in the film, and a take cut differently from its plan are each drawn where they belong.
+- Joins between two pieces at different speeds move cleanly, and no move puts a sound on a cleaned track.
+- Optional folders that are slow to answer no longer stall a page.
+- Subtitles shown word by word end exactly where the whole line is drawn, whatever the line's length.
+- Alma's commands (the take tool, the status, card and scene-name commands, the cut check and the others) refuse a film name that is not a film's folder name.
+
 ## 0.5.0 (29 November 2026)
 
 The film rules move to Film Flow v3.4. A cast board that shows everyone and everything in the film, a master that comes as the files you post, new takes that play in the cut, and faster switching between films.

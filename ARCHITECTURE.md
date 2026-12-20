@@ -23,7 +23,7 @@ Browser (Next.js pages)  ⇄  Harness server (Node, this Mac)  ⇄  claude -p   
 | `src/server/` | Everything that touches disk or a process: config, the Alma process, the film readers, the edit engine |
 | `src/fixtures/` | One invented sample film for the sample-data mode (`MOCK=boards`), to try the app without a film of your own |
 | `recipes/` | Instructions Alma reads for the harness's own file formats (cards, cut drops, release file, QC reports) |
-| `docs/` | Notes for maintainers: `places.md`, the one rule for which place of its scene a shot stands for; `edit-controls.md`, every control of the Edit page and what it does to the cut; `keeper.md` and `built-app.md`, the two optional ways of running |
+| `docs/` | Notes for maintainers: `places.md`, the one rule for which place of its scene a shot stands for; `edit-controls.md`, every control of the Edit page and what it does to the cut; `place-engine.md` and `take-holds.md`, how a take's pieces are filed; `keeper.md` and `built-app.md`, the two optional ways of running |
 | `scripts/` | `caption-cards.py` (the render's captions) and developer tests (`npm run <name>:test`) |
 | `studio/` | The film workspace: Alma's working folder, the rules (`flow/`), the tools, the films (`assets/`) |
 | `harness/` | Made at run time: sessions, the films list, thumbnails, backups, uploads, the write log. Not in git |
@@ -70,7 +70,17 @@ Browser (Next.js pages)  ⇄  Harness server (Node, this Mac)  ⇄  claude -p   
 
 **The cast by kind** (`src/components/lib/castKinds.ts`, `src/components/cast/`). The board's Cast row has three boxes (speaking characters, non-speaking ones, objects) and the stages line under them; the Cast tab (`?open=cast`) replaces the Characters page, with one row per person or object and a character's looks (a lettered ID with its own folder, `C01a`, `C01b`) under that one person; a person's or an object's page is `/character/<id>`. The people steps' pages show the same cards, and every count (the board, the step pages, the gate list) is the stages line's.
 
-**The flow version** (`src/lib/flow-version.ts`). The Film Flow version the app follows (3.4) and the names of its notes in `studio/flow/`, in one place.
+**The flow version** (`src/lib/flow-version.ts`, `src/server/flow.ts`). The version comes from the live flow folder's index note; this file holds only the fallback (3.5), the note prefix and the version from which the previz approval is the go for the first takes (see "The flow folder, its version and the flow's card" below).
+
+**The placing engine** (`src/server/edit/placing.ts`, `placeEngineV4.ts` and the parts of versions 1 to 3 it is built on, `placeFilm.ts`, `placeRun.ts`, `placeSettings.ts`, `takeHolds.ts`, `src/components/edit/placeView.ts`). Files each piece of every take under the scene and planned shot it shows, by its words and its pictures, on this computer; on for every film unless `npm run take-place:switch -- --film <slug> --off`. The Takes view reads its record (`<film>/harness/place.json`). How it works: `docs/place-engine.md`; a take's packing list, written when it is sent: `docs/take-holds.md`.
+
+**Word times** (`src/server/edit/localWords.ts`, `scripts/words.ts`, `scripts/words/`, `scripts/words-setup.sh`). A take's word times come from the `stt.json` beside it (the studio's `transcribe.py`, Whisper), else from a model run here and cached in `harness/words/`: Parakeet on MLX on a Mac with Apple Silicon after `scripts/words-setup.sh`, else the studio's Whisper (`studio/tools/stt/whisper_words.py`) through `uv`. One job at a time, under `nice`, with a time limit. Used by the placing engine, the words at the joins (`src/components/edit/joinWords.ts`, `npm run join-words`), the cut check and word-by-word subtitles (`src/components/edit/wordSubs.ts`).
+
+**Experiments** (`src/server/experiments.ts`, `experimentAsks.ts`, `api/experiments`, `src/components/experiments/`). Read-only pages over `<studio>/assets/experiments/<YYYY-MM-DD>-<name>/experiment.json` (or `HARNESS_EXPERIMENTS_DIR`): the list, one experiment's clips side by side and played together, its asking cards and Alma's chat (the film's Alma, or the film last open).
+
+**The bell** (`src/server/bell.ts`, `src/lib/bell.ts`, `api/notify/bell`, `src/components/notify/Bell.tsx`). One list of every film's latest events in `harness/bell.json`, all derived by the server from what it already watches (cards waiting, jobs ended, takes landed, Alma's changes and turns); the header's bell shows them, the cards waiting first.
+
+**The phone's cut stream** (`src/server/edit/stream.ts`, `stream-plan.ts`, `stream-mp4.ts`, `api/films/[film]/cut/stream`). The phone plays the cut as the page shows it as one HLS stream: each clip's piece encoded once at 480p and kept by its content, the sound as one mix, all under the film's `cut/stream.nosync/` within a size cap (`HARNESS_STREAM_CACHE_MB`). `HARNESS_PHONE_STREAM=0` turns it off; the phone then plays the 480p render.
 
 **Alma's keeper, optional** (`src/server/keeper/`, `src/server/claude/almas.ts`, `api/keeper`, `scripts/keeper-ctl.ts`, docs/keeper.md). Off unless `HARNESS_KEEPER=1`: then a separate plain Node process owns the Almas and the web app mirrors them over a unix socket in `harness/`, so the web app can restart without cutting a turn. Unset, `almas.ts` hands out the in-process sessions and nothing of the keeper is made.
 

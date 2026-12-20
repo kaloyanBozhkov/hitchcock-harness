@@ -23,8 +23,12 @@ Run each once. Run it again only after a fix.
 - **`test:slow`** runs every check, with the slow ones: `render-test` (makes real renders with ffmpeg, about a minute),
   `files-test`, `ondemand-test`, `alma-drop-test`, the film watch checks `state-kept-test` and `watch-guard-test`, the
   ffmpeg checks `cancel-render-test`, `cleaned-dialogue-test`, `fadefrom-test`, `frame-render-test`, `realres-test`
-  and `render-term-test`, and the keeper's `keeper-test` (a stand-in for the claude CLI, web servers on 127.0.0.1:8991
-  and 8992, or the two ports in `KEEPER_TEST_PORTS`; it also makes a production build in `.next`) and `keeper-ctl-test`.
+  and `render-term-test`, the keeper's `keeper-test` (a stand-in for the claude CLI, web servers on 127.0.0.1:8991
+  and 8992, or the two ports in `KEEPER_TEST_PORTS`; it also makes a production build in `.next`) and `keeper-ctl-test`,
+  the cuts inside a take (`take-cut-test` and `take-cut-recut-test`, on takes drawn with ffmpeg), the phone's cut
+  stream (`cut-stream-test`), `cut-check-test`, `render-wait-test`, `fullsize-live-test`, `optional-folders-test`, and
+  the checks of Alma's start: `alma-start-test`, `flow-card-test` (the flow's card, read from `studio/flow`) and
+  `chest-test`.
 
 The checks run four at a time, the longest first, each with `HARNESS_ALMA_DRYRUN=1`, so none reaches a real Alma.
 `--plan` says what would run and runs nothing. The log goes to a folder under the system's temp folder (`TEST_OUT` to
@@ -47,5 +51,9 @@ These are hand tools, and no tier runs them:
 - `npm run films:check` reads the films in the studio.
 - `node scripts/switch-timing.mjs <address> <filmA,filmB,filmC,filmD> <threadFilm> <warmFilm>` times switching
   between films on a running app (GET requests only).
+- `scripts/cut-stream-measure.ts`, `scripts/cut-stream-avplayer.swift` and `scripts/word-subs-render-check.ts` time or
+  look at the phone's cut stream and word-by-word subtitles by hand.
+- `scripts/story-waits-films.ts`, `scripts/release-waits-films.ts` and `scripts/quiet-turns-calibrate.ts` read the
+  films in the studio or a running app.
 - `scripts/live-scripts-test.sh <build id>` checks the built app's scripts against a build made by
   `scripts/build-live.sh`, on a side port (docs/built-app.md).
