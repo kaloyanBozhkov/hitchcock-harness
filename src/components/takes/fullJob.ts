@@ -25,7 +25,7 @@ export const fullPassWords = (pass: FullPass): string => (pass === 'upscale' ? '
 /** A full-size job sent this long ago with no file is no longer said to be running (as a take in flight, inFlight.ts). */
 export const FULL_STALE_MS = 3 * 3600_000;
 
-/** The takes whose full size is being made now, for a line ("S2 take 1, FIX-S6-shout · take 2: full size being made");
+/** The takes whose full size is being made now, for a line ("S2 take 1, FIX-S6-horn · take 2: full size being made");
  *  nothing once every file landed, and nothing for one sent FULL_STALE_MS ago or more. */
 export function fullBusyWords(scenes: { id: string; takes: { id: string; kind: 'take' | 'pickup'; fullFlights?: { at: string }[] }[] }[], now = Date.now()): string {
   const names: string[] = [];

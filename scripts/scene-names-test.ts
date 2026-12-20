@@ -62,7 +62,7 @@ async function main(): Promise<void> {
   eq('pattern: the readers\' natural sort agrees', ['S3', 'S10', 'S2b', 'S2.10', 'S2.1', 'S2', 'S2.2', 'S1'].sort(nat), ['S1', 'S2', 'S2.1', 'S2.2', 'S2.10', 'S2b', 'S3', 'S10']);
   const { idsIn } = await import('../src/server/films/read/feed');
   eq('pattern: a card\'s ids', idsIn('S2.1 take 3 and S4b, FIX-call-S2.1 · take 2').sort(), ['FIX-call-S2.1', 'S2.1', 'S4'].sort());
-  eq('pattern: a card\'s ids as before', idsIn('S2 take 3 and S4b, FIX-name-S2a').sort(), ['FIX-name-S2a', 'S2', 'S4'].sort());
+  eq('pattern: a card\'s ids as before', idsIn('S2 take 3 and S4b, FIX-sign-S2a').sort(), ['FIX-sign-S2a', 'S2', 'S4'].sort());
   const { sceneOfFolder } = await import('../src/server/edit/shots');
   eq('pattern: take folders', [sceneOfFolder(['generations', 'S2.1', 'takes', 'take1']), sceneOfFolder(['generations', 'S2', 'takes']), sceneOfFolder(['generations', 'FIX-S6b-x']), sceneOfFolder(['generations', 'FIX-call-S2.1'])], ['S2.1', 'S2', 'S6', 'S2.1']);
   const { parseShotAt } = await import('../src/components/edit/openAt');

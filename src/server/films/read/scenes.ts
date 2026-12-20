@@ -25,7 +25,7 @@ export interface PickupInfo {
   folder: string;                 // blocks/FIX-lamp-S3
   name: string;                   // FIX-lamp-S3
   sceneGuess: boolean;            // true when the scene came from a mention count, not the folder name
-  scenes?: string[];              // every scene the folder name names, when more than one ("FIX-S2S3-reel" → S2, S3); or its stands record's
+  scenes?: string[];              // every scene the folder name names, when more than one ("FIX-S2S3-tide" → S2, S3); or its stands record's
   fromRecord?: boolean;           // its scene and `scenes` come from its stands record, not its folder's name
   promptVersions: SceneRef['promptVersions'];
 }
@@ -384,7 +384,7 @@ export async function readScenes(
     for (const d of entries.filter((e) => e.dir && FIX_DIR.test(e.name))) {
       const rel = `${lay}/${d.name}`;
       // its stands record says which, when it puts shots in more than one scene or the name names no scene of the film
-      // ("FIX-S34-fluid" names no scene "S34"; its record says S4, and S3 for two of its shots): the record's
+      // ("FIX-S34-reel" names no scene "S34"; its record says S4, and S3 for two of its shots): the record's
       // scene first, then each other scene its shots stand in
       const rec = readStands(await readJson(ctx, `${rel}/${d.name}-stands.json`));
       const byName = [...new Set(d.name.split('-').flatMap((part) => (/^(?:S\d+(?:\.\d+)?)+[a-z]?$/.test(part) ? [...part.matchAll(/S(\d+(?:\.\d+)?)/g)].map((m) => `S${m[1]}`) : [])))];

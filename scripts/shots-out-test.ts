@@ -284,13 +284,13 @@ ok('a pick-up of shot 3 goes in shot 3\'s place, is shot 3 of the cut, comes out
 
 // ---- a pick-up's take put in the film: it takes the place of its own pick-up's clips, and the scene's shot 1 always
 // stays. On the shapes of a real cut: v30
-// has S1 take 3 shot 1, then FIX-settled-S1 take 1 (two close-ups, a new beat inserted into S1), the title card, S1 shot 2
+// has S1 take 3 shot 1, then FIX-calm-S1 take 1 (two close-ups, a new beat inserted into S1), the title card, S1 shot 2
 // on; takes 2, 3 and 4 laid after the end to try. v31 is the film's agent's own swap of take 4 for take 1 (by hand).
 {
   const D = 'assets/films/the-lighthouse';
   const s1 = (k: string) => `${D}/generations/S1/takes/${k}/S1-${k}-480p.mp4`;
-  const fx = (k: number) => `${D}/generations/FIX-settled-S1/takes/take${k}/FIX-settled-S1-take${k}-480p.mp4`;
-  const SMILE = `${D}/generations/FIX-smile-S1/takes/take1/FIX-smile-S1-take1-480p.mp4`;
+  const fx = (k: number) => `${D}/generations/FIX-calm-S1/takes/take${k}/FIX-calm-S1-take${k}-480p.mp4`;
+  const SMILE = `${D}/generations/FIX-grin-S1/takes/take1/FIX-grin-S1-take1-480p.mp4`;
   const TITLE = `${D}/edits/title/title-card-v2-480x854.mp4`;
   const S1CUTS = [2.208333, 7.125, 9.875, 11.666667, 14.791667, 17.416667, 22.416667];
   const s1ids = { ids: [1, 2, 3, 4, 4, 5, 6, 7], tags: ['1', '2', '3', '4a', '4b', '5', '6', '7'] };
@@ -303,15 +303,15 @@ ok('a pick-up of shot 3 goes in shot 3\'s place, is shot 3 of the cut, comes out
   ];
   const gens: GenPlan[] = [
     { name: 'S1', scene: 'S1', plan: ['1', '2', '3', '4A', '4B', '5', '6', '7'].map((id) => ({ id })), prompt: ['1', '2', '3', '4A', '4B', '5', '6', '7'] },
-    { name: 'FIX-settled-S1', scene: 'S1', plan: [{ id: '1' }, { id: '2' }], prompt: ['1', '2'] },
-    { name: 'FIX-smile-S1', scene: 'S1', plan: [{ id: '4B' }], prompt: ['4B'] },
+    { name: 'FIX-calm-S1', scene: 'S1', plan: [{ id: '1' }, { id: '2' }], prompt: ['1', '2'] },
+    { name: 'FIX-grin-S1', scene: 'S1', plan: [{ id: '4B' }], prompt: ['4B'] },
   ];
   const c = (id: string, src: string, a: number, b: number, at: number, label: string, take?: string, more: Partial<TimelineClip> = {}): TimelineClip =>
     ({ id, src, in: a, out: b, at, label, ...(take ? { takeRef: { scene: 'S1', take } } : {}), ...more });
   const body = [
     c('cmx0i1cen0', s1('take3'), 0, 2.208333, 0, 'S1 · take 3 · shot 1', 'take 3'),
-    c('fix-settled-1', fx(1), 0, 1.958333, 2.208333, 'S1 · FIX-settled-S1 · take 1 · shot 1', 'FIX-settled-S1 · take 1'),
-    c('fix-settled-1~2', fx(1), 1.958333, 4.041667, 4.166667, 'S1 · FIX-settled-S1 · take 1 · shot 2', 'FIX-settled-S1 · take 1'),
+    c('fix-settled-1', fx(1), 0, 1.958333, 2.208333, 'S1 · FIX-calm-S1 · take 1 · shot 1', 'FIX-calm-S1 · take 1'),
+    c('fix-settled-1~2', fx(1), 1.958333, 4.041667, 4.166667, 'S1 · FIX-calm-S1 · take 1 · shot 2', 'FIX-calm-S1 · take 1'),
     c('title-card-v2', TITLE, 0, 2.458333, 6.25, 'Title card · THE ROCK, 1898'),
     c('cmx0i1cen1', s1('take3'), 3.875, 7.125, 8.708333, 'S1 · take 3 · shot 2', 'take 3'),
     c('cmx0iivscn', s1('take3-variation1'), 7.125, 9.875, 11.958333, 'S1 · take3 variation1 · shot 3', 'take3 variation1'),
@@ -323,8 +323,8 @@ ok('a pick-up of shot 3 goes in shot 3\'s place, is shot 3 of the cut, comes out
   ];
   const trials = [2, 3, 4].flatMap((k, j) => {
     const cut = [2.125, 2.208333, 2.041667][j];
-    return [c(`fix-settled-${k}`, fx(k), 0, cut, 63 + 5 * j, `S1 · FIX-settled-S1 · take ${k} · shot 1`, `FIX-settled-S1 · take ${k}`),
-      c(`fix-settled-${k}~2`, fx(k), cut, 4.041667, 63 + 5 * j + cut, `S1 · FIX-settled-S1 · take ${k} · shot 2`, `FIX-settled-S1 · take ${k}`)];
+    return [c(`fix-settled-${k}`, fx(k), 0, cut, 63 + 5 * j, `S1 · FIX-calm-S1 · take ${k} · shot 1`, `FIX-calm-S1 · take ${k}`),
+      c(`fix-settled-${k}~2`, fx(k), cut, 4.041667, 63 + 5 * j + cut, `S1 · FIX-calm-S1 · take ${k} · shot 2`, `FIX-calm-S1 · take ${k}`)];
   });
   const cutOf = (pic: TimelineClip[]): Timeline => ({
     version: 'v30', fps: 24, width: 480, height: 854, at: '2026-12-01T00:00:00Z', markers: [{ at: 63, text: 'take 2 to try' }],
@@ -343,7 +343,7 @@ ok('a pick-up of shot 3 goes in shot 3\'s place, is shot 3 of the cut, comes out
   const track = (t: Timeline, id: string) => t.tracks.find((k) => k.id === id)!.clips;
   const upTo = (t: Timeline, id: string, sec: number) => track(t, id).filter((x) => x.at < sec).map(row);
 
-  ok('FIX-settled-S1 is a new beat (shots "1", "2" of 8, no stands record); FIX-smile-S1 (4B) and the scene\'s takes are not', () => {
+  ok('FIX-calm-S1 is a new beat (shots "1", "2" of 8, no stands record); FIX-grin-S1 (4B) and the scene\'s takes are not', () => {
     assert.equal(tk(fx(4)).newBeat, true);
     assert.ok(!tk(SMILE).newBeat && !tk(s1('take3')).newBeat);
     assert.equal(newBeatOf(raw[3], gens), true);
@@ -359,8 +359,8 @@ ok('a pick-up of shot 3 goes in shot 3\'s place, is shot 3 of the cut, comes out
     assert.ok(e, 'put');
     const want = [
       [s1('take3'), 0, 2.208333, 0, 'S1 · take 3 · shot 1', 'take 3'],
-      [fx(4), 0, 2.041667, 2.208333, 'S1 · FIX-settled-S1 · take 4 · shot 1', 'FIX-settled-S1 · take 4'],
-      [fx(4), 2.041667, 4.041667, 4.25, 'S1 · FIX-settled-S1 · take 4 · shot 2', 'FIX-settled-S1 · take 4'],
+      [fx(4), 0, 2.041667, 2.208333, 'S1 · FIX-calm-S1 · take 4 · shot 1', 'FIX-calm-S1 · take 4'],
+      [fx(4), 2.041667, 4.041667, 4.25, 'S1 · FIX-calm-S1 · take 4 · shot 2', 'FIX-calm-S1 · take 4'],
       [TITLE, 0, 2.458333, 6.25, 'Title card · THE ROCK, 1898', ''],
       [s1('take3'), 3.875, 7.125, 8.708333, 'S1 · take 3 · shot 2', 'take 3'],
     ];
@@ -379,8 +379,8 @@ ok('a pick-up of shot 3 goes in shot 3\'s place, is shot 3 of the cut, comes out
 
   ok('one shot of the pick-up alone (the Takes view\'s menu) takes the place of that shot of the pick-up only', () => {
     const tl0 = shotTimeline(v30, pv.by);
-    const e = putShot(tl0, 'S1', 2, tk(fx(3)), 'FIX-settled-S1 · take 3', pv.by, 'p2', undefined, undefined, undefined, 0)!;
-    assert.equal(e.note, 'S1 shot 2: FIX-settled-S1 · take 3 in place of FIX-settled-S1 · take 1, 6 f shorter');
+    const e = putShot(tl0, 'S1', 2, tk(fx(3)), 'FIX-calm-S1 · take 3', pv.by, 'p2', undefined, undefined, undefined, 0)!;
+    assert.equal(e.note, 'S1 shot 2: FIX-calm-S1 · take 3 in place of FIX-calm-S1 · take 1, 6 f shorter');
     assert.deepEqual(upTo(e.tl, 'V1', 5.9).map((r) => [r[0], r[3]]), [[s1('take3'), 0], [fx(1), 2.208333], [fx(3), 4.166667]]);
     assert.equal(atOf(e.tl, 'V1', TITLE, 0), 6, 'what follows closes up by the difference');
   });
@@ -400,17 +400,17 @@ ok('a pick-up of shot 3 goes in shot 3\'s place, is shot 3 of the cut, comes out
     assert.deepEqual(upTo(e.tl, 'V1', 6.3).map((r) => [r[0], r[1], r[3]]), [[s1('take3'), 0, 0], [fx(2), 0, 2.208333], [fx(2), 2.125, 4.333333], [TITLE, 0, 6.25]]);
     assert.deepEqual(upTo(e.tl, 'A1', 6.3).map((r) => r[0]), [s1('take3'), fx(2), fx(2)], 'with its sound');
     assert.equal(Math.round(atOf(e.tl, 'V1', s1('take3'), 22.416667)! * 24), Math.round(atOf(tl0, 'V1', s1('take3'), 22.416667)! * 24) + 97, 'what follows moves by the beat (97 f)');
-    assert.equal(putShot(tl0, 'S1', 1, tk(fx(2)), 'FIX-settled-S1 · take 2', pv.by, 'x', undefined, undefined, undefined, 53)!.at, 53, 'on a cut: right there');
+    assert.equal(putShot(tl0, 'S1', 1, tk(fx(2)), 'FIX-calm-S1 · take 2', pv.by, 'x', undefined, undefined, undefined, 53)!.at, 53, 'on a cut: right there');
     // no playhead (the New takes page): refused, with why
-    assert.equal(putShot(tl0, 'S1', 1, tk(fx(2)), 'FIX-settled-S1 · take 2', pv.by), undefined);
-    assert.match(takeRefusal() ?? '', /FIX-settled-S1 is a new beat of S1 with nothing of it in the film yet/);
+    assert.equal(putShot(tl0, 'S1', 1, tk(fx(2)), 'FIX-calm-S1 · take 2', pv.by), undefined);
+    assert.match(takeRefusal() ?? '', /FIX-calm-S1 is a new beat of S1 with nothing of it in the film yet/);
     assert.equal(replaceOf(tl0, tk(fx(2)), pv.by, names, ['S1'], new Set()).after, undefined);
   });
 
-  ok('a pick-up that redoes a shot (FIX-smile-S1, "4B") still takes the place of the scene\'s shot 4b, as before', () => {
+  ok('a pick-up that redoes a shot (FIX-grin-S1, "4B") still takes the place of the scene\'s shot 4b, as before', () => {
     const tl0 = shotTimeline(v30, pv.by);
-    const e = putShot(tl0, 'S1', 4, tk(SMILE), 'FIX-smile-S1 · take 1', pv.by, 's4', undefined, undefined, '4b', 0)!;
-    assert.match(e.note, /^S1 shot 4b: FIX-smile-S1 · take 1 in place of take 3/);
+    const e = putShot(tl0, 'S1', 4, tk(SMILE), 'FIX-grin-S1 · take 1', pv.by, 's4', undefined, undefined, '4b', 0)!;
+    assert.match(e.note, /^S1 shot 4b: FIX-grin-S1 · take 1 in place of take 3/);
     const v = track(e.tl, 'V1');
     assert.ok(!v.some((x) => x.id === 'cmx0ib6396') && v.some((x) => x.id === 's4' && x.at === 16.5), 'in shot 4b\'s place');
     assert.deepEqual(v.filter((x) => x.at < 16).map((x) => x.id), track(tl0, 'V1').filter((x) => x.at < 16).map((x) => x.id), 'everything before it stays');

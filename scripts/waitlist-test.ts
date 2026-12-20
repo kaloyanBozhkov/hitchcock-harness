@@ -227,7 +227,7 @@ ok('order: the go alone is the first item', keys(waitItemsOf({ ...all, asks: [],
   ok('one question: no card, C01\'s and C02\'s clothing are the app\'s entries', wk(asking(leo(), [])) === 'gate:pick:C01:clothing gate:pick:C02:clothing', wk(asking(leo(), [])));
   ok('one question: Alma\'s clothing card about C01 is listed, the app\'s C01 clothing is not; C02\'s stays', wk(asking(leo(), [C01CARD])) === 'card:ASK-C01-wardrobe-r5 gate:pick:C02:clothing', wk(asking(leo(), [C01CARD])));
   ok('one question: a card about C01 at another step (Faces) or asking a yes at Clothing leaves C01\'s clothing', wk(asking(leo(), [{ ...C01CARD, place: 'faces' }])).includes('gate:pick:C01:clothing') && wk(asking(leo(), [pickCard({ id: 'Y', kind: 'yes', files: c01Files })])).includes('gate:pick:C01:clothing'));
-  ok('one question: a pick in words only (like L01\'s scaffold height) is another question: C01\'s clothing stays', wk(asking(leo(), [pickCard({ id: 'W', words: ['belt', 'no belt'] })])).includes('gate:pick:C01:clothing'));
+  ok('one question: a pick in words only (like L01\'s lamp height) is another question: C01\'s clothing stays', wk(asking(leo(), [pickCard({ id: 'W', words: ['belt', 'no belt'] })])).includes('gate:pick:C01:clothing'));
   // forms: a card's ids keep the character, its id and title name the form
   const looks = leo([person('C01a', 'Maren at work', 'maren-work', [round('C01a', 'maren-work', 'r1-wardrobe', [1, 2])]), person('C01b', 'Maren on the shore', 'maren-shore', [round('C01b', 'maren-shore', 'r1-wardrobe', [1, 2])])]);
   const formCard = pickCard({ id: 'ASK-C01a-wardrobe-r1', title: 'C01a Maren at work: which clothing?', files: [img('C01a', 'maren-work', 'r1-wardrobe', 1)] });
@@ -253,13 +253,13 @@ ok('order: the go alone is the first item', keys(waitItemsOf({ ...all, asks: [],
     const vc: FeedCard = { key: 'ASK-C02-voice-r1', id: 'ASK-C02-voice-r1', title: 'C02 the harbourmaster: which voice? (round 1)', section: 'Characters', place: 'voices', ids: ['C02'], placed: 'card', media: vf.map((p, i) => ({ kind: 'audio' as const, path: p, option: String(i + 1) })), ask: { kind: 'pick', options: vf.map((p, i) => ({ id: String(i + 1), label: `${i + 1}`, path: p })) } };
     ok('voices: the card asks, the app\'s voice entry is not listed; answered, neither is', wk(asking(prior, [])) === 'gate:pick:C02:voice' && wk(asking(prior, [vc])) === 'card:ASK-C02-voice-r1' && wk(served(prior, [answered(vc, '1')])) === '', [wk(asking(prior, [vc])), wk(served(prior, [answered(vc, '1')]))]);
   }
-  // a location's master: a look card with pictures stands for it, the scaffold question in words does not
+  // a location's master: a look card with pictures stands for it, the lamp-height question in words does not
   {
-    const L = film([], [{ id: 'L01', name: 'the dining hall', folder: 'locations/L01-dining-hall', styleImages: [{ id: 'r1', date: '2026-11-30', candidates: [1, 2].map((n) => ({ id: `cand-${n}`, path: `locations/L01-dining-hall/r1/L01-r1-${n}.png` })) }] }]);
-    const look: FeedCard = { key: 'ASK-L01-r1', id: 'ASK-L01-r1', title: 'L01 the dining hall: which look? (round 1)', section: 'Locations', place: 'loc', ids: ['L01'], placed: 'card', media: [], ask: { kind: 'pick', options: [1, 2].map((n) => ({ id: `L01-r1-${n}`, label: `${n}`, path: `locations/L01-dining-hall/r1/L01-r1-${n}.png` })) } };
-    const scaffold: FeedCard = { ...look, key: 'ASK-L01-scaffold-height', id: 'ASK-L01-scaffold-height', title: 'L01 the dining hall: how high does the scaffold stand?', ask: { kind: 'pick', options: [{ id: '3m', label: 'As built' }, { id: '1.5m', label: 'Half as high' }] } };
+    const L = film([], [{ id: 'L01', name: 'the lamp room', folder: 'locations/L01-lamp-room', styleImages: [{ id: 'r1', date: '2026-11-30', candidates: [1, 2].map((n) => ({ id: `cand-${n}`, path: `locations/L01-lamp-room/r1/L01-r1-${n}.png` })) }] }]);
+    const look: FeedCard = { key: 'ASK-L01-r1', id: 'ASK-L01-r1', title: 'L01 the lamp room: which look? (round 1)', section: 'Locations', place: 'loc', ids: ['L01'], placed: 'card', media: [], ask: { kind: 'pick', options: [1, 2].map((n) => ({ id: `L01-r1-${n}`, label: `${n}`, path: `locations/L01-lamp-room/r1/L01-r1-${n}.png` })) } };
+    const height: FeedCard = { ...look, key: 'ASK-L01-lamp-height', id: 'ASK-L01-lamp-height', title: 'L01 the lamp room: how high does the lamp hang?', ask: { kind: 'pick', options: [{ id: '3m', label: 'As built' }, { id: '1.5m', label: 'Half as high' }] } };
     ok('master: the look card stands for L01\'s master; answered, it still does until the master is settled', wk(asking(L, [look])) === 'card:ASK-L01-r1' && wk(served(L, [answered(look, 'L01-r1-2')])) === '', [wk(asking(L, [look])), wk(served(L, [answered(look, 'L01-r1-2')]))]);
-    ok('master: the scaffold question (a pick in words) leaves L01\'s master listed, answered or not', wk(asking(L, [scaffold])).includes('gate:pick:L01') && wk(served(L, [answered(scaffold, '1.5m')])) === 'gate:pick:L01', [wk(asking(L, [scaffold])), wk(served(L, [answered(scaffold, '1.5m')]))]);
+    ok('master: the lamp-height question (a pick in words) leaves L01\'s master listed, answered or not', wk(asking(L, [height])).includes('gate:pick:L01') && wk(served(L, [answered(height, '1.5m')])) === 'gate:pick:L01', [wk(asking(L, [height])), wk(served(L, [answered(height, '1.5m')]))]);
   }
   // the go for the video: a go card at Scenes about every scene it starts
   {

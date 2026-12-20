@@ -189,12 +189,12 @@ check('the sample: five takes came back, the pick-up newest; Use puts FIX-cork-S
 
 // ---- the touch screen's "Ask Alma to use it": the whole ask, sent at the tap, nothing for the user to add
 check('"Ask Alma to use it" names the take, its file, what it replaces and its scene and places', () => {
-  const src = 'assets/films/f/generations/FIX-call-S5/takes/take3/a.mp4';
-  const title = takeTitle(tk(src, 1, { scene: 'S5', name: 'FIX call S5 · take 3' }));
+  const src = 'assets/films/f/generations/FIX-bell-S5/takes/take3/a.mp4';
+  const title = takeTitle(tk(src, 1, { scene: 'S5', name: 'FIX bell S5 · take 3' }));
   const line = placesLine('S5', [{ place: '3' }, { place: '4' }]);
   assert.equal(askUseText(title, src, line, [{ label: 'S5 shot 3' }, { label: 'S5 shot 4' }]),
-    `Put FIX-call-S5 · take 3 (${src}) in the film in place of S5 shot 3 and S5 shot 4, as one step of the cut (S5 · places 3–4).`);
-  assert.equal(askUseText(title, src, line), `Put FIX-call-S5 · take 3 (${src}) in the film, as one step of the cut (S5 · places 3–4).`, 'nothing known to replace: no "in place of"');
+    `Put FIX-bell-S5 · take 3 (${src}) in the film in place of S5 shot 3 and S5 shot 4, as one step of the cut (S5 · places 3–4).`);
+  assert.equal(askUseText(title, src, line), `Put FIX-bell-S5 · take 3 (${src}) in the film, as one step of the cut (S5 · places 3–4).`, 'nothing known to replace: no "in place of"');
   // the sample's pick-up, as the page reads it
   const { takes } = mockShots(INBOX_SAMPLE);
   const state = leftSampleState(INBOX_SAMPLE)!;

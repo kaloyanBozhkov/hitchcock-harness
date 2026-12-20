@@ -203,7 +203,7 @@ export async function findTakes(film: FilmTarget): Promise<Found[]> {
       const p = path.join(dir, e.name);
       if (e.name !== 'takes') { await walk(p, depth + 1); continue; }
       const rel = path.relative(film.dir, dir).split(path.sep);
-      // a pick-up's scene is its stands record's when it names one ("FIX-S34-fluid" over S3 and S4 is no scene
+      // a pick-up's scene is its stands record's when it names one ("FIX-S34-reel" over S3 and S4 is no scene
       // "S34"; its record says S4), else its folder's
       const rec = await fs.readFile(path.join(dir, `${rel[rel.length - 1]}-stands.json`), 'utf8').then((x) => readStands(JSON.parse(x) as unknown)).catch(() => undefined);
       const scene = rec?.scene ?? sceneOfFolder(rel);

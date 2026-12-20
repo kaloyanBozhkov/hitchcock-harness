@@ -16,7 +16,7 @@ const R = (trackId: string, clipId: string) => ({ trackId, clipId });
 const c = (tl: Timeline, t: string, id: string) => findClip(tl, R(t, id))!.clip;
 const secs = () => ({ seconds: 4 } as never);   // the take is 4 s long; no shot list
 const FPS = 24;
-const Y = 'FIX-S1-yesface-take1-480p.mp4';
+const Y = 'FIX-S1-nod-take1-480p.mp4';
 
 /** The "Yes?" shot as the cut held it at step 277 (harness/cut-history.json), V1 and A1, the real numbers: the third
  *  piece just sped to 115%, the one before it at 100%, all four pieces meeting exactly in the file. */
@@ -81,7 +81,7 @@ ok('the real roll, step 278 (−11 f between 100% and 115%): the right piece sta
 });
 
 ok('the real S7 roll, step 283 (−3 f between 100% and 150%), then the speed set to 123% and 130%', () => {
-  const S = 'FIX-S7-long-take1-480p.mp4';
+  const S = 'FIX-S7-mist-take1-480p.mp4';
   const tl: Timeline = { ...step277(), tracks: [
     track('V1', 'video', 'Picture', [clip('s7l~2', S, 50.083333, 4.541667, 6.416667), clip('s7l~2.mxfncqx15', S, 51.958333, 6.416667, 6.666667, { speed: 1.5 }), clip('s7l~2.mxfncypg7', S, 52.125, 6.666667, 8.416667)]),
     track('A1', 'audio', 'Dialogue', [clip('a7', S, 50.083333, 4.541667, 6.416667), clip('a7b', S, 51.958333, 6.416667, 6.666667, { speed: 1.5 }), clip('a7c', S, 52.125, 6.666667, 8.416667)]),

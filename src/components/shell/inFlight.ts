@@ -17,7 +17,7 @@ export const GONE_MS = 24 * 3600_000;
 
 export interface FlightRow {
   key: string;                  // the scene and take id, steady while it is in flight
-  label: string;                // "S3 take 3", "FIX-sword-S9 · take 2"
+  label: string;                // "S3 take 3", "FIX-oar-S9 · take 2"
   model?: string;               // "MAGI-2"
   on?: string;                  // "Higgsfield"
   at: string;                   // ISO, when it was sent

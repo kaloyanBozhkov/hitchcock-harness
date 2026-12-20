@@ -38,7 +38,7 @@ async function main(): Promise<void> {
 
   // ---- the names the watcher looks at again
   const names = [
-    'generations/FIX-S5-window/takes/take1/FIX-S5-window-take1-1080p.mp4', 'blocks/S3/takes/S3-take2-1080p-up.mp4',
+    'generations/FIX-S5-pane/takes/take1/FIX-S5-pane-take1-1080p.mp4', 'blocks/S3/takes/S3-take2-1080p-up.mp4',
     'video/1080/cut-v41-1080.mp4', 'title/title-card-1080x1920.mp4',
   ];
   for (const x of names) ok(`a full-size picture: ${x}`, FULL_PICTURE_RE.test(x));

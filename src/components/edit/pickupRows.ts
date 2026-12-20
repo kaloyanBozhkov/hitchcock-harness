@@ -65,7 +65,7 @@ export function copiesOf(takes: TakeShots[]): Map<string, string> {
  *  blocks keep their own ways (a take with a `group` is a test). */
 export const isPickup = (t: TakeShots): boolean => !t.group && !t.variation && genOf(t.src) !== t.scene && /^FIX-/i.test(genOf(t.src));
 
-/** A pick-up's take that is a new beat put into its scene, not a redo of any of its shots (FIX-settled-S1, two
+/** A pick-up's take that is a new beat put into its scene, not a redo of any of its shots (FIX-calm-S1, two
  *  close-ups that go after S1 shot 1): nothing on record says which shots it redoes. A pick-up redoes shots when its
  *  folder has a stands record (`<G>-stands.json`); when the server numbered its shots by its scene's (`ids`/`tags`: its
  *  shots file or its previz says "5", "4B", "3, 4"); when its shots file or newest prompt names any shot other than 1, 2,
@@ -136,8 +136,8 @@ export function pickupView(input: {
   gens?: GenPlan[]; checks?: Record<string, number[]>; cut?: Timeline; keep?: Map<string, Placed>;
 }): PickupView {
   const alias = copiesOf(input.takes);
-  // a pick-up's take named as the cut names it: "FIX-close-S6 · take 2" (the server says "FIX close S6 · take 2")
-  // a pick-up's scene is its stands record's when it names one ("FIX-S34-fluid" is no scene "S34"; its record
+  // a pick-up's take named as the cut names it: "FIX-near-S6 · take 2" (the server says "FIX close S6 · take 2")
+  // a pick-up's scene is its stands record's when it names one ("FIX-S34-reel" is no scene "S34"; its record
   // says S4, the scene of most of its shots)
   const recScene = (t: TakeShots) => input.gens?.find((g) => g.name === genOf(t.src))?.stands?.scene;
   const listed = input.takes.filter((t) => !alias.has(t.src)).map((t) => (isPickup(t) ? { ...t, ...(recScene(t) && recScene(t) !== t.scene ? { scene: recScene(t)! } : {}), name: `${genOf(t.src)} · ${lower(takeLabel(t.name, genOf(t.src)))}` } : t));

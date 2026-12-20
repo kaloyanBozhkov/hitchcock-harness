@@ -162,7 +162,7 @@ export const sameWord = (a: string, b: string): boolean => {
   return lev(a, b, n >= 8 ? 2 : 1) <= (n >= 8 ? 2 : 1);
 };
 
-/** The take a clip names, in words: "S1 take 4", "FIX-S3-snap take 1". */
+/** The take a clip names, in words: "S1 take 4", "FIX-S3-wave take 1". */
 export const takeName = (c: TimelineClip): string => {
   const r = c.takeRef;
   if (r?.take) return /^take\b/i.test(r.take) ? `${r.scene} ${r.take}` : r.take;

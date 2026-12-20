@@ -65,11 +65,11 @@ put('generations/S5/S5-scene.md', '# S5 · The window\n**Length:** 10 s\n**Shots
 put('generations/S5/takes/take2/S5-take2-480p.mp4', WHOLE);
 put('generations/S5/takes/take2/S5-take2.jobid', JOB(5));
 put('generations/S5/takes/take2/S5-take2-1080p-up.jobid', JOB(6), new Date(Date.now() - 10 * 60_000));
-// a pick-up with its full size landed (FIX-S5-window take 1)
-put('generations/FIX-S5-window/takes/take1/FIX-S5-window-take1-480p.mp4', WHOLE);
-put('generations/FIX-S5-window/takes/take1/FIX-S5-window-take1.jobid', JOB(7));
-put('generations/FIX-S5-window/takes/take1/FIX-S5-window-take1-1080p.jobid', JOB(8));
-put('generations/FIX-S5-window/takes/take1/FIX-S5-window-take1-1080p.mp4', WHOLE);
+// a pick-up with its full size landed (FIX-S5-pane take 1)
+put('generations/FIX-S5-pane/takes/take1/FIX-S5-pane-take1-480p.mp4', WHOLE);
+put('generations/FIX-S5-pane/takes/take1/FIX-S5-pane-take1.jobid', JOB(7));
+put('generations/FIX-S5-pane/takes/take1/FIX-S5-pane-take1-1080p.jobid', JOB(8));
+put('generations/FIX-S5-pane/takes/take1/FIX-S5-pane-take1-1080p.mp4', WHOLE);
 // S7 take 1 sent at full size from the start, nothing back: one take in flight, named take1
 put('generations/S7/S7-scene.md', '# S7 · The road\n**Length:** 10 s\n**Shots:** 3\n');
 put('generations/S7/takes/take1/S7-take1-1080p.jobid', JOB(9), new Date(Date.now() - 5 * 60_000));
@@ -86,7 +86,7 @@ put('generations/S7/takes/take1/S7-take1-1080p.jobid', JOB(9), new Date(Date.now
     const all = scenes.flatMap((sc) => sc.takes.map((t) => ({ sc: sc.id, t })));
     const ids = all.map((x) => `${x.sc}:${x.t.id}`);
     ok('no take is named for a full-size job', !ids.some((i) => /1080p/.test(i)), ids);
-    ok('the takes are the real ones', ids.join() === 'S2:take1,S4:take2,S5:take2,S5:FIX-S5-window · take 1,S7:take1', ids);
+    ok('the takes are the real ones', ids.join() === 'S2:take1,S4:take2,S5:take2,S5:FIX-S5-pane · take 1,S7:take1', ids);
     const take = (sc: string, id: string) => all.find((x) => x.sc === sc && x.t.id === id)?.t;
     const s2 = take('S2', 'take1');
     ok('S2 take 1: landed, its own job, nothing running', !!s2?.path && s2.jobId?.endsWith('0001') === true && !s2.flight && !s2.fullFlights, s2);
@@ -94,8 +94,8 @@ put('generations/S7/takes/take1/S7-take1-1080p.jobid', JOB(9), new Date(Date.now
     ok('S4 take 2: its full size is being made (the file is not whole yet)', s4?.fullFlights?.length === 1 && s4.fullFlights[0].pass === 'seedance' && !s4.flight, s4?.fullFlights);
     const s5 = take('S5', 'take2');
     ok('S5 take 2: an upscale pass running', s5?.fullFlights?.[0]?.pass === 'upscale', s5?.fullFlights);
-    const fix = take('S5', 'FIX-S5-window · take 1');
-    ok('FIX-S5-window take 1: landed, nothing running', !!fix?.path && !fix.fullFlights && !fix.flight, fix);
+    const fix = take('S5', 'FIX-S5-pane · take 1');
+    ok('FIX-S5-pane take 1: landed, nothing running', !!fix?.path && !fix.fullFlights && !fix.flight, fix);
     const s7 = take('S7', 'take1');
     ok('S7 take 1 (full size from the start): one take in flight, no full-size job of its own', !!s7?.flight && !s7.path && !s7.fullFlights, s7);
     ok('scenes taken: S2, S4, S5 (S7 is in flight)', scenes.filter((sc) => sc.takes.some((t) => t.kind === 'take' && t.path)).length === 3);

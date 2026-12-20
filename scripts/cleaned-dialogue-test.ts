@@ -399,7 +399,7 @@ async function main(): Promise<void> {
   // sound that sat on "A4 Dialogue demucsed" with nothing under it, after which the cut refused every drop of Alma's
   {
     const G = 'assets/films/d/generations', A = 'assets/films/d/audio/cleaned';
-    const T2 = `${G}/S3/takes/take2/S3-take2-480p.mp4`, T1 = `${G}/S3/takes/take1/S3-take1-480p.mp4`, FX = `${G}/FIX-unsure-S3/takes/take1/FIX-unsure-S3-take1-480p.mp4`;
+    const T2 = `${G}/S3/takes/take2/S3-take2-480p.mp4`, T1 = `${G}/S3/takes/take1/S3-take1-480p.mp4`, FX = `${G}/FIX-doubt-S3/takes/take1/FIX-doubt-S3-take1-480p.mp4`;
     const s3 = { id: 'cmx0id2gwg', src: T2, in: 7.041667, out: 10.041667, at: 45.25, label: 'S3 · take 2 · shot 3', takeRef: { scene: 'S3', take: 'take 2' } };
     const s4 = { id: 'cmx0ig0ehm', src: T1, in: 9.375, out: 11.041667, at: 48.25, label: 'S3 · take 1 · shot 4', takeRef: { scene: 'S3', take: 'take 1' } };
     const s8 = { id: 'cmx0ie9mtl', src: T2, in: 19.958333, out: 22.041667, at: 59, label: 'S3 · take 2 · shot 8', takeRef: { scene: 'S3', take: 'take 2' } };
@@ -441,7 +441,7 @@ async function main(): Promise<void> {
     await ok('the pick-up\'s take put in place of a cleaned shot (Takes view click and bring back = putShot, the Takes view\'s and the New takes page\'s Use = withPicks): cleaned clip off, its own sound on A1 unmuted and marked, the cut takes a later drop', async () => {
       const tl0 = real();
       await takesDrops(tl0, 'the fixture');
-      const put = page(tl0, Sh.putShot(tl0, 'S3', 3, by.get(FX)!, 'FIX-unsure-S3 · take 1', by));
+      const put = page(tl0, Sh.putShot(tl0, 'S3', 3, by.get(FX)!, 'FIX-doubt-S3 · take 1', by));
       swapped(put, 'putShot');
       await takesDrops(put, 'putShot');
       const use = page(tl0, Sh.withPicks(tl0, [{ scene: 'S3', n: 3, src: FX }], by, new Map()));
@@ -450,7 +450,7 @@ async function main(): Promise<void> {
     });
     await ok('"Replace with another take…" (clip menu and Inspector) on the cleaned shot: the same, the cut takes a later drop', async () => {
       const tl0 = real();
-      const e = page(tl0, M.replaceTake(tl0, { trackId: 'V1', clipId: 'cmx0id2gwg' }, FX, { scene: 'S3', take: 'FIX-unsure-S3 · take 1' }, 'S3 · FIX-unsure-S3 · take 1', 6.041667));
+      const e = page(tl0, M.replaceTake(tl0, { trackId: 'V1', clipId: 'cmx0id2gwg' }, FX, { scene: 'S3', take: 'FIX-doubt-S3 · take 1' }, 'S3 · FIX-doubt-S3 · take 1', 6.041667));
       assert.equal(C(e, 'A1', 'cmx0id2gwga')!.src, FX);
       assert.ok(!C(e, 'A1', 'cmx0id2gwga')!.muted && C(e, 'A1', 'cmx0id2gwga')!.notCleaned === 'take changed');
       assert.equal(C(e, 'A4', 'cmx0id2gwga-clean'), undefined);
@@ -459,7 +459,7 @@ async function main(): Promise<void> {
     });
     await ok('what put the sound on A4 (the user unlinked it and dragged it a row down, as S1 shot 3 in v35): the page refuses a cleaned track as a move, a group move, a paste or a dropped file\'s or take\'s sound', async () => {
       const tl0 = real();
-      const put = page(tl0, Sh.putShot(tl0, 'S3', 3, by.get(FX)!, 'FIX-unsure-S3 · take 1', by));
+      const put = page(tl0, Sh.putShot(tl0, 'S3', 3, by.get(FX)!, 'FIX-doubt-S3 · take 1', by));
       const pic = T(put, 'V1').clips.find((c) => c.src === FX)!, snd = T(put, 'A1').clips.find((c) => c.src === FX)!;
       const un = page(put, M.setLinked(put, { trackId: 'V1', clipId: pic.id }, false));
       const r = { trackId: 'A1', clipId: snd.id };
@@ -484,7 +484,7 @@ async function main(): Promise<void> {
     });
     await ok('the sound run past its shorter picture over the next shot goes beside the dialogue (Dialogue 3, as Alma laid it in v37), and the cut takes a later drop', async () => {
       const tl0 = real();
-      const put = page(tl0, Sh.putShot(tl0, 'S3', 3, by.get(FX)!, 'FIX-unsure-S3 · take 1', by));
+      const put = page(tl0, Sh.putShot(tl0, 'S3', 3, by.get(FX)!, 'FIX-doubt-S3 · take 1', by));
       const pic = T(put, 'V1').clips.find((c) => c.src === FX)!;
       const un = page(put, M.setLinked(put, { trackId: 'V1', clipId: pic.id }, false));
       const long = JSON.parse(JSON.stringify(un)) as Timeline;
@@ -513,7 +513,7 @@ async function main(): Promise<void> {
       const slid = real();
       const o = C(slid, 'A1', 'cmx0id2gwga')!, k = C(slid, 'A4', 'cmx0id2gwga-clean')!;
       o.in = k.in = 6.875; o.out = k.out = 9.875; o.unlinked = true;
-      const put = page(slid, Sh.putShot(slid, 'S3', 3, by.get(FX)!, 'FIX-unsure-S3 · take 1', by));
+      const put = page(slid, Sh.putShot(slid, 'S3', 3, by.get(FX)!, 'FIX-doubt-S3 · take 1', by));
       const left = put.tracks.flatMap((t) => t.clips).find((c) => c.id === 'cmx0id2gwga')!;
       assert.ok(left && !left.muted, JSON.stringify(left));
       assert.deepEqual(strays(put), []);

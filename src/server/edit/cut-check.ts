@@ -83,8 +83,8 @@ const baseOf = (p: string | undefined): string => { const s = p ?? ''; return s.
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const q = (w: string) => `“${w}”`;
 
-/** The take folder a takeRef names, as the films lay them out: {scene S2, take "FIX-S2-name · take 4"} →
- *  generations/FIX-S2-name/takes/take4. */
+/** The take folder a takeRef names, as the films lay them out: {scene S2, take "FIX-S2-sign · take 4"} →
+ *  generations/FIX-S2-sign/takes/take4. */
 function refDir(c: TimelineClip): string | undefined {
   const r = c.takeRef;
   if (!r?.take) return undefined;

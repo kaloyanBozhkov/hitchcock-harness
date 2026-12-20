@@ -28,7 +28,7 @@ export interface TakeShots {
   /** Its cuts do not add up to its plan: the shots found and planned (server/edit/shots.ts, shotCount.ts). */
   count?: ShotCount;
   /** A pick-up that nothing on record says redoes a shot of its scene (pickupRows.ts newBeatOf: no stands record, its
-   *  shots numbered 1, 2 … of its own, fewer than the scene has): a new beat put into the scene, as FIX-settled-S1 is
+   *  shots numbered 1, 2 … of its own, fewer than the scene has): a new beat put into the scene, as FIX-calm-S1 is
    *  two close-ups after S1 shot 1. Its shots never take a scene's shot's place, nor a scene's take theirs. */
   newBeat?: boolean;
   /** The model and size it was made with, as its record of what was sent says; absent when
@@ -485,7 +485,7 @@ export function takeOutScene(tl: Timeline, by: BySrc, scene: string): Edit | und
 
 // ---- a pick-up's take put in the film: it replaces its own pick-up's clips; the scene's own shots always stay
 
-/** The pick-up folder a take's file is in ("FIX-settled-S1"), or undefined for a scene's own take, a test or a variation.
+/** The pick-up folder a take's file is in ("FIX-calm-S1"), or undefined for a scene's own take, a test or a variation.
  *  A copy of a pick-up's take kept as a variation (its `copyOf`) is of the pick-up it copies. */
 export function pickupOf(src: string | undefined, t: TakeShots | undefined, scene?: string): string | undefined {
   if (!src) return undefined;
@@ -712,7 +712,7 @@ export function shotGap(clips: TimelineClip[], mine: TimelineClip[], id: string,
  *  S2 take 4", takeRef {S2, take 4}, and `scene` the scene it stands in. */
 export function clipNames(scene: string, take: TakeShots, takeName: string, name: string): { label: string; takeRef: { scene: string; take: string }; scene?: string } {
   const own = take.home ?? take.scene;
-  // (a pick-up's name says whose take it is already, "FIX-S34-fluid · take 1": its clips keep their shape)
+  // (a pick-up's name says whose take it is already, "FIX-S34-reel · take 1": its clips keep their shape)
   if (own === scene || takeName.includes(' · ')) return { label: `${scene} · ${takeName} · shot ${name}`, takeRef: { scene, take: takeName } };
   return { label: `${scene} · shot ${plainTag(name)} · from ${own} ${takeName}`, takeRef: { scene: own, take: takeName }, scene };
 }

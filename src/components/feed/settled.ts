@@ -1,7 +1,7 @@
 // A card that the user's own edit probably settled (something done in the timeline already fixed what it asks). The
 // harness never answers or closes a card by
 // itself (review/cards.json is Alma's, an answer is the user's): such a card keeps its buttons, shows one quiet line
-// ("Probably settled: you put FIX-S6-shout take 2 in the film at 23:10."), is listed after what truly waits under
+// ("Probably settled: you put FIX-S6-horn take 2 in the film at 23:10."), is listed after what truly waits under
 // "Probably settled by your edits", is not counted in what waits (lib/remove.ts asksLeft, the one rule), and Alma is told
 // once with the user's next message (server/films/settledNotes.ts).
 //
@@ -20,14 +20,14 @@ import type { FeedCard } from '@/server/types';
 export interface CutPoint { at: string; by?: string; takes: ReadonlySet<string> }
 /** The edit that probably settled a card. */
 export interface SettledBy {
-  take: string;                 // the take's key ("FIX-S6-shout/take2")
-  label: string;                // "FIX-S6-shout take 2"
+  take: string;                 // the take's key ("FIX-S6-horn/take2")
+  label: string;                // "FIX-S6-horn take 2"
   at: string;                   // ISO: when the user's edit put it in (or took it out)
   how: 'in' | 'out';
 }
 
-/** A take's key from a file of it, relative to anything ("assets/films/x/generations/FIX-S6-shout/takes/take2/
- *  FIX-S6-shout-take2-480p.mp4" → "FIX-S6-shout/take2"; a flat "blocks/S1/takes/S1-take3-480p.mp4" → "S1/S1-take3").
+/** A take's key from a file of it, relative to anything ("assets/films/x/generations/FIX-S6-horn/takes/take2/
+ *  FIX-S6-horn-take2-480p.mp4" → "FIX-S6-horn/take2"; a flat "blocks/S1/takes/S1-take3-480p.mp4" → "S1/S1-take3").
  *  Every size and pass of a take ("-1080p", "-1080p-up") is the same take. Undefined for a file that is no take. */
 export function takeKeyOf(p: string | undefined): string | undefined {
   const m = /(?:^|\/)(?:generations|blocks)\/([^/]+)\/takes\/(.+)$/.exec(p ?? '');
@@ -38,7 +38,7 @@ export function takeKeyOf(p: string | undefined): string | undefined {
   return stem ? `${g}/${stem}` : undefined;
 }
 
-/** "FIX-S6-shout/take2" → "FIX-S6-shout take 2"; "S1/take4" → "S1 take 4"; "S1/S1-take3" → "S1 take 3". */
+/** "FIX-S6-horn/take2" → "FIX-S6-horn take 2"; "S1/take4" → "S1 take 4"; "S1/S1-take3" → "S1 take 3". */
 export function takeKeyWords(key: string): string {
   const [g, t] = key.split('/');
   const own = t.startsWith(`${g}-`) ? t.slice(g.length + 1) : t;
@@ -88,7 +88,7 @@ export function probablySettled(c: FeedCard, points: CutPoint[]): SettledBy | un
   return { take, label: takeKeyWords(take), at: step.at, how };
 }
 
-/** The card's quiet line: "Probably settled: you put FIX-S6-shout take 2 in the film at 23:10." */
+/** The card's quiet line: "Probably settled: you put FIX-S6-horn take 2 in the film at 23:10." */
 export function settledLine(s: SettledBy, clock: (iso: string) => string): string {
   return `Probably settled: you ${s.how === 'in' ? 'put' : 'took'} ${s.label} ${s.how === 'in' ? 'in' : 'out of'} the film at ${clock(s.at)}.`;
 }
@@ -99,7 +99,7 @@ export function settledNote(c: Pick<FeedCard, 'id' | 'key'>, s: SettledBy, clock
   return `The user ${s.how === 'in' ? 'put' : 'took'} ${s.label} ${s.how === 'in' ? 'in' : 'out of'} the film at ${clock(s.at)}; the card ${card} ${s.how === 'in' ? 'offers' : 'asks about'} it and still asks. If that settles it, close the card with a note; if not, leave it.`;
 }
 
-/** The thread's line: "ASK-S6-shout-pick · probably settled by your edit: FIX-S6-shout take 2 in the film". */
+/** The thread's line: "ASK-S6-shout-pick · probably settled by your edit: FIX-S6-horn take 2 in the film". */
 export const settledThreadLine = (c: Pick<FeedCard, 'id' | 'key'>, s: SettledBy): string =>
   `${c.id ?? c.key} · probably settled by your edit: ${s.label} ${s.how === 'in' ? 'in' : 'out of'} the film`;
 /** The line as accounts.ts reads it back from a stored note. */

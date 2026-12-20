@@ -35,7 +35,7 @@ export interface Inside { place: string; from?: number; to?: number }
 /** One shot of a record: the places it stands for, in order (one, or several it replaces as one clip); where it lies in
  *  the take (seconds, optional); the part of a place it is (optional). */
 export interface StandShot { places: string[]; t0?: number; t1?: number; inside?: Inside; note?: string;
-  /** The scene this shot stands in, when not the record's own (FIX-S34-fluid, one take over S3's places 4–5
+  /** The scene this shot stands in, when not the record's own (FIX-S34-reel, one take over S3's places 4–5
    *  and S4's places 2–5, its first two shots say "S3"). */
   scene?: string }
 /** `<G>/<G>-stands.json`, schema 1 (docs/places.md): the shots of every take of the pick-up, and a take's own list where

@@ -35,7 +35,7 @@ export interface TakeInAsk {
   scene: string;
   /** The take, as the page's `by` has it (pickupRows.ts pickupView numbers a pick-up's shots by their places). */
   take: TakeShots;
-  /** The take's name as the page says it ("take 3", "FIX-call-S5 · take 2"). */
+  /** The take's name as the page says it ("take 3", "FIX-bell-S5 · take 2"). */
   name: string;
   /** Where the take cuts to a new shot, seconds from its start, instead of the harness's own cut points. */
   cuts?: number[];
@@ -329,7 +329,7 @@ export function takeIn(raw: Timeline, by0: BySrc, names: Map<string, string>, or
     if (kept.length) said.push(`Kept as ${kept.length === 1 ? 'it is' : 'they are'}: ${and(kept.map((c) => c.label ?? c.id))}.`);
   }
   // a pick-up's whole take in place of another take of it cut into more shots: the old take's shots it had no shot for,
-  // played beside the new ones, go too, so nothing of the take replaced is left (FIX-S5-turn take 6 for
+  // played beside the new ones, go too, so nothing of the take replaced is left (FIX-S5-rope take 6 for
   // take 7's 6a and 6b)
   if (pickup && addAt === undefined && !ask.shots?.length && !ask.inPlaceOf?.length && placed.length) {
     const gen = pickupOf(t.src, t, ask.scene);

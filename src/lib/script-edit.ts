@@ -118,7 +118,7 @@ export function scriptSpeakers(markdown: string): string[] {
     for (const l of lines.slice(span.head + 1, span.end)) {
       const c = l.trim().replace(/^\||\|$/g, '').split('|').map((x) => x.trim());
       if (!/^character/i.test(c[0] ?? '')) continue;
-      // one cell per character ("| character | C02 | Earl WULFRIC, … |") or all of them in one ("C01 TOM, … C02 Sergeant HARRIS, …")
+      // one cell per character ("| character | C02 | Captain HOLM, … |") or all of them in one ("C01 MAREN, … C02 Sergeant HOLM, …")
       for (const part of c.slice(1).join(' | ').split(/(?=\bC\d+[a-z]?\b)/)) {
         if (!/^C\d/.test(part) || /\(no lines?\b|\bno lines\b/i.test(part)) continue;
         const name = /\b([A-Z][A-Z'’-]+(?: [A-Z][A-Z'’-]+)?)\b/.exec(part.replace(/^C\d+[a-z]?\b[\s|,]*/, ''))?.[1];

@@ -168,7 +168,7 @@ export function shotPlaces(input: { scenes: { id: string; title: string; shots?:
   const ready = input.takes.filter((t) => t.state === 'ready' && !t.group && t.seconds);
   const v1 = cut ? (mainTracks(cut).v?.clips ?? []).filter((c) => !c.plan && c.src && !c.muted) : [];
   const genPlans = new Map(input.gens.map((g) => [g.name, g]));
-  // a pick-up whose record puts its shots in more than one scene (FIX-S34-fluid, S3's places 4–5 and S4's 2–5):
+  // a pick-up whose record puts its shots in more than one scene (FIX-S34-reel, S3's places 4–5 and S4's 2–5):
   // each shot's claim and scene, by its take's folder. Such a take is listed in every scene it has shots in, with only
   // those shots; a clip of it in the cut is of the scene its shot stands in, whatever its label says.
   const segsOf = (t: TakeIn): Seg[] => { const b = [0, ...(t.cuts ?? []), t.seconds!]; return b.slice(0, -1).map((x, k) => ({ i: k + 1, from: x, to: b[k + 1] })); };
