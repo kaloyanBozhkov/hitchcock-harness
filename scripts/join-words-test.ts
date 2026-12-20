@@ -175,7 +175,7 @@ ok('the same take running on across a clip edge is never judged, its word is who
 });
 
 ok('a line reworded between takes is matched to its script line', () => {
-  const lines = [{ text: "The lamp goes dark when the fog comes in." }, { text: "Ahm, yes! Wait, does that mean that I won't be with my brother?" }];
+  const lines = [{ text: "The lamp goes dark when the fog comes in." }, { text: "Um, yes! Wait, does that mean that I won't be with my brother?" }];
   for (const said of ["Um,@0.1-0.2 yes.@0.3-0.5 Wait,@1.0-1.1 does@1.2-1.3 that@1.3-1.4 mean@1.4-1.5 that@1.5-1.6 I@1.6-1.65 won't@1.7-1.8 be@1.8-1.9 with@1.9-2.0 my@2.0-2.1 brother?@2.1-2.4",
     "in.@0.0-0.05 Oh,@0.3-0.35 okay.@0.4-0.5 Wait,@1.0-1.1 does@1.2-1.3 that@1.3-1.4 mean@1.4-1.5 that@1.5-1.6 I@1.6-1.65 won't@1.7-1.8 get@1.8-1.85 to@1.85-1.9 be@1.9-2.0 with@2.0-2.05 my@2.05-2.1 brother@2.1-2.2 anymore?@2.2-2.4"]) {
     const w = ws(said);

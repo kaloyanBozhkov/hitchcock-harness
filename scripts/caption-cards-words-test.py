@@ -54,7 +54,7 @@ W = int(arg('--width', '1080'))
 H = W * 1920 // 1080
 fps = 24
 f = lambda n: round(n / fps, 6)
-text = ['Are you saying you want', 'to sell your daughter away?']
+text = ['Are you saying you want', 'to row out alone tonight?']
 n_words = len(' '.join(text).split())
 # steps on frames: word 1 at frame 2 of the line, the rest every 3 frames, two words landing on one frame
 frames = [2, 5, 8, 11, 14, 17, 17, 20, 23, 26]

@@ -105,12 +105,12 @@ async function main() {
   ok('a quiet send asks for a quiet save; a card\'s route does not', q.quiet[0] === true && nq.quiet[0] === false);
 
   // ---- the chip of a script save carries what the save would have told Alma
-  const changes = [{ scene: 'S2', kind: 'line', label: 'S2 line 4', old: 'Good. Then let’s take my chair down to the sea.', new: 'Good. Then carry my chair down to the sea.' }];
+  const changes = [{ scene: 'S2', kind: 'line', label: 'S2 line 4', old: 'Good. Then bring the lantern up to the lamp room.', new: 'Good. Then carry the lantern up to the lamp room.' }];
   const cs = savedEditChip('script', 'assets/films/f/script.md', 'v2', changes);
   ok('it says saved as v2, the user\'s version, the change on top keeping their edits',
     cs.ref!.startsWith('The user edited the script on the Story page just before this message and it is now saved as v2 (assets/films/f/script.md): that file is the user\'s version, so make the change they ask for on top of it and keep their edits; as part of that same change, '), cs.ref);
   ok('and to re-time and check the lines in that same change', /re-time S2 and the whole film and check the changed lines against the video filter/.test(cs.ref!), cs.ref);
-  ok('with the old and new words', cs.ref!.includes('S2 line 4: "Good. Then carry my chair down to the sea." (was "Good. Then let’s take my chair down to the sea.")'), cs.ref);
+  ok('with the old and new words', cs.ref!.includes('S2 line 4: "Good. Then carry the lantern up to the lamp room." (was "Good. Then bring the lantern up to the lamp room.")'), cs.ref);
   const card = savedEditChip('script', 'x', 'v3', [{ scene: 'S1', kind: 'card', label: 'Title card (after S1)', old: 'A', new: 'B' }]);
   ok('a card\'s change asks for its new words to be carried through', /carry the card’s new words wherever the script names them/.test(card.ref!) && !/re-time/.test(card.ref!), card.ref);
   const many = Array.from({ length: 12 }, (_, i) => ({ scene: 'S1', kind: 'line', label: `S1 line ${i + 1}`, old: 'o'.repeat(90), new: 'n'.repeat(90) }));

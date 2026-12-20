@@ -41,7 +41,7 @@ async function main() {
   const T = await import('../src/server/edit/timeline');
   const R = await import('../src/server/edit/render');
   const film = await T.cutFilm(slug);
-  const text = 'Are you saying you want\nto sell your daughter away?';
+  const text = 'Are you saying you want\nto row out alone tonight?';
   const tokens = text.split(/\s+/);
   // the line from frame 12 for 60 frames; word k at frame 6 + 4k of the line, words 3 and 4 on one frame
   const wf = [6, 10, 14, 14, 18, 22, 26, 30, 34, 38];
