@@ -17,9 +17,12 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Timeline, TimelineClip } from '@/server/types';
 import { mediaUrl, releaseMedia } from '@/components/media/Media';
 import { endF, pictureSegments, speedOf, startF } from './model';
-import { dissolveJoins, placeClip, picturePieces, videoLayout, type FullBase, type FullInfo, type Piece, type Placed } from './fullsize';
+import { dissolveJoins, placeClip, videoLayout, type FullBase, type FullInfo, type Piece, type Placed } from './fullsize';
+import { useLandedFull } from './landedFull';
 import { levelAt } from './controls';
 import { fadeDb } from './fades';
+import { ownPause } from './ownPause';
+import { streamTrouble } from './streamWatch';
 
 interface Props {
   tl: Timeline;
@@ -28,6 +31,11 @@ interface Props {
   total: number;
   /** A rendered file to play whole instead of the cut (the phone's 480p), relative to the film repo. */
   file?: string;
+  /** The phone's cut stream (useCutStream.ts): an HLS master playlist's URL, played whole by the same file player (the
+   *  video's own clock, so a pause reports the frame on screen). */
+  stream?: string;
+  /** The stream did not play (streamWatch.ts: an error, no start after a press, a stall with nothing loaded): why. */
+  onStreamFail?: (why: string) => void;
   onFrame: (f: number) => void;
   onEnd: () => void;
   className?: string;
@@ -43,6 +51,9 @@ interface Props {
 }
 
 interface Voice { el: HTMLAudioElement; gain?: GainNode; src?: string; wired?: boolean }
+/** Stops an element only when it plays (pause() on every element on every screen frame was about 20,000 calls in 30 s
+ *  of play; on an element already paused it does nothing but costs a call into the browser). */
+const halt = (el: HTMLMediaElement) => ownPause(el);
 /** The element has loaded everything from where it is to the end of its file (at a file's end there is no more data to
  *  wait for, so it never reports that it can play on). */
 const loadedToEnd = (el: HTMLMediaElement): boolean => {
@@ -123,11 +134,14 @@ function useAudioMix(tl: Timeline, solo?: Set<string>) {
       return v;
     };
     // through the mix's own gain once there is an audio context (made on the first play: a voice parked before that is
-    // wired then)
+    // wired then). The gain takes over the level, so the element's own volume goes back to full: parked before the first
+    // play it carried the level itself, and the browser applies it before the gain too (a music clip
+    // that starts at 0 with a fade-in, parked at the opening while paused, kept volume 0 for good once wired, so the
+    // track was silent at every level the gain was given)
     const wire = (v: Voice) => {
       if (!s.ctx || v.wired) return;
       v.wired = true;
-      try { v.gain = s.ctx.createGain(); s.ctx.createMediaElementSource(v.el).connect(v.gain); v.gain.connect(s.ctx.destination); } catch { v.gain = undefined; }
+      try { v.gain = s.ctx.createGain(); s.ctx.createMediaElementSource(v.el).connect(v.gain); v.gain.connect(s.ctx.destination); v.el.volume = 1; } catch { v.gain = undefined; }
     };
     // the source second under frame f (beyond the clip's ends too, for a cross-fade)
     const srcAt = (e: Heard) => e.c.in + ((f - e.from) * speedOf(e.c)) / fps;
@@ -150,9 +164,9 @@ function useAudioMix(tl: Timeline, solo?: Set<string>) {
       const t = Math.max(0, want);
       if (Math.abs(v.el.currentTime - t) > (playing && !before ? 0.14 : 0.03)) { try { v.el.currentTime = t; } catch { /* not loaded yet */ } }
       const lv = before ? 0 : level;
-      if (v.gain) v.gain.gain.value = lv; else v.el.volume = Math.max(0, Math.min(1, lv));
+      if (v.gain) { v.gain.gain.value = lv; if (v.el.volume !== 1) v.el.volume = 1; } else v.el.volume = Math.max(0, Math.min(1, lv));
       if (ahead && v.el.preload !== 'auto') v.el.preload = 'auto';
-      if (playing && !before) { v.el.playbackRate = Math.max(0.25, Math.min(4, rate * speedOf(e.c))); if (v.el.paused) void v.el.play().catch(() => undefined); } else v.el.pause();
+      if (playing && !before) { v.el.playbackRate = Math.max(0.25, Math.min(4, rate * speedOf(e.c))); if (v.el.paused) void v.el.play().catch(() => undefined); } else halt(v.el);
       // what the clock waits for: a sound that will come (no error) and is not there yet, or one playing behind
       if (!before && !v.el.error) {
         if (v.el.seeking || (v.el.readyState < 3 && !(v.el.readyState >= 2 && loadedToEnd(v.el)))) ready = false;
@@ -175,18 +189,30 @@ function useAudioMix(tl: Timeline, solo?: Set<string>) {
       let fr = slot.pair[slot.front], bk = slot.pair[1 - slot.front];
       if (main) {
         const url = mediaUrl(main.c.src ?? '');
-        if (fr.src !== url && bk.src === url) { slot.front = (1 - slot.front) as 0 | 1; [fr, bk] = [bk, fr]; }
+        // the player that holds the clip's file, and of two that hold it the one parked nearer its time (a clip of the
+        // same file parked ahead on the back one, below; the other clip of a cross-fade inside one file)
+        const near = (v: Voice) => Math.abs(v.el.currentTime - Math.max(0, srcAt(main)));
+        if (bk.src === url && (fr.src !== url || (bk.el.readyState >= 2 && !bk.el.seeking && near(bk) < near(fr) - 0.3))) { slot.front = (1 - slot.front) as 0 | 1; [fr, bk] = [bk, fr]; }
         drive(fr, main, lm);
-      } else fr.el.pause();
+      } else halt(fr.el);
       if (partner) { drive(bk, partner, lp); continue; }
-      bk.el.pause();
-      // the next clip of this track, when it is another file: loaded and parked at its first frame
+      halt(bk.el);
+      // the next clip of this track, loaded and parked at its first frame on the back player: another file, or the same
+      // file elsewhere (a clip of the same file not parked makes the player move at the cut and wait
+      // there for its data, which over a slow link could hold the whole film). A clip that carries on where this one
+      // ends (a cut at the same time of the same file, at the same speed) plays on from the front player.
       const next = t.heard ? t.clips.find((c) => c.from > f) : undefined;
       if (playing && next && next.from - f < 4 * fps) {
         const nurl = mediaUrl((next.c.src ?? ''));
-        if (fr.src !== nurl || !main) {
-          if (bk.src !== nurl && fr.src !== nurl) { bk.el.preload = 'auto'; bk.el.src = nurl; bk.src = nurl; }
-          if (bk.src === nurl && bk.el.readyState >= 1 && Math.abs(bk.el.currentTime - next.c.in) > 0.05) { try { bk.el.currentTime = next.c.in; } catch { /* loading */ } }
+        const goesOn = !!main && fr.src === nurl && next.from === main.to && speedOf(next.c) === speedOf(main.c)
+          && Math.abs(main.c.in + ((next.from - main.from) * speedOf(main.c)) / fps - next.c.in) < 0.1;
+        if (!goesOn) {
+          // in a gap the front player is idle and parks there itself when it holds the file; else the back one does (the
+          // same file on both players: the browser reads it once for both, it keeps what was loaded)
+          const pk = !main && fr.src === nurl ? fr : bk;
+          if (pk.src !== nurl) { pk.el.preload = 'auto'; pk.el.src = nurl; pk.src = nurl; }
+          const n0 = Math.max(0, next.c.in);
+          if (pk.el.readyState >= 1 && Math.abs(pk.el.currentTime - n0) > 0.05) { try { pk.el.currentTime = n0; } catch { /* loading */ } }
         }
       }
     }
@@ -198,15 +224,42 @@ function useAudioMix(tl: Timeline, solo?: Set<string>) {
 const PARK_MS = 150;
 
 export function Viewer(p: Props) {
+  if (p.stream && !p.full) return <FileViewer {...p} file={p.stream} url={p.stream} />;
   return p.file && !p.full ? <FileViewer {...p} file={p.file} /> : <CutViewer {...p} />;
 }
 
 /** One file (the phone's 480p): the video's own clock while playing forward, seeks otherwise. */
-function FileViewer({ tl, frame, rate, total, file, onFrame, onEnd, className }: Props & { file: string }) {
+function FileViewer({ tl, frame, rate, total, file, url, onFrame, onEnd, onStreamFail, className }: Props & { file: string; url?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const fps = tl.fps;
-  const cb = useRef({ onFrame, onEnd, frame, rate });
-  useEffect(() => { cb.current = { onFrame, onEnd, frame, rate }; });
+  const cb = useRef({ onFrame, onEnd, frame, rate, onStreamFail });
+  useEffect(() => { cb.current = { onFrame, onEnd, frame, rate, onStreamFail }; });
+  // the stream's watch (streamWatch.ts): from the first play press, four looks a second; told once
+  const watch = useRef<{ pressed?: number; playable: boolean; t: number; at: number; told: boolean }>({ playable: false, t: -1, at: 0, told: false });
+  const tell = useCallback((why: string) => {
+    if (!url || watch.current.told) return;
+    watch.current.told = true;
+    cb.current.onStreamFail?.(why);
+  }, [url]);
+  useEffect(() => {
+    if (!url || rate <= 0) return;
+    const w = watch.current;
+    const now0 = performance.now();
+    w.pressed ??= now0;
+    w.at = now0; w.t = -1;
+    const look = setInterval(() => {
+      const v = ref.current;
+      if (!v) return;
+      const now = performance.now();
+      if (v.readyState >= 3) w.playable = true;
+      if (v.currentTime !== w.t || v.paused) { w.t = v.currentTime; w.at = now; }
+      let ahead = 0;
+      for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.05 && v.buffered.end(i) > v.currentTime) ahead = v.buffered.end(i) - v.currentTime;
+      const why = streamTrouble({ error: v.error?.code, sincePlay: now - w.pressed!, readyState: v.readyState, everPlayable: w.playable, stuckMs: now - w.at, aheadS: ahead, ended: v.ended });
+      if (why) tell(why);
+    }, 250);
+    return () => clearInterval(look);
+  }, [url, rate, tell]);
   // The file is not at the playhead until it has loaded and been moved there. Until then the player must not
   // drive the playhead: a file that landed while the cut was playing used to report its own start, frame 0,
   // and the film jumped back to the beginning (the user, 13 Nov).
@@ -220,7 +273,7 @@ function FileViewer({ tl, frame, rate, total, file, onFrame, onEnd, className }:
     if (rate > 0) {
       v.playbackRate = rate;
       if (ready.current) void v.play().catch(() => undefined);
-    } else v.pause();
+    } else halt(v);
     if (rate === 0) return;
     let raf = 0;
     let last = performance.now();
@@ -250,7 +303,8 @@ function FileViewer({ tl, frame, rate, total, file, onFrame, onEnd, className }:
   }, [frame, rate, fps]);
 
   return (
-    <video ref={ref} src={mediaUrl(file)} playsInline preload="metadata" data-file={file} className={className} onEnded={() => onEnd()}
+    <video ref={ref} src={url ?? mediaUrl(file)} playsInline preload="metadata" data-file={file} className={className} onEnded={() => onEnd()}
+      onError={(e) => { if (url) tell(`the phone could not read the stream (error ${e.currentTarget.error?.code ?? '?'})`); }}
       onLoadedMetadata={(e) => {
         const v = e.currentTarget;
         v.currentTime = cb.current.frame / fps;
@@ -276,8 +330,9 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
   const a = useRef<HTMLVideoElement>(null);
   const b = useRef<HTMLVideoElement>(null);
   const front = useRef<0 | 1>(0);
-  // the stretches to play: the 1080p view's pieces, else each picture clip from its own file
-  const pieces = useMemo(() => (full ? picturePieces(tl, full.info, full.base) : undefined), [tl, full]);
+  // the stretches to play: the 1080p view's pieces, else each picture clip from its own file. A full-size file that
+  // lands meanwhile is taken at once when paused, and while playing once the playhead is not on its clip
+  const { pieces } = useLandedFull(full, tl, rate !== 0, frame);
   // a planned shot or a board is drawn over the player (PlannedView), never played as a file
   const live = useMemo(() => (tl.tracks.some((t) => t.clips.some((c) => c.plan)) ? { ...tl, tracks: tl.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => !c.plan) })) } : tl), [tl]);
   const segs = useMemo<Piece[]>(() => pieces ?? pictureSegments(live).map((g) => ({ from: g.from, to: g.to, src: g.clip.src ?? '', clip: g.clip,
@@ -338,7 +393,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     const t = Math.max(0, want);
     if (playing) el.playbackRate = Math.max(0.0625, Math.min(16, Math.abs(rateRef.current) * seg.rate));
     if (!playing || want < 0 || Math.abs(el.currentTime - t) > 0.12) { try { if (Math.abs(el.currentTime - t) > 0.01) el.currentTime = t; } catch { /* not loaded yet */ } }
-    if (playing && want >= 0) { if (el.paused) void el.play().catch(() => undefined); } else el.pause();
+    if (playing && want >= 0) { if (el.paused) void el.play().catch(() => undefined); } else halt(el);
   };
   // Waiting for the file (16 Nov 2026, the user on a slow link: "every once in a while it just goes dark"). An element
   // has its picture when it holds a frame at its own time; it can play when it has data beyond it. A file that failed
@@ -398,7 +453,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     let back = pair[1 - front.current];
     if (i < 0) {
       hide(fr); hide(back);
-      fr.pause(); back.pause();
+      halt(fr); halt(back);
       // a gap in the cut is black, as rendered; the stretch after it is loaded meanwhile, so it starts with its picture
       const after = segs.find((x) => x.from > f);
       if (after && back.dataset.src !== srcOf(after) && fr.dataset.src !== srcOf(after) && settled(back, playing)) { back.preload = reading ? 'auto' : 'metadata'; back.src = srcOf(after); back.dataset.src = srcOf(after); }
@@ -456,7 +511,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     }
     if (!hasFrame(fr)) {
       // the picture on screen stays, held, until this one has its frame
-      back.pause();
+      halt(back);
       return { at: i, frame: false, pic: false, picLag: 0, snd: sound.ready, sndLag: sound.lag, ahead: 0 };
     }
     look(fr, seg);
@@ -464,7 +519,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     fr.dataset.share = '1';
     hide(back);
     back.dataset.share = '0';
-    back.pause();
+    halt(back);
     // the next stretch on the back element, loaded and parked at its first frame (moved only when it is elsewhere: setting
     // the time on every frame made it seek again and again)
     const next = nextApart(i);
@@ -491,14 +546,48 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
   }, [onLoading]);
   useEffect(() => () => loading(false), [loading]);
 
+  // Paused on a clip whose full-size file just landed: the frame shown is held over the player, drawn once,
+  // and fades out once the sharper one is there, so it sharpens in place rather than snapping
+  const veil = useRef<HTMLCanvasElement>(null);
+  const veiled = useRef(false);
+  const segsWas = useRef(segs);
+  const cover = (f: number) => {
+    const c = veil.current, el = els()[front.current];
+    if (!c || !el || el.readyState < 2 || !el.videoWidth) return;
+    const was = segsWas.current.find((x) => x.from <= f && x.to > f), now = segs.find((x) => x.from <= f && x.to > f);
+    if (!was || !now || was.clip.id !== now.clip.id || srcOf(was) === srcOf(now) || el.dataset.src !== srcOf(was)) return;
+    try {
+      c.width = el.videoWidth; c.height = el.videoHeight;
+      c.getContext('2d')?.drawImage(el, 0, 0, c.width, c.height);
+    } catch { return; }
+    c.style.transition = 'none';
+    c.style.transform = el.style.transform;
+    c.style.opacity = el.style.opacity || '1';
+    c.dataset.on = '1';
+    veiled.current = true;
+  };
+  const unveil = (now = false) => {
+    const c = veil.current;
+    if (!c || !veiled.current) return;
+    veiled.current = false;
+    if (now) { c.style.transition = 'none'; c.style.opacity = '0'; c.dataset.on = ''; return; }
+    // two frames: the new picture is on screen under it first
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (veiled.current) return; c.style.transition = 'opacity 320ms ease-out'; c.style.opacity = '0'; c.dataset.on = ''; }));
+  };
+  const paused = (f: number) => { const r = show(f, false, true); loading(!r.frame); if (r.frame) unveil(); };
+
   useEffect(() => {
+    const was = segsWas.current;
+    if (rate === 0 && was !== segs && pieces) cover(frame);
+    segsWas.current = segs;
     if (rate !== 0) return;
-    loading(!show(frame, false, true).frame);
+    paused(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- show reads the current segments; it is redefined each render
   }, [frame, rate, segs]);
 
   useEffect(() => {
     if (rate === 0) return;
+    unveil(true);
     const [ea, eb] = els();
     for (const e of [ea, eb]) if (e) { e.playbackRate = Math.abs(rate); e.preload = 'auto'; }
     let raf = 0;
@@ -561,13 +650,13 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(raf); for (const e of els()) e?.pause(); mix(Math.floor(f), false, 1); loading(false); };
+    return () => { cancelAnimationFrame(raf); for (const e of els()) if (e) halt(e); mix(Math.floor(f), false, 1); loading(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the clock restarts only when the rate or the cut changes
   }, [rate, segs, fps, total]);
 
   const first = segs[0];
   // paused: a file that lands after the playhead moved is shown then (the picture before it stays until it does)
-  const again = () => { if (rateRef.current === 0) loading(!show(cb.current.frame, false, true).frame); };
+  const again = () => { if (rateRef.current === 0) paused(cb.current.frame); };
   useEffect(() => { againRef.current = again; });
   // the 1080p view: where the picture at the playhead comes from
   const here = pieces ? segs.find((x) => x.from <= frame && x.to > frame) : undefined;
@@ -581,6 +670,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
     <span className={className} style={{ position: 'absolute', inset: 0 }}>
       <video ref={a} playsInline muted preload="metadata" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: first ? 1 : 0 }} {...ev} />
       <video ref={b} playsInline muted preload="metadata" className="absolute inset-0 size-full bg-black object-contain" style={{ opacity: 0 }} {...ev} />
+      <canvas ref={veil} data-landed-veil aria-hidden className="pointer-events-none absolute inset-0 size-full object-contain" style={{ opacity: 0 }} />
       {pieces && (
         <span data-source={here?.kind} className={`pointer-events-none absolute bottom-2 left-2 whitespace-nowrap rounded-[4px] bg-black/60 px-1.5 py-px font-mono text-[10px] transition-colors duration-200 ${here?.kind === 'small' ? 'text-warn' : 'text-sub'}`}>
           {here ? (here.kind === 'small' ? '480p · not upscaled' : `1080p · ${here.label}`) : 'no picture'}

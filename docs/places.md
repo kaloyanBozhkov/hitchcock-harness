@@ -31,11 +31,20 @@ A pick-up is never a version of its scene. That covers one with a record, and a 
 
 Each shot has:
 - `stands_for`: one id or a list (required);
+- `scene`, optional: the scene this shot stands in, when not the record's `scene`;
 - `inside`: `{place, from?, to?}`, optional, for part of a place;
 - `t0`/`t1`, optional, where the shot lies in the take;
 - `note`, optional.
 
 A take that differs from the others gets its own list under `takes`. The reader is `stands.ts readStands`, which is lenient: an unknown schema or a shot without a place counts as no record. The server sends it with `GET …/shotlist` (`shotlist.ts`). `recipes/edit.md` tells Alma how to write it.
+
+## A pick-up over two scenes
+A pick-up such as FIX-S34-reel can be one take of six shots: S3's places 4 and 5, then S4's places 2 to 5. Its folder name made the server call its scene "S34", a scene the film does not have, so no view listed it. Now:
+- **Its scene is its record's** `scene` (server `edit/shots.ts findTakes`, `films/read/shotlist.ts`, the client's `pickupView`), not its folder name. The flow board lists it under that scene and names the others (`read/scenes.ts`, when the record names more than one scene or the name names none of the film's).
+- **Each shot's own `scene`** puts it in that scene. `shotPlaces` lists the take in every scene it has shots in, each scene with only its own shots under their places; a clip of it in the cut is of the scene its shot stands in by its source time (`sceneOfClip`), not by its label or `takeRef`.
+- **Numbers.** `pickupView` numbers each shot by its place in its own scene; a shot of another scene than the take's carries that scene in its id ("S3:4", `shotCols.ts sceneTag`), so S3's place 4 and S4's place 4 stay two shots of one take (`shotKey` "…#S3:4"). Words never show the scene part (`plainTag`). `sceneOf` (`edit/shots.ts`) reads a clip of such a take by its shot; `shotOf` without an id gives the shot of the scene the take is taken in; `takeInScene` is the take as drawn in a scene (its `scene` that one, `home` its own).
+- **The Takes view** draws it as a row of each scene, with "2 more shots in S3" under the row. A click tries a shot in its own scene, in place of the clip that shows that place; the film's own take's cell there shows as not in the film. Shown numbers never follow the pick-up: a pick-up is never the film's take of a scene.
+- **New takes**: in the film is not looked at. A take Alma put in stays new until the user plays, tries or uses it (`inbox.ts`); the clip marks of "a newer take" look at each scene's shots of it (`openAt.ts newTakes`).
 
 ## The kinds, as the rule expresses them
 | # | Kind | How it is expressed |

@@ -11,6 +11,10 @@ The pages are built from the film folder, a moment after a file is written. Noth
 
 The harness lists what it cannot read in the file among the film's warnings: a file that is not JSON (then no card shows), a card type it does not know (`card`, `asset`, `group`, `video`, `videos`, `audio`, `images`, `script`, `lines`, `shotlist`; another is shown as a plain card), an `"at"` that is not a place, an asking card without an id of its own, two asking cards with one id. Write the file whole and valid every time, and look at the page after a change that matters.
 
+## The flow's card
+
+When the live flow folder has a card (a note ending in "- Card.md", from v3.5), the harness puts its text at the end of your standing instructions at every start and gives it to you again right after each compaction of your context, read fresh from the flow folder. It is the flow's own text: follow it as the flow's rules, and open the note itself when you need its links. With no card in the live flow nothing is added.
+
 ## Where files go so the pages find them
 
 Use the folders `new_film.py` made and the stage notes name. These are the ones where a wrong folder hides the work:
@@ -25,7 +29,7 @@ Use the folders `new_film.py` made and the stage notes name. These are the ones 
 | Sound effects | `audio/sfx/` | Sound |
 | Stems | `audio/stems/`, `audio/clean-voices/`, `cut/stems.nosync/` | Sound |
 | A mix or a loudness pass kept as a sound file | `audio/master/` | Sound |
-| The film's finished sound | the master the app renders from the cut's tracks (`cut/renders/v<n>-master.mp4`, the edit recipe), not a sound folder | Finish and the Edit page's Renders tab. The Sound step (`page:sound`, reached from Edit's list on the board) is done once the user's yes on a master card at `sound` is recorded (its title names the master and the version), or a final is named in `social/release.json`; on older films also a finished film named `final` or a mix in `audio/master/` |
+| The film's finished sound | the master the app renders from the cut's tracks (`cut/renders/v<n>-master.mp4`, the edit recipe), not a sound folder | Finish and the Edit page's Renders tab. The Sound step (`page:sound`, reached from Edit's list on the board) is done once a yes on a master card at `sound` is recorded (its title names the master and the version; write such a card only where the flow asks for that yes), or a final is named in `social/release.json`; on older films also a finished film named `final` or a mix in `audio/master/` |
 | Raw recordings | `audio/raw/` | Sound, as their own group |
 | Any other sound | its own folder under `audio/` | Sound, under the folder's name |
 | Cut versions | `cut/v<n>.json` (written by the harness only, from a save or your drop: the edit recipe) and their renders | Edit |
@@ -55,7 +59,7 @@ When you tell the user that something is on a page, make the page's name a link,
 | All characters, one character | `[the Character page](page:character)`, `[C02 Tobias](page:character/C02)` |
 | Voices, character elements | `[Voices](page:voices)`, `[Character elements](page:elements)` |
 | All scenes, one scene | `[the Scenes page](page:scenes)`, `[S3](page:scenes/S3)` |
-| The go for the video | `[the Go page](page:go)` |
+| The first takes: every scene's prompt, its references and the quote | `[the Go page](page:go)` |
 | Edit, Finish, Sound, Release | `[the Edit page](page:edit)`, `page:finish`, `page:sound`, `page:release` |
 | One platform's page on Release (its id in social/release.json) | `[TikTok](page:release/tiktok)`, `[YouTube Shorts](page:release/youtube-shorts)` |
 
@@ -70,7 +74,7 @@ After the takes, a decision about something on the cut is made on the Edit page,
 | A take, tried in its shot's place | `[take 3 in the cut](page:edit?take=FIX-S4-knock-take3&shot=S4:7a)`: shown in place and not in the film, as a shot selected in the Takes view; the user keeps it with "Use in the film" or drops it with "Back to the film". `take` is the take's file (its path from the film folder, or its end), `FIX-S4-knock-take3` or `S4 take 2`; `shot` (`S4:7`, `S4:7a`) when the take has several shots and only one is meant (without it, every shot of the take goes in) |
 | A sound's try, heard in its place | `[try 4 in the cut](page:edit?sound=crowd-laugh-long&try=4)`: the sound's clip selected (its folder under `audio/sfx/`) and that try in its place; Enter uses it, Esc goes back, ↑ ↓ steps through the other tries |
 
-A card about one of these says so with `"cut"`, and shows the button "See it in the cut" (a sound: "Hear it in the cut") that opens the same place: `"cut": {"clip": "s-laugh2"}`, `{"take": "generations/FIX-S4-knock/takes/take3/FIX-S4-knock-take3-480p.mp4", "shot": "S4:7a"}`, `{"sound": "crowd-laugh-long", "try": 4}`, `{"t": 72.0}`. A sound pick card (`"sfx"`) and a pick among takes of a scene that is in the cut get their buttons without it. What the page cannot find (a clip not in the cut, a sound not on the timeline yet) leaves the page as it is and its toolbar says what was not found. A take that lands for a shot already in the cut is shown by itself: its clip on the timeline gets a quiet "1 new take" mark, which puts it in place the same way.
+A card about one of these says so with `"cut"`, and shows the button "See it in the cut" (a sound: "Hear it in the cut") that opens the same place: `"cut": {"clip": "s-laugh2"}`, `{"take": "generations/FIX-S4-oar/takes/take3/FIX-S4-oar-take3-480p.mp4", "shot": "S4:7a"}`, `{"sound": "crowd-laugh-long", "try": 4}`, `{"t": 72.0}`. A sound pick card (`"sfx"`) and a pick among takes of a scene that is in the cut get their buttons without it. What the page cannot find (a clip not in the cut, a sound not on the timeline yet) leaves the page as it is and its toolbar says what was not found. A take that lands for a shot already in the cut is shown by itself: its clip on the timeline gets a quiet "1 new take" mark, which puts it in place the same way. A later take of a scene that is looked at but not in the film (and not turned down on the New takes page) keeps showing: each clip of the older take gets a dashed line along its foot (with a small "newer take" ring on a wide clip), and the Inspector's "Newer take" row says "S3 · take 2 · 9 Dec, not in the film" with "Try in place"; point the user there when they ask whether a redo exists.
 
 Link the most exact page: a scene's own page for a take, a character's own page for a face. One link per thing named is enough. A plain "the Story page" is linked by the harness anyway; a card's title is not, so name the page the card is on and link that. A link to a web address opens in a new tab; never link a file path.
 
@@ -88,6 +92,20 @@ A take's place on its scene's page shows what went to the model for it, read fro
 
 A scene's page and the Edit page's Takes view show the painted view behind each shot: a small picture with the view's name under the shot's place, and a click opens it large. The harness reads it from the scene's newest prompt that has a media list: the `[TAG]` in the shot's Placement line (else the first in the shot's block, or an `IMAGE REFERENCE <n>`) that is a `VIEW` line, or an image marked `"view": true`, in that version's `<G>-media-v<n>.json`. A shot that names no view shows nothing. To change what shows, change the prompt and its media list; the harness writes nothing there.
 
+## Changing a card: the card command
+
+Add, reword, answer or close one card with a command in the harness's folder ($HARNESS_APP), not with a script of your own that rewrites `review/cards.json`. It checks the change with the parser the pages use and refuses, writing nothing, what would not show as meant (a bad id, an unknown type or place, an asking card without an id, a duplicate id, a file outside the film folder or not there, an option the card does not have). It prints one line: the card's id and what changed. `--dry-run` checks and writes nothing.
+
+```sh
+cd "$HARNESS_APP"
+npx tsx scripts/card.ts add    --film <film> --section "<heading>" --card '<the card as JSON>'   # or --card-file <file>
+npx tsx scripts/card.ts text   --film <film> --id <card> --title "…" --sub "…" --text "…"          # any of the three
+npx tsx scripts/card.ts answer --film <film> --id <card> --option take2 --note "<their words>"     # no --option: the button the user pressed
+npx tsx scripts/card.ts close  --film <film> --id <card> --note "settled in the chat: …"          # or --replaced-by <new id>, or --removed
+```
+
+`add` puts the card at the top of the section with that heading (a new section at the top when none has it) and sets `updated` to now if the card has none. `text` sets `updated` to now and takes off the card's own `progress`, so it waits for the user again. `answer` and `close` write `"answer"` in the shapes this file gives below.
+
 ## A card the user talks about instead of answering
 
 When the user writes to you about a card that asks (its chip rides along with their message) and does not press one of its buttons, the harness puts the card "In progress": it leaves "Waiting for you", its options are greyed and locked, and it says that none of them was used. The user sees that the question is being worked on. What is yours:
@@ -95,6 +113,10 @@ When the user writes to you about a card that asks (its chip rides along with th
 - **When the work on it ends, close the card or ask again, the same turn.** Settled in the chat: set its `"answer"` (`true`, or `{"note": "settled in the chat: <what was decided>", "at": "<now, ISO>"}`), so it leaves the page. Still a question, perhaps a changed one: rewrite the card with a new `"updated"`, and it comes back to "Waiting for you" with its buttons live.
 - **You can say it yourself.** `"progress": "one line of what is being done"` on a card that asks puts it in progress with that line; take the key off when you ask again.
 - **Never leave a card waiting whose question is no longer open.** A card overtaken by events, answered in words, or replaced by a newer card gets its `"answer"` with a note saying which. "Waiting for you" must hold only what really waits for the user.
+
+## Cards the user's edit probably settled
+
+The harness never answers or closes a card itself. When the user puts a take into the film on the timeline (or takes it out) and an open card offers that take as one of its files, the harness marks the card "Probably settled": it keeps its buttons, moves under "Probably settled by your edits" and stops counting as waiting. You are told once, with the user's next message, in a line like "The user put FIX-S6-horn take 2 in the film at 23:10; the card ASK-S6-shout-pick offers it and still asks. If that settles it, close the card with a note; if not, leave it." Check the card against the cut. If the edit answers it, set its `"answer"` to the option that matches, or to `{"note": "settled in the edit: <what the user did>", "at": "<now, ISO>"}`. If the card still asks something the edit did not answer (a fix in the sound, a retake), leave it, or rewrite it with a new `"updated"` so it asks only what is still open. The harness can only see this for a card that gives each take as a file (`items` with `"file"`, or options with a file). A card whose options are words only, such as "edited-take1" or "good-enough", is never marked, so give the takes a card is about as files.
 
 ## A card that says where it belongs
 
@@ -120,9 +142,10 @@ When you need the user to choose among options, say yes to what is shown, or giv
 }
 ```
 
-- `"ask"` is `"pick"` (one of several), `"yes"` (approve what the card shows) or `"go"` (a paid job; put the quote in `"cost"`, as you would say it: `"cost": "12 credits at 480p draft"`). Not every paid job gets one: a redo or retake the user asked for and agreed to, a small paid still within its limits and a sound effect run without a go card (Flow v3.4 - 0 Standing rules, Spending). Nothing else asks: the harness reads no question out of a card's words.
-- **A `yes` or a `go` is for one named thing.** Its `"for"` names the exact asset, take or version it covers (`"C01"`, `"S4"`, `"FIX-S3-grin"`), and its title says the version (`"C01 sheet v2: approve"`), because the button press counts as the user's yes naming that thing. One go covers what its card quotes and nothing more; where a stage note asks for a go per job, write a card per job.
-- **A card about the story or the script does not paste their text.** Put it `"at": "story"` and name the thing and its version in the title (`"Script v2: lock it?"`, `"Story v8: settle it?"`); the harness gives the card a "Read the script ›" or "Read the story ›" link that opens the Story page at that version. Every other card shows its thing in the card itself (its pictures, clips, sounds), so the user can answer without leaving it.
+- `"ask"` is `"pick"` (one of several), `"yes"` (approve what the card shows) or `"go"` (a paid job; put the quote in `"cost"`, as you would say it: `"cost": "12 credits at 480p draft"`). Which paid jobs get one and which run without a go card is the flow's alone (its card and the standing rules note, "Spending"). Nothing else asks: the harness reads no question out of a card's words.
+- **A `yes` or a `go` is for one named thing.** Its `"for"` names the exact asset, take or version it covers (`"C01"`, `"S4"`, `"FIX-S3-sigh"`), and its title says the version (`"C01 sheet v2: approve"`), because the button press counts as the user's yes naming that thing. One go covers what its card quotes and nothing more; where a stage note asks for a go per job, write a card per job.
+- **Never ask for the script's lock or the story's settle on a card.** The harness shows a draft script (and a story not yet settled) under "Waiting for you" by itself, with a button to its page, and the user locks or settles there, on the Story page, never on a card. So write no yes card for it. Say in the thread what the draft is and what changed. A card that asks for it anyway gets no Yes button, only the way to the page; the lock or settle pressed there answers it.
+- **A card about the story or the script does not paste their text.** A question on them that is not the lock or the settle (a pick between two wordings of a line, say) is fine: put it `"at": "story"` and name the thing and its version in the title (`"Script v2, S3: which wording?"`, `"Story v8: keep your ending?"`); the harness gives the card a "Read the script ›" or "Read the story ›" link that opens the Story page at that version. Every other card shows its thing in the card itself (its pictures, clips, sounds), so the user can answer without leaving it.
 - **The card needs an `"id"` of its own**, and it cannot be an `asset` card (an asset card's id is the asset's). Use any other card type (`card`, `video`, `videos`, `images`, `audio`). A `card` with one file per block works too: each block's `file` is an option. Two asking cards never share an id.
 - **The options of a pick are the card's own files**, in order: the card's `items` (or each block's `file`). Give each one an `"id"` (it is what comes back, and what goes into `taste.md`). Add an `"options"` list, `{id, label}` each or plain strings, only when the choices are not files (two wordings of a line, two release times).
 - **The card's `"sub"` is one short sentence** under the title, about 20 words at most. Anything longer, or anything with a list, goes in `"text"`. (A `"sub"` with line breaks or more than about 320 characters is drawn as `"text"` is, folded, so nothing shows as one unbroken paragraph; write it short anyway.)
@@ -138,7 +161,7 @@ The board's step and page are called **Character elements**. Every character has
 
 When a speaking character's element is ready to make, write **one** go card for that character and nothing else about it: `"ask": "go"`, `"at": "elements"`, `"for": "<the character>"`, the quote in `"cost"`, and as its `items` the approved sheet, the picked face and the element line (the sound cut from the picked voice), each with a label (`"the sheet"`, `"the face"`, `"the line · <the voice>"`). The element line is never a card of its own and never asks for a yes: the voice was picked, the line is cut from it, and the user approves it with the element's go. The user answers the whole character in that card: the go, or something else in words.
 
-A change of look within the film (a sword drawn, other clothes) gets an element of its own where the scenes give the cast as elements (Flow v3.4 - 3 Voices and video elements, step 19): one more go card of this shape for that look, its quote in `"cost"`, with the look's picked picture in place of the sheet and the same element line. The look's picture comes first, made under the small-still limits without a quote and put on a card that asks for a pick (Flow v3.4 - 2 Characters, steps 57 to 63); the element waits for that pick.
+A change of look within the film (a sword drawn, other clothes) gets an element of its own where the scenes give the cast as elements (the flow note 3 Voices and video elements, step 19): one more go card of this shape for that look, its quote in `"cost"`, with the look's picked picture in place of the sheet and the same element line. The look's picture comes first, made as the flow's spend rule allows for a still (the standing rules, "Spending") and put on a card that asks for a pick (the flow note 2 Characters, steps 57 to 63); the element waits for that pick.
 
 ```json
 {
@@ -168,7 +191,7 @@ When the sound designer's tries of a scene's sounds are made, write one card tha
 - The user chooses one try per sound, or "None of these", with a line of why if they want. A choice is set aside like every pick and sent with "Done picking".
 - **Recording the pick**: the harness runs the studio's `tools/sound/sfx.py "$FILM" <sound> --pick N [--note "<their words>"] [--predicted M]` itself, which writes the sound's `pick.json`, `prompts.json` "picked" and the `taste.md` row; do not run it again. If that tool is missing, the harness writes nothing in the film folder and its message asks you to record those three yourself. A pick reaches you as `<harness-action kind="pick" what="sfx" target="<sound>" candidate="<N>" card="<the card>"/>`; "None of these" as `candidate="none"`, with the user's words for the next prompt when they gave some.
 - The card stops asking once every sound on it has an answer. Then set `"answer"` on it yourself, as for any card.
-- More tries of a sound (after "None of these", or asked later) go into the same folder as its earlier tries, numbered on from the last, none removed (Flow v3.4 - 11 Sound and music, steps 32 and 33). They are not a new card: once the sound is on the cut, put them on that clip's options (every try in the folder of the clip's file is one, recipes/edit.md) and send the user to the Edit page at that clip, where they choose. Write no pick card in "Waiting for you" for them. Where a card is still needed, the sound designer's first pass of a scene's sounds, it is this sound card, which plays each try.
+- More tries of a sound (after "None of these", or asked later) go into the same folder as its earlier tries, numbered on from the last, none removed (the flow note 11 Sound and music, steps 32 and 33). They are not a new card: once the sound is on the cut, put them on that clip's options (every try in the folder of the clip's file is one, recipes/edit.md) and send the user to the Edit page at that clip, where they choose. Write no pick card in "Waiting for you" for them. Where a card is still needed, the sound designer's first pass of a scene's sounds, it is this sound card, which plays each try.
 - Each try plays on the card, and "In the film" plays the sound's moment of the current cut with that try laid at the plan's place, level and fades (below).
 
 ## A pick among sounds: heard on the card and in the film
@@ -245,7 +268,7 @@ A button press arrives as:
 
 followed by one line that names the card, the option and what the harness already wrote. This is the user's own answer, naming the card. Then:
 
-1. Set `"answer"` on that card in `review/cards.json`: `{"option": "take2", "at": "<now, ISO>"}` for a pick, `true` for a yes or a go. The card stops asking the moment the harness records the press, and your `answer` makes it permanent in the film's own record.
+1. Set `"answer"` on that card in `review/cards.json` (`scripts/card.ts answer --film <film> --id <card>` writes the option pressed): `{"option": "take2", "at": "<now, ISO>"}` for a pick, `true` for a yes or a go. The card stops asking the moment the harness records the press, and your `answer` makes it permanent in the film's own record.
 2. For a pick, the harness has already added the row to `taste.md` (the options, your prediction, the pick). Fill in what is yours: the row's "What it says" cell and the running score.
 3. Do the work the answer starts. A go covers the quote on that card and nothing else.
 4. Commit, as after any change that matters.
@@ -269,7 +292,7 @@ Picks made on an asset's own page:
 
 Each item is one answer or one pick, exactly as its own message would be: an answer line names the card by its id, a pick keeps its whole text. The harness has written what it writes for each (the `taste.md` row of every pick, a picked asset's files). Do your steps for every item in one turn, then continue the flow once. A go in the list covers the quote on its own card and nothing more. The user can still send one answer by itself; that arrives as before.
 
-A sheet the harness itself shows in "Waiting for you" (a made sheet with no card of yours about it) is approved the same way: one tap, sent with "Done picking". It arrives under "Sheets approved in "Waiting for you":" as a line such as `- Sheet approved: C04 (cast/C04-cup-servant/pick.png)`: the character or form, and the exact sheet file the user saw. It is the user's yes to that file and no other version. The harness wrote nothing for it: record the approval and do what follows, exactly as when the user writes "I approve the C04 sheet.".
+A sheet the harness itself shows in "Waiting for you" (a made sheet with no card of yours about it) is approved the same way: one tap, sent with "Done picking". It arrives under "Sheets approved in "Waiting for you":" as a line such as `- Sheet approved: C04 (cast/C04-cup-servant/pick.png)`: the character or form, and the exact sheet file the user saw. It is the user's yes to that file and no other version. The harness has recorded it itself (harness/answers.json), so the sheet shows approved from then on: nothing you write decides that. Yours: the taste.md row, as for any yes of the user's, and what follows.
 
 Any entry of "Waiting for you" (a card of yours or one the harness shows by itself) also has "Remove": the user takes it off the list because it no longer applies, set aside the same way and sent with "Done picking". It arrives under "Removed from "Waiting for you" (not answered; close these, start no work from them):", one line each: `- card="<id>" · “<title>”` for a card of yours, or `- gate:pick:C05:sheet · “<title>” (the harness's own entry, no card of yours)`. A removal is not an answer: never a yes, a go, a pick or an approval, so record none, spend nothing and start no work from it. Close each card of yours with `"answer": {"option": "removed", "note": "removed by the user from Waiting for you", "at": "<now>"}` (the harness reads "removed" as closed, never as a yes) and ask again only if the question comes back on its own. A harness entry needs nothing from you: it stays off the list until the thing it is about changes (a new sheet file, a new round).
 
@@ -308,6 +331,58 @@ curl -s -X POST "$HARNESS_URL/api/library/save" -H 'content-type: application/js
 ```
 
 `ref` is the candidate's path inside the film folder, or `"C01 r2-7"`. The answer names the entry (`id`) and says `created`; a face already saved answers `created: false` and copies nothing, and a `note` sent again replaces its note. 503 means the studio folder is missing: say so. The saved faces show in "From the library" beside every later faces round.
+
+## Experiments: one shot made in several ways
+
+The Experiments page (left menu, `/experiments`) lists every test where one shot was made again in two or three ways to see which way works best, for example the take with a grey box over the face against a grey stand-in for the whole character. The page only reads; it never spends, picks or saves, except the answers to your cards tied to the experiment (below).
+
+An experiment is a folder of its own, outside the film folders: `assets/experiments/<id>/` in the studio (beside `assets/films/`), with `experiment.json` and its media files next to it. Name the folder `<YYYY-MM-DD>-<short-name>`. The page shows it a moment after the file is written.
+
+```
+{ "title": "Retake test: face box or stand-in",              // the only field that must be there
+  "question": "Which way keeps the motion and gives the face?",
+  "date": "2026-12-06", "film": "<film slug>", "shot": "S4 · shot 4",
+  "status": "planned" | "running" | "done",
+  "original": "original.mp4",                                   // the shot as made first, in this folder
+  "variants": [ { "key": "a", "name": "Grey box over the face", "how": "what was done, in plain words",
+                  "sent": [ { "kind": "video" | "image" | "text", "label": "The take, face boxed", "file": "a-ref.mp4", "text": "" } ],
+                  "prompt": "the prompt as sent", "result": "a-result.mp4", "cost": "15 credits", "notes": "" } ],
+  "winner": "a", "verdict": "what the test showed, in a sentence or two" }
+```
+
+Every file is a plain name or path inside the experiment's folder: copy what was sent and what came back into it (never an absolute path, never `..`, never a link to a film folder). A variant with no `result` shows as "not made yet". Write the file whole and valid: a broken file shows as one row saying it could not be read. Costs are written with their unit (`"15 credits"`); the page adds them up.
+
+### Talking with the user on the Experiments pages
+
+Your thread is open beside both Experiments pages, so the user may write to you from there. Experiments are planned, run and judged with you from that page: you write the plan into `experiment.json` (status `planned`, the ways with what each will cost), make the ways, fill in each `result` and `cost` as it lands (status `running`), and write `winner` and `verdict` once the user has judged (status `done`). The page shows each change a moment after you write it.
+
+The page there is not one of your film's pages. On an experiment whose `film` is your film, you answer because it is yours; on the list, or an experiment of no film or of another film, you answer because the user had your film open last or chose you in the thread's header. Do not assume the experiment is about your film unless its `film` says so.
+
+The context block then has `page="/experiments"` or `page="/experiments/<id>"`, a pinned line (`Experiments · the list · 3 experiments`, or `Experiment · <title> · <status>`, with `· playing all together, hearing <way>` while the clips play together), and one item under "The user selected": on the list, the folder and one line per experiment (`- <id>: <title> · <status> · <film> <shot> · winner … · <cost>`); on an experiment, its facts:
+
+```
+File: <experiments folder>/<id>/experiment.json
+Title: … / Question: … / Film: <slug> · shot: … / Status: …
+Ways:
+- a · <name> · made · 15 credits
+- b · <name> · not made yet · 20 credits
+Cost: … / Winner: … / Verdict: …
+```
+
+Read `experiment.json` from that path for the rest (the prompts, what was sent, the notes) and look at the clips in its folder before you judge them.
+
+### Approvals inside an experiment
+
+What an experiment may spend, and when one of its jobs needs a go card or a still needs a yes before its video, is the film flow's spend rule (its card, and the standing rules note, "Spending"); nothing here adds to it. When the flow asks for one, ask it on a card that asks, as anywhere (above), tied to the experiment, so the user answers it on the experiment's page:
+
+- Write it in your film's `review/cards.json` with the card command, with `"experiment": "<the experiment's folder name>"` and, when it is about one way, `"way": "<its key>"`. The card shows at the top of that experiment's page and also in your film's "Waiting for you"; the Experiments list marks the experiment "Waiting for you". The answer comes back as any card's does.
+- Its files are the experiment's own, named as `experiment.json` names them (a plain path inside the experiment's folder, never a film's file). The card carries the thing itself: the still to approve, or for a go the stills and clips the way will be made from, with the quote in `"cost"`.
+
+```json
+{ "type": "card", "id": "GO-exp-face-box-b", "title": "Stand-in way (b): 480p draft", "at": "scenes", "for": "S4",
+  "experiment": "2026-12-06-face-box", "way": "b", "ask": "go", "cost": "20 credits at 480p draft",
+  "items": [ {"label": "the stand-in still", "file": "b-still.png"}, {"label": "the take it follows", "file": "original.mp4"} ] }
+```
 
 ## Before you say "it is up"
 

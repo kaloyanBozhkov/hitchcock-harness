@@ -23,6 +23,8 @@
 //                       after it shorter). Layout 1 has two takes, Layout 2 none yet; the cut still uses Layout 1.
 //                       Shot 2 is framed closer in Layout 2, so four of Layout 1's five shots are safe swaps into it
 //                       (its shot 3 into shot 4, 2.2 s longer); its shot 2 warns.
+//   sample-day1-layouts-both  the same, and Layout 2 has a take too: take 3, cut where Layout 2 cuts; the cut still uses
+//                       Layout 1. For the Takes view's "All together", both layouts' takes at once.
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import type { FeedApproval, FeedCard, FilmRef, FilmState, QCEntry, QCReport, SceneRef, Timeline, TimelineVersionRef } from '@/server/types';
@@ -32,7 +34,7 @@ import type { TakeShots } from '@/components/edit/shots';
 import { castSampleState } from './cast';
 import { SAMPLE_VIEWS_S1, SENT_S1, SENT_S4 } from './sent';
 
-type Id = 'sample-day1-idea' | 'sample-day1-script' | 'sample-day1-shots' | 'sample-day1-boards' | 'sample-day1-unready' | 'sample-day1-takes' | 'sample-day1-waiting' | 'sample-day1-layouts';
+type Id = 'sample-day1-idea' | 'sample-day1-script' | 'sample-day1-shots' | 'sample-day1-boards' | 'sample-day1-unready' | 'sample-day1-takes' | 'sample-day1-waiting' | 'sample-day1-layouts' | 'sample-day1-layouts-both';
 const cast = castSampleState('sample-cast')!;
 const repo = cast.film.repo;
 const ref = (slug: Id, title: string, stage: FilmRef['stage']): FilmRef => ({ slug, title, folder: `${repo}/assets/films/${slug}`, repo, flow: 'video-driven', status: 'in-progress', stage, aspect: '9:16' });
@@ -45,12 +47,15 @@ export const DAY1_SAMPLES: Record<Id, FilmRef> = {
   'sample-day1-takes': ref('sample-day1-takes', 'Sample · day one: takes land', 6),
   'sample-day1-waiting': ref('sample-day1-waiting', 'Sample · day one: three cards wait for you', 5),
   'sample-day1-layouts': ref('sample-day1-layouts', 'Sample · S3 changed after its takes', 6),
+  'sample-day1-layouts-both': ref('sample-day1-layouts-both', 'Sample · S3 with takes of two layouts', 6),
 };
 const isDay1 = (slug: string): slug is Id => slug in DAY1_SAMPLES;
+/** The two layouts samples: S3 changed after its takes (the second with a take of Layout 2 as well). */
+const isLays = (slug: string) => slug === 'sample-day1-layouts' || slug === 'sample-day1-layouts-both';
 /** The samples whose cut has the boards (the two with the boards in, and the one where takes land). */
-const hasBoards = (slug: Id) => slug === 'sample-day1-boards' || slug === 'sample-day1-unready' || slug === 'sample-day1-takes' || slug === 'sample-day1-waiting' || slug === 'sample-day1-layouts';
+const hasBoards = (slug: Id) => slug === 'sample-day1-boards' || slug === 'sample-day1-unready' || slug === 'sample-day1-takes' || slug === 'sample-day1-waiting' || isLays(slug);
 /** The samples whose S1 and S2 took their boards' place. */
-const landed = (slug: Id) => slug === 'sample-day1-takes' || slug === 'sample-day1-layouts';
+const landed = (slug: Id) => slug === 'sample-day1-takes' || isLays(slug);
 export const day1SampleFilms = (): FilmRef[] => Object.values(DAY1_SAMPLES);
 
 // ---- the script, the shot lists and the boards
@@ -107,7 +112,7 @@ function sourceFor(slug: string, shots: boolean, boards: boolean, previz = false
  *  its Layout 2 now (its files were changed after the takes). */
 export function mockPlanSource(slug: string): PlanSource | undefined {
   if (!isDay1(slug) || slug === 'sample-day1-idea') return undefined;
-  return sourceFor(slug, slug !== 'sample-day1-script', hasBoards(slug), slug === 'sample-day1-boards', slug === 'sample-day1-layouts' ? 2 : undefined);
+  return sourceFor(slug, slug !== 'sample-day1-script', hasBoards(slug), slug === 'sample-day1-boards', isLays(slug) ? 2 : undefined);
 }
 
 // ---- the layouts sample's S3: two layouts, each a previz take and the storyboard made from it
@@ -141,17 +146,22 @@ const S3_TAKES: { src: string; name: string; seconds: number; cuts: number[]; pr
   { src: `${S3_DIR}/take1.mp4`, name: 'take 1', seconds: 14, cuts: [3.2, 6.05, 10, 11.55], previz: 1 },
   { src: `${S3_DIR}/take2.mp4`, name: 'take 2', seconds: 14, cuts: [3.3, 6, 10.1, 11.5], previz: 1 },
 ];
+/** The layouts samples' S3 takes: Layout 1's two, and in sample-day1-layouts-both Layout 2's take 3 (its first
+ *  14 s, cut where Layout 2 cuts). */
+const s3Takes = (slug: string): typeof S3_TAKES => (slug === 'sample-day1-layouts-both'
+  ? [...S3_TAKES, { src: `${S3_DIR}/take3.mp4`, name: 'take 3', seconds: 14, cuts: [3.2, 5.6, 7.6, 10, 11.6], previz: 2 }]
+  : S3_TAKES);
 /** GET …/layouts for the samples: S3's two layouts in the layouts sample, nothing elsewhere. */
 export function mockLayouts(slug: string): { scene: string; layouts: Layout[] }[] | undefined {
   if (!isDay1(slug)) return undefined;
-  if (slug !== 'sample-day1-layouts') return [];
+  if (!isLays(slug)) return [];
   const boards: BoardsIn[] = ([1, 2] as const).map((k) => ({ version: `v${k}`, take: k, shots: S3_LAYOUT[k].shots.map((_, i) => ({ shot: String(i + 1), src: s3Board(slug, k, i + 1) })), ...(k === 2 ? { shown: true } : {}) }));
-  const takes: TakeLayoutIn[] = S3_TAKES.map((t) => ({ src: t.src, name: t.name, previzTake: t.previz, storyboard: `v${t.previz}`, seconds: t.seconds, landed: true }));
+  const takes: TakeLayoutIn[] = s3Takes(slug).map((t) => ({ src: t.src, name: t.name, previzTake: t.previz, storyboard: `v${t.previz}`, seconds: t.seconds, landed: true }));
   return [{ scene: 'S3', layouts: sceneLayouts([s3Previz(1), s3Previz(2)], boards, takes) }];
 }
 /** What a sample layout puts in its scene's place (the plan route's "layout" action): its newest take, else its boards. */
 export function mockLayoutPut(slug: string, scene: string, l: Layout): { take: TakeIn } | { scene: PlanScene; pace: PlanSource['pace'] } | undefined {
-  if (slug !== 'sample-day1-layouts' || scene !== 'S3') return undefined;
+  if (!isLays(slug) || scene !== 'S3') return undefined;
   const c = layoutContent(l);
   if ('take' in c) return { take: { src: c.take.src, name: c.take.name, seconds: c.take.seconds ?? 14, sound: true } };
   const [, title, seconds, items] = SCRIPT.find(([id]) => id === 'S3')!;
@@ -166,7 +176,7 @@ const TAKES: { scene: string; src: string; seconds: number }[] = [
   { scene: 'S2', src: `${BLOCKS}/S2/takes/S2-grey-take1-480p.mp4`, seconds: 26.125 },
 ];
 export function mockPlanTakes(slug: string): { scene: string; src: string; name: string; seconds: number }[] {
-  if (slug === 'sample-day1-layouts') return [...TAKES.filter((t) => t.scene !== 'S3').map((t) => ({ ...t, name: 'take 1' })), ...S3_TAKES.map((t) => ({ scene: 'S3', src: t.src, name: t.name, seconds: t.seconds }))];
+  if (isLays(slug)) return [...TAKES.filter((t) => t.scene !== 'S3').map((t) => ({ ...t, name: 'take 1' })), ...s3Takes(slug).map((t) => ({ scene: 'S3', src: t.src, name: t.name, seconds: t.seconds }))];
   return slug === 'sample-day1-takes' ? TAKES.map((t) => ({ ...t, name: 'take 1' })) : [];
 }
 /** GET …/shots for the samples: the takes of S1 and S2, cut where the-lighthouse's cut cuts them. */
@@ -174,9 +184,9 @@ export function day1Shots(slug: string, filmShots: () => { takes: TakeShots[] })
   if (!isDay1(slug)) return undefined;
   if (!landed(slug)) return { takes: [], waiting: 0 };
   const all = filmShots().takes;
-  const takes: TakeShots[] = TAKES.filter((t) => slug !== 'sample-day1-layouts' || t.scene !== 'S3')
+  const takes: TakeShots[] = TAKES.filter((t) => !isLays(slug) || t.scene !== 'S3')
     .map((t) => { const x = all.find((y) => y.src === t.src); return { src: t.src, scene: t.scene, name: 'take 1', seconds: x?.seconds ?? t.seconds, cuts: x?.cuts ?? [], state: 'ready' as const }; });
-  if (slug === 'sample-day1-layouts') takes.push(...S3_TAKES.map((t) => ({ src: t.src, scene: 'S3', name: t.name, seconds: t.seconds, cuts: t.cuts, state: 'ready' as const })));
+  if (isLays(slug)) takes.push(...s3Takes(slug).map((t) => ({ src: t.src, scene: 'S3', name: t.name, seconds: t.seconds, cuts: t.cuts, state: 'ready' as const })));
   return { takes, waiting: 0 };
 }
 
@@ -197,7 +207,7 @@ function chain(slug: Id): Cut {
   push(b2.tl, b2.words);
   if (hasBoards(slug)) {
     // the layouts sample's S3 had Layout 1's boards when its take landed
-    const b3 = bringUp(steps[1].tl, sourceFor(slug, true, true, false, slug === 'sample-day1-layouts' ? 1 : undefined))!;
+    const b3 = bringUp(steps[1].tl, sourceFor(slug, true, true, false, isLays(slug) ? 1 : undefined))!;
     push(b3.tl, b3.words);
   }
   if (landed(slug)) {
@@ -228,9 +238,9 @@ function scenesOf(slug: Id): SceneRef[] {
   return SCRIPT.map(([id, title, seconds], i) => {
     const take = landed(slug) ? TAKES.find((t) => t.scene === id) : undefined;
     const making = landed(slug) && !take;
-    if (slug === 'sample-day1-layouts' && id === 'S3') {
+    if (isLays(slug) && id === 'S3') {
       return { id, title, folder: `generations/${id}`, seconds, location: 'L02 the lamp room', shots: 6, sceneFile: `generations/${id}/${id}-scene.md`, promptVersions: [],
-        takes: S3_TAKES.map((t) => ({ id: t.name.replace(' ', ''), path: t.src.replace(/^assets\/films\/the-lighthouse\//, ''), seconds: t.seconds, kind: 'take' as const, date: '2026-11-14' })) };
+        takes: s3Takes(slug).map((t) => ({ id: t.name.replace(' ', ''), path: t.src.replace(/^assets\/films\/the-lighthouse\//, ''), seconds: t.seconds, kind: 'take' as const, date: '2026-11-14' })) };
     }
     return {
       id, title, folder: `generations/${id}`, seconds, location: i < 1 ? 'L01 the shore' : 'L02 the lamp room',

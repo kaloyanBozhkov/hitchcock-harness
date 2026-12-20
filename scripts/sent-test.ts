@@ -11,6 +11,8 @@ import path from 'node:path';
 import { readScenes } from '../src/server/films/read/scenes';
 import { parseSent, readSent, sentPathOk } from '../src/server/films/read/sent';
 import { Warnings } from '../src/server/films/util';
+import type { SpendLineX } from '../src/server/films/read/spend';
+import { flightRows, flightWords, trayWords } from '../src/components/shell/inFlight';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'sent-test-'));
 process.on('exit', () => rmSync(root, { recursive: true, force: true }));
@@ -70,6 +72,49 @@ async function main(): Promise<void> {
   await w('generations/S1/takes/take1/S1-take3-sent.json', '{ broken');
   check((await readSent(ctx, 'generations/S1/takes/take1/S1-take3-sent.json')) === undefined, 'a broken file reads as no record');
   check(!sentPathOk('generations/../../etc/S1-take1-sent.json') && !sentPathOk('/etc/x-sent.json') && !sentPathOk('generations/S1/takes/take1/S1-take1.jobid') && sentPathOk('generations/FIX-door-S4/takes/take2/FIX-door-S4-take2-sent.json'), 'only a -sent.json under the film’s takes is read');
+
+  // takes in flight: a job id with no video beside it, not blocked or failed, no refund row
+  await w('generations/S2/takes/take1/S2-take1.jobid', 'aaaa1111-0001\n');
+  await w('generations/S2/takes/take1/S2-take1-480p.mp4', 'x');
+  await w('generations/S2/takes/take2/S2-take2.jobid', 'aaaa1111-0002\n');
+  await w('generations/S2/takes/take2/failed.txt', 'status: failed\n');
+  await w('generations/S2/takes/take3/S2-take3.jobid', 'aaaa1111-0003\n');
+  await w('generations/S2/takes/take4/S2-take4.jobid', 'aaaa1111-0004\n');
+  const row = (job: string, service: string, costText: string, refund = false): SpendLineX =>
+    ({ date: '2026-12-02', what: 'S2 take', service, jobId: job, cost: { credits: 1 }, more: { costText, line: 1, ...(refund ? { refund } : {}) } }) as SpendLineX;
+  const spend = [
+    row('abcdef12-9999', 'Higgsfield magi_2 1080p, 26 s', '120 cr'),
+    row('aaaa1111-0003', 'Higgsfield seedance_2_5 480p draft', '0 credits (failed, not charged)'),
+    row('aaaa1111-0004', 'Higgsfield seedance_2_5 720p', '40 cr'),
+    row('aaaa1111-0004', 'Higgsfield seedance_2_5 (refund)', '+40 cr', true),
+  ];
+  const st = (await readScenes({ dir, warn: new Warnings() }, spend, [])).scenes;
+  const of = (sc: string, id: string) => st.find((s) => s.id === sc)?.takes.find((t) => t.id === id);
+  const t1 = (await readScenes({ dir, warn: new Warnings() }, [], [])).scenes.find((s) => s.id === 'S1')?.takes.find((t) => t.id === 'take1')?.flight;
+  check(t1?.at === '2026-11-19T10:00:00.000Z' && t1?.model === 'Seedance draft' && t1?.on === 'Higgsfield', `in flight: the sent record gives when it went out and on what model (${JSON.stringify(t1)})`);
+  const t2 = of('S1', 'take2')?.flight;
+  check(!!t2 && Math.abs(Date.parse(t2.at) - Date.now()) < 60_000 && t2.model === 'MAGI-2' && t2.on === 'Higgsfield', 'in flight with no record: the job id file’s time, the model and service from its spend row');
+  check(!of('S2', 'take1')?.flight, 'landed: a video beside the job id is not in flight');
+  check(!of('S2', 'take2')?.flight && of('S2', 'take2')?.stopped === 'failed', 'failed: failed.txt beside it is not in flight');
+  check(!of('S2', 'take3')?.flight && !of('S2', 'take4')?.flight, 'failed: a "failed" or refund spend row for its job is not in flight');
+
+  // the panel's rule: rendering under 3 h, a quiet "no video yet" to 24 h, gone after
+  const now = Date.parse('2026-12-02T21:00:00Z');
+  const at = (min: number) => new Date(now - min * 60_000).toISOString();
+  const state = { scenes: [{ id: 'S3', takes: [
+    { id: 'take3', kind: 'take', flight: { at: at(27), model: 'MAGI-2', on: 'Higgsfield' } },
+    { id: 'take2', kind: 'take', flight: { at: at(200) } },
+    { id: 'take1', kind: 'take', flight: { at: at(25 * 60) } },
+    { id: 'take4', kind: 'take', path: 'x.mp4', flight: { at: at(1) } },
+    { id: 'FIX-door-S3 · take 1', kind: 'pickup', flight: { at: at(2), model: 'Seedance 2.5' } },
+  ] }] } as never;
+  const rows = flightRows(state, now);
+  check(rows.map((r) => `${r.label}:${r.stale}`).join(',') === 'FIX-door-S3 · take 1:false,S3 take 3:false,S3 take 2:true', 'rows: newest first, the 3 h one quiet, the 24 h one and the landed one gone');
+  const words = flightWords(rows[1], now);
+  check(words.what === 'S3 take 3 · MAGI-2 · rendering on Higgsfield' && /^sent \d\d:\d\d · 27 min ago$/.test(words.when), `a rendering row's words: ${words.what} · ${words.when}`);
+  const quiet = flightWords(rows[2], now);
+  check(quiet.what === 'S3 take 2 · no video yet' && quiet.when === 'sent 3 h ago', `a quiet row's words: ${quiet.what} · ${quiet.when}`);
+  check(trayWords(0, 0, 0, 0) === 'Nothing running' && trayWords(1, 0, 2, 1) === '3 running · 1 take with no video yet' && trayWords(0, 0, 0, 2) === '2 takes with no video yet', 'the tray heading: nothing running only when nothing is');
 
   console.log(bad ? `\n${bad} failed` : '\nall passed');
   process.exit(bad ? 1 : 0);

@@ -1,7 +1,8 @@
 // npm run story:test [-- <empty test root>]
 // Builds a small film of its own under <root> and runs the story reader and the two story writes against it:
 // a first save, an unchanged save, a save from a stale version (refused, then forced), a version Alma would
-// write, and the settle. Nothing is sent to Alma and no real film is read or written. Without a root it makes one
+// write, and the settle. Then the script: a scene kept only under "## Earlier drafts" is read by no reader,
+// and lines and directions added and cut on the Story page save as the next version, numbered again, told to Alma. Nothing is sent to Alma and no real film is read or written. Without a root it makes one
 // in the temp folder (so a runner can run it) and deletes it after.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
@@ -65,9 +66,155 @@ async function main(): Promise<void> {
   s = await read();
   check(s?.current === 'v4' && s.settled?.version === 'v3', 'a save after the settle is v4; the settle still names v3');
 
+  await scriptLines(dir, refused);
+
   const log = await fs.readFile(path.join(process.env.HARNESS_DIR!, 'writes.log'), 'utf8');
   check(log.includes('assets/films/test-film/story/v1.md') && log.includes('settled.json'), 'every write is in the writes log');
   console.log(bad ? `\n${bad} failed` : '\nok');
   process.exit(bad ? 1 : 0);
 }
+// ---- the script: earlier drafts, rows added and cut
+const ROWS = (s: string) => s;
+const SCRIPT = ROWS(`# The Test: script
+
+## IDs
+
+| what | ID | this film |
+|---|---|---|
+| character | C01, C02… | C01 MAREN, a private. C02 Sergeant TOBIAS, his sergeant. C03 EDDA, a Saxon. C04 the men (no lines) |
+| location | L01… | L01 the rock |
+
+## Script
+
+*v2, draft. 2026-12-18: S6 merged into S5. v1, draft. 2026-12-18: the first draft.*
+
+### S1 · Lights · L01 the rock
+**MAREN:** "Tobias! The boats are lighting lanterns."
+\`[2 s]\` The rock at night.
+**TOBIAS:** "Keep your head down."
+\`[3 s]\` Small lights go up one by one.
+
+| generation | lines | words | action s | ≈ s | ends at |
+|---|---|---|---|---|---|
+| S1 | 2 | 10 | 5 | 9 | 0:09 |
+
+### S2 · Over the water · L01 the rock
+**EDDA** *(off)*: "Maren! You light, we light too!"
+**TOBIAS:** "Don't answer him."
+
+| generation | lines | words | action s | ≈ s | ends at |
+|---|---|---|---|---|---|
+| S2 | 2 | 10 | 0 | 4 | 0:13 |
+
+### S5 · Heads down · L01 the rock
+\`[4 s]\` The next morning. The field is empty.
+
+| generation | lines | words | action s | ≈ s | ends at |
+|---|---|---|---|---|---|
+| S5 | 0 | 0 | 4 | 4 | 0:17 |
+
+### Timing (whole film)
+
+Play order: S1, S2, S5.
+
+## Earlier drafts
+
+### v1 (2026-12-18, as sent)
+
+*v1, draft. 2026-12-18: the first draft.*
+
+### S1 · Lights · L01 the rock
+**MAREN:** "Tobias! The boats are lighting lanterns."
+
+### S5 · Back at the lamp · L01 the rock
+\`[4 s]\` The next morning.
+
+### S6 · Good night · L02 the shore
+\`[2 s]\` Cut to the shore.
+**MAREN** *(off)*: "Good night, Edda!"
+**EDDA** *(off)*: "Good night, Maren!"
+
+### Timing (whole film)
+
+Play order: S1, S6, S5.
+`);
+
+async function scriptLines(filmDir: string, refused: (p: Promise<unknown>) => Promise<number | undefined>): Promise<void> {
+  const FILM2 = 'test-script';
+  const dir = path.join(path.dirname(filmDir), FILM2);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'brief.md'), '# The Test\n');
+  const file = path.join(dir, 'script.md');
+  await fs.writeFile(file, SCRIPT);
+  const { readScriptText } = await import('../src/server/films/read/script');
+  const { scriptScenes, sceneLocations } = await import('../src/components/lib/derive');
+  const { parseScript } = await import('../src/server/edit/plan');
+  const { playOrder } = await import('../src/components/edit/filmOrder');
+  const lib = await import('../src/lib/script-edit');
+  const { saveScript } = await import('../src/server/actions/script');
+  const { savedEditChip } = await import('../src/components/data/unsavedEdits');
+  type State = Parameters<typeof scriptScenes>[0];
+  const scenesOf = (md: string) => { const info = readScriptText(md); return scriptScenes({ scenes: [], script: { versions: info.versions, current: info.current, lines: info.lines, markdown: md } } as unknown as State); };
+  const ids = (md: string) => scenesOf(md).map((x) => x.id).join(' ');
+
+  // 1. the fault: v1's S6, kept only under "## Earlier drafts", is in no reader's current script
+  check(ids(SCRIPT) === 'S1 S2 S5', `the Story page's scenes are the current draft's only, no S6 (${ids(SCRIPT)})`);
+  check(!('S6' in sceneLocations(SCRIPT)), 'no location is read for the earlier draft\'s S6');
+  check(!readScriptText(SCRIPT).lines.some((l) => l.sceneId === 'S6') && readScriptText(SCRIPT).lines.length === 4, 'the reader\'s spoken lines are the current draft\'s four');
+  check(parseScript(SCRIPT)?.scenes.map((x) => x.id).join(' ') === 'S1 S2 S5', 'the planned parts read S1 S2 S5');
+  check(playOrder(SCRIPT, ['S1', 'S2', 'S5', 'S6'], []).slice(0, 3).join(' ') === 'S1 S2 S5', 'the play order is the current draft\'s, not v1\'s');
+  check(lib.scriptSpeakers(SCRIPT).join(' ') === 'MAREN TOBIAS EDDA', `the speakers offered for a new line: ${lib.scriptSpeakers(SCRIPT).join(' ')}`);
+
+  const base = () => fs.readFile(file, 'utf8').then((md) => ({ md, base: { version: lib.currentVersion(md)?.version, fingerprint: lib.fingerprint(md) } }));
+  const rowsOf = (md: string, sc: string) => lib.scriptRows(md).filter((r) => r.scene === sc).map((r) => `${r.kind === 'line' ? `L${r.n}:${r.speaker}` : `D${r.n}:${r.seconds}`}`).join(' ');
+  const lineIds = (md: string) => readScriptText(md).lines.map((l) => `${l.id}:${l.sceneId}`).join(' ');
+
+  // 2. a new line in S2, between its two lines; a new direction at S1's end
+  let b = await base();
+  const r1 = await saveScript({ edits: [
+    { scene: 'S2', index: 1, kind: 'line', op: 'add', old: 'Maren! You light, we light too!', new: 'Maren! Hey, Maren!', speaker: 'EDDA' },
+    { scene: 'S1', index: 4, kind: 'action', op: 'add', old: 'Small lights go up one by one.', new: 'Then the singing starts.' },
+  ], base: b.base }, FILM2, { notify: false });
+  let md = await fs.readFile(file, 'utf8');
+  check(r1.version === 'v3' && lib.currentVersion(md)?.version === 'v3', 'the adds save as v3');
+  check(rowsOf(md, 'S2') === 'L1:EDDA L2:EDDA L3:TOBIAS', `S2's lines are numbered again: ${rowsOf(md, 'S2')}`);
+  check(md.includes('**EDDA:** "Maren! Hey, Maren!"\n**TOBIAS:** "Don\'t answer him."'), 'the new line is written as the kit writes a line, in its place');
+  check(rowsOf(md, 'S1') === 'L1:MAREN D1:2 L2:TOBIAS D2:3 D3:2' && md.includes('`[3 s]` Small lights go up one by one.\n`[2 s]` Then the singing starts.'), `the new direction ends S1, 2 s: ${rowsOf(md, 'S1')}`);
+  check(lineIds(md) === 'L01:S1 L02:S1 L03:S2 L04:S2 L05:S2', `the spoken lines are L01… again across the film: ${lineIds(md)}`);
+  check(ids(md) === 'S1 S2 S5' && lib.earlierText(md, 'v2') !== undefined, 'v2 is kept under Earlier drafts and is not read as the current draft');
+  check(/S2 line 2 \(EDDA\), new: "Maren! Hey, Maren!"/.test(r1.message) && /S1 direction 3 \(2 s\), new: "Then the singing starts."/.test(r1.message) && /kind="script-edited" version="v3" from="v2"/.test(r1.message), 'Alma\'s note names each new row with its scene and place');
+  check(/Rows were added or cut/.test(r1.message) && /What each wants/.test(r1.message), 'Alma\'s note says rows moved and what is hers to bring in line');
+  check(/the user's edit on the Story page, word for word: S2 line 2 \(EDDA\), new: "Maren! Hey, Maren!"/.test(lib.versionNote(md)?.text ?? ''), 'the version note says the new line word for word');
+
+  // 3. a line and a direction cut, with a word edit on another row, in one save
+  b = await base();
+  const r2 = await saveScript({ edits: [
+    { scene: 'S1', index: 2, kind: 'line', op: 'cut', old: 'Keep your head down.', new: '' },
+    { scene: 'S1', index: 1, kind: 'action', op: 'cut', old: 'The rock at night.', new: '' },
+    { scene: 'S2', index: 2, kind: 'line', old: "Don't answer him.", new: "Don't you answer him." },
+  ], base: b.base }, FILM2, { notify: false });
+  md = await fs.readFile(file, 'utf8');
+  check(r2.version === 'v4' && rowsOf(md, 'S1') === 'L1:MAREN D1:3 D2:2', `the cuts save as v4, S1 numbered again: ${rowsOf(md, 'S1')}`);
+  check(!lib.scriptRows(md).some((r) => r.words === 'Keep your head down.') && lib.earlierText(md, 'v3')?.includes('Keep your head down') === true, 'the cut line is gone from the draft and kept in v3');
+  check(lineIds(md) === 'L01:S1 L02:S2 L03:S2 L04:S2', `the spoken lines after the cut: ${lineIds(md)}`);
+  check(/S1 line 2 \(TOBIAS\), cut: "Keep your head down."/.test(r2.message) && /S1 direction 1, cut: "The rock at night."/.test(r2.message) && /S2 line 3: "Don't you answer him." \(was "Don't answer him."\)/.test(r2.message), 'Alma\'s note names each cut row by its place in v3, and the word edit by its place');
+  const chip = savedEditChip('script', 'assets/films/test-script/script.md', r2.version, r2.changes);
+  check(/S1 line 2 \(TOBIAS\), cut: "Keep your head down."/.test(chip.ref ?? '') && /added or cut/.test(chip.ref ?? ''), 'a save that goes with a message tells Alma the same in its chip');
+
+  // 4. refused: a row cut and edited at once; a new line with no speaker; an add whose row above is gone
+  b = await base();
+  check((await refused(saveScript({ edits: [{ scene: 'S2', index: 0, kind: 'line', op: 'cut', old: 'Maren! You light, we light too!', new: '' }, { scene: 'S2', index: 0, kind: 'line', old: 'Maren! You light, we light too!', new: 'Maren!' }], base: b.base }, FILM2, { notify: false }))) === 400, 'a row cut and edited in one save is refused');
+  check((await refused(saveScript({ edits: [{ scene: 'S2', index: 0, kind: 'line', op: 'add', old: '', new: 'Hello.', speaker: '' }], base: b.base }, FILM2, { notify: false }))) === 400, 'a new line without its speaker is refused');
+  check(lib.checkEdits(b.md, [{ scene: 'S2', index: 1, kind: 'line', op: 'add', old: 'words no row has', new: 'x', speaker: 'MAREN' }])[0].status === 'gone', 'a new row whose row above is no longer there has no place');
+  // the rows above it moved (Alma added one): the new row follows the words of the row it goes after
+  const moved = b.md.replace('**MAREN:** "Tobias! The boats are lighting lanterns."', '**MAREN:** "Tobias!"\n**MAREN:** "Tobias! The boats are lighting lanterns."');
+  check(lib.checkEdits(moved, [{ scene: 'S1', index: 1, kind: 'action', op: 'add', old: 'Tobias! The boats are lighting lanterns.', new: 'x' }])[0].index === 2, 'a new row follows its row when rows above it moved');
+
+  // 5. after the lock nothing is added or cut
+  await fs.writeFile(file, md.replace(/^\*v4, draft\./m, '*v4, LOCKED by the user on 2026-12-18 ("Lock script v4.").'));
+  b = await base();
+  check((await refused(saveScript({ edits: [{ scene: 'S5', index: 1, kind: 'action', op: 'add', old: 'The next morning. The field is empty.', new: 'Silence.' }], base: b.base }, FILM2, { notify: false }))) === 409, 'a locked script takes no new row');
+  check((await refused(saveScript({ edits: [{ scene: 'S5', index: 0, kind: 'action', op: 'cut', old: 'The next morning. The field is empty.', new: '' }], base: b.base }, FILM2, { notify: false }))) === 409, 'a locked script takes no cut');
+}
+
 void main().catch((e) => { console.error(e); process.exit(1); });

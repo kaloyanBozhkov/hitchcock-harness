@@ -1,6 +1,7 @@
 'use client';
 // Scene (stages 6 to 8, one scene): the player, the shot ruler, the cut, every take and pick-up,
 // the open take with its frames and misses, and the prompt panel (the go's view of one scene). design/boards/Scene-S9.dc.html.
+import { oneApproval } from '@/lib/flow-version';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -29,6 +30,7 @@ import { refData } from '@/components/lib/refPick';
 import { shotRefOf, takeRefOf } from '@/components/shell/refItems';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { aspectStyle, isWide } from '@/lib/frame';
+import { byShownName, sceneLabel } from '@/lib/scene-id';
 
 const FPS = 24;
 
@@ -154,7 +156,7 @@ export function ScenePage() {
 
   usePage(sc ? `${sc.id}${take ? ` · ${takeLabel(take.id)} open` : ''} · playhead ${restHead}` : undefined, 'Say go, or tell Alma what to change…',
     take ? [inCut.includes(take.id) ? 'What changed?' : 'Put in the cut', 'List the misses']
-      : state && sc && goScenes(state, tasks).includes(sc.id) ? ['Go for the video', `Show ${sc.id}’s prompt`] : [],
+      : state && sc && goScenes(state, tasks).includes(sc.id) ? (oneApproval(state.flow?.version) ? [`Show ${sc.id}’s prompt`] : ['Go for the video', `Show ${sc.id}’s prompt`]) : [],
     sc ? [`What was redone in ${sc.id}?`, 'Which take is in the film?'] : []);
   // the scene's cards (its test takes sit above the prompt): the page waits for them, or the prompt and the cards
   // under it were drawn first and pushed far down when the test takes came (the same read as OtherClips and the Feed)
@@ -162,7 +164,9 @@ export function ScenePage() {
   if (!state || (sc && cards.loading)) return <Loading error={error} />;
   if (!sc) return <Loading error={`No scene ${params.scene} in this film`} />;
 
-  const { prev, next, index } = sceneNav(state.scenes, sc.id);
+  const { prev, next, index } = sceneNav(byShownName(state.scenes, state.sceneNames), sc.id);
+  // the scenes' shown names: what this page prints for a scene id
+  const nm = (id: string): string => sceneLabel(state.sceneNames, id);
   const loc = sceneLocations(state.script?.markdown, state.scenes)[sc.id];
   const takes = sc.takes.filter((t) => t.kind === 'take');
   const pickups = sc.takes.filter((t) => t.kind === 'pickup');
@@ -194,20 +198,20 @@ export function ScenePage() {
 
   return (
     <>
-      <Header crumbs={[{ label: 'Films' }, { label: state.film.title, href: base }, { label: 'Scenes', href: `${base}/scenes` }, { label: `${sc.id} · ${sc.title}` }]}
+      <Header crumbs={[{ label: 'Films' }, { label: state.film.title, href: base }, { label: 'Scenes', href: `${base}/scenes` }, { label: `${nm(sc.id)} · ${sc.title}` }]}
         back={{ label: 'Back to Scenes', href: `${base}/scenes`, soft: true }}
         meta={<>{[fmtSecs(sc.seconds), shotN ? `${shotN} shots` : '', loc ?? '', `${sc.takes.length} takes`, fmtCredits(sceneCredits(sc), 'credits')].filter(Boolean).join(' · ')} · <span className="font-mono">{filmPath(state, sc.folder)}</span></>}
         phoneSub={`${fmtSecs(sc.seconds)} · ${shotN} shots · ${sc.takes.length} takes`}
         actions={<>
-          {prev ? <Link href={`${base}/scenes/${prev.id}`} aria-label={`Previous scene, ${prev.id}`} className="flex size-8 items-center justify-center rounded-lg border border-edge text-ink hover:bg-raised"><IconChevronLeft size={14} /></Link> : <span className="flex size-8 items-center justify-center rounded-lg border border-line text-faint"><IconChevronLeft size={14} /></span>}
-          {next ? <Link href={`${base}/scenes/${next.id}`} aria-label={`Next scene, ${next.id}`} className="flex size-8 items-center justify-center rounded-lg border border-edge text-ink hover:bg-raised"><IconChevronRight size={14} /></Link> : <span className="flex size-8 items-center justify-center rounded-lg border border-line text-faint"><IconChevronRight size={14} /></span>}
-          <HeaderLink icon={<IconFile size={14} />} onClick={() => ui.command({ id: `plan:${sc.id}`, label: `Shot plan and previz · ${sc.id}` }, `Show the shot plan and previz for ${sc.id}`)}>Shot plan and previz</HeaderLink>
+          {prev ? <Link href={`${base}/scenes/${prev.id}`} aria-label={`Previous scene, ${nm(prev.id)}`} className="flex size-8 items-center justify-center rounded-lg border border-edge text-ink hover:bg-raised"><IconChevronLeft size={14} /></Link> : <span className="flex size-8 items-center justify-center rounded-lg border border-line text-faint"><IconChevronLeft size={14} /></span>}
+          {next ? <Link href={`${base}/scenes/${next.id}`} aria-label={`Next scene, ${nm(next.id)}`} className="flex size-8 items-center justify-center rounded-lg border border-edge text-ink hover:bg-raised"><IconChevronRight size={14} /></Link> : <span className="flex size-8 items-center justify-center rounded-lg border border-line text-faint"><IconChevronRight size={14} /></span>}
+          <HeaderLink icon={<IconFile size={14} />} onClick={() => ui.command({ id: `plan:${sc.id}`, label: `Shot plan and previz · ${nm(sc.id)}` }, `Show the shot plan and previz for ${sc.id}`)}>Shot plan and previz</HeaderLink>
         </>} />
 
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-6 pb-5 pt-6 max-[760px]:px-4">
         <div className="flex min-w-0 flex-col gap-1.5">
-          <span className="lbl">Stages 6 to 8 · {sc.id} {sc.title}</span>
-          <h1 className="m-0 text-[20px] font-semibold tracking-[-0.02em]">{sc.id} · {sc.title}</h1>
+          <span className="lbl">Stages 6 to 8 · {nm(sc.id)} {sc.title}</span>
+          <h1 className="m-0 text-[20px] font-semibold tracking-[-0.02em]">{nm(sc.id)} · {sc.title}</h1>
           <p className="m-0 text-[13px] text-sub">Scene {index + 1} of {state.scenes.length}{inCut.length ? ` · in ${cutNameAhead}: ${inCutText}` : outside.length ? ` · ${cutNameAhead} uses ${outside.length === 1 ? 'a test take' : `${outside.length} test takes`} of this scene, shown under Test takes` : sc.takes.length ? (state.cut ? ` · none of its takes is in ${cutNameAhead}` : ' · no cut yet') : ' · no take yet'}{cutFrom}</p>
           <StepIntro step="scene" width="full" className="pt-2.5" />
         </div>
@@ -271,7 +275,7 @@ export function ScenePage() {
             {/* the painted view behind each shot; a shot that names none shows nothing */}
             {shotN > 0 && views.length > 0 && (
               <div data-shot-views="" className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-3">
-                <span className="text-[12.5px] text-ink-3" title={`The painted view of the location each shot stands in front of, from ${sc.id}’s prompt ${views[0].from ?? ''}`.trim()}>Views</span>
+                <span className="text-[12.5px] text-ink-3" title={`The painted view of the location each shot stands in front of, from ${nm(sc.id)}’s prompt ${views[0].from ?? ''}`.trim()}>Views</span>
                 <div className="flex gap-1">
                   {Array.from({ length: shotN }, (_, i) => {
                     const v = views.find((x) => x.shot === i + 1);
@@ -289,7 +293,7 @@ export function ScenePage() {
                       const left = ((g.at - span.from) / Math.max(1, span.to - span.from)) * 100;
                       const width = (g.frames / Math.max(1, span.to - span.from)) * 100;
                       const narrow = width < 22;
-                      const fix = /^FIX-(.+?)(?:-S\d+)?\s·\s.*?(\d+[A-Z]?)$/.exec(g.take.id);
+                      const fix = /^FIX-(.+?)(?:-S\d+(?:\.\d+)?)?\s·\s.*?(\d+[A-Z]?)$/.exec(g.take.id);
                       const full = fix ? `FIX ${fix[1]} ${fix[2]}` : takeLabel(g.take.id);
                       const n = /(\d+[A-Z]?)$/.exec(full)?.[1] ?? '';
                       const name = narrow ? (g.take.kind === 'pickup' ? `FIX ${n}` : `${/grey/i.test(full) ? 'G' : 'T'}${n}`) : full;
@@ -418,7 +422,7 @@ export function ScenePage() {
             <ScenePromptPanel sc={sc} state={state} base={base} />
           </div>
           <div className="px-6 pb-10 max-[760px]:px-4">
-            <Feed query={`id=${sc.id}`} title={`Shown to you · ${sc.id}`} note="takes, pick-ups, fixes and tests on this scene" from={`the ${sc.id} page`} />
+            <Feed query={`id=${sc.id}`} title={`Shown to you · ${nm(sc.id)}`} note="takes, pick-ups, fixes and tests on this scene" from={`the ${sc.id} page`} />
           </div>
         </div>
       </div>

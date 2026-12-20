@@ -13,7 +13,7 @@ import { StepGlyph } from '@/components/flow/FlowBoard';
 import { useDrawCount } from './drawCount';
 import {
   addTrack, clampAlone, clampRoll, clampTrim, clipName, cutPoints, endF, lenF, moveClip, groupDelta, moveClips, withPartners, canMoveToTrack, moveToTrack, moveClipsToTracks, planTrackMove, partnerOf, pastEnd, pastShot, patchClip, patchTrack, rollEdit, rollPairs, shotFrames, snapDelta, splitClip, startF,
-  refuse, speedOf, superseded, toConfirm, toF, totalF, trimAlone, trimClip, type ClipFrames, type ClipRef, type Edit, type NameOf,
+  refuse, speedOf, superseded, takeRefusal, toConfirm, toF, totalF, trimAlone, trimClip, type ClipFrames, type ClipRef, type Edit, type NameOf,
 } from './model';
 import { wheelPastEdge } from './swipe';
 import { trimStop } from './trimStop';
@@ -24,6 +24,9 @@ import { notCleanedMarks, twinOf } from './cleaned';
 import { retypeLine } from './subsEdit';
 import { LineField } from './Subtitles';
 import { flagPlaces, markerName } from './bookmarks';
+import { dropAim, type DropAim } from './dragTake';
+import { groupRun, moveAim, moveOnto, type MoveAim } from './moveShot';
+import { useSceneNames } from '@/components/data/sceneNames';
 
 export type Tool = 'select' | 'blade';
 /** What a selection box does: replace the selection, add to it, or take out of it (Option-Command). */
@@ -53,6 +56,8 @@ interface Props {
   ripple: boolean;
   snap: boolean;
   readOnly?: boolean;
+  /** A cut or a drag tried while the timeline is read only: the page says why and the way back. */
+  onLocked?: (what: 'blade' | 'move') => void;
   srcSeconds: (src: string) => number | undefined;
   /** What a clip may use of its file (shots.ts clipFrames): with its take's shots known, a trim, a moved join and a
    *  picture trimmed alone stop at its shot's own first and last frame. Without it, the file's ends. */
@@ -74,8 +79,11 @@ interface Props {
    *  the exception: an upscaled take a thin light line along the top, Seedance the line in blue and a tiny label, no full-size
    *  picture an amber dashed top and an amber "480p". `marked`: its take is marked to redo in Seedance (dashed amber). */
   clipMark?: (c: TimelineClip, t: TimelineTrack) => { kind: 'upscaled' | 'seedance' | 'full' | 'small'; marked?: boolean } | undefined;
-  /** A quiet mark on a picture clip that can be pressed ("1 new take": a take newer than the cut's). */
-  clipNote?: (c: TimelineClip, t: TimelineTrack) => { text: string; title: string; onPress: () => void } | undefined;
+  /** A quiet mark on a picture clip that can be pressed ("1 new take", a take newer than the cut's, never looked
+   *  at: an amber dot). `quiet` ("newer take", a later take of the scene looked at but not in the film): a
+   *  dashed line along the clip's foot, and on a clip wide enough a hollow ring to press (its words wider still), the
+   *  clip's own name kept clear of it. */
+  clipNote?: (c: TimelineClip, t: TimelineTrack) => { text: string; title: string; onPress: () => void; quiet?: boolean } | undefined;
   /** The tracks listened to alone, and the S button's click: a way of listening, never saved (13 Nov). */
   solo?: Set<string>;
   onSolo?: (trackId: string) => void;
@@ -94,6 +102,9 @@ interface Props {
   onPeek?: (p: { src: string; t: number } | undefined) => void;
   /** The name a version's note gives a shot ("S2 shot 3"), for an edge trimmed alone. */
   nameOf?: NameOf;
+  /** A clip's name as the page shows it (a shot numbered by the take in the film, filmNumbers.ts); its label
+   *  without it. Only what is shown: the notes of edits keep the clip's own name. */
+  showName?: (c: TimelineClip) => string;
   /** The M and lock buttons: pressed here, saved by the page once the presses rest (13 Nov). Without it they save at once. */
   onPress?: (trackId: string, k: 'muted' | 'locked') => void;
   /** The level point clicked last (Delete removes it), and the click that picks one or none. */
@@ -101,9 +112,14 @@ interface Props {
   onPoint?: (p: { trackId: string; clipId: string; i: number } | undefined) => void;
   /** A file of the film being dragged from the file list (Files.tsx), or a shot or a whole take from the Takes view
    *  (ShotViews.tsx): a lane of its kind lights under the pointer and takes it; `frames` is its length, for
-   *  snapping its end too (14 Nov). */
-  fileDrag?: { kind: 'video' | 'audio' | 'captions'; frames: number };
-  onDropFile?: (trackId: string, frame: number) => void;
+   *  snapping its end too. `take`: a shot or a take from the Takes view, which on the main picture track
+   *  replaces the clip it is held over or goes between two clips at a join: the drop
+   *  hands that meaning as `aim`; over a free place it is undefined, and the drop is at the line as before. */
+  fileDrag?: { kind: 'video' | 'audio' | 'captions'; frames: number; take?: boolean };
+  onDropFile?: (trackId: string, frame: number, aim?: DropAim) => void;
+  /** A clip of the main picture track dragged onto another clip (replace) or near a join (insert) (moveShot.ts):
+   *  the edit, for the page to make as a lay (its spoken lines, the placement check). Without it, `onEdit`. */
+  onMoveOnto?: (e: Edit & { ref: ClipRef }, before: Timeline) => void;
   /** Retype this subtitle line (Enter on the page with one line selected): its field opens over the block. */
   retype?: { n: number; ref: ClipRef };
   /** Words in an empty lane, by track id (the timeline from day one: "No shots yet. They come with the shot lists."). */
@@ -162,7 +178,11 @@ type Drag =
   | { kind: 'move'; ref: ClipRef; ids: Set<string>; x0: number; d: number; moved: boolean; y0?: number; to?: string; dy?: number; group?: boolean; shuffle?: boolean;
       // several selected clips dragged onto other tracks: how far down each one goes (px, by clip id), the
       // link mates that go along in time on their own tracks, and, when the move is refused, why
-      tos?: Record<string, number>; toRows?: string[]; along?: Set<string>; why?: string }
+      tos?: Record<string, number>; toRows?: string[]; along?: Set<string>; why?: string;
+      // held on V1 over another clip (moveShot.ts): what the drop does (replace, insert, stay where it is),
+      // the run of V1 clips it moves, the last replace and insert marks shown (each fades where it stood), V1's row, and
+      // Option held (the old way: over its neighbour onto the track above)
+      aim?: MoveAim; run?: string[]; wasRep?: Extract<DropAim, { kind: 'replace' }>; wasIns?: Extract<DropAim, { kind: 'insert' }>; row?: { top: number; h: number }; alt?: boolean }
   // x and y in the timeline's content (scrolled) coordinates, so the box stays anchored where it began while the
   // timeline scrolls under it
   | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; mode: BoxMode; moved: boolean; hit: string[] }
@@ -196,11 +216,13 @@ const isMove = (d?: Drag): d is MoveDrag => !!d && (d.kind === 'move' || d.kind 
 /** The ramp drawn over a faded end: the line from full sound to none, the lost part darkened. */
 const ramp = (dir: 'in' | 'out') => `linear-gradient(to top ${dir === 'in' ? 'left' : 'right'}, transparent calc(50% - 1px), #fafafa calc(50% - 1px), #fafafa calc(50% + .5px), rgba(0,0,0,.72) calc(50% + .5px))`;
 
-export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, ripple, snap, readOnly, srcSeconds, framesOf, toolbar, notice, zoomCmd, focus, scenes, openScene, clipText, tryIds, clipMark, clipNote, solo, onSolo, pasteTo, onPasteTo, group, onBox, nudge, onMenu, onHeadMenu, renaming, onRenamed, onPeek, nameOf, onPress, point, onPoint, fileDrag, onDropFile, retype, laneNote, markerSel, onMarkerSelect, onMarkerMove, markerRename, onMarkerRenamed, onMarkerMenu }: Props) {
+export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, ripple, snap, readOnly, onLocked, srcSeconds, framesOf, toolbar, notice, zoomCmd, focus, scenes, openScene, clipText, tryIds, clipMark, clipNote, solo, onSolo, pasteTo, onPasteTo, group, onBox, nudge, onMenu, onHeadMenu, renaming, onRenamed, onPeek, nameOf, showName, onPress, point, onPoint, fileDrag, onDropFile, onMoveOnto, retype, laneNote, markerSel, onMarkerSelect, onMarkerMove, markerRename, onMarkerRenamed, onMarkerMenu }: Props) {
   const fps = tl.fps;
   const total = Math.max(totalF(tl), fps * 10);
   const scroller = useRef<HTMLDivElement>(null);
   useDrawCount('Tracks');
+  // the scenes' shown names: every scene id this view prints, as the user knows it
+  const sn = useSceneNames();
   const uncleanMarks = useMemo(() => notCleanedMarks(tl), [tl]);
   const content = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -502,7 +524,11 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
 
   // ---- a file dragged in from the file list (14 Nov): the lane of its kind under the pointer lights, a line shows
   // where it would start (snapped to the cuts and the playhead, by its start or its end), and a drop places it there
-  const [dropAt, setDropAt] = useState<{ trackId: string; f: number; top: number; h: number }>();
+  const [dropAt, setDropAt] = useState<{ trackId: string; f: number; top: number; h: number; aim?: DropAim; wasRep?: Extract<DropAim, { kind: 'replace' }>; wasIns?: Extract<DropAim, { kind: 'insert' }> }>();
+  // a drag that ended anywhere (dropped, Esc, let go outside) leaves no preview behind for the next one
+  const dragging = !!fileDrag;
+  const [wasDragging, setWasDragging] = useState(dragging);
+  if (wasDragging !== dragging) { setWasDragging(dragging); if (!dragging && dropAt) setDropAt(undefined); }
   const fileOver = (e: React.DragEvent) => {
     if (!fileDrag || !onDropFile) return;
     const row = (e.target as HTMLElement).closest<HTMLElement>('[data-track]');
@@ -512,9 +538,13 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     if (!row || !t || readOnly || t.locked || (t.kind !== fileDrag.kind && !anyLane)) { if (dropAt) setDropAt(undefined); return; }
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
-    let f = frameAtClient(e.clientX);
-    if (snap) { const sd = snapDelta([f, f + fileDrag.frames], [...cutPoints(tl, new Set()), frame], snapTol()); if (sd !== undefined) f = Math.max(0, f + sd); }
-    if (!dropAt || dropAt.trackId !== t.id || dropAt.f !== f || dropAt.top !== row.offsetTop) setDropAt({ trackId: t.id, f, top: row.offsetTop, h: row.offsetHeight });
+    // a take held over the main picture track's shots: replace the clip under the pointer, or go between two at a join
+    const aim = fileDrag.take ? dropAim(tl, t.id, Math.max(0, fAt(e.clientX)), live.current.z) : undefined;
+    let f = aim ? (aim.kind === 'replace' ? aim.from : aim.f) : frameAtClient(e.clientX);
+    if (snap && !aim) { const sd = snapDelta([f, f + fileDrag.frames], [...cutPoints(tl, new Set()), frame], snapTol()); if (sd !== undefined) f = Math.max(0, f + sd); }
+    const key = (x?: DropAim) => (x ? (x.kind === 'replace' ? `replace:${x.clipId}` : `insert:${x.f}`) : '');
+    if (!dropAt || dropAt.trackId !== t.id || dropAt.f !== f || dropAt.top !== row.offsetTop || key(dropAt.aim) !== key(aim)) setDropAt({ trackId: t.id, f, top: row.offsetTop, h: row.offsetHeight, aim,
+      wasRep: aim?.kind === 'replace' ? aim : dropAt?.wasRep, wasIns: aim?.kind === 'insert' ? aim : dropAt?.wasIns });
   };
   // a drag leaving one element for another inside the timeline is not leaving it (Chrome gives no relatedTarget here)
   const fileLeave = (e: React.DragEvent) => {
@@ -524,10 +554,26 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
   const fileDrop = (e: React.DragEvent) => {
     if (!fileDrag || !dropAt) return;
     e.preventDefault();
-    onDropFile?.(dropAt.trackId, dropAt.f);
+    onDropFile?.(dropAt.trackId, dropAt.f, dropAt.aim);
     setDropAt(undefined);
   };
-  const dropShown = fileDrag && dropAt ? dropAt : undefined;
+  // a clip of V1 dragged over another clip or a join (moveShot.ts): the same marks as a take dragged from the Takes view,
+  // shown only while a replace or an insert would happen, fading out where they stood when it no longer would
+  const mainV = (tl.tracks.find((t) => t.id === 'V1') ?? tl.tracks.find((t) => t.kind === 'video'))?.id;
+  /** Whether the V1 clip moved by `d` frames would cover another V1 clip. */
+  const overlapsOnV1 = (r: ClipRef, d: number) => {
+    const t = tl.tracks.find((x) => x.id === r.trackId);
+    const c = t?.clips.find((x) => x.id === r.clipId);
+    if (!c || !t) return false;
+    const s = Math.max(0, startF(c, fps) + d), e = s + lenF(c, fps);
+    return t.clips.some((k) => k.id !== c.id && startF(k, fps) < e && endF(k, fps) > s);
+  };
+  const moveMark = drag?.kind === 'move' && drag.moved && drag.row && (drag.wasRep || drag.wasIns) && mainV
+    ? { trackId: mainV, f: drag.aim?.kind === 'replace' ? drag.aim.from : drag.aim?.kind === 'insert' ? drag.aim.f : 0, top: drag.row.top, h: drag.row.h,
+        aim: drag.aim && drag.aim.kind !== 'stay' ? drag.aim : undefined, wasRep: drag.wasRep, wasIns: drag.wasIns, move: true }
+    : undefined;
+  const dropShown = fileDrag && dropAt ? dropAt : moveMark;
+
 
   const begin = (d: Drag, e: React.PointerEvent) => {
     e.preventDefault();
@@ -654,8 +700,11 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
             dragRef.current = nd; setDrag(nd);
             return;
           }
-          // along its own tracks: as far as the group can go (it stops at the film's start and at a clip not in it)
-          const nd = { ...cur, d: moved ? groupDelta(tl, group ?? [], d) : 0, moved, to: undefined, dy: 0, tos: undefined, toRows: undefined, along: undefined, why: undefined };
+          // along its own tracks: as far as the group can go (it stops at the film's start and at a clip not in it); a run
+          // of touching V1 clips held over another clip or a join replaces it or goes there (moveShot.ts)
+          const run = moved ? groupRun(tl, [cur.ref, ...(group ?? [])]) : undefined;
+          const ma = run ? aimAt(cur, run, ev) : {};
+          const nd = { ...cur, d: moved ? (ma.aim && ma.aim.kind !== 'stay' ? d : groupDelta(tl, group ?? [], d)) : 0, moved, to: undefined, dy: 0, tos: undefined, toRows: undefined, along: undefined, why: undefined, ...ma };
           dragRef.current = nd; setDrag(nd);
           return;
         }
@@ -663,7 +712,9 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
           const dd = ev.shiftKey || Math.abs(dpx) < 14 ? 0 : d;
           if (canMoveToTrack(tl, cur.ref, hit.dataset.track, dd)) { to = hit.dataset.track; dy = hit.getBoundingClientRect().top - own.getBoundingClientRect().top; d = dd; }
         }
-        const nd = { ...cur, d, moved, to, dy };
+        // along V1, held over another clip or a join: it replaces that clip or goes between the two (moveShot.ts)
+        const ma = moved && !to && !cur.shuffle && cur.ref.trackId === mainV ? aimAt(cur, [cur.ref.clipId], ev) : { aim: undefined, alt: ev.altKey };
+        const nd = { ...cur, d, moved, to, dy, ...ma };
         dragRef.current = nd; setDrag(nd);
         return;
       }
@@ -707,9 +758,11 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    // a modifier pressed or let go mid-box: the box follows the keys held now
+    // a modifier pressed or let go mid-box: the box follows the keys held now; mid-move, ⌥ pressed or let go on V1 (the
+    // old way over the neighbour, or a replace or insert again) shows at once (⌥ at the press is Option-click, which
+    // picks the clip for the message, shell/refPicking.ts: so it is pressed once the drag has begun)
     const keys = (ke: KeyboardEvent) => {
-      if (dragRef.current?.kind !== 'box') return;
+      if (dragRef.current?.kind !== 'box' && dragRef.current?.kind !== 'move') return;
       move({ ...last, metaKey: ke.metaKey, ctrlKey: ke.ctrlKey, shiftKey: ke.shiftKey, altKey: ke.altKey });
     };
     // How a drag ends. Let go: what it shows is
@@ -799,6 +852,16 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
         else { if (cur.mode === 'replace') onSelect(undefined); setFrame(Math.max(0, Math.round((cur.x0 - HEAD) / live.current.z))); }      // a plain click: the playhead goes there
         return;
       }
+      // held over another clip or a join of V1 (moveShot.ts): in that clip's place, or between the two, its old place
+      // closing up; on the join it sits at, nothing. One edit, made by the page as a lay
+      if (cur?.kind === 'move' && cur.moved && cur.aim && cur.run) {
+        if (cur.aim.kind === 'stay') return;
+        takeRefusal();
+        const e = moveOnto(tl, cur.run, cur.aim);
+        if (!e) { onEdit(undefined); return; }
+        if (onMoveOnto) onMoveOnto(e, tl); else onEdit(e);
+        return;
+      }
       if (cur?.kind === 'move' && cur.group) {
         // a click on one of several selected clips, without a drag, leaves that one selected
         if (!cur.moved) { const c = clipOf(cur.ref), t = tl.tracks.find((x) => x.id === cur.ref.trackId); onSelect(cur.ref, c, t); }
@@ -848,6 +911,12 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
       // a trim that could not grow at all because the clip next to it is in the way: never nothing in silence
       if (!cur.d && (cur.kind === 'head' || cur.kind === 'tail') && cur.say) { onEdit(refuse(cur.say)); return; }
       if (!cur.d) return;
+      // a plain drag along V1 that would land on another clip without being held over it: nothing moves, and the line
+      // says how to replace, insert or lay it over its neighbour (Option: the old way, onto the track above)
+      if (cur.kind === 'move' && !cur.shuffle && !cur.alt && cur.ref.trackId === mainV && overlapsOnV1(cur.ref, cur.d)) {
+        onEdit(refuse('Nothing moved: drop the shot on another clip to put it in that clip\'s place, near a join to put it between two clips, or press ⌥ once the drag has begun to lay it over its neighbour on the track above.'));
+        return;
+      }
       if (cur.kind === 'move') onEdit(moveClip(tl, cur.ref, cur.d, !!cur.shuffle));
       else if (cur.alone) {
         // one edge alone: a sound grown over its neighbour lands on the track beside, and stays selected there
@@ -949,6 +1018,17 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     begin({ kind: 'dissolve', ref: dref, x0: e.clientX, f0: D, f: D, max: Math.max(1, maxDissolveF(tl, dref)), side, moved: false }, e);
   };
 
+  /** What a move of the V1 clips `run` held at the pointer means (moveShot.ts moveAim): only with the pointer on V1's row
+   *  and Option not held (Option keeps the old way, over the neighbour onto the track above); with the marks last shown
+   *  kept, so a mark fading out fades where it stood. */
+  const aimAt = (cur: Extract<Drag, { kind: 'move' }>, run: string[], ev: Pt): Pick<Extract<Drag, { kind: 'move' }>, 'aim' | 'run' | 'wasRep' | 'wasIns' | 'row' | 'alt'> => {
+    const row = scroller.current?.querySelector<HTMLElement>(`[data-track="${CSS.escape(mainV ?? '')}"]`);
+    const b = row?.getBoundingClientRect();
+    const on = !!b && ev.clientY >= b.top && ev.clientY < b.bottom;
+    const aim = on && !ev.altKey ? moveAim(tl, run, Math.max(0, fAt(ev.clientX)), live.current.z) : undefined;
+    return { aim, run, alt: ev.altKey, row: row ? { top: row.offsetTop, h: row.offsetHeight } : cur.row,
+      wasRep: aim?.kind === 'replace' ? aim : cur.wasRep, wasIns: aim?.kind === 'insert' ? aim : cur.wasIns };
+  };
   /** Snap to the cuts and the playhead (when on), and keep a trim inside what the clip can take. */
   const adjust = (d: Extract<Drag, { ids: Set<string> }>, raw: number): number => {
     const c = clipOf(d.ref);
@@ -1025,7 +1105,17 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
     if (!shuffle && (e.metaKey || e.ctrlKey || e.shiftKey)) { e.preventDefault(); e.stopPropagation(); onSelect(ref, c, t, e.shiftKey ? 'range' : 'toggle'); return; }
     const many = !shuffle && !!group && group.length > 1 && selected.has(c.id);
     if (!many) onSelect(ref, c, t);
-    if (readOnly || t.locked) { e.stopPropagation(); return; }
+    if (readOnly || t.locked) {
+      e.stopPropagation();
+      if (!readOnly || !onLocked) return;
+      if (tool === 'blade' && part === 'body') { onLocked('blade'); return; }
+      // a drag of a clip that cannot move says so once it has moved a few pixels, not on a plain click
+      const x0 = e.clientX, y0 = e.clientY;
+      const mv = (m: PointerEvent) => { if (Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) > 4) { off(); onLocked('move'); } };
+      const off = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', off); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', off);
+      return;
+    }
     if (many && tool !== 'blade') {
       if (part !== 'body') onSelect(ref, c, t);        // an edge trims that clip alone
       else { begin({ kind: 'move', ref, ids: selected, x0: e.clientX, y0: e.clientY, d: 0, moved: false, group: true }, e); return; }
@@ -1145,8 +1235,8 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                     className={cn('pointer-events-none absolute top-[2px] flex h-[17px] items-center overflow-hidden whitespace-nowrap rounded-[4px] px-1.5 text-[11px] transition-[left,width,background-color,color] duration-200 ease-out',
                       s.scene && s.scene === openScene ? 'bg-[#26262b] text-ink' : 'bg-[#17171a] text-sub')}
                     style={{ left: s.from * z, width: Math.max(4, (s.to - s.from) * z - 2) }}>
-                    {s.making && <span data-take-making={s.scene} role="img" aria-label={`${s.label}: take being made`} title={`${s.label}: take being made`} className="pointer-events-auto mr-1 flex flex-none items-center duration-200 animate-in fade-in-0"><StepGlyph g="run" className="size-[9px]" /></span>}
-                    {s.title && (s.to - s.from) * z > 150 ? `${s.label} · ${s.title}` : s.label}</span>
+                    {s.making && <span data-take-making={s.scene} role="img" aria-label={`${sn.text(s.label)}: take being made`} title={`${sn.text(s.label)}: take being made`} className="pointer-events-auto mr-1 flex flex-none items-center duration-200 animate-in fade-in-0"><StepGlyph g="run" className="size-[9px]" /></span>}
+                    {s.title && (s.to - s.from) * z > 150 ? `${sn.text(s.label)} · ${s.title}` : sn.text(s.label)}</span>
                 ))}
               </div>
             </div>
@@ -1195,6 +1285,11 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                     const txt = t.kind === 'video' ? clipText?.(c, t) : undefined;
                     const mark = t.kind === 'video' ? clipMark?.(c, t) : undefined;
                     const note = t.kind === 'video' ? clipNote?.(c, t) : undefined;
+                    // a quiet note is a dashed line along the clip's foot at any width, its pressable ring only on
+                    // a clip of 96 px or more and its words from 150 px, the clip's own name kept clear of them
+                    const noteBox = !!note && w >= (note.quiet ? 96 : 18);
+                    const noteWords = !!note && w >= (note.quiet ? 150 : 76);
+                    const notePad = note?.quiet && noteBox ? (noteWords ? 'pr-[78px]' : 'pr-5') : undefined;
                     const isTry = !!tryIds?.has(c.id) || !!mark?.marked;
                     const still = !isMove(drag) && drag?.kind !== 'roll';
                     const over = pastEnd(c, srcSeconds((c.src ?? '')), fps);
@@ -1240,9 +1335,9 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                     };
                     // a planned shot is drawn as a shot (its number and words), not as a line of text (15 Nov)
                     const line = isLine(c) && c.plan !== 'shot';
-                    const tip = line ? `${c.who ? `${c.who}: ` : ''}${c.text}\n${smpte(s / fps, fps)} → ${smpte((s + len) / fps, fps)} · ${len} f (${(len / fps).toFixed(2)} s)${c.muted ? '\nmuted' : ''}${!readOnly && !t.locked ? '\ndouble-click or Enter to retype' : ''}` : `${clipName(c)}\n${smpte(s / fps, fps)} → ${smpte((s + len) / fps, fps)} · ${len} f (${(len / fps).toFixed(2)} s)\nsource ${smpte(c.in, fps)} → ${smpte(c.out, fps)} (${c.in.toFixed(2)}–${c.out.toFixed(2)} s)${speedOf(c) !== 1 ? `\nspeed ${Math.round(speedOf(c) * 100)}%` : ''}${c.gain !== undefined ? `\ngain ${fmtDb(c.gain)}` : ''}${c.flip ? '\nmirrored left to right' : ''}${cf.clip.fadeIn ? `\n${t.kind === 'video' ? 'picture' : 'sound'} fades in over ${toF(cf.clip.fadeIn, fps)} f${cf.clip.fadeInFrom !== undefined ? ` from ${fmtLevel(cf.clip.fadeInFrom)}` : ''}` : ''}${cf.clip.fadeOut ? `\n${t.kind === 'video' ? 'picture' : 'sound'} fades out over ${toF(cf.clip.fadeOut, fps)} f${cf.clip.fadeOutTo !== undefined ? ` to ${fmtLevel(cf.clip.fadeOutTo)}` : ''}` : ''}${c.dissolve ? `\n${t.kind === 'audio' ? 'cross-fades' : 'dissolves'} from the clip before over ${toF(c.dissolve, fps)} f` : ''}${c.gainPoints?.length ? `\n${c.gainPoints.length} level point${c.gainPoints.length === 1 ? '' : 's'}` : ''}${toConfirm(c) ? '\nto confirm' : ''}${sup ? `\n${sup}` : ''}${over ? `\nruns ${over} f (${(over / fps).toFixed(2)} s) past the end of its file: that part has no picture or sound of its own; drag its end in to fix` : ''}${psShot && ps.head ? `\nstarts ${ps.head} f (${(ps.head / fps).toFixed(2)} s) before shot ${psShot.first}'s own frames: those are the shot before's; drag its start in to fix` : ''}${psShot && ps.tail ? `\nruns ${ps.tail} f (${(ps.tail / fps).toFixed(2)} s) past shot ${psShot.last}'s own frames: those are the next shot's; drag its end in to fix` : ''}`;
+                    const tip = line ? `${c.who ? `${c.who}: ` : ''}${c.text}\n${smpte(s / fps, fps)} → ${smpte((s + len) / fps, fps)} · ${len} f (${(len / fps).toFixed(2)} s)${c.muted ? '\nmuted' : ''}${!readOnly && !t.locked ? '\ndouble-click or Enter to retype' : ''}` : `${sn.text(showName?.(c) ?? clipName(c))}\n${smpte(s / fps, fps)} → ${smpte((s + len) / fps, fps)} · ${len} f (${(len / fps).toFixed(2)} s)\nsource ${smpte(c.in, fps)} → ${smpte(c.out, fps)} (${c.in.toFixed(2)}–${c.out.toFixed(2)} s)${speedOf(c) !== 1 ? `\nspeed ${Math.round(speedOf(c) * 100)}%` : ''}${c.gain !== undefined ? `\ngain ${fmtDb(c.gain)}` : ''}${c.flip ? '\nmirrored left to right' : ''}${cf.clip.fadeIn ? `\n${t.kind === 'video' ? 'picture' : 'sound'} fades in over ${toF(cf.clip.fadeIn, fps)} f${cf.clip.fadeInFrom !== undefined ? ` from ${fmtLevel(cf.clip.fadeInFrom)}` : ''}` : ''}${cf.clip.fadeOut ? `\n${t.kind === 'video' ? 'picture' : 'sound'} fades out over ${toF(cf.clip.fadeOut, fps)} f${cf.clip.fadeOutTo !== undefined ? ` to ${fmtLevel(cf.clip.fadeOutTo)}` : ''}` : ''}${c.dissolve ? `\n${t.kind === 'audio' ? 'cross-fades' : 'dissolves'} from the clip before over ${toF(c.dissolve, fps)} f` : ''}${c.gainPoints?.length ? `\n${c.gainPoints.length} level point${c.gainPoints.length === 1 ? '' : 's'}` : ''}${toConfirm(c) ? '\nto confirm' : ''}${sup ? `\n${sup}` : ''}${over ? `\nruns ${over} f (${(over / fps).toFixed(2)} s) past the end of its file: that part has no picture or sound of its own; drag its end in to fix` : ''}${psShot && ps.head ? `\nstarts ${ps.head} f (${(ps.head / fps).toFixed(2)} s) before shot ${psShot.first}'s own frames: those are the shot before's; drag its start in to fix` : ''}${psShot && ps.tail ? `\nruns ${ps.tail} f (${(ps.tail / fps).toFixed(2)} s) past shot ${psShot.last}'s own frames: those are the next shot's; drag its end in to fix` : ''}`;
                     return (
-                      <div key={c.id} title={tip} role="button" tabIndex={-1} aria-pressed={isSel} aria-label={`${t.id} ${clipName(c)} at ${smpte(s / fps, fps)}`}
+                      <div key={c.id} title={tip} role="button" tabIndex={-1} aria-pressed={isSel} aria-label={`${t.id} ${sn.text(showName?.(c) ?? clipName(c))} at ${smpte(s / fps, fps)}`}
                         onPointerDown={(e) => clipDown(e, t, c, 'body')}
                         onDoubleClick={line && !readOnly && !t.locked ? () => setEditing({ trackId: t.id, clipId: c.id }) : undefined}
                         onContextMenu={(e) => { if (onMenu) { e.preventDefault(); e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY, frame: frameAtClient(e.clientX), trackId: t.id, clipId: (nearClip(t, e.clientX, 6, 3) ?? c).id }); } }}
@@ -1263,14 +1358,14 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                           w >= 16 && <span data-line-words="" className={cn('pointer-events-none relative block truncate px-1.5 pt-[5px] text-[11.5px] leading-4', sup ? 'text-mute' : 'text-ink-3', c.plan === 'line' && !c.who && 'italic text-sub')}>{c.plan === 'line' && c.who ? <><b className="mr-1 font-mono text-[10px] font-medium tracking-[0.04em] text-ink">{c.who}</b>{oneRow(c.text ?? '')}</> : oneRow(c.text ?? '')}</span>
                         ) : txt ? (w >= 96 ? (
                           <span className={cn('pointer-events-none relative flex h-full flex-col justify-between py-1.5 pr-1.5', c.src ? 'pl-[41px]' : 'pl-2')}>
-                            <span className={cn('truncate text-[12px] font-medium', sup ? 'text-mute' : 'text-ink')}>{txt.title}</span>
-                            {txt.sub && <span className="line-clamp-2 text-[10.5px] leading-[1.15] text-sub">{txt.sub}</span>}
+                            <span className={cn('truncate text-[12px] font-medium', notePad, sup ? 'text-mute' : 'text-ink')}>{txt.title}</span>
+                            {txt.sub && <span className="line-clamp-2 text-[10.5px] leading-[1.15] text-sub">{sn.text(txt.sub)}</span>}
                           </span>
                         ) : w >= 30 ? (
                           <span className="pointer-events-none absolute left-[3px] top-[3px] rounded-[4px] bg-black px-1 text-[10.5px] leading-4 text-ink">{w >= 46 ? txt.title : txt.title.replace(/^\D+/, '')}</span>
                         ) : null) : (
-                          <span className={cn('pointer-events-none relative flex items-center gap-1.5 truncate px-1.5 pt-1 font-medium', t.kind === 'video' && w >= 70 && 'pl-[calc(min(40%,56px)+6px)]', sup ? 'text-mute' : 'text-ink')}>
-                            {w >= 70 ? <span className="truncate">{clipName(c)}</span> : t.kind === 'video' && c.takeRef && w >= 20 ? <span className="truncate font-mono text-[10.5px]">{c.takeRef.scene}</span> : null}
+                          <span className={cn('pointer-events-none relative flex items-center gap-1.5 truncate px-1.5 pt-1 font-medium', t.kind === 'video' && w >= 70 && 'pl-[calc(min(40%,56px)+6px)]', notePad, sup ? 'text-mute' : 'text-ink')}>
+                            {w >= 70 ? <span className="truncate">{sn.text(showName?.(c) ?? clipName(c))}</span> : t.kind === 'video' && c.takeRef && w >= 20 ? <span className="truncate font-mono text-[10.5px]">{sn.name(c.takeRef.scene)}</span> : null}
                           </span>
                         )}
                         {speedOf(c) !== 1 && w >= 34 && <span title={`plays at ${Math.round(speedOf(c) * 100)}% speed`} className="pointer-events-none absolute right-1.5 top-1 inline-flex h-4 items-center rounded-[4px] bg-black/55 px-1 font-mono text-[10px] text-ink-3">{Math.round(speedOf(c) * 100)}%</span>}
@@ -1285,13 +1380,17 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
                             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true"><path d="M8 1.5v13" strokeDasharray="1.6 1.6" /><path d="M5.5 4.5 1.5 12h4z" /><path d="M10.5 4.5l4 7.5h-4z" fill="currentColor" /></svg>
                           </span>
                         )}
-                        {note && w >= 18 && (
+                        {note?.quiet && w >= 6 && <span data-newer-line="" aria-hidden="true" className="pointer-events-none absolute inset-x-[3px] bottom-[2px] z-[2] border-b border-dashed border-white/40 duration-200 animate-in fade-in-0" />}
+                        {note && noteBox && (() => {
                           // pressed without selecting or dragging the clip under it
-                          <button type="button" data-new-take="" title={note.title} aria-label={note.text} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); note.onPress(); }}
-                            className={cn('absolute top-1 z-[3] inline-flex h-4 cursor-pointer items-center gap-1 rounded-[4px] border border-white/15 bg-black/75 text-[10px] leading-none text-ink-3 transition-colors duration-200 animate-in fade-in-0 hover:border-warn/60 hover:text-ink', speedOf(c) !== 1 && w >= 34 ? 'right-12' : 'right-1', w >= 76 ? 'px-1' : 'w-4 justify-center')}>
-                            <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-warn" />{w >= 76 && note.text}
-                          </button>
-                        )}
+                          const words = noteWords;
+                          return (
+                            <button type="button" data-new-take={note.quiet ? undefined : ''} data-newer-take={note.quiet ? '' : undefined} title={note.title} aria-label={note.text} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); note.onPress(); }}
+                              className={cn('absolute top-1 z-[3] inline-flex h-4 cursor-pointer items-center gap-1 rounded-[4px] border border-white/15 bg-black/75 text-[10px] leading-none text-ink-3 transition-colors duration-200 animate-in fade-in-0', note.quiet ? 'hover:border-white/40 hover:text-ink' : 'hover:border-warn/60 hover:text-ink', speedOf(c) !== 1 && w >= 34 ? 'right-12' : 'right-1', words ? 'px-1' : 'w-4 justify-center')}>
+                              <span aria-hidden="true" className={cn('size-1.5 flex-none rounded-full', note.quiet ? 'border border-ink-3' : 'bg-warn')} />{words && note.text}
+                            </button>
+                          );
+                        })()}
                         {mark && <span data-mark={mark.kind} aria-hidden="true" className={cn('pointer-events-none absolute inset-x-0 top-0 z-[2] duration-200 animate-in fade-in-0', mark.kind === 'small' ? 'border-t-2 border-dashed border-warn' : mark.kind === 'seedance' ? 'h-[2px] bg-sky-400' : 'h-px bg-white/40')} />}
                         {mark && mark.kind !== 'upscaled' && w >= 40 && <span className={cn('pointer-events-none absolute bottom-1 right-1 z-[2] inline-flex h-4 items-center rounded-[4px] bg-black/80 px-1 font-mono text-[9.5px] duration-200 animate-in fade-in-0', mark.kind === 'small' ? 'text-warn' : 'text-sky-300')}>{mark.kind === 'small' ? '480p' : mark.kind === 'full' ? '1080p' : 'Seedance'}</span>}
                         {toConfirm(c) && w >= 70 && <span className="pointer-events-none absolute bottom-1 right-1.5 inline-flex h-4 items-center rounded-[8px] border border-dashed border-warn px-1.5 text-[10px] text-warn">to confirm</span>}
@@ -1548,14 +1647,38 @@ export function Tracks({ tl, frame, setFrame, sel, onSelect, onEdit, tool, rippl
           )}
           {/* the playhead: under the names column (z 6) and the ruler (z 8), so it slides behind them when the lanes scroll */}
           <span aria-hidden="true" className="pointer-events-none absolute bottom-0 top-8 z-[5] w-px bg-ink" style={{ left: HEAD + playX }} />
-          {dropShown && (
-            // the lane a dragged file would land on, and where it would start (fading in)
-            <span aria-hidden="true" data-drop={`${dropShown.trackId}:${dropShown.f}`} className="pointer-events-none absolute z-[4] bg-white/[0.06] shadow-[inset_0_0_0_1px_rgba(250,250,250,0.35)] transition-[top] duration-150 ease-out animate-in fade-in-0"
-              style={{ left: HEAD, top: dropShown.top, height: dropShown.h, width: laneW }}>
-              <span className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: dropShown.f * z }} />
-              <span className="absolute top-0.5 ml-1 rounded-[4px] bg-ink px-1 font-mono text-[10.5px] text-bg" style={{ left: dropShown.f * z }}>{smpte(dropShown.f / fps, fps)}</span>
-            </span>
-          )}
+          {dropShown && (() => {
+            // the lane a dragged file would land on, and where it would start (fading in). A take held over the main
+            // picture track's shots: over a clip's body the whole clip is marked as the one it replaces; near
+            // a join a wider insert line stands at the join; each fades and slides into the other as the pointer moves
+            const aim = dropShown.aim;
+            const rep = aim?.kind === 'replace' ? aim : undefined;
+            const ins = aim?.kind === 'insert' ? aim : undefined;
+            // the last place each mark stood, so a mark fading out fades where it was
+            const rx = rep ?? dropShown.wasRep, ix = ins ?? dropShown.wasIns;
+            return (
+              <span aria-hidden="true" data-drop={`${dropShown.trackId}:${dropShown.f}`} data-drop-aim={rep ? `replace:${rep.clipId}` : ins ? `insert:${ins.f}` : undefined} data-drop-move={'move' in dropShown ? '' : undefined}
+                className={cn('pointer-events-none absolute z-[4] bg-white/[0.06] shadow-[inset_0_0_0_1px_rgba(250,250,250,0.35)] transition-[top,opacity] duration-150 ease-out animate-in fade-in-0', 'move' in dropShown && !aim && 'opacity-0')}
+                style={{ left: HEAD, top: dropShown.top, height: dropShown.h, width: laneW }}>
+                {/* (a clip moved along V1 has no line: it is shown where it would go by itself) */}
+                {!('move' in dropShown) && <span className={cn('absolute inset-y-0 w-0.5 bg-ink transition-opacity duration-150 ease-out', aim ? 'opacity-0' : 'opacity-100')} style={{ left: dropShown.f * z }} />}
+                {!('move' in dropShown) && <span className={cn('absolute top-0.5 ml-1 rounded-[4px] bg-ink px-1 font-mono text-[10.5px] text-bg transition-opacity duration-150 ease-out', aim ? 'opacity-0' : 'opacity-100')} style={{ left: dropShown.f * z }}>{smpte(dropShown.f / fps, fps)}</span>}
+                {rx && (
+                  <span data-drop-mark="replace" data-drop-replace={rep ? rep.clipId : undefined}
+                    className={cn('absolute top-[3px] rounded-[5px] border border-ink bg-black/55 shadow-[inset_0_0_0_1px_#FAFAFA] transition-[left,width,opacity] duration-150 ease-out', rep ? 'opacity-100' : 'opacity-0')}
+                    style={{ left: rx.from * z, width: Math.max(2, (rx.to - rx.from) * z), height: Math.max(0, dropShown.h - 7) }}>
+                    <span className="absolute left-1 top-1 whitespace-nowrap rounded-[4px] bg-ink px-1 text-[10.5px] font-medium text-bg">Replace</span>
+                  </span>
+                )}
+                {ix && (
+                  <span data-drop-mark="insert" data-drop-insert={ins ? ins.f : undefined} className={cn('absolute inset-y-0 transition-[left,opacity] duration-150 ease-out', ins ? 'opacity-100' : 'opacity-0')} style={{ left: ix.f * z }}>
+                    <span className="absolute inset-y-0 -left-[2px] w-1 rounded-full bg-ink shadow-[0_0_0_2px_rgba(10,10,10,0.9)]" />
+                    <span className="absolute top-0.5 ml-1.5 whitespace-nowrap rounded-[4px] bg-ink px-1 text-[10.5px] font-medium text-bg">Insert <span className="font-mono">{smpte(ix.f / fps, fps)}</span></span>
+                  </span>
+                )}
+              </span>
+            );
+          })()}
         </div>
       </div>
       <span className="sr-only" aria-live="polite">{drag?.kind === 'roll' && drag.moved ? `join moved ${drag.d} frames${drag.why ? `, ${drag.why}` : ''}` : isMove(drag) && drag.moved ? `${drag.kind} ${drag.d} frames` : drag && (drag.kind === 'fadeIn' || drag.kind === 'fadeOut') && drag.moved ? `${drag.kind === 'fadeIn' ? 'fade in' : 'fade out'} ${drag.f} frames` : ''}</span>

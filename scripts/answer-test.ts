@@ -121,6 +121,33 @@ async function main(): Promise<void> {
   check('answers.json holds the four answers', kept.sort().join() === 'music-r1,pickup-s3-go,title-card,word-r3', kept);
   console.log('answers.json:', await fs.readFile(path.join(process.env.HARNESS_DIR!, 'answers.json'), 'utf8'));
   await show('after the answers');
+
+  {
+    // a character made from one picture (cast/C03-boy/pick.png, no pick-face.png, no rounds) approved with the
+    // button in "Waiting for you" stays approved, by the harness's own record, after every re-read
+    console.log('\n--- a sheet approved with the button');
+    await fs.mkdir(path.join(dir, 'cast', 'C03-boy'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'cast', 'C03-boy', 'pick.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+    const { findFilm, invalidateRegistry } = await import('../src/server/films/registry');
+    const { buildFilmState } = await import('../src/server/films/state');
+    const { waitingKeys } = await import('../src/components/lib/derive');
+    const { sendChoices } = await import('../src/server/actions/answer');
+    const stateNow = async () => { invalidateRegistry(); return buildFilmState((await findFilm(FILM))!); };
+    const c03 = async () => (await stateNow()).characters.find((c) => c.id === 'C03');
+    const s0 = await stateNow();
+    const b0 = s0.characters.find((c) => c.id === 'C03');
+    check('C03 shape: the sheet read, not approved before', b0?.sheet?.path === 'cast/C03-boy/pick.png' && !b0.sheet.approved, b0?.sheet);
+    check('C03 shape: its sheet waits in "Waiting for you"', waitingKeys(s0 as never, []).includes('gate:pick:C03:sheet'), waitingKeys(s0 as never, []));
+    const r = await sendChoices({ answers: [], picks: [], approvals: [{ kind: 'sheet', id: 'C03', path: 'cast/C03-boy/pick.png' }] }, FILM);
+    const stored = JSON.parse(await fs.readFile(path.join(process.env.HARNESS_DIR!, 'answers.json'), 'utf8'))[FILM]?.['approve:sheet:C03'];
+    check('the button\'s yes is kept in answers.json with the file', stored?.option === 'cast/C03-boy/pick.png' && stored?.kind === 'yes', stored);
+    check('Alma is told the harness recorded it', /recorded this approval itself/.test(r.message), r.message);
+    check('nothing written in the film folder for it', !(await fs.readdir(path.join(dir, 'cast', 'C03-boy'))).some((f) => f !== 'pick.png'));
+    const s1 = await stateNow();
+    check('after the send: approved', !!s1.characters.find((c) => c.id === 'C03')?.sheet?.approved);
+    check('after the send: no longer waiting', !waitingKeys(s1 as never, []).includes('gate:pick:C03:sheet'), waitingKeys(s1 as never, []));
+    check('after a re-read: still approved', !!(await c03())?.sheet?.approved);
+  }
 }
 
 main().then(() => {
@@ -128,4 +155,8 @@ main().then(() => {
 }, (e: unknown) => {
   console.error(e instanceof Error ? e.message : String(e));
   process.exitCode = 1;
-}).finally(() => { if (own) rmSync(root, { recursive: true, force: true }); });
+}).finally(() => {
+  if (own) rmSync(root, { recursive: true, force: true });
+  // the film state's readers leave handles open (the sheet checks build it): end here, with the exit code set
+  process.exit();
+});

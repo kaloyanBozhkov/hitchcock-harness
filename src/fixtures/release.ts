@@ -3,8 +3,8 @@
 //   sample-release-closed  no final yet: three masters (v236 the newest, v234 dialogue only at −14 LUFS, v231 out of
 //                          date and without subtitles); the cut is v236
 //   sample-release-open    the release at the moment of board 15, every platform by hand: Reddit and YouTube posted
-//                          with links, TikTok and Instagram ready, X ready with a note from Alma, LinkedIn's text to
-//                          pick with the cost not confirmed. The final is the master of v236.
+//                          with links, TikTok and Instagram ready, X ready with a note from Alma, Threads' text to
+//                          pick with the cost not confirmed. The final is the master of v236. No LinkedIn.
 //   sample-release-kit     an older film with only social/kit.md: today's Release page, read-only
 //   sample-release-checked the moment of board 17 (stage 2): TikTok and Instagram both Ready and sharing three fields,
 //                          TikTok's first line and tags the user's own, its credit line edited since Alma read it,
@@ -12,14 +12,21 @@
 //   sample-release-shorts  the moment of board 18 (18:10): YouTube Shorts not out yet, its description using the days
 //                          it took, not confirmed; title, tags and three thumbnails
 //   sample-release-cover   one cover frame for all (18:52): YouTube Shorts, TikTok and Instagram Reels each
-//                          with the same three frames, "her face" picked on all three; X with a reply (ASKS 58),
+//                          with the same three frames, "her face" picked on all three; X with a reply,
 //                          posted by hand as a reply to the post
 //   sample-release-empty   a final named and no platforms yet: Alma has not written the texts
+//   sample-release-nofinal the texts drafted before any final: the cover sample's platforms and facts with no
+//                          final, nothing sent, nothing picked as a cover frame, the third frame in words only (no time)
+//   sample-release-takes   the texts from the first take: the board film's scenes and landed takes, no cut,
+//                          no master, no release file (start.ts textsCanStart)
+//   sample-release-takes-texts the same film once Alma has drafted: sample-release-nofinal's texts, still no cut
 // The clock: the pages take ?now=2026-11-14T18:52 outside production (src/components/release/clock.ts).
 import type { FilmRef, FilmState, PictureMade, RenderState, Timeline } from '@/server/types';
 import type { ReleaseFile, ReleaseFinal } from '@/components/release/file';
 import { COMPANION_LABEL, finalNames, masterRows, type CompanionStatus, type MasterOption } from '@/components/release/masters';
-import { parseKit, RELEASE_NOTE, type ReleaseInfo } from '@/server/films/read/release';
+import { postsOnNaming } from '@/components/release/outfile';
+import { parseKit, RELEASE_STAGE, type ReleaseInfo } from '@/server/films/read/release';
+import { FALLBACK_FLOW_VERSION, flowNoteOf } from '@/lib/flow-version';
 import boardFilm from './boards/the-lighthouse.json';
 import cutFilm from './boards/cut-the-lighthouse.json';
 
@@ -43,7 +50,14 @@ export const RELEASE_SAMPLES: Record<string, FilmRef> = {
   'sample-release-shorts': ref('sample-release-shorts', 'Sample · YouTube Shorts waiting for a fact', 12),
   'sample-release-empty': ref('sample-release-empty', 'Sample · a final and no texts yet', 12),
   'sample-release-cover': ref('sample-release-cover', 'Sample · one cover frame for all', 12),
+  'sample-release-nofinal': ref('sample-release-nofinal', 'Sample · texts before the final', 9),
+  'sample-release-takes': ref('sample-release-takes', 'Sample · takes and no cut yet', 9),
+  'sample-release-takes-texts': ref('sample-release-takes-texts', 'Sample · texts from the takes, no cut yet', 9),
+  // a 0:29 film whose master is 38 MB (a film's sizes): small enough to post as it is
+  'sample-release-short': ref('sample-release-short', 'Sample · a short final', 12),
 };
+/** The samples with no cut and no master on offer. */
+export const NO_CUT_SAMPLES = new Set(['sample-release-takes', 'sample-release-takes-texts']);
 export const releaseSampleFilms = (): FilmRef[] => Object.values(RELEASE_SAMPLES);
 
 const CUT_VERSION = 'v236';
@@ -53,6 +67,8 @@ const timeline = (version: string): Timeline => ({ ...(cutFilm.current as unknow
 export function releaseSampleState(slug: string): FilmState | undefined {
   const film = RELEASE_SAMPLES[slug];
   if (!film) return undefined;
+  // the first takes landed, no cut made of them yet
+  if (NO_CUT_SAMPLES.has(slug)) return { ...lighthouse, film, cut: undefined, post: { cuts: [], masters: [], captions: [] }, feed: undefined };
   const cur = timeline(CUT_VERSION);
   return {
     ...lighthouse, film,
@@ -81,6 +97,13 @@ export const SAMPLE_MASTERS: MasterOption[] = [
     rows: masterRows({ picture: picture(0, 0, 34), lines: 0, subtitlesLeft: false, sound, soundLeft: [], lufs: -14, seconds: 71, width: 1080, height: 1920, bytes: 99_000_000 }, cutNow) },
 ];
 
+/** The master of a short film: 0:29 and 38 MB, as a film's v16 master; its smaller file
+ *  would be 23 MB. Named, it goes out as it is. */
+export const SHORT_MASTERS: MasterOption[] = [
+  { path: 'cut/renders/v236-master.mp4', version: 'v236', title: 'Master of v236', at: at('16:40'), bytes: 38_030_448, seconds: 29, current: true, still: 'cut/renders/v236-master.mp4',
+    rows: masterRows({ picture: picture(8, 1), lines: 9, subtitlesLeft: false, sound, soundLeft: [], lufs: -14, seconds: 29, width: 1080, height: 1920, bytes: 38_030_448 }, { seconds: 29, lines: 9 }) },
+];
+
 /** The final as the server would build it for a sample master. */
 export function sampleFinal(title: string, m: MasterOption, now: Date): ReleaseFinal {
   // (a master made again, v1-master-2.mp4, has no tag: its number is not one, as render.ts names its companions)
@@ -92,9 +115,11 @@ export function sampleFinal(title: string, m: MasterOption, now: Date): ReleaseF
       clean: m.clean ? { path: m.clean } : { path: `cut/renders/${m.version}-master-${tag ? `${tag}-` : ''}without-c1.mp4`, options: { leaveOut: { tracks: ['C1'] } } },
       phone: m.clean && m.lufs !== undefined ? { path: `cut/renders/${m.version}-proxy-lufs${Math.abs(m.lufs)}-tp${Math.abs(m.truePeak ?? -1)}.mp4`, options: { loudness: { lufs: m.lufs, truePeak: m.truePeak ?? -1 } } } : { path: `cut/renders/${m.version}-proxy${tag ? `-${tag}` : ''}.mp4` },
       srt: { path: `cut/renders/${m.version}.srt` },
-      // the file that goes out (ASKS 56): the final's smaller file, or the final when it is one already
+      // the file that goes out: the final's smaller file, or the final when it is one already
       post: /-small\.mp4$/.test(m.path) ? { path: m.path } : { path: `cut/renders/${m.version}-master-${tag ? `${tag}-` : ''}small.mp4`, options: { small: true } },
     },
+    // a final small enough already goes out as it is, as buildFinal records it
+    ...(/-small\.mp4$/.test(m.path) ? {} : postsOnNaming(m.bytes)),
   };
 }
 
@@ -105,12 +130,18 @@ export function sampleFinal(title: string, m: MasterOption, now: Date): ReleaseF
 export function sampleCompanions(final: ReleaseFinal, now: Date, live?: (kind: 'proxy' | 'master', options?: Record<string, unknown>) => RenderState | undefined): CompanionStatus[] {
   const t = (now.getTime() - Date.parse(final.namedAt)) / 1000;
   const old = t > 3600 || t < -60;
-  const bytes = { clean: 98_000_000, phone: 14_000_000, srt: 3_100, post: 60_000_000 } as const;
+  const short = SHORT_MASTERS.some((m) => m.path === final.path) && final.version === SHORT_MASTERS[0].version;
+  const bytes = { clean: short ? 38_017_880 : 98_000_000, phone: short ? 3_600_000 : 14_000_000, srt: 3_100, post: short ? 23_477_824 : 60_000_000 } as const;
   return (['clean', 'phone', 'srt', 'post'] as const).filter((k) => final.companions[k]).map((key, i): CompanionStatus => {
     const label = COMPANION_LABEL[key];
     const c = final.companions[key]!;
     const path = c.path;
     if (key === 'post' && path === final.path) return { key, label, path, state: 'same', bytes: 60_000_000 };
+    // the final itself goes out: its smaller file is made only when asked for (the user's tap)
+    if (key === 'post' && final.posts === 'final') {
+      const st = live?.('master', c.options);
+      return !st || st.state === 'none' ? { key, label, path, state: 'none' } : st.state === 'done' ? { key, label, path, state: 'done', bytes: bytes.post } : { key, label, path, state: st.state, percent: st.percent, error: st.error };
+    }
     if (key === 'srt' || old) return { key, label, path, state: 'done', bytes: bytes[key] };
     // the sharing set's copy without subtitles: made with the master
     if (key === 'clean' && !c.options) return { key, label, path, state: 'done', bytes: bytes[key] };
@@ -205,7 +236,7 @@ export function boardRelease(): ReleaseFile {
         send: {},
       },
       {
-        id: 'instagram-reels', kind: 'instagram-reels', name: 'Instagram Reels', account: 'sample_studio', also: ['Facebook', 'Threads'], route: 'hand', wave: { day: 'today', about: '19:00' },
+        id: 'instagram-reels', kind: 'instagram-reels', name: 'Instagram Reels', account: 'sample_studio', also: ['Facebook'], route: 'hand', wave: { day: 'today', about: '19:00' },
         fields: [
           { id: 'first', label: 'First line', ...shared(['tiktok'], firstLine, 'a') },
           { id: 'credit', label: 'Credit line', ...shared(['tiktok'], credit, 'a') },
@@ -230,17 +261,19 @@ export function boardRelease(): ReleaseFile {
         send: {},
       },
       {
-        id: 'linkedin', kind: 'linkedin', name: 'LinkedIn', account: 'your account', route: 'hand', wave: { day: 'tomorrow', about: '9:00' },
+        // Threads on its own, where the sample's LinkedIn was (its place and wave kept, so the sample's other moments
+        // and their tests stay as they were)
+        id: 'threads', kind: 'threads', name: 'Threads', account: 'sample_studio', route: 'hand', wave: { day: 'tomorrow', about: '9:00' },
         fields: [
-          { id: 'text', label: 'Post', text: '', aim: { min: 400, max: 1200, words: 'aim 400 to 1,200' },
+          { id: 'text', label: 'Text', text: '', aim: { min: 150, max: 400, words: 'aim 150 to 400' },
             candidates: [
               { id: 'a', text: 'I made a one-minute film alone in {days} days for about {cost} Higgsfield credits. Here is what that took.', does: 'the making' },
               { id: 'b', text: 'A lighthouse keeper finds a letter asking her to flash the lamp twice. I made it into a short film.', does: 'the story' },
               { id: 'c', text: 'What one person can make now: a short film, {days} days, about {cost} credits.', does: 'the claim' },
             ] },
-          { id: 'comment', label: 'First comment', part: 'comment', text: 'The film is on YouTube too.', own: true, candidates: [] },
+          { id: 'reply', label: 'Reply', part: 'reply', text: 'The film is on YouTube too.', own: true, candidates: [] },
         ],
-        upload: { bufferSets: [], after: [], hand: [step('save', 'Save the video to this Mac'), step('open', 'Open LinkedIn and start a post with the video'), step('text', 'Copy the post'), step('link', 'Paste the post\'s link'), step('comment', 'Copy the first comment and post it under the post')] },
+        upload: { bufferSets: [], after: [], hand: [step('save', 'Save the video to this Mac'), step('open', 'Open Threads and start a post with the video'), step('text', 'Copy the post'), step('link', 'Paste the post\'s link'), step('comment', 'Copy the reply and post it under the post')] },
         send: {},
       },
     ],
@@ -317,7 +350,7 @@ export function coverRelease(): ReleaseFile {
   const yt = plat(f, 'youtube-shorts').thumbnail!;
   plat(f, 'tiktok').thumbnail = { where: 'the cover frame to pick in TikTok', pick: yt.pick, options: yt.options.map((o) => ({ ...o })) };
   plat(f, 'instagram-reels').thumbnail = { where: 'the cover to pick in Instagram', pick: yt.pick, options: yt.options.map((o) => ({ ...o })) };
-  // X with a reply (ASKS 58): posted by hand as a reply to the post
+  // X with a reply: posted by hand as a reply to the post
   plat(f, 'x').fields.push({ id: 'reply', label: 'Reply', part: 'reply', text: REPLY_TEXT, pick: 'a', aim: { max: 200, words: 'one line, who made it and with what' },
     candidates: [{ id: 'a', text: REPLY_TEXT, does: 'who made it' }, { id: 'b', text: 'Made alone, start to finish, in Hitchcock Harness.', does: 'shorter' }],
     readByAlma: { at: at('18:30'), text: REPLY_TEXT } });
@@ -333,6 +366,24 @@ export function emptyRelease(): ReleaseFile {
   return { v: 1, day: f.day, final: f.final, facts: [], platforms: [] };
 }
 
+/** The texts drafted before there is a final: the cover sample's platforms, texts, tags, facts and notes,
+ *  no final, every `send` empty, no step ticked; the cover frames offered and none picked, "the buyer laughing" in
+ *  words only (Alma gives it its time once there is a final). */
+export function noFinalRelease(): ReleaseFile {
+  const f = coverRelease();
+  delete f.final;
+  for (const p of f.platforms) {
+    p.send = {};
+    for (const s of [...p.upload.after, ...p.upload.hand]) delete s.done;
+    if (p.thumbnail) {
+      delete p.thumbnail.pick;
+      delete p.thumbnail.recheck;
+      p.thumbnail.options = p.thumbnail.options.map((o) => (o.id === 'buyer' ? { id: o.id, does: o.does } : o));
+    }
+  }
+  return f;
+}
+
 /** Each sample's release file as seeded (the route keeps changes in memory). */
 export const RELEASE_SEEDS: Record<string, () => ReleaseFile> = {
   'sample-release-open': boardRelease,
@@ -340,6 +391,9 @@ export const RELEASE_SEEDS: Record<string, () => ReleaseFile> = {
   'sample-release-shorts': shortsRelease,
   'sample-release-empty': emptyRelease,
   'sample-release-cover': coverRelease,
+  'sample-release-nofinal': noFinalRelease,
+  'sample-release-takes-texts': noFinalRelease,
+  'sample-release-short': noFinalRelease,
 };
 
 // ---- the older film with a kit (today's Release page, unchanged)
@@ -376,7 +430,7 @@ B. He counts the boats
 export function sampleKitRelease(slug: string): ReleaseInfo {
   return {
     film: slug, delivery: [], thumbs: { rounds: [], plain: [] }, kit: { path: 'social/kit.md', ...parseKit(KIT) },
-    checklist: { general: [], from: RELEASE_NOTE, available: false }, picks: [], warnings: [],
+    checklist: { general: [], from: flowNoteOf(FALLBACK_FLOW_VERSION, RELEASE_STAGE), available: false }, picks: [], warnings: [],
   };
 }
 
@@ -424,9 +478,11 @@ export const releaseSeed = (slug: string): ReleaseFile | undefined => RELEASE_SE
 //                         first description line (changed since Alma read it), YouTube with five fields and nine
 //                         frames for its thumbnail, Reddit by hand in six steps with comments of 600 to 700
 //                         characters, LinkedIn's of nearly 800, the days it took not confirmed and used in three.
-//                         The words are invented; the lengths, counts and states are a real release's.
+//                         The words are invented; the lengths, counts and states are a real release's. Its LinkedIn
+//                         has nothing sent, so the app leaves it out (file.ts leftOut): five platforms.
 //   sample-release-long   the same, stretched: a long caption picked, a long title, a long account name, a long link,
-//                         seven tags, six notes from Alma on one field
+//                         seven tags, six notes from Alma on one field, a long reason in Needs you (LinkedIn did not
+//                         go out: a LinkedIn that was sent stays shown)
 export const TODAY_NOW = '2026-11-14T16:33';
 /** Invented words of about `n` characters, cut at a word. */
 const words = (n: number, seed = 0): string => {
@@ -562,8 +618,10 @@ Object.assign(RELEASE_SEEDS, { 'sample-release-today': todayRelease, 'sample-rel
 //   sample-release-radios  the day's release as Alma writes it now: Reddit's title the user's own words with three
 //                          candidates, its first comment of about 450 characters to pick from three, and TikTok's
 //                          caption shared with Instagram; each field with the note that offered its candidates as two
-//                          buttons ("Use it", "Use this one instead"), which the options now replace.
+//                          buttons ("Use it", "Use this one instead"), which the options now replace. Threads on its
+//                          own after Instagram, with an optional reply; LinkedIn never sent, so left out.
 export const RADIO_COMMENT = 'Made with Hitchcock Harness, the app I use to make these films with one agent.\nThe story: a lighthouse keeper on a rock finds a letter in a bottle, and it is in his own handwriting.\nThe hardest part was the lamp room: Seedance kept lighting the lamp in the day, and the whole film waits for night.\nWhat would you have cut? I read every comment.';
+export const THREADS_REPLY = 'Made alone, start to finish, in Hitchcock Harness.';
 export function radiosRelease(): ReleaseFile {
   const f = todayRelease();
   const p = (id: string) => f.platforms.find((x) => x.id === id)!;
@@ -592,6 +650,18 @@ export function radiosRelease(): ReleaseFile {
       notes: [plainNote('n-comment', 'Your last film’s comment, with this film’s source and hardest part.', ['reddit'], 'comment', comment[0].text, comment[1].text)], readByAlma: { at: at('15:58'), text: '' } },
   ];
   f.facts[0] = { ...f.facts[0], value: '6', confirmedAt: at('16:00') };
+  // Threads on its own, right after Instagram, which no longer lists it in
+  // `also`; its LinkedIn, never sent, is left out by the app (file.ts leftOut)
+  p('instagram-reels').also = ['Facebook'];
+  f.platforms.splice(f.platforms.indexOf(p('instagram-reels')) + 1, 0, {
+    id: 'threads', kind: 'threads', name: 'Threads', account: 'sample_studio', route: 'hand', wave: { day: 'today', about: '19:00' },
+    fields: [
+      { id: 'text', label: 'Text', text: '', candidates: cands([240, 180], [30, 24], 77), aim: { max: 400, words: 'under 400, the whole post shows' }, readByAlma: { at: at('15:58'), text: '' } },
+      { id: 'reply', label: 'Reply', part: 'reply', text: THREADS_REPLY, pick: 'a', candidates: [{ id: 'a', text: THREADS_REPLY, does: 'who made it' }], readByAlma: { at: at('15:58'), text: THREADS_REPLY } },
+    ],
+    upload: { bufferSets: [], after: [], hand: [] },
+    send: {},
+  });
   const tt = p('tiktok').fields.find((x) => x.id === 'first')!;
   tt.notes = [plainNote('n-first', 'The premise in one line; the twist stays out.', ['tiktok', 'instagram-reels'], 'first', tt.candidates[0].text, tt.candidates[1].text)];
   return f;

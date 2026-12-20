@@ -4,7 +4,7 @@
 // Default films: the film repo's films.txt.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { Cost } from '../types';
+import { releaseFinished, type Cost } from '../types';
 import { harnessConfig } from '../config';
 import { buildRegistry } from './registry';
 import { buildFilmState } from './state';
@@ -27,7 +27,7 @@ async function main(): Promise<void> {
   for (const f of reg.films) {
     const where = f.repo ? path.relative(path.dirname(f.repo), f.folder) : f.folder;
     const cuts = f.more.deliveryFolders.map((d) => `${path.basename(d.folder)}${d.hasVideo ? '' : ' (no video yet)'}`).join('; ');
-    console.log(`  ${f.status === 'delivered' ? 'D' : '-'} ${f.slug.padEnd(42)} ${f.title}${f.workingTitle ? ` (wt ${f.workingTitle})` : ''} · ${f.flow} · stage ${f.stage ?? '?'} · ${where}${cuts ? ` · cuts: ${cuts}` : ''}${f.more.supersededBy ? ` · carried on by ${f.more.supersededBy}` : ''}`);
+    console.log(`  ${releaseFinished(f) ? 'D' : f.releasing ? 'R' : '-'} ${f.slug.padEnd(42)} ${f.title}${f.workingTitle ? ` (wt ${f.workingTitle})` : ''} · ${f.flow} · stage ${f.stage ?? '?'}${f.releasing ? ` (${f.releasing.posted} of ${f.releasing.platforms} posted)` : ''} · ${where}${cuts ? ` · cuts: ${cuts}` : ''}${f.more.supersededBy ? ` · carried on by ${f.more.supersededBy}` : ''}`);
   }
   for (const w of reg.warnings) console.log(`  ! ${w}`);
 

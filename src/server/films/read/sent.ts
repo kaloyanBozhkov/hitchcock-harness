@@ -5,6 +5,7 @@
 import type { SentRecord, SentRef } from '../../types';
 import { abs, asNumber, asRecord, asString, exists, readJson, type FilmCtx } from '../util';
 import { whatOf } from './prompts';
+import { readHolds } from '../../edit/takeHolds';
 
 /** A record's path, relative to the film folder: a "-sent.json" under generations/, blocks/ or elements/, nothing above. */
 export function sentPathOk(rel: string): boolean {
@@ -80,6 +81,8 @@ export function parseSent(raw: unknown, rel: string, mediaList?: unknown): SentR
     layout: lay ? { previzTake: asString(lay.previz_take), previzTakeNumber: asNumber(lay.previz_take_number), storyboard: asString(lay.storyboard), storyboardVersion: asString(lay.storyboard_version) } : undefined,
     spend: sp ? { row: sp.row === true, cost: asString(sp.cost) } : undefined,
     differences: (Array.isArray(j.differences) ? j.differences : []).filter((d): d is string => typeof d === 'string'),
+    // the take's packing list, passed on when it reads
+    ...(readHolds(j.holds) ? { holds: readHolds(j.holds) } : {}),
   };
 }
 

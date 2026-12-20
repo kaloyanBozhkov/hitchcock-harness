@@ -17,7 +17,11 @@ import { RENDERS_DIR, timelineLength, versionFile } from './timeline';
 
 /** The plain 480p files on disk, one per version that has one: counted on the Renders tab, never listed. */
 export interface ProxyFile { version: string; bytes: number }
-interface Kept { key: string; files: RenderFile[]; proxies: ProxyFile[] }
+/** `records`: the version files read for it, with their times then. A master's record is written into its version
+ *  file just after its files land in cut/renders/ (render.ts recordRender), which does not change the folder: a listing
+ *  made in between would keep the master without its record (its file's time, no picture) until the folder changed
+ *  again, so it is made again when one of those files has changed. */
+interface Kept { key: string; files: RenderFile[]; proxies: ProxyFile[]; records?: Map<string, number> }
 const kept = ((globalThis as unknown as { __cutRenderFiles?: Map<string, Kept> }).__cutRenderFiles ??= new Map());
 
 // a "More renders" tag starts with a word (render-options.ts optionsTag), never a number: v231-master-2.mp4 is a master
@@ -27,10 +31,11 @@ const MANIFEST = /^(v\d+)-(proxy|master)-([a-z].*)\.json$/;
  *  read once per version file change. */
 interface MasterFacts { at: string; seconds?: number; picture?: PictureMade; outputs?: RenderOutput[]; loudness?: RenderLoudness }
 const versions = ((globalThis as unknown as { __cutRenderVersions2?: Map<string, { mtime: number; seconds?: number; masters?: Record<string, MasterFacts> }> }).__cutRenderVersions2 ??= new Map());
-async function versionFacts(film: FilmTarget, v: string): Promise<{ seconds?: number; masters?: Record<string, MasterFacts> }> {
+async function versionFacts(film: FilmTarget, v: string, seen?: Map<string, number>): Promise<{ seconds?: number; masters?: Record<string, MasterFacts> }> {
   const file = versionFile(film, v);
   try {
     const mtime = (await fs.stat(file)).mtimeMs;
+    seen?.set(file, mtime);
     const hit = versions.get(file);
     if (hit && hit.mtime === mtime) return hit;
     const t = JSON.parse(await fs.readFile(file, 'utf8')) as Timeline;
@@ -53,6 +58,12 @@ export async function renderProxies(film: FilmTarget): Promise<ProxyFile[]> {
   return (await listing(film)).proxies;
 }
 
+/** The version files a listing read are as they were then (one stat each). */
+async function recordsSame(records: Map<string, number> | undefined): Promise<boolean> {
+  for (const [file, mtime] of records ?? []) if ((await fs.stat(file).then((st) => st.mtimeMs, () => -1)) !== mtime) return false;
+  return true;
+}
+
 const NOTHING: Kept = { key: '', files: [], proxies: [] };
 async function listing(film: FilmTarget): Promise<Kept> {
   const dir = path.join(film.dir, RENDERS_DIR);
@@ -67,7 +78,8 @@ async function listing(film: FilmTarget): Promise<Kept> {
   // the folder changes whenever a render lands; a version file changes when its master is recorded
   const key = `${mtime}:${names.length}`;
   const hit = kept.get(dir);
-  if (hit && hit.key === key) return hit;
+  if (hit && hit.key === key && (await recordsSame(hit.records))) return hit;
+  const records = new Map<string, number>();
   const have = new Set(names);
   const stat = async (rel: string) => { try { const s = await fs.stat(path.join(film.dir, rel)); return { bytes: s.size, at: s.mtime.toISOString() }; } catch { return undefined; } };
   const out: RenderFile[] = [];
@@ -87,7 +99,7 @@ async function listing(film: FilmTarget): Promise<Kept> {
       const rel = all.find((x) => x.n === mn.n)!.path;
       const s = await stat(rel);
       if (!s) continue;
-      const facts = await versionFacts(film, v);
+      const facts = await versionFacts(film, v, records);
       const rec = facts.masters?.[rel];
       // of the sharing set: what the record says it is (with subtitles or not, its loudness); one made before: as ever
       const own = rec?.outputs?.find((o) => o.path === rel);
@@ -106,7 +118,7 @@ async function listing(film: FilmTarget): Promise<Kept> {
       const rel = masterCleanRel(v, cn.n);
       const s = await stat(rel);
       if (!s) continue;
-      const facts = await versionFacts(film, v);
+      const facts = await versionFacts(film, v, records);
       const rec = facts.masters?.[main.path];
       const own = rec?.outputs?.find((o) => o.path === rel);
       out.push({ path: rel, version: v, kind: 'master', bytes: s.bytes, at: rec?.at ?? s.at, took: rec?.seconds, seconds: facts.seconds, index: 1, picture: rec?.picture,
@@ -123,7 +135,7 @@ async function listing(film: FilmTarget): Promise<Kept> {
       continue;
     }
     const base = variantBase(v, kind as RenderKind, tag);
-    const facts = await versionFacts(film, v);
+    const facts = await versionFacts(film, v, records);
     const outputs = st.outputs ?? (st.path ? [{ path: st.path, what: '' }] : []);
     for (const [i, o] of outputs.entries()) {
       if (!o.path.startsWith(base) || !have.has(path.basename(o.path))) continue;
@@ -134,7 +146,7 @@ async function listing(film: FilmTarget): Promise<Kept> {
         ...(i === 0 && st.small ? { small: st.small } : {}) });
     }
   }
-  const got = { key, files: out, proxies };
+  const got = { key, files: out, proxies, records };
   kept.set(dir, got);
   return got;
 }

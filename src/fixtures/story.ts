@@ -17,6 +17,7 @@ import { castSampleState } from './cast';
 import { SAMPLE_SCRIPT, SAMPLE_STORY } from './story-text';
 import { readScriptText } from '@/server/films/read/script';
 import { withSettled } from '@/lib/story-settled';
+import { lockAskOf } from '@/components/feed/askMedia';
 
 type Id = 'sample-story-new' | 'sample-story-draft' | 'sample-story-script' | 'sample-story-newer' | 'sample-story-locked' | 'sample-story-card' | 'sample-story-asks' | 'sample-story-waits';
 const cast = castSampleState('sample-cast')!;
@@ -73,7 +74,7 @@ const WAITS = SAMPLE_SCRIPT
   .replace(/^\*v1, draft\. 2026-11-16: /m, `*v2, draft. 2026-11-22: the user's edit on the Story page, word for word: S1 line 1 (TOBIAS): "${NEW_LINE}" (was "${OLD_LINE}"); re-timed. v1, draft. 2026-11-16: `)
   .replace(/^None yet\.$/m, `### v1 (2026-11-16, as sent)\n\n${V1_BODY}`);
 
-interface Memory { story: { version: string; text: string; by: 'you' | 'alma'; at: string }[]; settled?: string; script?: string }
+interface Memory { story: { version: string; text: string; by: 'you' | 'alma'; at: string }[]; settled?: string; script?: string; /** Alma's cards answered by "Lock vN" or "Settle" on the page: card key → when. */ answered?: Record<string, string> }
 const g = globalThis as unknown as { __hhStoryMock?: Partial<Record<Id, Memory>> };
 const mem = (g.__hhStoryMock ??= {});
 const v = (version: string, text: string, by: 'you' | 'alma', at: string) => ({ version, text, by, at });
@@ -120,7 +121,7 @@ export function storySampleState(slug: string): FilmState | undefined {
   const script = m.script ? readScriptText(m.script) : undefined;
   return {
     ...base,
-    ...(slug === 'sample-story-asks' ? { feed: { counts: { story: STORY_ASKS.length }, asks: STORY_ASKS } } : {}),
+    ...(slug === 'sample-story-asks' ? { feed: { counts: { story: STORY_ASKS.length }, asks: STORY_ASKS.filter((c) => !m.answered?.[c.key]) } } : {}),
     story: withSettled(storyInfo(m), script),
     script: script ? { versions: script.versions, current: script.current, lines: script.lines as ScriptLine[], markdown: script.markdown } : undefined,
   };
@@ -136,5 +137,23 @@ const STORY_ASKS: FeedCard[] = [
     text: ['You wrote Tobias\'s line in v2; v3 put it back in two sentences. Keep yours?'],
     ask: { kind: 'yes', options: [] } }),
 ];
-/** The asks sample's cards for the feed route. */
-export const storySampleFeed = (slug: string): FeedCard[] | undefined => (slug === 'sample-story-asks' ? STORY_ASKS : undefined);
+/** The asks sample's cards for the feed route; one the page's lock answered shows answered, as harness/answers.json
+ *  makes it on a real film. */
+export function storySampleFeed(slug: string): FeedCard[] | undefined {
+  if (slug !== 'sample-story-asks') return undefined;
+  const done = storyMemory(slug)?.answered ?? {};
+  return STORY_ASKS.map((c) => (done[c.key] && c.ask ? { ...c, ask: { ...c.ask, answer: { at: done[c.key], by: 'harness' as const } } } : c));
+}
+
+/** "Lock vN" or "Settle" on a sample's Story page: Alma's open cards that ask for that lock or settle (askMedia.ts
+ *  lockAskOf) are noted answered in memory, as answerLockCards notes them in harness/answers.json on a real film. */
+export function sampleLockCards(slug: string, what: 'script' | 'story', dryRun: boolean): FeedCard[] {
+  const m = storyMemory(slug);
+  if (!m || slug !== 'sample-story-asks') return [];
+  const cards = STORY_ASKS.filter((c) => !m.answered?.[c.key] && lockAskOf(c) === what);
+  if (!dryRun && cards.length) {
+    const at = new Date().toISOString();
+    m.answered = { ...m.answered, ...Object.fromEntries(cards.map((c) => [c.key, at])) };
+  }
+  return cards;
+}

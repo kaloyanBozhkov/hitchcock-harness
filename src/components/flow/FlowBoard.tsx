@@ -21,6 +21,7 @@ import { IconCheck, IconChevronRight } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
 import { refData } from '@/components/lib/refPick';
 import { stageRefOf } from '@/components/shell/refItems';
+import { useSceneNames } from '@/components/data/sceneNames';
 
 /** The four marks of the drawn key: done, yours to look at, being made, not yet. */
 export type Glyph = 'done' | 'now' | 'run' | 'todo';
@@ -68,8 +69,10 @@ export interface BoardLines {
 /** `page`: the step opens a page of its own (a chevron, as the Shots box is drawn); its line may then take two lines. */
 interface BoxProps { n: FlowNode; on: boolean; tick: number; onOpen: (k: FlowKey) => void; name?: string; short?: string; g?: Glyph; gate?: boolean; second?: string; secondG?: Glyph; className?: string; page?: boolean }
 
-function Box({ n, on, tick, onOpen, name = n.name, short = n.short, g = glyphOf(n.state), gate, second, secondG = 'now', className, page }: BoxProps) {
-  const line = lineOf(n, short, tick);
+function Box({ n, on, tick, onOpen, name = n.name, short = n.short, g = glyphOf(n.state), gate, second: secondRaw, secondG = 'now', className, page }: BoxProps) {
+  const sn = useSceneNames();
+  const line = sn.text(lineOf(n, short, tick));
+  const second = sn.text(secondRaw);
   const todo = g === 'todo';
   const liveNow = n.aims.some((a) => a.task.state === 'running');
   return (

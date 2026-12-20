@@ -9,8 +9,8 @@
 // harness/takes-decided.json (GET/POST …/decided), the same on every device. Played here, a take is looked at
 // (seenTakes.ts): its "new" tag clears everywhere. "Use in the film" is the Takes view's: every shot of the take at its
 // place, one step of the cut, one Undo; Alma is told by a chip in her box ("Used FIX-tide-S1 take 2 in the film"), as
-// is a reject; keeping it for later tells her nothing. On the phone (the Edit page is view-only on touch) the Use is
-// asked of Alma instead: the box opens with it, the user sends.
+// is a reject; keeping it for later tells her nothing. On a touch screen (the Edit page is view-only on touch) the Use
+// is asked of Alma instead: "Ask Alma to use it" sends her the ask at the tap, nothing to type or confirm.
 import { StepIntro } from '@/components/intro/StepIntro';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
@@ -28,18 +28,28 @@ import { useShots } from '@/components/edit/ShotViews';
 import { otherKey, pickupView } from '@/components/edit/pickupRows';
 import { shotsOf, shotTimeline, takeNames, type TakeShots } from '@/components/edit/shots';
 import { countTitle, countWords } from '@/components/edit/shotCount';
+import { takeRefusal } from '@/components/edit/model';
 import { useBeginSeen, useSeenTakes } from '@/components/edit/seenTakes';
 import { useFilmCut } from '@/components/shots/useShotPlaces';
 import { takeFolder } from '@/components/shots/places';
 import { shotDetailsHref } from '@/components/lib/shotHref';
 import { cssAspect, isWide } from '@/lib/frame';
 import { cn } from '@/lib/utils';
-import { cutSrcs, deltaWords, inboxRows, inFilmOf, landedWords, placesLine, replaceOf, takeTitle, type InboxRow, type ShotStand, type UseReading } from './inbox';
+import { cutSrcs, deltaWords, inboxRows, inFilmOf, landedWords, placesLine, replaceOf, takeTitle, askUseText, type InboxRow, type ShotStand, type UseReading } from './inbox';
 import { modelChip, verdictOf, VERDICT_WORDS, type LandedMap, type LandedTake, type Verdict } from './landed';
 import type { Decision } from './decisions';
 import { useDecided } from './useDecided';
 import { InCutPlayer, type PlayHandle } from './InCutPlayer';
 import { aloneTimeline, inCutPlan } from './incut';
+import { use480 } from './use480';
+import { Render480 } from '@/components/edit/Render480';
+import { repoPath } from '@/components/lib/format';
+import { useSendAsUser } from '@/components/release/AskAlma';
+import { usePendingSends } from '@/components/data/thread';
+import type { PendingSend } from '@/components/data/pendingSends';
+import { useSceneNames } from '@/components/data/sceneNames';
+
+type AskState = 'sending' | 'sent' | 'failed';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** A frame taller than wide ("9 / 16"): its thumbnail narrower, so a row stays short. */
@@ -244,6 +254,8 @@ function Replace({ r, fps, film, stands }: { r?: UseReading; fps: number; film?:
 // ---------------------------------------------------------------------------------------------------- the page
 
 export function TakesInboxPage() {
+  // the scenes' shown names in what this page prints
+  const sn = useSceneNames();
   const { film } = useParams<{ film: string }>();
   const { state, error } = useFilm();
   const ui = useUIActions();
@@ -318,7 +330,21 @@ export function TakesInboxPage() {
   const reading = useMemo(() => (take && tl && inFilm !== 'in' ? replaceOf(tl, take, pv.by, names, order, otherOf(take)) : undefined), [take, tl, inFilm, pv.by, names, order, otherOf]);
   // how it plays: in the cut as "Use in the film" would leave it (incut.ts); with no place there, alone
   const plan = useMemo(() => (take ? inCutPlan(tl, take, reading, inFilm, pv.by) : undefined), [take, tl, reading, inFilm, pv.by]);
-  const alone = useMemo(() => (take && tl && !plan ? aloneTimeline(take, tl.fps, tl.width, tl.height) : undefined), [take, tl, plan]);
+  // the phone: the cut is never played live from its clips there, only from its one 480p file. A take in the
+  // cut as it is (a saved version) plays in the cut from that version's 480p, asked for on a press; a take not in the cut
+  // yet (or a cut with edits since its version) has no saved cut with it to render: it plays by itself, and says so
+  const cutAsIs = !!plan && plan.tl === tl;
+  const v480 = phone && cutAsIs ? fc.version : undefined;
+  const p480 = use480(film, v480);
+  const playPlan = phone && !v480 ? undefined : plan;
+  const alone = useMemo(() => (take && tl && !playPlan ? aloneTimeline(take, tl.fps, tl.width, tl.height) : undefined), [take, tl, playPlan]);
+  const aloneWhy = phone && plan && !playPlan
+    ? cutAsIs ? 'In the cut, it plays on the desktop, or here once the cut\'s 480p is rendered on the Edit page.' : 'In the cut, it plays on the desktop, or here after it is put in the film.'
+    : undefined;
+  // a take playing alone on the phone: its
+  // own file, played whole by one <video> (the Viewer's file player, as the cut's 480p is), never the live clip player
+  // with its two elements and the clock that waits for them, which plays badly on a phone. The desktop keeps the live one.
+  const aloneFile = phone && alone && take ? take.src : undefined;
 
   const title = take ? takeTitle(take) : '';
   const line = take ? placesLine(take.scene, stands) : '';
@@ -375,7 +401,7 @@ export function TakesInboxPage() {
       for (let tries = 0; w && tries < 2; tries++) {
         const cur = shotTimeline(tlOfWorking(w), pv.by);
         const r = replaceOf(cur, take, pv.by, names, order, otherOf(take));
-        if (!r.after) { say(`${name} was not put in the film: nothing it stands for could be found in the cut, or a locked track refused it.`); return; }
+        if (!r.after) { const why = takeRefusal(); say(why ? `${name} was not put in the film: ${why}` : `${name} was not put in the film: nothing it stands for could be found in the cut, or a locked track refused it.`); return; }
         const res = await fetch(`/api/films/${encodeURIComponent(film)}/cut/working`, { method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ rev: w.rev, words: r.note ?? `${name} put in the film`, by: 'user', tracks: r.after.tracks, markers: r.after.markers }) });
         const j = await res.json().catch(() => ({})) as { working?: { rev: number }; error?: string; code?: string };
@@ -401,14 +427,43 @@ export function TakesInboxPage() {
     }
   }, [take, busy, title, addSeen, decide, onward, say, go, ui, inFilm, film, pv.by, names, order, otherOf]);
 
-  /** On the phone: the Use is asked of Alma (the Edit page is view-only on touch). */
-  const askAlma = useCallback(() => {
-    if (!take) return;
-    addSeen([take.src]);
-    const where = reading?.out.length ? ` in place of ${reading.out.map((p) => p.label).join(' and ')}` : '';
-    ui.command({ id: `use-take:${take.src}`, label: `Use ${title} in the film` },
-      `Put ${title} (${take.src}) in the film${where}, as one step of the cut (${line}).`);
-  }, [take, addSeen, reading, ui, title, line]);
+  /** On a touch screen: the Use is asked of Alma (the Edit page is view-only on touch), sent at the tap as the user's
+   *  own message, nothing to type or confirm. Once per take: a second tap while it goes, or after, sends
+   *  nothing; a send that failed says so and the button sends that same message again (the thread's "Not sent · tap to
+   *  retry" bubble, so one ask never goes twice). Queued behind her turn like any message. */
+  const sendAs = useSendAsUser(film);
+  const { pending, retry } = usePendingSends();
+  const askId = (src: string) => `use-take:${src}`;
+  // what the button shows once the thread holds no copy of the ask on its way: set by the send's answer
+  const [asks, setAsks] = useState<Record<string, AskState>>({});
+  // the ask on its way or not sent, as the thread holds it, by take: it decides while it is there
+  const held = useMemo(() => {
+    const m = new Map<string, PendingSend>();
+    for (const p of pending) for (const c of p.context.selected) if (c.id.startsWith('use-take:')) m.set(c.id.slice('use-take:'.length), p);
+    return m;
+  }, [pending]);
+  // a copy going again (a retry here or in the thread) went once it leaves the thread's hold; failed again, it is held as failed
+  useEffect(() => {
+    const going = [...held].filter(([src, p]) => p.state !== 'failed' && asks[src] !== 'sent').map(([src]) => src);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- follows the thread's own copy of the ask
+    if (going.length) setAsks((a) => ({ ...a, ...Object.fromEntries(going.map((s) => [s, 'sent' as const])) }));
+  }, [held, asks]);
+  // two taps in one frame: the second finds the first's mark (cleared once the page has drawn the first)
+  const asking = useRef(new Set<string>());
+  useEffect(() => { asking.current.clear(); });
+  const askOf = (src: string): AskState | undefined => { const p = held.get(src); return p ? (p.state === 'failed' ? 'failed' : p.state === 'sent' ? 'sent' : 'sending') : asks[src]; };
+  const ask = take ? askOf(take.src) : undefined;
+  const askAlma = useCallback(async () => {
+    if (!take || asking.current.has(take.src) || ask === 'sending' || ask === 'sent') return;
+    const src = take.src;
+    asking.current.add(src);
+    addSeen([src]);
+    const failed = held.get(src);
+    if (failed?.state === 'failed') { retry(failed.key); return; }
+    setAsks((a) => ({ ...a, [src]: 'sending' }));
+    const ok = await sendAs('', [{ id: askId(src), label: `Use ${title} in the film`, command: askUseText(title, src, line, reading?.out) }]).catch(() => false);
+    setAsks((a) => ({ ...a, [src]: ok ? 'sent' : 'failed' }));
+  }, [take, ask, held, retry, addSeen, sendAs, reading, title, line]);
 
   // ---- the keys: ← → or J K step, Enter plays it in the cut, U uses, L keeps for later, X rejects
   useEffect(() => {
@@ -445,7 +500,7 @@ export function TakesInboxPage() {
   const list = (
     <div data-inbox-list className="flex flex-col gap-1">
       {rows.map((r) => (
-        <Row key={r.take.src} row={r} on={r.take.src === sel} title={takeTitle(r.take)} line={placesLine(r.take.scene, standsOf(r.take))} landed={landed?.[takeFolder(r.take.src)]}
+        <Row key={r.take.src} row={r} on={r.take.src === sel} title={sn.text(takeTitle(r.take))} line={sn.text(placesLine(r.take.scene, standsOf(r.take)))} landed={landed?.[takeFolder(r.take.src)]}
           film={inFilmOf(tl, r.take)} ratio={ratio} onPick={() => { go(r.take.src, phone); }} />
       ))}
     </div>
@@ -462,9 +517,9 @@ export function TakesInboxPage() {
     <div key={take.src} data-focus={take.src} className="@container/focus flex min-w-0 flex-col gap-4 duration-200 ease-out animate-in fade-in-0 slide-in-from-right-2 motion-reduce:animate-none">
       <div className="flex items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 data-focus-line className="m-0 text-[19px] font-semibold tracking-[-0.01em] max-[760px]:sr-only">{line}</h2>
+          <h2 data-focus-line className="m-0 text-[19px] font-semibold tracking-[-0.01em] max-[760px]:sr-only">{sn.text(line)}</h2>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-sub">
-            <span data-focus-title className="font-mono text-[11.5px] text-ink-3">{title}</span>
+            <span data-focus-title className="font-mono text-[11.5px] text-ink-3">{sn.text(title)}</span>
             <span aria-hidden="true">·</span><span>landed {landedWords(take.made)}</span>
             {take.seconds !== undefined && <><span aria-hidden="true">·</span><span>{secs(take.seconds)}</span></>}
             {modelChip(l?.spend) && <Chip>{modelChip(l?.spend)}</Chip>}
@@ -481,12 +536,16 @@ export function TakesInboxPage() {
           </div>
         )}
       </div>
-      {plan || alone ? (
-        <InCutPlayer key={plan ? `cut:${plan.tl.version}:${plan.take.from}` : 'alone'} ref={pair} plan={plan} alone={plan ? undefined : alone} ratio={ratio} tall={!wide} phone={phone} onPlayed={() => addSeen([take.src])} />
+      {playPlan || alone ? (
+        <InCutPlayer key={playPlan ? `cut:${playPlan.tl.version}:${playPlan.take.from}` : 'alone'} ref={pair} plan={playPlan} alone={playPlan ? undefined : alone} ratio={ratio} tall={!wide} phone={phone} onPlayed={() => addSeen([take.src])}
+          file={v480 && p480.path ? repoPath(state.film.folder, state.film.repo, p480.path) : aloneFile} playCtl={v480 && !p480.path ? (p480.read ? <Render480 r={p480.r} onAsk={p480.ask} big /> : <span aria-hidden="true" className="h-11" />) : undefined} aloneWhy={aloneWhy} />
       ) : <Quiet>Reading the cut…</Quiet>}
       <div data-actions className="flex flex-wrap items-center gap-2">
         {touch ? (
-          <button type="button" onClick={askAlma} data-act="ask" className="inline-flex h-11 cursor-pointer items-center rounded-lg bg-ink px-4 text-[13.5px] font-medium text-bg transition-opacity duration-200 hover:opacity-90">Ask Alma to use it</button>
+          <button type="button" onClick={() => void askAlma()} disabled={ask === 'sending' || ask === 'sent'} data-act="ask" data-ask={ask ?? 'open'}
+            className="inline-flex h-11 cursor-pointer items-center rounded-lg bg-ink px-4 text-[13.5px] font-medium text-bg transition-opacity duration-200 hover:opacity-90 disabled:cursor-default disabled:opacity-40">
+            <span key={ask === 'sent' ? 'sent' : 'ask'} className="duration-200 animate-in fade-in-0 motion-reduce:animate-none">{ask === 'sent' ? 'Asked Alma to use it' : ask === 'sending' ? 'Asking Alma…' : 'Ask Alma to use it'}</span>
+          </button>
         ) : (
           <button type="button" onClick={() => void decideOn('used')} disabled={busy || row?.decided?.d === 'used'} data-act="use" title={inFilm === 'in' ? 'It is in the film already: marks it used' : 'Puts it in the film as one step of the cut; Undo takes it back'}
             className="inline-flex h-9 cursor-pointer items-center rounded-lg bg-ink px-3.5 text-[13px] font-medium text-bg transition-opacity duration-200 hover:opacity-90 disabled:cursor-default disabled:opacity-40">{busy ? 'Putting it in…' : inFilm === 'in' ? 'Mark it used' : 'Use in the film'}<Kbd>U</Kbd></button>
@@ -495,6 +554,7 @@ export function TakesInboxPage() {
           className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-edge px-3.5 text-[13px] text-ink transition-colors duration-200 hover:bg-raised disabled:cursor-default disabled:opacity-40 max-[760px]:h-11">Keep for later<Kbd>L</Kbd></button>
         <button type="button" onClick={() => void decideOn('rejected')} disabled={busy || row?.decided?.d === 'rejected'} data-act="reject"
           className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-edge px-3.5 text-[13px] text-ink transition-colors duration-200 hover:border-[#7f1d1d] hover:text-bad disabled:cursor-default disabled:opacity-40 max-[760px]:h-11">Reject<Kbd>X</Kbd></button>
+        {touch && ask === 'failed' && <span role="alert" data-ask-failed className="basis-full text-[12px] text-warn duration-200 animate-in fade-in-0 motion-reduce:animate-none">The message did not go to Alma. Tap Ask Alma to use it to send it again.</span>}
         {!touch && <Link href={shotDetailsHref(film, take.src)} className="ml-auto text-[12.5px] text-sub no-underline transition-colors duration-200 hover:text-ink">Shot details ›</Link>}
       </div>
       <div className="grid grid-cols-2 gap-3 @max-[620px]/focus:grid-cols-1">

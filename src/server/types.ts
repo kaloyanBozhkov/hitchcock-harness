@@ -1,5 +1,6 @@
 // Hitchcock Harness · shared types between the server (files, claude -p) and the UI.
 // This file is the contract of build step 1. Change it only by agreement (note the change in ARCHITECTURE.md).
+import type { Hold } from './edit/takeHolds';
 
 import type { Aspect } from '@/lib/frame';
 export type { Aspect } from '@/lib/frame';
@@ -24,8 +25,14 @@ export interface FilmRef {
   flow: Flow;
   started?: string;             // ISO date
   delivered?: { date: string; folder: string }[];  // the "final cuts" folders of a film that went out (see `released`)
-  /** "delivered" only when the record shows the film went out (`released`); a copy in final cuts alone is not that (ASKS 37). */
+  /** "delivered" only when the record shows the film went out (`released`); a copy in final cuts alone is not that.
+   *  It says the film has a delivered final; whether the release is finished is `releaseFinished` (below), which alone
+   *  decides the sidebar's group. */
   status: 'in-progress' | 'delivered';
+  /** A film with a delivered final whose release is still under way: its release file (social/release.json) has
+   *  platforms, not every one is posted, and publishing is not ticked done in What's next. Listed under In progress, at
+   *  Release, with how many are posted, until the release is done. Absent on every other film. */
+  releasing?: { platforms: number; posted: number };
   /** What shows the film went out: its row in the published-links note ("posted"), or the release stage's FINAL
    *  files in its final-cuts folder ("final files": a Social kit folder with a video, or a video named FINAL or "as posted"). */
   released?: { date: string; by: 'posted' | 'final files' };
@@ -36,6 +43,11 @@ export interface FilmRef {
   aspect?: Aspect;              // the brief's aspect ratio (src/lib/frame.ts: the cut's frame follows it)
   supersededBy?: string;        // slug of the film that carried this draft folder on; the sidebar hides it (integration, 8 Nov)
 }
+
+/** The release is finished: a delivered final and no release still under way (`releasing`). The sidebar lists the film
+ *  under Delivered only then, and the board's Release step is done only then. A film delivered before the Release pages
+ *  (no release file, or one with no platforms) has no `releasing`, so it stays delivered as before. */
+export const releaseFinished = (f: { status: FilmRef['status']; releasing?: FilmRef['releasing'] }): boolean => f.status === 'delivered' && !f.releasing;
 
 export interface Cost { credits?: number; usd?: { amount: number; service: string }[] }
 
@@ -141,6 +153,13 @@ export interface TakeRef {
   /** The record of what was sent to the model for this take, relative to the film folder
    *  (generations/<G>/takes/take<N>/<G>-take<N>-sent.json, written at submission). */
   sent?: string;
+  /** Sent and not back yet: a job id with no video beside it, no blocked.txt or failed.txt and no refund row.
+   *  `at`: when it went out (the sent record's `submitted`, else the job id file's time); `model`: "MAGI-2",
+   *  "Seedance draft", from its spend row or sent record; `on`: the service ("Higgsfield", "fal"), when either names it. */
+  flight?: { at: string; model?: string; on?: string };
+  /** The take's full-size jobs still being made: a `<G>-take<N>-1080p.jobid` (or `…-1080p-up.jobid`) beside
+   *  it with no complete `…-1080p.mp4` (`…-1080p-up.mp4`) yet, no refund or failed row. Absent once the file landed. */
+  fullFlights?: { at: string; pass: 'seedance' | 'upscale' }[];
 }
 
 /** How the current cut was read: the cut's name, the files it came from, the date, and a one-line label
@@ -228,6 +247,12 @@ export interface FilmState {
    *  previz/, with how far its files go. The board's Edit step reads them (lib/editWork.ts) to say what is being made
    *  while a pick-up has not landed. Read by src/server/films/read/pickups.ts. */
   pickups?: PickupWork[];
+  /** The scenes' shown names, folder id → name, from `<film>/harness/scene-names.json` (read/sceneNames.ts):
+   *  { "S7": "S2.1" }. Only scenes whose name differs; every display point shows them through lib/scene-id.ts. */
+  sceneNames?: Record<string, string>;
+  /** The live Film Flow's version (src/server/flow.ts liveFlow), for what the pages say and wait for that differs by
+   *  version (lib/flow-version.ts oneApproval). Absent: the app as it was before v3.5. */
+  flow?: { version: string };
   warnings?: string[];          // what the readers could not parse ("spend.md: 7 rows name no amount")
   updatedAt: string;            // ISO
   /** In the browser only, never from the server: the gate picks "Done picking" sent that the state does not show
@@ -398,6 +423,9 @@ export interface FeedCard {
   fileLine?: { name: string; sub?: string; path?: string };
   /** A short note of Alma's, set apart under the words. */
   note?: string;
+  /** The user's own edit since the card was asked probably settled it: the card
+   *  still asks and keeps its buttons, is listed after what truly waits and is not counted. Set by the state reader. */
+  settledBy?: { take: string; label: string; at: string; how: 'in' | 'out' };
   /** The sound designer's pick card: each sound of the scene with its place on the cut and its tries. */
   sounds?: FeedSound[];
   /** The debrief card: how many questions, how many answered or skipped. */
@@ -409,6 +437,11 @@ export interface FeedCard {
    *  option's placement there. Read from the card's "places", its "lay" file, else the film's audio/sfx/lay*.json;
    *  for a card of sound picks ("sfx"), from each sound's place in the plan. Absent when nothing places them. */
   hear?: FeedHear;
+  /** The experiment the card is about (its `"experiment"`, an experiment's folder name): the card also
+   *  shows at the top of that experiment's page, and its files are that experiment's (`assets/experiments/<id>/…`). */
+  experiment?: string;
+  /** With `experiment`: the key of the way it is about (`"way": "b"`). */
+  way?: string;
 }
 
 /** A sound option's placement at one moment of the film: its file, where it starts on the cut (`at`, seconds),
@@ -456,6 +489,10 @@ export interface FeedSummary {
   /** The user's yeses: cards that ask for a yes, answered with anything but a no or "replaced by …", in brief (the go
    *  for the first takes reads the yes on the boards and on each prop from them). */
   approvals?: FeedApproval[];
+  /** Cards the user answered whose answer the files do not show yet, in brief (their options' ids and files only): each
+   *  stands for the app's own entry of the same question so it does not pop up meanwhile (derive.ts
+   *  answeredStanding). */
+  answered?: FeedCard[];
 }
 export interface FeedApproval { key: string; id?: string; place: FeedPlace; ids: string[]; title: string; at?: string }
 
@@ -514,6 +551,8 @@ export interface HarnessContext {
   pinned: string;               // the pinned chip's text, e.g. "Maren · stage 3 · 4 of 4 voices picked"
   selected: Chip[];             // removable chips
   playhead?: string;            // SMPTE, when on a page with a player
+  /** The film's shown scene names (FilmState.sceneNames): Alma is told each as "S2.1 (folder S7)". */
+  sceneNames?: Record<string, string>;
 }
 /** `text` is the newest version's. `by`: who wrote a version, the user on the Story page or Alma. `settled`: the version the
  *  user said the script is to be written from; `via` how that is known: story/settled.json (the page's button), the locked
@@ -572,11 +611,20 @@ export interface TimelineClip {
   id: string;
   src?: string;                 // path relative to the film repo (assets/films/<film>/…), video or audio or an SRT for captions; absent on a subtitle line (text)
   text?: string;                // a subtitle line on a captions track (14 Nov): one or two lines, "\n" between them; such a clip has no src. On a planned clip (`plan`): the line's words, the shot's description
+  /** A subtitle line's words as spoken: each word as drawn (with its punctuation) and the second,
+   *  from the line's start, it appears at; in order, inside the line, the words of `text` in order. Drawn word by word
+   *  only on a track with `reveal: "words"` (components/edit/wordSubs.ts); the line stays one line to edit. */
+  words?: LineWord[];
   in: number;                   // source in-point, seconds
   out: number;                  // source out-point, seconds
   at: number;                   // position on the timeline, seconds
   label?: string;               // "S3 · lamp take 2 · shot 4"
   takeRef?: { scene: string; take: string };
+  /** A picture (or sound) played from a processed copy of a take (cropped, a colour pass: a new file made beside it on
+   *  the same clock, recipes/edit.md "What the timeline cannot say"): the take's own file, "assets/films/<film>/…". The
+   *  page then knows the clip as that take's shots, by this file: its shot number, its take in the Takes view, a swap or
+   *  a put-back in its place (components/edit/shots.ts withMadeFrom, takeFile;). The render reads only `src`. */
+  madeFrom?: string;
   gain?: number;                // dB, audio clips and the audio of video clips; default 0
   fadeIn?: number; fadeOut?: number;   // seconds
   /** Sound clips: the level a fade in starts from and a fade out ends at, dB on the scale of `gain`
@@ -591,6 +639,11 @@ export interface TimelineClip {
   unlinked?: boolean;           // a picture clip or its sound, set free of the other (13 Nov): an edit on one no longer touches the other
   link?: string;                // a picture clip and its sound kept together on any tracks: the same id on exactly the two; a move, trim, split, delete or speed change of one does the other too. Without it the V1/A1 pair is found by place. `unlinked` still sets the two free
   flip?: 'h';                   // picture clips: mirrored left to right (the render's hflip), wherever the clip is used
+  /** The edits of the takes that played this place before (a trim is never lost by trying another take): when another take's shot takes a clip's place,
+   *  the old clips as the user had cut them (trims, speed, pieces, mirror) and their sound (track, offset, fades, level)
+   *  are kept here, on a picture clip of the new take; putting that take back there brings them back
+   *  (components/edit/editMemory.ts). Set by the page and the take tool; never rendered. Newest first. */
+  was?: KeptEdit[];
   dissolve?: number;            // seconds of dissolve (picture) or cross-fade (sound) with the clip that ends where this one starts on its track, centred on the join
   gainPoints?: { t: number; db: number }[];   // sound: level changes inside the clip, t in seconds of the source file (the clock of in and out), dB added to gain, linear in dB between points, flat before the first and after the last
   // ---- the timeline from day one (15 Nov 2026, ASKS 47; ARCHITECTURE.md "The timeline from day one"). A planned clip is
@@ -616,6 +669,18 @@ export interface TimelineClip {
 }
 export interface BoardPanel { k: number; of: number; n: number; s: number }
 export type PlanKind = 'line' | 'shot' | 'board';
+/** One remembered edit of a place (TimelineClip.was): the clips of one take as they played there, each `rel` frames
+ *  from the place's start (a sound that led its picture is negative). `src` the take's file; `cuts` and `seconds` the
+ *  take as it was read then, so a take whose file or shots changed since is laid whole instead. `whole`: the scene's
+ *  whole take, every clip of the scene. */
+export interface KeptEdit {
+  id: string; src: string; scene: string; take: string;
+  seconds?: number; cuts?: number[];
+  frames: number;
+  pics: { rel: number; clip: TimelineClip }[];
+  sounds: { rel: number; track: string; trackName?: string; clip: TimelineClip }[];
+  whole?: boolean;
+}
 export interface TimelineTrack {
   id: string;                   // "V1", "A1", "A2", "C1"
   kind: TrackKind;
@@ -626,9 +691,26 @@ export interface TimelineTrack {
    *  track; each of its clips lies exactly over a clip of it (same place, same length), the one there muted while the
    *  cleaned one plays. A move, trim, split, ripple or delete of the shot does the same to the cleaned clip. */
   cleanedFrom?: string;
+  /** A captions track: "line" (the default) draws each line whole; "words" draws a line that
+   *  carries its words' times word by word as spoken, each word in its final place (components/edit/wordSubs.ts). */
+  reveal?: CaptionReveal;
+  /** A captions track: true fades each line in (word by word, each word as it comes) over a
+   *  few frames; absent or false, lines appear hard. Never a fade out: a line is gone at its last frame. */
+  fade?: boolean;
   clips: TimelineClip[];
 }
-export interface TimelineMarker { at: number; text: string; by?: 'user' | 'alma' }
+/** How a captions track draws its lines: whole, or word by word as spoken. Room is left for "words-highlight". */
+export type CaptionReveal = 'line' | 'words';
+/** One word of a subtitle line: as drawn, and the second from the line's start it appears at. */
+export interface LineWord { t: number; text: string }
+export interface TimelineMarker {
+  at: number; text: string; by?: 'user' | 'alma';
+  /** A note the user left for Alma on the phone while watching (notesForAlma.ts): it waits on the cut as this
+   *  marker and goes to her with the others of the pass, in one message, with "Send notes to Alma". */
+  forAlma?: true;
+  /** When that note went to Alma (ISO time): it is shown as sent and never sent again. */
+  sent?: string;
+}
 /** What a master's picture was made from (14 Nov): per source, the shots (picture clips, split at their takes' shot
  *  cuts as the Edit page shows them) and frames. A shot counts as "small" when any of its frames is scaled up from
  *  480p, else under the source that gives most of its frames. Absent on renders made before it was recorded. */
@@ -638,6 +720,16 @@ export interface PictureMade {
   shots: number; frames: number;
   /** The upscaled cut used: its version, its file (relative to the film repo) and the cheap pass's name. */
   base?: { version: string; path: string; label: string };
+  /** (a master read as up to date although a take's 1080p landed while it rendered): the moment its
+   *  sources were read, less the time a full-size file must rest before it is taken (SETTLE_MS). A full-size file
+   *  written after it was not in this picture; one written before it was seen. A master is judged against this rather
+   *  than its record's `at` (when it finished). Absent on masters made before: `at` is used, as it always was. */
+  sourcesAt?: string;
+  /** the full-size file of its own each shot's picture was drawn from, by the clip's own file (its
+   *  src): "…/S1-take4-480p.mp4" → "…/S1-take4-1080p-up.mp4". A shot that would now be drawn from another file (the
+   *  take's own 1080p in place of its upscaled file) makes the master out of date, whatever the times say. Only shots
+   *  drawn from a file of their own (take, upscaled, original) are here. Absent on masters made before. */
+  files?: Record<string, string>;
 }
 /** `outputs` and `loudness`: a master made by "Render master" (the sharing set): the files it
  *  wrote, the first the master itself (with subtitles when the cut has any), the second the same film without them,
@@ -717,6 +809,7 @@ export interface RenderState {
   leftOut?: string[];           // what options.leaveOut took out, in words
   picture?: PictureMade;        // a master: what its picture was made from (14 Nov)
   small?: RenderSmall;          // with options.small, when measured
+  stale?: string;               // a smaller file on disk no longer of the render it would be made from now: why (it reads as not made)
 }
 export interface CutRenders { proxy?: RenderState; master?: RenderState; variants?: RenderState[] }
 
@@ -774,6 +867,9 @@ export interface SentRecord {
   layout?: { previzTake?: string; previzTakeNumber?: number; storyboard?: string; storyboardVersion?: string };
   spend?: { row: boolean; cost?: string };
   differences: string[];        // where what was sent differs from the files, in plain words
+  /** What the take holds, stretch by stretch (docs/take-holds.md, server/edit/takeHolds.ts): absent unless
+   *  the record has a well-formed list. */
+  holds?: Hold[];
 }
 export interface GoCheck {
   path: string;

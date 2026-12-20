@@ -12,7 +12,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePage } from '@/components/data/ui';
 import type { FlowKey } from '@/components/lib/derive';
-import { defaultOpen, flowOf, ORDER, PAGE_STEPS, stepHref, type Flow } from '@/components/lib/flow';
+import { defaultOpen, flowOf, ORDER, PAGE_STEPS, stepHref, withFilmWaits, type Flow } from '@/components/lib/flow';
 import { goBack } from '@/components/shell/BackLink';
 import type { FilmState, Stage } from '@/server/types';
 import { Header } from '@/components/shell/Header';
@@ -46,13 +46,11 @@ const STAGE_NODE: Record<Stage, FlowKey> = {
   9: 'edit', 10: 'finish', 11: 'sound', 12: 'release',
 };
 
-/** The pinned chip's part on Main: "stage 9 · 1 cut", from the stage's node on the flow board, and the picks waiting. */
+/** The pinned chip's part on Main: "stage 9 · 1 cut", from the stage's node on the flow board, and the picks waiting
+ *  (the film's one count, never the step's own beside it:). */
 function stagePinned(stage: Stage | undefined, flow: Flow): string {
   const n = flow.nodes[stage ? STAGE_NODE[stage] : 'story'];
-  const parts = [stage ? `stage ${stage}` : n.chip, n.status || n.name];
-  // what waits, unless the node's words say it already ("v3 draft · waits for your lock")
-  if (flow.waiting && !parts[1].includes(flow.waitWords)) parts.push(flow.waitWords);
-  return parts.join(' · ');
+  return [stage ? `stage ${stage}` : n.chip, ...withFilmWaits(n.status || n.name, flow.waiting ? flow.waitWords : '')].join(' · ');
 }
 
 /** The line beside the chips: what the open step shows, in a few words. */
@@ -179,8 +177,9 @@ function boardLines(s: FilmState, flow: Flow, wn: WhatsNext, takes?: TakeShots[]
   // pick-ups or retakes being made: what they are and where each stands, in place of What's next's step
   const work = flow.work;
   const editW = work ? { line: asking && !work.go.length ? `${asking === 1 ? '1 waits' : `${asking} wait`} for you · ${work.headline}` : work.headline, g: (work.go.length || asking ? 'now' : 'run') as Glyph } : edit;
-  const p = wn.posted;
   const delivered = s.film.status === 'delivered';
+  // texts written before the final: the step's own words ("texts, no final"), not "0 of 6 posted"
+  const p = !delivered && s.post?.release && !s.post.release.final ? undefined : wn.posted;
   const release: BoardLines['release'] = p
     ? { line: `${p.n} of ${p.of} posted`, g: p.n >= p.of ? 'done' : wn.view?.current === 'posted' ? 'now' : 'todo' }
     : { line: N.release.short || 'not yet', g: delivered ? 'done' : 'todo' };

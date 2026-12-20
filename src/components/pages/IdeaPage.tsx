@@ -3,17 +3,22 @@
 // filled with the defaults.
 // "Start the film" runs the flow's new_film.py through POST /api/films and hands the film to its Alma.
 // design/boards/Idea.dc.html (the board shows the page later in the stage; this is its first state).
+// Files go in with the idea the chat box's way, pasted, dropped or picked (attach.tsx): before the film
+// exists they wait in harness/uploads/.new/<this form's id>/, and Start copies them into the film's refs/.
+// The title may be left empty: the server names the film from the idea before anything is made.
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FilmRef } from '@/server/types';
+import type { Chip, FilmRef } from '@/server/types';
 import { useFilms } from '@/components/data/films';
 import { useNewFilmModel } from '@/components/data/newFilmModel';
 import { Header } from '@/components/shell/Header';
 import { PageBody, StageTitle } from '@/components/shell/StageTitle';
 import { Badge, Card, CardHead, Dot } from '@/components/shell/atoms';
-import { CODE_RE, RESERVED_SLUGS, SETUP_DEFAULTS, codeOf, slugOf, type Ratio } from '@/lib/newFilm';
+import { CODE_RE, RESERVED_SLUGS, SETUP_DEFAULTS, TITLE_PLACEHOLDER, codeOf, isNoTitle, slugOf, type Ratio } from '@/lib/newFilm';
 import { cn } from '@/lib/utils';
 import { StepIntro } from '@/components/intro/StepIntro';
+import { dropPending, newPendingId, uploadChipId, type Attached } from '@/components/lib/uploads';
+import { AttachButton, AttachedChips, AttachStatus, pasteFiles, useAttach, useFileDrop } from '@/components/shell/attach';
 
 interface Taken { drive: 'connected' | 'not connected'; filmsDir: boolean; slugs: string[]; codes: { code: string; film: string }[] }
 
@@ -81,6 +86,12 @@ export function IdeaPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const titleRef = useRef<HTMLInputElement>(null);
+  // the files attached with the idea, kept for this form until Start
+  const [pending] = useState(newPendingId);
+  const [attached, setAttached] = useState<Attached[]>([]);
+  const files = useAttach({ pending }, (f) => setAttached((a) => [...a, f]));
+  const drop = useFileDrop(files.attach);
+  const chips: Chip[] = attached.map((f) => ({ id: uploadChipId({ pending }, f.file), label: f.name ?? f.file, ref: f.path }));
 
   useEffect(() => {
     let live = true;
@@ -91,9 +102,11 @@ export function IdeaPage() {
     return () => { live = false; };
   }, []);
 
-  const slug = slugOf(title);
+  // no title (or only a stand-in for one): the server names the film from the idea at Start
+  const named = !isNoTitle(title);
+  const slug = named ? slugOf(title) : '';
   const takenCodes = useMemo(() => new Map((taken?.codes ?? []).map((c) => [c.code, c.film])), [taken]);
-  const code = codeEdit ?? (title.trim() ? codeOf(title, takenCodes.keys()) : '');
+  const code = codeEdit ?? (named ? codeOf(title, takenCodes.keys()) : '');
   const codeOwner = code ? takenCodes.get(code) : undefined;
   const codeBad = !!code && (!CODE_RE.test(code) || !!codeOwner);
   const folderTaken = !!slug && !!taken?.slugs.includes(slug);
@@ -103,16 +116,15 @@ export function IdeaPage() {
   const problem =
     !drive ? 'Studio folder missing: run ./setup.sh, then reload' :
     taken && !taken.filmsDir ? 'assets/films is missing from the studio folder (run ./setup.sh)' :
-    !title.trim() ? undefined :
+    !named ? undefined :
     !slug ? 'The title needs letters or digits to make the folder name' :
     reserved ? `"${slug}" is a name the harness uses itself; give the film another title` :
     folderTaken ? `assets/films/${slug} already exists; new_film.py never overwrites a film, so give this one another title` :
     codeBad ? (codeOwner ? `The code ${code} is already ${codeOwner}'s` : 'The code must be 2 to 6 capitals or digits') :
     undefined;
-  const ready = !!taken && !!title.trim() && !problem && !busy;
+  const ready = !!taken && !problem && !busy && files.uploading === 0;
 
   async function start() {
-    if (!title.trim()) { titleRef.current?.focus(); setError('Give the film its public title first'); return; }
     if (!ready) return;
     setBusy(true);
     setError(undefined);
@@ -121,24 +133,34 @@ export function IdeaPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title, idea, ratio, code, budgetCredits: budget, model,
+          title: named ? title : '', idea, ratio, code, budgetCredits: budget, model,
+          ...(attached.length ? { pending, attachments: attached.map((f) => f.file) } : {}),
           ...(voices !== SETUP_DEFAULTS.voices ? { voices } : {}),
           ...(elements !== SETUP_DEFAULTS.elements ? { elements } : {}),
           ...(upscale !== SETUP_DEFAULTS.upscale ? { upscale } : {}),
         }),
       });
-      const body = (await r.json().catch(() => ({}))) as { slug?: string; film?: FilmRef; error?: string };
+      const body = (await r.json().catch(() => ({}))) as { slug?: string; title?: string; film?: FilmRef; error?: string };
       if (!r.ok || !body.slug) {
-        setError(body.error ?? `The film was not started (${r.status})`);
+        // the attached files stay kept for this form (and their chips here): Start again takes them
+        const kept = attached.length ? ` ${attached.length === 1 ? 'The attached file is' : `The ${attached.length} attached files are`} still kept for this film; Start again takes ${attached.length === 1 ? 'it' : 'them'}.` : '';
+        setError(`${body.error ?? `The film was not started (${r.status})`}${kept}`);
         setBusy(false);
         return;
       }
-      films.add(body.film ?? { slug: body.slug, title, folder: '', repo: '', flow: 'video-driven', status: 'in-progress', stage: 1, aspect: ratio });
+      films.add(body.film ?? { slug: body.slug, title: body.title ?? title, folder: '', repo: '', flow: 'video-driven', status: 'in-progress', stage: 1, aspect: ratio });
       router.push(`/films/${body.slug}`);
     } catch {
       setError('The harness server is not answering');
       setBusy(false);
     }
+  }
+
+  function removeAttached(c: Chip) {
+    const f = attached.find((a) => uploadChipId({ pending }, a.file) === c.id);
+    if (!f) return;
+    setAttached((a) => a.filter((x) => x !== f));
+    dropPending(pending, f.file);
   }
 
   const folder = slug ? `assets/films/${slug}` : 'assets/films/…';
@@ -157,18 +179,26 @@ export function IdeaPage() {
           <div className="flex flex-col gap-4 p-4">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="film-title" className="lbl">Title</label>
-              <input id="film-title" ref={titleRef} autoFocus required aria-required="true" value={title} maxLength={120}
+              <input id="film-title" ref={titleRef} autoFocus value={title} maxLength={120}
                 onChange={(e) => { setTitle(e.target.value.replace(/\//g, '')); setError(undefined); }}
-                placeholder="The public title"
+                placeholder={TITLE_PLACEHOLDER}
                 className="h-11 w-full rounded-lg border border-edge bg-well px-3 text-[17px] font-semibold tracking-[-0.01em] text-ink outline-none placeholder:font-normal placeholder:text-mute focus:border-edge-strong" />
               <span className="text-[12px] text-sub">It names the folder, the final-cuts folder and the Higgsfield project.</span>
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="film-idea" className="lbl">The idea</label>
-              <textarea id="film-idea" value={idea} onChange={(e) => setIdea(e.target.value)} rows={9}
+              <textarea id="film-idea" value={idea} onChange={(e) => setIdea(e.target.value)} rows={9} {...drop.props}
                 onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void start(); } }}
+                // a pasted picture or file is attached; words paste as ever
+                onPaste={(e) => { pasteFiles(e, files.attach); }}
                 placeholder="Paste the idea, a seed story or a whole script, as you’d tell it. Say here only what differs from the setup below."
-                className="scroll min-h-[220px] w-full resize-y rounded-lg border border-edge bg-well px-3.5 py-3 text-[15px] leading-[1.6] text-ink outline-none placeholder:text-mute focus:border-edge-strong" />
+                className={cn('scroll min-h-[220px] w-full resize-y rounded-lg border bg-well px-3.5 py-3 text-[15px] leading-[1.6] text-ink outline-none transition-colors duration-150 placeholder:text-mute', drop.over ? 'border-ink' : 'border-edge focus:border-edge-strong')} />
+              <AttachStatus s={files} />
+              <div className="flex items-start gap-2">
+                <AttachedChips chips={chips} onRemove={removeAttached} className="flex-1 pt-[5px]" />
+                {!chips.length && <span className="min-w-0 flex-1 truncate text-[12px] leading-8 text-sub">Files for Alma to read with the idea: paste, drop or attach them.</span>}
+                <AttachButton onFiles={files.attach} title="Attach a file for Alma to read with the idea (an HTML page, a picture, a PDF). You can also paste one or drop it on the idea." />
+              </div>
             </div>
           </div>
         </Card>
@@ -207,9 +237,13 @@ export function IdeaPage() {
         </Card>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-          <button type="button" onClick={() => void start()} disabled={busy || (!!title.trim() && !ready)}
+          <button type="button" onClick={() => void start()} disabled={!ready}
             className="inline-flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-ink px-4 text-[14px] font-medium text-bg hover:bg-ink-3 disabled:cursor-not-allowed disabled:opacity-50">
-            {busy && <Dot state="running" />}{busy ? 'Making the folder…' : 'Start the film'}
+            {busy && <Dot state="running" className="duration-200 animate-in fade-in-0 motion-reduce:animate-none" />}
+            {/* each label fades in (keyed), so the working state never snaps in */}
+            <span key={busy ? (named ? 'making' : 'naming') : files.uploading > 0 ? 'attaching' : 'start'} className="duration-200 animate-in fade-in-0 motion-reduce:animate-none">
+              {busy ? (named ? 'Making the folder…' : 'Naming the film…') : files.uploading > 0 ? 'Attaching…' : 'Start the film'}
+            </span>
           </button>
           <span className="min-w-0 flex-[1_1_320px] text-[12.5px] leading-normal text-sub">
             Runs the flow’s new_film.py, then Alma starts stage 1. Nothing is generated and nothing is spent until the script locks.

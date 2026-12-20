@@ -160,7 +160,7 @@ export async function mockMedia(p: string | null): Promise<Resolved | undefined>
   // so without a file here the sample's 1080p view and its Upscale tab never showed
   const sample = path.join(process.cwd(), 'src/fixtures/media/sample-render.mp4');
   // so does a sample take's own full-size file (the FIX-bottle take's 1080p, on every sample film that lists it)
-  const take1080 = p === SAMPLE_TAKE_1080 || (!!p && /^assets\/films\/sample-[a-z0-9-]+\/blocks\/[^/]+\/takes\/[^/]+-1080p\.mp4$/.test(p));
+  const take1080 = p === SAMPLE_TAKE_1080 || isLanded(p) || (!!p && /^assets\/films\/sample-[a-z0-9-]+\/blocks\/[^/]+\/takes\/[^/]+-1080p\.mp4$/.test(p));
   // the New takes page's sample: every take of it plays the small test video, so the pair can be played
   const inbox = !!p && /^assets\/films\/sample-takes-inbox\/(?:blocks|generations)\/[^\0]+\.mp4$/.test(p) && !p.split('/').includes('..');
   const file = take1080 || inbox ? process.env.MOCK_TAKE_FILE ?? sample : p?.endsWith(`/${masterPath}`) ? process.env.MOCK_MASTER_FILE ?? sample
@@ -191,7 +191,20 @@ export function sampleFull(slug: string): unknown {
   if (slug === 'sample-no-master') return { bases: [], takes: {}, label: 'upscaled' };
   return {
     bases: [{ version: 'v1', path: `assets/films/${slug}/${masterPath}`, frames: 1655, label: 'Higgsfield' }],
-    takes: { [SAMPLE_TAKE_1080.replace('-1080p.', '-480p.')]: SAMPLE_TAKE_1080 },
+    takes: { [SAMPLE_TAKE_1080.replace('-1080p.', '-480p.')]: SAMPLE_TAKE_1080, ...sampleLanded.get(slug) },
     label: 'Higgsfield',
   };
 }
+
+/** A sample take's full-size file "landed" while a page is open: kept in memory by
+ *  its 480p src, listed by sampleFull, served as the sample video, and the film's state sent again (as the folder
+ *  watcher does once a real one has rested). POST /api/films/<film>/full {land: "<…-480p.mp4>"} or {clear: true}. */
+const sampleLanded = ((globalThis as unknown as { __hhSampleLanded?: Map<string, Record<string, string>> }).__hhSampleLanded ??= new Map());
+export function sampleLand(slug: string, src: string | undefined): string | undefined {
+  if (!src) { sampleLanded.delete(slug); return undefined; }
+  if (!/^assets\/films\/[a-z0-9-]+\/[^\0]+-480p\.mp4$/.test(src) || src.split('/').includes('..')) return undefined;
+  const hi = src.replace(/-480p\.mp4$/, '-1080p.mp4');
+  sampleLanded.set(slug, { ...sampleLanded.get(slug), [src]: hi });
+  return hi;
+}
+const isLanded = (p: string | null): boolean => !!p && [...sampleLanded.values()].some((m) => Object.values(m).includes(p));

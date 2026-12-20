@@ -10,7 +10,8 @@ import { readStory, STORY_FILE } from '../films/read/story';
 import { Warnings } from '../films/util';
 import { pokeFilm } from '../films/watcher';
 import { isMock, mockPoke, mockPost } from '@/fixtures/mock';
-import { storyMemory } from '@/fixtures/story';
+import { sampleLockCards, storyMemory } from '@/fixtures/story';
+import { answerLockCards, lockCardsLine } from './answer';
 
 const MAX = 200_000;
 const clean = (t: string) => t.replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').trim() + '\n';
@@ -53,7 +54,7 @@ export async function saveStory(input: { text: string; base?: string; force?: bo
   return { ok: true, dryRun: !!opts.dryRun, film, version, writes: w.records };
 }
 
-export interface SettleStoryResult { ok: true; dryRun: boolean; film: string; version: string; message: string; notified: boolean; writes: WriteRecord[] }
+export interface SettleStoryResult { ok: true; dryRun: boolean; film: string; version: string; message: string; notified: boolean; writes: WriteRecord[]; /** Alma's cards that asked for this settle, answered by it (answer.ts answerLockCards). */ answered: string[] }
 
 export async function settleStory(version: string, film: string, opts: { dryRun?: boolean; notify?: boolean } = {}): Promise<SettleStoryResult> {
   if (isMock()) return mockSettle(version, film, opts);
@@ -67,10 +68,14 @@ export async function settleStory(version: string, film: string, opts: { dryRun?
   if (!opts.dryRun) await writeJson(file, { version, at: new Date().toISOString() });
   await w.wrote(ft.show(file), version);
   const rel = ft.show(path.join(ft.dir, 'story', `${version}.md`));
+  // Alma's own card asking for this settle is answered by the press: one message to her names it, not two
+  const cards = await answerLockCards(film, 'story', { dryRun: opts.dryRun });
+  const cardsLine = lockCardsLine(cards, `"Settle ${version}"`);
   const message = [
     `<harness-action kind="story-settled" version="${version}"/> The user settled the story at ${version} on the Story page: ${rel}. Write the script from it now, as the stage 1 note says.`,
     '',
     `The harness wrote: story/settled.json. Yours: put that story word for word under "## Story" in script.md (it is the user's text), then the script, its cut into generations and its timings, and send the first numbered draft. The lock is still the user's.`,
+    ...(cardsLine ? ['', cardsLine] : []),
   ].join('\n');
   let notified = false;
   if (!opts.dryRun && opts.notify !== false) {
@@ -79,7 +84,7 @@ export async function settleStory(version: string, film: string, opts: { dryRun?
     notified = true;
   }
   if (!opts.dryRun) pokeFilm(film);
-  return { ok: true, dryRun: !!opts.dryRun, film, version, message, notified, writes: w.records };
+  return { ok: true, dryRun: !!opts.dryRun, film, version, message, notified, writes: w.records, answered: cards.map((c) => c.key) };
 }
 
 // ---- sample data (MOCK=boards): the sample films' story lives in memory (src/fixtures/story.ts); the same rules,
@@ -106,9 +111,11 @@ function mockSettle(version: string, film: string, opts: { dryRun?: boolean; not
   const now = m.story[m.story.length - 1];
   if (!now) throw new PickError('there is no story yet', 409);
   if (version !== now.version) throw new PickError(`${now.version} is the newest story; settle that one, or save again`, 409);
-  const message = `<harness-action kind="story-settled" version="${version}"/> The user settled the story at ${version} on the Story page (sample film; nothing is sent).`;
+  const cards = sampleLockCards(film, 'story', !!opts.dryRun);
+  const cardsLine = lockCardsLine(cards, `"Settle ${version}"`);
+  const message = `<harness-action kind="story-settled" version="${version}"/> The user settled the story at ${version} on the Story page (sample film; nothing is sent).${cardsLine ? `\n\n${cardsLine}` : ''}`;
   if (!opts.dryRun) { m.settled = version; if (opts.notify !== false) mockPost(film, message); mockPoke(film); }
-  return { ok: true, dryRun: !!opts.dryRun, film, version, message, notified: false, writes: [] };
+  return { ok: true, dryRun: !!opts.dryRun, film, version, message, notified: false, writes: [], answered: cards.map((c) => c.key) };
 }
 
 /** One story version's text, for the page's earlier-version view (a sample's from memory). */

@@ -49,7 +49,7 @@ export function parseScript(md: string): { locked?: { version: string; date?: st
   let tableCol = -1;
   for (const raw of body.split('\n')) {
     const l = raw.trim();
-    const h = /^###\s+(S\d+[A-Za-z]?)\s*[·:-]\s*([^·]+?)(?:\s*·.*)?$/.exec(l);
+    const h = /^###\s+(S\d+(?:\.\d+)?[A-Za-z]?)\s*[·:-]\s*([^·]+?)(?:\s*·.*)?$/.exec(l);
     if (h) { cur = { id: h[1], title: h[2].trim(), items: [] }; scenes.push(cur); tableCol = -1; continue; }
     if (/^###\s/.test(l)) { cur = undefined; continue; }
     if (!cur) continue;

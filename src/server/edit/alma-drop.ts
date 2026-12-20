@@ -13,11 +13,13 @@
 //     then one step by the user marked saved, so the working cut does not drift.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { addStep, contentOf, editsSince, markSaved, type CutHistory, type StepBy } from '@/components/edit/history';
+import { addStep, contentOf, editsSince, markSaved, type CutContent, type CutHistory, type StepBy } from '@/components/edit/history';
 import type { FilmTarget } from '../actions/film';
 import type { Timeline, TimelineMarker, TimelineTrack } from '../types';
 import { dropFrame } from '@/lib/frame';
-import { CUT_DIR, CutError, MAX_SIDE, isVersion, listVersions, logWrite, readVersion, validateTimeline, versionNum, writeNextVersion, writtenByServer, type NewVersion } from './timeline';
+import { dropLinesGone, dropWordFaults } from './cut-check-files';
+import { layCheck, layWords } from '@/components/edit/layCheck';
+import { CUT_DIR, CutError, MAX_SIDE, isVersion, listVersions, logWrite, readVersion, sourceOverlaps, validateTimeline, versionNum, writeNextVersion, writtenByServer, type NewVersion } from './timeline';
 import {
   commitNow, contentHash, diskStore, ensureNow, historyNow, inFilmQueue, saveNow, stateNow, stepNow, WorkingError, type CutStore,
 } from './working';
@@ -31,7 +33,7 @@ export const isDropFile = (name: string): boolean => /^[^.][^/]*\.json$/.test(na
 export const answerName = (dropFile: string): string => dropFile.replace(/\.json$/, '.answer.json');
 
 export type DropAnswer =
-  | { taken: true; rev: number; version?: string; same?: true; unsaved?: true; why?: string }
+  | { taken: true; rev: number; version?: string; same?: true; unsaved?: true; why?: string; warnings?: string[]; cutCheck?: string[]; placement?: string[] }
   | { taken: false; why: string; rev?: number; since?: string[]; problems?: string[] };
 
 // ---- reading a drop
@@ -100,6 +102,54 @@ function stepsSince(h: CutHistory, rev: number): string[] {
   return h.steps.filter((s) => s.rev > rev).map((s) => `${s.by === 'alma' ? 'Alma: ' : ''}${s.words}`);
 }
 
+// ---- the cut check on a drop
+
+/** The check run on the cut a drop made (cut-check.ts): the words it chopped that the cut before did not, in plain
+ *  words for Alma's answer. Replaceable for the test of a check that throws. */
+export const dropCheck = {
+  // the chopped words, then the spoken lines the drop takes out of the film (linesGone.ts)
+  run: async (film: FilmTarget, before: CutContent | undefined, after: CutContent): Promise<string[]> => [...await dropWordFaults(film.dir, before, after), ...await dropLinesGone(film.dir, before, after)],
+  /** The most the check may hold the answer back; past it the answer goes without it. */
+  budgetMs: 400,
+};
+
+/** The check, never in the way: an error or a slow check is logged and leaves the answer as it would be. */
+async function quietCheck(film: FilmTarget, file: string, before: Promise<CutContent | undefined>, after: CutContent): Promise<{ cutCheck?: string[] }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const run = (async () => dropCheck.run(film, await before, after))();
+    run.catch(() => undefined);
+    const late = new Promise<'late'>((r) => { timer = setTimeout(() => r('late'), dropCheck.budgetMs); });
+    const got = await Promise.race([run, late]);
+    if (got === 'late') {
+      await logWrite('cut check', 'skipped', film.show(file), `over ${dropCheck.budgetMs} ms`).catch(() => undefined);
+      return {};
+    }
+    return got.length ? { cutCheck: got } : {};
+  } catch (e) {
+    const why = (e as Error)?.message ?? String(e);
+    console.warn(`[cut check] ${film.slug} ${path.basename(file)}: ${why}`);
+    await logWrite('cut check', 'error', film.show(file), why.slice(0, 200)).catch(() => undefined);
+    return {};
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** The placement check on the cut a drop made (components/edit/layCheck.ts): a moment played twice, a shot
+ *  added in place of nothing, the length changed past what the picture put in and taken out explains, a clip away from
+ *  its scene, sound left out of step with the picture after the place, a replaced clip's sound left under the new
+ *  picture; in plain words for Alma's answer. Never in the way: an error leaves the answer as it would be. */
+async function placementOf(before: Promise<CutContent | undefined>, after: CutContent): Promise<string[]> {
+  try {
+    const b = await before;
+    return b ? layWords(layCheck(b as unknown as Timeline, after as unknown as Timeline)) : [];
+  } catch (e) {
+    console.warn(`[placement check] ${(e as Error)?.message ?? String(e)}`);
+    return [];
+  }
+}
+
 // ---- takeIn
 
 export interface TakeInResult { file: string; answer?: DropAnswer; already?: boolean }
@@ -145,6 +195,8 @@ async function answerFor(s: CutStore, name: string, file: string): Promise<DropA
       why: `Not taken: the cut changed after you read it (you read rev ${drop.basedOnRev}, it is now at rev ${h.rev}; ${what}). Nothing was written to the cut. Read cut/working.json again and make your change on it.`,
     };
   }
+  // the cut before the drop, for the check to tell new chopped words from old ones (read beside the step)
+  const cutBefore = stateNow(s, h).catch(() => undefined);
   let stepped: Awaited<ReturnType<typeof stepNow>>;
   try {
     stepped = await stepNow(s, { rev: h.rev, words: drop.note, by: 'alma', tracks: drop.tracks, ...(drop.markers ? { markers: drop.markers } : {}), ...(drop.width ? { width: drop.width, height: drop.height } : {}), drop: stem });
@@ -160,13 +212,17 @@ async function answerFor(s: CutStore, name: string, file: string): Promise<DropA
       ? { taken: true, same: true, rev: w.rev, version: w.equals }
       : { taken: true, same: true, unsaved: true, rev: w.rev, why: 'Your drop is the cut as it is: nothing changed. The cut has edits the user has not saved as a version.' };
   }
+  // taken all the same, with a word for Alma: pieces of one file that play a few of its frames twice
+  const over = sourceOverlaps(stepped.working).map((o) => o.words);
+  const placement = await placementOf(cutBefore, stepped.working);
+  const warnings = { ...(over.length ? { warnings: over } : {}), ...(await quietCheck(s.film, file, cutBefore, stepped.working)), ...(placement.length ? { placement } : {}) };
   try {
     const saved = await saveNow(s, { rev: stepped.working.rev, why: 'alma', note: drop.note });
     if (saved.made) void afterVersion(s.film, saved.version);
-    return { taken: true, rev: saved.working.rev, version: saved.version };
+    return { taken: true, rev: saved.working.rev, version: saved.version, ...warnings };
   } catch (e) {
     // the step is in (the user can undo it); the version could not be written
-    return { taken: true, rev: stepped.working.rev, unsaved: true, why: `Your change is in the cut as one step, but it was not saved as a version: ${(e as Error).message}` };
+    return { taken: true, rev: stepped.working.rev, unsaved: true, why: `Your change is in the cut as one step, but it was not saved as a version: ${(e as Error).message}`, ...warnings };
   }
 }
 

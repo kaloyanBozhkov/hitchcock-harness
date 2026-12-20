@@ -44,7 +44,9 @@ export async function readLanded(film: FilmTarget): Promise<LandedMap> {
         const ns = await names(tdir);
         if (!ns.some((n) => /\.mp4$/i.test(n))) continue;
         const rel = `${root}/${gen}/takes/${take}`;
-        const jobFile = ns.find((n) => n.endsWith('.jobid'));
+        // the take's own job, not its full-size job ("S2-take1-1080p.jobid" sorts first;)
+        const jobs = ns.filter((n) => n.endsWith('.jobid'));
+        const jobFile = jobs.find((n) => !/-1080p(?:-up)?\.jobid$/.test(n)) ?? jobs[0];
         const job = jobFile ? (await read(path.join(tdir, jobFile)))?.trim().split(/\s+/)[0]?.toLowerCase() : undefined;
         const card = cards.get(rel);
         const row = job ? byJob.get(job) ?? byJob.get(job.slice(0, 8)) : undefined;

@@ -21,7 +21,6 @@ import { Loading, PageBody, StageTitle } from '@/components/shell/StageTitle';
 import { Badge, Btn, Card, ReadingNotes } from '@/components/shell/atoms';
 import { IconCheck, IconChevronDown, IconChevronRight, IconFile, IconPlay } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
-import { flowNote } from '@/lib/flow-version';
 import { filmMeta, filmPath, useFilmPage } from './common';
 import { fmtBytes, PanelHead, smpteFrames, SubLabel, ToConfirm } from './postCommon';
 import { useRelease } from '@/components/release/ui';
@@ -59,7 +58,8 @@ export function ReleasePage() {
   const rel = useRelease(film);
   if (!state || !rel.view) return <Loading error={error ?? rel.error} />;
   if (rel.view.legacy) return <KitRelease r={rel.view.legacy} />;
-  return rel.view.file?.final ? <OpenRelease rel={rel} /> : <ClosedRelease rel={rel} />;
+  // open once the release file exists, with its final or before one (the texts started early)
+  return rel.view.file ? <OpenRelease rel={rel} /> : <ClosedRelease rel={rel} />;
 }
 
 /** The page for a film with only social/kit.md, unchanged. */
@@ -262,7 +262,7 @@ function KitRelease({ r }: { r: ReleaseInfo }) {
         {/* ---- the delivery strip */}
         <Card>
           {r.delivery.length === 0 ? (
-            <p className="m-0 px-4 py-3 text-[13px] text-sub">No final-cuts folder for this film yet. Delivery copies the FINAL files into <span className="font-mono text-[12px]">assets/final-cuts/&lt;date&gt; {state.film.title}/Social kit/</span> ({flowNote('12')}).</p>
+            <p className="m-0 px-4 py-3 text-[13px] text-sub">No final-cuts folder for this film yet. Delivery copies the FINAL files into <span className="font-mono text-[12px]">assets/final-cuts/&lt;date&gt; {state.film.title}/Social kit/</span> (the flow note 12 Release).</p>
           ) : r.delivery.map((d) => {
             const shown = d.kit?.shown ?? d.shown;
             const n = d.kit?.files.length ?? d.files.length;
@@ -292,7 +292,7 @@ function KitRelease({ r }: { r: ReleaseInfo }) {
                     ))}
                   </ul>
                 </Reveal>}
-                {!d.available && <p className="m-0 px-4 pb-3 text-[12px] text-sub">The folder did not answer within 5 s: macOS is likely waiting on a permission prompt on this Mac (Privacy &amp; Security → Files and Folders).</p>}
+                {!d.available && <p className="m-0 px-4 pb-3 text-[12px] text-sub">The folder is not answering (the app checks it again in the background): macOS is likely waiting on a permission prompt on this Mac (Privacy &amp; Security → Files and Folders).</p>}
                 {d.available && !n && <p className="m-0 px-4 pb-3 text-[12px] text-sub">The folder is there and empty: nothing delivered yet.</p>}
                 {d.kit && <Reveal open={openFiles}>
                   <ul className="m-0 flex list-none flex-col border-t border-line px-4 py-2 pl-4">

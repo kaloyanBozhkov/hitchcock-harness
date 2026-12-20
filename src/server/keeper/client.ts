@@ -177,6 +177,14 @@ export class RemoteAlma {
   tellNext(line: string, note: string): void {
     void this.client.call('tellNext', this.film, { line, note }).catch((e: unknown) => console.warn(`keeper: could not tell ${this.film}'s Alma a note: ${e instanceof Error ? e.message : String(e)}`));
   }
+  /** As AlmaSession.tellNow, in the keeper's session. A keeper started before this op existed refuses it: the note then
+   *  rides on her next message instead (tellNext), so it is never lost. */
+  tellNow(line: string, note: string): void {
+    void this.client.call('tellNow', this.film, { line, note }).catch((e: unknown) => {
+      if (e instanceof Error && /unknown op/.test(e.message)) return this.tellNext(line, note);
+      console.warn(`keeper: could not tell ${this.film}'s Alma a note: ${e instanceof Error ? e.message : String(e)}`);
+    });
+  }
   hide(ids: string[], resultId?: string): void {
     void this.client.call('hide', this.film, { ids, resultId }).catch(() => undefined);
   }
@@ -343,12 +351,16 @@ export class KeeperClient {
     // calls that were out when the connection dropped: a send goes again to the same keeper (its key makes it once)
     for (const [id, p] of this.pending) {
       if (!p.retry) continue;
+      // the keeper said bye (it exited for a restart and read nothing after): not taken, so the new keeper takes it
+      if (p.boot !== msg.boot && p.boot !== undefined && this.byeFrom === p.boot) p.boot = msg.boot;
       if (p.boot !== msg.boot) { this.pending.delete(id); p.reject(new KeeperUnavailable("Alma's keeper restarted before it answered; the message may not have been taken, so it was not sent again")); continue; }
       sock.write(JSON.stringify(p.msg) + '\n');
     }
     for (const m of this.mirrors.values()) m.connectionChanged();
   }
   private gapSince: number | undefined;
+  /** The boot of a keeper that said bye: it read nothing after, so a call still out to it was never taken. */
+  private byeFrom: string | undefined;
 
   private onMessage(msg: KeeperMsg): void {
     switch (msg.t) {
@@ -360,6 +372,7 @@ export class KeeperClient {
       }
       case 'ev': this.mirror(msg.film).applyEv(msg.seq, msg.ev); return;
       case 'info': this.mirror(msg.film).applyInfo(msg.info); return;
+      case 'bye': this.byeFrom = this.boot; return;
       case 'st': this.mirror(msg.film).applySt(msg.st); return;
       case 'res': {
         const p = this.pending.get(msg.id);

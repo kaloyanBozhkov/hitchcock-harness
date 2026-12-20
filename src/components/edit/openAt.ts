@@ -12,9 +12,10 @@
 // quiet "1 new take" mark.
 import type { Timeline, TimelineClip } from '@/server/types';
 import { OPEN_KEYS } from './cutLink';
-import { startF, endF, type ClipRef } from './model';
-import { inFilm, mainTracks, ownShotOf, pickKey, samePlace, sceneOf, shotKey, shotNo, shotOf, shotsOf, subTag, withPicks, type BySrc, type Pick, type Shot, type TakeShots } from './shots';
+import { startF, endF, takeRefusal, type ClipRef } from './model';
+import { inFilm, mainTracks, ownShotOf, pickKey, samePlace, sceneOf, shotKey, shotScene, shotNo, shotOf, shotsOf, subTag, takeShotOf, withPicks, type BySrc, type Pick, type Shot, type TakeShots } from './shots';
 import { parseShotId } from './shotCols';
+import { cutDifferently } from './shotPlan';
 import { layoutInCut, layoutOfTake, layoutShotOfTake, sameShotIn, type Layout } from './layouts';
 import type { SoundOption } from './Options';
 
@@ -25,7 +26,7 @@ export { OPEN_KEYS };
 /** A scene's shot as a link names it: "S4:7", "S4:7b", "S4 shot 7", "S4#7". */
 export interface ShotAt { scene: string; n: number; tag?: string }
 export function parseShotAt(raw: string | null | undefined): ShotAt | undefined {
-  const m = raw ? /^\s*(S\d+)\s*(?::|#|·|\s)\s*(?:shot\s*)?(\d+[a-z]?)\s*$/i.exec(raw) : null;
+  const m = raw ? /^\s*(S\d+(?:\.\d+)?)\s*(?::|#|·|\s)\s*(?:shot\s*)?(\d+[a-z]?)\s*$/i.exec(raw) : null;
   const id = m ? parseShotId(m[2]) : undefined;
   if (!m || !id) return undefined;
   return { scene: m[1].toUpperCase(), n: id.n, ...(id.tag !== String(id.n) ? { tag: id.tag } : {}) };
@@ -185,20 +186,34 @@ export function resolveOpenAt(o: OpenAt, x: OpenCtx): Opened {
     const want = o.shot ? all.filter((s) => s.n === o.shot!.n && (!o.shot!.tag || (s.tag ?? String(s.n)) === o.shot!.tag)) : all;
     if (!want.length) return missing(`${take.scene} · ${name} has no shot ${o.shot ? (o.shot.tag ?? o.shot.n) : ''}.`.replace(' .', '.'));
     const used = inFilm(tl, by);
+    // a take cut differently from the film's take of its scene: tried whole, in the scene's place,
+    // its shots in its own order; never one shot of it in a shot of the scene's place
+    const whole = !o.shot && cutDifferently(take.scene, x.takes, used, by).has(take.src);
     const fresh = want.filter((s) => !used.has(shotKey(take.src, s)));
+    if (whole && fresh.length) {
+      const picks: Pick[] = all.map((s) => { const tag = subTag(s); return { scene: take.scene, n: s.n, src: take.src, whole: true, ...(tag ? { tag } : {}) }; });
+      const e = withPicks(tl, picks, by, x.names, 'try', x.order);
+      if (!e) return missing(takeRefusal() ?? `${name} could not be put in ${take.scene}'s place (a locked track?).`);
+      const from = Math.min(...e.placed.map((p) => p.at)), to = Math.max(...e.placed.map((p) => p.at + p.frames));
+      return { kind: 'take', picks, frame: lead(from, fps), span: [from, to], say: `The whole of ${name} is in place, not in the film yet: its ${all.length} ${all.length === 1 ? 'shot' : 'shots'} in their own order, in ${take.scene}'s place. Press play to see it; Use in the film keeps it, Back to the film drops it.` };
+    }
     if (!fresh.length) {
       // the film uses it already: its clip, selected
       const v = mainTracks(tl).v;
-      const c = v?.clips.find((k) => k.src === take.src && want.some((s) => ownShotOf(k, by)?.i === s.i));
+      // (the take as read now, as `used` is: a clip laid before a recut, by the new piece it shows: shots.ts takeShotOf)
+      const c = v?.clips.find((k) => k.src === take.src && want.some((s) => takeShotOf(k, by)?.i === s.i));
       if (v && c) return { kind: 'clip', ref: { trackId: v.id, clipId: c.id }, frame: lead(startF(c, fps), fps), span: clipSpan(c, fps), say: `${shotWords(take.scene, want)} of ${name} is in the cut already.` };
       return missing(`${shotWords(take.scene, want)} of ${name} is in the cut already.`);
     }
     const picks: Pick[] = fresh.map((s) => {
       const tag = subTag(s);
       const into = intoOf(tl, x.layouts, take, s.n, tag);
-      return { scene: take.scene, n: s.n, src: take.src, ...(into ? { into } : {}), ...(tag ? { tag } : {}) };
+      // a new beat with nothing of its own in the cut goes at the moment the link gives
+      return { scene: take.scene, n: s.n, src: take.src, ...(into ? { into } : {}), ...(tag ? { tag } : {}), ...(at !== undefined ? { at } : {}) };
     });
     const e = withPicks(tl, picks, by, x.names, 'try', x.order);
+    const why = e ? undefined : takeRefusal();
+    if (!e && why) return missing(why);
     if (!e) return missing(`${shotWords(take.scene, fresh)} of ${name} could not be put in its place (a locked track?).`);
     const from = Math.min(...e.placed.map((p) => p.at)), to = Math.max(...e.placed.map((p) => p.at + p.frames));
     return { kind: 'take', picks, frame: lead(from, fps), span: [from, to], say: `${shotWords(take.scene, fresh)} of ${name} ${fresh.length === 1 ? 'is' : 'are'} in place, not in the film yet. Press play to see it; Use in the film keeps it, Back to the film drops it.` };
@@ -241,8 +256,9 @@ export function newTakes(tl: Timeline, by: BySrc, takes: TakeShots[], seen: Set<
     done.add(place);
     const found: { t: TakeShots; p: Pick }[] = [];
     for (const t of takes) {
-      if (t.state !== 'ready' || t.scene !== scene || t.src === c.src || !t.made || t.made <= cur.made || seen.has(t.src) || old?.(t)) continue;
-      const sh = shotsOf(t).find((x) => { const tag = subTag(x); return samePlace({ scene, n: x.n, src: t.src, ...(tag ? { tag } : {}) }, here); });
+      if (t.state !== 'ready' || t.src === c.src || !t.made || t.made <= cur.made || seen.has(t.src) || old?.(t)) continue;
+      // (a pick-up over two scenes has shots in each: those of this scene)
+      const sh = shotsOf(t).find((x) => { const tag = subTag(x); return shotScene(t, x) === scene && samePlace({ scene, n: x.n, src: t.src, ...(tag ? { tag } : {}) }, here); });
       if (!sh) continue;
       const p: Pick = { scene, n: sh.n, src: t.src, ...(subTag(sh) ? { tag: subTag(sh) } : {}) };
       if (seen.has(pickKey(p)) || used.has(shotKey(t.src, sh))) continue;

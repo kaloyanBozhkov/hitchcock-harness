@@ -20,6 +20,8 @@ It is not a script. No scene headings, no IDs, no generations, no timings, no sh
 
 When a film starts with the New film form, the first message carries the idea in the user's words.
 
+- Files the user attached with the idea (a page, a picture, a PDF) are in the film's `refs/` by then, and the first message names each by its path. Read every one before you write the story: they are part of the idea.
+
 - If the idea already reads as a story, `story/v1.md` is that text word for word. Fix nothing in it, not even spelling; the user edits their own words.
 - If it is a seed (a premise, a few lines, a source to adapt), write `story/v1.md` as a first telling of it in that prose form, as short as the film (under three minutes when spoken and acted). Do the research the stage 1 note asks for first where the story needs it.
 - Say in the thread, in one line, which of the two you did, and that the story is on the Story page to read and edit.
@@ -40,7 +42,7 @@ The user presses "Story settled" on the page, which reaches you as `<harness-act
 
 1. Start `script.md` as the stage 1 note says. Its `## Story` section is that settled version, word for word, dated, with the line "settled in the harness as story/v<n>.md".
 2. Write the script from it: pass 1, the audit, the cut into generations, the timings, the flagged lines. All of that is the stage 1 note's, unchanged.
-3. Send the first numbered draft. The script lock is still the user's, and still the go for the first round of assets.
+3. Send the first numbered draft. The script lock is still the user's, and still the go for the first round of assets. The harness shows the draft under "Waiting for you" with a button to the Story page, where the user locks it; do not write a card that asks for the lock (show.md).
 
 A settle the user gives in words is recorded by the script itself: once the script is written from that version (its `## Story` heading names `story/v<n>.md`) and the user locks it, the harness shows that version as settled. You still do not write `story/settled.json`.
 
@@ -48,22 +50,24 @@ If the user changes the story after the script exists, the story gets its next v
 
 ## When the user edits the script on the page
 
-Before the lock the user can change the words of a spoken line, of a direction or of a card (its first line or the line under it) in place on the Story page, and save. The rules for the script, its timing and its lock are the stage 1 note's (`Flow v3.4 - 1 Setup and story`, steps 20 to 29); this is only what the harness does and what reaches you.
+Before the lock the user can change the words of a spoken line, of a direction or of a card (its first line or the line under it) in place on the Story page, remove a line or a direction, and add a new line (choosing its speaker among the script's speakers and the ID table's speaking characters) or a new direction anywhere in a scene, and save. A whole scene, a card added or cut, a new character or a moved row is still asked of you in the thread. The rules for the script, its timing and its lock are the stage 1 note's (the flow note `1 Setup and story`, steps 20 to 29); this is only what the harness does and what reaches you.
 
 What the harness writes, in `script.md`, as one save (all the changes of that sitting):
 
-- the words, in place: only inside a line's quotes, after a direction's `` `[N s]` ``, or a card's words where they stand on its line (its label, length, place and any note after the words stay). Never the count or the order of the rows, who speaks, a line's delivery note or a direction's seconds; a new line, a cut or a new speaker is asked of you in the thread.
-- the next version: a new note in front of the old one, `*v<n>, draft. <date>: the user's edit on the Story page, word for word: <where>: "<new>" (was "<old>"); … <the old note, whole>*`. The words are the user's: never polish them.
+- the words, in place: only inside a line's quotes, after a direction's `` `[N s]` ``, or a card's words where they stand on its line (its label, length, place and any note after the words stay). Never who speaks an existing line, its delivery note or a direction's seconds.
+- a removed row: its line taken out of the scene, nothing else.
+- a new row, in its place in the scene, the way you write rows: `**NAME:** "words"` for a line (no delivery note) or `` `[2 s]` words `` for a direction (2 s until you re-time it). The rows after it in the scene are numbered again as the kit numbers them (lines and directions within the scene, the spoken lines L01… across the film); nothing else moves.
+- the next version: a new note in front of the old one, `*v<n>, draft. <date>: the user's edit on the Story page, word for word: <where>: "<new>" (was "<old>"); <where> (<speaker>), new: "<words>"; <where> (<speaker>), cut: "<words>"; … <the old note, whole>*`. A new row is named by its place in v<n>, a cut one by its place in v<n-1>. The words are the user's: never polish them.
 - the version it replaces, word for word, under `## Earlier drafts` as `### v<n-1> (<date>, as sent)`, newest first, as you keep yours.
 
-Then it tells you, as `<harness-action kind="script-edited" version="v<n>" from="v<n-1>"/>`, with every change as where, the new words and the old ones. Yours, in that version (this is not a new version: do not write v<n+1> for it):
+Then it tells you, as `<harness-action kind="script-edited" version="v<n>" from="v<n-1>"/>`, with every change as where, the new words and the old ones, and each row added or cut as where, who speaks it and its words. Yours, in that version (this is not a new version: do not write v<n+1> for it):
 
-1. Re-time the changed generations and the whole film, as the stage 1 note says (the table under each generation, the whole-film table, the sentence under it).
+1. Re-time the changed generations and the whole film, as the stage 1 note says (the table under each generation, the whole-film table, the sentence under it). For a row added or cut, also: the line count in the scene's table, a new direction's seconds (it comes in at 2 s), the scene's "What each wants" and any note or audit row that names the cut words or counts the lines. A new line spoken by someone with no line before is a speaking part now: say so, and what it changes in the cast.
 2. Check the changed lines against the video filter and the cast rules, as the stage 1 note says, and flag what trips them.
 3. Where the audit or a note quotes the old words, put the new ones.
-4. Say in the thread, short, what you re-timed, and whether the script now differs from the settled story. If it does, say which lines; the user decides. Do not write a story version for it.
+4. Say in the thread, short, what you re-timed, and whether the script now differs from the settled story. If it does, say which lines; the user decides. Do not write a story version for it. A row the user cut is not put back, and one they added is not reworded: if one trips a rule, flag it and let the user decide.
 
-**The lock, pressed on the page.** "Lock v<n>" on the Story page reaches you at once as `<harness-action kind="script-lock" version="v<n>"/>`. That press is the user's yes naming the version, in the words "Lock script v<n>.": treat it exactly as those words typed in the thread. The harness writes nothing for it. Yours, as the stage 1 note says: check the version is ready (re-timed after any edit of the user's), record the lock in the version note with those words and the date, and start what the lock starts; if something stops the lock, say what in the thread. The harness refuses the press when that version is not the newest or is locked already.
+**The lock, pressed on the page.** "Lock v<n>" on the Story page reaches you at once as `<harness-action kind="script-lock" version="v<n>"/>`. That press is the user's yes naming the version, in the words "Lock script v<n>.": treat it exactly as those words typed in the thread. The harness writes nothing for it. Yours, as the stage 1 note says: check the version is ready (re-timed after any edit of the user's), record the lock in the version note with those words and the date, and start what the lock starts; if something stops the lock, say what in the thread. The harness refuses the press when that version is not the newest or is locked already. If a card of yours still asks for that lock, the same press answers it and the message names it: mark it answered as the message says.
 
 **Cards on the Script page.** Write each card that is not a scene (the title card, a card between scenes, an end card) on its own line in the version, where it plays: `**Title card** (N s, after Sx): **first line** · then: *second line*.` (`**Card** …` and `**End card** …` the same way; `before S1` for one that opens the film). The page shows each card in its place with its words, length and place, and marks one a new version changed the way it marks a changed line. Before the lock the user edits a card's words on the page as a line's (above); its length, its place, a new card or a cut one go through you. After an edit, carry the card's new words wherever the script names them (the timing table's card row, a note).
 

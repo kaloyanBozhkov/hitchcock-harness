@@ -9,7 +9,9 @@
 import { day1SampleState } from '../src/fixtures/day1';
 import { FIXTURES_BOARDS } from '../src/fixtures';
 import { flowOf, type Flow } from '../src/components/lib/flow';
-import { voiceParts, type GateItem } from '../src/components/lib/derive';
+import { answeredStanding, voiceParts, waitingKeys, type GateItem } from '../src/components/lib/derive';
+import { sentItems, withSent } from '../src/components/lib/sent';
+import { feedSummary } from '../src/server/films/read/feed';
 import { beingMade, byImportance, itemHref, soundsOf, waitItemsOf, waitRank, waitsByStep, waitsLine, type WaitItem } from '../src/components/flow/waitList';
 import { leftChip, waitWords, whatIsLeft, type StepId } from '../src/components/edit/left';
 import type { FeedCard, FilmState } from '../src/server/types';
@@ -160,6 +162,112 @@ ok('order: the go alone is the first item', keys(waitItemsOf({ ...all, asks: [],
   const formCard = { ...card('ASK-C01a-sheet-voice', 'sheet', 'yes'), ids: ['C01'], title: 'C01a Maren, night 1: sheet with her voice' };
   const forms = { ...all, asks: [formCard], gate: ['C01', 'C01a', 'C01b'].map((id) => gi({ key: `g-${id}`, kind: 'sheet', group: 'gate', state: 'ready', id })) } as unknown as Flow;
   ok('a card about a form\'s sheet stands in for that form only', keys(waitItemsOf(forms)).filter((k) => k.startsWith('gate:')).join() === 'gate:g-C01,gate:g-C01b', keys(waitItemsOf(forms)));
+}
+
+// ---- one question a face, one a master (a face card once listed twice): Alma's own pick card at Faces
+// about a character stands in for the gate's face entry of that character; at Locations about a location, for its master
+{
+  const faceCard = (id: string, place: FeedCard['place'], ids: string[], kind: 'yes' | 'pick' | 'go' = 'pick') => ({ ...card(id, place, kind), ids });
+  const gateOf = (asks: FeedCard[]) => ({ ...all, asks, gate: [
+    gi({ key: 'pick:C01', kind: 'face', group: 'chains', state: 'ready', id: 'C01' }),
+    gi({ key: 'pick:C02', kind: 'face', group: 'chains', state: 'ready', id: 'C02' }),
+    gi({ key: 'pick:L01', kind: 'master', group: 'chains', state: 'ready', id: 'L01' }),
+    gi({ key: 'pick:L02', kind: 'master', group: 'chains', state: 'ready', id: 'L02' }),
+  ] } as unknown as Flow);
+  const gk = (asks: FeedCard[]) => keys(waitItemsOf(gateOf(asks))).filter((k) => k.startsWith('gate:')).join();
+  ok('face once: no card, every face and master is listed', gk([]) === 'gate:pick:L01,gate:pick:L02,gate:pick:C01,gate:pick:C02', gk([]));
+  const both = [faceCard('ASK-C01-face-r1', 'faces', ['C01']), faceCard('ASK-L01-r1', 'loc', ['L01'])];
+  ok('face once: a pick card at Faces about C01 hides C01\'s face only; one at Locations about L01 hides L01\'s master only', gk(both) === 'gate:pick:L02,gate:pick:C02', keys(waitItemsOf(gateOf(both))));
+  ok('face once: the cards themselves are listed, each question once', keys(waitItemsOf(gateOf(both))).length === 4 && keys(waitItemsOf(gateOf(both))).filter((k) => k.startsWith('card:')).join() === 'card:ASK-L01-r1,card:ASK-C01-face-r1', keys(waitItemsOf(gateOf(both))));
+  const other = [faceCard('a', 'clothing', ['C01']), faceCard('b', 'voices', ['C01']), faceCard('c', 'faces', ['L01']), faceCard('d', 'views', ['L02'])];
+  ok('face once: a card about C01 at another step (clothing, voices), or a faces card about a location, hides nothing', gk(other) === gk([]), gk(other));
+  ok('face once: a card at Faces that asks a yes leaves the face pick', gk([faceCard('y', 'faces', ['C01'], 'yes')]) === gk([]));
+  // the real film's card, as the server reads it (at "faces", for "C01", ask "pick"), through waitingKeys: the count the
+  // sidebar and the server's notice go by; a film with C01's and C04's faces ready
+  {
+    const faces = (id: string, slug: string) => ({ id, name: slug, folder: `cast/${id}-${slug}`, face: { rounds: [{ id: 'r1', date: '2026-11-30', candidates: [1, 2, 3].map((n) => ({ id: `r1-${n}`, path: `cast/${id}-${slug}/r1-faces/${id}-r1-${n}.png` })) }] } });
+    const dio2 = { film: { slug: 'faces', title: 'Faces', status: 'in-progress' }, characters: [faces('C01', 'maren'), faces('C04', 'edda')], locations: [], scenes: [], spend: { lines: [] }, taste: [] } as unknown as FilmState;
+    const before = waitingKeys(dio2, []);
+    const withCard = { ...dio2, feed: { ...(dio2.feed ?? { counts: {} }), asks: [...(dio2.feed?.asks ?? []), faceCard('ASK-C01-face-r1', 'faces', ['C01'])] } } as FilmState;
+    const wk = waitingKeys(withCard, []);
+    ok('face once (waitingKeys): the card is counted, C01\'s face entry is not, C04\'s stays', before.includes('gate:pick:C01') && wk.includes('card:ASK-C01-face-r1') && !wk.includes('gate:pick:C01') && wk.includes('gate:pick:C04') && wk.length === before.length, [before, wk]);
+    const gone = { ...withCard, feed: { ...withCard.feed!, asks: withCard.feed!.asks.filter((c) => c.id !== 'ASK-C01-face-r1') } } as FilmState;
+    ok('face once (waitingKeys): the card answered or gone, C01\'s face entry is back', JSON.stringify(waitingKeys(gone, [])) === JSON.stringify(before), waitingKeys(gone, []));
+  }
+}
+
+// ---- one question is listed once, for every kind, and an answered one is gone at once and stays gone (the app's own
+// "C01 · Maren clothing" never beside or after Alma's clothing card). Cards shaped as a real review/cards.json has them.
+{
+  const img = (cid: string, slug: string, r: string, n: number) => `cast/${cid}-${slug}/${r}/${cid}-${r.split('-')[0]}-${n}.png`;
+  const round = (cid: string, slug: string, r: string, ns: number[]) => ({ id: r, date: '2026-11-30', candidates: ns.map((n) => ({ id: `${r.split('-')[0]}-${n}`, path: img(cid, slug, r, n) })) });
+  const person = (id: string, name: string, slug: string, rounds: ReturnType<typeof round>[], pick?: string) =>
+    ({ id, name, folder: `cast/${id}-${slug}`, face: { rounds: [], pick: { candidateId: 'r1-1' } }, wardrobe: { rounds, ...(pick ? { pick: { candidateId: pick } } : {}) } });
+  const film = (characters: unknown[], locations: unknown[] = []) => ({ film: { slug: 'leo', title: 'Leo', status: 'in-progress' }, characters, locations, scenes: [], spend: { lines: [] }, taste: [] } as unknown as FilmState);
+  const leo = (more: unknown[] = [], c01 = [round('C01', 'maren', 'r5-wardrobe', [1, 2, 3, 4])], pick?: string) =>
+    film([person('C01', 'Maren', 'maren', c01, pick), person('C02', 'the harbourmaster', 'harbourmaster', [round('C02', 'harbourmaster', 'r3-wardrobe', [1, 2, 3])]), ...more]);
+  const pickCard = (o: { id: string; place?: FeedCard['place']; ids?: string[]; title?: string; files?: string[]; words?: string[]; kind?: 'pick' | 'yes' }): FeedCard => ({
+    key: o.id, id: o.id, title: o.title ?? `${o.id}: which clothing? (round 1)`, section: 'Characters', place: o.place ?? 'clothing', ids: o.ids ?? ['C01'], placed: 'card',
+    media: (o.files ?? []).map((p) => ({ kind: 'image' as const, path: p, option: p.split('/').pop()!.replace(/\.png$/, '') })),
+    ask: { kind: o.kind ?? 'pick', options: o.kind === 'yes' ? [] : o.words ? o.words.map((w) => ({ id: w, label: w })) : (o.files ?? []).map((p) => ({ id: p.split('/').pop()!.replace(/\.png$/, ''), label: 'a look', path: p })), prediction: 'C01-r5-4' },
+  });
+  const c01Files = [1, 2, 4].map((n) => img('C01', 'maren', 'r5-wardrobe', n));
+  const C01CARD = pickCard({ id: 'ASK-C01-wardrobe-r5', title: 'C01 Maren: which clothing? (round 1)', files: c01Files });
+  const asking = (s: FilmState, asks: FeedCard[], working: FeedCard[] = []) => ({ ...s, feed: { counts: {}, asks, ...(working.length ? { working } : {}) } } as FilmState);
+  // the server's state: the card as cards.json and harness/answers.json have it, summarised as server/films/state.ts does
+  const served = (s: FilmState, cards: FeedCard[]) => {
+    const st = { ...s, feed: feedSummary({ cards, warnings: [] }) } as FilmState;
+    const a = answeredStanding(st, cards);
+    if (a.length) st.feed!.answered = a;
+    return st;
+  };
+  const answered = (c: FeedCard, option: string | undefined = 'C01-r5-2'): FeedCard => ({ ...c, ask: { ...c.ask!, answer: { option, at: '2026-11-30T18:49:18Z', by: 'harness' } } });
+  const wk = (s: FilmState) => waitingKeys(s, []).join(' ');
+
+  ok('one question: no card, C01\'s and C02\'s clothing are the app\'s entries', wk(asking(leo(), [])) === 'gate:pick:C01:clothing gate:pick:C02:clothing', wk(asking(leo(), [])));
+  ok('one question: Alma\'s clothing card about C01 is listed, the app\'s C01 clothing is not; C02\'s stays', wk(asking(leo(), [C01CARD])) === 'card:ASK-C01-wardrobe-r5 gate:pick:C02:clothing', wk(asking(leo(), [C01CARD])));
+  ok('one question: a card about C01 at another step (Faces) or asking a yes at Clothing leaves C01\'s clothing', wk(asking(leo(), [{ ...C01CARD, place: 'faces' }])).includes('gate:pick:C01:clothing') && wk(asking(leo(), [pickCard({ id: 'Y', kind: 'yes', files: c01Files })])).includes('gate:pick:C01:clothing'));
+  ok('one question: a pick in words only (like L01\'s lamp height) is another question: C01\'s clothing stays', wk(asking(leo(), [pickCard({ id: 'W', words: ['belt', 'no belt'] })])).includes('gate:pick:C01:clothing'));
+  // forms: a card's ids keep the character, its id and title name the form
+  const looks = leo([person('C01a', 'Maren at work', 'maren-work', [round('C01a', 'maren-work', 'r1-wardrobe', [1, 2])]), person('C01b', 'Maren on the shore', 'maren-shore', [round('C01b', 'maren-shore', 'r1-wardrobe', [1, 2])])]);
+  const formCard = pickCard({ id: 'ASK-C01a-wardrobe-r1', title: 'C01a Maren at work: which clothing?', files: [img('C01a', 'maren-work', 'r1-wardrobe', 1)] });
+  const lk = wk(asking(looks, [formCard]));
+  ok('one question: a clothing card about form C01a stands for C01a only (C01 and C01b stay)', lk.includes('card:ASK-C01a-wardrobe-r1') && !lk.includes('gate:pick:C01a:clothing') && lk.includes('gate:pick:C01:clothing') && lk.includes('gate:pick:C01b:clothing'), lk);
+  // answered: on the server's state (the answer recorded at the press, no pick file and no taste row read yet)
+  ok('answered: C01\'s card answered and the pick not on file yet: neither the card nor the app\'s C01 clothing is listed', wk(served(leo(), [answered(C01CARD)])) === 'gate:pick:C02:clothing', wk(served(leo(), [answered(C01CARD)])));
+  ok('answered: in the browser at once after "Done picking" (lib/sent.ts), the same', wk(withSent(asking(leo(), [C01CARD]), sentItems([{ label: 'C01', answer: { card: C01CARD.key } }], () => undefined))) === 'gate:pick:C02:clothing');
+  ok('answered: removed in the browser (one question, removed once), the same', wk(withSent(asking(leo(), [C01CARD]), sentItems([{ label: 'C01', remove: { key: `card:${C01CARD.key}` } }], () => undefined))) === 'gate:pick:C02:clothing');
+  ok('answered: the pick on file, nothing about C01 is listed and the card is not kept on the state', wk(served(leo([], undefined, 'r5-2'), [answered(C01CARD)])) === 'gate:pick:C02:clothing' && !served(leo([], undefined, 'r5-2'), [answered(C01CARD)]).feed?.answered);
+  ok('answered: kept on the state in brief, only while it stands for an entry', served(leo(), [answered(C01CARD)]).feed?.answered?.map((c) => `${c.key}:${c.media.length}:${c.ask?.options.length}`).join() === 'ASK-C01-wardrobe-r5:0:3');
+  const r6 = [round('C01', 'maren', 'r5-wardrobe', [1, 2, 3, 4]), round('C01', 'maren', 'r6-wardrobe', [1, 2, 3])];
+  ok('answered: "none of these" on round 5 keeps round 5 off the list; round 6 landed is listed again, once', wk(served(leo(), [answered(C01CARD, 'none')])) === 'gate:pick:C02:clothing' && wk(served(leo([], r6), [answered(C01CARD, 'none')])) === 'gate:pick:C01:clothing gate:pick:C02:clothing', wk(served(leo([], r6), [answered(C01CARD, 'none')])));
+  const c01r6 = pickCard({ id: 'ASK-C01-wardrobe-r6', files: [1, 2, 3].map((n) => img('C01', 'maren', 'r6-wardrobe', n)) });
+  ok('answered: and Alma\'s round 6 card stands for it, round 5\'s answered card beside it', wk(served(leo([], r6), [answered(C01CARD, 'none'), c01r6])) === 'card:ASK-C01-wardrobe-r6 gate:pick:C02:clothing', wk(served(leo([], r6), [answered(C01CARD, 'none'), c01r6])));
+  ok('answered: a card closed as "replaced by …" or "removed" stands for nothing (its entry is listed)', ['replaced by ASK-C01-wardrobe-r6', 'removed'].every((o) => wk(served(leo(), [answered(C01CARD, o)])).includes('gate:pick:C01:clothing')));
+  ok('answered: C01\'s answered card never hides C02\'s clothing', wk(served(leo(), [answered(C01CARD)])).includes('gate:pick:C02:clothing'));
+  ok('working: a card Alma is working on (the user wrote to her about it) stands for C01\'s clothing too', wk(asking(leo(), [], [{ ...C01CARD, ask: { ...C01CARD.ask!, progress: { by: 'harness' } } }])) === 'gate:pick:C02:clothing');
+  // voices, faces: the same rule (Maren's C02 voice card, answered with "1")
+  {
+    const vf = [1, 2, 3].map((n) => `voices/options/C02-harbourmaster-r1-${n}.mp3`);
+    const prior = film([{ id: 'C02', name: 'the harbourmaster', folder: 'cast/C02-harbourmaster', face: { rounds: [], pick: { candidateId: 'r2-5' } }, voice: { rounds: [{ id: 'r1', candidates: vf.map((p, i) => ({ id: String(i + 1), path: p })) }] } }]);
+    const vc: FeedCard = { key: 'ASK-C02-voice-r1', id: 'ASK-C02-voice-r1', title: 'C02 the harbourmaster: which voice? (round 1)', section: 'Characters', place: 'voices', ids: ['C02'], placed: 'card', media: vf.map((p, i) => ({ kind: 'audio' as const, path: p, option: String(i + 1) })), ask: { kind: 'pick', options: vf.map((p, i) => ({ id: String(i + 1), label: `${i + 1}`, path: p })) } };
+    ok('voices: the card asks, the app\'s voice entry is not listed; answered, neither is', wk(asking(prior, [])) === 'gate:pick:C02:voice' && wk(asking(prior, [vc])) === 'card:ASK-C02-voice-r1' && wk(served(prior, [answered(vc, '1')])) === '', [wk(asking(prior, [vc])), wk(served(prior, [answered(vc, '1')]))]);
+  }
+  // a location's master: a look card with pictures stands for it, the lamp-height question in words does not
+  {
+    const L = film([], [{ id: 'L01', name: 'the lamp room', folder: 'locations/L01-lamp-room', styleImages: [{ id: 'r1', date: '2026-11-30', candidates: [1, 2].map((n) => ({ id: `cand-${n}`, path: `locations/L01-lamp-room/r1/L01-r1-${n}.png` })) }] }]);
+    const look: FeedCard = { key: 'ASK-L01-r1', id: 'ASK-L01-r1', title: 'L01 the lamp room: which look? (round 1)', section: 'Locations', place: 'loc', ids: ['L01'], placed: 'card', media: [], ask: { kind: 'pick', options: [1, 2].map((n) => ({ id: `L01-r1-${n}`, label: `${n}`, path: `locations/L01-lamp-room/r1/L01-r1-${n}.png` })) } };
+    const height: FeedCard = { ...look, key: 'ASK-L01-lamp-height', id: 'ASK-L01-lamp-height', title: 'L01 the lamp room: how high does the lamp hang?', ask: { kind: 'pick', options: [{ id: '3m', label: 'As built' }, { id: '1.5m', label: 'Half as high' }] } };
+    ok('master: the look card stands for L01\'s master; answered, it still does until the master is settled', wk(asking(L, [look])) === 'card:ASK-L01-r1' && wk(served(L, [answered(look, 'L01-r1-2')])) === '', [wk(asking(L, [look])), wk(served(L, [answered(look, 'L01-r1-2')]))]);
+    ok('master: the lamp-height question (a pick in words) leaves L01\'s master listed, answered or not', wk(asking(L, [height])).includes('gate:pick:L01') && wk(served(L, [answered(height, '1.5m')])) === 'gate:pick:L01', [wk(asking(L, [height])), wk(served(L, [answered(height, '1.5m')]))]);
+  }
+  // the go for the video: a go card at Scenes about every scene it starts
+  {
+    const goItem = gi({ key: 'go:video', kind: 'go', group: 'gate', state: 'ready', scenes: ['S1', 'S2'] });
+    const goCard = (ids: string[], place: FeedCard['place'] = 'scenes'): FeedCard => ({ ...card('GO-takes', place, 'go'), ids });
+    const gk = (asks: FeedCard[]) => keys(waitItemsOf({ ...all, asks, gate: [goItem] } as unknown as Flow)).join();
+    ok('go: a go card at Scenes about S1 and S2 stands for the go for the video; about S3 alone, or a yes, it does not', gk([goCard(['S1', 'S2'])]) === 'card:GO-takes' && gk([goCard(['S1'])]) === 'card:GO-takes,gate:go:video' && gk([{ ...goCard(['S1', 'S2']), ask: { kind: 'yes', options: [] } }]).includes('gate:go:video'), [gk([goCard(['S1', 'S2'])]), gk([goCard(['S1'])])]);
+  }
 }
 
 // ---- which step each item holds up: only from a real waiting item, never from the order

@@ -12,6 +12,9 @@
 //                         same content, so the master is current and the final has no amber note (ASKS 49)
 //   sample-left-posting   everything up to the final, which is the master of the cut; Reddit and YouTube posted of six
 //   sample-left-done      everything done: every platform posted
+//   sample-left-released  posting's shape on a film whose final went out (delivered): its release is still under way,
+//                         so the sidebar lists it under In progress until "Publish on every platform" is ticked done
+//                         (the sidebar follows the tick without a reload)
 //   sample-left-drafting  the final just named (the master of v1), no platforms yet, and the user's "Release texts ·
 //                         cut v1" ask in the thread with Alma's turn on it still going: Alma is drafting the texts
 //   sample-left-pickups   the shape of a real film at its edit: every scene in the cut, nothing
@@ -37,7 +40,7 @@ const lighthouse = boardFilm as unknown as FilmState;
 const repo = lighthouse.film.repo;
 const FROM = 'assets/films/the-lighthouse/';
 
-type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox';
+type Id = 'sample-left-start' | 'sample-left-1080' | 'sample-left-remaster' | 'sample-left-same' | 'sample-left-posting' | 'sample-left-done' | 'sample-left-released' | 'sample-left-drafting' | 'sample-left-pickups' | 'sample-left-pickupqc' | 'sample-left-landed' | 'sample-takes-inbox' | 'sample-newer-take' | 'sample-film-numbers' | 'sample-two-scenes' | 'sample-place-engine';
 const ref = (slug: Id, title: string, stage: FilmRef['stage']): FilmRef => ({ slug, title, folder: `${repo}/assets/films/${slug}`, repo, flow: 'video-driven', status: 'in-progress', stage, aspect: '9:16' });
 export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   'sample-left-start': ref('sample-left-start', "Sample · what's next: nothing done", 9),
@@ -46,12 +49,25 @@ export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   'sample-left-same': ref('sample-left-same', "Sample · what's next: a move and its undo", 10),
   'sample-left-posting': ref('sample-left-posting', "Sample · what's next: posting", 12),
   'sample-left-done': ref('sample-left-done', "Sample · what's next: done", 12),
+  'sample-left-released': { ...ref('sample-left-released', "Sample · what's next: delivered, still posting", 12), status: 'delivered',
+    delivered: [{ date: '2026-11-28', folder: "final cuts/2026-11-28 Sample · what's next: delivered, still posting" }], released: { date: '2026-11-28', by: 'final files' } },
   'sample-left-drafting': ref('sample-left-drafting', "Sample · what's next: texts being drafted", 12),
   'sample-left-pickups': ref('sample-left-pickups', 'Sample · three pick-ups being made', 8),
   'sample-left-pickupqc': ref('sample-left-pickupqc', 'Sample · pick-ups with their own checks', 8),
   'sample-left-landed': ref('sample-left-landed', 'Sample · three pick-ups landed, not looked at', 8),
   // the New takes page: five takes came back one morning (fixtures/takesinbox.ts)
   'sample-takes-inbox': ref('sample-takes-inbox', 'Sample · five takes came back', 9),
+  // a later take of a scene, looked at, not in the film (its takes in fixtures/shots.ts newerSample)
+  'sample-newer-take': ref('sample-newer-take', 'Sample · newer takes not in the film', 9),
+  // a scene whose film's take is placed by its under.json (its takes in fixtures/shots.ts filmNumbersSample):
+  // S2's grey take 1 is the planned take's shots 3–7, and a pick-up standing for the plan's 7 plays in its fifth place
+  'sample-film-numbers': ref('sample-film-numbers', 'Sample · shot numbers by the take in the film', 9),
+  // a pick-up over two scenes (its take in fixtures/shots.ts, its stands record in fixtures/shotlist.ts): four
+  // shots, the first two for S1's places 3 and 4, the last two for S2's 1 and 2, in the film
+  'sample-two-scenes': ref('sample-two-scenes', 'Sample · a pick-up over two scenes', 9),
+  // the placing engine on (its take and record in fixtures/shots.ts placeSample): S1's take 3 filed piece
+  // by piece, one piece in S2, one continuous over S1's shots 2 and 3, one not sure
+  'sample-place-engine': ref('sample-place-engine', 'Sample · takes filed by the placing engine', 9),
 };
 /** The samples where nothing is approved, ticked or full size yet. */
 const START = (slug: string) => slug === 'sample-left-start' || slug === 'sample-left-pickups' || slug === 'sample-left-pickupqc' || slug === 'sample-left-landed';
@@ -99,6 +115,39 @@ export function leftSampleCut(slug: string): Cut | undefined {
     Object.assign(v2, { version: 'v2', basedOn: 'v1', note: 'moved the first line −28 f', at: '2026-11-14T09:00:00.000Z' });
     const v3: Timeline = { ...(JSON.parse(JSON.stringify(v1)) as Timeline), version: 'v3', basedOn: 'v2', note: 'undo: back to v1', at: '2026-11-14T09:01:00.000Z' };
     c = { current: v3, versions: [refOf(v1), refOf(v2), refOf(v3)], timelines: [v1, v2], sourceSeconds: seconds };
+  } else if (slug === 'sample-film-numbers') {
+    // S2's last clip of grey take 1 (its fifth shot, the plan's 7) played from the pick-up FIX-win-S2 instead
+    const t: Timeline = JSON.parse(JSON.stringify(v1)) as Timeline;
+    const src = `assets/films/${slug}/generations/FIX-win-S2/takes/take1/FIX-win-S2-take1-480p.mp4`;
+    for (const [tr, id] of [['V1', 'c8'], ['A1', 'c8a']] as const) {
+      const k = t.tracks.find((x) => x.id === tr)!.clips.find((x) => x.id === id)!;
+      Object.assign(k, { src, in: 0, out: 5.833, label: 'S2 · FIX-win-S2 · take 1 · shot 7', takeRef: { scene: 'S2', take: 'FIX-win-S2 · take 1' } });
+    }
+    c = { current: t, versions: [refOf(t)], sourceSeconds: { ...seconds, [src]: 6 } };
+  } else if (slug === 'sample-two-scenes') {
+    // S1's shots 3 and 4 (c3, c4) and S2's 1 and 2 (c5, c6) played from the pick-up FIX-S12-flow's four shots, laid as Alma
+    // laid The Lighthouse's: every clip labelled with the record's scene (S2) and the take's own shot numbers; what follows
+    // moves up by the difference, on every track
+    const t: Timeline = JSON.parse(JSON.stringify(v1)) as Timeline;
+    const src = `assets/films/${slug}/generations/FIX-S12-flow/takes/take1/FIX-S12-flow-take1-480p.mp4`;
+    const b = [0, 2, 4, 9, 10];
+    const gone = ['c3', 'c4', 'c5', 'c6'];
+    const v = t.tracks.find((x) => x.id === 'V1')!;
+    const from = v.clips.find((x) => x.id === 'c3')!.at;
+    const end = Math.max(...v.clips.filter((x) => gone.includes(x.id)).map((x) => x.at + x.out - x.in));
+    // the first clip after them starts where the pick-up ends
+    const d = from + 10 - Math.min(...v.clips.filter((x) => x.at >= end - 0.01).map((x) => x.at));
+    for (const tr of t.tracks) {
+      tr.clips = tr.clips.filter((x) => !gone.includes(x.id) && !gone.includes(x.id.replace(/a$/, '')));
+      for (const x of tr.clips) if (x.at >= end - 0.01) x.at = Math.round((x.at + d) * 1000) / 1000;
+    }
+    for (const m of t.markers) if (m.at >= end - 0.01) m.at = Math.round((m.at + d) * 1000) / 1000;
+    for (const [tr, suf] of [['V1', ''], ['A1', 'a']] as const) {
+      const k = t.tracks.find((x) => x.id === tr)!;
+      for (let i = 0; i < 4; i++) k.clips.push({ id: `flow${i + 1}${suf}`, src, in: b[i], out: b[i + 1], at: Math.round((from + b[i]) * 1000) / 1000, label: `S2 · FIX-S12-flow · take 1 · shot ${i + 1}`, takeRef: { scene: 'S2', take: 'FIX-S12-flow · take 1' } });
+      k.clips.sort((x, y) => x.at - y.at);
+    }
+    c = { current: t, versions: [refOf(t)], sourceSeconds: { ...seconds, [src]: 10 } };
   } else {
     c = { current: v1, versions: [refOf(v1)], sourceSeconds: seconds };
   }
@@ -276,16 +325,16 @@ export function leftTicksSeed(slug: string): LeftFile | undefined {
 
 /** The masters the sample starts with: a master of v1 with the record of its picture (renders.ts seeds it). */
 export function leftMasterSeed(slug: string): { version: string } | undefined {
-  return slug === 'sample-left-remaster' || slug === 'sample-left-same' || slug === 'sample-left-posting' || slug === 'sample-left-done' || slug === 'sample-left-drafting' ? { version: 'v1' } : undefined;
+  return slug === 'sample-left-remaster' || slug === 'sample-left-same' || slug === 'sample-left-posting' || slug === 'sample-left-released' || slug === 'sample-left-done' || slug === 'sample-left-drafting' ? { version: 'v1' } : undefined;
 }
 
 /** The release file the sample starts with: the board's six platforms, the final the master of v1. */
 export function leftReleaseSeed(slug: string): ReleaseFile | undefined {
-  if (slug !== 'sample-left-remaster' && slug !== 'sample-left-same' && slug !== 'sample-left-posting' && slug !== 'sample-left-done' && slug !== 'sample-left-drafting') return undefined;
+  if (slug !== 'sample-left-remaster' && slug !== 'sample-left-same' && slug !== 'sample-left-posting' && slug !== 'sample-left-released' && slug !== 'sample-left-done' && slug !== 'sample-left-drafting') return undefined;
   const f = boardRelease();
   const final = { path: 'cut/renders/v1-master.mp4', version: 'v1', namedAt: at('17:02'), name: `${LEFT_SAMPLES[slug].title} - FINAL.mp4`, companions: {} };
   if (slug === 'sample-left-remaster' || slug === 'sample-left-same') return { ...f, final, platforms: f.platforms.map((p) => ({ ...p, send: {} })) };
-  if (slug === 'sample-left-posting') return { ...f, final };
+  if (slug === 'sample-left-posting' || slug === 'sample-left-released') return { ...f, final };
   if (slug === 'sample-left-drafting') return { ...f, final, platforms: [] };
   return { ...f, final, platforms: f.platforms.map((p, k) => ({ ...p, send: { posted: p.send.posted ?? { at: at(`18:${String(10 + k * 5).padStart(2, '0')}`) }, ...(p.send.postedIn ? { postedIn: p.send.postedIn } : {}) } })) };
 }

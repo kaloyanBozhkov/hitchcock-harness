@@ -16,15 +16,16 @@ interface WorkingGet { working?: { rev: number; version?: string; fps: Timeline[
 
 /** The cut as the Edit page has it now: the working cut when it was edited past the newest version, else that version
  *  (the board's What's next reads it the same way, flow/useWhatsNext.ts). Undefined while it is read or when there is none. */
-export function useFilmCut(film: string, changed?: string): { tl?: Timeline; read: boolean } {
+export function useFilmCut(film: string, changed?: string): { tl?: Timeline; read: boolean; version?: string } {
   const { data: cut, error } = useJson<CutGet>(`/api/films/${encodeURIComponent(film)}/cut`, changed);
   const w = cut?.working ?? undefined;
   const own = !!w && ((!!w.edited && !w.equals) || (!!w.equals && w.equals !== cut?.current?.version));
   const { data: wj } = useJson<WorkingGet>(own ? `/api/films/${encodeURIComponent(film)}/cut/working` : undefined, changed);
   return useMemo(() => {
-    if (!own) return { tl: cut?.current ?? undefined, read: !!cut || !!error };
+    // `version`: the saved version this cut is exactly (its 480p is a picture of it), none while it has edits since
+    if (!own) return { tl: cut?.current ?? undefined, read: !!cut || !!error, ...(cut?.current && !(cut.working?.edited && !cut.working.equals) ? { version: cut.current.version } : {}) };
     const x = wj?.working;
-    return { tl: x ? { version: `w${x.rev}`, fps: x.fps, width: x.width, height: x.height, at: x.at, tracks: x.tracks, markers: x.markers ?? [] } : undefined, read: !!x };
+    return { tl: x ? { version: `w${x.rev}`, fps: x.fps, width: x.width, height: x.height, at: x.at, tracks: x.tracks, markers: x.markers ?? [] } : undefined, read: !!x, ...(x && cut?.working?.equals ? { version: cut.working.equals } : {}) };
   }, [own, cut, error, wj]);
 }
 

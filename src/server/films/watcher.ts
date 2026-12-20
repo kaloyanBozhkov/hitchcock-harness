@@ -8,7 +8,10 @@
 import { promises as fsp, realpathSync, statSync, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { harnessConfig } from '../config';
-import { findFilm } from './registry';
+import { findFilm, refreshReleasing } from './registry';
+import { LEFT_REL } from '@/components/edit/left';
+import { RELEASE_REL } from '@/components/release/file';
+import { FULL_PICTURE_RE, SETTLE_MS } from '@/components/edit/fullsize';
 import { filmRefStale, getFilmState, invalidateFilmState, markWatched, onFilmRefChanged, type FilmStateX, type StateDeps } from './state';
 import type { FilmRefX } from './registry';
 
@@ -26,11 +29,19 @@ interface FilmWatch {
   idleTimer?: ReturnType<typeof setTimeout>;
   retry?: ReturnType<typeof setTimeout>;
   timer?: ReturnType<typeof setTimeout>;
+  /** One more look once a full-size picture that changed has rested. */
+  settle?: ReturnType<typeof setTimeout>;
   fire?: () => void;
   /** Stops trusting the watch and opens it again in a while (the drive went away, or the folder did). */
   broken?: () => void;
   deps?: StateDeps;                               // tests only: how the state is found and built
+  /** A change in the files the sidebar's group is read from (the release file, What's next's ticks) since the last
+   *  rebuild: the registry reads them again first (registry.ts refreshReleasing), so Alma's own write moves the film. */
+  group?: boolean;
 }
+
+/** The files whose change can move a delivered film between the sidebar's groups. */
+const GROUP_FILES = new Set([path.normalize(LEFT_REL), path.normalize(RELEASE_REL)]);
 
 /** For tests: how a film is found and its state built (the registry and the folder otherwise). */
 export interface WatchOpts { find?: (slug: string) => Promise<FilmRefX | undefined>; state?: StateDeps }
@@ -61,6 +72,7 @@ function makeFire(slug: string, fw: FilmWatch): () => void {
     invalidateFilmState(slug);
     clearTimeout(fw.timer);
     fw.timer = setTimeout(async () => {
+      if (fw.group) { fw.group = false; await refreshReleasing(slug).catch(() => false); }
       invalidateFilmState(slug);
       if (!fw.listeners.size) return;   // an idle watch only keeps the state honest; the next page builds it
       const state = await getFilmState(slug, fw.deps).catch(() => undefined);
@@ -91,6 +103,14 @@ const IGNORED = /(\.nosync|__pycache__|\.DS_Store|\.blend1$|\.lock$|\.tmp$|\/har
 /** Changes deeper than this many folders below the film's folder are not looked at (as chokidar's depth 6 did). */
 const DEPTH = 6;
 
+/** A full-size picture (a take's "…-1080p.mp4", an upscaled cut) is taken only once nothing has been written to it for
+ *  SETTLE_MS (server/edit/fullsize.ts;). A file being written gives an event when it is made and
+ *  one when it is closed, none in between, so the rebuild after the last one comes too soon for it: the film is looked
+ *  at once more after SETTLE_MS (one look per burst, nothing on an interval), and the open pages then take the file. */
+export const SETTLE_LOOK_MS = SETTLE_MS + 300;
+/** True when a change at `rel` is a full-size picture: the film is looked at again once it has rested. */
+export const settles = (rel: string): boolean => FULL_PICTURE_RE.test(rel);
+
 /** True when a change at `rel` (relative to the film's folder) should rebuild the state. */
 export function counts(root: string, rel: string): boolean {
   if (rel.split(path.sep).length > DEPTH + 1) return false;
@@ -120,7 +140,13 @@ function openHandles(slug: string, fw: FilmWatch): void {
   fw.broken = onError;
   try {
     const h = watch(fw.root, { recursive: true, persistent: false }, (_ev, name) => {
+      if (name != null && GROUP_FILES.has(path.normalize(String(name)))) fw.group = true;
       if (name == null || counts(fw.root, String(name))) fire();
+      if (name != null && settles(String(name)) && counts(fw.root, String(name))) {
+        clearTimeout(fw.settle);
+        fw.settle = setTimeout(fire, SETTLE_LOOK_MS);
+        fw.settle.unref?.();
+      }
     });
     h.on('error', onError);
     fw.handles.push(h);
@@ -143,6 +169,7 @@ function closeWatch(slug: string): void {
   if (!fw) return;
   watches.delete(slug);
   clearTimeout(fw.timer);
+  clearTimeout(fw.settle);
   clearTimeout(fw.idleTimer);
   clearTimeout(fw.retry);
   markWatched(slug, false);

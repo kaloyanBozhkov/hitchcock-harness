@@ -5,6 +5,7 @@
 // has landed or is dropped this answers undefined and the Edit step reads What's next again.
 import type { FilmState, TaskCard } from '@/server/types';
 import { aimOf } from './derive';
+import { SCENE_PLAIN } from '@/lib/scene-id';
 
 /** Where one stands, furthest behind first: new previz and boards, the board check, the prompt, the go, the take. */
 export type WorkStage = 'boards' | 'check' | 'prompt' | 'go' | 'take';
@@ -59,7 +60,7 @@ export function editWork(s: FilmState, tasks: TaskCard[]): EditWork | undefined 
   // a sub-agent on a pick-up whose folders are not there yet, or on a retake of a scene in the cut
   for (const a of live) {
     const fix = /\bFIX-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/.exec(a.task.title)?.[0];
-    const scenes = a.ids.filter((x) => /^S\d+$/.test(x) && taken.has(x));
+    const scenes = a.ids.filter((x) => SCENE_PLAIN.test(x) && taken.has(x));
     if (!scenes.length) continue;
     if (/^pick/i.test(a.job.trim())) {
       if (!fix || items.some((i) => i.name === fix) || s.pickups?.some((p) => p.name === fix && (p.dropped || (p.landed && !p.generating)))) continue;

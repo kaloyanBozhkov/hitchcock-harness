@@ -11,7 +11,8 @@ import { storySampleState } from '../src/fixtures/story';
 import { atStoryStage, filmSubtitle, scriptScenes, storyWait, waitingKeys, waitingWords } from '../src/components/lib/derive';
 import { flowOf } from '../src/components/lib/flow';
 import { itemHref, waitItemsOf, waitsByStep } from '../src/components/flow/waitList';
-import { listedKeys, stillSent, storySent, withSent } from '../src/components/lib/sent';
+import { listedKeys, lockSent, stillSent, storySent, withSent } from '../src/components/lib/sent';
+import { sampleLockCards, resetStorySample } from '../src/fixtures/story';
 import type { FeedCard, FilmState, SceneRef, TaskCard } from '../src/server/types';
 
 let bad = 0, n = 0;
@@ -102,6 +103,28 @@ ok('a story sub-agent done: the item is back', storyKeys(W, [task('done')]).join
 const A = sample('sample-story-asks');
 ok('Alma\'s own card asks for the lock: one question, not two (the card)', !storyWait(A, []) && waitingKeys(A, []).filter((k) => k.startsWith('card:')).length === 2 && !storyKeys(A).length, waitingKeys(A, []));
 ok('with her cards at Story, the step waits ("2 wait for you")', flowOf(A, []).nodes.story.state === 'pick' && flowOf(A, []).nodes.story.short === '2 wait', flowOf(A, []).nodes.story.short);
+// her lock card has no yes (askMedia.ts lockAskOf): it stands for the item, worded as the item is, one question
+const AI = waitItemsOf(flowOf(A, []));
+const lockItem = AI.find((x) => x.key === 'card:ASK-script-lock-v2');
+ok('her lock card is listed once, with the lock as its word and answer, not "Yes or no"', !!lockItem && lockItem.word === 'Your lock' && lockItem.answer === 'your lock' && AI.filter((x) => x.key.startsWith('story:')).length === 0, AI.map((x) => [x.key, x.word, x.answer]));
+ok('her other story card still asks yes or no', AI.find((x) => x.key === 'card:ASK-story-v2-tobias')?.word === 'Yes or no');
+const settleCard: FilmState = { ...D, feed: { counts: {}, asks: [{ ...card('ASK-story-v3-settle', 'story'), title: 'Story v3: settle it?', ask: { kind: 'yes', options: [] } }] } };
+ok('her settle card stands for the story\'s read: one item, "Settle"', !storyKeys(settleCard).length && waitItemsOf(flowOf(settleCard, [])).map((x) => `${x.key}|${x.word}`).join() === 'card:ASK-story-v3-settle|Settle', waitItemsOf(flowOf(settleCard, [])).map((x) => [x.key, x.word]));
+// "Lock v2" pressed on the page with her card waiting: the item and her card leave at once, and stay out
+const LS = lockSent(A, 'script', 'v2', 1000);
+// the sample has a cast with a face still to pick: only the story's and the cards' keys count here
+const sk = (st: FilmState) => waitingKeys(st, []).filter((k) => !k.startsWith('gate:'));
+ok('the lock sent takes her lock card with it, not her other card', LS.map((x) => x.key).join() === 'story:script-v2,card:ASK-script-lock-v2', LS.map((x) => x.key));
+const AS = withSent(A, LS);
+ok('laid over the state: only her other card waits', sk(AS).join() === 'card:ASK-story-v2-tobias', sk(AS));
+resetStorySample('sample-story-asks');
+const noted = sampleLockCards('sample-story-asks', 'script', false).map((c) => c.key);
+const A2 = sample('sample-story-asks');
+ok('the server notes her lock card answered: off the state, the draft is the lock\'s own item', noted.join() === 'ASK-script-lock-v2' && sk(A2).join() === 'story:script-v2,card:ASK-story-v2-tobias', [noted, sk(A2)]);
+ok('…which the lock sent keeps aside, so only her other card waits', sk(withSent(A2, stillSent(A2, LS, 2000))).join() === 'card:ASK-story-v2-tobias', sk(withSent(A2, stillSent(A2, LS, 2000))));
+ok('pressed before the state shows her card answered, the draft\'s item is still kept aside', stillSent(A, LS, 2000).map((x) => x.key).join() === 'story:script-v2,card:ASK-script-lock-v2', stillSent(A, LS, 2000).map((x) => x.key));
+ok('a second press notes nothing more', sampleLockCards('sample-story-asks', 'script', false).length === 0);
+resetStorySample('sample-story-asks');
 const oneOther: FilmState = { ...W, feed: { counts: {}, asks: [card('ASK-story-wording', 'story')] } };
 ok('a story card that is not the lock, and the draft: both wait, counted on the step', storyKeys(oneOther).length === 1 && flowOf(oneOther, []).nodes.story.short === '2 wait' && flowOf(oneOther, []).nodes.story.status === '2 wait for you · v2 draft', flowOf(oneOther, []).nodes.story.status);
 

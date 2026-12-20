@@ -13,6 +13,7 @@ import type { FilmState, Timeline, TimelineClip, TimelineTrack } from '@/server/
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { usePage, useUIActions } from '@/components/data/ui';
 import { useFilm } from '@/components/data/film';
+import { useSceneNames } from '@/components/data/sceneNames';
 import { fmtDate, repoPath, smpte, takeLabel as takeIdLabel } from '@/components/lib/format';
 import { Header } from '@/components/shell/Header';
 import { Loading } from '@/components/shell/StageTitle';
@@ -55,14 +56,16 @@ import { RenderPlayer } from './RenderPlayer';
 import { playTag, type RenderRow } from './renderList';
 import { useDrawCount } from './drawCount';
 import { fileFrames, placeFile, replaceFile, trackForFile } from './placeFile';
-import { placeTake, takePieces, type TakeDrag } from './dragTake';
-import { clipFrames, clipTag, inFilm, mainTracks, ownShotOf, pickKey, picksWords, putShot, samePlace, sceneAnchor, sceneOrder, sceneOf, sceneRuns, shotClips, shotNo, shotOf, shotsOf, shotTimeline, subTag, takeNames, takeOutScene, takeOutShot, withPicks, type SceneRun, type TakeShots } from './shots';
-import { cellP, fromCellP } from './shotCols';
+import { dropTake, placeTake, takePieces, type DropAim, type TakeDrag } from './dragTake';
+import { layNoteTail } from './layCheck';
+import { clipFrames, clipTag, inFilm, mainTracks, ownShotOf, pickKey, picksCountWords, picksWords, putShot, samePlace, sceneAnchor, sceneOrder, sceneOf, sceneRuns, shotClips, shotNo, shotOf, shotsOf, shotTimeline, subTag, takeFile, takeNames, takeOutScene, takeShotOf, takeOutShot, takeScenes, withPicks, type SceneRun, type TakeShots } from './shots';
+import { MADE_FROM, madeWords } from './takeMade';
+import { cellP, fromCellP, plainTag } from './shotCols';
 import {
-  addMarker, clipName, deleteClip, deleteTrack, deleteEmptyTracks, emptyTracks, moveTrack, renameTrack, whyNotDeleteTrack, whyNotMoveTrack, deleteClips, groupDelta, moveClips, withPartners, canMoveToTrack, moveToTrack, optionWindow, swapSound, endF, findClip, lenF, partnerOf, patchClip, pictureAt, replaceTake, sameEdit, setLinked, speedOf, splitClip, startF, tidyOverlaps, toF, totalF, trimClip,
-  carryPlan, carrySound, relinkSound, takeRefusal, lockedWhy, pasteClips, type ClipRef, type Copied, type Edit,
+  addMarker, clipName, deleteClip, deleteTrack, deleteEmptyTracks, emptyTracks, moveTrack, renameTrack, whyNotDeleteTrack, whyNotMoveTrack, deleteClips, groupDelta, moveClips, withPartners, canMoveToTrack, whyNotMoveToTrack, moveToTrack, optionWindow, swapSound, endF, findClip, lenF, partnerOf, patchClip, pictureAt, replaceTake, sameEdit, setLinked, speedOf, splitClip, startF, tidyOverlaps, toF, totalF, trimClip,
+  carryPlan, carrySound, relinkSound, takeRefusal, lockedWhy, pasteClips, patchTrack, type ClipRef, type Copied, type Edit,
 } from './model';
-import { keepCleaned, pairPlaying, playHere, twinOf } from './cleaned';
+import { cleanedOptionFit, keepCleaned, pairPlaying, playHere, twinOf } from './cleaned';
 import { dissolvePlan, maxDissolveF, pressWords, removeGainPoint, saveStatus, setDissolve, setFlip, setSoundDissolve, smoothChange, soundJoin, stepTitle, stepUndoLine, tidyDissolves, withPresses, type Presses } from './controls';
 import { isLine, isSrtClip } from './subs';
 import { addBookmark, deleteMarker, markerName, moveMarker, nextMarker, renameMarker, unnamed } from './bookmarks';
@@ -75,22 +78,33 @@ import { LeftTab, useLeft } from './LeftTab';
 import { hasPlanned, isFirstPart, plannedCounts, retakeWords, sceneOfClip, shotSpan, PLANNED_RENDER_WHY } from './planned';
 import { earlySteps, goTakesAsk, makingScenes } from './early';
 import { leftInputBefore } from './leftInput';
+import { oneApproval } from '@/lib/flow-version';
 import { usePlan } from './usePlan';
 import { PlannedView } from './PlannedView';
 import { BoardsBack, EmptyCard, PlannedTakes } from './PlannedTakes';
-import { LayoutsBar, useLayouts } from './LayoutsBar';
-import { layoutInCut, layoutOfTake, layoutShotOfTake, sameShotIn, swapCheck, type Layout } from './layouts';
+import { LayoutsBar, useAllLayouts, useLayouts } from './LayoutsBar';
+import { layoutBlocks, layoutInCut, layoutOfTake, layoutShotOfTake, sameShotIn, swapCheck, type Layout } from './layouts';
 import { useSendAsUser } from '@/components/release/AskAlma';
 import { usePhoneFull } from './phoneFull';
+import { PhoneNoteBox, PhoneNoteFlags, usePhoneNotes, type PhoneNotesApi } from './PhoneNotes';
+import { pictureEquals } from './notesForAlma';
+import { Render480 } from './Render480';
+import { streamFlag, useCutStream } from './useCutStream';
+import { CutStreamCtl } from './CutStreamCtl';
 import { useEditRefSource } from './refSource';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { freshCount, hasOpenAt, intoOf, newTakes, readOpenAt, resolveOpenAt, withoutOpenAt, type NewTake, type OpenAt, type Opened } from './openAt';
+import { newerTakes, newerTryTitle, type NewerTake } from './newerTake';
 import { isNewTake, notNew, useBeginSeen, useSeenTakes } from './seenTakes';
 import { countWords, cutSrcs, inboxRows } from '@/components/takes/inbox';
 import { shotBefore } from '@/components/takes/incut';
 import { useDecided } from '@/components/takes/useDecided';
 import { otherKey, pickupView, type Placed } from './pickupRows';
+import { handRecordOf, placedView } from './placeView';
+import { cutSceneOrder, playOrder } from './filmOrder';
+import { bothSaid, filmNumbers, idWord, shotSaid as filmShotSaid, shownId, shownName, type SceneNumbers } from './filmNumbers';
 import type { ShotList } from '@/server/films/read/shotlist';
+import { useLinesGone } from './useLinesGone';
 
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
@@ -182,6 +196,9 @@ export function EditPage() {
   // (amber and held longer when it is about a change of Alma's: an undo said whose change it took back, 13 Nov)
   const [said, setSaid] = useState<{ text: string; k: number; amber?: boolean; ms?: number }>();
   const say = useCallback((text: string, o?: { amber?: boolean; ms?: number }) => setSaid({ text, k: Date.now(), ...o }), []);
+  const sn = useSceneNames();
+  // the spoken lines a lay takes out of the film (linesGone.ts): said in the message line and the step's words
+  const spokenGone = useLinesGone(film);
   useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(undefined), said.ms ?? 6000); return () => clearTimeout(t); }, [said]);
   useEffect(() => {
     try {
@@ -218,13 +235,18 @@ export function EditPage() {
   const shotScenes = state?.scenes;
   const savedCut = cut.current;
   const shots = useMemo(() => {
-    const v = pickupView({ takes: rawTakes, scenes: shotScenes ?? [], gens: shotList?.gens, checks: shotList?.checks, cut: savedCut, keep: keepPlaced.current });
-    return { ...v, waiting: rawWaiting, loaded: rawLoaded };
+    // the placing engine's records first (placeView.ts; only takes the server sent one for, the film's switch
+    // on): each piece under the scene and shot it shows; a pick-up's hand record (stands, shots file) wins
+    const pv = placedView(rawTakes, handRecordOf(shotList?.gens));
+    const v = pickupView({ takes: pv.takes, scenes: shotScenes ?? [], gens: shotList?.gens, checks: shotList?.checks, cut: savedCut, keep: keepPlaced.current });
+    return { ...v, ...(pv.notes.size ? { stands: new Map([...v.stands, ...pv.notes]) } : {}), joins: pv.joins, away: pv.away, waiting: rawWaiting, loaded: rawLoaded };
   }, [rawTakes, rawWaiting, rawLoaded, shotScenes, shotList, savedCut]);
   useEffect(() => { keepPlaced.current = shots.placed; }, [shots.placed]);
   // a scene's layouts: read again when the takes change; the layout whose takes the Takes view shows
-  const layouts = useLayouts(film, useMemo(() => (rawLoaded ? `takes|${shots.takes.map((t) => `${t.src}:${t.state}`).join('|')}` : ''), [rawLoaded, shots.takes]));
+  const { by: layouts, before: beforePlan } = useLayouts(film, useMemo(() => (rawLoaded ? `takes|${shots.takes.map((t) => `${t.src}:${t.state}`).join('|')}` : ''), [rawLoaded, shots.takes]));
   const [viewLay, setViewLay] = useState<{ scene: string; key: number }>();
+  // the scenes shown with "All layouts", every layout's takes one block under the other
+  const [layAll, setLayAll] = useAllLayouts(film);
   // the shots of other takes selected in the Takes view (ASKS 52): one a shot column of a scene, in any scenes. While
   // there is any, the film is shown and played with all of them in place (as one shot tried in place used to be);
   // nothing is saved until "Use in the film", which puts them all in as one step
@@ -386,8 +408,23 @@ export function EditPage() {
     saved: cut.lastSave, notice: cut.notice,
   }) : undefined), [hist, cut.newest, cut.equals, cut.edited, cut.lastSave, cut.notice]);
   const names = useMemo(() => takeNames(shots.takes, rawTl), [shots.takes, rawTl]);
+  // the numbers the page shows follow the take in the film: a scene whose film's take is placed
+  // by its under.json shows its shots by their place in that take; every id, record and file keeps the plan's numbers
+  const filmNo = useMemo(() => filmNumbers(shots.takes, savedCut, shots.by, names), [shots.takes, savedCut, shots.by, names]);
+  /** The film's numbers of a clip's scene (undefined: the plan's), and the plan's id of the shot it shows. */
+  const numOf = (c: TimelineClip): SceneNumbers | undefined => { const sc = filmNo.size ? sceneOf(c, shots.by) : undefined; return sc ? filmNo.get(sc) : undefined; };
+  const planIdOf = (c: TimelineClip): string | undefined => { const n = shotNo(c, shots.by); return n ? clipTag(c, shots.by) ?? String(n) : undefined; };
+  /** A clip's name as the page shows it ("… · shot 4"); `almaName`, as Alma reads it ("… · shot 4 of take 2 (the plan's shot 6)"). */
+  const showName = (c: TimelineClip): string => sn.text(shownName(clipName(c), numOf(c), planIdOf(c)));
+  const almaClip = (c: TimelineClip): string => shownName(clipName(c), numOf(c), planIdOf(c), true);
+  const uiWord = (sc: string, id: string) => idWord(filmNo.get(sc), id);
+  const almaWord = (sc: string, id: string) => idWord(filmNo.get(sc), id, true);
   /** The cut with every selected shot in its place: the tracks and the viewer show it; nothing is saved. */
-  const tryEdit = useMemo(() => (tl && picks.length ? withPicks(tl, picks, shots.by, names, 'try') : undefined), [tl, picks, shots.by, names]);
+  // the film's order of scenes (filmOrder.ts): the script's "Play order:", else the cut's; a scene with no clip
+  // in the cut is shown, tried and put back at its place in it (S7 between S2 and S3, not after the last scene by id)
+  const scriptText = state?.script?.markdown ?? '';
+  const playIds = useMemo(() => (state ? playOrder(scriptText, state.scenes.map((x) => x.id), cutSceneOrder(rawTl)) : undefined), [state, scriptText, rawTl]);
+  const tryEdit = useMemo(() => (tl && picks.length ? withPicks(tl, picks, shots.by, names, 'try', playIds) : undefined), [tl, picks, shots.by, names, playIds]);
   // the options of an effect (13 Nov): the other tries kept in the folder of the clip's file. One of them can
   // sit in the effect's place for listening; the film is not changed until it is used.
   const options = useOptions(film, rawTl);
@@ -400,7 +437,11 @@ export function EditPage() {
   }, [tl, sel, extra, selKey]);
   const nudgeOn = nudge && tl && nudge.v === tl.version && nudge.d ? nudge : undefined;
   const nudgeIds = useMemo(() => (nudgeOn && tl ? new Set(withPartners(tl, nudgeOn.refs).map((r) => r.clipId)) : undefined), [nudgeOn, tl]);
-  const selOptions = selAt && selAt.track.kind === 'audio' && isSoundFile(selAt.clip.src) ? options.get(dirOf(selAt.clip.src)) : undefined;
+  const selAll = selAt && selAt.track.kind === 'audio' && isSoundFile(selAt.clip.src) ? options.get(dirOf(selAt.clip.src)) : undefined;
+  // a cleaned clip lists only the cleanings of its own take that cover its stretch;
+  // why each other one cannot go there is said when it is asked for
+  const selFit = tl && sel && selAll ? cleanedOptionFit(tl, sel, selAll) : undefined;
+  const selOptions = selFit ? selFit.fit : selAll;
   const hearingOn = hearing && sel && sel.trackId === hearing.ref.trackId && sel.clipId === hearing.ref.clipId ? hearing : undefined;
   const heardOption = hearingOn ? selOptions?.find((o) => o.src === hearingOn.src) : undefined;
   const filmOption = selAt ? selOptions?.find((o) => o.src === selAt.clip.src || o.files.includes((selAt.clip.src ?? ''))) : undefined;
@@ -410,7 +451,8 @@ export function EditPage() {
     if (!tl || !heardSrc || !hearTrack || !hearClip) return undefined;
     const ref = { trackId: hearTrack, clipId: hearClip };
     const f = findClip(tl, ref);
-    const opts = f ? options.get(dirOf(f.clip.src)) : undefined;
+    const all = f ? options.get(dirOf(f.clip.src)) : undefined;
+    const opts = all ? (cleanedOptionFit(tl, ref, all)?.fit ?? all) : undefined;
     const o = opts?.find((x) => x.src === heardSrc);
     return f && o ? swapSound(tl, ref, o, opts?.find((x) => x.src === f.clip.src || x.files.includes((f.clip.src ?? '')))?.name) : undefined;
   }, [tl, options, heardSrc, hearTrack, hearClip]);
@@ -479,10 +521,11 @@ export function EditPage() {
   // the six early steps from the script on (15 Nov), read from the film's state and the cut on screen, as the board does
   const making = useMemo(() => new Set(state ? makingScenes(state) : []), [state]);
   const early = useMemo(() => (state ? earlySteps(state, empty ? undefined : leftTl ?? undefined) : undefined), [state, leftTl, empty]);
-  const leftInput = useMemo(() => (empty && early ? leftInputBefore(early, left.data) : leftInputOf({
+  const oneYes = oneApproval(state?.flow?.version);
+  const leftInput = useMemo(() => (empty && early ? leftInputBefore(early, left.data, oneYes) : leftInputOf({
     tl: leftTl, ref: cutRef, edited: cutEdited, versions: versionList, data: left.data, filmMaster, masterNow, marks: seedance.marks,
-    hasFull: sw.has, masterState, masterStale: masterStale?.reason, gapOf, history: hist, early,
-  })), [empty, early, leftTl, cutRef, cutEdited, versionList, left.data, filmMaster, masterNow, seedance.marks, sw.has, masterState, masterStale, gapOf, hist]);
+    hasFull: sw.has, masterState, masterStale: masterStale?.reason, gapOf, history: hist, early, oneYes,
+  })), [empty, early, leftTl, cutRef, cutEdited, versionList, left.data, filmMaster, masterNow, seedance.marks, sw.has, masterState, masterStale, gapOf, hist, oneYes]);
   const leftView = useMemo(() => (leftInput ? whatIsLeft(leftInput) : undefined), [leftInput]);
   // what was made from each version, for the Versions menu's marks and the History tab's words
   const ld = left.data;
@@ -512,6 +555,20 @@ export function EditPage() {
    *  2026), else the file's ends. */
   const framesOf = useCallback((c: TimelineClip) => clipFrames(c, shots.by, srcSeconds(c.src), fps), [shots.by, srcSeconds, fps]);
   const readOnly = !!viewing || cut.mode === 'none' || !!cut.saving;
+  /** Why the cut cannot be changed just now, with the way back, ending "then <then>" (an edit tool that
+   *  is off says why, never nothing). `blade` adds the states the timeline shows something that is not the cut:
+   *  shots from other takes tried in place, or another sound heard in the film; a cut made there could land in the
+   *  wrong place, so the blade waits for them to be used or put back. */
+  const lockWhy = (then: string, blade?: boolean): string | undefined => {
+    if (viewing) return `You are viewing ${viewing.version}, a saved version, which is read only. Press Restore ${viewing.version} or Back to the cut, then ${then}.`;
+    if (cut.mode === 'none') return 'There is no cut yet, so there is nothing to change.';
+    if (cut.saving) return `The cut is being saved. Wait a moment, then ${then}.`;
+    if (!blade) return undefined;
+    if (picks.length) return `The timeline is showing ${picksCountWords(picks)} from other takes in place, not the film. Press Use in the film or Back to the film (Esc), then ${then}.`;
+    if (hearEdit) return `You are listening to ${heardOption?.name ?? 'another sound'} in the film. Press Use in the film or Cancel (Esc), then ${then}.`;
+    return undefined;
+  };
+  const bladeWhy = lockWhy('cut', true);
   const tc = smpte(frame / fps, fps);
 
   // the pinned chip and the context's playhead follow the paused playhead (not every frame while playing)
@@ -543,7 +600,7 @@ export function EditPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is read once, when it changes
     if (o) setOpening({ o, t0: Date.now() });
   }, [openQ]);
-  const sceneIds = useMemo(() => state?.scenes.map((x) => x.id), [state?.scenes]);
+  const sceneIds = playIds;
   useEffect(() => {
     if (!opening) return;
     const final = Date.now() - opening.t0 > 6000;
@@ -552,7 +609,14 @@ export function EditPage() {
     /* eslint-disable react-hooks/set-state-in-effect -- applies the place once, when what it needs has loaded */
     setOpening(undefined);
     setRenderOn(undefined); setRate(0); setWatching(undefined); stopAt.current = undefined;
-    if (r.kind === 'sound') { setPicks([]); setHearing(r.hear ? { ref: r.ref, src: r.hear } : undefined); }
+    let refusedTry: string | undefined;
+    if (r.kind === 'sound') {
+      // a link's try that cannot go in a cleaned clip's place is not put there; the page says why instead
+      const all = r.hear && tl ? options.get(dirOf(findClip(tl, r.ref)?.clip.src)) : undefined;
+      const no = r.hear && all && tl ? cleanedOptionFit(tl, r.ref, all)?.why.get(r.hear) : undefined;
+      setPicks([]); setHearing(r.hear && !no ? { ref: r.ref, src: r.hear } : undefined);
+      refusedTry = no;
+    }
     if (r.kind === 'take') { setHearing(undefined); setSel(undefined); setBoxFolded(false); setLowerTab('takes'); setPicks((cur) => [...cur.filter((p) => !r.picks.some((q) => samePlace(p, q))), ...r.picks]); }
     if (r.kind === 'clip' || r.kind === 'sound') { setSel(r.ref); setExtra(undefined); }
     if (r.kind !== 'none' || r.frame !== undefined) setFrameRaw(Math.max(0, r.kind === 'none' ? r.frame! : r.frame));
@@ -560,7 +624,7 @@ export function EditPage() {
     // it in place, ready to play it in the cut; its scene stays open in the Takes view while that shot plays
     if (r.kind === 'take' && opening.before && tl) {
       const all = [...picks.filter((p) => !r.picks.some((q) => samePlace(p, q))), ...r.picks];
-      const tried = withPicks(tl, all, shots.by, names, 'try');
+      const tried = withPicks(tl, all, shots.by, names, 'try', sceneIds);
       const f0 = tried ? shotBefore(tried.tl, r.span[0], shots.by)?.from ?? r.span[0] : r.span[0];
       setFrameRaw(f0);
       setPin({ scene: r.picks[0].scene, from: f0, to: r.span[1] });
@@ -582,7 +646,16 @@ export function EditPage() {
         if (b.top < a.top + 28 || b.bottom > a.bottom) sc.scrollTo({ top: sc.scrollTop + (b.top - a.top) - Math.max(28, (a.height - b.height) / 2), behavior: 'smooth' });
       }, 260);
     }
-    if (r.kind !== 'frame' && r.say) say(opening.before && r.kind === 'take' ? r.say.replace('Press play to see it;', 'Press play to see it in the cut, from the shot before;') : r.say, { ms: 9000 });
+    if (refusedTry) say(refusedTry, { ms: 9000 });
+    else if (r.kind !== 'frame' && r.say) {
+      const said0 = opening.before && r.kind === 'take' ? r.say.replace('Press play to see it;', 'Press play to see it in the cut, from the shot before;') : r.say;
+      say(said0, { ms: 9000 });
+      // a take tried in place that would take spoken lines out of the film, used: said with it (linesGone.ts)
+      if (r.kind === 'take' && tl) {
+        const tried = withPicks(tl, [...picks.filter((p) => !r.picks.some((q) => samePlace(p, q))), ...r.picks], shots.by, names, 'try', sceneIds);
+        if (tried) void spokenGone(tl, tried.tl).then((g) => { if (g) say(`${said0} Used in the film, ${g.lines.length === 1 ? '1 line would leave it' : `${g.lines.length} lines would leave it`}: ${g.list}.`, { ms: 12000 }); });
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a place waits and when what it needs changes
   }, [opening, openTick, tl, cut.mode, shots.by, shots.takes, names, sceneIds, options, layouts]);
   // the takes not looked at yet (seenTakes.ts, the server's list, the same on every device): the "new" tag in the Takes
@@ -601,7 +674,8 @@ export function EditPage() {
   const { decided: takesDecided, ready: takesDecidedReady } = useDecided(film);
   const inboxCut = useMemo(() => cutSrcs(savedCut), [savedCut]);
   const inboxWords = shots.loaded && takesDecidedReady && savedCut ? countWords(shots.takes, looked, takesDecided, inboxCut) : '';
-  const newScenes = useMemo(() => new Set(shots.takes.filter(isNew).map((t) => t.scene)), [shots.takes, isNew]);
+  // (a pick-up over two scenes is new in each)
+  const newScenes = useMemo(() => new Set(shots.takes.filter(isNew).flatMap(takeScenes)), [shots.takes, isNew]);
   // stepping through the new takes here, from one to the other in the timeline view: the New takes page's list (inbox.ts inboxRows, the same looked-at
   // and decided state); a take stepped to stays listed while the page is open, so "2 of 5" holds still
   const [newHold, setNewHold] = useState<Set<string>>(() => new Set());
@@ -635,9 +709,19 @@ export function EditPage() {
     setPicks((cur) => [...cur.filter((p) => !samePlace(p, one)), one]);
     const c = mainTracks(tl).v?.clips.find((k) => k.id === x.clipId);
     if (c) setFrameRaw(Math.max(0, startF(c, tl.fps) - tl.fps));
-    say(`${x.pick.scene} shot ${x.pick.tag ?? x.pick.n} of ${names.get(x.pick.src) ?? x.name} is in place, not in the film yet. Press play to see it; Use in the film keeps it, Back to the film drops it.`, { ms: 9000 });
-  }, [tl, shots.by, layouts, names, say]);
+    say(`${x.pick.scene} ${filmShotSaid(filmNo.get(x.pick.scene), x.pick.tag ?? x.pick.n)} of ${names.get(x.pick.src) ?? x.name} is in place, not in the film yet. Press play to see it; Use in the film keeps it, Back to the film drops it.`, { ms: 9000 });
+  }, [tl, shots.by, layouts, names, say, filmNo]);
 
+  // a later take of a scene that is not in the film, looked at or not: the Inspector's "Newer take"
+  // row and the clip's quiet "newer take" mark; read once the decisions are in, so a take turned down never shows for a
+  // moment. Its press shows it in place, not in the film: its shot alone when the two takes' shots line up (the "1 new
+  // take" mark's way), else the whole take (the New takes stepper's way); Use in the film keeps it
+  const newer = useMemo(() => (tl && !viewing && shots.loaded && takesDecidedReady ? newerTakes(tl, shots.by, shots.takes, { decided: takesDecided, alias: shots.alias }) : undefined), [tl, viewing, shots.loaded, shots.by, shots.takes, shots.alias, takesDecided, takesDecidedReady]);
+  const tryNewer = useCallback((x: NewerTake) => {
+    if (x.shot) { tryNew({ trackId: x.trackId, clipId: x.clipId, count: x.count, pick: x.shot, name: x.take.name, srcs: [x.take.src] }); return; }
+    setRate(0); setWatching(undefined); setHearing(undefined); setRenderOn(undefined);
+    setOpening({ o: { take: x.take.src }, t0: Date.now(), before: true });
+  }, [tryNew]);
   const freshN = freshCount(fresh);
   // the step the film page sent the user to (`?step=`): What's next brings it into view
   const stepParam = params.get('step');
@@ -645,11 +729,14 @@ export function EditPage() {
 
   const selFound = tl && sel ? findClip(tl, sel) : undefined;
   // the shots selected in the Takes view (ASKS 52): Alma reads them, and that the film is shown with them, not changed
-  const picksSaid = picks.length ? ` · ${picks.length} ${picks.length === 1 ? 'shot' : 'shots'} from other takes shown in place, not in the film: ${picksWords(picks, state?.scenes.map((x) => x.id))}` : '';
+  // only the ones the film is shown with: a selected shot that is the film's own already changes nothing and is not said
+  // ("1 shot … shown in place" with nothing tried)
+  const picksShown = tryEdit ? picks.filter((p) => tryEdit.placed.some((q) => pickKey(q) === pickKey(p))) : [];
+  const picksSaid = picksShown.length ? ` · ${picksCountWords(picksShown)} from other takes shown in place, not in the film: ${picksWords(picksShown, state?.scenes.map((x) => x.id), almaWord)}` : '';
   // what Alma reads of the page: the film's own stage (it was always "stage 9", also for a film at stage 1 before its
   // script), the cut, and before the takes what the timeline holds (QC round two)
   const stageSaid = `stage ${state?.film.stage ?? 9}`;
-  usePage(empty ? `${stageSaid} · Edit · ${plan.data?.locked ? 'the script is locked, the timeline is being made' : 'no script yet'}${lowerTab === 'left' && leftView ? ` · ${leftChip(leftView, waitingN)}` : ''}` : tl ? `${stageSaid} · Edit ${viewing ? viewing.version : cut.equals ?? `${cutName} with edits`}${planned ? ` · ${plannedSaid(tl)}` : ''}${selFound ? ` · ${selFound.track.id} ${clipName(selFound.clip)}` : ''} · playhead ${restTc}${picksSaid}${lowerTab === 'left' && leftView ? ` · ${leftChip(leftView, waitingN)}` : ''}` : `${stageSaid} · Edit`,
+  usePage(empty ? `${stageSaid} · Edit · ${plan.data?.locked ? 'the script is locked, the timeline is being made' : 'no script yet'}${lowerTab === 'left' && leftView ? ` · ${leftChip(leftView, waitingN)}` : ''}` : tl ? `${stageSaid} · Edit ${viewing ? viewing.version : cut.equals ?? `${cutName} with edits`}${planned ? ` · ${plannedSaid(tl)}` : ''}${selFound ? ` · ${selFound.track.id} ${almaClip(selFound.clip)}` : ''} · playhead ${restTc}${picksSaid}${lowerTab === 'left' && leftView ? ` · ${leftChip(leftView, waitingN)}` : ''}` : `${stageSaid} · Edit`,
     phone ? 'Note at a timecode…' : empty && !plan.data?.locked ? 'Tell Alma the idea…' : 'Note at a timecode, or tell Alma what to cut…', phone ? ['Note at this timecode'] : ['What changed?', 'Render the 480p of this cut'], ['What changed in the last version?']);
 
   /** A shot as a version's note names it ("S2 shot 3"), when the shots are known (for the notes made here). */
@@ -854,7 +941,8 @@ export function EditPage() {
     say(refs.length ? `${refs.length} clips selected ${forward ? 'from the playhead on' : 'before the playhead'}, ${on}. The , and . keys move them a frame (Shift: five); drag one to move them all.` : `Nothing ${forward ? 'after' : 'before'} the playhead ${on}.`);
   };
   const nudgeBy = (step: number) => {
-    if (!tl || readOnly || !group.length) return;
+    if (!tl || !group.length) return;
+    if (readOnly) { say(lockWhy('move it') ?? ''); return; }
     setRenderOn(undefined);
     // the moves waiting are added to only while the same clips are selected: a nudge that could not move (d 0) used
     // to stay behind and the next , or . moved those clips, not the ones selected since (found by the chains, 14 Nov)
@@ -879,11 +967,12 @@ export function EditPage() {
     const inside = frame >= startF(f.clip, fps) && frame < endF(f.clip, fps);
     const at = inside ? tc : smpte(f.clip.at, fps);
     const p = tl && sel ? partnerOf(tl, sel) : undefined;
-    ui.about({ ...clipChip(f.track, f.clip), label: `Edit · ${f.track.id} · ${clipName(f.clip)} · ${at}` },
-      `${lead}, at ${at} on ${f.track.id}${p ? `+${p.trackId}` : ''}, ${clipName(f.clip)}`, 'What should change here…');
+    ui.about({ ...clipChip(f.track, f.clip), label: `Edit · ${f.track.id} · ${almaClip(f.clip)} · ${at}` },
+      `${lead}, at ${at} on ${f.track.id}${p ? `+${p.trackId}` : ''}, ${almaClip(f.clip)}`, 'What should change here…');
   };
   const splitHere = () => {
     if (!tl) return;
+    if (bladeWhy) { say(bladeWhy); return; }
     const f = selClip();
     if (f) { void apply(splitClip(tl, sel!, frame)); return; }
     const p = pictureAt(tl, frame);
@@ -921,11 +1010,12 @@ export function EditPage() {
   const nMarkers = tl?.markers.length ?? 0;
   useEffect(() => { setMarkerSel((i) => (i !== undefined && i < nMarkers ? i : undefined)); }, [nMarkers]);
   // a delete refused (a lock) keeps the selection, and the status line says why
-  const deleteSel = () => { if (tl && sel) { const e = group.length > 1 ? deleteClips(tl, group, ripple) : deleteClip(tl, sel, ripple); void apply(e); if (e) setSel(undefined); } };
+  const deleteSel = () => { if (tl && sel && readOnly) { say(lockWhy('delete') ?? ''); return; } if (tl && sel) { const e = group.length > 1 ? deleteClips(tl, group, ripple) : deleteClip(tl, sel, ripple); void apply(e); if (e) setSel(undefined); } };
   // D (DaVinci's enable/disable clip): the selected clips muted, or unmuted when all of them are; one step. Part of a clip:
   // split it at the two edges first (⌘B), then D on the piece (the cleaned dialogue)
   const muteSel = () => {
-    if (!tl || !sel || readOnly) return;
+    if (!tl || !sel) return;
+    if (readOnly) { say(lockWhy('mute it') ?? ''); return; }
     const refs = (group.length > 1 ? group : [sel]).filter((r) => { const x = findClip(tl, r); return x && x.track.kind !== 'captions'; });
     if (!refs.length) return;
     const allMuted = refs.every((r) => findClip(tl, r)?.clip.muted);
@@ -952,6 +1042,8 @@ export function EditPage() {
   // ---- the options of the selected effect
   const hearOption = (o: SoundOption) => {
     if (!selAt || !sel) return;
+    const no = selFit?.why.get(o.src);
+    if (no) { say(no); return; }
     const isFilm = o.src === selAt.clip.src || o.files.includes((selAt.clip.src ?? ''));
     setWatching(undefined); setPicks([]); setRenderOn(undefined);
     setHearing(isFilm ? undefined : { ref: sel, src: o.src });
@@ -971,8 +1063,22 @@ export function EditPage() {
   };
   const stopHearing = () => { stopAt.current = undefined; setRate(0); setHearing(undefined); };
   const putHeard = async () => {
-    if (!hearEdit || readOnly) return;
+    if (readOnly) return;
+    // never nothing in silence: an option that cannot go in the clip's place says why
+    if (!hearEdit) {
+      if (hearingOn) { say(selFit?.why.get(hearingOn.src) ?? 'That option cannot go in this clip’s place, so the film keeps the one it has.'); stopHearing(); }
+      return;
+    }
     const e = hearEdit;
+    // a cleaned clip follows its take (keepCleaned): an option whose place it would undo is refused here, in words
+    if (tl && hearingOn) {
+      const was = findClip(e.tl, hearingOn.ref)?.clip, now = findClip(keepCleaned(tl, e.tl).tl, hearingOn.ref)?.clip;
+      if (was && now && (now.src !== was.src || now.in !== was.in || now.out !== was.out)) {
+        say(`${heardOption ? heardOption.name.charAt(0).toUpperCase() + heardOption.name.slice(1) : 'That option'} cannot go in this clip’s place: the clip has to play the same stretch as the take under it.`);
+        stopHearing();
+        return;
+      }
+    }
     stopAt.current = undefined; setRate(0); setHearing(undefined);
     await apply(e);
   };
@@ -1084,13 +1190,35 @@ export function EditPage() {
   };
   /** A shot of a take, or the whole take, dropped from the Takes view on a picture track at frame `f`: laid
    *  there with its sound as a dropped file is (dragTake.ts), one step of the history. */
-  const placeTakeAt = async (d: TakeDrag, trackId: string, f: number) => {
+  const placeTakeAt = async (d: TakeDrag, trackId: string, f: number, aim?: DropAim) => {
     if (!tl || readOnly) return;
+    // on the main picture track's shots: in place of the clip it was held over, or between two at a join;
+    // the placement check's findings close its words, as for every lay
+    if (aim) {
+      const x = dropTake(tl, d, names.get(d.t.src) ?? d.t.name, by, aim);
+      if (!x.edit) { say(x.error ?? 'It could not be put there.'); return; }
+      const gone = await spokenGone(tl, x.edit.tl);
+      const ok = await apply({ ...x.edit, note: `${x.edit.note}${gone ? ` · ${gone.words}` : ''}${layNoteTail(tl, x.edit.tl, by, x.edit.twice ? ['twice'] : undefined)}` });
+      if (ok === false) return;
+      setSel(x.edit.ref); setExtra(undefined);
+      say(gone ? `${cap(x.edit.note)}. ${gone.say}.` : `${cap(x.edit.note)}. ⌘Z goes back.`, gone ? { ms: 12000 } : undefined);
+      return;
+    }
     const r = placeTake(tl, d, names.get(d.t.src) ?? d.t.name, trackId, f);
     if (!r.edit) { say(r.error ?? 'It could not be placed there.'); return; }
     await apply(r.edit);
     setSel(r.edit.ref); setExtra(undefined);
     say(`${cap(r.edit.note)}. ⌘Z takes it out.`);
+  };
+  /** A clip of V1 dragged onto another clip or a join (Tracks, moveShot.ts): one step, said as a lay is (the spoken lines
+   *  it takes out of the film, the placement check). */
+  const moveOntoLay = async (e: Edit & { ref: ClipRef }, before: Timeline) => {
+    if (readOnly) return;
+    const gone = await spokenGone(before, e.tl);
+    const ok = await apply({ ...e, note: `${e.note}${gone ? ` · ${gone.words}` : ''}${layNoteTail(before, e.tl, by)}` });
+    if (ok === false) return;
+    setSel(e.ref); setExtra(undefined);
+    say(gone ? `${cap(e.note)}. ${gone.say}.` : `${cap(e.note)}. ⌘Z goes back.`, gone ? { ms: 12000 } : undefined);
   };
   // the length the line on the timeline stands for while a shot or a take is dragged (0: it cannot be placed)
   const dragTakeLen = (() => { if (!dragTake) return 0; const p = takePieces(dragTake, names.get(dragTake.t.src) ?? dragTake.t.name, fps); return 'error' in p ? 0 : p.frames; })();
@@ -1194,7 +1322,7 @@ export function EditPage() {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setRate(0); setFrame(frame + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? fps : 1)); return; }
       if (k === 'i') { setInOut('head'); return; }
       if (k === 'o') { setInOut('tail'); return; }
-      if (k === 'b') { setTool((t) => (t === 'blade' ? 'select' : 'blade')); return; }
+      if (k === 'b') { if (bladeWhy && tool !== 'blade') { say(bladeWhy); return; } setTool((t) => (t === 'blade' ? 'select' : 'blade')); return; }
       if (k === 'a' || k === 'v') { setTool('select'); return; }
       if (e.shiftKey && (k === 'n' || k === 'p')) { e.preventDefault(); stepNewRef.current(k === 'n' ? 1 : -1); return; }
       if (k === 'n') { setSnap((s) => !s); return; }
@@ -1216,7 +1344,7 @@ export function EditPage() {
         if (e.key === 'Enter') { e.preventDefault(); nameMarker(markerSel); return; }
         if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); dropMarker(markerSel); return; }
       }
-      if (e.key === 'Enter' && hearingOn && hearEdit) { e.preventDefault(); void putHeard(); return; }
+      if (e.key === 'Enter' && hearingOn) { e.preventDefault(); void putHeard(); return; }
       if (k === 'escape' && renderOn) { setRate(0); setRenderOn(undefined); return; }
       // Enter with one subtitle line selected: its words open for retyping over its block
       if (e.key === 'Enter' && !e.shiftKey && sel && selAt && group.length <= 1 && isLine(selAt.clip) && !readOnly && !selAt.track.locked) { e.preventDefault(); retypeSel(); return; }
@@ -1245,6 +1373,27 @@ export function EditPage() {
     return () => window.removeEventListener('keydown', h);
   }, [phone]);
 
+  // the phone's notes at a stop (PhoneNotes.tsx): markers for Alma on the cut, sent together with one button;
+  // each names its moment as the one note at a timecode does (the shot and the take under the playhead there)
+  const phoneNotes = usePhoneNotes({
+    film, cut, fps, on: phone && !viewing && !empty && !!cut.current, cutLabel: pictureEquals(cut) ?? almaCut,
+    where: (f) => {
+      const p = tl ? pictureAt(tl, f) : undefined;
+      if (!p) return 'no picture there';
+      const sn = numOf(p.clip), id = sn ? planIdOf(p.clip) : undefined, sc = sn ? sceneOf(p.clip, shots.by) : undefined;
+      const n = sn && id && sc ? `${sc} ${bothSaid(sn, id)}` : noteNameOf(p.clip), name = almaClip(p.clip);
+      return n && n !== name ? `${n} · ${name}` : name;
+    },
+  });
+
+  // the phone's cut stream (useCutStream.ts): the working cut as one HLS stream of 480p pieces, made as it
+  // changes, no version saved; only where the phone has no file of this cut and the 480p could be asked for
+  const eqEarly = phone ? pictureEquals(cut) : undefined;
+  const fileEarly = !!eqEarly && ((cut.renders.proxy?.state === 'done' && cut.renders.proxy.version === eqEarly) || !!cut.refRenders?.proxy?.path
+    || (cut.renders.master?.state === 'done' && cut.renders.master.version === eqEarly) || !!cut.refRenders?.master?.path || (!!state?.master?.version && state.master.version === eqEarly));
+  // (?stream=1 tries it even where there is a file of the cut)
+  const cutStream = useCutStream(film, phone && !viewing && !empty && !planned && !!cut.current && (cut.mode === 'fixture' || state?.film.status !== 'delivered') && (!fileEarly || streamFlag() === '1'), cut.working?.rev);
+
   // the browser tests (tests/edit/) read the page's cut and state here; never in a production build
   useEffect(() => {
     if (process.env.NODE_ENV === 'production') return;
@@ -1257,7 +1406,7 @@ export function EditPage() {
       get steps() { return cut.landed(); }, rev: cut.working?.rev ?? null, newest: cut.newest ?? null, equals: cut.equals ?? null, edited: cut.edited, status: status ?? null,
       history: hist ? { at: hist.at, n: hist.steps.length, since: hist.since, words: hist.steps.map((x) => x.words) } : null, lastSave: cut.lastSave ?? null, names: cut.names,
       frame, rate, sel: sel ?? null, group, tool, ripple, snap, nudge: nudge ?? null, trying: picks.length ? picks : null, picks, tried: tryEdit ? { tl: tryEdit.tl, ids: tryEdit.ids } : null, boxFolded, takeMenu: takeMenu ?? null, watching: watching ?? null,
-      hearing: hearing ?? null, viewing: viewing?.version ?? null, total, undo, redo, said: said ?? null, tab: lowerTab, at: performance.now(),
+      hearing: hearing ?? null, viewing: viewing?.version ?? null, total, undo, redo, said: said ?? null, tab: lowerTab, at: performance.now(), stream: { ...cutStream, ctl: cutStream.ctl?.state ?? null },
     };
     (window as unknown as { __hhSetFrame?: (f: number) => void }).__hhSetFrame = (f: number) => { setRate(0); setFrame(f); };
   });
@@ -1280,9 +1429,11 @@ export function EditPage() {
   // Nov, ASKS 44: the player is always the live cut; a file is watched from the Renders tab); the phone does, as one
   // file decodes far better there than many takes under a live mix.
   // (the 480p of the version the cut equals: one of an older state is never played as this cut)
+  // (on the phone, also while the cut differs from its version only in markers: a note saved there, notesForAlma.ts)
+  const eqPic = phone ? pictureEquals(cut) : cut.equals;
   const proxyFile = viewing
     ? viewing.renders?.proxy?.path
-    : !cut.equals ? undefined : (proxyR?.state === 'done' && proxyR.path && proxyR.version === cut.equals ? proxyR.path : undefined) ?? cut.refRenders?.proxy?.path;
+    : !eqPic ? undefined : (proxyR?.state === 'done' && proxyR.path && proxyR.version === eqPic ? proxyR.path : undefined) ?? cut.refRenders?.proxy?.path;
   // the 1080p view plays the full-size pieces (never while trying a take or hearing an edit: those play the takes). The
   // phone never plays them: many full-size files started, stopped and sought in step is what stutters there (16 Nov)
   const fullView = phone || peek480 || tryEdit ? undefined : fullFor;
@@ -1292,11 +1443,13 @@ export function EditPage() {
   // none: it plays live, and PhoneEdit says so in its quiet line.
   const phoneOwn = phone ? phonePick({
     viewing: viewing ? { proxy: viewing.renders?.proxy?.path, master: viewing.renders?.master?.path } : undefined,
-    equals: cut.equals, proxy: proxyFile,
-    master: cut.equals ? (cut.renders.master?.state === 'done' && cut.renders.master.version === cut.equals ? cut.renders.master.path : undefined) ?? cut.refRenders?.master?.path : undefined,
-    delivered: state.master?.version && state.master.version === cut.equals ? state.master.path : undefined,
+    equals: eqPic, proxy: proxyFile,
+    master: eqPic ? (cut.renders.master?.state === 'done' && cut.renders.master.version === eqPic ? cut.renders.master.path : undefined) ?? cut.refRenders?.master?.path : undefined,
+    delivered: state.master?.version && state.master.version === eqPic ? state.master.path : undefined,
   }) : undefined;
   const phoneFile = phoneOwn ? repoPath(state.film.folder, state.film.repo, phoneOwn.path) : undefined;
+  // no file of this cut: its stream, once made (useCutStream.ts)
+  const phoneStream = !phoneFile || cutStream.forced ? cutStream.url : undefined;
   // the request for Alma's box: the marked takes, their shots and timecodes in the cut, the version; nothing is sent
   const askSeedance = () => {
     const takes = (check?.takes ?? []).filter((t) => seedance.marks.has(t.src));
@@ -1344,7 +1497,7 @@ export function EditPage() {
   const pic = pictureAt(shown ?? tl, frame);
   // "Note to Alma": the box opens empty about the playhead's moment, shown as its chip
   const noteToAlma = () => ui.about({ id: `tc:${tc}`, label: `${pic?.clip.takeRef?.scene ?? 'cut'} · ${tc}` },
-    `the moment ${tc} in cut ${almaCut}${pic ? ` (${clipName(pic.clip)})` : ''}`, 'Say something about this moment…');
+    `the moment ${tc} in cut ${almaCut}${pic ? ` (${almaClip(pic.clip)})` : ''}`, 'Say something about this moment…');
   // the line of the script under the playhead (the timeline from day one): what "At the playhead" says with no picture
   const mainA = mainTracks(shown ?? tl).a;
   const lineHere = planned ? mainA?.clips.find((c) => c.plan === 'line' && !c.muted && startF(c, fps) <= frame && endF(c, fps) > frame) : undefined;
@@ -1393,28 +1546,30 @@ export function EditPage() {
       },
     },
   };
-  const transport = (
+  // the phone, with no one file of this cut to play: no live play, "Render it in 480p" in the play button's place
+  const transportRow = (center?: React.ReactNode) => (
     <div className="flex items-center justify-center gap-2">
       <button type="button" aria-label="To the start" onClick={() => { setRate(0); setFrame(0); }} className="flex size-8 cursor-pointer items-center justify-center rounded-full text-sub hover:text-ink"><span className="flex items-center"><span className="h-3 w-[2px] bg-current" /><IconChevronLeft size={13} /></span></button>
       <button type="button" aria-label="Back one frame" onClick={() => { setRate(0); setFrame(frame - 1); }} className="flex size-8 cursor-pointer items-center justify-center rounded-full text-sub hover:text-ink"><IconChevronLeft size={14} /></button>
-      <button type="button" aria-label={rate ? 'Pause' : 'Play'} onClick={() => { if (watching) { setWatching(undefined); setRate(frame >= total ? (setFrame(0), 1) : 1); return; } setRate((r) => (r ? 0 : (frame >= total ? (setFrame(0), 1) : 1))); }} className="flex size-11 cursor-pointer items-center justify-center rounded-full bg-ink text-bg">
+      {center ?? <button key="play" type="button" aria-label={rate ? 'Pause' : 'Play'} onClick={() => { if (watching) { setWatching(undefined); setRate(frame >= total ? (setFrame(0), 1) : 1); return; } setRate((r) => (r ? 0 : (frame >= total ? (setFrame(0), 1) : 1))); }} className={cn('flex size-11 cursor-pointer items-center justify-center rounded-full bg-ink text-bg', phone && 'duration-200 animate-in fade-in-0')}>
         {rate ? <span className="flex gap-[3px]"><span className="h-3 w-[3px] bg-bg" /><span className="h-3 w-[3px] bg-bg" /></span> : <IconPlay size={13} />}
-      </button>
+      </button>}
       <button type="button" aria-label="Forward one frame" onClick={() => { setRate(0); setFrame(frame + 1); }} className="flex size-8 cursor-pointer items-center justify-center rounded-full text-sub hover:text-ink"><IconChevronRight size={14} /></button>
       <button type="button" aria-label="To the end" onClick={() => { setRate(0); setFrame(total); }} className="flex size-8 cursor-pointer items-center justify-center rounded-full text-sub hover:text-ink"><span className="flex items-center"><IconChevronRight size={13} /><span className="h-3 w-[2px] bg-current" /></span></button>
     </div>
   );
+  const transport = transportRow();
   const viewer = (
     <>
-    <Viewer key={`${tryEdit ? `try:${picks.map(pickKey).join(',')}` : hearEdit ? 'hear' : fullView ? 'full' : soloed.size ? 'solo' : pressOn ? 'cut' : phoneFile ?? 'cut'}`} tl={shown ?? tl} frame={frame} rate={rate} total={total} file={phoneFile} solo={soloed}
+    <Viewer key={`${tryEdit ? `try:${picks.map(pickKey).join(',')}` : hearEdit ? 'hear' : fullView ? 'full' : soloed.size ? 'solo' : pressOn ? 'cut' : phoneStream ?? phoneFile ?? 'cut'}`} tl={shown ?? tl} frame={frame} rate={rate} total={total} file={phoneStream ? undefined : phoneFile} stream={phoneStream} onStreamFail={cutStream.failPlay} solo={soloed}
       full={fullView} onLoading={sw.setLoading} onFail={fullView ? sw.fail : undefined}
       onFrame={(f) => { setFrameRaw(f); if (stopAt.current !== undefined && f >= stopAt.current) { stopAt.current = undefined; setRate(0); } }} onEnd={() => setRate(0)}
-      className={cn('absolute inset-0 size-full bg-black object-contain', phoneFile && 'duration-200 animate-in fade-in-0')} />
+      className={cn('absolute inset-0 size-full bg-black object-contain', (phoneFile || phoneStream) && 'duration-200 animate-in fade-in-0')} />
     {/* the subtitle line under the playhead, always drawn over the live player; only the phone's 480p file has the lines
         in its picture already */}
-    <SubtitleOverlay film={film} tl={shown ?? tl} frame={frame} burnt={!fixture && !!phoneFile} />
+    <SubtitleOverlay film={film} tl={shown ?? tl} frame={frame} burnt={!fixture && (!!phoneFile || !!phoneStream)} />
     {/* before the takes are in (15 Nov): the line being read, the planned shot, the board; nothing at all yet */}
-    {planned && !phoneFile && <PlannedView tl={shown ?? tl} frame={frame} />}
+    {planned && !phoneFile && !phoneStream && <PlannedView tl={shown ?? tl} frame={frame} playing={rate !== 0} />}
     {empty && <span data-nothing-yet className="pointer-events-none absolute inset-0 flex items-center justify-center"><span className="rounded-[5px] border border-white/15 px-1.5 py-px text-[11px] text-sub">Nothing to play yet</span></span>}
     {/* while a join on the picture is moved: the first frame after it, as it would be */}
     {peek && (
@@ -1427,18 +1582,26 @@ export function EditPage() {
   const crumbs = [{ label: 'Films' }, { label: state.film.title, href: base }, { label: 'Edit' }, { label: cutName }];
 
   if (phone) {
+    // no one file of this cut, and one can be made here: no live play at all, "Render it in 480p" in the play
+    // button's place, here and in full screen; the play button comes back, with the file, when it lands
+    // the cut's stream first (useCutStream.ts): "Preparing · N%" in the play button's place while it is made, then the
+    // play button; where the stream's way is not open (no HLS here, a failure) the 480p file's way, as before
+    const render480 = !phoneFile && !phoneStream && !empty && !planned && !viewing && !settled
+      ? (cutStream.ctl && !cutStream.fallback ? <CutStreamCtl ctl={cutStream.ctl} big />
+        : <PhoneRender480 store={cut.rendersStore} version={cut.ref ?? ''} edited={!cut.equals} onAsk={() => void cut.renderProxy()} />)
+      : undefined;
     return (
       <PhoneEdit state={state} tl={tl} pic={picFrame} name={empty ? '' : viewing?.version ?? cut.equals ?? `${cutName} with edits`} frame={frame} fps={fps} total={total} setFrame={(f) => { setRate(0); setFrame(f); }}
-        playing={rate !== 0} onPlay={() => setRate((r) => (r ? 0 : (frame >= total ? (setFrame(0), 1) : 1)))} viewer={viewer} transport={transport} file={phoneOwn?.kind} ahead={ahead && !settled ? aheadFigures : undefined}
-        // played live (no file of this cut): the quiet line says so, and asks for the 480p where one can be made. No 480p
-        // to ask for before there is a cut, of a cut that still holds planned clips (as on the desktop), of an older
-        // version viewed, nor on a delivered film (nothing here runs)
-        smoother={phoneFile || empty ? undefined
+        playing={rate !== 0} onPlay={() => setRate((r) => (r ? 0 : (frame >= total ? (setFrame(0), 1) : 1)))} viewer={viewer} transport={render480 ? transportRow(render480) : transport} playCtl={render480} file={phoneStream ? 'stream' : phoneOwn?.kind} ahead={ahead && !settled ? aheadFigures : undefined}
+        // played live where no 480p can be asked for here: the quiet line says why. Not before there is a cut, of a cut
+        // that still holds planned clips (as on the desktop), of an older version viewed, nor on a delivered film
+        // the stream made but not playing here (useCutStream.ts didNotPlay): one quiet line, the 480p's way below it
+        smoother={cutStream.didNotPlay ? <PhoneLine words="The stream did not play on this phone: the 480p file's way instead" title={cutStream.didNotPlay} />
+          : phoneFile || phoneStream || empty || render480 ? undefined
           : planned ? <PhoneLine words="Played live: planned clips are not rendered yet" />
           : viewing ? <PhoneLine words={`Played live: ${viewing.version} has no 480p or master`} />
-          : settled ? <PhoneLine words="Played live: this cut has no 480p or master" />
-          : <PhoneSmoother store={cut.rendersStore} version={cut.ref ?? ''} edited={!cut.equals} onAsk={() => void cut.renderProxy()} />}
-        crumbs={crumbs} onNote={noteToAlma} />
+          : <PhoneLine words="Played live: this cut has no 480p or master" />}
+        crumbs={crumbs} onNote={noteToAlma} notes={phoneNotes.on ? phoneNotes : undefined} />
     );
   }
 
@@ -1475,7 +1638,7 @@ export function EditPage() {
   // in her box first, since it replaces lines that are there
   const askSubtitles = (again = false) => {
     const r = subtitlesAsk({ tl: { ...tl, version: almaName }, recipe: editRecipe, state, again, sceneOf: (c) => sceneOf(c, shots.by),
-      takeOf: (c) => { const sc = sceneOf(c, shots.by), n = shotNo(c, shots.by); return `${sc ? `${sc} · ` : ''}${names.get(c.src ?? '') ?? c.takeRef?.take ?? clipName(c)}${n ? ` · shot ${n}` : ''}`; } });
+      takeOf: (c) => { const sc = sceneOf(c, shots.by), n = shotNo(c, shots.by); return `${sc ? `${sc} · ` : ''}${names.get(c.src ?? '') ?? c.takeRef?.take ?? clipName(c)}${n ? ` · ${bothSaid(numOf(c), planIdOf(c) ?? n)}` : ''}`; } });
     if (again) ui.command(r.chip, r.text);
     else if (!sending) setSending({ text: r.text, chip: r.chip, said: 'Sent to Alma: create subtitles. The lines come into the cut when she is done.' });
   };
@@ -1536,8 +1699,10 @@ export function EditPage() {
       {/* the pointer and the blade, with DaVinci's keys (the user, 13 Nov): A selects, B cuts where you click */}
       <div className="flex flex-none rounded-lg border border-edge p-0.5">
         {(['select', 'blade'] as const).map((t) => (
-          <button key={t} type="button" aria-pressed={tool === t} onClick={() => setTool(t)} title={t === 'select' ? 'Pointer: select, move, trim (A)' : 'Blade: click a shot or a sound to cut it there (B). Then A, click the piece, Delete.'}
-            className={cn('inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-[12px] transition-colors duration-150', tool === t ? 'bg-raised text-ink' : 'text-sub hover:text-ink')}>
+          <button key={t} type="button" aria-pressed={tool === t} aria-disabled={t === 'blade' && bladeWhy ? true : undefined} data-blade-off={t === 'blade' && bladeWhy ? '' : undefined}
+            onClick={() => { if (t === 'blade' && bladeWhy) { say(bladeWhy); return; } setTool(t); }}
+            title={t === 'select' ? 'Pointer: select, move, trim (A)' : bladeWhy ? `Blade is off: ${bladeWhy}` : 'Blade: click a shot or a sound to cut it there (B). Then A, click the piece, Delete.'}
+            className={cn('inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-[12px] transition-[color,background-color,opacity] duration-200', tool === t ? 'bg-raised text-ink' : 'text-sub hover:text-ink', t === 'blade' && bladeWhy && 'cursor-default opacity-45 hover:text-sub')}>
             {t === 'select' ? 'Pointer' : 'Blade'}<span className="rounded-[4px] border border-edge-strong px-1 text-[10.5px] text-sub">{t === 'select' ? 'A' : 'B'}</span>
           </button>
         ))}
@@ -1585,8 +1750,8 @@ export function EditPage() {
             <span className="truncate text-ink-3">Hearing only {tl.tracks.filter((t) => soloed.has(t.id)).map((t) => t.name).join(' and ')}</span>
             <button type="button" onClick={() => setSoloed(new Set())} className="flex-none cursor-pointer text-[12px] text-sub underline decoration-edge-strong underline-offset-4 hover:text-ink">Hear everything</button>
           </>
-        ) : said ? <span key={said.k} data-said={said.amber ? 'alma' : 'user'} className={cn('line-in truncate', said.amber ? 'text-warn' : 'text-ink-3')} title={said.text}>{said.text}</span>
-        : tool === 'blade' ? <span className="truncate text-ink-3">Blade: click where to cut. A goes back to the pointer.</span> : shots.waiting ? `Cutting ${shots.waiting} ${shots.waiting === 1 ? 'take' : 'takes'} into shots…` : ''}
+        ) : said ? <span key={said.k} data-said={said.amber ? 'alma' : 'user'} className={cn('line-in truncate', said.amber ? 'text-warn' : 'text-ink-3')} title={sn.text(said.text)}>{sn.text(said.text)}</span>
+        : tool === 'blade' ? <span key={bladeWhy ? 'off' : 'on'} className="line-in truncate text-ink-3" title={bladeWhy}>{bladeWhy ?? 'Blade: click where to cut. A goes back to the pointer.'}</span> : shots.waiting ? `Cutting ${shots.waiting} ${shots.waiting === 1 ? 'take' : 'takes'} into shots…` : ''}
       </span>
       <Btn className="h-7 text-[12px]" onClick={askAlma} title="Prefill the composer with the selection as SMPTE">Ask Alma</Btn>
     </div>
@@ -1599,11 +1764,22 @@ export function EditPage() {
   const selShotN = selFound ? shotNo(selFound.clip, by) : undefined;
   const selScene = selFound ? sceneOf(selFound.clip, by) : undefined;
   const picShot = pic ? shotNo(pic.clip, by) : undefined;
+  // the shot under the playhead and the selected one as the page shows them: "shot 4"
+  const picSaid = pic && picShot ? filmShotSaid(numOf(pic.clip), planIdOf(pic.clip) ?? picShot) : '';
+  const selSaid = selFound && selShotN ? shownId(numOf(selFound.clip), planIdOf(selFound.clip) ?? selShotN) : null;
   const picScene = pic ? sceneOf(pic.clip, by) : undefined;
   const pinned = pin && frame >= pin.from && frame <= pin.to ? pin.scene : undefined;
   const openId = watching?.scene ?? selScene ?? pinned ?? picScene ?? (planned ? runs.find((r) => r.from <= frame && frame < r.to)?.scene : undefined);
   const gridScene = openId ? state.scenes.find((x) => x.id === openId) ?? { id: openId } : undefined;
   const takeLabel = (c: TimelineClip) => cap1(names.get((c.src ?? '')) ?? c.takeRef?.take ?? clipName(c));
+  /** What made the take a clip plays: "Seedance 2.5 · 480p draft"; "Model not recorded" for a take with nothing on
+   *  record; undefined for a clip that is no take. A processed copy says its take's (takeFile). One quiet line that never wraps. */
+  const madeLine = (t: TakeShots | undefined) => {
+    if (!t) return undefined;
+    const w = madeWords(t.madeBy);
+    return <span data-take-made="" title={w ? `Made with ${w}, as ${MADE_FROM[t.madeBy!.from]} says` : 'Nothing on record says what made this take'} className="truncate text-[12px] leading-snug text-mute">{w ?? 'Model not recorded'}</span>;
+  };
+  const takeOf = (c: TimelineClip) => by.get(takeFile(c) ?? '') ?? by.get(c.src ?? '');
   const secsOf = (f: number) => `${(Math.round((f / fps) * 10) / 10).toFixed(1)} s`;
   /** A shot as a version's note names it ("S2 shot 3"), when the shots are known. */
   const noteName = (c: TimelineClip) => { const n = shotNo(c, by), sc = sceneOf(c, by); return n && sc ? `${sc} shot ${n}` : undefined; };
@@ -1615,12 +1791,13 @@ export function EditPage() {
   /** The film's own clip of the watched shot, when the film uses exactly that take's shot (of its id, "7b"). */
   const watchedInFilm = watching ? mainTracks(tl).v?.clips.find((x) => x.src === watching.src && shotNo(x, by) === watching.n && (!watching.tag || clipTag(x, by) === watching.tag)) : undefined;
   /** "shot 3", "shot 7b": a shot of a take as the page names it. */
-  const shotSaid = (n: number, tag?: string) => `shot ${tag ?? n}`;
+  // with `scene`: as the page shows it, by the film's take; without, the plan's (what is written)
+  const shotSaid = (n: number, tag?: string, scene?: string) => (scene ? filmShotSaid(filmNo.get(scene), tag ?? n) : `shot ${plainTag(tag ?? String(n))}`);
   // ---- several shots selected (ASKS 52, the user, 14 Nov: "click through them, press play, and it would play basically
   // the ones that you've selected"). A click on a shot plays it from its take, as before, and selects it: one a shot
   // column of a scene, in any scenes. The film is then shown, scrubbed and played with every one of them in place.
-  const order = state.scenes.map((x) => x.id);
-  // ---- a scene's layouts : the open scene's layouts, the one the cut uses, the one whose takes
+  const order = playIds ?? state.scenes.map((x) => x.id);
+  // ---- a scene's layouts (Flow v3.3 item 12): the open scene's layouts, the one the cut uses, the one whose takes
   // the Takes view shows. A shot of another layout's take goes into a place of the layout the cut uses: its safe swap
   // (the same framing and line) when it has one, else the place with its number; the warnings are said, never a refusal.
   const sceneLays: Layout[] = gridScene ? layouts.get(gridScene.id) ?? [] : [];
@@ -1629,6 +1806,8 @@ export function EditPage() {
     ? (viewLay?.scene === gridScene.id ? sceneLays.find((l) => l.key === viewLay.key) : undefined) ?? layIn ?? sceneLays.find((l) => l.current) ?? sceneLays[sceneLays.length - 1]
     : undefined;
   const layForeign = !!layView && !!layIn && layView.key !== layIn.key;
+  // "All layouts": one block a layout, each drawn as its own tab draws it (layouts.ts layoutBlocks)
+  const layBlocks = gridScene && sceneLays.length > 1 && layAll.has(gridScene.id) ? layoutBlocks(sceneLays, gridScene.id, shots.takes, layIn) : undefined;
   /** Where shot `n` of take `t` goes when the take is of another layout than the one its scene uses in the cut (place
    *  `to` when given), and what that swap means; undefined for a take of the layout in use. */
   const swapOf = (t: TakeShots, n: number, to?: number, tag?: string) => {
@@ -1665,14 +1844,23 @@ export function EditPage() {
     // a shot of another layout's take goes into a place of the layout the cut uses: one shot a place
     const sw = swapOf(t, n, undefined, tag);
     const into = sw ? { to: sw.to, layout: sw.layout } : undefined;
-    const one: Trying = { scene: t.scene, n, src: t.src, ...(into ? { into } : {}), ...(tag ? { tag } : {}) };
+    // `at`: the playhead now, where a new beat with nothing of its own in the cut goes
+    const one: Trying = { scene: t.scene, n, src: t.src, ...(into ? { into } : {}), ...(tag ? { tag } : {}), at: frame };
     // one shot a place: a shot with a letter ("7b") shares its column with the other letters
     const next = [...picks.filter((p) => !samePlace(p, one)), one];
     setPicks(next);
     // not in the film: it plays in the cut, the cut with it in place as the viewer and the
     // timeline show it: the whole shot before, this shot, then the film on until stopped; nothing is saved
+    takeRefusal();
     const e = withPicks(tl, next, by, names, 'try', order);
     const pl = e?.placed.find((x) => x.src === t.src && x.n === n && x.tag === tag);
+    // a shot that cannot go in by its number (shots.ts sameMoment) is not selected: why is said, as Use in
+    // the film would say it
+    const no = takeRefusal();
+    // it is still watched from its take (a landed
+    // pick-up beside a film take numbered in its own order could not be tried in place, and the click did nothing else)
+    if (!pl && no) { say(no, { ms: 9000 }); setWatching({ scene: t.scene, n, src: t.src, k: nextK(), ...(tag ? { tag } : {}) }); return; }
+    setPicks(next);
     if (e && pl) {
       const f0 = shotBefore(e.tl, pl.at, by)?.from ?? pl.at;
       setFrameRaw(f0);
@@ -1686,15 +1874,23 @@ export function EditPage() {
     if (watching?.src === t.src && watching.n === n && watching.tag === tag) setWatching(undefined);
   };
   const backToFilm = () => { setRate(0); setWatching(undefined); setPicks([]); };
+  /** A take cut differently from the film's take of its scene: the whole take in the scene's
+   *  place, its shots in its own order, not in the film yet (the New takes stepper's way: openAt.ts puts it in whole);
+   *  Use in the film keeps it as one step, Back to the film drops it. */
+  const tryWhole = (t: TakeShots) => {
+    setRate(0); setWatching(undefined); setHearing(undefined); setRenderOn(undefined);
+    setOpening({ o: { take: t.src }, t0: Date.now(), before: true });
+  };
+  const unpickWhole = (t: TakeShots) => { setRate(0); setPicks((cur) => cur.filter((p) => !(p.whole && p.src === t.src))); };
   /** Why chosen shots made no edit, when no lock said so ("Use in the film" must never do nothing in silence). */
   const notPutWhy = (ps: Trying[]) => {
-    const what = picksWords(ps, order);
+    const what = picksWords(ps, order, uiWord);
     if (ps.some((p) => !by.get(p.src))) return `${what} not put in the film: its take is not cut into shots yet. Try again in a moment.`;
     return `${what} not put in the film: the film has ${ps.length === 1 ? 'it' : 'them'} there already.`;
   };
   /** Said when the step was not kept: the film is as it was. `busy`: the cut was still saving the change before (read
    *  before the step, as commit reads it); else the server refused it and its reason is the note above the timeline. */
-  const notKept = (ps: Trying[], busy: boolean) => say(`${picksWords(ps, order)} not put in the film: ${busy ? 'the last change was still being saved. Try again in a moment' : 'the change was not kept, why is above the timeline'}. The film is as it was.`, { ms: 9000 });
+  const notKept = (ps: Trying[], busy: boolean) => say(`${picksWords(ps, order, uiWord)} not put in the film: ${busy ? 'the last change was still being saved. Try again in a moment' : 'the change was not kept, why is above the timeline'}. The film is as it was.`, { ms: 9000 });
   /** "Use in the film": every selected shot in its place, one step of the history; one Undo takes them all out. */
   const putPicks = async () => {
     if (readOnly || !picks.length) return;
@@ -1703,27 +1899,31 @@ export function EditPage() {
     const ps = picks;
     setRate(0); setWatching(undefined); setPicks([]); setBoxFolded(false);
     if (!e) { say(takeRefusal() ?? notPutWhy(ps)); return; }
+    const gone = await spokenGone(tl, e.tl);
     const busy = !!cut.busy();
-    if ((await apply({ ...e, note: `${e.note}${note}` })) === false) { notKept(ps, busy); return; }
+    if ((await apply({ ...e, note: `${e.note}${note}${gone ? ` · ${gone.words}` : ''}${layNoteTail(tl, e.tl, by)}` })) === false) { notKept(ps, busy); return; }
     const one = e.placed.length === 1 ? e.placed[0] : undefined;
     if (one && mainV) { setSel({ trackId: mainV, clipId: one.clipId }); setFrameRaw(one.at); }
-    if (warned.length) say(`In the film, with what does not match: ${warned.join(' ')} ⌘Z takes it back.`);
+    if (warned.length) say(`In the film, with what does not match: ${warned.join(' ')}${gone ? ` ${gone.words}.` : ''} ⌘Z takes it back.`, gone ? { ms: 12000 } : undefined);
+    else if (gone) say(`${gone.say}.`, { ms: 12000 });
   };
   /** One shot put in the film at once (the Takes view's menu): one step, as "Use in the film" with that one alone. */
   const putOne = async (t: TakeShots, n: number, to?: number, tag?: string) => {
     if (readOnly) return;
     addSeen([t.src]);
     const sw = swapOf(t, n, to, tag);
-    const one: Trying = { scene: t.scene, n, src: t.src, ...(sw ? { into: { to: sw.to, layout: sw.layout } } : {}), ...(tag ? { tag } : {}) };
+    const one: Trying = { scene: t.scene, n, src: t.src, ...(sw ? { into: { to: sw.to, layout: sw.layout } } : {}), ...(tag ? { tag } : {}), at: frame };
     const e = withPicks(tl, [one], by, names, undefined, order);
     const warned = layWarnings([one]), note = layNote([one]);
     setRate(0); setWatching(undefined);
     setPicks((cur) => cur.filter((p) => !samePlace(p, one)));
     if (!e) { say(takeRefusal() ?? notPutWhy([one])); return; }
+    const gone = await spokenGone(tl, e.tl);
     const busy = !!cut.busy();
-    if ((await apply({ ...e, note: `${e.note}${note}` })) === false) { notKept([one], busy); return; }
+    if ((await apply({ ...e, note: `${e.note}${note}${gone ? ` · ${gone.words}` : ''}${layNoteTail(tl, e.tl, by)}` })) === false) { notKept([one], busy); return; }
     if (mainV) { setSel({ trackId: mainV, clipId: e.placed[0].clipId }); setFrameRaw(e.placed[0].at); }
-    if (warned.length) say(`In the film, with what does not match: ${warned.join(' ')} ⌘Z takes it back.`);
+    if (warned.length) say(`In the film, with what does not match: ${warned.join(' ')}${gone ? ` ${gone.words}.` : ''} ⌘Z takes it back.`, gone ? { ms: 12000 } : undefined);
+    else if (gone) say(`${gone.say}.`, { ms: 12000 });
   };
   /** "Use Layout n in the film": one step on the server, Undo takes it back. */
   const chooseLay = async (sc: string, l: Layout) => {
@@ -1736,10 +1936,11 @@ export function EditPage() {
   const pickScenes = sceneOrder(picks.map((p) => p.scene));
   const pickSet = new Set(picks.map(pickKey));
   const tryD = tryEdit ? totalF(tryEdit.tl) - totalF(tl) : 0;
-  const picksCount = `${picks.length} ${picks.length === 1 ? 'shot' : 'shots'} selected${pickScenes.length > 1 ? ` in ${pickScenes.length} scenes` : ''}`;
+  const picksCount = `${picksCountWords(picks)} selected${pickScenes.length > 1 ? ` in ${pickScenes.length} scenes` : ''}`;
   const picksHover = (() => {
     if (!picks.length) return '';
-    const n = (sc: string) => picks.filter((p) => p.scene === sc).length;
+    // a take tried whole is said as one: "the whole take here in S10"
+    const n = (sc: string) => { const ps = picks.filter((p) => p.scene === sc); return ps.some((p) => p.whole) ? 'the whole take' : String(ps.length); };
     const here = openId && pickScenes.includes(openId) ? [`${n(openId)} here in ${openId}`] : [];
     const others = [...pickScenes].filter((sc) => sc !== openId).sort((a, b) => (order.indexOf(a) + 1 || 1e9) - (order.indexOf(b) + 1 || 1e9)).map((sc) => `${n(sc)} in ${sc}`);
     const len = tryD ? ` The film is ${secsOf(Math.abs(tryD))} ${tryD > 0 ? 'longer' : 'shorter'} with them.` : '';
@@ -1756,11 +1957,11 @@ export function EditPage() {
       'Edit this video: the user wants a variation of it, made as their message says.',
       `Scene: ${t.scene}.`,
       `Take: ${take}, file ${t.src}.`,
-      sh ? `Shot ${tag ?? n}${sh.i !== sh.n || tag ? ` of the scene (the take's shot ${sh.i})` : ' of the take'}: in ${sh.in.toFixed(2)} s, out ${sh.out.toFixed(2)} s (${(sh.out - sh.in).toFixed(1)} s).`
+      sh ? `${filmNo.get(t.scene) ? `${cap1(bothSaid(filmNo.get(t.scene), (tag ?? n)!))}, the take's shot ${sh.i}` : `Shot ${plainTag(tag ?? String(n))}${sh.i !== sh.n || tag ? ` of the scene (the take's shot ${sh.i})` : ' of the take'}`}: in ${sh.in.toFixed(2)} s, out ${sh.out.toFixed(2)} s (${(sh.out - sh.in).toFixed(1)} s).`
         : `The whole take: ${(t.seconds ?? 0).toFixed(2)} s${all.length ? `, ${all.length} ${all.length === 1 ? 'shot' : 'shots'}` : ''}.`,
       `Where the variation goes and how the Takes view shows it: ${editRecipe}, "A variation of a take".`,
     ].join('\n');
-    ui.addChip({ id: 'edit-video', label: `Edit: ${t.scene} · ${take}${n ? ` · ${shotSaid(n, tag)}` : ''}`, ref, image: mediaUrl(t.src, { w: 160, t: Math.round(mid * 100) / 100 }), placeholder: 'What should change in this video?' });
+    ui.addChip({ id: 'edit-video', label: `Edit: ${t.scene} · ${take}${n ? ` · ${bothSaid(filmNo.get(t.scene), tag ?? n)}` : ''}`, ref, image: mediaUrl(t.src, { w: 160, t: Math.round(mid * 100) / 100 }), placeholder: 'What should change in this video?' });
     ui.focusBox();
     const first = sh ?? all[0];
     if (t.state === 'ready' && first) { setRate(0); setSel(undefined); setRenderOn(undefined); setWatching({ scene: t.scene, n: first.n, src: t.src, k: nextK(), ...(subTag(first) ? { tag: subTag(first) } : {}) }); }
@@ -1778,6 +1979,8 @@ export function EditPage() {
   // (the shots selected stay: they belong to the selection, not to what the playhead or the timeline does)
   const leaveTries = () => { setRate(0); setWatching(undefined); setExtra(undefined); };
   const openAbsent = (sc: string, at: number) => { leaveTries(); setSel(undefined); setFrameRaw(at); setPin({ scene: sc, from: at, to: at }); };
+  // a link of the Takes view to a piece the placing engine filed in another scene: that scene opens
+  const goScene = (sc: string) => { const r = runs.find((x) => x.scene === sc); if (r) openRun(r); else { const a = absent.find((x) => x.scene === sc); if (a) openAbsent(sc, a.at); } };
   const shotOut = (t: TakeShots, n: number, tag?: string) => {
     if (readOnly) return;
     // a shot with a letter ("7b"): only its own pieces, the other shots of its column stay
@@ -1788,7 +1991,7 @@ export function EditPage() {
     leaveTries(); setSel(undefined);
     setFrameRaw(f); setPin({ scene: t.scene, from: f, to: f });
     void apply(e);
-    say(`${t.scene} ${shotSaid(n, tag)} is out of the film; what followed closes up. ⌘Z brings it back.`);
+    say(`${t.scene} ${shotSaid(n, tag, t.scene)} is out of the film; what followed closes up. ⌘Z brings it back.`);
   };
   const sceneOut = (sc: string) => {
     if (readOnly) return;
@@ -1806,15 +2009,16 @@ export function EditPage() {
     if (readOnly) return;
     addSeen([t.src]);
     const name = names.get(t.src) ?? t.name;
-    const e = putShot(tl, t.scene, n, t, name, by, undefined, order, undefined, tag);
+    const e = putShot(tl, t.scene, n, t, name, by, undefined, order, undefined, tag, frame);
     if (!e) { sayRefused(); return; }
     leaveTries();
-    await apply({ ...e, note: `${t.scene} ${shotSaid(n, tag)} put back in the film (${cap1(name)})` });
+    const gone = await spokenGone(tl, e.tl);
+    await apply({ ...e, note: `${t.scene} ${shotSaid(n, tag)} put back in the film (${cap1(name)})${/earlier edit put back/.test(e.note) ? ', with your earlier edit put back' : ''}${gone ? ` · ${gone.words}` : ''}${layNoteTail(tl, e.tl, by)}` });
     if (mainV) setSel({ trackId: mainV, clipId: e.clipId });
     setPin({ scene: t.scene, from: Math.max(0, e.at - 2 * fps), to: e.at + e.frames });
     setFrameRaw(Math.max(0, e.at - 2 * fps));
     setRate(1);
-    say(`${t.scene} ${shotSaid(n, tag)} is back in the film (${cap1(name)}), playing from just before it. ⌘Z takes it out again.`);
+    say(`${t.scene} ${shotSaid(n, tag, t.scene)} is back in the film (${cap1(name)}), playing from just before it.${gone ? ` ${gone.words}.` : ''} ⌘Z takes it out again.`, gone ? { ms: 12000 } : undefined);
   };
   // a retake is of the whole shot: on a planned shot (a board panel among its others) the words, length and
   // start are the shot's, whichever panel is selected
@@ -1823,8 +2027,9 @@ export function EditPage() {
     const sp = planned && tl ? shotSpan(tl, c) : undefined;
     // the shot as the chip, the box empty for what should change
     if (planned && sp) { ui.about({ ...clipChip(t, sp.first), label: `Retake · ${sp.scene} shot ${sp.shot}` }, `${planned} The user says what should change`, 'What should change…'); return; }
-    ui.about({ ...clipChip(t, c), label: `Retake · ${scene ? `${scene} ` : ''}shot ${n}` },
-      `Retake ${scene ?? ''} shot ${n} (${takeLabel(c)}, ${secsOf(lenF(c, fps))}, at ${smpte(c.at, fps)} in cut ${almaCut}). The user says what should change`, 'What should change…');
+    const said = bothSaid(numOf(c), planIdOf(c) ?? n);
+    ui.about({ ...clipChip(t, c), label: `Retake · ${scene ? `${scene} ` : ''}${said}` },
+      `Retake ${scene ?? ''} ${said} (${takeLabel(c)}, ${secsOf(lenF(c, fps))}, at ${smpte(c.at, fps)} in cut ${almaCut}). The user says what should change`, 'What should change…');
   };
   const askRetake = () => {
     const f = selClip();
@@ -1937,12 +2142,13 @@ export function EditPage() {
       return { label: `In place of shot ${x.n} of Layout ${sw.into.n}`, hint: c.safe && !c.short.length ? 'safe swap' : c.safe ? `safe, ${c.short.join(', ')}` : c.short.join(', ') || 'no warning', disabled: ro, sepBefore: i === 0, onPick: () => void putOne(t, n, x.n, tag) };
     }) : [];
     return {
-      title: `${t.scene} · ${take} · ${shotSaid(n, tag)} · ${secsOf(Math.round((sh.out - sh.in) * fps))}${sw ? ` · Layout ${sw.from.n}` : ''}`,
+      title: `${t.scene} · ${take} · ${shotSaid(n, tag, t.scene)} · ${secsOf(Math.round((sh.out - sh.in) * fps))}${sw ? ` · Layout ${sw.from.n}` : ''}`,
       items: [edit, { label: 'Watch it', hint: 'click', onPick: () => (picks.some((p) => pickKey(p) === key) || colOut ? (setRate(0), setSel(undefined), setWatching({ scene: t.scene, n, src: t.src, k: nextK(), ...(tag ? { tag } : {}) })) : clickShot(t, n, tag)) }, put, ...places, ...details, copy],
     };
   })();
   // ---- the right-click menu: every entry that goes to Alma carries the point it was opened at
-  const describeClip = (c: TimelineClip) => { const n = shotNo(c, by); const sc = sceneOf(c, by); return n && sc ? `${sc} shot ${n} (${takeLabel(c)})` : clipName(c); };
+  // as the page shows it; `alma`: both numberings, for what Alma reads
+  const describeClip = (c: TimelineClip, alma = false) => { const n = shotNo(c, by); const sc = sceneOf(c, by); const id = planIdOf(c) ?? String(n); return n && sc ? `${sc} ${alma ? bothSaid(numOf(c), id) : filmShotSaid(numOf(c), id)} (${takeLabel(c)})` : alma ? almaClip(c) : showName(c); };
   const openMenu = (m: { x: number; y: number; frame: number; trackId?: string; clipId?: string }) => {
     if (picks.length) return;
     setRate(0);
@@ -2005,7 +2211,7 @@ export function EditPage() {
       if (gap <= 1 && (!join || Math.abs(cutF - f) < Math.abs(join.at - f))) join = { at: cutF, left: v[i - 1], right: v[i] };
       if (gap === 0 && (!touch || Math.abs(cutF - f) < Math.abs(touch.at - f))) touch = { at: cutF, left: v[i - 1], right: v[i] };
     }
-    const where = `${at} in cut ${almaCut}${under ? `, over ${describeClip(under.clip)}` : ''}${join ? `, ${Math.abs(join.at - f) <= 2 ? 'on' : `${(Math.abs(join.at - f) / fps).toFixed(1)} s ${f < join.at ? 'before' : 'after'}`} the join of ${describeClip(join.left)} and ${describeClip(join.right)}` : ''}`;
+    const where = `${at} in cut ${almaCut}${under ? `, over ${describeClip(under.clip, true)}` : ''}${join ? `, ${Math.abs(join.at - f) <= 2 ? 'on' : `${(Math.abs(join.at - f) / fps).toFixed(1)} s ${f < join.at ? 'before' : 'after'}`} the join of ${describeClip(join.left, true)} and ${describeClip(join.right, true)}` : ''}`;
     const chip = { id: `at:${almaCut}:${f}`, label: `${under ? sceneOf(under.clip, by) ?? 'cut' : 'cut'} · ${at}` };
     const onTrack = track?.kind === 'audio' && track.id !== mainTracks(tl).a?.id ? `on ${track.id} ${track.name}` : 'on the effects track';
     const ref = hit ? { trackId: hit.track.id, clipId: hit.clip.id } : undefined;
@@ -2028,7 +2234,7 @@ export function EditPage() {
       { label: 'Add an effect here…', hint: 'Alma makes it', sepBefore: !!hit, onPick: () => ui.about({ id: `add-effect:${almaCut}:${f}`, label: `Add an effect · ${track?.kind === 'audio' && track.id !== mainTracks(tl).a?.id ? track.id : 'effects'} · ${at}` },
         `Add an effect at ${where}. Its own clip ${onTrack}, nothing else changed. The user says what the effect is`, 'What effect…') },
       { label: 'Add a file here…', hint: 'one you have', disabled: readOnly, onPick: () => openFiles('add', track && (track.kind === 'audio' || track.kind === 'video') ? track.id : undefined) },
-      ...(join ? [{ label: 'About the sound across this join…', onPick: () => ui.about({ id: `join:${almaCut}:${join.at}`, label: `join · ${smpte(join.at / fps, fps)}` }, `the sound across the join at ${smpte(join.at / fps, fps)} in cut ${almaCut}, where ${describeClip(join.left)} ends and ${describeClip(join.right)} begins`, 'What do you hear across this join…') }] : []),
+      ...(join ? [{ label: 'About the sound across this join…', onPick: () => ui.about({ id: `join:${almaCut}:${join.at}`, label: `join · ${smpte(join.at / fps, fps)}` }, `the sound across the join at ${smpte(join.at / fps, fps)} in cut ${almaCut}, where ${describeClip(join.left, true)} ends and ${describeClip(join.right, true)} begins`, 'What do you hear across this join…') }] : []),
       // carrying the sound and the dissolve act on the cut: only on a join where the two shots touch, as the drag of a
       // join needs (14 Nov; Alma's entry above also takes two shots a frame apart)
       ...(touch && mainV ? [((join) => {
@@ -2140,7 +2346,7 @@ export function EditPage() {
       // -- what edits it in the cut
       // at the frame under the pointer, as the menu's other "here" entries; ⌘B splits at the playhead, so its hint is
       // not this entry's (the hint once promised a key that does something else)
-      { label: 'Split here', hint: 'at the pointer', sepBefore: true, disabled: readOnly || f <= startF(hit.clip, fps) || f >= endF(hit.clip, fps), onPick: () => void apply(splitClip(tl, ref, f)) },
+      { label: 'Split here', hint: picks.length ? 'not while shots are selected' : hearEdit ? 'not while listening' : 'at the pointer', sepBefore: true, disabled: !!bladeWhy || f <= startF(hit.clip, fps) || f >= endF(hit.clip, fps), onPick: () => void apply(splitClip(tl, ref, f)) },
       { label: 'Copy', hint: '⌘C', onPick: () => { copySel(); } },
       { label: 'Cut', hint: '⌘X', disabled: readOnly, onPick: () => { copySel(true); } },
       ...((hit.track.id === mainV || hit.track.kind === 'audio' || hit.clip.link) ? (() => {
@@ -2155,7 +2361,7 @@ export function EditPage() {
         label: 'Move to another track…', hint: 'or drag it there',
         sub: tl.tracks.filter((t) => t.kind === hit.track.kind && t.id !== hit.track.id).map((t): MenuItem => {
           const ok = canMoveToTrack(tl, ref, t.id);
-          return { label: `${t.id} ${t.name}`, hint: ok ? 'same time' : t.locked ? 'locked' : 'no room there', disabled: readOnly || !ok, onPick: () => { void apply(moveToTrack(tl, ref, t.id)); setSel({ trackId: t.id, clipId: ref.clipId }); } };
+          return { label: `${t.id} ${t.name}`, hint: ok ? 'same time' : whyNotMoveToTrack(tl, ref, t.id), disabled: readOnly || !ok, onPick: () => { void apply(moveToTrack(tl, ref, t.id)); setSel({ trackId: t.id, clipId: ref.clipId }); } };
         }),
       }] : []),
       ...(scene && takes.length > 1 && hit.track.id === mainV ? [{
@@ -2166,7 +2372,7 @@ export function EditPage() {
       ...(hit.track.kind === 'audio' ? [{ label: 'Replace with another file…', hint: 'keeps its place', disabled: readOnly || hit.track.locked, onPick: () => openFiles('replace', undefined, ref) }] : []),
       { label: hitShot && hit.track.id === mainV ? 'Delete this shot' : 'Delete this clip', hint: '⌫', danger: true, disabled: readOnly, onPick: () => { const e = deleteClip(tl, ref, ripple); void apply(e); if (e) setSel(undefined); } },
       // -- what asks about it
-      ...(hit.track.kind === 'video' && hit.clip.src && !hit.clip.plan && by.has(hit.clip.src) && !coarse() ? [{ label: 'Shot details…', hint: 'what went in', sepBefore: true, onPick: () => openShotDetails(hit.clip.src!, ownShotOf(hit.clip, by)?.i) }] : []),
+      ...(hit.track.kind === 'video' && hit.clip.src && !hit.clip.plan && by.has(hit.clip.src) && !coarse() ? [{ label: 'Shot details…', hint: 'what went in', sepBefore: true, onPick: () => openShotDetails(hit.clip.src!, takeShotOf(hit.clip, by)?.i) }] : []),
       ...(hitShot && hit.track.id === mainV ? [{ label: 'Retake this shot…', disabled: readOnly, sepBefore: !(hit.track.kind === 'video' && hit.clip.src && !hit.clip.plan && by.has(hit.clip.src) && !coarse()), onPick: () => retakeOf(hit.track, hit.clip, sceneOf(hit.clip, by), hitShot) }] : []),
       { label: 'Ask Alma about this clip…', sepBefore: !(hitShot && hit.track.id === mainV) && !(hit.track.kind === 'video' && hit.clip.src && !hit.clip.plan && by.has(hit.clip.src) && !coarse()), onPick: askAlma },
       { label: 'Add to what Alma sees', onPick: () => ui.addChip(clipChip(hit.track, hit.clip)) },
@@ -2224,6 +2430,20 @@ export function EditPage() {
           { label: 'Save as an .srt file', hint: lines ? `${lines} ${lines === 1 ? 'line' : 'lines'}` : 'no lines', disabled: !lines,
             onPick: () => { const k = downloadSrt(`${film}-${fileTag}-${t.id}.srt`, t, fps); say(`Saved ${k} ${k === 1 ? 'line' : 'lines'} of ${t.id} ${t.name} as ${film}-${fileTag}-${t.id}.srt on this device.`); } },
           { label: 'Create subtitles again…', hint: 'Alma writes them', disabled: ro, onPick: () => askSubtitles(true) },
+          // word by word as spoken: the lines that carry their words' times; the others stay whole
+          ((timed: number, on: boolean): MenuItem => ({
+            label: 'Word by word', checked: on, sepBefore: true,
+            hint: timed ? `${timed} of ${lines} ${lines === 1 ? 'line' : 'lines'} timed` : 'no word times yet',
+            disabled: ro || (!on && !timed),
+            onPick: () => void apply(patchTrack(tl, t.id, { reveal: on ? undefined : 'words' }, `${on ? 'whole lines' : 'word by word'} on ${t.id} ${t.name}`)),
+          }))(t.clips.filter((c) => isLine(c) && !c.muted && !!c.words?.length).length, t.reveal === 'words'),
+          // fade in or appear hard, its own choice beside the one above; off by default
+          ((on: boolean): MenuItem => ({
+            label: 'Fade in', checked: on,
+            hint: t.reveal === 'words' ? 'each word as it comes' : 'each line',
+            disabled: ro || (!on && !lines),
+            onPick: () => void apply(patchTrack(tl, t.id, { fade: on ? undefined : true }, `${on ? 'no fade' : 'fade in'} on ${t.id} ${t.name}`)),
+          }))(t.fade === true),
         ])(t.clips.filter((c) => isLine(c) && !c.muted).length) : []),
         { label: 'Rename…', sepBefore: t.kind === 'captions', disabled: ro, onPick: () => setRenaming(t.id) },
         { ...move(-1), sepBefore: true },
@@ -2264,7 +2484,7 @@ export function EditPage() {
       ) : selFound && selShotN ? (
         <>
           <span className="flex min-w-[min(100%,240px)] flex-[1_1_240px] flex-col">
-            <span className="truncate text-[13px] font-medium">Shot {selShotN} · {takeLabel(selFound.clip)}</span>
+            <span className="truncate text-[13px] font-medium">{selSaid === null ? `The plan's shot ${selShotN}` : `Shot ${selSaid}`} · {takeLabel(selFound.clip)}{madeWords(takeOf(selFound.clip)?.madeBy) && <span data-take-made="" className="font-normal text-mute"> · {madeWords(takeOf(selFound.clip)?.madeBy)}</span>}</span>
             <span className="text-[12px] text-sub">{secsOf(lenF(selFound.clip, fps))}, in the film. Drag either end to trim it; with Option held, its {selFound.track.kind === 'audio' ? 'picture' : 'sound'} stays as it is.</span>
           </span>
           {sel && setLinked(tl, sel, false) && <Btn ghost className={barBtn} disabled={readOnly} onClick={() => void apply(setLinked(tl, sel, false))} title="Then trim, move or delete the picture and its sound apart">Unlink sound</Btn>}
@@ -2281,7 +2501,7 @@ export function EditPage() {
       ) : selFound ? (
         <>
           <span className="flex min-w-[min(100%,240px)] flex-[1_1_240px] flex-col">
-            <span className="truncate text-[13px] font-medium">{selFound.track.name} · {clipName(selFound.clip)}</span>
+            <span className="truncate text-[13px] font-medium">{selFound.track.name} · {showName(selFound.clip)}</span>
             <span className="text-[12px] text-sub">{secsOf(lenF(selFound.clip, fps))}. Drag either end to trim it.</span>
           </span>
           {isLine(selFound.clip) && <Btn ghost className={barBtn} disabled={readOnly || selFound.track.locked} onClick={() => retypeSel()} title="Retype its words (Enter, or double-click the line)">Retype</Btn>}
@@ -2443,13 +2663,13 @@ export function EditPage() {
                 ? <video key={recordPath} src={mediaUrl(recordPath)} controls playsInline preload="metadata" className="absolute inset-0 size-full bg-black object-contain" />
                 : renderOn?.path ? renderPlayer(renderOn.path) : viewer}
             {watching && watchedShot
-              ? <span className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-16px)] truncate rounded-[5px] border border-white/25 bg-black/75 px-1.5 py-px text-[11px] text-ink">{cap1(names.get(watching.src) ?? '')} · {shotSaid(watching.n, watching.tag)}</span>
+              ? <span className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-16px)] truncate rounded-[5px] border border-white/25 bg-black/75 px-1.5 py-px text-[11px] text-ink">{cap1(names.get(watching.src) ?? '')} · {shotSaid(watching.n, watching.tag, watching.scene)}</span>
               : playRecord && ahead
               ? <span className="pointer-events-none absolute left-2 top-2 rounded-[5px] bg-black/70 px-1.5 py-px font-mono text-[10px] text-warn">record · {ahead.label}</span>
               : renderOn ? renderTag
               : picked && pic
-                ? <span className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-16px)] truncate rounded-[5px] border border-warn/50 bg-black/75 px-1.5 py-px text-[11px] text-warn">{picScene}{picShot ? ` · shot ${picShot}` : ''} · {takeLabel(pic.clip)}</span>
-                : pic && picScene && !pic.clip.plan && <span className="pointer-events-none absolute left-2 top-2 rounded-[5px] border border-white/15 bg-black/75 px-1.5 py-px text-[11px] text-ink">{picScene}{picShot ? ` · shot ${picShot}` : ''}</span>}
+                ? <span className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-16px)] truncate rounded-[5px] border border-warn/50 bg-black/75 px-1.5 py-px text-[11px] text-warn">{sn.name(picScene ?? '')}{picSaid ? ` · ${picSaid}` : ''} · {takeLabel(pic.clip)}</span>
+                : pic && picScene && !pic.clip.plan && <span className="pointer-events-none absolute left-2 top-2 rounded-[5px] border border-white/15 bg-black/75 px-1.5 py-px text-[11px] text-ink">{sn.name(picScene)}{picSaid ? ` · ${picSaid}` : ''}</span>}
           </div>
           {/* with shots selected the play controls stay, and "Back to the film" goes under them (the block grows, sliding) */}
           <div className={cn('flex w-full flex-none flex-col justify-center gap-3 overflow-hidden transition-[height] duration-200 ease-out', picks.length ? 'h-[127px]' : 'h-[75px]')}>
@@ -2483,16 +2703,18 @@ export function EditPage() {
             <span className="lbl">{watching && watchedShot ? 'Watching a take' : 'At the playhead'}</span>
             {watching && watched && watchedShot ? (
               <>
-                <span className="text-[14px] font-medium">{watching.scene} · {shotSaid(watching.n, watching.tag)}</span>
+                <span className="text-[14px] font-medium">{sn.name(watching.scene)} · {shotSaid(watching.n, watching.tag, watching.scene)}</span>
                 <span className="line-clamp-3 text-[12.5px] leading-snug text-sub">From <span className="text-ink">{cap1(names.get(watching.src) ?? watched.name)}</span>, {secsOf(Math.round((watchedShot.out - watchedShot.in) * fps))}. {watchedInFilm ? 'In the film now.' : 'Not in the film.'}</span>
+                {madeLine(watched)}
                 <span className="truncate font-mono text-[10.5px] text-mute" title={watching.src}>{watching.src.replace(/^assets\/films\/[^/]+\//, '')}</span>
               </>
             ) : picks.length > 0 ? (
               <>
-                <span data-with-picks="" className="line-clamp-2 text-[14px] font-medium leading-snug">The film with the {picks.length === 1 ? 'shot' : `${picks.length} shots`} you selected</span>
+                <span data-with-picks="" className="line-clamp-2 text-[14px] font-medium leading-snug">The film with the {picks.some((p) => p.whole) ? picksCountWords(picks) : picks.length === 1 ? 'shot' : `${picks.length} shots`} you selected</span>
                 {pic ? (
                   <>
-                    <span className="line-clamp-3 text-[12.5px] leading-snug text-sub">Now: {picScene ? `${picScene}${picShot ? ` · shot ${picShot}` : ''}, from ` : 'from '}<span className="text-ink">{takeLabel(pic.clip)}</span>, {secsOf(lenF(pic.clip, fps))}.{picked ? ' Not in the film.' : ''}</span>
+                    <span className="line-clamp-3 text-[12.5px] leading-snug text-sub">Now: {picScene ? `${sn.name(picScene)}${picSaid ? ` · ${picSaid}` : ''}, from ` : 'from '}<span className="text-ink">{takeLabel(pic.clip)}</span>, {secsOf(lenF(pic.clip, fps))}.{picked ? ' Not in the film.' : ''}</span>
+                    {madeLine(takeOf(pic.clip))}
                     <span className="truncate font-mono text-[10.5px] text-mute" title={pic.clip.src}>{(pic.clip.src ?? '').replace(/^assets\/films\/[^/]+\//, '')}</span>
                   </>
                 ) : <span className="text-[13px] text-sub">No picture at {tc}.</span>}
@@ -2509,7 +2731,7 @@ export function EditPage() {
               const n = c.plan === 'line' ? lineIndex(c) : undefined;
               return (
                 <>
-                  <span className="line-clamp-2 text-[14px] font-medium leading-snug">{c.scene} · {c.plan === 'line' ? (c.who ? `line ${n} of ${linesIn(c.scene)}${c.parts ? ` · part ${c.part} of ${c.parts}` : ''}` : 'action') : `shot ${c.shot} of ${shotsIn(c.scene)}${c.plan === 'board' ? (c.panel ? ` · board ${c.panel.k} of ${c.panel.of}` : ' · board') : ''}`}</span>
+                  <span className="line-clamp-2 text-[14px] font-medium leading-snug">{sn.name(c.scene ?? '')} · {c.plan === 'line' ? (c.who ? `line ${n} of ${linesIn(c.scene)}${c.parts ? ` · part ${c.part} of ${c.parts}` : ''}` : 'action') : `shot ${c.shot} of ${shotsIn(c.scene)}${c.plan === 'board' ? (c.panel ? ` · board ${c.panel.k} of ${c.panel.of}` : ' · board') : ''}`}</span>
                   {sc && <span title={sc.title} className="line-clamp-1 text-[12.5px] leading-snug text-sub">{sc.title}</span>}
                   <span className="line-clamp-3 text-[12.5px] leading-snug text-sub">{c.plan === 'line'
                     ? (c.who ? (c.timing?.startsWith('at previz') ? `${c.who.charAt(0) + c.who.slice(1).toLowerCase()}, ${Math.round((c.out - c.in) * 10) / 10} s ${c.timing}.` : `${c.who.charAt(0) + c.who.slice(1).toLowerCase()}, about ${Math.max(1, Math.round(c.out - c.in))} s ${c.timing ?? 'at reading pace'}.`) : `An action, as the script says it${c.timing ? `, ${c.timing}` : ''}.`)
@@ -2521,9 +2743,10 @@ export function EditPage() {
               );
             })() : pic ? (
               <>
-                <span title={scene ? undefined : clipName(pic.clip)} className="line-clamp-2 text-[14px] font-medium leading-snug">{scene ? <>{scene.id}{picShot ? ` · shot ${picShot}` : ''}</> : clipName(pic.clip)}</span>
+                <span title={scene ? undefined : clipName(pic.clip)} className="line-clamp-2 text-[14px] font-medium leading-snug">{scene ? <>{sn.name(scene.id)}{picSaid ? ` · ${picSaid}` : ''}</> : sn.text(clipName(pic.clip))}</span>
                 {scene && <span title={scene.title} className="line-clamp-2 text-[12.5px] leading-snug text-sub">{scene.title}</span>}
                 <span title={`From ${takeLabel(pic.clip)}`} className="line-clamp-2 text-[12.5px] leading-snug text-sub">From <span className="text-ink">{takeLabel(pic.clip)}</span>, {secsOf(lenF(pic.clip, fps))}.</span>
+                {madeLine(takeOf(pic.clip))}
                 <span className="truncate font-mono text-[10.5px] text-mute" title={pic.clip.src}>{(pic.clip.src ?? '').replace(/^assets\/films\/[^/]+\//, '')}</span>
               </>
             ) : <span className="text-[13px] text-sub">No picture at {tc}.</span>}
@@ -2589,13 +2812,21 @@ export function EditPage() {
                 selectMany(mode === 'add' ? [...group, ...refs] : refs, mode === 'add' ? sel : undefined);
               }}
               pasteTo={pasteSet} onPasteTo={(id) => { const t = tl.tracks.find((x) => x.id === id); if (t && (t.kind === 'video' || t.kind === 'audio')) markPasteTo(id, t.kind); }}
-              tool={tool} ripple={ripple} snap={snap} readOnly={readOnly || picks.length > 0 || !!hearEdit} srcSeconds={srcSeconds} framesOf={framesOf} toolbar={toolbar} notice={viewing ? notice : undefined} zoomCmd={zoomCmd}
+              tool={tool} ripple={ripple} snap={snap} readOnly={readOnly || picks.length > 0 || !!hearEdit} onLocked={(what) => say(lockWhy(what === 'blade' ? 'cut' : 'move it', true) ?? '')} srcSeconds={srcSeconds} framesOf={framesOf} toolbar={toolbar} notice={viewing ? notice : undefined} zoomCmd={zoomCmd}
               focus={focus} scenes={runs.map((r) => { const wait = !!r.scene && planned && making.has(r.scene) && plannedScene(r.scene); return { ...r, title: r.scene ? (wait ? 'take being made' : state.scenes.find((x) => x.id === r.scene)?.title) : undefined, ...(wait ? { making: true } : {}) }; })} openScene={openId}
               tryIds={tryIds} solo={soloed} onSolo={toggleSolo} onMenu={openMenu}
-              clipNote={fresh?.size ? (c) => { const x = fresh.get(c.id); return x ? { text: `${x.count} new ${x.count === 1 ? 'take' : 'takes'}`, title: `${x.count === 1 ? 'A take' : `${x.count} takes`} of this shot landed after the one in the cut and ${x.count === 1 ? 'has' : 'have'} not been looked at. Click to see the newest (${names.get(x.pick.src) ?? x.name}) in place, not in the film yet.`, onPress: () => tryNew(x) } : undefined; } : undefined}
+              clipNote={fresh?.size || newer?.size ? (c) => {
+                const x = fresh?.get(c.id);
+                if (x) return { text: `${x.count} new ${x.count === 1 ? 'take' : 'takes'}`, title: `${x.count === 1 ? 'A take' : `${x.count} takes`} of this shot landed after the one in the cut and ${x.count === 1 ? 'has' : 'have'} not been looked at. Click to see the newest (${names.get(x.pick.src) ?? x.name}) in place, not in the film yet.`, onPress: () => tryNew(x) };
+                // a later take of the scene, looked at but not in the film: quieter, and only where no "new take" mark is
+                const y = newer?.get(c.id);
+                const yn = y ? names.get(y.take.src) ?? y.take.name : '';
+                return y ? { quiet: true, text: 'newer take', title: `${y.scene} · ${yn} is newer than this shot's take and is not in the film. ${newerTryTitle(y, yn)}`, onPress: () => tryNewer(y) } : undefined;
+              } : undefined}
               clipMark={fullMarks && !tryEdit ? (c) => { const m = fullMarks.get(c.id); return m ? { kind: m.kind !== 'small' && madeFull(fullFor?.info, c.src ?? '') ? 'full' : m.kind === 'take' ? 'seedance' : m.kind === 'small' ? 'small' : 'upscaled', marked: seedance.marks.has((c.src ?? '')) } : undefined; } : undefined}
-              fileDrag={dragFile && dragFile.seconds ? { kind: dragFile.kind === 'sound' ? 'audio' : dragFile.kind === 'subtitles' ? 'captions' : 'video', frames: fileFrames(dragFile.seconds, fps) } : dragTakeLen ? { kind: 'video', frames: dragTakeLen } : undefined} retype={retypeCmd}
-              onDropFile={(trackId, f) => { const e = dragFile, d = dragTake; setDragFile(undefined); setDragTake(undefined); if (e) void placeEntry(e, { trackId, f }); else if (d) void placeTakeAt(d, trackId, f); }}
+              fileDrag={dragFile && dragFile.seconds ? { kind: dragFile.kind === 'sound' ? 'audio' : dragFile.kind === 'subtitles' ? 'captions' : 'video', frames: fileFrames(dragFile.seconds, fps) } : dragTakeLen ? { kind: 'video', frames: dragTakeLen, take: true } : undefined} retype={retypeCmd}
+              onMoveOnto={(e, before) => void moveOntoLay(e, before)}
+              onDropFile={(trackId, f, aim) => { const e = dragFile, d = dragTake; setDragFile(undefined); setDragTake(undefined); if (e) void placeEntry(e, { trackId, f }); else if (d) void placeTakeAt(d, trackId, f, aim); }}
               onHeadMenu={(m) => { setMenu(undefined); setHeadMenu(m); }} renaming={renaming} onPress={pressTrack} point={pointOn} onPoint={setPoint}
               onRenamed={(id, name) => { setRenaming(undefined); if (name !== undefined && !readOnly) void apply(renameTrack(tl, id, name)); }} onPeek={setPeek}
               laneNote={planned && mainV && !(mainTracks(tl).v?.clips.length) ? { [mainV]: 'No shots yet. They come with the shot lists.' } : undefined}
@@ -2603,7 +2834,7 @@ export function EditPage() {
               onMarkerMove={(i, f) => { if (readOnly) return; const r = moveMarker(tl, i, f); if (r) void apply(r.edit).then((ok) => { if (ok) { setMarkerSel(r.i); say(`${markerName(r.edit.tl.markers[r.i])} moved to ${smpte(f / fps, fps)}.`); } }); }}
               markerRename={markerRename} onMarkerRenamed={(i, text) => { if (text !== undefined && !readOnly) void apply(renameMarker(tl, i, text)); }}
               onMarkerMenu={(m) => { setMenu(undefined); setHeadMenu(undefined); setRate(0); setFrame(toF(tl.markers[m.i]?.at ?? 0, fps)); setMarkerMenu(m); }}
-              nameOf={noteName} clipText={(c, t) => { if (t.id !== mainV) return undefined; const n = shotNo(c, by); return n ? { title: `Shot ${n}${c.panel && c.panel.of > 1 ? ` · ${c.panel.k}/${c.panel.of}` : ''}`, sub: c.plan ? c.text ?? '' : takeLabel(c) } : undefined; }} />
+              nameOf={noteName} showName={showName} clipText={(c, t) => { if (t.id !== mainV) return undefined; const n = shotNo(c, by); const m = n && !c.plan ? shownId(numOf(c), planIdOf(c) ?? n) : n; return n ? { title: `${m === null ? `The plan's shot ${n}` : `Shot ${m}`}${c.panel && c.panel.of > 1 ? ` · ${c.panel.k}/${c.panel.of}` : ''}`, sub: c.plan ? c.text ?? '' : takeLabel(c) } : undefined; }} />
           </div>
           {menu && menuItems && <ContextMenu x={menu.x} y={menu.y} title={menuItems.title} items={menuItems.items} onClose={closeMenu} />}
           {headMenu && headItems && <ContextMenu x={headMenu.x} y={headMenu.y} title={headItems.title} items={headItems.items} onClose={closeHeadMenu} />}
@@ -2721,25 +2952,53 @@ export function EditPage() {
               {/* a scene with two layouts or more: its layouts, the viewed one's storyboard, and its takes below */}
               {layView && sceneLays.length > 1 && (
                 <div className="mb-3">
-                  <LayoutsBar scene={gridScene.id} title={'title' in gridScene ? gridScene.title : undefined} layouts={sceneLays} inFilm={layIn} viewing={layView} busy={planBusy || !!cut.saving} readOnly={readOnly}
-                    onView={(l) => { setViewLay({ scene: gridScene.id, key: l.key }); setWatching(undefined); }} onUse={(l) => void chooseLay(gridScene.id, l)}
+                  <LayoutsBar scene={gridScene.id} title={'title' in gridScene ? gridScene.title : undefined} layouts={sceneLays} inFilm={layIn} viewing={layView} all={!!layBlocks} busy={planBusy || !!cut.saving} readOnly={readOnly}
+                    onView={(l) => { setLayAll(gridScene.id, false); setViewLay({ scene: gridScene.id, key: l.key }); setWatching(undefined); }}
+                    onAll={() => { setLayAll(gridScene.id, true); setWatching(undefined); }} onUse={(l) => void chooseLay(gridScene.id, l)}
                     picksWarn={picks.filter((p) => p.scene === gridScene.id && p.into).flatMap((p) => {
                       const t = by.get(p.src); const x = t ? swapOf(t, p.n, p.into!.to, p.tag) : undefined;
                       return x ? [{ label: `${cap1(names.get(p.src) ?? t!.name)} ${shotSaid(p.n, p.tag)} of Layout ${x.from.n}, in place of shot ${x.to} of Layout ${x.into.n}`, safe: x.safe, warnings: x.warnings }] : [];
                     })} />
                 </div>
               )}
-              {layView && sceneLays.length > 1 && !shots.takes.some((t) => t.scene === gridScene.id && t.state !== 'making' && layView.takes.some((x) => x.src === t.src)) ? (
-                <EmptyCard title={`No take of Layout ${layView.n} yet.`} text={layForeign ? `Its storyboard is above. “Use Layout ${layView.n} in the film” puts its boards and lines in ${gridScene.id}’s place.` : `Its boards are in the film. Shots of the other layouts’ takes can go into its places: open their layout above and click one.`} />
+              {layBlocks ? (
+                <div key="all" data-layouts-all={gridScene.id} className="flex flex-col">
+                  {layBlocks.map((b, k) => {
+                    const l = b.layout;
+                    const own = b.takes.some((t) => t.scene === gridScene.id && t.state !== 'making' && l.takes.some((x) => x.src === t.src));
+                    return (
+                      <div key={l.key} data-layout-block={l.n} className={cn('duration-200 animate-in fade-in-0 slide-in-from-bottom-1', k > 0 && 'mt-4 border-t border-line pt-3')}>
+                        {!own ? (
+                          <EmptyCard title={`No take of Layout ${l.n} yet.`} text={b.foreign ? `Its storyboard is on its own tab above, with “Use Layout ${l.n} in the film”, which puts its boards and lines in ${sn.name(gridScene.id)}’s place.` : `Its boards are in the film. Shots of the other layouts’ takes can go into its places: click one.`} />
+                        ) : (
+                          <ShotGrid scene={gridScene} numbers={b.home && !b.foreign ? filmNo.get(gridScene.id) : undefined} takes={b.takes}
+                            by={by} names={names} tl={tl} watching={watching} picks={pickSet} selecting={picks.length > 0} isNew={isNew} other={shots.other} alias={shots.alias} stands={shots.stands} joins={shots.joins} away={shots.away} onGoScene={goScene} beforePlan={beforePlan}
+                            selShot={!b.home || b.foreign ? undefined : watching ? gridHead?.n ?? watching.n : selShotN ?? (picScene === openId ? picShot : undefined)} base={base} onShot={clickShot} onUnpick={unpick} onTryWhole={tryWhole} onUnpickWhole={unpickWhole} head={!b.home || b.foreign ? undefined : gridHead}
+                            onMenu={(at, t, n, tag) => { setMenu(undefined); setHeadMenu(undefined); setTakeMenu({ ...at, src: t.src, n, ...(tag ? { tag } : {}) }); }}
+                            onSeek={!b.home || b.foreign ? undefined : seekTakes} onSeekEdge={seekEdge}
+                            foreign={b.foreign && layIn ? { from: l.n, into: layIn.n } : undefined} block={b.foreign ? undefined : { n: l.n, inFilm: b.inFilm }} markOf={b.foreign ? (t, n, tag) => swapOf(t, n, undefined, tag) : undefined}
+                            onBring={readOnly ? undefined : (t, n, tag) => void bringBack(t, n, tag)} onTakeOut={readOnly ? undefined : shotOut} onSceneOut={readOnly ? undefined : () => sceneOut(gridScene.id)}
+                            views={'shotViews' in gridScene ? gridScene.shotViews : undefined} viewSrc={(rel) => repoPath(state.film.folder, state.film.repo, rel)} onDragTake={setDragTake} />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               ) : (
-              <ShotGrid scene={gridScene} takes={layView && sceneLays.length > 1 ? shots.takes.filter((t) => t.scene !== gridScene.id || !layoutOfTake(sceneLays, t.src) || layView.takes.some((x) => x.src === t.src)) : shots.takes}
-                by={by} names={names} tl={tl} watching={watching} picks={pickSet} selecting={picks.length > 0} isNew={isNew} other={shots.other} alias={shots.alias} stands={shots.stands}
-                selShot={layForeign ? undefined : watching ? gridHead?.n ?? watching.n : selShotN ?? (picScene === openId ? picShot : undefined)} base={base} onShot={clickShot} onUnpick={unpick} head={layForeign ? undefined : gridHead}
-                onMenu={(at, t, n, tag) => { setMenu(undefined); setHeadMenu(undefined); setTakeMenu({ ...at, src: t.src, n, ...(tag ? { tag } : {}) }); }}
-                onSeek={layForeign ? undefined : seekTakes} onSeekEdge={seekEdge}
-                foreign={layForeign && layView && layIn ? { from: layView.n, into: layIn.n } : undefined} markOf={layForeign ? (t, n, tag) => swapOf(t, n, undefined, tag) : undefined}
-                onBring={readOnly ? undefined : (t, n, tag) => void bringBack(t, n, tag)} onTakeOut={readOnly ? undefined : shotOut} onSceneOut={readOnly ? undefined : () => sceneOut(gridScene.id)}
-                views={'shotViews' in gridScene ? gridScene.shotViews : undefined} viewSrc={(rel) => repoPath(state.film.folder, state.film.repo, rel)} onDragTake={setDragTake} />
+              <div key="one" className="duration-200 animate-in fade-in-0">
+                {layView && sceneLays.length > 1 && !shots.takes.some((t) => t.scene === gridScene.id && t.state !== 'making' && layView.takes.some((x) => x.src === t.src)) ? (
+                  <EmptyCard title={`No take of Layout ${layView.n} yet.`} text={layForeign ? `Its storyboard is above. “Use Layout ${layView.n} in the film” puts its boards and lines in ${sn.name(gridScene.id)}’s place.` : `Its boards are in the film. Shots of the other layouts’ takes can go into its places: open their layout above and click one.`} />
+                ) : (
+                <ShotGrid scene={gridScene} numbers={layForeign ? undefined : filmNo.get(gridScene.id)} takes={layView && sceneLays.length > 1 ? shots.takes.filter((t) => t.scene !== gridScene.id || !layoutOfTake(sceneLays, t.src) || layView.takes.some((x) => x.src === t.src)) : shots.takes}
+                  by={by} names={names} tl={tl} watching={watching} picks={pickSet} selecting={picks.length > 0} isNew={isNew} other={shots.other} alias={shots.alias} stands={shots.stands} joins={shots.joins} away={shots.away} onGoScene={goScene} beforePlan={beforePlan}
+                  selShot={layForeign ? undefined : watching ? gridHead?.n ?? watching.n : selShotN ?? (picScene === openId ? picShot : undefined)} base={base} onShot={clickShot} onUnpick={unpick} onTryWhole={tryWhole} onUnpickWhole={unpickWhole} head={layForeign ? undefined : gridHead}
+                  onMenu={(at, t, n, tag) => { setMenu(undefined); setHeadMenu(undefined); setTakeMenu({ ...at, src: t.src, n, ...(tag ? { tag } : {}) }); }}
+                  onSeek={layForeign ? undefined : seekTakes} onSeekEdge={seekEdge}
+                  foreign={layForeign && layView && layIn ? { from: layView.n, into: layIn.n } : undefined} markOf={layForeign ? (t, n, tag) => swapOf(t, n, undefined, tag) : undefined}
+                  onBring={readOnly ? undefined : (t, n, tag) => void bringBack(t, n, tag)} onTakeOut={readOnly ? undefined : shotOut} onSceneOut={readOnly ? undefined : () => sceneOut(gridScene.id)}
+                  views={'shotViews' in gridScene ? gridScene.shotViews : undefined} viewSrc={(rel) => repoPath(state.film.folder, state.film.repo, rel)} onDragTake={setDragTake} />
+                )}
+              </div>
               )}
               <PicksBox count={picksCount} hover={picksHover} open={picks.length > 0} folded={boxFolded} onFold={setBoxFolded} disabled={readOnly}
                 onBack={backToFilm} onUse={() => void putPicks()} />
@@ -2752,7 +3011,7 @@ export function EditPage() {
           {takeMenu && takeItems && <ContextMenu x={takeMenu.x} y={takeMenu.y} title={takeItems.title} items={takeItems.items} onClose={closeTakeMenu} />}
           {details && sel && (
             <aside className="rounded-[10px] border border-line" aria-label="Clip details">
-              <Inspector tl={tl} sel={sel} state={state} base={base} steps={inspectorSteps} readOnly={readOnly} srcSeconds={srcSeconds} framesOf={framesOf}
+              <Inspector tl={tl} sel={sel} state={state} base={base} steps={inspectorSteps} readOnly={readOnly} srcSeconds={srcSeconds} framesOf={framesOf} takeOf={takeOf} newer={newer} nameOf={(src) => names.get(src)} showName={showName} shotWord={(sc, id) => filmShotSaid(filmNo.get(sc), id)} onTryNewer={tryNewer}
                 onEdit={(e) => { void apply(e); setRowTry(undefined); }} onTrySpeed={(ref, pct) => setRowTry(pct === undefined ? undefined : { ref, pct })} onClose={() => setDetails(false)} onAsk={askAlma}
                 onChip={() => { const f = selClip(); if (f) ui.addChip(clipChip(f.track, f.clip)); }} />
             </aside>
@@ -2810,15 +3069,19 @@ function phonePick(p: { viewing?: { proxy?: string; master?: string }; equals?: 
 // with both rows the lane keeps only the picture row, so nothing is ever cut by Alma's bar
 const PIC_MIN = 120, PIC_MAX = 340, ONE_ROW = 240, RULER = 24, ROW = 52;
 
-function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing, onPlay, viewer, transport, file, smoother, crumbs, onNote, ahead }: {
+function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing, onPlay, viewer, transport, playCtl, file, smoother, crumbs, onNote, ahead, notes }: {
   state: FilmState; tl: Timeline; pic: { width: number; height: number }; name: string; frame: number; fps: number; total: number; setFrame: (f: number) => void; ahead?: string;
   /** The film plays; `onPlay` plays or pauses it (the full screen's own button). */
   playing: boolean; onPlay: () => void;
   viewer: React.ReactNode; transport: React.ReactNode; crumbs: { label: string; href?: string }[]; onNote: () => void;
   /** The one file the player plays (smooth on a phone): the version's 480p or its master; absent while played live. */
-  file?: '480p' | 'master';
-  /** The quiet line above the timecodes while played live: why, and the ask for this version's 480p where one can be made. */
+  file?: '480p' | 'master' | 'stream';
+  /** The quiet line above the timecodes while played live where no 480p can be asked for here: why. */
   smoother?: React.ReactNode;
+  /** In the play button's place, here and in full screen: "Render it in 480p", while there is no file to play. */
+  playCtl?: React.ReactNode;
+  /** The notes at a stop (PhoneNotes.tsx), where notes can be left: the note box in the "Note at" button's place. */
+  notes?: PhoneNotesApi;
 }) {
   const lane = useRef<HTMLDivElement>(null);
   const Z = 1.6; // px per frame on the phone lane
@@ -2899,7 +3162,7 @@ function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing,
   const leaveFull = () => { fs.leave(); setBack(true); };
   return (
     <div ref={root} data-phone-edit className="flex flex-none flex-col">
-      <Header crumbs={[...crumbs.slice(0, 2)]} meta="" phoneSub={name ? `Edit ${name} · ${file === 'master' ? 'master file' : file ? '480p file' : 'played live'} · ${smpte(total / fps, fps)} · view only` : 'Edit · no cut yet · view only'} />
+      <Header crumbs={[...crumbs.slice(0, 2)]} meta="" phoneSub={name ? `Edit ${name} · ${file === 'master' ? 'master file' : file === 'stream' ? '480p stream' : file ? '480p file' : playCtl ? 'no 480p yet' : 'played live'} · ${smpte(total / fps, fps)} · view only` : 'Edit · no cut yet · view only'} />
       <StepIntro step="edit" lines={1} className="px-4 pt-3" />
       <div className="flex flex-col items-center gap-3 px-4 pt-3">
         {ahead && <p className="m-0 flex w-full items-center text-[12px] text-sub"><span className="min-w-0 truncate font-mono text-[11px]">{ahead}</span><ToConfirm title="The record has a newer cut than the timeline; ask Alma on the desktop to bring the timeline up to it" /></p>}
@@ -2918,9 +3181,9 @@ function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing,
               // full screen: play, where it is, a bar to move through the film, and the way out; they fade while it plays
               <div onClick={(e) => e.stopPropagation()} data-phone-full-bar
                 className={cn('absolute inset-x-0 bottom-0 z-[7] flex items-center gap-3 bg-gradient-to-t from-black/85 to-transparent px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-12 transition-opacity duration-300', ctl ? 'opacity-100' : 'pointer-events-none opacity-0')}>
-                <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={() => { onPlay(); wake(); }} className="flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-ink text-bg">
+                {playCtl ?? <button key="play" type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={() => { onPlay(); wake(); }} className="flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-ink text-bg duration-200 animate-in fade-in-0">
                   {playing ? <span className="flex gap-[3px]"><span className="h-3 w-[3px] bg-bg" /><span className="h-3 w-[3px] bg-bg" /></span> : <IconPlay size={13} />}
-                </button>
+                </button>}
                 <span className="flex-none font-mono text-[12px] text-ink">{tc.slice(3)}</span>
                 <input type="range" aria-label="Where the film is" min={0} max={Math.max(1, total)} value={Math.min(frame, total)} onChange={(e) => { setFrame(Number(e.target.value)); wake(); }}
                   className="h-1 min-w-0 flex-1 cursor-pointer accent-white" />
@@ -2940,9 +3203,13 @@ function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing,
         {smoother}
         <div className="flex w-full items-center justify-between font-mono text-[13px]"><span>{tc}</span><span className="text-mute">{smpte(total / fps, fps)}</span></div>
         {transport}
-        <button type="button" onClick={onNote} className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-ink text-[14px] font-medium text-bg">
-          Note at {tc}
-        </button>
+        {notes ? (
+          <PhoneNoteBox notes={notes} box={box} frame={frame} fps={fps} playing={playing} full={fs.full} onStop={setFrame} onResume={() => { if (!playing) onPlay(); }} />
+        ) : (
+          <button type="button" onClick={onNote} className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-ink text-[14px] font-medium text-bg">
+            Note at {tc}
+          </button>
+        )}
       </div>
       <div ref={laneBox} data-phone-lane={rows} className={cn('relative mt-3 overflow-hidden border-y border-line', eased && 'transition-[height] duration-300 ease-out motion-reduce:transition-none')}
         style={{ height: RULER + rows * ROW + 2 }}>
@@ -2952,6 +3219,7 @@ function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing,
               {Array.from({ length: Math.floor(total / step) + 1 }, (_, i) => (
                 <span key={i} className="absolute top-1 font-mono text-[10px] text-mute" style={{ left: i * step * Z }}>{smpte((i * step) / fps, fps).slice(3, 8)}</span>
               ))}
+              {notes && <PhoneNoteFlags markers={notes.markers} fps={fps} z={Z} onGo={setFrame} />}
             </div>
             {[video, audio].filter(Boolean).map((t, i) => (
               <div key={t!.id} data-phone-row={t!.id} aria-hidden={i >= rows || undefined} className={cn('relative h-[52px] transition-opacity duration-300 motion-reduce:transition-none', i >= rows && 'opacity-0')}>
@@ -2976,34 +3244,24 @@ function PhoneEdit({ state, tl, pic, name, frame, fps, total, setFrame, playing,
 }
 
 /** The phone, played live where nothing can be asked for here (planned clips, an older version, a delivered film): the
- *  same quiet line as PhoneSmoother's, with no button, so a live play is never a silent stutter (16 Nov). */
-function PhoneLine({ words }: { words: string }) {
+ *  one quiet line, with no button, so a live play is never a silent stutter. */
+function PhoneLine({ words, title }: { words: string; title?: string }) {
   return (
     <div data-phone-smoother data-phone-live className="flex min-h-[34px] w-full items-center rounded-[10px] border border-line px-3 py-1.5 text-[12.5px] duration-200 animate-in fade-in-0">
-      <span className="min-w-0 truncate text-sub" title={words}>{words}</span>
+      <span className="min-w-0 truncate text-sub" title={title ?? words}>{words}</span>
     </div>
   );
 }
 
-/** The phone, playing the takes live: one line and a button above the transport that ask for this version's 480p (the
- *  user saw the picture lag behind the sound on an iPhone). It follows the render's percent itself; when the file lands
- *  the player switches to it with a short fade. */
-function PhoneSmoother({ store, version, edited, onAsk }: { store: RendersStore; version: string; edited?: boolean; onAsk: () => void }) {
+/** The phone with no file of this cut: "Render it in 480p" in the play button's place (Render480.tsx). It
+ *  follows the render's percent itself; when the file lands the page plays it, with the play button back. */
+function PhoneRender480({ store, version, edited, onAsk }: { store: RendersStore; version: string; edited?: boolean; onAsk: () => void }) {
   const r = useRendersLive(store).proxy;
   // a cut with edits since its version: the render is of the version saved for it, which the store then follows
   const mine = r && (r.version === version || (edited && r.version !== version && /^v\d+$/.test(r.version))) && !(edited && r.state === 'done') ? r : undefined;
   const running = mine?.state === 'queued' || mine?.state === 'running';
   const failed = mine?.state === 'failed';
-  return (
-    <div data-phone-smoother className="flex w-full items-center justify-between gap-3 rounded-[10px] border border-line px-3 py-1.5 text-[12.5px] duration-200 animate-in fade-in-0">
-      <span key={running ? 'run' : failed ? 'failed' : 'ask'} className={cn('min-w-0 truncate duration-200 animate-in fade-in-0', failed ? 'text-bad' : 'text-sub')} title={failed ? mine?.error : undefined}>
-        {running ? `Rendering the 480p · ${Math.round(mine?.percent ?? 0)}%` : failed ? 'The 480p failed: see Renders on the desktop' : 'Smoother on the phone: render this cut'}
-      </span>
-      {!running && !failed && (
-        <button type="button" onClick={onAsk} data-phone-render className="inline-flex h-8 flex-none cursor-pointer items-center rounded-lg border border-edge-strong px-3 text-[12.5px] text-ink transition-colors duration-150 active:bg-raised">Render</button>
-      )}
-    </div>
-  );
+  return <Render480 r={running ? { state: 'running', percent: mine?.percent } : failed ? { state: 'failed', error: mine?.error } : { state: 'ask' }} onAsk={onAsk} big />;
 }
 
 /** ⌘ on a Mac, Ctrl elsewhere, for the keys the page shows ("⌘S", "Ctrl S"). Read once in the browser. */

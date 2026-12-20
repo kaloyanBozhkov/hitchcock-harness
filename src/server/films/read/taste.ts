@@ -17,7 +17,8 @@ export async function readTasteAll(repo: string, warn: Warnings): Promise<TasteP
   const text = await readText(path.join(repo, 'taste.md'));
   if (text === undefined) return [];
   const out: TastePickX[] = [];
-  for (const t of tables(text)) {
+  // across blank lines: one empty line in the record (taste.md) had hidden every row after it
+  for (const t of tables(text, { acrossBlank: true })) {
     const h = t.header;
     const iFilm = h.indexOf('film');
     const iPick = h.findIndex((x) => /pick/.test(x));
@@ -29,8 +30,9 @@ export async function readTasteAll(repo: string, warn: Warnings): Promise<TasteP
     const iPred = h.findIndex((x) => /predict/.test(x));
     const iRight = h.findIndex((x) => /right/.test(x));
     const iSays = h.findIndex((x) => /says/.test(x));
+    for (const b of t.blanks) warn.add('taste.md', `line ${b}: an empty line inside the table (the rows after it are read on)`);
     t.rows.forEach((r, k) => {
-      if (r.length !== h.length) warn.add('taste.md', `line ${t.line + 2 + k}: ${r.length} cells for ${h.length} columns`);
+      if (r.length !== h.length) warn.add('taste.md', `line ${t.rowLines[k]}: ${r.length} cells for ${h.length} columns`);
       const g = (i: number): string | undefined => (i >= 0 && r[i] && r[i] !== '–' && r[i] !== '-' ? r[i] : undefined);
       const right = g(iRight);
       out.push({

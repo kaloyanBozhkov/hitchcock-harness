@@ -3,12 +3,13 @@
 // operation here, checks the result (validateRelease), writes it and returns it. Each operation is refused with a
 // plain reason when the spec forbids it: a locked platform's text, a shared edit that would change a locked platform,
 // a go while a fact is unconfirmed, changing the final after a post. Pure.
-import { emptyRelease, factIdsIn, type Field, type FieldSnapshot, type Platform, type ReleaseFile, type ReleaseFinal, type ThumbOption, type Thumbnail } from './file';
-import { appName, boxOf, type Box, boxShare, boxText, coverGroup, fillFacts, goCheck, heldWords, lockedVerb, nameList, platformOf, platformStatus, sharedTouch } from './derive';
-import { coverWord } from './platforms';
+import { emptyRelease, factIdsIn, shownRelease, validateRelease, withLeftOut, type Field, type FieldSnapshot, type Platform, type ReleaseFile, type ReleaseFinal, type ThumbOption, type Thumbnail } from './file';
+import { appName, boxOf, type Box, boxShare, boxText, coverGroup, fillFacts, hasCover, goCheck, heldWords, lockedVerb, nameList, NO_FINAL_WHY, platformOf, platformStatus, sharedTouch } from './derive';
+import { coverWord, factsOf, takesCover } from './platforms';
 import { toMs, USER_DOES, USER_FRAME } from './frames';
 import { handSteps, linkProblem, stoppable, WAIT_DROPPED } from './sendflow';
 import { anyPosted, placeForLink, placesOf, postIn } from './places';
+import { dropMarkers, roleOf, roleOfBox, spreadLine, spreadRole, type Role, type Spread } from './spread';
 
 export type ReleaseOp =
   /** Use one of Alma's candidates for a field (on every platform sharing it). */
@@ -19,6 +20,10 @@ export type ReleaseOp =
   /** The text in the box kept as the option it was edited from: the candidate's text becomes the field's
    *  text, marked as the user's, on every platform sharing the field; then, with `switchTo`, that candidate is used. */
   | { op: 'saveOption'; platform: string; field: string; candidate: string; switchTo?: string }
+  /** "Add to list": the user's words, which are no option's, added as the field's FIRST option
+   *  (`{id: "mine-<n>", does: "your title", edited: true}`) and selected, on every platform sharing the field. So the
+   *  user's own options sit at the top, the newest first. Words that are an option already select that option. */
+  | { op: 'addOption'; platform: string; field: string; text: string }
   /** The user's own text for a whole box of several fields (ASKS 57): `part` is the posted part ("caption"), `tags`
    *  its Tags box instead of its text. The first field of the box holds the whole text as the user's own; the box's
    *  other fields become empty own text (an empty field is left out of the posted text), their candidates kept. On
@@ -40,6 +45,14 @@ export type ReleaseOp =
   | { op: 'link'; platform: string; field: string; with: string; fields?: string[] }
   /** The master that goes out. The server builds `final` (companions, name); the page sends the master's path. */
   | { op: 'nameFinal'; final: ReleaseFinal }
+  /** "Post the final / Post the smaller file": which file goes out, the user's tap (`final.posts`). A
+   *  platform already asked keeps the file of its ask. The route asks for the smaller file when it is chosen and not
+   *  made yet. */
+  | { op: 'setPosts'; posts: 'final' | 'smaller' }
+  /** "Start the texts now": the release file made with no final, so the texts can be written before there is
+   *  one. Alma starts it the same way (recipes/release.md). A file that is there already is left as it is. The route
+   *  allows it only once the film has a cut. */
+  | { op: 'start' }
   /** "Post now" or "Schedule…": the ask, with a snapshot of the exact text. */
   | { op: 'ask'; platform: string; when: 'now' | string; file?: string }   // file: the file that goes out, as the page names it (outfile.ts)
   /** "Cancel the ask", before the go. */
@@ -67,19 +80,22 @@ export type ReleaseOp =
   | { op: 'thumbnailOwn'; platform: string; own: boolean }
   /** The user's own frame: `at`, its time in the final in seconds (the page sends the frame's start rounded
    *  up to the millisecond, frames.ts). It becomes the platform's one option marked `by: "user"` (replacing an earlier
-   *  one) and its pick; Alma's options stay as they are. It spreads as a pick does. */
+   *  one) and its pick; Alma's options stay as they are. It spreads as a pick does. A platform that takes a
+   *  cover frame and has no thumbnail yet gets one: `{ options: [the user's frame], pick: "mine" }`. */
   | { op: 'pickFrame'; platform: string; at: number }
   /** "Use for the other platforms too": the frame in use here becomes the pick of every platform with a
-   *  cover frame that is not locked, those keeping their own included, and they all share one cover frame again. */
+   *  cover frame that is not locked, those keeping their own included and those with no thumbnail yet (written then),
+   *  and they all share one cover frame again. */
   | { op: 'frameToOthers'; platform: string }
   /** Stage 3 (older files only: a post by hand is never scheduled or sent): the user asks Alma to unschedule a
    *  scheduled post, to stop one still going out, or to check on one that is late. Recorded in send.requested (the page says "Unscheduling…"); the words go to Alma as the user's. */
   | { op: 'request'; platform: string; what: 'unschedule' | 'stop' | 'check' };
 
 export type OpName = ReleaseOp['op'];
-export const OP_NAMES: OpName[] = ['pick', 'setText', 'saveOption', 'setPartText', 'confirm', 'tick', 'setRoute', 'unlink', 'link', 'nameFinal', 'ask', 'cancelAsk', 'go', 'pasteLink', 'postedNoLink', 'removeLink', 'answer', 'undoAnswer', 'pickThumbnail', 'thumbnailOwn', 'pickFrame', 'frameToOthers', 'request'];
+export const OP_NAMES: OpName[] = ['start', 'pick', 'setText', 'saveOption', 'addOption', 'setPartText', 'confirm', 'tick', 'setRoute', 'unlink', 'link', 'nameFinal', 'setPosts', 'ask', 'cancelAsk', 'go', 'pasteLink', 'postedNoLink', 'removeLink', 'answer', 'undoAnswer', 'pickThumbnail', 'thumbnailOwn', 'pickFrame', 'frameToOthers', 'request'];
 
-export type OpResult = { ok: true; file: ReleaseFile; said: string } | { ok: false; refused: string };
+/** `spread`: the user's first title, text or tags, set on the other platforms in the same write (spread.ts). */
+export type OpResult = { ok: true; file: ReleaseFile; said: string; spread?: Spread[] } | { ok: false; refused: string };
 
 const no = (refused: string): OpResult => ({ ok: false, refused });
 const copy = (f: ReleaseFile): ReleaseFile => JSON.parse(JSON.stringify(f)) as ReleaseFile;
@@ -151,10 +167,42 @@ function snapshot(file: ReleaseFile, keys: { platform: string; field: string }[]
   return out;
 }
 
-/** Applies one operation to a copy of the file. `now` is the clock the rules read (locks, the go). */
+/** Applies one operation to a copy of the file. `now` is the clock the rules read (locks, the go). Then the fields the
+ *  user touched are theirs (their spread marker goes), and a title, text or tags the user chose is spread (spread.ts). */
 export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date): OpResult {
+  const r = applyOne(file, op, now);
+  if (!r.ok || !('platform' in op)) return r;
+  const p = platformOf(r.file, op.platform);
+  if (!p) return r;
+  const box = op.op === 'setPartText' ? boxOf(p, op.tags && boxOf(p, op.part)?.kind !== 'tags' ? `${op.part}:tags` : op.part) : undefined;
+  const fids = 'field' in op ? [op.field, ...('fields' in op ? op.fields ?? [] : [])] : box ? box.fields.map((k) => k.id) : [];
+  dropMarkers(r.file, p.id, fids);
+  let role: Role | undefined;
+  // the tags too: a field written in the Tags box is marked tags first, so roleOf finds it there
+  if (op.op === 'pick' || op.op === 'setText' || op.op === 'saveOption' || op.op === 'addOption') role = roleOf(p, op.field);
+  else if (op.op === 'setPartText' && !op.back) role = roleOfBox(p, fids);
+  const s = role && spreadRole(r.file, p.id, role, now);
+  return s ? { ...r, said: `${r.said}. ${spreadLine(s)}`, spread: [s] } : r;
+}
+
+/** One operation on the file as it is on disk: applied to the file as the app shows it (file.ts shownRelease, an
+ *  unsent LinkedIn left out), checked, and the file to write with the left-out platforms put back as they were
+ *  (withLeftOut). `result` is what the page gets (the shown file); `disk` is what is written. A refusal writes nothing. */
+export function applyOpKeeping(disk: ReleaseFile | undefined, op: ReleaseOp, now: Date): { ok: true; result: OpResult & { ok: true }; disk: ReleaseFile; said: string } | { ok: false; refused: string } {
+  const r = applyOp(disk && shownRelease(disk), op, now);
+  if (!r.ok) return r;
+  const full = withLeftOut(r.file, disk);
+  for (const f of full === r.file ? [r.file] : [r.file, full]) {
+    const v = validateRelease(f);
+    if (!v.file) return { ok: false, refused: `That would leave the file not checking out: ${v.problems.slice(0, 3).join(' ')}` };
+  }
+  return { ok: true, result: r, disk: full, said: r.said };
+}
+
+function applyOne(file: ReleaseFile | undefined, op: ReleaseOp, now: Date): OpResult {
   if (op.op === 'nameFinal') return nameFinal(file, op.final, now);
-  if (!file) return no('There is no release file yet. Name the final first.');
+  if (op.op === 'start') return file ? { ok: true, file: copy(file), said: file.final ? 'The release has started already: its final is named' : 'The release has started already, with no final yet' } : { ok: true, file: emptyRelease(localDay(now)), said: 'Started the release texts, with no final yet' };
+  if (!file) return no('There is no release file yet. Start the texts or name the final first.');
   const f = copy(file);
   const at = now.toISOString();
   switch (op.op) {
@@ -207,6 +255,32 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
       return { ok: true, file: f, said: to
         ? `Kept the changed ${lower(x.f!.label)} as "${c.does}" and used "${to.does}" for ${names(f, x.p, x.f!)}`
         : `Kept the changed ${lower(x.f!.label)} as "${c.does}" for ${names(f, x.p, x.f!)}` };
+    }
+    case 'addOption': {
+      const x = find(f, op.platform, op.field);
+      if (typeof x === 'string') return no(x);
+      if (typeof op.text !== 'string' || !op.text.trim()) return no(`The ${lower(x.f!.label)} is empty: there is nothing to add.`);
+      const why = editCheck(f, x.p, x.f!, now);
+      if (why) return no(why);
+      for (const id of factIdsIn(op.text)) if (!f.facts.some((k) => k.id === id)) return no(`{${id}} is not a fact of this release.`);
+      const there = x.f!.candidates.find((k) => k.text === op.text);
+      if (there) {
+        setGroup(f, x.p, x.f!, there.text, { pick: there.id });
+        return { ok: true, file: f, said: `"${there.does}" is in the list already: picked it for the ${lower(x.f!.label)} of ${names(f, x.p, x.f!)}` };
+      }
+      // one id free on every platform of the group; each keeps its own list, the new option first in each
+      const gs = group(f, x.p, x.f!).map((q) => q.fields.find((k) => k.id === x.f!.id)).filter((g): g is Field => !!g);
+      const taken = new Set(gs.flatMap((g) => g.candidates.map((c) => c.id)));
+      let n = 1;
+      while (taken.has(`mine-${n}`)) n++;
+      const id = `mine-${n}`;
+      const does = `your ${lower(x.f!.label)}`;
+      // the user's own words in the box were being typed over: the added words are them now, not kept as "Your text"
+      const typedOver = new Set(gs.filter((g) => g.own && !g.from));
+      for (const g of gs) g.candidates.unshift({ id, text: op.text, does, edited: true });
+      setGroup(f, x.p, x.f!, op.text, { pick: id });
+      for (const g of gs) if (g.ownWas === op.text || typedOver.has(g)) delete g.ownWas;
+      return { ok: true, file: f, said: `Added their own ${lower(x.f!.label)} to the top of the list and picked it for ${names(f, x.p, x.f!)}` };
     }
     case 'setPartText': {
       const x = find(f, op.platform);
@@ -273,6 +347,8 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
       }
       const s = (op.list === 'hand' ? x.p.upload.hand : list).find((k) => k.id === op.step);
       if (!s) return no(`${x.p.name} has no step "${op.step}".`);
+      // the steps post the film (by hand) or follow its post: they start once there is a final
+      if (!f.final) return no(`${NO_FINAL_WHY.replace(/\.$/, '')}: the steps start once there is one.`);
       if (op.done) s.done = at; else delete s.done;
       return { ok: true, file: f, said: `${op.done ? 'Done' : 'Not done after all'}: ${s.text} (${x.p.name})` };
     }
@@ -347,6 +423,20 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
       x.p.send = { asked: { at, when: op.when, text: Object.fromEntries(x.p.fields.map((k) => [k.id, k.text])), ...(op.file ? { file: op.file } : {}) } };
       return { ok: true, file: f, said: op.when === 'now' ? `Post ${x.p.name} now` : `Schedule ${x.p.name} for ${new Date(op.when).toISOString()}` };
     }
+    case 'setPosts': {
+      const fin = f.final;
+      if (!fin) return no(NO_FINAL_WHY);
+      if (!fin.companions.post) return no('This final was named before the smaller file existed: the final itself goes out.');
+      if (fin.companions.post.path === fin.path) return no('The final is a smaller file already: there is no other file to post.');
+      const want = op.posts;
+      if ((want === 'final') === (fin.posts === 'final')) return { ok: true, file: f, said: want === 'final' ? 'The final itself already goes out' : 'The smaller file already goes out' };
+      fin.posts = want;
+      fin.postsBy = 'user';
+      fin.postsWhy = want === 'final' ? 'The user chose to post the final itself.' : 'The user chose to post the smaller file.';
+      // a platform asked (or past it) keeps the file of its ask (outfile.ts)
+      const kept = f.platforms.filter((p) => p.send.asked && !anyPosted(p)).map((p) => p.name);
+      return { ok: true, file: f, said: `${want === 'final' ? 'The final itself goes out, not its smaller file' : 'The smaller file of the final goes out'}${kept.length ? `. ${nameList(kept)} keep${kept.length === 1 ? 's' : ''} the file of ${kept.length === 1 ? 'its' : 'their'} ask` : ''}` };
+    }
     case 'cancelAsk': {
       const x = find(f, op.platform);
       if (typeof x === 'string') return no(x);
@@ -374,6 +464,7 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
       const x = find(f, op.platform);
       if (typeof x === 'string') return no(x);
       const link = typeof op.link === 'string' ? op.link.trim() : '';
+      if (!f.final) return no(NO_FINAL_WHY);
       if (!LINK.test(link)) return no('That does not look like a link to a post.');
       const bad = linkProblem(x.p.kind, link);
       if (bad) return no(bad);
@@ -390,6 +481,7 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
     case 'postedNoLink': {
       const x = find(f, op.platform);
       if (typeof x === 'string') return no(x);
+      if (!f.final) return no(NO_FINAL_WHY);
       const places = placesOf(x.p.kind);
       if (places.length) {
         const pl = op.place ? places.find((q) => q.id === op.place) : places.find((q) => !postIn(x.p, q.id));
@@ -496,12 +588,16 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
       if (!t) return no(`${appName(x.p)} has no thumbnail to pick.`);
       const o = t.options.find((k) => k.id === op.option);
       if (!o) return no(`${appName(x.p)} has no thumbnail "${op.option}".`);
+      // a frame is a moment of the final: picked once there is one, and once Alma gave it its time there
+      if (!f.final) return no(noFrameYet(x.p));
+      if (o.at === undefined) return no(`"${o.does}" has no time in the final yet. Ask Alma for it, or pick any frame.`);
       const st = platformStatus(f, x.p.id, now);
       if (st.locked) return no(`${appName(x.p)}'s thumbnail is locked. ${st.lockWhy ?? ''}`.trim());
       // the others, read before anything changes: a pick here is the pick there, unless locked or their own
       const g = coverGroup(f, x.p.id, now);
       t.pick = o.id;
-      for (const q of g.follow) q.thumbnail!.pick = putFrame(q.thumbnail!, o);
+      delete t.recheck;
+      for (const q of g.follow) { q.thumbnail!.pick = putFrame(q.thumbnail!, o); delete q.thumbnail!.recheck; }
       if (!g.follow.length && !g.held.length && !g.own.length) return { ok: true, file: f, said: `Picked the ${coverWord(x.p.kind)} "${o.does}" for ${x.p.name}` };
       const rest = [
         ...g.held.map((h) => `${h.p.name} ${lockedVerb(h.st)}, so it keeps the frame it has.`),
@@ -512,7 +608,9 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
     case 'pickFrame': {
       const x = find(f, op.platform);
       if (typeof x === 'string') return no(x);
-      const t = x.p.thumbnail;
+      if (!f.final && (x.p.thumbnail || takesCover(x.p.kind))) return no(noFrameYet(x.p));
+      // a platform that takes a cover frame and has no thumbnail written yet gets one here, the user's frame its option
+      const t = coverOf(f, x.p);
       if (!t) return no(`${appName(x.p)} has no ${coverWord(x.p.kind)} to pick.`);
       if (typeof op.at !== 'number' || !Number.isFinite(op.at) || op.at < 0) return no('"at" is the frame\'s time in seconds, 0 or more.');
       const st = platformStatus(f, x.p.id, now);
@@ -520,7 +618,8 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
       const g = coverGroup(f, x.p.id, now);
       const o: ThumbOption = { id: USER_FRAME, at: toMs(op.at), does: USER_DOES, by: 'user' };
       t.pick = putFrame(t, o);
-      for (const q of g.follow) q.thumbnail!.pick = putFrame(q.thumbnail!, o);
+      delete t.recheck;
+      for (const q of g.follow) { q.thumbnail!.pick = putFrame(q.thumbnail!, o); delete q.thumbnail!.recheck; }
       const rest = [
         ...g.held.map((h) => `${h.p.name} ${lockedVerb(h.st)}, so it keeps the frame it has.`),
         ...(g.own.length ? [`${nameList(g.own.map((q) => q.name))} ${g.own.length > 1 ? 'keep their' : 'keeps its'} own.`] : []),
@@ -535,16 +634,20 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
       if (!t) return no(`${appName(x.p)} has no ${coverWord(x.p.kind)} to pick.`);
       const o = t.options.find((k) => k.id === t.pick);
       if (!o) return no(`${appName(x.p)} has no ${coverWord(x.p.kind)} picked yet.`);
+      if (!f.final || o.at === undefined) return no(noFrameYet(x.p));
       const st = platformStatus(f, x.p.id, now);
       if (st.locked) return no(`${appName(x.p)}'s ${coverWord(x.p.kind)} is locked. ${st.lockWhy ?? ''}`.trim());
       const took: Platform[] = [];
       const held: string[] = [];
+      // every other platform with a cover frame, also one with no thumbnail written yet (it gets one here)
       for (const q of f.platforms) {
-        if (q.id === x.p.id || !q.thumbnail) continue;
+        if (q.id === x.p.id || !hasCover(f, q)) continue;
         const qs = platformStatus(f, q.id, now);
         if (qs.locked) { held.push(`${q.name} ${lockedVerb(qs)}, so it keeps the frame it has.`); continue; }
-        q.thumbnail.pick = putFrame(q.thumbnail, o);
-        delete q.thumbnail.own;
+        const qt = coverOf(f, q)!;
+        qt.pick = putFrame(qt, o);
+        delete qt.own;
+        delete qt.recheck;
         took.push(q);
       }
       delete t.own;
@@ -554,9 +657,11 @@ export function applyOp(file: ReleaseFile | undefined, op: ReleaseOp, now: Date)
     case 'thumbnailOwn': {
       const x = find(f, op.platform);
       if (typeof x === 'string') return no(x);
-      const t = x.p.thumbnail;
-      if (!t) return no(`${appName(x.p)} has no ${coverWord(x.p.kind)} to pick.`);
       if (typeof op.own !== 'boolean') return no('"own" is true or false.');
+      // keeping its own writes the thumbnail of a platform that has none yet; without one it already shares
+      if (!x.p.thumbnail && !op.own && hasCover(f, x.p)) return { ok: true, file: f, said: `${x.p.name} already has the same cover frame as the others` };
+      const t = op.own ? coverOf(f, x.p) : x.p.thumbnail;
+      if (!t) return no(`${appName(x.p)} has no ${coverWord(x.p.kind)} to pick.`);
       const st = platformStatus(f, x.p.id, now);
       if (st.locked) return no(`${appName(x.p)}'s ${coverWord(x.p.kind)} is locked. ${st.lockWhy ?? ''}`.trim());
       if (op.own) {
@@ -612,6 +717,19 @@ function backProblem(file: ReleaseFile, p: Platform, b: Box, back: Record<string
   return undefined;
 }
 
+/** Why no frame can be picked yet: the frames are moments of the final. */
+const noFrameYet = (p: Platform): string => `No final yet: the ${coverWord(p.kind)} is picked from the final, once it is named.`;
+
+/** The thumbnail to write a pick into: the platform's own, or, for one that takes a cover frame and has none written
+ *  yet (derive.ts hasCover: there is a final), a new one with no options, which the pick then fills. Called on the
+ *  copy an operation works on, so a refusal after it leaves the file as it was. */
+function coverOf(f: ReleaseFile, p: Platform): Thumbnail | undefined {
+  if (p.thumbnail) return p.thumbnail;
+  if (!hasCover(f, p)) return undefined;
+  p.thumbnail = { options: [] };
+  return p.thumbnail;
+}
+
 /** The id of the frame `o` among `t`'s options: the same id at the same moment, else the same moment (within 0.05 s),
  *  else `o` added (under a free id when its own is taken by another frame there). The user's own frame (`by: "user"`)
  *  is exact to the frame, so it is never matched to one of Alma's nearby: it replaces the user's frame there
@@ -625,7 +743,8 @@ function putFrame(t: Thumbnail, o: ThumbOption): string {
     t.options.push({ id, at: o.at, does: o.does, by: 'user' });
     return id;
   }
-  const near = (k: ThumbOption) => Math.abs(k.at - o.at) <= 0.05;
+  // a frame with no time yet is never the same moment as another
+  const near = (k: ThumbOption) => k.at !== undefined && o.at !== undefined && Math.abs(k.at - o.at) <= 0.05;
   const alma = t.options.filter((k) => k.by !== 'user');
   const same = alma.find((k) => k.id === o.id && near(k)) ?? alma.find(near);
   if (same) return same.id;
@@ -658,16 +777,38 @@ function names(file: ReleaseFile, p: Platform, f: Field): string {
 function nameFinal(file: ReleaseFile | undefined, final: ReleaseFinal, now: Date): OpResult {
   const f = file ? copy(file) : emptyRelease(localDay(now));
   if (f.final?.path === final.path) return { ok: true, file: f, said: `The final is already the master of ${final.version}` };
-  const out = f.platforms.filter((p) => anyPosted(p));
-  if (out.length) {
-    const ns = out.map((p) => appName(p));
-    return no(`${ns.length > 1 ? `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}` : ns[0]} already ${ns.length > 1 ? 'have' : 'has'} this file.`);
-  }
-  const going = f.platforms.find((p) => { const st = platformStatus(f, p.id, now); return st.state === 'sending' || st.state === 'scheduled' || (st.state === 'needs' && !!st.since); });
+  // a new final after a post (version 31 in place of version 30, Reddit's post included): it is the final everywhere, posted platforms included; their posts stay as they are, never sent again.
+  // Only a platform going out right now holds the final.
+  const going = f.platforms.find((p) => { if (anyPosted(p)) return false; const st = platformStatus(f, p.id, now); return st.state === 'sending' || st.state === 'scheduled' || (st.state === 'needs' && !!st.since); });
   if (going) return no(`${appName(going)} is ${platformStatus(f, going.id, now).state === 'scheduled' ? 'scheduled' : 'going out'} with this file.`);
-  const before = f.final ? [...(f.final.before ?? []), { path: f.final.path, version: f.final.version, namedAt: f.final.namedAt }] : undefined;
-  f.final = { ...final, namedAt: final.namedAt || now.toISOString(), ...(before ? { before } : {}) };
-  return { ok: true, file: f, said: `Named the master of ${final.version} as the final (${final.path})` };
+  const old = f.final;
+  const at = now.toISOString();
+  const check: string[] = [];
+  if (old) for (const p of f.platforms) {
+    if (anyPosted(p)) {
+      // a quiet record in the file only (the page does not show it): stamped once, a later change keeps it
+      if (!p.send.wentOut) p.send.wentOut = { final: old.path, version: old.version, ...(p.send.asked?.file ? { file: p.send.asked.file } : {}), at };
+      continue;
+    }
+    // still to post: an ask waiting for its go sends the new final (or its smaller file) instead of the old one
+    const a = p.send.asked;
+    if (a?.file !== undefined) {
+      // the file that goes out of the old final becomes the new one's (its final itself, when it posts that)
+      const outOf = (x: ReleaseFinal) => (x.posts === 'final' || !x.companions.post ? x.path : x.companions.post.path);
+      if (a.file === old.path) a.file = old.posts === 'final' ? outOf(final) : final.path;
+      else if (a.file === old.companions.post?.path) a.file = outOf(final);
+    }
+    // a cover frame picked by its time on the old final: kept, flagged to check on the new one
+    const t = p.thumbnail;
+    if (t?.pick && !t.recheck) { t.recheck = { at, from: old.path }; check.push(p.name); }
+  }
+  const before = old ? [...(old.before ?? []), { path: old.path, version: old.version, namedAt: old.namedAt }] : undefined;
+  f.final = { ...final, namedAt: final.namedAt || at, ...(before ? { before } : {}) };
+  // the first final of a release started before it: everything written is kept; a start day already past
+  // moves to today, the day the release could first go out (a day still ahead is Alma's planned day, kept)
+  const early = !old && f.platforms.length > 0;
+  if (!old && f.day < localDay(now)) f.day = localDay(now);
+  return { ok: true, file: f, said: `Named the master of ${final.version} as the final (${final.path})${check.length ? `. Check the cover frame on ${nameList(check)}.` : ''}${early ? '. The texts were written before it and are kept.' : ''}` };
 }
 
 /** "2026-11-14": the local day of a clock. */
@@ -680,13 +821,14 @@ export function parseOp(raw: unknown): ReleaseOp | string {
   if (typeof o.op !== 'string' || !(OP_NAMES as string[]).includes(o.op)) return `"op" must be one of ${OP_NAMES.join(', ')}.`;
   const need = (...keys: string[]) => keys.filter((k) => typeof o[k] !== 'string');
   const want: Record<OpName, string[]> = {
-    pick: ['platform', 'field', 'candidate'], saveOption: ['platform', 'field', 'candidate'], setText: ['platform', 'field', 'text'], setPartText: ['platform', 'part', 'text'], confirm: ['fact', 'value'], tick: ['platform', 'list', 'step'],
-    setRoute: ['platform', 'route'], unlink: ['platform', 'field'], link: ['platform', 'field', 'with'], nameFinal: [], ask: ['platform', 'when'],
+    start: [], pick: ['platform', 'field', 'candidate'], saveOption: ['platform', 'field', 'candidate'], addOption: ['platform', 'field', 'text'], setText: ['platform', 'field', 'text'], setPartText: ['platform', 'part', 'text'], confirm: ['fact', 'value'], tick: ['platform', 'list', 'step'],
+    setRoute: ['platform', 'route'], unlink: ['platform', 'field'], link: ['platform', 'field', 'with'], nameFinal: [], setPosts: ['posts'], ask: ['platform', 'when'],
     cancelAsk: ['platform'], go: ['platform'], pasteLink: ['platform', 'link'], postedNoLink: ['platform'], removeLink: ['platform'], answer: ['platform', 'field', 'note', 'action'], undoAnswer: [],
     pickThumbnail: ['platform', 'option'], thumbnailOwn: ['platform'], pickFrame: ['platform'], frameToOthers: ['platform'], request: ['platform', 'what'],
   };
   const missing = need(...want[o.op as OpName]);
   if (missing.length) return `"${o.op}" needs ${missing.map((m) => `"${m}"`).join(', ')} as text.`;
+  if (o.op === 'setPosts' && o.posts !== 'final' && o.posts !== 'smaller') return '"setPosts" needs "posts": "final" or "smaller".';
   if (o.op === 'tick' && typeof o.done !== 'boolean') return '"tick" needs "done": true or false.';
   if ((o.op === 'pasteLink' || o.op === 'postedNoLink' || o.op === 'removeLink') && o.place !== undefined && typeof o.place !== 'string') return '"place" is the id of one of the platform\'s places ("aivideos").';
   if (o.op === 'ask' && o.file !== undefined && typeof o.file !== 'string') return '"ask" takes "file" as text.';

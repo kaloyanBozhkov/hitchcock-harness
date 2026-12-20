@@ -38,6 +38,18 @@ export function slugOf(title: string): string {
     .replace(/-+$/, '');
 }
 
+/** The title field's placeholder on the New film form; a title equal to it counts as empty. */
+export const TITLE_PLACEHOLDER = 'Leave empty and Alma names it';
+
+/** Titles that are no title: the form's placeholder (now and before), and the stand-ins typed to get past an empty
+ *  field ("Placeholder title.", say). */
+const NO_TITLE = /^(leave empty and alma names it|the public title|placeholder( title)?|untitled|no title|tbd|title)[\s.…!?]*$/i;
+
+export function isNoTitle(title: string): boolean {
+  const t = title.trim();
+  return !t || NO_TITLE.test(t);
+}
+
 export const CODE_RE = /^[A-Z0-9]{2,6}$/;
 
 /** The short code: the initials of the title's words (The Lighthouse Letter → TLL), 2 to 6 capitals or digits,

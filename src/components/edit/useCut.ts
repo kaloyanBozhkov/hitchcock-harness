@@ -351,6 +351,8 @@ export function useCut(film: string) {
     return () => { live = false; };
   }, [ref, newestTl, view]);
   const refRenders = ref && ref === newestTl?.version ? newestTl.renders : refTl && refTl.version === ref ? refTl.renders : undefined;
+  // that version's whole timeline, when the page has it (the phone keeps its 480p while only markers differ, notesForAlma.ts)
+  const refTimeline = ref && ref === newestTl?.version ? newestTl : refTl && refTl.version === ref ? refTl : undefined;
 
   // the 480p the version file records (a sample's v1, a file made before this page opened) is this cut's while the
   // store knows nothing newer of it, as GET …/cut answers it for the newest version
@@ -668,7 +670,7 @@ export function useCut(film: string) {
   const noticeShown = notice && working && notice.rev === working.rev ? notice.text : undefined;
 
   return {
-    mode, current, working, history, versions, names, newest, equals, edited, ref, refRenders, renders, rendersStore: store, auto480p, saving, error, problems, unreadable,
+    mode, current, working, history, versions, names, newest, equals, edited, ref, refRenders, refTimeline, renders, rendersStore: store, auto480p, saving, error, problems, unreadable,
     /** The changes this page landed, and what is in flight (refs: they never draw the page; the browser tests read them). */
     landed: () => stepsRef.current, busy: () => busyRef.current ?? savingRef.current,
     lastSave: saveShown, notice: noticeShown, hereNow, setError, view, commit, undo, redo, goTo, restore, setFrameSize, save, ensureSaved, nameVersion, followServer, reload,

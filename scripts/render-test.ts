@@ -642,8 +642,58 @@ async function main(): Promise<void> {
     const s4 = (await R.renderStates(slug, 'v83')).variants?.find((x) => x.tag === 'small');
     check('small: one that comes out no smaller is refused in words, nothing written', s4?.state === 'failed' && /^the smaller file came out no smaller \(\d+ MB against \d+ MB\): the normal one is the one to use$/.test(s4.error ?? '')
       && !existsSync(path.join(rd, 'v83-master-small.mp4')) && !existsSync(path.join(rd, 'v83-master-small.json')) && (s4.small?.bytes ?? 0) >= (s4.small?.fromBytes ?? 1) && s4.small?.from === 'cut/renders/v83-master.mp4', `${s4?.error} · ${JSON.stringify(s4?.small)}`);
+    // 5. the smaller file follows the master: made from master 1, then master 2 appears
+    {
+      const F = await import('../src/server/release/final');
+      const T = await import('../src/server/edit/timeline');
+      const v5 = tiny('v84', [{ id: 'q', src: M('pattern.mov'), in: 0, out: 2, at: 0 }]);
+      writeFileSync(path.join(dir, 'cut', 'v84.json'), JSON.stringify(v5, null, 1));
+      await R.queueRender(slug, 'v84', 'master');
+      await R.drain();
+      await R.queueRender(slug, 'v84', 'master', { options: { small: true } });
+      await R.drain();
+      const small = (await R.renderStates(slug, 'v84')).variants?.find((x) => x.tag === 'small');
+      const fin1o = (await F.listMasters(film, await T.readVersion(film, 'v84'))).find((m) => m.path === 'cut/renders/v84-master.mp4');
+      const fin1 = fin1o ? await F.buildFinal(film, fin1o, undefined, new Date()) : 'not offered';
+      if (typeof fin1 === 'string') throw new Error(fin1);
+      const post1 = (await F.companionStatus(film, fin1)).find((c) => c.key === 'post');
+      check('small follows: made from master 1, the final master 1 has it as its smaller file (as before)', small?.state === 'done' && small.small?.from === 'cut/renders/v84-master.mp4' && post1?.state === 'done' && post1.path === 'cut/renders/v84-master-small.mp4',
+        `${small?.state} ${small?.small?.from} · post ${post1?.state}`);
+      // master 2: a copy of master 1 under the next number, recorded as the master of v84 (up to date)
+      const tl = JSON.parse(readFileSync(path.join(dir, 'cut', 'v84.json'), 'utf8')) as { renders: { master: Record<string, unknown> } };
+      ff(['-i', path.join(rd, 'v84-master.mp4'), '-c', 'copy', '-y', path.join(rd, 'v84-master-2.mp4')]);
+      writeFileSync(path.join(dir, 'cut', 'v84.json'), JSON.stringify({ ...tl, renders: { master: { ...tl.renders.master, path: 'cut/renders/v84-master-2.mp4', at: new Date(Date.now() + 1000).toISOString() }, earlierMasters: [tl.renders.master] } }, null, 1));
+      const smMtime = statSync(path.join(rd, 'v84-master-small.mp4')).mtimeMs;
+      const st2 = (await R.renderStates(slug, 'v84')).variants?.find((x) => x.tag === 'small');
+      const fin2o = (await F.listMasters(film, await T.readVersion(film, 'v84'))).find((m) => m.path === 'cut/renders/v84-master-2.mp4');
+      const fin2 = fin2o ? await F.buildFinal(film, fin2o, undefined, new Date()) : `not offered (${(await R.masterStaleness(slug, 'v84')).reason})`;
+      if (typeof fin2 === 'string') throw new Error(fin2);
+      const post2 = (await F.companionStatus(film, fin2)).find((c) => c.key === 'post');
+      const post1b = (await F.companionStatus(film, fin1)).find((c) => c.key === 'post');
+      check('small follows: master 2 there, the smaller file of master 1 no longer reads done', st2?.state !== 'done', `${st2?.state ?? 'not listed'}`);
+      check('small follows: the final master 2 has no smaller file yet (the one there is of master 1); the final master 1 still has its own', fin2.companions.post?.path === 'cut/renders/v84-master-small.mp4'
+        && post2?.state === 'none' && /made from cut\/renders\/v84-master\.mp4, not from the final/.test(post2.error ?? '') && post1b?.state === 'done', `post2 ${post2?.state} ${post2?.error} · post1 ${post1b?.state}`);
+      // the sample master is a few MB, so naming it posts the final as it is; the user's "Post the smaller file" asks for it
+      check('small follows: a final of 60 MB or less posts as it is, no smaller file asked on naming', fin2.posts === 'final' && fin2.postsBy === 'size', `${fin2.posts} ${fin2.postsBy}`);
+      await F.queueCompanions(film, { ...fin2, posts: 'smaller', postsBy: 'user', companions: { post: fin2.companions.post } });
+      const waiting = (await F.companionStatus(film, fin2)).find((c) => c.key === 'post');
+      check('small follows: Post the smaller file on master 2 asks for its smaller file again', waiting?.state === 'queued' || waiting?.state === 'running', `${waiting?.state} ${waiting?.error ?? ''}`);
+      await R.drain();
+      const post2b = (await F.companionStatus(film, fin2)).find((c) => c.key === 'post');
+      const rec = JSON.parse(readFileSync(path.join(rd, 'v84-master-small.json'), 'utf8')) as { small?: { from?: string } };
+      const leftover = readdirSync(rd).filter((n) => n.includes('harness-replace'));
+      const writes = readFileSync(path.join(process.env.HARNESS_DIR!, 'writes.log'), 'utf8');
+      check('small follows: made again from master 2 in the same place, its record replaced, nothing left beside it', post2b?.state === 'done' && rec.small?.from === 'cut/renders/v84-master-2.mp4'
+        && statSync(path.join(rd, 'v84-master-small.mp4')).mtimeMs > smMtime && !leftover.length && /v84-master-small\.mp4\t+replaced: /.test(writes) && /smaller file: the one there, made from cut\/renders\/v84-master\.mp4, is out of date/.test(readFileSync(path.join(rd, 'v84.log'), 'utf8')),
+        `${post2b?.state} ${post2b?.error ?? ''} · from ${rec.small?.from} · leftover ${leftover.join(' ')}`);
+      const t3 = Date.now();
+      const twice = await R.queueRender(slug, 'v84', 'master', { options: { small: true } });
+      const post1c = (await F.companionStatus(film, fin1)).find((c) => c.key === 'post');
+      check('small follows: asked again it answers done at once; a final of master 1 now shows it not available, never master 2\'s', twice.state === 'done' && Date.now() - t3 < 1500
+        && post1c?.state === 'failed' && /^Not available: a smaller file is made from the newest master of v84 \(cut\/renders\/v84-master-2\.mp4\)/.test(post1c.error ?? ''), `${twice.state} · post1 ${post1c?.state} ${post1c?.error}`);
+    }
     // the later sections count the masters on disk: these go
-    for (const n of readdirSync(rd)) if (/^v8[0-3][-.]/.test(n)) unlinkSync(path.join(rd, n));
+    for (const n of readdirSync(rd)) if (/^v8[0-4][-.]/.test(n)) unlinkSync(path.join(rd, n));
   }
 
   // ---- subtitle lines (14 Nov, ASKS 40): a text line is drawn exactly as an .srt cue is (the same cards); a muted
@@ -871,6 +921,13 @@ async function main(): Promise<void> {
     const baseFile = path.join(v1080, 'cut-v1-1080.mp4');
     ff(['-i', p480.file, '-map', '0:v', '-vf', 'scale=1080:1920:flags=lanczos,drawbox=x=0:y=1700:w=1080:h=220:color=white:t=fill', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '10', '-g', '48', '-pix_fmt', 'yuv420p',
       '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-y', baseFile]);   // tagged as the upscale's is
+    // landed a while ago, as an upscale's files have: a full-size file written a moment ago is not taken until it has
+    // rested (components/edit/fullsize.ts SETTLE_MS), and the master here is built at once
+    {
+      const { utimesSync, readdirSync } = await import('node:fs');
+      const landed = new Date(Date.now() - 10_000);
+      for (const f of [baseFile, ...readdirSync(fm).map((n) => path.join(fm, n))]) utimesSync(f, landed, landed);
+    }
     const base = frames(baseFile), baseY = luma(baseFile);
     check('master: the base is as long as cut v1', base.length === 360, `${base.length} frames`);
     const A = (n: number, flipped = false): Want => ({ n, tag: 'A', flipped, base: false });
@@ -1022,10 +1079,12 @@ async function main(): Promise<void> {
       check('again: the new one is up to date', now.state === 'fresh' && now.path === 'cut/renders/v1-master-2.mp4', JSON.stringify(now));
       const twice = await R.queueRender(slug, 'v1', 'master', { again: true });
       check('again: "again" on an up-to-date master answers it, no third', twice.state === 'done' && twice.path === 'cut/renders/v1-master-2.mp4', JSON.stringify(twice));
-      // a take's Seedance file lands after it
-      const later = new Date(Date.now() + 60_000);
+      // a take's Seedance file lands after it: written after the master read its sources, and rested since (a file dated
+      // ahead of the clock has not rested, so it is not taken yet:)
+      const later = new Date(Date.parse(rec.renders.master.picture?.sourcesAt ?? new Date().toISOString()) + 1);
       const { utimesSync } = await import('node:fs');
       utimesSync(path.join(fm, 'C-1080p.mp4'), later, later);
+      await new Promise((r) => setTimeout(r, Math.max(0, later.getTime() + 1600 - Date.now())));
       const stale = await R.masterStaleness(slug, 'v1');
       check('again: a take\'s full-size file newer than it: out of date', stale.state === 'stale' && stale.reason === 'The master of v1 was made before 1 take got its full-size picture', JSON.stringify(stale));
       const { renderFiles } = await import('../src/server/edit/render-files');

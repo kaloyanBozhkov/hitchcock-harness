@@ -11,7 +11,12 @@
 // script"): click its first line or the line under it, type, Enter keeps; the same save, version and word to Alma.
 // After the lock, or on an earlier version, a click hands the card to Alma. A card a version changed is marked the way
 // a changed line is.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+// Lines and directions added and removed ("I should be able to remove or add new lines in here"):
+// before the lock, hovering between two rows offers "+ Line" and "+ Direction", hovering a row offers its remove (×), and
+// an open field offers the same for its row (the way on a phone and from the keyboard). A removed row stays, struck
+// through, until the save, with "Put back"; a new one opens in its place with its speaker to choose. Both are edits of the
+// sitting like a change of words: the same bar, draft, save (the next version) and word to Alma.
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { FilmState, TaskCard } from '@/server/types';
 import { useUI } from '@/components/data/ui';
@@ -21,10 +26,10 @@ import { fmtClock, fmtDate } from '@/components/lib/format';
 import { FILM_TARGET, openOf, qcEntry } from '@/components/lib/qc';
 import { Btn, Card, Dot, type DotState } from '@/components/shell/atoms';
 import { Reveal } from '@/components/shell/Reveal';
-import { IconCheck, IconChevronLeft } from '@/components/shell/icons';
+import { IconCheck, IconChevronLeft, IconX } from '@/components/shell/icons';
 import { useTypingAway } from '@/components/shell/typing';
 import { cardChanges, cardLineLabel, scriptCards, type CardChange, type ScriptCard } from '@/lib/script-cards';
-import { checkEdits, earlierAsScript, fingerprint, sceneTableWords, scriptRows, idRows, type EditCheck, type ScriptEdit } from '@/lib/script-edit';
+import { checkEdits, earlierAsScript, editOf, fingerprint, NEW_DIRECTION_SECONDS, sceneTableWords, scriptRows, scriptSpeakers, idRows, type EditCheck, type RowKind, type ScriptEdit } from '@/lib/script-edit';
 import { cn } from '@/lib/utils';
 import { filmPath } from './common';
 import { ToConfirm } from './postCommon';
@@ -32,10 +37,12 @@ import { isSaveKey, SaveBar } from './SaveBar';
 import { IconClock, IconLink, IconLock, IconPen } from './storyIcons';
 import { almaFetch } from '@/components/data/almaOutbox';
 import { markSent } from '@/components/data/choices';
-import { storySent } from '@/components/lib/sent';
+import { lockSent } from '@/components/lib/sent';
 import { refData } from '@/components/lib/refPick';
 import { capWords } from '@/components/lib/refBlock';
 import type { InlineRef } from '@/lib/refs';
+import { registerUnsaved, type FlushResult } from '@/components/data/unsavedEdits';
+import { keepScriptDraft, loadScriptDraft, postScriptEdits } from '@/components/data/drafts';
 
 /** A spoken line or a direction of the script as a thing for Alma's message box (Option-click): its scene, its number
  *  among the scene's lines (a direction has none), the speaker and the words shown, of the version on screen. */
@@ -104,10 +111,22 @@ function ChainRowView({ r }: { r: ChainRow }) {
 }
 
 const wc = (t: string) => t.split(/\s+/).filter(Boolean).length;
+const norm = (t: string) => t.replace(/\s+/g, ' ').trim();
+/** The edits with one row's words kept: an edit of it, or none when the words are back to what they were (or empty). */
+function withKept(e: Record<string, ScriptEdit>, k: string, at: Omit<ScriptEdit, 'old' | 'new'>, was: string, value: string): Record<string, ScriptEdit> {
+  const n = { ...e };
+  if (norm(value) === norm(was) || !value.trim()) delete n[k];
+  else n[k] = { ...at, old: was, new: norm(value) };
+  return n;
+}
 const keyOf = (scene: string, index: number) => `${scene}:${index}`;
+/** A new row of this sitting: `add:<scene>:<n>`, n counting the sitting's new rows (the edit keeps it as `key`). */
+type PageEdit = ScriptEdit & { key?: string };
+let addSeq = 0;
+const newAddKey = (scene: string) => `add:${scene}:${Date.now().toString(36)}${(addSeq++).toString(36)}`;
 /** A card's line: `card:<its place among the cards>:<0 first line, 1 the line under it>`. */
 const cardKey = (index: number, part: number) => `card:${index}:${part}`;
-const editKey = (e: Pick<ScriptEdit, 'scene' | 'index' | 'kind' | 'part'>) => (e.kind === 'card' ? cardKey(e.index, e.part ?? 0) : keyOf(e.scene, e.index));
+const editKey = (e: Pick<PageEdit, 'scene' | 'index' | 'kind' | 'part' | 'op' | 'key'>) => (e.op === 'add' ? e.key ?? `add:${e.scene}:${e.index}` : e.kind === 'card' ? cardKey(e.index, e.part ?? 0) : keyOf(e.scene, e.index));
 const cardScene = (c: ScriptCard) => c.place.before ?? c.place.after ?? c.place.in ?? 'S1';
 type Row = ScriptScene['rows'][number];
 const rowWords = (r: Row) => (r.kind === 'line' ? r.text.replace(/^"|"$/g, '') : r.text);
@@ -127,9 +146,14 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
   const shown = tab && tab !== current ? tab : current;
 
   // ---- the edits of this sitting
-  const [edits, setEdits] = useState<Record<string, ScriptEdit>>({});
-  const [editing, setEditing] = useState<{ key: string; value: string } | undefined>();
-  const [baseFp, setBaseFp] = useState<{ version?: string; fingerprint: string }>();
+  // the sitting's edits are kept in this browser (drafts.ts) and come back when the Script tab is shown again, after
+  // the Story or Brief tab, another page or a reload; if script.md changed meanwhile, the note below says where each goes
+  const [kept] = useState(() => loadScriptDraft(film));
+  const [edits, setEdits] = useState<Record<string, PageEdit>>(() => Object.fromEntries((kept?.edits ?? []).map((e: PageEdit) => { const x = e.op === 'add' && !e.key ? { ...e, key: newAddKey(e.scene) } : e; return [editKey(x), x]; })));
+  // `was`: the row's words when the field opened (before this sitting), so a row that moves in a newer script.md while
+  // the field is open is still matched by its words, not by its place. `add`: the field is a new row's, not yet kept
+  const [editing, setEditing] = useState<{ key: string; value: string; was: string; add?: PageEdit } | undefined>();
+  const [baseFp, setBaseFp] = useState<{ version?: string; fingerprint: string } | undefined>(kept?.base);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState<{ version: string; from: string; n: number; scenes: string[]; cards: boolean }>();
@@ -144,7 +168,7 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       setLockAsk(r.ok ? { version: current, sent: true } : { version: '', error: j.error ?? `the harness answered ${r.status}` });
       // the script's item leaves "Waiting for you" (and the white dot goes) at once, until script.md shows the lock
-      if (r.ok) markSent(film, [storySent('script', current)]);
+      if (r.ok) markSent(film, lockSent(state, 'script', current));
     } catch {
       setLockAsk({ version: '', error: 'the harness did not answer' });
     }
@@ -200,47 +224,72 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
   const open = (scene: string, index: number, r: Row) => {
     if (lockedV || shown !== current) return;
     const k = keyOf(scene, index);
-    setEditing({ key: k, value: edits[k]?.new ?? rowWords(r) });
+    setEditing({ key: k, value: edits[k]?.new ?? rowWords(r), was: edits[k]?.old ?? rowWords(r) });
     if (!baseFp) setBaseFp({ version: current, fingerprint: fp });
     setError(undefined);
   };
   const keep = (scene: string, index: number, r: Row, value: string) => {
     const k = keyOf(scene, index);
-    const was = edits[k]?.old ?? rowWords(r);
-    setEdits((e) => {
-      const n = { ...e };
-      if (value.replace(/\s+/g, ' ').trim() === was.replace(/\s+/g, ' ').trim() || !value.trim()) delete n[k];
-      else n[k] = { scene, index, kind: r.kind, old: was, new: value.replace(/\s+/g, ' ').trim() };
-      return n;
-    });
+    const was = editing?.key === k ? editing.was : edits[k]?.old ?? rowWords(r);
+    setEdits((e) => withKept(e, k, { scene, index, kind: r.kind }, was, value));
     setEditing(undefined);
   };
   const openCard = (ci: number, part: number, c: ScriptCard) => {
     if (lockedV || shown !== current || c.lines[part] === undefined) return;
     const k = cardKey(ci, part);
-    setEditing({ key: k, value: edits[k]?.new ?? c.lines[part] });
+    setEditing({ key: k, value: edits[k]?.new ?? c.lines[part], was: edits[k]?.old ?? c.lines[part] });
     if (!baseFp) setBaseFp({ version: current, fingerprint: fp });
     setError(undefined);
   };
   const keepCard = (ci: number, part: number, c: ScriptCard, value: string) => {
     const k = cardKey(ci, part);
-    const was = edits[k]?.old ?? c.lines[part];
-    setEdits((e) => {
-      const n = { ...e };
-      if (value.replace(/\s+/g, ' ').trim() === was.replace(/\s+/g, ' ').trim() || !value.trim()) delete n[k];
-      else n[k] = { scene: cardScene(c), index: ci, kind: 'card', part, old: was, new: value.replace(/\s+/g, ' ').trim() };
-      return n;
-    });
+    const was = editing?.key === k ? editing.was : edits[k]?.old ?? c.lines[part];
+    setEdits((e) => withKept(e, k, { scene: cardScene(c), index: ci, kind: 'card', part }, was, value));
     setEditing(undefined);
   };
   const putBack = () => setEditing(undefined);
+  // ---- rows added and removed
+  const speakers = useMemo(() => scriptSpeakers(md), [md]);
+  const begin = () => { if (!baseFp) setBaseFp({ version: current, fingerprint: fp }); setError(undefined); };
+  /** A new line or direction, its field open, before the scene's row `index`: after the row whose words are `old`. A
+   *  new line is spoken, until chosen otherwise, by the nearest speaker above it in the scene (else below, else the
+   *  script's first). */
+  const openAdd = (sc: ScriptScene, index: number, kind: RowKind) => {
+    if (lockedV || shown !== current) return;
+    const lines = sc.rows.filter((r) => r.kind === 'line');
+    const near = [...sc.rows.slice(0, index)].reverse().find((r) => r.kind === 'line') ?? lines[0];
+    const speaker = near?.kind === 'line' ? near.speaker : speakers[0];
+    if (kind === 'line' && !speaker) return;
+    const key = newAddKey(sc.id);
+    const prev = sc.rows[index - 1];
+    setEditing({ key, value: '', was: '', add: { scene: sc.id, index, kind, op: 'add', old: prev ? rowWords(prev) : '', new: '', key, ...(kind === 'line' ? { speaker } : { seconds: NEW_DIRECTION_SECONDS }) } });
+    begin();
+  };
+  const openAdded = (e: PageEdit) => { if (lockedV || shown !== current) return; setEditing({ key: editKey(e), value: e.new, was: e.new, add: e }); begin(); };
+  /** The new row's field closed: kept with its words (and speaker), or gone when it has none. */
+  const keepAdd = (value: string) => {
+    const a = editing?.add;
+    if (!a) return;
+    setEdits((e) => { const n = { ...e }; if (!value.trim()) delete n[editKey(a)]; else n[editKey(a)] = { ...a, new: norm(value) }; return n; });
+    setEditing(undefined);
+  };
+  const setSpeaker = (speaker: string) => setEditing((o) => (o?.add ? { ...o, add: { ...o.add, speaker } } : o));
+  /** A row removed: struck through until the save (its words edit, if any, gives way); "Put back" takes it back. */
+  const cut = (scene: string, index: number, r: Row) => {
+    if (lockedV || shown !== current) return;
+    const k = keyOf(scene, index);
+    setEdits((e) => ({ ...e, [k]: { scene, index, kind: r.kind, op: 'cut', old: e[k]?.old ?? rowWords(r), new: '' } }));
+    if (editing?.key === k) setEditing(undefined);
+    begin();
+  };
+  const unEdit = (k: string) => setEdits((e) => { const n = { ...e }; delete n[k]; return n; });
   const discard = () => { setEdits({}); setEditing(undefined); setBaseFp(undefined); setError(undefined); };
   const choose = (c: EditCheck, mine: boolean) => {
     setEdits((e) => {
       const n = { ...e };
       delete n[editKey(c)];
       for (const [k, v] of Object.entries(n)) if (v.kind === c.kind && v.scene === c.scene && v.index === c.index && (v.part ?? 0) === (c.part ?? 0)) delete n[k];
-      if (mine) n[editKey(c)] = { scene: c.scene, index: c.index, kind: c.kind, ...(c.kind === 'card' ? { part: c.part } : {}), old: c.theirs ?? c.old, new: c.new };
+      if (mine) n[editKey(c)] = { ...editOf(c), ...(c.op === 'add' ? { key: (c as PageEdit).key } : {}), old: c.theirs ?? c.old };
       return n;
     });
   };
@@ -253,27 +302,79 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
     setFlash(k);
   };
 
-  const save = async () => {
-    if (!list.length || busy || toChoose.length || gone.length) return;
+  /** `notify` false: the save goes with a message to Alma that says it (unsavedEdits.ts), so it sends none of its own. */
+  const saveList = async (all: ScriptEdit[], notify = true): Promise<FlushResult> => {
+    if (!all.length) return { ok: false, error: 'nothing to save' };
+    if (busy) return { ok: false, error: 'a save is already on its way' };
+    // script.md changed since the sitting began: each edit is checked against the newer text first
+    const drift = !!baseFp && baseFp.fingerprint !== fp;
+    const placed = drift ? (all === list ? checks : checkEdits(md, all)) : [];
+    if (placed.some((c) => c.status !== 'applies')) return { ok: false, error: 'script.md changed and one of your lines changed there too: choose which words stay, in the note above the script' };
     // edits whose rows moved in the newer text go to their new places; the save starts from the text on the page now
-    const send = moved ? checks.filter((c) => c.status === 'applies').map(({ scene, index, kind, part, old, new: nw }) => ({ scene, index, kind, ...(kind === 'card' ? { part } : {}), old, new: nw })) : list;
+    const send = (drift ? placed : all).map(editOf);
     setBusy(true);
     setError(undefined);
+    let out: FlushResult;
     try {
-      const r = await fetch(`/api/films/${film}/script`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ edits: send, base: { version: current, fingerprint: fp } }) });
-      const d = (await r.json().catch(() => ({}))) as { error?: string; version?: string; from?: string; changes?: { scene: string; kind?: string }[] };
-      if (r.ok && d.version) {
-        const ch = d.changes ?? send;
-        setSaved({ version: d.version, from: d.from ?? current ?? '', n: send.length, scenes: [...new Set(ch.filter((c) => c.kind !== 'card').map((c) => c.scene))], cards: ch.some((c) => c.kind === 'card') });
+      const r = await postScriptEdits(film, send, { version: current, fingerprint: fp }, notify);
+      if (r.ok) {
+        const ch = r.changes;
+        setSaved({ version: r.version, from: r.from ?? current ?? '', n: send.length, scenes: [...new Set(ch.filter((c) => c.kind !== 'card').map((c) => c.scene))], cards: ch.some((c) => c.kind === 'card') });
         setEdits({}); setBaseFp(undefined); setEditing(undefined);
+        keepScriptDraft(film);
+        out = { ok: true, version: r.version, changes: ch };
+      } else if (r.status === 0) {
+        setError('The harness server is not answering. Your edits are still here.');
+        out = { ok: false, error: r.error };
       } else {
-        setError(r.status === 409 ? `${d.error ?? 'script.md changed'}. Your edits are still here; the note above shows where each one goes.` : d.error ?? `Not saved (${r.status})`);
+        const why = r.status === 409 ? `${r.error}. Your edits are still here; the note above shows where each one goes.` : r.error;
+        setError(why);
+        out = { ok: false, error: why };
       }
     } catch {
       setError('The harness server is not answering. Your edits are still here.');
+      out = { ok: false, error: 'the harness server is not answering' };
     }
     setBusy(false);
+    return out;
   };
+  const save = () => saveList(list);
+  // A message to Alma sent while this sitting has unsaved edits saves them first, by this same save (unsavedEdits.ts):
+  // the field still open counts, kept as Enter would keep it. The next version is the user's; Alma is told so with
+  // the message. If the save cannot go (a line to choose, the server), the message waits and the edits stay.
+  /** The edits with the field still open kept, as Enter would keep it. */
+  const withOpen = (): Record<string, PageEdit> => {
+    if (!editing) return edits;
+    if (editing.add) { const n = { ...edits }; if (editing.value.trim()) n[editing.key] = { ...editing.add, new: norm(editing.value) }; else delete n[editing.key]; return n; }
+    const [a, b, c2] = editing.key.split(':');
+    const card = a === 'card' ? cards[Number(b)] : undefined;
+    const row = a === 'card' ? undefined : scenes.find((x) => x.id === a)?.rows[Number(b)];
+    const at: Omit<ScriptEdit, 'old' | 'new'> | undefined = card ? { scene: cardScene(card), index: Number(b), kind: 'card', part: Number(c2) } : row ? { scene: a, index: Number(b), kind: row.kind } : undefined;
+    return at ? withKept(edits, editing.key, at, editing.was, editing.value) : edits;
+  };
+  const flush = (quiet: boolean): Promise<FlushResult> => {
+    const all = withOpen();
+    if (editing) { setEdits(all); setEditing(undefined); }
+    return saveList(Object.values(all), !quiet);
+  };
+  // the edits kept in this browser as they stand, the field still open counted as Enter would keep it
+  // (`at` stays as it was while the edits are the same: showing the tab again is not typing)
+  useEffect(() => {
+    const list = Object.values(withOpen());
+    const prev = loadScriptDraft(film);
+    const at = prev && JSON.stringify(prev.edits) === JSON.stringify(list) ? prev.at : Date.now();
+    keepScriptDraft(film, list.length && baseFp ? { base: baseFp, edits: list, at } : undefined);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the rows are read for the open field's place; the edits decide
+  }, [film, edits, editing, baseFp]);
+  const unsavedNow = !lockedV && (list.length > 0 || (!!editing && !!editing.value.trim() && norm(editing.value) !== norm(editing.was)));
+  const flushRef = useRef({ unsavedNow, flush, state });
+  useLayoutEffect(() => { flushRef.current = { unsavedNow, flush, state }; });
+  useEffect(() => registerUnsaved(film, 'script', {
+    what: 'script',
+    file: () => filmPath(flushRef.current.state, 'script.md'),
+    dirty: () => flushRef.current.unsavedNow,
+    flush: (quiet) => flushRef.current.flush(quiet),
+  }), [film]);
   // ⌘S / Ctrl+S anywhere on the page saves the script's edits (the story's own field handles its own)
   const saveRef = useRef(save);
   useLayoutEffect(() => { saveRef.current = save; });
@@ -294,10 +395,11 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
   const next = (() => { const p = (current ?? 'v0').slice(1).split('.').map(Number); p[p.length - 1] += 1; return `v${p.join('.')}`; })();
   const unsaved = list.length > 0 || !!editing;
   // the field open now counts once its words differ from what the row says (or said before this sitting)
-  const openRow = editing && !editing.key.startsWith('card:') ? (() => { const [sc, i] = editing.key.split(':'); const r = scenes.find((x) => x.id === sc)?.rows[Number(i)]; return r ? { sc, i: Number(i), r } : undefined; })() : undefined;
+  const openRow = editing && !editing.add && !editing.key.startsWith('card:') ? (() => { const [sc, i] = editing.key.split(':'); const r = scenes.find((x) => x.id === sc)?.rows[Number(i)]; return r ? { sc, i: Number(i), r } : undefined; })() : undefined;
   const openCardLine = editing?.key.startsWith('card:') ? (() => { const [, ci, part] = editing.key.split(':').map(Number); const c = cards[ci]; return c?.lines[part] !== undefined ? { c, part, words: c.lines[part] } : undefined; })() : undefined;
   const openWas = openRow ? rowWords(openRow.r) : openCardLine?.words;
-  const openChanged = openWas !== undefined && !edits[editing!.key] && editing!.value.replace(/\s+/g, ' ').trim() !== openWas.replace(/\s+/g, ' ').trim();
+  const openChanged = (!!editing?.add && !edits[editing.key] && !!editing.value.trim())
+    || (openWas !== undefined && !edits[editing!.key] && editing!.value.replace(/\s+/g, ' ').trim() !== openWas.replace(/\s+/g, ' ').trim());
   const count = list.length + (openChanged ? 1 : 0);
   const viewScenes = earlierScenes ?? scenes;
   const readOnly = !!lockedV || shown !== current;
@@ -433,7 +535,7 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
                 <span className="pl-3.5 text-sub">Alma has your {saved.n === 1 ? 'change' : 'changes'}: {[saved.scenes.length ? `she re-times ${saved.scenes.join(' and ')} and checks the lines` : '', saved.cards ? `${saved.scenes.length ? 'and ' : 'she '}carries the card’s new words through the script` : ''].filter(Boolean).join(' ')}.</span>
               </div>
             ) : (
-              <p className="m-0 flex items-start gap-2 px-4 pt-3 text-[12.5px] leading-normal text-sub"><IconPen className="mt-0.5 flex-none" />Click a line to change its words. New lines and cuts go through Alma.</p>
+              <p className="m-0 flex items-start gap-2 px-4 pt-3 text-[12.5px] leading-normal text-sub"><IconPen className="mt-0.5 flex-none" />Click a line to change its words. Point between two lines to add one, or at a line to remove it. New scenes go through Alma.</p>
             )}
           </>
         )}
@@ -456,7 +558,7 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
                 return (
                   <CardBlock key={`card-${shown}-${ci}`} card={c} change={cardDiff[ci]} version={shown} inline={c.place.in !== undefined} onAsk={ask}
                     editable={!readOnly} parts={parts} asked={ui.hasChip(`card:${c.kind}:${ci}`)} youVsWhom={current === baseFp?.version ? 'now' : 'alma'}
-                    onOpen={(part) => openCard(ci, part, c)} onChange={(part, v) => setEditing({ key: cardKey(ci, part), value: v })}
+                    onOpen={(part) => openCard(ci, part, c)} onChange={(part, v) => setEditing((o) => (o ? { ...o, key: cardKey(ci, part), value: v } : o))}
                     onKeep={(part, v) => keepCard(ci, part, c, v)} onPutBack={putBack}
                     onSave={(part, v) => { keepCard(ci, part, c, v); setTimeout(() => void saveRef.current(), 0); }}
                     onChoose={(cl, mine) => choose(cl, mine)} />
@@ -471,7 +573,7 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
               {cardsAt((c) => c.place.before === sc.id)}
               <div data-scene={sc.id} className={cn('border-line px-4 pb-3.5', !lastBlock && 'border-b')}>
                 <button type="button" onClick={() => ui.addChip({ id: `scene:${sc.id}`, label: `${sc.id} · ${sc.title}` })} {...refData({ kind: 'scene', label: sc.id, scene: sc.id, title: sc.title, page: 'story' })}
-                  className="sticky top-14 z-[1] -mx-4 mb-1.5 flex min-h-11 max-[760px]:top-0 w-[calc(100%+2rem)] cursor-pointer items-baseline gap-2 bg-panel px-4 pb-1.5 pt-3.5 text-left">
+                  className="sticky top-14 z-[3] -mx-4 mb-1.5 flex min-h-11 max-[760px]:top-0 w-[calc(100%+2rem)] cursor-pointer items-baseline gap-2 bg-panel px-4 pb-1.5 pt-3.5 text-left">
                   <span className="font-mono text-[12px] text-sub">{sc.id}</span>
                   <span className="text-[14px] font-semibold">{sc.title}</span>
                   <span className="ml-auto flex items-center text-[12px] text-sub">
@@ -483,7 +585,29 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
                   </span>
                 </button>
                 <div className="flex flex-col">
-                  {sc.rows.map((r, i) => {
+                  {(() => {
+                    // the new rows of this sitting before the scene's row `at` (at its end: the row count), then the
+                    // place to add one there; the open field of a new row not kept yet goes last among them
+                    const addsAt = (at: number) => {
+                      if (shown !== current) return null;
+                      const kept = list.filter((x) => x.op === 'add' && x.scene === sc.id && x.index === at);
+                      const open = editing?.add && editing.add.scene === sc.id && editing.add.index === at && !edits[editing.key] ? [editing.add] : [];
+                      return [...kept, ...open].map((x) => {
+                        const k = editKey(x);
+                        return (
+                          <NewRow key={k} rowKey={k} edit={x} speakers={speakers} flash={flash === k}
+                            editing={editing?.key === k ? editing : undefined} onOpen={() => openAdded(x)} onRemove={() => { if (editing?.key === k) setEditing(undefined); unEdit(k); }}
+                            onChange={(v) => setEditing((o) => (o ? { ...o, value: v } : o))} onSpeaker={setSpeaker} onKeep={keepAdd} onPutBack={putBack}
+                            onSave={(v) => { keepAdd(v); setTimeout(() => void saveRef.current(), 0); }}
+                            onAddBelow={(kind) => { keepAdd(editing?.value ?? ''); openAdd(sc, at, kind); }} />
+                        );
+                      });
+                    };
+                    const gap = (at: number) => (readOnly ? null : <AddGap onAdd={(kind) => openAdd(sc, at, kind)} />);
+                    return (
+                      <>
+                        {addsAt(0)}{gap(0)}
+                        {sc.rows.map((r, i) => <Fragment key={r.id}>{(() => {
                     const k = keyOf(sc.id, i);
                     const e = shown === current ? edits[k] : undefined;
                     const isEditing = editing?.key === k && shown === current;
@@ -491,7 +615,7 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
                     const text = e?.new ?? rowWords(r);
                     const grid = 'grid grid-cols-[32px_96px_minmax(0,1fr)] gap-x-2 max-[760px]:grid-cols-[30px_minmax(0,1fr)]';
                     const num = r.kind === 'line'
-                      ? <span className="pl-1 font-mono text-[11.5px] leading-[1.9] text-sub">{r.n}</span>
+                      ? <span className={cn('pl-1 font-mono text-[11.5px] leading-[1.9] text-sub', !readOnly && 'transition-opacity duration-150 group-hover/row:opacity-0 max-[760px]:group-hover/row:opacity-100')}>{r.n}</span>
                       : <span className="col-start-2 whitespace-nowrap pt-px font-mono text-[11.5px] text-sub max-[760px]:col-start-1 max-[760px]:text-[11.5px]">{r.seconds}</span>;
                     const who = r.kind === 'line' && <span className="text-[11.5px] font-medium uppercase leading-[1.9] tracking-[0.04em] text-sub">{r.speaker}</span>;
                     if (isEditing) {
@@ -503,12 +627,13 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
                           <span className={cn('min-w-0', r.kind === 'line' ? 'max-[760px]:col-start-2' : 'col-start-3 max-[760px]:col-start-2')}>
                             {r.kind === 'line' && r.direction && <span className="italic text-sub">({r.direction}) </span>}
                             <LineField value={editing.value} italic={r.kind === 'action'} label={`${label(sc.id, r, sc.rows)}${r.kind === 'line' ? `, ${r.speaker}` : ''}`}
-                              onChange={(v) => setEditing({ key: k, value: v })} onKeep={(v) => keep(sc.id, i, r, v)} onPutBack={putBack} onSave={(v) => { keep(sc.id, i, r, v); setTimeout(() => void saveRef.current(), 0); }} />
+                              onChange={(v) => setEditing((o) => (o ? { ...o, key: k, value: v } : o))} onKeep={(v) => keep(sc.id, i, r, v)} onPutBack={putBack} onSave={(v) => { keep(sc.id, i, r, v); setTimeout(() => void saveRef.current(), 0); }} />
                             <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-sub">
                               <span><kbd className="rounded border border-edge-strong px-1 font-mono text-[11px]">⏎</kbd> keep</span>
                               <span><kbd className="rounded border border-edge-strong px-1 font-mono text-[11px]">esc</kbd> put back</span>
                               <span>{now === before ? `${now} ${now === 1 ? 'word' : 'words'}, as before.` : `Was ${before} ${before === 1 ? 'word' : 'words'}, now ${now}.`}{r.kind === 'action' ? ' The seconds stay; Alma re-times after the save.' : ' Alma re-times after the save.'}</span>
                               <button type="button" onMouseDown={(ev) => ev.preventDefault()} onClick={() => ui.addChip({ id: `line:${r.id}`, label: `${sc.id} · ${r.kind === 'line' ? `line ${r.n}` : 'direction'}`, ref: r.id })} className="inline-flex min-h-6 cursor-pointer items-center text-ink underline underline-offset-2 max-[760px]:min-h-11">Ask Alma about it</button>
+                              <RowTools onRemove={() => cut(sc.id, i, r)} onAdd={(kind) => { keep(sc.id, i, r, editing.value); openAdd(sc, i + 1, kind); }} />
                             </span>
                           </span>
                         </div>
@@ -520,7 +645,7 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
                           {num}{who}
                           <div className={cn('flex flex-col gap-1.5 rounded-lg border border-edge-strong bg-well px-3 py-2', r.kind === 'line' ? 'max-[760px]:col-start-2' : 'col-start-3 max-[760px]:col-start-2')}>
                             <span className="text-[12px] text-sub">{current === baseFp?.version ? 'This line changed in script.md too.' : `Alma changed this line too, in ${current}.`} Which words stay?</span>
-                            <span><span className="mr-1.5 text-[11.5px] text-sub">Yours</span>“{clash.new}”</span>
+                            <span><span className="mr-1.5 text-[11.5px] text-sub">Yours</span>{clash.op === 'cut' ? 'removed' : `“${clash.new}”`}</span>
                             <span><span className="mr-1.5 text-[11.5px] text-sub">{current === baseFp?.version ? 'Now' : 'Alma’s'}</span>“{clash.theirs}”</span>
                             <span className="mt-0.5 flex gap-2"><Btn onClick={() => choose(clash, true)}>Keep mine</Btn><Btn onClick={() => choose(clash, false)}>Take {current === baseFp?.version ? 'the newer' : 'Alma’s'}</Btn></span>
                           </div>
@@ -536,8 +661,25 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
                       </span>
                     );
                     if (readOnly && shown !== current) return <div key={r.id} className="contents"><div className={cn(grid, 'py-1.5 pr-2 text-[13.5px] leading-[1.6]')}>{num}{who}{body}</div>{inside}</div>;
+                    if (e?.op === 'cut') {
+                      return (
+                        <div key={r.id} className="contents">
+                          <div data-row={k} data-cut className={cn(grid, 'relative rounded-md py-1.5 pr-2 text-[13.5px] leading-[1.6] transition-[background-color,box-shadow] duration-150 before:absolute before:-left-2.5 before:bottom-1.5 before:top-1.5 before:w-0.5 before:rounded-sm before:bg-ink', flash === k && 'shadow-[0_0_0_2px_#A1A1AA]')}>
+                            {num}{who}
+                            <span className={cn('min-w-0 text-sub line-through decoration-faint duration-200 animate-in fade-in-0', r.kind === 'line' ? 'max-[760px]:col-start-2' : 'col-start-3 italic max-[760px]:col-start-2')}>
+                              {r.kind === 'line' ? `“${e.old}”` : e.old}
+                              <span className="ml-2 inline-flex items-baseline gap-2 text-[11.5px] not-italic no-underline [text-decoration:none]">
+                                <span>removed</span>
+                                <button type="button" onClick={() => unEdit(k)} className="inline-flex min-h-6 cursor-pointer items-center text-ink underline underline-offset-2 max-[760px]:min-h-11">Put back</button>
+                              </span>
+                            </span>
+                          </div>
+                          {inside}
+                        </div>
+                      );
+                    }
                     return (
-                      <div key={r.id} className="contents">
+                      <div key={r.id} className="group/row relative">
                       <button type="button" data-row={k} data-line={r.kind === 'line' ? r.id : undefined} {...refData(lineRefOf(sc.id, r, text, shown))}
                         aria-label={lockedV ? undefined : `${label(sc.id, r, sc.rows)}${r.kind === 'line' ? `, ${r.speaker}` : ''}: change its words`}
                         onClick={() => (lockedV ? ui.addChip({ id: `line:${r.id}`, label: `${sc.id} · ${r.kind === 'line' ? `line ${r.n}` : 'direction'}`, ref: r.id }) : open(sc.id, i, r))}
@@ -547,10 +689,14 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
                         {num}{who}{body}
                         {!lockedV && <span aria-hidden="true" className="absolute right-0 top-0 flex size-11 items-center justify-center text-sub opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 max-[760px]:opacity-60"><IconPen /></span>}
                       </button>
+                      {!lockedV && <RemoveX label={`Remove ${label(sc.id, r, sc.rows)}`} onClick={() => cut(sc.id, i, r)} />}
                       {inside}
                       </div>
                     );
-                  })}
+})()}{addsAt(i + 1)}{gap(i + 1)}</Fragment>)}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
               {after}
@@ -564,10 +710,11 @@ export function ScriptPanel({ state, film, tasks, base, onEdits, version }: { st
       <SaveBar name="script" open={count > 0 && shown === current} busy={busy} error={error}
         text={<>{count} {count === 1 ? 'change' : 'changes'}, not saved{toChoose.length ? ` · ${toChoose.length} to choose` : ''} · {list.map((e, i) => {
           const sc = scenes.find((s) => s.id === e.scene);
-          const r = e.kind === 'card' ? undefined : sc?.rows[e.index];
+          const r = e.kind === 'card' || e.op === 'add' ? undefined : sc?.rows[e.index];
           const c = e.kind === 'card' ? cards[e.index] : undefined;
-          return <span key={editKey(e)}>{i > 0 && ', '}<button type="button" data-jump onClick={() => jump(editKey(e))} className="inline-flex min-h-6 cursor-pointer items-center text-ink underline underline-offset-2 max-[760px]:min-h-11">{c ? cardLineLabel(c, e.part ?? 0) : r ? label(e.scene, r, sc!.rows) : e.scene}</button></span>;
-        })}{openChanged && (openRow || openCardLine) && <span>{list.length > 0 && ', '}<button type="button" data-jump onClick={() => jump(editing!.key)} className="inline-flex min-h-6 cursor-pointer items-center text-ink underline underline-offset-2 max-[760px]:min-h-11">{openRow ? label(openRow.sc, openRow.r, scenes.find((x) => x.id === openRow.sc)!.rows) : cardLineLabel(openCardLine!.c, openCardLine!.part)}</button></span>}</>}
+          const name = c ? cardLineLabel(c, e.part ?? 0) : e.op === 'add' ? `${e.scene} new ${e.kind === 'line' ? 'line' : 'direction'}` : r ? `${label(e.scene, r, sc!.rows)}${e.op === 'cut' ? ' removed' : ''}` : e.scene;
+          return <span key={editKey(e)}>{i > 0 && ', '}<button type="button" data-jump onClick={() => jump(editKey(e))} className="inline-flex min-h-6 cursor-pointer items-center text-ink underline underline-offset-2 max-[760px]:min-h-11">{name}</button></span>;
+        })}{openChanged && (openRow || openCardLine || editing?.add) && <span>{list.length > 0 && ', '}<button type="button" data-jump onClick={() => jump(editing!.key)} className="inline-flex min-h-6 cursor-pointer items-center text-ink underline underline-offset-2 max-[760px]:min-h-11">{editing?.add ? `${editing.add.scene} new ${editing.add.kind === 'line' ? 'line' : 'direction'}` : openRow ? label(openRow.sc, openRow.r, scenes.find((x) => x.id === openRow.sc)!.rows) : cardLineLabel(openCardLine!.c, openCardLine!.part)}</button></span>}</>}
         sub={toChoose.length ? `Choose for ${toChoose.map((c) => c.label).join(', ')} first, then save as ${next}.` : gone.length ? 'One of your changes has no line to go on; drop it to save the rest.' : `A save makes ${next}, marked as your edit; ${current} is kept. Alma is told the old and new words.`}
         saveLabel={`Save as ${next}`} saveDisabled={toChoose.length > 0 || gone.length > 0} saveTitle={toChoose.length ? 'Choose which words stay first' : undefined}
         onSave={() => void save()} onDiscard={discard} />
@@ -690,6 +837,102 @@ function CardBlock({ card, change, version, inline, onAsk, editable, parts, aske
   );
 }
 
+const ROW_GRID = 'grid grid-cols-[32px_96px_minmax(0,1fr)] gap-x-2 max-[760px]:grid-cols-[30px_minmax(0,1fr)]';
+const LINK = 'inline-flex min-h-6 cursor-pointer items-center text-ink underline underline-offset-2 max-[760px]:min-h-11';
+
+/** The place between two rows (or before the first, after the last) where a new one goes: pointing at it shows a hairline
+ *  and "+ Line" "+ Direction". Pointer only; from the keyboard and on a phone the open field offers the same. */
+function AddGap({ onAdd }: { onAdd: (kind: RowKind) => void }) {
+  return (
+    <div className="relative z-[2] h-0 max-[760px]:hidden">
+      <div data-add-gap className="group/gap absolute inset-x-0 -top-1 flex h-2 items-center justify-center">
+        <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-px bg-edge-strong opacity-0 transition-opacity duration-150 group-hover/gap:opacity-100" />
+        <span className="pointer-events-none relative flex gap-1 opacity-0 transition-opacity duration-150 group-hover/gap:pointer-events-auto group-hover/gap:opacity-100">
+          {(['line', 'action'] as const).map((kind) => (
+            <button key={kind} type="button" tabIndex={-1} onClick={() => onAdd(kind)}
+              className="h-5 cursor-pointer rounded-[5px] border border-edge bg-panel px-1.5 text-[11px] leading-none text-sub transition-colors duration-150 hover:bg-raised hover:text-ink">+ {kind === 'line' ? 'Line' : 'Direction'}</button>
+          ))}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** A row's remove, in its number's place while it is pointed at (pointer only; the open field has "Remove"). */
+function RemoveX({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" tabIndex={-1} aria-label={label} title={label} onClick={onClick} data-remove
+      className="absolute left-0 top-[5px] flex h-6 w-7 cursor-pointer items-center justify-center rounded-md text-sub opacity-0 transition-[opacity,background-color,color] duration-150 hover:bg-tile hover:text-ink group-hover/row:opacity-100 max-[760px]:hidden"><IconX size={11} /></button>
+  );
+}
+
+/** The open field's own way to remove its row or add one under it. */
+function RowTools({ onRemove, onAdd }: { onRemove: () => void; onAdd: (kind: RowKind) => void }) {
+  const hold = (ev: React.MouseEvent) => ev.preventDefault();
+  return (
+    <>
+      <button type="button" onMouseDown={hold} onClick={onRemove} className={LINK} data-row-remove>Remove</button>
+      <button type="button" onMouseDown={hold} onClick={() => onAdd('line')} className={LINK} data-row-add="line">Add a line below</button>
+      <button type="button" onMouseDown={hold} onClick={() => onAdd('action')} className={LINK} data-row-add="action">Add a direction below</button>
+    </>
+  );
+}
+
+/** A line or a direction added in this sitting: it opens in its place with its field (and, for a line, who says it),
+ *  and once kept reads as a row marked "new" that a click opens again. Removing it closes it up. */
+function NewRow({ rowKey, edit, speakers, editing, flash, onOpen, onRemove, onChange, onSpeaker, onKeep, onPutBack, onSave, onAddBelow }: {
+  rowKey: string; edit: PageEdit; speakers: string[]; editing?: { value: string; add?: PageEdit }; flash: boolean;
+  onOpen: () => void; onRemove: () => void; onChange: (v: string) => void; onSpeaker: (s: string) => void;
+  onKeep: (v: string) => void; onPutBack: () => void; onSave: (v: string) => void; onAddBelow: (kind: RowKind) => void;
+}) {
+  const [shown, setShown] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => { const id = requestAnimationFrame(() => setShown(true)); return () => cancelAnimationFrame(id); }, []);
+  const remove = () => { setLeaving(true); setTimeout(onRemove, 200); };
+  const line = edit.kind === 'line';
+  const speaker = editing?.add?.speaker ?? edit.speaker ?? '';
+  const who = speakers.includes(speaker) || !speaker ? speakers : [speaker, ...speakers];
+  const plus = <span aria-hidden="true" className="pl-1 font-mono text-[11.5px] leading-[1.9] text-sub transition-opacity duration-150 group-hover/row:opacity-0 max-[760px]:group-hover/row:opacity-100">+</span>;
+  const secs = <span className="col-start-2 whitespace-nowrap pt-px font-mono text-[11.5px] text-sub max-[760px]:col-start-1">{edit.seconds ?? NEW_DIRECTION_SECONDS} s</span>;
+  const place = line ? 'max-[760px]:col-start-2' : 'col-start-3 max-[760px]:col-start-2';
+  const bar = 'before:absolute before:-left-2.5 before:bottom-1.5 before:top-1.5 before:w-0.5 before:rounded-sm before:bg-ink';
+  return (
+    <Reveal open={shown && !leaving}>
+      {editing ? (
+        <div data-row={rowKey} data-editing data-new-row className={cn(ROW_GRID, 'relative py-1.5 pr-2 text-[13.5px] leading-[1.6]', bar)}>
+          {line ? <>{plus}
+            <select data-keep-open aria-label="Who says it" value={speaker} onChange={(e) => onSpeaker(e.target.value)}
+              onBlur={(e) => { if (!(e.relatedTarget as HTMLElement | null)?.closest?.('[data-line-field],[data-keep-open]')) onKeep(editing.value); }}
+              className="h-7 min-w-0 cursor-pointer self-start rounded-[7px] border border-edge bg-well px-1.5 text-[11.5px] font-medium uppercase tracking-[0.04em] text-ink outline-none transition-[box-shadow] duration-150 focus-visible:shadow-[0_0_0_2px_#A1A1AA] max-[760px]:h-11 max-[760px]:justify-self-start">
+              {who.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select></> : secs}
+          <span className={cn('min-w-0', place)}>
+            <LineField value={editing.value} italic={!line} label={line ? `New line, said by ${speaker}` : 'New direction'} onChange={onChange} onKeep={onKeep} onPutBack={onPutBack} onSave={onSave} />
+            <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-sub">
+              <span><kbd className="rounded border border-edge-strong px-1 font-mono text-[11px]">⏎</kbd> keep</span>
+              <span><kbd className="rounded border border-edge-strong px-1 font-mono text-[11px]">esc</kbd> {edit.new ? 'put back' : 'drop it'}</span>
+              <span>{line ? 'A new line.' : `A new direction, ${edit.seconds ?? NEW_DIRECTION_SECONDS} s for now.`} Alma re-times after the save.</span>
+              <RowTools onRemove={remove} onAdd={onAddBelow} />
+            </span>
+          </span>
+        </div>
+      ) : (
+        <div className="group/row relative">
+          <button type="button" data-row={rowKey} data-new-row onClick={onOpen} aria-label={`New ${line ? `line, said by ${speaker}` : 'direction'}: change its words`}
+            className={cn(ROW_GRID, 'group relative w-full cursor-pointer rounded-md py-1.5 pr-9 text-left text-[13.5px] leading-[1.6] outline-none transition-[background-color,box-shadow] duration-150 hover:bg-raised focus-visible:bg-tile focus-visible:shadow-[0_0_0_2px_#A1A1AA] max-[760px]:min-h-11', bar, flash && 'shadow-[0_0_0_2px_#A1A1AA]')}>
+            {line ? <>{plus}<span className="text-[11.5px] font-medium uppercase leading-[1.9] tracking-[0.04em] text-sub">{speaker}</span></> : secs}
+            <span className={cn('min-w-0', place, line ? 'text-ink' : 'italic text-sub')}>
+              {line ? `“${edit.new}”` : edit.new}<span className="ml-2 text-[11.5px] not-italic text-sub">new</span>
+            </span>
+            <span aria-hidden="true" className="absolute right-0 top-0 flex size-11 items-center justify-center text-sub opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 max-[760px]:opacity-60"><IconPen /></span>
+          </button>
+          <RemoveX label={`Remove this new ${line ? 'line' : 'direction'}`} onClick={remove} />
+        </div>
+      )}
+    </Reveal>
+  );
+}
+
 /** The words of one row, in a field that grows with them. Enter keeps, Escape puts back, ⌘S keeps and saves. */
 function LineField({ value, italic, label, onChange, onKeep, onPutBack, onSave }: { value: string; italic: boolean; label: string; onChange: (v: string) => void; onKeep: (v: string) => void; onPutBack: () => void; onSave: (v: string) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -716,7 +959,7 @@ function LineField({ value, italic, label, onChange, onKeep, onPutBack, onSave }
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); gone.current = true; onKeep(value); return; }
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); gone.current = true; onPutBack(); }
       }}
-      onBlur={() => { if (!gone.current) onKeep(value); }}
+      onBlur={(e) => { if (!gone.current && !(e.relatedTarget as HTMLElement | null)?.closest?.('[data-keep-open]')) onKeep(value); }}
       className={cn('block min-h-9 w-full resize-none rounded-[7px] border border-sub/70 max-[760px]:min-h-11 bg-well px-2.5 py-1.5 text-[13.5px] leading-[1.6] text-ink shadow-[0_0_0_3px_rgba(161,161,170,0.12)] outline-none', italic && 'italic text-ink-3')} />
   );
 }

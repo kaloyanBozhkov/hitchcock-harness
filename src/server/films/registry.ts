@@ -1,16 +1,18 @@
 // The films registry: every film the user has made or is making, across the repos and the
 // final-cuts folders, so Alma can resolve "like in The Ferry" to a folder.
 // Written to harness/films.json on every build; the sidebar reads it through GET /api/films.
-import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { FilmRef, Flow, Stage } from '../types';
+import { releaseFinished, type FilmRef, type Flow, type Stage } from '../types';
 import { harnessConfig, STUDIO_MISSING, type HarnessConfig } from '../config';
 import { readBrief } from './read/brief';
 import { readPreviz } from './read/previz';
 import { publishedIn, readPublishedNote } from './read/release';
-import { cells, exists, isoDay, list, listSlow, natCmp, readText, titleCase, VIDEO_RE, Warnings, type FilmCtx } from './util';
+import { cells, exists, isoDay, list, listSlow, natCmp, readJson, readText, titleCase, VIDEO_RE, Warnings, type FilmCtx } from './util';
 import { isAspect } from '@/lib/frame';
+import { cleanLeft, LEFT_REL, postBrief, publishingDone } from '@/components/edit/left';
+import { tellFilmGroups } from './groups';
+import { finalCutsLabel, notAnswering, onPlaceChange, registerPlace, runInPlace } from './optional';
 
 /** `final`: the folder holds the release stage's FINAL files (a Social kit folder with a video in it, or a video named
  *  FINAL, "as posted" or "… Final.mov"). A video without them is a copy, not a release (ASKS 37). */
@@ -31,6 +33,8 @@ export type FilmRefX = FilmRef & { more: FilmRefExtra };
 export interface Registry {
   generatedAt: string;
   drive: 'connected' | 'not connected';
+  /** The optional places (the final-cuts folders) not answering when it was built: their last reading is shown. */
+  notAnswering?: string[];
   films: FilmRefX[];
   warnings: string[];
 }
@@ -62,15 +66,33 @@ async function deliveryDay(f: FilmRefX, folder: string): Promise<string | undefi
   return newestVideoDay(folder);
 }
 
-/** The newest video's day in a final-cuts folder and one level down, time-limited (a synced folder can hang on a permission prompt). */
-function newestVideoDay(folder: string, ms = 5000): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    execFile('/usr/bin/find', [folder, '-maxdepth', '2', '-type', 'f', '(', '-iname', '*.mp4', '-o', '-iname', '*.mov', '-o', '-iname', '*.m4v', ')', '-exec', '/usr/bin/stat', '-f', '%m', '{}', '+'],
-      { signal: AbortSignal.timeout(ms), maxBuffer: 1 << 20 }, (err, stdout) => {
-        const secs = String(stdout ?? '').split('\n').map(Number).filter((n) => n > 0);
-        resolve(err && !secs.length ? undefined : secs.length ? isoDay(new Date(Math.max(...secs) * 1000)) : undefined);
-      });
-  });
+/** The newest video's day in a final-cuts folder and one level down, time-limited (a synced folder can hang on a
+ *  permission prompt: 1 s at most, nothing while the place is not answering; optional.ts). */
+async function newestVideoDay(folder: string): Promise<string | undefined> {
+  const r = await runInPlace(folder, '/usr/bin/find', [folder, '-maxdepth', '2', '-type', 'f', '(', '-iname', '*.mp4', '-o', '-iname', '*.mov', '-o', '-iname', '*.m4v', ')', '-exec', '/usr/bin/stat', '-f', '%m', '{}', '+']);
+  const secs = String(r.out ?? '').split('\n').map(Number).filter((n) => n > 0);
+  return secs.length ? isoDay(new Date(Math.max(...secs) * 1000)) : undefined;
+}
+
+/** A delivered film's release still under way (`FilmRef.releasing`): its release file has platforms and What's next's
+ *  last step is not done (not every one posted, publishing not ticked done; left.ts publishingDone, the same test as the
+ *  Edit page's "Publish on every platform" and the board's Release step). Undefined for a film with no release file, or
+ *  one with no platforms (the films delivered before the Release pages stay delivered). Both files are in the film's
+ *  own folder, never in the final-cuts folder, so a missed read of that folder cannot change this. */
+async function releasingOf(dir: string, warn: Warnings): Promise<FilmRef['releasing']> {
+  const ctx: FilmCtx = { dir, warn };
+  const [rel, left] = await Promise.all([readJson<unknown>(ctx, 'social/release.json'), readJson<unknown>(ctx, LEFT_REL)]);
+  const r = postBrief(rel, cleanLeft(left)?.ticks);
+  if (!r || !r.platforms || publishingDone(r, r.done)) return undefined;
+  return { platforms: r.platforms, posted: r.posted };
+}
+
+/** The release file names a final (`final.path`). A file that cannot be read or parsed counts as having one, as the
+ *  file's being there did before. */
+async function hasFinal(file: string): Promise<boolean> {
+  let text: string;
+  try { text = await fs.readFile(file, 'utf8'); } catch { return false; }
+  try { const j = JSON.parse(text) as { final?: { path?: unknown } }; return typeof j?.final?.path === 'string'; } catch { return true; }
 }
 
 /** The furthest stage the folder shows, from what exists (a cheap guess for the sidebar). */
@@ -89,7 +111,8 @@ async function stageOf(dir: string, delivered: boolean): Promise<Stage | undefin
   // the release file (Film Flow v3.4: the release starts from it); after the edit: a mix of stage 11 (audio/master/, or
   // the clean finished film in cut/ of older films), a full-size master of stage 10
   // (the app's own master render, cut/*1080*, video/1080/, never a file whose name says a smaller size)
-  if (await exists(path.join(dir, 'social', 'release.json'))) return 12;
+  // (a release file started before its final, is the texts written early: the film is not at Release yet)
+  if (await hasFinal(path.join(dir, 'social', 'release.json'))) return 12;
   if (await has('audio/master', /\.(wav|mp3|m4a|aac|flac)$/i, 1) || (await has('cut', /final-clean.*\.(mp4|mov)$/i, 0))) return 11;
   if (await has('cut/renders', /^v\d+-master(-\d+)?\.mp4$/, 0) || (await has('cut', /1080.*\.(mp4|mov|m4v)$/i, 0))
     || (await has('video/1080', /^(?!.*(?:[^0-9](?:[1-9][0-9]{2})p[^a-z0-9]|proxy)).*\.(mp4|mov|m4v)$/i, 0))) return 10;
@@ -121,12 +144,13 @@ async function readFinalCuts(cfg: HarnessConfig, driveUp: boolean, warn: Warning
   }
   const out: FinalCut[] = [];
   let changed = false;
+  for (const root of cfg.finalCuts) registerPlace(root, finalCutsLabel(root, cfg.driveRoot));
   for (const root of cfg.finalCuts) {
     if (root.startsWith(cfg.driveRoot) && !driveUp) continue;
     const before = kept[root] ?? [];
     const entries = await listSlow(root);
     if (!entries) {
-      warn.add(root, `not available (no answer within 4 s: the folder may be syncing or waiting on a macOS permission prompt)${before.length ? '; showing the last reading' : ''}`);
+      warn.add(root, `not available (not answering: the folder may be syncing or waiting on a macOS permission prompt; checked again in the background)${before.length ? '; showing the last reading' : ''}`);
       out.push(...before);
       continue;
     }
@@ -164,7 +188,7 @@ async function readFinalCuts(cfg: HarnessConfig, driveUp: boolean, warn: Warning
       if (missed && was?.hasVideo && (!hasVideo || (was.final && !final))) {
         hasVideo = true;
         final ||= !!was.final;
-        warn.add(folder, 'no answer within 4 s; the last reading had a video in it');
+        warn.add(folder, 'not answering; the last reading had a video in it');
       }
       now.push({ date: m[1], title: m[2], folder, hasVideo, ...(final ? { final } : {}) });
     }
@@ -282,6 +306,9 @@ export async function buildRegistry(cfg: HarnessConfig = harnessConfig()): Promi
     const postedDay = Number.isNaN(headDay) ? undefined : isoDay(new Date(headDay + 12 * 3600e3));
     f.released = released ? { date: days[days.length - 1]?.date ?? postedDay ?? '', by: posts ? 'posted' : 'final files' } : undefined;
     f.status = released ? 'delivered' : 'in-progress';
+    // a delivered final whose release is still under way stays in progress, at Release
+    const releasing = released && f.repo ? await releasingOf(f.folder, warn) : undefined;
+    if (releasing) f.releasing = releasing;
     f.stage = f.repo ? await stageOf(f.folder, f.status === 'delivered') : f.status === 'delivered' ? 12 : undefined;
   }
 
@@ -290,13 +317,18 @@ export async function buildRegistry(cfg: HarnessConfig = harnessConfig()): Promi
     if (!f.more.record.brief || !f.repo) continue;
     const md = (await readText(path.join(f.folder, f.more.record.brief))) ?? '';
     for (const m of md.matchAll(/assets\/films\/([\w-]+)\/?/g)) {
+      // only when the same line says so before the path ("carried in here; that folder is kept at …"): a brief that names
+      // another film's folder for a thing it reuses or reads does not hide that film
+      const before = md.slice(md.lastIndexOf('\n', m.index) + 1, m.index);
+      if (!/\b(carried|kept at|superseded?|replaces)\b/i.test(before)) continue;
       const other = films.find((o) => o.slug === m[1] && o !== f);
       if (other && other.status !== 'delivered') other.more.supersededBy = other.supersededBy = f.slug;
     }
   }
 
-  films.sort((a, b) => Number(a.status === 'delivered') - Number(b.status === 'delivered') || natCmp(b.started ?? b.delivered?.[0]?.date ?? '', a.started ?? a.delivered?.[0]?.date ?? ''));
-  const reg: Registry = { generatedAt: new Date().toISOString(), drive: driveUp ? 'connected' : 'not connected', films, warnings: warn.list };
+  films.sort((a, b) => Number(releaseFinished(a)) - Number(releaseFinished(b)) || natCmp(b.started ?? b.delivered?.[0]?.date ?? '', a.started ?? a.delivered?.[0]?.date ?? ''));
+  const quiet = notAnswering();
+  const reg: Registry = { generatedAt: new Date().toISOString(), drive: driveUp ? 'connected' : 'not connected', ...(quiet.length ? { notAnswering: quiet } : {}), films, warnings: warn.list };
   await writeRegistry(cfg, reg, warn);
   return reg;
 }
@@ -338,15 +370,59 @@ async function writeRegistry(cfg: HarnessConfig, reg: Registry, warn: Warnings):
 }
 
 let cached: { at: number; reg: Promise<Registry> } | undefined;
+let rebuilding: Promise<Registry> | undefined;
 
-/** The registry, rebuilt at most once a minute (the final-cuts reads are slow). */
+// a place that answers again (or stops): the next read starts a rebuild, the kept registry answers meanwhile
+onPlaceChange(() => {
+  if (cached) cached.at = 0;
+});
+
+function startBuild(): Promise<Registry> {
+  const reg = buildRegistry();
+  reg.then((r) => tellFilmGroups(r.films), () => undefined);
+  return reg;
+}
+
+/** The registry, rebuilt at most once a minute (the final-cuts reads are slow). Only the first read waits for a build;
+ *  when the kept one is older than `maxAgeMs`, it is answered at once and one rebuild runs behind it (a rebuild every
+ *  request waited on once stalled pages ~50 s while a final-cuts folder did not answer). `maxAgeMs` 0 (a new film,
+ *  ?fresh=1) waits for a build of its own. Each build tells the films whose sidebar group changed since the last
+ *  (groups.ts): the open pages move them without a reload. */
 export function getRegistry(maxAgeMs = 60_000): Promise<Registry> {
-  if (!cached || Date.now() - cached.at > maxAgeMs) {
-    const reg = buildRegistry();
-    cached = { at: Date.now(), reg };
-    reg.catch(() => (cached = undefined));
+  if (!cached || maxAgeMs <= 0) {
+    const reg = startBuild();
+    const mine = { at: Date.now(), reg };
+    cached = mine;
+    reg.catch(() => { if (cached === mine) cached = undefined; });
+    return reg;
+  }
+  if (Date.now() - cached.at > maxAgeMs && !rebuilding) {
+    const kept = cached;
+    kept.at = Date.now();
+    const next = startBuild();
+    rebuilding = next;
+    next.then(
+      () => { if (cached === kept) cached = { at: Date.now(), reg: next }; },
+      () => undefined, // a failed rebuild keeps the last good registry
+    ).finally(() => { if (rebuilding === next) rebuilding = undefined; });
   }
   return cached.reg;
+}
+
+/** A film's release under way read again from its two files (social/release.json, harness/left.json) into the kept
+ *  registry, after a tick in What's next or a platform posted: the next read of /api/films, the film's state and the
+ *  open pages' sidebars (groups.ts) see the new group at once instead of up to a minute later. Two small reads; the
+ *  slow rest of the registry is not built again. True when the film's `releasing` changed. */
+export async function refreshReleasing(slug: string): Promise<boolean> {
+  const reg = await cached?.reg.catch(() => undefined);
+  const f = reg?.films.find((x) => x.slug === slug);
+  if (!f || f.status !== 'delivered' || !f.repo) return false;
+  const next = await releasingOf(f.folder, new Warnings());
+  if (JSON.stringify(next ?? null) === JSON.stringify(f.releasing ?? null)) return false;
+  if (next) f.releasing = next;
+  else delete f.releasing;
+  tellFilmGroups([f]);
+  return true;
 }
 
 export function invalidateRegistry(): void {

@@ -34,6 +34,8 @@ export interface AlmaHandle {
   messageTask(id: string, message: string): Promise<{ ok: boolean; error?: string; event?: ThreadEvent }>;
   /** A line in the thread now and a note on her next message (a take's count off its plan, server/edit/shots.ts). */
   tellNext(line: string, note: string): void;
+  /** A line in the thread now and a note to her as a message of its own, queued like any (a render she asked for is over). */
+  tellNow(line: string, note: string): void;
 }
 
 // read once per server process, at the first use: the switch takes effect with a restart. Kept on globalThis, so a dev

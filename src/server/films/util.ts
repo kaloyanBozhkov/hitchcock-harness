@@ -2,8 +2,8 @@
 // problems go to a warnings list the UI and `films:check` show.
 import { promises as fs, type Stats } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
 import path from 'node:path';
+import { ASK_MS, runInPlace } from './optional';
 
 /** Collects what a reader could not parse, as "file: what went wrong". */
 export class Warnings {
@@ -73,19 +73,16 @@ export async function list(p: string): Promise<Entry[]> {
   }
 }
 
-/** Lists a folder in a child process with a hard time limit: for cloud-drive folders, where a read
- *  can hang on a macOS permission prompt. A timeout or error returns undefined ("not available"). */
-export function listSlow(p: string, ms = 4000): Promise<Entry[] | undefined> {
-  return new Promise((resolve) => {
-    execFile('/bin/ls', ['-1p', p], { signal: AbortSignal.timeout(ms), maxBuffer: 4 << 20 }, (err, stdout) => {
-      if (err) return resolve(undefined);
-      const out = stdout
-        .split('\n')
-        .filter((l) => l && !l.startsWith('.'))
-        .map((l) => (l.endsWith('/') ? { name: l.slice(0, -1), dir: true } : { name: l, dir: false }));
-      resolve(out);
-    });
-  });
+/** Lists a folder of an optional place (a final-cuts folder or the library on a synced drive, where a read can hang
+ *  for ever on a macOS permission prompt) in a child process: at most `ms` (1 s) of waiting, and nothing at all while the place is marked
+ *  not answering (optional.ts). A timeout, a skip or an error returns undefined ("not available"). */
+export async function listSlow(p: string, ms = ASK_MS): Promise<Entry[] | undefined> {
+  const r = await runInPlace(p, '/bin/ls', ['-1p', p], { ms });
+  if (r.out === undefined || r.err) return undefined;
+  return r.out
+    .split('\n')
+    .filter((l) => l && !l.startsWith('.'))
+    .map((l) => (l.endsWith('/') ? { name: l.slice(0, -1), dir: true } : { name: l, dir: false }));
 }
 
 /** Natural order: S2 before S10, v9 before v10. */
@@ -121,16 +118,29 @@ export function cells(row: string): string[] {
 }
 
 /** Every markdown table in a text: header cells and data rows. */
-export function tables(text: string): { header: string[]; rows: string[][]; line: number }[] {
+export function tables(text: string, opts: { acrossBlank?: boolean } = {}): { header: string[]; rows: string[][]; line: number; rowLines: number[]; blanks: number[] }[] {
   const lines = text.split('\n');
-  const out: { header: string[]; rows: string[][]; line: number }[] = [];
+  const out: { header: string[]; rows: string[][]; line: number; rowLines: number[]; blanks: number[] }[] = [];
+  const isSep = (l: string | undefined): boolean => /^\s*\|\s*:?-{2,}/.test(l ?? '');
   for (let i = 0; i < lines.length - 1; i++) {
-    if (!lines[i].trim().startsWith('|') || !/^\s*\|\s*:?-{2,}/.test(lines[i + 1])) continue;
+    if (!lines[i].trim().startsWith('|') || !isSep(lines[i + 1])) continue;
     const header = cells(lines[i]).map((h) => h.toLowerCase());
     const rows: string[][] = [];
+    const rowLines: number[] = [];
+    const blanks: number[] = [];
     let j = i + 2;
-    for (; j < lines.length && lines[j].trim().startsWith('|'); j++) rows.push(cells(lines[j]));
-    out.push({ header, rows, line: i + 1 });
+    for (; j < lines.length; j++) {
+      if (lines[j].trim().startsWith('|')) { rows.push(cells(lines[j])); rowLines.push(j + 1); continue; }
+      // acrossBlank: blank lines between two rows of one table (a row written after a stray empty line in taste.md)
+      // keep the table going, unless what follows is a new table's header
+      if (!opts.acrossBlank || lines[j].trim()) break;
+      let k = j;
+      while (k < lines.length && !lines[k].trim()) k++;
+      if (k >= lines.length || !lines[k].trim().startsWith('|') || isSep(lines[k + 1])) break;
+      for (let b = j; b < k; b++) blanks.push(b + 1);
+      j = k - 1;
+    }
+    out.push({ header, rows, line: i + 1, rowLines, blanks });
     i = j - 1;
   }
   return out;

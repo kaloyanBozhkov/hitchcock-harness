@@ -71,7 +71,7 @@ ok('4: none, ticked: done', step(t4, 'subs').done && step(t4, 'subs').ticked ===
 ok('5: up to date', step(all, 'master').done && step(all, 'master').facts === 'the master of v239, up to date');
 const m5 = with_({ master: { state: 'none', newest: 'v236' } });
 ok('5: of an older version', !step(m5, 'master').done && step(m5, 'master').facts === 'out of date: the master is of v236, the cut is v239' && step(m5, 'master').action?.label === 'Render master again' && step(m5, 'master').row.kind === 'renders', step(m5, 'master'));
-// of an older version whose cut is the same as the cut now (ASKS 49): current, the versions said quietly
+// of an older version whose cut is the same as the cut now: current, the versions said quietly
 const same5 = with_({ master: { state: 'none', newest: 'v235', gap: { same: true, app: true } } });
 ok('5: of an older version with the same content: done', step(same5, 'master').done && step(same5, 'master').facts === 'the master of v235 · nothing changed since' && !step(same5, 'master').action && step(same5, 'master').versions === 'master v235 · cut v239', step(same5, 'master'));
 ok('5: of an older version with the same content: not the current step', same5.current !== 'master' && same5.next !== 'the master', same5.current);
@@ -164,7 +164,7 @@ const pieces = [
 ];
 ok('full: a shot with any 480p frame is not full size; marks counted by shot', JSON.stringify(fullCounts(pieces, new Set(['b.mp4']))) === JSON.stringify({ shots: 4, full: 3, takes: 1, markedShots: 2 }), fullCounts(pieces, new Set(['b.mp4'])));
 
-// the newest master's file, with its record (ASKS 49)
+// the newest master's file, with its record
 const mfiles = [
   { kind: 'master', version: 'v235', path: 'cut/renders/v235-master.mp4', at: '2026-11-14T10:00:00Z', picture: { sources: [], shots: 36, frames: 100 } },
   { kind: 'master', version: 'v236', path: 'cut/renders/v236-master-lufs14.mp4', tag: 'lufs14' },
@@ -235,6 +235,32 @@ ok('film page: subtitles keep "Create subtitles", "No subtitles" goes to the Edi
 const bt = with_({ approved: undefined, ticks: { ...base.ticks, approved: { at: '2026-11-14T09:00:00Z', cut: 'v238' } }, board: true });
 ok('film page: a ticked step shows done, its take-back is on the Edit page', step(bt, 'approved').done && !step(bt, 'approved').ticked && step(bt, 'sound').done && !step(bt, 'sound').ticked);
 ok('film page: Release stays as it is', JSON.stringify(step(with_({ board: true }), 'posted').action) === JSON.stringify(step(with_({}), 'posted').action));
+
+// v3.5 (one yes at the end): the sound tick holds nothing
+const y = (o: Partial<LeftInput>): LeftView => with_({ oneYes: true, ticks: {}, ...o });
+const noSubs = { lines: 0, srt: 0, unread: 0 };
+const ys = y({ subs: noSubs, master: { state: 'none' }, release: undefined });
+ok('v3.5, sound not ticked: subtitles are current with "Create subtitles", the sound keeps "Listened through"', ys.current === 'subs' && step(ys, 'subs').current && step(ys, 'subs').action?.label === 'Create subtitles' && step(ys, 'subs').also?.label === 'No subtitles on this film' && !step(ys, 'sound').done && !step(ys, 'sound').current && step(ys, 'sound').action?.label === 'Listened through' && step(ys, 'sound').facts === '3 music clips, 16 effects', ys.steps);
+ok('v3.5, sound not ticked: the steps left still count it', ys.left === 5 && ys.next === 'subtitles', [ys.left, ys.next]);
+const ym = y({ master: { state: 'none' }, release: undefined });
+ok('v3.5, sound not ticked: the master is current with "Render master"', ym.current === 'master' && step(ym, 'master').action?.label === 'Render master' && step(ym, 'sound').action?.label === 'Listened through', ym.steps);
+const yf = y({ release: undefined });
+ok('v3.5, sound not ticked: the final is current with "Open Renders"', yf.current === 'final' && step(yf, 'final').action?.label === 'Open Renders', yf.steps);
+const yp = y({ release: { final: { version: 'v239' }, platforms: 6, posted: 2 } });
+ok('v3.5, sound not ticked: publishing is current with "Open Release" and "Done"', yp.current === 'posted' && step(yp, 'posted').action?.label === 'Open Release' && step(yp, 'posted').also?.label === 'Done', yp.steps);
+const yr = y({ master: { state: 'running' }, release: undefined });
+ok('v3.5, sound not ticked, master rendering: the master is current, no button, the sound keeps its tick', yr.current === 'master' && !step(yr, 'master').action && step(yr, 'sound').action?.label === 'Listened through', yr.steps);
+const yl = y({});
+ok('v3.5, only the sound left: it is current with "Listened through"', yl.current === 'sound' && step(yl, 'sound').current && step(yl, 'sound').action?.label === 'Listened through' && yl.left === 1, yl.steps);
+const ye = y({ approved: undefined, full: { shots: 36, full: 0, takes: 0, markedShots: 0, has: false }, master: { state: 'none' } });
+ok('v3.5, a step before the sound not done: it is current, the sound offers nothing yet', ye.current === 'approved' && !step(ye, 'sound').action && !step(ye, 'master').action, ye.steps);
+const yb = y({ master: { state: 'none' }, release: undefined, board: true });
+ok('v3.5, film page: the sound is "Listen on the Edit page", the master current', yb.current === 'master' && step(yb, 'sound').action?.do.kind === 'on-edit' && step(yb, 'master').action?.label === 'Render master', yb.steps);
+const yt = y({ ticks: base.ticks, master: { state: 'none' }, release: undefined });
+const yt4 = with_({ master: { state: 'none' }, release: undefined });
+ok('v3.5, sound ticked: as before', yt.current === 'master' && step(yt, 'sound').done && !step(yt, 'sound').action && JSON.stringify(yt.steps.slice(1)) === JSON.stringify(yt4.steps.slice(1)), yt.steps);
+const v34 = with_({ ticks: {}, subs: noSubs, master: { state: 'none' }, release: undefined });
+ok('v3.4, sound not ticked: still holds the later steps (unchanged)', v34.current === 'sound' && !step(v34, 'subs').action && !step(v34, 'master').action && step(v34, 'sound').action?.label === 'Listened through', v34.steps);
 
 console.log(bad ? `${bad} of ${n} failed` : `ok · ${n} checks`);
 process.exit(bad ? 1 : 0);

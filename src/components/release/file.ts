@@ -32,6 +32,15 @@ export interface ReleaseFinal {
    *  smaller file of the final, the file that goes out once it is made (outfile.ts); the final itself when the final
    *  is a smaller file already; absent on finals named before it existed (then the final goes out, as before). */
   companions: { clean?: Companion; phone?: Companion; srt?: Companion; post?: Companion };
+  /** Which file goes out: `"final"` the final itself, its smaller file neither made nor sent;
+   *  `"smaller"` its smaller file (`companions.post`). Absent: as before (the smaller file when there is a `post`).
+   *  The harness sets `"final"` on naming when the final is small enough already (outfile.ts SMALL_ENOUGH); the
+   *  user sets either with one tap on the Release page. */
+  posts?: 'final' | 'smaller';
+  /** Who set `posts`: `"size"` the harness on naming, `"user"` the user's tap. */
+  postsBy?: 'size' | 'user';
+  /** Why, in plain words ("The final is 38 MB, small enough to post as it is (60 MB or less)"). */
+  postsWhy?: string;
   /** The finals named before this one, oldest first. */
   before?: { path: string; version: string; namedAt: string }[];
 }
@@ -97,6 +106,9 @@ export interface Field {
   /** The text Alma last read, and when. */
   readByAlma?: { at: string; text: string };
   notes?: Note[];
+  /** Set by the app, not chosen here: the user's first title, text or tags choice on the platform `from`, spread to this one
+   *  (spread.ts). `added`: the option in use was added for it. Gone once the user does anything to this field here. */
+  spread?: { from: string; added?: true };
 }
 
 export interface Step { id: string; text: string; done?: string }
@@ -125,17 +137,28 @@ export interface Send {
   postedIn?: Record<string, { at: string; link?: string }>;
   failed?: { at: string; reason: string; checked?: { at: string; text: string }; fix?: string; fixAction?: { label: string; href?: string; ask?: string }; cleared?: string };
   requested?: { unschedule?: string; stop?: string; check?: string };
+  /** A quiet record, in the file only: the final it was posted with, stamped when a new final is named after it
+   *  posted: `final` that final's path ("cut/renders/v30-master.mp4"), `version` its cut version, `file`
+   *  the ask's file when it had one, `at` when stamped. Kept through later changes. The page does not show it. */
+  wentOut?: { final: string; version: string; file?: string; at: string };
 }
 
 /** A frame of the final to pick as the thumbnail (stage 2): `at` its time in seconds, `does` what it shows. `by:
  *  "user"`: the user's own frame, picked by scrubbing through the final on the page, not one of Alma's;
  *  its `at` is the start of that frame, rounded up to the millisecond, so `at` × 1000 lands inside it. At most one
- *  per platform; written by the page only. */
-export interface ThumbOption { id: string; at: number; does: string; by?: 'user' }
+ *  per platform; written by the page only. `at` left out: one of Alma's written before there is a final,
+ *  in words only; it shows as its words and cannot be picked until she gives it its time in the final. */
+export interface ThumbOption { id: string; at?: number; does: string; by?: 'user' }
 /** The thumbnail choice of a platform that has one: the options Alma offers, the one in use, and where it is set
  *  ("the frame to pick in YouTube"). A pick on one platform is the pick on every platform with a thumbnail (ASKS 55);
  *  `own: true` marks one that keeps its own (its picks do not spread, the others' do not change it). */
-export interface Thumbnail { options: ThumbOption[]; pick?: string; where?: string; own?: true }
+export interface Thumbnail {
+  options: ThumbOption[]; pick?: string; where?: string; own?: true;
+  /** A new final was named after this frame was picked: the frame's time may now show something else.
+   *  `at`: when; `from`: the final it was picked on ("cut/renders/v30-master.mp4"). Removed by the next pick here
+   *  (the same frame picked again keeps it). */
+  recheck?: { at: string; from: string };
+}
 
 export interface Platform {
   id: string;
@@ -167,6 +190,8 @@ export interface ReleaseFile {
 
 // ---- the check
 
+/** Everything under `send` that says it was asked, sent or posted: none of it may be there before a final. */
+const SEND_KEYS = ['asked', 'go', 'scheduled', 'sending', 'posted', 'postedIn', 'failed', 'requested', 'wentOut'] as const;
 const str = (v: unknown): v is string => typeof v === 'string';
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (v: unknown): boolean => str(v) && !Number.isNaN(Date.parse(v));
@@ -208,6 +233,8 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
         const c = f.companions[k];
         if (c !== undefined && !(obj(c) && str(c.path) && c.path)) p.push(`The final's ${k} needs a path.`);
       }
+      if (f.posts !== undefined && f.posts !== 'final' && f.posts !== 'smaller') p.push('The final\'s "posts" is "final" or "smaller".');
+      if (f.postsBy !== undefined && f.postsBy !== 'size' && f.postsBy !== 'user') p.push('The final\'s "postsBy" is "size" or "user".');
     }
   }
   const plats = Array.isArray(raw.platforms) ? raw.platforms : (p.push('"platforms" must be a list (it may be empty).'), []);
@@ -245,6 +272,7 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
       if (f.ownWas !== undefined && !str(f.ownWas)) p.push(`${fl}: "ownWas" must be text.`);
       if (f.from !== undefined && !(f.own && Array.isArray(f.candidates) && f.candidates.some((c) => obj(c) && c.id === f.from))) p.push(`${fl}: "from" names one of its candidates, on the user's own text only.`);
       if (Array.isArray(f.candidates) && f.candidates.some((c) => obj(c) && c.edited !== undefined && c.edited !== true)) p.push(`${fl}: a candidate's "edited" is true or left out.`);
+      if (f.spread !== undefined && !(obj(f.spread) && str(f.spread.from) && ids.has(f.spread.from) && (f.spread.added === undefined || f.spread.added === true))) p.push(`${fl}: "spread" is {from: a platform id, added?: true}.`);
       if (f.tags !== undefined && typeof f.tags !== 'boolean') p.push(`${fl}: "tags" is true or false.`);
       if (f.aim !== undefined && !(obj(f.aim) && str(f.aim.words) && (f.aim.min === undefined || typeof f.aim.min === 'number') && (f.aim.max === undefined || typeof f.aim.max === 'number'))) p.push(`${fl}: an aim needs its words and numbers.`);
       if (f.sharedWith !== undefined) {
@@ -271,11 +299,14 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
     });
     if (x.thumbnail !== undefined) {
       const t = x.thumbnail;
-      const good = obj(t) && Array.isArray(t.options) && t.options.every((o) => obj(o) && str(o.id) && typeof o.at === 'number' && o.at >= 0 && str(o.does) && (o.by === undefined || o.by === 'user'))
+      // `at` may be left out of one of Alma's options (written before there is a final); never the user's own
+      const good = obj(t) && Array.isArray(t.options) && t.options.every((o) => obj(o) && str(o.id) && (o.at === undefined ? o.by === undefined : typeof o.at === 'number' && o.at >= 0) && str(o.does) && (o.by === undefined || o.by === 'user'))
         && (t.where === undefined || str(t.where));
       if (!good) p.push(`${name}: "thumbnail" needs options (an id, its time "at" in seconds, and what it shows).`);
       else if (t.pick !== undefined && !(t.options as { id: string }[]).some((o) => o.id === t.pick)) p.push(`${name}: the thumbnail "${String(t.pick)}" is not one of its options.`);
+      else if (t.pick !== undefined && (t.options as ThumbOption[]).find((o) => o.id === t.pick)!.at === undefined) p.push(`${name}: the thumbnail "${String(t.pick)}" has no time in the final yet, so it cannot be the pick.`);
       if (obj(t) && t.own !== undefined && t.own !== true) p.push(`${name}: the thumbnail's "own" is true or left out.`);
+      if (obj(t) && t.recheck !== undefined && !(obj(t.recheck) && iso(t.recheck.at) && str(t.recheck.from))) p.push(`${name}: the thumbnail's "recheck" needs at (a time) and from (the final's path).`);
     }
     const up = x.upload;
     const steps = (v: unknown) => Array.isArray(v) && v.every((s) => obj(s) && str(s.id) && str(s.text) && (s.done === undefined || iso(s.done)));
@@ -307,7 +338,13 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
       if (obj(sd.sending) && sd.sending.steps !== undefined && !(Array.isArray(sd.sending.steps) && sd.sending.steps.every((s) => obj(s) && str(s.label) && (s.at === undefined || iso(s.at))))) p.push(`${name}: send.sending.steps are {label, at?}.`);
       if (obj(sd.failed) && sd.failed.cleared !== undefined && !iso(sd.failed.cleared)) p.push(`${name}: send.failed.cleared must be a time.`);
       if (obj(sd.failed) && sd.failed.fixAction !== undefined && !(obj(sd.failed.fixAction) && str(sd.failed.fixAction.label) && (str(sd.failed.fixAction.href) || str(sd.failed.fixAction.ask)))) p.push(`${name}: send.failed.fixAction needs a label and an href or an ask.`);
+      if (sd.wentOut !== undefined && !(obj(sd.wentOut) && str(sd.wentOut.final) && str(sd.wentOut.version) && iso(sd.wentOut.at) && (sd.wentOut.file === undefined || str(sd.wentOut.file)))) p.push(`${name}: send.wentOut needs final, version and at (and the file sent when known).`);
       if (sd.requested !== undefined && !(obj(sd.requested) && Object.entries(sd.requested).every(([k, v]) => ['unschedule', 'stop', 'check'].includes(k) && iso(v)))) p.push(`${name}: send.requested holds unschedule, stop or check, each a time.`);
+      // a release started before its final: the texts may be written, nothing may be sent
+      if (raw.final === undefined) {
+        const held = SEND_KEYS.filter((k) => sd[k] !== undefined);
+        if (held.length) p.push(`${name} has ${held.map((k) => `send.${k}`).join(', ')} but there is no final: nothing is asked, sent or posted before the final is named ("send" stays {}).`);
+      }
     }
   });
   // a shared text is one text: both ways, the same words
@@ -323,5 +360,95 @@ export function validateRelease(raw: unknown): { file?: ReleaseFile; problems: s
   return p.length ? { problems: p } : { file: raw as unknown as ReleaseFile, problems: [] };
 }
 
-/** A new file for a film with no release yet: the day, no facts, no platforms (Alma adds them). */
+// ---- the platforms the app leaves out: LinkedIn is no longer a place to post (Threads is its own platform). A LinkedIn with nothing sent is not a place the user posts: the app shows the file
+// without it (the Release page, its platform page, every count, the spread, what goes to Alma) and never rewrites the
+// file for it. A write for any other reason puts it back as it was on disk (`withLeftOut`). A LinkedIn that was asked,
+// scheduled, sent, posted or failed stays, as history. The kind stays valid in the check, so old files still read.
+
+/** Left out: a platform of kind `linkedin` whose `send` holds nothing (no ask, go, schedule, sending, post or failure).
+ *  Takes the file as read raw from disk too (the briefs, left.ts). */
+export function leftOut(p: unknown): boolean {
+  if (!obj(p) || p.kind !== 'linkedin') return false;
+  const s = p.send;
+  return !(obj(s) && Object.values(s).some((v) => v !== undefined && v !== null));
+}
+
+/** A field without its links to the left-out platforms: shared with, spread from, a note's effect on them. */
+function withoutIds(f: Field, gone: Set<string>): Field {
+  const touches = (f.sharedWith ?? []).some((o) => gone.has(o)) || (f.spread && gone.has(f.spread.from))
+    || (f.notes ?? []).some((n) => n.actions.some((a) => a.effect.some((e) => (e.kind === 'unlink' ? gone.has(e.platform) : e.platforms.some((q) => gone.has(q)))))
+      || Object.keys(n.answered?.before ?? {}).some((q) => gone.has(q)));
+  if (!touches) return f;
+  const g: Field = { ...f };
+  if (f.sharedWith) {
+    const sw = f.sharedWith.filter((o) => !gone.has(o));
+    if (sw.length) g.sharedWith = sw; else delete g.sharedWith;
+  }
+  if (f.spread && gone.has(f.spread.from)) delete g.spread;
+  if (f.notes) g.notes = f.notes.map((n) => ({
+    ...n,
+    actions: n.actions.map((a) => ({
+      ...a,
+      effect: a.effect.flatMap((e): Effect[] => {
+        if (e.kind === 'unlink') return gone.has(e.platform) ? [] : [e];
+        const ps = e.platforms.filter((q) => !gone.has(q));
+        return (e.kind === 'link' ? ps.length > 1 : ps.length > 0) ? [{ ...e, platforms: ps }] : [];
+      }),
+    })),
+    ...(n.answered ? { answered: { ...n.answered, before: Object.fromEntries(Object.entries(n.answered.before).filter(([q]) => !gone.has(q))) } } : {}),
+  }));
+  return g;
+}
+
+/** The file as the app shows and uses it: the left-out platforms gone, and every link to them from the others. The
+ *  same file when nothing is left out. */
+export function shownRelease(file: ReleaseFile): ReleaseFile {
+  const gone = new Set(file.platforms.filter(leftOut).map((p) => p.id));
+  if (!gone.size) return file;
+  return { ...file, platforms: file.platforms.filter((p) => !gone.has(p.id)).map((p) => ({ ...p, fields: p.fields.map((f) => withoutIds(f, gone)) })) };
+}
+
+/** The file to write after a change made on the shown file: the left-out platforms of the file on disk put back where
+ *  they were, untouched, and the others' links to them kept where they still hold (a shared text whose words are
+ *  still the same; a spread mark on a field not changed since; a note's buttons, which are Alma's). A shared link
+ *  whose words now differ is dropped on both sides, as the check would refuse it. */
+export function withLeftOut(written: ReleaseFile, disk: ReleaseFile | undefined): ReleaseFile {
+  const hidden = (disk?.platforms ?? []).map((p, i) => ({ p, i })).filter((x) => leftOut(x.p));
+  if (!disk || !hidden.length) return written;
+  const out: ReleaseFile = JSON.parse(JSON.stringify(written));
+  const gone = new Set(hidden.map((x) => x.p.id));
+  for (const { p, i } of hidden) if (!out.platforms.some((q) => q.id === p.id)) out.platforms.splice(Math.min(i, out.platforms.length), 0, JSON.parse(JSON.stringify(p)));
+  const byId = (f: ReleaseFile, id: string) => f.platforms.find((q) => q.id === id);
+  for (const q of out.platforms) {
+    if (gone.has(q.id)) continue;
+    const was = byId(disk, q.id);
+    for (const f of q.fields) {
+      const o = was?.fields.find((x) => x.id === f.id);
+      if (!o) continue;
+      // shared with a left-out platform
+      for (const h of (o.sharedWith ?? []).filter((x) => gone.has(x))) {
+        const hf = byId(out, h)?.fields.find((x) => x.id === f.id);
+        if (hf && hf.text === f.text && (hf.sharedWith ?? []).includes(q.id)) f.sharedWith = [...(f.sharedWith ?? []), h];
+        else if (hf?.sharedWith) {
+          hf.sharedWith = hf.sharedWith.filter((x) => x !== q.id);
+          if (!hf.sharedWith.length) delete hf.sharedWith;
+        }
+      }
+      // spread from a left-out platform, the field untouched since
+      if (o.spread && gone.has(o.spread.from) && !f.spread && f.text === o.text && f.pick === o.pick && !!f.own === !!o.own) f.spread = o.spread;
+      // a note's buttons as Alma wrote them, and the snapshot of an answer given before
+      if (f.notes) f.notes = f.notes.map((n) => {
+        const on = o.notes?.find((x) => x.id === n.id);
+        if (!on) return n;
+        const keepAnswer = n.answered && on.answered && n.answered.action === on.answered.action && n.answered.at === on.answered.at;
+        return { ...n, actions: on.actions, ...(keepAnswer ? { answered: on.answered } : {}) };
+      });
+    }
+  }
+  return out;
+}
+
+/** A new file for a film with no release yet: the day, no facts, no platforms (Alma adds them). Started by naming the
+ *  final, or before one ("Start the texts now", the `start` operation): then it has no `final` until one is
+ *  named, and everything about the texts works while what needs the file waits. */
 export const emptyRelease = (day: string): ReleaseFile => ({ v: 1, day, facts: [], platforms: [] });

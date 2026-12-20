@@ -11,7 +11,7 @@ import { claudeConfig } from '../claude/config';
 import { allAlmas, findTaskOwner, getAlma, onServerStart, reserveChanged, type AlmaSession } from '../claude/process';
 import { bootId, procOps } from '../claude/procs';
 import {
-  KEEPER_MARKER, NOT_TAKEN, PROTOCOL, keeperMode, keeperPaths, lineReader,
+  KEEPER_MARKER, PROTOCOL, keeperMode, keeperPaths, lineReader,
   type ClientMsg, type KeeperIdentity, type KeeperLock, type KeeperMsg, type SessionState, type Snapshot,
 } from './protocol';
 
@@ -95,15 +95,21 @@ class Client {
   subbed = false;
   /** A look from outside (keeper-ctl, a test), not a web app: it never hides or makes the gap of "no web app". */
   watch = false;
-  constructor(readonly sock: net.Socket) {}
+  /** Bytes of snapshots written and not yet read: they never count as "behind". The snapshots sent on a connect are
+   *  written in one go, and once the sessions' buffers together passed MAX_UNREAD every new web app was cut off the
+   *  moment it connected, for ever (no Alma could be reached after a swap). */
+  private snapBytes = 0;
+  constructor(readonly sock: net.Socket) { sock.on('drain', () => { this.snapBytes = 0; }); }
   send(msg: KeeperMsg): void {
     if (this.sock.destroyed) return;
-    if (this.sock.writableLength > MAX_UNREAD) {
+    const line = JSON.stringify(msg) + '\n';
+    if (msg.t === 'snap') this.snapBytes += Buffer.byteLength(line);
+    else if (this.sock.writableLength > MAX_UNREAD + this.snapBytes) {
       log('a client fell too far behind; cut off (it reconnects)');
       this.sock.destroy();
       return;
     }
-    this.sock.write(JSON.stringify(msg) + '\n');
+    this.sock.write(line);
   }
 }
 
@@ -135,8 +141,8 @@ function ensure(film: string): AlmaSession {
   if (!attached.has(film)) {
     attached.add(film);
     a.subscribe(
-      (ev) => { broadcast({ t: 'ev', film, seq: a.seqFor(ev), ev }); soonState(film); },
-      (info) => { broadcast({ t: 'info', film, info }); soonState(film); },
+      (ev) => { active(); broadcast({ t: 'ev', film, seq: a.seqFor(ev), ev }); soonState(film); },
+      (info) => { active(); broadcast({ t: 'info', film, info }); soonState(film); },
     );
     broadcast({ t: 'snap', film, snap: snapOf(a) });
     lastState.set(film, JSON.stringify(a.state()));
@@ -158,6 +164,7 @@ function pushState(film: string): void {
   const json = JSON.stringify(st);
   if (lastState.get(film) === json) return;
   lastState.set(film, json);
+  active();
   broadcast({ t: 'st', film, st });
   noteWorking();
 }
@@ -203,17 +210,77 @@ function tellCutTurns(): void {
 }
 
 // ---- restart when idle
+//
+// It must never cut a turn and never lose a message (a sub-agent ends, the CLI takes a turn of its own with the result;
+// a check that saw no message in flight would close her, she would start another sub-agent, so her CLI would not exit,
+// and 120 s later it would be killed with the keeper's exit). So:
+// - idle means no Alma working (a turn of the CLI's own included, AlmaSession.state), no send being taken, and no
+//   Alma event for a quiet moment (a sub-agent's end and the CLI's own turn for it come a moment apart);
+// - closing only closes stdin (endInput), never kills: each CLI finishes and exits by itself;
+// - while closing, anything that means work (a send, a sub-agent's message, an Alma starting a turn of her own) calls
+//   the closing off: the keeper stays, restartPending stays, and it tries again at the next quiet moment. A message is
+//   taken by this keeper as usual; a CLI whose stdin was already closed lets it wait and resumes in a fresh process.
+// - the exit itself is decided in one synchronous step with nothing in flight, so no message is taken after it; its
+//   last word to each client (bye) says that a send still waiting for an answer was not taken (the next keeper takes it).
 
+const QUIET_MS = Number(process.env.HARNESS_KEEPER_RESTART_QUIET_MS || 5000);
+const SLOW_EXIT_MS = 120_000; // a CLI with nothing to do that has not exited this long after its stdin closed is logged
+let lastActivity = Date.now();
+let taking = 0;              // sends being taken (their AlmaSession.send has not queued them yet)
+let closingRound = 0;        // which closing is under way; a call-off makes the round stale
+
+function active(): void {
+  lastActivity = Date.now();
+}
 function idleNow(): boolean {
-  return allAlmas().every((a) => !a.state().working);
+  return taking === 0 && allAlmas().every((a) => !a.state().working);
+}
+function whoWorks(): string | undefined {
+  if (taking) return 'a message is being taken';
+  const a = allAlmas().find((x) => x.state().working);
+  return a ? `film ${a.film} is working` : undefined;
+}
+/** Something that means work came while closing: the closing is called off and tried again at the next quiet moment. */
+function callOff(why: string): void {
+  active();
+  if (!closing) return;
+  closing = false;
+  closingRound++;
+  log(`restart when idle: called off (${why}); it waits for the next quiet moment`);
 }
 async function maybeRestart(): Promise<void> {
-  if (!restartPending || closing || !idleNow()) return;
+  if (!restartPending || closing || !idleNow() || Date.now() - lastActivity < QUIET_MS) return;
   closing = true;
+  const round = ++closingRound;
+  const live = () => closing && round === closingRound;
   log('restart when idle: every Alma is idle; closing them and exiting');
-  await Promise.all(allAlmas().filter((a) => a.alive).map((a) => a.close(120_000)));
+  const t0 = Date.now();
+  let slowTold = false;
+  for (const a of allAlmas()) a.endInput();
+  for (;;) {
+    await sleep(100);
+    if (!live()) return;
+    if (!restartPending) { callOff('cancelled'); return; }
+    const busy = whoWorks();
+    if (busy) { callOff(busy); return; }
+    const open = allAlmas().filter((a) => a.alive);
+    if (!open.length) break;
+    for (const a of open) a.endInput(); // one started meanwhile (it would be working, so this is a safety net)
+    if (!slowTold && Date.now() - t0 > SLOW_EXIT_MS) {
+      slowTold = true;
+      log(`restart when idle: ${open.map((a) => a.film).join(', ')} not exited ${Math.round(SLOW_EXIT_MS / 1000)} s after stdin closed, with nothing in flight; still waiting (nothing is killed)`);
+    }
+  }
   await sleep(500); // the records of their exits are written behind (procs.ts)
-  log('exiting for a restart');
+  // one synchronous step: nothing can be taken between this check and the exit
+  if (!live() || !restartPending || whoWorks() || allAlmas().some((a) => a.alive)) {
+    if (live()) callOff(whoWorks() ?? 'an Alma started again');
+    return;
+  }
+  log(`exiting for a restart (closing took ${Date.now() - t0} ms)`);
+  // the last word: nothing a client sends from here on is read, so a send still waiting for its answer was not taken
+  // and the client sends it to the next keeper (client.ts); every send this keeper took has answered (taking is 0)
+  for (const c of clients) if (c.authed) c.send({ t: 'bye' });
   process.exit(0);
 }
 
@@ -249,9 +316,12 @@ async function call(op: string, film: string | undefined, args: Record<string, u
       const key = typeof args.key === 'string' ? `${need()}\n${createHash('sha256').update(text).digest('hex').slice(0, 16)}\n${args.key}` : undefined;
       const hit = key ? sent.get(key) : undefined;
       if (hit) return hit.p;
-      if (closing) throw Object.assign(new Error("Alma's keeper is restarting; the message was not taken"), { code: NOT_TAKEN });
+      // a message calls a restart's closing off and is taken here (it never waits for the next keeper)
+      callOff(`a message for film ${need()}`);
       const a = ensure(need());
+      taking++;
       const p = a.send(text, args.context as HarnessContext | undefined).then((event) => ({ event, info: a.info() }));
+      void p.then(() => { taking--; }, () => { taking--; });
       if (key) {
         sent.set(key, { at: Date.now(), p });
         p.catch(() => sent.delete(key));
@@ -266,14 +336,17 @@ async function call(op: string, film: string | undefined, args: Record<string, u
     }
     case 'findTaskOwner': return findTaskOwner(String(args.id))?.film ?? null;
     case 'stopTask': {
+      callOff('a sub-agent is being stopped'); // its end gives the CLI a turn of its own
       const a = findTaskOwner(String(args.id));
       return a ? a.stopTask(String(args.id)) : { ok: false, error: 'no such task' };
     }
     case 'messageTask': {
+      callOff('a message for a sub-agent'); // it is a message to Alma (she passes it on)
       const a = findTaskOwner(String(args.id));
       return a ? a.messageTask(String(args.id), String(args.message ?? '')) : { ok: false, error: 'no such task' };
     }
     case 'tellNext': ensure(need()).tellNext(String(args.line ?? ''), String(args.note ?? '')); return true;
+    case 'tellNow': callOff('a note for Alma'); ensure(need()).tellNow(String(args.line ?? ''), String(args.note ?? '')); return true; // it is a message to her
     case 'hide': ensure(need()).hide((args.ids as string[]) ?? [], typeof args.resultId === 'string' ? args.resultId : undefined); return true;
     case 'learnEnded': {
       const cards = new Map(((args.cards as TaskCard[]) ?? []).map((c) => [c.id, c]));

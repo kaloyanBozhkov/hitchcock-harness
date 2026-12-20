@@ -3,9 +3,10 @@
 // or undefined when nothing would change. V1 and A1 of a block move together: an A1 clip with the same
 // source, in-point and position as a V1 clip is its partner. A picture and its sound carrying the same `link` id
 // (a take dropped from the Takes view, a file from the Files list) are partners on whatever tracks they are.
-import type { Timeline, TimelineClip, TimelineTrack, TrackKind } from '@/server/types';
+import type { KeptEdit, Timeline, TimelineClip, TimelineTrack, TrackKind } from '@/server/types';
 import { followFilm, isLine, oneRow, rippleChange, splitText, type FilmChange } from './subs';
-import { takeChanged, twinOf } from './cleaned';
+import { putWords, splitWords, wordsAfterHead } from './wordSubs';
+import { cleanedMoveWhy, keepCleaned, takeChanged, twinOf } from './cleaned';
 
 export interface Edit { tl: Timeline; note: string }
 export interface ClipRef { trackId: string; clipId: string }
@@ -286,12 +287,19 @@ export function deleteClips(tl0: Timeline, refs: ClipRef[], ripple: boolean): Ed
 
 /** Whether a clip could sit on another track at its time moved by `d` frames: same kind, not locked, free there. */
 export function canMoveToTrack(tl: Timeline, r: ClipRef, toId: string, d = 0): boolean {
+  return !whyNotMoveToTrack(tl, r, toId, d);
+}
+/** Why not (canMoveToTrack), in a few words for the menu: 'locked', 'no room there', 'cleaned versions only' (a cleaned
+ *  track takes no clip from the page, cleaned.ts cleanedMoveWhy); undefined when it can. */
+export function whyNotMoveToTrack(tl: Timeline, r: ClipRef, toId: string, d = 0): string | undefined {
   const fps = tl.fps;
   const x = findClip(tl, r);
   const to = tl.tracks.find((t) => t.id === toId);
-  if (!x || !to || to.id === x.track.id || to.kind !== x.track.kind || to.locked || x.track.locked) return false;
+  if (!x || !to || to.id === x.track.id || to.kind !== x.track.kind) return 'not a track of its kind';
+  if (to.locked || x.track.locked) return 'locked';
+  if (cleanedMoveWhy(tl, toId)) return 'cleaned versions only';
   const s = Math.max(0, startF(x.clip, fps) + d), e = s + lenF(x.clip, fps);
-  return !to.clips.some((k) => startF(k, fps) < e && endF(k, fps) > s);
+  return to.clips.some((k) => startF(k, fps) < e && endF(k, fps) > s) ? 'no room there' : undefined;
 }
 
 /** Move a clip to another track of its kind (the user, 13 Nov: "move one item from the dialogue track into …
@@ -363,6 +371,8 @@ export function planTrackMove(tl: Timeline, refs: ClipRef[], hand: ClipRef, toId
     if (!t) return { moves: [], mates: [], d, why: `${clipName(m.clip)} has no ${words(m.track.kind)} track ${Math.abs(n)} ${where} ${m.track.id} ${m.track.name}: nothing moved` };
     if (m.track.locked) return { moves: [], mates: [], d, why: `${m.track.id} ${m.track.name} is locked: nothing moved` };
     if (t.locked) return { moves: [], mates: [], d, why: `${t.id} ${t.name} is locked: nothing moved` };
+    const cw = cleanedMoveWhy(tl, t.id);
+    if (cw) return { moves: [], mates: [], d, why: `${cw}: nothing moved` };
     moves.push({ ref: m.ref, to: t.id });
   }
   // the clips that stay on each target track (those leaving it are not in the way)
@@ -488,6 +498,8 @@ export function pasteClip(tl0: Timeline, c: TimelineClip, trackId: string, f: nu
   let t = tl.tracks.find((x) => x.id === trackId);
   if (!t) return { error: 'That track is not in this cut.' };
   if (t.locked) return { error: `${t.id} ${t.name} is locked.` };
+  const cw = cleanedMoveWhy(tl, t.id);
+  if (cw) return { error: `${cw}.` };
   const at = Math.max(0, Math.round(f));
   const copy: TimelineClip = { ...c, id: `p${Date.now().toString(36)}${(pasteSeq++).toString(36)}`, at: Math.round((at / fps) * 1e6) / 1e6 };
   delete copy.unlinked;
@@ -532,8 +544,11 @@ export function pasteClips(tl0: Timeline, items: Copied[], f: number, mark: { vi
   const links = new Map<string, string>();
   const both = (l?: string) => !!l && items.filter((i) => i.clip.link === l).length === 2;
   for (const it of order) {
-    const usable = (id?: string) => (id ? tl.tracks.find((t) => t.id === id && t.kind === it.kind && !t.locked) : undefined);
-    const to = (count(it.kind) === 1 ? usable(mark[it.kind]) : undefined) ?? usable(it.trackId) ?? tl.tracks.find((t) => t.kind === it.kind && !t.locked);
+    // a cleaned track takes no paste (cleaned.ts cleanedMoveWhy): a clip copied from one goes back on the track it was
+    // cleaned from, or the first other track of its kind
+    const usable = (id?: string) => (id ? tl.tracks.find((t) => t.id === id && t.kind === it.kind && !t.locked && !t.cleanedFrom) : undefined);
+    const origin = tl.tracks.find((t) => t.id === it.trackId)?.cleanedFrom;
+    const to = (count(it.kind) === 1 ? usable(mark[it.kind]) : undefined) ?? usable(it.trackId) ?? usable(origin) ?? tl.tracks.find((t) => t.kind === it.kind && !t.locked && !t.cleanedFrom);
     if (!to) return { error: `No ${it.kind === 'video' ? 'picture' : it.kind === 'captions' ? 'subtitles' : 'sound'} track to paste ${clipName(it.clip)} on${items.length > 1 ? '; nothing was pasted' : ''}.` };
     const r = pasteClip(tl, it.clip, to.id, Math.max(0, Math.round(f)) + startF(it.clip, fps) - base);
     if (!r.edit) return { error: items.length > 1 ? `${clipName(it.clip)} does not fit, so nothing was pasted. ${r.error ?? ''}`.trim() : r.error };
@@ -574,7 +589,8 @@ export function tidyOverlaps(tl0: Timeline): { tl: Timeline; moved: string[] } {
       if (!moved.includes(home.name)) moved.push(home.name);
     }
   }
-  return { tl, moved };
+  // an original moved beside takes its cleaned clip along, so none is left over nothing (cleaned.ts)
+  return { tl: keepCleaned(tl0, tl).tl, moved };
 }
 
 /** Where an edit of a clip starts from: a cleaned dialogue clip is edited through its original under it (cleaned.ts),
@@ -601,7 +617,8 @@ const withPartnerOnly = (tl: Timeline, r: ClipRef): ClipRef[] => {
 };
 
 let seq = 0;
-const newId = (base: string) => `${base.split('.')[0]}.${Date.now().toString(36)}${(seq++).toString(36)}`;
+// a split's own suffix is dropped before the new one (a scene id's part, "S2.1-p3", stays:)
+const newId = (base: string) => `${base.replace(/\.[0-9a-z]+$/, '')}.${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /** Shift every clip that starts at or after `from` by `d` frames. */
 function shiftFrom(t: TimelineTrack, from: number, d: number, fps: number, except?: string) {
@@ -633,8 +650,13 @@ function splitIn(t: TimelineTrack, f: number, fps: number, links: Map<string, st
     // a subtitle line: its words split at the word nearest the cut, by how far into the line it is
     const len = lenF(c, fps);
     const words = splitText(c.text ?? '', cut / len) ?? [c.text ?? '', c.text ?? ''];
-    t.clips.push({ ...c, id: newId(c.id), text: words[1], in: 0, out: toS(len - cut, fps), at: toS(f, fps) });
+    // its words' times split with it, the right half's from its own start
+    const [wl, wr] = c.words ? splitWords(c, words[0], words[1], toS(cut, fps), toS(len, fps)) : [undefined, undefined];
+    const right: TimelineClip = { ...c, id: newId(c.id), text: words[1], in: 0, out: toS(len - cut, fps), at: toS(f, fps) };
+    putWords(right, wr);
+    t.clips.push(right);
     c.text = words[0]; c.in = 0; c.out = toS(cut, fps);
+    putWords(c, wl);
     return;
   }
   const len = lenF(c, fps);
@@ -780,7 +802,12 @@ export function trimClip(tl0: Timeline, r0: ClipRef, edge: 'head' | 'tail', d: n
  *  shorter, each fade is cut to the clip's new length. */
 function fitFades(c: TimelineClip) {
   // a subtitle line keeps in 0 and out its length, whichever edge moved
-  if (isLine(c)) { c.out = Math.round((c.out - c.in) * 1e6) / 1e6; c.in = 0; }
+  if (isLine(c)) {
+    // its words stay on the lips: a head trimmed (in above 0) or grown back (below) moves them by as much
+    const head = c.in;
+    c.out = Math.round((c.out - c.in) * 1e6) / 1e6; c.in = 0;
+    if (c.words) putWords(c, wordsAfterHead(c, head, c.out));
+  }
   const len = Math.round(((c.out - c.in) / speedOf(c)) * 1e6) / 1e6;
   if (c.fadeIn !== undefined && c.fadeIn > len) c.fadeIn = len;
   if (c.fadeOut !== undefined && c.fadeOut > len) c.fadeOut = len;
@@ -943,6 +970,12 @@ export function rollPairs(tl: Timeline, left: ClipRef, right: ClipRef): [ClipRef
   return pairs;
 }
 
+/** Whether `R` goes on in its file where `L` stops: two pieces of one take that a split made, or that met that way
+ *  (half a source frame of rounding allowed). A join between them moves the point where one take changes speed, not
+ *  a cut between two shots (a roll between a piece at 100% and the next at 115% moved the
+ *  left one's out by d frames at 100% and the right one's in by d frames at 115%, so 1.65 source frames played twice). */
+const goesOn = (L: TimelineClip, R: TimelineClip, fps: number) => !!L.src && L.src === R.src && !isLine(L) && !isLine(R) && Math.abs(R.in - L.out) * fps < 0.5;
+
 /** How far the join can move of the `d` frames asked (positive = later), and why it stops when it does: the
  *  clip before it can read only to the end of its file ("end of the file"; not at all when the length is not
  *  known), the clip after it only back to the start of its file, and each keeps at least one frame. Speed
@@ -965,6 +998,12 @@ export function clampRoll(tl: Timeline, left0: ClipRef, right0: ClipRef, d: numb
     const ls = isLine(L.clip) ? undefined : shotFrames(lf);
     if (ls && shotRoom(L.clip, ls, 'tail', fps) < hi) { hi = shotRoom(L.clip, ls, 'tail', fps); hiWhy = shotStop(ls, 'tail'); }
     if (lenF(R.clip, fps) - 1 < hi) { hi = lenF(R.clip, fps) - 1; hiWhy = 'one frame left'; }
+    // one take at two speeds (goesOn): the right piece starts where the left one stops, so it gives up the left one's
+    // d frames of file at its own speed; it keeps at least one frame of it
+    if (goesOn(L.clip, R.clip, fps) && speedOf(L.clip) !== speedOf(R.clip)) {
+      const keep = Math.floor(((R.clip.out - L.clip.out) * fps - speedOf(R.clip)) / speedOf(L.clip) + 1e-6);
+      if (keep < hi) { hi = Math.max(0, keep); hiWhy = 'one frame left'; }
+    }
     // a subtitle line has no file: its start can move back as far as the line before it lets it
     const back = isLine(R.clip) ? Infinity : Math.floor((R.clip.in * fps) / speedOf(R.clip) + 1e-3);
     if (0 - back > lo) { lo = 0 - back; loWhy = 'start of the file'; }
@@ -987,15 +1026,42 @@ export function rollEdit(tl0: Timeline, left0: ClipRef, right0: ClipRef, d0: num
   const fps = tl.fps;
   // exact seconds, not snapped to the file's frames: each length then changes by exactly d frames
   const plus = (c: TimelineClip, sec: number) => Math.round((sec + (d * speedOf(c)) / fps) * 1e6) / 1e6;
+  // one take at two speeds: the right piece goes on where the left one now stops and keeps its out, so its length
+  // changes by the left one's frames at the right one's speed, not by d. What follows on its track closes up or opens
+  // by the whole frames its end moved (and on every track when the join is the picture's or its dialogue's, as a
+  // ripple); off the picture, a piece that would run into the next clip is refused
+  let moved = 0, at = -1;
   for (const [l, r] of rollPairs(tl0, left, right)) {
-    const L = findClip(tl, l)!.clip, R = findClip(tl, r)!.clip;
+    const x = findClip(tl, l)!, y = findClip(tl, r)!;
+    const L = x.clip, R = y.clip;
     const j = startF(R, fps);
+    const on = goesOn(L, R, fps);
+    const end0 = endF(R, fps);
     L.out = plus(L, L.out);
-    if (isLine(R)) R.out = toS(lenF(R, fps) - d, fps);
-    else R.in = Math.max(0, plus(R, R.in));
+    if (isLine(R)) { R.out = toS(lenF(R, fps) - d, fps); if (R.words) putWords(R, wordsAfterHead(R, d / fps, R.out)); }
+    else R.in = on ? L.out : Math.max(0, plus(R, R.in));
     R.at = toS(j + d, fps);
     fitFades(L); fitFades(R);
+    const e = on ? endF(R, fps) - end0 : 0;
+    if (!e) continue;
+    if (r.trackId === right.trackId) { moved = e; at = end0; }
+    if (ripples(tl0, r)) shiftFrom(y.track, end0, e, fps, R.id);
+    else if (e > 0 && y.track.clips.some((k) => k.id !== R.id && startF(k, fps) < endF(R, fps) && endF(k, fps) > startF(R, fps))) {
+      return refuse(`${clipName(R)} plays at ${Math.round(speedOf(R) * 100)}%, ${clipName(L)} at ${Math.round(speedOf(L) * 100)}%: moving their join ${signed(d)} f makes ${clipName(R)} ${e} f longer and it would run into the next clip on ${y.track.id} ${y.track.name}. Make room after it first.`);
+    }
   }
+  if (moved && ripples(tl0, right)) {
+    const lock = lockedWhy(tl0, [right], at);
+    if (lock) return refuse(lock);
+    // the linked picture or sound whose own join did not move (theirs do not touch) still has its track follow
+    const done = new Set(rollPairs(tl0, left, right).map(([, r]) => r.trackId));
+    for (const p of withPartner(tl0, right)) {
+      const t = tl.tracks.find((k) => k.id === p.trackId);
+      if (t && !t.locked && !done.has(t.id)) { done.add(t.id); shiftFrom(t, at, moved, fps); }
+    }
+    rippleRest(tl, tl0, right, at, moved);
+  }
+  for (const t of tl.tracks) sortClips(t, fps);
   const L0 = findClip(tl0, left)!.clip, R0 = findClip(tl0, right)!.clip;
   // a clip of the join that moved without its linked picture or sound (theirs do not touch) is no longer in step
   // with it: the two are marked unlinked in the same version, as an Option-trim does, so the timeline shows it and
@@ -1329,8 +1395,20 @@ export function replaceTake(tl0: Timeline, r: ClipRef, src: string, take: { scen
   if (srcSeconds) inF = Math.max(0, Math.min(inF, toF(srcSeconds, fps) - need));
   // a take shorter than the clip: the clip ends with the take (it gets shorter) rather than past it
   const outF = srcSeconds ? Math.min(inF + need, Math.floor(srcSeconds * fps + 1e-3)) : inF + need;
-  const patch = { src, in: toS(inF, fps), out: toS(Math.max(inF + 1, outF), fps), takeRef: take, label };
-  const e = patchClip(tl0, r, patch, `replaced ${clipName(clip)} with ${label}`, true);
+  // the cut remembers each take's in and out and speed here (editMemory.ts): a take put back finds them
+  const fileOfC = (c: TimelineClip) => c.madeFrom ?? c.src;
+  const mem = (clip.was ?? []).find((k) => k.src === src && k.pics.length === 1 && lenF(k.pics[0].clip, fps) === len);
+  const back = mem?.pics[0].clip;
+  const kept: KeptEdit | undefined = fileOfC(clip) && fileOfC(clip) !== src && !clip.plan
+    ? { id: `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, src: fileOfC(clip)!, scene: take.scene, take: clip.takeRef?.take ?? clipName(clip), frames: len, pics: [{ rel: 0, clip: (({ was: _w, ...x }) => x)(clip) }], sounds: [] }
+    : undefined;
+  const was = [...(kept ? [kept] : []), ...(clip.was ?? []).filter((k) => k.src !== src && k.id !== kept?.id)].slice(0, 6);
+  const patch: Partial<TimelineClip> = back
+    ? { src, in: back.in, out: back.out, speed: back.speed, takeRef: take, label, was: was.length ? was : undefined }
+    : { src, in: toS(inF, fps), out: toS(Math.max(inF + 1, outF), fps), takeRef: take, label, was: was.length ? was : undefined };
+  const e = patchClip(tl0, r, patch, `replaced ${clipName(clip)} with ${label}${back ? ', with your earlier trim put back' : ''}`, true);
+  // the partner carries no memory of its own (a sound is not where a place is kept)
+  if (e) { const p = partnerOf(e.tl, r); const pc = p ? findClip(e.tl, p)?.clip : undefined; if (pc) delete pc.was; }
   if (!e) return e;
   // the cleaned dialogue of the old take there comes off, and the new take's own sound plays, marked (cleaned.ts)
   const snd = found.track.kind === 'audio' ? r : partnerOf(tl0, r);
@@ -1586,7 +1664,10 @@ export function pictureAt(tl: Timeline, f: number): { track: TimelineTrack; clip
   const num = (t: TimelineTrack) => Number(/\d+/.exec(t.id)?.[0] ?? 0);
   for (const t of tl.tracks.filter((x) => x.kind === 'video').sort((a, b) => num(b) - num(a))) {
     if (t.muted || (solo && !t.solo)) continue;
-    const c = t.clips.find((x) => !x.muted && startF(x, fps) <= f && endF(x, fps) > f);
+    // two clips of one track on the frame (one ends half a frame past the next one's start): the later one, as the render
+    // lays them (fullsize.ts layBaseTrack; on an upper track the later clip is drawn over the earlier one)
+    let c: TimelineClip | undefined;
+    for (const x of t.clips) if (!x.muted && startF(x, fps) <= f && endF(x, fps) > f) c = x;
     if (c) return { track: t, clip: c };
   }
   return undefined;

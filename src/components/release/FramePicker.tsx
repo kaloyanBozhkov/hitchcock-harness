@@ -122,7 +122,7 @@ export function FramePicker({ media, fps: knownFps, seconds, startAt, marks, wor
       {/* the scrubber: its whole row is the target; Alma's offered frames are the small marks above the line */}
       <div className="relative w-full">
         <div aria-hidden className="pointer-events-none absolute inset-x-[9px] top-[3px] h-2">
-          {dur ? marks.map((m) => (
+          {dur ? marks.flatMap((m) => (m.at === undefined ? [] : [{ ...m, at: m.at }])).map((m) => (
             <span key={m.id} title={m.does} className="absolute top-0 h-2 w-px bg-sub" style={{ left: `${Math.min(100, (m.at / dur) * 100)}%` }} />
           )) : null}
         </div>

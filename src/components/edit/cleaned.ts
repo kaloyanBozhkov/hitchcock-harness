@@ -118,27 +118,41 @@ export function notCleanedMarks(tl: Timeline): { trackId: string; from: number; 
 export function takeChanged(tl: Timeline, trackId: string, from: number, to: number, mark: string[] = []): number {
   const fps = tl.fps;
   let gone = 0;
+  // the originals under the cleaned clips that come off: one still in the cut and not the new sound (a sound of the old
+  // take the swap did not take away) plays again, as when only the cleaned clip is deleted
+  const under: string[] = [];
   for (const t of cleanedTracksOf(tl, trackId)) {
-    const keep = t.clips.filter((c) => !(startF(c, fps) < to && startF(c, fps) + lenF(c, fps) > from));
-    gone += t.clips.length - keep.length;
-    t.clips = keep;
+    const off = t.clips.filter((c) => startF(c, fps) < to && startF(c, fps) + lenF(c, fps) > from);
+    for (const c of off) { const tw = twinOf(tl, { trackId: t.id, clipId: c.id }); if (tw) under.push(tw.clipId); }
+    gone += off.length;
+    t.clips = t.clips.filter((c) => !off.includes(c));
   }
   if (!gone) return 0;
   const o = tl.tracks.find((t) => t.id === trackId);
   for (const c of o?.clips ?? []) {
-    if (!mark.includes(c.id)) continue;
-    delete c.muted;
-    c.notCleaned = TAKE_CHANGED;
+    if (mark.includes(c.id)) { delete c.muted; c.notCleaned = TAKE_CHANGED; }
+    else if (under.includes(c.id)) delete c.muted;
   }
   return gone;
+}
+
+/** Why a clip may not be moved by the page onto track `toId` for its cleaned dialogue's sake (a
+ *  sound of a pick-up dragged from A1 onto "A4 Dialogue demucsed", the row under it, sat there with nothing under it to
+ *  clean, and Alma's every drop was refused). A cleaned track holds only cleaned clips, each exactly over its original,
+ *  which only Alma's drop lays there: no clip is moved, pasted or dropped onto one. Undefined when the move may go. */
+export function cleanedMoveWhy(tl: Tracks, toId: string): string | undefined {
+  const to = tl.tracks.find((t) => t.id === toId);
+  if (!to?.cleanedFrom || to.kind !== 'audio') return undefined;
+  const o = originOf(tl, to);
+  return `${to.id} ${to.name} holds only the cleaned versions of ${o ? `${o.id} ${o.name}'s` : 'its track\'s'} clips, each over its original: put the sound on another sound track (one beside ${o ? o.name : 'it'}, or ${o ? o.name : 'its track'} itself)`;
 }
 
 /** After an edit on the page: every cleaned clip follows its original, found in the cut before the edit by place and
  *  in the cut after it by id. The original moved, trimmed, rolled or sped up: the cleaned clip takes its place, its
  *  speed and the same change of in and out. The original gone (the shot deleted): the cleaned clip goes too. The
  *  original's file changed (another take in its place): the cleaned clip comes off and the original plays, marked "take
- *  changed". The original carried onto a track made beside its own ("Dialogue 2"): the cleaned clip goes along, onto a
- *  cleaned track of that one. A cleaned clip the edit took away itself, or one moved off its track, is left as the edit left it. The
+ *  changed". The original carried onto another sound track ("Dialogue 2", made beside its own; or back): the cleaned
+ *  clip goes along, onto a cleaned track of that one. A cleaned clip the edit took away itself, or one moved off its track, is left as the edit left it. The
  *  same timeline comes back when nothing needed doing; `said` is what to add to the step's words. */
 export function keepCleaned(before: Timeline | undefined, after: Timeline): { tl: Timeline; said: string[] } {
   const pairs = before ? cleanedPairs(before) : [];
@@ -168,8 +182,10 @@ export function keepCleaned(before: Timeline | undefined, after: Timeline): { tl
     if (O1a && O1a.track.id !== p.original.trackId) {
       // the original carried onto the track made beside its own ("Dialogue 2": a shot dragged over its neighbour, a sound
       // run over the next): its cleaned clip goes along, onto a cleaned track of that one, so the two stay a pair
+      // (any other sound track as well, a cleaned clip left behind would lie over nothing, which the cut refuses;
+      // the original back from "Dialogue 2" onto the dialogue track takes its cleaned clip back under it the same way)
       const from = before.tracks.find((x) => x.id === p.original.trackId)!;
-      if (!sideOf(O1a.track, from)) continue;
+      if (O1a.track.kind !== 'audio' || O1a.track.cleanedFrom) continue;
       const w = own();
       O1a = find(w, O0.id)!;
       const home = cleanedHome(w, O1a.track, w.tracks.find((x) => x.id === p.cleaned.trackId)!, from, O1a.clip, fps);
@@ -260,6 +276,77 @@ export function pairPlaying(tl: Timeline, r: Ref): 'original' | 'cleaned' | 'bot
   const C = x.track.cleanedFrom ? x : y, O = x.track.cleanedFrom ? y : x;
   const c = !C.clip.muted && !C.track.muted, o = !O.clip.muted && !O.track.muted;
   return c && o ? 'both' : c ? 'cleaned' : o ? 'original' : 'none';
+}
+
+// ---- the options of a cleaned clip (a cleaning of another take, used, once snapped back to its own take's place).
+// The Options panel lists every sound file in the folder
+// of the clip's file (server/edit/options.ts), and a cleaned clip's folder is `audio/cleaned/`, which holds the cleanings
+// of every take. A cleaned clip follows the take under it (keepCleaned puts its in and out back to the take's stretch
+// after every edit), so another take's cleaning put in its place kept the shot's stretch of the take, read past the end of
+// the shorter file and was refused by the server: the panel jumped back to the file in the film. Only the cleanings of
+// the clip's own take that are long enough for its stretch can go there.
+
+/** The words of a take ("S3 take 2"), for the sentences. */
+const takeWords = (scene: string, take: string) => `${scene} ${take.replace(/^take[-_ ]*/i, 'take ')}`;
+/** A name in its letter and number runs, lower case: "S3-take2-demucs" and "S3 · take 2" both start s,3,take,2. */
+const runs = (s: string) => s.toLowerCase().match(/[a-z]+|\d+/g) ?? [];
+const stemOf = (src = '') => (src.split('/').pop() ?? '').replace(/\.[^.]+$/, '');
+
+/** The take a clip plays: its `takeRef` (the scene and the take); else read from its file's name ("S3-take2-480p.mp4"). */
+function takeOf(c: TimelineClip | undefined): { key: string[]; words: string } | undefined {
+  if (!c) return undefined;
+  const m = /^([A-Za-z]*\d+)[-_ ]*(take)[-_ ]*(\d+)/i.exec(stemOf(c.src));
+  const file = m ? { key: runs(`${m[1]} take ${m[3]}`), words: takeWords(m[1], `take ${m[3]}`) } : undefined;
+  // (a piece of another scene's take laid by an older version can carry the scene it stands in as its takeRef, "S3 take 4"
+  // for S2's take 4 file: its file's own scene wins over another scene's)
+  if (c.takeRef?.scene && c.takeRef.take && !(file && m![1].toUpperCase() !== c.takeRef.scene.toUpperCase())) return { key: runs(`${c.takeRef.scene} ${c.takeRef.take}`), words: takeWords(c.takeRef.scene, c.takeRef.take) };
+  return file;
+}
+const startsWith = (a: string[], b: string[]) => b.length > 0 && b.every((x, i) => a[i] === x);
+
+export interface OptionLike { src: string; files: string[]; name: string; seconds?: number }
+
+/** For a cleaned clip (a clip of a cleaned track with its original under it): which of the options of its folder can go
+ *  in its place, and for each other one why not, in one sentence. Undefined for any other clip (all its options stand).
+ *  A file is a cleaning of a take by the cut's own record first: a cleaned clip of this cut that plays it says which take
+ *  it was made from (the take of the original under that clip). A file no cleaned clip plays goes by its name, which the
+ *  recipe makes from its source ("S3-take2-demucs.wav" for S3 take 2). It then has to reach the end of the clip's
+ *  stretch of the take (the same tolerance as the server's check, 1.5 frames). The file in the film always stands. */
+export function cleanedOptionFit<O extends OptionLike>(tl: Timeline, r: Ref, options: O[]): { fit: O[]; why: Map<string, string> } | undefined {
+  const x = at(tl, r);
+  const tw = x?.track.cleanedFrom ? twinOf(tl, r) : undefined;
+  if (!x || !tw) return undefined;
+  const fps = tl.fps;
+  const mine = takeOf(at(tl, tw)!.clip) ?? takeOf(x.clip);
+  // the record: each file a cleaned clip of this cut plays, with the take of the original under that clip
+  const made = new Map<string, { key: string[]; words: string }[]>();
+  for (const p of cleanedPairs(tl)) {
+    const c = at(tl, p.cleaned)!.clip, t = takeOf(at(tl, p.original)!.clip);
+    if (c.src && t) made.set(c.src, [...(made.get(c.src) ?? []), t]);
+  }
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+  const fit: O[] = [];
+  const why = new Map<string, string>();
+  const name = (o: O) => o.name.charAt(0).toUpperCase() + o.name.slice(1);
+  for (const o of options) {
+    if (o.src === x.clip.src || o.files.includes(x.clip.src ?? '')) { fit.push(o); continue; }
+    if (!mine) { why.set(o.src, `${name(o)} cannot go in this clip's place: the take under it could not be told, so its cleanings could not be.`); continue; }
+    const rec = o.files.flatMap((f) => made.get(f) ?? []);
+    const ofMine = rec.length ? rec.some((t) => same(t.key, mine.key)) : startsWith(runs(stemOf(o.src)), mine.key);
+    if (!ofMine) {
+      const other = rec[0] ?? takeOf({ id: '', src: o.src, in: 0, out: 0, at: 0 });
+      why.set(o.src, other && !same(other.key, mine.key)
+        ? `${name(o)} is a cleaning of ${other.words}, not of ${mine.words}, so it cannot go in this clip's place.`
+        : `${name(o)} is not a cleaning of ${mine.words}, so it cannot go in this clip's place.`);
+      continue;
+    }
+    if (o.seconds !== undefined && o.seconds + 1.5 / fps < x.clip.out) {
+      why.set(o.src, `${name(o)} is ${o.seconds.toFixed(2)} s long and this clip plays ${mine.words} up to ${x.clip.out.toFixed(2)} s, so it cannot go in its place.`);
+      continue;
+    }
+    fit.push(o);
+  }
+  return { fit, why };
 }
 
 // ---- the checks (timeline.ts)

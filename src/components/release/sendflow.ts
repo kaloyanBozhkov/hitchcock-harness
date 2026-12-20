@@ -17,7 +17,7 @@ export const LINK_HOSTS: Record<PlatformKind, string[]> = {
   tiktok: ['tiktok.com'],
   'instagram-reels': ['instagram.com'],
   facebook: ['facebook.com', 'fb.watch', 'fb.com'],
-  threads: ['threads.net', 'threads.com'],
+  threads: ['threads.com', 'threads.net'],
   x: ['x.com', 'twitter.com'],
   linkedin: ['linkedin.com', 'lnkd.in'],
 };
@@ -45,7 +45,7 @@ export function appHome(p: Pick<Platform, 'kind' | 'account' | 'name'>): { label
     tiktok: 'https://www.tiktok.com/upload',
     'instagram-reels': 'https://www.instagram.com/',
     facebook: 'https://www.facebook.com/',
-    threads: 'https://www.threads.net/',
+    threads: 'https://www.threads.com/',
     x: 'https://x.com/compose/post',
     linkedin: 'https://www.linkedin.com/feed/',
   };

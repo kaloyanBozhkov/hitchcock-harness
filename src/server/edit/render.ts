@@ -10,7 +10,9 @@
 // Seedance, its upscaled file, a card's full-size original, else its 480p scaled up), and over that, frame for frame, the
 // stretches the upscaled cut (the base) already shows exactly as this cut draws them. A render with options.small (ASKS
 // 56) is a master encoded again smaller (makeSmall): from the finished one when it is up to date, else made first.
-// (the sharing set, masters.ts) the plain master is made in one run with its copy without
+// A smaller file is done only while it is of the master it would be made from now (smallStale): once a
+// master is made again it reads as not made, and asking for it makes it again in place of the old one.
+// The plain master is made in one run with its copy without
 // subtitles beside it, both with the sound brought to −14 LUFS under −1 dBTP (makeMasterSet): the graph once, its
 // picture split just before the subtitle cards, two encodes of the picture, one mix, one loudness pass, the same sound
 // copied into both files. The 480p is made as before.
@@ -25,17 +27,18 @@ import type { FilmTarget } from '../actions/film';
 import { Writer } from '../actions/writes';
 import type { CutRenders, RenderKind, RenderLoudness, RenderOptions, RenderOutput, RenderSmall, RenderState, Timeline, TimelineClip, TimelineTrack } from '../types';
 import { countFrames, FFMPEG, FFPROBE, probe } from './probe';
-import { applyLeaveOut, dialogueTracks, ffmpegText, fileWord, kindProblems, loudnessFilter, mbWords, measureEbur128, measureLoudnorm, optionsTag, SMALL_CRF, SMALL_PRESET, smallVerdict, withoutSmall } from './render-options';
+import { applyLeaveOut, dialogueTracks, ffmpegText, fileWord, keptLoudnessTry, kindProblems, loudnessFilter, mbWords, measureEbur128, measureLoudnorm, optionsTag, SMALL_CRF, SMALL_PRESET, smallVerdict, withoutSmall } from './render-options';
 import { clipLength, CutError, cutFilm, frameOf, isVersion, logWrite, readVersion, recordRender, RENDERS_DIR, resolveSrc, smpte, timelineHash, timelineLength, validateTimeline } from './timeline';
-import { parseSrt, type Cue } from '@/components/edit/subs';
-import { baseFor, dissolveJoins, madeWords, picturePieces, pictureMade, videoLayout, type FullBase, type FullInfo, type Join, type Piece, type Placed } from '@/components/edit/fullsize';
-import { shotTimeline } from '@/components/edit/shots';
+import { lineCue, parseSrt, type Cue } from '@/components/edit/subs';
+import { baseFor, dissolveJoins, layBaseTrack, madeWords, picturePieces, pictureMade, SETTLE_MS, videoLayout, type FullBase, type FullInfo, type Join, type Piece, type Placed } from '@/components/edit/fullsize';
+import { shotTimeline, withMadeFrom } from '@/components/edit/shots';
 import { fadeFilters } from '@/components/edit/fades';
 import type { PictureMade } from '../types';
-import { readFullSize } from './fullsize';
-import { isMasterSet, MASTER_SOUND, masterAge, masterCleanRel, masterLogRel, masterNo, masterRel, newestMaster, type MasterAge } from '@/components/edit/masters';
+import { readFullSize, settlingMs } from './fullsize';
+import { isMasterSet, MASTER_SOUND, masterAge, masterCleanRel, masterLogRel, masterNo, masterRel, newestMaster, ownFiles, type MasterAge } from '@/components/edit/masters';
 import { storedShots } from './shots';
 import { adopt, checkCancelled, jobScope, RenderCancelled, stopJob, type JobProcs } from './render-job';
+import { renderLine, renderNote, takeTell, type RenderEnd } from './render-note';
 
 const CAPTION_SCRIPT = path.join(process.cwd(), 'scripts', 'caption-cards.py');
 
@@ -111,14 +114,18 @@ async function sourceFor(film: FilmTarget, c: TimelineClip, kind: RenderKind): P
  *  made from in counts, and which frames the base gives (`covered`). */
 interface MasterPlan { info: FullInfo; base?: { b: FullBase; tl: Timeline }; pieces: Piece[]; made: PictureMade; covered: Uint8Array }
 async function masterPlan(film: FilmTarget, t: Timeline, frames: number): Promise<MasterPlan> {
+  // the moment the sources are read, less the rest a full-size file needs to be taken (SETTLE_MS): a file written
+  // after it is not in this master (masters.ts masterAge judges the master against it, PictureMade.sourcesAt)
+  const sourcesAt = new Date(Date.now() - SETTLE_MS).toISOString();
   const info = await readFullSize(film, [t]);
   const b = baseFor(info, t.version);
   const btl = b ? await readVersion(film, b.version).catch(() => undefined) : undefined;
   const base = b && btl ? { b, tl: btl } : undefined;
   const pieces = picturePieces(t, info, base);
   // counted by shot, the way the page counts them (a clip split at its take's shot cuts)
-  const by = await storedShots(film).catch(() => new Map());
-  const made = pictureMade(picturePieces(shotTimeline(t, by), info, base), b);
+  const by = withMadeFrom(await storedShots(film).catch(() => new Map()), t);
+  const files = ownFiles(pieces);
+  const made: PictureMade = { ...pictureMade(picturePieces(shotTimeline(t, by), info, base), b), sourcesAt, ...(Object.keys(files).length ? { files } : {}) };
   const covered = new Uint8Array(frames);
   for (const p of pieces) if (p.kind === 'base') covered.fill(1, Math.max(0, p.from), Math.min(frames, p.to));
   return { info, base, pieces, made, covered };
@@ -196,9 +203,10 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
   /** One clip's picture: its source frames, retimed, at the film's fps, exactly as many frames as it lasts.
    *  `pre` and `post` (dissolves) add frames before and after it: the source's own frames beyond its in and out
    *  points when the file has them, else its first or last frame held. Its fades stay at its own start and end. */
-  const pictureOf = async (c: TimelineClip, label: string, alpha: boolean, pre = 0, post = 0): Promise<number> => {
+  const pictureOf = async (c: TimelineClip, label: string, alpha: boolean, pre = 0, post = 0, laid?: number): Promise<number> => {
     const speed = c.speed && c.speed > 0 ? c.speed : 1;
-    const n = Math.max(1, frameOf(c.at + clipLength(c), fps) - frameOf(c.at, fps));
+    // `laid`: its length as laid on its track (a clip of the lowest track cut short where the next one starts)
+    const n = laid ?? Math.max(1, frameOf(c.at + clipLength(c), fps) - frameOf(c.at, fps));
     // trimmed on the decoded stream, not seeked: input seeking can land a frame off, which shows on fast shots
     const i = addInput(['-i', kind === 'master' ? pictureFile(film, c, plan) : await sourceFor(film, c, kind)]);
     const fromSrc = Math.min(pre, Math.floor((c.in * fps) / speed + 1e-6));   // frames before `in` the file has
@@ -218,11 +226,11 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
    *  dissolves is one piece, made exactly as before dissolves existed. */
   const piecesOf = async (e: Placed, label: string, alpha: boolean, jin?: Join, jout?: Join): Promise<{ head?: string; solo?: string; tail?: string }> => {
     if (!jin && !jout) {
-      await pictureOf(e.c, label, alpha);
+      await pictureOf(e.c, label, alpha, 0, 0, e.n);
       return { solo: label };
     }
     const pre = jin?.h1 ?? 0, post = jout?.h2 ?? 0;
-    await pictureOf(e.c, `${label}x`, alpha, pre, post);
+    await pictureOf(e.c, `${label}x`, alpha, pre, post, e.n);
     const a = pre + (jin?.h2 ?? 0), b = pre + e.n - (jout?.h1 ?? 0);
     const parts: [string, number, number][] = [];
     if (jin) parts.push([`${label}h`, 0, a]);
@@ -250,14 +258,17 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
     filters.push(`color=c=black:s=${w}x${h}:r=${fps}:d=${f3(n / fps + 1)},trim=end_frame=${n},setsar=1,format=yuv420p${bt709}[${l}]`);
     segs.push(`[${l}]`);
   };
-  const placed: Placed[] = [];
-  for (const [k, c] of (base?.clips ?? []).filter((c) => !c.muted).entries()) {
-    const start = frameOf(c.at, fps);
-    if (start < cursor) continue;               // validated away; a stray overlap is skipped, not stacked
-    placed.push({ c, k, start, n: Math.max(1, frameOf(c.at + clipLength(c), fps) - start) });
-    cursor = start + placed[placed.length - 1].n;
+  // laid as the page lays them (fullsize.ts layBaseTrack): a clip that starts inside the one before it cuts that
+  // one short, never skipped. Up to a frame of overlap is rounding (validateTimeline lets it through), said in the log; a
+  // real overlap is refused, naming the clips (validateTimeline refuses it too, so only a cut that skipped the check)
+  const { clips: placed, overlaps } = layBaseTrack((base?.clips ?? []).filter((c) => !c.muted), fps);
+  const real = overlaps.filter((o) => !o.rounding);
+  if (real.length) {
+    throw new Error(`the picture cannot be laid: on ${base!.id} ${real.map((o) => `${o.later.id} starts at ${smpte(o.later.at, fps)}, ${o.lost} frame${o.lost === 1 ? '' : 's'} before ${o.earlier.id} ends (${f3(o.earlier.at)} to ${f3(o.earlier.at + clipLength(o.earlier))} s)${o.gone ? `, so ${o.earlier.id} would not be seen at all` : ''}`).join('; ')}. Move one of them to another track or trim it: nothing rendered`);
   }
-  cursor = 0;
+  for (const o of overlaps) {
+    summary.push(`${base!.id}: ${o.earlier.id} ends ${f3(o.earlier.at + clipLength(o.earlier) - o.later.at)} s into ${o.later.id} (rounding): cut short by ${o.lost} frame${o.lost === 1 ? '' : 's'} to end where ${o.later.id} starts, at ${smpte(o.later.at, fps)}`);
+  }
   const baseJoins = liveJoins(placed, joinsOf(placed, fps, summary, base?.id ?? ''));
   let skipped = 0;
   for (const [i, e] of placed.entries()) {
@@ -364,7 +375,8 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
     for (const c of tr.clips.filter((c) => !c.muted)) {
       // a subtitle line (14 Nov): its own words, drawn as a cue's are
       if (c.src === undefined) {
-        if (typeof c.text === 'string' && c.text.trim()) cues.push({ a: c.at, b: c.at + clipLength(c), lines: c.text.split('\n') });
+        // word by word when its track says so: one card per step, all from the line laid out once
+        if (typeof c.text === 'string' && c.text.trim()) cues.push(lineCue(c, tr, fps));
         continue;
       }
       const text = await fs.readFile(resolveSrc(film, c.src)!, 'utf8').catch(() => '');
@@ -377,7 +389,9 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
   }
   if (cues.length) {
     const job = path.join(scratch, 'captions.json');
-    await fs.writeFile(job, JSON.stringify({ width: w, height: h, duration: T, out_dir: path.join(scratch, 'captions'), font_roots: [film.repo, harnessConfig().filmRepo], cues }));
+    // lines that fade in carry their ramps; the cards are then drawn at those strengths, one a frame
+    const soft = cues.filter((q) => q.fade || q.steps?.some((x) => x.fade));
+    await fs.writeFile(job, JSON.stringify({ width: w, height: h, duration: T, out_dir: path.join(scratch, 'captions'), font_roots: [film.repo, harnessConfig().filmRepo], cues, ...(soft.length ? { fps } : {}) }));
     // the job's own child, like its ffmpeg: a Cancel or the server's TERM stops it too
     const list = await new Promise<string>((resolve, reject) => {
       adopt(execFile(pythonBin(), [CAPTION_SCRIPT, job], { timeout: 120000, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }) }, (err, stdout, stderr) =>
@@ -392,7 +406,8 @@ export async function buildGraph(film: FilmTarget, t: Timeline, kind: RenderKind
     }
     filters.push(`[${i}:v]format=rgba,fps=${fps},setpts=PTS-STARTPTS[cap]`, `[${v}][cap]overlay=0:0:eof_action=pass:repeatlast=0[vcap]`);
     v = 'vcap';
-    summary.push(`captions: ${cues.length} cues as PNG cards, one overlay`);
+    const stepped = cues.filter((q) => q.steps);
+    summary.push(`captions: ${cues.length} cues as PNG cards, one overlay${stepped.length ? `; ${stepped.length} word by word (${stepped.reduce((n, q) => n + q.steps!.length, 0)} steps)` : ''}${soft.length ? `; ${soft.length} fading in` : ''}`);
   }
   filters.push(`[${v}]trim=end_frame=${frames},setpts=PTS-STARTPTS,format=yuv420p[vout]`);
 
@@ -523,7 +538,8 @@ export function atempo(speed: number): string[] {
 /** `checked`: a 480p refused by the check a new version gets (checkVersion), not by a render that ran. `procs`: the
  *  processes it spawned while it runs, and whether it was asked to stop (render-job.ts). `committing`: its files are
  *  being copied into cut/renders/ (too late to cancel: it ends done in a moment). */
-interface Job extends RenderState { film: string; checked?: boolean; procs?: JobProcs; committing?: boolean }
+/** `tellAlma`: Alma asked for it (her marker, or the route by curl); she is told once when it is over (render-note.ts). */
+interface Job extends RenderState { film: string; checked?: boolean; procs?: JobProcs; committing?: boolean; tellAlma?: boolean }
 /** `closing`: the server got SIGTERM (a swap or a stop of the built app): nothing more starts. */
 interface Queue { jobs: Map<string, Job>; waiting: string[]; running?: string; closing?: boolean }
 const g = globalThis as unknown as { __cutRenderQueue?: Queue; __cutRenderOnTerm?: boolean };
@@ -556,12 +572,44 @@ const keyOf = (film: string, version: string, kind: RenderKind, tag?: string): s
 
 /** `again`: a master of a version that already has one is made again, as a new file beside it, when (and only when)
  *  the one there is out of date (masterStaleness); otherwise the one there is the answer, as without it. */
-export interface QueueOptions { force?: boolean; options?: RenderOptions; again?: boolean }
+/** `by: 'alma'`: Alma asked (her marker in watch.ts, or the render route with curl): the app tells her when it is over. */
+export interface QueueOptions { force?: boolean; options?: RenderOptions; again?: boolean; by?: 'alma' }
 /** The files of a render with options start with this: cut/renders/<version>-<kind>-<tag> (.mp4, .json, .<stem>.wav). */
 export const variantBase = (version: string, kind: RenderKind, tag: string): string => `${RENDERS_DIR}/${version}-${kind}-${tag}`;
 
-/** Queues a render of a version unless it is already queued, running or rendered (its file exists). */
+/** Queues a render of a version unless it is already queued, running or rendered (its file exists). Asked by Alma
+ *  (`by: 'alma'`), she is told once when it is over: at its end when it is queued or running (a render already under
+ *  way that her ask joins included), at once when the ask was answered without a render (the file there, an earlier
+ *  failure, a refusal). */
 export async function queueRender(slug: string, version: string, kind: RenderKind, opts: QueueOptions = {}): Promise<RenderState> {
+  if (opts.by !== 'alma') return queueRenderNow(slug, version, kind, opts);
+  const tag = opts.options ? optionsTag(opts.options) || undefined : undefined;
+  let r: RenderState;
+  try {
+    r = await queueRenderNow(slug, version, kind, opts);
+  } catch (e) {
+    tellAlmaOf({ film: slug, version, kind, tag, state: 'failed', error: (e as Error).message, already: true });
+    throw e;
+  }
+  const job = Q.jobs.get(keyOf(slug, version, kind, tag));
+  if (job && (r === job || r.state === 'queued' || r.state === 'running') && (job.state === 'queued' || job.state === 'running')) {
+    job.tellAlma = true;
+    return r;
+  }
+  tellAlmaOf({ film: slug, version, kind, tag, state: r.state, path: r.path, outputs: r.outputs, error: r.error, log: r.log, already: true });
+  return r;
+}
+
+/** Sends the film's Alma the note of a render that is over (render-note.ts): a message of its own, queued like any. */
+function tellAlmaOf(e: RenderEnd): void {
+  void (async () => {
+    // the film's Alma wherever she runs: in this server, or in her keeper (docs/keeper.md)
+    const { alma } = await import('../claude/almas');
+    alma(e.film).tellNow(renderLine(e), renderNote(e));
+  })().catch((err: unknown) => console.warn(`render: could not tell ${e.film}'s Alma that a render is over: ${err instanceof Error ? err.message : String(err)}`));
+}
+
+async function queueRenderNow(slug: string, version: string, kind: RenderKind, opts: QueueOptions = {}): Promise<RenderState> {
   const film = await cutFilm(slug);
   // with options: its own job and files, beside the plain render (render-options.ts)
   const tag = opts.options ? optionsTag(opts.options) || undefined : undefined;
@@ -581,6 +629,15 @@ export async function queueRender(slug: string, version: string, kind: RenderKin
     if (!((opts.again || retrying) && kind === 'master' && !tag)) return done;
     // made again when out of date, or when it was made before the sharing set (no copy without subtitles, the sound
     // as mixed): then the set is made beside it, and the one there stays as it is
+    // a full-size file written a moment ago (landed, or touched to say "use this") is not taken until it has rested
+    // (SETTLE_MS): wait that long first, so the ask is judged with it rather than without it
+    const settle = await readVersion(film, version).then((tl) => settlingMs(film, tl), () => 0);
+    if (settle > 0) {
+      await new Promise((r) => setTimeout(r, settle + 50));
+      // another ask may have queued it meanwhile
+      const queued = Q.jobs.get(key);
+      if (queued && (queued.state === 'queued' || queued.state === 'running')) return queued;
+    }
     if ((await masterStaleness(film, version)).state !== 'stale' && (await masterSetThere(film, version, done.path))) return done;
     n = (masterNo(done.path ?? '')?.n ?? 1) + 1;
   } else if (live?.state === 'failed' && !opts.force) return live;
@@ -623,17 +680,20 @@ export async function renderStates(slug: string | FilmTarget, version: string): 
   }
   // renders with options: their manifests on disk, then what the queue holds that is not done yet
   const variants = new Map<string, RenderState>();
+  // a smaller file out of date (smallStale): not made; a job of this process that made it does not say done either
+  const stale = new Set<string>();
   const re = new RegExp(`^${version}-(proxy|master)-(.+)\\.json$`);
   for (const name of await rendersDir(film)) {
     const m = re.exec(name);
     if (!m) continue;
     const st = await variantFromFiles(film, version, m[1] as RenderKind, m[2]);
     if (st.state === 'done') variants.set(`${m[1]}/${m[2]}`, st);
+    else if (st.stale) stale.add(`${m[1]}/${m[2]}`);
   }
   const prefix = `${film.slug}/${version}/`;
   for (const [key, job] of Q.jobs) {
     const rest = key.startsWith(prefix) ? key.slice(prefix.length) : '';
-    if (job.tag && rest.includes('/') && !variants.has(rest)) variants.set(rest, strip(job));
+    if (job.tag && rest.includes('/') && !variants.has(rest) && !(job.state === 'done' && stale.has(rest))) variants.set(rest, strip(job));
   }
   if (variants.size) out.variants = [...variants.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, st]) => st);
   return out;
@@ -655,8 +715,18 @@ async function rendersDir(film: FilmTarget): Promise<string[]> {
   }
 }
 
-/** A render with options is done when its list of files (<base>.json, written last) is there. */
+/** A render with options is done when its list of files (<base>.json, written last) is there; a smaller file only
+ *  while it is still of the render it would be made from now (smallStale): one that is not reads as not made, with
+ *  `stale` saying why, and asking for it makes it again in its place. */
 async function variantFromFiles(film: FilmTarget, version: string, kind: RenderKind, tag: string): Promise<RenderState> {
+  const st = await variantManifest(film, version, kind, tag);
+  if (st.state !== 'done' || kind !== 'master' || !st.options?.small) return st;
+  const stale = await smallStale(film, version, st, tag);
+  return stale ? { version, kind, tag, options: st.options, state: 'none', stale } : st;
+}
+
+/** A render with options' list of files as it is on disk, done when it is there, whatever it was made from. */
+async function variantManifest(film: FilmTarget, version: string, kind: RenderKind, tag: string): Promise<RenderState> {
   try {
     const st = JSON.parse(await fs.readFile(path.join(film.dir, `${variantBase(version, kind, tag)}.json`), 'utf8')) as RenderState;
     return { ...st, version, kind, tag, state: 'done', percent: 100 };
@@ -665,9 +735,38 @@ async function variantFromFiles(film: FilmTarget, version: string, kind: RenderK
   }
 }
 
+/** What a smaller file records as its source when the render it came from was made for it in the scratch folder. */
+export const SMALL_MADE_FOR_IT = 'made for it, not kept';
+
+/** Why a smaller file (its record `st`, tag `tag`) is no longer of the render it would be made from now, else
+ *  undefined. That render: the newest master of the version (a master made again is the master of it, masters.ts), or
+ *  for a smaller file with other options the render with those options. Out of date when it was made from another
+ *  file than that one, when that file has changed since (newer than the smaller file), or, made from a render made for
+ *  it and not kept, when that file was made after it. A record without a source (none is written so) counts as up to
+ *  date. Names and file times only. */
+async function smallStale(film: FilmTarget, version: string, st: RenderState, tag: string): Promise<string | undefined> {
+  const from = st.small?.from;
+  if (!from) return undefined;
+  const mtime = (rel: string) => fs.stat(path.join(film.dir, rel)).then((s) => s.mtimeMs, () => undefined);
+  const at = (await mtime(`${variantBase(version, 'master', tag)}.mp4`)) ?? (st.finishedAt ? Date.parse(st.finishedAt) : undefined);
+  const src = withoutSmall(st.options ?? {});
+  let now: string | undefined;
+  if (!src) now = newestMaster(await rendersDir(film), version)?.path;
+  else {
+    const srcTag = optionsTag(src);
+    if ((await variantManifest(film, version, 'master', srcTag)).state === 'done') now = `${variantBase(version, 'master', srcTag)}.mp4`;
+  }
+  if (!now) return undefined;
+  const nowAt = await mtime(now);
+  const later = nowAt !== undefined && at !== undefined && nowAt > at + 1000;
+  if (from === now) return later ? `${now} has changed since the smaller file was made from it` : undefined;
+  if (from === SMALL_MADE_FOR_IT) return later ? `${now} was made after the smaller file` : undefined;
+  return `the smaller file was made from ${from}, and ${src ? 'the render it is made from' : `the master of ${version}`} is now ${now}`;
+}
+
 const strip = (j: Job): RenderState => {
-  const { film: _film, checked: _checked, procs: _procs, committing: _committing, ...rest } = j;
-  void _film; void _checked; void _procs; void _committing;
+  const { film: _film, checked: _checked, procs: _procs, committing: _committing, tellAlma: _tell, ...rest } = j;
+  void _film; void _checked; void _procs; void _committing; void _tell;
   return rest;
 };
 
@@ -698,6 +797,7 @@ export async function cancelRender(slug: string, version: string, kind: RenderKi
     job.state = 'cancelled';
     job.finishedAt = at;
     job.percent = undefined;
+    if (takeTell(job)) tellAlmaOf({ film: job.film, version: job.version, kind: job.kind, tag: job.tag, state: 'cancelled' });
     return { cancelled: true, state: strip(job), said: `Cancelled ${what} before it started.` };
   }
   if (job.committing) return { cancelled: false, state: strip(job), said: `Too late to cancel: ${what} is writing its file now and is done in a moment.` };
@@ -823,7 +923,7 @@ async function pictureNow(film: FilmTarget, t: Timeline): Promise<Parameters<typ
   const b = baseFor(info, t.version);
   const btl = b ? await readVersion(film, b.version).catch(() => undefined) : undefined;
   const base = b && btl ? { b, tl: btl } : undefined;
-  const by = await storedShots(film).catch(() => new Map());
+  const by = withMadeFrom(await storedShots(film).catch(() => new Map()), t);
   const pieces = picturePieces(shotTimeline(t, by), info, base);
   return { pieces, made: pictureMade(pieces, b), times: info.times };
 }
@@ -873,6 +973,8 @@ async function pump(): Promise<void> {
     job.procs = undefined;
     job.committing = undefined;
     Q.running = undefined;
+    // Alma asked for it: she is told now, once (render-note.ts)
+    if (takeTell(job)) tellAlmaOf({ film: job.film, version: job.version, kind: job.kind, tag: job.tag, state: job.state, path: job.path, outputs: job.outputs, error: job.error, log: job.log, seconds: job.seconds });
     void pump();
   }
 }
@@ -906,12 +1008,19 @@ async function run(job: Job): Promise<void> {
     const { timeline: t, problems } = await checkTimeline(film, await readVersion(film, job.version));
     if (!t) throw new Error(`the timeline does not check out:\n  ${problems.join('\n  ')}`);
     if (job.tag) {
-      await runVariant(job, film, t, scratch, w, logLines);
+      // a smaller file out of date (smallStale) is made again in its place: the one file a render writes over
+      const old = job.kind === 'master' && job.options?.small ? await variantManifest(film, job.version, job.kind, job.tag) : undefined;
+      const replace = old?.state === 'done' ? (old.small?.from ?? 'an earlier render') : undefined;
+      if (replace) logLines.push(`smaller file: the one there, made from ${replace}, is out of date; it is replaced by the new one`);
+      await runVariant(job, film, t, scratch, w, logLines, !!replace);
       const seconds = Math.round((Date.now() - t0) / 100) / 10;
       job.state = 'done';
       job.percent = 100;
       job.seconds = seconds;
-      await w.writeNew(path.join(film.dir, `${variantBase(job.version, job.kind, job.tag)}.json`), JSON.stringify(strip(job), null, 1) + '\n', 'what this render wrote and measured');
+      const manifest = path.join(film.dir, `${variantBase(job.version, job.kind, job.tag)}.json`);
+      const record = JSON.stringify(strip(job), null, 1) + '\n';
+      if (replace) await replaceFile(w, manifest, (tmp) => fs.writeFile(tmp, record, { flag: 'wx' }), `what this render wrote and measured, in place of the record of the smaller file made from ${replace}`);
+      else await w.writeNew(manifest, record, 'what this render wrote and measured');
       logLines.push(`done in ${seconds} s → ${(job.outputs ?? []).map((o) => o.path).join(', ')}`);
       return;
     }
@@ -954,23 +1063,42 @@ async function run(job: Job): Promise<void> {
   }
 }
 
+/** Writes a file over the one at `to` (only a smaller file out of date and its record): made whole under a hidden
+ *  name beside it, then renamed into place in one step, so the name never holds half a file; logged as a write. */
+async function replaceFile(w: Writer, to: string, make: (tmp: string) => Promise<void>, note: string): Promise<void> {
+  const tmp = path.join(path.dirname(to), `.${path.basename(to)}.harness-replace-${process.pid}`);
+  await fs.rm(tmp, { force: true });
+  try {
+    await make(tmp);
+    await fs.rename(tmp, to);
+  } catch (e) {
+    await fs.rm(tmp, { force: true }).catch(() => undefined);
+    throw e;
+  }
+  await w.wrote(w.show(to), `replaced: ${note}`);
+}
+
 /** One file a render with options makes in its scratch folder, and where it goes in cut/renders/. */
 interface Out { from: string; to: string; what: string }
 
 /** A render with options (render-options.ts): its files made in the scratch folder (makeVariant, or makeSmall for the
  *  smaller file); nothing is copied into cut/renders/ unless all of it worked; every file is new there (never over
  *  another). */
-async function runVariant(job: Job, film: FilmTarget, t0: Timeline, scratch: string, w: Writer, logLines: string[]): Promise<void> {
+async function runVariant(job: Job, film: FilmTarget, t0: Timeline, scratch: string, w: Writer, logLines: string[], replace = false): Promise<void> {
   const o = job.options ?? {};
   const base = variantBase(job.version, job.kind, job.tag!);
   const outs = o.small
     ? await makeSmall(job, film, t0, scratch, logLines)
     : await makeVariant(job, o, film, t0, scratch, logLines, base, (p) => (job.percent = Math.min(95, p)));
   checkCancelled();
+  // replace: a smaller file out of date (smallStale), its one file written over; any other file there refuses
+  const mayReplace = (to: string) => replace && !!o.small && to === `${base}.mp4`;
+  const there = new Set<string>();
   for (const x of outs) {
     try {
       await fs.access(path.join(film.dir, x.to));
-      throw new Error(`${x.to} is already there: nothing written (a render never writes over a file)`);
+      if (!mayReplace(x.to)) throw new Error(`${x.to} is already there: nothing written (a render never writes over a file)`);
+      there.add(x.to);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     }
@@ -978,7 +1106,10 @@ async function runVariant(job: Job, film: FilmTarget, t0: Timeline, scratch: str
   // from here its files are being written: a cancel now is too late (cancelRender says so)
   checkCancelled();
   job.committing = true;
-  for (const x of outs) await w.copyNew(x.from, path.join(film.dir, x.to), x.what);
+  for (const x of outs) {
+    if (there.has(x.to)) await replaceFile(w, path.join(film.dir, x.to), (tmp) => fs.copyFile(x.from, tmp, constants.COPYFILE_EXCL), `${x.what}, in place of the smaller file made from an earlier render`);
+    else await w.copyNew(x.from, path.join(film.dir, x.to), x.what);
+  }
   job.outputs = outs.map((x) => ({ path: x.to, what: x.what }));
   job.path = outs[0]?.to;
 }
@@ -1041,24 +1172,33 @@ async function makeVariant(job: Job, o: RenderOptions, film: FilmTarget, t0: Tim
 /** The loudness pass on a mix measured `m` (render-options.ts loudnessFilter): one gain, or the gain and a true-peak
  *  limiter when one gain would pass the ceiling. Each try's sound is made into a file by `make` and measured as written
  *  (ebur128, true peak): aimed lower when it passed the ceiling, given more gain when the limiter took loudness away;
- *  six tries at most. The last try is the answer (the caller refuses one still over the ceiling). */
+ *  six tries at most. The answer is the try that fits the ceiling closest to the target (keptLoudnessTry, the
+ *  last try could be over the ceiling when an earlier one fitted), said in the log; when none fits, the last try (the
+ *  caller refuses it). */
 async function loudnessPasses(mixWav: string, m: Awaited<ReturnType<typeof measureLoudnorm>>, target: number, ceiling: number, scratch: string, logLines: string[],
   make: (wav: string, attempt: number) => Promise<string>): Promise<{ f: ReturnType<typeof loudnessFilter>; after: { i: number; tp: number }; file: string }> {
   let margin = 0, extra = 0;
-  let last: { f: ReturnType<typeof loudnessFilter>; after: { i: number; tp: number }; file: string } | undefined;
+  const tries: { f: ReturnType<typeof loudnessFilter>; after: { i: number; tp: number }; file: string }[] = [];
   for (let attempt = 0; attempt < 6; attempt++) {
     const f = loudnessFilter(m, target, ceiling, margin, extra);
     const wav = path.join(scratch, `loud${attempt}.wav`);
     await ffmpegText(['-y', '-v', 'error', '-i', mixWav, '-af', f.af, '-c:a', 'pcm_f32le', '-ar', '48000', wav]);
     const file = await make(wav, attempt);
     const after = await measureEbur128(file);
-    last = { f, after, file };
+    tries.push({ f, after, file });
     logLines.push(`  pass ${attempt + 1}: gain ${f.gain} dB${f.mode === 'limiter' ? `, limiter at ${(ceiling - margin).toFixed(2)} dBTP` : ''} → ${after.i} LUFS, true peak ${after.tp} dBTP`);
     if (after.tp > ceiling) margin += after.tp - ceiling + 0.1;          // the encoder or the resampling went over: aim lower
     else if (f.mode === 'limiter' && Math.abs(after.i - target) > 0.3) extra += target - after.i;   // the limiter took some loudness: more gain
     else break;
   }
-  return last!;
+  const k = keptLoudnessTry(tries.map((x) => x.after), target, ceiling);
+  if (k < 0) {
+    logLines.push(`  no pass fits the ${ceiling} dBTP ceiling`);
+    return tries[tries.length - 1];
+  }
+  const kept = tries[k];
+  logLines.push(`  kept pass ${k + 1} of ${tries.length}: ${kept.after.i} LUFS, true peak ${kept.after.tp} dBTP (gain ${kept.f.gain} dB${kept.f.mode === 'limiter' ? ', limiter' : ''})${k === tries.length - 1 ? '' : `: the one under the ceiling closest to ${target} LUFS`}`);
+  return kept;
 }
 
 /** What `makeMasterSet` made in the scratch folder: the master, its copy without subtitles when the cut has any, and
@@ -1189,7 +1329,7 @@ async function makeSmall(job: Job, film: FilmTarget, t: Timeline, scratch: strin
       from = outs[0].from;
       what = outs[0].what;
     }
-    fromRel = 'made for it, not kept';
+    fromRel = SMALL_MADE_FOR_IT;
     at = 35;
   }
   const seconds = (await probe(from))?.duration ?? timelineLength(t);

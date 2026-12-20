@@ -7,6 +7,7 @@ import type { TimelineClip } from '@/server/types';
 import { mediaUrl } from '@/components/media/Media';
 import { cn } from '@/lib/utils';
 import { isFirstPart } from './planned';
+import { useSceneNames } from '@/components/data/sceneNames';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
@@ -32,19 +33,20 @@ export function PlannedTakes({ scene, title, picture, lines, making, hot, onShot
   hot?: number;
   onShot: (c: TimelineClip) => void;
 }) {
+  const shown = useSceneNames().name(scene);
   const spoken = lines.filter(isFirstPart).length, actions = lines.filter((c) => !c.who).length;
   // the scene's lines fell back to reading pace because its previz take and its script do not match up: said here
   const fallback = lines.find((c) => c.timing?.startsWith('at reading pace'))?.timing;
   const why = fallback && <p data-planned-timing className="m-0 text-[12px] leading-snug text-mute duration-200 animate-in fade-in-0">Its lines are {fallback}.</p>;
   const head = (rest: string) => (
-    <p className="m-0 text-[12.5px] text-sub"><b className="font-medium text-ink">{scene}{title ? ` · ${title}` : ''}</b> · {rest}</p>
+    <p className="m-0 text-[12.5px] text-sub"><b className="font-medium text-ink">{shown}{title ? ` · ${title}` : ''}</b> · {rest}</p>
   );
   if (!picture.length) {
     return (
       <div data-planned-takes={scene} className="flex flex-col gap-2.5 duration-200 animate-in fade-in-0">
         {head('no takes yet')}
         {why}
-        <EmptyCard title="No takes yet." text={`${scene} is ${plural(spoken, 'line')} and ${plural(actions, 'action')} for now. Its shots come with the shot list, then its boards; the takes come after.`} />
+        <EmptyCard title="No takes yet." text={`${shown} is ${plural(spoken, 'line')} and ${plural(actions, 'action')} for now. Its shots come with the shot list, then its boards; the takes come after.`} />
       </div>
     );
   }
@@ -72,7 +74,7 @@ export function PlannedTakes({ scene, title, picture, lines, making, hot, onShot
         ))}
         <span className="flex items-center text-[12px] text-mute">No take yet</span>
         {boards ? shots.map(({ c }) => (
-          <button key={c.id} type="button" onClick={() => onShot(c)} aria-label={`${scene} shot ${c.shot}`}
+          <button key={c.id} type="button" onClick={() => onShot(c)} aria-label={`${shown} shot ${c.shot}`}
             className={cn('relative aspect-[9/16] max-h-[96px] [[data-frame=wide]_&]:aspect-[var(--film-aspect)] [[data-frame=wide]_&]:max-h-[64px] cursor-pointer overflow-hidden rounded-[7px] border border-dashed bg-black transition-colors duration-150', hot === c.shot ? 'border-ink' : 'border-edge-strong hover:border-sub')}>
             {c.src && (
               // eslint-disable-next-line @next/next/no-img-element -- the shot's board, a still from /api/media
@@ -91,11 +93,12 @@ export function PlannedTakes({ scene, title, picture, lines, making, hot, onShot
 
 /** Under a scene whose take took its boards' place: the way back, as one step. */
 export function BoardsBack({ scene, busy, onBack }: { scene: string; busy?: boolean; onBack: () => void }) {
+  const shown = useSceneNames().name(scene);
   return (
     <div data-boards-back={scene} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 duration-200 animate-in fade-in-0">
       <button type="button" disabled={busy} onClick={onBack}
         className="inline-flex h-7 cursor-pointer items-center rounded-lg border border-edge-strong px-2.5 text-[12px] text-ink transition-colors duration-150 hover:bg-raised disabled:cursor-default disabled:opacity-50">Put the boards back</button>
-      <span className="text-[12px] text-mute">The take leaves the film and {scene}’s boards come back in its place. Undo brings the take back.</span>
+      <span className="text-[12px] text-mute">The take leaves the film and {shown}’s boards come back in its place. Undo brings the take back.</span>
     </div>
   );
 }

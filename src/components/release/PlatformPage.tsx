@@ -54,7 +54,7 @@ export function PlatformPage() {
   }, [prev, next, base, router]);
 
   if (!state || !rel.view) return <Loading error={error ?? rel.error} />;
-  if (!file?.final) return <Loading error="No final yet: name the final on the Release page first." />;
+  if (!file) return <Loading error="No release yet: start it on the Release page first." />;
   if (!p) return <Loading error={`No platform "${pid}" in this release.`} />;
   if (phone) return <PhonePlatform rel={rel} file={file} p={p} now={now} state={state} base={base} />;
   return <DesktopPlatform rel={rel} file={file} p={p} now={now} state={state} base={base} film={film} prev={prev} next={next} />;
@@ -80,7 +80,7 @@ function DesktopPlatform({ rel, file, p, now, state, base, film, prev, next }: {
     <div ref={setWrap} data-layout={layout} className={cn('@container/page flex w-full flex-1 flex-col', !one && 'min-h-0')}>
       <Header crumbs={[{ label: state.film.title, href: base }, { label: 'Release', href: `${base}/release${qs}` }, { label: p.name }]}
         back={{ label: 'Back to Release', href: `${base}/release${qs}`, soft: true }} meta={filmMeta(state)} phoneSub={`Release · ${p.name}`}
-        crumbExtra={<Pill className="ml-1 @max-[820px]/page:hidden">final: master of {file.final!.version}</Pill>} actions={<Pill className="h-8">{posted.words}</Pill>} />
+        crumbExtra={<Pill className="ml-1 @max-[820px]/page:hidden">{file.final ? `final: master of ${file.final.version}` : 'no final yet'}</Pill>} actions={<Pill className="h-8">{posted.words}</Pill>} />
       <StepIntro step="platform" className="px-5 py-3" />
       <Tabs file={file} p={p} now={now} base={base} qs={qs} prev={prev} next={next} sticky={one} />
       <div data-state-line {...refData(platformRef(p))} className="flex min-h-[42px] flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line px-5 py-2 text-[12.5px] text-sub">
@@ -91,9 +91,9 @@ function DesktopPlatform({ rel, file, p, now, state, base, film, prev, next }: {
       <SendBar file={file} p={p} now={now} base={base} />
       <DockProvider value={one ? dock : null}>
         <div ref={setBody} data-platform-page={p.id} className={cn(one ? 'flex flex-col' : 'flex min-h-0 flex-1')}>
-          {layout === 'three' && <PlatformLook film={film} state={state} file={file} p={p} />}
+          {layout === 'three' && <PlatformLook film={film} state={state} file={file} p={p} still={rel.view?.preview} />}
           <PlatformText film={film} state={state} file={file} p={p} st={st} now={now} run={rel.run} base={base} layout={layout} finalFile={rel.view?.finalFile}
-            look={layout !== 'three' ? <LookFold film={film} state={state} file={file} p={p} /> : undefined} />
+            look={layout !== 'three' ? <LookFold film={film} state={state} file={file} p={p} still={rel.view?.preview} /> : undefined} />
           <SendingIt rel={rel} file={file} p={p} now={now} base={base} layout={layout} />
         </div>
       </DockProvider>

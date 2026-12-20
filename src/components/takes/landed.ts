@@ -135,6 +135,7 @@ const MODELS: [RegExp, string][] = [
   [/seedance[_ -]?2(?![._]?\d)/i, 'Seedance 2'],
   [/seedance/i, 'Seedance'],
   [/magi[_ -]?2/i, 'MAGI-2'],
+  [/happy[_ -]?wan/i, 'Happy Wan'],
   [/kling[_ -]?(\d[._]?\d?)/i, 'Kling'],
   [/veo[_ -]?(\d)/i, 'Veo'],
   [/wan[_ -]?(\d)/i, 'Wan'],

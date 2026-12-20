@@ -1,0 +1,12 @@
+# The local word-times env (scripts/words-setup.sh installs it with uv from uv.lock, into
+# ~/Library/Application Support/hitchcock-harness/words/env; nothing global). Apple Silicon only (MLX).
+[project]
+name = "hitchcock-harness-words"
+version = "1.0.0"
+requires-python = "==3.12.*"
+dependencies = [
+  "parakeet-mlx==0.8.2",
+  "mlx-audio==0.6.12",
+  "soundfile==0.14.0",
+  "numpy>=2.2,<3",
+]

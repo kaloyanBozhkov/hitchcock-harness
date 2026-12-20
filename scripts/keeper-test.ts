@@ -9,7 +9,8 @@
 //          film and words), a keeper that does not answer refuses it in words · 4 two clients on one data folder: one
 //          keeper, one Alma per film · 5 idle close and resume, interrupt, the early account switch, the limit
 //          fallback · 2c the web side's client gone mid-turn and back · 6 the keeper killed mid-turn · 7 going back
-//          with keeper-ctl · memory
+//          with keeper-ctl · 9 restart when idle never cuts a turn (the CLI's own turn after a sub-agent's end) nor
+//          refuses a message (one sent while it closes calls the closing off), and closing idle Almas is quick · memory
 //   web    2 the web app (next dev) stopped mid-turn and started again, the reply's notice once · 2b Next's own restart
 //          of its server child mid-turn · 2d the keeper killed, a message sent at once · 3 a key sent twice through
 //          the route, a message sent while the keeper restarts
@@ -23,7 +24,8 @@ import type { ThreadEvent } from '../src/server/types';
 const WT = process.cwd();
 const [DEV_PORT, BUILT_PORT] = (process.env.KEEPER_TEST_PORTS || '8991,8992').split(',').map(Number);
 if (!existsSync(path.join(WT, 'src/server/keeper/main.ts'))) { console.log('run from the harness folder'); process.exit(2); }
-const root = path.join(WT, '.keeper-test', `run-${Date.now().toString(36)}`);
+// KEEPER_TEST_DIR: another base folder for the run (a short one under /tmp); the run's folder is made inside it
+const root = path.join(process.env.KEEPER_TEST_DIR || path.join(WT, '.keeper-test'), `run-${Date.now().toString(36)}`);
 const fake = path.join(WT, 'scripts', 'fixtures', 'fake-claude.mjs');
 const fakeLog = path.join(root, 'fake.log');
 const repo = path.join(root, 'repo');
@@ -96,7 +98,7 @@ async function scenario(name: string, env: Record<string, string> = {}) {
   const dir = path.join(root, `h-${name}`);
   process.env.HARNESS_DIR = dir;
   process.env.HARNESS_KEEPER_LOG = path.join(root, `keeper-${name}.log`);
-  for (const k of ['HARNESS_CLAUDE_ACCOUNTS', 'HARNESS_ALMA_IDLE_MS', 'HARNESS_ACCOUNT_RESUME_MARGIN_MS']) delete process.env[k];
+  for (const k of ['HARNESS_CLAUDE_ACCOUNTS', 'HARNESS_ALMA_IDLE_MS', 'HARNESS_ACCOUNT_RESUME_MARGIN_MS', 'HARNESS_KEEPER_RESTART_QUIET_MS']) delete process.env[k];
   Object.assign(process.env, env);
   const client = new K.KeeperClient();
   return { dir, client, keeperPid: async () => { await client.connect(); track(client.keeperPid, keeperCmd(dir)); return client.keeperPid!; } };
@@ -372,6 +374,80 @@ async function unit(): Promise<void> {
     check('7 · its socket and lock are gone', !existsSync(s7.client.paths.socket) && !existsSync(s7.client.paths.lockFile));
     const procs = existsSync(path.join(s7.dir, 'alma-procs.json')) ? JSON.parse(readFileSync(path.join(s7.dir, 'alma-procs.json'), 'utf8')) as Record<string, unknown> : {};
     check('7 · no Alma left on record, so the in-process way starts clean', !procs.back, procs);
+  }
+  // 9 — restart when idle never cuts a turn and never loses a message (a sub-agent ended, the CLI took a turn of its
+  // own, and a keeper that closed her 0.5 s into it would wait 120 s for her to exit and kill her)
+  {
+    const s9 = await scenario('nine', { HARNESS_KEEPER_RESTART_QUIET_MS: '1500' });
+    const klog = () => (existsSync(process.env.HARNESS_KEEPER_LOG!) ? readFileSync(process.env.HARNESS_KEEPER_LOG!, 'utf8') : '');
+    const closingTook = () => [...klog().matchAll(/exiting for a restart \(closing took (\d+) ms\)/g)].map((x) => Number(x[1]));
+    const cutLines = (evs: ThreadEvent[]) => evs.filter((e) => e.kind === 'system' && e.text.startsWith("Alma's keeper stopped while she was working"));
+    const newKeeper = async (old: number): Promise<number> => {
+      await until(() => s9.client.ready && !!s9.client.keeperPid && s9.client.keeperPid !== old, 20000);
+      track(s9.client.keeperPid, keeperCmd(s9.dir));
+      return s9.client.keeperPid!;
+    };
+
+    // 9a — the turn the CLI takes by itself when a sub-agent ends (it begins a moment after the end, looks for a few
+    // seconds and starts another sub-agent): the restart waits for all of it, then happens
+    const f = s9.client.mirror('nine');
+    await f.currentSessionId();
+    const k1 = await s9.keeperPid();
+    const mark = fakeRecs().length;
+    const recs = () => fakeRecs().slice(mark);
+    await f.send('#agent:1500 #ownturn:4:700:1500 make the board');
+    await until(() => results(f.liveEvents()) >= 1);
+    trackFakes();
+    const alma = recs().find((r) => r.kind === 'start')!.pid;
+    const asked = (await s9.client.call('restartWhenIdle', undefined, { on: true })) as { restartPending: boolean; closing: boolean };
+    check('9a · restart when idle asked while her sub-agent runs: pending, not closing', asked.restartPending && !asked.closing, asked);
+    check('9a · the keeper exits once all of it is done', await until(() => !alive(k1), 40000, 100), klog().slice(-600));
+    const mine = recs().filter((r) => r.pid === alma);
+    const ownAt = mine.findIndex((r) => r.kind === 'own-turn');
+    const lastResult = mine.map((r) => r.kind).lastIndexOf('result');
+    const closedAt = mine.findIndex((r) => r.kind === 'stdin-closed');
+    check('9a · her own turn ran and her stdin was closed only after her last result (the second sub-agent\'s turn)', ownAt >= 0 && mine.filter((r) => r.kind === 'result').length >= 3 && closedAt > lastResult, mine.map((r) => r.kind));
+    check('9a · her CLI exited by itself (exit 0), not killed', mine.some((r) => r.kind === 'exit' && (r as { code?: number }).code === 0), mine.map((r) => r.kind));
+    check('9a · closing her took seconds, not two minutes', closingTook().length === 1 && closingTook()[0] < 5000, closingTook());
+    const k2 = await newKeeper(k1);
+    await f.currentSessionId();
+    await sleep(500);
+    check('9a · the next keeper finds no cut turn (no "turn was cut" line)', !/left work under way/.test(klog()) && cutLines(f.liveEvents()).length === 0, klog().slice(-400));
+
+    // 9b — a message sent while the keeper closes (an Alma slow to exit holds the closing open): it calls the closing
+    // off and is taken at once, nothing is refused or cut; the restart happens at the next quiet moment
+    const g = s9.client.mirror('nine-b');
+    const h = s9.client.mirror('nine-c');
+    await g.currentSessionId();
+    const markB = fakeRecs().length;
+    const recsB = () => fakeRecs().slice(markB);
+    await g.send('#slowexit:4000 hello');
+    await until(() => results(g.liveEvents()) >= 1);
+    trackFakes();
+    const almaB = recsB().find((r) => r.kind === 'start')!.pid;
+    await s9.client.call('restartWhenIdle', undefined, { on: true });
+    const closingNow = async () => ((await s9.client.call('status')) as { closing: boolean }).closing;
+    check('9b · the keeper starts closing (her stdin closed, her CLI slow to exit)', await until(closingNow, 10000, 50) && await until(() => recsB().some((r) => r.pid === almaB && r.kind === 'stdin-closed'), 3000));
+    const t0 = Date.now();
+    let err: unknown;
+    try { await Promise.all([g.send('sent while the keeper closes', undefined, 'k-closing-1'), h.send('to another film while it closes')]); } catch (e) { err = e; }
+    check('9b · both messages are taken at once (no refusal, no wait for the next keeper)', !err && Date.now() - t0 < 3000, String(err));
+    check('9b · the closing was called off by the message; the same keeper stays', /restart when idle: called off \(a message for film nine-/.test(klog()) && alive(k2) && !(await closingNow()));
+    check('9b · each message gets its answer (hers once, from a fresh CLI that resumes her session after the old one exits)',
+      await until(() => results(g.liveEvents()) >= 2 && results(h.liveEvents()) >= 1, 20000)
+      && recsB().filter((r) => r.kind === 'line' && r.text?.includes('sent while the keeper closes')).length === 1
+      && recsB().some((r) => r.kind === 'start' && r.pid !== almaB && r.resume === g.info().sessionId), recsB().map((r) => r.kind));
+    trackFakes();
+    check('9b · the old CLI exited by itself (exit 0), not killed', recsB().some((r) => r.pid === almaB && r.kind === 'exit' && (r as { code?: number }).code === 0));
+    check('9b · the restart still happens once all is quiet', await until(() => !alive(k2), 30000, 100), klog().slice(-600));
+    check('9b · ... and closing her and the other film\'s Alma took seconds', closingTook().length === 2 && closingTook()[1] < 5000, closingTook());
+    await newKeeper(k2);
+    await g.currentSessionId();
+    await h.currentSessionId();
+    await sleep(500);
+    check('9b · no turn was cut (no "turn was cut" line in either thread)', !/left work under way/.test(klog()) && cutLines(g.liveEvents()).length === 0 && cutLines(h.liveEvents()).length === 0, klog().slice(-400));
+    trackFakes();
+    s9.client.close();
   }
 }
 

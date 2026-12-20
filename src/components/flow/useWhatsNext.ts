@@ -18,6 +18,7 @@ import { subsCounts, whatIsLeft, type LeftView } from '@/components/edit/left';
 import { gapsOf, leftInputBefore, leftInputOf, masterNowOf, masterStaleOf } from '@/components/edit/leftInput';
 import { earlySteps } from '@/components/edit/early';
 import { STEP_SHORT, type LeftInput } from '@/components/edit/left';
+import { oneApproval } from '@/lib/flow-version';
 import { useLeft } from '@/components/edit/LeftTab';
 
 interface CutGet {
@@ -102,10 +103,11 @@ export function useLeftReads(s: FilmState) {
   // the six early steps from the script on, from the same state and cut the Edit page reads them from
   const early = useMemo(() => earlySteps(s, leftTl), [s, leftTl]);
   const read = !!cut || !!cutError;
-  const input = useMemo<LeftInput | undefined>(() => (!read ? undefined : !cur ? leftInputBefore(early, data) : leftInputOf({
+  const oneYes = oneApproval(s.flow?.version);
+  const input = useMemo<LeftInput | undefined>(() => (!read ? undefined : !cur ? leftInputBefore(early, data, oneYes) : leftInputOf({
     tl: leftTl, ref, edited, versions: versionList, data, filmMaster, masterNow, marks: seedance.marks,
-    hasFull: sw.has, masterState: renders?.master?.state, masterStale, gapOf, history: cut?.history, early,
-  })), [read, cur, early, leftTl, ref, edited, versionList, data, filmMaster, masterNow, seedance.marks, sw.has, renders, masterStale, gapOf, cut?.history]);
+    hasFull: sw.has, masterState: renders?.master?.state, masterStale, gapOf, history: cut?.history, early, oneYes,
+  })), [read, cur, early, leftTl, ref, edited, versionList, data, filmMaster, masterNow, seedance.marks, sw.has, renders, masterStale, gapOf, cut?.history, oneYes]);
   return { film, cut, cutError, leftTl, input, left, ref, edited, shots };
 }
 
@@ -123,7 +125,7 @@ function useWhatsNext(s: FilmState): WhatsNext {
     return {
       view: v,
       // only once the left route answered (the ticks, the record's yes): before that the first step reads as not done
-      next: now && v.count ? `Next: ${NEXT_WORDS[now.id] ?? STEP_SHORT[now.id] ?? v.next}` : undefined,
+      next: now && v.count ? `Next: ${input.oneYes && now.id === 'approved' ? 'say when it is ready for 1080p' : NEXT_WORDS[now.id] ?? STEP_SHORT[now.id] ?? v.next}` : undefined,
       posted: r?.platforms ? { n: r.posted, of: r.platforms } : undefined,
     };
   }, [input, leftTl, data]);

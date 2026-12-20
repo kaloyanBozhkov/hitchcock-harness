@@ -17,7 +17,7 @@ export interface FilmPreviz { path: string; version: string; seconds?: number; s
 export interface ShotList { gens: GenPlan[]; checks: Record<string, number[]>; previz?: FilmPreviz }
 
 const ROOTS = ['generations', 'blocks'];
-const GEN = /^(S\d+|FIX-.+)$/;
+const GEN = /^(S\d+(?:\.\d+)?|FIX-.+)$/;
 
 const readJson = (f: string): Promise<unknown> => fs.readFile(f, 'utf8').then((x) => JSON.parse(x) as unknown, () => undefined);
 const dirs = async (p: string): Promise<string[]> =>
@@ -69,7 +69,8 @@ async function readGen(film: FilmTarget, root: string, name: string): Promise<Ge
   const dropped = await fs.stat(path.join(dir, 'dropped.txt')).then(() => true, () => false)
     || await fs.stat(path.join(film.dir, 'previz', name, 'dropped.txt')).then(() => true, () => false);
   return {
-    name, scene,
+    // a pick-up's scene: its stands record's when it names one
+    name, scene: stands?.scene ?? scene,
     ...(plan ? { plan } : {}),
     ...(prompt.length ? { prompt } : {}),
     ...(st ? { written: Math.floor(st.mtimeMs) } : {}),

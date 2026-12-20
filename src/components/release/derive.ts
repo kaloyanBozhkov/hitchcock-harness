@@ -5,7 +5,7 @@
 // The pages, the server (GET …/release `derived`) and scripts/release-test.ts import it.
 import { pickedFrame, thumbOffset } from './frames';
 import { factIdsIn, type Aim, type Effect, type Fact, type Field, type Platform, type ReleaseFile } from './file';
-import { factsOf, numWords, partOf, type PartFacts, type PlatformKind, type Sourced } from './platforms';
+import { factsOf, numWords, partOf, takesCover, type PartFacts, type PlatformKind, type Sourced } from './platforms';
 import { isPosted, linkToAdd, partlyPosted, placeNames, placePosts, placesOf, postedAt } from './places';
 
 // ---- time
@@ -250,6 +250,8 @@ export function platformStatus(file: ReleaseFile, pid: string, now: Date): Statu
     const done = p.upload.hand.filter((x) => x.done).length, m = p.upload.hand.length + extra;
     if (done > 0 && m > 0) tags.unshift({ text: `By hand, step ${Math.min(done + 1, m)} of ${m}`, tone: 'quiet' });
   }
+  // a release started before its final: the texts are ready, the post waits for the file
+  if (!file.final) tags.push({ text: WAITS_FOR_FINAL, tone: 'quiet' });
   return mk('ready');
 }
 
@@ -294,12 +296,19 @@ export function sharedTouch(file: ReleaseFile, pid: string, fid: string, now: Da
 
 // ---- the go
 
+/** A release started before its final: why nothing can be sent yet, on every send control. */
+export const NO_FINAL_WHY = 'No final yet: name the final first.';
+/** The quiet tag of a Ready platform in a release with no final: its texts are ready, its post waits. */
+export const WAITS_FOR_FINAL = 'waits for the final';
+/** The one line at the top of a Release page with no final. */
+export const NO_FINAL_LINE = 'No final yet. The texts can be written, picked and edited now; posting waits until a final is named.';
+
 /** Whether "Post now" and "Schedule…" may be pressed, and the reason on the button line when not. */
 /** `out`: the file that goes out (outfile.ts outFile); while its smaller file is being made the go waits for it. */
 export function goCheck(file: ReleaseFile, pid: string, now: Date, out?: { making?: { state: string; percent?: number } }): { ok: true } | { ok: false; why: string } {
   const p = platformOf(file, pid);
   if (!p) return { ok: false, why: `There is no platform "${pid}".` };
-  if (!file.final) return { ok: false, why: 'No final yet. Name the final first.' };
+  if (!file.final) return { ok: false, why: NO_FINAL_WHY };
   const st = platformStatus(file, pid, now);
   if (st.state === 'posted') return { ok: false, why: `${appName(p)} is already posted.` };
   if (st.state === 'waiting') return { ok: false, why: 'Already asked. Alma shows you the exact text and file first.' };
@@ -379,7 +388,7 @@ export function deriveAll(file: ReleaseFile, now: Date) {
     captions: Object.fromEntries(file.platforms.map((p) => [p.id, postedParts(file, p.id).map((x) => ({ part: x.part.id, text: x.text }))])),
     // the cover frame in use on each platform that has one, Alma's or the user's own, and its offset in
     // whole milliseconds (thumbnailOffset)
-    thumbnails: Object.fromEntries(file.platforms.flatMap((p) => { const o = pickedFrame(p); return o ? [[p.id, { option: o.id, at: o.at, thumbnailOffset: thumbOffset(p)!, ...(o.by ? { by: o.by } : {}) }]] : []; })),
+    thumbnails: Object.fromEntries(file.platforms.flatMap((p) => { const o = pickedFrame(p); return o && o.at !== undefined ? [[p.id, { option: o.id, at: o.at, thumbnailOffset: thumbOffset(p)!, ...(o.by ? { by: o.by } : {}) }]] : []; })),
   };
 }
 export type Derived = ReturnType<typeof deriveAll>;
@@ -407,12 +416,19 @@ export function lockedVerb(st: Status): string {
   return 'is going out';
 }
 
+/** Whether a platform has a cover frame to pick: one with a thumbnail Alma wrote, or one that takes a cover frame
+ *  (platforms.ts takesCover) once the film has a final to pick it from, with no thumbnail written yet. Its page shows
+ *  the row, "Pick any frame" always among it, and a pick there writes the thumbnail (ops.ts coverOf). */
+export const hasCover = (file: ReleaseFile, p: Platform): boolean => !!p.thumbnail || (takesCover(p.kind) && !!file.final);
+
 /** The other platforms with a thumbnail, as a pick on `pid` treats them: `follow` take it, `held` are locked and keep
- *  theirs, `own` keep their own. All empty when `pid` is itself `own` (or `asOwn`) or has no thumbnail. */
+ *  theirs, `own` keep their own. All empty when `pid` is itself `own` (or `asOwn`) or has no cover frame. A platform
+ *  with no thumbnail written yet is not among the others: it gets one by its own pick or by "Use for the other
+ *  platforms too". */
 export function coverGroup(file: ReleaseFile, pid: string, now: Date, asOwn?: boolean): { follow: Platform[]; held: { p: Platform; st: Status }[]; own: Platform[] } {
   const out = { follow: [] as Platform[], held: [] as { p: Platform; st: Status }[], own: [] as Platform[] };
   const p = platformOf(file, pid);
-  if (!p?.thumbnail || (asOwn ?? !!p.thumbnail.own)) return out;
+  if (!p || !hasCover(file, p) || (asOwn ?? !!p.thumbnail?.own)) return out;
   for (const q of file.platforms) {
     if (q.id === pid || !q.thumbnail) continue;
     if (q.thumbnail.own) { out.own.push(q); continue; }
@@ -428,9 +444,9 @@ export interface CoverLine { state: 'shared' | 'own' | 'held'; text: string; but
  *  (false), for the page to hold both and keep its height. */
 export function coverLine(file: ReleaseFile, pid: string, now: Date, asOwn?: boolean): CoverLine | undefined {
   const p = platformOf(file, pid);
-  if (!p?.thumbnail || platformStatus(file, pid, now).locked) return undefined;
+  if (!p || !hasCover(file, p) || platformStatus(file, pid, now).locked) return undefined;
   if (!file.platforms.some((q) => q.id !== pid && q.thumbnail)) return undefined;
-  if (asOwn ?? p.thumbnail.own) return { state: 'own', text: `Only ${p.name} has this cover frame.`, button: 'Same as the others again' };
+  if (asOwn ?? p.thumbnail?.own) return { state: 'own', text: `Only ${p.name} has this cover frame.`, button: 'Same as the others again' };
   const g = coverGroup(file, pid, now, false);
   const parts: string[] = [];
   if (g.follow.length) parts.push(`The same cover frame on ${nameList(g.follow.map((q) => q.name))}. A pick here picks it there too.`);

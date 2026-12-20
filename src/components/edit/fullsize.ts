@@ -1,6 +1,6 @@
-// Where the full-size picture of each stretch of the cut comes from (13 Nov 2026, ASKS 37; the owner: "The 480p finished
-// … The view goes to the 1080, with everything in the timeline, and I can do what I need to do there"). Pure: the Edit
-// page's 1080p view plays these pieces, and the master render (render.ts, 14 Nov) is built from the very same pieces,
+// Where the full-size picture of each stretch of the cut comes from (once the 480p is finished, the view goes to the
+// 1080p with everything in the timeline). Pure: the Edit page's 1080p view plays these pieces, and the master render
+// (render.ts) is built from the very same pieces,
 // so the two never disagree.
 //
 // In order, for each picture clip:
@@ -71,6 +71,38 @@ export const madeFull = (info: Pick<FullInfo, 'sizes'> | undefined, src: string)
 export const hasOwnFull = (info: Pick<FullInfo, 'takes' | 'sizes'> | undefined, src: string): boolean =>
   !!info?.takes[src] || madeFull(info, src);
 
+// ---- a full-size file that lands while a page is open (it once needed a reload to show). The server listed a take's "…-1080p.mp4" the moment it existed, still being written
+// (48 bytes, no index yet): the page put it in the player, the browser could not read it and the 1080p view fell back
+// to 480p for the page, and the same file once complete came back under the same address, so nothing changed until a
+// reload. Now a full-size file is taken only once it has rested (nothing written to it for SETTLE_MS); the folder
+// watcher looks again that long after a full-size file changed (server/films/watcher.ts), so it lands by itself.
+
+/** How long a full-size file must go unwritten before it is taken: a file still being written never plays. */
+export const SETTLE_MS = 1500;
+/** A full-size file complete enough to play: not empty, and nothing written to it for SETTLE_MS (a file renamed in
+ *  whole, the writer's last step, has rested as long as it has existed since its last write). */
+export const rested = (st: { size: number; mtimeMs: number } | undefined, now: number): boolean =>
+  !!st && st.size > 0 && now - st.mtimeMs >= SETTLE_MS;
+/** The names of full-size pictures (a path in the film's folder): a take's "…-1080p.mp4" or "…-1080p-up.mp4", a
+ *  made piece's "…-1080x1920.mp4", an upscaled cut "video/1080/cut-v<n>-1080.mp4". */
+export const FULL_PICTURE_RE = /(?:-1080p(?:-up)?|-\d{3,4}x\d{3,4}|(?:^|[\\/])cut-v\d+-1080)\.(?:mp4|mov)$/i;
+
+/** The clips whose picture comes from elsewhere in `b` than in `a` (another file, or the same file at another place). */
+export function changedClips(a: Piece[], b: Piece[]): Set<string> {
+  const sig = (ps: Piece[]) => {
+    const m = new Map<string, string>();
+    for (const p of ps) m.set(p.clip.id, `${m.get(p.clip.id) ?? ''}|${p.from}-${p.to}:${p.kind}:${p.src}@${p.t0.toFixed(4)}x${p.rate}`);
+    return m;
+  };
+  const x = sig(a), y = sig(b);
+  return new Set([...x.keys(), ...y.keys()].filter((id) => x.get(id) !== y.get(id)));
+}
+/** Whether the player takes new full-size pictures now: paused, at once; playing, only when the clip under the playhead
+ *  keeps its picture (the swap waits for a pause or for the playhead to leave that clip, so playback never stalls on a
+ *  file loading under it). */
+export const takeFullNow = (playing: boolean, clipHere: string | undefined, changed: Set<string>): boolean =>
+  !playing || !clipHere || !changed.has(clipHere);
+
 /** Any full-size picture at all: an upscaled base of a version, a take's own 1080p file, a whole take upscaled, or a
  *  piece's full-size original. The 1080p view and its switch show when this is true (also when the only full-size
  *  files are upscaled takes, with no base and no take's own 1080p). */
@@ -127,23 +159,45 @@ export function dissolveJoins(clips: Placed[], fps: number): { joins: (Join | un
 }
 
 const trackNo = (t: TimelineTrack) => Number(/\d+/.exec(t.id)?.[0] ?? 0);
+
+/** Where a clip of the lowest track starts before the one before it has ended (frames, as laid). `rounding`: the clips
+ *  overlap by no more than a frame in seconds (validateTimeline lets that through: a clip at another speed, or one whose
+ *  in point sits between two source frames, can end half a frame past the next clip's start); else a real overlap,
+ *  which validateTimeline refuses. `lost`: the frames the earlier clip gives up; `gone`: it gives up all of them. */
+export interface Overlap { earlier: TimelineClip; later: TimelineClip; at: number; lost: number; rounding: boolean; gone: boolean }
+
+/** The lowest picture track's clips as laid, one after the other. A clip that starts inside the
+ *  one before it wins its own start frame: the one before is cut short to end where it begins, so every clip plays in
+ *  sync with the timeline and the length stays. (Before, the later clip was skipped whole, and its stretch was black:
+ *  a clip ending at frame 1558.5, rounded up to 1559, and the next one starting at 1558 left 8.1 s of black.) The upper tracks stack, the later clip drawn over the earlier one, so they show the same frames. */
+export function layBaseTrack(clips: TimelineClip[], fps: number): { clips: Placed[]; overlaps: Overlap[] } {
+  const out: Placed[] = [];
+  const overlaps: Overlap[] = [];
+  for (const [k, c] of clips.entries()) {
+    const e = placeClip(c, k, fps);
+    for (let p = out[out.length - 1]; p && e.start < p.start + p.n; p = out[out.length - 1]) {
+      const lost = p.start + p.n - e.start;
+      const rounding = c.at >= p.c.at + secLen(p.c) - 1 / fps - 1e-9;
+      const gone = e.start <= p.start;
+      overlaps.push({ earlier: p.c, later: c, at: e.start, lost: gone ? p.n : lost, rounding, gone });
+      if (gone) out.pop();
+      else { p.n = e.start - p.start; break; }
+    }
+    out.push(e);
+  }
+  return { clips: out, overlaps };
+}
+
 /** The picture tracks the render draws, lowest first (muted ones left out), each with its clips as laid and its
- *  dissolves. The lowest track skips a clip that starts inside the one before it; the upper ones stack. */
-export function videoLayout(tl: Timeline): { track: TimelineTrack; clips: Placed[]; joins: (Join | undefined)[]; dropped: string[] }[] {
+ *  dissolves. On the lowest track a clip that starts inside the one before it cuts that one short (layBaseTrack); the
+ *  upper ones stack. */
+export function videoLayout(tl: Timeline): { track: TimelineTrack; clips: Placed[]; joins: (Join | undefined)[]; dropped: string[]; overlaps: Overlap[] }[] {
   const fps = tl.fps;
   const tracks = tl.tracks.filter((t) => t.kind === 'video' && !t.muted).sort((a, b) => (trackNo(a) - trackNo(b)) || a.id.localeCompare(b.id));
   return tracks.map((track, ti) => {
-    const clips: Placed[] = [];
-    let cursor = 0;
-    for (const [k, c] of track.clips.filter((x) => !x.muted).entries()) {
-      const e = placeClip(c, k, fps);
-      if (ti === 0) {
-        if (e.start < cursor) continue;     // validated away; a stray overlap is skipped, not stacked
-        cursor = e.start + e.n;
-      }
-      clips.push(e);
-    }
-    return { track, clips, ...dissolveJoins(clips, fps) };
+    const live = track.clips.filter((x) => !x.muted);
+    const { clips, overlaps } = ti === 0 ? layBaseTrack(live, fps) : { clips: live.map((c, k) => placeClip(c, k, fps)), overlaps: [] };
+    return { track, clips, ...dissolveJoins(clips, fps), overlaps };
   });
 }
 

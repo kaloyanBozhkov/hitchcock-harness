@@ -120,7 +120,7 @@ export function readScriptText(markdown: string, warn: { add: (file: string, wha
   let sceneId: string | undefined;
   for (const raw of body.split('\n')) {
     const l = raw.trim();
-    const h = /^###\s+(S\d+[A-Za-z-]*)\b/.exec(l);
+    const h = /^###\s+(S\d+(?:\.\d+)?[A-Za-z-]*)\b/.exec(l);
     if (h) sceneId = h[1];
     else if (/^###\s/.test(l)) sceneId = undefined; // "### Timing"
     const m = LINE_RE.exec(l);

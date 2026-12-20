@@ -1,7 +1,8 @@
 'use client';
 // "Sending it", the right part of a platform page (Release, stage 3 of 3; boards Platform and Phone). Every post is
 // made by hand in this copy: the user follows Alma's steps (ByHand), pastes the post's link or says it is posted, and
-// Alma records it. The page never posts: it writes the release file through the operations.
+// Alma records it. The page never posts: it writes the release file through the operations. A release with no final
+// yet: the steps by hand as a plain list, the post button locked with one quiet line saying why.
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useFilm } from '@/components/data/film';
@@ -9,10 +10,10 @@ import { useUIActions } from '@/components/data/ui';
 import { Btn } from '@/components/shell/atoms';
 import { IconFile } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
-import { appName, nextUp, platformStatus } from './derive';
+import { appName, nextUp, NO_FINAL_WHY, platformStatus } from './derive';
 import { outFile } from './outfile';
 import type { Platform, ReleaseFile } from './file';
-import { LINK_HOSTS, type FinalInfo } from './sendflow';
+import { handSteps, LINK_HOSTS, type FinalInfo } from './sendflow';
 import { type Place } from './platforms';
 import { placeForLink, placeNames, placePosts, placesOf } from './places';
 import { ByHand } from './ByHand';
@@ -27,7 +28,9 @@ export interface SendProps { rel: Rel; file: ReleaseFile; p: Platform; now: Date
 export function useFinalInfo(rel: Rel, file: ReleaseFile, pid?: string): FinalInfo {
   const { state } = useFilm();
   const ff = rel.view?.finalFile;
-  const f = file.final!;
+  const f = file.final;
+  // no final yet: no file; the page says "no final yet" where it would name it
+  if (!f) return { path: '', name: '' };
   const out = outFile(file, rel.view?.companions, ff?.bytes, pid);
   const path = out?.path ?? f.path;
   return { path, abs: state ? `${state.film.folder}/${path}` : undefined, name: f.name, bytes: out ? out.bytes : ff?.bytes, seconds: ff?.seconds, width: ff?.width, height: ff?.height, out };
@@ -39,17 +42,43 @@ export function SendingIt(props: Omit<SendProps, 'final'>) {
   return <PlatformSend {...props} final={final} />;
 }
 
-/** The part itself: the steps by hand. */
+/** The part itself: the steps by hand (with no final yet, the steps to come, locked). */
 export function PlatformSend(props: SendProps) {
   const { phone } = props;
+  const view = props.file.final ? 'hand' : 'nofinal';
   return (
-    <section aria-label="Sending it" data-send="hand" className={cn('flex min-h-0 flex-col gap-3 p-4',
+    <section aria-label="Sending it" data-send={view} className={cn('flex min-h-0 flex-col gap-3 p-4',
       phone ? 'w-full px-4' : props.layout === 'one' ? 'w-full border-t border-line px-5 pb-6' : 'w-[288px] flex-none overflow-y-auto border-l border-line @max-[760px]/page:w-[264px]')}>
       <div className="flex min-h-[30px] items-baseline gap-2"><h2 className="m-0 text-[14px] font-medium">Sending it</h2></div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 duration-200 animate-in fade-in-0">
-        <ByHand {...props} />
+      <div key={view} className="flex min-h-0 flex-1 flex-col gap-3 duration-200 animate-in fade-in-0">
+        {view === 'nofinal' ? <NoFinalYet {...props} /> : <ByHand {...props} />}
       </div>
     </section>
+  );
+}
+
+/** A release started before its final: the account, the plan and the steps by hand as a plain list, and the post
+ *  button locked with one quiet line, never an error. */
+function NoFinalYet({ file, p }: SendProps) {
+  const steps = handSteps(file, p);
+  return (
+    <>
+      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
+        <dt className="text-sub">From</dt><dd className="m-0 truncate" title={p.account}>{p.account}</dd>
+        <dt className="text-sub">File</dt><dd data-send-file-none className="m-0 text-sub">no final yet</dd>
+        <dt className="text-sub">Planned</dt><dd className="m-0">{`${p.wave.day}, about ${p.wave.about}`}</dd>
+      </dl>
+      {steps.length > 0 && (
+        <div data-hand-wait className="flex flex-col gap-1.5">
+          <span className="text-[12px] text-sub">By hand, once the final is named</span>
+          <ol className="m-0 flex list-none flex-col gap-1 p-0 text-[12.5px] text-ink-3">
+            {steps.map((s, i) => <li key={s.id} className="flex gap-2"><span className="w-4 flex-none text-right tabular-nums text-sub">{i + 1}</span><span className="min-w-0">{s.text}</span></li>)}
+          </ol>
+        </div>
+      )}
+      <button type="button" disabled data-post-now className="h-10 w-full flex-none cursor-not-allowed rounded-[9px] bg-ink text-[13.5px] font-medium text-bg opacity-40">Post it by hand</button>
+      <p data-go-why data-go-wait className="m-0 text-[12px] leading-[1.45] text-sub">{NO_FINAL_WHY}</p>
+    </>
   );
 }
 

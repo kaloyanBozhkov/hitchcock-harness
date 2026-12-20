@@ -3,10 +3,15 @@
 // out its length}. The older form, one clip whose `src` is an .srt file, keeps working beside it. Pure: SRT in and
 // out, the text split at a word, the line under a frame, and what a change of the film does to the lines.
 import type { Timeline, TimelineClip, TimelineTrack } from '@/server/types';
+import { alignedWords, byWords, fadeRamp, fades, putWords, revealSteps, stepsInSeconds, wordsAfterCut, wordsAfterTail, type RevealStep } from './wordSubs';
 
 // ---- SRT
 
-export interface Cue { a: number; b: number; lines: string[] }
+/** `steps` (a line word by word): from second `a` of the cut the first `n` words of `lines` show, nothing
+ *  before the first step; on whole frames. Absent: the cue shows whole. `fade` (a line on a track that fades
+ *  in): the strengths of the cue's first frames, one a frame, before it is at full strength; on a step, those of the
+ *  words that step brings in. Absent: it appears hard. */
+export interface Cue { a: number; b: number; lines: string[]; steps?: { a: number; n: number; fade?: number[] }[]; fade?: number[] }
 const srtTime = (s: string): number => {
   const m = /(\d+):(\d+):(\d+)[,.](\d+)/.exec(s);
   return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4].padEnd(3, '0').slice(0, 3)) / 1000 : NaN;
@@ -134,7 +139,19 @@ export function linesToSrt(clips: TimelineClip[], fps: number): string {
 
 // ---- the line under a frame
 
-export interface Shown { id: string; from: number; to: number; text: string }
+/** `steps`: the line word by word, frames counted from `from`. */
+export interface Shown { id: string; from: number; to: number; text: string; steps?: RevealStep[]; fade?: true }
+
+/** The cue the render draws for a subtitle line (render.ts, stream-plan.ts): its words over its frames, word by word
+ *  when its track says so and it carries its words' times. */
+export function lineCue(c: TimelineClip, t: Pick<TimelineTrack, 'kind' | 'reveal' | 'fade'>, fps: number): Cue {
+  const s = fr(c.at, fps), len = lenOf(c, fps);
+  const steps = byWords(t) ? revealSteps(c, fps, len) : undefined;
+  // a fade in: a whole line's ramp on the cue, word by word each step's own
+  const fade = fades(t);
+  const ramp = fade && !steps ? fadeRamp(len, fps) : [];
+  return { a: c.at, b: c.at + (c.out - c.in), lines: c.text!.split('\n'), ...(steps ? { steps: stepsInSeconds(steps, s, fps, fade ? { len } : undefined) } : {}), ...(ramp.length ? { fade: ramp } : {}) };
+}
 
 /** The lines the player and the render show: every text line of every captions track that is not muted, in time
  *  order. (An .srt clip's cues are added by whoever has read its file.) */
@@ -143,7 +160,12 @@ export function shownLines(tl: Timeline): Shown[] {
   const out: Shown[] = [];
   for (const t of tl.tracks) {
     if (t.kind !== 'captions' || t.muted) continue;
-    for (const c of t.clips) if (isLine(c) && !c.muted) { const s = fr(c.at, fps); out.push({ id: c.id, from: s, to: s + lenOf(c, fps), text: c.text! }); }
+    for (const c of t.clips) {
+      if (!isLine(c) || c.muted) continue;
+      const s = fr(c.at, fps), len = lenOf(c, fps);
+      const steps = byWords(t) ? revealSteps(c, fps, len) : undefined;
+      out.push({ id: c.id, from: s, to: s + len, text: c.text!, ...(steps ? { steps } : {}), ...(fades(t) ? { fade: true as const } : {}) });
+    }
   }
   return out.sort((a, b) => a.from - b.from);
 }
@@ -185,10 +207,14 @@ export function followFilm(t: TimelineTrack, ch: FilmChange, fps: number): void 
   for (const c of t.clips) {
     const s = fr(c.at, fps), e = s + lenOf(c, fps);
     const text = isLine(c);
-    const put = (at: number, len: number, inPlus = 0) => {
+    // a line's words stay on the lips: `gone`, the frames of the line [a, b) that went (from its start)
+    const put = (at: number, len: number, inPlus = 0, gone?: [number, number]) => {
       if (len < 1) return;
       const k: TimelineClip = { ...c, at: toS(at, fps) };
-      if (text) { k.in = 0; k.out = toS(len, fps); }
+      if (text) {
+        k.in = 0; k.out = toS(len, fps);
+        if (c.words) putWords(k, gone ? wordsAfterCut(c, toS(gone[0], fps), toS(gone[1], fps), k.out) : wordsAfterTail(c, k.out));
+      }
       else { k.in = r6(c.in + inPlus / fps); k.out = r6(k.in + len / fps); }
       next.push(k);
     };
@@ -201,7 +227,13 @@ export function followFilm(t: TimelineTrack, ch: FilmChange, fps: number): void 
       const map = (x: number) => (x <= from ? x : x <= to ? from + Math.round(((x - from) * (newTo - from)) / Math.max(1, to - from)) : x + newTo - to);
       if (s >= to) next.push({ ...c, at: toS(s + newTo - to, fps) });
       else if (e <= from || !text) next.push(c);
-      else { const a = map(s), b = Math.max(a + 1, map(e)); put(a, b - a); }
+      else {
+        const a = map(s), b = Math.max(a + 1, map(e));
+        put(a, b - a);
+        // inside a shot played faster or slower the words keep their place in the shot
+        const k = next[next.length - 1];
+        if (k && k.id === c.id && c.words) putWords(k, alignedWords(c)?.map((w) => ({ t: Math.min(Math.max(0, toS(b - a, fps) - 1 / 30), Math.max(0, toS(map(s + Math.round(w.t * fps)) - a, fps))), text: w.text })));
+      }
       continue;
     }
     const { from: r0, to: r1 } = ch, gone = r1 - r0;
@@ -209,10 +241,10 @@ export function followFilm(t: TimelineTrack, ch: FilmChange, fps: number): void 
     else if (s >= r1) next.push({ ...c, at: toS(s - gone, fps) });
     else if (s >= r0 && e <= r1) continue;                       // wholly inside what went
     else if (s < r0 && e > r1) {                                 // over the whole stretch
-      if (text) put(s, e - s - gone);
+      if (text) put(s, e - s - gone, 0, [r0 - s, r1 - s]);
       else { put(s, r0 - s); const right = next.length; put(r0, e - r1, r1 - s); if (next[right]) next[right] = { ...next[right], id: `${c.id}~${r1}` }; }
     } else if (s < r0) put(s, r0 - s);                            // its end went
-    else put(r0, e - r1, r1 - s);                                 // its start went
+    else put(r0, e - r1, r1 - s, [0, r1 - s]);                    // its start went
   }
   t.clips = next.sort((a, b) => a.at - b.at);
 }

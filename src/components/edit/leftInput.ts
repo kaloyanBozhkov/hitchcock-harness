@@ -38,6 +38,8 @@ export function gapsOf(parts: LeftAnswer['cuts'] | undefined, tl: Timeline | und
 }
 
 export interface LeftParts {
+  /** The live flow has one yes at the end (v3.5 and later, FilmState.flow, lib/flow-version.ts oneApproval). */
+  oneYes?: boolean;
   /** The cut on screen, split at its shots (shots.ts shotTimeline). */
   tl: Timeline | undefined;
   /** The version the cut is (the one it equals), else the newest (useCut's `ref`). */
@@ -87,14 +89,16 @@ export function leftInputOf(p: LeftParts): LeftInput | undefined {
     master: { state: edited || p.masterState === 'cancelled' ? 'none' : p.masterState ?? 'none', stale: edited ? undefined : p.masterStale, newest, ...(gap ? { gap } : {}) },
     release: d?.release, ...(finalGap ? { finalGap } : {}), ticks: d?.ticks ?? {},
     ...(p.early?.length ? { early: p.early } : {}),
+    ...(p.oneYes ? { oneYes: true } : {}),
   };
 }
 
 /** What's next before there is a cut (no script yet): the early steps and the seven after them, nothing counted from a
  *  cut. `data`: the left route's answer (the release file), when the page has it. */
-export function leftInputBefore(early: NonNullable<LeftInput['early']>, data?: LeftAnswer): LeftInput {
+export function leftInputBefore(early: NonNullable<LeftInput['early']>, data?: LeftAnswer, oneYes?: boolean): LeftInput {
   return {
     cut: '', versions: [], ready: true, sound: { music: 0, effects: 0 }, subs: { lines: 0, srt: 0, unread: 0 }, master: { state: 'none' },
     ...(data?.release ? { release: data.release } : {}), ticks: data?.ticks ?? {}, early,
+    ...(oneYes ? { oneYes: true } : {}),
   };
 }

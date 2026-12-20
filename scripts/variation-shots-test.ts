@@ -1,9 +1,9 @@
 // A variation of only some shots of a take: variation.json's `shots` read leniently, matched to the take's
-// shots as the Takes view names them, and the words the row says. Run: npx tsx scripts/variation-shots-test.ts
+// shots as the Takes view names them, the words the row says, and which shots the row leaves out. Run: npx tsx scripts/variation-shots-test.ts
 import assert from 'node:assert/strict';
 import { readVariation } from '../src/server/edit/shots';
 import { shotsOf, type TakeShots } from '../src/components/edit/shots';
-import { changedPlaces, readVariedShots, shotsWords, variedOf } from '../src/components/edit/variedShots';
+import { changedPlaces, leftOut, readVariedShots, shotsWords, variedOf } from '../src/components/edit/variedShots';
 import { mockShots } from '../src/fixtures/shots';
 
 let n = 0, bad = 0;
@@ -71,6 +71,15 @@ ok('the sample film: S3 sample take A variation 1 changed only shot 2', () => {
   const vs = variedOf(shotsOf(v1), v1.variation!.shots)!;
   assert.equal(vs.words, 'shot 2 only');
   assert.deepEqual([...vs.changed!], [2]);
+});
+
+ok('the row draws only the changed shots: the rest are left out unless the film uses them', () => {
+  const two = variedOf(shots, ['4a'])!;
+  assert.deepEqual(shots.filter((s) => !leftOut(two.changed, s, false)).map((s) => s.i), [4], 'only 4a is drawn; 4b, under the same Shot 4, is not');
+  assert.equal(leftOut(two.changed, shots[0], true), false, 'an unchanged shot the film uses (or selected, or watched) is still drawn');
+  assert.equal(leftOut(undefined, shots[0], false), false, 'a variation of the whole take, or an ordinary take: every shot drawn');
+  const both = variedOf(shots, ['3', '4a'])!;
+  assert.deepEqual(shots.filter((s) => !leftOut(both.changed, s, false)).map((s) => s.n), [3, 4]);
 });
 
 console.log(`${n - bad}/${n} passed`);

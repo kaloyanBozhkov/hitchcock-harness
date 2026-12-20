@@ -10,7 +10,8 @@
 //   - the safe swaps (`safeSwaps`): the shots that are the same in two layouts, the same framing and the same line;
 //   - the warnings of a swap (`swapCheck`): a line that no longer matches the picture, a shot that no longer fits its
 //     place. A swap is never refused for them (the user's choice, 19 Nov: "Way 2 with safe swaps marked");
-//   - the step that puts a layout in the film (`chooseLayout`).
+//   - the step that puts a layout in the film (`chooseLayout`);
+//   - every layout's takes at once, one block a layout (`layoutBlocks`).
 import type { Timeline, TimelineClip } from '@/server/types';
 import { keepCleaned } from './cleaned';
 import { buildScene, type Pace, type PlanScene, type PrevizLine, type TakeIn } from './planned';
@@ -29,7 +30,17 @@ export interface PrevizIn { n: number; shots: LayoutShotIn[]; lines: PrevizLine[
 export interface BoardsIn { version: string; take?: number; shots: { shot: string; src: string }[]; shown?: boolean }
 /** A take of a scene and the layout it was made from: the previz take its record of what was sent names (`record`), else
  *  the newest previz take written before the take was made (`time`; the take's record is missing). */
-export interface TakeLayoutIn { src: string; name: string; previzTake?: number; storyboard?: string; made?: number; seconds?: number; landed: boolean }
+export interface TakeLayoutIn {
+  src: string; name: string; previzTake?: number; storyboard?: string; made?: number; seconds?: number; landed: boolean;
+  /** The words spoken in the take (its transcript), when read: only by the lines rule (`byLines`), for a take made before
+   *  any previz take of its scene. */
+  words?: string;
+}
+/** How a scene's layouts are told apart. `byLines` (the films the placing engine is on for: there each take's
+ *  pieces are filed under shot columns by the words spoken): two previz takes are one layout when their spoken lines are
+ *  the same in the same order (`sameLines`), and a take made before every previz take of its scene goes with the layout
+ *  its words match best. Off (every other film): the frame-by-frame rule (`sameLayout`), as before. */
+export interface LayoutRule { byLines?: boolean }
 
 export interface LayoutShot {
   /** Its place in the layout, 1, 2, 3 … (the column and the shot number the timeline uses). */
@@ -54,8 +65,9 @@ export interface Layout {
   storyboard?: string;
   shots: LayoutShot[];
   lines: PrevizLine[];
-  /** The takes made from it (their files), and how each is known to be: recorded at submission, or by its date. */
-  takes: { src: string; name: string; how: 'record' | 'time'; landed: boolean; seconds?: number }[];
+  /** The takes made from it (their files), and how each is known to be: recorded at submission, by its date, or (the
+   *  lines rule only) made before any previz take of its scene and put with the layout its words match best. */
+  takes: { src: string; name: string; how: 'record' | 'time' | 'before'; landed: boolean; seconds?: number }[];
   /** The layout the shown storyboard was made from: the scene's newest. */
   current: boolean;
 }
@@ -100,12 +112,115 @@ export function sameLayout(a: PrevizIn, b: PrevizIn, fps = 24): boolean {
   return a.lines.every((l, i) => norm(l.text) === norm(b.lines[i].text) && Math.abs(l.t[0] - b.lines[i].t[0]) <= f && Math.abs(l.t[1] - b.lines[i].t[1]) <= f);
 }
 
+// ---- the lines rule (two layouts with the same content are one layout): the same words, the same spoken lines in the same order. A camera change, a timing change, a silent
+// shot added or dropped, a line moved into its own shot: the same layout. A line added, dropped or moved to another
+// scene: another layout.
+
+const words = (s: string): string[] => norm(s).split(' ').filter(Boolean);
+/** The longest run of words two lists share in order (its length). */
+function lcs(a: string[], b: string[]): number {
+  if (!a.length || !b.length) return 0;
+  let prev = new Array<number>(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = new Array<number>(b.length + 1).fill(0);
+    for (let j = 1; j <= b.length; j++) cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+    prev = cur;
+  }
+  return prev[b.length];
+}
+/** How alike two lines' words are, 0 to 1: twice the words they share in order over the words of both (the Dice
+ *  measure on the longest common run). Lower case, no punctuation. */
+export function lineLikeness(a: string, b: string): number {
+  const x = words(a), y = words(b);
+  if (!x.length && !y.length) return 1;
+  return (2 * lcs(x, y)) / (x.length + y.length);
+}
+/** Two spoken lines are the same line, reworded or not, when they are this alike and said by the same person. 0.6: a
+ *  reworded line ("Yes! Wait, does that mean the lamp stays dark tonight?" / "Oh, right. Wait, does that mean the lamp
+ *  will stay dark all night?") is well above it; two different turns of one film are well below ("Well, it depends. The
+ *  tide decides." / "Well, I did say the tide decides, didn't I?"). scripts/layouts-test.ts measures both. */
+export const SAME_LINE = 0.6;
+
+/** A scene's spoken parts as turns: one a speaker, the lines a speaker says one after another joined (so a line split in
+ *  two, or two put together, is still the same). */
+function turns(lines: PrevizLine[]): { who: string; text: string }[] {
+  const out: { who: string; text: string }[] = [];
+  for (const l of [...lines].sort((a, b) => a.t[0] - b.t[0])) {
+    const who = l.who.trim().toUpperCase(), last = out[out.length - 1];
+    if (last && last.who === who) last.text = `${last.text} ${l.text}`; else out.push({ who, text: l.text });
+  }
+  return out;
+}
+/** Two previz takes have the same lines: as many turns, in the same order, each by the same speaker and the same line
+ *  (`SAME_LINE`). Their shots and times are not compared. */
+export function sameLines(a: PrevizIn, b: PrevizIn): boolean {
+  const x = turns(a.lines), y = turns(b.lines);
+  return x.length === y.length && x.every((t, i) => t.who === y[i].who && lineLikeness(t.text, y[i].text) >= SAME_LINE);
+}
+/** How well a take's words match a layout's lines, 0 to 1 (`lineLikeness` over the whole scene). */
+export const wordsMatch = (said: string, lines: PrevizLine[]): number => lineLikeness(said, [...lines].sort((a, b) => a.t[0] - b.t[0]).map((l) => l.text).join(' '));
+
+/** The scene's layouts by the lines rule (see `LayoutRule`). */
+function layoutsByLines(previz: PrevizIn[], boards: BoardsIn[], takes: TakeLayoutIn[]): Layout[] {
+  const byN = new Map(previz.map((p) => [p.n, p]));
+  const asc = [...previz].sort((a, b) => a.n - b.n);
+  // the previz takes with the same lines are one group, wherever they fall (compared with the group's newest)
+  const groups: number[][] = [];
+  for (const p of asc) {
+    const g = groups.find((x) => sameLines(byN.get(x[x.length - 1])!, p));
+    if (g) g.push(p.n); else groups.push([p.n]);
+  }
+  const groupOf = (n: number) => groups.find((g) => g.includes(n))!;
+  const first = Math.min(...asc.map((p) => p.written));
+  const placed = takes.map((t) => {
+    if (t.previzTake !== undefined && byN.has(t.previzTake)) return { t, g: groupOf(t.previzTake), p: t.previzTake as number | undefined, how: 'record' as const };
+    if (t.made !== undefined && t.made < first) {
+      // made before any previz take of its scene: the group whose lines its words match best (the newest when equal, or
+      // when its words are not known)
+      const scored = groups.map((g) => ({ g, s: t.words ? wordsMatch(t.words, byN.get(Math.max(...g))!.lines) : 0 }));
+      const best = scored.reduce((a, b) => (b.s >= a.s ? b : a));
+      return { t, g: best.g, p: undefined, how: 'before' as const };
+    }
+    const before = t.made === undefined ? [] : asc.filter((p) => p.written <= t.made!);
+    const p = (before.length ? before[before.length - 1] : asc[asc.length - 1]).n;
+    return { t, g: groupOf(p), p: p as number | undefined, how: 'time' as const };
+  });
+  const shown = boards.find((b) => b.shown);
+  // a group is a layout when a take is under it or the shown storyboard was made from it; the newest when none is
+  const keys = new Set<number>(placed.flatMap((x) => (x.p !== undefined ? [x.p] : [])));
+  if (shown?.take !== undefined && byN.has(shown.take)) keys.add(shown.take);
+  const used = groups.filter((g) => placed.some((x) => x.g === g) || g.some((n) => keys.has(n)));
+  if (!used.length) used.push(groupOf(asc[asc.length - 1].n));
+  used.sort((a, b) => Math.min(...a) - Math.min(...b));
+  return used.map((g, i) => {
+    // its previz take: the newest that a video or the shown storyboard came from, else the newest of the group
+    const from = g.filter((n) => keys.has(n));
+    const key = Math.max(...(from.length ? from : g));
+    const p = byN.get(key)!;
+    const made = boards.filter((b) => b.take !== undefined && g.includes(b.take));
+    const named = placed.filter((x) => x.g === g && x.t.storyboard).map((x) => x.t.storyboard!);
+    // its storyboard: the shown one when it is made from it, else the newest made from its previz take, else from the group
+    const vNo = (b: BoardsIn) => Number(b.version.slice(1));
+    const sb = made.find((b) => b.shown) ?? made.filter((b) => b.take === key).sort((a, b) => vNo(b) - vNo(a))[0]
+      ?? made.sort((a, b) => vNo(b) - vNo(a))[0] ?? boards.find((b) => named.includes(b.version));
+    const mine = placed.filter((x) => x.g === g);
+    return {
+      n: i + 1, key, previz: [...g].sort((a, b) => a - b), ...(sb ? { storyboard: sb.version } : named[0] ? { storyboard: named[0] } : {}),
+      shots: layoutShots(p, sb), lines: p.lines,
+      takes: mine.map((x) => ({ src: x.t.src, name: x.t.name, how: x.how, landed: x.t.landed, ...(x.t.seconds !== undefined ? { seconds: x.t.seconds } : {}) })),
+      current: !!shown && shown.take !== undefined && g.includes(shown.take),
+    };
+  });
+}
+
 /** The layouts of one scene, oldest first. A layout is a previz take a video was made from, or the one the shown
  *  storyboard was made from; previz takes in between that no video and no shown storyboard came from are not layouts
  *  (they are the work towards the next one), and two previz takes laid out the same are one layout. A take whose record
- *  does not say is given the newest previz take written before it was made. Empty when the scene has no previz take. */
-export function sceneLayouts(previz: PrevizIn[], boards: BoardsIn[], takes: TakeLayoutIn[], fps = 24): Layout[] {
+ *  does not say is given the newest previz take written before it was made. Empty when the scene has no previz take.
+ *  `rule.byLines`: the lines rule instead (see `LayoutRule`), for the films the placing engine is on for. */
+export function sceneLayouts(previz: PrevizIn[], boards: BoardsIn[], takes: TakeLayoutIn[], fps = 24, rule: LayoutRule = {}): Layout[] {
   if (!previz.length) return [];
+  if (rule.byLines) return layoutsByLines(previz, boards, takes);
   const byN = new Map(previz.map((p) => [p.n, p]));
   const asc = [...previz].sort((a, b) => a.n - b.n);
   const fromTime = (made?: number) => {
@@ -309,6 +424,39 @@ export function chooseLayout(tl0: Timeline, scene: string, l: Layout, put: { tak
   // the cleaned dialogue of the clips that went goes with them (cleaned.ts)
   const kept = keepCleaned(tl0, tl);
   return { tl: kept.tl, words: `${scene}: Layout ${l.n} in the film (${src}), ${what}${was && was.n !== l.n ? `, in place of Layout ${was.n}` : ''}${kept.said.length ? `; ${kept.said.join('; ')}` : ''}` };
+}
+
+// ---- every layout at once (Layout 2 under Layout 1): the Takes view's "All layouts" tab draws one block a layout, one under the other, each with its own
+// columns, as its own tab would draw it.
+
+export interface LayoutBlock<T> {
+  layout: Layout;
+  /** The takes its grid draws: the scene's takes made from it; the block of the film's layout also has every take the
+   *  scene's layouts do not claim (a pick-up, another scene's take), which each tab draws today, so none is drawn twice. */
+  takes: T[];
+  /** The layout the film uses for the scene. */
+  inFilm: boolean;
+  /** The block drawn as the film's layout's tab is (the playhead, the film's numbers, the unclaimed takes): the film's
+   *  layout, else the one the tabs open on. */
+  home: boolean;
+  /** Another layout than the film's: its shots go into places of the film's layout, as from its tab. */
+  foreign: boolean;
+}
+/** The blocks of the "All layouts" view of `scene`, oldest layout first. `inFilm`: the layout the cut uses (layoutInCut);
+ *  without one, none is foreign and the unclaimed takes go with the shown storyboard's layout, else the newest, as the
+ *  tabs open on it. */
+export function layoutBlocks<T extends { src: string; scene: string }>(layouts: Layout[], scene: string, takes: T[], inFilm?: Layout): LayoutBlock<T>[] {
+  const home = inFilm ?? layouts.find((l) => l.current) ?? layouts[layouts.length - 1];
+  return layouts.map((l) => ({
+    layout: l,
+    takes: takes.filter((t) => {
+      const own = t.scene === scene ? layoutOfTake(layouts, t.src) : undefined;
+      return own ? own.key === l.key : l.key === home?.key;
+    }),
+    inFilm: !!inFilm && inFilm.key === l.key,
+    home: l.key === home?.key,
+    foreign: !!inFilm && inFilm.key !== l.key,
+  }));
 }
 
 /** "Layout 2 · previz take 9 · boards v6 · 1 take": a layout in a few words. */

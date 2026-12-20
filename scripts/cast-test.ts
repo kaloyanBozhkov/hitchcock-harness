@@ -1,5 +1,5 @@
 // npm run cast:test
-// The cast as the board and the character pages read it (ASKS 46, 14 Nov 2026), on synthetic film folders of the shape
+// The cast as the board and the character pages read it, on synthetic film folders of the shape
 // A sample film has: a character taken whole from the library (a face pick file and a sheet, no rounds),
 // a character in two looks whose video element is filed under its looks (elements/C04a, elements.json "C04a"), a group,
 // a character with no lines, and one still at the face round. Checks the two lines that were false on 14 Nov ("no
@@ -16,7 +16,7 @@ import { blockOrder } from '../src/components/characters/CharacterView';
 import { clothingParts, faceDone, faceParts, elementParts, voiceDone } from '../src/components/lib/derive';
 import { flowOf } from '../src/components/lib/flow';
 import { waitItemsOf } from '../src/components/flow/waitList';
-import type { TastePickX } from '../src/server/films/read/taste';
+import { readTasteAll, tasteFor, type TastePickX } from '../src/server/films/read/taste';
 import type { CharacterRef, FilmState } from '../src/server/types';
 import { asksId, castByKind, castKey, groupLine, lookOfWait, memberOf, plainName, scenesWords, waitAbout } from '../src/components/lib/castKinds';
 import { memberLine, castTabLine } from '../src/components/cast/CastTab';
@@ -105,6 +105,65 @@ async function voiceFromTaste(): Promise<void> {
   }
 }
 
+/** The clothing picked on Alma's card: the harness writes the taste.md row at the press
+ *  with the card's title, "C01 Maren: which clothing? (round 1)", and the option "C01-r5-2"; that row is the pick at
+ *  once, before Alma copies pick-wardrobe.png, so the app's own clothing entry does not come back meanwhile. */
+async function clothingFromTaste(): Promise<void> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cast-test-clothing-'));
+  try {
+    await put(dir, 'cast/C01-maren/r1-faces/C01-r1-1.png', Buffer.concat([PNG, Buffer.from('f1')]));
+    await put(dir, 'cast/C01-maren/pick-face.png', Buffer.concat([PNG, Buffer.from('f1')]));
+    for (const i of [1, 2, 3, 4]) await put(dir, `cast/C01-maren/r5-wardrobe/C01-r5-${i}.png`, Buffer.concat([PNG, Buffer.from(`w${i}`)]));
+    const row = (what: string, pick: string): TastePickX => ({ film: 'Test', date: '2026-11-30', what, prediction: 'C01-r5-4', pick, right: false });
+    const read = async (rows: TastePickX[]) => (await readCharacters({ dir, warn: new Warnings() }, undefined, rows, false)).find((c) => c.id === 'C01')!;
+    const st = (c: CharacterRef) => ({ characters: [c], locations: [], scenes: [], spend: { lines: [] }, film: { status: 'in-progress' } } as unknown as FilmState);
+    const before = await read([]);
+    ok('clothing: the round landed and nothing picked, the app lists its clothing entry', waitItemsOf(flowOf(st(before), [])).some((x) => x.key === 'gate:pick:C01:clothing'), waitItemsOf(flowOf(st(before), [])).map((x) => x.key));
+    const after = await read([row('C01 Maren: which clothing? (round 1)', '**C01-r5-2**: 2 · Rich: the oilskin coat over a grey wool jumper')]);
+    ok('clothing: the harness\'s row "which clothing?" is the pick (r5-2), and the prediction is read', after.wardrobe?.pick?.candidateId === 'r5-2' && after.wardrobe.rounds[0]?.prediction === 'r5-4', [after.wardrobe?.pick, after.wardrobe?.rounds[0]?.prediction]);
+    ok('clothing: picked by that row, the entry is not on "Waiting for you"', !waitItemsOf(flowOf(st(after), [])).some((x) => x.key === 'gate:pick:C01:clothing'), waitItemsOf(flowOf(st(after), [])).map((x) => x.key));
+    const face = await read([row('C01 Maren: which face? (in the oilskin clothing)', '**C01-r5-2**: 2')]);
+    ok('clothing: a face row that mentions clothing stays a face row (no clothing pick from it)', !face.wardrobe?.pick, face.wardrobe?.pick);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** A character made from one picture (a film's C03): cast/C03-boy/pick.png, no
+ *  pick-face.png, no rounds. Not approved by itself; Alma's taste row "C03 lock: … " with the pick **locked** approves
+ *  it, and so it does when it sits after an empty line inside the record's table (taste.md had one,
+ *  and every row after it was read as no row). */
+async function onePictureSheet(): Promise<void> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cast-test-onepic-'));
+  try {
+    await put(dir, 'cast/C03-boy/pick.png');
+    const read = async (rows: TastePickX[]) => (await readCharacters({ dir, warn: new Warnings() }, undefined, rows, false)).find((c) => c.id === 'C03')!;
+    const st = (c: CharacterRef) => ({ characters: [c], locations: [], scenes: [], spend: { lines: [] }, film: { status: 'in-progress' } } as unknown as FilmState);
+    const before = await read([]);
+    ok('one picture: the sheet is read, not approved', before.sheet?.path === 'cast/C03-boy/pick.png' && !before.sheet.approved && !before.reused, before.sheet);
+    ok('one picture: its sheet waits in "Waiting for you"', waitItemsOf(flowOf(st(before), [])).some((x) => x.key === 'gate:pick:C03:sheet'), waitItemsOf(flowOf(st(before), [])).map((x) => x.key));
+    const repo = await mkdtemp(path.join(os.tmpdir(), 'cast-test-taste-'));
+    try {
+      const head = '| Date | Film | Choice | The candidates | The pick | The user\'s words | Predicted | Right? | What it says |\n|---|---|---|---|---|---|---|---|---|\n';
+      const old = '| 2026-11-30 | Old Film | C01 sheet | v1 (1) | **approved** | – | – | – | x |\n';
+      const lock = '| 2026-12-18 | Test | C03 lock: the boy (sheet v1, made as a test picture; no face round, no voice) | cast/C03-boy/pick.png (1) | **locked** | "ok" | – | – | Locked as shown. |\n';
+      await writeFile(path.join(repo, 'taste.md'), `# Taste\n\n## The record\n\n${head}${old}\n${lock}\n## Score\n\n| a | b |\n|---|---|\n| 1 | 2 |\n`);
+      const w = new Warnings();
+      const all = await readTasteAll(repo, w);
+      const rows = tasteFor(all, ['Test']);
+      ok('taste: a row after an empty line inside the table is read', rows.length === 1 && rows[0].what.startsWith('C03 lock') && rows[0].pick === 'locked', all.map((r) => r.what));
+      ok('taste: the empty line is named in the warnings, and the next table stays its own', w.list.some((x) => /line 8: an empty line inside the table/.test(x)) && all.length === 2, w.list);
+      const after = await read(rows);
+      ok('one picture: Alma\'s "C03 lock" row approves it', after.sheet?.approved === true, after.sheet);
+      ok('one picture: approved, its sheet no longer waits', !waitItemsOf(flowOf(st(after), [])).some((x) => x.key === 'gate:pick:C03:sheet'), waitItemsOf(flowOf(st(after), [])).map((x) => x.key));
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
 const dir = await film();
 try {
@@ -155,6 +214,8 @@ try {
   await rm(dir, { recursive: true, force: true });
 }
 await voiceFromTaste();
+await clothingFromTaste();
+await onePictureSheet();
 await propVersions();
 byKind();
 reviewR3();
@@ -178,6 +239,13 @@ async function propVersions(): Promise<void> {
     const car = locs[0]?.props?.find((p) => p.id === 'P05');
     ok('a prop in root versions: one round of its four versions', car?.rounds?.length === 1 && car.rounds[0].candidates.map((c) => c.id).join() === 'v1,v2,v3,v4', car?.rounds);
     ok('a prop in root versions: the pick is the version pick.png copies', car?.pick === 'v4', car?.pick);
+    // working files beside the versions (a painted tide chart): inputs, crops, show copies, comparisons
+    // and an upscale are not versions; a "-9x16" or "-cleaned" version still is
+    for (const f of ['P02-tide-chart-v1.png', 'P02-tide-chart-v4-9x16.png', 'P02-tide-chart-v5-cleaned.png', 'P02-input-chart-crop.png', 'P02-input-v2-cropped.png',
+      'P02-real-chart-scan-4x.png', 'P02-tide-chart-v4-show.jpg', 'P02-tide-chart-v3-beside-keeper.jpg', 'P02-v5-as-photographed-beside-cleaned.jpg', 'P05-closing-picture-v1.png']) await put(dir, `props/P02-tide-chart/${f}`, Buffer.concat([PNG, Buffer.from(f)]));
+    const chart = (await readLocations({ dir, warn: new Warnings() }, new Map(), new Map(), new Map(), new Map(), []))[0]?.props?.find((p) => p.id === 'P02');
+    ok('a prop\'s working files are not versions', chart?.rounds?.length === 1 && chart.rounds[0].candidates.map((c) => c.id).join() === 'v1,v4-9x16,v5-cleaned', chart?.rounds?.map((r) => r.candidates.map((c) => c.id)));
+    await rm(path.join(dir, 'props/P02-tide-chart'), { recursive: true, force: true });
     const st = structuredClone(castKindState('sample-cast-looks')!);
     st.locations = [{ ...st.locations[0], props: locs[0].props }, ...st.locations.slice(1).map((l) => ({ ...l, props: [] }))];
     const cb = castByKind(st, flowOf(st, []));

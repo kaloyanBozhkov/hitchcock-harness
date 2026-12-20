@@ -15,9 +15,10 @@
 // out of the rows and of every count of takes ("new" tags, the strip's dots); a clip of the copy in the cut marks the
 // pick-up's own shot as in the film. Nothing on disk is changed.
 import type { Timeline } from '@/server/types';
-import { genOf, shotPlaces, takeFolder, takeLabel, type GenPlan, type Made } from '@/components/shots/places';
-import { parseShotId } from './shotCols';
-import { shotsOf, type BySrc, type TakeShots } from './shots';
+import { genOf, placeTag, shotPlaces, takeFolder, takeLabel, type GenPlan, type Made } from '@/components/shots/places';
+import { parseShotId, plainTag, sceneTag } from './shotCols';
+import { madeFromOf, shotsOf, withMadeFrom, type BySrc, type TakeShots } from './shots';
+import { withUnderPlan } from './shotPlan';
 
 /** A shot shown in the "Other shots" column: its take's file and its place in the take (1, 2, 3 …). */
 export const otherKey = (src: string, i: number): string => `${src}|${i}`;
@@ -64,10 +65,32 @@ export function copiesOf(takes: TakeShots[]): Map<string, string> {
  *  blocks keep their own ways (a take with a `group` is a test). */
 export const isPickup = (t: TakeShots): boolean => !t.group && !t.variation && genOf(t.src) !== t.scene && /^FIX-/i.test(genOf(t.src));
 
-/** The cut with every clip of a copy played from the take it copies. */
+/** A pick-up's take that is a new beat put into its scene, not a redo of any of its shots (FIX-calm-S1, two
+ *  close-ups that go after S1 shot 1): nothing on record says which shots it redoes. A pick-up redoes shots when its
+ *  folder has a stands record (`<G>-stands.json`); when the server numbered its shots by its scene's (`ids`/`tags`: its
+ *  shots file or its previz says "5", "4B", "3, 4"); when its shots file or newest prompt names any shot other than 1, 2,
+ *  3 … in order; or when it is the whole scene again (as many shots as the scene's own shots file, or more). A shots
+ *  file of "1", "2" alone cannot tell a redo of the scene's shots 1 and 2 from two new shots, and is read as new shots:
+ *  the take then goes in place of its own pick-up's clips, else at the playhead, never over a shot of the scene by guess.
+ *  Without its folder's shot list (not read yet, or none) it is not called new. */
+export function newBeatOf(t: TakeShots, gens: GenPlan[]): boolean {
+  if (!isPickup(t) || t.ids || t.tags) return false;
+  const g = gens.find((x) => x.name === genOf(t.src));
+  if (!g || g.stands) return false;
+  const lists = [g.plan?.map((p) => p.id), g.prompt].filter((x): x is string[] => !!x?.length);
+  if (!lists.length || !lists.every((ids) => ids.every((x, k) => placeTag(x) === String(k + 1)))) return false;
+  const whole = gens.find((x) => x.name === t.scene)?.plan?.length;
+  return !!whole && Math.max(...lists.map((x) => x.length)) < whole;
+}
+
+/** The cut with every clip of a copy played from the take it copies, and every clip of a processed copy (`madeFrom`,
+ * ) from the take it was made from. */
 export function unCopied(cut: Timeline | undefined, alias: Map<string, string>): Timeline | undefined {
-  if (!cut || !alias.size) return cut;
-  return { ...cut, tracks: cut.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => (c.src && alias.has(c.src) ? { ...c, src: alias.get(c.src)! } : c)) })) };
+  if (!cut) return cut;
+  const made = madeFromOf(cut);
+  if (!alias.size && !made.size) return cut;
+  const orig = (src: string) => alias.get(made.get(src) ?? src) ?? made.get(src);
+  return { ...cut, tracks: cut.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => { const o = c.src ? orig(c.src) : undefined; return o ? { ...c, src: o } : c; }) })) };
 }
 
 /** The numbers a take's shots get from their places, or undefined when they do not make a whole set (two shots of one
@@ -92,6 +115,20 @@ function numbersOf(own: { n: number; i: number; tag?: string }[], place: (i: num
   return { ids: parts.map((x) => x.n), ...(lettered ? { tags: parts.map((x) => x.tag) } : {}) };
 }
 
+/** The numbers of a take whose shots stand in more than one scene: `ids` each shot's place number in its own
+ *  scene, `tags` every shot's id, a shot of another scene than `home` named with it ("S3:4"; shotCols.ts sceneTag).
+ *  Undefined when two shots of one scene stand for one place. */
+function splitNumbers(own: { n: number; i: number; tag?: string }[], place: (i: number) => string | undefined, scenes: string[], home: string): { ids: number[]; tags: string[] } | undefined {
+  const parts = own.map((s, k) => {
+    const p = place(s.i);
+    const id = p !== undefined ? parseShotId(plainTag(p)) : undefined;
+    const x = id ?? { n: s.n, tag: plainTag(s.tag ?? String(s.n)) };
+    return { n: x.n, tag: scenes[k] !== home ? `${scenes[k]}:${x.tag}` : x.tag };
+  });
+  if (new Set(parts.map((x) => x.tag)).size !== parts.length) return undefined;
+  return { ids: parts.map((x) => x.n), tags: parts.map((x) => x.tag) };
+}
+
 /** The takes as the Takes view lists them (see the head of this file). `gens` and `checks` are the Shots page's
  *  (GET …/shotlist); without them the pick-ups keep the numbers the server gave. `keep`: the last answer's `placed`. */
 export function pickupView(input: {
@@ -99,8 +136,11 @@ export function pickupView(input: {
   gens?: GenPlan[]; checks?: Record<string, number[]>; cut?: Timeline; keep?: Map<string, Placed>;
 }): PickupView {
   const alias = copiesOf(input.takes);
-  // a pick-up's take named as the cut names it: "FIX-tight-S6 · take 2" (the server says "FIX tight S6 · take 2")
-  const listed = input.takes.filter((t) => !alias.has(t.src)).map((t) => (isPickup(t) ? { ...t, name: `${genOf(t.src)} · ${lower(takeLabel(t.name, genOf(t.src)))}` } : t));
+  // a pick-up's take named as the cut names it: "FIX-near-S6 · take 2" (the server says "FIX close S6 · take 2")
+  // a pick-up's scene is its stands record's when it names one ("FIX-S34-reel" is no scene "S34"; its record
+  // says S4, the scene of most of its shots)
+  const recScene = (t: TakeShots) => input.gens?.find((g) => g.name === genOf(t.src))?.stands?.scene;
+  const listed = input.takes.filter((t) => !alias.has(t.src)).map((t) => (isPickup(t) ? { ...t, ...(recScene(t) && recScene(t) !== t.scene ? { scene: recScene(t)! } : {}), name: `${genOf(t.src)} · ${lower(takeLabel(t.name, genOf(t.src)))}` } : t));
   const placed = new Map<string, Placed>();
   const other = new Set<string>();
   const stands = new Map<string, { label?: string; note?: string; conflict?: string }>();
@@ -110,23 +150,28 @@ export function pickupView(input: {
     const list = shotPlaces({
       scenes: input.scenes.map((s) => ({ id: s.id, title: s.title ?? s.id, ...(s.shots ? { shots: s.shots } : {}) })),
       gens: input.gens,
-      takes: listed.map((t) => ({ ...t, ...(checks[takeFolder(t.src)] ? { planned: checks[takeFolder(t.src)] } : {}) })),
+      // a take its under.json places among another's shots is placed by its numbers there (a scene's
+      // take 2 that is shots 3–7 of take 1's plan, so a pick-up after it in the cut does not stand for "6–7")
+      takes: withUnderPlan(listed, input.cut).map((t) => ({ ...t, ...(checks[takeFolder(t.src)] ? { planned: checks[takeFolder(t.src)] } : {}) })),
       cut: unCopied(input.cut, alias),
     });
     // every shot of every take: the place it stands for, or none (with whether the film uses it)
-    const where = new Map<string, { place?: string; inFilm: boolean }>();
+    const where = new Map<string, { place?: string; scene?: string; inFilm: boolean }>();
+    let sceneNow = '';
     const put = (m: Made, place?: string) => {
       const k = otherKey(m.src, m.i);
-      if (!where.has(k) || (place && !where.get(k)!.place)) where.set(k, { ...(place ? { place } : {}), inFilm: m.inFilm });
+      if (!where.has(k) || (place && !where.get(k)!.place)) where.set(k, { ...(place ? { place, scene: sceneNow } : {}), inFilm: m.inFilm });
       if (m.label || m.note || m.conflict) stands.set(k, { ...(m.label ? { label: m.label } : {}), ...(m.note ? { note: m.note } : {}), ...(m.conflict ? { conflict: m.conflict } : {}) });
     };
     for (const s of list.scenes) {
+      sceneNow = s.id;
       for (const v of s.versions) for (const p of v.places) for (const m of p.versions) put(m, p.id);
       for (const m of s.other) put(m);
       for (const x of s.extras) put(x.v);
     }
     takes = listed.map((t) => {
-      if (!isPickup(t) || t.state !== 'ready') return t;
+      // a take the placing engine numbered (placeView.ts) keeps its numbers
+      if (!isPickup(t) || t.state !== 'ready' || t.placed === 'engine') return t;
       const own = shotsOf(t);
       if (!own.length) return t;
       const was = input.keep?.get(t.src);
@@ -138,19 +183,36 @@ export function pickupView(input: {
         // a place the cut gave before stays when the cut no longer says (the shot was swapped out)
         if (kept && !kept.other.includes(i)) return kept.tags?.[i - 1] ?? String(kept.ids[i - 1]);
         // nothing says which place it stands for, the cut included: it is one of the other shots, in the film or not
-        // (before the one rule, one in the film stayed under its own number)
-        unknown.push(i);
+        // (never under its own number, even when it is in the film)
+        if (!unknown.includes(i)) unknown.push(i);
         return undefined;
       };
+      // a pick-up whose shots stand in more than one scene: each shot keeps its own scene's place, and the shots
+      // of a scene other than the take's carry it in their id ("S3:4"), so S3's place 4 and S4's place 4 stay two shots
+      // (a place the cut gave before and keeps, "S3:4", keeps its scene too)
+      const scenes = own.map((s) => where.get(otherKey(t.src, s.i))?.scene ?? (kept && !kept.other.includes(s.i) ? sceneTag(kept.tags?.[s.i - 1])?.scene : undefined) ?? t.scene);
+      if (scenes.some((x) => x !== t.scene)) {
+        const split = splitNumbers(own, place, scenes, t.scene);
+        if (split) {
+          placed.set(t.src, { ...split, other: unknown });
+          for (const i of unknown) other.add(otherKey(t.src, i));
+          const { ids: _i, tags: _t, ...rest } = t;
+          void _i; void _t;
+          return { ...rest, ...split, ...(unknown.length ? { unplaced: unknown } : {}) };
+        }
+      }
       const nums = numbersOf(own, place);
       const p: Placed = { ...(nums ?? { ids: own.map((s) => s.n), ...(own.some((s) => s.tag) ? { tags: own.map((s) => s.tag ?? String(s.n)) } : {}) }), other: unknown };
       placed.set(t.src, p);
       for (const i of unknown) other.add(otherKey(t.src, i));
       const { ids: _i, tags: _t, ...rest } = t;
       void _i; void _t;
-      return { ...rest, ids: p.ids, ...(p.tags ? { tags: p.tags } : {}) };
+      return { ...rest, ids: p.ids, ...(p.tags ? { tags: p.tags } : {}), ...(unknown.length ? { unplaced: unknown } : {}), ...(newBeatOf(t, input.gens!) ? { newBeat: true } : {}) };
     });
   }
+  // a take whose under.json maps it one to one onto another of its scene's takes is numbered as that take
+  // (shotPlan.ts withUnderPlan): its shots pair with that take's shot by shot
+  takes = withUnderPlan(takes, input.cut);
   // a copy carries the numbers of the take it copies, so its clip in the cut stands in the same place
   const bySrc = new Map(takes.map((t) => [t.src, t]));
   const copies = input.takes.filter((t) => alias.has(t.src)).map((t) => {
@@ -158,9 +220,17 @@ export function pickupView(input: {
     if (!o || shotsOf(o).length !== shotsOf(t).length || o.state !== 'ready' || t.state !== 'ready') return t;
     const { ids: _i, tags: _t, ...rest } = t;
     void _i; void _t;
-    return { ...rest, ...(o.ids ? { ids: o.ids } : {}), ...(o.tags ? { tags: o.tags } : {}) };
+    return { ...rest, ...(o.ids ? { ids: o.ids } : {}), ...(o.tags ? { tags: o.tags } : {}), ...(o.newBeat ? { newBeat: true } : {}) };
   });
-  const by: BySrc = new Map([...takes, ...copies].filter((t) => t.state === 'ready').map((t) => [t.src, t]));
+  // each take knows how many shots its scene's plan has (its shots file, else the film's list), so a lay can tell which of
+  // two takes cut into different counts is numbered as the plan (shots.ts ownNumbersSure)
+  const planOf = new Map<string, number>();
+  for (const sc of input.scenes) { const g = input.gens?.find((x) => x.name === sc.id)?.plan?.length; const n = g ?? sc.shots; if (n) planOf.set(sc.id, n); }
+  if (planOf.size) takes = takes.map((t) => (planOf.has(t.scene) ? { ...t, scenePlan: planOf.get(t.scene) } : t));
+  // a processed copy the cut plays (cropped, a colour pass: `madeFrom`) is known as the take it was made from,
+  // as a copy is: its clips are that take's shots, and the Takes view marks them in the film under that take
+  const by: BySrc = withMadeFrom(new Map([...takes, ...copies].filter((t) => t.state === 'ready').map((t) => [t.src, t])), input.cut);
+  for (const [copy, take] of madeFromOf(input.cut)) if (by.has(copy) && !alias.has(copy)) alias.set(copy, alias.get(take) ?? take);
   return { takes, by, other, alias, placed, stands };
 }
 

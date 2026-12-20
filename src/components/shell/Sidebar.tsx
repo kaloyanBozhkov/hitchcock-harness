@@ -1,5 +1,6 @@
 'use client';
-// Films (in progress, delivered), the library with counts, Settings pinned at the bottom, studio folder and Alma status.
+// Films (in progress, delivered), the library with counts, Experiments and Settings pinned at the bottom, studio folder
+// and Alma status.
 // Each group lists the film that moved last first, as ChatGPT and Claude list their chats: a film moves when the user
 // writes in it or something new needs them, never for Alma working in the background. The
 // rows slide to their new places, and not while a finger or the mouse is pressed in the list.
@@ -11,31 +12,55 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useFilms } from '@/components/data/films';
 import { useFilm } from '@/components/data/film';
 import { useThread } from '@/components/data/thread';
-import { filmSubtitle, STAGE_SHORT, waitingCount } from '@/components/lib/derive';
+import { filmSubtitle, listSubtitle, STAGE_SHORT, waitingCount } from '@/components/lib/derive';
+import { releaseFinished } from '@/server/types';
 import { fmtDate } from '@/components/lib/format';
-import { IconLogo, IconPanel, IconPlus, IconSearch, IconSettings } from './icons';
+import { IconFlask, IconLogo, IconPanel, IconPlus, IconSearch, IconSettings } from './icons';
 import { cn } from '@/lib/utils';
 import { useNotify } from '@/components/notify/NotifyProvider';
 import { byRecent, holdOrder, rowMark, rowMarkLabel } from './recent';
 import { RowMark } from './RowMark';
+import { LAST_PAGE_EVENT, readLastPages, switchHref } from './lastPage';
+import { keptState } from '@/components/data/keptStates';
+
+/** Each film's last page in this browser (lastPage.ts), read after the first paint so the server's plain film links
+ *  hydrate unchanged; a row then goes to its film's kept page, including on a middle-click. */
+function useLastPages(): Record<string, string> {
+  const [pages, setPages] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const read = () => setPages(readLastPages());
+    read();
+    window.addEventListener(LAST_PAGE_EVENT, read);
+    window.addEventListener('storage', read);
+    return () => { window.removeEventListener(LAST_PAGE_EVENT, read); window.removeEventListener('storage', read); };
+  }, []);
+  return pages;
+}
 
 /** Where each row was last drawn, per place the list is shown in ('side', 'drawer'). Kept outside the component: the
  *  sidebar is drawn anew when another film opens, and that is when its row has to slide up from where it was. */
 const lastTops = new Map<string, Map<string, number>>();
+/** And the group each row was last drawn in (`data-flip-group`), per place. */
+const lastGroups = new Map<string, Map<string, string>>();
 
 /** FLIP: rows (`data-flip` = their key) that moved since the last layout start where they were and slide to their
- *  new place; with reduced motion they are simply there. */
+ *  new place; a row that changed group (In progress to Delivered or back: its shape changes) also fades in as it
+ *  slides. With reduced motion they are simply there. */
 function useFlip(list: React.RefObject<HTMLElement | null>, order: string, place: string) {
   useLayoutEffect(() => {
     const el = list.current;
     if (!el || el.offsetParent === null) return;   // not shown (the phone's hidden side list): nothing to measure
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const now = new Map<string, number>();
+    const groups = new Map<string, string>();
     const rows = [...el.querySelectorAll<HTMLElement>('[data-flip]')];
-    for (const row of rows) now.set(row.dataset.flip!, row.offsetTop);
+    for (const row of rows) { now.set(row.dataset.flip!, row.offsetTop); groups.set(row.dataset.flip!, row.dataset.flipGroup ?? ''); }
     for (const row of rows) {
       const from = lastTops.get(place)?.get(row.dataset.flip!);
       const to = now.get(row.dataset.flip!)!;
+      const wasIn = lastGroups.get(place)?.get(row.dataset.flip!);
+      // opacity only (the slide below owns the transform)
+      if (!still && wasIn !== undefined && wasIn !== groups.get(row.dataset.flip!)) row.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
       if (still || from === undefined || from === to) continue;
       row.style.transition = 'none';
       row.style.transform = `translateY(${from - to}px)`;
@@ -46,12 +71,15 @@ function useFlip(list: React.RefObject<HTMLElement | null>, order: string, place
       row.addEventListener('transitionend', done);
     }
     lastTops.set(place, now);
+    lastGroups.set(place, groups);
   }, [list, order, place]);
 }
 
 export function Sidebar({ current, onNavigate, onCollapse }: { current?: string; onNavigate?: () => void; onCollapse?: () => void }) {
-  const { films, library, drive: driveState, loaded, recent } = useFilms();
-  const onNew = usePathname() === '/films/new';
+  const { films, library, drive: driveState, quiet, loaded, recent } = useFilms();
+  const pathname = usePathname();
+  const onNew = pathname === '/films/new';
+  const onExperiments = !!pathname && /^\/experiments(\/|$)/.test(pathname);
   const { state } = useFilm();
   const thread = useThread();
   const { unread, running, waiting } = useNotify();
@@ -61,14 +89,18 @@ export function Sidebar({ current, onNavigate, onCollapse }: { current?: string;
   const [arrived] = useState(!loaded);
   const libTab = useSearchParams().get('tab') ?? 'faces';
   const drive = driveState !== 'not connected';
+  const lastPages = useLastPages();
+  // the film open now goes to its board; another to the page of it last open here, while that is still there
+  const hrefOf = (film: string) => { const k = keptState(film); return switchHref(film, current, lastPages[film], k?.state, k?.raw); };
 
   const match = (t: string) => !q || t.toLowerCase().includes(q.toLowerCase());
   // a draft folder another film carried on stays in the registry (for Alma) but not in the list
   // in each group the film worked on last goes first (a film started here is worked on now); films with no activity
-  // known keep the registry's order (latest start first) and, delivered, the latest delivery first
+  // known keep the registry's order (latest start first) and, delivered, the latest delivery first. Delivered means the
+  // release is finished: a film whose final went out while its release is under way is in progress
   const slug = (f: { slug: string }) => f.slug;
-  const liveNow = byRecent(films.filter((f) => f.status === 'in-progress' && !f.supersededBy && match(f.title)), slug, recent);
-  const doneNow = byRecent(films.filter((f) => f.status === 'delivered' && match(f.title))
+  const liveNow = byRecent(films.filter((f) => !releaseFinished(f) && !f.supersededBy && match(f.title)), slug, recent);
+  const doneNow = byRecent(films.filter((f) => releaseFinished(f) && match(f.title))
     .sort((a, b) => (b.delivered?.[0]?.date ?? '').localeCompare(a.delivered?.[0]?.date ?? '')), slug, recent);
   // a press in the list holds the order it began with; the new order comes in once the press ends
   const [held, setHeld] = useState<{ live: string[]; done: string[] } | null>(null);
@@ -144,9 +176,9 @@ export function Sidebar({ current, onNavigate, onCollapse }: { current?: string;
           <div className="flex flex-col gap-0.5">
             {live.map((f) => {
               const on = f.slug === current;
-              const sub = on && state ? filmSubtitle(state, thread.tasks) : f.stage ? STAGE_SHORT[f.stage] : '';
+              const sub = on && state ? filmSubtitle(state, thread.tasks) : listSubtitle(f);
               return (
-                <Link key={f.slug} data-flip={f.slug} href={`/films/${f.slug}`} onClick={onNavigate} aria-current={on ? 'page' : undefined}
+                <Link key={f.slug} data-flip={f.slug} data-flip-group="live" href={hrefOf(f.slug)} onClick={onNavigate} aria-current={on ? 'page' : undefined}
                   className={cn('flex min-h-11 flex-col gap-[5px] rounded-lg px-2.5 py-[9px] text-ink no-underline', on ? 'bg-raised' : 'hover:bg-panel')}>
                   <span className="flex w-full items-center justify-between gap-2">
                     <span className="truncate text-[13.5px] font-medium" title={f.title}>{f.title}</span>
@@ -164,7 +196,7 @@ export function Sidebar({ current, onNavigate, onCollapse }: { current?: string;
             {done.map((f) => {
               const on = f.slug === current;
               return (
-                <Link key={f.slug} data-flip={f.slug} href={`/films/${f.slug}`} onClick={onNavigate} aria-current={on ? 'page' : undefined}
+                <Link key={f.slug} data-flip={f.slug} data-flip-group="done" href={hrefOf(f.slug)} onClick={onNavigate} aria-current={on ? 'page' : undefined}
                   className={cn('flex flex-col justify-center rounded-lg px-2.5 text-[#D4D4D8] no-underline', on ? 'bg-raised py-2 text-ink' : 'h-10 hover:bg-panel')}>
                   <span className="flex items-center justify-between gap-2">
                     <span className={cn('truncate text-[13.5px]', on && 'font-medium')} title={f.title}>{f.title}</span>
@@ -195,12 +227,18 @@ export function Sidebar({ current, onNavigate, onCollapse }: { current?: string;
 
       </div>
 
-      {/* The foot stays put too: Settings and what is connected. */}
+      {/* The foot stays put too: Experiments and Settings. */}
       <div className="flex flex-none flex-col gap-2 border-t border-line px-2.5 pb-3 pt-2.5 text-[12px] text-sub">
+        {/* the same shot made in different ways, side by side (the user); a little closer to Settings than
+            the foot's gap, so the two read as one group */}
+        <Link href="/experiments" onClick={onNavigate} aria-current={onExperiments ? 'page' : undefined}
+          className={cn('-mb-1.5 flex h-9 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-[13.5px] no-underline hover:bg-panel', onExperiments ? 'bg-panel text-ink' : 'text-[#D4D4D8]')}><IconFlask />Experiments</Link>
         <Link href="/settings" onClick={onNavigate} aria-current={current === 'settings' ? 'page' : undefined}
           className={cn('flex h-9 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-[13.5px] no-underline hover:bg-panel', current === 'settings' ? 'bg-panel text-ink' : 'text-[#D4D4D8]')}><IconSettings />Settings</Link>
-        <div className="flex items-center gap-2 px-2.5"><span className={cn('size-1.5 rounded-full', !loaded ? 'bg-mute' : drive ? 'bg-ok' : 'bg-bad')} />{!loaded ? 'Studio folder…' : drive ? 'Studio folder ready' : 'Studio folder missing'}</div>
-        <div className="flex items-center gap-2 px-2.5"><span className={cn('size-1.5 rounded-full', thread.error ? 'bg-bad' : 'bg-ok')} />Alma · this Mac</div>
+        {/* "Studio folder ready" and "Alma · this Mac" live in Settings, which says both. Only a fault still shows here; a
+            missing studio folder has its own box above. */}
+        {quiet && <div className="flex items-center gap-2 px-2.5 duration-200 animate-in fade-in motion-reduce:animate-none" title="Its last reading is shown; the app checks it again in the background"><span className="size-1.5 flex-none rounded-full bg-mute" /><span className="min-w-0 truncate">{quiet} not answering</span></div>}
+        {thread.error && <div className="flex items-center gap-2 px-2.5 duration-200 animate-in fade-in motion-reduce:animate-none" title={thread.error}><span className="size-1.5 flex-none rounded-full bg-bad" /><span className="min-w-0 truncate">Alma is not answering</span></div>}
       </div>
     </nav>
   );

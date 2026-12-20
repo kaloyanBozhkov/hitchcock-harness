@@ -2,6 +2,7 @@
 // steps before today's seven (left.ts), read from the film's state (the same FilmState the film's board reads) and the
 // cut on screen. Each says whether it is done and one plain fact; the first not done is the one to look at. Nothing
 // here holds a film rule: how many takes, what needs a go and what a check must score are the flow's notes.
+import { oneApproval } from '@/lib/flow-version';
 import type { FilmState, Timeline } from '@/server/types';
 import { faceDone } from '@/components/lib/derive';
 import { fmtDate } from '@/components/lib/format';
@@ -116,9 +117,11 @@ export function earlySteps(s: FilmState, tl?: Pick<Timeline, 'tracks'>): EarlySt
     // the go only when every scene it covers can really be taken: boards checked and approved, every reference made
     // and approved, the prompt written and checked (takesReady.ts); else no button, and what is missing in its place
     const r = takesReady(s, waiting);
+    // from v3.5 the user's approval of the previz was their go (D12): ready means Alma's to send, no second go here
+    const sent = r.ready && oneApproval(s.flow?.version);
     steps.push({ id: 'takes', done: false, row: { kind: 'takes-tab' },
-      facts: `${plural(waiting.length, 'take')}, one for each scene${planned ? ` · ${mmss(planned)} of film` : ''}${go?.ask?.cost ? ` · ${go.ask.cost}` : ''}`,
-      ...(r.ready ? { act: { label: `Go for the ${plural(waiting.length, 'take')}`, do: { kind: 'go-takes', n: waiting.length, scenes: waiting } } } : { wait: r.line, waitFull: r.full }) });
+      facts: `${plural(waiting.length, 'take')}, one for each scene${planned ? ` · ${mmss(planned)} of film` : ''}${go?.ask?.cost ? ` · ${go.ask.cost}` : ''}${sent ? ' · their go was your approval of the previz; Alma sends them' : ''}`,
+      ...(sent ? {} : r.ready ? { act: { label: `Go for the ${plural(waiting.length, 'take')}`, do: { kind: 'go-takes', n: waiting.length, scenes: waiting } } } : { wait: r.line, waitFull: r.full }) });
   } else {
     // a take goes into its boards' place the moment it lands, before its check (Flow v3.4 - 7 step 19, 9 step 1)
     steps.push({ id: 'takes', done: false, row: { kind: 'takes-tab' }, facts: `${inFilm.length} of ${ids.length} in the film${making.length ? ` · ${making.length} being made, each into the edit as it lands` : ''}` });

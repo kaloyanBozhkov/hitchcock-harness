@@ -39,4 +39,4 @@ export const pickedFrame = (p: Platform): ThumbOption | undefined => p.thumbnail
 /** The user's own frame on a platform, picked or not. */
 export const userFrame = (p: Platform): ThumbOption | undefined => p.thumbnail?.options.find((o) => o.by === 'user');
 /** The cover's offset for a platform, in milliseconds: the frame in use, whoever picked it. */
-export const thumbOffset = (p: Platform): number | undefined => { const o = pickedFrame(p); return o ? offsetMs(o.at) : undefined; };
+export const thumbOffset = (p: Platform): number | undefined => { const o = pickedFrame(p); return o?.at !== undefined ? offsetMs(o.at) : undefined; };

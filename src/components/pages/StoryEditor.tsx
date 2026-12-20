@@ -21,9 +21,12 @@ import { flushSync } from 'react-dom';
 import { isSaveKey, SaveBar } from './SaveBar';
 import { almaFetch } from '@/components/data/almaOutbox';
 import { markSent } from '@/components/data/choices';
-import { storySent } from '@/components/lib/sent';
+import { lockSent } from '@/components/lib/sent';
 import { IconChevronLeft } from '@/components/shell/icons';
 import { settledHow } from '@/lib/story-settled';
+import { registerUnsaved, type FlushResult } from '@/components/data/unsavedEdits';
+import { keepStoryDraft, loadStoryDraft, type StoryDraft } from '@/components/data/drafts';
+import { filmPath } from './common';
 
 /** The "## Story" section of script.md, without its heading: what an earlier film's story was. */
 export function scriptStory(md?: string): { text: string; note?: string } | undefined {
@@ -149,24 +152,10 @@ function holdPara(el: HTMLTextAreaElement, box: { top: number; bottom: number })
   };
   raf = requestAnimationFrame(step);
 }
-const draftKey = (film: string) => `hh-story-draft:${film}`;
-
-interface Draft { base?: string; text: string }
-
-function loadDraft(film: string): Draft | undefined {
-  try {
-    const d = JSON.parse(window.localStorage.getItem(draftKey(film)) ?? 'null') as Draft | null;
-    return d && typeof d.text === 'string' ? d : undefined;
-  } catch {
-    return undefined;
-  }
-}
-function keepDraft(film: string, d?: Draft): void {
-  try {
-    if (d) window.localStorage.setItem(draftKey(film), JSON.stringify(d));
-    else window.localStorage.removeItem(draftKey(film));
-  } catch { /* a private window: the draft lives in the page only */ }
-}
+// the draft is kept in this browser (drafts.ts), so a message sent from elsewhere in the film can save it too
+type Draft = StoryDraft;
+const loadDraft = loadStoryDraft;
+const keepDraft = keepStoryDraft;
 
 export function StoryEditor({ state, film, locked, hasScript, version }: { state: FilmState; film: string; locked: boolean; hasScript: boolean; /** The version to open at (a card's link). */ version?: string }) {
   const ui = useUI();
@@ -318,7 +307,7 @@ export function StoryEditor({ state, film, locked, hasScript, version }: { state
   }, [saved]);
 
   const edit = (t: string) => {
-    const d = { base: draft?.base ?? current, text: t };
+    const d = { base: draft?.base ?? current, text: t, at: Date.now() };
     setDraft(d);
     keepDraft(film, d);
     setError(undefined);
@@ -337,14 +326,28 @@ export function StoryEditor({ state, film, locked, hasScript, version }: { state
     }
   }, [film]);
 
-  const save = async (force = false) => {
-    if (!draft || busy) return;
+  const save = async (force = false): Promise<FlushResult> => {
+    if (!draft || busy) return { ok: false, error: busy ? 'a save is already on its way' : 'nothing to save' };
     setBusy('save');
     const r = await post({ text: draft.text, base: draft.base, force: force || moved });
     setBusy(undefined);
-    if (r.ok) { setDraft(undefined); keepDraft(film); setError(undefined); setViewing(undefined); setSaved(r.version); return; }
-    setError({ text: r.error ?? `Not saved (${r.status})`, conflict: r.status === 409 });
+    if (r.ok) { setDraft(undefined); keepDraft(film); setError(undefined); setViewing(undefined); setSaved(r.version); return { ok: true, version: r.version }; }
+    const why = r.error ?? `Not saved (${r.status})`;
+    setError({ text: why, conflict: r.status === 409 });
+    return { ok: false, error: why };
   };
+  // A message to Alma sent while this edit is open saves it first, by this same save (unsavedEdits.ts): the newest
+  // version is then the user's own, and Alma is told so with the message. A newer version written meanwhile does not
+  // stop it: the user's text is saved on top, as "Save mine as" does (the one before is kept as it was).
+  const unsaved = !record && (dirty || (!story && !!draft?.text.trim()));
+  const flushRef = useRef({ unsaved, save, state });
+  useLayoutEffect(() => { flushRef.current = { unsaved, save, state }; });
+  useEffect(() => registerUnsaved(film, 'story', {
+    what: 'story',
+    file: (v) => filmPath(flushRef.current.state, `story/${v ?? 'v1'}.md`),
+    dirty: () => flushRef.current.unsaved,
+    flush: () => flushRef.current.save(true),
+  }), [film]);
   const settle = async () => {
     if (!current || dirty || stale) return;
     setBusy('settle');
@@ -352,7 +355,7 @@ export function StoryEditor({ state, film, locked, hasScript, version }: { state
     setBusy(undefined);
     if (!r.ok) setError({ text: r.error ?? `Not settled (${r.status})`, settle: true });
     // the story's item leaves "Waiting for you" (and the white dot goes) at once, until the state shows it settled
-    else markSent(film, [storySent('story', current)]);
+    else markSent(film, lockSent(state, 'story', current));
   };
   const askAbout = () => {
     const t = sel.trim();

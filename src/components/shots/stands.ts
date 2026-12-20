@@ -34,11 +34,15 @@ export function placesLabel(places: string[], all?: string[]): string {
 export interface Inside { place: string; from?: number; to?: number }
 /** One shot of a record: the places it stands for, in order (one, or several it replaces as one clip); where it lies in
  *  the take (seconds, optional); the part of a place it is (optional). */
-export interface StandShot { places: string[]; t0?: number; t1?: number; inside?: Inside; note?: string }
+export interface StandShot { places: string[]; t0?: number; t1?: number; inside?: Inside; note?: string;
+  /** The scene this shot stands in, when not the record's own (FIX-S34-reel, one take over S3's places 4–5
+   *  and S4's places 2–5, its first two shots say "S3"). */
+  scene?: string }
 /** `<G>/<G>-stands.json`, schema 1 (docs/places.md): the shots of every take of the pick-up, and a take's own list where
  *  one take differs (`takes`, by its folder name, "take2"). `scene` is the scene it is a pick-up of. */
 export interface StandsRecord { schema: 1; scene?: string; shots: StandShot[]; takes?: Record<string, StandShot[]>; by?: string; at?: string }
 
+const SCENE_ID = /^S\d+(?:\.\d+)?[A-Z]?$/i;
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const str = (v: unknown): string | undefined => (typeof v === 'number' ? String(v) : typeof v === 'string' && v.trim() ? v.trim() : undefined);
 
@@ -53,7 +57,8 @@ function readShot(v: unknown): StandShot | undefined {
   if (inside && !places.length) places.push(inside.place);
   if (!places.length || new Set(places).size !== places.length) return undefined;
   const t0 = num(r.t0), t1 = num(r.t1);
-  return { places, ...(t0 !== undefined && t1 !== undefined && t1 > t0 ? { t0, t1 } : {}), ...(inside ? { inside } : {}), ...(str(r.note) ? { note: str(r.note) } : {}) };
+  const scene = str(r.scene);
+  return { places, ...(t0 !== undefined && t1 !== undefined && t1 > t0 ? { t0, t1 } : {}), ...(inside ? { inside } : {}), ...(str(r.note) ? { note: str(r.note) } : {}), ...(scene && SCENE_ID.test(scene) ? { scene: scene.toUpperCase() } : {}) };
 }
 const readShots = (v: unknown): StandShot[] | undefined => {
   if (!Array.isArray(v) || !v.length) return undefined;
@@ -74,12 +79,17 @@ export function readStands(v: unknown): StandsRecord | undefined {
 }
 /** The record's list for one take: its own when it has one (by the take's folder name), else the pick-up's. */
 export const standsOfTake = (r: StandsRecord, takeDir: string): StandShot[] => r.takes?.[takeDir] ?? r.shots;
+/** Every scene a record's shots stand in: its own, and each shot's `scene`; one for an ordinary pick-up. */
+export const standsScenes = (r: StandsRecord, fallback?: string): string[] => {
+  const own = r.scene ?? fallback;
+  return [...new Set([...(own ? [own] : []), ...[r.shots, ...Object.values(r.takes ?? {})].flat().map((x) => x.scene).filter((x): x is string => !!x)])];
+};
 
 // ---------------------------------------------------------------------------------------------------- matching
 
 export interface Seg { i: number; from: number; to: number }
 /** What a list says of one shot of the take: the places it stands for (empty: none), the part of a place, and a note. */
-export interface Claim { places: string[]; inside?: Inside; note?: string; piece?: { k: number; of: number } }
+export interface Claim { places: string[]; inside?: Inside; note?: string; piece?: { k: number; of: number }; scene?: string }
 
 /** A list of shots (a record's, or a shots file's as one place each) matched to the shots the take was cut into:
  *  - as many: one each, in order;
@@ -92,13 +102,14 @@ export interface Claim { places: string[]; inside?: Inside; note?: string; piece
 export function matchShots(list: StandShot[], segs: Seg[], what = 'the record'): Claim[] {
   const n = list.length, m = segs.length;
   const said = `${what} says ${n} ${n === 1 ? 'shot' : 'shots'}, the take was cut into ${m}`;
-  const of = (s: StandShot): Claim => ({ places: s.places, ...(s.inside ? { inside: s.inside } : {}), ...(s.note ? { note: s.note } : {}) });
+  const of = (s: StandShot): Claim => ({ places: s.places, ...(s.inside ? { inside: s.inside } : {}), ...(s.note ? { note: s.note } : {}), ...(s.scene ? { scene: s.scene } : {}) });
+  const sc = (s: StandShot) => (s.scene ? { scene: s.scene } : {});
   if (n === m) return list.map(of);
   const spread = (s: StandShot, pieces: number[]): Claim[] => pieces.length === 1
     ? [{ ...of(s), note: `${cap(said)}: matched by time.` }]
     : pieces.map((_, k) => (s.places.length === pieces.length
-      ? { places: [s.places[k]], note: `${cap(said)}: piece ${k + 1} stands for place ${s.places[k]}.` }
-      : { places: s.places, ...(s.inside ? { inside: s.inside } : {}), piece: { k: k + 1, of: pieces.length }, note: `${cap(said)}: piece ${k + 1} of ${pieces.length} of its shot ${placesLabel(s.places)}.` }));
+      ? { places: [s.places[k]], ...sc(s), note: `${cap(said)}: piece ${k + 1} stands for place ${s.places[k]}.` }
+      : { places: s.places, ...sc(s), ...(s.inside ? { inside: s.inside } : {}), piece: { k: k + 1, of: pieces.length }, note: `${cap(said)}: piece ${k + 1} of ${pieces.length} of its shot ${placesLabel(s.places)}.` }));
   if (list.every((s) => s.t1 !== undefined)) {
     const over = (g: Seg, s: StandShot) => Math.max(0, Math.min(g.to, s.t1!) - Math.max(g.from, s.t0 ?? 0));
     // each shot found: the listed shots it holds more than half of (a cut the detector missed holds two), else the one
@@ -112,7 +123,7 @@ export function matchShots(list: StandShot[], segs: Seg[], what = 'the record'):
     });
     const out: Claim[] = segs.map(() => ({ places: [], note: `${cap(said)}, and this one lies outside the times it gives.` }));
     holds.forEach((h, x) => {
-      if (h.length > 1) out[x] = { places: h.flatMap((j) => list[j].places), note: `${cap(said)}: this one holds its shots ${placesLabel(h.flatMap((j) => list[j].places))}.` };
+      if (h.length > 1) out[x] = { places: h.flatMap((j) => list[j].places), ...sc(list[h[0]]), note: `${cap(said)}: this one holds its shots ${placesLabel(h.flatMap((j) => list[j].places))}.` };
     });
     list.forEach((s, j) => {
       const pieces = holds.flatMap((h, x) => (h.length === 1 && h[0] === j ? [x] : []));

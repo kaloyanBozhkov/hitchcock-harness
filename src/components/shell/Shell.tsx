@@ -20,6 +20,8 @@ import { IconLogo, IconPanel } from './icons';
 import { useIsPhone } from './useIsPhone';
 import { Dot } from './atoms';
 import { usePresence } from './Reveal';
+import { filmOfPath, keepLastFilm, keepLastPage } from './lastPage';
+import { ExperimentsThread } from '@/components/experiments/ExperimentsAlma';
 
 const NavCtx = createContext<{ openNav: () => void }>({ openNav: () => {} });
 export const useNav = () => useContext(NavCtx);
@@ -161,11 +163,32 @@ function useScrollMemory(ref: React.RefObject<HTMLElement | null>) {
   }, [key, ref]);
 }
 
-function Frame({ film, thread, children }: { film?: string; thread?: React.ReactNode; children: React.ReactNode }) {
+/** Notes each page of a film as it opens, so switching back to that film from the sidebar opens it (lastPage.ts). */
+function useLastPage() {
+  const path = usePathname();
+  const search = useSearchParams()?.toString() ?? '';
+  useEffect(() => { keepLastPage(path, search); }, [path, search]);
+  // and the film itself, as the one last open (the Experiments pages' Alma, ExperimentsAlma.tsx)
+  useEffect(() => { const f = filmOfPath(path); if (f) keepLastFilm(f); }, [path]);
+}
+
+/** `borrowed`: the thread shown is a film's Alma on a page outside that film (the Experiments pages): the films list
+ *  marks no film as open, the film's "Done picking" bar is not drawn, and `threadHead` says in the thread's header
+ *  whose Alma it is. */
+function Frame({ film, thread, borrowed, threadHead, threadWho, wrapThread, foot, children }: {
+  film?: string; thread?: React.ReactNode; borrowed?: boolean; threadHead?: React.ReactNode; threadWho?: string;
+  /** Puts the film's providers around Alma's column alone, not around the page (ExperimentsAlma.tsx). */
+  wrapThread?: (column: React.ReactNode) => React.ReactNode;
+  /** Drawn at the foot of the page where a film's page has its "Done picking" bar (an experiment's page puts that
+   *  film's bar there, ExperimentsAlma.tsx). */
+  foot?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   const [nav, setNav] = useState(false);
   const pageMin = pageMinFor(usePathname());
   const mainRef = useRef<HTMLElement>(null);
   useScrollMemory(mainRef);
+  useLastPage();
   const drawer = usePresence(nav);
   // Escape closes the phone's films list
   useEffect(() => {
@@ -224,7 +247,7 @@ function Frame({ film, thread, children }: { film?: string; thread?: React.React
           {/* the clip: the list keeps its own width while the frame narrows over it; the drag edge sits outside the clip */}
           <div className="absolute inset-0 overflow-hidden">
           <div inert={navRail} aria-hidden={navRail} className={cn('absolute inset-y-0 left-0 transition-opacity duration-200 ease-out motion-reduce:transition-none', navRail ? 'opacity-0' : 'opacity-100 delay-75', !ready && 'hh-pre-nav-list')} style={{ width: navW }}>
-            <Sidebar current={film} onCollapse={() => fold(true)} />
+            <Sidebar current={borrowed ? undefined : film} onCollapse={() => fold(true)} />
           </div>
           <div inert={!navRail} aria-hidden={!navRail} className={cn('absolute inset-y-0 left-0 flex flex-col items-center gap-2 py-3 transition-opacity duration-200 ease-out motion-reduce:transition-none', navRail ? 'opacity-100 delay-100' : 'pointer-events-none opacity-0', !ready && 'hh-pre-nav-rail')} style={{ width: RAIL }}>
             <Link href="/" aria-label="Hitchcock Harness, all films" className="flex size-7 items-center justify-center rounded-[7px] bg-ink text-bg no-underline"><IconLogo /></Link>
@@ -244,7 +267,7 @@ function Frame({ film, thread, children }: { film?: string; thread?: React.React
               className={cn('absolute inset-0 bg-black/60 transition-opacity duration-200 ease-out motion-reduce:transition-none', drawer.shown ? 'opacity-100' : 'opacity-0')} />
             <div onTransitionEnd={(e) => { if (e.target === e.currentTarget) drawer.done(); }}
               className={cn('absolute inset-y-0 left-0 w-[280px] border-r border-line bg-bg transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none', drawer.shown ? 'translate-x-0' : '-translate-x-full')}>
-              <Sidebar current={film} onNavigate={() => setNav(false)} />
+              <Sidebar current={borrowed ? undefined : film} onNavigate={() => setNav(false)} />
             </div>
           </div>
         )}
@@ -254,7 +277,7 @@ function Frame({ film, thread, children }: { film?: string; thread?: React.React
             after the root and a sticky box can only rise from its own place, never sink, so once scrolled it stayed
             where the root ended: mid-page (only on a page taller than the window). */}
         <main ref={mainRef} className={cn('scroll flex h-dvh min-w-0 flex-1 flex-col overflow-y-auto [&>*]:shrink-0', (film || thread) && 'max-[760px]:pb-[var(--hh-phone-bar,150px)] max-[760px]:transition-[padding] max-[760px]:duration-200')}>{film && <UpdatingMark />}{children}{film && <ChoicesTray film={film} />}</main>
-        {film ? (
+        {film ? (wrapThread ?? ((c: React.ReactNode) => c))(
           // Alma's column folds to a rail and back like the films list: the width slides, the column fades out as
           // the rail fades in. On a phone the column is a sheet of its own, so the frame steps aside (contents).
           <div
@@ -263,14 +286,14 @@ function Frame({ film, thread, children }: { film?: string; thread?: React.React
             onTransitionEnd={(e) => { if (e.target === e.currentTarget) setSlidingT(false); }}>
             <div className="absolute inset-0 overflow-hidden max-[760px]:contents">
               <div inert={hiddenThread} aria-hidden={hiddenThread} className={cn('absolute inset-y-0 right-0 transition-opacity duration-200 ease-out motion-reduce:transition-none max-[760px]:contents', hiddenThread ? 'opacity-0' : 'opacity-100 delay-75', !ready && 'hh-pre-thread-col')} style={{ width: threadWidth }}>
-                <ThreadColumn film={film} onCollapse={() => foldThread(true)} />
+                <ThreadColumn film={film} head={threadHead} who={threadWho} onCollapse={() => foldThread(true)} />
               </div>
               <div inert={!hiddenThread} aria-hidden={!hiddenThread} className={cn('absolute inset-y-0 right-0 flex flex-col items-center gap-2 border-l border-line py-3 transition-opacity duration-200 ease-out motion-reduce:transition-none max-[760px]:hidden', hiddenThread ? 'opacity-100 delay-100' : 'pointer-events-none opacity-0', !ready && 'hh-pre-thread-rail')} style={{ width: RAIL }}>
                 <ThreadRail onOpen={() => foldThread(false)} />
               </div>
             </div>
             {!hiddenThread && <Edge name="thread" axis="x" sign={-1} label="The width of the thread" className="-left-[5px] max-[760px]:hidden" />}
-          </div>
+          </div>,
         ) : thread}
         <Lightbox />
       </div>
@@ -278,7 +301,9 @@ function Frame({ film, thread, children }: { film?: string; thread?: React.React
   );
 }
 
-/** Threads not tied to a film: the Library and Settings have their own Alma sessions, keyed
+export type FrameProps = Parameters<typeof Frame>[0];
+
+/** Threads not tied to a film (SPEC §6a): the Library and Settings have their own Alma sessions, keyed
  *  "library" and "settings" in sessions.json. */
 const LIBRARY_THREAD = 'library';
 const SETTINGS_THREAD = 'settings';
@@ -311,6 +336,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </UIProvider>
           </ThreadProvider>
         </FilmProvider>
+      ) : pathname === '/experiments' || pathname?.startsWith('/experiments/') ? (
+        <ExperimentsThread frame={Frame}>{children}</ExperimentsThread>
       ) : pathname === '/films/new' ? (
         <Frame thread={<NewFilmThread />}>{children}</Frame>
       ) : (

@@ -103,8 +103,36 @@ for (const pid of ['tiktok', 'instagram-reels']) {
 }
 eq(fld(f, 'tiktok', 'first').notes![0].actions[1].effect[0], { kind: 'set', field: 'first', platforms: ['tiktok', 'instagram-reels'], text: 'Changed on Instagram.' }, 'TikTok\'s note follows the saved option');
 
-// ---- refusals and the file's rules
 const no = (fl: ReleaseFile, op: ReleaseOp, re: RegExp, what: string) => { n++; const x = applyOp(fl, op, now); if (x.ok) assert.fail(`${what}: should be refused`); assert.match(x.refused, re, what); };
+
+// ---- "Add to list": the user's words become the first option, selected; the newest first
+f = yes(file, { op: 'setText', platform: 'reddit', field: 'title', text: 'A title of my own', mine: true }, 'the user types a title');
+f = yes(f, { op: 'addOption', platform: 'reddit', field: 'title', text: 'A title of my own' }, 'Add to list');
+t = fld(f, 'reddit', 'title');
+eq([t.candidates[0], t.pick, t.text, t.own, chosenOf(t), ownOption(t)], [{ id: 'mine-1', text: 'A title of my own', does: 'your title', edited: true }, 'mine-1', 'A title of my own', undefined, 'mine-1', undefined], 'first in the list, picked, no "Your text" left');
+eq(t.candidates.slice(1).map((k) => k.id), fld(file, 'reddit', 'title').candidates.map((k) => k.id), 'Alma\'s options after it, as they were');
+// typed over the user's own words and added before they were saved: those words are not kept as "Your text"
+const over = yes(file, { op: 'addOption', platform: 'reddit', field: 'title', text: `${fld(file, 'reddit', 'title').text}, twice` }, 'own words typed over, added');
+eq([fld(over, 'reddit', 'title').ownWas, ownOption(fld(over, 'reddit', 'title'))], [undefined, undefined], 'the words typed over are not "Your text"');
+f = yes(f, { op: 'addOption', platform: 'reddit', field: 'title', text: 'A second one' }, 'another, typed over the first');
+eq(fld(f, 'reddit', 'title').candidates.slice(0, 2).map((k) => [k.id, k.text]), [['mine-2', 'A second one'], ['mine-1', 'A title of my own']], 'the newest on top');
+const again = applyOp(f, { op: 'addOption', platform: 'reddit', field: 'title', text: 'A title of my own' }, now);
+ok(again.ok && fld(again.file, 'reddit', 'title').pick === 'mine-1' && fld(again.file, 'reddit', 'title').candidates.length === fld(f, 'reddit', 'title').candidates.length, 'words already listed: that option picked, no copy');
+// an edit of a picked option, added: the option keeps its words
+f = yes(file, { op: 'pick', platform: 'reddit', field: 'comment', candidate: 'a' }, 'a tap on a');
+f = yes(f, { op: 'addOption', platform: 'reddit', field: 'comment', text: `${RADIO_COMMENT} P.S.` }, 'its edit added to the list');
+c = fld(f, 'reddit', 'comment');
+eq([c.candidates[0].does, c.pick, c.from, c.candidates[1].text, c.candidates[1].edited], ['your first comment', 'mine-1', undefined, RADIO_COMMENT, undefined], 'a new first option; a untouched');
+// a shared field: on both, first in each
+f = yes(file, { op: 'addOption', platform: 'tiktok', field: 'first', text: 'Mine, on both.' }, 'added on a shared field');
+for (const pid of ['tiktok', 'instagram-reels']) eq([fld(f, pid, 'first').candidates[0].id, fld(f, pid, 'first').pick], ['mine-1', 'mine-1'], `${pid}: first and picked`);
+// the spread: an added title goes to the platforms with no title chosen
+const sp = applyOp(file, { op: 'addOption', platform: 'reddit', field: 'title', text: 'Spread me' }, now);
+ok(sp.ok && sp.spread?.[0]?.role === 'title' && sp.spread[0].to.length > 0 && sp.spread[0].to.every((x) => fld(sp.file, x.id, x.id === 'youtube-shorts' || x.id === 'reddit' ? 'title' : 'first').text.startsWith('Spread me')), 'the added title spreads as the user\'s first title');
+no(file, { op: 'addOption', platform: 'reddit', field: 'title', text: '  ' }, /nothing to add/, 'empty words are not added');
+ok(typeof parseOp({ op: 'addOption', platform: 'reddit', field: 'title' }) === 'string', 'addOption needs its text');
+
+// ---- refusals and the file's rules
 no(file, { op: 'saveOption', platform: 'reddit', field: 'comment', candidate: 'a' }, /empty/, 'nothing to keep in an empty box');
 no(file, { op: 'saveOption', platform: 'reddit', field: 'title', candidate: 'z' }, /no candidate "z"/, 'an unknown option');
 no(file, { op: 'saveOption', platform: 'reddit', field: 'title', candidate: 'a', switchTo: 'z' }, /no candidate "z"/, 'an unknown switch');
@@ -117,4 +145,4 @@ const bad2 = radiosRelease();
 (fld(bad2, 'reddit', 'comment').candidates[0] as { edited?: unknown }).edited = 'yes';
 ok(validateRelease(bad2).problems.some((p) => /"edited"/.test(p)), '"edited" is true or left out');
 
-console.log(`ok · ${n} checks: the option in use, the box's changes, "Your text", the plain notes, a tap, Save, Discard, a shared field`);
+console.log(`ok · ${n} checks: the option in use, the box's changes, "Your text", the plain notes, a tap, Save, Discard, a shared field, Add to list`);

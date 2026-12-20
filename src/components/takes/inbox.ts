@@ -4,8 +4,8 @@
 // Which takes: a take "came back" when it is ready and landed after the film's list of takes looked at began
 // (seenTakes.ts: its `since`, or kept new then). The list ("To look at") holds the ones that came back and are new (not
 // looked at: not played here or on the Edit page, not put in the film) or kept for later; a take used or rejected here
-// leaves it, and so does one the cut already plays (Alma put it in: a scene's first take, a pick-up she cut in), which
-// "All takes that came back" shows as in the film. Newest first; the ones kept for later after the rest, newest first again. "All takes that came back" shows
+// leaves it. One the cut already plays stays in it until the user has looked at it (Alma's own lay of a take is
+// not his look); "All takes that came back" shows it as in the film. Newest first; the ones kept for later after the rest, newest first again. "All takes that came back" shows
 // every one, the decided too. A take looked at while the page is open stays listed until the page is left (`hold`), so
 // stepping back to it works; the count is the list as the page opens it.
 //
@@ -15,9 +15,11 @@
 import type { Timeline, TimelineClip } from '@/server/types';
 import { isNewTake, type Looked } from '@/components/edit/seenTakes';
 import { endF, startF, totalF } from '@/components/edit/model';
-import { mainTracks, shotsOf, withPicks, type BySrc, type Pick, type TakeShots } from '@/components/edit/shots';
+import { mainTracks, shotScene, shotsOf, takeFile, withPicks, type BySrc, type Pick, type TakeShots } from '@/components/edit/shots';
+import { layNoteTail } from '@/components/edit/layCheck';
 import { genOf, takeFolder, takeLabel } from '@/components/shots/places';
 import { placesLabel } from '@/components/shots/stands';
+import { plainTag, sceneTag } from '@/components/edit/shotCols';
 import type { Decided, DecidedMap } from './decisions';
 
 /** Ready, and landed after the film's list of takes looked at began (or kept new when it began). */
@@ -35,7 +37,7 @@ export interface InboxRow {
 
 /** The files the cut's picture plays (unmuted): a take among them is in the film. */
 export function cutSrcs(tl: Timeline | undefined): Set<string> | undefined {
-  return tl ? new Set((mainTracks(tl).v?.clips ?? []).filter((c) => !c.muted && c.src).map((c) => c.src!)) : undefined;
+  return tl ? new Set((mainTracks(tl).v?.clips ?? []).filter((c) => !c.muted && c.src).flatMap((c) => [c.src!, takeFile(c)!])) : undefined;
 }
 
 /** The takes the page lists. `all`: every take that came back, the decided too (greyed by the page); else the ones to
@@ -46,7 +48,9 @@ export function inboxRows(takes: TakeShots[], l: Looked, decided: DecidedMap, o:
   for (const t of takes) {
     if (!cameBack(t, l)) continue;
     const d = decided[t.src];
-    const isNew = isNewTake(t, l) && !o.inCut?.has(t.src);
+    // in the film is not looked at: a take Alma put in stays new until
+    // the user plays it, tries it or puts it in himself (each of those marks it looked at, seenTakes.ts)
+    const isNew = isNewTake(t, l);
     const open = d ? d.d === 'later' : isNew || !!o.hold?.has(t.src);
     if (o.all || open) rows.push({ take: t, isNew: isNew && !d, ...(d ? { decided: d } : {}) });
   }
@@ -87,6 +91,15 @@ export function landedWords(ms: number | undefined, now = Date.now()): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${hm(d)}`;
 }
 
+/** The touch screen's "Ask Alma to use it", sent to her at the tap as the user's whole message (nothing
+ *  for the user to write): the take, its file, what it goes in
+ *  place of when the cut says so, and its scene and places. "Put FIX-bell-S5 · take 3 (…/take3/a.mp4) in the film in
+ *  place of S5 shot 3 and S5 shot 4, as one step of the cut (S5 · places 3, 4)." */
+export function askUseText(title: string, src: string, line: string, out: { label: string }[] = []): string {
+  const where = out.length ? ` in place of ${out.map((p) => p.label).join(' and ')}` : '';
+  return `Put ${title} (${src}) in the film${where}, as one step of the cut (${line}).`;
+}
+
 /** Where each of a take's shots stands, by its place in the take (1, 2, 3 …), as places.ts says it. */
 export interface ShotStand { place?: string; label?: string; note?: string; conflict?: string }
 
@@ -94,6 +107,13 @@ export interface ShotStand { place?: string; label?: string; note?: string; conf
 export function placesLine(scene: string, stands: ShotStand[]): string {
   const known = stands.filter((s) => s.place);
   if (!known.length) return `${scene} · place not known`;
+  // a pick-up over two scenes: its places named "S3:4" are said per scene, in the take's order:
+  // "S3 · places 4–5 · S4 · places 2–5"
+  if (known.some((s) => sceneTag(s.place))) {
+    const of = (s: ShotStand) => sceneTag(s.place)?.scene ?? scene;
+    const order = [...new Set(known.map(of))];
+    return order.map((sc) => placesLine(sc, known.filter((s) => of(s) === sc).map((s) => ({ ...s, place: plainTag(s.place!) })))).join(' · ');
+  }
   // a run of plain places reads as one ("1–4", a whole scene's retake); a shot that stands for several keeps its own label
   const words = known.some((s) => s.label) ? [...new Set(known.map((s) => s.label ?? s.place!))] : [placesLabel([...new Set(known.map((s) => s.place!))])];
   const many = known.length > 1 || words.some((w) => /[–,]/.test(w));
@@ -107,7 +127,8 @@ export function picksOf(t: TakeShots, other: Set<number>): { picks: Pick[]; skip
   const skipped: number[] = [];
   for (const s of shotsOf(t)) {
     if (other.has(s.i)) { skipped.push(s.i); continue; }
-    picks.push({ scene: t.scene, n: s.n, src: t.src, ...(s.tag && s.tag !== String(s.n) ? { tag: s.tag } : {}) });
+    // (a shot of a pick-up over two scenes goes in the scene it stands in)
+    picks.push({ scene: shotScene(t, s), n: s.n, src: t.src, ...(s.tag && s.tag !== String(s.n) ? { tag: s.tag } : {}) });
   }
   return { picks, skipped };
 }
@@ -140,7 +161,7 @@ export function replaceOf(tl: Timeline, t: TakeShots, by: BySrc, names: Map<stri
   const now = mainTracks(e.tl).v?.clips ?? [];
   const out = was.filter((c) => !now.some((x) => x.id === c.id && sameClip(x, c))).map((c) => pieceOf(c, fps));
   const put = now.filter((c) => !was.some((x) => x.id === c.id && sameClip(x, c))).map((c) => pieceOf(c, fps));
-  return { after: e.tl, note: e.note, out, in: put, delta: totalF(e.tl) - totalF(tl), skipped };
+  return { after: e.tl, note: `${e.note}${layNoteTail(tl, e.tl, by)}`, out, in: put, delta: totalF(e.tl) - totalF(tl), skipped };
 }
 
 /** "1.2 s shorter", "0.5 s longer", "the same length". */
@@ -153,7 +174,7 @@ export function deltaWords(frames: number, fps: number): string {
 /** Where the take sits now: every shot of it in the film (by its own file) → 'in'; some → 'part'; none → undefined. */
 export function inFilmOf(tl: Timeline | undefined, t: TakeShots): 'in' | 'part' | undefined {
   if (!tl) return undefined;
-  const clips = (mainTracks(tl).v?.clips ?? []).filter((c) => c.src === t.src && !c.muted);
+  const clips = (mainTracks(tl).v?.clips ?? []).filter((c) => takeFile(c) === t.src && !c.muted);
   if (!clips.length) return undefined;
   const shots = shotsOf(t);
   if (!shots.length) return 'in';

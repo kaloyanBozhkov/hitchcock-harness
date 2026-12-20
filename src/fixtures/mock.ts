@@ -1,14 +1,15 @@
 // MOCK=boards: serves workstream A's hand-written fixtures (the numbers on the design boards) from the
 // real API routes, for comparing the app with the boards. Unset, every route serves the real files.
 // Server-only (imported by route handlers).
-import type { FilmState, HarnessContext, ThreadEvent } from '@/server/types';
+import type { FilmRef, FilmState, HarnessContext, ThreadEvent } from '@/server/types';
+import { tellFilmGroups } from '@/server/films/groups';
 import { noteUserWrote } from '@/server/films/recent';
 import { FIXTURES_BOARDS, FIXTURE_LIBRARY, FIXTURE_THREADS } from './index';
 import cutFilm from './boards/cut-the-lighthouse.json';
 import { sampleCut, sampleFilms, sampleState } from './masters';
 import { releaseSampleFilms, releaseSampleState, releaseSeed } from './release';
 import { LEFT_THREADS, leftReleaseSeed, leftSampleCut, leftSampleFilms, leftSampleState, leftTicksSeed } from './left';
-import { postBrief, type LeftFile } from '@/components/edit/left';
+import { postBrief, publishingDone, type LeftFile } from '@/components/edit/left';
 import { castSampleFilms, castSampleState } from './cast';
 import { castKindFilms, castKindState } from './castkinds';
 import { day1SampleCut, day1SampleFilms, day1SampleState } from './day1';
@@ -21,6 +22,10 @@ import { trimSampleCut, trimSampleFilms, trimSampleState } from './trim';
 import { gapsSampleCut, gapsSampleFilms, gapsSampleState } from './framegaps';
 import { cleanedSampleCut, cleanedSampleFilms, cleanedSampleState } from './cleaned';
 import { withMockRemoved } from './removed';
+import { withMockInFlight } from './inflight';
+import { withMockSettled } from './settled';
+import { testSceneNames } from '@/server/films/read/sceneNames';
+import { checkSceneNames } from '@/lib/scene-id';
 
 export const isMock = () => process.env.MOCK === 'boards';
 const set = () => FIXTURES_BOARDS;
@@ -37,19 +42,41 @@ const store = (g.__hhMock ??= {
 const open = (store.open ??= {});
 const runningListeners = (store.running ??= new Set());
 
-export const mockFilms = () => [...set().films, ...sampleFilms(), ...releaseSampleFilms(), ...leftSampleFilms(), ...castSampleFilms(), ...castKindFilms(), ...day1SampleFilms(), ...storySampleFilms(), ...soundSampleFilms(), ...soundCardsFilms(), ...afterlockSampleFilms(), ...elementsSampleFilms(), ...trimSampleFilms(), ...gapsSampleFilms(), ...cleanedSampleFilms()];
+export const mockFilms = () => [...set().films, ...sampleFilms(), ...releaseSampleFilms(), ...leftSampleFilms(), ...castSampleFilms(), ...castKindFilms(), ...day1SampleFilms(), ...storySampleFilms(), ...soundSampleFilms(), ...soundCardsFilms(), ...afterlockSampleFilms(), ...elementsSampleFilms(), ...trimSampleFilms(), ...gapsSampleFilms(), ...cleanedSampleFilms()].map(withReleasing);
 export const mockLibrary = () => FIXTURE_LIBRARY;
-export const mockState = (film: string) => withMockRemoved(film, withRelease(film, baseState(film)));
+export const mockState = (film: string) => withMockSceneNames(film, withMockSettled(film, withMockInFlight(film, withMockRemoved(film, withRelease(film, baseState(film))))));
+/** A sample's shown scene names, only from the test record HARNESS_SCENE_NAMES_TEST names (read/sceneNames.ts),
+ *  checked as a film's own record is. Without it the samples keep their folder ids. */
+function withMockSceneNames<T extends FilmState | undefined>(slug: string, s: T): T {
+  const raw = s ? testSceneNames(slug) : undefined;
+  if (!s || raw === undefined) return s;
+  const { names } = checkSceneNames(raw, s.scenes.map((x) => x.id));
+  return Object.keys(names).length ? { ...s, sceneNames: names } : s;
+}
 /** The sample's release in brief, as the real reader puts it in the state (read/post.ts): the release file in memory
  *  (server/release/file.ts mockReleases) or its seed, and the ticks in memory (server/edit/left.ts mockLeft) or theirs,
  *  read off their shared globals so this file imports neither ("Waiting for you" for posting). */
-function withRelease<T extends FilmState | undefined>(slug: string, s: T): T {
-  if (!s) return s;
+function briefOf(slug: string): ReturnType<typeof postBrief> {
   const g = globalThis as unknown as { __hhMockRelease?: Map<string, unknown>; __mockLeft?: Map<string, LeftFile> };
   const file = g.__hhMockRelease?.has(slug) ? g.__hhMockRelease.get(slug) ?? undefined : releaseSeed(slug) ?? leftReleaseSeed(slug);
-  const brief = postBrief(file, (g.__mockLeft?.get(slug) ?? leftTicksSeed(slug))?.ticks);
+  return postBrief(file, (g.__mockLeft?.get(slug) ?? leftTicksSeed(slug))?.ticks);
+}
+function withRelease<T extends FilmState | undefined>(slug: string, s: T): T {
+  if (!s) return s;
+  const brief = briefOf(slug);
   if (!brief) return s;
-  return { ...s, post: { ...(s.post ?? { cuts: [], masters: [], captions: [] }), release: { path: 'social/release.json', ...brief } } };
+  return { ...s, film: withReleasing(s.film), post: { ...(s.post ?? { cuts: [], masters: [], captions: [] }), release: { path: 'social/release.json', ...brief } } };
+}
+/** A delivered sample's release still under way (`releasing`), by the registry's own test (registry.ts releasingOf):
+ *  platforms, not every one posted, publishing not ticked done. Read again on every call, so a tick in memory moves it. */
+function withReleasing<T extends FilmRef>(f: T): T {
+  if (f.status !== 'delivered') return f;
+  const r = briefOf(f.slug);
+  if (r?.platforms && !publishingDone(r, r.done)) return { ...f, releasing: { platforms: r.platforms, posted: r.posted } };
+  if (!f.releasing) return f;
+  const { releasing: _gone, ...rest } = f;
+  void _gone;
+  return rest as T;
 }
 const baseState = (film: string) => trimSampleState(film) ?? gapsSampleState(film) ?? cleanedSampleState(film) ?? elementsSampleState(film) ?? afterlockSampleState(film) ?? soundSampleState(film) ?? soundCardsState(film) ?? storySampleState(film) ?? releaseSampleState(film) ?? leftSampleState(film) ?? castSampleState(film) ?? castKindState(film) ?? day1SampleState(film) ?? sampleState(film, set().states[film]) ?? set().states[film];
 /** The Edit page's hand-written timeline (the Scenes page's cut lane as of 1 Nov), for the boards comparison:
@@ -90,10 +117,18 @@ export function mockSubscribe(film: string, l: Listener) {
 }
 
 /** Records the message as the user's and answers with a system line: nothing reaches Alma under MOCK. */
+/** The words that make the sample thread play a long wait (tests/flow/24-long-wait.mjs). */
+export const MOCK_LONG_WAIT = 'MOCK · a long wait';
+
 export function mockPost(film: string, text: string, context?: HarnessContext) {
   const at = new Date().toISOString();
   const id = Math.random().toString(36).slice(2, 10);
   emit(film, { kind: 'user', id: `u-${id}`, at, text, context });
+  // the long-wait line's sample (ThreadColumn Working): a message with these words plays a turn that has
+  // been in one Bash call for two minutes and five seconds, with no result yet
+  if (text.includes(MOCK_LONG_WAIT)) {
+    emit(film, { kind: 'tool_use', id: `t-${id}`, at: new Date(Date.now() - 125_000).toISOString(), name: 'Bash', summary: 'Bash · Render the master of v3 and wait for it', input: { command: 'npx tsx scripts/render-wait.ts --kind master', timeout: 600000 } });
+  }
   // the user wrote in the film: it goes to the top of the sidebar (sendToAlma does the same for a real film)
   noteUserWrote(film);
   setTimeout(() => emit(film, { kind: 'system', id: `s-${id}`, at: new Date().toISOString(), text: 'MOCK · not sent to Alma: the thread is served from fixtures' }), 400);
@@ -134,5 +169,8 @@ export function mockWatchAll(fn: (film: string) => void): () => void {
 }
 export function mockPoke(film: string): void {
   pokes.get(film)?.forEach((fn: () => void) => fn());
+  // the sidebar's group of the sample, read again (a tick or a post in memory can move it between the groups)
+  const ref = mockFilms().find((f) => f.slug === film);
+  if (ref) tellFilmGroups([ref]);
   anyPoke.forEach((fn) => { try { fn(film); } catch { /* a listener's own trouble */ } });
 }

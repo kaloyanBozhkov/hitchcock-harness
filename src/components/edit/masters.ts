@@ -9,7 +9,10 @@
 // Out of date. A master's picture is built from the best full-size source of every shot (fullsize.ts picturePieces)
 // and records what it used (`picture`). It is out of date, although the cut has not changed, when:
 //   - it has no record (made before 14 Nov, from the 480p scaled up) and any shot now has a full-size source;
-//   - a full-size file it would use now (a take's Seedance or upscaled file, a card's original) is newer than it;
+//   - a shot would now be drawn from another full-size file than the one it used (its record names them:
+//     the take's own 1080p in place of its upscaled file);
+//   - a full-size file it would use now (a take's Seedance or upscaled file, a card's original) is newer than it: newer
+//     than the moment it read its sources (recorded), else than when it was made;
 //   - the upscaled cut it would use now is newer than it, or is of another version than the one it used;
 //   - fewer frames would be scaled up from 480p now than it scaled up.
 // Names, times and the records only: no ffmpeg, no reading of video files.
@@ -80,9 +83,24 @@ const OWN: PieceKind[] = ['take', 'upscaled', 'original'];
 const smallOf = (m: PictureMade, what: 'shots' | 'frames') => m.sources.find((s) => s.kind === 'small')?.[what] ?? 0;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const later = (a: string | undefined, b: string | undefined) => !!a && !!b && Date.parse(a) > Date.parse(b);
+const fileName = (p: string) => p.split('/').pop() ?? p;
+
+/** The full-size file of its own each clip's picture is drawn from, by the clip's own file (PictureMade.files): the
+ *  pieces of kind take, upscaled or original. A master records it when it reads its sources (render.ts masterPlan). */
+export function ownFiles(pieces: Piece[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of pieces) if (OWN.includes(p.kind)) out[p.clip.src ?? p.src] = p.src;
+  return out;
+}
+
+/** The moment a master is judged against: when its sources were read (picture.sourcesAt, recorded),
+ *  else `at`, when it was made (masters made before have only that). */
+export const sourcesTime = (m: { at?: string; picture?: PictureMade }): string | undefined => m.picture?.sourcesAt ?? m.at;
 
 /** Is the master of `version`, made at `at` from `picture` (its record), out of date against what the page would use
- *  now? `at`: when it was made (its record's time, else its file's). */
+ *  now? `at`: when it was made (its record's time, else its file's). A full-size file counts as newer than the master
+ *  when it was written after the master read its sources (picture.sourcesAt), or after `at` for a record without it:
+ *  a file that landed while the master rendered is not in it. */
 export function masterAge(m: { version: string; at?: string; picture?: PictureMade }, now: PictureNow): MasterAge {
   const who = `The master of ${m.version}`;
   const total = now.made.shots;
@@ -97,10 +115,24 @@ export function masterAge(m: { version: string; at?: string; picture?: PictureMa
     return { state: 'stale', reason: `${who} was made from the 480p scaled up; ${cover}` };
   }
   const parts: string[] = [];
-  // a file of a shot's own that is newer than the master: counted by take (or card)
-  if (m.at) {
+  const read = sourcesTime(m);
+  // a shot that would now be drawn from another file of its own than the one the master used (its record names them
+  //): out of date whatever the times say
+  const usedFiles = m.picture.files;
+  const changed = new Map<string, { used: string; now: string }>();
+  if (usedFiles) for (const p of now.pieces) {
+    const key = p.clip.src ?? p.src;
+    if (OWN.includes(p.kind) && usedFiles[key] && usedFiles[key] !== p.src) changed.set(key, { used: usedFiles[key], now: p.src });
+  }
+  if (changed.size) {
+    const [one] = [...changed.values()];
+    parts.push(changed.size === 1 ? `from ${fileName(one.used)}, and that shot would now use ${fileName(one.now)}`
+      : `from other full-size files than ${changed.size} shots would now use (${[...changed.values()].map((c) => `${fileName(c.now)} in place of ${fileName(c.used)}`).join(', ')})`);
+  }
+  // a file of a shot's own that is newer than the moment the master read its sources: counted by take (or card)
+  if (read) {
     const newer = new Map<string, PieceKind>();
-    for (const p of now.pieces) if (OWN.includes(p.kind) && later(now.times?.[p.src], m.at)) newer.set(p.clip.src ?? p.src, p.kind);
+    for (const p of now.pieces) if (OWN.includes(p.kind) && !changed.has(p.clip.src ?? p.src) && later(now.times?.[p.src], read)) newer.set(p.clip.src ?? p.src, p.kind);
     if (newer.size) {
       const kinds = [...newer.values()];
       const noun = kinds.every((k) => k !== 'original') ? 'take' : kinds.every((k) => k === 'original') ? 'title card' : 'shot';
@@ -111,7 +143,7 @@ export function masterAge(m: { version: string; at?: string; picture?: PictureMa
   const b = now.made.base;
   if (b && now.pieces.some((p) => p.kind === 'base')) {
     const used = m.picture.base;
-    if ((used && used.version !== b.version) || later(now.times?.[b.path], m.at)) parts.push(`before the upscaled cut of ${b.version} landed`);
+    if ((used && used.version !== b.version) || later(now.times?.[b.path], read)) parts.push(`before the upscaled cut of ${b.version} landed`);
   }
   if (parts.length) return { state: 'stale', reason: `${who} was made ${parts.join(' and ')}` };
   // less would be scaled up from 480p now

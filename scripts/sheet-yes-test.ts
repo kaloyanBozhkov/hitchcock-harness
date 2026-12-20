@@ -3,7 +3,7 @@
 // pure parts: the choice's request body (parseApprovals), the line Alma gets (approvalLine, approvalBlock), the item of
 // "Waiting for you" it takes out (sentItems, withSent, stillSent), on the sample film sample-sheet-yes.
 // One line per check, a summary line, exit 1 when any check fails.
-import { approvalBlock, approvalChoiceId, approvalLine, parseApprovals, type Approval } from '../src/components/lib/approve';
+import { approvalBlock, approvalChoiceId, approvedByButton, approvalLine, parseApprovals, type Approval } from '../src/components/lib/approve';
 import { sentItems, stillSent, withSent, SENT_ALMA_MS } from '../src/components/lib/sent';
 import { gateItems, waitingKeys } from '../src/components/lib/derive';
 import { castSampleState, SHEET_SLUG, sheetMockDone } from '../src/fixtures/cast';
@@ -21,7 +21,10 @@ ok('a form keeps its letter', approvalLine({ kind: 'sheet', id: 'C01a', path: 'c
 ok('one choice per sheet', approvalChoiceId(a) === 'approve:sheet:C04');
 
 const block = approvalBlock([a]);
-ok('the block: a heading, the line, what is Alma\'s', block[1] === 'Sheets approved in "Waiting for you":' && block[2] === '- Sheet approved: C04 (cast/C04-edda/pick.png)' && /wrote nothing/.test(block[3]) && /I approve the C04 sheet/.test(block[3]), block);
+ok('the block: a heading, the line, what is Alma\'s', block[1] === 'Sheets approved in "Waiting for you":' && block[2] === '- Sheet approved: C04 (cast/C04-edda/pick.png)' && /recorded this approval itself/.test(block[3]) && /taste\.md row/.test(block[3]), block);
+ok('the record: the button\'s yes to that file approves it', approvedByButton({ 'approve:sheet:C04': { option: 'cast/C04-edda/pick.png' } }, a));
+ok('the record: a yes to another version does not', !approvedByButton({ 'approve:sheet:C04': { option: 'cast/C04-edda/pick-v2.png' } }, a));
+ok('the record: none kept, not approved', !approvedByButton({}, a));
 ok('no approvals, no block', approvalBlock([]).length === 0);
 
 ok('parse: a good body', JSON.stringify(parseApprovals([{ kind: 'sheet', id: 'C04', path: 'cast/C04-edda/pick.png' }])) === JSON.stringify([a]));

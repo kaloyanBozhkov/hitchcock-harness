@@ -9,6 +9,7 @@ import { useUI } from '@/components/data/ui';
 import { IconInfo, IconPin, IconX } from './icons';
 import { cn } from '@/lib/utils';
 import { uploadImage } from '@/components/lib/uploads';
+import { useSceneNames } from '@/components/data/sceneNames';
 
 const LINES = 2;
 const GAP = 4;
@@ -24,7 +25,8 @@ function Label() {
   );
 }
 
-function Pinned({ text }: { text: string }) {
+function Pinned({ text: raw }: { text: string }) {
+  const text = useSceneNames().text(raw);
   return (
     // at most 60% of the row, truncated (the full text on hover), so the chips the user clicked stay visible beside it
     <span className="inline-flex h-[22px] min-w-0 max-w-[60%] flex-none items-center gap-[5px] rounded-[6px] border border-dashed border-edge-strong px-[7px] text-[11.5px] text-sub" title={`Always in context: where you are · ${text}`}>
@@ -33,19 +35,20 @@ function Pinned({ text }: { text: string }) {
   );
 }
 
-function Removable({ c, onRemove, leaving }: { c: Chip; onRemove?: () => void; leaving?: boolean }) {
+export function Removable({ c, onRemove, leaving }: { c: Chip; onRemove?: () => void; leaving?: boolean }) {
+  const label = useSceneNames().text(c.label);
   return (
     <span data-chip={leaving ? undefined : ''} data-leaving={leaving ? '' : undefined} aria-hidden={leaving || undefined}
       className={cn('inline-flex h-[22px] min-w-0 max-w-full flex-none items-center gap-[5px] rounded-[6px] border border-edge-strong bg-raised pl-[7px] pr-1 text-[11.5px] text-ink duration-200',
-        leaving ? 'pointer-events-none animate-out fade-out-0 fill-mode-forwards' : 'animate-in fade-in-0')} title={c.command ?? c.ref ?? c.label}>
+        leaving ? 'pointer-events-none animate-out fade-out-0 fill-mode-forwards' : 'animate-in fade-in-0')} title={c.command ?? c.ref ?? label}>
       {uploadImage(c)
         // eslint-disable-next-line @next/next/no-img-element -- a file the user just attached, served as it is
         ? <img src={uploadImage(c)} alt="" data-zoom={uploadImage(c)} data-zoom-alt={c.label} className="-ml-[3px] size-4 flex-none cursor-zoom-in rounded-[3px] object-cover" />
         : c.image
           // eslint-disable-next-line @next/next/no-img-element -- a poster frame from /api/media (the shot the chip names)
           ? <img src={c.image} alt="" data-chip-image="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} className="-ml-[4px] h-4 w-[11px] flex-none rounded-[2px] bg-edge object-cover" />
-          : <span className="size-[5px] flex-none rounded-full bg-ink" />}<span className="truncate">{c.label}</span>
-      <button type="button" onClick={onRemove} aria-label={`Remove ${c.label} from context`} className="flex size-[18px] flex-none cursor-pointer items-center justify-center text-sub hover:text-ink">
+          : <span className="size-[5px] flex-none rounded-full bg-ink" />}<span className="truncate">{label}</span>
+      <button type="button" onClick={onRemove} aria-label={`Remove ${label} from context`} className="flex size-[18px] flex-none cursor-pointer items-center justify-center text-sub hover:text-ink">
         <IconX size={10} />
       </button>
     </span>

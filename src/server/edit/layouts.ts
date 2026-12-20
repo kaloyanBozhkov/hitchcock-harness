@@ -3,14 +3,19 @@
 //   - the previz takes of each scene: previz/<S>/<S>-previz-take-<n>.json (their shots, framing and spoken parts);
 //   - its storyboard versions: previz/<S>/storyboard/v<k>/, each with the previz take it was made from;
 //   - its takes: every take with a video (server/edit/shots.ts), each with the layout the record of what was sent names
-//     (<G>-take<N>-sent.json beside it, `layout`, written at submission by the kit's record_sent.py), else its date.
+//     (<G>-take<N>-sent.json beside it, `layout`, written at submission by the kit's record_sent.py), else its date;
+//   - where the placing engine is on for the film (placeSettings.ts), the lines rule (layouts.ts LayoutRule): previz takes
+//     with the same spoken lines are one layout, and a take made before them goes by its words (its stt.json).
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { FilmTarget } from '../actions/film';
 import { sceneLayouts, type Layout, type TakeLayoutIn } from '@/components/edit/layouts';
 import { boardsVersions, previzTakes } from './plan';
 import { filmShots } from './shots';
+import { placeSettingsOf } from './placeSettings';
+import { sttWords } from './placeFilm';
 import { resolveSrc } from './timeline';
+import { SCENE_ID } from '@/lib/scene-id';
 
 export interface SceneLayouts { scene: string; layouts: Layout[] }
 
@@ -33,10 +38,12 @@ export function sentLayout(raw: unknown, scene?: string): { previzTake?: number;
 /** Every scene of the film that has a previz take, with its layouts (oldest first). `only`: one scene. */
 export async function readLayouts(film: FilmTarget, only?: string): Promise<SceneLayouts[]> {
   const scenes = (await fs.readdir(path.join(film.dir, 'previz')).catch(() => [] as string[]))
-    .filter((n) => /^S\d+[A-Za-z]?$/.test(n) && (!only || n === only))
+    .filter((n) => SCENE_ID.test(n) && (!only || n === only))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   if (!scenes.length) return [];
   const { takes } = await filmShots(film);
+  // the lines rule, only where the placing engine is on for the film (components/edit/layouts.ts LayoutRule)
+  const byLines = (await placeSettingsOf(film.slug)).on;
   const out: SceneLayouts[] = [];
   for (const scene of scenes) {
     const previz = await previzTakes(film, scene);
@@ -52,7 +59,18 @@ export async function readLayouts(film: FilmTarget, only?: string): Promise<Scen
       const made = await fs.stat(abs).then((x) => x.mtimeMs, () => undefined);
       mine.push({ src: t.src, name: t.name, landed: t.state !== 'failed', ...(t.seconds !== undefined ? { seconds: t.seconds } : {}), ...(made !== undefined ? { made } : {}), ...rec });
     }
-    const layouts = sceneLayouts(previz.map((p) => ({ n: p.n, shots: p.shots, lines: p.lines, written: p.written })), boards, mine);
+    if (byLines) {
+      // a take made before every previz take of its scene goes with the layout its words match best: its transcript
+      // beside it (stt.json), read only for those takes
+      const first = Math.min(...previz.map((p) => p.written));
+      for (const t of mine) {
+        if (t.previzTake !== undefined || t.made === undefined || t.made >= first) continue;
+        const abs = resolveSrc(film, t.src);
+        const w = abs ? (await sttWords(path.dirname(abs))).words : undefined;
+        if (w?.length) t.words = w.map((x) => x.w).join(' ');
+      }
+    }
+    const layouts = sceneLayouts(previz.map((p) => ({ n: p.n, shots: p.shots, lines: p.lines, written: p.written })), boards, mine, 24, { byLines });
     if (layouts.length) out.push({ scene, layouts });
   }
   return out;
