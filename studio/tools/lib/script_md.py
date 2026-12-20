@@ -1,13 +1,16 @@
-"""The spoken lines of a video-driven film's script.md: the "### S<n> · <title> · <location>" sections under "## Script"
+"""The spoken lines of a video-driven film's script.md: the "### S<n> · <title> · <location>" sections (S2, S2b, S2.1) under "## Script"
 (the whole file when it has no such heading), one entry per dialogue row in film order. A dialogue row is
     **NAME:** "words"      or      **NAME** *(direction):* "words"
 and only the words in quotes are spoken; rows without quotes, action lines and "[N s]" timings are skipped.
     lines(path) -> [{"gen": "S1", "n": 1, "who": "Maren", "name": "MAREN", "line": "Is the lamp lit?"}, ...]
 "who" is the name as the captions spell it: a capitalised name is title-cased (MAREN -> Maren), two-letter names stay (AI).
 Shared by tools/release/make_script_json.py and tools/takes/verify_clip.py."""
-import re
+import os, re, sys
 
-GEN = re.compile(r'^###\s+((?:S\d+[A-Za-z]?|FIX-[\w-]+))\b')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scene_id
+
+GEN = re.compile(r'^###\s+(' + scene_id.SCENE_WORD_L + '|' + scene_id.FIX_NAME + r')\b')   # S2, S2b, S2.1, FIX-door-S2.1
 ROW = re.compile(r'^\*\*(?P<name>[^*:]+?):?\*\*\s*(?:\*\((?P<dir>[^)]*)\):?\*)?\s*:?\s*(?P<rest>.*)$')
 QUOTE = re.compile(r'"([^"]+)"|“([^”]+)”')
 

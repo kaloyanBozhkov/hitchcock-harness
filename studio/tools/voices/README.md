@@ -3,7 +3,7 @@
 The voice scripts. They call no service: every paid voice job (a voice from the face, a variant of a preset, a saved
 voice, the spoken lines) is a Higgsfield call Alma makes through the `higgsfield` MCP server, and these scripts handle the
 files before and after. Word times come from Whisper on this Mac (`tools/lib/stt.py`, free). The rules are in
-`flow/Flow v3.4 - 3 Voices and video elements.md`.
+`flow/Flow v3.5 - 3 Voices and video elements.md`.
 
 A pick is recorded, never saved: `cast.json` holds the picked preview file and the user's words. The video model learns
 the voice from the element line cut from that preview. A voice is saved on Higgsfield (`create_voice_from_confirmed_audio`)

@@ -1,8 +1,8 @@
 {
  "_about": [
   "Read by: no script; the agent looks up the element ids, media ids and job ids here for every prompt, every finalize and the film record. The app reads it for the Cast pages: an entry with an id is a registered image element, and a video_element's draft_file or final_file is the person's or the look's video element.",
-  "Described in: Flow v3.4 - 1 Setup and story (step 12), Flow v3.4 - 2 Characters (step 47: the image element) and Flow v3.4 - 3 Voices and video elements (step 26: the video element's draft and 1080p jobs).",
-  "A change of look within the film (Flow v3.4 - 2 Characters, steps 57 to 63; 3 Voices and video elements, step 19) has its own ID, the character's with a letter (<CID>a, then <CID>b), and its own entry under that ID, made from the look's picked picture; from the look's first scene on, the scenes get that element."
+  "Described in: Flow v3.5 - 1 Setup and story (step 12), Flow v3.5 - 2 Characters (step 47: the image element) and Flow v3.5 - 3 Voices and video elements (step 26: the video element's draft and 1080p jobs).",
+  "A change of look within the film (Flow v3.5 - 2 Characters, steps 57 to 63; 3 Voices and video elements, step 19) has its own ID, the character's with a letter (<CID>a, then <CID>b), and its own entry under that ID, made from the look's picked picture; from the look's first scene on, the scenes get that element."
  ],
  "elements": {
   "<CID>": {

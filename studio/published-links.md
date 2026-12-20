@@ -1,6 +1,6 @@
 # Published links
 
-Every post of every film, newest film first: a section per film, a row per platform. Alma opens a film's section when posting starts and adds each link as you share it; "add" marks a link still to come. The Release page reads this file (Flow v3.4 - 12 Release, step 36).
+Every post of every film, newest film first: a section per film, a row per platform. Alma opens a film's section when posting starts and adds each link as you share it; "add" marks a link still to come. The Release page reads this file (Flow v3.5 - 12 Release, step 36).
 
 <!-- The shape of a film's section, kept exactly, because the Release page reads it:
 - the heading starts with the film's public title, then the first post's date;
@@ -17,5 +17,6 @@ Every post of every film, newest film first: a section per film, a row per platf
 | TikTok | <account> | <the first line as posted> | https://www.tiktok.com/@<account>/video/<id> | <D Mon YYYY, HH:MM zone> |
 | YouTube Shorts | <account> | <the title as posted> | add | |
 | Reddit r/aivideo | personal | <the title as posted> | add (posted by hand) | |
-| LinkedIn | personal | not posted (left out by the user) | | |
+| Threads | <account> | <the first line as posted> | add | |
+| X | <account> | not posted (left out by the user) | | |
 -->

@@ -1,6 +1,6 @@
 # Templates for a new film
 
-One template for every file Alma writes by hand for a film. The rules live in `flow/` (Film Flow v3.4); each template opens with a two-line header naming the script that reads it and the Flow v3.4 note that describes it (an HTML comment in Markdown, an `_about` key in JSON). Placeholders: `<Film>` the title, `<film-slug>` the folder, `<CID>` a character ID (C01), `<LID>` a location, `<PID>` a prop, `<G>` a generation (S1, or FIX-<what> for a pick-up), `<N>`/`<n>` numbers, `<CODE>` the film's element prefix.
+One template for every file Alma writes by hand for a film. The rules live in `flow/` (Film Flow v3.5); each template opens with a two-line header naming the script that reads it and the Flow v3.5 note that describes it (an HTML comment in Markdown, an `_about` key in JSON). Placeholders: `<Film>` the title, `<film-slug>` the folder, `<CID>` a character ID (C01), `<LID>` a location, `<PID>` a prop, `<G>` a generation (S1, or FIX-<what> for a pick-up), `<N>`/`<n>` numbers, `<CODE>` the film's element prefix.
 
 | Template | Where it goes (film folder `assets/films/<film-slug>/` unless shown) | Read by |
 |---|---|---|

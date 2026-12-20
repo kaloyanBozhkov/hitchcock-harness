@@ -11,7 +11,8 @@ Two sources:
     .venv/bin/python tools/release/make_script_json.py [--film "$FILM"] [--script script.md | --lines audio/lines.json]
         [--out social/script.json] [--lower MAY,NEVER] [--skip S3,S5.2,V09]
 --film is a path or a name under the studio's assets/films/ (default $FILM, else the film folder you are in). --skip leaves
-lines out (a line cut from the film): a line id (V09), a whole generation (S3) or one line of it (S5.2 = its second line).
+lines out (a line cut from the film): a line id (V09), a whole generation (S3, S2.1) or one line of it (S5:2 = its second
+line; S5.2 also, when the script has no scene S5.2).
 make_srt.py also reports script lines it cannot find in the cut."""
 import argparse, json, os, re, sys
 
@@ -24,7 +25,7 @@ ap.add_argument('--script', default=None, help='script.md to read (default: <fil
 ap.add_argument('--lines', default=None, help='line table (default: <film>/audio/lines.json when it exists)')
 ap.add_argument('--out', default='social/script.json')
 ap.add_argument('--lower', default='', help='comma-separated capitalised stress words to lower, e.g. MAY')
-ap.add_argument('--skip', default='', help='comma-separated: line ids (V09), generations (S3) or one line of one (S5.2)')
+ap.add_argument('--skip', default='', help='comma-separated: line ids (V09), generations (S3, S2.1) or one line of one (S5:2, or S5.2 when there is no scene S5.2)')
 a = ap.parse_args()
 film = filmpath.film_dir(a.film, 'make_script_json.py')
 F = lambda p: p if os.path.isabs(p) else os.path.join(film, p)
@@ -40,7 +41,12 @@ else:
     src = F(a.script or 'script.md')
     if not os.path.exists(src):
         sys.exit(f'make_script_json.py: neither audio/lines.json nor {src} exists')
-    rows = [dict(id=r['gen'], keys={r['gen'], f"{r['gen']}.{r['n']}"}, who=r['who'], text=r['line']) for r in script_md.lines(src)]
+    got = script_md.lines(src)
+    gens = {r['gen'] for r in got}
+    # a line's key is <gen>:<n> (S5:2), and <gen>.<n> (S5.2) too unless a scene of that name exists (S2.1, a part): then
+    # "S2.1" in --skip is the scene, and S2's first line is S2:1
+    rows = [dict(id=r['gen'], keys={r['gen'], f"{r['gen']}:{r['n']}"} | ({f"{r['gen']}.{r['n']}"} - gens), who=r['who'], text=r['line'])
+            for r in got]
     if not rows:
         sys.exit(f'make_script_json.py: no **NAME:** "words" rows under "### S<n>" headings in {src}')
 

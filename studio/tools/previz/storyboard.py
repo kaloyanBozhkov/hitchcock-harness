@@ -40,23 +40,37 @@ BOLD = lambda s: ImageFont.truetype('/System/Library/Fonts/Supplemental/Arial Bo
 FOOTER = ("3D previz: mannequins and placeholder models. Follow each panel's composition, placement, camera angle, screen direction and action; "
           "every look comes from the reference images.")
 cap = {c['n']: c for c in B['captions']}; shots = {str(s['shot']): s for s in B['shots']}
+def wrap_px(text, font, maxw):
+    """Wrap by measured width, not by letter count: capital tags (LAMP_KEEPER) are wide, and a line wrapped by count ran under
+    the next panel's caption. A word wider than the column is left on a line of its own."""
+    out = []
+    for para in str(text).split('\n'):
+        line = ''
+        for w in para.split():
+            t = (line + ' ' + w).strip()
+            if line and font.getlength(t) > maxw: out.append(line); line = w
+            else: line = t
+        out.append(line)
+    return out
 pages = [P[i:i + COLS] for i in range(0, len(P), COLS)]
 for pi, panels in enumerate(pages, 1):
     im = Image.new('RGB', (W, H), 'white'); d = ImageDraw.Draw(im)
     d.text((M, 70), B['header'], font=REG(40), fill='black'); d.text((W - M, 70), f'PAGE {pi} OF {len(pages)}', font=REG(40), fill='black', anchor='ra')
     y0 = 180
     if pi == 1 and B.get('layout_note'):   # optional: the pages stay simple (the layout is in the prompt)
-        for line in textwrap.wrap(B['layout_note'], 150): d.text((M, y0), line, font=REG(30), fill='black'); y0 += 40
+        for line in wrap_px(B['layout_note'], REG(30), W - 2 * M): d.text((M, y0), line, font=REG(30), fill='black'); y0 += 40
         y0 += 30
     cw = (W - 2 * M) // COLS
+    camlines = {p['n']: wrap_px(shots[str(p['shot'])]['camera'], BOLD(27), PW) for p in panels}
+    camh = max(2, max(len(v) for v in camlines.values())) * 34   # every frame of the row starts under the longest camera line
     for i, p in enumerate(panels):
         x = M + i * cw + (cw - PW) // 2; y = y0; s = shots[str(p['shot'])]
         d.text((x, y), f"{p['n']}   SHOT {p['shot']}", font=BOLD(44), fill='black')
-        for k_, line in enumerate(textwrap.wrap(s['camera'], WRAP_CAM)): d.text((x, y + 60 + k_ * 34), line, font=BOLD(27), fill=(90, 90, 90))
-        fy = y + 135
+        for k_, line in enumerate(camlines[p['n']]): d.text((x, y + 60 + k_ * 34), line, font=BOLD(27), fill=(90, 90, 90))
+        fy = y + 67 + camh
         fr = Image.open(os.path.join(D, p['file'])).convert('RGB').resize((PW, PH)); im.paste(fr, (x, fy)); d.rectangle([x - 1, fy - 1, x + PW, fy + PH], outline='black', width=2)
         ty = fy + PH + 24
         caption = re.sub(r'^\s*\d+(?:\.\d+)?\s*s\.\s*', '', cap[p['n']]['caption'])  # no clip time on a panel: panels are numbered by shot, not by second
-        for line in textwrap.wrap(caption, WRAP_CAP): d.text((x, ty), line, font=REG(31), fill='black'); ty += 40
+        for line in wrap_px(caption, REG(31), PW): d.text((x, ty), line, font=REG(31), fill='black'); ty += 40
     for k_, line in enumerate(textwrap.wrap(FOOTER, 210)): d.text((M, H - 110 + k_ * 32), line, font=REG(24), fill=(70, 70, 70))
     im.save(os.path.join(D, f'page-{pi}.png')); print('page', pi, [p['n'] for p in panels])

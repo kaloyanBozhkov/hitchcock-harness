@@ -1,6 +1,6 @@
 ---
-tags: [ai-filmmaking, film-flow, film-flow-v3, verbatim-skill]
-version: 3.4
+tags: [ai-filmmaking, film-flow, film-flow-v3-5, verbatim-skill]
+version: 3.5
 date: 2026-11-05
 status: live
 source: the higgsfield-prompt-engine skill

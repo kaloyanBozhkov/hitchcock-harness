@@ -29,6 +29,8 @@ Printed: per scene, agent time (first to last line of each of its agents, summed
 Blender, runs by kind (count, mean and median elapsed), QC rounds and scores; with --split, runs before / after that time (a kit change, say);
 the stage totals. Times are UTC as the transcripts write them."""
 import glob, json, os, re, signal, statistics, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib'))
+import scene_id
 from datetime import datetime, timezone
 
 FIX = None                                   # --split <ISO time>: compare runs before and after it
@@ -199,7 +201,7 @@ def out_dir(text, mode):
 
 # ---------------------------------------------------------------- the scene of an agent
 def scene_of(desc):
-    m = re.search(r'\b(FIX-[\w-]+|S\d+|L0\d)\b', desc or '')
+    m = re.search(r'\b(' + scene_id.FIX_NAME + '|' + scene_id.SCENE_WORD + r'|L0\d)\b', desc or '')
     return m.group(1) if m else None
 
 
@@ -398,7 +400,7 @@ def report(agents, runs, sess, use_files, n_failed=0):
         s = A['scene'] or '?'
         if s not in scenes and (A['kind'] in ('previz', 'qc', 'pick-up', 'location') or any(r['agent'] == A['id'] for r in runs)): scenes.append(s)
     def key(s):
-        m = re.match(r'S(\d+)$', s); return (0, int(m.group(1))) if m else (1, s)
+        return (0, scene_id.scene_sort_key(s)) if scene_id.SCENE_PLAIN.match(s) else (1, s)   # S2 < S2.1 < S3; S2b and the rest after, by name, as before
     scenes.sort(key=key)
     print('\nPER SCENE (minutes; UTC)')
     print('scene | agents | agent time | in Blender calls and waits | share | runs | runs before split | runs after split | first | last | QC rounds and scores')

@@ -1,9 +1,9 @@
 # The sound designer: effects planned on the cut, made in variations, picked by the user
 
-What it is: a sound designer (an Opus agent) plans every sound effect of a film on its cut: where each goes, what kind it is, its level and its fades, with one line of reason each. The placing is the designer's. Each planned sound is then made in a few variations that differ in prompt style, on Higgsfield (`mirelo_text_to_audio`, through the `higgsfield` MCP server; `sfx.py` writes the calls and takes in the results), and the user picks one per sound on one card per scene. The step and its rules are in `flow/Flow v3.4 - 11 Sound and music.md`, "The sound designer".
+What it is: a sound designer (an Opus agent) plans every sound effect of a film on its cut: where each goes, what kind it is, its level and its fades, with one line of reason each. The placing is the designer's. Each planned sound is then made in a few variations that differ in prompt style, on Higgsfield (`mirelo_text_to_audio`, through the `higgsfield` MCP server; `sfx.py` writes the calls and takes in the results), and the user picks one per sound on one card per scene. The step and its rules are in `flow/Flow v3.5 - 11 Sound and music.md`, "The sound designer".
 
 ## What the designer is given
-- The cut as it is now: the AI editor's first cut, as soon as it is in, at 480p (`flow/Flow v3.4 - 9 Edit.md`, step 4). It does not wait for the music or the 1080p.
+- The cut as it is now: the AI editor's first cut, as soon as it is in, at 480p (`flow/Flow v3.5 - 9 Edit.md`, step 4). It does not wait for the music or the 1080p.
 - The film's `script.md`, `brief.md` and the story.
 - The take's own sound under every shot: levels per 100 ms, spectrograms, where it drops to silence at a join. The designer cannot listen; it reads the sound this way and pulls frames from the takes by index, into `$FILM/scratch.nosync/`.
 - The user's levels and the lessons below, and the user's earlier picks: each film's `audio/sfx/*/pick.json` and `prompts.json`, and the sound rows of `taste.md`.
@@ -15,7 +15,7 @@ What it is: a sound designer (an Opus agent) plans every sound effect of a film 
    - the joins where a sound must carry across: a wave or a wind over a stitched cut, the people across a drop-out after a big moment;
    - the gaps in the background: the crowd's murmur, cheers, gasps;
    - a crowd on screen that should react to a line and does not in the take.
-   Every sound it adds supplements the take's own sound, never replaces it: the sounds from the video are the most natural. Beds that fill what Demucs took with the music (hooves, galloping, crowd, wind) go only under the stretches where the take had music and its music-out sound plays (`flow/Flow v3.4 - 11 Sound and music.md`, step 5). Everywhere else it adds transition sounds at the cuts and the scene joins: the incoming scene's sound pre-lapped into the end of the outgoing shot (thunder before a scene that opens mid-thunder; a gasp or laughter before a shot that opens on one), and a tail where a sound stops dead at a cut.
+   Every sound it adds supplements the take's own sound, never replaces it: the sounds from the video are the most natural. Beds that fill what Demucs took with the music (hooves, galloping, crowd, wind) go only under the stretches where the take had music and its music-out sound plays (`flow/Flow v3.5 - 11 Sound and music.md`, step 5). Everywhere else it adds transition sounds at the cuts and the scene joins: the incoming scene's sound pre-lapped into the end of the outgoing shot (thunder before a scene that opens mid-thunder; a gasp or laughter before a shot that opens on one), and a tail where a sound stops dead at a cut.
 3. Write each sound's prompts in the plan as `variations`, one per style (below). Write down too what was weighed and left, with its reason.
 4. Write the plan to `$FILM/audio/sfx/plan.json` and freeze it (its sha1 and the time) before anything is made. `sfx.py --plan` writes `plan-frozen.txt` beside it on its first run and refuses a plan changed after that (`--refreeze`, after saying why in the plan).
 
@@ -42,7 +42,7 @@ The plan's shape, with three optional fields per effect that `sfx.py` reads (`va
 - **Each reaction is made about 1 s longer at each end than its place,** so the user can slide it. A bed is made as long as its place; a sound over 30 s is made of pieces crossfaded over 2 s (two pieces up to 58 s).
 - **For a big event** (a great wave, a crash), offer a generated sound as one variation and the take's own sound alone as another.
 - They need no quote and no go: each job is logged in `spend.md` as "on the plan", by `sfx.py --add`.
-- Each try is cleaned as `flow/Flow v3.4 - 11 Sound and music.md` says: a high-pass at 25 Hz, an 8 ms fade-in, its peak at -1 dBFS (`sfx.py --add` does it, and keeps the raw file).
+- Each try is cleaned as `flow/Flow v3.5 - 11 Sound and music.md` says: a high-pass at 25 Hz, an 8 ms fade-in, its peak at -1 dBFS (`sfx.py --add` does it, and keeps the raw file).
 
 ## The user picks, and the pick is kept
 - Lay the variations of each sound in place on the cut so the user hears each one there, and write one card that asks (a pick) per scene, with a prediction from `taste.md` and the earlier picks; the card plays each try (the sound card form), never a list of names. "None of these" is always open: then 3 more (`sfx.py` adds them after the last try), or the user's own words for the prompt.
@@ -59,7 +59,7 @@ Where a pick goes against the script's wording or a lesson, the pick is the rule
 Until the user's own mixes give their numbers, start from these (from the film this step was first made on): dialogue at 0 dB, the music at -8 dB, reactions mostly at -12 dB (-8 to -14), room beds at -20 to -22.5 dB, laid only under the music-out stretches. Fades: a 24-frame fade-in on the film's first bed and a 48-frame fade-out at its end; cheers fade out over 10 to 24 frames; murmurs over about 40 frames, running on under the next line; beds over about 36 frames at a change of place. A generated file's own loudness varies widely, so set each effect by its loudness against the user's kept tries, then the plan's level on top: `sfx.py` records each try's loudness in `prompts.json`. Check the mix on laptop speakers as well as on headphones. Replace these numbers with the user's own as their mixes show them.
 
 ## The lessons
-Taste, not flow rules: each one comes from the user's picks, their changes to the designer's effects, or the debrief after a release (`flow/Flow v3.4 - 12 Release.md`). Add each new one here at once, numbered, in plain words, with the film it came from. A lesson that a later pick contradicts is changed, not kept beside it.
+Taste, not flow rules: each one comes from the user's picks, their changes to the designer's effects, or the debrief after a release (`flow/Flow v3.5 - 12 Release.md`). Add each new one here at once, numbered, in plain words, with the film it came from. A lesson that a later pick contradicts is changed, not kept beside it.
 
 <!-- One entry per lesson, in this shape:
 1. <The lesson, as a rule the designer can follow.> (From <film>, <the pick or change behind it>.)
@@ -80,4 +80,4 @@ Every effect is its own clip on the cut's effects track, so the user can play, m
 .venv/bin/python tools/sound/sfx.py "$FILM" <name> --seconds 2.1 --prompt "<literal>" --prompt "<natural, close>"   # one sound, or 3 more
 .venv/bin/python tools/sound/sfx.py "$FILM" <name> --pick 2 --note "<the user's words>" --predicted 1
 ```
-Brief the designer with the sections above, the paths, and these rules: write nothing into the cut until the plan is frozen and the sounds are made, make no paid call but the sound effects on the plan (on Higgsfield, `mirelo_text_to_audio`), keep the music out, keep scratch in `$FILM/scratch.nosync/`, and put every question to the user on a card. If Higgsfield refuses `mirelo_text_to_audio`, use the sound Seedance made with the take, as `flow/Flow v3.4 - 13 Services and costs.md` says.
+Brief the designer with the sections above, the paths, and these rules: write nothing into the cut until the plan is frozen and the sounds are made, make no paid call but the sound effects on the plan (on Higgsfield, `mirelo_text_to_audio`), keep the music out, keep scratch in `$FILM/scratch.nosync/`, and put every question to the user on a card. If Higgsfield refuses `mirelo_text_to_audio`, use the sound Seedance made with the take, as `flow/Flow v3.5 - 13 Services and costs.md` says.
