@@ -260,7 +260,7 @@ const yt = y({ ticks: base.ticks, master: { state: 'none' }, release: undefined 
 const yt4 = with_({ master: { state: 'none' }, release: undefined });
 ok('v3.5, sound ticked: as before', yt.current === 'master' && step(yt, 'sound').done && !step(yt, 'sound').action && JSON.stringify(yt.steps.slice(1)) === JSON.stringify(yt4.steps.slice(1)), yt.steps);
 const v34 = with_({ ticks: {}, subs: noSubs, master: { state: 'none' }, release: undefined });
-ok('v3.4, sound not ticked: still holds the later steps (unchanged)', v34.current === 'sound' && !step(v34, 'subs').action && !step(v34, 'master').action && step(v34, 'sound').action?.label === 'Listened through', v34.steps);
+ok('v3.3, sound not ticked: still holds the later steps (unchanged)', v34.current === 'sound' && !step(v34, 'subs').action && !step(v34, 'master').action && step(v34, 'sound').action?.label === 'Listened through', v34.steps);
 
 console.log(bad ? `${bad} of ${n} failed` : `ok · ${n} checks`);
 process.exit(bad ? 1 : 0);

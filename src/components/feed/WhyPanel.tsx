@@ -1,8 +1,8 @@
 'use client';
 // Saying why . The user: "I did this because of this, I did this because of this, and then
 // you can take that information and learn." One question, a few likely answers to tap, a box for the user's own words,
-// and a skip: on Alma's why card after a run of edits (Flow v3.4 - 9 Edit step 8) and on every question of the
-// debrief page (Flow v3.4 - 12 Release, step 40). The why card's answer is set aside like any choice and goes with
+// and a skip: on Alma's why card after a run of edits (Flow v3.5 - 9 Edit step 8) and on every question of the
+// debrief page (Flow v3.5 - 12 Release, step 40). The why card's answer is set aside like any choice and goes with
 // "Done picking", the only confirm; the debrief keeps each answer as it is given (DebriefPage.tsx).
 import { useState } from 'react';
 import type { FeedCard } from '@/server/types';

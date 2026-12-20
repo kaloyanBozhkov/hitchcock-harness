@@ -11,7 +11,7 @@
 // ALMA_START_DUMP=<file> (used by that copy): only the no-hook start, its recording written to the file.
 // the standing text differs from main's on purpose (the spend rules left to the flow, notes named
 // without a version): the --against check masks the standing text in both recordings and compares the rest byte for
-// byte, and the standing text itself is compared with the intended one, scripts/fixtures/alma-standing.txt (with v3.4
+// byte, and the standing text itself is compared with the intended one, scripts/fixtures/alma-standing.txt (with v3.3
 // live; ALMA_STANDING_WRITE=1 writes it again after a change made on purpose).
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, copyFileSync } from 'node:fs';
@@ -24,12 +24,12 @@ const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'alma-start-test-')
 const repo = path.join(root, 'repo');
 const bin = path.join(root, 'claude-standin.mjs');
 const log = path.join(root, 'standin.log');
-const noCard = path.join(root, 'Film Flow v3.4 (x)');
+const noCard = path.join(root, 'Film Flow v3.3 (x)');
 const withCard = path.join(root, 'Film Flow v3.5 (x)');
 mkdirSync(repo, { recursive: true });
 mkdirSync(noCard, { recursive: true });
 mkdirSync(withCard, { recursive: true });
-writeFileSync(path.join(noCard, 'Film Flow v3.4.md'), '# index\n');
+writeFileSync(path.join(noCard, 'Film Flow v3.3.md'), '# index\n');
 writeFileSync(path.join(withCard, 'Film Flow v3.5.md'), '# index\n');
 writeFileSync(path.join(withCard, 'Flow v3.5 - Card.md'), '---\ntags: [x]\n---\n# Flow v3.5 · Card\n\n1. **You are the orchestrator.**\n');
 process.chdir(root);

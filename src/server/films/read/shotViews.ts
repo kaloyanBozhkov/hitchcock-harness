@@ -1,4 +1,4 @@
-// Which painted view of the location stands behind each shot (Flow v3.4 - 4 Locations and props, step 16,
+// Which painted view of the location stands behind each shot (Flow v3.5 - 4 Locations and props, step 16,
 // and 6 Scene prompts, step 3): the prompt names the view behind a shot by its [TAG] in the shot's Placement line, and
 // the media list gives that tag's file as a VIEW line. Read from the scene's newest prompt that has a media list.
 import type { ShotView } from '../../types';

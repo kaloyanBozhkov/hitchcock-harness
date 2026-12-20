@@ -22,7 +22,9 @@ export HF_HOME="$W/hf" HF_HUB_DISABLE_TELEMETRY=1 PYTHONDONTWRITEBYTECODE=1 WORD
 say_size() { du -sh "$1" 2>/dev/null | cut -f1; }
 
 if [ "${1:-}" = "--remove" ]; then
-  if [ -d "$W" ]; then echo "removing $W ($(say_size "$W"))"; rm -rf "$W"; else echo "nothing at $W"; fi
+  if [ ! -d "$W" ]; then echo "nothing at $W"
+  elif [ -f "$W/env/pyproject.toml" ] || [ -f "$W/ready.json" ]; then echo "removing $W ($(say_size "$W"))"; rm -rf "$W"
+  else echo "$W does not look like this model's folder (no env/pyproject.toml, no ready.json): nothing removed"; exit 2; fi
   echo "the app's cache of word times is separate: $REPO/harness/words/ (or \$HARNESS_WORDS_CACHE); delete it if wanted"
   exit 0
 fi

@@ -7,7 +7,7 @@
 export const INTRO_KEYS = [
   'idea', 'story', 'loc', 'views', 'shots', 'shotlist', 'shotdetails', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'gate', 'elements',
   'cast', 'character', 'object', 'go', 'scenes', 'scene', 'newtakes', 'edit', 'finish', 'sound', 'release', 'platform', 'debrief', 'library',
-  'experiments',
+  'experiments', 'experiment',
 ] as const;
 
 export type IntroKey = (typeof INTRO_KEYS)[number];
@@ -142,5 +142,10 @@ export const INTROS: Record<IntroKey, Intro> = {
     name: 'experiments',
     text: 'When a shot won’t come out right, I make it again two or three ways and put the results side by side here, with what each way cost. Play them together and tell me which one wins; anything I need from you first, a still to approve or a go for a paid way, waits at the top.',
     phone: 'When a shot won’t come out right, I make it two or three ways and put them side by side here. Tell me which one works.',
+  },
+  experiment: {
+    name: 'this experiment',
+    text: 'One shot, made two or three ways. “Play all together” starts them at the same moment, so you compare like with like. Tell me which way wins, or that none does; a paid way waits for your go here first.',
+    phone: 'One shot, made two or three ways. Play them together and tell me which one wins.',
   },
 };

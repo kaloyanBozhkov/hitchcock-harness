@@ -137,7 +137,7 @@ export function lockCardsLine(cards: FeedCard[], press: string): string {
   return `The same press answers your ${cards.length === 1 ? 'card' : 'cards'} ${named}: the harness noted ${cards.length === 1 ? 'it' : 'them'} answered. Set "answer" on ${cards.length === 1 ? 'it' : 'each'} in review/cards.json to {"option": "yes", "at": "<now>", "note": "${press} on the Story page"}. The lock and the settle are given on the Story page, never on a card: do not write a card that asks for them.`;
 }
 
-/** The answer to a why card (Flow v3.4 - 9 Edit step 8): a likely answer tapped, the user's own words, or a
+/** The answer to a why card (Flow v3.5 - 9 Edit step 8): a likely answer tapped, the user's own words, or a
  *  skip. Kept in harness/answers.json at once; Alma keeps it on the card in the user's words. No taste.md row: it is
  *  not a choice between candidates. */
 async function answerWhy(card: FeedCard, input: AnswerInput, ft: NonNullable<Awaited<ReturnType<typeof filmTarget>>>, opts: { dryRun?: boolean; notify?: boolean }): Promise<AnswerResult> {

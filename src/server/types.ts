@@ -100,7 +100,7 @@ export interface LocationRef {
   master?: { path?: string; picked?: boolean; measured?: boolean };
   views?: { camera: string; path: string; measured?: boolean }[];
   /** The view cameras that have a colour plate (previz/<LID>/plates-colour/cam<X>-colour.png, the plan's TOP left out),
-   *  lower case ("master", "front", "back"): each wants a painted view, measured against it (Flow v3.4, 4, steps 8 to
+   *  lower case ("master", "front", "back"): each wants a painted view, measured against it (Flow v3.5, 4, steps 8 to
    *  11). Undefined when the film keeps no colour plates. */
   plates?: string[];
   props?: PropRef[];
@@ -356,7 +356,7 @@ export interface PostInfo {
   /** Pieces made for the cut that are not takes: title cards, graphics, inserts. Videos in cut/cards/ and edits/ (one folder deep) (11 Nov). */
   pieces?: string[];
   /** The film's release file, social/release.json (Release, 14 Nov), in brief: there, and the master named as the final
-   *  when one is (Film Flow v3.4: the release starts from it; no social/kit.md is made). */
+   *  when one is (Film Flow v3.5: the release starts from it; no social/kit.md is made). */
   release?: { path: string; final?: { path: string; version?: string };
     /** How many platforms the file has (Alma writes them with their texts) and how many are posted; `done`: when the
      *  user ticked publishing done in What's next (harness/left.json, the `posted` tick); read for "Waiting
@@ -457,7 +457,7 @@ export interface FeedHear { moments: HearMoment[]; from?: string }
  *  (`t` in seconds, `at` in frames). The Edit page opens there with the link `page:edit?<the same keys>`. */
 export interface FeedCut { clip?: string; take?: string; shot?: string; t?: number; at?: number; sound?: string; try?: number }
 
-/** One planned sound of the sound designer, on its pick card (Flow v3.4 - 11 Sound and music, steps 31 to 34).
+/** One planned sound of the sound designer, on its pick card (Flow v3.5 - 11 Sound and music, steps 31 to 34).
  *  Read from audio/sfx/plan.json (its place) and audio/sfx/<name>/prompts.json (its tries). */
 export interface FeedSound {
   name: string;                 // its folder under audio/sfx/, the name sfx.py takes
@@ -502,7 +502,7 @@ export interface SoundGroup { key: string; title: string; note: string; folder: 
 /** How many sound files each folder group holds; the keys are SoundGroup keys. */
 export interface SoundSummary {
   counts: Record<string, number>;
-  /** The user's yes on a master at the Sound page (Film Flow v3.4, 11 Sound and music, the gate after the master): the
+  /** The user's yes on a master at the Sound page (Film Flow v3.5, 11 Sound and music, the gate after the master): the
    *  newest answered yes card placed at `sound` whose title names a master. The finished sound is in the app's master. */
   masterYes?: { key: string; id?: string; title: string };
 }
@@ -849,7 +849,7 @@ export interface SentRef {
   missing?: boolean;            // the file is not on disk now
 }
 /** What was sent to the video model for one take: the record tools/takes/record_sent.py writes beside it
- *  (<G>-take<N>-sent.json; Flow v3.4 - 7 Takes, step 8), as GET /api/films/[film]/sent reads it. */
+ *  (<G>-take<N>-sent.json; Flow v3.5 - 7 Takes, step 8), as GET /api/films/[film]/sent reads it. */
 export interface SentRecord {
   path: string;                 // the record, relative to the film folder
   take: string;                 // "S3-take1"

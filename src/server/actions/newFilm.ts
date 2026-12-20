@@ -246,7 +246,7 @@ export async function startFilm(input: NewFilmInput, opts: { repo?: string } = {
     const made = /^\s*made: (.*)$/m.exec(r.stdout)?.[1] ?? '';
     await writer.ran(cmd, shown, `made ${made.split(', ').length} folders and files; films.txt: ${/^\s*(.*films\.txt.*)$/m.exec(r.stdout)?.[1] ?? '?'}`);
 
-    // the cutting (placing) engine is on for every film made from here (D3); earlier films keep their switch
+    // the cutting (placing) engine is on for every film made from here; a film the user turned off keeps its entry
     if (process.env.MOCK !== 'boards') await placeOnForNewFilm(slug);
     invalidateRegistry();
     const reg = await getRegistry(0);

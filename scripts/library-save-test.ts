@@ -1,5 +1,5 @@
 // npm run library-save:test
-// "Save to the library" for a face candidate (Flow v3.4 - 2 Characters step 11) on a temp root: a film repo
+// "Save to the library" for a face candidate (Flow v3.5 - 2 Characters step 11) on a temp root: a film repo
 // with two synthetic films and a library folder of its own. Checks that a candidate that was not picked is copied (not
 // moved or linked) with its meta.json (the film, the character, the round, the prompt, the date, the user's note); that
 // the film's files and pick are untouched; that a second save copies nothing and a new note only replaces the note; that

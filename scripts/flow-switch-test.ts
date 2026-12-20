@@ -1,7 +1,7 @@
 // npm run flow-switch:test
-// The app ready for a new Film Flow with no code edit (v3.4 → v3.5): the live version and note prefix come from the
+// The app ready for a new Film Flow with no code edit (an older flow → v3.5): the live version and note prefix come from the
 // flow folder's index note (src/server/flow.ts liveFlow); Alma's standing text carries no spend rule and no version,
-// for v3.4 live and for v3.5 live (with its card); the one approval from v3.5 on the board, the gate, the What's next
+// for v3.3 live and for v3.5 live (with its card); the one approval from v3.5 on the board, the gate, the What's next
 // steps; a new film's placing engine on with the default engine written; the master's yes as the app counts it. In a
 // temp folder (deleted after); never the real setting or a film. FLOW_SWITCH_V35=<a copy of a v3.5 flow folder>: the
 // v3.5 standing text is also built from its card (the app's own studio/flow is used when it is v3.5).
@@ -37,11 +37,11 @@ async function main(): Promise<void> {
   const flowDefault = path.join(root, 'repo', 'flow');
   const v34 = path.join(root, 'v34');
   const v35 = flowDefault;
-  put(path.join(v34, 'Film Flow v3.4.md'), '# index\n');
-  put(path.join(v34, 'Flow v3.4 - 0 Standing rules.md'), 'rules\n');
+  put(path.join(v34, 'Film Flow v3.3.md'), '# index\n');
+  put(path.join(v34, 'Flow v3.3 - 0 Standing rules.md'), 'rules\n');
   process.env.HARNESS_FLOW_DIR = v34;
   const i34 = f.liveFlowSync();
-  check('v3.4 live: version and prefix from its index note', i34.dir === v34 && i34.from === 'env' && i34.version === '3.4' && i34.notePrefix === 'Flow v3.4 - ', i34);
+  check('v3.3 live: version and prefix from its index note', i34.dir === v34 && i34.from === 'env' && i34.version === '3.3' && i34.notePrefix === 'Flow v3.3 - ', i34);
   delete process.env.HARNESS_FLOW_DIR;
   put(path.join(v35, 'Film Flow v3.5.md'), '# index\n');
   put(path.join(v35, 'Flow v3.5 - Card.md'), '---\ntags: [x]\n---\n# Flow v3.5 · Card\n\n1. **You are the orchestrator.**\n');
@@ -52,11 +52,11 @@ async function main(): Promise<void> {
   check('nothing answers: the fallback', f.flowInfo({ dir: path.join(root, 'nowhere'), from: 'default' }, []).version === fv.FALLBACK_FLOW_VERSION);
   check('a note by its version: flowNoteOf, noteInFlow', fv.flowNoteOf('3.5', '12 Release') === 'Flow v3.5 - 12 Release' && f.noteInFlow(v35, '7 Takes') === path.join(v35, 'Flow v3.5 - 7 Takes.md'));
   check('the one approval from v3.5: 3.4 no, 3.5 and 3.10 yes, unknown no',
-    !fv.oneApproval('3.4') && fv.oneApproval('3.5') && fv.oneApproval('3.10') && fv.oneApproval('4') && !fv.oneApproval(undefined) && !fv.oneApproval('x'));
+    !fv.oneApproval('3.3') && fv.oneApproval('3.5') && fv.oneApproval('3.10') && fv.oneApproval('4') && !fv.oneApproval(undefined) && !fv.oneApproval('x'));
   const src = readFileSync(path.join(REPO, 'src/lib/flow-version.ts'), 'utf8');
   check('the version is written once, as the fallback only', (src.match(/= '3\.\d+'/g) ?? []).length === 2 && /FALLBACK_FLOW_VERSION = '3\.5'/.test(src) && !/export const FLOW_VERSION/.test(src));
 
-  // ---- 3. Alma's standing text, v3.4 live and v3.5 live (snapshot: scripts/fixtures/alma-standing.txt)
+  // ---- 3. Alma's standing text, v3.3 live and v3.5 live (snapshot: scripts/fixtures/alma-standing.txt)
   const { almaAppendPrompt, almaStandingText } = await import('../src/server/claude/process');
   const ALMA_APPEND_PROMPT = almaAppendPrompt();
   const shown = ALMA_APPEND_PROMPT.split(root).join('<root>').split(realpathSync(REPO)).join('<harness>').replace(/http:\/\/localhost:\d+/g, 'http://localhost:<port>');
@@ -70,7 +70,7 @@ async function main(): Promise<void> {
     ['"Waiting for you" must hold only', 'make the page\'s name a link', 'background sub-agents through the recipe', 'never delete anything without the user\'s yes', 'Video generations are never handed to sub-agents'].every((w) => ALMA_APPEND_PROMPT.includes(w)));
   process.env.HARNESS_FLOW_DIR = v34;
   const c34 = await f.readCard();
-  check('v3.4 live: no card, the standing text is the snapshot itself', c34 === undefined && almaStandingText(c34, false, false) === ALMA_APPEND_PROMPT);
+  check('v3.3 live: no card, the standing text is the snapshot itself', c34 === undefined && almaStandingText(c34, false, false) === ALMA_APPEND_PROMPT);
   process.env.HARNESS_FLOW_DIR = v35;
   const c35 = await f.readCard();
   check('v3.5 live: the snapshot, then the card block', !!c35 && almaStandingText(c35, false, false) === `${ALMA_APPEND_PROMPT}\n\n${f.cardBlock(c35.file, c35.text)}` && almaStandingText(c35, false, false).endsWith('1. **You are the orchestrator.**'));
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
   }
   delete process.env.HARNESS_FLOW_DIR;
 
-  // ---- 4. the one approval on the board and the gate (D12), and What's next (D19)
+  // ---- 4. the one approval on the board and the gate, and What's next
   const { day1SampleState } = await import('../src/fixtures/day1');
   const { gateItems, goScenes } = await import('../src/components/lib/derive');
   const { flowOf } = await import('../src/components/lib/flow');
@@ -93,9 +93,9 @@ async function main(): Promise<void> {
   const { whatIsLeft } = await import('../src/components/edit/left');
   const { leftInputBefore } = await import('../src/components/edit/leftInput');
   const bd = day1SampleState('sample-day1-boards')!;
-  const with4 = { ...bd, flow: { version: '3.4' } }, with5 = { ...bd, flow: { version: '3.5' } };
+  const with4 = { ...bd, flow: { version: '3.3' } }, with5 = { ...bd, flow: { version: '3.5' } };
   check('the sample is ready for its first takes', goScenes(bd, []).length > 0);
-  check('v3.4 (and no version): the gate asks "Go for the video", the Scenes step waits for you',
+  check('v3.3 (and no version): the gate asks "Go for the video", the Scenes step waits for you',
     [bd, with4].every((s) => gateItems(s, []).some((g) => g.kind === 'go') && flowOf(s, []).nodes.scenes.state === 'pick'));
   const n5 = flowOf(with5, []).nodes.scenes;
   check('v3.5: no go waits at the gate; the Scenes step is in work and says the previz approval was the go',
@@ -103,13 +103,13 @@ async function main(): Promise<void> {
   // the boards on the timeline, one still per scene (the step's own reading: lib planned.ts sceneKinds)
   const boardsTl = { tracks: [{ id: 'V1', kind: 'video', clips: bd.scenes.map((x, k) => ({ id: `b${k}`, at: k, in: 0, out: 1, scene: x.id, plan: 'board', src: 'x.png' })) }] } as never;
   const t4 = earlySteps(with4, boardsTl).find((x) => x.id === 'takes')!, t5 = earlySteps(with5, boardsTl).find((x) => x.id === 'takes')!;
-  check('What\'s next, the first takes: v3.4 a "Go for the n takes" button; v3.5 none, said as given', /^Go for the/.test(t4.act?.label ?? '') && !t5.act && /their go was your approval of the previz/.test(t5.facts), [t4, t5]);
+  check('What\'s next, the first takes: v3.3 a "Go for the n takes" button; v3.5 none, said as given', /^Go for the/.test(t4.act?.label ?? '') && !t5.act && /their go was your approval of the previz/.test(t5.facts), [t4, t5]);
   const before = (one: boolean) => whatIsLeft(leftInputBefore([], undefined, one));
   const a4 = before(false).steps.find((x) => x.id === 'approved')!, a5 = before(true).steps.find((x) => x.id === 'approved')!;
-  check('What\'s next, the cut: v3.4 "The cut approved at 480p"; v3.5 "Ready for 1080p", no yes on the cut asked',
+  check('What\'s next, the cut: v3.3 "The cut approved at 480p"; v3.5 "Ready for 1080p", no yes on the cut asked',
     a4.name === 'The cut approved at 480p' && !!a4.action?.label.startsWith('Approve') && a5.name === 'Ready for 1080p' && a5.action?.label === 'Ready for 1080p' && /no yes on the cut/.test(a5.facts), [a4, a5]);
   const full = { cut: 'v3', versions: ['v3'], ready: true, sound: { music: 0, effects: 0 }, subs: { lines: 0, srt: 0, unread: 0 }, master: { state: 'none' as const }, ticks: {}, full: { shots: 4, full: 1, takes: 0, markedShots: 0, has: true } };
-  check('v3.5: the step is done once the 1080p is under way (a standing word may start it); v3.4 still asks',
+  check('v3.5: the step is done once the 1080p is under way (a standing word may start it); v3.3 still asks',
     whatIsLeft({ ...full, oneYes: true }).steps[0].done && !whatIsLeft(full).steps[0].done && whatIsLeft({ ...full, oneYes: true }).current === 'full');
 
   // ---- 5. the placing engine on for a new film: its entry written with the default engine; every film is on anyway

@@ -54,7 +54,7 @@ W = int(arg('--width', '1080'))
 H = W * 1920 // 1080
 fps = 24
 f = lambda n: round(n / fps, 6)
-text = ['Are you saying you want', 'to row out alone tonight?']
+text = ['So you are saying you', 'to row out alone tonight?']
 n_words = len(' '.join(text).split())
 # steps on frames: word 1 at frame 2 of the line, the rest every 3 frames, two words landing on one frame
 frames = [2, 5, 8, 11, 14, 17, 17, 20, 23, 26]
@@ -191,6 +191,16 @@ try:
             nm = os.path.join(save, 'step-%02d-of-%02d-%d-words.png' % (k + 1, len(cards), steps[k]['n']))
             im.save(nm)
             print('saved ' + nm)
+    # the same on other lines, whose rows round differently when centred: the last step is the whole line exactly
+    for other in (['Are you saying you mean', 'to row out alone tonight?'], ['Do you say you want', 'the lamp lit at noon?'], ['Well, I never said that,', 'did I, Maren?']):
+        do = os.path.join(tmp, 'other-%d' % len(other[0]))
+        nw = len(' '.join(other).split())
+        lw = run({'width': W, 'height': H, 'duration': 20, 'out_dir': do + '-w', 'font_roots': ROOTS, 'cues': [{'a': a0, 'b': b0, 'lines': other, 'steps': [{'a': round(a0 + (2 + 2 * i) / fps, 6), 'n': i + 1} for i in range(nw)]}]}, tmp)
+        ll = run({'width': W, 'height': H, 'duration': 20, 'out_dir': do + '-l', 'font_roots': ROOTS, 'cues': [{'a': a0, 'b': b0, 'lines': other}]}, tmp)
+        lastw = [p for p, _ in listing(lw) if '/c000-' in p][-1]
+        wl = [p for p, _ in listing(ll) if '/c000' in p][0]
+        dd = np.abs(np.asarray(Image.open(lastw).convert('RGBA')).astype(np.int16) - np.asarray(Image.open(wl).convert('RGBA')).astype(np.int16))
+        ok('"%s / %s": the last step is the whole line, pixel for pixel' % tuple(other), int((dd.max(axis=2) > 0).sum()) == 0, '%d pixels differ' % int((dd.max(axis=2) > 0).sum()))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

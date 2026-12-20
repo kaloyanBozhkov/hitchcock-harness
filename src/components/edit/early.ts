@@ -10,7 +10,7 @@ import { hasPlanned, plannedCounts, sceneKinds } from './planned';
 import { takesReady } from './takesReady';
 
 export type EarlyId = 'script' | 'characters' | 'places' | 'shots' | 'boards' | 'takes';
-// places before characters: after the lock the location pick is the first thing put in front of the user (Flow v3.4)
+// places before characters: after the lock the location pick is the first thing put in front of the user (Flow v3.5)
 export const EARLY_IDS: EarlyId[] = ['script', 'places', 'characters', 'shots', 'boards', 'takes'];
 export const EARLY_NAME: Record<EarlyId, string> = {
   script: 'Script', characters: 'Characters', places: 'Locations', shots: 'Shot lists', boards: 'Boards', takes: 'First takes',
@@ -117,13 +117,13 @@ export function earlySteps(s: FilmState, tl?: Pick<Timeline, 'tracks'>): EarlySt
     // the go only when every scene it covers can really be taken: boards checked and approved, every reference made
     // and approved, the prompt written and checked (takesReady.ts); else no button, and what is missing in its place
     const r = takesReady(s, waiting);
-    // from v3.5 the user's approval of the previz was their go (D12): ready means Alma's to send, no second go here
+    // from v3.5 the user's approval of the previz was their go: ready means Alma's to send, no second go here
     const sent = r.ready && oneApproval(s.flow?.version);
     steps.push({ id: 'takes', done: false, row: { kind: 'takes-tab' },
       facts: `${plural(waiting.length, 'take')}, one for each scene${planned ? ` · ${mmss(planned)} of film` : ''}${go?.ask?.cost ? ` · ${go.ask.cost}` : ''}${sent ? ' · their go was your approval of the previz; Alma sends them' : ''}`,
       ...(sent ? {} : r.ready ? { act: { label: `Go for the ${plural(waiting.length, 'take')}`, do: { kind: 'go-takes', n: waiting.length, scenes: waiting } } } : { wait: r.line, waitFull: r.full }) });
   } else {
-    // a take goes into its boards' place the moment it lands, before its check (Flow v3.4 - 7 step 19, 9 step 1)
+    // a take goes into its boards' place the moment it lands, before its check (Flow v3.5 - 7 step 19, 9 step 1)
     steps.push({ id: 'takes', done: false, row: { kind: 'takes-tab' }, facts: `${inFilm.length} of ${ids.length} in the film${making.length ? ` · ${making.length} being made, each into the edit as it lands` : ''}` });
   }
 

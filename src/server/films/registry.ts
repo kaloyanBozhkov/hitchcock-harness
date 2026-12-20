@@ -108,7 +108,7 @@ async function stageOf(dir: string, delivered: boolean): Promise<Stage | undefin
     };
     return walk(path.join(dir, rel), depth);
   };
-  // the release file (Film Flow v3.4: the release starts from it); after the edit: a mix of stage 11 (audio/master/, or
+  // the release file (Film Flow v3.5: the release starts from it); after the edit: a mix of stage 11 (audio/master/, or
   // the clean finished film in cut/ of older films), a full-size master of stage 10
   // (the app's own master render, cut/*1080*, video/1080/, never a file whose name says a smaller size)
   // (a release file started before its final, is the texts written early: the film is not at Release yet)

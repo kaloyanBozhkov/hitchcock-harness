@@ -280,7 +280,7 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
   // full-size jobs of takes still being made: said in words while they run, nothing once landed
   const fullBusy = fullBusyWords(scenes);
   const go = goScenes(s, tasks);
-  // from v3.5 the go for the first takes is the user's approval of the previz (D12): prompts ready is Alma's to send,
+  // from v3.5 the go for the first takes is the user's approval of the previz: prompts ready is Alma's to send,
   // not a second approval that waits for the user
   const oneGo = oneApproval(s.flow?.version);
   const sceneAims = liveAims(tasks, 'scenes');
@@ -359,7 +359,7 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
   const made = SOUND_GROUPS.filter(([k]) => snd[k]);
   const soundMade = !!(snd.mix || post?.finals?.length || post?.release?.final || s.sound?.masterYes);
   const soundNode = node('sound', '11', 'Sound', {
-    // the finished sound is in the app's master (Film Flow v3.4): done on the user's yes on a master at the Sound page,
+    // the finished sound is in the app's master (Film Flow v3.5): done on the user's yes on a master at the Sound page,
     // or once a final is named in social/release.json; older films: a finished film named final, or a mix kept as audio
     state: soundMade ? 'done' : soundAims.length || snd.music || snd.sfx || snd.fixes ? 'running' : 'waiting',
     status: made.filter(([k]) => SOUND_STATUS.includes(k)).map(([k, one, many]) => plural(snd[k], one, many)).join(' · '),
@@ -380,7 +380,7 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
   // no release file yet and the film has its first take (start.ts): the texts can start on the Release page
   const startable = !finished && !delivered && !posting && !post?.release && !post?.kit && textsCanStart(s);
   const release = node('release', '12', 'Release', {
-    // started once the release file exists (Film Flow v3.4), or the social kit of the films before it
+    // started once the release file exists (Film Flow v3.5), or the social kit of the films before it
     state: finished ? 'done' : posting || post?.kit || post?.release ? 'running' : 'waiting',
     status: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : early ? `${post!.release!.platforms ? 'Texts in progress' : 'Texts started'} · no final yet` : startable ? 'The texts can start · no final yet' : releaseWords(s.film)),
     short: posting ?? (delivered && out.length ? `delivered ${fmtDate(out[0].date)}` : post?.kit ? 'kit' : !delivered && post?.release?.final ? 'final named' : early ? 'texts, no final' : !delivered && post?.release ? 'in work' : startable ? 'texts can start' : copies.length ? 'not yet' : ''),

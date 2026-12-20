@@ -255,7 +255,7 @@ export const STEP_SHORT: Record<StepId, string> = {
   master: 'the master', final: 'the final', posted: 'publishing',
 };
 
-/** The first step's name when the live flow has one yes at the end (v3.5, D19): the user's word, not a yes on the cut. */
+/** The first step's name when the live flow has one yes at the end (v3.5): the user's word, not a yes on the cut. */
 export const READY_NAME = 'Ready for 1080p';
 export const READY_SHORT = 'ready for 1080p';
 
@@ -346,7 +346,7 @@ export interface LeftInput {
   /** The list is the one on the film page: what the user ticks is ticked on the Edit page, so a tick there is a way to
    *  the Edit page's step, and a tick is taken back there. */
   board?: boolean;
-  /** The live flow has one yes at the end, on the master (Film Flow v3.5 and later, D19): no yes on the cut by version.
+  /** The live flow has one yes at the end, on the master (Film Flow v3.5 and later): no yes on the cut by version.
    *  The first step is then the user's word that the film is ready for 1080p (the same tick, `approved`), and it is also
    *  done once the 1080p is under way (a standing word can start it). */
   oneYes?: boolean;
@@ -410,7 +410,7 @@ export function whatIsLeft(i: LeftInput): LeftView {
   for (const e of early) drafts.push({ id: e.id, done: e.done, facts: e.facts, row: e.row, ...(e.act ? { act: e.act } : {}), ...(e.wait ? { wait: e.wait, waitFull: e.waitFull } : {}) });
   const before = early.length > 0 && early.some((e) => !e.done);
 
-  // 1. the cut approved at 480p: the record's yes, else the user's tick. One yes at the end (v3.5, D19): no yes on the cut;
+  // 1. the cut approved at 480p: the record's yes, else the user's tick. One yes at the end (v3.5): no yes on the cut;
   //    the step is the user's word that the film is ready for 1080p, done too once the 1080p is under way
   const oneYes = !!i.oneYes;
   if (i.approved) drafts.push({ id: 'approved', done: true, facts: `${oneYes ? 'said ready' : 'approved'} at ${i.approved.version}${ch(i.approved.version)}`, row: { kind: 'start' } });

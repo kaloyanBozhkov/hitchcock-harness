@@ -95,17 +95,22 @@ def main():
             out_lines += rows
         return out_lines
 
+    probe = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
+
     def layout(rows):
         # the whole line's layout, once: each row centred as the whole-line card centres it, each word at its own x
         y0 = int(H * STYLE['pos']) - lh * len(rows)
         placed = []
         for i, r in enumerate(rows):
-            # where anchor 'ma' puts the row's left edge (it rounds half a length up): the words land on the very pixels
-            left = W / 2 - math.ceil(font.getlength(r) / 2)
+            # where anchor 'ma' puts the row's left edge, as the whole-line card's own drawing places it (measured, not
+            # worked out: its rounding depends on the row's length), so the words land on the very pixels
+            left = probe.textbbox((W / 2, 0), r, font=font, anchor='ma')[0] - probe.textbbox((0, 0), r, font=font, anchor='la')[0]
             at = 0
             for w in r.split(' '):
                 if w:
-                    placed.append((left + font.getlength(r[:at]), y0 + i * lh, w))
+                    # the word's start as the row draws it: the row up to the word's end, less the word itself, so the
+                    # kerning between the space before it and its first letter is counted as the whole row counts it
+                    placed.append((left + font.getlength(r[:at + len(w)]) - font.getlength(w), y0 + i * lh, w))
                 at += len(w) + 1
         return y0, placed
 

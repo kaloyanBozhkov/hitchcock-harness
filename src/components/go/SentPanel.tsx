@@ -1,5 +1,5 @@
 'use client';
-// What was sent to the video model for one take (Flow v3.4 - 7 Takes, step 8), on the take's place on its
+// What was sent to the video model for one take (Flow v3.5 - 7 Takes, step 8), on the take's place on its
 // Scene page: the model and its settings in one line, every reference in the order sent (a picture as a picture, a
 // clip that plays, a sound with a play button), each with its number as the prompt names it ("Image 1"), and the
 // prompt exactly as sent, its references marked. Pointing at a reference marks it in the prompt, and the other way

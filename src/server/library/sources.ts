@@ -186,7 +186,7 @@ export async function voiceDraft(film: FilmInfo, cid: string, option: number | u
   const fromSource = ownPreview ? Number(/option (\d+)/.exec(str(C?.source) ?? '')?.[1]) : NaN;
   const chosen = num(rec(O?.chosen)?.option) ?? num(el?.option) ?? (Number.isFinite(fromSource) ? fromSource : undefined);
   // A voice id only for a voice Higgsfield can reuse; a pick is recorded without one until it is saved, and its
-  // picked preview file is the voice (Flow v3.4 - 3 step 5): a later film reuses it by that preview or its design.
+  // picked preview file is the voice (Flow v3.5 - 3 step 5): a later film reuses it by that preview or its design.
   const pickedId = str(C?.voice_id) ?? str(el?.voice_id) ?? str(rec(O?.chosen)?.voice_id);
   const castPreview = str(C?.preview);
   const picked = !!pickedId || chosen !== undefined || !!castPreview || !!str(rec(O?.chosen)?.file);

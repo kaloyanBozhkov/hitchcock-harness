@@ -84,8 +84,8 @@ async function main(): Promise<void> {
   // the setting and --set
   const v34 = path.join(flows, 'v34');
   const v35 = path.join(repo, 'flow');
-  put(path.join(v34, 'Film Flow v3.4.md'), '# index\n');
-  put(path.join(v34, 'Flow v3.4 - 0 Standing rules.md'), 'rules\n');
+  put(path.join(v34, 'Film Flow v3.3.md'), '# index\n');
+  put(path.join(v34, 'Flow v3.3 - 0 Standing rules.md'), 'rules\n');
   put(path.join(v35, 'Film Flow v3.5.md'), '# index\n');
   // the app's own v3.5 card, copied (read only) when the app has it, else a stand-in of the same shape
   let realCard = false;
@@ -114,7 +114,7 @@ async function main(): Promise<void> {
   const long = 'x'.repeat(7000);
   check('over the cap: the first 6,000 and cut', f.cardText(`---\na: 1\n---\n${long}`).text.length === 6000 && f.cardText(long).cut);
   check('under the cap: whole', !f.cardText('abc').cut && f.cardText('abc').text === 'abc');
-  check('the card note: the one ending in "- Card.md"', f.cardNoteIn(['Film Flow v3.5.md', 'Flow v3.5 - Card.md', 'Flow v3.5 - Task - X.md']) === 'Flow v3.5 - Card.md' && f.cardNoteIn(['Flow v3.4 - 0 Standing rules.md']) === undefined);
+  check('the card note: the one ending in "- Card.md"', f.cardNoteIn(['Film Flow v3.5.md', 'Flow v3.5 - Card.md', 'Flow v3.5 - Task - X.md']) === 'Flow v3.5 - Card.md' && f.cardNoteIn(['Flow v3.3 - 0 Standing rules.md']) === undefined);
   const card = await f.readCard();
   const cardMd = readFileSync(path.join(v35, 'Flow v3.5 - Card.md'), 'utf8');
   if (realCard) check('the app\'s own v3.5 card is under 6,000 characters (given whole)', !f.cardText(cardMd).cut && f.stripFrontMatter(cardMd).length < 6000, f.stripFrontMatter(cardMd).length);
@@ -124,9 +124,9 @@ async function main(): Promise<void> {
   check('a flow folder that cannot be read: no card, no throw', (await f.readCard()) === undefined);
   delete process.env.HARNESS_FLOW_DIR;
 
-  // a start with no card (v3.4): nothing new
+  // a start with no card (v3.3): nothing new
   f.setFlowSetting(v34);
-  check('readCard in v3.4: none', (await f.readCard()) === undefined);
+  check('readCard in v3.3: none', (await f.readCard()) === undefined);
   const a = getAlma('flow-a');
   await a.send('one');
   await until(() => !a.busy && starts().length === 1);

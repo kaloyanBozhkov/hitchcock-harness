@@ -1,4 +1,4 @@
-// The record of what was sent to the video model for one take (Flow v3.4 - 7 Takes, step 8):
+// The record of what was sent to the video model for one take (Flow v3.5 - 7 Takes, step 8):
 // <G>-take<N>-sent.json beside the take, written at submission by the kit's tools/takes/record_sent.py. Its shape is
 // that script's header. Read on request only (GET /api/films/[film]/sent): a prompt runs to 25,000 characters, too
 // much for every FilmState frame. The scene reader only notes where the file is (TakeRef.sent).

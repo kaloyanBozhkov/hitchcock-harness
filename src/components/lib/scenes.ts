@@ -20,7 +20,7 @@ export interface SceneNow {
 const rank = (t: TakeRef): number => (t.verdict === 'good' ? 3 : t.verdict === 'usable' ? 2 : t.verdict === 'redo' ? 0 : 1);
 const lower = (s?: string): string => (s ? s[0].toLowerCase() + s.slice(1) : '');
 
-/** `oneGo`: the live flow's previz approval is the go for the first takes (v3.5 and later, D12): a checked prompt is then
+/** `oneGo`: the live flow's previz approval is the go for the first takes (v3.5 and later): a checked prompt is then
  *  ready for its take, not for a go. */
 export function sceneNow(sc: SceneRef, cut: CutInfo | undefined, tasks: TaskCard[], delivered: boolean, oneGo = false): SceneNow {
   const takes = sc.takes;

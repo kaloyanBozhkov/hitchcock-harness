@@ -110,7 +110,7 @@ export const speaks = (c: CharacterRef) => !c.extra && !c.silent;
 export const faceDone = (c: CharacterRef) => !!(c.face?.pick || c.reused || c.sheet?.approved || c.element?.state === 'final');
 export const clothingDone = (c: CharacterRef) => !!(c.wardrobe?.pick || c.reused || c.sheet?.approved || c.element?.state === 'final');
 export const voiceDone = (c: CharacterRef) => !!(c.voice?.pick || c.voice?.elementLine || c.element?.state === 'final' || c.reused);
-/** The Voices step is one of this character's steps (Flow v3.4): it speaks, it was not taken from the
+/** The Voices step is one of this character's steps (Flow v3.5): it speaks, it was not taken from the
  *  library (a reused character brings its voice), and its face is picked (a voice comes inside the character's
  *  creation, after the face). */
 export const voiceStepFor = (c: CharacterRef) => speaks(c) && !c.reused && faceDone(c);
@@ -178,7 +178,7 @@ export function voiceParts(s: FilmState, tasks: TaskCard[]): Part[] {
 /** The Character elements step : one row per character, the people and the groups. Only a speaking
  *  character not brought whole from the library needs a new video element, and only those count ("1 of 1" while
  *  Tobias's is made); a reused one with its final element is done "from the library"; a silent character or a group of
- *  extras has its image element only and is done at once (Flow v3.4, 3, step 19: extras get no video element). */
+ *  extras has its image element only and is done at once (Flow v3.5, 3, step 19: extras get no video element). */
 export const needsNewElement = (c: CharacterRef) => speaks(c) && !(c.reused && c.element?.state === 'final');
 export function elementPart(s: FilmState, tasks: TaskCard[], c: CharacterRef): Part {
   const base = { id: c.id, name: c.name, newElement: needsNewElement(c) || undefined };
@@ -263,7 +263,7 @@ export function gateItems(s: FilmState, tasks: TaskCard[]): GateItem[] {
   if (s.film.status === 'delivered') return [];
   const items: GateItem[] = [];
   const cast = castOf(s);
-  // after the lock the location pick is the first thing put in front of the user (Flow v3.4): the masters
+  // after the lock the location pick is the first thing put in front of the user (Flow v3.5): the masters
   // come before the faces
   for (const lp of locationParts(s, tasks)) {
     if (lp.state === 'done') continue;
@@ -306,7 +306,7 @@ export function gateItems(s: FilmState, tasks: TaskCard[]): GateItem[] {
     items.push({ key: `pick:${c.id}:sheet`, id: c.id, title: `${c.name} sheet`, chip: `${c.id} · ${c.name} sheet`, state: 'ready', meta: 'Made from the picked face and clothing · waiting for your yes', group: 'gate', kind: 'sheet' });
   }
   // a voice is asked only inside a character's creation, once its face is picked, and never for a character taken from
-  // the library (Flow v3.4); and only once its options exist: one card per character whose voice round
+  // the library (Flow v3.5); and only once its options exist: one card per character whose voice round
   // landed, nothing before ("Waiting for faces" is not a card)
   for (const v of voiceParts(s, tasks).filter((x) => x.state === 'ready' && x.round)) {
     const r = v.round!;
@@ -318,9 +318,8 @@ export function gateItems(s: FilmState, tasks: TaskCard[]): GateItem[] {
     });
   }
   // a prop never waits here by itself: its folder holds working files (inputs, crops, show copies, comparisons) beside
-  // its versions, and Alma asks about each prop on her own card, so a prop entry only doubled or contradicted it (the
-  // user, "these should be removed from my list of options ... they really never appear")
-  // from v3.5 the user's approval of the previz is also the go for the first takes (D12): nothing waits here for a second
+  // its versions, and Alma asks about each prop on her own card, so a prop entry only doubled or contradicted it
+  // from v3.5 the user's approval of the previz is also the go for the first takes: nothing waits here for a second
   const go = oneApproval(s.flow?.version) ? [] : goScenes(s, tasks);
   if (go.length) {
     const taken = s.scenes.filter((sc) => sc.takes.some((t) => t.kind === 'take')).map((sc) => sc.id);

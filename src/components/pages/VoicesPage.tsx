@@ -46,7 +46,7 @@ export function VoicesPage() {
   const [sel, setSel] = useState<string>();
   const [tab, setTab] = useState<'round' | 'lib'>('round');
   const [opt1, setOpt] = useState<{ c: string; o: string }>();
-  // opens on the first character whose voice is a step now (face picked, not taken from the library, Flow v3.4 21 Nov
+  // opens on the first character whose voice is a step now (face picked, not taken from the library, Flow v3.5
   // 2026), its voice not picked yet; else the first with a voice
   const c = speaking.find((x) => x.id === sel) ?? speaking.find((x) => voiceStepFor(x) && !voiceDone(x)) ?? speaking.find((x) => voiceStepFor(x)) ?? speaking.find((x) => !noVoice(x));
   const making = useMaking();

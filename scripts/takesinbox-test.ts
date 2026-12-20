@@ -99,6 +99,8 @@ check('modelOf reads the spend row\'s service cell and a card\'s sub line', () =
   assert.deepEqual(modelOf('Higgsfield seedance_2_5 omni_reference, 480p draft, 16:9, 5 s'), { model: 'Seedance 2.5', res: '480p', draft: true, seconds: 5 });
   assert.deepEqual(modelOf('Higgsfield seedance_2_5 omni_reference, 480p, 16:9, 7 s'), { model: 'Seedance 2.5', res: '480p', draft: true, seconds: 7 }, 'Seedance at 480p is a draft');
   assert.deepEqual(modelOf('Higgsfield magi_2, 1080p, 16:9, 10 s'), { model: 'MAGI-2', res: '1080p', draft: false, seconds: 10 });
+  assert.deepEqual(modelOf('Higgsfield muse_video_2_0, 720p, 9:16, 10 s'), { model: 'Muse Video 2', res: '720p', draft: false, seconds: 10 }, 'a Muse Video 2 take: 720p, no draft');
+  assert.deepEqual(modelOf('Higgsfield happy_wan video_edit, 480p, 9:16, 17 s'), { model: 'Happy Wan', res: '480p', draft: false, seconds: 17 }, 'a Happy Wan take at 480p is no draft');
   assert.deepEqual(modelOf('job 6790fd21 · 20 credits · 8.1 s · 1920x1080 draft'), { res: '1080p', draft: false, seconds: 8.1 }, 'a 1080p card line is no draft');
   assert.deepEqual(modelOf('job 8d192a90 · 21 credits · 7.0 s · 854x480 draft'), { res: '480p', draft: true, seconds: 7 });
   assert.equal(creditsOf('15 credits (made)'), 15);

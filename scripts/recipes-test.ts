@@ -3,7 +3,7 @@
 // the board (recipes/dispatch.md, against aimOf), and which places a card can name (recipes/show.md, against
 // FEED_PLACES). This reads the recipes and checks them against the code, so one cannot drift from the other.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { aimOf } from '../src/components/lib/derive';
 import { RECIPES } from '../src/server/recipes';
@@ -167,7 +167,7 @@ if (!/that master's `v<n>-master\.no-subtitles\.mp4`, made in the same run, with
 // The live Film Flow (src/server/flow.ts liveFlow: HARNESS_FLOW_DIR, the setting, else studio/flow, its version from its
 // index note): the app and the recipes name its notes without a version ("the flow note 7 Takes", QC_SPECS' "7 Takes"), so a
 // new version changes no code. Every note the QC chips, the QC recipe and the release page name is a note of the live folder,
-// none of the recipes or Alma's prompt names a versioned note ("Flow v3.4 - …", "Film Flow v3.4") or still speaks of the
+// none of the recipes or Alma's prompt names a versioned note ("Flow v3.5 - …", "Film Flow v3.5") or still speaks of the
 // old way (the review page and its build and tunnel, DaVinci Resolve, the long-take cut route before v3.2, that is
 // `build_cut.py` and `cut/longtake-v<k>.json`, a finished film apart from the app's master, answers "by ID"). The words
 // "long take" are not banned: from Film Flow v3.5 a long
@@ -233,6 +233,20 @@ else {
   const asks = readFileSync(RECIPES.asks, 'utf8');
   if (!asks.includes('ASKS.md')) fail('harness-asks.md does not name ASKS.md');
   if (/design thread/i.test(asks)) fail('harness-asks.md names a design thread');
+}
+
+// every section of a recipe that the flow's notes and the chest name ("The cut check" in the app's edit recipe, the
+// app's show recipe, "Experiments") is in that recipe, word for word
+{
+  const named: [string, string][] = [];
+  const pages = [FLOW_DIR, path.join(path.dirname(RECIPES.edit), '..', 'chest')].flatMap((d) => { try { return readdirSync(d, { recursive: true }).map(String).filter((n) => n.endsWith('.md')).map((n) => path.join(d, n)); } catch { return []; } });
+  for (const f of pages) {
+    const t = readFileSync(f, 'utf8');
+    for (const m of t.matchAll(/"([^"\n]{4,90})" (?:in|of) the (?:app's )?(edit|show|release|dispatch|story) recipe/g)) named.push([m[2], m[1]]);
+    for (const m of t.matchAll(/the app's (edit|show|release|dispatch|story) recipe, "([^"\n]{4,90})"/g)) named.push([m[1], m[2]]);
+  }
+  for (const [r, sec] of named) if (!readFileSync(RECIPES[r as keyof typeof RECIPES], 'utf8').includes(sec)) fail(`the flow names "${sec}" in the ${r} recipe, which has no such section`);
+  if (named.length < 20) fail(`only ${named.length} recipe sections named by the flow's notes (the notes moved?)`);
 }
 
 console.log(bad ? `${bad} problem(s)` : `ok · ${checked} job names and ${said.length} places agree with the code; the release recipe's example, ${kinds.length} platform kinds and the platform page link too; the edit recipe's ${EDIT_SAYS.length} drop sentences and the edit line of Alma's prompt; the smaller file's names; ${QC_SPECS.length} QC notes and the release note are named without a version, the live flow is v${live.version} (${path.basename(FLOW_DIR)}, from ${live.from})${ruleNotes ? ` (${ruleNotes} found in the rules folder, \"Before every upload\" reads)` : ''}, no recipe speaks of the old way`);

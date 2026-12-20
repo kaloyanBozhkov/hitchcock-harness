@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Experiment, ExperimentView, SentItem, Variant } from '@/server/experiments';
 import { Header } from '@/components/shell/Header';
 import { Loading, StageTitle } from '@/components/shell/StageTitle';
+import { StepIntro } from '@/components/intro/StepIntro';
 import { Btn, Card } from '@/components/shell/atoms';
 import { Reveal } from '@/components/shell/Reveal';
 import { IconCheck, IconChevronDown, IconPlay, IconStop, IconVolume, IconVolumeOff } from '@/components/shell/icons';
@@ -333,6 +334,7 @@ export function ExperimentPage() {
       <Body>
         <div className="flex flex-col gap-5 duration-200 animate-in fade-in motion-reduce:animate-none">
           <StageTitle kicker="Experiment" title={e.title} sub={e.question} right={<Status status={e.status} />} />
+          <StepIntro step="experiment" />
 
           {/* the cards of its film that wait for the user on this experiment (ExperimentAsks.tsx, put here by Alma's
               column); a box-less place, so nothing takes room while none waits */}

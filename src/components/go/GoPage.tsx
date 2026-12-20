@@ -3,7 +3,7 @@
 // start, as a card: its shots, the newest prompt in full, every reference at its number, the check, the prompt QC
 // and the credits; a sticky footer with the total, the last balance the record or the thread mentions, and the
 // one white button, which only puts the go in the composer: Alma submits nothing until the user sends it. From Film Flow
-// v3.5 (FilmState.flow, oneApproval) the go is the user's approval of the previz on the Edit page (D12): the page shows
+// v3.5 (FilmState.flow, oneApproval) the go is the user's approval of the previz on the Edit page: the page shows
 // the same scenes, prompts and credits as information, with no go button and no second approval asked.
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -67,7 +67,7 @@ export function GoPage() {
   const whole = state && first.length ? takesReady(state, first) : undefined;
   const held = !!whole && !whole.ready;
   const taken = (review?.scenes ?? []).filter((s) => s.takes > 0).length;
-  // from v3.5 there is no go here: the previz approval gave it (D12)
+  // from v3.5 there is no go here: the previz approval gave it
   const info = oneApproval(state?.flow?.version);
   const name = info ? 'The first takes' : 'Go for the video';
   usePage(state && review ? (shown.length ? `${name} · ${ready.length} ${ready.length === 1 ? 'generation' : 'generations'} · ≈ ${fmtCr(total)}` : `${name} · every scene has a take`) : undefined,

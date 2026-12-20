@@ -1,5 +1,5 @@
 'use client';
-// The sound designer's pick card (Flow v3.4 - 11 Sound and music, steps 33 and 34). The user:
+// The sound designer's pick card (Flow v3.5 - 11 Sound and music, steps 33 and 34). The user:
 // "if you design three or four different sounds for me and I get to choose which ones ... I can go through each one
 // and go, 'Yep, this is the one.'" One card per scene: each planned sound with where it sits on the cut (its times, a
 // strip of the film with its place lit, the planned level and fades, the designer's reason) and its tries, each with a

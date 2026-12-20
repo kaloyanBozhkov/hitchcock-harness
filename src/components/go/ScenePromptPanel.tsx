@@ -30,7 +30,7 @@ export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: Fil
     const pv = sc.promptVersions.find((x) => x.version === v);
     ui.addChip({ id: `prompt:${sc.id}:${v}`, label: `${sc.id} · prompt ${v}`, ref: pv ? repoPath(state.film.folder, state.film.repo, pv.path) : undefined });
   };
-  // from v3.5 a scene's first take goes on the previz approval (D12): no go of its own is asked for it here
+  // from v3.5 a scene's first take goes on the previz approval: no go of its own is asked for it here
   const firstCovered = oneApproval(state.flow?.version) && !sc.takes.some((t) => t.kind === 'take');
   const goOnly = () => {
     if (!g) return;

@@ -15,8 +15,8 @@ export function cmpFlowVersion(a: string, b: string): number {
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
   return 0;
 }
-/** The version from which the previz approval is also the go for the first takes (D12) and the film has one yes at the
- *  end, on the master (D19): no second approval before the takes, no yes on the cut, the 1080p or the mix. */
+/** The version from which the previz approval is also the go for the first takes and the film has one yes at the
+ *  end, on the master: no second approval before the takes, no yes on the cut, the 1080p or the mix. */
 export const ONE_APPROVAL_FROM = '3.5';
 /** True when the live flow (a state's `flow.version`) has the one approval. Unknown: false (the app as it was). */
 export const oneApproval = (version: string | undefined): boolean => !!version && /^\d+(\.\d+)*$/.test(version) && cmpFlowVersion(version, ONE_APPROVAL_FROM) >= 0;

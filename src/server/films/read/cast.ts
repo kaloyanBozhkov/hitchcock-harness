@@ -178,7 +178,7 @@ function voiceFor(ctx: FilmCtx, cid: string, vf: VoiceFiles, rows: TastePickX[],
   let filePick = chosen ? String(asNumber(chosen.option) ?? '') : '';
   if (!filePick && castRow && !foreign) filePick = /option (\d+)/.exec(asString(castRow.source) ?? '')?.[1] ?? '';
   if (!filePick && el && asNumber(el.option) !== undefined) filePick = String(asNumber(el.option));
-  // A pick has no voice id: the picked preview file is the voice (Flow v3.4 - 3 step 5). A preview that is not one of
+  // A pick has no voice id: the picked preview file is the voice (Flow v3.5 - 3 step 5). A preview that is not one of
   // this character's options (another character's, a library voice's) is shown as a round of its own, before the design
   // rounds so the newest round stays last, and is the pick.
   if (!filePick && foreign) {
@@ -331,7 +331,7 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
     const sheetFile = newest('pick');
     const sheetRows = rowsOf('sheet');
     const approved =
-      // a `C02 sheet` row (the yes on the sheet's card) or a `C02 lock` row is the sheet approved (Flow v3.4 - 2 step 44)
+      // a `C02 sheet` row (the yes on the sheet's card) or a `C02 lock` row is the sheet approved (Flow v3.5 - 2 step 44)
       sheetRows.some((r) => /lock|approved/i.test(r.pick) || !/\b(none|waiting|redo|again|no)\b/i.test(r.pick)) || rows.some((r) => /\block\b/i.test(r.what) && !/none|waiting/i.test(r.pick)) || (delivered && !!sheetFile) || (!cid.includes('-') && !!sheetFile && !!faceFile && !byKind.face.length && !byKind.wardrobe.length && !byKind.sheet.length)
         ? true
         : sheetRows.length

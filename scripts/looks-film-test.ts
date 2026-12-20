@@ -1,5 +1,5 @@
 // npx tsx scripts/looks-film-test.ts
-// A made-up film written exactly as the rules and the templates say (studio/flow "Flow v3.4 - 1 Setup and story" step 4,
+// A made-up film written exactly as the rules and the templates say (studio/flow "Flow v3.5 - 1 Setup and story" step 4,
 // "2 Characters" steps 24, 45 and 57 to 63, "3 Voices and video elements" step 19, "4 Locations and props" steps 7 and
 // the inside/outside rule, "6 Scene prompts" step 11; studio/templates/brief.md, script.md, elements.json,
 // generation/scene.md), read back with the app's own readers and the Cast board's grouping (castByKind):
@@ -39,7 +39,7 @@ async function main(): Promise<void> {
   // brief.md, as templates/brief.md writes it
   put('brief.md', `# The Harbour Bell (working title; the folder is harbour-bell)
 
-Started 2026-11-29. Film Flow v3.4: Seedance 2.5 video built from character video elements; every paid job on Higgsfield through the \`higgsfield\` MCP server.
+Started 2026-11-29. Film Flow v3.5: Seedance 2.5 video built from character video elements; every paid job on Higgsfield through the \`higgsfield\` MCP server.
 
 - Title: The Harbour Bell
 - Code: THB (Higgsfield element and upload names start with \`THB-\`)

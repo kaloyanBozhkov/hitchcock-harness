@@ -6,7 +6,7 @@
 // folder (liveFlow(): its name when it is a "Film Flow v<n>" folder, else its index note "Film Flow v<n>.md"); nothing
 // else in the app names a version.
 //
-// The card: a note of the live folder whose name ends in "- Card.md" (v3.5 has one, v3.4 none). Its text, front matter
+// The card: a note of the live folder whose name ends in "- Card.md" (v3.5 has one; an older flow folder may have none). Its text, front matter
 // stripped and cut at CARD_CAP characters, is given to every Alma at her start (with the standing text) and again
 // right after each compaction of her context (a SessionStart hook, matcher "compact": scripts/flow-card-hook.py). With
 // no card in the live folder nothing is added: the start is byte for byte what it was. Any error reading the folder is
@@ -186,7 +186,7 @@ export async function readCard(): Promise<Card | undefined> {
       return undefined;
     }
     const name = cardNoteIn(names);
-    if (!name) return undefined; // v3.4: no card, nothing added
+    if (!name) return undefined; // an older flow with no card: nothing added
     const file = path.join(/*turbopackIgnore: true*/ dir, name);
     const md = await readFile(/*turbopackIgnore: true*/ file, 'utf8').catch(() => undefined);
     if (md === undefined) {

@@ -154,7 +154,7 @@ export class AlmaSession {
   private starting = false;           // looking for an earlier Alma of this film before starting one
   private earlierNote: string | undefined;  // told to Alma with her next message: an earlier Alma was stopped
   private onKey = false;              // the running process was started on the reserve API key
-  private card: Card | undefined;     // the live flow's card, read fresh before each start (flow.ts); none in v3.4
+  private card: Card | undefined;     // the live flow's card, read fresh before each start (flow.ts); none in an older flow
   // account switching (accounts.ts): nothing changes while HARNESS_CLAUDE_ACCOUNTS names fewer than two accounts
   private runHome: string | undefined;          // the config folder the running process was started with
   private switching = false;                    // moving to another account: the queue waits, nothing is dropped
