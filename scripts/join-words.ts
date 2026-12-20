@@ -43,6 +43,8 @@ const sec = (x: number) => x.toFixed(3);
 
 async function main() {
   const slug = opt('film');
+  // a film is a folder name under assets/films/ (letters, digits and dashes): nothing above or beside it
+  if (slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) stop(`--film ${JSON.stringify(slug)} is not a film's folder name (letters, digits and dashes).`);
   if (!slug) stop('Say --film <film> (and --scene S1 for one scene).');
   const { harnessConfig } = await import('../src/server/config');
   const C = await import('../src/server/edit/cut-check');

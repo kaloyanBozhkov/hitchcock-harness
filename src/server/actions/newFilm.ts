@@ -158,7 +158,7 @@ export function firstMessage(slug: string, title: string, setup: NewFilmSetup, i
   const v = liveFlowSync().version;
   const named = titleMade ? `The user left the title empty, so the harness made this one from the idea; say it back to the user first, so they can change it early. ` : '';
   return `<harness-action kind="new-film" slug="${slug}"/> ` + defuse(
-    `A new film: ${title}. ${named}The folder was made with new_film.py (output below). Start stage 1 with the studio-film skill (the one in this studio's .claude/skills; never a skill named plain film), which loads flow/Film Flow v${v}.md, then ${flowNoteOf(v, '0 Standing rules')} and ${flowNoteOf(v, '1 Setup and story')}; the story comes first, as story/v1.md, for the user to read and edit before any script. ` +
+    `A new film: ${title}. ${named}The folder was made with new_film.py (output below). Start stage 1 with the studio-film skill (the one in this studio's .claude/skills; never a skill named plain film), which loads the card (flow/${flowNoteOf(v, 'Card')}.md) and the index (flow/Film Flow v${v}.md) and nothing more; then the setup and story row of the index and ${flowNoteOf(v, '1 Setup and story')}, by the section each step needs; the story comes first, as story/v1.md, for the user to read and edit before any script. ` +
     `Setup defaults are taken at face value: ${setupLine(setup)}. The idea, in the user's words:\n\n` +
     `${idea || '(the user gave no idea text yet)'}\n\n${attached}${output}`);
 }

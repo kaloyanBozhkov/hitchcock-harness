@@ -60,6 +60,8 @@ const runsOf = (ids: string[]): string => {
 
 async function main() {
   const slug = opt('film');
+  // a film is a folder name under assets/films/ (letters, digits and dashes): nothing above or beside it
+  if (slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) stop(`--film ${JSON.stringify(slug)} is not a film's folder name (letters, digits and dashes).`);
   if (!slug) stop('say --film <film> (its folder name under assets/films/).');
   const scene = opt('scene')?.toUpperCase();
   if (scene !== undefined && !/^S\d+(?:\.\d+)?[A-Z]?$/.test(scene)) stop(`--scene is a scene id like S5: "${opt('scene')}" is not.`);

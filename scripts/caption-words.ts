@@ -57,6 +57,8 @@ interface CutFile { fps: number; width?: number; height?: number; tracks: Timeli
 
 async function main() {
   const slug = opt('film');
+  // a film is a folder name under assets/films/ (letters, digits and dashes): nothing above or beside it
+  if (slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) stop(`--film ${JSON.stringify(slug)} is not a film's folder name (letters, digits and dashes).`);
   if (!slug) stop('Say --film <film> (a dry run; --write to send the drop).');
   const reveal = opt('reveal');
   if (reveal !== undefined && reveal !== 'words' && reveal !== 'line') stop('--reveal is "words" (word by word) or "line" (whole lines).');

@@ -38,6 +38,8 @@ function stop(why: string): never {
 async function main() {
   if (!cmd || !['add', 'text', 'answer', 'close'].includes(cmd)) stop('say what to do first: add, text, answer or close (scripts/card.ts says how).');
   const slug = opt('film');
+  // a film is a folder name under assets/films/ (letters, digits and dashes): nothing above or beside it
+  if (slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) stop(`--film ${JSON.stringify(slug)} is not a film's folder name (letters, digits and dashes).`);
   if (!slug) stop('say --film <film> (its folder name under assets/films/).');
   const dry = flag('dry-run');
   const { harnessConfig } = await import('../src/server/config');
@@ -47,7 +49,7 @@ async function main() {
 
   const repo = path.resolve(opt('repo') ?? harnessConfig().filmRepo);
   const dir = path.join(repo, 'assets', 'films', slug);
-  if (!(await fs.stat(dir).catch(() => undefined))?.isDirectory()) stop(`there is no film folder ${dir}${dir.includes('video-driven') ? ' (is the drive connected?)' : ''}.`);
+  if (!(await fs.stat(dir).catch(() => undefined))?.isDirectory()) stop(`there is no film folder ${dir}.`);
   const file = path.join(dir, 'review', 'cards.json');
   const st0 = await fs.stat(file).catch(() => undefined);
   const was = st0 ? await fs.readFile(file, 'utf8') : undefined;

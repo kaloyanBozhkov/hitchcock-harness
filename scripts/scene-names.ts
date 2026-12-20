@@ -25,6 +25,8 @@ function stop(why: string): never {
 
 async function main(): Promise<void> {
   const slug = opt('film');
+  // a film is a folder name under assets/films/ (letters, digits and dashes): nothing above or beside it
+  if (slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) stop(`--film ${JSON.stringify(slug)} is not a film's folder name (letters, digits and dashes).`);
   if (!slug) stop('say --film <film> (its folder name under assets/films/).');
   const sets = opts('set');
   const clears = opts('clear');

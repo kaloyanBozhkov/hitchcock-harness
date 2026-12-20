@@ -92,6 +92,9 @@ export function almaDryRun(): boolean {
 export function dryRunFile(): string {
   return process.env.HARNESS_ALMA_DRYRUN_FILE || path.join(claudeConfig().harnessDir, 'alma-dryrun.jsonl');
 }
+/** Where a dry run records what each Alma's first start would have been: beside the messages' file,
+ *  alma-dryrun.starts.jsonl for alma-dryrun.jsonl. */
+export const dryStartsFile = (messages: string = dryRunFile()): string => messages.replace(/(\.jsonl)?$/, '.starts.jsonl');
 
 export interface AlmaOptions {
   cwd?: string;
@@ -155,6 +158,7 @@ export class AlmaSession {
   private earlierNote: string | undefined;  // told to Alma with her next message: an earlier Alma was stopped
   private onKey = false;              // the running process was started on the reserve API key
   private card: Card | undefined;     // the live flow's card, read fresh before each start (flow.ts); none in an older flow
+  private dryStarted = false;         // a dry run recorded what its first start would have been
   // account switching (accounts.ts): nothing changes while HARNESS_CLAUDE_ACCOUNTS names fewer than two accounts
   private runHome: string | undefined;          // the config folder the running process was started with
   private switching = false;                    // moving to another account: the queue waits, nothing is dropped
@@ -371,7 +375,20 @@ export class AlmaSession {
     const file = dryRunFile();
     // a message of the harness's own (make: a render's note, the resume after a limit) is recorded as it would go out
     const rec = { at: new Date().toISOString(), film: this.film, id: next.id, text: next.text, sent: next.make ? prefixContext('', next.context, next.make([])) : prefixContext(next.text, next.context) };
+    // before the first message, what a real start would have been given, in its own file beside it (dryStartsFile): the
+    // card read fresh, the standing text with it, the one settings file of hooks (written, as a start writes it) and the
+    // command line without the standing text
+    const first = !this.dryStarted;
+    this.dryStarted = true;
+    const start = first ? (async () => {
+      this.card = await readCard().catch(() => undefined);
+      const args = this.args();
+      const i = args.indexOf('--append-system-prompt');
+      const settings = args.indexOf('--settings');
+      return { at: new Date().toISOString(), film: this.film, start: { card: this.card?.file ?? null, settings: settings >= 0 ? args[settings + 1] : null, args: args.map((a, k) => (k === i + 1 ? `(the standing text, ${a.length} characters)` : a)), standing: i >= 0 ? args[i + 1] : '' } };
+    })() : undefined;
     void fsp.mkdir(path.dirname(file), { recursive: true })
+      .then(async () => { if (start) await fsp.appendFile(dryStartsFile(file), JSON.stringify(await start) + '\n'); })
       .then(() => fsp.appendFile(file, JSON.stringify(rec) + '\n'))
       .catch((e: Error) => this.emit({ kind: 'error', id: randomUUID(), at: new Date().toISOString(), text: `Dry run: could not record the message (${e.message})` }))
       .finally(() => {

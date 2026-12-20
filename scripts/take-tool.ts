@@ -85,6 +85,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
   const slug = opt('film');
+  // a film is a folder name under assets/films/ (letters, digits and dashes): nothing above or beside it
+  if (slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) stop(`--film ${JSON.stringify(slug)} is not a film's folder name (letters, digits and dashes).`);
   const sceneId = opt('scene');
   const takeArg = opt('take');
   if (!slug || !sceneId || !takeArg) stop('say --film <film> --scene <S5> --take <the take\'s file, or its name as the Takes view says it>.');

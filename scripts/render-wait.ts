@@ -89,6 +89,8 @@ export function keptWords(o: { ask: boolean; marker?: number }): string {
 async function main() {
   const waitStart = Date.now();
   const slug = opt('film');
+  // a film is a folder name under assets/films/ (letters, digits and dashes): nothing above or beside it
+  if (slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) stop(`--film ${JSON.stringify(slug)} is not a film's folder name (letters, digits and dashes).`);
   const version = opt('version');
   const kind = opt('kind') as Kind | undefined;
   if (!slug || !version || !kind) stop('say --film <film> --version v<n> --kind proxy|master.');
