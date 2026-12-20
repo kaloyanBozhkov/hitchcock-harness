@@ -28,7 +28,7 @@ Work its seven steps, in this order, for every scene, the physical channel never
 - Write what happens. When the user takes something out, delete its words; add no sentence that forbids it. The standing exceptions: [[Flow v3.5 - 6 Scene prompts]], step 4.
 
 ## When the user names a scene as the model to follow
-Copy all of what made it work: its physical business as well as its faces. A seated scene that works is carried by its business as much as by its faces ("throws his right arm out toward the lens, the cup in it, wine slopping over the rim"; "bursts out laughing, his head going back").
+Copy all of what made it work: its physical business as well as its faces. A seated scene that works is carried by its business as much as by its faces ("leans across the table and pushes the letter back to her"; "laughs once, short, and looks away").
 
 ## Waiting for the acting test
 Two checks become rules only after the acting test (a talk scene made again with the full acting method, set against its first take): a conversation prompt in which a speaking character has parked hands and no physical task goes back to be rewritten, and seated talk is framed loose enough to see hands and shoulders. Until then they are not rules; the physical channel of the ladder is.

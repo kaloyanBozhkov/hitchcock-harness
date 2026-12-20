@@ -2,8 +2,8 @@
 // the others at once, and the user can change it on any of them afterwards.
 //
 // Three roles, each spread on its own: the title, the text that goes with the post ("comment", the user's word), and
-// the tags (the user, "the tags are also copied because it makes no sense to do it for each one
-// … A maximum of 5 tags and then if other platforms allow for more, we can put more").
+// the tags (copied too, since setting them on each platform makes no sense: at most 5, more only where a platform
+// allows more).
 // Which fields hold each role on a platform (`roleFields`):
 //   title  the fields of the platform's Title box (Reddit, YouTube Shorts); on a platform without a title part whose
 //          first box has two or more fields (TikTok's and Instagram's caption: a first line and the rest), that box's

@@ -128,7 +128,7 @@ class RecordSent(unittest.TestCase):
         self.film = os.path.join(tmpdir('senttest-'), 'film')
         pr = os.path.join(self.film, 'generations', 'S2.1', 'prompt')
         os.makedirs(pr)
-        with open(os.path.join(pr, 'S2.1-prompt-v1.txt'), 'w') as fh: fh.write('SHOT 1: Nia waits.\n')
+        with open(os.path.join(pr, 'S2.1-prompt-v1.txt'), 'w') as fh: fh.write('SHOT 1: Maren waits.\n')
         wjson({'settings': {'mode': 'omni_reference', 'duration': 5}, 'media': [
             {'kind': 'IMAGE', 'tag': 'NIA', 'file': 'cast/C01/pick.png', 'n': 1, 'role': 'image_references'}]},
             os.path.join(pr, 'S2.1-media-v1.json'))
@@ -145,7 +145,7 @@ class RecordSent(unittest.TestCase):
                    '--job', 'job-123456', *more)
 
     def test_part_is_recorded_under_its_own_name(self):
-        wjson([{'scene': 'S2.1', 'shots': ['1', '2'], 'lines': ['Nia: wait'], 'continuous': True}], self.holds)
+        wjson([{'scene': 'S2.1', 'shots': ['1', '2'], 'lines': ['Maren: wait'], 'continuous': True}], self.holds)
         code, out = self.rec('--holds', self.holds)
         self.assertEqual(code, 0, out)
         p = os.path.join(self.film, 'generations', 'S2.1', 'takes', 'take1', 'S2.1-take1-sent.json')

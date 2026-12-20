@@ -15,7 +15,7 @@ Rules 1, 2 and 4 of [[Flow v3.5 - Card]]. Anything that would keep your own turn
 
 ## The launch
 - `model: "opus"` and `run_in_background: true` on every agent. Say in the launch line that it runs on Opus.
-- Describe it as `<job> · <target>`, so the app lights the right step: `faces · C01 round 2`, `take · S4 take 2`, `pick-up · FIX-S3-laugh`, `qc · S4 take 2`, `thumbnails · round 2`.
+- Describe it as `<job> · <target>`, so the app lights the right step: `faces · C01 round 2`, `take · S4 take 2`, `pick-up · FIX-S3-lantern`, `qc · S4 take 2`, `thumbnails · round 2`.
 - One agent per independent unit (one character's face round, one scene's prompt, one take's checks). Several asks at once get their agents in the same message.
 - A further instruction to a running agent goes by `SendMessage`, not a second agent.
 - After the launch, say what went out in one line and end your turn. Never wait, sleep or poll for an agent, and never start one to wait on another: its report comes to you as a new turn ([[Flow v3.5 - 0 Standing rules#What the app does for you]]).

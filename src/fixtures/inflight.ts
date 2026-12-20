@@ -11,7 +11,7 @@ export function withMockInFlight<T extends FilmState | undefined>(slug: string, 
   if (!s || slug !== INFLIGHT_SAMPLE || !s.scenes.length) return s;
   const ago = (min: number) => new Date(now - min * 60_000).toISOString();
   const add: Record<string, FilmState['scenes'][number]['takes'][number]> = {
-    [s.scenes[Math.min(1, s.scenes.length - 1)].id]: { id: 'take3', kind: 'take', jobId: '8ef75584-0000-4000-8000-000000000003', flight: { at: ago(12), model: 'MAGI-2', on: 'Higgsfield' } },
+    [s.scenes[Math.min(1, s.scenes.length - 1)].id]: { id: 'take3', kind: 'take', jobId: '0ddba11a-0000-4000-8000-000000000003', flight: { at: ago(12), model: 'MAGI-2', on: 'Higgsfield' } },
     [s.scenes[0].id]: { id: 'take4', kind: 'take', jobId: '1c0ffee0-0000-4000-8000-000000000004', flight: { at: ago(300), model: 'Seedance 2.5', on: 'Higgsfield' } },
   };
   // a landed take whose full size is being made: one row "… · full size, Seedance", never a take of its own

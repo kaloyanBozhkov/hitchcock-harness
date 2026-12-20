@@ -48,9 +48,8 @@ export function readOf(card: Pick<FeedCard, 'place' | 'title' | 'id'>): { what: 
 
 /** Alma's card that asks for the script's lock or the story's settle: a yes card at `story` about the script whose
  *  title asks for the lock ("Script v3: lock it?"), or about the story whose title asks for the settle ("Story v8:
- *  settle it?"). The user locks and settles on the Story page only, never on a card (the user, on
- *  ASK-script-v3-lock: "never ask me if I can lock it in the card ... I'll always look at the story and the script on
- *  their respective pages"): such a card is drawn with an "Open the script" (or "Open the story") button where its Yes
+ *  settle it?"). The user locks and settles on the Story page only, never on a card, since
+ *  the story and the script are read on their own pages: such a card is drawn with an "Open the script" (or "Open the story") button where its Yes
  *  would be, it stands for the harness's own item of "Waiting for you" (derive.ts storyWait, one question, not two),
  *  and the lock or settle given on the page answers it (server/actions/answer.ts answerLockCards). Any other card at
  *  `story` (a pick between two wordings, a yes on one line) asks as before. */

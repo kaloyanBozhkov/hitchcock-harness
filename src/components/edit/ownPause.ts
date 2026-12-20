@@ -1,7 +1,7 @@
 // Which pauses of a media element the page made itself (the phone's notes at a stop, PhoneNotes.tsx). The
 // players stop their own elements all the time (the paused page, a join in the live cut, a parked back player); a
 // `pause` event the page did not make while it plays is the system's: on an iPhone, the microphone starting for
-// dictation (Wispr Flow), a call, another app's sound. Every pause the players make goes through `ownPause`, so the
+// dictation (a dictation app), a call, another app's sound. Every pause the players make goes through `ownPause`, so the
 // phone can tell the two apart.
 
 const made = new WeakMap<HTMLMediaElement, number>();

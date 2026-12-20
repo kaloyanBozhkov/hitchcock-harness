@@ -4,7 +4,7 @@
 // (right); a line heard twice, with the speaker on screen kept by the first fix; a missing line and the fix that lays
 // it from another take; two stretches of speech at once; a trimmed clip whose words are gone; a muted clip and a
 // silenced one; a same-take join that runs on (never flagged, its straddling word whole); a line reworded between
-// takes matched to its script line; "I know, I keep" put with its own line; the words of a take's pieces. Each fix
+// takes matched to its script line; "I know, I said" put with its own line; the words of a take's pieces. Each fix
 // the check offers first is applied to a copy and the check run again finds the join right. One line per check.
 import assert from 'node:assert/strict';
 import { alignWords, applyFix, checkSceneJoins, pieceWords, type JoinInput, type ScriptLine } from '../src/components/edit/joinWords';
@@ -107,7 +107,7 @@ ok('twice: “Any wind?” at the end of take 1 and the start of take 2; the spe
   const set = f.changes.find((c) => c.op === 'set' && c.clip === 'b' && c.set.in !== undefined);
   assert.ok(set && set.op === 'set' && set.set.in! > 6.1 && set.set.in! < 7.0);
   assert.equal(judged(applyFix(t, f))[0].result, 'right');
-  // Tom is in frame in take 2's shot only: take 2's are kept
+  // MAREN is in frame in take 2's shot only: take 2's are kept
   const shots: Record<string, string> = { a: '3', b: '4' };
   const withShots = { shotAt: (p: TimelineClip) => ({ scene: 'S1', shot: shots[p.id.replace(/v$/, '')] }), inFrame: (_s: string, shot: string) => (shot === '4' ? ['MAREN'] : ['TOBIAS']) };
   const [j2] = judged(t, withShots);
@@ -175,9 +175,9 @@ ok('the same take running on across a clip edge is never judged, its word is who
 });
 
 ok('a line reworded between takes is matched to its script line', () => {
-  const lines = [{ text: "The lamp goes dark when the fog comes in." }, { text: "Um, yes! Wait, does that mean that I won't be with my brother?" }];
-  for (const said of ["Um,@0.1-0.2 yes.@0.3-0.5 Wait,@1.0-1.1 does@1.2-1.3 that@1.3-1.4 mean@1.4-1.5 that@1.5-1.6 I@1.6-1.65 won't@1.7-1.8 be@1.8-1.9 with@1.9-2.0 my@2.0-2.1 brother?@2.1-2.4",
-    "in.@0.0-0.05 Oh,@0.3-0.35 okay.@0.4-0.5 Wait,@1.0-1.1 does@1.2-1.3 that@1.3-1.4 mean@1.4-1.5 that@1.5-1.6 I@1.6-1.65 won't@1.7-1.8 get@1.8-1.85 to@1.85-1.9 be@1.9-2.0 with@2.0-2.05 my@2.05-2.1 brother@2.1-2.2 anymore?@2.2-2.4"]) {
+  const lines = [{ text: "The lamp goes dark when the fog comes in." }, { text: "Um, yes! Wait, does that mean that I won't sail with my sister?" }];
+  for (const said of ["Um,@0.1-0.2 yes.@0.3-0.5 Wait,@1.0-1.1 does@1.2-1.3 that@1.3-1.4 mean@1.4-1.5 that@1.5-1.6 I@1.6-1.65 won't@1.7-1.8 sail@1.8-1.9 with@1.9-2.0 my@2.0-2.1 sister?@2.1-2.4",
+    "in.@0.0-0.05 Oh,@0.3-0.35 okay.@0.4-0.5 Wait,@1.0-1.1 does@1.2-1.3 that@1.3-1.4 mean@1.4-1.5 that@1.5-1.6 I@1.6-1.65 won't@1.7-1.8 get@1.8-1.85 to@1.85-1.9 sail@1.9-2.0 with@2.0-2.05 my@2.05-2.1 sister@2.1-2.2 anymore?@2.2-2.4"]) {
     const w = ws(said);
     const a = alignWords(w, lines);
     const from = w[0].text === 'in.' ? 1 : 0;
@@ -185,9 +185,9 @@ ok('a line reworded between takes is matched to its script line', () => {
   }
 });
 
-ok('“I know, I keep wondering” goes with its own line, not an “I” and a “know” of the line before', () => {
-  const lines = [{ text: "Three months Edda has been keeping the lamp, and I still don't know who to thank." }, { text: 'I know, I keep wondering who would give away so much oil?' }];
-  const a = alignWords(ws('I@0.1-0.2 know.@0.2-0.4 I@0.6-0.7 keep@0.7-0.9 wondering@0.9-1.2'), lines);
+ok('“I know, I said the tide” goes with its own line, not an “I” and a “know” of the line before', () => {
+  const lines = [{ text: "Three months Edda has been keeping the lamp, and I still don't know who she is." }, { text: 'I know, I said the tide would turn before the lamp was lit.' }];
+  const a = alignWords(ws('I@0.1-0.2 know.@0.2-0.4 I@0.6-0.7 said@0.7-0.9 the@0.9-1.0'), lines);
   assert.deepEqual(a.line, [1, 1, 1, 1, 1]);
 });
 

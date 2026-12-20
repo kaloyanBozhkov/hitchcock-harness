@@ -123,7 +123,7 @@ def main():
             'first_word': fw['text'] if fw else None, 'first_word_by': fw['who'] if fw else None,
             'word_to_word_f': round((fw['ts'] - lw['te']) * fps, 1) if lw and fw else None,
             'speaker_change': (lw['who'] != fw['who'] or lw['who'] == '?') if lw and fw else None,
-            'note': 'a sound counts words and sound events Scribe heard ([laughs], [clears throat]); outgoing shot has no words' if not A.words else None,
+            'note': 'a sound counts words and sound events the transcript holds ([laughs], [clears throat]); outgoing shot has no words' if not A.words else None,
         }
         # the sound level at the cut
         lev = {}

@@ -1,5 +1,5 @@
 // npx tsx scripts/scene-way-in-test.ts (npm run scene-way-in:test)
-// A scene of the plan with no clip in the cut (a film: S7, the Master's speech,
+// A scene of the plan with no clip in the cut (for example S7, the keeper's speech,
 // split off S2 and played between S2 and S3, had left the cut): the film's order of scenes (components/edit/filmOrder.ts)
 // is the script's "Play order:" sentence, else the cut's; the Edit page (sceneAnchor, putShot) and the take tool (takeIn
 // --new-scene) put the scene back at its place in that order, between the scenes before and after it, even with a stray
@@ -34,7 +34,7 @@ function cut(): Timeline {
   put('b1', T('S2'), 0, 2); put('b2', T('S2'), 2, 4);
   put('c1', T('S3'), 0, 2); put('c2', T('S3', 4), 2, 4);
   put('f1', T('S6'), 0, 2); put('f2', T('S6'), 2, 4);
-  put('e23', T('S3', 4), 4, 6, 'S3 · take 4 · shot 5 · Anna smiles in the light');
+  put('e23', T('S3', 4), 4, 6, 'S3 · take 4 · shot 5 · Maren lights the lamp');
   put('d1', T('S4'), 0, 2); put('d2', T('S4'), 2, 4);
   put('g1', T('S5'), 0, 2); put('g2', T('S5'), 2, 4);
   return { version: 'v17', fps: 24, width: 1920, height: 1080, at: '2026-12-17T00:00:00Z', markers: [], tracks: [
@@ -113,9 +113,9 @@ function cut18(without: number[] = []): Timeline {
   put('s1', T18('S7', 2), 1); put('s2', T18('S7', 2), 2); put('s3', T18('S7', 2), 3);
   if (!without.includes(2)) put('c2', T18('S3', 1), 2);
   for (const k of [3, 4, 5, 6, 7]) if (!without.includes(k)) put(`c${k}`, T18('S3', 4), k);
-  if (!without.includes(8)) put('c8', T18('S3', 3), 8, 'S3 · take 3 · shot 8 · Bo: Every time.');
+  if (!without.includes(8)) put('c8', T18('S3', 3), 8, 'S3 · take 3 · shot 8 · Tobias: Not tonight.');
   put('f1', T18('S6'), 1); put('f2', T18('S6'), 2);
-  put('e23', T18('S3', 4), 5, 'S3 · take 4 · shot 5 · Anna smiles in the light');
+  put('e23', T18('S3', 4), 5, 'S3 · take 4 · shot 5 · Maren lights the lamp');
   put('d1', T18('S4'), 1); put('d2', T18('S4'), 2);
   put('g1', T18('S5'), 1); put('g2', T18('S5'), 2);
   return { version: 'v18', fps: 24, width: 1920, height: 1080, at: '2026-12-17T00:00:00Z', markers: [], tracks: [

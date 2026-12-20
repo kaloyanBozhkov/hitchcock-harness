@@ -59,7 +59,7 @@ ok('"scripts" (the tools) is not the script', R('Bring four small scripts and fo
 ok('a card on another page links nothing, whatever it says', R('S2 storyboard v4, the script line: approve', 'ASK-S2-boards-v4', 'previz') === undefined);
 ok('the address: the Story page at its tab and version', readHref('f', { what: 'script', version: 'v2' }) === '/films/f/story?tab=script&v=v2' && readHref('f', { what: 'story' }) === '/films/f/story?tab=story');
 
-// a card asking for the lock or the settle is not answered on the card (the user, on ASK-script-v3-lock)
+// a card asking for the lock or the settle is not answered on the card
 const L = (title: string, id?: string, kind: 'yes' | 'pick' | 'go' = 'yes', place: FeedCard['place'] = 'story') => lockAskOf({ title, id, place, ask: { kind, options: [] } });
 ok('"Script v3: lock it?" is the script\'s lock', L('Script v3: lock it?', 'ASK-script-v3-lock') === 'script');
 ok('"Story v8: settle it?" is the story\'s settle', L('Story v8: settle it?', 'ASK-story-v8-settle') === 'story');

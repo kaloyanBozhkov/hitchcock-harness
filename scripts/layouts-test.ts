@@ -335,21 +335,21 @@ ok('the lines rule: a reworded line is the same line (the threshold)', () => {
   assert.ok(sameLines(e1, { ...e1, n: 6, lines: [...S1L.slice(0, 4), { ...S1L[4], text: 'Oh, right.', t: [18.7, 19.5] }, { ...S1L[4], text: 'Wait, does that mean that the lamp will stay dark tonight?', t: [19.6, 24] }] }));
 });
 
-ok('the lines rule: a line moved into its own shot (S3: "every time" became shot 8) is the same layout, with the newest plan\'s eight columns', () => {
-  const lines = [{ who: 'MAREN', text: 'The lamp has never once gone out.', t: [14.9, 17] as [number, number] }, { who: 'TOBIAS', text: 'Every time.', t: [19.75, 20.6] as [number, number] }];
+ok('the lines rule: a line moved into its own shot (S3: "every night" became shot 8) is the same layout, with the newest plan\'s eight columns', () => {
+  const lines = [{ who: 'MAREN', text: 'The lamp has never once gone out.', t: [14.9, 17] as [number, number] }, { who: 'TOBIAS', text: 'Every night.', t: [19.75, 20.6] as [number, number] }];
   const seven: PrevizIn = { n: 2, written: 2000, lines, shots: [...Array(7)].map((_, i) => ({ id: String(i + 1), t0: i * 3, t1: i === 6 ? 21 : (i + 1) * 3 })) };
   const eight: PrevizIn = { n: 6, written: 6000, lines: lines.map((l, i) => (i === 1 ? { ...l, t: [21.65, 22.5] as [number, number] } : l)), shots: [...seven.shots.slice(0, 6), { id: '7', t0: 18, t1: 21.5 }, { id: '8', t0: 21.5, t1: 23 }] };
   const ls = sceneLayouts([seven, eight], [], [{ src: 'old.mp4', name: 'take 2', previzTake: 2, landed: true }, { src: 'new.mp4', name: 'take 3', previzTake: 6, landed: true }], 24, ON);
-  assert.deepEqual(ls.map((l) => [l.key, l.previz, l.shots.length, l.shots[7].line]), [[6, [2, 6], 8, 'every time']]);
+  assert.deepEqual(ls.map((l) => [l.key, l.previz, l.shots.length, l.shots[7].line]), [[6, [2, 6], 8, 'every night']]);
   assert.ok(layoutOfTake(ls, 'old.mp4') === ls[0] && layoutOfTake(ls, 'new.mp4') === ls[0]);
 });
 
 // S2: its old plan still held the line that now belongs to S7
 const S2L = [{ who: 'KEEPER', text: 'Well, I did say the tide decides, didn\'t I?', t: [0.15, 3] as [number, number] }, { who: 'MAREN', text: 'Wh... no! I will not leave the lamp. Not for a single night.', t: [3.7, 8] as [number, number] },
-  { who: 'KEEPER', text: 'You say this every time the storm comes, and just like the last times, I have to remind you that the boat will come back for you. But now you have some work to do on your own, and so does he.', t: [12.8, 28] as [number, number] }];
+  { who: 'KEEPER', text: 'You ask this each night the storm comes, and as on every night before, I must tell you that the boat will come back for you. But now there is work for you to do alone, and for him too.', t: [12.8, 28] as [number, number] }];
 const s2old: PrevizIn = { n: 6, written: 6000, lines: S2L, shots: [{ id: '1', t0: 0, t1: 3.6 }, { id: '2', t0: 3.6, t1: 8.4 }, { id: '3', t0: 8.4, t1: 29 }] };
 const s2new: PrevizIn = { n: 7, written: 7000, lines: S2L.slice(0, 2), shots: [{ id: '1', t0: 0, t1: 3.6 }, { id: '2', t0: 3.6, t1: 8.4 }, { id: '3', t0: 8.4, t1: 13 }] };
-const S2W1 = 'Well, it will be the same with the tide, yes. W- w- no. I, I will not leave the lamp, not for a single night. You say this every time. And just like the last times, the boat will come back for you. But now you have some work to do on your own, and so does he.';
+const S2W1 = 'Well, it will be the same with the tide, yes. W- w- no. I, I will not leave the lamp, not for a single night. You ask this each night. And as on every night before, the boat will come back for you. But now there is work for you to do alone, and for him too.';
 
 ok('the lines rule: lines moved to another scene make another layout', () => {
   assert.ok(!sameLines(s2old, s2new));

@@ -748,8 +748,7 @@ export function ShotGrid({ scene, takes, by, names, tl, watching, picks, selecti
             )}
             {/* the take's pieces filed under other scenes (nothing is cut in a way that cannot be
                 clicked): every one also a picture, as in its own scene's view,
-                tagged with that scene and shot, under the words above; one not in the film greyed as an out shot is (the
-                user: "a specific shot is completely grayed out if it's not in the video"); a click watches and selects it (it
+                tagged with that scene and shot, under the words above; one not in the film greyed as an out shot is; a click watches and selects it (it
                 goes in at that scene's place), the tag opens that scene */}
             {away.length > 0 && (
               <div className="line-in grid gap-1" style={grid} data-away-pictures={t.src}>

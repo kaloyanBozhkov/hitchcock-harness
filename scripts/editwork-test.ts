@@ -67,9 +67,9 @@ ok('all dropped: the approve line comes back', editWork(dropped, tasks.map((t) =
 
 // a sub-agent on a pick-up before its folders exist, and a retake of a scene in the cut
 const early = clone(plain);
-const w4 = editWork(early, [task('FIX-S2-door'), { ...task('x'), id: 't-r', title: 'Alma › retake · S3 take 3' }]);
+const w4 = editWork(early, [task('FIX-S2-gate'), { ...task('x'), id: 't-r', title: 'Alma › retake · S3 take 3' }]);
 ok('folders not there yet: at boards; a retake at its prompt', w4?.line === '1 pick-up and 1 retake being made · S2 at boards · S3 at the prompt', w4?.line);
-ok('a finished sub-agent says nothing', editWork(early, [task('FIX-S2-door', 'done')]) === undefined);
+ok('a finished sub-agent says nothing', editWork(early, [task('FIX-S2-gate', 'done')]) === undefined);
 
 // a delivered film is a record
 const del = clone(sample);

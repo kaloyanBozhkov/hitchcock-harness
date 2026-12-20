@@ -9,17 +9,17 @@
 // page did not make (ownPause.ts). The ones the page did not make, while it plays:
 //   - a `pause` event on the player's element (iOS pauses the page's media when the microphone starts for dictation,
 //     for a call or another app's sound), not at the file's end;
-//   - the page hidden (`visibilitychange`; Wispr Flow can open its own app to start a recording).
+//   - the page hidden (`visibilitychange`; a dictation app can open itself to start a recording).
 // Each is a stop at the frame the player was showing (the file's own clock for one file), so the note's moment is the
 // exact frame the picture stopped on. A `play` the page did not ask for while it is stopped (iOS can resume media
 // after an interruption ends) is paused again, so dictating never starts the film behind the user's back.
 //
-// Dictation with Wispr Flow, the orders handled:
+// Dictation with a dictation app, the orders handled:
 //   A. pause first: tap pause (the box takes focus inside that tap, so the keyboard comes up) → the note's moment is
-//      that frame → tap Wispr's record → words land in the box → Save (or the keyboard's send) → the marker, and play
+//      that frame → tap the dictation app's record → words land in the box → Save (or the keyboard's send) → the marker, and play
 //      goes on from there.
 //   B. focus first, while it plays: tap the box (the film keeps playing; the chip follows the playhead) → the keyboard
-//      → tap record → iOS pauses the media (`pause` event, or the page hidden while Wispr's app starts the session) →
+//      → tap record → iOS pauses the media (`pause` event, or the page hidden while the dictation app starts its session) →
 //      that frame is the note's moment, the box keeps its focus → words → Save → the marker, play goes on.
 //   B'. the same with no event at all: the first words in the box while it plays stop the film there.
 // A stop that comes while the box already holds words moves the note to that stop.
@@ -252,7 +252,7 @@ export function PhoneNoteBox({ notes, box, frame, fps, playing, full, onStop, on
       for (const k of ['playing', 'ended', 'waiting', 'stalled']) el.removeEventListener(k, other, true);
     };
   }, [box, fps]);
-  // the page hidden while it plays (Wispr's app starting a recording, a call, the lock button): a stop there
+  // the page hidden while it plays (a dictation app starting a recording, a call, the lock button): a stop there
   useEffect(() => {
     const vis = () => {
       noteEvent(`visibilitychange: ${document.visibilityState}`);

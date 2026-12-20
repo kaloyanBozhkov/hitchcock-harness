@@ -21,7 +21,7 @@ Format: `file — [type] — contribution`
 
 ## Rolled back or removed
 
-- `10-combat-impact-director.md` (Gemini synthesis): added in v1.8 and rolled back on request because it worsened generations. Do not restore it without a direct request.
+- `10-combat-impact-director.md` (a machine-written synthesis): added in v1.8 and rolled back on request because it worsened generations. Do not restore it without a direct request.
 - `11/12-style-80s`, anime-cutins.md, and impact-physics.md: removed in v2.4 on request. Anime cut-ins are handled by separate anime skills, not part of this copy; the impact module was discontinued. Do not restore them without a direct request.
 
 ## Note: the Russian Fighting Method editions have inconsistent volume numbers

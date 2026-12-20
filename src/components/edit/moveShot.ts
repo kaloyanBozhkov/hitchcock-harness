@@ -1,8 +1,6 @@
-// A clip of the main picture track dragged along it onto the film's other shots (the user asking for ASKS
-// 184: "If I drag a cut anywhere in the picture tab, it should just put it in the place of the one. … I should be able
-// to drop it straight in the place of another take if I drag the mouse in the middle of that shot … If I drag it
-// anywhere in between two shots, then it drops in between those two shots. I think having the ability to freely move
-// the takes onto the timeline, in a way where I can add and replace, is the way to go"). Built for the Takes view's drag
+// A clip of the main picture track dragged along it onto the film's other shots: let go over the middle of a shot, it
+// takes that shot's place; let go between two shots, it goes in between them, so takes can be moved freely onto the
+// timeline, to add or to replace. Built for the Takes view's drag
 // first (dragTake.ts); here for a clip already on V1, which went over its neighbour onto V2 and left black behind
 // ("moved S3 · FIX-S3-gull take 1 · shot 3 −330 f, now over its neighbour on V2").
 //   - held over another clip's body (dragTake.ts dropAim's zones): it replaces that clip. The dragged clip goes exactly

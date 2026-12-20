@@ -168,7 +168,7 @@ class Film:
         return None
 
     def marks(self, src):
-        """Every word and sound event Scribe heard in the file, with start and end in seconds of the file; None when no
+        """Every word and sound event the transcript holds for the file, with start and end in seconds of the file; None when no
         cached transcription exists. A variation made from another take with its sound unchanged (variation.json
         names it, and the two sounds are the same length) uses that take's words."""
         if src in self._words:

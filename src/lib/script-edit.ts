@@ -11,7 +11,7 @@
 // version's cards, `part` 0 or 1 its line, `scene` the scene it is placed by.
 // A save is the next script version: the version it replaces is copied word for word under "## Earlier drafts", and the
 // new version note goes in front of the old one, which stays after it.
-// Rows added and cut ("I should be able to remove or add new lines in here"): an edit with `op`
+// Rows added and cut: an edit with `op`
 // 'cut' takes a line or a direction out (found as a word edit is, by its place and its old words); one with `op` 'add'
 // puts a new line (`speaker`, the name as the script writes it) or a new direction (`seconds`, its `[N s]`) before the
 // scene's row `index` (the scene's row count: at its end), `old` being the words of the row it goes after ('' at the

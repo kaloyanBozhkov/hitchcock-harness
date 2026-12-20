@@ -129,24 +129,24 @@ async function clothingFromTaste(): Promise<void> {
   }
 }
 
-/** A character made from one picture (a film's C03): cast/C03-boy/pick.png, no
+/** A character made from one picture (a film's C03): cast/C03-lamplighter/pick.png, no
  *  pick-face.png, no rounds. Not approved by itself; Alma's taste row "C03 lock: … " with the pick **locked** approves
  *  it, and so it does when it sits after an empty line inside the record's table (taste.md had one,
  *  and every row after it was read as no row). */
 async function onePictureSheet(): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'cast-test-onepic-'));
   try {
-    await put(dir, 'cast/C03-boy/pick.png');
+    await put(dir, 'cast/C03-lamplighter/pick.png');
     const read = async (rows: TastePickX[]) => (await readCharacters({ dir, warn: new Warnings() }, undefined, rows, false)).find((c) => c.id === 'C03')!;
     const st = (c: CharacterRef) => ({ characters: [c], locations: [], scenes: [], spend: { lines: [] }, film: { status: 'in-progress' } } as unknown as FilmState);
     const before = await read([]);
-    ok('one picture: the sheet is read, not approved', before.sheet?.path === 'cast/C03-boy/pick.png' && !before.sheet.approved && !before.reused, before.sheet);
+    ok('one picture: the sheet is read, not approved', before.sheet?.path === 'cast/C03-lamplighter/pick.png' && !before.sheet.approved && !before.reused, before.sheet);
     ok('one picture: its sheet waits in "Waiting for you"', waitItemsOf(flowOf(st(before), [])).some((x) => x.key === 'gate:pick:C03:sheet'), waitItemsOf(flowOf(st(before), [])).map((x) => x.key));
     const repo = await mkdtemp(path.join(os.tmpdir(), 'cast-test-taste-'));
     try {
       const head = '| Date | Film | Choice | The candidates | The pick | The user\'s words | Predicted | Right? | What it says |\n|---|---|---|---|---|---|---|---|---|\n';
       const old = '| 2026-11-30 | Old Film | C01 sheet | v1 (1) | **approved** | – | – | – | x |\n';
-      const lock = '| 2026-12-18 | Test | C03 lock: the boy (sheet v1, made as a test picture; no face round, no voice) | cast/C03-boy/pick.png (1) | **locked** | "ok" | – | – | Locked as shown. |\n';
+      const lock = '| 2026-12-18 | Test | C03 lock: the lamplighter (sheet v1, made as a test picture; no face round, no voice) | cast/C03-lamplighter/pick.png (1) | **locked** | "ok" | – | – | Locked as shown. |\n';
       await writeFile(path.join(repo, 'taste.md'), `# Taste\n\n## The record\n\n${head}${old}\n${lock}\n## Score\n\n| a | b |\n|---|---|\n| 1 | 2 |\n`);
       const w = new Warnings();
       const all = await readTasteAll(repo, w);

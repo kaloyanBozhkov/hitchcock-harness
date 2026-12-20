@@ -1,6 +1,5 @@
 'use client';
-// Alma on the Experiments pages (the user, "in the Experiments tab, I need you to be there as
-// well … The experiments should be done with her help"). The pages are outside any film, and there is one Alma per
+// Alma on the Experiments pages: the experiments are made with her help, so her chat is there too. The pages are outside any film, and there is one Alma per
 // film, so her column there is a film's Alma, the same column as on that film's pages:
 // - an experiment whose `film` names a film the harness knows: that film's Alma;
 // - the list, or an experiment with no film or an unknown one: the film the user last had open in this browser

@@ -11,7 +11,7 @@
 // script"): click its first line or the line under it, type, Enter keeps; the same save, version and word to Alma.
 // After the lock, or on an earlier version, a click hands the card to Alma. A card a version changed is marked the way
 // a changed line is.
-// Lines and directions added and removed ("I should be able to remove or add new lines in here"):
+// Lines and directions added and removed:
 // before the lock, hovering between two rows offers "+ Line" and "+ Direction", hovering a row offers its remove (×), and
 // an open field offers the same for its row (the way on a phone and from the keyboard). A removed row stays, struck
 // through, until the save, with "Put back"; a new one opens in its place with its speaker to choose. Both are edits of the

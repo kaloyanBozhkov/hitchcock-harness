@@ -44,10 +44,10 @@ export function readHolds(raw: unknown): Hold[] | undefined {
   return out;
 }
 
-/** A listed line without its speaker ("Bo: Wait." → "Wait."). */
+/** A listed line without its speaker ("Edda: Wait." → "Wait."). */
 export const holdLine = (l: string): string => l.replace(/^\s*[A-Za-z][\w .'’-]{0,30}:\s+/, '');
 
-/** How a list entry reads in a flag: "S2 shots 3–4 (one unbroken shot)", "a new moment in S3: the Master turns". */
+/** How a list entry reads in a flag: "S2 shots 3–4 (one unbroken shot)", "a new moment in S3: the keeper turns". */
 export function holdWords(h: Hold): string {
   if (!h.shots.length) return `a new moment in ${h.scene}${h.new ? `: ${h.new}` : ''}`;
   const s = h.shots.length === 1 ? `${h.scene} shot ${h.shots[0]}` : `${h.scene} shots ${h.shots[0]}–${h.shots[h.shots.length - 1]}`;

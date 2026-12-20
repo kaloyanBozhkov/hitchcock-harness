@@ -1,7 +1,6 @@
 'use client';
-// The bell in the page header: wherever the user is, one click shows the latest events of every film. The
-// user: "I think we need a notification system so that wherever I am in the app, I can just click on the notification
-// system and I can see the latest notifications." (A paid job had stopped and sat unseen for an hour.)
+// The bell in the page header: wherever the user is, one click shows the latest events of every film, so a paid job
+// that stopped does not sit unseen.
 // The numbers come with the notices' stream (NotifyProvider, `event: bell`): an amber count of what needs the user (cards
 // waiting, stops not opened yet), else a plain dot when other events are new. The list is the server's
 // (src/server/bell.ts), read a page at a time when the panel opens and then only what changed (round 2):

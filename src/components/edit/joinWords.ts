@@ -212,7 +212,7 @@ export function alignWords(words: { text: string; start: number; end: number }[]
   const tok = new Array<number>(n).fill(-1);
   if (n && m) {
     // the most loosely equal words in order, each break in the run (a word or a script word skipped between two
-    // matches) costing half a match: "I know, I keep…" goes with the line that says "I know, I keep", not with an "I"
+    // matches) costing half a match: "I know, I said…" goes with the line that says "I know, I said", not with an "I"
     // and a "know" three words apart in the line before
     const W = m + 1, NEG = -1 << 29, MATCH = 2, BREAK = 1;
     const M = new Int32Array((n + 1) * W).fill(NEG), S = new Int32Array((n + 1) * W).fill(NEG), at = new Int32Array((n + 1) * W).fill(-1);

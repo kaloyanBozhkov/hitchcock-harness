@@ -394,7 +394,7 @@ export function Composer({ film, compact }: { film: string; compact?: boolean })
               // a pasted picture or file is attached
               if (pasteFiles(e, attach)) return;
               // Pasted words are put in here, from the paste event itself. Left to the browser, it reads the
-              // clipboard a second time a moment later, and a dictation tool that pastes (Wispr Flow) has by then
+              // clipboard a second time a moment later, and a dictation tool that pastes (a dictation app) has by then
               // put the old clipboard back: the recorder showed the words arriving and nothing being inserted.
               const text = e.clipboardData.getData('text/plain');
               if (!text) return;

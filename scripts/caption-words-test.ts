@@ -26,7 +26,7 @@ const line = (id: string, at: number, len: number, text: string, words?: LineWor
 
 // ---- the steps on frames
 {
-  const text = 'Are you saying you want\nto row out alone tonight?';
+  const text = 'Are you saying you mean\nto row out alone tonight?';
   // word 3 and 4 a third of a frame apart: one frame; word 10 past the line's end: its last frame
   const c = line('l', 0, 48, text, W(text, 0.1, 0.2, 0.5, 0.51, 0.8, 1.0, 1.2, 1.3, 1.6, 5));
   const st = revealSteps(c, FPS, 48)!;
@@ -54,8 +54,8 @@ const line = (id: string, at: number, len: number, text: string, words?: LineWor
 
 // ---- the alignment to the takes' words
 {
-  const heard = [{ text: 'are' }, { text: 'you' }, { text: 'sayin' }, { text: 'you' }, { text: 'want' }, { text: 'to' }, { text: 'row' }, { text: 'alone' }, { text: 'tonight' }];
-  const tokens = lineTokens('Are you saying you want\nto row out alone tonight?');
+  const heard = [{ text: 'are' }, { text: 'you' }, { text: 'sayin' }, { text: 'you' }, { text: 'mean' }, { text: 'to' }, { text: 'row' }, { text: 'alone' }, { text: 'tonight' }];
+  const tokens = lineTokens('Are you saying you mean\nto row out alone tonight?');
   const a = alignWords(tokens, heard);
   ok('punctuation and case forgiven, a near spelling matched ("sayin")', a.at[0] === 0 && a.at[2] === 2 && a.at[9] === 8, a);
   ok('a word not given by the speech-to-text ("out") is left to its neighbours', a.at[7] === undefined && a.at[8] === 7, a);
