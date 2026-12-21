@@ -322,6 +322,14 @@ class Quote(Fal):
         self.assertEqual(self.card('GO-FAL-C01-model-1')['ask'], 'go')
         self.assertEqual(self.run_quote()[0], 3)
 
+    def test_covered_run_waits_once_ask_is_always(self):
+        self.quote('--go', 'the script lock')
+        self.setting('HARNESS_FAL_ASK=always\n')
+        code, _, err = self.run_quote()
+        self.assertEqual(code, 3)
+        self.assertIn('HARNESS_FAL_ASK=always', err)
+        self.assertEqual(self.stand.submits, 0)
+
     def test_quote_over_cap_always_asks(self):
         self.add_spent('39.90')
         code, out, _ = self.quote('--go', 'the script lock')

@@ -986,8 +986,8 @@ def _save_quote(film, q):
 
 
 def gate(film, qid):
-    """The quote, when it may run: its card answered true, or a covered card (no ask) with the film still within its
-    cap. Waiting while the card asks; Closed when it was answered otherwise; FalError when there is no card."""
+    """The quote, when it may run: its card answered true, or a covered card (no ask) while HARNESS_FAL_ASK is still
+    "uncovered" and the film is still within its cap. Waiting while the card asks; Closed when it was answered otherwise; FalError when there is no card."""
     film = _film(film)
     q = load_quote(film, qid)
     _, d = _cards(film)
@@ -1003,6 +1003,9 @@ def gate(film, qid):
     if q['asks'] or card.get('ask'):
         raise Waiting(f'waiting for the go on {q["card"]}')
     s = settings()
+    if s['ask'] == 'always':                        # switched since the quote: a covered job no longer runs by itself
+        raise Waiting(f'every fal job now waits for its go (HARNESS_FAL_ASK=always), and {q["card"]} is a record with no '
+                      'go to give: quote it again for a card that asks')
     eur_cap = cap(film, s)[0]
     left = items_eur(q['price']['per_item_usd'], q['price']['eur_per_usd'], [j['item'] for j in q['jobs'] if j['state'] == 'quoted'])
     if spent(film, s)[0] + left > eur_cap + 1e-9:
