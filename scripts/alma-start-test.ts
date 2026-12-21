@@ -129,7 +129,11 @@ async function main(): Promise<void> {
     allArgs[0] === '--settings' && JSON.stringify(all) === JSON.stringify({ hooks: { PreToolUse: [cap.hooks.PreToolUse[0], agents.hooks.PreToolUse[0]], SessionStart: card.hooks.SessionStart } }), all);
   const guard = read(st.almaSettingsArgs(hdir, { ...NONE, blender: true }));
   check('blender only: one PreToolUse hook on every Blender MCP tool (the guard script, its log in the harness folder)',
-    JSON.stringify(guard) === JSON.stringify({ hooks: { PreToolUse: [{ matcher: '^mcp__blender(-mcp)?__.*', hooks: [{ type: 'command', command: `${script('blender-code-guard-hook.py')} '${path.join(hdir, 'blender-guard.log')}'`, timeout: 10 }] }] } }), guard);
+    JSON.stringify(guard) === JSON.stringify({ hooks: { PreToolUse: [{ matcher: st.BLENDER_TOOLS, hooks: [{ type: 'command', command: `${script('blender-code-guard-hook.py')} '${path.join(hdir, 'blender-guard.log')}' || { echo "Blender guard could not run; refused." >&2; exit 2; }`, timeout: 10 }] }] } }), guard);
+  const tools = new RegExp(st.BLENDER_TOOLS);
+  check('the guard\'s matcher: Blender MCP under any name, never Higgsfield\'s tools',
+    ['mcp__blender__execute_blender_code', 'mcp__blender-mcp__look', 'mcp__plugin_x_blender__get_scene_info', 'mcp__other__execute_blender_code', 'mcp__other__generate_3d', 'mcp__other__render_cloud'].every((t) => tools.test(t))
+    && !['mcp__higgsfield__generate_video', 'mcp__higgsfield__generate_image', 'Bash', 'mcp__higgsfield__jobs_wait'].some((t) => tools.test(t)));
   const fourArgs = st.almaSettingsArgs(hdir, { cap: true, agents: true, card: true, blender: true });
   const four = read(fourArgs);
   check('all four: one file, PreToolUse Bash, Agent|Task then the guard last, SessionStart compact',
@@ -262,7 +266,7 @@ async function main(): Promise<void> {
     const only = dm.settings === null ? undefined : JSON.parse(dm.settings);
     check('this start: one --settings with the guard alone',
       settingsOf(dm).length === 1 && JSON.stringify(Object.keys(only?.hooks ?? {})) === '["PreToolUse"]' && matchers(only) === `[${G}]`
-      && String(only.hooks.PreToolUse[0].hooks[0].command).endsWith(`/blender-code-guard-hook.py' '<root>/harness/blender-guard.log'`), dm.settings);
+      && String(only.hooks.PreToolUse[0].hooks[0].command).includes(`/blender-code-guard-hook.py' '<root>/harness/blender-guard.log' || `), dm.settings);
     if (dt.settings === null && settingsOf(dt).length === 0) {
       dm.argv.splice(dm.argv.indexOf('--settings'), 2);
       dm.settings = null;

@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { hookPython } from '../src/server/claude/almaSettings';
+import { almaSettings, hookPython } from '../src/server/claude/almaSettings';
 import { blenderGuardOn, blenderRoots, withBlenderEnv } from '../src/server/claude/blenderGuard';
 
 const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'blender-guard-test-')));
@@ -247,6 +247,28 @@ function main(): void {
   check('a log over 5 MB is moved to .1 first', existsSync(`${LOG}.1`) && logLines().length === 1);
 }
 
+/** The guard's command line as a start writes it, run through the shell as the CLI runs it. */
+function commandLine(): void {
+  console.log('\n== the command line: the guard refuses when it cannot run at all');
+  const kept = process.env.HARNESS_HOOK_PYTHON;
+  const py = hookPython();
+  const command = (python: string): string => {
+    process.env.HARNESS_HOOK_PYTHON = python;
+    try {
+      const s = almaSettings({ cap: false, agents: false, card: false, blender: true }, undefined, path.dirname(LOG)) as { hooks: { PreToolUse: { hooks: { command: string }[] }[] } };
+      return s.hooks.PreToolUse[0].hooks[0].command;
+    } finally {
+      if (kept === undefined) delete process.env.HARNESS_HOOK_PYTHON; else process.env.HARNESS_HOOK_PYTHON = kept;
+    }
+  };
+  const sh = (cmd: string, code: string) => spawnSync('/bin/sh', ['-c', cmd], { input: JSON.stringify(codeCall(code)), env: { PATH: '/usr/bin:/bin', PYTHONDONTWRITEBYTECODE: '1', HARNESS_BLENDER_ROOTS: JSON.stringify(ROOTS) } as unknown as NodeJS.ProcessEnv, encoding: 'utf8' });
+  const gone = sh(command(path.join(root, 'no-python', 'python3')), 'x = 1');
+  check('no python: exit 2 (the call is blocked), the words on stderr, nothing on stdout', gone.status === 2 && gone.stderr.endsWith('Blender guard could not run; refused.\n') && gone.stdout === '', gone);
+  const ok = sh(command(py), 'x = 1');
+  const no = sh(command(py), 'import socket');
+  check('with python: allowed code exits 0 with nothing, refused code exits 0 with the deny', ok.status === 0 && ok.stdout === '' && no.status === 0 && JSON.parse(no.stdout).hookSpecificOutput.permissionDecision === 'deny', [ok, no]);
+}
+
 async function roots(): Promise<void> {
   console.log('\n== the folders a start gets (blenderRoots)');
   const deps = (brief: string | undefined) => ({ folder: async (s: string) => (s === 'anna' ? film : undefined), readBrief: async () => brief, studio, library });
@@ -267,6 +289,6 @@ async function roots(): Promise<void> {
   check('no folders: the variable is taken out (one left in the server\'s own environment too)', !('HARNESS_BLENDER_ROOTS' in none) && none.PATH === '/bin');
 }
 
-Promise.resolve().then(main).then(roots).then(() => console.log(`\n${checks} checks ok`))
+Promise.resolve().then(main).then(commandLine).then(roots).then(() => console.log(`\n${checks} checks ok`))
   .catch((e) => { console.error(e); process.exitCode = 1; })
   .finally(() => rmSync(root, { recursive: true, force: true }));

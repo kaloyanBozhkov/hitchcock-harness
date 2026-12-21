@@ -39,8 +39,12 @@ const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const py = (file: string) => `${quote(hookPython())} ${quote(file)}`;
 const script = (name: string) => path.join(HARNESS_ROOT, 'scripts', name);
 
-/** Every Blender MCP tool, under either name the server is set up with (`blender`, `blender-mcp`): the guard decides. */
-export const BLENDER_TOOLS = '^mcp__blender(-mcp)?__.*';
+/** Every tool of a server named for Blender (`blender`, `blender-mcp`, a plugin's), and Blender MCP's own tools under any
+ *  server's name: the guard decides, by the end of the tool's name. */
+export const BLENDER_TOOLS = '^mcp__(.*blender.*__.+|.+__(execute_blender_code|generate_3d|generate_gaussian_world|render_cloud))$';
+/** The guard fails closed: when its script cannot run at all (no python, a broken install), the call is refused
+ *  (exit 2 blocks the call; the words go to her). */
+const GUARD_FAILED = ` || { echo "Blender guard could not run; refused." >&2; exit 2; }`;
 /** The guard's log, one JSON line per call, in the harness folder. */
 export const BLENDER_GUARD_LOG = 'blender-guard.log';
 
@@ -50,7 +54,7 @@ export function almaSettings(h: AlmaHooks, scripts: (name: string) => string = s
   const pre: unknown[] = [];
   if (h.cap) pre.push({ matcher: 'Bash', hooks: [{ type: 'command', command: py(scripts('foreground-cap-hook.py')), timeout: 10 }] });
   if (h.agents) pre.push({ matcher: 'Agent|Task', hooks: [{ type: 'command', command: py(scripts('agents-background-hook.py')), timeout: 10 }] });
-  if (h.blender) pre.push({ matcher: BLENDER_TOOLS, hooks: [{ type: 'command', command: `${py(scripts('blender-code-guard-hook.py'))} ${quote(path.join(harnessDir, BLENDER_GUARD_LOG))}`, timeout: 10 }] });
+  if (h.blender) pre.push({ matcher: BLENDER_TOOLS, hooks: [{ type: 'command', command: `${py(scripts('blender-code-guard-hook.py'))} ${quote(path.join(harnessDir, BLENDER_GUARD_LOG))}${GUARD_FAILED}`, timeout: 10 }] });
   const hooks: Record<string, unknown[]> = {};
   if (pre.length) hooks.PreToolUse = pre;
   if (h.card) hooks.SessionStart = [{ matcher: 'compact', hooks: [{ type: 'command', command: py(scripts('flow-card-hook.py')), timeout: 10 }] }];
