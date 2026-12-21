@@ -120,7 +120,8 @@ def main():
     p.add_argument('--quote', required=True)
     p.add_argument('--timeout', type=float, default=900)
     A = ap.parse_args()
-    try:
+
+    def act():
         if A.command == 'quote':
             q, warnings = quote(A.film, A.cid, A.prompt, A.image, A.endpoint, A.go, A.at)
             for w in warnings:
@@ -130,15 +131,8 @@ def main():
             receipt, block = run(A.film, A.quote, A.timeout)
             print(f'{receipt["file"]}: {receipt["service"]}, job {receipt["job_id"]}')
             print(json.dumps({'generated': block}, indent=1, ensure_ascii=False))
-    except (styles.NoStyle, styles.StyleError) as e:
-        print(fal.scrub(e), file=sys.stderr)
-        sys.exit(2 if isinstance(e, styles.NoStyle) else 1)
-    except fal.FalError as e:
-        print(fal.scrub(e), file=sys.stderr)
-        sys.exit(e.code)
-    except Exception as e:                          # noqa: BLE001 (never a traceback: it could hold a link)
-        print(fal.scrub(f'{type(e).__name__}: {e}'), file=sys.stderr)
-        sys.exit(1)
+
+    fal.exit_on_error(act, ((styles.NoStyle, 2), (styles.StyleError, 1)))
 
 
 if __name__ == '__main__':

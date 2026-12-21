@@ -37,6 +37,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     Words
     redact(text), scrub(text)                    the key and any *KEY*= value out; links out ("<link removed>")
     Errors
+    exit_on_error(fn, refusals=())               a command's errors as words and exit codes, never a traceback
     FalError (exit 1), NoFilm (2), Waiting and Closed (3), NoKey (4), StillRunning (5), NoBalance (6),
     SentUnknown and NetError (1)
 Standard library only (urllib). Tested by tools/fal/test_fal.py against tools/fal/standin.py, never the real fal."""
@@ -118,6 +119,21 @@ class NoBalance(FalError):
 
 class SentUnknown(FalError):
     """A submission that may have reached fal: never sent again."""
+
+
+def exit_on_error(fn, refusals=()):
+    """fn() for a command line: a FalError prints its words, scrubbed, and exits with its code; refusals are more
+    (exception class, exit code) pairs said the same way; anything else exits 1 with its type and words, never a
+    traceback (it could hold a link). fal.py, generate.py and fal_tts.py end with it."""
+    try:
+        return fn()
+    except FalError as e:
+        print(scrub(e), file=sys.stderr)
+        sys.exit(e.code)
+    except Exception as e:                          # noqa: BLE001
+        code = next((c for cls, c in refusals if isinstance(e, cls)), None)
+        print(scrub(e if code is not None else f'{type(e).__name__}: {e}'), file=sys.stderr)
+        sys.exit(1 if code is None else code)
 
 
 # ---- settings

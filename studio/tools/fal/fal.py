@@ -100,7 +100,8 @@ def main():
     p = sub.add_parser('settle', help='replace "about $" rows with what fal billed')
     p.add_argument('film')
     A = ap.parse_args()
-    try:
+
+    def act():
         if A.command == 'status':
             sys.exit(status(A.json))
         if A.command == 'check-catalogue':
@@ -125,12 +126,8 @@ def main():
         else:
             done, left = fal.settle(A.film)
             print(f'settled {done} row{"" if done == 1 else "s"}; {left} not billed yet')
-    except fal.FalError as e:
-        print(fal.scrub(e), file=sys.stderr)
-        sys.exit(e.code)
-    except Exception as e:                          # noqa: BLE001 (never a traceback: it could hold a link)
-        print(fal.scrub(f'{type(e).__name__}: {e}'), file=sys.stderr)
-        sys.exit(1)
+
+    fal.exit_on_error(act)
 
 
 if __name__ == '__main__':
