@@ -15,6 +15,7 @@
     "chest": "tsx scripts/chest.ts",
     "chest:test": "tsx scripts/chest-test.ts",
     "alma-start:test": "tsx scripts/alma-start-test.ts",
+    "blender-guard:test": "tsx scripts/blender-guard-test.ts",
     "films:check": "tsx src/server/films/check.ts",
     "answer:test": "tsx scripts/answer-test.ts",
     "story:test": "tsx scripts/story-test.ts",

@@ -134,6 +134,10 @@ void (async () => {
     assert.equal(slugOf('The Shadow Sale 2'), 'the-shadow-sale-2');
   });
 
+  // each film started above sent its first message to a dry-run Alma, recorded (alma-dryrun.jsonl) after startFilm
+  // returned: wait until every one has finished writing, at most 5 s, before the folder goes
+  const { allAlmas } = await import('../src/server/claude/process');
+  for (const t0 = Date.now(); allAlmas().some((a) => a.busy) && Date.now() - t0 < 5000;) await new Promise((r) => setTimeout(r, 20));
   await fs.rm(root, { recursive: true, force: true });
   console.log(`\n${n} checks passed`);
   process.exit(0);
