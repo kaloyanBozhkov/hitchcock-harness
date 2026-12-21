@@ -17,10 +17,12 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     spent(film) -> (eur, rows_without_eur)       the film's fal.ai rows in spend.md
     Price
     item_eur(usd, rate), items_eur(per_item_usd, rate, items=None)   € per request, rounded as its row; their sum
+    eur_amount(x)                                € kept to the cent, or to six places under a cent
     price(endpoint, items, s=None) -> {usd, eur, per_item_usd, per_item_units, source, checked, unit, unit_usd, old}
                                                  per request, or per characters (the catalogue's price "by")
     Quotes
-    quote(film, endpoint, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None) -> dict
+    quote(film, endpoint, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None,
+          pending_eur=0) -> dict                 pending_eur: the batch's earlier quotes, not run yet, count against the cap
     quote_line(q) -> str                         the line a quote prints
     is_file(v), film_file(film, rel) -> rel      a film file in an input; its film-relative path, or FalError (outside, missing)
     dig(obj, path), put(obj, path, value)        a value at a dotted input or result key ("voice_setting.voice_id")
@@ -441,7 +443,7 @@ def spent(film, s=None):
         elif d and float(d.group(1)) > 0:
             total += item_eur(float(d.group(1)), s['eur_per_usd'])
             without += 1
-    return round(total, 2), without
+    return round(total, 6), without
 
 
 def _write_text(path, text):
@@ -737,14 +739,21 @@ def _file_free(payload):
 
 
 def item_eur(usd, rate):
-    """One request's price in €, rounded to the cent: what its row and the budget count."""
-    return round(usd * rate, 2)
+    """One request's price in €, rounded to the cent, or to its digits under a cent (a voice take of 60 characters is
+    €0.0045): what its row and the budget count."""
+    return eur_amount(usd * rate)
+
+
+def eur_amount(x):
+    """A € amount as a row and the budget keep it: to the cent, or to six places under a cent, so that sub-cent jobs
+    still add up against the cap."""
+    return round(x, 2) if x >= 0.01 else round(x, 6)
 
 
 def items_eur(per_item_usd, rate, items=None):
     """The € of several requests (items: their 1-based numbers; all by default), each rounded as its row is."""
     which = range(1, len(per_item_usd) + 1) if items is None else items
-    return round(sum(item_eur(per_item_usd[i - 1], rate) for i in which), 2)
+    return round(sum(item_eur(per_item_usd[i - 1], rate) for i in which), 6)
 
 
 def _characters(ep, items):
@@ -924,11 +933,12 @@ def _files(payloads, ep):
             for p in payloads for k, v in p.items() if is_file(v)]
 
 
-def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None):
+def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None, pending_eur=0):
     """Price a fal job, write its quote ($FILM/fal/quotes/<QID>.json) and its card (top of "Paid jobs on fal.ai").
     The card asks for a go unless `go` names what covers it, HARNESS_FAL_ASK is "uncovered" and the film stays within
     its cap: then it is a record without "ask", and the job may run. Over the cap it always asks. note: a line for the
-    card under the words. Every word given goes through scrub() before it is written anywhere."""
+    card under the words. pending_eur: what earlier quotes of the same batch will spend, not run yet; it counts against
+    the cap as if spent. Every word given goes through scrub() before it is written anywhere."""
     film = _film(film)
     what, stage, label, go, note = (scrub(x) if isinstance(x, str) else x for x in (what, stage, label, go, note))
     s = settings()
@@ -944,7 +954,7 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
     p = price(ep, payloads, s)
     eur_cap, cap_from, warnings = cap(film, s)
     eur_spent, without = spent(film, s)
-    after = round(eur_spent + p['eur'], 2)
+    after = round(eur_spent + pending_eur + p['eur'], 6)
     over = after > eur_cap + 1e-9
     go = (go or '').strip() or None
     asks = over or not go or s['ask'] == 'always'
@@ -975,9 +985,10 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
         lines.append('No FAL_KEY yet: the price is the catalogue\'s; the run needs the key (fal.ai › API keys).')
     lines.append(f'fal budget: €{cents(eur_spent)} spent of €{money(eur_cap)} ({cap_from})'
                  + (f', {without} row{"s" if without > 1 else ""} at today\'s rate' if without else '')
+                 + (f', {say(pending_eur)} more quoted in this batch' if pending_eur else '')
                  + f'; {say(after)} after it.')
     if over:
-        lines.append(f'Over the film\'s fal budget: €{cents(eur_spent)} spent of €{money(eur_cap)}, this job takes it to '
+        lines.append(f'Over the film\'s fal budget: €{cents(eur_spent + pending_eur)} {"spent or quoted" if pending_eur else "spent"} of €{money(eur_cap)}, this job takes it to '
                      f'{say(after)}. It waits for your go.')
     elif go and s['ask'] == 'always':
         lines.append(f'Covered by: {go}, but every fal job waits for your go (HARNESS_FAL_ASK=always).')
@@ -996,7 +1007,8 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
          'endpoint': ep['id'], 'service': service, 'items': [{'input': pl} for pl in payloads],
          'price': {k: p[k] for k in ('usd', 'eur', 'per_item_usd', 'per_item_units', 'source', 'checked', 'old', 'unit',
                                      'unit_usd', 'eur_per_usd', 'rate_checked')},
-         'budget': {'cap_eur': eur_cap, 'cap_from': cap_from, 'spent_eur': eur_spent, 'after_eur': after, 'over': over},
+         'budget': {'cap_eur': eur_cap, 'cap_from': cap_from, 'spent_eur': eur_spent, 'pending_eur': pending_eur,
+                    'after_eur': after, 'over': over},
          'go': go, 'asks': asks, 'warnings': warnings,
          'jobs': [{'item': k, 'job_id': None, 'state': 'quoted'} for k in range(1, len(payloads) + 1)]}
     if dry_run:

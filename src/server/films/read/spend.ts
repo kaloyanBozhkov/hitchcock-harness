@@ -70,7 +70,8 @@ function parseAmount(costText: string, serviceText: string, count?: number): { c
   const usd = /\$\s*(\d+(?:\.\d+)?)/.exec(t);
   if (usd) {
     const service = serviceOf(t) ?? serviceOf(serviceText) ?? 'Higgsfield';
-    cost.usd = [{ amount: round(Number(usd[1]) * mult, 2), service }];
+    const amount = Number(usd[1]) * mult;
+    cost.usd = [{ amount: round(amount, amount >= 0.01 ? 2 : 6), service }]; // a fal voice take costs under a cent
   }
   if (cost.credits === undefined && !cost.usd) {
     // a plain zero: no charge, in the unit of the service that would have charged

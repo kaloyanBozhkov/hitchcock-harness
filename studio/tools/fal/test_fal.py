@@ -313,7 +313,7 @@ class Voices(Fal):
         self.assertEqual(self.card('GO-FAL-C01-model-1')['at'], 'voices')
         self.assertEqual(self.run_quote()[0], 0)
         row = self.fal_rows()[0]
-        self.assertIn('| 12 characters | $0.10 a 1000 characters | about $0.0012 (€0.00) |', row)
+        self.assertIn(f'| 12 characters | $0.10 a 1000 characters | about $0.0012 (€{fallib.item_eur(0.0012, RATE)}) |', row)
         self.assertEqual(self.stand.payloads[0], {'output_format': 'url', **inp})
 
     def test_clone_keeps_custom_voice_id(self):
@@ -327,6 +327,13 @@ class Voices(Fal):
         self.assertEqual(self.run_quote()[0], 0)
         with open(os.path.join(self.film, 'cast', 'C01-anna', 'model', 'source', 'anna.fal.json')) as fh:
             self.assertEqual(json.load(fh)['result'], {'custom_voice_id': 'standin-voice-1'})
+
+    def test_sub_cent_euros_kept_and_counted(self):
+        self.assertEqual((fallib.item_eur(0.0044, RATE), fallib.item_eur(0.3, RATE)), (round(0.0044 * RATE, 6), eur(0.3)))
+        self.assertEqual(fallib.cents(fallib.item_eur(0.0044, RATE)), f'{0.0044 * RATE:.6f}'.rstrip('0'))
+        for _ in range(20):
+            self.add_spent('0.0041', 'about $0.0044')
+        self.assertEqual(fallib.spent(self.film), (0.082, 0))
 
     def test_catalogue_checks_by_and_keep(self):
         cat = fallib.catalogue()
@@ -462,7 +469,7 @@ class Quote(Fal):
             fh.write(md)
         code, out, _ = self.quote('--go', 'the script lock', input=[{'image_url': {'file': 'cast/C01-anna/pick.png'}}] * 3)
         self.assertTrue(out.startswith('quote C01-model-1: €0.84 (about $0.90, fal estimate); covered'), out)
-        self.assertEqual(self.quote_file()['budget'], {'cap_eur': 0.84, 'cap_from': 'brief', 'spent_eur': 0, 'after_eur': 0.84, 'over': False})
+        self.assertEqual(self.quote_file()['budget'], {'cap_eur': 0.84, 'cap_from': 'brief', 'spent_eur': 0, 'pending_eur': 0, 'after_eur': 0.84, 'over': False})
         self.assertEqual(self.run_quote()[0], 0)
         self.assertEqual([r.split(' | ')[6] for r in self.fal_rows()], ['about $0.30 (€0.28)'] * 3)
         self.assertEqual(fallib.spent(self.film), (0.84, 0))

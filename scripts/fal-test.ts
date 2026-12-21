@@ -105,6 +105,7 @@ async function main(): Promise<void> {
   check('"about $0.30 (€0.28)": fal.ai $0.30, an estimate', same(about.cost, { usd: [{ amount: 0.3, service: 'fal.ai' }] }) && about.estimate && !about.unpriced, about);
   check('"$0.28 (€0.26)": fal.ai $0.28, settled', same(parseCost('$0.28 (€0.26)', fal).cost, { usd: [{ amount: 0.28, service: 'fal.ai' }] }) && !parseCost('$0.28 (€0.26)', fal).estimate);
   check('"$0 (failed: image_load_error)": fal.ai $0', same(parseCost('$0 (failed: image_load_error)', fal).cost, { usd: [{ amount: 0, service: 'fal.ai' }] }));
+  check('"about $0.0044 (€0.0041)", a voice take: fal.ai $0.0044, not $0', same(parseCost('about $0.0044 (€0.0041)', 'fal.ai · ElevenLabs v4').cost, { usd: [{ amount: 0.0044, service: 'fal.ai' }] }));
   check('a Higgsfield row is still credits', same(parseCost('3 cr', 'Higgsfield · seedance_2_5').cost, { credits: 3 }));
 
   const film = path.join(root, 'assets', 'films', 'fal-film');
