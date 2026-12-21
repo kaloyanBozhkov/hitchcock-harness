@@ -117,6 +117,15 @@ def landmarks(mesh):
     arm_z, arm_y = float(np.median(arms[:, 2])), float(np.median(arms[:, 1]))
     band = v[(v[:, 2] > arm_z - 0.12 * H) & (v[:, 2] < arm_z - 0.04 * H)]
     sh = float(np.percentile(np.abs(band[:, 0]), 95)) if len(band) else 0.35 * half
+    if sh > 0.5 * half:    # thick arms (chibi): the band is arm, not torso; take the widest x that reaches down the body
+        body = v[(v[:, 2] > H * 0.1) & (v[:, 2] < arm_z)]
+        low_z = (arm_z + 0.15 * H) / 2
+        edges = np.linspace(0, half, 80)
+        for a, b in zip(edges[:-1], edges[1:]):
+            s = body[(np.abs(body[:, 0]) >= a) & (np.abs(body[:, 0]) < b)]
+            if len(s) and s[:, 2].min() > low_z:
+                sh = float(a)
+                break
     back = v[(ax < 0.03 * H) & (v[:, 1] > np.median(v[:, 1]))]
     crotch = float(back[:, 2].min()) if len(back) else 0.45 * H
     crotch = min(max(crotch, 0.12 * H), arm_z - 0.15 * H)
