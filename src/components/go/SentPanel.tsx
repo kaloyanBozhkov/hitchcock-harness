@@ -3,7 +3,8 @@
 // Scene page: the model and its settings in one line, every reference in the order sent (a picture as a picture, a
 // clip that plays, a sound with a play button), each with its number as the prompt names it ("Image 1"), and the
 // prompt exactly as sent, its references marked. Pointing at a reference marks it in the prompt, and the other way
-// round. Read from the take's <G>-take<N>-sent.json (GET /api/films/[film]/sent); a take without one says so.
+// round. A Blender take adds what it was rendered with (sentBlender.ts). Read from the take's <G>-take<N>-sent.json
+// (GET /api/films/[film]/sent); a take without one says so.
 import Link from 'next/link';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FilmState, SentRecord, SentRef, TakeRef } from '@/server/types';
@@ -14,6 +15,7 @@ import { Media, isVideoPath, mediaUrl } from '@/components/media/Media';
 import { useJson } from '@/components/pages/postCommon';
 import { namedCounts, promptParts } from '@/components/lib/shotDetails';
 import { shotDetailsHref } from '@/components/lib/shotHref';
+import { blenderLines } from './sentBlender';
 import { cn } from '@/lib/utils';
 
 const FOLDED = 245;
@@ -78,6 +80,14 @@ function SentRecordView({ rec, state, take }: { rec: SentRecord; state: FilmStat
         </span>
       </div>
       <p className="m-0 font-mono text-[12px] leading-normal text-ink-2" title={`${allSettings}${rec.settingsFrom ? `\n\nfrom ${rec.settingsFrom}` : ''}`} data-sent="settings">{settingsLine(rec)}</p>
+      {rec.blender && (
+        <div className="flex min-w-0 flex-col gap-1" data-sent="blender">
+          <span className="lbl">Rendered with</span>
+          <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+            {blenderLines(rec.blender).map((l) => <li key={l} className="text-[12.5px] text-ink-2">{l}</li>)}
+          </ul>
+        </div>
+      )}
       {rec.differences.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {rec.differences.map((d) => <li key={d} className="flex items-baseline gap-2 text-[12.5px] text-warn"><span className="size-1.5 flex-none rounded-full border border-warn" />{d}</li>)}

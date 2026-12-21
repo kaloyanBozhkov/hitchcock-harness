@@ -877,6 +877,19 @@ export interface SentRecord {
   /** What the take holds, stretch by stretch (docs/take-holds.md, server/edit/takeHolds.ts): absent unless
    *  the record has a well-formed list. */
   holds?: Hold[];
+  /** What a Blender take was rendered with (model "blender"): absent for every other record. */
+  blender?: SentBlender;
+}
+/** A Blender take's render, from its record's settings (studio/tools/takes/record_sent.py, build_blender). A field that
+ *  does not read is left out. */
+export interface SentBlender {
+  style?: { id: string; version?: number };
+  cast: { tag: string; cid?: string; version?: number; rig?: string }[];   // by tag
+  set?: string | null;          // the set's .blend or its id; null: rendered with no set
+  lipsync?: { mode: string; cues: number };   // the cue files, counted
+  final?: boolean;              // the 1080p re-render
+  blend?: string;               // the scene's .blend, relative to the film folder
+  script?: string;              // the previz script it was built from
 }
 export interface GoCheck {
   path: string;
