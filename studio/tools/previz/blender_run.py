@@ -4,10 +4,12 @@ It can be changed while renders wait: write a number into <studio>/scratch.nosyn
 run reads it on each try; 3 is the most it can raise it to); remove the file to go back to SLOTS.
     .venv/bin/python tools/previz/blender_run.py <scene script>.py -- --film $FILM <script args>
 Blender is /Applications/Blender.app, or the program named in BLENDER_BIN. Waits for a free slot (an flock on
-<studio>/scratch.nosync/previz-blender/line-slot-N), runs `Blender -b --disable-autoexec -P <script> -- <args>` (a .blend
-file's own scripts never run; the -P script does), streams its output minus the per-frame noise, and exits
-with Blender's return code. Set SLOTS=1 in the environment to serialise (SLOTS set in a run's environment beats the live file
-for that run).
+<studio>/scratch.nosync/previz-blender/line-slot-N), runs `Blender -b --python-exit-code 1 --disable-autoexec
+--python-expr <PYCACHE_EXPR> -P <script> -- <args>` (a .blend file's own scripts never run; the -P script does; the
+expression keeps Python's compiled files in ~/Library/Caches/hitchcock-harness/pycache, never in a __pycache__ beside the
+kit, so a .pyc dropped there is never imported), streams its output minus the per-frame noise, and exits with
+Blender's return code: 1 when the script raises (Blender alone would exit 0). Set SLOTS=1 in the environment
+to serialise (SLOTS set in a run's environment beats the live file for that run).
 
 First come, first served: each waiting run takes a numbered ticket (<studio>/scratch.nosync/previz-blender/line-queue/), and only the lowest waiting
 number may take a freed slot, so a new run never jumps one that has waited longer.
@@ -60,6 +62,8 @@ MEM_MIN_PARALLEL = int(os.environ.get('MEM_MIN_PARALLEL', 4))
 BEAUTY_MEM_NEED_GB = float(os.environ.get('BEAUTY_MEM_NEED_GB') or 6)
 BEAUTY_MEM_MIN_PARALLEL = int(os.environ.get('BEAUTY_MEM_MIN_PARALLEL', 1))
 RUN_LOG = os.environ.get('BLENDER_RUN_LOG', os.path.join(LINE_DIR, 'blender-runs.log'))
+PYCACHE = os.path.join(os.path.expanduser('~'), 'Library', 'Caches', 'hitchcock-harness', 'pycache')   # out of the studio folder
+PYCACHE_EXPR = 'import sys; sys.pycache_prefix = %r' % PYCACHE
 FAST_FLAGS = ('--project', '--shots-file', '--build', '--facts')
 FAST_SCRIPTS = ('build_location.py',)
 # each lane's slot files and queue; the render and beauty lanes also their slots setting, live files and memory need
@@ -285,7 +289,7 @@ def main():
     print(f'slot {n}: {os.path.basename(script)} {" ".join(rest)}' + ('' if lane == 'render' else ' (%s lane)' % lane), flush=True)
     t1 = time.time(); rc = None; seen = [0.0]; done = threading.Event()
     try:
-        p = subprocess.Popen([BLENDER, '-b', '--disable-autoexec', '-P', script] + rest, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        p = subprocess.Popen([BLENDER, '-b', '--python-exit-code', '1', '--disable-autoexec', '--python-expr', PYCACHE_EXPR, '-P', script] + rest, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              env=dict(os.environ, PREVIZ_SLOT='%s%d' % ('' if lane == 'render' else lane + '-', n)))   # the kit (kit/core.py) refuses a headless run without it
         threading.Thread(target=watch_peak, args=(p.pid, seen, done), daemon=True).start()
         for line in p.stdout:

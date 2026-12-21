@@ -5,8 +5,11 @@
 // the port and "connected" with a listener there (connected to and closed, no byte sent), with Blender's and Rhubarb's
 // versions (Rhubarb missing, or needing Rosetta 2). The version, the server and Rhubarb are kept ten minutes and `fresh`
 // reads them again. The claude status checks get no key; no key reaches the row or the whole Settings JSON. Then the
-// route passes ?fresh=1 through. Everything in a temp folder, deleted after.
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+// route passes ?fresh=1 through. The Blender runner row (#61): not installed, installed but not running (no heartbeat,
+// or one older than a minute), running with no job yet, and running with its job now and its last job from the log
+// (only its last 4 KB read; a log or heartbeat that is a link is never read).
+// Everything in a temp folder, deleted after.
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,7 +62,7 @@ function freePort(): Promise<number> {
 }
 
 async function main(): Promise<void> {
-  const { blenderService } = await import('../src/server/blenderSettings');
+  const { blenderRunnerService, blenderService } = await import('../src/server/blenderSettings');
   const { readSettings } = await import('../src/server/settings');
   const port = await freePort();
   process.env.BLENDER_PORT = String(port);
@@ -118,9 +121,55 @@ async function main(): Promise<void> {
   const runs = readFileSync(RUNS, 'utf8').split('\n').filter(Boolean);
   check('two asks at once (the page and its Check): one Blender and one claude run, the same row', runs.join() === 'Blender --version,claude mcp get blender' && JSON.stringify(one) === JSON.stringify(two), runs);
 
+  console.log('\n== the Blender runner');
+  const harnessDir = path.join(root, 'runner-harness');
+  const jobs = path.join(harnessDir, 'blender-jobs');
+  mkdirSync(jobs, { recursive: true });
+  const plist = path.join(root, 'LaunchAgents', 'com.hitchcock-harness.blender-runner.plist');
+  const runner = () => blenderRunnerService({ harnessDir, plist });
+  const uninstalled = await runner();
+  check('no plist, no heartbeat: not installed, with the install line', uninstalled.state === 'not installed' && uninstalled.detail === 'off: scripts/blender-runner/install.sh turns it on' && uninstalled.name === 'Blender runner' && uninstalled.how === 'launchd on this Mac', uninstalled);
+  mkdirSync(path.dirname(plist), { recursive: true });
+  writeFileSync(plist, '<plist/>');
+  const never = await runner();
+  check('installed, no heartbeat: not running', never.state === 'not running' && never.detail === 'installed, but no heartbeat yet: see ~/Library/Logs/hitchcock-harness/blender-runner.out.log, or run scripts/blender-runner/install.sh again', never);
+  writeFileSync(path.join(jobs, 'heartbeat'), JSON.stringify({ at: '2026-12-21T14:00:00', pid: 1, job: null }));
+  const fiveMin = Date.now() / 1000 - 5 * 60;
+  utimesSync(path.join(jobs, 'heartbeat'), fiveMin, fiveMin);
+  const staleRow = await runner();
+  check('a heartbeat 5 minutes old: not running, for 5 min', staleRow.state === 'not running' && (staleRow.detail ?? '').startsWith('installed, but no heartbeat for 5 min: '), staleRow);
+  const t = Date.now() / 1000;
+  utimesSync(path.join(jobs, 'heartbeat'), t, t);
+  const idle = await runner();
+  check('a fresh heartbeat, no job yet: running', idle.state === 'running' && idle.detail === 'no job yet', idle);
+  writeFileSync(path.join(harnessDir, 'blender-runner.log'), [
+    { at: '2026-12-21T13:58:00', id: 'a-1', tool: 'ffprobe', script: null, args: '', exit: 0, signal: null, seconds: 0.1 },
+    { at: '2026-12-21T14:03:09', id: 'b-2', tool: 'blender', script: 'studio/tools/t/x.py', args: '', exit: 1, signal: null, seconds: 12.5 },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  writeFileSync(path.join(jobs, 'heartbeat'), JSON.stringify({ at: '2026-12-21T14:04:00', pid: 1, job: 'c-3' }));
+  const busy = await runner();
+  check('running a job: the job now, and the last job from the log', busy.state === 'running' && busy.detail === 'running job c-3 · last job b-2 (blender) · exit 1 · 2026-12-21 14:03:09', busy);
+  writeFileSync(path.join(harnessDir, 'blender-runner.log'), `${JSON.stringify({ at: '2026-12-21T14:05:00', id: 'bad-x', tool: null, exit: null, signal: null, refused: 'unknown tool' })}\n`);
+  writeFileSync(path.join(jobs, 'heartbeat'), JSON.stringify({ at: '2026-12-21T14:05:01', pid: 1, job: null }));
+  const refused = await runner();
+  check('…a refused last job says so', refused.detail === 'last job bad-x (no tool) · refused · 2026-12-21 14:05:00', refused);
+  const lines = Array.from({ length: 300 }, (_, i) => JSON.stringify({ at: '2026-12-21T15:00:00', id: `j-${i}`, tool: 'ffprobe', exit: 0, signal: null, pad: 'x'.repeat(40) }));
+  writeFileSync(path.join(harnessDir, 'blender-runner.log'), `${lines.join('\n')}\n`);
+  const long = await runner();
+  check('a log of many KB: its last line, from its last 4 KB only', long.detail === 'last job j-299 (ffprobe) · exit 0 · 2026-12-21 15:00:00', long);
+  writeFileSync(path.join(root, 'secret.json'), JSON.stringify({ at: 'x', id: 'SECRET-FROM-LINK', tool: 'ffprobe', exit: 0 }));
+  rmSync(path.join(harnessDir, 'blender-runner.log'));
+  symlinkSync(path.join(root, 'secret.json'), path.join(harnessDir, 'blender-runner.log'));
+  const linkedLog = await runner();
+  check('a log that is a link: not read (no job yet)', linkedLog.detail === 'no job yet', linkedLog);
+  rmSync(path.join(jobs, 'heartbeat'));
+  symlinkSync(path.join(root, 'secret.json'), path.join(jobs, 'heartbeat'));
+  const linkedBeat = await runner();
+  check('a heartbeat that is a link: not running', linkedBeat.state === 'not running', linkedBeat);
+
   console.log('\n== the Settings page');
   const settings = await readSettings({ fresh: true });
-  check('Services: Claude Code, Higgsfield, Blender, fal.ai', settings.services.map((s) => s.name).join() === 'Claude Code,Higgsfield,Blender,fal.ai', settings.services.map((s) => s.name));
+  check('Services: Claude Code, Higgsfield, Blender, Blender runner, fal.ai', settings.services.map((s) => s.name).join() === 'Claude Code,Higgsfield,Blender,Blender runner,fal.ai', settings.services.map((s) => s.name));
   check('…the Higgsfield row still from claude mcp get higgsfield', settings.services[1].state === 'present', settings.services[1]);
   const json = JSON.stringify({ settings, rows });
   check('no key in the Settings JSON or any row', Object.values(SENTINELS).every((s) => !json.includes(s)));

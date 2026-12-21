@@ -1,10 +1,12 @@
 """Offline tests of the Blender slot wrapper, blender_run.py: the lane a run takes (render, fast, beauty), the slots of each
 lane and their live files, the memory check (a previz render decides as before; a beauty render has its own need and its
 own floor, on one shared pool), and whole runs through a stand-in Blender (the beauty lane queues on its own, the final
-line and the runs log name the lane, first come first served, the exit code, -h).
+line and the runs log name the lane, first come first served, the exit code, a raising script's exit 1, the pycache
+expression before -P, -h).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_blender_run.py [-v]
 No real Blender runs: BLENDER_BIN is a small Python script written into a temp folder, which prints PREVIZ_SLOT and its
-args, sleeps STANDIN_SECONDS and exits with STANDIN_EXIT. Every file of the line (BLENDER_RUN_PREFIX, BLENDER_RUN_LOG)
+args, sleeps STANDIN_SECONDS and exits with STANDIN_EXIT (with STANDIN_RAISE, as Blender does when the -P script raises:
+0, or the --python-exit-code given before -P). Every file of the line (BLENDER_RUN_PREFIX, BLENDER_RUN_LOG)
 lives in that temp folder, so the real line is never touched; the folder is removed after."""
 import fcntl, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest
 sys.dont_write_bytecode = True
@@ -20,6 +22,10 @@ print('ARGS %%s' %% ' '.join(sys.argv[1:]), flush=True)
 if os.environ.get('STANDIN_ORDER'):
     with open(os.environ['STANDIN_ORDER'], 'a') as fh: fh.write(tag + '\\n')
 time.sleep(float(os.environ.get('STANDIN_SECONDS') or 0))
+if os.environ.get('STANDIN_RAISE'):   # the -P script raises: as Blender, exit 0 unless --python-exit-code says otherwise
+    print('Traceback (most recent call last):', flush=True)
+    a = sys.argv
+    sys.exit(int(a[a.index('--python-exit-code') + 1]) if '--python-exit-code' in a[:a.index('-P')] else 0)
 sys.exit(int(os.environ.get('STANDIN_EXIT') or 0))
 ''' % sys.executable
 LINE_ENV = ('SLOTS', 'FAST_SLOTS', 'BEAUTY_SLOTS', 'MEM_CHECK', 'MEM_NEED_GB', 'MEM_RAMP_S', 'MEM_MIN_PARALLEL',
@@ -297,6 +303,15 @@ class EndToEnd(Line):
         r = self.finish(self.start('take.py', ['--', '--film', 'F', 'A'], STANDIN_EXIT=3))
         self.assertEqual(r['rc'], 3)
         self.assertTrue(r['out'].strip().endswith('exit 3'))
+        r = self.finish(self.start('take.py', ['--', '--film', 'F', 'A'], STANDIN_RAISE=1))
+        self.assertEqual(r['rc'], 1, r['out'])
+        self.assertTrue(r['out'].strip().endswith('exit 1'), r['out'])
+        self.assertEqual(self.runs_log()[-1]['exit'], 1)
+        # Python's compiled files go out of the studio folder: the expression comes before -P
+        args = re.search(r'^ARGS (.*)$', r['out'], re.M).group(1).split(' -P ')[0]
+        self.assertTrue(args.startswith("-b --python-exit-code 1 --disable-autoexec --python-expr import sys; sys.pycache_prefix = '"), args)
+        prefix = args.split("sys.pycache_prefix = '")[1].rstrip("'")
+        self.assertTrue(prefix.endswith(os.path.join('Library', 'Caches', 'hitchcock-harness', 'pycache')) and not prefix.startswith(os.path.dirname(os.path.dirname(HERE))), prefix)
         h = subprocess.run([sys.executable, WRAPPER, '-h'], capture_output=True, text=True, env=self.env())
         self.assertEqual(h.returncode, 0)
         self.assertIn('Run Blender headless with at most SLOTS renders', h.stdout)

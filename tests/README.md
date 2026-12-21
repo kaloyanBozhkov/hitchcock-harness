@@ -26,9 +26,9 @@ Run each once. Run it again only after a fix.
   and `render-term-test`, the keeper's `keeper-test` (a stand-in for the claude CLI, web servers on 127.0.0.1:8991
   and 8992, or the two ports in `KEEPER_TEST_PORTS`; it also makes a production build in `.next`) and `keeper-ctl-test`,
   the cuts inside a take (`take-cut-test` and `take-cut-recut-test`, on takes drawn with ffmpeg), the phone's cut
-  stream (`cut-stream-test`), `cut-check-test`, `render-wait-test`, `fullsize-live-test`, `optional-folders-test`, and
-  the checks of Alma's start: `alma-start-test`, `flow-card-test` (the flow's card, read from `studio/flow`) and
-  `chest-test`.
+  stream (`cut-stream-test`), `cut-check-test`, `render-wait-test`, `fullsize-live-test`, `optional-folders-test`, the
+  Mac's job runner on stand-ins (`blender-runner-test`), and the checks of Alma's start: `alma-start-test`,
+  `flow-card-test` (the flow's card, read from `studio/flow`) and `chest-test`.
 
 The checks run four at a time, the longest first, each with `HARNESS_ALMA_DRYRUN=1`, so none reaches a real Alma.
 `--plan` says what would run and runs nothing. The log goes to a folder under the system's temp folder (`TEST_OUT` to
