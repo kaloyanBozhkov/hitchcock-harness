@@ -1,0 +1,78 @@
+"""The modelling prompt for a model in a style: the style's look words, the description, then its character or prop words.
+
+    python tools/blender/prompt.py <id | path> "<description>" [--kind character|prop] [--film <film>] [--json]
+
+prints "prompt: <the prompt>" and, when the style has avoid words, "avoid: <them>". The parts are the style's
+modelling.prompt_prefix, the description, then character_suffix (default) or prop_suffix with --kind prop; each is
+stripped of spaces and of commas at its ends (the description also of a full stop at its end), an empty one is left out,
+and the rest are joined with ", ". --film uses the film's frozen copy, blender/style.json (the style may then be left
+out). --json prints {"style", "version", "kind", "prompt", "avoid", "generator"}, generator the style's preferred fal
+endpoint or null. Exit 0 ok, 1 an empty description or a style with problems, 2 no such style.
+
+    assemble(style, description, kind='character') -> str   the prompt, for a resolved style (style.load)
+Standard library only. Tested by tools/blender/test_style.py and the app's scripts/style-presets-test.ts."""
+import argparse, json, os, sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import style as styles
+
+KINDS = ('character', 'prop')
+
+
+def _part(s):
+    """A part without spaces and commas at its ends."""
+    return s.strip(' \t\n,')
+
+
+def _description(s):
+    """The description as a part: also without a full stop at its end."""
+    return _part(_part(s).removesuffix('.'))
+
+
+def assemble(style, description, kind='character'):
+    """prompt_prefix, the description (without a full stop at its end), then the kind's suffix, joined with ", "."""
+    m = style['modelling']
+    parts = (_part(m['prompt_prefix']), _description(description), _part(m[f'{kind}_suffix']))
+    return ', '.join(p for p in parts if p)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog=__doc__.split('\n\n', 1)[1])
+    ap.add_argument('words', nargs='+', metavar='<id | path> "<description>"',
+                    help='the style (left out with --film) and the description')
+    ap.add_argument('--kind', choices=KINDS, default='character', help='a character (default) or a prop')
+    ap.add_argument('--film', help='the film folder: its frozen style, blender/style.json')
+    ap.add_argument('--json', action='store_true', help='print the style, kind, prompt, avoid words and generator as JSON')
+    A = ap.parse_args()
+    if len(A.words) > 2 or (len(A.words) == 1 and not A.film):
+        ap.error('give the style and one description in quotes (the style may be left out with --film)')
+    ref, description = (A.words if len(A.words) == 2 else (None, A.words[0]))
+
+    try:
+        style = styles.load(ref, A.film)
+    except styles.NoStyle as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+    except styles.StyleError as e:
+        print(e, file=sys.stderr)
+        sys.exit(1)
+    if A.film and ref and ref != style['id']:
+        sys.exit(f'the film\'s style is {style["id"]}, not {ref}; leave the style out with --film')
+    if not _description(description):
+        sys.exit('the description is empty; say what the model is, e.g. "a grumpy baker in an apron"')
+
+    prompt = assemble(style, description, A.kind)
+    avoid = _part(style['modelling']['avoid'])
+    if A.json:
+        print(json.dumps({'style': style['id'], 'version': style['version'], 'kind': A.kind, 'prompt': prompt,
+                          'avoid': avoid, 'generator': style['modelling']['generator']}, ensure_ascii=False))
+        return
+    print(f'prompt: {prompt}')
+    if avoid:
+        print(f'avoid: {avoid}')
+
+
+if __name__ == '__main__':
+    main()

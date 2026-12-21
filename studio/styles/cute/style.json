@@ -1,0 +1,33 @@
+{
+  "id": "cute",
+  "version": 1,
+  "name": "Cute",
+  "about": "Smooth chibi: big round heads, soft pastel toon shading with an ink outline, gentle light, a 2D mouth that speaks every sound.",
+  "modelling": {
+    "prompt_prefix": "cute stylised chibi 3D style, smooth rounded shapes, soft pastel colours",
+    "character_suffix": "big round head, small body, simple face with a closed mouth, T-pose, full body, plain background, game asset",
+    "prop_suffix": "single object, soft rounded shapes, plain background, game asset",
+    "avoid": "realistic, photoreal, horror, sharp edges, detailed teeth, open mouth",
+    "generator": null,
+    "poly_budget": 30000,
+    "head_to_height": 0.45
+  },
+  "materials": {
+    "shader": "toon",
+    "toon": { "bands": 2, "shadow_tint": [0.75, 0.65, 0.85], "rim": 0.3 },
+    "outline": { "on": true, "width_px": 2.5, "color": [0.12, 0.08, 0.1] },
+    "texture_filter": "Linear",
+    "saturation": 1.05
+  },
+  "lighting": { "rig": "soft_key", "key_power": 1.0, "fill_ratio": 0.6, "world": [0.95, 0.9, 1.0], "shadows": "soft" },
+  "render": { "samples_draft": 16, "samples_final": 64, "motion_blur": false, "filter_px": 1.5, "view_transform": "Standard", "look": "None" },
+  "animation": { "interp": "BEZIER", "on_twos": false, "idle_amount": 0.5, "walk_bounce": 0.05, "head_follow": 0.7 },
+  "rig": { "default": "auto_weights" },
+  "face": {
+    "lipsync": "visemes",
+    "mouth": "texture",
+    "shapes": { "A": "a", "B": "b", "C": "c", "D": "d", "E": "e", "F": "f", "G": "g", "H": "h", "X": "x" },
+    "min_hold_frames": 2,
+    "blink": true
+  }
+}
