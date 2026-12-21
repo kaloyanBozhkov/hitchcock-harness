@@ -17,6 +17,8 @@ the one before as blender/style-v<n>.json (n = 1, 2, ...) and makes the brief's 
 Exit 0 ok, 1 problems or refused, 2 no such style (or no brief).
 
     SHIPPED, library_dir()                     where the styles live
+    LETTERS, MOUTH_IMAGE(_RULE), GENERATOR     the mouth cues; a mouth image name (and its rule in words); a fal endpoint id
+    cue_letters(shapes) -> str | None          what is wrong with a shapes map's letters
     DEFAULTS                                   every optional key at its default (face.shapes comes from face.lipsync)
     problems(data, where=None) -> [str]        every problem, "<dotted.key>: <problem>"; where enables the folder check
     resolve(data) -> dict                      the complete style (a valid one), in schema order, without _about
@@ -26,12 +28,15 @@ Exit 0 ok, 1 problems or refused, 2 no such style (or no brief).
     all_styles() -> [{id, version, name, about, source, path, shadows_shipped, problems}]
     load(ref, film=None) -> dict               the resolved style (an id, a path, or the film's frozen copy); StyleError
     copy(film, style_id=None, replace=False) -> (status, message)   written, same, replaced, refused or missing
+The schema is built with tools/blender/schema.py.
 Standard library only. Tested by tools/blender/test_style.py and the app's scripts/style-presets-test.ts."""
-import argparse, collections, copy as copying, json, os, re, shutil, sys, tempfile
+import argparse, copy as copying, json, os, re, shutil, sys, tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import film_video
+from schema import (Leaf, REQUIRED, number, integer, text, one_of, flag, colour, or_null, walk, valid as _valid,
+                    got as _got, n as _n, is_num as _is_num, read as _read, rel)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
@@ -39,8 +44,9 @@ SHIPPED = os.path.join(STUDIO, 'styles')
 STYLE_ID = film_video.STYLE_ID
 LETTERS = 'ABCDEFGHX'                                   # the Rhubarb mouth cues
 MOUTH_IMAGE = re.compile(r'^[a-z][a-z0-9_-]{0,23}$')
+MOUTH_IMAGE_RULE = 'a mouth image name, lower case, letters, digits, _ and -, up to 24 characters'
 GENERATOR = re.compile(r'^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)+$')
-REQUIRED, FROM_LIPSYNC = object(), object()             # a default that is no value: the key must be there; face.shapes
+FROM_LIPSYNC = object()                                 # a default that is no value: face.shapes, from face.lipsync
 DEFAULT_SHAPES = {                                      # face.shapes for mouth texture, by lipsync
     'open_close': {c: 'closed' if c in 'AX' else 'open' for c in LETTERS},
     'shapes': {c: 'closed' if c in 'AX' else 'open' if c in 'CD' else 'half' for c in LETTERS},
@@ -55,53 +61,6 @@ class StyleError(Exception):
 
 class NoStyle(StyleError):
     """No style by that id or at that path (or no frozen copy in the film)."""
-
-
-Leaf = collections.namedtuple('Leaf', 'default want ok cast')
-
-
-def _n(x):
-    """A number as the README writes it: 10, 0.1."""
-    return str(int(x)) if float(x).is_integer() else str(x)
-
-
-def _is_num(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
-def _is_whole(v):
-    return _is_num(v) and float(v).is_integer()
-
-
-def number(default, lo, hi):
-    return Leaf(default, f'a number from {_n(lo)} to {_n(hi)}', lambda v: _is_num(v) and lo <= v <= hi, None)
-
-
-def integer(default, lo, hi=None):
-    want = f'an integer from {lo} to {hi}' if hi is not None else f'an integer of {lo} or more'
-    return Leaf(default, want, lambda v: _is_whole(v) and lo <= v and (hi is None or v <= hi), int)
-
-
-def text(default, most=None):
-    want = f'a string of 1 to {most} characters' if most else 'a string'
-    return Leaf(default, want, lambda v: isinstance(v, str) and (not most or 1 <= len(v) <= most), None)
-
-
-def one_of(default, *values):
-    return Leaf(default, 'one of ' + ', '.join(values), lambda v: isinstance(v, str) and v in values, None)
-
-
-def flag(default):
-    return Leaf(default, 'true or false', lambda v: isinstance(v, bool), None)
-
-
-def colour(default):
-    return Leaf(default, 'a colour, [r, g, b] with three numbers from 0 to 1',
-                lambda v: isinstance(v, list) and len(v) == 3 and all(_is_num(c) and 0 <= c <= 1 for c in v), None)
-
-
-def or_null(leaf):
-    return Leaf(leaf.default, leaf.want + ', or null', lambda v: v is None or leaf.ok(v), leaf.cast)
 
 
 # The schema (v1), in the order a resolved style is written; a dict is a block, a Leaf a key with its default and rule.
@@ -179,37 +138,15 @@ def _defaults(schema):
 DEFAULTS = _defaults(SCHEMA)
 
 
-def _got(v):
-    return json.dumps(v, ensure_ascii=False)
-
-
-def _walk(data, schema, path, block, out):
-    """The problems of one block: unknown keys, keys of the wrong type or range, required keys left out."""
-    for k, v in data.items():
-        key = path + k
-        if path == '' and k == '_about':
-            if not (isinstance(v, str) or (isinstance(v, list) and all(isinstance(s, str) for s in v))):
-                out.append(f'_about: a string or a list of strings (got {_got(v)})')
-        elif k not in schema:
-            out.append(f'{key}: not a style key ({block} has {", ".join(schema)})')
-        elif isinstance(schema[k], dict):
-            if isinstance(v, dict):
-                _walk(v, schema[k], key + '.', k, out)
-            else:
-                out.append(f'{key}: an object with {", ".join(schema[k])} (got {_got(v)})')
-        elif not schema[k].ok(v):
-            out.append(f'{key}: {schema[k].want} (got {_got(v)})')
-    for k, s in schema.items():
-        if not isinstance(s, dict) and s.default is REQUIRED and k not in data:
-            out.append(f'{path}{k}: missing (every style has id, version and name)')
-
-
-def _valid(block, schema, key):
-    """A block's key, its default when it is left out; None when the block or the value is not valid."""
-    if not isinstance(block, dict):
+def cue_letters(shapes):
+    """What is wrong with a shapes map's letters ("needs exactly the letters A B C D E F G H X (missing C; not a cue:
+    Q)"); None when it has exactly the cues."""
+    missing = [c for c in LETTERS if c not in shapes]
+    extra = [c for c in shapes if c not in LETTERS]
+    if not (missing or extra):
         return None
-    v = block.get(key, schema[key].default)
-    return v if schema[key].ok(v) else None
+    return (f'needs exactly the letters {" ".join(LETTERS)} ('
+            + '; '.join(p for p in (missing and 'missing ' + ' '.join(missing), extra and 'not a cue: ' + ' '.join(extra)) if p) + ')')
 
 
 def _face(face, out):
@@ -227,15 +164,13 @@ def _face(face, out):
         why = 'the model\'s own keys map the cues, in model.json' if mouth == 'shape_keys' else 'a jaw bone opens and closes'
         out.append(f'face.shapes: not with mouth {mouth} ({why})')
         return
-    missing = [c for c in LETTERS if c not in shapes]
-    extra = [c for c in shapes if c not in LETTERS]
-    if missing or extra:
-        out.append(f'face.shapes: needs exactly the letters {" ".join(LETTERS)} ('
-                   + '; '.join(p for p in (missing and 'missing ' + ' '.join(missing), extra and 'not a cue: ' + ' '.join(extra)) if p) + ')')
+    wrong = cue_letters(shapes)
+    if wrong:
+        out.append(f'face.shapes: {wrong}')
         return
     bad = [c for c in LETTERS if not (isinstance(shapes[c], str) and MOUTH_IMAGE.match(shapes[c]))]
     for c in bad:
-        out.append(f'face.shapes.{c}: a mouth image name, lower case, letters, digits, _ and -, up to 24 characters (got {_got(shapes[c])})')
+        out.append(f'face.shapes.{c}: {MOUTH_IMAGE_RULE} (got {_got(shapes[c])})')
     if bad or mouth != 'texture' or lipsync is None:
         return
     n, (lo, hi) = len(set(shapes.values())), MOUTH_IMAGES[lipsync]
@@ -250,7 +185,7 @@ def problems(data, where=None):
     if not isinstance(data, dict):
         return [f'not a style: a JSON object is wanted (got {type(data).__name__ if data is not None else "null"})']
     out = []
-    _walk(data, SCHEMA, '', 'a style', out)
+    walk(data, SCHEMA, '', 'a style', out, 'style key', 'every style has id, version and name')
     render = data.get('render')
     draft, final = _valid(render, SCHEMA['render'], 'samples_draft'), _valid(render, SCHEMA['render'], 'samples_final')
     if draft is not None and final is not None and final < draft:
@@ -296,14 +231,7 @@ def resolve(data):
 
 def read(path):
     """A style file as (data, problems); data is None when the file is not JSON."""
-    try:
-        with open(path, encoding='utf-8') as fh:
-            data = json.load(fh)
-    except json.JSONDecodeError as e:
-        return None, [f'not JSON: {e.msg} at line {e.lineno}, column {e.colno}']
-    except (OSError, ValueError) as e:
-        return None, [f'cannot be read: {e}']
-    return data, problems(data, path)
+    return _read(path, problems)
 
 
 def library_dir():
@@ -368,8 +296,7 @@ def all_styles():
 
 def _rel(path):
     """A path as the studio's tools print it: from the studio folder when it is in it."""
-    p = os.path.abspath(path)
-    return os.path.relpath(p, STUDIO) if p.startswith(STUDIO + os.sep) else path
+    return rel(path, STUDIO)
 
 
 def frozen(film):

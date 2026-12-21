@@ -18,6 +18,8 @@ One template for every file Alma writes by hand for a film. The rules live in `f
 | `previz/board.json` | `previz/<G>/storyboard/v<N>/board.json` | `tools/previz/storyboard.py` |
 | `views.md` | `locations/views.md` (one table per location, a row per painted view) | `tools/previz/views_cams.py` (adds the Camera column); `tools/previz/precheck.py` (the plate check) |
 | `blender/style.json` | `blender/style.json` in the film, written by `tools/blender/style.py copy` (and `tools/film/new_film.py --video blender`); a user style at `assets/library/styles/<id>/style.json` | `tools/blender/style.py`, `tools/blender/prompt.py`; the kit's beauty mode later |
+| `blender/model.json` | `cast/<CID>-<name>/model/v<N>/model.json`, beside `<CID>-model-v<N>.blend`; a library model at `<library>/models/<id>/v<N>/model.json` | `tools/blender/model.py`; later import, rigging, the beauty pass and the Model Workshop |
+| `blender/cast.json` | `blender/cast.json` | `tools/blender/model.py`; the kit's beauty mode later |
 | `elements.json` | `elements.json` | no script (looked up for prompts, finalizes, the record) |
 | `higgsfield.json` | `higgsfield.json` | no script (`folder_id` for every Higgsfield job) |
 | `spend.md` | `spend.md` | no script (cost lines are added up by hand) |
