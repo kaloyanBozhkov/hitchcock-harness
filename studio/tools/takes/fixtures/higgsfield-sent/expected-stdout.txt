@@ -1,0 +1,2 @@
+warning: 1 link(s) found and removed from the record
+wrote generations/S1/takes/take1/S1-take1-sent.json: seedance_2_5 omni_reference, 9:16, 480p draft, 10 s, audio on, seed None; prompt v3 (153 chars); 2 references; from the files and step 7
