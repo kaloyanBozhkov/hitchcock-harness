@@ -24,6 +24,7 @@ import { Feed } from '@/components/feed/Feed';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { refData } from '@/components/lib/refPick';
 import { voiceRefOf } from '@/components/shell/refItems';
+import { voicesOnFal } from '@/lib/video';
 
 /** A voice option's name: "3" and "option-3" both read "option 3". */
 const opt = (id: string) => (/^\d+$/.test(id) ? `option ${id}` : id.replace('option-', 'option '));
@@ -122,7 +123,7 @@ export function VoicesPage() {
                   <span className="text-[12.5px] leading-normal text-sub">{c.name} came from the library with the voice, the face, the sheet and the video element, so there is no voice to design or pick in this film.</span>
                 </Card>
               ) : tab === 'lib' && !noVoice(c) ? (
-                <Card className="p-4"><FromLibrary key={c.id} film={state.film.slug} kind="voice" target={c.id} targetName={c.name} from="the Voices page" /></Card>
+                <Card className="p-4"><FromLibrary key={c.id} film={state.film.slug} kind="voice" target={c.id} targetName={c.name} from="the Voices page" onFal={voicesOnFal(state)} /></Card>
               ) : r ? (
                 <Card className="flex flex-col gap-3 p-4">
                   <div className="flex items-baseline justify-between gap-3">

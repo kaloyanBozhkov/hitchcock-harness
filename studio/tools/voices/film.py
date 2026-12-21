@@ -5,6 +5,11 @@
 - canon(): transcript folding so "23" matches "twenty-three"
 - stt_words(), stt_text(), words_of(): word times from Whisper on this Mac (tools/lib/stt.py); words_of() caches them in
   a <file>.stt.json beside the file; words_for(): cached in audio/caption-words.json under "LID:seconds"
+- the lines' input: parts_of() (a line's parts at its (beat)s), clean() (a part's words without [directions]),
+  raw_take() (the newest raw take of a part in audio/raw/), todo() (the parts still to speak), shared by record.py and
+  fal_tts.py
+- a voice on fal.ai: fal_id() makes "fal:<endpoint>#<voice>", the voice id a fal pick records; fal_voice() reads it
+  back; fal_label() is the endpoint's name in tools/fal/endpoints.json
 - small ffmpeg helpers (trim to speech edges, silence, concat, atempo, dur)"""
 import importlib.util, json, os, re, shutil, subprocess, sys, time
 
@@ -13,6 +18,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'lib'))
 import stt as _stt                                   # tools/lib/stt.py: Whisper through uv
 FFMPEG = os.environ.get('HARNESS_FFMPEG') or 'ffmpeg'
 FFPROBE = os.environ.get('HARNESS_FFPROBE') or 'ffprobe'
+FAL_DIR = os.path.join(os.path.dirname(HERE), 'fal')
+FAL_ID = re.compile(r'^fal:([a-z0-9][a-z0-9._-]*(?:/[a-z0-9._-]+)+)#(.+)$')
 
 
 def film_root(argv=None):
@@ -52,6 +59,61 @@ def path_of(F, rel):
 
 
 def lines_file(F): return os.path.join(F, 'audio', 'lines.json')
+
+
+def fal_id(endpoint, voice): return f'fal:{endpoint}#{voice}'
+
+
+def fal_voice(vid):
+    """(endpoint, voice) of a fal voice id "fal:<endpoint>#<voice>"; None for any other id."""
+    m = FAL_ID.match(vid or '')
+    return (m.group(1), m.group(2)) if m else None
+
+
+def fal_label(endpoint):
+    """The endpoint's label in the fal catalogue ("ElevenLabs v4"); the id itself when it is not there."""
+    if FAL_DIR not in sys.path:
+        sys.path.insert(0, FAL_DIR)
+    import fallib                                   # here, not at the top: most voice scripts never need it
+    try:
+        return fallib.catalogue()['endpoints'][endpoint]['label']
+    except (fallib.FalError, KeyError):
+        return endpoint
+
+
+def parts_of(tags, parts, beat):
+    """A line's parts as (text, tags, silence before it): a plain part takes the line's tags, and beat s after the first."""
+    return [p if isinstance(p, tuple) else (p, tags, beat if k else 0) for k, p in enumerate(parts)]
+
+
+def clean(s):
+    """The script text of a part: inline [directions] removed (CAPS for stress are kept)."""
+    return re.sub(r'\s+', ' ', re.sub(r'\[[^\]]*\]', ' ', s)).strip()
+
+
+def raw_take(F, lid, k, nparts):
+    """The newest raw take of part k (1-based) of a line: audio/raw/<VID>-<anything>-<k>.<ext>; a one-part line takes
+    any audio/raw/<VID>-* file."""
+    d = os.path.join(F, 'audio', 'raw')
+    if not os.path.isdir(d): return None
+    pat = re.compile(re.escape(lid) + r'-(?:.*-)?' + str(k) + r'\.(mp3|wav|m4a|flac)$', re.I)
+    anyp = re.compile(re.escape(lid) + r'-.*\.(mp3|wav|m4a|flac)$', re.I)
+    fs = [f for f in os.listdir(d) if (pat.match(f) or (nparts == 1 and anyp.match(f))) and '.stt.' not in f]
+    fs = [os.path.join(d, f) for f in fs]
+    return max(fs, key=os.path.getmtime) if fs else None
+
+
+def todo(F, LINES, beat):
+    """The parts still to speak, as record.py --todo lists them: each part with no raw take, of every line not built yet
+    (no line file): [{vid, cid, part (1-based), nparts, text (with its [directions]), tags}], in the script's order."""
+    built = {l['id'] for l in load_lines(F) if os.path.exists(path_of(F, l['file']))}
+    out = []
+    for lid, cid, tags, parts in LINES:
+        if lid in built: continue
+        P = parts_of(tags, parts, beat)
+        out += [dict(vid=lid, cid=cid, part=k + 1, nparts=len(P), text=P[k][0], tags=P[k][1])
+                for k in range(len(P)) if not raw_take(F, lid, k + 1, len(P))]
+    return out
 
 
 def load_lines(F):

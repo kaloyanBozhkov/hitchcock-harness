@@ -6,8 +6,19 @@ import { almaFetch } from '@/components/data/almaOutbox';
 /** What a library voice's voiceId is. 'saved voice': saved on Higgsfield, reused by its id. 'picked preview': a film's
  *  pick recorded without saving (Flow v3.5 - 3 step 5): no voice id, the picked preview file is the voice, reused by that
  *  file or its design. 'design preview': an option that was not picked (its id is the design's). 'deleted voice': saved
- *  once, deleted from Higgsfield since; its preview and samples remain. */
-export type VoiceIdKind = 'saved voice' | 'picked preview' | 'design preview' | 'deleted voice';
+ *  once, deleted from Higgsfield since; its preview and samples remain. 'fal voice': a Blender film's pick on fal.ai
+ *  (studio/tools/voices/fal_tts.py), its id "fal:<endpoint>#<voice>": reused by that id on a Blender film, by its preview
+ *  on a Higgsfield film. The type is in store.ts and components/library/data.ts: change both. */
+export type VoiceIdKind = 'saved voice' | 'picked preview' | 'design preview' | 'deleted voice' | 'fal voice';
+
+/** Whether a library voice is reused by its voice id: a voice saved on Higgsfield on a film whose voices are on
+ *  Higgsfield, a fal voice on one whose voices are on fal.ai (lib/video.ts voicesOnFal); either, when no film is named.
+ *  Any other voice is reused by its preview file only. The server's pick (actions/pick.ts) follows the same rule. */
+export function reusableById(it: LibraryItem, onFal?: boolean): boolean {
+  const k = it.voice?.voiceIdKind;
+  if (!it.voice?.voiceId) return false;
+  return onFal === undefined ? k === 'saved voice' || k === 'fal voice' : k === (onFal ? 'fal voice' : 'saved voice');
+}
 
 export type LibraryKind = 'face' | 'voice' | 'character' | 'location';
 export const KIND_FOLDER: Record<LibraryKind, 'faces' | 'voices' | 'characters' | 'locations'> = { face: 'faces', voice: 'voices', character: 'characters', location: 'locations' };

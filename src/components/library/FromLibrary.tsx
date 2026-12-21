@@ -4,7 +4,7 @@
 // design/boards/Character.dc.html, Voices.dc.html, Main.dc.html (the gate's library tab).
 import { useMemo, useRef, useState } from 'react';
 import { useUI } from '@/components/data/ui';
-import { audioOf, fileUrl, thumbUrl, useLibrary, type LibraryItem, type LibraryKind, type PickBody } from './data';
+import { audioOf, fileUrl, reusableById, thumbUrl, useLibrary, type LibraryItem, type LibraryKind, type PickBody } from './data';
 import { PickButton } from './PickButton';
 import { IconPlay } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
@@ -60,19 +60,26 @@ export function LibThumb({ it, aspect = '3 / 4', selected, className }: { it: Li
 const pickKindFor = (k: LibraryKind): PickBody['kind'] => (k === 'voice' ? 'voice' : k === 'location' ? 'location' : k === 'character' ? 'sheet' : 'face');
 
 /** Why an entry cannot be used for a pick, when it cannot. */
-function blocked(it: LibraryItem): string | undefined {
+function blocked(it: LibraryItem, onFal?: boolean): string | undefined {
   if (it.kind === 'voice') {
-    // a voice is reused by its preview file, saved on Higgsfield or not (Flow v3.5 - 3 step 5)
+    // a voice is reused by its preview file, saved on Higgsfield or not (Flow v3.5 - 3 step 5), or by its voice id when
+    // the film's voices are where that voice lives (a saved voice on Higgsfield, a fal voice on fal.ai)
     const preview = it.files.some((f) => f.role === 'preview');
-    const saved = it.voice?.voiceIdKind === 'saved voice' && !!it.voice.voiceId;
-    if (!preview && !saved) return it.voice?.voiceIdKind === 'deleted voice' ? 'This voice was deleted from Higgsfield and has no preview; ask Alma to rebuild it from its samples.' : 'No preview file in this entry to reuse the voice from.';
+    const k = it.voice?.voiceIdKind;
+    if (!preview && !reusableById(it, onFal)) {
+      if (k === 'deleted voice') return 'This voice was deleted from Higgsfield and has no preview; ask Alma to rebuild it from its samples.';
+      if (k === 'fal voice') return 'This voice is on fal.ai and has no preview, so this film, whose voices are on Higgsfield, cannot use it.';
+      if (k === 'saved voice') return 'This voice is saved on Higgsfield and has no preview, so this film, whose voices are on fal.ai, cannot use it.';
+      return 'No preview file in this entry to reuse the voice from.';
+    }
   }
   if (it.kind === 'character' && !it.files.some((f) => f.role === 'sheet')) return 'No sheet in this entry: use its face instead.';
   return undefined;
 }
 
-export function FromLibrary({ film, kind, target, targetName, from, onUsed }: {
+export function FromLibrary({ film, kind, target, targetName, from, onUsed, onFal }: {
   film: string;                 // the film the pick lands in
+  onFal?: boolean;              // a voice pick: whether the film's voices are on fal.ai (lib/video.ts voicesOnFal)
   kind: LibraryKind;
   target: string;               // "C01", "L01"
   targetName?: string;          // "Maren"
@@ -125,7 +132,7 @@ export function FromLibrary({ film, kind, target, targetName, from, onUsed }: {
                 {a ? <PlayButton on={player.playing === it.id} onClick={() => player.toggle(it.id, fileUrl(it, a.file))} label={`Play ${it.name}, ${it.film.title}`} /> : <span />}
                 <button type="button" onClick={() => choose(it)} aria-pressed={on} className="flex min-w-0 cursor-pointer flex-col gap-0.5 text-left">
                   <span className="truncate text-[13px] font-medium">{it.name} <span className="font-normal text-sub">· {it.film.title}{it.character ? ` · ${it.character.id}` : ''}</span></span>
-                  <span className="truncate text-[11.5px] text-mute">{[it.voice?.source, it.voice?.voiceIdKind === 'deleted voice' ? 'deleted from Higgsfield' : undefined].filter(Boolean).join(' · ')}</span>
+                  <span className="truncate text-[11.5px] text-mute">{[it.voice?.source, it.voice?.voiceIdKind === 'deleted voice' ? 'deleted from Higgsfield' : it.voice?.voiceIdKind === 'fal voice' && !/fal\.ai/.test(it.voice.source ?? '') ? 'on fal.ai' : undefined].filter(Boolean).join(' · ')}</span>
                 </button>
                 <span className="whitespace-nowrap font-mono text-[12px] text-ink-3">{it.voice?.hz ? `${it.voice.hz.toFixed(1)} Hz` : '—'}</span>
               </div>
@@ -151,7 +158,7 @@ export function FromLibrary({ film, kind, target, targetName, from, onUsed }: {
             body={{ kind: pickKindFor(kind), target, source: 'library', libraryId: chosen.id, libraryKind: kind, from }}
             label={<>Use for <span className="font-mono">{target}</span></>}
             what={`${chosen.name} (${chosen.film.title}) for ${target}${targetName ? ` ${targetName}` : ''}`}
-            disabled={!!blocked(chosen)} reason={blocked(chosen)} onPicked={onUsed} />
+            disabled={!!blocked(chosen, onFal)} reason={blocked(chosen, onFal)} onPicked={onUsed} />
           <span className="text-[12px] text-sub">{chosen.candidate ? `${chosen.candidate} · ` : ''}{chosen.status === 'picked' ? 'picked' : 'saved'} in {chosen.film.title}{chosen.character?.role ? ` · ${chosen.character.role}` : ''}</span>
         </div>
       ) : (

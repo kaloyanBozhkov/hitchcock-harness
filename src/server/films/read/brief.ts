@@ -2,7 +2,7 @@
 // the video route (Video: line).
 import { abs, firstDate, readText, type FilmCtx } from '../util';
 import { briefAspect, type Aspect } from '@/lib/frame';
-import { briefVideo, type FilmVideo } from '@/lib/video';
+import { briefVideo, briefVoices, type FilmVideo, type VoicesRoute } from '@/lib/video';
 
 export interface BriefInfo {
   path: string;
@@ -12,6 +12,7 @@ export interface BriefInfo {
   started?: string;
   aspect?: Aspect;
   video?: FilmVideo;              // only when the brief has a Video line (lib/video.ts)
+  voices?: VoicesRoute;           // only when the brief has a Voices line ("- Voices: fal", lib/video.ts)
 }
 
 /** "# <Title> (named by the user …; working title was …)" → title and working title. */
@@ -40,7 +41,8 @@ export async function readBrief(ctx: FilmCtx): Promise<BriefInfo | undefined> {
     const top = markdown.split('\n').slice(0, 12).join('\n');
     const started = firstDate(/Started ([^.]+)\./.exec(top)?.[1]) ?? firstDate(top);
     const video = briefVideo(markdown, (m) => ctx.warn.add(rel, m));
-    return { path: rel, markdown, title, workingTitle, started, aspect: briefAspect(markdown), ...(video ? { video } : {}) };
+    const voices = briefVoices(markdown);
+    return { path: rel, markdown, title, workingTitle, started, aspect: briefAspect(markdown), ...(video ? { video } : {}), ...(voices ? { voices } : {}) };
   }
   return undefined;
 }

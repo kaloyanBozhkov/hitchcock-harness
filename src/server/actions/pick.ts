@@ -28,6 +28,7 @@ import { filmTarget, type FilmTarget } from './film';
 import { appendTasteRow, candidatesCell, pickedWhere, type TasteRow } from './taste';
 import { isFile, nextVersion, Writer, type WriteRecord } from './writes';
 import { sfxPickArgs, soundAnswerKey } from '../films/read/sfx';
+import { voicesOnFal } from '@/lib/video';
 
 export type PickKind = 'face' | 'wardrobe' | 'sheet' | 'voice' | 'location' | 'prop' | 'take' | 'sfx';
 export const PICK_KINDS: PickKind[] = ['face', 'wardrobe', 'sheet', 'voice', 'location', 'prop', 'take', 'sfx'];
@@ -250,15 +251,20 @@ export async function makePick(raw: PickInput, film: string, opts: PickOptions =
     const words = input.note ? `The user, ${day(date)}: "${input.note}"` : `The user, ${day(date)}, picked ${pickedWhere(where)}`;
     if (libEntry) {
       // A library voice is reused by its preview (Flow v3.5 - 3 step 5): the file comes into the film and pick.py records
-      // it as the pick, saving nothing. A voice that was saved on Higgsfield keeps its voice id.
+      // it as the pick, saving nothing. A voice that was saved on Higgsfield keeps its voice id on a Higgsfield film; a fal
+      // voice keeps its id on a Blender film (its voices are on fal.ai, studio/tools/voices/fal_tts.py), and either film
+      // reuses the other's by its preview only.
       const v = libEntry.meta.voice;
-      const saved = v?.voiceIdKind === 'saved voice' && v.voiceId ? v.voiceId : undefined;
+      const onFal = voicesOnFal(ft);
+      const kept = v?.voiceId && v.voiceIdKind === (onFal ? 'fal voice' : 'saved voice') ? v.voiceId : undefined;
+      const saved = onFal ? undefined : kept;
+      const falVoice = onFal ? kept : undefined;
       const pv = libEntry.meta.files.find((f) => f.role === 'preview');
-      if (!pv && !saved) throw new PickError(`library voice ${libEntry.meta.id} has no preview file and no saved voice to reuse`, 409);
+      if (!pv && !kept) throw new PickError(`library voice ${libEntry.meta.id} has no preview file, and its voice (${v?.voiceIdKind ?? 'no voice id'}) cannot be reused on a film whose voices are on ${onFal ? 'fal.ai' : 'Higgsfield'}`, 409);
       candidate = `library ${libEntry.meta.name}`;
       candidatesText = `from the library: ${libEntry.meta.name}'s voice, ${libEntry.meta.film.title}`;
       // never "option N" in the source: the readers take that as this character's own option (pick.py says the same)
-      const source = `library: ${libEntry.meta.film.title} ${libEntry.meta.character?.id ?? ''} ${libEntry.meta.name} (${saved ? 'saved voice' : 'its picked preview'})`.replace(/\s+/g, ' ');
+      const source = `library: ${libEntry.meta.film.title} ${libEntry.meta.character?.id ?? ''} ${libEntry.meta.name} (${saved ? 'saved voice' : falVoice ? 'fal voice' : 'its picked preview'})`.replace(/\s+/g, ' ');
       const args = [target];
       if (pv) {
         const slug = folder?.slug ?? name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -268,27 +274,35 @@ export async function makePick(raw: PickInput, film: string, opts: PickOptions =
         args.push('--preview', path.relative(ft.dir, to));
       }
       if (saved) args.push('--voice-id', saved);
+      if (falVoice) args.push('--voice-id', falVoice, '--voice-type', 'fal');
       script = await runVoicePick(ft, w, [...args, '--source', source, '--note', words]);
-      next.push(pv
-        ? 'the voice is reused from the library by its preview, so the design round is skipped; nothing was saved: cut the element line from the picked preview (element_line.py)'
-        : 'the voice is reused from the library by its saved voice id, so the design round is skipped: cut the element line');
+      next.push(falVoice
+        ? 'the voice is reused from the library by its fal voice, so the design round is skipped: record the lines (fal_tts.py record quote)'
+        : onFal
+          ? 'the voice is reused from the library by its preview, so the design round is skipped; to speak lines on fal.ai, clone it (fal_tts.py clone quote, from the picked preview)'
+          : pv
+            ? 'the voice is reused from the library by its preview, so the design round is skipped; nothing was saved: cut the element line from the picked preview (element_line.py)'
+            : 'the voice is reused from the library by its saved voice id, so the design round is skipped: cut the element line');
     } else {
       const n = Number(/(\d+)$/.exec(candidate)?.[1]);
       if (!Number.isInteger(n)) throw new PickError('a voice candidate is an option number ("3" or "r1-3")');
+      let onFalOption = false;
       candidate = `option ${n}`;
       try {
-        const O = JSON.parse(await fs.readFile(path.join(ft.dir, 'voices', 'options.json'), 'utf8')) as Record<string, { options?: { option: number; round?: string; f0_element_line?: number }[] }>;
+        const O = JSON.parse(await fs.readFile(path.join(ft.dir, 'voices', 'options.json'), 'utf8')) as Record<string, { options?: { option: number; round?: string; f0_element_line?: number; voice_type?: string }[] }>;
         const opts2 = O[target]?.options ?? [];
         const o = opts2.find((x) => x.option === n);
         if (!o) throw new PickError(`voices/options.json has no option ${n} for ${target}`, 404);
         const same = opts2.filter((x) => x.round === o.round).map((x) => `option ${x.option}${x.f0_element_line ? ` (${x.f0_element_line} Hz)` : ''}`);
         candidatesText = `${o.round ?? 'round'}: ${same.join(', ')}`;
+        onFalOption = o.voice_type === 'fal';
       } catch (e) {
         if (e instanceof PickError) throw e;
         throw new PickError('voices/options.json not found or not valid', 404);
       }
       script = await runVoicePick(ft, w, [target, String(n), '--note', words]);
-      next.push(`pick.py recorded the pick in voices/cast.json and called no service. Speak no sample lines; make the voice reusable if it is not a preset and cut the element line from the picked preview, as the voices note says (step 5 on); the line asks for no yes of its own: it goes to the user inside the character's one element go card, with the sheet and the face (the show recipe)`);
+      if (onFalOption) next.push('pick.py recorded the pick in voices/cast.json with its fal voice, which speaks as it is: no element line and no video element; next, record the lines (fal_tts.py record quote)');
+      else next.push(`pick.py recorded the pick in voices/cast.json and called no service. Speak no sample lines; make the voice reusable if it is not a preset and cut the element line from the picked preview, as the voices note says (step 5 on); the line asks for no yes of its own: it goes to the user inside the character's one element go card, with the sheet and the face (the show recipe)`);
     }
     wrote.push(ft.show(path.join(ft.dir, 'voices', 'cast.json')), ft.show(path.join(ft.dir, 'voices', 'options.json')));
     if (!libEntry) {

@@ -4,14 +4,19 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
     s = StandIn(key='test-key-NOT-REAL-…').start()    s.url is the base; s.stop() when done
     s.scenario: what it does, changed by a test at any time:
       submit:   'ok' | '429-once' (one 429, then ok) | 'drop' (reads the job, answers nothing) | '401'
+                | 'exhausted' (403, fal's words for a used-up balance) | 'exhausted-after-1' (the first job goes, then 403)
       status:   'ok' (IN_QUEUE, IN_PROGRESS, COMPLETED) | 'hang' (never completes) | 'failed' (COMPLETED with an error)
       foreign:  True gives a status_url on another host
-      estimate: 'ok' | 'not_supported';  unit_price: a number;  billed: {request_id: usd}
+      estimate: 'ok' | 'not_supported' | 'characters' (each item priced by its text, components in characters)
+      unit_price: a number;  unit: its unit ('request');  billed: {request_id: usd}
       redirect: 'status' (a status call answers 302 to /elsewhere) | 'cdn' (a download does) | None
       page:     billing events per page (a cursor for the next);  cursor_loop: True gives the same next_cursor forever
       refuse:   a path start whose keyed calls get 403 ('/api/v1/models/pricing', '/api/v1/models/billing-events')
     s.log: one (method, path, auth) per request; auth is 'key' (Authorization: Key <the test key>), 'other' or None.
-    s.submits: how many jobs reached the queue.
+    s.submits: how many jobs reached the queue;  s.payloads: the JSON body of each, in order.
+    s.audio: the bytes a .mp3 or .wav file on the CDN serves (FILE_BYTES and its name otherwise). Every result has an
+      audio file, duration_ms and custom_voice_id "standin-voice-<n>" (n: the job's place in s.payloads), beside the
+      3D models' keys.
 Standard library only."""
 import json, threading, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,7 +28,9 @@ class StandIn:
     def __init__(self, key):
         self.key = key
         self.scenario = {'submit': 'ok', 'status': 'ok', 'foreign': False, 'estimate': 'ok', 'unit_price': 0.25,
-                         'billed': {}, 'refuse': None, 'redirect': None, 'page': 100, 'cursor_loop': False}
+                         'unit': 'request', 'billed': {}, 'refuse': None, 'redirect': None, 'page': 100,
+                         'cursor_loop': False}
+        self.payloads, self.rids, self.audio = [], [], FILE_BYTES
         self.billing_calls = []                     # the request ids of each billing-events call
         self.log, self.submits, self.polls, self.uploads = [], 0, {}, {}
         self.server = None
@@ -81,15 +88,19 @@ class StandIn:
                     sc = stand.scenario['submit']
                     if sc == '401':
                         return self._send(401, {'detail': 'Invalid key'})
+                    if sc == 'exhausted' or (sc == 'exhausted-after-1' and stand.submits >= 1):
+                        return self._send(403, {'detail': 'User is locked. Reason: Exhausted balance. Top up your balance at fal.ai/dashboard/billing.'})
                     if sc == '429-once':
                         stand.scenario['submit'] = 'ok'
                         return self._send(429, {'detail': 'slow down'})
                     stand.submits += 1
+                    stand.payloads.append(json.loads(body or b'null'))
                     if sc == 'drop':
                         self.close_connection = True
                         self.connection.shutdown(2)
                         return
                     rid = str(uuid.uuid4())
+                    stand.rids.append(rid)
                     app = '/'.join(path[len('/queue/'):].split('/')[:2])
                     host = 'http://foreign.example' if stand.scenario['foreign'] else base
                     return self._send(200, {'request_id': rid,
@@ -112,11 +123,17 @@ class StandIn:
                     rid = path.split('/')[-1]
                     f = {'url': f'{base}/cdn/{rid}.glb', 'content_type': 'model/gltf-binary', 'file_name': f'{rid}.glb',
                          'file_size': 10}
+                    n = stand.rids.index(rid) + 1 if rid in stand.rids else 0
+                    audio = {'url': f'{base}/cdn/{rid}.mp3', 'content_type': 'audio/mpeg', 'file_name': f'{rid}.mp3',
+                             'file_size': len(stand.audio)}
                     return self._send(200, {'model_mesh': f, 'model_glb': f, 'rigged_character_glb': f,
-                                            'model_urls': {'glb': f}, 'task_id': 't1'})
+                                            'model_urls': {'glb': f}, 'task_id': 't1', 'audio': audio,
+                                            'duration_ms': 1200, 'custom_voice_id': f'standin-voice-{n}'})
                 if method == 'GET' and path.startswith('/cdn/'):
                     if stand.scenario['redirect'] == 'cdn':
                         return self._redirect()
+                    if path.endswith(('.mp3', '.wav')) and stand.audio is not FILE_BYTES:
+                        return self._send(200, raw=stand.audio)
                     return self._send(200, raw=FILE_BYTES + path[len('/cdn/'):].encode())
                 if method == 'POST' and path == '/rest/storage/upload/initiate':
                     j = json.loads(body or b'{}')
@@ -129,13 +146,20 @@ class StandIn:
                 if method == 'GET' and path == '/api/v1/models/pricing':
                     ids = ','.join(query.get('endpoint_id', [])).split(',')
                     return self._send(200, {'prices': [{'endpoint_id': e, 'unit_price': stand.scenario['unit_price'],
-                                                        'unit': 'request', 'currency': 'USD'} for e in ids if e]})
+                                                        'unit': stand.scenario['unit'], 'currency': 'USD'} for e in ids if e]})
                 if method == 'POST' and path == '/api/v1/models/pricing/estimate':
                     items = json.loads(body or b'{}').get('items', [])
                     if stand.scenario['estimate'] == 'not_supported':
                         return self._send(200, {'status': 'partial', 'cost_subtotal': None, 'items': [
                             {'index': i, 'endpoint_id': it['endpoint_id'], 'status': 'unavailable', 'cost_subtotal': None,
                              'error': {'type': 'not_supported', 'message': 'no estimate'}} for i, it in enumerate(items)]})
+                    if stand.scenario['estimate'] == 'characters':
+                        n = [len(str(it['input'].get('text') or it['input'].get('prompt') or '')) for it in items]
+                        return self._send(200, {'status': 'complete', 'cost_subtotal': f'{0.0001 * sum(n):.9f}', 'items': [
+                            {'index': i, 'endpoint_id': it['endpoint_id'], 'status': 'complete',
+                             'cost_subtotal': f'{0.0001 * n[i]:.9f}', 'error': None,
+                             'per_request': {'components': [{'metric': 'characters', 'quantity': str(n[i])}]}}
+                            for i, it in enumerate(items)]})
                     return self._send(200, {'status': 'complete', 'cost_subtotal': f'{0.3 * len(items):.9f}', 'items': [
                         {'index': i, 'endpoint_id': it['endpoint_id'], 'status': 'complete', 'cost_subtotal': '0.300000000',
                          'error': None, 'per_request': {'components': [{'metric': 'request', 'quantity': '1'}]}}

@@ -10,14 +10,17 @@ file speaks the element line first ("This is how I look and this is how I sound.
 f0_element_line is the pitch of its first 3.3 s. --round is a name ("r1") or a number. The option number is the next
 free one for the character (or --option N). The round's text comes from voices/spec.py: SPEC[<CID>]['text'] (the
 candidate text) is written as rounds.<round>.design_prompt, with the brief (SPEC 'desc') and the instruction beside it.
-Each option: {option, round, file, f0, f0_element_line, seconds, brief, voice_id, kind, voice_type, job, instruction}."""
+Each option: {option, round, file, f0, f0_element_line, seconds, brief, voice_id, kind, voice_type, job, instruction}.
+fal_tts.py records its candidates through add() (kind and voice type "fal", the option's "fal" block, the file copied
+into voices/options/ although it is in the film)."""
 import json, os, re, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import film
 from measure import f0
 
 ELEMENT_LINE = 'This is how I look and this is how I sound.'
-KINDS = {'preset': 'preset voice', 'face': 'a voice from the face', 'variant': 'a variant of a preset'}
+KINDS = {'preset': 'preset voice', 'face': 'a voice from the face', 'variant': 'a variant of a preset', 'fal': 'a voice on fal.ai'}
+CLI_KINDS = ('preset', 'face', 'variant')         # what Alma records by hand; a fal candidate is fal_tts.py's
 
 
 def usage():
@@ -64,10 +67,18 @@ def main():
     if not a: sys.exit('give the character ID: hf_candidates.py add <CID> --round ... --kind ... --file ...')
     cid = a[0]
     if not (rnd and kind and src): sys.exit('add needs --round, --kind and --file')
-    if kind not in KINDS: sys.exit('--kind is preset, face or variant')
+    if kind not in CLI_KINDS: sys.exit('--kind is preset, face or variant')
     if vtype and vtype not in ('preset', 'element'): sys.exit('--voice-type is preset or element')
     if kind == 'preset' and not vid: sys.exit('a preset candidate needs --voice-id (the preset\'s voice_id)')
     if instr and len(instr) > 128: print(f'note: the instruction is {len(instr)} characters; Higgsfield takes at most 128')
+    add(F, O, cid, rnd, kind, src, vid, vtype, job, instr, brief, onum)
+
+
+def add(F, O, cid, rnd, kind, src, vid=None, vtype=None, job=None, instr=None, brief=None, onum=None, fal=None,
+        copy=False):
+    """Record one candidate in options.json (O, as read) and print its line; the option. copy: into voices/options/ even
+    when the file is in the film already (fal_tts.py's downloads). fal: the option's fal block (endpoint, voice, settings)."""
+    H = os.path.join(F, 'voices'); oj = os.path.join(H, 'options.json')
     src = os.path.abspath(os.path.expanduser(src))
     if not os.path.isfile(src): sys.exit(f'no such file: {src}')
     round_v = int(rnd) if re.fullmatch(r'\d+', rnd) else rnd
@@ -82,7 +93,7 @@ def main():
 
     # the file, under the film folder
     rf = os.path.realpath(F)
-    if os.path.realpath(src).startswith(rf + os.sep):
+    if os.path.realpath(src).startswith(rf + os.sep) and not copy:
         dst = src
     else:
         d = os.path.join(H, 'options'); os.makedirs(d, exist_ok=True)
@@ -100,6 +111,7 @@ def main():
              seconds=secs, brief=brief or KINDS[kind] + (f' ({vid})' if kind != 'face' and vid else ''),
              voice_id=vid, kind=kind, voice_type=vtype or ('preset' if kind in ('preset', 'variant') and vid else None),
              job=job, instruction=instr)
+    if fal: o['fal'] = fal
     opts.append(o)
     R = rec.setdefault('rounds', {}).setdefault(str(rnd), {})
     if text and 'design_prompt' not in R: R['design_prompt'] = text
@@ -109,6 +121,7 @@ def main():
     json.dump(O, open(oj, 'w'), indent=1, ensure_ascii=False)
     print(f'{cid} {name} option {n} ({kind}, round {rnd}): {rel}, {secs} s, f0 {hz} Hz'
           + (f', element line {o["f0_element_line"]} Hz' if o['f0_element_line'] else ''))
+    return o
 
 
 if __name__ == '__main__':

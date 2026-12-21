@@ -1,4 +1,4 @@
-"""Build the film's lines from the takes Alma spoke on Higgsfield (elevenlabs_v4) and saved in audio/raw/: verify each take by
+"""Build the film's lines from the raw takes in audio/raw/ (spoken on Higgsfield, or on fal.ai by fal_tts.py): verify each take by
 its transcript (Whisper on this Mac), cut the line out of a take that also speaks the line before it, join the parts of a
 line with a written (beat), trim to the speech edges, speed up by TEMPO (pitch kept), and assemble a numbered table read at
 the planned timing: GAP s word to word between lines, longer (or negative, for an interruption) only where the script
@@ -34,25 +34,13 @@ def tempo_of(cid):
 KEEP = ('note', 'chosen_take', 'alternates', 'previous')     # user picks and history survive a re-record
 
 
-def parts_of(tags, parts):
-    return [p if isinstance(p, tuple) else (p, tags, BEAT if k else 0) for k, p in enumerate(parts)]
+clean = film.clean
 
 
-def clean(s):
-    """The script text of a part: inline [directions] removed (CAPS for stress are kept)."""
-    return re.sub(r'\s+', ' ', re.sub(r'\[[^\]]*\]', ' ', s)).strip()
+def parts_of(tags, parts): return film.parts_of(tags, parts, BEAT)
 
 
-def raw_take(lid, k, nparts):
-    """The newest raw take of part k (1-based) of a line: audio/raw/<VID>-<anything>-<k>.<ext>; a one-part line takes
-    any audio/raw/<VID>-* file."""
-    d = os.path.join(F, 'audio', 'raw')
-    if not os.path.isdir(d): return None
-    pat = re.compile(re.escape(lid) + r'-(?:.*-)?' + str(k) + r'\.(mp3|wav|m4a|flac)$', re.I)
-    anyp = re.compile(re.escape(lid) + r'-.*\.(mp3|wav|m4a|flac)$', re.I)
-    fs = [f for f in os.listdir(d) if (pat.match(f) or (nparts == 1 and anyp.match(f))) and '.stt.' not in f]
-    fs = [os.path.join(d, f) for f in fs]
-    return max(fs, key=os.path.getmtime) if fs else None
+def raw_take(lid, k, nparts): return film.raw_take(F, lid, k, nparts)
 
 
 def take(lid, k, text, nparts):

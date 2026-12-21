@@ -35,6 +35,7 @@ import { useKept } from './useKept';
 import { refData } from '@/components/lib/refPick';
 import type { InlineRef } from '@/lib/refs';
 import { useSceneNames } from '@/components/data/sceneNames';
+import { voicesOnFal } from '@/lib/video';
 
 /** A pick, a go or a lock the gate asks for, as a card for Alma's message box (Option-click). */
 const GATE_PLACE: Record<GateItem['kind'], string> = { face: 'faces', master: 'loc', voices: 'voices', clothing: 'clothing', sheet: 'sheet', prop: 'loc', go: 'scenes' };
@@ -105,7 +106,7 @@ export function PickCard({ p, onChip, onPrefill, from = 'the gate page', voices 
         </div>
       )}
       {tabs && tab === 'lib' && film && libKind && (
-        <div className="pl-3.5"><FromLibrary film={film.slug} kind={libKind} target={target} from={from} /></div>
+        <div className="pl-3.5"><FromLibrary film={film.slug} kind={libKind} target={target} from={from} onFal={state ? voicesOnFal(state) : undefined} /></div>
       )}
       {ready && tab === 'round' && p.kind === 'sheet' && (
         <div className="flex flex-col gap-3 pl-3.5">

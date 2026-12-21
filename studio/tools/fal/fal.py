@@ -18,12 +18,12 @@ a film file is {"file": "<path in the film>"}, uploaded at run time; no links. I
 card GO-FAL-<QID> at the top of "Paid jobs on fal.ai" in review/cards.json. The card asks for a go, unless --go says
 what covers the job (the script lock, the owner's standing word, a redo they asked for), the film stays within its fal
 budget and HARNESS_FAL_ASK is not "always": then the card is a record and the job runs now. Over the budget it always
-waits. --dry-run prints the quote and the card and writes nothing.
+waits. A voice or a voice clone is refused here: tools/voices/fal_tts.py quotes them, and keeps the clone rule. --dry-run prints the quote and the card and writes nothing.
 run: after the go, uploads, submits, waits and downloads; the spend.md row is written at submission ("about $…") and the
 receipt <name>.fal.json beside the file. Run the same command again after a time-out: a job is never sent twice.
 settle: replaces each "about $" fal.ai row with what fal billed, once fal has billed it.
 Exit 0 ok, 1 refused or failed, 2 no such film, 3 waiting for the go (or closed without one), 4 no key or a refused key,
-5 still running at fal. The rules: tools/fal/README.md. Standard library only; the client is tools/fal/fallib.py."""
+5 still running at fal, 6 the fal balance is used up. The rules: tools/fal/README.md. Standard library only; the client is tools/fal/fallib.py."""
 import argparse, json, os, sys
 
 sys.dont_write_bytecode = True
@@ -47,7 +47,8 @@ def status(as_json):
     eps = s['endpoints']
     on = [{'id': eid, 'label': eps[eid]['label'], 'kind': eps[eid]['kind'],
            'default': s['defaults'].get(eps[eid]['kind']) == eid,
-           'usd': (eps[eid].get('price') or {}).get('usd'), 'checked': (eps[eid].get('price') or {}).get('checked')}
+           'usd': (eps[eid].get('price') or {}).get('usd'), 'unit': (eps[eid].get('price') or {}).get('unit', 'request'),
+           'checked': (eps[eid].get('price') or {}).get('checked')}
           for eid in s['on']]
     warnings = s['warnings'] + [f'catalogue: {p}' for p in probs]
     if as_json:
@@ -57,7 +58,7 @@ def status(as_json):
     else:
         print('FAL_KEY: set' if s['key_set'] else 'FAL_KEY: not set (add FAL_KEY=… to .env.local in the harness folder)')
         for e in on:
-            price = f'${fal.cents(e["usd"])} a request, checked {e["checked"]}' if e['usd'] is not None else 'no table price'
+            price = f'${fal.cents(e["usd"])} a {e["unit"]}, checked {e["checked"]}' if e['usd'] is not None else 'no table price'
             print(f'on: {e["label"]} ({e["id"]}), {e["kind"]}{" (default)" if e["default"] else ""}, {price}')
         print(f'fal budget: €{fal.money(s["budget_eur"])} a film ({s["budget_from"]}), unless the brief says "- fal budget: €N"')
         print(f'€ per $: {s["eur_per_usd"]} ({s["rate_checked"]})')
@@ -99,7 +100,8 @@ def main():
     p = sub.add_parser('settle', help='replace "about $" rows with what fal billed')
     p.add_argument('film')
     A = ap.parse_args()
-    try:
+
+    def act():
         if A.command == 'status':
             sys.exit(status(A.json))
         if A.command == 'check-catalogue':
@@ -112,6 +114,9 @@ def main():
             p = fal.price(ep, items if isinstance(items, list) else [items])
             print(f'${fal.cents(p["usd"])} (€{fal.cents(p["eur"])}) · {fal.price_words(p)}')
         elif A.command == 'quote':
+            if fal.endpoint(A.endpoint).get('kind') in ('voice', 'voice-clone'):
+                raise fal.FalError(f'{A.endpoint} makes a voice: voices are quoted with tools/voices/fal_tts.py, which keeps '
+                                   'the clone rule (studio-made voices only); nothing written')
             r = fal.quote(A.film, A.endpoint, _read_input(A.input), A.for_, A.kind, A.what, A.stage, A.label, A.go, A.at,
                           A.dry_run)
             if A.dry_run:
@@ -124,12 +129,8 @@ def main():
         else:
             done, left = fal.settle(A.film)
             print(f'settled {done} row{"" if done == 1 else "s"}; {left} not billed yet')
-    except fal.FalError as e:
-        print(fal.scrub(e), file=sys.stderr)
-        sys.exit(e.code)
-    except Exception as e:                          # noqa: BLE001 (never a traceback: it could hold a link)
-        print(fal.scrub(f'{type(e).__name__}: {e}'), file=sys.stderr)
-        sys.exit(1)
+
+    fal.exit_on_error(act)
 
 
 if __name__ == '__main__':

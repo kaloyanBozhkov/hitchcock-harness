@@ -15,7 +15,7 @@ const FAL = path.join(STUDIO, 'tools', 'fal', 'fal.py');
 const NEW_FILM = path.join(STUDIO, 'tools', 'film', 'new_film.py');
 const KEY = `test-key-NOT-REAL-${Math.random().toString(16).slice(2)}`;
 const HUNYUAN = 'fal-ai/hunyuan-3d/v3.1/pro/image-to-3d';
-const SETTINGS = ['FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE', 'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL'];
+const SETTINGS = ['FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE', 'HARNESS_FAL_DEFAULT_VOICE', 'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL'];
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'fal-test-'));
 for (const k of SETTINGS) delete process.env[k];
@@ -58,14 +58,14 @@ async function main(): Promise<void> {
   const row = falService(none);
   check('no .env.local: no key', !none.keySet && row.state === 'no key', row);
   check('…its words', row.detail === 'no FAL_KEY: add FAL_KEY=… to .env.local in the harness folder (fal.ai › API keys); Higgsfield films do not need it', row.detail);
-  check('…the catalogue\'s endpoints and €10', none.endpoints.length === 5 && none.budgetEur === 10 && none.ask === 'uncovered' && !none.warnings.length, none);
+  check('…the catalogue\'s endpoints and €10', none.endpoints.length === 11 && none.budgetEur === 10 && none.ask === 'uncovered' && !none.warnings.length, none);
   check('the defaults line', falBudgetDefault(none).value.startsWith('€10 a film (HARNESS_FAL_BUDGET_EUR), unless the brief says "- fal budget: €N"; Blender films only'), falBudgetDefault(none));
 
   envLocal(`FAL_KEY="${KEY}"\n`);
   const keyed = falSettings(CATALOGUE);
   const keyedRow = falService(keyed);
   check('FAL_KEY in .env.local: key present', keyed.keySet && keyedRow.state === 'key present', keyedRow);
-  check('…the detail names what is on, the prices\' date and the cap', /^5 endpoints on: Tripo H3\.1 text-to-3D \(default\), Tripo v2\.5 image-to-3D \(default\), TRELLIS 2, .* · prices checked \d{4}-\d\d-\d\d · €10 a film$/.test(keyedRow.detail ?? ''), keyedRow.detail);
+  check('…the detail names what is on, the prices\' date and the cap', /^11 endpoints on: Tripo H3\.1 text-to-3D \(default\), Tripo v2\.5 image-to-3D \(default\), TRELLIS 2, .*ElevenLabs v4 \(default\), .* · prices checked \d{4}-\d\d-\d\d · €10 a film$/.test(keyedRow.detail ?? ''), keyedRow.detail);
   check('…and never the key\'s value', !JSON.stringify({ keyed, keyedRow, d: falBudgetDefault(keyed) }).includes(KEY));
 
   envLocal(`FAL_KEY=${KEY}\nHARNESS_FAL_ENDPOINTS=fal-ai/trellis-2,tripo3d/h3.1/text-to-3d\nHARNESS_FAL_DEFAULT_3D_IMAGE=fal-ai/trellis-2\nHARNESS_FAL_BUDGET_EUR=80\nHARNESS_FAL_ASK=always\n`);
@@ -83,6 +83,13 @@ async function main(): Promise<void> {
   check('Hunyuan3D named: never on, the licence words', !hy.endpoints.some((e) => e.id === HUNYUAN) && hy.warnings[0] === `HARNESS_FAL_ENDPOINTS: ${HUNYUAN} stays off: Hunyuan3D's licence does not cover the EU`, hy.warnings);
   check('…the same words as the studio\'s', same(hy.warnings, pyWarnings()), { app: hy.warnings, studio: pyWarnings() });
 
+  envLocal('HARNESS_FAL_DEFAULT_VOICE=fal-ai/kokoro/american-english\n');
+  const voice = falSettings(CATALOGUE);
+  check('HARNESS_FAL_DEFAULT_VOICE: Kokoro is the default voice', voice.endpoints.find((e) => e.id === 'fal-ai/kokoro/american-english')?.isDefault === true && !voice.warnings.length, voice);
+  envLocal('HARNESS_FAL_DEFAULT_VOICE=fal-ai/minimax/voice-clone\nHARNESS_FAL_ENDPOINTS=fal-ai/minimax/voice-clone,fal-ai/trellis-2\n');
+  const notVoice = falSettings(CATALOGUE);
+  check('…a voice-clone endpoint is not a voice default: the studio\'s words', notVoice.warnings.length === 1 && same(notVoice.warnings, pyWarnings()), { app: notVoice.warnings, studio: pyWarnings() });
+
   console.log('\n== FAL_KEY never leaves the server');
   check('childEnv drops FAL_KEY', same(childEnv({}, { FAL_KEY: 'x', PATH: '/bin' } as unknown as NodeJS.ProcessEnv), { PATH: '/bin' }));
   check('Alma\'s environment has no FAL_KEY', !('FAL_KEY' in almaEnv({ FAL_KEY: 'x', PATH: '/bin' } as unknown as NodeJS.ProcessEnv)));
@@ -98,6 +105,7 @@ async function main(): Promise<void> {
   check('"about $0.30 (€0.28)": fal.ai $0.30, an estimate', same(about.cost, { usd: [{ amount: 0.3, service: 'fal.ai' }] }) && about.estimate && !about.unpriced, about);
   check('"$0.28 (€0.26)": fal.ai $0.28, settled', same(parseCost('$0.28 (€0.26)', fal).cost, { usd: [{ amount: 0.28, service: 'fal.ai' }] }) && !parseCost('$0.28 (€0.26)', fal).estimate);
   check('"$0 (failed: image_load_error)": fal.ai $0', same(parseCost('$0 (failed: image_load_error)', fal).cost, { usd: [{ amount: 0, service: 'fal.ai' }] }));
+  check('"about $0.0044 (€0.0041)", a voice take: fal.ai $0.0044, not $0', same(parseCost('about $0.0044 (€0.0041)', 'fal.ai · ElevenLabs v4').cost, { usd: [{ amount: 0.0044, service: 'fal.ai' }] }));
   check('a Higgsfield row is still credits', same(parseCost('3 cr', 'Higgsfield · seedance_2_5').cost, { credits: 3 }));
 
   const film = path.join(root, 'assets', 'films', 'fal-film');

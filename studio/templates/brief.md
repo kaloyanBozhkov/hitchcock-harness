@@ -1,4 +1,4 @@
-<!-- Read by: the app (src/server/films/read/brief.ts: the title line, the "- Aspect ratio:" line for the frame of the cut, the "- Video:" lines for the film's route) and tools/blender/film_video.py (the "- Video:" lines); every stage reads the rest by hand (the cast, locations, props and every decision the user made for this film).
+<!-- Read by: the app (src/server/films/read/brief.ts: the title line, the "- Aspect ratio:" line for the frame of the cut, the "- Video:" lines for the film's route) and tools/blender/film_video.py (the "- Video:" lines) and tools/voices/fal_tts.py (a "- Voices:" line); every stage reads the rest by hand (the cast, locations, props and every decision the user made for this film).
      Described in: Flow v3.5 - 1 Setup and story (step 5); the corrections and a standing word from Flow v3.5 - 0 Standing rules (Saving corrections; What counts as a go); the Cast, Locations and Props entries grow in Flow v3.5 - 2 Characters, Flow v3.5 - 3 Voices and video elements and Flow v3.5 - 4 Locations and props. -->
 # <Film> (<named by the user on <YYYY-MM-DD> | working title>; the folder is <film-slug>)
 
@@ -7,7 +7,7 @@ Started <YYYY-MM-DD>. Film Flow v3.5: Seedance 2.5 video built from character vi
 - Title: <Film>
 - Code: <CODE> (Higgsfield element and upload names start with `<CODE>-`)
 - Aspect ratio: 9:16
-<On a Blender film only, here: "- Video: Blender, style <style-id>". No Video line: Higgsfield. A scene that goes the other way gets its own line, "- Video for <G>: Higgsfield" or "- Video for <G>: Blender", read but not used in v1, where a film is Blender as a whole.>
+<On a Blender film only, here: "- Video: Blender, style <style-id>". No Video line: Higgsfield. A scene that goes the other way gets its own line, "- Video for <G>: Higgsfield" or "- Video for <G>: Blender", read but not used in v1, where a film is Blender as a whole. A Blender film's voices are made on fal.ai; "- Voices: Higgsfield" (or "- Voices: fal" on a Higgsfield film) says otherwise (tools/voices/fal_tts.py).>
 - Budget: 2000 credits (the setup default)
 - Delivery folder: `assets/final-cuts/<YYYY-MM-DD> <Film>`
 

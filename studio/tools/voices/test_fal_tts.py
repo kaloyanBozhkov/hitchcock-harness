@@ -1,0 +1,503 @@
+"""Offline tests of the voices on fal.ai (tools/voices/fal_tts.py) and of a Higgsfield film's voices stage, unchanged.
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/voices/test_fal_tts.py [-v]
+Never calls fal: every request goes to the stand-in on 127.0.0.1 (tools/fal/standin.py, HARNESS_FAL_TEST_URL) with a
+fake key. Each case works in a tiny film of its own under the studio's scratch.nosync/, removed after. The audio is tones
+made by ffmpeg, and each take's words are written in a .stt.json beside it, so Whisper never runs. The Higgsfield case
+compares with fixtures/higgsfield-voices/expected.json, written by the tools before #40."""
+import json, os, re, shutil, subprocess, sys, tempfile, unittest
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.dirname(HERE)
+STUDIO = os.path.dirname(TOOLS)
+SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
+NEW_FILM = os.path.join(TOOLS, 'film', 'new_film.py')
+FFMPEG = os.environ.get('HARNESS_FFMPEG') or 'ffmpeg'
+EXPECTED = os.path.join(HERE, 'fixtures', 'higgsfield-voices', 'expected.json')
+
+SPEC = '''TITLE = 'Two Voices'
+SPEC = {
+ 'C01': dict(name='Agnes', desc='A low, dry alto.', instruction='low and dry',
+   text='This is how I look and this is how I sound. The lamp has not gone out in forty years.'),
+ 'C02': dict(name='Bram', desc='A warm baritone.', instruction='warm',
+   text='This is how I look and this is how I sound. Come in out of the rain.'),
+}
+LINES = [
+ ('V01', 'C01', 'flat, tired', ["Who's there?"]),
+ ('V02', 'C02', 'dry, then softer', ["Forty years.", "Not once."]),
+ ('V03', 'C01', 'quiet', ["Yes."]),
+ ('V04', 'C02', 'warm', ["Come in. [suddenly wary] Who sent you?"]),
+]
+GAP, BEAT = 0.5, 0.8
+GAP_BEFORE = {'V03': 1.0}
+TEMPO = 1.2
+EQUIV = {'40': 'forty'}
+ALLOW_EVENTS = set()
+'''
+# each raw take: (file name, its words); a take may speak the line before it (V03 speaks V02's last part first)
+TAKES = [('V01-agnes-1', "Who's there?"), ('V02-bram-1', 'Forty years.'), ('V02-bram-2', 'Not once.'),
+         ('V03-agnes-1', 'Not once. Yes.'), ('V04-bram-1', 'Come in. Who sent you?')]
+HZ = {'agnes': 150, 'bram': 110}
+
+
+def tone(path, words, hz, gap=0.3):
+    """A take of these words: one tone a word (0.3 s, 0.08 s apart) after gap s of silence, then 0.4 s of silence; and its
+    word times in <path without extension>.stt.json, as Whisper would write them."""
+    ws = words.split()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    out = [{'text': w, 'start': round(gap + 0.38 * i, 3), 'end': round(gap + 0.38 * i + 0.3, 3), 'type': 'word'}
+           for i, w in enumerate(ws)]
+    on = '+'.join(f'between(t\\,{w["start"]}\\,{w["end"]})' for w in out)       # commas escaped for lavfi
+    subprocess.run([FFMPEG, '-y', '-v', 'error', '-f', 'lavfi', '-i',
+                    f'aevalsrc=0.25*sin(2*PI*{hz}*t)*({on}):s=44100:d={out[-1]["end"] + 0.4:.3f}',
+                    '-c:a', 'pcm_s16le', path], check=True)
+    with open(os.path.splitext(path)[0] + '.stt.json', 'w') as fh:
+        json.dump(out, fh)
+
+
+def run(env, *args):
+    r = subprocess.run([sys.executable, *args], env=env, capture_output=True, text=True, cwd=STUDIO)
+    return r.returncode, r.stdout, r.stderr
+
+
+def read(path):
+    with open(path, encoding='utf-8') as fh:
+        return fh.read()
+
+
+def read_bytes(path):
+    with open(path, 'rb') as fh:
+        return fh.read()
+
+
+def higgsfield_film(d, env):
+    """The Higgsfield fixture: a film with two characters and four lines (one with a (beat), one a single word, one with a
+    direction inside it), a candidate each recorded and picked, the takes still to speak listed, then the takes spoken
+    and the lines built. Returns what the commands printed and wrote (the expected.json shape)."""
+    film = os.path.join(d, 'higgs')
+    code, out, err = run(env, NEW_FILM, film, '--title', 'Two Voices', '--code', 'TV', '--date', '2026-12-21')
+    assert code == 0, err
+    with open(os.path.join(film, 'voices', 'spec.py'), 'w') as fh:
+        fh.write(SPEC)
+    voices = os.path.join(TOOLS, 'voices')
+    got = {'stdout': []}
+
+    def step(*args):
+        code, out, err = run(dict(env, FILM=film), *args)
+        got['stdout'].append({'args': [os.path.basename(args[0]), *(a.replace(d, '<tmp>') for a in args[1:])], 'code': code,
+                              'out': out, 'err': err})
+
+    tone(os.path.join(d, 'in', 'agnes.wav'), 'This is how I look and this is how I sound', HZ['agnes'])
+    tone(os.path.join(d, 'in', 'bram.wav'), 'This is how I look and this is how I sound', HZ['bram'])
+    step(os.path.join(voices, 'hf_candidates.py'), 'add', 'C01', '--round', 'r1', '--kind', 'preset', '--file',
+         os.path.join(d, 'in', 'agnes.wav'), '--voice-id', 'preset-agnes')
+    step(os.path.join(voices, 'hf_candidates.py'), 'add', 'C02', '--round', 'r1', '--kind', 'face', '--file',
+         os.path.join(d, 'in', 'bram.wav'), '--job', 'job-bram')
+    step(os.path.join(voices, 'pick.py'), 'C01', '1', '--note', 'The user, 2026-12-21: "that one"')
+    step(os.path.join(voices, 'pick.py'), 'C02', '1', '--note', 'The user, 2026-12-21: "warm"')
+    step(os.path.join(voices, 'record.py'), '--todo')
+    for name, words in TAKES:
+        tone(os.path.join(film, 'audio', 'raw', name + '.wav'), words, HZ[name.split('-')[1]])
+    step(os.path.join(voices, 'record.py'))
+    step(os.path.join(voices, 'record.py'), '--todo')
+    for rel in ('voices/options.json', 'voices/cast.json', 'audio/lines.json'):
+        got[rel] = read(os.path.join(film, rel))
+    got['audio'] = sorted(os.path.relpath(os.path.join(r, n), os.path.join(film, 'audio'))
+                          for r, _, ns in os.walk(os.path.join(film, 'audio')) for n in ns)
+    return got
+
+
+sys.path.insert(0, os.path.join(TOOLS, 'fal'))
+import fallib
+import film as voices_film
+from test_fal import Fal, KEY
+
+FAL_TTS = os.path.join(HERE, 'fal_tts.py')
+PICK = os.path.join(HERE, 'pick.py')
+RECORD = os.path.join(HERE, 'record.py')
+ELEVEN, MINIMAX = 'elevenlabs/tts/eleven-v4', 'fal-ai/minimax/speech-2.8-hd'
+
+
+def audio(path, seconds, ext_args=()):
+    """A tone of these seconds (a voice to the measures), as the stand-in's audio or a film's candidate."""
+    subprocess.run([FFMPEG, '-y', '-v', 'error', '-f', 'lavfi', '-i', f'sine=f=160:r=44100:d={seconds}', '-ac', '1',
+                    *ext_args, path], check=True)
+
+
+class FalVoices(Fal):
+    """A Blender film's voices on the stand-in: candidates, the pick, the takes, record.py after them, a clone."""
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        os.makedirs(SCRATCH, exist_ok=True)
+        cls.mp3_dir = tempfile.mkdtemp(prefix='voicesaudio-', dir=SCRATCH)
+        p = os.path.join(cls.mp3_dir, 'take.mp3')
+        audio(p, 3)
+        cls.mp3 = read_bytes(p)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.mp3_dir, True)
+        super().tearDownClass()
+
+    def setUp(self):
+        super().setUp()
+        self.stand.audio = self.mp3
+        with open(os.path.join(self.film, 'voices', 'spec.py'), 'w') as fh:
+            fh.write(SPEC)
+
+    def tts(self, *args, env=None, film=None):
+        r = subprocess.run([sys.executable, FAL_TTS, *args], env={**self.env, 'FILM': film or self.film, **(env or {})},
+                           capture_output=True, text=True, cwd=STUDIO)
+        self.outputs += [r.stdout, r.stderr]
+        return r.returncode, r.stdout, r.stderr
+
+    def tool(self, script, *args):
+        r = subprocess.run([sys.executable, script, *args], env={**self.env, 'FILM': self.film}, capture_output=True,
+                           text=True, cwd=STUDIO)
+        self.outputs += [r.stdout, r.stderr]
+        return r.returncode, r.stdout, r.stderr
+
+    def jfile(self, rel):
+        with open(os.path.join(self.film, rel), encoding='utf-8') as fh:
+            return json.load(fh)
+
+    def picked(self, cid, voice):
+        """A first round of one candidate (the script lock covers it), run and picked."""
+        code, out, err = self.tts('preview', 'quote', cid, '--round', 'r1', '--voice', voice)
+        self.assertEqual((code, err), (0, ''))
+        qid = out.split('quote ', 1)[1].split(':', 1)[0]
+        code, out, err = self.tts('run', '--quote', qid)
+        self.assertEqual((code, err), (0, ''), out)
+        self.assertEqual(self.tool(PICK, cid, '1', '--note', 'The user, 2026-12-21: "this one"')[0], 0)
+        return qid
+
+    def text(self, cid):
+        return voices_film.load_spec(self.film).SPEC[cid]['text']
+
+    def quotes(self, out):
+        return [l.split('quote ', 1)[1].split(':', 1)[0] for l in out.split('\n') if l.startswith('quote ')]
+
+    def words(self):
+        """Each raw take's .stt.json, its words spread over the tone, as Whisper would hear the text that was sent."""
+        raw = os.path.join(self.film, 'audio', 'raw')
+        sent = {}
+        for f in sorted(os.listdir(os.path.join(self.film, 'voices', 'fal'))):
+            if f.endswith('.plan.json'):
+                plan = self.jfile(os.path.join('voices', 'fal', f))
+                if plan['kind'] == 'record':
+                    sent.update({(w['vid'], w['part']): w['text'] for w in plan['items']})
+        for f in os.listdir(raw):
+            if '.stt.' in f:
+                continue
+            vid, part = f.split('-')[0], int(os.path.splitext(f)[0].rsplit('-', 1)[1])
+            text = re.sub(r'\[[^\]]*\]|\([^)]*\)|<#[^#]*#>', ' ', sent[(vid, part)]).split()
+            step = 2.4 / len(text)
+            with open(os.path.join(raw, os.path.splitext(f)[0] + '.stt.json'), 'w') as fh:
+                json.dump([{'text': w, 'start': round(0.3 + i * step, 3), 'end': round(0.3 + (i + 0.8) * step, 3),
+                            'type': 'word'} for i, w in enumerate(text)], fh)
+
+    def todo_agrees(self):
+        """record.py --todo and film.todo() name the same takes still to speak; those takes."""
+        code, out, err = self.tool(RECORD, '--todo')
+        self.assertEqual(code, 0, err)
+        listed = sorted(re.findall(r'audio/raw/(V\d+)-\w+-(\d+)\.mp3', out))
+        spec = voices_film.load_spec(self.film)
+        self.assertEqual(listed, sorted((w['vid'], str(w['part'])) for w in voices_film.todo(self.film, spec.LINES, spec.BEAT)))
+        return listed
+
+    def test_round_trip_two_characters_then_record_py(self):
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.picked('C02', f'{MINIMAX}#Deep_Voice_Man')
+        cast = self.jfile('voices/cast.json')
+        self.assertEqual({k: cast['C01'][k] for k in ('voice_id', 'voice_type', 'model', 'fal')},
+                         {'voice_id': f'fal:{ELEVEN}#Aria', 'voice_type': 'fal', 'model': 'ElevenLabs v4',
+                          'fal': {'endpoint': ELEVEN, 'voice': 'Aria', 'settings': {}}})
+        self.assertEqual(cast['C02']['voice_id'], f'fal:{MINIMAX}#Deep_Voice_Man')
+        self.assertEqual(len(self.todo_agrees()), 5)
+        code, out, err = self.tts('record', 'quote')
+        self.assertEqual((code, err), (0, ''))
+        self.assertIn('\ntotal: €', out)
+        self.assertIn(' for 5 takes in 2 quotes; fal budget: €', out)
+        qs = self.quotes(out)
+        self.assertEqual(qs, ['C01-lines-1', 'C02-lines-1'])
+        for qid in qs:
+            code, out, err = self.tts('run', '--quote', qid)
+            self.assertEqual((code, err), (0, ''), out)
+            self.assertTrue(out.endswith('next: run record.py (it builds the lines and the table read from audio/raw/)\n'))
+            self.assertEqual(len(self.todo_agrees()), 3 if qid.startswith('C01') else 0)
+        raw = sorted(f for f in os.listdir(os.path.join(self.film, 'audio', 'raw')))
+        self.assertEqual(raw, ['V01-agnes-1.mp3', 'V02-bram-1.mp3', 'V02-bram-2.mp3', 'V03-agnes-1.mp3', 'V04-bram-1.mp3'])
+        self.words()
+        code, out, err = self.tool(RECORD)
+        self.assertEqual(code, 0, err)
+        lines = self.jfile('audio/lines.json')
+        self.assertEqual([(l['id'], l['verified']) for l in lines], [('V01', True), ('V02', True), ('V03', True), ('V04', True)])
+        self.assertEqual(lines[2]['takes'][0]['raw'], 'audio/raw/V03-agnes-1.mp3')
+        self.assertIn('cut_from', lines[2]['takes'][0])            # "Yes." cut out of the take that spoke the line before
+        for f in ('table-read-v1.wav', 'table-read-v1.mp3', 'lines/V02-bram.wav'):
+            self.assertTrue(os.path.isfile(os.path.join(self.film, 'audio', f)), f)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.film, 'audio', 'lines'))),
+                         ['V01-agnes.wav', 'V02-bram.wav', 'V03-agnes.wav', 'V04-bram.wav'])
+        rows = self.fal_rows()
+        self.assertEqual(len(rows), 2 + 5)                             # a row per request: 2 candidates, 5 takes
+        self.assertIn('| 3 Voices | fal.ai · ElevenLabs v4 |', rows[2])
+        # a redo: its new take lands beside the old one, and record.py --redo builds the line from the newest
+        self.stand.audio = self.mp3 + b'a second take'
+        self.assertEqual(self.tts('record', 'quote', '--redo', 'V01')[0], 0)
+        self.answer('GO-FAL-C01-lines-2', True)
+        self.assertEqual(self.tts('run', '--quote', 'C01-lines-2')[0], 0)
+        self.words()
+        code, out, err = self.tool(RECORD, '--redo', 'V01')
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.jfile('audio/lines.json')[0]['takes'][0]['raw'], 'audio/raw/V01-agnes-t2-1.mp3')
+
+    def test_tags_context_and_dotted_voice_sent(self):
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.picked('C02', f'{MINIMAX}#Deep_Voice_Man')
+        self.stand.payloads.clear()
+        code, out, err = self.tts('record', 'quote')
+        self.assertEqual((code, err), (0, ''))
+        self.assertIn('C02 Bram: MiniMax Speech 2.8 HD does not read the delivery tags; set the emotion on the voice', out)
+        for qid in self.quotes(out):
+            self.assertEqual(self.tts('run', '--quote', qid)[0], 0)
+        sent = self.stand.payloads
+        self.assertEqual(sent[0], {'text': "[flat, tired] Who's there?", 'voice': 'Aria'})
+        self.assertEqual(sent[1], {'text': '[quiet] Not once. Yes.', 'voice': 'Aria'})     # 1 word: after the part before
+        self.assertEqual(sent[2:], [
+            {'output_format': 'url', 'voice_setting': {'voice_id': 'Deep_Voice_Man'}, 'prompt': "Who's there? <#0.4#> Forty years."},
+            {'output_format': 'url', 'voice_setting': {'voice_id': 'Deep_Voice_Man'}, 'prompt': 'Forty years. <#0.4#> Not once.'},
+            {'output_format': 'url', 'voice_setting': {'voice_id': 'Deep_Voice_Man'}, 'prompt': 'Come in. Who sent you?'}])
+
+    def test_table_and_price_by_characters_no_key(self):
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.picked('C02', f'{MINIMAX}#Deep_Voice_Man')
+        code, out, err = self.tts('record', 'quote', '--dry-run', env={'FAL_KEY': ''})
+        self.assertEqual((code, err), (0, ''))
+        a = [len("[flat, tired] Who's there?"), len('[quiet] Not once. Yes.')]
+        b = [len("Who's there? <#0.4#> Forty years."), len('Forty years. <#0.4#> Not once.'), len('Come in. Who sent you?')]
+        rate, checked = fallib.settings()['eur_per_usd'], fallib.catalogue()['endpoints'][ELEVEN]['price']['checked']
+        say = lambda n, usd: (f'€{fallib.cents(sum(fallib.item_eur(round(x * usd / 1000, 6), rate) for x in n))} (about '
+                              f'${fallib.cents(round(sum(round(x * usd / 1000, 6) for x in n), 6))}, price table, checked {checked})')
+        self.assertEqual(out.split('\n')[:3], [f'C01 Agnes    2 takes  {sum(a)} characters  {say(a, 0.08)}',
+                                                f'C02 Bram     3 takes  {sum(b)} characters  {say(b, 0.10)}',
+                                                'C02 Bram: MiniMax Speech 2.8 HD does not read the delivery tags; set the '
+                                                'emotion on the voice'])
+        self.assertFalse(os.path.exists(os.path.join(self.film, 'voices', 'fal', 'C01-lines-1.plan.json')))   # dry: nothing
+        code, out, err = self.tts('record', 'quote', env={'FAL_KEY': ''})
+        self.assertEqual((code, err), (0, ''))
+        self.assertIn('No FAL_KEY yet', self.card('GO-FAL-C01-lines-1')['text'])
+        code, out, err = self.tts('run', '--quote', 'C01-lines-1', env={'FAL_KEY': ''})
+        self.assertEqual((code, err), (4, fallib.NO_KEY + '\n'))
+        self.assertEqual(self.tts('run', '--quote', 'C01-lines-1')[0], 0)
+        row = self.fal_rows()[-2]
+        self.assertIn(f'| {a[0]} characters | $0.08 a 1000 characters | about ${fallib.cents(round(a[0] * 0.08 / 1000, 6))} ', row)
+        self.assertIn('| the voice pick (C01, 2026-12-21) (card GO-FAL-C01-lines-1) |', row)
+
+    def test_run_again_copies_nothing_twice_and_takes_never_overwritten(self):
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.picked('C02', f'{MINIMAX}#Deep_Voice_Man')
+        code, out, _ = self.tts('record', 'quote', 'C01')
+        self.assertEqual(self.quotes(out), ['C01-lines-1'])
+        self.assertEqual(self.tts('run', '--quote', 'C01-lines-1')[0], 0)
+        submits = self.stand.submits
+        code, out, err = self.tts('run', '--quote', 'C01-lines-1')
+        self.assertEqual((code, err, self.stand.submits), (0, '', submits))
+        self.assertIn('V01 part 1: in audio/raw/ already', out)
+        raw = os.path.join(self.film, 'audio', 'raw')
+        self.assertEqual(sorted(os.listdir(raw)), ['V01-agnes-1.mp3', 'V03-agnes-1.mp3'])
+        self.stand.audio = self.mp3 + b'another take'
+        code, out, err = self.tts('record', 'quote', '--redo', 'V01')
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(self.card('GO-FAL-C01-lines-2')['ask'], 'go')       # a redo waits for the user's word
+        self.answer('GO-FAL-C01-lines-2', True)
+        self.assertEqual(self.tts('run', '--quote', 'C01-lines-2')[0], 0)
+        self.assertEqual(sorted(os.listdir(raw)), ['V01-agnes-1.mp3', 'V01-agnes-t2-1.mp3', 'V03-agnes-1.mp3'])
+
+    def test_pick_by_fal_voice_id_from_the_library(self):
+        code, out, err = self.tool(PICK, 'C02', '--voice-id', f'fal:{MINIMAX}#Deep_Voice_Man', '--voice-type', 'fal',
+                                   '--source', 'library: Old Film C01 Bram (fal voice)')
+        self.assertEqual((code, err), (0, ''))
+        self.assertIn('next, record the lines (fal_tts.py record quote)', out)
+        c = self.jfile('voices/cast.json')['C02']
+        self.assertEqual((c['model'], c['fal']), ('MiniMax Speech 2.8 HD', {'endpoint': MINIMAX, 'voice': 'Deep_Voice_Man',
+                                                                             'settings': {}}))
+        self.assertEqual(self.tool(PICK, 'C02', '--voice-id', 'Roger', '--voice-type', 'fal', '--source', 'x')[0], 1)
+
+    def test_library_clone_records_lines(self):
+        clone = f'fal:{MINIMAX}#moss_audio_1234abcd'
+        self.assertEqual(self.tool(PICK, 'C02', '--voice-id', clone, '--voice-type', 'fal', '--source', 'x')[0], 0)
+        code, out, err = self.tts('record', 'quote', 'C02')      # a clone not from this film nor the library: refused
+        self.assertEqual(code, 1)
+        self.assertIn('moss_audio_1234abcd is not a voice of', err)
+        self.assertEqual(self.tool(PICK, 'C02', '--voice-id', clone, '--voice-type', 'fal', '--source',
+                                   'library: Old Film C02 Bram (fal voice)')[0], 0)
+        code, out, err = self.tts('record', 'quote', 'C02')
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(self.quote_file('C02-lines-1')['items'][0]['input']['voice_setting'], {'voice_id': 'moss_audio_1234abcd'})
+        self.assertFalse(self.tts('preview', 'quote', 'C01', '--round', 'r1', '--voice', f'{MINIMAX}#moss_audio_1234abcd')[0] == 0)
+
+    def test_no_fal_pick_refused_and_more_than_six_candidates(self):
+        code, _, err = self.tts('record', 'quote')
+        self.assertEqual((code, err.split(':')[0]), (1, 'C01 has no voice on fal.ai in voices/cast.json'))
+        code, _, err = self.tts('preview', 'quote', 'C01', '--round', 'r1', *sum((['--voice', f'{ELEVEN}#{v}'] for v in
+                                ('Aria', 'Roger', 'Sarah', 'Laura', 'Charlie', 'George', 'Callum')), []))
+        self.assertEqual((code, err), (1, '7 candidates: at most 6 a round\n'))
+        code, _, err = self.tts('preview', 'quote', 'C01', '--round', 'r1', '--voice', f'{ELEVEN}#Nobody')
+        self.assertTrue(err.startswith(f'Nobody is not a voice of {ELEVEN}: one of Aria, Roger'), err)
+        code, _, err = self.tts('preview', 'quote', 'C01', '--round', 'r1', '--voice', f'{ELEVEN}#Aria', '--set', 'speed=1.2')
+        self.assertEqual((code, err), (1, 'speed is never set on fal: record.py speeds every line by TEMPO\n'))
+        self.assertFalse(os.path.isdir(os.path.join(self.film, 'fal', 'quotes')))
+
+    def test_settings_only_the_endpoints_own_never_a_file(self):
+        opts = os.path.join(self.film, 'voices', 'options')
+        os.makedirs(opts)
+        audio(os.path.join(opts, 'someone.wav'), 3)
+        chatter = 'resemble-ai/chatterboxhd/text-to-speech'
+        for voice, sets in ((f'{chatter}#Aurora', ['audio_url={"file": "voices/options/someone.wav"}']),
+                            (f'{MINIMAX}#Deep_Voice_Man', ['voice_setting.voice_id=Wise_Woman']),
+                            (f'{MINIMAX}#Deep_Voice_Man', ['output_format=hex']),
+                            (f'{ELEVEN}#Aria', ['stability={"file": "voices/options/someone.wav"}'])):
+            code, out, err = self.tts('preview', 'quote', 'C01', '--round', 'r1', '--voice', voice, *sum((['--set', x] for x in sets), []))
+            self.assertEqual((code, out), (1, ''), sets)
+            self.assertIn('not a setting fal_tts.py sends to', err)
+        self.assertFalse(os.path.isdir(os.path.join(self.film, 'fal', 'quotes')))
+        code, out, err = self.tts('preview', 'quote', 'C01', '--round', 'r1', '--voice', 'Aria', '--set', 'stability=0.3')
+        self.assertEqual((code, err), (0, ''))                     # no endpoint named: the default voice endpoint
+        self.assertEqual(self.quote_file('C01-voice-1')['items'][0]['input'], {'stability': 0.3, 'voice': 'Aria', 'text': self.text('C01')})
+        self.setting('HARNESS_FAL_DEFAULT_VOICE=fal-ai/kokoro/american-english\n')
+        self.assertEqual(self.tts('preview', 'quote', 'C01', '--round', 'r2', '--voice', 'af_heart', '--go', 'the user')[0], 0)
+        self.assertEqual(self.quote_file('C01-voice-2')['endpoint'], 'fal-ai/kokoro/american-english')
+
+    def test_cast_voice_checked_again_before_lines(self):
+        self.picked('C01', f'{ELEVEN}#Aria')
+        cast = self.jfile('voices/cast.json')
+        for block, why in (({'endpoint': ELEVEN, 'voice': 'Aria', 'settings': {'text': 'something else'}}, 'not a setting'),
+                           ({'endpoint': 'resemble-ai/chatterboxhd/text-to-speech', 'voice': 'ref:audio/x.mp3', 'settings': {}},
+                            'audio/x.mp3')):
+            cast['C01']['fal'] = block
+            with open(os.path.join(self.film, 'voices', 'cast.json'), 'w') as fh:
+                json.dump(cast, fh)
+            code, out, err = self.tts('record', 'quote', 'C01')
+            self.assertEqual((code, out), (1, ''), block)
+            self.assertIn(why, err)
+        code, out, err = self.tool(PICK, 'C01', '--voice-id', 'fal:resemble-ai/chatterboxhd/text-to-speech#ref:voices/options/a.wav',
+                                   '--voice-type', 'fal', '--source', 'x')
+        self.assertEqual(code, 1)
+        self.assertIn('never by --voice-id', err)
+
+    def test_twenty_takes_of_sixty_characters_count_against_the_cap(self):
+        line = 'many words ' * 4 + 'and sixteen more'           # 60 characters, long enough to need no context
+        with open(os.path.join(self.film, 'voices', 'spec.py'), 'a') as fh:
+            fh.write(f"LINES = [('V{{:02d}}'.format(n), 'C01', '', [{line!r}]) for n in range(1, 21)]\n")
+        self.picked('C01', f'{ELEVEN}#Aria')
+        rate = fallib.settings()['eur_per_usd']
+        want = round(20 * fallib.item_eur(60 * 0.08 / 1000, rate), 6)
+        code, out, err = self.tts('record', 'quote', env={'FAL_KEY': ''})
+        self.assertEqual((code, err), (0, ''))
+        q = self.quote_file('C01-lines-1')
+        self.assertEqual((len(q['jobs']), q['price']['eur']), (20, want))
+        self.assertAlmostEqual(want, 0.09, delta=0.005)
+        self.assertNotIn('ask', self.card('GO-FAL-C01-lines-1'))     # covered by the voice pick, within the cap
+        self.assertEqual(self.tts('run', '--quote', 'C01-lines-1')[0], 0)
+        candidate = self.quote_file('C01-voice-1')['price']['eur']
+        self.assertAlmostEqual(fallib.spent(self.film)[0], want + candidate, places=6)   # every sub-cent take counted
+        brief = os.path.join(self.film, 'brief.md')
+        with open(brief, encoding='utf-8') as fh:
+            md = fh.read()
+        with open(brief, 'w', encoding='utf-8') as fh:
+            fh.write(re.sub(r'(?m)^- fal budget:.*$', f'- fal budget: €{fallib.spent(self.film)[0] + 0.05:.2f}', md))
+        code, out, err = self.tts('record', 'quote', '--redo', *[f'V{n:02d}' for n in range(1, 21)], '--go', 'the user')
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(self.card('GO-FAL-C01-lines-2')['ask'], 'go')   # over the cap: it asks, whatever --go says
+        self.assertIn(': over it, so the cards wait for your go', out)
+
+    def test_no_film_says_so(self):
+        code, out, err = self.tts('record', 'quote', env={'FILM': ''})
+        self.assertEqual((code, out), (2, ''))
+        self.assertTrue(err.startswith('Point at the film folder: FILM=<film folder>'), err)
+        code, _, err = self.tts('record', 'quote', film=os.path.join(self.d, 'nowhere'))
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith('not a folder: '), err)
+
+    def test_higgsfield_film_refused_writes_nothing(self):
+        higgs = os.path.join(self.d, 'higgs')
+        r = subprocess.run([sys.executable, NEW_FILM, higgs, '--title', 'H', '--code', 'HH'], env=self.env, capture_output=True,
+                           text=True, cwd=STUDIO)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(higgs, 'voices', 'spec.py'), 'w') as fh:
+            fh.write(SPEC)
+        before = sorted((p, read_bytes(os.path.join(p, n))) for p, _, ns in os.walk(higgs) for n in ns)
+        for args in (('preview', 'quote', 'C01', '--round', 'r1', '--voice', f'{ELEVEN}#Aria'), ('record', 'quote'),
+                     ('clone', 'quote', 'C01', '--from', 'voices/spec.py'), ('run', '--quote', 'C01-lines-1'), ('voices',)):
+            code, out, err = self.tts(*args, film=higgs)
+            self.assertEqual((code, out), (2, ''), args)
+            self.assertTrue(err.startswith('this film\'s voices are on Higgsfield'), err)
+        self.assertEqual(sorted((p, read_bytes(os.path.join(p, n))) for p, _, ns in os.walk(higgs) for n in ns), before)
+        with open(os.path.join(self.film, 'brief.md'), 'a') as fh:
+            fh.write('\n- Voices: Higgsfield\n')
+        self.assertEqual(self.tts('record', 'quote')[0], 2)               # the Voices line wins over the route
+
+    def test_clone_from_a_studio_voice_then_its_first_words(self):
+        opts = os.path.join(self.film, 'voices', 'options')
+        os.makedirs(opts)
+        audio(os.path.join(opts, 'C01-agnes-r1-1.wav'), 12)
+        audio(os.path.join(opts, 'C01-agnes-r1-2.wav'), 4)
+        audio(os.path.join(opts, 'someone.wav'), 12)
+        with open(os.path.join(self.film, 'voices', 'options.json'), 'w') as fh:
+            json.dump({'C01': {'name': 'Agnes', 'options': [{'option': 1, 'file': 'voices/options/C01-agnes-r1-1.wav'},
+                                                            {'option': 2, 'file': 'voices/options/C01-agnes-r1-2.wav'}]}}, fh)
+        audio(os.path.join(opts, 'C02-bram-library-old.wav'), 12)
+        audio(os.path.join(self.film, 'audio', 'bram.wav'), 12)
+        with open(os.path.join(self.film, 'voices', 'cast.json'), 'w') as fh:
+            json.dump({'C01': {'name': 'Agnes', 'preview': 'voices/options/someone.wav', 'source': 'the preview someone.wav'},
+                       'C02': {'name': 'Bram', 'preview': 'audio/bram.wav', 'source': 'library: Old C02 Bram'}}, fh)
+        for src, why in (('voices/options/C01-agnes-r1-2.wav', '4.0 s of voice; a clone needs 10 s or more'),
+                         ('voices/options/someone.wav', 'not a voice the studio made'),   # picked, but not a studio voice
+                         ('audio/bram.wav', 'not a voice the studio made'),               # from the library, outside options/
+                         (os.path.relpath(os.path.join(self.d, 'x.wav'), self.film), 'outside the film')):
+            code, out, err = self.tts('clone', 'quote', 'C01', '--from', src)
+            self.assertEqual((code, out), (1, ''), src)
+            self.assertIn(why, err)
+        self.assertFalse(os.path.isdir(os.path.join(self.film, 'fal', 'quotes')))  # refused before any quote
+        audio(os.path.join(opts, 'bram-by-hand.wav'), 12)
+        with open(os.path.join(self.film, 'voices', 'cast.json'), 'w') as fh:   # copied by hand: not the app's name
+            json.dump({'C02': {'name': 'Bram', 'preview': 'voices/options/bram-by-hand.wav', 'source': 'library: Old C02 Bram'}}, fh)
+        code, _, err = self.tts('clone', 'quote', 'C02', '--from', 'voices/options/bram-by-hand.wav')
+        self.assertEqual(code, 1)
+        self.assertIn('not a voice the studio made', err)
+        with open(os.path.join(self.film, 'voices', 'cast.json'), 'w') as fh:
+            json.dump({'C02': {'name': 'Bram', 'preview': 'voices/options/C02-bram-library-old.wav', 'source': 'library: Old C02 Bram'}}, fh)
+        self.assertEqual(self.tts('clone', 'quote', 'C02', '--from', 'voices/options/C02-bram-library-old.wav', '--dry-run')[:2][0], 0)
+        code, out, err = self.tts('clone', 'quote', 'C01', '--from', 'voices/options/C01-agnes-r1-1.wav')
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(self.card('GO-FAL-C01-voice-clone-1')['ask'], 'go')      # $1.50: always asks without words
+        self.answer('GO-FAL-C01-voice-clone-1', True)
+        self.stand.payloads.clear()
+        code, out, err = self.tts('run', '--quote', 'C01-voice-clone-1')
+        self.assertEqual((code, err), (0, ''), out)
+        self.assertEqual(self.stand.payloads[1]['voice_setting'], {'voice_id': 'standin-voice-1'})
+        self.assertEqual(self.quote_file('C01-voice-1')['go'], 'the clone C01-voice-clone-1')
+        o = self.jfile('voices/options.json')['C01']['options'][-1]
+        self.assertEqual((o['option'], o['kind'], o['voice_id'], o['file']),
+                         (3, 'fal', f'fal:{MINIMAX}#standin-voice-1', 'voices/options/C01-agnes-clone-3.mp3'))
+        self.assertEqual(o['fal'], {'endpoint': MINIMAX, 'voice': 'standin-voice-1', 'settings': {},
+                                    'clone_of': 'voices/options/C01-agnes-r1-1.wav', 'clone_quote': 'C01-voice-clone-1'})
+        code, out, err = self.tts('run', '--quote', 'C01-voice-clone-1')            # again: nothing sent, nothing added
+        self.assertEqual((code, len(self.stand.payloads), len(self.jfile('voices/options.json')['C01']['options'])), (0, 2, 3))
+
+
+class HiggsfieldUnchanged(unittest.TestCase):
+    """A Higgsfield film's voices stage prints and writes what it did before #40."""
+    def test_hf_candidates_pick_and_record_as_before(self):
+        os.makedirs(SCRATCH, exist_ok=True)
+        d = tempfile.mkdtemp(prefix='voicestest-', dir=SCRATCH)
+        self.addCleanup(shutil.rmtree, d, True)
+        got = higgsfield_film(d, dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
+        want = json.loads(read(EXPECTED))
+        self.maxDiff = None
+        for k in want:
+            self.assertEqual(got[k], want[k], k)
+
+
+if __name__ == '__main__':
+    unittest.main()

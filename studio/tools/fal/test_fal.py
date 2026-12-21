@@ -19,8 +19,10 @@ NEW_FILM = os.path.join(STUDIO, 'tools', 'film', 'new_film.py')
 KEY = 'test-key-NOT-REAL-' + os.urandom(8).hex()
 TRIPO = 'tripo3d/tripo/v2.5/image-to-3d'
 HUNYUAN = 'fal-ai/hunyuan-3d/v3.1/pro/image-to-3d'
+ELEVEN, MINIMAX, CLONE, KOKORO = ('elevenlabs/tts/eleven-v4', 'fal-ai/minimax/speech-2.8-hd', 'fal-ai/minimax/voice-clone',
+                                  'fal-ai/kokoro/american-english')
 RATE = fallib.catalogue()['eur_per_usd']['rate']
-SETTINGS = ('FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE',
+SETTINGS = ('FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE', 'HARNESS_FAL_DEFAULT_VOICE',
             'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL', 'HARNESS_APP')
 
 
@@ -51,6 +53,9 @@ class Fal(unittest.TestCase):
         self.stand.scenario = copy.deepcopy(StandIn(KEY).scenario)
         self.stand.log.clear()
         self.stand.submits = 0
+        self.stand.payloads.clear()
+        self.stand.rids.clear()
+        self.stand.audio = FILE_BYTES
         self.stand.uploads.clear()
         self.stand.billing_calls.clear()
         self.env = {k: v for k, v in os.environ.items() if k not in SETTINGS}
@@ -103,10 +108,10 @@ class Fal(unittest.TestCase):
         with open(os.path.join(self.app, '.env.local'), 'w') as fh:
             fh.write(text)
 
-    def quote(self, *more, input=None, endpoint=TRIPO, film=None):
+    def quote(self, *more, input=None, endpoint=TRIPO, film=None, env=None):
         inp = self.put('input.json', input if input is not None else {'image_url': {'file': 'cast/C01-anna/pick.png'}})
         return self.fal('quote', film or self.film, '--endpoint', endpoint, '--input', inp, '--for', 'C01', '--kind', 'model',
-                        '--what', 'C01 Anna model', '--stage', '2 Characters', '--label', 'C01 model v1 source', *more)
+                        '--what', 'C01 Anna model', '--stage', '2 Characters', '--label', 'C01 model v1 source', *more, env=env)
 
     def cards(self, film=None):
         with open(os.path.join(film or self.film, 'review', 'cards.json'), encoding='utf-8') as fh:
@@ -269,6 +274,92 @@ class Price(Fal):
         self.assertTrue(fallib.price_words(p).endswith(', over 90 days ago'), fallib.price_words(p))
 
 
+class Voices(Fal):
+    """The catalogue keys the voices need (#40): a dotted input key, a price per characters ("by"), result keys kept
+    in the receipt ("keep"), the voice-clone kind and the default voice setting."""
+    def test_voice_endpoints_on_default_and_setting(self):
+        s = fallib.settings()
+        self.assertEqual((s['defaults']['voice'], s['defaults']['voice-clone']), (ELEVEN, CLONE))
+        self.assertIn('voice-clone', fallib.KINDS)
+        self.setting(f'HARNESS_FAL_DEFAULT_VOICE={KOKORO}\n')
+        self.assertEqual(fallib.settings()['defaults']['voice'], KOKORO)
+        self.setting(f'HARNESS_FAL_DEFAULT_VOICE={CLONE}\n')
+        self.assertEqual(fallib.settings()['warnings'],
+                         [f'HARNESS_FAL_DEFAULT_VOICE: {CLONE} is not a voice endpoint; {ELEVEN} is the default'])
+
+    def test_price_by_characters_no_key(self):
+        os.environ.pop('FAL_KEY', None)
+        p = fallib.price(fallib.endpoint(ELEVEN), [{'text': 'x' * 500}, {'text': 'y' * 1500}])
+        self.assertEqual((p['per_item_usd'], p['per_item_units'], p['unit'], p['unit_usd'], p['source']),
+                         ([0.04, 0.12], ['500 characters', '1500 characters'], '1000 characters', 0.08, 'price table'))
+        p = fallib.price(fallib.endpoint(MINIMAX), [{'prompt': 'z' * 250, 'voice_setting': {'voice_id': 'Wise_Woman'}}])
+        self.assertEqual((p['per_item_usd'], p['per_item_units']), ([0.025], ['250 characters']))
+
+    def test_price_by_characters_unit_price_and_estimate(self):
+        self.stand.scenario.update(estimate='not_supported', unit_price=0.06, unit='1000 characters')
+        p = fallib.price(fallib.endpoint(ELEVEN), [{'text': 'x' * 500}])
+        self.assertEqual((p['per_item_usd'], p['per_item_units'], p['source']), ([0.03], ['500 characters'], 'unit price'))
+        self.stand.scenario['estimate'] = 'characters'
+        p = fallib.price(fallib.endpoint(ELEVEN), [{'text': 'x' * 500}])
+        self.assertEqual((p['per_item_usd'], p['per_item_units'], p['source']), ([0.05], ['500 characters'], 'estimate'))
+
+    def quote_in(self, *more, input, endpoint, env=None):
+        """fallib.quote in-process with self.quote's words (fal.py itself refuses voice endpoints: they are fal_tts.py's,
+        which keeps the clone rule): (code, out, err) as the command would give them."""
+        go = more[more.index('--go') + 1] if '--go' in more else None
+        with mock.patch.dict(os.environ, env or {}):
+            try:
+                q = fallib.quote(self.film, endpoint, input, 'C01', 'model', 'C01 Anna model', '2 Characters',
+                                 'C01 model v1 source', go)
+            except fallib.FalError as e:
+                return e.code, '', f'{fallib.scrub(e)}\n'
+        return 0, fallib.quote_line(q) + '\n', ''
+
+    def test_dotted_field_and_row_by_characters(self):
+        inp = {'prompt': 'Hello there.', 'voice_setting': {'voice_id': 'Wise_Woman'}}
+        code, out, err = self.quote_in(input={'prompt': 'Hello there.'}, endpoint=MINIMAX, env={'FAL_KEY': ''})
+        self.assertEqual((code, err), (1, f'the input: does not fit {MINIMAX}: it needs voice_setting.voice_id\n'))
+        code, out, err = self.quote_in('--go', 'the voice pick', input=inp, endpoint=MINIMAX, env={'FAL_KEY': ''})
+        self.assertEqual((code, err), (0, ''))
+        q = self.quote_file('C01-model-1')
+        self.assertEqual(q['items'][0]['input'], {'output_format': 'url', **inp})
+        self.assertEqual(self.card('GO-FAL-C01-model-1')['at'], 'voices')
+        self.assertEqual(self.run_quote()[0], 0)
+        row = self.fal_rows()[0]
+        self.assertIn(f'| 12 characters | $0.10 a 1000 characters | about $0.0012 (€{fallib.item_eur(0.0012, RATE)}) |', row)
+        self.assertEqual(self.stand.payloads[0], {'output_format': 'url', **inp})
+
+    def test_clone_keeps_custom_voice_id(self):
+        os.makedirs(os.path.join(self.film, 'voices', 'options'))
+        with open(os.path.join(self.film, 'voices', 'options', 'a.mp3'), 'w') as fh:
+            fh.write('audio')
+        code, _, err = self.quote_in('--go', 'the owner', input={'text': 'Hello.', 'audio_url': {'file': 'voices/options/a.mp3'}},
+                                     endpoint=CLONE)
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(self.card('GO-FAL-C01-model-1')['items'], [{'label': 'the voice to copy', 'file': 'voices/options/a.mp3'}])
+        self.assertEqual(self.run_quote()[0], 0)
+        with open(os.path.join(self.film, 'cast', 'C01-anna', 'model', 'source', 'anna.fal.json')) as fh:
+            self.assertEqual(json.load(fh)['result'], {'custom_voice_id': 'standin-voice-1'})
+
+    def test_sub_cent_euros_kept_and_counted(self):
+        self.assertEqual((fallib.item_eur(0.0044, RATE), fallib.item_eur(0.3, RATE)), (round(0.0044 * RATE, 6), eur(0.3)))
+        self.assertEqual(fallib.cents(fallib.item_eur(0.0044, RATE)), f'{0.0044 * RATE:.6f}'.rstrip('0'))
+        for _ in range(20):
+            self.add_spent('0.0041', 'about $0.0044')
+        self.assertEqual(fallib.spent(self.film), (0.082, 0))
+
+    def test_catalogue_checks_by_and_keep(self):
+        cat = fallib.catalogue()
+        e = cat['endpoints']
+        e[ELEVEN]['price']['by'] = 'image'
+        e[KOKORO]['price'].pop('by')
+        e[CLONE]['keep'] = 'custom_voice_id'
+        probs = fallib.catalogue_problems(cat)
+        for want in (f'endpoints.{ELEVEN}.price.by: a role in fields', f'endpoints.{KOKORO}.price: a unit of characters',
+                     f'endpoints.{CLONE}.keep: a list'):
+            self.assertTrue(any(p.startswith(want) for p in probs), (want, probs))
+
+
 class Budget(Fal):
     def brief(self, text):
         p = os.path.join(self.film, 'brief.md')
@@ -391,7 +482,7 @@ class Quote(Fal):
             fh.write(md)
         code, out, _ = self.quote('--go', 'the script lock', input=[{'image_url': {'file': 'cast/C01-anna/pick.png'}}] * 3)
         self.assertTrue(out.startswith('quote C01-model-1: €0.84 (about $0.90, fal estimate); covered'), out)
-        self.assertEqual(self.quote_file()['budget'], {'cap_eur': 0.84, 'cap_from': 'brief', 'spent_eur': 0, 'after_eur': 0.84, 'over': False})
+        self.assertEqual(self.quote_file()['budget'], {'cap_eur': 0.84, 'cap_from': 'brief', 'spent_eur': 0, 'pending_eur': 0, 'after_eur': 0.84, 'over': False})
         self.assertEqual(self.run_quote()[0], 0)
         self.assertEqual([r.split(' | ')[6] for r in self.fal_rows()], ['about $0.30 (€0.28)'] * 3)
         self.assertEqual(fallib.spent(self.film), (0.84, 0))
@@ -407,6 +498,14 @@ class Quote(Fal):
         self.assertEqual((q['what'], q['label'], q['go']), ('C01 from <link removed> MY_KEY=[redacted]', 'see <link removed>',
                                                             'the lock, <link removed>'))
         self.assertNotIn('://', json.dumps(self.cards()))
+
+    def test_voice_endpoints_refused_here(self):
+        """a voice or a clone is quoted by tools/voices/fal_tts.py only, which keeps the clone rule: fal.py refuses them"""
+        for ep in ('fal-ai/minimax/voice-clone', 'resemble-ai/chatterboxhd/text-to-speech'):
+            code, _, err = self.quote('--dry-run', endpoint=ep, input={'audio_url': {'file': 'cast/C01-anna/pick.png'}})
+            self.assertNotEqual(code, 0, ep)
+            self.assertIn('fal_tts.py', err)
+            self.assertFalse(os.path.exists(os.path.join(self.film, 'fal')))
 
     def test_dry_run_writes_nothing(self):
         code, out, _ = self.quote('--dry-run')
@@ -565,6 +664,27 @@ class Run(Fal):
         self.stand.scenario['submit'] = '401'
         code, _, err = self.run_quote()
         self.assertEqual((code, err), (4, 'fal refused the key (401): check FAL_KEY in .env.local\n'))
+
+    def test_exhausted_balance_named_not_retried_exit_6(self):
+        self.go()
+        self.stand.scenario['submit'] = 'exhausted'
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (6, 'fal balance is used up: top up at fal.ai › Billing\n'))
+        self.assertEqual(len([p for p in self.stand.paths('POST') if p.startswith('/queue/')]), 1)   # sent once, never again
+        self.assertEqual((self.fal_rows(), self.quote_file()['jobs'][0]['state']), ([], 'quoted'))
+
+    def test_exhausted_balance_mid_batch_says_what_was_sent_and_finishes_after(self):
+        self.assertEqual(self.quote(input=[{'image_url': {'file': 'cast/C01-anna/pick.png'}}] * 3)[0], 0)
+        self.answer('GO-FAL-C01-model-1', True)
+        self.stand.scenario['submit'] = 'exhausted-after-1'
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (6, 'fal balance is used up: top up at fal.ai › Billing; item 1 of 3 was sent (its '
+                                          'spend row is written), item 2 and after were not: run the same command again '
+                                          'after topping up to finish the batch\n'))
+        self.assertEqual(([j['state'] for j in self.quote_file()['jobs']], len(self.fal_rows())), (['done', 'quoted', 'quoted'], 1))
+        self.stand.scenario['submit'] = 'ok'
+        self.assertEqual(self.run_quote()[0], 0)
+        self.assertEqual((self.stand.submits, len(self.fal_rows())), (3, 3))
 
     def test_failed_request_row_and_no_file(self):
         self.go()

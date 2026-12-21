@@ -4,7 +4,7 @@ import type { Hold } from './edit/takeHolds';
 
 import type { Aspect } from '@/lib/frame';
 export type { Aspect } from '@/lib/frame';
-import type { FilmVideo } from '@/lib/video';
+import type { FilmVideo, VoicesRoute } from '@/lib/video';
 export type { FilmVideo, SceneVideo, VideoBackend } from '@/lib/video';
 export type Stage =
   | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12; // Film Flow v3 numbering (1 Setup and story … 12 Release)
@@ -254,6 +254,8 @@ export interface FilmState {
   sceneNames?: Record<string, string>;
   /** The film's video route from the brief's "Video:" lines (lib/video.ts); absent: Higgsfield, as every film was before. Ask videoOf(state, G), never this field. */
   video?: FilmVideo;
+  /** The brief's "- Voices: fal|Higgsfield" line, when it has one; ask voicesOnFal(state) (lib/video.ts), never this field. */
+  voices?: VoicesRoute;
   /** The live Film Flow's version (src/server/flow.ts liveFlow), for what the pages say and wait for that differs by
    *  version (lib/flow-version.ts oneApproval). Absent: the app as it was before v3.5. */
   flow?: { version: string };

@@ -12,8 +12,10 @@ import { childEnv } from '../childEnv';
 /** What a library voice's voiceId is. 'saved voice': saved on Higgsfield, reused by its id. 'picked preview': a film's
  *  pick recorded without saving (Flow v3.5 - 3 step 5): no voice id, the picked preview file is the voice, reused by that
  *  file or its design. 'design preview': an option that was not picked (its id is the design's). 'deleted voice': saved
- *  once, deleted from Higgsfield since; its preview and samples remain. */
-export type VoiceIdKind = 'saved voice' | 'picked preview' | 'design preview' | 'deleted voice';
+ *  once, deleted from Higgsfield since; its preview and samples remain. 'fal voice': a Blender film's pick on fal.ai
+ *  (studio/tools/voices/fal_tts.py), its id "fal:<endpoint>#<voice>": reused by that id on a Blender film, by its preview
+ *  on a Higgsfield film. The type is in store.ts and components/library/data.ts: change both. */
+export type VoiceIdKind = 'saved voice' | 'picked preview' | 'design preview' | 'deleted voice' | 'fal voice';
 
 export type LibraryKind = 'face' | 'voice' | 'character' | 'location';
 export const LIBRARY_KINDS: LibraryKind[] = ['face', 'voice', 'character', 'location'];

@@ -225,6 +225,7 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
     ...(await sceneNamesOf(film, scenes)),
     // the video route, only when the brief has a Video line (a film without keeps its state, and its hash, as it was)
     ...(brief?.video ? { video: brief.video } : {}),
+    ...(brief?.voices ? { voices: brief.voices } : {}),
     previz: previz ? { film: previz.film.map((f) => ({ version: f.version, path: f.path })), storyboards: previz.storyboards } : undefined,
     post,
     cut,

@@ -7,6 +7,7 @@ import { readBrief } from '../films/read/brief';
 import { Warnings } from '../films/util';
 import type { ShowPath } from './writes';
 import type { Aspect } from '@/lib/frame';
+import type { FilmVideo, VoicesRoute } from '@/lib/video';
 
 export interface FilmTarget {
   slug: string;
@@ -15,6 +16,8 @@ export interface FilmTarget {
   title: string;
   show: ShowPath;               // absolute → "assets/films/<slug>/…"
   aspect?: Aspect;              // the brief's aspect ratio: the cut's frame follows it (src/lib/frame.ts)
+  video?: FilmVideo;            // the brief's Video line, when it has one (src/lib/video.ts)
+  voices?: VoicesRoute;         // the brief's Voices line, when it has one: ask voicesOnFal (src/lib/video.ts)
 }
 
 /** The studio folder's assets folder is not there (setup.sh makes it). */
@@ -38,7 +41,7 @@ export async function filmTarget(slug: string, repo = harnessConfig().filmRepo):
     return undefined;
   }
   const brief = await readBrief({ dir, warn: new Warnings() });
-  return { slug, repo, dir, title: brief?.title ?? slug, show: showPathFor(repo, dir), ...(brief?.aspect ? { aspect: brief.aspect } : {}) };
+  return { slug, repo, dir, title: brief?.title ?? slug, show: showPathFor(repo, dir), ...(brief?.aspect ? { aspect: brief.aspect } : {}), ...(brief?.video ? { video: brief.video } : {}), ...(brief?.voices ? { voices: brief.voices } : {}) };
 }
 
 /** Paths inside the repo read "assets/films/…" (never the volume path); the real folder behind the link maps back. */
