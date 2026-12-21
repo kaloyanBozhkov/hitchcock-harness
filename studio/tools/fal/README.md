@@ -1,9 +1,9 @@
 # tools/fal
 
-Every paid generation of a Blender film (3D models, paid rigs, voices) goes through fal.ai, with one key. A job is
-priced, quoted on a card, checked against the film's € budget, and only then run; its `spend.md` row is written when it
-is submitted, and its receipt is the model's `generated` provenance. Standard library only (urllib); run from the studio
-folder with `.venv/bin/python`.
+Every paid generation of a Blender film (3D models, paid rigs, voices, concept pictures) goes through fal.ai, with one
+key. A job is priced, quoted on a card, checked against the film's € budget, and only then run; its `spend.md` row is
+written when it is submitted, and its receipt is the model's `generated` provenance. Standard library only (urllib);
+run from the studio folder with `.venv/bin/python`.
 
 - `fal.py`: the commands (below).
 - `fallib.py`: the client the commands and the other tools use (`tools/blender/generate.py`, rigging, and the voices of a
@@ -38,6 +38,7 @@ only.
 | `HARNESS_FAL_ENDPOINTS` | the endpoints that are on, comma-separated catalogue ids | the catalogue's `"on": true` ones |
 | `HARNESS_FAL_DEFAULT_3D_TEXT` | the text-to-3D endpoint when neither the style nor the command names one | the catalogue's `default_for: "3d-text"` |
 | `HARNESS_FAL_DEFAULT_3D_IMAGE` | the same for image-to-3D | the catalogue's `default_for: "3d-image"` |
+| `HARNESS_FAL_DEFAULT_IMAGE` | the same for text-to-image (a concept picture) | the catalogue's `default_for: "image"` |
 | `HARNESS_FAL_DEFAULT_VOICE` | the voice endpoint of a Blender film's voice candidates when the command names none | the catalogue's `default_for: "voice"` |
 | `HARNESS_FAL_BUDGET_EUR` | the default cap per film, in € (a number above 0) | the catalogue's `default_budget_eur` (10) |
 | `HARNESS_FAL_EUR_PER_USD` | the € per $ rate for quotes and the cap | the catalogue's `eur_per_usd.rate` |
@@ -59,19 +60,24 @@ an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_F
 | `eur_per_usd` | `{rate, checked, source}`: the € per $ rate and the day it was read |
 | `endpoints.<id>` | one endpoint, its fal id (lower case, `owner/model`, more `/parts` allowed) |
 | `.label` | its name on cards and rows (`service` is `fal.ai · <label>`) |
-| `.kind` | `3d-text`, `3d-image`, `rig`, `voice`, `voice-clone` or `sfx` |
+| `.kind` | `3d-text`, `3d-image`, `rig`, `image`, `voice`, `voice-clone` or `sfx` |
 | `.on` | on unless the setting says otherwise |
 | `.default_for` | the default of its kind (one per kind, on and not blocked) |
 | `.blocked` | why it can never be used; naming it anywhere is refused or warned with these words (Hunyuan3D: its licence does not cover the EU) |
 | `.fields` | the client's role names (`prompt`, `image`, `model`, `height`, `text`, `voice`, `reference`) to the endpoint's input keys; every one is needed in an input; a dotted key is a nested one (`voice_setting.voice_id`) |
 | `.defaults` | input values put under each input |
-| `.output` | the result key of the file (`{url, content_type, file_name, file_size}`); a dotted path allowed (`model_urls.glb`) |
+| `.output` | the result key of the file (`{url, content_type, file_name, file_size}`); a dotted path allowed (`model_urls.glb`), a number in it a list's index (`images.0`) |
 | `.ext` | the file's extension |
 | `.price` | `{usd, unit, by, note, checked, page}`: the list price and the day it was read on fal.ai. `unit` is `request`, or `1000 characters` with `by`, the role whose text is counted: a request then costs `usd` × its characters / 1000 |
 | `.keep` | result keys (dotted allowed) copied, scrubbed, into the receipt's `"result"` (`custom_voice_id`, a clone's voice) |
 
 `fal.py check-catalogue` names every problem, one line each. A price read over 90 days ago is still used, and the quote
 says so.
+
+The `image` kind (`fal-ai/flux-2`, FLUX.2 text-to-image, $0.012 a 1-megapixel picture) makes a concept picture for
+image-to-3D when there is no cast pick yet (experiments, the Workshop). It has no command of its own: write the input
+file with the prompt `tools/blender/prompt.py <style> "<line>"` prints, then `fal.py quote … --at sheet` and `fal.py run`,
+with a card and a row like any paid job. `tools/blender/generate.py` stays 3D only.
 
 ## The film's cap
 

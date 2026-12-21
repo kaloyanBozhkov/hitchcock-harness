@@ -31,6 +31,12 @@
    "fields": { "model": "model_url", "height": "height_meters" }, "defaults": {}, "output": "rigged_character_glb", "ext": ".glb",
    "price": { "usd": 0.20, "unit": "request", "note": "+$0.12 with enable_animation", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/meshy/rigging" }
   },
+  "fal-ai/flux-2": {
+   "label": "FLUX.2 text-to-image", "kind": "image", "on": true, "default_for": "image",
+   "fields": { "prompt": "prompt" }, "defaults": { "image_size": "square_hd", "num_images": 1, "output_format": "png" },
+   "output": "images.0", "ext": ".png",
+   "price": { "usd": 0.012, "unit": "request", "note": "1 megapixel (square_hd, the default here); fal prices $0.012 a megapixel", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/flux-2" }
+  },
   "elevenlabs/tts/eleven-v4": {
    "label": "ElevenLabs v4", "kind": "voice", "on": true, "default_for": "voice",
    "fields": { "text": "text", "voice": "voice" }, "defaults": {}, "output": "audio", "ext": ".mp3",

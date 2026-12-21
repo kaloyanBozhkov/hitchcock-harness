@@ -19,7 +19,7 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
     s.estimates: the JSON body of each pricing/estimate call, in order.
     s.audio: the bytes a .mp3 or .wav file on the CDN serves (FILE_BYTES and its name otherwise). Every result has an
       audio file, duration_ms and custom_voice_id "standin-voice-<n>" (n: the job's place in s.payloads), beside the
-      3D models' keys.
+      3D models' keys and a picture's images list.
 Standard library only."""
 import json, os, threading, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -145,8 +145,9 @@ class StandIn:
                     n = stand.rids.index(rid) + 1 if rid in stand.rids else 0
                     audio = {'url': f'{base}/cdn/{rid}.mp3', 'content_type': 'audio/mpeg', 'file_name': f'{rid}.mp3',
                              'file_size': len(stand.audio)}
+                    picture = {'url': f'{base}/cdn/{rid}.png', 'content_type': 'image/png', 'width': 1024, 'height': 1024}
                     return self._send(200, {'model_mesh': f, 'model_glb': f, 'rigged_character_glb': f,
-                                            'model_urls': {'glb': f}, 'task_id': 't1', 'audio': audio,
+                                            'model_urls': {'glb': f}, 'task_id': 't1', 'audio': audio, 'images': [picture],
                                             'duration_ms': 1200, 'custom_voice_id': f'standin-voice-{n}'})
                 if method == 'GET' and path.startswith('/cdn/'):
                     if stand.scenario['redirect'] == 'cdn':

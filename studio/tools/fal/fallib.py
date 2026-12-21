@@ -1,4 +1,5 @@
-"""The studio's fal.ai client: every paid generation (3D models, paid rigs, voices) goes through it, with one FAL_KEY.
+"""The studio's fal.ai client: every paid generation (3D models, paid rigs, voices, concept pictures) goes through it, with
+one FAL_KEY.
 
 It prices a job, puts its quote on a card, checks the film's € budget, uploads the job's film files, submits it to fal's
 queue, polls it, downloads the result, and writes the spend.md row and a receipt whose fields are a model's `generated`
@@ -25,7 +26,8 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
           pending_eur=0) -> dict                 pending_eur: the batch's earlier quotes, not run yet, count against the cap
     quote_line(q) -> str                         the line a quote prints
     is_file(v), film_file(film, rel) -> rel      a film file in an input; its film-relative path, or FalError (outside, missing)
-    dig(obj, path), put(obj, path, value)        a value at a dotted input or result key ("voice_setting.voice_id")
+    dig(obj, path), put(obj, path, value)        a value at a dotted input or result key ("voice_setting.voice_id"; dig
+                                                 reads a number as a list's index, "images.0")
     load_quote(film, qid) -> dict, gate(film, qid) -> dict   (gate raises Waiting or Closed)
     run(film, qid, out_dir, name, timeout=900) -> [receipt]   the catalogue's "keep" result keys in its "result"
     settle(film) -> (settled, not_billed)
@@ -57,10 +59,10 @@ from schema import day
 CATALOGUE = os.path.join(HERE, 'endpoints.json')
 HOSTS = {'queue': 'https://queue.fal.run', 'api': 'https://api.fal.ai', 'rest': 'https://rest.fal.ai'}
 TEST_URL = re.compile(r'^http://(?:127\.0\.0\.1|localhost):\d{1,5}$')
-KINDS = ('3d-text', '3d-image', 'rig', 'voice', 'voice-clone', 'sfx')
+KINDS = ('3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx')
 ASKS = ('uncovered', 'always')                      # HARNESS_FAL_ASK: a covered job runs, or every job waits
 DEFAULT_SETTINGS = {'3d-text': 'HARNESS_FAL_DEFAULT_3D_TEXT', '3d-image': 'HARNESS_FAL_DEFAULT_3D_IMAGE',
-                    'voice': 'HARNESS_FAL_DEFAULT_VOICE'}
+                    'image': 'HARNESS_FAL_DEFAULT_IMAGE', 'voice': 'HARNESS_FAL_DEFAULT_VOICE'}
 TOP_KEYS = ('_about', 'default_budget_eur', 'default_ask', 'eur_per_usd', 'endpoints')
 RATE_KEYS = ('rate', 'checked', 'source')
 ENDPOINT_KEYS = ('label', 'kind', 'on', 'default_for', 'blocked', 'fields', 'defaults', 'output', 'ext', 'price', 'keep')
@@ -292,8 +294,9 @@ def money(x):
 
 
 def cents(x):
-    """Always with its places: 0.30, 40.00 (a price or a sum on a card or a row)."""
-    return f'{x:.2f}' if x == 0 or x >= 0.01 else f'{x:.6f}'.rstrip('0')
+    """Always with its places: 0.30, 40.00 (a price or a sum on a card or a row); a part of a cent keeps its digits
+    (0.012, 0.0045)."""
+    return f'{x:.2f}' if abs(x * 100 - round(x * 100)) < 1e-6 else f'{x:.6f}'.rstrip('0')
 
 
 def settings():
@@ -331,7 +334,7 @@ def settings():
         elif not usable(v):
             warnings.append(f'{name}: {v} stays off: {eps[v]["blocked"]}; {fallback}')
         elif eps[v].get('kind') != kind:
-            warnings.append(f'{name}: {v} is not a {kind} endpoint; {fallback}')
+            warnings.append(f'{name}: {v} is not {"an" if kind[0] in "aeiou" else "a"} {kind} endpoint; {fallback}')
         elif v not in on:
             warnings.append(f'{name}: {v} is not on (HARNESS_FAL_ENDPOINTS); {fallback}')
         else:
@@ -1117,9 +1120,12 @@ def gate(film, qid):
 
 
 def dig(obj, path):
-    """The value at a dotted path ("voice_setting.voice_id"), or None."""
+    """The value at a dotted path ("voice_setting.voice_id"), or None; a number is a list's index ("images.0")."""
     for part in path.split('.'):
-        obj = obj.get(part) if isinstance(obj, dict) else None
+        if isinstance(obj, list) and part.isdigit():
+            obj = obj[int(part)] if int(part) < len(obj) else None
+        else:
+            obj = obj.get(part) if isinstance(obj, dict) else None
     return obj
 
 

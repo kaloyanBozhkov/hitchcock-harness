@@ -23,8 +23,8 @@ HUNYUAN = 'fal-ai/hunyuan-3d/v3.1/pro/image-to-3d'
 ELEVEN, MINIMAX, CLONE, KOKORO = ('elevenlabs/tts/eleven-v4', 'fal-ai/minimax/speech-2.8-hd', 'fal-ai/minimax/voice-clone',
                                   'fal-ai/kokoro/american-english')
 RATE = fallib.catalogue()['eur_per_usd']['rate']
-SETTINGS = ('FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE', 'HARNESS_FAL_DEFAULT_VOICE',
-            'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL', 'HARNESS_APP')
+SETTINGS = ('FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE', 'HARNESS_FAL_DEFAULT_IMAGE',
+            'HARNESS_FAL_DEFAULT_VOICE', 'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL', 'HARNESS_APP')
 
 
 def tmpdir(prefix):
@@ -326,6 +326,39 @@ class Estimate(Fal):
                           u({'metric': 'characters', 'quantity': '500', 'billing_unit': {'kind': 'unit', 'name': 'character'}}),
                           u({'metric': 'generations', 'quantity': '1'}), u({'metric': 'units', 'quantity': '3'})],
                          ['1 generation', '2 rigs', '500 characters', '1 generation', '3 units'])
+
+
+class Picture(Fal):
+    """#51: a text-to-image endpoint, kind image, for concept pictures; its file is the first of the result's images."""
+    def test_dig_reads_a_list_index_put_unchanged(self):
+        r = {'images': [{'url': 'a'}, {'url': 'b'}]}
+        self.assertEqual((fallib.dig(r, 'images.0'), fallib.dig(r, 'images.1.url'), fallib.dig(r, 'images.2'),
+                          fallib.dig(r, 'images.x')), ({'url': 'a'}, 'b', None, None))
+        self.assertEqual(fallib.put({}, 'a.0', 1), {'a': {'0': 1}})
+
+    def test_image_kind_default_and_setting(self):
+        s = fallib.settings()
+        self.assertEqual((s['defaults']['image'], fallib.DEFAULT_SETTINGS['image']), (FLUX, 'HARNESS_FAL_DEFAULT_IMAGE'))
+        self.setting(f'HARNESS_FAL_DEFAULT_IMAGE={TRELLIS}\n')
+        self.assertEqual(fallib.settings()['warnings'],
+                         [f'HARNESS_FAL_DEFAULT_IMAGE: {TRELLIS} is not an image endpoint; {FLUX} is the default'])
+
+    def test_image_run_downloads_the_first_picture(self):
+        code, _, err = self.quote('--at', 'sheet', input={'prompt': 'a grumpy baker, front view'}, endpoint=FLUX,
+                                  env={'FAL_KEY': ''})
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(self.quote_file()['items'][0]['input'],
+                         {'image_size': 'square_hd', 'num_images': 1, 'output_format': 'png', 'prompt': 'a grumpy baker, front view'})
+        self.answer('GO-FAL-C01-model-1', True)
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (0, ''))
+        src = os.path.join(self.film, 'cast', 'C01-anna', 'model', 'source')
+        rid = self.quote_file()['jobs'][0]['job_id']
+        self.assertEqual(sorted(os.listdir(src)), ['anna.fal.json', 'anna.png'])
+        with open(os.path.join(src, 'anna.png'), 'rb') as fh:
+            self.assertEqual(fh.read(), FILE_BYTES + f'{rid}.png'.encode())
+        self.assertIn(f'| {rid} | 1 request | $0.012 a request | about $0.012 (€{fallib.cents(fallib.item_eur(0.012, RATE))}) |',
+                      self.fal_rows()[0])
 
 
 class Voices(Fal):

@@ -25,8 +25,8 @@ export interface FalSettings {
   warnings: string[];
 }
 
-const KINDS = ['3d-text', '3d-image', 'rig', 'voice', 'voice-clone', 'sfx'];
-const DEFAULT_SETTINGS: [string, string][] = [['3d-text', 'HARNESS_FAL_DEFAULT_3D_TEXT'], ['3d-image', 'HARNESS_FAL_DEFAULT_3D_IMAGE'], ['voice', 'HARNESS_FAL_DEFAULT_VOICE']];
+const KINDS = ['3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx'];
+const DEFAULT_SETTINGS: [string, string][] = [['3d-text', 'HARNESS_FAL_DEFAULT_3D_TEXT'], ['3d-image', 'HARNESS_FAL_DEFAULT_3D_IMAGE'], ['image', 'HARNESS_FAL_DEFAULT_IMAGE'], ['voice', 'HARNESS_FAL_DEFAULT_VOICE']];
 const ASKS = ['uncovered', 'always'] as const;
 const NUMBER = /^\d+(?:\.\d+)?$/;
 
@@ -63,7 +63,7 @@ export function falSettings(catalogueFile = path.join(harnessConfig().filmRepo, 
     const fallback = defaults[kind] ? `${defaults[kind]} is the default` : 'there is no default';
     if (!eps[v]) warnings.push(`${name}: "${v}" is not in the catalogue; ${fallback}`);
     else if (eps[v].blocked) warnings.push(`${name}: ${v} stays off: ${eps[v].blocked}; ${fallback}`);
-    else if (eps[v].kind !== kind) warnings.push(`${name}: ${v} is not a ${kind} endpoint; ${fallback}`);
+    else if (eps[v].kind !== kind) warnings.push(`${name}: ${v} is not ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} endpoint; ${fallback}`);
     else if (!on.includes(v)) warnings.push(`${name}: ${v} is not on (HARNESS_FAL_ENDPOINTS); ${fallback}`);
     else defaults[kind] = v;
   }

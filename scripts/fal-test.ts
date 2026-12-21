@@ -15,7 +15,7 @@ const FAL = path.join(STUDIO, 'tools', 'fal', 'fal.py');
 const NEW_FILM = path.join(STUDIO, 'tools', 'film', 'new_film.py');
 const KEY = `test-key-NOT-REAL-${Math.random().toString(16).slice(2)}`;
 const HUNYUAN = 'fal-ai/hunyuan-3d/v3.1/pro/image-to-3d';
-const SETTINGS = ['FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE', 'HARNESS_FAL_DEFAULT_VOICE', 'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL'];
+const SETTINGS = ['FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE', 'HARNESS_FAL_DEFAULT_IMAGE', 'HARNESS_FAL_DEFAULT_VOICE', 'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL'];
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'fal-test-'));
 for (const k of SETTINGS) delete process.env[k];
@@ -58,14 +58,15 @@ async function main(): Promise<void> {
   const row = falService(none);
   check('no .env.local: no key', !none.keySet && row.state === 'no key', row);
   check('…its words', row.detail === 'no FAL_KEY: add FAL_KEY=… to .env.local in the harness folder (fal.ai › API keys); Higgsfield films do not need it', row.detail);
-  check('…the catalogue\'s endpoints and €10', none.endpoints.length === 11 && none.budgetEur === 10 && none.ask === 'uncovered' && !none.warnings.length, none);
+  check('…the catalogue\'s endpoints and €10', none.endpoints.length === 12 && none.budgetEur === 10 && none.ask === 'uncovered' && !none.warnings.length, none);
+  check('…the image kind is listed: FLUX.2 text-to-image, its default (#51)', none.endpoints.some((e) => e.id === 'fal-ai/flux-2' && e.kind === 'image' && e.isDefault), none.endpoints);
   check('the defaults line', falBudgetDefault(none).value.startsWith('€10 a film (HARNESS_FAL_BUDGET_EUR), unless the brief says "- fal budget: €N"; Blender films only'), falBudgetDefault(none));
 
   envLocal(`FAL_KEY="${KEY}"\n`);
   const keyed = falSettings(CATALOGUE);
   const keyedRow = falService(keyed);
   check('FAL_KEY in .env.local: key present', keyed.keySet && keyedRow.state === 'key present', keyedRow);
-  check('…the detail names what is on, the prices\' date and the cap', /^11 endpoints on: Tripo H3\.1 text-to-3D \(default\), Tripo v2\.5 image-to-3D \(default\), TRELLIS 2, .*ElevenLabs v4 \(default\), .* · prices checked \d{4}-\d\d-\d\d · €10 a film$/.test(keyedRow.detail ?? ''), keyedRow.detail);
+  check('…the detail names what is on, the prices\' date and the cap', /^12 endpoints on: Tripo H3\.1 text-to-3D \(default\), Tripo v2\.5 image-to-3D \(default\), TRELLIS 2, .*ElevenLabs v4 \(default\), .* · prices checked \d{4}-\d\d-\d\d · €10 a film$/.test(keyedRow.detail ?? ''), keyedRow.detail);
   check('…and never the key\'s value', !JSON.stringify({ keyed, keyedRow, d: falBudgetDefault(keyed) }).includes(KEY));
 
   envLocal(`FAL_KEY=${KEY}\nHARNESS_FAL_ENDPOINTS=fal-ai/trellis-2,tripo3d/h3.1/text-to-3d\nHARNESS_FAL_DEFAULT_3D_IMAGE=fal-ai/trellis-2\nHARNESS_FAL_BUDGET_EUR=80\nHARNESS_FAL_ASK=always\n`);
@@ -89,6 +90,9 @@ async function main(): Promise<void> {
   envLocal('HARNESS_FAL_DEFAULT_VOICE=fal-ai/minimax/voice-clone\nHARNESS_FAL_ENDPOINTS=fal-ai/minimax/voice-clone,fal-ai/trellis-2\n');
   const notVoice = falSettings(CATALOGUE);
   check('…a voice-clone endpoint is not a voice default: the studio\'s words', notVoice.warnings.length === 1 && same(notVoice.warnings, pyWarnings()), { app: notVoice.warnings, studio: pyWarnings() });
+  envLocal('HARNESS_FAL_DEFAULT_IMAGE=fal-ai/trellis-2\n');
+  const notImage = falSettings(CATALOGUE);
+  check('HARNESS_FAL_DEFAULT_IMAGE: a 3D endpoint is not an image default: the studio\'s words', same(notImage.warnings, ['HARNESS_FAL_DEFAULT_IMAGE: fal-ai/trellis-2 is not an image endpoint; fal-ai/flux-2 is the default']) && same(notImage.warnings, pyWarnings()), { app: notImage.warnings, studio: pyWarnings() });
 
   console.log('\n== FAL_KEY never leaves the server');
   check('childEnv drops FAL_KEY', same(childEnv({}, { FAL_KEY: 'x', PATH: '/bin' } as unknown as NodeJS.ProcessEnv), { PATH: '/bin' }));
