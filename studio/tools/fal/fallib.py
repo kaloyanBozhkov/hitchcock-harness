@@ -18,7 +18,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     spent(film) -> (eur, rows_without_eur)       the film's fal.ai rows in spend.md
     Price
     item_eur(usd, rate), items_eur(per_item_usd, rate, items=None)   € per request, rounded as its row; their sum
-    eur_amount(x)                                € kept to the cent, or to six places under a cent
+    eur_amount(x)                                € kept to four places
     price(endpoint, items, s=None) -> {usd, eur, per_item_usd, per_item_units, source, checked, unit, unit_usd, old}
                                                  per request, or per characters (the catalogue's price "by")
     Quotes
@@ -319,9 +319,10 @@ def money(x):
 
 
 def cents(x):
-    """Always with its places: 0.30, 40.00 (a price or a sum on a card or a row); a part of a cent keeps its digits
-    (0.012, 0.0045)."""
-    return f'{x:.2f}' if abs(x * 100 - round(x * 100)) < 1e-6 else f'{x:.6f}'.rstrip('0')
+    """Always with at least two places: 0.30, 40.00 (a price or a sum on a card or a row); a part of a cent keeps its
+    digits, to six places (0.012, 0.0045)."""
+    whole, _, part = f'{x:.6f}'.rstrip('0').partition('.')
+    return f'{whole}.{part.ljust(2, "0")}'
 
 
 def settings():
@@ -785,15 +786,15 @@ def _estimable(payload):
 
 
 def item_eur(usd, rate):
-    """One request's price in €, rounded to the cent, or to its digits under a cent (a voice take of 60 characters is
-    €0.0045): what its row and the budget count."""
+    """One request's price in €, to four places (a $0.30 model is €0.2803, a voice take of 60 characters €0.0045):
+    what its row and the budget count."""
     return eur_amount(usd * rate)
 
 
 def eur_amount(x):
-    """A € amount as a row and the budget keep it: to the cent, or to six places under a cent, so that sub-cent jobs
-    still add up against the cap."""
-    return round(x, 2) if x >= 0.01 else round(x, 6)
+    """A € amount as a row and the budget keep it: to four places, so that a job priced in parts of a cent (a $0.012
+    picture, a voice take) still adds up against the cap as it costs."""
+    return round(x, 4)
 
 
 def items_eur(per_item_usd, rate, items=None):

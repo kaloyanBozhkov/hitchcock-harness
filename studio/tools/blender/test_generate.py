@@ -9,7 +9,7 @@ STUDIO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'fal'))
 import fallib as fal, model, prompt as prompts, style as styles
-from test_fal import Fal, TRIPO, TRELLIS, MESHY, RIG, NEW_FILM, eur
+from test_fal import Fal, TRIPO, TRELLIS, MESHY, RIG, NEW_FILM, say
 
 GENERATE = os.path.join(HERE, 'generate.py')
 TEXT = 'tripo3d/h3.1/text-to-3d'
@@ -114,7 +114,7 @@ class Generate(Fal):
         self.assertEqual(self.gen('quote', self.film, '--cid', 'C01', '--image', 'cast/C01-anna/pick.png')[0], 0)
         c = self.card('GO-FAL-C01-model-1')
         self.assertEqual((c['ask'], c['at']), ('go', 'sheet'))
-        self.assertTrue(c['cost'].startswith(f'€{eur(0.3):.2f} '), c['cost'])
+        self.assertTrue(c['cost'].startswith(f'€{say(0.3)} '), c['cost'])
         self.assertEqual(self.gen('run', self.film, '--quote', 'C01-model-1')[0], 3)
         self.answer('GO-FAL-C01-model-1', True)
         code, out, err = self.gen('run', self.film, '--quote', 'C01-model-1')

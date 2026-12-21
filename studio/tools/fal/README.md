@@ -144,7 +144,7 @@ The receipt (`generated` provenance plus run facts):
 
 ```json
 {"service": "fal.ai · Tripo v2.5 image-to-3D", "endpoint": "tripo3d/tripo/v2.5/image-to-3d", "job_id": "<request id>",
- "cost": {"amount": 0.3, "currency": "USD"}, "cost_eur": 0.28, "cost_from": "about (fal estimate)", "quote": "C01-model-1",
+ "cost": {"amount": 0.3, "currency": "USD"}, "cost_eur": 0.2803, "cost_from": "about (fal estimate)", "quote": "C01-model-1",
  "submitted": "<UTC>", "finished": "<UTC>", "inference_s": 41.2, "file": "C01-tripo-v2-5-image-to-3d-1.glb",
  "inputs": ["cast/C01-anna/pick.png"]}
 ```
@@ -156,7 +156,8 @@ catalogue's price with its date. The estimate sees each film file as a placehold
 (`https://example.com/placeholder.png`), since fal's estimators need the field there; the placeholder goes only to the
 estimate, never to a job, a card, a quote, a receipt or a row. fal's unit price is used only for a voice, when its unit
 is characters: its other units ("units", "credits", "generations") are not a request's price. With no key only the
-catalogue's is there, and the quote says so. A voice is priced by its characters: the catalogue's (or fal's unit) price
+catalogue's is there, and the quote says so. Every € is kept to four places (a $0.30 model is €0.2803, a $0.012
+picture €0.0112), so that parts of a cent add up against the cap. A voice is priced by its characters: the catalogue's (or fal's unit) price
 per 1000 characters × each request's characters; its row's units cell reads `<n> characters` and its rate
 `$0.08 a 1000 characters`. Any other row's units are fal's billing unit in words (`1 generation`, `1 rig`; `1 request`
 from the catalogue) and its rate `$0.30 a request`. Prices are fal's list prices in dollars; the € is at the dated rate.
@@ -166,11 +167,11 @@ from the catalogue) and its rate `$0.30 a request`. Prices are fal's list prices
 One row per fal request, after the last row of the film's spend table, at submission:
 
 ```
-| 2026-12-21 | 2 Characters | fal.ai · Tripo v2.5 image-to-3D | <request id> | 1 request | $0.30 a request | about $0.30 (€0.28) | C01 model v1 source | C01 Anna model | go on GO-FAL-C01-model-1 |
+| 2026-12-21 | 2 Characters | fal.ai · Tripo v2.5 image-to-3D | <request id> | 1 request | $0.30 a request | about $0.30 (€0.2803) | C01 model v1 source | C01 Anna model | go on GO-FAL-C01-model-1 |
 ```
 
 A covered job's go cell is `<the --go words> (card GO-FAL-…)`. `fal.py settle <film>` looks every `about $` fal.ai row up
-in fal's billing events and rewrites its cost cell to what fal billed, `$0.28 (€0.26)`; a row fal has not billed yet is
+in fal's billing events and rewrites its cost cell to what fal billed, `$0.28 (€0.2616)`; a row fal has not billed yet is
 left as it is (run it again later). Only that cell of that row is ever rewritten. It needs a key with the BILLING (or
 FULL) scope (The key, above). The app reads these rows as fal.ai
 dollars (`src/server/films/read/spend.ts`); the `(€…)` is the film's own record of the € at the day's rate.
