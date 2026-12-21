@@ -165,7 +165,8 @@ function run(m: Mac, env: Record<string, string> = {}, args = [BLENDER]): Run {
   const t0 = Date.now();
   const r = spawnSync('/bin/bash', [path.join(app, 'scripts', 'blender-setup.sh'), ...args], {
     cwd: root, encoding: 'utf8', timeout: 60_000,
-    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: m.home, TMPDIR: root, CALLS, FIX: fix, FAKE_BPY: fakeBpy, FAKE_BPY_SCRIPTS: path.dirname(m.addons), FAKE_BPY_STATE: m.state, PYTHONDONTWRITEBYTECODE: '1', HH_BLENDER_TIMEOUT_S: '20', STUB_MCP: 'missing', ...SENTINELS, ...env },
+    // only these variables: no real HOME, PATH or key reaches the script
+    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: m.home, TMPDIR: root, CALLS, FIX: fix, FAKE_BPY: fakeBpy, FAKE_BPY_SCRIPTS: path.dirname(m.addons), FAKE_BPY_STATE: m.state, PYTHONDONTWRITEBYTECODE: '1', HH_BLENDER_TIMEOUT_S: '20', STUB_MCP: 'missing', ...SENTINELS, ...env } as unknown as NodeJS.ProcessEnv,
   });
   const out = `${r.stdout}${r.stderr}`;
   outputs.push(out, readFileSync(CALLS, 'utf8'));
