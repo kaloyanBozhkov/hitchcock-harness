@@ -1,0 +1,9 @@
+{
+  "_about": [
+    "Copy to blender/cast.json in the film: each previz tag (figure('ANNA')) pinned to a character and one model version, cast/<CID>-<name>/model/v<N>/; from (optional) is the library version it was copied from, library:<id>@v<n>. Run tools/blender/model.py check --film <film>; read by tools/blender/model.py, and later by the kit's beauty mode",
+    "Described in: tools/blender/README.md, Models"
+  ],
+  "cast": {
+    "ANNA": { "cid": "C01", "version": 1 }
+  }
+}
