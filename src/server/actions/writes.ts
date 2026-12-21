@@ -88,6 +88,30 @@ const LOCK_TRIES = 20;
 const LOCK_WAIT_MS = 50;
 const LOCK_STALE_MS = 30000;
 
+const age = (p: string): Promise<number | undefined> => fs.stat(p).then((st) => Date.now() - st.mtimeMs, () => undefined);
+
+/** Takes a lock older than LOCK_STALE_MS (a writer that died) out of the way; true when the lock may be tried again at
+ *  once. Only the waiter that makes `<lock>.takeover`, exclusively, may remove it, and only after looking at it again:
+ *  so of two waiters only one takes a stale lock, and none removes a fresh one made meanwhile. As schema.py's _stale. */
+async function takeStale(lock: string): Promise<boolean> {
+  const was = await age(lock);
+  if (was === undefined) return true;                      // let go of meanwhile
+  if (was <= LOCK_STALE_MS) return false;
+  const take = `${lock}.takeover`;
+  try {
+    await (await fs.open(take, 'wx')).close();
+  } catch {
+    if (((await age(take)) ?? 0) > LOCK_STALE_MS) await fs.rm(take, { force: true });   // a waiter that died taking over
+    return false;
+  }
+  try {
+    if (((await age(lock)) ?? 0) > LOCK_STALE_MS) await fs.rm(lock, { force: true });
+  } finally {
+    await fs.rm(take, { force: true });
+  }
+  return true;
+}
+
 async function withLock<T>(file: string, shown: string, run: () => Promise<T>): Promise<T> {
   const lock = `${file}.lock`;
   for (let i = 0; ; i++) {
@@ -96,9 +120,7 @@ async function withLock<T>(file: string, shown: string, run: () => Promise<T>): 
       break;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-      const age = await fs.stat(lock).then((st) => Date.now() - st.mtimeMs, () => undefined);
-      if (age === undefined) continue;                       // let go of meanwhile
-      if (age > LOCK_STALE_MS) { await fs.rm(lock, { force: true }); continue; }   // a writer that died
+      if (i < LOCK_TRIES - 1 && (await takeStale(lock))) continue;
       if (i >= LOCK_TRIES - 1) throw new WriteRefused(`${shown} is being written by another writer (${path.basename(lock)}); nothing written, try again`);
       await new Promise((r) => setTimeout(r, LOCK_WAIT_MS));
     }

@@ -190,23 +190,53 @@ class Changed(Exception):
     """A file that changed, or stayed locked, while a writer was about to replace it: nothing was written."""
 
 
+def _age(path):
+    """Seconds since path was written; None when it is not there."""
+    try:
+        return time.time() - os.path.getmtime(path)
+    except FileNotFoundError:
+        return None
+
+
+def _stale(lock):
+    """Take a lock older than LOCK_STALE seconds (a writer that died) out of the way; True when the lock may be tried
+    again at once. Only the waiter that makes <lock>.takeover, exclusively, may remove it, and only after looking at it
+    again: so of two waiters only one takes a stale lock, and none removes a fresh one made meanwhile. (A lock renamed
+    aside could be the fresh one.) As the app's takeStale (src/server/actions/writes.ts)."""
+    age = _age(lock)
+    if age is None:
+        return True                                     # let go of meanwhile
+    if age <= LOCK_STALE:
+        return False
+    take = lock + '.takeover'
+    try:
+        os.close(os.open(take, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        if (_age(take) or 0) > LOCK_STALE:              # a waiter that died taking over
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(take)
+        return False
+    try:
+        if (_age(lock) or 0) > LOCK_STALE:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(lock)
+    finally:
+        os.unlink(take)
+    return True
+
+
 @contextlib.contextmanager
 def locked(path):
     """<path>.lock, made exclusively and removed after: one writer at a time, this tool's or the app's. A lock older
-    than LOCK_STALE seconds is a writer that died, and is taken over."""
+    than LOCK_STALE seconds is a writer that died, and is taken over (_stale)."""
     lock = path + '.lock'
     for _ in range(LOCK_TRIES):
         try:
             os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
             break
         except FileExistsError:
-            try:
-                if time.time() - os.path.getmtime(lock) > LOCK_STALE:
-                    os.unlink(lock)
-                    continue
-            except FileNotFoundError:
-                continue
-            time.sleep(LOCK_WAIT)
+            if not _stale(lock):
+                time.sleep(LOCK_WAIT)
     else:
         raise Changed(f'{os.path.basename(path)} is being written by another writer ({os.path.basename(lock)}); nothing written, try again')
     try:
