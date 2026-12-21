@@ -12,7 +12,7 @@ const LEFT = ['src/components/edit/left.ts', 'src/components/edit/leftInput.ts',
 const TAKES = ['src/components/edit/shots.ts', 'src/server/edit/shots.ts', 'src/fixtures/shots.ts'];
 
 export default [
-  { file: 'scripts/accounts-test.ts', tier: 'quick', covers: ['src/server/claude/accounts.ts', 'src/server/claude/process.ts', 'src/server/claude/limit.ts', 'src/server/claude/stream.ts', 'src/server/claude/transcript.ts'], secs: 2 },
+  { file: 'scripts/accounts-test.ts', tier: 'quick', covers: ['src/server/claude/accounts.ts', 'src/server/envLocal.ts', 'src/server/claude/process.ts', 'src/server/claude/limit.ts', 'src/server/claude/stream.ts', 'src/server/claude/transcript.ts'], secs: 2 },
   { file: 'scripts/action-chip-test.ts', tier: 'quick', covers: ['src/components/lib/harnessAction.ts', 'src/components/shell/ActionChip.tsx'], secs: 1 },
   { file: 'scripts/addfilm-test.ts', tier: 'quick', covers: ['src/components/edit/shots.ts', 'src/components/edit/EditPage.tsx', 'src/server/edit/timeline.ts'], secs: 1 },
   { file: 'scripts/afterlock-test.ts', tier: 'quick', covers: ['src/components/lib/making.ts', 'src/components/flow/Making.tsx', 'src/components/edit/early.ts', 'src/components/lib/derive.ts', 'src/server/films/read/cast.ts', 'src/server/films/read/locations.ts', 'src/fixtures/afterlock.ts'], secs: 1 },

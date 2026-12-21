@@ -16,6 +16,7 @@ import { copyFile, lstat, mkdir, readdir, realpath, rename, stat, unlink, utimes
 import os from 'node:os';
 import path from 'node:path';
 import { claudeConfig, projectSlug } from './config';
+import { envLocal } from '../envLocal';
 import { isUsageLimitText } from './limit';
 import { COUNT_LINE } from '@/components/edit/shotCount';
 import { SETTLED_LINE } from '@/components/feed/settled';
@@ -29,23 +30,7 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 // ---- the setting
 
 /** A value from .env.local, read fresh each time (a change needs no restart), else from the server's environment. */
-function setting(name: string): string | undefined {
-  try {
-    const text = readFileSync(path.join(process.cwd(), '.env.local'), 'utf8');
-    let found: string | undefined;
-    for (const raw of text.split('\n')) {
-      const m = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=(.*)$`).exec(raw);
-      if (!m) continue;
-      let v = m[1].trim();
-      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
-      found = v;
-    }
-    if (found !== undefined) return found;
-  } catch {
-    // no .env.local: the environment below
-  }
-  return process.env[name];
-}
+const setting = envLocal;
 
 const expandHome = (p: string): string => (p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
 
