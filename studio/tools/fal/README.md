@@ -65,6 +65,7 @@ an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_F
 | `.default_for` | the default of its kind (one per kind, on and not blocked) |
 | `.blocked` | why it can never be used; naming it anywhere is refused or warned with these words (Hunyuan3D: its licence does not cover the EU) |
 | `.fields` | the client's role names (`prompt`, `image`, `model`, `height`, `text`, `voice`, `reference`) to the endpoint's input keys; every one is needed in an input; a dotted key is a nested one (`voice_setting.voice_id`) |
+| `.style_fields` | optional: where a style's limits go, set by `tools/blender/generate.py` only for the keys named. `faces`: `{"key", "min", "max"}`, the input that takes the style's `poly_budget` (Tripo `face_limit`, TRELLIS `decimation_target`, Meshy `target_polycount`), clamped to `min` and `max` with a warning; `avoid`: the input that takes the style's avoid words (Tripo H3.1 `negative_prompt`). Unlike `fields`, these are never needed in an input |
 | `.defaults` | input values put under each input |
 | `.output` | the result key of the file (`{url, content_type, file_name, file_size}`); a dotted path allowed (`model_urls.glb`), a number in it a list's index (`images.0`) |
 | `.ext` | the file's extension |

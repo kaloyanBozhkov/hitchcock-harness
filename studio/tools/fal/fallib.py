@@ -65,7 +65,10 @@ DEFAULT_SETTINGS = {'3d-text': 'HARNESS_FAL_DEFAULT_3D_TEXT', '3d-image': 'HARNE
                     'image': 'HARNESS_FAL_DEFAULT_IMAGE', 'voice': 'HARNESS_FAL_DEFAULT_VOICE'}
 TOP_KEYS = ('_about', 'default_budget_eur', 'default_ask', 'eur_per_usd', 'endpoints')
 RATE_KEYS = ('rate', 'checked', 'source')
-ENDPOINT_KEYS = ('label', 'kind', 'on', 'default_for', 'blocked', 'fields', 'defaults', 'output', 'ext', 'price', 'keep')
+ENDPOINT_KEYS = ('label', 'kind', 'on', 'default_for', 'blocked', 'fields', 'style_fields', 'defaults', 'output', 'ext',
+                 'price', 'keep')
+STYLE_ROLES = ('faces', 'avoid')                    # style_fields: the style's poly_budget and its avoid words
+FACES_KEYS = ('key', 'min', 'max')
 PRICE_KEYS = ('usd', 'unit', 'by', 'note', 'checked', 'page')
 FEED_PLACES = ('story', 'loc', 'views', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'elements', 'scenes', 'edit',
                'finish', 'sound', 'release')        # the app's FEED_PLACES (src/server/types.ts)
@@ -273,6 +276,7 @@ def catalogue_problems(cat):
                     out.append(f'{at}.price.by: a role in fields (the input the price counts the characters of)')
                 if ('by' in p) != bool(PER_CHARACTERS.match(str(p.get('unit', '')))):
                     out.append(f'{at}.price: a unit of characters ("1000 characters") goes with by, and by with it')
+        out += _style_fields_problems(at, e.get('style_fields'))
         if 'keep' in e and not (isinstance(e['keep'], list) and all(isinstance(k, str) and k for k in e['keep'])):
             out.append(f'{at}.keep: a list of result keys to keep in the receipt (a dotted path allowed)')
         d = e.get('default_for')
@@ -283,6 +287,27 @@ def catalogue_problems(cat):
                 out.append(f'{at}.default_for: a blocked or off endpoint cannot be a default')
             defaults.setdefault(d, []).append(eid)
     out += [f'default_for {k}: more than one ({", ".join(v)})' for k, v in defaults.items() if len(v) > 1]
+    return out
+
+
+def _style_fields_problems(at, sf):
+    """The problems of an endpoint's style_fields: {"faces": {"key", "min", "max"}, "avoid": "<input key>"}."""
+    if sf is None:
+        return []
+    at = f'{at}.style_fields'
+    if not isinstance(sf, dict):
+        return [f'{at}: an object of {" and ".join(STYLE_ROLES)} to the endpoint\'s input keys']
+    out = [f'{at}.{k}: not a style role ({", ".join(STYLE_ROLES)})' for k in sf if k not in STYLE_ROLES]
+    if 'avoid' in sf and not (isinstance(sf['avoid'], str) and sf['avoid']):
+        out.append(f'{at}.avoid: the input key the style\'s avoid words go to')
+    f = sf.get('faces')
+    if f is not None:
+        if not (isinstance(f, dict) and isinstance(f.get('key'), str) and f['key']):
+            return out + [f'{at}.faces: {{"key": "<input key>", "min": n, "max": n}} (min and max optional)']
+        out += [f'{at}.faces.{k}: not a key of faces' for k in f if k not in FACES_KEYS]
+        out += [f'{at}.faces.{k}: a number above 0' for k in ('min', 'max') if k in f and not (_num(f[k]) and f[k] > 0)]
+        if _num(f.get('min')) and _num(f.get('max')) and f['min'] > f['max']:
+            out.append(f'{at}.faces: min is above max')
     return out
 
 

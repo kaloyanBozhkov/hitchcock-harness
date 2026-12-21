@@ -8,22 +8,26 @@
  "endpoints": {
   "tripo3d/h3.1/text-to-3d": {
    "label": "Tripo H3.1 text-to-3D", "kind": "3d-text", "on": true, "default_for": "3d-text",
-   "fields": { "prompt": "prompt" }, "defaults": {}, "output": "model_mesh", "ext": ".glb",
+   "fields": { "prompt": "prompt" }, "style_fields": { "faces": { "key": "face_limit", "min": 1000, "max": 2000000 }, "avoid": "negative_prompt" },
+   "defaults": {}, "output": "model_mesh", "ext": ".glb",
    "price": { "usd": 0.20, "unit": "request", "note": "standard textures (the default); none $0.10, HD $0.30, +$0.20 detailed geometry, +$0.05 quad", "checked": "2026-12-21", "page": "https://fal.ai/models/tripo3d/h3.1/text-to-3d" }
   },
   "tripo3d/tripo/v2.5/image-to-3d": {
    "label": "Tripo v2.5 image-to-3D", "kind": "3d-image", "on": true, "default_for": "3d-image",
-   "fields": { "image": "image_url" }, "defaults": { "texture": "standard" }, "output": "model_mesh", "ext": ".glb",
+   "fields": { "image": "image_url" }, "style_fields": { "faces": { "key": "face_limit", "min": 1000, "max": 2000000 } },
+   "defaults": { "texture": "standard" }, "output": "model_mesh", "ext": ".glb",
    "price": { "usd": 0.30, "unit": "request", "note": "standard textures; none $0.20, HD $0.40, +$0.05 style or quad", "checked": "2026-12-21", "page": "https://fal.ai/models/tripo3d/tripo/v2.5/image-to-3d" }
   },
   "fal-ai/trellis-2": {
    "label": "TRELLIS 2", "kind": "3d-image", "on": true,
-   "fields": { "image": "image_url" }, "defaults": { "resolution": 1024 }, "output": "model_glb", "ext": ".glb",
+   "fields": { "image": "image_url" }, "style_fields": { "faces": { "key": "decimation_target", "min": 5000, "max": 2000000 } },
+   "defaults": { "resolution": 1024 }, "output": "model_glb", "ext": ".glb",
    "price": { "usd": 0.30, "unit": "request", "note": "1024; 512 $0.25, 1536 $0.35", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/trellis-2" }
   },
   "fal-ai/meshy/v6/image-to-3d": {
    "label": "Meshy 6 image-to-3D", "kind": "3d-image", "on": true,
-   "fields": { "image": "image_url" }, "defaults": {}, "output": "model_glb", "ext": ".glb",
+   "fields": { "image": "image_url" }, "style_fields": { "faces": { "key": "target_polycount", "min": 100, "max": 300000 } },
+   "defaults": {}, "output": "model_glb", "ext": ".glb",
    "price": { "usd": 1.20, "unit": "request", "note": "standard textures (fal's default should_texture: true); $0.80 untextured; +$0.20 rigging, +$0.12 an animation clip", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/meshy/v6/image-to-3d" }
   },
   "fal-ai/meshy/rigging": {

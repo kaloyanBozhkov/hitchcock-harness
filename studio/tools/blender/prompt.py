@@ -2,7 +2,8 @@
 
     python tools/blender/prompt.py <id | path> "<description>" [--kind character|prop] [--film <film>] [--json]
 
-prints "prompt: <the prompt>" and, when the style has avoid words, "avoid: <them>". The parts are the style's
+prints "prompt: <the prompt>" and, when the style has avoid words, "avoid: <them>"; generate.py sends those words to the
+endpoint's negative prompt where it has one (its catalogue style_fields, tools/fal/endpoints.json). The parts are the style's
 modelling.prompt_prefix, the description, then character_suffix (default) or prop_suffix with --kind prop; each is
 stripped of spaces and of commas at its ends (the description also of a full stop at its end), an empty one is left out,
 and the rest are joined with ", ". --film uses the film's frozen copy, blender/style.json (the style may then be left
@@ -11,6 +12,7 @@ endpoint or null. Exit 0 ok, 1 an empty description or a style with problems, 2 
 
     assemble(style, description, kind='character') -> str   the prompt, for a resolved style (style.load)
     clean_description(s) -> str                 the description as it goes in: no spaces, commas or full stop at its ends
+    avoid(style) -> str                          the style's avoid words as printed and sent ("" for none)
 Standard library only. Tested by tools/blender/test_style.py and the app's scripts/style-presets-test.ts."""
 import argparse, json, os, sys
 
@@ -36,6 +38,11 @@ def assemble(style, description, kind='character'):
     m = style['modelling']
     parts = (_part(m['prompt_prefix']), clean_description(description), _part(m[f'{kind}_suffix']))
     return ', '.join(p for p in parts if p)
+
+
+def avoid(style):
+    """The style's avoid words, as printed and sent: without spaces and commas at their ends."""
+    return _part(style['modelling']['avoid'])
 
 
 def main():
@@ -65,14 +72,14 @@ def main():
         sys.exit('the description is empty; say what the model is, e.g. "a grumpy baker in an apron"')
 
     prompt = assemble(style, description, A.kind)
-    avoid = _part(style['modelling']['avoid'])
+    words = avoid(style)
     if A.json:
         print(json.dumps({'style': style['id'], 'version': style['version'], 'kind': A.kind, 'prompt': prompt,
-                          'avoid': avoid, 'generator': style['modelling']['generator']}, ensure_ascii=False))
+                          'avoid': words, 'generator': style['modelling']['generator']}, ensure_ascii=False))
         return
     print(f'prompt: {prompt}')
-    if avoid:
-        print(f'avoid: {avoid}')
+    if words:
+        print(f'avoid: {words}')
 
 
 if __name__ == '__main__':

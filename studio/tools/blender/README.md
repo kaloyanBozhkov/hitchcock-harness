@@ -16,9 +16,13 @@ from the studio folder with `.venv/bin/python`.
   `model.load(path)`, which returns it or raises `ModelError`. Library models (Library models, below):
   `model.py new|next|hand-in|check <id>`.
 - `generate.py`: a character's model generated on fal.ai in the film's style (tools/fal/README.md).
-  `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--endpoint <id>] [--go "<words>"]`
+  `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--style <id | path>] [--endpoint <id>] [--go "<words>"]`
   writes the quote and its go card; after the go, `generate.py run <film> --quote <QID>` puts the file in
-  `cast/<CID>-<name>/model/source/` with its receipt and prints the `generated` provenance for `model.json`.
+  `cast/<CID>-<name>/model/source/` with its receipt and prints the `generated` provenance for `model.json`. The style's
+  `poly_budget` and `avoid` words go to the inputs the endpoint takes for them (its catalogue `style_fields`), and the
+  quote's words name the faces sent (`C01 Baker model · 15,000 faces`). A film keeps its frozen style: `--style` may name
+  it, and naming another is refused. A film without one (an experiment, `new_film.py` without `--video blender`) needs
+  `--style`, so one film can try several styles, each quote named by its style (`C01 Baker model · style cute v1`).
 - `dialogue.py`: a scene's dialogue track, the film's recorded lines at the previz times (Dialogue track, below).
   `dialogue.py --film <film> --id <G> [--take N | --from <take json>] [--json]`. Tested by `test_dialogue.py` and the
   app's `scripts/blender-dialogue-test.ts`.
@@ -121,9 +125,9 @@ yet: the kit's beauty mode, import, animation and lip-sync do, in later mileston
 | `prompt_prefix` | string | `""` | Look words before the description, for characters and props alike |
 | `character_suffix` | string | `"T-pose, full body, plain background"` | Words after a character's description |
 | `prop_suffix` | string | `"single object, plain background"` | Words after a prop's description |
-| `avoid` | string | `""` | Words the generator should avoid, printed on their own `avoid:` line |
+| `avoid` | string | `""` | Words the generator should avoid, printed on their own `avoid:` line; `generate.py` sends them as the endpoint's negative prompt where it has one (Tripo H3.1 `negative_prompt`) |
 | `generator` | a fal endpoint id in lower case (`owner/model`, more `/parts` allowed), or `null` | `null` | The preferred fal endpoint for this style; `null` uses the settings default. `check` validates only its shape |
-| `poly_budget` | integer 500–500000 | `30000` | The most triangles a character may have |
+| `poly_budget` | integer 500–500000 | `30000` | The most triangles a character may have; `generate.py` sends it to the endpoint's face or polygon field (Tripo `face_limit`, TRELLIS `decimation_target`, Meshy `target_polycount`), clamped to that field's range with a warning |
 | `head_to_height` | number 0.1–0.7, or `null` | `null` | Head height divided by total height; import warns outside ±25 % of it. `null`: no check |
 
 **Prompt assembly** (`prompt.py`): `prompt_prefix`, the description, then `character_suffix` (or `prop_suffix` with

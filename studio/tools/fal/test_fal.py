@@ -446,6 +446,19 @@ class Voices(Fal):
                      f'endpoints.{CLONE}.keep: a list'):
             self.assertTrue(any(p.startswith(want) for p in probs), (want, probs))
 
+    def test_catalogue_checks_style_fields(self):
+        cat = fallib.catalogue()
+        e = cat['endpoints']
+        e[TRIPO]['style_fields'] = {'faces': {'key': 'face_limit', 'min': 9, 'max': 1}, 'colour': 'x'}
+        e[TRELLIS]['style_fields'] = {'faces': {'min': 1}, 'avoid': ''}
+        e[MESHY]['style_fields'] = []
+        probs = fallib.catalogue_problems(cat)
+        for want in (f'endpoints.{TRIPO}.style_fields.colour: not a style role', f'endpoints.{TRIPO}.style_fields.faces: min is above max',
+                     f'endpoints.{TRELLIS}.style_fields.faces: {{"key"', f'endpoints.{TRELLIS}.style_fields.avoid: the input key',
+                     f'endpoints.{MESHY}.style_fields: an object'):
+            self.assertTrue(any(p.startswith(want) for p in probs), (want, probs))
+
+
 class Budget(Fal):
     def brief(self, text):
         p = os.path.join(self.film, 'brief.md')
