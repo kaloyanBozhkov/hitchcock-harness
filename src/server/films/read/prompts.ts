@@ -2,8 +2,9 @@
 // verdict and the media list as it will be sent (every reference at its number), the shots, and the credits the
 // generation would cost at the rate spend.md shows for seedance_2_5 at that resolution. Read on request only
 // (GET /api/films/[film]/go): prompt texts run to 25,000 characters, too much for every FilmState frame. A scene on
-// Blender (videoOf, src/lib/video.ts) has neither the seedance warnings nor the seedance rate: its quote is not this one.
-import type { GoCheck, GoDiffOp, GoMediaItem, GoPrompt, GoRate, GoReview, GoScene, GoShot } from '../../types';
+// Blender (videoOf, src/lib/video.ts) has neither the seedance warnings nor the seedance rate, nor a prompt to check:
+// its quote is its render quote, blender/<G>/<G>-render-quote.json, at 0 credits and about N minutes of the Mac.
+import type { GoCheck, GoDiffOp, GoMediaItem, GoPrompt, GoRate, GoReview, GoScene, GoShot, RenderQuote, SceneRef } from '../../types';
 import type { SceneRefX } from './scenes';
 import type { SpendLineX } from './spend';
 import { abs, asNumber, asRecord, asString, exists, natCmp, readJson, readText, type FilmCtx } from '../util';
@@ -189,6 +190,40 @@ async function readBalance(ctx: FilmCtx): Promise<GoReview['balance']> {
   return found;
 }
 
+/** A Blender scene's render quote file, beside its other Blender files (studio/templates/blender/render-quote.json). */
+export const renderQuotePath = (id: string): string => `blender/${id}/${id}-render-quote.json`;
+
+/** What is wrong with a render quote's JSON, in words; undefined when it reads. An unknown key is ignored. */
+function quoteProblem(j: Record<string, unknown> | undefined): string | undefined {
+  if (!j) return 'it is not a JSON object';
+  const m = j.minutes;
+  if (typeof m !== 'number' || !Number.isFinite(m) || m <= 0) return 'minutes must be a number above 0';
+  if (m > 1440) return 'minutes must be at most 1440 (a day)';
+  if (!asString(j.basis)?.trim()) return 'basis must say where the minutes came from';
+  if (j.resolution !== undefined && j.resolution !== '480p' && j.resolution !== '1080p') return 'resolution must be 480p or 1080p';
+  if (j.written !== undefined && !(typeof j.written === 'string' && /^\d{4}-\d\d-\d\d$/.test(j.written))) return 'written must be a day, as 2026-12-22';
+  return undefined;
+}
+
+/** A Blender scene's render quote: the quote, what does not read in it, or undefined while the file is not written. */
+export async function readRenderQuote(ctx: FilmCtx, id: string): Promise<RenderQuote | { problem: string; path: string } | undefined> {
+  const path = renderQuotePath(id);
+  const text = await readText(abs(ctx, path));
+  if (text === undefined) return undefined;
+  let j: Record<string, unknown> | undefined;
+  try { j = asRecord(JSON.parse(text)); } catch { return { problem: 'it is not valid JSON', path }; }
+  const problem = quoteProblem(j);
+  if (problem || !j) return { problem: problem ?? 'it is not a JSON object', path };
+  return { minutes: j.minutes as number, basis: String(j.basis).trim(), resolution: j.resolution === '1080p' ? '1080p' : '480p', path };
+}
+
+/** What FilmState keeps of a scene's render quote (SceneRef.renderQuote): its minutes, or its problem. */
+export async function renderQuoteRef(ctx: FilmCtx, id: string): Promise<Pick<SceneRef, 'renderQuote'>> {
+  const q = await readRenderQuote(ctx, id);
+  if (!q) return {};
+  return { renderQuote: 'problem' in q ? { problem: q.problem, path: q.path } : { minutes: q.minutes, path: q.path } };
+}
+
 /** The newest take of a scene and the prompt version spend.md says it ran ("S1 prompt v6, take 1"). */
 function lastTakeOf(sc: SceneRefX, lines: SpendLineX[]): GoScene['lastTake'] {
   const takes = sc.takes.filter((t) => t.kind === 'take');
@@ -222,8 +257,16 @@ export async function readGo(ctx: FilmCtx, film: string, scenes: SceneRefX[], sp
     const idx = at < 0 ? sc.promptVersions.length - 1 : at;
     const latest = sc.promptVersions[idx];
     const { shots, duration: shotsSeconds } = await readShots(ctx, sc);
+    const blender = onBlender(sc.id);
     let prompt: GoPrompt | undefined;
-    if (!latest) blockers.push('no prompt yet');
+    let render: RenderQuote | undefined;
+    // a Blender scene sends no prompt and no media list: its go waits for its render quote
+    if (blender) {
+      const q = await readRenderQuote(ctx, sc.id);
+      if (!q) blockers.push(`no render quote yet (${renderQuotePath(sc.id)})`);
+      else if ('problem' in q) blockers.push(`the render quote does not read: ${q.problem}`);
+      else render = q;
+    } else if (!latest) blockers.push('no prompt yet');
     else {
       const text = (await readText(abs(ctx, latest.path))) ?? '';
       const prevRef = sc.promptVersions[idx - 1];
@@ -253,19 +296,19 @@ export async function readGo(ctx: FilmCtx, film: string, scenes: SceneRefX[], sp
       // the length the prompt states: "27 seconds. 8 shots" (SCENE CONTEXT) or "sequence, 27 seconds" (FORMAT MODE)
       const said = (/(?<![\d.])(\d+(?:\.\d+)?)\s+seconds[.:,]\s+(?:\d+|[a-z]+)\s+shots/i.exec(text) ?? /sequence,\s*(\d+(?:\.\d+)?)\s+seconds/i.exec(text))?.[1];
       if (sent !== undefined && said && Math.ceil(Number(said)) !== sent) warns.push(`the prompt says ${said} seconds; the media list asks for ${sent} s`);
-      if (!onBlender(sc.id)) {
-        if (media && media.settings.model && media.settings.model !== 'seedance_2_5') warns.push(`model ${media.settings.model}, not seedance_2_5`);
-        if (media?.settings.resolution === '480p' && media.settings.draft === false) warns.push('480p without draft: it could never be finalized to 1080p');
-      }
+      if (media && media.settings.model && media.settings.model !== 'seedance_2_5') warns.push(`model ${media.settings.model}, not seedance_2_5`);
+      if (media?.settings.resolution === '480p' && media.settings.draft === false) warns.push('480p without draft: it could never be finalized to 1080p');
     }
     const takes = sc.takes.filter((t) => t.kind === 'take').length;
     const duration = prompt?.media?.settings.duration ?? (shotsSeconds !== undefined ? Math.ceil(shotsSeconds) : sc.seconds !== undefined ? Math.ceil(sc.seconds) : undefined);
     const res = prompt?.media?.settings.resolution ?? '480p';
-    const rate = onBlender(sc.id) ? undefined : rateFor(res);
+    const rate = blender ? undefined : rateFor(res);
     out.push({
       id: sc.id, title: sc.title, folder: sc.folder, seconds: sc.seconds, shotsSeconds, shots, versions, prompt, takes,
-      lastTake: lastTakeOf(sc, spend), ready: blockers.length === 0, blockers, warnings: warns, duration,
-      credits: duration !== undefined && rate ? Math.round(duration * rate.crPerSec * 100) / 100 : undefined,
+      lastTake: lastTakeOf(sc, blender ? [] : spend), ready: blockers.length === 0, blockers, warnings: warns, duration,
+      credits: blender ? (render ? 0 : undefined) : duration !== undefined && rate ? Math.round(duration * rate.crPerSec * 100) / 100 : undefined,
+      // the route and the quote only on a Blender scene: a Higgsfield one is as it was
+      ...(blender ? { route: 'blender' as const, ...(render ? { render } : {}) } : {}),
     });
   }
   out.sort((a, b) => natCmp(a.id, b.id));
@@ -277,5 +320,7 @@ export async function readGo(ctx: FilmCtx, film: string, scenes: SceneRefX[], sp
   if (!rate && !allBlender) warnings.push(`spend.md has no paid seedance_2_5 ${res} row yet, so no rate to quote from`);
   const multi = new Set(seedance.map((s) => s.prompt?.media?.settings.resolution).filter(Boolean));
   if (multi.size > 1) warnings.push(`the scenes ask for different resolutions (${[...multi].join(', ')}); each is quoted at its own rate`);
-  return { film, scenes: out, rate, balance: await readBalance(ctx), warnings };
+  const renders = out.filter((s) => s.route === 'blender');
+  const renderMinutes = renders.length ? { renderMinutes: renders.reduce((a, s) => a + (s.render?.minutes ?? 0), 0) } : {};
+  return { film, scenes: out, rate, balance: await readBalance(ctx), warnings, ...renderMinutes };
 }

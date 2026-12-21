@@ -12,6 +12,8 @@ import { fullFileOf, fullJobOf, type FullPass } from '@/components/takes/fullJob
 import { fileComplete } from '../../edit/complete';
 import { abs, exists, isoDay, list, natCmp, readJson, readText, statOf, tables, VIDEO_RE, asRecord, asNumber, type FilmCtx } from '../util';
 import { reSceneId } from '@/lib/scene-id';
+import { videoOf, type FilmVideo } from '@/lib/video';
+import { renderQuoteRef } from './prompts';
 
 export interface TakeExtra {
   folder: string;                 // the scene or pick-up folder the take lives in
@@ -286,10 +288,12 @@ async function readTakes(
   return out;
 }
 
+/** `video`: the film's route (its brief's Video lines), so a scene on Blender carries its render quote. */
 export async function readScenes(
   ctx: FilmCtx,
   spend: SpendLineX[],
   reviewMisses: ReviewMiss[],
+  video?: FilmVideo,
 ): Promise<{ scenes: SceneRefX[]; layout?: 'blocks' | 'generations'; unassignedPickups: PickupInfo[] }> {
   const spendByJob = (id: string): SpendLineX[] => spend.filter((l) => l.jobId && (id.startsWith(l.jobId) || l.jobId.startsWith(id.slice(0, 8))));
   const layouts = ['generations', 'blocks'] as const;
@@ -348,6 +352,8 @@ export async function readScenes(
       const previzDir = await list(abs(ctx, `previz/${sid}`));
       const previzFiles = previzDir.filter((f) => /-previz-take-\d+\.mp4$/.test(f.name)).map((f) => f.name).sort(natCmp);
       const previzTakes = previzFiles.length || undefined;
+      // a scene on Blender: its render quote (read for no Higgsfield scene, which keeps no key)
+      const quote = videoOf({ video }, sid).backend === 'blender' ? await renderQuoteRef(ctx, sid) : {};
       scenes.push({
         id: sid,
         title: sf?.title ?? sid,
@@ -360,6 +366,7 @@ export async function readScenes(
         promptVersions: pv,
         ...(views.length ? { shotViews: views } : {}),
         ...(sf ? { names: sf.names } : {}),
+        ...quote,
         takes,
         previzPath: previzFiles.length ? `previz/${sid}/${previzFiles[previzFiles.length - 1]}` : undefined,
         more: {

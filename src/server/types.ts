@@ -133,6 +133,9 @@ export interface SceneRef {
   /** The cast, look and prop IDs the scene file names (C01, C01b, C06a, P02), in the order they first appear: who and
    *  what is in the scene, as the Cast tab shows it (lib/castKinds.ts). Undefined while the scene has no scene file. */
   names?: string[];
+  /** A Blender scene's render quote (blender/<G>/<G>-render-quote.json): its minutes, or what does not read in it.
+   *  Read for a scene on Blender only (videoOf); absent while the file is not written, and on every Higgsfield scene. */
+  renderQuote?: { minutes: number; path: string } | { problem: string; path: string };
 }
 /** The painted view behind one shot: the shot's number in its scene, the view's [TAG] in the prompt, its file relative
  *  to the film folder (locations/L02-shore/L02-shore-back-v2.png), and the prompt version it was read from. */
@@ -929,11 +932,21 @@ export interface GoScene {
   prompt?: GoPrompt;            // the newest version
   takes: number;                // takes (not pick-ups) the scene has
   lastTake?: { id: string; version?: string; date?: string };  // the newest take and the prompt version it ran
-  ready: boolean;               // newest prompt checked PASS, with a media list whose files are all there
+  ready: boolean;               // newest prompt checked PASS, with a media list whose files are all there (Blender: its render quote reads)
   blockers: string[];           // why not: "v6 has no check yet", "I3 missing: props/…", …
   warnings: string[];           // what to look at: "the media list sends 25 s; the shots file says 27 s"
   duration?: number;            // the seconds the job asks for (the media list's settings, else the shots file rounded up)
-  credits?: number;             // duration × the rate
+  credits?: number;             // duration × the rate; 0 for a Blender scene whose render quote reads
+  route?: 'blender';            // a scene on Blender (videoOf); absent on a Higgsfield scene
+  render?: RenderQuote;         // a Blender scene's render quote, when it reads
+}
+/** A Blender scene's render quote, blender/<G>/<G>-render-quote.json (studio/templates/blender/render-quote.json):
+ *  about how long its take holds the Mac, and where that number came from. A render costs 0 credits. */
+export interface RenderQuote {
+  minutes: number;              // above 0, at most 1440
+  basis: string;                // "S1 previz take 4: 1.8 min a run on the beauty lane (blender-runs.log, 3 runs) × 8 …"
+  resolution: '480p' | '1080p'; // 480p when the file does not say
+  path: string;                 // the file, relative to the film folder
 }
 export interface GoRate {
   crPerSec: number;             // 3
@@ -947,6 +960,7 @@ export interface GoReview {
   rate?: GoRate;
   balance?: { credits: number; date?: string; source: string };   // the last balance the record mentions
   warnings: string[];
+  renderMinutes?: number;       // the ready Blender scenes' render minutes together; only on a film with a Blender scene
 }
 
 // ---- Notifications (9 Nov). One server-wide SSE (GET /api/notify) of what happened in any film's thread,
