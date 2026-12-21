@@ -444,7 +444,7 @@ def report(agents, runs, sess, use_files, n_failed=0):
         print('WRAPPER TIMES (the wrapper\'s own last line): %d runs' % len(wr))
         print('kind | lane | runs | wait mean / median min | run mean / median min')
         for m in kinds:
-            for ln in ('render', 'fast'):
+            for ln in ('render', 'fast', 'beauty'):
                 x = [r for r in wr if r['mode'] == m and r['lane'] == ln]
                 if x: print('%s | %s | %d | %s / %s | %s / %s' % (m, ln, len(x), *stats([r['wait_s'] for r in x]), *stats([r['run_s'] for r in x])))
     if use_files:

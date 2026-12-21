@@ -14,7 +14,12 @@ number may take a freed slot, so a new run never jumps one that has waited longe
 A fast lane for runs that render nothing: --project, --shots-file, --build, --facts and tools/previz/build_location.py only build
 the scene and print or write text. They never take a render slot: they have their own FAST_SLOTS (default 3, slot files
 line-fast-N, their own queue), so a camera question is not stuck behind takes.
-Every run ends with one line: `blender_run: <lane> slot N, waited W s, ran R s, exit E` (timing.py reads it).
+A beauty lane for a Blender film's beauty renders (--beauty draft|final, or --beauty=...; a fast flag still wins): EEVEE
+with the style's materials, about three times a grey render's memory, and much longer. They never take a render slot either:
+they have their own BEAUTY_SLOTS (default 2, never more than three; slot files line-beauty-N, their own queue
+line-queue-beauty/, the live file line-beauty-slots works as line-slots does), so a long beauty take never holds up previz.
+Every run ends with one line: `blender_run: <lane> slot N, waited W s, ran R s, exit E`, where <lane> is render, fast or
+beauty (timing.py reads it).
 
 The memory check. A grey previz render can take about 2 GB; a few at once can fill a 16 GB Mac's memory. SLOTS stays the
 ceiling; a render also waits while the Mac has no room for one more:
@@ -24,7 +29,10 @@ ceiling; a render also waits while the Mac has no room for one more:
   - the line stays first come, first served: the run at the head waits for memory and the others wait behind it.
 MEM_CHECK=0 in a run's environment switches the check off for that run; a number in <studio>/scratch.nosync/previz-blender/line-mem-need changes
 MEM_NEED_GB while renders wait. The fast lane is never held (its runs render nothing).
-A render also prints `blender_run: memory: <free> GB free at the start, waited M s for memory, peak <P> GB`, and every
+A beauty render has the same check with its own numbers: BEAUTY_MEM_NEED_GB (6; the live file line-beauty-mem-need), and
+the first BEAUTY_MEM_MIN_PARALLEL (1) beauty renders always start. Memory is one pool: each render started in the last
+MEM_RAMP_S seconds counts as its own lane's need, whichever lane is asking, and the MEM_MIN_PARALLEL floor counts both lanes.
+A render (previz or beauty) also prints `blender_run: memory: <free> GB free at the start, waited M s for memory, peak <P> GB`, and every
 run adds one line to <studio>/scratch.nosync/previz-blender/blender-runs.log, so the limit can be set from what was measured.
 Every file of the line lives in the studio folder (<studio> is the folder that holds tools/), never in /tmp, so every agent
 of this studio shares one line; BLENDER_RUN_PREFIX and BLENDER_RUN_LOG choose other places."""
@@ -34,6 +42,7 @@ BLENDER = os.environ.get('BLENDER_BIN', '/Applications/Blender.app/Contents/MacO
 SLOTS = int(os.environ.get('SLOTS', 3))
 MAX_SLOTS = 3                                   # the ceiling for SLOTS and the live file alike
 FAST_SLOTS = int(os.environ.get('FAST_SLOTS', 3))
+BEAUTY_SLOTS = int(os.environ.get('BEAUTY_SLOTS') or 2)
 STUDIO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # tools/previz/ -> the studio
 LINE_DIR = os.path.join(STUDIO, 'scratch.nosync', 'previz-blender')
 PREFIX = os.environ.get('BLENDER_RUN_PREFIX', os.path.join(LINE_DIR, 'line'))   # the tests use their own, so they never touch the real line
@@ -45,25 +54,32 @@ MEM_CHECK = os.environ.get('MEM_CHECK', '1') != '0'
 MEM_NEED_GB = float(os.environ.get('MEM_NEED_GB', 3))
 MEM_RAMP_S = float(os.environ.get('MEM_RAMP_S', 45))
 MEM_MIN_PARALLEL = int(os.environ.get('MEM_MIN_PARALLEL', 4))
+BEAUTY_MEM_NEED_GB = float(os.environ.get('BEAUTY_MEM_NEED_GB') or 6)
+BEAUTY_MEM_MIN_PARALLEL = int(os.environ.get('BEAUTY_MEM_MIN_PARALLEL', 1))
 RUN_LOG = os.environ.get('BLENDER_RUN_LOG', os.path.join(LINE_DIR, 'blender-runs.log'))
 FAST_FLAGS = ('--project', '--shots-file', '--build', '--facts')
 FAST_SCRIPTS = ('build_location.py',)
-LANES = {'render': dict(slot=PREFIX + '-slot-%d', queue=PREFIX + '-queue'),
-         'fast': dict(slot=PREFIX + '-fast-%d', queue=PREFIX + '-queue-fast')}
+# each lane's slot files and queue; the render and beauty lanes also their slots setting, live files and memory need
+LANES = {'render': dict(slot=PREFIX + '-slot-%d', queue=PREFIX + '-queue', env='SLOTS', slots=SLOTS, live=LIVE, need=MEM_NEED_GB, mem_live=MEM_LIVE),
+         'fast': dict(slot=PREFIX + '-fast-%d', queue=PREFIX + '-queue-fast'),
+         'beauty': dict(slot=PREFIX + '-beauty-%d', queue=PREFIX + '-queue-beauty', env='BEAUTY_SLOTS', slots=BEAUTY_SLOTS,
+                        live=PREFIX + '-beauty-slots', need=BEAUTY_MEM_NEED_GB, mem_live=PREFIX + '-beauty-mem-need')}
 
 
 def slots(lane):
     if lane == 'fast': return max(1, FAST_SLOTS)
-    if 'SLOTS' in os.environ: return max(1, min(MAX_SLOTS, SLOTS))        # an explicit SLOTS for this run beats the live file
+    L = LANES[lane]
+    if os.environ.get(L['env']): return max(1, min(MAX_SLOTS, L['slots']))   # an explicit SLOTS (BEAUTY_SLOTS) for this run beats the live file
     try:
-        return max(1, min(MAX_SLOTS, int(open(LIVE).read().strip())))
+        return max(1, min(MAX_SLOTS, int(open(L['live']).read().strip())))
     except (OSError, ValueError):
-        return SLOTS
+        return L['slots']
 NOISE = ('Fra:', 'Read prefs', 'Shadow buffer full', 'Saved: ', 'Time: ', 'Append frame')
 
 
 def lane_of(script, rest):
-    return 'fast' if os.path.basename(script) in FAST_SCRIPTS or any(f in rest for f in FAST_FLAGS) else 'render'
+    if os.path.basename(script) in FAST_SCRIPTS or any(f in rest for f in FAST_FLAGS): return 'fast'
+    return 'beauty' if any(a == '--beauty' or a.startswith('--beauty=') for a in rest) else 'render'
 
 
 def _alive(pid):
@@ -142,18 +158,20 @@ def watch_peak(pid, out, stop):
         stop.wait(2)
 
 
-def need_gb():
+def need_gb(lane='render'):
+    L = LANES[lane]
     try:
-        return max(0.5, float(open(MEM_LIVE).read().strip()))
+        return max(0.5, float(open(L['mem_live']).read().strip()))
     except (OSError, ValueError):
-        return MEM_NEED_GB
+        return L['need']
 
 
-def renders_running():
-    """(how many renders hold a slot, how many of them started in the last MEM_RAMP_S seconds)"""
-    n = young = 0; now = time.time()
+def live_renders():
+    """[(lane, started in the last MEM_RAMP_S seconds)] for each render that holds a slot. A running file holds its lane;
+    an empty one (written by a wrapper from before the beauty lane) is a render's."""
+    runs = []; now = time.time()
     try: names = os.listdir(RUNNING)
-    except OSError: return 0, 0
+    except OSError: return runs
     for f in names:
         path = os.path.join(RUNNING, f)
         try: pid = int(f)
@@ -162,23 +180,37 @@ def renders_running():
             try: os.remove(path)
             except OSError: pass
             continue
-        n += 1
-        try:
-            if now - os.path.getmtime(path) < MEM_RAMP_S: young += 1
-        except OSError: pass
-    return n, young
+        try: lane = 'beauty' if open(path).read().strip() == 'beauty' else 'render'
+        except OSError: lane = 'render'
+        try: young = now - os.path.getmtime(path) < MEM_RAMP_S
+        except OSError: young = False
+        runs.append((lane, young))
+    return runs
 
 
-def room(lane, read=memory_now, running=renders_running):
-    """(may a render start now, why not, GB free). Never holds the fast lane, a run with MEM_CHECK=0, or the first
-    MEM_MIN_PARALLEL renders."""
-    if lane != 'render' or not MEM_CHECK: return True, '', None
+def renders_running(runs=None):
+    """(how many renders hold a slot, how many of them started in the last MEM_RAMP_S seconds), of both lanes"""
+    runs = live_renders() if runs is None else runs
+    return len(runs), sum(1 for _, y in runs if y)
+
+
+def young_gb(runs):
+    """the GB counted as already taken by the renders that started in the last MEM_RAMP_S seconds, each at its lane's need"""
+    return sum(need_gb(ln) * sum(1 for l, y in runs if y and l == ln) for ln in ('render', 'beauty'))
+
+
+def room(lane, read=memory_now, running=live_renders):
+    """(may a render start now, why not, GB free). Never holds the fast lane, a run with MEM_CHECK=0, the first
+    MEM_MIN_PARALLEL renders, or the first BEAUTY_MEM_MIN_PARALLEL beauty renders."""
+    if lane == 'fast' or not MEM_CHECK: return True, '', None
     free, level = read()
-    n, young = running()
-    if free is None or n < MEM_MIN_PARALLEL: return True, '', free
-    need = need_gb()
+    runs = running()
+    n, young = renders_running(runs)
+    first = sum(1 for l, _ in runs if l == 'beauty') < BEAUTY_MEM_MIN_PARALLEL if lane == 'beauty' else n < MEM_MIN_PARALLEL
+    if free is None or first: return True, '', free
+    need = need_gb(lane)
     if level > 1: return False, 'macOS reports memory pressure', free
-    if free - young * need < need:
+    if free - young_gb(runs) < need:
         return False, '%.1f GB free, %.0f GB needed%s' % (free, need, ', %d render%s just started' % (young, '' if young == 1 else 's') if young else ''), free
     return True, '', free
 
@@ -197,8 +229,9 @@ def acquire(lane):
                         fh = open(L['slot'] % i, 'w')
                         try:
                             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                            if lane == 'render':
-                                os.makedirs(RUNNING, exist_ok=True); open(os.path.join(RUNNING, str(os.getpid())), 'w').close()
+                            if lane != 'fast':
+                                os.makedirs(RUNNING, exist_ok=True)
+                                with open(os.path.join(RUNNING, str(os.getpid())), 'w') as rf: rf.write(lane)
                             return fh, i, time.time() - t0, mem_wait, free
                         except BlockingIOError:
                             fh.close()
@@ -207,7 +240,7 @@ def acquire(lane):
                     if time.time() - said_mem > 60:
                         print('waiting for memory... (%s; %d renders running)' % (why, renders_running()[0]), flush=True); said_mem = time.time()
             if not said and time.time() - t0 > 2:
-                print('waiting for a Blender %sslot... (ticket %d, %d ahead)' % ('fast-lane ' if lane == 'fast' else '', n, k), flush=True); said = True
+                print('waiting for a Blender %sslot... (ticket %d, %d ahead)' % ({'fast': 'fast-lane ', 'beauty': 'beauty '}.get(lane, ''), n, k), flush=True); said = True
             time.sleep(1)
     finally:
         try: os.remove(ticket)
@@ -219,11 +252,11 @@ def main():
     script, rest = sys.argv[1], sys.argv[2:]
     lane = lane_of(script, rest)
     fh, n, waited, mem_wait, free = acquire(lane)
-    print(f'slot {n}: {os.path.basename(script)} {" ".join(rest)}' + (' (fast lane)' if lane == 'fast' else ''), flush=True)
+    print(f'slot {n}: {os.path.basename(script)} {" ".join(rest)}' + ('' if lane == 'render' else ' (%s lane)' % lane), flush=True)
     t1 = time.time(); rc = None; seen = [0.0]; done = threading.Event()
     try:
         p = subprocess.Popen([BLENDER, '-b', '--disable-autoexec', '-P', script] + rest, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                             env=dict(os.environ, PREVIZ_SLOT='%s%d' % ('fast-' if lane == 'fast' else '', n)))   # the kit (kit/core.py) refuses a headless run without it
+                             env=dict(os.environ, PREVIZ_SLOT='%s%d' % ('' if lane == 'render' else lane + '-', n)))   # the kit (kit/core.py) refuses a headless run without it
         threading.Thread(target=watch_peak, args=(p.pid, seen, done), daemon=True).start()
         for line in p.stdout:
             if not line.strip() or any(k in line for k in NOISE): continue
@@ -238,7 +271,7 @@ def main():
         ran = time.time() - t1
         # the highest footprint seen while it ran; for a run too short to be read, the most it held in RAM (bytes on macOS)
         peak = seen[0] or resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 2 ** 30
-        if lane == 'render':
+        if lane != 'fast':
             print('blender_run: memory: %s GB free at the start, waited %.0f s for memory, peak %.1f GB' % ('%.1f' % free if free is not None else '?', mem_wait, peak), flush=True)
         try:
             os.makedirs(os.path.dirname(RUN_LOG), exist_ok=True)
