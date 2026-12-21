@@ -15,6 +15,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { harnessConfig } from '../config';
+import { childEnv } from '../childEnv';
 
 /** How long a request waits for an optional place. A listing whose metadata is on the Mac answers in a few ms (a
  *  synced final-cuts root of 20 folders: ~5 ms), so 1 s is far above a healthy answer and below what reads as a stalled
@@ -207,7 +208,7 @@ function spawnBounded(pl: Place, cmd: string, args: string[], opts: { cwd?: stri
     let child: ChildProcess;
     try {
       // its own process group, so a timeout reaches what it started (find's -exec stat) too
-      child = S.deps.spawn(cmd, args, { cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+      child = S.deps.spawn(cmd, args, { cwd: opts.cwd, env: opts.env ?? childEnv(), stdio: ['ignore', 'pipe', 'ignore'], detached: true });
     } catch {
       return resolve({ err: true });
     }

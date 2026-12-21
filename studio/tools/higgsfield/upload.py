@@ -22,20 +22,14 @@ ids    prints, for files already uploaded, the media_confirm ids by type and the
        audio_references). A file changed since its upload is refused (its id is stale). --out writes the medias list to a
        new file (never over an existing one). The film is found from the files' paths, or --film.
 Files are film-relative or absolute. Upload names are "<code>-<file name>", the code from <film>/higgsfield.json."""
-import argparse, datetime, hashlib, json, os, re, subprocess, sys
+import argparse, datetime, json, os, re, subprocess, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib'))
+from filehash import sha1
 
 CT = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.mp3': 'audio/mpeg',
       '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.mp4': 'video/mp4', '.mov': 'video/quicktime'}
 ROLE = {'image': 'image_references', 'video': 'video_references', 'audio': 'audio_references'}
 URL = re.compile(r'https?://\S+')
-
-
-def sha1(p):
-    h = hashlib.sha1()
-    with open(p, 'rb') as f:
-        for b in iter(lambda: f.read(1 << 20), b''):
-            h.update(b)
-    return h.hexdigest()
 
 
 def registry_path(film):

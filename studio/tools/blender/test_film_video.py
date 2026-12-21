@@ -13,7 +13,8 @@ sys.path.insert(0, HERE)
 import film_video
 SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
 # a library with no styles (a folder never made), so new_film.py finds the shipped ones whatever this Mac's library holds
-ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', HARNESS_LIBRARY=os.path.join(SCRATCH, 'no-library'))
+ENV = dict({k: v for k, v in os.environ.items() if k != 'HARNESS_FAL_BUDGET_EUR'}, PYTHONDONTWRITEBYTECODE='1',
+           HARNESS_LIBRARY=os.path.join(SCRATCH, 'no-library'), HARNESS_APP=os.path.join(SCRATCH, 'no-app'))  # the fal default cap
 GOLDEN = os.path.join(HERE, 'fixtures', 'new-film-higgsfield')
 NEW_FILM = os.path.join(TOOLS, 'film', 'new_film.py')
 FILM_VIDEO = os.path.join(HERE, 'film_video.py')
@@ -202,7 +203,8 @@ class NewFilm(unittest.TestCase):
         self.assertIn('Blender: the film renders in Blender, style blocky', out)
         self.assertEqual(run(FILM_VIDEO, film)[:2], (0, 'blender, style blocky\n'))
         golden = read(os.path.join(GOLDEN, 'film', 'brief.md'))
-        self.assertEqual(brief, golden.replace('- Aspect ratio: 9:16\n', '- Aspect ratio: 9:16\n- Video: Blender, style blocky\n'))
+        self.assertEqual(brief, golden.replace('- Aspect ratio: 9:16\n', '- Aspect ratio: 9:16\n- Video: Blender, style blocky\n')
+                         .replace('credits (the setup default)\n', 'credits (the setup default)\n- fal budget: €10 (the setup default)\n', 1))
 
     def test_kept_brief_is_not_edited(self):
         film, code, _, _ = new_film(self.d)

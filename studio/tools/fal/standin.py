@@ -1,0 +1,166 @@
+"""A stand-in for fal.ai on 127.0.0.1, for the tests: the queue, the upload pair, the CDN and the platform API, under one
+base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
+
+    s = StandIn(key='test-key-NOT-REAL-…').start()    s.url is the base; s.stop() when done
+    s.scenario: what it does, changed by a test at any time:
+      submit:   'ok' | '429-once' (one 429, then ok) | 'drop' (reads the job, answers nothing) | '401'
+      status:   'ok' (IN_QUEUE, IN_PROGRESS, COMPLETED) | 'hang' (never completes) | 'failed' (COMPLETED with an error)
+      foreign:  True gives a status_url on another host
+      estimate: 'ok' | 'not_supported';  unit_price: a number;  billed: {request_id: usd}
+      redirect: 'status' (a status call answers 302 to /elsewhere) | 'cdn' (a download does) | None
+      page:     billing events per page (a cursor for the next);  cursor_loop: True gives the same next_cursor forever
+      refuse:   a path start whose keyed calls get 403 ('/api/v1/models/pricing', '/api/v1/models/billing-events')
+    s.log: one (method, path, auth) per request; auth is 'key' (Authorization: Key <the test key>), 'other' or None.
+    s.submits: how many jobs reached the queue.
+Standard library only."""
+import json, threading, urllib.parse, uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+FILE_BYTES = b'glTF-standin-'
+
+
+class StandIn:
+    def __init__(self, key):
+        self.key = key
+        self.scenario = {'submit': 'ok', 'status': 'ok', 'foreign': False, 'estimate': 'ok', 'unit_price': 0.25,
+                         'billed': {}, 'refuse': None, 'redirect': None, 'page': 100, 'cursor_loop': False}
+        self.billing_calls = []                     # the request ids of each billing-events call
+        self.log, self.submits, self.polls, self.uploads = [], 0, {}, {}
+        self.server = None
+
+    def start(self):
+        stand = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _auth(self):
+                a = self.headers.get('Authorization')
+                return None if a is None else 'key' if a == f'Key {stand.key}' else 'other'
+
+            def _redirect(self):
+                self.send_response(302)
+                self.send_header('Location', f'{stand.url}/elsewhere')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+            def _send(self, code, body=None, raw=None):
+                data = raw if raw is not None else json.dumps(body).encode()
+                self.send_response(code)
+                self.send_header('Content-Type', 'application/octet-stream' if raw is not None else 'application/json')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _body(self):
+                n = int(self.headers.get('Content-Length') or 0)
+                return self.rfile.read(n) if n else b''
+
+            def do_GET(self):
+                self._route('GET')
+
+            def do_POST(self):
+                self._route('POST')
+
+            def do_PUT(self):
+                self._route('PUT')
+
+            def _route(self, method):
+                url = urllib.parse.urlparse(self.path)
+                path, query = url.path, urllib.parse.parse_qs(url.query)
+                stand.log.append((method, path, self._auth()))
+                body = self._body()
+                base = stand.url
+                keyed = path.startswith(('/queue/', '/api/', '/rest/'))
+                if keyed and self._auth() != 'key':
+                    return self._send(401, {'detail': 'Authentication required'})
+                if stand.scenario['refuse'] and path.startswith(stand.scenario['refuse']):
+                    return self._send(403, {'error': {'type': 'authorization_error', 'message': 'not allowed'}})
+                if method == 'POST' and path.startswith('/queue/'):
+                    sc = stand.scenario['submit']
+                    if sc == '401':
+                        return self._send(401, {'detail': 'Invalid key'})
+                    if sc == '429-once':
+                        stand.scenario['submit'] = 'ok'
+                        return self._send(429, {'detail': 'slow down'})
+                    stand.submits += 1
+                    if sc == 'drop':
+                        self.close_connection = True
+                        self.connection.shutdown(2)
+                        return
+                    rid = str(uuid.uuid4())
+                    app = '/'.join(path[len('/queue/'):].split('/')[:2])
+                    host = 'http://foreign.example' if stand.scenario['foreign'] else base
+                    return self._send(200, {'request_id': rid,
+                                            'status_url': f'{host}/queue/{app}/requests/{rid}/status',
+                                            'response_url': f'{base}/queue/{app}/requests/{rid}',
+                                            'cancel_url': f'{base}/queue/{app}/requests/{rid}/cancel'})
+                if method == 'GET' and path.startswith('/queue/') and path.endswith('/status'):
+                    if stand.scenario['redirect'] == 'status':
+                        return self._redirect()
+                    rid = path.split('/')[-2]
+                    n = stand.polls[rid] = stand.polls.get(rid, 0) + 1
+                    sc = stand.scenario['status']
+                    if sc == 'hang' or n < 3:
+                        return self._send(202, {'status': 'IN_QUEUE' if n == 1 else 'IN_PROGRESS'})
+                    if sc == 'failed':
+                        return self._send(200, {'status': 'COMPLETED', 'error': f'bad picture at {base}/x',
+                                                'error_type': 'image_load_error'})
+                    return self._send(200, {'status': 'COMPLETED', 'metrics': {'inference_time': 41.2}})
+                if method == 'GET' and path.startswith('/queue/') and '/requests/' in path:
+                    rid = path.split('/')[-1]
+                    f = {'url': f'{base}/cdn/{rid}.glb', 'content_type': 'model/gltf-binary', 'file_name': f'{rid}.glb',
+                         'file_size': 10}
+                    return self._send(200, {'model_mesh': f, 'model_glb': f, 'rigged_character_glb': f,
+                                            'model_urls': {'glb': f}, 'task_id': 't1'})
+                if method == 'GET' and path.startswith('/cdn/'):
+                    if stand.scenario['redirect'] == 'cdn':
+                        return self._redirect()
+                    return self._send(200, raw=FILE_BYTES + path[len('/cdn/'):].encode())
+                if method == 'POST' and path == '/rest/storage/upload/initiate':
+                    j = json.loads(body or b'{}')
+                    uid = uuid.uuid4().hex
+                    return self._send(200, {'upload_url': f'{base}/cdn-upload/{uid}',
+                                            'file_url': f'{base}/cdn/{uid}-{j.get("file_name")}'})
+                if method == 'PUT' and path.startswith('/cdn-upload/'):
+                    stand.uploads[path.split('/')[-1]] = body
+                    return self._send(200, {})
+                if method == 'GET' and path == '/api/v1/models/pricing':
+                    ids = ','.join(query.get('endpoint_id', [])).split(',')
+                    return self._send(200, {'prices': [{'endpoint_id': e, 'unit_price': stand.scenario['unit_price'],
+                                                        'unit': 'request', 'currency': 'USD'} for e in ids if e]})
+                if method == 'POST' and path == '/api/v1/models/pricing/estimate':
+                    items = json.loads(body or b'{}').get('items', [])
+                    if stand.scenario['estimate'] == 'not_supported':
+                        return self._send(200, {'status': 'partial', 'cost_subtotal': None, 'items': [
+                            {'index': i, 'endpoint_id': it['endpoint_id'], 'status': 'unavailable', 'cost_subtotal': None,
+                             'error': {'type': 'not_supported', 'message': 'no estimate'}} for i, it in enumerate(items)]})
+                    return self._send(200, {'status': 'complete', 'cost_subtotal': f'{0.3 * len(items):.9f}', 'items': [
+                        {'index': i, 'endpoint_id': it['endpoint_id'], 'status': 'complete', 'cost_subtotal': '0.300000000',
+                         'error': None, 'per_request': {'components': [{'metric': 'request', 'quantity': '1'}]}}
+                        for i, it in enumerate(items)]})
+                if method == 'GET' and path == '/api/v1/models/billing-events':
+                    ids = query.get('request_id', [])
+                    stand.billing_calls.append(ids)
+                    events = [{'request_id': r, 'endpoint_id': 'x/y', 'cost_total': stand.scenario['billed'][r]}
+                              for r in ids if r in stand.scenario['billed']]
+                    if stand.scenario['cursor_loop']:
+                        return self._send(200, {'billing_events': [], 'next_cursor': 'again', 'has_more': True})
+                    at, size = int((query.get('cursor') or ['0'])[0]), stand.scenario['page']
+                    more = at + size < len(events)
+                    return self._send(200, {'billing_events': events[at:at + size], 'next_cursor': str(at + size) if more else None,
+                                            'has_more': more})
+                return self._send(404, {'detail': f'no route {method} {path}'})
+
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.url = f'http://127.0.0.1:{self.server.server_address[1]}'
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def paths(self, method=None):
+        return [p for m, p, _ in self.log if method in (None, m)]

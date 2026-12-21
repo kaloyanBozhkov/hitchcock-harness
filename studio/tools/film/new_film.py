@@ -13,14 +13,18 @@ names. --ratio defaults to 9:16 and --budget-credits to 2000 (the setup defaults
 --video blender --style <id> makes a film rendered in Blender: brief.md gets "- Video: Blender, style <id>" after its
 "- Aspect ratio:" line (the line the app and tools/blender/film_video.py read for the film's route) and the folder gets
 blender/ with the style frozen in it, blender/style.json (tools/blender/style.py copy). An unknown or broken style is
-refused before anything is made. No --video, or --video higgsfield, is a Higgsfield film: no Video line, as every film before."""
+refused before anything is made. A Blender film's brief also gets "- fal budget: €<cap> (the setup default)" under its
+"- Budget:" line: the most its paid models, rigs and voices on fal.ai may cost (HARNESS_FAL_BUDGET_EUR, else €10;
+tools/fal/README.md), which the user may change in the brief. No --video, or --video higgsfield, is a Higgsfield film: no
+Video line and no fal budget line, as every film before."""
 import argparse, datetime, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 STUDIO = os.path.dirname(TOOLS)
 sys.path.insert(0, os.path.join(TOOLS, 'blender'))
-import film_video, style
+sys.path.insert(0, os.path.join(TOOLS, 'fal'))
+import film_video, style, fallib
 DEFAULT_BUDGET = 2000
 
 # The tree of Flow v3.5 - 1 Setup and story, step 3, with generations/ in place of blocks/ (script.md, refs/README.md,
@@ -74,6 +78,10 @@ def main():
     usable = style.usable(A.style) if blender else None  # the style's file, checked before anything is made
     if isinstance(usable, tuple):
         sys.exit(f'--style {A.style}: {usable[1]}')
+    try:
+        fal_cap = fallib.settings()['budget_eur'] if blender else None   # the fal budget a Blender film starts with
+    except fallib.FalError as e:
+        sys.exit(f'the fal settings cannot be read: {e}')
 
     if not re.fullmatch(r'[A-Z0-9]{2,6}', A.code):
         sys.exit(f'--code must be 2 to 6 capitals or digits (got {A.code!r})')
@@ -107,6 +115,7 @@ def main():
     video_line = f'- Video: Blender, style {A.style}' if blender else ''     # the brief's line, the film's route
     video_row = video_line + '\n' if video_line else ''
     budget = f'{A.budget_credits} credits (the user\'s figure)' if A.budget_credits else f'{DEFAULT_BUDGET} credits (the setup default)'
+    fal_row = f'- fal budget: €{fallib.money(fal_cap)} (the setup default)\n' if blender else ''
 
     write_new(os.path.join(film, 'brief.md'), f"""# {title}
 
@@ -116,7 +125,7 @@ Started {day_long}. Folder `{name}`.
 - Code: {A.code} (Higgsfield element and upload names start with `{A.code}-`)
 - Aspect ratio: {A.ratio}
 {video_row}- Budget: {budget}
-- Delivery folder: `assets/final-cuts/{delivery}`
+{fal_row}- Delivery folder: `assets/final-cuts/{delivery}`
 - Setup defaults: {A.ratio}; voices from Higgsfield; video elements 1920x1080, 5 s; 1080p by Seedance 2.5 finalize
 
 ## Premise

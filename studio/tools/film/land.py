@@ -46,21 +46,14 @@ generations/FIX-<name>/FIX-<name>-stands.json once, {"schema": 1, "scene", "by":
 comes from the scene number in the pick-up's name (FIX-door-S4, FIX-S6b: S4, S6), or --scene. A record already there is
 kept as it is (a later take lands with it); one that differs is named, never written over. Anything --stands-for cannot
 say (an insert, a take cut differently) goes into the record by hand (templates/generation/stands.json)."""
-import argparse, copy, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, copy, datetime, json, math, os, re, shutil, subprocess, sys, tempfile, time
 TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(TOOLS, 'lib'))
 sys.path.insert(0, os.path.join(TOOLS, 'blender'))
 import scene_id, film_video
+from filehash import sha1
 
 CHECKING = 'Checks running; this text gets the findings.'
-
-
-def sha1(p):
-    h = hashlib.sha1()
-    with open(p, 'rb') as f:
-        for b in iter(lambda: f.read(1 << 20), b''):
-            h.update(b)
-    return h.hexdigest()
 
 
 def probe(p):

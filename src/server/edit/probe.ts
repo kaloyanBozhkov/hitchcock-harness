@@ -3,6 +3,7 @@
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { ffmpegBin, ffprobeBin } from '../config';
+import { childEnv } from '../childEnv';
 
 /** HARNESS_FFMPEG / HARNESS_FFPROBE, else the ones on the PATH. */
 export const FFMPEG = ffmpegBin();
@@ -28,7 +29,7 @@ export async function probe(file: string): Promise<Probe | undefined> {
   if (hit && hit.mtime === mtime) return hit.probe;
   const out = await new Promise<string | undefined>((resolve) => {
     execFile(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,r_frame_rate,nb_frames', '-of', 'json', file],
-      { signal: AbortSignal.timeout(15000), maxBuffer: 1 << 20 }, (err, stdout) => resolve(err ? undefined : String(stdout)));
+      { env: childEnv(), signal: AbortSignal.timeout(15000), maxBuffer: 1 << 20 }, (err, stdout) => resolve(err ? undefined : String(stdout)));
   });
   if (!out) return undefined;
   try {
@@ -51,7 +52,7 @@ export async function probe(file: string): Promise<Probe | undefined> {
 export async function countFrames(file: string): Promise<number | undefined> {
   const out = await new Promise<string | undefined>((resolve) => {
     execFile(FFPROBE, ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file],
-      { signal: AbortSignal.timeout(60000) }, (err, stdout) => resolve(err ? undefined : String(stdout).trim()));
+      { env: childEnv(), signal: AbortSignal.timeout(60000) }, (err, stdout) => resolve(err ? undefined : String(stdout).trim()));
   });
   const n = Number(out);
   return out && Number.isFinite(n) ? n : undefined;

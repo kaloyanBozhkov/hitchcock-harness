@@ -27,6 +27,7 @@ import { parseSrt } from '@/components/edit/subs';
 import type { Timeline } from '../types';
 import { FFMPEG, probe } from './probe';
 import { CutError, resolveSrc, smpte } from './timeline';
+import { childEnv } from '../childEnv';
 
 export interface FilmFile {
   /** "assets/films/<film>/…" for the film's own files (the form a clip uses); for an attached file, the name it
@@ -322,7 +323,7 @@ export async function frameAt(film: FilmTarget, tl: Timeline, f: number): Promis
   const png = await new Promise<Buffer>((resolve, reject) => {
     execFile(FFMPEG, ['-hide_banner', '-nostdin', '-v', 'error', '-ss', at.toFixed(6), '-i', real, '-map', '0:v:0', '-frames:v', '1',
       ...(c.flip === 'h' ? ['-vf', 'hflip'] : []), '-f', 'image2', '-c:v', 'png', 'pipe:1'],
-    { signal: AbortSignal.timeout(30000), maxBuffer: 64 << 20, encoding: 'buffer' }, (err, out) => {
+    { env: childEnv(), signal: AbortSignal.timeout(30000), maxBuffer: 64 << 20, encoding: 'buffer' }, (err, out) => {
       if (err || !out || !(out as Buffer).length) reject(new CutError(`the frame could not be read from ${c.src}`, 500));
       else resolve(out as Buffer);
     });

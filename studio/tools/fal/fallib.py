@@ -1,0 +1,1152 @@
+"""The studio's fal.ai client: every paid generation (3D models, paid rigs, voices) goes through it, with one FAL_KEY.
+
+It prices a job, puts its quote on a card, checks the film's € budget, uploads the job's film files, submits it to fal's
+queue, polls it, downloads the result, and writes the spend.md row and a receipt whose fields are a model's `generated`
+provenance. The catalogue of endpoints is tools/fal/endpoints.json (facts); which are on, the defaults, the cap and
+whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.py; the rules are tools/fal/README.md.
+
+    Settings
+    setting(name) -> str | None                 the app's .env.local ($HARNESS_APP's, else <studio>/..), fresh; else os.environ
+    key() -> str | None                          FAL_KEY: os.environ, else .env.local (never printed, never in a record)
+    catalogue() -> dict, catalogue_problems(cat) -> [str]   endpoints.json, and every problem in it
+    settings() -> {key_set, endpoints, on, defaults, budget_eur, budget_from, eur_per_usd, rate_checked, ask, warnings}
+    endpoint(id, s=None) -> dict                 a usable endpoint (its id in "id"); FalError when unknown, off or blocked
+    Budget
+    brief_budget(markdown) -> (eur or None, [warnings])     the brief's "- fal budget: €10" line
+    cap(film) -> (eur, source, [warnings])       brief, setting or default
+    spent(film) -> (eur, rows_without_eur)       the film's fal.ai rows in spend.md
+    Price
+    item_eur(usd, rate), items_eur(per_item_usd, rate, items=None)   € per request, rounded as its row; their sum
+    price(endpoint, items, s=None) -> {usd, eur, per_item_usd, per_item_units, source, checked, unit, old}
+    Quotes
+    quote(film, endpoint, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False) -> dict
+    quote_line(q) -> str                         the line a quote prints
+    is_file(v), film_file(film, rel) -> rel      a film file in an input; its film-relative path, or FalError (outside, missing)
+    load_quote(film, qid) -> dict, gate(film, qid) -> dict   (gate raises Waiting or Closed)
+    run(film, qid, out_dir, name, timeout=900) -> [receipt]
+    settle(film) -> (settled, not_billed)
+    Transport
+    upload(path, key) -> url, submit(endpoint, input, key) -> job, wait(job, key, deadline) -> result,
+    download(file_obj, dest), billing(job_ids, start, key) -> {job_id: usd}
+    Spend
+    add_row(film, row), set_cost(film, job_id, cell) -> bool, money(x), eur(x)
+    Words
+    redact(text), scrub(text)                    the key and any *KEY*= value out; links out ("<link removed>")
+    Errors
+    FalError (exit 1), NoFilm (2), Waiting and Closed (3), NoKey (4), StillRunning (5), SentUnknown and NetError (1)
+Standard library only (urllib). Tested by tools/fal/test_fal.py against tools/fal/standin.py, never the real fal."""
+import datetime, http.client, json, mimetypes, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.dirname(HERE)
+STUDIO = os.path.dirname(TOOLS)
+APP = os.path.dirname(STUDIO)                       # the app's folder, when the studio is its studio/
+sys.path.insert(0, os.path.join(TOOLS, 'blender'))
+sys.path.insert(0, os.path.join(TOOLS, 'lib'))
+import film_video, style as styles
+from filehash import sha1
+from schema import day
+
+CATALOGUE = os.path.join(HERE, 'endpoints.json')
+HOSTS = {'queue': 'https://queue.fal.run', 'api': 'https://api.fal.ai', 'rest': 'https://rest.fal.ai'}
+TEST_URL = re.compile(r'^http://(?:127\.0\.0\.1|localhost):\d{1,5}$')
+KINDS = ('3d-text', '3d-image', 'rig', 'voice', 'sfx')
+ASKS = ('uncovered', 'always')                      # HARNESS_FAL_ASK: a covered job runs, or every job waits
+DEFAULT_SETTINGS = {'3d-text': 'HARNESS_FAL_DEFAULT_3D_TEXT', '3d-image': 'HARNESS_FAL_DEFAULT_3D_IMAGE'}
+TOP_KEYS = ('_about', 'default_budget_eur', 'default_ask', 'eur_per_usd', 'endpoints')
+RATE_KEYS = ('rate', 'checked', 'source')
+ENDPOINT_KEYS = ('label', 'kind', 'on', 'default_for', 'blocked', 'fields', 'defaults', 'output', 'ext', 'price')
+PRICE_KEYS = ('usd', 'unit', 'note', 'checked', 'page')
+FEED_PLACES = ('story', 'loc', 'views', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'elements', 'scenes', 'edit',
+               'finish', 'sound', 'release')        # the app's FEED_PLACES (src/server/types.ts)
+SECTION = 'Paid jobs on fal.ai'
+ROLE_WORDS = {'image': 'the picture', 'model': 'the model', 'voice': 'the voice'}
+OLD_DAYS = 90
+NUMBER = re.compile(r'^\d+(?:\.\d+)?$')
+BRIEF_LINE = re.compile(r'^[ \t>*-]*fal budget\**[ \t]*:[ \t*]*(?:€[ \t]*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)[ \t]*(?:€|EUR))',
+                        re.I | re.M)
+ANY_BRIEF_LINE = re.compile(r'^[ \t>*-]*fal budget\b[^\n]*', re.I | re.M)
+SPEND_DAY = re.compile(r'^\d{4}-\d\d-\d\d')
+MAX_ITEMS = 20                                      # the estimate API's limit, and a batch's
+TIMEOUT, DOWNLOAD_TIMEOUT, DOWNLOAD_MAX = 30, 120, 500 * 1024 * 1024
+SUBMIT_WAITS = (1, 2, 4)
+UNKNOWN_JOB = 'unknown: check fal.ai › Requests'   # the job id cell of a submission whose answer was lost
+NO_TABLE = 'spend.md has no spend table (a table with "date" and "cost"); add its header from templates/spend.md'
+NO_KEY = 'FAL_KEY is not set: add FAL_KEY=… to .env.local in the harness folder (fal.ai › API keys)'
+
+
+class FalError(Exception):
+    """A refusal or a failure, in words; exit 1."""
+    code = 1
+
+
+class NoFilm(FalError):
+    code = 2
+
+
+class Waiting(FalError):
+    code = 3
+
+
+class Closed(FalError):
+    code = 3
+
+
+class NoKey(FalError):
+    code = 4
+
+
+class StillRunning(FalError):
+    code = 5
+
+
+class SentUnknown(FalError):
+    """A submission that may have reached fal: never sent again."""
+
+
+# ---- settings
+
+def _env_file():
+    app = os.environ.get('HARNESS_APP')
+    return os.path.join(app if app else APP, '.env.local')
+
+
+def _from_file(name, path):
+    """The last NAME= line of an .env file, quotes stripped (the app's accounts.ts rule)."""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    found = None
+    line = re.compile(rf'^\s*(?:export\s+)?{re.escape(name)}\s*=(.*)$')
+    for raw in text.split('\n'):
+        m = line.match(raw)
+        if m:
+            v = m.group(1).strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in '"\'':
+                v = v[1:-1]
+            found = v
+    return found
+
+
+def _value(v):
+    return v.strip() if v and v.strip() else None
+
+
+def setting(name):
+    """A setting as the app reads it (src/server/envLocal.ts): the app's .env.local, read fresh at each use (a change
+    needs no restart), else the environment. Empty is unset."""
+    v = _from_file(name, _env_file())
+    return _value(os.environ.get(name) if v is None else v)
+
+
+def key():
+    """FAL_KEY: the environment first (a person in a terminal who exported it), else the app's .env.local."""
+    return _value(os.environ.get('FAL_KEY')) or setting('FAL_KEY')
+
+
+def redact(text):
+    """The key's value, and any NAME_KEY=… or Key … value, out of a text."""
+    text = str(text)
+    k = key()
+    if k:
+        text = text.replace(k, '[redacted]')
+    text = re.sub(r'\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET)[A-Z0-9_]*)(["\']?\s*[:=]\s*["\']?)([^\s"\'&,;]{6,})', r'\1\2[redacted]', text)
+    return re.sub(r'\bKey\s+[A-Za-z0-9._:~+/=-]{12,}', 'Key [redacted]', text)
+
+
+def scrub(text):
+    """redact(), and every link turned into "<link removed>"."""
+    return re.sub(r'\b(?:https?|wss?)://[^\s"\'<>)\]]+', '<link removed>', redact(text))
+
+
+def catalogue(path=None):
+    path = path or CATALOGUE
+    try:
+        with open(path, encoding='utf-8') as fh:
+            return json.load(fh)
+    except ValueError as e:
+        raise FalError(f'{os.path.relpath(path, STUDIO)}: not valid JSON ({e})')
+    except OSError as e:
+        raise FalError(f'{path}: cannot be read ({e.strerror})')
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def catalogue_problems(cat):
+    """Every problem of the catalogue, one line each; [] for a good one."""
+    if not isinstance(cat, dict):
+        return ['not a catalogue: a JSON object is wanted']
+    out = [f'{k}: not a catalogue key' for k in cat if k not in TOP_KEYS]
+    if not (_num(cat.get('default_budget_eur')) and cat['default_budget_eur'] > 0):
+        out.append('default_budget_eur: a number above 0 is wanted')
+    if cat.get('default_ask') not in ASKS:
+        out.append(f'default_ask: {" or ".join(ASKS)} is wanted')
+    rate = cat.get('eur_per_usd')
+    if not isinstance(rate, dict):
+        out.append('eur_per_usd: missing ({rate, checked, source})')
+    else:
+        out += [f'eur_per_usd.{k}: not a key of the rate' for k in rate if k not in RATE_KEYS]
+        if not (_num(rate.get('rate')) and rate['rate'] > 0):
+            out.append('eur_per_usd.rate: a number above 0 is wanted')
+        if not day(rate.get('checked')):
+            out.append('eur_per_usd.checked: the day the rate was read, YYYY-MM-DD')
+    eps = cat.get('endpoints')
+    if not isinstance(eps, dict) or not eps:
+        return out + ['endpoints: missing (an object of endpoint ids)']
+    defaults = {}
+    for eid, e in eps.items():
+        at = f'endpoints.{eid}'
+        if not styles.GENERATOR.match(eid):
+            out.append(f'{at}: not an endpoint id (lower case, owner/model, more /parts allowed)')
+        if not isinstance(e, dict):
+            out.append(f'{at}: an object is wanted')
+            continue
+        out += [f'{at}.{k}: not a key of an endpoint' for k in e if k not in ENDPOINT_KEYS]
+        out += [f'{at}.{k}: missing' for k in ('label', 'kind', 'fields', 'output') if k not in e]
+        if 'label' in e and not (isinstance(e['label'], str) and 0 < len(e['label']) <= 60):
+            out.append(f'{at}.label: a name of 1 to 60 characters')
+        if 'kind' in e and e['kind'] not in KINDS:
+            out.append(f'{at}.kind: one of {", ".join(KINDS)}')
+        if 'fields' in e and not (isinstance(e['fields'], dict) and e['fields']
+                                  and all(isinstance(v, str) and v for v in e['fields'].values())):
+            out.append(f'{at}.fields: an object of role names to the endpoint\'s input keys')
+        if 'defaults' in e and not isinstance(e['defaults'], dict):
+            out.append(f'{at}.defaults: an object of input keys and values')
+        if 'output' in e and not (isinstance(e['output'], str) and e['output']):
+            out.append(f'{at}.output: the result key of the file (a dotted path allowed)')
+        if 'ext' in e and not (isinstance(e['ext'], str) and re.fullmatch(r'\.[a-z0-9]{1,8}', e['ext'])):
+            out.append(f'{at}.ext: a file extension such as .glb')
+        if 'on' in e and not isinstance(e['on'], bool):
+            out.append(f'{at}.on: true or false')
+        if 'blocked' in e and not (isinstance(e['blocked'], str) and e['blocked']):
+            out.append(f'{at}.blocked: the reason, in words')
+        p = e.get('price')
+        if p is not None:
+            if not isinstance(p, dict):
+                out.append(f'{at}.price: an object')
+            else:
+                out += [f'{at}.price.{k}: not a key of a price' for k in p if k not in PRICE_KEYS]
+                if not (_num(p.get('usd')) and p['usd'] >= 0):
+                    out.append(f'{at}.price.usd: a number of 0 or more')
+                if not day(p.get('checked')):
+                    out.append(f'{at}.price.checked: the day the price was read on fal.ai, YYYY-MM-DD')
+        d = e.get('default_for')
+        if d is not None:
+            if d != e.get('kind'):
+                out.append(f'{at}.default_for: its own kind ({e.get("kind")}) is wanted')
+            if e.get('blocked') or not e.get('on'):
+                out.append(f'{at}.default_for: a blocked or off endpoint cannot be a default')
+            defaults.setdefault(d, []).append(eid)
+    out += [f'default_for {k}: more than one ({", ".join(v)})' for k, v in defaults.items() if len(v) > 1]
+    return out
+
+
+def money(x):
+    """A € or $ amount as said: whole numbers plain (40), else two places (0.30); under a cent, its digits."""
+    if x == int(x):
+        return str(int(x))
+    return f'{x:.2f}' if x >= 0.01 else f'{x:.6f}'.rstrip('0')
+
+
+def cents(x):
+    """Always with its places: 0.30, 40.00 (a price or a sum on a card or a row)."""
+    return f'{x:.2f}' if x == 0 or x >= 0.01 else f'{x:.6f}'.rstrip('0')
+
+
+def settings():
+    """The fal settings as they apply now, with a warning for every bad value (the app's Settings row says the same)."""
+    cat = catalogue()
+    eps = cat.get('endpoints', {})
+    warnings = []
+    usable = lambda eid: eid in eps and not eps[eid].get('blocked')
+    raw = setting('HARNESS_FAL_ENDPOINTS')
+    on = [eid for eid, e in eps.items() if e.get('on') and not e.get('blocked')]
+    if raw:
+        named = []
+        for eid in [x.strip() for x in raw.split(',') if x.strip()]:
+            if eid not in eps:
+                warnings.append(f'HARNESS_FAL_ENDPOINTS: "{eid}" is not in the catalogue (studio/tools/fal/endpoints.json); left out')
+            elif eps[eid].get('blocked'):
+                warnings.append(f'HARNESS_FAL_ENDPOINTS: {eid} stays off: {eps[eid]["blocked"]}')
+            elif eid not in named:
+                named.append(eid)
+        if named:
+            on = named
+        else:
+            warnings.append('HARNESS_FAL_ENDPOINTS: names no endpoint that can be used; the catalogue\'s are on')
+    defaults = {}
+    for kind in KINDS:
+        cat_default = next((eid for eid in on if eps[eid].get('default_for') == kind), None)
+        defaults[kind] = cat_default or next((eid for eid in on if eps[eid].get('kind') == kind), None)
+    for kind, name in DEFAULT_SETTINGS.items():
+        v = setting(name)
+        if not v:
+            continue
+        fallback = f'{defaults[kind]} is the default' if defaults[kind] else 'there is no default'
+        if v not in eps:
+            warnings.append(f'{name}: "{v}" is not in the catalogue; {fallback}')
+        elif not usable(v):
+            warnings.append(f'{name}: {v} stays off: {eps[v]["blocked"]}; {fallback}')
+        elif eps[v].get('kind') != kind:
+            warnings.append(f'{name}: {v} is not a {kind} endpoint; {fallback}')
+        elif v not in on:
+            warnings.append(f'{name}: {v} is not on (HARNESS_FAL_ENDPOINTS); {fallback}')
+        else:
+            defaults[kind] = v
+    budget, budget_from = cat.get('default_budget_eur', 10), 'default'
+    v = setting('HARNESS_FAL_BUDGET_EUR')
+    if v:
+        if NUMBER.match(v) and float(v) > 0:
+            budget, budget_from = float(v), 'setting'
+        else:
+            warnings.append(f'HARNESS_FAL_BUDGET_EUR: "{v}" is not a number above 0; €{money(budget)} a film applies')
+    rate = cat.get('eur_per_usd', {})
+    eur_per_usd, rate_checked = rate.get('rate', 1), rate.get('checked', '')
+    v = setting('HARNESS_FAL_EUR_PER_USD')
+    if v:
+        if NUMBER.match(v) and float(v) > 0:
+            eur_per_usd, rate_checked = float(v), 'HARNESS_FAL_EUR_PER_USD'
+        else:
+            warnings.append(f'HARNESS_FAL_EUR_PER_USD: "{v}" is not a number above 0; {eur_per_usd} ({rate_checked}) applies')
+    ask = cat.get('default_ask', 'uncovered')
+    v = setting('HARNESS_FAL_ASK')
+    if v:
+        if v in ASKS:
+            ask = v
+        else:
+            warnings.append(f'HARNESS_FAL_ASK: "{v}" is not {" or ".join(ASKS)}; {ask} applies')
+    return {'key_set': bool(key()), 'endpoints': eps, 'on': on, 'defaults': defaults, 'budget_eur': budget,
+            'budget_from': budget_from, 'eur_per_usd': eur_per_usd, 'rate_checked': rate_checked, 'ask': ask,
+            'warnings': warnings}
+
+
+def endpoint(eid, s=None):
+    """The endpoint's catalogue entry with its id, when it may be used now; FalError when unknown, blocked or off."""
+    s = s or settings()
+    e = s['endpoints'].get(eid)
+    if e is None:
+        raise FalError(f'{eid} is not a fal endpoint the studio knows (tools/fal/endpoints.json)')
+    if e.get('blocked'):
+        raise FalError(f'{eid} cannot be used: {e["blocked"]}')
+    if eid not in s['on']:
+        raise FalError(f'{eid} is off: name it in HARNESS_FAL_ENDPOINTS in .env.local')
+    return {**e, 'id': eid}
+
+
+# ---- budget
+
+def brief_budget(markdown):
+    """The brief's cap in € and the warnings: the first "fal budget" line that reads counts."""
+    good = list(BRIEF_LINE.finditer(markdown))
+    starts = {m.start() for m in good}
+    warnings = [f'fal budget: "{m.group(0).strip()}" does not read as "- fal budget: €10"; the setting applies'
+                for m in ANY_BRIEF_LINE.finditer(markdown) if m.start() not in starts]
+    if len(good) > 1:
+        warnings.append('fal budget: more than one line; the first one counts')
+    if not good:
+        return None, warnings
+    return float(good[0].group(1) or good[0].group(2)), warnings
+
+
+def cap(film, s=None):
+    """The film's cap in €, where it comes from (brief, setting or default) and the brief's warnings."""
+    s = s or settings()
+    found = film_video.read_film(film)
+    if found:
+        eur_cap, warnings = brief_budget(found[1])
+        name = os.path.basename(found[0])
+        warnings = [f'{name}: {w}' for w in warnings]
+        if eur_cap is not None:
+            return eur_cap, 'brief', warnings
+        return s['budget_eur'], s['budget_from'], warnings
+    return s['budget_eur'], s['budget_from'], []
+
+
+def _cells(line):
+    return [c.strip() for c in line.strip().strip('|').split('|')]
+
+
+def _spend_path(film):
+    p = os.path.join(film, 'spend.md')
+    if not os.path.isfile(p):
+        raise NoFilm(f'{film}: no spend.md (start the film with tools/film/new_film.py)')
+    return p
+
+
+def _spend_table(lines):
+    """The film's spend table (the first whose header has date and cost, as the app's spend.ts reads it):
+    (header cells, header index, index of its last line)."""
+    for i in range(len(lines) - 1):
+        if not lines[i].lstrip().startswith('|') or not re.match(r'^\s*\|[\s:|-]+\|\s*$', lines[i + 1]):
+            continue
+        head = [c.lower() for c in _cells(lines[i])]
+        if 'date' in head and 'cost' in head:
+            end = i + 1
+            while end + 1 < len(lines) and lines[end + 1].lstrip().startswith('|'):
+                end += 1
+            return head, i, end
+    return None
+
+
+def _fal_rows(film):
+    """Every fal.ai row of the spend table: (line index, {column: cell})."""
+    with open(_spend_path(film), encoding='utf-8') as fh:
+        lines = fh.read().split('\n')
+    t = _spend_table(lines)
+    if not t:
+        return lines, None, []
+    head, i, end = t
+    rows = []
+    for j in range(i + 2, end + 1):
+        row = dict(zip(head, _cells(lines[j])))
+        if SPEND_DAY.match(row.get('date', '')) and row.get('service', '').startswith('fal.ai'):
+            rows.append((j, row))
+    return lines, t, rows
+
+
+def spent(film, s=None):
+    """The film's fal spend in €: each row's bracketed (€x), else its $ at today's rate (counted as rows without €)."""
+    s = s or settings()
+    total, without = 0.0, 0
+    for _, row in _fal_rows(film)[2]:
+        cell = row.get('cost', '')
+        e = re.search(r'\(€\s*(\d+(?:\.\d+)?)\)', cell)
+        d = re.search(r'\$\s*(\d+(?:\.\d+)?)', cell)
+        if e:
+            total += float(e.group(1))
+        elif d and float(d.group(1)) > 0:
+            total += item_eur(float(d.group(1)), s['eur_per_usd'])
+            without += 1
+    return round(total, 2), without
+
+
+def _write_text(path, text):
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def _cell(v):
+    return str(v).replace('|', '/').replace('\n', ' ').strip()
+
+
+def add_row(film, row):
+    """One row after the last row of the film's spend table; row maps the header's names to cells."""
+    p = _spend_path(film)
+    lines, t, _ = _fal_rows(film)
+    if not t:
+        raise FalError(NO_TABLE)
+    head, _, end = t
+    lines.insert(end + 1, '| ' + ' | '.join(_cell(scrub(row.get(h, ''))) for h in head) + ' |')
+    _write_text(p, '\n'.join(lines))
+
+
+def set_cost(film, job_id, cell):
+    """Rewrite the cost cell of the fal.ai row with this job id while it still says "about $"; True when it did."""
+    lines, t, rows = _fal_rows(film)
+    for j, row in rows:
+        if job_id in row.get('job id', '') and row.get('cost', '').startswith('about $'):
+            cells = _cells(lines[j])
+            cells[t[0].index('cost')] = _cell(cell)
+            lines[j] = '| ' + ' | '.join(cells) + ' |'
+            _write_text(_spend_path(film), '\n'.join(lines))
+            return True
+    return False
+
+
+# ---- transport
+
+def _bases():
+    """The fal hosts, or the stand-in's (HARNESS_FAL_TEST_URL, the tests only), and the stand-in's base."""
+    test = _value(os.environ.get('HARNESS_FAL_TEST_URL'))   # the tests set it; never read from .env.local
+    if not test:
+        return dict(HOSTS), None
+    t = test.rstrip('/')
+    if not TEST_URL.match(t):
+        raise FalError('HARNESS_FAL_TEST_URL must be the stand-in on 127.0.0.1 or localhost (http, with its port); refused')
+    return {k: f'{t}/{k}' for k in HOSTS}, t
+
+
+def _guard(url, keyed):
+    """Refuse a request the client must never make: the key anywhere but fal's queue, API and REST hosts; anything but
+    https; anything outside the stand-in while the tests run."""
+    bases, test = _bases()
+    if test and not url.startswith(test + '/'):
+        raise FalError('refused: a request outside the stand-in while HARNESS_FAL_TEST_URL is set')
+    if not test and not url.startswith('https://'):
+        raise FalError('refused: a fal link that is not https')
+    if keyed and not any(url.startswith(b + '/') for b in bases.values()):
+        raise FalError('refused: the key goes to fal\'s queue, API and upload hosts only')
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None                                 # a keyed call is never followed elsewhere (the key would go too)
+
+
+class NetError(FalError):
+    """fal could not be reached, or the connection broke: refused says nothing was sent."""
+    def __init__(self, cause):
+        self.refused = isinstance(getattr(cause, 'reason', cause), ConnectionRefusedError)
+        self.why = scrub(getattr(cause, 'reason', None) or cause) or type(cause).__name__
+        super().__init__(f'fal could not be reached: {self.why}')
+
+
+NET_ERRORS = (urllib.error.URLError, OSError, http.client.HTTPException)   # HTTPError is caught before them
+
+
+class HttpError(FalError):
+    def __init__(self, status, body):
+        self.status, self.body = status, body
+        super().__init__(f'fal answered {status}')
+
+
+def _json(b):
+    try:
+        return json.loads(b or b'null')
+    except ValueError:
+        return None
+
+
+def _call(method, url, key=None, body=None, data=None, ctype=None, timeout=TIMEOUT):
+    """One request: (status, bytes). The key goes only as "Authorization: Key …", only where _guard allows."""
+    _guard(url, bool(key))
+    if body is not None:
+        data, ctype = json.dumps(body).encode(), 'application/json'
+    req = urllib.request.Request(url, data=data, method=method)
+    if key:
+        req.add_header('Authorization', f'Key {key}')
+    if ctype:
+        req.add_header('Content-Type', ctype)
+    handlers = [_NoRedirect()] if key or _bases()[1] else []
+    if _bases()[1]:
+        handlers.append(urllib.request.ProxyHandler({}))
+    try:
+        with urllib.request.build_opener(*handlers).open(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        b = e.read()
+        if 300 <= e.code < 400:
+            raise FalError(f'refused: fal answered with a redirect ({e.code}), which is never followed'
+                           + (' with the key' if key else ' while the tests run'))
+        if key and e.code in (401, 403):
+            refused = NoKey(f'fal refused the key ({e.code}): check FAL_KEY in .env.local')
+            refused.status = e.code
+            raise refused
+        raise HttpError(e.code, b)
+    except NET_ERRORS as e:
+        raise NetError(e)
+
+
+def upload(path, key):
+    """A film file to fal's storage: initiate (with the key), then PUT the bytes (without it); the file's fal URL."""
+    bases = _bases()[0]
+    name = os.path.basename(path)
+    ctype = mimetypes.guess_type(name)[0] or 'application/octet-stream'
+    _, b = _call('POST', f'{bases["rest"]}/storage/upload/initiate?storage_type=fal-cdn-v3', key,
+                 body={'file_name': name, 'content_type': ctype})
+    j = _json(b) or {}
+    if not (isinstance(j.get('upload_url'), str) and isinstance(j.get('file_url'), str)):
+        raise FalError(f'fal gave no upload address for {name}')
+    try:
+        with open(path, 'rb') as fh:
+            data = fh.read()
+    except OSError as e:
+        raise FalError(f'{name}: cannot be read ({e.strerror})')
+    _call('PUT', j['upload_url'], data=data, ctype=ctype)
+    return j['file_url']
+
+
+def _queue_path(url):
+    """A status or result URL as a path on the queue host; FalError when it is on any other host."""
+    q = _bases()[0]['queue']
+    if not isinstance(url, str) or not url.startswith(q + '/'):
+        raise FalError('refused: fal gave a status or result address that is not on its queue host; nothing more was sent')
+    return url[len(q):]
+
+
+def submit(eid, payload, key):
+    """Send one job to fal's queue: {request_id, status_path, response_path, cancel_path}. Retried only when fal said
+    429 or 5xx, or the connection was refused before sending; anything after sending raises SentUnknown."""
+    url = f'{_bases()[0]["queue"]}/{eid}'
+    for n, pause in enumerate((0,) + SUBMIT_WAITS):
+        time.sleep(pause * _pace())
+        try:
+            _, b = _call('POST', url, key, body=payload)
+            break
+        except HttpError as e:
+            if (e.status == 429 or e.status >= 500) and n < len(SUBMIT_WAITS):
+                continue
+            j = _json(e.body) or {}
+            raise FalError(f'fal refused the job ({e.status}): {scrub(json.dumps(j.get("detail", j))[:300])}')
+        except NetError as e:
+            if e.refused and n < len(SUBMIT_WAITS):
+                continue
+            if e.refused:
+                raise FalError('fal\'s queue refused the connection; nothing was sent')
+            raise SentUnknown(f'the job may have reached fal (the connection broke after sending: {e.why}); it is not sent again: check fal.ai › Requests before '
+                              'quoting again')
+    j = _json(b) or {}
+    rid = j.get('request_id')
+    if not isinstance(rid, str) or not rid:
+        raise SentUnknown('fal answered without a request id; check fal.ai › Requests before quoting again')
+    return {'request_id': rid, 'status_path': _queue_path(j.get('status_url')),
+            'response_path': _queue_path(j.get('response_url')),
+            'cancel_path': _queue_path(j['cancel_url']) if j.get('cancel_url') else None}
+
+
+def _pace():
+    """Waits as written for fal; a twentieth of them against the stand-in (the tests)."""
+    return 0.02 if _bases()[1] else 1
+
+
+def _transient(fn, deadline):
+    """fn() until it answers; a dropped connection, a time-out, a 429 or a 5xx are tried again within the deadline."""
+    while True:
+        try:
+            return fn()
+        except HttpError as e:
+            if e.status != 429 and e.status < 500:
+                raise
+        except NetError:
+            pass
+        if time.time() >= deadline:
+            raise StillRunning('still running at fal: run the same command again to keep waiting')
+        time.sleep(2 * _pace())
+
+
+def wait(job, key, deadline):
+    """Poll the job until fal says COMPLETED: every 2 s for the first 30 s, then every 5 s. The result:
+    {"output": …, "inference_s": …} or {"error_type": …, "error": …}. StillRunning at the deadline."""
+    q = _bases()[0]['queue']
+    began = time.time()
+    while True:
+        status, b = _transient(lambda: _call('GET', q + job['status_path'], key), deadline)
+        j = _json(b) or {}
+        if j.get('status') == 'COMPLETED':
+            break
+        if time.time() >= deadline:
+            raise StillRunning('still running at fal: run the same command again to keep waiting')
+        time.sleep((2 if time.time() - began < 30 else 5) * _pace())
+    inference = (j.get('metrics') or {}).get('inference_time')
+    if j.get('error') or j.get('error_type'):
+        return {'error_type': str(j.get('error_type') or 'error'), 'error': scrub(str(j.get('error') or ''))[:300]}
+    try:
+        _, b = _transient(lambda: _call('GET', q + job['response_path'], key), deadline)
+    except HttpError as e:
+        r = _json(e.body) or {}
+        detail = r.get('detail', r)
+        kind = r.get('error_type') or (detail[0].get('type') if isinstance(detail, list) and detail and isinstance(detail[0], dict) else None)
+        return {'error_type': str(kind or f'http {e.status}'), 'error': scrub(json.dumps(detail))[:300]}
+    return {'output': _json(b), 'inference_s': round(inference, 1) if _num(inference) else None}
+
+
+def download(file_obj, dest):
+    """The result's file (no key) to dest, through dest.part. A file already there with the same bytes is kept; with other
+    bytes it is refused."""
+    url = file_obj.get('url') if isinstance(file_obj, dict) else None
+    if not isinstance(url, str):
+        raise FalError('fal\'s result has no file where the catalogue says (output)')
+    _guard(url, False)
+    part = dest + '.part'
+    # against the stand-in a redirect is never followed (it could lead out of it); fal's CDN may redirect a download
+    handlers = [_NoRedirect(), urllib.request.ProxyHandler({})] if _bases()[1] else []
+    try:
+        with urllib.request.build_opener(*handlers).open(urllib.request.Request(url), timeout=DOWNLOAD_TIMEOUT) as r, \
+                open(part, 'wb') as fh:
+            got = 0
+            for b in iter(lambda: r.read(1 << 20), b''):
+                got += len(b)
+                if got > DOWNLOAD_MAX:
+                    raise FalError(f'the result is over {DOWNLOAD_MAX >> 20} MB; not kept')
+                fh.write(b)
+    except NET_ERRORS as e:
+        if os.path.exists(part):
+            os.remove(part)
+        raise FalError(f'the result could not be downloaded: {scrub(getattr(e, "reason", None) or e)}')
+    except FalError:
+        os.remove(part)
+        raise
+    if os.path.exists(dest):
+        same = sha1(dest) == sha1(part)
+        os.remove(part)
+        if not same:
+            raise FalError(f'{os.path.basename(dest)} exists with other bytes: refusing to replace it')
+        return
+    os.replace(part, dest)
+
+
+def billing(job_ids, start, key):
+    """What fal charged for these jobs, in $ after discounts: {job_id: usd}; a job with no event yet is left out."""
+    api = _bases()[0]['api']
+    found = {}
+    for i in range(0, len(job_ids), 50):
+        cursor, seen = None, set()
+        while True:
+            q = [('request_id', j) for j in job_ids[i:i + 50]] + [('start', start), ('limit', '100')]
+            if cursor:
+                q.append(('cursor', cursor))
+            try:
+                _, b = _call('GET', f'{api}/v1/models/billing-events?{urllib.parse.urlencode(q)}', key)
+            except NoKey as e:
+                raise NoKey(f'fal refused to show what it billed ({e.status}): this key cannot read billing (give it the '
+                            'BILLING or FULL scope in fal.ai › API keys); the rows are left as they are')
+            j = _json(b) or {}
+            for e in j.get('billing_events') or []:
+                if isinstance(e, dict) and _num(e.get('cost_total')):
+                    found[e.get('request_id')] = found.get(e.get('request_id'), 0) + e['cost_total']
+            cursor = j.get('next_cursor')
+            if not cursor or cursor in seen:        # the last page, or a cursor fal gave before: never loop
+                break
+            seen.add(cursor)
+    return found
+
+
+# ---- price
+
+def _file_free(payload):
+    """The input without its film files (the estimate prices by the other fields)."""
+    return {k: v for k, v in payload.items() if not is_file(v)}
+
+
+def item_eur(usd, rate):
+    """One request's price in €, rounded to the cent: what its row and the budget count."""
+    return round(usd * rate, 2)
+
+
+def items_eur(per_item_usd, rate, items=None):
+    """The € of several requests (items: their 1-based numbers; all by default), each rounded as its row is."""
+    which = range(1, len(per_item_usd) + 1) if items is None else items
+    return round(sum(item_eur(per_item_usd[i - 1], rate) for i in which), 2)
+
+
+def price(ep, items, s=None):
+    """The job's price: fal's estimate for these inputs, else its unit price, else the catalogue's (with its date)."""
+    s = s or settings()
+    k = key()
+    eid, n = ep['id'], len(items)
+    per, units, source, unit, checked = None, [None] * n, None, 'request', None
+    if k:
+        api = _bases()[0]['api']
+        try:
+            _, b = _call('POST', f'{api}/v1/models/pricing/estimate', k,
+                         body={'items': [{'endpoint_id': eid, 'input': _file_free(i)} for i in items]})
+            got = (_json(b) or {}).get('items') or []
+            if len(got) == n and all(isinstance(g, dict) and not g.get('error') and g.get('cost_subtotal') is not None for g in got):
+                per, source = [float(g['cost_subtotal']) for g in got], 'estimate'
+                for x, g in enumerate(got):
+                    comps = ((g.get('per_request') or {}).get('components') or [])
+                    c = comps[0] if comps and isinstance(comps[0], dict) else {}
+                    if c.get('quantity') and c.get('metric'):
+                        units[x] = f'{money(float(c["quantity"]))} {c["metric"]}'
+        except (FalError, ValueError, TypeError):    # a refused key too: the table's price, as with no key
+            pass
+        if per is None:
+            try:
+                _, b = _call('GET', f'{api}/v1/models/pricing?{urllib.parse.urlencode({"endpoint_id": eid})}', k)
+                p = next((p for p in (_json(b) or {}).get('prices') or [] if p.get('endpoint_id') == eid), None)
+                if p and _num(p.get('unit_price')):
+                    per, source, unit = [float(p['unit_price'])] * n, 'unit price', p.get('unit') or 'request'
+            except (FalError, ValueError, TypeError):
+                pass
+    if per is None:
+        table = ep.get('price')
+        if not table:
+            raise FalError(f'no price for {eid}: fal gave none{"" if k else " (no FAL_KEY)"} and the catalogue has none')
+        per, source, unit, checked = [float(table['usd'])] * n, 'price table', table.get('unit', 'request'), table.get('checked')
+    usd = round(sum(per), 6)
+    read_on = day(checked)
+    old = bool(read_on and (datetime.date.today() - read_on).days > OLD_DAYS)
+    return {'usd': usd, 'eur': items_eur(per, s['eur_per_usd']), 'per_item_usd': per, 'per_item_units': units,
+            'source': source, 'checked': checked, 'unit': unit, 'old': old, 'eur_per_usd': s['eur_per_usd'],
+            'rate_checked': s['rate_checked']}
+
+
+def price_words(p):
+    """Where the price came from, as said: "fal estimate", "fal unit price", "price table, checked 2026-12-21"."""
+    if p['source'] == 'price table':
+        return f'price table checked {p["checked"]}, over {OLD_DAYS} days ago' if p.get('old') else f'price table, checked {p["checked"]}'
+    return f'fal {p["source"]}'
+
+
+# ---- quotes
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _film(film):
+    film = os.path.abspath(os.path.expanduser(film))
+    if not os.path.isfile(os.path.join(film, 'review', 'cards.json')):
+        raise NoFilm(f'{film}: no review/cards.json (start the film with tools/film/new_film.py)')
+    _spend_path(film)
+    return film
+
+
+def film_file(film, rel):
+    """A film-relative path of a file inside the film, normalised; FalError when it is outside or missing."""
+    if not isinstance(rel, str) or not rel or os.path.isabs(rel):
+        raise FalError(f'{rel!r}: give a file inside the film, as a path from the film folder')
+    p = os.path.realpath(os.path.join(film, rel))
+    if not p.startswith(os.path.realpath(film) + os.sep):
+        raise FalError(f'{rel}: outside the film; inputs are the film\'s own files')
+    if not os.path.isfile(p):
+        raise FalError(f'{rel}: no such file in the film')
+    return os.path.relpath(p, os.path.realpath(film))
+
+
+def is_file(v):
+    """A film file in an input: exactly {"file": "<path in the film>"}, nothing beside it."""
+    return isinstance(v, dict) and set(v) == {'file'}
+
+
+def _stray_file(v, top=True):
+    """A "file" key anywhere but as a film file at the top of an input ({"file": …, "x": 1}, or one nested deeper)."""
+    if isinstance(v, dict):
+        if 'file' in v and not (top and is_file(v)):
+            return True
+        return any(_stray_file(x, False) for x in v.values())
+    if isinstance(v, list):
+        return any(_stray_file(x, False) for x in v)
+    return False
+
+
+def _links(v):
+    if isinstance(v, str):
+        return bool(re.search(r'\b(?:https?|wss?)://', v))
+    if isinstance(v, dict):
+        return any(_links(x) for x in v.values())
+    if isinstance(v, list):
+        return any(_links(x) for x in v)
+    return False
+
+
+def _inputs(film, ep, items):
+    """The items checked against the endpoint, files made film-relative, the catalogue's defaults under each."""
+    if isinstance(items, dict):
+        items = [items]
+    if not (isinstance(items, list) and 1 <= len(items) <= MAX_ITEMS and all(isinstance(i, dict) for i in items)):
+        raise FalError(f'the input is one JSON object, or a list of 1 to {MAX_ITEMS} of them')
+    out = []
+    for n, item in enumerate(items, 1):
+        at = f'input {n}' if len(items) > 1 else 'the input'
+        if _links(item):
+            raise FalError(f'{at}: has a link; inputs are film files ({{"file": "<path in the film>"}}) and words')
+        if any(_stray_file(v) for v in item.values()):
+            raise FalError(f'{at}: a film file is written {{"file": "<path in the film>"}} and nothing beside it, at the top of '
+                           'the input')
+        missing = [v for v in ep['fields'].values() if v not in item]
+        if missing:
+            raise FalError(f'{at}: does not fit {ep["id"]}: it needs {", ".join(missing)}')
+        payload = dict(ep.get('defaults') or {})
+        for k, v in item.items():
+            if is_file(v):
+                v = {'file': film_file(film, v['file'])}
+            payload[k] = v
+        out.append(payload)
+    return out
+
+
+def _slug(s):
+    return re.sub(r'[^a-z0-9]+', '-', s.lower()).strip('-')
+
+
+def _quotes_dir(film):
+    return os.path.join(film, 'fal', 'quotes')
+
+
+def _cards(film):
+    p = os.path.join(film, 'review', 'cards.json')
+    with open(p, encoding='utf-8') as fh:
+        return p, json.load(fh)
+
+
+def _card_ids(d):
+    return {c.get('id') for s in d.get('sections', []) for c in s.get('cards', []) if isinstance(c, dict)}
+
+
+def _files(payloads, ep):
+    """Each film file of the inputs, with the words for its role."""
+    roles = {v: r for r, v in ep['fields'].items()}
+    return [{'label': scrub(ROLE_WORDS.get(roles.get(k), k)), 'file': scrub(v['file'])}
+            for p in payloads for k, v in p.items() if is_file(v)]
+
+
+def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False):
+    """Price a fal job, write its quote ($FILM/fal/quotes/<QID>.json) and its card (top of "Paid jobs on fal.ai").
+    The card asks for a go unless `go` names what covers it, HARNESS_FAL_ASK is "uncovered" and the film stays within
+    its cap: then it is a record without "ask", and the job may run. Over the cap it always asks. Every word given
+    goes through scrub() before it is written anywhere."""
+    film = _film(film)
+    what, stage, label, go = (scrub(x) if isinstance(x, str) else x for x in (what, stage, label, go))
+    s = settings()
+    ep = endpoint(eid, s)
+    payloads = _inputs(film, ep, items)
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', for_ or ''):
+        raise FalError(f'--for names a character, scene or "film" (C01, S3, film); got {for_!r}')
+    if not _slug(kind or ''):
+        raise FalError('--kind says what the job makes (model, rig, voice)')
+    place = at or ('voices' if ep['kind'] in ('voice', 'sfx') else 'sheet')
+    if place not in FEED_PLACES:
+        raise FalError(f'--at must be one of {", ".join(FEED_PLACES)} (got {place!r})')
+    p = price(ep, payloads, s)
+    eur_cap, cap_from, warnings = cap(film, s)
+    eur_spent, without = spent(film, s)
+    after = round(eur_spent + p['eur'], 2)
+    over = after > eur_cap + 1e-9
+    go = (go or '').strip() or None
+    asks = over or not go or s['ask'] == 'always'
+    cards_p, d = _cards(film)
+    ids = _card_ids(d)
+    taken = set(os.listdir(_quotes_dir(film))) if os.path.isdir(_quotes_dir(film)) else set()
+    stem = f'{for_}-{_slug(kind)}'
+    n = 1
+    while f'{stem}-{n}.json' in taken or f'GO-FAL-{stem}-{n}' in ids:
+        n += 1
+    qid = f'{stem}-{n}'
+    card_id = f'GO-FAL-{qid}'
+    service = f'fal.ai · {ep["label"]}'
+    files = _files(payloads, ep)
+    say = lambda x: f'€{cents(x)}'
+    cost = f'{say(p["eur"])} (about ${cents(p["usd"])}, {price_words(p)}) · fal budget: {say(after)} of €{money(eur_cap)} after it'
+    lines = [f'{ep["label"]} on fal.ai ({ep["id"]}): {len(payloads)} request{"s" if len(payloads) > 1 else ""}.']
+    if files:
+        lines.append('Inputs: ' + ', '.join(f['file'] for f in files))
+    prompt_key = ep['fields'].get('prompt') or ep['fields'].get('text')
+    if prompt_key and isinstance(payloads[0].get(prompt_key), str):
+        lines.append(f'Words: {payloads[0][prompt_key][:300]}')
+    lines.append(f'Price: {say(p["eur"])}, about ${cents(p["usd"])} ({price_words(p)}), at €{p["eur_per_usd"]} a dollar '
+                 f'({p["rate_checked"]}).')
+    lines.append(f'fal budget: €{cents(eur_spent)} spent of €{money(eur_cap)} ({cap_from})'
+                 + (f', {without} row{"s" if without > 1 else ""} at today\'s rate' if without else '')
+                 + f'; {say(after)} after it.')
+    if over:
+        lines.append(f'Over the film\'s fal budget: €{cents(eur_spent)} spent of €{money(eur_cap)}, this job takes it to '
+                     f'{say(after)}. It waits for your go.')
+    elif go and s['ask'] == 'always':
+        lines.append(f'Covered by: {go}, but every fal job waits for your go (HARNESS_FAL_ASK=always).')
+    elif go:
+        lines.append(f'Covered by: {go}. Runs now.')
+    card = {'type': 'card', 'id': card_id, 'title': f'{what}: {ep["label"]} on fal.ai', 'at': place, 'for': for_,
+            'updated': _now()}
+    if asks:
+        card['ask'] = 'go'
+    card['cost'] = cost
+    card['text'] = scrub('\n'.join(lines))
+    if files:
+        card['items'] = files
+    q = {'about': 'A paid fal.ai job, quoted (tools/fal/fal.py). One card per quote; run only after its go.',
+         'id': qid, 'card': card_id, 'made': card['updated'], 'for': for_, 'what': what, 'stage': stage, 'label': label,
+         'endpoint': ep['id'], 'service': service, 'items': [{'input': pl} for pl in payloads],
+         'price': {k: p[k] for k in ('usd', 'eur', 'per_item_usd', 'per_item_units', 'source', 'checked', 'old', 'unit',
+                                     'eur_per_usd', 'rate_checked')},
+         'budget': {'cap_eur': eur_cap, 'cap_from': cap_from, 'spent_eur': eur_spent, 'after_eur': after, 'over': over},
+         'go': go, 'asks': asks, 'warnings': warnings,
+         'jobs': [{'item': k, 'job_id': None, 'state': 'quoted'} for k in range(1, len(payloads) + 1)]}
+    if dry_run:
+        return {'quote': q, 'card': card}
+    os.makedirs(_quotes_dir(film), exist_ok=True)
+    qp = os.path.join(_quotes_dir(film), f'{qid}.json')
+    with open(qp, 'x', encoding='utf-8') as fh:
+        json.dump(q, fh, indent=1, ensure_ascii=False)
+        fh.write('\n')
+    try:
+        secs = d.setdefault('sections', [])
+        sec = next((x for x in secs if x.get('heading') == SECTION), None)
+        if sec is None:
+            sec = {'heading': SECTION, 'cards': []}
+        else:
+            secs.remove(sec)
+        secs.insert(0, sec)
+        sec.setdefault('cards', []).insert(0, card)
+        _write_text(cards_p, json.dumps(d, indent=1, ensure_ascii=False) + '\n')
+    except Exception:
+        os.remove(qp)
+        raise
+    return q
+
+
+def quote_line(q):
+    """The one line a quote prints: its price, and whether it waits for the go or runs now."""
+    p = q['price']
+    head = f'quote {q["id"]}: €{cents(p["eur"])} (about ${cents(p["usd"])}, {price_words(p)})'
+    return f'{head}; waits for the go on {q["card"]}' if q['asks'] else f'{head}; covered by "{q["go"]}", run it now'
+
+
+def _quote_path(film, qid):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', qid or ''):
+        raise FalError(f'not a quote id: {qid!r}')
+    return os.path.join(_quotes_dir(film), f'{qid}.json')
+
+
+def load_quote(film, qid):
+    p = _quote_path(film, qid)
+    if not os.path.isfile(p):
+        raise FalError(f'no quote {qid} in {os.path.relpath(_quotes_dir(film), film)}/ (quote it with tools/fal/fal.py quote)')
+    with open(p, encoding='utf-8') as fh:
+        return json.load(fh)
+
+
+def _save_quote(film, q):
+    _write_text(_quote_path(film, q['id']), json.dumps(q, indent=1, ensure_ascii=False) + '\n')
+
+
+def gate(film, qid):
+    """The quote, when it may run: its card answered true, or a covered card (no ask) while HARNESS_FAL_ASK is still
+    "uncovered" and the film is still within its cap. Waiting while the card asks; Closed when it was answered otherwise; FalError when there is no card."""
+    film = _film(film)
+    q = load_quote(film, qid)
+    _, d = _cards(film)
+    card = next((c for s in d.get('sections', []) for c in s.get('cards', []) if isinstance(c, dict) and c.get('id') == q['card']), None)
+    if card is None:
+        raise FalError(f'no card {q["card"]} in review/cards.json: every paid fal job has its card; quote it again')
+    answer = card.get('answer')
+    if answer is True:
+        return q
+    if answer is not None:
+        note = answer.get('note') or answer.get('option') if isinstance(answer, dict) else answer
+        raise Closed(f'{q["card"]} was closed without a go ({scrub(note)})')
+    if q['asks'] or card.get('ask'):
+        raise Waiting(f'waiting for the go on {q["card"]}')
+    s = settings()
+    if s['ask'] == 'always':                        # switched since the quote: a covered job no longer runs by itself
+        raise Waiting(f'every fal job now waits for its go (HARNESS_FAL_ASK=always), and {q["card"]} is a record with no '
+                      'go to give: quote it again for a card that asks')
+    eur_cap = cap(film, s)[0]
+    left = items_eur(q['price']['per_item_usd'], q['price']['eur_per_usd'], [j['item'] for j in q['jobs'] if j['state'] == 'quoted'])
+    if spent(film, s)[0] + left > eur_cap + 1e-9:
+        raise FalError('the film\'s fal budget changed since the quote; quote again')
+    return q
+
+
+def _dig(obj, path):
+    for part in path.split('.'):
+        obj = obj.get(part) if isinstance(obj, dict) else None
+    return obj
+
+
+def _within(film, rel):
+    p = os.path.realpath(os.path.join(film, rel))
+    if os.path.isabs(rel) or not (p + os.sep).startswith(os.path.realpath(film) + os.sep):
+        raise FalError(f'{rel}: --out is a folder inside the film, from the film folder')
+    return p
+
+
+def _row(q, i, job_cell):
+    """The spend.md row of item i of a quote, written when it is submitted."""
+    usd = q['price']['per_item_usd'][i - 1]
+    units = (q['price'].get('per_item_units') or [None] * len(q['jobs']))[i - 1] or f'1 {q["price"]["unit"]}'
+    return {'date': datetime.date.today().isoformat(), 'stage': q['stage'], 'service': q['service'], 'job id': job_cell,
+            'units': units, 'rate': f'${cents(usd)} a {q["price"]["unit"]}',
+            'cost': f'about ${cents(usd)} (€{cents(item_eur(usd, q["price"]["eur_per_usd"]))})',
+            'version or take': q.get('label') or '', 'purpose': q['what'],
+            "the user's go": f'{q["go"]} (card {q["card"]})' if not q['asks'] else f'go on {q["card"]}'}
+
+
+def run(film, qid, out_dir, name, timeout=900):
+    """Run a quoted job after its gate: per item, upload its files, submit (job id written to the quote and its spend
+    row before any polling), wait, download <out>/<name><ext> (<name>-<k><ext> in a batch) and write
+    <name>.fal.json beside it. An item with a job id is polled again, never sent again; one already done is skipped."""
+    film = _film(film)
+    q = gate(film, qid)
+    k = key()
+    if not k:
+        raise NoKey(NO_KEY)
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name or ''):
+        raise FalError(f'--name is a plain file stem (got {name!r})')
+    ep = endpoint(q['endpoint'])
+    if not _fal_rows(film)[1]:
+        raise FalError(NO_TABLE)                    # before anything is sent: every submission gets its row
+    out = _within(film, out_dir)
+    os.makedirs(out, exist_ok=True)
+    deadline = time.time() + timeout
+    batch = len(q['jobs']) > 1
+    receipts, failed = [], []
+    for job in q['jobs']:
+        i = job['item']
+        stem = f'{name}-{i}' if batch else name
+        dest = os.path.join(out, stem + ep.get('ext', ''))
+        receipt_p = os.path.join(out, stem + '.fal.json')
+        if job['state'] == 'done':
+            with open(receipt_p, encoding='utf-8') as fh:
+                receipts.append(json.load(fh))
+            continue
+        if job['state'] == 'failed':
+            failed.append(job)
+            continue
+        if job['state'] == 'unknown':
+            raise FalError(f'item {i}: its submission may have reached fal and is never sent again: check fal.ai › '
+                           'Requests before quoting again')
+        if os.path.exists(dest) and job['state'] == 'quoted':
+            raise FalError(f'{os.path.relpath(dest, film)} exists already: give another --name')
+        usd = q['price']['per_item_usd'][i - 1]
+        eur_i = item_eur(usd, q['price']['eur_per_usd'])
+        if job['state'] == 'quoted':
+            payload = {}
+            for key_, v in q['items'][i - 1]['input'].items():
+                if isinstance(v, dict) and 'file' in v and not is_file(v):
+                    raise FalError(f'item {i}: {key_} is not a film file as written ({{"file": …}} alone); quote it again')
+                # checked again here: a file swapped for a link out of the film since the quote is refused
+                payload[key_] = upload(os.path.join(os.path.realpath(film), film_file(film, v['file'])), k) if is_file(v) else v
+            try:
+                sent = submit(q['endpoint'], payload, k)
+            except SentUnknown:
+                job.update({'state': 'unknown', 'submitted': _now()})
+                _save_quote(film, q)
+                add_row(film, _row(q, i, UNKNOWN_JOB))  # it may be charged: it counts against the cap
+                raise
+            job.update({'job_id': sent['request_id'], 'state': 'submitted', 'submitted': _now(),
+                        'status_path': sent['status_path'], 'response_path': sent['response_path'],
+                        'cancel_path': sent['cancel_path']})
+            _save_quote(film, q)
+            add_row(film, _row(q, i, sent['request_id']))
+        result = wait(job, k, deadline)
+        if 'error_type' in result:
+            job.update({'state': 'failed', 'error_type': result['error_type'], 'error': result['error'], 'finished': _now()})
+            set_cost(film, job['job_id'], f'$0 (failed: {result["error_type"]})')
+            _save_quote(film, q)
+            failed.append(job)
+            continue
+        download(_dig(result['output'], ep['output']), dest)
+        inputs = [v['file'] for v in q['items'][i - 1]['input'].values() if is_file(v)]
+        receipt = {'service': q['service'], 'endpoint': q['endpoint'], 'job_id': job['job_id'],
+                   'cost': {'amount': usd, 'currency': 'USD'}, 'cost_eur': eur_i, 'cost_from': f'about ({price_words(q["price"])})',
+                   'quote': q['id'], 'submitted': job['submitted'], 'finished': _now(), 'inference_s': result['inference_s'],
+                   'file': os.path.basename(dest), 'inputs': inputs}
+        _write_text(receipt_p, json.dumps(receipt, indent=1, ensure_ascii=False) + '\n')
+        job.update({'state': 'done', 'finished': receipt['finished'], 'inference_s': result['inference_s'],
+                    'files': [os.path.relpath(dest, os.path.realpath(film))]})
+        _save_quote(film, q)
+        receipts.append(receipt)
+    if failed:
+        raise FalError('; '.join(f'item {j["item"]} failed at fal ({j["error_type"]}): {j.get("error") or "no words"}'
+                                 for j in failed) + '; its spend row says $0, no file was written')
+    return receipts
+
+
+def settle(film):
+    """Every fal.ai row still "about $" looked up in fal's billing events and rewritten to the billed amount:
+    (settled, not billed yet)."""
+    film = _film(film)
+    k = key()
+    if not k:
+        raise NoKey(NO_KEY)
+    s = settings()
+    rows = [r for _, r in _fal_rows(film)[2]
+            if r.get('cost', '').startswith('about $') and r.get('job id') and r['job id'] != UNKNOWN_JOB]
+    if not rows:
+        return 0, 0
+    first = min(datetime.date.fromisoformat(r['date'][:10]) for r in rows) - datetime.timedelta(days=1)
+    ids = [r['job id'].strip() for r in rows]
+    billed = billing(ids, first.isoformat(), k)
+    done = 0
+    for jid in ids:
+        if jid in billed and set_cost(film, jid, f'${cents(billed[jid])} (€{cents(item_eur(billed[jid], s["eur_per_usd"]))})'):
+            done += 1
+    return done, len(ids) - done

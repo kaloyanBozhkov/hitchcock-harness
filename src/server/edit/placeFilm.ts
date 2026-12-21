@@ -20,6 +20,7 @@ import type { PieceFeature } from './placeFeatures';
 import { genOfSrc, piecesOf, playOrder, promptSections, quotes, sceneShots, type LiveFilm, type LiveGen, type LiveTake, type MomentScene } from './placeScript';
 import type { HandPlaces } from './placing';
 import type { Word } from './placeEngineV2';
+import { childEnv } from '../childEnv';
 
 const readJson = (f: string): Promise<unknown> => fs.readFile(f, 'utf8').then((x) => JSON.parse(x) as unknown, () => undefined);
 const readText = (f: string): Promise<string | undefined> => fs.readFile(f, 'utf8').catch(() => undefined);
@@ -159,7 +160,7 @@ const feats = (g.__placeFeats ??= new Map());
 function frames(abs: string): Promise<Uint8Array | undefined> {
   return new Promise((resolve) => {
     execFile(FFMPEG, ['-v', 'error', '-i', abs, '-vf', `fps=${FPS},scale=${W}:${W}:flags=area`, '-an', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
-      { signal: AbortSignal.timeout(90000), maxBuffer: 256 << 20, encoding: 'buffer' }, (err, out) => resolve(err || !out.length ? undefined : new Uint8Array(out.buffer, out.byteOffset, out.length)));
+      { env: childEnv(), signal: AbortSignal.timeout(90000), maxBuffer: 256 << 20, encoding: 'buffer' }, (err, out) => resolve(err || !out.length ? undefined : new Uint8Array(out.buffer, out.byteOffset, out.length)));
   });
 }
 /** One 32 × 32 frame's 8 × 8 thumbnail and colour histogram (tests/take-place/measure.ts frameFeature). */

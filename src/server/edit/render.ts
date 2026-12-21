@@ -1364,7 +1364,7 @@ const size = (f: string): Promise<number> => fs.stat(f).then((s) => s.size);
 async function soundOf(file: string, scratch: string, name: string): Promise<{ codec: string; seconds: number; md5: string } | undefined> {
   checkCancelled();
   const j = await new Promise<string | undefined>((resolve) => {
-    adopt(execFile(FFPROBE, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,duration', '-of', 'json', file], { signal: AbortSignal.timeout(30000) },
+    adopt(execFile(FFPROBE, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,duration', '-of', 'json', file], { env: childEnv(), signal: AbortSignal.timeout(30000) },
       (err, stdout) => resolve(err ? undefined : String(stdout))));
   });
   const st = j ? (JSON.parse(j) as { streams?: { codec_name?: string; duration?: string }[] }).streams?.[0] : undefined;
@@ -1396,7 +1396,7 @@ function ffmpegRun(args: string[], seconds: number, onPercent: (p: number) => vo
   return new Promise((resolve) => {
     // a job asked to stop starts nothing more; what it starts is kept on it (render-job.ts)
     try { checkCancelled(); } catch (e) { resolve({ error: (e as Error).message, tail: '' }); return; }
-    const p = spawn(FFMPEG, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(FFMPEG, args, { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     adopt(p);
     let err = '';
     let buf = '';

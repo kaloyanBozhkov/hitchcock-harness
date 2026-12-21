@@ -17,6 +17,7 @@ import path from 'node:path';
 import { claudeConfig } from '../claude/config';
 import { onPath, studioDir } from '../config';
 import { FFMPEG } from './probe';
+import { childEnv } from '../childEnv';
 
 // ------------------------------------------------------------------------------------------------ shapes
 
@@ -206,9 +207,9 @@ const sayOnce = (key: string, msg: string): void => { const q = Qs(); if (q.said
 export function localCommand(engine: LocalEngine, takeFile: string, out: string): { args: string[]; env: NodeJS.ProcessEnv } {
   if (engine === 'mlx') {
     const home = wordsHome();
-    return { args: ['nice', '-n', '10', pythonOf(), runnerOf(), takeFile, '--out', out], env: { ...process.env, WORDS_HOME: home, HF_HOME: path.join(home, 'hf'), HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1', PYTHONDONTWRITEBYTECODE: '1', FFMPEG: process.env.WORDS_FFMPEG || FFMPEG } };
+    return { args: ['nice', '-n', '10', pythonOf(), runnerOf(), takeFile, '--out', out], env: childEnv({ WORDS_HOME: home, HF_HOME: path.join(home, 'hf'), HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1', PYTHONDONTWRITEBYTECODE: '1', FFMPEG: process.env.WORDS_FFMPEG || FFMPEG }) };
   }
-  return { args: ['nice', '-n', '10', onPath('uv'), 'run', '--quiet', '--no-project', '--python', '3.12', '--with', 'faster-whisper==1.2.1', 'python', whisperRunnerOf(), takeFile, out], env: { ...process.env, HF_HUB_DISABLE_TELEMETRY: '1', PYTHONDONTWRITEBYTECODE: '1', HARNESS_FFMPEG: process.env.WORDS_FFMPEG || FFMPEG } };
+  return { args: ['nice', '-n', '10', onPath('uv'), 'run', '--quiet', '--no-project', '--python', '3.12', '--with', 'faster-whisper==1.2.1', 'python', whisperRunnerOf(), takeFile, out], env: childEnv({ HF_HUB_DISABLE_TELEMETRY: '1', PYTHONDONTWRITEBYTECODE: '1', HARNESS_FFMPEG: process.env.WORDS_FFMPEG || FFMPEG }) };
 }
 
 /** Run the local model on one file (localCommand), killed when over the time limit. */

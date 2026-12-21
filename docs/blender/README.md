@@ -7,7 +7,7 @@ Plan for making 3D-rendered films with Blender + Blender MCP in the same flow as
 - `owner-decisions.md`: the owner's first decisions
 
 Decisions made after these files were written (see #1):
-- All paid generation goes through **fal.ai with one `FAL_KEY`**: 3D models (Tripo, TRELLIS 2, Meshy 7.5), Meshy rigging (#34) and voices (#40). Hunyuan3D is off (its licence excludes the EU).
+- All paid generation goes through **fal.ai with one `FAL_KEY`**: 3D models (Tripo, TRELLIS 2, Meshy 6), Meshy rigging (#34) and voices (#40). Hunyuan3D is off (its licence excludes the EU). The client, its settings, the film's € cap (€10 a film by default; a brief's `- fal budget: €N` overrides it) and the quote cards: `studio/tools/fal/README.md` (#33).
 - v1 films are whole-film Blender. Alma re-renders freely; the first takes still need "Go for the video?".
 - **M8 Model Workshop** (#35–#39): make and review models outside a film, then cast approved versions.
 - The fork follows this repo's conventions and merges `upstream/main` before each milestone.

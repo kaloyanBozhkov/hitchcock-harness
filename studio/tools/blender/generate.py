@@ -1,0 +1,145 @@
+"""A character's 3D model, generated on fal.ai in the film's style: the quote and card, then the run after the go.
+
+    python tools/blender/generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>)
+                                     [--endpoint <id>] [--go "<the words that cover it>"] [--at <place>]
+    python tools/blender/generate.py run <film> --quote <QID> [--timeout SECONDS]
+
+quote: the endpoint is --endpoint, else the film's style's modelling.generator (blender/style.json) when it is on and of the
+right kind (else a warning), else the settings' default for text-to-3D (--prompt) or image-to-3D (--image). A prompt is
+assembled from the style and the character line, as prompt.py does; an image is a file inside the film. The quote is
+tools/fal/fal.py's (fallib.quote), for <CID>, kind model, stage "2 Characters", label "<CID> model v<n> source".
+run: tools/fal/fal.py's run, into cast/<CID>-<name>/model/source/<CID>-<endpoint>-<n>.glb with its receipt beside it, then
+prints the model's `generated` provenance, checked with model.py, ready for model.json.
+Exit codes as tools/fal/fal.py's (0 ok, 1 refused or failed, 2 no such film, 3 waiting for the go, 4 no key, 5 still
+running at fal). Standard library only. Tested by tools/blender/test_generate.py."""
+import argparse, json, os, re, sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'fal'))
+import fallib as fal, model, prompt as prompts, style as styles
+
+STAGE = '2 Characters'
+
+
+def _folder(film, cid):
+    """cast/<CID>-<name>: the character's one folder; FalError when the film has none (or several)."""
+    if not model.CID.fullmatch(cid or ''):
+        raise fal.FalError(f'--cid is a character id such as C01 (got {cid!r})')
+    d = model.model_dir(film, cid)
+    if not d:
+        raise fal.FalError(f'no single cast folder for {cid} (cast/{cid}-<name>/) in the film')
+    return os.path.dirname(d)
+
+
+def pick_endpoint(film, kind, given, s):
+    """The endpoint and the warnings: --endpoint, else the style's generator when on and of this kind, else the default."""
+    if given:
+        return given, []
+    st = styles.load(None, film)
+    wanted = st['modelling']['generator']
+    warnings = []
+    if wanted:
+        e = s['endpoints'].get(wanted)
+        if wanted in s['on'] and e and e.get('kind') == kind:
+            return wanted, []
+        why = ('is not on' if e and not e.get('blocked') else 'cannot be used') if e else 'is not in the catalogue'
+        warnings.append(f'the style\'s generator {wanted} {why}' + ('' if not e or e.get('kind') == kind else f' or is not {kind}')
+                        + '; the default is used')
+    d = s['defaults'].get(kind)
+    if not d:
+        raise fal.FalError(f'no {kind} endpoint is on (HARNESS_FAL_ENDPOINTS)')
+    return d, warnings
+
+
+def quote(film, cid, prompt_line=None, image=None, endpoint_id=None, go=None, at=None):
+    film = os.path.abspath(os.path.expanduser(film))
+    folder = _folder(film, cid)
+    name = os.path.basename(folder).split('-', 1)[1].replace('-', ' ').title()
+    s = fal.settings()
+    kind = '3d-text' if prompt_line is not None else '3d-image'
+    eid, warnings = pick_endpoint(film, kind, endpoint_id, s)
+    ep = fal.endpoint(eid, s)
+    if ep['kind'] != kind:
+        raise fal.FalError(f'{eid} is a {ep["kind"]} endpoint; {"--prompt" if kind == "3d-text" else "--image"} needs {kind}')
+    if kind == '3d-text':
+        if not prompts.clean_description(prompt_line):
+            raise fal.FalError('the character line is empty; say who the character is, e.g. "a grumpy baker in an apron"')
+        item = {ep['fields']['prompt']: prompts.assemble(styles.load(None, film), prompt_line)}
+    else:
+        item = {ep['fields']['image']: {'file': fal.film_file(film, image)}}
+    versions = [int(m.group(1)) for n in os.listdir(os.path.join(folder, 'model')) if (m := model.VERSION_DIR.match(n))] \
+        if os.path.isdir(os.path.join(folder, 'model')) else []
+    label = f'{cid} model v{max(versions, default=0) + 1} source'
+    q = fal.quote(film, eid, [item], cid, 'model', f'{cid} {name} model', STAGE, label, go, at)
+    return q, warnings
+
+
+def run(film, qid, timeout=900):
+    """The run, and the generated provenance block (checked with model.py)."""
+    film = os.path.abspath(os.path.expanduser(film))
+    q = fal.load_quote(film, qid)
+    folder = _folder(film, q['for'])
+    n = q['id'].rsplit('-', 1)[1]
+    stem = f'{q["for"]}-{re.sub(r"[^a-z0-9]+", "-", q["endpoint"].split("/", 1)[1]).strip("-")}-{n}'
+    out = os.path.relpath(os.path.join(folder, 'model', 'source'), film)
+    receipt = fal.run(film, qid, out, stem, timeout)[0]
+    block = {'kind': 'generated', **{k: receipt[k] for k in ('service', 'endpoint', 'job_id', 'cost')}}
+    payload = q['items'][0]['input']
+    ep = fal.endpoint(q['endpoint'])
+    words = payload.get(ep['fields'].get('prompt', ''))
+    if isinstance(words, str):
+        block['prompt'] = words
+    files = [v['file'] for v in payload.values() if fal.is_file(v)]
+    if files:
+        block['images'] = [os.path.relpath(os.path.join(film, f), os.path.join(folder, 'model')) for f in files]
+    record = {'id': q['for'], 'name': 'Model', 'version': 1, 'made': '2026-01-01', 'height': 1.7,
+              'style': {'id': 'blocky', 'version': 1}, 'provenance': block}
+    probs = model.problems(record)
+    if probs:
+        raise fal.FalError('a bug: the generated block fails model.py\'s check: ' + '; '.join(probs))
+    return receipt, block
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog=__doc__.split('\n\n', 1)[1])
+    sub = ap.add_subparsers(dest='command', required=True)
+    p = sub.add_parser('quote', help='quote a character\'s model and write its card')
+    p.add_argument('film')
+    p.add_argument('--cid', required=True)
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument('--prompt', help='the character line (text-to-3D)')
+    src.add_argument('--image', help='a picture in the film, from the film folder (image-to-3D)')
+    p.add_argument('--endpoint')
+    p.add_argument('--go', help='the words that cover it (the script lock\'s first model, the owner\'s standing word)')
+    p.add_argument('--at')
+    p = sub.add_parser('run', help='run the quoted model after its go')
+    p.add_argument('film')
+    p.add_argument('--quote', required=True)
+    p.add_argument('--timeout', type=float, default=900)
+    A = ap.parse_args()
+    try:
+        if A.command == 'quote':
+            q, warnings = quote(A.film, A.cid, A.prompt, A.image, A.endpoint, A.go, A.at)
+            for w in warnings:
+                print(f'warning: {w}', file=sys.stderr)
+            print(fal.quote_line(q))
+        else:
+            receipt, block = run(A.film, A.quote, A.timeout)
+            print(f'{receipt["file"]}: {receipt["service"]}, job {receipt["job_id"]}')
+            print(json.dumps({'generated': block}, indent=1, ensure_ascii=False))
+    except (styles.NoStyle, styles.StyleError) as e:
+        print(fal.scrub(e), file=sys.stderr)
+        sys.exit(2 if isinstance(e, styles.NoStyle) else 1)
+    except fal.FalError as e:
+        print(fal.scrub(e), file=sys.stderr)
+        sys.exit(e.code)
+    except Exception as e:                          # noqa: BLE001 (never a traceback: it could hold a link)
+        print(fal.scrub(f'{type(e).__name__}: {e}'), file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == '__main__':
+    main()

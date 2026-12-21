@@ -29,6 +29,7 @@ import { adopt, jobScope, stopJob, type JobProcs } from './render-job';
 import { FFMPEG } from './probe';
 import { planStream, STREAM_FORMAT, type PiecePlan, type StreamPlan } from './stream-plan';
 import { AAC_PRIMING, avcCodec, setEditStart, shiftDecodeTimes, splitFragmented } from './stream-mp4';
+import { childEnv } from '../childEnv';
 
 export const STREAM_DIR = 'cut/stream.nosync';
 const CACHE_MB = (): number => Math.max(64, Number(process.env.HARNESS_STREAM_CACHE_MB) || 1024);
@@ -88,7 +89,7 @@ async function writeWhole(dir: string, rel: string, data: Uint8Array | string): 
 /** ffmpeg as a child of the build (stopped with it); resolves when it exits, rejects with the end of what it said. */
 function ffmpeg(args: string[], timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    const p = spawn(FFMPEG, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    const p = spawn(FFMPEG, args, { env: childEnv(), stdio: ['ignore', 'ignore', 'pipe'] });
     adopt(p);
     let err = '';
     const t = setTimeout(() => p.kill('SIGKILL'), timeoutMs);

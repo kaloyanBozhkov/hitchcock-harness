@@ -14,8 +14,12 @@ from the studio folder with `.venv/bin/python`.
 - `model.py`: the model records and the film's cast list (Models, below). `model.py check <model.json | v<N> folder | cast.json>`,
   `model.py check --film <film>`, `model.py credits --film <film> [--json]`. Later tools read a record with
   `model.load(path)`, which returns it or raises `ModelError`.
+- `generate.py`: a character's model generated on fal.ai in the film's style (tools/fal/README.md).
+  `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--endpoint <id>] [--go "<words>"]`
+  writes the quote and its go card; after the go, `generate.py run <film> --quote <QID>` puts the file in
+  `cast/<CID>-<name>/model/source/` with its receipt and prints the `generated` provenance for `model.json`.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
-- `test_style.py`, `test_film_video.py`, `test_model.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 

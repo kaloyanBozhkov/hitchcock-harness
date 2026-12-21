@@ -30,13 +30,13 @@ Exit 0 ok, 1 problems, 2 no such file or film (credits: no cast list).
     credits(film) -> [{tag, cid, version, title, author, licence, url, line}]   the credits the pinned models owe
 The schema is built with tools/blender/schema.py, its style words from style.py.
 Standard library only. Tested by tools/blender/test_model.py and the app's scripts/blender-model-test.ts."""
-import argparse, datetime, glob, json, math, os, re, sys
+import argparse, glob, json, math, os, re, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'previz'))
 import style as styles
-from schema import CID, TAG, RIG_KINDS, character_id, Leaf, REQUIRED, number, integer, text, one_of, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json
+from schema import CID, TAG, RIG_KINDS, day, character_id, Leaf, REQUIRED, number, integer, text, one_of, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json
 from kit.film import Film                                       # plain Python outside Blender
 
 CAST_DIR = re.compile(r'^(C\d+[a-z]?(?:-C\d+[a-z]?)*)-(.+)$')    # the app's (src/server/films/read/cast.ts)
@@ -60,15 +60,6 @@ class ModelError(Exception):
 
 class NoModel(ModelError):
     """No such file, film or cast list."""
-
-
-def _date(v):
-    if not (isinstance(v, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', v)):
-        return False
-    try:
-        return bool(datetime.date.fromisoformat(v))
-    except ValueError:
-        return False
 
 
 def _is(kind, rule=None):
@@ -106,7 +97,7 @@ PROVENANCE = {
               'licence': one_of(REQUIRED, *LICENCES),
               'attribution': text(None, 500),
               'licence_ok': Leaf(None, 'the owner\'s yes, "<YYYY-MM-DD> · <the owner\'s words>"',
-                                 _is(str, lambda v: OWNER_YES.match(v) and _date(OWNER_YES.match(v).group(1))), None)},
+                                 _is(str, lambda v: OWNER_YES.match(v) and day(OWNER_YES.match(v).group(1))), None)},
     'user': {'kind': one_of(REQUIRED, *KINDS),
              'file': Leaf(REQUIRED, 'a file name in model/source/ (no /)', _is(str, lambda v: v not in ('', '.', '..') and '/' not in v), None),
              'from': text(None)},
@@ -144,7 +135,7 @@ SCHEMA = {
     'name': text(REQUIRED, 40),
     'kind': one_of('character', 'character', 'prop'),
     'version': integer(REQUIRED, 1),
-    'made': Leaf(REQUIRED, 'a date, YYYY-MM-DD', _date, None),
+    'made': Leaf(REQUIRED, 'a date, YYYY-MM-DD', lambda v: day(v) is not None, None),
     'height': number(None, 0.05, 20),
     'style': _block(REQUIRED, 'id and version'),
     'provenance': _block(REQUIRED, 'kind and its keys'),

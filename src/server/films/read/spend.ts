@@ -1,7 +1,8 @@
 // spend.md → SpendLine[]: one row per paid job. Costs keep their units: Higgsfield credits ("cr"),
-// dollars with the service that charged them, never a bare number. In this copy every paid job runs on Higgsfield,
-// so every row counts as Higgsfield, whatever model it names (a Higgsfield voice or music model such as
-// elevenlabs_v4 or elevenlabs_music_v2 included).
+// dollars with the service that charged them, never a bare number. A row is Higgsfield credits, whatever model it names
+// (a Higgsfield voice or music model such as elevenlabs_v4 or elevenlabs_music_v2 included), or fal.ai dollars: a Blender
+// film's generated models, rigs and voices, service "fal.ai · <endpoint>", cost "about $0.30 (€0.28)" until settled,
+// "$0.28 (€0.26)" after, "$0 (failed: …)" for a job fal failed (studio/tools/fal/README.md). The "(€…)" is not read.
 import type { Cost, SpendLine } from '../../types';
 import { abs, readText, redact, stripMd, tables, type FilmCtx } from '../util';
 
@@ -22,6 +23,7 @@ export type SpendLineX = SpendLine & { more: SpendExtra };
 
 const SERVICES: [RegExp, string][] = [
   [/higgsfield/i, 'Higgsfield'],
+  [/\bfal(?:\.ai)?\b/i, 'fal.ai'],
 ];
 export function serviceOf(text: string): string | undefined {
   for (const [re, name] of SERVICES) if (re.test(text)) return name;

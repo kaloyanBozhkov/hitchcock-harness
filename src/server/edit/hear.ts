@@ -14,6 +14,7 @@ import { claudeConfig } from '../claude/config';
 import { FFMPEG, probe } from './probe';
 import { atempo, levels } from './render';
 import { fadeFilters } from '@/components/edit/fades';
+import { childEnv } from '../childEnv';
 
 const f3 = (n: number): string => (Math.round(n * 1000) / 1000).toString();
 const f6 = (n: number): string => (Math.round(n * 1e6) / 1e6).toString();
@@ -109,7 +110,7 @@ export async function hearClip(j: HearJob): Promise<HearClip> {
     const tmp = path.join(dir, `${key}.part.mp4`);
     const args = hearArgs({ pieces: inputs, picture: pic ? { file: j.picture!, start: w.start } : undefined, w, out: tmp, ...(j.size ? { size: j.size } : {}) });
     await new Promise<void>((resolve, reject) => {
-      execFile(FFMPEG, args, { signal: AbortSignal.timeout(90000), maxBuffer: 4 << 20 }, (err, _o, stderr) =>
+      execFile(FFMPEG, args, { env: childEnv(), signal: AbortSignal.timeout(90000), maxBuffer: 4 << 20 }, (err, _o, stderr) =>
         err ? reject(new Error(`the clip could not be made: ${String(stderr).trim().split('\n').slice(-2).join(' ').slice(0, 300) || err.message}`)) : resolve());
     });
     await fs.rename(tmp, file);
