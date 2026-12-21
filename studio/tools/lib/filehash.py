@@ -1,5 +1,6 @@
 """A file's SHA-1, read a megabyte at a time: the hex digest. Used by film/land.py (a landed clip's bytes),
-higgsfield/upload.py (the upload registry) and fal/fallib.py (a downloaded result). Standard library only."""
+higgsfield/upload.py (the upload registry), fal/fallib.py (a downloaded result) and blender/dialogue.py (a placed
+line). Standard library only."""
 import hashlib
 
 

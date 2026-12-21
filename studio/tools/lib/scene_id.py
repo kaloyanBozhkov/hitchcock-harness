@@ -13,7 +13,7 @@ split('.'), or "S2.1-take1-480p.mp4" is cut at the part's dot.
     scene_id_key(s): the id as its folder is named, "s03B" -> "S3b" (None for anything else)
     scene_lineage(s): the scene and the scenes it came from, nearest first: S2.1b -> [S2.1b, S2.1, S2]
     scene_sort_key(s): film order S2 < S2.1 < S2.2 < S2.10 < S2b < S3 < S10, anything else after, by name
-Shared by tools/blender/film_video.py, tools/film/land.py, tools/takes/record_sent.py, tools/prompts/check.py, tools/lib/script_md.py,
+Shared by tools/blender/film_video.py, tools/blender/dialogue.py, tools/film/land.py, tools/takes/record_sent.py, tools/prompts/check.py, tools/lib/script_md.py,
 tools/edit/first_cut.py and tools/previz/timing.py. Tested by tools/lib/test_scene_id.py."""
 import re
 # the patterns are ASCII only (re.A), as the app's JavaScript ones: "S٣" is not S3
