@@ -135,7 +135,7 @@ export interface SceneRef {
   names?: string[];
   /** A Blender scene's render quote (blender/<G>/<G>-render-quote.json): its minutes, or what does not read in it.
    *  Read for a scene on Blender only (videoOf); absent while the file is not written, and on every Higgsfield scene. */
-  renderQuote?: { minutes: number; path: string } | { problem: string; path: string };
+  renderQuote?: { minutes: number; path: string } | RenderQuoteProblem;
 }
 /** The painted view behind one shot: the shot's number in its scene, the view's [TAG] in the prompt, its file relative
  *  to the film folder (locations/L02-shore/L02-shore-back-v2.png), and the prompt version it was read from. */
@@ -948,6 +948,8 @@ export interface RenderQuote {
   resolution: '480p' | '1080p'; // 480p when the file does not say
   path: string;                 // the file, relative to the film folder
 }
+/** A render quote file that is there but does not read: what is wrong, in words ("minutes must be a number above 0"). */
+export interface RenderQuoteProblem { problem: string; path: string }
 export interface GoRate {
   crPerSec: number;             // 3
   resolution: string;           // "480p"
@@ -960,7 +962,7 @@ export interface GoReview {
   rate?: GoRate;
   balance?: { credits: number; date?: string; source: string };   // the last balance the record mentions
   warnings: string[];
-  renderMinutes?: number;       // the ready Blender scenes' render minutes together; only on a film with a Blender scene
+  renderMinutes?: number;       // the minutes of every Blender scene whose render quote reads, taken or not (the page totals what it lists); only on a film with a Blender scene
 }
 
 // ---- Notifications (9 Nov). One server-wide SSE (GET /api/notify) of what happened in any film's thread,

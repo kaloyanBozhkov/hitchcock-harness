@@ -4,7 +4,7 @@
 // (GET /api/films/[film]/go): prompt texts run to 25,000 characters, too much for every FilmState frame. A scene on
 // Blender (videoOf, src/lib/video.ts) has neither the seedance warnings nor the seedance rate, nor a prompt to check:
 // its quote is its render quote, blender/<G>/<G>-render-quote.json, at 0 credits and about N minutes of the Mac.
-import type { GoCheck, GoDiffOp, GoMediaItem, GoPrompt, GoRate, GoReview, GoScene, GoShot, RenderQuote, SceneRef } from '../../types';
+import type { GoCheck, GoDiffOp, GoMediaItem, GoPrompt, GoRate, GoReview, GoScene, GoShot, RenderQuote, RenderQuoteProblem, SceneRef } from '../../types';
 import type { SceneRefX } from './scenes';
 import type { SpendLineX } from './spend';
 import { abs, asNumber, asRecord, asString, exists, natCmp, readJson, readText, type FilmCtx } from '../util';
@@ -196,8 +196,8 @@ export const renderQuotePath = (id: string): string => `blender/${id}/${id}-rend
 /** What is wrong with a render quote's JSON, in words; undefined when it reads. An unknown key is ignored. */
 function quoteProblem(j: Record<string, unknown> | undefined): string | undefined {
   if (!j) return 'it is not a JSON object';
-  const m = j.minutes;
-  if (typeof m !== 'number' || !Number.isFinite(m) || m <= 0) return 'minutes must be a number above 0';
+  const m = asNumber(j.minutes);
+  if (m === undefined || m <= 0) return 'minutes must be a number above 0';
   if (m > 1440) return 'minutes must be at most 1440 (a day)';
   if (!asString(j.basis)?.trim()) return 'basis must say where the minutes came from';
   if (j.resolution !== undefined && j.resolution !== '480p' && j.resolution !== '1080p') return 'resolution must be 480p or 1080p';
@@ -206,7 +206,7 @@ function quoteProblem(j: Record<string, unknown> | undefined): string | undefine
 }
 
 /** A Blender scene's render quote: the quote, what does not read in it, or undefined while the file is not written. */
-export async function readRenderQuote(ctx: FilmCtx, id: string): Promise<RenderQuote | { problem: string; path: string } | undefined> {
+export async function readRenderQuote(ctx: FilmCtx, id: string): Promise<RenderQuote | RenderQuoteProblem | undefined> {
   const path = renderQuotePath(id);
   const text = await readText(abs(ctx, path));
   if (text === undefined) return undefined;
@@ -214,7 +214,7 @@ export async function readRenderQuote(ctx: FilmCtx, id: string): Promise<RenderQ
   try { j = asRecord(JSON.parse(text)); } catch { return { problem: 'it is not valid JSON', path }; }
   const problem = quoteProblem(j);
   if (problem || !j) return { problem: problem ?? 'it is not a JSON object', path };
-  return { minutes: j.minutes as number, basis: String(j.basis).trim(), resolution: j.resolution === '1080p' ? '1080p' : '480p', path };
+  return { minutes: asNumber(j.minutes)!, basis: String(j.basis).trim(), resolution: j.resolution === '1080p' ? '1080p' : '480p', path };
 }
 
 /** What FilmState keeps of a scene's render quote (SceneRef.renderQuote): its minutes, or its problem. */
