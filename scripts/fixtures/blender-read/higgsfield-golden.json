@@ -146,6 +146,38 @@
     "legacyPrompts": [],
     "pickups": []
    }
+  },
+  {
+   "id": "S4",
+   "title": "S4",
+   "folder": "generations/S4",
+   "promptVersions": [],
+   "takes": [
+    {
+     "flight": {
+      "at": "2026-12-21T09:50:00.000Z",
+      "model": "Seedance draft",
+      "on": "Higgsfield"
+     },
+     "sent": "generations/S4/takes/take1/S4-take1-sent.json",
+     "id": "take1",
+     "date": "2026-12-20",
+     "jobId": "88a2b3c4-8888-4aaa-8bbb-000000000008",
+     "kind": "take",
+     "more": {
+      "folder": "generations/S4",
+      "variants": [],
+      "spendLines": []
+     }
+    }
+   ],
+   "more": {
+    "locationIds": [],
+    "props": [],
+    "inserts": [],
+    "legacyPrompts": [],
+    "pickups": []
+   }
   }
  ],
  "landed": {
@@ -378,10 +410,19 @@
    "on": "Higgsfield",
    "at": "2026-12-21T10:00:00.000Z",
    "stale": false
+  },
+  {
+   "key": "S4:take1",
+   "label": "S4 take 1",
+   "model": "Seedance draft",
+   "on": "Higgsfield",
+   "at": "2026-12-21T09:50:00.000Z",
+   "stale": false
   }
  ],
  "flightWords": [
-  "S2 take 1 · Seedance draft · rendering on Higgsfield"
+  "S2 take 1 · Seedance draft · rendering on Higgsfield",
+  "S4 take 1 · Seedance draft · rendering on Higgsfield"
  ],
  "go": {
   "film": "blender-read-higgsfield",
@@ -499,6 +540,23 @@
      "no prompt yet"
     ],
     "warnings": []
+   },
+   {
+    "id": "S4",
+    "title": "S4",
+    "folder": "generations/S4",
+    "shots": [],
+    "versions": [],
+    "takes": 1,
+    "lastTake": {
+     "id": "take1",
+     "date": "2026-12-20"
+    },
+    "ready": false,
+    "blockers": [
+     "no prompt yet"
+    ],
+    "warnings": []
    }
   ],
   "rate": {
@@ -510,6 +568,7 @@
   "warnings": []
  },
  "warnings": [
-  "generations/S3/S3-scene.md: missing: length and shots fall back to the shots file"
+  "generations/S3/S3-scene.md: missing: length and shots fall back to the shots file",
+  "generations/S4/S4-scene.md: missing: length and shots fall back to the shots file"
  ]
 }
