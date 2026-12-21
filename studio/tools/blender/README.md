@@ -11,7 +11,11 @@ from the studio folder with `.venv/bin/python`.
   `style.load(None, film)`, which returns it complete (every default filled in) or raises `StyleError`.
 - `prompt.py`: the modelling prompt for a model in a style.
   `prompt.py <id | path> "<description>" [--kind character|prop] [--film <film>] [--json]`.
-- `test_style.py`, `test_film_video.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `model.py`: the model records and the film's cast list (Models, below). `model.py check <model.json | v<N> folder | cast.json>`,
+  `model.py check --film <film>`, `model.py credits --film <film> [--json]`. Later tools read a record with
+  `model.load(path)`, which returns it or raises `ModelError`.
+- `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
+- `test_style.py`, `test_film_video.py`, `test_model.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Styles
 
@@ -169,3 +173,131 @@ Resolution and fps are not style keys: they come from the film and the take name
   `closed`; C, D `open`; B, E, F, G, H `half`. `visemes`: each letter its lower-case self (A `a` … X `x`).
 - The style's `face` is the default for its models; a model's own `model.json` may differ (a VRM with viseme keys uses
   `shape_keys` in a `cute` film).
+
+## Models
+
+Every 3D character (and prop) has one small JSON record per version, `model.json`: what the model is, where it came
+from (and under which licence, or at what cost), how tall it is, how it is rigged, how its mouth works, which style it
+was made in, and which checks it has passed. Nothing in Blender reads it yet: import, rigging, the face set-up, the
+beauty pass and the Model Workshop do, in later milestones.
+
+### Where models live
+
+- In a film: `$FILM/cast/<CID>-<name>/model/`, in a folder of one character (a pair folder, `C01-C02-…`, holds no
+  model).
+  - `source/`: the files as received or generated (`.glb`, `.fbx`, `.blend`), untouched, for every version.
+  - `v<N>/<CID>-model-v<N>.blend` and `v<N>/model.json`: version N. A new version is a new folder; nothing is
+    overwritten.
+- In the library (the Model Workshop): `<library>/models/<id>/v<N>/`, the same files with the library id in place of
+  the CID, and `models/<id>/source/`. Casting a library model into a film copies one version folder.
+- The film's cast list, `$FILM/blender/cast.json`, pins each previz tag (`figure('ANNA')`) to a character and one model
+  version: the version a render uses.
+
+### Make one
+
+1. Copy `templates/blender/model.json` to `cast/<CID>-<name>/model/v<N>/model.json`, beside `<CID>-model-v<N>.blend`.
+2. Set `id`, `name`, `version`, `made`, `height` and `style`, and write the `provenance` of its kind (below).
+3. Run `.venv/bin/python tools/blender/model.py check <that file>` until it says `ok`, then
+   `model.py check --film <film>` once `blender/cast.json` pins it.
+
+### Rules
+
+- As for styles: unknown keys are refused at every level, except a top-level `_about`; types are strict; `check` names
+  every problem in one run, one `<file>: <key>: <problem>` line each; bad JSON is one line with its line and column.
+- A record is written whole and read as written: no defaults are filled in.
+- **The folder check**: a `model.json` at `…/cast/<folder>/model/v<N>/` must be in a one-character folder
+  (`<CID>-<name>`) and hold that `id` and `version` N; at `…/models/<id>/v<N>/` it holds that `id` and version N. In
+  both, `<id>-model-v<N>.blend` is beside it, and a `user` file (or a `source/…` base) is in `../source/`. A record
+  anywhere else (the template) is not checked against a folder.
+- Exit codes: 0 ok, 1 problems, 2 no such file or film (`credits`: no cast list).
+
+### `model.json`
+
+| Key | Type / allowed | Default | Meaning |
+|---|---|---|---|
+| `_about` | string or list of strings | — | A header note. Ignored |
+| `id` | a CID (`C01`, `C01a`) in a film; a library id (lower case, digits and hyphens) in the library | **required** | The character (or library model) |
+| `name` | string, 1–40 characters | **required** | "Anna" |
+| `kind` | `character` \| `prop` | `character` | |
+| `version` | integer ≥ 1 | **required** | The folder's `v<N>` |
+| `made` | `YYYY-MM-DD`, a real date | **required** | The day this version was made |
+| `height` | number 0.05–20 (metres) | **required** for a character | Standing height in the T-pose |
+| `style` | `{id, version}`: a style id and an integer ≥ 1 | **required** | The style this version was made in |
+| `provenance` | one of the four kinds below | **required** | Where the model came from |
+| `rig` | `null`, or `{kind, map, paid}` (below) | `null`: not rigged yet | A prop has `null` |
+| `face` | `null`, or `{mouth, shapes, jaw, blink, blink_key}` (below) | `null`: not set up yet | A prop has `null` |
+| `checks` | `{proportions, weights, mouth}`, each `not_run` \| `pass` \| `fail` \| `n/a` | each `not_run` | Written by the rig and mouth checks later |
+| `notes` | string | `""` | |
+
+### `provenance`
+
+`kind` says which keys it has; a key of another kind is refused ("not a key of a generated provenance").
+
+| `kind` | Keys | Refused when |
+|---|---|---|
+| `generated` | `service` (string 1–80, the `spend.md` service cell), `endpoint` (a fal endpoint id, as a style's `generator`), `job_id` (string 1–200), `cost` (`{amount: number ≥ 0, currency: EUR \| USD}`), `prompt` (string), `images` (list of paths, from the model folder) | `service`, `endpoint`, `job_id` or `cost` is missing; neither `prompt` nor `images` is given |
+| `asset` | `source` (`polyhaven` \| `polypizza` \| `sketchfab` \| `other`), `id` (the source's id), `url` (`https://…`), `title` (string 1–200), `licence` (below), `author`, `attribution` (the credit line exactly as the source gives it), `licence_ok` (the owner's yes, `"<YYYY-MM-DD> · <the owner's words>"`) | `licence` is missing or not in the list; a `BY` licence has neither `author` nor `attribution`; an `NC` or `ND` licence has no `licence_ok` |
+| `user` | `file` (a file name in `model/source/`, no `/`), `from` (who made it, where it came from) | `file` is missing, or (the folder check) not in `source/` |
+| `built` | `by` (string, default `"modeler"`), `base`: `null`, or `{ref, provenance}`. `ref` is `library:<id>@v<n>`, `film:<CID>@v<n>` or `source/<file>`; `provenance` is the base's own, of any kind, checked by these same rules (its keys named `provenance.base.provenance.…`), at most 4 deep | `base` has no `ref` or no `provenance`; a bad `ref`; a problem of the base's provenance (a model built from an NC asset still needs that asset's `licence_ok`) |
+
+**Licences**: `CC0-1.0`, `CC-BY-3.0`, `CC-BY-4.0`, `CC-BY-SA-3.0`, `CC-BY-SA-4.0`, `CC-BY-ND-4.0`, `CC-BY-NC-4.0`,
+`CC-BY-NC-SA-4.0`, `CC-BY-NC-ND-4.0`, `sketchfab-standard`. Any other is refused, not guessed: a new one is a line in
+`model.py` and here. `NC` does not allow use in a film you may earn from; `ND` does not allow changes, and rigging and
+restyling are changes: both are refused until `licence_ok` records the owner's yes. Every `BY` licence owes a credit.
+
+One of each:
+
+```json
+{"kind": "generated", "service": "fal.ai · Tripo v2.5 image-to-3D", "endpoint": "tripo3d/tripo/v2.5/image-to-3d", "job_id": "<the job id>", "cost": {"amount": 0.3, "currency": "USD"}, "prompt": "low-poly blocky voxel style, a grumpy baker in an apron, T-pose, full body, plain background"}
+{"kind": "asset", "source": "polypizza", "id": "<the source's id>", "url": "https://poly.pizza/m/<id>", "title": "Baker", "author": "<the author>", "licence": "CC-BY-4.0"}
+{"kind": "user", "file": "anna.glb", "from": "made by the owner in Blockbench"}
+{"kind": "built", "by": "modeler", "base": {"ref": "library:grumpy-baker@v3", "provenance": {"kind": "asset", "source": "polypizza", "id": "<id>", "url": "https://poly.pizza/m/<id>", "title": "Baker", "author": "<the author>", "licence": "CC-BY-4.0"}}}
+```
+
+### `rig`
+
+| Key | Type / allowed | Meaning |
+|---|---|---|
+| `kind` | `rigid_parts` \| `auto_weights` \| `external` (**required**) | The rig path (the style's `rig.default` is the one a new model tries first) |
+| `map` | a bone-map id (lower case, digits and hyphens) | **Required** for `external` (`mixamo`, `meshy`, `rigify`, `vrm`, …); absent or `null` for the other two, which are rigged to the kit skeleton |
+| `paid` | `null`, or `{service, endpoint, job_id, cost}` as `generated`'s | A paid rigging job; `kind` is then `external` |
+
+### `face`
+
+| Key | Type / allowed | Meaning |
+|---|---|---|
+| `mouth` | `texture` \| `shape_keys` \| `bone` \| `none` (**required**) | As a style's `face.mouth`; `none`: the model does not speak |
+| `shapes` | an object with exactly the keys `A B C D E F G H X` | **Required** for `shape_keys`: the model's shape-key names (1–63 characters, e.g. `vrc.v_aa`, `jawOpen`). May be given for `texture`: mouth image names, as a style's (left out, the style's `face.shapes` applies). Refused for `bone` and `none` |
+| `jaw` | string, 1–63 characters | The jaw bone's name: **required** for `bone`, refused otherwise |
+| `blink` | `none` \| `texture` \| `shape_keys` | Default `none` |
+| `blink_key` | string, 1–63 characters | The blink's shape key: **required** when `blink` is `shape_keys`, refused otherwise |
+
+### The cast list, `blender/cast.json`
+
+```json
+{
+  "cast": {
+    "ANNA": { "cid": "C01", "version": 2 },
+    "BAKER": { "cid": "C02", "version": 1, "from": "library:grumpy-baker@v3" }
+  }
+}
+```
+
+- The keys of `cast` are previz tags: upper case, digits and `_`, from a letter. Each pin is `cid` (a CID), `version`
+  (integer ≥ 1) and, optionally, `from`: the library version it was copied from, `library:<id>@v<n>`. Two tags may
+  pin the same CID.
+- It is written by hand from `templates/blender/cast.json` for now.
+
+**`check --film <film>`** checks every `cast/*/model/v*/model.json`, then `blender/cast.json`, one line per file (ok or
+its problems), and also names: a CID with two cast folders; a pin that finds no `cast/<cid>-*/model/v<version>/model.json`,
+or one with problems; a pinned version made in another style than the film's frozen `blender/style.json` ("C01 v2 was
+made in cute v1; the film is blocky v1"); and a tag that `previz/film.json` does not list, when it has a cast. A film
+with neither prints `no models in <film> yet`.
+
+### Credits
+
+`model.py credits --film <film>` reads the models pinned in `blender/cast.json` and walks each one's provenance, through
+a built model's base. Every asset whose licence asks for a credit (any `BY`) gives one line: its `attribution` when it
+has one, else `"<title>" by <author>, <licence> (<url>)`. The lines are sorted, each once; with none, it prints
+`no credits needed`. Copy them into the release texts. `--json` prints one item per tag and asset:
+`{tag, cid, version, title, author, licence, url, line}`.
