@@ -4,6 +4,7 @@ import type { CharacterRef, CutInfo, FeedCard, FilmRef, FilmState, LocationRef, 
 import { cutTakeIds as timelineTakeIds } from './cut';
 import { fmtClock, fmtCredits, fmtDate, sumCredits, takeLabel } from './format';
 import { takesReady } from '@/components/edit/takesReady';
+import { videoOf } from '@/lib/video';
 import { scriptCards } from '@/lib/script-cards';
 import { currentScriptText, sectionSpan, storyVersionOf } from '@/lib/script-edit';
 import { asksLeft, asksRemoved, asksSettled, gateMark, isRemoved, isRemovedAnswer, releaseMark } from './remove';
@@ -255,7 +256,8 @@ export function goScenes(s: FilmState, tasks: TaskCard[]): string[] {
   const rest = s.scenes.filter((sc) => !sc.takes.some((t) => t.kind === 'take'));
   if (!rest.length) return [];
   // and everything else the takes need is made and approved (the same test as What's next's go, takesReady.ts)
-  return rest.every((sc) => sc.promptVersions[sc.promptVersions.length - 1]?.checkPassed) && takesReady(s, rest.map((sc) => sc.id)).ready ? rest.map((sc) => sc.id) : [];
+  // (a scene on Blender has no prompt: its render quote is takesReady's to ask for)
+  return rest.every((sc) => videoOf(s, sc.id).backend === 'blender' || sc.promptVersions[sc.promptVersions.length - 1]?.checkPassed) && takesReady(s, rest.map((sc) => sc.id)).ready ? rest.map((sc) => sc.id) : [];
 }
 
 /** The gate page: every pick waiting, in the chains first (faces, masters), then at the gate (voices, the rest, the go). */

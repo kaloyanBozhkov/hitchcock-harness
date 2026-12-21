@@ -7,8 +7,12 @@
 // its QC; and every reference is made and approved: each character's sheet locked, each speaking character's video
 // element at 1080p, each extras' group picture approved, each prop approved, and a painted view for every view camera
 // of the scenes' places, measured against its plate. A card about any of these that still waits for the user holds the
-// go too. Nothing here holds a film rule's number but the QC's own (QC_LOCK_SCORE, QC_MAX_ROUNDS, from types.ts).
+// go too. A scene on Blender (videoOf) sends no prompt and no Higgsfield reference: its boards and their yes hold it the
+// same, and in place of the prompt its render quote (blender/<G>/<G>-render-quote.json, SceneRef.renderQuote); its own
+// inputs (models, set, cues, dialogue) are take.py's to refuse. A film with no Video line is tested as it always was.
+// Nothing here holds a film rule's number but the QC's own (QC_LOCK_SCORE, QC_MAX_ROUNDS, from types.ts).
 import { QC_LOCK_SCORE, QC_MAX_ROUNDS, type FilmState, type QCEntry } from '@/server/types';
+import { videoOf } from '@/lib/video';
 
 export interface TakesReady {
   ready: boolean;
@@ -38,14 +42,23 @@ export function takesReady(s: FilmState, scenes: string[]): TakesReady {
   const miss: string[] = [];
   const sc = s.scenes.filter((x) => scenes.includes(x.id));
   const ids = sc.map((x) => x.id);
+  // the scenes Higgsfield makes (every scene of a film with no Video line) and the ones Blender renders
+  const hf = sc.filter((x) => videoOf(s, x.id).backend !== 'blender');
+  const bl = sc.filter((x) => videoOf(s, x.id).backend === 'blender');
+  const hfIds = hf.map((x) => x.id);
 
   // 1. the scene prompts: written, check.py PASS, and the QC critic's 8.5 (Flow v3.5, 6, steps 14 to 16)
   const newest = (x: (typeof sc)[number]) => x.promptVersions[x.promptVersions.length - 1];
-  const noPrompt = sc.filter((x) => !newest(x)).map((x) => x.id);
-  const unchecked = sc.filter((x) => newest(x) && (newest(x)!.checkPassed !== true || !qcPassed(s.qc?.[`prompt-${x.id}`]))).map((x) => x.id);
-  if (noPrompt.length === ids.length && ids.length) miss.push(ids.length === 1 ? `${ids[0]} has no prompt yet` : 'no scene has a prompt yet');
+  const noPrompt = hf.filter((x) => !newest(x)).map((x) => x.id);
+  const unchecked = hf.filter((x) => newest(x) && (newest(x)!.checkPassed !== true || !qcPassed(s.qc?.[`prompt-${x.id}`]))).map((x) => x.id);
+  if (noPrompt.length === hfIds.length && hfIds.length) miss.push(hfIds.length === 1 ? `${hfIds[0]} has no prompt yet` : 'no scene has a prompt yet');
   else if (noPrompt.length) miss.push(`${names(noPrompt)} ${noPrompt.length === 1 ? 'has' : 'have'} no prompt yet`);
-  if (unchecked.length) miss.push(`the ${unchecked.length === 1 ? 'prompt' : 'prompts'} of ${of(unchecked, ids)} ${unchecked.length === 1 ? 'has' : 'have'} not passed ${unchecked.length === 1 ? 'its' : 'their'} check`);
+  if (unchecked.length) miss.push(`the ${unchecked.length === 1 ? 'prompt' : 'prompts'} of ${of(unchecked, hfIds)} ${unchecked.length === 1 ? 'has' : 'have'} not passed ${unchecked.length === 1 ? 'its' : 'their'} check`);
+  // 1b. a Blender scene's render quote in place of its prompt: written, and it reads
+  const noQuote = bl.filter((x) => !x.renderQuote).map((x) => x.id);
+  const unread = bl.filter((x) => x.renderQuote && 'problem' in x.renderQuote).map((x) => x.id);
+  if (noQuote.length) miss.push(`${names(noQuote)} ${noQuote.length === 1 ? 'has' : 'have'} no render quote yet`);
+  if (unread.length) miss.push(`the render ${unread.length === 1 ? 'quote' : 'quotes'} of ${names(unread)} ${unread.length === 1 ? 'does' : 'do'} not read`);
 
   // 2. the boards: the QC critic's 8.5 per scene (qc/previz-<S>-r<n>.json), then the user's yes on the whole-film
   //    previz and storyboards, a yes card at the Previz step answered after the newest board check (Flow v3.5, 5, 24-25)
@@ -58,8 +71,10 @@ export function takesReady(s: FilmState, scenes: string[]): TakesReady {
   else if (yes.at && lastCheck && lastCheck > yes.at) miss.push('the boards changed after your yes');
 
   // 3. the cast: every sheet locked, every speaking character's video element at 1080p, every group picture approved
-  //    (Flow v3.5, 2 Characters steps 8, 25 and 44; 3 Voices and video elements steps 24 and 25)
-  const cast = s.characters;
+  //    (Flow v3.5, 2 Characters steps 8, 25 and 44; 3 Voices and video elements steps 24 and 25): Higgsfield's
+  //    references, so not asked when every scene renders on Blender
+  const higgsfield = hf.length > 0 || !bl.length;
+  const cast = higgsfield ? s.characters : [];
   const group = (c: (typeof cast)[number]) => !!c.extra;
   const sheetsOpen = cast.filter((c) => !group(c) && !(c.sheet?.approved || c.reused)).map((c) => c.name);
   const groupsOpen = cast.filter((c) => group(c) && !(c.sheet?.path && c.sheet.approved)).map((c) => c.name);
@@ -68,13 +83,16 @@ export function takesReady(s: FilmState, scenes: string[]): TakesReady {
   if (elemsOpen.length) miss.push(`${plural(elemsOpen.length, 'video element')} not made at 1080p (${names(elemsOpen)})`);
   if (groupsOpen.length) miss.push(`${plural(groupsOpen.length, 'group picture')} not made or approved (${names(groupsOpen)})`);
 
-  // 4. the views: of every place the scenes play in, a painted view for each camera that has a colour plate, its newest
-  //    version measured against that plate (Flow v3.5, 4 Locations and props, steps 8 to 11 and 14)
-  const used = new Set(sc.map((x) => /^(L\d+)/.exec(x.location ?? '')?.[1]).filter((x): x is string => !!x));
-  const locs = s.locations.filter((l) => !used.size || used.has(l.id));
+  // 4. the views: of every place the Higgsfield scenes play in, a painted view for each camera that has a colour plate,
+  //    its newest version measured against that plate (Flow v3.5, 4 Locations and props, steps 8 to 11 and 14)
+  const locsOf = (xs: typeof sc) => {
+    const used = new Set(xs.map((x) => /^(L\d+)/.exec(x.location ?? '')?.[1]).filter((x): x is string => !!x));
+    return s.locations.filter((l) => !used.size || used.has(l.id));
+  };
+  const locs = locsOf(sc);
   let unpainted = 0;
   const unmeasured: string[] = [];
-  for (const l of locs) {
+  for (const l of higgsfield ? locsOf(hf) : []) {
     const views = (l.views ?? []).filter((v) => v.camera !== 'plan');
     const cams = l.plates ?? views.map((v) => v.camera);
     if (!cams.length) { unpainted++; continue; }

@@ -91,7 +91,7 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
   const feed = await readFeed(ctx, film.slug);
   const removed = await readRemoved(film.slug);
   for (const w of feed.warnings) if (!warn.list.includes(w)) warn.list.push(w);
-  const { scenes, layout, unassignedPickups } = await readScenes(ctx, spendLines, review?.misses ?? []);
+  const { scenes, layout, unassignedPickups } = await readScenes(ctx, spendLines, review?.misses ?? [], brief?.video);
 
   // the record's cut, plus the harness's own timeline versions (cut/v<n>.json, build step 4a)
   const cut = await withTimeline(film.slug, film.folder, film.repo || cfg.filmRepo, film.title, await readCut(ctx, scenes, post?.cuts ?? [], post?.masters ?? []));
