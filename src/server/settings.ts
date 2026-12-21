@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { harnessConfig } from './config';
-import { childEnv } from './childEnv';
+import { childEnv, claudeStatusEnv } from './childEnv';
 import { claudeConfig } from './claude/config';
 import { readLastInit } from './claude/lastInit';
 import { reserveView, type ReserveView } from './claude/reserve';
@@ -46,9 +46,7 @@ const g = globalThis as unknown as { __harnessAuth?: { at: number; v: SettingsIn
 /** `claude auth status --json`, once per ten minutes, 15 s at most; only the account type is kept. */
 async function account(bin: string): Promise<SettingsInfo['account']> {
   if (g.__harnessAuth && Date.now() - g.__harnessAuth.at < 10 * 60_000) return g.__harnessAuth.v;
-  const env = childEnv();
-  for (const k of Object.keys(env)) if (k === 'ANTHROPIC_API_KEY' || k === 'ANTHROPIC_AUTH_TOKEN' || k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) delete env[k];
-  const out = await run(bin, ['auth', 'status', '--json'], 15_000, env);
+  const out = await run(bin, ['auth', 'status', '--json'], 15_000, claudeStatusEnv());
   const checkedAt = new Date().toISOString();
   let v: SettingsInfo['account'] = { state: 'unknown', checkedAt, note: 'claude auth status gave no answer within 15 s' };
   if (out) {
@@ -67,23 +65,24 @@ async function account(bin: string): Promise<SettingsInfo['account']> {
   return v;
 }
 
-const gm = globalThis as unknown as { __harnessMcp?: { at: number; v: 'present' | 'missing' | 'unknown' } };
+export type McpState = 'present' | 'missing' | 'unknown';
+const gm = globalThis as unknown as { __harnessMcps?: Record<string, { at: number; v: McpState }> };
 
-/** `claude mcp get higgsfield` in the studio folder (where Alma runs, so user, project and local scopes all count),
- *  once per ten minutes, 15 s at most: whether the Higgsfield MCP server is set up. Nothing about the login is kept. */
-async function higgsfieldMcp(bin: string, cwd: string): Promise<'present' | 'missing' | 'unknown'> {
-  if (gm.__harnessMcp && Date.now() - gm.__harnessMcp.at < 10 * 60_000) return gm.__harnessMcp.v;
-  const env = childEnv();
-  for (const k of Object.keys(env)) if (k === 'ANTHROPIC_API_KEY' || k === 'ANTHROPIC_AUTH_TOKEN' || k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) delete env[k];
-  const v = await new Promise<'present' | 'missing' | 'unknown'>((resolve) => {
-    execFile(bin, ['mcp', 'get', 'higgsfield'], { cwd, env, signal: AbortSignal.timeout(15_000), maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
+/** `claude mcp get <name>` in the studio folder (where Alma runs, so user, project and local scopes all count),
+ *  once per ten minutes per server (`fresh` asks again), 15 s at most: whether the MCP server `name` (higgsfield,
+ *  blender) is set up. Nothing about the login or the server's settings is kept. */
+export async function mcpServer(name: string, bin: string, cwd: string, fresh = false): Promise<McpState> {
+  const kept = gm.__harnessMcps?.[name];
+  if (!fresh && kept && Date.now() - kept.at < 10 * 60_000) return kept.v;
+  const v = await new Promise<McpState>((resolve) => {
+    execFile(bin, ['mcp', 'get', name], { cwd, env: claudeStatusEnv(), signal: AbortSignal.timeout(15_000), maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
       const text = `${stdout}${stderr}`;
-      if (!err && /higgsfield/i.test(text)) return resolve('present');
+      if (!err && text.toLowerCase().includes(name)) return resolve('present');
       if (/no mcp server found|not found/i.test(text)) return resolve('missing');
       resolve('unknown');
     });
   });
-  gm.__harnessMcp = { at: Date.now(), v };
+  gm.__harnessMcps = { ...gm.__harnessMcps, [name]: { at: Date.now(), v } };
   return v;
 }
 
@@ -153,7 +152,7 @@ export async function readSettings(): Promise<SettingsInfo> {
     readSessions(),
     readLastInit(),
     tunnel(cfg.port),
-    higgsfieldMcp(ccfg.claudeBin, cfg.filmRepo),
+    mcpServer('higgsfield', ccfg.claudeBin, cfg.filmRepo),
   ]);
 
   const live = await flowDir();
