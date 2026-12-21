@@ -384,7 +384,8 @@ export class AlmaSession {
     this.dryStarted = true;
     const start = first ? (async () => {
       this.card = await readCard().catch(() => undefined);
-      this.blender = await this.blenderFolders();
+      // the Blender folders are not read here: they go to the environment only, which a dry run does not record, and
+      // reading them looks the film up in the registry (a build of it, when none is kept), after the turn has ended
       const args = this.args();
       const i = args.indexOf('--append-system-prompt');
       const settings = args.indexOf('--settings');
