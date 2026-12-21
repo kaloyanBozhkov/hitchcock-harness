@@ -3,7 +3,9 @@
 // (scripts/blender-setup.sh). Every fact has a time limit; the version, the server and Rhubarb are kept ten minutes
 // (`fresh` reads them again: the row's Check button), the port is tried each time. The port is only connected to and
 // closed, nothing is sent. No value of any setting is read: only names and versions are shown.
-import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
+// Beside it, the Blender runner row: whether the Mac's job runner (scripts/blender-runner/, #61) is installed and
+// running, from its heartbeat file, and its last job, from the last line of its log. Nothing is run for it.
+import { accessSync, constants, existsSync, promises as fs, readFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +28,11 @@ export interface BlenderDeps {
   /** whether this is a Mac with Apple Silicon without Rosetta 2 (Rhubarb's macOS build is for Intel) */
   needsRosetta?: () => Promise<boolean>;
 }
+
+/** The job runner's LaunchAgent, written by scripts/blender-runner/install.sh. */
+export const RUNNER_PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', 'com.hitchcock-harness.blender-runner.plist');
+/** A heartbeat older than this is a runner that stopped (submit.py's limit too). */
+const RUNNER_STALE_MS = 60_000;
 
 /** The add-on's port: BLENDER_PORT (upstream's own name; set only if you changed the port in Blender), else 9876. */
 export const addonPort = (): number => Number(process.env.BLENDER_PORT) || 9876;
@@ -104,4 +111,29 @@ export async function blenderService(deps: BlenderDeps): Promise<ServiceFact> {
   if (mcp === 'missing') return { ...row, state: 'missing', detail: `${version} · the blender MCP server is not set up: run ./setup.sh again · ${rh}` };
   if (mcp === 'unknown') return { ...row, state: 'not checked', detail: `${version} · ${addon} · ${rh}` };
   return { ...row, state: up ? 'connected' : 'set up · add-on not running', detail: `${version} · ${addon} · ${rh}` };
+}
+
+interface RunnerJob { at?: string; id?: string; tool?: string | null; exit?: number | null; signal?: number | null; refused?: string; timed_out?: boolean; lost?: string }
+
+/** "<id> (<tool>) · exit 0 · <when>", from one line of harness/blender-runner.log. */
+function jobWords(j: RunnerJob): string {
+  const end = j.refused ? 'refused' : j.timed_out ? 'timed out' : typeof j.exit === 'number' ? `exit ${j.exit}` : j.signal ? `signal ${j.signal}` : j.lost ? 'lost' : 'stopped';
+  return `${j.id} (${j.tool ?? 'no tool'}) · ${end} · ${(j.at ?? '').replace('T', ' ')}`;
+}
+
+/** The Blender runner row of Settings › Services: running (a heartbeat in the last minute), not running (installed, no
+ *  heartbeat) or not installed. `plist` is the tests' own. */
+export async function blenderRunnerService({ harnessDir, plist = RUNNER_PLIST }: { harnessDir: string; plist?: string }): Promise<ServiceFact> {
+  const row = { name: 'Blender runner', how: 'launchd on this Mac', uses: 'Blender, Rhubarb and ffprobe jobs an agent in a sandbox sends (scripts/blender-runner/README.md)' };
+  const beatFile = path.join(harnessDir, 'blender-jobs', 'heartbeat');
+  const beatAt = await fs.stat(beatFile).then((st) => st.mtimeMs, () => undefined);
+  if (beatAt === undefined || Date.now() - beatAt > RUNNER_STALE_MS) {
+    if (!existsSync(plist)) return { ...row, state: 'not installed', detail: 'off: scripts/blender-runner/install.sh turns it on' };
+    const since = beatAt === undefined ? 'yet' : `for ${Math.round((Date.now() - beatAt) / 60_000)} min`;
+    return { ...row, state: 'not running', detail: `installed, but no heartbeat ${since}: see harness/blender-runner.out.log, or run scripts/blender-runner/install.sh again` };
+  }
+  // the log has one short line a job: read whole; a half-written last line reads as no job
+  const last = await fs.readFile(path.join(harnessDir, 'blender-runner.log'), 'utf8').then((t) => JSON.parse(t.trim().split('\n').pop() ?? '') as RunnerJob).catch(() => undefined);
+  const now = await fs.readFile(beatFile, 'utf8').then((t) => (JSON.parse(t) as { job?: string | null }).job ?? undefined).catch(() => undefined);
+  return { ...row, state: 'running', detail: [now && `running job ${now}`, last ? `last job ${jobWords(last)}` : 'no job yet'].filter(Boolean).join(' · ') };
 }

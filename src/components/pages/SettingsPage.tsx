@@ -95,11 +95,11 @@ function ReserveSection({ initial }: { initial: ReserveView }) {
 }
 
 const FOLDER_WORD: Record<FolderFact['state'], string> = { connected: 'connected', missing: 'missing', 'no answer': 'no answer', 'not set': 'not set' };
-const SERVICE_ON = (s: ServiceFact) => s.state === 'connected' || s.state === 'present' || s.state === 'key present';
+const SERVICE_ON = (s: ServiceFact) => s.state === 'connected' || s.state === 'present' || s.state === 'key present' || s.state === 'running';
 
 export function SettingsPage() {
   const ui = useUI();
-  // the Blender row's Check: its facts read again on the server (?fresh=1), then the page reads them; Alma is not asked
+  // the Blender rows' Check: their facts read again on the server (?fresh=1), then the page reads them; Alma is not asked
   // (the Settings thread is no Blender film, so her Blender tools are refused there)
   const [checked, setChecked] = useState<string>();
   const [checking, setChecking] = useState(false);
@@ -176,10 +176,10 @@ export function SettingsPage() {
         <Section label="Services" sub="Keys stay in the .env files; this page reads their names only, and Alma never shows a key or a signed address.">
           {s.services.map((v) => (
             <Row key={v.name} k={v.name}
-              action={v.name === 'Blender'
+              action={v.name === 'Blender' || v.name === 'Blender runner'
                 ? <Btn disabled={checking} onClick={() => void checkBlender()}>Check</Btn>
                 : <Btn disabled={v.state === 'n/a'} onClick={() => ui.command({ id: `settings:svc:${v.name}`, label: `Check the connection · ${v.name}` }, `Check the ${v.name} connection.`)}>Check</Btn>}>
-              <Lamp on={SERVICE_ON(v)} warn={v.state === 'failed' || v.state === 'no key' || v.state === 'missing' || v.state === 'set up · add-on not running'} />
+              <Lamp on={SERVICE_ON(v)} warn={v.state === 'failed' || v.state === 'no key' || v.state === 'missing' || v.state === 'set up · add-on not running' || v.state === 'not running'} />
               {v.how} · <span className={cn(v.state === 'connected' && 'text-ok')}>{v.state}</span>
               <span className="text-sub"> · {v.uses}</span>
               {v.link && <> · <a href={v.link} target="_blank" rel="noreferrer" className="text-sub underline hover:text-ink">{v.link.replace(/^https:\/\//, '')}</a></>}

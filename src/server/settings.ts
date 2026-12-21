@@ -1,8 +1,8 @@
 // The Settings page's facts, all read-only: the Claude Code login (one time-limited `claude auth status`,
 // account type only), Alma's permission mode, the folders and the studio folder, which service keys the
 // studio's .env holds (names only, never a value), the Higgsfield connector from the last init event, fal.ai (whether
-// FAL_KEY is set, never its value; the endpoints that are on; the default cap), Blender (blenderSettings.ts), the setup
-// defaults, and the cloudflared tunnel for this port. Served by GET /api/settings.
+// FAL_KEY is set, never its value; the endpoints that are on; the default cap), Blender and the Blender runner
+// (blenderSettings.ts), the setup defaults, and the cloudflared tunnel for this port. Served by GET /api/settings.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { harnessConfig } from './config';
@@ -15,10 +15,10 @@ import { readSessions } from './claude/sessions';
 import { flowDir, flowVersionOf } from './flow';
 import { listSlow } from './films/util';
 import { falBudgetDefault, falService, falSettings } from './fal';
-import { blenderService } from './blenderSettings';
+import { blenderRunnerService, blenderService } from './blenderSettings';
 
 export interface FolderFact { label: string; path: string; shown: string; state: 'connected' | 'missing' | 'no answer' | 'not set'; note?: string }
-export interface ServiceFact { name: string; how: string; state: 'connected' | 'present' | 'missing' | 'key present' | 'no key' | 'failed' | 'not seen' | 'n/a' | 'not checked' | 'set up · add-on not running'; detail?: string; uses: string; link?: string }
+export interface ServiceFact { name: string; how: string; state: 'connected' | 'present' | 'missing' | 'key present' | 'no key' | 'failed' | 'not seen' | 'n/a' | 'not checked' | 'set up · add-on not running' | 'running' | 'not running' | 'not installed'; detail?: string; uses: string; link?: string }
 
 export interface SettingsInfo {
   account: { state: 'signed in' | 'signed out' | 'unknown'; method?: string; plan?: string; tier?: string; expires?: string; checkedAt: string; note?: string };
@@ -121,7 +121,7 @@ export async function readSettings({ fresh = false }: { fresh?: boolean } = {}):
     assetsReal = undefined;
   }
 
-  const [acct, version, sessions, lastInit, tun, hf, blender] = await Promise.all([
+  const [acct, version, sessions, lastInit, tun, hf, blender, runner] = await Promise.all([
     account(ccfg.claudeBin),
     run(ccfg.claudeBin, ['--version'], 8000),
     readSessions(),
@@ -129,6 +129,7 @@ export async function readSettings({ fresh = false }: { fresh?: boolean } = {}):
     tunnel(cfg.port),
     mcpServer('higgsfield', ccfg.claudeBin, cfg.filmRepo),
     blenderService({ claudeBin: ccfg.claudeBin, studio: cfg.filmRepo, fresh }),
+    blenderRunnerService({ harnessDir: cfg.harnessDir }),
   ]);
 
   const live = await flowDir();
@@ -151,7 +152,8 @@ export async function readSettings({ fresh = false }: { fresh?: boolean } = {}):
   const names = await envNames(envPath);
   const mcp = lastInit?.mcp.find((m) => /higgsfield/i.test(m.name));
   // four services in this copy: Claude Code (Alma, on the person's own login), Higgsfield (every paid job of a
-  // Higgsfield film), Blender (a Blender film's scenes, through Blender MCP) and fal.ai (its paid models, rigs and voices)
+  // Higgsfield film), Blender (a Blender film's scenes, through Blender MCP, and the Mac's job runner beside it) and
+  // fal.ai (its paid models, rigs and voices)
   const fal = falSettings();
   const services: ServiceFact[] = [
     { name: 'Claude Code', how: 'your own login', uses: 'Alma and her helper agents', link: 'https://claude.com/claude-code',
@@ -164,6 +166,7 @@ export async function readSettings({ fresh = false }: { fresh?: boolean } = {}):
         : mcp ? `${mcp.name} · ${mcp.status} at Alma's last start${mcp.status === 'connected' ? '' : ': type /mcp in claude and sign in to Higgsfield'}`
           : 'set up; Alma\'s first start shows whether it is signed in (if not: type /mcp in claude and sign in)' },
     blender,
+    runner,
     falService(fal),
   ];
 
