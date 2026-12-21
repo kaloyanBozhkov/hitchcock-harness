@@ -13,9 +13,10 @@ every problem of a block. style.py (the styles) and model.py (the model records)
     valid(block, schema, key)                  a block's key (its default when left out), None when it is not valid
     cast(block, schema)                        a valid block with each Leaf's cast made (16.0 -> 16), nested blocks too
     read(path, check) -> (data, [problems])    a JSON file, read and checked by check(data, path)
+    write_whole(path, text, like=None)         a file written whole or not at all (style.py's copies, model.py's meta.json)
     rel(path, root)                            a path from root when it is in it (the studio, a film), else as given
 Standard library only. Tested through tools/blender/test_style.py, test_model.py and tools/takes/test_blender_sent.py."""
-import collections, datetime, json, math, os, re
+import collections, datetime, json, math, os, re, shutil, tempfile
 
 Leaf = collections.namedtuple('Leaf', 'default want ok cast')
 REQUIRED = object()                                     # a default that is no value: the key must be there
@@ -148,3 +149,23 @@ def read(path, check):
     except (OSError, ValueError) as e:
         return None, [f'cannot be read: {e}']
     return data, check(data, path)
+
+
+def write_whole(path, text, like=None):
+    """Write a file whole or not at all: a temp file in the same folder, then moved into its place. like: the file
+    whose permissions it takes (else a new file's, by the umask)."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=f'.{os.path.basename(path)}.')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as fh:
+            fh.write(text)
+        if like:
+            shutil.copymode(like, tmp)
+        else:
+            mask = os.umask(0)
+            os.umask(mask)
+            os.chmod(tmp, 0o666 & ~mask)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
