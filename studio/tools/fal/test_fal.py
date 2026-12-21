@@ -357,6 +357,21 @@ class Quote(Fal):
         self.assertFalse(os.path.exists(os.path.join(self.film, 'fal', 'quotes')))
         self.assertEqual([s['heading'] for s in self.cards()['sections']].count('Paid jobs on fal.ai'), 0)
 
+    def test_batch_euros_are_the_rows_euros_in_quote_and_gate(self):
+        # 3 × $0.30 at 0.9447: each row €0.28 (0.28341), together €0.84, where the total rounded once would be €0.85
+        self.setting('HARNESS_FAL_EUR_PER_USD=0.9447\n')
+        p = os.path.join(self.film, 'brief.md')
+        with open(p, encoding='utf-8') as fh:
+            md = fh.read().replace('- fal budget: €40 (the setup default)', '- fal budget: €0.84')
+        with open(p, 'w', encoding='utf-8') as fh:
+            fh.write(md)
+        code, out, _ = self.quote('--go', 'the script lock', input=[{'image_url': {'file': 'cast/C01-anna/pick.png'}}] * 3)
+        self.assertTrue(out.startswith('quote C01-model-1: €0.84 (about $0.90, fal estimate); covered'), out)
+        self.assertEqual(self.quote_file()['budget'], {'cap_eur': 0.84, 'cap_from': 'brief', 'spent_eur': 0, 'after_eur': 0.84, 'over': False})
+        self.assertEqual(self.run_quote()[0], 0)
+        self.assertEqual([r.split(' | ')[6] for r in self.fal_rows()], ['about $0.30 (€0.28)'] * 3)
+        self.assertEqual(fallib.spent(self.film), (0.84, 0))
+
     def test_dry_run_writes_nothing(self):
         code, out, _ = self.quote('--dry-run')
         self.assertEqual(code, 0)

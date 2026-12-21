@@ -16,6 +16,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     cap(film) -> (eur, source, [warnings])       brief, setting or default
     spent(film) -> (eur, rows_without_eur)       the film's fal.ai rows in spend.md
     Price
+    item_eur(usd, rate), items_eur(per_item_usd, rate, items=None)   € per request, rounded as its row; their sum
     price(endpoint, items, s=None) -> {usd, eur, per_item_usd, per_item_units, source, checked, unit, old}
     Quotes
     quote(film, endpoint, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False) -> dict
@@ -419,7 +420,7 @@ def spent(film, s=None):
         if e:
             total += float(e.group(1))
         elif d and float(d.group(1)) > 0:
-            total += float(d.group(1)) * s['eur_per_usd']
+            total += item_eur(float(d.group(1)), s['eur_per_usd'])
             without += 1
     return round(total, 2), without
 
@@ -700,6 +701,17 @@ def _file_free(payload):
     return {k: v for k, v in payload.items() if not is_file(v)}
 
 
+def item_eur(usd, rate):
+    """One request's price in €, rounded to the cent: what its row and the budget count."""
+    return round(usd * rate, 2)
+
+
+def items_eur(per_item_usd, rate, items=None):
+    """The € of several requests (items: their 1-based numbers; all by default), each rounded as its row is."""
+    which = range(1, len(per_item_usd) + 1) if items is None else items
+    return round(sum(item_eur(per_item_usd[i - 1], rate) for i in which), 2)
+
+
 def price(ep, items, s=None):
     """The job's price: fal's estimate for these inputs, else its unit price, else the catalogue's (with its date)."""
     s = s or settings()
@@ -741,7 +753,7 @@ def price(ep, items, s=None):
     usd = round(sum(per), 6)
     day = _date(checked)
     old = bool(day and (datetime.date.today() - day).days > OLD_DAYS)
-    return {'usd': usd, 'eur': round(usd * s['eur_per_usd'], 2), 'per_item_usd': per, 'per_item_units': units,
+    return {'usd': usd, 'eur': items_eur(per, s['eur_per_usd']), 'per_item_usd': per, 'per_item_units': units,
             'source': source, 'checked': checked, 'unit': unit, 'old': old, 'eur_per_usd': s['eur_per_usd'],
             'rate_checked': s['rate_checked']}
 
@@ -992,8 +1004,7 @@ def gate(film, qid):
         raise Waiting(f'waiting for the go on {q["card"]}')
     s = settings()
     eur_cap = cap(film, s)[0]
-    left = sum(round(q['price']['per_item_usd'][j['item'] - 1] * q['price']['eur_per_usd'], 2)
-               for j in q['jobs'] if j['state'] == 'quoted')
+    left = items_eur(q['price']['per_item_usd'], q['price']['eur_per_usd'], [j['item'] for j in q['jobs'] if j['state'] == 'quoted'])
     if spent(film, s)[0] + left > eur_cap + 1e-9:
         raise FalError('the film\'s fal budget changed since the quote; quote again')
     return q
@@ -1018,7 +1029,7 @@ def _row(q, i, job_cell):
     units = (q['price'].get('per_item_units') or [None] * len(q['jobs']))[i - 1] or f'1 {q["price"]["unit"]}'
     return {'date': datetime.date.today().isoformat(), 'stage': q['stage'], 'service': q['service'], 'job id': job_cell,
             'units': units, 'rate': f'${cents(usd)} a {q["price"]["unit"]}',
-            'cost': f'about ${cents(usd)} (€{cents(round(usd * q["price"]["eur_per_usd"], 2))})',
+            'cost': f'about ${cents(usd)} (€{cents(item_eur(usd, q["price"]["eur_per_usd"]))})',
             'version or take': q.get('label') or '', 'purpose': q['what'],
             "the user's go": f'{q["go"]} (card {q["card"]})' if not q['asks'] else f'go on {q["card"]}'}
 
@@ -1060,7 +1071,7 @@ def run(film, qid, out_dir, name, timeout=900):
         if os.path.exists(dest) and job['state'] == 'quoted':
             raise FalError(f'{os.path.relpath(dest, film)} exists already: give another --name')
         usd = q['price']['per_item_usd'][i - 1]
-        eur_i = round(usd * q['price']['eur_per_usd'], 2)
+        eur_i = item_eur(usd, q['price']['eur_per_usd'])
         if job['state'] == 'quoted':
             payload = {}
             for key_, v in q['items'][i - 1]['input'].items():
@@ -1121,6 +1132,6 @@ def settle(film):
     billed = billing(ids, first.isoformat(), k)
     done = 0
     for jid in ids:
-        if jid in billed and set_cost(film, jid, f'${cents(billed[jid])} (€{cents(round(billed[jid] * s["eur_per_usd"], 2))})'):
+        if jid in billed and set_cost(film, jid, f'${cents(billed[jid])} (€{cents(item_eur(billed[jid], s["eur_per_usd"]))})'):
             done += 1
     return done, len(ids) - done
