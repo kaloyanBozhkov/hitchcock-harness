@@ -19,11 +19,14 @@ from the studio folder with `.venv/bin/python`.
   `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--endpoint <id>] [--go "<words>"]`
   writes the quote and its go card; after the go, `generate.py run <film> --quote <QID>` puts the file in
   `cast/<CID>-<name>/model/source/` with its receipt and prints the `generated` provenance for `model.json`.
+- `dialogue.py`: a scene's dialogue track, the film's recorded lines at the previz times (Dialogue track, below).
+  `dialogue.py --film <film> --id <G> [--take N | --from <take json>] [--json]`. Tested by `test_dialogue.py` and the
+  app's `scripts/blender-dialogue-test.ts`.
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
   `scripts/library-model-test.ts`.
-- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_dialogue.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -410,3 +413,44 @@ writes it only when it is as it was read. Otherwise nothing is written, and the 
 **The owner's actions are the app's** (`src/server/library/models.ts`, behind the Workshop's buttons): notes on a
 handed-in version start the next round (`next` then gives its folder), and **approve**. There is no command for it;
 an approval is only ever made by the owner's click in the Workshop.
+
+## Dialogue track
+
+A Blender take's sound is its scene's recorded lines on the previz clock, so the take's audio, its cuts and its mouth
+shapes keep one timeline. `dialogue.py --film <film> --id <G>` makes it; `take.py` calls it for every take, and
+`lipsync.py` reads its JSON (later milestones).
+
+- **The plan:** the scene's previz take JSON, `previz/<G>/<G>-previz-take-N.json` (`--take N`, else the newest), or any
+  take JSON of that shape (`--from`, such as a beauty render's plan, which keeps the previz `lines`). Its `fps`,
+  `frames` and `lines` (`{who, text, t: [t0, t1]}`) are read.
+- **The lines:** each previz line is matched to its record in `audio/lines.json` (`tools/voices/record.py`): by the
+  line's own `id` when the scene script gives one (`id: 'V03'`), else by the character (its `voices/cast.json` name in
+  capitals is the line's `who`) and the same words, as `tools/voices/film.py` folds them (a written `(beat)` left
+  out); a line said twice is matched in order. There is no near match: a line with no record, or a record whose file
+  is missing, is refused with nothing written, and the line names the scene, the time, who and the words.
+- **Placing:** each line file is placed so that its first word (the record's `speech_start`) lands on the line's `t0`,
+  to the sample; the lead room before the word comes before `t0`. Lines that overlap (an interruption) are summed and
+  neither is shortened. The track is turned down only when the sum peaks over -1 dBFS, and then as a whole; levels are
+  otherwise left to the sound stage. `t1` never cuts a line.
+- **Warnings** (in the JSON and on stderr; the track is still written): a line's speech running more than a frame past
+  its `t1` (re-time the previz, Flow 5), a line cut at the scene's end (with a 40 ms fade-out), lead room cut at 0 s,
+  and the peak turned down.
+- **Written** in the scene's generation folder (`generations/<G>`, else `blocks/<G>`, as the previz kit finds it),
+  both again on every run: `blender/<G>-dialogue.wav`, mono 48 kHz 16-bit, exactly `round(frames × 48000 / fps)`
+  samples (silence for a scene with no lines), and `blender/<G>-dialogue.json`:
+
+```json
+{"about": "The scene's dialogue track (tools/blender/dialogue.py): the recorded lines at the previz times. Read by lipsync.py and take.py.",
+ "generation": "S3", "from": "previz/S3/S3-previz-take-2.json", "fps": 24, "frames": 300, "duration": 12.5,
+ "sample_rate": 48000, "samples": 600000, "wav": "S3-dialogue.wav", "gain_db": 0.0, "made": "2026-12-21T10:00:00Z",
+ "lines": [{"id": "V03", "character": "C01", "who": "ANNA", "text": "You're late.", "t": [3.9, 4.6],
+            "file": "audio/lines/V03-anna.wav", "sha1": "<the line file's>", "offset": 3.8, "speech": [3.9, 4.58],
+            "cut_head": 0.0, "cut_tail": 0.0}],
+ "spans": {"C01": [[3.9, 4.58]]},
+ "warnings": []}
+```
+
+`offset` is where the line file starts in the scene, `speech` its first and last word in scene seconds, `cut_head` and
+`cut_tail` the seconds the scene's start and end cut off it. `spans` lists each character's speech, sorted. `from` and
+each `sha1` tell a take whether its track is older than the plan or a line re-recorded since; running `dialogue.py`
+again is always safe. Exit codes: 0 written, 1 a line or a file refused, 2 no film, no such scene id or no take JSON.
