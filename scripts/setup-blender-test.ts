@@ -232,10 +232,18 @@ function main(): void {
   const drift = run(a, { STUB_MCP: 'pinned' });
   check('a safe setting changed in Blender: written back and saved once, nothing else', called(drift, 'bpy').join() === 'bpy save_userpref' && JSON.stringify(saved(a).blender_mcp) === JSON.stringify(SAFE) && has(drift, OK_ADDON), { calls: drift.calls, saved: saved(a) });
   const rhBin = run(mac(), { STUB_MCP: 'pinned', RHUBARB_BIN: path.join(a.rhubarb, 'rhubarb') });
-  writeFileSync(path.join(app, '.env.local'), `${readFileSync(path.join(app, '.env.local'), 'utf8')}RHUBARB_BIN="${path.join(a.rhubarb, 'rhubarb')}"\n`);
+  const envLocal = (extra: string) => writeFileSync(path.join(app, '.env.local'), `${Object.entries(SENTINELS).map(([k, v]) => `${k}=${v}\n`).join('')}${extra}`);
+  envLocal(`RHUBARB_BIN="${path.join(a.rhubarb, 'rhubarb')}"\n`);
   const rhLocal = run(mac(), { STUB_MCP: 'pinned' });
-  writeFileSync(path.join(app, '.env.local'), Object.entries(SENTINELS).map(([k, v]) => `${k}=${v}\n`).join(''));
   check('RHUBARB_BIN in .env.local: no Rhubarb download', !called(rhLocal, 'curl').some((c) => c.includes('rhubarb')) && has(rhLocal, '  ok    Rhubarb 1.14.0 (Rosetta 2) (left as it is)'), rhLocal);
+  const tilde = mac();
+  mkdirSync(path.join(tilde.home, 'rh'), { recursive: true });
+  copyFileSync(path.join(a.rhubarb, 'rhubarb'), path.join(tilde.home, 'rh', 'rhubarb'));
+  chmodSync(path.join(tilde.home, 'rh', 'rhubarb'), 0o755);
+  envLocal('RHUBARB_BIN=/not/this\nexport RHUBARB_BIN=~/rh/rhubarb   # my own build\n');
+  const rhTilde = run(tilde, { STUB_MCP: 'pinned' });
+  envLocal('');
+  check('…its last line, with ~/ for the HOME and a trailing # comment', !called(rhTilde, 'curl').some((c) => c.includes('rhubarb')) && has(rhTilde, '  ok    Rhubarb 1.14.0 (Rosetta 2) (left as it is)') && !existsSync(tilde.rhubarb), rhTilde);
   check('RHUBARB_BIN set: no Rhubarb download', !called(rhBin, 'curl').some((c) => c.includes('rhubarb')) && has(rhBin, '  ok    Rhubarb 1.14.0 (Rosetta 2) (left as it is)'), rhBin);
 
   console.log('\n== a changed add-on download');
@@ -330,12 +338,21 @@ function readScripts(): void {
   check('…Blender missing: exactly one line', (missing ?? '').trim().split('\n').length === 2 && missing.trim().startsWith('say "  skip  the Blender MCP server, its add-on and Rhubarb need Blender: run ./setup.sh again after installing it"') && missing.trim().endsWith('fi'), missing);
   check('BLENDER_EXE: the program inside Blender.app', setup.includes('if [ "$BLENDER_FOUND" = /Applications/Blender.app ]; then BLENDER_EXE=/Applications/Blender.app/Contents/MacOS/Blender; else BLENDER_EXE="$BLENDER_FOUND"; fi'));
   check('setup.sh leaves the how-to-start line to blender-setup.sh', !setup.includes('"MCP for Blender" tab'));
-  const fromLocal = setup.split('\n').find((l) => l.startsWith('[ -n "${BLENDER_BIN:-}" ] || BLENDER_BIN=')) ?? '';
+  const fromLocal = setup.split('\n').find((l) => l.startsWith('[ -n "${BLENDER_BIN:-}" ] || ')) ?? '';
   const envDir = path.join(root, 'envlocal');
   mkdirSync(envDir, { recursive: true });
-  writeFileSync(path.join(envDir, '.env.local'), '# BLENDER_BIN=/not/this\nBLENDER_BIN="/Applications/Blender 4.5.app/Contents/MacOS/Blender"\n');
-  const read = (env: Record<string, string>) => spawnSync('/bin/bash', ['-c', `${fromLocal}\nprintf '%s' "$BLENDER_BIN"`], { cwd: envDir, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', ...env } as unknown as NodeJS.ProcessEnv }).stdout;
-  check('setup.sh reads BLENDER_BIN from .env.local, the environment first', read({}) === '/Applications/Blender 4.5.app/Contents/MacOS/Blender' && read({ BLENDER_BIN: '/env/Blender' }) === '/env/Blender', { line: fromLocal, got: read({}) });
+  /** the line as setup.sh runs it (set -euo pipefail), in a folder with `envLocal` as .env.local (none if undefined) */
+  const read = (envLocal: string | undefined, env: Record<string, string> = {}) => {
+    rmSync(path.join(envDir, '.env.local'), { force: true });
+    if (envLocal !== undefined) writeFileSync(path.join(envDir, '.env.local'), envLocal);
+    const r = spawnSync('/bin/bash', ['-c', `set -euo pipefail\n${fromLocal}\nprintf 'ran:%s' "\${BLENDER_BIN:-}"`], { cwd: envDir, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: '/Users/k', ...env } as unknown as NodeJS.ProcessEnv });
+    return `${r.status} ${r.stdout}`;
+  };
+  check('setup.sh\'s BLENDER_BIN line under set -euo pipefail: no .env.local (a fresh copy) goes on', read(undefined) === '0 ran:', { line: fromLocal, got: read(undefined) });
+  check('…a .env.local without the line goes on', read('# BLENDER_BIN=/not/this\nHARNESS_PORT=8800\n') === '0 ran:', read('# BLENDER_BIN=/not/this\nHARNESS_PORT=8800\n'));
+  check('…the line: its value, quotes off', read('BLENDER_BIN="/Applications/Blender 4.5.app/Contents/MacOS/Blender"\n') === '0 ran:/Applications/Blender 4.5.app/Contents/MacOS/Blender');
+  check('…a trailing # comment off, ~/ the HOME, the last line counts', read('BLENDER_BIN=/not/this\nBLENDER_BIN=~/Apps/Blender.app/Contents/MacOS/Blender  # 4.5 LTS\n') === '0 ran:/Users/k/Apps/Blender.app/Contents/MacOS/Blender', read('BLENDER_BIN=~/Apps/Blender.app/Contents/MacOS/Blender  # 4.5 LTS\n'));
+  check('…the environment first', read('BLENDER_BIN=/not/this\n', { BLENDER_BIN: '/env/Blender' }) === '0 ran:/env/Blender');
   const macSetup = readFileSync(path.resolve('scripts', 'mac-setup.sh'), 'utf8');
   check('mac-setup.sh: no server or add-on step left, ./setup.sh still run', !macSetup.includes('add-json') && !macSetup.includes('addon.py') && !macSetup.includes('ADDON_') && macSetup.includes('./setup.sh'));
 }

@@ -31,6 +31,7 @@ ROOT="$(pwd)"
 STUDIO="$ROOT/studio"
 LIMIT_S="${HH_BLENDER_TIMEOUT_S:-120}"
 FAILED=""
+GOT=""
 TMP="$(mktemp -d)"
 NEW=""
 trap 'rm -rf "$TMP"; [ -z "$NEW" ] || rm -rf "$NEW"' EXIT
@@ -43,8 +44,9 @@ CLAUDE=(env -u CLAUDECODE -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN claude)
 claude_cmd() { "${CLAUDE[@]}" "$@"; }
 # macOS has no `timeout`: perl's alarm ends the program after LIMIT_S seconds
 limited() { perl -e 'alarm shift; exec @ARGV' "$LIMIT_S" "$@"; }
-# a setting from the environment, else its line in .env.local (where the app reads it)
-setting() { [ -n "${!1:-}" ] && printf '%s\n' "${!1}" || sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1=[\"']?([^\"']*)[\"']?[[:space:]]*\$/\2/p" "$ROOT/.env.local" 2>/dev/null | tail -n1; }
+# a setting from the environment, else its last line in .env.local (where the app reads it): quotes and a trailing
+# " # comment" taken off, a leading ~/ made the home folder
+setting() { if [ -n "${!1:-}" ]; then printf '%s\n' "${!1}"; elif [ -f "$ROOT/.env.local" ]; then sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1=//p" "$ROOT/.env.local" | tail -n1 | sed -E "s/[[:space:]]+#.*\$//; s/[[:space:]]+\$//; s/^[\"']//; s/[\"']\$//; s|^~/|$HOME/|" || true; fi; }
 sha256() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1"; else sha256sum "$1"; fi | awk '{print $1}'; }
 
 # ---- a. the blender MCP server
@@ -64,7 +66,7 @@ else
   INFO="$(cd "$STUDIO" && limited "${CLAUDE[@]}" mcp get blender 2>&1)"; GOT=$?
 fi
 field() { printf '%s\n' "$INFO" | sed -nE "s/^[[:space:]]*$1:[[:space:]]*//p" | head -n1 | sed -E 's/[[:space:]]+$//'; }
-if [ -z "${GOT:-}" ]; then :
+if [ -z "$GOT" ]; then :
 elif [ "$GOT" -ne 0 ] && printf '%s\n' "$INFO" | grep -qiE 'no mcp server (found|named)|not found'; then
   say "  adding the blender MCP server for your user …"
   add_server "added the blender MCP server ($SERVER_PKG, telemetry off)"
