@@ -4,7 +4,7 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
     s = StandIn(key='test-key-NOT-REAL-…').start()    s.url is the base; s.stop() when done
     s.scenario: what it does, changed by a test at any time:
       submit:   'ok' | '429-once' (one 429, then ok) | 'drop' (reads the job, answers nothing) | '401'
-                | 'exhausted' (403, fal's words for a used-up balance)
+                | 'exhausted' (403, fal's words for a used-up balance) | 'exhausted-after-1' (the first job goes, then 403)
       status:   'ok' (IN_QUEUE, IN_PROGRESS, COMPLETED) | 'hang' (never completes) | 'failed' (COMPLETED with an error)
       foreign:  True gives a status_url on another host
       estimate: 'ok' | 'not_supported' | 'characters' (each item priced by its text, components in characters)
@@ -88,7 +88,7 @@ class StandIn:
                     sc = stand.scenario['submit']
                     if sc == '401':
                         return self._send(401, {'detail': 'Invalid key'})
-                    if sc == 'exhausted':
+                    if sc == 'exhausted' or (sc == 'exhausted-after-1' and stand.submits >= 1):
                         return self._send(403, {'detail': 'User is locked. Reason: Exhausted balance. Top up your balance at fal.ai/dashboard/billing.'})
                     if sc == '429-once':
                         stand.scenario['submit'] = 'ok'

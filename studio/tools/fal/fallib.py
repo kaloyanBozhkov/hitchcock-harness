@@ -83,7 +83,7 @@ UNKNOWN_JOB = 'unknown: check fal.ai › Requests'   # the job id cell of a subm
 NO_TABLE = 'spend.md has no spend table (a table with "date" and "cost"); add its header from templates/spend.md'
 NO_KEY = 'FAL_KEY is not set: add FAL_KEY=… to .env.local in the harness folder (fal.ai › API keys)'
 NO_BALANCE = 'fal balance is used up: top up at fal.ai › Billing'
-EXHAUSTED = re.compile(r'exhausted balance|user is locked', re.I)    # fal's words for an account with no balance left
+EXHAUSTED = re.compile(r'exhausted balance', re.I)    # fal's words for an account with no balance left
 
 
 class FalError(Exception):
@@ -1176,6 +1176,13 @@ def run(film, qid, out_dir, name, timeout=900):
                 payload[key_] = upload(os.path.join(os.path.realpath(film), film_file(film, v['file'])), k) if is_file(v) else v
             try:
                 sent = submit(q['endpoint'], payload, k)
+            except NoBalance:
+                done = [j['item'] for j in q['jobs'] if j['state'] in ('submitted', 'done')]
+                if not done:
+                    raise
+                raise NoBalance(f'{NO_BALANCE}; item{"s" if len(done) > 1 else ""} {", ".join(map(str, done))} of '
+                                f'{len(q["jobs"])} {"were" if len(done) > 1 else "was"} sent ({"their spend rows are" if len(done) > 1 else "its spend row is"} written), '
+                                f'item {i} and after were not: run the same command again after topping up to finish the batch')
             except SentUnknown:
                 job.update({'state': 'unknown', 'submitted': _now()})
                 _save_quote(film, q)

@@ -652,6 +652,19 @@ class Run(Fal):
         self.assertEqual(len([p for p in self.stand.paths('POST') if p.startswith('/queue/')]), 1)   # sent once, never again
         self.assertEqual((self.fal_rows(), self.quote_file()['jobs'][0]['state']), ([], 'quoted'))
 
+    def test_exhausted_balance_mid_batch_says_what_was_sent_and_finishes_after(self):
+        self.assertEqual(self.quote(input=[{'image_url': {'file': 'cast/C01-anna/pick.png'}}] * 3)[0], 0)
+        self.answer('GO-FAL-C01-model-1', True)
+        self.stand.scenario['submit'] = 'exhausted-after-1'
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (6, 'fal balance is used up: top up at fal.ai › Billing; item 1 of 3 was sent (its '
+                                          'spend row is written), item 2 and after were not: run the same command again '
+                                          'after topping up to finish the batch\n'))
+        self.assertEqual(([j['state'] for j in self.quote_file()['jobs']], len(self.fal_rows())), (['done', 'quoted', 'quoted'], 1))
+        self.stand.scenario['submit'] = 'ok'
+        self.assertEqual(self.run_quote()[0], 0)
+        self.assertEqual((self.stand.submits, len(self.fal_rows())), (3, 3))
+
     def test_failed_request_row_and_no_file(self):
         self.go()
         self.stand.scenario['status'] = 'failed'
