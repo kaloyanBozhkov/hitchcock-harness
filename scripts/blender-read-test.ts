@@ -1,8 +1,9 @@
 // npx tsx scripts/blender-read-test.ts   (--write-golden: write the Higgsfield golden again, from the code as it is)
 // The app reads a Blender take (#25), and a Higgsfield film exactly as before.
 //   - A Higgsfield film: builds a small one in the temp folder (a spend table with a seedance row, a bare 0, a refund, a
-//     fal row and rows that mention Blender; a take in flight with its record and no spend row; a landed take with its
-//     card; two scenes' prompts for the go) and compares what the readers make of it, byte for byte, with
+//     fal row and rows that mention Blender, one naming no service; a take in flight with its record and a spend row
+//     "from the Blender previz"; a landed take with its card; a landed sora_2 take whose row is "for the Blender
+//     previz"; two scenes' prompts for the go) and compares what the readers make of it, byte for byte, with
 //     scripts/fixtures/blender-read/higgsfield-golden.json, written from main's code before the app knew Blender.
 //   - A Blender film: #23's fixture (studio/tools/takes/fixtures/blender-sent/film), copied, with the take landed as
 //     land.py leaves it (its job file, its video, its -sent.json, its card). Its spend row is Blender (local) at 0
@@ -46,6 +47,7 @@ const target = (dir: string, slug: string): FilmTarget => ({ slug, repo: root, d
 
 const LANDED_JOB = '11a2b3c4-1111-4aaa-8bbb-000000000001';
 const FLIGHT_JOB = '22a2b3c4-2222-4aaa-8bbb-000000000002';
+const SORA_JOB = '66a2b3c4-6666-4aaa-8bbb-000000000006';
 const SPEND = [
   '# Spend', '',
   '| date | stage | service | job | seconds | cost | what for |',
@@ -54,6 +56,9 @@ const SPEND = [
   '| 2026-12-20 | 7 Takes | Higgsfield seedance_2_5, 480p draft | 33a2b3c4-3333-4aaa-8bbb-000000000003 | 12 s | 0 | S1 take 0, blocked |',
   '| 2026-12-20 | 7 Takes | Higgsfield seedance_2_5 (refund) | 33a2b3c4-3333-4aaa-8bbb-000000000003 | 12 s | +36 cr | S1 take 0 refunded |',
   '| 2026-12-20 | 2 Characters | fal.ai · fal-ai/hunyuan3d for the Blender rig | 44a2b3c4-4444-4aaa-8bbb-000000000004 | 1 model | about $0.30 (€0.28) | C01 model |',
+  `| 2026-12-21 | 7 Takes | Higgsfield seedance_2_5, 480p draft, from the Blender previz | ${FLIGHT_JOB} | 12 s | 36 cr | S2 prompt v1, take 1 |`,
+  `| 2026-12-20 | 7 Takes | Higgsfield sora_2, 480p, for the Blender previz | ${SORA_JOB} | 8 s | 20 cr | S3 take 1 |`,
+  '| 2026-12-20 | 6 Previz | nano_banana, stills for the Blender previz | 77a2b3c4-7777-4aaa-8bbb-000000000007 | 2 images | 0 | an older row naming no service |',
   '| 2026-12-20 | 6 Previz | Higgsfield nano_banana, Blender previz stills | 55a2b3c4-5555-4aaa-8bbb-000000000005 | 4 images | 8 cr | the Blender previz boards |',
   '',
 ].join('\n');
@@ -65,7 +70,8 @@ const sentOf = (take: string, job: string, model: string, submitted: string) => 
 });
 const MEDIA = (model: string, draft: boolean) => JSON.stringify({ settings: { model, mode: 'omni_reference', resolution: '480p', draft, duration: 12, aspect_ratio: '9:16' }, media: [] });
 
-/** The Higgsfield film: S1 has a landed take with its card, S2 a take in flight (its record, no spend row, no video). */
+/** The Higgsfield film: S1 has a landed take with its card, S2 a take in flight (its record and spend row, no video), S3
+ *  a landed sora_2 take whose row mentions the Blender previz (no card, no record: its chip is its row's). */
 async function higgsfieldFilm(dir: string): Promise<void> {
   await write(dir, 'spend.md', SPEND);
   await write(dir, 'generations/S1/S1-scene.md', '# S1 · The bakery\n\n**Length:** 12 s\n**Shots:** 3\n**Location:** L01 bakery\n**Characters:** ANNA\n');
@@ -81,6 +87,8 @@ async function higgsfieldFilm(dir: string): Promise<void> {
   await write(dir, 'generations/S2/prompt/S2-media-v1.json', MEDIA('kling_2_6', false));
   await write(dir, 'generations/S2/takes/take1/S2-take1.jobid', `${FLIGHT_JOB}\n`);
   await write(dir, 'generations/S2/takes/take1/S2-take1-sent.json', sentOf('S2-take1', FLIGHT_JOB, 'seedance_2_5', '2026-12-21T10:00:00Z'));
+  await write(dir, 'generations/S3/takes/take1/S3-take1.jobid', `${SORA_JOB}\n`);
+  await write(dir, 'generations/S3/takes/take1/S3-take1-480p.mp4', 'x');
   await write(dir, 'review/cards.json', JSON.stringify({ sections: [{ heading: 'Takes', cards: [
     { type: 'video', title: 'S1 take 1 (Seedance draft)', sub: 'job 11a2b3c4 · 36 credits · 12.0 s · 480x854 draft', text: ['Good: every line word for word.'], file: 'generations/S1/takes/take1/S1-take1-480p.mp4' },
   ] }] }, null, 2));
@@ -96,7 +104,7 @@ async function readAll(dir: string, slug: string): Promise<string> {
   const go = await readGo(ctx, slug, scenes, lines);
   const flights = flightRows({ scenes }, NOW);
   return JSON.stringify({
-    scenes, landed, chips: Object.values(landed).map((l) => modelChip(l.spend)), spend, services: lines.map((l) => serviceOf(l.service) ?? null),
+    scenes, landed, chips: Object.values(landed).map((l) => modelChip(l.spend)), made: Object.values(landed).map((l) => madeWords(madeOf(undefined, l, new Map())) ?? null), spend, services: lines.map((l) => serviceOf(l.service) ?? null),
     total: addCosts(lines.map((l) => l.cost)), flights, flightWords: flights.map((r) => flightWords(r, NOW).what), go, warnings: ctx.warn.list,
   }, null, 1);
 }

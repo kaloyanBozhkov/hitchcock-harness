@@ -81,13 +81,19 @@
      },
      "sent": "generations/S2/takes/take1/S2-take1-sent.json",
      "id": "take1",
-     "date": "2026-12-20",
+     "seconds": 12,
+     "date": "2026-12-21",
      "jobId": "22a2b3c4-2222-4aaa-8bbb-000000000002",
+     "cost": {
+      "credits": 36
+     },
      "kind": "take",
      "more": {
       "folder": "generations/S2",
       "variants": [],
-      "spendLines": []
+      "spendLines": [
+       9
+      ]
      }
     }
    ],
@@ -102,6 +108,40 @@
     ],
     "props": [],
     "lengthNote": "12 s",
+    "inserts": [],
+    "legacyPrompts": [],
+    "pickups": []
+   }
+  },
+  {
+   "id": "S3",
+   "title": "S3",
+   "folder": "generations/S3",
+   "promptVersions": [],
+   "takes": [
+    {
+     "id": "take1",
+     "path": "generations/S3/takes/take1/S3-take1-480p.mp4",
+     "seconds": 8,
+     "date": "2026-12-20",
+     "jobId": "66a2b3c4-6666-4aaa-8bbb-000000000006",
+     "cost": {
+      "credits": 20
+     },
+     "kind": "take",
+     "more": {
+      "folder": "generations/S3",
+      "variants": [],
+      "resolution": "480p",
+      "spendLines": [
+       10
+      ]
+     }
+    }
+   ],
+   "more": {
+    "locationIds": [],
+    "props": [],
     "inserts": [],
     "legacyPrompts": [],
     "pickups": []
@@ -130,10 +170,29 @@
     "costText": "36 cr",
     "from": "spend.md"
    }
+  },
+  "generations/S3/takes/take1": {
+   "folder": "generations/S3/takes/take1",
+   "gen": "S3",
+   "take": "take1",
+   "job": "66a2b3c4-6666-4aaa-8bbb-000000000006",
+   "spend": {
+    "res": "480p",
+    "draft": false,
+    "seconds": 8,
+    "credits": 20,
+    "costText": "20 cr",
+    "from": "spend.md"
+   }
   }
  },
  "chips": [
-  "Seedance draft · 480p"
+  "Seedance draft · 480p",
+  "480p"
+ ],
+ "made": [
+  "Seedance 2.5 · 480p draft",
+  "480p"
  ],
  "spend": {
   "lines": [
@@ -208,6 +267,53 @@
     }
    },
    {
+    "date": "2026-12-21",
+    "what": "S2 prompt v1, take 1",
+    "service": "Higgsfield seedance_2_5, 480p draft, from the Blender previz",
+    "jobId": "22a2b3c4-2222-4aaa-8bbb-000000000002",
+    "cost": {
+     "credits": 36
+    },
+    "more": {
+     "stage": "7 Takes",
+     "units": "12 s",
+     "costText": "36 cr",
+     "seconds": 12,
+     "line": 9
+    }
+   },
+   {
+    "date": "2026-12-20",
+    "what": "S3 take 1",
+    "service": "Higgsfield sora_2, 480p, for the Blender previz",
+    "jobId": "66a2b3c4-6666-4aaa-8bbb-000000000006",
+    "cost": {
+     "credits": 20
+    },
+    "more": {
+     "stage": "7 Takes",
+     "units": "8 s",
+     "costText": "20 cr",
+     "seconds": 8,
+     "line": 10
+    }
+   },
+   {
+    "date": "2026-12-20",
+    "what": "an older row naming no service",
+    "service": "nano_banana, stills for the Blender previz",
+    "jobId": "77a2b3c4-7777-4aaa-8bbb-000000000007",
+    "cost": {
+     "credits": 0
+    },
+    "more": {
+     "stage": "6 Previz",
+     "units": "2 images",
+     "costText": "0",
+     "line": 11
+    }
+   },
+   {
     "date": "2026-12-20",
     "what": "the Blender previz boards",
     "service": "Higgsfield nano_banana, Blender previz stills",
@@ -219,12 +325,12 @@
      "stage": "6 Previz",
      "units": "4 images",
      "costText": "8 cr",
-     "line": 9
+     "line": 12
     }
    }
   ],
   "total": {
-   "credits": 8,
+   "credits": 64,
    "usd": [
     {
      "service": "fal.ai",
@@ -233,7 +339,7 @@
    ]
   },
   "charged": {
-   "credits": 44,
+   "credits": 100,
    "usd": [
     {
      "service": "fal.ai",
@@ -250,10 +356,13 @@
   "Higgsfield",
   "Higgsfield",
   "fal.ai",
+  "Higgsfield",
+  "Higgsfield",
+  null,
   "Higgsfield"
  ],
  "total": {
-  "credits": 8,
+  "credits": 64,
   "usd": [
    {
     "service": "fal.ai",
@@ -363,7 +472,7 @@
     "takes": 1,
     "lastTake": {
      "id": "take1",
-     "date": "2026-12-20"
+     "date": "2026-12-21"
     },
     "ready": true,
     "blockers": [],
@@ -373,15 +482,34 @@
     ],
     "duration": 12,
     "credits": 36
+   },
+   {
+    "id": "S3",
+    "title": "S3",
+    "folder": "generations/S3",
+    "shots": [],
+    "versions": [],
+    "takes": 1,
+    "lastTake": {
+     "id": "take1",
+     "date": "2026-12-20"
+    },
+    "ready": false,
+    "blockers": [
+     "no prompt yet"
+    ],
+    "warnings": []
    }
   ],
   "rate": {
    "crPerSec": 3,
    "resolution": "480p",
-   "rows": 1,
-   "basis": "3 cr/s at 480p draft: all 1 paid seedance_2_5 480p row in spend.md; the newest, S1 prompt v1 (20 Dec), line 5"
+   "rows": 2,
+   "basis": "3 cr/s at 480p draft: all 2 paid seedance_2_5 480p rows in spend.md; the newest, S2 prompt v1 (21 Dec), line 9"
   },
   "warnings": []
  },
- "warnings": []
+ "warnings": [
+  "generations/S3/S3-scene.md: missing: length and shots fall back to the shots file"
+ ]
 }
