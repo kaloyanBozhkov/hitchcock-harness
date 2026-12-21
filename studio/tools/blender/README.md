@@ -235,7 +235,7 @@ beauty pass and the Model Workshop do, in later milestones.
 
 | `kind` | Keys | Refused when |
 |---|---|---|
-| `generated` | `service` (string 1–80, the `spend.md` service cell), `endpoint` (a fal endpoint id, as a style's `generator`), `job_id` (string 1–200), `cost` (`{amount: number ≥ 0, currency: EUR \| USD}`), `prompt` (string), `images` (list of paths, from the model folder) | `service`, `endpoint`, `job_id` or `cost` is missing; neither `prompt` nor `images` is given |
+| `generated` | `service` (string 1–80, the `spend.md` service cell), `endpoint` (a fal endpoint id, as a style's `generator`), `job_id` (string 1–200), `cost` (`{amount: number ≥ 0, currency: EUR \| USD}`), `prompt` (string 1–4000), `images` (a list of one or more paths, from the model folder) | `service`, `endpoint`, `job_id` or `cost` is missing; neither `prompt` nor `images` is given |
 | `asset` | `source` (`polyhaven` \| `polypizza` \| `sketchfab` \| `other`), `id` (the source's id), `url` (`https://…`), `title` (string 1–200), `licence` (below), `author`, `attribution` (the credit line exactly as the source gives it), `licence_ok` (the owner's yes, `"<YYYY-MM-DD> · <the owner's words>"`) | `licence` is missing or not in the list; a `BY` licence has neither `author` nor `attribution`; an `NC` or `ND` licence has no `licence_ok` |
 | `user` | `file` (a file name in `model/source/`, no `/`), `from` (who made it, where it came from) | `file` is missing, or (the folder check) not in `source/` |
 | `built` | `by` (string, default `"modeler"`), `base`: `null`, or `{ref, provenance}`. `ref` is `library:<id>@v<n>`, `film:<CID>@v<n>` or `source/<file>`; `provenance` is the base's own, of any kind, checked by these same rules (its keys named `provenance.base.provenance.…`), at most 4 deep | `base` has no `ref` or no `provenance`; a bad `ref`; a problem of the base's provenance (a model built from an NC asset still needs that asset's `licence_ok`) |
@@ -291,7 +291,8 @@ One of each:
 **`check --film <film>`** checks every `cast/*/model/v*/model.json`, then `blender/cast.json`, one line per file (ok or
 its problems), and also names: a CID with two cast folders; a pin that finds no `cast/<cid>-*/model/v<version>/model.json`,
 or one with problems; a pinned version made in another style than the film's frozen `blender/style.json` ("C01 v2 was
-made in cute v1; the film is blocky v1"); and a tag that `previz/film.json` does not list, when it has a cast. A film
+made in cute v1; the film is blocky v1"); a frozen style with problems (`style.py check` names them); and a tag
+that `previz/film.json` does not list, when it has a cast. A film
 with neither prints `no models in <film> yet`.
 
 ### Credits

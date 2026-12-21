@@ -119,6 +119,12 @@ class TestModel(Case):
         self.assertEqual(keys(model.problems(record(provenance=g))),
                          ['provenance.endpoint', 'provenance.job_id', 'provenance.cost.amount', 'provenance.cost.currency', 'provenance.prompt'])
         self.assertEqual(model.problems(record(provenance={**{k: v for k, v in GENERATED.items() if k != 'prompt'}, 'images': ['ref/front.png']})), [])
+        self.assertEqual(keys(model.problems(record(provenance=dict(GENERATED, cost={'amount': float('inf'), 'currency': 'EUR'})))),
+                         ['provenance.cost.amount'])
+        no_prompt = {k: v for k, v in GENERATED.items() if k != 'prompt'}
+        for given in ({'prompt': ''}, {'images': []}, {'prompt': 'x' * 4001}, {'prompt': None}):
+            probs = model.problems(record(provenance={**no_prompt, **given}))
+            self.assertEqual(keys(probs), ['provenance.' + next(iter(given))], (given, probs))
         self.assertEqual(model.problems(record(provenance=dict(GENERATED, licence='CC0-1.0'))),
                          ['provenance.licence: not a key of a generated provenance (it has kind, service, endpoint, job_id, cost, prompt, images)'])
 
@@ -176,6 +182,28 @@ class TestModel(Case):
             deep = {'kind': 'built', 'base': {'ref': 'library:x@v1', 'provenance': deep}}
         self.assertEqual(model.problems(record(provenance=deep)),
                          ['provenance.base.provenance.base.provenance.base.provenance.base.provenance: more than 4 provenances deep'])
+
+    def test_a_line_end_is_not_a_match(self):
+        """A trailing newline does not pass a pattern, and a source/ ref is a file in source/, not . or .."""
+        self.assertEqual(keys(model.problems(record(id='C01\n'))), ['id'])
+        self.assertEqual(keys(model.problems(record(provenance=dict(GENERATED, endpoint='fal-ai/x\n')))), ['provenance.endpoint'])
+        self.assertEqual(keys(model.problems(record(rig={'kind': 'external', 'map': 'vrm\n'}))), ['rig.map'])
+        for ref in ('source/..', 'source/.', 'source/a.glb\n', 'library:x@v1\n'):
+            built = {'kind': 'built', 'base': {'ref': ref, 'provenance': CC0}}
+            self.assertEqual(keys(model.problems(record(provenance=built))), ['provenance.base.ref'], ref)
+        self.assertEqual(keys(model.cast_problems({'cast': {'ANNA\n': {'cid': 'C01'.ljust(4, '\n'), 'version': 1, 'from': 'library:x@v1\n'}}})),
+                         ['cast.ANNA\n', 'cast.ANNA\n.cid', 'cast.ANNA\n.from'])
+
+    def test_one_problem_one_line(self):
+        """A value walk names already is not named again by a rule."""
+        for face in ({'mouth': 'shape_keys', 'shapes': None}, {'mouth': 'none', 'jaw': None}, {'mouth': 'bone', 'jaw': ''},
+                     {'mouth': 'texture', 'blink': 'texture', 'blink_key': None}, {'mouth': 'bone', 'jaw': 'jaw', 'shapes': 3}):
+            self.assertEqual(len(model.problems(record(face=face))), 1, face)
+        for rig in ({'kind': 'rigid_parts', 'map': 'Mixamo'}, {'kind': 'external', 'map': 3}):
+            self.assertEqual(len(model.problems(record(rig=rig))), 1, rig)
+        self.assertEqual(len(model.problems(record(provenance=dict(CC_BY, author='')))), 1)
+        self.assertEqual(len(model.problems(record(provenance=dict(CC_BY, licence='CC-BY-NC-4.0', licence_ok=None)))), 1)
+        self.assertEqual(len(model.problems(record(kind='prop', height=None, face='x'))), 1)
 
     def test_folder_check_film_and_library(self):
         p = self.put('C01-anna', record(id='C02', version=2), blend=False)
@@ -274,6 +302,16 @@ class TestModel(Case):
             'cast.CAT: C04 has no cast folder (cast/C04-<name>/)',
             'cast.TWIN: C03 has 2 cast folders (C03-x-y, C03-z)'])
         self.assertEqual(self.run_tool('check', '--film', self.film)[0], 1)
+
+    def test_check_film_broken_style(self):
+        self.put('C01-anna', record())
+        self.cast({'ANNA': {'cid': 'C01', 'version': 1}})
+        self.write(os.path.join(self.film, 'blender', 'style.json'), {'id': 'blocky', 'version': 1})
+        code, out, _ = self.run_tool('check', '--film', self.film)
+        self.assertEqual(code, 1)
+        self.assertIn(f'blender/style.json: style: it has problems, so no pin can be checked against it; run tools/blender/style.py check '
+                      f'{os.path.join(self.film, "blender", "style.json")}\n', out)
+        self.assertIn('ok: cast list, 1 tag (blender/cast.json)\n', out)
 
 
 class TestCredits(Case):
