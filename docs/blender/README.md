@@ -1,0 +1,15 @@
+# Blender render backend (fork work)
+
+Plan for making 3D-rendered films with Blender + Blender MCP in the same flow as the Higgsfield films. Tracking: epic #32 and the project board "Hitchcock Harness · Blender backend".
+
+- `epic-plan.md`: the epic Definition of Ready (architecture, milestones M0–M7, stories)
+- `integration-map.md`: where Higgsfield is coupled, what the previz kit already does, the seam
+- `owner-decisions.md`: the owner's first decisions
+
+Decisions made after these files were written (see #1):
+- All paid generation goes through **fal.ai with one `FAL_KEY`**: 3D models (Tripo, TRELLIS 2, Meshy 7.5), Meshy rigging (#34) and voices (#40). Hunyuan3D is off (its licence excludes the EU).
+- v1 films are whole-film Blender. Alma re-renders freely; the first takes still need "Go for the video?".
+- **M8 Model Workshop** (#35–#39): make and review models outside a film, then cast approved versions.
+- The fork follows this repo's conventions and merges `upstream/main` before each milestone.
+
+`scripts/mac-setup.sh` is a one-shot Mac setup (Homebrew tools, Claude Code, `./setup.sh`, word timings, Blender MCP + add-on, `FAL_KEY`, quick tests). Issue #8 folds its Blender parts into `setup.sh`. If an asdf ffmpeg shadows Homebrew's, run `asdf set -u ffmpeg system`: the app needs libx264.
