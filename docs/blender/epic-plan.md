@@ -240,7 +240,7 @@ These follow the Muse Video 2 precedent. Each rule has one home, and the default
      - any absolute path outside `$FILM/blender/`, `$FILM/cast/*/model/`, `studio/scratch.nosync/` and `<library>/models/`.
 
      It names the reason in the denial. `HARNESS_BLENDER_GUARD=off` switches it off.
-     The code is read with Python's `ast` (imports from an allow-list, calls, names, string constants), not by substrings, and it fails closed, even when the script cannot run. Blender MCP's paid generators and `render_cloud` are always refused (all paid generation through fal). Every call is logged to `<harnessDir>/blender-guard.log` with a hash of the code (#9).
+     After two rounds of security review the guard is an allow-list of scene building, read with Python's `ast` (director, 2026-12-21): five imports, the scene categories of `bpy.ops` called in full, literal in-root paths; MCP code never renders, runs scripts or writes files outside those operators (studio tools and `blender_run.py` do). It fails closed, even when the script cannot run. Blender MCP's paid generators and `render_cloud` are always refused (all paid generation through fal). Every call is logged to `<harnessDir>/blender-guard.log` with a hash of the code (#9).
   4. `BLENDER_MCP_SAFE_MODE=1` is NOT used: it blocks file access, so Alma could not save the `.blend` files the headless renders need. The hook is the narrower guard.
   5. The task page rule: save the GUI scene before each code call, and never render through MCP. The interactive GUI Blender sits outside the slot wrapper, so it must not render.
 

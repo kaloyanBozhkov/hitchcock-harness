@@ -17,6 +17,27 @@ from the studio folder with `.venv/bin/python`.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `test_style.py`, `test_film_video.py`, `test_model.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
+## Blender MCP: building scenes in the GUI Blender
+
+Alma (and the Modeler) build sets and models in the owner's open Blender through Blender MCP's `execute_blender_code`.
+Every piece of that code is checked first by the app's guard (`scripts/blender-code-guard-hook.py`), and MCP code is for
+building scenes only:
+
+- **Imports:** `bpy`, `bmesh`, `mathutils`, `math` and `random`, nothing else.
+- **Operators:** the scene categories of `bpy.ops` (object, mesh, transform, material, armature, pose, anim, curve,
+  node, uv, view3d, outliner, collection, scene, constraint, geometry, paint, sculpt, screen, import_scene,
+  import_mesh, export_scene), called in full where they are written (`bpy.ops.mesh.primitive_cube_add()`, never
+  `ops = bpy.ops`). From `wm`: `save_mainfile`, `save_as_mainfile`, `append`, `link`, and `open_mainfile` with
+  `load_ui=False`.
+- **Literal paths:** every `filepath=`, `directory=` or `filename=` is one literal string, absolute, inside
+  `$FILM/blender/`, `$FILM/cast/<character>/model/`, `studio/scratch.nosync/` or `<library>/models/`, with no `..`.
+  Write the path out in full; a path built in code (`root + "/x.blend"`, `os.path.join`) is refused.
+- **Renders, scripts and files go through the studio tools:** never render, run a script, write a file with `open()`,
+  save an image, touch the preferences, or make text blocks or drivers through MCP. Renders run headless through
+  `tools/previz/blender_run.py`.
+
+A refusal names the rule and the line; rewrite the code and send it again.
+
 ## Styles
 
 A film's look is data. A style is one JSON file that says how its models are prompted, how their surfaces, light and
