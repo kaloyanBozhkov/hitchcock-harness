@@ -36,13 +36,11 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'previz'))
 import style as styles
-from schema import Leaf, REQUIRED, number, integer, text, one_of, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json
+from schema import CID, TAG, RIG_KINDS, character_id, Leaf, REQUIRED, number, integer, text, one_of, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json
 from kit.film import Film                                       # plain Python outside Blender
 
-CID = re.compile(r'^C\d+[a-z]?$')
 CAST_DIR = re.compile(r'^(C\d+[a-z]?(?:-C\d+[a-z]?)*)-(.+)$')    # the app's (src/server/films/read/cast.ts)
 SLUG = styles.STYLE_ID                                          # a library id and a bone-map id: a style id's rule
-TAG = re.compile(r'^[A-Z][A-Z0-9_]*$')
 VERSION_DIR = re.compile(r'^v([1-9]\d*)$')
 LIBRARY_REF = r'library:[a-z0-9][a-z0-9-]*@v[1-9]\d*'
 FROM = re.compile(f'^{LIBRARY_REF}$')
@@ -128,7 +126,7 @@ BASE = {
     'provenance': _block(REQUIRED, 'kind and its keys'),
 }
 RIG = {
-    'kind': one_of(REQUIRED, 'rigid_parts', 'auto_weights', 'external'),
+    'kind': one_of(REQUIRED, *RIG_KINDS),
     'map': or_null(Leaf(None, 'a bone-map id (lower case, digits and hyphens)', _is(str, SLUG.fullmatch), None), True),
     'paid': or_null(_block(None, ', '.join(SPEND)), True),
 }
@@ -158,7 +156,7 @@ SCHEMA = {
 STYLE = {'id': styles.SCHEMA['id'], 'version': styles.SCHEMA['version']}
 CAST = {'cast': _block(REQUIRED, 'a pin for each tag')}
 PIN = {
-    'cid': Leaf(REQUIRED, 'a character id (C01, C01a)', _is(str, CID.fullmatch), None),
+    'cid': character_id(REQUIRED),
     'version': integer(REQUIRED, 1),
     'from': Leaf(None, 'library:<id>@v<n>', _is(str, FROM.fullmatch), None),
 }

@@ -3,18 +3,24 @@ every problem of a block. style.py (the styles) and model.py (the model records)
 
     Leaf(default, want, ok, cast)              a key: its default (REQUIRED: none, the key must be there), its rule in
                                                words, its test, and what a valid value is made into (or None)
-    number, integer, text, one_of, flag, colour, or_null    the Leafs the schemas use
+    number, integer, positive, text, one_of, flag, colour, or_null    the Leafs the schemas use
+    CID, TAG, RIG_KINDS, character_id          a character id (C01, C01a), a cast tag (ANNA), the rig kinds, and the
+                                               Leaf of a character id: model.py's and record_sent.py's
     is_num(v), is_whole(v), n(x), got(v)       a number (not a bool); a whole one; a number as the README writes it; a
                                                value as JSON, for "(got ...)"
     walk(data, schema, path, block, out, noun, required_note)   a block's problems into out, "<dotted.key>: <problem>"
     valid(block, schema, key)                  a block's key (its default when left out), None when it is not valid
+    cast(block, schema)                        a valid block with each Leaf's cast made (16.0 -> 16), nested blocks too
     read(path, check) -> (data, [problems])    a JSON file, read and checked by check(data, path)
     rel(path, root)                            a path from root when it is in it (the studio, a film), else as given
-Standard library only. Tested through tools/blender/test_style.py and test_model.py."""
-import collections, json, os
+Standard library only. Tested through tools/blender/test_style.py, test_model.py and tools/takes/test_blender_sent.py."""
+import collections, json, math, os, re
 
 Leaf = collections.namedtuple('Leaf', 'default want ok cast')
 REQUIRED = object()                                     # a default that is no value: the key must be there
+CID = re.compile(r'^C\d+[a-z]?$')
+TAG = re.compile(r'^[A-Z][A-Z0-9_]*$')
+RIG_KINDS = ('rigid_parts', 'auto_weights', 'external')
 
 
 def n(x):
@@ -41,6 +47,15 @@ def number(default, lo, hi):
 def integer(default, lo, hi=None):
     want = f'an integer from {lo} to {hi}' if hi is not None else f'an integer of {lo} or more'
     return Leaf(default, want, lambda v: is_whole(v) and lo <= v and (hi is None or v <= hi), int)
+
+
+def positive(default):
+    """A number above 0 and finite: JSON has no Infinity, so the app could not read a file holding one."""
+    return Leaf(default, 'a number above 0', lambda v: is_num(v) and math.isfinite(v) and v > 0, None)
+
+
+def character_id(default):
+    return Leaf(default, 'a character id (C01, C01a)', lambda v: isinstance(v, str) and bool(CID.fullmatch(v)), None)
 
 
 def text(default, most=None):
@@ -95,6 +110,15 @@ def valid(block, schema, key):
         return None
     v = block.get(key, schema[key].default)
     return v if schema[key].ok(v) else None
+
+
+def cast(block, schema):
+    """A valid block with each Leaf's cast made (an integer given as 16.0 is 16), nested blocks too; a null, and a key
+    the schema does not have, as they are."""
+    def one(s, v):
+        if isinstance(s, dict): return cast(v, s) if isinstance(v, dict) else v
+        return s.cast(v) if s.cast and v is not None else v
+    return {k: one(schema[k], v) if k in schema else v for k, v in block.items()}
 
 
 def rel(path, root):
