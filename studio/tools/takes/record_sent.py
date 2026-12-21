@@ -70,22 +70,24 @@ A Blender take (--backend blender), recorded by tools/blender/take.py when its r
 A local render: no media list, take-medias file, upload registry or higgsfield.json is read. --version, --params,
 --media-list, --take-medias, --seed and --kind element are refused, as is a job id that is not a lower-case UUID v4: one
 line each, exit 2, nothing written.
---prompt    the scene's action text, a file in the film (the app shows it as the take's prompt; its version is null)
+--prompt    the scene's action text, a UTF-8 file in the film, not empty (the app shows it as the take's prompt; its
+            version is null)
 --settings  the render's settings, one JSON object in the film written by take.py. Every key is checked and every
             problem named, one "--settings: <key>: <problem>" line each, then exit 2, nothing written; a key not listed
             is refused:
   engine         eevee, cycles or workbench
-  samples        an integer from 1 to 4096
+  samples        an integer from 1 to 4096 (16.0 is written 16, as every integer here)
   resolution     480p, 720p or 1080p
   aspect_ratio   9:16, 16:9, 21:9 or 1:1
   fps            an integer from 1 to 120
-  duration       seconds, a number above 0
+  duration       seconds, a number above 0 (and finite)
   style          {"id": <style id>, "version": <an integer of 1 or more>}
   blend, script  the scene's .blend and its script: film-relative paths to files that exist
-  set            the set's id or file (a string), or null
+  set            the set's id, or its file (a path, checked as blend's: one with "/", "~" or ".blend"), or null
   cast           {<TAG>: {"cid": "C01", "version": <its model version>, "rig": rigid_parts|auto_weights|external}}, {} for none
   lipsync        {"mode": open_close|shapes|visemes|none, "cues": [<film-relative paths to cue files that exist>]}
-  previz_take    the previz take the take was made from, previz/<G>/<G>-previz-take-<n>.json, a file that exists
+  previz_take    the previz take the take was made from, previz/<G>/<G>-previz-take-<n>.json (<G> the take's own
+                 --id), a file that exists
   final          true for the 1080p re-render (take.py --final); false when left out
             An absolute path inside the film is written film-relative; a path outside the film, a link or a missing file
             is refused.
@@ -97,8 +99,9 @@ import argparse, datetime, hashlib, json, os, re, sys
 TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(TOOLS, 'lib'))
 sys.path.insert(0, os.path.join(TOOLS, 'blender'))
-import scene_id, film_video
-from schema import Leaf, REQUIRED, integer, one_of, flag, text, or_null, walk, got, is_num, read as read_json
+import scene_id, film_video, style as styles
+from schema import (TAG, RIG_KINDS, character_id, Leaf, REQUIRED, integer, positive, one_of, flag, text, or_null, walk, cast,
+                    got, read as read_json)
 
 URL = re.compile(r'https?://\S+')
 ROLE_KIND = {'video_references': 'VIDEO', 'image_references': 'IMAGE', 'audio_references': 'AUDIO'}
@@ -108,22 +111,15 @@ SETTING_KEYS = ['mode', 'aspect_ratio', 'resolution', 'duration', 'draft', 'gene
 
 # the Blender render's settings file (take.py's): every key, as the docstring's table
 FILM_PATH = Leaf(REQUIRED, 'a film-relative path to a file that exists', lambda v: isinstance(v, str), None)
-CAST_TAG = re.compile(r'^[A-Z][A-Z0-9_]*$')
-CAST_ENTRY = {
-    'cid': Leaf(REQUIRED, 'a character id (C01, C01a)', lambda v: isinstance(v, str) and bool(re.fullmatch(r'C\d+[a-z]?', v)), None),
-    'version': integer(REQUIRED, 1),
-    'rig': one_of(REQUIRED, 'rigid_parts', 'auto_weights', 'external'),
-}
+CAST_ENTRY = {'cid': character_id(REQUIRED), 'version': integer(REQUIRED, 1), 'rig': one_of(REQUIRED, *RIG_KINDS)}
 BLENDER_KEYS = {
     'engine': one_of(REQUIRED, 'eevee', 'cycles', 'workbench'),
     'samples': integer(REQUIRED, 1, 4096),
     'resolution': one_of(REQUIRED, '480p', '720p', '1080p'),
     'aspect_ratio': one_of(REQUIRED, '9:16', '16:9', '21:9', '1:1'),
     'fps': integer(REQUIRED, 1, 120),
-    'duration': Leaf(REQUIRED, 'seconds, a number above 0', lambda v: is_num(v) and v > 0, None),
-    'style': {'id': Leaf(REQUIRED, f'a style id ({film_video.STYLE_ID_RULE})',
-                         lambda v: isinstance(v, str) and bool(film_video.STYLE_ID.match(v)), None),
-              'version': integer(REQUIRED, 1)},
+    'duration': positive(REQUIRED),
+    'style': {'id': styles.SCHEMA['id'], 'version': styles.SCHEMA['version']},
     'blend': FILM_PATH,
     'script': FILM_PATH,
     'set': or_null(text(REQUIRED)),
@@ -273,26 +269,38 @@ def in_film(film, p):
     return os.path.relpath(full, root), None
 
 
-def blender_settings(film, path):
-    """(the settings for the record, [problems]): the file checked in full, its paths made film-relative."""
+def is_path(v):
+    """A set named by its file rather than its id: a path, made film-relative (an id has no "/")."""
+    return '/' in v or v.startswith('~') or v.endswith('.blend')
+
+
+def blender_settings(film, path, gid):
+    """(the settings for the record, [problems]): the file checked in full, its paths made film-relative, its integers
+    made integers, previz_take the take's own scene's."""
     data, out = read_json(path, lambda d, p: [])
     if data is None: return None, out
     if not isinstance(data, dict): return None, [f'a JSON object with {", ".join(BLENDER_KEYS)} (got {got(data)})']
     walk(data, BLENDER_KEYS, '', 'the settings file', out, 'setting', NEEDED)
     out += [f'{k}: missing ({NEEDED})' for k, s in BLENDER_KEYS.items() if isinstance(s, dict) and k not in data]
-    cast = data.get('cast') if isinstance(data.get('cast'), dict) else {}
-    for tag, e in cast.items():
-        if not CAST_TAG.match(tag): out.append(f'cast.{tag}: not a cast tag (upper case, digits and _, as ANNA)')
+    tags = data.get('cast') if isinstance(data.get('cast'), dict) else {}
+    for tag, e in tags.items():
+        if not TAG.match(tag): out.append(f'cast.{tag}: not a cast tag (upper case, digits and _, as ANNA)')
         if isinstance(e, dict): walk(e, CAST_ENTRY, f'cast.{tag}.', tag, out, 'cast setting', 'every cast entry has cid, version and rig')
         else: out.append(f'cast.{tag}: an object with {", ".join(CAST_ENTRY)} (got {got(e)})')
     fixed = {}
     lip = data.get('lipsync') if isinstance(data.get('lipsync'), dict) else {}
     cues = lip.get('cues') if BLENDER_KEYS['lipsync']['cues'].ok(lip.get('cues')) else []
-    for key, p in [(k, data[k]) for k in ('blend', 'script', 'previz_take') if isinstance(data.get(k), str)] + \
-                  [(f'lipsync.cues[{i}]', c) for i, c in enumerate(cues, 1)]:
+    named = [(k, data[k]) for k in ('blend', 'script', 'previz_take') if isinstance(data.get(k), str)]
+    if isinstance(data.get('set'), str) and is_path(data['set']): named.append(('set', data['set']))
+    for key, p in named + [(f'lipsync.cues[{i}]', c) for i, c in enumerate(cues, 1)]:
         fixed[key], why = in_film(film, p)
         if why: out.append(f'{key}: {why}')
+    own = f'previz/{gid}/{gid}-previz-take-<n>.json'
+    if fixed.get('previz_take') and not re.fullmatch(re.escape(own).replace('<n>', r'\d+'), fixed['previz_take']):
+        out.append(f'previz_take: {got(fixed["previz_take"])} is not a previz take of {gid} ({own})')
     if out: return None, out
+    data = cast(data, BLENDER_KEYS)
+    data['cast'] = {tag: cast(e, CAST_ENTRY) for tag, e in data['cast'].items()}
     return {**{k: fixed.get(k, data.get(k)) for k in BLENDER_KEYS}, 'final': data.get('final', False),
             'lipsync': {**lip, 'cues': [fixed[f'lipsync.cues[{i}]'] for i in range(1, len(cues) + 1)]}}, []
 
@@ -315,15 +323,24 @@ def blender_args(A):
     return [x for x in out if x]
 
 
+def action_text(path):
+    """(the scene's action text, None), or (None, why not): text that is not UTF-8, or none at all."""
+    try:
+        with open(path, encoding='utf-8') as fh: text = fh.read().rstrip('\n')
+    except UnicodeDecodeError:
+        return None, 'not UTF-8 text'
+    return (text, None) if text.strip() else (None, 'the action text is empty')
+
+
 def build_blender(A):
     """A Blender take's record: the render's settings file and the action text, no media ids, no Higgsfield arguments."""
     film = os.path.abspath(os.path.expanduser(A.film))
     gid, _, _, _, folder, stem = paths(film, A.kind, A.id, A.take, None)
     prompt_p, why = in_film(film, os.path.abspath(os.path.expanduser(A.prompt)))
     settings_p, why_s = in_film(film, os.path.abspath(os.path.expanduser(A.settings)))
-    settings, probs = blender_settings(film, os.path.join(film, settings_p)) if settings_p else (None, [why_s])
+    settings, probs = blender_settings(film, os.path.join(film, settings_p), gid) if settings_p else (None, [why_s])
+    text, why = action_text(os.path.join(film, prompt_p)) if prompt_p else (None, why)
     refuse(([f'--prompt: {why}'] if why else []) + [f'--settings: {x}' for x in probs])
-    text = open(os.path.join(film, prompt_p), encoding='utf-8').read().rstrip('\n')
     pt = settings['previz_take']
     m = re.search(r'take-(\d+)', pt)
     diffs = []
@@ -514,7 +531,8 @@ def main():
     os.makedirs(folder, exist_ok=True)
     tmp = out + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(rec, f, indent=1, ensure_ascii=False); f.write('\n')
+        # a Blender take's settings are refused when not finite; a Higgsfield record is written as it always was
+        json.dump(rec, f, indent=1, ensure_ascii=False, allow_nan=A.backend == 'higgsfield'); f.write('\n')
     os.replace(tmp, out)
     if not os.path.exists(jobid):
         with open(jobid, 'w') as f: f.write(A.job + '\n')
