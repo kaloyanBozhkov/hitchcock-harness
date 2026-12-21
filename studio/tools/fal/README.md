@@ -19,6 +19,9 @@ never printed. The app never passes it to Alma or to any program it starts; the 
 environment first (a person in a terminal), else from `$HARNESS_APP/.env.local` (the app gives Alma `HARNESS_APP`), else
 from the `.env.local` of the studio's parent folder. There is no `--key`.
 
+`fal.py settle` reads fal's billing events, which needs a key with the BILLING (or FULL) scope (fal.ai › API keys). With
+an API-only key, quotes and runs work and the rows stay `about $…`.
+
 It travels only as `Authorization: Key …`, only to fal's queue, API and upload hosts (`queue.fal.run`, `api.fal.ai`,
 `rest.fal.ai`), never on an upload's PUT or a download, and never through a redirect. A status or result address fal
 gives on another host is refused. Every message, record and receipt passes through `redact()` (the key's value and any
@@ -168,7 +171,8 @@ One row per fal request, after the last row of the film's spend table, at submis
 
 A covered job's go cell is `<the --go words> (card GO-FAL-…)`. `fal.py settle <film>` looks every `about $` fal.ai row up
 in fal's billing events and rewrites its cost cell to what fal billed, `$0.28 (€0.26)`; a row fal has not billed yet is
-left as it is (run it again later). Only that cell of that row is ever rewritten. The app reads these rows as fal.ai
+left as it is (run it again later). Only that cell of that row is ever rewritten. It needs a key with the BILLING (or
+FULL) scope (The key, above). The app reads these rows as fal.ai
 dollars (`src/server/films/read/spend.ts`); the `(€…)` is the film's own record of the € at the day's rate.
 
 A row whose job cell reads `unknown: check fal.ai › Requests` (the connection broke after sending) is never settled:
