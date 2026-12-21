@@ -23,8 +23,9 @@ job-id file holding another job. The card goes first in its section and the sect
 removed, and a card for the same file is not added twice. The clip has landed when it plays in the Hitchcock Harness.
 --no-check is accepted and does nothing (kept so older commands still run).
 
-A Blender take (tools/blender/take.py) lands the same way with --backend blender: --file only, a UUID v4 job id, a card
-line without the job or 'draft' (default: "Blender · <seconds> s · <WxH>", then " · <N> credits" with --credits).
+A Blender take (tools/blender/take.py) lands the same way with --backend blender: --file only, a UUID v4 job id, no
+element (nor an element's pass), a card line without the job or 'draft' (default: "Blender · <seconds> s · <WxH>", then
+" · <N> credits" with --credits).
 
 The timeline (--kind take only; a pick-up, an element clip and a 1080p pass never change the cut): the scene's boards,
 planned shots and planned lines leave the cut and the whole take goes in their place, as one picture clip and its sound,
@@ -361,6 +362,8 @@ def main():
             stands.append({'stands_for': ids})
 
     kind_of, gid, folder, clip, jobid_name = place(film, A.kind, A.id, A.take, A.of)
+    if A.backend == 'blender' and kind_of == 'element':
+        sys.exit('a Blender film has no video elements')
     if A.kind == 'pass' and not os.path.isdir(folder):
         print(f'note: {os.path.relpath(folder, film)} has no draft yet; the pass lands there on its own')
     dest = os.path.join(folder, clip)
