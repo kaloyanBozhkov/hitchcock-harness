@@ -1,5 +1,6 @@
 """Find a film folder: --film PATH or NAME (a name under the studio's assets/films/), else $FILM, else the film
-folder the working directory sits in (assets/films/<film>/...). Shared by the tools/release scripts."""
+folder the working directory sits in (assets/films/<film>/...). Shared by the tools/release scripts and
+tools/blender/dialogue.py."""
 import os, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

@@ -7,11 +7,11 @@ location.
   `[{text, start, end, type, probability}, …]`. `.venv/bin/python tools/lib/stt.py CLIP` prints the words. Used by
   `stt/transcribe.py`, `voices/`, `takes/verify_clip.py`, `release/make_srt.py`, `edit/probe_clip.py`.
 - `filmpath.py`: finds the film folder (`--film` path or a name under `assets/films/`, `$FILM`, or the working
-  directory). Used by the `release/` scripts.
+  directory). Used by the `release/` scripts and `blender/dialogue.py`.
 - `script_md.py`: the spoken lines of `script.md` (`### S<n>` sections, `**NAME:** "words"` rows). Used by
   `release/make_script_json.py`, `takes/verify_clip.py` and `stt/transcribe.py --lines`.
 - `filehash.py`: `sha1(path)`, a file's SHA-1 hex digest, read a megabyte at a time. Used by `film/land.py`,
-  `higgsfield/upload.py` and `fal/fallib.py`.
+  `higgsfield/upload.py`, `fal/fallib.py` and `blender/dialogue.py`.
 - `scene_id.py`: scene ids as the Hitchcock Harness reads them (`S2`, `S2b`, and a part `S2.1`: a scene split off S2):
   the patterns, `is_scene_id`, `parse_scene_id`, `scene_sort_key` (S2 < S2.1 < S2.10 < S2b < S3). Used by
   `film/land.py`, `takes/record_sent.py`, `prompts/check.py`, `script_md.py`, `edit/first_cut.py`, `previz/timing.py`;
