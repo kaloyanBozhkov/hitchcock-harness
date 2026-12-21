@@ -13,8 +13,10 @@ field. Exit 0 on a readable brief, 2 when there is none.
 
     FILM_VIDEO_LINE, SCENE_VIDEO_LINE   the lines as regex sources (the app's, character for character); the route word
                                         may be bold, "**Video:** **Blender**, style blocky"
-    ANY_VIDEO_LINE                      any line that starts as one does; neither line: a warning, never a silent Higgsfield
-    FILM_LINE, SCENE_LINE, ANY_LINE     the same, compiled (case-blind, a line at a time)
+    ANY_VIDEO_LINE                      any line that starts as one does (":", "=", "for ", or a dash: "—", "–", " - ");
+                                        neither line: a warning, never a silent Higgsfield
+    FILM_LINE, SCENE_LINE, ANY_LINE     the same, compiled (case-blind, a line at a time; ASCII only, as the app's: no
+                                        "ſtyle" for style, no "S٣" for S3)
     STYLE_ID, NOT_STYLE_ID, NO_BRIEF    the style id rule, its words when a name breaks it, the words for a film with no brief
     brief_video(markdown) -> (video or None, [warnings])   None: the brief has no Video line that reads
     video_of(video, scene=None) -> {backend, style?}       scene G's line, else its parent's (S2.1b, S2.1, S2), else the film's
@@ -28,17 +30,17 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import scene_id
 
 BACKENDS = ('higgsfield', 'blender')
-FILM_VIDEO_LINE = r'^[ \t>*-]*\**[ \t]*video\**[ \t]*[:=][ \t]*\**[ \t]*\**([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
-SCENE_VIDEO_LINE = r'^[ \t>*-]*\**[ \t]*video[ \t]+for[ \t]+(' + scene_id.SCENE_NUM + r'[A-Za-z]?)\**[ \t]*[:=][ \t]*\**[ \t]*\**([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
+FILM_VIDEO_LINE = r'^[ \t>*-]*video\**[ \t]*[:=][ \t*]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
+SCENE_VIDEO_LINE = r'^[ \t>*-]*video[ \t]+for[ \t]+(' + scene_id.SCENE_NUM + r'[A-Za-z]?)\**[ \t]*[:=][ \t*]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
 STYLE_ID = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 STYLE_ID_RULE = 'lower case, digits and hyphens'
 NOT_STYLE_ID = f'is not a style id ({STYLE_ID_RULE})'
 NO_BRIEF = 'no brief found at {} (brief.md, story.md or README.md with a "# Title" heading)'
-ANY_VIDEO_LINE = r'^[ \t>*-]*\**[ \t]*video(?:\**[ \t]*[:=]|[ \t]+for[ \t])[^\n]*'
+ANY_VIDEO_LINE = r'^[ \t>*-]*video(?:\**[ \t]*[:=–—]|\**[ \t]+-[ \t]|[ \t]+for[ \t])[^\n]*'
 NOT_A_LINE = 'does not read as a Video line ("- Video: Blender, style <id>" or "- Video for S3: Higgsfield"); the line is ignored'
-FILM_LINE = re.compile(FILM_VIDEO_LINE, re.I | re.M)
-SCENE_LINE = re.compile(SCENE_VIDEO_LINE, re.I | re.M)
-ANY_LINE = re.compile(ANY_VIDEO_LINE, re.I | re.M)
+FILM_LINE = re.compile(FILM_VIDEO_LINE, re.I | re.M | re.A)
+SCENE_LINE = re.compile(SCENE_VIDEO_LINE, re.I | re.M | re.A)
+ANY_LINE = re.compile(ANY_VIDEO_LINE, re.I | re.M | re.A)
 _EDGES = re.compile(r'^[ \t]+|[ \t\r]+$')                  # a line's spaces at its ends (the app's, as written)
 
 

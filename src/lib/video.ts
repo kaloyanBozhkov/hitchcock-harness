@@ -18,12 +18,13 @@ export const DEFAULT_VIDEO: FilmVideo = Object.freeze<FilmVideo>({ backend: 'hig
 /** The film line, "- Video: Blender, style blocky" (bullet, quote and bold tolerated, the route word bold too:
  *  "**Video:** **Blender**, style blocky"; ":" or "="). One line only: the gaps are spaces and tabs. The route is the
  *  whole word ("Blender3" is a route we do not know, not Blender). */
-export const FILM_VIDEO_LINE = String.raw`^[ \t>*-]*\**[ \t]*video\**[ \t]*[:=][ \t]*\**[ \t]*\**([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?`;
+export const FILM_VIDEO_LINE = String.raw`^[ \t>*-]*video\**[ \t]*[:=][ \t*]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?`;
 /** A scene line, "- Video for S2.1: Blender, style cute". */
-export const SCENE_VIDEO_LINE = String.raw`^[ \t>*-]*\**[ \t]*video[ \t]+for[ \t]+(${SCENE_NUM}[A-Za-z]?)\**[ \t]*[:=][ \t]*\**[ \t]*\**([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?`;
-/** Any line that starts as a Video line does ("Video:", "Video =", "Video for "), the whole line: one that is neither
- *  line above is a warning, never a silent Higgsfield film. "Video elements: ..." is not one. */
-export const ANY_VIDEO_LINE = String.raw`^[ \t>*-]*\**[ \t]*video(?:\**[ \t]*[:=]|[ \t]+for[ \t])[^\n]*`;
+export const SCENE_VIDEO_LINE = String.raw`^[ \t>*-]*video[ \t]+for[ \t]+(${SCENE_NUM}[A-Za-z]?)\**[ \t]*[:=][ \t*]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?`;
+/** Any line that starts as a Video line does ("Video:", "Video =", "Video for ", or a dash: "Video — ", "Video – ",
+ *  "Video - "), the whole line: one that is neither line above is a warning, never a silent Higgsfield film.
+ *  "Video elements: ..." is not one. */
+export const ANY_VIDEO_LINE = String.raw`^[ \t>*-]*video(?:\**[ \t]*[:=–—]|\**[ \t]+-[ \t]|[ \t]+for[ \t])[^\n]*`;
 /** A style id: lower case, digits and hyphens, as a film folder's name. */
 export const STYLE_ID = /^[a-z0-9][a-z0-9-]*$/;
 

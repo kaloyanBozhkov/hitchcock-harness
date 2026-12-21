@@ -36,10 +36,11 @@ class Helper(unittest.TestCase):
     def test_ids(self):
         for s in ('S2', 'S2b', 'S2.1', 'S2.1b', 'S10', 'S2B'):
             self.assertTrue(scene_id.is_scene_id(s), s)
-        for s in ('S', 'S2.', 'S2.1.1', 'S2bb', 'FIX-door-S4', 's2', 'S2-take1', 'C01'):
+        for s in ('S', 'S2.', 'S2.1.1', 'S2bb', 'FIX-door-S4', 's2', 'S2-take1', 'C01', 'S\u0663', 'S2.\u0661'):   # ASCII digits only, as the app's
             self.assertFalse(scene_id.is_scene_id(s), s)
         self.assertEqual(scene_id.parse_scene_id('S2.1b'), (2, 1, 'b'))
         self.assertEqual(scene_id.parse_scene_id('S2'), (2, None, None))
+        self.assertEqual([scene_id.parse_scene_id('S\u0663'), scene_id.scene_id_key('s\u0663'), scene_id.scene_lineage('S\u0663b')], [None, None, []])
 
     def test_key_and_lineage(self):
         self.assertEqual([scene_id.scene_id_key(s) for s in ('s3', 'S03', 'S2.1B', 'S02.01b', 'x3', 'S2.1.1', None)],
