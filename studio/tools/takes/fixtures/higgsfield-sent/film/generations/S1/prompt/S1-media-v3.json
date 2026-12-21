@@ -1,0 +1,9 @@
+{
+ "settings": {"model": "seedance_2_5", "mode": "omni_reference", "aspect_ratio": "9:16", "resolution": "480p", "duration": 10, "draft": true, "generate_audio": true},
+ "previz_take": "previz/S1/S1-previz-take-2.json",
+ "storyboard": "storyboard/S1/v2",
+ "media": [
+  {"kind": "IMAGE", "tag": "MAREN", "file": "cast/C01/pick.png", "n": 1, "role": "image_references", "view": "front"},
+  {"kind": "AUDIO", "tag": "MAREN", "file": "voices/C01/line1.wav", "n": 1, "role": "audio_references"}
+ ]
+}

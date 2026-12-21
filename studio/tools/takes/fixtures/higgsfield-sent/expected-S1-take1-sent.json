@@ -1,0 +1,86 @@
+{
+ "about": "What was sent to the model for this take, written at submission (Flow v3.5 - 7 Takes, step 8).",
+ "written_by": "tools/takes/record_sent.py",
+ "written": "2026-12-21T09:01:49Z",
+ "take": "S1-take1",
+ "kind": "take",
+ "id": "S1",
+ "take_number": 1,
+ "job_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+ "submitted": "2026-12-21T10:00:00Z",
+ "model": "seedance_2_5",
+ "settings": {
+  "mode": "omni_reference",
+  "aspect_ratio": "9:16",
+  "resolution": "480p",
+  "duration": 10,
+  "draft": true,
+  "generate_audio": true,
+  "seed": null,
+  "count": 1,
+  "use_unlim": false,
+  "folder_id": "folder-gen-s1"
+ },
+ "settings_from": "the files and step 7",
+ "prompt": {
+  "file": "generations/S1/prompt/S1-prompt-v3.txt",
+  "version": "v3",
+  "text": "SHOT 1: Maren waits at the door of the bakery, flour on her hands (see <link removed>\nSHOT 2: Close on her face. She says \"Not today.\"",
+  "sha1": "ec82e707514e0c7f2dcbf44f7ef085ea8b1ec9b3",
+  "chars": 153,
+  "same_as_file": true
+ },
+ "references": [
+  {
+   "order": 1,
+   "role": "image_references",
+   "kind": "IMAGE",
+   "n": 1,
+   "label": "IMAGE REFERENCE 1",
+   "tag": "MAREN",
+   "media_id": "11111111-2222-4333-8444-555555555555",
+   "file": "cast/C01/pick.png",
+   "view": "front",
+   "uploaded": "2026-12-20"
+  },
+  {
+   "order": 2,
+   "role": "audio_references",
+   "kind": "AUDIO",
+   "n": 1,
+   "label": "AUDIO REFERENCE 1",
+   "tag": "MAREN",
+   "media_id": "66666666-7777-4888-9999-000000000000",
+   "file": "voices/C01/line1.wav",
+   "uploaded": "2026-12-20"
+  }
+ ],
+ "holds": [
+  {
+   "scene": "S1",
+   "shots": [
+    "1",
+    "2"
+   ],
+   "lines": [
+    "Maren: Not today."
+   ],
+   "continuous": true
+  }
+ ],
+ "layout": {
+  "previz_take": "previz/S1/S1-previz-take-2.json",
+  "previz_take_number": 2,
+  "storyboard": "storyboard/S1/v2",
+  "storyboard_version": "v2"
+ },
+ "lists": {
+  "media_list": "generations/S1/prompt/S1-media-v3.json",
+  "take_medias": "generations/S1/prompt/S1-take-medias-v3.json"
+ },
+ "spend": {
+  "row": true,
+  "cost": "27 cr"
+ },
+ "differences": []
+}

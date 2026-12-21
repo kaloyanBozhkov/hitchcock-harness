@@ -1,0 +1,1 @@
+wrote generations/S1/takes/take1/S1-take1-sent.json: blender eevee, 480p, 9:16, 24 fps, 12.0 s, 16 samples, style blocky v1, 1 cast; prompt (46 chars); from the Blender render's settings file
