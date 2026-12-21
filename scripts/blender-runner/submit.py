@@ -3,7 +3,7 @@
 with the Mac. Writes harness/blender-jobs/inbox/<id>.json, waits for done/<id>/result.json, prints the job's output
 (the last 8 KB of each log) and exits with the job's exit code.
     python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/<script>.py [--timeout 900] -- --film F ...
-    python3 scripts/blender-runner/submit.py rhubarb -- -f json -o out.json line.wav
+    python3 scripts/blender-runner/submit.py rhubarb -- -f json -d line.txt line.wav
     python3 scripts/blender-runner/submit.py ffprobe -- -v error -show_format clip.mp4
 After the --, the program's arguments (for Blender, the scene script's). The job runs in the repo folder on the Mac, so a
 relative path is from the repo folder; an absolute path under this copy of the repo is made relative before it is sent
