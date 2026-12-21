@@ -6,8 +6,8 @@ provenance. The catalogue of endpoints is tools/fal/endpoints.json (facts); whic
 whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.py; the rules are tools/fal/README.md.
 
     Settings
-    setting(name) -> str | None                 os.environ, else the app's .env.local ($HARNESS_APP's, else <studio>/..)
-    key() -> str | None                          FAL_KEY (never printed, never in a record)
+    setting(name) -> str | None                 the app's .env.local ($HARNESS_APP's, else <studio>/..), fresh; else os.environ
+    key() -> str | None                          FAL_KEY: os.environ, else .env.local (never printed, never in a record)
     catalogue() -> dict, catalogue_problems(cat) -> [str]   endpoints.json, and every problem in it
     settings() -> {key_set, endpoints, on, defaults, budget_eur, budget_from, eur_per_usd, rate_checked, ask, warnings}
     endpoint(id, s=None) -> dict                 a usable endpoint (its id in "id"); FalError when unknown, off or blocked
@@ -128,16 +128,20 @@ def _from_file(name, path):
     return found
 
 
-def setting(name):
-    """A setting: the environment (a person in a terminal), else the app's .env.local, read fresh. Empty is unset."""
-    v = os.environ.get(name)
-    if v is None or not v.strip():
-        v = _from_file(name, _env_file())
+def _value(v):
     return v.strip() if v and v.strip() else None
 
 
+def setting(name):
+    """A setting as the app reads it (src/server/envLocal.ts): the app's .env.local, read fresh at each use (a change
+    needs no restart), else the environment. Empty is unset."""
+    v = _from_file(name, _env_file())
+    return _value(os.environ.get(name) if v is None else v)
+
+
 def key():
-    return setting('FAL_KEY')
+    """FAL_KEY: the environment first (a person in a terminal who exported it), else the app's .env.local."""
+    return _value(os.environ.get('FAL_KEY')) or setting('FAL_KEY')
 
 
 def redact(text):
@@ -464,7 +468,7 @@ def set_cost(film, job_id, cell):
 
 def _bases():
     """The fal hosts, or the stand-in's (HARNESS_FAL_TEST_URL, the tests only), and the stand-in's base."""
-    test = setting('HARNESS_FAL_TEST_URL')
+    test = _value(os.environ.get('HARNESS_FAL_TEST_URL'))   # the tests set it; never read from .env.local
     if not test:
         return dict(HOSTS), None
     t = test.rstrip('/')

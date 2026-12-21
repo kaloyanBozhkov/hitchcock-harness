@@ -160,6 +160,15 @@ class Settings(Fal):
         with mock.patch.object(fallib, 'APP', self.app):
             self.assertIsNone(fallib.key())
 
+    def test_settings_from_env_local_first_and_fresh(self):
+        os.environ['HARNESS_FAL_BUDGET_EUR'] = '70'
+        self.assertEqual(fallib.settings()['budget_eur'], 70)
+        self.setting('HARNESS_FAL_BUDGET_EUR=55\n')
+        self.assertEqual(fallib.settings()['budget_eur'], 55)
+        self.setting('HARNESS_FAL_BUDGET_EUR=60\nHARNESS_FAL_TEST_URL=https://queue.fal.run\n')
+        self.assertEqual(fallib.settings()['budget_eur'], 60)
+        self.assertEqual(fallib._bases()[1], self.stand.url)    # the stand-in from the environment, never the file's
+
     def test_status_never_prints_key(self):
         code, out, err = self.fal('status')
         self.assertEqual((code, err), (0, ''))

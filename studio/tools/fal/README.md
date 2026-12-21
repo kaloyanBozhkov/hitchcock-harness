@@ -28,6 +28,10 @@ The Settings page shows whether the key is set, never its value; `fal.py status`
 
 ## Settings (`.env.local`)
 
+Read from the app's `.env.local` at each use, as the app reads it (a change needs no restart), else from the
+environment; only `FAL_KEY` is read from the environment first. `HARNESS_FAL_TEST_URL` is read from the environment
+only.
+
 | Name | Meaning | Default |
 |---|---|---|
 | `FAL_KEY` | the key | unset: no paid generation; Settings shows "no key" |
