@@ -226,6 +226,7 @@ These follow the Muse Video 2 precedent. Each rule has one home, and the default
   - it checks Rhubarb with a warning and the install line.
 
   Generator API keys (`BLENDERMCP_*_API_KEY`) go in the add-on's preferences or the MCP server's env in the user's Claude config, never in the studio ("No keys in the studio", 13 Services).
+  **Superseded (#33):** no generator keys go in the add-on. Paid generation runs only through `studio/tools/fal/` (one `FAL_KEY` in `.env.local`), so every call has a quote card, the film's cap and a `spend.md` row.
 - **Settings page (`src/server/settings.ts`):**
   - a `blenderMcp()` check twin of `higgsfieldMcp()`: `claude mcp get blender`, cached 10 min;
   - a Services row "Blender" showing the binary, its version, the MCP server set up, the add-on reachable (TCP connect to `localhost:9876`, 1 s timeout), Rhubarb found, and the beauty slots;
