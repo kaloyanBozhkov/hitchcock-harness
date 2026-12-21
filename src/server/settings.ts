@@ -1,7 +1,8 @@
 // The Settings page's facts, all read-only: the Claude Code login (one time-limited `claude auth status`,
 // account type only), Alma's permission mode, the folders and the studio folder, which service keys the
-// studio's .env holds (names only, never a value), the Higgsfield connector from the last init event, the
-// setup defaults, and the cloudflared tunnel for this port. Served by GET /api/settings.
+// studio's .env holds (names only, never a value), the Higgsfield connector from the last init event, fal.ai (whether
+// FAL_KEY is set, never its value; the endpoints that are on; the default cap), the setup defaults, and the cloudflared
+// tunnel for this port. Served by GET /api/settings.
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import { reserveView, type ReserveView } from './claude/reserve';
 import { readSessions } from './claude/sessions';
 import { flowDir, flowVersionOf } from './flow';
 import { listSlow } from './films/util';
+import { falBudgetDefault, falService, falSettings } from './fal';
 
 export interface FolderFact { label: string; path: string; shown: string; state: 'connected' | 'missing' | 'no answer' | 'not set'; note?: string }
 export interface ServiceFact { name: string; how: string; state: 'connected' | 'present' | 'missing' | 'key present' | 'no key' | 'failed' | 'not seen' | 'n/a' | 'not checked'; detail?: string; uses: string; link?: string }
@@ -173,7 +175,9 @@ export async function readSettings(): Promise<SettingsInfo> {
   }
   const names = await envNames(envPath);
   const mcp = lastInit?.mcp.find((m) => /higgsfield/i.test(m.name));
-  // two services in this copy: Claude Code (Alma, on the person's own login) and Higgsfield (every paid job)
+  // three services in this copy: Claude Code (Alma, on the person's own login), Higgsfield (every paid job of a
+  // Higgsfield film) and fal.ai (the paid models, rigs and voices of a Blender film)
+  const fal = falSettings();
   const services: ServiceFact[] = [
     { name: 'Claude Code', how: 'your own login', uses: 'Alma and her helper agents', link: 'https://claude.com/claude-code',
       state: acct.state === 'signed in' ? 'connected' : acct.state === 'signed out' ? 'failed' : 'not checked',
@@ -184,6 +188,7 @@ export async function readSettings(): Promise<SettingsInfo> {
         ? 'not set up: run ./setup.sh again (it adds the server), then type /mcp in claude and sign in to Higgsfield'
         : mcp ? `${mcp.name} · ${mcp.status} at Alma's last start${mcp.status === 'connected' ? '' : ': type /mcp in claude and sign in to Higgsfield'}`
           : 'set up; Alma\'s first start shows whether it is signed in (if not: type /mcp in claude and sign in)' },
+    falService(fal),
   ];
 
   const perm = process.env.HARNESS_ALMA_PERMISSIONS ?? '';
@@ -207,6 +212,7 @@ export async function readSettings(): Promise<SettingsInfo> {
       { label: 'Video elements', value: '1920×1080 side-by-side split, 5 s, a hard cut each second' },
       { label: '1080p', value: 'Seedance 2.5, per take, on your word' },
       { label: 'Budget', value: 'about 2000 credits' },
+      falBudgetDefault(fal),
       // the 480p of the cut (14 Nov, ASKS 44): made when asked for, unless HARNESS_AUTO_480P=1 in .env.local
       { label: '480p of the cut', value: cfg.auto480p ? 'rendered after every change (HARNESS_AUTO_480P=1)' : 'rendered when asked for (HARNESS_AUTO_480P=1 renders it after every change)' },
     ],
