@@ -24,7 +24,7 @@
   "fal-ai/meshy/v6/image-to-3d": {
    "label": "Meshy 6 image-to-3D", "kind": "3d-image", "on": true,
    "fields": { "image": "image_url" }, "defaults": {}, "output": "model_glb", "ext": ".glb",
-   "price": { "usd": 0.80, "unit": "request", "note": "fal lists no Meshy 7.x image-to-3D endpoint on 2026-12-21", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/meshy/v6/image-to-3d" }
+   "price": { "usd": 1.20, "unit": "request", "note": "standard textures (fal's default should_texture: true); $0.80 untextured; +$0.20 rigging, +$0.12 an animation clip", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/meshy/v6/image-to-3d" }
   },
   "fal-ai/meshy/rigging": {
    "label": "Meshy rigging", "kind": "rig", "on": true, "default_for": "rig",
