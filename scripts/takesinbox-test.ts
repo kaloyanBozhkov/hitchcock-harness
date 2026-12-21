@@ -19,6 +19,7 @@ import { INBOX_SAMPLE } from '../src/fixtures/takesinbox-takes';
 import { aloneTimeline, barScale, fOf, inCutPlan, partAt, shotBefore, xOf } from '../src/components/takes/incut';
 import { endF, startF, totalF } from '../src/components/edit/model';
 import { mainTracks } from '../src/components/edit/shots';
+import { takeFolder } from '../src/components/shots/places';
 
 let n = 0;
 const check = (name: string, fn: () => void) => { fn(); n++; console.log(`PASS ${name}`); };
@@ -112,6 +113,7 @@ check('modelOf reads the spend row\'s service cell and a card\'s sub line', () =
   assert.deepEqual(modelOf('Blender (local) · EEVEE 480p'), { model: 'Blender', res: '480p', draft: false }, 'a Blender take: never a draft');
   assert.equal(modelChip(modelOf('Blender (local) · EEVEE 480p') as TakeSpend), 'Blender · 480p');
   assert.equal(modelOf('Higgsfield seedance_2_5, 480p draft, for the Blender previz').model, 'Seedance 2.5', 'a Higgsfield row that mentions Blender keeps its model');
+  assert.deepEqual(modelOf('Higgsfield sora_2, 480p, from the Blender previz'), { res: '480p', draft: false }, 'a model not known, "from the Blender previz": not a Blender take');
 });
 check('the sample\'s Blender take: its chip on the New takes page, 0 credits', () => {
   const b = mockLanded(INBOX_SAMPLE)[`assets/films/${INBOX_SAMPLE}/blocks/S1/takes/S1-sample-takeB-480p.mp4`];
@@ -169,7 +171,7 @@ check('a decision checked, kept, taken back; a hand-edited store read leniently'
 });
 
 // ---- what a Use does, on the sample film (fixtures: sample-takes-inbox)
-check('the sample: five takes came back, the pick-up newest; Use puts FIX-cork-S2 in place 2 of S2, one clip out, one in', () => {
+check('the sample: six takes came back, the pick-up newest; Use puts FIX-cork-S2 in place 2 of S2, one clip out, one in', () => {
   const { takes } = mockShots(INBOX_SAMPLE);
   const state = leftSampleState(INBOX_SAMPLE)!;
   const cut = leftSampleCut(INBOX_SAMPLE)!.current;
@@ -177,11 +179,12 @@ check('the sample: five takes came back, the pick-up newest; Use puts FIX-cork-S
   const pv = pickupView({ takes, scenes: state.scenes, gens: sl.gens, checks: sl.checks, cut });
   const l: Looked = { ready: true, since: Date.UTC(2026, 10, 10, 12), seen: new Set(), keep: new Set(), old: new Set() };
   const rows = inboxRows(pv.takes, l, {});
-  assert.deepEqual(rows.map((r) => r.take.name), ['FIX-cork-S2 · take 1', 'sample take A', 'sample take A', 'sample take A variation 1', 'sample take B']);
-  assert.deepEqual(rows.map((r) => r.take.scene), ['S2', 'S1', 'S2', 'S3', 'S3']);
+  assert.deepEqual(rows.map((r) => r.take.name), ['FIX-cork-S2 · take 1', 'sample take A', 'sample take A', 'sample take A variation 1', 'sample take B', 'sample take B']);
+  assert.deepEqual(rows.map((r) => r.take.scene), ['S2', 'S1', 'S2', 'S3', 'S3', 'S1']);
   const landed = mockLanded(INBOX_SAMPLE);
-  assert.equal(Object.keys(landed).length, 5, 'what is known of four of them (S3 take B has nothing), and of S1\'s older Blender take B');
-  assert.equal(inboxRows(pv.takes, l, {}, { inCut: cutSrcs(cut) }).length, 5, 'none of the five is in the sample\'s cut');
+  assert.equal(Object.keys(landed).length, 5, 'what is known of five of them; S3 take B has nothing');
+  assert.equal(modelChip(landed[takeFolder(rows[5].take.src)]?.spend), 'Blender · 480p', 'the last to land, S1 take B, rendered on Blender: its chip');
+  assert.equal(inboxRows(pv.takes, l, {}, { inCut: cutSrcs(cut) }).length, 6, 'none of the six is in the sample\'s cut');
   const tl = shotTimeline(cut, pv.by);
   const pick = rows[0].take;
   assert.equal(inFilmOf(tl, pick), undefined);

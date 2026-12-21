@@ -1,5 +1,5 @@
 // MOCK=boards: a Blender take in the New takes page's sample (fixtures/takesinbox.ts), so its chip can be seen: S1's
-// "sample take B" rendered on the Mac, as #23's land.py and record_sent.py leave one (its spend row "Blender (local) ·
+// "sample take B", one of the takes that came back (takesinbox-takes.ts), rendered on the Mac, as #23's land.py and record_sent.py leave one (its spend row "Blender (local) ·
 // EEVEE 480p", 0 cr; its card's line "Blender · 12.0 s · 270x480 · 0 credits"). What is known of it is read through
 // the readers' own rules (modelOf, creditsOf), so the chip is the one a real Blender take gets: "Blender · 480p".
 import { creditsOf, modelOf, type LandedMap } from '@/components/takes/landed';
