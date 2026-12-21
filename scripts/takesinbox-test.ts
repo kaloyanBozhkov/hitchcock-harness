@@ -8,7 +8,7 @@ import type { Looked } from '../src/components/edit/seenTakes';
 import { shotTimeline, takeNames, type TakeShots } from '../src/components/edit/shots';
 import { pickupView } from '../src/components/edit/pickupRows';
 import { cameBack, countWords, cutSrcs, deltaWords, inboxCount, inboxRows, inFilmOf, landedWords, placesLine, replaceOf, takeTitle, askUseText } from '../src/components/takes/inbox';
-import { creditsOf, modelChip, modelOf, readCheck, readFindings, readFindingsNote, readReadme, readVerdict, verdictOf } from '../src/components/takes/landed';
+import { creditsOf, modelChip, modelOf, readCheck, readFindings, readFindingsNote, readReadme, readVerdict, verdictOf, type TakeSpend } from '../src/components/takes/landed';
 import { cleanDecision, readDecidedMap, type DecidedMap } from '../src/components/takes/decisions';
 import { applyDecision } from '../src/server/edit/takeDecisions';
 import { mockShots } from '../src/fixtures/shots';
@@ -109,6 +109,14 @@ check('modelOf reads the spend row\'s service cell and a card\'s sub line', () =
   assert.equal(modelChip({ model: 'Seedance 2.5', res: '480p', draft: true, from: 'spend.md' }), 'Seedance draft · 480p');
   assert.equal(modelChip({ model: 'MAGI-2', res: '1080p', draft: false, from: 'spend.md' }), 'MAGI-2 · 1080p');
   assert.equal(modelChip(undefined), undefined);
+  assert.deepEqual(modelOf('Blender (local) · EEVEE 480p'), { model: 'Blender', res: '480p', draft: false }, 'a Blender take: never a draft');
+  assert.equal(modelChip(modelOf('Blender (local) · EEVEE 480p') as TakeSpend), 'Blender · 480p');
+  assert.equal(modelOf('Higgsfield seedance_2_5, 480p draft, for the Blender previz').model, 'Seedance 2.5', 'a Higgsfield row that mentions Blender keeps its model');
+});
+check('the sample\'s Blender take: its chip on the New takes page, 0 credits', () => {
+  const b = mockLanded(INBOX_SAMPLE)[`assets/films/${INBOX_SAMPLE}/blocks/S1/takes/S1-sample-takeB-480p.mp4`];
+  assert.equal(modelChip(b?.spend), 'Blender · 480p');
+  assert.equal(b?.spend?.credits, 0);
 });
 check('Alma\'s findings record: schema 1, one take\'s entry, read leniently', () => {
   const rec = { schema: 1, by: 'alma', at: '2026-11-26T10:00:00Z', takes: { take2: { summary: 'Good.', verdict: 'use', lines: [{ said: 'Eleven years.', heard: 'Eleven years.', ok: true }, { heard: 'x' }], findings: ['6 s', 3] } } };
@@ -172,7 +180,7 @@ check('the sample: five takes came back, the pick-up newest; Use puts FIX-cork-S
   assert.deepEqual(rows.map((r) => r.take.name), ['FIX-cork-S2 · take 1', 'sample take A', 'sample take A', 'sample take A variation 1', 'sample take B']);
   assert.deepEqual(rows.map((r) => r.take.scene), ['S2', 'S1', 'S2', 'S3', 'S3']);
   const landed = mockLanded(INBOX_SAMPLE);
-  assert.equal(Object.keys(landed).length, 4, 'what is known of four of them; S3 take B has nothing');
+  assert.equal(Object.keys(landed).length, 5, 'what is known of four of them (S3 take B has nothing), and of S1\'s older Blender take B');
   assert.equal(inboxRows(pv.takes, l, {}, { inCut: cutSrcs(cut) }).length, 5, 'none of the five is in the sample\'s cut');
   const tl = shotTimeline(cut, pv.by);
   const pick = rows[0].take;
