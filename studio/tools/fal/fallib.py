@@ -67,6 +67,8 @@ SPEND_DAY = re.compile(r'^\d{4}-\d\d-\d\d')
 MAX_ITEMS = 20                                      # the estimate API's limit, and a batch's
 TIMEOUT, DOWNLOAD_TIMEOUT, DOWNLOAD_MAX = 30, 120, 500 * 1024 * 1024
 SUBMIT_WAITS = (1, 2, 4)
+UNKNOWN_JOB = 'unknown: check fal.ai › Requests'   # the job id cell of a submission whose answer was lost
+NO_TABLE = 'spend.md has no spend table (a table with "date" and "cost"); add its header from templates/spend.md'
 NO_KEY = 'FAL_KEY is not set: add FAL_KEY=… to .env.local in the harness folder (fal.ai › API keys)'
 
 
@@ -438,7 +440,7 @@ def add_row(film, row):
     p = _spend_path(film)
     lines, t, _ = _fal_rows(film)
     if not t:
-        raise FalError('spend.md has no spend table (a table with "date" and "cost"); add its header from templates/spend.md')
+        raise FalError(NO_TABLE)
     head, _, end = t
     lines.insert(end + 1, '| ' + ' | '.join(_cell(scrub(row.get(h, ''))) for h in head) + ' |')
     _write_text(p, '\n'.join(lines))
@@ -1010,6 +1012,17 @@ def _within(film, rel):
     return p
 
 
+def _row(q, i, job_cell):
+    """The spend.md row of item i of a quote, written when it is submitted."""
+    usd = q['price']['per_item_usd'][i - 1]
+    units = (q['price'].get('per_item_units') or [None] * len(q['jobs']))[i - 1] or f'1 {q["price"]["unit"]}'
+    return {'date': datetime.date.today().isoformat(), 'stage': q['stage'], 'service': q['service'], 'job id': job_cell,
+            'units': units, 'rate': f'${cents(usd)} a {q["price"]["unit"]}',
+            'cost': f'about ${cents(usd)} (€{cents(round(usd * q["price"]["eur_per_usd"], 2))})',
+            'version or take': q.get('label') or '', 'purpose': q['what'],
+            "the user's go": f'{q["go"]} (card {q["card"]})' if not q['asks'] else f'go on {q["card"]}'}
+
+
 def run(film, qid, out_dir, name, timeout=900):
     """Run a quoted job after its gate: per item, upload its files, submit (job id written to the quote and its spend
     row before any polling), wait, download <out>/<name><ext> (<name>-<k><ext> in a batch) and write
@@ -1022,6 +1035,8 @@ def run(film, qid, out_dir, name, timeout=900):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name or ''):
         raise FalError(f'--name is a plain file stem (got {name!r})')
     ep = endpoint(q['endpoint'])
+    if not _fal_rows(film)[1]:
+        raise FalError(NO_TABLE)                    # before anything is sent: every submission gets its row
     out = _within(film, out_dir)
     os.makedirs(out, exist_ok=True)
     deadline = time.time() + timeout
@@ -1056,19 +1071,15 @@ def run(film, qid, out_dir, name, timeout=900):
             try:
                 sent = submit(q['endpoint'], payload, k)
             except SentUnknown:
-                job['state'] = 'unknown'
+                job.update({'state': 'unknown', 'submitted': _now()})
                 _save_quote(film, q)
+                add_row(film, _row(q, i, UNKNOWN_JOB))  # it may be charged: it counts against the cap
                 raise
             job.update({'job_id': sent['request_id'], 'state': 'submitted', 'submitted': _now(),
                         'status_path': sent['status_path'], 'response_path': sent['response_path'],
                         'cancel_path': sent['cancel_path']})
             _save_quote(film, q)
-            units = (q['price'].get('per_item_units') or [None] * len(q['jobs']))[i - 1] or f'1 {q["price"]["unit"]}'
-            add_row(film, {'date': datetime.date.today().isoformat(), 'stage': q['stage'], 'service': q['service'],
-                           'job id': sent['request_id'], 'units': units,
-                           'rate': f'${cents(usd)} a {q["price"]["unit"]}', 'cost': f'about ${cents(usd)} (€{cents(eur_i)})',
-                           'version or take': q.get('label') or '', 'purpose': q['what'],
-                           "the user's go": f'{q["go"]} (card {q["card"]})' if not q['asks'] else f'go on {q["card"]}'})
+            add_row(film, _row(q, i, sent['request_id']))
         result = wait(job, k, deadline)
         if 'error_type' in result:
             job.update({'state': 'failed', 'error_type': result['error_type'], 'error': result['error'], 'finished': _now()})
@@ -1101,7 +1112,8 @@ def settle(film):
     if not k:
         raise NoKey(NO_KEY)
     s = settings()
-    rows = [r for _, r in _fal_rows(film)[2] if r.get('cost', '').startswith('about $') and r.get('job id')]
+    rows = [r for _, r in _fal_rows(film)[2]
+            if r.get('cost', '').startswith('about $') and r.get('job id') and r['job id'] != UNKNOWN_JOB]
     if not rows:
         return 0, 0
     first = min(datetime.date.fromisoformat(r['date'][:10]) for r in rows) - datetime.timedelta(days=1)

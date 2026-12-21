@@ -479,6 +479,11 @@ class Run(Fal):
         self.assertEqual(code, 1)
         self.assertIn('may have reached fal', err)
         self.assertEqual((self.stand.submits, self.quote_file()['jobs'][0]['state']), (1, 'unknown'))
+        rows = self.fal_rows()
+        self.assertEqual(len(rows), 1)
+        self.assertIn(f'| unknown: check fal.ai › Requests | 1 request | $0.30 a request | about $0.30 (€{eur(0.3):.2f}) |', rows[0])
+        self.assertEqual(fallib.spent(self.film), (eur(0.3), 0))
+        self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 0 rows; 0 not billed yet\n'))
         self.stand.scenario['submit'] = 'ok'
         code, _, err = self.run_quote()
         self.assertEqual((code, self.stand.submits), (1, 1))
@@ -536,6 +541,14 @@ class Run(Fal):
         code, _, err = self.run_quote()
         self.assertEqual(code, 1)
         self.assertIn('image_url is not a film file as written', err)
+        self.assertEqual((self.stand.uploads, self.stand.submits), ({}, 0))
+
+    def test_no_spend_table_nothing_sent(self):
+        self.go()
+        with open(os.path.join(self.film, 'spend.md'), 'w') as fh:
+            fh.write('# Spend\n\nnothing yet\n')
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (1, fallib.NO_TABLE + '\n'))
         self.assertEqual((self.stand.uploads, self.stand.submits), ({}, 0))
 
     def test_never_overwrites_output(self):
