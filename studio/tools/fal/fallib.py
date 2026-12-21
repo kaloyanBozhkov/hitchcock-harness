@@ -69,7 +69,7 @@ ENDPOINT_KEYS = ('label', 'kind', 'on', 'default_for', 'blocked', 'fields', 'sty
                  'price', 'keep')
 STYLE_ROLES = ('faces', 'avoid')                    # style_fields: the style's poly_budget and its avoid words
 FACES_KEYS = ('key', 'min', 'max')
-PRICE_KEYS = ('usd', 'unit', 'by', 'note', 'checked', 'page')
+PRICE_KEYS = ('usd', 'unit', 'by', 'priced_as', 'note', 'checked', 'page')
 FEED_PLACES = ('story', 'loc', 'views', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'elements', 'scenes', 'edit',
                'finish', 'sound', 'release')        # the app's FEED_PLACES (src/server/types.ts)
 SECTION = 'Paid jobs on fal.ai'
@@ -274,6 +274,8 @@ def catalogue_problems(cat):
                     out.append(f'{at}.price.checked: the day the price was read on fal.ai, YYYY-MM-DD')
                 if 'by' in p and p['by'] not in (e.get('fields') or {}):
                     out.append(f'{at}.price.by: a role in fields (the input the price counts the characters of)')
+                if 'priced_as' in p and not (isinstance(p['priced_as'], dict) and p['priced_as']):
+                    out.append(f'{at}.price.priced_as: an object of the input keys and values the price is for')
                 if ('by' in p) != bool(PER_CHARACTERS.match(str(p.get('unit', '')))):
                     out.append(f'{at}.price: a unit of characters ("1000 characters") goes with by, and by with it')
         out += _style_fields_problems(at, e.get('style_fields'))
@@ -989,6 +991,20 @@ def _files(payloads, ep):
             for p in payloads for k, v in p.items() if is_file(v)]
 
 
+def _priced_as(ep, payloads):
+    """FalError when an input differs from what the catalogue's price is for (its priced_as): without fal's estimate
+    such a job has no true price. A key left out takes fal's default, which priced_as is."""
+    want = (ep.get('price') or {}).get('priced_as') or {}
+    for n, pl in enumerate(payloads, 1):
+        at = f'input {n}' if len(payloads) > 1 else 'the input'
+        for k, v in want.items():
+            got = dig(pl, k)
+            if got is not None and got != v:
+                raise FalError(f'{at}: {k} is {json.dumps(got)}, but the catalogue\'s price of {ep["id"]} is for {k} '
+                               f'{json.dumps(v)}, and fal gave no estimate, so the price is not known: give {k} '
+                               f'{json.dumps(v)}, or quote it with a FAL_KEY so that fal prices it')
+
+
 def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None, pending_eur=0):
     """Price a fal job, write its quote ($FILM/fal/quotes/<QID>.json) and its card (top of "Paid jobs on fal.ai").
     The card asks for a go unless `go` names what covers it, HARNESS_FAL_ASK is "uncovered" and the film stays within
@@ -1008,6 +1024,8 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
     if place not in FEED_PLACES:
         raise FalError(f'--at must be one of {", ".join(FEED_PLACES)} (got {place!r})')
     p = price(ep, payloads, s)
+    if p['source'] == 'price table':
+        _priced_as(ep, payloads)
     eur_cap, cap_from, warnings = cap(film, s)
     eur_spent, without = spent(film, s)
     after = round(eur_spent + pending_eur + p['eur'], 6)

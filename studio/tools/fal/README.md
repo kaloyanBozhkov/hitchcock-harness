@@ -72,7 +72,7 @@ an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_F
 | `.defaults` | input values put under each input |
 | `.output` | the result key of the file (`{url, content_type, file_name, file_size}`); a dotted path allowed (`model_urls.glb`), a number in it a list's index (`images.0`) |
 | `.ext` | the file's extension |
-| `.price` | `{usd, unit, by, note, checked, page}`: the list price and the day it was read on fal.ai. `unit` is `request`, or `1000 characters` with `by`, the role whose text is counted: a request then costs `usd` × its characters / 1000 |
+| `.price` | `{usd, unit, by, priced_as, note, checked, page}`: the list price and the day it was read on fal.ai. `unit` is `request`, or `1000 characters` with `by`, the role whose text is counted: a request then costs `usd` × its characters / 1000. `priced_as`: the input values the price is for (`{"texture": "standard"}`); when fal gives no estimate, an input that sets one of them otherwise is refused, since its price is not known (a key left out takes fal's default, which these are) |
 | `.keep` | result keys (dotted allowed) copied, scrubbed, into the receipt's `"result"` (`custom_voice_id`, a clone's voice) |
 
 `fal.py check-catalogue` names every problem, one line each. A price read over 90 days ago is still used, and the quote

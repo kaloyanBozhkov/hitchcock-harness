@@ -333,6 +333,20 @@ class Estimate(Fal):
                           u({'metric': 'generations', 'quantity': '1', 'billing_unit': {'kind': 'unit', 'name': 'generations'}})],
                          ['1 generation', '2 rigs', '500 characters', '1 generation', '3 units', '1 generation'])
 
+    def test_table_price_refuses_an_input_it_is_not_for(self):
+        self.stand.scenario['estimate'] = 'not_supported'
+        code, _, err = self.quote(input={'image_url': {'file': 'cast/C01-anna/pick.png'}, 'texture': 'HD'})
+        self.assertEqual((code, err), (1, f'the input: texture is "HD", but the catalogue\'s price of {TRIPO} is for texture '
+                                          '"standard", and fal gave no estimate, so the price is not known: give texture '
+                                          '"standard", or quote it with a FAL_KEY so that fal prices it\n'))
+        self.assertFalse(os.path.isdir(os.path.join(self.film, 'fal', 'quotes')))
+        self.assertEqual(self.quote(input={'image_url': {'file': 'cast/C01-anna/pick.png'}, 'texture': 'standard'})[0], 0)
+        self.stand.scenario['estimate'] = 'ok'                 # fal's estimate prices what is asked: no refusal
+        self.assertEqual(self.quote(input={'image_url': {'file': 'cast/C01-anna/pick.png'}, 'texture': 'HD'})[0], 0)
+        cat = fallib.catalogue()
+        cat['endpoints'][TRIPO]['price']['priced_as'] = []
+        self.assertIn(f'endpoints.{TRIPO}.price.priced_as: an object of the input keys and values the price is for',
+                      fallib.catalogue_problems(cat))
 
 
 class Picture(Fal):
