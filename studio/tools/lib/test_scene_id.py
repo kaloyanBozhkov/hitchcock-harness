@@ -41,6 +41,12 @@ class Helper(unittest.TestCase):
         self.assertEqual(scene_id.parse_scene_id('S2.1b'), (2, 1, 'b'))
         self.assertEqual(scene_id.parse_scene_id('S2'), (2, None, None))
 
+    def test_key_and_lineage(self):
+        self.assertEqual([scene_id.scene_id_key(s) for s in ('s3', 'S03', 'S2.1B', 'S02.01b', 'x3', 'S2.1.1', None)],
+                         ['S3', 'S3', 'S2.1b', 'S2.1b', None, None, None])
+        self.assertEqual([scene_id.scene_lineage(s) for s in ('S2.1b', 'S2b', 'S2.1', 'S2', 's02.1B', 'FIX-door-S2')],
+                         [['S2.1b', 'S2.1', 'S2'], ['S2b', 'S2'], ['S2.1', 'S2'], ['S2'], ['S2.1b', 'S2.1', 'S2'], []])
+
     def test_film_order(self):
         ids = ['S10', 'S2b', 'S3', 'FIX-door-S4', 'S2.10', 'S2', 'S2.2', 'S2.1', 'S1']
         self.assertEqual(sorted(ids, key=scene_id.scene_sort_key),

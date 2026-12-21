@@ -14,7 +14,7 @@ field. Exit 0 on a readable brief, 2 when there is none.
     FILM_VIDEO_LINE, SCENE_VIDEO_LINE   the lines as regex sources (the app's, character for character)
     brief_video(markdown) -> (video or None, [warnings])   None: the brief has no Video line at all
     video_of(video, scene=None) -> {backend, style?}       scene G's line, else its parent's (S2.1b, S2.1, S2), else the film's
-    scene_key(g) -> "S3b" for "s03B": an id as its folder is named, or None
+    default_video() -> {backend: higgsfield, scenes: {}}  a film with no Video line (a new dict each time)
     read_film(film_dir) -> (brief path, markdown) or None   brief.md, story.md, then a README.md that is not the scaffold's
 Standard library only. Tested by tools/blender/test_film_video.py and the app's scripts/video-backend-test.ts."""
 import argparse, json, os, re, sys
@@ -25,10 +25,20 @@ import scene_id
 
 BACKENDS = ('higgsfield', 'blender')
 FILM_VIDEO_LINE = r'^[ \t>*-]*\**[ \t]*video\**[ \t]*[:=][ \t]*\**[ \t]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
-SCENE_VIDEO_LINE = r'^[ \t>*-]*\**[ \t]*video[ \t]+for[ \t]+(S\d+(?:\.\d+)?[A-Za-z]?)\**[ \t]*[:=][ \t]*\**[ \t]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
+SCENE_VIDEO_LINE = r'^[ \t>*-]*\**[ \t]*video[ \t]+for[ \t]+(' + scene_id.SCENE_NUM + r'[A-Za-z]?)\**[ \t]*[:=][ \t]*\**[ \t]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
 STYLE_ID = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 _FILM = re.compile(FILM_VIDEO_LINE, re.I | re.M)
 _SCENE = re.compile(SCENE_VIDEO_LINE, re.I | re.M)
+
+
+def default_video():
+    """A film whose brief has no Video line: Higgsfield, no style, no scene of its own (a new dict each time)."""
+    return {'backend': 'higgsfield', 'scenes': {}}
+
+
+def _route(backend, style=None):
+    """A route, its style only when it has one."""
+    return {'backend': backend, 'style': style} if style is not None else {'backend': backend}
 
 
 def _style_words(raw):
@@ -47,17 +57,7 @@ def _route_of(word, raw_style):
     style = _style_words(raw_style)
     if style is not None and not STYLE_ID.match(style):
         return None, f'style "{style}" is not a style id (lower case, digits and hyphens)'
-    return ({'backend': backend, 'style': style} if style is not None else {'backend': backend}), None
-
-
-def scene_key(g):
-    """A scene id as its folder is named: "S", the numbers without leading zeros, a lower-case letter ("s03B" -> "S3b");
-    None for anything that is not a scene id."""
-    p = scene_id.parse_scene_id('S' + g[1:]) if isinstance(g, str) and g[:1] in ('s', 'S') else None
-    if not p:
-        return None
-    n, part, letter = p
-    return f'S{n}' + (f'.{part}' if part is not None else '') + (letter.lower() if letter else '')
+    return _route(backend, style), None
 
 
 def brief_video(markdown):
@@ -69,7 +69,7 @@ def brief_video(markdown):
     if not films and not scenes:
         return None, []
     warnings = []
-    video = {'backend': 'higgsfield', 'scenes': {}}
+    video = default_video()
     if films:
         route, problem = _route_of(films[0].group(1), films[0].group(2))
         if problem:
@@ -84,7 +84,7 @@ def brief_video(markdown):
             warnings.append('Video: more than one line; the first one counts')
     seen = set()
     for m in scenes:
-        g = scene_key(m.group(1)) or m.group(1)
+        g = scene_id.scene_id_key(m.group(1)) or m.group(1)
         if g in seen:
             warnings.append(f'Video for {g}: more than one line; the first one counts')
             continue
@@ -97,29 +97,14 @@ def brief_video(markdown):
     return video, warnings
 
 
-def _scene_chain(scene):
-    """The ids a scene's route is looked up under, nearest first: S2.1b -> S2.1b, S2.1, S2; S2b -> S2b, S2."""
-    key = scene_key(scene)
-    if not key:
-        return []
-    n, part, letter = scene_id.parse_scene_id(key)
-    chain = [key]
-    if letter and part is not None:
-        chain.append(f'S{n}.{part}')
-    if letter or part is not None:
-        chain.append(f'S{n}')
-    return chain
-
-
 def video_of(video, scene=None):
     """Which route scene G is on: its own line, else its parent's, else the film's. A Blender scene line with no style
     takes the film's style. No G: the film's route. video None: Higgsfield."""
-    v = video or {'backend': 'higgsfield', 'scenes': {}}
-    own = next((g for g in _scene_chain(scene) if g in v['scenes']), None) if scene else None
-    route = v['scenes'][own] if own else {k: v[k] for k in ('backend', 'style') if k in v}
-    if route['backend'] == 'blender' and 'style' not in route and 'style' in v:
-        return {'backend': 'blender', 'style': v['style']}
-    return dict(route)
+    v = video or default_video()
+    own = next((g for g in scene_id.scene_lineage(scene) if g in v['scenes']), None) if scene else None
+    r = v['scenes'][own] if own else _route(v['backend'], v.get('style'))
+    # a Blender scene line with no style of its own takes the film's
+    return _route(r['backend'], v.get('style') if r['backend'] == 'blender' and 'style' not in r else r.get('style'))
 
 
 def read_film(film_dir):

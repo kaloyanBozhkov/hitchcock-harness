@@ -18,6 +18,8 @@ import argparse, datetime, json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 STUDIO = os.path.dirname(TOOLS)
+sys.path.insert(0, os.path.join(TOOLS, 'blender'))
+import film_video
 DEFAULT_BUDGET = 2000
 
 # The tree of Flow v3.5 - 1 Setup and story, step 3, with generations/ in place of blocks/ (script.md, refs/README.md,
@@ -66,7 +68,7 @@ def main():
         sys.exit('--style goes with --video blender only')
     if blender and A.style is None:
         sys.exit('--video blender needs --style <id>, e.g. --style blocky')
-    if blender and not re.fullmatch(r'[a-z0-9][a-z0-9-]*', A.style):
+    if blender and not film_video.STYLE_ID.fullmatch(A.style):
         sys.exit(f'--style must be a style id in lower case with hyphens (got {A.style!r}), e.g. blocky')
 
     if not re.fullmatch(r'[A-Z0-9]{2,6}', A.code):
@@ -98,7 +100,8 @@ def main():
             made.append(p + '/')
 
     delivery = f'{day} {title}'
-    video_line = f'- Video: Blender, style {A.style}\n' if blender else ''
+    video_line = f'- Video: Blender, style {A.style}' if blender else ''     # the brief's line, the film's route
+    video_row = video_line + '\n' if video_line else ''
     budget = f'{A.budget_credits} credits (the user\'s figure)' if A.budget_credits else f'{DEFAULT_BUDGET} credits (the setup default)'
 
     write_new(os.path.join(film, 'brief.md'), f"""# {title}
@@ -108,7 +111,7 @@ Started {day_long}. Folder `{name}`.
 - Title: {title}
 - Code: {A.code} (Higgsfield element and upload names start with `{A.code}-`)
 - Aspect ratio: {A.ratio}
-{video_line}- Budget: {budget}
+{video_row}- Budget: {budget}
 - Delivery folder: `assets/final-cuts/{delivery}`
 - Setup defaults: {A.ratio}; voices from Higgsfield; video elements 1920x1080, 5 s; 1080p by Seedance 2.5 finalize
 
@@ -186,13 +189,11 @@ each with what fixes it: the previz, the prompt, a reference, or the edit with n
             cd = json.load(open(cj, encoding='utf-8'))
             delivery = cd.get('delivery_folder') or delivery
         if blender:                                      # the film's route is its brief's, which is not edited here
-            sys.path.insert(0, os.path.join(TOOLS, 'blender'))
-            import film_video
             route = film_video.video_of(film_video.brief_video(b)[0])
             route_ok = route == {'backend': 'blender', 'style': A.style}
             if not route_ok:
                 print(f'note: brief.md is kept as it was (its route: {film_video.words(route)}); '
-                      f'write "- Video: Blender, style {A.style}" in it by hand')
+                      f'write "{video_line}" in it by hand')
     print(f'{os.path.relpath(film, STUDIO)}')
     print(f'  made: {", ".join(rel(p) for p in made) or "nothing (all there)"}')
     if kept:

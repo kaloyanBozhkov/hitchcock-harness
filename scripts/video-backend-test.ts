@@ -8,17 +8,18 @@
 // same answers and warnings on seven briefs (run with the studio's Python: it fails when there is none). Never touches a
 // real film.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
+import { pythonBin } from '../src/server/config';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'video-backend-test-'));
 const repo = path.join(root, 'repo');
 const STUDIO = path.resolve('studio');
-// the studio's own Python (pythonBin looks in the film repo's .venv, which is the temp repo below)
-const venvPython = path.join(STUDIO, '.venv', 'bin', 'python');
-if (!process.env.HARNESS_PYTHON && existsSync(venvPython)) process.env.HARNESS_PYTHON = venvPython;
+// the studio's own Python, found before the film repo is the temp one below (pythonBin looks in the film repo's .venv;
+// importing config reads nothing, the call reads .env.local, which never overrides what is set)
+process.env.HARNESS_PYTHON ??= pythonBin();
 process.env.HARNESS_FILM_REPO = repo;
 process.env.HARNESS_DIR = path.join(root, 'harness');
 const GOLDEN_FILM = path.join(STUDIO, 'tools', 'blender', 'fixtures', 'new-film-higgsfield', 'film');
@@ -54,7 +55,6 @@ async function main(): Promise<void> {
   const V = await import('../src/lib/video');
   const { readBrief } = await import('../src/server/films/read/brief');
   const { Warnings } = await import('../src/server/films/util');
-  const { pythonBin } = await import('../src/server/config');
   const { buildFilmState } = await import('../src/server/films/state');
   const { toWire } = await import('../src/lib/stateWire');
   const read = (md: string): { video: ReturnType<typeof V.briefVideo>; warnings: string[] } => {

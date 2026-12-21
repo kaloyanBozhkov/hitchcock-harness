@@ -24,6 +24,22 @@ export function parseSceneId(id: string): { n: number; part?: number; letter?: s
   return { n: Number(m[1]), ...(m[2] !== undefined ? { part: Number(m[2]) } : {}), ...(m[3] ? { letter: m[3] } : {}) };
 }
 
+/** A scene id as its folder is named: "S", the numbers without leading zeros, a lower-case letter ("s03B" → "S3b");
+ *  undefined for anything that is not a scene id. */
+export function sceneIdKey(id: string): string | undefined {
+  const p = /^s/i.test(id) ? parseSceneId(`S${id.slice(1)}`) : undefined;
+  return p && `S${p.n}${p.part !== undefined ? `.${p.part}` : ''}${p.letter ? p.letter.toLowerCase() : ''}`;
+}
+
+/** The scene and the scenes it came from, nearest first, as their folders are named: "S2.1b" → S2.1b, S2.1, S2;
+ *  "S2b" → S2b, S2; "S2" → S2; nothing for anything that is not a scene id. */
+export function sceneLineage(id: string): string[] {
+  const key = sceneIdKey(id);
+  const p = key ? parseSceneId(key) : undefined;
+  if (!key || !p) return [];
+  return [key, ...(p.letter && p.part !== undefined ? [`S${p.n}.${p.part}`] : []), ...(p.letter || p.part !== undefined ? [`S${p.n}`] : [])];
+}
+
 /** Film order: S2 < S2.1 < S2.2 < S2.10 < S2b < S3 < S10 (the same order a numeric localeCompare gives). Anything that is
  *  not a scene id sorts after the ids, by name. */
 export function compareSceneIds(a: string, b: string): number {
