@@ -13,10 +13,15 @@ every problem of a block. style.py (the styles) and model.py (the model records)
     valid(block, schema, key)                  a block's key (its default when left out), None when it is not valid
     cast(block, schema)                        a valid block with each Leaf's cast made (16.0 -> 16), nested blocks too
     read(path, check) -> (data, [problems])    a JSON file, read and checked by check(data, path)
+    parse(text, check, where=None)             the same for JSON text already read
     write_whole(path, text, like=None)         a file written whole or not at all (style.py's copies, model.py's meta.json)
+    locked(path)                               <path>.lock held for a with block: one writer at a time; Changed
+    replace_whole(path, before, text)          write_whole, holding <path>.lock, once the file still holds before (None:
+                                               there is no file yet); Changed when it does not, or the lock stays held.
+                                               The app's Writer.replaceWhole takes the same lock (src/server/actions/writes.ts)
     rel(path, root)                            a path from root when it is in it (the studio, a film), else as given
 Standard library only. Tested through tools/blender/test_style.py, test_model.py and tools/takes/test_blender_sent.py."""
-import collections, datetime, json, math, os, re, shutil, tempfile
+import collections, contextlib, datetime, json, math, os, re, shutil, tempfile, time
 
 Leaf = collections.namedtuple('Leaf', 'default want ok cast')
 REQUIRED = object()                                     # a default that is no value: the key must be there
@@ -139,16 +144,23 @@ def rel(path, root):
     return os.path.relpath(p, root) if p.startswith(root + os.sep) else path
 
 
+def parse(text, check, where=None):
+    """JSON text as (data, problems), the problems check(data, where) names; data is None when the text is not JSON."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        return None, [f'not JSON: {e.msg} at line {e.lineno}, column {e.colno}']
+    return data, check(data, where)
+
+
 def read(path, check):
     """A JSON file as (data, problems), the problems check(data, path) names; data is None when the file is not JSON."""
     try:
         with open(path, encoding='utf-8') as fh:
-            data = json.load(fh)
-    except json.JSONDecodeError as e:
-        return None, [f'not JSON: {e.msg} at line {e.lineno}, column {e.colno}']
+            text = fh.read()
     except (OSError, ValueError) as e:
         return None, [f'cannot be read: {e}']
-    return data, check(data, path)
+    return parse(text, check, path)
 
 
 def write_whole(path, text, like=None):
@@ -169,3 +181,51 @@ def write_whole(path, text, like=None):
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
+
+
+LOCK_TRIES, LOCK_WAIT, LOCK_STALE = 20, 0.05, 30          # as the app's (src/server/actions/writes.ts): tries, seconds
+
+
+class Changed(Exception):
+    """A file that changed, or stayed locked, while a writer was about to replace it: nothing was written."""
+
+
+@contextlib.contextmanager
+def locked(path):
+    """<path>.lock, made exclusively and removed after: one writer at a time, this tool's or the app's. A lock older
+    than LOCK_STALE seconds is a writer that died, and is taken over."""
+    lock = path + '.lock'
+    for _ in range(LOCK_TRIES):
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(lock) > LOCK_STALE:
+                    os.unlink(lock)
+                    continue
+            except FileNotFoundError:
+                continue
+            time.sleep(LOCK_WAIT)
+    else:
+        raise Changed(f'{os.path.basename(path)} is being written by another writer ({os.path.basename(lock)}); nothing written, try again')
+    try:
+        yield
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(lock)
+
+
+def replace_whole(path, before, text):
+    """Write path whole (write_whole) while holding its lock, once it still holds before; before None: there must be no
+    file yet. Changed when it does not, or when another writer keeps the lock."""
+    with locked(path):
+        try:
+            with open(path, encoding='utf-8', newline='') as fh:
+                now = fh.read()
+        except FileNotFoundError:
+            now = None
+        if now != before:
+            raise Changed(f'{os.path.basename(path)} ' + ('is there already' if before is None else 'changed while it was being written')
+                          + '; nothing written')
+        write_whole(path, text, path if now is not None else None)
