@@ -15,59 +15,90 @@ scripts/blender-runner/install.sh     # on: starts now and at every login
 scripts/blender-runner/uninstall.sh   # off again
 ```
 
-`install.sh` writes `~/Library/LaunchAgents/com.hitchcock-harness.blender-runner.plist` (with this folder's path in it)
-and loads it into launchd. The runner runs as you, with the studio's Python (`studio/.venv`), else `python3`. Run it
-again after you move the repo folder. Both scripts are safe to run again. Uninstalling keeps the job history
-(`harness/blender-jobs/` and `harness/blender-runner.log`).
+`install.sh` does four things:
+
+- copies `runner.py` to `~/Library/Application Support/hitchcock-harness/blender-runner/`, out of the folder the sandbox
+  can write;
+- writes `~/Library/LaunchAgents/com.hitchcock-harness.blender-runner.plist`, with this folder's path in it;
+- loads that plist into launchd;
+- prints the programs the runner will use. `BLENDER_BIN`, `RHUBARB_BIN` and `HARNESS_FFPROBE` are read once, now, from
+  your environment or `.env.local`, and written into the plist. The runner never reads `.env.local` itself.
+
+The runner runs as you, with the `python3` on your PATH. It never uses `studio/.venv`.
+
+Run `install.sh` again after you change one of those settings, move the repo folder or pull a new `runner.py`. Both
+scripts are safe to run again. Uninstalling keeps the job history: `harness/blender-jobs/`, `harness/blender-runner.log`
+and `~/Library/Logs/hitchcock-harness/`.
 
 Settings › Services › **Blender runner** says whether it is running and what its last job was.
 
-If `install.sh` says the runner wrote no heartbeat, read `harness/blender-runner.out.log`. When the repo folder is in
-Documents, Desktop or iCloud Drive, macOS may keep the runner's Python out of it: allow that Python under System
-Settings › Privacy & Security › Full Disk Access, or keep the repo somewhere else.
+If `install.sh` says the runner wrote no heartbeat, read `~/Library/Logs/hitchcock-harness/blender-runner.out.log`.
+When the repo folder is in Documents, Desktop or iCloud Drive, macOS keeps background programs out of it. **Move the
+repo folder somewhere else** (for example `~/Code/`), then run `install.sh` again. Do not give Python Full Disk Access
+for this: every job would then be able to read your Mail, Messages, Photos and the rest of your home folder.
 
 ## Sending a job (from the sandbox)
 
 ```sh
 python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/<script>.py -- --film <film> --res 540
-python3 scripts/blender-runner/submit.py rhubarb -- -f json -o out.json line.wav
+python3 scripts/blender-runner/submit.py rhubarb -- -f json -d line.txt line.wav
 python3 scripts/blender-runner/submit.py ffprobe -- -v error -show_format clip.mp4
 ```
 
-It waits for the result, prints the job's output and exits with the job's exit code. Jobs run in the repo folder, so a
-relative path is from the repo folder; `submit.py` makes an absolute path under its own copy of the repo relative. When
-the runner has written no heartbeat for 60 seconds, `submit.py` stops at once and says
-`the Mac runner isn't running (scripts/blender-runner/install.sh)`. `submit.py -h` lists its exit codes.
+`submit.py` waits for the result, prints the job's output and exits with the job's exit code. It uses its own codes
+(200 and up) for its own outcomes, each on a line starting `submit: [2xx]`. Jobs run in the repo folder, so a relative
+path is from the repo folder. `submit.py` makes an absolute path under its own copy of the repo relative.
+
+When the runner has written no heartbeat for 60 seconds, `submit.py` stops at once and says
+`the Mac runner isn't running (scripts/blender-runner/install.sh)`. `submit.py -h` lists its codes.
 
 ## What a job may do
 
-A job is a JSON file. The runner refuses, and never runs, anything outside these rules:
+A job is a JSON file. The runner refuses, and never runs, anything outside these rules. A refusal names the rule it
+broke, never the job's value.
 
-- **Three programs only:** Blender, Rhubarb and ffprobe. Blender always runs through `studio/tools/previz/blender_run.py`,
-  with its slots, its memory check and its beauty lane.
-- **Blender scripts must be repo files** under `studio/tools/`, checked with every link followed, so a script is always
-  a file you can see in git.
-- **Paths stay in the repo.** An argument that looks like a path out of the folder (it starts with `/` or `~`, or has
-  `..` in it) must land inside the repo, or inside `studio/assets` (which may be a link to another disk).
+- **Three programs only:** Blender, Rhubarb and ffprobe. They come from the settings `install.sh` fixed, or the PATH
+  it set. A program inside the repo, or one not named after its tool, is refused.
+- **Blender always runs through `studio/tools/previz/blender_run.py`,** with its slots, its memory check and its beauty
+  lane. A job may not pick the fast lane: its flags and `build_location.py` are refused.
+- **Blender scripts must be `.py` files under `studio/tools/` that git tracks,** checked with every link followed. A
+  script in an ignored folder (`*.nosync`, `__pycache__`, `.venv`) is refused. git runs with its fsmonitor and hooks
+  off.
+- **ffprobe and Rhubarb take only the flags on their lists.** No output file (`-o`), no forced format (ffprobe's
+  `-f`), no `-report` or `-protocol_whitelist`, and nothing that names `lavfi`.
+- **Files stay in the repo.** Each file argument is resolved, with every link followed, and must land inside the repo,
+  or inside the real place of `studio/assets` when that is a link to another disk (fixed at install). The program gets
+  the resolved path. A URL or protocol (`file:`, `concat:` and the like) is refused.
 - **No shell, ever.** Each job is one program and its list of arguments.
-- **A time limit:** 15 minutes unless the job asks for another, an hour at most. Past it, the job and everything it
-  started are stopped.
+- **Limits:**
+  - A job file is at most 256 KB, with at most 256 arguments of 4096 characters each.
+  - A job gets 15 minutes unless it asks for another time limit, and an hour at most.
+  - Past its limit, the job's process group is stopped. This is best effort: a process that starts a group of its own
+    escapes it.
+  - At most 50 jobs wait; more are refused.
+  - `done/` keeps the newest 200 jobs.
 - **One job at a time**, in the order they were sent.
-- **Every job is logged**, one line each in `harness/blender-runner.log`. Each job's folder in
-  `harness/blender-jobs/done/` keeps the job, its result and its whole output.
+- **Every job is logged**, one line each in `harness/blender-runner.log`.
+- **The queue never follows a link.** Its files are created anew and read only when they are regular files. Its
+  folders must be real folders; when they are not, the runner says so in its own log and waits.
 
 ## The risk, plainly
 
 A Blender script is Python, and Python can do anything you can do on this Mac: read and change your files, and reach
-the network. The rules above narrow **which** scripts run. They do not narrow **what** a script does once it runs. The
-sandbox can write a new script under `studio/tools/` and then run it. Git shows that file, but only if you look.
+the network. The rules above narrow **which** files run. They do not narrow **what** they do once they run.
+
+The sandbox can change any file in the repo, tracked ones included: `blender_run.py`, the scene scripts, the kit they
+import, and the `__pycache__` files those imports may load. Requiring git to track a script makes a new script show up
+in `git status`. It does not stop an edit to a tracked one.
+
+ffprobe reads media files from the repo, and a crafted playlist file can make it open other files on the Mac.
 
 Install the runner only while you want the sandbox to run Blender on your Mac. Check `git status` and
 `harness/blender-runner.log` now and then, and run `uninstall.sh` when you are done.
 
 ## For developers
 
-- `runner.py -h` describes the queue (`inbox/` → `running/` → `done/`, the `heartbeat` file), the job format and
-  `result.json`.
+- `runner.py -h` describes the queue (`inbox/` → `running/` → `done/`, the `heartbeat` file), the job format,
+  `result.json` and the rules.
 - The tests are in `scripts/blender-runner-test.ts`. They use stand-in programs, a temp HOME and a stand-in `launchctl`,
   so they never touch your launchd or your home folder.

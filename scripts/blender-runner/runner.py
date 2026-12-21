@@ -1,143 +1,339 @@
 #!/usr/bin/env python3
 """The Mac's job runner (#61): runs the Blender, Rhubarb and ffprobe jobs a sandbox writes into harness/blender-jobs/
 of this repo folder (which the sandbox shares live), one at a time and in order, and writes each one's result beside it,
-so nobody has to carry runs between the sandbox and the Mac. launchd keeps it running once
-scripts/blender-runner/install.sh is run; README.md beside it says what a job may do and why.
-    python3 scripts/blender-runner/runner.py [--once]
---once runs what is in the inbox, then exits (the tests); without it, it looks for a new job every second, for ever.
+so nobody has to carry runs between the sandbox and the Mac. scripts/blender-runner/install.sh copies this file out of
+the repo and has launchd keep it running; README.md beside it says what a job may do and why.
+    python3 runner.py [--repo <the repo folder>] [--once]
+--repo is the folder the queue is in (install.sh gives it; else the folder this file is in, two up). --once runs what
+is in the inbox, then exits (the tests); without it, it looks for a new job every second, for ever.
+
+The sandbox can write anything in the repo folder, ignored files included, so nothing there may choose what runs:
+  - the programs come from the runner's own environment, which install.sh fixed in the plist (BLENDER_BIN, RHUBARB_BIN,
+    HARNESS_FFPROBE, PATH, HH_RUNNER_ASSETS); .env.local is never read here. A program, git and this Python must be
+    outside the repo (with every link followed), and a program's file must carry its tool's name;
+  - every file of the queue is opened through its folder, never through a link: new files are created exclusively
+    (under a random name, then moved in), files are read only when they are regular files, and the queue's folders
+    must be real folders (when they are not, it says so in its own log and waits);
+  - a Blender script must be a .py file inside studio/tools/ (every link followed) that git tracks; it runs through
+    studio/tools/previz/blender_run.py, never in its fast lane (its flags and build_location.py are refused);
+  - ffprobe and Rhubarb take only the flags on their lists below (no output files, no forced formats, no lavfi);
+  - every file argument (any value of ffprobe and Rhubarb that is not a flag's word; for Blender, any value with a /, or
+    starting with ~ or .) must, with every link followed, land inside the repo or inside HH_RUNNER_ASSETS (studio/assets'
+    real place, when it is a link to another disk), and the program gets that real path; a URL or protocol
+    (`name:...`) is refused;
+  - a job file is at most 256 KB, with at most 256 arguments of at most 4096 characters; more than 50 jobs waiting are
+    refused from the 51st; done/ keeps the newest 200 jobs. A refusal names the rule, never the value.
 
 The queue, under harness/blender-jobs/: a job is inbox/<id>.json; it moves to running/<id>/job.json while it runs, and
 then, whole, to done/<id>/ with result.json, stdout.log and stderr.log. `heartbeat` is written every second (also while
-a job runs), so submit.py and the Settings page can tell the runner is alive. Each job adds one JSON line to
-harness/blender-runner.log: when, its id, tool and script, its arguments (cut at 200 characters), its exit and seconds.
+a job runs). Each job adds one JSON line to harness/blender-runner.log: when, its id, tool and script, its arguments
+(cut at 200 characters), its exit and seconds.
 
-A job: {"id": "[a-z0-9-]{1,64}" (its file's name), "tool": "blender" | "rhubarb" | "ffprobe", "script": a .py under
-studio/tools/ (Blender only), "args": [strings], "timeout_s": 900 (at most 3600)}. Anything else is refused and never
-runs: result.json says why under "refused". The rules:
-  - the script, with every link followed, must be a .py file inside studio/tools/;
-  - an argument (or the value of an --x=value) that looks like a path out of the folder (it starts with / or ~, or has
-    a .. in it) must, with every link followed, land inside the repo or inside studio/assets (a link to another disk);
-  - no NUL in any string. Nothing goes through a shell: each job is one program and its argument list.
-The programs: Blender always goes through studio/tools/previz/blender_run.py (its slots, its memory check and its
-beauty lane), the job's args being the scene script's (a -- is put in front when the first is not one); Rhubarb is
-RHUBARB_BIN, else the one setup installed (~/Library/Application Support/hitchcock-harness/rhubarb/), else rhubarb on
-the PATH; ffprobe is HARNESS_FFPROBE, else ffprobe on the PATH. BLENDER_BIN, RHUBARB_BIN and HARNESS_FFPROBE come from
-the environment, else from the repo's .env.local (launchd gives the runner neither the app's settings nor a login PATH).
-Each job runs in the repo folder, in a process group of its own: past timeout_s the whole group is stopped (TERM, then
-KILL 5 s later), and anything of it still alive when the job ends is killed too. result.json: {exit, signal, started,
-finished, seconds, refused?, timed_out?, stopped?, error?, stdout_tail, stderr_tail}; the tails are the last 8 KB of each
-log, the whole logs stay beside it. A job left in running/ by a runner that stopped (the Mac restarted) is moved
-to done/ at the next start with "lost" in its result. Standard library only, Python 3.9 or later."""
-import fcntl, json, os, re, shutil, signal, subprocess, sys, time
+A job: {"id": "[a-z0-9-]{1,64}" (its file's name), "tool": "blender" | "rhubarb" | "ffprobe", "script": (Blender only),
+"args": [strings], "timeout_s": 900 (at most 3600)}. Each job runs in the repo folder, in a process group of its own:
+past timeout_s the group is stopped (TERM, then KILL 5 s later), and what is left of it when the job ends is killed too
+(best effort: a process that starts a group of its own escapes). result.json: {exit, signal, started, finished, seconds,
+refused?, timed_out?, stopped?, error?, stdout_tail, stderr_tail}; the tails are the last 8 KB of each log. A job left in
+running/ by a runner that stopped is moved to done/ at the next start, marked "lost". Standard library only, Python 3.9+."""
+import fcntl, json, os, re, shutil, signal, stat, subprocess, sys, time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.realpath(os.path.dirname(os.path.dirname(HERE)))
-JOBS = os.path.join(REPO, 'harness', 'blender-jobs')
-INBOX, RUNNING, DONE = (os.path.join(JOBS, d) for d in ('inbox', 'running', 'done'))
-HEARTBEAT = os.path.join(JOBS, 'heartbeat')
-LOG = os.path.join(REPO, 'harness', 'blender-runner.log')
-TOOLS_DIR = os.path.join(REPO, 'studio', 'tools')
-BLENDER_RUN = os.path.join(TOOLS_DIR, 'previz', 'blender_run.py')
-SETUP_RHUBARB = os.path.expanduser('~/Library/Application Support/hitchcock-harness/rhubarb/rhubarb')
 ID = re.compile(r'[a-z0-9-]{1,64}')
 TOOLS = ('blender', 'rhubarb', 'ffprobe')
-SETTINGS = ('BLENDER_BIN', 'RHUBARB_BIN', 'HARNESS_FFPROBE')
 TIMEOUT_S, MAX_TIMEOUT_S = 900, 3600
 TAIL = 8192
-POLL_S = 1.0
-GRACE_S = 5
+MAX_JOB_BYTES, MAX_ARGS, MAX_ARG_LEN = 256 * 1024, 256, 4096
+MAX_WAITING, KEEP_DONE = 50, 200
+POLL_S, GRACE_S = 1.0, 5
+SCHEME = re.compile(r'[a-z][a-z0-9+.-]*:', re.I)
+FAST_FLAGS = ('--project', '--shots-file', '--build', '--facts')   # blender_run.py's fast lane: never a job's choice
+FAST_SCRIPTS = ('build_location.py',)
+MAC_BLENDER = '/Applications/Blender.app/Contents/MacOS/Blender'
+SETUP_RHUBARB = os.path.expanduser('~/Library/Application Support/hitchcock-harness/rhubarb/rhubarb')
+READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK          # never through a link; a FIFO never blocks the open
+NEW = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+PATH = 'path'                                               # a flag whose value is a file
+LEVEL = re.compile(r'[a-z+]{1,40}')
+NUM = re.compile(r'[0-9]{1,6}')
+FFPROBE_FLAGS = {f: None for f in ('-hide_banner', '-show_format', '-show_streams', '-show_frames', '-show_packets', '-show_chapters',
+                                   '-show_programs', '-show_error', '-count_frames', '-count_packets', '-pretty', '-sexagesimal',
+                                   '-unit', '-prefix', '-byte_binary_prefix')}
+FFPROBE_FLAGS.update({'-v': LEVEL, '-loglevel': LEVEL, '-i': PATH, '-select_streams': re.compile(r'[a-z0-9:#.]{1,32}'),
+                      '-show_entries': re.compile(r'[A-Za-z0-9_=,:]{1,512}'), '-read_intervals': re.compile(r'[0-9%+#.:,-]{1,128}'),
+                      '-of': re.compile(r'[a-z]{1,16}(=[A-Za-z0-9_=:,.]{0,128})?'), '-print_format': re.compile(r'[a-z]{1,16}(=[A-Za-z0-9_=:,.]{0,128})?')})
+RHUBARB_FLAGS = {f: None for f in ('-q', '--quiet', '--machineReadable', '--version', '--datUsePrestonBlair')}
+RHUBARB_FLAGS.update({'-f': re.compile(r'tsv|xml|json|dat'), '--exportFormat': re.compile(r'tsv|xml|json|dat'),
+                      '-r': re.compile(r'pocketSphinx|phonetic'), '--recognizer': re.compile(r'pocketSphinx|phonetic'),
+                      '--extendedShapes': re.compile(r'[A-Z]{0,8}'), '-d': PATH, '--dialogFile': PATH, '--threads': NUM,
+                      '--datFrameRate': NUM, '--consoleLevel': re.compile(r'trace|debug|info|warning|error|fatal')})
+REPO = ROOTS = None                                         # set by configure()
 
 
 class Refused(Exception):
-    """a job that may not run, with the reason"""
+    """a job that may not run, with the rule it broke (never the value)"""
+
+
+class Broken(Exception):
+    """the queue's folders are not real folders of the repo"""
 
 
 class Stop(BaseException):
     """launchd (or a person) stops the runner: the running job's group is stopped with it"""
 
 
+def configure(repo):
+    global REPO, ROOTS
+    REPO = os.path.realpath(repo)
+    assets = os.environ.get('HH_RUNNER_ASSETS')
+    ROOTS = (REPO,) + ((os.path.realpath(assets),) if assets else ())
+
+
 def now():
     return time.strftime('%Y-%m-%dT%H:%M:%S')
 
 
-def write_json(path, data):
-    """written beside and moved in, so a reader never sees half a file"""
-    tmp = '%s.%d.tmp' % (path, os.getpid())
-    with open(tmp, 'w') as fh: json.dump(data, fh, indent=1)
-    os.replace(tmp, path)
-
-
-def setting(name):
-    """the environment, else the last NAME= line of the repo's .env.local, as setup.sh reads it: export, quotes and a
-    trailing " # comment" taken off, a leading ~/ made the home folder"""
-    if os.environ.get(name): return os.environ[name]
-    found = None
-    try:
-        with open(os.path.join(REPO, '.env.local'), encoding='utf-8') as fh:
-            for line in fh:
-                m = re.match(r'\s*(?:export\s+)?%s=(.*)$' % name, line)
-                if m: found = m.group(1)
-    except OSError:
-        return None
-    if found is None: return None
-    v = re.sub(r'\s+#.*$', '', found).strip().strip('"\'')
-    return os.path.expanduser(v) if v.startswith('~/') else v or None
-
-
-def executable(p):
-    return bool(p) and os.path.isfile(p) and os.access(p, os.X_OK)
-
-
-def program(tool):
-    """the program a Rhubarb or ffprobe job runs, or None"""
-    if tool == 'rhubarb':
-        for p in (setting('RHUBARB_BIN'), SETUP_RHUBARB):
-            if executable(p): return p
-        return shutil.which('rhubarb')
-    return setting('HARNESS_FFPROBE') or shutil.which('ffprobe')
-
-
 def inside(path, root):
-    return path == root or path.startswith(root + os.sep)
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
-def checked_arg(a):
-    """refused unless every path-like part of the argument lands inside the repo or studio/assets"""
-    if not isinstance(a, str): raise Refused('args must be strings')
-    if '\0' in a: raise Refused('an argument has a NUL byte')
-    roots = (REPO, os.path.realpath(os.path.join(REPO, 'studio', 'assets')))
-    for part in [a] + ([a.split('=', 1)[1]] if a.startswith('-') and '=' in a else []):
-        if part.startswith(('/', '~')) or '..' in part.split('/'):
-            real = os.path.realpath(os.path.join(REPO, os.path.expanduser(part)))
-            if not any(inside(real, r) for r in roots): raise Refused('a path outside the repo: %s' % part[:200])
-    return a
+def say(text):
+    print('%s %s' % (now(), text), file=sys.stderr, flush=True)
+
+
+# ---- the queue's files, always through their folder's descriptor
+
+class Queue:
+    """harness/, harness/blender-jobs/ and its inbox, running and done, each opened as a real folder (made when missing)"""
+    def __init__(self):
+        self.fds = []
+        try:
+            repo = self.open(REPO)
+            self.harness = self.open('harness', repo)
+            self.jobs = self.open('blender-jobs', self.harness)
+            self.inbox, self.running, self.done = (self.open(n, self.jobs) for n in ('inbox', 'running', 'done'))
+        except BaseException:
+            self.close(); raise
+
+    def open(self, name, parent=None):
+        if parent is None:
+            fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY)
+        else:
+            try: os.mkdir(name, 0o755, dir_fd=parent)
+            except FileExistsError: pass
+            except OSError as e: raise Broken('cannot make %r: %s' % (name, e.strerror))
+            try: fd = os.open(name, DIR, dir_fd=parent)
+            except OSError as e: raise Broken('%r is not a real folder (%s)' % (name, e.strerror))
+        self.fds.append(fd)
+        return fd
+
+    def close(self):
+        for fd in self.fds: os.close(fd)
+        self.fds = []
+
+    def __enter__(self): return self
+    def __exit__(self, *_): self.close()
+
+
+def read_file(name, dir_fd, limit=None, tail=False):
+    """a regular file's bytes, opened without following a link (None when it is no regular file); `limit`: Refused when
+    it is bigger; `tail`: only its last TAIL bytes"""
+    try: fd = os.open(name, READ, dir_fd=dir_fd)
+    except OSError: return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode): return None
+        if limit is not None and st.st_size > limit: raise Refused('the job file is over %d KB' % (limit // 1024))
+        if tail: os.lseek(fd, max(0, st.st_size - TAIL), os.SEEK_SET)
+        chunks, left = [], TAIL if tail else st.st_size + 1
+        while left > 0:
+            b = os.read(fd, min(left, 65536))
+            if not b: break
+            chunks.append(b); left -= len(b)
+        return b''.join(chunks)
+    finally:
+        os.close(fd)
+
+
+def tail(name, dir_fd):
+    b = read_file(name, dir_fd, tail=True)
+    return b.decode('utf-8', 'replace') if b else ''
+
+
+def write_new(name, dir_fd, data):
+    """a file written under a random name beside it, then moved in (a link of that name is replaced, never followed)"""
+    tmp = '.%s.%s.tmp' % (name, os.urandom(6).hex())
+    fd = os.open(tmp, NEW, 0o644, dir_fd=dir_fd)
+    try:
+        try: os.write(fd, data)
+        finally: os.close(fd)
+        os.rename(tmp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except BaseException:
+        try: os.unlink(tmp, dir_fd=dir_fd)
+        except OSError: pass
+        raise
+
+
+def append(name, dir_fd, line):
+    """one line added to a regular file (made when missing), never through a link"""
+    try: fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644, dir_fd=dir_fd)
+    except OSError as e:
+        say('cannot write %r: %s' % (name, e.strerror)); return
+    try:
+        if stat.S_ISREG(os.fstat(fd).st_mode): os.write(fd, line.encode() + b'\n')
+    finally:
+        os.close(fd)
+
+
+def is_dir(name, dir_fd):
+    try: return stat.S_ISDIR(os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode)
+    except OSError: return False
+
+
+def exists(name, dir_fd):
+    try: os.stat(name, dir_fd=dir_fd, follow_symlinks=False); return True
+    except OSError: return False
+
+
+def remove_tree(name, parent_fd):
+    fd = os.open(name, DIR, dir_fd=parent_fd)
+    try:
+        with os.scandir(fd) as it: entries = [(e.name, e.is_dir(follow_symlinks=False)) for e in it]
+        for n, d in entries:
+            if d: remove_tree(n, fd)
+            else: os.unlink(n, dir_fd=fd)
+    finally:
+        os.close(fd)
+    os.rmdir(name, dir_fd=parent_fd)
+
+
+def prune(q):
+    """done/ down to its newest KEEP_DONE jobs"""
+    with os.scandir(q.done) as it:
+        dirs = [(e.stat(follow_symlinks=False).st_mtime_ns, e.name) for e in it if e.is_dir(follow_symlinks=False)]
+    for _, name in sorted(dirs)[:max(0, len(dirs) - KEEP_DONE)]:
+        try: remove_tree(name, q.done)
+        except OSError as e: say('cannot remove done/%r: %s' % (name, e.strerror))
+
+
+def beat(q, job_id):
+    try: write_new('heartbeat', q.jobs, json.dumps(dict(at=now(), pid=os.getpid(), job=job_id)).encode())
+    except OSError: pass
+
+
+# ---- what a job may run
+
+def outside_program(p):
+    """a program's real path when it is an executable file outside the repo, else None"""
+    real = os.path.realpath(p) if p else ''
+    return real if real and not inside(real, REPO) and os.path.isfile(real) and os.access(real, os.X_OK) else None
+
+
+def program(name):
+    """the program a job's tool (or git) runs: from the runner's own environment and PATH, outside the repo; Refused when
+    there is none"""
+    if name == 'blender': found = os.environ.get('BLENDER_BIN') or MAC_BLENDER
+    elif name == 'rhubarb': found = os.environ.get('RHUBARB_BIN') or (SETUP_RHUBARB if os.path.exists(SETUP_RHUBARB) else shutil.which('rhubarb'))
+    elif name == 'ffprobe': found = os.environ.get('HARNESS_FFPROBE') or shutil.which('ffprobe')
+    else: found = shutil.which(name)
+    if not found: raise Refused('no %s on this Mac: see scripts/blender-runner/README.md' % name)
+    real = outside_program(found)
+    if real and name not in os.path.basename(real).lower(): raise Refused('the %s program is not named %s' % (name, name))
+    if not real:
+        raise Refused('the %s program is inside the repo, or is no program: scripts/blender-runner/install.sh sets it' % name
+                      if inside(os.path.realpath(found), REPO) else 'no %s on this Mac: see scripts/blender-runner/README.md' % name)
+    return real
+
+
+def file_arg(v, i):
+    """a file argument: its real path, which must be inside the repo or the assets' real place"""
+    if SCHEME.match(v): raise Refused('argument %d is a URL or protocol, not a file' % i)
+    real = os.path.realpath(os.path.join(REPO, os.path.expanduser(v)))
+    if not any(inside(real, r) for r in ROOTS): raise Refused('argument %d is a path outside the repo' % i)
+    return real
+
+
+def flagged(args, flags):
+    """ffprobe's or Rhubarb's arguments: only the listed flags, each value checked; the rest are files"""
+    out, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a.startswith('-') and len(a) > 1:
+            if a not in flags: raise Refused('argument %d is a flag this tool may not take' % (i + 1))
+            out.append(a)
+            rule = flags[a]
+            if rule is not None:
+                if i + 1 >= len(args): raise Refused('argument %d needs a value' % (i + 1))
+                i += 1
+                if rule is PATH: out.append(file_arg(args[i], i + 1))
+                elif rule.fullmatch(args[i]): out.append(args[i])
+                else: raise Refused('argument %d is not a value its flag takes' % (i + 1))
+        else:
+            out.append(file_arg(a, i + 1))
+        i += 1
+    return out
+
+
+def blender_args(args):
+    """a scene script's arguments: never a fast-lane flag; a value with a / (or starting with ~ or .) is a file"""
+    out = []
+    for i, a in enumerate(args, 1):
+        flag, eq, v = a.partition('=') if a.startswith('-') and '=' in a else ('', '', a)
+        if (flag or a) in FAST_FLAGS: raise Refused('argument %d asks for the fast lane, which a job may not choose' % i)
+        if not a.startswith('-') or eq:
+            if SCHEME.match(v) or v.startswith(('~', '.')) or '/' in v: v = file_arg(v, i)
+        out.append(flag + eq + v)
+    return out if out[:1] == ['--'] else ['--'] + out
+
+
+def tracked(rel):
+    """whether git tracks the file (git's own config and hooks that could run a program are off)"""
+    env = dict(PATH=os.environ.get('PATH', '/usr/bin:/bin'), HOME=os.environ.get('HOME', '/'), LC_ALL='C', GIT_OPTIONAL_LOCKS='0',
+               GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0')
+    try:
+        r = subprocess.run([program('git'), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + os.devnull, 'ls-files', '--error-unmatch', '--', rel],
+                           cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
 
 
 def plan(job, name):
-    """(argv, timeout_s) for a job, or Refused"""
+    """(argv, the environment, timeout_s) for a job, or Refused"""
     if not isinstance(job, dict): raise Refused('a job is a JSON object')
     if not isinstance(job.get('id'), str) or not ID.fullmatch(job['id']): raise Refused('id must be 1 to 64 of a-z, 0-9 and -')
-    if job['id'] != name: raise Refused('the id is not the file name (%s.json)' % name)
+    if job['id'] != name: raise Refused('the id is not the file name')
     tool = job.get('tool')
-    if tool not in TOOLS: raise Refused('unknown tool %r: blender, rhubarb or ffprobe' % (tool,))
+    if tool not in TOOLS: raise Refused('unknown tool: blender, rhubarb or ffprobe')
     args = job.get('args', [])
-    if not isinstance(args, list): raise Refused('args must be a list of strings')
-    args = [checked_arg(a) for a in args]
+    if not isinstance(args, list) or not all(isinstance(a, str) for a in args): raise Refused('args must be a list of strings')
+    if len(args) > MAX_ARGS: raise Refused('more than %d args' % MAX_ARGS)
+    for i, a in enumerate(args, 1):
+        if len(a) > MAX_ARG_LEN: raise Refused('argument %d is over %d characters' % (i, MAX_ARG_LEN))
+        if '\0' in a: raise Refused('argument %d has a NUL byte' % i)
+        if 'lavfi' in a.lower(): raise Refused('argument %d names lavfi' % i)
     t = job.get('timeout_s', TIMEOUT_S)
     if isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 < t <= MAX_TIMEOUT_S:
         raise Refused('timeout_s must be a number of seconds above 0, at most %d' % MAX_TIMEOUT_S)
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
     script = job.get('script')
     if tool != 'blender':
         if script is not None: raise Refused('only a blender job has a script')
-        exe = program(tool)
-        if not exe: raise Refused('no %s on this Mac: %s' % (tool, 'run ./setup.sh, or set RHUBARB_BIN in .env.local' if tool == 'rhubarb' else 'brew install ffmpeg, or set HARNESS_FFPROBE in .env.local'))
-        return [exe] + args, t
-    if not isinstance(script, str) or not script or '\0' in script: raise Refused('a blender job needs its script (a .py under studio/tools/)')
+        return [program(tool)] + flagged(args, RHUBARB_FLAGS if tool == 'rhubarb' else FFPROBE_FLAGS), env, t
+    if not isinstance(script, str) or not script or '\0' in script or len(script) > MAX_ARG_LEN:
+        raise Refused('a blender job needs its script (a .py under studio/tools/)')
+    tools = os.path.join(REPO, 'studio', 'tools')
+    wrapper = os.path.join(tools, 'previz', 'blender_run.py')
+    if os.path.realpath(tools) != tools or os.path.realpath(wrapper) != wrapper: raise Refused('studio/tools/ or blender_run.py is a link')
     real = os.path.realpath(os.path.join(REPO, script))
-    if not inside(real, os.path.realpath(TOOLS_DIR)) or not real.endswith('.py') or not os.path.isfile(real):
-        raise Refused('the script must be a .py file inside studio/tools/ (links followed): %s' % script[:200])
-    return [sys.executable, BLENDER_RUN, real] + (args if args[:1] == ['--'] else ['--'] + args), t
+    if not inside(real, tools) or not real.endswith('.py') or not os.path.isfile(real):
+        raise Refused('the script must be a .py file inside studio/tools/ (links followed)')
+    if os.path.basename(real) in FAST_SCRIPTS: raise Refused('the script runs in the fast lane, which a job may not choose')
+    if not tracked(os.path.relpath(real, REPO)): raise Refused('the script is not tracked by git')
+    env['BLENDER_BIN'] = program('blender')
+    return [sys.executable, wrapper, real] + blender_args(args), env, t
 
+
+# ---- running a job
 
 def kill_group(pid, sig):
     try: os.killpg(pid, sig)
@@ -153,157 +349,180 @@ def stop(p):
     return p.returncode
 
 
-def tail(path):
+def run(q, argv, env, timeout, job_fd, job_id):
+    """(exit code, timed out): the job in its own process group, its output into the folder's two new logs"""
+    out = os.open('stdout.log', NEW, 0o644, dir_fd=job_fd)
     try:
-        with open(path, 'rb') as fh:
-            fh.seek(max(0, os.path.getsize(path) - TAIL))
-            return fh.read().decode('utf-8', 'replace')
-    except OSError:
-        return ''
-
-
-def beat(job_id):
-    try: write_json(HEARTBEAT, dict(at=now(), pid=os.getpid(), job=job_id))
-    except OSError: pass
-
-
-def run(argv, timeout, folder, job_id):
-    """(exit code, timed out): the job in its own process group, its output into the folder's two logs"""
-    with open(os.path.join(folder, 'stdout.log'), 'wb') as out, open(os.path.join(folder, 'stderr.log'), 'wb') as err:
+        err = os.open('stderr.log', NEW, 0o644, dir_fd=job_fd)
         try:
-            p = subprocess.Popen(argv, cwd=REPO, env=dict(os.environ, **{k: v for k in SETTINGS for v in [setting(k)] if v}),
-                                 stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True)
+            p = subprocess.Popen(argv, cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True)
         except OSError as e:
-            raise Refused('could not start %s: %s' % (os.path.basename(argv[0]), e))
-        end = time.monotonic() + timeout
-        try:
-            while True:
-                beat(job_id)
-                try: return p.wait(POLL_S), False
-                except subprocess.TimeoutExpired: pass
-                if time.monotonic() > end: return stop(p), True
-        except BaseException:
-            stop(p); raise
+            raise Refused('could not start the program: %s' % e.strerror)
         finally:
-            kill_group(p.pid, signal.SIGKILL)   # anything of the job's still alive once it is over
+            os.close(err)
+    finally:
+        os.close(out)
+    end = time.monotonic() + timeout
+    try:
+        while True:
+            beat(q, job_id)
+            try: return p.wait(POLL_S), False
+            except subprocess.TimeoutExpired: pass
+            if time.monotonic() > end: return stop(p), True
+    except BaseException:
+        stop(p); raise
+    finally:
+        kill_group(p.pid, signal.SIGKILL)   # what is left of the job once it is over
 
 
-def log(job, folder_id, result):
+def log(q, job, folder_id, result):
     job = job if isinstance(job, dict) else {}
     args = job.get('args') if isinstance(job.get('args'), list) else []
-    line = dict(at=result['finished'], id=folder_id, tool=job.get('tool') if isinstance(job.get('tool'), str) else None,
-                script=job.get('script') if isinstance(job.get('script'), str) else None, args=' '.join(map(str, args))[:200],
-                exit=result['exit'], signal=result['signal'], seconds=result['seconds'])
+    s = lambda v: v[:200] if isinstance(v, str) else None
+    line = dict(at=result['finished'], id=folder_id, tool=s(job.get('tool')) if job.get('tool') in TOOLS else None, script=s(job.get('script')),
+                args=' '.join(map(str, args[:MAX_ARGS]))[:200], exit=result['exit'], signal=result['signal'], seconds=result['seconds'])
     line.update({k: result[k] for k in ('refused', 'timed_out', 'lost', 'stopped', 'error') if k in result})
-    try:
-        with open(LOG, 'a') as fh: fh.write(json.dumps(line) + '\n')
-    except OSError:
-        pass
+    append('blender-runner.log', q.harness, json.dumps(line))
 
 
-def finish(folder_id, job, result):
-    """result.json written, the folder moved whole to done/ (where submit.py waits for it), the log line added"""
-    write_json(os.path.join(RUNNING, folder_id, 'result.json'), result)
-    os.replace(os.path.join(RUNNING, folder_id), os.path.join(DONE, folder_id))
-    log(job, folder_id, result)
+def finish(q, job_fd, folder_id, job, result):
+    """result.json written, the folder moved whole to done/ (where submit.py waits for it), the log line, done/ pruned"""
+    result.update(stdout_tail=tail('stdout.log', job_fd), stderr_tail=tail('stderr.log', job_fd))
+    write_new('result.json', job_fd, json.dumps(result, indent=1).encode())
+    os.rename(folder_id, folder_id, src_dir_fd=q.running, dst_dir_fd=q.done)
+    log(q, job, folder_id, result)
+    prune(q)
 
 
-def folder_for(name):
+def folder_for(q, name):
     """the folder a job runs and lands in: its id, or, for a file named against the rules or an id already used, a new
     name (the job is refused then)"""
     base = name if ID.fullmatch(name) else 'bad-%s' % (re.sub(r'[^a-z0-9-]+', '-', name.lower()).strip('-')[:40] or 'job')
     folder, n = base, 1
-    while os.path.lexists(os.path.join(RUNNING, folder)) or os.path.lexists(os.path.join(DONE, folder)):
+    while exists(folder, q.running) or exists(folder, q.done):
         n += 1; folder = '%s-%d' % (base, n)
     return folder
 
 
-def process(path):
-    name = os.path.basename(path)[:-len('.json')]
-    folder_id = folder_for(name)
-    folder = os.path.join(RUNNING, folder_id)
-    os.makedirs(folder)
-    try: os.replace(path, os.path.join(folder, 'job.json'))
-    except OSError:   # taken back by submit.py meanwhile
-        os.rmdir(folder); raise
-    started, t0, job = now(), time.monotonic(), None
-    result = dict(exit=None, signal=None, started=started)
+def read_job(job_fd):
+    data = read_file('job.json', job_fd, limit=MAX_JOB_BYTES)
+    if data is None: raise Refused('the job is not a regular file')
+    try: return json.loads(data.decode('utf-8'))
+    except ValueError: raise Refused('not a JSON job')
+
+
+def process(q, entry, refuse=None):
+    name = entry[:-len('.json')]
+    folder_id = folder_for(q, name)
+    os.mkdir(folder_id, 0o755, dir_fd=q.running)
+    job_fd = os.open(folder_id, DIR, dir_fd=q.running)
     try:
+        try: os.rename(entry, 'job.json', src_dir_fd=q.inbox, dst_dir_fd=job_fd)
+        except OSError:   # taken back by submit.py meanwhile
+            os.rmdir(folder_id, dir_fd=q.running); raise
+        t0, job = time.monotonic(), None
+        result = dict(exit=None, signal=None, started=now())
         try:
-            with open(os.path.join(folder, 'job.json'), encoding='utf-8') as fh: job = json.load(fh)
-        except (ValueError, OSError) as e:
-            raise Refused('not a JSON job: %s' % e)
-        if folder_id != name: raise Refused('id %s was already used' % name if ID.fullmatch(name) else 'the file name is not a job id')
-        argv, timeout = plan(job, name)
-        rc, timed_out = run(argv, timeout, folder, folder_id)
-        result.update(exit=rc if rc >= 0 else None, signal=-rc if rc < 0 else None)
-        if timed_out: result['timed_out'] = True
-    except Refused as e:
-        result['refused'] = str(e)
-    except (Stop, KeyboardInterrupt):
-        result['stopped'] = 'the runner was stopped while this job ran'
-        raise
-    except Exception as e:
-        result['error'] = 'the runner failed on this job: %s: %s' % (type(e).__name__, e)
+            if refuse: raise Refused(refuse)
+            job = read_job(job_fd)
+            if folder_id != name: raise Refused('this id was already used' if ID.fullmatch(name) else 'the file name is not a job id')
+            argv, env, timeout = plan(job, name)
+            rc, timed_out = run(q, argv, env, timeout, job_fd, folder_id)
+            result.update(exit=rc if rc >= 0 else None, signal=-rc if rc < 0 else None)
+            if timed_out: result['timed_out'] = True
+        except Refused as e:
+            result['refused'] = str(e)
+        except (Stop, KeyboardInterrupt):
+            result['stopped'] = 'the runner was stopped while this job ran'
+            raise
+        except Exception as e:
+            result['error'] = 'the runner failed on this job: %s' % type(e).__name__
+        finally:
+            result.update(finished=now(), seconds=round(time.monotonic() - t0, 1))
+            finish(q, job_fd, folder_id, job, result)
     finally:
-        result.update(finished=now(), seconds=round(time.monotonic() - t0, 1),
-                      stdout_tail=tail(os.path.join(folder, 'stdout.log')), stderr_tail=tail(os.path.join(folder, 'stderr.log')))
-        finish(folder_id, job, result)
+        os.close(job_fd)
 
 
-def recover():
-    """jobs a stopped runner left in running/ go to done/, marked lost (they did not finish here)"""
-    for folder_id in sorted(os.listdir(RUNNING)):
-        if os.path.exists(os.path.join(DONE, folder_id)): continue
-        result = dict(exit=None, signal=None, started=None, finished=now(), seconds=0, lost='the runner stopped while this job ran',
-                      stdout_tail=tail(os.path.join(RUNNING, folder_id, 'stdout.log')), stderr_tail=tail(os.path.join(RUNNING, folder_id, 'stderr.log')))
+def recover(q):
+    """jobs a stopped runner left in running/ go to done/, marked lost; anything there that is no real folder is left"""
+    with os.scandir(q.running) as it: names = sorted(e.name for e in it if e.is_dir(follow_symlinks=False))
+    for folder_id in names:
+        if exists(folder_id, q.done): continue
+        try: job_fd = os.open(folder_id, DIR, dir_fd=q.running)
+        except OSError: continue
         try:
-            with open(os.path.join(RUNNING, folder_id, 'job.json'), encoding='utf-8') as fh: job = json.load(fh)
-        except (ValueError, OSError):
-            job = None
-        finish(folder_id, job, result)
+            try: job = read_job(job_fd)
+            except Refused: job = None
+            finish(q, job_fd, folder_id, job, dict(exit=None, signal=None, started=None, finished=now(), seconds=0, lost='the runner stopped while this job ran'))
+        except OSError as e:
+            say('cannot recover running/%r: %s' % (folder_id, e.strerror))
+        finally:
+            os.close(job_fd)
 
 
-def next_job(skip):
-    """the oldest inbox/<name>.json (written first; then by name); a name starting with . is a file still being written"""
+def waiting(q):
+    """the inbox's jobs, oldest first (written first; then by name); a name starting with . is a file still being written"""
     found = []
-    for f in os.listdir(INBOX):
-        p = os.path.join(INBOX, f)
-        if f.startswith('.') or not f.endswith('.json') or p in skip: continue
-        try: found.append((os.stat(p).st_mtime_ns, f, p))
-        except OSError: pass
-    return min(found)[2] if found else None
+    with os.scandir(q.inbox) as it:
+        for e in it:
+            if e.name.startswith('.') or not e.name.endswith('.json'): continue
+            try: found.append((e.stat(follow_symlinks=False).st_mtime_ns, e.name))
+            except OSError: pass
+    return [n for _, n in sorted(found)]
+
+
+def take_lock(q):
+    """runner.lock, held for the runner's life; False when another runner holds it"""
+    fd = os.open('runner.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=q.jobs)
+    if not stat.S_ISREG(os.fstat(fd).st_mode): os.close(fd); raise Broken('runner.lock is no regular file')
+    try: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd); return None
+    return fd
 
 
 def on_term(*_):
     raise Stop()
 
 
-def main():
-    if any(a in ('-h', '--help') for a in sys.argv[1:]): print(__doc__); return 0
-    for d in (INBOX, RUNNING, DONE): os.makedirs(d, exist_ok=True)
-    lock = open(os.path.join(JOBS, 'runner.lock'), 'w')
-    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        print('another runner is already running for %s' % REPO, file=sys.stderr); return 1
+def main(argv):
+    if any(a in ('-h', '--help') for a in argv): print(__doc__); return 0
+    once = '--once' in argv
+    configure(argv[argv.index('--repo') + 1] if '--repo' in argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+    if inside(os.path.realpath(sys.executable), REPO):
+        say('refused: this Python is inside the repo (%r); run scripts/blender-runner/install.sh' % sys.executable); return 1
     signal.signal(signal.SIGTERM, on_term)
-    once, skip = '--once' in sys.argv[1:], set()
+    lock, said, skip = None, None, set()
     try:
-        recover()
         while True:
-            beat(None)
-            path = next_job(skip)
-            if path:
-                try: process(path)
-                except Exception as e:   # one job's trouble never ends the runner: its file is not tried again
-                    print('%s: %s: %s' % (now(), os.path.basename(path), e), file=sys.stderr, flush=True)
-                    skip.add(path)
-                continue
-            if once: return 0
-            time.sleep(POLL_S)
+            busy = False
+            try:
+                with Queue() as q:
+                    if lock is None:
+                        lock = take_lock(q)
+                        if lock is None: say('another runner is already running for %r' % REPO); return 1
+                        recover(q)
+                    beat(q, None)
+                    jobs = [n for n in waiting(q) if n not in skip]
+                    for n in jobs[MAX_WAITING:]:
+                        process(q, n, refuse='more than %d jobs were waiting' % MAX_WAITING)
+                    if jobs:
+                        busy = True
+                        try: process(q, jobs[0])
+                        except OSError as e:   # a job file that cannot be moved is not tried again
+                            say('cannot take %r: %s' % (jobs[0], e.strerror)); skip.add(jobs[0])
+                said = None
+            except Exception as e:   # the queue's folders are wrong, or anything else: said once, then waited out
+                text = str(e) if isinstance(e, Broken) else '%s: %s' % (type(e).__name__, e)
+                if text != said: say('the queue cannot be used: %s' % text); said = text
+                if once: return 1
+            if not busy:
+                if once: return 0
+                time.sleep(POLL_S)
     except (Stop, KeyboardInterrupt):
         return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
