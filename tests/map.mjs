@@ -154,6 +154,7 @@ export default [
   { file: 'scripts/take-tool-test.ts', tier: 'quick', covers: ['scripts/take-tool.ts', 'src/components/edit/takeIn.ts', 'src/components/edit/shots.ts'], secs: 2 },
   { file: 'scripts/takecols-test.ts', tier: 'quick', covers: ['src/components/edit/shotCols.ts', 'src/components/edit/shots.ts', 'src/server/edit/shots.ts', 'src/components/edit/ShotViews.tsx', 'src/fixtures/shots.ts'], secs: 1 },
   { file: 'scripts/takesinbox-test.ts', tier: 'quick', covers: ['src/components/takes/**', 'src/server/edit/takeDecisions.ts', 'src/server/films/read/landed.ts', 'src/fixtures/takesinbox*.ts'], secs: 1 },
+  { file: 'scripts/taste-row-test.ts', tier: 'quick', covers: ['src/server/actions/taste.ts', 'src/server/actions/writes.ts'], secs: 2 },
   { file: 'scripts/thread-tail-test.ts', tier: 'quick', covers: ['src/lib/threadTail.ts', 'src/components/data/threadPages.ts', 'src/components/data/thread.tsx', 'src/app/api/films/[film]/thread/route.ts', 'src/components/release/alma.ts'], secs: 1 },
   { file: 'scripts/thumb-frame-test.ts', tier: 'quick', covers: ['src/components/release/frames.ts', 'src/components/release/ops.ts', 'src/components/release/derive.ts', 'src/fixtures/release.ts'], secs: 1 },
   { file: 'scripts/tracks-test.ts', tier: 'quick', covers: ['src/components/edit/model.ts'], secs: 1 },
