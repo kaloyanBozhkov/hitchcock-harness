@@ -12,4 +12,4 @@ Decisions made after these files were written (see #1):
 - **M8 Model Workshop** (#35–#39): make and review models outside a film, then cast approved versions.
 - The fork follows this repo's conventions and merges `upstream/main` before each milestone.
 
-`scripts/mac-setup.sh` is a one-shot Mac setup (Homebrew tools, Claude Code, `./setup.sh`, word timings, Blender MCP + add-on, `FAL_KEY`, quick tests). Issue #8 folds its Blender parts into `setup.sh`. If an asdf ffmpeg shadows Homebrew's, run `asdf set -u ffmpeg system`: the app needs libx264.
+`scripts/mac-setup.sh` is a one-shot Mac setup (Homebrew tools, Blender, Claude Code, `./setup.sh`, word timings, `FAL_KEY`, quick tests). `./setup.sh` sets up the Blender parts (#8, `scripts/blender-setup.sh`): the `blender` MCP server (`mcp-for-blender@2.6.7`, telemetry off), the MCP for Blender add-on (commit 4cae3ff, sha256-checked) installed and enabled headless, and Rhubarb 1.14.0. If an asdf ffmpeg shadows Homebrew's, run `asdf set -u ffmpeg system`: the app needs libx264.
