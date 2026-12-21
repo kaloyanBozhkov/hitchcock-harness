@@ -23,21 +23,24 @@ export interface SpendExtra {
 }
 export type SpendLineX = SpendLine & { more: SpendExtra };
 
+/** A Blender take's service: rendered on the Mac. */
+export const BLENDER_LOCAL = 'Blender (local)';
 const SERVICES: [RegExp, string][] = [
   [/higgsfield/i, 'Higgsfield'],
   [/\bfal(?:\.ai)?\b/i, 'fal.ai'],
-  // last: a Higgsfield or fal row that mentions Blender ("for the Blender rig") stays theirs
-  [/\bblender\b/i, 'Blender (local)'],
+  // last, and only as the first word ("Blender (local) · EEVEE 480p"): a Higgsfield or fal row that mentions Blender
+  // ("for the Blender rig") stays theirs
+  [/^\s*blender\b/i, BLENDER_LOCAL],
 ];
 export function serviceOf(text: string): string | undefined {
   for (const [re, name] of SERVICES) if (re.test(text)) return name;
   return undefined;
 }
 /** The services that count in credits: a plain zero on their row is 0 credits, never $0. */
-const IN_CREDITS = new Set(['Higgsfield', 'Blender (local)']);
+const IN_CREDITS = new Set(['Higgsfield', BLENDER_LOCAL]);
 
 /** The service a sent record's model ran on: "blender" on the Mac, every other model on Higgsfield. */
-export const serviceOfModel = (model: unknown): string => (model === 'blender' ? 'Blender (local)' : 'Higgsfield');
+export const serviceOfModel = (model: unknown): string => (model === 'blender' ? BLENDER_LOCAL : 'Higgsfield');
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 const SHORT = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8}\b/gi;
