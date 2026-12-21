@@ -323,6 +323,19 @@ class FalVoices(Fal):
                                                                              'settings': {}}))
         self.assertEqual(self.tool(PICK, 'C02', '--voice-id', 'Roger', '--voice-type', 'fal', '--source', 'x')[0], 1)
 
+    def test_library_clone_records_lines(self):
+        clone = f'fal:{MINIMAX}#moss_audio_1234abcd'
+        self.assertEqual(self.tool(PICK, 'C02', '--voice-id', clone, '--voice-type', 'fal', '--source', 'x')[0], 0)
+        code, out, err = self.tts('record', 'quote', 'C02')      # a clone not from this film nor the library: refused
+        self.assertEqual(code, 1)
+        self.assertIn('moss_audio_1234abcd is not a voice of', err)
+        self.assertEqual(self.tool(PICK, 'C02', '--voice-id', clone, '--voice-type', 'fal', '--source',
+                                   'library: Old Film C02 Bram (fal voice)')[0], 0)
+        code, out, err = self.tts('record', 'quote', 'C02')
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(self.quote_file('C02-lines-1')['items'][0]['input']['voice_setting'], {'voice_id': 'moss_audio_1234abcd'})
+        self.assertFalse(self.tts('preview', 'quote', 'C01', '--round', 'r1', '--voice', f'{MINIMAX}#moss_audio_1234abcd')[0] == 0)
+
     def test_no_fal_pick_refused_and_more_than_six_candidates(self):
         code, _, err = self.tts('record', 'quote')
         self.assertEqual((code, err.split(':')[0]), (1, 'C01 has no voice on fal.ai in voices/cast.json'))
@@ -446,6 +459,12 @@ class FalVoices(Fal):
             self.assertEqual((code, out), (1, ''), src)
             self.assertIn(why, err)
         self.assertFalse(os.path.isdir(os.path.join(self.film, 'fal', 'quotes')))  # refused before any quote
+        audio(os.path.join(opts, 'bram-by-hand.wav'), 12)
+        with open(os.path.join(self.film, 'voices', 'cast.json'), 'w') as fh:   # copied by hand: not the app's name
+            json.dump({'C02': {'name': 'Bram', 'preview': 'voices/options/bram-by-hand.wav', 'source': 'library: Old C02 Bram'}}, fh)
+        code, _, err = self.tts('clone', 'quote', 'C02', '--from', 'voices/options/bram-by-hand.wav')
+        self.assertEqual(code, 1)
+        self.assertIn('not a voice the studio made', err)
         with open(os.path.join(self.film, 'voices', 'cast.json'), 'w') as fh:
             json.dump({'C02': {'name': 'Bram', 'preview': 'voices/options/C02-bram-library-old.wav', 'source': 'library: Old C02 Bram'}}, fh)
         self.assertEqual(self.tts('clone', 'quote', 'C02', '--from', 'voices/options/C02-bram-library-old.wav', '--dry-run')[:2][0], 0)

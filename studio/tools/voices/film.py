@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'lib'))
 import stt as _stt                                   # tools/lib/stt.py: Whisper through uv
 FFMPEG = os.environ.get('HARNESS_FFMPEG') or 'ffmpeg'
 FFPROBE = os.environ.get('HARNESS_FFPROBE') or 'ffprobe'
+FAL_DIR = os.path.join(os.path.dirname(HERE), 'fal')
 FAL_ID = re.compile(r'^fal:([a-z0-9][a-z0-9._-]*(?:/[a-z0-9._-]+)+)#(.+)$')
 
 
@@ -71,7 +72,8 @@ def fal_voice(vid):
 
 def fal_label(endpoint):
     """The endpoint's label in the fal catalogue ("ElevenLabs v4"); the id itself when it is not there."""
-    sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'fal'))
+    if FAL_DIR not in sys.path:
+        sys.path.insert(0, FAL_DIR)
     import fallib                                   # here, not at the top: most voice scripts never need it
     try:
         return fallib.catalogue()['endpoints'][endpoint]['label']

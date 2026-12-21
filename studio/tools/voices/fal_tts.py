@@ -55,6 +55,8 @@ CLONE_VOICE = 'fal-ai/minimax/speech-2.8-hd'      # a clone's first words: its o
 MAX_A_ROUND = 6
 MIN_CLONE_S = 10
 OPTIONS = 'voices/options/'                        # where the studio's own voices are
+# a library voice's preview as the app copies it in (src/server/actions/pick.ts): <CID>-<slug>-library-<entry id>[-vN].<ext>
+LIBRARY_COPY = lambda cid: re.compile(re.escape(cid) + r'-[a-z0-9][a-z0-9-]*-library-[a-z0-9][a-z0-9-]*\.[a-z0-9]+$')
 SHORT_WORDS = 2                                    # a part this short is spoken after the part before it
 PAUSE = '<#0.4#>'                                  # MiniMax's pause between that context and the part
 VOICES_LINE = re.compile(r'^[ \t>*-]*voices\**[ \t]*:[ \t*]*(fal|higgsfield)\b', re.I | re.M)
@@ -96,12 +98,14 @@ def _write(path, obj):
 def clone_source(F, rel, min_seconds=MIN_CLONE_S):
     """The film-relative path of a voice that may be cloned or copied; FalError when it is outside the film, missing, not
     a voice the studio made, or shorter than min_seconds. Studio-made: a file under voices/options/ that is an option in
-    voices/options.json, or a picked preview in voices/cast.json whose source is the library ("library: …")."""
+    voices/options.json, or a picked preview in voices/cast.json whose source is the library ("library: …") and whose
+    name is the one the app gives a library voice's copy (LIBRARY_COPY), so a file copied there by hand never counts."""
     rel = fal.film_file(F, rel)
     O = _json(os.path.join(F, 'voices', 'options.json'), {})
     C = _json(os.path.join(F, 'voices', 'cast.json'), {})
     options = {o.get('file') for v in O.values() for o in v.get('options') or []}
-    made = options | {c.get('preview') for c in C.values() if str(c.get('source') or '').startswith('library:')}
+    made = options | {c.get('preview') for cid, c in C.items() if str(c.get('source') or '').startswith('library:')
+                      and LIBRARY_COPY(cid).match(os.path.basename(c.get('preview') or ''))}
     if not (rel.startswith(OPTIONS) and rel in made):
         raise fal.FalError(f'{rel}: not a voice the studio made (a candidate in voices/options.json, or a library voice picked '
                            'into voices/options/); a voice is never cloned from a recording of a person')
@@ -115,15 +119,20 @@ def presets():
     return _json(PRESETS)['endpoints']
 
 
-def check_voice(F, eid, voice):
-    """A voice the endpoint takes: one of its presets, an ElevenLabs voice id, a clone made for this film (MiniMax) or
-    ref:<film file> (Chatterbox, a voice the studio made); FalError otherwise, with the presets."""
+def check_voice(F, eid, voice, cid=None):
+    """A voice the endpoint takes: one of its presets, an ElevenLabs voice id, a clone made for this film (MiniMax), or
+    the clone character cid already speaks in when it came from the library (cast.json, source "library: …"), or
+    ref:<film file> (Chatterbox, a voice the studio made; never taken from the library); FalError otherwise."""
     p = presets().get(eid)
     if p is None:
         raise fal.FalError(f'{eid}: not a voice endpoint fal_tts.py knows (tools/voices/fal_voices.json)')
     ids = [v['id'] for v in p['voices']]
     clones = {(o.get('fal') or {}).get('voice') for v in _json(os.path.join(F, 'voices', 'options.json'), {}).values()
               for o in v.get('options') or [] if (o.get('fal') or {}).get('clone_of')}
+    row = _json(os.path.join(F, 'voices', 'cast.json'), {}).get(cid) or {} if cid else {}
+    if str(row.get('source') or '').startswith('library:') and (row.get('fal') or {}).get('endpoint') == eid \
+            and not voice.startswith('ref:'):
+        clones.add(row['fal'].get('voice'))          # a clone picked from the library, as cast.json records it
     if (voice in ids or (p.get('ids') == 'any' and re.fullmatch(r'[A-Za-z0-9]{20}', voice))
             or (p.get('ids') == 'clones' and voice in clones)):
         return voice
@@ -324,7 +333,7 @@ def record_quote(F, cids, redo, go, dry):
             raise fal.FalError(f'{cid} has no voice on fal.ai in voices/cast.json: pick one first (pick.py {cid} <N> on a fal '
                                'option, fal_tts.py preview)')
         check_settings(fal.endpoint(block['endpoint'], s), block.get('settings'))   # what cast.json says is checked again
-        check_voice(F, block['endpoint'], block['voice'])
+        check_voice(F, block['endpoint'], block['voice'], cid)
     qs, rows, notes = [], [], []
     for cid, ws in by_cid.items():
         row = cast[cid]
