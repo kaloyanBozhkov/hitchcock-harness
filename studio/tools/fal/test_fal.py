@@ -329,8 +329,9 @@ class Estimate(Fal):
         self.assertEqual([u({'metric': 'generations', 'quantity': '1', 'billing_unit': {'kind': 'unit', 'name': 'generation'}}),
                           u({'metric': 'rigs', 'quantity': '2', 'billing_unit': {'kind': 'unit', 'name': 'rig'}}),
                           u({'metric': 'characters', 'quantity': '500', 'billing_unit': {'kind': 'unit', 'name': 'character'}}),
-                          u({'metric': 'generations', 'quantity': '1'}), u({'metric': 'units', 'quantity': '3'})],
-                         ['1 generation', '2 rigs', '500 characters', '1 generation', '3 units'])
+                          u({'metric': 'generations', 'quantity': '1'}), u({'metric': 'units', 'quantity': '3'}),
+                          u({'metric': 'generations', 'quantity': '1', 'billing_unit': {'kind': 'unit', 'name': 'generations'}})],
+                         ['1 generation', '2 rigs', '500 characters', '1 generation', '3 units', '1 generation'])
 
 
 

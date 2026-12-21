@@ -820,13 +820,11 @@ def _by_characters(usd, unit, chars):
 
 def _units(c):
     """An estimate component's units, as a row says them: "1 generation", "2 rigs", "500 characters" (fal's
-    billing_unit name, made plural; else its metric, made singular for 1)."""
+    billing_unit name, else its metric; singular for 1, plural otherwise)."""
     q = float(c['quantity'])
-    name = (c.get('billing_unit') or {}).get('name') if isinstance(c.get('billing_unit'), dict) else None
-    if name:
-        word = name if q == 1 or name.endswith('s') else name + 's'
-    else:
-        word = re.sub(r's$', '', c['metric']) if q == 1 else c['metric']
+    unit = c.get('billing_unit')
+    word = (unit.get('name') if isinstance(unit, dict) else None) or c['metric']
+    word = re.sub(r's$', '', word) if q == 1 else word if word.endswith('s') else word + 's'
     return f'{money(q)} {word}'
 
 
