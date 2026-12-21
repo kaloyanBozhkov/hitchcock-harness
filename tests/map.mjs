@@ -139,6 +139,7 @@ export default [
   { file: 'scripts/story-settled-test.ts', tier: 'quick', covers: ['src/lib/story-settled.ts', 'src/server/films/state.ts', 'src/fixtures/story.ts'], secs: 1 },
   { file: 'scripts/story-test.ts', tier: 'quick', covers: ['src/server/films/read/story.ts', 'src/server/actions/story.ts'], secs: 1 },
   { file: 'scripts/story-waits-test.ts', tier: 'quick', covers: ['src/components/lib/derive.ts', 'src/components/lib/flow.ts', 'src/components/flow/waitList.ts', 'src/fixtures/story.ts'], secs: 1 },
+  { file: 'scripts/style-presets-test.ts', tier: 'quick', covers: ['studio/styles/**', 'studio/tools/blender/style.py', 'studio/tools/blender/prompt.py', 'studio/templates/blender/**', 'studio/tools/film/new_film.py'], secs: 2 },
   { file: 'scripts/subagent-parse-test.ts', tier: 'quick', covers: ['src/server/claude/tasks.ts'], secs: 2 },
   { file: 'scripts/subs-test.ts', tier: 'quick', covers: ['src/components/edit/subs*.ts', 'src/components/edit/model.ts', 'src/server/edit/timeline.ts'], secs: 1 },
   { file: 'scripts/take-cut-test.ts', tier: 'slow', covers: ['src/server/edit/cutEngine.ts', 'src/server/edit/cutChoose.ts', 'src/server/edit/shots.ts'], secs: 4 },

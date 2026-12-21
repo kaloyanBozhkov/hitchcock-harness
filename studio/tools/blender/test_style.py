@@ -1,0 +1,306 @@
+"""Offline tests of the Blender styles: style.py (the check, resolve, the library over the shipped styles, list, copy and
+copy --replace), prompt.py, and new_film.py --video blender --style <id> freezing the style into the film.
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py [-v]
+Each case works in a folder of its own under the studio's scratch.nosync/, HARNESS_LIBRARY pointed at a library in it
+(no network, no spend); the folder is removed after."""
+import json, os, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.dirname(HERE)
+STUDIO = os.path.dirname(TOOLS)
+sys.path.insert(0, HERE)
+import style
+SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
+STYLE = os.path.join(HERE, 'style.py')
+PROMPT = os.path.join(HERE, 'prompt.py')
+NEW_FILM = os.path.join(TOOLS, 'film', 'new_film.py')
+TEMPLATE = os.path.join(STUDIO, 'templates', 'blender', 'style.json')
+MINIMAL = {'id': 'clay', 'version': 1, 'name': 'Clay'}
+BAKER = ('prompt: low-poly blocky voxel style, pixel-art textures, a grumpy baker in an apron, cube head, rectangular box '
+         'limbs, T-pose, full body, plain background, game asset\n'
+         'avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers\n')
+
+
+def read(path):
+    with open(path, encoding='utf-8') as fh: return fh.read()
+
+
+def shipped(name):
+    with open(os.path.join(style.SHIPPED, name, 'style.json'), encoding='utf-8') as fh: return json.load(fh)
+
+
+class Case(unittest.TestCase):
+    """A scratch folder with a library of its own, set in this process and in the tools it runs."""
+    def setUp(self):
+        os.makedirs(SCRATCH, exist_ok=True)
+        self.d = tempfile.mkdtemp(prefix='style-', dir=SCRATCH)
+        self.lib = os.path.join(self.d, 'library')
+        self.env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', HARNESS_LIBRARY=self.lib)
+        self.was = {k: os.environ.get(k) for k in ('HARNESS_LIBRARY', 'HARNESS_DRIVE_ROOT')}
+        os.environ['HARNESS_LIBRARY'] = self.lib
+        os.environ.pop('HARNESS_DRIVE_ROOT', None)
+
+    def tearDown(self):
+        for k, v in self.was.items():
+            if v is None: os.environ.pop(k, None)
+            else: os.environ[k] = v
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def run_tool(self, *args):
+        r = subprocess.run([sys.executable] + list(args), capture_output=True, text=True, env=self.env, cwd=STUDIO)
+        return r.returncode, r.stdout, r.stderr
+
+    def put(self, name, data, root=None):
+        """A style file in the library (or another styles root): a dict as JSON, a string as written."""
+        p = os.path.join(root or os.path.join(self.lib, 'styles'), name, 'style.json')
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w', encoding='utf-8') as fh:
+            fh.write(data if isinstance(data, str) else json.dumps(data))
+        return p
+
+    def film(self, video_line='- Video: Blender, style blocky\n', name='film'):
+        f = os.path.join(self.d, name)
+        os.makedirs(f)
+        with open(os.path.join(f, 'brief.md'), 'w', encoding='utf-8') as fh:
+            fh.write(f'# A film\n\n- Aspect ratio: 9:16\n{video_line}- Budget: 2000 credits\n')
+        return f
+
+
+class Check(Case):
+    def test_shipped_and_template_pass(self):
+        for ref, said in (('blocky', 'ok: blocky v1 (styles/blocky/style.json)\n'), ('cute', 'ok: cute v1 (styles/cute/style.json)\n'),
+                          (TEMPLATE, 'ok: my-style v1 (templates/blender/style.json)\n')):
+            self.assertEqual(self.run_tool(STYLE, 'check', ref), (0, said, ''))
+
+    def test_broken_copy_names_each_problem(self):
+        p = style._rel(self.put('blocky', {
+            'id': 'cute', 'version': 1, 'flavour': 'x',
+            'modelling': {'generator': 'Fal/Tripo', 'poly_budget': 100},
+            'materials': {'outline': {'width': 2}, 'saturation': True, 'shader': 'glossy'},
+            'lighting': {'key_power': '3'},
+            'render': {'samples_draft': 64, 'samples_final': 32},
+            'face': {'lipsync': 'visemes', 'mouth': 'texture', 'shapes': {'A': 'a', 'B': 'b', 'C': 'c', 'D': 'd', 'E': 'a',
+                                                                         'F': 'b', 'G': 'c', 'H': 'd', 'X': 'a'}}}))
+        code, out, _ = self.run_tool(STYLE, 'check', 'blocky')
+        self.assertEqual(code, 1, out)
+        lines = out.splitlines()
+        self.assertTrue(all(l.startswith(p + ': ') for l in lines), out)
+        keys = [l[len(p) + 2:].split(':')[0] for l in lines]
+        for key in ('flavour', 'materials.outline.width', 'lighting.key_power', 'materials.saturation',
+                    'modelling.poly_budget', 'materials.shader', 'name', 'id', 'render.samples_final', 'face.shapes',
+                    'modelling.generator'):
+            self.assertEqual(keys.count(key), 1, (key, out))
+        self.assertIn(f'{p}: id: "cute" but the folder is "blocky"', lines)
+        self.assertIn(f'{p}: lighting.key_power: a number from 0.1 to 10 (got "3")', lines)
+        self.assertIn(f'{p}: materials.saturation: a number from 0 to 2 (got true)', lines)
+        self.assertIn(f'{p}: face.shapes: visemes needs 9 different mouth images (got 4)', lines)
+        self.assertIn(f'{p}: materials.outline.width: not a style key (outline has on, width_px, color)', lines)
+        self.assertEqual(len(style.problems({'version': 1, 'name': 'X'})), 1)
+        self.assertEqual(style.problems({'id': 'Blocky', 'version': 1, 'name': 'X'}),
+                         ['id: "Blocky" is not a style id (lower case, digits and hyphens)'])
+        self.assertEqual(style.problems({'id': 'x', 'version': 1.0, 'name': 'X', 'rig': {'default': 'auto_weights'}}), [])
+
+    def test_bad_json_line_and_column(self):
+        p = style._rel(self.put('clay', '{\n  "id": "clay",\n  "version" 1\n}\n'))
+        code, out, _ = self.run_tool(STYLE, 'check', 'clay')
+        self.assertEqual((code, out), (1, f'{p}: not JSON: Expecting \':\' delimiter at line 3, column 13\n'))
+
+    def test_minimal_style_resolves(self):
+        p = self.put('clay', MINIMAL)
+        self.assertEqual(self.run_tool(STYLE, 'check', 'clay')[0], 0)
+        r = style.resolve(MINIMAL)
+        self.assertEqual({k: r[k] for k in MINIMAL}, MINIMAL)
+        self.assertEqual({k: v for k, v in r.items() if k not in MINIMAL}, {**style.DEFAULTS, 'face': {
+            **style.DEFAULTS['face'], 'shapes': style.DEFAULT_SHAPES['open_close']}})
+        self.assertEqual(list(r['face']), ['lipsync', 'mouth', 'shapes', 'min_hold_frames', 'blink'])
+        self.assertEqual(style.load(p), r)
+        template = json.loads(read(TEMPLATE))
+        self.assertEqual(style.resolve(template), {**r, 'id': 'my-style', 'name': 'My style'})
+        self.assertNotIn('_about', style.resolve(template))
+
+    def test_face_combinations(self):
+        def face(**f):
+            return [p for p in style.problems({**MINIMAL, 'face': f}) if p.startswith('face')]
+        letters = lambda names: dict(zip(style.LETTERS, names))
+        self.assertEqual(face(lipsync='open_close', shapes=letters(['a', 'b'] * 4 + ['a'])), [])
+        self.assertEqual(face(lipsync='shapes', shapes=letters('abcabcabc')), [])
+        self.assertEqual(face(lipsync='visemes', shapes=letters('abcdefghx')), [])
+        self.assertEqual(face(lipsync='visemes', mouth='shape_keys'), [])
+        self.assertEqual(face(mouth='bone'), [])
+        self.assertEqual(face(lipsync='shapes', shapes=letters('ab' * 4 + 'a')), ['face.shapes: shapes needs 3 to 5 different mouth images (got 2)'])
+        self.assertEqual(face(lipsync='open_close', shapes=letters('abcabcabc')), ['face.shapes: open_close needs 2 different mouth images (got 3)'])
+        self.assertEqual(face(shapes={'A': 'a'}), ['face.shapes: needs exactly the letters A B C D E F G H X (missing B C D E F G H X)'])
+        self.assertEqual(face(shapes={**letters('ababababa'), 'Z': 'a'}), ['face.shapes: needs exactly the letters A B C D E F G H X (not a cue: Z)'])
+        self.assertEqual(face(shapes={**letters('ababababa'), 'A': 'Open'}), ['face.shapes.A: a mouth image name, lower case, letters, digits, _ and -, up to 24 characters (got "Open")'])
+        self.assertEqual(face(mouth='shape_keys', shapes=letters('ababababa')), ['face.shapes: not with mouth shape_keys (the model\'s own keys map the cues, in model.json)'])
+        self.assertEqual(face(mouth='bone', shapes=letters('ababababa')), ['face.shapes: not with mouth bone (a jaw bone opens and closes)'])
+        self.assertEqual(face(mouth='bone', lipsync='visemes'), ['face.lipsync: mouth bone takes open_close only (got "visemes")'])
+        self.assertEqual(style.resolve({**MINIMAL, 'face': {'lipsync': 'shapes'}})['face']['shapes'], style.DEFAULT_SHAPES['shapes'])
+        self.assertNotIn('shapes', style.resolve({**MINIMAL, 'face': {'mouth': 'shape_keys'}})['face'])
+
+
+class Library(Case):
+    def test_library_wins_and_broken_listed(self):
+        self.put('cute', {**shipped('cute'), 'version': 2})
+        self.put('clay', MINIMAL)
+        self.put('mud', {'id': 'mud', 'version': 1, 'name': 'Mud', 'flavour': 1, 'lighting': {'key_power': 99}, 'rig': 3})
+        self.assertEqual(style.find('cute'), (os.path.join(self.lib, 'styles', 'cute', 'style.json'), 'library'))
+        self.assertEqual(style.find('blocky')[1], 'shipped')
+        self.assertIsNone(style.find('nope'))
+        code, out, _ = self.run_tool(STYLE, 'list')
+        self.assertEqual((code, out), (0, 'blocky  v1  Blocky  shipped\nclay  v1  Clay  library\n'
+                                          'cute  v2  Cute  library (over the shipped one)\n'
+                                          'mud  v1  Mud  library  BROKEN: 3 problems, run style.py check mud\n'))
+        listed = json.loads(self.run_tool(STYLE, 'list', '--json')[1])
+        self.assertEqual([(s['id'], s['version'], s['source'], s['shadows_shipped'], len(s['problems'])) for s in listed],
+                         [('blocky', 1, 'shipped', False, 0), ('clay', 1, 'library', False, 0), ('cute', 2, 'library', True, 0), ('mud', 1, 'library', False, 3)])
+        self.assertEqual(self.run_tool(STYLE, 'check', 'nope')[0], 2)
+        with self.assertRaises(style.StyleError):
+            style.load('mud')
+        with self.assertRaises(style.NoStyle):
+            style.load('nope')
+
+    def test_library_root_from_env(self):
+        self.assertEqual(style.library_dir(), os.path.join(self.lib, 'styles'))
+        del os.environ['HARNESS_LIBRARY']
+        os.environ['HARNESS_DRIVE_ROOT'] = os.path.join(self.d, 'drive')
+        self.assertEqual(style.library_dir(), os.path.join(self.d, 'drive', 'library', 'styles'))
+        self.put('clay', MINIMAL, os.path.join(self.d, 'drive', 'library', 'styles'))
+        self.assertEqual(style.find('clay')[1], 'library')
+        del os.environ['HARNESS_DRIVE_ROOT']
+        self.assertEqual(style.library_dir(), os.path.join(STUDIO, 'assets', 'library', 'styles'))
+        os.environ['HARNESS_LIBRARY'] = '~/lib'
+        self.assertEqual(style.library_dir(), os.path.join(os.path.expanduser('~'), 'lib', 'styles'))
+
+
+class Copy(Case):
+    def test_copy_once_same_refused(self):
+        film = self.film()
+        target = os.path.join(film, 'blender', 'style.json')
+        code, out, _ = self.run_tool(STYLE, 'copy', '--film', film)
+        self.assertEqual((code, out), (0, 'blender/style.json written: blocky v1, frozen for this film\n'))
+        self.assertEqual(read(target), json.dumps(style.resolve(shipped('blocky')), indent=2, ensure_ascii=False) + '\n')
+        before = read(target)
+        self.assertEqual(self.run_tool(STYLE, 'copy', 'blocky', '--film', film)[:2], (0, 'blender/style.json already holds blocky v1; left as it is\n'))
+        self.put('blocky', {**shipped('blocky'), 'version': 2})
+        code, _, err = self.run_tool(STYLE, 'copy', '--film', film)
+        self.assertEqual(code, 1)
+        self.assertEqual(err, 'refused: blender/style.json holds blocky v1, which differs from the preset blocky v2; a film\'s '
+                              'style is frozen once picked (--replace changes it and keeps this one as blender/style-v1.json)\n')
+        self.assertEqual(read(target), before)
+        self.assertEqual(os.listdir(os.path.join(film, 'blender')), ['style.json'])
+
+    def test_copy_refuses_not_blender_and_other_style(self):
+        self.put('mud', {'id': 'mud', 'version': 1})
+        for line, args, code, said in (
+                ('', (), 1, 'refused: brief.md puts the film on higgsfield; a style is for a film whose brief says "- Video: Blender, style <id>"'),
+                ('- Video: Blender\n', (), 1, 'refused: brief.md\'s Video line names no style; add ", style <id>" to it'),
+                ('- Video: Blender, style blocky\n', ('cute',), 1, 'refused: brief.md says style blocky, not cute; --replace changes the film\'s style'),
+                ('- Video: Blender, style mud\n', (), 1, 'refused: the style mud has problems; run tools/blender/style.py check mud'),
+                ('- Video: Blender, style clay\n', (), 2, 'no such style: clay (the styles are: blocky, cute, mud)')):
+            film = self.film(line, name=f'film-{code}-{len(line)}-{len(args)}')
+            self.assertEqual(self.run_tool(STYLE, 'copy', *args, '--film', film), (code, '', said + '\n'), line)
+            self.assertFalse(os.path.exists(os.path.join(film, 'blender')), line)
+        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', os.path.join(self.d, 'nowhere'))[0], 2)
+
+    def test_copy_replace_keeps_the_one_before(self):
+        film = self.film('> **Video:** Blender, style blocky.\n')
+        blender = os.path.join(film, 'blender')
+        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film)[0], 0)
+        v1 = read(os.path.join(blender, 'style.json'))
+        self.put('blocky', {**shipped('blocky'), 'version': 2})
+        code, out, _ = self.run_tool(STYLE, 'copy', '--film', film, '--replace')
+        self.assertEqual((code, out), (0, 'blender/style.json now holds blocky v2, frozen for this film; the one before (blocky v1) '
+                                          'is kept as blender/style-v1.json; takes made before were made in blocky v1\n'))
+        self.assertEqual(read(os.path.join(blender, 'style-v1.json')), v1)
+        self.assertEqual(style.load(None, film)['version'], 2)
+        brief = read(os.path.join(film, 'brief.md'))
+        code, out, _ = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
+        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v1, frozen for this film; the one before (blocky v2) '
+                                          'is kept as blender/style-v2.json; brief.md now says "- Video: Blender, style cute"; '
+                                          'takes made before were made in blocky v2\n'))
+        self.assertEqual(read(os.path.join(film, 'brief.md')), brief.replace('style blocky.', 'style cute.'))
+        self.assertEqual(style.load(None, film), style.resolve(shipped('cute')))
+        self.assertEqual(sorted(os.listdir(blender)), ['style-v1.json', 'style-v2.json', 'style.json'])
+        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film, '--replace')[:2], (0, 'blender/style.json already holds cute v1; left as it is\n'))
+        self.assertEqual(self.run_tool(STYLE, 'copy', 'cute', '--film', film)[0], 0)
+
+    def test_copy_replace_with_no_copy_yet_and_a_brief_it_cannot_write(self):
+        film = self.film()
+        code, out, _ = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
+        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v1, frozen for this film; brief.md now says '
+                                          '"- Video: Blender, style cute"\n'))
+        self.assertEqual(os.listdir(os.path.join(film, 'blender')), ['style.json'])
+        before = read(os.path.join(film, 'blender', 'style.json'))
+        with mock.patch.object(style.os, 'access', return_value=False):        # a brief this tool may not write
+            said = style.copy(film, 'blocky', replace=True)
+        self.assertEqual(said, ('refused', 'refused: brief.md cannot be changed by this tool; change its Video line to '
+                                          '"- Video: Blender, style blocky", then run this again'))
+        self.assertEqual(read(os.path.join(film, 'blender', 'style.json')), before)
+        self.assertEqual(os.listdir(os.path.join(film, 'blender')), ['style.json'])
+
+
+class Prompt(Case):
+    def test_prompt_blocky_exact(self):
+        self.assertEqual(self.run_tool(PROMPT, 'blocky', 'a grumpy baker in an apron'), (0, BAKER, ''))
+        self.assertEqual(self.run_tool(PROMPT, 'blocky', ' , a grumpy baker in an apron. ')[1], BAKER)
+        self.assertEqual(self.run_tool(PROMPT, 'blocky', ' . ')[0], 1)
+        self.assertEqual(self.run_tool(PROMPT, 'clay', 'a baker')[0], 2)
+
+    def test_prompt_prop_and_json(self):
+        self.put('clay', MINIMAL)
+        self.assertEqual(self.run_tool(PROMPT, 'blocky', 'a rolling pin', '--kind', 'prop')[1].splitlines()[0],
+                         'prompt: low-poly blocky voxel style, pixel-art textures, a rolling pin, single object, plain background, game asset')
+        self.assertEqual(self.run_tool(PROMPT, 'clay', 'a baker'), (0, 'prompt: a baker, T-pose, full body, plain background\n', ''))
+        got = json.loads(self.run_tool(PROMPT, 'cute', 'a cat', '--json')[1])
+        self.assertEqual(got, {'style': 'cute', 'version': 1, 'kind': 'character', 'generator': None,
+                               'prompt': 'cute stylised chibi 3D style, smooth rounded shapes, soft pastel colours, a cat, big round head, '
+                                         'small body, simple face with a closed mouth, T-pose, full body, plain background, game asset',
+                               'avoid': 'realistic, photoreal, horror, sharp edges, detailed teeth, open mouth'})
+
+    def test_prompt_film_frozen(self):
+        film = self.film()
+        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film)[0], 0)
+        self.put('blocky', {**shipped('blocky'), 'version': 2, 'modelling': {'prompt_prefix': 'clay'}})
+        self.assertEqual(self.run_tool(PROMPT, 'blocky', 'a baker')[1].splitlines()[0], 'prompt: clay, a baker, T-pose, full body, plain background')
+        self.assertEqual(self.run_tool(PROMPT, '--film', film, 'a grumpy baker in an apron'), (0, BAKER, ''))
+        self.assertEqual(self.run_tool(PROMPT, 'blocky', 'a grumpy baker in an apron', '--film', film)[1], BAKER)
+        self.assertEqual(self.run_tool(PROMPT, 'cute', 'a baker', '--film', film)[0], 1)
+        self.assertEqual(self.run_tool(PROMPT, '--film', self.film(name='bare'), 'a baker')[0], 2)
+
+
+class NewFilm(Case):
+    def new_film(self, *more):
+        film = os.path.join(self.d, 'the-style-film')
+        return (film,) + self.run_tool(NEW_FILM, film, '--title', 'The Style Film', '--code', 'STY', '--date', '2026-12-21', *more)
+
+    def test_new_film_copies_style(self):
+        film, code, out, err = self.new_film('--video', 'blender', '--style', 'blocky')
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(style.load(None, film), style.resolve(shipped('blocky')))
+        self.assertIn(', generations/upload-registry.json, blender/style.json\n', out)
+        self.assertTrue(out.endswith('  Blender: the film renders in Blender, style blocky; blender/style.json holds blocky v1, frozen for this film.\n'), out)
+        film, code, out, err = self.new_film('--video', 'blender', '--style', 'blocky')
+        self.assertEqual((code, err), (0, ''))
+        self.assertIn('blender/style.json', out.split('kept as they were: ')[1])
+        self.put('blocky', {**shipped('blocky'), 'version': 2})
+        film, code, out, _ = self.new_film('--video', 'blender', '--style', 'blocky')
+        self.assertEqual(code, 0)
+        self.assertIn('note: refused: blender/style.json holds blocky v1, which differs from the preset blocky v2', out)
+        self.assertNotIn('Blender: the film renders', out)
+        film, code, out, _ = self.new_film('--video', 'blender', '--style', 'cute')
+        self.assertIn(f'note: or change the film\'s style with tools/blender/style.py copy cute --film {os.path.relpath(film, STUDIO)} --replace', out)
+        self.assertEqual(style.load(None, film)['version'], 1)
+
+    def test_new_film_unknown_style_refused(self):
+        self.put('mud', {'id': 'mud', 'version': 1})
+        for name, said in (('clay', '--style clay: no such style (the styles are: blocky, cute, mud)\n'),
+                           ('mud', '--style mud: the style has problems; run tools/blender/style.py check mud\n')):
+            film, code, out, err = self.new_film('--video', 'blender', '--style', name)
+            self.assertEqual((code, out, err), (1, '', said))
+            self.assertFalse(os.path.exists(film))
+
+
+if __name__ == '__main__':
+    unittest.main()
