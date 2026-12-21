@@ -13,7 +13,7 @@ import { PageBody, StageTitle } from '@/components/shell/StageTitle';
 import { Btn } from '@/components/shell/atoms';
 import { IconChevronDown, IconSearch } from '@/components/shell/icons';
 import { LibThumb, PlayButton, usePlayer } from '@/components/library/FromLibrary';
-import { audioOf, fileUrl, KIND_FOLDER, useLibrary, type LibraryItem, type LibraryKind } from '@/components/library/data';
+import { audioOf, fileUrl, KIND_FOLDER, reusableById, useLibrary, type LibraryItem, type LibraryKind } from '@/components/library/data';
 import type { FilmRef } from '@/server/types';
 import { cn } from '@/lib/utils';
 import { usePresence } from '@/components/shell/Reveal';
@@ -256,7 +256,7 @@ export function LibraryPage() {
                     {it.character?.role && <span className="line-clamp-2 text-[12px] leading-[1.4] text-ink-3">{it.character.role}</span>}
                     <span className="mt-0.5 flex flex-wrap gap-1">
                       {tags.map(([r, label]) => {
-                        const on = r === 'voice' ? has('preview') || (!!it.voice?.voiceId && (it.voice.voiceIdKind === 'saved voice' || it.voice.voiceIdKind === 'fal voice')) : has(r);
+                        const on = r === 'voice' ? has('preview') || reusableById(it) : has(r);
                         return <span key={r} className={cn('rounded-[6px] border px-1.5 text-[11px]', on ? 'border-edge text-[#D4D4D8]' : 'border-dashed border-edge-strong text-mute')}>{label}</span>;
                       })}
                     </span>
