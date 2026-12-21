@@ -8,13 +8,17 @@ Higgsfield only when a later job must speak new words in it, and then --voice-id
                                                                             character's option, a library voice's preview)
     FILM=<film> .venv/bin/python tools/voices/pick.py C01 --voice-id <id> [--voice-type preset|element] --source '<text>'
         [--note '...']                                                                            a voice Higgsfield can reuse
+    FILM=<film> .venv/bin/python tools/voices/pick.py C01 --voice-id fal:<endpoint>#<voice> --voice-type fal [--preview FILE]
+        --source '<text>'                                                       a voice on fal.ai (a Blender film's, fal_tts.py)
 With an option number: the option's voice_id and voice_type go into cast.json when it has one (a preset is reusable as it
 is); a voice from the face or a variant has none until it is saved with create_voice_from_confirmed_audio, and then
 --voice-id records the saved voice (its source keeps "option N"). cast.json per character: name, voice_id (only for a
 voice Higgsfield can reuse), voice_type, source, preview (the picked preview file, film-relative), note, model. A changed
 voice keeps the old one under "history", so a saved voice is never lost. Old cast.json entries (a voice id and no
-preview) read as they are. The
-character's name comes from options.json, else cast.json, else its folder (cast/C01-agnes: Agnes).
+preview) read as they are. A
+fal option (fal_tts.py's) is reusable as it is: its voice_id "fal:<endpoint>#<voice>", voice_type fal, the endpoint's
+label as model and its "fal" block (endpoint, voice, settings) go into cast.json; a --voice-id fal:… builds the block from
+the id, with the endpoint's own settings. The character's name comes from options.json, else cast.json, else its folder (cast/C01-agnes: Agnes).
   --test   prints how to hear the picked voice on the character's sample lines, from voices/spec.py (no call is made
            here); only --test loads spec.py, which is the film's own Python: a plain pick, which the harness runs on
            every press, never runs it"""
@@ -34,8 +38,10 @@ note = opt('--note', ''); preview_arg = opt('--preview'); vid = opt('--voice-id'
 test = '--test' in a; a = [x for x in a if x != '--test']
 S_ = film.load_spec(F, required=False) if test else None
 SPEC = getattr(S_, 'SPEC', {}) if S_ else {}
-if vtype and vtype not in ('preset', 'element'):
-    sys.exit('--voice-type is preset or element')
+if vtype and vtype not in ('preset', 'element', 'fal'):
+    sys.exit('--voice-type is preset, element or fal')
+if vtype == 'fal' and not film.fal_voice(vid):
+    sys.exit('--voice-type fal needs --voice-id fal:<endpoint>#<voice>')
 if not a:
     sys.exit(__doc__)
 cid = a[0]; num = int(a[1]) if len(a) > 1 else None
@@ -53,6 +59,7 @@ def folder_name(cid):
 name = ((SPEC.get(cid) or {}).get('name') or (O.get(cid) or {}).get('name') or (C.get(cid) or {}).get('name')
         or folder_name(cid) or cid)
 model = None
+fal = None
 
 if num is not None:
     if cid not in O:
@@ -65,7 +72,9 @@ if num is not None:
     vtype = vtype or o.get('voice_type') or ('preset' if kind == 'preset' and vid else None)
     if kind == 'variant':
         vid, vtype = (vid if vtype == 'element' else None), (vtype if vtype == 'element' else None)
-    what = {'preset': 'preset', 'face': 'from the face', 'variant': 'variant'}.get(kind, '')
+    if kind == 'fal':
+        vtype, fal = 'fal', o.get('fal')
+    what = {'preset': 'preset', 'face': 'from the face', 'variant': 'variant', 'fal': 'fal.ai'}.get(kind, '')
     source = source or (f'{what} option {num}'.strip() + (f" ({o['round']} round)" if o.get('round') else ''))
     preview = o.get('file')
     O[cid]['chosen'] = dict(option=num, note=note, voice_id=vid)
@@ -99,9 +108,11 @@ elif vid:
 else:
     sys.exit('say which voice: an option number, --preview FILE, or --voice-id ID')
 
+if vtype == 'fal' and not fal:
+    fal = dict(zip(('endpoint', 'voice'), film.fal_voice(vid)), settings={})
 row = C.setdefault(cid, {})
 if (row.get('voice_id') and row.get('voice_id') != vid and (vid or preview)) or (preview and row.get('preview') and row['preview'] != preview):
-    row.setdefault('history', []).append({k: row[k] for k in ('voice_id', 'voice_type', 'source', 'preview', 'note') if k in row})
+    row.setdefault('history', []).append({k: row[k] for k in ('voice_id', 'voice_type', 'source', 'preview', 'note', 'fal') if k in row})
     if not vid:
         row.pop('voice_id', None); row.pop('voice_type', None)
 row['name'] = name
@@ -112,7 +123,11 @@ if vtype:
 row['source'] = source
 if preview:
     row['preview'] = preview
-row['model'] = 'elevenlabs_v4'
+row['model'] = film.fal_label(fal['endpoint']) if fal else 'elevenlabs_v4'
+if fal:
+    row['fal'] = fal
+else:
+    row.pop('fal', None)
 if note:
     row['note'] = note
 json.dump(C, open(cj, 'w'), indent=1, ensure_ascii=False)
@@ -123,6 +138,8 @@ if not vid:
     print('  recorded: the preview is the voice; element_line.py cuts the element line from it. Only if a later job must\n'
           '  speak new words in it: save it (upload the preview, create_voice_from_confirmed_audio), then\n'
           f'  pick.py {cid} --voice-id <the saved id> --voice-type element')
+if fal:
+    print('  a voice on fal.ai: no element line and no video element; next, record the lines (fal_tts.py record quote)')
 
 if test:
     samples = SPEC.get(cid, {}).get('samples', [])

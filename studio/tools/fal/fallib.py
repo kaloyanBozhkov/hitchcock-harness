@@ -20,7 +20,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     price(endpoint, items, s=None) -> {usd, eur, per_item_usd, per_item_units, source, checked, unit, unit_usd, old}
                                                  per request, or per characters (the catalogue's price "by")
     Quotes
-    quote(film, endpoint, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False) -> dict
+    quote(film, endpoint, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None) -> dict
     quote_line(q) -> str                         the line a quote prints
     is_file(v), film_file(film, rel) -> rel      a film file in an input; its film-relative path, or FalError (outside, missing)
     dig(obj, path), put(obj, path, value)        a value at a dotted input or result key ("voice_setting.voice_id")
@@ -924,13 +924,13 @@ def _files(payloads, ep):
             for p in payloads for k, v in p.items() if is_file(v)]
 
 
-def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False):
+def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None):
     """Price a fal job, write its quote ($FILM/fal/quotes/<QID>.json) and its card (top of "Paid jobs on fal.ai").
     The card asks for a go unless `go` names what covers it, HARNESS_FAL_ASK is "uncovered" and the film stays within
-    its cap: then it is a record without "ask", and the job may run. Over the cap it always asks. Every word given
-    goes through scrub() before it is written anywhere."""
+    its cap: then it is a record without "ask", and the job may run. Over the cap it always asks. note: a line for the
+    card under the words. Every word given goes through scrub() before it is written anywhere."""
     film = _film(film)
-    what, stage, label, go = (scrub(x) if isinstance(x, str) else x for x in (what, stage, label, go))
+    what, stage, label, go, note = (scrub(x) if isinstance(x, str) else x for x in (what, stage, label, go, note))
     s = settings()
     ep = endpoint(eid, s)
     payloads = _inputs(film, ep, items)
@@ -967,8 +967,12 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
     prompt_key = ep['fields'].get('prompt') or ep['fields'].get('text')
     if prompt_key and isinstance(payloads[0].get(prompt_key), str):
         lines.append(f'Words: {payloads[0][prompt_key][:300]}')
+    if note:
+        lines.append(note)
     lines.append(f'Price: {say(p["eur"])}, about ${cents(p["usd"])} ({price_words(p)}), at €{p["eur_per_usd"]} a dollar '
                  f'({p["rate_checked"]}).')
+    if not key():
+        lines.append('No FAL_KEY yet: the price is the catalogue\'s; the run needs the key (fal.ai › API keys).')
     lines.append(f'fal budget: €{cents(eur_spent)} spent of €{money(eur_cap)} ({cap_from})'
                  + (f', {without} row{"s" if without > 1 else ""} at today\'s rate' if without else '')
                  + f'; {say(after)} after it.')

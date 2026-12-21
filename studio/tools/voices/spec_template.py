@@ -37,3 +37,4 @@ GAP_BEFORE = {            # where the script writes a pause (or an interruption:
 TEMPO = 1.2               # atempo on every take (pitch kept); 1.0 = as spoken; or per character: {'C01': 1.25, 'default': 1.2}
 EQUIV = {'40': 'forty'}   # transcript folding: how Whisper may write the film's numbers
 ALLOW_EVENTS = set()      # line ids whose transcript may contain a non-speech event ([laughs]); others are marked to check
+CONTEXT = set()           # fal_tts.py: line ids spoken after the line before them, as a part of 1 or 2 words always is

@@ -8,6 +8,8 @@
 - the lines' input: parts_of() (a line's parts at its (beat)s), clean() (a part's words without [directions]),
   raw_take() (the newest raw take of a part in audio/raw/), todo() (the parts still to speak), shared by record.py and
   fal_tts.py
+- a voice on fal.ai: fal_id() makes "fal:<endpoint>#<voice>", the voice id a fal pick records; fal_voice() reads it
+  back; fal_label() is the endpoint's name in tools/fal/endpoints.json
 - small ffmpeg helpers (trim to speech edges, silence, concat, atempo, dur)"""
 import importlib.util, json, os, re, shutil, subprocess, sys, time
 
@@ -16,6 +18,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'lib'))
 import stt as _stt                                   # tools/lib/stt.py: Whisper through uv
 FFMPEG = os.environ.get('HARNESS_FFMPEG') or 'ffmpeg'
 FFPROBE = os.environ.get('HARNESS_FFPROBE') or 'ffprobe'
+FAL_ID = re.compile(r'^fal:([a-z0-9][a-z0-9._-]*(?:/[a-z0-9._-]+)+)#(.+)$')
+FAL_CATALOGUE = os.path.join(os.path.dirname(HERE), 'fal', 'endpoints.json')
 
 
 def film_root(argv=None):
@@ -55,6 +59,23 @@ def path_of(F, rel):
 
 
 def lines_file(F): return os.path.join(F, 'audio', 'lines.json')
+
+
+def fal_id(endpoint, voice): return f'fal:{endpoint}#{voice}'
+
+
+def fal_voice(vid):
+    """(endpoint, voice) of a fal voice id "fal:<endpoint>#<voice>"; None for any other id."""
+    m = FAL_ID.match(vid or '')
+    return (m.group(1), m.group(2)) if m else None
+
+
+def fal_label(endpoint):
+    """The endpoint's label in the fal catalogue ("ElevenLabs v4"); the id itself when it is not there."""
+    try:
+        return json.load(open(FAL_CATALOGUE, encoding='utf-8'))['endpoints'][endpoint]['label']
+    except (OSError, ValueError, KeyError):
+        return endpoint
 
 
 def parts_of(tags, parts, beat):

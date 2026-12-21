@@ -45,6 +45,7 @@ export default [
   { file: 'scripts/encoding-test.ts', tier: 'quick', covers: ['src/server/encoding.ts', 'src/server/answer.ts', 'src/instrumentation.ts', 'src/app/api/films/[film]/state/route.ts', 'src/app/api/films/[film]/thread/route.ts'], secs: 1 },
   { file: 'scripts/experiments-test.ts', tier: 'quick', covers: ['src/server/experiments.ts', 'src/app/api/experiments/**'], secs: 2 },
   { file: 'scripts/fadefrom-test.ts', tier: 'slow', covers: ['src/components/edit/fades.ts', 'src/components/edit/controls.ts', 'src/server/edit/render.ts', 'src/server/edit/hear.ts', 'src/components/feed/hearIt.ts', 'src/components/edit/Viewer.tsx'], secs: 4 },
+  { file: 'scripts/fal-voices-test.ts', tier: 'slow', covers: ['studio/tools/voices/**', 'studio/tools/fal/**', 'src/server/library/sources.ts'], secs: 15 },
   { file: 'scripts/fal-test.ts', tier: 'quick', covers: ['src/server/fal.ts', 'src/server/envLocal.ts', 'src/server/childEnv.ts', 'src/server/settings.ts', 'src/server/films/read/spend.ts', 'studio/tools/fal/**', 'studio/tools/blender/generate.py'], secs: 2 },
   { file: 'scripts/files-test.ts', tier: 'slow', covers: ['src/server/edit/files.ts', 'src/components/edit/placeFile.ts', 'src/components/edit/model.ts', 'src/fixtures/files.ts'], secs: 21 },
   { file: 'scripts/film-status-test.ts', tier: 'quick', covers: ['scripts/film-status.ts', 'src/server/films/read/**'], secs: 1 },

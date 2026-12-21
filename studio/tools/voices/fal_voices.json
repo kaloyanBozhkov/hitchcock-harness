@@ -1,0 +1,493 @@
+{
+ "_about": [
+  "The preset voices of the fal voice endpoints (tools/fal/endpoints.json): their ids, a gender and a few words, and how each endpoint reads delivery directions. Facts read on fal.ai; fal_tts.py checks a --voice against them and Alma picks up to 3 a round per endpoint from them. Described in: tools/voices/README.md (On fal.ai)",
+  "tags: 'brackets' reads [audio tags]; 'parens' reads only the interjections in parentheses, (laughs), and <#0.4#> pauses; 'none' reads neither. ids: 'any' also takes an ElevenLabs voice id, 'clones' a voice cloned for this film."
+ ],
+ "checked": "2026-12-21",
+ "endpoints": {
+  "elevenlabs/tts/eleven-v4": {
+   "tags": "brackets",
+   "ids": "any",
+   "voices": [
+    {
+     "id": "Aria",
+     "gender": "female",
+     "words": "expressive, American"
+    },
+    {
+     "id": "Roger",
+     "gender": "male",
+     "words": "confident, American"
+    },
+    {
+     "id": "Sarah",
+     "gender": "female",
+     "words": "soft, young, American"
+    },
+    {
+     "id": "Laura",
+     "gender": "female",
+     "words": "upbeat, young, American"
+    },
+    {
+     "id": "Charlie",
+     "gender": "male",
+     "words": "natural, Australian"
+    },
+    {
+     "id": "George",
+     "gender": "male",
+     "words": "warm, British, middle-aged"
+    },
+    {
+     "id": "Callum",
+     "gender": "male",
+     "words": "intense, transatlantic"
+    },
+    {
+     "id": "River",
+     "gender": "neutral",
+     "words": "calm, American"
+    },
+    {
+     "id": "Liam",
+     "gender": "male",
+     "words": "articulate, young, American"
+    },
+    {
+     "id": "Charlotte",
+     "gender": "female",
+     "words": "sultry, Swedish accent"
+    },
+    {
+     "id": "Alice",
+     "gender": "female",
+     "words": "confident, British"
+    },
+    {
+     "id": "Matilda",
+     "gender": "female",
+     "words": "friendly, American"
+    },
+    {
+     "id": "Will",
+     "gender": "male",
+     "words": "friendly, young, American"
+    },
+    {
+     "id": "Jessica",
+     "gender": "female",
+     "words": "expressive, young, American"
+    },
+    {
+     "id": "Eric",
+     "gender": "male",
+     "words": "friendly, middle-aged, American"
+    },
+    {
+     "id": "Chris",
+     "gender": "male",
+     "words": "casual, American"
+    },
+    {
+     "id": "Brian",
+     "gender": "male",
+     "words": "deep, middle-aged, American"
+    },
+    {
+     "id": "Daniel",
+     "gender": "male",
+     "words": "authoritative, British"
+    },
+    {
+     "id": "Lily",
+     "gender": "female",
+     "words": "warm, British"
+    },
+    {
+     "id": "Rachel",
+     "gender": "female",
+     "words": "calm, young, American"
+    },
+    {
+     "id": "Bill",
+     "gender": "male",
+     "words": "trustworthy, older, American"
+    },
+    {
+     "id": "Adam",
+     "gender": "male",
+     "words": "deep, American"
+    }
+   ],
+   "page": "https://fal.ai/models/elevenlabs/tts/eleven-v4/api"
+  },
+  "elevenlabs/tts/eleven-v4-turbo": {
+   "tags": "brackets",
+   "ids": "any",
+   "voices": [
+    {
+     "id": "Aria",
+     "gender": "female",
+     "words": "expressive, American"
+    },
+    {
+     "id": "Roger",
+     "gender": "male",
+     "words": "confident, American"
+    },
+    {
+     "id": "Sarah",
+     "gender": "female",
+     "words": "soft, young, American"
+    },
+    {
+     "id": "Laura",
+     "gender": "female",
+     "words": "upbeat, young, American"
+    },
+    {
+     "id": "Charlie",
+     "gender": "male",
+     "words": "natural, Australian"
+    },
+    {
+     "id": "George",
+     "gender": "male",
+     "words": "warm, British, middle-aged"
+    },
+    {
+     "id": "Callum",
+     "gender": "male",
+     "words": "intense, transatlantic"
+    },
+    {
+     "id": "River",
+     "gender": "neutral",
+     "words": "calm, American"
+    },
+    {
+     "id": "Liam",
+     "gender": "male",
+     "words": "articulate, young, American"
+    },
+    {
+     "id": "Charlotte",
+     "gender": "female",
+     "words": "sultry, Swedish accent"
+    },
+    {
+     "id": "Alice",
+     "gender": "female",
+     "words": "confident, British"
+    },
+    {
+     "id": "Matilda",
+     "gender": "female",
+     "words": "friendly, American"
+    },
+    {
+     "id": "Will",
+     "gender": "male",
+     "words": "friendly, young, American"
+    },
+    {
+     "id": "Jessica",
+     "gender": "female",
+     "words": "expressive, young, American"
+    },
+    {
+     "id": "Eric",
+     "gender": "male",
+     "words": "friendly, middle-aged, American"
+    },
+    {
+     "id": "Chris",
+     "gender": "male",
+     "words": "casual, American"
+    },
+    {
+     "id": "Brian",
+     "gender": "male",
+     "words": "deep, middle-aged, American"
+    },
+    {
+     "id": "Daniel",
+     "gender": "male",
+     "words": "authoritative, British"
+    },
+    {
+     "id": "Lily",
+     "gender": "female",
+     "words": "warm, British"
+    },
+    {
+     "id": "Rachel",
+     "gender": "female",
+     "words": "calm, young, American"
+    },
+    {
+     "id": "Bill",
+     "gender": "male",
+     "words": "trustworthy, older, American"
+    },
+    {
+     "id": "Adam",
+     "gender": "male",
+     "words": "deep, American"
+    }
+   ],
+   "page": "https://fal.ai/models/elevenlabs/tts/eleven-v4-turbo/api"
+  },
+  "fal-ai/minimax/speech-2.8-hd": {
+   "tags": "parens",
+   "ids": "clones",
+   "voices": [
+    {
+     "id": "Wise_Woman",
+     "gender": "female",
+     "words": "wise, mature"
+    },
+    {
+     "id": "Friendly_Person",
+     "gender": "neutral",
+     "words": "friendly"
+    },
+    {
+     "id": "Inspirational_girl",
+     "gender": "female",
+     "words": "bright, young"
+    },
+    {
+     "id": "Deep_Voice_Man",
+     "gender": "male",
+     "words": "deep"
+    },
+    {
+     "id": "Calm_Woman",
+     "gender": "female",
+     "words": "calm"
+    },
+    {
+     "id": "Casual_Guy",
+     "gender": "male",
+     "words": "casual"
+    },
+    {
+     "id": "Lively_Girl",
+     "gender": "female",
+     "words": "lively, young"
+    },
+    {
+     "id": "Patient_Man",
+     "gender": "male",
+     "words": "patient, gentle"
+    },
+    {
+     "id": "Young_Knight",
+     "gender": "male",
+     "words": "young, bold"
+    },
+    {
+     "id": "Determined_Man",
+     "gender": "male",
+     "words": "determined"
+    },
+    {
+     "id": "Lovely_Girl",
+     "gender": "female",
+     "words": "sweet, young"
+    },
+    {
+     "id": "Decent_Boy",
+     "gender": "male",
+     "words": "polite, young"
+    },
+    {
+     "id": "Imposing_Manner",
+     "gender": "male",
+     "words": "imposing, low"
+    },
+    {
+     "id": "Elegant_Man",
+     "gender": "male",
+     "words": "elegant"
+    },
+    {
+     "id": "Abbess",
+     "gender": "female",
+     "words": "stern, older"
+    },
+    {
+     "id": "Sweet_Girl_2",
+     "gender": "female",
+     "words": "sweet"
+    },
+    {
+     "id": "Exuberant_Girl",
+     "gender": "female",
+     "words": "exuberant"
+    }
+   ],
+   "page": "https://fal.ai/models/fal-ai/minimax/speech-2.8-hd/api"
+  },
+  "resemble-ai/chatterboxhd/text-to-speech": {
+   "tags": "none",
+   "ids": "reference",
+   "voices": [
+    {
+     "id": "Aurora",
+     "gender": "female",
+     "words": null
+    },
+    {
+     "id": "Blade",
+     "gender": "male",
+     "words": null
+    },
+    {
+     "id": "Britney",
+     "gender": "female",
+     "words": null
+    },
+    {
+     "id": "Carl",
+     "gender": "male",
+     "words": null
+    },
+    {
+     "id": "Cliff",
+     "gender": "male",
+     "words": null
+    },
+    {
+     "id": "Richard",
+     "gender": "male",
+     "words": null
+    },
+    {
+     "id": "Rico",
+     "gender": "male",
+     "words": null
+    },
+    {
+     "id": "Siobhan",
+     "gender": "female",
+     "words": null
+    },
+    {
+     "id": "Vicky",
+     "gender": "female",
+     "words": null
+    }
+   ],
+   "page": "https://fal.ai/models/resemble-ai/chatterboxhd/text-to-speech/api"
+  },
+  "fal-ai/kokoro/american-english": {
+   "tags": "none",
+   "voices": [
+    {
+     "id": "af_heart",
+     "gender": "female",
+     "words": "American"
+    },
+    {
+     "id": "af_alloy",
+     "gender": "female",
+     "words": "American"
+    },
+    {
+     "id": "af_aoede",
+     "gender": "female",
+     "words": "American"
+    },
+    {
+     "id": "af_bella",
+     "gender": "female",
+     "words": "American"
+    },
+    {
+     "id": "af_jessica",
+     "gender": "female",
+     "words": "American"
+    },
+    {
+     "id": "af_kore",
+     "gender": "female",
+     "words": "American"
+    },
+    {
+     "id": "af_nicole",
+     "gender": "female",
+     "words": "American"
+    },
+    {
+     "id": "af_nova",
+     "gender": "female",
+     "words": "American"
+    },
+    {
+     "id": "af_river",
+     "gender": "female",
+     "words": "American"
+    },
+    {
+     "id": "af_sarah",
+     "gender": "female",
+     "words": "American"
+    },
+    {
+     "id": "af_sky",
+     "gender": "female",
+     "words": "American"
+    },
+    {
+     "id": "am_adam",
+     "gender": "male",
+     "words": "American"
+    },
+    {
+     "id": "am_echo",
+     "gender": "male",
+     "words": "American"
+    },
+    {
+     "id": "am_eric",
+     "gender": "male",
+     "words": "American"
+    },
+    {
+     "id": "am_fenrir",
+     "gender": "male",
+     "words": "American"
+    },
+    {
+     "id": "am_liam",
+     "gender": "male",
+     "words": "American"
+    },
+    {
+     "id": "am_michael",
+     "gender": "male",
+     "words": "American"
+    },
+    {
+     "id": "am_onyx",
+     "gender": "male",
+     "words": "American"
+    },
+    {
+     "id": "am_puck",
+     "gender": "male",
+     "words": "American"
+    },
+    {
+     "id": "am_santa",
+     "gender": "male",
+     "words": "American"
+    }
+   ],
+   "page": "https://fal.ai/models/fal-ai/kokoro/american-english/api"
+  }
+ }
+}
