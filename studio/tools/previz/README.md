@@ -11,7 +11,9 @@ board, and the generation's shots file for the pre-submit check.
   `.venv/bin/python tools/previz/blender_run.py <script>.py -- --film $FILM [flags]`. The kit refuses a headless run that
   did not come through it. Waiting runs are served first come, first served (a numbered ticket each). Runs that render
   nothing (`--project`, `--shots-file`, `--build`, `--facts`, `build_location.py`) never wait behind renders: they have their own fast
-  lane (`FAST_SLOTS`, 3). Every run ends with `blender_run: <lane> slot N, waited W s, ran R s, exit E`.
+  lane (`FAST_SLOTS`, 3). A Blender film's beauty renders (`--beauty`) have a lane of their own too (`BEAUTY_SLOTS`, 2, and
+  their own memory need; the rules are in `blender_run.py`'s docstring). Every run ends with
+  `blender_run: <lane> slot N, waited W s, ran R s, exit E`.
   Three is the ceiling, not a promise: a render also waits while the Mac has no room for one more
   (the first ones always start; a further one needs normal memory pressure and about 3 GB free, `MEM_NEED_GB`). A waiting
   run says `waiting for memory...`; that is the wrapper doing its job, not a hang. Each render prints the memory free at
