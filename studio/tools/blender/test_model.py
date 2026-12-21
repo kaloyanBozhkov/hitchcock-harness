@@ -573,7 +573,7 @@ class TestLibraryModel(Case):
             model.replace_whole(os.path.join(self.folder, 'meta.json'), None, before)
 
     def test_a_stale_lock_is_taken_by_one_waiter(self):
-        """Waiters that find the same stale lock take it over one at a time: it is renamed aside before a new one is made."""
+        """Waiters that find the same stale lock take it over one at a time: only the waiter that makes <lock>.takeover removes it, after looking at it again."""
         import schema, threading, time
         path = self.write(os.path.join(self.d, 'meta.json'), '{}')
         self.write(path + '.lock', '')

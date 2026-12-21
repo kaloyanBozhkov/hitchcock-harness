@@ -202,7 +202,9 @@ def _stale(lock):
     """Take a lock older than LOCK_STALE seconds (a writer that died) out of the way; True when the lock may be tried
     again at once. Only the waiter that makes <lock>.takeover, exclusively, may remove it, and only after looking at it
     again: so of two waiters only one takes a stale lock, and none removes a fresh one made meanwhile. (A lock renamed
-    aside could be the fresh one.) As the app's takeStale (src/server/actions/writes.ts)."""
+    aside could be the fresh one.) Two waiters can still overlap here only when a takeover holder died and several
+    arrive at once; a writer holds the lock for milliseconds, so this is accepted. As the app's takeStale
+    (src/server/actions/writes.ts)."""
     age = _age(lock)
     if age is None:
         return True                                     # let go of meanwhile
@@ -221,7 +223,8 @@ def _stale(lock):
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(lock)
     finally:
-        os.unlink(take)
+        with contextlib.suppress(FileNotFoundError):     # another waiter may have cleared an old takeover meanwhile
+            os.unlink(take)
     return True
 
 
@@ -230,12 +233,12 @@ def locked(path):
     """<path>.lock, made exclusively and removed after: one writer at a time, this tool's or the app's. A lock older
     than LOCK_STALE seconds is a writer that died, and is taken over (_stale)."""
     lock = path + '.lock'
-    for _ in range(LOCK_TRIES):
+    for i in range(LOCK_TRIES):
         try:
             os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
             break
         except FileExistsError:
-            if not _stale(lock):
+            if i == LOCK_TRIES - 1 or not _stale(lock):   # no takeover on the last try, as the app's
                 time.sleep(LOCK_WAIT)
     else:
         raise Changed(f'{os.path.basename(path)} is being written by another writer ({os.path.basename(lock)}); nothing written, try again')
