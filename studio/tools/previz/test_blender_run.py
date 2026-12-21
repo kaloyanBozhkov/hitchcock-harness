@@ -6,11 +6,12 @@ line and the runs log name the lane, first come first served, the exit code, -h)
 No real Blender runs: BLENDER_BIN is a small Python script written into a temp folder, which prints PREVIZ_SLOT and its
 args, sleeps STANDIN_SECONDS and exits with STANDIN_EXIT. Every file of the line (BLENDER_RUN_PREFIX, BLENDER_RUN_LOG)
 lives in that temp folder, so the real line is never touched; the folder is removed after."""
-import importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
+import fcntl, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from timing import FINAL_LINE   # the regex timing.py reads the final line with
 WRAPPER = os.path.join(HERE, 'blender_run.py')
-FINAL = re.compile(r'blender_run: (\w+) slot (\d+), waited ([\d.]+) s, ran ([\d.]+) s')   # timing.py's regex for the final line
 STANDIN = '''#!%s
 import os, sys, time
 tag = sys.argv[-1]
@@ -69,10 +70,28 @@ class Line(unittest.TestCase):
         return subprocess.Popen([sys.executable, WRAPPER, script] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, env=self.env(MEM_CHECK=0, **extra))
 
+    def started(self, p):
+        """p, once its output has reached the slot line (the run holds its slot from then on)"""
+        p.head = ''
+        while not p.head.endswith('\n') or not p.head.split('\n')[-2].startswith('slot '):
+            line = p.stdout.readline()
+            if not line: break
+            p.head += line
+        return p
+
+    def queued(self, lane, k):
+        """waits until k tickets wait in the lane's queue"""
+        q = {'render': self.prefix + '-queue', 'beauty': self.prefix + '-queue-beauty'}[lane]
+        end = time.time() + 10
+        while time.time() < end:
+            if os.path.isdir(q) and sum(1 for f in os.listdir(q) if '.' in f) >= k: return
+            time.sleep(0.05)
+        self.fail('%d tickets never waited in %s' % (k, q))
+
     def finish(self, p):
-        out = p.communicate(timeout=30)[0]
+        out = getattr(p, 'head', '') + p.communicate(timeout=30)[0]
         last = out.strip().split('\n')[-1]
-        m = FINAL.fullmatch(last.rsplit(', exit', 1)[0])
+        m = FINAL_LINE.fullmatch(last.rsplit(', exit', 1)[0])
         self.assertTrue(m, out)
         return dict(out=out, rc=p.returncode, slot_line=next(l for l in out.split('\n') if l.startswith('slot ')), lane=m.group(1), slot=int(m.group(2)), waited=float(m.group(3)),
                     standin=re.search(r'PREVIZ_SLOT=(\S+)', out).group(1))
@@ -131,8 +150,10 @@ def fake(free, level=1):
 
 
 def renders(*lanes):
-    """running renders as live_renders() gives them: 'r'/'b' a render/beauty started a while ago, 'R'/'B' a young one"""
-    return lambda: [('beauty' if c in 'bB' else 'render', c.isupper()) for c in lanes]
+    """running renders as live_renders() gives them, and the beauty slots they hold: 'r'/'b' a render/beauty started a
+    while ago, 'R'/'B' a young one"""
+    return dict(running=lambda: [('beauty' if c in 'bB' else 'render', c.isupper()) for c in lanes],
+                held=lambda: sum(1 for c in lanes if c in 'bB'))
 
 
 class Memory(Line):
@@ -142,40 +163,40 @@ class Memory(Line):
             for level in (1, 2, 4):
                 for n in range(7):
                     for young in range(n + 1):
-                        got = br.room('render', read=fake(free, level), running=renders(*('R' * young + 'r' * (n - young))))
+                        got = br.room('render', read=fake(free, level), **renders(*('R' * young + 'r' * (n - young))))
                         self.assertEqual(got, main_room(free, level, n, young, 3.0), (free, level, n, young))
         self.write('-mem-need', '0.7')
         br = self.load()
         for free in (1.0, 2.1, 2.8, 2.9, 3.5):
             for young in range(5):
-                got = br.room('render', read=fake(free), running=renders(*('R' * young + 'r' * (5 - young))))
+                got = br.room('render', read=fake(free), **renders(*('R' * young + 'r' * (5 - young))))
                 self.assertEqual(got, main_room(free, 1, 5, young, 0.7), (free, young))
 
     def test_previz_message(self):
         br = self.load()
-        self.assertEqual(br.room('render', read=fake(8.0), running=renders('R', 'R', 'r', 'r')),
+        self.assertEqual(br.room('render', read=fake(8.0), **renders('R', 'R', 'r', 'r')),
                          (False, '8.0 GB free, 3 GB needed, 2 renders just started', 8.0))
-        self.assertEqual(br.room('render', read=fake(8.0, 2), running=renders(*'rrrr')), (False, 'macOS reports memory pressure', 8.0))
-        self.assertEqual(br.room('render', read=fake(1.0), running=renders(*'RRR')), (True, '', 1.0), 'the floor of 4')
+        self.assertEqual(br.room('render', read=fake(8.0, 2), **renders(*'rrrr')), (False, 'macOS reports memory pressure', 8.0))
+        self.assertEqual(br.room('render', read=fake(1.0), **renders(*'RRR')), (True, '', 1.0), 'the floor of 4')
 
     def test_beauty(self):
         br = self.load()
-        self.assertEqual(br.room('beauty', read=fake(1.0), running=renders(*'RRRRR')), (True, '', 1.0), 'the first beauty render always starts')
-        self.assertTrue(br.room('beauty', read=fake(10.0), running=renders('b'))[0])
-        self.assertEqual(br.room('beauty', read=fake(5.0), running=renders('b')), (False, '5.0 GB free, 6 GB needed', 5.0))
-        self.assertEqual(br.room('beauty', read=fake(10.0, 2), running=renders('b'))[1], 'macOS reports memory pressure')
-        self.assertEqual(br.room('beauty', read=fake(10.0), running=renders('B'))[1], '10.0 GB free, 6 GB needed, 1 render just started')
-        self.assertTrue(br.room('beauty', read=fake(10.0), running=renders('b', 'R'))[0], 'a young previz counts 3 GB: 10 - 3 >= 6')
-        self.assertEqual(br.room('render', read=fake(8.0), running=renders('B', 'r', 'r', 'r'))[1], '8.0 GB free, 3 GB needed, 1 render just started',
+        self.assertEqual(br.room('beauty', read=fake(1.0), **renders(*'RRRRR')), (True, '', 1.0), 'the first beauty render always starts')
+        self.assertTrue(br.room('beauty', read=fake(10.0), **renders('b'))[0])
+        self.assertEqual(br.room('beauty', read=fake(5.0), **renders('b')), (False, '5.0 GB free, 6 GB needed', 5.0))
+        self.assertEqual(br.room('beauty', read=fake(10.0, 2), **renders('b'))[1], 'macOS reports memory pressure')
+        self.assertEqual(br.room('beauty', read=fake(10.0), **renders('B'))[1], '10.0 GB free, 6 GB needed, 1 render just started')
+        self.assertTrue(br.room('beauty', read=fake(10.0), **renders('b', 'R'))[0], 'a young previz counts 3 GB: 10 - 3 >= 6')
+        self.assertEqual(br.room('render', read=fake(8.0), **renders('B', 'r', 'r', 'r'))[1], '8.0 GB free, 3 GB needed, 1 render just started',
                          'a young beauty counts its 6 GB against a previz start')
-        self.assertTrue(br.room('render', read=fake(8.0), running=renders('R', 'r', 'r', 'r'))[0], 'a young previz counts 3 GB only')
-        self.assertTrue(br.room('render', read=fake(1.0), running=renders('b', 'b', 'r'))[0], 'the previz floor counts both lanes: 3 < 4')
-        self.assertFalse(br.room('render', read=fake(1.0), running=renders('b', 'b', 'r', 'r'))[0])
-        self.assertEqual(self.load(BEAUTY_MEM_NEED_GB=8).room('beauty', read=fake(7.0), running=renders('b'))[1], '7.0 GB free, 8 GB needed')
+        self.assertTrue(br.room('render', read=fake(8.0), **renders('R', 'r', 'r', 'r'))[0], 'a young previz counts 3 GB only')
+        self.assertTrue(br.room('render', read=fake(1.0), **renders('b', 'b', 'r'))[0], 'the previz floor counts both lanes: 3 < 4')
+        self.assertFalse(br.room('render', read=fake(1.0), **renders('b', 'b', 'r', 'r'))[0])
+        self.assertEqual(self.load(BEAUTY_MEM_NEED_GB=8).room('beauty', read=fake(7.0), **renders('b'))[1], '7.0 GB free, 8 GB needed')
         self.write('-beauty-mem-need', '4')
-        self.assertTrue(self.load(BEAUTY_MEM_NEED_GB=8).room('beauty', read=fake(5.0), running=renders('b'))[0], 'the live file changes the need')
-        self.assertTrue(self.load(MEM_CHECK=0).room('beauty', read=fake(0.5), running=renders('b', 'b'))[0])
-        self.assertEqual(br.room('fast', read=fake(0.1), running=renders('b', 'b', 'b')), (True, '', None))
+        self.assertTrue(self.load(BEAUTY_MEM_NEED_GB=8).room('beauty', read=fake(5.0), **renders('b'))[0], 'the live file changes the need')
+        self.assertTrue(self.load(MEM_CHECK=0).room('beauty', read=fake(0.5), **renders('b', 'b'))[0])
+        self.assertEqual(br.room('fast', read=fake(0.1), **renders('b', 'b', 'b')), (True, '', None))
 
     def test_running_files(self):
         br = self.load()
@@ -187,13 +208,53 @@ class Memory(Line):
         self.assertEqual(br.renders_running(), (2, 2))
         self.assertEqual(br.young_gb(br.live_renders()), 9.0)
 
+    def test_bad_live_need(self):
+        br = self.load()
+        for bad in ('inf', '-inf', 'nan', 'six'):
+            self.write('-beauty-mem-need', bad)
+            self.assertEqual(br.need_gb('beauty'), 6.0, bad)
+        br.need_gb = lambda lane: float('inf') if lane == 'beauty' else 3.0
+        self.assertEqual(br.young_gb([('render', True), ('render', False)]), 3.0, 'a lane with no young run adds nothing, not inf * 0')
+
+    def test_beauty_floor_from_locks(self):
+        """a stale beauty running file whose pid now belongs to a live process does not hold the first beauty render"""
+        br = self.load()
+        os.makedirs(br.RUNNING)
+        with open(os.path.join(br.RUNNING, str(os.getpid())), 'w') as fh: fh.write('beauty')
+        self.assertEqual(br.beauty_held(), 0)
+        self.assertEqual(br.room('beauty', read=fake(1.0)), (True, '', 1.0))
+        with open(br.LANES['beauty']['slot'] % 1, 'w') as sl:
+            fcntl.flock(sl, fcntl.LOCK_EX)
+            self.assertEqual(br.beauty_held(), 1)
+            self.assertEqual(br.room('beauty', read=fake(5.0)), (False, '5.0 GB free, 6 GB needed, 1 render just started', 5.0))
+        self.assertEqual(br.beauty_held(), 0)
+
+    def test_mem_gate(self):
+        """while another run holds the memory gate, a render neither checks memory nor takes a slot; a fast run never waits"""
+        br = self.load(MEM_CHECK=0)
+        checked, real, got = [], br.room, []
+        br.room = lambda lane: (checked.append(lane), real(lane))[1]
+        with open(br.MEM_GATE, 'w') as g:
+            fcntl.flock(g, fcntl.LOCK_EX)
+            br.acquire('fast')[0].close()
+            t = threading.Thread(target=lambda: got.append(br.acquire('render'))); t.start()
+            t.join(1.0)
+            self.assertTrue(t.is_alive())
+            self.assertEqual(checked, ['fast'])
+            self.assertFalse(os.path.exists(os.path.join(br.RUNNING, str(os.getpid()))))
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(checked, ['fast', 'render'])
+        self.assertEqual(got[0][1], 0)
+        got[0][0].close()
+
 
 class EndToEnd(Line):
     def test_beauty_lane(self):
         """BEAUTY_SLOTS=1: two beauty runs serialise while a previz render still starts; the final line, the slot line,
         the memory line, PREVIZ_SLOT and the runs log name the lane"""
-        a = self.start('take.py', ['--', '--film', 'F', '--beauty', 'draft', 'A'], BEAUTY_SLOTS=1, STANDIN_SECONDS=3); time.sleep(0.3)
-        b = self.start('take.py', ['--', '--film', 'F', '--beauty=final', 'B'], BEAUTY_SLOTS=1); time.sleep(0.3)
+        a = self.started(self.start('take.py', ['--', '--film', 'F', '--beauty', 'draft', 'A'], BEAUTY_SLOTS=1, STANDIN_SECONDS=3))
+        b = self.start('take.py', ['--', '--film', 'F', '--beauty=final', 'B'], BEAUTY_SLOTS=1); self.queued('beauty', 1)
         c = self.start('take.py', ['--', '--film', 'F', 'C'], BEAUTY_SLOTS=1)
         f = self.start('take.py', ['--', '--film', 'F', '--facts', 'D'])
         a, b, c, f = map(self.finish, (a, b, c, f))
@@ -214,10 +275,10 @@ class EndToEnd(Line):
     def test_previz_line(self):
         """SLOTS=1: previz runs serialise and start in ticket order, while a fast run starts at once"""
         order = os.path.join(self.tmp, 'order')
-        a = self.start('take.py', ['--', '--film', 'F', 'A'], SLOTS=1, STANDIN_SECONDS=1.2, STANDIN_ORDER=order); time.sleep(0.3)
+        a = self.started(self.start('take.py', ['--', '--film', 'F', 'A'], SLOTS=1, STANDIN_SECONDS=1.2, STANDIN_ORDER=order))
         rest = []
-        for tag in 'BCD':
-            rest.append(self.start('take.py', ['--', '--film', 'F', tag], SLOTS=1, STANDIN_SECONDS=0.1, STANDIN_ORDER=order)); time.sleep(0.2)
+        for k, tag in enumerate('BCD', 1):
+            rest.append(self.start('take.py', ['--', '--film', 'F', tag], SLOTS=1, STANDIN_SECONDS=0.1, STANDIN_ORDER=order)); self.queued('render', k)
         f = self.start('build_location.py', ['--', '--film', 'F', 'E'], SLOTS=1)
         a, f = self.finish(a), self.finish(f)
         b, c, d = map(self.finish, rest)
