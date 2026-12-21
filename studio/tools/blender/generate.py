@@ -91,7 +91,7 @@ def run(film, qid, timeout=900):
     words = payload.get(ep['fields'].get('prompt', ''))
     if isinstance(words, str):
         block['prompt'] = words
-    files = [v['file'] for v in payload.values() if isinstance(v, dict) and 'file' in v]
+    files = [v['file'] for v in payload.values() if fal.is_file(v)]
     if files:
         block['images'] = [os.path.relpath(os.path.join(film, f), os.path.join(folder, 'model')) for f in files]
     record = {'id': q['for'], 'name': 'Model', 'version': 1, 'made': '2026-01-01', 'height': 1.7,

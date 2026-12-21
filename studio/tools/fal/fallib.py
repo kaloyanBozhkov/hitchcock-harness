@@ -20,6 +20,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     Quotes
     quote(film, endpoint, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False) -> dict
     quote_line(q) -> str                         the line a quote prints
+    is_file(v), film_file(film, rel) -> rel      a film file in an input; its film-relative path, or FalError (outside, missing)
     load_quote(film, qid) -> dict, gate(film, qid) -> dict   (gate raises Waiting or Closed)
     run(film, qid, out_dir, name, timeout=900) -> [receipt]
     settle(film) -> (settled, not_billed)
@@ -694,7 +695,7 @@ def billing(job_ids, start, key):
 
 def _file_free(payload):
     """The input without its film files (the estimate prices by the other fields)."""
-    return {k: v for k, v in payload.items() if not (isinstance(v, dict) and 'file' in v)}
+    return {k: v for k, v in payload.items() if not is_file(v)}
 
 
 def price(ep, items, s=None):
@@ -776,6 +777,22 @@ def film_file(film, rel):
     return os.path.relpath(p, os.path.realpath(film))
 
 
+def is_file(v):
+    """A film file in an input: exactly {"file": "<path in the film>"}, nothing beside it."""
+    return isinstance(v, dict) and set(v) == {'file'}
+
+
+def _stray_file(v, top=True):
+    """A "file" key anywhere but as a film file at the top of an input ({"file": …, "x": 1}, or one nested deeper)."""
+    if isinstance(v, dict):
+        if 'file' in v and not (top and is_file(v)):
+            return True
+        return any(_stray_file(x, False) for x in v.values())
+    if isinstance(v, list):
+        return any(_stray_file(x, False) for x in v)
+    return False
+
+
 def _links(v):
     if isinstance(v, str):
         return bool(re.search(r'\b(?:https?|wss?)://', v))
@@ -797,12 +814,15 @@ def _inputs(film, ep, items):
         at = f'input {n}' if len(items) > 1 else 'the input'
         if _links(item):
             raise FalError(f'{at}: has a link; inputs are film files ({{"file": "<path in the film>"}}) and words')
+        if any(_stray_file(v) for v in item.values()):
+            raise FalError(f'{at}: a film file is written {{"file": "<path in the film>"}} and nothing beside it, at the top of '
+                           'the input')
         missing = [v for v in ep['fields'].values() if v not in item]
         if missing:
             raise FalError(f'{at}: does not fit {ep["id"]}: it needs {", ".join(missing)}')
         payload = dict(ep.get('defaults') or {})
         for k, v in item.items():
-            if isinstance(v, dict) and set(v) == {'file'}:
+            if is_file(v):
                 v = {'file': film_file(film, v['file'])}
             payload[k] = v
         out.append(payload)
@@ -831,7 +851,7 @@ def _files(payloads, ep):
     """Each film file of the inputs, with the words for its role."""
     roles = {v: r for r, v in ep['fields'].items()}
     return [{'label': ROLE_WORDS.get(roles.get(k), k), 'file': v['file']}
-            for p in payloads for k, v in p.items() if isinstance(v, dict) and 'file' in v]
+            for p in payloads for k, v in p.items() if is_file(v)]
 
 
 def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False):
@@ -1029,7 +1049,10 @@ def run(film, qid, out_dir, name, timeout=900):
         if job['state'] == 'quoted':
             payload = {}
             for key_, v in q['items'][i - 1]['input'].items():
-                payload[key_] = upload(os.path.join(film, v['file']), k) if isinstance(v, dict) and 'file' in v else v
+                if isinstance(v, dict) and 'file' in v and not is_file(v):
+                    raise FalError(f'item {i}: {key_} is not a film file as written ({{"file": …}} alone); quote it again')
+                # checked again here: a file swapped for a link out of the film since the quote is refused
+                payload[key_] = upload(os.path.join(os.path.realpath(film), film_file(film, v['file'])), k) if is_file(v) else v
             try:
                 sent = submit(q['endpoint'], payload, k)
             except SentUnknown:
@@ -1054,7 +1077,7 @@ def run(film, qid, out_dir, name, timeout=900):
             failed.append(job)
             continue
         download(_dig(result['output'], ep['output']), dest)
-        inputs = [v['file'] for v in q['items'][i - 1]['input'].values() if isinstance(v, dict) and 'file' in v]
+        inputs = [v['file'] for v in q['items'][i - 1]['input'].values() if is_file(v)]
         receipt = {'service': q['service'], 'endpoint': q['endpoint'], 'job_id': job['job_id'],
                    'cost': {'amount': usd, 'currency': 'USD'}, 'cost_eur': eur_i, 'cost_from': f'about ({price_words(q["price"])})',
                    'quote': q['id'], 'submitted': job['submitted'], 'finished': _now(), 'inference_s': result['inference_s'],

@@ -346,7 +346,11 @@ class Quote(Fal):
                 ({'endpoint': 'fal-ai/trellis-2', 'input': {'image_url': 'https://x.example/a.png'}}, 'the input: has a link'),
                 ({'endpoint': 'fal-ai/trellis-2', 'input': {'image_url': {'file': os.path.relpath(outside, self.film)}}}, 'outside the film'),
                 ({'endpoint': 'fal-ai/trellis-2', 'input': {'image_url': {'file': 'cast/none.png'}}}, 'cast/none.png: no such file in the film'),
-                ({'endpoint': 'fal-ai/trellis-2', 'input': [{}] * 21}, 'the input is one JSON object, or a list of 1 to 20')):
+                ({'endpoint': 'fal-ai/trellis-2', 'input': [{}] * 21}, 'the input is one JSON object, or a list of 1 to 20'),
+                ({'endpoint': 'fal-ai/trellis-2', 'input': {'image_url': {'file': '../outside.png', 'x': 1}}},
+                 'a film file is written {"file": "<path in the film>"} and nothing beside it'),
+                ({'endpoint': 'fal-ai/trellis-2', 'input': {'image_url': {'file': 'cast/C01-anna/pick.png'}, 'extra': [{'file': '../outside.png'}]}},
+                 'a film file is written')):
             code, out, err = self.quote(**args)
             self.assertEqual((code, out), (1, ''), args)
             self.assertIn(want, err, args)
@@ -510,6 +514,29 @@ class Run(Fal):
         self.assertIn(f'| $0.28 (€{eur(0.28):.2f}) |', rows[0])
         self.assertIn(f'| about $0.30 (€{eur(0.3):.2f}) |', rows[1])
         self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 0 rows; 1 not billed yet\n'))
+
+    def test_file_swapped_for_a_link_out_after_the_quote_refused(self):
+        self.go()
+        secret = self.put('secret.txt', 'TOP-SECRET')
+        pick = os.path.join(self.film, 'cast', 'C01-anna', 'pick.png')
+        os.remove(pick)
+        os.symlink(secret, pick)
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (1, 'cast/C01-anna/pick.png: outside the film; inputs are the film\'s own files\n'))
+        self.assertEqual((self.stand.uploads, self.stand.submits), ({}, 0))
+
+    def test_quote_edited_to_a_file_with_more_keys_refused(self):
+        self.go()
+        p = os.path.join(self.film, 'fal', 'quotes', 'C01-model-1.json')
+        q = self.quote_file()
+        q['items'][0]['input']['image_url'] = {'file': '../secret.txt', 'x': 1}
+        self.put('secret.txt', 'TOP-SECRET')
+        with open(p, 'w') as fh:
+            json.dump(q, fh)
+        code, _, err = self.run_quote()
+        self.assertEqual(code, 1)
+        self.assertIn('image_url is not a film file as written', err)
+        self.assertEqual((self.stand.uploads, self.stand.submits), ({}, 0))
 
     def test_never_overwrites_output(self):
         self.go()
