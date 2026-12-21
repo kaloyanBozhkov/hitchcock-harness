@@ -33,7 +33,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     Errors
     FalError (exit 1), NoFilm (2), Waiting and Closed (3), NoKey (4), StillRunning (5), SentUnknown (1)
 Standard library only (urllib). Tested by tools/fal/test_fal.py against tools/fal/standin.py, never the real fal."""
-import datetime, hashlib, json, mimetypes, os, re, sys, time, urllib.error, urllib.parse, urllib.request, uuid
+import datetime, hashlib, json, mimetypes, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
