@@ -7,6 +7,7 @@
 import { lineKind, mentionCtx, mentionsIn, namedBySection, namedCounts, noteWords, panelsPerPage, previzWindow, promptSections, runsOf, sentence, shotSections, voicedVideos, type RefLite } from '../src/components/lib/shotDetails';
 import { filmRel, shotDetailsHref, takeFromParam, takeParam } from '../src/components/lib/shotHref';
 import { boardPathOk, parsePanels, parsePrevizTake, previzPathOk } from '../src/server/films/read/previzTake';
+import { modelName } from '../src/components/takes/landed';
 
 let bad = 0;
 const check = (ok: boolean, what: string): void => { if (!ok) bad++; console.log(`${ok ? '✓' : '✗'} ${what}`); };
@@ -115,6 +116,8 @@ check(!!pt && pt.seconds === 28 && pt.take === 3 && pt.shots.length === 1, 'a pr
 check(parsePrevizTake({ shots: [] }, 'x') === undefined, 'a previz record with no length is not one');
 check(eq(parsePanels([{ n: 2, shot: '1', file: 'panels/02.png' }, { n: 1, shot: 1, file: 'panels/01.png' }, { n: 3, file: '../x.png' }], 'previz/X/storyboard/v4'),
   [{ n: 1, file: 'previz/X/storyboard/v4/panels/01.png', shot: '1' }, { n: 2, file: 'previz/X/storyboard/v4/panels/02.png', shot: '1' }]), 'panels read in order, made relative to the film, a path out refused');
+check(modelName('seedance_2_5') === 'Seedance 2.5' && modelName('happy_wan') === 'Happy Wan' && modelName('blender') === 'Blender' && modelName('new_model') === 'new_model' && modelName() === '',
+  'a record\'s model in words: Seedance 2.5, Happy Wan, Blender; one not known as written');
 
 console.log(bad ? `\n${bad} failed` : '\nall passed');
 process.exit(bad ? 1 : 0);

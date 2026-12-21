@@ -2,9 +2,10 @@
 // themselves and when they landed: fixtures/shots.ts and takesinbox-takes.ts. One of each kind: a pick-up with Alma's
 // findings record (FIX-cork-S2), a retake that is a Seedance draft with her record (S1), a retake with only its check
 // (S2: words missing) and a card that says not usable, a variation with a findings.md (S3), and one with nothing (S3's
-// take B).
+// take B); and a take rendered on Blender, the last to land (S1's take B, fixtures/blender.ts).
 import type { LandedMap } from '@/components/takes/landed';
 import { INBOX_SAMPLE } from './takesinbox-takes';
+import { BLENDER_LANDED } from './blender';
 
 const F = `assets/films/${INBOX_SAMPLE}`;
 const LANDED: LandedMap = {
@@ -38,5 +39,5 @@ const LANDED: LandedMap = {
 };
 
 export function mockLanded(film: string): LandedMap {
-  return film === INBOX_SAMPLE ? LANDED : {};
+  return film === INBOX_SAMPLE ? { ...LANDED, ...BLENDER_LANDED } : {};
 }

@@ -55,8 +55,8 @@ export const LEFT_SAMPLES: Record<Id, FilmRef> = {
   'sample-left-pickups': ref('sample-left-pickups', 'Sample · three pick-ups being made', 8),
   'sample-left-pickupqc': ref('sample-left-pickupqc', 'Sample · pick-ups with their own checks', 8),
   'sample-left-landed': ref('sample-left-landed', 'Sample · three pick-ups landed, not looked at', 8),
-  // the New takes page: five takes came back one morning (fixtures/takesinbox.ts)
-  'sample-takes-inbox': ref('sample-takes-inbox', 'Sample · five takes came back', 9),
+  // the New takes page: six takes came back one morning (fixtures/takesinbox.ts)
+  'sample-takes-inbox': ref('sample-takes-inbox', 'Sample · six takes came back', 9),
   // a later take of a scene, looked at, not in the film (its takes in fixtures/shots.ts newerSample)
   'sample-newer-take': ref('sample-newer-take', 'Sample · newer takes not in the film', 9),
   // a scene whose film's take is placed by its under.json (its takes in fixtures/shots.ts filmNumbersSample):

@@ -166,7 +166,7 @@ const LATER: Record<string, (t: TakeShots) => boolean> = {
   'sample-sound-picks': (t) => t.scene === 'S1' && t.name === 'sample take A',
   [LANDED_SAMPLE]: (t) => ['S1', 'S2', 'S3'].includes(t.scene) && t.name === 'sample take A',
 };
-// sample-takes-inbox: five takes came back on one morning, each at its own time (fixtures/takesinbox.ts)
+// sample-takes-inbox: six takes came back on one morning, each at its own time (fixtures/takesinbox.ts)
 const LATER_AT: Record<string, (t: TakeShots) => number | undefined> = { [INBOX_SAMPLE]: inboxLanded };
 // sample-takes-inbox: its S4 retake was cut into one shot fewer than its prompt planned (shotCount.ts), so
 // the amber mark can be seen in the Takes view and on New takes

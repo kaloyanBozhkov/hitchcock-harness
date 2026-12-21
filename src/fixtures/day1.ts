@@ -32,7 +32,7 @@ import { bringUp, takeForBoards, type PlanPreviz, type PlanScene, type PlanSourc
 import { layoutContent, sceneLayouts, type BoardsIn, type Layout, type LayoutShotIn, type PrevizIn, type TakeLayoutIn } from '@/components/edit/layouts';
 import type { TakeShots } from '@/components/edit/shots';
 import { castSampleState } from './cast';
-import { SAMPLE_VIEWS_S1, SENT_S1, SENT_S4 } from './sent';
+import { SAMPLE_VIEWS_S1, SENT_S1, SENT_S2, SENT_S4 } from './sent';
 
 type Id = 'sample-day1-idea' | 'sample-day1-script' | 'sample-day1-shots' | 'sample-day1-boards' | 'sample-day1-unready' | 'sample-day1-takes' | 'sample-day1-waiting' | 'sample-day1-layouts' | 'sample-day1-layouts-both';
 const cast = castSampleState('sample-cast')!;
@@ -249,8 +249,9 @@ function scenesOf(slug: Id): SceneRef[] {
       promptVersions: slug === 'sample-day1-boards' ? [{ version: 'v1', path: `generations/${id}/prompt/${id}-prompt-v1.txt`, checkPath: `generations/${id}/prompt/${id}-check-v1.txt`, checkPassed: true, mediaPath: `generations/${id}/prompt/${id}-media-v1.json` }] : [],
       // the view behind each of S1's shots that names one
       ...(slug === 'sample-day1-takes' && id === 'S1' ? { shotViews: SAMPLE_VIEWS_S1 } : {}),
-      // S1's take and S4's (being made) carry the record of what was sent; the others have none (src/fixtures/sent.ts)
-      takes: take ? [{ id: 'take1', path: take.src.replace(/^assets\/films\/the-lighthouse\//, ''), seconds: take.seconds, kind: 'take' as const, date: '2026-11-14', ...(id === 'S1' ? { sent: SENT_S1 } : {}) }]
+      // S1's take, S2's (a Blender take's record) and S4's (being made) carry the record of what was sent; the others have
+      // none (src/fixtures/sent.ts)
+      takes: take ? [{ id: 'take1', path: take.src.replace(/^assets\/films\/the-lighthouse\//, ''), seconds: take.seconds, kind: 'take' as const, date: '2026-11-14', ...(id === 'S1' ? { sent: SENT_S1 } : id === 'S2' ? { sent: SENT_S2 } : {}) }]
         : making ? [{ id: 'take1', jobId: `job-${id}`, kind: 'take' as const, date: '2026-11-14', ...(id === 'S4' ? { sent: SENT_S4 } : {}) }] : [],
     };
   });

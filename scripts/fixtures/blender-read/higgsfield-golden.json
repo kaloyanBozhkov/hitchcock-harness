@@ -1,0 +1,574 @@
+{
+ "scenes": [
+  {
+   "id": "S1",
+   "title": "The bakery",
+   "folder": "generations/S1",
+   "seconds": 12,
+   "shots": 3,
+   "sceneFile": "generations/S1/S1-scene.md",
+   "promptVersions": [
+    {
+     "version": "v1",
+     "path": "generations/S1/prompt/S1-prompt-v1.txt",
+     "checkPath": "generations/S1/prompt/S1-check-v1.txt",
+     "mediaPath": "generations/S1/prompt/S1-media-v1.json",
+     "checkPassed": true
+    }
+   ],
+   "names": [],
+   "takes": [
+    {
+     "sent": "generations/S1/takes/take1/S1-take1-sent.json",
+     "id": "take1",
+     "path": "generations/S1/takes/take1/S1-take1-480p.mp4",
+     "seconds": 12,
+     "date": "2026-12-20",
+     "jobId": "11a2b3c4-1111-4aaa-8bbb-000000000001",
+     "cost": {
+      "credits": 36
+     },
+     "kind": "take",
+     "more": {
+      "folder": "generations/S1",
+      "variants": [],
+      "resolution": "480p",
+      "spendLines": [
+       5
+      ]
+     }
+    }
+   ],
+   "more": {
+    "file": "generations/S1/S1-scene.md",
+    "locationIds": [
+     "L01"
+    ],
+    "locationName": "bakery",
+    "characters": [
+     "ANNA"
+    ],
+    "props": [],
+    "lengthNote": "12 s",
+    "inserts": [],
+    "legacyPrompts": [],
+    "pickups": []
+   }
+  },
+  {
+   "id": "S2",
+   "title": "The door",
+   "folder": "generations/S2",
+   "seconds": 12,
+   "shots": 2,
+   "sceneFile": "generations/S2/S2-scene.md",
+   "promptVersions": [
+    {
+     "version": "v1",
+     "path": "generations/S2/prompt/S2-prompt-v1.txt",
+     "checkPath": "generations/S2/prompt/S2-check-v1.txt",
+     "mediaPath": "generations/S2/prompt/S2-media-v1.json",
+     "checkPassed": true
+    }
+   ],
+   "names": [],
+   "takes": [
+    {
+     "flight": {
+      "at": "2026-12-21T10:00:00.000Z",
+      "model": "Seedance draft",
+      "on": "Higgsfield"
+     },
+     "sent": "generations/S2/takes/take1/S2-take1-sent.json",
+     "id": "take1",
+     "seconds": 12,
+     "date": "2026-12-21",
+     "jobId": "22a2b3c4-2222-4aaa-8bbb-000000000002",
+     "cost": {
+      "credits": 36
+     },
+     "kind": "take",
+     "more": {
+      "folder": "generations/S2",
+      "variants": [],
+      "spendLines": [
+       9
+      ]
+     }
+    }
+   ],
+   "more": {
+    "file": "generations/S2/S2-scene.md",
+    "locationIds": [
+     "L01"
+    ],
+    "locationName": "bakery",
+    "characters": [
+     "ANNA"
+    ],
+    "props": [],
+    "lengthNote": "12 s",
+    "inserts": [],
+    "legacyPrompts": [],
+    "pickups": []
+   }
+  },
+  {
+   "id": "S3",
+   "title": "S3",
+   "folder": "generations/S3",
+   "promptVersions": [],
+   "takes": [
+    {
+     "id": "take1",
+     "path": "generations/S3/takes/take1/S3-take1-480p.mp4",
+     "seconds": 8,
+     "date": "2026-12-20",
+     "jobId": "66a2b3c4-6666-4aaa-8bbb-000000000006",
+     "cost": {
+      "credits": 20
+     },
+     "kind": "take",
+     "more": {
+      "folder": "generations/S3",
+      "variants": [],
+      "resolution": "480p",
+      "spendLines": [
+       10
+      ]
+     }
+    }
+   ],
+   "more": {
+    "locationIds": [],
+    "props": [],
+    "inserts": [],
+    "legacyPrompts": [],
+    "pickups": []
+   }
+  },
+  {
+   "id": "S4",
+   "title": "S4",
+   "folder": "generations/S4",
+   "promptVersions": [],
+   "takes": [
+    {
+     "flight": {
+      "at": "2026-12-21T09:50:00.000Z",
+      "model": "Seedance draft",
+      "on": "Higgsfield"
+     },
+     "sent": "generations/S4/takes/take1/S4-take1-sent.json",
+     "id": "take1",
+     "date": "2026-12-20",
+     "jobId": "88a2b3c4-8888-4aaa-8bbb-000000000008",
+     "kind": "take",
+     "more": {
+      "folder": "generations/S4",
+      "variants": [],
+      "spendLines": []
+     }
+    }
+   ],
+   "more": {
+    "locationIds": [],
+    "props": [],
+    "inserts": [],
+    "legacyPrompts": [],
+    "pickups": []
+   }
+  }
+ ],
+ "landed": {
+  "generations/S1/takes/take1": {
+   "folder": "generations/S1/takes/take1",
+   "gen": "S1",
+   "take": "take1",
+   "job": "11a2b3c4-1111-4aaa-8bbb-000000000001",
+   "card": {
+    "title": "S1 take 1 (Seedance draft)",
+    "sub": "job 11a2b3c4 · 36 credits · 12.0 s · 480x854 draft",
+    "text": [
+     "Good: every line word for word."
+    ]
+   },
+   "spend": {
+    "model": "Seedance 2.5",
+    "res": "480p",
+    "draft": true,
+    "seconds": 12,
+    "credits": 36,
+    "costText": "36 cr",
+    "from": "spend.md"
+   }
+  },
+  "generations/S3/takes/take1": {
+   "folder": "generations/S3/takes/take1",
+   "gen": "S3",
+   "take": "take1",
+   "job": "66a2b3c4-6666-4aaa-8bbb-000000000006",
+   "spend": {
+    "res": "480p",
+    "draft": false,
+    "seconds": 8,
+    "credits": 20,
+    "costText": "20 cr",
+    "from": "spend.md"
+   }
+  }
+ },
+ "chips": [
+  "Seedance draft · 480p",
+  "480p"
+ ],
+ "made": [
+  "Seedance 2.5 · 480p draft",
+  "480p"
+ ],
+ "spend": {
+  "lines": [
+   {
+    "date": "2026-12-20",
+    "what": "S1 prompt v1, take 1",
+    "service": "Higgsfield seedance_2_5 omni_reference, 480p draft, 9:16, 12 s",
+    "jobId": "11a2b3c4-1111-4aaa-8bbb-000000000001",
+    "cost": {
+     "credits": 36
+    },
+    "more": {
+     "stage": "7 Takes",
+     "units": "12 s",
+     "costText": "36 cr",
+     "seconds": 12,
+     "line": 5
+    }
+   },
+   {
+    "date": "2026-12-20",
+    "what": "S1 take 0, blocked",
+    "service": "Higgsfield seedance_2_5, 480p draft",
+    "jobId": "33a2b3c4-3333-4aaa-8bbb-000000000003",
+    "cost": {
+     "credits": 0
+    },
+    "more": {
+     "stage": "7 Takes",
+     "units": "12 s",
+     "costText": "0",
+     "seconds": 12,
+     "line": 6
+    }
+   },
+   {
+    "date": "2026-12-20",
+    "what": "S1 take 0 refunded",
+    "service": "Higgsfield seedance_2_5 (refund)",
+    "jobId": "33a2b3c4-3333-4aaa-8bbb-000000000003",
+    "cost": {
+     "credits": -36
+    },
+    "more": {
+     "stage": "7 Takes",
+     "units": "12 s",
+     "costText": "+36 cr",
+     "seconds": 12,
+     "refund": true,
+     "line": 7
+    }
+   },
+   {
+    "date": "2026-12-20",
+    "what": "C01 model",
+    "service": "fal.ai · fal-ai/hunyuan3d for the Blender rig",
+    "jobId": "44a2b3c4-4444-4aaa-8bbb-000000000004",
+    "cost": {
+     "usd": [
+      {
+       "amount": 0.3,
+       "service": "fal.ai"
+      }
+     ]
+    },
+    "more": {
+     "stage": "2 Characters",
+     "units": "1 model",
+     "costText": "about $0.30 (€0.28)",
+     "estimate": true,
+     "line": 8
+    }
+   },
+   {
+    "date": "2026-12-21",
+    "what": "S2 prompt v1, take 1",
+    "service": "Higgsfield seedance_2_5, 480p draft, from the Blender previz",
+    "jobId": "22a2b3c4-2222-4aaa-8bbb-000000000002",
+    "cost": {
+     "credits": 36
+    },
+    "more": {
+     "stage": "7 Takes",
+     "units": "12 s",
+     "costText": "36 cr",
+     "seconds": 12,
+     "line": 9
+    }
+   },
+   {
+    "date": "2026-12-20",
+    "what": "S3 take 1",
+    "service": "Higgsfield sora_2, 480p, for the Blender previz",
+    "jobId": "66a2b3c4-6666-4aaa-8bbb-000000000006",
+    "cost": {
+     "credits": 20
+    },
+    "more": {
+     "stage": "7 Takes",
+     "units": "8 s",
+     "costText": "20 cr",
+     "seconds": 8,
+     "line": 10
+    }
+   },
+   {
+    "date": "2026-12-20",
+    "what": "an older row naming no service",
+    "service": "nano_banana, stills for the Blender previz",
+    "jobId": "77a2b3c4-7777-4aaa-8bbb-000000000007",
+    "cost": {
+     "credits": 0
+    },
+    "more": {
+     "stage": "6 Previz",
+     "units": "2 images",
+     "costText": "0",
+     "line": 11
+    }
+   },
+   {
+    "date": "2026-12-20",
+    "what": "the Blender previz boards",
+    "service": "Higgsfield nano_banana, Blender previz stills",
+    "jobId": "55a2b3c4-5555-4aaa-8bbb-000000000005",
+    "cost": {
+     "credits": 8
+    },
+    "more": {
+     "stage": "6 Previz",
+     "units": "4 images",
+     "costText": "8 cr",
+     "line": 12
+    }
+   }
+  ],
+  "total": {
+   "credits": 64,
+   "usd": [
+    {
+     "service": "fal.ai",
+     "amount": 0.3
+    }
+   ]
+  },
+  "charged": {
+   "credits": 100,
+   "usd": [
+    {
+     "service": "fal.ai",
+     "amount": 0.3
+    }
+   ]
+  },
+  "refunded": {
+   "credits": 36
+  }
+ },
+ "services": [
+  "Higgsfield",
+  "Higgsfield",
+  "Higgsfield",
+  "fal.ai",
+  "Higgsfield",
+  "Higgsfield",
+  null,
+  "Higgsfield"
+ ],
+ "total": {
+  "credits": 64,
+  "usd": [
+   {
+    "service": "fal.ai",
+    "amount": 0.3
+   }
+  ]
+ },
+ "flights": [
+  {
+   "key": "S2:take1",
+   "label": "S2 take 1",
+   "model": "Seedance draft",
+   "on": "Higgsfield",
+   "at": "2026-12-21T10:00:00.000Z",
+   "stale": false
+  },
+  {
+   "key": "S4:take1",
+   "label": "S4 take 1",
+   "model": "Seedance draft",
+   "on": "Higgsfield",
+   "at": "2026-12-21T09:50:00.000Z",
+   "stale": false
+  }
+ ],
+ "flightWords": [
+  "S2 take 1 · Seedance draft · rendering on Higgsfield",
+  "S4 take 1 · Seedance draft · rendering on Higgsfield"
+ ],
+ "go": {
+  "film": "blender-read-higgsfield",
+  "scenes": [
+   {
+    "id": "S1",
+    "title": "The bakery",
+    "folder": "generations/S1",
+    "seconds": 12,
+    "shots": [],
+    "versions": [
+     "v1"
+    ],
+    "prompt": {
+     "version": "v1",
+     "path": "generations/S1/prompt/S1-prompt-v1.txt",
+     "text": "SCENE CONTEXT: 12 seconds. 3 shots.\n",
+     "chars": 36,
+     "check": {
+      "path": "generations/S1/prompt/S1-check-v1.txt",
+      "verdict": "pass",
+      "summary": "all checks pass",
+      "lines": [
+       "all checks pass",
+       "PASS"
+      ]
+     },
+     "media": {
+      "path": "generations/S1/prompt/S1-media-v1.json",
+      "settings": {
+       "model": "seedance_2_5",
+       "mode": "omni_reference",
+       "duration": 12,
+       "aspect": "9:16",
+       "resolution": "480p",
+       "draft": true
+      },
+      "items": []
+     }
+    },
+    "takes": 1,
+    "lastTake": {
+     "id": "take1",
+     "date": "2026-12-20"
+    },
+    "ready": true,
+    "blockers": [],
+    "warnings": [],
+    "duration": 12,
+    "credits": 36
+   },
+   {
+    "id": "S2",
+    "title": "The door",
+    "folder": "generations/S2",
+    "seconds": 12,
+    "shots": [],
+    "versions": [
+     "v1"
+    ],
+    "prompt": {
+     "version": "v1",
+     "path": "generations/S2/prompt/S2-prompt-v1.txt",
+     "text": "SCENE CONTEXT: 12 seconds. 2 shots.\n",
+     "chars": 36,
+     "check": {
+      "path": "generations/S2/prompt/S2-check-v1.txt",
+      "verdict": "pass",
+      "summary": "all checks pass",
+      "lines": [
+       "all checks pass",
+       "PASS"
+      ]
+     },
+     "media": {
+      "path": "generations/S2/prompt/S2-media-v1.json",
+      "settings": {
+       "model": "kling_2_6",
+       "mode": "omni_reference",
+       "duration": 12,
+       "aspect": "9:16",
+       "resolution": "480p",
+       "draft": false
+      },
+      "items": []
+     }
+    },
+    "takes": 1,
+    "lastTake": {
+     "id": "take1",
+     "date": "2026-12-21"
+    },
+    "ready": true,
+    "blockers": [],
+    "warnings": [
+     "model kling_2_6, not seedance_2_5",
+     "480p without draft: it could never be finalized to 1080p"
+    ],
+    "duration": 12,
+    "credits": 36
+   },
+   {
+    "id": "S3",
+    "title": "S3",
+    "folder": "generations/S3",
+    "shots": [],
+    "versions": [],
+    "takes": 1,
+    "lastTake": {
+     "id": "take1",
+     "date": "2026-12-20"
+    },
+    "ready": false,
+    "blockers": [
+     "no prompt yet"
+    ],
+    "warnings": []
+   },
+   {
+    "id": "S4",
+    "title": "S4",
+    "folder": "generations/S4",
+    "shots": [],
+    "versions": [],
+    "takes": 1,
+    "lastTake": {
+     "id": "take1",
+     "date": "2026-12-20"
+    },
+    "ready": false,
+    "blockers": [
+     "no prompt yet"
+    ],
+    "warnings": []
+   }
+  ],
+  "rate": {
+   "crPerSec": 3,
+   "resolution": "480p",
+   "rows": 2,
+   "basis": "3 cr/s at 480p draft: all 2 paid seedance_2_5 480p rows in spend.md; the newest, S2 prompt v1 (21 Dec), line 9"
+  },
+  "warnings": []
+ },
+ "warnings": [
+  "generations/S3/S3-scene.md: missing: length and shots fall back to the shots file",
+  "generations/S4/S4-scene.md: missing: length and shots fall back to the shots file"
+ ]
+}

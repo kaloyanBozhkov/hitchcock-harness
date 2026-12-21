@@ -3,6 +3,8 @@
 // (a Higgsfield voice or music model such as elevenlabs_v4 or elevenlabs_music_v2 included), or fal.ai dollars: a Blender
 // film's generated models, rigs and voices, service "fal.ai · <endpoint>", cost "about $0.30 (€0.28)" until settled,
 // "$0.28 (€0.26)" after, "$0 (failed: …)" for a job fal failed (studio/tools/fal/README.md). The "(€…)" is not read.
+// Or a Blender take rendered on the Mac: service "Blender (local) · EEVEE 480p", cost "0 cr" (studio/tools/takes/
+// record_sent.py), counted in credits at 0, so a Blender film's total stays true and fal's dollars stay apart.
 import type { Cost, SpendLine } from '../../types';
 import { abs, readText, redact, stripMd, tables, type FilmCtx } from '../util';
 
@@ -21,14 +23,24 @@ export interface SpendExtra {
 }
 export type SpendLineX = SpendLine & { more: SpendExtra };
 
+/** A Blender take's service: rendered on the Mac. */
+export const BLENDER_LOCAL = 'Blender (local)';
 const SERVICES: [RegExp, string][] = [
   [/higgsfield/i, 'Higgsfield'],
   [/\bfal(?:\.ai)?\b/i, 'fal.ai'],
+  // last, and only as the first word ("Blender (local) · EEVEE 480p"): a Higgsfield or fal row that mentions Blender
+  // ("for the Blender rig") stays theirs
+  [/^\s*blender\b/i, BLENDER_LOCAL],
 ];
 export function serviceOf(text: string): string | undefined {
   for (const [re, name] of SERVICES) if (re.test(text)) return name;
   return undefined;
 }
+/** The services that count in credits: a plain zero on their row is 0 credits, never $0. */
+const IN_CREDITS = new Set(['Higgsfield', BLENDER_LOCAL]);
+
+/** The service a sent record's model ran on: "blender" on the Mac, every other model on Higgsfield. */
+export const serviceOfModel = (model: unknown): string => (model === 'blender' ? BLENDER_LOCAL : 'Higgsfield');
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 const SHORT = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8}\b/gi;
@@ -77,7 +89,7 @@ function parseAmount(costText: string, serviceText: string, count?: number): { c
     // a plain zero: no charge, in the unit of the service that would have charged
     if (/^(0|none|\$0)\b/i.test(t.trim())) {
       const service = serviceOf(serviceText);
-      if (service === 'Higgsfield' || !service) cost.credits = 0;
+      if (!service || IN_CREDITS.has(service)) cost.credits = 0;
       else cost.usd = [{ amount: 0, service }];
       return { cost, unpriced: false, estimate: false };
     }

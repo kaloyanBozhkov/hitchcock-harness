@@ -1,4 +1,4 @@
-// The New takes page's sample film: the-lighthouse's cut and takes, five of which came back on one morning, each at
+// The New takes page's sample film: the-lighthouse's cut and takes, six of which came back on one morning, each at
 // its own time (fixtures/shots.ts reads this; fixtures/takesinbox.ts says what is known of each). Kept apart from
 // takesinbox.ts so shots.ts imports nothing that imports it.
 import type { TakeShots } from '@/server/edit/shots';
@@ -13,5 +13,6 @@ export function inboxLanded(t: TakeShots): number | undefined {
   if (t.scene === 'S2' && t.name === 'sample take A') return DAYS10 + 2 * H;   // a retake, its check only: words missing
   if (t.scene === 'S3' && t.name === 'sample take A variation 1') return DAYS10 + 1 * H; // a variation, findings.md
   if (t.scene === 'S3' && t.name === 'sample take B') return DAYS10 + 0.5 * H; // nothing known of it at all
+  if (t.scene === 'S1' && t.name === 'sample take B') return DAYS10 + 0.25 * H; // rendered on Blender (fixtures/blender.ts)
   return undefined;
 }

@@ -1,11 +1,13 @@
 // The go for the video: per scene, the newest prompt with its text, its diff to the version before, the check's
 // verdict and the media list as it will be sent (every reference at its number), the shots, and the credits the
 // generation would cost at the rate spend.md shows for seedance_2_5 at that resolution. Read on request only
-// (GET /api/films/[film]/go): prompt texts run to 25,000 characters, too much for every FilmState frame.
+// (GET /api/films/[film]/go): prompt texts run to 25,000 characters, too much for every FilmState frame. A scene on
+// Blender (videoOf, src/lib/video.ts) has neither the seedance warnings nor the seedance rate: its quote is not this one.
 import type { GoCheck, GoDiffOp, GoMediaItem, GoPrompt, GoRate, GoReview, GoScene, GoShot } from '../../types';
 import type { SceneRefX } from './scenes';
 import type { SpendLineX } from './spend';
 import { abs, asNumber, asRecord, asString, exists, natCmp, readJson, readText, type FilmCtx } from '../util';
+import { videoOf, type FilmVideo } from '@/lib/video';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-11-08" → "8 Nov". */
@@ -199,10 +201,12 @@ function lastTakeOf(sc: SceneRefX, lines: SpendLineX[]): GoScene['lastTake'] {
   return { id: t.id, version, date: t.date };
 }
 
-/** `only` reads one scene; `version` (with `only`) reads that prompt version instead of the newest. */
-export async function readGo(ctx: FilmCtx, film: string, scenes: SceneRefX[], spend: SpendLineX[], only?: string, version?: string): Promise<GoReview> {
+/** `only` reads one scene; `version` (with `only`) reads that prompt version instead of the newest. `video`: the film's
+ *  route (FilmState.video), so a scene on Blender is not held to seedance. */
+export async function readGo(ctx: FilmCtx, film: string, scenes: SceneRefX[], spend: SpendLineX[], only?: string, version?: string, video?: FilmVideo): Promise<GoReview> {
   const warnings: string[] = [];
   const out: GoScene[] = [];
+  const onBlender = (id: string): boolean => videoOf({ video }, id).backend === 'blender';
   const rates = new Map<string, GoRate | undefined>();
   const rateFor = (res: string): GoRate | undefined => {
     if (!rates.has(res)) rates.set(res, seedanceRate(spend, res));
@@ -249,13 +253,15 @@ export async function readGo(ctx: FilmCtx, film: string, scenes: SceneRefX[], sp
       // the length the prompt states: "27 seconds. 8 shots" (SCENE CONTEXT) or "sequence, 27 seconds" (FORMAT MODE)
       const said = (/(?<![\d.])(\d+(?:\.\d+)?)\s+seconds[.:,]\s+(?:\d+|[a-z]+)\s+shots/i.exec(text) ?? /sequence,\s*(\d+(?:\.\d+)?)\s+seconds/i.exec(text))?.[1];
       if (sent !== undefined && said && Math.ceil(Number(said)) !== sent) warns.push(`the prompt says ${said} seconds; the media list asks for ${sent} s`);
-      if (media && media.settings.model && media.settings.model !== 'seedance_2_5') warns.push(`model ${media.settings.model}, not seedance_2_5`);
-      if (media?.settings.resolution === '480p' && media.settings.draft === false) warns.push('480p without draft: it could never be finalized to 1080p');
+      if (!onBlender(sc.id)) {
+        if (media && media.settings.model && media.settings.model !== 'seedance_2_5') warns.push(`model ${media.settings.model}, not seedance_2_5`);
+        if (media?.settings.resolution === '480p' && media.settings.draft === false) warns.push('480p without draft: it could never be finalized to 1080p');
+      }
     }
     const takes = sc.takes.filter((t) => t.kind === 'take').length;
     const duration = prompt?.media?.settings.duration ?? (shotsSeconds !== undefined ? Math.ceil(shotsSeconds) : sc.seconds !== undefined ? Math.ceil(sc.seconds) : undefined);
     const res = prompt?.media?.settings.resolution ?? '480p';
-    const rate = rateFor(res);
+    const rate = onBlender(sc.id) ? undefined : rateFor(res);
     out.push({
       id: sc.id, title: sc.title, folder: sc.folder, seconds: sc.seconds, shotsSeconds, shots, versions, prompt, takes,
       lastTake: lastTakeOf(sc, spend), ready: blockers.length === 0, blockers, warnings: warns, duration,
@@ -263,10 +269,13 @@ export async function readGo(ctx: FilmCtx, film: string, scenes: SceneRefX[], sp
     });
   }
   out.sort((a, b) => natCmp(a.id, b.id));
-  const res = out.find((s) => s.prompt?.media?.settings.resolution)?.prompt?.media?.settings.resolution ?? '480p';
-  const rate = rateFor(res);
-  if (!rate) warnings.push(`spend.md has no paid seedance_2_5 ${res} row yet, so no rate to quote from`);
-  const multi = new Set(out.map((s) => s.prompt?.media?.settings.resolution).filter(Boolean));
+  // the seedance quote's warnings: the scenes not on Blender only, none when every scene read is
+  const seedance = out.filter((s) => !onBlender(s.id));
+  const allBlender = out.length > 0 && !seedance.length;
+  const res = seedance.find((s) => s.prompt?.media?.settings.resolution)?.prompt?.media?.settings.resolution ?? '480p';
+  const rate = allBlender ? undefined : rateFor(res);
+  if (!rate && !allBlender) warnings.push(`spend.md has no paid seedance_2_5 ${res} row yet, so no rate to quote from`);
+  const multi = new Set(seedance.map((s) => s.prompt?.media?.settings.resolution).filter(Boolean));
   if (multi.size > 1) warnings.push(`the scenes ask for different resolutions (${[...multi].join(', ')}); each is quoted at its own rate`);
   return { film, scenes: out, rate, balance: await readBalance(ctx), warnings };
 }

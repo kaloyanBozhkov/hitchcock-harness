@@ -2,7 +2,7 @@
 // <G>-take<N>-sent.json beside the take, written at submission by the kit's tools/takes/record_sent.py. Its shape is
 // that script's header. Read on request only (GET /api/films/[film]/sent): a prompt runs to 25,000 characters, too
 // much for every FilmState frame. The scene reader only notes where the file is (TakeRef.sent).
-import type { SentRecord, SentRef } from '../../types';
+import type { SentBlender, SentRecord, SentRef } from '../../types';
 import { abs, asNumber, asRecord, asString, exists, readJson, type FilmCtx } from '../util';
 import { whatOf } from './prompts';
 import { readHolds } from '../../edit/takeHolds';
@@ -16,6 +16,36 @@ const KINDS = ['VIDEO', 'IMAGE', 'AUDIO'] as const;
 const NAME: Record<SentRef['kind'], string> = { VIDEO: 'Video', IMAGE: 'Image', AUDIO: 'Audio' };
 const KNOWN = new Set(['mode', 'aspect_ratio', 'resolution', 'duration', 'draft', 'generate_audio', 'seed', 'count', 'use_unlim']);
 const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
+
+/** A Blender take's render, from its record's settings (record_sent.py build_blender): style, set, cast, lip-sync, the
+ *  1080p re-render and the files it was built from. Each field checked; one that does not read is left out. */
+function readBlender(s: Record<string, unknown>): SentBlender {
+  const style = asRecord(s.style);
+  const styleId = asString(style?.id);
+  const styleVersion = asNumber(style?.version);
+  const cast = Object.entries(asRecord(s.cast) ?? {}).flatMap(([tag, v]) => {
+    const c = asRecord(v);
+    if (!c) return [];
+    const cid = asString(c.cid);
+    const version = asNumber(c.version);
+    const rig = asString(c.rig);
+    return [{ tag, ...(cid ? { cid } : {}), ...(version !== undefined ? { version } : {}), ...(rig ? { rig } : {}) }];
+  }).sort((a, b) => a.tag.localeCompare(b.tag));
+  const lip = asRecord(s.lipsync);
+  const mode = asString(lip?.mode);
+  const set = s.set === null ? null : asString(s.set) || undefined;
+  const final = bool(s.final);
+  const blend = asString(s.blend);
+  const script = asString(s.script);
+  return {
+    ...(styleId ? { style: { id: styleId, ...(styleVersion !== undefined ? { version: styleVersion } : {}) } } : {}),
+    cast,
+    ...(set !== undefined ? { set } : {}),
+    ...(mode ? { lipsync: { mode, cues: Array.isArray(lip?.cues) ? lip.cues.filter((c) => typeof c === 'string').length : 0 } } : {}),
+    ...(final !== undefined ? { final } : {}),
+    ...(blend ? { blend } : {}), ...(script ? { script } : {}),
+  };
+}
 
 /** The record as written, made safe to show: every field checked, unknown ones dropped. Undefined when it is not a
  *  record of what was sent (no prompt text). `mediaList` is the media list it names, for each reference's words. */
@@ -83,6 +113,8 @@ export function parseSent(raw: unknown, rel: string, mediaList?: unknown): SentR
     differences: (Array.isArray(j.differences) ? j.differences : []).filter((d): d is string => typeof d === 'string'),
     // the take's packing list, passed on when it reads
     ...(readHolds(j.holds) ? { holds: readHolds(j.holds) } : {}),
+    // a Blender take: what it was rendered with (the settings line keeps the render's scalars, as for any record)
+    ...(j.model === 'blender' ? { blender: readBlender(s) } : {}),
   };
 }
 

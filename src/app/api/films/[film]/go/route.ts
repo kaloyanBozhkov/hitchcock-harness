@@ -18,7 +18,7 @@ export async function GET(req: Request, { params }: RouteContext<'/api/films/[fi
   const version = new URL(req.url).searchParams.get('version') ?? undefined;
   if (version && (!scene || !/^v\d+[\w-]*$/.test(version))) return Response.json({ error: 'version needs a scene and must be "v<n>"' }, { status: 400 });
   const warn = new Warnings();
-  const review = await readGo({ dir: state.film.folder, warn }, film, state.scenes, state.spend.lines, scene, version);
+  const review = await readGo({ dir: state.film.folder, warn }, film, state.scenes, state.spend.lines, scene, version, state.video);
   review.warnings.push(...warn.list);
   return Response.json(review, { headers: { 'cache-control': 'no-store' } });
 }
