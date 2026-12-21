@@ -248,6 +248,12 @@ class Price(Fal):
         checked = fallib.catalogue()['endpoints'][TRIPO]['price']['checked']
         self.assertEqual(self.fal('price', TRIPO)[:2], (0, f'$0.30 (€{eur(0.3):.2f}) · price table, checked {checked}\n'))
 
+    def test_price_key_refused_uses_table(self):
+        self.stand.scenario['refuse'] = '/api/v1/models/pricing'
+        code, out, err = self.fal('price', TRIPO)
+        self.assertEqual((code, err), (0, ''))
+        self.assertIn('· price table, checked', out)
+
     def test_price_no_key_uses_table_with_date(self):
         code, out, _ = self.fal('price', TRIPO, env={'FAL_KEY': ''})
         self.assertEqual(code, 0)
@@ -599,6 +605,15 @@ class Run(Fal):
         code, _, err = self.run_quote()
         self.assertEqual((code, err), (1, fallib.NO_TABLE + '\n'))
         self.assertEqual((self.stand.uploads, self.stand.submits), ({}, 0))
+
+    def test_settle_key_without_billing_access(self):
+        self.go()
+        self.run_quote()
+        self.stand.scenario['refuse'] = '/api/v1/models/billing-events'
+        code, _, err = self.fal('settle', self.film)
+        self.assertEqual((code, err), (4, 'fal refused to show what it billed (403): this key cannot read billing (give it '
+                                          'the BILLING or FULL scope in fal.ai › API keys); the rows are left as they are\n'))
+        self.assertIn('| about $0.30 (', self.fal_rows()[0])
 
     def test_never_overwrites_output(self):
         self.go()

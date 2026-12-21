@@ -7,6 +7,7 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
       status:   'ok' (IN_QUEUE, IN_PROGRESS, COMPLETED) | 'hang' (never completes) | 'failed' (COMPLETED with an error)
       foreign:  True gives a status_url on another host
       estimate: 'ok' | 'not_supported';  unit_price: a number;  billed: {request_id: usd}
+      refuse:   a path start whose keyed calls get 403 ('/api/v1/models/pricing', '/api/v1/models/billing-events')
     s.log: one (method, path, auth) per request; auth is 'key' (Authorization: Key <the test key>), 'other' or None.
     s.submits: how many jobs reached the queue.
 Standard library only."""
@@ -20,7 +21,7 @@ class StandIn:
     def __init__(self, key):
         self.key = key
         self.scenario = {'submit': 'ok', 'status': 'ok', 'foreign': False, 'estimate': 'ok', 'unit_price': 0.25,
-                         'billed': {}}
+                         'billed': {}, 'refuse': None}
         self.log, self.submits, self.polls, self.uploads = [], 0, {}, {}
         self.server = None
 
@@ -65,6 +66,8 @@ class StandIn:
                 keyed = path.startswith(('/queue/', '/api/', '/rest/'))
                 if keyed and self._auth() != 'key':
                     return self._send(401, {'detail': 'Authentication required'})
+                if stand.scenario['refuse'] and path.startswith(stand.scenario['refuse']):
+                    return self._send(403, {'error': {'type': 'authorization_error', 'message': 'not allowed'}})
                 if method == 'POST' and path.startswith('/queue/'):
                     sc = stand.scenario['submit']
                     if sc == '401':

@@ -536,7 +536,9 @@ def _call(method, url, key=None, body=None, data=None, ctype=None, timeout=TIMEO
     except urllib.error.HTTPError as e:
         b = e.read()
         if key and e.code in (401, 403):
-            raise NoKey(f'fal refused the key ({e.code}): check FAL_KEY in .env.local')
+            refused = NoKey(f'fal refused the key ({e.code}): check FAL_KEY in .env.local')
+            refused.status = e.code
+            raise refused
         raise HttpError(e.code, b)
     except NET_ERRORS as e:
         raise NetError(e)
@@ -697,7 +699,11 @@ def billing(job_ids, start, key):
             q = [('request_id', j) for j in job_ids[i:i + 50]] + [('start', start), ('limit', '100')]
             if cursor:
                 q.append(('cursor', cursor))
-            _, b = _call('GET', f'{api}/v1/models/billing-events?{urllib.parse.urlencode(q)}', key)
+            try:
+                _, b = _call('GET', f'{api}/v1/models/billing-events?{urllib.parse.urlencode(q)}', key)
+            except NoKey as e:
+                raise NoKey(f'fal refused to show what it billed ({e.status}): this key cannot read billing (give it the '
+                            'BILLING or FULL scope in fal.ai › API keys); the rows are left as they are')
             j = _json(b) or {}
             for e in j.get('billing_events') or []:
                 if isinstance(e, dict) and _num(e.get('cost_total')):
@@ -745,9 +751,7 @@ def price(ep, items, s=None):
                     c = comps[0] if comps and isinstance(comps[0], dict) else {}
                     if c.get('quantity') and c.get('metric'):
                         units[x] = f'{money(float(c["quantity"]))} {c["metric"]}'
-        except NoKey:
-            raise
-        except (FalError, ValueError, TypeError):
+        except (FalError, ValueError, TypeError):    # a refused key too: the table's price, as with no key
             pass
         if per is None:
             try:
@@ -755,8 +759,6 @@ def price(ep, items, s=None):
                 p = next((p for p in (_json(b) or {}).get('prices') or [] if p.get('endpoint_id') == eid), None)
                 if p and _num(p.get('unit_price')):
                     per, source, unit = [float(p['unit_price'])] * n, 'unit price', p.get('unit') or 'request'
-            except NoKey:
-                raise
             except (FalError, ValueError, TypeError):
                 pass
     if per is None:
