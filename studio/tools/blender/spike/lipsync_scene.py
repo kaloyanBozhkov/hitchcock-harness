@@ -3,7 +3,8 @@ Spike code: may be thrown away. Run through the slot wrapper:
 
     .venv/bin/python tools/previz/blender_run.py tools/blender/spike/lipsync_scene.py -- --model <file.glb> --turn <deg>
         --cues <cues.json> --audio <line.wav> --mode shapes3|visemes9|open_close|shape_keys --out <clip.mp4>
-        [--keys <map.json>] [--filter Closest|Linear] [--mouth 0.28] [--budget 30000] [--res 480] [--fps 24] [--hold 2]
+        [--keys <map.json>] [--filter Closest|Linear] [--mouth 0.28 | --mouth-at <share of H>] [--mouth-w <share of H>]
+        [--frame full] [--bounce] [--budget 30000] [--res 480] [--fps 24] [--hold 2]
 
 shapes3 (the blocky mouth: closed/half/open), visemes9 (a 2D decal of all 9 Rhubarb shapes) and open_close draw their mouth
 images here and show one card per image in front of the face (found by a ray from the front at --mouth, the share of the
@@ -103,6 +104,8 @@ def main():
     keys = held(cues, fps, hold)
     head_h = L['H'] - L['head']
     mz = L['head'] + float(arg('--mouth', 0.28)) * head_h
+    if arg('--mouth-at'):                       # the mouth's height as a share of the whole figure (a body that is a head)
+        mz = float(arg('--mouth-at')) * L['H']
     v = rig_fit._verts(mesh)
     head_w = 2 * np.abs(v[v[:, 2] > L['head']][:, 0]).max()
     if mode == 'shape_keys':
@@ -125,20 +128,35 @@ def main():
         if not hit:
             sys.exit(f'spike: no face found at z {mz:.3f}; change --mouth')
         smap = SHAPES[mode]
-        size = (0.22 * head_w, 0.11 * head_w)
+        mw = float(arg('--mouth-w')) * L['H'] if arg('--mouth-w') else 0.22 * head_w
+        size = (mw, mw / 2)
         cards = {n: card(n, mouth_image(n), at + normal * 0.004, normal, size, arg('--filter', 'Linear')) for n in sorted(set(smap.values()))}
         for fr, s in keys:
             for n, o in cards.items():
                 o.hide_render = o.hide_viewport = n != smap[s]
                 o.keyframe_insert('hide_render', frame=fr)
                 o.keyframe_insert('hide_viewport', frame=fr)
+    if arg('--bounce'):                         # a happy sway and hop while it speaks; the mouth cards ride along
+        if mode != 'shape_keys':
+            for o in cards.values():
+                o.parent = mesh
+                o.matrix_parent_inverse = mesh.matrix_world.inverted()
+        z0, n = mesh.location.z, sc.frame_end
+        for fr in range(sc.frame_start, n + 1, 6):
+            ph = (fr - sc.frame_start) / 12.0 * math.pi
+            mesh.rotation_euler.z = math.radians(7) * math.sin(ph)
+            mesh.location.z = z0 + 0.03 * abs(math.sin(ph))
+            mesh.keyframe_insert('rotation_euler', index=2, frame=fr)
+            mesh.keyframe_insert('location', index=2, frame=fr)
     # camera on the head, a soft light, a grey world
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
     sc.collection.objects.link(cam)
     cam.data.lens = 50
-    zc = L['head'] + head_h / 2
+    zc, span = L['head'] + head_h / 2, head_h * 1.6
+    if arg('--frame') == 'full':                # the whole figure, feet to top
+        zc, span = L['H'] / 2, L['H'] * 1.25
     vfov = 2 * math.atan(36 / 2 / 50 * 9 / 16)
-    cam.location = (0, -(head_h * 1.6 / 2) / math.tan(vfov / 2) - 0.3, zc)
+    cam.location = (0, -(span / 2) / math.tan(vfov / 2) - 0.3, zc)
     cam.rotation_euler = (math.radians(90), 0, 0)
     sc.camera = cam
     sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
