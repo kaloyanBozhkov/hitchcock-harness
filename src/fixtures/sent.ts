@@ -10,6 +10,8 @@ import type { SentRecord } from '@/server/types';
 import type { ShotDetailsExtra } from '@/server/films/read/previzTake';
 import { parseSent } from '@/server/films/read/sent';
 import { shotViewsOf } from '@/server/films/read/shotViews';
+// the sample's Blender record is #23's fixture itself (record_sent.py's test checks the tool still writes it), read
+// here rather than copied, so the mock and the tool's record cannot drift apart
 import blenderSent from '../../studio/tools/takes/fixtures/blender-sent/expected-S1-take1-sent.json';
 
 const SLUG = 'sample-day1-takes';
@@ -83,7 +85,7 @@ SHOT 3 (13 to 17 s), wide. They both look up at the lamp.`;
 const RAW: Record<string, { raw: unknown; list: unknown }> = {
   [SENT_S1]: { raw: record('S1', 1, 'a3c91e07-5b2d-4f8e-9c1a-7d2e4b6f8a90', PROMPT_S1, MEDIA_S1, { seconds: 13, cost: '39 credits' }), list: mediaList(MEDIA_S1) },
   // a Blender take, as record_sent.py --backend blender writes it: no references, no media list
-  [SENT_S2]: { raw: JSON.parse(JSON.stringify(blenderSent).split('S1').join('S2')) as unknown, list: undefined },
+  [SENT_S2]: { raw: JSON.parse(JSON.stringify(blenderSent).replace(/\bS1\b/g, 'S2')) as unknown, list: undefined },
   [SENT_S4]: { raw: record('S4', 1, 'job-S4', PROMPT_S4, MEDIA_S1.slice(0, 2), { params: true, seconds: 17, diffs: ['no spend.md row with this job id yet (step 8 writes it at submission)'] }), list: mediaList(MEDIA_S1.slice(0, 2)) },
 };
 
