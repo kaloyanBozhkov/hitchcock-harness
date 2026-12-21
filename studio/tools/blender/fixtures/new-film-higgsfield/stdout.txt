@@ -1,0 +1,7 @@
+{film}
+  made: story, refs/characters, refs/analysis, refs/research, cast, elements, voices, audio, locations, props, previz, generations, cut, social, subtitles, review, brief.md, spend.md, regeneration-log.md, review/cards.json, higgsfield.json, elements.json, generations/upload-registry.json
+  films.txt not touched: the folder is not in assets/films/
+  delivery folder: assets/final-cuts/2026-12-21 The Golden Film (made at the first delivery)
+next:
+  Higgsfield: balance; create_project "GLD The Golden Film"; create_folder for cast, locations, prompts and each generation;
+  write the ids into higgsfield.json and pass folder_id with every job.

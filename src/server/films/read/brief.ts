@@ -1,6 +1,8 @@
-// brief.md (or story.md for the audio-first films): the title line, the working title, the start date.
+// brief.md (or story.md for the audio-first films): the title line, the working title, the start date, the aspect ratio,
+// the video route (Video: line).
 import { abs, firstDate, readText, type FilmCtx } from '../util';
 import { briefAspect, type Aspect } from '@/lib/frame';
+import { briefVideo, type FilmVideo } from '@/lib/video';
 
 export interface BriefInfo {
   path: string;
@@ -9,6 +11,7 @@ export interface BriefInfo {
   workingTitle?: string;
   started?: string;
   aspect?: Aspect;
+  video?: FilmVideo;              // only when the brief has a Video line (lib/video.ts)
 }
 
 /** "# <Title> (named by the user …; working title was …)" → title and working title. */
@@ -36,7 +39,8 @@ export async function readBrief(ctx: FilmCtx): Promise<BriefInfo | undefined> {
     const { title, workingTitle } = parseTitleLine(head);
     const top = markdown.split('\n').slice(0, 12).join('\n');
     const started = firstDate(/Started ([^.]+)\./.exec(top)?.[1]) ?? firstDate(top);
-    return { path: rel, markdown, title, workingTitle, started, aspect: briefAspect(markdown) };
+    const video = briefVideo(markdown, (m) => ctx.warn.add(rel, m));
+    return { path: rel, markdown, title, workingTitle, started, aspect: briefAspect(markdown), ...(video ? { video } : {}) };
   }
   return undefined;
 }
