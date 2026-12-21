@@ -14,6 +14,8 @@
 #   5. writes .env.local from .env.example, if there is none yet, readable by you only (mode 600)
 #   6. checks Claude Code is installed and signed in, and that the Higgsfield MCP server is set up
 #      (adds it for your user if it is missing; it changes nothing else in your Claude settings)
+#   7. when Blender is found: adds the blender MCP server for your user, installs and enables its add-on inside Blender
+#      and installs Rhubarb Lip Sync, all pinned and checked (scripts/blender-setup.sh; warnings, never a stop)
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -96,10 +98,15 @@ fi
 
 # Blender: only the previz stage needs it (studio/tools/previz), so a missing one is a warning, not a stop
 BLENDER_FOUND=""
+# BLENDER_BIN from the environment, else its line in .env.local (where the app and the previz tools read it; a fresh
+# copy has none yet: step 5 makes it)
+[ -n "${BLENDER_BIN:-}" ] || [ ! -f .env.local ] || BLENDER_BIN="$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?BLENDER_BIN=//p" .env.local | tail -n1 | sed -E "s/[[:space:]]+#.*\$//; s/[[:space:]]+\$//; s/^[\"']//; s/[\"']\$//; s|^~/|$HOME/|" || true)"
 if [ -n "${BLENDER_BIN:-}" ] && [ -x "${BLENDER_BIN}" ]; then BLENDER_FOUND="$BLENDER_BIN"
 elif [ -x /Applications/Blender.app/Contents/MacOS/Blender ]; then BLENDER_FOUND=/Applications/Blender.app
 elif command -v blender >/dev/null 2>&1; then BLENDER_FOUND="$(command -v blender)"
 fi
+# the program itself (Blender.app is the bundle), for step 7
+if [ "$BLENDER_FOUND" = /Applications/Blender.app ]; then BLENDER_EXE=/Applications/Blender.app/Contents/MacOS/Blender; else BLENDER_EXE="$BLENDER_FOUND"; fi
 if [ -n "$BLENDER_FOUND" ]; then
   ok "blender ($BLENDER_FOUND)"
   if [ "$BLENDER_FOUND" != /Applications/Blender.app ] && [ -z "${BLENDER_BIN:-}" ]; then
@@ -202,6 +209,14 @@ else
   claude_cmd mcp add --scope user --transport http higgsfield https://mcp.higgsfield.ai/mcp
   ok "added the higgsfield MCP server"
   HF_NEW=yes
+fi
+
+# ---- 7. Blender: its MCP server, its add-on and Rhubarb, in their own script; it never stops setup
+if [ -n "$BLENDER_FOUND" ]; then
+  step "Blender: the MCP server, its add-on and Rhubarb"
+  bash scripts/blender-setup.sh "$BLENDER_EXE" || say "  warn  the Blender steps did not finish (see above); the rest of the app is set up"
+else
+  say "  skip  the Blender MCP server, its add-on and Rhubarb need Blender: run ./setup.sh again after installing it"
 fi
 
 # ---- done

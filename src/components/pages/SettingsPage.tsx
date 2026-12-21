@@ -2,7 +2,8 @@
 // Settings: where Alma runs (the Claude Code login, account type only), her
 // permission mode, the folders and the studio folder, which services she can call (key names only, never a value),
 // the setup defaults (read-only for now) and the tunnel for the phone. Its thread is its own Alma session,
-// keyed "settings". Nothing here changes a setting but the reserve switch: the other buttons put a message in the composer.
+// keyed "settings". Nothing here changes a setting but the reserve switch: the other buttons put a message in the composer,
+// but the Blender row's Check, which reads its facts again.
 import { useState } from 'react';
 import type { FolderFact, ServiceFact, SettingsInfo } from '@/server/settings';
 import type { ReserveView } from '@/server/claude/reserve';
@@ -98,8 +99,18 @@ const SERVICE_ON = (s: ServiceFact) => s.state === 'connected' || s.state === 'p
 
 export function SettingsPage() {
   const ui = useUI();
-  const { data: s, error } = useJson<SettingsInfo>('/api/settings');
+  // the Blender row's Check: its facts read again on the server (?fresh=1), then the page reads them; Alma is not asked
+  // (the Settings thread is no Blender film, so her Blender tools are refused there)
+  const [checked, setChecked] = useState<string>();
+  const [checking, setChecking] = useState(false);
+  const { data: s, error } = useJson<SettingsInfo>('/api/settings', checked);
   const t = s?.tunnel;
+  async function checkBlender() {
+    setChecking(true);
+    await fetch('/api/settings?fresh=1', { cache: 'no-store' }).catch(() => undefined);
+    setChecking(false);
+    setChecked(String(Date.now()));
+  }
   usePage('Settings', 'Ask Alma to check a connection…', [t?.running ? 'Restart the tunnel' : 'Start the tunnel', 'Check the Higgsfield connection']);
   if (!s) return <Loading error={error ?? 'Reading the settings…'} />;
   const a = s.account;
@@ -165,8 +176,10 @@ export function SettingsPage() {
         <Section label="Services" sub="Keys stay in the .env files; this page reads their names only, and Alma never shows a key or a signed address.">
           {s.services.map((v) => (
             <Row key={v.name} k={v.name}
-              action={<Btn disabled={v.state === 'n/a'} onClick={() => ui.command({ id: `settings:svc:${v.name}`, label: `Check the connection · ${v.name}` }, `Check the ${v.name} connection.`)}>Check</Btn>}>
-              <Lamp on={SERVICE_ON(v)} warn={v.state === 'failed' || v.state === 'no key' || v.state === 'missing'} />
+              action={v.name === 'Blender'
+                ? <Btn disabled={checking} onClick={() => void checkBlender()}>Check</Btn>
+                : <Btn disabled={v.state === 'n/a'} onClick={() => ui.command({ id: `settings:svc:${v.name}`, label: `Check the connection · ${v.name}` }, `Check the ${v.name} connection.`)}>Check</Btn>}>
+              <Lamp on={SERVICE_ON(v)} warn={v.state === 'failed' || v.state === 'no key' || v.state === 'missing' || v.state === 'set up · add-on not running'} />
               {v.how} · <span className={cn(v.state === 'connected' && 'text-ok')}>{v.state}</span>
               <span className="text-sub"> · {v.uses}</span>
               {v.link && <> · <a href={v.link} target="_blank" rel="noreferrer" className="text-sub underline hover:text-ink">{v.link.replace(/^https:\/\//, '')}</a></>}

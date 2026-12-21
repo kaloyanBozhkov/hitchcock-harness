@@ -15,3 +15,11 @@ export function childEnv(extra: Record<string, string | undefined> = {}, base: N
   for (const k of SERVER_SECRETS) delete env[k];
   return { ...env, ...extra };
 }
+
+/** childEnv() for the claude CLI's status checks (`auth status`, `mcp get`): without an API key, an auth token or the
+ *  marks of a terminal inside Claude Code, which would change what it reports. */
+export function claudeStatusEnv(): NodeJS.ProcessEnv {
+  const env = childEnv();
+  for (const k of Object.keys(env)) if (k === 'ANTHROPIC_API_KEY' || k === 'ANTHROPIC_AUTH_TOKEN' || k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) delete env[k];
+  return env;
+}
