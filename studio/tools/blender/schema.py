@@ -8,13 +8,14 @@ every problem of a block. style.py (the styles) and model.py (the model records)
                                                Leaf of a character id: model.py's and record_sent.py's
     is_num(v), is_whole(v), n(x), got(v)       a number (not a bool); a whole one; a number as the README writes it; a
                                                value as JSON, for "(got ...)"
+    day(v) -> date | None                      a real date written YYYY-MM-DD (model.py's dates, the fal catalogue's)
     walk(data, schema, path, block, out, noun, required_note)   a block's problems into out, "<dotted.key>: <problem>"
     valid(block, schema, key)                  a block's key (its default when left out), None when it is not valid
     cast(block, schema)                        a valid block with each Leaf's cast made (16.0 -> 16), nested blocks too
     read(path, check) -> (data, [problems])    a JSON file, read and checked by check(data, path)
     rel(path, root)                            a path from root when it is in it (the studio, a film), else as given
 Standard library only. Tested through tools/blender/test_style.py, test_model.py and tools/takes/test_blender_sent.py."""
-import collections, json, math, os, re
+import collections, datetime, json, math, os, re
 
 Leaf = collections.namedtuple('Leaf', 'default want ok cast')
 REQUIRED = object()                                     # a default that is no value: the key must be there
@@ -34,6 +35,16 @@ def is_num(v):
 
 def is_whole(v):
     return is_num(v) and float(v).is_integer()
+
+
+def day(v):
+    """A real date written YYYY-MM-DD, as a datetime.date; None for anything else (2026-02-30, 2026-1-5, a number)."""
+    if not (isinstance(v, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', v)):
+        return None
+    try:
+        return datetime.date.fromisoformat(v)
+    except ValueError:
+        return None
 
 
 def got(v):

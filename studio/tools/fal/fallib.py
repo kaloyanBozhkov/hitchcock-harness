@@ -46,6 +46,7 @@ sys.path.insert(0, os.path.join(TOOLS, 'blender'))
 sys.path.insert(0, os.path.join(TOOLS, 'lib'))
 import film_video, style as styles
 from filehash import sha1
+from schema import day
 
 CATALOGUE = os.path.join(HERE, 'endpoints.json')
 HOSTS = {'queue': 'https://queue.fal.run', 'api': 'https://api.fal.ai', 'rest': 'https://rest.fal.ai'}
@@ -172,13 +173,6 @@ def catalogue(path=None):
         raise FalError(f'{path}: cannot be read ({e.strerror})')
 
 
-def _date(v):
-    try:
-        return datetime.date.fromisoformat(v) if isinstance(v, str) and len(v) == 10 else None
-    except ValueError:
-        return None
-
-
 def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
@@ -199,7 +193,7 @@ def catalogue_problems(cat):
         out += [f'eur_per_usd.{k}: not a key of the rate' for k in rate if k not in RATE_KEYS]
         if not (_num(rate.get('rate')) and rate['rate'] > 0):
             out.append('eur_per_usd.rate: a number above 0 is wanted')
-        if not _date(rate.get('checked')):
+        if not day(rate.get('checked')):
             out.append('eur_per_usd.checked: the day the rate was read, YYYY-MM-DD')
     eps = cat.get('endpoints')
     if not isinstance(eps, dict) or not eps:
@@ -239,7 +233,7 @@ def catalogue_problems(cat):
                 out += [f'{at}.price.{k}: not a key of a price' for k in p if k not in PRICE_KEYS]
                 if not (_num(p.get('usd')) and p['usd'] >= 0):
                     out.append(f'{at}.price.usd: a number of 0 or more')
-                if not _date(p.get('checked')):
+                if not day(p.get('checked')):
                     out.append(f'{at}.price.checked: the day the price was read on fal.ai, YYYY-MM-DD')
         d = e.get('default_for')
         if d is not None:
@@ -766,8 +760,8 @@ def price(ep, items, s=None):
             raise FalError(f'no price for {eid}: fal gave none{"" if k else " (no FAL_KEY)"} and the catalogue has none')
         per, source, unit, checked = [float(table['usd'])] * n, 'price table', table.get('unit', 'request'), table.get('checked')
     usd = round(sum(per), 6)
-    day = _date(checked)
-    old = bool(day and (datetime.date.today() - day).days > OLD_DAYS)
+    read_on = day(checked)
+    old = bool(read_on and (datetime.date.today() - read_on).days > OLD_DAYS)
     return {'usd': usd, 'eur': items_eur(per, s['eur_per_usd']), 'per_item_usd': per, 'per_item_units': units,
             'source': source, 'checked': checked, 'unit': unit, 'old': old, 'eur_per_usd': s['eur_per_usd'],
             'rate_checked': s['rate_checked']}
