@@ -1,6 +1,7 @@
 // MOCK=boards: the records of what was sent to the model for the takes of sample-day1-takes written in the
 // shape tools/takes/record_sent.py writes and read through the same parser as a real film. S1's take 1 (landed) and
-// S4's take 1 (being made: the record is written at submission) have one; S2 and S3's takes have none, so their page
+// S4's take 1 (being made: the record is written at submission) have one; S2's take 1 has a Blender take's record
+// (#23's fixture, made S2's), so its Sent panel shows what it was rendered with; S3's takes have none, so their page
 // says so. Every file they name is one of the drawings beside the fixtures, a test video or a spoken line. Nothing is
 // written.
 import path from 'node:path';
@@ -9,10 +10,12 @@ import type { SentRecord } from '@/server/types';
 import type { ShotDetailsExtra } from '@/server/films/read/previzTake';
 import { parseSent } from '@/server/films/read/sent';
 import { shotViewsOf } from '@/server/films/read/shotViews';
+import blenderSent from '../../studio/tools/takes/fixtures/blender-sent/expected-S1-take1-sent.json';
 
 const SLUG = 'sample-day1-takes';
 export const SENT_S1 = 'generations/S1/takes/take1/S1-take1-sent.json';
 export const SENT_S4 = 'generations/S4/takes/take1/S4-take1-sent.json';
+export const SENT_S2 = 'generations/S2/takes/take1/S2-take1-sent.json';
 
 const PROMPT_S1 = `SCENE CONTEXT
 Photoreal live-action cinema, 35mm film, 9:16. A pebble shore under a lighthouse, 1890, late dusk light. Quiet and tender.
@@ -79,6 +82,8 @@ SHOT 3 (13 to 17 s), wide. They both look up at the lamp.`;
 
 const RAW: Record<string, { raw: unknown; list: unknown }> = {
   [SENT_S1]: { raw: record('S1', 1, 'a3c91e07-5b2d-4f8e-9c1a-7d2e4b6f8a90', PROMPT_S1, MEDIA_S1, { seconds: 13, cost: '39 credits' }), list: mediaList(MEDIA_S1) },
+  // a Blender take, as record_sent.py --backend blender writes it: no references, no media list
+  [SENT_S2]: { raw: JSON.parse(JSON.stringify(blenderSent).split('S1').join('S2')) as unknown, list: undefined },
   [SENT_S4]: { raw: record('S4', 1, 'job-S4', PROMPT_S4, MEDIA_S1.slice(0, 2), { params: true, seconds: 17, diffs: ['no spend.md row with this job id yet (step 8 writes it at submission)'] }), list: mediaList(MEDIA_S1.slice(0, 2)) },
 };
 
