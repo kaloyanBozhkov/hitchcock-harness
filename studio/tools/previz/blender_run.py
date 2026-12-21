@@ -32,11 +32,13 @@ MEM_NEED_GB while renders wait. The fast lane is never held (its runs render not
 A beauty render has the same check with its own numbers: BEAUTY_MEM_NEED_GB (6; the live file line-beauty-mem-need), and
 the first BEAUTY_MEM_MIN_PARALLEL (1) beauty renders always start. Memory is one pool: each render started in the last
 MEM_RAMP_S seconds counts as its own lane's need, whichever lane is asking, and the MEM_MIN_PARALLEL floor counts both lanes.
+The heads of the two lines take turns (a lock on line-mem-gate) to check memory and take a slot, so both never pass on the
+same free memory.
 A render (previz or beauty) also prints `blender_run: memory: <free> GB free at the start, waited M s for memory, peak <P> GB`, and every
 run adds one line to <studio>/scratch.nosync/previz-blender/blender-runs.log, so the limit can be set from what was measured.
 Every file of the line lives in the studio folder (<studio> is the folder that holds tools/), never in /tmp, so every agent
 of this studio shares one line; BLENDER_RUN_PREFIX and BLENDER_RUN_LOG choose other places."""
-import ctypes, fcntl, json, os, resource, struct, subprocess, sys, threading, time
+import collections, contextlib, ctypes, fcntl, json, math, os, resource, struct, subprocess, sys, threading, time
 
 BLENDER = os.environ.get('BLENDER_BIN', '/Applications/Blender.app/Contents/MacOS/Blender')
 SLOTS = int(os.environ.get('SLOTS', 3))
@@ -49,6 +51,7 @@ PREFIX = os.environ.get('BLENDER_RUN_PREFIX', os.path.join(LINE_DIR, 'line'))   
 os.makedirs(os.path.dirname(PREFIX), exist_ok=True)
 LIVE = PREFIX + '-slots'
 MEM_LIVE = PREFIX + '-mem-need'
+MEM_GATE = PREFIX + '-mem-gate'                                          # held while a render checks memory and takes its slot
 RUNNING = PREFIX + '-running'                                            # one file per render that holds a slot: <pid>, its mtime the start
 MEM_CHECK = os.environ.get('MEM_CHECK', '1') != '0'
 MEM_NEED_GB = float(os.environ.get('MEM_NEED_GB', 3))
@@ -161,9 +164,11 @@ def watch_peak(pid, out, stop):
 def need_gb(lane='render'):
     L = LANES[lane]
     try:
-        return max(0.5, float(open(L['mem_live']).read().strip()))
+        v = float(open(L['mem_live']).read().strip())
+        if math.isfinite(v): return max(0.5, v)
     except (OSError, ValueError):
-        return L['need']
+        pass
+    return L['need']
 
 
 def live_renders():
@@ -196,17 +201,41 @@ def renders_running(runs=None):
 
 def young_gb(runs):
     """the GB counted as already taken by the renders that started in the last MEM_RAMP_S seconds, each at its lane's need"""
-    return sum(need_gb(ln) * sum(1 for l, y in runs if y and l == ln) for ln in ('render', 'beauty'))
+    return sum(need_gb(ln) * k for ln, k in collections.Counter(l for l, y in runs if y).items())
 
 
-def room(lane, read=memory_now, running=live_renders):
+def beauty_held():
+    """how many beauty slots are held now, read from their locks (each tried with a shared lock and let go at once), so a
+    stale running file can never keep the first beauty render waiting"""
+    k = 0
+    for i in range(MAX_SLOTS):
+        try:
+            with open(LANES['beauty']['slot'] % i) as fh:
+                fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB); fcntl.flock(fh, fcntl.LOCK_UN)
+        except BlockingIOError:
+            k += 1
+        except OSError:
+            pass
+    return k
+
+
+@contextlib.contextmanager
+def mem_gate(lane):
+    """one render or beauty run at a time checks memory, takes its slot and writes its running file, so the heads of the
+    two lines never both pass the check against the same free memory (the fast lane never waits for it)"""
+    if lane == 'fast': yield; return
+    with open(MEM_GATE, 'w') as g:
+        fcntl.flock(g, fcntl.LOCK_EX); yield
+
+
+def room(lane, read=memory_now, running=live_renders, held=beauty_held):
     """(may a render start now, why not, GB free). Never holds the fast lane, a run with MEM_CHECK=0, the first
-    MEM_MIN_PARALLEL renders, or the first BEAUTY_MEM_MIN_PARALLEL beauty renders."""
+    MEM_MIN_PARALLEL renders, or the first BEAUTY_MEM_MIN_PARALLEL beauty renders (counted from the held beauty slots)."""
     if lane == 'fast' or not MEM_CHECK: return True, '', None
     free, level = read()
     runs = running()
     n, young = renders_running(runs)
-    first = sum(1 for l, _ in runs if l == 'beauty') < BEAUTY_MEM_MIN_PARALLEL if lane == 'beauty' else n < MEM_MIN_PARALLEL
+    first = held() < BEAUTY_MEM_MIN_PARALLEL if lane == 'beauty' else n < MEM_MIN_PARALLEL
     if free is None or first: return True, '', free
     need = need_gb(lane)
     if level > 1: return False, 'macOS reports memory pressure', free
@@ -223,19 +252,20 @@ def acquire(lane):
         while True:
             k = ahead(L['queue'], n)
             if k == 0:
-                ok, why, free = room(lane)
-                if ok:
-                    for i in range(slots(lane)):
-                        fh = open(L['slot'] % i, 'w')
-                        try:
-                            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                            if lane != 'fast':
-                                os.makedirs(RUNNING, exist_ok=True)
-                                with open(os.path.join(RUNNING, str(os.getpid())), 'w') as rf: rf.write(lane)
-                            return fh, i, time.time() - t0, mem_wait, free
-                        except BlockingIOError:
-                            fh.close()
-                else:
+                with mem_gate(lane):
+                    ok, why, free = room(lane)
+                    if ok:
+                        for i in range(slots(lane)):
+                            fh = open(L['slot'] % i, 'w')
+                            try:
+                                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                                if lane != 'fast':
+                                    os.makedirs(RUNNING, exist_ok=True)
+                                    with open(os.path.join(RUNNING, str(os.getpid())), 'w') as rf: rf.write(lane)
+                                return fh, i, time.time() - t0, mem_wait, free
+                            except BlockingIOError:
+                                fh.close()
+                if not ok:
                     mem_wait += 1
                     if time.time() - said_mem > 60:
                         print('waiting for memory... (%s; %d renders running)' % (why, renders_running()[0]), flush=True); said_mem = time.time()
