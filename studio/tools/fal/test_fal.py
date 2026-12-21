@@ -4,7 +4,7 @@ settling, and the key never anywhere it should not be.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/fal/test_fal.py [-v]
 Never calls fal: every request goes to the stand-in on 127.0.0.1 (HARNESS_FAL_TEST_URL), with a fake key. Each case
 works in a tiny film of its own under the studio's scratch.nosync/, made by new_film.py --video blender; removed after."""
-import copy, datetime, json, os, re, shutil, subprocess, sys, tempfile, unittest
+import copy, datetime, json, os, re, shutil, socket, subprocess, sys, tempfile, unittest
 from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -500,7 +500,10 @@ class Run(Fal):
 
     def test_network_errors_are_one_line(self):
         self.go()
-        dead = 'http://127.0.0.1:9'                 # nothing listens on the discard port
+        with socket.socket() as sock:               # a port just freed: nothing listens on it
+            sock.bind(('127.0.0.1', 0))
+            free = sock.getsockname()[1]
+        dead = f'http://127.0.0.1:{free}'
         code, out, err = self.fal('price', TRIPO, env={'HARNESS_FAL_TEST_URL': dead})
         self.assertEqual(code, 0)
         self.assertIn('· price table, checked', out)
