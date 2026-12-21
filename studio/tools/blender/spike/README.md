@@ -4,8 +4,9 @@ Throw-away code and notes that answer the epic's risky questions with numbers (d
 here is part of the flow; later milestones may copy from it and then delete it.
 
 - **The films:** `assets/films/blender-spike-blocky` and `assets/films/blender-spike-cute` (made by `new_film.py --video
-  blender --style …`). There are two because `generate.py` assembles the prompt from the film's frozen style, and a film
-  has one style. Each brief caps fal at €1.85, so the two together stay under the owner's $4.
+  blender --style …`). There are two because `generate.py` assembled the prompt from the film's frozen style, and a film
+  has one style. Each brief caps fal at €1.85, so the two together stay under the owner's $4. Since #51, one experiment
+  film without a frozen style would do: `generate.py quote --style <id>` per style.
 - **The experiment:** `assets/experiments/2026-12-21-blender-spike/`. It holds `experiment.json` (the Experiments page),
   the previews, the concept images, `measurements.json`, a checked `model.json` for each model under `models/`, and later
   the `.blend` files, clips and cue files the Mac run adds. Everything under `studio/assets/` is git-ignored, so no binary
@@ -32,10 +33,10 @@ the catalogue has no text-to-image kind to make a concept with, and the real flo
 |---|---|---|---|---|---|---|---|---|---|---|
 | Blocky · Tripo H3.1 text | 1,478,774 | yes | 1 | T (3°) | no | 0.26 · 1.00 · 0.88 | +X | 3 × 2048² (jpeg, jpeg, png), 48 MB | 96 / 102 | $0.20 |
 | Blocky · TRELLIS 2 image | 473,350 | no | 20 | T (0°) | no | 0.88 · 1.00 · 0.24 | +Z | 2 × 2048² webp, 15 MB | 107 / 207 | $0.30 |
-| Blocky · Meshy 6 image | 30,000 | yes | 1 | T (10°) | no | 1.69 · 1.90 · 0.55 | +Z | 1 × 2048² jpeg, 3.5 MB | 169 / 195 | $0.80 |
+| Blocky · Meshy 6 image | 30,000 | yes | 1 | T (10°) | no | 1.69 · 1.90 · 0.55 | +Z | 1 × 2048² jpeg, 3.5 MB | 169 / 195 | $1.20 |
 | Cute · Tripo H3.1 text | 1,491,682 | yes | 1 | T (4°) | no | 0.60 · 1.00 · 0.88 | +X | 3 × 2048², 49 MB | 94 / 101 | $0.20 |
 | Cute · TRELLIS 2 image | 468,666 | no | 2,714 | T (0°) | no | 0.91 · 1.00 · 0.59 | +Z | 2 × 2048² webp, 18 MB | 279 / 285 | $0.30 |
-| Cute · Meshy 6 image | 30,000 | yes | 1 | T (4°) | no | 1.71 · 1.90 · 1.00 | +Z | 1 × 2048² jpeg, 3.1 MB | 212 / 239 | $0.80 |
+| Cute · Meshy 6 image | 30,000 | yes | 1 | T (4°) | no | 1.71 · 1.90 · 1.00 | +Z | 1 × 2048² jpeg, 3.1 MB | 212 / 239 | $1.20 |
 | Blocky / Cute · Tripo v2.5 image | — | — | — | — | — | — | — | — | failed in 6 s | $0 |
 
 How the columns were measured:
@@ -60,9 +61,9 @@ Every model's `generated` provenance, as `generate.py run` prints it, passes `mo
   check that finds the face.
 - **Tripo H3.1 is heavy.** The endpoint picks the face count itself, so it sends 1.5 M triangles and 48 MB at the
   default, 50–100 × the styles' `poly_budget`. The endpoint takes `face_limit` (1,000–2,000,000) and `negative_prompt`.
-  `generate.py` sends neither, so the style's `avoid` words are printed but never sent. **Fix (M1):** put the style's
-  `poly_budget` into `face_limit` and its `avoid` into `negative_prompt` for the endpoints that take them (a catalogue
-  `fields` entry each).
+  `generate.py` sent neither, so the style's `avoid` words were printed but never sent. **Fixed by #51:** the style's
+  `poly_budget` goes into `face_limit` (TRELLIS `decimation_target`, Meshy `target_polycount`) and its `avoid` into
+  `negative_prompt`, for the endpoints that take them (the catalogue's `style_fields`).
 - **TRELLIS 2 is not watertight and comes in pieces:** 20 parts for blocky, 2,714 for cute. That is the case Blender's heat
   weighting fails on, so path B needs the voxel-proxy fallback. The textures are webp.
 - **Meshy 6 has the cleanest topology:** exactly 30,000 triangles, watertight, one part, one texture. It costs the most
@@ -74,7 +75,7 @@ Every model's `generated` provenance, as `generate.py run` prints it, passes `mo
 
 - **Blocky:** **Tripo H3.1 text-to-3D** ($0.20, no picture needed, about 100 s), with `face_limit` at the style's 15,000.
   Until that is wired in, decimate on import. Rig path A (rigid parts) suits its box limbs.
-- **Cute:** **Tripo H3.1 text-to-3D** for the first model, with `face_limit` 30,000. **Meshy 6 image-to-3D** ($0.80) is the
+- **Cute:** **Tripo H3.1 text-to-3D** for the first model, with `face_limit` 30,000. **Meshy 6 image-to-3D** ($1.20) is the
   re-make from the approved picture when the topology has to be clean (heat weights, Meshy rigging). Do not use TRELLIS 2
   for characters (open, in pieces). It may still do for props and set dressing, which are not rigged.
 - Tripo v2.5 image-to-3D could not be judged: both runs failed on fal's side (below).
@@ -85,19 +86,20 @@ Every model's `generated` provenance, as `generate.py run` prints it, passes `mo
 |---|---|---|---|---|
 | Tripo H3.1 text, blocky | blocky | 01a298e6-cbce-7c73-8ac1-e33fa46f2be2 | $0.20 | about $0.20 |
 | Tripo H3.1 text, cute | cute | 01a298e6-cbd3-7e31-9947-4254f3408a50 | $0.20 | about $0.20 |
-| TRELLIS 2, blocky | blocky | 01a298eb-1397-7610-8c80-df9bc9dc20f5 | $0.30 | about $0.05 (wrong, below) |
-| TRELLIS 2, cute | cute | 01a298eb-1376-7d71-bb82-a3a8046125da | $0.30 | about $0.05 (wrong, below) |
-| Meshy 6, blocky | blocky | 01a298eb-12f4-7d01-b109-f5bdae0c2c37 | $0.80 | about $0.80 |
-| Meshy 6, cute | cute | 01a298eb-1797-7b91-baa6-f9be3a2e06b6 | $0.80 | about $0.80 |
+| TRELLIS 2, blocky | blocky | 01a298eb-1397-7610-8c80-df9bc9dc20f5 | $0.30 | about $0.30 |
+| TRELLIS 2, cute | cute | 01a298eb-1376-7d71-bb82-a3a8046125da | $0.30 | about $0.30 |
+| Meshy 6, blocky | blocky | 01a298eb-12f4-7d01-b109-f5bdae0c2c37 | $1.20 | about $1.20 (textured) |
+| Meshy 6, cute | cute | 01a298eb-1797-7b91-baa6-f9be3a2e06b6 | $1.20 | about $1.20 (textured) |
 | Tripo v2.5 image, blocky | blocky | 01a298eb-1381-7521-bb5d-3ea0a8bc86fb | $0 | $0 (failed: http 422) |
 | Tripo v2.5 image, cute | cute | 01a298eb-1415-7c20-b892-d8adfd05a46c | $0 | $0 (failed: http 422) |
-| **Total** | | | **$2.60** (list prices) | |
+| **Total** | | | **$3.40** (list prices) | |
 
-`fal.py settle` could not confirm what fal billed: the key has no BILLING scope.
+`fal.py settle` could not confirm what fal billed: the key has no BILLING scope. The TRELLIS and Meshy rows of both
+films' `spend.md` were corrected by hand (#51); each film comes to €1.59, under its €1.85 cap.
 
 ### Faults found in the fal client (#33), for a follow-up
 
-1. **Quotes under-price image-to-3D.**
+1. **Quotes under-price image-to-3D.** Fixed by #51.
    - A quote leaves a film file out of the input it asks fal to estimate. The input then lacks its required `image_url`, so
      fal gives no estimate.
    - The fallback, fal's "unit price", is per fal unit and not per request: $0.05 for TRELLIS 2 (list $0.30), $0.01 for
@@ -106,11 +108,13 @@ Every model's `generated` provenance, as `generate.py run` prints it, passes `mo
    - With a stand-in value for the file (`"x"`), fal's estimate was right ($0.30).
    - **Fix:** estimate with a placeholder link for file fields. Use a unit price only when its unit is a request, else use
      the catalogue's price.
-2. **An empty balance reads as a bad key.**
+2. **An empty balance reads as a bad key.** Fixed by #40.
    - fal answers 403 with "User is locked. Reason: Exhausted balance".
    - The client says "fal refused the key (403): check FAL_KEY in .env.local".
    - **Fix:** read the 403's `detail` and say "the fal balance is used up: top up at fal.ai › Billing".
-3. **Tripo v2.5 image-to-3D failed twice at fal** with 422 "Upload error: 503 … text/html", Tripo's side, at $0. Its retry
+3. **Meshy 6 image-to-3D costs $1.20, not $0.80:** fal textures by default (`should_texture: true`), and $0.80 is the
+   untextured price. The catalogue says $1.20 since #51.
+4. **Tripo v2.5 image-to-3D failed twice at fal** with 422 "Upload error: 503 … text/html", Tripo's side, at $0. Its retry
    could not be sent, because the balance had run out by then.
 
 ## #3 and #4: on the Mac
