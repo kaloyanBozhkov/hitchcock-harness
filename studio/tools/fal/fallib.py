@@ -35,7 +35,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     Errors
     FalError (exit 1), NoFilm (2), Waiting and Closed (3), NoKey (4), StillRunning (5), SentUnknown and NetError (1)
 Standard library only (urllib). Tested by tools/fal/test_fal.py against tools/fal/standin.py, never the real fal."""
-import datetime, hashlib, http.client, json, mimetypes, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import datetime, http.client, json, mimetypes, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,7 +43,9 @@ TOOLS = os.path.dirname(HERE)
 STUDIO = os.path.dirname(TOOLS)
 APP = os.path.dirname(STUDIO)                       # the app's folder, when the studio is its studio/
 sys.path.insert(0, os.path.join(TOOLS, 'blender'))
+sys.path.insert(0, os.path.join(TOOLS, 'lib'))
 import film_video, style as styles
+from filehash import sha1
 
 CATALOGUE = os.path.join(HERE, 'endpoints.json')
 HOSTS = {'queue': 'https://queue.fal.run', 'api': 'https://api.fal.ai', 'rest': 'https://rest.fal.ai'}
@@ -650,14 +652,6 @@ def wait(job, key, deadline):
     return {'output': _json(b), 'inference_s': round(inference, 1) if _num(inference) else None}
 
 
-def _sha1(p):
-    h = hashlib.sha1()
-    with open(p, 'rb') as fh:
-        for b in iter(lambda: fh.read(1 << 20), b''):
-            h.update(b)
-    return h.hexdigest()
-
-
 def download(file_obj, dest):
     """The result's file (no key) to dest, through dest.part. A file already there with the same bytes is kept; with other
     bytes it is refused."""
@@ -685,7 +679,7 @@ def download(file_obj, dest):
         os.remove(part)
         raise
     if os.path.exists(dest):
-        same = _sha1(dest) == _sha1(part)
+        same = sha1(dest) == sha1(part)
         os.remove(part)
         if not same:
             raise FalError(f'{os.path.basename(dest)} exists with other bytes: refusing to replace it')
