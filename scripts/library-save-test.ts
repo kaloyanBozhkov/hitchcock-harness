@@ -4,12 +4,15 @@
 // moved or linked) with its meta.json (the film, the character, the round, the prompt, the date, the user's note); that
 // the film's files and pick are untouched; that a second save copies nothing and a new note only replaces the note; that
 // a path outside the film is refused; that the film's later pick of the same face turns the entry to "picked"; and that
-// a later film uses the saved face from the library as its pick. Nothing reaches Alma, nothing is paid for.
+// a later film uses the saved face from the library as its pick. A Blender film's fal voice (#40) reads as a 'fal voice'
+// and is reused by its id on a Blender film, by its preview on a Higgsfield film (pick.py runs, the studio's own).
+// Nothing reaches Alma, nothing is paid for.
 import { mkdtempSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+const STUDIO_TOOLS = path.resolve('studio', 'tools'); // before the chdir below
 const root = mkdtempSync(path.join(os.tmpdir(), 'library-save-test-'));
 const repo = path.join(root, 'repo');
 const library = path.join(root, 'library');
@@ -41,6 +44,8 @@ async function snapshot(dir: string): Promise<Record<string, string>> {
 
 const ONE = 'repo/assets/films/face-one';
 const TWO = 'repo/assets/films/face-two';
+const FAL_ONE = 'repo/assets/films/fal-one';
+const FAL_TWO = 'repo/assets/films/fal-two';
 const PROMPT = 'A studio portrait photograph of a real young woman, head and shoulders (test)';
 
 async function setup(): Promise<void> {
@@ -55,7 +60,8 @@ async function setup(): Promise<void> {
 async function main(): Promise<void> {
   await setup();
   const { saveToLibrary } = await import('../src/server/library/save');
-  const { listLibrary, getEntry } = await import('../src/server/library/store');
+  const { listLibrary, getEntry, saveEntry } = await import('../src/server/library/store');
+  const { Writer } = await import('../src/server/actions/writes');
   const { makePick } = await import('../src/server/actions/pick');
   const one = path.join(root, ONE);
   const before = await snapshot(one);
@@ -128,6 +134,34 @@ async function main(): Promise<void> {
   ok('a later film\'s pick from the library: pick-face.png is the saved face', pf === 'png face 3', { pf, writes: p.writes });
   const rounds = (await readdir(two)).filter((x) => /^r\d+-library$/.test(x));
   ok('the library face comes in as a round of its own', rounds.length === 1, await readdir(two));
+
+  // 7. a fal voice (#40): a Blender film's pick on fal.ai is a 'fal voice', reused by its id on a Blender film and by its
+  // preview on a Higgsfield film; a Higgsfield pick reads as before. pick.py is the studio's own (repo/tools links to it).
+  await symlink(STUDIO_TOOLS, path.join(repo, 'tools'));
+  const falId = 'fal:elevenlabs/tts/eleven-v4#Aria';
+  await put(`${FAL_ONE}/brief.md`, '# Fal One\n\n- Aspect ratio: 9:16\n- Video: Blender, style blocky\n');
+  await put(`${FAL_ONE}/voices/options/C01-ada-r1-1.mp3`, 'mp3 ada');
+  await mkdir(path.join(root, FAL_ONE, 'cast', 'C01-ada'), { recursive: true });
+  const falBlock = { endpoint: 'elevenlabs/tts/eleven-v4', voice: 'Aria', settings: {} };
+  await put(`${FAL_ONE}/voices/options.json`, JSON.stringify({ C01: { name: 'Ada', options: [{ option: 1, round: 'r1', file: 'voices/options/C01-ada-r1-1.mp3', f0: 180, voice_id: falId, kind: 'fal', voice_type: 'fal', fal: falBlock }], rounds: { r1: { design_prompt: 'This is how I look and this is how I sound.' } }, chosen: { option: 1, voice_id: falId, voice_type: 'fal' } } }));
+  await put(`${FAL_ONE}/voices/cast.json`, JSON.stringify({ C01: { name: 'Ada', voice_id: falId, voice_type: 'fal', source: 'fal.ai option 1 (r1 round)', preview: 'voices/options/C01-ada-r1-1.mp3', model: 'ElevenLabs v4', fal: falBlock } }));
+  const falFilm = { slug: 'fal-one', title: 'Fal One', dir: path.join(root, FAL_ONE) };
+  const fd = await voiceDraft(falFilm, 'C01', undefined, 'picked');
+  ok('a fal pick reads as a \'fal voice\' with its id and the endpoint\'s label', fd?.meta.voice?.voiceIdKind === 'fal voice' && fd.meta.voice.voiceId === falId && fd.meta.voice.model === 'ElevenLabs v4', fd?.meta.voice);
+  await put(`${ONE}/voices/cast.json`, JSON.stringify({ C01: { name: 'Ines', voice_id: 'abc123', voice_type: 'preset', source: 'preset option 3', preview: 'voices/C01-3.mp3' } }));
+  ok('a Higgsfield pick with a voice id is still a \'saved voice\'', (await voiceDraft(filmOne, 'C01', undefined, 'picked'))?.meta.voice?.voiceIdKind === 'saved voice');
+  await put(`${ONE}/voices/cast.json`, JSON.stringify({ C01: { name: 'Ines', source: 'option 3', preview: 'voices/C01-3.mp3' } }));
+  ok('…and one without a \'picked preview\'', (await voiceDraft(filmOne, 'C01', undefined, 'picked'))?.meta.voice?.voiceIdKind === 'picked preview');
+  if (!fd) throw new Error('no fal voice draft; the rest cannot run');
+  const saved = await saveEntry(fd, new Writer('library-save-test', (p) => p));
+  await put(`${FAL_TWO}/brief.md`, '# Fal Two\n\n- Video: Blender, style blocky\n');
+  await mkdir(path.join(root, FAL_TWO, 'cast', 'C01-bo'), { recursive: true });
+  await makePick({ kind: 'voice', target: 'C01', source: 'library', libraryId: saved.id, libraryKind: 'voice', from: 'the Character page' }, 'fal-two', { notify: false });
+  const castBlender = JSON.parse(await readFile(path.join(root, FAL_TWO, 'voices', 'cast.json'), 'utf8')) as Record<string, Record<string, unknown>>;
+  ok('a Blender film reuses a library fal voice by its id', castBlender.C01?.voice_id === falId && castBlender.C01.voice_type === 'fal' && JSON.stringify(castBlender.C01.fal) === JSON.stringify(falBlock) && castBlender.C01.model === 'ElevenLabs v4', castBlender.C01);
+  await makePick({ kind: 'voice', target: 'C02', source: 'library', libraryId: saved.id, libraryKind: 'voice', from: 'the Character page' }, 'face-two', { notify: false });
+  const castHiggs = JSON.parse(await readFile(path.join(root, TWO, 'voices', 'cast.json'), 'utf8')) as Record<string, Record<string, unknown>>;
+  ok('a Higgsfield film reuses it by its preview only, never by its fal id', !castHiggs.C02?.voice_id && !castHiggs.C02?.fal && typeof castHiggs.C02?.preview === 'string' && castHiggs.C02.model === 'elevenlabs_v4', castHiggs.C02);
 }
 
 main().then(

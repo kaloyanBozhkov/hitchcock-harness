@@ -185,8 +185,9 @@ export async function voiceDraft(film: FilmInfo, cid: string, option: number | u
   const ownPreview = !str(C?.preview) || optionsList.some((o) => str(rec(o)?.file) === str(C?.preview));
   const fromSource = ownPreview ? Number(/option (\d+)/.exec(str(C?.source) ?? '')?.[1]) : NaN;
   const chosen = num(rec(O?.chosen)?.option) ?? num(el?.option) ?? (Number.isFinite(fromSource) ? fromSource : undefined);
-  // A voice id only for a voice Higgsfield can reuse; a pick is recorded without one until it is saved, and its
-  // picked preview file is the voice (Flow v3.5 - 3 step 5): a later film reuses it by that preview or its design.
+  // A voice id only for a voice Higgsfield can reuse, or a fal voice (voice_type fal, "fal:<endpoint>#<voice>"); a pick is
+  // recorded without one until it is saved, and its picked preview file is the voice (Flow v3.5 - 3 step 5): a later film
+  // reuses it by that preview or its design.
   const pickedId = str(C?.voice_id) ?? str(el?.voice_id) ?? str(rec(O?.chosen)?.voice_id);
   const castPreview = str(C?.preview);
   const picked = !!pickedId || chosen !== undefined || !!castPreview || !!str(rec(O?.chosen)?.file);
@@ -206,7 +207,7 @@ export async function voiceDraft(film: FilmInfo, cid: string, option: number | u
   if (elFile) files.push({ abs: elFile, role: 'element line' });
   if (!files.length) return undefined;
   const voiceId = isPick ? pickedId : str(opt?.voice_id) ?? str(opt?.gid);
-  const kind: VoiceIdKind = isPick ? (pickedId ? 'saved voice' : 'picked preview') : 'design preview';
+  const kind: VoiceIdKind = isPick ? (str(C?.voice_type) === 'fal' && pickedId ? 'fal voice' : pickedId ? 'saved voice' : 'picked preview') : 'design preview';
   // a pick made from another character's preview or a library voice was not designed from this character's prompt
   const foreign = !opt && !!castPreview;
   const prompt = foreign ? undefined : str(rec(rec(O?.rounds)?.[str(opt?.round) ?? ''])?.design_prompt) ?? str(O?.design_prompt) ?? str(opt?.desc) ?? str(opt?.brief);

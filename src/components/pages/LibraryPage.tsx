@@ -229,7 +229,7 @@ export function LibraryPage() {
                   {a ? <PlayButton on={player.playing === it.id} onClick={() => player.toggle(it.id, fileUrl(it, a.file))} label={`Play ${it.name}, ${it.film.title}`} /> : <span />}
                   <button type="button" onClick={() => choose(it)} aria-pressed={it.id === sel} className="flex min-w-0 cursor-pointer flex-col gap-px text-left">
                     <span className="truncate text-[13.5px] font-medium">{it.name}</span>
-                    <span className="truncate text-[11.5px] text-mute">{[it.candidate, it.voice?.voiceIdKind === 'deleted voice' ? 'deleted from Higgsfield' : it.voice?.model].filter(Boolean).join(' · ')}</span>
+                    <span className="truncate text-[11.5px] text-mute">{[it.candidate, it.voice?.voiceIdKind === 'deleted voice' ? 'deleted from Higgsfield' : it.voice?.model, it.voice?.voiceIdKind === 'fal voice' ? 'on fal.ai' : undefined].filter(Boolean).join(' · ')}</span>
                   </button>
                   <span className="whitespace-nowrap text-right text-[12.5px] tabular-nums text-[#D4D4D8]">{it.voice?.hz ? `${it.voice.hz.toFixed(1)} Hz` : '—'}</span>
                   <span className="truncate text-[12.5px] text-sub max-[760px]:hidden">{it.film.title}{it.character ? ` · ${it.character.id}` : ''}</span>
@@ -256,7 +256,7 @@ export function LibraryPage() {
                     {it.character?.role && <span className="line-clamp-2 text-[12px] leading-[1.4] text-ink-3">{it.character.role}</span>}
                     <span className="mt-0.5 flex flex-wrap gap-1">
                       {tags.map(([r, label]) => {
-                        const on = r === 'voice' ? has('preview') || (!!it.voice?.voiceId && it.voice.voiceIdKind === 'saved voice') : has(r);
+                        const on = r === 'voice' ? has('preview') || (!!it.voice?.voiceId && (it.voice.voiceIdKind === 'saved voice' || it.voice.voiceIdKind === 'fal voice')) : has(r);
                         return <span key={r} className={cn('rounded-[6px] border px-1.5 text-[11px]', on ? 'border-edge text-[#D4D4D8]' : 'border-dashed border-edge-strong text-mute')}>{label}</span>;
                       })}
                     </span>

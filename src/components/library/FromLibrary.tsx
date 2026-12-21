@@ -62,9 +62,9 @@ const pickKindFor = (k: LibraryKind): PickBody['kind'] => (k === 'voice' ? 'voic
 /** Why an entry cannot be used for a pick, when it cannot. */
 function blocked(it: LibraryItem): string | undefined {
   if (it.kind === 'voice') {
-    // a voice is reused by its preview file, saved on Higgsfield or not (Flow v3.5 - 3 step 5)
+    // a voice is reused by its preview file, saved on Higgsfield or not (Flow v3.5 - 3 step 5), or by its saved or fal voice id
     const preview = it.files.some((f) => f.role === 'preview');
-    const saved = it.voice?.voiceIdKind === 'saved voice' && !!it.voice.voiceId;
+    const saved = (it.voice?.voiceIdKind === 'saved voice' || it.voice?.voiceIdKind === 'fal voice') && !!it.voice.voiceId;
     if (!preview && !saved) return it.voice?.voiceIdKind === 'deleted voice' ? 'This voice was deleted from Higgsfield and has no preview; ask Alma to rebuild it from its samples.' : 'No preview file in this entry to reuse the voice from.';
   }
   if (it.kind === 'character' && !it.files.some((f) => f.role === 'sheet')) return 'No sheet in this entry: use its face instead.';
@@ -125,7 +125,7 @@ export function FromLibrary({ film, kind, target, targetName, from, onUsed }: {
                 {a ? <PlayButton on={player.playing === it.id} onClick={() => player.toggle(it.id, fileUrl(it, a.file))} label={`Play ${it.name}, ${it.film.title}`} /> : <span />}
                 <button type="button" onClick={() => choose(it)} aria-pressed={on} className="flex min-w-0 cursor-pointer flex-col gap-0.5 text-left">
                   <span className="truncate text-[13px] font-medium">{it.name} <span className="font-normal text-sub">· {it.film.title}{it.character ? ` · ${it.character.id}` : ''}</span></span>
-                  <span className="truncate text-[11.5px] text-mute">{[it.voice?.source, it.voice?.voiceIdKind === 'deleted voice' ? 'deleted from Higgsfield' : undefined].filter(Boolean).join(' · ')}</span>
+                  <span className="truncate text-[11.5px] text-mute">{[it.voice?.source, it.voice?.voiceIdKind === 'deleted voice' ? 'deleted from Higgsfield' : it.voice?.voiceIdKind === 'fal voice' ? 'on fal.ai' : undefined].filter(Boolean).join(' · ')}</span>
                 </button>
                 <span className="whitespace-nowrap font-mono text-[12px] text-ink-3">{it.voice?.hz ? `${it.voice.hz.toFixed(1)} Hz` : '—'}</span>
               </div>
