@@ -1,0 +1,112 @@
+{
+ "stdout": [
+  {
+   "args": [
+    "hf_candidates.py",
+    "add",
+    "C01",
+    "--round",
+    "r1",
+    "--kind",
+    "preset",
+    "--file",
+    "<tmp>/in/agnes.wav",
+    "--voice-id",
+    "preset-agnes"
+   ],
+   "code": 0,
+   "out": "C01 Agnes option 1 (preset, round r1): voices/options/C01-agnes-r1-1.wav, 4.8 s, f0 149.5 Hz\n",
+   "err": ""
+  },
+  {
+   "args": [
+    "hf_candidates.py",
+    "add",
+    "C02",
+    "--round",
+    "r1",
+    "--kind",
+    "face",
+    "--file",
+    "<tmp>/in/bram.wav",
+    "--job",
+    "job-bram"
+   ],
+   "code": 0,
+   "out": "C02 Bram option 1 (face, round r1): voices/options/C02-bram-r1-1.wav, 4.8 s, f0 111.1 Hz, element line 111.1 Hz\n",
+   "err": ""
+  },
+  {
+   "args": [
+    "pick.py",
+    "C01",
+    "1",
+    "--note",
+    "The user, 2026-12-21: \"that one\""
+   ],
+   "code": 0,
+   "out": "C01 Agnes -> preset-agnes | preset | preset option 1 (r1 round)\n",
+   "err": ""
+  },
+  {
+   "args": [
+    "pick.py",
+    "C02",
+    "1",
+    "--note",
+    "The user, 2026-12-21: \"warm\""
+   ],
+   "code": 0,
+   "out": "C02 Bram -> (recorded, not saved) | - | from the face option 1 (r1 round)\n  recorded: the preview is the voice; element_line.py cuts the element line from it. Only if a later job must\n  speak new words in it: save it (upload the preview, create_voice_from_confirmed_audio), then\n  pick.py C02 --voice-id <the saved id> --voice-type element\n",
+   "err": ""
+  },
+  {
+   "args": [
+    "record.py",
+    "--todo"
+   ],
+   "code": 0,
+   "out": "takes still to speak (generate_audio elevenlabs_v4 in the voice of voices/cast.json, saved as named):\n  audio/raw/V01-agnes-1.mp3  Agnes: [flat, tired] Who's there?\n  audio/raw/V02-bram-1.mp3  Bram: [dry, then softer] Forty years.\n  audio/raw/V02-bram-2.mp3  Bram: [dry, then softer] Not once.\n  audio/raw/V03-agnes-1.mp3  Agnes: [quiet] Yes.\n  audio/raw/V04-bram-1.mp3  Bram: [warm] Come in. [suddenly wary] Who sent you?\n",
+   "err": ""
+  },
+  {
+   "args": [
+    "record.py"
+   ],
+   "code": 0,
+   "out": "V01 Agnes OK  0.93 s 150.9 Hz \"Who's there?\"\nV02 Bram OK  2.55 s 110.3 Hz 'Forty years. | Not once.'\nV03 Agnes OK  0.56 s 150.9 Hz 'Yes.'\nV04 Bram OK  1.88 s 111.1 Hz 'Come in. Who sent you?'\ntable read 7.0 s (last word at 6.7 s) -> audio/table-read-v1.mp3\n4 built, 0 lines to check, 0 takes still to speak\n",
+   "err": ""
+  },
+  {
+   "args": [
+    "record.py",
+    "--todo"
+   ],
+   "code": 0,
+   "out": "",
+   "err": ""
+  }
+ ],
+ "voices/options.json": "{\n \"C01\": {\n  \"name\": \"Agnes\",\n  \"options\": [\n   {\n    \"option\": 1,\n    \"round\": \"r1\",\n    \"file\": \"voices/options/C01-agnes-r1-1.wav\",\n    \"f0\": 149.5,\n    \"f0_element_line\": null,\n    \"seconds\": 4.8,\n    \"brief\": \"preset voice (preset-agnes)\",\n    \"voice_id\": \"preset-agnes\",\n    \"kind\": \"preset\",\n    \"voice_type\": \"preset\",\n    \"job\": null,\n    \"instruction\": null\n   }\n  ],\n  \"rounds\": {\n   \"r1\": {\n    \"design_prompt\": \"This is how I look and this is how I sound. The lamp has not gone out in forty years.\",\n    \"brief\": \"A low, dry alto.\"\n   }\n  },\n  \"chosen\": {\n   \"option\": 1,\n   \"note\": \"The user, 2026-12-21: \\\"that one\\\"\",\n   \"voice_id\": \"preset-agnes\",\n   \"voice_type\": \"preset\"\n  }\n },\n \"C02\": {\n  \"name\": \"Bram\",\n  \"options\": [\n   {\n    \"option\": 1,\n    \"round\": \"r1\",\n    \"file\": \"voices/options/C02-bram-r1-1.wav\",\n    \"f0\": 111.1,\n    \"f0_element_line\": 111.1,\n    \"seconds\": 4.8,\n    \"brief\": \"a voice from the face\",\n    \"voice_id\": null,\n    \"kind\": \"face\",\n    \"voice_type\": null,\n    \"job\": \"job-bram\",\n    \"instruction\": null\n   }\n  ],\n  \"rounds\": {\n   \"r1\": {\n    \"design_prompt\": \"This is how I look and this is how I sound. Come in out of the rain.\",\n    \"brief\": \"A warm baritone.\"\n   }\n  },\n  \"chosen\": {\n   \"option\": 1,\n   \"note\": \"The user, 2026-12-21: \\\"warm\\\"\",\n   \"voice_id\": null\n  }\n }\n}",
+ "voices/cast.json": "{\n \"C01\": {\n  \"name\": \"Agnes\",\n  \"voice_id\": \"preset-agnes\",\n  \"voice_type\": \"preset\",\n  \"source\": \"preset option 1 (r1 round)\",\n  \"preview\": \"voices/options/C01-agnes-r1-1.wav\",\n  \"model\": \"elevenlabs_v4\",\n  \"note\": \"The user, 2026-12-21: \\\"that one\\\"\"\n },\n \"C02\": {\n  \"name\": \"Bram\",\n  \"source\": \"from the face option 1 (r1 round)\",\n  \"preview\": \"voices/options/C02-bram-r1-1.wav\",\n  \"model\": \"elevenlabs_v4\",\n  \"note\": \"The user, 2026-12-21: \\\"warm\\\"\"\n }\n}",
+ "audio/lines.json": "[\n {\n  \"id\": \"V01\",\n  \"character\": \"C01\",\n  \"name\": \"Agnes\",\n  \"voice_id\": \"preset-agnes\",\n  \"tags\": \"flat, tired\",\n  \"text\": \"Who's there?\",\n  \"transcript\": \"Who's there?\",\n  \"verified\": true,\n  \"seconds\": 0.93,\n  \"f0\": 150.9,\n  \"file\": \"audio/lines/V01-agnes.wav\",\n  \"tempo\": 1.2,\n  \"speech_start\": 0.06,\n  \"speech_end\": 0.66,\n  \"takes\": [\n   {\n    \"raw\": \"audio/raw/V01-agnes-1.wav\"\n   }\n  ],\n  \"sig\": \"[\\\"C01\\\", \\\"preset-agnes\\\", [[\\\"Who's there?\\\", \\\"flat, tired\\\", 0]]]\",\n  \"padded_file\": null,\n  \"padded_seconds\": null,\n  \"start\": 0.0\n },\n {\n  \"id\": \"V02\",\n  \"character\": \"C02\",\n  \"name\": \"Bram\",\n  \"voice_id\": null,\n  \"tags\": \"dry, then softer\",\n  \"text\": \"Forty years. (beat) Not once.\",\n  \"transcript\": \"Forty years. | Not once.\",\n  \"verified\": true,\n  \"seconds\": 2.55,\n  \"f0\": 110.3,\n  \"file\": \"audio/lines/V02-bram.wav\",\n  \"tempo\": 1.2,\n  \"speech_start\": 0.06,\n  \"speech_end\": 2.27,\n  \"takes\": [\n   {\n    \"raw\": \"audio/raw/V02-bram-1.wav\"\n   },\n   {\n    \"raw\": \"audio/raw/V02-bram-2.wav\"\n   }\n  ],\n  \"sig\": \"[\\\"C02\\\", null, [[\\\"Forty years.\\\", \\\"dry, then softer\\\", 0], [\\\"Not once.\\\", \\\"dry, then softer\\\", 0.8]]]\",\n  \"padded_file\": null,\n  \"padded_seconds\": null,\n  \"start\": 1.1\n },\n {\n  \"id\": \"V03\",\n  \"character\": \"C01\",\n  \"name\": \"Agnes\",\n  \"voice_id\": \"preset-agnes\",\n  \"tags\": \"quiet\",\n  \"text\": \"Yes.\",\n  \"transcript\": \"Yes.\",\n  \"verified\": true,\n  \"seconds\": 0.56,\n  \"f0\": 150.9,\n  \"file\": \"audio/lines/V03-agnes.wav\",\n  \"tempo\": 1.2,\n  \"speech_start\": 0.01,\n  \"speech_end\": 0.28,\n  \"takes\": [\n   {\n    \"raw\": \"audio/raw/V03-agnes-1.wav\",\n    \"cut_from\": 1.02,\n    \"cut_to\": 1.76\n   }\n  ],\n  \"sig\": \"[\\\"C01\\\", \\\"preset-agnes\\\", [[\\\"Yes.\\\", \\\"quiet\\\", 0]]]\",\n  \"padded_file\": null,\n  \"padded_seconds\": null,\n  \"start\": 4.36\n },\n {\n  \"id\": \"V04\",\n  \"character\": \"C02\",\n  \"name\": \"Bram\",\n  \"voice_id\": null,\n  \"tags\": \"warm\",\n  \"text\": \"Come in. Who sent you?\",\n  \"transcript\": \"Come in. Who sent you?\",\n  \"verified\": true,\n  \"seconds\": 1.88,\n  \"f0\": 111.1,\n  \"file\": \"audio/lines/V04-bram.wav\",\n  \"tempo\": 1.2,\n  \"speech_start\": 0.06,\n  \"speech_end\": 1.61,\n  \"takes\": [\n   {\n    \"raw\": \"audio/raw/V04-bram-1.wav\"\n   }\n  ],\n  \"sig\": \"[\\\"C02\\\", null, [[\\\"Come in. [suddenly wary] Who sent you?\\\", \\\"warm\\\", 0]]]\",\n  \"padded_file\": null,\n  \"padded_seconds\": null,\n  \"tts_text\": \"Come in. [suddenly wary] Who sent you?\",\n  \"start\": 5.08\n }\n]",
+ "audio": [
+  "lines.json",
+  "lines/V01-agnes.wav",
+  "lines/V02-bram.wav",
+  "lines/V03-agnes.wav",
+  "lines/V04-bram.wav",
+  "raw/V01-agnes-1.stt.json",
+  "raw/V01-agnes-1.wav",
+  "raw/V02-bram-1.stt.json",
+  "raw/V02-bram-1.wav",
+  "raw/V02-bram-2.stt.json",
+  "raw/V02-bram-2.wav",
+  "raw/V03-agnes-1.stt.json",
+  "raw/V03-agnes-1.wav",
+  "raw/V04-bram-1.stt.json",
+  "raw/V04-bram-1.wav",
+  "table-read-v1.mp3",
+  "table-read-v1.wav"
+ ]
+}
