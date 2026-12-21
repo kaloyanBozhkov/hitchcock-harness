@@ -40,7 +40,7 @@ def mouth_image(name, w=128, h=64):
     y, x = np.mgrid[0:h, 0:w]
     nx, ny = (x - w / 2) / (w / 2 * mw), (y - h / 2) / (h / 2 * mh)
     inside = (nx ** 2 + ny ** 2 <= 1) if round_ else ((abs(nx) <= 1) & (abs(ny) <= 1))
-    px = np.zeros((h, w, 4))
+    px = np.zeros((h, w, 4), dtype=np.float32)
     px[inside] = (0.12, 0.03, 0.04, 1)
     if teeth:
         px[inside & (ny > 1 - 2 * teeth)] = (0.95, 0.95, 0.92, 1)        # rows count up from the bottom in Blender

@@ -6,8 +6,9 @@ experiment folder `assets/experiments/2026-12-21-blender-spike/`.
 
 ## You
 
-1. Open Blender. In the 3D view press N, open the **MCP for Blender** tab and press **Start MCP Server** if it is not running.
-2. In Terminal, from the harness folder (branch `blender/m0-spike`, already checked out):
+1. Open Blender. The add-on starts its server by itself. To check: `nc -z localhost 9876 && echo running`. If it is not
+   running: mouse over the 3D view, press N, open the **MCP for Blender** tab and press **Connect to MCP server**.
+2. In Terminal, from the harness folder (on `main`):
 
 ```sh
 cd studio && claude mcp add-json -s local blender-safe "{\"type\":\"stdio\",\"command\":\"$(command -v uvx)\",\"args\":[\"mcp-for-blender@2.6.7\"],\"env\":{\"DISABLE_TELEMETRY\":\"true\",\"BLENDER_MCP_SAFE_MODE\":\"1\"}}" && claude

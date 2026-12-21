@@ -138,4 +138,117 @@ angles, not the kit's targets: feet and hands land where its own limbs reach.
 
 ## Mac results
 
-(written by the Mac run; see MAC-RUNBOOK.md)
+Run on 2026-12-21 on an Apple Silicon Mac (arm64, no Rosetta), Blender 5.3.1. The runbook names branch `blender/m0-spike`; the checkout was on `main`. Nothing was committed.
+
+**Not done:** path C (no rigged model to use), lip-sync (c) shape keys (same reason), and every Rhubarb measurement (Rhubarb cannot run on this Mac).
+
+### #2: MCP and the models
+
+| Server | Scope | Command | Env |
+|---|---|---|---|
+| `blender` | user | `/opt/homebrew/bin/uvx mcp-for-blender@2.6.7` | `DISABLE_TELEMETRY=true` |
+| `blender-safe` | local | the same | `DISABLE_TELEMETRY=true`, `BLENDER_MCP_SAFE_MODE=1` |
+
+`get_addon_status`: Blender 5.3.1, add-on 2.9, protocol 22 (up to date), `telemetry_consent: false`. Every library (Poly Haven, Sketchfab, Poly Pizza), generator, world, media and render provider was off. The Sketchfab and Poly Pizza API keys are empty.
+
+| Model | Objects | Tris | Box after the turn (m, x·y·z) | Import s | `.blend` MB |
+|---|---|---|---|---|---|
+| blocky-tripo | 1 | 1,478,774 | 0.88 · 0.27 · 1.00 | 48.4 first run, 1.6 again | 64.6 |
+| blocky-trellis | 2 | 473,350 | 0.88 · 0.24 · 1.00 | 0.40 | 20.5 |
+| blocky-meshy | 1 | 30,000 | 1.69 · 0.55 · 1.90 | 0.03 | 3.9 |
+| cute-tripo | 1 | 1,491,682 | 0.88 · 0.60 · 1.00 | 1.59 | 71.1 |
+| cute-trellis | 2 | 468,665 | 0.91 · 0.59 · 1.00 | 0.46 | 22.0 |
+| cute-meshy | 1 | 30,000 | 1.71 · 1.00 · 1.90 | 0.03 | 3.6 |
+
+Both Tripo models face -Y after the -90° turn (looked at; the others were not).
+
+**Prop:** Poly Haven `wooden_stool_01` (CC0, Kuutti Siitonen), 10,946 tris, 0.43 · 0.44 · 0.44 m, about 1 s to import, 2.7 MB `.blend`. Poly Haven was switched on for this step and off again afterwards.
+
+| Safe mode snippet | Result | Words |
+|---|---|---|
+| (a) `save_as_mainfile(copy=True)` | ran | `Info: Saved copy as "safe-mode-test.blend"` |
+| (b) `open(..., 'w')` | blocked | `open() is forbidden: open() grants raw filesystem access; use bpy operators for file work` |
+| (c) `import os` | blocked | `import of 'os' is not allowed` |
+
+The add-on's README holds: safe mode blocks direct file access and allows saving. The plan's expectation was wrong. The test file was removed.
+
+### #3: rigs
+
+Clips are in the experiment folder as `rig-<mannequin|A|B|B2>-<480p|1080p>.mp4`. `frames/sheet-rig-*.png` are the stills at 1.5, 3.8, 5.2 and 7.0 s. `frames/diag-rig-*.png` show the same moments with the room hidden.
+
+| Clip | s/frame 480p | peak GB 480p | s/frame 1080p | peak GB 1080p |
+|---|---|---|---|---|
+| mannequin | 0.15 | 1.9 | 0.33 | 2.2 |
+| A | 0.19 | 3.1 | 0.39 | 4.0 |
+| B | 0.18 | 3.1 | 0.35 | 2.8 |
+| B2 | 0.13 | 2.1 | 0.31 | 3.0 |
+
+(192 frames; the time is the whole run, with import and decimation, about 11 s for a Tripo model.)
+
+Measured in the saved `.blend` files (metres; heights are above the floor):
+
+| Clip | Lowest point walking | Lowest point seated | Hips seated | Closest hand bone to cup | Closest mesh to cup at 5.2 s |
+|---|---|---|---|---|---|
+| mannequin | -0.06 | 0.00 | 0.52 | 0.00 | 0.02 |
+| A | -0.07 | -0.21 | 0.13 | 0.19 | 0.09 |
+| B | -0.08 | -0.39 | -0.14 | 0.57 | 0.12 |
+| B2 | -0.10 | -0.34 | -0.14 | 0.63 | 0.17 |
+
+| Path | Follows walk, sit, look, reach | Tearing | Verdict |
+|---|---|---|---|
+| A, rigid parts, blocky | Yes. Arms stay bent and forward where the mannequin's hang | Head box splits: lower face and back of the head are pulled into flaps | **No-go as is.** Nearest-bone gives head corners to other bones; retest with all above the neck on `head` |
+| B, heat weights, cute Tripo | Yes (after the shoulder fix) | Cracks through the face and apron, holes in the hat | **No-go as is.** Probably split seams; retest with vertices merged before weighting |
+| B2, voxel proxy, cute TRELLIS | Yes | No cracks from the weights; the surface is full of holes (open, decimated mesh) | **Go for proxy weighting, no-go for the TRELLIS mesh** |
+| C, its own rig | not tested | | **No verdict** |
+
+In every path the chibi ends up with only the head above the table, so the reach and eye line cannot be judged from the shot camera. That is a placement fault, separate from the skinning.
+
+**Path C:** `fal.py quote` gave C01-rig-1 (€0.19); `run` answered "fal balance is used up" (exit 6). Sketchfab and Poly Pizza are off and have no API key, so no free rigged model could be fetched.
+
+The helper table, corrected:
+
+| Helper | Seen |
+|---|---|
+| `sit` | **Confirmed, and worse than sinking into the seat:** `drive` copies the kit hips' 0.39 m drop unscaled, so blocky hips end at 0.13 m and chibi hips 0.14 m below the floor. Both the hip travel and the seat height need the figure's `hip_h` |
+| `walk` | Feet go 7–10 cm under the floor (mannequin: 6 cm). Foot slide was not measured |
+| `stand`, `kneel`, `lie` | `stand` only at the first frame; `kneel` and `lie` not exercised |
+| `reach`, `hands` | Confirmed: the hand bone stops 0.19 m short (blocky), 0.57–0.63 m short (cute) |
+| `look_at`, `eyes_world`, `head_world` | The head turns, but these report the hidden mannequin's head, not the character's; the chibi's seated eyes are about at or under the table top |
+| shots and `facts.json` | **New:** framing and facts follow the mannequin, so a shorter character drops out of frame |
+| `rig_fit.landmarks` | **New:** shoulder detection failed on thick arms (arm 3 cm long on the cute Tripo); fixed below |
+
+### #4: lip-sync
+
+The line: "Who left flour all over my counter? Not again." (`say -v Samantha`).
+
+**Rhubarb did not run.** `./setup.sh` installed Rhubarb 1.14.0 as an x86_64 binary; this Mac has no Rosetta, so it fails with `Bad CPU type in executable`. The latest release (1.14.0, 2025-04-03) offers no arm64 build and Homebrew has no formula. A build from source was not completed (the session's permission check blocked the compile). So there is no run time, and no build to recommend from measurement. **Follow-up:** setup installs a lip-sync tool that cannot run on an Apple Silicon Mac without Rosetta.
+
+Clips a and b therefore use 3-level loudness (RMS) cues in place of Rhubarb's, marked `-rms`. Clip b shows only 3 of the 9 shapes, so it tests placement and not visemes.
+
+| Clip (`lipsync/`) | Mode | Cues | Mouth keys | `--mouth` | s/frame 480p |
+|---|---|---|---|---|---|
+| `a-blocky-shapes3-rms` | shapes3 | RMS, 3 levels (13) | 12 | 0.23 | 0.22 |
+| `b-cute-visemes9-rms` | visemes9 | RMS, 3 levels (13) | 12 | 0.07 (0.28 sat on the eyebrows) | 0.21 |
+| `d-blocky-rms-open-close` | open_close | RMS, 2 levels (9) | 8 | 0.23 | 0.26 |
+
+**Timing:** the mouth opens at frames 2, 13, 38 and 54 in all three, the same as the RMS onsets: a lag of 0 frames. This is circular, because the cues come from those onsets, so judge by eye from the `-slow2x.mp4` clips.
+
+| Mode | Verdict |
+|---|---|
+| shapes3 | Card lands on the painted mouth but is much smaller than it. Go for placement; timing to be judged by eye |
+| visemes9 | Go for placement. **No verdict on visemes** until Rhubarb runs |
+| open_close | Same as shapes3; it is the fallback that works today |
+| shape_keys | Not tested: no model with viseme keys (libraries off) |
+
+### Script fixes
+
+| File | Change | Why |
+|---|---|---|
+| `rig_fit.py` `landmarks` | when the shoulder lands past half the hand's reach, take the widest x that still reaches down the body | cute arms came out 3 cm (Tripo) and 0.29 m (TRELLIS) long. Blocky is unaffected. Pre-fix clips: `rig-B*-before-fix.mp4` |
+| `lipsync_scene.py` `mouth_image` | the image array is `float32` | `foreach_set` raised `TypeError: incorrect sequence item type: d` |
+
+`blender_run.py` reports `exit 0` when the scene script raises: the three failed lip-sync runs looked successful in its log.
+
+### Spend
+
+None. The one fal job (Meshy rigging, C01-rig-1) failed on the empty balance. Separately, `experiment.json` still lists $0.80 for the two Meshy 6 models; the spend table above says $1.20.
