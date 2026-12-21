@@ -476,23 +476,116 @@ class TestLibraryModel(Case):
                          {'status': 'draft', 'lockedThrough': 2, 'open': 3, 'approved': 2, 'approvedVersions': [2], 'castable': True})
         self.assertEqual(self.run_tool('check', self.ID)[0], 0)
 
-    def test_a_locked_file_changed_is_named(self):
+    def locked_v1(self):
+        """v1 handed in an hour ago, its files as old: what check compares is their content, not their times."""
         self.new()
         self.round(1)
-        blend = os.path.join(self.folder, 'v1', f'{self.ID}-model-v1.blend')
-        handed = self.meta()['rounds'][0]['handed']
-        later = model.stamp(handed).timestamp() + 60
-        os.utime(blend, (later, later))
-        self.assertEqual(self.run_tool('check', self.ID)[:2], (1, f'v1/{self.ID}-model-v1.blend: changed after v1 was handed in '
-                                                                  f'({handed}); a change goes into a new version (model.py next)\n'))
+        old = model.stamp(self.meta()['rounds'][0]['handed']).timestamp() - 3600
+        rounds = self.meta()['rounds']
+        utc = lambda t: model.datetime.datetime.fromtimestamp(t, model.datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        rounds[0].update(at=utc(old - 60), handed=utc(old + 60))
+        self.meta(rounds=rounds)
+        for d, dirs, files in os.walk(self.folder):
+            for name in dirs + files:
+                os.utime(os.path.join(d, name), (old, old))
+        return os.path.join(self.folder, 'v1'), old, rounds[0]['handed']
+
+    def test_a_locked_file_changed_is_named(self):
+        """Every way a handed-in version can change is named by its sums, whatever the files' times say."""
+        v1, old, handed = self.locked_v1()
+        blend = f'{self.ID}-model-v1.blend'
+        self.assertEqual(self.run_tool('check', self.ID)[0], 0)
+        later = old + 7200
+        os.utime(os.path.join(v1, blend), (later, later))
+        self.assertEqual(self.run_tool('check', self.ID)[:2], (0, f'v1/{blend}: written after v1 was handed in ({handed}), with the same content\n'
+                                                                  f'ok: {self.ID} Grumpy baker, 1 version, in review\n'))
+        os.utime(os.path.join(v1, blend), (old, old))
+        again = 'a change goes into a new version (model.py next)'
+
+        def named(change, line):
+            backup = shutil.copytree(v1, v1 + '.bak', symlinks=True, copy_function=shutil.copy2)
+            change()
+            self.assertEqual(self.run_tool('check', self.ID)[:2], (1, line + '\n'), line)
+            shutil.rmtree(v1)
+            os.rename(backup, v1)
+
+        def rename_over():
+            p = self.write(os.path.join(self.d, 'evil.blend'), 'EVIL')
+            os.utime(p, (old, old))
+            os.replace(p, os.path.join(v1, blend))
+
+        def edit_back_dated():
+            self.write(os.path.join(v1, blend), 'EDIT')
+            os.utime(os.path.join(v1, blend), (old, old))
+
+        def copied_in():
+            other = shutil.copytree(v1, os.path.join(self.d, 'copy'), copy_function=shutil.copy2)
+            with open(os.path.join(other, 'model.json'), encoding='utf-8') as fh:
+                self.write(os.path.join(other, 'model.json'), dict(json.load(fh), name='Other'))
+            os.utime(os.path.join(other, 'model.json'), (old, old))
+            shutil.rmtree(v1)
+            os.rename(other, v1)
+
+        changed = f'changed after v1 was handed in ({handed}); {again}'
+        named(rename_over, f'v1/{blend}: {changed}')
+        named(edit_back_dated, f'v1/{blend}: {changed}')
+        named(copied_in, f'v1/model.json: {changed}')
+        named(lambda: os.remove(os.path.join(v1, blend)), f'v1/{blend}: blend: no {blend} beside model.json'.replace(f'v1/{blend}: ', 'v1/model.json: ')
+              + f'\nv1/{blend}: missing, v1 was handed in ({handed}) with it; {again}')
+        named(lambda: self.write(os.path.join(v1, 'review', 'x.png'), ''), f'v1/review/x.png: added after v1 was handed in ({handed}); {again}')
+        named(lambda: os.symlink(os.path.join(self.folder, 'source'), os.path.join(v1, 'review2')),
+              f'v1/review2: a symbolic link, there since v1 was handed in ({handed}); {again}')
+
+    def test_hand_in_refuses_a_link(self):
+        self.new()
+        self.run_tool('next', self.ID)
+        self.version(1)
+        os.symlink(os.path.join(self.folder, 'source'), os.path.join(self.folder, 'v1', 'review'))
+        code, _, err = self.run_tool('hand-in', self.ID)
+        self.assertEqual((code, err), (1, 'v1/review: a symbolic link; a version holds its own files (copy it in)\n'))
+        os.remove(os.path.join(self.folder, 'v1', 'review'))
+        self.write(os.path.join(self.folder, 'v1', 'review', 'turntable.mp4'), 'mp4')
+        self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
+        self.assertEqual(sorted(self.meta()['rounds'][0]['sums']), [f'{self.ID}-model-v1.blend', 'model.json', 'review/turntable.mp4'])
+
+    def test_meta_json_lock(self):
+        """meta.json is written under meta.json.lock, the app's too: a held lock refuses, a stale one is taken over."""
+        self.new()
+        self.run_tool('next', self.ID)
+        self.version(1)
+        lock = os.path.join(self.folder, 'meta.json.lock')
+        self.write(lock, '')
+        code, _, err = self.run_tool('hand-in', self.ID)
+        self.assertEqual((code, err), (1, 'refused: meta.json is being written by another writer (meta.json.lock); nothing written, try again\n'))
+        self.assertEqual(model.model_state(self.meta(), [1])['status'], 'draft')
+        os.utime(lock, (0, 0))
+        self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
+        self.assertFalse(os.path.exists(lock))
+        with open(os.path.join(self.folder, 'meta.json'), encoding='utf-8') as fh:
+            before = fh.read()
+        with self.assertRaises(model.Changed):
+            model.replace_whole(os.path.join(self.folder, 'meta.json'), before + ' ', before)
+        with self.assertRaises(model.Changed):
+            model.replace_whole(os.path.join(self.folder, 'meta.json'), None, before)
+
+    def test_a_studio_folder_is_not_a_model(self):
+        self.assertEqual(model.model_folder('flow'), os.path.join(self.d, 'library', 'models', 'flow'))
+        self.assertEqual(model.model_folder('./flow'), './flow')
+        self.new()
+        self.assertEqual(model.model_folder(self.ID), self.folder)
+        self.assertEqual(self.run_tool('next', 'flow')[0], 2)
+        os.makedirs(os.path.join(self.d, 'library', 'models', 'stray', 'v1'))
+        code, _, err = self.run_tool('new', 'stray', '--name', 'S', '--type', 'prop', '--style', 'cute', '--asked', 'x')
+        self.assertEqual(code, 1)
+        self.assertIn('holds version folders but no meta.json', err)
 
     def test_meta_and_versions_disagree(self):
         self.new()
         self.round(1)
         self.version(1, kind='prop', height=None, style={'id': 'blocky', 'version': 1})
-        past = model.stamp(self.meta()['rounds'][0]['handed']).timestamp() - 10
-        for name in ('model.json', f'{self.ID}-model-v1.blend'):              # rewritten, as they were when handed in
-            os.utime(os.path.join(self.folder, 'v1', name), (past, past))
+        rounds = self.meta()['rounds']                                     # as if handed in like this
+        rounds[0]['sums'] = model._files(os.path.join(self.folder, 'v1'))[0]
+        self.meta(rounds=rounds)
         os.makedirs(os.path.join(self.folder, 'v3'))
         self.approve(1)
         self.meta(approvals=self.meta()['approvals'] + [{'v': 2, 'at': model.now(), 'by': 'owner'}])
@@ -509,26 +602,35 @@ class TestLibraryModel(Case):
 
     def test_meta_rules(self):
         good = {'id': self.ID, 'kind': 'model', 'name': 'Grumpy baker', 'type': 'prop', 'style': 'cute', 'made': '2026-12-21',
-                'rounds': [{'n': 1, 'at': '2026-12-21T10:02:11Z', 'by': 'owner', 'asked': 'a', 'start': 'build', 'v': 1, 'handed': '2026-12-21T10:41:30Z'},
+                'rounds': [{'n': 1, 'at': '2026-12-21T10:02:11Z', 'by': 'owner', 'asked': 'a', 'start': 'build', 'v': 1, 'handed': '2026-12-21T10:41:30Z',
+                            'sums': {'model.json': 'sha256:' + '0' * 64}},
                            {'n': 2, 'at': '2026-12-21T11:05:00.5Z', 'by': 'alma', 'asked': 'b'}],
                 'approvals': [{'v': 1, 'at': '2026-12-21T12:00:40Z', 'by': 'owner'}], 'tags': [], 'note': 'mine'}
         self.assertEqual(model.meta_problems(good), [])
         bad = dict(good, kind='face', extra=1, rounds=[
             {'n': 2, 'at': '2026-12-21 10:02', 'by': 'me', 'asked': 'a', 'v': 1},
             {'n': 2, 'at': '2026-12-21T11:05:00Z', 'by': 'owner', 'asked': 'b', 'start': 'build'},
-            {'n': 3, 'at': '2026-12-21T11:05:00Z', 'by': 'owner', 'asked': 'c', 'v': 4, 'handed': '2026-12-21T12:00:00Z'}],
+            {'n': 3, 'at': '2026-12-21T11:04:00Z', 'by': 'owner', 'asked': 'c', 'v': 4, 'handed': '2026-12-21T12:00:00Z', 'sums': {}}],
             approvals=[{'v': 3, 'at': '2026-12-21T12:00:40Z', 'by': 'alma'}, {'v': 3, 'at': '2026-12-21T12:00:41Z', 'by': 'owner'}])
         self.assertEqual(model.meta_problems(bad), [
             'kind: one of model (got "face")',
             'extra: not a meta key (a model has id, kind, name, type, style, made, rounds, approvals, tags, note)',
             'rounds.0.at: a UTC time, YYYY-MM-DDTHH:MM:SSZ (got "2026-12-21 10:02")', 'rounds.0.by: one of owner, alma (got "me")',
             'rounds.0.n: 2 but it is round 1 (rounds run 1, 2, 3 ... in order)',
-            'rounds.0.handed: missing (hand-in sets v and handed together)',
+            'rounds.0.handed: missing (hand-in sets v, handed and sums together)',
+            'rounds.0.sums: missing (hand-in sets v, handed and sums together)',
             'rounds.1.start: only round 1 says how the model was started',
             'rounds.1: open, but only the last round may be (a round is handed in before the next starts)',
+            'rounds.2.at: 2026-12-21T11:04:00Z is before rounds.1.at (2026-12-21T11:05:00Z); times never go backwards',
             'rounds.2.v: 4 but round 3 makes v3 (each round makes one version)',
             'approvals.0.by: one of owner (got "alma")',
-            'approvals.1.v: v3 is approved already'])
+            'approvals.1.v: v3 is the approved version already (the approval before it)'])
+        early = [{'v': 1, 'at': '2026-12-21T12:00:40Z', 'by': 'owner'}, {'v': 1, 'at': '2026-12-21T10:00:00Z', 'by': 'owner'}]
+        self.assertEqual(model.meta_problems(dict(good, approvals=early)), [
+            'approvals.1.at: 2026-12-21T10:00:00Z is before approvals.0.at (2026-12-21T12:00:40Z); times never go backwards',
+            'approvals.1.v: v1 is the approved version already (the approval before it)'])
+        self.assertEqual(model.meta_problems(dict(good, approvals=early[1:])), [
+            'approvals.0.at: 2026-12-21T10:00:00Z is before v1 was handed in (2026-12-21T10:41:30Z); times never go backwards'])
         self.assertEqual(model.meta_problems(dict(good, rounds=[]))[0], 'rounds: a list of one or more rounds (got [])')
         self.assertEqual(model.meta_problems(good, os.path.join(self.d, 'baker', 'meta.json')), ['id: "grumpy-baker" but the folder is "baker"'])
 

@@ -354,8 +354,8 @@ models/<id>/
 **The rule.** A model is made in rounds; each round makes one version, `v<N>/`. A version is **open** until it is
 handed in for review. From then on it is **locked**: nothing in it changes again, and every later change goes into
 `v<N+1>`. An **approved** version is a locked version the owner approved; it stays approved for good, and films pin it
-(`from: library:<id>@v<n>` in `blender/cast.json`). The owner may approve any handed-in version, an older one too; the
-model's approved version is the latest approval made. Status and the approved version are never stored: they follow
+(`from: library:<id>@v<n>` in `blender/cast.json`). The owner may approve any handed-in version, an older one too, or
+one approved before (going back to it); the model's approved version is the latest approval made. Status and the approved version are never stored: they follow
 from the rounds and approvals.
 
 | Status | When |
@@ -376,28 +376,35 @@ A model with an approved v2 and an open round 3 is `draft`, and v2 can still be 
 | `type` | `character` \| `prop`; every version's `model.json` `kind` is the same |
 | `style` | a style id there is (shipped or the library's); every version's `model.json` `style.id` is the same (its style version may differ) |
 | `made` | `YYYY-MM-DD` |
-| `rounds` | one or more: `{n, at, by, asked, start?, v?, handed?}`. `n` runs 1, 2, 3 …; `at` and `handed` are UTC (`2026-12-21T10:02:11Z`); `by` is `owner` \| `alma`; `asked` is the brief or the notes (1–4000 characters); `start` (`build` \| `generate` \| `refine`) only on round 1. `v` and `handed` are set together by `hand-in`, and round `n` hands in `v<n>`. Only the last round may be open |
-| `approvals` | `{v, at, by: "owner"}` each, possibly none: a handed-in version, each once |
+| `rounds` | one or more: `{n, at, by, asked, start?, v?, handed?, sums?}`. `n` runs 1, 2, 3 …; `at` and `handed` are UTC (`2026-12-21T10:02:11Z`); `by` is `owner` \| `alma`; `asked` is the brief or the notes (1–4000 characters); `start` (`build` \| `generate` \| `refine`) only on round 1. `v`, `handed` and `sums` (each file of the version, `{"review/turntable.mp4": "sha256:<hex>"}`) are set together by `hand-in`, and round `n` hands in `v<n>`. Only the last round may be open |
+| `approvals` | `{v, at, by: "owner"}` each, possibly none: a handed-in version, not the one the approval before it approved, at or after its hand-in |
+
+Times never go backwards: each round's `at` and `handed` come after the ones before, and so do the approvals'.
 | `tags`, `note` | optional, as other library entries |
 
 **The commands** (Alma's and the Modeler's; `<id>` or the model's folder):
 
 - `model.py new <id> --name "<name>" --type character|prop --style <id> --asked "<brief>" [--start build|generate|refine] [--by owner|alma]`:
   makes the folder, `source/` and `meta.json` with round 1 open. Refused when the id is taken or the style is unknown.
-- `model.py next <id> [--asked "<what changes>" [--by alma|owner]]`: prints the folder to write into, and on a second
-  line why (`v3, new: v2 is handed in and locked`). It is the only way to get one, and it never gives a locked
-  version: the open version (made when it is not there yet). Refused while the latest version waits for the owner's
-  review. On an approved model it is refused unless `--asked` opens a new round (Alma's, by default): the approved
-  version stays as it is, and the new one needs the owner's approval before a film can use it.
+- `model.py next <id> [--asked "<what changes>"]`: prints the folder to write into, and on a second line why
+  (`v3, new: v2 is handed in and locked`). It is the only way to get one, and it never gives a locked version: the
+  open version (made when it is not there yet). Refused while the latest version waits for the owner's review. On an
+  approved model it is refused unless `--asked` opens a new round, Alma's: the approved version stays as it is, and
+  the new one needs the owner's approval before a film can use it.
 - `model.py hand-in <id>`: locks the open version and asks for the owner's review, once its `model.json` passes the
-  check (the folder check, and the type and style of `meta.json`). Prints `handed in: <id> v<n>`.
+  check (the folder check, and the type and style of `meta.json`) and it holds no symbolic link (a version holds its
+  own files). It records the sums of its files. Prints `handed in: <id> v<n>`.
 - `model.py check <id>`: `ok: <id> <name>, <k> versions, <status>[, approved v<n>]`, or every problem, one
   `<file>: <problem>` line each: `meta.json`'s; each locked version's `model.json` (a locked version must be there);
-  a version folder no round makes; and every file of a locked version changed after its hand-in (2 seconds allowed),
-  which catches a write that went around `next`. The open version's problems are listed, marked
-  `(open, not handed in)`, and do not fail the check.
+  a version folder no round makes; and every file of a locked version added (a link too), missing or changed since its
+  hand-in, by its sums, whatever its time says: this catches a write that went around `next`. A file written after
+  the hand-in with the same content is listed and does not fail; nor do the open version's problems, marked
+  `(open, not handed in)`.
+
+`meta.json` has two writers, `model.py` and the app, one at a time: each holds `meta.json.lock` (made exclusively,
+removed after; tried 20 times, 50 ms apart; a lock older than 30 seconds is a writer that died), re-reads the file and
+writes it only when it is as it was read. Otherwise nothing is written, and the line says so.
 
 **The owner's actions are the app's** (`src/server/library/models.ts`, behind the Workshop's buttons): notes on a
-handed-in version start the next round (`next` then gives its folder), and **approve** is the owner's own click. There
-is no command for approving, so Alma cannot approve a model. Both refuse a `meta.json` that changed while they wrote it,
-as `model.py` does.
+handed-in version start the next round (`next` then gives its folder), and **approve**. There is no command for it;
+an approval is only ever made by the owner's click in the Workshop.
