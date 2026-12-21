@@ -33,7 +33,8 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     Words
     redact(text), scrub(text)                    the key and any *KEY*= value out; links out ("<link removed>")
     Errors
-    FalError (exit 1), NoFilm (2), Waiting and Closed (3), NoKey (4), StillRunning (5), SentUnknown and NetError (1)
+    FalError (exit 1), NoFilm (2), Waiting and Closed (3), NoKey (4), StillRunning (5), NoBalance (6),
+    SentUnknown and NetError (1)
 Standard library only (urllib). Tested by tools/fal/test_fal.py against tools/fal/standin.py, never the real fal."""
 import datetime, http.client, json, mimetypes, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
@@ -74,6 +75,8 @@ SUBMIT_WAITS = (1, 2, 4)
 UNKNOWN_JOB = 'unknown: check fal.ai › Requests'   # the job id cell of a submission whose answer was lost
 NO_TABLE = 'spend.md has no spend table (a table with "date" and "cost"); add its header from templates/spend.md'
 NO_KEY = 'FAL_KEY is not set: add FAL_KEY=… to .env.local in the harness folder (fal.ai › API keys)'
+NO_BALANCE = 'fal balance is used up: top up at fal.ai › Billing'
+EXHAUSTED = re.compile(r'exhausted balance|user is locked', re.I)    # fal's words for an account with no balance left
 
 
 class FalError(Exception):
@@ -99,6 +102,11 @@ class NoKey(FalError):
 
 class StillRunning(FalError):
     code = 5
+
+
+class NoBalance(FalError):
+    """fal locked the account: its balance is used up. The key is fine; nothing is retried."""
+    code = 6
 
 
 class SentUnknown(FalError):
@@ -535,6 +543,8 @@ def _call(method, url, key=None, body=None, data=None, ctype=None, timeout=TIMEO
         if 300 <= e.code < 400:
             raise FalError(f'refused: fal answered with a redirect ({e.code}), which is never followed'
                            + (' with the key' if key else ' while the tests run'))
+        if key and EXHAUSTED.search(b.decode('utf-8', 'replace')):
+            raise NoBalance(NO_BALANCE)
         if key and e.code in (401, 403):
             refused = NoKey(f'fal refused the key ({e.code}): check FAL_KEY in .env.local')
             refused.status = e.code

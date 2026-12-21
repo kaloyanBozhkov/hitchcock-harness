@@ -23,7 +23,7 @@ run: after the go, uploads, submits, waits and downloads; the spend.md row is wr
 receipt <name>.fal.json beside the file. Run the same command again after a time-out: a job is never sent twice.
 settle: replaces each "about $" fal.ai row with what fal billed, once fal has billed it.
 Exit 0 ok, 1 refused or failed, 2 no such film, 3 waiting for the go (or closed without one), 4 no key or a refused key,
-5 still running at fal. The rules: tools/fal/README.md. Standard library only; the client is tools/fal/fallib.py."""
+5 still running at fal, 6 the fal balance is used up. The rules: tools/fal/README.md. Standard library only; the client is tools/fal/fallib.py."""
 import argparse, json, os, sys
 
 sys.dont_write_bytecode = True

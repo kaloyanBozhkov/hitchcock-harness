@@ -566,6 +566,14 @@ class Run(Fal):
         code, _, err = self.run_quote()
         self.assertEqual((code, err), (4, 'fal refused the key (401): check FAL_KEY in .env.local\n'))
 
+    def test_exhausted_balance_named_not_retried_exit_6(self):
+        self.go()
+        self.stand.scenario['submit'] = 'exhausted'
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (6, 'fal balance is used up: top up at fal.ai › Billing\n'))
+        self.assertEqual(len([p for p in self.stand.paths('POST') if p.startswith('/queue/')]), 1)   # sent once, never again
+        self.assertEqual((self.fal_rows(), self.quote_file()['jobs'][0]['state']), ([], 'quoted'))
+
     def test_failed_request_row_and_no_file(self):
         self.go()
         self.stand.scenario['status'] = 'failed'

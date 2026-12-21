@@ -117,6 +117,9 @@ python tools/fal/fal.py run <film> --quote <QID> --out <film-relative dir> --nam
 4. Exit 0 when every item is done; 1 when one failed (its row becomes `$0 (failed: <error_type>)`, no file); 5 at
    `--timeout` (default 900 s): "still running at fal: run the same command again to keep waiting".
 
+When fal answers that the account is locked for an exhausted balance, the step stops with exit 6, "fal balance is used
+up: top up at fal.ai › Billing", and nothing is sent again: the key is fine, the balance is not.
+
 Run the same command again at any time: an item with a job id is polled again and **never sent again**; one done is
 skipped. A submission is retried only when fal answered 429 or 5xx, or the connection was refused before anything was
 sent (three tries, at 1, 2 and 4 s). When the answer to a submission is lost after sending, the item is marked

@@ -11,7 +11,7 @@ tools/fal/fal.py's (fallib.quote), for <CID>, kind model, stage "2 Characters", 
 run: tools/fal/fal.py's run, into cast/<CID>-<name>/model/source/<CID>-<endpoint>-<n>.glb with its receipt beside it, then
 prints the model's `generated` provenance, checked with model.py, ready for model.json.
 Exit codes as tools/fal/fal.py's (0 ok, 1 refused or failed, 2 no such film, 3 waiting for the go, 4 no key, 5 still
-running at fal). Standard library only. Tested by tools/blender/test_generate.py."""
+running at fal, 6 the fal balance is used up). Standard library only. Tested by tools/blender/test_generate.py."""
 import argparse, json, os, re, sys
 
 sys.dont_write_bytecode = True
