@@ -21,12 +21,12 @@ import { readScenes } from '../src/server/films/read/scenes';
 import { readSpend } from '../src/server/films/read/spend';
 import { readGo } from '../src/server/films/read/prompts';
 import { Warnings } from '../src/server/films/util';
-import { creditsBasis, fmtMinutes, goCounts, goLabel, goList, goMessage, goQuote, goSummary, renderWords, totalCredits } from '../src/components/go/lib';
+import { creditsBasis, fmtCr, fmtMinutes, goCounts, goLabel, goList, goMessage, goQuote, goSummary, renderWords, totalCredits, totalSeconds } from '../src/components/go/lib';
 import { takesReady } from '../src/components/edit/takesReady';
 import { goScenes } from '../src/components/lib/derive';
 import { mockFilms, mockState } from '../src/fixtures/mock';
 import { briefVideo, type FilmVideo } from '../src/lib/video';
-import type { FilmState, SceneRef } from '../src/server/types';
+import type { FilmState, GoReview, GoScene, SceneRef } from '../src/server/types';
 
 const GOLDEN = path.resolve('scripts/fixtures/go-blender/higgsfield-golden.json');
 const root = mkdtempSync(path.join(os.tmpdir(), 'go-blender-test-'));
@@ -149,7 +149,9 @@ async function blenderFilm(): Promise<void> {
 
   // SC3, SC4: the words
   check(renderWords(s1) === '0 cr · about 14 min to render' && renderWords(s2) === '0 cr · about 17 min to render', `the cards: "${renderWords(s1)}", "${renderWords(s2)}"`);
-  check(creditsBasis(s1, review).includes('blender-runs.log, 3 runs') && creditsBasis(s1, review).includes('blender/S1/S1-render-quote.json'), `on hover, where the minutes came from and the file: "${creditsBasis(s1, review)}"`);
+  check(creditsBasis(s1, review) === 'S1 previz take 4: 1.8 min a run on the beauty lane (blender-runs.log, 3 runs) × 8 for the blocky style\'s beauty draft. Rendered at 480p; the quote is blender/S1/S1-render-quote.json. A Blender render costs 0 credits.',
+    `on hover, where the minutes came from and the file: "${creditsBasis(s1, review)}"`);
+  check(creditsBasis({ ...s1, render: { ...s1.render!, basis: 'measured on S1.' } }, review).startsWith('measured on S1. Rendered at'), 'a basis ending in a full stop gets no second one');
   const ready = goList(review, false).filter((s) => s.ready);
   check(goQuote(ready).cr === '0 cr' && goCounts(ready, review.rate) === '2 renders · 25 s · about 31 min to render', `the footer: "${goQuote(ready).cr}", "${goCounts(ready, review.rate)}"`);
   check(`Go for the video · ${goSummary(ready)}` === 'Go for the video · 2 renders · 0 cr · about 31 min', `the title: "Go for the video · ${goSummary(ready)}"`);
@@ -211,6 +213,7 @@ async function mixedFilm(): Promise<void> {
   check(goQuote(ready).cr === '≈ 45 cr' && goCounts(ready, review.rate) === '1 generation · 1 render · 15 s at 3 cr/s · about 14 min to render', `the footer: "${goQuote(ready).cr}", "${goCounts(ready, review.rate)}"`);
   check(goMessage(ready) === 'Go for the video: S2 (prompt v1); S1 (Blender render). Total ≈ 45 cr, about 14 min to render.', `the go: "${goMessage(ready)}"`);
   check(goLabel(ready) === 'Go · S1 S2 · ≈ 45 cr · about 14 min', `its chip: "${goLabel(ready)}"`);
+  check(goSummary(ready) === '1 generation · 1 render · ≈ 45 cr · about 14 min', `the title and the button count both: "${goSummary(ready)}"`);
   // its readiness: S2's prompt is checked, S1's quote is asked
   // (S2 on Higgsfield needs its references made: the sample's are)
   const bs = blenderState(video!, { S1: scenes[0].renderQuote, S3: S3_QUOTE }, { keep: ['S2'], bare: false });
@@ -221,6 +224,25 @@ async function mixedFilm(): Promise<void> {
   check(!u.ready && u.missing[0] === 'S2 has no prompt yet' && !goScenes(unchecked, []).length, `S2 with no prompt holds it, S1 and S3 do not: "${u.line}"`);
   const bare = takesReady(blenderState(video!, { S1: scenes[0].renderQuote, S3: S3_QUOTE }, { keep: ['S2'] }), ['S1', 'S2', 'S3']);
   check(!bare.ready && bare.missing.some((m) => /video element/.test(m)), `S2 on Higgsfield still needs its references: "${bare.line}"`);
+}
+
+/** The footer, title and chip words of a Higgsfield go, as main wrote them inline on the Go page. */
+function higgsfieldWords(): void {
+  const main = (xs: GoScene[], r?: GoReview['rate']) => ({
+    counts: `${xs.length} ${xs.length === 1 ? 'generation' : 'generations'} · ${totalSeconds(xs)} s${r ? ` at ${r.crPerSec} cr/s` : ''}`,
+    summary: `${xs.length} ${xs.length === 1 ? 'generation' : 'generations'} · ≈ ${fmtCr(totalCredits(xs))}`,
+    label: `Go · ${xs.map((s) => s.id).join(' ')} · ≈ ${fmtCr(totalCredits(xs))}`,
+  });
+  const scene = (id: string, duration: number, credits: number) => ({ id, duration, credits, ready: true, takes: 0, blockers: [], warnings: [], shots: [], versions: [], title: id, folder: '' }) as unknown as GoScene;
+  const rate = { crPerSec: 3, resolution: '480p', basis: '', rows: 1 };
+  for (const xs of [[scene('S1', 25, 75), scene('S2', 20, 60), scene('S3', 16, 36)], [scene('S1', 12, 36)], []]) {
+    for (const r of [rate, undefined]) {
+      const m = main(xs, r);
+      check(goCounts(xs, r) === m.counts && goSummary(xs) === m.summary && goLabel(xs) === m.label, `a Higgsfield go reads as on main: "${goCounts(xs, r)}", "${goSummary(xs)}", "${goLabel(xs)}"`);
+    }
+  }
+  const three = [scene('S1', 25, 75), scene('S2', 20, 60), scene('S3', 16, 36)];
+  check(goCounts(three, rate) === '3 generations · 61 s at 3 cr/s' && goSummary(three) === '3 generations · ≈ 171 cr' && goLabel(three) === 'Go · S1 S2 S3 · ≈ 171 cr', 'the three-scene go: "3 generations · 61 s at 3 cr/s", "3 generations · ≈ 171 cr", "Go · S1 S2 S3 · ≈ 171 cr"');
 }
 
 async function main(): Promise<void> {
@@ -246,6 +268,7 @@ async function main(): Promise<void> {
   const { scenes } = await readScenes({ dir: hf, warn: new Warnings() }, [], []);
   check(`${again}\n` === golden && scenes.every((sc) => !('renderQuote' in sc)), 'a render quote file in a Higgsfield film changes nothing');
 
+  higgsfieldWords();
   await blenderFilm();
   await mixedFilm();
 
