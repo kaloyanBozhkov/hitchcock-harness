@@ -7,12 +7,12 @@ import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { mcpServer, run, type ServiceFact } from './settings';
+import { kept, mcpServer, run } from './claudeStatus';
+import type { ServiceFact } from './settings';
 
 const MAC_BLENDER = '/Applications/Blender.app/Contents/MacOS/Blender';
 /** Where scripts/blender-setup.sh installs Rhubarb (the whole release folder: the program needs its res/ beside it). */
 export const RHUBARB_HOME = path.join(os.homedir(), 'Library', 'Application Support', 'hitchcock-harness', 'rhubarb');
-const KEEP_MS = 10 * 60_000;
 
 export interface BlenderDeps {
   /** the claude program and the studio folder, for `claude mcp get blender` */
@@ -50,16 +50,6 @@ const findRhubarb = (): string => {
   const home = path.join(RHUBARB_HOME, 'rhubarb');
   return executable(set) ? set : existsSync(home) ? home : 'rhubarb';
 };
-
-const gb = globalThis as unknown as { __harnessBlender?: Record<string, { at: number; v: unknown }> };
-/** `read()`'s answer, kept ten minutes under `key` unless `fresh`. */
-async function kept<T>(key: string, fresh: boolean, read: () => Promise<T>): Promise<T> {
-  const hit = gb.__harnessBlender?.[key];
-  if (!fresh && hit && Date.now() - hit.at < KEEP_MS) return hit.v as T;
-  const v = await read();
-  gb.__harnessBlender = { ...gb.__harnessBlender, [key]: { at: Date.now(), v } };
-  return v;
-}
 
 /** Whether something listens on 127.0.0.1:`port` (1 s at most): connected, then closed at once, no byte sent. */
 function listening(port: number): Promise<boolean> {

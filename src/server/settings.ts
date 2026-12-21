@@ -3,11 +3,11 @@
 // studio's .env holds (names only, never a value), the Higgsfield connector from the last init event, fal.ai (whether
 // FAL_KEY is set, never its value; the endpoints that are on; the default cap), Blender (blenderSettings.ts), the setup
 // defaults, and the cloudflared tunnel for this port. Served by GET /api/settings.
-import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { harnessConfig } from './config';
-import { childEnv, claudeStatusEnv } from './childEnv';
+import { claudeStatusEnv } from './childEnv';
+import { mcpServer, run } from './claudeStatus';
 import { claudeConfig } from './claude/config';
 import { readLastInit } from './claude/lastInit';
 import { reserveView, type ReserveView } from './claude/reserve';
@@ -36,12 +36,6 @@ export interface SettingsInfo {
   reserve: ReserveView;
 }
 
-export function run(cmd: string, args: string[], ms: number, env?: NodeJS.ProcessEnv): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    execFile(cmd, args, { signal: AbortSignal.timeout(ms), maxBuffer: 1 << 20, env: env ?? childEnv() }, (err, stdout) => resolve(err ? undefined : String(stdout)));
-  });
-}
-
 const g = globalThis as unknown as { __harnessAuth?: { at: number; v: SettingsInfo['account'] } };
 
 /** `claude auth status --json`, once per ten minutes, 15 s at most; only the account type is kept. */
@@ -63,27 +57,6 @@ async function account(bin: string): Promise<SettingsInfo['account']> {
     }
   }
   g.__harnessAuth = { at: Date.now(), v };
-  return v;
-}
-
-export type McpState = 'present' | 'missing' | 'unknown';
-const gm = globalThis as unknown as { __harnessMcps?: Record<string, { at: number; v: McpState }> };
-
-/** `claude mcp get <name>` in the studio folder (where Alma runs, so user, project and local scopes all count),
- *  once per ten minutes per server (`fresh` asks again), 15 s at most: whether the MCP server `name` (higgsfield,
- *  blender) is set up. Nothing about the login or the server's settings is kept. */
-export async function mcpServer(name: string, bin: string, cwd: string, fresh = false): Promise<McpState> {
-  const kept = gm.__harnessMcps?.[name];
-  if (!fresh && kept && Date.now() - kept.at < 10 * 60_000) return kept.v;
-  const v = await new Promise<McpState>((resolve) => {
-    execFile(bin, ['mcp', 'get', name], { cwd, env: claudeStatusEnv(), signal: AbortSignal.timeout(15_000), maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
-      const text = `${stdout}${stderr}`;
-      if (!err && text.toLowerCase().includes(name)) return resolve('present');
-      if (/no mcp server found|not found/i.test(text)) return resolve('missing');
-      resolve('unknown');
-    });
-  });
-  gm.__harnessMcps = { ...gm.__harnessMcps, [name]: { at: Date.now(), v } };
   return v;
 }
 

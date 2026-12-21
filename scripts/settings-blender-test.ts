@@ -15,6 +15,7 @@ const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'settings-blender-t
 const bin = path.join(root, 'bin');
 const studio = path.join(root, 'studio');
 const ENV_OUT = path.join(root, 'claude-env.txt');
+const RUNS = path.join(root, 'runs.log');
 const SENTINELS = { FAL_KEY: 'fal-SENTINEL-not-real-1', HARNESS_RESERVE_API_KEY: 'sk-SENTINEL-not-real-2', HARNESS_TUNNEL_TOKEN: 'tunnel-SENTINEL-not-real-3', ANTHROPIC_API_KEY: 'sk-ant-SENTINEL-not-real-4' };
 for (const d of [bin, studio, path.join(root, 'harness'), path.join(root, 'rosetta')]) mkdirSync(d, { recursive: true });
 
@@ -28,23 +29,24 @@ const script = (file: string, body: string) => { writeFileSync(file, body); chmo
 
 const claude = script(path.join(bin, 'claude'), `#!/bin/sh
 { echo "cwd=$(pwd)"; env; } > "$STUB_ENV_OUT"
+echo "claude $*" >> "$STUB_RUNS"
 case "$1 $2" in
   "mcp get") case "\${STUB_MCP:-present}" in
       present) printf '%s:\\n  Scope: User config (available in all your projects)\\n' "$3" ;;
-      missing) echo "No MCP server found with name: $3" >&2; exit 1 ;;
+      missing) echo "No MCP server named \\"$3\\". Run \\\`claude mcp add\\\` to add one." >&2; exit 1 ;;
       *) exit 1 ;;
     esac ;;
   "auth status") echo '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}' ;;
   *) echo "2.1.0 (Claude Code)" ;;
 esac
 `);
-const blender = script(path.join(bin, 'Blender'), '#!/bin/sh\n[ "$1" = --version ] && echo "Blender ${STUB_BLENDER_V:-4.5.3} LTS" && echo "\tbuild date: 2026-11-30"\n');
+const blender = script(path.join(bin, 'Blender'), '#!/bin/sh\necho "Blender $*" >> "$STUB_RUNS"\n[ "$1" = --version ] && echo "Blender ${STUB_BLENDER_V:-4.5.3} LTS" && echo "\tbuild date: 2026-11-30"\n');
 const rhubarb = script(path.join(bin, 'rhubarb'), '#!/bin/sh\necho "Rhubarb Lip Sync version ${STUB_RHUBARB_V:-1.14.0}"\n');
 // an Intel build on Apple Silicon without Rosetta: it cannot run; setup's VERSION beside it
 const intel = script(path.join(root, 'rosetta', 'rhubarb'), '#!/bin/sh\nexit 126\n');
 writeFileSync(path.join(root, 'rosetta', 'VERSION'), '1.14.0 f991deacac6c973a14a4431a16a58b842f436531e120cfaea142c87c0d3ab4c5\n');
 
-Object.assign(process.env, SENTINELS, { STUB_ENV_OUT: ENV_OUT, HARNESS_DIR: path.join(root, 'harness'), HARNESS_FILM_REPO: studio, HARNESS_CLAUDE_BIN: claude });
+Object.assign(process.env, SENTINELS, { STUB_ENV_OUT: ENV_OUT, STUB_RUNS: RUNS, HARNESS_DIR: path.join(root, 'harness'), HARNESS_FILM_REPO: studio, HARNESS_CLAUDE_BIN: claude });
 writeFileSync(path.join(root, '.env.local'), Object.entries(SENTINELS).map(([k, v]) => `${k}=${v}\n`).join(''));
 const APP = process.cwd();
 process.chdir(root); // .env.local is read from the working folder: this one, not the harness's
@@ -111,6 +113,10 @@ async function main(): Promise<void> {
   const freshRow = await kept({ fresh: true });
   check('fresh: read again', freshRow.state === 'missing' && freshRow.detail === 'Blender 5.0.1 LTS · the blender MCP server is not set up: run ./setup.sh again · Rhubarb 1.15.0', freshRow);
   Object.assign(process.env, { STUB_BLENDER_V: '4.5.3', STUB_RHUBARB_V: '1.14.0', STUB_MCP: 'present' });
+  writeFileSync(RUNS, '');
+  const [one, two] = await Promise.all([row(), row()]);
+  const runs = readFileSync(RUNS, 'utf8').split('\n').filter(Boolean);
+  check('two asks at once (the page and its Check): one Blender and one claude run, the same row', runs.join() === 'Blender --version,claude mcp get blender' && JSON.stringify(one) === JSON.stringify(two), runs);
 
   console.log('\n== the Settings page');
   const settings = await readSettings({ fresh: true });
