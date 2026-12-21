@@ -76,6 +76,9 @@ async function main(): Promise<void> {
   check(blender?.model === 'blender' && blender.refs.length === 0 && blender.prompt.text === 'Anna sets the loaf down and looks at the door.' && blender.prompt.version === undefined && blender.settings.resolution === '480p', 'a Blender take’s record reads: model blender, no references, its action text as the prompt');
   check(more.get('engine') === 'eevee' && more.get('samples') === '16' && more.get('fps') === '24' && !more.has('style'), `its render settings show as more (${JSON.stringify(blender?.settings.more)})`);
   check(blender?.layout?.previzTakeNumber === 4 && blender.layout.storyboard === undefined, 'its layout is the previz take it came from');
+  check(JSON.stringify(blender?.blender) === JSON.stringify({ style: { id: 'blocky', version: 1 }, cast: [{ tag: 'ANNA', cid: 'C01', version: 2, rig: 'auto_weights' }], set: 'blender/sets/L01-bakery.blend', lipsync: { mode: 'shapes', cues: 1 }, final: false, blend: 'blender/S1/S1-take1.blend', script: 'previz/S1/S1.py' }),
+    `what it was rendered with reads: style, cast, set, lip-sync, final, the .blend and script (${JSON.stringify(blender?.blender)})`);
+  check(rec?.blender === undefined, 'a Seedance take\'s record has none');
 
   check(parseSent({ take: 'x' }, 'generations/S1/takes/take1/S1-take1-sent.json') === undefined, 'a file with no prompt text is not a record');
   await w('generations/S1/takes/take1/S1-take3-sent.json', '{ broken');

@@ -1,23 +1,33 @@
 // npx tsx scripts/blender-read-test.ts   (--write-golden: write the Higgsfield golden again, from the code as it is)
-// A Higgsfield film reads exactly as before (#25): builds a small Higgsfield film in the temp folder (a spend table with a
-// seedance row, a bare 0, a refund, a fal row and rows that mention Blender; a take in flight with its record and no
-// spend row; a landed take with its card; two scenes' prompts for the go) and compares what the readers make of it,
-// byte for byte, with scripts/fixtures/blender-read/higgsfield-golden.json, written from main's code before the app
-// knew Blender. No real film is read or written.
+// The app reads a Blender take (#25), and a Higgsfield film exactly as before.
+//   - A Higgsfield film: builds a small one in the temp folder (a spend table with a seedance row, a bare 0, a refund, a
+//     fal row and rows that mention Blender; a take in flight with its record and no spend row; a landed take with its
+//     card; two scenes' prompts for the go) and compares what the readers make of it, byte for byte, with
+//     scripts/fixtures/blender-read/higgsfield-golden.json, written from main's code before the app knew Blender.
+//   - A Blender film: #23's fixture (studio/tools/takes/fixtures/blender-sent/film), copied, with the take landed as
+//     land.py leaves it (its job file, its video, its -sent.json, its card). Its spend row is Blender (local) at 0
+//     credits, its chip "Blender · 480p", its Sent panel's "Rendered with" block, its take in flight on Blender (local),
+//     and the go keeps the seedance warnings and rate off its Blender scene and on a Seedance one.
+// No real film is read or written.
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readScenes } from '../src/server/films/read/scenes';
 import { readLanded } from '../src/server/films/read/landed';
-import { addCosts, readSpend, serviceOf } from '../src/server/films/read/spend';
+import { addCosts, parseCost, readSpend, serviceOf } from '../src/server/films/read/spend';
 import { modelChip } from '../src/components/takes/landed';
 import { readGo } from '../src/server/films/read/prompts';
+import { readSent } from '../src/server/films/read/sent';
 import { Warnings } from '../src/server/films/util';
 import { flightRows, flightWords } from '../src/components/shell/inFlight';
+import { madeOf, madeWords } from '../src/components/edit/takeMade';
+import { blenderLines } from '../src/components/go/sentBlender';
+import { briefVideo, videoOf } from '../src/lib/video';
 import type { FilmTarget } from '../src/server/actions/film';
 
 const GOLDEN = path.resolve('scripts/fixtures/blender-read/higgsfield-golden.json');
+const FIXTURE = path.resolve('studio/tools/takes/fixtures/blender-sent');
 const root = mkdtempSync(path.join(os.tmpdir(), 'blender-read-test-'));
 process.on('exit', () => rmSync(root, { recursive: true, force: true }));
 let bad = 0;
@@ -91,6 +101,77 @@ async function readAll(dir: string, slug: string): Promise<string> {
   }, null, 1);
 }
 
+const BLENDER_JOB = '3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b';
+const TAKE = 'generations/S1/takes/take1';
+const SENT = `${TAKE}/S1-take1-sent.json`;
+const MEDIA_V = (model: string, draft: boolean) => JSON.stringify({ settings: { model, resolution: '480p', draft, duration: 12, aspect_ratio: '9:16' }, media: [] });
+
+/** #23's Blender film, its take landed as land.py leaves it; a second scene, S2, on Seedance by its own Video line. */
+async function blenderFilm(): Promise<void> {
+  const dir = path.join(root, 'blender');
+  await fs.cp(path.join(FIXTURE, 'film'), dir, { recursive: true });
+  const brief = '# Brief\n\n- Video: Blender, style blocky\n- Video for S2: Higgsfield\n';
+  await write(dir, 'brief.md', brief);
+  await write(dir, `${TAKE}/S1-take1.jobid`, `${BLENDER_JOB}\n`);
+  await write(dir, `${TAKE}/S1-take1-480p.mp4`, 'x');
+  await write(dir, SENT, await fs.readFile(path.join(FIXTURE, 'expected-S1-take1-sent.json'), 'utf8'));
+  await write(dir, 'review/cards.json', JSON.stringify({ sections: [{ heading: 'Takes', cards: [
+    { type: 'video', title: 'S1 take 1 (Blender)', sub: 'Blender · 12.0 s · 270x480 · 0 credits', text: ['Checks running; this text gets the findings.'], file: `${TAKE}/S1-take1-480p.mp4` },
+  ] }] }, null, 2));
+  for (const [id, model, draft] of [['S1', 'blender', false], ['S2', 'kling_2_6', true]] as const) {
+    await write(dir, `generations/${id}/prompt/${id}-prompt-v1.txt`, 'SCENE CONTEXT: 12 seconds. 2 shots.\n');
+    await write(dir, `generations/${id}/prompt/${id}-check-v1.txt`, 'all checks pass\nPASS\n');
+    await write(dir, `generations/${id}/prompt/${id}-media-v1.json`, MEDIA_V(model, draft));
+  }
+  const video = briefVideo(brief);
+  check(videoOf({ video }, 'S1').backend === 'blender' && videoOf({ video }, 'S2').backend === 'higgsfield', 'the brief puts S1 on Blender, S2 on Higgsfield');
+
+  // SC1, SC2: the spend row and the total
+  const ctx = { dir, warn: new Warnings() };
+  const spend = await readSpend(ctx);
+  const lines = spend?.lines ?? [];
+  const row = lines.find((l) => l.jobId === BLENDER_JOB);
+  check(!!row && serviceOf(row.service) === 'Blender (local)', `its spend row is Blender (local) (${row?.service})`);
+  check(JSON.stringify(row?.cost) === '{"credits":0}' && JSON.stringify(spend?.total) === '{"credits":0}', `0 credits, the film's total 0 credits and no dollars (${JSON.stringify(spend?.total)})`);
+  const mixed = addCosts([row!.cost, parseCost('12 cr', 'Higgsfield seedance_2_5, 480p draft').cost, parseCost('about $0.30 (€0.28)', 'fal.ai · Tripo v2.5 image-to-3D').cost]);
+  check(JSON.stringify(mixed) === '{"credits":12,"usd":[{"service":"fal.ai","amount":0.3}]}', `beside a Higgsfield and a fal row it adds nothing (${JSON.stringify(mixed)})`);
+
+  // SC3: the chip, on the New takes page, the Edit page and the take's cost
+  const { scenes } = await readScenes(ctx, lines, []);
+  const take = scenes.find((s) => s.id === 'S1')?.takes.find((t) => t.id === 'take1');
+  check(take?.path === `${TAKE}/S1-take1-480p.mp4` && take.cost?.credits === 0 && !take.flight, `the take landed, at 0 credits (${JSON.stringify(take?.cost)})`);
+  const landed = (await readLanded(target(dir, 'blender-read-blender')))[TAKE];
+  check(modelChip(landed?.spend) === 'Blender · 480p' && landed?.spend?.credits === 0, `its chip: "${modelChip(landed?.spend)}", from its spend row, not the card's 270x480`);
+  const rec = await readSent(ctx, SENT);
+  check(madeWords(madeOf(rec, landed, new Map())) === 'Blender · 480p', `what made it, on the Edit page: "${madeWords(madeOf(rec, landed, new Map()))}"`);
+
+  // SC5: the Sent panel's block
+  const b = rec?.blender;
+  check(!!b && JSON.stringify(blenderLines(b)) === JSON.stringify(['Style blocky v1', 'Set L01-bakery', 'Lip-sync shapes · 1 cue file', 'ANNA · C01 v2 · auto weights']),
+    `the Sent panel: what it was rendered with (${JSON.stringify(b && blenderLines(b))})`);
+  check(JSON.stringify(blenderLines({ cast: [{ tag: 'BO', cid: 'C02', version: 3, rig: 'rigid_parts' }, { tag: 'CY', rig: 'external' }, { tag: 'DI', rig: 'puppet' }], set: null, lipsync: { mode: 'shapes', cues: 2 }, final: true }))
+    === JSON.stringify(['No set', 'Lip-sync shapes · 2 cue files', 'BO · C02 v3 · rigid parts', 'CY · external rig', 'DI · puppet', '1080p re-render']), 'each rig kind in words (one not known as written), no set, the 1080p re-render');
+
+  // SC6: the go
+  const go = await readGo(ctx, 'blender-read-blender', scenes, lines, undefined, undefined, video);
+  const [s1, s2] = ['S1', 'S2'].map((id) => go.scenes.find((s) => s.id === id));
+  check(!!s1 && !s1.warnings.length && s1.credits === undefined, `the Blender scene: no seedance warnings, no seedance credits (${JSON.stringify(s1?.warnings)})`);
+  check(!!s2 && s2.warnings.includes('model kling_2_6, not seedance_2_5'), `the Seedance scene keeps its warning (${JSON.stringify(s2?.warnings)})`);
+  check(go.warnings.some((w) => /no paid seedance_2_5 480p row/.test(w)), 'the film\'s rate warning counts the Seedance scene');
+  const allBlender = await readGo(ctx, 'blender-read-blender', scenes, lines, undefined, undefined, briefVideo('- Video: Blender, style blocky\n'));
+  check(!allBlender.warnings.length && allBlender.scenes.every((s) => !s.warnings.length), `a whole-film Blender go: no seedance warning at all (${JSON.stringify(allBlender.warnings)})`);
+
+  // SC4: in flight, the video not back yet: with its spend row, and with none
+  await fs.rm(path.join(dir, `${TAKE}/S1-take1-480p.mp4`));
+  const soon = Date.parse('2026-12-21T10:05:00Z');
+  for (const [what, paid] of [['its spend row', lines], ['no spend row, its record', []]] as const) {
+    const flying = (await readScenes({ dir, warn: new Warnings() }, [...paid], [])).scenes;
+    const fl = flying.find((s) => s.id === 'S1')?.takes.find((t) => t.id === 'take1')?.flight;
+    const words = flightRows({ scenes: flying }, soon).map((r) => flightWords(r, soon).what);
+    check(fl?.on === 'Blender (local)' && fl.model === 'Blender' && words[0] === 'S1 take 1 · Blender · rendering on Blender (local)', `in flight, from ${what}: "${words[0]}"`);
+  }
+}
+
 async function main(): Promise<void> {
   const hf = path.join(root, 'higgsfield');
   await higgsfieldFilm(hf);
@@ -108,6 +189,8 @@ async function main(): Promise<void> {
     const at = a.findIndex((l, i) => l !== b[i]);
     console.log(`  first difference, line ${at + 1}:\n  golden: ${a[at]}\n  now:    ${b[at]}`);
   }
+
+  await blenderFilm();
 
   console.log(bad ? `\n${bad} failed` : '\nall passed');
   if (bad) process.exit(1);
