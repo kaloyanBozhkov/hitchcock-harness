@@ -1,6 +1,8 @@
 """Offline tests of a Blender take's record and landing: record_sent.py --backend blender (the settings file, the record,
 the refusals, a re-run) and land.py --backend blender (the card line, the refusals), with a Higgsfield take recorded and
-landed as before (fixtures/higgsfield-sent/, written by record_sent.py before it had --backend).
+landed as before (fixtures/higgsfield-sent/, written by record_sent.py before it had --backend). The Blender cases start
+from fixtures/blender-sent/film, and its record is fixtures/blender-sent/expected-S1-take1-sent.json, which the app's
+scripts/sent-test.ts reads.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/takes/test_blender_sent.py [-v]
 Each case builds a tiny film in a folder of its own under the studio's scratch.nosync/ (a one-second clip made by ffmpeg,
 no network, no spend) and runs the tool on it; the folder is removed after."""
@@ -13,16 +15,12 @@ ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
 RECORD = os.path.join(HERE, 'record_sent.py')
 LAND = os.path.join(TOOLS, 'film', 'land.py')
 GOLDEN = os.path.join(HERE, 'fixtures', 'higgsfield-sent')
+BLENDER = os.path.join(HERE, 'fixtures', 'blender-sent')
 JOB = '3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b'
 HIGGS_JOB = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 PROMPT = 'Anna sets the loaf down and looks at the door.'
-SETTINGS = {
-    'engine': 'eevee', 'samples': 16, 'resolution': '480p', 'aspect_ratio': '9:16', 'fps': 24, 'duration': 12.0,
-    'style': {'id': 'blocky', 'version': 1}, 'blend': 'blender/S1/S1-take1.blend', 'script': 'previz/S1/S1.py',
-    'set': 'blender/sets/L01-bakery.blend', 'cast': {'ANNA': {'cid': 'C01', 'version': 2, 'rig': 'auto_weights'}},
-    'lipsync': {'mode': 'shapes', 'cues': ['blender/S1/C01-cues.json']}, 'previz_take': 'previz/S1/S1-previz-take-4.json',
-}
-SENT = os.path.join('generations', 'S1', 'takes', 'take1', 'S1-take1-sent.json')
+TAKE1 = os.path.join('generations', 'S1', 'takes', 'take1')
+SENT = os.path.join(TAKE1, 'S1-take1-sent.json')
 
 
 def wjson(obj, path):
@@ -32,6 +30,9 @@ def wjson(obj, path):
 
 def rjson(path):
     with open(path) as fh: return json.load(fh)
+
+
+SETTINGS = rjson(os.path.join(BLENDER, 'film', TAKE1, 'S1-take1-render.json'))
 
 
 def read(path):
@@ -50,16 +51,15 @@ def clip(path, secs=1):
 
 
 class Case(unittest.TestCase):
-    """A Blender film: the files the settings name, the action text and the settings file in the take's folder."""
+    """The Blender fixture film: the files the settings name, a spend.md row, the action text and the settings file in
+    the take's folder."""
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
         self.d = tempfile.mkdtemp(prefix='blendersent-', dir=SCRATCH)
         self.film = os.path.join(self.d, 'film')
-        for rel in ('blender/S1/S1-take1.blend', 'previz/S1/S1.py', 'blender/S1/C01-cues.json', 'previz/S1/S1-previz-take-4.json'):
-            self.put(rel, 'x')
-        self.prompt = self.put('generations/S1/takes/take1/S1-take1-action.txt', PROMPT + '\n')
-        self.settings = os.path.join(self.film, 'generations', 'S1', 'takes', 'take1', 'S1-take1-render.json')
-        wjson(SETTINGS, self.settings)
+        shutil.copytree(os.path.join(BLENDER, 'film'), self.film)
+        self.prompt = os.path.join(self.film, TAKE1, 'S1-take1-action.txt')
+        self.settings = os.path.join(self.film, TAKE1, 'S1-take1-render.json')
 
     def tearDown(self):
         shutil.rmtree(self.d, ignore_errors=True)
@@ -67,8 +67,14 @@ class Case(unittest.TestCase):
     def put(self, rel, body):
         p = os.path.join(self.film, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, 'w', encoding='utf-8') as fh: fh.write(body)
+        with open(p, 'wb' if isinstance(body, bytes) else 'w') as fh: fh.write(body)
         return p
+
+    def refused(self, *lines):
+        """The run is refused with exactly these lines, exit 2, nothing written."""
+        code, out, err = self.rec()
+        self.assertEqual((code, err.splitlines()), (2, list(lines)), out + err)
+        self.assertNotIn('S1-take1-sent.json', self.written())
 
     def rec(self, *more, job=JOB, settings=True, prompt=True):
         return run(RECORD, self.film, '--backend', 'blender', '--id', 'S1', '--take', '1', '--job', job,
@@ -82,40 +88,85 @@ class RecordSent(Case):
     def test_blender_record_shape(self):
         code, out, err = self.rec('--submitted', '2026-12-21T10:00:00Z')
         self.assertEqual(code, 0, out + err)
-        r = rjson(os.path.join(self.film, SENT))
+        self.assertEqual(out, read(os.path.join(BLENDER, 'expected-stdout.txt')))
+        r, want = rjson(os.path.join(self.film, SENT)), rjson(os.path.join(BLENDER, 'expected-S1-take1-sent.json'))
         self.assertEqual(list(r), ['about', 'written_by', 'written', 'take', 'kind', 'id', 'take_number', 'job_id', 'submitted',
                                    'model', 'settings', 'settings_from', 'prompt', 'references', 'layout', 'lists', 'spend', 'differences'])
-        self.assertEqual((r['model'], r['references'], r['job_id'], r['submitted'], r['take']), ('blender', [], JOB, '2026-12-21T10:00:00Z', 'S1-take1'))
+        r.pop('written'); want.pop('written')
+        self.assertEqual(r, want)
+        self.assertEqual((r['model'], r['references'], r['job_id'], r['take']), ('blender', [], JOB, 'S1-take1'))
         self.assertEqual(r['settings'], {**SETTINGS, 'final': False})
         self.assertEqual(list(r['settings']), list(SETTINGS) + ['final'])
-        self.assertEqual(r['settings_from'], "the Blender render's settings file")
         self.assertEqual((r['prompt']['text'], r['prompt']['version'], r['prompt']['chars'], r['prompt']['file']),
                          (PROMPT, None, len(PROMPT), 'generations/S1/takes/take1/S1-take1-action.txt'))
         self.assertEqual(r['layout'], {'previz_take': 'previz/S1/S1-previz-take-4.json', 'previz_take_number': 4, 'storyboard': None, 'storyboard_version': None})
         self.assertEqual(r['lists'], {'media_list': None, 'take_medias': None, 'settings': 'generations/S1/takes/take1/S1-take1-render.json'})
-        self.assertEqual(r['spend'], {'row': False})
-        self.assertEqual(r['differences'], ['no spend.md row with this job id yet (step 8 writes it at submission)'])
-        self.assertEqual(read(os.path.join(self.film, 'generations', 'S1', 'takes', 'take1', 'S1-take1.jobid')), JOB + '\n')
-        self.assertEqual(out, 'wrote generations/S1/takes/take1/S1-take1-sent.json: blender eevee, 480p, 9:16, 24 fps, 12.0 s, '
-                              '16 samples, style blocky v1, 1 cast; prompt (46 chars); from the Blender render\'s settings file\n'
-                              '  note: no spend.md row with this job id yet (step 8 writes it at submission)\n')
+        self.assertEqual((r['spend'], r['differences']), ({'row': True, 'cost': '0 cr'}, []))
+        self.assertEqual(read(os.path.join(self.film, TAKE1, 'S1-take1.jobid')), JOB + '\n')
 
-    def test_blender_spend_row_found(self):
-        self.put('spend.md', f'| 2026-12-21 | 7 Takes | Blender (local) · EEVEE 480p | {JOB} | 12 s | 0 cr | 0 cr | S1 take 1 | first | yes |\n')
+    def test_blender_spend_row_missing(self):
+        os.remove(os.path.join(self.film, 'spend.md'))
         code, out, err = self.rec()
         self.assertEqual(code, 0, out + err)
         r = rjson(os.path.join(self.film, SENT))
-        self.assertEqual((r['spend'], r['differences']), ({'row': True, 'cost': '0 cr'}, []))
+        self.assertEqual((r['spend'], r['differences']), ({'row': False}, ['no spend.md row with this job id yet (step 8 writes it at submission)']))
+        self.assertTrue(out.endswith('  note: no spend.md row with this job id yet (step 8 writes it at submission)\n'), out)
 
     def test_blender_links_removed(self):
-        self.put('generations/S1/takes/take1/S1-take1-action.txt', 'Anna reads https://example.com/x?sig=1 aloud.\n')
-        wjson({**SETTINGS, 'set': 'https://example.com/set.blend?sig=2'}, self.settings)
+        self.put(os.path.join(TAKE1, 'S1-take1-action.txt'), 'Anna reads https://example.com/x?sig=1 aloud.\n')
         code, out, err = self.rec()
         self.assertEqual(code, 0, out + err)
-        self.assertIn('warning: 2 link(s) found and removed from the record', out)
+        self.assertIn('warning: 1 link(s) found and removed from the record', out)
         r = rjson(os.path.join(self.film, SENT))
-        self.assertEqual((r['prompt']['text'], r['settings']['set']), ('Anna reads <link removed> aloud.', '<link removed>'))
+        self.assertEqual(r['prompt']['text'], 'Anna reads <link removed> aloud.')
         self.assertNotIn('example.com', read(os.path.join(self.film, SENT)))
+        os.remove(os.path.join(self.film, SENT))
+        wjson({**SETTINGS, 'set': 'https://example.com/set.blend?sig=2'}, self.settings)
+        self.refused('--settings: set: a link, not a file')
+
+    def test_blender_set_id_or_file(self):
+        wjson({**SETTINGS, 'set': 'L01-bakery'}, self.settings)
+        code, out, err = self.rec()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(rjson(os.path.join(self.film, SENT))['settings']['set'], 'L01-bakery')
+        os.remove(os.path.join(self.film, SENT))
+        wjson({**SETTINGS, 'set': os.path.join(self.film, 'blender', 'sets', 'L01-bakery.blend')}, self.settings)
+        code, out, err = self.rec()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(rjson(os.path.join(self.film, SENT))['settings']['set'], 'blender/sets/L01-bakery.blend')
+        os.remove(os.path.join(self.film, SENT))
+        for home in ('/Users/anna/sets/bakery.blend', '~/sets/bakery.blend'):
+            wjson({**SETTINGS, 'set': home}, self.settings)
+            self.refused(f'--settings: set: {json.dumps(home)} is outside the film folder')
+        wjson({**SETTINGS, 'set': 'gone.blend'}, self.settings)
+        self.refused('--settings: set: no such file "gone.blend"')
+
+    def test_blender_previz_take_is_the_takes_own(self):
+        self.put('previz/S2/S2-previz-take-1.json', '{}')
+        self.put('previz/S1/notes.json', '{}')
+        for p in ('previz/S2/S2-previz-take-1.json', 'previz/S1/notes.json'):
+            wjson({**SETTINGS, 'previz_take': p}, self.settings)
+            self.refused(f'--settings: previz_take: {json.dumps(p)} is not a previz take of S1 (previz/S1/S1-previz-take-<n>.json)')
+
+    def test_blender_integers_and_finite_numbers(self):
+        wjson({**SETTINGS, 'samples': 16.0, 'fps': 24.0, 'style': {'id': 'blocky', 'version': 1.0},
+               'cast': {'ANNA': {'cid': 'C01', 'version': 2.0, 'rig': 'auto_weights'}}}, self.settings)
+        code, out, err = self.rec()
+        self.assertEqual(code, 0, out + err)
+        body = read(os.path.join(self.film, SENT))
+        s = json.loads(body)['settings']
+        self.assertEqual([type(x) for x in (s['samples'], s['fps'], s['style']['version'], s['cast']['ANNA']['version'])], [int] * 4)
+        self.assertIn('"samples": 16,', body); self.assertIn('24 fps', out)
+        os.remove(os.path.join(self.film, SENT))
+        for bad in ('Infinity', 'NaN', '-Infinity'):
+            self.put(os.path.join(TAKE1, 'S1-take1-render.json'), json.dumps(SETTINGS).replace('12.0', bad))
+            self.refused(f'--settings: duration: a number above 0 (got {bad})')
+
+    def test_blender_prompt_utf8_and_not_empty(self):
+        self.put(os.path.join(TAKE1, 'S1-take1-action.txt'), 'Ana \xe9t\xe9\n'.encode('latin-1'))
+        self.refused('--prompt: not UTF-8 text')
+        self.put(os.path.join(TAKE1, 'S1-take1-action.txt'), ' \n\n')
+        self.refused('--prompt: the action text is empty')
 
     def test_blender_settings_paths_relative_and_outside_refused(self):
         wjson({**SETTINGS, 'blend': os.path.join(self.film, 'blender', 'S1', 'S1-take1.blend'),
@@ -280,6 +331,14 @@ class Land(unittest.TestCase):
         self.assertEqual((code, err), (1, "--job: a Blender take's job id is a UUID v4 (got 'job-123456')\n"))
         self.assertTrue(os.path.exists(url) and os.path.exists(self.src))
         self.assertFalse(os.path.exists(os.path.join(self.film, 'generations')))
+
+    def test_land_blender_refuses_an_element(self):
+        for kind in (['--kind', 'element', '--id', 'C01'], ['--kind', 'pass', '--id', 'C01'], ['--kind', 'pass', '--id', 'S1', '--of', 'element']):
+            code, out, err = run(LAND, self.film, *kind, '--take', '1', '--job', JOB, '--title', 't', '--section', 's',
+                                 '--backend', 'blender', '--file', self.src)
+            self.assertEqual((code, err), (1, 'a Blender film has no video elements\n'), kind)
+        self.assertTrue(os.path.exists(self.src))
+        self.assertFalse(os.path.exists(os.path.join(self.film, 'elements')))
 
     def test_land_higgsfield_sub_unchanged(self):
         code, out, err = self.land('--file', self.src, job='job-123456')

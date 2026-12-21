@@ -1,0 +1,68 @@
+{
+ "about": "What was rendered for this take, written when the render started (Flow v3.5 - 7 Takes, step 8; a Blender take).",
+ "written_by": "tools/takes/record_sent.py",
+ "written": "2026-12-21T09:15:30Z",
+ "take": "S1-take1",
+ "kind": "take",
+ "id": "S1",
+ "take_number": 1,
+ "job_id": "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b",
+ "submitted": "2026-12-21T10:00:00Z",
+ "model": "blender",
+ "settings": {
+  "engine": "eevee",
+  "samples": 16,
+  "resolution": "480p",
+  "aspect_ratio": "9:16",
+  "fps": 24,
+  "duration": 12.0,
+  "style": {
+   "id": "blocky",
+   "version": 1
+  },
+  "blend": "blender/S1/S1-take1.blend",
+  "script": "previz/S1/S1.py",
+  "set": "blender/sets/L01-bakery.blend",
+  "cast": {
+   "ANNA": {
+    "cid": "C01",
+    "version": 2,
+    "rig": "auto_weights"
+   }
+  },
+  "lipsync": {
+   "mode": "shapes",
+   "cues": [
+    "blender/S1/C01-cues.json"
+   ]
+  },
+  "previz_take": "previz/S1/S1-previz-take-4.json",
+  "final": false
+ },
+ "settings_from": "the Blender render's settings file",
+ "prompt": {
+  "file": "generations/S1/takes/take1/S1-take1-action.txt",
+  "version": null,
+  "text": "Anna sets the loaf down and looks at the door.",
+  "sha1": "41d42ca86c865d34e607cd8400740dfd83877d09",
+  "chars": 46,
+  "same_as_file": true
+ },
+ "references": [],
+ "layout": {
+  "previz_take": "previz/S1/S1-previz-take-4.json",
+  "previz_take_number": 4,
+  "storyboard": null,
+  "storyboard_version": null
+ },
+ "lists": {
+  "media_list": null,
+  "take_medias": null,
+  "settings": "generations/S1/takes/take1/S1-take1-render.json"
+ },
+ "spend": {
+  "row": true,
+  "cost": "0 cr"
+ },
+ "differences": []
+}

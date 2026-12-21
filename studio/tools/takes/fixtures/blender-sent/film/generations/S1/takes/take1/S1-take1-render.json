@@ -1,0 +1,6 @@
+{
+ "engine": "eevee", "samples": 16, "resolution": "480p", "aspect_ratio": "9:16", "fps": 24, "duration": 12.0,
+ "style": {"id": "blocky", "version": 1}, "blend": "blender/S1/S1-take1.blend", "script": "previz/S1/S1.py",
+ "set": "blender/sets/L01-bakery.blend", "cast": {"ANNA": {"cid": "C01", "version": 2, "rig": "auto_weights"}},
+ "lipsync": {"mode": "shapes", "cues": ["blender/S1/C01-cues.json"]}, "previz_take": "previz/S1/S1-previz-take-4.json"
+}

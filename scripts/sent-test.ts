@@ -14,6 +14,7 @@ import { Warnings } from '../src/server/films/util';
 import type { SpendLineX } from '../src/server/films/read/spend';
 import { flightRows, flightWords, trayWords } from '../src/components/shell/inFlight';
 
+const BLENDER_SENT = path.resolve('studio/tools/takes/fixtures/blender-sent/expected-S1-take1-sent.json');
 const root = mkdtempSync(path.join(os.tmpdir(), 'sent-test-'));
 process.on('exit', () => rmSync(root, { recursive: true, force: true }));
 let bad = 0;
@@ -68,21 +69,11 @@ async function main(): Promise<void> {
   check(rec?.refs[2].missing === true && !rec?.refs[0].missing, 'a file no longer on disk is marked missing');
   check(rec?.layout?.previzTakeNumber === 4 && rec?.layout?.storyboardVersion === 'v3' && rec?.spend?.cost === '36', 'the layout and the spend row read');
 
-  // a Blender take's record (record_sent.py --backend blender): no references, the render's settings, the previz it came from
-  const blender = parseSent({
-    take: 'S1-take3', kind: 'take', id: 'S1', take_number: 3, job_id: '3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b', submitted: '2026-12-21T10:00:00Z', model: 'blender',
-    settings: { engine: 'eevee', samples: 16, resolution: '480p', aspect_ratio: '9:16', fps: 24, duration: 12.0, style: { id: 'blocky', version: 1 },
-      blend: 'blender/S1/S1-take3.blend', script: 'previz/S1/S1.py', set: null, cast: { ANNA: { cid: 'C01', version: 2, rig: 'auto_weights' } },
-      lipsync: { mode: 'shapes', cues: ['blender/S1/C01-cues.json'] }, previz_take: 'previz/S1/S1-previz-take-4.json', final: false },
-    settings_from: 'the Blender render\'s settings file',
-    prompt: { file: 'generations/S1/takes/take3/S1-take3-action.txt', version: null, text: 'Anna sets the loaf down.', sha1: 'x', chars: 24, same_as_file: true },
-    references: [],
-    layout: { previz_take: 'previz/S1/S1-previz-take-4.json', previz_take_number: 4, storyboard: null, storyboard_version: null },
-    lists: { media_list: null, take_medias: null, settings: 'generations/S1/takes/take3/S1-take3-render.json' },
-    spend: { row: true, cost: '0 cr' }, differences: [],
-  }, 'generations/S1/takes/take3/S1-take3-sent.json');
+  // a Blender take's record, as record_sent.py --backend blender wrote it (studio/tools/takes/test_blender_sent.py checks
+  // the tool still writes it): no references, the render's settings, the previz it came from
+  const blender = parseSent(JSON.parse(await fs.readFile(BLENDER_SENT, 'utf8')), 'generations/S1/takes/take1/S1-take1-sent.json');
   const more = new Map(blender?.settings.more);
-  check(blender?.model === 'blender' && blender.refs.length === 0 && blender.prompt.text === 'Anna sets the loaf down.' && blender.settings.resolution === '480p', 'a Blender take’s record reads: model blender, no references, its action text as the prompt');
+  check(blender?.model === 'blender' && blender.refs.length === 0 && blender.prompt.text === 'Anna sets the loaf down and looks at the door.' && blender.prompt.version === undefined && blender.settings.resolution === '480p', 'a Blender take’s record reads: model blender, no references, its action text as the prompt');
   check(more.get('engine') === 'eevee' && more.get('samples') === '16' && more.get('fps') === '24' && !more.has('style'), `its render settings show as more (${JSON.stringify(blender?.settings.more)})`);
   check(blender?.layout?.previzTakeNumber === 4 && blender.layout.storyboard === undefined, 'its layout is the previz take it came from');
 
