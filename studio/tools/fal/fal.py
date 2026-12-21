@@ -47,7 +47,8 @@ def status(as_json):
     eps = s['endpoints']
     on = [{'id': eid, 'label': eps[eid]['label'], 'kind': eps[eid]['kind'],
            'default': s['defaults'].get(eps[eid]['kind']) == eid,
-           'usd': (eps[eid].get('price') or {}).get('usd'), 'checked': (eps[eid].get('price') or {}).get('checked')}
+           'usd': (eps[eid].get('price') or {}).get('usd'), 'unit': (eps[eid].get('price') or {}).get('unit', 'request'),
+           'checked': (eps[eid].get('price') or {}).get('checked')}
           for eid in s['on']]
     warnings = s['warnings'] + [f'catalogue: {p}' for p in probs]
     if as_json:
@@ -57,7 +58,7 @@ def status(as_json):
     else:
         print('FAL_KEY: set' if s['key_set'] else 'FAL_KEY: not set (add FAL_KEY=… to .env.local in the harness folder)')
         for e in on:
-            price = f'${fal.cents(e["usd"])} a request, checked {e["checked"]}' if e['usd'] is not None else 'no table price'
+            price = f'${fal.cents(e["usd"])} a {e["unit"]}, checked {e["checked"]}' if e['usd'] is not None else 'no table price'
             print(f'on: {e["label"]} ({e["id"]}), {e["kind"]}{" (default)" if e["default"] else ""}, {price}')
         print(f'fal budget: €{fal.money(s["budget_eur"])} a film ({s["budget_from"]}), unless the brief says "- fal budget: €N"')
         print(f'€ per $: {s["eur_per_usd"]} ({s["rate_checked"]})')

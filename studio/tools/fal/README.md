@@ -6,8 +6,8 @@ is submitted, and its receipt is the model's `generated` provenance. Standard li
 folder with `.venv/bin/python`.
 
 - `fal.py`: the commands (below).
-- `fallib.py`: the client the commands and the other tools use (`tools/blender/generate.py`, rigging, voices). Its
-  docstring lists the API.
+- `fallib.py`: the client the commands and the other tools use (`tools/blender/generate.py`, rigging, and the voices of a
+  Blender film, `tools/voices/fal_tts.py`). Its docstring lists the API.
 - `endpoints.json`: the catalogue of endpoints (below).
 - `standin.py`, `test_fal.py`: the tests, against a stand-in fal on 127.0.0.1; they never call fal.
   `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/fal/test_fal.py`.
@@ -38,6 +38,7 @@ only.
 | `HARNESS_FAL_ENDPOINTS` | the endpoints that are on, comma-separated catalogue ids | the catalogue's `"on": true` ones |
 | `HARNESS_FAL_DEFAULT_3D_TEXT` | the text-to-3D endpoint when neither the style nor the command names one | the catalogue's `default_for: "3d-text"` |
 | `HARNESS_FAL_DEFAULT_3D_IMAGE` | the same for image-to-3D | the catalogue's `default_for: "3d-image"` |
+| `HARNESS_FAL_DEFAULT_VOICE` | the voice endpoint of a Blender film's voice candidates when the command names none | the catalogue's `default_for: "voice"` |
 | `HARNESS_FAL_BUDGET_EUR` | the default cap per film, in € (a number above 0) | the catalogue's `default_budget_eur` (10) |
 | `HARNESS_FAL_EUR_PER_USD` | the € per $ rate for quotes and the cap | the catalogue's `eur_per_usd.rate` |
 | `HARNESS_FAL_ASK` | `uncovered`: a job a go already covers runs at once, its card a record. `always`: every fal job waits for a go on its card | the catalogue's `default_ask` (`uncovered`) |
@@ -58,15 +59,16 @@ an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_F
 | `eur_per_usd` | `{rate, checked, source}`: the € per $ rate and the day it was read |
 | `endpoints.<id>` | one endpoint, its fal id (lower case, `owner/model`, more `/parts` allowed) |
 | `.label` | its name on cards and rows (`service` is `fal.ai · <label>`) |
-| `.kind` | `3d-text`, `3d-image`, `rig`, `voice` or `sfx` |
+| `.kind` | `3d-text`, `3d-image`, `rig`, `voice`, `voice-clone` or `sfx` |
 | `.on` | on unless the setting says otherwise |
 | `.default_for` | the default of its kind (one per kind, on and not blocked) |
 | `.blocked` | why it can never be used; naming it anywhere is refused or warned with these words (Hunyuan3D: its licence does not cover the EU) |
-| `.fields` | the client's role names (`prompt`, `image`, `model`, `height`, later `text`, `voice`) to the endpoint's input keys; every one is needed in an input |
+| `.fields` | the client's role names (`prompt`, `image`, `model`, `height`, `text`, `voice`, `reference`) to the endpoint's input keys; every one is needed in an input; a dotted key is a nested one (`voice_setting.voice_id`) |
 | `.defaults` | input values put under each input |
 | `.output` | the result key of the file (`{url, content_type, file_name, file_size}`); a dotted path allowed (`model_urls.glb`) |
 | `.ext` | the file's extension |
-| `.price` | `{usd, unit, note, checked, page}`: the list price and the day it was read on fal.ai |
+| `.price` | `{usd, unit, by, note, checked, page}`: the list price and the day it was read on fal.ai. `unit` is `request`, or `1000 characters` with `by`, the role whose text is counted: a request then costs `usd` × its characters / 1000 |
+| `.keep` | result keys (dotted allowed) copied, scrubbed, into the receipt's `"result"` (`custom_voice_id`, a clone's voice) |
 
 `fal.py check-catalogue` names every problem, one line each. A price read over 90 days ago is still used, and the quote
 says so.
@@ -139,7 +141,9 @@ The receipt (`generated` provenance plus run facts):
 
 `fal.py price <endpoint> [--input FILE]` and every quote: fal's estimate for the inputs (with a key; the film files are
 left out of what is priced), else its unit price, else the catalogue's price with its date. With no key only the
-catalogue's is there, and the quote says so. Prices are fal's list prices in dollars; the € is at the dated rate.
+catalogue's is there, and the quote says so. A voice is priced by its characters: the catalogue's (or fal's unit) price
+per 1000 characters × each request's characters; its row's units cell reads `<n> characters` and its rate
+`$0.08 a 1000 characters`. Prices are fal's list prices in dollars; the € is at the dated rate.
 
 ## The spend row and settle
 

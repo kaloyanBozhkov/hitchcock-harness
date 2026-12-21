@@ -17,13 +17,15 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     spent(film) -> (eur, rows_without_eur)       the film's fal.ai rows in spend.md
     Price
     item_eur(usd, rate), items_eur(per_item_usd, rate, items=None)   € per request, rounded as its row; their sum
-    price(endpoint, items, s=None) -> {usd, eur, per_item_usd, per_item_units, source, checked, unit, old}
+    price(endpoint, items, s=None) -> {usd, eur, per_item_usd, per_item_units, source, checked, unit, unit_usd, old}
+                                                 per request, or per characters (the catalogue's price "by")
     Quotes
     quote(film, endpoint, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False) -> dict
     quote_line(q) -> str                         the line a quote prints
     is_file(v), film_file(film, rel) -> rel      a film file in an input; its film-relative path, or FalError (outside, missing)
+    dig(obj, path), put(obj, path, value)        a value at a dotted input or result key ("voice_setting.voice_id")
     load_quote(film, qid) -> dict, gate(film, qid) -> dict   (gate raises Waiting or Closed)
-    run(film, qid, out_dir, name, timeout=900) -> [receipt]
+    run(film, qid, out_dir, name, timeout=900) -> [receipt]   the catalogue's "keep" result keys in its "result"
     settle(film) -> (settled, not_billed)
     Transport
     upload(path, key) -> url, submit(endpoint, input, key) -> job, wait(job, key, deadline) -> result,
@@ -52,17 +54,20 @@ from schema import day
 CATALOGUE = os.path.join(HERE, 'endpoints.json')
 HOSTS = {'queue': 'https://queue.fal.run', 'api': 'https://api.fal.ai', 'rest': 'https://rest.fal.ai'}
 TEST_URL = re.compile(r'^http://(?:127\.0\.0\.1|localhost):\d{1,5}$')
-KINDS = ('3d-text', '3d-image', 'rig', 'voice', 'sfx')
+KINDS = ('3d-text', '3d-image', 'rig', 'voice', 'voice-clone', 'sfx')
 ASKS = ('uncovered', 'always')                      # HARNESS_FAL_ASK: a covered job runs, or every job waits
-DEFAULT_SETTINGS = {'3d-text': 'HARNESS_FAL_DEFAULT_3D_TEXT', '3d-image': 'HARNESS_FAL_DEFAULT_3D_IMAGE'}
+DEFAULT_SETTINGS = {'3d-text': 'HARNESS_FAL_DEFAULT_3D_TEXT', '3d-image': 'HARNESS_FAL_DEFAULT_3D_IMAGE',
+                    'voice': 'HARNESS_FAL_DEFAULT_VOICE'}
 TOP_KEYS = ('_about', 'default_budget_eur', 'default_ask', 'eur_per_usd', 'endpoints')
 RATE_KEYS = ('rate', 'checked', 'source')
-ENDPOINT_KEYS = ('label', 'kind', 'on', 'default_for', 'blocked', 'fields', 'defaults', 'output', 'ext', 'price')
-PRICE_KEYS = ('usd', 'unit', 'note', 'checked', 'page')
+ENDPOINT_KEYS = ('label', 'kind', 'on', 'default_for', 'blocked', 'fields', 'defaults', 'output', 'ext', 'price', 'keep')
+PRICE_KEYS = ('usd', 'unit', 'by', 'note', 'checked', 'page')
 FEED_PLACES = ('story', 'loc', 'views', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'elements', 'scenes', 'edit',
                'finish', 'sound', 'release')        # the app's FEED_PLACES (src/server/types.ts)
 SECTION = 'Paid jobs on fal.ai'
-ROLE_WORDS = {'image': 'the picture', 'model': 'the model', 'voice': 'the voice'}
+ROLE_WORDS = {'image': 'the picture', 'model': 'the model', 'voice': 'the voice', 'text': 'the words',
+              'reference': 'the voice to copy'}
+PER_CHARACTERS = re.compile(r'^\s*(\d+)?\s*(k)?\s*characters?\s*$', re.I)   # a price unit by the text's length: "1000 characters"
 OLD_DAYS = 90
 NUMBER = re.compile(r'^\d+(?:\.\d+)?$')
 BRIEF_LINE = re.compile(r'^[ \t>*-]*fal budget\**[ \t]*:[ \t*]*(?:€[ \t]*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)[ \t]*(?:€|EUR))',
@@ -243,6 +248,12 @@ def catalogue_problems(cat):
                     out.append(f'{at}.price.usd: a number of 0 or more')
                 if not day(p.get('checked')):
                     out.append(f'{at}.price.checked: the day the price was read on fal.ai, YYYY-MM-DD')
+                if 'by' in p and p['by'] not in (e.get('fields') or {}):
+                    out.append(f'{at}.price.by: a role in fields (the input the price counts the characters of)')
+                if ('by' in p) != bool(PER_CHARACTERS.match(str(p.get('unit', '')))):
+                    out.append(f'{at}.price: a unit of characters ("1000 characters") goes with by, and by with it')
+        if 'keep' in e and not (isinstance(e['keep'], list) and all(isinstance(k, str) and k for k in e['keep'])):
+            out.append(f'{at}.keep: a list of result keys to keep in the receipt (a dotted path allowed)')
         d = e.get('default_for')
         if d is not None:
             if d != e.get('kind'):
@@ -736,12 +747,30 @@ def items_eur(per_item_usd, rate, items=None):
     return round(sum(item_eur(per_item_usd[i - 1], rate) for i in which), 2)
 
 
+def _characters(ep, items):
+    """The characters each item's priced text has (the catalogue's price "by" role), or None when not priced by them."""
+    by = (ep.get('price') or {}).get('by')
+    if not by:
+        return None
+    return [len(t) if isinstance(t := dig(i, ep['fields'][by]), str) else 0 for i in items]
+
+
+def _by_characters(usd, unit, chars):
+    """A price per <n> characters made per item: usd × the item's characters / n."""
+    m = PER_CHARACTERS.match(unit or '')
+    size = int(m.group(1) or 1) * (1000 if m.group(2) else 1)
+    return [usd * c / size for c in chars], [f'{c} characters' for c in chars]
+
+
 def price(ep, items, s=None):
-    """The job's price: fal's estimate for these inputs, else its unit price, else the catalogue's (with its date)."""
+    """The job's price: fal's estimate for these inputs, else its unit price, else the catalogue's (with its date). A
+    price per characters (the catalogue's "by", or fal's unit that names characters) is the unit's price × the item's
+    characters, and each item's units say how many."""
     s = s or settings()
     k = key()
     eid, n = ep['id'], len(items)
-    per, units, source, unit, checked = None, [None] * n, None, 'request', None
+    chars = _characters(ep, items)
+    per, units, source, unit, checked, unit_usd = None, [None] * n, None, 'request', None, None
     if k:
         api = _bases()[0]['api']
         try:
@@ -762,20 +791,27 @@ def price(ep, items, s=None):
                 _, b = _call('GET', f'{api}/v1/models/pricing?{urllib.parse.urlencode({"endpoint_id": eid})}', k)
                 p = next((p for p in (_json(b) or {}).get('prices') or [] if p.get('endpoint_id') == eid), None)
                 if p and _num(p.get('unit_price')):
-                    per, source, unit = [float(p['unit_price'])] * n, 'unit price', p.get('unit') or 'request'
+                    unit_usd, source, unit = float(p['unit_price']), 'unit price', p.get('unit') or 'request'
+                    per = [unit_usd] * n
+                    if chars is not None and PER_CHARACTERS.match(unit):
+                        per, units = _by_characters(unit_usd, unit, chars)
             except (FalError, ValueError, TypeError):
                 pass
     if per is None:
         table = ep.get('price')
         if not table:
             raise FalError(f'no price for {eid}: fal gave none{"" if k else " (no FAL_KEY)"} and the catalogue has none')
-        per, source, unit, checked = [float(table['usd'])] * n, 'price table', table.get('unit', 'request'), table.get('checked')
+        unit_usd, source, unit, checked = float(table['usd']), 'price table', table.get('unit', 'request'), table.get('checked')
+        per = [unit_usd] * n
+        if chars is not None:
+            per, units = _by_characters(unit_usd, unit, chars)
+    per = [round(x, 6) for x in per]
     usd = round(sum(per), 6)
     read_on = day(checked)
     old = bool(read_on and (datetime.date.today() - read_on).days > OLD_DAYS)
     return {'usd': usd, 'eur': items_eur(per, s['eur_per_usd']), 'per_item_usd': per, 'per_item_units': units,
-            'source': source, 'checked': checked, 'unit': unit, 'old': old, 'eur_per_usd': s['eur_per_usd'],
-            'rate_checked': s['rate_checked']}
+            'source': source, 'checked': checked, 'unit': unit, 'unit_usd': unit_usd, 'old': old,
+            'eur_per_usd': s['eur_per_usd'], 'rate_checked': s['rate_checked']}
 
 
 def price_words(p):
@@ -851,7 +887,7 @@ def _inputs(film, ep, items):
         if any(_stray_file(v) for v in item.values()):
             raise FalError(f'{at}: a film file is written {{"file": "<path in the film>"}} and nothing beside it, at the top of '
                            'the input')
-        missing = [v for v in ep['fields'].values() if v not in item]
+        missing = [v for v in ep['fields'].values() if dig(item, v) is None]   # a dotted key is a nested one
         if missing:
             raise FalError(f'{at}: does not fit {ep["id"]}: it needs {", ".join(missing)}')
         payload = dict(ep.get('defaults') or {})
@@ -902,7 +938,7 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
         raise FalError(f'--for names a character, scene or "film" (C01, S3, film); got {for_!r}')
     if not _slug(kind or ''):
         raise FalError('--kind says what the job makes (model, rig, voice)')
-    place = at or ('voices' if ep['kind'] in ('voice', 'sfx') else 'sheet')
+    place = at or ('voices' if ep['kind'] in ('voice', 'voice-clone', 'sfx') else 'sheet')
     if place not in FEED_PLACES:
         raise FalError(f'--at must be one of {", ".join(FEED_PLACES)} (got {place!r})')
     p = price(ep, payloads, s)
@@ -955,7 +991,7 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
          'id': qid, 'card': card_id, 'made': card['updated'], 'for': for_, 'what': what, 'stage': stage, 'label': label,
          'endpoint': ep['id'], 'service': service, 'items': [{'input': pl} for pl in payloads],
          'price': {k: p[k] for k in ('usd', 'eur', 'per_item_usd', 'per_item_units', 'source', 'checked', 'old', 'unit',
-                                     'eur_per_usd', 'rate_checked')},
+                                     'unit_usd', 'eur_per_usd', 'rate_checked')},
          'budget': {'cap_eur': eur_cap, 'cap_from': cap_from, 'spent_eur': eur_spent, 'after_eur': after, 'over': over},
          'go': go, 'asks': asks, 'warnings': warnings,
          'jobs': [{'item': k, 'job_id': None, 'state': 'quoted'} for k in range(1, len(payloads) + 1)]}
@@ -1035,10 +1071,26 @@ def gate(film, qid):
     return q
 
 
-def _dig(obj, path):
+def dig(obj, path):
+    """The value at a dotted path ("voice_setting.voice_id"), or None."""
     for part in path.split('.'):
         obj = obj.get(part) if isinstance(obj, dict) else None
     return obj
+
+
+def put(obj, path, value):
+    """Set the value at a dotted path, making the objects on the way; obj itself."""
+    *head, last = path.split('.')
+    at = obj
+    for part in head:
+        at = at.setdefault(part, {})
+    at[last] = value
+    return obj
+
+
+def _kept(v):
+    """A result value kept in the receipt (the catalogue's "keep"), its words scrubbed."""
+    return scrub(v) if isinstance(v, str) else v if _num(v) or v is None or isinstance(v, bool) else scrub(json.dumps(v))
 
 
 def _within(film, rel):
@@ -1052,8 +1104,10 @@ def _row(q, i, job_cell):
     """The spend.md row of item i of a quote, written when it is submitted."""
     usd = q['price']['per_item_usd'][i - 1]
     units = (q['price'].get('per_item_units') or [None] * len(q['jobs']))[i - 1] or f'1 {q["price"]["unit"]}'
+    by_unit = q['price'].get('unit_usd') is not None and PER_CHARACTERS.match(q['price']['unit'])
+    rate = f'${cents(q["price"]["unit_usd"] if by_unit else usd)} a {q["price"]["unit"]}'
     return {'date': datetime.date.today().isoformat(), 'stage': q['stage'], 'service': q['service'], 'job id': job_cell,
-            'units': units, 'rate': f'${cents(usd)} a {q["price"]["unit"]}',
+            'units': units, 'rate': rate,
             'cost': f'about ${cents(usd)} (€{cents(item_eur(usd, q["price"]["eur_per_usd"]))})',
             'version or take': q.get('label') or '', 'purpose': q['what'],
             "the user's go": f'{q["go"]} (card {q["card"]})' if not q['asks'] else f'go on {q["card"]}'}
@@ -1123,12 +1177,15 @@ def run(film, qid, out_dir, name, timeout=900):
             _save_quote(film, q)
             failed.append(job)
             continue
-        download(_dig(result['output'], ep['output']), dest)
+        download(dig(result['output'], ep['output']), dest)
         inputs = [v['file'] for v in q['items'][i - 1]['input'].values() if is_file(v)]
         receipt = {'service': q['service'], 'endpoint': q['endpoint'], 'job_id': job['job_id'],
                    'cost': {'amount': usd, 'currency': 'USD'}, 'cost_eur': eur_i, 'cost_from': f'about ({price_words(q["price"])})',
                    'quote': q['id'], 'submitted': job['submitted'], 'finished': _now(), 'inference_s': result['inference_s'],
                    'file': os.path.basename(dest), 'inputs': inputs}
+        kept = {path: _kept(dig(result['output'], path)) for path in ep.get('keep') or []}
+        if kept:
+            receipt['result'] = kept
         _write_text(receipt_p, json.dumps(receipt, indent=1, ensure_ascii=False) + '\n')
         job.update({'state': 'done', 'finished': receipt['finished'], 'inference_s': result['inference_s'],
                     'files': [os.path.relpath(dest, os.path.realpath(film))]})

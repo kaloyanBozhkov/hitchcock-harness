@@ -31,6 +31,39 @@
    "fields": { "model": "model_url", "height": "height_meters" }, "defaults": {}, "output": "rigged_character_glb", "ext": ".glb",
    "price": { "usd": 0.20, "unit": "request", "note": "+$0.12 with enable_animation", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/meshy/rigging" }
   },
+  "elevenlabs/tts/eleven-v4": {
+   "label": "ElevenLabs v4", "kind": "voice", "on": true, "default_for": "voice",
+   "fields": { "text": "text", "voice": "voice" }, "defaults": {}, "output": "audio", "ext": ".mp3",
+   "price": { "usd": 0.08, "unit": "1000 characters", "by": "text", "note": "a preset name or an ElevenLabs voice id; reads [audio tags]; no previous_text, no speed, no cloning", "checked": "2026-12-21", "page": "https://fal.ai/models/elevenlabs/tts/eleven-v4" }
+  },
+  "elevenlabs/tts/eleven-v4-turbo": {
+   "label": "ElevenLabs v4 Turbo", "kind": "voice", "on": true,
+   "fields": { "text": "text", "voice": "voice" }, "defaults": {}, "output": "audio", "ext": ".mp3",
+   "price": { "usd": 0.04, "unit": "1000 characters", "by": "text", "note": "the v4 presets, faster", "checked": "2026-12-21", "page": "https://fal.ai/models/elevenlabs/tts/eleven-v4-turbo" }
+  },
+  "fal-ai/minimax/speech-2.8-hd": {
+   "label": "MiniMax Speech 2.8 HD", "kind": "voice", "on": true,
+   "fields": { "text": "prompt", "voice": "voice_setting.voice_id" },
+   "defaults": { "output_format": "url" },
+   "output": "audio", "ext": ".mp3",
+   "price": { "usd": 0.10, "unit": "1000 characters", "by": "text", "note": "system voices or a cloned voice id; reads (laughs) (sighs) and <#0.5#> pauses, not [tags]; output_format must be url (fal's default is hex)", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/minimax/speech-2.8-hd" }
+  },
+  "fal-ai/minimax/voice-clone": {
+   "label": "MiniMax voice clone", "kind": "voice-clone", "on": true,
+   "fields": { "text": "text", "reference": "audio_url" }, "defaults": {}, "output": "audio", "ext": ".mp3",
+   "keep": ["custom_voice_id"],
+   "price": { "usd": 1.50, "unit": "request", "note": "a clone, + $0.30 a 1000 characters of its preview (with a key, fal's estimate prices both); the clone is deleted after 7 days unless a speech call uses it", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/minimax/voice-clone" }
+  },
+  "resemble-ai/chatterboxhd/text-to-speech": {
+   "label": "Chatterbox HD", "kind": "voice", "on": true,
+   "fields": { "text": "text", "voice": "voice" }, "defaults": { "high_quality_audio": true }, "output": "audio", "ext": ".wav",
+   "price": { "usd": 0.04, "unit": "1000 characters", "by": "text", "note": "a preset, or a film file as audio_url (a zero-shot copy that takes precedence); no tags", "checked": "2026-12-21", "page": "https://fal.ai/models/resemble-ai/chatterboxhd/text-to-speech" }
+  },
+  "fal-ai/kokoro/american-english": {
+   "label": "Kokoro (American English)", "kind": "voice", "on": true,
+   "fields": { "text": "prompt", "voice": "voice" }, "defaults": { "speed": 1 }, "output": "audio", "ext": ".wav",
+   "price": { "usd": 0.02, "unit": "1000 characters", "by": "text", "note": "the cheap draft voice; no tags, no cloning", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/kokoro/american-english" }
+  },
   "fal-ai/hunyuan-3d/v3.1/pro/image-to-3d": {
    "label": "Hunyuan3D 3.1 Pro", "kind": "3d-image", "on": false, "blocked": "Hunyuan3D's licence does not cover the EU",
    "fields": { "image": "image_url" }, "output": "model_glb", "ext": ".glb"
