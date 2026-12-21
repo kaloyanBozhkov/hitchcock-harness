@@ -15,13 +15,20 @@ export interface FilmVideo { backend: VideoBackend; style?: string; scenes: Reco
 /** A film whose brief has no Video line: Higgsfield, no style, no scene of its own (frozen: filmVideo hands out copies). */
 export const DEFAULT_VIDEO: FilmVideo = Object.freeze<FilmVideo>({ backend: 'higgsfield', scenes: Object.freeze<Record<string, SceneVideo>>({}) });
 
-/** The film line, "- Video: Blender, style blocky" (bullet, quote and bold tolerated; ":" or "="). One line only: the
- *  gaps are spaces and tabs. The route is the whole word ("Blender3" is a route we do not know, not Blender). */
-export const FILM_VIDEO_LINE = String.raw`^[ \t>*-]*\**[ \t]*video\**[ \t]*[:=][ \t]*\**[ \t]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?`;
+/** The film line, "- Video: Blender, style blocky" (bullet, quote and bold tolerated, the route word bold too:
+ *  "**Video:** **Blender**, style blocky"; ":" or "="). One line only: the gaps are spaces and tabs. The route is the
+ *  whole word ("Blender3" is a route we do not know, not Blender). */
+export const FILM_VIDEO_LINE = String.raw`^[ \t>*-]*\**[ \t]*video\**[ \t]*[:=][ \t]*\**[ \t]*\**([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?`;
 /** A scene line, "- Video for S2.1: Blender, style cute". */
-export const SCENE_VIDEO_LINE = String.raw`^[ \t>*-]*\**[ \t]*video[ \t]+for[ \t]+(${SCENE_NUM}[A-Za-z]?)\**[ \t]*[:=][ \t]*\**[ \t]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?`;
+export const SCENE_VIDEO_LINE = String.raw`^[ \t>*-]*\**[ \t]*video[ \t]+for[ \t]+(${SCENE_NUM}[A-Za-z]?)\**[ \t]*[:=][ \t]*\**[ \t]*\**([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?`;
+/** Any line that starts as a Video line does ("Video:", "Video =", "Video for "), the whole line: one that is neither
+ *  line above is a warning, never a silent Higgsfield film. "Video elements: ..." is not one. */
+export const ANY_VIDEO_LINE = String.raw`^[ \t>*-]*\**[ \t]*video(?:\**[ \t]*[:=]|[ \t]+for[ \t])[^\n]*`;
 /** A style id: lower case, digits and hyphens, as a film folder's name. */
 export const STYLE_ID = /^[a-z0-9][a-z0-9-]*$/;
+
+/** The words after a line that starts as a Video line but is not one. */
+const NOT_A_LINE = 'does not read as a Video line ("- Video: Blender, style <id>" or "- Video for S3: Higgsfield"); the line is ignored';
 
 const isBackend = (x: string): x is VideoBackend => (VIDEO_BACKENDS as readonly string[]).includes(x);
 /** A route, its style only when it has one. */
@@ -46,15 +53,20 @@ function routeOf(word: string, rawStyle: string | undefined): { route?: SceneVid
   return { route: route(backend, style) };
 }
 
-/** The film's video route from its brief; undefined when the brief has no Video line at all (a Higgsfield film, as
- *  before). A bad line is a warning to `warn` and leaves the film (or the scene) on Higgsfield; "Video: Blender" with no
- *  style stays Blender, with a warning. The first film line counts, and the first line of each scene (its id as its
- *  folder is named), good or bad; a later one is only a warning. */
+/** The film's video route from its brief; undefined when the brief has no Video line that reads (a Higgsfield film, as
+ *  before). A line that starts as a Video line but reads as neither is a warning, and ignored. A bad line is a warning
+ *  to `warn` and leaves the film (or the scene) on Higgsfield; "Video: Blender" with no style stays Blender, with a
+ *  warning. The first film line counts, and the first line of each scene (its id as its folder is named), good or bad;
+ *  a later one is only a warning. */
 export function briefVideo(markdown: string, warn?: (msg: string) => void): FilmVideo | undefined {
   const films = [...markdown.matchAll(new RegExp(FILM_VIDEO_LINE, 'gim'))];
   const sceneLines = [...markdown.matchAll(new RegExp(SCENE_VIDEO_LINE, 'gim'))];
-  if (!films.length && !sceneLines.length) return undefined;
   const say = (msg: string): void => warn?.(msg);
+  const read = new Set([...films, ...sceneLines].map((m) => m.index));
+  for (const m of markdown.matchAll(new RegExp(ANY_VIDEO_LINE, 'gim'))) {
+    if (!read.has(m.index)) say(`Video: "${m[0].replace(/^[ \t]+|[ \t\r]+$/g, '')}" ${NOT_A_LINE}`);
+  }
+  if (!films.length && !sceneLines.length) return undefined;
 
   const video = filmVideo({});
   if (films.length) {

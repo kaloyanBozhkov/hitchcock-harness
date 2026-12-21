@@ -231,6 +231,16 @@ class Copy(Case):
         self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film, '--replace')[:2], (0, 'blender/style.json already holds cute v1; left as it is\n'))
         self.assertEqual(self.run_tool(STYLE, 'copy', 'cute', '--film', film)[0], 0)
 
+    def test_copy_replace_keeps_a_bold_route_word(self):
+        film = self.film('- **Video:** **Blender**, style blocky\n')
+        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film)[0], 0)
+        brief = read(os.path.join(film, 'brief.md'))
+        code, out, _ = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
+        self.assertEqual(code, 0, out)
+        self.assertIn('brief.md now says "- Video: Blender, style cute"', out)
+        self.assertEqual(read(os.path.join(film, 'brief.md')), brief.replace('**Blender**, style blocky', '**Blender**, style cute'))
+        self.assertEqual(style.load(None, film), style.resolve(shipped('cute')))
+
     def test_copy_replace_keeps_crlf_and_names_scene_lines(self):
         film = self.film()
         brief = os.path.join(film, 'brief.md')

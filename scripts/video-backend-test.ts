@@ -2,10 +2,12 @@
 // A film's video route from its brief's "Video:" lines (src/lib/video.ts): no line is Higgsfield and leaves the film's
 // state as it was; "- Video: Blender, style blocky" makes it Blender; "- Video for S3: Higgsfield" sets one scene, and a
 // part or a lettered scene goes with the scene it came from (S2.1b, S2.1, S2). A bad line is one plain warning and the
-// film stays on Higgsfield; "Video: Blender" with no style stays Blender, with a warning. Checks the lines read directly,
+// film stays on Higgsfield; "Video: Blender" with no style stays Blender, with a warning. The route word may be bold
+// ("**Video:** **Blender**, style blocky"); a line that starts as a Video line but reads as neither is a warning, never
+// a silent Higgsfield film. Checks the lines read directly,
 // readBrief and buildFilmState on temp films (deleted after; the Higgsfield one is new_film.py's own, from
 // studio/tools/blender/fixtures/new-film-higgsfield), and the studio's twin studio/tools/blender/film_video.py giving the
-// same answers and warnings on seven briefs (run with the studio's Python: it fails when there is none). Never touches a
+// same answers and warnings on nine briefs (run with the studio's Python: it fails when there is none). Never touches a
 // real film.
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -37,10 +39,11 @@ const same = (a: unknown, b: unknown): boolean => isDeepStrictEqual(plain(a), pl
 
 const HIGGS = { backend: 'higgsfield' };
 const BLOCKY = { backend: 'blender', style: 'blocky' };
+const NOT_A_LINE = 'does not read as a Video line ("- Video: Blender, style <id>" or "- Video for S3: Higgsfield"); the line is ignored';
 const NEW_FILM_BRIEF = readFileSync(path.join(GOLDEN_FILM, 'brief.md'), 'utf8');
 const withVideo = (lines: string): string => NEW_FILM_BRIEF.replace('- Aspect ratio: 9:16\n', `- Aspect ratio: 9:16\n${lines}`);
 
-// the seven briefs the app and the studio's tool must read alike
+// the nine briefs the app and the studio's tool must read alike
 const SAMPLES: [string, string][] = [
   ['no line (new_film.py\'s brief)', NEW_FILM_BRIEF],
   ['Blender, style blocky', withVideo('- Video: Blender, style blocky\n')],
@@ -49,6 +52,8 @@ const SAMPLES: [string, string][] = [
   ['a style that is not an id', withVideo('- Video: Blender, style Blocky Style!\n')],
   ['bold and quoted, twice', withVideo('> **Video:** blender, style cute.\n- **Video** = Higgsfield\n- Video for S2.1: Higgsfield\n')],
   ['scene ids in other spellings, a route word run on', withVideo('- Video: Blender, style blocky\n- Video for s3: Higgsfield\n- Video for S02.01B: Higgsfield\n- Video for S2.1b: Blender3\n')],
+  ['a bold route word', withVideo('- **Video:** **Blender**, style blocky\n- **Video for S3:** **Higgsfield**\n')],
+  ['near misses only', withVideo('- **Video:** "Blender", style blocky\n- Video for S3.x: Higgsfield\n')],
 ];
 
 async function main(): Promise<void> {
@@ -99,7 +104,8 @@ async function main(): Promise<void> {
   check('a style that is not an id (read whole): Higgsfield, one warning', same(badStyle, { video: { backend: 'higgsfield', scenes: {} }, warnings: ['Video: style "Blocky Style!" is not a style id (lower case, digits and hyphens); the film stays on Higgsfield'] }), badStyle);
   const noStyle = read('- Video: Blender');
   check('Blender with no style: Blender, no style, one warning', same(noStyle, { video: { backend: 'blender', scenes: {} }, warnings: ['Video: Blender names no style; add ", style <id>"'] }), noStyle);
-  check('the route is on the Video line itself', read('- Video:\nBlender, style blocky\n').video === undefined);
+  const empty = read('- Video:\nBlender, style blocky\n');
+  check('the route is on the Video line itself (a Video line with none is a warning)', same(empty, { video: undefined, warnings: [`Video: "- Video:" ${NOT_A_LINE}`] }), empty);
   for (const word of ['Blender3', 'Higgsfield-only']) {
     const r = read(`- Video: ${word}, style blocky`);
     check(`"${word}" is a route we do not know, not ${word.replace(/[^A-Za-z].*/, '')}`, same(r, { video: { backend: 'higgsfield', scenes: {} }, warnings: [`Video: "${word}" is not a video route (Higgsfield or Blender); the film stays on Higgsfield`] }), r);
@@ -113,6 +119,28 @@ async function main(): Promise<void> {
       'Video: more than one line; the first one counts',
       'Video for S3: "Unreal" is not a video route (Higgsfield or Blender); the line is ignored',
       'Video for S4: more than one line; the first one counts'] }), twice);
+
+  console.log('\n== a bold route word, and near misses');
+  for (const md of ['**Video:** **Blender**, style blocky', '- **Video:** **Blender**, style blocky\n', '> **Video:** **blender**, style blocky.', '- Video: **Blender**, style blocky', '- **Video: Blender**, style blocky']) {
+    const r = read(md);
+    check(`${JSON.stringify(md)}: Blender, style blocky, no warning`, same(r, { video: { backend: 'blender', style: 'blocky', scenes: {} }, warnings: [] }), r);
+  }
+  const boldScene = read('- **Video:** **Blender**, style blocky\n- **Video for S3:** **Higgsfield**\n');
+  check('a bold scene route word', same(boldScene, { video: { backend: 'blender', style: 'blocky', scenes: { S3: HIGGS } }, warnings: [] }), boldScene);
+  const boldBad = read('- **Video:** **Unreal**');
+  check('a bold route we do not know: the warning it always had', same(boldBad.warnings, ['Video: "Unreal" is not a video route (Higgsfield or Blender); the film stays on Higgsfield']), boldBad);
+  for (const line of ['- Video:', '- Video: "Blender", style blocky', '- **Video:** _Blender_', '- Video = 3D', '> Video: ***',
+    '- Video for S3.x: Higgsfield', '- Video for S3 Higgsfield', '- Video for the trailer: Blender']) {
+    const r = read(`# T\n  ${line}  \r\n`);
+    check(`${JSON.stringify(line)}: not read, one warning naming the line`, same(r, { video: undefined, warnings: [`Video: "${line}" ${NOT_A_LINE}`] }), r);
+  }
+  const amid = read('- Video: Blender, style blocky\n- Video: ??\n- Video for S3: Higgsfield\n- Video for S3 - Blender\n');
+  check('near misses next to lines that read: warned first, the rest as read', same(amid, { video: { backend: 'blender', style: 'blocky', scenes: { S3: HIGGS } },
+    warnings: [`Video: "- Video: ??" ${NOT_A_LINE}`, `Video: "- Video for S3 - Blender" ${NOT_A_LINE}`] }), amid);
+  for (const md of ['- **Video elements: 1920x1080, 5 s**', '- Video camera: static', '- Videos: two', 'Video games are out']) {
+    const r = read(md);
+    check(`${JSON.stringify(md)}: not a Video line, no warning`, r.video === undefined && !r.warnings.length, r);
+  }
 
   console.log('\n== readBrief');
   const filmDir = (slug: string): string => { const d = path.join(repo, 'assets', 'films', slug); mkdirSync(d, { recursive: true }); return d; };
