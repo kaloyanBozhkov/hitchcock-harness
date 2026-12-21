@@ -141,11 +141,15 @@ The receipt (`generated` provenance plus run facts):
 
 ## The price
 
-`fal.py price <endpoint> [--input FILE]` and every quote: fal's estimate for the inputs (with a key; the film files are
-left out of what is priced), else its unit price, else the catalogue's price with its date. With no key only the
+`fal.py price <endpoint> [--input FILE]` and every quote: fal's estimate for the inputs (with a key), else the
+catalogue's price with its date. The estimate sees each film file as a placeholder link with the file's extension
+(`https://example.com/placeholder.png`), since fal's estimators need the field there; the placeholder goes only to the
+estimate, never to a job, a card, a quote, a receipt or a row. fal's unit price is used only for a voice, when its unit
+is characters: its other units ("units", "credits", "generations") are not a request's price. With no key only the
 catalogue's is there, and the quote says so. A voice is priced by its characters: the catalogue's (or fal's unit) price
 per 1000 characters × each request's characters; its row's units cell reads `<n> characters` and its rate
-`$0.08 a 1000 characters`. Prices are fal's list prices in dollars; the € is at the dated rate.
+`$0.08 a 1000 characters`. Any other row's units are fal's billing unit in words (`1 generation`, `1 rig`; `1 request`
+from the catalogue) and its rate `$0.30 a request`. Prices are fal's list prices in dollars; the € is at the dated rate.
 
 ## The spend row and settle
 

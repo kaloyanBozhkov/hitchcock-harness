@@ -71,6 +71,7 @@ SECTION = 'Paid jobs on fal.ai'
 ROLE_WORDS = {'image': 'the picture', 'model': 'the model', 'voice': 'the voice', 'text': 'the words',
               'reference': 'the voice to copy'}
 PER_CHARACTERS = re.compile(r'^\s*(\d+)?\s*(k)?\s*characters?\s*$', re.I)   # a price unit by the text's length: "1000 characters"
+PLACEHOLDER = 'https://example.com/placeholder'     # a film file as the estimate sees it (never sent to a job)
 OLD_DAYS = 90
 NUMBER = re.compile(r'^\d+(?:\.\d+)?$')
 BRIEF_LINE = re.compile(r'^[ \t>*-]*fal budget\**[ \t]*:[ \t*]*(?:€[ \t]*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)[ \t]*(?:€|EUR))',
@@ -749,9 +750,10 @@ def billing(job_ids, start, key):
 
 # ---- price
 
-def _file_free(payload):
-    """The input without its film files (the estimate prices by the other fields)."""
-    return {k: v for k, v in payload.items() if not is_file(v)}
+def _estimable(payload):
+    """The input as the estimate sees it: each film file a placeholder link with the file's extension (fal checks that
+    the field is there, and some estimators its extension). Only for pricing/estimate: never submitted, never written."""
+    return {k: PLACEHOLDER + os.path.splitext(v['file'])[1] if is_file(v) else v for k, v in payload.items()}
 
 
 def item_eur(usd, rate):
@@ -787,10 +789,23 @@ def _by_characters(usd, unit, chars):
     return [usd * c / size for c in chars], [f'{c} characters' for c in chars]
 
 
+def _units(c):
+    """An estimate component's units, as a row says them: "1 generation", "2 rigs", "500 characters" (fal's
+    billing_unit name, made plural; else its metric, made singular for 1)."""
+    q = float(c['quantity'])
+    name = (c.get('billing_unit') or {}).get('name') if isinstance(c.get('billing_unit'), dict) else None
+    if name:
+        word = name if q == 1 or name.endswith('s') else name + 's'
+    else:
+        word = re.sub(r's$', '', c['metric']) if q == 1 else c['metric']
+    return f'{money(q)} {word}'
+
+
 def price(ep, items, s=None):
-    """The job's price: fal's estimate for these inputs, else its unit price, else the catalogue's (with its date). A
-    price per characters (the catalogue's "by", or fal's unit that names characters) is the unit's price × the item's
-    characters, and each item's units say how many."""
+    """The job's price: fal's estimate for these inputs (film files as placeholder links), else fal's unit price when it
+    is per characters and the catalogue prices by them (a voice), else the catalogue's (with its date). fal's other
+    units ("units", "credits", "generations") are not a request's price, so they are never used. A price per characters
+    is the unit's price × the item's characters, and each item's units say how many."""
     s = s or settings()
     k = key()
     eid, n = ep['id'], len(items)
@@ -800,7 +815,7 @@ def price(ep, items, s=None):
         api = _bases()[0]['api']
         try:
             _, b = _call('POST', f'{api}/v1/models/pricing/estimate', k,
-                         body={'items': [{'endpoint_id': eid, 'input': _file_free(i)} for i in items]})
+                         body={'items': [{'endpoint_id': eid, 'input': _estimable(i)} for i in items]})
             got = (_json(b) or {}).get('items') or []
             if len(got) == n and all(isinstance(g, dict) and not g.get('error') and g.get('cost_subtotal') is not None for g in got):
                 per, source = [float(g['cost_subtotal']) for g in got], 'estimate'
@@ -808,18 +823,16 @@ def price(ep, items, s=None):
                     comps = ((g.get('per_request') or {}).get('components') or [])
                     c = comps[0] if comps and isinstance(comps[0], dict) else {}
                     if c.get('quantity') and c.get('metric'):
-                        units[x] = f'{money(float(c["quantity"]))} {c["metric"]}'
+                        units[x] = _units(c)
         except (FalError, ValueError, TypeError):    # a refused key too: the table's price, as with no key
             pass
-        if per is None:
+        if per is None and chars is not None:
             try:
                 _, b = _call('GET', f'{api}/v1/models/pricing?{urllib.parse.urlencode({"endpoint_id": eid})}', k)
                 p = next((p for p in (_json(b) or {}).get('prices') or [] if p.get('endpoint_id') == eid), None)
-                if p and _num(p.get('unit_price')):
-                    unit_usd, source, unit = float(p['unit_price']), 'unit price', p.get('unit') or 'request'
-                    per = [unit_usd] * n
-                    if chars is not None and PER_CHARACTERS.match(unit):
-                        per, units = _by_characters(unit_usd, unit, chars)
+                if p and _num(p.get('unit_price')) and PER_CHARACTERS.match(str(p.get('unit') or '')):
+                    unit_usd, source, unit = float(p['unit_price']), 'unit price', p['unit']
+                    per, units = _by_characters(unit_usd, unit, chars)
             except (FalError, ValueError, TypeError):
                 pass
     if per is None:
@@ -1135,9 +1148,9 @@ def _within(film, rel):
 def _row(q, i, job_cell):
     """The spend.md row of item i of a quote, written when it is submitted."""
     usd = q['price']['per_item_usd'][i - 1]
-    units = (q['price'].get('per_item_units') or [None] * len(q['jobs']))[i - 1] or f'1 {q["price"]["unit"]}'
     by_unit = q['price'].get('unit_usd') is not None and PER_CHARACTERS.match(q['price']['unit'])
-    rate = f'${cents(q["price"]["unit_usd"] if by_unit else usd)} a {q["price"]["unit"]}'
+    units = (q['price'].get('per_item_units') or [None] * len(q['jobs']))[i - 1] or '1 request'
+    rate = f'${cents(q["price"]["unit_usd"])} a {q["price"]["unit"]}' if by_unit else f'${cents(usd)} a request'
     return {'date': datetime.date.today().isoformat(), 'stage': q['stage'], 'service': q['service'], 'job id': job_cell,
             'units': units, 'rate': rate,
             'cost': f'about ${cents(usd)} (€{cents(item_eur(usd, q["price"]["eur_per_usd"]))})',
