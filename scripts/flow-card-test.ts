@@ -30,6 +30,8 @@ delete process.env.HARNESS_CLAUDE_ACCOUNTS;
 // the start's other hooks off (almaSettings.ts): the card alone is checked here, the combinations in alma-start:test
 process.env.HARNESS_ALMA_FOREGROUND_MS = 'off';
 process.env.HARNESS_ALMA_AGENTS_BACKGROUND = 'off';
+process.env.HARNESS_BLENDER_GUARD = 'off';
+delete process.env.HARNESS_BLENDER_ROOTS;
 delete process.env.HARNESS_ALMA_PERMISSIONS;
 
 const HOOK = path.join(__dirname, 'flow-card-hook.py');

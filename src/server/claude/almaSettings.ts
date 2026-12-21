@@ -5,7 +5,9 @@
 //    hook way;
 //  - her sub-agents in the background (below): PreToolUse on Agent|Task, scripts/agents-background-hook.py;
 //  - the flow's card after a compaction (flow.ts): SessionStart on "compact", scripts/flow-card-hook.py, when the live
-//    flow folder has a card.
+//    flow folder has a card;
+//  - the Blender guard (blenderGuard.ts): PreToolUse on Blender MCP's tools, scripts/blender-code-guard-hook.py, on every
+//    start unless HARNESS_BLENDER_GUARD=off; the last PreToolUse entry. Its command names the log in the harness folder.
 // With none of them the start passes no --settings at all. Each combination has its own file
 // (alma-hooks.<parts>.json in the harness folder), so an Alma started with one set never sees her file rewritten by a
 // start with another.
@@ -18,11 +20,12 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { HARNESS_ROOT } from '../recipes';
 import { onPath } from '../config';
+import { claudeConfig } from './config';
 
 type Env = Record<string, string | undefined>;
 
 /** Which hooks a start carries. */
-export interface AlmaHooks { cap: boolean; agents: boolean; card: boolean }
+export interface AlmaHooks { cap: boolean; agents: boolean; card: boolean; blender: boolean }
 
 /** Her sub-agents are moved to the background: on unless HARNESS_ALMA_AGENTS_BACKGROUND=off, and only with
  *  permissions off (the hook's "allow" would approve the call otherwise). */
@@ -32,14 +35,22 @@ export function agentsBackground(env: Env = process.env): boolean {
 
 /** The python the hooks run with (they use the standard library only): HARNESS_HOOK_PYTHON, else python3 on the PATH. */
 export const hookPython = (): string => process.env.HARNESS_HOOK_PYTHON || onPath('python3');
-const py = (file: string) => `'${hookPython().replace(/'/g, `'\\''`)}' '${file.replace(/'/g, `'\\''`)}'`;
+const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+const py = (file: string) => `${quote(hookPython())} ${quote(file)}`;
 const script = (name: string) => path.join(HARNESS_ROOT, 'scripts', name);
 
-/** The settings of a start: the hooks that apply, in one object; undefined when none does. */
-export function almaSettings(h: AlmaHooks, scripts: (name: string) => string = script): Record<string, unknown> | undefined {
+/** Every Blender MCP tool, under either name the server is set up with (`blender`, `blender-mcp`): the guard decides. */
+export const BLENDER_TOOLS = '^mcp__blender(-mcp)?__.*';
+/** The guard's log, one JSON line per call, in the harness folder. */
+export const BLENDER_GUARD_LOG = 'blender-guard.log';
+
+/** The settings of a start: the hooks that apply, in one object; undefined when none does. The guard's log is in
+ *  harnessDir. */
+export function almaSettings(h: AlmaHooks, scripts: (name: string) => string = script, harnessDir: string = claudeConfig().harnessDir): Record<string, unknown> | undefined {
   const pre: unknown[] = [];
   if (h.cap) pre.push({ matcher: 'Bash', hooks: [{ type: 'command', command: py(scripts('foreground-cap-hook.py')), timeout: 10 }] });
   if (h.agents) pre.push({ matcher: 'Agent|Task', hooks: [{ type: 'command', command: py(scripts('agents-background-hook.py')), timeout: 10 }] });
+  if (h.blender) pre.push({ matcher: BLENDER_TOOLS, hooks: [{ type: 'command', command: `${py(scripts('blender-code-guard-hook.py'))} ${quote(path.join(harnessDir, BLENDER_GUARD_LOG))}`, timeout: 10 }] });
   const hooks: Record<string, unknown[]> = {};
   if (pre.length) hooks.PreToolUse = pre;
   if (h.card) hooks.SessionStart = [{ matcher: 'compact', hooks: [{ type: 'command', command: py(scripts('flow-card-hook.py')), timeout: 10 }] }];
@@ -48,14 +59,14 @@ export function almaSettings(h: AlmaHooks, scripts: (name: string) => string = s
 
 /** The file a combination is written to. */
 export function almaSettingsFile(harnessDir: string, h: AlmaHooks): string {
-  const parts = (['cap', 'agents', 'card'] as const).filter((k) => h[k]);
+  const parts = (['cap', 'agents', 'card', 'blender'] as const).filter((k) => h[k]);
   return path.join(harnessDir, `alma-hooks.${parts.join('+')}.json`);
 }
 
 /** The --settings arguments of a start: the one file (written when it differs), or none when no hook applies or the
  *  harness folder cannot be written (then Alma starts without the hooks rather than not at all; one log line). */
 export function almaSettingsArgs(harnessDir: string, h: AlmaHooks): string[] {
-  const settings = almaSettings(h);
+  const settings = almaSettings(h, script, harnessDir);
   if (!settings) return [];
   const file = almaSettingsFile(harnessDir, h);
   const text = JSON.stringify(settings, null, 2) + '\n';

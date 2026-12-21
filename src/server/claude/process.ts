@@ -19,6 +19,7 @@ import { StreamParser, type StreamSignals } from './stream';
 import { recordInit } from './lastInit';
 import { CAP_LINE, capHow, foregroundCapMs, withForegroundCap } from './foreground';
 import { AGENTS_LINE, agentsBackground, almaSettingsArgs } from './almaSettings';
+import { blenderGuardOn, blenderRoots, withBlenderEnv } from './blenderGuard';
 import { addReserveSpend, almaEnv, hasReserveKey, readReserve, reserveKeyForStart } from './reserve';
 import { lastStepOf, TaskTracker } from './tasks';
 import { hideable, quietScheduled, type Turn } from './quietTurns';
@@ -158,6 +159,7 @@ export class AlmaSession {
   private earlierNote: string | undefined;  // told to Alma with her next message: an earlier Alma was stopped
   private onKey = false;              // the running process was started on the reserve API key
   private card: Card | undefined;     // the live flow's card, read fresh before each start (flow.ts); none in an older flow
+  private blender: string[] | undefined; // the folders Blender may use, read fresh before each start (blenderGuard.ts); none off Blender
   private dryStarted = false;         // a dry run recorded what its first start would have been
   // account switching (accounts.ts): nothing changes while HARNESS_CLAUDE_ACCOUNTS names fewer than two accounts
   private runHome: string | undefined;          // the config folder the running process was started with
@@ -382,6 +384,7 @@ export class AlmaSession {
     this.dryStarted = true;
     const start = first ? (async () => {
       this.card = await readCard().catch(() => undefined);
+      this.blender = await this.blenderFolders();
       const args = this.args();
       const i = args.indexOf('--append-system-prompt');
       const settings = args.indexOf('--settings');
@@ -420,8 +423,9 @@ export class AlmaSession {
       '--append-system-prompt', almaStandingText(this.card, cap !== undefined, agents),
     ];
     // one --settings file with every hook of this start (almaSettings.ts; two files do not merge): the foreground cap
-    // the hook way, her sub-agents in the background, the card again after each compaction. None: no --settings.
-    a.push(...almaSettingsArgs(claudeConfig().harnessDir, { cap: cap !== undefined && capHow() === 'hook', agents, card: !!this.card }));
+    // the hook way, her sub-agents in the background, the card again after each compaction, the Blender guard. None: no
+    // --settings.
+    a.push(...almaSettingsArgs(claudeConfig().harnessDir, { cap: cap !== undefined && capHow() === 'hook', agents, card: !!this.card, blender: blenderGuardOn() }));
     for (const dir of addDirs(this.cwd)) a.push('--add-dir', dir);
     if (this.model) a.push('--model', this.model);
     if (this.sessionId) a.push('--resume', this.sessionId);
@@ -434,8 +438,15 @@ export class AlmaSession {
   private env(reserveKey: string | undefined, home: string): NodeJS.ProcessEnv {
     // CLAUDE_CONFIG_DIR is the film's account (accounts.ts); unchanged while HARNESS_CLAUDE_ACCOUNTS is not set
     // a foreground command moves to the background after a minute (foreground.ts), so the thread never waits on one;
-    // the card's file for the after-compaction hook (flow.ts), only when there is a card
-    return withCardEnv(withForegroundCap(accountEnv(almaShellEnv(reserveKey), home), foregroundCapMs(), capHow()), this.card);
+    // the card's file for the after-compaction hook (flow.ts), only when there is a card; the folders Blender may use
+    // (blenderGuard.ts), only on a Blender film or the library thread
+    return withBlenderEnv(withCardEnv(withForegroundCap(accountEnv(almaShellEnv(reserveKey), home), foregroundCapMs(), capHow()), this.card), this.blender);
+  }
+
+  /** The folders Blender may use from this thread (blenderGuard.ts), never fatal: none when the guard is off or the
+   *  film is not on Blender (then the guard refuses every Blender tool). */
+  private blenderFolders(): Promise<string[] | undefined> {
+    return blenderGuardOn() ? blenderRoots(this.film).catch(() => undefined) : Promise.resolve(undefined);
   }
 
   /** One Alma per film: an earlier Alma of this film that this server does not own (left by a server that crashed
@@ -449,6 +460,7 @@ export class AlmaSession {
       if (ok && !this.child) await this.prepareStart();
       // read fresh at each start, never fatal (readCard logs and gives undefined)
       if (ok && !this.child) this.card = await readCard().catch(() => undefined);
+      if (ok && !this.child) this.blender = await this.blenderFolders();
     } catch (e) {
       this.emit({ kind: 'error', id: randomUUID(), at: new Date().toISOString(), text: redact(`Could not check for an earlier Alma: ${String(e)}`) });
     } finally {
