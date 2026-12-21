@@ -27,13 +27,17 @@ building scenes only:
 - **Operators:** the scene categories of `bpy.ops` (object, mesh, transform, material, armature, pose, anim, curve,
   node, uv, view3d, outliner, collection, scene, constraint, geometry, paint, sculpt, screen, import_scene,
   import_mesh, export_scene), called in full where they are written (`bpy.ops.mesh.primitive_cube_add()`, never
-  `ops = bpy.ops`). From `wm`: `save_mainfile`, `save_as_mainfile`, `append`, `link`, and `open_mainfile` with
-  `load_ui=False`.
-- **Literal paths:** every `filepath=`, `directory=` or `filename=` is one literal string, absolute, inside
+  `ops = bpy.ops`), their arguments by name and as literals (text, numbers, `True`/`False`/`None`, lists, tuples and
+  dicts of them, or a name set once to one); never `settings=`. From `wm`: `save_mainfile`, `save_as_mainfile`,
+  `append`, `link`, and `open_mainfile` with `load_ui=False, use_scripts=False` written out. No cache bakes (ocean,
+  geometry nodes, simulations; `object.bake` is fine) and no `outliner.orphans_purge`.
+- **Literal paths:** every `filepath=`, `directory=`, `filename=` or other path argument (`…_dir`, `…_path`), every
+  path attribute set (`m.bake_directory = …`) and every file loaded (`bpy.data.images.load(…)`) is one literal
+  string, absolute, inside
   `$FILM/blender/`, `$FILM/cast/<character>/model/`, `studio/scratch.nosync/` or `<library>/models/`, with no `..`.
   Write the path out in full; a path built in code (`root + "/x.blend"`, `os.path.join`) is refused.
 - **Renders, scripts and files go through the studio tools:** never render, run a script, write a file with `open()`,
-  save an image, touch the preferences, or make text blocks or drivers through MCP. Renders run headless through
+  save an image, touch the preferences or the clipboard, or make text blocks or drivers through MCP. Renders run headless through
   `tools/previz/blender_run.py`.
 
 A refusal names the rule and the line; rewrite the code and send it again.
