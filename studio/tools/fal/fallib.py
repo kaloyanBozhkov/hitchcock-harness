@@ -494,7 +494,8 @@ class NetError(FalError):
     """fal could not be reached, or the connection broke: refused says nothing was sent."""
     def __init__(self, cause):
         self.refused = isinstance(getattr(cause, 'reason', cause), ConnectionRefusedError)
-        super().__init__(f'fal could not be reached: {scrub(getattr(cause, "reason", None) or cause) or type(cause).__name__}')
+        self.why = scrub(getattr(cause, 'reason', None) or cause) or type(cause).__name__
+        super().__init__(f'fal could not be reached: {self.why}')
 
 
 NET_ERRORS = (urllib.error.URLError, OSError, http.client.HTTPException)   # HTTPError is caught before them
@@ -589,7 +590,7 @@ def submit(eid, payload, key):
                 continue
             if e.refused:
                 raise FalError('fal\'s queue refused the connection; nothing was sent')
-            raise SentUnknown(f'the job may have reached fal ({e}); it is not sent again: check fal.ai › Requests before '
+            raise SentUnknown(f'the job may have reached fal (the connection broke after sending: {e.why}); it is not sent again: check fal.ai › Requests before '
                               'quoting again')
     j = _json(b) or {}
     rid = j.get('request_id')

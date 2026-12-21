@@ -151,6 +151,10 @@ in fal's billing events and rewrites its cost cell to what fal billed, `$0.28 (�
 left as it is (run it again later). Only that cell of that row is ever rewritten. The app reads these rows as fal.ai
 dollars (`src/server/films/read/spend.ts`); the `(€…)` is the film's own record of the € at the day's rate.
 
+A row whose job cell reads `unknown: check fal.ai › Requests` (the connection broke after sending) is never settled:
+it keeps counting its `about $…` against the cap. Look the job up in fal.ai › Requests and fix that row by hand: put
+the request id and the billed cost in if it ran, or remove the row if it did not.
+
 ## Status
 
 `fal.py status [--json]`: `FAL_KEY: set` or `FAL_KEY: not set (…)`, the endpoints that are on with their prices and
