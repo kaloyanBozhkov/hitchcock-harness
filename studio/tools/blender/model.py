@@ -5,9 +5,12 @@ Each version of a character (or prop) has one model.json beside its .blend: $FIL
 every version. A film's blender/cast.json pins each previz tag to a character and one model version. The schema:
 tools/blender/README.md, Models.
 
-    python tools/blender/model.py check <model.json | v<N> folder | cast.json>
+    python tools/blender/model.py check <model.json | v<N> folder | cast.json | models/<id> folder | <id>>
     python tools/blender/model.py check --film <film>
     python tools/blender/model.py credits --film <film> [--json]
+    python tools/blender/model.py new <id> --name <name> --type character|prop --style <id> --asked "<brief>" [--start build|generate|refine] [--by owner|alma]
+    python tools/blender/model.py next <id | models/<id> folder> [--asked "<what changes>" [--by alma|owner]]
+    python tools/blender/model.py hand-in <id | models/<id> folder>
 
 check prints "ok: <id> <name> v<n> (<file>)" (a cast list: "ok: cast list, <n> tags (<file>)"), or every problem, one
 "<file>: <key>: <problem>" line each. A file named cast.json is checked as a cast list. A model.json in a model folder
@@ -16,7 +19,18 @@ check --film checks every cast/*/model/v*/model.json and blender/cast.json, one 
 its model, in the film's style and under a tag of previz/film.json (a broken blender/style.json is a problem).
 credits --film prints the credit lines the models pinned in blender/cast.json owe (any CC-BY licence, through a built
 model's base too), sorted, each once; --json prints [{tag, cid, version, title, author, licence, url, line}].
-Exit 0 ok, 1 problems, 2 no such file or film (credits: no cast list).
+A library model, <library>/models/<id>/ with its meta.json, is made in rounds, one version folder v<N>/ each. A version
+is open until it is handed in; from then on it is locked and every change goes into v<N+1>. An approved version is a
+locked one the owner approved, in the app (there is no command for it); films pin it. (The rule's one home:
+tools/blender/README.md, Library models.)
+new makes the model's folder, source/ and meta.json, with round 1 open. next prints the folder to write into (the open
+version, made when it is not there yet) and, on a second line, why; it never gives a locked one. It is refused while the
+latest version waits for the owner's review; on an approved model it needs --asked to open a new round. hand-in locks
+the open version, once its model.json passes the check, and asks for the owner's review.
+check of a library model prints "ok: <id> <name>, <k> versions, <status>[, approved v<n>]", or every problem: meta.json,
+each version's model.json (the open one's are listed and do not fail), and every file of a locked version changed
+after it was handed in.
+Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cast list).
 
     SCHEMA, PROVENANCE, CAST                   model.json's keys, each provenance kind's, the cast list's
     problems(data, where=None) -> [str]        every problem, "<dotted.key>: <problem>"; where enables the folder check
@@ -28,15 +42,25 @@ Exit 0 ok, 1 problems, 2 no such file or film (credits: no cast list).
     cast_list(film) -> dict                    blender/cast.json's cast, when it has no problems; NoModel, ModelError
     film_problems(film) -> [(file, [problems])]   every model and the cast list of a film, with the film's own checks
     credits(film) -> [{tag, cid, version, title, author, licence, url, line}]   the credits the pinned models owe
+    META, ROUND, APPROVAL                      a library model's meta.json, its rounds and approvals
+    models_root(), model_folder(ref)           <library>/models; a model's folder from its id (or the folder itself)
+    meta_problems(data, where=None) -> [str]   meta.json's problems; where enables the folder check
+    versions(folder) -> [int]                  the v<N> folders there are
+    model_state(meta, versions) -> {status, lockedThrough, open, approved, approvedVersions, castable}   derived, never stored
+    library_problems(folder) -> (meta, state, [problems], [open lines])   a library model's check
+    new_model(id, name, type, style, asked, start=None, by='owner') -> folder
+    next_version(folder, asked=None, by='alma') -> (folder, why)    the folder to write into; ModelError when refused
+    hand_in(folder) -> n                       locks the open version; ModelError when refused
 The schema is built with tools/blender/schema.py, its style words from style.py.
-Standard library only. Tested by tools/blender/test_model.py and the app's scripts/blender-model-test.ts."""
-import argparse, glob, json, math, os, re, sys
+Standard library only. Tested by tools/blender/test_model.py and the app's scripts/blender-model-test.ts and
+scripts/library-model-test.ts (with src/server/library/models.ts, the app's side of library models)."""
+import argparse, datetime, glob, json, math, os, re, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'previz'))
 import style as styles
-from schema import CID, TAG, RIG_KINDS, day, character_id, Leaf, REQUIRED, number, integer, text, one_of, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json
+from schema import CID, TAG, RIG_KINDS, day, character_id, Leaf, REQUIRED, number, integer, text, one_of, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json, write_whole
 from kit.film import Film                                       # plain Python outside Blender
 
 CAST_DIR = re.compile(r'^(C\d+[a-z]?(?:-C\d+[a-z]?)*)-(.+)$')    # the app's (src/server/films/read/cast.ts)
@@ -505,6 +529,295 @@ def credits(film):
     return out
 
 
+# A library model: <library>/models/<id>/ with meta.json, source/ and one folder per version (tools/blender/README.md,
+# Library models).
+META_FILE = 'meta.json'
+BY = ('owner', 'alma')
+STARTS = ('build', 'generate', 'refine')
+STATUSES = ('draft', 'in review', 'approved')
+SLACK = 2                                                       # seconds a locked file's time may pass its hand-in
+
+
+def stamp(v):
+    """A UTC time written YYYY-MM-DDTHH:MM:SSZ (seconds may have a fraction), as a datetime; None for anything else."""
+    if not (isinstance(v, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z', v)):
+        return None
+    try:
+        return datetime.datetime.fromisoformat(v[:-1] + '+00:00')
+    except ValueError:
+        return None
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _stamp(default):
+    return Leaf(default, 'a UTC time, YYYY-MM-DDTHH:MM:SSZ', lambda v: stamp(v) is not None, None)
+
+
+META = {
+    'id': Leaf(REQUIRED, 'a library id (lower case, digits and hyphens)', _is(str, SLUG.fullmatch), None),
+    'kind': one_of(REQUIRED, 'model'),
+    'name': text(REQUIRED, 40),
+    'type': one_of(REQUIRED, 'character', 'prop'),
+    'style': Leaf(REQUIRED, 'a style id (lower case, digits and hyphens)', _is(str, SLUG.fullmatch), None),
+    'made': SCHEMA['made'],
+    'rounds': Leaf(REQUIRED, 'a list of one or more rounds', _is(list, len), None),
+    'approvals': Leaf(REQUIRED, 'a list of approvals (empty when there is none)', _is(list), None),
+    'tags': Leaf(None, 'a list of strings', _is(list, lambda v: all(isinstance(t, str) for t in v)), None),
+    'note': text(None, 400),
+}
+ROUND = {
+    'n': integer(REQUIRED, 1),
+    'at': _stamp(REQUIRED),
+    'by': one_of(REQUIRED, *BY),
+    'asked': text(REQUIRED, 4000),
+    'start': one_of(None, *STARTS),
+    'v': integer(None, 1),
+    'handed': _stamp(None),
+}
+APPROVAL = {'v': integer(REQUIRED, 1), 'at': _stamp(REQUIRED), 'by': one_of(REQUIRED, 'owner')}
+
+
+def _rounds(data, out):
+    """meta.json's rounds: in order, only the last one open, round n handing in v<n>. Returns the versions handed in."""
+    rounds = data['rounds'] if META['rounds'].ok(data.get('rounds')) else []
+    handed = []
+    for i, r in enumerate(rounds):
+        path, k = f'rounds.{i}.', i + 1
+        if not isinstance(r, dict):
+            out.append(f'rounds.{i}: an object with {", ".join(ROUND)} (got {got(r)})')
+            continue
+        walk(r, ROUND, path, 'a round', out, 'round key', 'a round has n, at, by and asked')
+        if valid(r, ROUND, 'n') is not None and int(r['n']) != k:
+            out.append(f'{path}n: {n(r["n"])} but it is round {k} (rounds run 1, 2, 3 ... in order)')
+        if i and 'start' in r:
+            out.append(f'{path}start: only round 1 says how the model was started')
+        if ('v' in r) != ('handed' in r):
+            out.append(f'{path}{"handed" if "v" in r else "v"}: missing (hand-in sets v and handed together)')
+        elif 'v' in r:
+            if valid(r, ROUND, 'v') is not None and int(r['v']) != k:
+                out.append(f'{path}v: {n(r["v"])} but round {k} makes v{k} (each round makes one version)')
+            handed.append(k)
+        elif k < len(rounds):
+            out.append(f'rounds.{i}: open, but only the last round may be (a round is handed in before the next starts)')
+    return handed
+
+
+def meta_problems(data, where=None):
+    """Every problem of a library model's meta.json, one per line as "<dotted.key>: <problem>"; [] for a good one. where
+    is the file: its folder's name is the id."""
+    if not isinstance(data, dict):
+        return [f'not a model\'s meta.json: a JSON object is wanted (got {type(data).__name__ if data is not None else "null"})']
+    out = []
+    walk(data, META, '', 'a model', out, 'meta key', 'a model\'s meta.json has id, kind, name, type, style, made, rounds and approvals')
+    style_id = valid(data, META, 'style')
+    if style_id and not styles.find(style_id):
+        out.append(f'style: no such style {got(style_id)} (the styles are: {styles.known()})')
+    handed, seen = _rounds(data, out), set()
+    for i, a in enumerate(data['approvals'] if META['approvals'].ok(data.get('approvals')) else []):
+        if not isinstance(a, dict):
+            out.append(f'approvals.{i}: an object with {", ".join(APPROVAL)} (got {got(a)})')
+            continue
+        walk(a, APPROVAL, f'approvals.{i}.', 'an approval', out, 'approval key', 'an approval has v, at and by')
+        v = valid(a, APPROVAL, 'v')
+        if v is None:
+            continue
+        v = int(v)
+        if v not in handed:
+            out.append(f'approvals.{i}.v: v{v} was not handed in (only a handed-in version can be approved)')
+        elif v in seen:
+            out.append(f'approvals.{i}.v: v{v} is approved already')
+        seen.add(v)
+    folder = os.path.basename(os.path.dirname(os.path.abspath(where))) if where else None
+    if folder and isinstance(data.get('id'), str) and data['id'] != folder:
+        out.append(f'id: {got(data["id"])} but the folder is {got(folder)}')
+    return out
+
+
+def model_state(meta, versions):
+    """What a valid meta.json's rounds and approvals, and the version folders there are, make the model: never stored.
+    lockedThrough: the latest version handed in (0: none), every version up to it is locked; open: the version after it,
+    when its folder is there and the last round is open; approved: the latest approval made; status: draft (the last
+    round is open), in review (its version is not approved) or approved."""
+    rounds, approvals = meta['rounds'], meta['approvals']
+    locked = max((int(r['v']) for r in rounds if 'v' in r), default=0)
+    approved = sorted({int(a['v']) for a in approvals})
+    last = rounds[-1]
+    status = 'draft' if 'v' not in last else 'approved' if int(last['v']) in approved else 'in review'
+    return {'status': status, 'lockedThrough': locked,
+            'open': locked + 1 if status == 'draft' and locked + 1 in versions else None,
+            'approved': int(approvals[-1]['v']) if approvals else None, 'approvedVersions': approved,
+            'castable': bool(approvals)}
+
+
+def models_root():
+    """<library>/models: the library's models, beside its styles."""
+    return os.path.join(styles.library_root(), 'models')
+
+
+def model_folder(ref):
+    """A model's folder: ref itself when it is a folder, else <library>/models/<ref> for a library id."""
+    return ref if os.path.isdir(ref) or not SLUG.fullmatch(ref) else os.path.join(models_root(), ref)
+
+
+def versions(folder):
+    """The version folders there are, v1, v2 ..., as numbers."""
+    names = os.listdir(folder) if os.path.isdir(folder) else ()
+    return sorted(int(m.group(1)) for m in map(VERSION_DIR.fullmatch, names) if m and os.path.isdir(os.path.join(folder, m.group(0))))
+
+
+def _matches(meta, data):
+    """A version's model.json against meta.json: the same type (its kind) and style id."""
+    out = []
+    if not isinstance(data, dict):
+        return out
+    kind = valid(data, SCHEMA, 'kind')
+    if kind and kind != meta['type']:
+        out.append(f'kind: {got(kind)} but meta.json says type {meta["type"]}')
+    sid = data['style'].get('id') if isinstance(data.get('style'), dict) else None
+    if isinstance(sid, str) and sid != meta['style']:
+        out.append(f'style.id: {got(sid)} but meta.json says style {meta["style"]}')
+    return out
+
+
+def _version(folder, meta, k):
+    """v<k>/model.json's problems, the folder check and meta.json's type and style with them, each "<file>: <problem>"."""
+    path, shown = os.path.join(folder, f'v{k}', 'model.json'), f'v{k}/model.json'
+    if not os.path.isfile(path):
+        return [f'{shown}: missing (a version is handed in with its record)']
+    data, probs = read(path)
+    return [f'{shown}: {p}' for p in probs + _matches(meta, data)]
+
+
+def _changed(folder, k, handed):
+    """Every file of the locked v<k> written after it was handed in (SLACK seconds allowed)."""
+    top, after, out = os.path.join(folder, f'v{k}'), stamp(handed).timestamp() + SLACK, []
+    for d, dirs, files in os.walk(top):
+        dirs.sort()
+        for f in sorted(files):
+            if os.path.getmtime(os.path.join(d, f)) > after:
+                out.append(f'v{k}/{os.path.relpath(os.path.join(d, f), top)}: changed after v{k} was handed in ({handed}); '
+                           'a change goes into a new version (model.py next)')
+    return out
+
+
+def library_problems(folder):
+    """A library model's check as (meta, state, problems, open): meta.json's problems (then nothing else is checked);
+    else every locked version there with a good model.json and no file changed after its hand-in, no version folder past
+    the open one, and the open version's problems apart (they do not count until it is handed in)."""
+    path = os.path.join(folder, META_FILE)
+    meta, probs = read_json(path, meta_problems)
+    if probs:
+        return meta, None, [f'{META_FILE}: {p}' for p in probs], []
+    have = versions(folder)
+    state = model_state(meta, have)
+    locked, out, notes = state['lockedThrough'], [], []
+    last = locked + (state['status'] == 'draft')
+    handed = {int(r['v']): r['handed'] for r in meta['rounds'] if 'v' in r}
+    out += [f'v{k}: missing (v{k} was handed in)' for k in range(1, locked + 1) if k not in have]
+    out += [f'v{k}: no round makes it (the latest is v{last}); a version folder is made by model.py next' for k in have if k > last]
+    for k in (k for k in have if k <= last):
+        if k > locked:
+            notes += [f'{p} (open, not handed in)' for p in _version(folder, meta, k)]
+        else:
+            out += _version(folder, meta, k) + _changed(folder, k, handed[k])
+    return meta, state, out, notes
+
+
+def _library(folder):
+    """A library model's meta.json as (meta, state, text), when it has no problems. NoModel, ModelError."""
+    path = os.path.join(folder, META_FILE)
+    if not os.path.isfile(path):
+        raise NoModel(f'no library model at {folder} (no {META_FILE})')
+    with open(path, encoding='utf-8') as fh:
+        text = fh.read()                                        # first: _save refuses a file changed since
+    meta, probs = read_json(path, meta_problems)
+    if probs:
+        raise ModelError('\n'.join(f'{META_FILE}: {p}' for p in probs))
+    return meta, model_state(meta, versions(folder)), text
+
+
+def _dump(meta):
+    return json.dumps(meta, indent=1, ensure_ascii=False) + '\n'
+
+
+def _save(folder, before, meta):
+    """meta.json written whole, once it is checked and the file still holds what was read (the app writes it too)."""
+    probs = meta_problems(meta)
+    if probs:
+        raise ModelError('\n'.join(f'{META_FILE}: {p}' for p in probs))
+    path = os.path.join(folder, META_FILE)
+    with open(path, encoding='utf-8') as fh:
+        if fh.read() != before:
+            raise ModelError(f'refused: {META_FILE} changed while model.py was writing to it; nothing written')
+    write_whole(path, _dump(meta), path)
+
+
+def new_model(model_id, name, type_, style_id, asked, start=None, by='owner'):
+    """Make <library>/models/<id>/ with source/ and meta.json, round 1 open. ModelError when the id is taken or a value
+    is not valid (the problems of the meta.json it would write)."""
+    if not (isinstance(model_id, str) and SLUG.fullmatch(model_id)):
+        raise ModelError(f'refused: {got(model_id)} is not a library id (lower case, digits and hyphens)')
+    folder = os.path.join(models_root(), model_id)
+    if os.path.exists(os.path.join(folder, META_FILE)):
+        raise ModelError(f'refused: {model_id} is taken ({folder}); pick another id, or work on it with model.py next {model_id}')
+    meta = {'id': model_id, 'kind': 'model', 'name': name, 'type': type_, 'style': style_id,
+            'made': datetime.date.today().isoformat(),
+            'rounds': [{'n': 1, 'at': now(), 'by': by, 'asked': asked, **({'start': start} if start else {})}],
+            'approvals': [], 'tags': []}
+    probs = meta_problems(meta)
+    if probs:
+        raise ModelError('\n'.join(f'refused: {p}' for p in probs))
+    os.makedirs(os.path.join(folder, 'source'), exist_ok=True)
+    write_whole(os.path.join(folder, META_FILE), _dump(meta))
+    return folder
+
+
+def next_version(folder, asked=None, by='alma'):
+    """The folder to write into, as (path, why): the open version (made when it is not there yet). Never a locked one:
+    refused while the latest version waits for the owner's review; on an approved model, asked opens a new round (a
+    later change without the owner's notes, recorded as by's) and its version. NoModel, ModelError."""
+    meta, state, before = _library(folder)
+    k, status, rounds = state['lockedThrough'], state['status'], meta['rounds']
+    if status == 'in review':
+        raise ModelError(f'refused: v{k} waits for the owner\'s review; notes from the Workshop start the next round')
+    if status == 'draft' and asked is not None:
+        raise ModelError(f'refused: round {len(rounds)} is open (v{k + 1}); write there and hand it in, without --asked')
+    if status == 'approved':
+        if asked is None:
+            raise ModelError(f'refused: v{k} is approved and locked; a later change starts a new round: model.py next '
+                             f'{meta["id"]} --asked "<what changes>", or the owner\'s notes from the Workshop')
+        meta['rounds'].append({'n': len(rounds) + 1, 'at': now(), 'by': by, 'asked': asked})
+        _save(folder, before, meta)
+    target = os.path.join(os.path.abspath(folder), f'v{k + 1}')
+    why = (f'v{k + 1}, open: round {len(rounds)} is not handed in yet' if os.path.isdir(target)
+           else f'v{k + 1}, new: v{k} is handed in and locked' if k else 'v1, new: the first version')
+    os.makedirs(target, exist_ok=True)
+    return target, why
+
+
+def hand_in(folder):
+    """Lock the open version and ask for the owner's review: the last round gets its v and handed. Refused unless the
+    last round is open and its version folder holds a model.json with no problems. Returns the version. NoModel,
+    ModelError."""
+    meta, state, before = _library(folder)
+    k = state['lockedThrough']
+    if state['status'] != 'draft':
+        raise ModelError(f'refused: v{k} is handed in already' + (' and waits for the owner\'s review' if state['status'] == 'in review'
+                                                                  else ' and approved; a later change starts with model.py next --asked'))
+    k += 1
+    if state['open'] is None:
+        raise ModelError(f'refused: there is no v{k}/ yet; model.py next {meta["id"]} makes it')
+    probs = _version(folder, meta, k)
+    if probs:
+        raise ModelError('\n'.join(probs))
+    meta['rounds'][-1].update(v=k, handed=now())
+    _save(folder, before, meta)
+    return k
+
+
 def _ok(path, data, shown):
     if _is_cast(path):
         k = len(data['cast'])
@@ -521,7 +834,23 @@ def _report(path, data, probs, shown):
     return not probs
 
 
+def _check_library(folder):
+    meta, state, probs, notes = library_problems(folder)
+    for line in probs + notes:
+        print(line)
+    if probs:
+        return 1
+    k = len(versions(folder))
+    said = (f'approved v{state["approved"]}' if state['status'] == 'approved'
+            else state['status'] + (f', approved v{state["approved"]}' if state['approved'] else ''))
+    print(f'ok: {meta["id"]} {meta["name"]}, {k} version{"" if k == 1 else "s"}, {said}')
+    return 0
+
+
 def _check(ref):
+    folder = model_folder(ref)
+    if os.path.isfile(os.path.join(folder, META_FILE)):
+        return _check_library(folder)
     path = os.path.join(ref, 'model.json') if os.path.isdir(ref) else ref
     if not os.path.isfile(path):
         print(f'no model file at {ref}', file=sys.stderr)
@@ -559,18 +888,54 @@ def _credits(film, as_json):
     return 0
 
 
+def _library_command(A):
+    """new, next or hand-in: their line, or why not (exit 1 refused, 2 no such model)."""
+    try:
+        if A.command == 'new':
+            print(new_model(A.id, A.name, A.type, A.style, A.asked, A.start, A.by))
+        elif A.command == 'next':
+            print('\n'.join(next_version(model_folder(A.ref), A.asked, A.by)))
+        else:
+            folder = model_folder(A.ref)
+            k = hand_in(folder)
+            print(f'handed in: {os.path.basename(os.path.abspath(folder))} v{k}')
+    except NoModel as e:
+        print(e, file=sys.stderr)
+        return 2
+    except ModelError as e:
+        print(e, file=sys.stderr)
+        return 1
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n\n', 1)[1])
     sub = ap.add_subparsers(dest='command', required=True)
     p = sub.add_parser('check', help='every problem of a model record or cast list, or of a film\'s; or ok')
-    p.add_argument('path', nargs='?', help='a model.json, its v<N> folder, or a cast.json')
+    p.add_argument('path', nargs='?', help='a model.json, its v<N> folder, a cast.json, or a library model (its folder or id)')
     p.add_argument('--film', help='the film folder: every model and the cast list')
     p = sub.add_parser('credits', help='the credit lines a film\'s pinned models owe')
     p.add_argument('--film', required=True, help='the film folder')
     p.add_argument('--json', action='store_true', help='print the credits as JSON, one per tag and asset')
+    p = sub.add_parser('new', help='make a library model, round 1 open')
+    p.add_argument('id', help='the library id (lower case, digits and hyphens)')
+    p.add_argument('--name', required=True, help='its name, 1 to 40 characters')
+    p.add_argument('--type', required=True, choices=('character', 'prop'))
+    p.add_argument('--style', required=True, help='a style id, shipped or the library\'s')
+    p.add_argument('--asked', required=True, help='the brief, as asked')
+    p.add_argument('--start', choices=STARTS, help='how round 1 starts')
+    p.add_argument('--by', choices=BY, default='owner', help='who asked (default owner)')
+    p = sub.add_parser('next', help='the folder to write into: the open version, never a locked one')
+    p.add_argument('ref', help='the library id, or the model\'s folder')
+    p.add_argument('--asked', help='open a new round on an approved model: what changes')
+    p.add_argument('--by', choices=BY, default='alma', help='who asked for the new round (default alma)')
+    p = sub.add_parser('hand-in', help='lock the open version and ask for the owner\'s review')
+    p.add_argument('ref', help='the library id, or the model\'s folder')
     A = ap.parse_args()
 
+    if A.command in ('new', 'next', 'hand-in'):
+        sys.exit(_library_command(A))
     if A.command == 'credits':
         sys.exit(_credits(A.film, A.json))
     if (A.path is None) == (A.film is None):

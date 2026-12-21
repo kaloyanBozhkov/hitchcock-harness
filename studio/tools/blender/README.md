@@ -13,13 +13,16 @@ from the studio folder with `.venv/bin/python`.
   `prompt.py <id | path> "<description>" [--kind character|prop] [--film <film>] [--json]`.
 - `model.py`: the model records and the film's cast list (Models, below). `model.py check <model.json | v<N> folder | cast.json>`,
   `model.py check --film <film>`, `model.py credits --film <film> [--json]`. Later tools read a record with
-  `model.load(path)`, which returns it or raises `ModelError`.
+  `model.load(path)`, which returns it or raises `ModelError`. Library models (Library models, below):
+  `model.py new|next|hand-in|check <id>`.
 - `generate.py`: a character's model generated on fal.ai in the film's style (tools/fal/README.md).
   `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--endpoint <id>] [--go "<words>"]`
   writes the quote and its go card; after the go, `generate.py run <film> --quote <QID>` puts the file in
   `cast/<CID>-<name>/model/source/` with its receipt and prints the `generated` provenance for `model.json`.
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
+- `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
+  `scripts/library-model-test.ts`.
 - `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
@@ -219,7 +222,8 @@ beauty pass and the Model Workshop do, in later milestones.
   - `v<N>/<CID>-model-v<N>.blend` and `v<N>/model.json`: version N. A new version is a new folder; nothing is
     overwritten.
 - In the library (the Model Workshop): `<library>/models/<id>/v<N>/`, the same files with the library id in place of
-  the CID, and `models/<id>/source/`. Casting a library model into a film copies one version folder.
+  the CID, and `models/<id>/source/`, with the model's `meta.json` beside them (Library models, below). Casting a
+  library model into a film copies one approved version folder.
 - The film's cast list, `$FILM/blender/cast.json`, pins each previz tag (`figure('ANNA')`) to a character and one model
   version: the version a render uses.
 
@@ -332,3 +336,68 @@ a built model's base. Every asset whose licence asks for a credit (any `BY`) giv
 has one, else `"<title>" by <author>, <licence> (<url>)`. The lines are sorted, each once; with none, it prints
 `no credits needed`. Copy them into the release texts. `--json` prints one item per tag and asset:
 `{tag, cid, version, title, author, licence, url, line}`.
+
+### Library models
+
+A model made once and used in many films lives in the library, outside any film: `<library>/models/<id>/`, where
+`<library>` is `HARNESS_LIBRARY`, else `<HARNESS_DRIVE_ROOT or assets>/library` (as for library styles), and `<id>` is
+a library id (lower case, digits and hyphens).
+
+```
+models/<id>/
+  meta.json        the model: name, type, style, its rounds and approvals
+  source/          the files as received, for every version
+  v1/              <id>-model-v1.blend, <id>-model-v1.glb, model.json, notes-v1.md, review/
+  v2/              ...
+```
+
+**The rule.** A model is made in rounds; each round makes one version, `v<N>/`. A version is **open** until it is
+handed in for review. From then on it is **locked**: nothing in it changes again, and every later change goes into
+`v<N+1>`. An **approved** version is a locked version the owner approved; it stays approved for good, and films pin it
+(`from: library:<id>@v<n>` in `blender/cast.json`). The owner may approve any handed-in version, an older one too; the
+model's approved version is the latest approval made. Status and the approved version are never stored: they follow
+from the rounds and approvals.
+
+| Status | When |
+|---|---|
+| `draft` | the last round is open (its version is being made) |
+| `in review` | the last round is handed in and its version is not approved |
+| `approved` | the last round's version is approved |
+
+A model with an approved v2 and an open round 3 is `draft`, and v2 can still be cast.
+
+**`meta.json`** (written by `model.py new` and the app, never by hand):
+
+| Key | Rule |
+|---|---|
+| `id` | the folder's name |
+| `kind` | `"model"` |
+| `name` | 1–40 characters |
+| `type` | `character` \| `prop`; every version's `model.json` `kind` is the same |
+| `style` | a style id there is (shipped or the library's); every version's `model.json` `style.id` is the same (its style version may differ) |
+| `made` | `YYYY-MM-DD` |
+| `rounds` | one or more: `{n, at, by, asked, start?, v?, handed?}`. `n` runs 1, 2, 3 …; `at` and `handed` are UTC (`2026-12-21T10:02:11Z`); `by` is `owner` \| `alma`; `asked` is the brief or the notes (1–4000 characters); `start` (`build` \| `generate` \| `refine`) only on round 1. `v` and `handed` are set together by `hand-in`, and round `n` hands in `v<n>`. Only the last round may be open |
+| `approvals` | `{v, at, by: "owner"}` each, possibly none: a handed-in version, each once |
+| `tags`, `note` | optional, as other library entries |
+
+**The commands** (Alma's and the Modeler's; `<id>` or the model's folder):
+
+- `model.py new <id> --name "<name>" --type character|prop --style <id> --asked "<brief>" [--start build|generate|refine] [--by owner|alma]`:
+  makes the folder, `source/` and `meta.json` with round 1 open. Refused when the id is taken or the style is unknown.
+- `model.py next <id> [--asked "<what changes>" [--by alma|owner]]`: prints the folder to write into, and on a second
+  line why (`v3, new: v2 is handed in and locked`). It is the only way to get one, and it never gives a locked
+  version: the open version (made when it is not there yet). Refused while the latest version waits for the owner's
+  review. On an approved model it is refused unless `--asked` opens a new round (Alma's, by default): the approved
+  version stays as it is, and the new one needs the owner's approval before a film can use it.
+- `model.py hand-in <id>`: locks the open version and asks for the owner's review, once its `model.json` passes the
+  check (the folder check, and the type and style of `meta.json`). Prints `handed in: <id> v<n>`.
+- `model.py check <id>`: `ok: <id> <name>, <k> versions, <status>[, approved v<n>]`, or every problem, one
+  `<file>: <problem>` line each: `meta.json`'s; each locked version's `model.json` (a locked version must be there);
+  a version folder no round makes; and every file of a locked version changed after its hand-in (2 seconds allowed),
+  which catches a write that went around `next`. The open version's problems are listed, marked
+  `(open, not handed in)`, and do not fail the check.
+
+**The owner's actions are the app's** (`src/server/library/models.ts`, behind the Workshop's buttons): notes on a
+handed-in version start the next round (`next` then gives its folder), and **approve** is the owner's own click. There
+is no command for approving, so Alma cannot approve a model. Both refuse a `meta.json` that changed while they wrote it,
+as `model.py` does.

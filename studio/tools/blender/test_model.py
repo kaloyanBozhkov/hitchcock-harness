@@ -1,5 +1,6 @@
 """Offline tests of the Blender model records: model.py's check of a model.json (every field, the provenance kinds and
-their licence and spend rules, rig, face, the folder check), the cast list, check --film and credits --film.
+their licence and spend rules, rig, face, the folder check), the cast list, check --film and credits --film, and a library
+model's new, next, hand-in and check, with its derived state (fixtures/model-states.json, the app's too).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_model.py [-v]
 Each case works in a tiny film or library of its own under the studio's scratch.nosync/ (no network, no spend); the
 folder is removed after."""
@@ -346,6 +347,200 @@ class TestCredits(Case):
         code, _, err = self.run_tool('credits', '--film', self.film)
         self.assertEqual(code, 1)
         self.assertIn('cast.ANNA: C01 v1 cannot be read for its credits', err)
+
+
+class TestLibraryModel(Case):
+    """A library model, <library>/models/<id>/: new, next, hand-in and check, and the derived state."""
+    ID = 'grumpy-baker'
+    BUILT = {'kind': 'built', 'base': {'ref': 'library:other@v1', 'provenance': CC0}}
+
+    def setUp(self):
+        super().setUp()
+        self.was = os.environ.get('HARNESS_LIBRARY')
+        os.environ['HARNESS_LIBRARY'] = os.path.join(self.d, 'library')
+        self.folder = os.path.join(self.d, 'library', 'models', self.ID)
+
+    def tearDown(self):
+        if self.was is None: os.environ.pop('HARNESS_LIBRARY', None)
+        else: os.environ['HARNESS_LIBRARY'] = self.was
+        super().tearDown()
+
+    def new(self):
+        code, out, err = self.run_tool('new', self.ID, '--name', 'Grumpy baker', '--type', 'character', '--style', 'cute',
+                                       '--asked', 'A grumpy baker, flour on his apron', '--start', 'build')
+        self.assertEqual((code, out, err), (0, self.folder + '\n', ''))
+
+    def meta(self, **change):
+        """meta.json, changed as the app would write it when change is given."""
+        path = os.path.join(self.folder, 'meta.json')
+        with open(path, encoding='utf-8') as fh:
+            data = json.load(fh)
+        if change:
+            data.update(change)
+            self.write(path, json.dumps(data, indent=1) + '\n')
+        return data
+
+    def version(self, k, **over):
+        """v<k>'s .blend and model.json (built from a library model, in style cute)."""
+        v = os.path.join(self.folder, f'v{k}')
+        self.write(os.path.join(v, f'{self.ID}-model-v{k}.blend'), '')
+        return self.write(os.path.join(v, 'model.json'), record(**{'id': self.ID, 'version': k, 'style': {'id': 'cute', 'version': 1},
+                                                                   'provenance': self.BUILT, **over}))
+
+    def round(self, k):
+        """Round k, made with next and handed in."""
+        code, out, _ = self.run_tool('next', self.ID)
+        self.assertEqual((code, out.splitlines()[0]), (0, os.path.join(self.folder, f'v{k}')))
+        self.version(k)
+        self.assertEqual(self.run_tool('hand-in', self.ID)[:2], (0, f'handed in: {self.ID} v{k}\n'))
+
+    def notes(self, text='Rounder belly, smaller hat'):
+        rounds = self.meta()['rounds']
+        self.meta(rounds=rounds + [{'n': len(rounds) + 1, 'at': model.now(), 'by': 'owner', 'asked': text}])
+
+    def approve(self, v):
+        self.meta(approvals=self.meta()['approvals'] + [{'v': v, 'at': model.now(), 'by': 'owner'}])
+
+    def test_new_and_check(self):
+        self.new()
+        meta = self.meta()
+        self.assertEqual({k: meta[k] for k in ('id', 'kind', 'name', 'type', 'style', 'approvals')},
+                         {'id': self.ID, 'kind': 'model', 'name': 'Grumpy baker', 'type': 'character', 'style': 'cute', 'approvals': []})
+        self.assertEqual([{k: r[k] for k in ('n', 'by', 'start')} for r in meta['rounds']], [{'n': 1, 'by': 'owner', 'start': 'build'}])
+        self.assertTrue(os.path.isdir(os.path.join(self.folder, 'source')))
+        self.assertEqual(self.run_tool('check', self.ID), (0, f'ok: {self.ID} Grumpy baker, 0 versions, draft\n', ''))
+        self.assertEqual(self.run_tool('check', self.folder)[:2], (0, f'ok: {self.ID} Grumpy baker, 0 versions, draft\n'))
+        code, _, err = self.run_tool('new', self.ID, '--name', 'B', '--type', 'prop', '--style', 'cute', '--asked', 'x')
+        self.assertEqual(code, 1)
+        self.assertIn(f'refused: {self.ID} is taken', err)
+        code, _, err = self.run_tool('new', 'other', '--name', 'B', '--type', 'prop', '--style', 'nope', '--asked', 'x')
+        self.assertEqual((code, err), (1, 'refused: style: no such style "nope" (the styles are: blocky, cute)\n'))
+        self.assertFalse(os.path.exists(os.path.join(self.d, 'library', 'models', 'other')))
+        self.assertEqual(self.run_tool('next', 'nobody')[0], 2)
+
+    def test_next_gives_the_open_version(self):
+        self.new()
+        self.assertEqual(self.run_tool('next', self.ID), (0, f'{self.folder}/v1\nv1, new: the first version\n', ''))
+        self.assertEqual(self.run_tool('next', self.folder), (0, f'{self.folder}/v1\nv1, open: round 1 is not handed in yet\n', ''))
+        code, _, err = self.run_tool('next', self.ID, '--asked', 'more')
+        self.assertEqual((code, err), (1, 'refused: round 1 is open (v1); write there and hand it in, without --asked\n'))
+        self.assertEqual(self.run_tool('check', self.ID)[:2], (0, f'v1/model.json: missing (a version is handed in with its record) (open, not handed in)\n'
+                                                                  f'ok: {self.ID} Grumpy baker, 1 version, draft\n'))
+
+    def test_hand_in_checks_the_record(self):
+        """A built model from a library base passes; a generated one without its service and cost is refused (inside a
+        library version, the folder check with it)."""
+        self.new()
+        code, _, err = self.run_tool('hand-in', self.ID)
+        self.assertEqual((code, err), (1, f'refused: there is no v1/ yet; model.py next {self.ID} makes it\n'))
+        self.run_tool('next', self.ID)
+        self.version(1, provenance={k: v for k, v in GENERATED.items() if k not in ('service', 'cost')})
+        code, _, err = self.run_tool('hand-in', self.ID)
+        self.assertEqual((code, err), (1, 'v1/model.json: provenance.service: missing (a generated model records its service, endpoint, job id and cost)\n'
+                                          'v1/model.json: provenance.cost: missing (a generated model records its service, endpoint, job id and cost)\n'))
+        self.assertEqual(model.model_state(self.meta(), [1])['status'], 'draft')
+        self.version(1)
+        self.assertEqual(self.run_tool('hand-in', self.ID), (0, f'handed in: {self.ID} v1\n', ''))
+        r = self.meta()['rounds'][0]
+        self.assertEqual((r['v'], model.stamp(r['handed']) is not None), (1, True))
+        self.assertEqual(self.run_tool('check', self.ID), (0, f'ok: {self.ID} Grumpy baker, 1 version, in review\n', ''))
+
+    def test_in_review_waits_for_the_owner(self):
+        self.new()
+        self.round(1)
+        for args in ((), ('--asked', 'tidy the hat')):
+            code, _, err = self.run_tool('next', self.ID, *args)
+            self.assertEqual((code, err), (1, 'refused: v1 waits for the owner\'s review; notes from the Workshop start the next round\n'))
+        code, _, err = self.run_tool('hand-in', self.ID)
+        self.assertEqual((code, err), (1, 'refused: v1 is handed in already and waits for the owner\'s review\n'))
+
+    def test_notes_and_approval_make_a_new_version(self):
+        """The owner's notes on v1 make v2 beside it; on the approved v2, next is refused without --asked and makes v3
+        with it, an Alma round; v2 stays approved and castable."""
+        self.new()
+        self.round(1)
+        self.notes()
+        self.assertEqual(self.run_tool('next', self.ID), (0, f'{self.folder}/v2\nv2, new: v1 is handed in and locked\n', ''))
+        self.version(2)
+        self.run_tool('hand-in', self.ID)
+        self.approve(2)
+        self.assertEqual(self.run_tool('check', self.ID), (0, f'ok: {self.ID} Grumpy baker, 2 versions, approved v2\n', ''))
+        code, _, err = self.run_tool('next', self.ID)
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith('refused: v2 is approved and locked; a later change starts a new round'), err)
+        self.assertEqual(self.run_tool('next', self.ID, '--asked', 'tidy the hat'),
+                         (0, f'{self.folder}/v3\nv3, new: v2 is handed in and locked\n', ''))
+        meta = self.meta()
+        self.assertEqual({k: meta['rounds'][2][k] for k in ('n', 'by', 'asked')}, {'n': 3, 'by': 'alma', 'asked': 'tidy the hat'})
+        self.assertEqual(model.model_state(meta, model.versions(self.folder)),
+                         {'status': 'draft', 'lockedThrough': 2, 'open': 3, 'approved': 2, 'approvedVersions': [2], 'castable': True})
+        self.assertEqual(self.run_tool('check', self.ID)[0], 0)
+
+    def test_a_locked_file_changed_is_named(self):
+        self.new()
+        self.round(1)
+        blend = os.path.join(self.folder, 'v1', f'{self.ID}-model-v1.blend')
+        handed = self.meta()['rounds'][0]['handed']
+        later = model.stamp(handed).timestamp() + 60
+        os.utime(blend, (later, later))
+        self.assertEqual(self.run_tool('check', self.ID)[:2], (1, f'v1/{self.ID}-model-v1.blend: changed after v1 was handed in '
+                                                                  f'({handed}); a change goes into a new version (model.py next)\n'))
+
+    def test_meta_and_versions_disagree(self):
+        self.new()
+        self.round(1)
+        self.version(1, kind='prop', height=None, style={'id': 'blocky', 'version': 1})
+        past = model.stamp(self.meta()['rounds'][0]['handed']).timestamp() - 10
+        for name in ('model.json', f'{self.ID}-model-v1.blend'):              # rewritten, as they were when handed in
+            os.utime(os.path.join(self.folder, 'v1', name), (past, past))
+        os.makedirs(os.path.join(self.folder, 'v3'))
+        self.approve(1)
+        self.meta(approvals=self.meta()['approvals'] + [{'v': 2, 'at': model.now(), 'by': 'owner'}])
+        code, out, _ = self.run_tool('check', self.ID)
+        self.assertEqual((code, out), (1, 'meta.json: approvals.1.v: v2 was not handed in (only a handed-in version can be approved)\n'))
+        self.meta(approvals=[])
+        code, out, _ = self.run_tool('check', self.ID)
+        self.assertEqual((code, out), (1, 'v3: no round makes it (the latest is v1); a version folder is made by model.py next\n'
+                                          'v1/model.json: kind: "prop" but meta.json says type character\n'
+                                          'v1/model.json: style.id: "blocky" but meta.json says style cute\n'))
+        os.rmdir(os.path.join(self.folder, 'v3'))
+        shutil.rmtree(os.path.join(self.folder, 'v1'))
+        self.assertEqual(self.run_tool('check', self.ID)[:2], (1, 'v1: missing (v1 was handed in)\n'))
+
+    def test_meta_rules(self):
+        good = {'id': self.ID, 'kind': 'model', 'name': 'Grumpy baker', 'type': 'prop', 'style': 'cute', 'made': '2026-12-21',
+                'rounds': [{'n': 1, 'at': '2026-12-21T10:02:11Z', 'by': 'owner', 'asked': 'a', 'start': 'build', 'v': 1, 'handed': '2026-12-21T10:41:30Z'},
+                           {'n': 2, 'at': '2026-12-21T11:05:00.5Z', 'by': 'alma', 'asked': 'b'}],
+                'approvals': [{'v': 1, 'at': '2026-12-21T12:00:40Z', 'by': 'owner'}], 'tags': [], 'note': 'mine'}
+        self.assertEqual(model.meta_problems(good), [])
+        bad = dict(good, kind='face', extra=1, rounds=[
+            {'n': 2, 'at': '2026-12-21 10:02', 'by': 'me', 'asked': 'a', 'v': 1},
+            {'n': 2, 'at': '2026-12-21T11:05:00Z', 'by': 'owner', 'asked': 'b', 'start': 'build'},
+            {'n': 3, 'at': '2026-12-21T11:05:00Z', 'by': 'owner', 'asked': 'c', 'v': 4, 'handed': '2026-12-21T12:00:00Z'}],
+            approvals=[{'v': 3, 'at': '2026-12-21T12:00:40Z', 'by': 'alma'}, {'v': 3, 'at': '2026-12-21T12:00:41Z', 'by': 'owner'}])
+        self.assertEqual(model.meta_problems(bad), [
+            'kind: one of model (got "face")',
+            'extra: not a meta key (a model has id, kind, name, type, style, made, rounds, approvals, tags, note)',
+            'rounds.0.at: a UTC time, YYYY-MM-DDTHH:MM:SSZ (got "2026-12-21 10:02")', 'rounds.0.by: one of owner, alma (got "me")',
+            'rounds.0.n: 2 but it is round 1 (rounds run 1, 2, 3 ... in order)',
+            'rounds.0.handed: missing (hand-in sets v and handed together)',
+            'rounds.1.start: only round 1 says how the model was started',
+            'rounds.1: open, but only the last round may be (a round is handed in before the next starts)',
+            'rounds.2.v: 4 but round 3 makes v3 (each round makes one version)',
+            'approvals.0.by: one of owner (got "alma")',
+            'approvals.1.v: v3 is approved already'])
+        self.assertEqual(model.meta_problems(dict(good, rounds=[]))[0], 'rounds: a list of one or more rounds (got [])')
+        self.assertEqual(model.meta_problems(good, os.path.join(self.d, 'baker', 'meta.json')), ['id: "grumpy-baker" but the folder is "baker"'])
+
+    def test_state_fixture(self):
+        """Every row of fixtures/model-states.json, as the app's modelState gives it too."""
+        with open(os.path.join(HERE, 'fixtures', 'model-states.json'), encoding='utf-8') as fh:
+            rows = json.load(fh)['rows']
+        self.assertGreater(len(rows), 5)
+        for row in rows:
+            self.assertEqual(model.model_state(row['meta'], row['versions']), row['want'], row['name'])
+            self.assertEqual(model.meta_problems(dict(row['meta'], id=self.ID, kind='model', name='B', type='prop', style='cute',
+                                                      made='2026-12-21')), [], row['name'])
 
 
 if __name__ == '__main__':
