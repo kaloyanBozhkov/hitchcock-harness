@@ -20,6 +20,7 @@
 import { execFile } from 'node:child_process';
 import { dissolves, type Added, type TakePlan } from './cutChoose';
 import { FFMPEG } from './probe';
+import { childEnv } from '../childEnv';
 
 export interface EngineMeasures {
   fps: number; n: number; seconds: number; t: number[];
@@ -157,14 +158,14 @@ export function cutsFromMeasures(m: EngineMeasures, plan: TakePlan | undefined, 
 
 function decode(abs: string, vf: string): Promise<Buffer | undefined> {
   return new Promise((resolve) => {
-    execFile(FFMPEG, ['-v', 'error', '-i', abs, '-vf', vf, '-an', '-f', 'rawvideo', '-'], { signal: AbortSignal.timeout(120000), maxBuffer: 1 << 30, encoding: 'buffer' },
+    execFile(FFMPEG, ['-v', 'error', '-i', abs, '-vf', vf, '-an', '-f', 'rawvideo', '-'], { env: childEnv(), signal: AbortSignal.timeout(120000), maxBuffer: 1 << 30, encoding: 'buffer' },
       (err, out) => resolve(err || !out.length ? undefined : out));
   });
 }
 function frameTimes(abs: string): Promise<{ t: number[]; fps: number } | undefined> {
   return new Promise((resolve) => {
     execFile(FFMPEG.replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate:frame=pts_time', '-of', 'csv=p=0', abs],
-      { signal: AbortSignal.timeout(60000), maxBuffer: 32 << 20 }, (err, out) => {
+      { env: childEnv(), signal: AbortSignal.timeout(60000), maxBuffer: 32 << 20 }, (err, out) => {
         if (err) return resolve(undefined);
         const lines = String(out).split('\n').map((x) => x.trim()).filter(Boolean);
         const rate = lines.find((l) => l.includes('/'));

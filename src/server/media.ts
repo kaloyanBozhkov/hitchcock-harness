@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ffmpegBin, ffprobeBin, harnessConfig } from './config';
 import { placeDown, reportNoAnswer } from './films/optional';
+import { childEnv } from './childEnv';
 
 /** HARNESS_FFMPEG / HARNESS_FFPROBE, else the ones on the PATH. */
 export const FFMPEG = ffmpegBin();
@@ -156,7 +157,7 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
 
 function run(bin: string, args: string[], ms: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    execFile(bin, args, { encoding: 'buffer', maxBuffer: 64 << 20, signal: AbortSignal.timeout(ms) }, (err, stdout, stderr) => {
+    execFile(bin, args, { env: childEnv(), encoding: 'buffer', maxBuffer: 64 << 20, signal: AbortSignal.timeout(ms) }, (err, stdout, stderr) => {
       if (err) {
         const text = stderr?.toString() ?? '';
         if (/Resource deadlock avoided/i.test(text)) return reject(new MediaError(503, 'the file is still syncing'));

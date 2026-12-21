@@ -9,6 +9,7 @@ import { dialogueTrackIds } from '@/components/edit/cleaned';
 import type { RenderKind, RenderOptions, Timeline, TimelineTrack } from '../types';
 import { FFMPEG } from './probe';
 import { adopt, checkCancelled } from './render-job';
+import { childEnv } from '../childEnv';
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const ids = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length > 0 && x.length < 120);
@@ -154,7 +155,7 @@ export const fileWord = (s: string): string => s.replace(/[^A-Za-z0-9]+/g, '-').
 export function ffmpegText(args: string[], timeoutMs = 600000): Promise<string> {
   return new Promise((resolve, reject) => {
     try { checkCancelled(); } catch (e) { reject(e); return; }
-    const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', ...args], { env: childEnv(), stdio: ['ignore', 'ignore', 'pipe'] });
     adopt(p);   // kept on the render job it runs for, so a cancel stops it (render-job.ts)
     let err = '';
     const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);

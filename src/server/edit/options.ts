@@ -7,6 +7,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { FilmTarget } from '../actions/film';
 import { FFMPEG, probe } from './probe';
+import { childEnv } from '../childEnv';
 
 export interface SoundOption {
   src: string;                  // "assets/films/<film>/…", the form a clip uses; the .wav when a try has both
@@ -33,7 +34,7 @@ export async function peaksOf(abs: string): Promise<number[] | undefined> {
   if (hit && hit.mtime === st.mtimeMs) return hit.peaks;
   const raw = await new Promise<Buffer | undefined>((resolve) => {
     execFile(FFMPEG, ['-v', 'error', '-i', abs, '-vn', '-ac', '1', '-ar', '4000', '-f', 's16le', '-'],
-      { signal: AbortSignal.timeout(20000), maxBuffer: 16 << 20, encoding: 'buffer' }, (err, out) => resolve(err ? undefined : (out as Buffer)));
+      { env: childEnv(), signal: AbortSignal.timeout(20000), maxBuffer: 16 << 20, encoding: 'buffer' }, (err, out) => resolve(err ? undefined : (out as Buffer)));
   });
   if (!raw || raw.length < 2) return undefined;
   const n = Math.floor(raw.length / 2);

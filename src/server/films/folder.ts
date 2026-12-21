@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { findFilm } from './registry';
+import { childEnv } from '../childEnv';
 
 export type FindFilm = (slug: string) => Promise<{ slug: string; folder: string } | undefined>;
 export type OpenFolder = (folder: string) => Promise<void>;
@@ -24,7 +25,7 @@ export async function filmFolder(slug: unknown, find: FindFilm = findFilm): Prom
 /** macOS `open <folder>`: Finder shows the folder. execFile, no shell; an absolute path can never read as a flag. */
 export const finderOpen: OpenFolder = (folder) =>
   new Promise((resolve, reject) => {
-    execFile('/usr/bin/open', [folder], { timeout: 10_000 }, (e) => (e ? reject(e) : resolve()));
+    execFile('/usr/bin/open', [folder], { env: childEnv(), timeout: 10_000 }, (e) => (e ? reject(e) : resolve()));
   });
 
 const isDir: IsDir = (p) => fs.stat(p).then((s) => s.isDirectory(), () => false);

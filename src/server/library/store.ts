@@ -6,6 +6,7 @@ import path from 'node:path';
 import { harnessConfig } from '../config';
 import { DRIVE_MISSING, driveConnected } from '../actions/film';
 import { isDir, isFile, type Writer } from '../actions/writes';
+import { childEnv } from '../childEnv';
 
 /** What a library voice's voiceId is. 'saved voice': saved on Higgsfield, reused by its id. 'picked preview': a film's
  *  pick recorded without saving (Flow v3.5 - 3 step 5): no voice id, the picked preview file is the voice, reused by that
@@ -92,7 +93,7 @@ const today = (): string => new Date().toISOString().slice(0, 10);
 
 function sips(src: string, out: string): Promise<boolean> {
   return new Promise((resolve) => {
-    execFile('/usr/bin/sips', ['-Z', '480', '-s', 'format', 'jpeg', '-s', 'formatOptions', '80', src, '--out', out], { timeout: 30000 }, (err) => resolve(!err));
+    execFile('/usr/bin/sips', ['-Z', '480', '-s', 'format', 'jpeg', '-s', 'formatOptions', '80', src, '--out', out], { env: childEnv(), timeout: 30000 }, (err) => resolve(!err));
   });
 }
 

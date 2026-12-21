@@ -10,6 +10,7 @@ import type { CutInfo, CutPiece, CutSource, RecordAhead } from '../../types';
 import type { SceneRefX, TakeRefX } from './scenes';
 import { abs, asNumber, asRecord, asString, cells, isoDay, list, readJson, readText, statOf, VIDEO_RE, type FilmCtx } from '../util';
 import { ffprobeBin } from '../../config';
+import { childEnv } from '../../childEnv';
 
 const FFPROBE = ffprobeBin();
 
@@ -129,7 +130,7 @@ async function durationOf(file: string): Promise<number | undefined> {
   const hit = probeCache.get(file);
   if (hit && hit.mtime === st.mtimeMs) return hit.seconds;
   const seconds = await new Promise<number | undefined>((resolve) => {
-    execFile(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file], { signal: AbortSignal.timeout(8000) }, (err, out) => {
+    execFile(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file], { env: childEnv(), signal: AbortSignal.timeout(8000) }, (err, out) => {
       const n = Number(String(out).trim());
       resolve(err || !Number.isFinite(n) ? undefined : n);
     });

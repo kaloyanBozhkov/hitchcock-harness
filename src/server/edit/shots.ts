@@ -17,6 +17,7 @@ import { chooseCuts, CUT_METHOD, isShort, parseScores, softOf, type FrameScores,
 import { readTakePlan } from './takePlan';
 import type { TakeMade } from '@/components/edit/takeMade';
 import type { TakePlace } from '@/components/edit/placeView';
+import { childEnv } from '../childEnv';
 
 export interface TakeShots {
   src: string;                  // "assets/films/<film>/…", the form the timeline's clips use
@@ -239,7 +240,7 @@ export async function findTakes(film: FilmTarget): Promise<Found[]> {
 function scenes(abs: string): Promise<FrameScores | undefined> {
   return new Promise((resolve) => {
     execFile(FFMPEG, ['-hide_banner', '-nostats', '-i', abs, '-vf', "select='gte(scene,0)',metadata=print:file=-", '-an', '-f', 'null', '-'],
-      { signal: AbortSignal.timeout(120000), maxBuffer: 32 << 20 }, (err, out) => {
+      { env: childEnv(), signal: AbortSignal.timeout(120000), maxBuffer: 32 << 20 }, (err, out) => {
         if (err) return resolve(undefined);
         const sc = parseScores(String(out));
         resolve(sc.t.length ? sc : undefined);
@@ -252,7 +253,7 @@ const TINY = { w: 32, h: 56 };
 function tinyFrames(abs: string): Promise<Tiny | undefined> {
   return new Promise((resolve) => {
     execFile(FFMPEG, ['-v', 'error', '-i', abs, '-vf', `scale=${TINY.w}:${TINY.h}:flags=area,format=gray`, '-an', '-f', 'rawvideo', '-'],
-      { signal: AbortSignal.timeout(120000), maxBuffer: 256 << 20, encoding: 'buffer' }, (err, out) => {
+      { env: childEnv(), signal: AbortSignal.timeout(120000), maxBuffer: 256 << 20, encoding: 'buffer' }, (err, out) => {
         if (err || !out.length) return resolve(undefined);
         resolve({ ...TINY, data: new Uint8Array(out.buffer, out.byteOffset, out.length) });
       });

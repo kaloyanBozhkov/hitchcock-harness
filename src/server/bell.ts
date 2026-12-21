@@ -29,6 +29,7 @@ import { isMock, mockFilms } from '@/fixtures/mock';
 import { harnessConfig } from './config';
 import { findFilm } from './films/registry';
 import type { TaskCard } from './types';
+import { childEnv } from './childEnv';
 
 export type BellNumbers = { needs: number; news: number; waits: number; stopped: number };
 export type BellCountsListener = (c: BellNumbers) => void;
@@ -338,7 +339,7 @@ const sameList = (a: BellEvent[], b: BellEvent[]): boolean => a.length === b.len
 function commitSubjects(from: string, to: string): Promise<string[]> {
   if (!/^[0-9a-f]{7,40}$/.test(from) || !/^[0-9a-f]{7,40}$/.test(to)) return Promise.resolve([]);
   return new Promise((resolve) => {
-    execFile('git', ['log', '--no-merges', '--format=%s', '-n', '20', `${from}..${to}`], { cwd: process.cwd(), timeout: 2000 }, (err, out) => {
+    execFile('git', ['log', '--no-merges', '--format=%s', '-n', '20', `${from}..${to}`], { env: childEnv(), cwd: process.cwd(), timeout: 2000 }, (err, out) => {
       resolve(err ? [] : String(out).split('\n').map((l) => l.replace(/\s*\(ASKS \d+\)\s*$/, '').trim()).filter(Boolean));
     });
   });

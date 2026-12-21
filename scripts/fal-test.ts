@@ -86,6 +86,11 @@ async function main(): Promise<void> {
   console.log('\n== FAL_KEY never leaves the server');
   check('childEnv drops FAL_KEY', same(childEnv({}, { FAL_KEY: 'x', PATH: '/bin' } as unknown as NodeJS.ProcessEnv), { PATH: '/bin' }));
   check('Alma\'s environment has no FAL_KEY', !('FAL_KEY' in almaEnv({ FAL_KEY: 'x', PATH: '/bin' } as unknown as NodeJS.ProcessEnv)));
+  const { localCommand } = await import('../src/server/edit/localWords');
+  process.env.FAL_KEY = KEY;
+  const words = (['mlx', 'whisper'] as const).map((e) => localCommand(e, '/f/t.mp4', '/o.json').env);
+  delete process.env.FAL_KEY;
+  check('the local word models (uv, faster-whisper) get no FAL_KEY', words.every((e) => !('FAL_KEY' in e) && e.PYTHONDONTWRITEBYTECODE === '1'));
 
   console.log('\n== spend.md: fal.ai dollars, Higgsfield credits as before');
   const fal = 'fal.ai · Tripo v2.5 image-to-3D';
