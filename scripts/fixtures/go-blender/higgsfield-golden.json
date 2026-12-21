@@ -1,0 +1,1686 @@
+{
+ "review": {
+  "film": "go-blender-higgsfield",
+  "scenes": [
+   {
+    "id": "S1",
+    "title": "The bakery",
+    "folder": "generations/S1",
+    "seconds": 12,
+    "shotsSeconds": 11.6,
+    "shots": [
+     {
+      "id": "1",
+      "name": "WIDE",
+      "facing": "NORTH",
+      "t0": 0,
+      "t1": 5.8
+     },
+     {
+      "id": "2",
+      "name": "CLOSE",
+      "t0": 5.8,
+      "t1": 11.6
+     }
+    ],
+    "versions": [
+     "v1",
+     "v2"
+    ],
+    "prompt": {
+     "version": "v2",
+     "path": "generations/S1/prompt/S1-prompt-v2.txt",
+     "text": "SCENE CONTEXT: 12 seconds. 2 shots.\nANNA opens the door slowly.\n",
+     "chars": 64,
+     "previous": {
+      "version": "v1",
+      "diff": [
+       {
+        "op": "=",
+        "count": 1
+       },
+       {
+        "op": "+",
+        "count": 1
+       },
+       {
+        "op": "-",
+        "lines": [
+         "ANNA opens the door."
+        ]
+       },
+       {
+        "op": "=",
+        "count": 1
+       }
+      ],
+      "added": 1,
+      "removed": 1
+     },
+     "check": {
+      "path": "generations/S1/prompt/S1-check-v2.txt",
+      "verdict": "pass",
+      "summary": "S1 v2: 2 shots, 2 references",
+      "lines": [
+       "S1 v2: 2 shots, 2 references",
+       "PASS"
+      ]
+     },
+     "media": {
+      "path": "generations/S1/prompt/S1-media-v2.json",
+      "settings": {
+       "model": "seedance_2_5",
+       "mode": "omni_reference",
+       "duration": 12,
+       "aspect": "9:16",
+       "resolution": "480p",
+       "draft": true,
+       "audio": true
+      },
+      "previzTake": "previz/S1/S1-previz-take-4.json",
+      "items": [
+       {
+        "order": 1,
+        "kind": "IMAGE",
+        "n": 1,
+        "ref": "I1",
+        "tag": "C01-SHEET-V2",
+        "what": "C01 sheet",
+        "file": "cast/C01-anna/C01-sheet-v2.png"
+       },
+       {
+        "order": 2,
+        "kind": "AUDIO",
+        "n": 1,
+        "ref": "A1",
+        "tag": "C01-LINE1",
+        "what": "voice line",
+        "file": "voices/C01-line1.wav"
+       }
+      ]
+     }
+    },
+    "takes": 0,
+    "ready": true,
+    "blockers": [],
+    "warnings": [],
+    "duration": 12,
+    "credits": 36
+   },
+   {
+    "id": "S2",
+    "title": "The door",
+    "folder": "generations/S2",
+    "seconds": 15,
+    "shotsSeconds": 15,
+    "shots": [
+     {
+      "id": "1",
+      "name": "WIDE",
+      "facing": "NORTH",
+      "t0": 0,
+      "t1": 7.5
+     },
+     {
+      "id": "2",
+      "name": "CLOSE",
+      "t0": 7.5,
+      "t1": 15
+     }
+    ],
+    "versions": [
+     "v1"
+    ],
+    "prompt": {
+     "version": "v1",
+     "path": "generations/S2/prompt/S2-prompt-v1.txt",
+     "text": "SCENE CONTEXT: 15 seconds. 2 shots.\nANNA leaves.\n",
+     "chars": 49,
+     "check": {
+      "path": "generations/S2/prompt/S2-check-v1.txt",
+      "verdict": "pass",
+      "summary": "S2 v1",
+      "lines": [
+       "S2 v1",
+       "PASS"
+      ]
+     },
+     "media": {
+      "path": "generations/S2/prompt/S2-media-v1.json",
+      "settings": {
+       "model": "seedance_2_5",
+       "mode": "omni_reference",
+       "duration": 15,
+       "aspect": "9:16",
+       "resolution": "480p",
+       "draft": true,
+       "audio": true
+      },
+      "previzTake": "previz/S1/S1-previz-take-4.json",
+      "items": [
+       {
+        "order": 1,
+        "kind": "IMAGE",
+        "n": 1,
+        "ref": "I1",
+        "tag": "C01-SHEET-V2",
+        "what": "C01 sheet",
+        "file": "cast/C01-anna/C01-sheet-v2.png"
+       },
+       {
+        "order": 2,
+        "kind": "IMAGE",
+        "n": 2,
+        "ref": "I2",
+        "tag": "L01-BAKERY-FRONT-V1",
+        "what": "L01 view",
+        "file": "locations/L01-bakery/L01-bakery-front-v1.png",
+        "missing": true
+       }
+      ]
+     }
+    },
+    "takes": 1,
+    "lastTake": {
+     "id": "take1",
+     "date": "2026-12-20"
+    },
+    "ready": false,
+    "blockers": [
+     "I2 missing: locations/L01-bakery/L01-bakery-front-v1.png"
+    ],
+    "warnings": [],
+    "duration": 15,
+    "credits": 45
+   }
+  ],
+  "rate": {
+   "crPerSec": 3,
+   "resolution": "480p",
+   "rows": 2,
+   "basis": "3 cr/s at 480p draft: all 2 paid seedance_2_5 480p rows in spend.md; the newest, S9 prompt v3 (19 Dec), line 8"
+  },
+  "balance": {
+   "credits": 812,
+   "date": "2026-12-20",
+   "source": "spend.md line 3"
+  },
+  "warnings": []
+ },
+ "warnings": [],
+ "list": [
+  "S1"
+ ],
+ "listAll": [
+  "S1",
+  "S2"
+ ],
+ "total": 36,
+ "basis": [
+  "12 s (the media list) × 3 cr/s = 36 cr. Rate: 3 cr/s at 480p draft: all 2 paid seedance_2_5 480p rows in spend.md; the newest, S9 prompt v3 (19 Dec), line 8. Alma quotes the exact price with get_cost before submitting.",
+  "15 s (the media list) × 3 cr/s = 45 cr. Rate: 3 cr/s at 480p draft: all 2 paid seedance_2_5 480p rows in spend.md; the newest, S9 prompt v3 (19 Dec), line 8. Alma quotes the exact price with get_cost before submitting."
+ ],
+ "message": "Go for the video: S1 (prompt v2). Total ≈ 36 cr.",
+ "samples": {
+  "the-lighthouse": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-master-older": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-master-unchanged": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted",
+     "2 cards on them still wait for an answer"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted; 2 cards on them still wait for an answer.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted; 2 cards on them still wait for an answer."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted",
+     "2 cards on them still wait for an answer"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted; 2 cards on them still wait for an answer.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 2 things more."
+   }
+  },
+  "sample-no-master": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-wide": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-wide-new": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-wide-portrait": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-closed": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-open": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-kit": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-checked": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-shorts": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-empty": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-cover": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-nofinal": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-takes": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-takes-texts": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-short": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-posted": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-hand": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-today": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-long": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-release-radios": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-left-start": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-left-1080": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-left-remaster": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-left-same": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-left-posting": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-left-done": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-left-released": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-left-drafting": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-left-pickups": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-left-pickupqc": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of S5 and S6 have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of S5 and S6 have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: no scene has a prompt yet; the boards of S5 and S6 have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "S4, S5 and S6 have no prompt yet",
+     "the prompts of S1, S2 and S3 have not passed their check",
+     "the boards of S5 and S6 have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: S4, S5 and S6 have no prompt yet; the prompts of S1, S2 and S3 have not passed their check; the boards of S5 and S6 have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: S4, S5 and S6 have no prompt yet; the prompts of S1, S2 and S3 have not passed their check; the boards of S5 and S6 have not passed their check; and 2 things more."
+   }
+  },
+  "sample-left-landed": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-takes-inbox": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-newer-take": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-film-numbers": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-two-scenes": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-place-engine": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-cast": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "1 sheet not locked (the Neighbour)",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 1 sheet not locked (the Neighbour); 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: the boards have no yes from you yet; 1 sheet not locked (the Neighbour); 1 video element not made at 1080p (the Neighbour)."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 sheet not locked (the Neighbour)",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 sheet not locked (the Neighbour); 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 2 things more."
+   }
+  },
+  "sample-sheet-yes": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "1 sheet not locked (the Harbourmaster (no lines))",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 1 sheet not locked (the Harbourmaster (no lines)); 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: the boards have no yes from you yet; 1 sheet not locked (the Harbourmaster (no lines)); 1 video element not made at 1080p (the Neighbour)."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 sheet not locked (the Harbourmaster (no lines))",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 sheet not locked (the Harbourmaster (no lines)); 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 2 things more."
+   }
+  },
+  "sample-cast-looks": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "3 sheets not locked (Maren, Maren Storm coat and Tobias)",
+     "4 video elements not made at 1080p (Maren Night1, Maren Night2, Maren Storm coat and Tobias Night1)",
+     "1 group picture not made or approved (The class)",
+     "1 prop not approved (P02)"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 3 sheets not locked (Maren, Maren Storm coat and Tobias); 4 video elements not made at 1080p (Maren Night1, Maren Night2, Maren Storm coat and Tobias Night1); 1 group picture not made or approved (The class); 1 prop not approved (P02).",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 4 things more."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "3 sheets not locked (Maren, Maren Storm coat and Tobias)",
+     "4 video elements not made at 1080p (Maren Night1, Maren Night2, Maren Storm coat and Tobias Night1)",
+     "1 group picture not made or approved (The class)",
+     "1 prop not approved (P02)"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 3 sheets not locked (Maren, Maren Storm coat and Tobias); 4 video elements not made at 1080p (Maren Night1, Maren Night2, Maren Storm coat and Tobias Night1); 1 group picture not made or approved (The class); 1 prop not approved (P02).",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 4 things more."
+   }
+  },
+  "sample-cast-done": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 sheets not locked (Maren and Tobias)",
+     "5 video elements not made at 1080p (Maren Night1, Maren Night2, Maren Storm coat, Tobias Night1 and Tobias Night2)",
+     "1 prop not approved (P02)"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 sheets not locked (Maren and Tobias); 5 video elements not made at 1080p (Maren Night1, Maren Night2, Maren Storm coat, Tobias Night1 and Tobias Night2); 1 prop not approved (P02).",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 3 things more."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 sheets not locked (Maren and Tobias)",
+     "5 video elements not made at 1080p (Maren Night1, Maren Night2, Maren Storm coat, Tobias Night1 and Tobias Night2)",
+     "1 prop not approved (P02)"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 sheets not locked (Maren and Tobias); 5 video elements not made at 1080p (Maren Night1, Maren Night2, Maren Storm coat, Tobias Night1 and Tobias Night2); 1 prop not approved (P02).",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 3 things more."
+   }
+  },
+  "sample-day1-script": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 sheet not locked (the Neighbour)",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 sheet not locked (the Neighbour); 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 2 things more."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 sheet not locked (the Neighbour)",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 sheet not locked (the Neighbour); 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 2 things more."
+   }
+  },
+  "sample-day1-shots": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-day1-boards": {
+   "goScenes": [
+    "S1",
+    "S2",
+    "S3"
+   ],
+   "first": {
+    "ready": true,
+    "missing": [],
+    "full": "",
+    "line": ""
+   },
+   "all": {
+    "ready": true,
+    "missing": [],
+    "full": "",
+    "line": ""
+   }
+  },
+  "sample-day1-unready": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of S1 and S2 have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of S1 and S2 have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: no scene has a prompt yet; the boards of S1 and S2 have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of S1 and S2 have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of S1 and S2 have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: no scene has a prompt yet; the boards of S1 and S2 have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-day1-takes": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour)."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-day1-waiting": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of S1 and S2 have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)",
+     "2 cards on them still wait for an answer"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of S1 and S2 have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour); 2 cards on them still wait for an answer.",
+    "line": "Not ready: no scene has a prompt yet; the boards of S1 and S2 have not passed their check; the boards have no yes from you yet; and 2 things more."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of S1 and S2 have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)",
+     "2 cards on them still wait for an answer"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of S1 and S2 have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour); 2 cards on them still wait for an answer.",
+    "line": "Not ready: no scene has a prompt yet; the boards of S1 and S2 have not passed their check; the boards have no yes from you yet; and 2 things more."
+   }
+  },
+  "sample-day1-layouts": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour)."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-day1-layouts-both": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour)."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (the Neighbour)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (the Neighbour).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-sound-picks": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-debrief": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-sound-cards": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-after-lock": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 sheets not locked (Tobias and the Assistant)",
+     "2 video elements not made at 1080p (Tobias and the Assistant)",
+     "1 group picture not made or approved (Students)",
+     "1 view not painted",
+     "2 props not approved (P01 and P02)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 sheets not locked (Tobias and the Assistant); 2 video elements not made at 1080p (Tobias and the Assistant); 1 group picture not made or approved (Students); 1 view not painted; 2 props not approved (P01 and P02).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 5 things more."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 sheets not locked (Tobias and the Assistant)",
+     "2 video elements not made at 1080p (Tobias and the Assistant)",
+     "1 group picture not made or approved (Students)",
+     "1 view not painted",
+     "2 props not approved (P01 and P02)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 sheets not locked (Tobias and the Assistant); 2 video elements not made at 1080p (Tobias and the Assistant); 1 group picture not made or approved (Students); 1 view not painted; 2 props not approved (P01 and P02).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 5 things more."
+   }
+  },
+  "sample-after-lock-library": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 sheets not locked (Tobias and the Assistant)",
+     "2 video elements not made at 1080p (Tobias and the Assistant)",
+     "1 group picture not made or approved (Students)",
+     "1 view not painted",
+     "2 props not approved (P01 and P02)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 sheets not locked (Tobias and the Assistant); 2 video elements not made at 1080p (Tobias and the Assistant); 1 group picture not made or approved (Students); 1 view not painted; 2 props not approved (P01 and P02).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 5 things more."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 sheets not locked (Tobias and the Assistant)",
+     "2 video elements not made at 1080p (Tobias and the Assistant)",
+     "1 group picture not made or approved (Students)",
+     "1 view not painted",
+     "2 props not approved (P01 and P02)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 sheets not locked (Tobias and the Assistant); 2 video elements not made at 1080p (Tobias and the Assistant); 1 group picture not made or approved (Students); 1 view not painted; 2 props not approved (P01 and P02).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 5 things more."
+   }
+  },
+  "sample-elements": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (Tobias)",
+     "1 card on them still waits for an answer"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (Tobias); 1 card on them still waits for an answer.",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 2 things more."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (Tobias)",
+     "1 card on them still waits for an answer"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (Tobias); 1 card on them still waits for an answer.",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 2 things more."
+   }
+  },
+  "sample-elements-making": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (Tobias)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (Tobias).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "no scene has a prompt yet",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "1 video element not made at 1080p (Tobias)"
+    ],
+    "full": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; 1 video element not made at 1080p (Tobias).",
+    "line": "Not ready: no scene has a prompt yet; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-trim-shots": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-frame-gaps": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompts of every scene have not passed their check",
+     "the boards of every scene have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompts of every scene have not passed their check; the boards of every scene have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  },
+  "sample-cleaned-dialogue": {
+   "goScenes": [],
+   "first": {
+    "ready": false,
+    "missing": [
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the boards have no yes from you yet; 2 views not painted."
+   },
+   "all": {
+    "ready": false,
+    "missing": [
+     "the prompt of S4 has not passed its check",
+     "the boards of S4 have not passed their check",
+     "the boards have no yes from you yet",
+     "2 views not painted"
+    ],
+    "full": "Not ready: the prompt of S4 has not passed its check; the boards of S4 have not passed their check; the boards have no yes from you yet; 2 views not painted.",
+    "line": "Not ready: the prompt of S4 has not passed its check; the boards of S4 have not passed their check; the boards have no yes from you yet; and 1 thing more."
+   }
+  }
+ }
+}
