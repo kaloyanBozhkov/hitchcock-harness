@@ -4,7 +4,14 @@
 //     list naming a file that is not there; seedance rows and a balance line in spend.md) and compares what the go makes
 //     of it (readGo, then goList, totalCredits, creditsBasis and goMessage over that review), and what What's next and
 //     the gate list make of every sample film with scenes (takesReady, goScenes), byte for byte with
-//     scripts/fixtures/go-blender/higgsfield-golden.json, written from main's code before the go knew Blender.
+//     scripts/fixtures/go-blender/higgsfield-golden.json, written from main's code before the go knew Blender. A render
+//     quote file in that film changes nothing: a Higgsfield scene never reads it.
+//   - A Blender film (- Video: Blender, style blocky), two scenes with their render quotes: each reads "0 cr · about N
+//     min to render" and is ready; the footer, title, chip and go message total the minutes at 0 credits. Without its
+//     quote a scene is held ("no render quote yet (…)"), and What's next says "S1 has no render quote yet"; a quote
+//     that does not read holds it too. Its readiness asks the boards and their yes, never a sheet, element or view.
+//   - A mixed film (- Video for S2: Higgsfield): both scenes show, the footer and the message carry both totals, the
+//     Higgsfield scene keeps its seedance warnings and its prompt check, the Blender one has neither.
 // No real film is read or written.
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
@@ -14,11 +21,12 @@ import { readScenes } from '../src/server/films/read/scenes';
 import { readSpend } from '../src/server/films/read/spend';
 import { readGo } from '../src/server/films/read/prompts';
 import { Warnings } from '../src/server/films/util';
-import { creditsBasis, goList, goMessage, totalCredits } from '../src/components/go/lib';
+import { creditsBasis, fmtMinutes, goCounts, goLabel, goList, goMessage, goQuote, goSummary, renderWords, totalCredits } from '../src/components/go/lib';
 import { takesReady } from '../src/components/edit/takesReady';
 import { goScenes } from '../src/components/lib/derive';
 import { mockFilms, mockState } from '../src/fixtures/mock';
-import type { FilmState } from '../src/server/types';
+import { briefVideo, type FilmVideo } from '../src/lib/video';
+import type { FilmState, SceneRef } from '../src/server/types';
 
 const GOLDEN = path.resolve('scripts/fixtures/go-blender/higgsfield-golden.json');
 const root = mkdtempSync(path.join(os.tmpdir(), 'go-blender-test-'));
@@ -94,6 +102,127 @@ async function readAll(dir: string): Promise<string> {
   }, null, 1);
 }
 
+const quote = (minutes: unknown, basis = 'S1 previz take 4: 1.8 min a run on the beauty lane (blender-runs.log, 3 runs) × 8 for the blocky style\'s beauty draft') =>
+  JSON.stringify({ minutes, resolution: '480p', basis, written: '2026-12-22', note: 'an unknown key is ignored' });
+
+/** A film's scenes and go as the app reads them, with its Video lines. */
+async function readFilm(dir: string, video: FilmVideo | undefined) {
+  const ctx = { dir, warn: new Warnings() };
+  const lines = (await readSpend(ctx))?.lines ?? [];
+  const { scenes } = await readScenes(ctx, lines, [], video);
+  return { scenes, review: await readGo(ctx, path.basename(dir), scenes, lines, undefined, undefined, video) };
+}
+
+/** A sample film whose boards passed and have the user's yes, and whose go can start (sample-day1-boards: S1 to S3), its
+ *  scenes on `video` with what the reader made of each scene's render quote, and no prompts but `keep`'s. `bare`: none
+ *  of Higgsfield's references made (no video element, no painted view). */
+function blenderState(video: FilmVideo, quotes: Record<string, SceneRef['renderQuote']>, { keep = [] as string[], bare = true } = {}): FilmState {
+  const s = mockState('sample-day1-boards') as FilmState;
+  return {
+    ...s, video,
+    scenes: s.scenes.map((sc) => ({ ...sc, promptVersions: keep.includes(sc.id) ? sc.promptVersions : [], ...(quotes[sc.id] ? { renderQuote: quotes[sc.id] } : {}) })),
+    ...(bare ? {
+      characters: s.characters.map((c) => ({ ...c, element: undefined })),
+      locations: s.locations.map((l) => ({ ...l, views: [], plates: undefined, master: undefined })),
+    } : {}),
+  };
+}
+const S3_QUOTE = { minutes: 5, path: 'blender/S3/S3-render-quote.json' };
+
+async function blenderFilm(): Promise<void> {
+  const dir = path.join(root, 'blender');
+  const video = briefVideo('- Video: Blender, style blocky\n');
+  await write(dir, 'brief.md', '# Brief\n\n- Video: Blender, style blocky\n');
+  await write(dir, 'spend.md', '# Spend\n\nHiggsfield balance 812 cr on 2026-12-20.\n');
+  for (const [id, secs, minutes] of [['S1', 11.6, 13.2], ['S2', 13, 17]] as const) {
+    await write(dir, `generations/${id}/${id}-scene.md`, SCENE(id, `Scene ${id}`, secs, 2));
+    await write(dir, `generations/${id}/${id}-shots.json`, SHOTS(secs));
+    await write(dir, `blender/${id}/${id}-render-quote.json`, quote(minutes));
+  }
+  // SC1, SC2: the quote file, read for the Go page and kept in the state
+  const { scenes, review } = await readFilm(dir, video);
+  const [s1, s2] = review.scenes;
+  check(JSON.stringify(scenes.map((sc) => sc.renderQuote)) === JSON.stringify([{ minutes: 13.2, path: 'blender/S1/S1-render-quote.json' }, { minutes: 17, path: 'blender/S2/S2-render-quote.json' }]), 'each Blender scene keeps its render quote in the state');
+  check(s1.route === 'blender' && s1.ready && !s1.blockers.length && !s1.warnings.length && s1.credits === 0 && !s1.prompt && s1.duration === 12, `S1 is ready at 0 credits, 12 s, no prompt asked (${JSON.stringify(s1.blockers)})`);
+  check(JSON.stringify(s1.render) === JSON.stringify({ minutes: 13.2, basis: 'S1 previz take 4: 1.8 min a run on the beauty lane (blender-runs.log, 3 runs) × 8 for the blocky style\'s beauty draft', resolution: '480p', path: 'blender/S1/S1-render-quote.json' }), 'its quote: the minutes, where they came from, 480p, its file');
+  check(review.renderMinutes === 30.2 && !review.rate && !review.warnings.length, `the review: 30.2 render minutes, no seedance rate or warning (${JSON.stringify(review.warnings)})`);
+
+  // SC3, SC4: the words
+  check(renderWords(s1) === '0 cr · about 14 min to render' && renderWords(s2) === '0 cr · about 17 min to render', `the cards: "${renderWords(s1)}", "${renderWords(s2)}"`);
+  check(creditsBasis(s1, review).includes('blender-runs.log, 3 runs') && creditsBasis(s1, review).includes('blender/S1/S1-render-quote.json'), `on hover, where the minutes came from and the file: "${creditsBasis(s1, review)}"`);
+  const ready = goList(review, false).filter((s) => s.ready);
+  check(goQuote(ready).cr === '0 cr' && goCounts(ready, review.rate) === '2 renders · 25 s · about 31 min to render', `the footer: "${goQuote(ready).cr}", "${goCounts(ready, review.rate)}"`);
+  check(`Go for the video · ${goSummary(ready)}` === 'Go for the video · 2 renders · 0 cr · about 31 min', `the title: "Go for the video · ${goSummary(ready)}"`);
+  check(goMessage(ready) === 'Go for the video: S1, S2 (Blender renders). Total 0 cr, about 31 min to render.', `the go: "${goMessage(ready)}"`);
+  check(goLabel(ready) === 'Go · S1 S2 · 0 cr · about 31 min', `its chip: "${goLabel(ready)}"`);
+  check(goMessage([s1]) === 'Go for the video: S1 (Blender render). Total 0 cr, about 14 min to render.', `one scene: "${goMessage([s1])}"`);
+  check(goSummary([], true) === '0 renders · 0 cr' && goCounts([], undefined, true) === '0 renders · 0 s', 'nothing ready yet on a Blender film: renders, not generations, and no rate');
+  check(JSON.stringify([0.4, 1, 13.2, 31, 60, 65].map(fmtMinutes)) === JSON.stringify(['under 1 min', 'about 1 min', 'about 14 min', 'about 31 min', 'about 1 h', 'about 1 h 5 min']), 'minutes in words: under 1 min, rounded up, hours');
+
+  // SC5: readiness asks the boards and the quotes, never Higgsfield's references
+  const quotes = { ...Object.fromEntries(scenes.map((sc) => [sc.id, sc.renderQuote])), S3: S3_QUOTE };
+  const all = (s: FilmState) => s.scenes.map((sc) => sc.id);
+  const bs = blenderState(video!, quotes);
+  const r = takesReady(bs, all(bs));
+  check(r.ready && JSON.stringify(goScenes(bs, [])) === JSON.stringify(all(bs)), `with its quotes and its boards' yes, the go can start (${r.line})`);
+  const hfSame = takesReady({ ...bs, video: undefined }, all(bs));
+  check(!hfSame.ready && hfSame.missing.some((m) => /video element/.test(m)) && hfSame.missing.some((m) => /prompt/.test(m)), `the same film on Higgsfield waits for prompts and references (${hfSame.line})`);
+  const noBoards = takesReady({ ...bs, feed: { ...bs.feed!, approvals: [] } }, all(bs));
+  check(!noBoards.ready && noBoards.missing.includes('the boards have no yes from you yet'), `the boards' yes still holds it (${noBoards.line})`);
+
+  // without its quote file: held, on the page and in What's next
+  await fs.rm(path.join(dir, 'blender/S1/S1-render-quote.json'));
+  const gone = await readFilm(dir, video);
+  const g1 = gone.review.scenes[0];
+  check(!('renderQuote' in gone.scenes[0]) && !g1.ready && JSON.stringify(g1.blockers) === JSON.stringify(['no render quote yet (blender/S1/S1-render-quote.json)']) && g1.credits === undefined && gone.review.renderMinutes === 17,
+    `no quote file: S1 not ready (${JSON.stringify(g1.blockers)}), no credits, 17 minutes left`);
+  const held = takesReady(blenderState(video!, { S2: quotes.S2, S3: S3_QUOTE }), all(bs));
+  check(!held.ready && held.missing[0] === 'S1 has no render quote yet' && !goScenes(blenderState(video!, { S2: quotes.S2, S3: S3_QUOTE }), []).length, `What's next: "${held.line}"`);
+  // a quote that does not read
+  await write(dir, 'blender/S1/S1-render-quote.json', quote(0));
+  await write(dir, 'blender/S2/S2-render-quote.json', quote(12, ' '));
+  const broken = await readFilm(dir, video);
+  check(JSON.stringify(broken.review.scenes.map((s) => s.blockers)) === JSON.stringify([['the render quote does not read: minutes must be a number above 0'], ['the render quote does not read: basis must say where the minutes came from']]), `a quote that does not read holds its scene (${JSON.stringify(broken.review.scenes.map((s) => s.blockers))})`);
+  const unread = takesReady(blenderState(video!, { ...Object.fromEntries(broken.scenes.map((sc) => [sc.id, sc.renderQuote])), S3: S3_QUOTE }), all(bs));
+  check(unread.missing[0] === 'the render quotes of S1 and S2 do not read', `What's next: "${unread.missing[0]}"`);
+  await write(dir, 'blender/S1/S1-render-quote.json', '{"minutes": 14,');
+  check((await readFilm(dir, video)).review.scenes[0].blockers[0] === 'the render quote does not read: it is not valid JSON', 'a file that is not JSON: "it is not valid JSON"');
+}
+
+async function mixedFilm(): Promise<void> {
+  const dir = path.join(root, 'mixed');
+  const video = briefVideo('- Video: Blender, style blocky\n- Video for S2: Higgsfield\n');
+  await write(dir, 'spend.md', SPEND);
+  await write(dir, 'cast/C01-anna/C01-sheet-v2.png', 'x');
+  await write(dir, 'generations/S1/S1-scene.md', SCENE('S1', 'The bakery', 12, 2));
+  await write(dir, 'generations/S1/S1-shots.json', SHOTS(12));
+  await write(dir, 'blender/S1/S1-render-quote.json', quote(14));
+  await write(dir, 'generations/S2/S2-scene.md', SCENE('S2', 'The door', 15, 2));
+  await write(dir, 'generations/S2/S2-shots.json', SHOTS(15));
+  await write(dir, 'generations/S2/prompt/S2-prompt-v1.txt', 'SCENE CONTEXT: 15 seconds. 2 shots.\nANNA leaves.\n');
+  await write(dir, 'generations/S2/prompt/S2-check-v1.txt', 'S2 v1\nPASS\n');
+  await write(dir, 'generations/S2/prompt/S2-media-v1.json', JSON.stringify({ settings: { model: 'kling_2_6', resolution: '480p', draft: true, duration: 15 }, media: [{ file: 'cast/C01-anna/C01-sheet-v2.png', role: 'image', tag: 'ANNA' }] }));
+  const { scenes, review } = await readFilm(dir, video);
+  const [s1, s2] = review.scenes;
+  check(s1.route === 'blender' && s1.ready && !s1.warnings.length && s1.credits === 0 && !s1.prompt, 'S1 on Blender: ready at 0 credits, no seedance warning, no prompt');
+  check(!('route' in s2) && !('render' in s2) && s2.ready && s2.credits === 45 && s2.prompt?.version === 'v1' && s2.warnings.includes('model kling_2_6, not seedance_2_5'), `S2 on Higgsfield: its prompt, 45 cr, its seedance warning (${JSON.stringify(s2.warnings)})`);
+  check(!('renderQuote' in scenes[1]) && review.renderMinutes === 14 && review.rate?.crPerSec === 3, 'S2 keeps no render quote; the review has the minutes and the seedance rate');
+  const ready = goList(review, false).filter((s) => s.ready);
+  check(goQuote(ready).cr === '≈ 45 cr' && goCounts(ready, review.rate) === '1 generation · 1 render · 15 s at 3 cr/s · about 14 min to render', `the footer: "${goQuote(ready).cr}", "${goCounts(ready, review.rate)}"`);
+  check(goMessage(ready) === 'Go for the video: S2 (prompt v1); S1 (Blender render). Total ≈ 45 cr, about 14 min to render.', `the go: "${goMessage(ready)}"`);
+  check(goLabel(ready) === 'Go · S1 S2 · ≈ 45 cr · about 14 min', `its chip: "${goLabel(ready)}"`);
+  // its readiness: S2's prompt is checked, S1's quote is asked
+  // (S2 on Higgsfield needs its references made: the sample's are)
+  const bs = blenderState(video!, { S1: scenes[0].renderQuote, S3: S3_QUOTE }, { keep: ['S2'], bare: false });
+  const r = takesReady(bs, ['S1', 'S2', 'S3']);
+  check(r.ready && JSON.stringify(goScenes(bs, [])) === '["S1","S2","S3"]', `with S2's prompt checked and S1's and S3's quotes, the go can start (${r.line})`);
+  const unchecked = blenderState(video!, { S1: scenes[0].renderQuote, S3: S3_QUOTE }, { bare: false });
+  const u = takesReady(unchecked, ['S1', 'S2', 'S3']);
+  check(!u.ready && u.missing[0] === 'S2 has no prompt yet' && !goScenes(unchecked, []).length, `S2 with no prompt holds it, S1 and S3 do not: "${u.line}"`);
+  const bare = takesReady(blenderState(video!, { S1: scenes[0].renderQuote, S3: S3_QUOTE }, { keep: ['S2'] }), ['S1', 'S2', 'S3']);
+  check(!bare.ready && bare.missing.some((m) => /video element/.test(m)), `S2 on Higgsfield still needs its references: "${bare.line}"`);
+}
+
 async function main(): Promise<void> {
   const hf = path.join(root, 'higgsfield');
   await higgsfieldFilm(hf);
@@ -111,6 +240,14 @@ async function main(): Promise<void> {
     const at = a.findIndex((l, i) => l !== b[i]);
     console.log(`  first difference, line ${at + 1}:\n  golden: ${a[at]}\n  now:    ${b[at]}`);
   }
+  // a render quote file in a Higgsfield film is never read: the go and the state are as they were
+  await write(hf, 'blender/S1/S1-render-quote.json', quote(14));
+  const again = await readAll(hf);
+  const { scenes } = await readScenes({ dir: hf, warn: new Warnings() }, [], []);
+  check(`${again}\n` === golden && scenes.every((sc) => !('renderQuote' in sc)), 'a render quote file in a Higgsfield film changes nothing');
+
+  await blenderFilm();
+  await mixedFilm();
 
   console.log(bad ? `\n${bad} failed` : '\nall passed');
   if (bad) process.exit(1);
