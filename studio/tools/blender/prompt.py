@@ -10,6 +10,7 @@ out). --json prints {"style", "version", "kind", "prompt", "avoid", "generator"}
 endpoint or null. Exit 0 ok, 1 an empty description or a style with problems, 2 no such style.
 
     assemble(style, description, kind='character') -> str   the prompt, for a resolved style (style.load)
+    clean_description(s) -> str                 the description as it goes in: no spaces, commas or full stop at its ends
 Standard library only. Tested by tools/blender/test_style.py and the app's scripts/style-presets-test.ts."""
 import argparse, json, os, sys
 
@@ -25,7 +26,7 @@ def _part(s):
     return s.strip(' \t\n,')
 
 
-def _description(s):
+def clean_description(s):
     """The description as a part: also without a full stop at its end."""
     return _part(_part(s).removesuffix('.'))
 
@@ -33,7 +34,7 @@ def _description(s):
 def assemble(style, description, kind='character'):
     """prompt_prefix, the description (without a full stop at its end), then the kind's suffix, joined with ", "."""
     m = style['modelling']
-    parts = (_part(m['prompt_prefix']), _description(description), _part(m[f'{kind}_suffix']))
+    parts = (_part(m['prompt_prefix']), clean_description(description), _part(m[f'{kind}_suffix']))
     return ', '.join(p for p in parts if p)
 
 
@@ -60,7 +61,7 @@ def main():
         sys.exit(1)
     if A.film and ref and ref != style['id']:
         sys.exit(f'the film\'s style is {style["id"]}, not {ref}; leave the style out with --film')
-    if not _description(description):
+    if not clean_description(description):
         sys.exit('the description is empty; say what the model is, e.g. "a grumpy baker in an apron"')
 
     prompt = assemble(style, description, A.kind)

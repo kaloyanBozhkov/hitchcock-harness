@@ -64,7 +64,7 @@ def quote(film, cid, prompt_line=None, image=None, endpoint_id=None, go=None, at
     if ep['kind'] != kind:
         raise fal.FalError(f'{eid} is a {ep["kind"]} endpoint; {"--prompt" if kind == "3d-text" else "--image"} needs {kind}')
     if kind == '3d-text':
-        if not prompts._description(prompt_line):
+        if not prompts.clean_description(prompt_line):
             raise fal.FalError('the character line is empty; say who the character is, e.g. "a grumpy baker in an apron"')
         item = {ep['fields']['prompt']: prompts.assemble(styles.load(None, film), prompt_line)}
     else:
