@@ -1,9 +1,9 @@
 # tools/fal
 
-Every paid generation of a Blender film (3D models, paid rigs, voices) goes through fal.ai, with one key. A job is
-priced, quoted on a card, checked against the film's € budget, and only then run; its `spend.md` row is written when it
-is submitted, and its receipt is the model's `generated` provenance. Standard library only (urllib); run from the studio
-folder with `.venv/bin/python`.
+Every paid generation of a Blender film (3D models, paid rigs, voices, concept pictures) goes through fal.ai, with one
+key. A job is priced, quoted on a card, checked against the film's € budget, and only then run; its `spend.md` row is
+written when it is submitted, and its receipt is the model's `generated` provenance. Standard library only (urllib);
+run from the studio folder with `.venv/bin/python`.
 
 - `fal.py`: the commands (below).
 - `fallib.py`: the client the commands and the other tools use (`tools/blender/generate.py`, rigging, and the voices of a
@@ -18,6 +18,9 @@ folder with `.venv/bin/python`.
 never printed. The app never passes it to Alma or to any program it starts; the tools read it themselves, from the
 environment first (a person in a terminal), else from `$HARNESS_APP/.env.local` (the app gives Alma `HARNESS_APP`), else
 from the `.env.local` of the studio's parent folder. There is no `--key`.
+
+`fal.py settle` reads fal's billing events, which needs a key with the BILLING (or FULL) scope (fal.ai › API keys). With
+an API-only key, quotes and runs work and the rows stay `about $…`.
 
 It travels only as `Authorization: Key …`, only to fal's queue, API and upload hosts (`queue.fal.run`, `api.fal.ai`,
 `rest.fal.ai`), never on an upload's PUT or a download, and never through a redirect. A status or result address fal
@@ -38,6 +41,7 @@ only.
 | `HARNESS_FAL_ENDPOINTS` | the endpoints that are on, comma-separated catalogue ids | the catalogue's `"on": true` ones |
 | `HARNESS_FAL_DEFAULT_3D_TEXT` | the text-to-3D endpoint when neither the style nor the command names one | the catalogue's `default_for: "3d-text"` |
 | `HARNESS_FAL_DEFAULT_3D_IMAGE` | the same for image-to-3D | the catalogue's `default_for: "3d-image"` |
+| `HARNESS_FAL_DEFAULT_IMAGE` | the same for text-to-image (a concept picture) | the catalogue's `default_for: "image"` |
 | `HARNESS_FAL_DEFAULT_VOICE` | the voice endpoint of a Blender film's voice candidates when the command names none | the catalogue's `default_for: "voice"` |
 | `HARNESS_FAL_BUDGET_EUR` | the default cap per film, in € (a number above 0) | the catalogue's `default_budget_eur` (10) |
 | `HARNESS_FAL_EUR_PER_USD` | the € per $ rate for quotes and the cap | the catalogue's `eur_per_usd.rate` |
@@ -59,19 +63,25 @@ an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_F
 | `eur_per_usd` | `{rate, checked, source}`: the € per $ rate and the day it was read |
 | `endpoints.<id>` | one endpoint, its fal id (lower case, `owner/model`, more `/parts` allowed) |
 | `.label` | its name on cards and rows (`service` is `fal.ai · <label>`) |
-| `.kind` | `3d-text`, `3d-image`, `rig`, `voice`, `voice-clone` or `sfx` |
+| `.kind` | `3d-text`, `3d-image`, `rig`, `image`, `voice`, `voice-clone` or `sfx` |
 | `.on` | on unless the setting says otherwise |
 | `.default_for` | the default of its kind (one per kind, on and not blocked) |
 | `.blocked` | why it can never be used; naming it anywhere is refused or warned with these words (Hunyuan3D: its licence does not cover the EU) |
 | `.fields` | the client's role names (`prompt`, `image`, `model`, `height`, `text`, `voice`, `reference`) to the endpoint's input keys; every one is needed in an input; a dotted key is a nested one (`voice_setting.voice_id`) |
+| `.style_fields` | optional: where a style's limits go, set by `tools/blender/generate.py` only for the keys named. `faces`: `{"key", "min", "max"}`, the input that takes the style's `poly_budget` (Tripo `face_limit`, TRELLIS `decimation_target`, Meshy `target_polycount`), clamped to `min` and `max` with a warning; `avoid`: the input that takes the style's avoid words (Tripo H3.1 `negative_prompt`). Unlike `fields`, these are never needed in an input |
 | `.defaults` | input values put under each input |
-| `.output` | the result key of the file (`{url, content_type, file_name, file_size}`); a dotted path allowed (`model_urls.glb`) |
+| `.output` | the result key of the file (`{url, content_type, file_name, file_size}`); a dotted path allowed (`model_urls.glb`), a number in it a list's index (`images.0`) |
 | `.ext` | the file's extension |
-| `.price` | `{usd, unit, by, note, checked, page}`: the list price and the day it was read on fal.ai. `unit` is `request`, or `1000 characters` with `by`, the role whose text is counted: a request then costs `usd` × its characters / 1000 |
+| `.price` | `{usd, unit, by, priced_as, note, checked, page}`: the list price and the day it was read on fal.ai. `unit` is `request`, or `1000 characters` with `by`, the role whose text is counted: a request then costs `usd` × its characters / 1000. `priced_as`: the input values the price is for (`{"texture": "standard"}`); when fal gives no estimate, an input that sets one of them otherwise is refused, since its price is not known (a key left out takes fal's default, which these are) |
 | `.keep` | result keys (dotted allowed) copied, scrubbed, into the receipt's `"result"` (`custom_voice_id`, a clone's voice) |
 
 `fal.py check-catalogue` names every problem, one line each. A price read over 90 days ago is still used, and the quote
 says so.
+
+The `image` kind (`fal-ai/flux-2`, FLUX.2 text-to-image, $0.012 a 1-megapixel picture) makes a concept picture for
+image-to-3D when there is no cast pick yet (experiments, the Workshop). It has no command of its own: write the input
+file with the prompt `tools/blender/prompt.py <style> "<line>"` prints, then `fal.py quote … --at sheet` and `fal.py run`,
+with a card and a row like any paid job. `tools/blender/generate.py` stays 3D only.
 
 ## The film's cap
 
@@ -134,30 +144,36 @@ The receipt (`generated` provenance plus run facts):
 
 ```json
 {"service": "fal.ai · Tripo v2.5 image-to-3D", "endpoint": "tripo3d/tripo/v2.5/image-to-3d", "job_id": "<request id>",
- "cost": {"amount": 0.3, "currency": "USD"}, "cost_eur": 0.28, "cost_from": "about (fal estimate)", "quote": "C01-model-1",
+ "cost": {"amount": 0.3, "currency": "USD"}, "cost_eur": 0.2803, "cost_from": "about (fal estimate)", "quote": "C01-model-1",
  "submitted": "<UTC>", "finished": "<UTC>", "inference_s": 41.2, "file": "C01-tripo-v2-5-image-to-3d-1.glb",
  "inputs": ["cast/C01-anna/pick.png"]}
 ```
 
 ## The price
 
-`fal.py price <endpoint> [--input FILE]` and every quote: fal's estimate for the inputs (with a key; the film files are
-left out of what is priced), else its unit price, else the catalogue's price with its date. With no key only the
-catalogue's is there, and the quote says so. A voice is priced by its characters: the catalogue's (or fal's unit) price
+`fal.py price <endpoint> [--input FILE]` and every quote: fal's estimate for the inputs (with a key), else the
+catalogue's price with its date. The estimate sees each film file as a placeholder link with the file's extension
+(`https://example.com/placeholder.png`), since fal's estimators need the field there; the placeholder goes only to the
+estimate, never to a job, a card, a quote, a receipt or a row. fal's unit price is used only for a voice, when its unit
+is characters: its other units ("units", "credits", "generations") are not a request's price. With no key only the
+catalogue's is there, and the quote says so. Every € is kept to four places (a $0.30 model is €0.2803, a $0.012
+picture €0.0112), so that parts of a cent add up against the cap. A voice is priced by its characters: the catalogue's (or fal's unit) price
 per 1000 characters × each request's characters; its row's units cell reads `<n> characters` and its rate
-`$0.08 a 1000 characters`. Prices are fal's list prices in dollars; the € is at the dated rate.
+`$0.08 a 1000 characters`. Any other row's units are fal's billing unit in words (`1 generation`, `1 rig`; `1 request`
+from the catalogue) and its rate `$0.30 a request`. Prices are fal's list prices in dollars; the € is at the dated rate.
 
 ## The spend row and settle
 
 One row per fal request, after the last row of the film's spend table, at submission:
 
 ```
-| 2026-12-21 | 2 Characters | fal.ai · Tripo v2.5 image-to-3D | <request id> | 1 request | $0.30 a request | about $0.30 (€0.28) | C01 model v1 source | C01 Anna model | go on GO-FAL-C01-model-1 |
+| 2026-12-21 | 2 Characters | fal.ai · Tripo v2.5 image-to-3D | <request id> | 1 request | $0.30 a request | about $0.30 (€0.2803) | C01 model v1 source | C01 Anna model | go on GO-FAL-C01-model-1 |
 ```
 
 A covered job's go cell is `<the --go words> (card GO-FAL-…)`. `fal.py settle <film>` looks every `about $` fal.ai row up
-in fal's billing events and rewrites its cost cell to what fal billed, `$0.28 (€0.26)`; a row fal has not billed yet is
-left as it is (run it again later). Only that cell of that row is ever rewritten. The app reads these rows as fal.ai
+in fal's billing events and rewrites its cost cell to what fal billed, `$0.28 (€0.2616)`; a row fal has not billed yet is
+left as it is (run it again later). Only that cell of that row is ever rewritten. It needs a key with the BILLING (or
+FULL) scope (The key, above). The app reads these rows as fal.ai
 dollars (`src/server/films/read/spend.ts`); the `(€…)` is the film's own record of the € at the day's rate.
 
 A row whose job cell reads `unknown: check fal.ai › Requests` (the connection broke after sending) is never settled:

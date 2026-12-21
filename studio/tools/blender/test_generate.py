@@ -8,8 +8,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'fal'))
-import model, prompt as prompts, style as styles
-from test_fal import Fal, TRIPO, eur
+import fallib as fal, model, prompt as prompts, style as styles
+from test_fal import Fal, TRIPO, TRELLIS, MESHY, RIG, NEW_FILM, say
 
 GENERATE = os.path.join(HERE, 'generate.py')
 TEXT = 'tripo3d/h3.1/text-to-3d'
@@ -35,8 +35,74 @@ class Generate(Fal):
         self.assertTrue(out.startswith('quote C01-model-1: '), out)
         q = self.quote_file()
         self.assertEqual(q['endpoint'], TEXT)
-        self.assertEqual(q['items'][0]['input'], {'prompt': prompts.assemble(styles.load(None, self.film), 'a grumpy baker in an apron')})
-        self.assertEqual((q['what'], q['label'], q['stage']), ('C01 Anna model', 'C01 model v1 source', '2 Characters'))
+        st = styles.load(None, self.film)
+        self.assertEqual(q['items'][0]['input'], {'face_limit': 15000, 'negative_prompt': st['modelling']['avoid'],
+                                                  'prompt': prompts.assemble(st, 'a grumpy baker in an apron')})
+        self.assertEqual((q['what'], q['label'], q['stage']), ('C01 Anna model · 15,000 faces', 'C01 model v1 source', '2 Characters'))
+
+    def test_style_limits_per_endpoint(self):
+        for eid, want in ((MESHY, {'target_polycount': 15000}), (TRELLIS, {'decimation_target': 15000}),
+                          (TRIPO, {'face_limit': 15000})):
+            code, _, err = self.gen('quote', self.film, '--cid', 'C01', '--image', 'cast/C01-anna/pick.png', '--endpoint', eid)
+            self.assertEqual((code, err), (0, ''), eid)
+            qid = sorted(os.listdir(os.path.join(self.film, 'fal', 'quotes')))[-1][:-5]
+            self.assertEqual(self.quote_file(qid)['items'][0]['input'],
+                             {**fal.endpoint(eid)['defaults'], **want, 'image_url': {'file': 'cast/C01-anna/pick.png'}}, eid)
+        import generate
+        self.assertEqual(generate.style_inputs(fal.endpoint(RIG), styles.load(None, self.film)), ({}, None, []))
+
+    def test_poly_budget_clamped_with_a_warning(self):
+        p = styles.frozen(self.film)
+        with open(p, encoding='utf-8') as fh:
+            st = json.load(fh)
+        st['modelling']['poly_budget'] = 500
+        with open(p, 'w', encoding='utf-8') as fh:
+            json.dump(st, fh)
+        code, _, err = self.gen('quote', self.film, '--cid', 'C01', '--prompt', 'a baker')
+        self.assertEqual((code, err), (0, f'warning: the style\'s poly budget 500 is below {TEXT}\'s face_limit minimum 1000; '
+                                          '1000 is sent\n'))
+        q = self.quote_file()
+        self.assertEqual((q['items'][0]['input']['face_limit'], q['what']), (1000, 'C01 Anna model · 1,000 faces'))
+
+    def test_frozen_style_wins(self):
+        code, out, err = self.gen('quote', self.film, '--cid', 'C01', '--prompt', 'a baker', '--style', 'cute')
+        self.assertEqual((code, out, err), (1, '', 'the film\'s style is blocky v1, not cute; a film keeps its frozen style '
+                                                   '(leave out --style, or use an experiment film without one)\n'))
+        self.assertEqual(self.gen('quote', self.film, '--cid', 'C01', '--prompt', 'a baker', '--style', 'blocky')[0], 0)
+        self.assertEqual(self.quote_file()['what'], 'C01 Anna model · 15,000 faces')
+
+    def test_experiment_film_takes_any_style(self):
+        film = os.path.join(self.d, 'experiment')
+        r = subprocess.run([sys.executable, NEW_FILM, film, '--title', 'Experiment', '--code', 'EX'], env=self.env,
+                           capture_output=True, text=True, cwd=STUDIO)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        os.makedirs(os.path.join(film, 'cast', 'C01-baker'))
+        code, _, err = self.gen('quote', film, '--cid', 'C01', '--prompt', 'a baker')
+        self.assertEqual(code, 2)
+        self.assertTrue(err.endswith('no frozen style; run tools/blender/style.py copy --film ' + film + ', or give --style <id>\n'), err)
+        for style, faces in (('blocky', 15000), ('cute', 30000)):
+            code, _, err = self.gen('quote', film, '--cid', 'C01', '--prompt', 'a baker', '--style', style)
+            self.assertEqual((code, err), (0, ''), style)
+        qs = [self.quote_file_in(film, f'C01-model-{n}') for n in (1, 2)]
+        self.assertEqual([q['items'][0]['input']['face_limit'] for q in qs], [15000, 30000])
+        self.assertEqual([q['what'] for q in qs], ['C01 Baker model · style blocky v1 · 15,000 faces',
+                                                   'C01 Baker model · style cute v1 · 30,000 faces'])
+        self.assertEqual(qs[1]['items'][0]['input']['prompt'], prompts.assemble(styles.load('cute'), 'a baker'))
+
+    def test_blender_film_without_its_copy_takes_only_its_brief_style(self):
+        os.remove(styles.frozen(self.film))
+        for more in ((), ('--style', 'cute')):
+            code, out, err = self.gen('quote', self.film, '--cid', 'C01', '--prompt', 'a baker', *more)
+            self.assertEqual((code, out), (2, ''), more)
+            self.assertIn('run tools/blender/style.py copy --film', err)
+            self.assertIn('(the brief says style blocky' + (', not cute' if more else '') + '; a Blender film quotes in its own style)', err)
+        code, _, err = self.gen('quote', self.film, '--cid', 'C01', '--prompt', 'a baker', '--style', 'blocky')
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(self.quote_file()['what'], 'C01 Anna model · style blocky v1 · 15,000 faces')
+
+    def quote_file_in(self, film, qid):
+        with open(os.path.join(film, 'fal', 'quotes', f'{qid}.json'), encoding='utf-8') as fh:
+            return json.load(fh)
 
     def test_style_generator_used_when_on_else_default_with_warning(self):
         self.generator('fal-ai/trellis-2')
@@ -59,7 +125,7 @@ class Generate(Fal):
         self.assertEqual(self.gen('quote', self.film, '--cid', 'C01', '--image', 'cast/C01-anna/pick.png')[0], 0)
         c = self.card('GO-FAL-C01-model-1')
         self.assertEqual((c['ask'], c['at']), ('go', 'sheet'))
-        self.assertTrue(c['cost'].startswith(f'€{eur(0.3):.2f} '), c['cost'])
+        self.assertTrue(c['cost'].startswith(f'€{say(0.3)} '), c['cost'])
         self.assertEqual(self.gen('run', self.film, '--quote', 'C01-model-1')[0], 3)
         self.answer('GO-FAL-C01-model-1', True)
         code, out, err = self.gen('run', self.film, '--quote', 'C01-model-1')

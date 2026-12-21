@@ -18,12 +18,13 @@ FAL = os.path.join(HERE, 'fal.py')
 NEW_FILM = os.path.join(STUDIO, 'tools', 'film', 'new_film.py')
 KEY = 'test-key-NOT-REAL-' + os.urandom(8).hex()
 TRIPO = 'tripo3d/tripo/v2.5/image-to-3d'
+TRELLIS, MESHY, RIG, FLUX = 'fal-ai/trellis-2', 'fal-ai/meshy/v6/image-to-3d', 'fal-ai/meshy/rigging', 'fal-ai/flux-2'
 HUNYUAN = 'fal-ai/hunyuan-3d/v3.1/pro/image-to-3d'
 ELEVEN, MINIMAX, CLONE, KOKORO = ('elevenlabs/tts/eleven-v4', 'fal-ai/minimax/speech-2.8-hd', 'fal-ai/minimax/voice-clone',
                                   'fal-ai/kokoro/american-english')
 RATE = fallib.catalogue()['eur_per_usd']['rate']
-SETTINGS = ('FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE', 'HARNESS_FAL_DEFAULT_VOICE',
-            'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL', 'HARNESS_APP')
+SETTINGS = ('FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE', 'HARNESS_FAL_DEFAULT_IMAGE',
+            'HARNESS_FAL_DEFAULT_VOICE', 'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL', 'HARNESS_APP')
 
 
 def tmpdir(prefix):
@@ -32,7 +33,12 @@ def tmpdir(prefix):
 
 
 def eur(usd):
-    return round(usd * RATE, 2)
+    return round(usd * RATE, 4)
+
+
+def say(usd):
+    """The € of a request as its row and card write it."""
+    return fallib.cents(eur(usd))
 
 
 class Fal(unittest.TestCase):
@@ -58,6 +64,7 @@ class Fal(unittest.TestCase):
         self.stand.audio = FILE_BYTES
         self.stand.uploads.clear()
         self.stand.billing_calls.clear()
+        self.stand.estimates.clear()
         self.env = {k: v for k, v in os.environ.items() if k not in SETTINGS}
         self.env.update({'HARNESS_APP': self.app, 'FAL_KEY': KEY, 'HARNESS_FAL_TEST_URL': self.stand.url,
                          'PYTHONDONTWRITEBYTECODE': '1'})
@@ -247,12 +254,13 @@ class Settings(Fal):
 
 class Price(Fal):
     def test_price_estimate_then_unit_then_table(self):
-        self.assertEqual(self.fal('price', TRIPO)[:2], (0, f'$0.30 (€{eur(0.3):.2f}) · fal estimate\n'))
+        self.assertEqual(self.fal('price', TRIPO)[:2], (0, f'$0.30 (€{say(0.3)}) · fal estimate\n'))
         self.stand.scenario['estimate'] = 'not_supported'
-        self.assertEqual(self.fal('price', TRIPO)[:2], (0, f'$0.25 (€{eur(0.25):.2f}) · fal unit price\n'))
-        self.stand.scenario['unit_price'] = None
         checked = fallib.catalogue()['endpoints'][TRIPO]['price']['checked']
-        self.assertEqual(self.fal('price', TRIPO)[:2], (0, f'$0.30 (€{eur(0.3):.2f}) · price table, checked {checked}\n'))
+        # fal's unit price per request is not used either (#51): only a unit of characters is a price to trust
+        self.assertEqual(self.fal('price', TRIPO)[:2], (0, f'$0.30 (€{say(0.3)}) · price table, checked {checked}\n'))
+        self.stand.scenario['unit_price'] = None
+        self.assertEqual(self.fal('price', TRIPO)[:2], (0, f'$0.30 (€{say(0.3)}) · price table, checked {checked}\n'))
 
     def test_price_key_refused_uses_table(self):
         self.stand.scenario['refuse'] = '/api/v1/models/pricing'
@@ -272,6 +280,124 @@ class Price(Fal):
         ep['price'] = {**ep['price'], 'checked': (datetime.date.today() - datetime.timedelta(days=91)).isoformat()}
         p = fallib.price(ep, [{}])
         self.assertTrue(fallib.price_words(p).endswith(', over 90 days ago'), fallib.price_words(p))
+
+
+class Estimate(Fal):
+    """#51: the estimate sees a film file as a placeholder link, fal's unit price is used only per characters, and the
+    row's units are fal's billing unit in words."""
+    def setUp(self):
+        super().setUp()
+        self.stand.scenario['estimate'] = 'fields'
+        with open(os.path.join(self.film, 'cast', 'C01-anna', 'anna.glb'), 'wb') as fh:
+            fh.write(b'glTF anna')
+
+    def test_placeholder_link_prices_image_to_3d_and_rigging(self):
+        p = fallib.price(fallib.endpoint(TRELLIS), [{'image_url': {'file': 'cast/C01/pick.png'}}])
+        self.assertEqual((p['usd'], p['source'], p['per_item_units']), (0.3, 'estimate', ['1 generation']))
+        p = fallib.price(fallib.endpoint(RIG), [{'model_url': {'file': 'cast/C01-anna/anna.glb'}, 'height_meters': 1.7}])
+        self.assertEqual((p['usd'], p['source'], p['per_item_units']), (0.2, 'estimate', ['1 rig']))
+        sent = [it['input'] for e in self.stand.estimates for it in e['items']]
+        self.assertEqual(sent, [{'image_url': 'https://example.com/placeholder.png'},
+                                {'model_url': 'https://example.com/placeholder.glb', 'height_meters': 1.7}])
+        self.assertNotIn('cast/', json.dumps(self.stand.estimates))
+
+    def test_placeholder_never_leaves_the_estimate(self):
+        self.assertEqual(self.quote(endpoint=TRELLIS)[0], 0)
+        q = self.quote_file()
+        self.assertEqual(q['items'][0]['input']['image_url'], {'file': 'cast/C01-anna/pick.png'})
+        self.answer('GO-FAL-C01-model-1', True)
+        self.assertEqual(self.run_quote()[0], 0)
+        self.assertNotIn('example.com', json.dumps(self.stand.payloads))
+        self.assertIn('placeholder.png', json.dumps(self.stand.estimates))
+        for d, _, files in os.walk(self.film):
+            for n in files:
+                with open(os.path.join(d, n), 'rb') as fh:
+                    self.assertNotIn(b'example.com', fh.read(), n)
+        rid = self.quote_file()['jobs'][0]['job_id']
+        self.assertIn(f'| {rid} | 1 generation | $0.30 a request | about $0.30 (€{say(0.3)}) |', self.fal_rows()[0])
+
+    def test_unit_price_not_per_characters_falls_to_the_catalogue(self):
+        self.stand.scenario.update(estimate='not_supported', unit_price=0.01, unit='credits')
+        p = fallib.price(fallib.endpoint(TRIPO), [{'image_url': {'file': 'cast/C01-anna/pick.png'}}])
+        self.assertEqual((p['usd'], fallib.price_words(p)), (0.3, 'price table, checked 2026-12-21'))
+        self.stand.scenario.update(estimate='fields', unit_price=0.80, unit='generations')
+        p = fallib.price(fallib.endpoint(RIG), [{'height_meters': 1.7}])
+        self.assertEqual((p['usd'], p['source']), (0.2, 'price table'))
+
+    def test_units_words(self):
+        u = fallib._units
+        self.assertEqual([u({'metric': 'generations', 'quantity': '1', 'billing_unit': {'kind': 'unit', 'name': 'generation'}}),
+                          u({'metric': 'rigs', 'quantity': '2', 'billing_unit': {'kind': 'unit', 'name': 'rig'}}),
+                          u({'metric': 'characters', 'quantity': '500', 'billing_unit': {'kind': 'unit', 'name': 'character'}}),
+                          u({'metric': 'generations', 'quantity': '1'}), u({'metric': 'units', 'quantity': '3'}),
+                          u({'metric': 'generations', 'quantity': '1', 'billing_unit': {'kind': 'unit', 'name': 'generations'}})],
+                         ['1 generation', '2 rigs', '500 characters', '1 generation', '3 units', '1 generation'])
+
+    def test_table_price_refuses_an_input_it_is_not_for(self):
+        self.stand.scenario['estimate'] = 'not_supported'
+        code, _, err = self.quote(input={'image_url': {'file': 'cast/C01-anna/pick.png'}, 'texture': 'HD'})
+        self.assertEqual((code, err), (1, f'the input: texture is "HD", but the catalogue\'s price of {TRIPO} is for texture '
+                                          '"standard", and fal gave no estimate, so the price is not known: give texture '
+                                          '"standard", or quote it with a FAL_KEY so that fal prices it\n'))
+        self.assertFalse(os.path.isdir(os.path.join(self.film, 'fal', 'quotes')))
+        self.assertEqual(self.quote(input={'image_url': {'file': 'cast/C01-anna/pick.png'}, 'texture': 'standard'})[0], 0)
+        self.stand.scenario['estimate'] = 'ok'                 # fal's estimate prices what is asked: no refusal
+        self.assertEqual(self.quote(input={'image_url': {'file': 'cast/C01-anna/pick.png'}, 'texture': 'HD'})[0], 0)
+        cat = fallib.catalogue()
+        cat['endpoints'][TRIPO]['price']['priced_as'] = []
+        self.assertIn(f'endpoints.{TRIPO}.price.priced_as: an object of the input keys and values the price is for',
+                      fallib.catalogue_problems(cat))
+
+
+class Picture(Fal):
+    """#51: a text-to-image endpoint, kind image, for concept pictures; its file is the first of the result's images."""
+    def test_dig_reads_a_list_index_put_unchanged(self):
+        r = {'images': [{'url': 'a'}, {'url': 'b'}]}
+        self.assertEqual((fallib.dig(r, 'images.0'), fallib.dig(r, 'images.1.url'), fallib.dig(r, 'images.2'),
+                          fallib.dig(r, 'images.x')), ({'url': 'a'}, 'b', None, None))
+        self.assertEqual(fallib.put({}, 'a.0', 1), {'a': {'0': 1}})
+
+    def test_image_kind_default_and_setting(self):
+        s = fallib.settings()
+        self.assertEqual((s['defaults']['image'], fallib.DEFAULT_SETTINGS['image']), (FLUX, 'HARNESS_FAL_DEFAULT_IMAGE'))
+        self.setting(f'HARNESS_FAL_DEFAULT_IMAGE={TRELLIS}\n')
+        self.assertEqual(fallib.settings()['warnings'],
+                         [f'HARNESS_FAL_DEFAULT_IMAGE: {TRELLIS} is not an image endpoint; {FLUX} is the default'])
+
+    def test_image_run_downloads_the_first_picture(self):
+        code, _, err = self.quote('--at', 'sheet', input={'prompt': 'a grumpy baker, front view'}, endpoint=FLUX,
+                                  env={'FAL_KEY': ''})
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(self.quote_file()['items'][0]['input'],
+                         {'image_size': 'square_hd', 'num_images': 1, 'output_format': 'png', 'prompt': 'a grumpy baker, front view'})
+        self.answer('GO-FAL-C01-model-1', True)
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (0, ''))
+        src = os.path.join(self.film, 'cast', 'C01-anna', 'model', 'source')
+        rid = self.quote_file()['jobs'][0]['job_id']
+        self.assertEqual(sorted(os.listdir(src)), ['anna.fal.json', 'anna.png'])
+        with open(os.path.join(src, 'anna.png'), 'rb') as fh:
+            self.assertEqual(fh.read(), FILE_BYTES + f'{rid}.png'.encode())
+        self.assertIn(f'| {rid} | 1 request | $0.012 a request | about $0.012 (€{say(0.012)}) |', self.fal_rows()[0])
+        self.assertEqual(say(0.012), '0.0112')
+
+    def test_ten_pictures_count_their_parts_of_a_cent_against_the_cap(self):
+        os.environ.pop('FAL_KEY', None)
+        for _ in range(10):
+            fallib.add_row(self.film, {'date': '2026-12-21', 'stage': '2 Characters', 'service': 'fal.ai · FLUX.2 text-to-image',
+                                       'job id': 'x', 'cost': f'about $0.012 (€{say(0.012)})'})
+        self.assertEqual(fallib.spent(self.film), (round(10 * eur(0.012), 6), 0))
+        self.assertEqual(fallib.spent(self.film)[0], 0.112)              # not €0.10, as cent rows would say
+        p = fallib.price(fallib.endpoint(FLUX), [{'prompt': 'a baker'}] * 10)
+        self.assertEqual((p['eur'], fallib.items_eur(p['per_item_usd'], RATE)), (0.112, 0.112))
+        brief = os.path.join(self.film, 'brief.md')
+        with open(brief, encoding='utf-8') as fh:
+            md = fh.read()
+        with open(brief, 'w', encoding='utf-8') as fh:
+            fh.write(re.sub(r'(?m)^- fal budget:.*$', '- fal budget: €0.2', md))
+        q = fallib.quote(self.film, FLUX, [{'prompt': 'a baker'}] * 10, 'film', 'picture', 'Ten pictures', '2 Characters',
+                         go='the owner')
+        self.assertEqual((q['budget']['after_eur'], q['budget']['over'], q['asks']), (0.224, True, True))
 
 
 class Voices(Fal):
@@ -342,8 +468,10 @@ class Voices(Fal):
             self.assertEqual(json.load(fh)['result'], {'custom_voice_id': 'standin-voice-1'})
 
     def test_sub_cent_euros_kept_and_counted(self):
-        self.assertEqual((fallib.item_eur(0.0044, RATE), fallib.item_eur(0.3, RATE)), (round(0.0044 * RATE, 6), eur(0.3)))
-        self.assertEqual(fallib.cents(fallib.item_eur(0.0044, RATE)), f'{0.0044 * RATE:.6f}'.rstrip('0'))
+        self.assertEqual((fallib.item_eur(0.0044, RATE), fallib.item_eur(0.3, RATE)), (round(0.0044 * RATE, 4), eur(0.3)))
+        self.assertEqual(fallib.cents(fallib.item_eur(0.0044, RATE)), f'{0.0044 * RATE:.4f}'.rstrip('0'))
+        self.assertEqual([fallib.cents(x) for x in (0, 0.3, 40, 0.012, 0.1 + 0.2, 0.2803)],
+                         ['0.00', '0.30', '40.00', '0.012', '0.30', '0.2803'])
         for _ in range(20):
             self.add_spent('0.0041', 'about $0.0044')
         self.assertEqual(fallib.spent(self.film), (0.082, 0))
@@ -357,6 +485,18 @@ class Voices(Fal):
         probs = fallib.catalogue_problems(cat)
         for want in (f'endpoints.{ELEVEN}.price.by: a role in fields', f'endpoints.{KOKORO}.price: a unit of characters',
                      f'endpoints.{CLONE}.keep: a list'):
+            self.assertTrue(any(p.startswith(want) for p in probs), (want, probs))
+
+    def test_catalogue_checks_style_fields(self):
+        cat = fallib.catalogue()
+        e = cat['endpoints']
+        e[TRIPO]['style_fields'] = {'faces': {'key': 'face_limit', 'min': 9, 'max': 1}, 'colour': 'x'}
+        e[TRELLIS]['style_fields'] = {'faces': {'min': 1}, 'avoid': ''}
+        e[MESHY]['style_fields'] = []
+        probs = fallib.catalogue_problems(cat)
+        for want in (f'endpoints.{TRIPO}.style_fields.colour: not a style role', f'endpoints.{TRIPO}.style_fields.faces: min is above max',
+                     f'endpoints.{TRELLIS}.style_fields.faces: {{"key"', f'endpoints.{TRELLIS}.style_fields.avoid: the input key',
+                     f'endpoints.{MESHY}.style_fields: an object'):
             self.assertTrue(any(p.startswith(want) for p in probs), (want, probs))
 
 
@@ -393,20 +533,20 @@ class Budget(Fal):
         self.add_spent('0.90')
         self.add_spent(None, '2.00')
         fallib.add_row(self.film, {'date': '2026-12-20', 'service': 'Higgsfield · soul', 'cost': '$5 (€4)'})
-        self.assertEqual(fallib.spent(self.film), (round(0.9 + 2 * RATE, 2), 1))
+        self.assertEqual(fallib.spent(self.film), (round(0.9 + eur(2), 6), 1))
 
 
 class Quote(Fal):
     def test_quote_card_asks(self):
         code, out, err = self.quote()
         self.assertEqual((code, err), (0, ''))
-        self.assertEqual(out, f'quote C01-model-1: €{eur(0.3):.2f} (about $0.30, fal estimate); waits for the go on GO-FAL-C01-model-1\n')
+        self.assertEqual(out, f'quote C01-model-1: €{say(0.3)} (about $0.30, fal estimate); waits for the go on GO-FAL-C01-model-1\n')
         d = self.cards()
         self.assertEqual(d['sections'][0]['heading'], 'Paid jobs on fal.ai')
         c = d['sections'][0]['cards'][0]
         self.assertEqual((c['id'], c['ask'], c['at'], c['for'], c['items']),
                          ('GO-FAL-C01-model-1', 'go', 'sheet', 'C01', [{'label': 'the picture', 'file': 'cast/C01-anna/pick.png'}]))
-        self.assertEqual(c['cost'], f'€{eur(0.3):.2f} (about $0.30, fal estimate) · fal budget: €{eur(0.3):.2f} of €10 after it')
+        self.assertEqual(c['cost'], f'€{say(0.3)} (about $0.30, fal estimate) · fal budget: €{say(0.3)} of €10 after it')
         q = self.quote_file()
         self.assertEqual((q['asks'], q['budget']['cap_from'], q['jobs']), (True, 'brief', [{'item': 1, 'job_id': None, 'state': 'quoted'}]))
         self.assertEqual(q['items'][0]['input'], {'texture': 'standard', 'image_url': {'file': 'cast/C01-anna/pick.png'}})
@@ -443,7 +583,7 @@ class Quote(Fal):
         self.assertTrue(out.endswith('waits for the go on GO-FAL-C01-model-1\n'), out)
         c = self.card('GO-FAL-C01-model-1')
         self.assertEqual(c['ask'], 'go')
-        self.assertIn(f'Over the film\'s fal budget: €9.90 spent of €10, this job takes it to €{9.9 + eur(0.3):.2f}. '
+        self.assertIn(f'Over the film\'s fal budget: €9.90 spent of €10, this job takes it to €{fallib.cents(round(9.9 + eur(0.3), 6))}. '
                       'It waits for your go.', c['text'])
         code, _, err = self.run_quote()
         self.assertEqual((code, err), (3, 'waiting for the go on GO-FAL-C01-model-1\n'))
@@ -473,19 +613,19 @@ class Quote(Fal):
         self.assertEqual([s['heading'] for s in self.cards()['sections']].count('Paid jobs on fal.ai'), 0)
 
     def test_batch_euros_are_the_rows_euros_in_quote_and_gate(self):
-        # 3 × $0.30 at 0.9447: each row €0.28 (0.28341), together €0.84, where the total rounded once would be €0.85
-        self.setting('HARNESS_FAL_EUR_PER_USD=0.9447\n')
+        # 3 × $0.30 at 0.9448: each row €0.2834 (0.28344), together €0.8502, where the total rounded once would be €0.8503
+        self.setting('HARNESS_FAL_EUR_PER_USD=0.9448\n')
         p = os.path.join(self.film, 'brief.md')
         with open(p, encoding='utf-8') as fh:
-            md = fh.read().replace('- fal budget: €10 (the setup default)', '- fal budget: €0.84')
+            md = fh.read().replace('- fal budget: €10 (the setup default)', '- fal budget: €0.8502')
         with open(p, 'w', encoding='utf-8') as fh:
             fh.write(md)
         code, out, _ = self.quote('--go', 'the script lock', input=[{'image_url': {'file': 'cast/C01-anna/pick.png'}}] * 3)
-        self.assertTrue(out.startswith('quote C01-model-1: €0.84 (about $0.90, fal estimate); covered'), out)
-        self.assertEqual(self.quote_file()['budget'], {'cap_eur': 0.84, 'cap_from': 'brief', 'spent_eur': 0, 'pending_eur': 0, 'after_eur': 0.84, 'over': False})
+        self.assertTrue(out.startswith('quote C01-model-1: €0.8502 (about $0.90, fal estimate); covered'), out)
+        self.assertEqual(self.quote_file()['budget'], {'cap_eur': 0.8502, 'cap_from': 'brief', 'spent_eur': 0, 'pending_eur': 0, 'after_eur': 0.8502, 'over': False})
         self.assertEqual(self.run_quote()[0], 0)
-        self.assertEqual([r.split(' | ')[6] for r in self.fal_rows()], ['about $0.30 (€0.28)'] * 3)
-        self.assertEqual(fallib.spent(self.film), (0.84, 0))
+        self.assertEqual([r.split(' | ')[6] for r in self.fal_rows()], ['about $0.30 (€0.2834)'] * 3)
+        self.assertEqual(fallib.spent(self.film), (0.8502, 0))
 
     def test_quote_words_scrubbed(self):
         inp = self.put('input.json', {'image_url': {'file': 'cast/C01-anna/pick.png'}})
@@ -574,7 +714,7 @@ class Run(Fal):
         today = datetime.date.today().isoformat()
         self.assertEqual(self.fal_rows(), [
             f'| {today} | 2 Characters | fal.ai · Tripo v2.5 image-to-3D | {rid} | 1 request | $0.30 a request | '
-            f'about $0.30 (€{eur(0.3):.2f}) | C01 model v1 source | C01 Anna model | go on GO-FAL-C01-model-1 |'])
+            f'about $0.30 (€{say(0.3)}) | C01 model v1 source | C01 Anna model | go on GO-FAL-C01-model-1 |'])
         self.assertEqual(list(self.stand.uploads.values()), [b'\x89PNG anna'])
         self.assertEqual([m for m, _, _ in self.stand.log], ['POST', 'POST', 'PUT', 'POST', 'GET', 'GET', 'GET', 'GET', 'GET'])
         for d, _, files in os.walk(self.film):
@@ -651,7 +791,7 @@ class Run(Fal):
         self.assertEqual((self.stand.submits, self.quote_file()['jobs'][0]['state']), (1, 'unknown'))
         rows = self.fal_rows()
         self.assertEqual(len(rows), 1)
-        self.assertIn(f'| unknown: check fal.ai › Requests | 1 request | $0.30 a request | about $0.30 (€{eur(0.3):.2f}) |', rows[0])
+        self.assertIn(f'| unknown: check fal.ai › Requests | 1 request | $0.30 a request | about $0.30 (€{say(0.3)}) |', rows[0])
         self.assertEqual(fallib.spent(self.film), (eur(0.3), 0))
         self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 0 rows; 0 not billed yet\n'))
         self.stand.scenario['submit'] = 'ok'
@@ -707,8 +847,8 @@ class Run(Fal):
         self.stand.scenario['billed'] = {rid1: 0.28}
         self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 1 row; 1 not billed yet\n'))
         rows = self.fal_rows()
-        self.assertIn(f'| $0.28 (€{eur(0.28):.2f}) |', rows[0])
-        self.assertIn(f'| about $0.30 (€{eur(0.3):.2f}) |', rows[1])
+        self.assertIn(f'| $0.28 (€{say(0.28)}) |', rows[0])
+        self.assertIn(f'| about $0.30 (€{say(0.3)}) |', rows[1])
         self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 0 rows; 1 not billed yet\n'))
 
     def test_file_swapped_for_a_link_out_after_the_quote_refused(self):

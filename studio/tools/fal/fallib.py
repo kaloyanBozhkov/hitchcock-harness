@@ -1,4 +1,5 @@
-"""The studio's fal.ai client: every paid generation (3D models, paid rigs, voices) goes through it, with one FAL_KEY.
+"""The studio's fal.ai client: every paid generation (3D models, paid rigs, voices, concept pictures) goes through it, with
+one FAL_KEY.
 
 It prices a job, puts its quote on a card, checks the film's € budget, uploads the job's film files, submits it to fal's
 queue, polls it, downloads the result, and writes the spend.md row and a receipt whose fields are a model's `generated`
@@ -17,7 +18,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     spent(film) -> (eur, rows_without_eur)       the film's fal.ai rows in spend.md
     Price
     item_eur(usd, rate), items_eur(per_item_usd, rate, items=None)   € per request, rounded as its row; their sum
-    eur_amount(x)                                € kept to the cent, or to six places under a cent
+    eur_amount(x)                                € kept to four places
     price(endpoint, items, s=None) -> {usd, eur, per_item_usd, per_item_units, source, checked, unit, unit_usd, old}
                                                  per request, or per characters (the catalogue's price "by")
     Quotes
@@ -25,7 +26,8 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
           pending_eur=0) -> dict                 pending_eur: the batch's earlier quotes, not run yet, count against the cap
     quote_line(q) -> str                         the line a quote prints
     is_file(v), film_file(film, rel) -> rel      a film file in an input; its film-relative path, or FalError (outside, missing)
-    dig(obj, path), put(obj, path, value)        a value at a dotted input or result key ("voice_setting.voice_id")
+    dig(obj, path), put(obj, path, value)        a value at a dotted input or result key ("voice_setting.voice_id"; dig
+                                                 reads a number as a list's index, "images.0")
     load_quote(film, qid) -> dict, gate(film, qid) -> dict   (gate raises Waiting or Closed)
     run(film, qid, out_dir, name, timeout=900) -> [receipt]   the catalogue's "keep" result keys in its "result"
     settle(film) -> (settled, not_billed)
@@ -57,20 +59,24 @@ from schema import day
 CATALOGUE = os.path.join(HERE, 'endpoints.json')
 HOSTS = {'queue': 'https://queue.fal.run', 'api': 'https://api.fal.ai', 'rest': 'https://rest.fal.ai'}
 TEST_URL = re.compile(r'^http://(?:127\.0\.0\.1|localhost):\d{1,5}$')
-KINDS = ('3d-text', '3d-image', 'rig', 'voice', 'voice-clone', 'sfx')
+KINDS = ('3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx')
 ASKS = ('uncovered', 'always')                      # HARNESS_FAL_ASK: a covered job runs, or every job waits
 DEFAULT_SETTINGS = {'3d-text': 'HARNESS_FAL_DEFAULT_3D_TEXT', '3d-image': 'HARNESS_FAL_DEFAULT_3D_IMAGE',
-                    'voice': 'HARNESS_FAL_DEFAULT_VOICE'}
+                    'image': 'HARNESS_FAL_DEFAULT_IMAGE', 'voice': 'HARNESS_FAL_DEFAULT_VOICE'}
 TOP_KEYS = ('_about', 'default_budget_eur', 'default_ask', 'eur_per_usd', 'endpoints')
 RATE_KEYS = ('rate', 'checked', 'source')
-ENDPOINT_KEYS = ('label', 'kind', 'on', 'default_for', 'blocked', 'fields', 'defaults', 'output', 'ext', 'price', 'keep')
-PRICE_KEYS = ('usd', 'unit', 'by', 'note', 'checked', 'page')
+ENDPOINT_KEYS = ('label', 'kind', 'on', 'default_for', 'blocked', 'fields', 'style_fields', 'defaults', 'output', 'ext',
+                 'price', 'keep')
+STYLE_ROLES = ('faces', 'avoid')                    # style_fields: the style's poly_budget and its avoid words
+FACES_KEYS = ('key', 'min', 'max')
+PRICE_KEYS = ('usd', 'unit', 'by', 'priced_as', 'note', 'checked', 'page')
 FEED_PLACES = ('story', 'loc', 'views', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'elements', 'scenes', 'edit',
                'finish', 'sound', 'release')        # the app's FEED_PLACES (src/server/types.ts)
 SECTION = 'Paid jobs on fal.ai'
 ROLE_WORDS = {'image': 'the picture', 'model': 'the model', 'voice': 'the voice', 'text': 'the words',
               'reference': 'the voice to copy'}
 PER_CHARACTERS = re.compile(r'^\s*(\d+)?\s*(k)?\s*characters?\s*$', re.I)   # a price unit by the text's length: "1000 characters"
+PLACEHOLDER = 'https://example.com/placeholder'     # a film file as the estimate sees it (never sent to a job)
 OLD_DAYS = 90
 NUMBER = re.compile(r'^\d+(?:\.\d+)?$')
 BRIEF_LINE = re.compile(r'^[ \t>*-]*fal budget\**[ \t]*:[ \t*]*(?:€[ \t]*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)[ \t]*(?:€|EUR))',
@@ -268,8 +274,11 @@ def catalogue_problems(cat):
                     out.append(f'{at}.price.checked: the day the price was read on fal.ai, YYYY-MM-DD')
                 if 'by' in p and p['by'] not in (e.get('fields') or {}):
                     out.append(f'{at}.price.by: a role in fields (the input the price counts the characters of)')
+                if 'priced_as' in p and not (isinstance(p['priced_as'], dict) and p['priced_as']):
+                    out.append(f'{at}.price.priced_as: an object of the input keys and values the price is for')
                 if ('by' in p) != bool(PER_CHARACTERS.match(str(p.get('unit', '')))):
                     out.append(f'{at}.price: a unit of characters ("1000 characters") goes with by, and by with it')
+        out += _style_fields_problems(at, e.get('style_fields'))
         if 'keep' in e and not (isinstance(e['keep'], list) and all(isinstance(k, str) and k for k in e['keep'])):
             out.append(f'{at}.keep: a list of result keys to keep in the receipt (a dotted path allowed)')
         d = e.get('default_for')
@@ -283,6 +292,27 @@ def catalogue_problems(cat):
     return out
 
 
+def _style_fields_problems(at, sf):
+    """The problems of an endpoint's style_fields: {"faces": {"key", "min", "max"}, "avoid": "<input key>"}."""
+    if sf is None:
+        return []
+    at = f'{at}.style_fields'
+    if not isinstance(sf, dict):
+        return [f'{at}: an object of {" and ".join(STYLE_ROLES)} to the endpoint\'s input keys']
+    out = [f'{at}.{k}: not a style role ({", ".join(STYLE_ROLES)})' for k in sf if k not in STYLE_ROLES]
+    if 'avoid' in sf and not (isinstance(sf['avoid'], str) and sf['avoid']):
+        out.append(f'{at}.avoid: the input key the style\'s avoid words go to')
+    f = sf.get('faces')
+    if f is not None:
+        if not (isinstance(f, dict) and isinstance(f.get('key'), str) and f['key']):
+            return out + [f'{at}.faces: {{"key": "<input key>", "min": n, "max": n}} (min and max optional)']
+        out += [f'{at}.faces.{k}: not a key of faces' for k in f if k not in FACES_KEYS]
+        out += [f'{at}.faces.{k}: a number above 0' for k in ('min', 'max') if k in f and not (_num(f[k]) and f[k] > 0)]
+        if _num(f.get('min')) and _num(f.get('max')) and f['min'] > f['max']:
+            out.append(f'{at}.faces: min is above max')
+    return out
+
+
 def money(x):
     """A € or $ amount as said: whole numbers plain (40), else two places (0.30); under a cent, its digits."""
     if x == int(x):
@@ -291,8 +321,10 @@ def money(x):
 
 
 def cents(x):
-    """Always with its places: 0.30, 40.00 (a price or a sum on a card or a row)."""
-    return f'{x:.2f}' if x == 0 or x >= 0.01 else f'{x:.6f}'.rstrip('0')
+    """Always with at least two places: 0.30, 40.00 (a price or a sum on a card or a row); a part of a cent keeps its
+    digits, to six places (0.012, 0.0045)."""
+    whole, _, part = f'{x:.6f}'.rstrip('0').partition('.')
+    return f'{whole}.{part.ljust(2, "0")}'
 
 
 def settings():
@@ -330,7 +362,7 @@ def settings():
         elif not usable(v):
             warnings.append(f'{name}: {v} stays off: {eps[v]["blocked"]}; {fallback}')
         elif eps[v].get('kind') != kind:
-            warnings.append(f'{name}: {v} is not a {kind} endpoint; {fallback}')
+            warnings.append(f'{name}: {v} is not {"an" if kind[0] in "aeiou" else "a"} {kind} endpoint; {fallback}')
         elif v not in on:
             warnings.append(f'{name}: {v} is not on (HARNESS_FAL_ENDPOINTS); {fallback}')
         else:
@@ -749,21 +781,22 @@ def billing(job_ids, start, key):
 
 # ---- price
 
-def _file_free(payload):
-    """The input without its film files (the estimate prices by the other fields)."""
-    return {k: v for k, v in payload.items() if not is_file(v)}
+def _estimable(payload):
+    """The input as the estimate sees it: each film file a placeholder link with the file's extension (fal checks that
+    the field is there, and some estimators its extension). Only for pricing/estimate: never submitted, never written."""
+    return {k: PLACEHOLDER + os.path.splitext(v['file'])[1] if is_file(v) else v for k, v in payload.items()}
 
 
 def item_eur(usd, rate):
-    """One request's price in €, rounded to the cent, or to its digits under a cent (a voice take of 60 characters is
-    €0.0045): what its row and the budget count."""
+    """One request's price in €, to four places (a $0.30 model is €0.2803, a voice take of 60 characters €0.0045):
+    what its row and the budget count."""
     return eur_amount(usd * rate)
 
 
 def eur_amount(x):
-    """A € amount as a row and the budget keep it: to the cent, or to six places under a cent, so that sub-cent jobs
-    still add up against the cap."""
-    return round(x, 2) if x >= 0.01 else round(x, 6)
+    """A € amount as a row and the budget keep it: to four places, so that a job priced in parts of a cent (a $0.012
+    picture, a voice take) still adds up against the cap as it costs."""
+    return round(x, 4)
 
 
 def items_eur(per_item_usd, rate, items=None):
@@ -787,10 +820,21 @@ def _by_characters(usd, unit, chars):
     return [usd * c / size for c in chars], [f'{c} characters' for c in chars]
 
 
+def _units(c):
+    """An estimate component's units, as a row says them: "1 generation", "2 rigs", "500 characters" (fal's
+    billing_unit name, else its metric; singular for 1, plural otherwise)."""
+    q = float(c['quantity'])
+    unit = c.get('billing_unit')
+    word = (unit.get('name') if isinstance(unit, dict) else None) or c['metric']
+    word = re.sub(r's$', '', word) if q == 1 else word if word.endswith('s') else word + 's'
+    return f'{money(q)} {word}'
+
+
 def price(ep, items, s=None):
-    """The job's price: fal's estimate for these inputs, else its unit price, else the catalogue's (with its date). A
-    price per characters (the catalogue's "by", or fal's unit that names characters) is the unit's price × the item's
-    characters, and each item's units say how many."""
+    """The job's price: fal's estimate for these inputs (film files as placeholder links), else fal's unit price when it
+    is per characters and the catalogue prices by them (a voice), else the catalogue's (with its date). fal's other
+    units ("units", "credits", "generations") are not a request's price, so they are never used. A price per characters
+    is the unit's price × the item's characters, and each item's units say how many."""
     s = s or settings()
     k = key()
     eid, n = ep['id'], len(items)
@@ -800,7 +844,7 @@ def price(ep, items, s=None):
         api = _bases()[0]['api']
         try:
             _, b = _call('POST', f'{api}/v1/models/pricing/estimate', k,
-                         body={'items': [{'endpoint_id': eid, 'input': _file_free(i)} for i in items]})
+                         body={'items': [{'endpoint_id': eid, 'input': _estimable(i)} for i in items]})
             got = (_json(b) or {}).get('items') or []
             if len(got) == n and all(isinstance(g, dict) and not g.get('error') and g.get('cost_subtotal') is not None for g in got):
                 per, source = [float(g['cost_subtotal']) for g in got], 'estimate'
@@ -808,18 +852,16 @@ def price(ep, items, s=None):
                     comps = ((g.get('per_request') or {}).get('components') or [])
                     c = comps[0] if comps and isinstance(comps[0], dict) else {}
                     if c.get('quantity') and c.get('metric'):
-                        units[x] = f'{money(float(c["quantity"]))} {c["metric"]}'
+                        units[x] = _units(c)
         except (FalError, ValueError, TypeError):    # a refused key too: the table's price, as with no key
             pass
-        if per is None:
+        if per is None and chars is not None:
             try:
                 _, b = _call('GET', f'{api}/v1/models/pricing?{urllib.parse.urlencode({"endpoint_id": eid})}', k)
                 p = next((p for p in (_json(b) or {}).get('prices') or [] if p.get('endpoint_id') == eid), None)
-                if p and _num(p.get('unit_price')):
-                    unit_usd, source, unit = float(p['unit_price']), 'unit price', p.get('unit') or 'request'
-                    per = [unit_usd] * n
-                    if chars is not None and PER_CHARACTERS.match(unit):
-                        per, units = _by_characters(unit_usd, unit, chars)
+                if p and _num(p.get('unit_price')) and PER_CHARACTERS.match(str(p.get('unit') or '')):
+                    unit_usd, source, unit = float(p['unit_price']), 'unit price', p['unit']
+                    per, units = _by_characters(unit_usd, unit, chars)
             except (FalError, ValueError, TypeError):
                 pass
     if per is None:
@@ -949,6 +991,20 @@ def _files(payloads, ep):
             for p in payloads for k, v in p.items() if is_file(v)]
 
 
+def _priced_as(ep, payloads):
+    """FalError when an input differs from what the catalogue's price is for (its priced_as): without fal's estimate
+    such a job has no true price. A key left out takes fal's default, which priced_as is."""
+    want = (ep.get('price') or {}).get('priced_as') or {}
+    for n, pl in enumerate(payloads, 1):
+        at = f'input {n}' if len(payloads) > 1 else 'the input'
+        for k, v in want.items():
+            got = dig(pl, k)
+            if got is not None and got != v:
+                raise FalError(f'{at}: {k} is {json.dumps(got)}, but the catalogue\'s price of {ep["id"]} is for {k} '
+                               f'{json.dumps(v)}, and fal gave no estimate, so the price is not known: give {k} '
+                               f'{json.dumps(v)}, or quote it with a FAL_KEY so that fal prices it')
+
+
 def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None, pending_eur=0):
     """Price a fal job, write its quote ($FILM/fal/quotes/<QID>.json) and its card (top of "Paid jobs on fal.ai").
     The card asks for a go unless `go` names what covers it, HARNESS_FAL_ASK is "uncovered" and the film stays within
@@ -968,6 +1024,8 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
     if place not in FEED_PLACES:
         raise FalError(f'--at must be one of {", ".join(FEED_PLACES)} (got {place!r})')
     p = price(ep, payloads, s)
+    if p['source'] == 'price table':
+        _priced_as(ep, payloads)
     eur_cap, cap_from, warnings = cap(film, s)
     eur_spent, without = spent(film, s)
     after = round(eur_spent + pending_eur + p['eur'], 6)
@@ -1104,9 +1162,12 @@ def gate(film, qid):
 
 
 def dig(obj, path):
-    """The value at a dotted path ("voice_setting.voice_id"), or None."""
+    """The value at a dotted path ("voice_setting.voice_id"), or None; a number is a list's index ("images.0")."""
     for part in path.split('.'):
-        obj = obj.get(part) if isinstance(obj, dict) else None
+        if isinstance(obj, list) and part.isdigit():
+            obj = obj[int(part)] if int(part) < len(obj) else None
+        else:
+            obj = obj.get(part) if isinstance(obj, dict) else None
     return obj
 
 
@@ -1135,9 +1196,9 @@ def _within(film, rel):
 def _row(q, i, job_cell):
     """The spend.md row of item i of a quote, written when it is submitted."""
     usd = q['price']['per_item_usd'][i - 1]
-    units = (q['price'].get('per_item_units') or [None] * len(q['jobs']))[i - 1] or f'1 {q["price"]["unit"]}'
     by_unit = q['price'].get('unit_usd') is not None and PER_CHARACTERS.match(q['price']['unit'])
-    rate = f'${cents(q["price"]["unit_usd"] if by_unit else usd)} a {q["price"]["unit"]}'
+    units = (q['price'].get('per_item_units') or [None] * len(q['jobs']))[i - 1] or '1 request'
+    rate = f'${cents(q["price"]["unit_usd"])} a {q["price"]["unit"]}' if by_unit else f'${cents(usd)} a request'
     return {'date': datetime.date.today().isoformat(), 'stage': q['stage'], 'service': q['service'], 'job id': job_cell,
             'units': units, 'rate': rate,
             'cost': f'about ${cents(usd)} (€{cents(item_eur(usd, q["price"]["eur_per_usd"]))})',

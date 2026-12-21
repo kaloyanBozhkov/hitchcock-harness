@@ -8,20 +8,39 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
       status:   'ok' (IN_QUEUE, IN_PROGRESS, COMPLETED) | 'hang' (never completes) | 'failed' (COMPLETED with an error)
       foreign:  True gives a status_url on another host
       estimate: 'ok' | 'not_supported' | 'characters' (each item priced by its text, components in characters)
+                | 'fields' (as fal: invalid_input when an input lacks the key the catalogue's fields name as image or
+                  model, else the catalogue's price, one generation, or one rig for a rig endpoint)
       unit_price: a number;  unit: its unit ('request');  billed: {request_id: usd}
       redirect: 'status' (a status call answers 302 to /elsewhere) | 'cdn' (a download does) | None
       page:     billing events per page (a cursor for the next);  cursor_loop: True gives the same next_cursor forever
       refuse:   a path start whose keyed calls get 403 ('/api/v1/models/pricing', '/api/v1/models/billing-events')
     s.log: one (method, path, auth) per request; auth is 'key' (Authorization: Key <the test key>), 'other' or None.
     s.submits: how many jobs reached the queue;  s.payloads: the JSON body of each, in order.
+    s.estimates: the JSON body of each pricing/estimate call, in order.
     s.audio: the bytes a .mp3 or .wav file on the CDN serves (FILE_BYTES and its name otherwise). Every result has an
       audio file, duration_ms and custom_voice_id "standin-voice-<n>" (n: the job's place in s.payloads), beside the
-      3D models' keys.
+      3D models' keys and a picture's images list.
 Standard library only."""
-import json, threading, urllib.parse, uuid
+import json, os, threading, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 FILE_BYTES = b'glTF-standin-'
+CATALOGUE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'endpoints.json')
+FILE_ROLES = ('image', 'model')                     # the roles fal's estimators need to see (a link) to price a job
+
+
+def _estimate_item(i, it, endpoints):
+    """One item of the 'fields' estimate: invalid_input without its file field, else the catalogue's price."""
+    ep = endpoints.get(it['endpoint_id']) or {}
+    missing = [v for r, v in (ep.get('fields') or {}).items() if r in FILE_ROLES and not isinstance(it['input'].get(v), str)]
+    if missing or not ep.get('price'):
+        return {'index': i, 'endpoint_id': it['endpoint_id'], 'status': 'unavailable', 'cost_subtotal': None,
+                'error': {'type': 'invalid_input', 'message': f'field required: {", ".join(missing)}'}}
+    name = 'rig' if ep.get('kind') == 'rig' else 'generation'
+    return {'index': i, 'endpoint_id': it['endpoint_id'], 'status': 'complete',
+            'cost_subtotal': f'{ep["price"]["usd"]:.9f}', 'error': None,
+            'per_request': {'components': [{'metric': f'{name}s', 'quantity': '1',
+                                            'billing_unit': {'kind': 'unit', 'name': name}}]}}
 
 
 class StandIn:
@@ -30,7 +49,7 @@ class StandIn:
         self.scenario = {'submit': 'ok', 'status': 'ok', 'foreign': False, 'estimate': 'ok', 'unit_price': 0.25,
                          'unit': 'request', 'billed': {}, 'refuse': None, 'redirect': None, 'page': 100,
                          'cursor_loop': False}
-        self.payloads, self.rids, self.audio = [], [], FILE_BYTES
+        self.payloads, self.rids, self.audio, self.estimates = [], [], FILE_BYTES, []
         self.billing_calls = []                     # the request ids of each billing-events call
         self.log, self.submits, self.polls, self.uploads = [], 0, {}, {}
         self.server = None
@@ -126,8 +145,9 @@ class StandIn:
                     n = stand.rids.index(rid) + 1 if rid in stand.rids else 0
                     audio = {'url': f'{base}/cdn/{rid}.mp3', 'content_type': 'audio/mpeg', 'file_name': f'{rid}.mp3',
                              'file_size': len(stand.audio)}
+                    picture = {'url': f'{base}/cdn/{rid}.png', 'content_type': 'image/png', 'width': 1024, 'height': 1024}
                     return self._send(200, {'model_mesh': f, 'model_glb': f, 'rigged_character_glb': f,
-                                            'model_urls': {'glb': f}, 'task_id': 't1', 'audio': audio,
+                                            'model_urls': {'glb': f}, 'task_id': 't1', 'audio': audio, 'images': [picture],
                                             'duration_ms': 1200, 'custom_voice_id': f'standin-voice-{n}'})
                 if method == 'GET' and path.startswith('/cdn/'):
                     if stand.scenario['redirect'] == 'cdn':
@@ -148,7 +168,13 @@ class StandIn:
                     return self._send(200, {'prices': [{'endpoint_id': e, 'unit_price': stand.scenario['unit_price'],
                                                         'unit': stand.scenario['unit'], 'currency': 'USD'} for e in ids if e]})
                 if method == 'POST' and path == '/api/v1/models/pricing/estimate':
-                    items = json.loads(body or b'{}').get('items', [])
+                    stand.estimates.append(json.loads(body or b'{}'))
+                    items = stand.estimates[-1].get('items', [])
+                    if stand.scenario['estimate'] == 'fields':
+                        with open(CATALOGUE, encoding='utf-8') as fh:
+                            endpoints = json.load(fh)['endpoints']
+                        got = [_estimate_item(i, it, endpoints) for i, it in enumerate(items)]
+                        return self._send(200, {'status': 'complete', 'items': got})
                     if stand.scenario['estimate'] == 'not_supported':
                         return self._send(200, {'status': 'partial', 'cost_subtotal': None, 'items': [
                             {'index': i, 'endpoint_id': it['endpoint_id'], 'status': 'unavailable', 'cost_subtotal': None,
