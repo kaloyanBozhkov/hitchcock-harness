@@ -1,13 +1,19 @@
 {
  "_about": [
   "The preset voices of the fal voice endpoints (tools/fal/endpoints.json): their ids, a gender and a few words, and how each endpoint reads delivery directions. Facts read on fal.ai; fal_tts.py checks a --voice against them and Alma picks up to 3 a round per endpoint from them. Described in: tools/voices/README.md (On fal.ai)",
-  "tags: 'brackets' reads [audio tags]; 'parens' reads only the interjections in parentheses, (laughs), and <#0.4#> pauses; 'none' reads neither. ids: 'any' also takes an ElevenLabs voice id, 'clones' a voice cloned for this film."
+  "tags: 'brackets' reads [audio tags]; 'parens' reads only the interjections in parentheses, (laughs), and <#0.4#> pauses; 'none' reads neither. ids: 'any' also takes an ElevenLabs voice id, 'clones' a voice cloned for this film. settings: the only keys --set (and a picked voice's settings) may send; never a role, a default or a file. reference: the input key of a voice to copy (Chatterbox)."
  ],
  "checked": "2026-12-21",
  "endpoints": {
   "elevenlabs/tts/eleven-v4": {
    "tags": "brackets",
    "ids": "any",
+   "settings": [
+    "stability",
+    "similarity_boost",
+    "language_code",
+    "seed"
+   ],
    "voices": [
     {
      "id": "Aria",
@@ -125,6 +131,12 @@
   "elevenlabs/tts/eleven-v4-turbo": {
    "tags": "brackets",
    "ids": "any",
+   "settings": [
+    "stability",
+    "similarity_boost",
+    "language_code",
+    "seed"
+   ],
    "voices": [
     {
      "id": "Aria",
@@ -242,6 +254,12 @@
   "fal-ai/minimax/speech-2.8-hd": {
    "tags": "parens",
    "ids": "clones",
+   "settings": [
+    "voice_setting.emotion",
+    "voice_setting.vol",
+    "voice_setting.pitch",
+    "language_boost"
+   ],
    "voices": [
     {
      "id": "Wise_Woman",
@@ -334,6 +352,13 @@
   "resemble-ai/chatterboxhd/text-to-speech": {
    "tags": "none",
    "ids": "reference",
+   "settings": [
+    "exaggeration",
+    "cfg",
+    "temperature",
+    "seed"
+   ],
+   "reference": "audio_url",
    "voices": [
     {
      "id": "Aurora",
@@ -385,6 +410,7 @@
   },
   "fal-ai/kokoro/american-english": {
    "tags": "none",
+   "settings": [],
    "voices": [
     {
      "id": "af_heart",

@@ -42,6 +42,8 @@ if vtype and vtype not in ('preset', 'element', 'fal'):
     sys.exit('--voice-type is preset, element or fal')
 if vtype == 'fal' and not film.fal_voice(vid):
     sys.exit('--voice-type fal needs --voice-id fal:<endpoint>#<voice>')
+if film.fal_voice(vid) and film.fal_voice(vid)[1].startswith('ref:'):
+    sys.exit('a fal voice that copies a file (#ref:) is picked by its option number, never by --voice-id')
 if not a:
     sys.exit(__doc__)
 cid = a[0]; num = int(a[1]) if len(a) > 1 else None

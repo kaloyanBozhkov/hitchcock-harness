@@ -2,7 +2,7 @@
 job is priced, quoted on a card and counted against the film's fal budget (tools/fal), then run after the go; its files
 land where the voice scripts already look.
 
-    FILM=<film> .venv/bin/python tools/voices/fal_tts.py preview quote <CID> --round <r> --voice <endpoint>#<voice> [...]
+    FILM=<film> .venv/bin/python tools/voices/fal_tts.py preview quote <CID> --round <r> --voice [<endpoint>#]<voice> [...]
                                                          [--set <key>=<value> ...] [--go "<words>"] [--dry-run]
     FILM=<film> .venv/bin/python tools/voices/fal_tts.py clone quote <CID> --from <film file> [--round <r>] [--go "<words>"]
                                                          [--dry-run]
@@ -12,18 +12,20 @@ land where the voice scripts already look.
     FILM=<film> .venv/bin/python tools/voices/fal_tts.py voices [<endpoint>]
 
 preview: at most 6 candidates a round, each a preset (tools/voices/fal_voices.json) speaking the character's candidate text
-(SPEC[<CID>]['text'] in voices/spec.py); one quote per endpoint. A character's first round is covered by the script lock;
-a later one needs the user's words (--go). --set puts a setting under every candidate (voice_setting.emotion=sad); speed
-is never set (record.py's TEMPO speeds the lines). Resemble's Chatterbox copies a film file with --voice
+(SPEC[<CID>]['text'] in voices/spec.py); one quote per endpoint, the default voice endpoint (HARNESS_FAL_DEFAULT_VOICE)
+when a --voice names none. A character's first round is covered by the script lock;
+a later one needs the user's words (--go). --set puts a setting under every candidate (voice_setting.emotion=sad): only
+the endpoint's own settings in fal_voices.json, plain values; speed is never set (record.py's TEMPO speeds the lines). Resemble's Chatterbox copies a film file with --voice
 resemble-ai/chatterboxhd/text-to-speech#ref:<film file>. run: each candidate into voices/options/ and
 voices/options.json (hf_candidates.py's add, kind and voice type "fal", voice id "fal:<endpoint>#<voice>"), ready for
 pick.py.
-clone: a MiniMax clone of a voice the studio made (clone_source(): a candidate or a picked preview, 10 s or more), then
+clone: a MiniMax clone of a voice the studio made (clone_source(): a candidate, or a library voice picked into
+voices/options/; 10 s or more), then
 at once its first words in MiniMax Speech 2.8 HD, which become the option (and keep the clone from expiring after 7 days).
 The clone's card always asks, unless --go names the user's words.
 record: the parts record.py --todo lists (or every part of the --redo lines) for the characters named (all by default),
 in each character's picked fal voice (voices/cast.json "fal"): one quote per character per 20 parts, after a table of
-takes, characters and price per character. A line's first take is covered by the voice pick; a redo needs the user's
+takes, characters and price per character and a total against the film's cap. A line's first take is covered by the voice pick; a redo needs the user's
 words. ElevenLabs hears "[<tags>] <part>", directions inside kept; MiniMax hears the part without [directions] (it reads
 only (laughs)-style interjections); Kokoro and Chatterbox hear the words only. A part of 1 or 2 words (or a line in
 spec.CONTEXT) is spoken after the part before it, in this voice, and record.py cuts it out by its word times. run: each
@@ -52,6 +54,7 @@ CLONE = 'fal-ai/minimax/voice-clone'
 CLONE_VOICE = 'fal-ai/minimax/speech-2.8-hd'      # a clone's first words: its option, and what keeps it from expiring
 MAX_A_ROUND = 6
 MIN_CLONE_S = 10
+OPTIONS = 'voices/options/'                        # where the studio's own voices are
 SHORT_WORDS = 2                                    # a part this short is spoken after the part before it
 PAUSE = '<#0.4#>'                                  # MiniMax's pause between that context and the part
 VOICES_LINE = re.compile(r'^[ \t>*-]*voices\**[ \t]*:[ \t*]*(fal|higgsfield)\b', re.I | re.M)
@@ -88,18 +91,20 @@ def _write(path, obj):
 
 
 # The owner's question Q1 on #40 is open: until the flow says otherwise, a voice is cloned only from a voice the studio
-# made (a candidate in voices/options.json, or a picked preview in voices/cast.json, such as a library voice brought into
-# the film), never from a recording of a person. This function is that rule's one home in the code; relax it here.
+# made (a candidate in voices/options.json, or a library voice's preview picked into the film), never from a recording of
+# a person. This function is that rule's one home in the code; relax it here.
 def clone_source(F, rel, min_seconds=MIN_CLONE_S):
     """The film-relative path of a voice that may be cloned or copied; FalError when it is outside the film, missing, not
-    a voice the studio made, or shorter than min_seconds."""
+    a voice the studio made, or shorter than min_seconds. Studio-made: a file under voices/options/ that is an option in
+    voices/options.json, or a picked preview in voices/cast.json whose source is the library ("library: …")."""
     rel = fal.film_file(F, rel)
     O = _json(os.path.join(F, 'voices', 'options.json'), {})
     C = _json(os.path.join(F, 'voices', 'cast.json'), {})
-    made = {o.get('file') for v in O.values() for o in v.get('options') or []} | {c.get('preview') for c in C.values()}
-    if rel not in made:
-        raise fal.FalError(f'{rel}: not a voice the studio made (a candidate in voices/options.json or a picked preview in '
-                           'voices/cast.json); a voice is never cloned from a recording of a person')
+    options = {o.get('file') for v in O.values() for o in v.get('options') or []}
+    made = options | {c.get('preview') for c in C.values() if str(c.get('source') or '').startswith('library:')}
+    if not (rel.startswith(OPTIONS) and rel in made):
+        raise fal.FalError(f'{rel}: not a voice the studio made (a candidate in voices/options.json, or a library voice picked '
+                           'into voices/options/); a voice is never cloned from a recording of a person')
     secs = film.dur(os.path.join(F, rel))
     if secs < min_seconds:
         raise fal.FalError(f'{rel}: {secs:.1f} s of voice; a clone needs {min_seconds} s or more')
@@ -127,14 +132,29 @@ def check_voice(F, eid, voice):
     raise fal.FalError(f'{voice} is not a voice of {eid}: one of {", ".join(ids)} (fal_tts.py voices {eid})')
 
 
+def check_settings(ep, settings):
+    """The settings, when the endpoint may be sent every one (fal_voices.json "settings"): never a role or a default of
+    the catalogue, never a file or any object, nothing else; FalError otherwise. --set and a picked voice's settings."""
+    allowed = set((presets().get(ep['id']) or {}).get('settings') or ())
+    fixed = set(ep['fields'].values()) | set(ep.get('defaults') or {})
+    for k, v in (settings or {}).items():
+        if 'speed' in k.lower():
+            raise fal.FalError('speed is never set on fal: record.py speeds every line by TEMPO')
+        if k not in allowed or k in fixed or not (v is None or isinstance(v, (str, int, float, bool))):
+            raise fal.FalError(f'{k}: not a setting fal_tts.py sends to {ep["id"]} (a plain value of '
+                               f'{", ".join(sorted(allowed)) or "no setting"})')
+    return settings or {}
+
+
 def item(ep, text, voice, settings):
     """One request's input: the settings, the voice and the words at the endpoint's own (dotted) keys. A ref:<file>
-    voice goes as audio_url, which takes precedence over the preset Chatterbox still wants."""
+    voice goes at the endpoint's reference key (fal_voices.json), which takes precedence over the preset Chatterbox
+    still wants."""
     it = {}
-    for k, v in (settings or {}).items():
+    for k, v in check_settings(ep, settings).items():
         fal.put(it, k, v)
     if voice.startswith('ref:'):
-        it['audio_url'] = {'file': voice[4:]}
+        it[presets()[ep['id']]['reference']] = {'file': voice[4:]}
         voice = presets()[ep['id']]['voices'][0]['id']
     fal.put(it, ep['fields']['voice'], voice)
     fal.put(it, ep['fields']['text'], text)
@@ -158,14 +178,12 @@ def spoken(style, tags, text, context=None):
 
 
 def settings_of(pairs):
-    """--set key=value pairs (a dotted key, a JSON value or plain words); FalError for speed, which is never set here."""
+    """--set key=value pairs (a dotted key, a JSON value or plain words), checked per endpoint by check_settings()."""
     out = {}
     for p in pairs or []:
         k, sep, v = p.partition('=')
         if not sep or not k:
             raise fal.FalError(f'--set {p}: write key=value')
-        if 'speed' in k.lower():
-            raise fal.FalError('speed is never set on fal: record.py speeds every line by TEMPO')
         try:
             out[k] = json.loads(v)
         except ValueError:
@@ -197,13 +215,23 @@ def _table(cid, name, n, what, chars, q):
             f'(about ${fal.cents(p["usd"])}, {fal.price_words(p)})')
 
 
-def _quote(F, eid, items, plan, cid, kind, what, label, go, note, dry):
-    """fal's quote and, unless a dry run, the plan beside it; the quote."""
-    r = fal.quote(F, eid, items, cid, kind, what, STAGE, label, go, 'voices', dry, note)
+def _quote(F, eid, items, plan, cid, kind, what, label, go, note, dry, pending=0):
+    """fal's quote and, unless a dry run, the plan beside it; the quote. pending: the € of this command's earlier quotes."""
+    r = fal.quote(F, eid, items, cid, kind, what, STAGE, label, go, 'voices', dry, note, pending)
     q = r['quote'] if dry else r
     if not dry:
         _write(_plan_path(F, q['id']), {**plan, 'quote': q['id']})
     return q
+
+
+def _total(qs, what):
+    """The batch's total line, against the film's cap (each quote counts the ones before it)."""
+    n, b = sum(len(q['jobs']) for q in qs), qs[-1]['budget']
+    eur, usd = sum(q['price']['eur'] for q in qs), sum(q['price']['usd'] for q in qs)
+    over = ': over it, so the cards wait for your go' if any(q['budget']['over'] for q in qs) else ''
+    return (f'total: €{fal.cents(eur)} (about ${fal.cents(usd)}) for {n} {what}{"" if n == 1 else "s"} in {len(qs)} '
+            f'quote{"" if len(qs) == 1 else "s"}; fal budget: €{fal.cents(b["after_eur"])} of €{fal.money(b["cap_eur"])} '
+            f'after them{over}')
 
 
 def _say(qs, dry):
@@ -216,19 +244,20 @@ def _say(qs, dry):
 
 def preview_quote(F, cid, rnd, voices, pairs, go, dry):
     if not voices:
-        raise fal.FalError('name the candidates: --voice <endpoint>#<voice> (fal_tts.py voices lists them)')
+        raise fal.FalError('name the candidates: --voice [<endpoint>#]<voice> (fal_tts.py voices lists them)')
     if len(voices) > MAX_A_ROUND:
         raise fal.FalError(f'{len(voices)} candidates: at most {MAX_A_ROUND} a round')
     text, name, sets = _candidate_text(F, cid), _name(F, cid), settings_of(pairs)
     s = fal.settings()
     by_ep = {}
     for v in voices:
-        eid, sep, voice = v.partition('#')
-        if not sep or not voice:
-            raise fal.FalError(f'--voice {v}: write <endpoint>#<voice>')
+        eid, sep, voice = v.rpartition('#') if '#' in v else (s['defaults'].get('voice'), '#', v)  # no endpoint: the default
+        if not eid or not voice:
+            raise fal.FalError(f'--voice {v}: write [<endpoint>#]<voice>' + ('' if eid else '; no voice endpoint is on'))
         ep = fal.endpoint(eid, s)
         if ep['kind'] != 'voice':
             raise fal.FalError(f'{eid} is a {ep["kind"]} endpoint, not a voice')
+        check_settings(ep, sets)
         by_ep.setdefault(eid, (ep, []))[1].append(check_voice(F, eid, voice))
     first = not ((_json(os.path.join(F, 'voices', 'options.json'), {}).get(cid) or {}).get('options'))
     go = go or ('the script lock (the first voice round)' if first else None)
@@ -236,9 +265,11 @@ def preview_quote(F, cid, rnd, voices, pairs, go, dry):
     for eid, (ep, vs) in by_ep.items():
         plan = {'kind': 'preview', 'cid': cid, 'round': rnd, 'items': [{'voice': v, 'settings': sets} for v in vs]}
         qs.append(_quote(F, eid, [item(ep, text, v, sets) for v in vs], plan, cid, 'voice', f'{cid} {name} voice candidates',
-                         f'{cid} {rnd} candidates', go, 'Each candidate speaks your character\'s own lines.', dry))
+                         f'{cid} {rnd} candidates', go, 'Each candidate speaks your character\'s own lines.', dry,
+                         sum(q['price']['eur'] for q in qs)))
     for q in qs:
         print(_table(cid, name, len(q['jobs']), 'candidate', len(text) * len(q['jobs']), q))
+    print(_total(qs, 'candidate'))
     _say(qs, dry)
     return qs
 
@@ -288,10 +319,12 @@ def record_quote(F, cids, redo, go, dry):
         by_cid.setdefault(w['cid'], []).append(w)
     s = fal.settings()
     for cid in by_cid:
-        if not (cast.get(cid) or {}).get('fal'):
+        block = (cast.get(cid) or {}).get('fal')
+        if not block:
             raise fal.FalError(f'{cid} has no voice on fal.ai in voices/cast.json: pick one first (pick.py {cid} <N> on a fal '
                                'option, fal_tts.py preview)')
-        fal.endpoint(cast[cid]['fal']['endpoint'], s)
+        check_settings(fal.endpoint(block['endpoint'], s), block.get('settings'))   # what cast.json says is checked again
+        check_voice(F, block['endpoint'], block['voice'])
     qs, rows, notes = [], [], []
     for cid, ws in by_cid.items():
         row = cast[cid]
@@ -317,12 +350,12 @@ def record_quote(F, cids, redo, go, dry):
             label = f'{part[0]["vid"]}' + (f'–{part[-1]["vid"]}' if part[-1]['vid'] != part[0]['vid'] else '') + ' takes'
             mine.append(_quote(F, ep['id'], items[b:b + fal.MAX_ITEMS], {'kind': 'record', 'items': part}, cid, 'lines',
                                f'{cid} {name} lines', label, words, f'Each take is one part of a line in {name}\'s voice; '
-                               'record.py builds the lines from them.', dry))
+                               'record.py builds the lines from them.', dry, sum(q['price']['eur'] for q in qs + mine)))
         chars = sum(len(p['text']) for p in plan)
         usd, eur = sum(q['price']['usd'] for q in mine), sum(q['price']['eur'] for q in mine)
         rows.append(_table(cid, name, len(plan), 'take', chars, {'price': {**mine[0]['price'], 'usd': usd, 'eur': eur}}))
         qs += mine
-    print('\n'.join(rows + notes))
+    print('\n'.join(rows + notes + [_total(qs, 'take')]))
     _say(qs, dry)
     return qs
 
@@ -454,9 +487,15 @@ def main():
     p.add_argument('--timeout', type=float, default=900)
     p = sub.add_parser('voices', help='the preset voices (no call)')
     p.add_argument('endpoint', nargs='?')
-    F = film.film_root()
-    A = ap.parse_args()
-    try:
+
+    def act():
+        try:
+            F = film.film_root()
+        except SystemExit as e:                     # no FILM, or not a folder: film.py's words
+            if e.code in (0, None):
+                raise
+            raise fal.NoFilm(str(e.code))
+        A = ap.parse_args()
         if voice_backend(F) != 'fal':
             raise fal.NoFilm(ON_HIGGSFIELD)
         if A.command == 'preview':
@@ -469,12 +508,8 @@ def main():
             run(F, A.quote, A.timeout)
         else:
             voices(A.endpoint)
-    except fal.FalError as e:
-        print(fal.scrub(e), file=sys.stderr)
-        sys.exit(e.code)
-    except Exception as e:                          # noqa: BLE001 (never a traceback: it could hold a link)
-        print(fal.scrub(f'{type(e).__name__}: {e}'), file=sys.stderr)
-        sys.exit(1)
+
+    fal.exit_on_error(act)
 
 
 if __name__ == '__main__':

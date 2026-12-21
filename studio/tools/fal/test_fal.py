@@ -54,6 +54,7 @@ class Fal(unittest.TestCase):
         self.stand.log.clear()
         self.stand.submits = 0
         self.stand.payloads.clear()
+        self.stand.rids.clear()
         self.stand.audio = FILE_BYTES
         self.stand.uploads.clear()
         self.stand.billing_calls.clear()

@@ -48,17 +48,21 @@ A Blender film's voices (or a film whose brief says `- Voices: fal`) are made on
 (`tools/fal/README.md`): every job is priced, quoted on a card (`at: voices`) and counted against the film's fal budget,
 then run after its go with `fal_tts.py run --quote <QID>`. A Higgsfield-voiced film is refused (exit 2).
 
-- `preview quote`: up to 6 presets a round (`fal_voices.json`: each endpoint's presets and how it reads tags) speak
-  `SPEC[<CID>]['text']`, one quote per endpoint; `--set voice_setting.emotion=sad` adds a setting (never a speed).
+- `preview quote`: up to 6 presets a round (`fal_voices.json`: each endpoint's presets, how it reads tags and the
+  settings it may be sent) speak `SPEC[<CID>]['text']`, one quote per endpoint; `--voice Aria` with no endpoint uses the
+  default voice endpoint (`HARNESS_FAL_DEFAULT_VOICE`). `--set voice_setting.emotion=sad` adds a setting: only one the
+  endpoint lists, a plain value (never a speed, a file, an input the client sets or a catalogue default).
   `run` records each through `hf_candidates.py`'s add: `kind` and `voice_type` `fal`, `voice_id`
   `fal:<endpoint>#<voice>`, a `fal` block (`endpoint`, `voice`, `settings`).
 - `pick.py <CID> <N>` on a fal option copies the id, the type, the `fal` block and the endpoint's label (as `model`) into
-  `cast.json`; `--voice-id fal:… --voice-type fal` records one from the library.
-- `clone quote <CID> --from <file>`: a MiniMax clone of a candidate or picked preview of 10 s or more (never a
-  recording of a person; `clone_source()` is that rule), then its first words in MiniMax Speech 2.8 HD as an option
+  `cast.json`; `--voice-id fal:… --voice-type fal` records one from the library (never a `#ref:` voice). The settings do
+  not travel through the library: a fal voice reused on another film speaks with the endpoint's own settings.
+- `clone quote <CID> --from <file>`: a MiniMax clone of a candidate in `voices/options.json`, or of a library voice
+  picked into `voices/options/`, of 10 s or more (never a recording of a person; `clone_source()` is that rule), then its first words in MiniMax Speech 2.8 HD as an option
   (`fal.clone_of`, `fal.clone_quote`). A Chatterbox candidate copies a file with `--voice …#ref:<file>`.
 - `record quote`: the takes `record.py --todo` lists (or `--redo` lines), one quote per character per 20 takes, after a
-  table of takes, characters and price per character (`--dry-run`: the table only). `run` copies each take to
+  table of takes, characters and price per character and a total against the film's cap (each quote counts the ones
+  before it; `--dry-run`: the table only). The picked voice and its settings are checked again first. `run` copies each take to
   `audio/raw/<VID>-<name>-<part><ext>` (`-t<N>-` before the part when the name is taken); then run `record.py`.
 - fal's files and receipts stay in `voices/fal/<QID>/`, with the plan of each quote in `voices/fal/<QID>.plan.json`.
 
