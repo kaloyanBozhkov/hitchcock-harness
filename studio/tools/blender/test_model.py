@@ -500,6 +500,9 @@ class TestLibraryModel(Case):
         self.assertEqual(self.run_tool('check', self.ID)[:2], (0, f'v1/{blend}: written after v1 was handed in ({handed}), with the same content\n'
                                                                   f'ok: {self.ID} Grumpy baker, 1 version, in review\n'))
         os.utime(os.path.join(v1, blend), (old, old))
+        for junk in ('.DS_Store', f'._{blend}', 'review/.DS_Store'):       # the Mac's own files: not the version's
+            self.write(os.path.join(v1, junk), 'finder')
+        self.assertEqual(self.run_tool('check', self.ID), (0, f'ok: {self.ID} Grumpy baker, 1 version, in review\n', ''))
         again = 'a change goes into a new version (model.py next)'
 
         def named(change, line):
@@ -534,7 +537,7 @@ class TestLibraryModel(Case):
               + f'\nv1/{blend}: missing, v1 was handed in ({handed}) with it; {again}')
         named(lambda: self.write(os.path.join(v1, 'review', 'x.png'), ''), f'v1/review/x.png: added after v1 was handed in ({handed}); {again}')
         named(lambda: os.symlink(os.path.join(self.folder, 'source'), os.path.join(v1, 'review2')),
-              f'v1/review2: a symbolic link, there since v1 was handed in ({handed}); {again}')
+              f'v1/review2: a symbolic link, added after v1 was handed in ({handed}); {again}')
 
     def test_hand_in_refuses_a_link(self):
         self.new()
@@ -545,6 +548,7 @@ class TestLibraryModel(Case):
         self.assertEqual((code, err), (1, 'v1/review: a symbolic link; a version holds its own files (copy it in)\n'))
         os.remove(os.path.join(self.folder, 'v1', 'review'))
         self.write(os.path.join(self.folder, 'v1', 'review', 'turntable.mp4'), 'mp4')
+        self.write(os.path.join(self.folder, 'v1', '.DS_Store'), 'finder')
         self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
         self.assertEqual(sorted(self.meta()['rounds'][0]['sums']), [f'{self.ID}-model-v1.blend', 'model.json', 'review/turntable.mp4'])
 
@@ -567,6 +571,26 @@ class TestLibraryModel(Case):
             model.replace_whole(os.path.join(self.folder, 'meta.json'), before + ' ', before)
         with self.assertRaises(model.Changed):
             model.replace_whole(os.path.join(self.folder, 'meta.json'), None, before)
+
+    def test_a_stale_lock_is_taken_by_one_waiter(self):
+        """Waiters that find the same stale lock take it over one at a time: it is renamed aside before a new one is made."""
+        import schema, threading, time
+        path = self.write(os.path.join(self.d, 'meta.json'), '{}')
+        self.write(path + '.lock', '')
+        os.utime(path + '.lock', (0, 0))
+        inside, most = [0], [0]
+
+        def writer():
+            with schema.locked(path):
+                inside[0] += 1
+                most[0] = max(most[0], inside[0])
+                time.sleep(0.01)
+                inside[0] -= 1
+        threads = [threading.Thread(target=writer) for _ in range(12)]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        self.assertEqual(most[0], 1)
+        self.assertEqual(os.listdir(self.d), ['meta.json'])                     # no lock or takeover left
 
     def test_a_studio_folder_is_not_a_model(self):
         self.assertEqual(model.model_folder('flow'), os.path.join(self.d, 'library', 'models', 'flow'))

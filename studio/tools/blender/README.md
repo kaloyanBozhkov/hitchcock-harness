@@ -397,12 +397,14 @@ Times never go backwards: each round's `at` and `handed` come after the ones bef
 - `model.py check <id>`: `ok: <id> <name>, <k> versions, <status>[, approved v<n>]`, or every problem, one
   `<file>: <problem>` line each: `meta.json`'s; each locked version's `model.json` (a locked version must be there);
   a version folder no round makes; and every file of a locked version added (a link too), missing or changed since its
-  hand-in, by its sums, whatever its time says: this catches a write that went around `next`. A file written after
+  hand-in, by its sums, whatever its time says: this catches a write that went around `next`. The Mac's own files
+  (`.DS_Store`, AppleDouble `._*`) are not a version's: hand-in and check leave them out. A file written after
   the hand-in with the same content is listed and does not fail; nor do the open version's problems, marked
   `(open, not handed in)`.
 
 `meta.json` has two writers, `model.py` and the app, one at a time: each holds `meta.json.lock` (made exclusively,
-removed after; tried 20 times, 50 ms apart; a lock older than 30 seconds is a writer that died), re-reads the file and
+removed after; tried 20 times, 50 ms apart; a lock older than 30 seconds is a writer that died, and only the waiter
+that makes `meta.json.lock.takeover` takes it over), re-reads the file and
 writes it only when it is as it was read. Otherwise nothing is written, and the line says so.
 
 **The owner's actions are the app's** (`src/server/library/models.ts`, behind the Workshop's buttons): notes on a

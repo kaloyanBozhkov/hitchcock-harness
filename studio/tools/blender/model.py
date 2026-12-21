@@ -537,6 +537,8 @@ BY = ('owner', 'alma')
 STARTS = ('build', 'generate', 'refine')
 SLACK = 2                                                       # seconds a locked file's time may pass its hand-in
 SUM = re.compile(r'^sha256:[0-9a-f]{64}$')
+JUNK = re.compile(r'^(\.DS_Store|\._.*)$')                       # the Mac's own files (Finder's, AppleDouble): not a
+                                                                # version's; keep in sync with IGNORED in src/server/films/watcher.ts
 HANDED = ('v', 'handed', 'sums')                                # set together by hand-in
 
 
@@ -725,10 +727,12 @@ def _sha(path):
 
 
 def _files(top):
-    """A version's files as {name from the folder: "sha256:<hex>"}, and its symbolic links (to a file or a folder)."""
+    """A version's files as {name from the folder: "sha256:<hex>"}, and its symbolic links (to a file or a folder); the
+    Mac's own files (JUNK) are left out."""
     sums, links = {}, []
     for d, dirs, files in os.walk(top):
-        for name in dirs + files:
+        dirs[:] = [n for n in dirs if not JUNK.match(n)]
+        for name in dirs + [n for n in files if not JUNK.match(n)]:
             p = os.path.join(d, name)
             shown = os.path.relpath(p, top).replace(os.sep, '/')
             if os.path.islink(p):
@@ -748,7 +752,7 @@ def _changed(folder, k, r):
     for name in sorted(set(sums) | set(was) | set(links)):
         shown = f'v{k}/{name}'
         if name in links:
-            out.append(f'{shown}: a symbolic link, there since {then}; {again}')
+            out.append(f'{shown}: a symbolic link, added after {then}; {again}')
         elif name not in sums:
             out.append(f'{shown}: missing, {then} with it; {again}')
         elif name not in was:
