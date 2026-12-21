@@ -408,7 +408,7 @@ code = compile('WHO = "POISONED pyc"\\n', src, 'exec')
 os.makedirs(os.path.dirname(importlib.util.cache_from_source(src)), exist_ok=True)
 hdr = importlib.util.MAGIC_NUMBER + (0).to_bytes(4, 'little') + (int(st.st_mtime) & 0xFFFFFFFF).to_bytes(4, 'little') + (st.st_size & 0xFFFFFFFF).to_bytes(4, 'little')
 open(importlib.util.cache_from_source(src), 'wb').write(hdr + marshal.dumps(code))`, path.join(TOOLS, 't', 'kit', 'core.py')], { encoding: 'utf8' });
-  const plain = spawnSync(python, [path.join(TOOLS, 't', 'kitscene.py')], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+  const plain = spawnSync(python, [path.join(TOOLS, 't', 'kitscene.py')], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } as unknown as NodeJS.ProcessEnv });
   check('the .pyc is good enough: a plain python3 imports it', poison.status === 0 && plain.stdout.trim() === 'scene POISONED pyc', { poison, plain: plain.stdout });
   const kit = blender('c-pyc', 'studio/tools/t/kitscene.py');
   check('…through the runner (blender_run.py sets Blender\'s pycache_prefix): the source is imported', kit.exit === 0 && String(kit.stdout_tail).includes('scene good kit') && !String(kit.stdout_tail).includes('POISONED'), kit);
