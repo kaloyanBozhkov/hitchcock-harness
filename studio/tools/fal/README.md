@@ -1,0 +1,154 @@
+# tools/fal
+
+Every paid generation of a Blender film (3D models, paid rigs, voices) goes through fal.ai, with one key. A job is
+priced, quoted on a card, checked against the film's € budget, and only then run; its `spend.md` row is written when it
+is submitted, and its receipt is the model's `generated` provenance. Standard library only (urllib); run from the studio
+folder with `.venv/bin/python`.
+
+- `fal.py`: the commands (below).
+- `fallib.py`: the client the commands and the other tools use (`tools/blender/generate.py`, rigging, voices). Its
+  docstring lists the API.
+- `endpoints.json`: the catalogue of endpoints (below).
+- `standin.py`, `test_fal.py`: the tests, against a stand-in fal on 127.0.0.1; they never call fal.
+  `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/fal/test_fal.py`.
+
+## The key
+
+`FAL_KEY` (fal.ai › API keys) lives only in `.env.local` in the harness folder: never in `.env.example`, never committed,
+never printed. The app never passes it to Alma or to any program it starts; the tools read it themselves, from the
+environment first (a person in a terminal), else from `$HARNESS_APP/.env.local` (the app gives Alma `HARNESS_APP`), else
+from the `.env.local` of the studio's parent folder. There is no `--key`.
+
+It travels only as `Authorization: Key …`, only to fal's queue, API and upload hosts (`queue.fal.run`, `api.fal.ai`,
+`rest.fal.ai`), never on an upload's PUT or a download, and never through a redirect. A status or result address fal
+gives on another host is refused. Every message, record and receipt passes through `redact()` (the key's value and any
+`*KEY*=` value) and `scrub()` (every link becomes `<link removed>`).
+
+The Settings page shows whether the key is set, never its value; `fal.py status` says the same.
+
+## Settings (`.env.local`)
+
+| Name | Meaning | Default |
+|---|---|---|
+| `FAL_KEY` | the key | unset: no paid generation; Settings shows "no key" |
+| `HARNESS_FAL_ENDPOINTS` | the endpoints that are on, comma-separated catalogue ids | the catalogue's `"on": true` ones |
+| `HARNESS_FAL_DEFAULT_3D_TEXT` | the text-to-3D endpoint when neither the style nor the command names one | the catalogue's `default_for: "3d-text"` |
+| `HARNESS_FAL_DEFAULT_3D_IMAGE` | the same for image-to-3D | the catalogue's `default_for: "3d-image"` |
+| `HARNESS_FAL_BUDGET_EUR` | the default cap per film, in € (a number above 0) | the catalogue's `default_budget_eur` (40) |
+| `HARNESS_FAL_EUR_PER_USD` | the € per $ rate for quotes and the cap | the catalogue's `eur_per_usd.rate` |
+| `HARNESS_FAL_ASK` | `uncovered`: a job a go already covers runs at once, its card a record. `always`: every fal job waits for a go on its card | the catalogue's `default_ask` (`uncovered`) |
+| `HARNESS_FAL_TEST_URL` | the tests only: the stand-in's base, `http://127.0.0.1:<port>` or `http://localhost:<port>`; anything else is refused, and while it is set no request goes anywhere else | unset |
+
+A bad value warns and the default applies: an id not in the catalogue, a blocked id, a default that is not on or not of
+its kind, a value that is not a number. `fal.py status` and the Settings row say the same words.
+
+## The catalogue, `endpoints.json`
+
+Facts, not choices: what each endpoint takes, where its file is in the result, its list price and when it was read. Add
+an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_FAL_ENDPOINTS`.
+
+| Key | Meaning |
+|---|---|
+| `default_budget_eur` | the cap a film gets when nothing else says |
+| `default_ask` | `uncovered` or `always`, as `HARNESS_FAL_ASK` |
+| `eur_per_usd` | `{rate, checked, source}`: the € per $ rate and the day it was read |
+| `endpoints.<id>` | one endpoint, its fal id (lower case, `owner/model`, more `/parts` allowed) |
+| `.label` | its name on cards and rows (`service` is `fal.ai · <label>`) |
+| `.kind` | `3d-text`, `3d-image`, `rig`, `voice` or `sfx` |
+| `.on` | on unless the setting says otherwise |
+| `.default_for` | the default of its kind (one per kind, on and not blocked) |
+| `.blocked` | why it can never be used; naming it anywhere is refused or warned with these words (Hunyuan3D: its licence does not cover the EU) |
+| `.fields` | the client's role names (`prompt`, `image`, `model`, `height`, later `text`, `voice`) to the endpoint's input keys; every one is needed in an input |
+| `.defaults` | input values put under each input |
+| `.output` | the result key of the file (`{url, content_type, file_name, file_size}`); a dotted path allowed (`model_urls.glb`) |
+| `.ext` | the file's extension |
+| `.price` | `{usd, unit, note, checked, page}`: the list price and the day it was read on fal.ai |
+
+`fal.py check-catalogue` names every problem, one line each. A price read over 90 days ago is still used, and the quote
+says so.
+
+## The film's cap
+
+- The brief's line `- fal budget: €<n>` (also `€ <n>`, `<n> €`, `<n> EUR`; bold allowed), the first that reads. A line
+  that starts "fal budget" but does not read is a warning, and the setting applies.
+- Else `HARNESS_FAL_BUDGET_EUR`, else the catalogue's. The quote says where it came from: `brief`, `setting` or `default`.
+- `new_film.py --video blender` writes `- fal budget: €<cap> (the setup default)` under `- Budget:`. A Higgsfield film
+  gets no line.
+- Spent: the film's `spend.md` rows whose service starts `fal.ai`, each counting its bracketed `(€x)`; a row with none
+  counts its `$` at today's rate, and the quote says how many did.
+
+## The quote and its card
+
+```
+python tools/fal/fal.py quote <film> --endpoint <id> --input FILE --for <C01|S3|film> --kind <model|rig|voice|…>
+                              --what "<words>" --stage "<stage>" [--label "<version or take>"] [--go "<words>"] [--at <place>] [--dry-run]
+```
+
+- `--input` is a JSON file: one input object, or a list of 1 to 20 (a batch: one request, one row each), with the
+  endpoint's own keys. A film file is `{"file": "<path in the film>"}`, uploaded at run time; a file outside the film, a
+  missing one, or a link anywhere is refused. An endpoint that is off, blocked or unknown is refused.
+- It writes `$FILM/fal/quotes/<QID>.json` (`<for>-<kind>-<n>`; the tool's, never written by hand) and the card
+  `GO-FAL-<QID>` at the top of the section "Paid jobs on fal.ai" in `review/cards.json`: the title, the € price, about
+  how many dollars and where the price came from, the film's budget after it, and the input files as the card's items.
+  `at` is `sheet` for a model or a rig, `voices` for a voice or a sound, or `--at`.
+- **Every paid call gets a card.** The card asks for the go (`"ask": "go"`), unless `--go` names what already covers the
+  job (the script lock for a character's first model, the owner's standing word, a redo they asked for) and
+  `HARNESS_FAL_ASK` is `uncovered`: then the card is written without `ask`, as a record ending "Covered by: <words>.
+  Runs now.", and the job runs.
+- **Over the cap, the card always asks**, whatever `--go` says, and says by how much.
+
+## Run, after the go
+
+```
+python tools/fal/fal.py run <film> --quote <QID> --out <film-relative dir> --name <stem> [--timeout SECONDS]
+```
+
+1. The gate: the card's `"answer"` is `true`, or the card does not ask and the film is still within its cap (otherwise
+   "the film's fal budget changed since the quote; quote again"). A card that still asks: exit 3, "waiting for the go on
+   …"; one closed otherwise: exit 3, "… was closed without a go (<its note>)". No card: refused.
+2. The key: none, exit 4.
+3. Per item: upload its files, submit (the job id goes into the quote and its `spend.md` row before any polling), poll
+   (every 2 s for 30 s, then every 5 s), fetch the result, download the file to `<out>/<name><ext>` (`<name>-<k><ext>` in
+   a batch) through a `.part` file (at most 500 MB) and write the receipt `<name>.fal.json` beside it.
+4. Exit 0 when every item is done; 1 when one failed (its row becomes `$0 (failed: <error_type>)`, no file); 5 at
+   `--timeout` (default 900 s): "still running at fal: run the same command again to keep waiting".
+
+Run the same command again at any time: an item with a job id is polled again and **never sent again**; one done is
+skipped. A submission is retried only when fal answered 429 or 5xx, or the connection was refused before anything was
+sent (three tries, at 1, 2 and 4 s). When the answer to a submission is lost after sending, the item is marked
+`unknown` and never sent again: check fal.ai › Requests before quoting again. An output that is there with other bytes
+is refused.
+
+The receipt (`generated` provenance plus run facts):
+
+```json
+{"service": "fal.ai · Tripo v2.5 image-to-3D", "endpoint": "tripo3d/tripo/v2.5/image-to-3d", "job_id": "<request id>",
+ "cost": {"amount": 0.3, "currency": "USD"}, "cost_eur": 0.28, "cost_from": "about (fal estimate)", "quote": "C01-model-1",
+ "submitted": "<UTC>", "finished": "<UTC>", "inference_s": 41.2, "file": "C01-tripo-v2-5-image-to-3d-1.glb",
+ "inputs": ["cast/C01-anna/pick.png"]}
+```
+
+## The price
+
+`fal.py price <endpoint> [--input FILE]` and every quote: fal's estimate for the inputs (with a key; the film files are
+left out of what is priced), else its unit price, else the catalogue's price with its date. With no key only the
+catalogue's is there, and the quote says so. Prices are fal's list prices in dollars; the € is at the dated rate.
+
+## The spend row and settle
+
+One row per fal request, after the last row of the film's spend table, at submission:
+
+```
+| 2026-12-21 | 2 Characters | fal.ai · Tripo v2.5 image-to-3D | <request id> | 1 request | $0.30 a request | about $0.30 (€0.28) | C01 model v1 source | C01 Anna model | go on GO-FAL-C01-model-1 |
+```
+
+A covered job's go cell is `<the --go words> (card GO-FAL-…)`. `fal.py settle <film>` looks every `about $` fal.ai row up
+in fal's billing events and rewrites its cost cell to what fal billed, `$0.28 (€0.26)`; a row fal has not billed yet is
+left as it is (run it again later). Only that cell of that row is ever rewritten. The app reads these rows as fal.ai
+dollars (`src/server/films/read/spend.ts`); the `(€…)` is the film's own record of the € at the day's rate.
+
+## Status
+
+`fal.py status [--json]`: `FAL_KEY: set` or `FAL_KEY: not set (…)`, the endpoints that are on with their prices and
+dates, the defaults, the cap, the rate and whether a covered job asks; a warning per bad setting. Exit 1 when the
+catalogue has problems.

@@ -1,0 +1,536 @@
+"""Offline tests of the fal client (tools/fal/fallib.py and fal.py): the settings and the key, the catalogue, the price, the
+film's cap, the quote and its card, the gate, a run against the stand-in (tools/fal/standin.py), resuming, failures,
+settling, and the key never anywhere it should not be.
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/fal/test_fal.py [-v]
+Never calls fal: every request goes to the stand-in on 127.0.0.1 (HARNESS_FAL_TEST_URL), with a fake key. Each case
+works in a tiny film of its own under the studio's scratch.nosync/, made by new_film.py --video blender; removed after."""
+import copy, datetime, json, os, re, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+STUDIO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import fallib
+from standin import StandIn, FILE_BYTES
+
+SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
+FAL = os.path.join(HERE, 'fal.py')
+NEW_FILM = os.path.join(STUDIO, 'tools', 'film', 'new_film.py')
+KEY = 'test-key-NOT-REAL-' + os.urandom(8).hex()
+TRIPO = 'tripo3d/tripo/v2.5/image-to-3d'
+HUNYUAN = 'fal-ai/hunyuan-3d/v3.1/pro/image-to-3d'
+RATE = fallib.catalogue()['eur_per_usd']['rate']
+SETTINGS = ('FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE',
+            'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL', 'HARNESS_APP')
+
+
+def tmpdir(prefix):
+    os.makedirs(SCRATCH, exist_ok=True)
+    return tempfile.mkdtemp(prefix=prefix, dir=SCRATCH)
+
+
+def eur(usd):
+    return round(usd * RATE, 2)
+
+
+class Fal(unittest.TestCase):
+    """A film, an app folder with its .env.local, the stand-in, and the key scan after every case."""
+    @classmethod
+    def setUpClass(cls):
+        cls.stand = StandIn(KEY).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.stand.stop()
+
+    def setUp(self):
+        self.d = tmpdir('faltest-')
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.app = os.path.join(self.d, 'app')
+        os.makedirs(self.app)
+        self.stand.scenario = copy.deepcopy(StandIn(KEY).scenario)
+        self.stand.log.clear()
+        self.stand.submits = 0
+        self.stand.uploads.clear()
+        self.env = {k: v for k, v in os.environ.items() if k not in SETTINGS}
+        self.env.update({'HARNESS_APP': self.app, 'FAL_KEY': KEY, 'HARNESS_FAL_TEST_URL': self.stand.url,
+                         'PYTHONDONTWRITEBYTECODE': '1'})
+        self.outputs = []
+        self.film = self.new_film('film')
+        os.makedirs(os.path.join(self.film, 'cast', 'C01-anna'))
+        with open(os.path.join(self.film, 'cast', 'C01-anna', 'pick.png'), 'wb') as fh:
+            fh.write(b'\x89PNG anna')
+        self.patch = mock.patch.dict(os.environ, {k: v for k, v in self.env.items() if k in SETTINGS}, clear=False)
+        for k in SETTINGS:
+            os.environ.pop(k, None)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        for k in SETTINGS:
+            os.environ.pop(k, None)
+        for d, _, files in os.walk(self.d):
+            for n in files:
+                if n == '.env.local':           # where a test put the key
+                    continue
+                with open(os.path.join(d, n), 'rb') as fh:
+                    self.assertNotIn(KEY.encode(), fh.read(), os.path.join(d, n))
+        for text in self.outputs:
+            self.assertNotIn(KEY, text)
+        self.assertFalse([e for e in self.stand.log if e[2] == 'other'], 'a wrong Authorization header was sent')
+
+    def new_film(self, name):
+        film = os.path.join(self.d, name)
+        r = subprocess.run([sys.executable, NEW_FILM, film, '--title', 'Fal Test', '--code', 'FT', '--video', 'blender',
+                            '--style', 'blocky'], env=self.env, capture_output=True, text=True, cwd=STUDIO)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return film
+
+    def fal(self, *args, env=None):
+        r = subprocess.run([sys.executable, FAL, *args], env={**self.env, **(env or {})}, capture_output=True, text=True,
+                           cwd=STUDIO)
+        self.outputs += [r.stdout, r.stderr]
+        return r.returncode, r.stdout, r.stderr
+
+    def put(self, name, data):
+        p = os.path.join(self.d, name)
+        with open(p, 'w', encoding='utf-8') as fh:
+            fh.write(data if isinstance(data, str) else json.dumps(data))
+        return p
+
+    def setting(self, text):
+        with open(os.path.join(self.app, '.env.local'), 'w') as fh:
+            fh.write(text)
+
+    def quote(self, *more, input=None, endpoint=TRIPO, film=None):
+        inp = self.put('input.json', input if input is not None else {'image_url': {'file': 'cast/C01-anna/pick.png'}})
+        return self.fal('quote', film or self.film, '--endpoint', endpoint, '--input', inp, '--for', 'C01', '--kind', 'model',
+                        '--what', 'C01 Anna model', '--stage', '2 Characters', '--label', 'C01 model v1 source', *more)
+
+    def cards(self, film=None):
+        with open(os.path.join(film or self.film, 'review', 'cards.json'), encoding='utf-8') as fh:
+            return json.load(fh)
+
+    def card(self, cid, film=None):
+        return next(c for s in self.cards(film)['sections'] for c in s['cards'] if c.get('id') == cid)
+
+    def answer(self, cid, value):
+        d = self.cards()
+        next(c for s in d['sections'] for c in s['cards'] if c.get('id') == cid)['answer'] = value
+        with open(os.path.join(self.film, 'review', 'cards.json'), 'w', encoding='utf-8') as fh:
+            json.dump(d, fh)
+
+    def spend(self, film=None):
+        with open(os.path.join(film or self.film, 'spend.md'), encoding='utf-8') as fh:
+            return fh.read()
+
+    def fal_rows(self):
+        return [l for l in self.spend().split('\n') if '| fal.ai' in l]
+
+    def add_spent(self, eur_amount, usd='1.00'):
+        fallib.add_row(self.film, {'date': '2026-12-20', 'stage': '2 Characters', 'service': 'fal.ai · TRELLIS 2',
+                                   'job id': '11111111-2222-4333-8444-555555555555',
+                                   'cost': f'${usd}' + (f' (€{eur_amount})' if eur_amount is not None else '')})
+
+    def run_quote(self, *more, qid='C01-model-1'):
+        return self.fal('run', self.film, '--quote', qid, '--out', 'cast/C01-anna/model/source', '--name', 'anna', *more)
+
+    def quote_file(self, qid='C01-model-1'):
+        with open(os.path.join(self.film, 'fal', 'quotes', f'{qid}.json'), encoding='utf-8') as fh:
+            return json.load(fh)
+
+
+class Settings(Fal):
+    def test_key_from_env(self):
+        with mock.patch.dict(os.environ, {'FAL_KEY': KEY}):
+            self.assertEqual(fallib.key(), KEY)
+
+    def test_key_from_harness_app_env_local(self):
+        os.environ.pop('FAL_KEY', None)
+        self.setting(f'OTHER=1\nexport FAL_KEY="old"\nFAL_KEY="{KEY}"\n')
+        self.assertEqual(fallib.key(), KEY)
+
+    def test_key_from_repo_env_local(self):
+        os.environ.pop('FAL_KEY', None)
+        os.environ.pop('HARNESS_APP', None)
+        with open(os.path.join(self.d, '.env.local'), 'w') as fh:
+            fh.write(f"FAL_KEY='{KEY}'\n")
+        with mock.patch.object(fallib, 'APP', self.d):
+            self.assertEqual(fallib.key(), KEY)
+        with mock.patch.object(fallib, 'APP', self.app):
+            self.assertIsNone(fallib.key())
+
+    def test_status_never_prints_key(self):
+        code, out, err = self.fal('status')
+        self.assertEqual((code, err), (0, ''))
+        self.assertIn('FAL_KEY: set\n', out)
+        code, out, _ = self.fal('status', '--json')
+        self.assertTrue(json.loads(out)['key_set'])
+        code, out, _ = self.fal('status', env={'FAL_KEY': ''})
+        self.assertIn('FAL_KEY: not set (add FAL_KEY=… to .env.local in the harness folder)\n', out)
+
+    def test_catalogue_ships_valid(self):
+        self.assertEqual(fallib.catalogue_problems(fallib.catalogue()), [])
+        self.assertEqual(self.fal('check-catalogue')[:2], (0, 'ok\n'))
+
+    def test_catalogue_problems_named(self):
+        cat = fallib.catalogue()
+        cat['colour'] = 1
+        e = cat['endpoints']
+        e['Bad Id'] = {'label': 'x', 'kind': '3d-text', 'fields': {'prompt': 'prompt'}, 'output': 'o'}
+        e['a/b'] = {'kind': 'rig', 'fields': {'model': 'm'}, 'output': 'o', 'price': {'usd': 1}, 'on': False,
+                    'default_for': 'rig', 'size': 2}
+        del e[TRIPO]['label']
+        probs = fallib.catalogue_problems(cat)
+        for want in ('colour: not a catalogue key', 'endpoints.Bad Id: not an endpoint id', 'endpoints.a/b.size: not a key',
+                     f'endpoints.{TRIPO}.label: missing', 'endpoints.a/b.label: missing', 'endpoints.a/b.price.checked',
+                     'endpoints.a/b.default_for: a blocked or off endpoint', 'default_for rig: more than one'):
+            self.assertTrue(any(p.startswith(want) for p in probs), (want, probs))
+
+    def test_hunyuan_blocked_everywhere(self):
+        self.setting(f'HARNESS_FAL_ENDPOINTS={HUNYUAN},{TRIPO}\nHARNESS_FAL_DEFAULT_3D_IMAGE={HUNYUAN}\n')
+        s = fallib.settings()
+        self.assertNotIn(HUNYUAN, s['on'])
+        self.assertIn(f'HARNESS_FAL_ENDPOINTS: {HUNYUAN} stays off: Hunyuan3D\'s licence does not cover the EU', s['warnings'])
+        self.assertTrue(any(w.startswith(f'HARNESS_FAL_DEFAULT_3D_IMAGE: {HUNYUAN} stays off: Hunyuan3D') for w in s['warnings']))
+        code, _, err = self.quote(endpoint=HUNYUAN)
+        self.assertEqual((code, err), (1, f'{HUNYUAN} cannot be used: Hunyuan3D\'s licence does not cover the EU\n'))
+
+    def test_settings_override_and_bad_values_warn(self):
+        self.setting('HARNESS_FAL_ENDPOINTS=fal-ai/trellis-2, tripo3d/h3.1/text-to-3d\n'
+                     'HARNESS_FAL_DEFAULT_3D_IMAGE=fal-ai/trellis-2\nHARNESS_FAL_BUDGET_EUR=80\nHARNESS_FAL_ASK=always\n')
+        s = fallib.settings()
+        self.assertEqual((s['on'], s['defaults']['3d-image'], s['budget_eur'], s['budget_from'], s['ask'], s['warnings']),
+                         (['fal-ai/trellis-2', 'tripo3d/h3.1/text-to-3d'], 'fal-ai/trellis-2', 80.0, 'setting', 'always', []))
+        code, out, _ = self.fal('status', '--json')
+        j = json.loads(out)
+        self.assertEqual(([e['id'] for e in j['endpoints']], j['budget_eur'], j['ask']),
+                         (['fal-ai/trellis-2', 'tripo3d/h3.1/text-to-3d'], 80.0, 'always'))
+        self.setting('HARNESS_FAL_ENDPOINTS=nope/x,fal-ai/trellis-2\nHARNESS_FAL_DEFAULT_3D_IMAGE=fal-ai/meshy/v6/image-to-3d\n'
+                     'HARNESS_FAL_DEFAULT_3D_TEXT=fal-ai/trellis-2\nHARNESS_FAL_BUDGET_EUR=lots\n'
+                     'HARNESS_FAL_EUR_PER_USD=-1\nHARNESS_FAL_ASK=sometimes\n')
+        self.assertEqual(fallib.settings()['warnings'], [
+            'HARNESS_FAL_ENDPOINTS: "nope/x" is not in the catalogue (studio/tools/fal/endpoints.json); left out',
+            'HARNESS_FAL_DEFAULT_3D_TEXT: fal-ai/trellis-2 is not a 3d-text endpoint; there is no default',
+            'HARNESS_FAL_DEFAULT_3D_IMAGE: fal-ai/meshy/v6/image-to-3d is not on (HARNESS_FAL_ENDPOINTS); fal-ai/trellis-2 is the default',
+            'HARNESS_FAL_BUDGET_EUR: "lots" is not a number above 0; €40 a film applies',
+            f'HARNESS_FAL_EUR_PER_USD: "-1" is not a number above 0; {RATE} ({fallib.catalogue()["eur_per_usd"]["checked"]}) applies',
+            'HARNESS_FAL_ASK: "sometimes" is not uncovered or always; uncovered applies'])
+
+    def test_new_endpoint_needs_no_code(self):
+        cat = fallib.catalogue()
+        cat['endpoints']['fal-ai/new-3d'] = {'label': 'New 3D', 'kind': '3d-image', 'on': False,
+                                             'fields': {'image': 'image_url'}, 'output': 'model_glb', 'ext': '.glb',
+                                             'price': {'usd': 0.5, 'unit': 'request', 'checked': '2026-12-21'}}
+        path = self.put('endpoints.json', cat)
+        self.setting('HARNESS_FAL_ENDPOINTS=fal-ai/new-3d\n')
+        with mock.patch.object(fallib, 'CATALOGUE', path):
+            q = fallib.quote(self.film, 'fal-ai/new-3d', {'image_url': {'file': 'cast/C01-anna/pick.png'}}, 'C01', 'model',
+                             'C01 Anna model', '2 Characters')
+        self.assertEqual((q['endpoint'], q['service']), ('fal-ai/new-3d', 'fal.ai · New 3D'))
+
+
+class Price(Fal):
+    def test_price_estimate_then_unit_then_table(self):
+        self.assertEqual(self.fal('price', TRIPO)[:2], (0, f'$0.30 (€{eur(0.3):.2f}) · fal estimate\n'))
+        self.stand.scenario['estimate'] = 'not_supported'
+        self.assertEqual(self.fal('price', TRIPO)[:2], (0, f'$0.25 (€{eur(0.25):.2f}) · fal unit price\n'))
+        self.stand.scenario['unit_price'] = None
+        checked = fallib.catalogue()['endpoints'][TRIPO]['price']['checked']
+        self.assertEqual(self.fal('price', TRIPO)[:2], (0, f'$0.30 (€{eur(0.3):.2f}) · price table, checked {checked}\n'))
+
+    def test_price_no_key_uses_table_with_date(self):
+        code, out, _ = self.fal('price', TRIPO, env={'FAL_KEY': ''})
+        self.assertEqual(code, 0)
+        self.assertIn('· price table, checked 2026-12-21', out)
+        self.assertEqual(self.stand.log, [])
+
+    def test_old_table_price_says_so(self):
+        os.environ.pop('FAL_KEY', None)
+        ep = fallib.endpoint(TRIPO)
+        ep['price'] = {**ep['price'], 'checked': (datetime.date.today() - datetime.timedelta(days=91)).isoformat()}
+        p = fallib.price(ep, [{}])
+        self.assertTrue(fallib.price_words(p).endswith(', over 90 days ago'), fallib.price_words(p))
+
+
+class Budget(Fal):
+    def brief(self, text):
+        p = os.path.join(self.film, 'brief.md')
+        with open(p, encoding='utf-8') as fh:
+            md = fh.read()
+        md = re.sub(r'(?m)^- fal budget:.*\n', '', md)
+        with open(p, 'w', encoding='utf-8') as fh:
+            fh.write(re.sub(r'(?m)^(- Budget:.*\n)', lambda m: m.group(1) + text, md))
+
+    def test_cap_brief_setting_default(self):
+        self.assertEqual(fallib.cap(self.film)[:2], (40, 'brief'))
+        self.brief('')
+        self.assertEqual(fallib.cap(self.film)[:2], (40, 'default'))
+        self.setting('HARNESS_FAL_BUDGET_EUR=55\n')
+        self.assertEqual(fallib.cap(self.film)[:2], (55, 'setting'))
+        self.brief('- fal budget: €80\n')
+        self.assertEqual(fallib.cap(self.film), (80, 'brief', []))
+
+    def test_brief_line_forms_and_bad_line(self):
+        for line, want in (('- fal budget: €80', 80), ('**fal budget:** € 12.5', 12.5), ('> FAL BUDGET: 30 €', 30),
+                           ('- fal budget: 30 EUR (more later)', 30)):
+            self.assertEqual(fallib.brief_budget(line + '\n'), (want, []), line)
+        self.assertEqual(fallib.brief_budget('- fal budget: forty euros\n'),
+                         (None, ['fal budget: "- fal budget: forty euros" does not read as "- fal budget: €40"; the setting applies']))
+        self.brief('- fal budget: lots\n')
+        self.setting('HARNESS_FAL_BUDGET_EUR=25\n')
+        eur_cap, source, warnings = fallib.cap(self.film)
+        self.assertEqual((eur_cap, source, len(warnings)), (25, 'setting', 1))
+
+    def test_spent_uses_row_euros(self):
+        self.add_spent('0.90')
+        self.add_spent(None, '2.00')
+        fallib.add_row(self.film, {'date': '2026-12-20', 'service': 'Higgsfield · soul', 'cost': '$5 (€4)'})
+        self.assertEqual(fallib.spent(self.film), (round(0.9 + 2 * RATE, 2), 1))
+
+
+class Quote(Fal):
+    def test_quote_card_asks(self):
+        code, out, err = self.quote()
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(out, f'quote C01-model-1: €{eur(0.3):.2f} (about $0.30, fal estimate); waits for the go on GO-FAL-C01-model-1\n')
+        d = self.cards()
+        self.assertEqual(d['sections'][0]['heading'], 'Paid jobs on fal.ai')
+        c = d['sections'][0]['cards'][0]
+        self.assertEqual((c['id'], c['ask'], c['at'], c['for'], c['items']),
+                         ('GO-FAL-C01-model-1', 'go', 'sheet', 'C01', [{'label': 'the picture', 'file': 'cast/C01-anna/pick.png'}]))
+        self.assertEqual(c['cost'], f'€{eur(0.3):.2f} (about $0.30, fal estimate) · fal budget: €{eur(0.3):.2f} of €40 after it')
+        q = self.quote_file()
+        self.assertEqual((q['asks'], q['budget']['cap_from'], q['jobs']), (True, 'brief', [{'item': 1, 'job_id': None, 'state': 'quoted'}]))
+        self.assertEqual(q['items'][0]['input'], {'texture': 'standard', 'image_url': {'file': 'cast/C01-anna/pick.png'}})
+        self.assertEqual(self.quote()[1].split(':')[0], 'quote C01-model-2')
+
+    def test_quote_covered_within_cap_no_ask(self):
+        code, out, _ = self.quote('--go', 'the script lock')
+        self.assertEqual(code, 0)
+        self.assertTrue(out.endswith('; covered by "the script lock", run it now\n'), out)
+        c = self.card('GO-FAL-C01-model-1')
+        self.assertNotIn('ask', c)
+        self.assertTrue(c['text'].endswith('Covered by: the script lock. Runs now.'))
+        self.assertEqual(self.run_quote()[0], 0)
+        self.assertTrue(self.fal_rows()[0].endswith('| the script lock (card GO-FAL-C01-model-1) |'))
+
+    def test_quote_covered_but_ask_always(self):
+        self.setting('HARNESS_FAL_ASK=always\n')
+        code, out, _ = self.quote('--go', 'the script lock')
+        self.assertTrue(out.endswith('waits for the go on GO-FAL-C01-model-1\n'), out)
+        self.assertEqual(self.card('GO-FAL-C01-model-1')['ask'], 'go')
+        self.assertEqual(self.run_quote()[0], 3)
+
+    def test_quote_over_cap_always_asks(self):
+        self.add_spent('39.90')
+        code, out, _ = self.quote('--go', 'the script lock')
+        self.assertTrue(out.endswith('waits for the go on GO-FAL-C01-model-1\n'), out)
+        c = self.card('GO-FAL-C01-model-1')
+        self.assertEqual(c['ask'], 'go')
+        self.assertIn(f'Over the film\'s fal budget: €39.90 spent of €40, this job takes it to €{39.9 + eur(0.3):.2f}. '
+                      'It waits for your go.', c['text'])
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (3, 'waiting for the go on GO-FAL-C01-model-1\n'))
+        self.assertEqual(self.stand.submits, 0)
+        self.answer('GO-FAL-C01-model-1', True)
+        self.assertEqual(self.run_quote()[0], 0)
+
+    def test_quote_refuses_off_unknown_bad_input_outside_file(self):
+        outside = self.put('outside.png', 'x')
+        self.setting('HARNESS_FAL_ENDPOINTS=fal-ai/trellis-2\n')
+        for args, want in (
+                ({'endpoint': TRIPO}, f'{TRIPO} is off: name it in HARNESS_FAL_ENDPOINTS in .env.local'),
+                ({'endpoint': 'nope/x'}, 'nope/x is not a fal endpoint the studio knows (tools/fal/endpoints.json)'),
+                ({'endpoint': 'fal-ai/trellis-2', 'input': {'prompt': 'x'}}, 'the input: does not fit fal-ai/trellis-2: it needs image_url'),
+                ({'endpoint': 'fal-ai/trellis-2', 'input': {'image_url': 'https://x.example/a.png'}}, 'the input: has a link'),
+                ({'endpoint': 'fal-ai/trellis-2', 'input': {'image_url': {'file': os.path.relpath(outside, self.film)}}}, 'outside the film'),
+                ({'endpoint': 'fal-ai/trellis-2', 'input': {'image_url': {'file': 'cast/none.png'}}}, 'cast/none.png: no such file in the film'),
+                ({'endpoint': 'fal-ai/trellis-2', 'input': [{}] * 21}, 'the input is one JSON object, or a list of 1 to 20')):
+            code, out, err = self.quote(**args)
+            self.assertEqual((code, out), (1, ''), args)
+            self.assertIn(want, err, args)
+        self.assertFalse(os.path.exists(os.path.join(self.film, 'fal', 'quotes')))
+        self.assertEqual([s['heading'] for s in self.cards()['sections']].count('Paid jobs on fal.ai'), 0)
+
+    def test_dry_run_writes_nothing(self):
+        code, out, _ = self.quote('--dry-run')
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)['card']['id'], 'GO-FAL-C01-model-1')
+        self.assertFalse(os.path.exists(os.path.join(self.film, 'fal')))
+
+
+class Run(Fal):
+    def go(self):
+        self.assertEqual(self.quote()[0], 0)
+        self.answer('GO-FAL-C01-model-1', True)
+
+    def test_run_waits_then_runs_after_go(self):
+        self.quote()
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (3, 'waiting for the go on GO-FAL-C01-model-1\n'))
+        self.answer('GO-FAL-C01-model-1', True)
+        self.assertEqual(self.run_quote()[0], 0)
+
+    def test_run_closed_card_refused(self):
+        self.quote()
+        self.answer('GO-FAL-C01-model-1', {'note': 'not now', 'at': '2026-12-21T10:00:00Z'})
+        self.assertEqual(self.run_quote()[:3:2], (3, 'GO-FAL-C01-model-1 was closed without a go (not now)\n'))
+
+    def test_run_refused_without_its_card(self):
+        self.go()
+        d = self.cards()
+        d['sections'] = [s for s in d['sections'] if s['heading'] != 'Paid jobs on fal.ai']
+        with open(os.path.join(self.film, 'review', 'cards.json'), 'w') as fh:
+            json.dump(d, fh)
+        code, _, err = self.run_quote()
+        self.assertEqual(code, 1)
+        self.assertIn('no card GO-FAL-C01-model-1 in review/cards.json', err)
+
+    def test_covered_run_refused_when_budget_changed(self):
+        self.quote('--go', 'the script lock')
+        self.add_spent('39.95')
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (1, 'the film\'s fal budget changed since the quote; quote again\n'))
+
+    def test_run_no_key_exit_4_no_row(self):
+        self.go()
+        code, out, err = self.fal('run', self.film, '--quote', 'C01-model-1', '--out', 'cast/C01-anna/model/source',
+                                  '--name', 'anna', env={'FAL_KEY': ''})
+        self.assertEqual((code, out, err), (4, '', fallib.NO_KEY + '\n'))
+        self.assertEqual(self.fal_rows(), [])
+
+    def test_run_happy_path(self):
+        self.go()
+        code, out, err = self.run_quote()
+        self.assertEqual((code, err), (0, ''), err)
+        q = self.quote_file()
+        job = q['jobs'][0]
+        rid = job['job_id']
+        self.assertEqual((job['state'], job['files'], job['inference_s']), ('done', ['cast/C01-anna/model/source/anna.glb'], 41.2))
+        src = os.path.join(self.film, 'cast', 'C01-anna', 'model', 'source')
+        with open(os.path.join(src, 'anna.glb'), 'rb') as fh:
+            self.assertEqual(fh.read(), FILE_BYTES + f'{rid}.glb'.encode())
+        with open(os.path.join(src, 'anna.fal.json')) as fh:
+            r = json.load(fh)
+        self.assertEqual({k: r[k] for k in ('service', 'endpoint', 'job_id', 'cost', 'cost_eur', 'quote', 'file', 'inputs')},
+                         {'service': 'fal.ai · Tripo v2.5 image-to-3D', 'endpoint': TRIPO, 'job_id': rid,
+                          'cost': {'amount': 0.3, 'currency': 'USD'}, 'cost_eur': eur(0.3), 'quote': 'C01-model-1',
+                          'file': 'anna.glb', 'inputs': ['cast/C01-anna/pick.png']})
+        today = datetime.date.today().isoformat()
+        self.assertEqual(self.fal_rows(), [
+            f'| {today} | 2 Characters | fal.ai · Tripo v2.5 image-to-3D | {rid} | 1 request | $0.30 a request | '
+            f'about $0.30 (€{eur(0.3):.2f}) | C01 model v1 source | C01 Anna model | go on GO-FAL-C01-model-1 |'])
+        self.assertEqual(list(self.stand.uploads.values()), [b'\x89PNG anna'])
+        self.assertEqual([m for m, _, _ in self.stand.log], ['POST', 'POST', 'PUT', 'POST', 'GET', 'GET', 'GET', 'GET', 'GET'])
+        for d, _, files in os.walk(self.film):
+            for n in files:
+                with open(os.path.join(d, n), 'rb') as fh:
+                    self.assertNotIn(b'http', fh.read(), n)
+        self.assertNotIn('http', out)
+
+    def test_auth_header_only_to_fal_hosts(self):
+        self.go()
+        self.run_quote()
+        for method, path, auth in self.stand.log:
+            self.assertEqual(auth, 'key' if path.startswith(('/queue/', '/api/', '/rest/')) else None, (method, path))
+
+    def test_foreign_status_url_refused(self):
+        self.go()
+        self.stand.scenario['foreign'] = True
+        code, _, err = self.run_quote()
+        self.assertEqual(code, 1)
+        self.assertIn('not on its queue host', err)
+        self.assertNotIn('foreign', ''.join(p for _, p, _ in self.stand.log))
+
+    def test_test_url_must_be_local(self):
+        code, _, err = self.fal('price', TRIPO, env={'HARNESS_FAL_TEST_URL': 'https://queue.fal.run'})
+        self.assertEqual(code, 1)
+        self.assertEqual(err, 'HARNESS_FAL_TEST_URL must be the stand-in on 127.0.0.1 or localhost (http, with its port); refused\n')
+
+    def test_resume_after_timeout_no_second_submit(self):
+        self.go()
+        self.stand.scenario['status'] = 'hang'
+        code, _, err = self.run_quote('--timeout', '0.3')
+        self.assertEqual((code, err), (5, 'still running at fal: run the same command again to keep waiting\n'))
+        self.assertEqual((self.stand.submits, self.quote_file()['jobs'][0]['state']), (1, 'submitted'))
+        self.assertEqual(len(self.fal_rows()), 1)
+        self.stand.scenario['status'] = 'ok'
+        self.assertEqual(self.run_quote()[0], 0)
+        self.assertEqual((self.stand.submits, len(self.fal_rows())), (1, 1))
+        self.assertEqual(self.run_quote()[0], 0)
+        self.assertEqual(self.stand.submits, 1)
+
+    def test_submit_429_retried(self):
+        self.go()
+        self.stand.scenario['submit'] = '429-once'
+        self.assertEqual(self.run_quote()[0], 0)
+        self.assertEqual(len([p for m, p, _ in self.stand.log if m == 'POST' and p.startswith('/queue/')]), 2)
+        self.assertEqual(self.stand.submits, 1)
+
+    def test_submit_dropped_after_sending_not_retried(self):
+        self.go()
+        self.stand.scenario['submit'] = 'drop'
+        code, _, err = self.run_quote()
+        self.assertEqual(code, 1)
+        self.assertIn('may have reached fal', err)
+        self.assertEqual((self.stand.submits, self.quote_file()['jobs'][0]['state']), (1, 'unknown'))
+        self.stand.scenario['submit'] = 'ok'
+        code, _, err = self.run_quote()
+        self.assertEqual((code, self.stand.submits), (1, 1))
+        self.assertIn('never sent again', err)
+
+    def test_401_exit_4(self):
+        self.go()
+        self.stand.scenario['submit'] = '401'
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (4, 'fal refused the key (401): check FAL_KEY in .env.local\n'))
+
+    def test_failed_request_row_and_no_file(self):
+        self.go()
+        self.stand.scenario['status'] = 'failed'
+        code, _, err = self.run_quote()
+        self.assertEqual(code, 1)
+        self.assertIn('item 1 failed at fal (image_load_error): bad picture at <link removed>', err)
+        self.assertIn('| $0 (failed: image_load_error) |', self.fal_rows()[0])
+        self.assertFalse(os.path.exists(os.path.join(self.film, 'cast', 'C01-anna', 'model', 'source', 'anna.glb')))
+        self.assertEqual(self.quote_file()['jobs'][0]['state'], 'failed')
+
+    def test_settle_found_and_not_yet(self):
+        self.go()
+        self.run_quote()
+        self.answer('GO-FAL-C01-model-1', True)
+        self.assertEqual(self.quote()[0], 0)
+        self.answer('GO-FAL-C01-model-2', True)
+        self.fal('run', self.film, '--quote', 'C01-model-2', '--out', 'cast/C01-anna/model/source', '--name', 'anna-2')
+        rid1, rid2 = self.quote_file()['jobs'][0]['job_id'], self.quote_file('C01-model-2')['jobs'][0]['job_id']
+        self.stand.scenario['billed'] = {rid1: 0.28}
+        self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 1 row; 1 not billed yet\n'))
+        rows = self.fal_rows()
+        self.assertIn(f'| $0.28 (€{eur(0.28):.2f}) |', rows[0])
+        self.assertIn(f'| about $0.30 (€{eur(0.3):.2f}) |', rows[1])
+        self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 0 rows; 1 not billed yet\n'))
+
+    def test_never_overwrites_output(self):
+        self.go()
+        src = os.path.join(self.film, 'cast', 'C01-anna', 'model', 'source')
+        os.makedirs(src)
+        with open(os.path.join(src, 'anna.glb'), 'wb') as fh:
+            fh.write(b'mine')
+        code, _, err = self.run_quote()
+        self.assertEqual(code, 1)
+        self.assertIn('exists already', err)
+        self.assertEqual(self.stand.submits, 0)
+        with open(os.path.join(src, 'anna.glb'), 'rb') as fh:
+            self.assertEqual(fh.read(), b'mine')
+
+
+class Redact(unittest.TestCase):
+    def test_redact_and_scrub(self):
+        with mock.patch.dict(os.environ, {'FAL_KEY': KEY}):
+            self.assertEqual(fallib.scrub(f'k {KEY} OTHER_KEY=abcdef123 Key {"z" * 20} at https://fal.media/x?y=1'),
+                             'k [redacted] OTHER_KEY=[redacted] Key [redacted] at <link removed>')
+
+
+if __name__ == '__main__':
+    unittest.main()
