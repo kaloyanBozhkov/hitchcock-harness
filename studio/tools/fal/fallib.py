@@ -33,9 +33,9 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     Words
     redact(text), scrub(text)                    the key and any *KEY*= value out; links out ("<link removed>")
     Errors
-    FalError (exit 1), NoFilm (2), Waiting and Closed (3), NoKey (4), StillRunning (5), SentUnknown (1)
+    FalError (exit 1), NoFilm (2), Waiting and Closed (3), NoKey (4), StillRunning (5), SentUnknown and NetError (1)
 Standard library only (urllib). Tested by tools/fal/test_fal.py against tools/fal/standin.py, never the real fal."""
-import datetime, hashlib, json, mimetypes, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import datetime, hashlib, http.client, json, mimetypes, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -494,6 +494,16 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None                                 # a keyed call is never followed elsewhere (the key would go too)
 
 
+class NetError(FalError):
+    """fal could not be reached, or the connection broke: refused says nothing was sent."""
+    def __init__(self, cause):
+        self.refused = isinstance(getattr(cause, 'reason', cause), ConnectionRefusedError)
+        super().__init__(f'fal could not be reached: {scrub(getattr(cause, "reason", None) or cause) or type(cause).__name__}')
+
+
+NET_ERRORS = (urllib.error.URLError, OSError, http.client.HTTPException)   # HTTPError is caught before them
+
+
 class HttpError(FalError):
     def __init__(self, status, body):
         self.status, self.body = status, body
@@ -528,10 +538,8 @@ def _call(method, url, key=None, body=None, data=None, ctype=None, timeout=TIMEO
         if key and e.code in (401, 403):
             raise NoKey(f'fal refused the key ({e.code}): check FAL_KEY in .env.local')
         raise HttpError(e.code, b)
-
-
-def _refused_before_sending(e):
-    return isinstance(e, urllib.error.URLError) and isinstance(getattr(e, 'reason', None), ConnectionRefusedError)
+    except NET_ERRORS as e:
+        raise NetError(e)
 
 
 def upload(path, key):
@@ -544,8 +552,12 @@ def upload(path, key):
     j = _json(b) or {}
     if not (isinstance(j.get('upload_url'), str) and isinstance(j.get('file_url'), str)):
         raise FalError(f'fal gave no upload address for {name}')
-    with open(path, 'rb') as fh:
-        _call('PUT', j['upload_url'], data=fh.read(), ctype=ctype)
+    try:
+        with open(path, 'rb') as fh:
+            data = fh.read()
+    except OSError as e:
+        raise FalError(f'{name}: cannot be read ({e.strerror})')
+    _call('PUT', j['upload_url'], data=data, ctype=ctype)
     return j['file_url']
 
 
@@ -571,15 +583,13 @@ def submit(eid, payload, key):
                 continue
             j = _json(e.body) or {}
             raise FalError(f'fal refused the job ({e.status}): {scrub(json.dumps(j.get("detail", j))[:300])}')
-        except NoKey:
-            raise
-        except Exception as e:                      # noqa: BLE001 (a socket error of any kind)
-            if _refused_before_sending(e) and n < len(SUBMIT_WAITS):
+        except NetError as e:
+            if e.refused and n < len(SUBMIT_WAITS):
                 continue
-            if _refused_before_sending(e):
+            if e.refused:
                 raise FalError('fal\'s queue refused the connection; nothing was sent')
-            raise SentUnknown(f'the job may have reached fal ({type(e).__name__}); it is not sent again: check fal.ai › '
-                              'Requests before quoting again')
+            raise SentUnknown(f'the job may have reached fal ({e}); it is not sent again: check fal.ai › Requests before '
+                              'quoting again')
     j = _json(b) or {}
     rid = j.get('request_id')
     if not isinstance(rid, str) or not rid:
@@ -602,7 +612,7 @@ def _transient(fn, deadline):
         except HttpError as e:
             if e.status != 429 and e.status < 500:
                 raise
-        except (urllib.error.URLError, OSError):
+        except NetError:
             pass
         if time.time() >= deadline:
             raise StillRunning('still running at fal: run the same command again to keep waiting')
@@ -661,10 +671,10 @@ def download(file_obj, dest):
                 if got > DOWNLOAD_MAX:
                     raise FalError(f'the result is over {DOWNLOAD_MAX >> 20} MB; not kept')
                 fh.write(b)
-    except (urllib.error.URLError, OSError) as e:
+    except NET_ERRORS as e:
         if os.path.exists(part):
             os.remove(part)
-        raise FalError(f'the result could not be downloaded: {scrub(e)}')
+        raise FalError(f'the result could not be downloaded: {scrub(getattr(e, "reason", None) or e)}')
     except FalError:
         os.remove(part)
         raise
@@ -737,7 +747,7 @@ def price(ep, items, s=None):
                         units[x] = f'{money(float(c["quantity"]))} {c["metric"]}'
         except NoKey:
             raise
-        except (FalError, OSError, ValueError, urllib.error.URLError):
+        except (FalError, ValueError, TypeError):
             pass
         if per is None:
             try:
@@ -747,7 +757,7 @@ def price(ep, items, s=None):
                     per, source, unit = [float(p['unit_price'])] * n, 'unit price', p.get('unit') or 'request'
             except NoKey:
                 raise
-            except (FalError, OSError, ValueError, urllib.error.URLError):
+            except (FalError, ValueError, TypeError):
                 pass
     if per is None:
         table = ep.get('price')

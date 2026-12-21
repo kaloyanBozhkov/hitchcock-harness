@@ -127,6 +127,9 @@ def main():
     except fal.FalError as e:
         print(fal.scrub(e), file=sys.stderr)
         sys.exit(e.code)
+    except Exception as e:                          # noqa: BLE001 (never a traceback: it could hold a link)
+        print(fal.scrub(f'{type(e).__name__}: {e}'), file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == '__main__':

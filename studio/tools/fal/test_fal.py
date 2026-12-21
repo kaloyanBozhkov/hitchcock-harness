@@ -130,7 +130,7 @@ class Fal(unittest.TestCase):
     def add_spent(self, eur_amount, usd='1.00'):
         fallib.add_row(self.film, {'date': '2026-12-20', 'stage': '2 Characters', 'service': 'fal.ai · TRELLIS 2',
                                    'job id': '11111111-2222-4333-8444-555555555555',
-                                   'cost': f'${usd}' + (f' (€{eur_amount})' if eur_amount is not None else '')})
+                                   'cost': (usd if usd.startswith('about') else f'${usd}') + (f' (€{eur_amount})' if eur_amount is not None else '')})
 
     def run_quote(self, *more, qid='C01-model-1'):
         return self.fal('run', self.film, '--quote', qid, '--out', 'cast/C01-anna/model/source', '--name', 'anna', *more)
@@ -478,6 +478,23 @@ class Run(Fal):
         self.assertEqual(code, 1)
         self.assertIn('not on its queue host', err)
         self.assertNotIn('foreign', ''.join(p for _, p, _ in self.stand.log))
+
+    def test_network_errors_are_one_line(self):
+        self.go()
+        dead = 'http://127.0.0.1:9'                 # nothing listens on the discard port
+        code, out, err = self.fal('price', TRIPO, env={'HARNESS_FAL_TEST_URL': dead})
+        self.assertEqual(code, 0)
+        self.assertIn('· price table, checked', out)
+        code, _, err = self.fal('run', self.film, '--quote', 'C01-model-1', '--out', 'cast/C01-anna/model/source',
+                                '--name', 'anna', env={'HARNESS_FAL_TEST_URL': dead})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(err.splitlines()), 1, err)
+        self.assertTrue(err.startswith('fal could not be reached: '), err)
+        self.assertNotIn('Traceback', err)
+        self.add_spent(None, 'about $0.30')
+        code, _, err = self.fal('settle', self.film, env={'HARNESS_FAL_TEST_URL': dead})
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith('fal could not be reached: ') and len(err.splitlines()) == 1, err)
 
     def test_test_url_must_be_local(self):
         code, _, err = self.fal('price', TRIPO, env={'HARNESS_FAL_TEST_URL': 'https://queue.fal.run'})
