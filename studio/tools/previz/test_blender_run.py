@@ -80,11 +80,16 @@ class Line(unittest.TestCase):
         return p
 
     def queued(self, lane, k):
-        """waits until k tickets wait in the lane's queue"""
+        """waits until k tickets have joined the lane's queue behind the first run (its counter only ever goes up, so a
+        ticket already served still counts)"""
         q = {'render': self.prefix + '-queue', 'beauty': self.prefix + '-queue-beauty'}[lane]
         end = time.time() + 10
         while time.time() < end:
-            if os.path.isdir(q) and sum(1 for f in os.listdir(q) if '.' in f) >= k: return
+            try:
+                with open(os.path.join(q, 'counter')) as fh: n = int(fh.read().strip() or 0)
+            except (OSError, ValueError):
+                n = 0
+            if n >= k + 1: return
             time.sleep(0.05)
         self.fail('%d tickets never waited in %s' % (k, q))
 
