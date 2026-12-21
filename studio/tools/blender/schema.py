@@ -1,0 +1,106 @@
+"""The rules of the Blender tools' JSON files, as data: a key's rule is a Leaf, a block is a dict of them, and walk names
+every problem of a block. style.py (the styles) and model.py (the model records) build their schemas from these.
+
+    Leaf(default, want, ok, cast)              a key: its default (REQUIRED: none, the key must be there), its rule in
+                                               words, its test, and what a valid value is made into (or None)
+    number, integer, text, one_of, flag, colour, or_null    the Leafs the schemas use
+    is_num(v), is_whole(v), n(x), got(v)       a number (not a bool); a whole one; a number as the README writes it; a
+                                               value as JSON, for "(got ...)"
+    walk(data, schema, path, block, out, noun, required_note)   a block's problems into out, "<dotted.key>: <problem>"
+    valid(block, schema, key)                  a block's key (its default when left out), None when it is not valid
+    read(path, check) -> (data, [problems])    a JSON file, read and checked by check(data, path)
+Standard library only. Tested through tools/blender/test_style.py and test_model.py."""
+import collections, json
+
+Leaf = collections.namedtuple('Leaf', 'default want ok cast')
+REQUIRED = object()                                     # a default that is no value: the key must be there
+
+
+def n(x):
+    """A number as the README writes it: 10, 0.1."""
+    return str(int(x)) if float(x).is_integer() else str(x)
+
+
+def is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def is_whole(v):
+    return is_num(v) and float(v).is_integer()
+
+
+def got(v):
+    return json.dumps(v, ensure_ascii=False)
+
+
+def number(default, lo, hi):
+    return Leaf(default, f'a number from {n(lo)} to {n(hi)}', lambda v: is_num(v) and lo <= v <= hi, None)
+
+
+def integer(default, lo, hi=None):
+    want = f'an integer from {lo} to {hi}' if hi is not None else f'an integer of {lo} or more'
+    return Leaf(default, want, lambda v: is_whole(v) and lo <= v and (hi is None or v <= hi), int)
+
+
+def text(default, most=None):
+    want = f'a string of 1 to {most} characters' if most else 'a string'
+    return Leaf(default, want, lambda v: isinstance(v, str) and (not most or 1 <= len(v) <= most), None)
+
+
+def one_of(default, *values):
+    return Leaf(default, 'one of ' + ', '.join(values), lambda v: isinstance(v, str) and v in values, None)
+
+
+def flag(default):
+    return Leaf(default, 'true or false', lambda v: isinstance(v, bool), None)
+
+
+def colour(default):
+    return Leaf(default, 'a colour, [r, g, b] with three numbers from 0 to 1',
+                lambda v: isinstance(v, list) and len(v) == 3 and all(is_num(c) and 0 <= c <= 1 for c in v), None)
+
+
+def or_null(leaf):
+    return Leaf(leaf.default, leaf.want + ', or null', lambda v: v is None or leaf.ok(v), leaf.cast)
+
+
+def walk(data, schema, path, block, out, noun, required_note):
+    """The problems of one block: unknown keys ("not a <noun>"), keys of the wrong type or range, required keys left
+    out ("missing (<required_note>)"). A top-level _about (path '') is a string or a list of strings."""
+    for k, v in data.items():
+        key = path + k
+        if path == '' and k == '_about':
+            if not (isinstance(v, str) or (isinstance(v, list) and all(isinstance(s, str) for s in v))):
+                out.append(f'_about: a string or a list of strings (got {got(v)})')
+        elif k not in schema:
+            out.append(f'{key}: not a {noun} ({block} has {", ".join(schema)})')
+        elif isinstance(schema[k], dict):
+            if isinstance(v, dict):
+                walk(v, schema[k], key + '.', k, out, noun, required_note)
+            else:
+                out.append(f'{key}: an object with {", ".join(schema[k])} (got {got(v)})')
+        elif not schema[k].ok(v):
+            out.append(f'{key}: {schema[k].want} (got {got(v)})')
+    for k, s in schema.items():
+        if not isinstance(s, dict) and s.default is REQUIRED and k not in data:
+            out.append(f'{path}{k}: missing ({required_note})')
+
+
+def valid(block, schema, key):
+    """A block's key, its default when it is left out; None when the block or the value is not valid."""
+    if not isinstance(block, dict):
+        return None
+    v = block.get(key, schema[key].default)
+    return v if schema[key].ok(v) else None
+
+
+def read(path, check):
+    """A JSON file as (data, problems), the problems check(data, path) names; data is None when the file is not JSON."""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            data = json.load(fh)
+    except json.JSONDecodeError as e:
+        return None, [f'not JSON: {e.msg} at line {e.lineno}, column {e.colno}']
+    except (OSError, ValueError) as e:
+        return None, [f'cannot be read: {e}']
+    return data, check(data, path)
