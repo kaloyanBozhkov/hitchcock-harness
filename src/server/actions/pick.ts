@@ -28,6 +28,7 @@ import { filmTarget, type FilmTarget } from './film';
 import { appendTasteRow, candidatesCell, pickedWhere, type TasteRow } from './taste';
 import { isFile, nextVersion, Writer, type WriteRecord } from './writes';
 import { sfxPickArgs, soundAnswerKey } from '../films/read/sfx';
+import { voicesOnFal } from '@/lib/video';
 
 export type PickKind = 'face' | 'wardrobe' | 'sheet' | 'voice' | 'location' | 'prop' | 'take' | 'sfx';
 export const PICK_KINDS: PickKind[] = ['face', 'wardrobe', 'sheet', 'voice', 'location', 'prop', 'take', 'sfx'];
@@ -254,12 +255,12 @@ export async function makePick(raw: PickInput, film: string, opts: PickOptions =
       // voice keeps its id on a Blender film (its voices are on fal.ai, studio/tools/voices/fal_tts.py), and either film
       // reuses the other's by its preview only.
       const v = libEntry.meta.voice;
-      const onFal = ft.video?.backend === 'blender';
+      const onFal = voicesOnFal(ft);
       const kept = v?.voiceId && v.voiceIdKind === (onFal ? 'fal voice' : 'saved voice') ? v.voiceId : undefined;
       const saved = onFal ? undefined : kept;
       const falVoice = onFal ? kept : undefined;
       const pv = libEntry.meta.files.find((f) => f.role === 'preview');
-      if (!pv && !kept) throw new PickError(`library voice ${libEntry.meta.id} has no preview file and no ${onFal ? 'fal' : 'saved'} voice to reuse`, 409);
+      if (!pv && !kept) throw new PickError(`library voice ${libEntry.meta.id} has no preview file, and its voice (${v?.voiceIdKind ?? 'no voice id'}) cannot be reused on a film whose voices are on ${onFal ? 'fal.ai' : 'Higgsfield'}`, 409);
       candidate = `library ${libEntry.meta.name}`;
       candidatesText = `from the library: ${libEntry.meta.name}'s voice, ${libEntry.meta.film.title}`;
       // never "option N" in the source: the readers take that as this character's own option (pick.py says the same)

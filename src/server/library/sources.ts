@@ -206,8 +206,11 @@ export async function voiceDraft(film: FilmInfo, cid: string, option: number | u
   const elFile = elRel ? inFilm(film, elRel) : undefined;
   if (elFile) files.push({ abs: elFile, role: 'element line' });
   if (!files.length) return undefined;
-  const voiceId = isPick ? pickedId : str(opt?.voice_id) ?? str(opt?.gid);
-  const kind: VoiceIdKind = isPick ? (str(C?.voice_type) === 'fal' && pickedId ? 'fal voice' : pickedId ? 'saved voice' : 'picked preview') : 'design preview';
+  // a fal voice that copies a film file (#ref:) is reused by its preview only, never by its id
+  const fal = isPick && str(C?.voice_type) === 'fal' && !!pickedId;
+  const copies = fal && pickedId!.includes('#ref:');
+  const voiceId = isPick ? (copies ? undefined : pickedId) : str(opt?.voice_id) ?? str(opt?.gid);
+  const kind: VoiceIdKind = isPick ? (fal ? (copies ? 'picked preview' : 'fal voice') : pickedId ? 'saved voice' : 'picked preview') : 'design preview';
   // a pick made from another character's preview or a library voice was not designed from this character's prompt
   const foreign = !opt && !!castPreview;
   const prompt = foreign ? undefined : str(rec(rec(O?.rounds)?.[str(opt?.round) ?? ''])?.design_prompt) ?? str(O?.design_prompt) ?? str(opt?.desc) ?? str(opt?.brief);

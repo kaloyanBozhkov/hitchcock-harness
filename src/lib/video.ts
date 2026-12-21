@@ -35,6 +35,20 @@ const isBackend = (x: string): x is VideoBackend => (VIDEO_BACKENDS as readonly 
 /** A route, its style only when it has one. */
 const route = (backend: VideoBackend, style?: string): SceneVideo => ({ backend, ...(style !== undefined ? { style } : {}) });
 
+/** A film's voices route: "- Voices: fal" or "- Voices: Higgsfield" in the brief (bullet, quote and bold tolerated),
+ *  case-blind. The studio's twin is VOICES_LINE in studio/tools/voices/fal_tts.py, character for character. */
+export const VOICES_LINE = String.raw`^[ \t>*-]*voices\**[ \t]*:[ \t*]*(fal|higgsfield)\b`;
+export type VoicesRoute = 'fal' | 'higgsfield';
+
+/** The brief's Voices line, the first that reads; undefined without one. */
+export function briefVoices(markdown: string): VoicesRoute | undefined {
+  return new RegExp(VOICES_LINE, 'im').exec(markdown)?.[1].toLowerCase() as VoicesRoute | undefined;
+}
+
+/** Whether a film's voices are made on fal.ai: its Voices line, else its route (a Blender film's are). The one rule the
+ *  app keeps; the studio's is fal_tts.voice_backend. */
+export const voicesOnFal = (s: { video?: FilmVideo; voices?: VoicesRoute }): boolean => (s.voices ? s.voices === 'fal' : s.video?.backend === 'blender');
+
 /** The film's route: its brief's, else Higgsfield (a new object each time). */
 export const filmVideo = (state: { video?: FilmVideo }): FilmVideo => state.video ?? { backend: DEFAULT_VIDEO.backend, scenes: {} };
 

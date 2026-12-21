@@ -46,6 +46,7 @@ const ONE = 'repo/assets/films/face-one';
 const TWO = 'repo/assets/films/face-two';
 const FAL_ONE = 'repo/assets/films/fal-one';
 const FAL_TWO = 'repo/assets/films/fal-two';
+const FAL_THREE = 'repo/assets/films/fal-three';
 const PROMPT = 'A studio portrait photograph of a real young woman, head and shoulders (test)';
 
 async function setup(): Promise<void> {
@@ -162,6 +163,20 @@ async function main(): Promise<void> {
   await makePick({ kind: 'voice', target: 'C02', source: 'library', libraryId: saved.id, libraryKind: 'voice', from: 'the Character page' }, 'face-two', { notify: false });
   const castHiggs = JSON.parse(await readFile(path.join(root, TWO, 'voices', 'cast.json'), 'utf8')) as Record<string, Record<string, unknown>>;
   ok('a Higgsfield film reuses it by its preview only, never by its fal id', !castHiggs.C02?.voice_id && !castHiggs.C02?.fal && typeof castHiggs.C02?.preview === 'string' && castHiggs.C02.model === 'elevenlabs_v4', castHiggs.C02);
+  // a Blender film whose brief says its voices are on Higgsfield: the Voices line wins, the preview only
+  await put(`${FAL_THREE}/brief.md`, '# Fal Three\n\n- Video: Blender, style blocky\n- **Voices:** Higgsfield\n');
+  await mkdir(path.join(root, FAL_THREE, 'cast', 'C01-cy'), { recursive: true });
+  await makePick({ kind: 'voice', target: 'C01', source: 'library', libraryId: saved.id, libraryKind: 'voice', from: 'the Character page' }, 'fal-three', { notify: false });
+  const castThree = JSON.parse(await readFile(path.join(root, FAL_THREE, 'voices', 'cast.json'), 'utf8')) as Record<string, Record<string, unknown>>;
+  ok('a Blender film with "- Voices: Higgsfield" reuses it by its preview only', !castThree.C01?.voice_id && !castThree.C01?.fal && typeof castThree.C01?.preview === 'string', castThree.C01);
+  const { briefVoices, voicesOnFal } = await import('../src/lib/video');
+  ok('the Voices line reads, bold and case-blind; none: undefined', briefVoices('- **Voices:** Higgsfield') === 'higgsfield' && briefVoices('> voices: FAL') === 'fal' && briefVoices('- Voices from Higgsfield: presets') === undefined);
+  ok('voicesOnFal: the Voices line, else the route', voicesOnFal({ voices: 'fal' }) && !voicesOnFal({ video: { backend: 'blender', scenes: {} }, voices: 'higgsfield' }) && voicesOnFal({ video: { backend: 'blender', scenes: {} } }) && !voicesOnFal({}));
+  // a fal voice that copies a film file (#ref:) is a picked preview: reused by its preview, never by its id
+  const refId = 'fal:resemble-ai/chatterboxhd/text-to-speech#ref:voices/options/C01-ada-r1-1.mp3';
+  await put(`${FAL_ONE}/voices/cast.json`, JSON.stringify({ C01: { name: 'Ada', voice_id: refId, voice_type: 'fal', source: 'fal.ai option 1 (r1 round)', preview: 'voices/options/C01-ada-r1-1.mp3', model: 'Chatterbox HD', fal: { endpoint: 'resemble-ai/chatterboxhd/text-to-speech', voice: 'ref:voices/options/C01-ada-r1-1.mp3', settings: {} } } }));
+  const refDraft = await voiceDraft(falFilm, 'C01', undefined, 'picked');
+  ok('a #ref: fal voice reads as a picked preview with no voice id', refDraft?.meta.voice?.voiceIdKind === 'picked preview' && !refDraft.meta.voice.voiceId, refDraft?.meta.voice);
 }
 
 main().then(
