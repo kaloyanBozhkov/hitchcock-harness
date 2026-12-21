@@ -116,6 +116,9 @@ async function main(): Promise<void> {
   check('…the job ids read', same(spend?.lines.map((l) => l.jobId?.slice(0, 1)), [undefined, '1', '2', '3']), spend?.lines.map((l) => l.jobId));
 
   console.log('\n== the card fal.py writes reads through the feed');
+  const { FEED_PLACES } = await import('../src/server/types');
+  const places = spawnSync(py, ['-c', 'import json, sys; sys.path.insert(0, sys.argv[1]); import fallib; print(json.dumps(fallib.FEED_PLACES))', path.dirname(FAL)], { cwd: STUDIO, env: env(), encoding: 'utf8' });
+  check('fallib.FEED_PLACES is the app\'s FEED_PLACES', same(JSON.parse(places.stdout || 'null'), FEED_PLACES), { studio: places.stdout, app: FEED_PLACES });
   mkdirSync(path.join(film, 'cast', 'C01-anna'), { recursive: true });
   writeFileSync(path.join(film, 'cast', 'C01-anna', 'pick.png'), 'png');
   writeFileSync(path.join(root, 'input.json'), JSON.stringify({ image_url: { file: 'cast/C01-anna/pick.png' } }));
