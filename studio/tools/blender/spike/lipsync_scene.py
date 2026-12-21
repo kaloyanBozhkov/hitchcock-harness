@@ -3,7 +3,7 @@ Spike code: may be thrown away. Run through the slot wrapper:
 
     .venv/bin/python tools/previz/blender_run.py tools/blender/spike/lipsync_scene.py -- --model <file.glb> --turn <deg>
         --cues <cues.json> --audio <line.wav> --mode shapes3|visemes9|open_close|shape_keys --out <clip.mp4>
-        [--keys <map.json>] [--filter Closest|Linear] [--mouth 0.28 | --mouth-at <share of H>] [--mouth-w <share of H>]
+        [--keys <map.json>] [--filter Closest|Linear] [--mouth 0.28 | --mouth-at <share of H>] [--mouth-w <share of H>] [--mouth-x <share of H>] [--mouth-off <m>]
         [--frame full] [--bounce] [--budget 30000] [--res 480] [--fps 24] [--hold 2]
 
 shapes3 (the blocky mouth: closed/half/open), visemes9 (a 2D decal of all 9 Rhubarb shapes) and open_close draw their mouth
@@ -130,7 +130,12 @@ def main():
         smap = SHAPES[mode]
         mw = float(arg('--mouth-w')) * L['H'] if arg('--mouth-w') else 0.22 * head_w
         size = (mw, mw / 2)
-        cards = {n: card(n, mouth_image(n), at + normal * 0.004, normal, size, arg('--filter', 'Linear')) for n in sorted(set(smap.values()))}
+        if arg('--mouth-x'):                    # a mouth off the figure's centre line: ray again at that x
+            hit, at, normal, *_ = sc.ray_cast(dg, Vector((float(arg('--mouth-x')) * L['H'], -10, mz)), Vector((0, 1, 0)))
+        off = float(arg('--mouth-off', 0.004))
+        if arg('--mouth-off'):                  # a card facing the camera, held off a curved face so none of it sinks in
+            normal = Vector((0, -1, 0))
+        cards = {n: card(n, mouth_image(n), at + normal * off, normal, size, arg('--filter', 'Linear')) for n in sorted(set(smap.values()))}
         for fr, s in keys:
             for n, o in cards.items():
                 o.hide_render = o.hide_viewport = n != smap[s]
