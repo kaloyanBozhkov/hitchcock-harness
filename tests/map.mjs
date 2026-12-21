@@ -23,6 +23,7 @@ export default [
   { file: 'scripts/askmedia-test.ts', tier: 'quick', covers: ['src/components/feed/askMedia.ts', 'src/components/feed/Feed.tsx'], secs: 1 },
   { file: 'scripts/auto-title-test.ts', tier: 'quick', covers: ['src/server/actions/filmTitle.ts', 'src/server/actions/newFilm.ts', 'src/lib/newFilm.ts', 'src/app/api/films/route.ts'], secs: 1 },
   { file: 'scripts/bell-test.ts', tier: 'quick', covers: ['src/lib/bell.ts', 'src/server/bell.ts', 'scripts/notify-add.ts'], secs: 1 },
+  { file: 'scripts/blender-dialogue-test.ts', tier: 'quick', covers: ['studio/tools/blender/dialogue.py', 'studio/tools/blender/test_dialogue.py', 'studio/tools/voices/film.py', 'studio/tools/previz/kit/film.py', 'studio/tools/lib/filmpath.py', 'studio/tools/lib/filehash.py', 'studio/tools/lib/scene_id.py'], secs: 2 },
   { file: 'scripts/blender-guard-test.ts', tier: 'quick', covers: ['scripts/blender-code-guard-hook.py', 'src/server/claude/blenderGuard.ts', 'src/server/claude/almaSettings.ts', 'src/lib/video.ts'], secs: 2 },
   { file: 'scripts/blender-model-test.ts', tier: 'quick', covers: ['studio/tools/blender/model.py', 'studio/tools/blender/schema.py', 'studio/tools/blender/style.py', 'studio/templates/blender/**'], secs: 2 },
   { file: 'scripts/board-test.ts', tier: 'quick', covers: ['src/components/lib/flow.ts', 'src/components/lib/derive.ts', 'src/components/characters/Cards.tsx', 'src/server/films/read/master.ts', 'src/server/films/read/feed.ts', 'src/fixtures/cast.ts'], secs: 1 },
