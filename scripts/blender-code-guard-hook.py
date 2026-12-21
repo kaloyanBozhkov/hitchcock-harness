@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 # Alma's PreToolUse hook on Blender MCP's tools (src/server/claude/blenderGuard.ts; added by almaSettings.ts to every
 # Alma start unless HARNESS_BLENDER_GUARD=off). execute_blender_code runs any Python inside the owner's live Blender and
-# Alma runs with permissions off, so on a Blender film (and the library thread) each code call is read first, with ast,
-# never by substrings, and refused when it renders, starts or stops programs, reaches the network, deletes or moves
-# files, makes links, quits Blender, imports a module outside a short list, builds or reaches code the guard cannot
-# read, or names a path outside the folders Blender may use (HARNESS_BLENDER_ROOTS, a JSON list of absolute paths; a
-# "*" segment is one folder; a root that is itself a link counts for nothing). Blender MCP's paid generators and its
-# cloud render are always refused (paid models go through fal). A thread whose film is not on Blender has no
+# Alma runs with permissions off, so on a Blender film (and the library thread) each code call is read first, with ast.
+# MCP code is for building scenes only, so the check is an allow-list of what scene building needs, never a list of
+# what to refuse: imports of bpy, bmesh, mathutils, math and random only; no _names, module names, frames or code
+# objects; none of the builtins that reach code or files; bpy.ops only in the scene categories, called in full where
+# it is written, each path given as one literal string inside the folders Blender may use (HARNESS_BLENDER_ROOTS, a
+# JSON list of absolute paths; a "*" segment is one folder; a root that is itself a link counts for nothing); no
+# bpy.utils, no bpy.app but a few reads, no preferences, no text blocks, drivers or file writers of bpy data. Files,
+# renders and scripts go through the studio tools and the headless blender_run.py. Blender MCP's paid generators and
+# its cloud render are always refused (paid models go through fal). A thread whose film is not on Blender has no
 # HARNESS_BLENDER_ROOTS: every Blender tool is refused there. The tool is told by the end of its name, so a server
 # under another name (a plugin's, an alias) is guarded the same. Her own calls and her sub-agents' are checked alike.
 # A refusal prints the deny with every problem and its line; an allowed call prints nothing (never "allow").
-# Unlike the other hooks it fails closed: any error is a refusal (and the command line in almaSettings.ts refuses when
-# this script cannot run at all). Each decision is one JSON line in the log named by the first argument
-# (<harnessDir>/blender-guard.log, kept under 5 MB with one older file): a hash of the code, never the code.
+# Unlike the other hooks it fails closed: any error, and anything it does not understand, is a refusal (and the
+# command line in almaSettings.ts refuses when this script cannot run at all). Each decision is one JSON line in the log
+# named by the first argument (<harnessDir>/blender-guard.log, kept under 5 MB with one older file): a hash of the
+# code, never the code.
 import ast
 import hashlib
 import json
@@ -34,95 +38,60 @@ LOG_MAX = 5 * 1024 * 1024
 OFF = 'HARNESS_BLENDER_GUARD=off in .env.local switches the guard off.'
 SHOWN_ROOTS = '<film>/blender/, <film>/cast/<character>/model/, studio/scratch.nosync/, <library>/models/'
 
-# the modules Blender code may import (and anything inside them); any other import is refused
-IMPORTS = ('bpy', 'bmesh', 'mathutils', 'bpy_extras', 'math', 'random', 'json', 'os', 'shutil', 'pathlib', 're', 'time',
-           'datetime', 'collections', 'itertools', 'functools', 'typing', 'dataclasses', 'colorsys', 'statistics',
-           'string', 'copy', 'enum', 'uuid', 'hashlib')
+# --- the allow-list
+# the modules MCP code may import (and their parts, "from mathutils import Vector"; never "from bpy import ...")
+IMPORTS = ('bpy', 'bmesh', 'mathutils', 'math', 'random')
+# the bpy.ops categories of scene building
+OPS = ('object', 'mesh', 'transform', 'material', 'armature', 'pose', 'anim', 'curve', 'node', 'uv', 'view3d',
+       'outliner', 'collection', 'scene', 'constraint', 'geometry', 'paint', 'sculpt', 'screen', 'import_scene',
+       'import_mesh', 'export_scene', 'wm')
+# the wm operators allowed (open_mainfile only with load_ui=False and never use_scripts=True)
+WM_OPS = ('save_mainfile', 'save_as_mainfile', 'append', 'link', 'open_mainfile')
+# screen operators that write files
+SCREEN_WRITERS = ('screenshot', 'screenshot_area', 'screen_full_area_save')
+# the reads of bpy.app allowed (handlers: a function of this same code, run after a scene change)
+APP_READS = ('version', 'version_string', 'version_file', 'handlers', 'background')
+# an operator's own arguments that are paths: each one literal string, absolute, in a root
+PATH_KEYS = ('filepath', 'filename', 'directory', 'filter_folder')
+# endings a path may not have: scripts and archives
+BAD_ENDINGS = ('.py', '.pyc', '.pth', '.zip', '.whl', '.tar', '.tar.gz', '.tgz', '.tar.bz2', '.tar.xz')
+
+# --- what is refused wherever it appears
+BUILTINS = ('open', 'exec', 'eval', 'compile', '__import__', 'vars', 'dir', 'globals', 'locals', 'input', 'breakpoint',
+            'help', 'memoryview')
+REACH = ('getattr', 'setattr', 'delattr')     # only with a constant name, read as an attribute
+QUIT = ('exit', 'quit')                        # when called
+MODULE_ATTRS = ('os', 'sys', 'subprocess', 'builtins', 'posix', 'nt', 'modules', 'shutil', 'pathlib', 'importlib',
+                'socket', 'ctypes', 'inspect', 'gc', 'runpy', 'marshal', 'pickle', 'tempfile', 'threading',
+                'multiprocessing', 'signal', 'urllib', 'http', 'zipfile', 'tarfile', 'codecs')
+FRAME_ATTRS = ('gi_frame', 'gi_code', 'gi_yieldfrom', 'f_builtins', 'f_globals', 'f_locals', 'f_back', 'f_code',
+               'co_code', 'tb_frame', 'tb_next', 'cr_frame', 'cr_code', 'ag_frame', 'ag_code')
+# code in data: text blocks, drivers, key maps, preferences (scripts folders, auto-run)
+CODE_ATTRS = ('texts', 'as_module', 'use_module', 'driver_namespace', 'expression', 'keyconfigs', 'keyconfig_set',
+              'preferences', 'script_directories', 'load_scripts', 'use_scripts_auto_execute')
+# file writers of bpy data, outside the checked operators
+WRITER_ATTRS = ('save', 'save_as', 'save_render', 'write', 'filepath_raw', 'libraries', 'unpack')
+# a string that looks like code
+CODE_TEXT = ('import ', 'exec(')
 
 REASONS = {
-    'render': 'renders never go through Blender MCP (%s). The GUI Blender is outside the render slots; render with the kit through tools/previz/blender_run.py.',
-    'process': 'starting or stopping other programs is not allowed (%s).',
-    'network': 'network access is not allowed from Blender (%s).',
-    'delete': 'deleting or moving files is not allowed (%s); nothing is ever overwritten: save a new version beside it.',
-    'link': 'making links is not allowed (%s): a link inside a folder Blender may use can point outside it.',
+    'import': 'importing %s is not allowed. MCP code builds scenes and may import only bpy, bmesh, mathutils, math and random; files, renders and scripts go through the studio tools.',
+    'name': 'the name %s is not allowed (no _names, module names, frames or code objects).',
+    'builtin': '%s is not allowed in MCP code.',
+    'value': '%s cannot be kept or passed on as a value. Write the whole call where it is used, e.g. bpy.ops.mesh.primitive_cube_add().',
+    'ops': '%s is not allowed. MCP code builds scenes (bpy.ops object, mesh, material, armature, anim, node, import_scene, export_scene, wm saves and the like); renders, scripts, preferences and file tools go through the studio tools (render with tools/previz/blender_run.py).',
+    'bpy': '%s is not allowed: bpy.utils, bpy.app (but its version and handlers) and the preferences are off for MCP code.',
+    'path': '%s: write the path out as one literal string, absolute, inside the folders Blender may use: ' + SHOWN_ROOTS + ', with no ".." and no script or archive ending.',
+    'writer': '%s writes files outside the checked operators. Save with bpy.ops.wm.save_as_mainfile or an export operator and a literal path.',
+    'code': 'code that builds or runs other code cannot be checked (%s). Write the code out plainly.',
     'quit': 'quitting Blender is not allowed (%s).',
-    'import': 'importing %s is not allowed. Blender code may import only ' + ', '.join(IMPORTS) + '.',
-    'dynamic': 'code that builds or reaches other code cannot be checked (%s). Write the code out plainly.',
-    'paths': '"%s" is outside the folders Blender may use: ' + SHOWN_ROOTS + '. Save under one of them.',
-    'relative': '"%s" is a relative path, which lands wherever Blender was started. Write the full path, under ' + SHOWN_ROOTS + ' (or a "//" path beside the open file).',
-    'unseen': 'builds a path the guard cannot see (%s). Write the path out in full, under ' + SHOWN_ROOTS + '.',
     'unreadable': 'the guard could not read this code (%s).',
 }
-
-# modules refused by a rule of their own (the rest of the modules outside IMPORTS are refused as "import")
-MODULES = {
-    'process': ('subprocess', 'multiprocessing', 'pty', 'posix', '_posixsubprocess', 'concurrent.futures.process',
-                'concurrent.futures.ProcessPoolExecutor'),
-    'network': ('socket', '_socket', 'ssl', 'urllib', 'urllib3', 'requests', 'http', 'httpx', 'aiohttp', 'ftplib',
-                'smtplib', 'poplib', 'imaplib', 'nntplib', 'telnetlib', 'xmlrpc', 'webbrowser', 'asyncio'),
-    'dynamic': ('importlib', 'imp', 'ctypes', '_ctypes', 'cffi', 'marshal', 'pickle', 'runpy', 'code', 'codeop', 'timeit',
-                'pdb', 'bdb', 'profile', 'cProfile', 'trace', 'doctest', 'pydoc', 'zipimport', 'pkgutil', 'addon_utils',
-                'operator', 'builtins', 'sys'),
-    'unseen': ('tempfile',),
-}
-# dotted names (after the imports' aliases are undone), by rule: the name itself or anything under it
-NAMES = {
-    'process': ('os.system', 'os.popen', 'os.startfile', 'os.kill', 'os.killpg'),
-    'delete': ('os.remove', 'os.unlink', 'os.rmdir', 'os.removedirs', 'os.truncate', 'os.rename', 'os.renames',
-               'os.replace', 'shutil.rmtree', 'shutil.move'),
-    'link': ('os.symlink', 'os.link'),
-    'quit': ('sys.exit', 'os._exit', 'os.abort'),
-    'dynamic': ('sys.modules', 'sys.path', 'builtins.exec', 'builtins.eval', 'builtins.compile', 'builtins.__import__'),
-    'unseen': ('os.path.expanduser', 'os.path.expandvars', 'os.getenv', 'os.environ', 'os.chdir', 'os.getcwd'),
-}
-# os functions refused by their start (os.execv, os.spawnl, os.posix_spawnp, os.forkpty, ...)
-PROCESS_PREFIXES = ('exec', 'spawn', 'posix_spawn', 'fork')
-# the end of an attribute chain, whatever it starts from (an alias of bpy.ops is still bpy.ops)
-TAILS = {
-    'render': (('render', 'render'), ('render', 'opengl'), ('render', 'play_rendered_anim'), ('ops', 'render')),
-    'network': (('wm', 'url_open'),),
-    'quit': (('wm', 'quit_blender'),),
-    'dynamic': (('utils', 'execfile'), ('script', 'python_file_run'), ('text', 'run_script'),
-                ('script', 'execute_preset'), ('preferences', 'addon_install')),
-    'unseen': (('app', 'tempdir'), ('app', 'binary_path'), ('Path', 'home'), ('Path', 'cwd'), ('utils', 'user_resource'),
-               ('utils', 'script_path_user'), ('utils', 'script_paths'), ('utils', 'resource_path'),
-               ('utils', 'system_resource')),
-}
-DYNAMIC_NAMES = ('exec', 'eval', 'compile', '__import__', 'breakpoint', 'globals', 'locals')
-QUIT_NAMES = ('quit', 'exit')                       # refused when called
-DUNDERS_OK = ('__init__', '__name__', '__doc__')     # every other __x__ name or attribute is refused
-DUNDER = re.compile(r'__\w+__')
-REACH = ('getattr', 'setattr', 'delattr', 'vars')
-REACHED = ('os', 'shutil', 'sys', 'subprocess', 'builtins')
-DELETE_METHODS = ('unlink', 'rmdir')
-LINK_METHODS = ('symlink_to', 'hardlink_to', 'link_to')
-# attributes that run code (a text block as a module, a key map file, a driver's expression) or switch on scripts in
-# files, refused wherever they appear (an attribute, a keyword, a string)
-CODE_ATTRS = ('as_module', 'use_module', 'keyconfig_set', 'load_scripts', 'driver_namespace', 'expression')
-SETTINGS = ('use_scripts_auto_execute', 'use_scripts')
-# a call's argument that is a path: open()'s first, and these keywords of any call
-PATH_KEYWORDS = ('filepath', 'filename', 'directory')
-# calls that build a path from their first argument
-JOINS = ('os.path.join', 'pathlib.Path', 'pathlib.PurePath', 'pathlib.PosixPath')
 
 
 def short(s):
     s = ' '.join(str(s).split())
     return s if len(s) <= CUT else s[:CUT - 1] + '…'
-
-
-def under(name, prefixes):
-    return any(name == p or name.startswith(p + '.') for p in prefixes)
-
-
-def text_of(node):
-    """A string or bytes constant's text, else None."""
-    if isinstance(node, ast.Constant):
-        if isinstance(node.value, str):
-            return node.value
-        if isinstance(node.value, bytes):
-            return node.value.decode('utf-8', 'surrogateescape')
-    return None
 
 
 def getattr_const(node):
@@ -165,9 +134,7 @@ def split_root(root):
 
 
 def inside(path, roots):
-    """True when the absolute path, resolved and normalised (".." cannot climb out), is a root or under one."""
-    if not path.startswith('/'):
-        return False
+    """True when the absolute path, resolved, is a root or under one."""
     real = [p for p in os.path.realpath(os.path.normpath(path)).split(os.sep) if p]
     for root in roots:
         want = split_root(root)
@@ -179,16 +146,21 @@ def inside(path, roots):
     return False
 
 
-def path_problem(s, roots):
-    """The rule a string breaks as a path, or None. An absolute path ("/" and a name), a home path ("~") and a Blender
-    "//" path that climbs with ".." are paths; any other text is not."""
-    if s.startswith('//'):
-        return 'paths' if '..' in re.split(r'[\\/]', s) else None
-    if s.startswith('~'):
-        return 'paths'
-    if re.match(r'/[^/\s]', s):
-        return None if inside(s, roots) else 'paths'
-    return None
+def path_ok(value, key, roots):
+    """An operator's path argument: one literal string, absolute, no "..", no script or archive ending, in a root.
+    filename may also be a bare name (wm.append's "Cube"); filter_* may be a constant bool."""
+    if isinstance(value, ast.Constant) and isinstance(value.value, bool) and key.startswith('filter_'):
+        return True
+    if not (isinstance(value, ast.Constant) and isinstance(value.value, str)):
+        return False
+    s = value.value
+    if key == 'filename' and s and '/' not in s and '\\' not in s and s not in ('.', '..'):
+        return not s.lower().endswith(BAD_ENDINGS)
+    if not s.startswith('/') or s.startswith('//') or '..' in re.split(r'[\\/]', s):
+        return False
+    if s.lower().rstrip('/').endswith(BAD_ENDINGS):
+        return False
+    return inside(s, roots)
 
 
 def problems(code, roots):
@@ -202,150 +174,132 @@ def problems(code, roots):
     def add(node, rule, what):
         found.append((getattr(node, 'lineno', 0) or 0, rule, short(what)))
 
-    # what each imported name stands for: "import os as o" makes o os; "from os import system" makes system os.system.
-    # modules: the names bound to a module (any "import x"; "from os import path" and the like), never passed on as a value
+    # the names bound to a module by an import ("import bmesh as bm": bm is bmesh)
     alias = {}
-    modules = set(REACHED)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
-                bound = (a.asname or a.name).split('.')[0]
-                alias[bound] = a.name if a.asname else a.name.split('.')[0]
-                modules.add(bound)
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            for a in node.names:
-                alias[a.asname or a.name] = '%s.%s' % (node.module, a.name)
-                if node.module.split('.')[0] in REACHED:
-                    modules.add(a.asname or a.name)
+                alias[(a.asname or a.name).split('.')[0]] = a.name if a.asname else a.name.split('.')[0]
 
-    def full(parts):
-        if parts[0] is None:
-            return None
-        return '.'.join([alias.get(parts[0], parts[0])] + parts[1:])
-
-    def check_name(node, name, imported=True):
-        for rule, names in NAMES.items():
-            if under(name, names):
-                add(node, rule, name)
-        # a module's rule only for a name that is the module: a variable named "code" or "trace" is not one
-        for rule, mods in MODULES.items():
-            if imported and under(name, mods):
-                add(node, rule, name)
-        top, _, rest = name.partition('.')
-        if top == 'os' and rest and any(rest.split('.')[0].startswith(p) for p in PROCESS_PREFIXES):
-            add(node, 'process', name)
-
-    def check_import(node, module):
-        if not any(under(module, mods) for mods in MODULES.values()) and module.split('.')[0] not in IMPORTS:
-            add(node, 'import', module)
-
-    def check_text(node, text, as_path=True):
-        if any(m not in DUNDERS_OK for m in DUNDER.findall(text)):
-            add(node, 'dynamic', text)
-        elif text in SETTINGS or text in CODE_ATTRS:
-            add(node, 'dynamic', text)
-        elif as_path:
-            rule = path_problem(text, roots)
-            if rule:
-                add(node, rule, text)
-
-    # an attribute or name inside a longer chain is read with the whole chain, once; a called name is not a value
-    inner = set()
-    called = set()
+    # an attribute or a name inside a longer chain is read with the whole chain, once; a call's function, by its call
+    inner, calls = set(), {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute):
             inner.add(id(node.value))
         elif isinstance(node, ast.Call):
-            called.add(id(node.func))
+            calls[id(node.func)] = node
             g = getattr_const(node)
             if g:
                 inner.add(id(g[0]))
-    # text after a value in an f-string or after "+" goes on a path the guard cannot see the start of
-    after = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.JoinedStr):
-            after.update(id(v) for prev, v in zip(node.values, node.values[1:]) if not isinstance(prev, ast.Constant))
-        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and not isinstance(node.left, ast.Constant):
-            after.add(id(node.right))
 
-    def is_root(node):
-        """A bare "/" or os.sep: the start of a path built where the guard cannot see it."""
-        return text_of(node) == '/' or (isinstance(node, (ast.Attribute, ast.Name)) and full(dotted(node)) == 'os.sep')
+    def check_attr(node, name):
+        if name.startswith('_') or name in MODULE_ATTRS or name in FRAME_ATTRS:
+            add(node, 'name', name)
+        elif name in CODE_ATTRS:
+            add(node, 'code', name)
+        elif name in WRITER_ATTRS:
+            add(node, 'writer', '.' + name)
+
+    def check_ops(node, parts, shown):
+        """bpy.ops.<category>.<operator>, called where it is written, its arguments checked."""
+        call = calls.get(id(node))
+        if len(parts) < 4:
+            return add(node, 'value', shown)
+        cat, op = parts[2], parts[3]
+        if cat not in OPS or (cat == 'wm' and op not in WM_OPS) or (cat == 'screen' and op in SCREEN_WRITERS):
+            return add(node, 'ops', shown)
+        if len(parts) == 5 and parts[4] == 'poll' and call is not None:
+            return
+        if len(parts) != 4 or call is None:
+            return add(node, 'value', shown)
+        for a in call.args:
+            if not (isinstance(a, ast.Constant) and isinstance(a.value, str) and re.fullmatch(r'[A-Z_]+', a.value)):
+                add(a, 'value', '%s with a positional argument' % shown)
+        given = {}
+        for k in call.keywords:
+            if k.arg is None:
+                add(call, 'value', '%s(**...)' % shown)
+                continue
+            given[k.arg] = k.value
+            if k.arg in PATH_KEYS and not path_ok(k.value, k.arg, roots):
+                t = k.value.value if isinstance(k.value, ast.Constant) else 'a path built in code'
+                add(k.value, 'path', '%s=%s' % (k.arg, t))
+        if cat == 'wm' and op == 'open_mainfile':
+            ui = given.get('load_ui')
+            if not (isinstance(ui, ast.Constant) and ui.value is False):
+                add(call, 'ops', '%s without load_ui=False' % shown)
+            sc = given.get('use_scripts')
+            if sc is not None and not (isinstance(sc, ast.Constant) and sc.value is False):
+                add(call, 'code', '%s with use_scripts' % shown)
 
     def check_chain(node):
         parts = dotted(node)
-        name = full(parts)
-        shown = name or '.'.join(p for p in parts if p)
-        if name:
-            check_name(node, name, imported=parts[0] in alias)
-        names = [p for p in parts if p]
-        for rule, tails in TAILS.items():
-            if any(tuple(names[-len(t):]) == t for t in tails if len(names) >= len(t)):
-                add(node, rule, shown)
-        for p in names:
-            if DUNDER.fullmatch(p) and p not in DUNDERS_OK:
-                add(node, 'dynamic', p)
-            elif p in CODE_ATTRS or p in SETTINGS:
-                add(node, 'dynamic', p)
+        base = parts[0]
+        if base is None:
+            return
+        if base == '_' and len(parts) == 1:
+            return
+        if base.startswith('_'):
+            add(node, 'name', base)
+        if base in BUILTINS:
+            return add(node, 'builtin', base)
+        if base in REACH and len(parts) == 1:
+            call = calls.get(id(node))
+            if call is None or len(call.args) < 2 or not (isinstance(call.args[1], ast.Constant) and isinstance(call.args[1].value, str)):
+                return add(node, 'builtin', '%s with a name built in code' % base)
+            check_attr(node, call.args[1].value)
+            return
+        if base in QUIT and len(parts) == 1 and id(node) in calls:
+            return add(node, 'quit', base)
+        if base not in alias:
+            return
+        full = alias[base].split('.') + parts[1:]
+        shown = '.'.join(full)
+        if len(full) == 1:
+            return add(node, 'value', '%s (a module)' % shown)
+        if full[0] != 'bpy':
+            return
+        if full[1] == 'ops':
+            return check_ops(node, full, shown)
+        if full[1] == 'utils':
+            return add(node, 'bpy', shown)
+        if full[1] == 'app':
+            if len(full) < 3 or full[2] not in APP_READS or isinstance(getattr(node, 'ctx', None), (ast.Store, ast.Del)):
+                add(node, 'bpy', shown)
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
-                check_name(node, a.name)
-                check_import(node, a.name)
+                if a.name.split('.')[0] not in IMPORTS or any(p.startswith('_') for p in a.name.split('.')):
+                    add(node, 'import', a.name)
         elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                add(node, 'dynamic', 'a relative import')
-            elif node.module:
-                check_name(node, node.module)
-                check_import(node, node.module)
-                for a in node.names:
-                    if a.name == '*' and node.module.split('.')[0] in REACHED:
-                        add(node, 'dynamic', 'from %s import *' % node.module)
-                    check_name(node, '%s.%s' % (node.module, a.name))
-        elif isinstance(node, (ast.Attribute, ast.Name)):
-            if id(node) in inner:
-                continue
-            if isinstance(node, ast.Name):
-                if node.id in DYNAMIC_NAMES:
-                    add(node, 'dynamic', node.id)
-                if node.id in QUIT_NAMES and id(node) in called:
-                    add(node, 'quit', node.id)
-                if node.id in modules and isinstance(node.ctx, ast.Load) and id(node) not in called:
-                    add(node, 'dynamic', '%s passed on as a value' % (alias.get(node.id) or node.id))
-            check_chain(node)
-        elif isinstance(node, ast.keyword):
-            if node.arg in SETTINGS or node.arg in CODE_ATTRS:
-                add(node.value, 'dynamic', node.arg)
-        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and is_root(node.left):
-            add(node, 'unseen', '"/" + ...')
-        elif isinstance(node, ast.Call):
-            f = node.func
-            g = getattr_const(node)
-            if g and id(node) not in inner:
+            m = node.module or ''
+            if node.level or m.split('.')[0] not in IMPORTS or any(p.startswith('_') for p in m.split('.')):
+                add(node, 'import', '.' * node.level + m)
+            elif m.split('.')[0] == 'bpy':
+                add(node, 'import', 'from %s import ... (write bpy.<name> in full)' % m)
+            for a in node.names:
+                if a.name == '*' or a.name.startswith('_'):
+                    add(node, 'import', 'from %s import %s' % (m, a.name))
+        elif isinstance(node, ast.Attribute):
+            check_attr(node, node.attr)
+            if id(node) not in inner:
                 check_chain(node)
-            if isinstance(f, ast.Attribute) and f.attr in DELETE_METHODS:
-                add(node, 'delete', '.%s()' % f.attr)
-            if isinstance(f, ast.Attribute) and f.attr in LINK_METHODS:
-                add(node, 'link', '.%s()' % f.attr)
-            if isinstance(f, ast.Name) and f.id in REACH and node.args:
-                first = dotted(node.args[0]) if isinstance(node.args[0], (ast.Attribute, ast.Name)) else [None]
-                target = full(first)
-                if target and target.split('.')[0] in REACHED:
-                    add(node, 'dynamic', '%s(%s, ...)' % (f.id, target))
-            fname = full(dotted(f)) if isinstance(f, (ast.Attribute, ast.Name)) else None
-            if node.args and (fname in JOINS or (isinstance(f, ast.Attribute) and f.attr == 'join' and is_root(f.value))) and is_root(node.args[0]):
-                add(node, 'unseen', '%s("/", ...)' % (fname or 'join'))
-            if isinstance(f, ast.Attribute) and f.attr == 'join' and is_root(f.value):
-                add(node, 'unseen', '"/".join(...)')
-            # a relative path where a file is opened or written: open()'s first argument, a filepath= of any call
-            given = ([node.args[0]] if fname == 'open' and node.args else []) + [k.value for k in node.keywords if k.arg in PATH_KEYWORDS]
-            for v in given:
-                t = text_of(v)
-                if t and not t.startswith(('/', '~')):
-                    add(v, 'relative', t)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
-            check_text(node, text_of(node), as_path=id(node) not in after)
+        elif isinstance(node, ast.Name):
+            if id(node) not in inner:
+                check_chain(node)
+        elif isinstance(node, ast.Call):
+            g = getattr_const(node)
+            if g:
+                check_attr(node, g[1])
+                if id(node) not in inner:
+                    check_chain(node)
+            if isinstance(node.func, ast.Name) and node.func.id in ('setattr', 'delattr') and len(node.args) >= 2 \
+                    and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
+                check_attr(node, node.args[1].value)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if any(t in node.value for t in CODE_TEXT):
+                add(node, 'code', node.value)
 
     seen = set()
     out = []
