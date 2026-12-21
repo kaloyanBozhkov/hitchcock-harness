@@ -3,11 +3,12 @@
 // through model.py new, next and hand-in, the owner's notes making v2 beside v1 and the owner's approval of v2, read
 // back with its status, versions and approved version; notes while a round is open, an unhanded or twice-approved
 // version refused; notes after the approval making v3 while v2 stays approved; an older version approved later (the
-// latest approval made counts); a meta.json changed under a write refused with nothing written; files only from v<N>/
+// latest approval made counts) and a version approved again after going back; one writer at a time, model.py and the
+// app sharing meta.json.lock; a meta.json changed under a write refused with nothing written; files only from v<N>/
 // and source/; modelState and model.py's model_state on one shared fixture; and the four library kinds unchanged.
 // Runs the studio's tool with its Python (it fails when there is none); the temp folder is deleted after.
-import { spawnSync } from 'node:child_process';
-import { promises, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { promises, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pythonBin } from '../src/server/config';
@@ -43,15 +44,20 @@ function put(file: string, data: unknown): string {
 }
 
 const CC0 = { kind: 'asset', source: 'polyhaven', id: 'chair', url: 'https://polyhaven.com/a/chair', title: 'Chair', licence: 'CC0-1.0' };
-/** One round: the folder model.py next gives, a version written there (with its review), handed in. */
-function round(v: number): void {
-  const next = run('next', ID);
-  check(`next gives v${v}/`, next.code === 0 && next.out.split('\n')[0] === path.join(folder, `v${v}`), next);
+/** v<v>/ written: the .blend, a review and its record (built from a library model). */
+function made(v: number): void {
   const dir = path.join(folder, `v${v}`);
   put(path.join(dir, `${ID}-model-v${v}.blend`), '');
   put(path.join(dir, 'review', 'turntable.mp4'), 'mp4');
   put(path.join(dir, 'model.json'), { id: ID, name: 'Grumpy baker', version: v, made: '2026-12-21', height: 1.2, style: { id: 'cute', version: 1 },
     provenance: { kind: 'built', base: { ref: 'library:other@v1', provenance: CC0 } } });
+}
+
+/** One round: the folder model.py next gives, a version written there (with its review), handed in. */
+function round(v: number): void {
+  const next = run('next', ID);
+  check(`next gives v${v}/`, next.code === 0 && next.out.split('\n')[0] === path.join(folder, `v${v}`), next);
+  made(v);
   const hand = run('hand-in', ID);
   check(`hand-in v${v}`, hand.code === 0 && hand.out === `handed in: ${ID} v${v}\n`, hand);
 }
@@ -74,8 +80,8 @@ async function main(): Promise<void> {
   const before = JSON.stringify(await listLibrary());
 
   console.log('\n== AC 1: two versions, one approved, read back');
-  const made = run('new', ID, '--name', 'Grumpy baker', '--type', 'character', '--style', 'cute', '--asked', 'A grumpy baker, flour on his apron');
-  check('model.py new makes the model', made.code === 0 && made.out === `${folder}\n`, made);
+  const created = run('new', ID, '--name', 'Grumpy baker', '--type', 'character', '--style', 'cute', '--asked', 'A grumpy baker, flour on his apron');
+  check('model.py new makes the model', created.code === 0 && created.out === `${folder}\n`, created);
   round(1);
   const noted = await addNotes(ID, '  Rounder belly, smaller hat ', w());
   check('notes on v1: round 2, the owner\'s, status draft', noted.status === 'draft' && noted.meta.rounds.length === 2
@@ -93,7 +99,7 @@ async function main(): Promise<void> {
 
   console.log('\n== AC 2: an approved version never changes');
   await refused('approving v3, not handed in', approveModel(ID, 3, w()), 'v3 is not handed in; only a handed-in version can be approved');
-  await refused('approving v2 again', approveModel(ID, 2, w()), 'v2 is approved already');
+  await refused('approving v2 again', approveModel(ID, 2, w()), 'v2 is the approved version already');
   await refused('empty notes', addNotes(ID, '  ', w()), 'notes are 1 to 4000 characters');
   await addNotes(ID, 'Tidy the hat', w());
   await refused('notes while round 3 is open', addNotes(ID, 'more', w()), 'round 3 is open (v3 is not handed in yet); notes start the next round once it is');
@@ -105,12 +111,40 @@ async function main(): Promise<void> {
   const missing = await approveModel('nobody', 1, w()).then(() => undefined, (e: unknown) => e);
   check('no such model: 404', missing instanceof ModelRefused && missing.status === 404, missing);
 
-  console.log('\n== an older version approved later (the latest approval made counts)');
+  console.log('\n== one writer at a time: model.py and the app share meta.json.lock');
+  const metaFile = path.join(folder, 'meta.json');
+  const lock = `${metaFile}.lock`;
+  const shown = path.relative(root, metaFile);
+  made(3);
+  await (await promises.open(lock, 'wx')).close();                   // as the app's Writer holds it
+  const busy = run('hand-in', ID);
+  check('model.py hand-in refuses while the app holds the lock', busy.code === 1
+    && busy.err === 'refused: meta.json is being written by another writer (meta.json.lock); nothing written, try again\n', busy);
+  await refused('the app refuses while the lock stays held', approveModel(ID, 1, w()), `${shown} is being written by another writer (meta.json.lock); nothing written, try again`);
+  const stale = (Date.now() - 60000) / 1000;
+  utimesSync(lock, stale, stale);
   round(3);
+  check('a stale lock (a writer that died) is taken over and let go', JSON.parse(readFileSync(metaFile, 'utf8')).rounds[2].v === 3
+    && (await promises.stat(lock).then(() => false, () => true)));
+  const holder = spawn(py, ['-c', `import sys, time\nsys.path.insert(0, ${JSON.stringify(path.dirname(MODEL))})\nimport schema\n`
+    + `with schema.locked(${JSON.stringify(metaFile)}):\n    print('held', flush=True)\n    time.sleep(0.5)\n`], { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+  const gone = new Promise((r) => holder.once('exit', r));
+  await new Promise((r) => holder.stdout.once('data', r));
+  const t0 = Date.now();
+
+  console.log('\n== an older version approved later (the latest approval made counts)');
   const older = await approveModel(ID, 1, w());
+  check('the app waited for model.py\'s lock, then wrote', Date.now() - t0 >= 200 && (await gone, true), Date.now() - t0);
   check('v3 in review, v1 approved after v2: approved 1, approvedVersions [1, 2]', older.status === 'in review' && older.approved === 1
     && JSON.stringify(older.approvedVersions) === '[1,2]', { ...older, versions: undefined });
   check('model.py check agrees', run('check', ID).out === `ok: ${ID} Grumpy baker, 3 versions, in review, approved v1\n`, run('check', ID));
+  await approveModel(ID, 3, w());
+  await approveModel(ID, 2, w());
+  const back = await approveModel(ID, 3, w());
+  check('v3, v2, then v3 again: approved 3, status approved', back.approved === 3 && back.status === 'approved'
+    && JSON.stringify(back.approvedVersions) === '[1,2,3]', { ...back, versions: undefined });
+  await refused('approving v3 while it is the approved version', approveModel(ID, 3, w()), 'v3 is the approved version already');
+  check('model.py check agrees', run('check', ID).out === `ok: ${ID} Grumpy baker, 3 versions, approved v3\n`, run('check', ID));
 
   console.log('\n== files of a model');
   const outside = put(path.join(root, 'secret.txt'), 'secret');
@@ -122,7 +156,6 @@ async function main(): Promise<void> {
   check('modelFile source/baker.glb resolves', (await modelFile(ID, 'source/baker.glb')) === path.join(folder, 'source', 'baker.glb'));
 
   console.log('\n== a meta.json changed under a write');
-  const metaFile = path.join(folder, 'meta.json');
   const fsp = promises as { readFile: typeof promises.readFile };     // models.ts reads through this object
   const read = fsp.readFile;
   let reads = 0;
@@ -131,15 +164,20 @@ async function main(): Promise<void> {
     return read(...args);
   }) as typeof read;
   try {
-    await refused('approving v3 while meta.json changes', approveModel(ID, 3, w()), 'meta.json changed while the harness was writing to it; nothing written');
+    await refused('approving v1 while meta.json changes', approveModel(ID, 1, w()), `${shown} changed while the harness was writing to it; nothing written`);
   } finally {
     fsp.readFile = read;
   }
   const after = JSON.parse(readFileSync(metaFile, 'utf8')) as { name: string; approvals: unknown[] };
-  check('nothing written: the other writer\'s change stays, no approval of v3', after.name === 'Grumpier baker' && after.approvals.length === 2, after);
+  check('nothing written: the other writer\'s change stays, no new approval, no lock or temp file left', after.name === 'Grumpier baker'
+    && after.approvals.length === 5 && (await promises.readdir(folder)).every((n) => n === 'meta.json' || !n.startsWith('meta.json')), after);
   const dry = new Writer('dry', (p) => p, true, log);
-  await approveModel(ID, 3, dry);
-  check('a dry-run Writer records the approval and writes nothing', dry.records.length === 1 && JSON.parse(readFileSync(metaFile, 'utf8')).approvals.length === 2);
+  await approveModel(ID, 1, dry);
+  check('a dry-run Writer records the approval and writes nothing', dry.records.length === 1 && JSON.parse(readFileSync(metaFile, 'utf8')).approvals.length === 5);
+  const kept = readFileSync(metaFile, 'utf8');
+  writeFileSync(metaFile, kept.replace(/"n": 2,/, '"n": 2.5,'));
+  await refused('a meta.json with a broken round is not written on', addNotes(ID, 'x', w()), `${ID}'s meta.json has problems; nothing written (studio/tools/blender/model.py check ${ID} names them)`);
+  writeFileSync(metaFile, kept);
 
   console.log('\n== the derived state: one fixture, both languages');
   const fixture = JSON.parse(readFileSync(path.join(STUDIO, 'tools', 'blender', 'fixtures', 'model-states.json'), 'utf8')) as { rows: { name: string; meta: Parameters<typeof modelState>[0]; versions: number[]; want: unknown }[] };

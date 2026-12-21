@@ -4,17 +4,16 @@
 // owner approved; it stays approved, and films pin it. The rule's one home: studio/tools/blender/README.md, Library
 // models. studio/tools/blender/model.py makes a model, gives the folder to write into and hands a version in; the app
 // reads models here and records the owner's two actions: notes (the next round) and approve, which is the owner's only
-// (no shell command makes it). Status and the approved version are derived, never stored: modelState, the same rule as
+// (no shell command makes it). meta.json is written under meta.json.lock, which model.py takes too
+// (Writer.replaceWhole). Status and the approved version are derived, never stored: modelState, the same rule as
 // model.py's model_state (one shared fixture, studio/tools/blender/fixtures/model-states.json).
 // Not a LibraryKind: models are not in listLibrary or the Library page (the Workshop shows them).
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { harnessConfig } from '../config';
-import { driveConnected } from '../actions/film';
-import { isDir, isFile, type Writer } from '../actions/writes';
+import { isDir, isFile, WriteRefused, type Writer } from '../actions/writes';
 import { realInside } from './save';
 import { readJson } from './sources';
-import { LibraryUnavailable, libraryRoot } from './store';
+import { LIBRARY_ID, LibraryUnavailable, libraryReachable, libraryRoot } from './store';
 
 export type ModelType = 'character' | 'prop';
 export type ModelStatus = 'draft' | 'in review' | 'approved';
@@ -25,8 +24,9 @@ export interface ModelRound {
   by: 'owner' | 'alma';
   asked: string;                // the brief (round 1) or the notes
   start?: 'build' | 'generate' | 'refine';
-  v?: number;                   // v and handed: set together by model.py hand-in
+  v?: number;                   // v, handed and sums: set together by model.py hand-in
   handed?: string;
+  sums?: Record<string, string>;      // each file of v<N>/ as handed in: "sha256:<hex>" (model.py check compares)
 }
 
 export interface ModelMeta {
@@ -70,6 +70,7 @@ export class ModelRefused extends Error {
 
 const VERSION = /^v([1-9]\d*)$/;
 const NOTES = 4000;
+const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;   // model.py's: UTC, …Z
 
 export function modelsRoot(): string {
   return path.join(libraryRoot(), 'models');
@@ -91,14 +92,23 @@ export function modelState(meta: Pick<ModelMeta, 'rounds' | 'approvals'>, versio
   };
 }
 
-/** The folder of a library id (getEntry's rule), or undefined. */
-const folderOf = (id: string): string | undefined => (/^[a-z0-9][a-z0-9-]{0,120}$/.test(id) ? path.join(modelsRoot(), id) : undefined);
+/** The folder of a library id, or undefined. */
+const folderOf = (id: string): string | undefined => (LIBRARY_ID.test(id) ? path.join(modelsRoot(), id) : undefined);
 
 /** Enough of a meta.json to read it by (model.py check holds the whole rule). */
 function isMeta(v: unknown, id: string): v is ModelMeta {
   const m = v as ModelMeta | undefined;
   return !!m && typeof m === 'object' && m.kind === 'model' && m.id === id && Array.isArray(m.rounds) && m.rounds.length > 0
     && m.rounds.every((r) => !!r && typeof r === 'object') && Array.isArray(m.approvals);
+}
+
+const whole = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
+const stamped = (v: unknown): boolean => typeof v === 'string' && STAMP.test(v) && !Number.isNaN(Date.parse(v));
+
+/** A meta.json fit to be written on: whole numbers and UTC times where model.py check wants them (it holds the rest). */
+function writable(m: ModelMeta): boolean {
+  return m.rounds.every((r, i) => r.n === i + 1 && stamped(r.at) && (r.v === undefined || (whole(r.v) && stamped(r.handed))))
+    && m.approvals.every((a) => !!a && whole(a.v) && stamped(a.at));
 }
 
 async function filesUnder(dir: string, rel = ''): Promise<string[]> {
@@ -163,28 +173,27 @@ export async function modelFile(id: string, rel: string): Promise<string | undef
   return (await isFile(file)) && (await realInside(file, dir)) ? file : undefined;
 }
 
-/** The model to change: refused when there is none, the library's drive being away named as such. */
+/** The model to change: refused when there is none (the library's drive being away named as such), or when its
+ *  meta.json is not fit to be written on. */
 async function toChange(id: string): Promise<{ entry: ModelEntry; text: string }> {
   const found = await load(id);
-  if (found) return found;
-  const root = libraryRoot();
-  const onDrive = root.startsWith(harnessConfig().driveRoot + path.sep);
-  if (onDrive ? !(await driveConnected()) : !(await isDir(path.dirname(root)))) throw new LibraryUnavailable();
-  throw new ModelRefused(`no such model: ${id}`, 404);
+  if (!found) {
+    if (!(await libraryReachable())) throw new LibraryUnavailable();
+    throw new ModelRefused(`no such model: ${id}`, 404);
+  }
+  if (!writable(found.entry.meta)) throw new ModelRefused(`${id}'s meta.json has problems; nothing written (studio/tools/blender/model.py check ${id} names them)`);
+  return found;
 }
 
 const stamp = (): string => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-/** Writes meta.json whole, once it still holds what was read (model.py writes it too), and logs it. */
+/** Writes meta.json whole, once it still holds what was read, under the lock model.py takes too (Writer.replaceWhole). */
 async function save(entry: ModelEntry, before: string, meta: ModelMeta, w: Writer, note: string): Promise<ModelEntry> {
-  const file = path.join(entry.dir, 'meta.json');
-  if (!w.dryRun) {
-    if ((await fs.readFile(file, 'utf8')) !== before) throw new ModelRefused('meta.json changed while the harness was writing to it; nothing written');
-    const tmp = `${file}.harness-tmp`;
-    await fs.writeFile(tmp, JSON.stringify(meta, null, 1) + '\n', { flag: 'wx' });
-    await fs.rename(tmp, file);
+  try {
+    await w.replaceWhole(path.join(entry.dir, 'meta.json'), before, JSON.stringify(meta, null, 1) + '\n', note);
+  } catch (e) {
+    throw e instanceof WriteRefused ? new ModelRefused(e.message) : e;
   }
-  await w.wrote(w.show(file), note);
   return entryOf(meta, entry.dir);
 }
 
@@ -199,11 +208,11 @@ export async function addNotes(id: string, text: string, w: Writer): Promise<Mod
   return save(entry, before, { ...entry.meta, rounds: [...entry.meta.rounds, { n, at: stamp(), by: 'owner', asked }] }, w, `notes: round ${n}`);
 }
 
-/** The owner's approval of a handed-in version, any of them (an older one too); the latest approval made is the
- *  model's approved version. Only ever the owner's own click. */
+/** The owner's approval of a handed-in version, any of them (an older one too, or one approved before); the latest
+ *  approval made is the model's approved version. Only ever the owner's own click. */
 export async function approveModel(id: string, v: number, w: Writer): Promise<ModelEntry> {
   const { entry, text: before } = await toChange(id);
   if (!Number.isInteger(v) || v < 1 || v > entry.lockedThrough) throw new ModelRefused(`v${v} is not handed in; only a handed-in version can be approved`);
-  if (entry.approvedVersions.includes(v)) throw new ModelRefused(`v${v} is approved already`);
+  if (entry.approved === v) throw new ModelRefused(`v${v} is the approved version already`);
   return save(entry, before, { ...entry.meta, approvals: [...entry.meta.approvals, { v, at: stamp(), by: 'owner' }] }, w, `approve v${v}`);
 }
