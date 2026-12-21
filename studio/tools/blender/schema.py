@@ -9,8 +9,9 @@ every problem of a block. style.py (the styles) and model.py (the model records)
     walk(data, schema, path, block, out, noun, required_note)   a block's problems into out, "<dotted.key>: <problem>"
     valid(block, schema, key)                  a block's key (its default when left out), None when it is not valid
     read(path, check) -> (data, [problems])    a JSON file, read and checked by check(data, path)
+    rel(path, root)                            a path from root when it is in it (the studio, a film), else as given
 Standard library only. Tested through tools/blender/test_style.py and test_model.py."""
-import collections, json
+import collections, json, os
 
 Leaf = collections.namedtuple('Leaf', 'default want ok cast')
 REQUIRED = object()                                     # a default that is no value: the key must be there
@@ -60,8 +61,10 @@ def colour(default):
                 lambda v: isinstance(v, list) and len(v) == 3 and all(is_num(c) and 0 <= c <= 1 for c in v), None)
 
 
-def or_null(leaf):
-    return Leaf(leaf.default, leaf.want + ', or null', lambda v: v is None or leaf.ok(v), leaf.cast)
+def or_null(leaf, null_first=False):
+    """leaf, or null: "<want>, or null" (null_first: "null, or <want>")."""
+    want = 'null, or ' + leaf.want if null_first else leaf.want + ', or null'
+    return Leaf(leaf.default, want, lambda v: v is None or leaf.ok(v), leaf.cast)
 
 
 def walk(data, schema, path, block, out, noun, required_note):
@@ -92,6 +95,12 @@ def valid(block, schema, key):
         return None
     v = block.get(key, schema[key].default)
     return v if schema[key].ok(v) else None
+
+
+def rel(path, root):
+    """A path as the tools print it: from root when it is in it, else as given."""
+    p, root = os.path.abspath(path), os.path.abspath(root)
+    return os.path.relpath(p, root) if p.startswith(root + os.sep) else path
 
 
 def read(path, check):

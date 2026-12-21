@@ -36,7 +36,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import film_video
 from schema import (Leaf, REQUIRED, number, integer, text, one_of, flag, colour, or_null, walk, valid as _valid,
-                    got as _got, n as _n, is_num as _is_num, read as _read)
+                    got as _got, n as _n, is_num as _is_num, read as _read, rel)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
@@ -296,8 +296,7 @@ def all_styles():
 
 def _rel(path):
     """A path as the studio's tools print it: from the studio folder when it is in it."""
-    p = os.path.abspath(path)
-    return os.path.relpath(p, STUDIO) if p.startswith(STUDIO + os.sep) else path
+    return rel(path, STUDIO)
 
 
 def frozen(film):
