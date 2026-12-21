@@ -5,14 +5,17 @@
 #      off; one set up by hand is left as it is (with the commands to change it); its package is downloaded ahead, so
 #      Alma's first start does not wait for it
 #   b. the MCP for Blender add-on, pinned to one commit and checked against its sha256, installed into Blender and enabled
-#      headless (scripts/blender/enable-addon.py), listening on this Mac only, telemetry off; another version already
-#      there is left as it is
+#      headless (scripts/blender/enable-addon.py), listening on this Mac only, telemetry off; an add-on installed another
+#      way is left as it is, and a Blender just upgraded is left until it was opened once (its offer to load the
+#      previous version's settings stays); when it is ready, the last line says how to start it
 #   c. Rhubarb Lip Sync (lip-sync for Blender films), on a Mac: the author's build, pinned and checked against its sha256,
-#      into ~/Library/Application Support/hitchcock-harness/rhubarb/ (it runs under Rosetta 2 on Apple Silicon)
+#      into ~/Library/Application Support/hitchcock-harness/rhubarb/ (it runs under Rosetta 2 on Apple Silicon), unless
+#      RHUBARB_BIN (the environment, else .env.local) names one
 # Each part only adds what is missing, says what it did, and goes on when another fails. A changed download is refused
 # and nothing is installed from it. Exits 1 when a part did not finish, else 0.
 # Server and add-on move together: a new pin changes SERVER_PKG, ADDON_COMMIT and ADDON_SHA256 in one change.
-# For the tests only: HH_BLENDER_TIMEOUT_S (the time limit of the headless Blender and the package download; 120).
+# For the tests only: HH_BLENDER_TIMEOUT_S (the time limit of `claude mcp get`, the package download and the headless
+# Blender; 120).
 set -uo pipefail
 
 SERVER_PKG=mcp-for-blender@2.6.7
@@ -29,15 +32,19 @@ STUDIO="$ROOT/studio"
 LIMIT_S="${HH_BLENDER_TIMEOUT_S:-120}"
 FAILED=""
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+NEW=""
+trap 'rm -rf "$TMP"; [ -z "$NEW" ] || rm -rf "$NEW"' EXIT
 
 say()  { printf '%s\n' "$*"; }
 ok()   { printf '  ok    %s\n' "$*"; }
 todo() { printf '  todo  %s\n' "$*"; }
 # a terminal inside Claude Code, or an API key in the environment, would change what `claude` reports: leave them out
-claude_cmd() { env -u CLAUDECODE -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN claude "$@"; }
+CLAUDE=(env -u CLAUDECODE -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN claude)
+claude_cmd() { "${CLAUDE[@]}" "$@"; }
 # macOS has no `timeout`: perl's alarm ends the program after LIMIT_S seconds
 limited() { perl -e 'alarm shift; exec @ARGV' "$LIMIT_S" "$@"; }
+# a setting from the environment, else its line in .env.local (where the app reads it)
+setting() { [ -n "${!1:-}" ] && printf '%s\n' "${!1}" || sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1=[\"']?([^\"']*)[\"']?[[:space:]]*\$/\2/p" "$ROOT/.env.local" 2>/dev/null | tail -n1; }
 sha256() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1"; else sha256sum "$1"; fi | awk '{print $1}'; }
 
 # ---- a. the blender MCP server
@@ -51,13 +58,20 @@ add_server() {
 }
 if ! command -v claude >/dev/null 2>&1 || [ ! -x "$UVX" ]; then
   say "  warn  the blender MCP server needs Claude Code and uv (uvx): run ./setup.sh, which checks both"; FAILED=1
-# looked up from the studio folder, where Alma runs (so any scope counts); only the shape is read, never printed
-elif ! INFO="$(cd "$STUDIO" && claude_cmd mcp get blender 2>/dev/null)"; then
+else
+  # looked up from the studio folder, where Alma runs (so any scope counts); only the shape is read, never printed.
+  # `mcp get` checks the server's health by starting it (uvx downloads it the first time): time-limited
+  INFO="$(cd "$STUDIO" && limited "${CLAUDE[@]}" mcp get blender 2>&1)"; GOT=$?
+fi
+field() { printf '%s\n' "$INFO" | sed -nE "s/^[[:space:]]*$1:[[:space:]]*//p" | head -n1 | sed -E 's/[[:space:]]+$//'; }
+if [ -z "${GOT:-}" ]; then :
+elif [ "$GOT" -ne 0 ] && printf '%s\n' "$INFO" | grep -qiE 'no mcp server (found|named)|not found'; then
   say "  adding the blender MCP server for your user …"
   add_server "added the blender MCP server ($SERVER_PKG, telemetry off)"
+elif [ "$GOT" -ne 0 ]; then
+  say "  warn  claude mcp get blender gave no answer; the blender MCP server is left as it is: run ./setup.sh again"; FAILED=1
 else
-  field() { printf '%s\n' "$INFO" | sed -nE "s/^[[:space:]]*$1:[[:space:]]*//p" | head -n1 | sed -E 's/[[:space:]]+$//'; }
-  ARGS="$(field Args)"; CMD="$(field Command)"
+  ARGS="$(field Args)"; CMD="$(field Command)"; SCOPE="$(field Scope | awk '{print tolower($1)}')"
   if [[ "$(field Scope)" == User* ]] && [ "${CMD##*/}" = uvx ] && { [ "$ARGS" = mcp-for-blender ] || [ "$ARGS" = blender-mcp ]; }; then
     # this app's own earlier shape (mac-setup.sh, the old README): replaced once, in place
     if claude_cmd mcp remove -s user blender >/dev/null; then
@@ -66,12 +80,12 @@ else
   elif [ "$ARGS" = "$SERVER_PKG" ] && printf '%s\n' "$INFO" | grep -qE '^[[:space:]]*(BLENDER_MCP_)?DISABLE_TELEMETRY=(true|1)[[:space:]]*$'; then
     ok "the blender MCP server is set up (left as it is)"
   else
-    say "  warn  the blender MCP server was set up by hand, not as $SERVER_PKG with telemetry off; left as it is. To change it:  claude mcp remove blender  then  claude mcp add-json -s user blender '$SERVER_JSON'"
+    say "  warn  the blender MCP server was set up by hand, not as $SERVER_PKG with telemetry off; left as it is. To change it:  claude mcp remove${SCOPE:+ -s $SCOPE} blender  then  claude mcp add-json -s user blender '$SERVER_JSON'"
   fi
 fi
 # its package, downloaded now: a first start that downloads it can time out
 if [ -x "$UVX" ]; then
-  if limited "$UVX" "$SERVER_PKG" addon-paths >/dev/null 2>&1; then ok "the blender MCP server's package is downloaded"; else
+  if limited "$UVX" "$SERVER_PKG" --help >/dev/null 2>&1; then ok "the blender MCP server's package is downloaded"; else
     say "  warn  could not download $SERVER_PKG ahead; Alma's first Blender start downloads it"
   fi
 fi
@@ -94,8 +108,9 @@ if [ "${RESULT%% *}" = missing ]; then
   fi
 fi
 case "${RESULT%% *}" in
-  installed) ok "the MCP for Blender add-on is installed and enabled" ;;
-  current)   ok "the MCP for Blender add-on is installed and enabled (left as it is)" ;;
+  installed) ok "the MCP for Blender add-on is installed and enabled"; ADDON_READY=1 ;;
+  current)   ok "the MCP for Blender add-on is installed and enabled (left as it is)"; ADDON_READY=1 ;;
+  notyet)    todo "open Blender once (load your previous settings if it offers), then ./setup.sh again" ;;
   different) say "  warn  a different version of the add-on is installed (${RESULT#different }); left as it is. This app was checked with commit ${ADDON_COMMIT:0:7}" ;;
   refused)   say "  warn  the MCP for Blender add-on download did not match its checksum; refused, nothing installed"; FAILED=1 ;;
   nodownload) say "  warn  could not download the MCP for Blender add-on (no network?): run ./setup.sh again later"; FAILED=1 ;;
@@ -108,7 +123,8 @@ if [ "$(uname -s)" != Darwin ]; then
 else
   RH_HOME="$HOME/Library/Application Support/hitchcock-harness/rhubarb"
   RH_LEFT=" (left as it is)"
-  if [ -n "${RHUBARB_BIN:-}" ] && [ -x "$RHUBARB_BIN" ]; then RH="$RHUBARB_BIN"
+  RH_SET="$(setting RHUBARB_BIN)"
+  if [ -n "$RH_SET" ] && [ -x "$RH_SET" ]; then RH="$RH_SET"
   elif [ "$(cat "$RH_HOME/VERSION" 2>/dev/null)" = "$RHUBARB_VERSION $RHUBARB_SHA256" ] && [ -x "$RH_HOME/rhubarb" ]; then RH="$RH_HOME/rhubarb"
   else
     RH=""; RH_LEFT=""
@@ -127,7 +143,7 @@ else
         printf '%s %s\n' "$RHUBARB_VERSION" "$RHUBARB_SHA256" > "$DIR/VERSION"
         { [ ! -e "$RH_HOME" ] || mv "$RH_HOME" "$NEW/old"; } && mv "$DIR" "$RH_HOME" && RH="$RH_HOME/rhubarb"
       fi
-      rm -rf "$NEW"
+      rm -rf "$NEW"; NEW=""
       [ -n "$RH" ] || { say "  warn  could not unpack Rhubarb into $RH_HOME"; FAILED=1; }
     fi
   fi
@@ -146,4 +162,7 @@ else
   fi
 fi
 
+if [ -n "${ADDON_READY:-}" ]; then
+  say 'Blender: open it, press N in the 3D view, "MCP for Blender" tab: the server starts by itself (Start MCP Server if not).'
+fi
 [ -z "$FAILED" ]

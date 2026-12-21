@@ -98,6 +98,8 @@ fi
 
 # Blender: only the previz stage needs it (studio/tools/previz), so a missing one is a warning, not a stop
 BLENDER_FOUND=""
+# BLENDER_BIN from the environment, else its line in .env.local (where the app and the previz tools read it)
+[ -n "${BLENDER_BIN:-}" ] || BLENDER_BIN="$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?BLENDER_BIN=[\"']?([^\"']*)[\"']?[[:space:]]*\$/\2/p" .env.local 2>/dev/null | tail -n1)"
 if [ -n "${BLENDER_BIN:-}" ] && [ -x "${BLENDER_BIN}" ]; then BLENDER_FOUND="$BLENDER_BIN"
 elif [ -x /Applications/Blender.app/Contents/MacOS/Blender ]; then BLENDER_FOUND=/Applications/Blender.app
 elif command -v blender >/dev/null 2>&1; then BLENDER_FOUND="$(command -v blender)"
@@ -225,9 +227,6 @@ if [ "$HF_NEW" = "yes" ]; then
   say "Sign in to Higgsfield once: open a terminal, run  claude , type  /mcp , pick higgsfield and sign in."
 else
   say "If Higgsfield is not signed in yet: run  claude , type  /mcp , pick higgsfield and sign in."
-fi
-if [ -n "$BLENDER_FOUND" ]; then
-  say 'Blender: open it, press N in the 3D view, "MCP for Blender" tab: the server starts by itself (Start MCP Server if not).'
 fi
 say ""
 say "To start the app:"
