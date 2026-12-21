@@ -22,6 +22,7 @@ const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : 
 function readBlender(s: Record<string, unknown>): SentBlender {
   const style = asRecord(s.style);
   const styleId = asString(style?.id);
+  const styleVersion = asNumber(style?.version);
   const cast = Object.entries(asRecord(s.cast) ?? {}).flatMap(([tag, v]) => {
     const c = asRecord(v);
     if (!c) return [];
@@ -32,12 +33,12 @@ function readBlender(s: Record<string, unknown>): SentBlender {
   }).sort((a, b) => a.tag.localeCompare(b.tag));
   const lip = asRecord(s.lipsync);
   const mode = asString(lip?.mode);
-  const set = s.set === null ? null : asString(s.set);
+  const set = s.set === null ? null : asString(s.set) || undefined;
   const final = bool(s.final);
   const blend = asString(s.blend);
   const script = asString(s.script);
   return {
-    ...(styleId ? { style: { id: styleId, ...(asNumber(style?.version) !== undefined ? { version: asNumber(style?.version) } : {}) } } : {}),
+    ...(styleId ? { style: { id: styleId, ...(styleVersion !== undefined ? { version: styleVersion } : {}) } } : {}),
     cast,
     ...(set !== undefined ? { set } : {}),
     ...(mode ? { lipsync: { mode, cues: Array.isArray(lip?.cues) ? lip.cues.filter((c) => typeof c === 'string').length : 0 } } : {}),

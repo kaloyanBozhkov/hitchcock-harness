@@ -64,6 +64,7 @@ function SentRecordView({ rec, state, take }: { rec: SentRecord; state: FilmStat
   const counts = (['VIDEO', 'IMAGE', 'AUDIO'] as const).map((k) => [k, rec.refs.filter((r) => r.kind === k).length] as const).filter(([, n]) => n)
     .map(([k, n]) => `${n} ${k === 'VIDEO' ? (n === 1 ? 'video' : 'videos') : k === 'IMAGE' ? (n === 1 ? 'image' : 'images') : 'audio'}`).join(' · ');
   const lay = rec.layout;
+  const rendered = rec.blender ? blenderLines(rec.blender) : [];
   const madeFrom = [lay?.previzTakeNumber !== undefined ? `previz take ${lay.previzTakeNumber}` : '', lay?.storyboardVersion ? `storyboard ${lay.storyboardVersion}` : ''].filter(Boolean).join(' and ');
 
   return (
@@ -80,11 +81,11 @@ function SentRecordView({ rec, state, take }: { rec: SentRecord; state: FilmStat
         </span>
       </div>
       <p className="m-0 font-mono text-[12px] leading-normal text-ink-2" title={`${allSettings}${rec.settingsFrom ? `\n\nfrom ${rec.settingsFrom}` : ''}`} data-sent="settings">{settingsLine(rec)}</p>
-      {rec.blender && (
+      {rendered.length > 0 && (
         <div className="flex min-w-0 flex-col gap-1" data-sent="blender">
           <span className="lbl">Rendered with</span>
           <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-            {blenderLines(rec.blender).map((l) => <li key={l} className="text-[12.5px] text-ink-2">{l}</li>)}
+            {rendered.map((l) => <li key={l} className="text-[12.5px] text-ink-2">{l}</li>)}
           </ul>
         </div>
       )}

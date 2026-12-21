@@ -273,7 +273,7 @@ export async function readGo(ctx: FilmCtx, film: string, scenes: SceneRefX[], sp
   const seedance = out.filter((s) => !onBlender(s.id));
   const allBlender = out.length > 0 && !seedance.length;
   const res = seedance.find((s) => s.prompt?.media?.settings.resolution)?.prompt?.media?.settings.resolution ?? '480p';
-  const rate = rateFor(res);
+  const rate = allBlender ? undefined : rateFor(res);
   if (!rate && !allBlender) warnings.push(`spend.md has no paid seedance_2_5 ${res} row yet, so no rate to quote from`);
   const multi = new Set(seedance.map((s) => s.prompt?.media?.settings.resolution).filter(Boolean));
   if (multi.size > 1) warnings.push(`the scenes ask for different resolutions (${[...multi].join(', ')}); each is quoted at its own rate`);
