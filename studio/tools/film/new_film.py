@@ -14,7 +14,7 @@ names. --ratio defaults to 9:16 and --budget-credits to 2000 (the setup defaults
 "- Aspect ratio:" line (the line the app and tools/blender/film_video.py read for the film's route) and the folder gets
 blender/ with the style frozen in it, blender/style.json (tools/blender/style.py copy). An unknown or broken style is
 refused before anything is made. A Blender film's brief also gets "- fal budget: €<cap> (the setup default)" under its
-"- Budget:" line: the most its paid models, rigs and voices on fal.ai may cost (HARNESS_FAL_BUDGET_EUR, else €40;
+"- Budget:" line: the most its paid models, rigs and voices on fal.ai may cost (HARNESS_FAL_BUDGET_EUR, else €10;
 tools/fal/README.md), which the user may change in the brief. No --video, or --video higgsfield, is a Higgsfield film: no
 Video line and no fal budget line, as every film before."""
 import argparse, datetime, json, os, re, sys

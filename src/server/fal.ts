@@ -30,7 +30,7 @@ const DEFAULT_SETTINGS: [string, string][] = [['3d-text', 'HARNESS_FAL_DEFAULT_3
 const ASKS = ['uncovered', 'always'] as const;
 const NUMBER = /^\d+(?:\.\d+)?$/;
 
-/** A € or $ amount as fallib.money says it: whole numbers plain (40), else two places. */
+/** A € or $ amount as fallib.money says it: whole numbers plain (10), else two places. */
 const money = (x: number): string => (Number.isInteger(x) ? String(x) : x.toFixed(2));
 const setting = (name: string): string | undefined => envLocal(name)?.trim() || undefined;
 
@@ -67,7 +67,7 @@ export function falSettings(catalogueFile = path.join(harnessConfig().filmRepo, 
     else if (!on.includes(v)) warnings.push(`${name}: ${v} is not on (HARNESS_FAL_ENDPOINTS); ${fallback}`);
     else defaults[kind] = v;
   }
-  let budgetEur = cat.default_budget_eur ?? 40;
+  let budgetEur = cat.default_budget_eur ?? 10;
   let budgetFrom: FalSettings['budgetFrom'] = 'default';
   const b = setting('HARNESS_FAL_BUDGET_EUR');
   if (b) {

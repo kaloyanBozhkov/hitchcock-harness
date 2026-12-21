@@ -222,7 +222,7 @@ class Settings(Fal):
             'HARNESS_FAL_ENDPOINTS: "nope/x" is not in the catalogue (studio/tools/fal/endpoints.json); left out',
             'HARNESS_FAL_DEFAULT_3D_TEXT: fal-ai/trellis-2 is not a 3d-text endpoint; there is no default',
             'HARNESS_FAL_DEFAULT_3D_IMAGE: fal-ai/meshy/v6/image-to-3d is not on (HARNESS_FAL_ENDPOINTS); fal-ai/trellis-2 is the default',
-            'HARNESS_FAL_BUDGET_EUR: "lots" is not a number above 0; €40 a film applies',
+            'HARNESS_FAL_BUDGET_EUR: "lots" is not a number above 0; €10 a film applies',
             f'HARNESS_FAL_EUR_PER_USD: "-1" is not a number above 0; {RATE} ({fallib.catalogue()["eur_per_usd"]["checked"]}) applies',
             'HARNESS_FAL_ASK: "sometimes" is not uncovered or always; uncovered applies'])
 
@@ -272,9 +272,9 @@ class Budget(Fal):
             fh.write(re.sub(r'(?m)^(- Budget:.*\n)', lambda m: m.group(1) + text, md))
 
     def test_cap_brief_setting_default(self):
-        self.assertEqual(fallib.cap(self.film)[:2], (40, 'brief'))
+        self.assertEqual(fallib.cap(self.film)[:2], (10, 'brief'))
         self.brief('')
-        self.assertEqual(fallib.cap(self.film)[:2], (40, 'default'))
+        self.assertEqual(fallib.cap(self.film)[:2], (10, 'default'))
         self.setting('HARNESS_FAL_BUDGET_EUR=55\n')
         self.assertEqual(fallib.cap(self.film)[:2], (55, 'setting'))
         self.brief('- fal budget: €80\n')
@@ -285,7 +285,7 @@ class Budget(Fal):
                            ('- fal budget: 30 EUR (more later)', 30)):
             self.assertEqual(fallib.brief_budget(line + '\n'), (want, []), line)
         self.assertEqual(fallib.brief_budget('- fal budget: forty euros\n'),
-                         (None, ['fal budget: "- fal budget: forty euros" does not read as "- fal budget: €40"; the setting applies']))
+                         (None, ['fal budget: "- fal budget: forty euros" does not read as "- fal budget: €10"; the setting applies']))
         self.brief('- fal budget: lots\n')
         self.setting('HARNESS_FAL_BUDGET_EUR=25\n')
         eur_cap, source, warnings = fallib.cap(self.film)
@@ -308,7 +308,7 @@ class Quote(Fal):
         c = d['sections'][0]['cards'][0]
         self.assertEqual((c['id'], c['ask'], c['at'], c['for'], c['items']),
                          ('GO-FAL-C01-model-1', 'go', 'sheet', 'C01', [{'label': 'the picture', 'file': 'cast/C01-anna/pick.png'}]))
-        self.assertEqual(c['cost'], f'€{eur(0.3):.2f} (about $0.30, fal estimate) · fal budget: €{eur(0.3):.2f} of €40 after it')
+        self.assertEqual(c['cost'], f'€{eur(0.3):.2f} (about $0.30, fal estimate) · fal budget: €{eur(0.3):.2f} of €10 after it')
         q = self.quote_file()
         self.assertEqual((q['asks'], q['budget']['cap_from'], q['jobs']), (True, 'brief', [{'item': 1, 'job_id': None, 'state': 'quoted'}]))
         self.assertEqual(q['items'][0]['input'], {'texture': 'standard', 'image_url': {'file': 'cast/C01-anna/pick.png'}})
@@ -340,12 +340,12 @@ class Quote(Fal):
         self.assertEqual(self.stand.submits, 0)
 
     def test_quote_over_cap_always_asks(self):
-        self.add_spent('39.90')
+        self.add_spent('9.90')
         code, out, _ = self.quote('--go', 'the script lock')
         self.assertTrue(out.endswith('waits for the go on GO-FAL-C01-model-1\n'), out)
         c = self.card('GO-FAL-C01-model-1')
         self.assertEqual(c['ask'], 'go')
-        self.assertIn(f'Over the film\'s fal budget: €39.90 spent of €40, this job takes it to €{39.9 + eur(0.3):.2f}. '
+        self.assertIn(f'Over the film\'s fal budget: €9.90 spent of €10, this job takes it to €{9.9 + eur(0.3):.2f}. '
                       'It waits for your go.', c['text'])
         code, _, err = self.run_quote()
         self.assertEqual((code, err), (3, 'waiting for the go on GO-FAL-C01-model-1\n'))
@@ -379,7 +379,7 @@ class Quote(Fal):
         self.setting('HARNESS_FAL_EUR_PER_USD=0.9447\n')
         p = os.path.join(self.film, 'brief.md')
         with open(p, encoding='utf-8') as fh:
-            md = fh.read().replace('- fal budget: €40 (the setup default)', '- fal budget: €0.84')
+            md = fh.read().replace('- fal budget: €10 (the setup default)', '- fal budget: €0.84')
         with open(p, 'w', encoding='utf-8') as fh:
             fh.write(md)
         code, out, _ = self.quote('--go', 'the script lock', input=[{'image_url': {'file': 'cast/C01-anna/pick.png'}}] * 3)
@@ -425,7 +425,7 @@ class Run(Fal):
 
     def test_covered_run_refused_when_budget_changed(self):
         self.quote('--go', 'the script lock')
-        self.add_spent('39.95')
+        self.add_spent('9.95')
         code, _, err = self.run_quote()
         self.assertEqual((code, err), (1, 'the film\'s fal budget changed since the quote; quote again\n'))
 

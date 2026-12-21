@@ -204,7 +204,7 @@ class NewFilm(unittest.TestCase):
         self.assertEqual(run(FILM_VIDEO, film)[:2], (0, 'blender, style blocky\n'))
         golden = read(os.path.join(GOLDEN, 'film', 'brief.md'))
         self.assertEqual(brief, golden.replace('- Aspect ratio: 9:16\n', '- Aspect ratio: 9:16\n- Video: Blender, style blocky\n')
-                         .replace('credits (the setup default)\n', 'credits (the setup default)\n- fal budget: €40 (the setup default)\n', 1))
+                         .replace('credits (the setup default)\n', 'credits (the setup default)\n- fal budget: €10 (the setup default)\n', 1))
 
     def test_kept_brief_is_not_edited(self):
         film, code, _, _ = new_film(self.d)

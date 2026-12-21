@@ -38,7 +38,7 @@ only.
 | `HARNESS_FAL_ENDPOINTS` | the endpoints that are on, comma-separated catalogue ids | the catalogue's `"on": true` ones |
 | `HARNESS_FAL_DEFAULT_3D_TEXT` | the text-to-3D endpoint when neither the style nor the command names one | the catalogue's `default_for: "3d-text"` |
 | `HARNESS_FAL_DEFAULT_3D_IMAGE` | the same for image-to-3D | the catalogue's `default_for: "3d-image"` |
-| `HARNESS_FAL_BUDGET_EUR` | the default cap per film, in € (a number above 0) | the catalogue's `default_budget_eur` (40) |
+| `HARNESS_FAL_BUDGET_EUR` | the default cap per film, in € (a number above 0) | the catalogue's `default_budget_eur` (10) |
 | `HARNESS_FAL_EUR_PER_USD` | the € per $ rate for quotes and the cap | the catalogue's `eur_per_usd.rate` |
 | `HARNESS_FAL_ASK` | `uncovered`: a job a go already covers runs at once, its card a record. `always`: every fal job waits for a go on its card | the catalogue's `default_ask` (`uncovered`) |
 | `HARNESS_FAL_TEST_URL` | the tests only: the stand-in's base, `http://127.0.0.1:<port>` or `http://localhost:<port>`; anything else is refused, and while it is set no request goes anywhere else | unset |

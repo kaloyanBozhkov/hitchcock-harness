@@ -2,7 +2,7 @@
  "_about": [
   "The fal endpoints the studio knows: what each takes, where its file is in the result, its list price and when it was checked. Which are on, the defaults, the cap and whether a covered job asks are settings (.env.local). Add an endpoint here (no code), check its page on fal.ai, then name it in HARNESS_FAL_ENDPOINTS. Described in: tools/fal/README.md"
  ],
- "default_budget_eur": 40,
+ "default_budget_eur": 10,
  "default_ask": "uncovered",
  "eur_per_usd": { "rate": 0.9342, "checked": "2026-12-18", "source": "ECB reference rate (1 EUR = 1.0704 USD)" },
  "endpoints": {

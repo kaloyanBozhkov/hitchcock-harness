@@ -58,14 +58,14 @@ async function main(): Promise<void> {
   const row = falService(none);
   check('no .env.local: no key', !none.keySet && row.state === 'no key', row);
   check('…its words', row.detail === 'no FAL_KEY: add FAL_KEY=… to .env.local in the harness folder (fal.ai › API keys); Higgsfield films do not need it', row.detail);
-  check('…the catalogue\'s endpoints and €40', none.endpoints.length === 5 && none.budgetEur === 40 && none.ask === 'uncovered' && !none.warnings.length, none);
-  check('the defaults line', falBudgetDefault(none).value.startsWith('€40 a film (HARNESS_FAL_BUDGET_EUR), unless the brief says "- fal budget: €N"; Blender films only'), falBudgetDefault(none));
+  check('…the catalogue\'s endpoints and €10', none.endpoints.length === 5 && none.budgetEur === 10 && none.ask === 'uncovered' && !none.warnings.length, none);
+  check('the defaults line', falBudgetDefault(none).value.startsWith('€10 a film (HARNESS_FAL_BUDGET_EUR), unless the brief says "- fal budget: €N"; Blender films only'), falBudgetDefault(none));
 
   envLocal(`FAL_KEY="${KEY}"\n`);
   const keyed = falSettings(CATALOGUE);
   const keyedRow = falService(keyed);
   check('FAL_KEY in .env.local: key present', keyed.keySet && keyedRow.state === 'key present', keyedRow);
-  check('…the detail names what is on, the prices\' date and the cap', /^5 endpoints on: Tripo H3\.1 text-to-3D \(default\), Tripo v2\.5 image-to-3D \(default\), TRELLIS 2, .* · prices checked \d{4}-\d\d-\d\d · €40 a film$/.test(keyedRow.detail ?? ''), keyedRow.detail);
+  check('…the detail names what is on, the prices\' date and the cap', /^5 endpoints on: Tripo H3\.1 text-to-3D \(default\), Tripo v2\.5 image-to-3D \(default\), TRELLIS 2, .* · prices checked \d{4}-\d\d-\d\d · €10 a film$/.test(keyedRow.detail ?? ''), keyedRow.detail);
   check('…and never the key\'s value', !JSON.stringify({ keyed, keyedRow, d: falBudgetDefault(keyed) }).includes(KEY));
 
   envLocal(`FAL_KEY=${KEY}\nHARNESS_FAL_ENDPOINTS=fal-ai/trellis-2,tripo3d/h3.1/text-to-3d\nHARNESS_FAL_DEFAULT_3D_IMAGE=fal-ai/trellis-2\nHARNESS_FAL_BUDGET_EUR=80\nHARNESS_FAL_ASK=always\n`);
@@ -74,7 +74,7 @@ async function main(): Promise<void> {
 
   envLocal(`HARNESS_FAL_ENDPOINTS=nope/x,fal-ai/trellis-2\nHARNESS_FAL_DEFAULT_3D_IMAGE=fal-ai/meshy/v6/image-to-3d\nHARNESS_FAL_DEFAULT_3D_TEXT=fal-ai/trellis-2\nHARNESS_FAL_BUDGET_EUR=lots\nHARNESS_FAL_EUR_PER_USD=-1\nHARNESS_FAL_ASK=sometimes\n`);
   const bad = falSettings(CATALOGUE);
-  check('bad settings: six warnings', bad.warnings.length === 6 && bad.budgetEur === 40 && bad.ask === 'uncovered', bad.warnings);
+  check('bad settings: six warnings', bad.warnings.length === 6 && bad.budgetEur === 10 && bad.ask === 'uncovered', bad.warnings);
   check('…the studio\'s words, string for string', same(bad.warnings, pyWarnings()), { app: bad.warnings, studio: pyWarnings() });
   check('…shown on the row', falService(bad).detail?.includes(bad.warnings[0]) ?? false);
 

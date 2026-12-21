@@ -12,7 +12,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     settings() -> {key_set, endpoints, on, defaults, budget_eur, budget_from, eur_per_usd, rate_checked, ask, warnings}
     endpoint(id, s=None) -> dict                 a usable endpoint (its id in "id"); FalError when unknown, off or blocked
     Budget
-    brief_budget(markdown) -> (eur or None, [warnings])     the brief's "- fal budget: €40" line
+    brief_budget(markdown) -> (eur or None, [warnings])     the brief's "- fal budget: €10" line
     cap(film) -> (eur, source, [warnings])       brief, setting or default
     spent(film) -> (eur, rows_without_eur)       the film's fal.ai rows in spend.md
     Price
@@ -302,7 +302,7 @@ def settings():
             warnings.append(f'{name}: {v} is not on (HARNESS_FAL_ENDPOINTS); {fallback}')
         else:
             defaults[kind] = v
-    budget, budget_from = cat.get('default_budget_eur', 40), 'default'
+    budget, budget_from = cat.get('default_budget_eur', 10), 'default'
     v = setting('HARNESS_FAL_BUDGET_EUR')
     if v:
         if NUMBER.match(v) and float(v) > 0:
@@ -348,7 +348,7 @@ def brief_budget(markdown):
     """The brief's cap in € and the warnings: the first "fal budget" line that reads counts."""
     good = list(BRIEF_LINE.finditer(markdown))
     starts = {m.start() for m in good}
-    warnings = [f'fal budget: "{m.group(0).strip()}" does not read as "- fal budget: €40"; the setting applies'
+    warnings = [f'fal budget: "{m.group(0).strip()}" does not read as "- fal budget: €10"; the setting applies'
                 for m in ANY_BRIEF_LINE.finditer(markdown) if m.start() not in starts]
     if len(good) > 1:
         warnings.append('fal budget: more than one line; the first one counts')
