@@ -34,18 +34,13 @@ import { ShotInputs, shortDesc, type InputsHandle } from './ShotInputs';
 import { PICK, pickProps, usePickingRing } from './tell';
 import { takePlaces, useShotPlaces } from './useShotPlaces';
 import { copiesOf } from '@/components/edit/pickupRows';
-import { modelOf } from '@/components/takes/landed';
+import { modelName } from '@/components/takes/landed';
 
 /** The take a file is, in the film's state: its scene and its record. */
 function findTake(scenes: SceneRef[], rel: string): { sc: SceneRef; t: TakeRef } | undefined {
   for (const sc of scenes) for (const t of sc.takes) if (t.path && (t.path === rel || filmRel(t.path) === rel)) return { sc, t };
   return undefined;
 }
-/** "seedance_2_5" → "Seedance 2.5", "muse_video_2_0" → "Muse Video 2", "happy_wan" → "Happy Wan". */
-const modelName = (m?: string): string => {
-  const s = /^seedance[_-]?(\d+)[_.](\d+)/i.exec(m ?? '');
-  return s ? `Seedance ${s[1]}.${s[2]}` : m ? modelOf(m).model ?? m : '';
-};
 /** A take's record when the film's state does not know the take: the file beside it, as the kit names it. */
 const guessSent = (rel: string): string | undefined => {
   const g = rel.replace(/(-\d{3,4}p)?\.(mp4|mov|m4v)$/i, '-sent.json');

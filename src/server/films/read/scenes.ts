@@ -6,7 +6,7 @@ import { readStands, standsScenes } from '@/components/shots/stands';
 import type { CutSource, SceneRef, ShotView, TakeRef } from '../../types';
 import { shotViewsOf } from './shotViews';
 import type { ReviewMiss } from './review';
-import { serviceOf, type SpendLineX } from './spend';
+import { serviceOf, serviceOfModel, type SpendLineX } from './spend';
 import { modelOf } from '@/components/takes/landed';
 import { fullFileOf, fullJobOf, type FullPass } from '@/components/takes/fullJob';
 import { fileComplete } from '../../edit/complete';
@@ -147,7 +147,8 @@ export function readFinding(md: string): { verdict?: 'redo' | 'usable' | 'good';
 }
 
 /** When a take in flight went out and on what: the sent record's `submitted` and model (read only for a take in
- *  flight, a few at most), else the job id file's time; the model and service from its spend row first. */
+ *  flight, a few at most), else the job id file's time; the model and service from its spend row first (a Blender
+ *  take's record, model "blender", without one: on Blender (local)). */
 async function flightOf(ctx: FilmCtx, sent: string | undefined, paid: SpendLineX[], mtime: Date | undefined): Promise<TakeRef['flight']> {
   const rec = sent ? asRecord(await readJson(ctx, sent)) : undefined;
   const submitted = typeof rec?.submitted === 'string' && !Number.isNaN(Date.parse(rec.submitted)) ? new Date(rec.submitted).toISOString() : undefined;
@@ -158,7 +159,7 @@ async function flightOf(ctx: FilmCtx, sent: string | undefined, paid: SpendLineX
   const words = row?.service ?? [rec?.model, settings?.resolution].filter((x) => typeof x === 'string').join(' ');
   const m = modelOf(words);
   const model = m.model ? (m.draft && /^Seedance/.test(m.model) ? 'Seedance draft' : m.model) : undefined;
-  const on = row ? serviceOf(row.service) : rec ? 'Higgsfield' : undefined;
+  const on = row ? serviceOf(row.service) : rec ? serviceOfModel(rec.model) : undefined;
   return { at, ...(model ? { model } : {}), ...(on ? { on } : {}) };
 }
 

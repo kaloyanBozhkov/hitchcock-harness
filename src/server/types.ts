@@ -157,7 +157,8 @@ export interface TakeRef {
   sent?: string;
   /** Sent and not back yet: a job id with no video beside it, no blocked.txt or failed.txt and no refund row.
    *  `at`: when it went out (the sent record's `submitted`, else the job id file's time); `model`: "MAGI-2",
-   *  "Seedance draft", from its spend row or sent record; `on`: the service ("Higgsfield", "fal"), when either names it. */
+   *  "Seedance draft", "Blender", from its spend row or sent record; `on`: the service ("Higgsfield", "fal", "Blender
+   *  (local)" for a take rendered on the Mac), when either names it. */
   flight?: { at: string; model?: string; on?: string };
   /** The take's full-size jobs still being made: a `<G>-take<N>-1080p.jobid` (or `…-1080p-up.jobid`) beside
    *  it with no complete `…-1080p.mp4` (`…-1080p-up.mp4`) yet, no refund or failed row. Absent once the file landed. */
@@ -861,7 +862,7 @@ export interface SentRecord {
   take: string;                 // "S3-take1"
   jobId?: string;
   submitted?: string;           // ISO time
-  model?: string;               // "seedance_2_5"
+  model?: string;               // "seedance_2_5", or "blender" for a take rendered on the Mac
   settings: {
     mode?: string; aspect?: string; resolution?: string; duration?: number; draft?: boolean; audio?: boolean;
     seed?: number | null; count?: number; unlim?: boolean;

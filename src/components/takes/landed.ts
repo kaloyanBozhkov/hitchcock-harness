@@ -140,6 +140,8 @@ const MODELS: [RegExp, string][] = [
   [/kling[_ -]?(\d[._]?\d?)/i, 'Kling'],
   [/veo[_ -]?(\d)/i, 'Veo'],
   [/wan[_ -]?(\d)/i, 'Wan'],
+  // last: a Blender take rendered on the Mac ("Blender (local) · EEVEE 480p"); never a draft (#23's card line says none)
+  [/\bblender\b/i, 'Blender'],
 ];
 /** The model, resolution and draft of a spend row's service cell ("Higgsfield seedance_2_5 omni_reference, 480p draft,
  *  16:9, 5 s"), or of a card's sub line ("854x480 draft"). */
@@ -156,6 +158,12 @@ export function modelOf(service: string): Pick<TakeSpend, 'model' | 'res' | 'dra
   const secs = /(\d+(?:\.\d+)?)\s*s\b/.exec(service.replace(/\b\d{3,4}p\b/g, ''));
   return { ...(model ? { model } : {}), ...(res ? { res } : {}), draft, ...(secs ? { seconds: Number(secs[1]) } : {}) };
 }
+/** A sent record's model in words: "seedance_2_5" → "Seedance 2.5", "muse_video_2_0" → "Muse Video 2", "happy_wan" →
+ *  "Happy Wan", "blender" → "Blender"; a model it does not know as written. */
+export const modelName = (m?: string): string => {
+  const s = /^seedance[_-]?(\d+)[_.](\d+)/i.exec(m ?? '');
+  return s ? `Seedance ${s[1]}.${s[2]}` : m ? modelOf(m).model ?? m : '';
+};
 /** "15 credits (made)" → 15; "0 credits (MAGI-2 failed, not charged)" → 0; undefined without a number of credits. */
 export function creditsOf(cost: string): number | undefined {
   const m = /(\d+(?:\.\d+)?)\s*(?:cr\b|credits?)/i.exec(cost);
