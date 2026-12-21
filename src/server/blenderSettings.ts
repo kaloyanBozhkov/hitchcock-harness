@@ -121,19 +121,46 @@ function jobWords(j: RunnerJob): string {
   return `${j.id} (${j.tool ?? 'no tool'}) · ${end} · ${(j.at ?? '').replace('T', ' ')}`;
 }
 
+/** A regular file's last `bytes` and its mtime, opened without following a link (the sandbox writes harness/ too):
+ *  undefined when it is missing, a link or anything but a regular file. */
+async function readTail(file: string, bytes: number): Promise<{ text: string; mtimeMs: number } | undefined> {
+  const fh = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
+  if (!fh) return undefined;
+  try {
+    const st = await fh.stat();
+    if (!st.isFile()) return undefined;
+    const n = Math.min(bytes, st.size);
+    const buf = Buffer.alloc(n);
+    await fh.read(buf, 0, n, st.size - n);
+    return { text: buf.toString('utf8'), mtimeMs: st.mtimeMs };
+  } finally {
+    await fh.close();
+  }
+}
+
 /** The Blender runner row of Settings › Services: running (a heartbeat in the last minute), not running (installed, no
  *  heartbeat) or not installed. `plist` is the tests' own. */
 export async function blenderRunnerService({ harnessDir, plist = RUNNER_PLIST }: { harnessDir: string; plist?: string }): Promise<ServiceFact> {
   const row = { name: 'Blender runner', how: 'launchd on this Mac', uses: 'Blender, Rhubarb and ffprobe jobs an agent in a sandbox sends (scripts/blender-runner/README.md)' };
-  const beatFile = path.join(harnessDir, 'blender-jobs', 'heartbeat');
-  const beatAt = await fs.stat(beatFile).then((st) => st.mtimeMs, () => undefined);
-  if (beatAt === undefined || Date.now() - beatAt > RUNNER_STALE_MS) {
+  const beat = await readTail(path.join(harnessDir, 'blender-jobs', 'heartbeat'), 4096);
+  if (!beat || Date.now() - beat.mtimeMs > RUNNER_STALE_MS) {
     if (!existsSync(plist)) return { ...row, state: 'not installed', detail: 'off: scripts/blender-runner/install.sh turns it on' };
-    const since = beatAt === undefined ? 'yet' : `for ${Math.round((Date.now() - beatAt) / 60_000)} min`;
-    return { ...row, state: 'not running', detail: `installed, but no heartbeat ${since}: see harness/blender-runner.out.log, or run scripts/blender-runner/install.sh again` };
+    const since = beat ? `for ${Math.round((Date.now() - beat.mtimeMs) / 60_000)} min` : 'yet';
+    return { ...row, state: 'not running', detail: `installed, but no heartbeat ${since}: see ~/Library/Logs/hitchcock-harness/blender-runner.out.log, or run scripts/blender-runner/install.sh again` };
   }
-  // the log has one short line a job: read whole; a half-written last line reads as no job
-  const last = await fs.readFile(path.join(harnessDir, 'blender-runner.log'), 'utf8').then((t) => JSON.parse(t.trim().split('\n').pop() ?? '') as RunnerJob).catch(() => undefined);
-  const now = await fs.readFile(beatFile, 'utf8').then((t) => (JSON.parse(t) as { job?: string | null }).job ?? undefined).catch(() => undefined);
+  // the log's last 4 KB: its last whole line (a half-written one reads as no job)
+  const log = await readTail(path.join(harnessDir, 'blender-runner.log'), 4096);
+  let last: RunnerJob | undefined;
+  let now: string | undefined;
+  try {
+    last = log ? (JSON.parse(log.text.trim().split('\n').pop() ?? '') as RunnerJob) : undefined;
+  } catch {
+    last = undefined;
+  }
+  try {
+    now = (JSON.parse(beat.text) as { job?: string | null }).job ?? undefined;
+  } catch {
+    now = undefined;
+  }
   return { ...row, state: 'running', detail: [now && `running job ${now}`, last ? `last job ${jobWords(last)}` : 'no job yet'].filter(Boolean).join(' · ') };
 }
