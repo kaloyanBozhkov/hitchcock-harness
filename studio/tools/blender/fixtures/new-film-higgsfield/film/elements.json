@@ -1,0 +1,4 @@
+{
+ "elements": {},
+ "note": "elements: image elements by ID (C01, L01, P01): {name, id, media_id, job_id, source}; in prompts <<<id>>>. clips: video elements E-<CID>: {file, media_id, job_id, take}; passed to scenes as video_references."
+}

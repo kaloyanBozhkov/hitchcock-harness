@@ -10,8 +10,10 @@ split('.'), or "S2.1-take1-480p.mp4" is cut at the part's dot.
     SCENE_WORD       a scene id without a letter standing as a word inside a text ("S2.1 · take 1"; never the "S2" of "S2.1")
     FIX_NAME         a pick-up's name, a part kept whole: "FIX-door-S4", "FIX-door-S2.1"
     is_scene_id(s), parse_scene_id(s) -> (n, part or None, letter or None) or None
+    scene_id_key(s): the id as its folder is named, "s03B" -> "S3b" (None for anything else)
+    scene_lineage(s): the scene and the scenes it came from, nearest first: S2.1b -> [S2.1b, S2.1, S2]
     scene_sort_key(s): film order S2 < S2.1 < S2.2 < S2.10 < S2b < S3 < S10, anything else after, by name
-Shared by tools/film/land.py, tools/takes/record_sent.py, tools/prompts/check.py, tools/lib/script_md.py,
+Shared by tools/blender/film_video.py, tools/film/land.py, tools/takes/record_sent.py, tools/prompts/check.py, tools/lib/script_md.py,
 tools/edit/first_cut.py and tools/previz/timing.py. Tested by tools/lib/test_scene_id.py."""
 import re
 
@@ -33,6 +35,26 @@ def parse_scene_id(s):
     """'S2.1b' -> (2, 1, 'b'); 'S2' -> (2, None, None); None for anything that is not a scene id."""
     m = _PARSE.match(s) if isinstance(s, str) else None
     return (int(m.group(1)), int(m.group(2)) if m.group(2) is not None else None, m.group(3)) if m else None
+
+
+def scene_id_key(s):
+    """A scene id as its folder is named: "S", the numbers without leading zeros, a lower-case letter ("s03B" -> "S3b");
+    None for anything that is not a scene id."""
+    p = parse_scene_id('S' + s[1:]) if isinstance(s, str) and s[:1] in ('s', 'S') else None
+    if not p:
+        return None
+    n, part, letter = p
+    return f'S{n}' + (f'.{part}' if part is not None else '') + (letter.lower() if letter else '')
+
+
+def scene_lineage(s):
+    """The scene and the scenes it came from, nearest first, as their folders are named: S2.1b -> [S2.1b, S2.1, S2];
+    S2b -> [S2b, S2]; S2 -> [S2]; [] for anything that is not a scene id."""
+    key = scene_id_key(s)
+    if not key:
+        return []
+    n, part, letter = parse_scene_id(key)
+    return [key] + ([f'S{n}.{part}'] if letter and part is not None else []) + ([f'S{n}'] if letter or part is not None else [])
 
 
 def _natural(s):

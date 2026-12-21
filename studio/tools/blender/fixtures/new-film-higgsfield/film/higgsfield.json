@@ -1,0 +1,15 @@
+{
+ "title": "The Golden Film",
+ "code": "GLD",
+ "aspect_ratio": "9:16",
+ "project_id": null,
+ "project_name": "GLD The Golden Film",
+ "workspace_id": null,
+ "folders": {
+  "cast": null,
+  "locations": null,
+  "prompts": null,
+  "generations": {}
+ },
+ "note": "create_project once, create_folder per generation (S1, S2, ... and FIX-<what>) and for cast, locations, prompts; write each id here and pass the folder_id with every job."
+}

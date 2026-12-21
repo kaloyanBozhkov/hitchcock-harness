@@ -4,7 +4,7 @@ One template for every file Alma writes by hand for a film. The rules live in `f
 
 | Template | Where it goes (film folder `assets/films/<film-slug>/` unless shown) | Read by |
 |---|---|---|
-| `brief.md` | `brief.md` | no script (every stage, by hand) |
+| `brief.md` | `brief.md` | the app (`src/server/films/read/brief.ts`: the title, the `- Aspect ratio:` line, the `- Video:` lines); `tools/blender/film_video.py` (the `- Video:` lines); every stage by hand |
 | `script.md` | `script.md` | no script (scene files and `social/script.json` take their lines from it) |
 | `generation/scene.md` | `generations/<G>/<G>-scene.md` | `tools/prompts/assemble.py` (`## Shots`, `## ACTING TASKS`, `## FIGHT BEATS`); `tools/prompts/check.py` through the prompt |
 | `generation/prompt-spec.md` | `generations/<G>/<G>-prompt-spec.md` | `tools/prompts/assemble.py` (`## MEDIA`, `## TAGS`, the text sections) |

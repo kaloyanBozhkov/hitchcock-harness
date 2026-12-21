@@ -3,18 +3,23 @@
 films.txt. Flow v3.5 - 1 Setup and story, done in one command. Never overwrites a file. Calls no service.
 
     .venv/bin/python tools/film/new_film.py assets/films/<film> --title "<Public Title>" --code <ABC> [--ratio 9:16|16:9|21:9|1:1]
-                                            [--budget-credits N] [--date YYYY-MM-DD]
+                                            [--budget-credits N] [--date YYYY-MM-DD] [--video blender --style <id>]
 
 --code is the film's short code (2 to 6 capitals or digits, e.g. LHK): the prefix of its Higgsfield element and upload
 names. --ratio defaults to 9:16 and --budget-credits to 2000 (the setup defaults). The ratio goes into brief.md as its
 "- Aspect ratio:" line, which the Hitchcock Harness reads for the frame of the film's cut (9:16 1080x1920, 16:9 1920x1080,
 21:9 2520x1080, 1:1 1080x1080), and into higgsfield.json for every Seedance job.
---date is the day the film starts (default today); it dates the delivery folder assets/final-cuts/<date> <Title>."""
+--date is the day the film starts (default today); it dates the delivery folder assets/final-cuts/<date> <Title>.
+--video blender --style <id> makes a film rendered in Blender: brief.md gets "- Video: Blender, style <id>" after its
+"- Aspect ratio:" line (the line the app and tools/blender/film_video.py read for the film's route) and the folder gets
+blender/. No --video, or --video higgsfield, is a Higgsfield film: no Video line, as every film before."""
 import argparse, datetime, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 STUDIO = os.path.dirname(TOOLS)
+sys.path.insert(0, os.path.join(TOOLS, 'blender'))
+import film_video
 DEFAULT_BUDGET = 2000
 
 # The tree of Flow v3.5 - 1 Setup and story, step 3, with generations/ in place of blocks/ (script.md, refs/README.md,
@@ -54,7 +59,17 @@ def main():
                     help='the film\'s frame, which the app sizes the cut from (default 9:16)')
     ap.add_argument('--budget-credits', type=int, help=f'the Higgsfield credit budget the user set (default {DEFAULT_BUDGET})')
     ap.add_argument('--date', help='the day the film starts, YYYY-MM-DD (default today)')
+    ap.add_argument('--video', choices=['higgsfield', 'blender'], help='the film\'s video route (default: Higgsfield, no Video line)')
+    ap.add_argument('--style', help='the Blender style id, lower case with hyphens, e.g. blocky (only with --video blender)')
     A = ap.parse_args()
+    blender = A.video == 'blender'
+
+    if A.style is not None and not blender:
+        sys.exit('--style goes with --video blender only')
+    if blender and A.style is None:
+        sys.exit('--video blender needs --style <id>, e.g. --style blocky')
+    if blender and not film_video.STYLE_ID.fullmatch(A.style):
+        sys.exit(f'--style must be a style id in lower case with hyphens (got {A.style!r}), e.g. blocky')
 
     if not re.fullmatch(r'[A-Z0-9]{2,6}', A.code):
         sys.exit(f'--code must be 2 to 6 capitals or digits (got {A.code!r})')
@@ -78,13 +93,15 @@ def main():
 
     made, kept = [], []
     os.makedirs(film, exist_ok=True)
-    for sub in TREE:
+    for sub in TREE + (['blender'] if blender else []):
         p = os.path.join(film, sub)
         if not os.path.isdir(p):
             os.makedirs(p)
             made.append(p + '/')
 
     delivery = f'{day} {title}'
+    video_line = f'- Video: Blender, style {A.style}' if blender else ''     # the brief's line, the film's route
+    video_row = video_line + '\n' if video_line else ''
     budget = f'{A.budget_credits} credits (the user\'s figure)' if A.budget_credits else f'{DEFAULT_BUDGET} credits (the setup default)'
 
     write_new(os.path.join(film, 'brief.md'), f"""# {title}
@@ -94,7 +111,7 @@ Started {day_long}. Folder `{name}`.
 - Title: {title}
 - Code: {A.code} (Higgsfield element and upload names start with `{A.code}-`)
 - Aspect ratio: {A.ratio}
-- Budget: {budget}
+{video_row}- Budget: {budget}
 - Delivery folder: `assets/final-cuts/{delivery}`
 - Setup defaults: {A.ratio}; voices from Higgsfield; video elements 1920x1080, 5 s; 1080p by Seedance 2.5 finalize
 
@@ -159,6 +176,7 @@ each with what fixes it: the previz, the prompt, a reference, or the edit with n
             listed = f'{entry} added to films.txt'
 
     rel = lambda p: os.path.relpath(p, film)
+    route_ok = True                                      # the film's brief says what --video says (a new brief does)
     brief_p = os.path.join(film, 'brief.md')
     if brief_p in kept:                                  # an existing film: report what its files hold, not the arguments
         b = open(brief_p, errors='replace').read()
@@ -170,6 +188,12 @@ each with what fixes it: the previz, the prompt, a reference, or the edit with n
         if os.path.exists(cj):
             cd = json.load(open(cj, encoding='utf-8'))
             delivery = cd.get('delivery_folder') or delivery
+        if blender:                                      # the film's route is its brief's, which is not edited here
+            route = film_video.video_of(film_video.brief_video(b)[0])
+            route_ok = route == {'backend': 'blender', 'style': A.style}
+            if not route_ok:
+                print(f'note: brief.md is kept as it was (its route: {film_video.words(route)}); '
+                      f'write "{video_line}" in it by hand')
     print(f'{os.path.relpath(film, STUDIO)}')
     print(f'  made: {", ".join(rel(p) for p in made) or "nothing (all there)"}')
     if kept:
@@ -179,6 +203,8 @@ each with what fixes it: the previz, the prompt, a reference, or the edit with n
     print(f"""next:
   Higgsfield: balance; create_project "{A.code} {title}"; create_folder for cast, locations, prompts and each generation;
   write the ids into higgsfield.json and pass folder_id with every job.""")
+    if blender and route_ok:
+        print(f'  Blender: the film renders in Blender, style {A.style}; the style is copied into blender/ once the style tools exist (M1.2).')
 
 
 if __name__ == '__main__':

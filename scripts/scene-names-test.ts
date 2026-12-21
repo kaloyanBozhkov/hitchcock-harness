@@ -57,6 +57,8 @@ async function main(): Promise<void> {
   for (const x of ['S', 'S2.', 'S.1', 'S2-1', 'S2.1.1', 'FIX-S2', 's2', 'S2bb']) ok(`pattern: ${x} is not`, !L.isSceneId(x));
   ok('pattern: plain ids', L.SCENE_PLAIN.test('S2') && L.SCENE_PLAIN.test('S2.1') && !L.SCENE_PLAIN.test('S2b'));
   eq('pattern: parse', [L.parseSceneId('S2'), L.parseSceneId('S2.1'), L.parseSceneId('S2b')], [{ n: 2 }, { n: 2, part: 1 }, { n: 2, letter: 'b' }]);
+  eq('pattern: the id as its folder is named', ['s3', 'S03', 'S2.1B', 'S02.01b', 'x3', 'S2.1.1'].map(L.sceneIdKey), ['S3', 'S3', 'S2.1b', 'S2.1b', undefined, undefined]);
+  eq('pattern: lineage', ['S2.1b', 'S2b', 'S2.1', 'S2', 's02.1B', 'FIX-door-S2'].map(L.sceneLineage), [['S2.1b', 'S2.1', 'S2'], ['S2b', 'S2'], ['S2.1', 'S2'], ['S2'], ['S2.1b', 'S2.1', 'S2'], []]);
   eq('pattern: sorting', ['S3', 'S10', 'S2b', 'S2.10', 'S2.1', 'S2', 'S2.2', 'S1'].sort(L.compareSceneIds), ['S1', 'S2', 'S2.1', 'S2.2', 'S2.10', 'S2b', 'S3', 'S10']);
   const nat = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
   eq('pattern: the readers\' natural sort agrees', ['S3', 'S10', 'S2b', 'S2.10', 'S2.1', 'S2', 'S2.2', 'S1'].sort(nat), ['S1', 'S2', 'S2.1', 'S2.2', 'S2.10', 'S2b', 'S3', 'S10']);
