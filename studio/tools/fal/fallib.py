@@ -880,15 +880,17 @@ def _card_ids(d):
 def _files(payloads, ep):
     """Each film file of the inputs, with the words for its role."""
     roles = {v: r for r, v in ep['fields'].items()}
-    return [{'label': ROLE_WORDS.get(roles.get(k), k), 'file': v['file']}
+    return [{'label': scrub(ROLE_WORDS.get(roles.get(k), k)), 'file': scrub(v['file'])}
             for p in payloads for k, v in p.items() if is_file(v)]
 
 
 def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False):
     """Price a fal job, write its quote ($FILM/fal/quotes/<QID>.json) and its card (top of "Paid jobs on fal.ai").
     The card asks for a go unless `go` names what covers it, HARNESS_FAL_ASK is "uncovered" and the film stays within
-    its cap: then it is a record without "ask", and the job may run. Over the cap it always asks."""
+    its cap: then it is a record without "ask", and the job may run. Over the cap it always asks. Every word given
+    goes through scrub() before it is written anywhere."""
     film = _film(film)
+    what, stage, label, go = (scrub(x) if isinstance(x, str) else x for x in (what, stage, label, go))
     s = settings()
     ep = endpoint(eid, s)
     payloads = _inputs(film, ep, items)

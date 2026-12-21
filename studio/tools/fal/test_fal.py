@@ -395,6 +395,18 @@ class Quote(Fal):
         self.assertEqual([r.split(' | ')[6] for r in self.fal_rows()], ['about $0.30 (€0.28)'] * 3)
         self.assertEqual(fallib.spent(self.film), (0.84, 0))
 
+    def test_quote_words_scrubbed(self):
+        inp = self.put('input.json', {'image_url': {'file': 'cast/C01-anna/pick.png'}})
+        code, _, _ = self.fal('quote', self.film, '--endpoint', TRIPO, '--input', inp, '--for', 'C01', '--kind', 'model',
+                              '--what', 'C01 from https://x.example/a?sig=1 MY_KEY=abcdef123', '--stage', '2 Characters',
+                              '--label', 'see https://y.example', '--go', 'the lock, https://z.example')
+        self.assertEqual(code, 0)
+        c, q = self.card('GO-FAL-C01-model-1'), self.quote_file()
+        self.assertEqual(c['title'], 'C01 from <link removed> MY_KEY=[redacted]: Tripo v2.5 image-to-3D on fal.ai')
+        self.assertEqual((q['what'], q['label'], q['go']), ('C01 from <link removed> MY_KEY=[redacted]', 'see <link removed>',
+                                                            'the lock, <link removed>'))
+        self.assertNotIn('://', json.dumps(self.cards()))
+
     def test_dry_run_writes_nothing(self):
         code, out, _ = self.quote('--dry-run')
         self.assertEqual(code, 0)
