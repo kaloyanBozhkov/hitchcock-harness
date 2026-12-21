@@ -160,7 +160,7 @@ async function blenderFilm(): Promise<void> {
   check(JSON.stringify([0.4, 1, 13.2, 31, 60, 65].map(fmtMinutes)) === JSON.stringify(['under 1 min', 'about 1 min', 'about 14 min', 'about 31 min', 'about 1 h', 'about 1 h 5 min']), 'minutes in words: under 1 min, rounded up, hours');
 
   // SC5: readiness asks the boards and the quotes, never Higgsfield's references
-  const quotes = { ...Object.fromEntries(scenes.map((sc) => [sc.id, sc.renderQuote])), S3: S3_QUOTE };
+  const quotes: Record<string, SceneRef['renderQuote']> = { ...Object.fromEntries(scenes.map((sc) => [sc.id, sc.renderQuote])), S3: S3_QUOTE };
   const all = (s: FilmState) => s.scenes.map((sc) => sc.id);
   const bs = blenderState(video!, quotes);
   const r = takesReady(bs, all(bs));
