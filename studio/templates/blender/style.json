@@ -1,0 +1,31 @@
+{
+  "_about": [
+    "Copy to assets/library/styles/<id>/style.json, set id, version and name, then run tools/blender/style.py check <id>; read by tools/blender/style.py and prompt.py",
+    "Described in: tools/blender/README.md, Styles"
+  ],
+  "id": "my-style",
+  "version": 1,
+  "name": "My style",
+  "about": "",
+  "modelling": {
+    "prompt_prefix": "",
+    "character_suffix": "T-pose, full body, plain background",
+    "prop_suffix": "single object, plain background",
+    "avoid": "",
+    "generator": null,
+    "poly_budget": 30000,
+    "head_to_height": null
+  },
+  "materials": {
+    "shader": "principled",
+    "toon": { "bands": 2, "shadow_tint": [0.6, 0.6, 0.75], "rim": 0 },
+    "outline": { "on": false, "width_px": 2, "color": [0.05, 0.05, 0.05] },
+    "texture_filter": "Linear",
+    "saturation": 1.0
+  },
+  "lighting": { "rig": "three_point", "key_power": 1.0, "fill_ratio": 0.5, "world": [0.05, 0.05, 0.05], "shadows": "soft" },
+  "render": { "samples_draft": 16, "samples_final": 64, "motion_blur": false, "filter_px": 1.5, "view_transform": "Standard", "look": "None" },
+  "animation": { "interp": "BEZIER", "on_twos": false, "idle_amount": 0.3, "walk_bounce": 0.02, "head_follow": 0.6 },
+  "rig": { "default": "auto_weights" },
+  "face": { "lipsync": "open_close", "mouth": "texture", "min_hold_frames": 2, "blink": true }
+}

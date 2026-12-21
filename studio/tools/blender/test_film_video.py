@@ -11,8 +11,9 @@ TOOLS = os.path.dirname(HERE)
 STUDIO = os.path.dirname(TOOLS)
 sys.path.insert(0, HERE)
 import film_video
-ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
 SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
+# a library with no styles (a folder never made), so new_film.py finds the shipped ones whatever this Mac's library holds
+ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', HARNESS_LIBRARY=os.path.join(SCRATCH, 'no-library'))
 GOLDEN = os.path.join(HERE, 'fixtures', 'new-film-higgsfield')
 NEW_FILM = os.path.join(TOOLS, 'film', 'new_film.py')
 FILM_VIDEO = os.path.join(HERE, 'film_video.py')

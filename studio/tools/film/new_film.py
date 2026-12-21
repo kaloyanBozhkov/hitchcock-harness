@@ -12,14 +12,15 @@ names. --ratio defaults to 9:16 and --budget-credits to 2000 (the setup defaults
 --date is the day the film starts (default today); it dates the delivery folder assets/final-cuts/<date> <Title>.
 --video blender --style <id> makes a film rendered in Blender: brief.md gets "- Video: Blender, style <id>" after its
 "- Aspect ratio:" line (the line the app and tools/blender/film_video.py read for the film's route) and the folder gets
-blender/. No --video, or --video higgsfield, is a Higgsfield film: no Video line, as every film before."""
+blender/ with the style frozen in it, blender/style.json (tools/blender/style.py copy). An unknown or broken style is
+refused before anything is made. No --video, or --video higgsfield, is a Higgsfield film: no Video line, as every film before."""
 import argparse, datetime, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 STUDIO = os.path.dirname(TOOLS)
 sys.path.insert(0, os.path.join(TOOLS, 'blender'))
-import film_video
+import film_video, style
 DEFAULT_BUDGET = 2000
 
 # The tree of Flow v3.5 - 1 Setup and story, step 3, with generations/ in place of blocks/ (script.md, refs/README.md,
@@ -70,6 +71,9 @@ def main():
         sys.exit('--video blender needs --style <id>, e.g. --style blocky')
     if blender and not film_video.STYLE_ID.fullmatch(A.style):
         sys.exit(f'--style must be a style id in lower case with hyphens (got {A.style!r}), e.g. blocky')
+    usable = style.usable(A.style) if blender else None  # the style's file, checked before anything is made
+    if isinstance(usable, tuple):
+        sys.exit(f'--style {A.style}: {usable[1]}')
 
     if not re.fullmatch(r'[A-Z0-9]{2,6}', A.code):
         sys.exit(f'--code must be 2 to 6 capitals or digits (got {A.code!r})')
@@ -194,6 +198,17 @@ each with what fixes it: the previz, the prompt, a reference, or the edit with n
             if not route_ok:
                 print(f'note: brief.md is kept as it was (its route: {film_video.words(route)}); '
                       f'write "{video_line}" in it by hand')
+                if 'style' in route:                         # a Blender film on another style: the supported change
+                    print(f'note: or change the film\'s style with tools/blender/style.py copy {A.style} '
+                          f'--film {os.path.relpath(film, STUDIO)} --replace (it keeps the one before)')
+    frozen = None                                        # what blender/style.json holds once the style is copied
+    if blender and route_ok:
+        status, message = style.copy(film, A.style)
+        (made if status == 'written' else kept).append(style.frozen(film))
+        if status in ('written', 'same'):
+            frozen = style.load(None, film)
+        else:
+            print(f'note: {message}')
     print(f'{os.path.relpath(film, STUDIO)}')
     print(f'  made: {", ".join(rel(p) for p in made) or "nothing (all there)"}')
     if kept:
@@ -203,8 +218,9 @@ each with what fixes it: the previz, the prompt, a reference, or the edit with n
     print(f"""next:
   Higgsfield: balance; create_project "{A.code} {title}"; create_folder for cast, locations, prompts and each generation;
   write the ids into higgsfield.json and pass folder_id with every job.""")
-    if blender and route_ok:
-        print(f'  Blender: the film renders in Blender, style {A.style}; the style is copied into blender/ once the style tools exist (M1.2).')
+    if frozen:
+        print(f'  Blender: the film renders in Blender, style {A.style}; blender/style.json holds {A.style} '
+              f'v{frozen["version"]}, frozen for this film.')
 
 
 if __name__ == '__main__':

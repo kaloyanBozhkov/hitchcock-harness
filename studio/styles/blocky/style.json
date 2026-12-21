@@ -1,0 +1,33 @@
+{
+  "id": "blocky",
+  "version": 1,
+  "name": "Blocky",
+  "about": "Minecraft-like: cube heads, box limbs, pixel textures, bright flat light, stepped motion.",
+  "modelling": {
+    "prompt_prefix": "low-poly blocky voxel style, pixel-art textures",
+    "character_suffix": "cube head, rectangular box limbs, T-pose, full body, plain background, game asset",
+    "prop_suffix": "single object, plain background, game asset",
+    "avoid": "realistic, photoreal, smooth skin, rounded shapes, detailed fingers",
+    "generator": null,
+    "poly_budget": 15000,
+    "head_to_height": 0.33
+  },
+  "materials": {
+    "shader": "flat",
+    "toon": { "bands": 2, "shadow_tint": [0.55, 0.6, 0.8], "rim": 0 },
+    "outline": { "on": false, "width_px": 2, "color": [0.05, 0.05, 0.05] },
+    "texture_filter": "Closest",
+    "saturation": 1.1
+  },
+  "lighting": { "rig": "sun_sky", "key_power": 1.0, "fill_ratio": 0.5, "world": [0.6, 0.75, 1.0], "shadows": "hard" },
+  "render": { "samples_draft": 16, "samples_final": 64, "motion_blur": false, "filter_px": 1.0, "view_transform": "Standard", "look": "None" },
+  "animation": { "interp": "CONSTANT", "on_twos": true, "idle_amount": 0.4, "walk_bounce": 0.03, "head_follow": 0.6 },
+  "rig": { "default": "rigid_parts" },
+  "face": {
+    "lipsync": "shapes",
+    "mouth": "texture",
+    "shapes": { "A": "closed", "B": "half", "C": "open", "D": "open", "E": "half", "F": "half", "G": "half", "H": "half", "X": "closed" },
+    "min_hold_frames": 2,
+    "blink": true
+  }
+}

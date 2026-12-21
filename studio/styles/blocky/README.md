@@ -1,0 +1,13 @@
+# Blocky
+
+Minecraft-like: cube heads, box limbs, pixel textures, bright flat light, stepped motion. The schema of every key is in
+`tools/blender/README.md`, Styles.
+
+- **The look**: low-poly voxel models with pixel-art textures kept crisp (`texture_filter` `Closest`), flat matte
+  surfaces with no gloss, one sun and a sky-blue world with hard shadows, a little more saturation than the source.
+- **Choose it** for a playful, game-like film, for stories told with simple shapes, and when models should be cheap to
+  make (15000 triangles at most).
+- **Motion**: stepped keys (`CONSTANT`) on twos, a bouncy walk: it reads like stop-motion.
+- **Rig**: `rigid_parts`. Box limbs move as whole parts, with no skin weights.
+- **Lip-sync**: `shapes` on a 2D mouth (`texture`): three images, `closed` (A, X), `open` (C, D) and `half` (the rest).
+- **Sample still**: comes with M3.2.
