@@ -202,7 +202,7 @@ class Copy(Case):
                 ('', (), 1, 'refused: brief.md puts the film on higgsfield; a style is for a film whose brief says "- Video: Blender, style <id>"'),
                 ('- Video: Blender\n', (), 1, 'refused: brief.md\'s Video line names no style; add ", style <id>" to it'),
                 ('- Video: Blender, style blocky\n', ('cute',), 1, 'refused: brief.md says style blocky, not cute; --replace changes the film\'s style'),
-                ('- Video: Blender, style mud\n', (), 1, 'refused: style mud: the style has problems; run tools/blender/style.py check mud'),
+                ('- Video: Blender, style mud\n', (), 1, 'refused: style mud: it has problems; run tools/blender/style.py check mud'),
                 ('- Video: Blender, style clay\n', (), 2, 'style clay: no such style (the styles are: blocky, cute, mud)')):
             film = self.film(line, name=f'film-{code}-{len(line)}-{len(args)}')
             self.assertEqual(self.run_tool(STYLE, 'copy', *args, '--film', film), (code, '', said + '\n'), line)
@@ -255,8 +255,8 @@ class Copy(Case):
         raw = b'# A film\n\n- Video: Blender, style blocky\nCaf\xe9 (Latin-1)\n'
         with open(brief, 'wb') as fh: fh.write(raw)
         code, _, err = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
-        self.assertEqual((code, err), (1, 'refused: brief.md cannot be changed by this tool; change its Video line to '
-                                          '"- Video: Blender, style cute", then run this again\n'))
+        self.assertEqual((code, err), (1, 'refused: brief.md cannot be changed by this tool (it is not UTF-8 or cannot be read); '
+                                          'change its Video line to "- Video: Blender, style cute", then run this again\n'))
         with open(brief, 'rb') as fh:
             self.assertEqual(fh.read(), raw)
         self.assertFalse(os.path.exists(os.path.join(film, 'blender')))
@@ -270,8 +270,8 @@ class Copy(Case):
         before = read(os.path.join(film, 'blender', 'style.json'))
         with mock.patch.object(style.os, 'access', return_value=False):        # a brief this tool may not write
             said = style.copy(film, 'blocky', replace=True)
-        self.assertEqual(said, ('refused', 'refused: brief.md cannot be changed by this tool; change its Video line to '
-                                          '"- Video: Blender, style blocky", then run this again'))
+        self.assertEqual(said, ('refused', 'refused: brief.md cannot be changed by this tool (it is read-only); '
+                                          'change its Video line to "- Video: Blender, style blocky", then run this again'))
         self.assertEqual(read(os.path.join(film, 'blender', 'style.json')), before)
         self.assertEqual(os.listdir(os.path.join(film, 'blender')), ['style.json'])
 
@@ -331,7 +331,7 @@ class NewFilm(Case):
     def test_new_film_unknown_style_refused(self):
         self.put('mud', {'id': 'mud', 'version': 1})
         for name, said in (('clay', '--style clay: no such style (the styles are: blocky, cute, mud)\n'),
-                           ('mud', '--style mud: the style has problems; run tools/blender/style.py check mud\n')):
+                           ('mud', '--style mud: it has problems; run tools/blender/style.py check mud\n')):
             film, code, out, err = self.new_film('--video', 'blender', '--style', name)
             self.assertEqual((code, out, err), (1, '', said))
             self.assertFalse(os.path.exists(film))

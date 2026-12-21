@@ -350,7 +350,7 @@ def usable(style_id):
     if not found:
         return 'missing', f'no such style (the styles are: {known()})'
     if read(found[0])[1]:
-        return 'refused', f'the style has problems; run tools/blender/style.py check {style_id}'
+        return 'refused', f'it has problems; run tools/blender/style.py check {style_id}'
     return found[0]
 
 
@@ -498,8 +498,10 @@ def copy(film, style_id=None, replace=False):
     if style_id != was:
         text = _brief_text(brief_path)
         restyled = _restyle(text, was, style_id) if text is not None else None
-        if restyled is None or not os.access(brief_path, os.W_OK):
-            return 'refused', (f'refused: {brief} cannot be changed by this tool; change its Video line to '
+        why = (' (it is not UTF-8 or cannot be read)' if text is None
+               else ' (it is read-only)' if not os.access(brief_path, os.W_OK) else '')
+        if restyled is None or why:
+            return 'refused', (f'refused: {brief} cannot be changed by this tool{why}; change its Video line to '
                                f'"- Video: Blender, style {style_id}", then run this again')
     os.makedirs(os.path.dirname(target), exist_ok=True)
     kept = None
