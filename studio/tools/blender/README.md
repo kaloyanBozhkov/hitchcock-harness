@@ -18,6 +18,7 @@ from the studio folder with `.venv/bin/python`.
   `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--endpoint <id>] [--go "<words>"]`
   writes the quote and its go card; after the go, `generate.py run <film> --quote <QID>` puts the file in
   `cast/<CID>-<name>/model/source/` with its receipt and prints the `generated` provenance for `model.json`.
+- `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
