@@ -101,9 +101,13 @@ export function GoPage() {
         meta={filmMeta(state, `${review.scenes.length} scenes`)} phoneSub={rendersOnly ? goSummary(ready, true) : `${ready.length} generations · ≈ ${fmtCr(total)}`} />
       <PageBody wide>
         <StageTitle kicker={info ? 'Stage 7 · shown as information' : 'Stage 7 · the one hard spend gate'} title={name}
-          sub={<>{info
-            ? <>Every scene the first takes start: its shots, the newest prompt in full, every reference at the number the prompt cites it by, the check and the credits. Their go was your approval of the previz on the <Link href={`${base}/edit`} className="text-ink">Edit page</Link>; nothing more is asked here.</>
-            : 'Every scene the go starts: its shots, the newest prompt in full, every reference at the number the prompt cites it by, the check and the credits. Nothing runs until you send the go to Alma.'}{rendersOnly ? ' Blender renders cost 0 credits; the quote is the time they hold the Mac.' : review.rate ? <> Credits at <span title={review.rate.basis} className="cursor-help underline decoration-faint decoration-dotted underline-offset-2">{review.rate.crPerSec} cr/s ({review.rate.resolution})</span>, from spend.md.</> : ' spend.md has no seedance_2_5 rate yet, so there is no quote.'}</>}
+          sub={<>{rendersOnly
+            ? info
+              ? <>Every scene the first takes start: its shots and its render quote. Their go was your approval of the previz on the <Link href={`${base}/edit`} className="text-ink">Edit page</Link>; nothing more is asked here.</>
+              : 'Every scene the go starts: its shots and its render quote, the time its take holds the Mac. Nothing runs until you send the go to Alma.'
+            : info
+              ? <>Every scene the first takes start: its shots, the newest prompt in full, every reference at the number the prompt cites it by, the check and the credits. Their go was your approval of the previz on the <Link href={`${base}/edit`} className="text-ink">Edit page</Link>; nothing more is asked here.</>
+              : 'Every scene the go starts: its shots, the newest prompt in full, every reference at the number the prompt cites it by, the check and the credits. Nothing runs until you send the go to Alma.'}{rendersOnly ? ' Blender renders cost 0 credits; the quote is the time they hold the Mac.' : review.rate ? <> Credits at <span title={review.rate.basis} className="cursor-help underline decoration-faint decoration-dotted underline-offset-2">{review.rate.crPerSec} cr/s ({review.rate.resolution})</span>, from spend.md.</> : ' spend.md has no seedance_2_5 rate yet, so there is no quote.'}</>}
           right={prompted.length ? <QCChip spec={qcSpec('prompt')} chipLabel="prompts"
             targets={prompted.map((s) => withPickupCheck(state, 'prompt', { target: s.id, label: `${s.id} prompt${s.prompt ? ` ${s.prompt.version}` : ''}`, entry: qcEntry(state, 'prompt', s.id), ready: !!s.prompt, waitsFor: s.prompt ? `${s.id} prompt ${s.prompt.version}` : `${s.id}'s first prompt` }))} /> : undefined} />
         <StepIntro step="go" />

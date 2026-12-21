@@ -11,7 +11,7 @@ import { repoPath } from '@/components/lib/format';
 import { Btn } from '@/components/shell/atoms';
 import { IconChevronRight } from '@/components/shell/icons';
 import { CheckLine, Credits, MediaList, PromptQC, PromptText } from './GoScene';
-import { creditsBasis, fmtCr, goMessage, useGo } from './lib';
+import { creditsBasis, fmtCr, goMessage, isRender, renderWords, useGo } from './lib';
 import { cn } from '@/lib/utils';
 import { sceneLabel } from '@/lib/scene-id';
 import { oneApproval } from '@/lib/flow-version';
@@ -34,7 +34,7 @@ export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: Fil
   const firstCovered = oneApproval(state.flow?.version) && !sc.takes.some((t) => t.kind === 'take');
   const goOnly = () => {
     if (!g) return;
-    ui.command({ id: `go:${g.id}`, label: `Go · ${g.id} only · ≈ ${fmtCr(g.credits ?? 0)}` }, goMessage([g]).replace(`Go for the video: ${g.id} `, `Go for the video: ${g.id} only `));
+    ui.command({ id: `go:${g.id}`, label: `Go · ${g.id} only · ${isRender(g) ? renderWords(g) : `≈ ${fmtCr(g.credits ?? 0)}`}` }, goMessage([g]).replace(`Go for the video: ${g.id} `, `Go for the video: ${g.id} only `));
     ui.setThreadOpen(true);
   };
 
@@ -45,7 +45,7 @@ export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: Fil
           <span className="text-[14.5px] font-semibold">Prompt <span className="font-mono text-[13.5px] font-medium">{p?.version ?? newest ?? '—'}</span>{old && <span className="ml-2 text-[12px] font-normal text-warn">an older version · the newest is {newest}</span>}</span>
           <span className="text-[12.5px] text-sub">{sc.promptVersions.length ? `${sc.promptVersions.length} ${sc.promptVersions.length === 1 ? 'version' : 'versions'} in ${repoPath(state.film.folder, state.film.repo, `${sc.folder}/prompt`).replace(/^assets\/films\/[^/]+\//, '')}/` : 'No prompt written yet.'}</span>
         </div>
-        {g && <PromptQC scene={g} s={state} />}
+        {g && !isRender(g) && <PromptQC scene={g} s={state} />}
       </div>
       {sc.promptVersions.length > 1 && (
         <div className="scroll flex gap-1.5 overflow-x-auto border-b border-line px-4 py-2.5" role="tablist" aria-label="Prompt versions">
@@ -88,7 +88,7 @@ export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: Fil
             <span className="flex flex-none flex-wrap items-center gap-2">
               <Link href={`${base}/go`} className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium text-sub no-underline hover:text-ink">Review every scene<IconChevronRight size={13} /></Link>
               {!firstCovered && <Btn disabled={!g.ready || old} onClick={goOnly} title={old ? `The go sends the newest prompt, ${newest}` : g.ready ? undefined : g.blockers[0]}>
-                Go for {sceneLabel(state.sceneNames, sc.id)} only{g.credits !== undefined ? <span className="font-normal text-sub tabular-nums">· ≈ {fmtCr(g.credits)}</span> : null}
+                Go for {sceneLabel(state.sceneNames, sc.id)} only{g.credits !== undefined ? <span className="font-normal text-sub tabular-nums">· {isRender(g) ? renderWords(g) : `≈ ${fmtCr(g.credits)}`}</span> : null}
               </Btn>}
             </span>
           </div>

@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import { useFilm } from '@/components/data/film';
 import type { GoRate, GoReview, GoScene, ThreadEvent } from '@/server/types';
+import { plural } from '@/components/lib/format';
 
 export interface GoData { review?: GoReview; error?: string; loading: boolean }
 
@@ -57,7 +58,6 @@ export function fmtMinutes(n: number): string {
 /** Only Blender renders: no generation, so the 0 credits are exact (no "≈"), and no seedance rate is spoken of. The
  *  functions below take it from the scenes they are given; the page passes its own when none of them is ready yet. */
 export const onlyRenders = (scenes: GoScene[]): boolean => scenes.length > 0 && scenes.every(isRender);
-const count = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
 
 /** The go's quote: "≈ 171 cr", or "0 cr" when it only renders; and "about 31 min" when it renders on Blender. */
 export function goQuote(scenes: GoScene[], only = onlyRenders(scenes)): { cr: string; time?: string } {
@@ -65,10 +65,12 @@ export function goQuote(scenes: GoScene[], only = onlyRenders(scenes)): { cr: st
   return { cr: `${only ? '' : '≈ '}${fmtCr(totalCredits(scenes))}`, ...(renders.length ? { time: fmtMinutes(totalMinutes(renders)) } : {}) };
 }
 
-/** The page's title and its button: "3 generations · ≈ 171 cr", or "2 renders · 0 cr · about 31 min" when it only renders. */
+/** The page's title and its button: "3 generations · ≈ 171 cr", "2 renders · 0 cr · about 31 min" when it only renders,
+ *  or both counts on a mixed film: "3 generations · 2 renders · ≈ 171 cr · about 31 min". */
 export function goSummary(scenes: GoScene[], only = onlyRenders(scenes)): string {
   const q = goQuote(scenes, only);
-  return only ? [count(scenes.length, 'render'), q.cr, q.time].filter(Boolean).join(' · ') : `${count(scenes.length, 'generation')} · ${q.cr}`;
+  const renders = scenes.filter(isRender).length;
+  return [only ? '' : plural(scenes.length - renders, 'generation'), only || renders ? plural(renders, 'render') : '', q.cr, q.time].filter(Boolean).join(' · ');
 }
 
 /** The footer's second line: "3 generations · 61 s at 3 cr/s", "2 renders · 25 s · about 31 min to render", or both:
@@ -77,8 +79,8 @@ export function goCounts(scenes: GoScene[], rate?: GoRate, only = onlyRenders(sc
   const renders = scenes.filter(isRender);
   const gens = scenes.filter((s) => !isRender(s));
   return [
-    only ? '' : count(gens.length, 'generation'),
-    only || renders.length ? count(renders.length, 'render') : '',
+    only ? '' : plural(gens.length, 'generation'),
+    only || renders.length ? plural(renders.length, 'render') : '',
     only ? `${totalSeconds(renders)} s` : `${totalSeconds(gens)} s${rate ? ` at ${rate.crPerSec} cr/s` : ''}`,
     renders.length ? `${fmtMinutes(totalMinutes(renders))} to render` : '',
   ].filter(Boolean).join(' · ');
@@ -108,7 +110,7 @@ export const renderWords = (s: GoScene): string => (s.render ? `${fmtCr(0)} · $
 /** The credits basis for a hover: "25 s × 3 cr/s · 3 cr/s at 480p draft: …"; a Blender scene's, where its minutes came
  *  from and its quote file (or why it has no quote). */
 export function creditsBasis(s: GoScene, r?: GoReview): string {
-  if (isRender(s)) return s.render ? `${s.render.basis}. ${s.render.resolution}, from ${s.render.path}. A Blender render costs 0 credits.` : (s.blockers[0] ?? 'no render quote yet');
+  if (isRender(s)) return s.render ? `${s.render.basis.replace(/\.$/, '')}. Rendered at ${s.render.resolution}; the quote is ${s.render.path}. A Blender render costs 0 credits.` : (s.blockers[0] ?? 'no render quote yet');
   if (s.credits === undefined || !r?.rate) return r?.rate ? 'no length to quote from' : 'no seedance_2_5 rate in spend.md yet';
   const from = s.prompt?.media?.settings.duration !== undefined ? 'the media list' : 'the shots file';
   return `${s.duration} s (${from}) × ${r.rate.crPerSec} cr/s = ${fmtCr(s.credits)}. Rate: ${r.rate.basis}. Alma quotes the exact price with get_cost before submitting.`;

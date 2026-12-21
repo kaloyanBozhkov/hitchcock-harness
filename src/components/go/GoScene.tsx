@@ -254,7 +254,7 @@ export function GoSceneCard({ scene, s, review, selected, onSelect, base }: {
             {scene.takes > 0 && <Badge dim>{scene.takes} {scene.takes === 1 ? 'take' : 'takes'} already</Badge>}
           </span>
           <span className="text-[12.5px] leading-normal text-sub">
-            {[scene.duration !== undefined ? `${scene.duration} s generation` : '', scene.shots.length ? `${scene.shots.length} shots` : '',
+            {[scene.duration !== undefined ? `${scene.duration} s ${render ? 'render' : 'generation'}` : '', scene.shots.length ? `${scene.shots.length} shots` : '',
               render ? `Blender${style ? ` · ${style}` : ''}` : p ? `prompt ${p.version}${scene.versions.length > 1 ? ` of ${scene.versions.length}` : ''}` : 'no prompt',
               p?.media ? `${p.media.items.length} references` : '',
               scene.lastTake ? `${takeLabel(scene.lastTake.id)}${scene.lastTake.version ? ` from ${scene.lastTake.version}` : ''}${scene.lastTake.date ? ` (${fmtDate(scene.lastTake.date)})` : ''}` : '']
