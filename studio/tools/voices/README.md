@@ -1,8 +1,9 @@
 # tools/voices
 
-The voice scripts. They call no service: every paid voice job (a voice from the face, a variant of a preset, a saved
-voice, the spoken lines) is a Higgsfield call Alma makes through the `higgsfield` MCP server, and these scripts handle the
-files before and after. Word times come from Whisper on this Mac (`tools/lib/stt.py`, free). The rules are in
+The voice scripts. On a Higgsfield film they call no service: every paid voice job (a voice from the face, a variant of a
+preset, a saved voice, the spoken lines) is a Higgsfield call Alma makes through the `higgsfield` MCP server, and these
+scripts handle the files before and after. On a Blender film the paid voice jobs go through fal.ai (`fal_tts.py`, On
+fal.ai below). Word times come from Whisper on this Mac (`tools/lib/stt.py`, free). The rules are in
 `flow/Flow v3.5 - 3 Voices and video elements.md`.
 
 A pick is recorded, never saved: `cast.json` holds the picked preview file and the user's words. The video model learns
@@ -30,6 +31,7 @@ recording, so the spec matches the file.
 | `hf_candidates.py` | `hf_candidates.py add <CID> --round r1 --kind preset\|face\|variant --file <audio> [--voice-id ID] [--voice-type preset\|element] [--job ID] [--instruction '…']` · `hf_candidates.py list` | records one candidate Alma made: copies it to `voices/options/`, measures pitch and length, writes `voices/options.json` (the round's text from `spec.py`) |
 | `pick.py` | `pick.py C01 3 --note '…'` · `pick.py C01 --preview FILE --note '…'` · `pick.py C01 --voice-id ID --voice-type preset\|element --source '…'` | records the pick in `voices/cast.json` (the preview file and the user's words) and the chosen option in `voices/options.json`; `--preview` records any preview file (another character's option, a library voice's preview); `--voice-id` records a voice saved on Higgsfield, or a preset |
 | `element_line.py` | `element_line.py C01 [--option N \| --preview FILE] [--dry-run] [--force]` | cuts "This is how I look and this is how I sound." from the picked candidate (the chosen option, else the preview in `cast.json`) by its word times → `cast/<CID>-<name>/voice/element-line-5s.mp3` (+ `-raw.mp3`), its entry in `voices/element-lines-5s.json` |
+| `fal_tts.py` | `fal_tts.py preview quote <CID> --round r1 --voice <endpoint>#<voice> …` · `clone quote <CID> --from <file>` · `record quote [<CID> …] [--redo V05 …] [--dry-run]` · `run --quote <QID>` · `voices` | a Blender film's voices on fal.ai (On fal.ai, below) |
 | `record.py` | `record.py [--todo] [--redo V05 …] [--changed] [--read [--take N]]` | builds every line from its raw takes in `audio/raw/<VID>-<name>-<part>.mp3`: checks the words, cuts a line out of a take with context, joins parts, trims, applies `TEMPO` → `audio/lines/`, `audio/lines.json`, `audio/table-read-vN`; `--todo` lists the takes still to speak |
 | `takes.py` | `takes.py V17 --add A <file> --add B <file>` · `takes.py V17 --choose A --note '…'` | alternative deliveries of one line, checked and trimmed; then the pick becomes the line |
 | `speed_up.py` | `speed_up.py V04 --factor 1.15` · `--target 5.1` · `--all --factor 1.2` | `atempo` (pitch kept), re-checked by transcript, original kept |
@@ -39,6 +41,26 @@ recording, so the spec matches the file.
 | `measure.py` | `measure.py FILE …` (no `FILM` needed) | length, speech edges, median pitch, level |
 | `film.py` | library | film folder, `spec.py`, `lines.json`, snapshots, transcript folding, Whisper word times, ffmpeg helpers (`trim`, `atempo`, `concat`, `silence`, `dur`) |
 | `spec_template.py` | copy to `$FILM/voices/spec.py` | the per-film tables, with a made-up example |
+
+## On fal.ai
+
+A Blender film's voices (or a film whose brief says `- Voices: fal`) are made on fal.ai by `fal_tts.py`, on the fal client
+(`tools/fal/README.md`): every job is priced, quoted on a card (`at: voices`) and counted against the film's fal budget,
+then run after its go with `fal_tts.py run --quote <QID>`. A Higgsfield-voiced film is refused (exit 2).
+
+- `preview quote`: up to 6 presets a round (`fal_voices.json`: each endpoint's presets and how it reads tags) speak
+  `SPEC[<CID>]['text']`, one quote per endpoint; `--set voice_setting.emotion=sad` adds a setting (never a speed).
+  `run` records each through `hf_candidates.py`'s add: `kind` and `voice_type` `fal`, `voice_id`
+  `fal:<endpoint>#<voice>`, a `fal` block (`endpoint`, `voice`, `settings`).
+- `pick.py <CID> <N>` on a fal option copies the id, the type, the `fal` block and the endpoint's label (as `model`) into
+  `cast.json`; `--voice-id fal:… --voice-type fal` records one from the library.
+- `clone quote <CID> --from <file>`: a MiniMax clone of a candidate or picked preview of 10 s or more (never a
+  recording of a person; `clone_source()` is that rule), then its first words in MiniMax Speech 2.8 HD as an option
+  (`fal.clone_of`, `fal.clone_quote`). A Chatterbox candidate copies a file with `--voice …#ref:<file>`.
+- `record quote`: the takes `record.py --todo` lists (or `--redo` lines), one quote per character per 20 takes, after a
+  table of takes, characters and price per character (`--dry-run`: the table only). `run` copies each take to
+  `audio/raw/<VID>-<name>-<part><ext>` (`-t<N>-` before the part when the name is taken); then run `record.py`.
+- fal's files and receipts stay in `voices/fal/<QID>/`, with the plan of each quote in `voices/fal/<QID>.plan.json`.
 
 ## Files they write
 

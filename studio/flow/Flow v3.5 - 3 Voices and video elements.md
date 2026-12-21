@@ -145,6 +145,15 @@ Only when lines must be spoken outside the video (step 6). These steps need a re
     5. Match each line to the original voice: EQ to its long-term spectrum, a hall reverb matched to how much the original fills the gaps between words, and the level matched over the line.
     6. Put the scenes on a card that asks (a yes) on each scene's page. **GATE:** wait for the user's yes by generation ID before the lines go into the cut.
 
+### On a Blender film (voices on fal.ai)
+
+A Blender film's voices go through fal.ai with the one `FAL_KEY`, not Higgsfield (a brief line `- Voices: Higgsfield` or `- Voices: fal` overrides the film's route). Every job is quoted on a card and counted against the film's fal budget (`tools/fal/README.md`); `$S/fal_tts.py` makes them, and `tools/voices/README.md` (On fal.ai) has the commands.
+- Candidates (step 2): fal presets that fit the brief (`fal_tts.py voices`), up to 3 an endpoint and 6 a round, each speaking the character's own candidate text, not a preset's demo. The script lock covers the first round; another round needs the user's words. The pick (steps 4 and 5) is as on any film.
+- No element line and no video element: a Blender film has none (skip steps 7 to 8 and the element steps).
+- After the pick, every line is spoken in the picked voice (`fal_tts.py record quote`, then `run`), the takes land in `audio/raw/`, and `record.py` builds the lines and the table read as in step 10 on. The voice pick covers each line's first take; a redo needs the user's word.
+- Tags: ElevenLabs reads `[tags]` as step 10 writes them; MiniMax reads only `(laughs)`-style interjections (set the emotion on its voice instead); Kokoro and Chatterbox read the words only. A part of one or two words is spoken after the part before it, and `record.py` cuts it out.
+- Cloning (a voice from the library, a voice saved on Higgsfield): only from a voice the studio made, a candidate or a picked preview of 10 s or more, never a recording of a person (`fal_tts.py clone quote`); its first words follow at once as a candidate.
+
 ## Checks
 - Every recorded take, by speech-to-text (Whisper on the Mac, `tools/stt/transcribe.py`, `tools/stt/README.md`): the words equal the line after folding numbers (`EQUIV`: "23" = "twenty-three"); no stray event ([clears throat]) unless the line is in `ALLOW_EVENTS`; a statement transcribed with a question mark is retaken. Retake ladder: the same tags twice, `stability: 1.0`, the first tag only, no tag.
 - Pitch: measured for every option and every locked voice; a generated candidate on the candidate text, a preset on its own preview. A line under about 1 s: listen, do not trust the pitch. "The same voice as their other lines" means the same measured pitch and level (`measure_speech.py` lists the outliers per character).
@@ -185,6 +194,7 @@ Only when lines must be spoken outside the video (step 6). These steps need a re
 | `$S/pick.py` | `pick.py C01 3 --note '...'` · `--preview FILE --note '...'` · `--voice-id ID --voice-type preset\|element --source '...'` | records the pick in `voices/cast.json` (with its preview file) and the chosen option in `voices/options.json`; `--preview FILE` records any other preview as the pick (another character's option, a library voice); with `--voice-id`, records a saved or preset voice; the earlier entry goes to `history`; calls no service |
 | `$S/measure.py` | `.venv/bin/python $S/measure.py FILE ...` | length, speech edges, median pitch, level of any file (no `FILM` needed) |
 | `$S/element_line.py` | `element_line.py <CID> [--dry-run] [--force]` | cuts the element line from the picked candidate by its word times, keeps the raw copy, writes `voices/element-lines-5s.json` |
+| `$S/fal_tts.py` | `fal_tts.py preview\|clone\|record quote …` · `fal_tts.py run --quote <QID>` · `fal_tts.py voices` | a Blender film only: candidates, a clone and the lines on fal.ai, quoted on a card first; the files into `voices/options/` and `audio/raw/` (On a Blender film, above) |
 | `$S/record.py` | `record.py [--redo V05 ...] [--changed] [--read [--take N]]` · `record.py --todo` | takes the spoken lines from `audio/raw/` (`<VID>-<name>-<n>.mp3`, the newest file of each part), verifies them by transcript, keeps raw, cuts a line out of a context take, joins parts with `BEAT`, trims, applies `TEMPO`, builds the table read and `lines.json` |
 | `$S/takes.py` | `takes.py V17 --add A <file> --add B <file>` · `takes.py V17 --choose A --note '...'` | alternative deliveries of one line, then the pick becomes the line |
 | `$S/emphasis.py` | `emphasis.py V17 --word <word>` · `emphasis.py take.mp3 --word <word>` | per-word level and pitch: where the stress falls |
