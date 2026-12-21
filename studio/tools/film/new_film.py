@@ -173,6 +173,7 @@ each with what fixes it: the previz, the prompt, a reference, or the edit with n
             listed = f'{entry} added to films.txt'
 
     rel = lambda p: os.path.relpath(p, film)
+    route_ok = True                                      # the film's brief says what --video says (a new brief does)
     brief_p = os.path.join(film, 'brief.md')
     if brief_p in kept:                                  # an existing film: report what its files hold, not the arguments
         b = open(brief_p, errors='replace').read()
@@ -187,8 +188,11 @@ each with what fixes it: the previz, the prompt, a reference, or the edit with n
         if blender:                                      # the film's route is its brief's, which is not edited here
             sys.path.insert(0, os.path.join(TOOLS, 'blender'))
             import film_video
-            if film_video.brief_video(b)[0] is None:
-                print(f'note: brief.md is kept as it was; add "- Video: Blender, style {A.style}" by hand')
+            route = film_video.video_of(film_video.brief_video(b)[0])
+            route_ok = route == {'backend': 'blender', 'style': A.style}
+            if not route_ok:
+                print(f'note: brief.md is kept as it was (its route: {film_video.words(route)}); '
+                      f'write "- Video: Blender, style {A.style}" in it by hand')
     print(f'{os.path.relpath(film, STUDIO)}')
     print(f'  made: {", ".join(rel(p) for p in made) or "nothing (all there)"}')
     if kept:
@@ -198,7 +202,7 @@ each with what fixes it: the previz, the prompt, a reference, or the edit with n
     print(f"""next:
   Higgsfield: balance; create_project "{A.code} {title}"; create_folder for cast, locations, prompts and each generation;
   write the ids into higgsfield.json and pass folder_id with every job.""")
-    if blender:
+    if blender and route_ok:
         print(f'  Blender: the film renders in Blender, style {A.style}; the style is copied into blender/ once the style tools exist (M1.2).')
 
 

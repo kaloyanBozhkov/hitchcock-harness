@@ -68,6 +68,24 @@ class Lines(unittest.TestCase):
             self.assertEqual(film_video.video_of(v, g), BLOCKY, g)
         self.assertEqual(film_video.video_of(v, 'S5'), BLOCKY)              # a Blender scene line takes the film's style
 
+    def test_scene_ids_as_folders_name_them(self):
+        v, w = self.video('- Video: Blender, style blocky\n- Video for s3: Higgsfield\n- Video for S04: Higgsfield\n'
+                          '- Video for S2.1B: Higgsfield\n- Video for S2.1b: Blender\n')
+        self.assertEqual(v['scenes'], {'S3': HIGGS, 'S4': HIGGS, 'S2.1b': HIGGS})
+        self.assertEqual(w, ['Video for S2.1b: more than one line; the first one counts'])
+        for g in ('S3', 's3', 'S03', 'S4', 'S4.1', 'S2.1b', 'S2.1B'):
+            self.assertEqual(film_video.video_of(v, g), HIGGS, g)
+        for g in ('S2.1', 'x3', 'FIX-S3'):
+            self.assertEqual(film_video.video_of(v, g), BLOCKY, g)
+
+    def test_whole_words_on_one_line(self):
+        self.assertEqual(self.video('- Video:\nBlender, style blocky\n'), (None, []))      # the route is on the line
+        for word in ('Blender3', 'Higgsfield-only'):
+            self.assertEqual(self.video(f'- Video: {word}, style blocky'), ({'backend': 'higgsfield', 'scenes': {}},
+                             [f'Video: "{word}" is not a video route (Higgsfield or Blender); the film stays on Higgsfield']))
+        self.assertEqual(self.video('- Video: Blender, style blocky\n- Video for S3: Blender3')[1],
+                         ['Video for S3: "Blender3" is not a video route (Higgsfield or Blender); the line is ignored'])
+
     def test_bad_lines(self):
         self.assertEqual(self.video('- Video: Unreal'), ({'backend': 'higgsfield', 'scenes': {}},
                          ['Video: "Unreal" is not a video route (Higgsfield or Blender); the film stays on Higgsfield']))
@@ -80,6 +98,10 @@ class Lines(unittest.TestCase):
         self.assertEqual(w, ['Video: more than one line; the first one counts',
                              'Video for S3: "Unreal" is not a video route (Higgsfield or Blender); the line is ignored',
                              'Video for S4: more than one line; the first one counts'])
+        v, w = self.video('- Video for S3: Unreal\n- Video for S3: Blender, style cute\n')   # the first line counts, bad or not
+        self.assertEqual(v, {'backend': 'higgsfield', 'scenes': {}})
+        self.assertEqual(w, ['Video for S3: "Unreal" is not a video route (Higgsfield or Blender); the line is ignored',
+                             'Video for S3: more than one line; the first one counts'])
 
 
 class Command(unittest.TestCase):
@@ -155,8 +177,21 @@ class NewFilm(unittest.TestCase):
         film, code, out, _ = new_film(self.d, '--video', 'blender', '--style', 'blocky')
         self.assertEqual(code, 0, out)
         self.assertEqual(read(os.path.join(film, 'brief.md')), before)
-        self.assertIn('note: brief.md is kept as it was; add "- Video: Blender, style blocky" by hand', out)
+        self.assertIn('note: brief.md is kept as it was (its route: higgsfield); write "- Video: Blender, style blocky" in it by hand', out)
+        self.assertNotIn('the film renders in Blender', out)
         self.assertTrue(os.path.isdir(os.path.join(film, 'blender')))
+
+    def test_kept_brief_on_another_style(self):
+        film, code, _, _ = new_film(self.d, '--video', 'blender', '--style', 'cute')
+        self.assertEqual(code, 0)
+        film, code, out, _ = new_film(self.d, '--video', 'blender', '--style', 'blocky')
+        self.assertEqual(code, 0, out)
+        self.assertIn('note: brief.md is kept as it was (its route: blender, style cute); write "- Video: Blender, style blocky" in it by hand', out)
+        self.assertNotIn('the film renders in Blender', out)
+        film, code, out, _ = new_film(self.d, '--video', 'blender', '--style', 'cute')
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('note: brief.md is kept', out)
+        self.assertIn('the film renders in Blender, style cute', out)
 
     def test_refusals(self):
         for more in (('--style', 'blocky'), ('--video', 'blender'), ('--video', 'blender', '--style', 'Bad Id'),

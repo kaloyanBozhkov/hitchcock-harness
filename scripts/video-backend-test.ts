@@ -5,18 +5,22 @@
 // film stays on Higgsfield; "Video: Blender" with no style stays Blender, with a warning. Checks the lines read directly,
 // readBrief and buildFilmState on temp films (deleted after; the Higgsfield one is new_film.py's own, from
 // studio/tools/blender/fixtures/new-film-higgsfield), and the studio's twin studio/tools/blender/film_video.py giving the
-// same answers and warnings on six briefs (run with the studio's Python: it fails when there is none). Never touches a
+// same answers and warnings on seven briefs (run with the studio's Python: it fails when there is none). Never touches a
 // real film.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'video-backend-test-'));
 const repo = path.join(root, 'repo');
-process.env.HARNESS_DIR = path.join(root, 'harness');
 const STUDIO = path.resolve('studio');
+// the studio's own Python (pythonBin looks in the film repo's .venv, which is the temp repo below)
+const venvPython = path.join(STUDIO, '.venv', 'bin', 'python');
+if (!process.env.HARNESS_PYTHON && existsSync(venvPython)) process.env.HARNESS_PYTHON = venvPython;
+process.env.HARNESS_FILM_REPO = repo;
+process.env.HARNESS_DIR = path.join(root, 'harness');
 const GOLDEN_FILM = path.join(STUDIO, 'tools', 'blender', 'fixtures', 'new-film-higgsfield', 'film');
 const FILM_VIDEO = path.join(STUDIO, 'tools', 'blender', 'film_video.py');
 
@@ -35,7 +39,7 @@ const BLOCKY = { backend: 'blender', style: 'blocky' };
 const NEW_FILM_BRIEF = readFileSync(path.join(GOLDEN_FILM, 'brief.md'), 'utf8');
 const withVideo = (lines: string): string => NEW_FILM_BRIEF.replace('- Aspect ratio: 9:16\n', `- Aspect ratio: 9:16\n${lines}`);
 
-// the six briefs the app and the studio's tool must read alike
+// the seven briefs the app and the studio's tool must read alike
 const SAMPLES: [string, string][] = [
   ['no line (new_film.py\'s brief)', NEW_FILM_BRIEF],
   ['Blender, style blocky', withVideo('- Video: Blender, style blocky\n')],
@@ -43,6 +47,7 @@ const SAMPLES: [string, string][] = [
   ['a route we do not know', withVideo('- Video: Unreal\n')],
   ['a style that is not an id', withVideo('- Video: Blender, style Blocky Style!\n')],
   ['bold and quoted, twice', withVideo('> **Video:** blender, style cute.\n- **Video** = Higgsfield\n- Video for S2.1: Higgsfield\n')],
+  ['scene ids in other spellings, a route word run on', withVideo('- Video: Blender, style blocky\n- Video for s3: Higgsfield\n- Video for S02.01B: Higgsfield\n- Video for S2.1b: Blender3\n')],
 ];
 
 async function main(): Promise<void> {
@@ -77,7 +82,15 @@ async function main(): Promise<void> {
   check('S2.1, S2b and S2.1b go with S2 (Higgsfield)', ['S2.1', 'S2b', 'S2.1b', 'S2.10'].every((g) => same(V.videoOf(parents, g), HIGGS)));
   check('S4.1\'s line is S4.1b\'s, not S4.10\'s or S4\'s', same(V.videoOf(parents, 'S4.1b'), HIGGS) && same(V.videoOf(parents, 'S4.10'), BLOCKY) && same(V.videoOf(parents, 'S4'), BLOCKY));
   check('a Blender scene line with no style takes the film\'s', same(V.videoOf(parents, 'S5'), BLOCKY));
-  check('an id that is not a scene\'s: the film\'s route', same(V.videoOf(parents, 'FIX-door-S2'), BLOCKY));
+  check('an id that is not a scene\'s: the film\'s route', same(V.videoOf(parents, 'FIX-door-S2'), BLOCKY) && same(V.videoOf(parents, 'x2'), BLOCKY));
+  const ids = read('- Video: Blender, style blocky\n- Video for s3: Higgsfield\n- Video for S04: Higgsfield\n- Video for S2.1B: Higgsfield\n- Video for S2.1b: Blender\n');
+  check('scene ids kept as their folders are named (s3 → S3, S04 → S4, S2.1B → S2.1b), a repeat warned',
+    same(ids.video?.scenes, { S3: HIGGS, S4: HIGGS, 'S2.1b': HIGGS }) && same(ids.warnings, ['Video for S2.1b: more than one line; the first one counts']), ids);
+  check('…and found by any spelling of the id', ['S3', 's3', 'S03', 'S4.1', 'S2.1b', 'S2.1B'].every((g) => same(V.videoOf({ video: ids.video }, g), HIGGS)) && same(V.videoOf({ video: ids.video }, 'S2.1'), BLOCKY));
+  const fresh = V.filmVideo({});
+  fresh.backend = 'blender';
+  fresh.scenes.S1 = { backend: 'higgsfield' };
+  check('filmVideo hands out a new default each time', same(V.filmVideo({}), { backend: 'higgsfield', scenes: {} }) && same(V.DEFAULT_VIDEO, { backend: 'higgsfield', scenes: {} }));
 
   console.log('\n== bad lines: a warning each');
   const unreal = read('- Video: Unreal');
@@ -86,6 +99,14 @@ async function main(): Promise<void> {
   check('a style that is not an id (read whole): Higgsfield, one warning', same(badStyle, { video: { backend: 'higgsfield', scenes: {} }, warnings: ['Video: style "Blocky Style!" is not a style id (lower case, digits and hyphens); the film stays on Higgsfield'] }), badStyle);
   const noStyle = read('- Video: Blender');
   check('Blender with no style: Blender, no style, one warning', same(noStyle, { video: { backend: 'blender', scenes: {} }, warnings: ['Video: Blender names no style; add ", style <id>"'] }), noStyle);
+  check('the route is on the Video line itself', read('- Video:\nBlender, style blocky\n').video === undefined);
+  for (const word of ['Blender3', 'Higgsfield-only']) {
+    const r = read(`- Video: ${word}, style blocky`);
+    check(`"${word}" is a route we do not know, not ${word.replace(/[^A-Za-z].*/, '')}`, same(r, { video: { backend: 'higgsfield', scenes: {} }, warnings: [`Video: "${word}" is not a video route (Higgsfield or Blender); the film stays on Higgsfield`] }), r);
+  }
+  const firstBad = read('- Video for S3: Unreal\n- Video for S3: Blender, style cute\n');
+  check('a scene\'s first line counts, bad or not', same(firstBad, { video: { backend: 'higgsfield', scenes: {} }, warnings: [
+    'Video for S3: "Unreal" is not a video route (Higgsfield or Blender); the line is ignored', 'Video for S3: more than one line; the first one counts'] }), firstBad);
   const twice = read('- Video: Blender, style blocky\n- Video: Higgsfield\n- Video for S3: Unreal\n- Video for S4: Higgsfield\n- Video for S4: Blender, style x\n');
   check('the first film line counts; a bad scene line and a repeated one are left out, with warnings',
     same(twice, { video: { backend: 'blender', style: 'blocky', scenes: { S4: HIGGS } }, warnings: [
