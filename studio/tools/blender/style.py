@@ -21,12 +21,13 @@ Exit 0 ok, 1 problems or refused, 2 no such style (or no brief).
     problems(data, where=None) -> [str]        every problem, "<dotted.key>: <problem>"; where enables the folder check
     resolve(data) -> dict                      the complete style (a valid one), in schema order, without _about
     read(path) -> (data, [problems])           a style file, read and checked (bad JSON is one problem)
-    ids(), find(id) -> (path, source) | None   the style ids; a style's file, "library" or "shipped"
+    ids(), known(), find(id) -> (path, source) | None   the style ids (as a list, as words); a style's file and where
+    usable(id) -> path | (status, problem)     a style's file when it is there and has no problems
     all_styles() -> [{id, version, name, about, source, path, shadows_shipped, problems}]
     load(ref, film=None) -> dict               the resolved style (an id, a path, or the film's frozen copy); StyleError
     copy(film, style_id=None, replace=False) -> (status, message)   written, same, replaced, refused or missing
 Standard library only. Tested by tools/blender/test_style.py and the app's scripts/style-presets-test.ts."""
-import argparse, collections, copy as copying, json, os, re, sys
+import argparse, collections, copy as copying, json, os, re, shutil, sys, tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -105,7 +106,7 @@ def or_null(leaf):
 
 # The schema (v1), in the order a resolved style is written; a dict is a block, a Leaf a key with its default and rule.
 SCHEMA = {
-    'id': Leaf(REQUIRED, 'a style id (lower case, digits and hyphens)', lambda v: isinstance(v, str) and bool(STYLE_ID.match(v)), None),
+    'id': Leaf(REQUIRED, f'a style id ({film_video.STYLE_ID_RULE})', lambda v: isinstance(v, str) and bool(STYLE_ID.match(v)), None),
     'version': integer(REQUIRED, 1),
     'name': text(REQUIRED, 40),
     'about': text(''),
@@ -196,8 +197,6 @@ def _walk(data, schema, path, block, out):
                 _walk(v, schema[k], key + '.', k, out)
             else:
                 out.append(f'{key}: an object with {", ".join(schema[k])} (got {_got(v)})')
-        elif k == 'id' and path == '' and not schema[k].ok(v):
-            out.append(f'id: {_got(v)} is not a style id (lower case, digits and hyphens)')
         elif not schema[k].ok(v):
             out.append(f'{key}: {schema[k].want} (got {_got(v)})')
     for k, s in schema.items():
@@ -247,7 +246,7 @@ def _face(face, out):
 
 def problems(data, where=None):
     """Every problem of a style, one per line as "<dotted.key>: <problem>"; [] for a good one. where is the file: a
-    file at .../styles/<folder>/style.json must hold the id <folder>."""
+    file at .../styles/<folder>/style.json must be in a folder named as a style id, and hold that id."""
     if not isinstance(data, dict):
         return [f'not a style: a JSON object is wanted (got {type(data).__name__ if data is not None else "null"})']
     out = []
@@ -257,10 +256,12 @@ def problems(data, where=None):
     if draft is not None and final is not None and final < draft:
         out.append(f'render.samples_final: {_n(final)} is below samples_draft {_n(draft)} (it must be at least that)')
     _face(data.get('face', {}), out)
-    if where and isinstance(data.get('id'), str):
-        folder = os.path.basename(os.path.dirname(os.path.abspath(where)))
-        styles = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(where))))
-        if os.path.basename(where) == 'style.json' and styles == 'styles' and data['id'] != folder:
+    here = os.path.abspath(where) if where else ''
+    folder = os.path.basename(os.path.dirname(here))
+    if os.path.basename(here) == 'style.json' and os.path.basename(os.path.dirname(os.path.dirname(here))) == 'styles':
+        if not STYLE_ID.match(folder):
+            out.append(f'folder: {_got(folder)} {film_video.NOT_STYLE_ID}; name it as the style\'s id')
+        elif isinstance(data.get('id'), str) and data['id'] != folder:
             out.append(f'id: {_got(data["id"])} but the folder is {_got(folder)}')
     return out
 
@@ -316,42 +317,53 @@ def _file(root, name):
     return p if os.path.isfile(p) else None
 
 
-def _names(root):
-    return [n for n in os.listdir(root) if _file(root, n)] if os.path.isdir(root) else []
+def _folders():
+    """Every folder name holding a style.json, library and shipped, sorted (a name that is not a style id too)."""
+    return sorted({n for root in (library_dir(), SHIPPED) if os.path.isdir(root) for n in os.listdir(root) if _file(root, n)})
+
+
+def _sources(name):
+    """Where a folder name holds a style.json, as (path, source): the library's first, then the shipped one."""
+    return [(p, source) for source, p in (('library', _file(library_dir(), name)), ('shipped', _file(SHIPPED, name))) if p]
 
 
 def ids():
     """Every style id there is, library and shipped, sorted."""
-    return sorted(set(_names(library_dir())) | set(_names(SHIPPED)))
+    return [n for n in _folders() if STYLE_ID.match(n)]
+
+
+def known():
+    """The style ids as words: "blocky, cute" ("none" when there is none)."""
+    return ', '.join(ids()) or 'none'
 
 
 def find(style_id):
     """A style's file as (path, "library" or "shipped"); the library wins. None when there is neither."""
     if not isinstance(style_id, str) or not STYLE_ID.match(style_id):
         return None
-    for source, root in (('library', library_dir()), ('shipped', SHIPPED)):
-        p = _file(root, style_id)
-        if p:
-            return p, source
-    return None
+    return next(iter(_sources(style_id)), None)
+
+
+def usable(style_id):
+    """The file of a style that is there and has no problems; else (status, problem): missing or refused."""
+    found = find(style_id)
+    if not found:
+        return 'missing', f'no such style (the styles are: {known()})'
+    if read(found[0])[1]:
+        return 'refused', f'the style has problems; run tools/blender/style.py check {style_id}'
+    return found[0]
 
 
 def all_styles():
     """Every style, the one that counts for each folder name (the library's over the shipped one), broken ones too."""
     out = []
-    for name in ids():
-        lib = _file(library_dir(), name)
-        path = lib or _file(SHIPPED, name)
+    for name in _folders():
+        (path, source), *shipped = _sources(name)
         data, probs = read(path)
         d = data if isinstance(data, dict) else {}
         out.append({'id': name, 'version': d.get('version'), 'name': d.get('name'), 'about': d.get('about', ''),
-                    'source': 'library' if lib else 'shipped', 'path': path,
-                    'shadows_shipped': bool(lib and _file(SHIPPED, name)), 'problems': probs})
+                    'source': source, 'path': path, 'shadows_shipped': bool(shipped), 'problems': probs})
     return out
-
-
-def _known():
-    return ', '.join(ids()) or 'none'
 
 
 def _rel(path):
@@ -375,7 +387,7 @@ def _locate(ref, film=None):
     if STYLE_ID.match(ref or ''):
         found = find(ref)
         if not found:
-            raise NoStyle(f'no such style: {ref} (the styles are: {_known()})')
+            raise NoStyle(f'no such style: {ref} (the styles are: {known()})')
         return found[0]
     p = os.path.join(ref, 'style.json') if os.path.isdir(ref) else ref
     if not os.path.isfile(p):
@@ -403,11 +415,40 @@ def _label(data):
 def _restyle(markdown, old, new):
     """The brief with its film Video line naming style new in place of old, the rest of the line as written; None when
     the line cannot be changed that way."""
-    m = re.compile(film_video.FILM_VIDEO_LINE, re.I | re.M).search(markdown)
+    m = film_video.FILM_LINE.search(markdown)
     if not m or m.group(2) is None or old not in m.group(2):
         return None
     out = markdown[:m.start(2)] + m.group(2).replace(old, new, 1) + markdown[m.end(2):]
     return out if film_video.video_of(film_video.brief_video(out)[0]) == {'backend': 'blender', 'style': new} else None
+
+
+def _brief_text(path):
+    """The brief exactly as it is on disk (its line ends too); None when it is not UTF-8 or cannot be read."""
+    try:
+        with open(path, encoding='utf-8', newline='') as fh:
+            return fh.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _write(path, text, like=None):
+    """Write a file whole or not at all: a temp file in the same folder, then moved into its place. like: the file
+    whose permissions it takes (else a new file's, by the umask)."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=f'.{os.path.basename(path)}.')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as fh:
+            fh.write(text)
+        if like:
+            shutil.copymode(like, tmp)
+        else:
+            mask = os.umask(0)
+            os.umask(mask)
+            os.chmod(tmp, 0o666 & ~mask)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def _next_kept(blender):
@@ -425,7 +466,7 @@ def copy(film, style_id=None, replace=False):
     replace keeps the copy before as blender/style-v<n>.json and makes the brief's Video line name the new style."""
     found = film_video.read_film(film)
     if not found:
-        return 'missing', f'no brief found in {film} (brief.md, story.md or README.md with a "# Title" heading)'
+        return 'missing', film_video.NO_BRIEF.format(film)
     brief_path, markdown = found
     brief = os.path.basename(brief_path)
     route = film_video.video_of(film_video.brief_video(markdown)[0])
@@ -437,13 +478,11 @@ def copy(film, style_id=None, replace=False):
     style_id = style_id or was
     if style_id != was and not replace:
         return 'refused', f'refused: {brief} says style {was}, not {style_id}; --replace changes the film\'s style'
-    found = find(style_id)
-    if not found:
-        return 'missing', f'no such style: {style_id} (the styles are: {_known()})'
-    data, probs = read(found[0])
-    if probs:
-        return 'refused', f'refused: the style {style_id} has problems; run tools/blender/style.py check {style_id}'
-    new = resolve(data)
+    path = usable(style_id)
+    if isinstance(path, tuple):
+        status, problem = path
+        return status, f'{"refused: " if status == "refused" else ""}style {style_id}: {problem}'
+    new = resolve(read(path)[0])
     target = frozen(film)
     exists, old = os.path.isfile(target), None
     if exists:
@@ -457,21 +496,20 @@ def copy(film, style_id=None, replace=False):
                                f'blender/{os.path.basename(_next_kept(os.path.dirname(target)))})')
     restyled = None
     if style_id != was:
-        restyled = _restyle(markdown, was, style_id)
+        text = _brief_text(brief_path)
+        restyled = _restyle(text, was, style_id) if text is not None else None
         if restyled is None or not os.access(brief_path, os.W_OK):
             return 'refused', (f'refused: {brief} cannot be changed by this tool; change its Video line to '
                                f'"- Video: Blender, style {style_id}", then run this again')
     os.makedirs(os.path.dirname(target), exist_ok=True)
     kept = None
-    if exists and old != new:
+    if exists and old != new:                            # the copy before stays, whole, under the next free name
         kept = _next_kept(os.path.dirname(target))
-        os.rename(target, kept)
-    if not exists or kept:
-        with open(target, 'x', encoding='utf-8') as fh:
-            fh.write(json.dumps(new, indent=2, ensure_ascii=False) + '\n')
+        shutil.copy2(target, kept)
+    if not exists or kept:                               # the style first, the brief last
+        _write(target, json.dumps(new, indent=2, ensure_ascii=False) + '\n', target if exists else None)
     if restyled is not None:
-        with open(brief_path, 'w', encoding='utf-8') as fh:
-            fh.write(restyled)
+        _write(brief_path, restyled, brief_path)
     if not exists and restyled is None:
         return 'written', f'blender/style.json written: {_label(new)}, frozen for this film'
     said = [f'blender/style.json now holds {_label(new)}, frozen for this film']
@@ -479,6 +517,9 @@ def copy(film, style_id=None, replace=False):
         said.append(f'the one before ({_label(old)}) is kept as blender/{os.path.basename(kept)}')
     if restyled is not None:
         said.append(f'{brief} now says "- Video: Blender, style {style_id}"')
+        scenes = film_video.brief_video(restyled)[0]['scenes']
+        said += [f'its "Video for {g}" line still names style {was}; change it by hand'
+                 for g, r in scenes.items() if r.get('style') == was]
     if kept:
         said.append(f'takes made before were made in {_label(old)}')
     return 'replaced', '; '.join(said)
@@ -496,10 +537,11 @@ def _list(as_json):
         print(f'no styles (shipped: {_rel(SHIPPED)}, library: {library_dir()})')
     for s in styles:
         where = s['source'] + (' (over the shipped one)' if s['shadows_shipped'] else '')
-        line = f'{s["id"]}  v{s["version"] if _is_whole(s["version"]) else "?"}  {s["name"] if isinstance(s["name"], str) else "?"}  {where}'
+        line = f'{s["id"]}  v{_n(s["version"]) if _is_num(s["version"]) else "?"}  {s["name"] if isinstance(s["name"], str) else "?"}  {where}'
         if s['problems']:
             n = len(s['problems'])
-            line += f'  BROKEN: {n} problem{"" if n == 1 else "s"}, run style.py check {s["id"]}'
+            ref = s['id'] if STYLE_ID.match(s['id']) else f'"{_rel(s["path"])}"'
+            line += f'  BROKEN: {n} problem{"" if n == 1 else "s"}, run style.py check {ref}'
         print(line)
 
 

@@ -98,7 +98,7 @@ class Check(Case):
         self.assertIn(f'{p}: materials.outline.width: not a style key (outline has on, width_px, color)', lines)
         self.assertEqual(len(style.problems({'version': 1, 'name': 'X'})), 1)
         self.assertEqual(style.problems({'id': 'Blocky', 'version': 1, 'name': 'X'}),
-                         ['id: "Blocky" is not a style id (lower case, digits and hyphens)'])
+                         ['id: a style id (lower case, digits and hyphens) (got "Blocky")'])
         self.assertEqual(style.problems({'id': 'x', 'version': 1.0, 'name': 'X', 'rig': {'default': 'auto_weights'}}), [])
 
     def test_bad_json_line_and_column(self):
@@ -144,18 +144,23 @@ class Library(Case):
     def test_library_wins_and_broken_listed(self):
         self.put('cute', {**shipped('cute'), 'version': 2})
         self.put('clay', MINIMAL)
-        self.put('mud', {'id': 'mud', 'version': 1, 'name': 'Mud', 'flavour': 1, 'lighting': {'key_power': 99}, 'rig': 3})
+        self.put('mud', {'id': 'mud', 'version': 1.0, 'name': 'Mud', 'flavour': 1, 'lighting': {'key_power': 99}, 'rig': 3})
+        bad = style._rel(self.put('Bad Name', {'id': 'bad-name', 'version': 1, 'name': 'Bad'}))
         self.assertEqual(style.find('cute'), (os.path.join(self.lib, 'styles', 'cute', 'style.json'), 'library'))
         self.assertEqual(style.find('blocky')[1], 'shipped')
         self.assertIsNone(style.find('nope'))
         code, out, _ = self.run_tool(STYLE, 'list')
-        self.assertEqual((code, out), (0, 'blocky  v1  Blocky  shipped\nclay  v1  Clay  library\n'
+        self.assertEqual((code, out), (0, f'Bad Name  v1  Bad  library  BROKEN: 1 problem, run style.py check "{bad}"\n'
+                                          'blocky  v1  Blocky  shipped\nclay  v1  Clay  library\n'
                                           'cute  v2  Cute  library (over the shipped one)\n'
                                           'mud  v1  Mud  library  BROKEN: 3 problems, run style.py check mud\n'))
         listed = json.loads(self.run_tool(STYLE, 'list', '--json')[1])
         self.assertEqual([(s['id'], s['version'], s['source'], s['shadows_shipped'], len(s['problems'])) for s in listed],
-                         [('blocky', 1, 'shipped', False, 0), ('clay', 1, 'library', False, 0), ('cute', 2, 'library', True, 0), ('mud', 1, 'library', False, 3)])
+                         [('Bad Name', 1, 'library', False, 1), ('blocky', 1, 'shipped', False, 0), ('clay', 1, 'library', False, 0), ('cute', 2, 'library', True, 0), ('mud', 1, 'library', False, 3)])
         self.assertEqual(self.run_tool(STYLE, 'check', 'nope')[0], 2)
+        self.assertEqual(self.run_tool(STYLE, 'check', bad), (1, f'{bad}: folder: "Bad Name" is not a style id (lower case, digits '
+                                                                 'and hyphens); name it as the style\'s id\n', ''))
+        self.assertEqual(style.ids(), ['blocky', 'clay', 'cute', 'mud'])
         with self.assertRaises(style.StyleError):
             style.load('mud')
         with self.assertRaises(style.NoStyle):
@@ -197,8 +202,8 @@ class Copy(Case):
                 ('', (), 1, 'refused: brief.md puts the film on higgsfield; a style is for a film whose brief says "- Video: Blender, style <id>"'),
                 ('- Video: Blender\n', (), 1, 'refused: brief.md\'s Video line names no style; add ", style <id>" to it'),
                 ('- Video: Blender, style blocky\n', ('cute',), 1, 'refused: brief.md says style blocky, not cute; --replace changes the film\'s style'),
-                ('- Video: Blender, style mud\n', (), 1, 'refused: the style mud has problems; run tools/blender/style.py check mud'),
-                ('- Video: Blender, style clay\n', (), 2, 'no such style: clay (the styles are: blocky, cute, mud)')):
+                ('- Video: Blender, style mud\n', (), 1, 'refused: style mud: the style has problems; run tools/blender/style.py check mud'),
+                ('- Video: Blender, style clay\n', (), 2, 'style clay: no such style (the styles are: blocky, cute, mud)')):
             film = self.film(line, name=f'film-{code}-{len(line)}-{len(args)}')
             self.assertEqual(self.run_tool(STYLE, 'copy', *args, '--film', film), (code, '', said + '\n'), line)
             self.assertFalse(os.path.exists(os.path.join(film, 'blender')), line)
@@ -225,6 +230,36 @@ class Copy(Case):
         self.assertEqual(sorted(os.listdir(blender)), ['style-v1.json', 'style-v2.json', 'style.json'])
         self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film, '--replace')[:2], (0, 'blender/style.json already holds cute v1; left as it is\n'))
         self.assertEqual(self.run_tool(STYLE, 'copy', 'cute', '--film', film)[0], 0)
+
+    def test_copy_replace_keeps_crlf_and_names_scene_lines(self):
+        film = self.film()
+        brief = os.path.join(film, 'brief.md')
+        raw = '# A film\r\n\r\n- Video: Blender, style blocky\r\n- Video for S3: Blender, style blocky\r\n- Video for S4: Blender\r\nCaf\u00e9.\r\n'
+        with open(brief, 'w', encoding='utf-8', newline='') as fh: fh.write(raw)
+        os.chmod(brief, 0o640)
+        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film)[0], 0)
+        code, out, _ = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
+        self.assertEqual(code, 0, out)
+        self.assertIn('; brief.md now says "- Video: Blender, style cute"; its "Video for S3" line still names style blocky; '
+                      'change it by hand; takes made before', out)
+        self.assertNotIn('S4', out)
+        with open(brief, 'rb') as fh:
+            self.assertEqual(fh.read(), raw.replace('- Video: Blender, style blocky\r', '- Video: Blender, style cute\r', 1).encode())
+        self.assertEqual(os.stat(brief).st_mode & 0o777, 0o640)
+        self.assertEqual(sorted(os.listdir(film)), ['blender', 'brief.md'])
+        self.assertEqual(sorted(os.listdir(os.path.join(film, 'blender'))), ['style-v1.json', 'style.json'])
+
+    def test_copy_replace_refuses_a_brief_not_utf8(self):
+        film = self.film()
+        brief = os.path.join(film, 'brief.md')
+        raw = b'# A film\n\n- Video: Blender, style blocky\nCaf\xe9 (Latin-1)\n'
+        with open(brief, 'wb') as fh: fh.write(raw)
+        code, _, err = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
+        self.assertEqual((code, err), (1, 'refused: brief.md cannot be changed by this tool; change its Video line to '
+                                          '"- Video: Blender, style cute", then run this again\n'))
+        with open(brief, 'rb') as fh:
+            self.assertEqual(fh.read(), raw)
+        self.assertFalse(os.path.exists(os.path.join(film, 'blender')))
 
     def test_copy_replace_with_no_copy_yet_and_a_brief_it_cannot_write(self):
         film = self.film()

@@ -71,11 +71,9 @@ def main():
         sys.exit('--video blender needs --style <id>, e.g. --style blocky')
     if blender and not film_video.STYLE_ID.fullmatch(A.style):
         sys.exit(f'--style must be a style id in lower case with hyphens (got {A.style!r}), e.g. blocky')
-    found = style.find(A.style) if blender else None    # the style's file, checked before anything is made
-    if blender and not found:
-        sys.exit(f'--style {A.style}: no such style (the styles are: {", ".join(style.ids()) or "none"})')
-    if found and style.read(found[0])[1]:
-        sys.exit(f'--style {A.style}: the style has problems; run tools/blender/style.py check {A.style}')
+    usable = style.usable(A.style) if blender else None  # the style's file, checked before anything is made
+    if isinstance(usable, tuple):
+        sys.exit(f'--style {A.style}: {usable[1]}')
 
     if not re.fullmatch(r'[A-Z0-9]{2,6}', A.code):
         sys.exit(f'--code must be 2 to 6 capitals or digits (got {A.code!r})')

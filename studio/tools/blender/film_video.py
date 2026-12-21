@@ -12,6 +12,8 @@ prints the route of the film, or of scene G ("blender, style blocky" or "higgsfi
 field. Exit 0 on a readable brief, 2 when there is none.
 
     FILM_VIDEO_LINE, SCENE_VIDEO_LINE   the lines as regex sources (the app's, character for character)
+    FILM_LINE, SCENE_LINE               the same, compiled (case-blind, a line at a time)
+    STYLE_ID, NOT_STYLE_ID, NO_BRIEF    the style id rule, its words when a name breaks it, the words for a film with no brief
     brief_video(markdown) -> (video or None, [warnings])   None: the brief has no Video line at all
     video_of(video, scene=None) -> {backend, style?}       scene G's line, else its parent's (S2.1b, S2.1, S2), else the film's
     default_video() -> {backend: higgsfield, scenes: {}}  a film with no Video line (a new dict each time)
@@ -27,8 +29,11 @@ BACKENDS = ('higgsfield', 'blender')
 FILM_VIDEO_LINE = r'^[ \t>*-]*\**[ \t]*video\**[ \t]*[:=][ \t]*\**[ \t]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
 SCENE_VIDEO_LINE = r'^[ \t>*-]*\**[ \t]*video[ \t]+for[ \t]+(' + scene_id.SCENE_NUM + r'[A-Za-z]?)\**[ \t]*[:=][ \t]*\**[ \t]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
 STYLE_ID = re.compile(r'^[a-z0-9][a-z0-9-]*$')
-_FILM = re.compile(FILM_VIDEO_LINE, re.I | re.M)
-_SCENE = re.compile(SCENE_VIDEO_LINE, re.I | re.M)
+STYLE_ID_RULE = 'lower case, digits and hyphens'
+NOT_STYLE_ID = f'is not a style id ({STYLE_ID_RULE})'
+NO_BRIEF = 'no brief found at {} (brief.md, story.md or README.md with a "# Title" heading)'
+FILM_LINE = re.compile(FILM_VIDEO_LINE, re.I | re.M)
+SCENE_LINE = re.compile(SCENE_VIDEO_LINE, re.I | re.M)
 
 
 def default_video():
@@ -56,7 +61,7 @@ def _route_of(word, raw_style):
         return None, f'"{word}" is not a video route (Higgsfield or Blender)'
     style = _style_words(raw_style)
     if style is not None and not STYLE_ID.match(style):
-        return None, f'style "{style}" is not a style id (lower case, digits and hyphens)'
+        return None, f'style "{style}" {NOT_STYLE_ID}'
     return _route(backend, style), None
 
 
@@ -64,8 +69,8 @@ def brief_video(markdown):
     """The film's video route from its brief and the warnings; (None, []) when the brief has no Video line at all.
     The first film line counts, and the first line of each scene (its id as its folder is named), good or bad; a later
     one is only a warning."""
-    films = list(_FILM.finditer(markdown))
-    scenes = list(_SCENE.finditer(markdown))
+    films = list(FILM_LINE.finditer(markdown))
+    scenes = list(SCENE_LINE.finditer(markdown))
     if not films and not scenes:
         return None, []
     warnings = []
@@ -146,7 +151,7 @@ def main():
     else:
         found = None
     if not found:
-        print(f'no brief found at {A.path} (brief.md, story.md or README.md with a "# Title" heading)', file=sys.stderr)
+        print(NO_BRIEF.format(A.path), file=sys.stderr)
         sys.exit(2)
     video, warnings = brief_video(found[1])
     of = video_of(video, A.scene)
