@@ -22,7 +22,7 @@ yet: the kit's beauty mode, import, animation and lip-sync do, in later mileston
 ### Where styles live
 
 - Shipped: `styles/<id>/style.json` in this studio (`blocky`, `cute`), each with a README.
-- Your own: `<library>/styles/<id>/style.json`. The library is `HARNESS_LIBRARY`, else
+- Your own: `<library>/styles/<id>/style.json`, in a folder named as the style's id (`check` names one that is not). The library is `HARNESS_LIBRARY`, else
   `<HARNESS_DRIVE_ROOT or assets>/library`, as the app reads it. A tool run by hand from a terminal does not read the
   app's `.env.local`, so a library set only there is seen when Alma runs the tool, not from a bare shell (as `upload.py`).
 - **The library wins by id**: a library style named `cute` is the `cute` every tool uses, and `list` shows it as
@@ -32,8 +32,10 @@ yet: the kit's beauty mode, import, animation and lip-sync do, in later mileston
   a default here, never changes a film already started: `copy` refuses a copy that differs.
 - **Changing a film's style**: `style.py copy [<id>] --film <film> --replace`. It keeps the copy before as
   `blender/style-v<n>.json` (n = 1, 2, …), writes the new one, and changes the brief's Video line to
-  `- Video: Blender, style <id>`. When the tool may not write the brief, it changes nothing and says what to write.
-  Takes made before were made in the old look.
+  `- Video: Blender, style <id>`; only the style on that line changes (the brief's other bytes and line ends are kept),
+  and a `- Video for <G>:` line that still names the old style is named for you to change by hand. When the tool may
+  not write the brief (or it is not UTF-8), it changes nothing and says what to write. Each file is written whole or
+  not at all. Takes made before were made in the old look.
 
 ### Make your own
 
