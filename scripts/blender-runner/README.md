@@ -68,8 +68,9 @@ broke, never the job's value.
   lane. A job may not pick the fast lane: its flags and `build_location.py` are refused.
 - **Everything under `studio/tools/` must be the last commit's,** byte for byte, before any Blender job runs: the
   script, `blender_run.py` and every module they can import. A changed, added or missing file, or one git is told to
-  skip (`assume-unchanged`, `skip-worktree`), refuses the job. So a sandbox must commit a script before it runs, and
-  the commit shows in `git log`. `.git` must be a real folder; git runs with its fsmonitor and hooks off. Blender keeps
+  skip (`assume-unchanged`, `skip-worktree`), refuses the job. This is a tripwire, not a wall: it makes an
+  ordinary change show up in `git log`, but a determined sandbox can swap a file after the check and back again, or
+  rewrite history, because it can write the repo and `.git`. `.git` must be a real folder; git runs with its fsmonitor and hooks off. Blender keeps
   its compiled Python files in `~/Library/Caches/hitchcock-harness/pycache`, so a `.pyc` in a `__pycache__` folder is
   never loaded.
 - **ffprobe and Rhubarb take only the flags on their lists.** No output file (`-o`), no forced format (ffprobe's
