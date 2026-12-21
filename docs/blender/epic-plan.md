@@ -233,13 +233,14 @@ These follow the Muse Video 2 precedent. Each rule has one home, and the default
 - **Safety:**
   1. The MCP socket stays on localhost; no `BLENDER_HOST` override is documented.
   2. `DISABLE_TELEMETRY=true`.
-  3. **Guard hook** `scripts/blender-code-guard-hook.py` (PreToolUse on `mcp__blender__execute_blender_code`), added by `almaSettings.ts` like the three existing hooks. It refuses code containing:
+  3. **Guard hook** `scripts/blender-code-guard-hook.py` (PreToolUse on every `mcp__blender__*` tool), added by `almaSettings.ts` like the three existing hooks, to **every** Alma start (director, 2026-12-21: the MCP server is user-wide; a film not on Blender has every Blender tool refused). It refuses code containing:
      - `render.render(`, `subprocess`, `os.system`, `socket`/`urllib`/`requests`;
      - `os.remove`/`shutil.rmtree`/`unlink`;
      - `wm.quit_blender`;
-     - any absolute path outside `$FILM/blender/`, `$FILM/cast/*/model/` and `studio/scratch.nosync/`.
+     - any absolute path outside `$FILM/blender/`, `$FILM/cast/*/model/`, `studio/scratch.nosync/` and `<library>/models/`.
 
      It names the reason in the denial. `HARNESS_BLENDER_GUARD=off` switches it off.
+     The code is read with Python's `ast` (imports, calls, names, string constants), not by substrings, and it fails closed. Blender MCP's paid generators and `render_cloud` are always refused (all paid generation through fal). Every call is logged to `<harnessDir>/blender-guard.log` with a hash of the code (#9).
   4. `BLENDER_MCP_SAFE_MODE=1` is NOT used: it blocks file access, so Alma could not save the `.blend` files the headless renders need. The hook is the narrower guard.
   5. The task page rule: save the GUI scene before each code call, and never render through MCP. The interactive GUI Blender sits outside the slot wrapper, so it must not render.
 
