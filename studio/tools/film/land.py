@@ -6,7 +6,7 @@ place on the film's timeline in the same step. Nothing else comes before this; t
         (--file <downloaded mp4> | --url-file <file holding the result URL on its first line>)
         --job <job id> --title "<card title>" --section "<section heading>"
         [--sub "<card sub line>"] [--credits N] [--section-sub "<section text>"] [--of take|element|pickup] [--no-check]
-        [--no-timeline] [--drop-wait SECONDS] [--stands-for <ids> ...] [--scene S<n>]
+        [--no-timeline] [--drop-wait SECONDS] [--stands-for <ids> ...] [--scene S<n>] [--backend blender]
 
 Where each kind lands (one folder per take; every file name unique in the film; the job id beside the clip under the same
 name):
@@ -22,6 +22,9 @@ A clip that is already in place with the same bytes is accepted (a re-run); a di
 job-id file holding another job. The card goes first in its section and the section first in the file; no card is ever
 removed, and a card for the same file is not added twice. The clip has landed when it plays in the Hitchcock Harness.
 --no-check is accepted and does nothing (kept so older commands still run).
+
+A Blender take (tools/blender/take.py) lands the same way with --backend blender: --file only, a UUID v4 job id, a card
+line without the job or 'draft' (default: "Blender · <seconds> s · <WxH>", then " · <N> credits" with --credits).
 
 The timeline (--kind take only; a pick-up, an element clip and a 1080p pass never change the cut): the scene's boards,
 planned shots and planned lines leave the cut and the whole take goes in their place, as one picture clip and its sound,
@@ -43,8 +46,10 @@ comes from the scene number in the pick-up's name (FIX-door-S4, FIX-S6b: S4, S6)
 kept as it is (a later take lands with it); one that differs is named, never written over. Anything --stands-for cannot
 say (an insert, a take cut differently) goes into the record by hand (templates/generation/stands.json)."""
 import argparse, copy, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib'))
-import scene_id
+TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(TOOLS, 'lib'))
+sys.path.insert(0, os.path.join(TOOLS, 'blender'))
+import scene_id, film_video
 
 CHECKING = 'Checks running; this text gets the findings.'
 
@@ -306,7 +311,9 @@ def main():
     src.add_argument('--file', help='the downloaded mp4 (moved into place)')
     src.add_argument('--url-file', help='a file whose first line is the result URL (never put the URL on a command line)')
     ap.add_argument('--keep-url-file', action='store_true')
-    ap.add_argument('--job', required=True, help='the Higgsfield job id')
+    ap.add_argument('--job', required=True, help="the job id (Higgsfield's, or a Blender take's UUID)")
+    ap.add_argument('--backend', default='higgsfield', choices=film_video.BACKENDS,
+                    help='higgsfield (the default) or blender: a local render, landed from --file')
     ap.add_argument('--title', required=True, help='the card title')
     ap.add_argument('--section', required=True, help='the section heading (what it holds, its state, the date)')
     ap.add_argument('--section-sub', help='the section text, when the section is new')
@@ -331,7 +338,13 @@ def main():
     if A.take < 1:
         sys.exit('--take starts at 1')
     job = A.job.strip()
-    if not re.fullmatch(r'[A-Za-z0-9-]{6,}', job):
+    if A.backend == 'blender':
+        if A.url_file:
+            sys.exit('a Blender take is a local render: give --file')
+        why = film_video.not_blender_job(job)
+        if why:
+            sys.exit(why)
+    elif not re.fullmatch(r'[A-Za-z0-9-]{6,}', job):
         sys.exit(f'--job does not look like a job id: {job!r}')
     stands = None
     if A.stands_for or A.scene:
@@ -405,8 +418,10 @@ def main():
 
     # the card
     rel = os.path.relpath(os.path.realpath(dest), os.path.realpath(film))
-    sub = A.sub or ' · '.join(x for x in (f'job {job[:8]}', f'{A.credits} credits' if A.credits else '',
-                                          f'{secs:.1f} s', size + ('' if A.kind == 'pass' else ' draft')) if x)
+    credits = f'{A.credits} credits' if A.credits else ''
+    parts = (('Blender', f'{secs:.1f} s', size, credits) if A.backend == 'blender' else
+             (f'job {job[:8]}', credits, f'{secs:.1f} s', size + ('' if A.kind == 'pass' else ' draft')))
+    sub = A.sub or ' · '.join(x for x in parts if x)
     d = json.load(open(cards_p, encoding='utf-8'))
     secs_list = d.setdefault('sections', [])
     sec = next((s for s in secs_list if s.get('heading') == A.section), None)
