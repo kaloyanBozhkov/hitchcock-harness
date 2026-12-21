@@ -98,6 +98,7 @@ def read_agent(path):
 
 # ---------------------------------------------------------------- finding the runs in a command
 RUN = re.compile(r'(?:python3?|\S*/bin/python)\s+\S*blender_run\.py\s+("?[^\s"]+"?)\s+--\s*([^\n;|&]*)')
+FINAL_LINE = re.compile(r'blender_run: (\w+) slot (\d+), waited ([\d.]+) s, ran ([\d.]+) s')   # the wrapper's own last line
 
 
 def assigns(cmd):
@@ -116,7 +117,7 @@ def mode_of(script, args):
     for f in MODES:
         if f in a: return f.lstrip('-')
     for x in a:
-        if x.startswith('--') and x not in VALUE_FLAGS and x != '--': return x.lstrip('-')
+        if x.startswith('--') and x not in VALUE_FLAGS and x != '--': return x.split('=', 1)[0].lstrip('-')
     base = os.path.basename(script.strip('"'))
     if not re.match(r'(S\d|FIX|L0\d)', base) and not base.startswith('$'): return 'probe:' + base
     if re.search(r'\$\w', args): return 'unknown'
@@ -320,7 +321,7 @@ def main():
         m = re.search(r'slot (\d+): ', t)
         r['slot'] = int(m.group(1)) if m else None
         # the wrapper's own last line: measured wait and run, no guessing
-        ww = re.findall(r'blender_run: (\w+) slot (\d+), waited ([\d.]+) s, ran ([\d.]+) s', t)
+        ww = FINAL_LINE.findall(t)
         if ww and (len(ww) == r['n_in_call'] or len(ww) == 1):
             lane, sl, wt, rn = ww[min(r['pos'], len(ww) - 1)]
             r['lane'], r['slot'], r['wait_s'], r['run_s'] = lane, int(sl), float(wt), float(rn); r['waited'] = float(wt) > 2
