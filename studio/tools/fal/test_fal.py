@@ -52,6 +52,7 @@ class Fal(unittest.TestCase):
         self.stand.log.clear()
         self.stand.submits = 0
         self.stand.uploads.clear()
+        self.stand.billing_calls.clear()
         self.env = {k: v for k, v in os.environ.items() if k not in SETTINGS}
         self.env.update({'HARNESS_APP': self.app, 'FAL_KEY': KEY, 'HARNESS_FAL_TEST_URL': self.stand.url,
                          'PYTHONDONTWRITEBYTECODE': '1'})
@@ -626,6 +627,37 @@ class Run(Fal):
         self.assertEqual((code, err), (4, 'fal refused to show what it billed (403): this key cannot read billing (give it '
                                           'the BILLING or FULL scope in fal.ai › API keys); the rows are left as they are\n'))
         self.assertIn('| about $0.30 (', self.fal_rows()[0])
+
+    def test_keyed_redirect_refused(self):
+        self.go()
+        self.stand.scenario['redirect'] = 'status'
+        code, _, err = self.run_quote()
+        self.assertEqual((code, err), (1, 'refused: fal answered with a redirect (302), which is never followed with the key\n'))
+        self.assertNotIn('/elsewhere', self.stand.paths())
+
+    def test_download_redirect_not_followed_in_tests(self):
+        self.go()
+        self.stand.scenario['redirect'] = 'cdn'
+        code, _, err = self.run_quote()
+        self.assertEqual(code, 1)
+        self.assertIn('the result could not be downloaded', err)
+        self.assertNotIn('/elsewhere', self.stand.paths())
+
+    def test_settle_pages_and_batches_of_50(self):
+        ids = [f'{n:08x}-2222-4333-8444-555555555555' for n in range(60)]
+        for rid in ids:
+            fallib.add_row(self.film, {'date': '2026-12-20', 'service': 'fal.ai · TRELLIS 2', 'job id': rid,
+                                       'cost': 'about $0.30 (€0.28)'})
+        self.stand.scenario.update(billed={rid: 0.25 for rid in ids}, page=20)
+        self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 60 rows; 0 not billed yet\n'))
+        self.assertEqual([len(c) for c in self.stand.billing_calls], [50, 50, 50, 10])
+        self.assertEqual(len([r for r in self.fal_rows() if '| $0.25 (' in r]), 60)
+
+    def test_settle_stops_on_a_repeated_cursor(self):
+        self.add_spent(None, 'about $0.30')
+        self.stand.scenario['cursor_loop'] = True
+        self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 0 rows; 1 not billed yet\n'))
+        self.assertEqual(len(self.stand.billing_calls), 2)
 
     def test_never_overwrites_output(self):
         self.go()

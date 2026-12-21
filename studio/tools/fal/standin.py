@@ -7,6 +7,8 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
       status:   'ok' (IN_QUEUE, IN_PROGRESS, COMPLETED) | 'hang' (never completes) | 'failed' (COMPLETED with an error)
       foreign:  True gives a status_url on another host
       estimate: 'ok' | 'not_supported';  unit_price: a number;  billed: {request_id: usd}
+      redirect: 'status' (a status call answers 302 to /elsewhere) | 'cdn' (a download does) | None
+      page:     billing events per page (a cursor for the next);  cursor_loop: True gives the same next_cursor forever
       refuse:   a path start whose keyed calls get 403 ('/api/v1/models/pricing', '/api/v1/models/billing-events')
     s.log: one (method, path, auth) per request; auth is 'key' (Authorization: Key <the test key>), 'other' or None.
     s.submits: how many jobs reached the queue.
@@ -21,7 +23,8 @@ class StandIn:
     def __init__(self, key):
         self.key = key
         self.scenario = {'submit': 'ok', 'status': 'ok', 'foreign': False, 'estimate': 'ok', 'unit_price': 0.25,
-                         'billed': {}, 'refuse': None}
+                         'billed': {}, 'refuse': None, 'redirect': None, 'page': 100, 'cursor_loop': False}
+        self.billing_calls = []                     # the request ids of each billing-events call
         self.log, self.submits, self.polls, self.uploads = [], 0, {}, {}
         self.server = None
 
@@ -35,6 +38,12 @@ class StandIn:
             def _auth(self):
                 a = self.headers.get('Authorization')
                 return None if a is None else 'key' if a == f'Key {stand.key}' else 'other'
+
+            def _redirect(self):
+                self.send_response(302)
+                self.send_header('Location', f'{stand.url}/elsewhere')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
 
             def _send(self, code, body=None, raw=None):
                 data = raw if raw is not None else json.dumps(body).encode()
@@ -88,6 +97,8 @@ class StandIn:
                                             'response_url': f'{base}/queue/{app}/requests/{rid}',
                                             'cancel_url': f'{base}/queue/{app}/requests/{rid}/cancel'})
                 if method == 'GET' and path.startswith('/queue/') and path.endswith('/status'):
+                    if stand.scenario['redirect'] == 'status':
+                        return self._redirect()
                     rid = path.split('/')[-2]
                     n = stand.polls[rid] = stand.polls.get(rid, 0) + 1
                     sc = stand.scenario['status']
@@ -104,6 +115,8 @@ class StandIn:
                     return self._send(200, {'model_mesh': f, 'model_glb': f, 'rigged_character_glb': f,
                                             'model_urls': {'glb': f}, 'task_id': 't1'})
                 if method == 'GET' and path.startswith('/cdn/'):
+                    if stand.scenario['redirect'] == 'cdn':
+                        return self._redirect()
                     return self._send(200, raw=FILE_BYTES + path[len('/cdn/'):].encode())
                 if method == 'POST' and path == '/rest/storage/upload/initiate':
                     j = json.loads(body or b'{}')
@@ -129,9 +142,15 @@ class StandIn:
                         for i, it in enumerate(items)]})
                 if method == 'GET' and path == '/api/v1/models/billing-events':
                     ids = query.get('request_id', [])
-                    return self._send(200, {'billing_events': [
-                        {'request_id': r, 'endpoint_id': 'x/y', 'cost_total': stand.scenario['billed'][r]}
-                        for r in ids if r in stand.scenario['billed']], 'next_cursor': None, 'has_more': False})
+                    stand.billing_calls.append(ids)
+                    events = [{'request_id': r, 'endpoint_id': 'x/y', 'cost_total': stand.scenario['billed'][r]}
+                              for r in ids if r in stand.scenario['billed']]
+                    if stand.scenario['cursor_loop']:
+                        return self._send(200, {'billing_events': [], 'next_cursor': 'again', 'has_more': True})
+                    at, size = int((query.get('cursor') or ['0'])[0]), stand.scenario['page']
+                    more = at + size < len(events)
+                    return self._send(200, {'billing_events': events[at:at + size], 'next_cursor': str(at + size) if more else None,
+                                            'has_more': more})
                 return self._send(404, {'detail': f'no route {method} {path}'})
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)

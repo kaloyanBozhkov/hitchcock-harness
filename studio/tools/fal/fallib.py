@@ -527,7 +527,7 @@ def _call(method, url, key=None, body=None, data=None, ctype=None, timeout=TIMEO
         req.add_header('Authorization', f'Key {key}')
     if ctype:
         req.add_header('Content-Type', ctype)
-    handlers = [_NoRedirect()] if key else []
+    handlers = [_NoRedirect()] if key or _bases()[1] else []
     if _bases()[1]:
         handlers.append(urllib.request.ProxyHandler({}))
     try:
@@ -535,6 +535,9 @@ def _call(method, url, key=None, body=None, data=None, ctype=None, timeout=TIMEO
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         b = e.read()
+        if 300 <= e.code < 400:
+            raise FalError(f'refused: fal answered with a redirect ({e.code}), which is never followed'
+                           + (' with the key' if key else ' while the tests run'))
         if key and e.code in (401, 403):
             refused = NoKey(f'fal refused the key ({e.code}): check FAL_KEY in .env.local')
             refused.status = e.code
@@ -663,7 +666,8 @@ def download(file_obj, dest):
         raise FalError('fal\'s result has no file where the catalogue says (output)')
     _guard(url, False)
     part = dest + '.part'
-    handlers = [urllib.request.ProxyHandler({})] if _bases()[1] else []
+    # against the stand-in a redirect is never followed (it could lead out of it); fal's CDN may redirect a download
+    handlers = [_NoRedirect(), urllib.request.ProxyHandler({})] if _bases()[1] else []
     try:
         with urllib.request.build_opener(*handlers).open(urllib.request.Request(url), timeout=DOWNLOAD_TIMEOUT) as r, \
                 open(part, 'wb') as fh:
@@ -694,7 +698,7 @@ def billing(job_ids, start, key):
     api = _bases()[0]['api']
     found = {}
     for i in range(0, len(job_ids), 50):
-        cursor = None
+        cursor, seen = None, set()
         while True:
             q = [('request_id', j) for j in job_ids[i:i + 50]] + [('start', start), ('limit', '100')]
             if cursor:
@@ -709,8 +713,9 @@ def billing(job_ids, start, key):
                 if isinstance(e, dict) and _num(e.get('cost_total')):
                     found[e.get('request_id')] = found.get(e.get('request_id'), 0) + e['cost_total']
             cursor = j.get('next_cursor')
-            if not cursor:
+            if not cursor or cursor in seen:        # the last page, or a cursor fal gave before: never loop
                 break
+            seen.add(cursor)
     return found
 
 
