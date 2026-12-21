@@ -10,7 +10,7 @@ export interface FilmInfo { slug: string; title: string; dir: string }
 
 const IMG = /\.(png|jpe?g|webp)$/i;
 
-async function readJson(p: string): Promise<Record<string, unknown> | undefined> {
+export async function readJson(p: string): Promise<Record<string, unknown> | undefined> {
   try {
     const v: unknown = JSON.parse(await fs.readFile(p, 'utf8'));
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;

@@ -1,5 +1,6 @@
 // The library across films: studio/assets/library/{faces,voices,characters,locations}/<id>/ (HARNESS_LIBRARY)
 // with meta.json and the files, copied (never moved) from the film folders.
+// models/ and styles/ live in the library too, read by models.ts and studio/tools/blender/style.py; they are not kinds.
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
