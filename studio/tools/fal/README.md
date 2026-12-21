@@ -92,7 +92,9 @@ python tools/fal/fal.py quote <film> --endpoint <id> --input FILE --for <C01|S3|
 
 - `--input` is a JSON file: one input object, or a list of 1 to 20 (a batch: one request, one row each), with the
   endpoint's own keys. A film file is `{"file": "<path in the film>"}`, uploaded at run time; a file outside the film, a
-  missing one, or a link anywhere is refused. An endpoint that is off, blocked or unknown is refused.
+  missing one, or a link anywhere is refused. An endpoint that is off, blocked or unknown is refused. A `voice` or
+  `voice-clone` endpoint is refused too: voices are quoted by `tools/voices/fal_tts.py`, which keeps the clone rule
+  (studio-made voices only).
 - It writes `$FILM/fal/quotes/<QID>.json` (`<for>-<kind>-<n>`; the tool's, never written by hand) and the card
   `GO-FAL-<QID>` at the top of the section "Paid jobs on fal.ai" in `review/cards.json`: the title, the € price, about
   how many dollars and where the price came from, the film's budget after it, and the input files as the card's items.

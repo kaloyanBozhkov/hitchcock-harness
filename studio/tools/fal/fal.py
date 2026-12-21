@@ -18,7 +18,7 @@ a film file is {"file": "<path in the film>"}, uploaded at run time; no links. I
 card GO-FAL-<QID> at the top of "Paid jobs on fal.ai" in review/cards.json. The card asks for a go, unless --go says
 what covers the job (the script lock, the owner's standing word, a redo they asked for), the film stays within its fal
 budget and HARNESS_FAL_ASK is not "always": then the card is a record and the job runs now. Over the budget it always
-waits. --dry-run prints the quote and the card and writes nothing.
+waits. A voice or a voice clone is refused here: tools/voices/fal_tts.py quotes them, and keeps the clone rule. --dry-run prints the quote and the card and writes nothing.
 run: after the go, uploads, submits, waits and downloads; the spend.md row is written at submission ("about $…") and the
 receipt <name>.fal.json beside the file. Run the same command again after a time-out: a job is never sent twice.
 settle: replaces each "about $" fal.ai row with what fal billed, once fal has billed it.
@@ -114,6 +114,9 @@ def main():
             p = fal.price(ep, items if isinstance(items, list) else [items])
             print(f'${fal.cents(p["usd"])} (€{fal.cents(p["eur"])}) · {fal.price_words(p)}')
         elif A.command == 'quote':
+            if fal.endpoint(A.endpoint).get('kind') in ('voice', 'voice-clone'):
+                raise fal.FalError(f'{A.endpoint} makes a voice: voices are quoted with tools/voices/fal_tts.py, which keeps '
+                                   'the clone rule (studio-made voices only); nothing written')
             r = fal.quote(A.film, A.endpoint, _read_input(A.input), A.for_, A.kind, A.what, A.stage, A.label, A.go, A.at,
                           A.dry_run)
             if A.dry_run:

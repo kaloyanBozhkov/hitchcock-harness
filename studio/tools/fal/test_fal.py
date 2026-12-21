@@ -303,11 +303,23 @@ class Voices(Fal):
         p = fallib.price(fallib.endpoint(ELEVEN), [{'text': 'x' * 500}])
         self.assertEqual((p['per_item_usd'], p['per_item_units'], p['source']), ([0.05], ['500 characters'], 'estimate'))
 
+    def quote_in(self, *more, input, endpoint, env=None):
+        """fallib.quote in-process with self.quote's words (fal.py itself refuses voice endpoints: they are fal_tts.py's,
+        which keeps the clone rule): (code, out, err) as the command would give them."""
+        go = more[more.index('--go') + 1] if '--go' in more else None
+        with mock.patch.dict(os.environ, env or {}):
+            try:
+                q = fallib.quote(self.film, endpoint, input, 'C01', 'model', 'C01 Anna model', '2 Characters',
+                                 'C01 model v1 source', go)
+            except fallib.FalError as e:
+                return e.code, '', f'{fallib.scrub(e)}\n'
+        return 0, fallib.quote_line(q) + '\n', ''
+
     def test_dotted_field_and_row_by_characters(self):
         inp = {'prompt': 'Hello there.', 'voice_setting': {'voice_id': 'Wise_Woman'}}
-        code, out, err = self.quote(input={'prompt': 'Hello there.'}, endpoint=MINIMAX, env={'FAL_KEY': ''})
+        code, out, err = self.quote_in(input={'prompt': 'Hello there.'}, endpoint=MINIMAX, env={'FAL_KEY': ''})
         self.assertEqual((code, err), (1, f'the input: does not fit {MINIMAX}: it needs voice_setting.voice_id\n'))
-        code, out, err = self.quote('--go', 'the voice pick', input=inp, endpoint=MINIMAX, env={'FAL_KEY': ''})
+        code, out, err = self.quote_in('--go', 'the voice pick', input=inp, endpoint=MINIMAX, env={'FAL_KEY': ''})
         self.assertEqual((code, err), (0, ''))
         q = self.quote_file('C01-model-1')
         self.assertEqual(q['items'][0]['input'], {'output_format': 'url', **inp})
@@ -321,8 +333,8 @@ class Voices(Fal):
         os.makedirs(os.path.join(self.film, 'voices', 'options'))
         with open(os.path.join(self.film, 'voices', 'options', 'a.mp3'), 'w') as fh:
             fh.write('audio')
-        code, _, err = self.quote('--go', 'the owner', input={'text': 'Hello.', 'audio_url': {'file': 'voices/options/a.mp3'}},
-                                  endpoint=CLONE)
+        code, _, err = self.quote_in('--go', 'the owner', input={'text': 'Hello.', 'audio_url': {'file': 'voices/options/a.mp3'}},
+                                     endpoint=CLONE)
         self.assertEqual((code, err), (0, ''))
         self.assertEqual(self.card('GO-FAL-C01-model-1')['items'], [{'label': 'the voice to copy', 'file': 'voices/options/a.mp3'}])
         self.assertEqual(self.run_quote()[0], 0)
@@ -486,6 +498,14 @@ class Quote(Fal):
         self.assertEqual((q['what'], q['label'], q['go']), ('C01 from <link removed> MY_KEY=[redacted]', 'see <link removed>',
                                                             'the lock, <link removed>'))
         self.assertNotIn('://', json.dumps(self.cards()))
+
+    def test_voice_endpoints_refused_here(self):
+        """a voice or a clone is quoted by tools/voices/fal_tts.py only, which keeps the clone rule: fal.py refuses them"""
+        for ep in ('fal-ai/minimax/voice-clone', 'resemble-ai/chatterboxhd/text-to-speech'):
+            code, _, err = self.quote('--dry-run', endpoint=ep, input={'audio_url': {'file': 'cast/C01-anna/pick.png'}})
+            self.assertNotEqual(code, 0, ep)
+            self.assertIn('fal_tts.py', err)
+            self.assertFalse(os.path.exists(os.path.join(self.film, 'fal')))
 
     def test_dry_run_writes_nothing(self):
         code, out, _ = self.quote('--dry-run')
