@@ -15,19 +15,24 @@ scripts/blender-runner/install.sh     # on: starts now and at every login
 scripts/blender-runner/uninstall.sh   # off again
 ```
 
-`install.sh` does four things:
+`install.sh` does these things:
 
-- copies `runner.py` to `~/Library/Application Support/hitchcock-harness/blender-runner/`, out of the folder the sandbox
-  can write;
-- writes `~/Library/LaunchAgents/com.hitchcock-harness.blender-runner.plist`, with this folder's path in it;
-- loads that plist into launchd;
+- refuses unless `scripts/blender-runner/` is exactly what the last commit has, and prints that commit;
+- copies the commit's `runner.py` to `~/Library/Application Support/hitchcock-harness/blender-runner/`, out of the folder
+  the sandbox can write, and shows what changed against the copy installed before;
 - prints the programs the runner will use. `BLENDER_BIN`, `RHUBARB_BIN` and `HARNESS_FFPROBE` are read once, now, from
-  your environment or `.env.local`, and written into the plist. The runner never reads `.env.local` itself.
+  your environment or `.env.local`, and written into the plist. The runner never reads `.env.local` itself;
+- when `studio/assets` is a link to another disk, shows where it leads and asks you to type `y` before jobs may use files
+  there. It never allows a folder that is or holds your home folder or a system folder (`/Users`, `/Volumes`,
+  `/private`, `/System`, `/Library`, `/Applications`, `/usr`, `/opt`), nor one inside `~/Library` or a hidden folder of
+  your home;
+- writes `~/Library/LaunchAgents/com.hitchcock-harness.blender-runner.plist` and loads it into launchd.
 
-The runner runs as you, with the `python3` on your PATH. It never uses `studio/.venv`.
+The runner runs as you, from your home folder, with the real program behind the `python3` on your PATH (never a pyenv
+shim, never `studio/.venv`).
 
-Run `install.sh` again after you change one of those settings, move the repo folder or pull a new `runner.py`. Both
-scripts are safe to run again. Uninstalling keeps the job history: `harness/blender-jobs/`, `harness/blender-runner.log`
+Run `install.sh` again after you change one of those settings, move the repo folder, pull a new `runner.py` or upgrade
+that Python. Both scripts are safe to run again. Uninstalling keeps the job history: `harness/blender-jobs/`, `harness/blender-runner.log`
 and `~/Library/Logs/hitchcock-harness/`.
 
 Settings › Services › **Blender runner** says whether it is running and what its last job was.
@@ -61,14 +66,18 @@ broke, never the job's value.
   it set. A program inside the repo, or one not named after its tool, is refused.
 - **Blender always runs through `studio/tools/previz/blender_run.py`,** with its slots, its memory check and its beauty
   lane. A job may not pick the fast lane: its flags and `build_location.py` are refused.
-- **Blender scripts must be `.py` files under `studio/tools/` that git tracks,** checked with every link followed. A
-  script in an ignored folder (`*.nosync`, `__pycache__`, `.venv`) is refused. git runs with its fsmonitor and hooks
-  off.
+- **Everything under `studio/tools/` must be the last commit's,** byte for byte, before any Blender job runs: the
+  script, `blender_run.py` and every module they can import. A changed, added or missing file, or one git is told to
+  skip (`assume-unchanged`, `skip-worktree`), refuses the job. So a sandbox must commit a script before it runs, and
+  the commit shows in `git log`. `.git` must be a real folder; git runs with its fsmonitor and hooks off. Blender keeps
+  its compiled Python files in `~/Library/Caches/hitchcock-harness/pycache`, so a `.pyc` in a `__pycache__` folder is
+  never loaded.
 - **ffprobe and Rhubarb take only the flags on their lists.** No output file (`-o`), no forced format (ffprobe's
-  `-f`), no `-report` or `-protocol_whitelist`, and nothing that names `lavfi`.
+  `-f`), no `-report` or `-protocol_whitelist`, and nothing that names `lavfi`. ffprobe always runs with
+  `-protocol_whitelist file` and a `-format_whitelist` of the formats a film uses.
 - **Files stay in the repo.** Each file argument is resolved, with every link followed, and must land inside the repo,
-  or inside the real place of `studio/assets` when that is a link to another disk (fixed at install). The program gets
-  the resolved path. A URL or protocol (`file:`, `concat:` and the like) is refused.
+  or inside the real place of `studio/assets` you allowed at install. The program gets the resolved path. A URL or
+  protocol (`file:`, `concat:` and the like) is refused. A program inside either place is refused.
 - **No shell, ever.** Each job is one program and its list of arguments.
 - **Limits:**
   - A job file is at most 256 KB, with at most 256 arguments of 4096 characters each.
@@ -87,11 +96,11 @@ broke, never the job's value.
 A Blender script is Python, and Python can do anything you can do on this Mac: read and change your files, and reach
 the network. The rules above narrow **which** files run. They do not narrow **what** they do once they run.
 
-The sandbox can change any file in the repo, tracked ones included: `blender_run.py`, the scene scripts, the kit they
-import, and the `__pycache__` files those imports may load. Requiring git to track a script makes a new script show up
-in `git status`. It does not stop an edit to a tracked one.
+The sandbox can change any file in the repo, `.git` included, so it can also commit a change to `blender_run.py`, a
+scene script or the kit they import. Requiring the last commit makes that change show up in `git log`. It does not
+stop it.
 
-ffprobe reads media files from the repo, and a crafted playlist file can make it open other files on the Mac.
+ffprobe reads media files from the repo; its whitelists keep it to local files of the usual formats.
 
 Install the runner only while you want the sandbox to run Blender on your Mac. Check `git status` and
 `harness/blender-runner.log` now and then, and run `uninstall.sh` when you are done.

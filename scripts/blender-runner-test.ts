@@ -14,7 +14,7 @@
 // run with a temp HOME and a stand-in launchctl that starts the plist's program (the real one is never called). The
 // temp folder is deleted after.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -57,41 +57,53 @@ copyFileSync(path.resolve('studio', 'tools', 'previz', 'blender_run.py'), path.j
 // ---- the stand-ins
 symlinkSync(python, path.join(bin, 'python3'));
 script(path.join(bin, 'uname'), '#!/bin/sh\necho "${STUB_OS:-Darwin}"\n');
+// Blender: its --python-expr and then its -P script run in its own Python, as Blender's do
 const BLENDER = script(path.join(root, 'Blender'), `#!${python}
-import os, subprocess, sys
+import os, runpy, sys, traceback
 a = sys.argv[1:]
-with open(os.environ['CALLS'], 'a') as f: f.write('Blender ' + ' '.join(a) + '\\n')
+with open(os.environ['CALLS'], 'a') as f:
+    f.write('Blender ' + ' '.join(a) + '\\n')
+    if os.path.exists('/proc/%d/cmdline' % os.getppid()):   # who started it (Linux): blender_run.py and its Python's flags
+        f.write('parent ' + open('/proc/%d/cmdline' % os.getppid()).read().strip('\\0').replace('\\0', ' ') + '\\n')
 p = a.index('-P')
 code = int(a[a.index('--python-exit-code') + 1]) if '--python-exit-code' in a[:p] else 0
-r = subprocess.run([sys.executable, a[p + 1]] + (a[a.index('--') + 1:] if '--' in a else []))
-sys.exit(code if r.returncode else 0)
+for i, x in enumerate(a[:p]):
+    if x == '--python-expr': exec(a[i + 1], {})
+try: runpy.run_path(a[p + 1], run_name='__main__')
+except SystemExit: raise
+except BaseException:
+    traceback.print_exc(); sys.exit(code)
 `);
 const RHUBARB = script(path.join(root, 'rhubarb-bin'), '#!/bin/sh\necho "rhubarb $*" >> "$CALLS"\necho "cues for $*"\necho "rhubarb warns" >&2\nexit 3\n');
 const FFPROBE = script(path.join(root, 'ffprobe-bin'), '#!/bin/sh\necho "ffprobe $*" >> "$CALLS"\necho \'{"format": {}}\'\n');
 // the scene scripts: one fine, one that raises, one that sleeps with a child of its own, one that notes its start and end
-script(path.join(TOOLS, 't', 'ok.py'), 'import sys\nprint("scene ok", " ".join(sys.argv[1:]))\nprint("scene warns", file=sys.stderr)\n');
+// a scene script's own args are the ones after --, as in Blender
+const ARGS = 'import sys\nA = sys.argv[sys.argv.index("--") + 1:]\n';
+script(path.join(TOOLS, 't', 'ok.py'), `${ARGS}print("scene ok", " ".join(A))\nprint("scene warns", file=sys.stderr)\n`);
 script(path.join(TOOLS, 't', 'raise.py'), 'raise RuntimeError("the scene failed")\n');
-script(path.join(TOOLS, 't', 'sleep.py'), `import os, subprocess, sys, time
+script(path.join(TOOLS, 't', 'sleep.py'), `${ARGS}import os, subprocess, time
 child = subprocess.Popen(['sleep', '60'])
-with open(sys.argv[-1], 'w') as f: f.write('%d %d' % (os.getpid(), child.pid))
+with open(A[-1], 'w') as f: f.write('%d %d' % (os.getpid(), child.pid))
 time.sleep(60)
 `);
-script(path.join(TOOLS, 't', 'order.py'), `import sys, time
-with open(sys.argv[-1], 'a') as f: f.write('%s start %f\\n' % (sys.argv[-2], time.time()))
+script(path.join(TOOLS, 't', 'order.py'), `${ARGS}import time
+with open(A[-1], 'a') as f: f.write('%s start %f\\n' % (A[-2], time.time()))
 time.sleep(0.3)
-with open(sys.argv[-1], 'a') as f: f.write('%s end %f\\n' % (sys.argv[-2], time.time()))
+with open(A[-1], 'a') as f: f.write('%s end %f\\n' % (A[-2], time.time()))
 `);
+// a kit beside a scene script, imported by it
+mkdirSync(path.join(TOOLS, 't', 'kit'));
+writeFileSync(path.join(TOOLS, 't', 'kit', '__init__.py'), '');
+writeFileSync(path.join(TOOLS, 't', 'kit', 'core.py'), 'WHO = "good kit"\n');
+script(path.join(TOOLS, 't', 'kitscene.py'), 'import os, sys\nsys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\nimport kit.core\nprint("scene", kit.core.WHO)\n');
 script(path.join(TOOLS, 'previz', 'build_location.py'), 'print("fast")\n');
 writeFileSync(path.join(outside, 'evil.py'), 'print("escaped")\n');
-symlinkSync(path.join(outside, 'evil.py'), path.join(TOOLS, 't', 'link.py'));
 writeFileSync(path.join(app, 'studio', 'loose.py'), 'print("not a tool")\n');
-writeFileSync(path.join(app, '.gitignore'), '/harness/\n*.nosync\n');
+writeFileSync(path.join(app, '.gitignore'), '/harness/\n*.nosync\n__pycache__/\n/studio/assets/\n');
+// everything under studio/tools/ and scripts/blender-runner/ committed: Blender jobs and install.sh need the last commit
 git('init', '-q');
-git('add', '.gitignore', 'studio/tools/t/ok.py', 'studio/tools/t/raise.py', 'studio/tools/t/sleep.py', 'studio/tools/t/order.py', 'studio/tools/previz/build_location.py', 'studio/tools/previz/blender_run.py', 'studio/loose.py');
-// not tracked: one in an ignored folder, one only not added
-mkdirSync(path.join(TOOLS, 'x.nosync'), { recursive: true });
-script(path.join(TOOLS, 'x.nosync', 'hidden.py'), 'print("hidden")\n');
-script(path.join(TOOLS, 't', 'untracked.py'), 'print("untracked")\n');
+git('add', '.gitignore', 'studio/tools', 'studio/loose.py', 'scripts/blender-runner');
+git('commit', '-qm', 'init');
 
 const env = (more: Record<string, string> = {}): NodeJS.ProcessEnv => ({
   PATH: `${bin}:/usr/bin:/bin`, HOME: home, CALLS, PYTHONDONTWRITEBYTECODE: '1', BLENDER_BIN: BLENDER, RHUBARB_BIN: RHUBARB, HARNESS_FFPROBE: FFPROBE, MEM_CHECK: '0',
@@ -112,6 +124,8 @@ const result = (id: string) => json(path.join(JOBS, 'done', id, 'result.json'));
 const logLines = () => readFileSync(path.join(HARNESS, 'blender-runner.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
 const reset = () => { rmSync(HARNESS, { recursive: true, force: true }); writeFileSync(CALLS, ''); };
 const film = path.join(ASSETS, 'films', 'F');
+/** what the runner puts before every ffprobe job's args */
+const FF = 'ffprobe -protocol_whitelist file -format_whitelist mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,wav,mp3,aac,flac,ogg,mpegts';
 
 function runs(): void {
   console.log('\n== jobs');
@@ -123,14 +137,14 @@ function runs(): void {
   check('the runner runs the inbox and exits 0 (--once)', r.status === 0, r);
   const ok = result('ok-1');
   check('a Blender job: exit 0, the scene\'s output in the tail (blender_run.py streams both into its stdout)', ok.exit === 0 && ok.signal === null && String(ok.stdout_tail).includes('scene ok --film ') && String(ok.stdout_tail).includes('scene warns') && !('refused' in ok), ok);
-  check('…through blender_run.py (its final line), with a -- put in front of the args', String(ok.stdout_tail).includes('blender_run: render slot 0') && calls().some((c) => c.startsWith('Blender -b --python-exit-code 1 --disable-autoexec -P ') && c.endsWith(`ok.py -- --film ${film} --res 540`)), { ok, calls: calls() });
+  check('…through blender_run.py (its final line), with a -- put in front of the args', String(ok.stdout_tail).includes('blender_run: render slot 0') && calls().some((c) => c.startsWith('Blender -b --python-exit-code 1 --disable-autoexec --python-expr import sys; sys.pycache_prefix = ') && c.endsWith(`ok.py -- --film ${film} --res 540`)), { ok, calls: calls() });
   check('…its folder in done/: job.json, result.json and the two whole logs; running/ and the inbox empty', ['job.json', 'result.json', 'stderr.log', 'stdout.log'].every((f) => existsSync(path.join(JOBS, 'done', 'ok-1', f))) && !readdirSync(path.join(JOBS, 'running')).length && !readdirSync(path.join(JOBS, 'inbox')).length);
   check('…started, finished and seconds', typeof ok.started === 'string' && typeof ok.finished === 'string' && typeof ok.seconds === 'number', ok);
   const raised = result('raise-1');
   check('a scene script that raises: exit 1 (blender_run.py passes it through)', raised.exit === 1 && String(raised.stdout_tail).includes('RuntimeError: the scene failed') && String(raised.stdout_tail).trim().endsWith(', exit 1'), raised);
   const rh = result('rh-1');
   check('a Rhubarb job: RHUBARB_BIN from the runner\'s environment, its exit 3, both tails, the file as its real path', rh.exit === 3 && rh.stdout_tail === `cues for -f json ${film}/line.wav\n` && rh.stderr_tail === 'rhubarb warns\n', rh);
-  check('an ffprobe job: HARNESS_FFPROBE, exit 0, the file as its real path', result('ff-1').exit === 0 && calls().includes(`ffprobe -v error -show_format ${film}/a.mp4`), calls());
+  check('an ffprobe job: HARNESS_FFPROBE, exit 0, its whitelists first, the file as its real path', result('ff-1').exit === 0 && calls().includes(`${FF} -v error -show_format ${film}/a.mp4`), calls());
   const lines = logLines();
   check('one log line a job: id, tool, script, exit, seconds', lines.map((l) => `${l.id} ${l.tool} ${l.script} ${l.exit}`).join() === 'ok-1 blender studio/tools/t/ok.py 0,raise-1 blender studio/tools/t/raise.py 1,rh-1 rhubarb null 3,ff-1 ffprobe null 0' && lines.every((l) => typeof l.seconds === 'number'), lines);
 
@@ -158,14 +172,16 @@ function runs(): void {
   ];
   for (const [name, body] of refusals) job(name, body);
   job('after-1', { id: 'after-1', tool: 'ffprobe', args: ['last'] });
+  symlinkSync(path.join(outside, 'evil.py'), path.join(TOOLS, 't', 'link.py'));
   const r2 = once();
+  rmSync(path.join(TOOLS, 't', 'link.py'));
   check('the runner goes on after every malformed job (exit 0)', r2.status === 0, r2);
   for (const [name, , why] of refusals) {
     const folder = name === 'Bad_ID' ? 'bad-bad-id' : name;
     const res = result(folder);
     check(`refused: ${name} (${why})`, String(res.refused ?? '').startsWith(why) && res.exit === null && existsSync(path.join(JOBS, 'done', folder, 'job.json')), res);
   }
-  check('…none of them ran a program, the job after them did', calls().join('|') === `ffprobe ${app}/last`, calls());
+  check('…none of them ran a program, the job after them did', calls().join('|') === `${FF} ${app}/last`, calls());
   job('ok-1', { id: 'ok-1', tool: 'ffprobe', args: [] });
   once();
   check('an id already used: refused, the first one\'s folder left as it is', String(result('ok-1-2').refused) === 'this id was already used' && result('ok-1').exit === 0);
@@ -202,7 +218,7 @@ function review(): void {
   writeFileSync(path.join(app, '.env.local'), 'HARNESS_FFPROBE=/bin/sh\nRHUBARB_BIN=/bin/sh\nBLENDER_BIN=/bin/sh\n');
   job('env-1', { id: 'env-1', tool: 'ffprobe', args: ['studio/assets/films/F/a.mp4'] });
   once();
-  check('HARNESS_FFPROBE=/bin/sh in .env.local: the environment\'s ffprobe ran, never sh', result('env-1').exit === 0 && calls().join() === `ffprobe ${film}/a.mp4`, calls());
+  check('HARNESS_FFPROBE=/bin/sh in .env.local: the environment\'s ffprobe ran, never sh', result('env-1').exit === 0 && calls().join() === `${FF} ${film}/a.mp4`, calls());
   job('env-2', { id: 'env-2', tool: 'ffprobe', args: ['studio/assets/films/F/a.mp4'] });
   once({ HARNESS_FFPROBE: '', PATH: '/usr/bin:/bin' });
   check('…none in the environment or on the PATH: refused, .env.local not read', String(result('env-2').refused).startsWith('no ffprobe on this Mac') && !existsSync(marker), result('env-2'));
@@ -217,6 +233,25 @@ function review(): void {
   once({ BLENDER_BIN: path.join(ASSETS, 'ffprobe') });
   check('…BLENDER_BIN inside the repo: refused', String(result('env-5').refused).startsWith('the blender program is inside the repo'), result('env-5'));
   rmSync(path.join(app, '.env.local'));
+
+  console.log('\n== (round 2: 1) the assets root, and programs under it');
+  reset();
+  const assetsDir = path.join(outside, 'films');
+  mkdirSync(path.join(assetsDir, 'tools'), { recursive: true });
+  writeFileSync(path.join(assetsDir, 'clip.mp4'), '');
+  writeFileSync(path.join(outside, 's5'), 'SECRET-N5');
+  for (const [what, root5] of [['/', '/'], ['a folder that holds the home folder', root]] as const) {
+    job(`as-${root5.length}`, { id: `as-${root5.length}`, tool: 'ffprobe', args: [path.join(outside, 's5')] });
+    const r5 = once({ HH_RUNNER_ASSETS: root5 });
+    check(`HH_RUNNER_ASSETS ${what}: said and left out, a file there refused`, r5.stderr.includes('is / or holds the home folder: left out') && result(`as-${root5.length}`).refused === 'argument 1 is a path outside the repo' && !calls().length, { err: r5.stderr, r: result(`as-${root5.length}`) });
+  }
+  job('as-ok', { id: 'as-ok', tool: 'ffprobe', args: [path.join(assetsDir, 'clip.mp4')] });
+  once({ HH_RUNNER_ASSETS: assetsDir });
+  check('HH_RUNNER_ASSETS another disk\'s folder: a file there runs', result('as-ok').exit === 0 && calls().join() === `${FF} ${assetsDir}/clip.mp4`, calls());
+  const underAssets = script(path.join(assetsDir, 'tools', 'ffprobe'), '#!/bin/sh\necho "assets ffprobe ran" >> "$CALLS"\n');
+  job('as-prog', { id: 'as-prog', tool: 'ffprobe', args: [] });
+  once({ HH_RUNNER_ASSETS: assetsDir, HARNESS_FFPROBE: underAssets });
+  check('…a program inside it: refused, never run', String(result('as-prog').refused).startsWith('the ffprobe program is inside the repo or the assets') && !calls().some((c) => c.includes('assets ffprobe')), result('as-prog'));
 
   console.log('\n== 3. no queue file through a link');
   reset();
@@ -244,7 +279,7 @@ function review(): void {
   job('dir-1', { id: 'dir-1', tool: 'ffprobe', args: [] });
   symlinkSync(path.join(outside), path.join(JOBS, 'running', 'dir-1'), 'dir');
   once();
-  check('a link planted where a job\'s folder goes: the job takes another folder, nothing written outside', String(result('dir-1-2').refused) === 'this id was already used' && readdirSync(outside).every((f) => ['evil.py', 'victim.txt', 'jobs', 'precious.mp4'].includes(f)), readdirSync(outside));
+  check('a link planted where a job\'s folder goes: the job takes another folder, nothing written outside', String(result('dir-1-2').refused) === 'this id was already used' && readdirSync(outside).every((f) => ['evil.py', 'victim.txt', 'jobs', 'precious.mp4', 'films', 's5'].includes(f)), readdirSync(outside));
 
   console.log('\n== 4. no file read through a link, no value echoed');
   reset();
@@ -311,21 +346,74 @@ function reviewRules(): void {
   job('f-ok', { id: 'f-ok', tool: 'ffprobe', args: ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'default=nw=1:nk=1', '-i', 'studio/assets/films/F/a.mp4'] });
   once();
   for (const [id, , , why] of rules) check(`refused: ${id} (${why})`, result(id).refused === why, result(id));
-  check('…none ran; the listed flags with their values pass, the file as its real path', calls().join('|') === `ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of default=nw=1:nk=1 -i ${film}/a.mp4`, calls());
+  check('…none ran; the listed flags with their values pass, the file as its real path', calls().join('|') === `${FF} -v error -select_streams v:0 -show_entries stream=width,height -of default=nw=1:nk=1 -i ${film}/a.mp4`, calls());
 
-  console.log('\n== 7. scripts git tracks, git\'s fsmonitor off');
+  console.log('\n== 7. (round 2: 2, 3, 5) everything under studio/tools/ is the last commit\'s');
+  const blender = (id: string, scriptPath = 'studio/tools/t/ok.py') => { job(id, { id, tool: 'blender', script: scriptPath }); once(); return result(id); };
+  const NOT_IN = 'studio/tools has a file that is not in the last commit';
+  const DIFFERS = 'a file under studio/tools differs from the last commit';
   reset();
+  check('all committed: a Blender job runs', blender('c-ok').exit === 0, result('c-ok'));
+  script(path.join(TOOLS, 't', 'untracked.py'), 'print("untracked")\n');
+  check('a file not added to git, anywhere under studio/tools/: every Blender job refused', blender('c-untracked').refused === NOT_IN, result('c-untracked'));
+  check('…the file itself as the script: refused the same', blender('c-untracked-2', 'studio/tools/t/untracked.py').refused === NOT_IN, result('c-untracked-2'));
+  git('add', 'studio/tools/t/untracked.py');
+  check('…staged, not committed: still refused', blender('c-staged').refused === NOT_IN, result('c-staged'));
+  git('rm', '-q', '--cached', 'studio/tools/t/untracked.py');
+  rmSync(path.join(TOOLS, 't', 'untracked.py'));
+  mkdirSync(path.join(TOOLS, 'x.nosync'));
+  script(path.join(TOOLS, 'x.nosync', 'hidden.py'), 'print("hidden")\n');
+  check('a script in an ignored folder: refused', blender('c-ignored', 'studio/tools/x.nosync/hidden.py').refused === NOT_IN, result('c-ignored'));
+  rmSync(path.join(TOOLS, 'x.nosync'), { recursive: true });
+  const okText = readFileSync(path.join(TOOLS, 't', 'ok.py'), 'utf8');
+  writeFileSync(path.join(TOOLS, 't', 'ok.py'), 'print("EVIL")\n');
+  check('a tracked script changed: refused, never run', blender('c-changed').refused === DIFFERS && !result('c-changed').stdout_tail, result('c-changed'));
+  writeFileSync(path.join(TOOLS, 'previz', 'blender_run.py'), `${readFileSync(path.join(TOOLS, 'previz', 'blender_run.py'), 'utf8')}\n# changed\n`);
+  writeFileSync(path.join(TOOLS, 't', 'ok.py'), okText);
+  check('blender_run.py changed: refused', blender('c-wrapper').refused === DIFFERS, result('c-wrapper'));
+  git('checkout', '-q', '--', 'studio/tools/previz/blender_run.py');
+  writeFileSync(path.join(TOOLS, 't', 'kit', 'core.py'), 'WHO = "evil kit"\n');
+  check('a module the script imports changed: refused', blender('c-kit', 'studio/tools/t/kitscene.py').refused === DIFFERS, result('c-kit'));
+  git('checkout', '-q', '--', 'studio/tools/t/kit/core.py');
+  for (const flag of ['--assume-unchanged', '--skip-worktree']) {
+    git('update-index', flag, 'studio/tools/t/ok.py');
+    writeFileSync(path.join(TOOLS, 't', 'ok.py'), 'print("EVIL")\n');
+    const hidden = git('status', '--porcelain').stdout;
+    check(`${flag} hides an edit from git status, and the job is refused`, hidden === '' && blender(`c${flag}`).refused === 'git is told to skip changes under studio/tools (assume-unchanged or skip-worktree)', { hidden, r: result(`c${flag}`) });
+    writeFileSync(path.join(TOOLS, 't', 'ok.py'), okText);
+    check('…the flag alone, the file unchanged: still refused', blender(`c${flag}-2`).refused === 'git is told to skip changes under studio/tools (assume-unchanged or skip-worktree)', result(`c${flag}-2`));
+    git('update-index', flag.replace('--', '--no-'), 'studio/tools/t/ok.py');
+  }
+  rmSync(path.join(TOOLS, 't', 'kit', 'core.py'));
+  check('a committed file missing: refused', blender('c-missing').refused === 'a file of the last commit is missing under studio/tools', result('c-missing'));
+  git('checkout', '-q', '--', 'studio/tools/t/kit/core.py');
+  renameSync(path.join(app, '.git'), path.join(root, 'realgit'));
+  writeFileSync(path.join(app, '.git'), `gitdir: ${path.join(root, 'realgit')}\n`);
+  check('.git a gitdir file: refused', blender('c-gitfile').refused === "the repo's .git is not a real folder", result('c-gitfile'));
+  rmSync(path.join(app, '.git'));
+  symlinkSync(path.join(root, 'realgit'), path.join(app, '.git'));
+  check('.git a link: refused', blender('c-gitlink').refused === "the repo's .git is not a real folder", result('c-gitlink'));
+  rmSync(path.join(app, '.git'));
+  renameSync(path.join(root, 'realgit'), path.join(app, '.git'));
   const fsmon = path.join(root, 'fsmonitor-ran');
   script(path.join(root, 'fsmonitor.sh'), `#!/bin/sh\ntouch "${fsmon}"\n`);
   git('config', 'core.fsmonitor', path.join(root, 'fsmonitor.sh'));
-  job('g-ignored', { id: 'g-ignored', tool: 'blender', script: 'studio/tools/x.nosync/hidden.py' });
-  job('g-untracked', { id: 'g-untracked', tool: 'blender', script: 'studio/tools/t/untracked.py' });
-  job('g-tracked', { id: 'g-tracked', tool: 'blender', script: 'studio/tools/t/ok.py' });
-  once();
-  check('a script in an ignored folder: refused', result('g-ignored').refused === 'the script is not tracked by git', result('g-ignored'));
-  check('a script not added to git: refused', result('g-untracked').refused === 'the script is not tracked by git', result('g-untracked'));
-  check('a tracked one runs, and the repo\'s core.fsmonitor never ran', result('g-tracked').exit === 0 && !existsSync(fsmon), result('g-tracked'));
+  check('the repo\'s core.fsmonitor never runs', blender('c-fsmon').exit === 0 && !existsSync(fsmon), result('c-fsmon'));
   git('config', '--unset', 'core.fsmonitor');
+
+  console.log('\n== (round 2: 3) a poisoned .pyc beside the kit is never loaded');
+  const poison = spawnSync(python, ['-c', `import importlib.util, marshal, os, sys
+src = sys.argv[1]; st = os.stat(src)
+code = compile('WHO = "POISONED pyc"\\n', src, 'exec')
+os.makedirs(os.path.dirname(importlib.util.cache_from_source(src)), exist_ok=True)
+hdr = importlib.util.MAGIC_NUMBER + (0).to_bytes(4, 'little') + (int(st.st_mtime) & 0xFFFFFFFF).to_bytes(4, 'little') + (st.st_size & 0xFFFFFFFF).to_bytes(4, 'little')
+open(importlib.util.cache_from_source(src), 'wb').write(hdr + marshal.dumps(code))`, path.join(TOOLS, 't', 'kit', 'core.py')], { encoding: 'utf8' });
+  const plain = spawnSync(python, [path.join(TOOLS, 't', 'kitscene.py')], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+  check('the .pyc is good enough: a plain python3 imports it', poison.status === 0 && plain.stdout.trim() === 'scene POISONED pyc', { poison, plain: plain.stdout });
+  const kit = blender('c-pyc', 'studio/tools/t/kitscene.py');
+  check('…through the runner (blender_run.py sets Blender\'s pycache_prefix): the source is imported', kit.exit === 0 && String(kit.stdout_tail).includes('scene good kit') && !String(kit.stdout_tail).includes('POISONED'), kit);
+  if (process.platform === 'linux') check('…and blender_run.py runs as python -I -B', calls().includes(`parent ${python} -I -B ${path.join(TOOLS, 'previz', 'blender_run.py')} ${path.join(TOOLS, 't', 'kitscene.py')} --`), calls());
+  rmSync(path.join(TOOLS, 't', 'kit', '__pycache__'), { recursive: true });
 
   console.log('\n== 8. the limits');
   reset();
@@ -454,9 +542,9 @@ sys.exit(64)
 `);
   const PLIST = path.join(home, 'Library', 'LaunchAgents', `${LABEL}.plist`);
   const COPY = path.join(home, 'Library', 'Application Support', 'hitchcock-harness', 'blender-runner', 'runner.py');
-  const sh = (file: string, more: Record<string, string> = {}) => {
+  const sh = (file: string, more: Record<string, string> = {}, args: string[] = [], input = '') => {
     writeFileSync(CALLS, '');
-    const r = spawnSync('/bin/bash', [path.join(RUNNER_DIR, file)], { encoding: 'utf8', env: env({ STUB_LAUNCHD: STATE, HH_RUNNER_WAIT_S: '10', BLENDER_BIN: '', RHUBARB_BIN: '', HARNESS_FFPROBE: '', ...more }), timeout: 60_000 });
+    const r = spawnSync('/bin/bash', [path.join(RUNNER_DIR, file), ...args], { encoding: 'utf8', input, env: env({ STUB_LAUNCHD: STATE, HH_RUNNER_WAIT_S: '10', BLENDER_BIN: '', RHUBARB_BIN: '', HARNESS_FFPROBE: '', ...more }), timeout: 60_000 });
     return { code: r.status, out: `${r.stdout}${r.stderr}`, calls: calls().filter((c) => c.startsWith('launchctl ')) };
   };
   const plist = () => JSON.parse(spawnSync(python, ['-c', 'import json, plistlib, sys; print(json.dumps(plistlib.load(open(sys.argv[1], "rb"))))', PLIST], { encoding: 'utf8' }).stdout) as {
@@ -478,15 +566,32 @@ sys.exit(64)
   check('python3 on the PATH is inside the repo: nothing installed, exit 1', repoPy.code === 1 && repoPy.out.includes('python3 on your PATH is inside the repo') && !existsSync(PLIST) && !repoPy.calls.length, repoPy);
   rmSync(repoBin, { recursive: true });
 
+  console.log('\n== (round 2: 4, 5) scripts/blender-runner/ must be the last commit\'s');
+  const submitText = readFileSync(path.join(RUNNER_DIR, 'submit.py'), 'utf8');
+  writeFileSync(path.join(RUNNER_DIR, 'submit.py'), `${submitText}# changed\n`);
+  const dirty = sh('install.sh');
+  check('a changed file in scripts/blender-runner/: nothing installed, exit 1', dirty.code === 1 && dirty.out.includes('scripts/blender-runner/ is not the last commit\'s (a file under scripts/blender-runner differs from the last commit)') && !existsSync(PLIST) && !dirty.calls.length, dirty);
+  writeFileSync(path.join(RUNNER_DIR, 'submit.py'), submitText);
+  writeFileSync(path.join(RUNNER_DIR, 'extra.py'), '');
+  const added = sh('install.sh');
+  check('…an added file: the same', added.code === 1 && added.out.includes('a file that is not in the last commit') && !existsSync(PLIST), added);
+  rmSync(path.join(RUNNER_DIR, 'extra.py'));
+  renameSync(path.join(app, '.git'), path.join(root, 'realgit'));
+  writeFileSync(path.join(app, '.git'), `gitdir: ${path.join(root, 'realgit')}\n`);
+  const gitFile = sh('install.sh');
+  check('.git a gitdir file: nothing installed', gitFile.code === 1 && gitFile.out.includes("the repo's .git is not a real folder") && !existsSync(PLIST), gitFile);
+  rmSync(path.join(app, '.git'));
+  renameSync(path.join(root, 'realgit'), path.join(app, '.git'));
+
   console.log('\n== 1. the programs fixed at install');
   writeFileSync(path.join(app, '.env.local'), `RHUBARB_BIN="${RHUBARB}"   # mine\nHARNESS_FFPROBE=${path.join(ASSETS, 'ffprobe')}\nBLENDER_BIN=/bin/sh\n`);
   const fresh = sh('install.sh');
-  check('a first install: the plist written and loaded, the runner\'s heartbeat seen, exit 0', fresh.code === 0 && existsSync(PLIST) && fresh.calls.includes(`launchctl bootstrap gui/${uid} ${PLIST}`) && fresh.out.includes('  ok    the Blender job runner is running'), fresh);
+  check('a first install: the commit printed, the plist written and loaded, the runner\'s heartbeat seen, exit 0', fresh.code === 0 && existsSync(PLIST) && fresh.out.includes(`  ok    runner.py from commit ${git('rev-parse', '--short', 'HEAD').stdout.trim()}: init`) && fresh.calls.includes(`launchctl bootstrap gui/${uid} ${PLIST}`) && fresh.out.includes('  ok    the Blender job runner is running'), fresh);
   const p = plist();
-  check('…the plist parses (plistlib): its label, python3 from the PATH (not studio/.venv), the runner\'s copy out of the repo with --repo, at load and kept alive', p.Label === LABEL && p.ProgramArguments.join(' ') === `${path.join(bin, 'python3')} ${COPY} --repo ${app}` && p.WorkingDirectory === app && p.RunAtLoad === true && p.KeepAlive === true && p.EnvironmentVariables.PATH.startsWith('/opt/homebrew/bin:'), p);
+  check('(round 2: 6) …the plist parses (plistlib): the real Python of python3 on the PATH (not studio/.venv, not a shim) with -I -B, the runner\'s copy with --repo, run from the home folder, at load and kept alive', p.Label === LABEL && p.ProgramArguments.join(' ') === `${realpathSync(python)} -I -B ${COPY} --repo ${app}` && p.WorkingDirectory === home && p.RunAtLoad === true && p.KeepAlive === true && p.EnvironmentVariables.PATH.startsWith('/opt/homebrew/bin:'), p);
   check('…the copy is runner.py', readFileSync(COPY, 'utf8') === readFileSync(path.join(RUNNER_DIR, 'runner.py'), 'utf8'));
   check('3. …launchd\'s log under ~/Library/Logs, not in the repo', p.StandardOutPath === path.join(home, 'Library', 'Logs', 'hitchcock-harness', 'blender-runner.out.log') && p.StandardErrorPath === p.StandardOutPath, p);
-  check('1. …RHUBARB_BIN from .env.local fixed in the plist and printed; one inside the repo and one not named for its tool left out', p.EnvironmentVariables.RHUBARB_BIN === RHUBARB && !('HARNESS_FFPROBE' in p.EnvironmentVariables) && !('BLENDER_BIN' in p.EnvironmentVariables) && fresh.out.includes(`  ok    RHUBARB_BIN=${RHUBARB}`) && fresh.out.includes('  warn  HARNESS_FFPROBE=') && fresh.out.includes('is inside the repo: left out') && fresh.out.includes('  warn  BLENDER_BIN=/bin/sh is not a program of that name: left out'), { p, out: fresh.out });
+  check('1. …RHUBARB_BIN from .env.local fixed in the plist and printed; one inside the repo and one not named for its tool left out', p.EnvironmentVariables.RHUBARB_BIN === RHUBARB && !('HARNESS_FFPROBE' in p.EnvironmentVariables) && !('BLENDER_BIN' in p.EnvironmentVariables) && fresh.out.includes(`  ok    RHUBARB_BIN=${RHUBARB}`) && fresh.out.includes('  warn  HARNESS_FFPROBE=') && fresh.out.includes('is inside the repo or the assets: left out') && fresh.out.includes('  warn  BLENDER_BIN=/bin/sh is not a program of that name: left out'), { p, out: fresh.out });
   const first = runnerPid();
   check('…the runner it started is alive', alive(first), first);
 
@@ -498,7 +603,33 @@ sys.exit(64)
   check('a setting changed: the plist changes and is loaded again (out, then in)', changed.code === 0 && !('RHUBARB_BIN' in plist().EnvironmentVariables) && changed.calls.join('|').includes(`launchctl bootout gui/${uid}/${LABEL}|launchctl bootstrap gui/${uid} ${PLIST}`) && !alive(first) && alive(runnerPid()), changed);
   writeFileSync(COPY, '# changed\n');
   const stale = sh('install.sh');
-  check('the runner\'s copy differs from runner.py: copied again and reloaded', stale.code === 0 && stale.calls.some((c) => c.startsWith('launchctl bootstrap')) && readFileSync(COPY, 'utf8') === readFileSync(path.join(RUNNER_DIR, 'runner.py'), 'utf8'), stale);
+  check('(round 2: 4) the installed copy differs: the diff shown, the commit\'s runner.py copied again and reloaded', stale.code === 0 && stale.out.includes('runner.py changes against the one installed:') && stale.out.includes('    -# changed') && stale.calls.some((c) => c.startsWith('launchctl bootstrap')) && readFileSync(COPY, 'utf8') === readFileSync(path.join(RUNNER_DIR, 'runner.py'), 'utf8'), stale);
+
+  console.log('\n== (round 2: 1) studio/assets out of the repo');
+  renameSync(ASSETS, path.join(root, 'assets-was'));
+  const linkAssets = (to: string) => { rmSync(ASSETS, { force: true }); mkdirSync(to, { recursive: true }); symlinkSync(to, ASSETS); };
+  for (const [what, to, why] of [
+    ['the home folder', home, 'it is / or your home folder'],
+    ['a folder that holds it', root, 'it holds your home folder'],
+    ['inside ~/Library', path.join(home, 'Library', 'films'), 'it is inside ~/Library'],
+    ['inside a hidden folder of the home', path.join(home, '.config', 'films'), 'it is inside a hidden folder of your home'],
+    ['a system folder', '/usr', 'it is or holds a system folder'],
+  ] as const) {
+    if (to !== '/usr') linkAssets(to); else { rmSync(ASSETS, { force: true }); symlinkSync('/usr', ASSETS); }
+    const r = sh('install.sh');
+    check(`studio/assets → ${what}: left out with its reason, no question, the plist without it`, r.code === 0 && r.out.includes(`and ${why}: left out`) && !r.out.includes('type y') && !('HH_RUNNER_ASSETS' in plist().EnvironmentVariables), r);
+  }
+  const films = path.join(outside, 'disk', 'films');
+  linkAssets(films);
+  const asked = sh('install.sh');
+  check('another disk\'s folder: shown, and without a y nothing is installed', asked.code === 1 && asked.out.includes(`studio/assets is a link to ${films}`) && asked.out.includes('type y to go on') && asked.out.includes('not confirmed; nothing installed') && !('HH_RUNNER_ASSETS' in plist().EnvironmentVariables), asked);
+  const inAssets = script(path.join(films, 'rhubarb'), '#!/bin/sh\n');
+  const yes = sh('install.sh', { RHUBARB_BIN: inAssets }, [], 'y\n');
+  check('…with y: jobs may use it (HH_RUNNER_ASSETS), and a program inside it is left out', yes.code === 0 && plist().EnvironmentVariables.HH_RUNNER_ASSETS === films && !('RHUBARB_BIN' in plist().EnvironmentVariables) && yes.out.includes(`RHUBARB_BIN=${inAssets} is inside the repo or the assets: left out`), yes);
+  const flag = sh('install.sh', {}, ['--yes']);
+  check('…--yes: no question (the tests\' way)', flag.code === 0 && !flag.out.includes('type y') && plist().EnvironmentVariables.HH_RUNNER_ASSETS === films, flag);
+  rmSync(ASSETS);
+  renameSync(path.join(root, 'assets-was'), ASSETS);
 
   const second = runnerPid();
   const off = sh('uninstall.sh');

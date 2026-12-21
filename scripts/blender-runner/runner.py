@@ -3,20 +3,26 @@
 of this repo folder (which the sandbox shares live), one at a time and in order, and writes each one's result beside it,
 so nobody has to carry runs between the sandbox and the Mac. scripts/blender-runner/install.sh copies this file out of
 the repo and has launchd keep it running; README.md beside it says what a job may do and why.
-    python3 runner.py [--repo <the repo folder>] [--once]
+    python3 -I -B runner.py [--repo <the repo folder>] [--once | --check <folder>]
 --repo is the folder the queue is in (install.sh gives it; else the folder this file is in, two up). --once runs what
-is in the inbox, then exits (the tests); without it, it looks for a new job every second, for ever.
+is in the inbox, then exits (the tests); without it, it looks for a new job every second, for ever. --check says
+whether a folder of the repo is the last commit's (install.sh, for scripts/blender-runner/), exit 0 or 1.
 
 The sandbox can write anything in the repo folder, ignored files included, so nothing there may choose what runs:
   - the programs come from the runner's own environment, which install.sh fixed in the plist (BLENDER_BIN, RHUBARB_BIN,
     HARNESS_FFPROBE, PATH, HH_RUNNER_ASSETS); .env.local is never read here. A program, git and this Python must be
-    outside the repo (with every link followed), and a program's file must carry its tool's name;
+    outside the repo and the assets (with every link followed), and a program's file must carry its tool's name; an
+    HH_RUNNER_ASSETS of / (or one that holds the home folder) is left out;
   - every file of the queue is opened through its folder, never through a link: new files are created exclusively
     (under a random name, then moved in), files are read only when they are regular files, and the queue's folders
     must be real folders (when they are not, it says so in its own log and waits);
-  - a Blender script must be a .py file inside studio/tools/ (every link followed) that git tracks; it runs through
-    studio/tools/previz/blender_run.py, never in its fast lane (its flags and build_location.py are refused);
-  - ffprobe and Rhubarb take only the flags on their lists below (no output files, no forced formats, no lavfi);
+  - a Blender script must be a .py file inside studio/tools/ (every link followed), and everything under studio/tools/
+    must be the last commit's, byte for byte, with nothing else there (__pycache__ aside: Blender keeps its compiled
+    files elsewhere, see blender_run.py), and nothing git is told to skip; git runs with the repo's .git named outright
+    (a real folder), no fsmonitor and no hooks. The script runs through studio/tools/previz/blender_run.py, started
+    with python -I -B, never in its fast lane (its flags and build_location.py are refused);
+  - ffprobe and Rhubarb take only the flags on their lists below (no output files, no forced formats, no lavfi), and
+    ffprobe always gets -protocol_whitelist file and a -format_whitelist of the formats a film uses;
   - every file argument (any value of ffprobe and Rhubarb that is not a flag's word; for Blender, any value with a /, or
     starting with ~ or .) must, with every link followed, land inside the repo or inside HH_RUNNER_ASSETS (studio/assets'
     real place, when it is a link to another disk), and the program gets that real path; a URL or protocol
@@ -35,7 +41,7 @@ past timeout_s the group is stopped (TERM, then KILL 5 s later), and what is lef
 (best effort: a process that starts a group of its own escapes). result.json: {exit, signal, started, finished, seconds,
 refused?, timed_out?, stopped?, error?, stdout_tail, stderr_tail}; the tails are the last 8 KB of each log. A job left in
 running/ by a runner that stopped is moved to done/ at the next start, marked "lost". Standard library only, Python 3.9+."""
-import fcntl, json, os, re, shutil, signal, stat, subprocess, sys, time
+import fcntl, hashlib, json, os, re, shutil, signal, stat, subprocess, sys, time
 
 ID = re.compile(r'[a-z0-9-]{1,64}')
 TOOLS = ('blender', 'rhubarb', 'ffprobe')
@@ -61,6 +67,8 @@ FFPROBE_FLAGS = {f: None for f in ('-hide_banner', '-show_format', '-show_stream
 FFPROBE_FLAGS.update({'-v': LEVEL, '-loglevel': LEVEL, '-i': PATH, '-select_streams': re.compile(r'[a-z0-9:#.]{1,32}'),
                       '-show_entries': re.compile(r'[A-Za-z0-9_=,:]{1,512}'), '-read_intervals': re.compile(r'[0-9%+#.:,-]{1,128}'),
                       '-of': re.compile(r'[a-z]{1,16}(=[A-Za-z0-9_=:,.]{0,128})?'), '-print_format': re.compile(r'[a-z]{1,16}(=[A-Za-z0-9_=:,.]{0,128})?')})
+# put before every ffprobe job's own args: local files only, and only the formats a film uses
+FFPROBE_FIRST = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,wav,mp3,aac,flac,ogg,mpegts']
 RHUBARB_FLAGS = {f: None for f in ('-q', '--quiet', '--machineReadable', '--version', '--datUsePrestonBlair')}
 RHUBARB_FLAGS.update({'-f': re.compile(r'tsv|xml|json|dat'), '--exportFormat': re.compile(r'tsv|xml|json|dat'),
                       '-r': re.compile(r'pocketSphinx|phonetic'), '--recognizer': re.compile(r'pocketSphinx|phonetic'),
@@ -82,10 +90,16 @@ class Stop(BaseException):
 
 
 def configure(repo):
+    """the repo and the roots a file argument may be in; a reason when HH_RUNNER_ASSETS is left out (/, or a folder that
+    holds the home folder)"""
     global REPO, ROOTS
     REPO = os.path.realpath(repo)
-    assets = os.environ.get('HH_RUNNER_ASSETS')
-    ROOTS = (REPO,) + ((os.path.realpath(assets),) if assets else ())
+    ROOTS = (REPO,)
+    assets = os.path.realpath(os.environ['HH_RUNNER_ASSETS']) if os.environ.get('HH_RUNNER_ASSETS') else None
+    if assets and (assets == os.sep or inside(os.path.realpath(os.path.expanduser('~')), assets)):
+        return 'HH_RUNNER_ASSETS %r is / or holds the home folder: left out' % assets
+    if assets: ROOTS += (assets,)
+    return None
 
 
 def now():
@@ -222,10 +236,14 @@ def beat(q, job_id):
 
 # ---- what a job may run
 
+def in_roots(path):
+    return any(inside(path, r) for r in ROOTS)
+
+
 def outside_program(p):
-    """a program's real path when it is an executable file outside the repo, else None"""
+    """a program's real path when it is an executable file outside the repo and the assets, else None"""
     real = os.path.realpath(p) if p else ''
-    return real if real and not inside(real, REPO) and os.path.isfile(real) and os.access(real, os.X_OK) else None
+    return real if real and not in_roots(real) and os.path.isfile(real) and os.access(real, os.X_OK) else None
 
 
 def program(name):
@@ -239,8 +257,8 @@ def program(name):
     real = outside_program(found)
     if real and name not in os.path.basename(real).lower(): raise Refused('the %s program is not named %s' % (name, name))
     if not real:
-        raise Refused('the %s program is inside the repo, or is no program: scripts/blender-runner/install.sh sets it' % name
-                      if inside(os.path.realpath(found), REPO) else 'no %s on this Mac: see scripts/blender-runner/README.md' % name)
+        raise Refused('the %s program is inside the repo or the assets: scripts/blender-runner/install.sh sets it' % name
+                      if in_roots(os.path.realpath(found)) else 'no %s on this Mac: see scripts/blender-runner/README.md' % name)
     return real
 
 
@@ -248,7 +266,7 @@ def file_arg(v, i):
     """a file argument: its real path, which must be inside the repo or the assets' real place"""
     if SCHEME.match(v): raise Refused('argument %d is a URL or protocol, not a file' % i)
     real = os.path.realpath(os.path.join(REPO, os.path.expanduser(v)))
-    if not any(inside(real, r) for r in ROOTS): raise Refused('argument %d is a path outside the repo' % i)
+    if not in_roots(real): raise Refused('argument %d is a path outside the repo' % i)
     return real
 
 
@@ -285,16 +303,51 @@ def blender_args(args):
     return out if out[:1] == ['--'] else ['--'] + out
 
 
-def tracked(rel):
-    """whether git tracks the file (git's own config and hooks that could run a program are off)"""
+def git(*args):
+    """git's output for the repo: its .git a real folder, named outright (GIT_DIR, GIT_WORK_TREE), with no config of the
+    system's or the user's, and no fsmonitor or hook (a program the repo's own config could name); Refused when it fails"""
+    dot_git = os.path.join(REPO, '.git')
+    if not stat.S_ISDIR(os.lstat(dot_git).st_mode if os.path.lexists(dot_git) else 0): raise Refused("the repo's .git is not a real folder")
     env = dict(PATH=os.environ.get('PATH', '/usr/bin:/bin'), HOME=os.environ.get('HOME', '/'), LC_ALL='C', GIT_OPTIONAL_LOCKS='0',
-               GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0')
+               GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0', GIT_DIR=dot_git, GIT_WORK_TREE=REPO)
     try:
-        r = subprocess.run([program('git'), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + os.devnull, 'ls-files', '--error-unmatch', '--', rel],
-                           cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        r = subprocess.run([program('git'), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + os.devnull] + list(args), cwd=REPO, env=env,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
-        return False
-    return r.returncode == 0
+        raise Refused('git could not read the repo')
+    if r.returncode: raise Refused('git could not read the repo')
+    return r.stdout
+
+
+def unchanged(folder):
+    """Refused unless every file under the repo's `folder` is the last commit's, byte for byte, and nothing else is there
+    (__pycache__ folders aside, which no job's Python reads): no file changed, added or missing, and none that git is
+    told to skip (assume-unchanged, skip-worktree). Blobs are hashed here, so no filter of .gitattributes ever runs."""
+    head = {}
+    for rec in git('ls-tree', '-r', '-z', 'HEAD', '--', folder).split(b'\0'):
+        if rec:
+            meta, path = rec.split(b'\t', 1)
+            mode, _, oid = meta.split()
+            head[os.fsdecode(path)] = (mode, oid.decode())
+    if any(f[:1].islower() or f[:1] == b'S' for f in git('ls-files', '-v', '-z', '--', folder).split(b'\0') if f):
+        raise Refused('git is told to skip changes under %s (assume-unchanged or skip-worktree)' % folder)
+    seen = set()
+    def unreadable(_):
+        raise Refused('a folder under %s cannot be read' % folder)
+    for d, dirs, files in os.walk(os.path.join(REPO, folder), onerror=unreadable):
+        links = [x for x in dirs if os.path.islink(os.path.join(d, x))]
+        dirs[:] = [x for x in dirs if x not in links and x != '__pycache__']
+        for name in files + links:
+            rel = os.path.relpath(os.path.join(d, name), REPO)
+            mode, oid = head.get(rel, (None, None))
+            if mode is None: raise Refused('%s has a file that is not in the last commit' % folder)
+            path = os.path.join(REPO, rel)
+            if mode == b'120000': data = os.fsencode(os.readlink(path)) if os.path.islink(path) else None
+            else: data = read_file(path, None)
+            if data is None or hashlib.new('sha1' if len(oid) == 40 else 'sha256', b'blob %d\0' % len(data) + data).hexdigest() != oid:
+                raise Refused('a file under %s differs from the last commit' % folder)
+            seen.add(rel)
+    if set(head) - seen: raise Refused('a file of the last commit is missing under %s' % folder)
 
 
 def plan(job, name):
@@ -318,7 +371,7 @@ def plan(job, name):
     script = job.get('script')
     if tool != 'blender':
         if script is not None: raise Refused('only a blender job has a script')
-        return [program(tool)] + flagged(args, RHUBARB_FLAGS if tool == 'rhubarb' else FFPROBE_FLAGS), env, t
+        return [program(tool)] + (FFPROBE_FIRST if tool == 'ffprobe' else []) + flagged(args, RHUBARB_FLAGS if tool == 'rhubarb' else FFPROBE_FLAGS), env, t
     if not isinstance(script, str) or not script or '\0' in script or len(script) > MAX_ARG_LEN:
         raise Refused('a blender job needs its script (a .py under studio/tools/)')
     tools = os.path.join(REPO, 'studio', 'tools')
@@ -328,9 +381,10 @@ def plan(job, name):
     if not inside(real, tools) or not real.endswith('.py') or not os.path.isfile(real):
         raise Refused('the script must be a .py file inside studio/tools/ (links followed)')
     if os.path.basename(real) in FAST_SCRIPTS: raise Refused('the script runs in the fast lane, which a job may not choose')
-    if not tracked(os.path.relpath(real, REPO)): raise Refused('the script is not tracked by git')
+    rest = blender_args(args)
+    unchanged(os.path.join('studio', 'tools'))   # the script, blender_run.py and every module they can import from there
     env['BLENDER_BIN'] = program('blender')
-    return [sys.executable, wrapper, real] + blender_args(args), env, t
+    return [sys.executable, '-I', '-B', wrapper, real] + rest, env, t
 
 
 # ---- running a job
@@ -489,7 +543,12 @@ def on_term(*_):
 def main(argv):
     if any(a in ('-h', '--help') for a in argv): print(__doc__); return 0
     once = '--once' in argv
-    configure(argv[argv.index('--repo') + 1] if '--repo' in argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+    left_out = configure(argv[argv.index('--repo') + 1] if '--repo' in argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+    if '--check' in argv:   # install.sh: whether a folder is the last commit's
+        try: unchanged(argv[argv.index('--check') + 1])
+        except Refused as e: print(e); return 1
+        return 0
+    if left_out: say(left_out)
     if inside(os.path.realpath(sys.executable), REPO):
         say('refused: this Python is inside the repo (%r); run scripts/blender-runner/install.sh' % sys.executable); return 1
     signal.signal(signal.SIGTERM, on_term)
