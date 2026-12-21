@@ -1,7 +1,8 @@
 'use client';
 // One generation as the go shows it: the scene, its shots, the prompt text (with its diff to the version before),
 // every reference of the media list at the number the prompt cites it by, the check's verdict, the prompt QC and
-// the credits. Used for every scene on /films/[film]/go and for one scene in the Scene page's prompt panel.
+// the credits. Used for every scene on /films/[film]/go and for one scene in the Scene page's prompt panel. A scene on
+// Blender sends no prompt and no references: its card shows its shots and its render quote, "0 cr · about 14 min to render".
 // Every click adds a chip to "Alma sees"; nothing here spends. design/boards/Scene-S9.dc.html "prompt → quote → go".
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
@@ -14,13 +15,14 @@ import { QCChip } from '@/components/shell/QCChip';
 import { Badge, Btn } from '@/components/shell/atoms';
 import { IconChevronDown, IconFile } from '@/components/shell/icons';
 import { Media, isVideoPath, mediaUrl } from '@/components/media/Media';
-import { creditsBasis, fmtCr } from './lib';
+import { creditsBasis, fmtCr, isRender, renderWords } from './lib';
 import { cn } from '@/lib/utils';
 import { Reveal } from '@/components/shell/Reveal';
 import { useFilm } from '@/components/data/film';
 import { refData } from '@/components/lib/refPick';
 import { capWords } from '@/components/lib/refBlock';
 import { sceneLabel } from '@/lib/scene-id';
+import { videoOf } from '@/lib/video';
 
 const CLAMP = 12;
 
@@ -221,12 +223,12 @@ export function PromptQC({ scene, s }: { scene: GoScene; s: FilmState }) {
   return <QCChip spec={qcSpec('prompt')} targets={withPickupCheck(s, 'prompt', { target: scene.id, label: `${scene.id} prompt${v ? ` ${v}` : ''}`, entry: qcEntry(s, 'prompt', scene.id), ready: !!v, waitsFor: v ? `${scene.id} prompt ${v}` : `${scene.id}'s first prompt` })} />;
 }
 
-/** "≈ 75 cr", the basis on hover. */
+/** "≈ 75 cr", or a Blender scene's "0 cr · about 14 min to render"; the basis on hover. */
 export function Credits({ scene, review, big }: { scene: GoScene; review?: GoReview; big?: boolean }) {
   if (scene.credits === undefined) return <span className="text-[12px] text-mute" title={creditsBasis(scene, review)}>no quote</span>;
   return (
     <span title={creditsBasis(scene, review)} className={cn('cursor-help whitespace-nowrap tabular-nums', big ? 'text-[15px] font-semibold' : 'text-[13px] font-medium')}>
-      ≈ {fmtCr(scene.credits)}
+      {isRender(scene) ? renderWords(scene) : <>≈ {fmtCr(scene.credits)}</>}
     </span>
   );
 }
@@ -238,6 +240,8 @@ export function GoSceneCard({ scene, s, review, selected, onSelect, base }: {
   const p = scene.prompt;
   const chip = { id: `scene:${scene.id}`, label: `${scene.id} · ${scene.title}${p ? ` · prompt ${p.version}` : ''}`, ref: p ? repoPath(s.film.folder, s.film.repo, p.path) : undefined };
   const state = scene.ready ? 'Ready' : 'Not ready';
+  const render = isRender(scene);
+  const style = videoOf(s, scene.id).style;
   return (
     <article id={`go-${scene.id}`} aria-label={`${sceneLabel(s.sceneNames, scene.id)} ${scene.title}`}
       className={cn('flex min-w-0 scroll-mt-4 flex-col rounded-[12px] border bg-well', selected ? 'border-sub' : 'border-edge', !scene.ready && 'border-dashed')}>
@@ -251,7 +255,7 @@ export function GoSceneCard({ scene, s, review, selected, onSelect, base }: {
           </span>
           <span className="text-[12.5px] leading-normal text-sub">
             {[scene.duration !== undefined ? `${scene.duration} s generation` : '', scene.shots.length ? `${scene.shots.length} shots` : '',
-              p ? `prompt ${p.version}${scene.versions.length > 1 ? ` of ${scene.versions.length}` : ''}` : 'no prompt',
+              render ? `Blender${style ? ` · ${style}` : ''}` : p ? `prompt ${p.version}${scene.versions.length > 1 ? ` of ${scene.versions.length}` : ''}` : 'no prompt',
               p?.media ? `${p.media.items.length} references` : '',
               scene.lastTake ? `${takeLabel(scene.lastTake.id)}${scene.lastTake.version ? ` from ${scene.lastTake.version}` : ''}${scene.lastTake.date ? ` (${fmtDate(scene.lastTake.date)})` : ''}` : '']
               .filter(Boolean).join(' · ')}
@@ -259,7 +263,7 @@ export function GoSceneCard({ scene, s, review, selected, onSelect, base }: {
         </button>
         <span className="flex flex-none flex-col items-end gap-1.5">
           <Credits scene={scene} review={review} big />
-          <PromptQC scene={scene} s={s} />
+          {!render && <PromptQC scene={scene} s={s} />}
         </span>
       </div>
 
@@ -275,9 +279,11 @@ export function GoSceneCard({ scene, s, review, selected, onSelect, base }: {
           <span className="lbl">Shots</span>
           <ShotStrip scene={scene} />
         </div>
-        <PromptText scene={scene} />
-        <MediaList scene={scene} s={s} />
-        <CheckLine scene={scene} />
+        {!render && <>
+          <PromptText scene={scene} />
+          <MediaList scene={scene} s={s} />
+          <CheckLine scene={scene} />
+        </>}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
