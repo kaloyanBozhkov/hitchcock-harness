@@ -11,10 +11,14 @@ prints the route of the film, or of scene G ("blender, style blocky" or "higgsfi
 --json prints {"video": <the film's route or null>, "of": <G's route>, "warnings": [...]}, the app's own answer field for
 field. Exit 0 on a readable brief, 2 when there is none.
 
-    FILM_VIDEO_LINE, SCENE_VIDEO_LINE   the lines as regex sources (the app's, character for character)
-    FILM_LINE, SCENE_LINE               the same, compiled (case-blind, a line at a time)
+    FILM_VIDEO_LINE, SCENE_VIDEO_LINE   the lines as regex sources (the app's, character for character); the route word
+                                        may be bold, "**Video:** **Blender**, style blocky"
+    ANY_VIDEO_LINE                      any line that starts as one does (":", "=", "for ", or a dash: "—", "–", " - ");
+                                        neither line: a warning, never a silent Higgsfield
+    FILM_LINE, SCENE_LINE, ANY_LINE     the same, compiled (case-blind, a line at a time; ASCII only, as the app's: no
+                                        "ſtyle" for style, no "S٣" for S3)
     STYLE_ID, NOT_STYLE_ID, NO_BRIEF    the style id rule, its words when a name breaks it, the words for a film with no brief
-    brief_video(markdown) -> (video or None, [warnings])   None: the brief has no Video line at all
+    brief_video(markdown) -> (video or None, [warnings])   None: the brief has no Video line that reads
     video_of(video, scene=None) -> {backend, style?}       scene G's line, else its parent's (S2.1b, S2.1, S2), else the film's
     default_video() -> {backend: higgsfield, scenes: {}}  a film with no Video line (a new dict each time)
     read_film(film_dir) -> (brief path, markdown) or None   brief.md, story.md, then a README.md that is not the scaffold's
@@ -26,14 +30,18 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import scene_id
 
 BACKENDS = ('higgsfield', 'blender')
-FILM_VIDEO_LINE = r'^[ \t>*-]*\**[ \t]*video\**[ \t]*[:=][ \t]*\**[ \t]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
-SCENE_VIDEO_LINE = r'^[ \t>*-]*\**[ \t]*video[ \t]+for[ \t]+(' + scene_id.SCENE_NUM + r'[A-Za-z]?)\**[ \t]*[:=][ \t]*\**[ \t]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
+FILM_VIDEO_LINE = r'^[ \t>*-]*video\**[ \t]*[:=][ \t*]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
+SCENE_VIDEO_LINE = r'^[ \t>*-]*video[ \t]+for[ \t]+(' + scene_id.SCENE_NUM + r'[A-Za-z]?)\**[ \t]*[:=][ \t*]*([A-Za-z][A-Za-z0-9_-]*)\**(?:[ \t]*,[ \t]*style[ \t]+([^*\n]+))?'
 STYLE_ID = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 STYLE_ID_RULE = 'lower case, digits and hyphens'
 NOT_STYLE_ID = f'is not a style id ({STYLE_ID_RULE})'
 NO_BRIEF = 'no brief found at {} (brief.md, story.md or README.md with a "# Title" heading)'
-FILM_LINE = re.compile(FILM_VIDEO_LINE, re.I | re.M)
-SCENE_LINE = re.compile(SCENE_VIDEO_LINE, re.I | re.M)
+ANY_VIDEO_LINE = r'^[ \t>*-]*video(?:\**[ \t]*[:=–—]|\**[ \t]+-[ \t]|[ \t]+for[ \t])[^\n]*'
+NOT_A_LINE = 'does not read as a Video line ("- Video: Blender, style <id>" or "- Video for S3: Higgsfield"); the line is ignored'
+FILM_LINE = re.compile(FILM_VIDEO_LINE, re.I | re.M | re.A)
+SCENE_LINE = re.compile(SCENE_VIDEO_LINE, re.I | re.M | re.A)
+ANY_LINE = re.compile(ANY_VIDEO_LINE, re.I | re.M | re.A)
+_EDGES = re.compile(r'^[ \t]+|[ \t\r]+$')                  # a line's spaces at its ends (the app's, as written)
 
 
 def default_video():
@@ -66,14 +74,15 @@ def _route_of(word, raw_style):
 
 
 def brief_video(markdown):
-    """The film's video route from its brief and the warnings; (None, []) when the brief has no Video line at all.
-    The first film line counts, and the first line of each scene (its id as its folder is named), good or bad; a later
-    one is only a warning."""
+    """The film's video route from its brief and the warnings; None when the brief has no Video line that reads. A line
+    that starts as a Video line but reads as neither is a warning, and ignored. The first film line counts, and the first
+    line of each scene (its id as its folder is named), good or bad; a later one is only a warning."""
     films = list(FILM_LINE.finditer(markdown))
     scenes = list(SCENE_LINE.finditer(markdown))
+    read = {m.start() for m in films + scenes}
+    warnings = [f'Video: "{_EDGES.sub("", m.group(0))}" {NOT_A_LINE}' for m in ANY_LINE.finditer(markdown) if m.start() not in read]
     if not films and not scenes:
-        return None, []
-    warnings = []
+        return None, warnings
     video = default_video()
     if films:
         route, problem = _route_of(films[0].group(1), films[0].group(2))

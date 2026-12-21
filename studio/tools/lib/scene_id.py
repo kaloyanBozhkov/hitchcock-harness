@@ -16,15 +16,16 @@ split('.'), or "S2.1-take1-480p.mp4" is cut at the part's dot.
 Shared by tools/blender/film_video.py, tools/film/land.py, tools/takes/record_sent.py, tools/prompts/check.py, tools/lib/script_md.py,
 tools/edit/first_cut.py and tools/previz/timing.py. Tested by tools/lib/test_scene_id.py."""
 import re
+# the patterns are ASCII only (re.A), as the app's JavaScript ones: "S٣" is not S3
 
 SCENE_NUM = r'S\d+(?:\.\d+)?'
-SCENE_ID = re.compile(r'^S\d+(?:\.\d+)?[A-Za-z]?$')
-SCENE_PLAIN = re.compile(r'^S\d+(?:\.\d+)?$')
+SCENE_ID = re.compile(r'^S\d+(?:\.\d+)?[A-Za-z]?$', re.A)
+SCENE_PLAIN = re.compile(r'^S\d+(?:\.\d+)?$', re.A)
 _END = r'(?![A-Za-z0-9_]|\.\d)'                # the id ends here: no letter, digit or further ".<digit>" follows
 SCENE_WORD = SCENE_NUM + _END
 SCENE_WORD_L = SCENE_NUM + r'[A-Za-z]?' + _END   # the same, a letter allowed ("S2b")
 FIX_NAME = r'FIX-[\w-]+(?:\.\d+[\w-]*)*'
-_PARSE = re.compile(r'^S(\d+)(?:\.(\d+))?([A-Za-z])?$')
+_PARSE = re.compile(r'^S(\d+)(?:\.(\d+))?([A-Za-z])?$', re.A)
 
 
 def is_scene_id(s):

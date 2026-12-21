@@ -4,7 +4,7 @@ new_film.py's --video blender --style <id> (a Higgsfield film's files and output
 Each tool case makes its films in a folder of its own under the studio's scratch.nosync/ (no network, no spend); the
 folder is removed after. The Higgsfield film's files and output are compared with fixtures/new-film-higgsfield/, written
 by new_film.py before it had --video."""
-import os, shutil, subprocess, sys, tempfile, unittest
+import os, shutil, subprocess, sys, tempfile, time, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -17,6 +17,7 @@ ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', HARNESS_LIBRARY=os.path.join
 GOLDEN = os.path.join(HERE, 'fixtures', 'new-film-higgsfield')
 NEW_FILM = os.path.join(TOOLS, 'film', 'new_film.py')
 FILM_VIDEO = os.path.join(HERE, 'film_video.py')
+NOT_A_LINE = 'does not read as a Video line ("- Video: Blender, style <id>" or "- Video for S3: Higgsfield"); the line is ignored'
 HIGGS = {'backend': 'higgsfield'}
 BLOCKY = {'backend': 'blender', 'style': 'blocky'}
 
@@ -80,12 +81,44 @@ class Lines(unittest.TestCase):
             self.assertEqual(film_video.video_of(v, g), BLOCKY, g)
 
     def test_whole_words_on_one_line(self):
-        self.assertEqual(self.video('- Video:\nBlender, style blocky\n'), (None, []))      # the route is on the line
+        self.assertEqual(self.video('- Video:\nBlender, style blocky\n'), (None, [f'Video: "- Video:" {NOT_A_LINE}']))   # the route is on the line
         for word in ('Blender3', 'Higgsfield-only'):
             self.assertEqual(self.video(f'- Video: {word}, style blocky'), ({'backend': 'higgsfield', 'scenes': {}},
                              [f'Video: "{word}" is not a video route (Higgsfield or Blender); the film stays on Higgsfield']))
         self.assertEqual(self.video('- Video: Blender, style blocky\n- Video for S3: Blender3')[1],
                          ['Video for S3: "Blender3" is not a video route (Higgsfield or Blender); the line is ignored'])
+
+    def test_bold_route_word(self):
+        for md in ('**Video:** **Blender**, style blocky', '- **Video:** **Blender**, style blocky\n', '> **Video:** **blender**, style blocky.',
+                   '- Video: **Blender**, style blocky', '- **Video: Blender**, style blocky'):
+            self.assertEqual(self.video(md), ({'backend': 'blender', 'style': 'blocky', 'scenes': {}}, []), md)
+        self.assertEqual(self.video('- **Video:** **Blender**, style blocky\n- **Video for S3:** **Higgsfield**\n'),
+                         ({'backend': 'blender', 'style': 'blocky', 'scenes': {'S3': HIGGS}}, []))
+        self.assertEqual(self.video('- **Video:** **Unreal**'), ({'backend': 'higgsfield', 'scenes': {}},
+                         ['Video: "Unreal" is not a video route (Higgsfield or Blender); the film stays on Higgsfield']))
+
+    def test_near_misses_are_warned(self):
+        for line in ('- Video:', '- Video: "Blender", style blocky', '- **Video:** _Blender_', '- Video = 3D', '> Video: ***',
+                     '- Video for S3.x: Higgsfield', '- Video for S3 Higgsfield', '- Video for the trailer: Blender',
+                     '- Video for S\u0663: Blender, style k', '- Video \u2014 Blender, style blocky', '- Video\u2013Blender, style blocky',
+                     '- **Video** - Blender, style blocky', '- Video - Blender'):
+            self.assertEqual(self.video(f'# T\n  {line}  \r\n'), (None, [f'Video: "{line}" {NOT_A_LINE}']), line)
+        v, w = self.video('- Video: Blender, style blocky\n- Video: ??\n- Video for S3: Higgsfield\n- Video for S3 - Blender\n')
+        self.assertEqual(v, {'backend': 'blender', 'style': 'blocky', 'scenes': {'S3': HIGGS}})
+        self.assertEqual(w, [f'Video: "- Video: ??" {NOT_A_LINE}', f'Video: "- Video for S3 - Blender" {NOT_A_LINE}'])
+        for md in ('- **Video elements: 1920x1080, 5 s**', '- Video camera: static', '- Videos: two', 'Video games are out',
+                   '- Video-first edit', '- Video -first'):
+            self.assertEqual(self.video(md), (None, []), md)
+
+    def test_ascii_only_as_the_app(self):
+        self.assertEqual(self.video('- Video: Blender, \u017ftyle k'), ({'backend': 'blender', 'scenes': {}}, ['Video: Blender names no style; add ", style <id>"']))
+        self.assertEqual(self.video('- VIDEO: Blender, style k\n- V\u0131deo: Higgsfield\n'), ({'backend': 'blender', 'style': 'k', 'scenes': {}}, []))
+
+    def test_long_star_runs(self):
+        for md in ('*' * 50000, '- Video:' + '*' * 50000, '- Video for S3:' + '*' * 50000 + 'x'):
+            t = time.time()
+            self.video(md)
+            self.assertLess(time.time() - t, 1, md[:16])
 
     def test_bad_lines(self):
         self.assertEqual(self.video('- Video: Unreal'), ({'backend': 'higgsfield', 'scenes': {}},
