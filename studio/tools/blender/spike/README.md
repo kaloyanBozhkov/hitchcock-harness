@@ -138,9 +138,9 @@ angles, not the kit's targets: feet and hands land where its own limbs reach.
 
 ## Mac results
 
-Run on 2026-12-21 on an Apple Silicon Mac (arm64, no Rosetta), Blender 5.3.1. The runbook names branch `blender/m0-spike`; the checkout was on `main`. Nothing was committed.
+Run on 2026-12-21 on an Apple Silicon Mac (arm64), Blender 5.3.1. The runbook names branch `blender/m0-spike`; the checkout was on `main`.
 
-**Not done:** path C (no rigged model to use), lip-sync (c) shape keys (same reason), and every Rhubarb measurement (Rhubarb cannot run on this Mac).
+**Not done:** path C (no rigged model to use) and lip-sync (c) shape keys (same reason). Rhubarb (#4) was run in a second pass, after Rosetta was installed.
 
 ### #2: MCP and the models
 
@@ -219,26 +219,48 @@ The helper table, corrected:
 
 ### #4: lip-sync
 
-The line: "Who left flour all over my counter? Not again." (`say -v Samantha`).
+The line: "Who left flour all over my counter? Not again." (`say -v Samantha`, 3.07 s).
 
-**Rhubarb did not run.** `./setup.sh` installed Rhubarb 1.14.0 as an x86_64 binary; this Mac has no Rosetta, so it fails with `Bad CPU type in executable`. The latest release (1.14.0, 2025-04-03) offers no arm64 build and Homebrew has no formula. A build from source was not completed (the session's permission check blocked the compile). So there is no run time, and no build to recommend from measurement. **Follow-up:** setup installs a lip-sync tool that cannot run on an Apple Silicon Mac without Rosetta.
+**Rhubarb.** The first pass could not run it (no Rosetta, `Bad CPU type in executable`). With Rosetta installed, the setup's 1.14.0 build (x86_64) runs:
 
-Clips a and b therefore use 3-level loudness (RMS) cues in place of Rhubarb's, marked `-rms`. Clip b shows only 3 of the 9 shapes, so it tests placement and not visemes.
+| | Time | Per second of audio |
+|---|---|---|
+| First run | 4.02 s | 1.31 s |
+| Three more runs | 3.51–3.54 s | 1.14–1.15 s |
+
+21 cues, identical in all four runs. There is no arm64 build (release 1.14.0, 2025-04-03; no Homebrew formula), so none was compared. **Recommendation:** keep the official x86_64 build. `./setup.sh` should check for Rosetta, because without it the tool it installs cannot run.
 
 | Clip (`lipsync/`) | Mode | Cues | Mouth keys | `--mouth` | s/frame 480p |
 |---|---|---|---|---|---|
+| `a-blocky-shapes3` | shapes3 | Rhubarb (21) | 17 | 0.23 | 0.22 |
 | `a-blocky-shapes3-rms` | shapes3 | RMS, 3 levels (13) | 12 | 0.23 | 0.22 |
-| `b-cute-visemes9-rms` | visemes9 | RMS, 3 levels (13) | 12 | 0.07 (0.28 sat on the eyebrows) | 0.21 |
+| `b-cute-visemes9` | visemes9 | Rhubarb (21) | 17 | 0.07 | 0.22 |
+| `b-cute-visemes9-rms` | visemes9 | RMS, 3 levels (13) | 12 | 0.07 | 0.21 |
 | `d-blocky-rms-open-close` | open_close | RMS, 2 levels (9) | 8 | 0.23 | 0.26 |
 
-**Timing:** the mouth opens at frames 2, 13, 38 and 54 in all three, the same as the RMS onsets: a lag of 0 frames. This is circular, because the cues come from those onsets, so judge by eye from the `-slow2x.mp4` clips.
+**Timing against the loud onsets** (frames 2, 13, 38, 54 at 24 fps):
+
+- **Rhubarb:** a new shape starts at frames 12, 39 and 54 for the last three onsets, and the mouth is moving from frame 1. The largest lag is 1 frame, within the 2-frame limit.
+- **RMS:** 0 frames, but this is circular, because the cues come from those onsets.
+
+**Rhubarb against RMS:**
+
+| | Rhubarb | RMS |
+|---|---|---|
+| Shapes in clip b | all 9 | 3 (`x`, `b`, `d`) |
+| Pause between the sentences (1.98–2.22 s) | mouth **open** (cue `C`) | closed |
+| Closed in mid-line | once, at frame 31 (`A`) | at every pause |
+| Visible mouth changes, 3-shape card | 9 | 11 |
+| Needs | the line's text, Rosetta, about 1.15 s per audio second | the audio only |
 
 | Mode | Verdict |
 |---|---|
-| shapes3 | Card lands on the painted mouth but is much smaller than it. Go for placement; timing to be judged by eye |
-| visemes9 | Go for placement. **No verdict on visemes** until Rhubarb runs |
-| open_close | Same as shapes3; it is the fallback that works today |
+| visemes9 | **Go with Rhubarb.** All 9 shapes land on the face and the timing is within the limit. The open mouth in the pause needs a fix; gating Rhubarb's cues with the RMS silences is one option, not tested |
+| shapes3 | **Go with RMS, not Rhubarb.** Folding 9 shapes into 3 leaves the mouth open or half open through the pause; RMS closes it |
+| open_close | Go, with RMS, as the fallback when there is no text or no Rhubarb |
 | shape_keys | Not tested: no model with viseme keys (libraries off) |
+
+These verdicts come from the cue data and stills. The owner's eye on the `-slow2x.mp4` clips is still to come. The blocky card is much smaller than the painted mouth in every mode.
 
 ### Script fixes
 
