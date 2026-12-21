@@ -1,5 +1,6 @@
 // The library across films: studio/assets/library/{faces,voices,characters,locations}/<id>/ (HARNESS_LIBRARY)
 // with meta.json and the files, copied (never moved) from the film folders.
+// models/ and styles/ live in the library too, read by models.ts and studio/tools/blender/style.py; they are not kinds.
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -62,12 +63,19 @@ export class LibraryUnavailable extends Error {
   }
 }
 
+/** A library id: an entry's folder name (a library model's too). */
+export const LIBRARY_ID = /^[a-z0-9][a-z0-9-]{0,120}$/;
+
+/** Whether the library can be reached: the studio's assets folder is there (or, for a library elsewhere, its parent). */
+export async function libraryReachable(): Promise<boolean> {
+  const root = libraryRoot();
+  return root.startsWith(harnessConfig().driveRoot + path.sep) ? driveConnected() : isDir(path.dirname(root));
+}
+
 /** The library folder, created on first use; throws when the studio's assets folder (or the test root) is not there. */
 export async function ensureLibrary(w?: Writer): Promise<string> {
   const root = libraryRoot();
-  const onDrive = root.startsWith(harnessConfig().driveRoot + path.sep);
-  if (onDrive && !(await driveConnected())) throw new LibraryUnavailable();
-  if (!onDrive && !(await isDir(path.dirname(root)))) throw new LibraryUnavailable();
+  if (!(await libraryReachable())) throw new LibraryUnavailable();
   for (const k of LIBRARY_KINDS) {
     const d = path.join(root, FOLDER[k]);
     if (!(await isDir(d))) {
@@ -179,7 +187,7 @@ export async function listLibrary(): Promise<LibraryList> {
 }
 
 export async function getEntry(kind: LibraryKind, id: string): Promise<{ meta: LibraryMeta; dir: string } | undefined> {
-  if (!/^[a-z0-9][a-z0-9-]{0,120}$/.test(id)) return undefined;
+  if (!LIBRARY_ID.test(id)) return undefined;
   const dir = path.join(libraryRoot(), FOLDER[kind], id);
   try {
     return { meta: JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8')) as LibraryMeta, dir };

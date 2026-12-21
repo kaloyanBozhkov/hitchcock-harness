@@ -115,7 +115,7 @@ The style is applied in one place, the kit's beauty mode (§2.6). Modelling prom
     - `height`, `rig: {kind: rigid_parts|auto_weights|external, map: <bone-map id>}`, `face: {mouth, shapes map, blink}`, `style` + version, `checks` (proportions, weights, mouth).
   - `turntable.png` and `pick.png`: the turnaround sheet rendered in the film's style. Writing it as `pick.png` lets the existing Cast pages (`src/server/films/read/cast.ts`) show the model with no app change in v1.
 - Template `studio/templates/blender/model.json`; `tools/blender/model.py check`.
-- **Library (post-v1 polish):** `assets/library/characters/<id>/model/`, saved through the existing library store (`src/server/library/store.ts`, copy never move). v1 only reserves the shape.
+- **Library:** `assets/library/models/<id>/v<N>/`, one folder per version, with `meta.json` (rounds, approvals) beside them (#35: `tools/blender/model.py new|next|hand-in|check`, read by `src/server/library/models.ts`; not a library kind).
 - Props and set dressing follow the same provenance rule in `$FILM/blender/assets.json`. CC-BY attributions are listed for the release texts.
 
 ### 2.4 Rigging pipeline

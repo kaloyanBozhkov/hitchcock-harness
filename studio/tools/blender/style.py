@@ -16,7 +16,7 @@ style. A film whose copy differs (another style, or the preset's later version) 
 the one before as blender/style-v<n>.json (n = 1, 2, ...) and makes the brief's Video line name the new style.
 Exit 0 ok, 1 problems or refused, 2 no such style (or no brief).
 
-    SHIPPED, library_dir()                     where the styles live
+    SHIPPED, library_dir(), library_root()     where the styles live; the library itself (model.py's models too)
     LETTERS, MOUTH_IMAGE(_RULE), GENERATOR     the mouth cues; a mouth image name (and its rule in words); a fal endpoint id
     cue_letters(shapes) -> str | None          what is wrong with a shapes map's letters
     DEFAULTS                                   every optional key at its default (face.shapes comes from face.lipsync)
@@ -30,13 +30,13 @@ Exit 0 ok, 1 problems or refused, 2 no such style (or no brief).
     copy(film, style_id=None, replace=False) -> (status, message)   written, same, replaced, refused or missing
 The schema is built with tools/blender/schema.py.
 Standard library only. Tested by tools/blender/test_style.py and the app's scripts/style-presets-test.ts."""
-import argparse, copy as copying, json, os, re, shutil, sys, tempfile
+import argparse, copy as copying, json, os, re, shutil, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import film_video
 from schema import (Leaf, REQUIRED, number, integer, text, one_of, flag, colour, or_null, walk, valid as _valid,
-                    got as _got, n as _n, is_num as _is_num, read as _read, rel)
+                    got as _got, n as _n, is_num as _is_num, read as _read, rel, write_whole as _write)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
@@ -234,10 +234,15 @@ def read(path):
     return _read(path, problems)
 
 
-def library_dir():
-    """Your own styles: HARNESS_LIBRARY, else <HARNESS_DRIVE_ROOT or the studio's assets>/library, then styles/."""
+def library_root():
+    """The library, as the app reads it: HARNESS_LIBRARY, else <HARNESS_DRIVE_ROOT or the studio's assets>/library."""
     lib = os.environ.get('HARNESS_LIBRARY') or os.path.join(os.environ.get('HARNESS_DRIVE_ROOT') or os.path.join(STUDIO, 'assets'), 'library')
-    return os.path.join(os.path.expanduser(lib), 'styles')
+    return os.path.expanduser(lib)
+
+
+def library_dir():
+    """Your own styles: the library's styles/."""
+    return os.path.join(library_root(), 'styles')
 
 
 def _file(root, name):
@@ -356,26 +361,6 @@ def _brief_text(path):
             return fh.read()
     except (OSError, UnicodeDecodeError):
         return None
-
-
-def _write(path, text, like=None):
-    """Write a file whole or not at all: a temp file in the same folder, then moved into its place. like: the file
-    whose permissions it takes (else a new file's, by the umask)."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=f'.{os.path.basename(path)}.')
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as fh:
-            fh.write(text)
-        if like:
-            shutil.copymode(like, tmp)
-        else:
-            mask = os.umask(0)
-            os.umask(mask)
-            os.chmod(tmp, 0o666 & ~mask)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
 
 
 def _next_kept(blender):

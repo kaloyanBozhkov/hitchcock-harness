@@ -28,7 +28,7 @@ const s = (v: unknown): string | undefined => (typeof v === 'string' && v.trim()
 export const cleanNote = (v: unknown): string | undefined => s(v)?.replace(/\s+/g, ' ').slice(0, 400);
 
 /** The file, with its symlinks resolved, lies inside the folder (resolved too). A missing file is not refused here. */
-async function realInside(file: string, dir: string): Promise<boolean> {
+export async function realInside(file: string, dir: string): Promise<boolean> {
   const real = await fs.realpath(file).catch(() => undefined);
   if (!real) return true;
   const rel = path.relative(await fs.realpath(dir), real);

@@ -98,8 +98,9 @@ for (const [slug, fw] of watches) {
 }
 
 // scratch, caches, frame dumps and Blender autosaves change often and mean nothing to the pages; the working cut's
-// snapshots (harness/cut-states/, one per step, working.ts) neither: the history file beside them says the same
-const IGNORED = /(\.nosync|__pycache__|\.DS_Store|\.blend1$|\.lock$|\.tmp$|\/harness\/cut-states(\/|$)|\/(fr|frames[^/]*|[^/]*-frames|compare|segs[^/]*)(\/|$))/;
+// snapshots (harness/cut-states/, one per step, working.ts) neither: the history file beside them says the same. The
+// Mac's own files (.DS_Store, AppleDouble ._*) are kept in sync with JUNK in studio/tools/blender/model.py
+const IGNORED = /(\.nosync|__pycache__|\.DS_Store|\/\._[^/]*$|\.blend1$|\.lock$|\.tmp$|\/harness\/cut-states(\/|$)|\/(fr|frames[^/]*|[^/]*-frames|compare|segs[^/]*)(\/|$))/;
 /** Changes deeper than this many folders below the film's folder are not looked at (as chokidar's depth 6 did). */
 const DEPTH = 6;
 

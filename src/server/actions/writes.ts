@@ -57,15 +57,15 @@ export class Writer {
 
   /** Inserts text into a record file at a position the caller computed (the taste.md row). */
   async insertInto(file: string, before: string, inserted: string, after: string, note?: string): Promise<void> {
-    if (!this.dryRun) {
-      // re-read and check nothing moved under us since the caller read it
-      const now = await fs.readFile(file, 'utf8');
-      if (now !== before + after) throw new Error(`${this.show(file)} changed while the harness was writing to it; nothing written`);
-      const tmp = `${file}.harness-tmp`;
-      await fs.writeFile(tmp, before + inserted + after, { flag: 'wx' });
-      await fs.rename(tmp, file);
-    }
+    if (!this.dryRun) await replaceLocked(file, before + after, before + inserted + after, this.show(file));
     await this.log({ op: 'append', where: this.show(file), note });
+  }
+
+  /** Replaces a record file whole (a library model's meta.json), once it still holds `before`: re-read, compared and
+   *  written under its lock (replaceLocked). */
+  async replaceWhole(file: string, before: string, text: string, note?: string): Promise<void> {
+    if (!this.dryRun) await replaceLocked(file, before, text, this.show(file));
+    await this.log({ op: 'write', where: this.show(file), note });
   }
 
   /** A file of the harness's own that the caller wrote itself (harness/answers.json): logged like the rest. */
@@ -77,6 +77,75 @@ export class Writer {
   async ran(cmd: string, where: string, note?: string): Promise<void> {
     await this.log({ op: 'run', where, from: cmd, note });
   }
+}
+
+/** A write refused because the file changed, or another writer kept its lock: nothing was written. */
+export class WriteRefused extends Error {}
+
+/** `<file>.lock`: one writer of a record file at a time, the harness's or a studio tool's (studio/tools/blender/schema.py
+ *  takes the same lock, with the same tries and the same stale age). */
+const LOCK_TRIES = 20;
+const LOCK_WAIT_MS = 50;
+const LOCK_STALE_MS = 30000;
+
+const age = (p: string): Promise<number | undefined> => fs.stat(p).then((st) => Date.now() - st.mtimeMs, () => undefined);
+
+/** Takes a lock older than LOCK_STALE_MS (a writer that died) out of the way; true when the lock may be tried again at
+ *  once. Only the waiter that makes `<lock>.takeover`, exclusively, may remove it, and only after looking at it again:
+ *  so of two waiters only one takes a stale lock, and none removes a fresh one made meanwhile. As schema.py's _stale. */
+async function takeStale(lock: string): Promise<boolean> {
+  const was = await age(lock);
+  if (was === undefined) return true;                      // let go of meanwhile
+  if (was <= LOCK_STALE_MS) return false;
+  const take = `${lock}.takeover`;
+  try {
+    await (await fs.open(take, 'wx')).close();
+  } catch {
+    if (((await age(take)) ?? 0) > LOCK_STALE_MS) await fs.rm(take, { force: true });   // a waiter that died taking over
+    return false;
+  }
+  try {
+    if (((await age(lock)) ?? 0) > LOCK_STALE_MS) await fs.rm(lock, { force: true });
+  } finally {
+    await fs.rm(take, { force: true });
+  }
+  return true;
+}
+
+async function withLock<T>(file: string, shown: string, run: () => Promise<T>): Promise<T> {
+  const lock = `${file}.lock`;
+  for (let i = 0; ; i++) {
+    try {
+      await (await fs.open(lock, 'wx')).close();
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      if (i < LOCK_TRIES - 1 && (await takeStale(lock))) continue;
+      if (i >= LOCK_TRIES - 1) throw new WriteRefused(`${shown} is being written by another writer (${path.basename(lock)}); nothing written, try again`);
+      await new Promise((r) => setTimeout(r, LOCK_WAIT_MS));
+    }
+  }
+  try {
+    return await run();
+  } finally {
+    await fs.rm(lock, { force: true });
+  }
+}
+
+/** Writes `text` to `file` whole, holding its lock, once the file still holds `expected`; the temporary file has a
+ *  name of its own and never stays behind. */
+async function replaceLocked(file: string, expected: string, text: string, shown: string): Promise<void> {
+  await withLock(file, shown, async () => {
+    // re-read and check nothing moved under us since the caller read it
+    if ((await fs.readFile(file, 'utf8')) !== expected) throw new WriteRefused(`${shown} changed while the harness was writing to it; nothing written`);
+    const tmp = `${file}.harness-tmp-${process.pid}-${Math.random().toString(36).slice(2)}`;
+    try {
+      await fs.writeFile(tmp, text, { flag: 'wx' });
+      await fs.rename(tmp, file);
+    } finally {
+      await fs.rm(tmp, { force: true });
+    }
+  });
 }
 
 /** The temporary name copyWhole writes under, beside the target (hidden, and never a name a reader looks for). */
