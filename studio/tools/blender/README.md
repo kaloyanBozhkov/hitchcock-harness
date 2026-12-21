@@ -21,7 +21,7 @@ from the studio folder with `.venv/bin/python`.
   `cast/<CID>-<name>/model/source/` with its receipt and prints the `generated` provenance for `model.json`. The style's
   `poly_budget` and `avoid` words go to the inputs the endpoint takes for them (its catalogue `style_fields`), and the
   quote's words name the faces sent (`C01 Baker model · 15,000 faces`). A film keeps its frozen style: `--style` may name
-  it, and naming another is refused. A film without one (an experiment, `new_film.py` without `--video blender`) needs
+  it, and naming another is refused; a Blender film whose frozen copy is missing takes only its brief's style. A film without one (an experiment, `new_film.py` without `--video blender`) needs
   `--style`, so one film can try several styles, each quote named by its style (`C01 Baker model · style cute v1`).
 - `dialogue.py`: a scene's dialogue track, the film's recorded lines at the previz times (Dialogue track, below).
   `dialogue.py --film <film> --id <G> [--take N | --from <take json>] [--json]`. Tested by `test_dialogue.py` and the

@@ -5,7 +5,8 @@
     python tools/blender/generate.py run <film> --quote <QID> [--timeout SECONDS]
 
 quote: the style is the film's frozen one (blender/style.json); --style may name it, never another (a film keeps its
-frozen style). A film without one (an experiment) needs --style, and its quote's words name the style
+frozen style); a Blender film whose copy is missing takes only the style its brief names (else: run style.py copy).
+A film without one (an experiment) needs --style, and its quote's words name the style
 ("C01 Baker model · style cute v1"). The endpoint is --endpoint, else the style's modelling.generator when it is on and of
 the right kind (else a warning), else the settings' default for text-to-3D (--prompt) or image-to-3D (--image). A prompt
 is assembled from the style and the character line, as prompt.py does; an image is a file inside the film. The style's
@@ -23,7 +24,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'fal'))
-import fallib as fal, model, prompt as prompts, style as styles
+import fallib as fal, film_video, model, prompt as prompts, style as styles
 
 STAGE = '2 Characters'
 
@@ -38,12 +39,24 @@ def _folder(film, cid):
     return os.path.dirname(d)
 
 
+def _brief_style(film):
+    """The style the film's brief names on its Video line (a Blender film), or None (an experiment, a Higgsfield film)."""
+    found = film_video.read_film(film)
+    route = film_video.video_of(film_video.brief_video(found[1])[0]) if found else {}
+    return route.get('style') if route.get('backend') == 'blender' else None
+
+
 def film_style(film, ref=None):
     """The style a quote uses, and whether --style chose it: the film's frozen one (ref may name it, never another), else
-    ref's (a film without one, an experiment). StyleError when ref names another style; NoStyle when there is none."""
+    ref's for a film without one (an experiment). A Blender film whose frozen copy is missing takes only the style its
+    brief names. StyleError when ref names another style; NoStyle when there is none."""
     try:
         st = styles.load(None, film)
     except styles.NoStyle as e:
+        named = _brief_style(film)
+        if named and (not ref or styles.load(ref)['id'] != named):
+            raise styles.NoStyle(f'{e} (the brief says style {named}' + (f', not {ref}' if ref else '')
+                                 + '; a Blender film quotes in its own style)')
         if not ref:
             raise styles.NoStyle(f'{e}, or give --style <id>')
         return styles.load(ref), True

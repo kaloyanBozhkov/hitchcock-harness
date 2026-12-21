@@ -89,6 +89,17 @@ class Generate(Fal):
                                                    'C01 Baker model · style cute v1 · 30,000 faces'])
         self.assertEqual(qs[1]['items'][0]['input']['prompt'], prompts.assemble(styles.load('cute'), 'a baker'))
 
+    def test_blender_film_without_its_copy_takes_only_its_brief_style(self):
+        os.remove(styles.frozen(self.film))
+        for more in ((), ('--style', 'cute')):
+            code, out, err = self.gen('quote', self.film, '--cid', 'C01', '--prompt', 'a baker', *more)
+            self.assertEqual((code, out), (2, ''), more)
+            self.assertIn('run tools/blender/style.py copy --film', err)
+            self.assertIn('(the brief says style blocky' + (', not cute' if more else '') + '; a Blender film quotes in its own style)', err)
+        code, _, err = self.gen('quote', self.film, '--cid', 'C01', '--prompt', 'a baker', '--style', 'blocky')
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(self.quote_file()['what'], 'C01 Anna model · style blocky v1 · 15,000 faces')
+
     def quote_file_in(self, film, qid):
         with open(os.path.join(film, 'fal', 'quotes', f'{qid}.json'), encoding='utf-8') as fh:
             return json.load(fh)
