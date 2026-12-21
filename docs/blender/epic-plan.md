@@ -109,7 +109,7 @@ The style is applied in one place, the kit's beauty mode (§2.6). Modelling prom
 ### 2.3 Cast and asset library (generated and user models)
 - **Per character:** `$FILM/cast/<CID>-<name>/model/`.
   - `source/` holds the file as received or generated (`.glb`/`.fbx`/`.blend`), kept untouched.
-  - `<CID>-model-v<N>.blend` is the normalised, rigged and mouth-set character. A new version is a new file; nothing is overwritten.
+  - `v<N>/<CID>-model-v<N>.blend` is the normalised, rigged and mouth-set character, and `v<N>/model.json` its record (one per version, as #35 stores them). A new version is a new folder; nothing is overwritten.
   - `model.json` records:
     - provenance: `generated` (service, prompt, job id, cost) | `asset` (Poly Haven/Sketchfab/Poly Pizza id, licence, attribution) | `user` (file name);
     - `height`, `rig: {kind: rigid_parts|auto_weights|external, map: <bone-map id>}`, `face: {mouth, shapes map, blink}`, `style` + version, `checks` (proportions, weights, mouth).
@@ -133,7 +133,7 @@ The kit's armature becomes the canonical skeleton. `kit/figures.py` `BONES` has 
 
 ### 2.5 Animation: previz moves → character
 - The scene's previz script (`previz/<G>/…py`, `setup(... reuse=True)`) stays the single source of blocking, timing and cameras. On a Blender film, 5 Previz gains the requirement that every cast member is made with `figure('<TAG>')` and every prop with `prop('<TAG>')`. Then the beauty pass can swap each one by its tag.
-- In beauty mode, `figure('ANNA')` loads `cast/<CID>-*/model/<CID>-model-v<N>.blend` (the version locked in the film's cast list, `$FILM/blender/cast.json`: tag → CID, model version) instead of building a mannequin. Path C makes the hidden mannequin and binds the character to it.
+- In beauty mode, `figure('ANNA')` loads `cast/<CID>-*/model/v<N>/<CID>-model-v<N>.blend` (the version locked in the film's cast list, `$FILM/blender/cast.json`: tag → CID, model version) instead of building a mannequin. Path C makes the hidden mannequin and binds the character to it.
 - The style's `animation` block is applied after the scene's keys: interpolation, on twos (keys snapped to even frames plus CONSTANT), idle amount, walk bounce. Path C bakes after the style is applied.
 - The previz take JSON (`kit/output.py`) already carries `shots`, `shot_plan` (label, cam, t0, t1), `moves`, `lines` (with t). Beauty reads its own run's plan, so the cuts, the lines and the audio share one clock.
 
