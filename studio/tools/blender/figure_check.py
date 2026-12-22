@@ -20,6 +20,9 @@ figure is built in the preview's proportions and its mesh swapped in by kit/cast
 blender/cast.json is not touched), in --beauty draft, measured as --model is; its figure-check.json says "preview" (the
 gates it failed), nothing is copied to the version, and besides the sheet it writes still-<pose>.png,
 still-<pose>-hips.png and still-<pose>-shoulders.png at the walk, the sit, the kneel and the reach.
+A bound character's face meshes (face.py's, hh_face) are left out of every body measure; face.follows_head holds their
+four corners within 1 mm of where the head carries them, at the sheet's poses and every 12 frames (a record with a
+texture mouth and no face mesh fails it).
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
 static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them (the bent-joint
 ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is reported, not a limit

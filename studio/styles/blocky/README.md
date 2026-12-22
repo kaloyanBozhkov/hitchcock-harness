@@ -11,5 +11,6 @@ Minecraft-like: cube heads, box limbs, pixel textures, bright flat light, steppe
   the import (#10) at 0.245. The import checks a model within 25 % of it. Films frozen in v1 keep 0.33.
 - **Motion**: stepped keys (`CONSTANT`) on twos, a bouncy walk: it reads like stop-motion.
 - **Rig**: `rigid_parts`. Box limbs move as whole parts, with no skin weights.
-- **Lip-sync**: `shapes` on a 2D mouth (`texture`): three images, `closed` (A, X), `open` (C, D) and `half` (the rest).
+- **Lip-sync**: `shapes` on a 2D mouth (`texture`): three images, `closed` (A, X), `open` (C, D) and `half` (the rest),
+  drawn as pixel art (16 x 8, `Closest`) on a hard-edged card in the model's skin colour (`tools/blender/face.py`).
 - **Sample still**: comes with M3.2.

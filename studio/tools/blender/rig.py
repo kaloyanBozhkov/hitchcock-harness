@@ -5,7 +5,8 @@ runner: python3 scripts/blender-runner/submit.py blender --script studio/tools/b
         [--bends <figure-check.json>] [--skinning lbs|dqs] [--preview] [--export | --rigged <file in model/source/>]
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 --version N --extents
 --extents: a rigged version (paths A, B and D) measured once: each kit bone's thickness on its rest mesh
-(meshfit.bone_extents, over the vertices with more than half their weight on it) written to v<N>/check/extents.json, the
+(meshfit.bone_extents, over the vertices with more than half their weight on it; face.py's meshes, hh_face, left out)
+written to v<N>/check/extents.json, the
 only file it writes (the version is not re-rigged, model.json is untouched). The kit's moves read it (kit/cast.py: the
 lap's hands on the thighs' top), in the grey previz and the beauty pass alike. Refused for a version not rigged by the
 kit, and for one that has the file already (a version is measured once). Prints RIG <CID> v<N> extents <file>.

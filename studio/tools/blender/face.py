@@ -322,6 +322,15 @@ def head_box(rec, body):
             'y': float(above[:, 1].mean()), 'y0': float(v[:, 1].min()) - 0.1}
 
 
+def mouth_depth(fm, found):
+    """How far the painted mouth's surface lies behind the skin around it (m; below 0: in front of it): the median y
+    of its feature cells against the median y of the skin cells in its box grown by half (a moulded mouth's relief)"""
+    b, X, Z = found['mouth'], *np.meshgrid(fm['xs'], fm['zs'])
+    inside = lambda g: (X >= b['x0'] - g * b['w']) & (X <= b['x1'] + g * b['w']) & (Z >= b['z0'] - g * b['h']) & (Z <= b['z1'] + g * b['h'])
+    m, ring = found['mask'] & inside(0), fm['hit'] & ~found['mask'] & inside(0.5)
+    return round(float(np.median(fm['P'][m][:, 1]) - np.median(fm['P'][ring][:, 1])), 5) if m.any() and ring.any() else None
+
+
 # ---------------------------------------------------------------- Blender: the images and the card
 def bl_image(name, px):
     """A Blender image of px ((h, w, 4), rows from the top)"""
@@ -681,7 +690,8 @@ def run(A):
     card['hh_face'], card['hh_mouth'], card['hh_images'] = 'mouth', 0, list(names)
     info['found'] = {'skin': found['skin'], 'features': found['features'], 'below': found['below'],
                      'mouth': b, 'eyes': found['eyes'], 'eyes_score': found['eyes_score'],
-                     'mouth_at': {'x': round(mx, 5), 'z': round(mz, 5)}, 'found_by': by}
+                     'mouth_at': {'x': round(mx, 5), 'z': round(mz, 5)}, 'found_by': by,
+                     'mouth_depth_m': mouth_depth(fm, found) if by == 'painted' else None}
     info['card'] = {'name': card.name, 'size_m': [round(w, 5), round(h, 5)], 'size_by': 'given' if A.mouth_w else 'painted' if by == 'painted' else 'least',
                     'grid': [COLS, ROWS], 'lift_m': round(lift, 5), 'misses': misses, 'relief_m': depth, 'backing': [round(c, 4) for c in sk[:3]],
                     'ink': [round(c, 4) for c in ink[:3]], 'art': 'own' if imgs_own and len(imgs_own) == len(names) else art,

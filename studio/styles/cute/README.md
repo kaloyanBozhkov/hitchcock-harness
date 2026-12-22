@@ -18,4 +18,6 @@ light, a 2D mouth that speaks every sound. The schema of every key is in `tools/
 - **Rig**: `auto_weights`. The smooth body is skinned to its bones.
 - **Lip-sync**: `visemes` on a 2D mouth (`texture`): nine images, one per Rhubarb cue (`a` … `h`, `x`). Generated models
   are asked for a closed mouth, so the mouth card speaks for them; a model with viseme keys of its own uses them instead.
+  The images are smooth art (256 x 128, `Linear`, the ink line in the outline's colour) on a card feathered at its edge,
+  in the model's skin colour (`tools/blender/face.py`).
 - **Sample still**: comes with M3.2.
