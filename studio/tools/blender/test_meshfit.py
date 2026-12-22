@@ -8,7 +8,8 @@ piece across zones is cut), and a figure of one box per bone (each joint on its 
 metric 0) and broken by hand (a head vertex on the spine, a cracked duplicate, a stretched edge, a moved head vertex, a
 detached seam). Rig path B: a smooth chibi as one welded mesh, its weights cleaned (the head clamp and its band, a raised
 hand left alone, a split pair tied, 4 influences adding up to 1, the zero fill and its refusal past 0.5 %), and a
-two-bone cylinder bent 90 degrees, its joint_collapse and joint_stretch_p99 against the values worked out by hand.
+two-bone cylinder bent 90 degrees, its joint_collapse and joint_stretch_p99 against the values worked out by hand
+(and at 60 and 90 degrees joint_collapse on the LBS ceiling, cos^2 of half the bend).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
 import math, os, sys, unittest
@@ -542,6 +543,12 @@ class AutoWeights(unittest.TestCase):
         bent = [bones[0], ((1, 0, 0), (1, 0, 1))]
         self.assertAlmostEqual(meshfit.joint_collapse(v, posed, region, bones, bent), 0.5, delta=0.005)
         self.assertEqual(meshfit.joint_collapse(v, v, region, bones, bones), 1.0)
+        for deg in (60, 90):                    # the joint plane's inner vertex sets it: cos^2(deg / 2), the LBS ceiling
+            p = (1 - w)[:, None] * v + w[:, None] * turn_about(v, J, (0, 1, 0), -deg)[0]
+            tip = tuple(turn_about(np.array([[2.0, 0, 0]]), J, (0, 1, 0), -deg)[0][0])
+            got = meshfit.joint_collapse(v, p, region, bones, [bones[0], ((1, 0, 0), tip)])
+            self.assertAlmostEqual(got, meshfit.collapse_ceiling(deg, 'lbs'), delta=1e-9)
+        self.assertAlmostEqual(meshfit.collapse_ceiling(90, 'dqs'), math.sqrt(0.5))
         lim = meshfit.LIMITS['auto_weights']
         self.assertLessEqual(meshfit.edge_stretch(v, posed, edges, 99), lim['joint_stretch_p99'])
         self.assertIn('joint_collapse', meshfit.AT_LEAST)

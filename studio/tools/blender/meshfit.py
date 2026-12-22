@@ -44,8 +44,9 @@ Rig path B, automatic weights (rig.py makes them in Blender; these clean them), 
 The tear metrics (rig.py's joint test and figure_check.py's rig.* measures; LIMITS has each rig kind's): W the weights
 by ZONES (n, 16), rest and posed the vertices in the mesh's own coordinates:
     zero_weight(W), disjoint_faces(W, start, verts), head_flaps(rest, W, base, top, under, above)
-    edge_stretch(rest, posed, edges, q=100), crack_max(rest, posed, W), head_rigid(rest, posed, M, base)
-    joint_region(W, parent, child), region_edges(edges, mask), joint_collapse(rest, posed, mask, rest_bones, posed_bones)
+    edge_stretch(rest, posed, edges, q=100, least), crack_max(rest, posed, W), head_rigid(rest, posed, M, base)
+    joint_region(W, parent, child), region_edges(edges, mask), joint_collapse(rest, posed, mask, rest_bones, posed_bones),
+    collapse_ceiling(deg, skinning)   path B's joint_collapse limit is LIMITS' share of it
     seam_detach(rest, posed, zone, seam), seam_gaps(rest, zone, seam), joint_balls(rest, zone, seam, pivots)
     seam: each vertex's seam, the zone across it + 1 (0: none), as rig.py saves it (the rig_seam attribute)
 Tested by tools/blender/test_meshfit.py and the app's scripts/blender-meshfit-test.ts."""
@@ -84,9 +85,17 @@ LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0
                           'seam_detach_at_bend': None, 'penetration_outside_joint_at_bend': None},
           'auto_weights': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 2.0,
                            'edge_stretch_p99': 1.3, 'crack_max': 0.001, 'head_rigid': 0.002,
-                           'joint_stretch_p99': 1.5, 'joint_collapse': 0.5}}
+                           'joint_stretch_p99': 1.5, 'joint_collapse': 0.75,     # a share of collapse_ceiling()
+                           'edge_stretch_max_seated': None, 'edge_stretch_p99_seated': None,
+                           'joint_stretch_p99_seated': None}}
 AT_LEAST = ('joint_collapse',)                          # a limit that is a floor: the value is that or more
-IN_JOINT_TEST = ('joint_stretch_p99', 'joint_collapse')  # measured at a bent elbow or knee (rig.py's joint test) only
+IN_JOINT_TEST = ('joint_stretch_p99', 'joint_collapse', 'joint_stretch_p99_seated')  # at a bent joint (rig.py's joint test) only
+SHORT = {'auto_weights': 0.001}   # edge_stretch_max: only edges this long (m) or longer; a sliver's ratio says nothing seen
+# path B: seated or kneeling, short legs under an apron or skirt stretch it at the hip and knee (a known limit, the owner's
+# call): those poses' stretch is reported apart, <metric>_seated (rig.py's sit bends, figure_check.py's seated and kneeling
+# frames), never a limit
+SEATED = {'auto_weights': ('edge_stretch_max', 'edge_stretch_p99', 'joint_stretch_p99')}
+SEATED_NOTE = 'seated or kneeling stretch at short legs under an apron or skirt; known limit'
 # path A's hip and knee joints sit on the leg line, so the sit and the walk come out right, and an apron in their seams
 # rides with the legs: their seams part and their parts meet deeper at a bend, by design. Those joints' values are
 # reported apart (<metric>_at_bend, noted AT_BEND); the kit's scene (figure_check.py) reports rig.seam_detach for them all
@@ -642,13 +651,13 @@ def head_flaps(rest, W, base, top, under=1.0, above=0.0):
     return int(np.count_nonzero((z > base + ON + above * (top - base)) & (w < under - 1e-6)))
 
 
-def edge_stretch(rest, posed, edges, q=100):
-    """How far the edges (longer than COINCIDENT at rest) are stretched, their posed length over their rest length (1:
+def edge_stretch(rest, posed, edges, q=100, least=COINCIDENT):
+    """How far the edges (longer than least at rest) are stretched, their posed length over their rest length (1:
     none): the most (q 100), or the q-th percentile (edge_stretch_p99: 99)"""
     e = np.asarray(edges, int).reshape(-1, 2)
     a = np.linalg.norm(rest[e[:, 0]] - rest[e[:, 1]], axis=1)
     b = np.linalg.norm(posed[e[:, 0]] - posed[e[:, 1]], axis=1)
-    ok = a > COINCIDENT                         # a shorter edge (a cut's sliver) is one point: its ratio is noise
+    ok = a > least                              # a shorter edge (a cut's sliver) is one point: its ratio is noise
     return float(np.percentile(b[ok] / a[ok], q)) if ok.any() else 1.0
 
 
@@ -744,6 +753,13 @@ def _off_bones(p, bones):
         s = np.clip((p - h) @ d / max(float(d @ d), 1e-12), 0.0, 1.0)
         out = np.minimum(out, np.linalg.norm(p - (h + s[:, None] * d), axis=1))
     return out
+
+
+def collapse_ceiling(deg, skinning='lbs'):
+    """The most joint_collapse can be at a bend of deg: the inner vertex on the joint's plane, weighted half and half,
+    lands at cos^2(deg / 2) of its distance by a linear blend (lbs), cos(deg / 2) preserving volume (dqs)"""
+    c = math.cos(math.radians(deg) / 2)
+    return c * c if skinning == 'lbs' else c
 
 
 def joint_collapse(rest, posed, mask, rest_bones, posed_bones):
