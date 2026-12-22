@@ -242,6 +242,8 @@ beauty pass and the Model Workshop do, in later milestones.
   - `v<N>/<CID>-model-v<N>.blend` and `v<N>/model.json`: version N. A new version is a new folder; nothing is
     overwritten. An imported version also has `v<N>/turntable.png` (its four views) and `v<N>/check/`, the checks'
     facts (`check/import.json`: Import, below). An import builds in `model/.v<N>.part-<pid>/`, which is never a version.
+    A rigged version also gets `v<N>/check/extents.json` once (`rig.py --extents`; `### extents.json`, below): the only
+    file added to a version after it is made, and never rewritten.
   - `pick-model.png` beside `model/` (the character's folder): the turntable picked, `model.py pick <film> <CID> <N>`;
     a later pick is the next `pick-model-v<k>.png`, never over one. The 2D sheet's `pick.png` and `pick-v<k>.png` (2
     Characters; the app and `generate.py --image` read them) are never touched.
@@ -630,10 +632,22 @@ by: `seam_detach`, `penetration_outside_joint` and `joint_overlap` are `None`, "
 that version in the film's `blender/cast.json`, runs the beauty pass's swap, adds the `rig.*` measures (the static
 ones once, the posed ones at the six sheet poses and every 12 frames, each the worst) and tiles the six stills into
 `rig-sheet.png`; it copies `rig-sheet.png` and `figure-check.json` to `v<N>/check/`. The control is the grey figure with
-the same proportions (`figure_check.py --proportions <its model.json> --height <h>`): a measure that fails in both, and
+the same proportions (`figure_check.py --proportions <its model.json> --height <h>`, with `--extents
+<v<N>/check/extents.json>` when the version has them, so it keys the moves the version's grey previz keys): a measure that fails in both, and
 is no worse than the control by more than 0.02 m, 2 degrees or the same count, is `waived` (the kit's moves fail it,
 not the skinning); a `rig.*` measure never is. Every run also writes the kit's `bends` (the most each knee, hip, shoulder and
 elbow turns at the sit, the walk, the reaches and the HANDS presets): a control's are path B's `--bends`.
+`hands.lap_*_to_thigh_top` past +0.05 is `out_of_reach`, a status of its own (not failed, never `waived`), when the
+figure's arms cannot reach any point of its thighs' top (`body.lap()`, the gap in metres in the measure's
+`out_of_reach`) and the kit printed its lap WARN: a chibi whose hanging hands are at its belly (the cute fixture, the
+old cute style; #66). Its figure-check.json lists them in `out_of_reach`.
+
+**Extents** (#66). `rig.py --film <film> --cid C01 --version N --extents` measures a rigged version once (paths A, B
+and D; refused when it is not rigged by the kit or already has the file) and writes only `vN/check/extents.json`. The
+previz kit reads it for that pinned version in the grey previz and the beauty pass alike (`kit/cast.py`), so the
+approved previz keys what renders: the lap's hands land on the thighs' top (`thigh_top`, the thighs' front), and the
+grey figure's thighs take that thickness. A pinned version without it takes the grey parts' radii (`thigh_top` is
+`thigh_r`), and the kit says so once.
 
 **A rig preview, to judge a near miss by eye** (#75). `rig.py --path B|D ... --bends <control> --preview`, in a scratch
 film under `studio/scratch.nosync/` only (elsewhere it is refused), binds the rig
@@ -700,6 +714,23 @@ correction). The rules live in `kit/body.py` (`check`).
 `check` refuses, one line each: a missing or unknown bone, heights out of order (0 < ankle < knee < hip < shoulder ≤ neck < head
 base < head top ≤ height + 0.02), a left bone more than 1 cm from its mirrored right one, a bone with no length, eyes outside
 the head, a `head_top` more than 0.02 from `height`, and a key that is not one of these.
+
+### `extents.json`
+
+A rigged version's thickness about each bone, measured once from its `.blend`'s rest mesh (`rig.py --extents`,
+`meshfit.bone_extents`), in metres at the model's height. The rules live in `kit/body.py` (`check_extents`); the previz
+kit refuses a file with problems.
+
+| Key | Type / allowed | Meaning |
+|---|---|---|
+| `fit` | string | What wrote it (`rig.py --extents v1`) |
+| `height` | number > 0, within 0.01 of the model's | The model's height it was measured at |
+| `made` | `YYYY-MM-DD` | |
+| `from` | string | The `.blend` measured |
+| `bones` | all 16 kit bones, each `{front, back, left, right, up, down, past_head, past_tail, vertices}` | Over the vertices with more than half their weight on the bone: the farthest one from the bone's line (head to tail), perpendicular to it along the rest pose's axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along it past its head and past its tail (each ≥ 0; 0 when none is that side); `vertices`, how many |
+
+The moves take `thigh_top` from the thighs' `front` (seated, their top). For the lie and crossed arms (#81): the torso's
+front is `spine` and `hips` `front`, the arms' thickness `uarm` and `farm`.
 
 ### `provenance`
 

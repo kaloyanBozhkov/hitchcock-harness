@@ -227,13 +227,21 @@ moves the mannequin's numbers (a pole, a preset) onto the figure. Which body a f
 3. the mannequin's.
 
 Height: `height=` wins (with proportions it scales the whole fitted body evenly), else the model's height, else the cast's in
-film.json, else 1.70 m; when the model's and film.json's differ by more than 1 cm the kit says `WARN` and uses the model's. A
+film.json, else 1.70 m; when the model's and film.json's differ by more than 1 cm the kit says `WARN` and uses the model's. A pinned version's
+`check/extents.json` (`tools/blender/rig.py --extents`, once per rigged version: each bone's thickness on its rest mesh)
+goes into its proportions, in the grey previz and the beauty pass alike; without it the kit takes the grey parts' radii
+and says `previz kit: <TAG>: model <CID> v<N> has no check/extents.json: the grey parts' radii (...)`. A
 figure without proportions builds and keys as before, apart from the moves #66 fixed (look_at, turn, walk's feet): `golden.py` checks its
 keys, rest bones, parts, sampled pose, cameras, facts and printed lines (WARN lines too) against the captures in
 `fixtures/golden/`, made at the #66 commits, at tolerance 0; `--report <out.json>` lists every difference, grouped (a channel's changed key count, float noise of 1e-6 or less apart). That is the guarantee; the
 rendered stills are not (EEVEE on the Mac does not render the same pixels from run to run, so a still's hash is no test). On a fitted figure `sit()` lets the feet
 hang when the floor is out of the legs' reach, `walk()`'s default step and lift follow its leg, and `reach()` past the arm's
 reach prints `previz kit: WARN <FIG> reach at <t>s is <d> m past its <side> arm's reach` (the key is still the asked point).
+On a fitted figure the `lap` hands land on the seated thighs' top (the thighs' front: the extents', else the grey radius),
+slid back toward the hip when the knee end is past the arm's reach; a figure whose arms reach no point of its thighs'
+top (a chibi whose hanging hands are at its belly) keys them as low as the arms go and prints `previz kit: WARN <FIG> lap
+at <t>s is <d> m past its <side> arm's reach`. Its grey thighs are as thick as the body's (`thigh_r` behind, `thigh_top`
+in front), so it rests on the cushion; the mannequin's keep 0.062.
 In beauty mode (`--beauty draft|final`) the pinned model is swapped in: its mesh is bound to the figure's armature and the
 grey parts hidden. The model file's contract (`kit/cast.py`): `<cid>-model-v<n>.blend` beside `model.json`, its meshes at an
 identity transform, in metres at the model's height, in the kit's rest pose, with vertex groups named by the kit bones, and
@@ -243,9 +251,9 @@ until its bone maps come (#13).
 | helper | does |
 |---|---|
 | `stand(fig, t, loc=None, facing=None, hands='side', spine=0, head=(0,0))` | standing; with loc/facing also places it |
-| `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front` |
+| `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front`; `lap` on a fitted figure: on the thighs' top, slid back toward the hip into reach (a `WARN` when no point of it is in reach) |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
-| `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level: the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
+| `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level (a grey fitted figure's stand 2 to 4 mm above the floor: its foot parts' rest pose): the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
 | `kneel(fig, t, (x,y), facing, style='both'/'left'/'right')`, `lie(fig, t, (x,y), heading, side='back')` | kneeling; lying (heading = where the head points, side = the side down) |
@@ -436,7 +444,9 @@ mirror what is on screen. 16 samples leave soft-shadow grain.
 A shot aimed at a hard-coded world point does not follow a figure's height: aim at `eyes_world(fig, t)` (or focus on the figure)
 so a short or tall character stays in frame; the facts say when it leaves a hard-coded one. Measured on the mannequin and on
 fitted figures (`tools/blender/figure_check.py`): a figure lying on its front or side dips 6 to 14 cm into the floor (its
-arms); a chibi's arms cannot reach its lap.
+arms); a chibi whose hanging hands are at its belly (the old cute style's fixture) cannot reach its lap: its lap hands
+stay that far above the thighs, with a WARN (figure_check calls it `out_of_reach`). A forward lean to reach it is a
+possible follow-up.
 
 Arched openings (`"shape": "arch"`) did not cut the wall in a test of the views example (the rectangular and round cuts did):
 check an arch in a render, and use a rectangle if it is missing.
