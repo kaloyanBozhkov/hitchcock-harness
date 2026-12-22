@@ -320,8 +320,8 @@ more than 1 mm since its import.
   the head), cut at the elbow and the wrist, then the neck, the hips and the spine (`meshfit.zone_tree`). A loose piece
   goes whole to its zone unless 20 % or more of it lies in others; the rest is bisected along the zones' planes, split
   on every seam and capped on both sides, so no face spans two bones and a bend never shows the inside. Every vertex
-  is 1.0 on its bone. Each joint sits on the middle of its seam (a rigid part turns about it, so the seam stays shut; the hip joint on the
-part of the thigh's seam inside the leg's column, so an apron does not pull it off the leg),
+  is 1.0 on its bone. Each joint sits on the middle of its seam (a rigid part turns about it, so the seam stays shut; the hip and knee joints on
+the part of their seams inside the leg's column, so an apron does not pull them off the leg),
   the shoulder moved out by the arm's half thickness so the hung arm clears the torso; the arms are turned to the kit's
   rest pose. The proportions are rewritten from those joints: `source: landmarks`, `fit: "rig A shoulder clearance,
   joints on seams v1"`.
