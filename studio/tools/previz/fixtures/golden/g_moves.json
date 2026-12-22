@@ -748,7 +748,13 @@
            2.464
           ],
           "covered": "TALL",
+          "holding": [
+           "CUP"
+          ],
           "in_frame": true,
+          "prop_gap": {
+           "CUP": 0.0
+          },
           "raised": false
          }
         },
@@ -916,9 +922,9 @@
       "pitch": -19.6,
       "props": {
        "CUP": [
-        0.6821,
-        0.5727,
-        2.275
+        0.7152,
+        0.6197,
+        2.459
        ]
       },
       "seen": {
@@ -1038,7 +1044,13 @@
            1.8749,
            1.04
           ],
+          "holding": [
+           "CUP"
+          ],
           "in_frame": false,
+          "prop_gap": {
+           "CUP": 0.0
+          },
           "raised": false
          }
         },
@@ -1284,7 +1296,13 @@
            1.5112,
            1.237
           ],
+          "holding": [
+           "CUP"
+          ],
           "in_frame": false,
+          "prop_gap": {
+           "CUP": 0.0
+          },
           "raised": false
          }
         },
@@ -1530,7 +1548,13 @@
            1.5117,
            1.239
           ],
+          "holding": [
+           "CUP"
+          ],
           "in_frame": false,
+          "prop_gap": {
+           "CUP": 0.0
+          },
           "raised": false
          }
         },
@@ -1809,7 +1833,13 @@
            1.4413,
            1.197
           ],
+          "holding": [
+           "CUP"
+          ],
           "in_frame": false,
+          "prop_gap": {
+           "CUP": 0.0
+          },
           "raised": false
          }
         },
@@ -2056,7 +2086,13 @@
            1.5263,
            1.097
           ],
+          "holding": [
+           "CUP"
+          ],
           "in_frame": false,
+          "prop_gap": {
+           "CUP": 0.0
+          },
           "raised": false
          }
         },
@@ -2304,7 +2340,13 @@
            1.6288,
            0.997
           ],
+          "holding": [
+           "CUP"
+          ],
           "in_frame": false,
+          "prop_gap": {
+           "CUP": 0.0
+          },
           "raised": false
          }
         },
@@ -40056,7 +40098,7 @@
  "meta": {
   "blender": "5.3.1",
   "gen": "GM1",
-  "kit_commit": "e6995efe7959ceec29bf1e6d4a084b04b78640a1",
+  "kit_commit": "2b9e7306e1e54cfa3df9038c3fd4b124fc035a39",
   "scene": "examples/figures/g_moves.py"
  },
  "plan": [
@@ -105361,6 +105403,9 @@
    }
   }
  },
+ "printed": [
+  "previz kit: Kitchen Test  GM1 16:9  960x540  24 fps  N s"
+ ],
  "shots": [
   {
    "data_keys": {},
