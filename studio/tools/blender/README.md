@@ -305,7 +305,7 @@ It prints the facts and `IMPORT C01 v<N> ok`, or `IMPORT C01 v<N> fail <why>` (b
 
 ```
 .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B] \
-    [--bends <figure-check.json>] [--skinning lbs|dqs] [--force-pass]
+    [--bends <figure-check.json>] [--skinning lbs|dqs]
 ```
 
 `rig.py` rigs an imported version to the kit's skeleton, in its own folder, and writes the model file the beauty pass
@@ -350,9 +350,8 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
 
   `--skinning` is the Armature modifier's blend: `lbs` (linear, the default) or `dqs` (preserve volume, dual
   quaternions). It is used for the turn to rest and the joint test, and recorded as `rig.skinning`, which the beauty
-  pass's `bind()` follows. `--force-pass` is **for tests only**: past a limit the rig is saved all the same, with
-  `checks.weights: fail` and `"forced": true` in `check/rig.json`, so `figure_check.py` can bind it and show the fault.
-  It is never used for a film.
+  pass's `bind()` follows. LBS is the default: preserve volume keeps a bent elbow or knee fuller, but stretches its
+  outside more and tears an apron's hem worse when seated (#12's Mac runs).
 
   Past any limit nothing is rigged: `rig` stays `null` and the `.blend` keeps the unrigged import, so the beauty pass
   refuses it and nothing torn can be rendered. `model.json` gets `checks.weights: fail`, `check/rig.json` the facts,
@@ -377,16 +376,27 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `zero_weight` | vertices whose weights add up to 1e-4 or less | 0 | 0 |
 | `disjoint_faces` | faces whose corners share no bone with a weight of 0.05 or more | 0 | 0 |
 | `head_flaps` | vertices above the head base whose `head` weight is under 1 (B: above the base by 0.15 of the head, under 0.95) | 0 | 0 |
-| `edge_stretch_max` | the most an edge (longer than 0.1 mm) is stretched, posed over rest | ≤ 1.01 | ≤ 2.0 |
+| `edge_stretch_max` | the most an edge (longer than 0.1 mm; B: 1 mm, a shorter sliver's ratio shows nothing) is stretched, posed over rest | ≤ 1.01 | ≤ 2.0 |
 | `edge_stretch_p99` | the 99th percentile of the same | — | ≤ 1.3 |
 | `crack_max` | vertices one point at rest (under 0.1 mm) that ride the same bone: the widest they open | ≤ 0.001 m | ≤ 0.001 m |
 | `head_rigid` | the farthest a head vertex (B: a clamped one) lies from where the head bone's rigid move puts it | ≤ 0.002 m | ≤ 0.002 m |
 | `joint_stretch_p99` | at each kit bend of an elbow, knee or hip, `edge_stretch_p99` over the joint's edges (both ends with 0.1 or more weight on both its bones) | — | ≤ 1.5 |
-| `joint_collapse` | at each kit bend of an elbow, knee or hip, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.5 |
+| `joint_collapse` | at each kit bend of an elbow, knee or hip, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.75 × the ceiling at that bend |
+| `edge_stretch_max_seated`, `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the three stretch measures at the sit bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the three above | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
 | `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m | — |
 | `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
 | `seam_detach_at_bend`, `penetration_outside_joint_at_bend` | `seam_detach` at the hips and knees, `penetration_outside_joint` at the knees (left out of the two above) | reported, "rigid parts: capped gap at bend" | — |
+
+**Path B's ceiling.** A joint bent θ degrees can keep, at best, `cos²(θ/2)` of a joint vertex's distance from its
+bones by a linear blend, `cos(θ/2)` preserving volume: the vertex on the inside of the joint's plane, weighted half on
+each bone, lands there (`meshfit.collapse_ceiling`; 0.5 and 0.71 at 90 degrees). Real weights fall short of it, so
+the limit is 0.75 of it at the kit's own bend.
+
+**Path B's trade-off.** Seated or kneeling, short legs under an apron or skirt (a chibi's) stretch the hem at the hip
+and the knee: the hem is welded over the legs, and the knee sits about where the hem ends. That stretch is reported
+(`<metric>_seated`), never a fail, and the stills show it. Keep chibis standing or walking in v1 scenes; seat one only
+where the hem's stretch is out of shot.
 
 Path B has no seams, so no seam measures. The two joint measures are the joint test's alone; `figure_check.py`
 measures the rest.
