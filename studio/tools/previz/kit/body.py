@@ -24,7 +24,7 @@ The 16 bones are the truth; every length a helper needs is derived from them.
     bones(P) -> {bone: (head, tail, parent)}   the armature to build (the mannequin: BONES itself)
     map(P, p) -> p                          a mannequin body point moved onto this figure (the mannequin: p itself)
     hand(P, preset, x, tip) -> tip          a HANDS fingertip on this figure, inside its reach
-    sit_root_z, sit_feet, walk_defaults, walk_drop, reach_past   the helpers' sums"""
+    sit_root_z, sit_feet, walk_defaults, walk_drop, toe_pitch, reach_past   the helpers' sums"""
 import json, math
 
 H = 1.70                       # the body-unit scale: every armature is built this tall, then scaled
@@ -331,6 +331,14 @@ def walk_drop(P, Lr, feet):
         hd = min(math.hypot(dx, dy), Lr * 0.999)
         need = max(need, (P['hip_h'] - math.sqrt(Lr * Lr - hd * hd)) - z)
     return max(0.0, need)
+
+
+def toe_pitch(foot, rise):
+    """walk()'s foot pitch (deg, + the heel up) with the ankle `rise` above its standing height (body units): the foot turned
+    about the ankle so its toe (the floor under the foot bone's tail, the front of the foot) stays on the floor. foot: the
+    foot bone (head, tail, ...) of bones(P). 0 for no rise; at most the toe straight below the ankle (under 90)"""
+    hd, tl = foot[:2]; dy, dz = hd[1] - tl[1], hd[2]
+    return max(0.0, math.degrees(math.asin(min(1.0, (dz + rise) / math.hypot(dy, dz))) - math.atan2(dz, dy)))
 
 
 def reach_past(P, shoulder_pt, p):

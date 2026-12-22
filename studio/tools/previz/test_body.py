@@ -3,7 +3,7 @@ map() and hand() giving back what they were given); the fits of the spike's thre
 (fixtures/proportions/) give the measured hip, leg and arm, connected chains and arms hanging as the kit's, and fit= names
 what wrote the record (body.from_landmarks v1 by default); the fit of the mannequin's own bones lands within 2 % of each
 literal; metres and body units round-trip; map() keeps its anchors, its order and the hands inside their reach; and the
-helpers' sums (sit, walk, reach).
+helpers' sums (sit, walk, the walk's toe pitch, reach).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_body.py [-v]
 No Blender: body.py is plain Python."""
 import json, math, os, sys, unittest
@@ -183,6 +183,18 @@ class Sums(unittest.TestCase):
             self.assertEqual(body.walk_drop(P, Lr, [(0.0, 0.0, 5.0)]), 0.0, name)                        # never negative
         step, lift = body.walk_defaults(fixtures()['blocky'])
         self.assertAlmostEqual(step, 0.6 * 0.4256 / 0.8315, delta=1e-3)
+
+    def test_toe_pitch(self):
+        foot = body.BONES['foot.L']; rest = math.degrees(math.atan2(0.09, 0.15))     # the mannequin's toe, 0.15 ahead and 0.09 below
+        self.assertEqual(body.toe_pitch(foot, 0.0), 0.0)                              # no rise: level
+        self.assertAlmostEqual(body.toe_pitch(foot, 0.05), 22.1, delta=0.2)           # the walk's full heel rise (0.05 * lk)
+        self.assertAlmostEqual(body.toe_pitch(foot, 5.0), 90 - rest, delta=1e-9)      # capped: the toe straight below the ankle
+        self.assertLess(body.toe_pitch(foot, 5.0), 90.0)
+        for name, P in fixtures().items():
+            for sd in ('L', 'R'):
+                fb = body.bones(P)['foot.' + sd]
+                self.assertAlmostEqual(body.toe_pitch(fb, 0.0), 0.0, delta=1e-9, msg=name)
+                self.assertGreater(body.toe_pitch(fb, 0.05 * P['lk']), 0.0, name)
 
     def test_reach_past(self):
         P = fixtures()['blocky']; sh = body.shoulder(P, 'R')

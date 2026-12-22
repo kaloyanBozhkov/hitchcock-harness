@@ -228,7 +228,7 @@ moves the mannequin's numbers (a pole, a preset) onto the figure. Which body a f
 
 Height: `height=` wins (with proportions it scales the whole fitted body evenly), else the model's height, else the cast's in
 film.json, else 1.70 m; when the model's and film.json's differ by more than 1 cm the kit says `WARN` and uses the model's. A
-figure without proportions builds and keys as before, apart from the moves #66 fixed (look_at, turn): `golden.py` checks its
+figure without proportions builds and keys as before, apart from the moves #66 fixed (look_at, turn, walk's feet): `golden.py` checks its
 keys, rest bones, parts, sampled pose, cameras, facts and printed lines (WARN lines too) against the captures in
 `fixtures/golden/`, made at the #66 commits, at tolerance 0; `--report <out.json>` lists every difference, grouped (a channel's changed key count, float noise of 1e-6 or less apart). That is the guarantee; the
 rendered stills are not (EEVEE on the Mac does not render the same pixels from run to run, so a still's hash is no test). On a fitted figure `sit()` lets the feet
@@ -245,7 +245,7 @@ until its bone maps come (#13).
 | `stand(fig, t, loc=None, facing=None, hands='side', spine=0, head=(0,0))` | standing; with loc/facing also places it |
 | `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front` |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
-| `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg); `settle=False` still striding at t1 |
+| `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level: the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
 | `kneel(fig, t, (x,y), facing, style='both'/'left'/'right')`, `lie(fig, t, (x,y), heading, side='back')` | kneeling; lying (heading = where the head points, side = the side down) |
@@ -436,7 +436,7 @@ mirror what is on screen. 16 samples leave soft-shadow grain.
 A shot aimed at a hard-coded world point does not follow a figure's height: aim at `eyes_world(fig, t)` (or focus on the figure)
 so a short or tall character stays in frame; the facts say when it leaves a hard-coded one. Measured on the mannequin and on
 fitted figures (`tools/blender/figure_check.py`): a figure lying on its front or side dips 6 to 14 cm into the floor (its
-arms); a chibi's toes dip 4 to 6 cm walking and its arms cannot reach its lap.
+arms); a chibi's arms cannot reach its lap.
 
 Arched openings (`"shape": "arch"`) did not cut the wall in a test of the views example (the rectangular and round cuts did):
 check an arch in a render, and use a rectangle if it is missing.
