@@ -16,6 +16,29 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
     tpose_angle(p, L) -> degrees            the arm line's angle below horizontal; 90 when the arms are not out at all
     head_to_height(L) -> ratio              the head (head base to top) over the height
     parts(n, edges) -> int                  the connected pieces of a mesh of n vertices
+    part_labels(n, edges) -> labels         each vertex's piece (the smallest vertex index in it)
+Rig path A, rigid parts (tools/blender/rig.py cuts the mesh with bmesh; these say where and measure the result):
+    clearance(p, L) -> L                    the shoulder joint moved out by the arm's half thickness (arm_half), so a
+                                            rigid arm hung about it clears the torso; torso_x keeps the shoulder line,
+                                            head_x the head's half width
+    zone_tree(L) -> tree                    the zones as a tree of cuts, (axis, at, below, at or above) down to a bone
+    rigid_zones(p, L) -> zone per point     an index into ZONES (the kit's 16 bones)
+    faces(v, start, verts) -> (mid, normal, area, z spread)   start: each face's first corner in verts, and the end
+    snap_head(v, start, verts, L) -> L      the head base down under the whole head box (onto the flat level there)
+    face_zones(v, start, verts, L) -> (zone | -1, axis, at)   each face's zone, or -1 and the first cut it lies across
+    seam_plane(a, b, L) -> (axis, at)       the plane zones a and b meet on (axis 0 x, 2 z): where their paths part
+    cuts(L) -> [(axis, at)]                 every cut as a plane
+    loose_zones(zone, part) -> {part: zone | -1}   each loose piece's majority zone, -1 when LOOSE or more of its
+                                            faces are in other zones (it is cut like a single mesh)
+    seam_mask(v, zone, seam, child, L)      a joint's child-side seam vertices on its cut
+    seam_joints(v, zone, seam, L) -> {bone: (head, tail)}   the T-pose joints of the cut mesh, each on its seam's middle
+    chain_bends(bones) -> {leg: degrees}    how far each rest leg chain leans and bends
+The tear metrics (rig.py's joint test and figure_check.py's rig.* measures; LIMITS has each rig kind's): W the weights
+by ZONES (n, 16), rest and posed the vertices in the mesh's own coordinates:
+    zero_weight(W), disjoint_faces(W, start, verts), head_flaps(rest, W, base, top, under, above)
+    edge_stretch(rest, posed, edges), crack_max(rest, posed, W), head_rigid(rest, posed, M, base)
+    seam_detach(rest, posed, zone, seam), seam_gaps(rest, zone, seam), joint_balls(rest, zone, seam, pivots)
+    seam: each vertex's seam, the zone across it + 1 (0: none), as rig.py saves it (the rig_seam attribute)
 Tested by tools/blender/test_meshfit.py and the app's scripts/blender-meshfit-test.ts."""
 import math
 
@@ -29,6 +52,31 @@ TOP = 0.9                   # the head base is searched between the shoulder lin
                             # spike's neck + 0.03 H is the fallback
 TPOSE = 25                  # arms further below horizontal than this: not a T-pose (the rig paths need one)
 HANGING = 1.4               # tpose_angle: the widest slice under this many times the median slice's width: arms not out
+ZONES = ('hips', 'spine', 'neck', 'head', 'uarm.L', 'farm.L', 'hand.L', 'uarm.R', 'farm.R', 'hand.R',
+         'thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R')      # the kit's bones (kit/body.py BONES)
+PARENT = {'spine': 'hips', 'neck': 'spine', 'head': 'neck',
+          **{f'{b}.{s}': f'{p}.{s}' if p in ('uarm', 'farm', 'thigh', 'shin') else p
+             for s in 'LR' for b, p in (('uarm', 'spine'), ('farm', 'uarm'), ('hand', 'farm'),
+                                       ('thigh', 'hips'), ('shin', 'thigh'), ('foot', 'shin'))}}
+ARM_SPLIT = (0.45, 0.8)     # the elbow and the wrist along the shoulder-to-hand reach (from_landmarks' segments)
+HIPS = 0.07                 # the hips bone this much of the height long (from_landmarks')
+LOOSE = 0.2                 # a loose piece with this share of its faces outside its majority zone is cut
+EPS = 1e-6                  # a corner this close (m) to a cut lies on it (bmesh's bisect distance)
+ON = 5e-4                   # head_flaps: a vertex this far (m) above the head base is above it (the neck's cap is on it)
+COINCIDENT = 1e-4           # crack_max: vertices this close (m) at rest are one point
+MOVED, BENT = 0.02, 15.0    # path A fails a hip joint this far (m) off the leg line, or a rest leg bent this many degrees
+LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 1.01,
+                          'crack_max': 0.001, 'head_rigid': 0.002, 'seam_detach': 0.02,
+                          'penetration_outside_joint': 0.02, 'joint_overlap': None,      # None: reported only
+                          'seam_detach_at_bend': None, 'penetration_outside_joint_at_bend': None}}
+# path A's hip and knee joints sit on the leg line, so the sit and the walk come out right, and an apron in their seams
+# rides with the legs: their seams part and their parts meet deeper at a bend, by design. Those joints' values are
+# reported apart (<metric>_at_bend, noted AT_BEND); the kit's scene (figure_check.py) reports rig.seam_detach for them all
+AT_BEND = {'rigid_parts': {'seam_detach': ('thigh.L', 'thigh.R', 'shin.L', 'shin.R'),
+                           'penetration_outside_joint': ('shin.L', 'shin.R')}}
+AT_BEND_NOTE = 'rigid parts: capped gap at bend'
+REPORTED_IN_SCENE = {'rigid_parts': ('seam_detach',)}
+FLAPS = {'rigid_parts': (1.0, 0.0)}   # head_flaps: a head weight under this, above the head base by this share of the head
 
 
 def rot_x(deg):
@@ -291,6 +339,11 @@ def head_to_height(L):
 
 def parts(n, edges):
     """The connected pieces of a mesh of n vertices joined by edges [(a, b)]; a vertex on no edge is a piece of its own"""
+    return int(len(np.unique(part_labels(n, edges))))
+
+
+def part_labels(n, edges):
+    """Each vertex's connected piece, named by the smallest vertex index in it"""
     lab = np.arange(n)
     e = np.asarray(edges, int).reshape(-1, 2)
     while len(e):
@@ -302,4 +355,350 @@ def parts(n, edges):
         if np.array_equal(new, lab):
             break
         lab = new
-    return int(len(np.unique(lab)))
+    return lab
+
+
+# ---------------------------------------------------------------- rig path A: the zones and the cuts
+def arm_band(p, L):
+    """The upper arm's z spread, the 2nd and 98th percentiles of the points 10 % to 40 % of the shoulder-to-hand reach
+    out, above the hips bone and below the head base; None with none"""
+    v = np.asarray(p, float)
+    ax, z = np.abs(v[:, 0]), v[:, 2]
+    sx, r = L['shoulder_x'], L['hand_x'] - L['shoulder_x']
+    band = v[(ax > sx + 0.1 * r) & (ax < sx + 0.4 * r) & (z >= L['hip'] + HIPS * L['H']) & (z < L['head'])]
+    return tuple(float(x) for x in np.percentile(band[:, 2], (2, 98))) if len(band) >= 20 else None
+
+
+def clearance(p, L):
+    """L for path A: a rigid arm turned down about a joint at the torso's edge digs into it by its half thickness in z
+    (the plane it hangs in), so the shoulder joint moves out by that much (arm_half); torso_x keeps the shoulder line,
+    where the arm is cut off, and head_x is the head's half width (its widest x above a third of the way up it, within
+    0.1 of the height of the shoulder line, so a raised arm is never head; 0.02 of the height to spare): above the head
+    base, past it is arm"""
+    v = np.asarray(p, float)
+    lo, hi = arm_band(v, L) or (L['arm_z'], L['arm_z'])
+    up = v[(v[:, 2] >= L['head'] + (L['H'] - L['head']) / 3) & (np.abs(v[:, 0]) < L['shoulder_x'] + 0.1 * L['H'])]
+    head_x = float(np.abs(up[:, 0]).max()) + 0.02 * L['H'] if len(up) else L['shoulder_x']
+    return dict(L, torso_x=L['shoulder_x'], arm_half=(hi - lo) / 2, head_x=head_x, shoulder_x=L['shoulder_x'] + (hi - lo) / 2)
+
+
+def zone_tree(L):
+    """Path A's zones as a tree of cuts, (axis, at, below, at or above), down to a bone; axis 'z', 'x' or '|x|' (the
+    arms' side by the sign of x). The head is everything from the head base up (the whole head box rides it); the legs
+    everything below the hip joint (the cut on the joint, so a bent thigh keeps its seam), each side by x, cut at the
+    knee and the ankle; the arms everything out from the shoulder line (torso_x) above the hips bone, cut at the elbow
+    and the wrist where from_landmarks' segments end; then the neck from the neck joint, the hips bone and the spine"""
+    s = L['shoulder_x']
+    elbow, wrist = (s + f * (L['hand_x'] - s) for f in ARM_SPLIT)
+    leg = lambda d: ('z', L['knee'], ('z', L['ankle'], 'foot' + d, 'shin' + d), 'thigh' + d)
+    arm = lambda d: ('|x|', elbow, 'uarm' + d, ('|x|', wrist, 'farm' + d, 'hand' + d))
+    arms = ('x', 0.0, arm('.R'), arm('.L'))
+    return ('z', L['head'],
+            ('z', L['hip'],
+             ('x', 0.0, leg('.R'), leg('.L')),
+             ('z', L['hip'] + HIPS * L['H'], 'hips', ('|x|', L.get('torso_x', s), ('z', L['neck'], 'spine', 'neck'), arms))),
+            ('|x|', max(L.get('torso_x', s), L.get('head_x', 0.0)), 'head', arms))
+
+
+def _along(axis, p):
+    return p[:, 2] if axis == 'z' else (np.abs(p[:, 0]) if axis == '|x|' else p[:, 0])
+
+
+def rigid_zones(p, L, tree=None):
+    """Each point's zone, an index into ZONES"""
+    p = np.asarray(p, float).reshape(-1, 3)
+    out = np.empty(len(p), int)
+
+    def walk(node, idx):
+        if isinstance(node, str):
+            out[idx] = ZONES.index(node)
+            return
+        axis, at, lo, hi = node
+        up = _along(axis, p[idx]) >= at
+        walk(lo, idx[~up])
+        walk(hi, idx[up])
+    walk(tree or zone_tree(L), np.arange(len(p)))
+    return out
+
+
+def faces(v, start, verts):
+    """Each face's (verts[start[f]:start[f + 1]]) middle, unit normal (Newell's), area, and its corners' z spread"""
+    v, start, verts = np.asarray(v, float), np.asarray(start), np.asarray(verts)
+    k = np.diff(start)
+    f = np.repeat(np.arange(len(k)), k)
+    nxt = verts[start[f] + (np.arange(len(verts)) - start[f] + 1) % k[f]]
+    mid, n = np.zeros((len(k), 3)), np.zeros((len(k), 3))
+    np.add.at(mid, f, v[verts])
+    np.add.at(n, f, np.cross(v[verts], v[nxt]))
+    size = np.linalg.norm(n, axis=1)
+    z = v[verts][:, 2]
+    spread = np.maximum.reduceat(z, start[:-1]) - np.minimum.reduceat(z, start[:-1])
+    return mid / k[:, None], n / np.maximum(size, 1e-12)[:, None], size / 2, spread
+
+
+def snap_head(v, start, verts, L, window=0.0075):
+    """L with the head base moved down onto the whole head box's underside. The area profile's base is the top of the
+    narrowest run of slices (0.005 of the height each), so a head box's lower rim can reach a slice below it, and a
+    decimated rim is never one level. The base goes onto the flat level (the most area of faces flat in z) within window
+    of the height under it (the top of the body the head stands on, or the box's lower face), else one slice down.
+    head_snap says how far (negative: down)"""
+    mid, n, area, spread = faces(v, start, verts)
+    z = mid[:, 2]
+    flat = (np.abs(n[:, 2]) > 0.95) & (spread < 1e-4) & (z >= L['head'] - window * L['H']) & (z <= L['head'] + EPS)
+    if flat.any():
+        keys, inv = np.unique(np.round(z[flat] / COINCIDENT).astype(np.int64), return_inverse=True)
+        to = float(keys[np.argmax(np.bincount(inv.ravel(), weights=area[flat]))] * COINCIDENT)
+    else:
+        to = L['head'] - 0.005 * L['H']
+    return dict(L, head=to, head_snap=to - L['head'])
+
+
+def face_zones(v, start, verts, L, tree=None):
+    """(zone, axis, at) per face (verts[start[f]:start[f + 1]]): its zone, or -1 when it lies across a cut, and then the
+    cut, the first one down the tree (axis 0 x or 2 z, at; a face across x = 0 at a cut by |x| is cut at x = 0 first).
+    A corner within EPS of a cut lies on it (bmesh's bisect leaves it so); a face that lies on a cut goes with the solid
+    behind it (its normal says which side: the top of the body under the head with the body)"""
+    v, start, verts = np.asarray(v, float), np.asarray(start), np.asarray(verts)
+    k = np.diff(start)
+    c = np.full((len(k), int(k.max(initial=1)), 3), np.nan)
+    f = np.repeat(np.arange(len(k)), k)
+    c[f, np.arange(len(verts)) - start[f]] = v[verts]
+    mid, n = faces(v, start, verts)[:2]
+    zone, axis_, at_ = np.full(len(k), -1), np.full(len(k), -1), np.zeros(len(k))
+
+    def walk(node, idx):
+        if isinstance(node, str):
+            zone[idx] = ZONES.index(node)
+            return
+        axis, at, lo, hi = node
+        x, side = c[idx][..., 2 if axis == 'z' else 0], np.where(mid[idx, 0] < 0, -1.0, 1.0)
+        d = (np.abs(x) if axis == '|x|' else x) - at
+        nn = n[idx, 2] if axis == 'z' else n[idx, 0] * (side if axis == '|x|' else 1.0)
+        up, down = (d > EPS).any(1), (d < -EPS).any(1)
+        across = up & down
+        if across.any():
+            j = idx[across]
+            axis_[j] = 2 if axis == 'z' else 0
+            if axis == '|x|':
+                both = (c[j][..., 0] > EPS).any(1) & (c[j][..., 0] < -EPS).any(1)
+                at_[j] = np.where(both, 0.0, side[across] * at)
+            else:
+                at_[j] = at
+        on = ~up & ~down
+        walk(lo, idx[~across & (down | on & (nn >= 0))])
+        walk(hi, idx[~across & (up | on & (nn < 0))])
+    walk(tree or zone_tree(L), np.arange(len(k)))
+    return zone, axis_, at_
+
+
+def cuts(L, tree=None):
+    """Every cut of the tree as a plane, [(axis 0 for x or 2 for z, at)] (a cut by |x| on both sides)"""
+    out, todo = set(), [tree or zone_tree(L)]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, str):
+            continue
+        axis, at = node[0], float(node[1])
+        out |= {(2, at)} if axis == 'z' else {(0, at), (0, -at)} if axis == '|x|' else {(0, at)}
+        todo += [node[2], node[3]]
+    return sorted(out)
+
+
+def _path(node, name):
+    """[(node, branch 2 or 3)] from the root down to the leaf name, or None"""
+    if isinstance(node, str):
+        return [] if node == name else None
+    for k in (2, 3):
+        rest = _path(node[k], name)
+        if rest is not None:
+            return [(node, k)] + rest
+    return None
+
+
+def seam_plane(a, b, L, tree=None):
+    """The plane zones a and b (names) meet on, where their paths down the tree part: (axis 0 for x or 2 for z, at)"""
+    t = tree or zone_tree(L)
+    for (node, ka), (_, kb) in zip(_path(t, a), _path(t, b)):
+        if ka != kb:
+            axis, at = node[0], float(node[1])
+            if axis == '|x|':
+                return 0, at if '.L' in a + b else -at
+            return (2 if axis == 'z' else 0), at
+    raise ValueError(f'{a} and {b} are one zone')
+
+
+def loose_zones(zone, part, share=LOOSE):
+    """Each loose piece's zone (zone and part: each face's), {part: its faces' majority zone}, or -1 when share or more
+    of its faces are in other zones: it is cut like a single mesh"""
+    parts_, inv = np.unique(np.asarray(part), return_inverse=True)
+    counts = np.zeros((len(parts_), len(ZONES)), int)
+    np.add.at(counts, (inv.ravel(), np.asarray(zone)), 1)
+    out = 1 - counts.max(1) / counts.sum(1)
+    return {int(p): (int(z) if o < share else -1) for p, z, o in zip(parts_, counts.argmax(1), out)}
+
+
+def seam_mask(v, zone, seam, child, L, tree=None):
+    """The child side's seam vertices of a joint (its child bone) that lie on the cut it meets its parent on"""
+    axis, at = seam_plane(PARENT[child], child, L, tree)
+    return (np.asarray(zone) == ZONES.index(child)) & (np.asarray(seam) > 0) & (np.abs(np.asarray(v)[:, axis] - at) < 10 * EPS)
+
+
+def chain_bends(bones):
+    """{chain: degrees} how far each leg's rest chain bends: the thigh off upright and the knee's bend (hip to knee
+    against knee to ankle), the larger"""
+    out = {}
+    for d in 'LR':
+        hip, knee = (np.asarray(p, float) for p in bones['thigh.' + d])
+        ankle = np.asarray(bones['shin.' + d][1], float)
+        ang = lambda a, b: math.degrees(math.acos(np.clip(a @ b / np.linalg.norm(a) / np.linalg.norm(b), -1, 1)))
+        out['leg.' + d] = round(max(ang(knee - hip, np.array([0, 0, -1.0])), ang(knee - hip, ankle - knee)), 2)
+    return out
+
+
+def seam_joints(v, zone, seam, L):
+    """The T-pose joints {bone: (head, tail)} of a cut mesh (each vertex's zone and seam): a rigid part turns about the
+    middle of its seam (the mean of the child side's seam vertices on the cut it meets its parent on, as seam_detach
+    measures it), so its seam stays on its parent's. The hip and knee joints stay where from_landmarks puts them, on the
+    leg line: an apron or a skirt in front of the legs is part of their seams, and would pull them off the leg. The shoulder sits L's clearance out from the cut, level
+    with the arm's seam; the left and right are mirrored (their mean); the spine, neck and head on x 0, the head upright; the tips (hand, toes, head top) as
+    from_landmarks puts them, in line with their joint; a joint with no seam (a whole loose piece) where from_landmarks
+    puts it"""
+    v, zone, seam = np.asarray(v, float), np.asarray(zone), np.asarray(seam)
+    H, s = L['H'], L['shoulder_x']
+    elbow, wrist = (s + f * (L['hand_x'] - s) for f in ARM_SPLIT)
+
+    def mid(child, x, y, z):
+        axis, at = seam_plane(PARENT[child], child, L)
+        m = seam_mask(v, zone, seam, child, L)
+        c = v[m].mean(0) if m.any() else np.array([x, y, z], float)
+        c[axis] = at
+        return c
+
+    J = {}
+    for d, x in (('L', 1), ('R', -1)):
+        J['shoulder' + d] = mid('uarm.' + d, x * s, L['arm_y'], L['arm_z'])
+        J['shoulder' + d][0] = x * s
+        J['elbow' + d] = mid('farm.' + d, x * elbow, L['arm_y'], L['arm_z'])
+        J['wrist' + d] = mid('hand.' + d, x * wrist, L['arm_y'], L['arm_z'])
+        J['hip' + d] = np.array([x * L['leg_x'], L['leg_y'], L['hip']])           # on the leg line (an apron is in
+        J['knee' + d] = np.array([x * L['leg_x'], L['leg_y'] - 0.01, L['knee']])    # these seams): from_landmarks'
+        J['ankle' + d] = mid('foot.' + d, x * L['leg_x'], L['leg_y'], L['ankle'])
+    for k in ('shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'):
+        a, b = J[k + 'L'], J[k + 'R']
+        J[k + 'L'] = np.array([(abs(a[0]) + abs(b[0])) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2])
+        J[k + 'R'] = J[k + 'L'] * (-1, 1, 1)
+    J['spine'], J['neck'], J['head'] = (mid(b, 0.0, y, z) * (0, 1, 1) for b, y, z in
+                                        (('spine', L['leg_y'], L['hip'] + HIPS * H), ('neck', L['arm_y'], L['neck']),
+                                         ('head', L['arm_y'], L['head'])))
+    t = lambda p: tuple(round(float(c), 6) for c in p)
+    out = {'hips': (t((0.0, (J['hipL'][1] + J['hipR'][1]) / 2, J['hipL'][2])), t(J['spine'])),
+           'spine': (t(J['spine']), t(J['neck'])), 'neck': (t(J['neck']), t(J['head'])),
+           'head': (t(J['head']), t((0.0, J['head'][1], H)))}
+    for d, x in (('L', 1), ('R', -1)):
+        w, a = J['wrist' + d], J['ankle' + d]
+        out.update({'uarm.' + d: (t(J['shoulder' + d]), t(J['elbow' + d])), 'farm.' + d: (t(J['elbow' + d]), t(w)),
+                    'hand.' + d: (t(w), t((x * L['hand_x'], w[1], w[2]))),
+                    'thigh.' + d: (t(J['hip' + d]), t(J['knee' + d])), 'shin.' + d: (t(J['knee' + d]), t(a)),
+                    'foot.' + d: (t(a), t((a[0], L['toe_y'], 0.02 * H)))})
+    return out
+
+
+# ---------------------------------------------------------------- the tear metrics
+def zero_weight(W):
+    """Vertices whose weights add up to 1e-4 or less"""
+    return int(np.count_nonzero(np.asarray(W).sum(1) <= 1e-4))
+
+
+def disjoint_faces(W, start, verts, least=0.05):
+    """Faces (verts[start[f]:start[f + 1]]) whose corners share no bone with a weight of least or more"""
+    B = (np.asarray(W) >= least).astype(int)[np.asarray(verts)]
+    k = np.diff(start)
+    return int(np.count_nonzero(~(np.add.reduceat(B, start[:-1], axis=0) == k[:, None]).any(1)))
+
+
+def head_flaps(rest, W, base, top, under=1.0, above=0.0):
+    """Vertices above the head base (by ON, and by `above` of the head's length) whose head weight is under `under`"""
+    z = np.asarray(rest)[:, 2]
+    w = np.asarray(W)[:, ZONES.index('head')]
+    return int(np.count_nonzero((z > base + ON + above * (top - base)) & (w < under - 1e-6)))
+
+
+def edge_stretch(rest, posed, edges):
+    """The most an edge (longer than COINCIDENT at rest) is stretched: its posed length over its rest length (1: none)"""
+    e = np.asarray(edges, int).reshape(-1, 2)
+    a = np.linalg.norm(rest[e[:, 0]] - rest[e[:, 1]], axis=1)
+    b = np.linalg.norm(posed[e[:, 0]] - posed[e[:, 1]], axis=1)
+    ok = a > COINCIDENT                         # a shorter edge (a cut's sliver) is one point: its ratio is noise
+    return float((b[ok] / a[ok]).max()) if ok.any() else 1.0
+
+
+def coincident(rest, tol=COINCIDENT):
+    """Pairs [i, j], i < j, of vertices closer than tol at rest (found on two grids half a cell apart)"""
+    rest = np.asarray(rest, float)
+    found = []
+    for off in (0.0, 0.5):
+        _, inv = np.unique(np.floor(rest / tol + off).astype(np.int64), axis=0, return_inverse=True)
+        inv = inv.ravel()
+        order = np.argsort(inv, kind='stable')
+        first = np.r_[True, inv[order][1:] != inv[order][:-1]]
+        lead = order[np.maximum.accumulate(np.where(first, np.arange(len(order)), 0))]
+        found.append(np.c_[lead, order][~first])
+    p = np.unique(np.sort(np.vstack(found), axis=1), axis=0)
+    return p[np.linalg.norm(rest[p[:, 0]] - rest[p[:, 1]], axis=1) < tol]
+
+
+def crack_max(rest, posed, W):
+    """The widest a pair of vertices one at rest that ride the same bone (the most weight) opens once posed"""
+    p = coincident(rest)
+    dom = np.asarray(W).argmax(1)
+    p = p[dom[p[:, 0]] == dom[p[:, 1]]]
+    return float(np.linalg.norm(posed[p[:, 0]] - posed[p[:, 1]], axis=1).max()) if len(p) else 0.0
+
+
+def head_rigid(rest, posed, M, base):
+    """The farthest a vertex above the head base (by ON) lies from where the head bone's rigid move M (4x4, rest to
+    posed) puts it"""
+    m = np.asarray(rest)[:, 2] > base + ON
+    if not m.any():
+        return 0.0
+    M = np.asarray(M, float)
+    want = rest[m] @ M[:3, :3].T + M[:3, 3]
+    return float(np.linalg.norm(posed[m] - want, axis=1).max())
+
+
+def _seam_sides(zone, seam, child):
+    c, p = ZONES.index(child), ZONES.index(PARENT[child])
+    return (zone == p) & (seam == c + 1), (zone == c) & (seam == p + 1)
+
+
+def seam_detach(rest, posed, zone, seam):
+    """{joint (its child bone): how much farther apart the middles of the parent-side and the child-side seam loops are
+    once posed than at rest} for each joint with a seam on both sides (a shoulder's part at rest by the clearance)"""
+    out = {}
+    for child in PARENT:
+        a, b = _seam_sides(zone, seam, child)
+        if a.any() and b.any():
+            gap = lambda v: float(np.linalg.norm(v[a].mean(0) - v[b].mean(0)))
+            out[child] = max(0.0, gap(posed) - gap(rest))
+    return out
+
+
+def seam_gaps(rest, zone, seam):
+    """{joint: the distance between its two seam loops' middles at rest} (seam_detach measures from it: a shoulder's seams
+    part at rest by the clearance, the others are 0)"""
+    out = {}
+    for child in PARENT:
+        a, b = _seam_sides(zone, seam, child)
+        if a.any() and b.any():
+            out[child] = float(np.linalg.norm(rest[a].mean(0) - rest[b].mean(0)))
+    return out
+
+
+def joint_balls(rest, zone, seam, pivots):
+    """{joint: the seam's radius}, the farthest child-side seam vertex from the joint's pivot (the child bone's head,
+    pivots {child: point}) at rest; 0 without a seam"""
+    out = {}
+    for child in PARENT:
+        b = _seam_sides(zone, seam, child)[1]
+        out[child] = float(np.linalg.norm(rest[b] - np.asarray(pivots[child]), axis=1).max()) if b.any() else 0.0
+    return out

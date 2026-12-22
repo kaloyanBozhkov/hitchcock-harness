@@ -29,6 +29,8 @@ from the studio folder with `.venv/bin/python`.
   Import, below). A Blender script, run through `tools/previz/blender_run.py`. `meshfit.py` is its numpy core (which way
   is up, which way it faces, the landmarks, the arm line, the head), tested by `test_meshfit.py` and the app's
   `scripts/blender-meshfit-test.ts`; `import_check.py` checks it on the Mac with one model in five other forms.
+- `rig.py`: an imported version rigged to the kit's skeleton (Models, Rigging, below), path A rigid parts; a Blender
+  script. `figure_check.py --model C01@<N>` measures it in the kit.
 - `dialogue.py`: a scene's dialogue track, the film's recorded lines at the previz times (Dialogue track, below).
   `dialogue.py --film <film> --id <G> [--take N | --from <take json>] [--json]`. Tested by `test_dialogue.py` and the
   app's `scripts/blender-dialogue-test.ts`.
@@ -299,6 +301,78 @@ with Tripo or Meshy. `source/` is only read. A second run makes `v<N+1>`. A fail
 It prints the facts and `IMPORT C01 v<N> ok`, or `IMPORT C01 v<N> fail <why>` (both exit 0); `IMPORT C01 refused:
 <why>` exits 1, no such film or file 2.
 
+### Rigging
+
+```
+.venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B]
+```
+
+`rig.py` rigs an imported version to the kit's skeleton, in its own folder, and writes the model file the beauty pass
+binds (`kit/cast.py`: an identity transform, metres, the kit's rest pose, a vertex group per kit bone). `--version` is
+the newest by default, `--path` the style's `rig.default`. It refuses, one line each: a version already rigged
+(re-import for a new version: the T-pose mesh is gone once a version is rigged), `checks.proportions` not `pass` (the
+import's reason; use path D, #34, or a rig of your own, path C, #13), an external rig, and a mesh whose landmarks moved
+more than 1 mm since its import.
+
+- **Path A, rigid parts** (`rigid_parts`, the blocky style's): the T-pose mesh cut into one rigid part per kit bone,
+  Minecraft-like. The head is everything from the head base up (moved down under the whole head box), the legs
+  everything below the hip joint, the arms everything out from the shoulder line (and, above the head base, out past
+  the head), cut at the elbow and the wrist, then the neck, the hips and the spine (`meshfit.zone_tree`). A loose piece
+  goes whole to its zone unless 20 % or more of it lies in others; the rest is bisected along the zones' planes, split
+  on every seam and capped on both sides, so no face spans two bones and a bend never shows the inside. Every vertex
+  is 1.0 on its bone. Each joint sits on the middle of its seam (a rigid part turns about it, so the seam stays shut; the hip and knee joints
+stay on the landmarks' leg line, since an apron in front of the legs is part of their seams and would pull them off),
+  the shoulder moved out by the arm's half thickness so the hung arm clears the torso; the arms are turned to the kit's
+  rest pose. The proportions are rewritten from those joints: `source: landmarks`, `fit: "rig A shoulder clearance,
+  joints on seams v1"`.
+- **Path B, automatic weights** (`auto_weights`): #12.
+
+Then the joint test: each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90
+degrees forward, the neck turned 60 degrees, each measured. It writes the mesh over `v<N>/<CID>-model-v<N>.blend`,
+`model.json` with `rig: {kind}`, the new `proportions` and `checks.weights` (`pass` when every limit holds), and
+`v<N>/check/rig.json`: the landmarks against the import's, the cut (loose parts whole or cut, seams, caps, each zone's
+vertices), each joint's move from the landmarks' place and from its seam's middle, the shape (the hip joint's distance
+from the landmarks' leg line, each rest leg's lean and bend), each joint's seam gap at rest, each part's box at rest,
+the static metrics and the joint test, each metric with its limit. `checks.weights` also fails when the hip joint is
+more than 2 cm off the leg line or a rest leg leans or bends more than 15 degrees. It prints `RIG C01 v<N> ok` or `RIG C01 v<N> fail <why>` (both exit 0: written);
+`RIG C01 refused: <why>` exits 1, no such film, model or version 2.
+
+The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
+
+| Metric | What | Path A limit |
+|---|---|---|
+| `zero_weight` | vertices whose weights add up to 1e-4 or less | 0 |
+| `disjoint_faces` | faces whose corners share no bone with a weight of 0.05 or more | 0 |
+| `head_flaps` | vertices above the head base whose `head` weight is under 1 | 0 |
+| `edge_stretch_max` | the most an edge (longer than 0.1 mm) is stretched, posed over rest | ≤ 1.01 |
+| `crack_max` | vertices one point at rest (under 0.1 mm) that ride the same bone: the widest they open | ≤ 0.001 m |
+| `head_rigid` | the farthest a head vertex lies from where the head bone's rigid move puts it | ≤ 0.002 m |
+| `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m |
+| `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m |
+| `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported |
+
+| `seam_detach_at_bend`, `penetration_outside_joint_at_bend` | `seam_detach` at the hips and knees, `penetration_outside_joint` at the knees (left out of the two above) | reported, "rigid parts: capped gap at bend" |
+
+**Path A's trade-off.** The hip and knee joints sit on the landmarks' leg line, so a seated figure rests on the cushion
+and a walking one keeps its feet. Whatever hangs in front of the legs below the hip joint (an apron, a skirt) rides
+with the legs, so the hip's and knee's seams are not centred on those joints: at a bent hip or knee the two seams part
+and the parts meet deeper. Both sides of every seam are capped, so the gap shows as two flat block faces, as a rigid,
+blocky figure's joints do; it is reported, never a fail. `checks.weights` still fails a hip joint more than 2 cm off the
+leg line, a rest leg that leans or bends more than 15 degrees, and every limit above. In `figure_check.py`, path A's
+`rig.seam_detach` is reported the same way (path B keeps it as a limit).
+
+The seam metrics find the seams by the mesh's `rig_seam` point attribute, which path A writes: on each seam vertex, the
+index (in `meshfit.ZONES`) of the bone across the seam, plus 1; 0 elsewhere. A mesh without it has no seams to measure
+by: `seam_detach`, `penetration_outside_joint` and `joint_overlap` are `None`, "no seams", and never pass.
+
+`figure_check.py --model C01@<N> --control <figure-check.json>` proves a rigged version in the kit: it pins BAKER to
+that version in the film's `blender/cast.json`, runs the beauty pass's swap, adds the `rig.*` measures (the static
+ones once, the posed ones at the six sheet poses and every 12 frames, each the worst) and tiles the six stills into
+`rig-sheet.png`; it copies `rig-sheet.png` and `figure-check.json` to `v<N>/check/`. The control is the grey figure with
+the same proportions (`figure_check.py --proportions <its model.json> --height <h>`): a measure that fails in both, and
+is no worse than the control by more than 0.02 m, 2 degrees or the same count, is `waived` (the kit's moves fail it,
+not the skinning); a `rig.*` measure never is.
+
 ### Rules
 
 - As for styles: unknown keys are refused at every level, except a top-level `_about`; types are strict; `check` names
@@ -334,8 +408,8 @@ It prints the facts and `IMPORT C01 v<N> ok`, or `IMPORT C01 v<N> fail <why>` (b
 The character's joints in the kit's rest pose: facing -Y, its left at +X, feet on z 0, the arms hanging as the kit
 mannequin's. Metres at the model's `height`. The previz kit builds the figure's armature from it, and every figure helper
 takes its lengths from it (`tools/previz/README.md`, Figures); the beauty pass binds the model's mesh to that armature. The
-fit writes it: `kit/body.py` `from_landmarks` (paths A and B, from the mesh), `from_rest_bones` (path C, from the rig after the
-rest-pose correction). The rules live in `kit/body.py` (`check`).
+fit writes it: `kit/body.py` `from_landmarks` (the import, and path B, from the mesh), `from_rest_bones` (path A, from the
+joints on the cut mesh's seams; path C, from the rig after the rest-pose correction). The rules live in `kit/body.py` (`check`).
 
 | Key | Type / allowed | Meaning |
 |---|---|---|
