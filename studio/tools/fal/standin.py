@@ -6,6 +6,7 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
       submit:   'ok' | '429-once' (one 429, then ok) | 'drop' (reads the job, answers nothing) | '401'
                 | 'exhausted' (403, fal's words for a used-up balance) | 'exhausted-after-1' (the first job goes, then 403)
       status:   'ok' (IN_QUEUE, IN_PROGRESS, COMPLETED) | 'hang' (never completes) | 'failed' (COMPLETED with an error)
+                | 'pose' (COMPLETED with Meshy's 503, the pose not analysed) | 'pose-once' (that for the first job only)
       foreign:  True gives a status_url on another host
       estimate: 'ok' | 'not_supported' | 'characters' (each item priced by its text, components in characters)
                 | 'fields' (as fal: invalid_input when an input lacks the key the catalogue's fields name as image or
@@ -18,8 +19,8 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
     s.submits: how many jobs reached the queue;  s.payloads: the JSON body of each, in order.
     s.estimates: the JSON body of each pricing/estimate call, in order.
     s.audio: the bytes a .mp3 or .wav file on the CDN serves (FILE_BYTES and its name otherwise). Every result has an
-      audio file, duration_ms and custom_voice_id "standin-voice-<n>" (n: the job's place in s.payloads), beside the
-      3D models' keys and a picture's images list.
+      audio file, duration_ms, custom_voice_id "standin-voice-<n>" and rig_task_id "standin-rig-<n>" (n: the job's
+      place in s.payloads), beside the 3D models' keys and a picture's images list.
 Standard library only."""
 import json, os, threading, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -137,6 +138,9 @@ class StandIn:
                     if sc == 'failed':
                         return self._send(200, {'status': 'COMPLETED', 'error': f'bad picture at {base}/x',
                                                 'error_type': 'image_load_error'})
+                    if sc == 'pose' or (sc == 'pose-once' and stand.rids[:1] == [rid]):
+                        return self._send(200, {'status': 'COMPLETED', 'error': '503: could not finish analysing the pose',
+                                                'error_type': 'service_unavailable'})
                     return self._send(200, {'status': 'COMPLETED', 'metrics': {'inference_time': 41.2}})
                 if method == 'GET' and path.startswith('/queue/') and '/requests/' in path:
                     rid = path.split('/')[-1]
@@ -147,7 +151,7 @@ class StandIn:
                              'file_size': len(stand.audio)}
                     picture = {'url': f'{base}/cdn/{rid}.png', 'content_type': 'image/png', 'width': 1024, 'height': 1024}
                     return self._send(200, {'model_mesh': f, 'model_glb': f, 'rigged_character_glb': f,
-                                            'model_urls': {'glb': f}, 'task_id': 't1', 'audio': audio, 'images': [picture],
+                                            'model_urls': {'glb': f}, 'task_id': 't1', 'rig_task_id': f'standin-rig-{n}', 'audio': audio, 'images': [picture],
                                             'duration_ms': 1200, 'custom_voice_id': f'standin-voice-{n}'})
                 if method == 'GET' and path.startswith('/cdn/'):
                     if stand.scenario['redirect'] == 'cdn':

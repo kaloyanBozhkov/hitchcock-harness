@@ -32,7 +32,9 @@
   },
   "fal-ai/meshy/rigging": {
    "label": "Meshy rigging", "kind": "rig", "on": true, "default_for": "rig",
-   "fields": { "model": "model_url", "height": "height_meters" }, "defaults": {}, "output": "rigged_character_glb", "ext": ".glb",
+   "fields": { "model": "model_url", "height": "height_meters" },
+   "defaults": { "skeleton_template": "meshyrig", "include_fingers": false, "enable_animation": false },
+   "output": "rigged_character_glb", "ext": ".glb", "keep": ["rig_task_id"],
    "price": { "usd": 0.20, "unit": "request", "priced_as": { "enable_animation": false }, "note": "+$0.12 with enable_animation", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/meshy/rigging" }
   },
   "fal-ai/flux-2": {
