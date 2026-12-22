@@ -228,11 +228,15 @@ moves the mannequin's numbers (a pole, a preset) onto the figure. Which body a f
 
 Height: `height=` wins (with proportions it scales the whole fitted body evenly), else the model's height, else the cast's in
 film.json, else 1.70 m; when the model's and film.json's differ by more than 1 cm the kit says `WARN` and uses the model's. A
-figure without proportions builds and keys exactly as before (`golden.py` checks it). On a fitted figure `sit()` lets the feet
+figure without proportions builds and keys exactly as before: `golden.py` checks its keys, rest bones, parts, sampled pose,
+cameras, facts and printed lines against captures of the kit before proportions, at tolerance 0. That is the guarantee; the
+rendered stills are not (EEVEE on the Mac does not render the same pixels from run to run, so a still's hash is no test). On a fitted figure `sit()` lets the feet
 hang when the floor is out of the legs' reach, `walk()`'s default step and lift follow its leg, and `reach()` past the arm's
 reach prints `previz kit: WARN <FIG> reach at <t>s is <d> m past its <side> arm's reach` (the key is still the asked point).
-In beauty mode (`--beauty draft|final`) the pinned model is swapped in: its mesh (in the kit's rest pose, vertex groups named by
-the 16 kit bones) is bound to the figure's armature and the grey parts hidden. An external rig (`rig.kind` external) is refused
+In beauty mode (`--beauty draft|final`) the pinned model is swapped in: its mesh is bound to the figure's armature and the
+grey parts hidden. The model file's contract (`kit/cast.py`): `<cid>-model-v<n>.blend` beside `model.json`, its meshes at an
+identity transform, in metres at the model's height, in the kit's rest pose, with vertex groups named by the kit bones, and
+`model.json` with its proportions; anything else stops the run with one plain line. An external rig (`rig.kind` external) is refused
 until its bone maps come (#13).
 
 | helper | does |
