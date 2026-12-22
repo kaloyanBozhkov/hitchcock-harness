@@ -6,8 +6,9 @@ written when it is submitted, and its receipt is the model's `generated` provena
 run from the studio folder with `.venv/bin/python`.
 
 - `fal.py`: the commands (below).
-- `fallib.py`: the client the commands and the other tools use (`tools/blender/generate.py`, rigging, and the voices of a
-  Blender film, `tools/voices/fal_tts.py`). Its docstring lists the API.
+- `fallib.py`: the client the commands and the other tools use (`tools/blender/generate.py`, path D's Meshy rigging
+  `tools/blender/rig_meshy.py`, and the voices of a Blender film, `tools/voices/fal_tts.py`). Its docstring lists the
+  API.
 - `endpoints.json`: the catalogue of endpoints (below).
 - `standin.py`, `test_fal.py`: the tests, against a stand-in fal on 127.0.0.1; they never call fal.
   `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/fal/test_fal.py`.
@@ -75,7 +76,7 @@ an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_F
 | `.turn` | a 3D endpoint's (`3d-text`, `3d-image`): the degrees about Z its model needs on import to face -Y, as `tools/blender/import_model.py` reads it (Tripo H3.1 text-to-3D faces +X: -90; the others 0, as the M0 spike measured) |
 | `.characters` | a 3D endpoint's: `false` when its models are not for characters (TRELLIS 2: open meshes in pieces, which rigging and decimation break, as the M0 spike and #10 found). `generate.py` refuses it for a character and passes it over as a style's generator; `import_model.py` warns on its receipt. Props may still use it, through `fal.py`. Left out: true |
 | `.price` | `{usd, unit, by, priced_as, note, checked, page}`: the list price and the day it was read on fal.ai. `unit` is `request`, or `1000 characters` with `by`, the role whose text is counted: a request then costs `usd` × its characters / 1000. `priced_as`: the input values the price is for (`{"texture": "standard"}`); when fal gives no estimate, an input that sets one of them otherwise is refused, since its price is not known (a key left out takes fal's default, which these are) |
-| `.keep` | result keys (dotted allowed) copied, scrubbed, into the receipt's `"result"` (`custom_voice_id`, a clone's voice) |
+| `.keep` | result keys (dotted allowed) copied, scrubbed, into the receipt's `"result"` (`custom_voice_id`, a clone's voice; `rig_task_id`, Meshy's rigging task) |
 
 `fal.py check-catalogue` names every problem, one line each. A price read over 90 days ago is still used, and the quote
 says so.
