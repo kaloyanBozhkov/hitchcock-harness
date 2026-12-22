@@ -415,17 +415,17 @@ def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=T
     def tan(d):
         v = at(d + 0.3) - at(d - 0.3); return v.normalized() if v.length > 1e-6 else Vector((0, 1, 0))
     N = max(1, round(Lt / step)); st = Lt / N; dt = (t1 - t0) / (N + (0.6 if settle else 0)); other = {'L': 'R', 'R': 'L'}
-    sched = {'L': [], 'R': []}; pos = {'L': 0.0, 'R': 0.0}; body = [(t0, 0.0)]; last = start
+    sched = {'L': [], 'R': []}; pos = {'L': 0.0, 'R': 0.0}; strides = [(t0, 0.0)]; last = start
     for kk in range(1, N + 1):
         ft = start if kk % 2 else other[start]; ta = t0 + (kk - 1) * dt; tb = ta + dt
-        sched[ft].append((ta, tb, pos[ft], kk * st)); pos[ft] = kk * st; body.append((tb, (kk - 0.5) * st)); last = ft
+        sched[ft].append((ta, tb, pos[ft], kk * st)); pos[ft] = kk * st; strides.append((tb, (kk - 0.5) * st)); last = ft
     if settle:
-        ft = other[last]; sched[ft].append((t0 + N * dt, t1, pos[ft], Lt)); body.append((t1, Lt))
+        ft = other[last]; sched[ft].append((t0 + N * dt, t1, pos[ft], Lt)); strides.append((t1, Lt))
     def bdist(t):
-        if t <= body[0][0]: return 0.0
-        for (ta, da), (tb, db) in zip(body, body[1:]):
+        if t <= strides[0][0]: return 0.0
+        for (ta, da), (tb, db) in zip(strides, strides[1:]):
             if t <= tb: return da + (db - da) * (t - ta) / (tb - ta)
-        return body[-1][1]
+        return strides[-1][1]
     def foot(sd, t):
         d = 0.0
         for (ta, tb, da, db) in sched[sd]:
