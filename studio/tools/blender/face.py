@@ -412,8 +412,8 @@ def card_material(name, atlas, n, filt, like):
 def build_card(name, S, centre, size, cells, lift, y0, atlas_w):
     """The card mesh: COLS x ROWS quads centred on centre (x, z world) of size (w, h), each vertex at the front-most of
     the lifted face samples in the quads it touches; UVs over cell 0 of the atlas (cells (w, h) px, atlas_w px wide, half a
-    pixel in from each edge). Returns (the object, misses: the vertices with no face behind them, put on the middle's
-    plane, the relief: how far the face behind it ranges front to back)"""
+    pixel in from each edge). Returns (the object, {misses: the vertices with no face behind them, put on the middle's
+    plane; relief_m: how far the face behind it ranges front to back; pushed_m: the most a vertex moved forward})"""
     (cx, cz), (w, h), (cw, ch) = centre, size, cells
     fwd = Vector(FWD)
     mid = S['bvh'].ray_cast(Vector((cx, y0, cz)), fwd)[0]
@@ -437,7 +437,8 @@ def build_card(name, S, centre, size, cells, lift, y0, atlas_w):
     o.vertex_groups.new(name='head').add(list(range(len(co))), 1.0, 'REPLACE')
     if hasattr(o, 'visible_shadow'):
         o.visible_shadow = False
-    return o, misses, relief(Y)
+    pushed = np.nanmax(Y[::SUB, ::SUB] - D) if not np.isnan(Y[::SUB, ::SUB]).all() else 0.0
+    return o, {'misses': misses, 'relief_m': relief(Y), 'pushed_m': round(float(pushed), 5)}
 
 
 def hug(Y, fallback, passes=40):
@@ -478,8 +479,9 @@ def relief(Y):
 
 # ---------------------------------------------------------------- Blender: the measures
 def gaps(body, card, rec):
-    """The farthest card vertex from the face (m) at rest, looking left and nodding (POSES): the body and the card
-    bound to an armature from the record's bones, with the rig's skinning"""
+    """The farthest card vertex from the face (m) at rest, looking left and nodding (POSES), and where it is on the grid
+    ("worst": row from the bottom, column from the figure's right): the body and the card bound to an armature from
+    the record's bones, with the rig's skinning"""
     arm = rigs.armature('face-test', {n: tuple(map(tuple, b)) for n, b in rec['proportions']['bones'].items()})
     skin = (rec.get('rig') or {}).get('skinning', 'lbs')
     mds = [(o, rigs.deform(o, arm, skin)) for o in body + [card]]
@@ -492,10 +494,10 @@ def gaps(body, card, rec):
         bpy.context.view_layer.update()
         dg = bpy.context.evaluated_depsgraph_get()
         trees = [BVHTree.FromObject(o, dg) for o in body]
-        far = 0.0
-        for p in rigs.posed_verts(card).tolist():
-            far = max(far, min(t.find_nearest(Vector(p))[3] for t in trees))
-        out[pose] = round(far, 5)
+        d = [min(t.find_nearest(Vector(p))[3] for t in trees) for p in rigs.posed_verts(card).tolist()]
+        k = int(np.argmax(d))
+        out[pose] = round(d[k], 5)
+        out['worst'] = list(divmod(k, COLS + 1))                 # the farthest vertex's (row, column) on the grid
     for o, md in mds:
         o.modifiers.remove(md)
     bpy.data.objects.remove(arm)
@@ -684,7 +686,7 @@ def run(A):
     atlas = bl_image(f'{A.cid}-mouth-atlas', mouths.atlas(images))
     atlas.pack()
     lift = LIFT * height / 1.70
-    card, misses, depth = build_card(f'{A.cid}-mouth', S, (mx, z_world), (w, h), cell, lift, head['y0'], atlas.size[0])
+    card, built = build_card(f'{A.cid}-mouth', S, (mx, z_world), (w, h), cell, lift, head['y0'], atlas.size[0])
     hit_mat = body[0].active_material
     card.data.materials.append(card_material(f'{A.cid}-mouth', atlas, len(names), style['materials']['texture_filter'], hit_mat))
     card['hh_face'], card['hh_mouth'], card['hh_images'] = 'mouth', 0, list(names)
@@ -693,7 +695,7 @@ def run(A):
                      'mouth_at': {'x': round(mx, 5), 'z': round(mz, 5)}, 'found_by': by,
                      'mouth_depth_m': mouth_depth(fm, found) if by == 'painted' else None}
     info['card'] = {'name': card.name, 'size_m': [round(w, 5), round(h, 5)], 'size_by': 'given' if A.mouth_w else 'painted' if by == 'painted' else 'least',
-                    'grid': [COLS, ROWS], 'lift_m': round(lift, 5), 'misses': misses, 'relief_m': depth, 'backing': [round(c, 4) for c in sk[:3]],
+                    'grid': [COLS, ROWS], 'lift_m': round(lift, 5), **built, 'backing': [round(c, 4) for c in sk[:3]],
                     'ink': [round(c, 4) for c in ink[:3]], 'art': 'own' if imgs_own and len(imgs_own) == len(names) else art,
                     'own_images': sorted(imgs_own), 'images': names}
     tmp = os.path.join(folder, f'.face-{os.getpid()}')
@@ -701,7 +703,7 @@ def run(A):
     try:
         info['gap_m'] = gaps(body, card, rec)
         centre = {'x': mx, 'z': z_world, 'base': head['base']}
-        info['uncovered'] = uncovered(S, fm, found, card, centre, (w, h), art, head['y0']) if by == 'painted' else None
+        info['uncovered'] = uncovered(S, fm, found, card, centre, (w, h), art, head['y0']) if b else None
         lab = mouths.labels(shapes, names)
         info['sheet'] = sheet(body, card, lab, head, os.path.join(tmp, 'mouth-sheet.png'))
         marks = [(b, (0.9, 0.1, 0.1))] + [(e, (0.1, 0.3, 0.9)) for e in found['eyes'] or ()] + [(zone, (0.1, 0.8, 0.2))]
@@ -728,7 +730,7 @@ def run(A):
 def reasons(info):
     """Why checks.mouth fails ([] when it passes)"""
     out = []
-    far = max(info['gap_m'].values())
+    far = max(info['gap_m'][p] for p, _ in POSES)
     if far > GAP:
         out.append(f'the card is {far * 1000:.1f} mm from the face (limit {GAP * 1000:.0f} mm; at rest, looking and nodding: {info["gap_m"]})')
     if info['card']['misses']:
