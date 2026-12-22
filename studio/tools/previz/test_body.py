@@ -1,0 +1,179 @@
+"""Offline tests of a figure's proportions, kit/body.py: the mannequin keeps today's numbers exactly (its fields, its bones,
+map() and hand() giving back what they were given); the fits of the spike's three landmark records
+(fixtures/proportions/) give the measured hip, leg and arm, connected chains and arms hanging as the kit's; the fit of the
+mannequin's own bones lands within 2 % of each literal; metres and body units round-trip; map() keeps its anchors, its
+order and the hands inside their reach; and the helpers' sums (sit, walk, reach).
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_body.py [-v]
+No Blender: body.py is plain Python."""
+import math, os, sys, unittest
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from kit import body
+
+FIXTURES = os.path.join(HERE, 'fixtures', 'proportions')
+# the kit's numbers before proportions (figures.py at main 9f5ec6d), written out again: MANNEQUIN must keep them
+BONES_THEN = {
+ 'hips': ((0, 0, 0.92), (0, 0, 1.04), None), 'spine': ((0, 0, 1.04), (0, 0, 1.36), 'hips'), 'neck': ((0, 0, 1.36), (0, 0, 1.47), 'spine'),
+ 'head': ((0, 0, 1.47), (0, 0, 1.70), 'neck'),
+ 'uarm.L': ((0.18, 0, 1.36), (0.21, 0.02, 1.08), 'spine'), 'farm.L': ((0.21, 0.02, 1.08), (0.23, -0.03, 0.84), 'uarm.L'), 'hand.L': ((0.23, -0.03, 0.84), (0.245, -0.06, 0.67), 'farm.L'),
+ 'uarm.R': ((-0.18, 0, 1.36), (-0.21, 0.02, 1.08), 'spine'), 'farm.R': ((-0.21, 0.02, 1.08), (-0.23, -0.03, 0.84), 'uarm.R'), 'hand.R': ((-0.23, -0.03, 0.84), (-0.245, -0.06, 0.67), 'farm.R'),
+ 'thigh.L': ((0.09, 0, 0.92), (0.09, -0.02, 0.5), 'hips'), 'shin.L': ((0.09, -0.02, 0.5), (0.09, 0.01, 0.09), 'thigh.L'), 'foot.L': ((0.09, 0.01, 0.09), (0.09, -0.14, 0.03), 'shin.L'),
+ 'thigh.R': ((-0.09, 0, 0.92), (-0.09, -0.02, 0.5), 'hips'), 'shin.R': ((-0.09, -0.02, 0.5), (-0.09, 0.01, 0.09), 'thigh.R'), 'foot.R': ((-0.09, 0.01, 0.09), (-0.09, -0.14, 0.03), 'shin.R')}
+LITERALS = dict(leg=0.8315, hip_h=0.92, hip_x=0.09, thigh_r=0.062, ankle_h=0.09, kneel_drop=0.44, lie_lift=(0.12, 0.2), lie_pelvis=0.95,
+                head_c=(0.11, 0.0), eyes=(0.118, 0.085), top=(0.235, 0.0), chin=(0.005, 0.07), breadth=(0.21, 0.16), raised=0.3, mid=-0.62,
+                foot_x=0.1, turn_z=0.15, wk=1.0, lk=1.0, dk=1.0)
+SPIKE = {'blocky': (0.528, 0.426, 0.550), 'cute': (0.255, 0.153, 0.362)}     # hip, leg, arm at 1.70 m (the spike README's)
+CHAINS = (('hips', 'spine'), ('neck', 'head'), ('uarm.L', 'farm.L'), ('farm.L', 'hand.L'), ('uarm.R', 'farm.R'), ('farm.R', 'hand.R'),
+          ('thigh.L', 'shin.L'), ('shin.L', 'foot.L'), ('thigh.R', 'shin.R'), ('shin.R', 'foot.R'))
+
+
+def fixtures(height=1.70):
+    """every fixture figure's P: the three spike fits, the mannequin's record at 1.95 m (tall) and at 1.70 m"""
+    out = {n[:-5]: body.from_record(body.load(os.path.join(FIXTURES, n), height)) for n in sorted(os.listdir(FIXTURES)) if n.endswith('.json')}
+    out['tall-1.95'] = body.from_record(body.mannequin_record(1.95)); out['mannequin-record'] = body.from_record(body.mannequin_record())
+    return out
+
+
+def dist(a, b): return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+def unit(a, b):
+    d = [y - x for x, y in zip(a, b)]; n = math.sqrt(sum(v * v for v in d)); return [v / n for v in d]
+
+
+class Mannequin(unittest.TestCase):
+    def test_fields_are_todays_literals(self):
+        M = body.MANNEQUIN
+        self.assertTrue(M['mannequin'])
+        for k, v in LITERALS.items():
+            self.assertEqual(M[k], v, k)
+            self.assertEqual(type(M[k]), type(v), k)
+
+    def test_bones_are_todays(self):
+        self.assertIs(body.bones(body.MANNEQUIN), body.BONES)
+        self.assertEqual(body.BONES, BONES_THEN)
+        self.assertEqual(list(body.BONES), list(BONES_THEN))
+
+    def test_map_and_hand_give_back_their_point(self):
+        p = (0.1, -0.6, 0.5)
+        self.assertIs(body.map(body.MANNEQUIN, p), p)
+        for pr, f in body.HANDS.items():
+            tip = f(1)[0]
+            self.assertIs(body.hand(body.MANNEQUIN, pr, 1, tip), tip)
+
+    def test_sums_are_todays(self):
+        M, s = body.MANNEQUIN, 1.84 / 1.70
+        self.assertEqual(body.sit_root_z(M, 0.46, s), 0.46 - (0.92 - 0.062) * s)
+        self.assertEqual(body.sit_feet(M, -1, 0.11, 0.42, 0.7), ((-1 * 0.11, -0.42, 0.7), False))
+        self.assertEqual(body.sit_feet(M, 1, 0.11, 0.42, 9.0), ((0.11, -0.42, 9.0), False))       # the mannequin never hangs
+        for h in (1.2, 1.7, 1.95):
+            self.assertEqual(body.walk_defaults(M), (0.6, 0.1), h)
+
+
+class Fits(unittest.TestCase):
+    def test_spike_records(self):
+        P = fixtures()
+        for name, (hip, leg, arm) in SPIKE.items():
+            self.assertAlmostEqual(P[name]['hip_h'], hip, delta=0.001, msg=name)
+            self.assertAlmostEqual(P[name]['leg'], leg, delta=0.001, msg=name)
+            self.assertAlmostEqual(P[name]['arm'], arm, delta=0.001, msg=name)
+            eye_h = P[name]['head_base'] + P[name]['eyes'][0]
+            self.assertAlmostEqual(eye_h, P[name]['head_base'] + 0.118 / 0.23 * P[name]['head_len'], delta=0.001, msg=name)
+
+    def test_chains_connected_and_arms_hang_as_the_kits(self):
+        for name, P in fixtures().items():
+            B = body.bones(P)
+            for a, b in CHAINS:
+                self.assertLess(dist(B[a][1], B[b][0]), 1e-4, (name, a, b))
+            for s in ('L', 'R'):
+                for n in ('uarm.', 'farm.', 'hand.'):
+                    got, want = unit(B[n + s][0], B[n + s][1]), unit(body.BONES[n + s][0], body.BONES[n + s][1])
+                    self.assertLess(dist(got, want), 1e-3, (name, n + s))
+
+    def test_mannequins_own_bones_within_2_percent(self):
+        F, M = fixtures()['mannequin-record'], body.MANNEQUIN
+        for k in ('hip_h', 'hip_x', 'knee_h', 'ankle_h', 'leg', 'shoulder_h', 'shoulder_x', 'neck_h', 'head_base', 'head_len', 'head_top',
+                  'thigh_r', 'kneel_drop', 'lie_pelvis', 'raised', 'mid', 'foot_x', 'turn_z', 'half_width', 'half_depth', 'wk', 'lk', 'dk'):
+            self.assertLessEqual(abs(F[k] - M[k]), 0.02 * abs(M[k]), k)
+        for k in ('lie_lift', 'head_c', 'eyes', 'top', 'chin', 'breadth'):
+            for a, b in zip(F[k], M[k]):
+                self.assertLessEqual(abs(a - b), 0.02 * abs(b) + 1e-12, k)
+
+    def test_records_pass_their_check(self):
+        for n in sorted(os.listdir(FIXTURES)):
+            for h in (0.9, 1.0, 1.7, 1.95):
+                r = body.load(os.path.join(FIXTURES, n), h)
+                self.assertEqual(body.check(r, h), [], (n, h))
+
+
+class Units(unittest.TestCase):
+    def test_round_trip(self):
+        for n in sorted(os.listdir(FIXTURES)) + ['mannequin']:
+            for h in (0.9, 1.0, 1.70, 1.95):
+                r = body.load(n if n == 'mannequin' else os.path.join(FIXTURES, n), h); P = body.from_record(r, h)
+                for b in body.BONES:
+                    for i in (0, 1):
+                        back = [v * h / body.H for v in P['bones'][b][i]]
+                        self.assertLess(dist(back, r['bones'][b][i]), 1e-9, (n, h, b))
+                self.assertAlmostEqual(P['head_top'] * h / body.H, r['head_top'], delta=1e-9)
+                self.assertAlmostEqual(P['thigh_r'] * h / body.H, r['thigh_r'], delta=1e-9)
+
+    def test_record_or_proportions(self):
+        r = body.mannequin_record(0.9); P = body.from_record(r)
+        self.assertIs(body.proportions(P), P)
+        self.assertEqual(body.proportions(r)['hip_h'], P['hip_h'])
+        self.assertIs(body.proportions(None), body.MANNEQUIN)
+
+
+class Map(unittest.TestCase):
+    def test_anchors_order_and_reach(self):
+        M = body.MANNEQUIN
+        for name, P in fixtures().items():
+            for k in ('ankle_h', 'knee_h', 'hip_h', 'shoulder_h', 'head_base', 'head_top'):
+                self.assertAlmostEqual(body.map(P, (0, 0, M[k]))[2], P[k], delta=1e-9, msg=(name, k))
+            zs = [body.map(P, (0.1, 0, z / 100.0))[2] for z in range(-10, 190)]
+            self.assertTrue(all(b > a for a, b in zip(zs, zs[1:])), name)
+            far = body.hand(P, None, 1, (2.0, -2.0, 3.0))
+            self.assertLessEqual(dist(far, body.shoulder(P, 'L')), body.REACH * P['arm'] + 1e-9, name)
+
+    def test_every_hand_preset_in_reach(self):
+        for name, P in fixtures(1.0).items():
+            for pr, f in body.HANDS.items():
+                for s, x in body.SIDES:
+                    tip = body.hand(P, pr, x, f(x)[0])
+                    self.assertLessEqual(dist(tip, body.shoulder(P, s)), body.REACH * P['arm'] + 1e-9, (name, pr, s))
+
+
+class Sums(unittest.TestCase):
+    def test_sit_puts_the_hips_on_the_cushion(self):
+        for name, P in fixtures().items():
+            for h in (0.9, 1.0, 1.7):
+                s = h / body.H; rz = body.sit_root_z(P, 0.46, s)
+                self.assertAlmostEqual(rz + P['hip_h'] * s, 0.46 + P['thigh_r'] * s, delta=1e-9, msg=(name, h))
+
+    def test_feet_hang_when_the_floor_is_out_of_reach(self):
+        P = fixtures()['cute']; s = 1.0 / body.H; rz = body.sit_root_z(P, 0.46, s); fz = (0.0 - rz) / s + P['ankle_h']
+        (x, y, z), hanging = body.sit_feet(P, 1, 0.11, 0.42, fz)
+        self.assertTrue(hanging)
+        self.assertGreaterEqual(z, fz)                                                   # never below the floor
+        hip = (P['hip_x'], 0.0, P['hip_h'])
+        self.assertLessEqual(dist((x, y, z), hip), body.REACH * P['leg'] + 1e-9)         # within the leg's reach
+        T = fixtures()['tall-1.95']; s = 1.95 / body.H; rz = body.sit_root_z(T, 0.46, s)
+        self.assertFalse(body.sit_feet(T, 1, 0.11, 0.42, (0.0 - rz) / s + T['ankle_h'])[1])   # a tall figure's feet reach
+
+    def test_walk(self):
+        for name, P in list(fixtures().items()) + [('mannequin', body.MANNEQUIN)]:
+            Lr = P['leg'] * 0.985
+            self.assertEqual(body.walk_drop(P, Lr, [(0.0, 0.0, P['hip_h'] - Lr)] * 2), 0.0, name)      # a foot under the hip
+            self.assertGreater(body.walk_drop(P, Lr, [(0.0, 0.3 * P['leg'], P['ankle_h']), (0.0, 0.0, P['ankle_h'])]), 0.0, name)
+            self.assertEqual(body.walk_drop(P, Lr, [(0.0, 0.0, 5.0)]), 0.0, name)                        # never negative
+        step, lift = body.walk_defaults(fixtures()['blocky'])
+        self.assertAlmostEqual(step, 0.6 * 0.4256 / 0.8315, delta=1e-3)
+
+    def test_reach_past(self):
+        P = fixtures()['blocky']; sh = body.shoulder(P, 'R')
+        self.assertEqual(body.reach_past(P, sh, (sh[0], sh[1] - 0.5 * P['arm'], sh[2])), 0.0)
+        self.assertAlmostEqual(body.reach_past(P, sh, (sh[0], sh[1] - 2 * P['arm'], sh[2])), (2 - body.REACH) * P['arm'], delta=1e-9)
+
+
+if __name__ == '__main__':
+    unittest.main()

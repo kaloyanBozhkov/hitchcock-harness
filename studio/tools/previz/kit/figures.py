@@ -11,7 +11,7 @@ import bpy, json, math, os, random, sys
 from mathutils import Vector, Matrix, Euler
 from .core import S, F, sec, mat, grey, box, cyl, ell, seg, empty, fcurve, fcurves, k
 from . import body
-from .body import BONES, LEG, THIGH_R          # BONES: the mannequin's (rig_fit.py reads kf.BONES)
+from .body import BONES, LEG, THIGH_R, HANDS   # the mannequin's (rig_fit.py reads kf.BONES); HANDS: the hand presets
 
 FIGS = {}
 def _reset(): FIGS.clear(); PROBES.clear()
@@ -298,15 +298,6 @@ def to_local(fig, t, p):
     arm = _fig(fig)[0]; return _world_at(arm, F(t)).inverted() @ Vector(p)
 
 # ---------------------------------------------------------------- poses (SECONDS)
-HANDS = {  # hand presets: side -> (fingertips, elbow pole) in local body coords; x = +1 for L, -1 for R
-    'side': lambda x: ((x * 0.245, -0.05, 0.68), (x * 0.45, 0.35, 1.05)),
-    'front': lambda x: ((x * 0.035, -0.17, 0.84), (x * 0.5, 0.15, 1.0)),          # loosely clasped in front of the hips
-    'behind': lambda x: ((x * 0.04, 0.16, 0.9), (x * 0.45, 0.4, 1.1)),            # clasped behind the back
-    'hips': lambda x: ((x * 0.12, -0.07, 1.0), (x * 0.6, 0.05, 1.1)),             # hands on hips
-    'lap': lambda x: ((x * 0.12, -0.38, 1.0), (x * 0.45, 0.25, 1.0)),             # seated, on the thighs
-    'crossed': lambda x: ((-x * 0.14, -0.16, 1.2), (x * 0.5, 0.0, 1.05)),         # arms folded across the chest
-    'pockets': lambda x: ((x * 0.17, -0.06, 0.86), (x * 0.5, 0.3, 1.0)),          # hands in trouser pockets
-    'wrists_front': lambda x: ((x * 0.03, -0.2, 0.86), (x * 0.5, 0.2, 1.0))}       # standing, wrists together in front
 def hands(fig, t, preset):
     """key both hands to a HANDS preset at t ('side' 'front' 'behind' 'hips' 'lap' 'crossed' 'pockets' 'wrists_front')"""
     arm, T = _fig(fig); P = _body(arm); f = F(t)

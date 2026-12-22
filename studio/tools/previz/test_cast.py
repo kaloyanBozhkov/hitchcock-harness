@@ -1,0 +1,123 @@
+"""Offline tests of which body a figure has, kit/cast.py: the order (the script's proportions, then blender/cast.json's pinned
+model, then the mannequin), a pin that cannot be followed (no model folder, no such version), a pinned model without
+proportions (the mannequin, with one note), the heights (the model's over film.json's, a WARN past 1 cm), a film without
+blender/ untouched, the files a location's stamp takes, and an external rig refused.
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_cast.py [-v]
+Each case makes a tiny film of its own under the studio's scratch.nosync/ (no Blender, no network, no spend); the folder is
+removed after."""
+import contextlib, io, json, os, shutil, sys, tempfile, unittest
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+STUDIO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+from kit import body, cast
+from kit.film import Film
+
+SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
+MODEL = {'id': 'C01', 'name': 'Baker', 'version': 1, 'made': '2026-12-22', 'height': 0.9,
+         'style': {'id': 'blocky', 'version': 1}, 'provenance': {'kind': 'built', 'base': None}, 'rig': {'kind': 'rigid_parts'}}
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        os.makedirs(SCRATCH, exist_ok=True)
+        self.d = tempfile.mkdtemp(prefix='cast-', dir=SCRATCH)
+        self.write('previz/film.json', {'title': 'Cast Test', 'cast': {'BAKER': {'height': 0.9}, 'ANNA': {'height': 1.68}}})
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def write(self, rel, data):
+        p = os.path.join(self.d, rel); os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w') as fh: fh.write(data if isinstance(data, str) else json.dumps(data))
+        return p
+
+    def model(self, version=1, **over):
+        d = dict(MODEL, version=version, **over)
+        for k in [k for k, v in over.items() if v is None]: d.pop(k)
+        self.write('cast/C01-baker/model/v%d/model.json' % version, d)
+        self.write('cast/C01-baker/model/v%d/C01-model-v%d.blend' % (version, version), '')
+        return d
+
+    def pin(self, version=1, tag='BAKER'):
+        self.write('blender/cast.json', {'cast': {tag: {'cid': 'C01', 'version': version}}})
+
+    def resolve(self, key='BAKER', height=None, proportions=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            r = cast.resolve(Film(self.d), key, height, proportions)
+        return r, out.getvalue()
+
+
+class Order(Case):
+    def test_no_blender_folder_is_the_mannequin_and_says_nothing(self):
+        r, said = self.resolve()
+        self.assertEqual((r['P'], r['height'], r['model'], said), (body.MANNEQUIN, None, None, ''))
+        self.assertEqual(cast.inputs(Film(self.d)), [])
+
+    def test_pinned_model_with_proportions(self):
+        self.model(proportions=body.mannequin_record(0.9)); self.pin()
+        r, said = self.resolve()
+        self.assertFalse(r['P']['mannequin'])
+        self.assertAlmostEqual(r['P']['hip_h'], 0.92, delta=1e-4)            # body units: the mannequin's shape at 0.9 m (records keep 5 places)
+        self.assertEqual((r['height'], r['model']['cid'], r['model']['version'], said), (0.9, 'C01', 1, ''))
+        r2, _ = self.resolve('ANNA')                                           # a tag the cast list does not pin
+        self.assertIs(r2['P'], body.MANNEQUIN)
+
+    def test_the_scripts_proportions_come_first(self):
+        self.model(proportions=body.mannequin_record(0.9)); self.pin()
+        rec = body.load(os.path.join(HERE, 'fixtures', 'proportions', 'blocky.json'), 1.0)
+        r, said = self.resolve(proportions=rec)
+        self.assertEqual((r['height'], r['model']), (rec['head_top'], None))
+        self.assertAlmostEqual(r['P']['leg'], 0.4256, delta=1e-3)
+        P = body.from_record(rec)
+        self.assertIs(self.resolve(proportions=P)[0]['P'], P)                  # body units given: taken as they are
+        self.assertIsNone(self.resolve(proportions=P)[0]['height'])
+
+    def test_model_without_proportions_is_the_mannequin_with_a_note(self):
+        self.model(); self.pin()
+        r, said = self.resolve()
+        self.assertIs(r['P'], body.MANNEQUIN)
+        self.assertEqual(r['height'], 0.9)
+        self.assertEqual(said, "previz kit: BAKER: model C01 v1 has no proportions: the mannequin's\n")
+
+
+class Pins(Case):
+    def test_missing_folder_or_version(self):
+        self.pin()
+        with self.assertRaises(cast.CastError) as e: self.resolve()
+        self.assertEqual(str(e.exception), 'BAKER: blender/cast.json pins C01 v1, but the film has no one cast/C01-<name>/model/ folder')
+        self.model(); self.pin(version=2)
+        with self.assertRaises(cast.CastError) as e: self.resolve()
+        self.assertEqual(str(e.exception), 'BAKER: blender/cast.json pins C01 v2, but cast/C01-baker/model/v2/model.json is not there')
+
+    def test_broken_model_and_cast_list(self):
+        self.model(proportions={'source': 'guess'}); self.pin()
+        with self.assertRaises(cast.CastError) as e: self.resolve()
+        self.assertIn('the pinned model C01 v1 has problems', str(e.exception))
+        self.write('blender/cast.json', {'cast': {'baker': {'cid': 'C01', 'version': 1}}})
+        with self.assertRaises(cast.CastError) as e: self.resolve()
+        self.assertTrue(str(e.exception).startswith('blender/cast.json cannot be used:'), str(e.exception))
+
+    def test_height_mismatch_warns_and_takes_the_models(self):
+        self.model(height=1.0, proportions=body.mannequin_record(1.0)); self.pin()
+        r, said = self.resolve()
+        self.assertEqual(r['height'], 1.0)
+        self.assertEqual(said, "previz kit: WARN BAKER: model C01 v1 is 1.00 m, film.json's cast says 0.90 m: the model's\n")
+        self.assertEqual(self.resolve(height=1.2)[1], '')                    # an explicit height: nothing to warn about
+
+    def test_inputs_for_the_location_stamp(self):
+        self.model(); self.pin()
+        self.assertEqual(cast.inputs(Film(self.d)), [os.path.join(self.d, 'blender', 'cast.json'),
+                                                     os.path.join(self.d, 'cast', 'C01-baker', 'model', 'v1', 'model.json')])
+
+    def test_external_rig_refused(self):
+        m = self.model(rig={'kind': 'external', 'map': 'mixamo'}); self.pin()
+        r, _ = self.resolve()
+        with self.assertRaises(cast.CastError) as e: cast.rig_kind('BAKER', r['model'])
+        self.assertEqual(str(e.exception), "BAKER: external rigs are bound by #13's bone maps (not yet here)")
+        self.assertEqual(cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'auto_weights'}))), 'auto_weights')
+
+
+if __name__ == '__main__':
+    unittest.main()

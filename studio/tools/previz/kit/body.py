@@ -44,6 +44,15 @@ REACH = 0.98          # a hand or foot target is kept inside this much of its ch
 # the ratios that carry the mannequin's numbers onto a fitted figure, each the mannequin's literal over the length it goes with
 EYES_UP, EYES_FWD, HEAD_C = 0.118 / 0.23, 0.085 / 0.23, 0.11 / 0.23
 WALK_STEP, WALK_LIFT = 0.6, 0.1
+HANDS = {  # hand presets: side -> (fingertips, elbow pole) in the mannequin's body coords (hand() moves them onto a figure); x = +1 for L, -1 for R
+    'side': lambda x: ((x * 0.245, -0.05, 0.68), (x * 0.45, 0.35, 1.05)),
+    'front': lambda x: ((x * 0.035, -0.17, 0.84), (x * 0.5, 0.15, 1.0)),          # loosely clasped in front of the hips
+    'behind': lambda x: ((x * 0.04, 0.16, 0.9), (x * 0.45, 0.4, 1.1)),            # clasped behind the back
+    'hips': lambda x: ((x * 0.12, -0.07, 1.0), (x * 0.6, 0.05, 1.1)),             # hands on hips
+    'lap': lambda x: ((x * 0.12, -0.38, 1.0), (x * 0.45, 0.25, 1.0)),             # seated, on the thighs
+    'crossed': lambda x: ((-x * 0.14, -0.16, 1.2), (x * 0.5, 0.0, 1.05)),         # arms folded across the chest
+    'pockets': lambda x: ((x * 0.17, -0.06, 0.86), (x * 0.5, 0.3, 1.0)),          # hands in trouser pockets
+    'wrists_front': lambda x: ((x * 0.03, -0.2, 0.86), (x * 0.5, 0.2, 1.0))}       # standing, wrists together in front
 
 
 def _sub(a, b): return tuple(x - y for x, y in zip(a, b))
