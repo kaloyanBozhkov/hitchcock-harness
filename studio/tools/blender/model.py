@@ -255,15 +255,17 @@ def _rig(rig, out):
     kind = valid(rig, RIG, 'kind')
     if kind == 'external' and _absent(rig, RIG, 'map'):
         out.append('rig.map: missing (an external rig needs its bone map: mixamo, meshy, rigify, vrm, ...)')
-    elif kind in ('rigid_parts', 'auto_weights') and _given(rig, RIG, 'map'):
+    elif kind == 'rigid_parts' and _given(rig, RIG, 'map'):
         out.append(f'rig.map: not with kind {kind} (it is rigged to the kit skeleton)')
     if kind not in (None, 'auto_weights') and _given(rig, RIG, 'skinning'):
         out.append(f'rig.skinning: not with kind {kind} (only automatic weights blend bones)')
     if isinstance(rig.get('paid'), dict):
         walk(rig['paid'], SPEND, 'rig.paid.', 'paid', out, 'key of a paid rig', NEEDS['paid'])
         _spend(rig['paid'], 'rig.paid.', out)
-        if kind is not None and kind != 'external':
-            out.append(f'rig.paid: not with kind {kind} (a paid rig is external)')
+        if kind == 'rigid_parts':
+            out.append(f'rig.paid: not with kind {kind} (a paid rig is external, or automatic weights through its map)')
+        elif kind == 'auto_weights' and _absent(rig, RIG, 'map'):
+            out.append('rig.paid: not with kind auto_weights without its map (path D\'s weights come through a bone map)')
 
 
 def _face(face, out):
