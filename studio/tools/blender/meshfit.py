@@ -24,10 +24,7 @@ Rig path A, rigid parts (tools/blender/rig.py cuts the mesh with bmesh; these sa
     rigid_zones(p, L) -> zone per point     an index into ZONES (the kit's 16 bones)
     faces(v, start, verts) -> (mid, normal, area, z spread)   start: each face's first corner in verts, and the end
     snap_head(v, start, verts, L) -> L      the head base on the flat level next to it (a head box's lower face)
-    corners(v, start, verts) -> (q, mid)    each face's corners moved a hair towards its middle and its inside, and the
-                                            faces' middles
-    face_zones(q, start, L) -> zone | -1    each face's zone, -1 when its corners fall in two zones (it spans a cut)
-    cut_plane(q, L) -> (point, normal)      the first cut one face's corners fall on both sides of
+    face_zones(v, start, verts, L) -> (zone | -1, axis, at)   each face's zone, or -1 and the first cut it lies across
     seam_plane(a, b, L) -> (axis, at)       the plane zones a and b meet on (axis 0 x, 2 z)
     loose_zones(zone, part) -> {part: zone | -1}   each loose piece's majority zone, -1 when LOOSE or more of its
                                             faces are in other zones (it is cut like a single mesh)
@@ -59,8 +56,7 @@ PARENT = {'spine': 'hips', 'neck': 'spine', 'head': 'neck',
 ARM_SPLIT = (0.45, 0.8)     # the elbow and the wrist along the shoulder-to-hand reach (from_landmarks' segments)
 HIPS = 0.07                 # the hips bone this much of the height long (from_landmarks')
 LOOSE = 0.2                 # a loose piece with this share of its faces outside its majority zone is cut
-NUDGE = 1e-3                # a face's corner moved this share of the way to its middle: a corner on a cut takes its side
-FLAT = 1e-6                 # ... and this far (m) against the face's normal: a face on a cut goes with the solid behind it
+EPS = 1e-6                  # a corner this close (m) to a cut lies on it (bmesh's bisect distance)
 ON = 5e-4                   # head_flaps: a vertex this far (m) above the head base is above it (the neck's cap is on it)
 COINCIDENT = 1e-4           # crack_max: vertices this close (m) at rest are one point
 LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 1.01,
@@ -423,16 +419,6 @@ def faces(v, start, verts):
     return mid / k[:, None], n / np.maximum(size, 1e-12)[:, None], size / 2, spread
 
 
-def corners(v, start, verts):
-    """(q, mid): each face's corners moved NUDGE of the way to its middle, so a corner that lies on a cut takes the
-    face's side, and a hair (FLAT) against its normal, so a face that lies on a cut goes with the solid behind it (the
-    top of the body under the head with the body); and the faces' middles"""
-    v, start, verts = np.asarray(v, float), np.asarray(start), np.asarray(verts)
-    mid, n, _, _ = faces(v, start, verts)
-    f = np.repeat(np.arange(len(mid)), np.diff(start))
-    return v[verts] + NUDGE * (mid[f] - v[verts]) - FLAT * n[f], mid
-
-
 def snap_head(v, start, verts, L, window=0.0075):
     """L with the head base moved onto the flat level (the most area of faces flat in z) within window of the height (a
     slice and a half): the lower face of a head box, or the top of the body it stands on; the area profile's slices can
@@ -447,29 +433,42 @@ def snap_head(v, start, verts, L, window=0.0075):
     return dict(L, head=to, head_snap=to - L['head'])
 
 
-def face_zones(q, start, L, tree=None):
-    """Each face's zone from its corners (corners()' q), or -1 when they fall in two zones or more: it spans a cut"""
-    z = rigid_zones(q, L, tree)
-    lo, hi = np.minimum.reduceat(z, start[:-1]), np.maximum.reduceat(z, start[:-1])
-    return np.where(lo == hi, lo, -1)
+def face_zones(v, start, verts, L, tree=None):
+    """(zone, axis, at) per face (verts[start[f]:start[f + 1]]): its zone, or -1 when it lies across a cut, and then the
+    cut, the first one down the tree (axis 0 x or 2 z, at; a face across x = 0 at a cut by |x| is cut at x = 0 first).
+    A corner within EPS of a cut lies on it (bmesh's bisect leaves it so); a face that lies on a cut goes with the solid
+    behind it (its normal says which side: the top of the body under the head with the body)"""
+    v, start, verts = np.asarray(v, float), np.asarray(start), np.asarray(verts)
+    k = np.diff(start)
+    c = np.full((len(k), int(k.max(initial=1)), 3), np.nan)
+    f = np.repeat(np.arange(len(k)), k)
+    c[f, np.arange(len(verts)) - start[f]] = v[verts]
+    mid, n = faces(v, start, verts)[:2]
+    zone, axis_, at_ = np.full(len(k), -1), np.full(len(k), -1), np.zeros(len(k))
 
-
-def cut_plane(q, L, tree=None):
-    """The first cut that a face's corners q fall on both sides of, walking the tree: (point, normal), or None when they
-    share a zone. A face across x = 0 at a cut by |x| is cut at x = 0 first"""
-    q = np.asarray(q, float).reshape(-1, 3)
-    node = tree or zone_tree(L)
-    while not isinstance(node, str):
+    def walk(node, idx):
+        if isinstance(node, str):
+            zone[idx] = ZONES.index(node)
+            return
         axis, at, lo, hi = node
-        up = _along(axis, q) >= at
-        if up.all() or not up.any():
-            node = hi if up.all() else lo
-            continue
-        if axis == 'z':
-            return (0.0, 0.0, float(at)), (0.0, 0.0, 1.0)
-        side = 0.0 if axis == 'x' or (q[:, 0] < 0).any() and (q[:, 0] >= 0).any() else math.copysign(1.0, q[0, 0])
-        return (side * float(at) if axis == '|x|' else float(at), 0.0, 0.0), (1.0, 0.0, 0.0)
-    return None
+        x, side = c[idx][..., 2 if axis == 'z' else 0], np.where(mid[idx, 0] < 0, -1.0, 1.0)
+        d = (np.abs(x) if axis == '|x|' else x) - at
+        nn = n[idx, 2] if axis == 'z' else n[idx, 0] * (side if axis == '|x|' else 1.0)
+        up, down = (d > EPS).any(1), (d < -EPS).any(1)
+        across = up & down
+        if across.any():
+            j = idx[across]
+            axis_[j] = 2 if axis == 'z' else 0
+            if axis == '|x|':
+                both = (c[j][..., 0] > EPS).any(1) & (c[j][..., 0] < -EPS).any(1)
+                at_[j] = np.where(both, 0.0, side[across] * at)
+            else:
+                at_[j] = at
+        on = ~up & ~down
+        walk(lo, idx[~across & (down | on & (nn >= 0))])
+        walk(hi, idx[~across & (up | on & (nn < 0))])
+    walk(tree or zone_tree(L), np.arange(len(k)))
+    return zone, axis_, at_
 
 
 def _path(node, name):

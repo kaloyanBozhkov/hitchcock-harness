@@ -11,7 +11,7 @@ Path A, in this order:
      next to it (meshfit.snap_head) and the shoulder joint moved out by the arm's half thickness (meshfit.clearance): the
      proportions record rewritten by body.from_landmarks, fit "rig A shoulder clearance v1";
   2. cut(): each loose piece goes whole to its majority zone, or is bisected along the zones' planes (each face across
-     a cut by the cut meshfit.cut_plane names) when 20 % or more of its faces are in other zones; the edges on every seam
+     a cut by the cut meshfit.face_zones names) when 20 % or more of its faces are in other zones; the edges on every seam
      split, so each face is one bone's; both sides of each seam capped, one cap per plane (two caps that meet at a
      corner share its edge); every vertex 1.0 in its bone's group, and each seam vertex's rig_seam attribute the bone
      across the seam + 1 (the tear measures find the seams by it);
@@ -260,27 +260,27 @@ def cut(mesh, L):
     for f in bm.faces:
         f[part] = int(lab[f.verts[0].index])
     v, start, vs = _arrays(bm)
-    mid = meshfit.corners(v, start, vs)[1]
-    whole = meshfit.loose_zones(meshfit.rigid_zones(mid, L, tree), [f[part] for f in bm.faces])
+    whole = meshfit.loose_zones(meshfit.rigid_zones(meshfit.faces(v, start, vs)[0], L, tree), [f[part] for f in bm.faces])
     passes, planes = 0, set()
     for passes in range(1, 9):
         v, start, vs = _arrays(bm)
-        q = meshfit.corners(v, start, vs)[0]
-        fz = meshfit.face_zones(q, start, L, tree)
+        fz, axis, at = meshfit.face_zones(v, start, vs, L, tree)
         fs = list(bm.faces)
         groups = {}
         for i in np.nonzero(fz < 0)[0]:
             if whole[fs[i][part]] < 0:
-                groups.setdefault(meshfit.cut_plane(q[start[i]:start[i + 1]], L, tree), []).append(fs[i])
+                groups.setdefault((int(axis[i]), float(at[i])), []).append(fs[i])
         if not groups:
             break
-        for (co, no), group in groups.items():
+        for (ax, a), group in groups.items():
+            co, no = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
+            co[ax], no[ax] = a, 1.0
             geom = set(group) | {e for f in group for e in f.edges} | {x for f in group for x in f.verts}
-            bmesh.ops.bisect_plane(bm, geom=list(geom), dist=1e-6, plane_co=co, plane_no=no)
-            planes.add((co, no))
+            bmesh.ops.bisect_plane(bm, geom=list(geom), dist=meshfit.EPS, plane_co=co, plane_no=no)
+            planes.add((ax, a))
     v, start, vs = _arrays(bm)
-    q, mid = meshfit.corners(v, start, vs)
-    fz, cz = meshfit.face_zones(q, start, L, tree), meshfit.rigid_zones(mid, L, tree)
+    fz, axis, at = meshfit.face_zones(v, start, vs, L, tree)
+    cz = meshfit.rigid_zones(meshfit.faces(v, start, vs)[0], L, tree)
     left = []
     for i, f in enumerate(bm.faces):
         z = whole[f[part]]
@@ -289,8 +289,7 @@ def cut(mesh, L):
             if fz[i] < 0:
                 left.append(i)
         f[zl] = z
-    debug = [{'plane': meshfit.cut_plane(q[start[i]:start[i + 1]], L, tree), 'corners': np.round(v[vs[start[i]:start[i + 1]]], 6).tolist(),
-              'zones': [meshfit.ZONES[z] for z in meshfit.rigid_zones(q[start[i]:start[i + 1]], L, tree)]} for i in left[:12]]
+    debug = [{'cut': [int(axis[i]), float(at[i])], 'corners': np.round(v[vs[start[i]:start[i + 1]]], 6).tolist()} for i in left[:12]]
     # the seams: every edge between two zones, marked with the pair, then split
     edges = []
     for e in bm.edges:
@@ -315,14 +314,16 @@ def cut(mesh, L):
                 x[seam] = (b if z == a else a) + 1
     ends = {k: _chain_ends(es) for k, es in groups.items()}
     uv = bm.loops.layers.uv.active
-    caps, unclosed = 0, 0
+    caps, unclosed = 0, {}
     for (z, axis, at), es in groups.items():
         mine, extra = ends[(z, axis, at)], set()
         for k, other in ends.items():
             pair = other & mine if k[0] == z and k != (z, axis, at) else ()
             if len(pair) == 2:
                 extra.add(bm.edges.get(tuple(pair)) or bm.edges.new(tuple(pair)))
-        unclosed += len(mine - {x for e in extra for x in e.verts})
+        loose = len(mine - {x for e in extra for x in e.verts})
+        if loose:
+            unclosed[f'{meshfit.ZONES[z]} {"xz"[axis // 2]}={at:.4f}'] = loose
         no = Vector((1, 0, 0) if axis == 0 else (0, 0, 1))
         made = [f for f in bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=es + list(extra), normal=no)['geom']
                 if isinstance(f, bmesh.types.BMFace)]

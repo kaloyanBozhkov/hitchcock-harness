@@ -228,8 +228,7 @@ class RigidZones(unittest.TestCase):
         head = v[:, 2] >= base - 1e-9
         zones = meshfit.rigid_zones(v, self.L)
         self.assertTrue((zones[head] == meshfit.ZONES.index('head')).all())
-        q, _ = meshfit.corners(v, start, verts)
-        fz = meshfit.face_zones(q, start, self.L)
+        fz = meshfit.face_zones(v, start, verts, self.L)[0]
         mid = meshfit.faces(v, start, verts)[0]
         self.assertTrue((fz[mid[:, 2] > base] == meshfit.ZONES.index('head')).all())        # every face of the box
         top = np.abs(mid[:, 2] - base) < 1e-9                                 # the body's top, under the head
@@ -243,17 +242,22 @@ class RigidZones(unittest.TestCase):
 
     def test_each_face_across_a_cut_gets_that_cut(self):
         v, start, verts = self.mesh
-        q, _ = meshfit.corners(v, start, verts)
-        fz = meshfit.face_zones(q, start, self.L)
+        fz, axis, at = meshfit.face_zones(v, start, verts, self.L)
         mixed = np.nonzero(fz < 0)[0]
         self.assertGreater(len(mixed), 0)
         for f in mixed:
-            c = q[start[f]:start[f + 1]]
-            co, no = meshfit.cut_plane(c, self.L)
-            side = (c - np.array(co)) @ np.array(no)
-            self.assertTrue((side > 0).any() and (side < 0).any(), (f, co, no))
-        clean = np.nonzero(fz >= 0)[0][:200]
-        self.assertTrue(all(meshfit.cut_plane(q[start[f]:start[f + 1]], self.L) is None for f in clean))
+            d = v[verts[start[f]:start[f + 1]], axis[f]] - at[f]
+            self.assertTrue((d > 0).any() and (d < 0).any(), (f, axis[f], at[f]))
+        z = meshfit.rigid_zones(v, self.L)
+        cuts, todo = set(), [meshfit.zone_tree(self.L)]
+        while todo:
+            node = todo.pop()
+            if not isinstance(node, str):
+                cuts.add((2 if node[0] == 'z' else 0, round(float(node[1]), 9))); todo += [node[2], node[3]]
+        for f in np.nonzero(fz >= 0)[0]:          # a face in one zone has a corner in it, or lies flat on a cut
+            c = v[verts[start[f]:start[f + 1]]]
+            flat = any(np.ptp(c[:, a]) < 1e-9 and (a, round(abs(float(c[0, a])), 9)) in cuts for a in (0, 2))
+            self.assertTrue(flat or fz[f] in set(z[verts[start[f]:start[f + 1]]]), f)
 
     def test_the_shoulder_moves_out_by_the_arms_half_thickness(self):
         L = self.L
@@ -274,7 +278,7 @@ class RigidZones(unittest.TestCase):
         six = [[P[0], P[1]], [P[3], P[4]], [P[2]], [P[5]], [P[6]], [P[7]]]
         zone, part = [], []
         for k, piece in enumerate(six):
-            _, mid = meshfit.corners(*voxels(piece, cell=0.005))
+            mid = meshfit.faces(*voxels(piece, cell=0.005))[0]
             zone.append(meshfit.rigid_zones(mid, self.L)); part.append(np.full(len(mid), k))
         got = meshfit.loose_zones(np.concatenate(zone), np.concatenate(part))
         head = meshfit.ZONES.index('head')
