@@ -301,14 +301,17 @@ def cut(mesh, L):
     lone = [x for x in bm.verts if len({f[zl] for f in x.link_faces}) > 1]     # zones that touch at a corner only
     for x in lone:
         bmesh.utils.vert_separate(x, [])
-    # the caps: the open seam edges of each zone, one group per plane; the chains that end where two planes meet closed
+    # the caps: the open seam edges of each zone, one group per plane (the cut the edge lies on); the chains that end where two planes meet closed
     # along the line they share (their ends there in pairs along y: the line is x and z fixed), then each plane filled
-    groups = {}
+    groups, every = {}, meshfit.cuts(L, tree)
     for e in bm.edges:
         if e[mark] and len(e.link_faces) == 1:
             a, b = divmod(e[mark] - 1, len(meshfit.ZONES))
             z = e.link_faces[0][zl]
+            on = [c for c in every if all(abs(x.co[c[0]] - c[1]) < 10 * meshfit.EPS for x in e.verts)]
             axis, at = meshfit.seam_plane(meshfit.ZONES[a], meshfit.ZONES[b], L, tree)
+            if on and (axis, at) not in on:          # two zones can meet on more than one cut (an arm above the head's)
+                axis, at = on[0]
             groups.setdefault((z, axis, round(at, 7)), []).append(e)
             for x in e.verts:
                 x[seam] = (b if z == a else a) + 1

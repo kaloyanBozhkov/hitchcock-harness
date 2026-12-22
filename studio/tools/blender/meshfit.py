@@ -19,13 +19,15 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
     part_labels(n, edges) -> labels         each vertex's piece (the smallest vertex index in it)
 Rig path A, rigid parts (tools/blender/rig.py cuts the mesh with bmesh; these say where and measure the result):
     clearance(p, L) -> L                    the shoulder joint moved out by the arm's half thickness (arm_half), so a
-                                            rigid arm hung about it clears the torso; torso_x keeps the shoulder line
+                                            rigid arm hung about it clears the torso; torso_x keeps the shoulder line,
+                                            arm_top the arm's top
     zone_tree(L) -> tree                    the zones as a tree of cuts, (axis, at, below, at or above) down to a bone
     rigid_zones(p, L) -> zone per point     an index into ZONES (the kit's 16 bones)
     faces(v, start, verts) -> (mid, normal, area, z spread)   start: each face's first corner in verts, and the end
     snap_head(v, start, verts, L) -> L      the head base down under the whole head box (onto the flat level there)
     face_zones(v, start, verts, L) -> (zone | -1, axis, at)   each face's zone, or -1 and the first cut it lies across
-    seam_plane(a, b, L) -> (axis, at)       the plane zones a and b meet on (axis 0 x, 2 z)
+    seam_plane(a, b, L) -> (axis, at)       the plane zones a and b meet on (axis 0 x, 2 z): where their paths part
+    cuts(L) -> [(axis, at)]                 every cut as a plane
     loose_zones(zone, part) -> {part: zone | -1}   each loose piece's majority zone, -1 when LOOSE or more of its
                                             faces are in other zones (it is cut like a single mesh)
     seam_joints(v, zone, seam, L) -> {bone: (head, tail)}   the T-pose joints of the cut mesh, each on its seam's middle
@@ -346,24 +348,22 @@ def part_labels(n, edges):
 
 
 # ---------------------------------------------------------------- rig path A: the zones and the cuts
-def arm_half(p, L):
-    """The arm's half thickness in z (the plane it hangs in): half the 2nd-98th percentile spread of the points 10 % to
-    40 % of the shoulder-to-hand reach out, above the hips bone and below the head base (the upper arm); 0 with none"""
+def arm_band(p, L):
+    """The upper arm's z spread, the 2nd and 98th percentiles of the points 10 % to 40 % of the shoulder-to-hand reach
+    out, above the hips bone and below the head base; None with none"""
     v = np.asarray(p, float)
     ax, z = np.abs(v[:, 0]), v[:, 2]
     sx, r = L['shoulder_x'], L['hand_x'] - L['shoulder_x']
     band = v[(ax > sx + 0.1 * r) & (ax < sx + 0.4 * r) & (z >= L['hip'] + HIPS * L['H']) & (z < L['head'])]
-    if len(band) < 20:
-        return 0.0
-    lo, hi = np.percentile(band[:, 2], (2, 98))
-    return float(hi - lo) / 2
+    return tuple(float(x) for x in np.percentile(band[:, 2], (2, 98))) if len(band) >= 20 else None
 
 
 def clearance(p, L):
-    """L for path A: a rigid arm turned down about a joint at the torso's edge digs into it by its half thickness, so the
-    shoulder joint moves out by that much (arm_half); torso_x keeps the shoulder line, where the arm is cut off"""
-    t = arm_half(p, L)
-    return dict(L, torso_x=L['shoulder_x'], arm_half=t, shoulder_x=L['shoulder_x'] + t)
+    """L for path A: a rigid arm turned down about a joint at the torso's edge digs into it by its half thickness in z
+    (the plane it hangs in), so the shoulder joint moves out by that much (arm_half); torso_x keeps the shoulder line,
+    where the arm is cut off, and arm_top the arm's top (an arm reaching above the head base stays an arm)"""
+    lo, hi = arm_band(p, L) or (L['arm_z'], L['arm_z'])
+    return dict(L, torso_x=L['shoulder_x'], arm_half=(hi - lo) / 2, arm_top=hi, shoulder_x=L['shoulder_x'] + (hi - lo) / 2)
 
 
 def zone_tree(L):
@@ -376,12 +376,12 @@ def zone_tree(L):
     elbow, wrist = (s + f * (L['hand_x'] - s) for f in ARM_SPLIT)
     leg = lambda d: ('z', L['knee'], ('z', L['ankle'], 'foot' + d, 'shin' + d), 'thigh' + d)
     arm = lambda d: ('|x|', elbow, 'uarm' + d, ('|x|', wrist, 'farm' + d, 'hand' + d))
+    arms = ('x', 0.0, arm('.R'), arm('.L'))
     return ('z', L['head'],
             ('z', L['hip'],
              ('x', 0.0, leg('.R'), leg('.L')),
-             ('z', L['hip'] + HIPS * L['H'], 'hips',
-              ('|x|', L.get('torso_x', s), ('z', L['neck'], 'spine', 'neck'), ('x', 0.0, arm('.R'), arm('.L'))))),
-            'head')
+             ('z', L['hip'] + HIPS * L['H'], 'hips', ('|x|', L.get('torso_x', s), ('z', L['neck'], 'spine', 'neck'), arms))),
+            ('|x|', L.get('torso_x', s), 'head', ('z', L.get('arm_top', L['head']), arms, 'head')))
 
 
 def _along(axis, p):
@@ -473,6 +473,19 @@ def face_zones(v, start, verts, L, tree=None):
         walk(hi, idx[~across & (up | on & (nn < 0))])
     walk(tree or zone_tree(L), np.arange(len(k)))
     return zone, axis_, at_
+
+
+def cuts(L, tree=None):
+    """Every cut of the tree as a plane, [(axis 0 for x or 2 for z, at)] (a cut by |x| on both sides)"""
+    out, todo = set(), [tree or zone_tree(L)]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, str):
+            continue
+        axis, at = node[0], float(node[1])
+        out |= {(2, at)} if axis == 'z' else {(0, at), (0, -at)} if axis == '|x|' else {(0, at)}
+        todo += [node[2], node[3]]
+    return sorted(out)
 
 
 def _path(node, name):

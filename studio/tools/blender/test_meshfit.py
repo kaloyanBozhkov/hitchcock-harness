@@ -264,6 +264,17 @@ class RigidZones(unittest.TestCase):
         self.assertAlmostEqual(L['arm_half'], BLOCKY25['arm_t'] / 2, delta=0.003)
         self.assertAlmostEqual(L['shoulder_x'] - L['torso_x'], L['arm_half'])
 
+    def test_an_arm_above_the_head_base_stays_an_arm(self):
+        v, start, verts = self.mesh
+        L = dict(self.L, head=self.L['arm_top'] - 0.01)       # a head base under the arm's top
+        z = meshfit.rigid_zones(v, L)
+        arm = (np.abs(v[:, 0]) > L['torso_x'] + 0.01) & (v[:, 2] > L['head'] + 1e-6) & (v[:, 2] < 1.0 - BLOCKY25['head'])
+        self.assertGreater(arm.sum(), 0)
+        self.assertTrue(np.isin(z[arm], [meshfit.ZONES.index(f'{b}.{d}') for b in ('uarm', 'farm', 'hand') for d in 'LR']).all())
+        box = v[:, 2] >= 1.0 - BLOCKY25['head']
+        self.assertTrue((z[box] == meshfit.ZONES.index('head')).all())
+        self.assertIn((0, L['torso_x']), meshfit.cuts(L))
+
     def test_seam_planes(self):
         L = self.L
         self.assertEqual(meshfit.seam_plane('spine', 'uarm.L', L), (0, L['torso_x']))
