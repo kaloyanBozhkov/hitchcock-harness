@@ -620,6 +620,8 @@ def run(A):
     info['rest_bones_off_m'] = round(far, 6)
     tests, lay = joint_test(mesh, new, kind)
     static = judged(lay.static(new, kind), kind)
+    info['parts'] = {b: [np.round(lay.rest[lay.zone == k].min(0), 4).tolist(), np.round(lay.rest[lay.zone == k].max(0), 4).tolist()]
+                     for k, b in enumerate(meshfit.ZONES) if (lay.zone == k).any()}      # each part's box at rest
     probs = contract(mesh, new, height, {mesh}, far)
     if probs:
         raise Refused('the bind contract does not hold: ' + '; '.join(probs))
