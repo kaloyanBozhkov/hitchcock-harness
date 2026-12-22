@@ -8,15 +8,17 @@ rigged); checks.proportions not pass (the import's reason, and the fallbacks); a
 (#12); landmarks rebuilt from the mesh more than 1 mm from check/import.json's (the version changed since its import).
 Path A, in this order:
   1. the landmarks as the import measured them (meshfit.landmarks and bands), the head base snapped onto the flat level
-     next to it (meshfit.snap_head) and the shoulder joint moved out by the arm's half thickness (meshfit.clearance): the
-     proportions record rewritten by body.from_landmarks, fit "rig A shoulder clearance v1";
+     next to it (meshfit.snap_head: the whole head box rides the head) and the shoulder joint moved out by the arm's
+     half thickness (meshfit.clearance: a rigid arm hung about it clears the torso);
   2. cut(): each loose piece goes whole to its majority zone, or is bisected along the zones' planes (each face across
-     a cut by the cut meshfit.face_zones names) when 20 % or more of its faces are in other zones; the edges on every seam
-     split, so each face is one bone's; both sides of each seam capped, one cap per plane (two caps that meet at a
+     a cut by the cut meshfit.face_zones names) when 20 % or more of its faces are in other zones; the edges on every
+     seam split, so each face is one bone's; both sides of each seam capped, one cap per plane (the caps that meet at a
      corner share its edge); every vertex 1.0 in its bone's group, and each seam vertex's rig_seam attribute the bone
      across the seam + 1 (the tear measures find the seams by it);
-  3. to_kit_rest(): the arms turned from the T-pose (tpose_bones: the record's arms laid out along x) to the record's
-     rest bones about their joints, the lengths kept, and the pose applied;
+  3. the joints on the seams (meshfit.seam_joints: a rigid part turns about the middle of its seam, so the seam stays
+     shut), the arms turned to hang as the kit's (rest_bones: the shoulder and the lengths kept) and the proportions
+     rewritten from them (body.from_rest_bones; source landmarks, fit "rig A shoulder clearance, joints on seams v1",
+     the measured bands kept); to_kit_rest() turns the mesh's arms from the T-pose onto them about their joints;
   4. joint_test(): each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90 degrees
      forward, the neck turned 60 degrees; the tear metrics on each (tear(); meshfit.LIMITS), and the static ones;
   5. contract(), #14's bind contract (kit/cast.py): an identity transform, the top within 0.02 m of the height, every
@@ -281,15 +283,12 @@ def cut(mesh, L):
     v, start, vs = _arrays(bm)
     fz, axis, at = meshfit.face_zones(v, start, vs, L, tree)
     cz = meshfit.rigid_zones(meshfit.faces(v, start, vs)[0], L, tree)
-    left = []
+    left = 0                                         # faces still across a cut after the passes: by their middle
     for i, f in enumerate(bm.faces):
         z = whole[f[part]]
         if z < 0:
-            z = int(fz[i]) if fz[i] >= 0 else int(cz[i])
-            if fz[i] < 0:
-                left.append(i)
+            z, left = (int(fz[i]), left) if fz[i] >= 0 else (int(cz[i]), left + 1)
         f[zl] = z
-    debug = [{'cut': [int(axis[i]), float(at[i])], 'corners': np.round(v[vs[start[i]:start[i + 1]]], 6).tolist()} for i in left[:12]]
     # the seams: every edge between two zones, marked with the pair, then split
     edges = []
     for e in bm.edges:
@@ -314,7 +313,7 @@ def cut(mesh, L):
                 x[seam] = (b if z == a else a) + 1
     ends = {k: _chain_ends(es) for k, es in groups.items()}
     uv = bm.loops.layers.uv.active
-    caps, unclosed, capdbg = 0, {}, []
+    caps, unclosed = 0, {}
     for (z, axis, at), es in groups.items():
         mine, extra = ends[(z, axis, at)], set()
         for k, other in ends.items():                # the ends on the line where this plane meets another, in pairs
@@ -340,7 +339,6 @@ def cut(mesh, L):
                     if src:
                         lp[uv].uv = src[uv].uv
         caps += len(made)
-        capdbg.append([meshfit.ZONES[z], axis, round(at, 4), out, len(made), round(float(np.mean([f.normal[axis] for f in made])) if made else 0, 3)])
     bm.verts.index_update()
     zone = np.array([x.link_faces[0][zl] if x.link_faces else -1 for x in bm.verts])
     bare = np.nonzero(zone < 0)[0]
@@ -361,8 +359,8 @@ def cut(mesh, L):
             g.add(idx, 1.0, 'REPLACE')
     return {'loose_parts': n_parts, 'parts_whole': sum(1 for z in whole.values() if z >= 0),
             'parts_cut': sum(1 for z in whole.values() if z < 0), 'cut_passes': passes, 'planes': len(planes),
-            'faces_left_across': len(left), 'left_sample': debug, 'seam_edges': len(edges), 'corners_separated': len(lone), 'cap_faces': caps,
-            'open_seam_ends': unclosed, 'capdbg': capdbg, 'vertices': len(zone),
+            'faces_left_across': left, 'seam_edges': len(edges), 'corners_separated': len(lone), 'cap_faces': caps,
+            'open_seam_ends': unclosed, 'vertices': len(zone),
             'zones': {name: int(np.count_nonzero(zone == k)) for k, name in enumerate(meshfit.ZONES)}}
 
 
@@ -496,19 +494,6 @@ def joint_test(mesh, rec, kind):
     bpy.context.view_layer.update()
     lay = Layout(mesh)
     out = {'rest': judged(tear(lay, arm, rec), kind)}
-    m = _local(mesh, arm)[0]
-    out['debug'] = {c: {'pivot': np.round(np.array(m @ arm.pose.bones[c].bone.head_local), 4).tolist(),
-                        **{side: [int(w.sum()), np.round(lay.rest[w].mean(0), 4).tolist() if w.any() else None,
-                                  np.round(lay.rest[w].min(0), 4).tolist() if w.any() else None, np.round(lay.rest[w].max(0), 4).tolist() if w.any() else None]
-                           for side, w in zip(('parent', 'child'), meshfit._seam_sides(lay.zone, lay.seam, c))}}
-                    for c in ('farm.L', 'head', 'spine', 'shin.L')}
-    tri = mesh.data
-    tri.calc_loop_triangles()
-    t = np.empty(len(tri.loop_triangles) * 3, dtype=np.int64)
-    tri.loop_triangles.foreach_get('vertices', t)
-    t = t.reshape(-1, 3)
-    vol = np.einsum('ij,ij->i', lay.rest[t[:, 0]], np.cross(lay.rest[t[:, 1]], lay.rest[t[:, 2]])) / 6
-    out['volumes'] = {meshfit.ZONES[k]: round(float(vol[lay.zone[t[:, 0]] == k].sum()), 7) for k in range(16)}
     for name, bone, towards, deg in TESTS:
         pb = arm.pose.bones[bone]
         d = (pb.tail - pb.head).normalized()
@@ -621,7 +606,6 @@ def run(A):
     new, far = path_a(mesh, height, folder, info)
     info['rest_bones_off_m'] = round(far, 6)
     tests, lay = joint_test(mesh, new, kind)
-    info['debug'] = {k: tests.pop(k) for k in ('debug', 'volumes')}
     static = judged(lay.static(new, kind), kind)
     probs = contract(mesh, new, height, {mesh}, far)
     if probs:
