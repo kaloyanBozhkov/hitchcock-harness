@@ -7,9 +7,9 @@ Refused, one line each: a version already rigged (re-import for a new version: t
 rigged); checks.proportions not pass (the import's reason, and the fallbacks); an external rig (path C, #13); path B
 (#12); landmarks rebuilt from the mesh more than 1 mm from check/import.json's (the version changed since its import).
 Path A, in this order:
-  1. the landmarks as the import measured them (meshfit.landmarks and bands), the head base snapped onto the flat level
-     next to it (meshfit.snap_head: the whole head box rides the head) and the shoulder joint moved out by the arm's
-     half thickness (meshfit.clearance: a rigid arm hung about it clears the torso);
+  1. the landmarks as the import measured them (meshfit.landmarks and bands), the head base moved down under the whole
+     head box (meshfit.snap_head: all of it rides the head) and the shoulder joint moved out by the arm's half
+     thickness (meshfit.clearance: a rigid arm hung about it clears the torso);
   2. cut(): each loose piece goes whole to its majority zone, or is bisected along the zones' planes (each face across
      a cut by the cut meshfit.face_zones names) when 20 % or more of its faces are in other zones; the edges on every
      seam split, so each face is one bone's; both sides of each seam capped, one cap per plane (the caps that meet at a

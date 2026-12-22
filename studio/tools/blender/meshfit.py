@@ -23,7 +23,7 @@ Rig path A, rigid parts (tools/blender/rig.py cuts the mesh with bmesh; these sa
     zone_tree(L) -> tree                    the zones as a tree of cuts, (axis, at, below, at or above) down to a bone
     rigid_zones(p, L) -> zone per point     an index into ZONES (the kit's 16 bones)
     faces(v, start, verts) -> (mid, normal, area, z spread)   start: each face's first corner in verts, and the end
-    snap_head(v, start, verts, L) -> L      the head base on the flat level next to it (a head box's lower face)
+    snap_head(v, start, verts, L) -> L      the head base down under the whole head box (onto the flat level there)
     face_zones(v, start, verts, L) -> (zone | -1, axis, at)   each face's zone, or -1 and the first cut it lies across
     seam_plane(a, b, L) -> (axis, at)       the plane zones a and b meet on (axis 0 x, 2 z)
     loose_zones(zone, part) -> {part: zone | -1}   each loose piece's majority zone, -1 when LOOSE or more of its
@@ -421,16 +421,19 @@ def faces(v, start, verts):
 
 
 def snap_head(v, start, verts, L, window=0.0075):
-    """L with the head base moved onto the flat level (the most area of faces flat in z) within window of the height (a
-    slice and a half): the lower face of a head box, or the top of the body it stands on; the area profile's slices can
-    leave it a slice off. head_snap says how far (0: no flat level near)"""
+    """L with the head base moved down onto the whole head box's underside. The area profile's base is the top of the
+    narrowest run of slices (0.005 of the height each), so a head box's lower rim can reach a slice below it, and a
+    decimated rim is never one level. The base goes onto the flat level (the most area of faces flat in z) within window
+    of the height under it (the top of the body the head stands on, or the box's lower face), else one slice down.
+    head_snap says how far (negative: down)"""
     mid, n, area, spread = faces(v, start, verts)
-    flat = (np.abs(n[:, 2]) > 0.95) & (spread < 1e-4) & (np.abs(mid[:, 2] - L['head']) <= window * L['H'])
-    if not flat.any():
-        return dict(L, head_snap=0.0)
-    level = np.round(mid[flat, 2] / COINCIDENT).astype(np.int64)
-    keys, inv = np.unique(level, return_inverse=True)
-    to = float(keys[np.argmax(np.bincount(inv.ravel(), weights=area[flat]))] * COINCIDENT)
+    z = mid[:, 2]
+    flat = (np.abs(n[:, 2]) > 0.95) & (spread < 1e-4) & (z >= L['head'] - window * L['H']) & (z <= L['head'] + EPS)
+    if flat.any():
+        keys, inv = np.unique(np.round(z[flat] / COINCIDENT).astype(np.int64), return_inverse=True)
+        to = float(keys[np.argmax(np.bincount(inv.ravel(), weights=area[flat]))] * COINCIDENT)
+    else:
+        to = L['head'] - 0.005 * L['H']
     return dict(L, head=to, head_snap=to - L['head'])
 
 
