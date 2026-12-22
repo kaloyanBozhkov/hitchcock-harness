@@ -7,7 +7,7 @@ face and the back corners too; each face across a cut gets that cut), a 6-part l
 piece across zones is cut), and a figure of one box per bone (each joint on its seam's middle) posed rigidly (every tear
 metric 0) and broken by hand (a head vertex on the spine, a cracked duplicate, a stretched edge, a moved head vertex, a
 detached seam). Rig path B: a smooth chibi as one welded mesh, its weights cleaned (the head clamp and its band, a raised
-hand left alone, a split pair tied, 6 influences adding up to 1, the zero fill and its refusal past 0.5 %), and a
+hand left alone, the leg clamp and its band, a split pair tied, 6 influences adding up to 1, the zero fill and its refusal past 0.5 %), and a
 two-bone cylinder bent 90 degrees, its joint_collapse and joint_stretch_p99 against the values worked out by hand
 (and at 60 and 90 degrees joint_collapse on the LBS ceiling, cos^2 of half the bend).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
@@ -448,6 +448,7 @@ class AutoWeights(unittest.TestCase):
         cheek = (self.v[:, 2] > self.L['head']) & (np.abs(self.v[:, 0]) > 0.08)
         W[cheek] = 0.6 * np.eye(16)[Z('head')] + 0.4 * np.eye(16)[Z('uarm.L')]
         self.W, self.base, self.top, self.sx = W, self.L['head'], 1.0, CHIBI['shoulder_x']
+        self.hips = (self.L['hip'], self.L['hip'] + meshfit.HIPS)     # the hip joint and the waist (the hips bone's top)
 
     def test_one_welded_mesh(self):
         self.assertEqual(meshfit.parts(len(self.v), self.edges), 1)
@@ -484,6 +485,29 @@ class AutoWeights(unittest.TestCase):
         self.assertLess(np.abs(np.delete(got, 50, 0).sum(1) - 1).max(), 1e-6)
         self.assertEqual(got[50].sum(), 0)
 
+    def test_the_leg_clamp_and_its_band(self):
+        v, Z = self.v, meshfit.ZONES.index
+        hip, waist = self.hips
+        W = self.W.copy()
+        body = (v[:, 2] > hip) & (np.abs(v[:, 0]) < CHIBI['shoulder_x']) & (v[:, 2] < self.base)
+        W[body] = 0.7 * np.eye(16)[Z('spine')] + 0.2 * np.eye(16)[Z('thigh.L')] + 0.1 * np.eye(16)[Z('shin.L')]
+        lone = int(np.nonzero(body & (v[:, 2] > waist))[0][0])        # a body vertex on the legs alone
+        W[lone] = np.eye(16)[Z('thigh.R')]
+        got, cleared, faded = meshfit.leg_clamp(v, W, hip, waist)
+        legs = got[:, meshfit.LEGS].sum(1)
+        above, band = (v[:, 2] >= waist), (v[:, 2] > hip) & (v[:, 2] < waist)
+        self.assertTrue(above.any() and band.any() and (band & body).any())
+        self.assertEqual(float(legs[above].max()), 0.0)                  # no leg weight above the waist
+        a = (v[band & body, 2] - hip) / (waist - hip)
+        self.assertTrue(np.allclose(legs[band & body], 0.3 * (1 - a)))   # fading linearly across the band
+        self.assertTrue(np.allclose(got[band & body, Z('spine')], 1 - 0.3 * (1 - a)))   # given to the upper body
+        self.assertTrue(np.allclose(got.sum(1), W.sum(1)))
+        self.assertTrue(np.allclose(got[lone], np.eye(16)[Z('hips')]))   # nothing else on it: the hips take it
+        below = v[:, 2] <= hip
+        self.assertTrue(np.array_equal(got[below], W[below]))
+        self.assertEqual((cleared, faded), (int(np.count_nonzero(above & (W[:, meshfit.LEGS].sum(1) > 0))),
+                                            int(np.count_nonzero(band & (W[:, meshfit.LEGS].sum(1) > 0)))))
+
     def test_a_split_pair_moves_as_one(self):
         v = np.vstack([self.v, self.v[:1]])
         W = np.vstack([self.W, np.eye(16)[meshfit.ZONES.index('spine')]])
@@ -517,7 +541,7 @@ class AutoWeights(unittest.TestCase):
         got, n = meshfit.fill_zero(many, self.v, e)
         self.assertEqual(n, int(0.01 * len(W)))
         self.assertTrue(np.array_equal(got, many))
-        self.assertEqual(meshfit.clean(self.v, many, e, self.base, self.top, self.sx)[1]['filled'], 0)
+        self.assertEqual(meshfit.clean(self.v, many, e, self.base, self.top, self.sx, *self.hips)[1]['filled'], 0)
 
     def test_a_bent_cylinder_against_the_hand_worked_values(self):
         """A cylinder of radius r along x, 0 to 2, two bones meeting at x 1 (uarm.L, farm.L), the forearm's weight rising

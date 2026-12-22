@@ -46,7 +46,7 @@ Path B, in this order, on the T-pose mesh (the proportions stay as the import wr
      or a face's corners share no bone (disjoint_faces); then the proxy: a voxel remesh of a copy (its largest dimension
      / 90), heat weights on it, a Data Transfer to the mesh (nearest face, interpolated; groups by name), and once more
      at / 60 when a vertex is still left with none. check/rig.json says which won: heat, proxy/90 or proxy/60;
-  3. cleaned (meshfit.clean): the head clamp, coincident vertices tied, 6 influences, the zero-weight fill;
+  3. cleaned (meshfit.clean): the head clamp, the leg clamp, coincident vertices tied, 6 influences, the zero-weight fill;
   4. to_kit_rest() turns the arms to the record's rest pose with those weights and the skinning; the groups are kept;
   5. the joint test at the kit's bends (kit_tests(): each of --bends' sit knee and hip, walk knee, hip and shoulder, reach and hands
      elbow, on both sides, the way the kit bends it), with joint_stretch_p99 and joint_collapse at each (meshfit.LIMITS
@@ -833,7 +833,8 @@ def path_b(mesh, rec, folder, info, skinning):
             break
     bpy.data.objects.remove(arm)
     hb = P['bones']['head'][0][2]
-    W, facts = meshfit.clean(verts(mesh), weights(mesh), edges_of(mesh.data), hb, P['head_top'], P['bones']['uarm.L'][0][0])
+    W, facts = meshfit.clean(verts(mesh), weights(mesh), edges_of(mesh.data), hb, P['head_top'], P['bones']['uarm.L'][0][0],
+                             P['bones']['hips'][0][2], P['bones']['hips'][1][2])
     set_weights(mesh, W)
     info['weights'] = dict(route=tries[-1]['route'], tries=tries, arm_tilt_deg=tilt, **facts)
     return to_kit_rest(mesh, tpose, P, skinning)

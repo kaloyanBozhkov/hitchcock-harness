@@ -337,7 +337,10 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      still left with none. `check/rig.json` says which won: `heat`, `proxy/90` or `proxy/60`.
   3. Cleaned (`meshfit.clean`), in this order: the head clamp (a vertex above the head base by 0.15 of the head is the
      head's alone, and from the base up to there it blends linearly, so a chibi's big cheeks take no arm or spine
-     weight; a raised hand, out past the shoulder and mostly on its arm, is left alone); vertices that are one point (a
+     weight; a raised hand, out past the shoulder and mostly on its arm, is left alone); the leg clamp (no thigh, shin
+     or foot weight above the waist, the hips bone's top, fading linearly from the hip joint up to it, what a vertex
+     loses given to its upper-body bones: heat spreads a short-bodied chibi's legs up to its armpits, and a swung thigh
+     then drags the shoulders); vertices that are one point (a
      split the import kept for a sharp edge) given their mean weights, so they never crack; the 6 largest weights kept,
      none under 0.01, adding up to 1; a vertex still at zero takes its nearest weighted neighbour's weights (along the
      edges, then by distance), but only when they are at most 0.5 % of the vertices. Six, not the usual 4: with 4,
