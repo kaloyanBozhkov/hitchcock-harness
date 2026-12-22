@@ -14,7 +14,8 @@ A rigid_parts and B auto_weights write it): <cid>-model-v<n>.blend beside model.
 in metres at the model's height, in the kit's rest pose (facing -Y, feet on z 0, arms hanging as the kit's); each with
 vertex groups named by the kit bones; model.json with its proportions. A pinned model without proportions, a missing
 .blend or a mesh with no kit-bone vertex group is refused in beauty mode. There is one armature, built from the model's
-proportions, so nothing is copied from one skeleton to another. An external rig (path C) is refused until #13 brings its
+proportions, so nothing is copied from one skeleton to another. Its Armature modifier blends linearly, or preserves volume
+(dual quaternions) when the model's rig.skinning is "dqs" (path B's option). An external rig (path C) is refused until #13 brings its
 bone maps. The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
 Plain Python but for bind() (bpy): tools/previz/test_cast.py runs resolve() outside Blender. blender/cast.json and each
 model.json are read with open(), so a saved build (reuse.py) records them; inputs() gives them to the location's stamp."""
@@ -142,7 +143,8 @@ def bind(arm, key, model):
         o.name = '%s.model.%s' % (key, o.name); o['character'] = key
         o.parent = arm; o.parent_type = 'OBJECT'; o.matrix_parent_inverse = Matrix.Identity(4)
         o.matrix_basis = Matrix.Diagonal((k, k, k, 1.0))
-        o.modifiers.new('Armature', 'ARMATURE').object = arm
+        md = o.modifiers.new('Armature', 'ARMATURE'); md.object = arm
+        md.use_deform_preserve_volume = (model['data'].get('rig') or {}).get('skinning') == 'dqs'
     for o in dst.objects:
         if o is not None and o.type != 'MESH': bpy.data.objects.remove(o)
     n = 0
