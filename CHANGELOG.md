@@ -6,6 +6,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### New
 
+- **A mouth for every Blender character.** A rigged character gets a 2D mouth in its film's style, pixel art for blocky and smooth mouth shapes for cute, on a small card that rides its head and covers the mouth painted on its texture; a contact sheet shows each mouth shape on the face.
 - **Previz figures in a character's shape** (Blender films). A grey previz figure can be built from a character's own proportions, from the scene script or from the model version the film pins, and it sits, walks, kneels, reaches and looks with that body; the shots and the facts follow its real head. The beauty pass swaps the pinned model in on the same skeleton. Films without a pinned model keep exactly the previz they had.
 
 ## 0.6.0 (20 December 2026)

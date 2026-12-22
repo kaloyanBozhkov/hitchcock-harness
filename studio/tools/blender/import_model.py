@@ -173,7 +173,8 @@ def import_file(path):
 
 
 def join(new, name):
-    """The file's meshes as one object at an identity transform (modifiers but armatures applied); the rest removed"""
+    """The file's meshes as one object at an identity transform (modifiers but armatures applied; no hh_* custom
+    property, face.py's marks); the rest removed"""
     meshes = [o for o in new if o.type == 'MESH']
     if not meshes:
         raise Refused('the file has no mesh')
@@ -197,6 +198,8 @@ def join(new, name):
     mesh = bpy.context.view_layer.objects.active
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     mesh.name = mesh.data.name = name
+    for k in [k for k in mesh.keys() if k.startswith('hh_')]:   # face.py's marks (hh_face ...) are never imported
+        del mesh[k]
     return mesh
 
 
@@ -340,16 +343,16 @@ def textures(mesh, filt):
     return n, packed, missing
 
 
-def turntable(mesh, path, height):
-    """Front, three-quarter, side and back in a 2x2 grid, VIEW px each: the model turned under a fixed orthographic
-    camera and a neutral three-point light, on a neutral grey. Returns each view's share of non-background pixels"""
+def neutral_scene(res):
+    """EEVEE at res x res px in the Standard view, on a neutral grey world under a neutral three-point light: the
+    turntable's, and face.py's mouth sheet (#17 brings the style's look)"""
     sc = bpy.context.scene
     for eng in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'):
         try:
             sc.render.engine = eng; break
         except Exception:
             pass
-    sc.render.resolution_x = sc.render.resolution_y = VIEW
+    sc.render.resolution_x = sc.render.resolution_y = res
     sc.render.resolution_percentage = 100
     sc.render.image_settings.file_format = 'PNG'
     sc.render.film_transparent = False
@@ -369,6 +372,13 @@ def turntable(mesh, path, height):
         ld = bpy.data.lights.new(name, 'SUN'); ld.energy = energy
         lo = bpy.data.objects.new(name, ld); sc.collection.objects.link(lo)
         lo.rotation_euler = [math.radians(a) for a in rot]
+    return sc
+
+
+def turntable(mesh, path, height):
+    """Front, three-quarter, side and back in a 2x2 grid, VIEW px each: the model turned under a fixed orthographic
+    camera and neutral_scene()'s light, on a neutral grey. Returns each view's share of non-background pixels"""
+    sc = neutral_scene(VIEW)
     v = verts(mesh)
     reach = float(np.max(np.hypot(v[:, 0], v[:, 1])))
     cd = bpy.data.cameras.new('turntable'); cd.type = 'ORTHO'; cd.ortho_scale = 1.08 * max(height, 2 * reach)

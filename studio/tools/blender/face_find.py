@@ -1,0 +1,254 @@
+"""A face's painted features found on its face map (#15): plain Python and numpy, the core of face.py.
+
+The face map is face.py's: a grid of front rays over the head box (rows from the top, columns from the figure's right,
+-x, to its left, +x), each hit's base colour as the texture stores it (sRGB, 0..1). Head-local metres: x across (0 the
+figure's centre line), z above the head base.
+    the skin   the median colour of the hits
+    features   hits more than DELTA_E (CIE76, in Lab) from the skin, grouped into 4-connected components
+    pairs      two components mirrored about x = 0 within MIRROR of the head width, at about the same height, of
+               similar size (eyes, brows, cheeks)
+    the eyes   the best pair in the upper (1 - EYES_UP) of the head
+    the mouth  the largest component below the eyes (below MOUTH_UP of the head without them) that is in no pair, its
+               centre within MOUTH_X of the head width of the centre line (an off-centre mouth too), no wider than
+               MOUTH_W of it
+Not found: the mouth at the art set's RATIO of the head's height above its base (pixel 0.23, blocky; smooth 0.30,
+cute), "found_by": "ratio"; face.py prints a WARN.
+
+    DELTA_E, EYES_UP, MIRROR, MOUTH_X, MOUTH_W, MOUTH_UP, MIN_CELLS, RATIO
+    lab(rgb) -> Lab                      sRGB 0..1 to CIE Lab (D65)
+    skin(rgb, hit) -> [r, g, b]          the median of the hits
+    features(rgb, hit, skin) -> bool     the hits far from the skin
+    components(mask) -> [[(row, col)]]   4-connected, the largest first
+    box(cells, xs, zs) -> {x0, x1, z0, z1, x, z, w, h}   a component's box in head-local metres (cell edges)
+    find(rgb, hit, xs, zs, head_w, head_h) -> {skin, eyes, mouth, ...}   the features, each with how it was found
+    ring(rgb, hit, mask, b, xs, zs, grow=0.5) -> [r, g, b]   the skin around a box (the backing's colour)
+    mouth_depth(depth, hit, mask, xs, zs, b) -> m | None     the painted mouth's relief against the face's own shape
+    patch(rgb, hit, mask, xs, zs, centre, size, px, fill) -> (h, w, 3)   the face behind a card (smooth art's backing)
+    front_image(rgb, hit, xs, zs, marks, step) -> (h, w, 3)  the face map drawn large with a grid and the marks
+Tested by tools/blender/test_face.py."""
+import numpy as np
+
+DELTA_E = 18.0
+EYES_UP = 0.35          # the eyes are in the upper 65 % of the head box
+MIRROR = 0.15           # the eyes mirrored about x = 0 within this share of the head width
+EYES_DZ = 0.1           # and at the same height within this share of its height
+EYES_SIZE = 0.4         # the smaller eye at least this share of the larger's cells
+EYE_W = 0.35            # an eye no wider than this share of the head width
+SIDE = 0.05             # each of a pair at least this share of the head width off the centre line
+MOUTH_X = 0.20          # the mouth's centre within this share of the head width of the centre line
+MOUTH_W = 0.6           # and no wider than this share of it (a band across the face is not a mouth)
+MOUTH_UP = 0.5          # without eyes, the mouth's centre below this share of the head's height
+MIN_CELLS = 3           # a feature has at least this many cells
+RATIO = {'pixel': 0.23, 'smooth': 0.30}    # not found: the mouth this share of the head's height above its base
+
+
+def lab(rgb):
+    """sRGB (0..1, the last axis) to CIE Lab, D65"""
+    c = np.clip(np.asarray(rgb, float), 0.0, 1.0)
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    xyz = c @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]])
+    xyz = xyz / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], axis=-1)
+
+
+def skin(rgb, hit):
+    """The median colour of the hits"""
+    return np.median(np.asarray(rgb, float)[hit], axis=0).tolist()
+
+
+def features(rgb, hit, skin_):
+    """The hits more than DELTA_E from the skin"""
+    d = np.linalg.norm(lab(rgb) - lab(np.asarray(skin_, float)), axis=-1)
+    return hit & (d > DELTA_E)
+
+
+def components(mask):
+    """The 4-connected components of mask, each a list of (row, col), the largest first"""
+    seen = np.zeros(mask.shape, bool)
+    out = []
+    rows, cols = mask.shape
+    for r0, c0 in zip(*np.nonzero(mask)):
+        if seen[r0, c0]:
+            continue
+        seen[r0, c0] = True
+        todo, comp = [(int(r0), int(c0))], []
+        while todo:
+            r, c = todo.pop()
+            comp.append((r, c))
+            for rr, cc in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)):
+                if 0 <= rr < rows and 0 <= cc < cols and mask[rr, cc] and not seen[rr, cc]:
+                    seen[rr, cc] = True
+                    todo.append((rr, cc))
+        out.append(comp)
+    return sorted(out, key=len, reverse=True)
+
+
+def _step(a):
+    return abs(float(a[1] - a[0])) if len(a) > 1 else 0.0
+
+
+def box(cells, xs, zs):
+    """A component's box in head-local metres, to its cells' outer edges: {x0, x1, z0, z1, x, z, w, h, cells}"""
+    r = np.array([c[0] for c in cells])
+    c = np.array([c[1] for c in cells])
+    dx, dz = _step(xs) / 2, _step(zs) / 2
+    x0, x1 = float(xs[c.min()]) - dx, float(xs[c.max()]) + dx
+    z0, z1 = float(zs[r.max()]) - dz, float(zs[r.min()]) + dz
+    return {'x0': round(x0, 5), 'x1': round(x1, 5), 'z0': round(z0, 5), 'z1': round(z1, 5),
+            'x': round((x0 + x1) / 2, 5), 'z': round((z0 + z1) / 2, 5), 'w': round(x1 - x0, 5), 'h': round(z1 - z0, 5),
+            'cells': len(cells)}
+
+
+def _pairs(boxes, head_w, head_h):
+    """Every mirrored pair of boxes, ([left, right], score), the best first: one each side of the centre line (at least
+    SIDE of the head width off it), mirrored about x = 0 within MIRROR of the head width, at the same height within
+    EYES_DZ of its height, the smaller at least EYES_SIZE of the larger. Left is the figure's left, +x"""
+    out = []
+    for a in boxes:
+        for b in boxes:
+            if not (a['x'] > SIDE * head_w and b['x'] < -SIDE * head_w):
+                continue
+            mirror = abs(a['x'] + b['x']) / (MIRROR * head_w)
+            dz = abs(a['z'] - b['z']) / (EYES_DZ * head_h)
+            size = min(a['cells'], b['cells']) / max(a['cells'], b['cells'])
+            if mirror <= 1 and dz <= 1 and size >= EYES_SIZE:
+                out.append(([a, b], round(size * (1 - mirror) * (1 - dz), 4)))
+    return sorted(out, key=lambda p: -p[1])
+
+
+def _eyes(pairs, head_w, head_h):
+    """The best pair in the upper head, no wider than EYE_W of it each: ([left, right], score) or (None, 0)"""
+    up = [p for p in pairs if all(b['z'] >= EYES_UP * head_h and b['w'] <= EYE_W * head_w for b in p[0])]
+    return up[0] if up else (None, 0.0)
+
+
+def find(rgb, hit, xs, zs, head_w, head_h):
+    """The skin, the eyes and the mouth on a face map (rgb (rows, cols, 3), hit (rows, cols); xs the columns' x, zs
+    the rows' z, head-local metres). Returns {skin, features (cells), eyes [left, right] | None, eyes_score, mouth box |
+    None, mouth_cells, below (the z the mouth was looked for under)}"""
+    rgb, hit = np.asarray(rgb, float), np.asarray(hit, bool)
+    if not hit.any():
+        return {'skin': None, 'features': 0, 'eyes': None, 'eyes_score': 0.0, 'mouth': None, 'below': None, 'mask': hit}
+    sk = skin(rgb, hit)
+    mask = features(rgb, hit, sk)
+    comps = [c for c in components(mask) if len(c) >= MIN_CELLS]
+    boxes = [box(c, xs, zs) for c in comps]
+    pairs = _pairs(boxes, head_w, head_h)
+    eyes, score = _eyes(pairs, head_w, head_h)
+    paired = {id(b) for p, _ in pairs for b in p}            # eyes, brows, cheeks: a mouth has no twin
+    below = min(e['z0'] for e in eyes) if eyes else MOUTH_UP * head_h
+    mouths = [b for b in boxes if b['z'] < below and abs(b['x']) <= MOUTH_X * head_w and b['w'] <= MOUTH_W * head_w
+              and id(b) not in paired]
+    mouth = max(mouths, key=lambda b: b['cells']) if mouths else None
+    return {'skin': [round(float(v), 4) for v in sk], 'features': int(mask.sum()), 'eyes': eyes, 'eyes_score': score,
+            'mouth': mouth, 'below': round(float(below), 5), 'mask': mask}
+
+
+def ring(rgb, hit, mask, b, xs, zs, grow=0.5):
+    """The skin around box b: the median of the hits that are not features within b grown by grow of its size on each
+    side (the backing's colour); None when there are none"""
+    gx, gz = b['w'] * grow, b['h'] * grow
+    X, Z = np.meshgrid(np.asarray(xs, float), np.asarray(zs, float))
+    near = (X >= b['x0'] - gx) & (X <= b['x1'] + gx) & (Z >= b['z0'] - gz) & (Z <= b['z1'] + gz) & hit & ~mask
+    return np.median(np.asarray(rgb, float)[near], axis=0).tolist() if near.any() else None
+
+
+def patch(rgb, hit, mask, xs, zs, centre, size, px, fill):
+    """The face map behind a card, px (w, h) texels over it (centre (x, z), size (w, h), head-local metres), rows from
+    the top: bilinear over the cells, each feature or missed cell taken as fill first (the painted mouth is not
+    copied onto the card). The smooth art's backing, so its feathered edge meets the face's own colours"""
+    rgb = np.where((np.asarray(hit, bool) & ~np.asarray(mask, bool))[..., None], np.asarray(rgb, float), np.asarray(fill, float)[:3])
+    (cx, cz), (w, h), (pw, ph) = centre, size, px
+    x = cx + ((np.arange(pw) + 0.5) / pw * 2 - 1) * w / 2
+    z = cz + (1 - (np.arange(ph) + 0.5) / ph * 2) * h / 2
+    fx = np.clip((x - xs[0]) / (xs[-1] - xs[0]) * (len(xs) - 1), 0, len(xs) - 1)
+    fz = np.clip((z - zs[0]) / (zs[-1] - zs[0]) * (len(zs) - 1), 0, len(zs) - 1)
+    x0, z0 = np.minimum(fx.astype(int), len(xs) - 2), np.minimum(fz.astype(int), len(zs) - 2)
+    tx, tz = (fx - x0)[None, :, None], (fz - z0)[:, None, None]
+    g = lambda r, c: rgb[r[:, None], c[None, :]]
+    return (g(z0, x0) * (1 - tx) + g(z0, x0 + 1) * tx) * (1 - tz) + (g(z0 + 1, x0) * (1 - tx) + g(z0 + 1, x0 + 1) * tx) * tz
+
+
+def _quadric(x, z):
+    return np.stack([np.ones_like(x), x, z, x * x, x * z, z * z], axis=-1)
+
+
+def mouth_depth(depth, hit, mask, xs, zs, b, grow=0.5):
+    """How far the painted mouth b's surface lies behind the face's own shape (m; below 0: it stands proud, a moulded
+    moustache): the skin cells in b grown by grow of its size on each side fitted by a quadric in (x, z) (a plane with
+    too few), and the median of the mouth's feature cells' depth (depth: each cell's y, the front ray's hit) against
+    the fit. A round head's skin falling away around a flat mouth is no relief. None without cells to measure"""
+    X, Z = np.meshgrid(np.asarray(xs, float), np.asarray(zs, float))
+    near = lambda g: (X >= b['x0'] - g * b['w']) & (X <= b['x1'] + g * b['w']) & (Z >= b['z0'] - g * b['h']) & (Z <= b['z1'] + g * b['h'])
+    m, ring = np.asarray(mask, bool) & near(0), np.asarray(hit, bool) & ~np.asarray(mask, bool) & near(grow)
+    if not m.any() or ring.sum() < 3:
+        return None
+    A = _quadric(X[ring], Z[ring])
+    if ring.sum() < 12:
+        A = A[:, :3]
+    coef = np.linalg.lstsq(A, np.asarray(depth, float)[ring], rcond=None)[0]
+    fit = _quadric(X[m], Z[m])[:, :len(coef)] @ coef
+    return round(float(np.median(np.asarray(depth, float)[m] - fit)), 5)
+
+
+# ---------------------------------------------------------------- the face map drawn: face-front.png
+FONT = {                                 # 3 x 5 glyphs, rows from the top
+    '0': '111101101101111', '1': '010110010010111', '2': '111001111100111', '3': '111001111001111',
+    '4': '101101111001001', '5': '111100111001111', '6': '111100111101111', '7': '111001001001001',
+    '8': '111101111101111', '9': '111101111001111', '.': '000000000000010', '-': '000000111000000',
+    'x': '000101010101000', 'z': '000111010100111', ' ': '000000000000000'}
+SCALE = 3                                # map cells to pixels
+GLYPH = 2                                # font pixels to image pixels
+MARGIN = 6 * 3 * GLYPH                   # the left and bottom margins, for the labels
+
+
+def _text(img, s, top, left, colour):
+    for k, ch in enumerate(s):
+        g = np.array([int(b) for b in FONT.get(ch, FONT[' '])]).reshape(5, 3).astype(bool)
+        g = np.kron(g, np.ones((GLYPH, GLYPH), bool))
+        r0, c0 = top, left + k * 4 * GLYPH
+        h, w = g.shape
+        if r0 < 0 or c0 < 0 or r0 + h > img.shape[0] or c0 + w > img.shape[1]:
+            continue
+        img[r0:r0 + h, c0:c0 + w][g] = colour
+
+
+def _rect(img, b, xs, zs, colour, ox):
+    """box b drawn as a 2 px outline on the map's pixels"""
+    def col(x): return int(round((x - xs[0]) / (xs[-1] - xs[0]) * (len(xs) - 1) * SCALE + SCALE / 2)) + ox
+    def row(z): return int(round((zs[0] - z) / (zs[0] - zs[-1]) * (len(zs) - 1) * SCALE + SCALE / 2))
+    c0, c1 = sorted((col(b['x0']), col(b['x1'])))
+    r0, r1 = sorted((row(b['z1']), row(b['z0'])))
+    c0, r0 = max(c0, ox), max(r0, 0)
+    c1, r1 = min(c1, img.shape[1] - 1), min(r1, len(zs) * SCALE - 1)
+    for a, b_ in ((r0, r0 + 2), (r1 - 1, r1 + 1)):
+        img[a:b_, c0:c1 + 1] = colour
+    img[r0:r1 + 1, c0:c0 + 2] = colour
+    img[r0:r1 + 1, c1 - 1:c1 + 1] = colour
+
+
+def front_image(rgb, hit, xs, zs, marks, step=0.05):
+    """The face map drawn SCALE times larger on grey (the misses), a grid every step metres (x from the centre line, z
+    from the head base) labelled on the left and bottom margins, and each mark (box, colour 0..1) outlined. (h, w, 3),
+    rows from the top"""
+    rows, cols = np.asarray(hit).shape
+    img = np.full((rows * SCALE + MARGIN, cols * SCALE + MARGIN, 3), 0.35)
+    m = np.where(np.asarray(hit)[..., None], np.asarray(rgb, float), 0.5)
+    img[:rows * SCALE, MARGIN:] = np.kron(m, np.ones((SCALE, SCALE, 1)))
+    lo_x, hi_x = min(xs[0], xs[-1]), max(xs[0], xs[-1])
+    lo_z, hi_z = min(zs[0], zs[-1]), max(zs[0], zs[-1])
+    for x in np.arange(np.ceil(lo_x / step) * step, hi_x, step):
+        c = int(round((x - xs[0]) / (xs[-1] - xs[0]) * (cols - 1) * SCALE + SCALE / 2)) + MARGIN
+        img[:rows * SCALE, c] = (0.1, 0.6, 0.9) if abs(x) < 1e-9 else (0.9, 0.9, 0.9)
+        _text(img, f'{x:.2f}', rows * SCALE + 4, c - 8, (1, 1, 1))
+    for z in np.arange(np.ceil(lo_z / step) * step, hi_z, step):
+        r = int(round((zs[0] - z) / (zs[0] - zs[-1]) * (rows - 1) * SCALE + SCALE / 2))
+        img[r, MARGIN:] = (0.9, 0.9, 0.9)
+        _text(img, f'{z:.2f}', r - 5, 2, (1, 1, 1))
+    _text(img, 'x', rows * SCALE + 4 + 6 * GLYPH, MARGIN + cols * SCALE - 8, (1, 1, 1))
+    _text(img, 'z', 2, 2 + 5 * 4 * GLYPH - 8, (1, 1, 1))
+    for b, colour in marks:
+        if b:
+            _rect(img, b, xs, zs, colour, MARGIN)
+    return img

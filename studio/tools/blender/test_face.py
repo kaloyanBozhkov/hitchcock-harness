@@ -1,0 +1,338 @@
+"""Offline tests of face.py's rules and its numpy core, face_find.py and mouths.py (#15): the features on synthetic face
+maps (two eyes and a mouth, a mouth off the centre line, a blank face that falls back to the ratio, noise that is no
+feature, a moustache band too wide to be a mouth); the images' sizes, their order (the X cue's first) and labels, the
+backing (opaque for pixel art, feathered for smooth), an owner's image over it; face-front.png's drawing; the refusals
+(a prop, a locked library version, an unrigged version, path C and a rig of your own, a face already set, mouth bone,
+shape keys, an image name the art set cannot draw); the route and the record, which model.py checks.
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_face.py [-v]
+No Blender: face.py's Blender part is not imported outside it."""
+import json, os, shutil, sys, tempfile, unittest
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import numpy as np
+import face, face_find, model, mouths
+
+SKIN, DARK, PINK = (0.9, 0.7, 0.55), (0.15, 0.08, 0.05), (0.95, 0.6, 0.6)
+N = 80
+XS = -0.1 + (np.arange(N) + 0.5) * (0.2 / N)            # a head 0.2 m wide, 0.2 m tall
+ZS = 0.2 - (np.arange(N) + 0.5) * (0.2 / N)
+
+
+def face_map(marks=(), noise=0.0, seed=1):
+    """A face map of skin, every cell hit, with rectangles (x0, x1, z0, z1, colour) painted on it, plus noise"""
+    rgb = np.tile(np.array(SKIN, float), (N, N, 1))
+    X, Z = np.meshgrid(XS, ZS)
+    for x0, x1, z0, z1, c in marks:
+        rgb[(X >= x0) & (X <= x1) & (Z >= z0) & (Z <= z1)] = c
+    if noise:
+        rgb = np.clip(rgb + np.random.default_rng(seed).normal(0, noise, rgb.shape), 0, 1)
+    return rgb, np.ones((N, N), bool)
+
+
+EYES = [(-0.06, -0.03, 0.12, 0.14, DARK), (0.03, 0.06, 0.12, 0.14, DARK)]
+MOUTH = (-0.03, 0.03, 0.05, 0.065, DARK)
+
+
+def record(**over):
+    rec = {'id': 'C01', 'name': 'Anna', 'version': 3, 'made': '2026-12-22', 'height': 1.0,
+           'style': {'id': 'cute', 'version': 2}, 'provenance': {'kind': 'user', 'file': 'anna.glb'},
+           'rig': {'kind': 'auto_weights'}, 'face': None, 'proportions': model.bodies.mannequin_record(1.0),
+           'checks': {'proportions': 'pass', 'weights': 'pass', 'mouth': 'not_run'}}
+    return dict(rec, **over)
+
+
+BLOCKY = model.styles.load('blocky')
+CUTE = model.styles.load('cute')
+
+
+class TestFind(unittest.TestCase):
+    def test_two_eyes_and_a_mouth(self):
+        f = face_find.find(*face_map(EYES + [MOUTH]), XS, ZS, 0.2, 0.2)
+        self.assertEqual(len(f['eyes']), 2)
+        left, right = f['eyes']
+        self.assertGreater(left['x'], 0)
+        self.assertLess(right['x'], 0)
+        self.assertAlmostEqual(f['mouth']['x'], 0.0, delta=0.003)
+        self.assertAlmostEqual(f['mouth']['z'], 0.0575, delta=0.003)
+        self.assertAlmostEqual(f['mouth']['w'], 0.06, delta=0.006)
+        self.assertEqual(f['below'], min(left['z0'], right['z0']))
+        np.testing.assert_allclose(f['skin'], SKIN, atol=1e-6)
+
+    def test_an_off_centre_mouth(self):
+        f = face_find.find(*face_map(EYES + [(0.0, 0.04, 0.05, 0.065, DARK)]), XS, ZS, 0.2, 0.2)
+        self.assertAlmostEqual(f['mouth']['x'], 0.02, delta=0.003)
+
+    def test_a_mouth_too_far_off_the_centre_line_is_not_one(self):
+        f = face_find.find(*face_map(EYES + [(0.045, 0.09, 0.05, 0.065, DARK)]), XS, ZS, 0.2, 0.2)
+        self.assertIsNone(f['mouth'])
+
+    def test_the_mouth_is_the_largest_below_the_eyes(self):
+        f = face_find.find(*face_map(EYES + [MOUTH, (-0.005, 0.005, 0.085, 0.095, PINK)]), XS, ZS, 0.2, 0.2)
+        self.assertAlmostEqual(f['mouth']['z'], 0.0575, delta=0.003)
+
+    def test_cheeks_and_brows_are_pairs_not_mouths(self):
+        cheeks = [(-0.07, -0.045, 0.05, 0.08, PINK), (0.045, 0.07, 0.05, 0.08, PINK)]
+        brows = [(-0.06, -0.03, 0.155, 0.16, DARK), (0.03, 0.06, 0.155, 0.16, DARK)]
+        f = face_find.find(*face_map(EYES + brows + cheeks + [(-0.02, 0.02, 0.06, 0.065, DARK)]), XS, ZS, 0.2, 0.2)
+        self.assertAlmostEqual(f['mouth']['x'], 0.0, delta=0.003)
+        self.assertAlmostEqual(f['mouth']['z'], 0.0625, delta=0.003)
+        g = face_find.find(*face_map(brows + [(-0.06, -0.03, 0.08, 0.11, DARK), (0.03, 0.06, 0.08, 0.11, DARK)]), XS, ZS, 0.2, 0.2)
+        self.assertIsNone(g['mouth'])                         # with the brows as the eyes, the eyes are no mouth
+
+    def test_a_band_across_the_face_is_not_a_mouth(self):
+        f = face_find.find(*face_map(EYES + [(-0.08, 0.08, 0.05, 0.06, DARK)]), XS, ZS, 0.2, 0.2)
+        self.assertIsNone(f['mouth'])
+
+    def test_a_blank_face_has_none(self):
+        f = face_find.find(*face_map(), XS, ZS, 0.2, 0.2)
+        self.assertEqual((f['eyes'], f['mouth'], f['features']), (None, None, 0))
+        self.assertEqual(f['below'], face_find.MOUTH_UP * 0.2)
+        self.assertEqual(face_find.RATIO, {'pixel': 0.23, 'smooth': 0.30})
+
+    def test_noise_is_no_feature(self):
+        f = face_find.find(*face_map(EYES + [MOUTH], noise=0.02), XS, ZS, 0.2, 0.2)
+        self.assertEqual(len(f['eyes']), 2)
+        self.assertAlmostEqual(f['mouth']['z'], 0.0575, delta=0.003)
+        self.assertEqual(face_find.find(*face_map(noise=0.02), XS, ZS, 0.2, 0.2)['features'], 0)
+
+    def test_no_eyes_looks_below_half_the_head(self):
+        f = face_find.find(*face_map([MOUTH, (-0.02, 0.02, 0.13, 0.15, DARK)]), XS, ZS, 0.2, 0.2)
+        self.assertIsNone(f['eyes'])
+        self.assertAlmostEqual(f['mouth']['z'], 0.0575, delta=0.003)
+
+    def test_nothing_hit(self):
+        f = face_find.find(np.zeros((N, N, 3)), np.zeros((N, N), bool), XS, ZS, 0.2, 0.2)
+        self.assertEqual((f['skin'], f['mouth']), (None, None))
+
+    def test_the_skin_around_the_mouth(self):
+        rgb, hit = face_map(EYES + [MOUTH, (-0.1, 0.1, 0.0, 0.03, PINK)])
+        f = face_find.find(rgb, hit, XS, ZS, 0.2, 0.2)
+        np.testing.assert_allclose(face_find.ring(rgb, hit, f['mask'], f['mouth'], XS, ZS), SKIN, atol=1e-6)
+
+    def test_mouth_depth_against_the_face_shape(self):
+        X, Z = np.meshgrid(XS, ZS)
+        sphere = -np.sqrt(0.15 ** 2 - X ** 2 - (Z - 0.1) ** 2)               # a round head, y towards the front < 0
+        rgb, hit = face_map(EYES + [MOUTH])
+        f = face_find.find(rgb, hit, XS, ZS, 0.2, 0.2)
+        self.assertAlmostEqual(face_find.mouth_depth(sphere, hit, f['mask'], XS, ZS, f['mouth']), 0.0, delta=0.0002)
+        bump = sphere - 0.004 * f['mask'] * (Z < 0.1)                         # the mouth moulded 4 mm proud
+        self.assertAlmostEqual(face_find.mouth_depth(bump, hit, f['mask'], XS, ZS, f['mouth']), -0.004, delta=0.0003)
+        flat = np.zeros_like(X) + 0.003 * f['mask'] * (Z < 0.1)               # 3 mm engraved on a flat face
+        self.assertAlmostEqual(face_find.mouth_depth(flat, hit, f['mask'], XS, ZS, f['mouth']), 0.003, delta=1e-6)
+        self.assertIsNone(face_find.mouth_depth(flat, hit, np.zeros_like(hit), XS, ZS, f['mouth']))
+
+    def test_components_four_connected(self):
+        m = np.zeros((5, 5), bool)
+        m[0, 0] = m[1, 1] = m[3, 3] = m[3, 4] = m[4, 3] = True
+        self.assertEqual([len(c) for c in face_find.components(m)], [3, 1, 1])
+
+    def test_delta_e(self):
+        self.assertAlmostEqual(float(face_find.lab([1, 1, 1])[0]), 100.0, delta=0.05)
+        self.assertAlmostEqual(float(face_find.lab([0, 0, 0])[0]), 0.0, delta=0.05)
+
+    def test_front_image(self):
+        rgb, hit = face_map(EYES + [MOUTH])
+        f = face_find.find(rgb, hit, XS, ZS, 0.2, 0.2)
+        img = face_find.front_image(rgb, hit, XS, ZS, [(f['mouth'], (1, 0, 0))], step=0.05)
+        self.assertEqual(img.shape, (N * face_find.SCALE + face_find.MARGIN, N * face_find.SCALE + face_find.MARGIN, 3))
+        self.assertTrue(((img == (1, 0, 0)).all(axis=2)).any())
+
+
+class TestMouths(unittest.TestCase):
+    def test_names_x_first_then_cue_order(self):
+        self.assertEqual(mouths.names(BLOCKY['face']['shapes']), ['closed', 'half', 'open'])
+        self.assertEqual(mouths.names(CUTE['face']['shapes']), ['x', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
+        self.assertEqual(mouths.labels(BLOCKY['face']['shapes'], ['closed', 'half', 'open']),
+                         ['A X -> closed', 'B E F G H -> half', 'C D -> open'])
+
+    def test_art_follows_the_filter(self):
+        self.assertEqual((face.art_of(BLOCKY), face.art_of(CUTE)), ('pixel', 'smooth'))
+
+    def test_pixel_images(self):
+        rows = {}
+        for n in ('closed', 'half', 'open'):
+            px = mouths.draw(n, 'pixel', SKIN, None)
+            self.assertEqual(px.shape, (8, 16, 4))
+            self.assertTrue((px[..., 3] == 1).all())                     # hard-edged: opaque to the card's edge
+            dark = np.isclose(px[..., :3], np.array(SKIN) * mouths.DARK).all(axis=2)
+            rows[n] = int(dark.any(axis=1).sum())
+            self.assertEqual(bool(np.isclose(px[..., :3], mouths.TEETH).all(axis=2).any()), n == 'open')
+        self.assertEqual(rows, {'closed': 1, 'half': 2, 'open': 4})          # open: 4 rows, the top one with teeth
+        np.testing.assert_allclose(mouths.draw('half', 'pixel', SKIN, None, (32, 16))[::2, ::2], mouths.draw('half', 'pixel', SKIN, None))
+
+    def test_smooth_images(self):
+        ink = CUTE['materials']['outline']['color']
+        seen = []
+        for n in mouths.names(CUTE['face']['shapes']):
+            px = mouths.draw(n, 'smooth', SKIN, ink)
+            self.assertEqual(px.shape, (128, 256, 4))
+            self.assertLess(px[0, 0, 3], 0.1)                             # feathered at the edge
+            self.assertEqual(px[64, 128, 3], 1.0)                         # opaque in the middle
+            self.assertTrue(np.isclose(px[..., :3], ink).all(axis=2).any(), n)
+            seen.append(px)
+        for i in range(len(seen)):
+            for j in range(i + 1, len(seen)):
+                self.assertGreater(np.abs(seen[i] - seen[j]).max(), 0.1, (i, j))
+
+    def test_backing_alpha(self):
+        self.assertEqual(float(mouths.backing_alpha(0.99, 0, 'pixel')), 1.0)
+        self.assertEqual(float(mouths.backing_alpha(0, 0, 'smooth')), 1.0)
+        self.assertEqual(float(mouths.backing_alpha(1 - mouths.FEATHER, 0, 'smooth')), 1.0)
+        self.assertAlmostEqual(float(mouths.backing_alpha(1 - mouths.FEATHER / 2, 0, 'smooth')), 0.5)
+        self.assertEqual(float(mouths.backing_alpha(0, -1, 'smooth')), 0.0)
+
+    def test_own_image_over_the_backing(self):
+        own = np.zeros((8, 16, 4))
+        own[4, 4] = (1, 0, 0, 1)
+        px = mouths.over(own, SKIN, 'pixel')
+        np.testing.assert_allclose(px[4, 4], (1, 0, 0, 1))
+        np.testing.assert_allclose(px[0, 0], SKIN + (1,))
+
+    def test_a_backing_from_the_face(self):
+        rgb, hit = face_map(EYES + [MOUTH, (-0.1, -0.035, 0.0, 0.2, (0.84, 0.64, 0.5))])     # a shade, not a feature
+        f = face_find.find(rgb, hit, XS, ZS, 0.2, 0.2)
+        back = face_find.patch(rgb, hit, f['mask'], XS, ZS, (f['mouth']['x'], f['mouth']['z']), (0.08, 0.04), (256, 128), SKIN)
+        self.assertEqual(back.shape, (128, 256, 3))
+        np.testing.assert_allclose(back[64, 200], SKIN, atol=1e-6)         # the face's own colour on the right
+        self.assertGreater(np.abs(back[64, 5] - SKIN).max(), 0.05)          # the shaded left edge's colour, not the skin
+        self.assertFalse(np.isclose(back, DARK, atol=0.05).all(axis=2).any())   # the painted mouth is not copied
+        px = mouths.draw('a', 'smooth', back, CUTE['materials']['outline']['color'])
+        np.testing.assert_allclose(px[2, 200, :3], back[2, 200])
+
+    def test_atlas(self):
+        a = mouths.atlas([mouths.draw(n, 'pixel', SKIN, None) for n in ('closed', 'half', 'open')])
+        self.assertEqual(a.shape, (8, 48, 4))
+        np.testing.assert_allclose(a[:, 16:32], mouths.draw('half', 'pixel', SKIN, None))
+
+    def test_missing_names(self):
+        self.assertEqual(mouths.missing(['closed', 'grin', 'smirk'], 'pixel', ['smirk']), ['grin'])
+        self.assertEqual(mouths.missing(['x', 'a'], 'pixel'), ['x', 'a'])
+        self.assertEqual(mouths.missing(['x', 'a', 'closed'], 'smooth'), [])
+
+
+class TestRules(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.folder = os.path.join(self.tmp, 'models', 'anna', 'v3')
+        os.makedirs(self.folder)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def refused(self, rec, again=False, folder=None):
+        return face.refusal(rec, rec['version'], folder or self.folder, again)
+
+    def test_a_rigged_version_may(self):
+        self.assertIsNone(self.refused(record()))
+        self.assertEqual(face.head_bone(record()), ('head', None))
+        self.assertEqual(face.head_bone(record(rig={'kind': 'rigid_parts'})), ('head', None))
+
+    def test_refusals(self):
+        self.assertEqual(self.refused(record(kind='prop')), 'a prop has no face')
+        self.assertEqual(self.refused(record(rig=None)),
+                         'v3 is not rigged: rig it first (tools/blender/rig.py); the card rides the rig\'s head bone')
+        self.assertIn('#13', self.refused(record(rig={'kind': 'external', 'map': 'mixamo'})))
+        self.assertIn('#76', self.refused(record(rig={'kind': 'own'})))
+        self.assertEqual(self.refused(record(face={'mouth': 'texture'})),
+                         'v3 has its face already (mouth texture): give --again to do it again')
+        self.assertIsNone(self.refused(record(face={'mouth': 'texture'}), again=True))
+
+    def test_a_locked_library_version(self):
+        meta = {'id': 'anna', 'name': 'Anna', 'type': 'character', 'style': 'cute',
+                'rounds': [{'n': 1, 'asked': 'a', 'by': 'owner', 'start': 'build', 'opened': '2026-12-20T10:00:00Z',
+                            'v': 3, 'handed': '2026-12-21T10:00:00Z', 'sums': {}}], 'approvals': []}
+        with open(os.path.join(os.path.dirname(self.folder), 'meta.json'), 'w') as fh:
+            json.dump(meta, fh)
+        self.assertEqual(self.refused(record()), 'v3 is handed in and locked: every change goes into a new version (model.py next)')
+        self.assertIsNone(face.locked(self.folder.replace('v3', 'v4'), 4))
+        with open(os.path.join(os.path.dirname(self.folder), 'meta.json'), 'w') as fh:
+            json.dump({'id': 'anna'}, fh)                          # malformed: no rounds
+        self.assertEqual(self.refused(record()), 'the model\'s meta.json cannot be read (KeyError: \'rounds\'); check it with model.py check')
+
+    def test_route(self):
+        self.assertEqual(face.route(BLOCKY), ('texture', None))
+        self.assertEqual(face.route(CUTE, 'none'), ('none', None))
+        self.assertEqual(face.route(dict(CUTE, face=dict(CUTE['face'], mouth='bone'))),
+                         (None, 'mouth bone needs a jaw bone, and the kit rig has none; external rigs come with #13'))
+        self.assertIn('#89', face.route(CUTE, 'shape_keys')[1])
+
+    def test_unknown_image_names(self):
+        shapes = dict(BLOCKY['face']['shapes'], C='grin', D='grin')
+        names = mouths.names(shapes)
+        self.assertEqual(face.images_refusal(names, 'pixel', []),
+                         'the pixel art has no image named grin: give --images <folder> with grin.png')
+        self.assertIsNone(face.images_refusal(names, 'pixel', ['grin']))
+
+    def test_shapes_in_effect(self):
+        self.assertEqual(face.shapes_of(record(), CUTE), CUTE['face']['shapes'])
+        own = {c: 'open' if c in 'CD' else 'closed' for c in 'ABCDEFGHX'}
+        self.assertEqual(face.shapes_of(record(face={'mouth': 'texture', 'shapes': own}), CUTE), own)
+
+    def test_ink(self):
+        self.assertEqual(face.ink_of(CUTE, [1, 1, 1]), CUTE['materials']['outline']['color'])
+        np.testing.assert_allclose(face.ink_of(BLOCKY, [1, 0.5, 0]), [0.3, 0.15, 0])
+
+    def test_the_record_passes_model_check(self):
+        for st in (BLOCKY, CUTE):
+            shapes = face.shapes_of(record(), st)
+            f = face.face_record('texture', shapes, mouths.names(shapes))
+            self.assertEqual(model.problems(record(face=f, checks={'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'})), [])
+        self.assertEqual(face.face_record('texture', BLOCKY['face']['shapes'], ['closed', 'half', 'open'])['images'], ['closed', 'half', 'open'])
+        self.assertEqual(model.problems(record(face=face.face_record('none'), checks={'proportions': 'pass', 'mouth': 'n/a'})), [])
+
+    def test_the_card_hugs_the_face_and_nothing_pokes_through(self):
+        R, C = face.ROWS * face.SUB + 1, face.COLS * face.SUB + 1
+        flat = np.zeros((R, C))
+        bump = flat.copy()
+        bump[10:14, 21:27] = -0.004                          # a moulded moustache 4 mm in front, between vertices
+        for Y in (flat, bump):
+            D, misses = face.hug(Y, 0.0)
+            self.assertEqual((D.shape, misses), ((face.ROWS + 1, face.COLS + 1), 0))
+            t = np.arange(face.SUB + 1) / face.SUB
+            for r in range(face.ROWS):
+                for c in range(face.COLS):
+                    a, b, d, e = D[r, c], D[r, c + 1], D[r + 1, c], D[r + 1, c + 1]
+                    card = (a * (1 - t)[None, :] + b * t[None, :]) * (1 - t)[:, None] + (d * (1 - t)[None, :] + e * t[None, :]) * t[:, None]
+                    self.assertTrue((card <= Y[r * 4:(r + 1) * 4 + 1, c * 4:(c + 1) * 4 + 1] + 1e-12).all())
+        D, _ = face.hug(bump, 0.0)
+        self.assertEqual(float(D[0, 0]), 0.0)                 # away from the bump the card stays on the face
+        self.assertGreater(float(D.min()), -0.008)             # a step mid-quad: its corners go at most about twice as far
+        sphere = -np.sqrt(np.maximum(0.15 ** 2 - (np.linspace(-0.04, 0.04, C)[None, :] ** 2 + np.linspace(-0.02, 0.02, R)[:, None] ** 2), 0))
+        D, _ = face.hug(sphere, 0.0)
+        self.assertLess(float(np.abs(D - sphere[::face.SUB, ::face.SUB]).max()), 0.0002)   # a round face: on it
+        Y = flat.copy()
+        Y[:, :8] = np.nan
+        self.assertEqual(face.hug(Y, 0.01)[1], (face.ROWS + 1) * 2)
+
+    def test_the_gap_limit_allows_a_proud_mouth(self):
+        self.assertEqual(face.gap_limit(None, 0.004), (0.003, 0.0))
+        self.assertEqual(face.gap_limit(0.002, 0.004), (0.003, 0.0))    # a mouth behind the skin: no allowance
+        self.assertEqual(face.gap_limit(-0.00373, 0.0044), (0.006, 0.003))    # 6.7 mm, capped at 6
+        self.assertEqual(face.gap_limit(-0.001, 0.004), (0.004, 0.001))
+        self.assertEqual(face.gap_limit(-0.002, 0.0005), (0.0035, 0.0005))  # no more than the card was pushed
+        self.assertEqual(face.gap_limit(-0.002, None), (0.003, 0.0))
+        self.assertEqual(face.gap_limit(-0.02, 0.02), (face.GAP_MOST, 0.003))   # capped: a badly placed card still fails
+
+    def test_reasons(self):
+        info = {'gap_m': {'rest': 0.002, 'look': 0.0025, 'nod': 0.002, 'limit': 0.003}, 'card': {'misses': 0},
+                'uncovered': 0, 'sheet': {'same': []}}
+        self.assertEqual(face.reasons(info), [])
+        self.assertEqual(face.reasons(dict(info, uncovered=None)), [])     # nothing painted to cover
+        bad = dict(info, gap_m=dict(info['gap_m'], nod=0.0045), card={'misses': 2}, uncovered=5, sheet={'same': [[0, 1]]})
+        got = face.reasons(bad)
+        self.assertEqual(len(got), 4)
+        self.assertTrue(got[0].startswith('the card is 4.5 mm from the face (limit 3.0 mm'), got[0])
+        self.assertIn('2 of the card', got[1])
+        self.assertIn('5 cells of the painted mouth', got[2])
+        self.assertIn('[[0, 1]] look the same', got[3])
+        self.assertEqual(face.reasons(dict(info, gap_m=dict(info['gap_m'], rest=0.0045, limit=0.006))), [])
+
+    def test_parse_mouth(self):
+        self.assertEqual(face.parse_mouth('0.01,0.09'), (0.01, 0.09))
+        with self.assertRaises(ValueError):
+            face.parse_mouth('0.01')
+
+
+if __name__ == '__main__':
+    unittest.main()

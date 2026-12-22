@@ -31,6 +31,9 @@ from the studio folder with `.venv/bin/python`.
   `scripts/blender-meshfit-test.ts`; `import_check.py` checks it on the Mac with one model in five other forms.
 - `rig.py`: an imported version rigged to the kit's skeleton (Models, Rigging, below), path A rigid parts, path B
   automatic weights, path D Meshy's weights; a Blender script. `figure_check.py --model C01@<N>` measures it in the kit.
+- `face.py`: a rigged version's face, its mouth card and mouth images (Models, Faces, below); a Blender script.
+  `face_find.py` (the features on its face map) and `mouths.py` (the mouth art) are its numpy core, tested by
+  `test_face.py` and the app's `scripts/blender-face-test.ts`.
 - `rig_meshy.py`: path D's paid step on fal.ai, `rig_meshy.py quote <film> --cid C01 [--version N] [--go "<words>"]`
   and, after the go, `rig_meshy.py run <film> --quote <QID>`; and the bone map's code (`bonemaps/meshy.json`). Tested
   by `test_rig_meshy.py` and the app's `scripts/blender-rig-meshy-test.ts`, on the fal stand-in.
@@ -43,7 +46,7 @@ from the studio folder with `.venv/bin/python`.
   `scripts/library-model-test.ts`.
 - `fixtures/meshy-armature.json`: Meshy's armature from the first real rig (#34; names, parents, joint heads, no mesh),
   read by `test_rig_meshy.py`.
-- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_dialogue.py`, `test_meshfit.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -242,8 +245,9 @@ beauty pass and the Model Workshop do, in later milestones.
   - `v<N>/<CID>-model-v<N>.blend` and `v<N>/model.json`: version N. A new version is a new folder; nothing is
     overwritten. An imported version also has `v<N>/turntable.png` (its four views) and `v<N>/check/`, the checks'
     facts (`check/import.json`: Import, below). An import builds in `model/.v<N>.part-<pid>/`, which is never a version.
-    A rigged version also gets `v<N>/check/extents.json` once (`rig.py --extents`; `### extents.json`, below): the only
-    file added to a version after it is made, and never rewritten.
+    A rigged version also gets `v<N>/check/extents.json` once (`rig.py --extents`; `### extents.json`, below), and its
+    face (`face.py`, Faces, below): `v<N>/face/` (the mouth images), the face meshes in its `.blend`, `face` in its
+    record and `check/face.json`, `face-front.png` and `mouth-sheet.png`. `--again` redoes the face in place.
   - `pick-model.png` beside `model/` (the character's folder): the turntable picked, `model.py pick <film> <CID> <N>`;
     a later pick is the next `pick-model-v<k>.png`, never over one. The 2D sheet's `pick.png` and `pick-v<k>.png` (2
     Characters; the app and `generate.py --image` read them) are never touched.
@@ -668,6 +672,77 @@ copied to the version. No film can cast or bind a preview: a pin names a version
 none), `model.py` refuses the `preview` key, and `bind()` refuses a record marked preview (`tools/previz/test_cast.py`).
 Path A has no preview: it writes its rig, pass or fail.
 
+### Faces
+
+`face.py` gives a rigged version its mouth (#15; the eyes and the blink come with #88, shape keys with #89). From the
+sandbox: `python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/face.py -- --film <film> --cid
+C01 [--version N] [--route texture|none] [--mouth X,Z] [--mouth-w W] [--images <folder>] [--again]`. The order is
+import, rig, face: path A cuts every mesh in the file, and the card rides the rig's head bone. It writes in place, as
+`rig.py` does: the version's `.blend` (the body and the face meshes, the images packed), `model.json` (`face` and
+`checks.mouth`), `v<N>/face/<name>.png` (the mouth images) and `v<N>/check/`: `face.json` (the facts), `face-front.png`
+and `mouth-sheet.png`.
+
+- **The route**: `--route`, else the style's `face.mouth`. `texture` needs a face surface in front at the mouth.
+  `none` writes `face {mouth: none, blink: none}` and `checks.mouth: n/a`, for a character that does not speak.
+- **Finding the mouth**: a 160 x 160 grid of front rays over the head box (the head bone's span, the mesh's width above
+  the head base) samples each hit's base colour (the image at its UV, else the material's colour). The skin is their
+  median; features are hits more than ΔE 18 from it, in 4-connected pieces. Two pieces mirrored about the centre line
+  are a pair (eyes, brows, cheeks); the eyes are the best pair in the upper 65 % of the head. The mouth is the largest
+  piece below the eyes that is in no pair, its middle within 20 % of the head's width of the centre line. Not found,
+  it goes at the art set's head ratio (0.23 of the head's height above its base for pixel art, 0.30 for smooth) with a
+  WARN. `face-front.png` draws the face map with what was found (the mouth red, the eyes blue, the card green) on a grid
+  in head-local metres (x across from the centre line, z above the head base); `--mouth X,Z` in those numbers places
+  the mouth by hand, `--mouth-w W` (metres) sizes the card, and `face.json` says `found_by: painted | ratio | given`.
+- **The images** (`mouths.py`): the names from the shapes in effect (the model's own `face.shapes`, else the style's),
+  the X cue's first (the mouth at rest), then in cue order. The art set follows the style's
+  `materials.texture_filter`: `Closest` draws pixel art (16 x 8: the mouth in the skin colour x 0.3; `closed` one row,
+  `half` two, `open` four with a row of teeth), `Linear` smooth art (256 x 128: the spike's shapes a … h and x, the
+  ink line the style's outline colour when the outline is on). Each is drawn over a backing the size of the card, which
+  covers the painted mouth: for pixel art the skin around it, opaque and hard-edged; for smooth art the face's own
+  colours behind the card (the painted mouth's cells filled with the skin around it), feathered over the outer 15 % of
+  each half of the card, so its edge meets the face. Covering a moulded mouth also hides anything painted with it: the
+  blocky bakers' moustaches are under the card. `--images <folder>` takes the owner's own `<name>.png` (over the same backing,
+  all one size); a name the art set cannot draw and no PNG gives is refused, naming it.
+- **The card** `<CID>-mouth`: a 12 x 6 grid of quads built from data, centred on the mouth, the painted mouth's box x
+  1.2 (at least 0.22 of the head's width), as wide as the images to their height. The face behind it is sampled four
+  times a quad and lifted 1.5 mm x (height / 1.70) off it; each vertex sits on the sample under it and moves forward
+  only as far as a sample in a quad it touches stands in front of the card, so a moulded feature never pokes through:
+  flat on a flat face, curved on a round head. It casts no shadow.
+- **`checks.mouth`**: `pass` when the card is within 3 mm of the face over its whole grid at rest, looking left and
+  nodding (the record's bones and skinning; when the painted mouth stands proud of the skin, a moulded moustache, the
+  limit grows by that relief, `mouth_depth_m`, to 6 mm at most and no more than the card was pushed forward,
+  `pushed_m`: the card has to stand that far off the skin beside it. `face_find.mouth_depth()` measures the relief
+  against a quadric fitted to the skin around the mouth, so a round head falling away is none, and whenever a painted
+  mouth is found, even under a card placed with `--mouth`. `face.json`'s `checks.gap_m` and the WARN say how much was
+  allowed), no feature cell of the painted mouth's box shows past the card (or where
+  its backing is not opaque), and every image shows (the sheet's front tiles differ over the card); else `fail` with
+  the reasons (`FACE C01 v<N> fail …`, exit 0: written). `face.json` also gives the card's `relief_m` (how far the face
+  behind it ranges front to back) and the mouth's `mouth_depth_m` (how far the painted mouth lies behind the skin).
+- **The sheet**, `mouth-sheet.png`: a column per image, its letters (`C D -> open`) under the front tile, front over
+  three-quarter, 384 px each, the model's own materials under the turntable's neutral light (#17 brings the style's
+  look). Each tile is made by keying `hh_mouth` to its image, as #22 keys it. `face.sheet()` is the same render for #37.
+- **Refused**, one line each, nothing written: a prop; a locked library version (or one whose `meta.json` cannot be
+  read; `face.py` reaches versions through `--film` only, and a film's versions are never locked, so this guards a
+  library model's folder handed in another way); an unrigged version ("rig it first");
+  an external rig (path C, #13) and a rig of your own (#76); a version whose `face` is set, without `--again` (which
+  removes only `<CID>-mouth` and `<CID>-lids`, and the `face/` images no longer named, and does it again); `mouth: bone` (no jaw on the kit rig); `shape_keys`
+  (#89); a mesh with nothing above the record's head base; no face surface in front at the mouth; an image name with
+  no art and no PNG. Exit 0 ok or fail, 1 refused,
+  2 no such film or version.
+
+**The contract** (#22 keys it, #17 shades it, #37 renders it, #76 reuses it):
+
+| What | Where | Meaning |
+|---|---|---|
+| `<CID>-mouth` | a mesh in the version's `.blend` | Vertex group `head` at 1.0 on every vertex, so `kit/cast.py` `swap()` binds it and it rides the head. After `swap()` it is `<KEY>.model.<CID>-mouth` (`BAKER.model.C01-mouth`): #22 finds it by `hh_face`, not by its name |
+| `hh_face` | the mesh's custom property | `"mouth"` (15b adds `"lids"`). `figure_check.py` and `rig.py --extents` leave out of the body's measures a mesh marked so and named `…-mouth` or `…-lids`; the no-mannequin check never sees them (never named `*-face*`); `import_model.py` strips every `hh_*` property from an imported file |
+| `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). #22 keys it `CONSTANT` |
+| `hh_images` | the mesh's custom property | The image names, in `face.images`' order |
+| the material | on the mesh | An atlas of the images, image k in cell k; an Attribute node (Object, `hh_mouth`) moves the UV to its cell, at the style's `texture_filter`. #17 shades it like the model's surfaces, with no outline |
+
+`figure_check.py --model C01@N` binds the card with the body and adds `face.follows_head`: its four corners within
+1 mm of where the head carries them, at the sheet's poses and every 12 frames.
+
 ### Rules
 
 - As for styles: unknown keys are refused at every level, except a top-level `_about`; types are strict; `check` names
@@ -693,9 +768,9 @@ Path A has no preview: it writes its rig, pass or fail.
 | `style` | `{id, version}`: a style id and an integer ≥ 1 | **required** | The style this version was made in |
 | `provenance` | one of the four kinds below | **required** | Where the model came from |
 | `rig` | `null`, or `{kind, map, paid}` (below) | `null`: not rigged yet | A prop has `null` |
-| `face` | `null`, or `{mouth, shapes, jaw, blink, blink_key}` (below) | `null`: not set up yet | A prop has `null` |
+| `face` | `null`, or `{mouth, shapes, images, preset, jaw, blink, blink_key}` (below) | `null`: not set up yet | A prop has `null`; written by `face.py` |
 | `proportions` | `null`, or the record below | `null`: not fitted yet | The character's joints; a prop has `null` |
-| `checks` | `{proportions, weights, mouth}`, each `not_run` \| `pass` \| `fail` \| `n/a` | each `not_run` | Written by the rig and mouth checks later; `proportions: pass` needs a `proportions` record |
+| `checks` | `{proportions, weights, mouth}`, each `not_run` \| `pass` \| `fail` \| `n/a` | each `not_run` | Written by the import, `rig.py` and `face.py` (`mouth`; `n/a` for `mouth: none`); `proportions: pass` needs a `proportions` record |
 | `notes` | string | `""` | |
 
 ### `proportions`
@@ -782,10 +857,12 @@ One of each:
 | Key | Type / allowed | Meaning |
 |---|---|---|
 | `mouth` | `texture` \| `shape_keys` \| `bone` \| `none` (**required**) | As a style's `face.mouth`; `none`: the model does not speak |
-| `shapes` | an object with exactly the keys `A B C D E F G H X` | **Required** for `shape_keys`: the model's shape-key names (1–63 characters, e.g. `vrc.v_aa`, `jawOpen`). May be given for `texture`: mouth image names, as a style's (left out, the style's `face.shapes` applies). Refused for `bone` and `none` |
+| `shapes` | an object with exactly the keys `A B C D E F G H X` | **Required** for `shape_keys`: each a shape-key name (1–63 characters, e.g. `vrc.v_aa`, `jawOpen`) or a mix `{key: weight 0–1}` (`{}`: the rest). May be given for `texture`: mouth image names, as a style's (left out, the style's `face.shapes` applies). Refused for `bone` and `none` |
+| `images` | a list of 1–9 different mouth image names | `texture` only: the card's images in order, `hh_mouth`'s index into them; every name `shapes` gives is in it, the X cue's first |
+| `preset` | a face-map id (lower case, digits and hyphens) | `shape_keys` only: the preset its map came from (#89) |
 | `jaw` | string, 1–63 characters | The jaw bone's name: **required** for `bone`, refused otherwise |
 | `blink` | `none` \| `texture` \| `shape_keys` | Default `none` |
-| `blink_key` | string, 1–63 characters | The blink's shape key: **required** when `blink` is `shape_keys`, refused otherwise |
+| `blink_key` | a shape-key name (1–63 characters), or a list of them | The blink's shape key or keys (`eyeBlinkLeft`, `eyeBlinkRight`): **required** when `blink` is `shape_keys`, refused otherwise |
 
 ### The cast list, `blender/cast.json`
 

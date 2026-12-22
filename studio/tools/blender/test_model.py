@@ -273,6 +273,26 @@ class TestModel(Case):
             probs = model.problems(record(face=face))
             self.assertTrue(any(p.startswith(said) for p in probs), (face, probs))
 
+    def test_face_schema_widened(self):
+        """The face schema face.py writes (#15): images, preset, a mix for a shape key, a list of blink keys"""
+        shapes = model.styles.load('blocky')['face']['shapes']
+        ok = [{'mouth': 'texture', 'shapes': shapes, 'images': ['closed', 'half', 'open']},
+              {'mouth': 'texture', 'images': ['closed', 'open']},
+              {'mouth': 'shape_keys', 'preset': 'arkit', 'shapes': {c: {'jawOpen': 0.7} if c == 'D' else {} for c in 'ABCDEFGHX'},
+               'blink': 'shape_keys', 'blink_key': ['eyeBlinkLeft', 'eyeBlinkRight']}]
+        for f in ok:
+            self.assertEqual(model.problems(record(face=f)), [], f)
+        bad = [({'mouth': 'texture', 'shapes': shapes, 'images': ['closed', 'half']}, 'face.images: open not in it'),
+               ({'mouth': 'texture', 'shapes': shapes, 'images': ['half', 'closed', 'open']}, 'face.images: the first is the X cue\'s'),
+               ({'mouth': 'texture', 'images': ['a', 'a']}, 'face.images: a list of 1 to 9 different'),
+               ({'mouth': 'none', 'images': ['a']}, 'face.images: not with mouth none'),
+               ({'mouth': 'texture', 'preset': 'arkit'}, 'face.preset: not with mouth texture'),
+               ({'mouth': 'shape_keys', 'shapes': {c: {'jawOpen': 2} for c in 'ABCDEFGHX'}}, 'face.shapes.A: a shape-key name'),
+               ({'mouth': 'texture', 'blink': 'shape_keys', 'blink_key': []}, 'face.blink_key: a shape-key name, or a list')]
+        for f, said in bad:
+            probs = model.problems(record(face=f))
+            self.assertTrue(any(p.startswith(said) for p in probs), (f, probs))
+
     def test_prop_has_no_face(self):
         prop = record(kind='prop', height=None)
         self.assertEqual(model.problems(prop), [])

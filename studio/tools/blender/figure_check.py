@@ -20,6 +20,9 @@ figure is built in the preview's proportions and its mesh swapped in by kit/cast
 blender/cast.json is not touched), in --beauty draft, measured as --model is; its figure-check.json says "preview" (the
 gates it failed), nothing is copied to the version, and besides the sheet it writes still-<pose>.png,
 still-<pose>-hips.png and still-<pose>-shoulders.png at the walk, the sit, the kneel and the reach.
+A bound character's face meshes (face.py's: hh_face, named <KEY>.model.<CID>-mouth or -lids) are left out of every body measure; face.follows_head holds their
+four corners within 1 mm of where the head carries them, at the sheet's poses and every 12 frames (a record with a
+texture mouth and no face mesh fails it).
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
 static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them (the bent-joint
 ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is reported, not a limit
@@ -73,7 +76,7 @@ import numpy as np
 from mathutils import Vector
 from kit import *  # noqa: F401,F403
 from kit import body, core, output, cast as kcast
-import meshfit, model as models, rig as rigs
+import face as faces, meshfit, model as models, rig as rigs
 from kit.figures import FIGS, _body, remove_figure
 from kit.cameras import fill_of
 from bpy_extras.object_utils import world_to_camera_view as w2c
@@ -239,7 +242,8 @@ if PV:
     kcast.swap(arm, 'BAKER', PV[1], PV[0], 'preview %s v%d (%s)' % (PV[0]['id'], PV[0]['version'], PV[0]['preview']), PV[0]['rig']['kind'])
 for o in arm.children:
     if o.type == 'MESH' and o.parent_type == 'BONE' and o.hide_render: o.hide_viewport = True
-CHAR = [o for o in arm.children if o.get('character')]
+CHAR = [o for o in arm.children if o.get('character') and not faces.is_face(o)]   # the body: face.py's meshes apart
+FACE = [o for o in arm.children if o.get('character') and faces.is_face(o)]
 PARTS = CHAR or [o for o in arm.children if o.type == 'MESH' and not o.hide_render]
 
 
@@ -590,6 +594,28 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
                 'worst at %s%s%s%s' % (where, ', ' + j if j else '', '; ' + meshfit.AT_BEND_NOTE if shown or k_.endswith('_at_bend') else '',
                                        ''.join('; ' + n for e, n in meshfit.APART.items() if k_.endswith(e)) +
                                        ('; ' + meshfit.NOTES[k_] if k_ in meshfit.NOTES else '')))
+
+
+# ---------------------------------------------------------------- the face: its meshes ride the head
+def head_local(o, fr):
+    """The face mesh's four corners at frame fr, in world metres where the head's rest frame puts them (rest: where
+    they are at rest; posed: where the head carries them)"""
+    S.sc.frame_set(fr); co = rigs.posed_verts(o); hb = arm.pose.bones['head']
+    ends = [0, faces.COLS, len(co) - 1, len(co) - 1 - faces.COLS]
+    to_rest = arm.matrix_world @ hb.matrix @ hb.bone.matrix_local.inverted() @ arm.matrix_world.inverted()
+    rest = [o.matrix_world @ o.data.vertices[i].co for i in ends]
+    return [(to_rest @ p_, o.matrix_world @ Vector(co[i])) for p_, i in zip(rest, ends)]
+
+
+PIN_FACE = (kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('face') if CHAR and not GLB and not PV else None
+if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
+    far, where = 0.0, None
+    for pose, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
+        for o in FACE:
+            d_ = max((a - b).length for a, b in head_local(o, fr))
+            if d_ > far: far, where = d_, '%s at %s' % (o.name, pose)
+    measure('face.follows_head', far if FACE else None, '<= 0.001 (its corners from where the head carries them)', bool(FACE) and far <= 0.001,
+            ('worst %s' % where if where else None) if FACE else 'the record has a texture mouth, but no face mesh was swapped in')
 
 
 # ---------------------------------------------------------------- the control's waivers

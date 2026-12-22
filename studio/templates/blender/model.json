@@ -7,6 +7,7 @@
     "user: {\"kind\": \"user\", \"file\": \"anna.glb\", \"from\": \"<who made it>\"} (the file is in model/source/)",
     "built: {\"kind\": \"built\", \"by\": \"modeler\", \"base\": null} (or base {\"ref\": \"library:<id>@v<n>\", \"provenance\": {the base's own}})",
     "proportions (null until fitted): the character's joints in the kit's rest pose (faces -Y, its left +X, feet on z 0, arms hanging as the kit's), metres at height; source landmarks | rig | manual; all 16 kit bones [head, tail]; eyes the point between the eyes; head_top within 0.02 of height. Written by the fit (kit/body.py from_landmarks, from_rest_bones); the previz kit builds the figure from it",
+    "face (null until tools/blender/face.py sets it up): {\"mouth\": \"texture\", \"shapes\": {A..H, X: image name}, \"images\": [the X cue's image first, ...], \"blink\": \"none\"}; or {\"mouth\": \"shape_keys\", \"preset\": \"<face map id>\", \"shapes\": {A..H, X: key name or {key: weight 0-1}}, \"blink\": \"shape_keys\", \"blink_key\": \"<key>\" or [\"<key>\", ...]}; or {\"mouth\": \"none\"}",
     "Described in: tools/blender/README.md, Models"
   ],
   "id": "C01",
