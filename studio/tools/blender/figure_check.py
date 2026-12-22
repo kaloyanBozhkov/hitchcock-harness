@@ -68,14 +68,12 @@ def measure(name, value, limit, ok, note=None):
 # ---------------------------------------------------------------- the figure
 def bands(mesh, L):
     """the landmarks with the band widths from_landmarks takes when given (rig_fit's spike landmarks have none): the
-    thigh's radius (half a leg's depth halfway down the thigh) and the torso's half width and half depth (halfway up it)"""
+    torso's half width and half depth, halfway up it"""
     v = rig_fit._verts(mesh); H_ = L['H']
-    leg = v[(np.abs(v[:, 2] - (L['knee'] + L['hip']) / 2) < 0.02 * H_) & (v[:, 0] > 0)]
     torso = v[(np.abs(v[:, 2] - (L['hip'] + L['arm_z']) / 2) < 0.02 * H_) & (np.abs(v[:, 0]) < L['shoulder_x'])]
     out = dict(L)
-    if len(leg): out['thigh_r'] = float(np.ptp(leg[:, 1])) / 2
     if len(torso): out.update(half_width=float(np.abs(torso[:, 0]).max()), half_depth=float(np.ptp(torso[:, 1])) / 2)
-    print('FIGURE CHECK bands thigh_r %s half_width %s half_depth %s (m at %.2f)' % tuple([round(out.get(k_, 0), 3) for k_ in ('thigh_r', 'half_width', 'half_depth')] + [H_]))
+    print('FIGURE CHECK bands half_width %s half_depth %s (m at %.2f)' % (round(out.get('half_width', 0), 3), round(out.get('half_depth', 0), 3), H_))
     return out
 
 
@@ -361,6 +359,8 @@ if kcast.beauty():
 # ---------------------------------------------------------------- the stills and the record
 sd_ = os.path.join(S.outdir, 'check'); stills = {}
 cd = bpy.data.cameras.new('sheet'); c = bpy.data.objects.new('sheet', cd); S.sc.collection.objects.link(c); cd.lens = 35
+for o in bpy.data.objects:          # the walls and ceiling out of the way, the furniture kept
+    if '-wall' in o.name or '-ceiling' in o.name: o.hide_render = True
 for pose, t_ in (('stand', 8.5), ('walk', 1.6), ('sit', 4.8), ('reach', 5.2), ('look', 6.5), ('kneel', 9.5)):
     at(t_); mid = bw('hips'); fac = math.radians(facing_now(arm, t_) - 35)
     d_ = 2.6 * HT / 1.7 + 0.6

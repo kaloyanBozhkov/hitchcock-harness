@@ -119,7 +119,9 @@ def _r(p): return [_r1(v) for v in p]
 
 def from_landmarks(L, height):
     """a record from rig_fit.landmarks()' dict (a T-pose mesh facing -Y, feet on z 0, L['H'] tall): the spike's char_rig
-    joints, then each arm turned to hang along the kit's rest arm (the shoulder kept, each segment's length kept)"""
+    joints, then each arm turned to hang along the kit's rest arm (the shoulder kept, each segment's length kept). Seated, the
+    hip joint sits as high above the cushion as it is above the crotch; the torso's half breadths come from L's half_width
+    and half_depth when it has them (the mesh's band widths), else from the mannequin's ratios"""
     j = {}
     for s, x in SIDES:
         sx, hx = L['shoulder_x'], L['hand_x']; sh = (x * sx, L['arm_y'], L['arm_z']); p = sh
@@ -133,7 +135,7 @@ def from_landmarks(L, height):
     j['spine'] = (j['hips'][1], (0, L['arm_y'], L['neck']))
     j['neck'] = ((0, L['arm_y'], L['neck']), (0, L['arm_y'], L['head']))
     j['head'] = ((0, L['arm_y'], L['head']), (0, L['arm_y'], L['H']))
-    return _record(j, L['H'], height, 'landmarks', 'body.from_landmarks v1', thigh_r=L.get('thigh_r'),
+    return _record(j, L['H'], height, 'landmarks', 'body.from_landmarks v1', thigh_r=L.get('thigh_r') or L['hip'] - L['crotch'],
                    half_width=L.get('half_width'), half_depth=L.get('half_depth'))
 
 
