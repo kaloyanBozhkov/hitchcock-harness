@@ -260,11 +260,12 @@ def symmetrise(bones, within=MIRROR):
     return out, moved
 
 
-def upright(bones, top):
-    """The bones with the head's tail straight above its head, at top (the mesh's): the kit's rest head is upright
-    (body.check: the eyes are measured up it) and reaches the model's top; Meshy's head_end leans and stops short"""
+def upright(bones, height):
+    """The bones with the head's tail straight above its head, at the model's height (the record's head_top, as
+    body.from_rest_bones takes it): the kit's rest head is upright (body.check: the eyes are measured up it) and reaches
+    the top; Meshy's head_end leans and stops short"""
     h = bones['head'][0]
-    return dict(bones, head=(h, [h[0], h[1], top]))
+    return dict(bones, head=(h, [h[0], h[1], height]))
 
 
 def joints_off(bones, ref):

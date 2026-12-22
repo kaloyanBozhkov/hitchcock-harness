@@ -423,12 +423,12 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      nearest face, interpolated; groups by name). When the version's vertices lie more than 5 mm (p99) from Meshy's
      surface it is refused, "Meshy changed the mesh" (the two chibis' were 0 mm).
   5. Meshy's joints are mapped to kit bones (each head a named joint; a chain's end tail the bone's extent along the
-     hand or the foot; the head's tail straight up to the mesh's top, since the kit's rest head is upright and
+     hand or the foot; the head's tail straight up to the model's height, since the kit's rest head is upright and
      Meshy's `head_end` leans and stops short), mirrored when a pair is more than 1 cm off (`body.check` needs it),
      and the version's proportions are made from them the way path A makes its own (#72): the arms hung as the kit's,
      `body.from_rest_bones` (`source: rig`, `fit: "rig D Meshy's joints v1"`), the torso's measured half breadths,
      `thigh_r` the back of Meshy's thighs behind its hip joint. So the kit bends the mesh at the joints Meshy's weights
-     blend about, and the grey previz gets Meshy's proportions. Each head's distance from the landmarks' joints (the
+     blend about, and, once it passes, the grey previz gets Meshy's proportions. Each head's distance from the landmarks' joints (the
      import's record, its arms on the mesh's arm line) is reported as `joints_from_landmarks_m`, the raw weights'
      faults (before the cleanup) as `weights.raw`.
   6. Without `--bends`, that is all: the proportions are written to `vN/meshy/proportions.json`, and it prints the
@@ -436,16 +436,16 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      nothing else written). The control is new because the bends are the kit's at these proportions: a control at
      the import's proportions is refused, "the control's proportions are not this version's".
   7. With `--bends`, path B's steps 3 to 6 about Meshy's joints: the cleanup, the turn to the new proportions' rest
-     pose, the joint test at `--bends`, the contract and the save, with path B's limits. The record gets the new
-     proportions, pass or fail.
+     pose, the joint test at `--bends`, the contract and the save, with path B's limits. Only a pass writes the new
+     proportions into `model.json`.
 
-  A pass writes `rig: {kind: auto_weights, skinning, map: meshy, paid: {service, endpoint, job_id, cost}}` (the
-  receipt's) with `checks.weights: pass`, and the beauty pass binds it exactly as path B's (`kit/cast.py`). The
+  A pass writes Meshy's proportions and `rig: {kind: auto_weights, skinning, map: meshy, paid: {service, endpoint,
+  job_id, cost}}` (the receipt's) with `checks.weights: pass`, and the beauty pass binds it exactly as path B's (`kit/cast.py`). The
   `provenance` stays the mesh's: the mesh is unchanged. `check/rig.json` has path B's keys and `path: D`, `meshy`
   (the file, its sha256, the fal job id, Meshy's `rig_task_id`, the mirrored pairs, its armature, the kit joints from
   it and the landmarks' joints), `transfer` (`p99_m`, `max_m`), `joints_from_landmarks_m` and `weights.raw`. It prints
   `RIG C01 vN ok (meshy)`. A fail is written as path B's (`rig` null, the `.blend` untouched, `checks.weights: fail`,
-  the new proportions), with "Next: a rig of your own (path C, #13)".
+  the import's proportions kept; Meshy's stay in `vN/meshy/proportions.json` and `check/rig.json`), with "Next: a rig of your own (path C, #13)".
 
 Then the joint test: each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90
 degrees forward, the neck turned 60 degrees, each measured. It writes the mesh over `v<N>/<CID>-model-v<N>.blend`,
