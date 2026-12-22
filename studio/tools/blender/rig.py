@@ -451,7 +451,7 @@ def tear(lay, arm, rec):
     detach = meshfit.seam_detach(lay.rest, posed, lay.zone, lay.seam)
     balls = meshfit.joint_balls(lay.rest, lay.zone, lay.seam, rest_pivot)
     co = posed.tolist()
-    outside, inside = {}, {}
+    beyond, within = {}, {}
     for child, parent in meshfit.PARENT.items():
         ci, pi = meshfit.ZONES.index(child), meshfit.ZONES.index(parent)
         polys = [lay.verts[lay.start[f]:lay.start[f + 1]].tolist() for f in np.nonzero(lay.face_zone == pi)[0]]
@@ -467,14 +467,14 @@ def tear(lay, arm, rec):
             if inside(bvh, p):
                 deep[j] = bvh.find_nearest(p)[3]
         far = np.linalg.norm(posed[kids] - pivot[child], axis=1) > balls[child]
-        outside[child] = float(deep[far].max()) if far.any() else 0.0
-        inside[child] = float(deep[~far].max()) if (~far).any() else 0.0
+        beyond[child] = float(deep[far].max()) if far.any() else 0.0
+        within[child] = float(deep[~far].max()) if (~far).any() else 0.0
     top = lambda d: max(d.values(), default=0.0)
     return {'edge_stretch_max': meshfit.edge_stretch(lay.rest, posed, lay.edges),
             'crack_max': meshfit.crack_max(lay.rest, posed, lay.W),
             'head_rigid': meshfit.head_rigid(lay.rest, posed, M, rec['bones']['head'][0][2]),
-            'seam_detach': top(detach), 'penetration_outside_joint': top(outside), 'joint_overlap': top(inside),
-            'joints': {'seam_detach': detach, 'penetration_outside_joint': outside, 'joint_overlap': inside,
+            'seam_detach': top(detach), 'penetration_outside_joint': top(beyond), 'joint_overlap': top(within),
+            'joints': {'seam_detach': detach, 'penetration_outside_joint': beyond, 'joint_overlap': within,
                        'seam_radius': balls}}
 
 
