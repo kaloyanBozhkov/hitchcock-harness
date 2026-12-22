@@ -22,12 +22,14 @@ Path A, in this order:
      to_kit_rest() turns the mesh's arms from the T-pose onto them about their joints;
   4. joint_test(): each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90 degrees
      forward, the neck turned 60 degrees; the tear metrics on each (tear(); meshfit.LIMITS), and the static ones;
-  5. contract(), #14's bind contract (kit/cast.py): an identity transform, the top within 0.02 m of the height, every
-     vertex in a kit-bone group and no other group, the mesh alone, the turned rig's rest bones within 1 mm of the
-     record. A broken contract is refused, nothing written;
+  5. contract(), #14's bind contract (kit/cast.py) on the objects save() writes: an identity transform, the top within
+     0.02 m of the height, every vertex in exactly one kit-bone group at 1.0 and no other group, the mesh alone, the
+     turned rig's rest bones within 1 mm of the record. A broken contract is refused, nothing written;
   6. save(): the images packed, the mesh alone written over <CID>-model-v<N>.blend, model.json with rig {kind:
-     rigid_parts}, the new proportions and checks.weights (pass when every limit holds, else fail), checked by model.py,
-     and check/rig.json (the facts, the static metrics and the joint test, each with its limit).
+     rigid_parts}, the new proportions and checks.weights (pass when every limit holds, the hip joint is within 2 cm
+     of the landmarks' leg line and each rest leg leans and bends 15 degrees or less; else fail), checked by model.py,
+     and check/rig.json (the facts, each joint's seam gap at rest, the static metrics and the joint test, each with
+     its limit).
 Prints the facts, then RIG <CID> v<N> ok, or RIG <CID> v<N> fail <why> (both exit 0: written); RIG <CID> refused: <why>
 (exit 1; also on an error), or no such film, model or version (exit 2). figure_check.py measures a bound character with
 tear(), from here."""
@@ -442,7 +444,8 @@ def inside(bvh, p):
 
 def tear(lay, arm, rec):
     """The posed tear metrics of lay's mesh as arm poses it now: edge_stretch_max, crack_max, head_rigid, seam_detach,
-    penetration_outside_joint and joint_overlap (each joint's in "joints")"""
+    penetration_outside_joint and joint_overlap (each joint's in "joints"); the last three None for a mesh with no
+    rig_seam attribute (no seams to find the joints' balls and loops by)"""
     mesh = lay.mesh
     posed = posed_verts(mesh)
     m, mi = _local(mesh, arm)
@@ -450,6 +453,11 @@ def tear(lay, arm, rec):
     M = np.array(m @ hd.matrix @ hd.bone.matrix_local.inverted() @ mi)
     pivot = {c: np.array(m @ arm.pose.bones[c].head) for c in meshfit.PARENT}
     rest_pivot = {c: np.array(m @ arm.pose.bones[c].bone.head_local) for c in meshfit.PARENT}
+    if not lay.seam.any():                           # no rig_seam (not cut by path A): no seams to measure by
+        return {'edge_stretch_max': meshfit.edge_stretch(lay.rest, posed, lay.edges),
+                'crack_max': meshfit.crack_max(lay.rest, posed, lay.W),
+                'head_rigid': meshfit.head_rigid(lay.rest, posed, M, rec['bones']['head'][0][2]),
+                'seam_detach': None, 'penetration_outside_joint': None, 'joint_overlap': None, 'joints': {'note': 'no seams'}}
     detach = meshfit.seam_detach(lay.rest, posed, lay.zone, lay.seam)
     balls = meshfit.joint_balls(lay.rest, lay.zone, lay.seam, rest_pivot)
     co = posed.tolist()
@@ -481,10 +489,13 @@ def tear(lay, arm, rec):
 
 
 def judged(values, kind):
-    """{metric: {value, limit, ok}} for the metrics LIMITS has (a None limit: reported, ok)"""
+    """{metric: {value, limit, ok}} for the metrics LIMITS has (a None limit: reported, ok; a None value: not measured,
+    "no seams", never a pass)"""
     out = {}
     for k, lim in meshfit.LIMITS[kind].items():
-        if k in values:
+        if k in values and values[k] is None:
+            out[k] = {'value': None, 'limit': lim, 'ok': False, 'note': 'no seams'}
+        elif k in values:
             v = values[k]
             out[k] = {'value': round(v, 6) if isinstance(v, float) else v, 'limit': lim, 'ok': lim is None or v <= lim}
     return out
@@ -515,7 +526,8 @@ def joint_test(mesh, rec, kind):
 
 # ---------------------------------------------------------------- the contract, the save
 def contract(mesh, rec, height, saved, far):
-    """#14's bind contract (kit/cast.py), one plain line per problem ([] when it holds)"""
+    """#14's bind contract (kit/cast.py) for saved, the objects save() writes: one plain line per problem ([] when it
+    holds). Path A's own rule too: every vertex in exactly one kit-bone group, at 1.0"""
     out = []
     if any(abs(a - b) > 1e-6 for r, s in zip(mesh.matrix_world, Matrix.Identity(4)) for a, b in zip(r, s)):
         out.append('the mesh is not at an identity transform')
@@ -525,9 +537,13 @@ def contract(mesh, rec, height, saved, far):
     other = sorted(g.name for g in mesh.vertex_groups if g.name not in meshfit.ZONES)
     if other:
         out.append(f'vertex groups that are not kit bones: {", ".join(other)}')
-    bare = meshfit.zero_weight(weights(mesh))
+    W = weights(mesh)
+    bare = meshfit.zero_weight(W)
     if bare:
         out.append(f'{bare} vertices in no kit-bone group')
+    loose = int(np.count_nonzero(((W > 0).sum(1) != 1) | (np.abs(W.max(1) - 1.0) > 1e-6)) - bare)
+    if loose:
+        out.append(f'{loose} vertices not in exactly one kit-bone group at 1.0')
     if any(o.type != 'MESH' for o in saved) or len(saved) != 1:
         out.append(f'the file would hold {", ".join(sorted(o.name for o in saved))}, not the one mesh')
     if far > SAME:
@@ -535,8 +551,9 @@ def contract(mesh, rec, height, saved, far):
     return out
 
 
-def save(mesh, folder, cid, n, record, info):
-    """The images packed, the mesh alone over the version's .blend, model.json (checked first) and check/rig.json"""
+def save(saved, folder, cid, n, record, info):
+    """The images packed, saved (the mesh alone, as contract() checked) over the version's .blend, model.json (checked
+    first) and check/rig.json"""
     for img in bpy.data.images:
         if img.source == 'FILE' and not img.packed_file:
             try:
@@ -549,7 +566,7 @@ def save(mesh, folder, cid, n, record, info):
         raise Refused('the record would have problems: ' + '; '.join(problems))
     blend = os.path.join(folder, f'{cid}-model-v{n}.blend')
     part = os.path.join(folder, f'.{cid}-model-v{n}.rig-{os.getpid()}.blend')
-    bpy.data.libraries.write(part, {mesh}, fake_user=True)
+    bpy.data.libraries.write(part, saved, fake_user=True)
     os.replace(part, blend)
     write_json(path + '.part', record)
     os.replace(path + '.part', path)
@@ -571,11 +588,13 @@ def path_a(mesh, height, folder, info):
     v, zone, seam = verts(mesh), weights(mesh).argmax(1), seams(mesh.data)
     tpose = meshfit.seam_joints(v, zone, seam, L)
     info['joints_off_seams_m'] = {}
-    for c in meshfit.PARENT:                         # mirroring and the midline move a joint off its seam's mean
-        axis, at = meshfit.seam_plane(meshfit.PARENT[c], c, L)
-        m = (zone == meshfit.ZONES.index(c)) & (seam > 0) & (np.abs(v[:, axis] - at) < 10 * meshfit.EPS)
+    for c in meshfit.PARENT:                         # mirroring, the midline and the leg's column move a joint off its seam
+        m = meshfit.seam_mask(v, zone, seam, c, L)
         if m.any() and not c.startswith('uarm'):
             info['joints_off_seams_m'][c] = round(math.dist(v[m].mean(0), tpose[c][0]), 4)
+    hip = tpose['thigh.L'][0]
+    info['shape'] = {'hip_off_leg_m': round(math.hypot(hip[0] - L['leg_x'], hip[1] - L['leg_y']), 4),
+                     'leg_bend_deg': meshfit.chain_bends(tpose)}
     was = tpose_bones(body.from_landmarks(L, L['H']))
     info['joints_from_landmarks_m'] = {b: round(math.dist(tpose[b][0], was[b][0]), 4) for b in body.BONES}
     bands = {k: L[k] for k in ('half_width', 'half_depth') if k in L}
@@ -622,17 +641,23 @@ def run(A):
     static = judged(lay.static(new, kind), kind)
     info['parts'] = {b: [np.round(lay.rest[lay.zone == k].min(0), 4).tolist(), np.round(lay.rest[lay.zone == k].max(0), 4).tolist()]
                      for k, b in enumerate(meshfit.ZONES) if (lay.zone == k).any()}      # each part's box at rest
-    probs = contract(mesh, new, height, {mesh}, far)
+    written = {mesh}
+    probs = contract(mesh, new, height, written, far)
     if probs:
         raise Refused('the bind contract does not hold: ' + '; '.join(probs))
+    info['seam_rest_gap_m'] = {c: round(g, 5) for c, g in meshfit.seam_gaps(lay.rest, lay.zone, lay.seam).items()}
+    shape = info['shape']
+    bent = {k: d for k, d in shape['leg_bend_deg'].items() if d > meshfit.BENT}
     failed = sorted({k for k, m in static.items() if not m['ok']} |
-                    {f'{t} {k}' for t, ms in tests.items() for k, m in ms.items() if k != 'joints' and not m['ok']})
+                    {f'{t} {k}' for t, ms in tests.items() for k, m in ms.items() if k != 'joints' and not m['ok']} |
+                    ({f'hip joint {shape["hip_off_leg_m"] * 100:.1f} cm off the leg line'} if shape['hip_off_leg_m'] > meshfit.MOVED else set()) |
+                    {f'{k} bent {d:.0f} degrees at rest' for k, d in bent.items()})
     record = dict(rec, rig={'kind': kind}, proportions=new, checks=dict(rec['checks'], weights='fail' if failed else 'pass'))
     info.update(static=static, joint_test=tests, limits=meshfit.LIMITS[kind], failed=failed,
                 vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
-    save(mesh, folder, A.cid, n, record, info)
-    for k in ('landmarks_from_import', 'head_snap', 'arm_half', 'shoulder_x', 'joints_from_landmarks_m', 'joints_off_seams_m', 'cut',
-              'rest_bones_off_m', 'static', 'seconds'):
+    save(written, folder, A.cid, n, record, info)
+    for k in ('landmarks_from_import', 'head_snap', 'arm_half', 'shoulder_x', 'joints_from_landmarks_m', 'joints_off_seams_m', 'shape',
+              'cut', 'rest_bones_off_m', 'seam_rest_gap_m', 'static', 'seconds'):
         print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
     for name, ms in tests.items():
         print(f'RIG joint {name} ' + ' '.join(f'{k} {m["value"]}{"" if m["ok"] else " FAIL"}' for k, m in ms.items() if k != 'joints'))

@@ -11,8 +11,9 @@ pose and bound to the kit's armature (path A every vertex on its nearest bone, B
 --make-model: also saves that GLB's mesh as a test model, <film>/cast/C01-baker/model/v1/ (C01-model-v1.blend and a
 model.json with the proportions, rig_parts), and pins it in <film>/blender/cast.json; a run with --beauty draft and neither
 flag then takes BAKER from the cast list (kit/cast.py: the swap) and measures the bound character.
---model C01@N: pins BAKER to v<N> of the film's own C01 in <film>/blender/cast.json and runs in --beauty draft (the swap:
-a rigged version, tools/blender/rig.py). Its figure-check.json and rig-sheet.png are copied to v<N>/check/.
+--model C01@N: pins BAKER to v<N> of the film's own C01 in <film>/blender/cast.json (rewritten, its other pins kept) and
+runs in --beauty draft (the swap: a rigged version, tools/blender/rig.py). Its figure-check.json and rig-sheet.png are
+copied to v<N>/check/.
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
 static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them.
 --control <figure-check.json>: a grey figure's run with the same proportions (--proportions <the model.json> --height
@@ -71,8 +72,8 @@ if not os.path.exists(fj):
 
 
 def pin(film, spec):
-    """--model C01@N: BAKER pinned to that version in the film's blender/cast.json (its other pins kept), and the beauty
-    pass's swap on. Returns (cid, n, the version folder)"""
+    """--model C01@N: BAKER pinned to that version in the film's blender/cast.json, which is rewritten (its other pins
+    kept; made when there is none), and the beauty pass's swap on. Returns (cid, n, the version folder)"""
     cid, _, n = spec.partition('@')
     if not models.CID.fullmatch(cid) or not n.isdigit():
         sys.exit('figure_check: --model is <CID>@<N>, such as C01@4 (got %r)' % spec)
@@ -80,10 +81,11 @@ def pin(film, spec):
     if not f or not os.path.isfile(f):
         sys.exit('figure_check: the film has no %s v%s' % (cid, n))
     path = models.cast_file(film)
-    cast = json.load(open(path)) if os.path.isfile(path) else {'cast': {}}
-    cast['cast']['BAKER'] = {'cid': cid, 'version': int(n)}
+    cast = json.load(open(path)) if os.path.isfile(path) else {}
+    cast.setdefault('cast', {})['BAKER'] = {'cid': cid, 'version': int(n)}
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w') as fh: json.dump(cast, fh, indent=1)
+    with open(path + '.part', 'w') as fh: json.dump(cast, fh, indent=1)
+    os.replace(path + '.part', path)
     if not kcast.beauty(): core.ARGV.extend(['--beauty', 'draft'])
     return cid, int(n), os.path.dirname(f)
 
@@ -405,11 +407,12 @@ if kcast.beauty():
 # ---------------------------------------------------------------- the rig: a bound character's tear metrics
 PIN = kcast.pinned(S.film, 'BAKER') if CHAR and not GLB else None
 KIND = ((PIN['data'].get('rig') or {}).get('kind') if PIN else
-        'rigid_parts' if (arg('--path') or 'A').upper() == 'A' else 'auto_weights') if CHAR else None
+        rigs.KIND[(arg('--path') or 'A').upper()]) if CHAR else None
 RIG = {}                     # metric -> (worst value, where, joint)
 
 
 def worst(k, v, where, joints=None):
+    if v is None: return                              # no seams to measure by (no rig_seam): left None
     if k not in RIG or v > RIG[k][0]:
         j = max(joints[k], key=joints[k].get) if joints and joints.get(k) else None
         RIG[k] = (v, where, j)
@@ -426,6 +429,8 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
             for k_ in meshfit.LIMITS[KIND]:
                 if k_ in got: worst(k_, got[k_], where, got['joints'])
     for k_, lim in meshfit.LIMITS[KIND].items():
+        if k_ not in RIG:
+            measure('rig.' + k_, None, 'reported' if lim is None else '<= %g' % lim, False, 'no seams (the mesh has no rig_seam)'); continue
         v, where, j = RIG[k_]
         measure('rig.' + k_, v, 'reported' if lim is None else '<= %g' % lim, lim is None or v <= lim,
                 'worst at %s%s' % (where, ', ' + j if j else ''))

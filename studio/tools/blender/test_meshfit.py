@@ -256,11 +256,7 @@ class RigidZones(unittest.TestCase):
             d = v[verts[start[f]:start[f + 1]], axis[f]] - at[f]
             self.assertTrue((d > 0).any() and (d < 0).any(), (f, axis[f], at[f]))
         z = meshfit.rigid_zones(v, self.L)
-        cuts, todo = set(), [meshfit.zone_tree(self.L)]
-        while todo:
-            node = todo.pop()
-            if not isinstance(node, str):
-                cuts.add((2 if node[0] == 'z' else 0, round(float(node[1]), 9))); todo += [node[2], node[3]]
+        cuts = {(a, round(abs(at), 9)) for a, at in meshfit.cuts(self.L)}
         for f in np.nonzero(fz >= 0)[0]:          # a face in one zone has a corner in it, or lies flat on a cut
             c = v[verts[start[f]:start[f + 1]]]
             flat = any(np.ptp(c[:, a]) < 1e-9 and (a, round(abs(float(c[0, a])), 9)) in cuts for a in (0, 2))
@@ -397,6 +393,24 @@ class TearMetrics(unittest.TestCase):
         self.assertTrue(np.allclose(J['shin.L'][0], (0.07, 0.0, JL['knee'])))      # no seam: from_landmarks' place
         self.assertTrue(np.allclose(J['uarm.L'][0], (JL['shoulder_x'], 0.02, 0.66)))
         self.assertEqual(J['head'][0][:2], J['head'][1][:2])                         # upright
+
+    def test_an_apron_does_not_pull_the_hip_joint(self):
+        Z = meshfit.ZONES.index
+        L = dict(JL, arm_y=0.0, arm_z=0.65, leg_x=0.06, leg_y=0.0, toe_y=-0.09, crotch=0.27)
+        rest, zone, seam = self.rest.copy(), self.zone.copy(), self.seam.copy()
+        for d, x in (('L', 1), ('R', -1)):
+            hip = (zone == Z('thigh.' + d)) & np.isclose(rest[:, 2], JL['hip'])
+            ankle = (zone == Z('foot.' + d)) & np.isclose(rest[:, 2], JL['ankle'])
+            seam[hip], seam[ankle] = Z('hips') + 1, Z('shin.' + d) + 1
+            apron = np.array([[x * 0.06 + dx, -0.12, JL['hip']] for dx in (-0.04, -0.02, 0.0, 0.02, 0.04)] * 4)
+            rest = np.vstack([rest, apron]); zone = np.r_[zone, [Z('thigh.' + d)] * len(apron)]
+            seam = np.r_[seam, [Z('hips') + 1] * len(apron)]
+        J = meshfit.seam_joints(rest, zone, seam, L)
+        self.assertTrue(np.allclose(J['thigh.L'][0], (0.06, 0.0, JL['hip'])), J['thigh.L'][0])    # the leg's, not the apron's
+        self.assertLess(max(meshfit.chain_bends(J).values()), meshfit.BENT)          # the landmarks' knee: 1 cm forward
+        self.assertEqual(meshfit.seam_gaps(self.rest, self.zone, self.seam), {'farm.L': 0.0})
+        bent = dict(J, **{'thigh.L': (J['thigh.L'][0], (0.06, 0.05, JL['knee']))})
+        self.assertGreater(meshfit.chain_bends(bent)['leg.L'], meshfit.BENT)
 
     def test_each_metric_catches_its_fault(self):
         Z = meshfit.ZONES.index

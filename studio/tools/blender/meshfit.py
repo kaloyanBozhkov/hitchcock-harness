@@ -30,12 +30,14 @@ Rig path A, rigid parts (tools/blender/rig.py cuts the mesh with bmesh; these sa
     cuts(L) -> [(axis, at)]                 every cut as a plane
     loose_zones(zone, part) -> {part: zone | -1}   each loose piece's majority zone, -1 when LOOSE or more of its
                                             faces are in other zones (it is cut like a single mesh)
+    seam_mask(v, zone, seam, child, L)      a joint's child-side seam vertices on its cut
     seam_joints(v, zone, seam, L) -> {bone: (head, tail)}   the T-pose joints of the cut mesh, each on its seam's middle
+    chain_bends(bones) -> {leg: degrees}    how far each rest leg chain leans and bends
 The tear metrics (rig.py's joint test and figure_check.py's rig.* measures; LIMITS has each rig kind's): W the weights
 by ZONES (n, 16), rest and posed the vertices in the mesh's own coordinates:
     zero_weight(W), disjoint_faces(W, start, verts), head_flaps(rest, W, base, top, under, above)
     edge_stretch(rest, posed, edges), crack_max(rest, posed, W), head_rigid(rest, posed, M, base)
-    seam_detach(rest, posed, zone, seam), joint_balls(rest, zone, seam, pivots)
+    seam_detach(rest, posed, zone, seam), seam_gaps(rest, zone, seam), joint_balls(rest, zone, seam, pivots)
     seam: each vertex's seam, the zone across it + 1 (0: none), as rig.py saves it (the rig_seam attribute)
 Tested by tools/blender/test_meshfit.py and the app's scripts/blender-meshfit-test.ts."""
 import math
@@ -62,6 +64,8 @@ LOOSE = 0.2                 # a loose piece with this share of its faces outside
 EPS = 1e-6                  # a corner this close (m) to a cut lies on it (bmesh's bisect distance)
 ON = 5e-4                   # head_flaps: a vertex this far (m) above the head base is above it (the neck's cap is on it)
 COINCIDENT = 1e-4           # crack_max: vertices this close (m) at rest are one point
+LEG_PAD = 0.01              # the leg's column: the ankle seam's box this much of the height wider
+MOVED, BENT = 0.02, 15.0    # path A fails a hip joint this far (m) off the leg line, or a rest leg bent this many degrees
 LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 1.01,
                           'crack_max': 0.001, 'head_rigid': 0.002, 'seam_detach': 0.02,
                           'penetration_outside_joint': 0.02, 'joint_overlap': None}}     # None: reported only
@@ -361,11 +365,12 @@ def arm_band(p, L):
 def clearance(p, L):
     """L for path A: a rigid arm turned down about a joint at the torso's edge digs into it by its half thickness in z
     (the plane it hangs in), so the shoulder joint moves out by that much (arm_half); torso_x keeps the shoulder line,
-    where the arm is cut off, and head_x is the head's half width (its widest x above a third of the way up it, with
-    0.02 of the height to spare): above the head base, past it is arm"""
+    where the arm is cut off, and head_x is the head's half width (its widest x above a third of the way up it, within
+    0.1 of the height of the shoulder line, so a raised arm is never head; 0.02 of the height to spare): above the head
+    base, past it is arm"""
     v = np.asarray(p, float)
     lo, hi = arm_band(v, L) or (L['arm_z'], L['arm_z'])
-    up = v[v[:, 2] >= L['head'] + (L['H'] - L['head']) / 3]
+    up = v[(v[:, 2] >= L['head'] + (L['H'] - L['head']) / 3) & (np.abs(v[:, 0]) < L['shoulder_x'] + 0.1 * L['H'])]
     head_x = float(np.abs(up[:, 0]).max()) + 0.02 * L['H'] if len(up) else L['shoulder_x']
     return dict(L, torso_x=L['shoulder_x'], arm_half=(hi - lo) / 2, head_x=head_x, shoulder_x=L['shoulder_x'] + (hi - lo) / 2)
 
@@ -525,30 +530,59 @@ def loose_zones(zone, part, share=LOOSE):
     return {int(p): (int(z) if o < share else -1) for p, z, o in zip(parts_, counts.argmax(1), out)}
 
 
+def seam_mask(v, zone, seam, child, L, tree=None):
+    """The child side's seam vertices of a joint (its child bone) that lie on the cut it meets its parent on"""
+    axis, at = seam_plane(PARENT[child], child, L, tree)
+    return (np.asarray(zone) == ZONES.index(child)) & (np.asarray(seam) > 0) & (np.abs(np.asarray(v)[:, axis] - at) < 10 * EPS)
+
+
+def chain_bends(bones):
+    """{chain: degrees} how far each leg's rest chain bends: the thigh off upright and the knee's bend (hip to knee
+    against knee to ankle), the larger"""
+    out = {}
+    for d in 'LR':
+        hip, knee = (np.asarray(p, float) for p in bones['thigh.' + d])
+        ankle = np.asarray(bones['shin.' + d][1], float)
+        ang = lambda a, b: math.degrees(math.acos(np.clip(a @ b / np.linalg.norm(a) / np.linalg.norm(b), -1, 1)))
+        out['leg.' + d] = round(max(ang(knee - hip, np.array([0, 0, -1.0])), ang(knee - hip, ankle - knee)), 2)
+    return out
+
+
 def seam_joints(v, zone, seam, L):
     """The T-pose joints {bone: (head, tail)} of a cut mesh (each vertex's zone and seam): a rigid part turns about the
     middle of its seam (the mean of the child side's seam vertices on the cut it meets its parent on, as seam_detach
-    measures it), so its seam stays on its parent's. The shoulder sits L's clearance out from the cut, level with the arm's seam; the left and right are
-    mirrored (their mean); the spine, neck and head on x 0, the head upright; the tips (hand, toes, head top) as
+    measures it), so its seam stays on its parent's. The hip joint takes only the part of the thigh's seam inside the leg's
+    column (column()); with none there, the landmarks' leg line. The shoulder sits L's clearance out from the cut, level
+    with the arm's seam; the left and right are mirrored (their mean); the spine, neck and head on x 0, the head upright; the tips (hand, toes, head top) as
     from_landmarks puts them, in line with their joint; a joint with no seam (a whole loose piece) where from_landmarks
     puts it"""
     v, zone, seam = np.asarray(v, float), np.asarray(zone), np.asarray(seam)
     H, s = L['H'], L['shoulder_x']
     elbow, wrist = (s + f * (L['hand_x'] - s) for f in ARM_SPLIT)
 
-    def mid(child, x, y, z):
+    def mid(child, x, y, z, m=None):
         axis, at = seam_plane(PARENT[child], child, L)
-        m = (zone == ZONES.index(child)) & (seam > 0) & (np.abs(v[:, axis] - at) < 10 * EPS)
+        m = seam_mask(v, zone, seam, child, L) if m is None else m
         c = v[m].mean(0) if m.any() else np.array([x, y, z], float)
         c[axis] = at
         return c
+
+    def column(d):
+        """the thigh's seam within the leg's column (the ankle seam's box, LEG_PAD wider: no apron or skirt reaches
+        down there): an apron that hangs in front of the legs is part of the thigh's seam, and would pull the hip joint
+        off the leg"""
+        ankle, top = seam_mask(v, zone, seam, 'foot.' + d, L), seam_mask(v, zone, seam, 'thigh.' + d, L)
+        if not ankle.any():
+            return np.zeros_like(top)
+        lo, hi = v[ankle][:, :2].min(0) - LEG_PAD * H, v[ankle][:, :2].max(0) + LEG_PAD * H
+        return top & np.all((v[:, :2] >= lo) & (v[:, :2] <= hi), axis=1)
     J = {}
     for d, x in (('L', 1), ('R', -1)):
         J['shoulder' + d] = mid('uarm.' + d, x * s, L['arm_y'], L['arm_z'])
         J['shoulder' + d][0] = x * s
         J['elbow' + d] = mid('farm.' + d, x * elbow, L['arm_y'], L['arm_z'])
         J['wrist' + d] = mid('hand.' + d, x * wrist, L['arm_y'], L['arm_z'])
-        J['hip' + d] = mid('thigh.' + d, x * L['leg_x'], L['leg_y'], L['hip'])
+        J['hip' + d] = mid('thigh.' + d, x * L['leg_x'], L['leg_y'], L['hip'], column(d))
         J['knee' + d] = mid('shin.' + d, x * L['leg_x'], L['leg_y'] - 0.01, L['knee'])
         J['ankle' + d] = mid('foot.' + d, x * L['leg_x'], L['leg_y'], L['ankle'])
     for k in ('shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'):
@@ -648,6 +682,17 @@ def seam_detach(rest, posed, zone, seam):
         if a.any() and b.any():
             gap = lambda v: float(np.linalg.norm(v[a].mean(0) - v[b].mean(0)))
             out[child] = max(0.0, gap(posed) - gap(rest))
+    return out
+
+
+def seam_gaps(rest, zone, seam):
+    """{joint: the distance between its two seam loops' middles at rest} (seam_detach measures from it: a shoulder's seams
+    part at rest by the clearance, the others are 0)"""
+    out = {}
+    for child in PARENT:
+        a, b = _seam_sides(zone, seam, child)
+        if a.any() and b.any():
+            out[child] = float(np.linalg.norm(rest[a].mean(0) - rest[b].mean(0)))
     return out
 
 
