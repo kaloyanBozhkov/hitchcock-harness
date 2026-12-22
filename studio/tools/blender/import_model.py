@@ -22,7 +22,9 @@ It builds in model/.v<N>.part-<pid>/ and moves it into place as v<N> (the next f
     v<N>/model.json               rig null, face null, proportions (a T-pose within 25 degrees) and checks.proportions
     v<N>/check/import.json        the facts: the source and its sha256 before and after, the rules used, triangles in
                                   and out, vertices merged, the box, the landmarks, the arm angle, head_to_height, the
-                                  open edges and loose parts, the textures filtered, the turntable's views, the seconds
+                                  open (boundary) edges and loose parts after the merge and of the mesh saved (more
+                                  than 0.5 % of its edges open: the open-mesh WARN), the textures filtered, the
+                                  turntable's views, the seconds
     v<N>/turntable.png            front, three-quarter, side and back, 512 px each in a 2x2 grid, EEVEE, the model's own
                                   materials under a neutral three-point light (#17 brings the style's look)
 model/source/ is only read. A failed run leaves no v<N> (its part folder is removed, or by the next run).
@@ -47,8 +49,7 @@ OPEN = 0.005                        # more than this share of the edges open (bo
 H2H_BAND = 0.25                     # head_to_height within +-25 % of the style's
 VIEW = 512
 VIEWS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))
-T0 = time.time()
-WARNINGS = []
+WARNINGS = []                       # this import's (run() starts it empty)
 
 
 class Refused(Exception):
@@ -273,24 +274,29 @@ def openness(mesh):
 
 
 def decimate(mesh, budget):
-    """Collapse to at most budget triangles (a second pass when the first lands above it); the shape keys of a mesh
-    that has them stop it (a WARN)"""
+    """Collapse to at most budget triangles (up to three passes); returns the triangles after each pass ([]: none
+    needed). The shape keys of a mesh that has them stop it, and a mesh still over the budget after the passes is named
+    (WARNs)"""
     n = tris(mesh)
     if n <= budget:
-        return False
+        return []
     if mesh.data.shape_keys:
         warn(f'{n:,} triangles, over the style\'s {budget:,}, but the mesh has shape keys, so it is not decimated')
-        return False
+        return []
     _active(mesh)
+    passes = []
     for _ in range(3):
         md = mesh.modifiers.new('decimate', 'DECIMATE')
         md.decimate_type = 'COLLAPSE'
         md.ratio = budget / n * 0.995
         bpy.ops.object.modifier_apply(modifier=md.name)
         n = tris(mesh)
+        passes.append(n)
         if n <= budget:
             break
-    return True
+    if n > budget:
+        warn(f'{n:,} triangles after decimating, still over the style\'s {budget:,} (passes: {", ".join(f"{k:,}" for k in passes)})')
+    return passes
 
 
 def place(mesh, height):
@@ -419,6 +425,10 @@ def write_json(path, data):
 
 
 def run(A):
+    """One import (A: argv()'s, or a Namespace with the same keys): its check/import.json facts, with the version
+    folder in "folder". NoSuch, Refused, ModelError"""
+    t0 = time.time()
+    WARNINGS.clear()
     film = os.path.abspath(A.film)
     if not os.path.isdir(film):
         raise NoSuch(f'no such film: {A.film}')
@@ -449,13 +459,13 @@ def run(A):
     part = models.part_folder(film, A.cid, n)
     os.makedirs(part)
     try:
-        return build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, sha_before)
+        return build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, sha_before, t0)
     except BaseException:
         shutil.rmtree(part, ignore_errors=True)
         raise
 
 
-def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, sha_before):
+def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, sha_before, t0):
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
     new, importer = import_file(src)
@@ -463,12 +473,13 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
     tris_in = tris(mesh)
     up, turn = orient(mesh, A, cat_turn)
     merged = merge(mesh, MERGE_M * float(np.ptp(verts(mesh)[:, 2])) / height)
+    merged_open = dict(zip(('boundary_edges', 'edges', 'loose_parts'), openness(mesh)))
+    budget = int(st['modelling']['poly_budget'])
+    passes = decimate(mesh, budget)
     boundary, edges, loose = openness(mesh)
     if boundary > OPEN * edges:
         warn(f'open mesh (holes will show): {boundary:,} of {edges:,} edges are open, {loose:,} loose parts; '
              'for a character, remake it with Tripo or Meshy')
-    budget = int(st['modelling']['poly_budget'])
-    decimated = decimate(mesh, budget)
     p = place(mesh, height)
     filt = st['materials']['texture_filter']
     filtered, packed, missing = textures(mesh, filt)
@@ -487,15 +498,16 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
     write_json(os.path.join(part, 'model.json'), record)
     info = {'cid': A.cid, 'version': n, 'source': {'name': os.path.basename(src), 'sha256_before': sha_before, 'sha256_after': sha_after},
             'importer': importer, 'provenance_from': prov_from, 'style': record['style'], 'up': up, 'turn': turn,
-            'triangles_in': tris_in, 'triangles_out': tris(mesh), 'budget': budget, 'decimated': decimated,
+            'triangles_in': tris_in, 'triangles_out': tris(mesh), 'budget': budget, 'decimate_passes': passes,
             'vertices_merged': merged, 'merge_distance_m': MERGE_M,
             'height': height, 'height_from': '--height' if A.height else f'film.json cast {tag}',
             'box': {'min': [round(float(x), 5) for x in v.min(0)], 'max': [round(float(x), 5) for x in v.max(0)]},
             'toe_offset_y': round(meshfit.toes(p, 1), 5), **facts,
             'proportions': {'check': check, 'why': why},
             'boundary_edges': boundary, 'edges': edges, 'loose_parts': loose, 'open': boundary > OPEN * edges,
+            'after_merge': merged_open,
             'texture_filter': filt, 'textures_filtered': filtered, 'images_packed': packed, 'images_missing': missing,
-            'turntable': {'views': views}, 'warnings': WARNINGS, 'seconds': round(time.time() - T0, 1)}
+            'turntable': {'views': views}, 'warnings': list(WARNINGS), 'seconds': round(time.time() - t0, 1)}
     write_json(os.path.join(part, 'check', 'import.json'), info)
     problems = models.problems(record)
     if problems:
@@ -503,21 +515,22 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
     n = models.publish(part, A.cid, n)
     final = os.path.join(os.path.dirname(part), f'v{n}')
     problems = models.problems(dict(record, version=n), os.path.join(final, 'model.json'))
-    for k in ('importer', 'provenance_from', 'up', 'turn', 'triangles_in', 'triangles_out', 'vertices_merged', 'height',
-              'box', 'toe_offset_y', 'arm_angle_deg', 'head_to_height', 'boundary_edges', 'loose_parts', 'textures_filtered',
-              'turntable', 'seconds'):
+    for k in ('importer', 'provenance_from', 'up', 'turn', 'triangles_in', 'decimate_passes', 'triangles_out',
+              'vertices_merged', 'height', 'box', 'toe_offset_y', 'arm_angle_deg', 'head_to_height', 'boundary_edges',
+              'edges', 'loose_parts', 'after_merge', 'textures_filtered', 'turntable', 'seconds'):
         print(f'IMPORT {k} {json.dumps(info[k], ensure_ascii=False)}')
     print(f'IMPORT folder {os.path.relpath(final, film)}')
     if problems:
         raise Refused('the written model.json has problems: ' + '; '.join(problems))
     print(f'IMPORT {A.cid} v{n} ' + ('ok' if check == 'pass' else f'fail {why}'))
-    return 0
+    return dict(info, version=n, folder=final)
 
 
 def main():
     A = argv()
     try:
-        code = run(A)
+        run(A)
+        code = 0
     except NoSuch as e:
         print(f'IMPORT {A.cid} {e}', file=sys.stderr); code = 2
     except (Refused, models.ModelError) as e:
