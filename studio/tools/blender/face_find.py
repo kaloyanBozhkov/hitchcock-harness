@@ -7,14 +7,16 @@ figure's centre line), z above the head base.
     features   hits more than DELTA_E (CIE76, in Lab) from the skin, grouped into 4-connected components
     pairs      two components mirrored about x = 0 within MIRROR of the head width, at about the same height, of
                similar size (eyes, brows, cheeks)
-    the eyes   the best pair in the upper (1 - EYES_UP) of the head
+    the eyes   the best pair in the upper (1 - EYES_UP) of the head; when that pair is thin (brows: each no taller than
+               BROW of its width) and a pair sits right under it (each over its side's box, within BROW_GAP of the
+               head's height below), the pair under it
     the mouth  the largest component below the eyes (below MOUTH_UP of the head without them) that is in no pair, its
                centre within MOUTH_X of the head width of the centre line (an off-centre mouth too), no wider than
                MOUTH_W of it
 Not found: the mouth at the art set's RATIO of the head's height above its base (pixel 0.23, blocky; smooth 0.30,
 cute), "found_by": "ratio"; face.py prints a WARN.
 
-    DELTA_E, EYES_UP, MIRROR, MOUTH_X, MOUTH_W, MOUTH_UP, MIN_CELLS, RATIO
+    DELTA_E, EYES_UP, MIRROR, BROW, BROW_GAP, MOUTH_X, MOUTH_W, MOUTH_UP, MIN_CELLS, RATIO
     lab(rgb) -> Lab                      sRGB 0..1 to CIE Lab (D65)
     skin(rgb, hit) -> [r, g, b]          the median of the hits
     features(rgb, hit, skin) -> bool     the hits far from the skin
@@ -35,6 +37,8 @@ EYES_DZ = 0.1           # and at the same height within this share of its height
 EYES_SIZE = 0.4         # the smaller eye at least this share of the larger's cells
 EYE_W = 0.35            # an eye no wider than this share of the head width
 SIDE = 0.05             # each of a pair at least this share of the head width off the centre line
+BROW = 0.6              # a pair this thin (height to width) with a pair right under it is the brows
+BROW_GAP = 0.1          # and that pair at most this share of the head's height under them
 MOUTH_X = 0.20          # the mouth's centre within this share of the head width of the centre line
 MOUTH_W = 0.6           # and no wider than this share of it (a band across the face is not a mouth)
 MOUTH_UP = 0.5          # without eyes, the mouth's centre below this share of the head's height
@@ -117,10 +121,26 @@ def _pairs(boxes, head_w, head_h):
     return sorted(out, key=lambda p: -p[1])
 
 
+def _under(top, low, head_h):
+    """Pair low sits right under pair top: each box over its side's in x, wholly below it, within BROW_GAP of the
+    head's height"""
+    return all(b['x0'] < a['x1'] and a['x0'] < b['x1'] and b['z1'] <= a['z0'] and a['z0'] - b['z1'] <= BROW_GAP * head_h
+               for a, b in zip(top, low))
+
+
 def _eyes(pairs, head_w, head_h):
-    """The best pair in the upper head, no wider than EYE_W of it each: ([left, right], score) or (None, 0)"""
-    up = [p for p in pairs if all(b['z'] >= EYES_UP * head_h and b['w'] <= EYE_W * head_w for b in p[0])]
-    return up[0] if up else (None, 0.0)
+    """The best pair in the upper head, no wider than EYE_W of it each, or the pair right under it when it is the
+    brows (each no taller than BROW of its width): ([left, right], score) or (None, 0)"""
+    narrow = [p for p in pairs if all(b['w'] <= EYE_W * head_w for b in p[0])]
+    up = [p for p in narrow if all(b['z'] >= EYES_UP * head_h for b in p[0])]
+    if not up:
+        return None, 0.0
+    best = up[0]
+    if all(b['h'] <= BROW * b['w'] for b in best[0]):
+        under = [p for p in narrow if _under(best[0], p[0], head_h)]
+        if under:
+            return max(under, key=lambda p: min(b['z1'] for b in p[0]))
+    return best
 
 
 def find(rgb, hit, xs, zs, head_w, head_h):

@@ -22,7 +22,11 @@ gates it failed), nothing is copied to the version, and besides the sheet it wri
 still-<pose>-hips.png and still-<pose>-shoulders.png at the walk, the sit, the kneel and the reach.
 A bound character's face meshes (face.py's: hh_face, named <KEY>.model.<CID>-mouth or -lids) are left out of every body measure; face.follows_head holds their
 four corners within 1 mm of where the head carries them, at the sheet's poses and every 12 frames (a record with a
-texture mouth and no face mesh fails it).
+texture mouth and no face mesh fails it); the lids are hidden at hh_blink 0 at those frames (face.lids_open: every
+vertex at one point) and show at 1 (face.lids_closed), so their driver came through the swap.
+The eyes: eyes.ray_to_face (from the eyes along the head's centre to them, to the face) is held to 0.06 m, and to 0.02
+when the version's check/face.json says face.py measured its eyes (found_by painted or given; face.eyes_of()); then
+eyes.to_painted holds the kit's eyes within 0.01 m of the face's point between the painted eyes.
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
 static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them (the bent-joint
 ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is reported, not a limit
@@ -465,10 +469,16 @@ fit_rec = rec or ((kcast.pinned(S.film, 'BAKER') or {}).get('data') or {}).get('
 if CHAR and fit_rec:                 # the fit's eye height, in the record (metres at the figure's height)
     ez = fit_rec['eyes'][2] * HT / body.record_height(fit_rec)
     measure('eyes.to_fit_eye_height', abs(e.z - ez), '<= 0.03', abs(e.z - ez) <= 0.03)
+PAINTED = faces.eyes_of(PINNED[2]) if PINNED and CHAR else None    # the eyes face.py measured on the face
 if CHAR:
     dg = bpy.context.evaluated_depsgraph_get(); face = (e - head_world(arm, 0.0)).normalized()
-    hit, loc, *_ = S.sc.ray_cast(dg, e, face, distance=1.0)
-    measure('eyes.ray_to_face', (loc - e).length if hit else None, '<= 0.06', hit and (loc - e).length <= 0.06)
+    hit, loc, *_ = S.sc.ray_cast(dg, e, face, distance=1.0); lim_ = 0.02 if PAINTED else 0.06
+    measure('eyes.ray_to_face', (loc - e).length if hit else None, '<= %g' % lim_, hit and (loc - e).length <= lim_,
+            'the eyes measured on the face (face.py, found_by %s)' % PAINTED['found_by'] if PAINTED else None)
+if PAINTED and fit_rec:              # the face's point between the painted eyes, from the record's frame to the head's
+    hp_ = arm.pose.bones['head']; k_ = body.H / float((kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('height') or body.record_height(fit_rec))
+    g_ = (e - arm.matrix_world @ hp_.matrix @ hp_.bone.matrix_local.inverted() @ (Vector(PAINTED['surface']) * k_)).length
+    measure('eyes.to_painted', g_, '<= 0.01', g_ <= 0.01, 'from the face between the painted eyes (check/face.json, found_by %s)' % PAINTED['found_by'])
 for t_, tg, nm in ((4.2, Vector(CUP), 'cup'), (6.2, Vector(AWAY), 'away'), (25.8, LOOK, 'ahead')):
     at(t_); ey = eyes_world(arm, t_); fc = ey - head_world(arm, t_)
     a_ = math.degrees(fc.angle(tg - ey))
@@ -609,13 +619,23 @@ def head_local(o, fr):
 
 PIN_FACE = (kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('face') if CHAR and not GLB and not PV else None
 if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
-    far, where = 0.0, None
+    far, where, LIDS, spread = 0.0, None, [o for o in FACE if o.get('hh_face') == 'lids'], 0.0
+    span = lambda o: float(np.ptp(rigs.posed_verts(o) * o.matrix_world.to_scale()[0], axis=0).max())   # m, its vertices' spread
     for pose, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
         for o in FACE:
             d_ = max((a - b).length for a, b in head_local(o, fr))
             if d_ > far: far, where = d_, '%s at %s' % (o.name, pose)
+        spread = max([spread] + [span(o) for o in LIDS])
     measure('face.follows_head', far if FACE else None, '<= 0.001 (its corners from where the head carries them)', bool(FACE) and far <= 0.001,
             ('worst %s' % where if where else None) if FACE else 'the record has a texture mouth, but no face mesh was swapped in')
+    if LIDS:
+        measure('face.lids_open', spread, '<= 0.0001 (hh_blink 0: every vertex at one point, inside the head)', spread <= 0.0001)
+        at(0.0)
+        for o in LIDS: o['hh_blink'] = 1
+        bpy.context.view_layer.update(); shut_ = min(span(o) for o in LIDS)
+        for o in LIDS: o['hh_blink'] = 0
+        bpy.context.view_layer.update()
+        measure('face.lids_closed', shut_, '>= 0.01 (hh_blink 1: the lids over the eyes)', shut_ >= 0.01)
 
 
 # ---------------------------------------------------------------- the control's waivers

@@ -8,6 +8,8 @@ The art set follows the style's materials.texture_filter (ART): Closest draws "p
 Every image is drawn over a backing the size of the card, which covers the painted mouth (#15's Q1): the skin colour
 sampled around the mouth, or (smooth art) the face's own texture behind the card with the mouth's cells filled with it: opaque and hard-edged for pixel art, its alpha feathered over the outer FEATHER of each half
 of the card for smooth art. An owner's own image (face.py --images <folder>/<name>.png) is laid over the same backing.
+A blink lid (#88, face.py's <CID>-lids, one per eye) is drawn over the same backing: pixel art a 1-row dark bar across
+its middle (the skin x 0.3), smooth art a downward arc in the ink colour.
 
     ART, PIXEL, SMOOTH, FEATHER, ASPECT, SIZE  the art sets, their shapes, the feather, a card's width to height, each set's image size
     names(shapes) -> [name]               the images a shapes map needs, the X cue's first, then in cue order (each once)
@@ -17,6 +19,8 @@ of the card for smooth art. An owner's own image (face.py --images <folder>/<nam
     draw(name, art, skin, ink, size=None) -> (h, w, 4)   one image, rows from the top, colours 0..1 as the texture stores them
     over(own, skin, art) -> (h, w, 4)     an owner's image laid over the backing
     atlas(images) -> (h, w * n, 4)        the images side by side, image k in cell k (the card's material shows cell hh_mouth)
+    lid_size(art, w, h) -> (w, h)         a lid image's size for a lid w x h (metres): LID_W wide, square texels
+    lid(art, skin, ink, size) -> (h, w, 4)   a closed lid over the backing
 Tested by tools/blender/test_face.py."""
 import numpy as np
 
@@ -30,6 +34,9 @@ TEETH = (0.95, 0.95, 0.9)
 INSIDE = (0.12, 0.03, 0.04)              # smooth: the inside of an open mouth (the spike's)
 TONGUE = (0.75, 0.25, 0.3)
 INK_PX = 5                               # smooth: the ink line's width (px at 256 x 128)
+LID_W = {'pixel': 16, 'smooth': 256}     # a lid image's width (px); its height keeps the lid's shape
+LID_SPAN = 0.8                           # the lid's line spans this share of each half of the lid (the eye's box)
+LID_SAG = 0.4                            # smooth: the arc's middle this much (card units) below its ends
 
 # pixel: '.' the backing, '#' the mouth, 'o' a tooth; 8 rows of 16
 PIXEL = {
@@ -174,3 +181,25 @@ def over(own, skin, art):
 def atlas(images):
     """The images side by side, image k in cell k: (h, w * n, 4)"""
     return np.concatenate(images, axis=1)
+
+
+def lid_size(art, w, h):
+    """A lid image's size (w, h) px for a lid w x h metres: LID_W wide, as tall as keeps its texels square (2 at least)"""
+    return LID_W[art], max(2, int(round(LID_W[art] * h / w)))
+
+
+def lid(art, skin, ink, size):
+    """A closed lid, (h, w, 4), rows from the top: the backing (as draw()'s), and across its middle the lid's line over
+    LID_SPAN of each half: pixel art a 1-row bar in the skin x DARK, smooth art a downward arc (its middle LID_SAG
+    below its ends) INK_PX wide in ink"""
+    w, h = size
+    px = _backing(size, skin, art)
+    nx, ny = _grid(size)
+    on = np.abs(nx) <= LID_SPAN
+    if art == 'pixel':
+        _paint(px, np.asarray(skin, float)[..., :3] * DARK, ((np.arange(h) == h // 2)[:, None] & on).astype(float))
+        return px
+    centre = LID_SAG * (nx / LID_SPAN) ** 2 - LID_SAG / 2
+    d = np.abs(ny - centre) * h / 2                     # px from the arc, up and down
+    _paint(px, ink, on * np.clip(INK_PX / 2 + 0.5 - d, 0.0, 1.0))
+    return px
