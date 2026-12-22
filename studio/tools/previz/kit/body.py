@@ -73,7 +73,7 @@ def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit):
     leg = _avg(lambda s: _len(_sub(b['shin.' + s][1], b['thigh.' + s][0])))
     hb = b['head'][0]; head_len = _bone_len(b, 'head'); lk = leg / LEG
     return dict(units='body', mannequin=False, source=source, fit=fit, bones={n: (_tup(h), _tup(t)) for n, (h, t) in b.items()},
-                hip_h=hip_h, hip_x=hip_x, knee_h=_avg(lambda s: b['shin.' + s][0][2]), ankle_h=_avg(lambda s: b['shin.' + s][1][2]),
+                hip_h=hip_h, hip_x=hip_x, hip_y=_avg(lambda s: b['thigh.' + s][0][1]), knee_h=_avg(lambda s: b['shin.' + s][0][2]), ankle_h=_avg(lambda s: b['shin.' + s][1][2]),
                 leg=leg, shoulder_h=shoulder_h, shoulder_x=shoulder_x,
                 arm=_avg(lambda s: sum(_bone_len(b, n + s) for n in ('uarm.', 'farm.', 'hand.'))),
                 neck_h=b['neck'][0][2], head_base=hb[2], head_len=head_len, head_top=head_top,
@@ -87,7 +87,7 @@ def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit):
 
 MANNEQUIN = dict(_derive({n: (h, t) for n, (h, t, p) in BONES.items()}, (0, -0.085, 1.588), 1.70, THIGH_R, 0.2, 0.12, 'manual', 'the kit mannequin'),
                  # today's literals, one by one (the derived values above are within 2 % of them; these are what the code keyed)
-                 mannequin=True, hip_h=0.92, hip_x=0.09, knee_h=0.5, ankle_h=0.09, leg=LEG, shoulder_h=1.36, shoulder_x=0.18,
+                 mannequin=True, hip_h=0.92, hip_x=0.09, hip_y=0.0, knee_h=0.5, ankle_h=0.09, leg=LEG, shoulder_h=1.36, shoulder_x=0.18,
                  neck_h=1.36, head_base=1.47, head_len=0.23, head_top=1.70, thigh_r=THIGH_R, kneel_drop=0.44, lie_lift=(0.12, 0.2),
                  lie_pelvis=0.95, head_c=(0.11, 0.0), eyes=(0.118, 0.085), top=(0.235, 0.0), chin=(0.005, 0.07), breadth=(0.21, 0.16),
                  raised=0.3, mid=-0.62, wk=1.0, lk=1.0, dk=1.0, foot_x=0.1, turn_z=0.15, half_width=0.2, half_depth=0.12)

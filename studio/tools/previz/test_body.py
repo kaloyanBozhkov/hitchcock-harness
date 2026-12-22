@@ -20,7 +20,7 @@ BONES_THEN = {
  'uarm.R': ((-0.18, 0, 1.36), (-0.21, 0.02, 1.08), 'spine'), 'farm.R': ((-0.21, 0.02, 1.08), (-0.23, -0.03, 0.84), 'uarm.R'), 'hand.R': ((-0.23, -0.03, 0.84), (-0.245, -0.06, 0.67), 'farm.R'),
  'thigh.L': ((0.09, 0, 0.92), (0.09, -0.02, 0.5), 'hips'), 'shin.L': ((0.09, -0.02, 0.5), (0.09, 0.01, 0.09), 'thigh.L'), 'foot.L': ((0.09, 0.01, 0.09), (0.09, -0.14, 0.03), 'shin.L'),
  'thigh.R': ((-0.09, 0, 0.92), (-0.09, -0.02, 0.5), 'hips'), 'shin.R': ((-0.09, -0.02, 0.5), (-0.09, 0.01, 0.09), 'thigh.R'), 'foot.R': ((-0.09, 0.01, 0.09), (-0.09, -0.14, 0.03), 'shin.R')}
-LITERALS = dict(leg=0.8315, hip_h=0.92, hip_x=0.09, thigh_r=0.062, ankle_h=0.09, kneel_drop=0.44, lie_lift=(0.12, 0.2), lie_pelvis=0.95,
+LITERALS = dict(leg=0.8315, hip_h=0.92, hip_x=0.09, hip_y=0.0, thigh_r=0.062, ankle_h=0.09, kneel_drop=0.44, lie_lift=(0.12, 0.2), lie_pelvis=0.95,
                 head_c=(0.11, 0.0), eyes=(0.118, 0.085), top=(0.235, 0.0), chin=(0.005, 0.07), breadth=(0.21, 0.16), raised=0.3, mid=-0.62,
                 foot_x=0.1, turn_z=0.15, wk=1.0, lk=1.0, dk=1.0)
 SPIKE = {'blocky': (0.528, 0.426, 0.550), 'cute': (0.255, 0.153, 0.362)}     # hip, leg, arm at 1.70 m (the spike README's)

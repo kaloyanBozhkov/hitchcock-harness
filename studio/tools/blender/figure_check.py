@@ -1,0 +1,361 @@
+"""A figure built from proportions, measured against #14's limits: a scene script and its measurer in one. Run through the
+slot wrapper (from the sandbox, through the Mac's runner: python3 scripts/blender-runner/submit.py blender --script
+studio/tools/blender/figure_check.py -- ...):
+    .venv/bin/python tools/previz/blender_run.py tools/blender/figure_check.py -- --film <scratch film> [--name <label>]
+        [--proportions <fixture.json | mannequin> | --glb <file.glb> --turn <deg> --path A|B [--budget <tris>]]
+        [--height <m>] [--res 240] [--samples 4] [--make-model] [--beauty draft]
+The figure (BAKER): the plain mannequin (neither flag: the control), a grey mannequin in a fixture's proportions
+(tools/previz/fixtures/proportions/, fitted by kit/body.py at --height), or a GLB loaded, measured (spike/rig_fit.py's
+helpers, used here as fixtures), fitted (body.from_landmarks), built (figure(proportions=)), its mesh turned to the kit's rest
+pose and bound to the kit's armature (path A every vertex on its nearest bone, B automatic weights).
+--make-model: also saves that GLB's mesh as a test model, <film>/cast/C01-baker/model/v1/ (C01-model-v1.blend and a
+model.json with the proportions, rig_parts), and pins it in <film>/blender/cast.json; a run with --beauty draft and neither
+flag then takes BAKER from the cast list (kit/cast.py: the swap) and measures the bound character.
+The scene: the spike's kitchen (stand, walk, sit, look at the cup, reach for it, look away) with the spike's two shots aimed
+at hard-coded points and two aimed at the figure's eyes; then stand, kneel (both, left, right), lie (back, front, left,
+right), every HANDS preset, a reach in reach and one out of it, a turn and a look.
+It writes <film>/previz/FIGCHK-<name>/figure-check.json (each measure: value, limit, pass), the facts, and six stills
+(sheet-<pose>.png: stand, walk, sit, reach, look, kneel), and prints FIGURE CHECK PASS or FAIL <n failed> (exit 1)."""
+import datetime, json, math, os, shutil, statistics, sys, time
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(TOOLS, 'previz'))
+sys.path.insert(0, os.path.join(HERE, 'spike'))
+import bpy
+import numpy as np
+from mathutils import Vector
+from kit import *  # noqa: F401,F403
+from kit import body, core, output, cast as kcast
+from kit.figures import FIGS, _body, remove_figure
+from kit.cameras import fill_of
+from bpy_extras.object_utils import world_to_camera_view as w2c
+
+KITCHEN = {"floor": [0, 0, 4, 3], "height": 2.6, "wall": 0.15,
+           "openings": [{"name": "window", "wall": "E", "at": 1.5, "w": 1.2, "h": 1.1, "sill": 0.95}],
+           "furniture": [{"name": "table", "kind": "table", "at": [2.4, 1.6], "size": [1.2, 0.8, 0.75]},
+                         {"name": "chair", "kind": "chair", "at": [2.4, 2.25], "size": [0.45, 0.45, 0.46], "facing": 270}],
+           "lights": [{"kind": "window", "opening": "window", "power": 600, "target": [2.4, 1.6, 0.75], "cone": 70},
+                      {"kind": "point", "name": "lamp", "at": [2.0, 1.5, 2.4], "power": 40}]}
+CUP, AWAY, SPOT = (2.25, 1.55, 0.80), (3.6, 0.4, 1.4), (1.0, 0.8)
+PRESETS = ('side', 'front', 'behind', 'hips', 'lap', 'crossed', 'pockets', 'wrists_front')
+T_END = 27.0
+GLB, PROP, H_ARG = arg('--glb'), arg('--proportions'), arg('--height')
+NAME = arg('--name') or ('glb-' + os.path.basename(GLB)[:-4] if GLB else os.path.basename(PROP or 'mannequin').replace('.json', '')) + ('-%s' % H_ARG if H_ARG else '')
+
+
+class Tee(object):
+    def __init__(self, out): self.out = out; self.lines = []
+    def write(self, s): self.lines.append(s); return self.out.write(s)
+    def flush(self): self.out.flush()
+    def __getattr__(self, k): return getattr(self.out, k)
+
+
+TEE = Tee(sys.stdout); sys.stdout = TEE
+fj = os.path.join(os.path.abspath(arg('--film')), 'previz', 'film.json')
+if not os.path.exists(fj):
+    os.makedirs(os.path.dirname(fj), exist_ok=True)
+    shutil.copyfile(os.path.join(TOOLS, 'previz', 'examples', 'minimal', 'film.json'), fj)
+setup('FIGCHK-' + NAME, T_END, title='figure check ' + NAME)
+R = room(KITCHEN, name='L01')
+M = {}                       # the measures: name -> dict(value, limit, pass[, note])
+
+
+def measure(name, value, limit, ok, note=None):
+    M[name] = dict(value=None if value is None else (round(value, 4) if isinstance(value, float) else value), limit=limit, ok=bool(ok))
+    if note: M[name]['note'] = note
+
+
+# ---------------------------------------------------------------- the figure
+rec = None; h = float(H_ARG) if H_ARG else None; mesh = None; t_build = {}
+if PROP:
+    rec = body.load(PROP, h)
+if GLB:
+    import rig_fit
+    mesh, ext, imp = rig_fit.load(GLB, float(arg('--turn', 0)), h or 1.70, int(arg('--budget')) if arg('--budget') else None)
+    rec = body.from_landmarks(rig_fit.landmarks(mesh), h or 1.70)
+if rec is not None:          # a proportioned figure builds in about the mannequin's time (each built three times, then removed)
+    for kind, kw in (('mannequin', {}), ('proportioned', dict(proportions=rec))):
+        ts = []
+        for i in range(3):
+            t0 = time.time(); a_ = figure('TIME%s%d' % (kind[0].upper(), i), height=h or 1.70, **kw); ts.append(time.time() - t0); remove_figure(a_)
+        t_build[kind] = statistics.median(ts)
+    measure('speed.build_ratio', t_build['proportioned'] / t_build['mannequin'], '<= 1.2', t_build['proportioned'] <= 1.2 * t_build['mannequin'],
+            '%.3f s against %.3f s' % (t_build['proportioned'], t_build['mannequin']))
+arm, T = figure('BAKER', height=h, proportions=rec)
+P = _body(arm); s = arm.scale[0]; HT = FIGS['BAKER']['height']
+
+
+def kit_rest(mesh):
+    """the T-pose mesh turned to the kit's rest pose (its arms hanging as the kit's, as body.from_landmarks fits them): a
+    spike char_rig bound rigidly, its arm bones turned to the kit's rest directions, the pose applied"""
+    crig, _ = rig_fit.char_rig(mesh, 'BAKER-fit'); rig_fit.bind_rigid(mesh, crig)
+    rig_fit._repose_to_kit(crig, {b: b for b in body.BONES if b.startswith(('uarm', 'farm', 'hand'))})
+    rig_fit._active(mesh)
+    for md in [md for md in mesh.modifiers if md.type == 'ARMATURE']: bpy.ops.object.modifier_apply(modifier=md.name)
+    mw = mesh.matrix_world.copy(); mesh.parent = None; mesh.matrix_world = mw
+    bpy.data.objects.remove(crig)
+
+
+if GLB:
+    kit_rest(mesh)
+    if has('--make-model'):
+        film = S.film_dir; vd = os.path.join(film, 'cast', 'C01-baker', 'model', 'v1'); os.makedirs(vd, exist_ok=True)
+        rig_fit.bind_rigid(mesh, arm)                 # the vertex groups by the kit bones (the model's contract)
+        for md in [md for md in mesh.modifiers if md.type == 'ARMATURE']: mesh.modifiers.remove(md)
+        bpy.data.libraries.write(os.path.join(vd, 'C01-model-v1.blend'), {mesh}, fake_user=True)
+        mesh.modifiers.new('Armature', 'ARMATURE').object = arm
+        model = dict(id='C01', name='Baker', kind='character', version=1, made=datetime.date.today().isoformat(), height=round(h or 1.70, 3),
+                     style=dict(id='blocky', version=1), provenance=dict(kind='built', by='figure_check', base=None),
+                     rig=dict(kind='rigid_parts'), face=None, proportions=rec,
+                     checks=dict(proportions='pass', weights='not_run', mouth='not_run'), notes='a test model made by tools/blender/figure_check.py')
+        with open(os.path.join(vd, 'model.json'), 'w') as fh: json.dump(model, fh, indent=1)
+        os.makedirs(os.path.join(film, 'blender'), exist_ok=True)
+        with open(os.path.join(film, 'blender', 'cast.json'), 'w') as fh: json.dump({'cast': {'BAKER': {'cid': 'C01', 'version': 1}}}, fh, indent=1)
+        print('FIGURE CHECK MODEL %s' % vd)
+    if (arg('--path') or 'A').upper() == 'A':
+        if not has('--make-model'): rig_fit.bind_rigid(mesh, arm)
+        mw = mesh.matrix_world.copy(); mesh.parent = arm; mesh.matrix_world = mw
+    else:
+        for md in [md for md in mesh.modifiers if md.type == 'ARMATURE']: mesh.modifiers.remove(md)
+        mesh.vertex_groups.clear(); rig_fit.bind_auto(mesh, arm)
+    mesh.name = 'BAKER.model.mesh'; mesh['character'] = 'BAKER'
+    rig_fit.hide_mannequin(arm)
+for o in arm.children:
+    if o.type == 'MESH' and o.parent_type == 'BONE' and o.hide_render: o.hide_viewport = True
+CHAR = [o for o in arm.children if o.get('character')]
+PARTS = CHAR or [o for o in arm.children if o.type == 'MESH' and not o.hide_render]
+
+
+# ---------------------------------------------------------------- the scene
+hold = lambda t: sit(arm, t, R.seat('chair'), hands=None)
+stand(arm, 0.0, loc=(0.6, 0.5), facing=45, hands='side')
+walk(arm, [(0.6, 0.5), (1.3, 1.6), (1.95, 2.35)], 0.3, 2.9)
+sit(arm, 3.5, R.seat('chair'), hands='lap')
+look_at(arm, 4.2, CUP)
+hands(arm, 4.4, 'lap')
+reach(arm, 5.2, 'R', CUP)
+look_at(arm, 6.2, AWAY, hold=7.9)
+hands(arm, 6.6, 'lap')
+hold(7.9)
+stand(arm, 8.5, loc=SPOT, facing=90)
+for i, st in enumerate(('both', 'left', 'right')): kneel(arm, 9.5 + i, SPOT, 90, style=st)
+stand(arm, 12.5, loc=SPOT, facing=90)
+LIE = (13.5, 14.5, 15.5, 16.5)
+for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')): lie(arm, t_, SPOT, 0, side=sd)
+stand(arm, 17.5, loc=SPOT, facing=90)
+for i, pr in enumerate(PRESETS): hands(arm, 18.0 + 0.5 * i, pr)
+stand(arm, 22.0, loc=SPOT, facing=90, hands='side')
+sh = bone_world(arm, 'uarm.R', 22.0); fwd = heading(90); A = P['arm'] * s
+IN_REACH = sh + fwd * 0.6 * A + Vector((0, 0, -0.5 * A))
+OUT_REACH = sh + fwd * 2.0 * A
+reach(arm, 22.5, 'R', IN_REACH)
+reach(arm, 23.5, 'R', OUT_REACH)
+stand(arm, 24.0, loc=SPOT, facing=90, hands='side')
+turn(arm, 24.5, 25.2, 120)
+e0 = eyes_world(arm, 25.2); d_ = heading(120 + 30); LOOK = e0 + d_ * 1.5 + Vector((0, 0, -0.25))
+look_at(arm, 25.8, LOOK, hold=T_END)
+
+shot('1', 0.0, 3.5, 63, (3.7, 0.3, 1.5), (1.4, 1.5, 0.9), in_frame=['BAKER'])                  # the spike's, aimed at hard-coded points
+shot('2', 3.5, 8.0, 47, (3.4, 0.6, 1.3), (2.3, 2.0, 0.85), in_frame=['BAKER'])
+shot('1E', 0.0, 3.5, 63, (3.7, 0.3, 1.5), eyes_world(arm, 0.3), in_frame=['BAKER'], move=dict(pt=eyes_world(arm, 2.9), t0=0.3, t1=2.9))
+shot('2E', 3.5, 8.0, 47, (3.4, 0.6, 1.3), eyes_world(arm, 5.0), in_frame=['BAKER'])
+shot('3', 8.0, T_END, 63, ring(eyes_world(arm, 8.5), 300, 2.4 * HT / 1.7 + 0.8), eyes_world(arm, 8.5), in_frame=['BAKER'], focus='BAKER')
+shot_plan([('1', '1', 0.0, 3.5), ('2', '2', 3.5, 8.0), ('1E', '1E', 0.0, 3.5), ('2E', '2E', 3.5, 8.0), ('3', '3', 8.0, T_END)])
+if '--facts' not in core.ARGV: core.ARGV.append('--facts')
+try:
+    run(moves=[dict(who='BAKER', what='walks to the chair, sits, reaches for the cup', t=[0.3, 5.2])])
+except SystemExit as e:
+    if e.code not in (0, None): raise
+with open(os.path.join(S.outdir, '%s-facts.json' % S.gen)) as fh: FACTS = json.load(fh)
+
+
+# ---------------------------------------------------------------- the measures (world metres)
+def at(t): S.sc.frame_set(F(t))
+def bw(b, tail=False):
+    pb = arm.pose.bones[b]; return arm.matrix_world @ (pb.tail if tail else pb.head)
+def verts(objs):
+    dg = bpy.context.evaluated_depsgraph_get(); out = []
+    for o in objs:
+        e = o.evaluated_get(dg); me = e.to_mesh(); co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', co)
+        m = np.array(e.matrix_world); out.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]); e.to_mesh_clear()
+    return np.vstack(out) if out else np.zeros((0, 3))
+def lowest(objs): v = verts(objs); return float(v[:, 2].min()) if len(v) else None
+def group_parts(bones):
+    """the parts (or the character's vertices) that ride these bones"""
+    if CHAR:
+        out = []
+        for o in CHAR:
+            idx = {g.index for g in o.vertex_groups if g.name in bones}
+            dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg); me = e.to_mesh()
+            keep = [i for i, v in enumerate(o.data.vertices) if any(g.group in idx and g.weight > 0.5 for g in v.groups)]
+            co = np.array([tuple(e.matrix_world @ me.vertices[i].co) for i in keep]) if keep else np.zeros((0, 3)); e.to_mesh_clear(); out.append(co)
+        return np.vstack(out)
+    return verts([o for o in PARTS if o.parent_bone in bones])
+def ankle_h(): return P['ankle_h'] * s
+seat = R.seat('chair')
+
+# sit (5.2: the spike's reach; 4.0 and 7.9 settled)
+for t_ in (4.0, 7.9):
+    at(t_)
+    hip = (bw('thigh.L') + bw('thigh.R')) / 2
+    measure('sit.hip_z@%g' % t_, hip.z - (seat[2] + P['thigh_r'] * s), '+-0.01', abs(hip.z - (seat[2] + P['thigh_r'] * s)) <= 0.01)
+    th = group_parts(('thigh.L', 'thigh.R'))
+    if len(th):
+        low = float(th[:, 2].min()) - seat[2]
+        measure('sit.thigh_low@%g' % t_, low, '+-0.03 of the cushion', abs(low) <= 0.03)
+    a = math.radians(seat[3]); want = Vector((seat[0] + math.cos(a) * 0.05 * P['lk'] * s, seat[1] + math.sin(a) * 0.05 * P['lk'] * s))
+    measure('sit.hip_xy@%g' % t_, (hip.xy - want).length, '<= 0.03', (hip.xy - want).length <= 0.03)
+    fz = (0.0 - body.sit_root_z(P, seat[2], s)) / s + P['ankle_h']; hang = body.sit_feet(P, 1, 0.11, 0.42, fz)[1]
+    for sd in ('L', 'R'):
+        an = bw('shin.' + sd, True)
+        if not hang: measure('sit.ankle_%s@%g' % (sd, t_), an.z - ankle_h(), '+-0.02', abs(an.z - ankle_h()) <= 0.02)
+        else:
+            ft = group_parts(('foot.' + sd, 'shin.' + sd)); lo_ = float(ft[:, 2].min()) if len(ft) else an.z
+            measure('sit.hanging_foot_%s@%g' % (sd, t_), lo_, '>= 0 and <= the seat %.2f' % seat[2], 0.0 <= lo_ <= seat[2])
+    measure('sit.hips_above_seat@%g' % t_, hip.z - seat[2], '>= 0', hip.z >= seat[2])
+
+# stand
+for t_ in (0.0, 8.5, 12.5, 17.5):
+    at(t_)
+    for sd in ('L', 'R'):
+        z = bw('shin.' + sd, True).z
+        measure('stand.ankle_%s@%g' % (sd, t_), z - ankle_h(), '+-0.005', abs(z - ankle_h()) <= 0.005)
+    top = bw('head', True).z
+    measure('stand.head_top@%g' % t_, top - HT, '+-0.02', abs(top - HT) <= 0.02)
+    if CHAR:
+        mt = float(verts(CHAR)[:, 2].max()); measure('stand.mesh_top@%g' % t_, mt - HT, '+-0.02', abs(mt - HT) <= 0.02)
+
+# walk: planted runs (the ankle still within 1 mm a frame), the lowest planted ankle, the slide, the lowest point
+runs = {'L': [], 'R': []}; prev = {}; low_walk = 9.0
+for fr in range(F(0.3), F(2.9) + 1):
+    S.sc.frame_set(fr)
+    if fr % 2 == 0: low_walk = min(low_walk, lowest(PARTS))
+    for sd in ('L', 'R'):
+        p = bw('shin.' + sd, True).copy()
+        if sd in prev and (p.xy - prev[sd].xy).length < 0.001:
+            if not runs[sd] or runs[sd][-1][-1][0] != fr - 1: runs[sd].append([(fr - 1, prev[sd])])
+            runs[sd][-1].append((fr, p))
+        prev[sd] = p
+slide, plant = 0.0, []
+for sd, rs in runs.items():
+    for r in rs:
+        if len(r) < 3: continue
+        slide = max(slide, max((q.xy - r[0][1].xy).length for _, q in r)); plant.append(min(q.z for _, q in r) - ankle_h())
+measure('walk.planted_ankle', max(plant, key=abs) if plant else None, '+-0.015 (the lowest of each planted run)', bool(plant) and all(abs(v) <= 0.015 for v in plant),
+        '%d planted runs' % len(plant))
+measure('walk.slide_per_step', slide, '<= 0.03', slide <= 0.03)
+measure('walk.lowest_point', low_walk, '>= %.3f' % (-0.06 * HT / 1.7), low_walk >= -0.06 * HT / 1.7)
+
+# turn
+at(24.5); start = {sd: bw('shin.' + sd, True).copy() for sd in ('L', 'R')}; far_, below = 0.0, 0.0
+for fr in range(F(24.5), F(25.2) + 1):
+    S.sc.frame_set(fr)
+    for sd in ('L', 'R'):
+        p = bw('shin.' + sd, True); far_ = max(far_, (p.xy - start[sd].xy).length); below = min(below, p.z - (ankle_h() - 0.01))
+measure('turn.feet_from_start', far_, '<= 0.03', far_ <= 0.03)
+measure('turn.ankle_below_floor_limit', below, '>= 0', below >= 0)
+
+# reach and hands
+at(22.5); tip = bw('hand.R', True)
+measure('reach.in_reach_tip_to_target', (tip - IN_REACH).length, '<= 0.02', (tip - IN_REACH).length <= 0.02)
+at(23.5); shp, tip = bw('uarm.R'), bw('hand.R', True)
+ang = math.degrees((tip - shp).angle(OUT_REACH - shp))
+measure('reach.out_of_reach_arm_angle', ang, '<= 10 deg', ang <= 10)
+warns = [l for l in ''.join(TEE.lines).splitlines() if 'reach at 23.50s' in l and 'WARN BAKER' in l]
+measure('reach.out_of_reach_warn', len(warns), '1 WARN line', len(warns) == 1, warns[0] if warns else None)
+at(5.2); measure('reach.spike_cup_tip_to_cup', (bw('hand.R', True) - Vector(CUP)).length, 'reported', True,
+                 'a WARN when the cup is out of reach: %s' % any('reach at 5.20s' in l for l in ''.join(TEE.lines).splitlines()))
+for i, pr in enumerate(PRESETS):
+    at(18.0 + 0.5 * i)
+    for sd in ('L', 'R'):
+        g = (bw('hand.' + sd, True) - T['hand.' + sd].matrix_world.translation).length
+        measure('hands.%s_%s_tip_to_target' % (pr, sd), g, '<= 0.02 (in reach, IK not stretched)', g <= 0.02)
+at(4.8)
+th = group_parts(('thigh.L', 'thigh.R')); top_th = float(th[:, 2].max()) if len(th) else None
+for sd in ('L', 'R'):
+    z = bw('hand.' + sd, True).z
+    if top_th is not None: measure('hands.lap_%s_to_thigh_top' % sd, z - top_th, '+-0.05', abs(z - top_th) <= 0.05)
+
+# head, eyes, look, focus
+at(0.0)
+e = eyes_world(arm, 0.0); hb = P['bones']['head'][0] if not P['mannequin'] else body.BONES['head'][0]
+want = arm.matrix_world @ Vector((hb[0], hb[1] - P['eyes'][1], hb[2] + P['eyes'][0]))
+measure('eyes.to_proportions', (e - want).length, '<= 0.01', (e - want).length <= 0.01)
+if CHAR:
+    dg = bpy.context.evaluated_depsgraph_get(); face = (e - head_world(arm, 0.0)).normalized()
+    hit, loc, *_ = S.sc.ray_cast(dg, e, face, distance=1.0)
+    measure('eyes.ray_to_face', (loc - e).length if hit else None, '<= 0.06', hit and (loc - e).length <= 0.06)
+for t_, tg, nm in ((4.2, Vector(CUP), 'cup'), (6.2, Vector(AWAY), 'away'), (25.8, LOOK, 'ahead')):
+    at(t_); ey = eyes_world(arm, t_); fc = ey - head_world(arm, t_)
+    a_ = math.degrees(fc.angle(tg - ey))
+    measure('look.%s_angle' % nm, a_, '<= 5 deg', a_ <= 5)
+fo = bpy.data.objects.get('BAKER-focus')
+if fo is not None:
+    g = 0.0
+    for t_ in (8.5, 13.5, 20.0):
+        at(t_); g = max(g, (fo.matrix_world.translation - eyes_world(arm, t_)).length)
+    measure('focus.to_eyes', g, '<= 0.005', g <= 0.005)
+
+# kneel and lie
+for i, st in enumerate(('both', 'left', 'right')):
+    at(9.5 + i)
+    for sd in ('L', 'R'):
+        down = st == 'both' or (st == 'left') == (sd == 'L')
+        if down:
+            z = bw('shin.' + sd).z; lim = body.KNEE_R * s + 0.02
+            measure('kneel.%s_knee_%s' % (st, sd), z, '<= %.3f' % lim, z <= lim)
+        else:
+            z = bw('shin.' + sd, True).z - ankle_h(); measure('kneel.%s_planted_ankle_%s' % (st, sd), z, '+-0.02', abs(z) <= 0.02)
+for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):
+    at(t_); lo_ = lowest(PARTS); pel = bw('hips')
+    measure('lie.%s_lowest' % sd, lo_, '>= -0.02', lo_ >= -0.02)
+    d_ = (pel.xy - Vector(SPOT)).length; measure('lie.%s_pelvis_to_loc' % sd, d_, '<= 0.05', d_ <= 0.05)
+
+# facts and framing
+w = S.sc.render.resolution_x; bad = 0
+for sh_ in FACTS['shots']:
+    cam_ = bpy.data.objects['cam-' + sh_['id']]
+    for m in sh_['moments']:
+        d = m['figures'].get('BAKER')
+        if not d: continue
+        at(m['t']); hw, ew = head_world(arm, m['t']), eyes_world(arm, m['t'])
+        for k_, p_ in (('head', hw), ('eyes', ew)):
+            x, y, z = w2c(S.sc, cam_, p_)
+            if abs(x - d[k_][0]) > 0.002 or abs(1 - y - d[k_][1]) > 0.002: bad += 1
+measure('facts.head_eyes_projection', bad, '0 off by more than 0.002', bad == 0)
+measure('facts.height', FACTS['people']['BAKER']['height'], '%.3f' % HT, abs(FACTS['people']['BAKER']['height'] - HT) < 1e-3)
+from kit.output import _in_frame_check
+n0 = len(TEE.lines); _in_frame_check(); inf = ''.join(TEE.lines[n0:]).splitlines()
+for sh_ in FACTS['shots']:
+    out_ = [m['t'] for m in sh_['moments'] if 'BAKER' in m['figures'] and not (0.0 <= m['figures']['BAKER']['head'][0] <= 1.0 and 0.0 <= m['figures']['BAKER']['head'][1] <= 1.0)]
+    warned = any(('shot %s ' % sh_['id']) in l and 'WARN' in l for l in inf)
+    if sh_['id'] in ('1', '2'):
+        measure('framing.hard_coded_%s' % sh_['id'], len(out_), 'a WARN when the head leaves the frame', (not out_) or warned,
+                'head out of frame at %s; WARN %s' % (out_, warned))
+    elif sh_['id'] in ('1E', '2E'):
+        inside = all(0.1 <= m['figures']['BAKER']['head'][0] <= 0.9 and 0.1 <= m['figures']['BAKER']['head'][1] <= 0.9 for m in sh_['moments'] if 'BAKER' in m['figures'])
+        measure('framing.eyes_aimed_%s' % sh_['id'], inside and not warned, 'head inside 0.1-0.9, no WARN', inside and not warned)
+if kcast.beauty():
+    vis = [o.name for o in bpy.data.objects if o.type == 'MESH' and not o.hide_render and (any(m and m.name.startswith('grey-figure') for m in o.data.materials) or o.name.startswith(('BAKER-skull', 'BAKER-face', 'BAKER-chest')))]
+    measure('swap.no_grey_parts_visible', len(vis), '0', not vis, ', '.join(vis[:5]) or None)
+    measure('swap.bound', len(CHAR), '>= 1 character mesh', len(CHAR) >= 1)
+
+# ---------------------------------------------------------------- the stills and the record
+sd_ = os.path.join(S.outdir, 'check'); stills = {}
+cd = bpy.data.cameras.new('sheet'); c = bpy.data.objects.new('sheet', cd); S.sc.collection.objects.link(c); cd.lens = 35
+for pose, t_ in (('stand', 8.5), ('walk', 1.6), ('sit', 4.8), ('reach', 5.2), ('look', 6.5), ('kneel', 9.5)):
+    at(t_); mid = bw('hips'); fac = math.radians(facing_now(arm, t_) - 35)
+    d_ = 2.6 * HT / 1.7 + 0.6
+    c.location = mid + Vector((math.cos(fac) * d_, math.sin(fac) * d_, 0.25 * HT))
+    c.rotation_euler = (mid - c.location).to_track_quat('-Z', 'Y').to_euler()
+    stills[pose] = output.still(c, t_, os.path.join(sd_, 'sheet-%s.png' % pose))
+failed = sorted(k_ for k_, v in M.items() if not v['ok'])
+outj = os.path.join(S.outdir, 'figure-check.json')
+with open(outj, 'w') as fh:
+    json.dump(dict(name=NAME, figure='glb %s path %s' % (os.path.basename(GLB), arg('--path') or 'A') if GLB else (PROP or 'mannequin'),
+                   height=HT, scale=s, proportions=None if P['mannequin'] else {k_: P[k_] for k_ in ('hip_h', 'leg', 'arm', 'ankle_h', 'thigh_r', 'head_len', 'eyes')},
+                   build_s=t_build, failed=failed, measures=M, stills=stills), fh, indent=1)
+for k_ in sorted(M): print('MEASURE %-42s %-10s %-40s %s' % (k_, M[k_]['value'], M[k_]['limit'], 'ok' if M[k_]['ok'] else 'FAIL'))
+print('FIGURE CHECK %s -> %s' % ('PASS' if not failed else 'FAIL %d failed: %s' % (len(failed), ', '.join(failed)), outj))
+sys.stdout = TEE.out
+sys.exit(1 if failed else 0)

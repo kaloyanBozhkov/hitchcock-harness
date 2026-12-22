@@ -331,7 +331,7 @@ def sit(fig, t, seat, facing=None, lean=0.0, feet_fwd=0.42, width=0.11, hands='l
     if facing is None:
         if len(seat) < 4: raise ValueError('sit(): give facing, or a seat from R.seat(name)')
         facing = seat[3]
-    a = math.radians(facing); rz = body.sit_root_z(P, seat[2], s); fw = 0.05 * P['lk']
+    a = math.radians(facing); rz = body.sit_root_z(P, seat[2], s); fw = 0.05 * P['lk'] + P['hip_y']   # the hip joint 0.05 forward of the seat point
     place(arm, f, (seat[0] + math.cos(a) * fw * s, seat[1] + math.sin(a) * fw * s, rz), (0, 0, facing_rot(facing)))
     fz = (floor - rz) / s + P['ankle_h']
     for sd, x in (('L', 1), ('R', -1)):
