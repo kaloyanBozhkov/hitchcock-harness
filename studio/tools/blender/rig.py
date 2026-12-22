@@ -301,8 +301,8 @@ def cut(mesh, L):
     lone = [x for x in bm.verts if len({f[zl] for f in x.link_faces}) > 1]     # zones that touch at a corner only
     for x in lone:
         bmesh.utils.vert_separate(x, [])
-    # the caps: the open seam edges of each zone, one group per plane; two chains that end on the same two corners
-    # (where two planes meet) closed by the edge between them, then each plane filled
+    # the caps: the open seam edges of each zone, one group per plane; the chains that end where two planes meet closed
+    # along the line they share (their ends there in pairs along y: the line is x and z fixed), then each plane filled
     groups = {}
     for e in bm.edges:
         if e[mark] and len(e.link_faces) == 1:
@@ -317,10 +317,10 @@ def cut(mesh, L):
     caps, unclosed = 0, {}
     for (z, axis, at), es in groups.items():
         mine, extra = ends[(z, axis, at)], set()
-        for k, other in ends.items():
-            pair = other & mine if k[0] == z and k != (z, axis, at) else ()
-            if len(pair) == 2:
-                extra.add(bm.edges.get(tuple(pair)) or bm.edges.new(tuple(pair)))
+        for k, other in ends.items():                # the ends on the line where this plane meets another, in pairs
+            on = sorted(other & mine, key=lambda x: x.co.y) if k[0] == z and k[1] != axis else []
+            for pair in zip(on[0::2], on[1::2]):
+                extra.add(bm.edges.get(pair) or bm.edges.new(pair))
         loose = len(mine - {x for e in extra for x in e.verts})
         if loose:
             unclosed[f'{meshfit.ZONES[z]} {"xz"[axis // 2]}={at:.4f}'] = loose
@@ -466,6 +466,19 @@ def joint_test(mesh, rec, kind):
     bpy.context.view_layer.update()
     lay = Layout(mesh)
     out = {'rest': judged(tear(lay, arm, rec), kind)}
+    m = _local(mesh, arm)[0]
+    out['debug'] = {c: {'pivot': np.round(np.array(m @ arm.pose.bones[c].bone.head_local), 4).tolist(),
+                        **{side: [int(w.sum()), np.round(lay.rest[w].mean(0), 4).tolist() if w.any() else None,
+                                  np.round(lay.rest[w].min(0), 4).tolist() if w.any() else None, np.round(lay.rest[w].max(0), 4).tolist() if w.any() else None]
+                           for side, w in zip(('parent', 'child'), meshfit._seam_sides(lay.zone, lay.seam, c))}}
+                    for c in ('farm.L', 'head', 'spine', 'shin.L')}
+    tri = mesh.data
+    tri.calc_loop_triangles()
+    t = np.empty(len(tri.loop_triangles) * 3, dtype=np.int64)
+    tri.loop_triangles.foreach_get('vertices', t)
+    t = t.reshape(-1, 3)
+    vol = np.einsum('ij,ij->i', lay.rest[t[:, 0]], np.cross(lay.rest[t[:, 1]], lay.rest[t[:, 2]])) / 6
+    out['volumes'] = {meshfit.ZONES[k]: round(float(vol[lay.zone[t[:, 0]] == k].sum()), 7) for k in range(16)}
     for name, bone, towards, deg in TESTS:
         pb = arm.pose.bones[bone]
         d = (pb.tail - pb.head).normalized()
