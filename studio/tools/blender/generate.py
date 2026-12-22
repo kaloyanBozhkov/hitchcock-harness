@@ -138,7 +138,7 @@ def quote(film, cid, prompt_line=None, image=None, endpoint_id=None, go=None, at
 
 
 def run(film, qid, timeout=900):
-    """The run, and the generated provenance block (checked with model.py)."""
+    """The run, and the generated provenance block (model.provenance_from_receipt's, checked with model.py)."""
     film = os.path.abspath(os.path.expanduser(film))
     q = fal.load_quote(film, qid)
     folder = _folder(film, q['for'])
@@ -146,15 +146,7 @@ def run(film, qid, timeout=900):
     stem = f'{q["for"]}-{re.sub(r"[^a-z0-9]+", "-", q["endpoint"].split("/", 1)[1]).strip("-")}-{n}'
     out = os.path.relpath(os.path.join(folder, 'model', 'source'), film)
     receipt = fal.run(film, qid, out, stem, timeout)[0]
-    block = {'kind': 'generated', **{k: receipt[k] for k in ('service', 'endpoint', 'job_id', 'cost')}}
-    payload = q['items'][0]['input']
-    ep = fal.endpoint(q['endpoint'])
-    words = payload.get(ep['fields'].get('prompt', ''))
-    if isinstance(words, str):
-        block['prompt'] = words
-    files = [v['file'] for v in payload.values() if fal.is_file(v)]
-    if files:
-        block['images'] = [os.path.relpath(os.path.join(film, f), os.path.join(folder, 'model')) for f in files]
+    block = model.provenance_from_receipt(os.path.join(film, out, stem + '.fal.json'))
     record = {'id': q['for'], 'name': 'Model', 'version': 1, 'made': '2026-01-01', 'height': 1.7,
               'style': {'id': 'blocky', 'version': 1}, 'provenance': block}
     probs = model.problems(record)

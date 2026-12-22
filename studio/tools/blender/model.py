@@ -11,6 +11,7 @@ tools/blender/README.md, Models.
     python tools/blender/model.py new <id> --name <name> --type character|prop --style <id> --asked "<brief>" [--start build|generate|refine] [--by owner|alma]
     python tools/blender/model.py next <id | models/<id> folder> [--asked "<what changes>"]
     python tools/blender/model.py hand-in <id | models/<id> folder>
+    python tools/blender/model.py pick <film> <CID> <N>
 
 check prints "ok: <id> <name> v<n> (<file>)" (a cast list: "ok: cast list, <n> tags (<file>)"), or every problem, one
 "<file>: <key>: <problem>" line each. A file named cast.json is checked as a cast list. A model.json in a model folder
@@ -31,7 +32,9 @@ of its files and asks for the owner's review. meta.json is written under meta.js
 check of a library model prints "ok: <id> <name>, <k> versions, <status>[, approved v<n>]", or every problem: meta.json,
 each version's model.json (the open one's are listed and do not fail), and every file of a locked version added,
 missing or changed since it was handed in (by its sums).
-Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cast list).
+pick copies a film model's v<N>/turntable.png (import_model.py renders it) to its cast folder as pick.png, or as the next
+pick-v<k>.png when there is one (2 Characters: the newest is the pick; one is never overwritten), and prints the file.
+Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cast list; pick: no turntable).
 
     SCHEMA, PROVENANCE, CAST                   model.json's keys, each provenance kind's, the cast list's
     problems(data, where=None) -> [str]        every problem, "<dotted.key>: <problem>"; where enables the folder check
@@ -40,6 +43,11 @@ Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cas
     load(path) -> dict                         a model.json with no problems; ModelError
     model_dir(film, cid) -> path | None        cast/<cid>-<name>/model, when the film has exactly one folder for cid
     version_file(film, cid, n) -> path | None  that folder's v<n>/model.json
+    reserve_version(film, cid) -> n            the version an import builds next; stale part folders removed
+    part_folder(film, cid, n) -> path          model/.v<n>.part-<pid>: where an import builds v<n>
+    publish(part, cid, n) -> n                 the part folder moved into place as v<n>, or the next free version
+    provenance_from_receipt(path) -> dict      a generated provenance from a fal receipt (<stem>.fal.json)
+    pick(film, cid, n) -> path                 v<n>/turntable.png copied as the cast folder's next pick
     cast_list(film) -> dict                    blender/cast.json's cast, when it has no problems; NoModel, ModelError
     film_problems(film) -> [(file, [problems])]   every model and the cast list of a film, with the film's own checks
     credits(film) -> [{tag, cid, version, title, author, licence, url, line}]   the credits the pinned models owe
@@ -55,7 +63,7 @@ Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cas
 The schema is built with tools/blender/schema.py, its style words from style.py.
 Standard library only. Tested by tools/blender/test_model.py and the app's scripts/blender-model-test.ts and
 scripts/library-model-test.ts (with src/server/library/models.ts, the app's side of library models)."""
-import argparse, datetime, glob, hashlib, json, math, os, re, sys
+import argparse, datetime, glob, hashlib, json, math, os, re, shutil, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -68,6 +76,8 @@ from kit import body as bodies                                  # the proportion
 CAST_DIR = re.compile(r'^(C\d+[a-z]?(?:-C\d+[a-z]?)*)-(.+)$')    # the app's (src/server/films/read/cast.ts)
 SLUG = styles.STYLE_ID                                          # a library id and a bone-map id: a style id's rule
 VERSION_DIR = re.compile(r'^v([1-9]\d*)$')
+PART_DIR = re.compile(r'^\.v([1-9]\d*)\.part-(\d+)$')             # an import building v<N> (import_model.py)
+PICK = re.compile(r'^pick(?:-v([1-9]\d*))?\.png$')
 LIBRARY_REF = r'library:[a-z0-9][a-z0-9-]*@v[1-9]\d*'
 FROM = re.compile(f'^{LIBRARY_REF}$')
 REF = re.compile(rf'^(?:{LIBRARY_REF}|film:C\d+[a-z]?@v[1-9]\d*|source/(?!\.\.?\Z)[^/\n]+)$')   # used with fullmatch
@@ -420,6 +430,128 @@ def version_file(film, cid, n):
     """cast/<cid>-<name>/model/v<n>/model.json (there or not); None when model_dir is."""
     d = model_dir(film, cid)
     return os.path.join(d, f'v{n}', 'model.json') if d else None
+
+
+def _cast_dir(film, cid):
+    """model_dir(film, cid), or NoModel naming the one cast folder a CID needs"""
+    d = model_dir(film, cid)
+    if not d:
+        raise NoModel(f'no single cast folder for {cid} (cast/{cid}-<name>/) in the film')
+    return d
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def reserve_version(film, cid):
+    """The version an import builds next: the one after the highest v<N> in cast/<cid>-<name>/model/ (1 when there is
+    none). A part folder (.v<N>.part-<pid>, an import still building) is not a version; one whose process is gone is
+    removed (a failed run's). NoModel when the film has no one cast folder of cid."""
+    d = _cast_dir(film, cid)
+    for name in os.listdir(d) if os.path.isdir(d) else ():
+        m = PART_DIR.fullmatch(name)
+        if m and int(m.group(2)) != os.getpid() and not _alive(int(m.group(2))):
+            shutil.rmtree(os.path.join(d, name), ignore_errors=True)
+    return max(versions(d), default=0) + 1
+
+
+def part_folder(film, cid, n):
+    """model/.v<n>.part-<this process>: where an import builds v<n> before publish() moves it into place"""
+    return os.path.join(_cast_dir(film, cid), f'.v{n}.part-{os.getpid()}')
+
+
+def _renumber(part, cid, old, new):
+    """A part folder's files moved from version old to new: the .blend's name and the version in model.json and in
+    check/import.json"""
+    blend = os.path.join(part, f'{cid}-model-v{old}.blend')
+    if os.path.isfile(blend):
+        os.rename(blend, os.path.join(part, f'{cid}-model-v{new}.blend'))
+    for path in (os.path.join(part, 'model.json'), os.path.join(part, 'check', 'import.json')):
+        if os.path.isfile(path):
+            with open(path, encoding='utf-8') as fh:
+                data = json.load(fh)
+            data['version'] = new
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(json.dumps(data, indent=1, ensure_ascii=False) + '\n')
+
+
+def publish(part, cid, n):
+    """The part folder moved into place as v<n> beside it; when v<n> is taken (another import got there first), as the
+    next free version, its files renumbered. A version folder is claimed with mkdir, so two imports never share one, and
+    nothing is overwritten. Returns the version."""
+    d = os.path.dirname(os.path.abspath(part))
+    k = n
+    while True:
+        target = os.path.join(d, f'v{k}')
+        try:
+            os.mkdir(target)
+        except FileExistsError:
+            k += 1
+            continue
+        if k != n:
+            _renumber(part, cid, n, k)
+        os.rename(part, target)                                 # onto the empty folder just made
+        return k
+
+
+def _sent_prompt(film, receipt):
+    """The prompt a fal job sent: its quote's input (the item of its job id) under the endpoint's prompt field; None
+    when the film no longer has the quote or the endpoint takes no prompt"""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'fal'))
+    import fallib
+    try:
+        q = fallib.load_quote(film, receipt['quote'])
+        key = (fallib.catalogue()['endpoints'].get(receipt['endpoint']) or {}).get('fields', {}).get('prompt')
+    except (fallib.FalError, KeyError, OSError, ValueError):
+        return None
+    item = next((j['item'] for j in q.get('jobs', []) if j.get('job_id') == receipt['job_id']), 1)
+    return q['items'][item - 1]['input'].get(key) if key else None
+
+
+def provenance_from_receipt(path):
+    """A model's generated provenance from its fal receipt (<stem>.fal.json beside the file, in
+    cast/<CID>-<name>/model/source/): its service, endpoint, job id and cost, the prompt the job sent (while the film keeps
+    its quote) and the film files it sent, from the model folder. ModelError when the file is not a receipt."""
+    model_folder = os.path.dirname(os.path.dirname(os.path.abspath(path)))
+    film = os.path.dirname(os.path.dirname(os.path.dirname(model_folder)))
+    try:
+        with open(path, encoding='utf-8') as fh:
+            r = json.load(fh)
+        block = {'kind': 'generated', **{k: r[k] for k in ('service', 'endpoint', 'job_id', 'cost')}}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise ModelError(f'{os.path.basename(path)}: not a fal receipt ({e})') from None
+    prompt = _sent_prompt(film, r)
+    if isinstance(prompt, str):
+        block['prompt'] = prompt
+    if r.get('inputs'):
+        block['images'] = [os.path.relpath(os.path.join(film, f), model_folder) for f in r['inputs']]
+    return block
+
+
+def pick(film, cid, n):
+    """v<n>/turntable.png byte-copied into the cast folder as pick.png, or as the pick after the newest there
+    (pick-v2.png, pick-v3.png ...): never over one. Returns the file. NoModel when there is no such folder or turntable."""
+    d = _cast_dir(film, cid)
+    src = os.path.join(d, f'v{n}', 'turntable.png')
+    if not os.path.isfile(src):
+        raise NoModel(f'no turntable for {cid} v{n} ({rel(src, film)})')
+    folder = os.path.dirname(d)
+    k = max((int(m.group(1) or 1) for m in map(PICK.fullmatch, os.listdir(folder)) if m), default=0) + 1
+    while True:
+        dest = os.path.join(folder, 'pick.png' if k == 1 else f'pick-v{k}.png')
+        try:
+            with open(src, 'rb') as a, open(dest, 'xb') as b:
+                shutil.copyfileobj(a, b)
+            return dest
+        except FileExistsError:
+            k += 1
 
 
 def cast_file(film):
@@ -995,6 +1127,18 @@ def _library_command(A):
     return 0
 
 
+def _pick(film, cid, n):
+    if not os.path.isdir(film):
+        print(f'no such film: {film}', file=sys.stderr)
+        return 2
+    try:
+        print(rel(pick(film, cid, n), film))
+    except NoModel as e:
+        print(e, file=sys.stderr)
+        return 2
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n\n', 1)[1])
@@ -1018,8 +1162,14 @@ def main():
     p.add_argument('--asked', help='open a new round on an approved model, Alma\'s: what changes')
     p = sub.add_parser('hand-in', help='lock the open version and ask for the owner\'s review')
     p.add_argument('ref', help='the library id, or the model\'s folder')
+    p = sub.add_parser('pick', help='a film model version\'s turntable copied as the character\'s next pick')
+    p.add_argument('film', help='the film folder')
+    p.add_argument('cid', help='the character id (C01)')
+    p.add_argument('n', type=int, help='the version')
     A = ap.parse_args()
 
+    if A.command == 'pick':
+        sys.exit(_pick(A.film, A.cid, A.n))
     if A.command in ('new', 'next', 'hand-in'):
         sys.exit(_library_command(A))
     if A.command == 'credits':

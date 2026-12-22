@@ -1,6 +1,7 @@
 """Offline tests of the Blender model records: model.py's check of a model.json (every field, the provenance kinds and
-their licence and spend rules, rig, face, the folder check), the cast list, check --film and credits --film, and a library
-model's new, next, hand-in and check, with its derived state (fixtures/model-states.json, the app's too).
+their licence and spend rules, rig, face, the folder check), the cast list, check --film and credits --film, an import's
+versions (reserve_version, publish), its provenance from a fal receipt and the turntable picked, and a library model's new,
+next, hand-in and check, with its derived state (fixtures/model-states.json, the app's too).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_model.py [-v]
 Each case works in a tiny film or library of its own under the studio's scratch.nosync/ (no network, no spend); the
 folder is removed after."""
@@ -350,6 +351,99 @@ class TestModel(Case):
                       f'{os.path.join(self.film, "blender", "style.json")}\n', out)
         self.assertIn('ok: cast list, 1 tag (blender/cast.json)\n', out)
 
+
+TEXT_RECEIPT = {'service': 'fal.ai · Tripo H3.1 text-to-3D', 'endpoint': 'tripo3d/h3.1/text-to-3d', 'job_id': 'job-7',
+                'cost': {'amount': 0.2, 'currency': 'USD'}, 'cost_eur': 0.19, 'cost_from': 'about (fal estimate)',
+                'quote': 'C01-model-1', 'submitted': '2026-12-21T13:59:52Z', 'finished': '2026-12-21T14:01:33Z',
+                'inference_s': 95.8, 'file': 'C01-h3-1-text-to-3d-1.glb', 'inputs': []}
+
+
+class TestImport(Case):
+    """What import_model.py takes from model.py: the next version, the part folder moved into place, the provenance from
+    a fal receipt, the turntable picked, and the record it writes"""
+    def model_dir(self):
+        return os.path.join(self.film, 'cast', 'C01-anna', 'model')
+
+    def test_reserve_version(self):
+        os.makedirs(self.model_dir())
+        self.assertEqual(model.reserve_version(self.film, 'C01'), 1)
+        os.makedirs(os.path.join(self.model_dir(), 'v1'))
+        self.assertEqual(model.reserve_version(self.film, 'C01'), 2)
+        gone = subprocess.Popen([sys.executable, '-c', '']); gone.wait()
+        stale, live = (os.path.join(self.model_dir(), f'.v{n}.part-{pid}') for n, pid in ((2, gone.pid), (3, os.getpid())))
+        self.write(os.path.join(stale, 'model.json'), '{}')
+        os.makedirs(live)
+        self.assertEqual(model.reserve_version(self.film, 'C01'), 2)
+        self.assertFalse(os.path.exists(stale))                   # a failed run's, removed
+        self.assertTrue(os.path.isdir(live))                      # an import still building, kept
+        self.assertEqual(model.versions(self.model_dir()), [1])
+        self.assertEqual(model.part_folder(self.film, 'C01', 2), os.path.join(self.model_dir(), f'.v2.part-{os.getpid()}'))
+        with self.assertRaises(model.NoModel):
+            model.reserve_version(self.film, 'C02')
+
+    def test_publish_takes_the_next_free_version(self):
+        os.makedirs(os.path.join(self.model_dir(), 'v1'))
+        part = model.part_folder(self.film, 'C01', 1)
+        self.write(os.path.join(part, 'C01-model-v1.blend'), 'blend')
+        self.write(os.path.join(part, 'model.json'), record(version=1))
+        self.write(os.path.join(part, 'check', 'import.json'), {'version': 1, 'source': 'a.glb'})
+        self.assertEqual(model.publish(part, 'C01', 1), 2)
+        v2 = os.path.join(self.model_dir(), 'v2')
+        self.assertEqual(sorted(os.listdir(v2)), ['C01-model-v2.blend', 'check', 'model.json'])
+        for name in ('model.json', 'check/import.json'):
+            with open(os.path.join(v2, name), encoding='utf-8') as fh:
+                self.assertEqual(json.load(fh)['version'], 2, name)
+        self.assertEqual(os.listdir(os.path.join(self.model_dir(), 'v1')), [])
+        self.assertFalse(os.path.exists(part))
+
+    def receipt(self, data, quote=None):
+        src = os.path.join(self.model_dir(), 'source')
+        if quote:
+            self.write(os.path.join(self.film, 'fal', 'quotes', 'C01-model-1.json'), quote)
+        return self.write(os.path.join(src, data['file'][:-4] + '.fal.json'), data)
+
+    def test_provenance_from_receipt(self):
+        quote = {'id': 'C01-model-1', 'endpoint': 'tripo3d/h3.1/text-to-3d',
+                 'items': [{'input': {'face_limit': 15000, 'negative_prompt': 'realistic', 'prompt': 'a grumpy baker'}}],
+                 'jobs': [{'item': 1, 'job_id': 'job-7', 'state': 'done'}]}
+        block = model.provenance_from_receipt(self.receipt(TEXT_RECEIPT, quote))
+        self.assertEqual(block, {'kind': 'generated', 'service': 'fal.ai · Tripo H3.1 text-to-3D', 'endpoint': 'tripo3d/h3.1/text-to-3d',
+                                 'job_id': 'job-7', 'cost': {'amount': 0.2, 'currency': 'USD'}, 'prompt': 'a grumpy baker'})
+        self.assertEqual(model.problems(record(provenance=block)), [])
+        image = dict(TEXT_RECEIPT, service='fal.ai · Meshy 6 image-to-3D', endpoint='fal-ai/meshy/v6/image-to-3d', quote='C01-model-3',
+                     file='C01-meshy-v6-image-to-3d-3.glb', inputs=['cast/C01-anna/concept-front.png'])
+        block = model.provenance_from_receipt(self.receipt(image))
+        self.assertEqual(block['images'], ['../concept-front.png'])
+        self.assertNotIn('prompt', block)                         # the film has no quote C01-model-3
+        self.assertEqual(model.problems(record(provenance=block)), [])
+        with self.assertRaises(model.ModelError):
+            model.provenance_from_receipt(self.write(os.path.join(self.model_dir(), 'source', 'x.fal.json'), {'file': 'x.glb'}))
+
+    def test_pick_never_overwrites(self):
+        v1 = os.path.join(self.model_dir(), 'v1')
+        self.write(os.path.join(v1, 'turntable.png'), 'four views')
+        folder = os.path.dirname(self.model_dir())
+        self.assertEqual(self.run_tool('pick', self.film, 'C01', '1'), (0, 'cast/C01-anna/pick.png\n', ''))
+        self.write(os.path.join(v1, 'turntable.png'), 'four views, again')
+        self.assertEqual(model.pick(self.film, 'C01', 1), os.path.join(folder, 'pick-v2.png'))
+        with open(os.path.join(folder, 'pick.png'), encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), 'four views')
+        with open(os.path.join(folder, 'pick-v2.png'), encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), 'four views, again')
+        self.write(os.path.join(folder, 'pick-v5.png'), 'a later pick')
+        self.assertEqual(model.pick(self.film, 'C01', 1), os.path.join(folder, 'pick-v6.png'))   # after the newest
+        code, _, err = self.run_tool('pick', self.film, 'C01', '2')
+        self.assertEqual((code, err), (2, 'no turntable for C01 v2 (cast/C01-anna/model/v2/turntable.png)\n'))
+
+    def test_imported_record_passes_with_the_folder_check(self):
+        sys.path.insert(0, os.path.join(STUDIO, 'tools', 'previz'))
+        from kit import body
+        rec = body.load(os.path.join(STUDIO, 'tools', 'previz', 'fixtures', 'proportions', 'blocky.json'), 0.9)
+        data = record(height=0.9, provenance={'kind': 'user', 'file': 'anna.glb'}, rig=None, face=None, proportions=rec,
+                      checks={'proportions': 'pass', 'weights': 'not_run', 'mouth': 'not_run'})
+        path = self.put('C01-anna', data, sources=('anna.glb',))
+        self.assertEqual(model.problems(data, path), [])
+        self.assertEqual(self.run_tool('check', path)[:2], (0, 'ok: C01 Anna v1 (' + os.path.relpath(path, STUDIO) + ')\n'))
 
 class TestCredits(Case):
     def film_with(self, pins):
