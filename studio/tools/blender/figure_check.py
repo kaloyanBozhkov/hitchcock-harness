@@ -222,7 +222,18 @@ def verts(objs):
         m = np.array(e.matrix_world); out.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]); e.to_mesh_clear()
     return np.vstack(out) if out else np.zeros((0, 3))
 def lowest(objs): v = verts(objs); return float(v[:, 2].min()) if len(v) else None
-def lowest_part(objs): return min(((lowest([o]), o.name) for o in objs), default=(None, None))
+def lowest_part(objs):
+    """(the lowest point, what it is: a part's name, or a character mesh's name and the bone its lowest vertex rides)"""
+    out = []
+    for o in objs:
+        v = verts([o])
+        if not len(v): continue
+        i = int(v[:, 2].argmin()); name = o.name
+        if o.get('character'):
+            g = max(o.data.vertices[i].groups, key=lambda g_: g_.weight, default=None)
+            if g is not None: name += ' ' + o.vertex_groups[g.group].name
+        out.append((float(v[i, 2]), name))
+    return min(out, default=(None, None))
 def group_parts(bones):
     """the parts (or the character's vertices) that ride these bones"""
     if CHAR:
@@ -356,8 +367,8 @@ for i, st in enumerate(('both', 'left', 'right')):
         else:
             z = bw('shin.' + sd, True).z - ankle_h(); measure('kneel.%s_planted_ankle_%s' % (st, sd), z, '+-0.02', abs(z) <= 0.02)
 for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):
-    at(t_); lo_ = lowest(PARTS); pel = bw('hips')
-    measure('lie.%s_lowest' % sd, lo_, '>= -0.02', lo_ >= -0.02)
+    at(t_); lo_, what = lowest_part(PARTS); pel = bw('hips')
+    measure('lie.%s_lowest' % sd, lo_, '>= -0.02', lo_ >= -0.02, what)
     d_ = (pel.xy - Vector(SPOT)).length; measure('lie.%s_pelvis_to_loc' % sd, d_, '<= 0.05', d_ <= 0.05)
 
 # facts and framing
