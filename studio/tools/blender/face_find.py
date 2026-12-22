@@ -22,6 +22,7 @@ cute), "found_by": "ratio"; face.py prints a WARN.
     box(cells, xs, zs) -> {x0, x1, z0, z1, x, z, w, h}   a component's box in head-local metres (cell edges)
     find(rgb, hit, xs, zs, head_w, head_h) -> {skin, eyes, mouth, ...}   the features, each with how it was found
     ring(rgb, hit, mask, b, xs, zs, grow=0.5) -> [r, g, b]   the skin around a box (the backing's colour)
+    mouth_depth(depth, hit, mask, xs, zs, b) -> m | None     the painted mouth's relief against the face's own shape
     patch(rgb, hit, mask, xs, zs, centre, size, px, fill) -> (h, w, 3)   the face behind a card (smooth art's backing)
     front_image(rgb, hit, xs, zs, marks, step) -> (h, w, 3)  the face map drawn large with a grid and the marks
 Tested by tools/blender/test_face.py."""
@@ -167,6 +168,28 @@ def patch(rgb, hit, mask, xs, zs, centre, size, px, fill):
     tx, tz = (fx - x0)[None, :, None], (fz - z0)[:, None, None]
     g = lambda r, c: rgb[r[:, None], c[None, :]]
     return (g(z0, x0) * (1 - tx) + g(z0, x0 + 1) * tx) * (1 - tz) + (g(z0 + 1, x0) * (1 - tx) + g(z0 + 1, x0 + 1) * tx) * tz
+
+
+def _quadric(x, z):
+    return np.stack([np.ones_like(x), x, z, x * x, x * z, z * z], axis=-1)
+
+
+def mouth_depth(depth, hit, mask, xs, zs, b, grow=0.5):
+    """How far the painted mouth b's surface lies behind the face's own shape (m; below 0: it stands proud, a moulded
+    moustache): the skin cells in b grown by grow of its size on each side fitted by a quadric in (x, z) (a plane with
+    too few), and the median of the mouth's feature cells' depth (depth: each cell's y, the front ray's hit) against
+    the fit. A round head's skin falling away around a flat mouth is no relief. None without cells to measure"""
+    X, Z = np.meshgrid(np.asarray(xs, float), np.asarray(zs, float))
+    near = lambda g: (X >= b['x0'] - g * b['w']) & (X <= b['x1'] + g * b['w']) & (Z >= b['z0'] - g * b['h']) & (Z <= b['z1'] + g * b['h'])
+    m, ring = np.asarray(mask, bool) & near(0), np.asarray(hit, bool) & ~np.asarray(mask, bool) & near(grow)
+    if not m.any() or ring.sum() < 3:
+        return None
+    A = _quadric(X[ring], Z[ring])
+    if ring.sum() < 12:
+        A = A[:, :3]
+    coef = np.linalg.lstsq(A, np.asarray(depth, float)[ring], rcond=None)[0]
+    fit = _quadric(X[m], Z[m])[:, :len(coef)] @ coef
+    return round(float(np.median(np.asarray(depth, float)[m] - fit)), 5)
 
 
 # ---------------------------------------------------------------- the face map drawn: face-front.png

@@ -173,7 +173,8 @@ def import_file(path):
 
 
 def join(new, name):
-    """The file's meshes as one object at an identity transform (modifiers but armatures applied); the rest removed"""
+    """The file's meshes as one object at an identity transform (modifiers but armatures applied; no hh_* custom
+    property, face.py's marks); the rest removed"""
     meshes = [o for o in new if o.type == 'MESH']
     if not meshes:
         raise Refused('the file has no mesh')
@@ -197,6 +198,8 @@ def join(new, name):
     mesh = bpy.context.view_layer.objects.active
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     mesh.name = mesh.data.name = name
+    for k in [k for k in mesh.keys() if k.startswith('hh_')]:   # face.py's marks (hh_face ...) are never imported
+        del mesh[k]
     return mesh
 
 

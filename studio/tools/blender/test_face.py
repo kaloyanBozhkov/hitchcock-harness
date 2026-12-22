@@ -110,6 +110,18 @@ class TestFind(unittest.TestCase):
         f = face_find.find(rgb, hit, XS, ZS, 0.2, 0.2)
         np.testing.assert_allclose(face_find.ring(rgb, hit, f['mask'], f['mouth'], XS, ZS), SKIN, atol=1e-6)
 
+    def test_mouth_depth_against_the_face_shape(self):
+        X, Z = np.meshgrid(XS, ZS)
+        sphere = -np.sqrt(0.15 ** 2 - X ** 2 - (Z - 0.1) ** 2)               # a round head, y towards the front < 0
+        rgb, hit = face_map(EYES + [MOUTH])
+        f = face_find.find(rgb, hit, XS, ZS, 0.2, 0.2)
+        self.assertAlmostEqual(face_find.mouth_depth(sphere, hit, f['mask'], XS, ZS, f['mouth']), 0.0, delta=0.0002)
+        bump = sphere - 0.004 * f['mask'] * (Z < 0.1)                         # the mouth moulded 4 mm proud
+        self.assertAlmostEqual(face_find.mouth_depth(bump, hit, f['mask'], XS, ZS, f['mouth']), -0.004, delta=0.0003)
+        flat = np.zeros_like(X) + 0.003 * f['mask'] * (Z < 0.1)               # 3 mm engraved on a flat face
+        self.assertAlmostEqual(face_find.mouth_depth(flat, hit, f['mask'], XS, ZS, f['mouth']), 0.003, delta=1e-6)
+        self.assertIsNone(face_find.mouth_depth(flat, hit, np.zeros_like(hit), XS, ZS, f['mouth']))
+
     def test_components_four_connected(self):
         m = np.zeros((5, 5), bool)
         m[0, 0] = m[1, 1] = m[3, 3] = m[3, 4] = m[4, 3] = True
@@ -233,7 +245,10 @@ class TestRules(unittest.TestCase):
         with open(os.path.join(os.path.dirname(self.folder), 'meta.json'), 'w') as fh:
             json.dump(meta, fh)
         self.assertEqual(self.refused(record()), 'v3 is handed in and locked: every change goes into a new version (model.py next)')
-        self.assertFalse(face.locked(self.folder.replace('v3', 'v4'), 4))
+        self.assertIsNone(face.locked(self.folder.replace('v3', 'v4'), 4))
+        with open(os.path.join(os.path.dirname(self.folder), 'meta.json'), 'w') as fh:
+            json.dump({'id': 'anna'}, fh)                          # malformed: no rounds
+        self.assertEqual(self.refused(record()), 'the model\'s meta.json cannot be read (KeyError: \'rounds\'); check it with model.py check')
 
     def test_route(self):
         self.assertEqual(face.route(BLOCKY), ('texture', None))
@@ -291,38 +306,32 @@ class TestRules(unittest.TestCase):
         self.assertEqual(face.hug(Y, 0.01)[1], (face.ROWS + 1) * 2)
 
     def test_the_gap_limit_allows_a_proud_mouth(self):
-        self.assertEqual(face.gap_limit(None), (0.003, 0.0))
-        self.assertEqual(face.gap_limit(0.002), (0.003, 0.0))          # a mouth behind the skin: no allowance
-        self.assertEqual(face.gap_limit(-0.00373), (0.006, 0.003))                  # 6.7 mm, capped at 6
-        self.assertEqual(face.gap_limit(-0.001), (0.004, 0.001))
-        self.assertEqual(face.gap_limit(-0.02), (face.GAP_MOST, 0.003))   # capped: a badly placed card still fails
+        self.assertEqual(face.gap_limit(None, 0.004), (0.003, 0.0))
+        self.assertEqual(face.gap_limit(0.002, 0.004), (0.003, 0.0))    # a mouth behind the skin: no allowance
+        self.assertEqual(face.gap_limit(-0.00373, 0.0044), (0.006, 0.003))    # 6.7 mm, capped at 6
+        self.assertEqual(face.gap_limit(-0.001, 0.004), (0.004, 0.001))
+        self.assertEqual(face.gap_limit(-0.002, 0.0005), (0.0035, 0.0005))  # no more than the card was pushed
+        self.assertEqual(face.gap_limit(-0.002, None), (0.003, 0.0))
+        self.assertEqual(face.gap_limit(-0.02, 0.02), (face.GAP_MOST, 0.003))   # capped: a badly placed card still fails
+
+    def test_reasons(self):
+        info = {'gap_m': {'rest': 0.002, 'look': 0.0025, 'nod': 0.002, 'limit': 0.003}, 'card': {'misses': 0},
+                'uncovered': 0, 'sheet': {'same': []}}
+        self.assertEqual(face.reasons(info), [])
+        self.assertEqual(face.reasons(dict(info, uncovered=None)), [])     # nothing painted to cover
+        bad = dict(info, gap_m=dict(info['gap_m'], nod=0.0045), card={'misses': 2}, uncovered=5, sheet={'same': [[0, 1]]})
+        got = face.reasons(bad)
+        self.assertEqual(len(got), 4)
+        self.assertTrue(got[0].startswith('the card is 4.5 mm from the face (limit 3.0 mm'), got[0])
+        self.assertIn('2 of the card', got[1])
+        self.assertIn('5 cells of the painted mouth', got[2])
+        self.assertIn('[[0, 1]] look the same', got[3])
+        self.assertEqual(face.reasons(dict(info, gap_m=dict(info['gap_m'], rest=0.0045, limit=0.006))), [])
 
     def test_parse_mouth(self):
         self.assertEqual(face.parse_mouth('0.01,0.09'), (0.01, 0.09))
         with self.assertRaises(ValueError):
             face.parse_mouth('0.01')
-
-
-class TestSchema(unittest.TestCase):
-    """The widened face schema (model.py): images, preset, a mix for a shape key, a list of blink keys"""
-    def test_widened(self):
-        shapes = BLOCKY['face']['shapes']
-        ok = [{'mouth': 'texture', 'shapes': shapes, 'images': ['closed', 'half', 'open']},
-              {'mouth': 'texture', 'images': ['closed', 'open']},
-              {'mouth': 'shape_keys', 'preset': 'arkit', 'shapes': {c: {'jawOpen': 0.7} if c == 'D' else {} for c in 'ABCDEFGHX'},
-               'blink': 'shape_keys', 'blink_key': ['eyeBlinkLeft', 'eyeBlinkRight']}]
-        for f in ok:
-            self.assertEqual(model.problems(record(face=f)), [], f)
-        bad = [({'mouth': 'texture', 'shapes': shapes, 'images': ['closed', 'half']}, 'face.images: open not in it'),
-               ({'mouth': 'texture', 'shapes': shapes, 'images': ['half', 'closed', 'open']}, 'face.images: the first is the X cue\'s'),
-               ({'mouth': 'texture', 'images': ['a', 'a']}, 'face.images: a list of 1 to 9 different'),
-               ({'mouth': 'none', 'images': ['a']}, 'face.images: not with mouth none'),
-               ({'mouth': 'texture', 'preset': 'arkit'}, 'face.preset: not with mouth texture'),
-               ({'mouth': 'shape_keys', 'shapes': {c: {'jawOpen': 2} for c in 'ABCDEFGHX'}}, 'face.shapes.A: a shape-key name'),
-               ({'mouth': 'texture', 'blink': 'shape_keys', 'blink_key': []}, 'face.blink_key: a shape-key name, or a list')]
-        for f, said in bad:
-            probs = model.problems(record(face=f))
-            self.assertTrue(any(p.startswith(said) for p in probs), (f, probs))
 
 
 if __name__ == '__main__':

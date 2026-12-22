@@ -710,26 +710,32 @@ and `mouth-sheet.png`.
   flat on a flat face, curved on a round head. It casts no shadow.
 - **`checks.mouth`**: `pass` when the card is within 3 mm of the face over its whole grid at rest, looking left and
   nodding (the record's bones and skinning; when the painted mouth stands proud of the skin, a moulded moustache, the
-  limit grows by that relief, `mouth_depth_m`, to 6 mm at most: the card has to stand that far off the skin beside it,
-  and `face.json`'s `checks.gap_m` and the WARN say how much was allowed), no feature cell of the painted mouth's box shows past the card (or where
+  limit grows by that relief, `mouth_depth_m`, to 6 mm at most and no more than the card was pushed forward,
+  `pushed_m`: the card has to stand that far off the skin beside it. `face_find.mouth_depth()` measures the relief
+  against a quadric fitted to the skin around the mouth, so a round head falling away is none, and whenever a painted
+  mouth is found, even under a card placed with `--mouth`. `face.json`'s `checks.gap_m` and the WARN say how much was
+  allowed), no feature cell of the painted mouth's box shows past the card (or where
   its backing is not opaque), and every image shows (the sheet's front tiles differ over the card); else `fail` with
   the reasons (`FACE C01 v<N> fail …`, exit 0: written). `face.json` also gives the card's `relief_m` (how far the face
   behind it ranges front to back) and the mouth's `mouth_depth_m` (how far the painted mouth lies behind the skin).
 - **The sheet**, `mouth-sheet.png`: a column per image, its letters (`C D -> open`) under the front tile, front over
   three-quarter, 384 px each, the model's own materials under the turntable's neutral light (#17 brings the style's
   look). Each tile is made by keying `hh_mouth` to its image, as #22 keys it. `face.sheet()` is the same render for #37.
-- **Refused**, one line each, nothing written: a prop; a locked library version; an unrigged version ("rig it first");
+- **Refused**, one line each, nothing written: a prop; a locked library version (or one whose `meta.json` cannot be
+  read; `face.py` reaches versions through `--film` only, and a film's versions are never locked, so this guards a
+  library model's folder handed in another way); an unrigged version ("rig it first");
   an external rig (path C, #13) and a rig of your own (#76); a version whose `face` is set, without `--again` (which
-  removes only `<CID>-mouth` and `<CID>-lids` and does it again); `mouth: bone` (no jaw on the kit rig); `shape_keys`
-  (#89); no face surface in front at the mouth; an image name with no art and no PNG. Exit 0 ok or fail, 1 refused,
+  removes only `<CID>-mouth` and `<CID>-lids`, and the `face/` images no longer named, and does it again); `mouth: bone` (no jaw on the kit rig); `shape_keys`
+  (#89); a mesh with nothing above the record's head base; no face surface in front at the mouth; an image name with
+  no art and no PNG. Exit 0 ok or fail, 1 refused,
   2 no such film or version.
 
 **The contract** (#22 keys it, #17 shades it, #37 renders it, #76 reuses it):
 
 | What | Where | Meaning |
 |---|---|---|
-| `<CID>-mouth` | a mesh in the version's `.blend` | Vertex group `head` at 1.0 on every vertex, so `kit/cast.py` `swap()` binds it and it rides the head |
-| `hh_face` | the mesh's custom property | `"mouth"` (15b adds `"lids"`). `figure_check.py` and `rig.py --extents` leave these meshes out of the body's measures; the no-mannequin check never sees them (never named `*-face*`) |
+| `<CID>-mouth` | a mesh in the version's `.blend` | Vertex group `head` at 1.0 on every vertex, so `kit/cast.py` `swap()` binds it and it rides the head. After `swap()` it is `<KEY>.model.<CID>-mouth` (`BAKER.model.C01-mouth`): #22 finds it by `hh_face`, not by its name |
+| `hh_face` | the mesh's custom property | `"mouth"` (15b adds `"lids"`). `figure_check.py` and `rig.py --extents` leave out of the body's measures a mesh marked so and named `…-mouth` or `…-lids`; the no-mannequin check never sees them (never named `*-face*`); `import_model.py` strips every `hh_*` property from an imported file |
 | `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). #22 keys it `CONSTANT` |
 | `hh_images` | the mesh's custom property | The image names, in `face.images`' order |
 | the material | on the mesh | An atlas of the images, image k in cell k; an Attribute node (Object, `hh_mouth`) moves the UV to its cell, at the style's `texture_filter`. #17 shades it like the model's surfaces, with no outline |

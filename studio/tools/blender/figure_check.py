@@ -20,7 +20,7 @@ figure is built in the preview's proportions and its mesh swapped in by kit/cast
 blender/cast.json is not touched), in --beauty draft, measured as --model is; its figure-check.json says "preview" (the
 gates it failed), nothing is copied to the version, and besides the sheet it writes still-<pose>.png,
 still-<pose>-hips.png and still-<pose>-shoulders.png at the walk, the sit, the kneel and the reach.
-A bound character's face meshes (face.py's, hh_face) are left out of every body measure; face.follows_head holds their
+A bound character's face meshes (face.py's: hh_face, named <KEY>.model.<CID>-mouth or -lids) are left out of every body measure; face.follows_head holds their
 four corners within 1 mm of where the head carries them, at the sheet's poses and every 12 frames (a record with a
 texture mouth and no face mesh fails it).
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
@@ -242,8 +242,8 @@ if PV:
     kcast.swap(arm, 'BAKER', PV[1], PV[0], 'preview %s v%d (%s)' % (PV[0]['id'], PV[0]['version'], PV[0]['preview']), PV[0]['rig']['kind'])
 for o in arm.children:
     if o.type == 'MESH' and o.parent_type == 'BONE' and o.hide_render: o.hide_viewport = True
-CHAR = [o for o in arm.children if o.get('character') and not o.get('hh_face')]   # the body: face.py's meshes apart
-FACE = [o for o in arm.children if o.get('character') and o.get('hh_face')]
+CHAR = [o for o in arm.children if o.get('character') and not faces.is_face(o)]   # the body: face.py's meshes apart
+FACE = [o for o in arm.children if o.get('character') and faces.is_face(o)]
 PARTS = CHAR or [o for o in arm.children if o.type == 'MESH' and not o.hide_render]
 
 

@@ -3,10 +3,10 @@ wrapper (from the sandbox through the Mac's runner: python3 scripts/blender-runn
 studio/tools/blender/face.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/face.py -- --film <film> --cid C01 [--version N]
         [--route texture|none] [--mouth X,Z] [--mouth-w W] [--images <folder of name.png>] [--again]
-The order is import, rig, face: path A cuts every mesh in the file (a card would be cut too) and the card rides the rig's
-head bone (head_bone(): paths A, B and D's "head"). It writes in place, as rig.py does: the version's .blend (the body
-and the face meshes, the images packed), model.json (face and checks.mouth) and check/: face.json (the facts),
-face-front.png (the face map with what was found) and mouth-sheet.png. --version: the newest by default.
+The order is import, rig, face: path A cuts every mesh in the file (a card would be cut too), and the card rides the
+rig's head bone (head_bone(): paths A, B and D's "head"). It writes in place, as rig.py does: the version's .blend
+(the body and the face meshes, the images packed), model.json (face and checks.mouth) and check/: face.json (the
+facts), face-front.png (the face map with what was found) and mouth-sheet.png. --version: the newest by default.
 The route (route()): --route, else the style's face.mouth (the film's frozen style, else the model's). texture needs a
 face surface in front at the mouth; none writes face {mouth: none, blink: none} and checks.mouth n/a. shape_keys comes
 with #89 (15c) and bone needs a jaw the kit rig does not have: both refused.
@@ -19,8 +19,9 @@ The texture route, in this order:
   2. the images (mouths.py): the names from the shapes in effect (the model's face.shapes, else the style's), the X
      cue's first; the art set from the style's materials.texture_filter (Closest pixel, Linear smooth), drawn over a
      backing: the skin around the mouth (pixel), or the face map behind the card, the mouth's cells filled with that
-     skin (smooth: face_find.patch(), so the feathered edge meets the face; the card is smooth-shaded); --images <folder> takes the owner's <name>.png instead (each over the same
-     backing, all one size). Written to v<N>/face/<name>.png; the atlas of them (image k in cell k) is packed;
+     skin (smooth: face_find.patch(), so the feathered edge meets the face; the card is smooth-shaded); --images
+     <folder> takes the owner's <name>.png instead (each over the same backing, all one size). Written to
+     v<N>/face/<name>.png (--again removes the ones no longer named); the atlas of them (image k in cell k) is packed;
   3. the card, <CID>-mouth: a COLS x ROWS grid of quads built from data (never bpy.ops: #65), centred on the mouth,
      the painted mouth's box x 1.2 (at least 0.22 of the head's width; --mouth-w W metres), as wide as the images are
      to their height; the face behind it ray-sampled from the front SUB x SUB times a quad and lifted LIFT x (height /
@@ -33,16 +34,19 @@ The texture route, in this order:
      no shadow;
   4. the measures for checks.mouth: the card within GAP of the face over its whole grid at rest and at a look to the
      left and a nod (the record's bones, the rig's skinning), plus the painted mouth's relief when it stands proud of
-     the skin (a moulded moustache), GAP_MOST at most (gap_limit(); face.json's checks say the allowance used); the
-     painted mouth covered (no feature cell of its box hit before the card, or where the card's backing is not opaque); every image showing (the sheet's front tiles
-     differ from one another over the card, each made by keying hh_mouth to k, as #22 keys it);
+     the face's own shape (face_find.mouth_depth(): a moulded moustache, measured whatever placed the card), no more
+     than hug() pushed the card, GAP_MOST at most (gap_limit(); face.json's checks say the allowance used); the
+     painted mouth covered (no feature cell of its box hit before the card, or where the card's backing is not
+     opaque); every image showing (the sheet's front tiles differ from one another over the card, each made by keying
+     hh_mouth to k, as #22 keys it);
   5. sheet(): mouth-sheet.png, a column per image (its letters, "C D -> open"), front over three-quarter, TILE px each,
      the model's own materials under import_model.py's neutral light (#17 brings the style's look); #37 renders a
      version's sheet by the same function.
 checks.mouth: pass when every measure holds, else fail with the reasons. Blink is none here (#88 brings the lids).
 Refused, one line each, nothing written (refusal(), route()): a prop; a locked library version; an unrigged version
 ("rig it first"); path C and a rig of your own (#13, #76); a face already set without --again (--again removes only
-<CID>-mouth and <CID>-lids and does it again); mouth bone; shape keys (#89); no face surface in front at the mouth; an
+<CID>-mouth and <CID>-lids and does it again); mouth bone; shape keys (#89); nothing above the head base; no face
+surface in front at the mouth; an
 image name the art set cannot draw and no --images PNG gives (the line names them).
 Prints the facts, then FACE <CID> v<N> ok <route> (exit 0), FACE <CID> v<N> fail <why> (exit 0: written with
 checks.mouth fail), FACE <CID> refused: <why> (exit 1), or no such film, model or version (exit 2).
@@ -91,21 +95,29 @@ def head_bone(rec):
 
 
 def locked(folder, n):
-    """True for a library version handed in (model.py: its meta.json's rounds lock it); a film's versions never are"""
+    """Why the version may not change, or None: a library version handed in (model.py: its meta.json's rounds lock
+    it), or a meta.json that cannot be read. A film's versions never are (they have no meta.json; face.py reaches
+    versions through --film only, so this guards a library model's folder handed in some other way)"""
     meta = os.path.join(os.path.dirname(folder), models.META_FILE)
     if not os.path.isfile(meta):
-        return False
-    with open(meta, encoding='utf-8') as fh:
-        state = models.model_state(json.load(fh), models.versions(os.path.dirname(folder)))
-    return n <= state['lockedThrough']
+        return None
+    try:
+        with open(meta, encoding='utf-8') as fh:
+            state = models.model_state(json.load(fh), models.versions(os.path.dirname(folder)))
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
+        return f'the model\'s {models.META_FILE} cannot be read ({type(e).__name__}: {e}); check it with model.py check'
+    if n <= state['lockedThrough']:
+        return f'v{n} is handed in and locked: every change goes into a new version (model.py next)'
+    return None
 
 
 def refusal(rec, n, folder, again=False):
     """Why this version cannot get a face, or None"""
     if rec.get('kind') == 'prop':
         return 'a prop has no face'
-    if locked(folder, n):
-        return f'v{n} is handed in and locked: every change goes into a new version (model.py next)'
+    why = locked(folder, n)
+    if why:
+        return why
     if rec.get('rig') is None:
         return f'v{n} is not rigged: rig it first (tools/blender/rig.py); the card rides the rig\'s head bone'
     why = head_bone(rec)[1]
@@ -158,10 +170,11 @@ def face_record(rt, shapes=None, names=None):
     return {'mouth': 'texture', 'shapes': {c: shapes[c] for c in mouths.LETTERS}, 'images': list(names), 'blink': 'none'}
 
 
-def gap_limit(mouth_depth):
-    """(the gap limit, the relief allowance), m: GAP, plus how far a painted mouth stands in front of the skin (a
-    moulded moustache: the card has to stand that far off the skin beside it), GAP_MOST at most"""
-    allow = max(0.0, -(mouth_depth or 0.0))
+def gap_limit(mouth_depth, pushed=None):
+    """(the gap limit, the relief allowance), m: GAP, plus how far a painted mouth stands in front of the face's own
+    shape (a moulded moustache: the card has to stand that far off the skin beside it), no more than the card was
+    pushed forward to clear it (pushed), GAP_MOST at most"""
+    allow = min(max(0.0, -(mouth_depth or 0.0)), max(0.0, pushed or 0.0))
     limit = min(GAP + allow, GAP_MOST)
     return round(limit, 5), round(limit - GAP, 5)
 
@@ -205,7 +218,13 @@ def load_objects(blend):
     objs = [o for o in dst.objects if o is not None]
     for o in objs:
         bpy.context.scene.collection.objects.link(o)
-    return ([o for o in objs if o.type == 'MESH' and not o.get('hh_face')], [o for o in objs if o.get('hh_face')])
+    return ([o for o in objs if o.type == 'MESH' and not is_face(o)], [o for o in objs if is_face(o)])
+
+
+def is_face(o):
+    """One of this tool's face meshes: marked hh_face and named <CID>-mouth or <CID>-lids (after swap(),
+    <KEY>.model.<CID>-mouth)"""
+    return bool(o.get('hh_face')) and o.name.endswith(tuple(s.format(cid='') for s in OBJECTS))
 
 
 def to_srgb(c):
@@ -252,8 +271,9 @@ def colour_source(mat, cache):
 
 
 def surface(meshes):
-    """The body meshes' triangles, for the face map: {V, T, UV (m, 3, 2), src (m,), sources [(pixels, colour)], bvh}"""
-    V, T, UV, src, sources, cache, at = [], [], [], [], [], {}, 0
+    """The body meshes' triangles, for the face map: {V, T, UV (m, 3, 2), src (m,), sources [(pixels, colour)],
+    materials (each source's), bvh}"""
+    V, T, UV, src, sources, mats, cache, at = [], [], [], [], [], [], {}, 0
     for o in meshes:
         me = o.data
         me.calc_loop_triangles()
@@ -270,13 +290,14 @@ def surface(meshes):
             me.uv_layers.active.data.foreach_get('uv', uv)
         base = len(sources)
         sources += [colour_source(s.material, cache) for s in o.material_slots] or [(None, [0.8, 0.8, 0.8])]
+        mats += [s.material for s in o.material_slots] or [None]
         V.append(co[:, :3])
         T.append(tv.reshape(-1, 3) + at)
         UV.append(uv.reshape(-1, 2)[tl.reshape(-1, 3)])
         src.append(base + np.clip(mi, 0, max(len(o.material_slots) - 1, 0)))
         at += len(me.vertices)
     V, T = np.vstack(V), np.vstack(T)
-    return {'V': V, 'T': T, 'UV': np.concatenate(UV), 'src': np.concatenate(src), 'sources': sources,
+    return {'V': V, 'T': T, 'UV': np.concatenate(UV), 'src': np.concatenate(src), 'sources': sources, 'materials': mats,
             'bvh': BVHTree.FromPolygons(V.tolist(), T.tolist())}
 
 
@@ -329,17 +350,10 @@ def head_box(rec, body):
     base = float(P['bones']['head'][0][2])
     v = np.vstack([rigs.verts(o) for o in body])
     above = v[v[:, 2] > base]
+    if len(above) < 3:
+        raise Refused(f'the mesh has nothing above the record\'s head base (z {base:.3f}): the proportions are not this mesh\'s')
     return {'base': base, 'h': float(P['head_top']) - base, 'w': 2 * float(np.abs(above[:, 0]).max()),
             'y': float(above[:, 1].mean()), 'y0': float(v[:, 1].min()) - 0.1}
-
-
-def mouth_depth(fm, found):
-    """How far the painted mouth's surface lies behind the skin around it (m; below 0: in front of it): the median y
-    of its feature cells against the median y of the skin cells in its box grown by half (a moulded mouth's relief)"""
-    b, X, Z = found['mouth'], *np.meshgrid(fm['xs'], fm['zs'])
-    inside = lambda g: (X >= b['x0'] - g * b['w']) & (X <= b['x1'] + g * b['w']) & (Z >= b['z0'] - g * b['h']) & (Z <= b['z1'] + g * b['h'])
-    m, ring = found['mask'] & inside(0), fm['hit'] & ~found['mask'] & inside(0.5)
-    return round(float(np.median(fm['P'][m][:, 1]) - np.median(fm['P'][ring][:, 1])), 5) if m.any() and ring.any() else None
 
 
 # ---------------------------------------------------------------- Blender: the images and the card
@@ -493,12 +507,12 @@ def relief(Y):
 # ---------------------------------------------------------------- Blender: the measures
 def gaps(body, card, rec):
     """The farthest card vertex from the face (m) at rest, looking left and nodding (POSES), and where it is on the grid
-    ("worst": row from the bottom, column from the figure's right): the body and the card bound to an armature from
+    ("worst": the pose, the row from the bottom and the column from the figure's right of the farthest of all): the body and the card bound to an armature from
     the record's bones, with the rig's skinning"""
     arm = rigs.armature('face-test', {n: tuple(map(tuple, b)) for n, b in rec['proportions']['bones'].items()})
     skin = (rec.get('rig') or {}).get('skinning', 'lbs')
     mds = [(o, rigs.deform(o, arm, skin)) for o in body + [card]]
-    out = {}
+    out, far = {}, -1.0
     for pose, turns in POSES:
         for pb in arm.pose.bones:
             pb.rotation_mode, pb.rotation_euler = 'XYZ', (0, 0, 0)
@@ -510,7 +524,8 @@ def gaps(body, card, rec):
         d = [min(t.find_nearest(Vector(p))[3] for t in trees) for p in rigs.posed_verts(card).tolist()]
         k = int(np.argmax(d))
         out[pose] = round(d[k], 5)
-        out['worst'] = list(divmod(k, COLS + 1))                 # the farthest vertex's (row, column) on the grid
+        if d[k] > far:                                           # the farthest vertex over every pose: (row, column)
+            far, out['worst'] = d[k], [pose] + list(divmod(k, COLS + 1))
     for o, md in mds:
         o.modifiers.remove(md)
     bpy.data.objects.remove(arm)
@@ -701,13 +716,14 @@ def run(A):
     atlas.pack()
     lift = LIFT * height / 1.70
     card, built = build_card(f'{A.cid}-mouth', S, (mx, z_world), (w, h), cell, lift, head['y0'], atlas.size[0], art == 'smooth')
-    hit_mat = body[0].active_material
+    at_mouth = S['bvh'].ray_cast(Vector((mx, head['y0'], z_world)), Vector(FWD))[2]
+    hit_mat = S['materials'][S['src'][at_mouth]]                # the face's material where the card sits
     card.data.materials.append(card_material(f'{A.cid}-mouth', atlas, len(names), style['materials']['texture_filter'], hit_mat))
     card['hh_face'], card['hh_mouth'], card['hh_images'] = 'mouth', 0, list(names)
     info['found'] = {'skin': found['skin'], 'features': found['features'], 'below': found['below'],
                      'mouth': b, 'eyes': found['eyes'], 'eyes_score': found['eyes_score'],
                      'mouth_at': {'x': round(mx, 5), 'z': round(mz, 5)}, 'found_by': by,
-                     'mouth_depth_m': mouth_depth(fm, found) if by == 'painted' else None}
+                     'mouth_depth_m': face_find.mouth_depth(fm['P'][..., 1], fm['hit'], found['mask'], fm['xs'], fm['zs'], b) if b else None}
     info['card'] = {'name': card.name, 'size_m': [round(w, 5), round(h, 5)], 'size_by': 'given' if A.mouth_w else 'painted' if by == 'painted' else 'least',
                     'grid': [COLS, ROWS], 'lift_m': round(lift, 5), **built, 'backing': [round(c, 4) for c in sk[:3]],
                     'ink': [round(c, 4) for c in ink[:3]], 'art': 'own' if imgs_own and len(imgs_own) == len(names) else art,
@@ -716,7 +732,7 @@ def run(A):
     os.makedirs(tmp, exist_ok=True)
     try:
         info['gap_m'] = gaps(body, card, rec)
-        info['gap_m']['limit'], info['gap_m']['relief_allowance'] = gap_limit(info['found']['mouth_depth_m'])
+        info['gap_m']['limit'], info['gap_m']['relief_allowance'] = gap_limit(info['found']['mouth_depth_m'], info['card']['pushed_m'])
         if info['gap_m']['relief_allowance']:
             info['warnings'].append(f'the painted mouth stands {-info["found"]["mouth_depth_m"] * 1000:.1f} mm proud of the skin: '
                                     f'the gap limit is {info["gap_m"]["limit"] * 1000:.1f} mm (a relief allowance of '
@@ -753,7 +769,8 @@ def run(A):
 
 
 def reasons(info):
-    """Why checks.mouth fails ([] when it passes)"""
+    """Why checks.mouth fails ([] when it passes): the card farther from the face than gap_m's limit, vertices with no
+    face behind them, painted-mouth cells uncovered, sheet images that look the same"""
     out = []
     far, limit = max(info['gap_m'][p] for p, _ in POSES), info['gap_m']['limit']
     if far > limit:
@@ -768,16 +785,22 @@ def reasons(info):
 
 
 def save(folder, cid, n, record, info, saved, pngs):
-    """model.json checked first, then face/<name>.png, the .blend (body and face meshes, images packed), model.json and
+    """model.json checked first, then face/<name>.png (any other PNG there removed), the .blend (body and face meshes, images packed), model.json and
     check/face.json"""
     path = os.path.join(folder, 'model.json')
     problems = models.problems(record, path)
     if problems:
         raise Refused('the record would have problems: ' + '; '.join(problems))
+    faces = os.path.join(folder, 'face')
     if pngs:
-        os.makedirs(os.path.join(folder, 'face'), exist_ok=True)
+        os.makedirs(faces, exist_ok=True)
         for f, px in pngs.items():
-            save_png(px, os.path.join(folder, 'face', f), 'face-' + f)
+            save_png(px, os.path.join(faces, f), 'face-' + f)
+    for f in (os.listdir(faces) if os.path.isdir(faces) else ()):     # --again: the images no longer named
+        if f.endswith('.png') and f not in pngs:
+            os.remove(os.path.join(faces, f))
+    if os.path.isdir(faces) and not os.listdir(faces):
+        os.rmdir(faces)
     rigs.pack_images(info)
     rigs.write_blend(os.path.join(folder, f'{cid}-model-v{n}.blend'), saved)
     write_json(path + '.part', record)
