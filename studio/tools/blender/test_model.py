@@ -92,7 +92,7 @@ class TestModel(Case):
         want = ['_about', 'id', 'name', 'kind', 'version', 'made', 'height', 'checks.weights', 'checks.x', 'notes', 'extra',
                 'style.id', 'style.x', 'provenance.file', 'rig.kind', 'face.mouth']
         self.assertEqual(sorted(keys(probs)), sorted(want), probs)
-        self.assertIn('extra: not a model key (a model has id, name, kind, version, made, height, style, provenance, rig, face, checks, notes)', probs)
+        self.assertIn('extra: not a model key (a model has id, name, kind, version, made, height, style, provenance, rig, face, proportions, checks, notes)', probs)
         self.assertEqual(keys(model.problems({})), ['id', 'name', 'version', 'made', 'style', 'provenance', 'height'])
         self.assertEqual(model.problems(record(provenance='x', style=[])),
                          ['style: an object with id and version (got [])', 'provenance: an object with kind and its keys (got "x")'])
@@ -264,6 +264,41 @@ class TestModel(Case):
         self.assertEqual(model.problems(dict(prop, face={'mouth': 'none'}, rig={'kind': 'rigid_parts'})),
                          ['rig: a prop has none (null)', 'face: a prop has none (null)'])
         self.assertEqual(model.problems(record(height=None)), ['height: missing (a character needs its standing height in metres)'])
+
+    def test_proportions_rules(self):
+        """kit/body.py's record: the template's and each spike fixture's fit pass; each broken case is one plain line"""
+        sys.path.insert(0, os.path.join(STUDIO, 'tools', 'previz'))
+        from kit import body
+        fixtures = os.path.join(STUDIO, 'tools', 'previz', 'fixtures', 'proportions')
+        for name in sorted(os.listdir(fixtures)):
+            for h in (0.9, 1.0, 1.7):
+                good = body.load(os.path.join(fixtures, name), h)
+                self.assertEqual(model.problems(record(height=h, proportions=good, checks={'proportions': 'pass'})), [], (name, h))
+        good = body.mannequin_record(1.7)
+        self.assertEqual(model.problems(record(proportions=None, checks={'proportions': 'pass'})),
+                         ['checks.proportions: pass, but there is no proportions record (the fit writes it)'])
+
+        def broken(change):
+            r = copy.deepcopy(good); change(r); return model.problems(record(proportions=r))
+
+        def bone(n, i, k, v):
+            return lambda r: r['bones'][n][i].__setitem__(k, v)
+        refused = [(lambda r: r['bones'].pop('shin.R'), 'proportions.bones: missing shin.R (all 16 kit bones are needed)'),
+                   (bone('thigh.L', 0, 2, 1.5), 'proportions.bones: thigh.L and thigh.R are not mirrored (0.580 m apart)'),
+                   (lambda r: [r['bones'][s][0].__setitem__(2, 1.5) for s in ('thigh.L', 'thigh.R')], 'proportions.bones: the heights are out of order'),
+                   (lambda r: r['bones']['neck'].__setitem__(1, list(r['bones']['neck'][0])), 'proportions.bones: neck has no length'),
+                   (lambda r: r.__setitem__('eyes', [0, -0.08, 1.2]), 'proportions.eyes: at 1.200 m, outside the head (1.470 to 1.700)'),
+                   (lambda r: r.__setitem__('source', 'guess'), 'proportions.source: one of landmarks, rig, manual (got \'guess\')'),
+                   (lambda r: r.__setitem__('thigh_r', 0), 'proportions.thigh_r: a number above 0 (got 0)'),
+                   (lambda r: r.__setitem__('colour', 'red'), 'proportions.colour: not a proportions key')]
+        for change, said in refused:
+            probs = broken(change)
+            self.assertEqual(len(probs), 1, (said, probs))
+            self.assertTrue(probs[0].startswith(said), (said, probs))
+        self.assertEqual(model.problems(record(height=1.9, proportions=good)),
+                         ['proportions.head_top: 1.700 m, not within 0.02 of the height 1.900'])
+        prop = record(kind='prop', height=None, proportions=good)
+        self.assertEqual(model.problems(prop), ['proportions: a prop has none (null)'])
 
     def test_cast_list_rules(self):
         self.assertEqual(model.cast_problems({'cast': {'ANNA': {'cid': 'C01', 'version': 2}, 'BAKER': {'cid': 'C01', 'version': 1, 'from': 'library:grumpy-baker@v3'}}}), [])

@@ -49,7 +49,7 @@ function main(): void {
   const broken = put(path.join(root, 'broken', 'model.json'), { id: 'C01', ...RECORD, provenance: UNLICENSED, colour: 'red' });
   const bad = run('check', broken);
   check('check exits 1 and names provenance.licence and colour, one line each', bad.code === 1
-    && bad.out === `${broken}: colour: not a model key (a model has id, name, kind, version, made, height, style, provenance, rig, face, checks, notes)\n`
+    && bad.out === `${broken}: colour: not a model key (a model has id, name, kind, version, made, height, style, provenance, rig, face, proportions, checks, notes)\n`
     + `${broken}: provenance.licence: missing (an asset needs its source, id, url, title and licence)\n`, bad);
 
   console.log('\n== credits --film');

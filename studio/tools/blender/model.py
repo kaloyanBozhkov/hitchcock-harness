@@ -63,6 +63,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import style as styles
 from schema import CID, TAG, RIG_KINDS, day, character_id, Leaf, REQUIRED, number, integer, text, one_of, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json, parse, replace_whole, Changed
 from kit.film import Film                                       # plain Python outside Blender
+from kit import body as bodies                                  # the proportions record's check (plain Python)
 
 CAST_DIR = re.compile(r'^(C\d+[a-z]?(?:-C\d+[a-z]?)*)-(.+)$')    # the app's (src/server/films/read/cast.ts)
 SLUG = styles.STYLE_ID                                          # a library id and a bone-map id: a style id's rule
@@ -166,6 +167,7 @@ SCHEMA = {
     'provenance': _block(REQUIRED, 'kind and its keys'),
     'rig': or_null(_block(None, ', '.join(RIG)), True),
     'face': or_null(_block(None, ', '.join(FACE)), True),
+    'proportions': or_null(_block(None, ', '.join(bodies.KEYS)), True),
     'checks': {k: one_of('not_run', *CHECKS) for k in ('proportions', 'weights', 'mouth')},
     'notes': text(''),
 }
@@ -275,6 +277,19 @@ def _face(face, out):
         out.append(f'face.blink_key: not with blink {blink}')
 
 
+def _proportions(data, kind, out):
+    """The proportions record (kit/body.py's check: its home), and checks.proportions: pass only with a good record."""
+    block = data.get('proportions')
+    if kind == 'prop' and _given(data, SCHEMA, 'proportions'):
+        out.append('proportions: a prop has none (null)')
+        return
+    if isinstance(block, dict):
+        out.extend('proportions.' + p for p in bodies.check(block, data['height'] if is_num(data.get('height')) else None))
+    checks = data.get('checks') if isinstance(data.get('checks'), dict) else {}
+    if checks.get('proportions') == 'pass' and not isinstance(block, dict):
+        out.append('checks.proportions: pass, but there is no proportions record (the fit writes it)')
+
+
 def _sources(data):
     """The files a record says are in source/, with the key that says so."""
     p = data.get('provenance')
@@ -334,6 +349,7 @@ def problems(data, where=None):
         walk(data['style'], STYLE, 'style.', 'style', out, 'style key', 'a model\'s style is its id and version')
     if isinstance(data.get('provenance'), dict):
         _provenance(data['provenance'], 'provenance.', out)
+    _proportions(data, kind, out)
     for key, check in (('rig', _rig), ('face', _face)):
         if kind == 'prop' and _given(data, SCHEMA, key):
             out.append(f'{key}: a prop has none (null)')

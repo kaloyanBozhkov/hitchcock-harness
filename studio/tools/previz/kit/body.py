@@ -39,6 +39,7 @@ THIGH_R = 0.062       # seated, the thighs rest on the cushion: sit() puts the h
 KNEE_R = 0.052        # the knee's ball: kneeling, the knee rests on the floor this far below the joint
 SIDES = (('L', 1), ('R', -1))
 SOURCES = ('landmarks', 'rig', 'manual')
+KEYS = ('source', 'fit', 'bones', 'eyes', 'head_top', 'thigh_r', 'half_width', 'half_depth')   # the record's
 REACH = 0.98          # a hand or foot target is kept inside this much of its chain's length
 # the ratios that carry the mannequin's numbers onto a fitted figure, each the mannequin's literal over the length it goes with
 EYES_UP, EYES_FWD, HEAD_C = 0.118 / 0.23, 0.085 / 0.23, 0.11 / 0.23
@@ -166,7 +167,8 @@ def record_height(block):
 def check(block, height=None):
     """a record's problems, one plain line each ([] when it is good); height: the model's, when it has one"""
     if not isinstance(block, dict): return ['an object with source, fit, bones, eyes, head_top, thigh_r, half_width, half_depth']
-    out = []
+    out = ['%s: not a proportions key (%s)' % (k_, ', '.join(KEYS)) for k_ in sorted(set(block) - set(KEYS))]
+    if not isinstance(block.get('fit', ''), str): out.append('fit: a string, what wrote the record (got %r)' % (block.get('fit'),))
     if block.get('source') not in SOURCES: out.append('source: one of %s (got %r)' % (', '.join(SOURCES), block.get('source')))
     bs = block.get('bones')
     if not isinstance(bs, dict): return out + ['bones: an object with the 16 kit bones, each [head, tail]']

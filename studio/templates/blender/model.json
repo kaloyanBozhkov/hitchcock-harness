@@ -6,6 +6,7 @@
     "asset: {\"kind\": \"asset\", \"source\": \"polypizza\", \"id\": \"<the source's id>\", \"url\": \"https://poly.pizza/m/<id>\", \"title\": \"Baker\", \"author\": \"<the author>\", \"licence\": \"CC-BY-4.0\"}",
     "user: {\"kind\": \"user\", \"file\": \"anna.glb\", \"from\": \"<who made it>\"} (the file is in model/source/)",
     "built: {\"kind\": \"built\", \"by\": \"modeler\", \"base\": null} (or base {\"ref\": \"library:<id>@v<n>\", \"provenance\": {the base's own}})",
+    "proportions (null until fitted): the character's joints in the kit's rest pose (faces -Y, its left +X, feet on z 0, arms hanging as the kit's), metres at height; source landmarks | rig | manual; all 16 kit bones [head, tail]; eyes the point between the eyes; head_top within 0.02 of height. Written by the fit (kit/body.py from_landmarks, from_rest_bones); the previz kit builds the figure from it",
     "Described in: tools/blender/README.md, Models"
   ],
   "id": "C01",
@@ -25,6 +26,33 @@
   },
   "rig": null,
   "face": null,
+  "proportions": {
+    "source": "manual",
+    "fit": "manual: the kit mannequin's own joints, as an example",
+    "bones": {
+      "hips": [[0.0, 0.0, 0.92], [0.0, 0.0, 1.04]],
+      "spine": [[0.0, 0.0, 1.04], [0.0, 0.0, 1.36]],
+      "neck": [[0.0, 0.0, 1.36], [0.0, 0.0, 1.47]],
+      "head": [[0.0, 0.0, 1.47], [0.0, 0.0, 1.7]],
+      "uarm.L": [[0.18, 0.0, 1.36], [0.21, 0.02, 1.08]],
+      "farm.L": [[0.21, 0.02, 1.08], [0.23, -0.03, 0.84]],
+      "hand.L": [[0.23, -0.03, 0.84], [0.245, -0.06, 0.67]],
+      "uarm.R": [[-0.18, 0.0, 1.36], [-0.21, 0.02, 1.08]],
+      "farm.R": [[-0.21, 0.02, 1.08], [-0.23, -0.03, 0.84]],
+      "hand.R": [[-0.23, -0.03, 0.84], [-0.245, -0.06, 0.67]],
+      "thigh.L": [[0.09, 0.0, 0.92], [0.09, -0.02, 0.5]],
+      "shin.L": [[0.09, -0.02, 0.5], [0.09, 0.01, 0.09]],
+      "foot.L": [[0.09, 0.01, 0.09], [0.09, -0.14, 0.03]],
+      "thigh.R": [[-0.09, 0.0, 0.92], [-0.09, -0.02, 0.5]],
+      "shin.R": [[-0.09, -0.02, 0.5], [-0.09, 0.01, 0.09]],
+      "foot.R": [[-0.09, 0.01, 0.09], [-0.09, -0.14, 0.03]]
+    },
+    "eyes": [0.0, -0.085, 1.588],
+    "head_top": 1.7,
+    "thigh_r": 0.06189,
+    "half_width": 0.1998,
+    "half_depth": 0.12
+  },
   "checks": {
     "proportions": "not_run",
     "weights": "not_run",
