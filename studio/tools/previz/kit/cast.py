@@ -8,14 +8,17 @@ that has proportions wins:
 Height: an explicit height= wins (with proportions it scales the whole fitted body evenly); else the model's height (the
 record's head_top for a script's record), else film.json's cast height, else 1.70 m. When the model's height and film.json's
 differ by more than 1 cm the kit says so and uses the model's. A film without blender/cast.json is untouched.
-In beauty mode (--beauty draft|final) a pinned model is swapped in by bind(): its .blend's meshes (in the kit's rest pose, with
-vertex groups named by the 16 kit bones: rig paths A rigid_parts and B auto_weights) are appended, parented to the figure's
-armature with an Armature modifier on it, and the grey parts are hidden. There is one armature, built from the model's
+In beauty mode (--beauty draft|final) a pinned model is swapped in by bind(): its .blend's meshes are appended, parented to
+the figure's armature with an Armature modifier on it, and the grey parts are hidden. The model file's contract (rig paths
+A rigid_parts and B auto_weights write it): <cid>-model-v<n>.blend beside model.json; its meshes at an identity transform,
+in metres at the model's height, in the kit's rest pose (facing -Y, feet on z 0, arms hanging as the kit's); each with
+vertex groups named by the kit bones; model.json with its proportions. A pinned model without proportions, a missing
+.blend or a mesh with no kit-bone vertex group is refused in beauty mode. There is one armature, built from the model's
 proportions, so nothing is copied from one skeleton to another. An external rig (path C) is refused until #13 brings its
 bone maps. The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
 Plain Python but for bind() (bpy): tools/previz/test_cast.py runs resolve() outside Blender. blender/cast.json and each
 model.json are read with open(), so a saved build (reuse.py) records them; inputs() gives them to the location's stamp."""
-import importlib.util, json, os
+import importlib.util, os
 from . import body
 
 TOOLS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -66,7 +69,10 @@ def resolve(film, key, height=None, proportions=None):
     pinned model (pinned()) or None}. Prints a note when a pinned model has no proportions, and a WARN when its height and
     film.json's differ by more than 1 cm"""
     if proportions is not None:
-        own = proportions.get('units') == 'body'
+        own = isinstance(proportions, dict) and proportions.get('units') == 'body'
+        if not own:
+            probs = body.check(proportions)
+            if probs: raise CastError('%s: proportions= has problems:\n%s' % (key, '\n'.join('proportions.' + p for p in probs)))
         return dict(P=body.proportions(proportions), height=None if own else body.record_height(proportions), model=None)
     pin = pinned(film, key)
     if pin is None: return dict(P=body.MANNEQUIN, height=None, model=None)
@@ -83,11 +89,11 @@ def inputs(film):
     """the files the figures' bodies are read from: blender/cast.json and each pinned model.json (for the location's stamp)"""
     p = cast_path(film)
     if not os.path.isfile(p): return []
-    try:
-        with open(p) as fh: pins = json.load(fh).get('cast') or {}
-    except (OSError, ValueError):
-        return [p]
     M = _model(); out = [p]
+    try:
+        pins = M.cast_list(film.folder)
+    except M.ModelError:
+        return out
     for pin in pins.values():
         try: f = M.version_file(film.folder, pin['cid'], int(pin['version']))
         except (TypeError, KeyError, ValueError): f = None
@@ -116,11 +122,19 @@ def bind(arm, key, model):
     import bpy
     from mathutils import Matrix
     kind = rig_kind(key, model)
+    if not model['data'].get('proportions'):
+        raise CastError('%s: model %s v%d has no proportions; the beauty pass cannot bind it' % (key, model['cid'], model['version']))
     blend = os.path.join(model['dir'], '%s-model-v%d.blend' % (model['cid'], model['version']))
+    if not os.path.isfile(blend): raise CastError('%s: model %s v%d has no %s' % (key, model['cid'], model['version'], os.path.basename(blend)))
     with bpy.data.libraries.load(blend, link=False) as (src, dst):
         dst.objects = list(src.objects)
     meshes = [o for o in dst.objects if o is not None and o.type == 'MESH']
-    if not meshes: raise CastError('%s: %s has no mesh' % (key, os.path.basename(blend)))
+    bare = [o.name for o in meshes if not any(g.name in body.BONES for g in o.vertex_groups)]
+    if not meshes or bare:
+        for o in dst.objects:
+            if o is not None: bpy.data.objects.remove(o)
+        raise CastError('%s: %s has %s' % (key, os.path.basename(blend), 'no mesh' if not meshes else
+                                           'a mesh with no vertex group named by a kit bone (%s)' % ', '.join(bare)))
     k = body.H / float(model['data'].get('height') or body.H)
     for o in meshes:
         bpy.context.collection.objects.link(o)

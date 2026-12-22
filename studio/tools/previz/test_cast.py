@@ -74,6 +74,11 @@ class Order(Case):
         self.assertIs(self.resolve(proportions=P)[0]['P'], P)                  # body units given: taken as they are
         self.assertIsNone(self.resolve(proportions=P)[0]['height'])
 
+    def test_the_scripts_proportions_are_checked(self):
+        rec = body.mannequin_record(1.0); rec['bones'].pop('foot.R')
+        with self.assertRaises(cast.CastError) as e: self.resolve(proportions=rec)
+        self.assertEqual(str(e.exception), 'BAKER: proportions= has problems:\nproportions.bones: missing foot.R (all 16 kit bones are needed)')
+
     def test_model_without_proportions_is_the_mannequin_with_a_note(self):
         self.model(); self.pin()
         r, said = self.resolve()
@@ -110,6 +115,10 @@ class Pins(Case):
         self.model(); self.pin()
         self.assertEqual(cast.inputs(Film(self.d)), [os.path.join(self.d, 'blender', 'cast.json'),
                                                      os.path.join(self.d, 'cast', 'C01-baker', 'model', 'v1', 'model.json')])
+
+    def test_inputs_of_a_broken_cast_list(self):
+        self.write('blender/cast.json', {'cast': {'baker': {'cid': 'C01', 'version': 1}}})
+        self.assertEqual(cast.inputs(Film(self.d)), [os.path.join(self.d, 'blender', 'cast.json')])
 
     def test_external_rig_refused(self):
         m = self.model(rig={'kind': 'external', 'map': 'mixamo'}); self.pin()
