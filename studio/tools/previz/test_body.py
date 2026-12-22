@@ -261,7 +261,10 @@ class Crossed(unittest.TestCase):
         for s, x in body.SIDES:
             tip, pole = body.HANDS['front'](x)
             self.assertEqual(body.elbow(P, 'front', x, pole), body._add(body.map(P, pole), body.clear(P, 'front', 'uarm')))
-            self.assertEqual(body.hand(P, 'front', x, tip), body.in_reach(P, s, body._add(body.map(P, tip), body.clear(P, 'front', 'farm'))))
+            got = body.hand(P, 'front', x, tip); want = body._add(body.map(P, tip), body.clear(P, 'front', 'farm'))
+            self.assertEqual(got, body.in_reach(P, s, body.fold(P, x, want)))
+            self.assertEqual(got[1:], want[1:])                                                    # only moved toward its own side
+            self.assertTrue(x * got[0] >= x * want[0])
         thin = extents_file(0.9, front=0.01)                                                       # thinner than the grey parts: never back
         for b in thin['bones'].values(): b.update(front=0.01, back=0.01)
         self.assertEqual(body.clear(body.from_record(rec, 0.9, thin), 'front', 'farm'), (0.0, 0.0, 0.0))

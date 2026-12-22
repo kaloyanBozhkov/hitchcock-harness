@@ -40,6 +40,7 @@ it into body units, P['extents'].
     hand(P, preset, x, tip) -> tip          a HANDS fingertip on this figure, inside its reach
     elbow(P, preset, x, pole) -> pole       a HANDS elbow pole on this figure
     crossed(P, x) -> (tip, pole)            'crossed' folded in front of a thick torso (the extents')
+    fold(P, x, tip) -> tip                  a fingertip moved toward its own side until within FOLD of the arm
     clear(P, preset, limb) -> offset        front, behind, wrists_front, crossed: a thick arm moved clear of the torso
     extent_corners(P, bone) -> [point]      a bone's extents as the 16 corners of a box about its rest line
     lap(P, x) -> (tip, short)               'lap's fingertip on the thigh's top, slid back toward the hip into reach
@@ -61,7 +62,7 @@ SIDES = (('L', 1), ('R', -1))
 SOURCES = ('landmarks', 'rig', 'manual')
 KEYS = ('source', 'fit', 'bones', 'eyes', 'head_top', 'thigh_r', 'half_width', 'half_depth')   # the record's
 REACH = 0.98          # a hand or foot target is kept inside this much of its chain's length
-FOLD = 0.85           # crossed arms on a thick body: the fingertips at most this much of the arm from the shoulder
+FOLD = 0.85           # the CLEAR presets on a thick body (fold()): the fingertips at most this much of the arm from the shoulder
 CLEAR = {'crossed': -1, 'front': -1, 'wrists_front': -1, 'behind': 1}   # the presets whose hands pass the torso: in front (-y) or behind
 # the grey figure's parts (figures.py builds them; a fitted figure's keep these radii, its thighs aside): the torso's
 # ellipsoids' radii (x, y, z) and the limbs' radii
@@ -326,7 +327,8 @@ def hand(P, preset, x, tip):
     """a HANDS preset's fingertip (mannequin body coords) on this figure, inside its reach; 'lap' lands on the fitted thighs
     (lap()), 'crossed' in front of its torso and arms (crossed()). The mannequin's is tip itself"""
     if is_mannequin(P): return tip
-    p = lap(P, x)[0] if preset == 'lap' else crossed(P, x)[0] if preset == 'crossed' else _add(map(P, tip), clear(P, preset, 'farm'))
+    p = (lap(P, x)[0] if preset == 'lap' else crossed(P, x)[0] if preset == 'crossed' else
+         fold(P, x, _add(map(P, tip), clear(P, preset, 'farm'))) if P.get('extents') and preset in CLEAR else map(P, tip))
     return in_reach(P, 'L' if x > 0 else 'R', p)
 
 
@@ -353,9 +355,8 @@ def crossed(P, x):
     """the 'crossed' preset's fingertip and elbow pole on a fitted figure (body coords; x = +1 for L, -1 for R). Without
     extents its grey parts are BODY's and they are the mannequin's moved onto it (map()). With them the arms fold in front
     of its torso, not through it: the fingertip as far below the shoulder as the mannequin's by the arm, its forearm's
-    back on the torso's front (the spine's or the hips', the farther), and across the chest only as far as FOLD of the
-    arm from the shoulder (short arms stop short of the other side: the elbow stays bent and out at the side, the upper
-    arm clear of the chest); the elbow pole forward by clear()"""
+    back on the torso's front (the spine's or the hips', the farther), and across the chest only as far as fold() lets
+    it; the elbow pole forward by clear()"""
     tip, pole = (map(P, p) for p in HANDS['crossed'](x))
     E = P.get('extents')
     if not E: return tip, pole
@@ -364,24 +365,30 @@ def crossed(P, x):
     h, t = bones(P)['spine'][:2]
     z = sh[2] - (MANNEQUIN['shoulder_h'] - HANDS['crossed'](x)[0][2]) * P['arm'] / MANNEQUIN['arm']
     y = h[1] + (t[1] - h[1]) * min(1.0, max(0.0, (z - h[2]) / (t[2] - h[2]))) - front - deep('farm', 'back')
-    room = (FOLD * P['arm']) ** 2 - (y - sh[1]) ** 2 - (z - sh[2]) ** 2
-    tx = x * max(x * tip[0], x * sh[0] - math.sqrt(max(0.0, room)))
-    return (tx, y, z), _add(pole, clear(P, 'crossed', 'uarm'))
+    return fold(P, x, (tip[0], y, z)), _add(pole, clear(P, 'crossed', 'uarm'))
+
+
+def fold(P, x, p):
+    """a fingertip p (body coords) moved toward its own side, its height and depth kept, until it is within FOLD of the
+    arm from the shoulder (as far across as that; never further across than p): a thick, short arm keeps its elbow bent
+    and out at the side, its upper arm clear of the torso, and hands that cannot meet stop short of each other"""
+    sh = shoulder(P, 'L' if x > 0 else 'R')
+    room = (FOLD * P['arm']) ** 2 - (p[1] - sh[1]) ** 2 - (p[2] - sh[2]) ** 2
+    return (x * max(x * p[0], x * sh[0] - math.sqrt(max(0.0, room))), p[1], p[2])
 
 
 def extent_corners(P, n):
-    """bone n's extents (P.extents) as points about its rest line (body coords): its cross-section as a rounded box
-    (|x / a|^4 + |y / b|^4 + |z / c|^4 = 1, a, b and c the left or right, front or back and up or down extent) at its
-    head and at its tail, in the 26 directions of a cube's faces, edges and corners, and the two ends of the line past its
-    head and its tail. A rounded box, not a box: a limb turned diagonally rests on its rounded edge (a box's corner floats
-    a blocky forearm 4 to 5 cm above the floor). [] without extents, or with no vertex on the bone"""
+    """bone n's extents (P.extents) as a box about its rest line (body coords): the 16 corners, past its head and its tail
+    along the line, and each way across it (left, right, front, back, up, down); every vertex with more than half its
+    weight on the bone is inside, so a lie resting on them never sinks (a limb turned diagonally floats on a corner: up to
+    3.6 cm on a blocky 0.9 m forearm; a rounded box instead sank a turned blocky head 1.8 cm). [] without extents, or
+    with no vertex on the bone"""
     e = (P.get('extents') or {}).get(n)
     if not e or not e['vertices']: return []
     h, t = bones(P)[n][:2]; d = _unit(_sub(t, h))
-    ax = lambda u, lo, hi: math.copysign(abs(u) ** 0.5 * (hi if u > 0 else lo), u)
-    ring = [(ax(u[0], e['right'], e['left']), ax(u[1], e['front'], e['back']), ax(u[2], e['down'], e['up']))
-            for u in (_unit(c) for c in ((i, j, k_) for i in (-1, 0, 1) for j in (-1, 0, 1) for k_ in (-1, 0, 1)) if any(c))]
-    return [_add(p, q) for p in (h, t) for q in ring] + [_sub(h, _mul(d, e['past_head'])), _add(t, _mul(d, e['past_tail']))]
+    return [_add(_add(h, _mul(d, a)), (x_, y_, z_)) for a in (-e['past_head'], _len(_sub(t, h)) + e['past_tail'])
+            for x_ in (-e['right'], e['left']) for y_ in (-e['front'], e['back']) for z_ in (-e['down'], e['up'])]
+
 
 
 def lap(P, x):
