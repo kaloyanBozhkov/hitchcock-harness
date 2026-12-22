@@ -17,14 +17,15 @@ copied to v<N>/check/.
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
 static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them (the bent-joint
 ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is reported, not a limit
-(meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design); path B has no seams, so no seam measures, and its
-stretch while seated or kneeling (DOWN) is rig.<metric>_seated, reported apart (meshfit.SEATED: short legs under an
-apron or skirt, a known limit), and while lying (LYING) rig.<metric>_lie and around the crossed-arms preset (CROSSED)
-rig.<metric>_crossed, reported until #66 fixes the kit's poses; in the walk (WALK) edge_stretch_p99 is rig.
-edge_stretch_p99_swing, reported as rig.py's walk hip is (a short-torso chibi's hip swing), p999 and collapse still gates.
-The kit's bends: the most each knee, hip, shoulder and elbow swings (twist left out) against its parent bone (degrees, twist in it) at the sit, in the
-walk, at the reaches and in the HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee, walk.hip,
-walk.shoulder, reach.elbow, hands.elbow}: {deg, where}); rig.py --path B bends a model's joints by a control's (--bends).
+(meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design); path B has no seams, so no seam measures, and
+reports some of its stretch apart (meshfit.APART, each with its note): edge_stretch_p99 of the lower body's edges
+(meshfit.lower_edges) while seated or kneeling (DOWN, rig.edge_stretch_p99_seated) and in the walk (WALK, _swing), the
+rest of the body still gated; edge_stretch_p99 around the crossed-arms preset (CROSSED, _crossed) and edge_stretch_p999
+and _p99 while lying (LYING, _lie), the whole body, until #66 fixes those poses.
+The kit's bends: the most each knee, hip, shoulder and elbow swings against its parent bone (degrees; the swing of a
+swing-twist split, its twist about the bone left out) at the sit, in the walk, at the kneels, at the reaches and in the
+HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee, walk.hip, walk.shoulder, kneel.knee, kneel.hip,
+reach.elbow, hands.elbow}: {deg, where}); rig.py --path B bends a model's joints by a control's (--bends).
 A bound character's worst rig.edge_stretch_max frame also gets its 20 most stretched edges in "worst_edges" (each one's
 ratio, rest length, rest middle and the two ends' bones). --still <seconds>: also still-<s>.png (the sheet's framing,
 from the other side), still-<s>-hips.png and still-<s>-shoulders.png (close), to look at a fault's frame.
@@ -65,13 +66,19 @@ T_END = 27.0
 GLB, PROP, H_ARG, MODEL, CONTROL = arg('--glb'), arg('--proportions'), arg('--height'), arg('--model'), arg('--control')
 NAME = arg('--name') or ('model-' + MODEL.replace('@', '-v') if MODEL else 'glb-' + os.path.basename(GLB)[:-4] if GLB else
                          os.path.basename(PROP or 'mannequin').replace('.json', '')) + ('-%s' % H_ARG if H_ARG else '')
-SHEET = (('stand', 8.5), ('walk', 1.6), ('sit', 4.8), ('reach', 5.2), ('look', 6.5), ('kneel', 9.5))
+WALK_T, SIT_T = (0.3, 2.9), 3.5     # the schedule (seconds): the walk's start and end, the sit,
+UP_T = (8.5, 12.5, 17.5)            # the stands between the moves,
+KNEEL_T = (9.5, 10.5, 11.5)         # the kneels (both, left, right),
+LIE = (13.5, 14.5, 15.5, 16.5)      # the lies (back, front, left, right),
+HANDS_T = lambda i: 18.0 + 0.5 * i  # and the HANDS presets, one after the other
+SHEET = (('stand', UP_T[0]), ('walk', 1.6), ('sit', 4.8), ('reach', 5.2), ('look', 6.5), ('kneel', KNEEL_T[0]))
 EVERY = 12                   # the rig.* measures: every this many frames, besides the sheet's poses
-DOWN = ((2.9, 8.5), (8.5, 12.5))   # seated (into the chair, reaching and looking from it) and kneeling; the stand at 8.5 is not
-WALK = (0.3, 2.9)            # the walk: path B's edge_stretch_p99 there is reported (meshfit.SWING_NOTE), as rig.py's walk hip
-LYING = (12.5, 17.5)         # TODO #66: the four lies; path B's stretch there is reported (meshfit.LIE_NOTE) until #66 lands
-CROSSED = (17.5 + 0.5 * PRESETS.index('crossed'), 18.5 + 0.5 * PRESETS.index('crossed'))   # TODO #66: into and out of the
-                             # crossed-arms preset (keyed at 18.0 + 0.5 i); reported (meshfit.CROSSED_NOTE) until #66 lands
+# path B's split windows (meshfit.APART), open at both ends: the stands between are not in them
+DOWN = ((WALK_T[1], UP_T[0]), (UP_T[0], UP_T[1]))    # _seated: into the chair, reaching and looking from it; the kneels
+WALK = WALK_T                                        # _swing: the walk (a short-torso chibi's hip swing)
+LYING = (UP_T[1], UP_T[2])                           # _lie, TODO #66: the four lies, until #66 lands
+CROSSED = tuple(HANDS_T(PRESETS.index('crossed')) + d for d in (-0.5, 0.5))   # _crossed, TODO #66: into and out of the
+                                                                              # crossed-arms preset, until #66 lands
 
 
 class Tee(object):
@@ -190,21 +197,20 @@ PARTS = CHAR or [o for o in arm.children if o.type == 'MESH' and not o.hide_rend
 # ---------------------------------------------------------------- the scene
 hold = lambda t: sit(arm, t, R.seat('chair'), hands=None)
 stand(arm, 0.0, loc=(0.6, 0.5), facing=45, hands='side')
-walk(arm, [(0.6, 0.5), (1.3, 1.6), (1.95, 2.35)], 0.3, 2.9)
-sit(arm, 3.5, R.seat('chair'), hands='lap')
+walk(arm, [(0.6, 0.5), (1.3, 1.6), (1.95, 2.35)], *WALK_T)
+sit(arm, SIT_T, R.seat('chair'), hands='lap')
 look_at(arm, 4.2, CUP)
 hands(arm, 4.4, 'lap')
 reach(arm, 5.2, 'R', CUP)
 look_at(arm, 6.2, AWAY, hold=7.9)
 hands(arm, 6.6, 'lap')
 hold(7.9)
-stand(arm, 8.5, loc=SPOT, facing=90)
-for i, st in enumerate(('both', 'left', 'right')): kneel(arm, 9.5 + i, SPOT, 90, style=st)
-stand(arm, 12.5, loc=SPOT, facing=90)
-LIE = (13.5, 14.5, 15.5, 16.5)
+stand(arm, UP_T[0], loc=SPOT, facing=90)
+for t_, st in zip(KNEEL_T, ('both', 'left', 'right')): kneel(arm, t_, SPOT, 90, style=st)
+stand(arm, UP_T[1], loc=SPOT, facing=90)
 for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')): lie(arm, t_, SPOT, 0, side=sd)
-stand(arm, 17.5, loc=SPOT, facing=90)
-for i, pr in enumerate(PRESETS): hands(arm, 18.0 + 0.5 * i, pr)
+stand(arm, UP_T[2], loc=SPOT, facing=90)
+for i, pr in enumerate(PRESETS): hands(arm, HANDS_T(i), pr)
 stand(arm, 22.0, loc=SPOT, facing=90, hands='side')
 sh = bone_world(arm, 'uarm.R', 22.0); fwd = heading(90); A = P['arm'] * s
 IN_REACH = sh + fwd * 0.6 * A + Vector((0, 0, -0.5 * A))
@@ -288,7 +294,7 @@ for t_ in (4.0, 7.9):
     measure('sit.hips_above_seat@%g' % t_, hip.z - seat[2], '>= 0', hip.z >= seat[2])
 
 # stand
-for t_ in (0.0, 8.5, 12.5, 17.5):
+for t_ in (0.0,) + UP_T:
     at(t_)
     for sd in ('L', 'R'):
         z = bw('shin.' + sd, True).z
@@ -302,7 +308,7 @@ for t_ in (0.0, 8.5, 12.5, 17.5):
 at(0.0); lp = lowest_part(PARTS)
 measure('stand.lowest_point@0', lp[0], 'reported', True, lp[1])
 runs = {'L': [], 'R': []}; prev = {}; low_walk = (9.0, None)
-for fr in range(F(0.3), F(2.9) + 1):
+for fr in range(F(WALK_T[0]), F(WALK_T[1]) + 1):
     S.sc.frame_set(fr)
     if fr % 2 == 0: low_walk = min(low_walk, lowest_part(PARTS) + (fr,))
     for sd in ('L', 'R'):
@@ -341,7 +347,7 @@ measure('reach.out_of_reach_warn', len(warns), '1 WARN line', len(warns) == 1, w
 at(5.2); measure('reach.spike_cup_tip_to_cup', (bw('hand.R', True) - Vector(CUP)).length, 'reported', True,
                  'a WARN when the cup is out of reach: %s' % any('reach at 5.20s' in l for l in ''.join(TEE.lines).splitlines()))
 for i, pr in enumerate(PRESETS):
-    at(18.0 + 0.5 * i)
+    at(HANDS_T(i))
     for sd in ('L', 'R'):
         g = (bw('hand.' + sd, True) - T['hand.' + sd].matrix_world.translation).length
         measure('hands.%s_%s_tip_to_target' % (pr, sd), g, '<= 0.02 (in reach, IK not stretched)', g <= 0.02)
@@ -377,7 +383,7 @@ if fo is not None:
 
 # kneel and lie
 for i, st in enumerate(('both', 'left', 'right')):
-    at(9.5 + i)
+    at(KNEEL_T[i])
     for sd in ('L', 'R'):
         down = st == 'both' or (st == 'left') == (sd == 'L')
         if down:
@@ -404,13 +410,15 @@ def most(name, bone, where):
         if name not in BENDS or d > BENDS[name][0]: BENDS[name] = (d, '%s %s' % (where, sd))
 for t_ in (4.0, 7.9):
     at(t_); most('sit.knee', 'shin.', 'sit@%g' % t_); most('sit.hip', 'thigh.', 'sit@%g' % t_)
-for fr in range(F(0.3), F(2.9) + 1):
+for fr in range(F(WALK_T[0]), F(WALK_T[1]) + 1):
     S.sc.frame_set(fr); most('walk.knee', 'shin.', 'walk frame %d' % fr); most('walk.hip', 'thigh.', 'walk frame %d' % fr)
     most('walk.shoulder', 'uarm.', 'walk frame %d' % fr)
 for t_ in (5.2, 22.5, 23.5):
     at(t_); most('reach.elbow', 'farm.', 'reach@%g' % t_)
 for i, pr in enumerate(PRESETS):
-    at(18.0 + 0.5 * i); most('hands.elbow', 'farm.', 'hands %s' % pr)
+    at(HANDS_T(i)); most('hands.elbow', 'farm.', 'hands %s' % pr)
+for t_ in KNEEL_T:
+    at(t_); most('kneel.knee', 'shin.', 'kneel@%g' % t_); most('kneel.hip', 'thigh.', 'kneel@%g' % t_)
 for k_, (d, where) in sorted(BENDS.items()): print('FIGURE CHECK bend %s %.1f deg (%s)' % (k_, d, where))
 
 # facts and framing
@@ -464,15 +472,14 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
         for k_, v in lay.static(fit_rec, KIND).items(): worst(k_, v, 'rest')
     for where, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
         S.sc.frame_set(fr)
-        t_ = (fr - 1) / S.fps
-        apart = ('_seated' if any(a < t_ < b for a, b in DOWN) else '_lie' if LYING[0] < t_ < LYING[1] else
-                 '_crossed' if CROSSED[0] < t_ < CROSSED[1] else '_swing' if WALK[0] < t_ < WALK[1] else '')
+        t_ = core.sec(fr)
+        end = ('' if KIND != 'auto_weights' else '_seated' if any(a < t_ < b for a, b in DOWN) else
+               '_lie' if LYING[0] < t_ < LYING[1] else '_crossed' if CROSSED[0] < t_ < CROSSED[1] else
+               '_swing' if WALK[0] < t_ < WALK[1] else '')
         for lay in lays:
-            got = rigs.tear(lay, arm, fit_rec, KIND)
-            for k_ in meshfit.LIMITS[KIND]:
-                if k_ in got:
-                    split = k_ + apart in meshfit.LIMITS[KIND] and (apart != '_swing' or k_ in meshfit.SWING_IN_SCENE)
-                    worst(k_ + apart if apart and split else k_, got[k_], where, got['joints'], fr)
+            got = rigs.tear(lay, arm, fit_rec, KIND, end)
+            for k_, v in got.items():
+                if k_ in meshfit.LIMITS[KIND]: worst(k_, v, where, got['joints'], fr)
     for k_, lim in meshfit.LIMITS[KIND].items():
         if k_.endswith('_at_bend') or k_ in meshfit.IN_JOINT_TEST: continue    # rig.py's alone; the scene reports seam_detach whole
         if k_ not in RIG:
