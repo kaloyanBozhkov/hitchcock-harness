@@ -14,7 +14,7 @@ no render); precheck.py reads it. The in-frame check prints the covered heads an
 import bpy, json, math, os, re, time
 from mathutils import Vector
 from .core import S, F, sec
-from .figures import FIGS, fig_tag
+from .figures import FIGS, fig_tag, _body
 from .cameras import SHOTS, PLAN, cam_state, compass8, shot_size, fill_of, lens_ff, vfov, hfov, camera_line
 from .props import PROPS
 
@@ -93,8 +93,8 @@ class Facts(object):
         ob, loc = self.first_hit(cam.matrix_world.translation, p)
         if ob is None: return None
         own, part = _owner(ob)
-        if own == fig and (part.startswith('prop:') or any(part.startswith(x) for x in parts) or
-                           (ob.parent_type == 'BONE' and ob.parent_bone in bones)): return None
+        if own == fig and (part.startswith('prop:') or any(part.startswith(x) for x in parts) or ob.get('character') or
+                           (ob.parent_type == 'BONE' and ob.parent_bone in bones)): return None      # (a swapped-in character's mesh is all one part)
         if own is not None and own != fig:
             arm = FIGS.get(own, {}).get('arm') if own in FIGS else None
             return fig_tag(arm) if arm is not None else own
@@ -103,11 +103,11 @@ class Facts(object):
 
     # ------------------------------------------------------------ the figure at the current frame
     def figure(self, n, cam, campos):
-        arm = FIGS[n]['arm']; s = arm.scale.z; mw = arm.matrix_world; pb = arm.pose.bones
+        arm = FIGS[n]['arm']; s = arm.scale.z; mw = arm.matrix_world; pb = arm.pose.bones; P = _body(n)
         parts = [o for o in arm.children if o.type == 'MESH']
         if parts and all(o.hide_render for o in parts): return None
         H = lambda b, v: mw @ pb[b].matrix @ Vector(v)
-        head_c = H('head', (0, 0.11, 0)); eyes = H('head', (0, 0.118, 0.085)); top = H('head', (0, 0.235, 0)); chin = H('head', (0, 0.005, 0.07))
+        head_c, eyes, top, chin = (H('head', (0,) + tuple(P[k_])) for k_ in ('head_c', 'eyes', 'top', 'chin'))   # from its proportions
         face = (eyes - head_c).normalized()
         to_cam = (campos - eyes); dist = to_cam.length; to_cam = to_cam.normalized()
         ang = math.degrees(face.angle(to_cam)) if face.length > 0 else 180.0
@@ -128,7 +128,7 @@ class Facts(object):
             if m == n: continue
             am = FIGS[m]['arm']
             if am.hide_render and all(o.hide_render for o in am.children if o.type == 'MESH'): continue
-            hm = am.matrix_world @ am.pose.bones['head'].matrix @ Vector((0, 0.11, 0)); v = hm - eyes
+            hm = am.matrix_world @ am.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(m)['head_c'])); v = hm - eyes
             if v.length < 1e-3: continue
             a = math.degrees(face.angle(v.normalized()))
             if a < 14 and (best is None or a < best[0]): best = (a, fig_tag(am) if fig_tag(am) != m else m)
@@ -138,7 +138,8 @@ class Facts(object):
                H('foot.L', (0, 0, 0)), H('foot.R', (0, 0, 0))]
         r_ = Vector((cam.matrix_world.to_3x3() @ Vector((1, 0, 0)))); r_.z = 0
         if r_.length > 1e-6: r_.normalize()
-        pts += [pts[1] + r_ * 0.21 * s, pts[1] - r_ * 0.21 * s, hips + r_ * 0.16 * s, hips - r_ * 0.16 * s]   # the body's breadth
+        bc, bh = P['breadth']
+        pts += [pts[1] + r_ * bc * s, pts[1] - r_ * bc * s, hips + r_ * bh * s, hips - r_ * bh * s]   # the body's breadth
         prs = [self.proj(cam, p) for p in pts]; xs = [p_[0] for p_ in prs if p_[2] > 0]
         if xs:
             d['x_span'] = [round(min(xs), 3), round(max(xs), 3)]
@@ -154,7 +155,7 @@ class Facts(object):
         for sd in ('L', 'R'):
             hb = pb['hand.' + sd]; palm = mw @ (hb.head + (hb.tail - hb.head) * 0.35); tip = mw @ hb.tail
             pp = self.proj(cam, palm)
-            hd = dict(at=list(pp), in_frame=self.inside(pp), raised=bool(palm.z - hips.z > 0.3 * s))
+            hd = dict(at=list(pp), in_frame=self.inside(pp), raised=bool(palm.z - hips.z > P['raised'] * s))
             held = [nm for nm, po in PROPS.items() if self._held_by(po, arm, 'hand.' + sd)]
             if held:
                 hd['holding'] = held; hd['prop_gap'] = {nm: self._gap(PROPS[nm], palm) for nm in held}

@@ -1,0 +1,286 @@
+"""A figure's proportions: where its joints are in the kit's rest pose, and every length the figure helpers take from them.
+Plain Python (no bpy, no mathutils): figures.py, facts.py, output.py and cast.py use it inside Blender, tools/blender/model.py
+and the tests outside it.
+
+Body units. The kit builds every armature on a 1.70 m scale and scales it evenly by height / 1.70, so in body units every
+figure stands 1.70 tall; metres to body units is x 1.70 / height. The rest pose: faces -Y, its left +X, feet on z 0, the
+arms hanging as the kit's. MANNEQUIN is the kit's own body with today's numbers, exactly: a figure without proportions
+builds and keys as it always has (the golden check, tools/previz/golden.py, holds the kit to that).
+
+The record (model.json's "proportions", in metres at the model's height; the schema's home is tools/blender/README.md):
+    {"source": "landmarks" | "rig" | "manual", "fit": "<what wrote it>", "bones": {<kit bone>: [head, tail], ... all 16},
+     "eyes": [x, y, z], "head_top": z, "thigh_r": m, "half_width": m, "half_depth": m}
+The 16 bones are the truth; every length a helper needs is derived from them.
+
+    from_landmarks(L, height) -> record     rig_fit.landmarks()' dict of a T-pose mesh: the spike's joint formulas, the
+                                            arms then turned to hang as the kit's (shoulder kept, lengths kept)
+    from_rest_bones(bones, height) -> record   an existing rig's rest bones {kit bone: (head, tail)} in metres (path C)
+    mannequin_record(height=1.70) -> record    the mannequin as a record (a fitted figure with the mannequin's shape)
+    load(path, height=None) -> record       a fixture (landmarks), a record, a model.json's block, or 'mannequin'
+    from_record(block, height=None) -> P    body-unit proportions; height: the model's (default the record's head_top)
+    proportions(x, height=None) -> P        a record or P as P
+    check(block, height=None) -> [str]      a record's problems, one plain line each
+    bones(P) -> {bone: (head, tail, parent)}   the armature to build (the mannequin: BONES itself)
+    map(P, p) -> p                          a mannequin body point moved onto this figure (the mannequin: p itself)
+    hand(P, preset, x, tip) -> tip          a HANDS fingertip on this figure, inside its reach
+    sit_root_z, sit_feet, walk_defaults, walk_drop, reach_past   the helpers' sums"""
+import json, math
+
+H = 1.70                       # the body-unit scale: every armature is built this tall, then scaled
+BONES = {
+ 'hips': ((0, 0, 0.92), (0, 0, 1.04), None), 'spine': ((0, 0, 1.04), (0, 0, 1.36), 'hips'), 'neck': ((0, 0, 1.36), (0, 0, 1.47), 'spine'),
+ 'head': ((0, 0, 1.47), (0, 0, 1.70), 'neck'),
+ 'uarm.L': ((0.18, 0, 1.36), (0.21, 0.02, 1.08), 'spine'), 'farm.L': ((0.21, 0.02, 1.08), (0.23, -0.03, 0.84), 'uarm.L'), 'hand.L': ((0.23, -0.03, 0.84), (0.245, -0.06, 0.67), 'farm.L'),
+ 'uarm.R': ((-0.18, 0, 1.36), (-0.21, 0.02, 1.08), 'spine'), 'farm.R': ((-0.21, 0.02, 1.08), (-0.23, -0.03, 0.84), 'uarm.R'), 'hand.R': ((-0.23, -0.03, 0.84), (-0.245, -0.06, 0.67), 'farm.R'),
+ 'thigh.L': ((0.09, 0, 0.92), (0.09, -0.02, 0.5), 'hips'), 'shin.L': ((0.09, -0.02, 0.5), (0.09, 0.01, 0.09), 'thigh.L'), 'foot.L': ((0.09, 0.01, 0.09), (0.09, -0.14, 0.03), 'shin.L'),
+ 'thigh.R': ((-0.09, 0, 0.92), (-0.09, -0.02, 0.5), 'hips'), 'shin.R': ((-0.09, -0.02, 0.5), (-0.09, 0.01, 0.09), 'thigh.R'), 'foot.R': ((-0.09, 0.01, 0.09), (-0.09, -0.14, 0.03), 'shin.R')}
+LEG = 0.8315          # hip joint to ankle, straight
+THIGH_R = 0.062       # seated, the thighs rest on the cushion: sit() puts the hip joint this far above the seat
+KNEE_R = 0.052        # the knee's ball: kneeling, the knee rests on the floor this far below the joint
+SIDES = (('L', 1), ('R', -1))
+SOURCES = ('landmarks', 'rig', 'manual')
+REACH = 0.98          # a hand or foot target is kept inside this much of its chain's length
+# the ratios that carry the mannequin's numbers onto a fitted figure, each the mannequin's literal over the length it goes with
+EYES_UP, EYES_FWD, HEAD_C = 0.118 / 0.23, 0.085 / 0.23, 0.11 / 0.23
+WALK_STEP, WALK_LIFT = 0.6, 0.1
+
+
+def _sub(a, b): return tuple(x - y for x, y in zip(a, b))
+def _add(a, b): return tuple(x + y for x, y in zip(a, b))
+def _mul(a, k): return tuple(x * k for x in a)
+def _len(a): return math.sqrt(sum(x * x for x in a))
+def _unit(a):
+    n = _len(a); return _mul(a, 1.0 / n) if n > 1e-12 else (0.0, 0.0, 0.0)
+def _avg(f): return (f('L') + f('R')) / 2.0
+def _bone_len(b, n): return _len(_sub(b[n][1], b[n][0]))
+def _tup(v): return tuple(float(x) for x in v)
+
+
+def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit):
+    """body-unit proportions from body-unit bones and the record's other numbers"""
+    hip_h = _avg(lambda s: b['thigh.' + s][0][2]); hip_x = _avg(lambda s: abs(b['thigh.' + s][0][0]))
+    shoulder_h = _avg(lambda s: b['uarm.' + s][0][2]); shoulder_x = _avg(lambda s: abs(b['uarm.' + s][0][0]))
+    leg = _avg(lambda s: _len(_sub(b['shin.' + s][1], b['thigh.' + s][0])))
+    hb = b['head'][0]; head_len = _bone_len(b, 'head'); lk = leg / LEG
+    return dict(units='body', mannequin=False, source=source, fit=fit, bones={n: (_tup(h), _tup(t)) for n, (h, t) in b.items()},
+                hip_h=hip_h, hip_x=hip_x, knee_h=_avg(lambda s: b['shin.' + s][0][2]), ankle_h=_avg(lambda s: b['shin.' + s][1][2]),
+                leg=leg, shoulder_h=shoulder_h, shoulder_x=shoulder_x,
+                arm=_avg(lambda s: sum(_bone_len(b, n + s) for n in ('uarm.', 'farm.', 'hand.'))),
+                neck_h=b['neck'][0][2], head_base=hb[2], head_len=head_len, head_top=head_top,
+                thigh_r=thigh_r, half_width=half_width, half_depth=half_depth,
+                kneel_drop=_avg(lambda s: b['shin.' + s][0][2]) - KNEE_R, lie_lift=(half_depth, half_width), lie_pelvis=hip_h + 0.03,
+                head_c=(HEAD_C * head_len, 0.0), eyes=(eyes[2] - hb[2], hb[1] - eyes[1]),
+                top=((head_top - hb[2]) * 0.235 / 0.23, 0.0), chin=(0.005 / 0.23 * head_len, 0.07 / 0.23 * head_len),
+                breadth=(1.05 * half_width, 0.8 * half_width), raised=0.3 * (shoulder_h - hip_h) / 0.44, mid=head_top / 2 - hb[2],
+                wk=hip_x / 0.09, lk=lk, dk=half_depth / 0.12, foot_x=1.11 * hip_x, turn_z=_avg(lambda s: b['shin.' + s][1][2]) + 0.06 * lk)
+
+
+MANNEQUIN = dict(_derive({n: (h, t) for n, (h, t, p) in BONES.items()}, (0, -0.085, 1.588), 1.70, THIGH_R, 0.2, 0.12, 'manual', 'the kit mannequin'),
+                 # today's literals, one by one (the derived values above are within 2 % of them; these are what the code keyed)
+                 mannequin=True, hip_h=0.92, hip_x=0.09, knee_h=0.5, ankle_h=0.09, leg=LEG, shoulder_h=1.36, shoulder_x=0.18,
+                 neck_h=1.36, head_base=1.47, head_len=0.23, head_top=1.70, thigh_r=THIGH_R, kneel_drop=0.44, lie_lift=(0.12, 0.2),
+                 lie_pelvis=0.95, head_c=(0.11, 0.0), eyes=(0.118, 0.085), top=(0.235, 0.0), chin=(0.005, 0.07), breadth=(0.21, 0.16),
+                 raised=0.3, mid=-0.62, wk=1.0, lk=1.0, dk=1.0, foot_x=0.1, turn_z=0.15, half_width=0.2, half_depth=0.12)
+
+
+def is_mannequin(P): return P is None or bool(P.get('mannequin'))
+
+
+# ---------------------------------------------------------------- records (metres)
+def _record(j, H_, height, source, fit, eyes=None, head_top=None, thigh_r=None, half_width=None, half_depth=None):
+    """a record at `height` from joints j {bone: (head, tail)} in metres of a body H_ tall; what is not given comes from the
+    mannequin's ratios (eyes on the head's line, the thighs' radius by the leg, the torso's half breadths by the shoulders)"""
+    k = H / H_; b = {n: (_mul(h, k), _mul(t, k)) for n, (h, t) in j.items()}       # body units, to derive the defaults
+    head_len = _bone_len(b, 'head'); hb = b['head'][0]
+    leg = _avg(lambda s: _len(_sub(b['shin.' + s][1], b['thigh.' + s][0])))
+    shoulder = _avg(lambda s: b['uarm.' + s][0][2]) - _avg(lambda s: b['thigh.' + s][0][2])
+    d = dict(eyes=_mul(eyes, k) if eyes else (hb[0], hb[1] - EYES_FWD * head_len, hb[2] + EYES_UP * head_len),
+             head_top=head_top * k if head_top else b['head'][1][2],
+             thigh_r=thigh_r * k if thigh_r else THIGH_R * leg / LEG,
+             half_width=half_width * k if half_width else 1.11 * _avg(lambda s: abs(b['uarm.' + s][0][0])),
+             half_depth=half_depth * k if half_depth else 0.12 * shoulder / 0.44)
+    m = height / H                                                                 # body units -> metres at height
+    return dict(source=source, fit=fit, bones={n: [_r(_mul(b[n][0], m)), _r(_mul(b[n][1], m))] for n in BONES},
+                eyes=_r(_mul(d['eyes'], m)), head_top=_r1(d['head_top'] * m), thigh_r=_r1(d['thigh_r'] * m),
+                half_width=_r1(d['half_width'] * m), half_depth=_r1(d['half_depth'] * m))
+def _r1(v): return round(float(v), 5)
+def _r(p): return [_r1(v) for v in p]
+
+
+def from_landmarks(L, height):
+    """a record from rig_fit.landmarks()' dict (a T-pose mesh facing -Y, feet on z 0, L['H'] tall): the spike's char_rig
+    joints, then each arm turned to hang along the kit's rest arm (the shoulder kept, each segment's length kept)"""
+    j = {}
+    for s, x in SIDES:
+        sx, hx = L['shoulder_x'], L['hand_x']; sh = (x * sx, L['arm_y'], L['arm_z']); p = sh
+        for n, f in (('uarm.', 0.45), ('farm.', 0.35), ('hand.', 0.2)):
+            h0, t0 = BONES[n + s][:2]; q = _add(p, _mul(_unit(_sub(t0, h0)), f * (hx - sx))); j[n + s] = (p, q); p = q
+        lx, ly = x * L['leg_x'], L['leg_y']
+        j['thigh.' + s] = ((lx, ly, L['hip']), (lx, ly - 0.01, L['knee']))
+        j['shin.' + s] = ((lx, ly - 0.01, L['knee']), (lx, ly, L['ankle']))
+        j['foot.' + s] = ((lx, ly, L['ankle']), (lx, L['toe_y'], 0.02 * L['H']))
+    j['hips'] = ((0, L['leg_y'], L['hip']), (0, L['leg_y'], L['hip'] + 0.07 * L['H']))
+    j['spine'] = (j['hips'][1], (0, L['arm_y'], L['neck']))
+    j['neck'] = ((0, L['arm_y'], L['neck']), (0, L['arm_y'], L['head']))
+    j['head'] = ((0, L['arm_y'], L['head']), (0, L['arm_y'], L['H']))
+    return _record(j, L['H'], height, 'landmarks', 'body.from_landmarks v1', thigh_r=L.get('thigh_r'),
+                   half_width=L.get('half_width'), half_depth=L.get('half_depth'))
+
+
+def from_rest_bones(bones, height, source='rig'):
+    """a record from a rig's rest bones {kit bone: (head, tail)} in metres, in the kit's rest pose, `height` tall"""
+    return _record({n: (_tup(bones[n][0]), _tup(bones[n][1])) for n in BONES}, float(height), float(height), source, 'body.from_rest_bones v1')
+
+
+def mannequin_record(height=H):
+    """the mannequin as a record at `height` (a fitted figure that has the mannequin's shape)"""
+    return from_rest_bones({n: (_mul(h, height / H), _mul(t, height / H)) for n, (h, t, p) in BONES.items()}, height, 'manual')
+
+
+def load(path, height=None):
+    """a record from a file: a landmarks fixture (tools/previz/fixtures/proportions/), a model.json, a record; or 'mannequin'"""
+    if path == 'mannequin': return mannequin_record(height or H)
+    with open(path) as fh: d = json.load(fh)
+    if 'landmarks' in d: return from_landmarks(d['landmarks'], height or d['landmarks']['H'])
+    return d['proportions'] if 'proportions' in d else d
+
+
+def from_record(block, height=None):
+    """body-unit proportions from a record in metres at `height` (the model's; default the record's head_top)"""
+    h = float(height or block['head_top']); k = H / h
+    b = {n: (_mul(_tup(block['bones'][n][0]), k), _mul(_tup(block['bones'][n][1]), k)) for n in BONES}
+    return _derive(b, _mul(_tup(block['eyes']), k), float(block['head_top']) * k, float(block['thigh_r']) * k,
+                   float(block['half_width']) * k, float(block['half_depth']) * k, block.get('source', 'manual'), block.get('fit', ''))
+
+
+def proportions(x, height=None):
+    """P from a record (metres) or P itself (units 'body'); None is the mannequin"""
+    if x is None: return MANNEQUIN
+    return x if x.get('units') == 'body' else from_record(x, height)
+
+
+def record_height(block):
+    return float(block['head_top'])
+
+
+def check(block, height=None):
+    """a record's problems, one plain line each ([] when it is good); height: the model's, when it has one"""
+    if not isinstance(block, dict): return ['an object with source, fit, bones, eyes, head_top, thigh_r, half_width, half_depth']
+    out = []
+    if block.get('source') not in SOURCES: out.append('source: one of %s (got %r)' % (', '.join(SOURCES), block.get('source')))
+    bs = block.get('bones')
+    if not isinstance(bs, dict): return out + ['bones: an object with the 16 kit bones, each [head, tail]']
+    pt = lambda v: isinstance(v, (list, tuple)) and len(v) == 3 and all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in v)
+    missing = [n for n in BONES if n not in bs]
+    if missing: out.append('bones: missing %s (all 16 kit bones are needed)' % ', '.join(missing))
+    bad = [n for n in BONES if n in bs and not (isinstance(bs[n], (list, tuple)) and len(bs[n]) == 2 and pt(bs[n][0]) and pt(bs[n][1]))]
+    if bad: out.append('bones: %s not [[x, y, z], [x, y, z]]' % ', '.join(bad))
+    extra = sorted(set(bs) - set(BONES))
+    if extra: out.append('bones: %s not a kit bone' % ', '.join(extra))
+    for k_ in ('head_top', 'thigh_r', 'half_width', 'half_depth'):
+        v = block.get(k_)
+        if not (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0): out.append('%s: a number above 0 (got %r)' % (k_, v))
+    if not pt(block.get('eyes')): out.append('eyes: a point [x, y, z] (got %r)' % (block.get('eyes'),))
+    if out: return out
+    b = {n: (_tup(bs[n][0]), _tup(bs[n][1])) for n in BONES}
+    short = [n for n in BONES if _bone_len(b, n) <= 1e-4]
+    if short: out.append('bones: %s has no length' % ', '.join(short))
+    for n in [n for n in BONES if n.endswith('.L')]:
+        r = n[:-1] + 'R'; far = max(max(abs(b[n][i][0] + b[r][i][0]), abs(b[n][i][1] - b[r][i][1]), abs(b[n][i][2] - b[r][i][2])) for i in (0, 1))
+        if far > 0.01: out.append('bones: %s and %s are not mirrored (%.3f m apart)' % (n, r, far))
+    top = float(block['head_top']); hh = height if height is not None else top
+    z = [('ankle', _avg(lambda s: b['shin.' + s][1][2])), ('knee', _avg(lambda s: b['shin.' + s][0][2])), ('hip', _avg(lambda s: b['thigh.' + s][0][2])),
+         ('shoulder', _avg(lambda s: b['uarm.' + s][0][2])), ('neck', b['neck'][0][2]), ('head base', b['head'][0][2]), ('head top', top)]
+    order = 0.0 < z[0][1] < z[1][1] < z[2][1] < z[3][1] <= z[4][1] < z[5][1] < z[6][1] <= hh + 0.02
+    if not order:
+        out.append('bones: the heights are out of order (want 0 < ankle < knee < hip < shoulder <= neck < head base < head top '
+                   '<= height + 0.02; got %s)' % ', '.join('%s %.3f' % (n, v) for n, v in z))
+    if not b['head'][0][2] <= block['eyes'][2] <= top: out.append('eyes: at %.3f m, outside the head (%.3f to %.3f)' % (block['eyes'][2], b['head'][0][2], top))
+    if height is not None and abs(top - height) > 0.02: out.append('head_top: %.3f m, not within 0.02 of the height %.3f' % (top, height))
+    return out
+
+
+# ---------------------------------------------------------------- the figure's armature and its helpers' sums (body units)
+def bones(P):
+    """{bone: (head, tail, parent)}: the armature to build. The mannequin's is BONES itself"""
+    if is_mannequin(P): return BONES
+    return {n: (tuple(P['bones'][n][0]), tuple(P['bones'][n][1]), BONES[n][2]) for n in BONES}
+
+
+def _between(xs, ys, v):
+    """piecewise-linear through (xs, ys), straight on past both ends at the end segments' slopes"""
+    i = 1
+    while i < len(xs) - 1 and v > xs[i]: i += 1
+    return ys[i - 1] + (ys[i] - ys[i - 1]) * (v - xs[i - 1]) / (xs[i] - xs[i - 1])
+
+
+def map(P, p):
+    """a point in the mannequin's body coords moved onto this figure: z through the anchors floor, ankle, knee, hip,
+    shoulder, head base and head top; x by the breadth (the hips' ratio up to the hips, the shoulders' from the shoulders,
+    between them in between); y by the depth. The mannequin's is p itself"""
+    if is_mannequin(P): return p
+    x, y, z = p; M = MANNEQUIN
+    zs = (0.0, M['ankle_h'], M['knee_h'], M['hip_h'], M['shoulder_h'], M['head_base'], M['head_top'])
+    zf = (0.0, P['ankle_h'], P['knee_h'], P['hip_h'], P['shoulder_h'], P['head_base'], P['head_top'])
+    u = min(1.0, max(0.0, (z - M['hip_h']) / (M['shoulder_h'] - M['hip_h'])))
+    w = P['wk'] + (P['shoulder_x'] / M['shoulder_x'] - P['wk']) * u
+    return (x * w, y * P['dk'], _between(zs, zf, z))
+
+
+def shoulder(P, side): return tuple(bones(P)['uarm.' + side][0])
+
+
+def in_reach(P, side, p):
+    """p (body coords) kept within REACH of the arm's length from its shoulder"""
+    sh = shoulder(P, side); d = _sub(p, sh); n = _len(d); r = REACH * P['arm']
+    return p if n <= r else _add(sh, _mul(d, r / n))
+
+
+def hand(P, preset, x, tip):
+    """a HANDS preset's fingertip (mannequin body coords) on this figure, inside its reach; 'lap' lands on the fitted thighs.
+    The mannequin's is tip itself"""
+    if is_mannequin(P): return tip
+    if preset == 'lap':
+        thigh = _avg(lambda s: _bone_len(bones(P), 'thigh.' + s))
+        p = (x * P['hip_x'] * 0.12 / 0.09, -thigh * 0.38 / 0.4205, P['hip_h'] + P['thigh_r'] * 0.08 / THIGH_R)
+    else:
+        p = map(P, tip)
+    return in_reach(P, 'L' if x > 0 else 'R', p)
+
+
+def sit_root_z(P, seat_z, s):
+    """the root's world z that puts the hip joint P.thigh_r above the cushion top (s: the figure's scale)"""
+    return seat_z - (P['hip_h'] - P['thigh_r']) * s
+
+
+def sit_feet(P, x, width, feet_fwd, fz):
+    """a seated figure's ankle target (body coords): feet_fwd forward on the floor (fz: the floor's ankle height in body
+    coords). A fitted figure whose legs cannot reach the floor lets its feet hang, at full reach below the knees, never
+    below the floor. (The mannequin keys as it always has.) Returns (target, hanging)"""
+    t = (x * width * P['wk'], -feet_fwd * P['lk'], fz)
+    if is_mannequin(P): return t, False
+    hip = (x * P['hip_x'], 0.0, P['hip_h'])
+    if _len(_sub(t, hip)) <= REACH * P['leg']: return t, False
+    B = bones(P); s_ = 'L' if x > 0 else 'R'
+    return (t[0], -_bone_len(B, 'thigh.' + s_), max(fz, P['hip_h'] - REACH * _bone_len(B, 'shin.' + s_))), True
+
+
+def walk_defaults(P, step=None, lift=None):
+    """walk()'s step (m along the path) and foot lift (body units) for this figure: 0.6 and 0.1 scaled by its leg only, so
+    a mannequin of any height keeps 0.6 and 0.1"""
+    return (WALK_STEP * P['lk'] if step is None else step), (WALK_LIFT * P['lk'] if lift is None else lift)
+
+
+def walk_drop(P, Lr, feet):
+    """how far walk() lowers the hips so both legs (Lr long) reach their feet: feet = [(dx, dy, z)], each foot's offset from
+    its hip joint along the floor and its height (body units). 0 when no leg needs it, never negative"""
+    need = 0.0
+    for dx, dy, z in feet:
+        hd = min(math.hypot(dx, dy), Lr * 0.999)
+        need = max(need, (P['hip_h'] - math.sqrt(Lr * Lr - hd * hd)) - z)
+    return max(0.0, need)
+
+
+def reach_past(P, shoulder_pt, p):
+    """how far (body units) p is past the arm's reach (REACH of its length) from the shoulder; 0 within it"""
+    return max(0.0, _len(_sub(p, shoulder_pt)) - REACH * P['arm'])
