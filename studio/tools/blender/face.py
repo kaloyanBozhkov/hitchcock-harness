@@ -556,7 +556,7 @@ def grid(S, centre, size, cells, lift, y0, atlas_w, cell=0, sub=SUB):
     """A patch on the face: COLS x ROWS quads centred on centre (x, z world) of size (w, h), each vertex at the
     front-most of the lifted face samples (sub x sub a quad) in the quads it touches; UVs over cell `cell` of the atlas (cells (w, h) px,
     atlas_w px wide, half a pixel in from each edge). Returns {co, quads, uv (a pair per loop), misses: the vertices with
-    no face behind them, put on the middle's plane; relief_m: how far the face behind it ranges front to back;
+    no face behind them, put on the middle's plane (the samples' median when the middle has none); relief_m: how far the face behind it ranges front to back;
     pushed_m: the most a vertex moved forward}"""
     (cx, cz), (w, h), (cw, ch) = centre, size, cells
     fwd = Vector(FWD)
@@ -567,7 +567,8 @@ def grid(S, centre, size, cells, lift, y0, atlas_w, cell=0, sub=SUB):
             loc, nor, _, _ = S['bvh'].ray_cast(Vector((cx - w / 2 + w * c / (COLS * sub), y0, cz - h / 2 + h * r / (ROWS * sub))), fwd)
             if loc is not None:
                 Y[r, c] = loc.y - lift / max(abs(nor.y), 0.3)
-    D, misses = hug(Y, mid.y - lift, sub=sub)
+    back = mid.y - lift if mid is not None else float(np.nanmedian(Y)) if not np.isnan(Y).all() else y0
+    D, misses = hug(Y, back, sub=sub)           # a vertex with no face behind it: on the middle's plane (the samples')
     co = [(cx - w / 2 + w * c / COLS, float(D[r, c]), cz - h / 2 + h * r / ROWS) for r in range(ROWS + 1) for c in range(COLS + 1)]
     at = lambda r, c: r * (COLS + 1) + c
     quads = [(at(r, c), at(r, c + 1), at(r + 1, c + 1), at(r + 1, c)) for r in range(ROWS) for c in range(COLS)]
