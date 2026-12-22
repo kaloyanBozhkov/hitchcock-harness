@@ -22,7 +22,9 @@ The texture route, in this order:
      backing, all one size). Written to v<N>/face/<name>.png; the atlas of them (image k in cell k) is packed;
   3. the card, <CID>-mouth: a COLS x ROWS grid of quads built from data (never bpy.ops: #65), centred on the mouth,
      the painted mouth's box x 1.2 (at least 0.22 of the head's width; --mouth-w W metres), as wide as the images are
-     to their height; each vertex ray-projected onto the face from the front and lifted LIFT x (height / 1.70) off it.
+     to their height; the face behind it ray-sampled from the front SUB x SUB times a quad and lifted LIFT x (height /
+     1.70) off it, each vertex at the front-most sample of the quads it touches (so no relief between vertices, a
+     moulded moustache, pokes through): flat on a flat face, curved on a round one.
      Vertex group head at 1.0 on every vertex (kit/cast.py swap() binds it and it rides the head), hh_face "mouth",
      hh_mouth 0 (the index into face.images: the image it shows) and hh_images (the names). Its material shows cell
      hh_mouth of the atlas: an Attribute node (Object, hh_mouth) moves the UV, at the style's texture_filter. It casts
@@ -57,6 +59,7 @@ import face_find, mouths, model as models
 
 GRID = 160                      # the face map's rays across and down
 COLS, ROWS = 12, 6              # the card's quads
+SUB = 4                         # the face behind the card sampled this many times a quad, across and down
 GROW = 1.2                      # the card: the painted mouth's box x this
 LEAST_W = 0.22                  # and at least this share of the head's width (the spike's)
 LIFT = 0.0015                   # m off the face, at 1.70 m tall (scaled by the height)
@@ -397,24 +400,29 @@ def card_material(name, atlas, n, filt, like):
 
 
 def build_card(name, S, centre, size, cells, lift, y0, atlas_w):
-    """The card mesh: COLS x ROWS quads centred on centre (x, z world) of size (w, h), each vertex ray-projected onto
-    the face from the front and lifted off it; UVs over cell 0 of the atlas (cells (w, h) px, atlas_w px wide, half a
+    """The card mesh: COLS x ROWS quads centred on centre (x, z world) of size (w, h), each vertex at the front-most of
+    the lifted face samples in the quads it touches; UVs over cell 0 of the atlas (cells (w, h) px, atlas_w px wide, half a
     pixel in from each edge). Returns (the object, misses: the vertices with no face behind them, put on the middle's
     plane)"""
     (cx, cz), (w, h), (cw, ch) = centre, size, cells
     fwd = Vector(FWD)
     mid = S['bvh'].ray_cast(Vector((cx, y0, cz)), fwd)[0]
+    Y = np.full((ROWS * SUB + 1, COLS * SUB + 1), np.nan)    # the face SUB x SUB times a quad, lifted
+    for r in range(Y.shape[0]):
+        for c in range(Y.shape[1]):
+            loc, nor, _, _ = S['bvh'].ray_cast(Vector((cx - w / 2 + w * c / (COLS * SUB), y0, cz - h / 2 + h * r / (ROWS * SUB))), fwd)
+            if loc is not None:
+                Y[r, c] = loc.y - lift / max(abs(nor.y), 0.3)
     co, misses = [], 0
     for r in range(ROWS + 1):
-        for c in range(COLS + 1):
-            x, z = cx - w / 2 + w * c / COLS, cz - h / 2 + h * r / ROWS
-            loc, nor, _, _ = S['bvh'].ray_cast(Vector((x, y0, z)), fwd)
-            if loc is None:
+        for c in range(COLS + 1):                            # the front-most of the quads it touches: nothing pokes through
+            near = Y[max(r - 1, 0) * SUB:(r + 1) * SUB + 1, max(c - 1, 0) * SUB:(c + 1) * SUB + 1]
+            if np.isnan(near).all():
                 misses += 1
                 y = mid.y - lift
             else:
-                y = loc.y - lift / max(abs(nor.y), 0.3)
-            co.append((x, y, z))
+                y = float(np.nanmin(near))
+            co.append((cx - w / 2 + w * c / COLS, y, cz - h / 2 + h * r / ROWS))
     at = lambda r, c: r * (COLS + 1) + c
     quads = [(at(r, c), at(r, c + 1), at(r + 1, c + 1), at(r + 1, c)) for r in range(ROWS) for c in range(COLS)]
     me = bpy.data.meshes.new(name)
@@ -540,7 +548,8 @@ def sheet(body, card, labels, head, out):
     card.animation_data_clear()
     card['hh_mouth'] = 0
     shutil.rmtree(tmp, ignore_errors=True)
-    blank = np.full_like(cols[0], 0.5)
+    blank = np.empty_like(cols[0])
+    blank[:] = cols[0][0, 0]                                  # the background
     rows = [cols[i:i + PER_ROW] + [blank] * (PER_ROW - len(cols[i:i + PER_ROW]) if len(cols) > PER_ROW else 0)
             for i in range(0, len(cols), PER_ROW)]
     save_png(np.concatenate([np.concatenate(r, axis=1) for r in rows], axis=0), out, 'mouth-sheet')
@@ -657,7 +666,7 @@ def run(A):
         lab = mouths.labels(shapes, names)
         info['sheet'] = sheet(body, card, lab, head, os.path.join(tmp, 'mouth-sheet.png'))
         marks = [(b, (0.9, 0.1, 0.1))] + [(e, (0.1, 0.3, 0.9)) for e in found['eyes'] or ()] + [(zone, (0.1, 0.8, 0.2))]
-        save_png(face_find.front_image(fm['rgb'], fm['hit'], fm['xs'], fm['zs'], marks, step=0.05 if head['w'] > 0.25 else 0.02),
+        save_png(face_find.front_image(fm['rgb'], fm['hit'], fm['xs'], fm['zs'], marks, step=0.05 if head['w'] > 0.3 else 0.04 if head['w'] > 0.15 else 0.02),
                  os.path.join(tmp, 'face-front.png'), 'face-front')
         failed = reasons(info)
         record = dict(rec, face=face_record('texture', shapes, names), checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))

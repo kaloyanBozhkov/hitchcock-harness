@@ -71,6 +71,15 @@ class TestFind(unittest.TestCase):
         f = face_find.find(*face_map(EYES + [MOUTH, (-0.005, 0.005, 0.085, 0.095, PINK)]), XS, ZS, 0.2, 0.2)
         self.assertAlmostEqual(f['mouth']['z'], 0.0575, delta=0.003)
 
+    def test_cheeks_and_brows_are_pairs_not_mouths(self):
+        cheeks = [(-0.07, -0.045, 0.05, 0.08, PINK), (0.045, 0.07, 0.05, 0.08, PINK)]
+        brows = [(-0.06, -0.03, 0.155, 0.16, DARK), (0.03, 0.06, 0.155, 0.16, DARK)]
+        f = face_find.find(*face_map(EYES + brows + cheeks + [(-0.02, 0.02, 0.06, 0.065, DARK)]), XS, ZS, 0.2, 0.2)
+        self.assertAlmostEqual(f['mouth']['x'], 0.0, delta=0.003)
+        self.assertAlmostEqual(f['mouth']['z'], 0.0625, delta=0.003)
+        g = face_find.find(*face_map(brows + [(-0.06, -0.03, 0.08, 0.11, DARK), (0.03, 0.06, 0.08, 0.11, DARK)]), XS, ZS, 0.2, 0.2)
+        self.assertIsNone(g['mouth'])                         # with the brows as the eyes, the eyes are no mouth
+
     def test_a_band_across_the_face_is_not_a_mouth(self):
         f = face_find.find(*face_map(EYES + [(-0.08, 0.08, 0.05, 0.06, DARK)]), XS, ZS, 0.2, 0.2)
         self.assertIsNone(f['mouth'])

@@ -5,10 +5,12 @@ The face map is face.py's: a grid of front rays over the head box (rows from the
 figure's centre line), z above the head base.
     the skin   the median colour of the hits
     features   hits more than DELTA_E (CIE76, in Lab) from the skin, grouped into 4-connected components
-    the eyes   the best pair in the upper (1 - EYES_UP) of the head, mirrored about x = 0 within MIRROR of the head
-               width, at about the same height, of similar size
-    the mouth  the largest component below the eyes (below MOUTH_UP of the head without them), its centre within
-               MOUTH_X of the head width of the centre line (an off-centre mouth too), no wider than MOUTH_W of it
+    pairs      two components mirrored about x = 0 within MIRROR of the head width, at about the same height, of
+               similar size (eyes, brows, cheeks)
+    the eyes   the best pair in the upper (1 - EYES_UP) of the head
+    the mouth  the largest component below the eyes (below MOUTH_UP of the head without them) that is in no pair, its
+               centre within MOUTH_X of the head width of the centre line (an off-centre mouth too), no wider than
+               MOUTH_W of it
 Not found: the mouth at the art set's RATIO of the head's height above its base (pixel 0.23, blocky; smooth 0.30,
 cute), "found_by": "ratio"; face.py prints a WARN.
 
@@ -29,6 +31,8 @@ EYES_UP = 0.35          # the eyes are in the upper 65 % of the head box
 MIRROR = 0.15           # the eyes mirrored about x = 0 within this share of the head width
 EYES_DZ = 0.1           # and at the same height within this share of its height
 EYES_SIZE = 0.4         # the smaller eye at least this share of the larger's cells
+EYE_W = 0.35            # an eye no wider than this share of the head width
+SIDE = 0.05             # each of a pair at least this share of the head width off the centre line
 MOUTH_X = 0.20          # the mouth's centre within this share of the head width of the centre line
 MOUTH_W = 0.6           # and no wider than this share of it (a band across the face is not a mouth)
 MOUTH_UP = 0.5          # without eyes, the mouth's centre below this share of the head's height
@@ -94,24 +98,27 @@ def box(cells, xs, zs):
             'cells': len(cells)}
 
 
-def _eyes(boxes, head_w, head_h):
-    """The best mirrored pair of boxes in the upper head: ([left, right], score) or (None, 0). Left is the figure's
-    left, +x"""
-    up = [b for b in boxes if b['z'] >= EYES_UP * head_h and b['w'] <= 0.35 * head_w]
-    best, score = None, 0.0
-    for a in up:
-        for b in up:
-            if not (a['x'] > 0 > b['x']):
+def _pairs(boxes, head_w, head_h):
+    """Every mirrored pair of boxes, ([left, right], score), the best first: one each side of the centre line (at least
+    SIDE of the head width off it), mirrored about x = 0 within MIRROR of the head width, at the same height within
+    EYES_DZ of its height, the smaller at least EYES_SIZE of the larger. Left is the figure's left, +x"""
+    out = []
+    for a in boxes:
+        for b in boxes:
+            if not (a['x'] > SIDE * head_w and b['x'] < -SIDE * head_w):
                 continue
             mirror = abs(a['x'] + b['x']) / (MIRROR * head_w)
             dz = abs(a['z'] - b['z']) / (EYES_DZ * head_h)
             size = min(a['cells'], b['cells']) / max(a['cells'], b['cells'])
-            if mirror > 1 or dz > 1 or size < EYES_SIZE:
-                continue
-            s = size * (1 - mirror) * (1 - dz)
-            if s > score:
-                best, score = [a, b], s
-    return best, round(score, 4)
+            if mirror <= 1 and dz <= 1 and size >= EYES_SIZE:
+                out.append(([a, b], round(size * (1 - mirror) * (1 - dz), 4)))
+    return sorted(out, key=lambda p: -p[1])
+
+
+def _eyes(pairs, head_w, head_h):
+    """The best pair in the upper head, no wider than EYE_W of it each: ([left, right], score) or (None, 0)"""
+    up = [p for p in pairs if all(b['z'] >= EYES_UP * head_h and b['w'] <= EYE_W * head_w for b in p[0])]
+    return up[0] if up else (None, 0.0)
 
 
 def find(rgb, hit, xs, zs, head_w, head_h):
@@ -125,9 +132,12 @@ def find(rgb, hit, xs, zs, head_w, head_h):
     mask = features(rgb, hit, sk)
     comps = [c for c in components(mask) if len(c) >= MIN_CELLS]
     boxes = [box(c, xs, zs) for c in comps]
-    eyes, score = _eyes(boxes, head_w, head_h)
+    pairs = _pairs(boxes, head_w, head_h)
+    eyes, score = _eyes(pairs, head_w, head_h)
+    paired = {id(b) for p, _ in pairs for b in p}            # eyes, brows, cheeks: a mouth has no twin
     below = min(e['z0'] for e in eyes) if eyes else MOUTH_UP * head_h
-    mouths = [b for b in boxes if b['z'] < below and abs(b['x']) <= MOUTH_X * head_w and b['w'] <= MOUTH_W * head_w]
+    mouths = [b for b in boxes if b['z'] < below and abs(b['x']) <= MOUTH_X * head_w and b['w'] <= MOUTH_W * head_w
+              and id(b) not in paired]
     mouth = max(mouths, key=lambda b: b['cells']) if mouths else None
     return {'skin': [round(float(v), 4) for v in sk], 'features': int(mask.sum()), 'eyes': eyes, 'eyes_score': score,
             'mouth': mouth, 'below': round(float(below), 5), 'mask': mask}
