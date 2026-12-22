@@ -18,7 +18,8 @@ Path A, in this order:
   3. the joints on the seams (meshfit.seam_joints: a rigid part turns about the middle of its seam, so the seam stays
      shut), the arms turned to hang as the kit's (rest_bones: the shoulder and the lengths kept) and the proportions
      rewritten from them (body.from_rest_bones; source landmarks, fit "rig A shoulder clearance, joints on seams v1",
-     the measured bands kept); to_kit_rest() turns the mesh's arms from the T-pose onto them about their joints;
+     the torso's measured half breadths, thigh_r the thigh part's back behind the hip joint: seated, it is under it);
+     to_kit_rest() turns the mesh's arms from the T-pose onto them about their joints;
   4. joint_test(): each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90 degrees
      forward, the neck turned 60 degrees; the tear metrics on each (tear(); meshfit.LIMITS), and the static ones;
   5. contract(), #14's bind contract (kit/cast.py): an identity transform, the top within 0.02 m of the height, every
@@ -572,16 +573,13 @@ def path_a(mesh, height, folder, info):
         m = (zone == meshfit.ZONES.index(c)) & (seam > 0) & (np.abs(v[:, axis] - at) < 10 * meshfit.EPS)
         if m.any() and not c.startswith('uarm'):
             info['joints_off_seams_m'][c] = round(math.dist(v[m].mean(0), tpose[c][0]), 4)
-            if c == 'head':
-                info['dbg_head'] = {'n': int(m.sum()), 'mean': np.round(v[m].mean(0), 4).tolist(), 'lo': np.round(v[m].min(0), 4).tolist(),
-                                    'hi': np.round(v[m].max(0), 4).tolist(), 'joint': tpose[c][0],
-                                    'hist_x': np.histogram(v[m][:, 0], 10)[0].tolist(), 'edges_x': np.round(np.histogram(v[m][:, 0], 10)[1], 3).tolist(),
-                                    'hist_y': np.histogram(v[m][:, 1], 10)[0].tolist(), 'edges_y': np.round(np.histogram(v[m][:, 1], 10)[1], 3).tolist()}
     was = tpose_bones(body.from_landmarks(L, L['H']))
     info['joints_from_landmarks_m'] = {b: round(math.dist(tpose[b][0], was[b][0]), 4) for b in body.BONES}
-    new = dict(body.from_rest_bones(rest_bones(tpose), height, 'landmarks'), fit=FIT_A,
-               **{k: round(L[k] + (L['leg_y'] - tpose['thigh.L'][0][1] if k == 'thigh_r' else 0), 5)
-                  for k in ('thigh_r', 'half_width', 'half_depth') if k in L})
+    thighs = np.isin(zone, [meshfit.ZONES.index('thigh.' + d) for d in 'LR'])
+    bands = {k: L[k] for k in ('half_width', 'half_depth') if k in L}
+    if thighs.any():                                 # seated, the thigh part's back is under the hip joint
+        bands['thigh_r'] = float(v[thighs, 1].max()) - tpose['thigh.L'][0][1]
+    new = dict(body.from_rest_bones(rest_bones(tpose), height, 'landmarks'), fit=FIT_A, **{k: round(x, 5) for k, x in bands.items()})
     probs = body.check(new, height)
     if probs:
         raise Refused('the path A proportions have problems: ' + '; '.join(probs))
