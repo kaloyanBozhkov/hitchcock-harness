@@ -512,6 +512,17 @@ class AutoWeights(unittest.TestCase):
         self.assertTrue(low.any() and (~low).any())
         self.assertFalse(low[(self.v[e[:, 0], 2] > self.base) & (self.v[e[:, 1], 2] > self.base)].any())   # the head: gated
 
+    def test_short_bones_are_not_weak_gates(self):
+        """a bone under 8 % of the height (a chibi's hips, neck, shins) is short: its weakness is reported, not gated"""
+        bones = {b: ((0, 0, 0), (0, 0, 0.2)) for b in meshfit.ZONES}
+        bones.update({'hips': ((0, 0, 0.15), (0, 0, 0.22)), 'neck': ((0, 0, 0.45), (0, 0, 0.48)),
+                      'shin.L': ((0.1, 0, 0.105), (0.1, 0, 0.06)), 'shin.R': ((-0.1, 0, 0.105), (-0.1, 0, 0.06))})
+        self.assertEqual(meshfit.short_bones(bones, 1.0), ['hips', 'neck', 'shin.L', 'shin.R'])
+        self.assertEqual(meshfit.short_bones(bones, 0.5), ['neck'])     # at 0.5 m the line is 4 cm: hips and shins pass
+        self.assertIn('weak_bones_short', meshfit.NOTES)
+        self.assertIsNone(meshfit.LIMITS['auto_weights']['weak_bones_short'])
+        self.assertEqual(meshfit.LIMITS['auto_weights']['weak_bones'], 0)
+
     def test_the_leg_clamp_and_its_band(self):
         v, Z = self.v, meshfit.ZONES.index
         hip, waist = self.hips

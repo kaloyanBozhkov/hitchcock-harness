@@ -489,7 +489,8 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
         if shown: lim = None
         measure('rig.' + k_, v, 'reported' if lim is None else '<= %g' % lim, lim is None or v <= lim,
                 'worst at %s%s%s%s' % (where, ', ' + j if j else '', '; ' + meshfit.AT_BEND_NOTE if shown else '',
-                                       ''.join('; ' + n for e, n in meshfit.APART.items() if k_.endswith(e))))
+                                       ''.join('; ' + n for e, n in meshfit.APART.items() if k_.endswith(e)) +
+                                       ('; ' + meshfit.NOTES[k_] if k_ in meshfit.NOTES else '')))
 
 
 # ---------------------------------------------------------------- the control's waivers

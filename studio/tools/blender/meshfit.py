@@ -46,7 +46,7 @@ Rig path B, automatic weights (rig.py makes them in Blender; these clean them), 
     clean(rest, W, edges, base, top, shoulder_x, arm_bones, head_bone, hip, legs_top) -> (W, facts)   the five, in order
 The tear metrics (rig.py's joint test and figure_check.py's rig.* measures; LIMITS has each rig kind's): W the weights
 by ZONES (n, 16), rest and posed the vertices in the mesh's own coordinates:
-    zero_weight(W), weak_bones(W), disjoint_faces(W, start, verts), head_flaps(rest, W, base, top, under, above),
+    zero_weight(W), weak_bones(W), short_bones(bones, height), disjoint_faces(W, start, verts), head_flaps(rest, W, base, top, under, above),
     lower_edges(edges, zone, rest, waist)
     edge_stretch(rest, posed, edges, q=100, least), crack_max(rest, posed, W), head_rigid(rest, posed, M, base)
     joint_region(W, parent, child), region_edges(edges, mask), joint_collapse(rest, posed, mask, rest_bones, posed_bones),
@@ -89,7 +89,7 @@ LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0
                           'crack_max': 0.001, 'head_rigid': 0.002, 'seam_detach': 0.02,
                           'penetration_outside_joint': 0.02, 'joint_overlap': None,      # None: reported only
                           'seam_detach_at_bend': None, 'penetration_outside_joint_at_bend': None},
-          'auto_weights': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'weak_bones': 0,
+          'auto_weights': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'weak_bones': 0, 'weak_bones_short': None,
                            'edge_stretch_p999': 2.0, 'edge_stretch_max': None,   # the max reported, with its worst edges
                            'edge_stretch_p99': 1.3, 'crack_max': 0.001, 'head_rigid': 0.002,
                            'joint_stretch_p99': 1.5, 'joint_collapse': 0.75,     # a share of collapse_ceiling()
@@ -101,6 +101,8 @@ AT_LEAST = ('joint_collapse',)                          # a limit that is a floo
 IN_JOINT_TEST = ('joint_stretch_p99', 'joint_collapse', 'joint_stretch_p99_seated', 'joint_stretch_p99_swing')  # rig.py's
 SHORT = {'auto_weights': 0.001}   # path B's stretch: only edges this long (m) or longer (a sliver's ratio shows nothing)
 WEAK = 0.5                  # weak_bones: a kit bone with no vertex at this weight or more moves nothing of its own
+SHORT_BONE = 0.08           # a bone shorter than this share of the height: no vertex at WEAK expected (weak_bones_short)
+NOTES = {'weak_bones_short': 'bone shorter than 8% of height: a vertex at 0.5 or more is not expected'}
 # Path B's stretch reported apart (the owner's calls), <metric><end>, by APART's end, each with its note:
 #   _seated  seated or kneeling (rig.py's sit and kneel bends, figure_check.py's seated and kneeling frames) and _swing,
 #            the walk's hip (rig.py's walk hip bends, figure_check.py's walk frames): only SPLIT, and only over the edges
@@ -662,6 +664,12 @@ def weak_bones(W, least=WEAK):
     """The kit bones (names) with no vertex at least this weight: they move nothing of their own"""
     W = np.asarray(W)
     return [b for k, b in enumerate(ZONES) if not len(W) or W[:, k].max() < least]
+
+
+def short_bones(bones, height, share=SHORT_BONE):
+    """The kit bones ({bone: (head, tail)}) shorter than share of the height: a chibi's hips, neck and shins, whose
+    vertices all share them with their neighbours (weak_bones_short, reported)"""
+    return [b for b in ZONES if math.dist(*bones[b]) < share * height]
 
 
 def lower_edges(edges, zone, rest, waist):

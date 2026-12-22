@@ -458,10 +458,13 @@ class Layout(object):
         self.face_zone = self.zone[self.verts[self.start[:-1]]]
 
     def static(self, rec, kind):
-        """zero_weight, weak_bones (how many), disjoint_faces, head_flaps (the head base and top from the record, metres)"""
+        """zero_weight, weak_bones and weak_bones_short (how many: the weak bones at least, and under, meshfit.SHORT_BONE
+        of the height long), disjoint_faces, head_flaps (the head base and top from the record, metres)"""
         under, above = meshfit.FLAPS[kind]
         hb = rec['bones']['head'][0][2]
-        return {'zero_weight': meshfit.zero_weight(self.W), 'weak_bones': len(meshfit.weak_bones(self.W)),
+        weak, short = meshfit.weak_bones(self.W), meshfit.short_bones(rec['bones'], rec['head_top'])
+        return {'zero_weight': meshfit.zero_weight(self.W), 'weak_bones': len([b for b in weak if b not in short]),
+                'weak_bones_short': len([b for b in weak if b in short]),
                 'disjoint_faces': meshfit.disjoint_faces(self.W, self.start, self.verts),
                 'head_flaps': meshfit.head_flaps(self.rest, self.W, hb, rec['head_top'], under, above)}
 
@@ -609,6 +612,8 @@ def judged(values, kind, limits=None):
             for end, note in meshfit.APART.items():
                 if k.endswith(end):
                     out[k]['note'] = note
+            if k in meshfit.NOTES:
+                out[k]['note'] = meshfit.NOTES[k]
     return out
 
 
