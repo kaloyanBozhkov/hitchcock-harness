@@ -64,7 +64,6 @@ LOOSE = 0.2                 # a loose piece with this share of its faces outside
 EPS = 1e-6                  # a corner this close (m) to a cut lies on it (bmesh's bisect distance)
 ON = 5e-4                   # head_flaps: a vertex this far (m) above the head base is above it (the neck's cap is on it)
 COINCIDENT = 1e-4           # crack_max: vertices this close (m) at rest are one point
-LEG_PAD = 0.01              # the leg's column: the ankle seam's box this much of the height wider
 MOVED, BENT = 0.02, 15.0    # path A fails a hip joint this far (m) off the leg line, or a rest leg bent this many degrees
 LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 1.01,
                           'crack_max': 0.001, 'head_rigid': 0.002, 'seam_detach': 0.02,
@@ -551,8 +550,8 @@ def chain_bends(bones):
 def seam_joints(v, zone, seam, L):
     """The T-pose joints {bone: (head, tail)} of a cut mesh (each vertex's zone and seam): a rigid part turns about the
     middle of its seam (the mean of the child side's seam vertices on the cut it meets its parent on, as seam_detach
-    measures it), so its seam stays on its parent's. The hip and knee joints take only the part of their seams inside the
-    leg's column (column()); with none there, the landmarks' leg line. The shoulder sits L's clearance out from the cut, level
+    measures it), so its seam stays on its parent's. The hip and knee joints stay where from_landmarks puts them, on the
+    leg line: an apron or a skirt in front of the legs is part of their seams, and would pull them off the leg. The shoulder sits L's clearance out from the cut, level
     with the arm's seam; the left and right are mirrored (their mean); the spine, neck and head on x 0, the head upright; the tips (hand, toes, head top) as
     from_landmarks puts them, in line with their joint; a joint with no seam (a whole loose piece) where from_landmarks
     puts it"""
@@ -560,30 +559,21 @@ def seam_joints(v, zone, seam, L):
     H, s = L['H'], L['shoulder_x']
     elbow, wrist = (s + f * (L['hand_x'] - s) for f in ARM_SPLIT)
 
-    def mid(child, x, y, z, m=None):
+    def mid(child, x, y, z):
         axis, at = seam_plane(PARENT[child], child, L)
-        m = seam_mask(v, zone, seam, child, L) if m is None else m
+        m = seam_mask(v, zone, seam, child, L)
         c = v[m].mean(0) if m.any() else np.array([x, y, z], float)
         c[axis] = at
         return c
 
-    def column(child, d):
-        """the child's seam within the leg's column (the ankle seam's box, LEG_PAD wider: no apron or skirt reaches
-        down there): an apron that hangs in front of the legs is part of the thigh's and the knee's seams, and would pull
-        the hip and the knee joints off the leg"""
-        ankle, top = seam_mask(v, zone, seam, 'foot.' + d, L), seam_mask(v, zone, seam, child + d, L)
-        if not ankle.any():
-            return np.zeros_like(top)
-        lo, hi = v[ankle][:, :2].min(0) - LEG_PAD * H, v[ankle][:, :2].max(0) + LEG_PAD * H
-        return top & np.all((v[:, :2] >= lo) & (v[:, :2] <= hi), axis=1)
     J = {}
     for d, x in (('L', 1), ('R', -1)):
         J['shoulder' + d] = mid('uarm.' + d, x * s, L['arm_y'], L['arm_z'])
         J['shoulder' + d][0] = x * s
         J['elbow' + d] = mid('farm.' + d, x * elbow, L['arm_y'], L['arm_z'])
         J['wrist' + d] = mid('hand.' + d, x * wrist, L['arm_y'], L['arm_z'])
-        J['hip' + d] = mid('thigh.' + d, x * L['leg_x'], L['leg_y'], L['hip'], column('thigh.', d))
-        J['knee' + d] = mid('shin.' + d, x * L['leg_x'], L['leg_y'] - 0.01, L['knee'], column('shin.', d))
+        J['hip' + d] = np.array([x * L['leg_x'], L['leg_y'], L['hip']])           # on the leg line (an apron is in
+        J['knee' + d] = np.array([x * L['leg_x'], L['leg_y'] - 0.01, L['knee']])    # these seams): from_landmarks'
         J['ankle' + d] = mid('foot.' + d, x * L['leg_x'], L['leg_y'], L['ankle'])
     for k in ('shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'):
         a, b = J[k + 'L'], J[k + 'R']

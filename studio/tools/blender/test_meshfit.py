@@ -390,7 +390,7 @@ class TearMetrics(unittest.TestCase):
         self.assertTrue(np.allclose(J['farm.L'][0], (ELBOW, 0.0, 0.65)))          # on the seam's middle, not on L's arm line
         self.assertTrue(np.allclose(J['uarm.L'][1], J['farm.L'][0]))
         self.assertTrue(np.allclose(J['farm.R'][0], (-ELBOW, 0.0, 0.65)))         # mirrored
-        self.assertTrue(np.allclose(J['shin.L'][0], (0.07, 0.0, JL['knee'])))      # no seam: from_landmarks' place
+        self.assertTrue(np.allclose(J['shin.L'][0], (0.07, 0.0, JL['knee'])))      # the leg line: from_landmarks' place
         self.assertTrue(np.allclose(J['uarm.L'][0], (JL['shoulder_x'], 0.02, 0.66)))
         self.assertEqual(J['head'][0][:2], J['head'][1][:2])                         # upright
 
@@ -406,7 +406,8 @@ class TearMetrics(unittest.TestCase):
             rest = np.vstack([rest, apron]); zone = np.r_[zone, [Z('thigh.' + d)] * len(apron)]
             seam = np.r_[seam, [Z('hips') + 1] * len(apron)]
         J = meshfit.seam_joints(rest, zone, seam, L)
-        self.assertTrue(np.allclose(J['thigh.L'][0], (0.06, 0.0, JL['hip'])), J['thigh.L'][0])    # the leg's, not the apron's
+        self.assertTrue(np.allclose(J['thigh.L'][0], (0.06, 0.0, JL['hip'])), J['thigh.L'][0])    # the leg line, not the apron
+        self.assertTrue(np.allclose(J['shin.L'][0], (0.06, -0.01, JL['knee'])))
         self.assertLess(max(meshfit.chain_bends(J).values()), meshfit.BENT)          # the landmarks' knee: 1 cm forward
         self.assertEqual(meshfit.seam_gaps(self.rest, self.zone, self.seam), {'farm.L': 0.0})
         bent = dict(J, **{'thigh.L': (J['thigh.L'][0], (0.06, 0.05, JL['knee']))})
