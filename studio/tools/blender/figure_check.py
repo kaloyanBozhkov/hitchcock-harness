@@ -20,12 +20,12 @@ ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is re
 (meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design); path B has no seams, so no seam measures, and its
 stretch while seated or kneeling (DOWN) is rig.<metric>_seated, reported apart (meshfit.SEATED: short legs under an
 apron or skirt, a known limit), and while lying (LYING) rig.<metric>_lie, reported until #66 fixes the kit's lie.
-The kit's bends: the most each knee, hip and elbow turns against its parent bone (degrees, twist in it) at the sit, in the
+The kit's bends: the most each knee, hip, shoulder and elbow turns against its parent bone (degrees, twist in it) at the sit, in the
 walk, at the reaches and in the HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee, walk.hip,
-reach.elbow, hands.elbow}: {deg, where}); rig.py --path B bends a model's joints by a control's (--bends).
+walk.shoulder, reach.elbow, hands.elbow}: {deg, where}); rig.py --path B bends a model's joints by a control's (--bends).
 A bound character's worst rig.edge_stretch_max frame also gets its 20 most stretched edges in "worst_edges" (each one's
-ratio, rest length, rest middle and the two ends' bones). --still <seconds>: also still-<s>.png (the sheet's framing)
-and still-<s>-hips.png (close on the hips), to look at a fault's frame.
+ratio, rest length, rest middle and the two ends' bones). --still <seconds>: also still-<s>.png (the sheet's framing,
+from the other side), still-<s>-hips.png and still-<s>-shoulders.png (close), to look at a fault's frame.
 --control <figure-check.json>: a grey figure's run with the same proportions (--proportions <the model.json> --height
 <h>). A measure that fails here and there, and is no worse than there by more than 0.02 m, 2 degrees or the same
 count, is waived (the kit's moves fail it, not the skinning: #66, #15); never a rig.* measure.
@@ -391,7 +391,8 @@ def turned(b):
     """how far pose bone b is turned against its parent, from their rest (degrees)"""
     pb = arm.pose.bones[b]; pa = pb.parent
     now = (pa.matrix.inverted() @ pb.matrix).to_quaternion(); was = (pa.bone.matrix_local.inverted() @ pb.bone.matrix_local).to_quaternion()
-    return math.degrees(now.rotation_difference(was).angle)
+    d = math.degrees(now.rotation_difference(was).angle)
+    return min(d, 360.0 - d)                          # the short way round (a quaternion's angle runs to 360)
 def most(name, bone, where):
     for sd in ('L', 'R'):
         d = turned(bone + sd)
@@ -400,6 +401,7 @@ for t_ in (4.0, 7.9):
     at(t_); most('sit.knee', 'shin.', 'sit@%g' % t_); most('sit.hip', 'thigh.', 'sit@%g' % t_)
 for fr in range(F(0.3), F(2.9) + 1):
     S.sc.frame_set(fr); most('walk.knee', 'shin.', 'walk frame %d' % fr); most('walk.hip', 'thigh.', 'walk frame %d' % fr)
+    most('walk.shoulder', 'uarm.', 'walk frame %d' % fr)
 for t_ in (5.2, 22.5, 23.5):
     at(t_); most('reach.elbow', 'farm.', 'reach@%g' % t_)
 for i, pr in enumerate(PRESETS):
@@ -520,11 +522,11 @@ for pose, t_ in SHEET:
     c.location = mid + Vector((math.cos(fac) * d_, math.sin(fac) * d_, 0.25 * HT))
     c.rotation_euler = (mid - c.location).to_track_quat('-Z', 'Y').to_euler()
     stills[pose] = output.still(c, t_, os.path.join(sd_, 'sheet-%s.png' % pose))
-if arg('--still'):                   # a fault's frame: the sheet's framing, then close on the hips
-    t_ = float(arg('--still')); at(t_); fac = math.radians(facing_now(arm, t_) - 35)
-    for tag, close, d_ in (('', False, 2.6 * HT / 1.7 + 0.6), ('-hips', True, 0.9 * HT / 1.7 + 0.25)):
-        mid = bw('hips')
-        if not close: mid.z = (mid.z + bw('head', True).z) / 2
+if arg('--still'):                   # a fault's frame: the sheet's framing from the other side, then close on the hips and shoulders
+    t_ = float(arg('--still')); at(t_); fac = math.radians(facing_now(arm, t_) + 35)
+    whole = bw('hips'); whole.z = (whole.z + bw('head', True).z) / 2
+    for tag, mid, d_ in (('', whole, 2.6 * HT / 1.7 + 0.6), ('-hips', bw('hips'), 0.9 * HT / 1.7 + 0.25),
+                         ('-shoulders', (bw('uarm.L') + bw('uarm.R')) / 2, 0.9 * HT / 1.7 + 0.25)):
         c.location = mid + Vector((math.cos(fac) * d_, math.sin(fac) * d_, 0.1 * HT))
         c.rotation_euler = (mid - c.location).to_track_quat('-Z', 'Y').to_euler()
         output.still(c, t_, os.path.join(sd_, 'still-%g%s.png' % (t_, tag)))

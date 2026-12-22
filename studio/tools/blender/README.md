@@ -346,9 +346,9 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   4. The arms are turned to the kit's rest pose with those weights and the skinning, and the vertex groups kept.
   5. The joint test bends the joints as the kit does, not by a fixed 90 degrees. `--bends` (required) is a grey
      control's `figure-check.json` at the version's proportions and height (`figure_check.py --proportions <its
-     model.json> --height <h>`): its `bends` are the most the kit turns each knee and hip at the sit, each knee and hip in the
-     walk, and each elbow at the reaches and in the HANDS presets. Each is bent on both sides, the knee back, the hip
-     and the elbow forward, and measured with `joint_stretch_p99` and `joint_collapse` beside the rest.
+     model.json> --height <h>`): its `bends` are the most the kit turns each knee and hip at the sit, each knee, hip and
+     shoulder in the walk, and each elbow at the reaches and in the HANDS presets. Each is bent on both sides, the knee
+     back, the hip, the shoulder and the elbow forward, and measured with `joint_stretch_p99` and `joint_collapse` beside the rest.
 
   `--skinning` is the Armature modifier's blend: `lbs` (linear, the default) or `dqs` (preserve volume, dual
   quaternions). It is used for the turn to rest and the joint test, and recorded as `rig.skinning`, which the beauty
@@ -422,7 +422,7 @@ ones once, the posed ones at the six sheet poses and every 12 frames, each the w
 `rig-sheet.png`; it copies `rig-sheet.png` and `figure-check.json` to `v<N>/check/`. The control is the grey figure with
 the same proportions (`figure_check.py --proportions <its model.json> --height <h>`): a measure that fails in both, and
 is no worse than the control by more than 0.02 m, 2 degrees or the same count, is `waived` (the kit's moves fail it,
-not the skinning); a `rig.*` measure never is. Every run also writes the kit's `bends` (the most each knee, hip and
+not the skinning); a `rig.*` measure never is. Every run also writes the kit's `bends` (the most each knee, hip, shoulder and
 elbow turns at the sit, the walk, the reaches and the HANDS presets): a control's are path B's `--bends`.
 
 ### Rules

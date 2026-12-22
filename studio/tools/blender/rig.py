@@ -48,7 +48,7 @@ Path B, in this order, on the T-pose mesh (the proportions stay as the import wr
      at / 60 when a vertex is still left with none. check/rig.json says which won: heat, proxy/90 or proxy/60;
   3. cleaned (meshfit.clean): the head clamp, coincident vertices tied, 6 influences, the zero-weight fill;
   4. to_kit_rest() turns the arms to the record's rest pose with those weights and the skinning; the groups are kept;
-  5. the joint test at the kit's bends (kit_tests(): each of --bends' sit knee and hip, walk knee and hip, reach and hands
+  5. the joint test at the kit's bends (kit_tests(): each of --bends' sit knee and hip, walk knee, hip and shoulder, reach and hands
      elbow, on both sides, the way the kit bends it), with joint_stretch_p99 and joint_collapse at each (meshfit.LIMITS
      auto_weights: joint_collapse at least 0.75 of meshfit.collapse_ceiling at that bend and skinning; at the sit
      bends the stretch is reported, meshfit.SEATED);
@@ -84,7 +84,8 @@ FORWARD, BACK, UP = (0.0, -1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
 TESTS = (('elbow.L', 'farm.L', FORWARD, 90), ('elbow.R', 'farm.R', FORWARD, 90),    # (name, bone, towards, degrees)
          ('knee.L', 'shin.L', BACK, 90), ('knee.R', 'shin.R', BACK, 90),
          ('shoulder.L', 'uarm.L', FORWARD, 90), ('shoulder.R', 'uarm.R', FORWARD, 90), ('neck', 'neck', UP, 60))
-BENT = {'knee': ('shin.', BACK), 'hip': ('thigh.', FORWARD), 'elbow': ('farm.', FORWARD)}   # a kit bend's bone, towards
+# a kit bend (figure_check.py's bends): its bone, and the way the kit turns it
+BENT = {'knee': ('shin.', BACK), 'hip': ('thigh.', FORWARD), 'elbow': ('farm.', FORWARD), 'shoulder': ('uarm.', FORWARD)}
 
 
 def argv():
@@ -618,7 +619,7 @@ def joint_test(mesh, rec, kind, tests=TESTS, skinning='lbs'):
         axis = Vector(towards) if bone == 'neck' else d.cross(Vector(towards)).normalized()
         turn_bone(arm, bone, about(pb.head, axis, deg))
         got = tear(lay, arm, rec, kind)
-        if bone.startswith(('farm.', 'shin.', 'thigh.')):
+        if bone.startswith(('farm.', 'shin.', 'thigh.')) or (bone.startswith('uarm.') and kind == 'auto_weights'):
             got.update(bend(lay, arm, bone))
             got['joints'] = dict(got['joints'], joint_region=got.pop('joint_region'))
         lim = dict(meshfit.LIMITS[kind])
