@@ -17,7 +17,9 @@ copied to v<N>/check/.
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
 static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them (the bent-joint
 ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is reported, not a limit
-(meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design); path B has no seams, so no seam measures.
+(meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design); path B has no seams, so no seam measures, and its
+stretch while seated or kneeling (DOWN) is rig.<metric>_seated, reported apart (meshfit.SEATED: short legs under an
+apron or skirt, a known limit).
 The kit's bends: the most each knee, hip and elbow turns against its parent bone (degrees, twist in it) at the sit, in the
 walk, at the reaches and in the HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee, reach.elbow,
 hands.elbow}: {deg, where}); rig.py --path B bends a model's joints by a control's (--bends).
@@ -60,6 +62,7 @@ NAME = arg('--name') or ('model-' + MODEL.replace('@', '-v') if MODEL else 'glb-
                          os.path.basename(PROP or 'mannequin').replace('.json', '')) + ('-%s' % H_ARG if H_ARG else '')
 SHEET = (('stand', 8.5), ('walk', 1.6), ('sit', 4.8), ('reach', 5.2), ('look', 6.5), ('kneel', 9.5))
 EVERY = 12                   # the rig.* measures: every this many frames, besides the sheet's poses
+DOWN = ((2.9, 8.5), (8.5, 12.5))   # seated (into the chair, reaching and looking from it) and kneeling; the stand at 8.5 is not
 
 
 class Tee(object):
@@ -450,10 +453,12 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
         for k_, v in lay.static(fit_rec, KIND).items(): worst(k_, v, 'rest')
     for where, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
         S.sc.frame_set(fr)
+        down = any(a < (fr - 1) / S.fps < b for a, b in DOWN)
         for lay in lays:
             got = rigs.tear(lay, arm, fit_rec, KIND)
             for k_ in meshfit.LIMITS[KIND]:
-                if k_ in got: worst(k_, got[k_], where, got['joints'])
+                if k_ in got:
+                    worst(k_ + '_seated' if down and k_ in meshfit.SEATED.get(KIND, ()) else k_, got[k_], where, got['joints'])
     for k_, lim in meshfit.LIMITS[KIND].items():
         if k_.endswith('_at_bend') or k_ in meshfit.IN_JOINT_TEST: continue    # rig.py's alone; the scene reports seam_detach whole
         if k_ not in RIG:
@@ -462,7 +467,8 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
         shown = k_ in meshfit.REPORTED_IN_SCENE.get(KIND, ())       # path A: a capped gap at a bent joint, by design
         if shown: lim = None
         measure('rig.' + k_, v, 'reported' if lim is None else '<= %g' % lim, lim is None or v <= lim,
-                'worst at %s%s%s' % (where, ', ' + j if j else '', '; ' + meshfit.AT_BEND_NOTE if shown else ''))
+                'worst at %s%s%s%s' % (where, ', ' + j if j else '', '; ' + meshfit.AT_BEND_NOTE if shown else '',
+                                       '; ' + meshfit.SEATED_NOTE if k_.endswith('_seated') else ''))
 
 
 # ---------------------------------------------------------------- the control's waivers

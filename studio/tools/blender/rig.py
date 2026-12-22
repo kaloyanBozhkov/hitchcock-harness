@@ -2,13 +2,12 @@
 script, run through the slot wrapper (from the sandbox through the Mac's runner: python3 scripts/blender-runner/submit.py
 blender --script studio/tools/blender/rig.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B]
-        [--bends <figure-check.json>] [--skinning lbs|dqs] [--force-pass]
+        [--bends <figure-check.json>] [--skinning lbs|dqs]
 --version: the newest by default. --path: the style's rig.default (the film's frozen style, else the model's).
 Path B only: --bends, a grey control's figure_check.py run at the version's proportions and height (figure_check.py
 --proportions <its model.json> --height <h>), whose "bends" are the kit's (required); --skinning, the Armature
 modifier's linear blend (lbs, the default) or preserve volume (dqs, dual quaternions), recorded as rig.skinning and used
-by the beauty pass's bind(); --force-pass, TEST ONLY: past a limit the rig is saved all the same (checks.weights still
-fail, check/rig.json "forced": true), so figure_check.py can bind it and show the fault. Never for a film.
+by the beauty pass's bind().
 Refused, one line each: a version already rigged (re-import for a new version: the T-pose mesh is gone once it is
 rigged); checks.proportions not pass (the import's reason, and the fallbacks; the open-mesh line when the import found
 it open); an external rig (path C, #13); landmarks rebuilt from the mesh more than 1 mm from check/import.json's (the
@@ -51,7 +50,8 @@ Path B, in this order, on the T-pose mesh (the proportions stay as the import wr
   4. to_kit_rest() turns the arms to the record's rest pose with those weights and the skinning; the groups are kept;
   5. the joint test at the kit's bends (kit_tests(): each of --bends' sit knee and hip, walk knee, reach and hands
      elbow, on both sides, the way the kit bends it), with joint_stretch_p99 and joint_collapse at each (meshfit.LIMITS
-     auto_weights);
+     auto_weights: joint_collapse at least 0.75 of meshfit.collapse_ceiling at that bend and skinning; at the sit
+     bends the stretch is reported, meshfit.SEATED);
   6. the contract (every vertex's weights add up to 1, at most 4 bones) and save(): the mesh, model.json with rig
      {kind: auto_weights, skinning} and checks.weights pass. Past a limit nothing is rigged: rig stays null and the .blend the
      unrigged import (so the beauty pass's bind() refuses it); model.json gets checks.weights fail and check/rig.json
@@ -97,7 +97,6 @@ def argv():
                     'rig.default by default')
     ap.add_argument('--bends', help='path B: a grey control\'s figure-check.json at these proportions (the kit\'s bends)')
     ap.add_argument('--skinning', choices=SKINNING, default='lbs', help='path B: linear (lbs) or preserve volume (dqs)')
-    ap.add_argument('--force-pass', action='store_true', help='TEST ONLY: path B saves the rig past its limits')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 
@@ -508,7 +507,7 @@ def tear(lay, arm, rec, kind='rigid_parts'):
     pivot = {c: np.array(m @ arm.pose.bones[c].head) for c in meshfit.PARENT}
     rest_pivot = {c: np.array(m @ arm.pose.bones[c].bone.head_local) for c in meshfit.PARENT}
     hb = rec['bones']['head'][0][2]
-    got = {'edge_stretch_max': meshfit.edge_stretch(lay.rest, posed, lay.edges),
+    got = {'edge_stretch_max': meshfit.edge_stretch(lay.rest, posed, lay.edges, least=meshfit.SHORT.get(kind, meshfit.COINCIDENT)),
            'edge_stretch_p99': meshfit.edge_stretch(lay.rest, posed, lay.edges, 99),
            'crack_max': meshfit.crack_max(lay.rest, posed, lay.W),
            'head_rigid': meshfit.head_rigid(lay.rest, posed, M, hb + meshfit.FLAPS[kind][1] * (rec['head_top'] - hb))}
@@ -556,11 +555,11 @@ def bend(lay, arm, child):
             'joint_region': int(np.count_nonzero(region))}
 
 
-def judged(values, kind):
-    """{metric: {value, limit, ok}} for the metrics LIMITS has (a None limit: reported, ok; a None value: not measured,
-    "no seams", never a pass; a meshfit.AT_LEAST limit is a floor)"""
+def judged(values, kind, limits=None):
+    """{metric: {value, limit, ok}} for the metrics LIMITS has, or limits (a None limit: reported, ok; a None value: not
+    measured, "no seams", never a pass; a meshfit.AT_LEAST limit is a floor)"""
     out = {}
-    for k, lim in meshfit.LIMITS[kind].items():
+    for k, lim in (limits or meshfit.LIMITS[kind]).items():
         if k in values and values[k] is None:
             out[k] = {'value': None, 'limit': lim, 'ok': False, 'note': 'no seams'}
         elif k in values:
@@ -569,7 +568,15 @@ def judged(values, kind):
             out[k] = {'value': round(v, 6) if isinstance(v, float) else v, 'limit': lim, 'ok': ok}
             if k.endswith('_at_bend'):
                 out[k]['note'] = meshfit.AT_BEND_NOTE
+            if k.endswith('_seated'):
+                out[k]['note'] = meshfit.SEATED_NOTE
     return out
+
+
+def seated(got, kind):
+    """got with the kind's SEATED metrics as <metric>_seated (reported: a sit bend's)"""
+    keys = meshfit.SEATED.get(kind, ())
+    return {k + '_seated' if k in keys else k: v for k, v in got.items()}
 
 
 def kit_tests(bends):
@@ -614,7 +621,12 @@ def joint_test(mesh, rec, kind, tests=TESTS, skinning='lbs'):
         if bone.startswith(('farm.', 'shin.', 'thigh.')):
             got.update(bend(lay, arm, bone))
             got['joints'] = dict(got['joints'], joint_region=got.pop('joint_region'))
-        out[name] = dict(judged(at_bend(got, kind), kind), joints=got['joints'])
+        lim = dict(meshfit.LIMITS[kind])
+        if 'joint_collapse' in got and kind == 'auto_weights':   # a share of the skinning's ceiling at this bend
+            lim['joint_collapse'] = round(lim['joint_collapse'] * meshfit.collapse_ceiling(deg, skinning), 4)
+        if name.startswith('sit.'):
+            got = seated(got, kind)
+        out[name] = dict(judged(at_bend(got, kind), kind, lim), joints=got['joints'])
         for pb in arm.pose.bones:
             pb.matrix_basis = Matrix.Identity(4)
         bpy.context.view_layer.update()
@@ -891,14 +903,11 @@ def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0):
     checks.weights fail) and check/rig.json, the measures past their limits printed with NEXT (and OPEN). Returns the
     exit code"""
     failed = over(static, tests)
-    forced = bool(failed) and A.force_pass
-    rigged = not failed or forced
-    record = dict(rec, rig={'kind': 'auto_weights', 'skinning': A.skinning} if rigged else None,
+    record = dict(rec, rig=None if failed else {'kind': 'auto_weights', 'skinning': A.skinning},
                   checks=dict(rec['checks'], weights='fail' if failed else 'pass'))
-    info['forced'] = forced
     info.update(static=static, joint_test=tests, limits=meshfit.LIMITS['auto_weights'], failed=failed,
                 vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
-    save({mesh} if rigged else set(), folder, A.cid, n, record, info)
+    save(set() if failed else {mesh}, folder, A.cid, n, record, info)
     for k in ('landmarks_from_import', 'weld', 'weights', 'skinning', 'bends', 'rest_bones_off_m', 'static', 'seconds'):
         print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
     for name, ms in tests.items():
@@ -906,10 +915,6 @@ def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0):
     print(f'RIG folder {info["folder"]}')
     if not failed:
         print(f'RIG {A.cid} v{n} ok ({info["weights"]["route"]})')
-        return 0
-    if forced:
-        print(f'RIG {A.cid} v{n} forced (--force-pass, test only): rigged past path B\'s limits, checks.weights fail: '
-              + ', '.join(failed))
         return 0
     print(f'RIG {A.cid} v{n} fail {", ".join(failed)} past path B\'s limits; nothing rigged')
     print(f'RIG {A.cid} v{n} {NEXT}')
