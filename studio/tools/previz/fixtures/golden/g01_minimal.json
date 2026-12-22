@@ -30491,7 +30491,7 @@
  "meta": {
   "blender": "5.3.1",
   "gen": "G01",
-  "kit_commit": "291214479831484d530f423b606265dfca961a7f",
+  "kit_commit": "906952705e2e3e5ed95404863ea17651af5bec32",
   "scene": "examples/minimal/g01_minimal.py"
  },
  "plan": [
