@@ -314,19 +314,21 @@ def place(mesh, height):
 
 
 def textures(mesh, filt):
-    """Every Image Texture node of its materials set to filt, every image packed; (nodes set, images packed, missing)"""
-    n, packed, missing = 0, 0, []
+    """Every Image Texture node of its materials set to filt and its image packed; (nodes set, images packed, missing)"""
+    n, images = 0, set()
     for m in {s.material for s in mesh.material_slots if s.material}:
         for nd in (m.node_tree.nodes if m.node_tree else ()):
             if nd.type == 'TEX_IMAGE':
                 nd.interpolation = filt
                 n += 1
-    for img in bpy.data.images:
-        if img.source == 'FILE' and not img.packed_file:
-            try:
-                img.pack(); packed += 1
-            except RuntimeError:
-                missing.append(img.name)
+                if nd.image is not None:
+                    images.add(nd.image)
+    packed, missing = 0, []
+    for img in sorted((i for i in images if i.source == 'FILE' and not i.packed_file), key=lambda i: i.name):
+        try:
+            img.pack(); packed += 1
+        except RuntimeError:
+            missing.append(img.name)
     if missing:
         warn(f'{len(missing)} texture image(s) could not be found, so not packed: {", ".join(missing[:5])}')
     return n, packed, missing
@@ -390,6 +392,7 @@ def turntable(mesh, path, height):
     out.filepath_raw = path
     out.file_format = 'PNG'
     out.save()
+    bpy.data.images.remove(out)
     shutil.rmtree(tmp, ignore_errors=True)
     return filled
 
