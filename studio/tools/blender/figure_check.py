@@ -3,7 +3,7 @@ slot wrapper (from the sandbox, through the Mac's runner: python3 scripts/blende
 studio/tools/blender/figure_check.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/figure_check.py -- --film <scratch film> [--name <label>]
         [--proportions <fixture.json | mannequin> | --glb <file.glb> --turn <deg> --path A|B [--budget <tris>]]
-        [--height <m>] [--res 240] [--samples 4] [--make-model] [--beauty draft]
+        [--height <m>] [--res 240] [--samples 4] [--make-model] [--beauty draft] [--model <CID>@<N>] [--control <json>]
 The figure (BAKER): the plain mannequin (neither flag: the control), a grey mannequin in a fixture's proportions
 (tools/previz/fixtures/proportions/, fitted by kit/body.py at --height), or a GLB loaded, measured (spike/rig_fit.py's
 helpers, used here as fixtures), fitted (body.from_landmarks), built (figure(proportions=)), its mesh turned to the kit's rest
@@ -11,11 +11,19 @@ pose and bound to the kit's armature (path A every vertex on its nearest bone, B
 --make-model: also saves that GLB's mesh as a test model, <film>/cast/C01-baker/model/v1/ (C01-model-v1.blend and a
 model.json with the proportions, rig_parts), and pins it in <film>/blender/cast.json; a run with --beauty draft and neither
 flag then takes BAKER from the cast list (kit/cast.py: the swap) and measures the bound character.
+--model C01@N: pins BAKER to v<N> of the film's own C01 in <film>/blender/cast.json and runs in --beauty draft (the swap:
+a rigged version, tools/blender/rig.py). Its figure-check.json and rig-sheet.png are copied to v<N>/check/.
+A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
+static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them.
+--control <figure-check.json>: a grey figure's run with the same proportions (--proportions <the model.json> --height
+<h>). A measure that fails here and there, and is no worse than there by more than 0.02 m, 2 degrees or the same
+count, is waived (the kit's moves fail it, not the skinning: #66, #15); never a rig.* measure.
 The scene: the spike's kitchen (stand, walk, sit, look at the cup, reach for it, look away) with the spike's two shots aimed
 at hard-coded points and two aimed at the figure's eyes; then stand, kneel (both, left, right), lie (back, front, left,
 right), every HANDS preset, a reach in reach and one out of it, a turn and a look.
 It writes <film>/previz/FIGCHK-<name>/figure-check.json (each measure: value, limit, pass), the facts, and six stills
-(sheet-<pose>.png: stand, walk, sit, reach, look, kneel), and prints FIGURE CHECK PASS or FAIL <n failed> (exit 1)."""
+(sheet-<pose>.png: stand, walk, sit, reach, look, kneel) tiled 3 by 2 in rig-sheet.png, and prints FIGURE CHECK PASS or
+FAIL <n failed> (exit 1); waived measures are named, and pass."""
 import datetime, json, math, os, shutil, statistics, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -27,7 +35,7 @@ import numpy as np
 from mathutils import Vector
 from kit import *  # noqa: F401,F403
 from kit import body, core, output, cast as kcast
-import meshfit
+import meshfit, model as models, rig as rigs
 from kit.figures import FIGS, _body, remove_figure
 from kit.cameras import fill_of
 from bpy_extras.object_utils import world_to_camera_view as w2c
@@ -41,8 +49,11 @@ KITCHEN = {"floor": [0, 0, 4, 3], "height": 2.6, "wall": 0.15,
 CUP, AWAY, SPOT = (2.25, 1.55, 0.80), (3.6, 0.4, 1.4), (1.0, 0.8)
 PRESETS = ('side', 'front', 'behind', 'hips', 'lap', 'crossed', 'pockets', 'wrists_front')
 T_END = 27.0
-GLB, PROP, H_ARG = arg('--glb'), arg('--proportions'), arg('--height')
-NAME = arg('--name') or ('glb-' + os.path.basename(GLB)[:-4] if GLB else os.path.basename(PROP or 'mannequin').replace('.json', '')) + ('-%s' % H_ARG if H_ARG else '')
+GLB, PROP, H_ARG, MODEL, CONTROL = arg('--glb'), arg('--proportions'), arg('--height'), arg('--model'), arg('--control')
+NAME = arg('--name') or ('model-' + MODEL.replace('@', '-v') if MODEL else 'glb-' + os.path.basename(GLB)[:-4] if GLB else
+                         os.path.basename(PROP or 'mannequin').replace('.json', '')) + ('-%s' % H_ARG if H_ARG else '')
+SHEET = (('stand', 8.5), ('walk', 1.6), ('sit', 4.8), ('reach', 5.2), ('look', 6.5), ('kneel', 9.5))
+EVERY = 12                   # the rig.* measures: every this many frames, besides the sheet's poses
 
 
 class Tee(object):
@@ -57,6 +68,27 @@ fj = os.path.join(os.path.abspath(arg('--film')), 'previz', 'film.json')
 if not os.path.exists(fj):
     os.makedirs(os.path.dirname(fj), exist_ok=True)
     shutil.copyfile(os.path.join(TOOLS, 'previz', 'examples', 'minimal', 'film.json'), fj)
+
+
+def pin(film, spec):
+    """--model C01@N: BAKER pinned to that version in the film's blender/cast.json (its other pins kept), and the beauty
+    pass's swap on. Returns (cid, n, the version folder)"""
+    cid, _, n = spec.partition('@')
+    if not models.CID.fullmatch(cid) or not n.isdigit():
+        sys.exit('figure_check: --model is <CID>@<N>, such as C01@4 (got %r)' % spec)
+    f = models.version_file(film, cid, int(n))
+    if not f or not os.path.isfile(f):
+        sys.exit('figure_check: the film has no %s v%s' % (cid, n))
+    path = models.cast_file(film)
+    cast = json.load(open(path)) if os.path.isfile(path) else {'cast': {}}
+    cast['cast']['BAKER'] = {'cid': cid, 'version': int(n)}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w') as fh: json.dump(cast, fh, indent=1)
+    if not kcast.beauty(): core.ARGV.extend(['--beauty', 'draft'])
+    return cid, int(n), os.path.dirname(f)
+
+
+PINNED = pin(os.path.abspath(arg('--film')), MODEL) if MODEL else None
 setup('FIGCHK-' + NAME, T_END, title='figure check ' + NAME)
 R = room(KITCHEN, name='L01')
 M = {}                       # the measures: name -> dict(value, limit, pass[, note])
@@ -359,24 +391,95 @@ if kcast.beauty():
     measure('swap.no_grey_parts_visible', len(vis), '0', not vis, ', '.join(vis[:5]) or None)
     measure('swap.bound', len(CHAR), '>= 1 character mesh', len(CHAR) >= 1)
 
+# ---------------------------------------------------------------- the rig: a bound character's tear metrics
+PIN = kcast.pinned(S.film, 'BAKER') if CHAR and not GLB else None
+KIND = ((PIN['data'].get('rig') or {}).get('kind') if PIN else
+        'rigid_parts' if (arg('--path') or 'A').upper() == 'A' else 'auto_weights') if CHAR else None
+RIG = {}                     # metric -> (worst value, where, joint)
+
+
+def worst(k, v, where, joints=None):
+    if k not in RIG or v > RIG[k][0]:
+        j = max(joints[k], key=joints[k].get) if joints and joints.get(k) else None
+        RIG[k] = (v, where, j)
+
+
+if CHAR and fit_rec and KIND in meshfit.LIMITS:
+    lays = [rigs.Layout(o) for o in CHAR]
+    for lay in lays:
+        for k_, v in lay.static(fit_rec, KIND).items(): worst(k_, v, 'rest')
+    for where, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
+        S.sc.frame_set(fr)
+        for lay in lays:
+            got = rigs.tear(lay, arm, fit_rec)
+            for k_ in meshfit.LIMITS[KIND]:
+                if k_ in got: worst(k_, got[k_], where, got['joints'])
+    for k_, lim in meshfit.LIMITS[KIND].items():
+        v, where, j = RIG[k_]
+        measure('rig.' + k_, v, 'reported' if lim is None else '<= %g' % lim, lim is None or v <= lim,
+                'worst at %s%s' % (where, ', ' + j if j else ''))
+
+
+# ---------------------------------------------------------------- the control's waivers
+def badness(m):
+    """how far a measure is from passing, by its limit's kind (None: not a number)"""
+    v, lim = m['value'], str(m['limit'])
+    if v is None or isinstance(v, bool): return None
+    return -v if lim.startswith('>=') else v if lim.startswith('<=') else abs(v)
+
+
+if CONTROL:
+    with open(CONTROL) as fh: CTL = json.load(fh)['measures']
+    for k_, m in M.items():
+        c = CTL.get(k_)
+        if m['ok'] or k_.startswith('rig.') or not c or c['ok']: continue
+        if isinstance(m['value'], bool) or isinstance(c['value'], bool): same = m['value'] == c['value']
+        else:
+            b, bc = badness(m), badness(c)
+            tol = 2.0 if 'angle' in k_ else 0 if isinstance(m['value'], int) and isinstance(c['value'], int) else 0.02
+            same = b is not None and bc is not None and b <= bc + tol
+        if same: m['waived'] = True; m['control'] = c['value']
+
 # ---------------------------------------------------------------- the stills and the record
 sd_ = os.path.join(S.outdir, 'check'); stills = {}
 cd = bpy.data.cameras.new('sheet'); c = bpy.data.objects.new('sheet', cd); S.sc.collection.objects.link(c); cd.lens = 35
 for o in bpy.data.objects:          # the walls and ceiling out of the way, the furniture kept
     if '-wall' in o.name or '-ceiling' in o.name: o.hide_render = True
-for pose, t_ in (('stand', 8.5), ('walk', 1.6), ('sit', 4.8), ('reach', 5.2), ('look', 6.5), ('kneel', 9.5)):
+for pose, t_ in SHEET:
     at(t_); mid = bw('hips'); fac = math.radians(facing_now(arm, t_) - 35)
     d_ = 2.6 * HT / 1.7 + 0.6
     c.location = mid + Vector((math.cos(fac) * d_, math.sin(fac) * d_, 0.25 * HT))
     c.rotation_euler = (mid - c.location).to_track_quat('-Z', 'Y').to_euler()
     stills[pose] = output.still(c, t_, os.path.join(sd_, 'sheet-%s.png' % pose))
-failed = sorted(k_ for k_, v in M.items() if not v['ok'])
+
+
+def tile(paths, out, cols=3):
+    """the stills in a grid, cols across, first row on top"""
+    imgs = [bpy.data.images.load(p_) for p_ in paths]
+    w, h = imgs[0].size; px = []
+    for im in imgs:
+        a = np.empty(w * h * 4, dtype=np.float32); im.pixels.foreach_get(a); px.append(a.reshape(h, w, 4)); bpy.data.images.remove(im)
+    rows = [np.concatenate(px[r:r + cols], axis=1) for r in range(0, len(px), cols)]
+    grid = np.concatenate(rows[::-1], axis=0)          # Blender's pixel rows run bottom up
+    im = bpy.data.images.new('rig-sheet', grid.shape[1], grid.shape[0], alpha=True); im.pixels.foreach_set(grid.ravel())
+    im.filepath_raw = out; im.file_format = 'PNG'; im.save(); bpy.data.images.remove(im)
+    return out
+
+
+sheet = tile([stills[p_] for p_, _ in SHEET], os.path.join(sd_, 'rig-sheet.png'))
+waived = sorted(k_ for k_, v in M.items() if v.get('waived'))
+failed = sorted(k_ for k_, v in M.items() if not v['ok'] and not v.get('waived'))
 outj = os.path.join(S.outdir, 'figure-check.json')
 with open(outj, 'w') as fh:
-    json.dump(dict(name=NAME, figure='glb %s path %s' % (os.path.basename(GLB), arg('--path') or 'A') if GLB else (PROP or 'mannequin'),
+    json.dump(dict(name=NAME, figure='glb %s path %s' % (os.path.basename(GLB), arg('--path') or 'A') if GLB else 'model %s' % MODEL if MODEL else (PROP or 'mannequin'),
                    height=HT, scale=s, proportions=None if P['mannequin'] else {k_: P[k_] for k_ in ('hip_h', 'leg', 'arm', 'ankle_h', 'thigh_r', 'head_len', 'eyes')},
-                   build_s=t_build, failed=failed, measures=M, stills=stills), fh, indent=1)
-for k_ in sorted(M): print('MEASURE %-42s %-10s %-40s %s' % (k_, M[k_]['value'], M[k_]['limit'], 'ok' if M[k_]['ok'] else 'FAIL'))
-print('FIGURE CHECK %s -> %s' % ('PASS' if not failed else 'FAIL %d failed: %s' % (len(failed), ', '.join(failed)), outj))
+                   rig_kind=KIND, control=CONTROL, build_s=t_build, failed=failed, waived=waived, measures=M, stills=stills, sheet=sheet), fh, indent=1)
+if PINNED:
+    vck = os.path.join(PINNED[2], 'check'); os.makedirs(vck, exist_ok=True)
+    for f_ in (outj, sheet): shutil.copyfile(f_, os.path.join(vck, os.path.basename(f_)))
+    print('FIGURE CHECK copied figure-check.json and rig-sheet.png to %s' % vck)
+for k_ in sorted(M): print('MEASURE %-42s %-10s %-40s %s' % (k_, M[k_]['value'], M[k_]['limit'], 'ok' if M[k_]['ok'] else 'waived' if M[k_].get('waived') else 'FAIL'))
+print('FIGURE CHECK %s -> %s' % (('PASS' + (' (waived: %s)' % ', '.join(waived) if waived else '')) if not failed else
+                                 'FAIL %d failed: %s' % (len(failed), ', '.join(failed)), outj))
 sys.stdout = TEE.out
 sys.exit(1 if failed else 0)
