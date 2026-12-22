@@ -506,9 +506,9 @@ def relief(Y):
 
 # ---------------------------------------------------------------- Blender: the measures
 def gaps(body, card, rec):
-    """The farthest card vertex from the face (m) at rest, looking left and nodding (POSES), and where it is on the grid
-    ("worst": the pose, the row from the bottom and the column from the figure's right of the farthest of all): the body and the card bound to an armature from
-    the record's bones, with the rig's skinning"""
+    """The farthest card vertex from the face (m) at rest, looking left and nodding (POSES), and where it is on the
+    grid ("worst": the pose, the row from the bottom and the column from the figure's right of the farthest of all):
+    the body and the card bound to an armature from the record's bones, with the rig's skinning"""
     arm = rigs.armature('face-test', {n: tuple(map(tuple, b)) for n, b in rec['proportions']['bones'].items()})
     skin = (rec.get('rig') or {}).get('skinning', 'lbs')
     mds = [(o, rigs.deform(o, arm, skin)) for o in body + [card]]
@@ -785,8 +785,8 @@ def reasons(info):
 
 
 def save(folder, cid, n, record, info, saved, pngs):
-    """model.json checked first, then face/<name>.png (any other PNG there removed), the .blend (body and face meshes, images packed), model.json and
-    check/face.json"""
+    """model.json checked first, then face/<name>.png, the .blend (body and face meshes, images packed), model.json and
+    check/face.json; last, any other PNG in face/ removed (the record no longer names it)"""
     path = os.path.join(folder, 'model.json')
     problems = models.problems(record, path)
     if problems:
@@ -796,15 +796,15 @@ def save(folder, cid, n, record, info, saved, pngs):
         os.makedirs(faces, exist_ok=True)
         for f, px in pngs.items():
             save_png(px, os.path.join(faces, f), 'face-' + f)
-    for f in (os.listdir(faces) if os.path.isdir(faces) else ()):     # --again: the images no longer named
-        if f.endswith('.png') and f not in pngs:
-            os.remove(os.path.join(faces, f))
-    if os.path.isdir(faces) and not os.listdir(faces):
-        os.rmdir(faces)
     rigs.pack_images(info)
     rigs.write_blend(os.path.join(folder, f'{cid}-model-v{n}.blend'), saved)
     write_json(path + '.part', record)
     os.replace(path + '.part', path)
+    for f in (os.listdir(faces) if os.path.isdir(faces) else ()):     # --again: the images no longer named, once
+        if f.endswith('.png') and f not in pngs:                       # the record that names them is written
+            os.remove(os.path.join(faces, f))
+    if os.path.isdir(faces) and not os.listdir(faces):
+        os.rmdir(faces)
     write_json(os.path.join(folder, 'check', 'face.json'), info)
 
 
