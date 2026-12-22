@@ -42,12 +42,14 @@ Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cas
     read(path) -> (data, [problems])           a model.json or cast.json, read and checked (bad JSON is one problem)
     load(path) -> dict                         a model.json with no problems; ModelError
     model_dir(film, cid) -> path | None        cast/<cid>-<name>/model, when the film has exactly one folder for cid
+    cast_name(folder) -> str                   a cast folder's character name ("Grumpy Baker")
     version_file(film, cid, n) -> path | None  that folder's v<n>/model.json
     reserve_version(film, cid) -> n            the version an import builds next; stale part folders removed
     part_folder(film, cid, n) -> path          model/.v<n>.part-<pid>: where an import builds v<n>
     publish(part, cid, n) -> n                 the part folder moved into place as v<n>, or the next free version
     provenance_from_receipt(path) -> dict      a generated provenance from a fal receipt (<stem>.fal.json)
     pick(film, cid, n) -> path                 v<n>/turntable.png copied as the cast folder's next pick
+    file_sum(path) -> "sha256:<hex>"           a file's sum (hand-in's, import_model.py's)
     cast_list(film) -> dict                    blender/cast.json's cast, when it has no problems; NoModel, ModelError
     film_problems(film) -> [(file, [problems])]   every model and the cast list of a film, with the film's own checks
     credits(film) -> [{tag, cid, version, title, author, licence, url, line}]   the credits the pinned models owe
@@ -430,6 +432,11 @@ def version_file(film, cid, n):
     """cast/<cid>-<name>/model/v<n>/model.json (there or not); None when model_dir is."""
     d = model_dir(film, cid)
     return os.path.join(d, f'v{n}', 'model.json') if d else None
+
+
+def cast_name(folder):
+    """A cast folder's character name: "Grumpy Baker" for cast/C01-grumpy-baker"""
+    return os.path.basename(os.path.normpath(folder)).split('-', 1)[1].replace('-', ' ').title()
 
 
 def _cast_dir(film, cid):
@@ -866,7 +873,8 @@ def _version(folder, meta, k):
     return [f'{shown}: {p}' for p in probs + _matches(meta, data)]
 
 
-def _sha(path):
+def file_sum(path):
+    """A file's sum, as sha256:<hex>"""
     h = hashlib.sha256()
     with open(path, 'rb') as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b''):
@@ -886,7 +894,7 @@ def _files(top):
             if os.path.islink(p):
                 links.append(shown)
             elif name in files:
-                sums[shown] = _sha(p)
+                sums[shown] = file_sum(p)
     return sums, sorted(links)
 
 

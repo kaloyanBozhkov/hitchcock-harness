@@ -111,7 +111,7 @@ def pick_endpoint(st, kind, given, s):
 def quote(film, cid, prompt_line=None, image=None, endpoint_id=None, go=None, at=None, style_ref=None):
     film = os.path.abspath(os.path.expanduser(film))
     folder = _folder(film, cid)
-    name = os.path.basename(folder).split('-', 1)[1].replace('-', ' ').title()
+    name = model.cast_name(folder)
     st, chosen = film_style(film, style_ref)
     s = fal.settings()
     kind = '3d-text' if prompt_line is not None else '3d-image'
