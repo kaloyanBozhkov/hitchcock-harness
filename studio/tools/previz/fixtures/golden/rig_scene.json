@@ -23715,7 +23715,7 @@
  "meta": {
   "blender": "5.3.1",
   "gen": "S1",
-  "kit_commit": "3d36cc3d4be960fc74023b2e06e90c4f1762e266",
+  "kit_commit": "b556abc3b7cc5744f770e2a1f5f622f636f6281b",
   "scene": "../blender/spike/rig_scene.py"
  },
  "plan": [
