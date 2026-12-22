@@ -56,13 +56,14 @@ The texture route, in this order:
      and its "closed" shape key the patches, the key's value driven by hh_blink (a driver of the object's own
      property, no Python expression), so #22 keys hh_blink 0 open, 1 closed, and kit/cast.py swap() (which sets each
      mesh's transform) needs no change. Measured as the card is, closed: within the gap limit of the face at rest,
-     looking and nodding (the eyes' relief allowed as the mouth's, to LID_GAP_MOST), every feature cell of each eye covered by its
+     looking and nodding (the eyes' relief allowed as the mouth's, to LID_GAP_MOST x height / 1.70), every feature cell of each eye covered by its
      opaque backing; open: every vertex at the basis point;
   7. sheet(): mouth-sheet.png, a column per image (its letters, "C D -> open"), then the blink (hh_blink keyed to 1)
      when there are lids, front over three-quarter, TILE px each, the model's own materials under import_model.py's
      neutral light (#17 brings the style's look); #37 renders a version's sheet by the same function.
 checks.mouth: pass when every mouth measure holds, else fail with the reasons; face.json's checks.lids says the same of
-the lids (no model.json key: a lid fault fails the run's line, FACE ... fail).
+the lids. Lids that fail are not kept: the .blend is saved without them, face.blink is none (face.json's blink.why
+gives the reasons) and the run's line says fail. The sheet still shows them (its blink tile), to see why.
 Refused, one line each, nothing written (refusal(), route()): a prop; a locked library version; an unrigged version
 ("rig it first"); path C and a rig of your own (#13, #76); a face already set without --again (--again removes only
 <CID>-mouth and <CID>-lids and does it again); mouth bone; shape keys (#89); nothing above the head base; no face
@@ -94,7 +95,9 @@ LEAST_W = 0.22                  # and at least this share of the head's width (t
 LIFT = 0.0015                   # m off the face, at 1.70 m tall (scaled by the height)
 GAP = 0.003                     # the card within this (m) of the face at rest, looking left and nodding,
 GAP_MOST = 0.006                # plus the painted mouth's relief when it stands proud of the skin, to this at most
-LID_GAP_MOST = 0.015            # the closed lids: plus the painted eyes' relief (a moulded eye), to this at most
+LID_GAP_MOST = 0.015            # the closed lids: plus the painted eyes' relief (a moulded eye), to this at most at
+                                # 1.70 m tall (scaled by the height; GAP and GAP_MOST are not: #87's cards hold them)
+LID_AT = 0.005                  # figure_check.py: a closed lid's middle within this (m) of its painted eye, posed
 OPAQUE = 0.99                   # the backing's alpha that covers
 TILE = 384                      # the sheet's tiles, px
 DIFFER = 0.08                   # two tiles differ at a pixel by this much (a channel, 0..1)
@@ -222,15 +225,28 @@ def with_eyes(proportions, point):
     return dict(proportions, eyes=point, fit=fit if fit.endswith(FIT_EYES) else fit + FIT_EYES)
 
 
+def first_eyes(rec, old):
+    """The eyes before face.py first moved them: the old face.json's eyes.before when the record's fit says face.py
+    wrote them (--again), else the record's own"""
+    if rec['proportions'].get('fit', '').endswith(FIT_EYES) and (old.get('eyes') or {}).get('before'):
+        return old['eyes']['before']
+    return rec['proportions']['eyes']
+
+
+def old_info(folder):
+    """The version's check/face.json, {} when there is none or it cannot be read"""
+    try:
+        with open(os.path.join(folder, 'check', 'face.json'), encoding='utf-8') as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
 def eyes_of(folder):
     """A version's measured eyes for figure_check.py, from its check/face.json: {found_by, surface (the face's point at
     the eyes' middle, metres in the record's frame), after (proportions.eyes)} when they were found or given, else
     None"""
-    try:
-        with open(os.path.join(folder, 'check', 'face.json'), encoding='utf-8') as fh:
-            eyes = json.load(fh).get('eyes') or {}
-    except (OSError, ValueError):
-        return None
+    eyes = old_info(folder).get('eyes') or {}
     return eyes if eyes.get('found_by') in ('painted', 'given') and eyes.get('surface') else None
 
 
@@ -245,7 +261,7 @@ def control_line(film, folder, height, extents):
 def gap_limit(mouth_depth, pushed=None, most=GAP_MOST):
     """(the gap limit, the relief allowance), m: GAP, plus how far a painted mouth (or eye) stands in front of the
     face's own shape (a moulded moustache: the card has to stand that far off the skin beside it), no more than the card
-    was pushed forward to clear it (pushed), most at most (GAP_MOST; the lids' LID_GAP_MOST)"""
+    was pushed forward to clear it (pushed), most at most (GAP_MOST; the lids' LID_GAP_MOST x height / 1.70)"""
     allow = min(max(0.0, -(mouth_depth or 0.0)), max(0.0, pushed or 0.0))
     limit = min(GAP + allow, most)
     return round(limit, 5), round(limit - GAP, 5)
@@ -272,11 +288,13 @@ def parse_eyes(s):
 
 
 def given_eyes(given, found, head_w):
-    """--eyes as boxes ([left, right], face_find's box keys): each the found eye's size when there is one, else
-    EYE_GIVEN of the head's width, square"""
+    """--eyes as boxes ([left, right], face_find's box keys): each the found eye's size when the found eye's middle is
+    inside that box at the given point (the same eye, moved), else EYE_GIVEN of the head's width, square"""
     out = []
     for k, (x, z) in enumerate(given):
-        w, h = (found[k]['w'], found[k]['h']) if found else (EYE_GIVEN * head_w,) * 2
+        f = found[k] if found else None
+        same = f and abs(f['x'] - x) <= f['w'] / 2 and abs(f['z'] - z) <= f['h'] / 2
+        w, h = (f['w'], f['h']) if same else (EYE_GIVEN * head_w,) * 2
         out.append({'x0': round(x - w / 2, 5), 'x1': round(x + w / 2, 5), 'z0': round(z - h / 2, 5), 'z1': round(z + h / 2, 5),
                     'x': x, 'z': z, 'w': w, 'h': h})
     return out
@@ -663,7 +681,8 @@ def relief(Y):
 # ---------------------------------------------------------------- Blender: the measures
 def gaps(body, card, rec):
     """The farthest card vertex from the face (m) at rest, looking left and nodding (POSES), and where it is on the
-    grid ("worst": the pose, the row from the bottom and the column from the figure's right of the farthest of all):
+    grid ("worst": the pose, the patch (the lids' eye: 0 left, 1 right; the card's 0), the row from the bottom and the
+    column from the figure's right of the farthest of all):
     the body and the card bound to an armature from the record's bones, with the rig's skinning"""
     arm = rigs.armature('face-test', {n: tuple(map(tuple, b)) for n, b in rec['proportions']['bones'].items()})
     skin = (rec.get('rig') or {}).get('skinning', 'lbs')
@@ -681,7 +700,8 @@ def gaps(body, card, rec):
         k = int(np.argmax(d))
         out[pose] = round(d[k], 5)
         if d[k] > far:                                           # the farthest vertex over every pose: (row, column)
-            far, out['worst'] = d[k], [pose] + list(divmod(k, COLS + 1))
+            patch, at = divmod(k, (ROWS + 1) * (COLS + 1))
+            far, out['worst'] = d[k], [pose, patch] + list(divmod(at, COLS + 1))
     for o, md in mds:
         o.modifiers.remove(md)
     bpy.data.objects.remove(arm)
@@ -851,6 +871,7 @@ def run(A):
             'folder': os.path.relpath(folder, film), 'height': height, 'again': bool(A.again), 'removed': removed,
             'warnings': [], 'blink': {'mode': 'none', 'why': 'mouth none: no face set up'}}
     check = os.path.join(folder, 'check')
+    old = old_info(folder)                                      # before this run writes over it (--again)
     if rt == 'none':
         record = dict(rec, face=face_record('none'), checks=dict(rec['checks'], mouth='n/a'))
         save(folder, A.cid, n, record, info, set(body), {})
@@ -903,13 +924,20 @@ def run(A):
         sy = float(np.mean(ys))
         point = eyes_point(ex, sy, ez, height)
         proportions = with_eyes(rec['proportions'], point)
-        info['eyes'] = {'found_by': eyes_by, 'boxes': eyes, 'mid': [round(ex, 5), round(ez - head['base'], 5)],
+        info['eyes'] = {'found_by': eyes_by, 'rule': found['eyes_rule'] if eyes_by == 'painted' else None, 'boxes': eyes,
+                        'mid': [round(ex, 5), round(ez - head['base'], 5)],
                         'surface': [round(ex, 5), round(sy, 5), round(ez, 5)], 'surface_by': 'middle' if hits[0] is not None else 'eyes',
-                        'inset_m': round(INSET * height / 1.70, 5), 'before': rec['proportions']['eyes'], 'after': point,
+                        'points': [[round(e['x'], 5), round(p.y if p is not None else sy, 5), round(head['base'] + e['z'], 5)]
+                                   for e, p in zip(eyes, hits[1:])],
+                        'inset_m': round(INSET * height / 1.70, 5), 'before': first_eyes(rec, old), 'was': rec['proportions']['eyes'],
+                        'after': point, 'moved': point != list(rec['proportions']['eyes']),
                         'control': control_line(A.film, info['folder'], height, os.path.isfile(os.path.join(folder, 'check', 'extents.json')))}
     else:
         info['eyes'] = {'found_by': 'none', 'why': 'no painted eyes found: proportions.eyes keeps its head ratio',
                         'kept': rec['proportions']['eyes']}
+    if info['eyes'].get('rule') == 'under_brows':
+        info['warnings'].append('the eyes are the pair right under a thin pair taken for the brows (eyes_rule under_brows): '
+                                'check face-front.png, and give --eyes XL,ZL,XR,ZR when it is off')
     mode, why_b, warn = blink_of(style, A.no_blink, eyes)
     if warn:
         info['warnings'].append(warn)
@@ -967,11 +995,14 @@ def run(A):
                  os.path.join(tmp, 'face-front.png'), 'face-front')
         failed = reasons(info)
         lid_failed = lid_reasons(info['blink'], info['sheet'])
+        if lid_failed:                       # the record never claims a blink that failed: no lids saved, blink none
+            mode, lids, lid_imgs = 'none', None, []
+            info['blink'].update(mode='none', why='the lids failed: ' + '; '.join(lid_failed), built=True)
         far = max(info['gap_m'][p] for p, _ in POSES)
         info['checks'] = {'gap_m': {'value': far, 'limit': info['gap_m']['limit'], 'relief_allowance': info['gap_m']['relief_allowance'],
                                     'ok': far <= info['gap_m']['limit']},
                           'uncovered': info['uncovered'], 'distinct': info['sheet']['distinct'], 'mouth': 'fail' if failed else 'pass',
-                          'lids': ('fail' if lid_failed else 'pass') if lids else None}
+                          'lids': 'fail' if lid_failed else 'pass' if lids else None}
         record = dict(rec, proportions=proportions, face=face_record('texture', shapes, names, mode),
                       checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))
         info.update(failed=failed + lid_failed, seconds=round(time.time() - t0, 1))
@@ -987,7 +1018,7 @@ def run(A):
     for k in ('found', 'card', 'gap_m', 'uncovered', 'eyes', 'blink', 'sheet', 'checks', 'seconds'):
         print(f'FACE {k} {json.dumps(info[k], ensure_ascii=False)}')
     print(f'FACE folder {info["folder"]}')
-    if eyes:
+    if eyes and info['eyes']['moved']:
         print(f'FACE {A.cid} v{n} control: proportions.eyes moved, so the grey control is stale; re-make it: {info["eyes"]["control"]}')
     allow = info['gap_m']['relief_allowance']
     print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(info["failed"])}' if info['failed'] else 'ok texture')
@@ -1004,7 +1035,7 @@ def measure_lids(blink, S, fm, found, body, lids, eyes, head, art, rec):
     g = gaps(body, lids, rec)
     depth = [face_find.mouth_depth(fm['P'][..., 1], fm['hit'], found['mask'], fm['xs'], fm['zs'], e) for e in eyes]
     depth = min((d for d in depth if d is not None), default=None)
-    g['limit'], g['relief_allowance'] = gap_limit(depth, blink['lids']['pushed_m'], LID_GAP_MOST)
+    g['limit'], g['relief_allowance'] = gap_limit(depth, blink['lids']['pushed_m'], LID_GAP_MOST * float(rec['height']) / 1.70)
     blink['uncovered'] = sum(uncovered(S, fm, found['mask'], e, co, lids, {'x': e['x'], 'z': head['base'] + e['z'], 'base': head['base']},
                                        (LID_GROW * e['w'], LID_GROW * e['h']), art, head['y0']) for e in eyes)
     lids['hh_blink'] = 0

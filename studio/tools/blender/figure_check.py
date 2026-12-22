@@ -23,7 +23,9 @@ still-<pose>-hips.png and still-<pose>-shoulders.png at the walk, the sit, the k
 A bound character's face meshes (face.py's: hh_face, named <KEY>.model.<CID>-mouth or -lids) are left out of every body measure; face.follows_head holds their
 four corners within 1 mm of where the head carries them, at the sheet's poses and every 12 frames (a record with a
 texture mouth and no face mesh fails it); the lids are hidden at hh_blink 0 at those frames (face.lids_open: every
-vertex at one point) and show at 1 (face.lids_closed), so their driver came through the swap.
+vertex at one point) and show at 1 (face.lids_closed), so their driver came through the swap; closed, each lid's
+middle stays within face.LID_AT of its painted eye (face.json's eyes.points) carried by the head, at the sheet's
+poses (face.lids_to_eyes).
 The eyes: eyes.ray_to_face (from the eyes along the head's centre to them, to the face) is held to 0.06 m, and to 0.02
 when the version's check/face.json says face.py measured its eyes (found_by painted or given; face.eyes_of()); then
 eyes.to_painted holds the kit's eyes within 0.01 m of the face's point between the painted eyes.
@@ -476,9 +478,10 @@ if CHAR:
     hit, loc, *_ = S.sc.ray_cast(dg, e, face, distance=1.0); lim_ = 0.02 if PAINTED else 0.06
     measure('eyes.ray_to_face', (loc - e).length if hit else None, '<= %g' % lim_, hit and (loc - e).length <= lim_,
             'the eyes measured on the face (face.py, found_by %s)' % PAINTED['found_by'] if PAINTED else None)
+TO_BODY = None                       # the pinned record's metres to body units
 if PAINTED and fit_rec:              # the face's point between the painted eyes, from the record's frame to the head's
-    hp_ = arm.pose.bones['head']; k_ = body.H / float((kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('height') or body.record_height(fit_rec))
-    g_ = (e - arm.matrix_world @ hp_.matrix @ hp_.bone.matrix_local.inverted() @ (Vector(PAINTED['surface']) * k_)).length
+    hp_ = arm.pose.bones['head']; TO_BODY = body.H / float((kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('height') or body.record_height(fit_rec))
+    g_ = (e - arm.matrix_world @ hp_.matrix @ hp_.bone.matrix_local.inverted() @ (Vector(PAINTED['surface']) * TO_BODY)).length
     measure('eyes.to_painted', g_, '<= 0.01', g_ <= 0.01, 'from the face between the painted eyes (check/face.json, found_by %s)' % PAINTED['found_by'])
 for t_, tg, nm in ((4.2, Vector(CUP), 'cup'), (6.2, Vector(AWAY), 'away'), (25.8, LOOK, 'ahead')):
     at(t_); ey = eyes_world(arm, t_); fc = ey - head_world(arm, t_)
@@ -635,8 +638,21 @@ if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
         def blink(v):                # a property set from Python tags nothing: the lids and their keys tagged
             for o in LIDS: o['hh_blink'] = v; o.update_tag(); o.data.shape_keys.update_tag()
             bpy.context.view_layer.update()
-        blink(1); shut_ = min(span(o) for o in LIDS); blink(0)
+        blink(1); shut_ = min(span(o) for o in LIDS); off_, where_ = 0.0, None
+        if TO_BODY and PAINTED.get('points'):   # each closed lid's middle against its painted eye, both carried by the head
+            n_ = (faces.ROWS + 1) * (faces.COLS + 1); mid_ = faces.ROWS // 2 * (faces.COLS + 1) + faces.COLS // 2
+            for pose, t_ in SHEET:
+                at(t_); hp_ = arm.pose.bones['head']; carry = arm.matrix_world @ hp_.matrix @ hp_.bone.matrix_local.inverted()
+                for o in LIDS:
+                    co_ = rigs.posed_verts(o)
+                    for i_, pt in enumerate(PAINTED['points']):
+                        d_ = (o.matrix_world @ Vector(co_[i_ * n_ + mid_]) - carry @ (Vector(pt) * TO_BODY)).length
+                        if d_ > off_: off_, where_ = d_, '%s eye at %s' % ('left' if i_ == 0 else 'right', pose)
+        blink(0)
         measure('face.lids_closed', shut_, '>= 0.01 (hh_blink 1: the lids over the eyes)', shut_ >= 0.01)
+        if where_:
+            measure('face.lids_to_eyes', off_, '<= %g (each closed lid\'s middle from its painted eye, posed)' % faces.LID_AT,
+                    off_ <= faces.LID_AT, 'worst the %s' % where_)
 
 
 WORST_EDGES = None           # the worst rig.edge_stretch_max frame's 20 most stretched edges
