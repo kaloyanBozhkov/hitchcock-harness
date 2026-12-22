@@ -385,6 +385,7 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `joint_stretch_p99` | at each kit bend of an elbow, knee or hip, `edge_stretch_p99` over the joint's edges (both ends with 0.1 or more weight on both its bones) | — | ≤ 1.5 |
 | `joint_collapse` | at each kit bend of an elbow, knee or hip, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.75 × the ceiling at that bend |
 | `edge_stretch_max_seated`, `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the three stretch measures at the sit bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the three above | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
+| `edge_stretch_max_lie`, `edge_stretch_p99_lie` | the same two in `figure_check.py`'s lying frames | — | reported, "lie pose: kit fault, tracked in #66; becomes a gate again when #66 lands" |
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
 | `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m | — |
 | `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
