@@ -304,6 +304,16 @@ def to_local(fig, t, p):
     arm = _fig(fig)[0]; return _world_at(arm, F(t)).inverted() @ Vector(p)
 
 # ---------------------------------------------------------------- poses (SECONDS)
+def _keys(o, path):
+    """the frames of an object's keys on a channel (its first component)"""
+    fc = fcurve(o, path); return [int(round(k.co[0])) for k in fc.keyframe_points] if fc else []
+def _feet_rest(arm, f):
+    """foot.L/R keyed back to their rest turn (turning with the shin) at FRAME f once a walk has keyed them level, so the pose
+    keyed at f blends the feet back over the same frames as the legs. A figure that never walked has no foot keys; a frame
+    the walk keyed (a pose on its last frame) keeps the walk's"""
+    keys = _keys(arm, 'pose.bones["foot.L"].rotation_euler')
+    if not keys or f in keys: return
+    for sd in ('L', 'R'): pose_bone(arm, 'foot.' + sd, f)
 def hands(fig, t, preset):
     """key both hands to a HANDS preset at t ('side' 'front' 'behind' 'hips' 'lap' 'crossed' 'pockets' 'wrists_front')"""
     arm, T = _fig(fig); P = _body(arm); f = F(t)
@@ -317,6 +327,7 @@ def stand(fig, t, loc=None, facing=None, width=0.11, hands='side', spine=0.0, he
         place(arm, f, (loc[0], loc[1], loc[2] if len(loc) > 2 else 0.0), (0, 0, facing_rot(facing if facing is not None else _facing_f(arm, f))))
     for s, x in (('L', 1), ('R', -1)):
         tgt(T, 'foot.' + s, f, (x * body.foot_x(P, width), body.fy(P, 0.01), P['ankle_h'])); tgt(T, 'knee.' + s, f, body.map(P, (x * 0.1, -0.6, 0.5)))
+    _feet_rest(arm, f)
     if hands: globals()['hands'](arm, t, hands)
     pose_bone(arm, 'spine', f, spine); pose_bone(arm, 'neck', f, 0); pose_bone(arm, 'head', f, head[0], head[1], 0)
 def idle(fig, t0, t1, amount=1.0, head=True, seed=1):
@@ -342,6 +353,7 @@ def sit(fig, t, seat, facing=None, lean=0.0, feet_fwd=0.42, width=0.11, hands='l
     fz = (floor - rz) / s + P['ankle_h']
     for sd, x in (('L', 1), ('R', -1)):
         tgt(T, 'foot.' + sd, f, body.sit_feet(P, x, width, feet_fwd, fz)[0]); tgt(T, 'knee.' + sd, f, body.map(P, (x * 0.12, -0.9, 1.1)))
+    _feet_rest(arm, f)
     if hands: globals()['hands'](arm, t, hands)
     pose_bone(arm, 'spine', f, lean)
 def kneel(fig, t, loc, facing, style='both', hands='side', lean=0.0, floor=0.0):
@@ -353,6 +365,7 @@ def kneel(fig, t, loc, facing, style='both', hands='side', lean=0.0, floor=0.0):
         down = style == 'both' or (style == 'left') == (sd == 'L')
         tgt(T, 'foot.' + sd, f, body.kneel_foot(P, x, down, fz))
         tgt(T, 'knee.' + sd, f, body.map(P, (x * 0.1, -0.6, 0.6) if down else (x * 0.12, -0.9, 1.3)))
+    _feet_rest(arm, f)
     if hands: globals()['hands'](arm, t, hands)
     pose_bone(arm, 'spine', f, lean)
 def lie(fig, t, loc, heading, side='back', floor=0.0):
@@ -372,6 +385,7 @@ def lie(fig, t, loc, heading, side='back', floor=0.0):
             low = (side == 'left') == (sd == 'L')
             tgt(T, 'hand.' + sd, f, body.hand(P, None, x, (x * 0.12, -0.35, 1.25) if low else (x * 0.2, -0.15, 0.85))); tgt(T, 'elbow.' + sd, f, mp((x * 0.4, 0.2, 1.0)))
         tgt(T, 'knee.' + sd, f, mp((x * 0.1, -0.6, 0.5)))
+    _feet_rest(arm, f)
     pose_bone(arm, 'spine', f, 0); pose_bone(arm, 'neck', f, 0); pose_bone(arm, 'head', f, 0, 70 if side == 'front' else 0, 0)
 def head_turn(fig, t, nod=0.0, turn=0.0, tilt=0.0, neck=0.4):
     """key the head at t: nod (+ down), turn (+ to the figure's left), tilt, shared between neck and head"""
@@ -422,8 +436,9 @@ def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=T
     """Walk along path [(x, y), ...] (world, on floor z) from t0 to t1: the root follows the path facing along it, the feet plant
     and swing, the hips dip as the legs need, the arms counter-swing (arms=False leaves the hands alone). The feet are keyed
     level, not turned with the shins: planted, flat on the floor; the leg behind, the heel lifts about the toes, which stay
-    on the floor; swinging, the foot eases back to level from where its toes left the floor. After t1 the foot turns with
-    its shin again.
+    on the floor; swinging, the foot eases back to level from where its toes left the floor. The feet blend in from the pose
+    before the walk (its legs' last key) and back out to the pose after it (stand, sit, kneel, lie, or a turn's end), over
+    the same frames as the legs; with no pose after, the walk's last keys hold.
     settle=True: arrives at the end at t1 with the feet together; False: still mid-stride at t1 (walking on or out).
     step (m) and lift (body units): default 0.6 and 0.1, scaled by a proportioned figure's leg."""
     arm, T = _fig(fig); s = arm.scale[0]; P = _body(arm); step, lift = body.walk_defaults(P, step, lift)
@@ -479,14 +494,19 @@ def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=T
                 oy = loc[other[sd]].y; hy = max(-0.24, min(0.2, -0.03 + 0.55 * oy))
                 tgt(T, 'hand.' + sd, fr, body.hand(P, None, x, (x * 0.245, hy, 0.69 + 0.5 * (hy + 0.03) ** 2))); tgt(T, 'elbow.' + sd, fr, body.map(P, (x * 0.45, 0.35, 1.05)))
     off = {'L': 0.0, 'R': 0.0}                  # the pitch a foot left the floor at
-    for fr in range(f0, F(t1) + 1):
+    fb = {sd: body.bones(P)['foot.' + sd] for sd in ('L', 'R')}; f1 = F(t1)
+    legs, level = _keys(T['foot.L'], 'location'), _keys(arm, 'pose.bones["foot.L"].rotation_euler')
+    before, after = [k for k in legs if k < f0], [k for k in legs if k > f1]
+    for fr in ([max(before)] if before else []) + ([min(after)] if after else []):
+        if fr not in level:                     # the poses before and after: the feet blend in and out with the legs
+            for sd in ('L', 'R'): pose_bone(arm, 'foot.' + sd, fr)
+    for fr in range(f0, f1 + 1):
         pitch = {}
         for sd, (h, u) in feet[fr].items():
-            p_ = body.toe_pitch(P, sd, h)
+            p_ = body.toe_pitch(fb[sd], h)
             if u is None: off[sd] = pitch[sd] = p_
             else: v = min(1.0, 2 * u); pitch[sd] = min(p_, off[sd] * (1 - v * v * (3 - 2 * v)))   # never the toes below the floor
         _feet_level(arm, fr, pitch)
-    for sd in ('L', 'R'): pose_bone(arm, 'foot.' + sd, F(t1) + 1)   # then the foot turns with its shin again
     pose_bone(arm, 'spine', f0, lean)
     if settle: pose_bone(arm, 'spine', F(t0 + N * dt), lean); pose_bone(arm, 'spine', F(t1), 0)
     else: pose_bone(arm, 'spine', F(t1), lean)
@@ -525,3 +545,4 @@ def turn(fig, t0, t1, facing, shuffle=True):
                 if fr == f1: tgt(T, 'foot.' + sd, fr, end); continue
                 l_ = inv[fr] @ start.lerp(to, v * v * (3 - 2 * v)); l_.z += (P['turn_z'] - P['ankle_h']) * math.sin(math.pi * v)
                 tgt(T, 'foot.' + sd, fr, tuple(l_))
+    _feet_rest(arm, f1)

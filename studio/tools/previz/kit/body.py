@@ -333,11 +333,11 @@ def walk_drop(P, Lr, feet):
     return max(0.0, need)
 
 
-def toe_pitch(P, side, rise):
+def toe_pitch(foot, rise):
     """walk()'s foot pitch (deg, + the heel up) with the ankle `rise` above its standing height (body units): the foot turned
-    about the ankle so its toe (the floor under the foot bone's tail, the front of the foot) stays on the floor. 0 for no
-    rise; at most the foot straight down"""
-    hd, tl = bones(P)['foot.' + side][:2]; dy, dz = hd[1] - tl[1], hd[2]
+    about the ankle so its toe (the floor under the foot bone's tail, the front of the foot) stays on the floor. foot: the
+    foot bone (head, tail, ...) of bones(P). 0 for no rise; at most the toe straight below the ankle (under 90)"""
+    hd, tl = foot[:2]; dy, dz = hd[1] - tl[1], hd[2]
     return max(0.0, math.degrees(math.asin(min(1.0, (dz + rise) / math.hypot(dy, dz))) - math.atan2(dz, dy)))
 
 
