@@ -35,7 +35,7 @@ from .lights import LIGHTS
 from .props import PROPS, prop_box, prop_cyl, rod, blade
 from .rooms import ROOMS, Room, room
 
-BUILD_CODE = ('core.py', 'figures.py', 'rooms.py', 'lights.py', 'props.py', 'film.py', 'shared.py', 'saved.py')   # what the file is built with
+BUILD_CODE = ('core.py', 'figures.py', 'body.py', 'cast.py', 'rooms.py', 'lights.py', 'props.py', 'film.py', 'shared.py', 'saved.py')   # what the file is built with
 TEXT = 'previz-shared'
 
 
@@ -68,6 +68,8 @@ def stamp(lid):
     if isinstance(plan_ref, str): files.append(plan_ref if os.path.isabs(plan_ref) else os.path.join(S.film_dir, plan_ref))
     pp = people_path(lid)
     if pp: files.append(pp)
+    from . import cast as _cast
+    files += _cast.inputs(S.film)               # the figures' bodies: blender/cast.json and its pinned model.json files
     inputs = saved.file_hashes(files)
     extra = dict(location=lid, blender=saved.blender_version(), ops_prims=os.environ.get('PREVIZ_OPS_PRIMS') == '1')
     return dict(inputs=inputs, extra=extra, stamp=saved.stamp_of(inputs, extra))
