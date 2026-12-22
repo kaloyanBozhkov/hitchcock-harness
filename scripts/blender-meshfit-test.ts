@@ -3,7 +3,9 @@
 // Python (it needs numpy). Box figures built with numpy (a T-pose in blocky and chibi proportions; lying, sideways and
 // back to front; a symmetric blob; arms down): which way is up and which way they face, "facing unsure" on the blob, the
 // landmarks and the head base within 1 cm of the joints they were built with, the arm line's angle within 2 degrees, and
-// an arms-down figure refused. No Blender, no files.
+// an arms-down figure refused. Rig path A (#11): path A's zones on a blocky voxel mesh (the whole head box on the head),
+// loose pieces whole or cut, and the tear metrics at 0 on a rigid pose and positive on each hand-made fault. No Blender,
+// no files.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 

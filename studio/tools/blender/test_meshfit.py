@@ -2,7 +2,10 @@
 chibi proportions, blocky with the style's 0.25 head, and a head box wider than the body; lying, sideways and
 back-to-front; a symmetric blob; arms down), measured as Blender would hand them over: which way is up and which way
 they face, the landmarks and the head base against the joints they were built with, the arm line's angle, and an
-arms-down figure refused.
+arms-down figure refused. Rig path A: a blocky figure as one voxel mesh (every head-box vertex on the head, the lower
+face and the back corners too; each face across a cut gets that cut), a 6-part loose figure (the head goes whole, a
+piece across zones is cut), and a figure of one box per bone posed rigidly (every tear metric 0) and broken by hand (a
+head vertex on the spine, a cracked duplicate, a stretched edge, a moved head vertex, a detached seam).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
 import math, os, sys, unittest
@@ -44,6 +47,18 @@ def figure(f, arms=0.0, hang=False):
     """A figure of boxes, 1 m tall, facing -Y, feet on z 0, x centred, ankles at y 0: feet that reach 6 cm forward of
     the leg and 1 cm back, legs, a torso, a neck when f has one, a head box, and arms turned `arms` degrees below
     horizontal at the shoulder (or hanging down the body with hang). Returns (vertices, triangles)"""
+    return joined(boxes(f, arms, hang))
+
+
+def joined(parts):
+    verts, tris, k = [], [], 0
+    for v, t in parts:
+        verts.append(v); tris.append(t + k); k += len(v)
+    return np.vstack(verts), np.vstack(tris)
+
+
+def boxes(f, arms=0.0, hang=False):
+    """figure()'s boxes, [(vertices, triangles)]: 2 feet, 2 legs, 2 arms, the torso, the neck when f has one, the head"""
     base = 1.0 - f['head']
     top = base - f['neck']
     parts = []
@@ -63,10 +78,7 @@ def figure(f, arms=0.0, hang=False):
     if f['neck']:
         parts.append(box((-0.03, -0.03, top), (0.03, 0.03, base)))
     parts.append(box((-f['head_w'] / 2, -f['head_d'] / 2, base), (f['head_w'] / 2, f['head_d'] / 2, 1.0)))
-    verts, tris, k = [], [], 0
-    for v, t in parts:
-        verts.append(v); tris.append(t + k); k += len(v)
-    return np.vstack(verts), np.vstack(tris)
+    return parts
 
 
 def points(f, **kw):
@@ -158,6 +170,211 @@ class TPose(unittest.TestCase):
             for kw in ({'hang': True}, {'arms': 35}, {'arms': 60}):
                 p = points(f, **kw)
                 self.assertGreater(meshfit.tpose_angle(p, meshfit.landmarks(p)), meshfit.TPOSE, kw)
+
+
+def voxels(parts, cell=0.01):
+    """Boxes filled on a grid of cell-sized cubes, as one mesh: the outer faces of the filled cubes, quads on shared
+    corners (one connected surface, as a blocky model's). Returns (vertices, start, verts): face f is
+    verts[start[f]:start[f + 1]]"""
+    lo = np.min([v.min(0) for v, _ in parts], 0) - cell
+    hi = np.max([v.max(0) for v, _ in parts], 0) + cell
+    n = np.ceil((hi - lo) / cell).astype(int)
+    mid = lo + (np.indices(n).reshape(3, -1).T + 0.5) * cell
+    full = np.zeros(len(mid), bool)
+    for v, _ in parts:
+        full |= np.all((mid > v.min(0)) & (mid < v.max(0)), axis=1)
+    full = full.reshape(n)
+    quads = []
+    for a in range(3):
+        b, c = [k for k in range(3) if k != a]
+        for d in (0, 1):
+            other = np.roll(full, -1 if d else 1, axis=a)
+            idx = np.argwhere(full & ~other)
+            corner = idx.copy(); corner[:, a] += d
+            ring = []
+            for db, dc in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                q = corner.copy(); q[:, b] += db; q[:, c] += dc; ring.append(q)
+            quads.append(np.stack(ring, 1))
+    q = np.concatenate(quads).reshape(-1, 3)
+    keys, verts = np.unique(q, axis=0, return_inverse=True)
+    return lo + keys * cell, np.arange(0, len(verts.ravel()) + 1, 4), verts.ravel()
+
+
+def edges_of(start, verts):
+    k = np.diff(start)
+    f = np.repeat(np.arange(len(k)), k)
+    nxt = verts[start[f] + (np.arange(len(verts)) - start[f] + 1) % k[f]]
+    return np.unique(np.sort(np.c_[verts, nxt], axis=1), axis=0)
+
+
+def tris_faces(t):
+    t = np.asarray(t)
+    return np.arange(0, 3 * len(t) + 1, 3), t.ravel()
+
+
+class RigidZones(unittest.TestCase):
+    def setUp(self):
+        self.parts = boxes(BLOCKY25)
+        self.p = meshfit.surface(*joined(self.parts))
+        self.mesh = voxels(self.parts)
+        self.L = meshfit.clearance(self.p, meshfit.snap_head(*self.mesh, meshfit.bands(self.p, meshfit.landmarks(self.p))))
+
+    def test_the_whole_head_box_rides_the_head(self):
+        v, start, verts = self.mesh
+        self.assertEqual(meshfit.parts(len(v), edges_of(start, verts)), 1)
+        base = 1.0 - BLOCKY25['head']
+        self.assertAlmostEqual(self.L['head'], base, places=9)      # snapped onto the box's lower face
+        self.assertNotEqual(self.L['head_snap'], 0)
+        head = v[:, 2] >= base - 1e-9
+        zones = meshfit.rigid_zones(v, self.L)
+        self.assertTrue((zones[head] == meshfit.ZONES.index('head')).all())
+        q, _ = meshfit.corners(v, start, verts)
+        fz = meshfit.face_zones(q, start, self.L)
+        mid = meshfit.faces(v, start, verts)[0]
+        self.assertTrue((fz[mid[:, 2] > base] == meshfit.ZONES.index('head')).all())        # every face of the box
+        top = np.abs(mid[:, 2] - base) < 1e-9                                 # the body's top, under the head
+        self.assertTrue(top.any() and (fz[top] == meshfit.ZONES.index('neck')).all())
+        low = head & (np.abs(v[:, 2] - base) < 1e-9)            # the lower face
+        back = head & (v[:, 1] >= v[head][:, 1].max() - 1e-9) & (np.abs(v[:, 0]) >= v[head][:, 0].max() - 1e-9)
+        self.assertGreater(low.sum(), 8)
+        self.assertEqual(back.sum(), 2 * len(np.unique(v[back][:, 2])))   # both back corners, all the way up
+        names = {meshfit.ZONES[z] for z in np.unique(zones)}
+        self.assertEqual(names, set(meshfit.ZONES))
+
+    def test_each_face_across_a_cut_gets_that_cut(self):
+        v, start, verts = self.mesh
+        q, _ = meshfit.corners(v, start, verts)
+        fz = meshfit.face_zones(q, start, self.L)
+        mixed = np.nonzero(fz < 0)[0]
+        self.assertGreater(len(mixed), 0)
+        for f in mixed:
+            c = q[start[f]:start[f + 1]]
+            co, no = meshfit.cut_plane(c, self.L)
+            side = (c - np.array(co)) @ np.array(no)
+            self.assertTrue((side > 0).any() and (side < 0).any(), (f, co, no))
+        clean = np.nonzero(fz >= 0)[0][:200]
+        self.assertTrue(all(meshfit.cut_plane(q[start[f]:start[f + 1]], self.L) is None for f in clean))
+
+    def test_the_shoulder_moves_out_by_the_arms_half_thickness(self):
+        L = self.L
+        self.assertAlmostEqual(L['arm_half'], BLOCKY25['arm_t'] / 2, delta=0.003)
+        self.assertAlmostEqual(L['shoulder_x'] - L['torso_x'], L['arm_half'])
+
+    def test_seam_planes(self):
+        L = self.L
+        self.assertEqual(meshfit.seam_plane('spine', 'uarm.L', L), (0, L['torso_x']))
+        self.assertEqual(meshfit.seam_plane('uarm.R', 'neck', L), (0, -L['torso_x']))
+        self.assertEqual(meshfit.seam_plane('thigh.L', 'thigh.R', L), (0, 0.0))
+        self.assertEqual(meshfit.seam_plane('hips', 'thigh.R', L), (2, L['hip']))
+        self.assertEqual(meshfit.seam_plane('neck', 'head', L), (2, L['head']))
+        self.assertEqual(meshfit.seam_plane('uarm.L', 'farm.L', L)[1], L['shoulder_x'] + 0.45 * (L['hand_x'] - L['shoulder_x']))
+
+    def test_loose_pieces_go_whole_or_are_cut(self):
+        P = self.parts                       # 2 feet, 2 legs, 2 arms, the torso, the head: 2 legs with their feet as one
+        six = [[P[0], P[1]], [P[3], P[4]], [P[2]], [P[5]], [P[6]], [P[7]]]
+        zone, part = [], []
+        for k, piece in enumerate(six):
+            _, mid = meshfit.corners(*voxels(piece, cell=0.005))
+            zone.append(meshfit.rigid_zones(mid, self.L)); part.append(np.full(len(mid), k))
+        got = meshfit.loose_zones(np.concatenate(zone), np.concatenate(part))
+        head = meshfit.ZONES.index('head')
+        self.assertEqual(got, {0: -1, 1: -1, 2: -1, 3: -1, 4: -1, 5: head})
+        self.assertEqual(meshfit.loose_zones(np.r_[[head] * 9, [2]], np.zeros(10, int)), {0: head})    # a tenth off: whole
+
+
+# one box per bone, at a height of 1 m (the joints as zone_tree's cuts put them), for the tear metrics
+JL = dict(H=1.0, head=0.75, neck=0.72, arm_z=0.65, torso_x=0.12, shoulder_x=0.15, hand_x=0.44, hip=0.30, knee=0.17, ankle=0.06)
+ELBOW, WRIST = (JL['shoulder_x'] + f * (JL['hand_x'] - JL['shoulder_x']) for f in meshfit.ARM_SPLIT)
+
+
+def bone_boxes():
+    """{bone: (lo, hi)} on the left, mirrored for the right"""
+    out = {'head': ((-0.1, -0.1, 0.75), (0.1, 0.1, 1.0)), 'neck': ((-0.04, -0.04, 0.72), (0.04, 0.04, 0.75)),
+           'spine': ((-0.12, -0.06, 0.37), (0.12, 0.06, 0.72)), 'hips': ((-0.12, -0.06, 0.30), (0.12, 0.06, 0.37))}
+    left = {'uarm': ((0.12, -0.03, 0.62), (ELBOW, 0.03, 0.68)), 'farm': ((ELBOW, -0.03, 0.62), (WRIST, 0.03, 0.68)),
+            'hand': ((WRIST, -0.03, 0.62), (0.44, 0.03, 0.68)), 'thigh': ((0.02, -0.04, 0.17), (0.10, 0.04, 0.30)),
+            'shin': ((0.02, -0.04, 0.06), (0.10, 0.04, 0.17)), 'foot': ((0.02, -0.10, 0.0), (0.10, 0.04, 0.06))}
+    for b, (lo, hi) in left.items():
+        out[b + '.L'] = (lo, hi)
+        out[b + '.R'] = ((-hi[0], lo[1], lo[2]), (-lo[0], hi[1], hi[2]))
+    return out
+
+
+def turn_about(v, pivot, axis, deg):
+    a = np.asarray(axis, float) / np.linalg.norm(axis)
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    R = np.eye(3) + s * K + (1 - c) * K @ K
+    M = np.eye(4); M[:3, :3] = R; M[:3, 3] = pivot - R @ pivot
+    return v @ R.T + M[:3, 3], M
+
+
+class TearMetrics(unittest.TestCase):
+    def setUp(self):
+        parts, zone = [], []
+        for b, (lo, hi) in bone_boxes().items():
+            parts.append(box(lo, hi)); zone += [meshfit.ZONES.index(b)] * 8
+        v, t = joined(parts)                                                   # the head box first
+        v = np.vstack([v, v[0]])                                               # a duplicate of a head corner (one point)
+        self.dup = (0, len(v) - 1)
+        zone = np.array(zone + [meshfit.ZONES.index('head')])
+        self.rest, self.t, self.zone = v, t, zone
+        self.W = np.eye(16)[zone]
+        self.start, self.verts = tris_faces(t)
+        self.edges = np.unique(np.sort(np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1), axis=0)
+        Z = meshfit.ZONES.index
+        self.seam = np.zeros(len(v), int)
+        self.seam[(zone == Z('uarm.L')) & np.isclose(v[:, 0], ELBOW)] = Z('farm.L') + 1
+        self.seam[(zone == Z('farm.L')) & np.isclose(v[:, 0], ELBOW)] = Z('uarm.L') + 1
+        self.pivots = {c: np.zeros(3) for c in meshfit.PARENT}
+        self.pivots['farm.L'] = np.array([ELBOW, 0.0, 0.65])
+        # posed rigidly: the head and neck turned 60 degrees about the neck joint, the left forearm and hand bent 90
+        # degrees at the elbow, the left leg raised 90 degrees at the hip
+        p = v.copy()
+        on = lambda *bs: np.isin(zone, [Z(b) for b in bs])
+        p[on('neck', 'head')], self.M = turn_about(v[on('neck', 'head')], np.array([0, 0, 0.72]), (0, 0, 1), 60)
+        p[on('farm.L', 'hand.L')] = turn_about(v[on('farm.L', 'hand.L')], self.pivots['farm.L'], (0, 0, 1), -90)[0]
+        p[on('thigh.L', 'shin.L', 'foot.L')] = turn_about(v[on('thigh.L', 'shin.L', 'foot.L')], np.array([0.06, 0, 0.30]), (1, 0, 0), -90)[0]
+        self.posed = p
+
+    def metrics(self, posed=None, W=None):
+        p, W = self.posed if posed is None else posed, self.W if W is None else W
+        return dict(zero_weight=meshfit.zero_weight(W), disjoint_faces=meshfit.disjoint_faces(W, self.start, self.verts),
+                    head_flaps=meshfit.head_flaps(self.rest, W, 0.75, 1.0), edge_stretch_max=meshfit.edge_stretch(self.rest, p, self.edges),
+                    crack_max=meshfit.crack_max(self.rest, p, W), head_rigid=meshfit.head_rigid(self.rest, p, self.M, 0.75),
+                    seam_detach=meshfit.seam_detach(self.rest, p, self.zone, self.seam)['farm.L'])
+
+    def test_rigid_pose_tears_nothing(self):
+        m = self.metrics()
+        self.assertEqual([m[k] for k in ('zero_weight', 'disjoint_faces', 'head_flaps')], [0, 0, 0])
+        self.assertAlmostEqual(m['edge_stretch_max'], 1.0, places=9)
+        for k in ('crack_max', 'head_rigid', 'seam_detach'):
+            self.assertLess(m[k], 1e-9, k)
+        lim = meshfit.LIMITS['rigid_parts']
+        self.assertTrue(all(lim[k] is None or m[k] <= lim[k] for k in m))
+        pairs = meshfit.coincident(self.rest)
+        self.assertEqual([tuple(p) for p in pairs if self.zone[p[0]] == self.zone[p[1]]], [self.dup])
+        self.assertGreater(len(pairs), 1)                                     # the boxes' shared corners too
+        self.assertEqual(set(meshfit.seam_detach(self.rest, self.posed, self.zone, self.seam)), {'farm.L'})
+        self.assertAlmostEqual(meshfit.joint_balls(self.rest, self.zone, self.seam, self.pivots)['farm.L'], math.hypot(0.03, 0.03))
+
+    def test_each_metric_catches_its_fault(self):
+        Z = meshfit.ZONES.index
+        top = int(np.argmax(np.where(self.zone == Z('head'), self.rest[:, 2], -1)))
+        W = self.W.copy(); W[top] = np.eye(16)[Z('spine')]                  # a head vertex on the spine
+        m = self.metrics(W=W)
+        self.assertEqual(m['head_flaps'], 1)
+        self.assertGreater(m['disjoint_faces'], 0)
+        W0 = self.W.copy(); W0[top] = 0
+        self.assertEqual(self.metrics(W=W0)['zero_weight'], 1)
+        p = self.posed.copy(); p[self.dup[1]] += (0.01, 0, 0)                   # a cracked duplicate
+        self.assertAlmostEqual(self.metrics(posed=p)['crack_max'], 0.01, places=9)
+        p = self.posed.copy(); p[top, 2] += 0.025                               # a stretched edge (the head box is 0.25 tall)
+        m = self.metrics(posed=p)
+        self.assertAlmostEqual(m['edge_stretch_max'], 1.1, places=9)
+        self.assertAlmostEqual(m['head_rigid'], 0.025, places=9)
+        p = self.posed.copy(); p[self.zone == Z('farm.L')] += (0, 0, 0.03)       # the forearm off its seam
+        self.assertAlmostEqual(self.metrics(posed=p)['seam_detach'], 0.03, places=9)
 
 
 if __name__ == '__main__':
