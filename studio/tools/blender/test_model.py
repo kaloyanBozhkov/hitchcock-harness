@@ -290,7 +290,8 @@ class TestModel(Case):
                    (lambda r: r.__setitem__('eyes', [0, -0.08, 1.2]), 'proportions.eyes: at 1.200 m, outside the head (1.470 to 1.700)'),
                    (lambda r: r.__setitem__('source', 'guess'), 'proportions.source: one of landmarks, rig, manual (got \'guess\')'),
                    (lambda r: r.__setitem__('thigh_r', 0), 'proportions.thigh_r: a number above 0 (got 0)'),
-                   (lambda r: r.__setitem__('colour', 'red'), 'proportions.colour: not a proportions key')]
+                   (lambda r: r.__setitem__('colour', 'red'), 'proportions.colour: not a proportions key'),
+                   (bone('head', 1, 1, 0.05), 'proportions.bones: head leans 0.050 m off upright')]
         for change, said in refused:
             probs = broken(change)
             self.assertEqual(len(probs), 1, (said, probs))

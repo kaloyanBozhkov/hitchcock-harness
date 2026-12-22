@@ -102,7 +102,9 @@ def figure(name, height=None, build=None, proportions=None):
     FIGS[key] = dict(arm=arm, T=T, scale=sc_, height=h, props={}, body=None if mq else P)
     if not mq: arm['body'] = json.dumps(dict(P, height=h))      # for whoever opens the .blend
     if build and (abs(float(build[0]) - 1) > 1e-3 or abs(float(build[1]) - 1) > 1e-3): girth(arm, float(build[0]), float(build[1]))
-    if fit['model'] is not None and _cast.beauty(): _cast.bind(arm, key, fit['model'])
+    if fit['model'] is not None and _cast.beauty():
+        try: _cast.bind(arm, key, fit['model'])
+        except _cast.CastError as e: sys.exit('previz kit: %s' % e)
     bpy.context.view_layer.update()
     return arm, T
 def _refit(parts, FB, n):
@@ -117,7 +119,7 @@ def _refit(parts, FB, n):
             d0, d1 = (t0 - h0).normalized(), (t1 - h1).normalized(); r = (t1 - h1).length / (t0 - h0).length
             st = Matrix.Identity(3) + Matrix([[a * b * (r - 1) for b in d0] for a in d0])
             M[fb] = Matrix.Translation(h1) @ (d0.rotation_difference(d1).to_matrix() @ st).to_4x4() @ Matrix.Translation(-h0)
-        o.data.transform(o.matrix_world.inverted() @ M[fb] @ o.matrix_world); o.data.update()
+        o.data.transform(o.matrix_basis.inverted() @ M[fb] @ o.matrix_basis); o.data.update()   # (not parented yet: basis is world)
 def _body(x):
     """the figure's proportions (body units, kit/body.py): its own, else the mannequin's"""
     return FIGS.get(_fig(x)[0].name, {}).get('body') or body.MANNEQUIN
@@ -356,6 +358,8 @@ def lie(fig, t, loc, heading, side='back', floor=0.0):
     rot, lift = {'back': ((-90, 0, heading - 90), lb), 'front': ((90, 0, heading + 90), lb),
                  'left': ((0, 90, heading), ls), 'right': ((0, -90, heading + 180), ls)}[side]
     root = Vector((loc[0], loc[1], floor + lift * s)) - hd * P['lie_pelvis'] * s
+    if P['hip_y']:                  # a fitted figure's hip joint, not its root, on loc (along the floor)
+        off = Euler([math.radians(v) for v in rot]).to_matrix() @ Vector((0, P['hip_y'] * s, 0)); root -= Vector((off.x, off.y, 0))
     place(arm, f, tuple(root), rot)
     for sd, x in (('L', 1), ('R', -1)):
         if side in ('back', 'front'): tgt(T, 'foot.' + sd, f, mp((x * 0.12, 0.01, 0.09))); tgt(T, 'hand.' + sd, f, body.hand(P, None, x, (x * 0.27, -0.02, 0.7))); tgt(T, 'elbow.' + sd, f, mp((x * 0.5, 0.0, 1.05)))
@@ -425,7 +429,7 @@ def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=T
                 u = (t - ta) / (tb - ta); u2 = u * u * (3 - 2 * u); return da + (db - da) * u2, lift * math.sin(math.pi * u), False
         return d, 0.0, True
     f0 = F(t0); prev = _facing_f(arm, f0) + 90.0; Lr = P['leg'] * 0.985; lk = P['lk']
-    hip = {'L': Vector((P['hip_x'], 0, P['hip_h'])), 'R': Vector((-P['hip_x'], 0, P['hip_h']))}
+    hip = {'L': Vector((P['hip_x'], P['hip_y'], P['hip_h'])), 'R': Vector((-P['hip_x'], P['hip_y'], P['hip_h']))}
     for fr in range(f0, F(t1) + 1):
         t = sec(fr); db = bdist(t)
         c = at(db); tv = tan(db); yaw = math.degrees(math.atan2(tv.y, tv.x)) + 90.0; yaw += 360 * round((prev - yaw) / 360); prev = yaw

@@ -119,9 +119,10 @@ def _r(p): return [_r1(v) for v in p]
 
 def from_landmarks(L, height):
     """a record from rig_fit.landmarks()' dict (a T-pose mesh facing -Y, feet on z 0, L['H'] tall): the spike's char_rig
-    joints, then each arm turned to hang along the kit's rest arm (the shoulder kept, each segment's length kept). Seated, the
-    hip joint sits as high above the cushion as it is above the crotch; the torso's half breadths come from L's half_width
-    and half_depth when it has them (the mesh's band widths), else from the mannequin's ratios"""
+    joints, then each arm turned to hang along the kit's rest arm (the shoulder kept, each segment's length kept). The band
+    widths come from L when the mesh was measured: thigh_r (the back of the thigh behind the hip joint, max y - leg_y of the
+    band between knee and crotch: seated, the hip joint sits this high above the cushion), half_width and half_depth (the
+    torso). Without a mesh, thigh_r falls back to hip - crotch and the half breadths to the mannequin's ratios"""
     j = {}
     for s, x in SIDES:
         sx, hx = L['shoulder_x'], L['hand_x']; sh = (x * sx, L['arm_y'], L['arm_z']); p = sh
@@ -208,6 +209,8 @@ def check(block, height=None):
     if not order:
         out.append('bones: the heights are out of order (want 0 < ankle < knee < hip < shoulder <= neck < head base < head top '
                    '<= height + 0.02; got %s)' % ', '.join('%s %.3f' % (n, v) for n, v in z))
+    tilt = math.hypot(b['head'][1][0] - b['head'][0][0], b['head'][1][1] - b['head'][0][1])
+    if tilt > 0.01: out.append('bones: head leans %.3f m off upright (the rest pose\'s head is upright: the eyes are measured up it)' % tilt)
     if not b['head'][0][2] <= block['eyes'][2] <= top: out.append('eyes: at %.3f m, outside the head (%.3f to %.3f)' % (block['eyes'][2], b['head'][0][2], top))
     if height is not None and abs(top - height) > 0.02: out.append('head_top: %.3f m, not within 0.02 of the height %.3f' % (top, height))
     return out

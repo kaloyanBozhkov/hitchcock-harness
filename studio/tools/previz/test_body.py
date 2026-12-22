@@ -5,7 +5,7 @@ mannequin's own bones lands within 2 % of each literal; metres and body units ro
 order and the hands inside their reach; and the helpers' sums (sit, walk, reach).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_body.py [-v]
 No Blender: body.py is plain Python."""
-import math, os, sys, unittest
+import json, math, os, sys, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -65,8 +65,13 @@ class Mannequin(unittest.TestCase):
         self.assertEqual(body.sit_root_z(M, 0.46, s), 0.46 - (0.92 - 0.062) * s)
         self.assertEqual(body.sit_feet(M, -1, 0.11, 0.42, 0.7), ((-1 * 0.11, -0.42, 0.7), False))
         self.assertEqual(body.sit_feet(M, 1, 0.11, 0.42, 9.0), ((0.11, -0.42, 9.0), False))       # the mannequin never hangs
-        for h in (1.2, 1.7, 1.95):
-            self.assertEqual(body.walk_defaults(M), (0.6, 0.1), h)
+        self.assertEqual(body.walk_defaults(M), (0.6, 0.1))
+        steps = set()
+        for h in (0.9, 1.2, 1.7, 1.95):        # the mannequin's record as a fitted figure: the same step at every height
+            step, lift = body.walk_defaults(body.from_record(body.mannequin_record(h)))
+            self.assertAlmostEqual(step, 0.6, delta=0.6 * 0.005, msg=h); self.assertAlmostEqual(lift, 0.1, delta=0.1 * 0.005, msg=h)
+            steps.add(round(step, 4))                # (records keep 5 places)
+        self.assertEqual(len(steps), 1, steps)
 
 
 class Fits(unittest.TestCase):
@@ -76,8 +81,9 @@ class Fits(unittest.TestCase):
             self.assertAlmostEqual(P[name]['hip_h'], hip, delta=0.001, msg=name)
             self.assertAlmostEqual(P[name]['leg'], leg, delta=0.001, msg=name)
             self.assertAlmostEqual(P[name]['arm'], arm, delta=0.001, msg=name)
-            eye_h = P[name]['head_base'] + P[name]['eyes'][0]
-            self.assertAlmostEqual(eye_h, P[name]['head_base'] + 0.118 / 0.23 * P[name]['head_len'], delta=0.001, msg=name)
+            L = json.load(open(os.path.join(FIXTURES, name + '.json')))['landmarks']    # from the raw landmarks, not from P
+            want = (L['head'] + 0.118 / 0.23 * (L['H'] - L['head'])) * body.H / L['H']
+            self.assertAlmostEqual(P[name]['head_base'] + P[name]['eyes'][0], want, delta=0.001, msg=name)
 
     def test_chains_connected_and_arms_hang_as_the_kits(self):
         for name, P in fixtures().items():
