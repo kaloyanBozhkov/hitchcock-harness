@@ -20,7 +20,7 @@ kept; shots this previz no longer has move to "retired_shots")."""
 import bpy, json, math, os, subprocess, sys
 from mathutils import Vector
 from .core import S, F, sec, ARGV, arg, has, grey_world
-from .figures import FIGS, fig_objects, head_world, facing_now, fig_tag, clear_probes, fix_scaled_builds, _body
+from .figures import FIGS, fig_objects, head_world, facing_now, fig_tag, clear_probes, fix_scaled_builds
 from .cameras import SHOTS, PLAN, make_cameras, shot_plan, cam, _shot, cam_state, frame_on, lens_mm, vfov, camera_line, shot_record, _cam_data
 from .core import fcurve
 
@@ -119,7 +119,7 @@ def _in_frame_check():
             for n in FIGS:
                 arm = FIGS[n]['arm']
                 if arm.hide_render and all(o.hide_render for o in arm.children_recursive): continue
-                for v in (arm.matrix_world @ arm.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(n)['head_c'])), arm.matrix_world @ arm.pose.bones['hips'].head):
+                for v in (arm.matrix_world @ arm.pose.bones['head'].matrix @ Vector((0, 0.11, 0)), arm.matrix_world @ arm.pose.bones['hips'].head):
                     x, y, z = w2c(sc, c, v)
                     if z > 0 and 0 <= x <= 1 and 0 <= y <= 1: seen.add(tags[n]); count.setdefault(tags[n], set()).add(n)
         declared = set(SHOTS[i]['in_frame'])
@@ -184,7 +184,7 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
             for n in FIGS:
                 arm = FIGS[n]['arm']
                 if fig_tag(arm) != n: continue          # crowd figures of the shared file: not one by one
-                out[n + '_head'] = P(arm.matrix_world @ arm.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(n)['head_c']))); out[n + '_hips'] = P(arm.matrix_world @ arm.pose.bones['hips'].head)
+                out[n + '_head'] = P(arm.matrix_world @ arm.pose.bones['head'].matrix @ Vector((0, 0.11, 0))); out[n + '_hips'] = P(arm.matrix_world @ arm.pose.bones['hips'].head)
             for nm, vv in vals.items(): out[nm] = P(vv)
             print('PROJECT', json.dumps(out))
         sys.exit(0)
@@ -237,9 +237,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
         kd = 0.5341 / math.tan(math.radians(vfov(63) / 2))   # full views keep the whole body in either ratio (1 at 9:16)
         for n in FIGS:
             if fig_tag(FIGS[n]['arm']) != n: continue    # the principals only, not each crowd figure
-            arm = FIGS[n]['arm']; fac = facing_now(arm, tt); B = _body(n); hc = B['head_c'][0]
-            far = 3.0 * kd * (1.0 if B['mannequin'] else FIGS[n]['height'] / 1.70)     # a fitted figure's whole body at its mid-height
-            for view, ang, dist, diag, up in (('cu-34', -40, 0.7, 47, hc), ('cu-front', 0, 0.7, 47, hc), ('cu-side', -90, 0.7, 47, hc), ('full-34', -35, far, 63, B['mid']), ('full-back', 180, far, 63, B['mid'])):
+            arm = FIGS[n]['arm']; fac = facing_now(arm, tt)
+            for view, ang, dist, diag, up in (('cu-34', -40, 0.7, 47, 0.11), ('cu-front', 0, 0.7, 47, 0.11), ('cu-side', -90, 0.7, 47, 0.11), ('full-34', -35, 3.0 * kd, 63, -0.62), ('full-back', 180, 3.0 * kd, 63, -0.62)):
                 hp = head_world(arm, tt, up=up); a = fac + ang
                 pos = Vector((hp.x + dist * math.cos(math.radians(a)), hp.y + dist * math.sin(math.radians(a)), hp.z + 0.05)); yaw, pitch = frame_on(pos, hp, diag)
                 cd.lens = lens_mm(diag); c.location = pos; c.rotation_euler = (math.radians(90 + pitch), 0, math.radians(yaw - 90))
