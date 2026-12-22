@@ -12,7 +12,7 @@ reference. From it, each in <out>/<variant>/cast/C01-model/model/source/ and imp
     blend-y    a .blend with the mesh lying in Y-up (turned -90 degrees about X, transforms applied)
     glb-x      a GLB turned to face +X, with no receipt (the geometric check turns it)
 Each must have the reference's height within 1 cm, face the same way (toes to -Y, its box within 1 cm of the
-reference's, axis by axis) and leave its source file's sha256 as it was. The GLB is then imported a second time: that
+reference's, axis by axis) and leave its source/ as it was: the same files, each with the same sha256. The GLB is then imported a second time: that
 makes v2, and v1's files are byte for byte what they were.
 Writes <out>/import-check.json (each variant's facts and checks) and prints IMPORT CHECK PASS, or IMPORT CHECK FAIL
 <n failed: names> (exit 1)."""
@@ -118,11 +118,11 @@ def main():
         if os.path.isfile(f):
             shutil.copy2(f, ref_src)
     ref_file = os.path.join(ref_src, os.path.basename(glb))
-    before = {'glb': models.file_sum(ref_file)}
+    before = {'glb': sums(ref_src)}
     ref = imported(os.path.join(out, 'glb'), ref_file, A.height, A.style)
     facts['glb'] = ref
     files, used = variants(ref_file, out)
-    before.update({k: models.file_sum(f) for k, f in files.items()})
+    before.update({k: sums(os.path.dirname(f)) for k, f in files.items()})
     check('glb.toes_to_-y', ref['toe_offset_y'] < 0, ref['toe_offset_y'])
     for name, f in files.items():
         info = imported(os.path.join(out, name), f, A.height, A.style)
@@ -139,7 +139,7 @@ def main():
     check('glb.second_import_is_v2', again['version'] == 2 and os.path.basename(again['folder']) == 'v2', again['version'])
     check('glb.v1_unchanged', sums(v1) == was, len(was))
     for name, f in [('glb', ref_file)] + list(files.items()):
-        check(f'{name}.source_unchanged', models.file_sum(f) == before[name], before[name])
+        check(f'{name}.source_unchanged', sums(os.path.dirname(f)) == before[name], sorted(before[name]))
     failed = sorted(k for k, v in checks.items() if not v['ok'])
     path = os.path.join(out, 'import-check.json')
     keep = ('importer', 'exporter', 'up', 'turn', 'triangles_in', 'triangles_out', 'vertices_merged', 'box', 'toe_offset_y',
