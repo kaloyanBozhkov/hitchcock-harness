@@ -54,9 +54,14 @@ def mouth_image(name, w=128, h=64):
 
 
 def card(name, img, at, normal, size, interp):
-    bpy.ops.mesh.primitive_plane_add(size=1, location=at)
-    o = bpy.context.object
-    o.name = 'mouth-' + name
+    # built from data, not bpy.ops: in a background run the operator's new object was not always the one these lines
+    # moved, so every card but the last stayed at the origin (inside the body) at scale 1
+    me = bpy.data.meshes.new('mouth-' + name)
+    me.from_pydata([(-.5, -.5, 0), (.5, -.5, 0), (.5, .5, 0), (-.5, .5, 0)], [], [(0, 1, 2, 3)])
+    me.uv_layers.new().data.foreach_set('uv', [0, 0, 1, 0, 1, 1, 0, 1])
+    o = bpy.data.objects.new('mouth-' + name, me)
+    bpy.context.scene.collection.objects.link(o)
+    o.location = at
     o.scale = (size[0], size[1], 1)
     o.rotation_euler = normal.to_track_quat('Z', 'Y').to_euler()
     m = bpy.data.materials.new('mouth-' + name)
