@@ -21,11 +21,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(TOOLS, 'previz'))
 sys.path.insert(0, os.path.join(HERE, 'spike'))
+sys.path.insert(0, HERE)
 import bpy
 import numpy as np
 from mathutils import Vector
 from kit import *  # noqa: F401,F403
 from kit import body, core, output, cast as kcast
+import meshfit
 from kit.figures import FIGS, _body, remove_figure
 from kit.cameras import fill_of
 from bpy_extras.object_utils import world_to_camera_view as w2c
@@ -67,17 +69,10 @@ def measure(name, value, limit, ok, note=None):
 
 # ---------------------------------------------------------------- the figure
 def bands(mesh, L):
-    """the landmarks with the band widths from_landmarks takes when given (rig_fit's spike landmarks have none): thigh_r,
-    the back of the thigh behind the hip joint (max y - leg_y of the vertices between knee and crotch within the leg's x:
-    seated, it is what rests on the cushion), and the torso's half width and half depth, halfway up it"""
-    v = rig_fit._verts(mesh); H_ = L['H']; ax = np.abs(v[:, 0])
-    thigh = v[(v[:, 2] > L['knee']) & (v[:, 2] < L['crotch']) & (np.abs(ax - L['leg_x']) < 0.5 * L['leg_x'])]
-    torso = v[(np.abs(v[:, 2] - (L['hip'] + L['arm_z']) / 2) < 0.02 * H_) & (ax < L['shoulder_x'])]
-    out = dict(L)
-    if len(thigh): out['thigh_r'] = float(thigh[:, 1].max()) - L['leg_y']
-    if len(torso): out.update(half_width=float(ax[(np.abs(v[:, 2] - (L['hip'] + L['arm_z']) / 2) < 0.02 * H_) & (ax < L['shoulder_x'])].max()),
-                              half_depth=float(np.ptp(torso[:, 1])) / 2)
-    print('FIGURE CHECK bands thigh_r %s half_width %s half_depth %s (m at %.2f)' % tuple([round(out.get(k_, 0), 3) for k_ in ('thigh_r', 'half_width', 'half_depth')] + [H_]))
+    """the landmarks with the band widths from_landmarks takes when given (rig_fit's spike landmarks have none), measured
+    on the mesh's vertices by meshfit.bands (their home): thigh_r, half_width and half_depth"""
+    out = meshfit.bands(rig_fit._verts(mesh), L)
+    print('FIGURE CHECK bands thigh_r %s half_width %s half_depth %s (m at %.2f)' % tuple([round(out.get(k_, 0), 3) for k_ in ('thigh_r', 'half_width', 'half_depth')] + [L['H']]))
     return out
 
 
