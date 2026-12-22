@@ -33,10 +33,19 @@ Rig path A, rigid parts (tools/blender/rig.py cuts the mesh with bmesh; these sa
     seam_mask(v, zone, seam, child, L)      a joint's child-side seam vertices on its cut
     seam_joints(v, zone, seam, L) -> {bone: (head, tail)}   the T-pose joints of the cut mesh, each on its seam's middle
     chain_bends(bones) -> {leg: degrees}    how far each rest leg chain leans and bends
+Rig path B, automatic weights (rig.py makes them in Blender; these clean them), in this order:
+    head_clamp(rest, W, base, top, shoulder_x) -> (W, clamped, blended)   the head the head's alone above HEAD_CLAMP of
+                                            it, blended linearly from its base up to there; an arm's vertices left alone
+    tie(W, rest) -> (W, pairs)              vertices one point at rest (a split kept for a sharp edge) given one weight
+    limit(W) -> W                           the INFLUENCES largest weights, none under LEAST, adding up to 1
+    fill_zero(W, rest, edges) -> (W, n)     a vertex with no weight takes its nearest weighted neighbour's, along the
+                                            edges then by distance; none filled past FILL of the vertices
+    clean(rest, W, edges, base, top, shoulder_x) -> (W, facts)   the four in that order
 The tear metrics (rig.py's joint test and figure_check.py's rig.* measures; LIMITS has each rig kind's): W the weights
 by ZONES (n, 16), rest and posed the vertices in the mesh's own coordinates:
     zero_weight(W), disjoint_faces(W, start, verts), head_flaps(rest, W, base, top, under, above)
-    edge_stretch(rest, posed, edges), crack_max(rest, posed, W), head_rigid(rest, posed, M, base)
+    edge_stretch(rest, posed, edges, q=100), crack_max(rest, posed, W), head_rigid(rest, posed, M, base)
+    joint_region(W, parent, child), region_edges(edges, mask), joint_collapse(rest, posed, mask, rest_bones, posed_bones)
     seam_detach(rest, posed, zone, seam), seam_gaps(rest, zone, seam), joint_balls(rest, zone, seam, pivots)
     seam: each vertex's seam, the zone across it + 1 (0: none), as rig.py saves it (the rig_seam attribute)
 Tested by tools/blender/test_meshfit.py and the app's scripts/blender-meshfit-test.ts."""
@@ -65,10 +74,19 @@ EPS = 1e-6                  # a corner this close (m) to a cut lies on it (bmesh
 ON = 5e-4                   # head_flaps: a vertex this far (m) above the head base is above it (the neck's cap is on it)
 COINCIDENT = 1e-4           # crack_max: vertices this close (m) at rest are one point
 MOVED, BENT = 0.02, 15.0    # path A fails a hip joint this far (m) off the leg line, or a rest leg bent this many degrees
+HEAD_CLAMP = 0.15           # path B: from this share of the head above its base up, a vertex is the head's alone
+INFLUENCES, LEAST = 4, 0.01 # path B: a vertex keeps its 4 largest weights, none under 0.01
+FILL = 0.005                # path B: zero-weight vertices are filled from a neighbour up to this share of the vertices
+JOINT_REGION = 0.1          # a joint's region: the vertices with this weight or more on both its bones
 LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 1.01,
                           'crack_max': 0.001, 'head_rigid': 0.002, 'seam_detach': 0.02,
                           'penetration_outside_joint': 0.02, 'joint_overlap': None,      # None: reported only
-                          'seam_detach_at_bend': None, 'penetration_outside_joint_at_bend': None}}
+                          'seam_detach_at_bend': None, 'penetration_outside_joint_at_bend': None},
+          'auto_weights': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 2.0,
+                           'edge_stretch_p99': 1.3, 'crack_max': 0.001, 'head_rigid': 0.002,
+                           'joint_stretch_p99': 1.5, 'joint_collapse': 0.5}}
+AT_LEAST = ('joint_collapse',)                          # a limit that is a floor: the value is that or more
+IN_JOINT_TEST = ('joint_stretch_p99', 'joint_collapse')  # measured at a bent elbow or knee (rig.py's joint test) only
 # path A's hip and knee joints sit on the leg line, so the sit and the walk come out right, and an apron in their seams
 # rides with the legs: their seams part and their parts meet deeper at a bend, by design. Those joints' values are
 # reported apart (<metric>_at_bend, noted AT_BEND); the kit's scene (figure_check.py) reports rig.seam_detach for them all
@@ -76,7 +94,8 @@ AT_BEND = {'rigid_parts': {'seam_detach': ('thigh.L', 'thigh.R', 'shin.L', 'shin
                            'penetration_outside_joint': ('shin.L', 'shin.R')}}
 AT_BEND_NOTE = 'rigid parts: capped gap at bend'
 REPORTED_IN_SCENE = {'rigid_parts': ('seam_detach',)}
-FLAPS = {'rigid_parts': (1.0, 0.0)}   # head_flaps: a head weight under this, above the head base by this share of the head
+FLAPS = {'rigid_parts': (1.0, 0.0), 'auto_weights': (0.95, HEAD_CLAMP)}   # head_flaps: a head weight under this, above
+                                                                         # the head base by this share of the head
 
 
 def rot_x(deg):
@@ -623,13 +642,14 @@ def head_flaps(rest, W, base, top, under=1.0, above=0.0):
     return int(np.count_nonzero((z > base + ON + above * (top - base)) & (w < under - 1e-6)))
 
 
-def edge_stretch(rest, posed, edges):
-    """The most an edge (longer than COINCIDENT at rest) is stretched: its posed length over its rest length (1: none)"""
+def edge_stretch(rest, posed, edges, q=100):
+    """How far the edges (longer than COINCIDENT at rest) are stretched, their posed length over their rest length (1:
+    none): the most (q 100), or the q-th percentile (edge_stretch_p99: 99)"""
     e = np.asarray(edges, int).reshape(-1, 2)
     a = np.linalg.norm(rest[e[:, 0]] - rest[e[:, 1]], axis=1)
     b = np.linalg.norm(posed[e[:, 0]] - posed[e[:, 1]], axis=1)
     ok = a > COINCIDENT                         # a shorter edge (a cut's sliver) is one point: its ratio is noise
-    return float((b[ok] / a[ok]).max()) if ok.any() else 1.0
+    return float(np.percentile(b[ok] / a[ok], q)) if ok.any() else 1.0
 
 
 def coincident(rest, tol=COINCIDENT):
@@ -702,3 +722,120 @@ def joint_balls(rest, zone, seam, pivots):
         b = _seam_sides(zone, seam, child)[1]
         out[child] = float(np.linalg.norm(rest[b] - np.asarray(pivots[child]), axis=1).max()) if b.any() else 0.0
     return out
+
+
+def joint_region(W, parent, child, least=JOINT_REGION):
+    """The joint's vertices: those with least or more weight on both its bones (names)"""
+    W = np.asarray(W)
+    return (W[:, ZONES.index(parent)] >= least) & (W[:, ZONES.index(child)] >= least)
+
+
+def region_edges(edges, mask):
+    """The edges with both ends in mask"""
+    e = np.asarray(edges, int).reshape(-1, 2)
+    return e[mask[e[:, 0]] & mask[e[:, 1]]]
+
+
+def _off_bones(p, bones):
+    """Each point's distance from the nearest of the segments bones [(head, tail)]"""
+    out = np.full(len(p), np.inf)
+    for h, t in bones:
+        h, d = np.asarray(h, float), np.asarray(t, float) - np.asarray(h, float)
+        s = np.clip((p - h) @ d / max(float(d @ d), 1e-12), 0.0, 1.0)
+        out = np.minimum(out, np.linalg.norm(p - (h + s[:, None] * d), axis=1))
+    return out
+
+
+def joint_collapse(rest, posed, mask, rest_bones, posed_bones):
+    """The smallest ratio, over a joint's region (mask), of a vertex's distance from the joint's two bones (the nearer
+    segment, [(head, tail)] at rest and posed) once posed to its distance at rest: 1 none; the candy wrapper of a bent
+    or twisted joint goes towards 0. 1.0 for an empty region"""
+    m = np.asarray(mask, bool)
+    a = _off_bones(np.asarray(rest, float)[m], rest_bones)
+    b = _off_bones(np.asarray(posed, float)[m], posed_bones)
+    ok = a > COINCIDENT
+    return float((b[ok] / a[ok]).min()) if ok.any() else 1.0
+
+
+# ---------------------------------------------------------------- rig path B: the weights cleaned
+ARMS = [ZONES.index(f'{b}.{s}') for b in ('uarm', 'farm', 'hand') for s in 'LR']
+
+
+def head_clamp(rest, W, base, top, shoulder_x, share=HEAD_CLAMP):
+    """W with the head the head's: a vertex above base + share of the head (base to top) all on `head`, and from the base
+    up to that line blended linearly towards it (a chibi's big cheeks take no arm or spine weight). A vertex out past
+    the shoulder line whose arm bones hold most of its weight is left alone: a T-pose hand reaches above a big head's
+    base. Returns (W, the vertices clamped, the vertices blended)"""
+    rest, W = np.asarray(rest, float), np.asarray(W, float)
+    a = np.clip((rest[:, 2] - base) / (share * (top - base)), 0.0, 1.0)
+    a[(np.abs(rest[:, 0]) > shoulder_x) & (W[:, ARMS].sum(1) > 0.5 * W.sum(1))] = 0.0
+    out = (1.0 - a)[:, None] * W
+    out[:, ZONES.index('head')] += a
+    return out, int(np.count_nonzero(a >= 1.0)), int(np.count_nonzero((a > 0.0) & (a < 1.0)))
+
+
+def tie(W, rest, tol=COINCIDENT):
+    """W with the vertices that are one point at rest (closer than tol: a split the import kept for a sharp edge) given
+    their mean weights, so they move as one and never crack apart. Returns (W, the pairs)"""
+    p = coincident(rest, tol)
+    W = np.asarray(W, float)
+    if not len(p):
+        return W.copy(), 0
+    lab = part_labels(len(W), p)
+    total, n = np.zeros_like(W), np.zeros(len(W))
+    np.add.at(total, lab, W)
+    np.add.at(n, lab, 1.0)
+    return total[lab] / n[lab][:, None], int(len(p))
+
+
+def _unit(W):
+    s = W.sum(1, keepdims=True)
+    return np.divide(W, s, out=np.zeros_like(W), where=s > 0)
+
+
+def limit(W, k=INFLUENCES, least=LEAST):
+    """W with each vertex's k largest weights kept, scaled to add up to 1, those then under least dropped and the rest
+    scaled again (a vertex with none stays at 0)"""
+    W = np.array(W, float)
+    if W.shape[1] > k:
+        np.put_along_axis(W, np.argsort(-W, axis=1, kind='stable')[:, k:], 0.0, axis=1)
+    W = _unit(W)
+    W[W < least] = 0.0
+    return _unit(W)
+
+
+def fill_zero(W, rest, edges, most=FILL):
+    """W with each vertex that has no weight given its nearest weighted neighbour's weights: along the edges first (the
+    fewest edges away, the shortest edge on a tie), then, for a piece with no weight at all, the nearest weighted vertex
+    by distance. Only when they are at most `most` of the vertices; past that W is returned as it was. Returns (W, the
+    vertices with no weight)"""
+    W, rest = np.array(W, float), np.asarray(rest, float)
+    bare = W.sum(1) <= 1e-4
+    n = int(np.count_nonzero(bare))
+    if not n or n > most * len(W):
+        return W, n
+    e = np.asarray(edges, int).reshape(-1, 2)
+    while True:
+        m = bare[e[:, 0]] != bare[e[:, 1]]
+        if not m.any():
+            break
+        a, b = e[m, 0], e[m, 1]
+        to, src = np.where(bare[a], a, b), np.where(bare[a], b, a)
+        order = np.lexsort((np.linalg.norm(rest[to] - rest[src], axis=1), to))
+        first = order[np.r_[True, to[order][1:] != to[order][:-1]]]
+        W[to[first]] = W[src[first]]
+        bare[to[first]] = False
+    left, have = np.nonzero(bare)[0], np.nonzero(~bare)[0]
+    if len(left):
+        near = [have[np.argmin(np.linalg.norm(rest[have] - rest[i], axis=1))] for i in left]
+        W[left] = W[near]
+    return W, n
+
+
+def clean(rest, W, edges, base, top, shoulder_x):
+    """Path B's weights cleaned, in this order: head_clamp, tie, limit, fill_zero. Returns (W, facts)"""
+    W, clamped, blended = head_clamp(rest, W, base, top, shoulder_x)
+    W, pairs = tie(W, rest)
+    W, bare = fill_zero(limit(W), rest, edges)
+    return W, {'head_clamped': clamped, 'head_blended': blended, 'tied_pairs': pairs, 'zero_after_limit': bare,
+               'filled': bare if bare <= FILL * len(W) else 0}
