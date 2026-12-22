@@ -1,0 +1,606 @@
+"""A model version rigged to the kit's skeleton (#11): path A, rigid parts (#12 adds path B, auto weights). A Blender
+script, run through the slot wrapper (from the sandbox through the Mac's runner: python3 scripts/blender-runner/submit.py
+blender --script studio/tools/blender/rig.py -- ...):
+    .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B]
+--version: the newest by default. --path: the style's rig.default (the film's frozen style, else the model's).
+Refused, one line each: a version already rigged (re-import for a new version: the T-pose mesh is gone once it is
+rigged); checks.proportions not pass (the import's reason, and the fallbacks); an external rig (path C, #13); path B
+(#12); landmarks rebuilt from the mesh more than 1 mm from check/import.json's (the version changed since its import).
+Path A, in this order:
+  1. the landmarks as the import measured them (meshfit.landmarks and bands), the head base snapped onto the flat level
+     next to it (meshfit.snap_head) and the shoulder joint moved out by the arm's half thickness (meshfit.clearance): the
+     proportions record rewritten by body.from_landmarks, fit "rig A shoulder clearance v1";
+  2. cut(): each loose piece goes whole to its majority zone, or is bisected along the zones' planes (each face across
+     a cut by the cut meshfit.cut_plane names) when 20 % or more of its faces are in other zones; the edges on every seam
+     split, so each face is one bone's; both sides of each seam capped, one cap per plane (two caps that meet at a
+     corner share its edge); every vertex 1.0 in its bone's group, and each seam vertex's rig_seam attribute the bone
+     across the seam + 1 (the tear measures find the seams by it);
+  3. to_kit_rest(): the arms turned from the T-pose (tpose_bones: the record's arms laid out along x) to the record's
+     rest bones about their joints, the lengths kept, and the pose applied;
+  4. joint_test(): each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90 degrees
+     forward, the neck turned 60 degrees; the tear metrics on each (tear(); meshfit.LIMITS), and the static ones;
+  5. contract(), #14's bind contract (kit/cast.py): an identity transform, the top within 0.02 m of the height, every
+     vertex in a kit-bone group and no other group, the mesh alone, the turned rig's rest bones within 1 mm of the
+     record. A broken contract is refused, nothing written;
+  6. save(): the images packed, the mesh alone written over <CID>-model-v<N>.blend, model.json with rig {kind:
+     rigid_parts}, the new proportions and checks.weights (pass when every limit holds, else fail), checked by model.py,
+     and check/rig.json (the facts, the static metrics and the joint test, each with its limit).
+Prints the facts, then RIG <CID> v<N> ok, or RIG <CID> v<N> fail <why> (both exit 0: written); RIG <CID> refused: <why>
+(exit 1; also on an error), or no such film, model or version (exit 2). figure_check.py measures a bound character with
+tear(), from here."""
+import json, math, os, sys, time
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(TOOLS, 'previz'))
+import bmesh, bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+import meshfit, model as models
+from import_model import NoSuch, Refused, _active, points, verts, write_json
+from kit import body
+
+KIND = {'A': 'rigid_parts', 'B': 'auto_weights', 'C': 'external'}
+FIT_A = 'rig A shoulder clearance v1'
+SAME = 0.001                    # landmarks and rest bones: this close (m) is the same
+TOP = 0.02                      # the mesh's top within this of the height (#14's contract)
+ARM = ('uarm.', 'farm.', 'hand.')
+FORWARD, BACK, UP = (0.0, -1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+TESTS = (('elbow.L', 'farm.L', FORWARD, 90), ('elbow.R', 'farm.R', FORWARD, 90),    # (name, bone, towards, degrees)
+         ('knee.L', 'shin.L', BACK, 90), ('knee.R', 'shin.R', BACK, 90),
+         ('shoulder.L', 'uarm.L', FORWARD, 90), ('shoulder.R', 'uarm.R', FORWARD, 90), ('neck', 'neck', UP, 60))
+
+
+def argv():
+    import argparse
+    ap = argparse.ArgumentParser(prog='rig.py', description=__doc__.split('\n')[0])
+    ap.add_argument('--film', required=True)
+    ap.add_argument('--cid', required=True)
+    ap.add_argument('--version', type=int, help='the version to rig (the newest by default)')
+    ap.add_argument('--path', type=str.upper, choices=('A', 'B'), help='A rigid parts, B auto weights (#12); the '
+                    'style\'s rig.default by default')
+    return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
+
+
+# ---------------------------------------------------------------- the version and its path
+def version(film, cid, n):
+    """(n, model.json path, record): the version asked, or the newest"""
+    d = models.model_dir(film, cid)
+    if not d:
+        raise NoSuch(f'no single cast folder for {cid} (cast/{cid}-<name>/) in the film')
+    have = models.versions(d)
+    if not have:
+        raise NoSuch(f'{cid} has no model version (import one: tools/blender/import_model.py)')
+    n = n or have[-1]
+    if n not in have:
+        raise NoSuch(f'{cid} has no v{n} (it has {", ".join(f"v{k}" for k in have)})')
+    f = models.version_file(film, cid, n)
+    return n, f, models.load(f)
+
+
+def rig_path(film, rec, given):
+    """The rig kind: --path, else the style's rig.default (the film's frozen style, else the model's own)"""
+    if given:
+        return KIND[given]
+    try:
+        try:
+            st = models.styles.load(None, film)
+        except models.styles.NoStyle:
+            st = models.styles.load(rec['style']['id'])
+    except (models.styles.NoStyle, models.styles.StyleError) as e:
+        raise Refused(f'no style to take rig.default from (give --path): {e}')
+    return st['rig']['default']
+
+
+def refusal(rec, kind, folder):
+    """Why this version cannot be rigged this way, or None"""
+    if rec.get('rig') is not None:
+        return (f'v{rec["version"]} is rigged already ({rec["rig"].get("kind")}): re-import for a new version (the '
+                'T-pose mesh is gone once a version is rigged)')
+    if rec['checks'].get('proportions') != 'pass':
+        try:
+            with open(os.path.join(folder, 'check', 'import.json'), encoding='utf-8') as fh:
+                why = json.load(fh)['proportions']['why']
+        except (OSError, ValueError, KeyError, TypeError):
+            why = None
+        return (f'checks.proportions is {rec["checks"].get("proportions")} ({why or "no reason in check/import.json"}): '
+                'the rig paths need a measured T-pose; use path D (#34) or a rig of your own (path C, #13)')
+    if kind == 'external':
+        return 'an external rig is bound by its bone map (path C, #13; not yet here)'
+    if kind == 'auto_weights':
+        return 'path B (auto weights) comes with #12'
+    return None
+
+
+def same_landmarks(L, folder):
+    """The landmark furthest from check/import.json's, as (key, metres); refused past SAME"""
+    with open(os.path.join(folder, 'check', 'import.json'), encoding='utf-8') as fh:
+        was = json.load(fh)['landmarks']
+    far = max(((k, abs(float(L[k]) - float(v))) for k, v in was.items()
+               if isinstance(v, (int, float)) and not isinstance(v, bool) and k in L), key=lambda kv: kv[1])
+    if far[1] > SAME:
+        raise Refused(f'the mesh changed since its import: landmark {far[0]} is {far[1] * 1000:.1f} mm from '
+                      'check/import.json\'s; re-import for a new version')
+    return far
+
+
+# ---------------------------------------------------------------- the mesh as arrays, the armatures
+def faces_of(me):
+    """(start, verts): face f's corners are verts[start[f]:start[f + 1]]"""
+    start = np.empty(len(me.polygons), dtype=np.int64)
+    me.polygons.foreach_get('loop_start', start)
+    loops = np.empty(len(me.loops), dtype=np.int64)
+    me.loops.foreach_get('vertex_index', loops)
+    return np.r_[start, len(loops)], loops
+
+
+def edges_of(me):
+    e = np.empty(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get('vertices', e)
+    return e.reshape(-1, 2)
+
+
+def weights(mesh):
+    """(n, 16): each vertex's weight in each kit bone's group, by meshfit.ZONES"""
+    col = {g.index: meshfit.ZONES.index(g.name) for g in mesh.vertex_groups if g.name in meshfit.ZONES}
+    W = np.zeros((len(mesh.data.vertices), len(meshfit.ZONES)))
+    for v in mesh.data.vertices:
+        for g in v.groups:
+            if g.group in col:
+                W[v.index, col[g.group]] = g.weight
+    return W
+
+
+def seams(me):
+    """Each vertex's rig_seam (0 when the mesh has none)"""
+    a = me.attributes.get('rig_seam')
+    out = np.zeros(len(me.vertices), dtype=np.int64)
+    if a is not None and a.domain == 'POINT':
+        a.data.foreach_get('value', out)
+    return out
+
+
+def posed_verts(mesh):
+    """The evaluated (deformed) vertices, in the mesh's own coordinates"""
+    dg = bpy.context.evaluated_depsgraph_get()
+    e = mesh.evaluated_get(dg)
+    me = e.to_mesh()
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get('co', co)
+    e.to_mesh_clear()
+    return co.reshape(-1, 3)
+
+
+def armature(name, bones):
+    """An armature at the origin with the kit's bones {bone: (head, tail)} (its parents, roll 0)"""
+    ad = bpy.data.armatures.new(name)
+    arm = bpy.data.objects.new(name, ad)
+    bpy.context.collection.objects.link(arm)
+    _active(arm)
+    bpy.ops.object.mode_set(mode='EDIT')
+    for b, (_, _, parent) in body.BONES.items():
+        e = ad.edit_bones.new(b)
+        e.head, e.tail = bones[b]
+        e.roll = 0
+        if parent:
+            e.parent = ad.edit_bones[parent]
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return arm
+
+
+def deform(mesh, arm):
+    md = mesh.modifiers.new('Armature', 'ARMATURE')
+    md.object = arm
+    return md
+
+
+def tpose_bones(rec):
+    """The record's bones, each arm laid out straight along x from its shoulder (each bone's length kept): the T-pose
+    joints body.from_landmarks places before it turns the arms"""
+    b = {n: (tuple(h), tuple(t)) for n, (h, t) in rec['bones'].items()}
+    for s, x in body.SIDES:
+        p = b['uarm.' + s][0]
+        for n in ARM:
+            h, t = rec['bones'][n + s]
+            q = (p[0] + x * math.dist(h, t), p[1], p[2])
+            b[n + s], p = (p, q), q
+    return b
+
+
+def turn_bone(arm, name, M):
+    """The pose bone (its children with it) moved by M (4x4, armature space) about nothing else"""
+    pb = arm.pose.bones[name]
+    pb.matrix = M @ pb.matrix
+    bpy.context.view_layer.update()
+
+
+def about(point, axis, deg):
+    """The turn by deg about axis through point, as a 4x4"""
+    p = Vector(point)
+    return Matrix.Translation(p) @ Matrix.Rotation(math.radians(deg), 4, Vector(axis)) @ Matrix.Translation(-p)
+
+
+def bones_off(arm, rec):
+    """The farthest a pose bone's head or tail is from the record's (m)"""
+    far = 0.0
+    for n, (h, t) in rec['bones'].items():
+        pb = arm.pose.bones[n]
+        far = max(far, (arm.matrix_world @ pb.head - Vector(h)).length, (arm.matrix_world @ pb.tail - Vector(t)).length)
+    return far
+
+
+# ---------------------------------------------------------------- path A: the cut
+def _arrays(bm):
+    bm.verts.index_update()
+    v = np.array([x.co[:] for x in bm.verts])
+    k = np.array([len(f.verts) for f in bm.faces])
+    verts = np.array([x.index for f in bm.faces for x in f.verts], dtype=np.int64)
+    return v, np.r_[0, np.cumsum(k)], verts
+
+
+def _chain_ends(edges):
+    """The vertices at the ends of open chains of these edges (on one edge of them)"""
+    n = {}
+    for e in edges:
+        for x in e.verts:
+            n[x] = n.get(x, 0) + 1
+    return {x for x, k in n.items() if k == 1}
+
+
+def cut(mesh, L):
+    """Path A's cut of the T-pose mesh (the docstring's step 2); returns its facts"""
+    tree = meshfit.zone_tree(L)
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    part, zl = bm.faces.layers.int.new('rig_part'), bm.faces.layers.int.new('rig_zone')
+    mark, seam = bm.edges.layers.int.new('rig_cut'), bm.verts.layers.int.new('rig_seam')
+    bm.verts.index_update()
+    lab = meshfit.part_labels(len(bm.verts), np.array([[e.verts[0].index, e.verts[1].index] for e in bm.edges]).reshape(-1, 2))
+    for f in bm.faces:
+        f[part] = int(lab[f.verts[0].index])
+    v, start, vs = _arrays(bm)
+    mid = meshfit.corners(v, start, vs)[1]
+    whole = meshfit.loose_zones(meshfit.rigid_zones(mid, L, tree), [f[part] for f in bm.faces])
+    passes, planes = 0, set()
+    for passes in range(1, 9):
+        v, start, vs = _arrays(bm)
+        q = meshfit.corners(v, start, vs)[0]
+        fz = meshfit.face_zones(q, start, L, tree)
+        fs = list(bm.faces)
+        groups = {}
+        for i in np.nonzero(fz < 0)[0]:
+            if whole[fs[i][part]] < 0:
+                groups.setdefault(meshfit.cut_plane(q[start[i]:start[i + 1]], L, tree), []).append(fs[i])
+        if not groups:
+            break
+        for (co, no), group in groups.items():
+            geom = set(group) | {e for f in group for e in f.edges} | {x for f in group for x in f.verts}
+            bmesh.ops.bisect_plane(bm, geom=list(geom), dist=1e-6, plane_co=co, plane_no=no)
+            planes.add((co, no))
+    v, start, vs = _arrays(bm)
+    q, mid = meshfit.corners(v, start, vs)
+    fz, cz = meshfit.face_zones(q, start, L, tree), meshfit.rigid_zones(mid, L, tree)
+    left = 0
+    for i, f in enumerate(bm.faces):
+        z = whole[f[part]]
+        if z < 0:
+            z, left = (int(fz[i]), left) if fz[i] >= 0 else (int(cz[i]), left + 1)
+        f[zl] = z
+    # the seams: every edge between two zones, marked with the pair, then split
+    edges = []
+    for e in bm.edges:
+        zs = sorted({f[zl] for f in e.link_faces})
+        if len(zs) > 1:
+            e[mark] = 1 + zs[0] * len(meshfit.ZONES) + zs[1]
+            edges.append(e)
+    bmesh.ops.split_edges(bm, edges=edges)
+    lone = [x for x in bm.verts if len({f[zl] for f in x.link_faces}) > 1]     # zones that touch at a corner only
+    for x in lone:
+        bmesh.utils.vert_separate(x, [])
+    # the caps: the open seam edges of each zone, one group per plane; two chains that end on the same two corners
+    # (where two planes meet) closed by the edge between them, then each plane filled
+    groups = {}
+    for e in bm.edges:
+        if e[mark] and len(e.link_faces) == 1:
+            a, b = divmod(e[mark] - 1, len(meshfit.ZONES))
+            z = e.link_faces[0][zl]
+            axis, at = meshfit.seam_plane(meshfit.ZONES[a], meshfit.ZONES[b], L, tree)
+            groups.setdefault((z, axis, round(at, 7)), []).append(e)
+            for x in e.verts:
+                x[seam] = (b if z == a else a) + 1
+    ends = {k: _chain_ends(es) for k, es in groups.items()}
+    uv = bm.loops.layers.uv.active
+    caps, unclosed = 0, 0
+    for (z, axis, at), es in groups.items():
+        mine, extra = ends[(z, axis, at)], set()
+        for k, other in ends.items():
+            pair = other & mine if k[0] == z and k != (z, axis, at) else ()
+            if len(pair) == 2:
+                extra.add(bm.edges.get(tuple(pair)) or bm.edges.new(tuple(pair)))
+        unclosed += len(mine - {x for e in extra for x in e.verts})
+        no = Vector((1, 0, 0) if axis == 0 else (0, 0, 1))
+        made = [f for f in bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=es + list(extra), normal=no)['geom']
+                if isinstance(f, bmesh.types.BMFace)]
+        near = es[0].link_faces[0]
+        side = sum(e.link_faces[0].calc_center_median()[axis] - at for e in es)
+        out = -1.0 if side > 0 else 1.0                                         # away from the part's side
+        for f in made:
+            f[zl], f[part], f.material_index, f.smooth = z, near[part], near.material_index, False
+            if f.normal[axis] * out < 0:
+                f.normal_flip()
+            if uv:
+                for lp in f.loops:
+                    src = next((o for o in lp.vert.link_loops if o.face not in made), None)
+                    if src:
+                        lp[uv].uv = src[uv].uv
+        caps += len(made)
+    bm.verts.index_update()
+    zone = np.array([x.link_faces[0][zl] if x.link_faces else -1 for x in bm.verts])
+    bare = np.nonzero(zone < 0)[0]
+    if len(bare):
+        zone[bare] = meshfit.rigid_zones(np.array([bm.verts[int(i)].co[:] for i in bare]), L, tree)
+    for layer in (part, zl):
+        bm.faces.layers.int.remove(layer)
+    bm.edges.layers.int.remove(mark)
+    n_parts = len(whole)
+    bm.to_mesh(mesh.data)
+    bm.free()
+    mesh.data.update()
+    mesh.vertex_groups.clear()
+    for k, name in enumerate(meshfit.ZONES):
+        idx = np.nonzero(zone == k)[0].tolist()
+        g = mesh.vertex_groups.new(name=name)
+        if idx:
+            g.add(idx, 1.0, 'REPLACE')
+    return {'loose_parts': n_parts, 'parts_whole': sum(1 for z in whole.values() if z >= 0),
+            'parts_cut': sum(1 for z in whole.values() if z < 0), 'cut_passes': passes, 'planes': len(planes),
+            'faces_left_across': left, 'seam_edges': len(edges), 'corners_separated': len(lone), 'cap_faces': caps,
+            'open_seam_ends': unclosed, 'vertices': len(zone),
+            'zones': {name: int(np.count_nonzero(zone == k)) for k, name in enumerate(meshfit.ZONES)}}
+
+
+def to_kit_rest(mesh, rec):
+    """The cut T-pose mesh turned to the record's rest pose (the docstring's step 3); returns how far the turned rig's
+    bones are from the record's (m)"""
+    arm = armature('rig-tpose', tpose_bones(rec))
+    md = deform(mesh, arm)
+    for s, _ in body.SIDES:
+        for n in ARM:
+            pb = arm.pose.bones[n + s]
+            h, t = (Vector(p) for p in rec['bones'][n + s])
+            q = (pb.tail - pb.head).normalized().rotation_difference((t - h).normalized())
+            turn_bone(arm, n + s, about(pb.head, q.axis, math.degrees(q.angle)))
+    far = bones_off(arm, rec)
+    _active(mesh)
+    bpy.ops.object.modifier_apply(modifier=md.name)
+    bpy.data.objects.remove(arm)
+    return far
+
+
+# ---------------------------------------------------------------- the tear measures (rig.py's joint test, figure_check.py)
+class Layout(object):
+    """A bound mesh's rest arrays, read once: rest, W, zone (its bone), seam, edges, (start, verts)"""
+    def __init__(self, mesh):
+        me = mesh.data
+        self.mesh, self.rest = mesh, verts(mesh)
+        self.W = weights(mesh)
+        self.zone, self.seam = self.W.argmax(1), seams(me)
+        self.edges, (self.start, self.verts) = edges_of(me), faces_of(me)
+        self.face_zone = self.zone[self.verts[self.start[:-1]]]
+
+    def static(self, rec, kind):
+        """zero_weight, disjoint_faces, head_flaps (the head base and top from the record, metres)"""
+        under, above = meshfit.FLAPS[kind]
+        hb = rec['bones']['head'][0][2]
+        return {'zero_weight': meshfit.zero_weight(self.W),
+                'disjoint_faces': meshfit.disjoint_faces(self.W, self.start, self.verts),
+                'head_flaps': meshfit.head_flaps(self.rest, self.W, hb, rec['head_top'], under, above)}
+
+
+def _local(mesh, arm):
+    """armature space to the mesh's own coordinates, and back (the Armature modifier's frame)"""
+    m = mesh.matrix_world.inverted() @ arm.matrix_world
+    return m, m.inverted()
+
+
+def tear(lay, arm, rec):
+    """The posed tear metrics of lay's mesh as arm poses it now: edge_stretch_max, crack_max, head_rigid, seam_detach,
+    penetration_outside_joint and joint_overlap (each joint's in "joints")"""
+    mesh = lay.mesh
+    posed = posed_verts(mesh)
+    m, mi = _local(mesh, arm)
+    hd = arm.pose.bones['head']
+    M = np.array(m @ hd.matrix @ hd.bone.matrix_local.inverted() @ mi)
+    pivot = {c: np.array(m @ arm.pose.bones[c].head) for c in meshfit.PARENT}
+    rest_pivot = {c: np.array(m @ arm.pose.bones[c].bone.head_local) for c in meshfit.PARENT}
+    detach = meshfit.seam_detach(lay.rest, posed, lay.zone, lay.seam)
+    balls = meshfit.joint_balls(lay.rest, lay.zone, lay.seam, rest_pivot)
+    co = posed.tolist()
+    outside, inside = {}, {}
+    for child, parent in meshfit.PARENT.items():
+        ci, pi = meshfit.ZONES.index(child), meshfit.ZONES.index(parent)
+        polys = [lay.verts[lay.start[f]:lay.start[f + 1]].tolist() for f in np.nonzero(lay.face_zone == pi)[0]]
+        kids = np.nonzero(lay.zone == ci)[0]
+        if not polys or not len(kids):
+            continue
+        bvh = BVHTree.FromPolygons(co, polys)
+        deep = np.zeros(len(kids))
+        for j, i in enumerate(kids):
+            loc, nrm, _, d = bvh.find_nearest(Vector(co[i]))
+            if loc is not None and (Vector(co[i]) - loc).dot(nrm) < 0:
+                deep[j] = d
+        far = np.linalg.norm(posed[kids] - pivot[child], axis=1) > balls[child]
+        outside[child] = float(deep[far].max()) if far.any() else 0.0
+        inside[child] = float(deep[~far].max()) if (~far).any() else 0.0
+    top = lambda d: max(d.values(), default=0.0)
+    return {'edge_stretch_max': meshfit.edge_stretch(lay.rest, posed, lay.edges),
+            'crack_max': meshfit.crack_max(lay.rest, posed, lay.W),
+            'head_rigid': meshfit.head_rigid(lay.rest, posed, M, rec['bones']['head'][0][2]),
+            'seam_detach': top(detach), 'penetration_outside_joint': top(outside), 'joint_overlap': top(inside),
+            'joints': {'seam_detach': detach, 'penetration_outside_joint': outside, 'joint_overlap': inside,
+                       'seam_radius': balls}}
+
+
+def judged(values, kind):
+    """{metric: {value, limit, ok}} for the metrics LIMITS has (a None limit: reported, ok)"""
+    out = {}
+    for k, lim in meshfit.LIMITS[kind].items():
+        if k in values:
+            v = values[k]
+            out[k] = {'value': round(v, 6) if isinstance(v, float) else v, 'limit': lim, 'ok': lim is None or v <= lim}
+    return out
+
+
+def joint_test(mesh, rec, kind):
+    """The 90-degree bends and the neck's turn (the docstring's step 4), each measured; the mesh bound to an armature
+    from the record for it, unbound after"""
+    arm = armature('rig-test', {n: tuple(map(tuple, b)) for n, b in rec['bones'].items()})
+    md = deform(mesh, arm)
+    bpy.context.view_layer.update()
+    lay = Layout(mesh)
+    out = {'rest': judged(tear(lay, arm, rec), kind)}
+    for name, bone, towards, deg in TESTS:
+        pb = arm.pose.bones[bone]
+        d = (pb.tail - pb.head).normalized()
+        axis = Vector(towards) if bone == 'neck' else d.cross(Vector(towards)).normalized()
+        turn_bone(arm, bone, about(pb.head, axis, deg))
+        got = tear(lay, arm, rec)
+        out[name] = dict(judged(got, kind), joints=got['joints'])
+        for pb in arm.pose.bones:
+            pb.matrix_basis = Matrix.Identity(4)
+        bpy.context.view_layer.update()
+    mesh.modifiers.remove(md)
+    bpy.data.objects.remove(arm)
+    return out, lay
+
+
+# ---------------------------------------------------------------- the contract, the save
+def contract(mesh, rec, height, saved, far):
+    """#14's bind contract (kit/cast.py), one plain line per problem ([] when it holds)"""
+    out = []
+    if any(abs(a - b) > 1e-6 for r, s in zip(mesh.matrix_world, Matrix.Identity(4)) for a, b in zip(r, s)):
+        out.append('the mesh is not at an identity transform')
+    top = float(verts(mesh)[:, 2].max())
+    if abs(top - height) > TOP:
+        out.append(f'its top is at {top:.3f} m, not within {TOP} of the height {height:.3f}')
+    other = sorted(g.name for g in mesh.vertex_groups if g.name not in meshfit.ZONES)
+    if other:
+        out.append(f'vertex groups that are not kit bones: {", ".join(other)}')
+    bare = meshfit.zero_weight(weights(mesh))
+    if bare:
+        out.append(f'{bare} vertices in no kit-bone group')
+    if any(o.type != 'MESH' for o in saved) or len(saved) != 1:
+        out.append(f'the file would hold {", ".join(sorted(o.name for o in saved))}, not the one mesh')
+    if far > SAME:
+        out.append(f'the turned rig\'s rest bones are {far * 1000:.1f} mm from the record\'s')
+    return out
+
+
+def save(mesh, folder, cid, n, record, info):
+    """The images packed, the mesh alone over the version's .blend, model.json (checked first) and check/rig.json"""
+    for img in bpy.data.images:
+        if img.source == 'FILE' and not img.packed_file:
+            try:
+                img.pack()
+            except RuntimeError:
+                info['warnings'].append(f'texture image {img.name} could not be packed')
+    path = os.path.join(folder, 'model.json')
+    problems = models.problems(record, path)
+    if problems:
+        raise Refused('the record would have problems: ' + '; '.join(problems))
+    blend = os.path.join(folder, f'{cid}-model-v{n}.blend')
+    part = os.path.join(folder, f'.{cid}-model-v{n}.rig-{os.getpid()}.blend')
+    bpy.data.libraries.write(part, {mesh}, fake_user=True)
+    os.replace(part, blend)
+    write_json(path + '.part', record)
+    os.replace(path + '.part', path)
+    write_json(os.path.join(folder, 'check', 'rig.json'), info)
+    problems = models.problems(record, path)
+    if problems:
+        raise Refused('the written model.json has problems: ' + '; '.join(problems))
+
+
+def path_a(mesh, height, folder, info):
+    """Steps 1 to 3 on the T-pose mesh; returns (the new proportions, the turned rig's distance from them)"""
+    me = mesh.data
+    p = points(mesh)
+    L = meshfit.bands(p, meshfit.landmarks(p))
+    info['landmarks_from_import'] = dict(zip(('key', 'm'), same_landmarks(L, folder)))
+    L = meshfit.clearance(p, meshfit.snap_head(verts(mesh), *faces_of(me), L))
+    info.update(head_snap=round(L['head_snap'], 5), arm_half=round(L['arm_half'], 5),
+                shoulder_x={'line': round(L['torso_x'], 5), 'joint': round(L['shoulder_x'], 5)})
+    new = body.from_landmarks(L, height, fit=FIT_A)
+    probs = body.check(new, height)
+    if probs:
+        raise Refused('the path A proportions have problems: ' + '; '.join(probs))
+    info['cut'] = cut(mesh, L)
+    return new, to_kit_rest(mesh, new)
+
+
+def run(A):
+    t0 = time.time()
+    film = os.path.abspath(A.film)
+    if not os.path.isdir(film):
+        raise NoSuch(f'no such film: {A.film}')
+    if not models.CID.fullmatch(A.cid or ''):
+        raise Refused(f'--cid is a character id such as C01 (got {A.cid!r})')
+    n, path, rec = version(film, A.cid, A.version)
+    folder = os.path.dirname(path)
+    kind = rig_path(film, rec, A.path)
+    why = refusal(rec, kind, folder)
+    if why:
+        raise Refused(why)
+    height = float(rec['height'])
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    blend = os.path.join(folder, f'{A.cid}-model-v{n}.blend')
+    with bpy.data.libraries.load(blend, link=False) as (src, dst):
+        dst.objects = list(src.objects)
+    objs = [o for o in dst.objects if o is not None]
+    meshes = [o for o in objs if o.type == 'MESH']
+    if len(meshes) != 1 or len(objs) != 1:
+        raise Refused(f'{os.path.basename(blend)} holds {len(objs)} objects, not the one mesh an import writes')
+    mesh = meshes[0]
+    bpy.context.collection.objects.link(mesh)
+    info = {'cid': A.cid, 'version': n, 'path': 'A', 'kind': kind, 'folder': os.path.relpath(folder, film),
+            'height': height, 'warnings': [], 'vertices_in': len(mesh.data.vertices), 'faces_in': len(mesh.data.polygons)}
+    new, far = path_a(mesh, height, folder, info)
+    info['rest_bones_off_m'] = round(far, 6)
+    tests, lay = joint_test(mesh, new, kind)
+    static = judged(lay.static(new, kind), kind)
+    probs = contract(mesh, new, height, {mesh}, far)
+    if probs:
+        raise Refused('the bind contract does not hold: ' + '; '.join(probs))
+    failed = sorted({k for k, m in static.items() if not m['ok']} |
+                    {f'{t} {k}' for t, ms in tests.items() for k, m in ms.items() if k != 'joints' and not m['ok']})
+    record = dict(rec, rig={'kind': kind}, proportions=new, checks=dict(rec['checks'], weights='fail' if failed else 'pass'))
+    info.update(static=static, joint_test=tests, limits=meshfit.LIMITS[kind], failed=failed,
+                vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
+    save(mesh, folder, A.cid, n, record, info)
+    for k in ('landmarks_from_import', 'head_snap', 'arm_half', 'shoulder_x', 'cut', 'rest_bones_off_m', 'static', 'seconds'):
+        print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
+    for name, ms in tests.items():
+        print(f'RIG joint {name} ' + ' '.join(f'{k} {m["value"]}{"" if m["ok"] else " FAIL"}' for k, m in ms.items() if k != 'joints'))
+    print(f'RIG folder {info["folder"]}')
+    print(f'RIG {A.cid} v{n} ' + ('ok' if not failed else f'fail {", ".join(failed)} past path A\'s limits'))
+    return info
+
+
+def main():
+    A = argv()
+    try:
+        run(A)
+        code = 0
+    except NoSuch as e:
+        print(f'RIG {A.cid} {e}', file=sys.stderr); code = 2
+    except models.NoModel as e:
+        print(f'RIG {A.cid} {e}', file=sys.stderr); code = 2
+    except (Refused, models.ModelError) as e:
+        print(f'RIG {A.cid} refused: {e}', file=sys.stderr); code = 1
+    sys.stdout.flush()
+    sys.exit(code)
+
+
+if __name__ == '__main__':
+    main()
