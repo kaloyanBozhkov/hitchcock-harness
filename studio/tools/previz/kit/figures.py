@@ -51,7 +51,7 @@ def figure(name, height=None, build=None, proportions=None):
     P = fit['P']
     h = float(height or fit['height'] or cast.get('height') or 1.70)
     if not cast and height is None and fit['height'] is None: print('previz kit: %s is not in the film cast; %.2f m' % (key, h))
-    m = grey('figure'); B = BONES; R_ = BODY; FB = body.bones(P)
+    m = grey('figure'); B = BONES; R_ = BODY; FB = body.bones(P); mq = body.is_mannequin(P)
     ad = bpy.data.armatures.new(key); arm = bpy.data.objects.new(key, ad); bpy.context.collection.objects.link(arm)
     bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='EDIT')
     for b_, (hd, tl, p) in FB.items():
@@ -81,13 +81,13 @@ def figure(name, height=None, build=None, proportions=None):
                   ('farm.' + s, seg(n + '-farm' + s, B['farm.' + s][0], B['farm.' + s][1], R_['farm'], m, ends=True))]
         parts += _hand(n, s, m)
         fx = B['foot.' + s][0][0]
-        parts += [('thigh.' + s, seg(n + '-thigh' + s, B['thigh.' + s][0], B['thigh.' + s][1], R_['thigh'], m, ends=True)),
+        parts += [('thigh.' + s, _thigh(n + '-thigh' + s, B['thigh.' + s], P, m) if not mq else seg(n + '-thigh' + s, B['thigh.' + s][0], B['thigh.' + s][1], R_['thigh'], m, ends=True)),
                   ('shin.' + s, ell(n + '-knee' + s, B['shin.' + s][0], (R_['knee'],) * 3, m)),
                   ('shin.' + s, seg(n + '-shin' + s, B['shin.' + s][0], B['shin.' + s][1], R_['shin'], m, ends=True)),
                   ('shin.' + s, ell(n + '-ankle' + s, (fx, 0.005, 0.075), (0.036, 0.04, 0.04), m)),
                   ('foot.' + s, ell(n + '-foot' + s, (fx, -0.05, 0.04), (0.045, 0.12, 0.04), m)),
                   ('foot.' + s, ell(n + '-toes' + s, (fx - x * 0.004, -0.145, 0.025), (0.042, 0.032, 0.022), m))]
-    if not body.is_mannequin(P): _refit(parts, FB, n)
+    if not mq: _refit(parts, FB, n)
     for bone, o in parts: att(o, bone)
     T = {}
     for s, x in (('L', 1), ('R', -1)):
@@ -98,7 +98,6 @@ def figure(name, height=None, build=None, proportions=None):
     for pb in arm.pose.bones: pb.rotation_mode = 'XYZ'
     arm.hide_render = True
     sc_ = h / 1.70; arm.scale = (sc_, sc_, sc_)
-    mq = body.is_mannequin(P)
     FIGS[key] = dict(arm=arm, T=T, scale=sc_, height=h, props={}, body=None if mq else P)
     if not mq: arm['body'] = json.dumps(dict(P, height=h))      # for whoever opens the .blend
     if build and (abs(float(build[0]) - 1) > 1e-3 or abs(float(build[1]) - 1) > 1e-3): girth(arm, float(build[0]), float(build[1]))
@@ -107,6 +106,12 @@ def figure(name, height=None, build=None, proportions=None):
         except _cast.CastError as e: sys.exit('previz kit: %s' % e)
     bpy.context.view_layer.update()
     return arm, T
+def _thigh(name, bone, P, m):
+    """a fitted figure's grey thigh (on the mannequin's bone, before _refit): as thick as the body's, its back P.thigh_r
+    behind the bone's line and its front P.thigh_top before it (the capsule moved back by half their difference), so
+    seated it rests on the cushion and its top is where the lap's hands go"""
+    off = Vector((0, (P['thigh_r'] - P['thigh_top']) / 2, 0))
+    return seg(name, Vector(bone[0]) + off, Vector(bone[1]) + off, (P['thigh_r'] + P['thigh_top']) / 2, m, ends=True)
 def _refit(parts, FB, n):
     """a proportioned figure's parts moved from the mannequin's bones onto its own: each part's mesh carried from its bone's
     mannequin frame to the fitted one (moved and turned, stretched along the bone by the length ratio, its radius kept).
@@ -315,10 +320,13 @@ def _feet_rest(arm, f):
     if not keys or f in keys: return
     for sd in ('L', 'R'): pose_bone(arm, 'foot.' + sd, f)
 def hands(fig, t, preset):
-    """key both hands to a HANDS preset at t ('side' 'front' 'behind' 'hips' 'lap' 'crossed' 'pockets' 'wrists_front')"""
+    """key both hands to a HANDS preset at t ('side' 'front' 'behind' 'hips' 'lap' 'crossed' 'pockets' 'wrists_front').
+    'lap' on a fitted figure whose arms cannot reach its thighs' top keys the hands as low as the arms go, with a WARN line"""
     arm, T = _fig(fig); P = _body(arm); f = F(t)
     for s, x in (('L', 1), ('R', -1)):
         hp, ep = HANDS[preset](x); tgt(T, 'hand.' + s, f, body.hand(P, preset, x, hp)); tgt(T, 'elbow.' + s, f, body.map(P, ep))
+        short = body.lap(P, x)[1] if preset == 'lap' and not body.is_mannequin(P) else 0.0
+        if short > 0: print('previz kit: WARN %s lap at %.2fs is %.2f m past %s arm\'s reach' % (arm.name, t, short * arm.scale[0], 'its left' if s == 'L' else 'its right'))
 def stand(fig, t, loc=None, facing=None, width=0.11, hands='side', spine=0.0, head=(0, 0)):
     """standing at t (feet under the hips, legs straight); loc (x, y[, floor z]) and facing (compass deg) also place the root.
     hands: a HANDS preset or None (leave them)"""

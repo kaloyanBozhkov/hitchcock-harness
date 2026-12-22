@@ -47,6 +47,7 @@ Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cas
     model_dir(film, cid) -> path | None        cast/<cid>-<name>/model, when the film has exactly one folder for cid
     cast_name(folder) -> str                   a cast folder's character name ("Grumpy Baker")
     version_file(film, cid, n) -> path | None  that folder's v<n>/model.json
+    EXTENTS                                    v<n>/check/extents.json, written once by rig.py --extents
     reserve_version(film, cid) -> n            the version an import builds next; stale part folders removed
     sources(data) -> [(key, name)]             the files a record says are in source/
     missing_sources(data, folder) -> [(key, name)]   those not in <folder>/source/
@@ -83,6 +84,7 @@ from kit import body as bodies                                  # the proportion
 CAST_DIR = re.compile(r'^(C\d+[a-z]?(?:-C\d+[a-z]?)*)-(.+)$')    # the app's (src/server/films/read/cast.ts)
 SLUG = styles.STYLE_ID                                          # a library id and a bone-map id: a style id's rule
 VERSION_DIR = re.compile(r'^v([1-9]\d*)$')
+EXTENTS = os.path.join('check', 'extents.json')                 # a rigged version's bone extents (rig.py --extents; kit/cast.py reads them)
 PART_DIR = re.compile(r'^\.v([1-9]\d*)\.part-(\d+)$')             # an import building v<N> (import_model.py)
 PICK = re.compile(r'^pick-model(?:-v([1-9]\d*))?\.png$')        # a model's turntable picked; never the sheet's pick.png
 LIBRARY_REF = r'library:[a-z0-9][a-z0-9-]*@v[1-9]\d*'

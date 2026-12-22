@@ -3,6 +3,12 @@ Meshy's weights through fal (#34). A Blender script, run through the slot wrappe
 runner: python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/rig.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B|D]
         [--bends <figure-check.json>] [--skinning lbs|dqs] [--preview] [--export | --rigged <file in model/source/>]
+    .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 --version N --extents
+--extents: a rigged version (paths A, B and D) measured once: each kit bone's thickness on its rest mesh
+(meshfit.bone_extents, over the vertices with more than half their weight on it) written to v<N>/check/extents.json, the
+only file it writes (the version is not re-rigged, model.json is untouched). The kit's moves read it (kit/cast.py: the
+lap's hands on the thighs' top), in the grey previz and the beauty pass alike. Refused for a version not rigged by the
+kit, and for one that has the file already (a version is measured once). Prints RIG <CID> v<N> extents <file>.
 --version: the newest by default. --path: the style's rig.default (the film's frozen style, else the model's; never D).
 Paths B and D: --bends, a grey control's figure_check.py run at the path's proportions and height (figure_check.py
 --proportions v<N>/path-b/proportions.json, path D's v<N>/meshy/proportions.json, --height <h>), whose "bends" are the
@@ -146,6 +152,8 @@ def argv():
                     'v<N>/preview/ (never model.json or the version\'s .blend), for figure_check.py --preview to look at')
     ap.add_argument('--export', action='store_true', help='path D: write the T-pose mesh Meshy rigs (v<N>/meshy/)')
     ap.add_argument('--rigged', help='path D: Meshy\'s rigged file in model/source/ (rig_meshy.py run downloads it)')
+    ap.add_argument('--extents', action='store_true', help='a rigged version\'s bone extents from its rest mesh, written once '
+                    'to v<N>/check/extents.json (the kit\'s moves read them)')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 
@@ -1174,6 +1182,8 @@ def run(A):
         raise Refused(f'--cid is a character id such as C01 (got {A.cid!r})')
     n, path, rec = version(film, A.cid, A.version)
     folder = os.path.dirname(path)
+    if A.extents:
+        return extents(A, n, folder, rec)
     kind = rig_path(film, rec, A.path)
     why = refusal(rec, kind, folder)
     if why:
@@ -1244,6 +1254,32 @@ def run(A):
         print(f'RIG joint {name} ' + ' '.join(f'{k} {m["value"]}{"" if m["ok"] else " FAIL"}' for k, m in ms.items() if k != 'joints'))
     print(f'RIG folder {info["folder"]}')
     print(f'RIG {A.cid} v{n} ' + ('ok' if not failed else f'fail {", ".join(failed)} past path A\'s limits'))
+    return 0
+
+
+def extents(A, n, folder, rec):
+    """--extents: the rigged version's meshes (its .blend, at rest) measured by meshfit.bone_extents against the record's
+    bones and written to check/extents.json, checked by body.check_extents. Returns the exit code"""
+    out = os.path.join(folder, models.EXTENTS)
+    if (rec.get('rig') or {}).get('kind') not in ('rigid_parts', 'auto_weights'):
+        raise Refused(f'v{n} is not rigged by the kit (rig.py paths A, B or D): it has no kit-bone weights to measure')
+    if os.path.exists(out):
+        raise Refused(f'v{n} has its {models.EXTENTS} already (a version is measured once)')
+    blend = os.path.join(folder, f'{A.cid}-model-v{n}.blend')
+    with bpy.data.libraries.load(blend, link=False) as (src, dst):
+        dst.objects = list(src.objects)
+    meshes = [o for o in dst.objects if o is not None and o.type == 'MESH']
+    if not meshes:
+        raise Refused(f'{os.path.basename(blend)} has no mesh')
+    E = dict(fit='rig.py --extents v1', height=float(rec['height']), made=time.strftime('%Y-%m-%d'), **{'from': os.path.basename(blend)},
+             bones=meshfit.bone_extents(np.vstack([verts(o) for o in meshes]), np.vstack([weights(o) for o in meshes]), rec['proportions']['bones']))
+    probs = body.check_extents(E, rec['height'])
+    if probs:
+        raise Refused('the extents have problems: ' + '; '.join(probs))
+    write_json(out, E)
+    for b, e in E['bones'].items():
+        print(f'RIG extents {b} ' + ' '.join(f'{k} {e[k]}' for k in body.EXTENT_KEYS + ('vertices',)))
+    print(f'RIG {A.cid} v{n} extents {os.path.relpath(out, os.path.abspath(A.film))}')
     return 0
 
 

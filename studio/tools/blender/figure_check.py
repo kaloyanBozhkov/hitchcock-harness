@@ -4,7 +4,7 @@ studio/tools/blender/figure_check.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/figure_check.py -- --film <scratch film> [--name <label>]
         [--proportions <fixture.json | mannequin> | --glb <file.glb> --turn <deg> --path A|B [--budget <tris>]]
         [--height <m>] [--res 240] [--samples 4] [--make-model] [--beauty draft] [--model <CID>@<N> | --preview <CID>@<N>]
-        [--control <json>]
+        [--control <json>] [--extents <v<N>/check/extents.json>]
 The figure (BAKER): the plain mannequin (neither flag: the control), a grey mannequin in a fixture's proportions
 (tools/previz/fixtures/proportions/, fitted by kit/body.py at --height), or a GLB loaded, measured (spike/rig_fit.py's
 helpers, used here as fixtures), fitted (body.from_landmarks), built (figure(proportions=)), its mesh turned to the kit's rest
@@ -38,6 +38,12 @@ from the other side), still-<s>-hips.png and still-<s>-shoulders.png (close), to
 --control <figure-check.json>: a grey figure's run with the same proportions (--proportions <the model.json> --height
 <h>). A measure that fails here and there, and is no worse than there by more than 0.02 m, 2 degrees or the same
 count, is waived (the kit's moves fail it, not the skinning: #66, #15); never a rig.* measure.
+--extents <v<N>/check/extents.json> (with --proportions): the grey control takes its version's extents (rig.py
+--extents), as the version's grey previz in a film does (kit/cast.py), so it keys the moves the bound run keys.
+hands.lap_*_to_thigh_top above +0.05 (the hand too high) is out_of_reach, not a failure and never waived, when the
+figure's arm cannot reach any point of its thigh's top (body.lap()), the kit said so (its lap WARN line) and the posed
+arm is at full stretch (its fingertip at least 0.97 of REACH of the arm's length from the shoulder): the gap is the
+measure's out_of_reach (m), and figure-check.json lists them in "out_of_reach". Its "extents" names the --extents file.
 The scene: the spike's kitchen (stand, walk, sit, look at the cup, reach for it, look away) with the spike's two shots aimed
 at hard-coded points and two aimed at the figure's eyes; then stand, kneel (both, left, right), lie (back, front, left,
 right), every HANDS preset, a reach in reach and one out of it, a turn and a look. The turn's feet: a planted foot's slide
@@ -46,6 +52,10 @@ half the turn's frames (so a foot carried round, shuffle=False, fails), and each
 as wide as it stood (turn.feet_end); the figure turns on 0.4 s after it (a stand at a later facing), which must not move the
 turn's feet (a root keyed only at the turn's ends would bend the turn toward that key, and the planted feet with it). framing.hard_coded_*: the moments of the hard-coded shots the facts call out of frame (neither the
 eyes nor the head's centre inside: kit/facts.py's in_frame).
+walk.foot_turn_after (reported): the largest frame-to-frame turn of a foot against its shin in the 0.6 s after the
+walk, as its feet blend back to the sit's (a snap would be the walk's whole foot pitch in one frame). The grey figures'
+level feet stand 2 to 4 mm above the floor in the walk (walk.lowest_point +0.002 to +0.004): their foot parts' rest pose,
+not a fault.
 It writes <film>/previz/FIGCHK-<name>/figure-check.json (each measure: value, limit, pass), the facts, and six stills
 (sheet-<pose>.png: stand, walk, sit, reach, look, kneel) tiled 3 by 2 in rig-sheet.png, and prints FIGURE CHECK PASS or
 FAIL <n failed> (exit 1); waived measures are named, and pass."""
@@ -75,7 +85,7 @@ CUP, AWAY, SPOT = (2.25, 1.55, 0.80), (3.6, 0.4, 1.4), (1.0, 0.8)
 PRESETS = ('side', 'front', 'behind', 'hips', 'lap', 'crossed', 'pockets', 'wrists_front')
 T_END = 27.0
 GLB, PROP, H_ARG, MODEL, CONTROL = arg('--glb'), arg('--proportions'), arg('--height'), arg('--model'), arg('--control')
-PREVIEW = arg('--preview')
+PREVIEW, EXTENTS = arg('--preview'), arg('--extents')
 NAME = arg('--name') or ('model-' + MODEL.replace('@', '-v') if MODEL else 'preview-' + PREVIEW.replace('@', '-v') if PREVIEW else 'glb-' + os.path.basename(GLB)[:-4] if GLB else
                          os.path.basename(PROP or 'mannequin').replace('.json', '')) + ('-%s' % H_ARG if H_ARG else '')
 WALK_T, SIT_T = (0.3, 2.9), 3.5     # the schedule (seconds): the walk's start and end, the sit,
@@ -164,9 +174,14 @@ def bands(mesh, L):
     return out
 
 
-rec = None; h = float(H_ARG) if H_ARG else None; mesh = None; t_build = {}
+rec = fig_rec = None; h = float(H_ARG) if H_ARG else None; mesh = None; t_build = {}
 if PROP:
     rec = body.load(PROP, h)
+if EXTENTS:                  # a grey control keys as its version's grey previz does: with the version's extents
+    if not PROP: sys.exit('figure_check: --extents goes with --proportions (the grey control of a version that has them)')
+    try: fig_rec = body.from_record(rec, h, kcast.read_extents(EXTENTS, h or body.record_height(rec)))
+    except kcast.CastError as e: sys.exit('figure_check: %s' % e)
+    print('FIGURE CHECK extents %s (thigh_top %.4f m)' % (EXTENTS, fig_rec['thigh_top'] * (h or body.record_height(rec)) / body.H))
 if PV:
     rec, h = PV[0]['proportions'], h or float(PV[0]['height'])
 if GLB:
@@ -174,14 +189,14 @@ if GLB:
     mesh, ext, imp = rig_fit.load(GLB, float(arg('--turn', 0)), h or 1.70, int(arg('--budget')) if arg('--budget') else None)
     rec = body.from_landmarks(bands(mesh, rig_fit.landmarks(mesh)), h or 1.70)
 if rec is not None:          # a proportioned figure builds in about the mannequin's time (each built five times, the fastest kept)
-    for kind, kw in (('mannequin', {}), ('proportioned', dict(proportions=rec))):
+    for kind, kw in (('mannequin', {}), ('proportioned', dict(proportions=fig_rec or rec))):
         ts = []
         for i in range(5):
             t0 = time.time(); a_ = figure('TIME%s%d' % (kind[0].upper(), i), height=h or 1.70, **kw); ts.append(time.time() - t0); remove_figure(a_)
         t_build[kind] = min(ts)
     measure('speed.build_ratio', t_build['proportioned'] / t_build['mannequin'], '<= 1.2', t_build['proportioned'] <= 1.2 * t_build['mannequin'],
             '%.3f s against %.3f s' % (t_build['proportioned'], t_build['mannequin']))
-arm, T = figure('BAKER', height=h, proportions=rec)
+arm, T = figure('BAKER', height=h or (body.record_height(rec) if fig_rec else None), proportions=fig_rec or rec)
 P = _body(arm); s = arm.scale[0]; HT = FIGS['BAKER']['height']
 
 
@@ -379,6 +394,18 @@ measure('walk.planted_ankle', max(plant, key=abs) if plant else None, '+-0.015 (
         '%d planted runs' % len(plant))
 measure('walk.slide_per_step', slide, '<= 0.03', slide <= 0.03)
 measure('walk.lowest_point', low_walk[0], '>= %.3f' % (-0.06 * HT / 1.7), low_walk[0] >= -0.06 * HT / 1.7, '%s at frame %s' % low_walk[1:])
+# the feet blending out of the walk: the largest frame-to-frame turn of a foot against its shin in the 0.6 s after it (a
+# foot snapping from the walk's level key back to its rest turn would turn its whole pitch in one frame); reported
+def foot_turn(sd):
+    pb = arm.pose.bones; return (pb['shin.' + sd].matrix.to_3x3().normalized().inverted() @ pb['foot.' + sd].matrix.to_3x3().normalized()).to_quaternion()
+prev, turn_after = {}, (0.0, None)
+for fr in range(F(WALK_T[1]), F(WALK_T[1] + 0.6) + 1):
+    S.sc.frame_set(fr)
+    for sd in ('L', 'R'):
+        q = foot_turn(sd); a_ = math.degrees(prev[sd].rotation_difference(q).angle) if sd in prev else 0.0; a_ = min(a_, 360 - a_)
+        if a_ > turn_after[0]: turn_after = (a_, '%s at frame %d' % (sd, fr))
+        prev[sd] = q
+measure('walk.foot_turn_after', turn_after[0], 'reported (deg a frame)', True, turn_after[1])
 
 # turn (shuffle on): a planted foot does not slide (its runs, as the walk's), each foot moves in one step (one block of
 # frames, at most half the turn's: a foot carried round with the body, shuffle=False, or skating after its step fails);
@@ -414,9 +441,16 @@ for i, pr in enumerate(PRESETS):
         measure('hands.%s_%s_tip_to_target' % (pr, sd), g, '<= 0.02 (in reach, IK not stretched)', g <= 0.02)
 at(4.4)                                   # the lap key (the right hand leaves for the cup after it)
 th = group_parts(('thigh.L', 'thigh.R')); top_th = float(th[:, 2].max()) if len(th) else None
-for sd in ('L', 'R'):
+lines = ''.join(TEE.lines).splitlines()
+for sd, x in (('L', 1), ('R', -1)):
     z = bw('hand.' + sd, True).z
-    if top_th is not None: measure('hands.lap_%s_to_thigh_top' % sd, z - top_th, '+-0.05', abs(z - top_th) <= 0.05)
+    if top_th is None: continue
+    k_ = 'hands.lap_%s_to_thigh_top' % sd; measure(k_, z - top_th, '+-0.05', abs(z - top_th) <= 0.05)
+    short = body.lap(P, x)[1] * s if not P['mannequin'] else 0.0          # no point of the thigh's top in the arm's reach
+    said = any('WARN BAKER lap at 4.40s' in l and ('its left' if sd == 'L' else 'its right') in l for l in lines)
+    stretched = (bw('hand.' + sd, True) - bw('uarm.' + sd)).length >= 0.97 * body.REACH * P['arm'] * s   # the arm measured at full stretch
+    if z - top_th > 0.05 and short > 0 and said and stretched:
+        M[k_]['out_of_reach'] = round(short, 4); M[k_]['note'] = 'its arm cannot reach its lap: the thigh\'s top is %.3f m past it' % short
 
 # head, eyes, look, focus
 at(0.0)
@@ -566,7 +600,7 @@ if CONTROL:
     with open(CONTROL) as fh: CTL = json.load(fh)['measures']
     for k_, m in M.items():
         c = CTL.get(k_)
-        if m['ok'] or k_.startswith('rig.') or not c or c['ok']: continue
+        if m['ok'] or m.get('out_of_reach') or k_.startswith('rig.') or not c or c['ok']: continue
         if isinstance(m['value'], bool) or isinstance(c['value'], bool): same = m['value'] == c['value']
         else:
             b, bc = badness(m), badness(c)
@@ -625,20 +659,22 @@ def tile(paths, out, cols=3):
 
 sheet = tile([stills[p_] for p_, _ in SHEET], os.path.join(sd_, 'rig-sheet.png'))
 waived = sorted(k_ for k_, v in M.items() if v.get('waived'))
-failed = sorted(k_ for k_, v in M.items() if not v['ok'] and not v.get('waived'))
+out_of_reach = sorted(k_ for k_, v in M.items() if v.get('out_of_reach'))
+failed = sorted(k_ for k_, v in M.items() if not v['ok'] and not v.get('waived') and not v.get('out_of_reach'))
 outj = os.path.join(S.outdir, 'figure-check.json')
 with open(outj, 'w') as fh:
     json.dump(dict(name=NAME, figure='glb %s path %s' % (os.path.basename(GLB), arg('--path') or 'A') if GLB else 'model %s' % MODEL if MODEL else
                    'preview %s' % PREVIEW if PREVIEW else (PROP or 'mannequin'), **({'preview': PV[0]['preview'], 'preview_failed': PV[0]['failed']} if PV else {}),
                    height=HT, scale=s, proportions=None if P['mannequin'] else {k_: P[k_] for k_ in ('hip_h', 'leg', 'arm', 'ankle_h', 'thigh_r', 'head_len', 'eyes')},
-                   rig_kind=KIND, control=CONTROL, build_s=t_build,
-                   bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, worst_edges=WORST_EDGES, failed=failed, waived=waived, measures=M, stills=stills, sheet=sheet), fh, indent=1)
+                   rig_kind=KIND, control=CONTROL, extents=EXTENTS, build_s=t_build,
+                   bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, worst_edges=WORST_EDGES, failed=failed, waived=waived, out_of_reach=out_of_reach, measures=M, stills=stills, sheet=sheet), fh, indent=1)
 if PINNED:
     vck = os.path.join(PINNED[2], 'check'); os.makedirs(vck, exist_ok=True)
     for f_ in (outj, sheet): shutil.copyfile(f_, os.path.join(vck, os.path.basename(f_)))
     print('FIGURE CHECK copied figure-check.json and rig-sheet.png to %s' % vck)
-for k_ in sorted(M): print('MEASURE %-42s %-10s %-40s %s' % (k_, M[k_]['value'], M[k_]['limit'], 'ok' if M[k_]['ok'] else 'waived' if M[k_].get('waived') else 'FAIL'))
-print('FIGURE CHECK %s -> %s' % (('PASS' + (' (waived: %s)' % ', '.join(waived) if waived else '')) if not failed else
+for k_ in sorted(M): print('MEASURE %-42s %-10s %-40s %s' % (k_, M[k_]['value'], M[k_]['limit'], 'ok' if M[k_]['ok'] else 'waived' if M[k_].get('waived') else
+                                                              'out_of_reach' if M[k_].get('out_of_reach') else 'FAIL'))
+print('FIGURE CHECK %s -> %s' % (('PASS' + (' (waived: %s)' % ', '.join(waived) if waived else '') + (' (out of reach: %s)' % ', '.join(out_of_reach) if out_of_reach else '')) if not failed else
                                  'FAIL %d failed: %s' % (len(failed), ', '.join(failed)), outj))
 sys.stdout = TEE.out
 sys.exit(1 if failed else 0)

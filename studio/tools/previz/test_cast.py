@@ -1,12 +1,14 @@
 """Offline tests of which body a figure has, kit/cast.py: the order (the script's proportions, then blender/cast.json's pinned
 model, then the mannequin), a pin that cannot be followed (no model folder, no such version), a pinned model without
-proportions (the mannequin, with one note), the heights (the model's over film.json's, a WARN past 1 cm), a film without
+proportions (the mannequin, with one note), a pinned model's extents (check/extents.json read into its proportions; without
+it the grey radii and one note; a broken one refused), the heights (the model's over film.json's, a WARN past 1 cm), a film without
 blender/ untouched, the files a location's stamp takes, an external rig refused, path D's rig bound as path B's, and a
 rig preview (rig.py --preview) never cast or bound.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_cast.py [-v]
 Each case makes a tiny film of its own under the studio's scratch.nosync/ (no Blender, no network, no spend); the folder is
 removed after."""
 import contextlib, io, json, os, shutil, sys, tempfile, unittest
+from test_body import extents_file
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
@@ -15,6 +17,8 @@ from kit import body, cast
 from kit.film import Film
 
 SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
+NO_EXTENTS = ("previz kit: BAKER: model C01 v1 has no check/extents.json: the grey parts' radii (tools/blender/rig.py --extents "
+              "measures a rigged version)\n")
 MODEL = {'id': 'C01', 'name': 'Baker', 'version': 1, 'made': '2026-12-22', 'height': 0.9,
          'style': {'id': 'blocky', 'version': 1}, 'provenance': {'kind': 'built', 'base': None}, 'rig': {'kind': 'rigid_parts'}}
 
@@ -61,7 +65,8 @@ class Order(Case):
         r, said = self.resolve()
         self.assertFalse(r['P']['mannequin'])
         self.assertAlmostEqual(r['P']['hip_h'], 0.92, delta=1e-4)            # body units: the mannequin's shape at 0.9 m (records keep 5 places)
-        self.assertEqual((r['height'], r['model']['cid'], r['model']['version'], said), (0.9, 'C01', 1, ''))
+        self.assertEqual((r['height'], r['model']['cid'], r['model']['version'], said), (0.9, 'C01', 1, NO_EXTENTS))
+        self.assertEqual(r['P']['thigh_top'], r['P']['thigh_r'])              # no extents: the grey radius
         r2, _ = self.resolve('ANNA')                                           # a tag the cast list does not pin
         self.assertIs(r2['P'], body.MANNEQUIN)
 
@@ -88,6 +93,45 @@ class Order(Case):
         self.assertEqual(said, "previz kit: BAKER: model C01 v1 has no proportions: the mannequin's\n")
 
 
+class Extents(Case):
+    def test_the_versions_extents_go_into_its_proportions(self):
+        self.model(proportions=body.mannequin_record(0.9)); self.pin()
+        self.write('cast/C01-baker/model/v1/check/extents.json', extents_file(0.9, front=0.03))
+        r, said = self.resolve()
+        self.assertEqual(said, '')
+        self.assertAlmostEqual(r['P']['thigh_top'], 0.03 * body.H / 0.9, delta=1e-12)
+        r2, _ = self.resolve(proportions=body.mannequin_record(0.9))               # the script's own record: no version, no extents
+        self.assertIsNone(r2['P']['extents'])
+
+    def test_writing_the_extents_changes_the_build_stamp(self):
+        """reuse.py's stamp hashes cast.inputs(), each file's sha256 or 'missing' (saved.file_hashes): a saved grey build
+        made before rig.py --extents is out of date once the file is written"""
+        import hashlib
+        self.model(proportions=body.mannequin_record(0.9)); self.pin()
+        def hashes():
+            out = {}
+            for p in cast.inputs(Film(self.d)):
+                if os.path.isfile(p):
+                    with open(p, 'rb') as fh: out[p] = hashlib.sha256(fh.read()).hexdigest()
+                else: out[p] = 'missing'
+            return out
+        ef = os.path.join(self.d, 'cast', 'C01-baker', 'model', 'v1', 'check', 'extents.json')
+        self.assertEqual(hashes()[ef], 'missing')
+        self.write('cast/C01-baker/model/v1/check/extents.json', extents_file(0.9))
+        self.assertNotEqual(hashes()[ef], 'missing')
+        with open(os.path.join(HERE, 'kit', 'reuse.py')) as fh:                      # and reuse's stamp takes them
+            self.assertIn('set(cast.inputs(S.film))', fh.read())
+
+    def test_a_broken_extents_file_is_refused(self):
+        self.model(proportions=body.mannequin_record(0.9)); self.pin()
+        f = self.write('cast/C01-baker/model/v1/check/extents.json', extents_file(1.2))
+        with self.assertRaises(cast.CastError) as e: self.resolve()
+        self.assertEqual(str(e.exception), "BAKER: %s has problems:\nextents.height: 1.200 m, not the model's 0.900 m (measured from another version?)" % f)
+        self.write('cast/C01-baker/model/v1/check/extents.json', '{')
+        with self.assertRaises(cast.CastError) as e: self.resolve()
+        self.assertTrue(str(e.exception).startswith('BAKER: %s cannot be read:' % f), str(e.exception))
+
+
 class Pins(Case):
     def test_missing_folder_or_version(self):
         self.pin()
@@ -109,13 +153,14 @@ class Pins(Case):
         self.model(height=1.0, proportions=body.mannequin_record(1.0)); self.pin()
         r, said = self.resolve()
         self.assertEqual(r['height'], 1.0)
-        self.assertEqual(said, "previz kit: WARN BAKER: model C01 v1 is 1.00 m, film.json's cast says 0.90 m: the model's\n")
-        self.assertEqual(self.resolve(height=1.2)[1], '')                    # an explicit height: nothing to warn about
+        self.assertEqual(said, "previz kit: WARN BAKER: model C01 v1 is 1.00 m, film.json's cast says 0.90 m: the model's\n" + NO_EXTENTS)
+        self.assertEqual(self.resolve(height=1.2)[1], NO_EXTENTS)            # an explicit height: nothing to warn about
 
     def test_inputs_for_the_location_stamp(self):
         self.model(); self.pin()
         self.assertEqual(cast.inputs(Film(self.d)), [os.path.join(self.d, 'blender', 'cast.json'),
-                                                     os.path.join(self.d, 'cast', 'C01-baker', 'model', 'v1', 'model.json')])
+                                                     os.path.join(self.d, 'cast', 'C01-baker', 'model', 'v1', 'model.json'),
+                                                     os.path.join(self.d, 'cast', 'C01-baker', 'model', 'v1', 'check', 'extents.json')])
 
     def test_inputs_of_a_broken_cast_list(self):
         self.write('blender/cast.json', {'cast': {'baker': {'cid': 'C01', 'version': 1}}})

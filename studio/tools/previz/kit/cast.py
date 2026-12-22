@@ -5,6 +5,9 @@ that has proportions wins:
      uses them too: the figure takes the character's shape, so the blocking and the framing are approved on the body that
      is rendered (a film whose pinned version changes gets a new previz);
   3. the mannequin's.
+A pinned model's extents (its version's check/extents.json, tools/blender/rig.py --extents: each bone's thickness, measured
+once from the rigged .blend's rest mesh) go into its proportions, so the grey previz and the beauty pass key the same moves
+(the lap's hands on the thighs' top); without the file the moves take the grey parts' radii, and the kit says so once.
 Height: an explicit height= wins (with proportions it scales the whole fitted body evenly); else the model's height (the
 record's head_top for a script's record), else film.json's cast height, else 1.70 m. When the model's height and film.json's
 differ by more than 1 cm the kit says so and uses the model's. A film without blender/cast.json is untouched.
@@ -22,7 +25,7 @@ marked "preview") is never bound: no pin reaches it, model.py refuses its key, a
 figure_check.py --preview swaps it in, through swap(). The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
 Plain Python but for bind() (bpy): tools/previz/test_cast.py runs resolve() outside Blender. blender/cast.json and each
 model.json are read with open(), so a saved build (reuse.py) records them; inputs() gives them to the location's stamp."""
-import importlib.util, os
+import importlib.util, json, os
 from . import body
 
 TOOLS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -71,8 +74,8 @@ def pinned(film, key):
 
 def resolve(film, key, height=None, proportions=None):
     """{P: the figure's proportions (body units), height: the model's (or the script record's) height or None, model: the
-    pinned model (pinned()) or None}. Prints a note when a pinned model has no proportions, and a WARN when its height and
-    film.json's differ by more than 1 cm"""
+    pinned model (pinned()) or None}. Prints a note when a pinned model has no proportions or no extents, and a WARN when
+    its height and film.json's differ by more than 1 cm. CastError for an extents file with problems"""
     if proportions is not None:
         own = isinstance(proportions, dict) and proportions.get('units') == 'body'
         if not own:
@@ -85,13 +88,29 @@ def resolve(film, key, height=None, proportions=None):
     if height is None and mh is not None and ch is not None and abs(float(mh) - float(ch)) > 0.01:
         print('previz kit: WARN %s: model %s v%d is %.2f m, film.json\'s cast says %.2f m: the model\'s' % (key, pin['cid'], pin['version'], mh, ch))
     if d.get('proportions'):
-        return dict(P=body.from_record(d['proportions'], mh), height=mh, model=pin)
+        ef = os.path.join(pin['dir'], _model().EXTENTS); E = read_extents(ef, mh, key) if os.path.isfile(ef) else None
+        if E is None:
+            print('previz kit: %s: model %s v%d has no %s: the grey parts\' radii (tools/blender/rig.py --extents measures a '
+                  'rigged version)' % (key, pin['cid'], pin['version'], _model().EXTENTS))
+        return dict(P=body.from_record(d['proportions'], mh, E), height=mh, model=pin)
     print('previz kit: %s: model %s v%d has no proportions: the mannequin\'s' % (key, pin['cid'], pin['version']))
     return dict(P=body.MANNEQUIN, height=mh, model=pin)
 
 
+def read_extents(path, height=None, key=None):
+    """an extents file (rig.py --extents), checked against the model's height; CastError for its problems"""
+    try:
+        with open(path) as fh: E = json.load(fh)
+    except (OSError, ValueError) as e:
+        raise CastError('%s%s cannot be read: %s' % (key + ': ' if key else '', path, e))
+    probs = body.check_extents(E, height)
+    if probs: raise CastError('%s%s has problems:\n%s' % (key + ': ' if key else '', path, '\n'.join('extents.' + p for p in probs)))
+    return E
+
+
 def inputs(film):
-    """the files the figures' bodies are read from: blender/cast.json and each pinned model.json (for the location's stamp)"""
+    """the files the figures' bodies are read from: blender/cast.json, each pinned model.json and its version's extents file,
+    there or not (for the location's stamp: measuring a version changes its figures)"""
     p = cast_path(film)
     if not os.path.isfile(p): return []
     M = _model(); out = [p]
@@ -102,7 +121,7 @@ def inputs(film):
     for pin in pins.values():
         try: f = M.version_file(film.folder, pin['cid'], int(pin['version']))
         except (TypeError, KeyError, ValueError): f = None
-        if f: out.append(f)
+        if f: out += [f, os.path.join(os.path.dirname(f), M.EXTENTS)]
     return out
 
 
