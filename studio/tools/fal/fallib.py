@@ -23,12 +23,16 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
                                                  per request, or per characters (the catalogue's price "by")
     Quotes
     quote(film, endpoint, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None,
-          pending_eur=0) -> dict                 pending_eur: the batch's earlier quotes, not run yet, count against the cap
+          pending_eur=0, pending_from='batch') -> dict   pending_eur: the batch's earlier quotes (or the film's open ones,
+                                                 pending_from 'open'), not run yet, count against the cap
     quote_line(q) -> str                         the line a quote prints
     is_file(v), film_file(film, rel) -> rel      a film file in an input; its film-relative path, or FalError (outside, missing)
     dig(obj, path), put(obj, path, value)        a value at a dotted input or result key ("voice_setting.voice_id"; dig
                                                  reads a number as a list's index, "images.0")
     load_quote(film, qid) -> dict, gate(film, qid) -> dict   (gate raises Waiting or Closed)
+    quotes(film) -> [dict], open_quotes(film) -> [(quote, eur)], open_eur(film) -> eur   the film's quotes; those not run
+                                                 yet, card not closed, and their € (path D counts them against the cap)
+    save_quote(film, q)                          a quote written back (a tool's own key on it: rig_meshy.py's retried_by)
     run(film, qid, out_dir, name, timeout=900) -> [receipt]   the catalogue's "keep" result keys in its "result"
     settle(film) -> (settled, not_billed)
     Transport
@@ -1009,12 +1013,17 @@ def _priced_as(ep, payloads):
                                f'{json.dumps(v)}, or quote it with a FAL_KEY so that fal prices it')
 
 
-def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None, pending_eur=0):
+PENDING = {'batch': 'more quoted in this batch', 'open': 'in open quotes not run yet'}   # where pending_eur comes from
+
+
+def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None, pending_eur=0,
+          pending_from='batch'):
     """Price a fal job, write its quote ($FILM/fal/quotes/<QID>.json) and its card (top of "Paid jobs on fal.ai").
     The card asks for a go unless `go` names what covers it, HARNESS_FAL_ASK is "uncovered" and the film stays within
     its cap: then it is a record without "ask", and the job may run. Over the cap it always asks. note: a line for the
     card under the words. pending_eur: what earlier quotes of the same batch will spend, not run yet; it counts against
-    the cap as if spent. Every word given goes through scrub() before it is written anywhere."""
+    the cap as if spent; pending_from says what it is on the card, 'batch' or 'open' (the film's open quotes, open_eur():
+    path D's rig_meshy.py alone for now). Every word given goes through scrub() before it is written anywhere."""
     film = _film(film)
     what, stage, label, go, note = (scrub(x) if isinstance(x, str) else x for x in (what, stage, label, go, note))
     s = settings()
@@ -1063,7 +1072,7 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
         lines.append('No FAL_KEY yet: the price is the catalogue\'s; the run needs the key (fal.ai › API keys).')
     lines.append(f'fal budget: €{cents(eur_spent)} spent of €{money(eur_cap)} ({cap_from})'
                  + (f', {without} row{"s" if without > 1 else ""} at today\'s rate' if without else '')
-                 + (f', {say(pending_eur)} more quoted in this batch' if pending_eur else '')
+                 + (f', {say(pending_eur)} {PENDING[pending_from]}' if pending_eur else '')
                  + f'; {say(after)} after it.')
     if over:
         lines.append(f'Over the film\'s fal budget: €{cents(eur_spent + pending_eur)} {"spent or quoted" if pending_eur else "spent"} of €{money(eur_cap)}, this job takes it to '
@@ -1133,8 +1142,43 @@ def load_quote(film, qid):
         return json.load(fh)
 
 
-def _save_quote(film, q):
+def save_quote(film, q):
     _write_text(_quote_path(film, q['id']), json.dumps(q, indent=1, ensure_ascii=False) + '\n')
+
+
+def quotes(film):
+    """Every quote of the film (fal/quotes/*.json), in file-name order; a file that does not read is left out."""
+    d, out = _quotes_dir(film), []
+    for name in sorted(os.listdir(d)) if os.path.isdir(d) else ():
+        try:
+            with open(os.path.join(d, name), encoding='utf-8') as fh:
+                out.append(json.load(fh))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def open_quotes(film):
+    """The film's quotes with an item not run yet (quoted, or submitted and not done) whose card is not closed without a
+    go: [(quote, the € of its items still quoted)]."""
+    try:
+        _, d = _cards(film)
+    except (OSError, ValueError):
+        d = {}
+    answers = {c.get('id'): c.get('answer') for s in d.get('sections', []) for c in s.get('cards', []) if isinstance(c, dict)}
+    out = []
+    for q in quotes(film):
+        jobs = q.get('jobs') or []
+        if not any(j.get('state') in ('quoted', 'submitted') for j in jobs) or answers.get(q.get('card')) not in (None, True):
+            continue
+        left = [j['item'] for j in jobs if j.get('state') == 'quoted']
+        out.append((q, items_eur(q['price']['per_item_usd'], q['price']['eur_per_usd'], left) if left else 0))
+    return out
+
+
+def open_eur(film):
+    """What the film's open quotes will spend, not run yet (€, four places): pending_eur for a quote that counts them."""
+    return round(sum(e for _, e in open_quotes(film)), 4)
 
 
 def gate(film, qid):
@@ -1266,19 +1310,19 @@ def run(film, qid, out_dir, name, timeout=900):
                                 f'item {i} and after were not: run the same command again after topping up to finish the batch')
             except SentUnknown:
                 job.update({'state': 'unknown', 'submitted': _now()})
-                _save_quote(film, q)
+                save_quote(film, q)
                 add_row(film, _row(q, i, UNKNOWN_JOB))  # it may be charged: it counts against the cap
                 raise
             job.update({'job_id': sent['request_id'], 'state': 'submitted', 'submitted': _now(),
                         'status_path': sent['status_path'], 'response_path': sent['response_path'],
                         'cancel_path': sent['cancel_path']})
-            _save_quote(film, q)
+            save_quote(film, q)
             add_row(film, _row(q, i, sent['request_id']))
         result = wait(job, k, deadline)
         if 'error_type' in result:
             job.update({'state': 'failed', 'error_type': result['error_type'], 'error': result['error'], 'finished': _now()})
             set_cost(film, job['job_id'], f'about $0 (failed: {result["error_type"]}, refund unconfirmed)')   # settle reads it
-            _save_quote(film, q)
+            save_quote(film, q)
             failed.append(job)
             continue
         download(dig(result['output'], ep['output']), dest)
@@ -1293,7 +1337,7 @@ def run(film, qid, out_dir, name, timeout=900):
         _write_text(receipt_p, json.dumps(receipt, indent=1, ensure_ascii=False) + '\n')
         job.update({'state': 'done', 'finished': receipt['finished'], 'inference_s': result['inference_s'],
                     'files': [os.path.relpath(dest, os.path.realpath(film))]})
-        _save_quote(film, q)
+        save_quote(film, q)
         receipts.append(receipt)
     if failed:
         raise FalError('; '.join(f'item {j["item"]} failed at fal ({j["error_type"]}): {j.get("error") or "no words"}'
