@@ -255,6 +255,30 @@ class TestRules(unittest.TestCase):
         self.assertEqual(face.face_record('texture', BLOCKY['face']['shapes'], ['closed', 'half', 'open'])['images'], ['closed', 'half', 'open'])
         self.assertEqual(model.problems(record(face=face.face_record('none'), checks={'proportions': 'pass', 'mouth': 'n/a'})), [])
 
+    def test_the_card_hugs_the_face_and_nothing_pokes_through(self):
+        R, C = face.ROWS * face.SUB + 1, face.COLS * face.SUB + 1
+        flat = np.zeros((R, C))
+        bump = flat.copy()
+        bump[10:14, 21:27] = -0.004                          # a moulded moustache 4 mm in front, between vertices
+        for Y in (flat, bump):
+            D, misses = face.hug(Y, 0.0)
+            self.assertEqual((D.shape, misses), ((face.ROWS + 1, face.COLS + 1), 0))
+            t = np.arange(face.SUB + 1) / face.SUB
+            for r in range(face.ROWS):
+                for c in range(face.COLS):
+                    a, b, d, e = D[r, c], D[r, c + 1], D[r + 1, c], D[r + 1, c + 1]
+                    card = (a * (1 - t)[None, :] + b * t[None, :]) * (1 - t)[:, None] + (d * (1 - t)[None, :] + e * t[None, :]) * t[:, None]
+                    self.assertTrue((card <= Y[r * 4:(r + 1) * 4 + 1, c * 4:(c + 1) * 4 + 1] + 1e-12).all())
+        D, _ = face.hug(bump, 0.0)
+        self.assertEqual(float(D[0, 0]), 0.0)                 # away from the bump the card stays on the face
+        self.assertGreater(float(D.min()), -0.008)             # a step mid-quad: its corners go at most about twice as far
+        sphere = -np.sqrt(np.maximum(0.15 ** 2 - (np.linspace(-0.04, 0.04, C)[None, :] ** 2 + np.linspace(-0.02, 0.02, R)[:, None] ** 2), 0))
+        D, _ = face.hug(sphere, 0.0)
+        self.assertLess(float(np.abs(D - sphere[::face.SUB, ::face.SUB]).max()), 0.0002)   # a round face: on it
+        Y = flat.copy()
+        Y[:, :8] = np.nan
+        self.assertEqual(face.hug(Y, 0.01)[1], (face.ROWS + 1) * 2)
+
     def test_parse_mouth(self):
         self.assertEqual(face.parse_mouth('0.01,0.09'), (0.01, 0.09))
         with self.assertRaises(ValueError):

@@ -23,8 +23,9 @@ The texture route, in this order:
   3. the card, <CID>-mouth: a COLS x ROWS grid of quads built from data (never bpy.ops: #65), centred on the mouth,
      the painted mouth's box x 1.2 (at least 0.22 of the head's width; --mouth-w W metres), as wide as the images are
      to their height; the face behind it ray-sampled from the front SUB x SUB times a quad and lifted LIFT x (height /
-     1.70) off it, each vertex at the front-most sample of the quads it touches (so no relief between vertices, a
-     moulded moustache, pokes through): flat on a flat face, curved on a round one.
+     1.70) off it; each vertex at the sample under it, moved forward as far as a sample in a quad it touches stands in
+     front of the card (hug(): no relief between vertices, a moulded moustache, pokes through): flat on a flat face,
+     curved on a round one.
      Vertex group head at 1.0 on every vertex (kit/cast.py swap() binds it and it rides the head), hh_face "mouth",
      hh_mouth 0 (the index into face.images: the image it shows) and hh_images (the names). Its material shows cell
      hh_mouth of the atlas: an Attribute node (Object, hh_mouth) moves the UV, at the style's texture_filter. It casts
@@ -403,7 +404,7 @@ def build_card(name, S, centre, size, cells, lift, y0, atlas_w):
     """The card mesh: COLS x ROWS quads centred on centre (x, z world) of size (w, h), each vertex at the front-most of
     the lifted face samples in the quads it touches; UVs over cell 0 of the atlas (cells (w, h) px, atlas_w px wide, half a
     pixel in from each edge). Returns (the object, misses: the vertices with no face behind them, put on the middle's
-    plane)"""
+    plane, the relief: how far the face behind it ranges front to back)"""
     (cx, cz), (w, h), (cw, ch) = centre, size, cells
     fwd = Vector(FWD)
     mid = S['bvh'].ray_cast(Vector((cx, y0, cz)), fwd)[0]
@@ -413,16 +414,8 @@ def build_card(name, S, centre, size, cells, lift, y0, atlas_w):
             loc, nor, _, _ = S['bvh'].ray_cast(Vector((cx - w / 2 + w * c / (COLS * SUB), y0, cz - h / 2 + h * r / (ROWS * SUB))), fwd)
             if loc is not None:
                 Y[r, c] = loc.y - lift / max(abs(nor.y), 0.3)
-    co, misses = [], 0
-    for r in range(ROWS + 1):
-        for c in range(COLS + 1):                            # the front-most of the quads it touches: nothing pokes through
-            near = Y[max(r - 1, 0) * SUB:(r + 1) * SUB + 1, max(c - 1, 0) * SUB:(c + 1) * SUB + 1]
-            if np.isnan(near).all():
-                misses += 1
-                y = mid.y - lift
-            else:
-                y = float(np.nanmin(near))
-            co.append((cx - w / 2 + w * c / COLS, y, cz - h / 2 + h * r / ROWS))
+    D, misses = hug(Y, mid.y - lift)
+    co = [(cx - w / 2 + w * c / COLS, float(D[r, c]), cz - h / 2 + h * r / ROWS) for r in range(ROWS + 1) for c in range(COLS + 1)]
     at = lambda r, c: r * (COLS + 1) + c
     quads = [(at(r, c), at(r, c + 1), at(r + 1, c + 1), at(r + 1, c)) for r in range(ROWS) for c in range(COLS)]
     me = bpy.data.meshes.new(name)
@@ -435,7 +428,43 @@ def build_card(name, S, centre, size, cells, lift, y0, atlas_w):
     o.vertex_groups.new(name='head').add(list(range(len(co))), 1.0, 'REPLACE')
     if hasattr(o, 'visible_shadow'):
         o.visible_shadow = False
-    return o, misses
+    return o, misses, relief(Y)
+
+
+def hug(Y, fallback, passes=40):
+    """The card's vertex depths from the lifted face samples Y ((ROWS * SUB + 1, COLS * SUB + 1), y, smaller is in
+    front; nan: no face): each vertex at the sample under it; then, a pass at a time, each sample that stands in front
+    of the card (the quad's corners bilinear) moves its quad's corners forward by its share (the least move that puts it
+    on the card), and a last pass moves each quad's corners by the most any of its samples is still in front. So no
+    relief between vertices pokes through, and the card stays on a smooth face. Returns (depths (ROWS + 1, COLS + 1),
+    misses: the vertices with no face under them, put at fallback)"""
+    V = Y[::SUB, ::SUB].copy()
+    misses = int(np.isnan(V).sum())
+    V[np.isnan(V)] = fallback
+    t = np.arange(SUB + 1) / SUB
+    W = [np.outer(1 - t, 1 - t), np.outer(1 - t, t), np.outer(t, 1 - t), np.outer(t, t)]    # corners a, b, d, e
+    S2 = sum(w * w for w in W)
+    for k in range(passes + 1):
+        push = np.zeros_like(V)
+        for r in range(ROWS):
+            for c in range(COLS):
+                q = [V[r, c], V[r, c + 1], V[r + 1, c], V[r + 1, c + 1]]
+                over = sum(w * v for w, v in zip(W, q)) - Y[r * SUB:(r + 1) * SUB + 1, c * SUB:(c + 1) * SUB + 1]
+                over = np.where(np.isnan(over), 0.0, over)
+                if over.max() <= 1e-9:
+                    continue
+                for (dr, dc), w in zip(((0, 0), (0, 1), (1, 0), (1, 1)), W):
+                    m = over.max() if k == passes else float((over * w / S2).max())
+                    push[r + dr, c + dc] = max(push[r + dr, c + dc], m)
+        if not push.any():
+            break
+        V = V - push
+    return V, misses
+
+
+def relief(Y):
+    """How far the lifted face behind the card ranges front to back (m): the depth the card spans"""
+    return round(float(np.nanmax(Y) - np.nanmin(Y)), 5) if not np.isnan(Y).all() else None
 
 
 # ---------------------------------------------------------------- Blender: the measures
@@ -646,7 +675,7 @@ def run(A):
     atlas = bl_image(f'{A.cid}-mouth-atlas', mouths.atlas(images))
     atlas.pack()
     lift = LIFT * height / 1.70
-    card, misses = build_card(f'{A.cid}-mouth', S, (mx, z_world), (w, h), cell, lift, head['y0'], atlas.size[0])
+    card, misses, depth = build_card(f'{A.cid}-mouth', S, (mx, z_world), (w, h), cell, lift, head['y0'], atlas.size[0])
     hit_mat = body[0].active_material
     card.data.materials.append(card_material(f'{A.cid}-mouth', atlas, len(names), style['materials']['texture_filter'], hit_mat))
     card['hh_face'], card['hh_mouth'], card['hh_images'] = 'mouth', 0, list(names)
@@ -654,7 +683,7 @@ def run(A):
                      'mouth': b, 'eyes': found['eyes'], 'eyes_score': found['eyes_score'],
                      'mouth_at': {'x': round(mx, 5), 'z': round(mz, 5)}, 'found_by': by}
     info['card'] = {'name': card.name, 'size_m': [round(w, 5), round(h, 5)], 'size_by': 'given' if A.mouth_w else 'painted' if by == 'painted' else 'least',
-                    'grid': [COLS, ROWS], 'lift_m': round(lift, 5), 'misses': misses, 'backing': [round(c, 4) for c in sk[:3]],
+                    'grid': [COLS, ROWS], 'lift_m': round(lift, 5), 'misses': misses, 'relief_m': depth, 'backing': [round(c, 4) for c in sk[:3]],
                     'ink': [round(c, 4) for c in ink[:3]], 'art': 'own' if imgs_own and len(imgs_own) == len(names) else art,
                     'own_images': sorted(imgs_own), 'images': names}
     tmp = os.path.join(folder, f'.face-{os.getpid()}')
