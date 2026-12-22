@@ -41,6 +41,9 @@ async function film(): Promise<string> {
   // C01: from the library, whole: no rounds, the face and the sheet as pick files, the voice brought along
   await put(dir, 'cast/C01-maren/pick-face.png', Buffer.concat([PNG, Buffer.from('a')]));
   await put(dir, 'cast/C01-maren/pick.png', Buffer.concat([PNG, Buffer.from('b')]));
+  // her 3D model's turntable picked (tools/blender/model.py pick): never the sheet
+  await put(dir, 'cast/C01-maren/pick-model.png', Buffer.concat([PNG, Buffer.from('m')]));
+  await put(dir, 'cast/C01-maren/pick-model-v2.png', Buffer.concat([PNG, Buffer.from('m2')]));
   await put(dir, 'cast/C01-maren/voice/element-line-5s.mp3', 'mp3');
   await put(dir, 'elements/C01/takes/take1/E-C01-take1-1080p.mp4', 'mp4');
   // C04: picked in round 1, two looks; the element is filed under the first look, in elements.json and on disk
@@ -190,6 +193,7 @@ try {
   // false line 2: Maren, taken from the library, has her face and clothing
   const d = by('C01');
   ok('C01: reused (pick files, no rounds)', d.reused === true && !d.face, d);
+  ok('C01: the sheet is pick.png, never the model\'s pick-model-v2.png', d.sheet?.path === 'cast/C01-maren/pick.png', d.sheet);
   ok('C01: the face counts as picked', faceDone(d));
   ok('C01: her face shows from the pick file', facePath(d) === 'cast/C01-maren/pick-face.png', facePath(d));
   const cloth = clothingParts({ characters: chars, film: { status: 'in-progress' } } as unknown as FilmState, []).find((p) => p.id === 'C01');

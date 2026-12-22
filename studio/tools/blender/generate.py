@@ -7,9 +7,10 @@
 quote: the style is the film's frozen one (blender/style.json); --style may name it, never another (a film keeps its
 frozen style); a Blender film whose copy is missing takes only the style its brief names (else: run style.py copy).
 A film without one (an experiment) needs --style, and its quote's words name the style
-("C01 Baker model · style cute v1"). The endpoint is --endpoint, else the style's modelling.generator when it is on and of
-the right kind (else a warning), else the settings' default for text-to-3D (--prompt) or image-to-3D (--image). A prompt
-is assembled from the style and the character line, as prompt.py does; an image is a file inside the film. The style's
+("C01 Baker model · style cute v1"). The endpoint is --endpoint, else the style's modelling.generator when it is on, of
+the right kind and for characters (else a warning), else the settings' default for text-to-3D (--prompt) or image-to-3D
+(--image); an endpoint the catalogue marks "characters": false (TRELLIS 2) is refused. A prompt is assembled from the
+style and the character line, as prompt.py does; an image is a file inside the film. The style's
 poly_budget and avoid words go to the inputs the endpoint's catalogue style_fields name (Tripo face_limit and
 negative_prompt, TRELLIS decimation_target, Meshy target_polycount); a budget outside the endpoint's range is clamped to
 it, with a warning, and the quote's words name the faces sent ("· 15,000 faces"). The quote is tools/fal/fal.py's
@@ -89,17 +90,24 @@ def style_inputs(ep, st):
     return values, faces, warnings
 
 
+NOT_FOR_CHARACTERS = 'its models are not for characters (open meshes in pieces, which rigging breaks); props may use it through tools/fal/fal.py'
+
+
 def pick_endpoint(st, kind, given, s):
-    """The endpoint and the warnings: --endpoint, else the style's generator when on and of this kind, else the default."""
+    """The endpoint and the warnings: --endpoint, else the style's generator when on, of this kind and for characters,
+    else the default. An endpoint whose catalogue entry says "characters": false is refused when given (FalError)."""
     if given:
+        if (s['endpoints'].get(given) or {}).get('characters') is False:
+            raise fal.FalError(f'{given}: {NOT_FOR_CHARACTERS}')
         return given, []
     wanted = st['modelling']['generator']
     warnings = []
     if wanted:
         e = s['endpoints'].get(wanted)
-        if wanted in s['on'] and e and e.get('kind') == kind:
+        if wanted in s['on'] and e and e.get('kind') == kind and e.get('characters') is not False:
             return wanted, []
-        why = ('is not on' if e and not e.get('blocked') else 'cannot be used') if e else 'is not in the catalogue'
+        why = ('is not for characters' if e and e.get('characters') is False else
+               'is not on' if e and not e.get('blocked') else 'cannot be used') if e else 'is not in the catalogue'
         warnings.append(f'the style\'s generator {wanted} {why}' + ('' if not e or e.get('kind') == kind else f' or is not {kind}')
                         + '; the default is used')
     d = s['defaults'].get(kind)
@@ -111,7 +119,7 @@ def pick_endpoint(st, kind, given, s):
 def quote(film, cid, prompt_line=None, image=None, endpoint_id=None, go=None, at=None, style_ref=None):
     film = os.path.abspath(os.path.expanduser(film))
     folder = _folder(film, cid)
-    name = os.path.basename(folder).split('-', 1)[1].replace('-', ' ').title()
+    name = model.cast_name(folder)
     st, chosen = film_style(film, style_ref)
     s = fal.settings()
     kind = '3d-text' if prompt_line is not None else '3d-image'
@@ -138,7 +146,7 @@ def quote(film, cid, prompt_line=None, image=None, endpoint_id=None, go=None, at
 
 
 def run(film, qid, timeout=900):
-    """The run, and the generated provenance block (checked with model.py)."""
+    """The run, and the generated provenance block (model.provenance_from_receipt's, checked with model.py)."""
     film = os.path.abspath(os.path.expanduser(film))
     q = fal.load_quote(film, qid)
     folder = _folder(film, q['for'])
@@ -146,15 +154,7 @@ def run(film, qid, timeout=900):
     stem = f'{q["for"]}-{re.sub(r"[^a-z0-9]+", "-", q["endpoint"].split("/", 1)[1]).strip("-")}-{n}'
     out = os.path.relpath(os.path.join(folder, 'model', 'source'), film)
     receipt = fal.run(film, qid, out, stem, timeout)[0]
-    block = {'kind': 'generated', **{k: receipt[k] for k in ('service', 'endpoint', 'job_id', 'cost')}}
-    payload = q['items'][0]['input']
-    ep = fal.endpoint(q['endpoint'])
-    words = payload.get(ep['fields'].get('prompt', ''))
-    if isinstance(words, str):
-        block['prompt'] = words
-    files = [v['file'] for v in payload.values() if fal.is_file(v)]
-    if files:
-        block['images'] = [os.path.relpath(os.path.join(film, f), os.path.join(folder, 'model')) for f in files]
+    block = model.provenance_from_receipt(os.path.join(film, out, stem + '.fal.json'))
     record = {'id': q['for'], 'name': 'Model', 'version': 1, 'made': '2026-01-01', 'height': 1.7,
               'style': {'id': 'blocky', 'version': 1}, 'provenance': block}
     probs = model.problems(record)

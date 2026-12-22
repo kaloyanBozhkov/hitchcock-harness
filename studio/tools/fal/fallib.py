@@ -66,7 +66,7 @@ DEFAULT_SETTINGS = {'3d-text': 'HARNESS_FAL_DEFAULT_3D_TEXT', '3d-image': 'HARNE
 TOP_KEYS = ('_about', 'default_budget_eur', 'default_ask', 'eur_per_usd', 'endpoints')
 RATE_KEYS = ('rate', 'checked', 'source')
 ENDPOINT_KEYS = ('label', 'kind', 'on', 'default_for', 'blocked', 'fields', 'style_fields', 'defaults', 'output', 'ext',
-                 'price', 'keep')
+                 'turn', 'characters', 'price', 'keep')
 STYLE_ROLES = ('faces', 'avoid')                    # style_fields: the style's poly_budget and its avoid words
 FACES_KEYS = ('key', 'min', 'max')
 PRICE_KEYS = ('usd', 'unit', 'by', 'priced_as', 'note', 'checked', 'page')
@@ -258,6 +258,10 @@ def catalogue_problems(cat):
             out.append(f'{at}.output: the result key of the file (a dotted path allowed)')
         if 'ext' in e and not (isinstance(e['ext'], str) and re.fullmatch(r'\.[a-z0-9]{1,8}', e['ext'])):
             out.append(f'{at}.ext: a file extension such as .glb')
+        if 'turn' in e and not (e.get('kind') in ('3d-text', '3d-image') and _num(e['turn']) and -180 < e['turn'] <= 180):
+            out.append(f'{at}.turn: degrees about Z, above -180 and up to 180, on a 3d-text or 3d-image endpoint')
+        if 'characters' in e and not (e.get('kind') in ('3d-text', '3d-image') and isinstance(e['characters'], bool)):
+            out.append(f'{at}.characters: true or false, on a 3d-text or 3d-image endpoint')
         if 'on' in e and not isinstance(e['on'], bool):
             out.append(f'{at}.on: true or false')
         if 'blocked' in e and not (isinstance(e['blocked'], str) and e['blocked']):

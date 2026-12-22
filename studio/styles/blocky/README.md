@@ -7,6 +7,8 @@ Minecraft-like: cube heads, box limbs, pixel textures, bright flat light, steppe
   surfaces with no gloss, one sun and a sky-blue world with hard shadows, a little more saturation than the source.
 - **Choose it** for a playful, game-like film, for stories told with simple shapes, and when models should be cheap to
   make (15000 triangles at most).
+- **Proportions**: `head_to_height` 0.25 (v2; it was 0.33 in v1): what Tripo and Meshy make in this style, measured by
+  the import (#10) at 0.245. The import checks a model within 25 % of it. Films frozen in v1 keep 0.33.
 - **Motion**: stepped keys (`CONSTANT`) on twos, a bouncy walk: it reads like stop-motion.
 - **Rig**: `rigid_parts`. Box limbs move as whole parts, with no skin weights.
 - **Lip-sync**: `shapes` on a 2D mouth (`texture`): three images, `closed` (A, X), `open` (C, D) and `half` (the rest).

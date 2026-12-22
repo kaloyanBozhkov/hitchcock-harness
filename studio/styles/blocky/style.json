@@ -1,6 +1,6 @@
 {
   "id": "blocky",
-  "version": 1,
+  "version": 2,
   "name": "Blocky",
   "about": "Minecraft-like: cube heads, box limbs, pixel textures, bright flat light, stepped motion.",
   "modelling": {
@@ -10,7 +10,7 @@
     "avoid": "realistic, photoreal, smooth skin, rounded shapes, detailed fingers",
     "generator": null,
     "poly_budget": 15000,
-    "head_to_height": 0.33
+    "head_to_height": 0.25
   },
   "materials": {
     "shader": "flat",

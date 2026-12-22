@@ -23,6 +23,12 @@ from the studio folder with `.venv/bin/python`.
   quote's words name the faces sent (`C01 Baker model · 15,000 faces`). A film keeps its frozen style: `--style` may name
   it, and naming another is refused; a Blender film whose frozen copy is missing takes only its brief's style. A film without one (an experiment, `new_film.py` without `--video blender`) needs
   `--style`, so one film can try several styles, each quote named by its style (`C01 Baker model · style cute v1`).
+  An endpoint the catalogue marks `"characters": false` (TRELLIS 2: open meshes in pieces) is refused for a character,
+  and passed over, with a warning, as a style's generator; a prop may still use it through `tools/fal/fal.py`.
+- `import_model.py`: a model file in `cast/<CID>-<name>/model/source/` made into the character's next version (Models,
+  Import, below). A Blender script, run through `tools/previz/blender_run.py`. `meshfit.py` is its numpy core (which way
+  is up, which way it faces, the landmarks, the arm line, the head), tested by `test_meshfit.py` and the app's
+  `scripts/blender-meshfit-test.ts`; `import_check.py` checks it on the Mac with one model in five other forms.
 - `dialogue.py`: a scene's dialogue track, the film's recorded lines at the previz times (Dialogue track, below).
   `dialogue.py --film <film> --id <G> [--take N | --from <take json>] [--json]`. Tested by `test_dialogue.py` and the
   app's `scripts/blender-dialogue-test.ts`.
@@ -30,7 +36,7 @@ from the studio folder with `.venv/bin/python`.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
   `scripts/library-model-test.ts`.
-- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_dialogue.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_dialogue.py`, `test_meshfit.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -227,7 +233,11 @@ beauty pass and the Model Workshop do, in later milestones.
   model).
   - `source/`: the files as received or generated (`.glb`, `.fbx`, `.blend`), untouched, for every version.
   - `v<N>/<CID>-model-v<N>.blend` and `v<N>/model.json`: version N. A new version is a new folder; nothing is
-    overwritten.
+    overwritten. An imported version also has `v<N>/turntable.png` (its four views) and `v<N>/check/`, the checks'
+    facts (`check/import.json`: Import, below). An import builds in `model/.v<N>.part-<pid>/`, which is never a version.
+  - `pick-model.png` beside `model/` (the character's folder): the turntable picked, `model.py pick <film> <CID> <N>`;
+    a later pick is the next `pick-model-v<k>.png`, never over one. The 2D sheet's `pick.png` and `pick-v<k>.png` (2
+    Characters; the app and `generate.py --image` read them) are never touched.
 - In the library (the Model Workshop): `<library>/models/<id>/v<N>/`, the same files with the library id in place of
   the CID, and `models/<id>/source/`, with the model's `meta.json` beside them (Library models, below). Casting a
   library model into a film copies one approved version folder.
@@ -240,6 +250,54 @@ beauty pass and the Model Workshop do, in later milestones.
 2. Set `id`, `name`, `version`, `made`, `height` and `style`, and write the `provenance` of its kind (below).
 3. Run `.venv/bin/python tools/blender/model.py check <that file>` until it says `ok`, then
    `model.py check --film <film>` once `blender/cast.json` pins it.
+
+### Import
+
+```
+.venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01 \
+    --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>]
+.venv/bin/python tools/blender/model.py pick <film> <CID> <N>
+```
+
+`import_model.py` turns what arrives in `model/source/` (`.glb`, `.gltf`, `.fbx`, `.obj`, `.blend`) into the next
+version, in the normal form every later step (rig, face, beauty) starts from:
+
+1. imported (FBX and OBJ with their importers' axis handling) and its meshes joined, transforms applied;
+2. stood up and turned to face -Y. The first rule that applies wins, and `check/import.json` says which, with its
+   evidence: `--up` and `--turn`; else the receipt's endpoint's `turn` in `tools/fal/endpoints.json` (Tripo H3.1
+   text-to-3D -90, the others 0), with the geometric check beside it and a WARN when they disagree; else the geometric
+   check (`meshfit.py`): Z the smallest extent is a figure lying along Y (a Y-up `.blend`), turned about X so the end
+   where its legs split goes down; X the smallest is a figure facing sideways, turned 90 degrees about Z; the toes,
+   where the feet reach past the ankles, say which way. A figure with no ankle to read (a chibi's round feet, a
+   symmetric blob) is "facing unsure", a WARN that asks for `--turn`;
+3. seams merged by distance (0.1 mm at the final scale, sharp edges kept from the custom normals), then decimated
+   (collapse) to the style's `modelling.poly_budget` when above it;
+4. scaled so its height is the height, feet on z 0, x centred, the ankles on y 0 (where the kit's root is);
+5. every Image Texture node set to the style's `materials.texture_filter`, every image packed;
+6. measured: the landmarks of the T-pose (the head base where the cross-section narrows at the neck, or steps at the
+   bottom of a head box), the arm line's angle and `head_to_height`. Within 25 degrees of a T-pose it writes the
+   `proportions` record (`kit/body.py` `from_landmarks`); `checks.proportions` is `pass` when the record passes and
+   `head_to_height` is within 25 % of the style's, else `fail`, with the reason. Past 25 degrees `proportions` is
+   `null` and the check fails: "not a T-pose (arms N° down): the rig paths need one; remake it with the style's
+   prompt, or use path D (#34) or a rig of your own (path C, #13)". The `.blend` and the turntable are written either
+   way.
+
+The height is `--height`, else the `film.json` cast height of the tag `blender/cast.json` pins to the CID; else it is
+refused. The style is the film's frozen one, or `--style` for a film without one. The provenance is the receipt beside
+the file (`<stem>.fal.json`, `generated`; a WARN when the catalogue marks its endpoint `"characters": false`, as
+TRELLIS 2), else `--provenance`, else `user` with the file's name. `rig` and `face` are
+`null`; `weights` and `mouth` stay `not_run`.
+
+It writes `v<N>/<CID>-model-v<N>.blend` (the mesh only, at an identity transform, in metres), `v<N>/model.json`,
+`v<N>/check/import.json` (the source's sha256 before and after, the rules used and their evidence, triangles in and
+out, vertices merged, the box, the landmarks, the arm angle, `head_to_height` with the style's band, the open edges and
+loose parts, the textures filtered, the turntable's views, the seconds) and `v<N>/turntable.png` (front,
+three-quarter, side and back, 512 px each, EEVEE, the model's own materials under a neutral light; #17 brings the
+style's look). A mesh with more than 0.5 % of its edges open prints "open mesh (holes will show)": remake a character
+with Tripo or Meshy. `source/` is only read. A second run makes `v<N+1>`. A failed run leaves no version.
+
+It prints the facts and `IMPORT C01 v<N> ok`, or `IMPORT C01 v<N> fail <why>` (both exit 0); `IMPORT C01 refused:
+<why>` exits 1, no such film or file 2.
 
 ### Rules
 
