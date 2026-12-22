@@ -238,8 +238,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
         for n in FIGS:
             if fig_tag(FIGS[n]['arm']) != n: continue    # the principals only, not each crowd figure
             arm = FIGS[n]['arm']; fac = facing_now(arm, tt); B = _body(n); hc = B['head_c'][0]
-            fd = 3.0 * kd * (1.0 if B['mannequin'] else FIGS[n]['height'] / 1.70)     # a fitted figure's whole body at its mid-height
-            for view, ang, dist, diag, up in (('cu-34', -40, 0.7, 47, hc), ('cu-front', 0, 0.7, 47, hc), ('cu-side', -90, 0.7, 47, hc), ('full-34', -35, fd, 63, B['mid']), ('full-back', 180, fd, 63, B['mid'])):
+            far = 3.0 * kd * (1.0 if B['mannequin'] else FIGS[n]['height'] / 1.70)     # a fitted figure's whole body at its mid-height
+            for view, ang, dist, diag, up in (('cu-34', -40, 0.7, 47, hc), ('cu-front', 0, 0.7, 47, hc), ('cu-side', -90, 0.7, 47, hc), ('full-34', -35, far, 63, B['mid']), ('full-back', 180, far, 63, B['mid'])):
                 hp = head_world(arm, tt, up=up); a = fac + ang
                 pos = Vector((hp.x + dist * math.cos(math.radians(a)), hp.y + dist * math.sin(math.radians(a)), hp.z + 0.05)); yaw, pitch = frame_on(pos, hp, diag)
                 cd.lens = lens_mm(diag); c.location = pos; c.rotation_euler = (math.radians(90 + pitch), 0, math.radians(yaw - 90))

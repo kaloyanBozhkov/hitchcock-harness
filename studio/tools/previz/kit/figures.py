@@ -406,11 +406,11 @@ def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=T
     settle=True: arrives at the end at t1 with the feet together; False: still mid-stride at t1 (walking on or out).
     step (m) and lift (body units): default 0.6 and 0.1, scaled by a proportioned figure's leg."""
     arm, T = _fig(fig); s = arm.scale[0]; P = _body(arm); step, lift = body.walk_defaults(P, step, lift)
-    P = [Vector((p[0], p[1], floor)) for p in path]; segs = [(P[i + 1] - P[i]).length for i in range(len(P) - 1)]; Lt = sum(segs)
+    Q = [Vector((p[0], p[1], floor)) for p in path]; segs = [(Q[i + 1] - Q[i]).length for i in range(len(Q) - 1)]; Lt = sum(segs)
     def at(d):
         d = max(0.0, min(Lt, d))
         for i, l in enumerate(segs):
-            if d <= l or i == len(segs) - 1: return P[i] + (P[i + 1] - P[i]) * (d / l if l else 0)
+            if d <= l or i == len(segs) - 1: return Q[i] + (Q[i + 1] - Q[i]) * (d / l if l else 0)
             d -= l
     def tan(d):
         v = at(d + 0.3) - at(d - 0.3); return v.normalized() if v.length > 1e-6 else Vector((0, 1, 0))
