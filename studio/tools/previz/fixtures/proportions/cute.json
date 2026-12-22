@@ -1,0 +1,29 @@
+{
+ "_about": [
+  "The spike take's landmarks (rig_fit.landmarks() of the T-pose mesh, scaled to 1.70 m): a fixture for kit/body.py from_landmarks",
+  "Tests: tools/previz/test_body.py; on the Mac: tools/blender/figure_check.py --proportions <this file>"
+ ],
+ "from": "blender-spike-cute/S1B/S1B-previz-take-2.json",
+ "glb": "blender-spike-cute/cast/C01-cute-baker/model/source/C01-h3-1-text-to-3d-1.glb",
+ "path": "B",
+ "turn": -90,
+ "budget": 30000,
+ "landmarks": {
+  "H": 1.7000572681427002,
+  "arm_z": 0.8325651586055756,
+  "arm_y": -0.009156960528343916,
+  "shoulder_x": 0.3904191866705689,
+  "hand_x": 0.7522711157798767,
+  "crotch": 0.20400687217712402,
+  "hip": 0.25500859022140504,
+  "ankle": 0.10200343608856201,
+  "knee": 0.17850601315498352,
+  "leg_x": 0.1837957501411438,
+  "leg_y": -0.06535271555185318,
+  "toe_y": -0.19525213539600372,
+  "neck": 0.9005674493312836,
+  "head": 0.9515691673755646,
+  "head_to_height": 0.44,
+  "leg_to_height": 0.15
+ }
+}

@@ -4,22 +4,17 @@ to each character's height from the cast, rigged and posed as before: stand, sit
 Local body coords (for tgt): rest pose faces -Y, the figure's left = +X, feet on z 0, in 1.70 m body units (a taller figure
 is the same rig scaled). The hand target is where the FINGERTIPS go, the foot target the ANKLE (z 0.09 standing). Poles:
 elbow.L/R (default behind, (+-0.45, 0.35, 1.05)), knee.L/R (in front). Root rotation z = facing + 90.
-Spine/neck/head: rx + bends forward / nods down, ry + turns to the figure's left."""
-import bpy, math, os, random
+Spine/neck/head: rx + bends forward / nods down, ry + turns to the figure's left.
+A figure with proportions (a character's fitted joints, kit/body.py) is built on its own skeleton, and every helper takes
+its lengths from them (body.map() moves the mannequin's numbers onto it); the mannequin's numbers above are then its own."""
+import bpy, json, math, os, random, sys
 from mathutils import Vector, Matrix, Euler
 from .core import S, F, sec, mat, grey, box, cyl, ell, seg, empty, fcurve, fcurves, k
+from . import body
+from .body import BONES, LEG, THIGH_R, HANDS   # the mannequin's (rig_fit.py reads kf.BONES); HANDS: the hand presets
 
 FIGS = {}
 def _reset(): FIGS.clear(); PROBES.clear()
-BONES = {
- 'hips': ((0, 0, 0.92), (0, 0, 1.04), None), 'spine': ((0, 0, 1.04), (0, 0, 1.36), 'hips'), 'neck': ((0, 0, 1.36), (0, 0, 1.47), 'spine'),
- 'head': ((0, 0, 1.47), (0, 0, 1.70), 'neck'),
- 'uarm.L': ((0.18, 0, 1.36), (0.21, 0.02, 1.08), 'spine'), 'farm.L': ((0.21, 0.02, 1.08), (0.23, -0.03, 0.84), 'uarm.L'), 'hand.L': ((0.23, -0.03, 0.84), (0.245, -0.06, 0.67), 'farm.L'),
- 'uarm.R': ((-0.18, 0, 1.36), (-0.21, 0.02, 1.08), 'spine'), 'farm.R': ((-0.21, 0.02, 1.08), (-0.23, -0.03, 0.84), 'uarm.R'), 'hand.R': ((-0.23, -0.03, 0.84), (-0.245, -0.06, 0.67), 'farm.R'),
- 'thigh.L': ((0.09, 0, 0.92), (0.09, -0.02, 0.5), 'hips'), 'shin.L': ((0.09, -0.02, 0.5), (0.09, 0.01, 0.09), 'thigh.L'), 'foot.L': ((0.09, 0.01, 0.09), (0.09, -0.14, 0.03), 'shin.L'),
- 'thigh.R': ((-0.09, 0, 0.92), (-0.09, -0.02, 0.5), 'hips'), 'shin.R': ((-0.09, -0.02, 0.5), (-0.09, 0.01, 0.09), 'thigh.R'), 'foot.R': ((-0.09, 0.01, 0.09), (-0.09, -0.14, 0.03), 'shin.R')}
-LEG = 0.8315          # hip joint to ankle, straight
-THIGH_R = 0.062       # seated, the thighs rest on the cushion: sit() puts the hip joint this far above the seat
 BODY = dict(chest=(0.16, 0.1, 0.14), belly=(0.135, 0.09, 0.11), pelvis=(0.15, 0.1, 0.1), uarm=0.045, farm=0.036, thigh=THIGH_R, knee=0.052, shin=0.046)
 
 
@@ -33,13 +28,16 @@ def _hand(n, s, m):
     return [('hand.' + s, o) for o in P]
 
 
-def figure(name, height=None, build=None):
+def figure(name, height=None, build=None, proportions=None):
     """A rigged plain grey mannequin for cast member `name` (its key in film.json's cast; height from there, else `height`,
     else 1.70 m). Returns (arm, T): T holds the IK targets 'hand.L/R' (fingertips), 'foot.L/R' (ankles) and the poles
     'elbow.L/R', 'knee.L/R', in local body coords. Every helper takes the figure as its name, the armature or the tuple.
     build = (wide, deep): a broader or slighter body (1 = the plain one): the torso and limbs thicker or thinner, the skeleton
     and the head as they are. Never scale the armature in x or y for this: the limbs shear and tear at the shoulders and
-    elbows in close shots (run() turns such a scale into a build and says so)."""
+    elbows in close shots (run() turns such a scale into a build and says so).
+    proportions: the character's own body (model.json's "proportions" record, metres, or body.from_record()'s): the
+    skeleton and the grey parts take its shape and every helper its lengths. Else the film's pinned model's (blender/cast.json),
+    else the mannequin's; kit/cast.py has the order. With proportions, `height` scales the whole fitted body evenly."""
     key = str(name).upper(); cast = S.film.character(key)
     if key in FIGS:            # already there: loaded from the location's shared file (location()), never built twice
         f = FIGS[key]
@@ -47,12 +45,16 @@ def figure(name, height=None, build=None):
             print('previz kit: %s comes from the shared file at %.2f m; the %.2f m asked here is ignored (change it in the '
                   'location\'s people file)' % (key, f['height'], float(height)))
         return f['arm'], f['T']
-    h = float(height or cast.get('height') or 1.70)
-    if not cast and height is None: print('previz kit: %s is not in the film cast; %.2f m' % (key, h))
-    m = grey('figure'); B = BONES; R_ = BODY
+    from . import cast as _cast
+    try: fit = _cast.resolve(S.film, key, height, proportions)
+    except _cast.CastError as e: sys.exit('previz kit: %s' % e)
+    P = fit['P']
+    h = float(height or fit['height'] or cast.get('height') or 1.70)
+    if not cast and height is None and fit['height'] is None: print('previz kit: %s is not in the film cast; %.2f m' % (key, h))
+    m = grey('figure'); B = BONES; R_ = BODY; FB = body.bones(P)
     ad = bpy.data.armatures.new(key); arm = bpy.data.objects.new(key, ad); bpy.context.collection.objects.link(arm)
     bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='EDIT')
-    for b_, (hd, tl, p) in BONES.items():
+    for b_, (hd, tl, p) in FB.items():
         e = ad.edit_bones.new(b_); e.head = hd; e.tail = tl; e.roll = 0
         if p: e.parent = ad.edit_bones[p]; e.use_connect = False
     bpy.ops.object.mode_set(mode='OBJECT'); bpy.context.view_layer.update()
@@ -85,20 +87,42 @@ def figure(name, height=None, build=None):
                   ('shin.' + s, ell(n + '-ankle' + s, (fx, 0.005, 0.075), (0.036, 0.04, 0.04), m)),
                   ('foot.' + s, ell(n + '-foot' + s, (fx, -0.05, 0.04), (0.045, 0.12, 0.04), m)),
                   ('foot.' + s, ell(n + '-toes' + s, (fx - x * 0.004, -0.145, 0.025), (0.042, 0.032, 0.022), m))]
+    if not body.is_mannequin(P): _refit(parts, FB, n)
     for bone, o in parts: att(o, bone)
     T = {}
     for s, x in (('L', 1), ('R', -1)):
-        T['hand.' + s] = empty('%s-ik-hand.%s' % (n, s), BONES['hand.' + s][1], arm); T['elbow.' + s] = empty('%s-pole-elbow.%s' % (n, s), (x * 0.45, 0.35, 1.05), arm)
-        T['foot.' + s] = empty('%s-ik-foot.%s' % (n, s), BONES['shin.' + s][1], arm); T['knee.' + s] = empty('%s-pole-knee.%s' % (n, s), (x * 0.1, -0.6, 0.5), arm)
+        T['hand.' + s] = empty('%s-ik-hand.%s' % (n, s), FB['hand.' + s][1], arm); T['elbow.' + s] = empty('%s-pole-elbow.%s' % (n, s), body.map(P, (x * 0.45, 0.35, 1.05)), arm)
+        T['foot.' + s] = empty('%s-ik-foot.%s' % (n, s), FB['shin.' + s][1], arm); T['knee.' + s] = empty('%s-pole-knee.%s' % (n, s), body.map(P, (x * 0.1, -0.6, 0.5)), arm)
         c = arm.pose.bones['hand.' + s].constraints.new('IK'); c.target = T['hand.' + s]; c.pole_target = T['elbow.' + s]; c.chain_count = 3; c.pole_angle = math.radians(90)
         c = arm.pose.bones['shin.' + s].constraints.new('IK'); c.target = T['foot.' + s]; c.pole_target = T['knee.' + s]; c.chain_count = 2; c.pole_angle = math.radians(-90)
     for pb in arm.pose.bones: pb.rotation_mode = 'XYZ'
     arm.hide_render = True
     sc_ = h / 1.70; arm.scale = (sc_, sc_, sc_)
-    FIGS[key] = dict(arm=arm, T=T, scale=sc_, height=h, props={})
+    mq = body.is_mannequin(P)
+    FIGS[key] = dict(arm=arm, T=T, scale=sc_, height=h, props={}, body=None if mq else P)
+    if not mq: arm['body'] = json.dumps(dict(P, height=h))      # for whoever opens the .blend
     if build and (abs(float(build[0]) - 1) > 1e-3 or abs(float(build[1]) - 1) > 1e-3): girth(arm, float(build[0]), float(build[1]))
+    if fit['model'] is not None and _cast.beauty():
+        try: _cast.bind(arm, key, fit['model'])
+        except _cast.CastError as e: sys.exit('previz kit: %s' % e)
     bpy.context.view_layer.update()
     return arm, T
+def _refit(parts, FB, n):
+    """a proportioned figure's parts moved from the mannequin's bones onto its own: each part's mesh carried from its bone's
+    mannequin frame to the fitted one (moved and turned, stretched along the bone by the length ratio, its radius kept).
+    A shoulder ball rides the spine but sits at the arm's root, so it goes with the upper arm."""
+    M = {}
+    for bone, o in parts:
+        fb = 'uarm.' + o.name[-1] if o.name.startswith(n + '-shoulder') else bone
+        if fb not in M:
+            h0, t0, h1, t1 = Vector(BONES[fb][0]), Vector(BONES[fb][1]), Vector(FB[fb][0]), Vector(FB[fb][1])
+            d0, d1 = (t0 - h0).normalized(), (t1 - h1).normalized(); r = (t1 - h1).length / (t0 - h0).length
+            st = Matrix.Identity(3) + Matrix([[a * b * (r - 1) for b in d0] for a in d0])
+            M[fb] = Matrix.Translation(h1) @ (d0.rotation_difference(d1).to_matrix() @ st).to_4x4() @ Matrix.Translation(-h0)
+        o.data.transform(o.matrix_basis.inverted() @ M[fb] @ o.matrix_basis); o.data.update()   # (not parented yet: basis is world)
+def _body(x):
+    """the figure's proportions (body units, kit/body.py): its own, else the mannequin's"""
+    return FIGS.get(_fig(x)[0].name, {}).get('body') or body.MANNEQUIN
 # the parts a build makes broader: the torso about the body's axis, the limbs and joints about their own bone (feet, hands and
 # the head stay as they are)
 _TORSO = ('-chest', '-belly', '-pelvis')
@@ -111,7 +135,7 @@ def girth(fig, wide, deep):
         if o.type != 'MESH' or o.parent_type != 'BONE': continue
         nm = o.name[len(arm.name):] if o.name.startswith(arm.name) else o.name
         if nm.startswith(_TORSO): ax = None
-        elif nm.startswith(_LIMBS): ax = BONES.get(o.parent_bone)
+        elif nm.startswith(_LIMBS): ax = body.bones(_body(arm)).get(o.parent_bone)
         else: continue
         if nm.startswith(('-shoulder', '-elbow', '-knee')):          # a joint ball: about its own centre
             c_ = sum((v.co for v in o.data.vertices), Vector()) / max(1, len(o.data.vertices)); ax = ((c_.x, c_.y, c_.z), (c_.x, c_.y, c_.z + 1))
@@ -150,7 +174,7 @@ def focus_target(fig):
     if o is None:
         o = bpy.data.objects.new(nm, None); bpy.context.collection.objects.link(o); o.empty_display_size = 0.02
         o.parent = arm; o.parent_type = 'BONE'; o.parent_bone = 'head'
-        o.location = (0.0, 0.118 - arm.data.bones['head'].length, 0.085)       # from the head bone's tail: between the eyes
+        e_ = _body(arm)['eyes']; o.location = (0.0, e_[0] - arm.data.bones['head'].length, e_[1])   # from the head bone's tail: between the eyes
     return o
 def _fig(x):
     """(arm, T) from a figure name, an armature, or the (arm, T) tuple figure() returned"""
@@ -258,14 +282,15 @@ def _world_at(arm, f):
     e = _rig(arm, f)
     if e is not None: return e.matrix_world.copy()
     S.sc.frame_set(f); return arm.matrix_world.copy()
-def head_world(fig, t, up=0.11, fwd=0.0):
-    """world point on the head at t: up from the top of the neck along the head, fwd toward the face"""
-    arm = _fig(fig)[0]; e = _rig(arm, F(t))
+def head_world(fig, t, up=None, fwd=None):
+    """world point on the head at t: up from the top of the neck along the head, fwd toward the face (body units; default
+    the head's centre, 0.11 up on the mannequin, from the figure's proportions)"""
+    arm = _fig(fig)[0]; c_ = _body(arm)['head_c']; e = _rig(arm, F(t))
     if e is None: S.sc.frame_set(F(t)); e = arm
-    return e.matrix_world @ e.pose.bones['head'].matrix @ Vector((0, up, fwd))
+    return e.matrix_world @ e.pose.bones['head'].matrix @ Vector((0, c_[0] if up is None else up, c_[1] if fwd is None else fwd))
 def eyes_world(fig, t):
     """the point between the eyes at t (focus and look targets)"""
-    return head_world(fig, t, up=0.118, fwd=0.085)
+    e_ = _body(fig)['eyes']; return head_world(fig, t, up=e_[0], fwd=e_[1])
 def bone_world(fig, bone, t, tail=False):
     arm = _fig(fig)[0]; e = _rig(arm, F(t))
     if e is None: S.sc.frame_set(F(t)); e = arm
@@ -275,28 +300,19 @@ def to_local(fig, t, p):
     arm = _fig(fig)[0]; return _world_at(arm, F(t)).inverted() @ Vector(p)
 
 # ---------------------------------------------------------------- poses (SECONDS)
-HANDS = {  # hand presets: side -> (fingertips, elbow pole) in local body coords; x = +1 for L, -1 for R
-    'side': lambda x: ((x * 0.245, -0.05, 0.68), (x * 0.45, 0.35, 1.05)),
-    'front': lambda x: ((x * 0.035, -0.17, 0.84), (x * 0.5, 0.15, 1.0)),          # loosely clasped in front of the hips
-    'behind': lambda x: ((x * 0.04, 0.16, 0.9), (x * 0.45, 0.4, 1.1)),            # clasped behind the back
-    'hips': lambda x: ((x * 0.12, -0.07, 1.0), (x * 0.6, 0.05, 1.1)),             # hands on hips
-    'lap': lambda x: ((x * 0.12, -0.38, 1.0), (x * 0.45, 0.25, 1.0)),             # seated, on the thighs
-    'crossed': lambda x: ((-x * 0.14, -0.16, 1.2), (x * 0.5, 0.0, 1.05)),         # arms folded across the chest
-    'pockets': lambda x: ((x * 0.17, -0.06, 0.86), (x * 0.5, 0.3, 1.0)),          # hands in trouser pockets
-    'wrists_front': lambda x: ((x * 0.03, -0.2, 0.86), (x * 0.5, 0.2, 1.0))}       # standing, wrists together in front
 def hands(fig, t, preset):
     """key both hands to a HANDS preset at t ('side' 'front' 'behind' 'hips' 'lap' 'crossed' 'pockets' 'wrists_front')"""
-    T = _fig(fig)[1]; f = F(t)
+    arm, T = _fig(fig); P = _body(arm); f = F(t)
     for s, x in (('L', 1), ('R', -1)):
-        hp, ep = HANDS[preset](x); tgt(T, 'hand.' + s, f, hp); tgt(T, 'elbow.' + s, f, ep)
+        hp, ep = HANDS[preset](x); tgt(T, 'hand.' + s, f, body.hand(P, preset, x, hp)); tgt(T, 'elbow.' + s, f, body.map(P, ep))
 def stand(fig, t, loc=None, facing=None, width=0.11, hands='side', spine=0.0, head=(0, 0)):
     """standing at t (feet under the hips, legs straight); loc (x, y[, floor z]) and facing (compass deg) also place the root.
     hands: a HANDS preset or None (leave them)"""
-    arm, T = _fig(fig); f = F(t)
+    arm, T = _fig(fig); P = _body(arm); f = F(t)
     if loc is not None:
         place(arm, f, (loc[0], loc[1], loc[2] if len(loc) > 2 else 0.0), (0, 0, facing_rot(facing if facing is not None else _facing_f(arm, f))))
     for s, x in (('L', 1), ('R', -1)):
-        tgt(T, 'foot.' + s, f, (x * width, 0.01, 0.09)); tgt(T, 'knee.' + s, f, (x * 0.1, -0.6, 0.5))
+        tgt(T, 'foot.' + s, f, (x * body.foot_x(P, width), body.fy(P, 0.01), P['ankle_h'])); tgt(T, 'knee.' + s, f, body.map(P, (x * 0.1, -0.6, 0.5)))
     if hands: globals()['hands'](arm, t, hands)
     pose_bone(arm, 'spine', f, spine); pose_bone(arm, 'neck', f, 0); pose_bone(arm, 'head', f, head[0], head[1], 0)
 def idle(fig, t0, t1, amount=1.0, head=True, seed=1):
@@ -311,43 +327,47 @@ def idle(fig, t0, t1, amount=1.0, head=True, seed=1):
         t += 0.7
 def sit(fig, t, seat, facing=None, lean=0.0, feet_fwd=0.42, width=0.11, hands='lap', floor=0.0):
     """seated at t: seat = (x, y, cushion top[, facing]) under the pelvis (R.seat('chair') gives all four); facing = compass deg
-    (default the seat's); lean = spine deg (+ forward). The thighs rest on the cushion."""
-    arm, T = _fig(fig); s = arm.scale[0]; f = F(t)
+    (default the seat's); lean = spine deg (+ forward). The thighs rest on the cushion. A figure with proportions whose legs
+    cannot reach the floor lets its feet hang."""
+    arm, T = _fig(fig); s = arm.scale[0]; f = F(t); P = _body(arm)
     if facing is None:
         if len(seat) < 4: raise ValueError('sit(): give facing, or a seat from R.seat(name)')
         facing = seat[3]
-    a = math.radians(facing); rz = seat[2] - (0.92 - THIGH_R) * s
-    place(arm, f, (seat[0] + math.cos(a) * 0.05 * s, seat[1] + math.sin(a) * 0.05 * s, rz), (0, 0, facing_rot(facing)))
-    fz = (floor - rz) / s + 0.09
+    a = math.radians(facing); rz = body.sit_root_z(P, seat[2], s); fw = 0.05 * P['lk'] + P['hip_y']   # the hip joint 0.05 forward of the seat point
+    place(arm, f, (seat[0] + math.cos(a) * fw * s, seat[1] + math.sin(a) * fw * s, rz), (0, 0, facing_rot(facing)))
+    fz = (floor - rz) / s + P['ankle_h']
     for sd, x in (('L', 1), ('R', -1)):
-        tgt(T, 'foot.' + sd, f, (x * width, -feet_fwd, fz)); tgt(T, 'knee.' + sd, f, (x * 0.12, -0.9, 1.1))
+        tgt(T, 'foot.' + sd, f, body.sit_feet(P, x, width, feet_fwd, fz)[0]); tgt(T, 'knee.' + sd, f, body.map(P, (x * 0.12, -0.9, 1.1)))
     if hands: globals()['hands'](arm, t, hands)
     pose_bone(arm, 'spine', f, lean)
 def kneel(fig, t, loc, facing, style='both', hands='side', lean=0.0, floor=0.0):
     """kneeling at t at loc (x, y): style 'both' (upright on both knees), 'left' / 'right' (that knee down, the other foot planted)"""
-    arm, T = _fig(fig); s = arm.scale[0]; f = F(t); drop = 0.44
+    arm, T = _fig(fig); s = arm.scale[0]; f = F(t); P = _body(arm); drop = P['kneel_drop']
     place(arm, f, (loc[0], loc[1], floor - drop * s), (0, 0, facing_rot(facing)))
-    fz = drop + 0.09
+    fz = drop + P['ankle_h']
     for sd, x in (('L', 1), ('R', -1)):
         down = style == 'both' or (style == 'left') == (sd == 'L')
-        if down: tgt(T, 'foot.' + sd, f, (x * 0.1, 0.38, fz)); tgt(T, 'knee.' + sd, f, (x * 0.1, -0.6, 0.6))
-        else: tgt(T, 'foot.' + sd, f, (x * 0.12, -0.45, fz)); tgt(T, 'knee.' + sd, f, (x * 0.12, -0.9, 1.3))
+        tgt(T, 'foot.' + sd, f, body.kneel_foot(P, x, down, fz))
+        tgt(T, 'knee.' + sd, f, body.map(P, (x * 0.1, -0.6, 0.6) if down else (x * 0.12, -0.9, 1.3)))
     if hands: globals()['hands'](arm, t, hands)
     pose_bone(arm, 'spine', f, lean)
 def lie(fig, t, loc, heading, side='back', floor=0.0):
     """lying at t: loc = (x, y) of the pelvis, heading = compass deg the head points, side 'back'|'front'|'left'|'right' (the side DOWN)"""
-    arm, T = _fig(fig); s = arm.scale[0]; f = F(t); a = math.radians(heading); hd = Vector((math.cos(a), math.sin(a), 0))
-    rot, lift = {'back': ((-90, 0, heading - 90), 0.12), 'front': ((90, 0, heading + 90), 0.12),
-                 'left': ((0, 90, heading), 0.2), 'right': ((0, -90, heading + 180), 0.2)}[side]
-    root = Vector((loc[0], loc[1], floor + lift * s)) - hd * 0.95 * s
+    arm, T = _fig(fig); s = arm.scale[0]; f = F(t); P = _body(arm); a = math.radians(heading); hd = Vector((math.cos(a), math.sin(a), 0))
+    lb, ls = P['lie_lift']; mp = lambda p_: body.map(P, p_)
+    rot, lift = {'back': ((-90, 0, heading - 90), lb), 'front': ((90, 0, heading + 90), lb),
+                 'left': ((0, 90, heading), ls), 'right': ((0, -90, heading + 180), ls)}[side]
+    root = Vector((loc[0], loc[1], floor + lift * s)) - hd * P['lie_pelvis'] * s
+    if P['hip_y']:                  # a fitted figure's hip joint, not its root, on loc (along the floor)
+        off = Euler([math.radians(v) for v in rot]).to_matrix() @ Vector((0, P['hip_y'] * s, 0)); root -= Vector((off.x, off.y, 0))
     place(arm, f, tuple(root), rot)
     for sd, x in (('L', 1), ('R', -1)):
-        if side in ('back', 'front'): tgt(T, 'foot.' + sd, f, (x * 0.12, 0.01, 0.09)); tgt(T, 'hand.' + sd, f, (x * 0.27, -0.02, 0.7)); tgt(T, 'elbow.' + sd, f, (x * 0.5, 0.0, 1.05))
+        if side in ('back', 'front'): tgt(T, 'foot.' + sd, f, mp((x * 0.12, 0.01, 0.09))); tgt(T, 'hand.' + sd, f, body.hand(P, None, x, (x * 0.27, -0.02, 0.7))); tgt(T, 'elbow.' + sd, f, mp((x * 0.5, 0.0, 1.05)))
         else:
-            tgt(T, 'foot.' + sd, f, (x * 0.09, -0.12 if (side == 'left') == (sd == 'L') else -0.02, 0.16))
+            tgt(T, 'foot.' + sd, f, mp((x * 0.09, -0.12 if (side == 'left') == (sd == 'L') else -0.02, 0.16)))
             low = (side == 'left') == (sd == 'L')
-            tgt(T, 'hand.' + sd, f, (x * 0.12, -0.35, 1.25) if low else (x * 0.2, -0.15, 0.85)); tgt(T, 'elbow.' + sd, f, (x * 0.4, 0.2, 1.0))
-        tgt(T, 'knee.' + sd, f, (x * 0.1, -0.6, 0.5))
+            tgt(T, 'hand.' + sd, f, body.hand(P, None, x, (x * 0.12, -0.35, 1.25) if low else (x * 0.2, -0.15, 0.85))); tgt(T, 'elbow.' + sd, f, mp((x * 0.4, 0.2, 1.0)))
+        tgt(T, 'knee.' + sd, f, mp((x * 0.1, -0.6, 0.5)))
     pose_bone(arm, 'spine', f, 0); pose_bone(arm, 'neck', f, 0); pose_bone(arm, 'head', f, 0, 70 if side == 'front' else 0, 0)
 def head_turn(fig, t, nod=0.0, turn=0.0, tilt=0.0, neck=0.4):
     """key the head at t: nod (+ down), turn (+ to the figure's left), tilt, shared between neck and head"""
@@ -365,36 +385,42 @@ def look_at(fig, t, point, neck=0.4, max_yaw=80, max_pitch=50, hold=None):
         pose_bone(arm, 'neck', ff, pitch * neck, yaw * neck, 0); pose_bone(arm, 'head', ff, pitch * (1 - neck), yaw * (1 - neck), 0)
     return yaw, pitch
 def reach(fig, t, side, point, elbow=None):
-    """the fingertips of hand side ('L'/'R') to a world point at t (key the start pose before it); elbow = local pole"""
+    """the fingertips of hand side ('L'/'R') to a world point at t (key the start pose before it); elbow = local pole.
+    A point past the arm's reach is still keyed (the take shows the shortfall), with a WARN line"""
     arm, T = _fig(fig); f = F(t); p = _world_at(arm, f).inverted() @ Vector(point)
+    e = _rig(arm, f)
+    if e is None: S.sc.frame_set(f); e = arm
+    past = body.reach_past(_body(arm), tuple(e.pose.bones['uarm.' + side].head), tuple(p))
+    if past > 0: print('previz kit: WARN %s reach at %.2fs is %.2f m past %s arm\'s reach' % (arm.name, t, past * arm.scale[0], 'its left' if side == 'L' else 'its right'))
     tgt(T, 'hand.' + side, f, tuple(p))
     if elbow is not None: tgt(T, 'elbow.' + side, f, elbow)
     return p
-def walk(fig, path, t0, t1, step=0.6, lift=0.1, arms=True, start='L', settle=True, floor=0.0, lean=4.0):
+def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=True, floor=0.0, lean=4.0):
     """Walk along path [(x, y), ...] (world, on floor z) from t0 to t1: the root follows the path facing along it, the feet plant
     and swing, the hips dip as the legs need, the arms counter-swing (arms=False leaves the hands alone).
-    settle=True: arrives at the end at t1 with the feet together; False: still mid-stride at t1 (walking on or out)."""
-    arm, T = _fig(fig); s = arm.scale[0]
-    P = [Vector((p[0], p[1], floor)) for p in path]; segs = [(P[i + 1] - P[i]).length for i in range(len(P) - 1)]; Lt = sum(segs)
+    settle=True: arrives at the end at t1 with the feet together; False: still mid-stride at t1 (walking on or out).
+    step (m) and lift (body units): default 0.6 and 0.1, scaled by a proportioned figure's leg."""
+    arm, T = _fig(fig); s = arm.scale[0]; P = _body(arm); step, lift = body.walk_defaults(P, step, lift)
+    Q = [Vector((p[0], p[1], floor)) for p in path]; segs = [(Q[i + 1] - Q[i]).length for i in range(len(Q) - 1)]; Lt = sum(segs)
     def at(d):
         d = max(0.0, min(Lt, d))
         for i, l in enumerate(segs):
-            if d <= l or i == len(segs) - 1: return P[i] + (P[i + 1] - P[i]) * (d / l if l else 0)
+            if d <= l or i == len(segs) - 1: return Q[i] + (Q[i + 1] - Q[i]) * (d / l if l else 0)
             d -= l
     def tan(d):
         v = at(d + 0.3) - at(d - 0.3); return v.normalized() if v.length > 1e-6 else Vector((0, 1, 0))
     N = max(1, round(Lt / step)); st = Lt / N; dt = (t1 - t0) / (N + (0.6 if settle else 0)); other = {'L': 'R', 'R': 'L'}
-    sched = {'L': [], 'R': []}; pos = {'L': 0.0, 'R': 0.0}; body = [(t0, 0.0)]; last = start
+    sched = {'L': [], 'R': []}; pos = {'L': 0.0, 'R': 0.0}; strides = [(t0, 0.0)]; last = start
     for kk in range(1, N + 1):
         ft = start if kk % 2 else other[start]; ta = t0 + (kk - 1) * dt; tb = ta + dt
-        sched[ft].append((ta, tb, pos[ft], kk * st)); pos[ft] = kk * st; body.append((tb, (kk - 0.5) * st)); last = ft
+        sched[ft].append((ta, tb, pos[ft], kk * st)); pos[ft] = kk * st; strides.append((tb, (kk - 0.5) * st)); last = ft
     if settle:
-        ft = other[last]; sched[ft].append((t0 + N * dt, t1, pos[ft], Lt)); body.append((t1, Lt))
+        ft = other[last]; sched[ft].append((t0 + N * dt, t1, pos[ft], Lt)); strides.append((t1, Lt))
     def bdist(t):
-        if t <= body[0][0]: return 0.0
-        for (ta, da), (tb, db) in zip(body, body[1:]):
+        if t <= strides[0][0]: return 0.0
+        for (ta, da), (tb, db) in zip(strides, strides[1:]):
             if t <= tb: return da + (db - da) * (t - ta) / (tb - ta)
-        return body[-1][1]
+        return strides[-1][1]
     def foot(sd, t):
         d = 0.0
         for (ta, tb, da, db) in sched[sd]:
@@ -402,29 +428,28 @@ def walk(fig, path, t0, t1, step=0.6, lift=0.1, arms=True, start='L', settle=Tru
             elif t > ta:
                 u = (t - ta) / (tb - ta); u2 = u * u * (3 - 2 * u); return da + (db - da) * u2, lift * math.sin(math.pi * u), False
         return d, 0.0, True
-    f0 = F(t0); prev = _facing_f(arm, f0) + 90.0; Lr = LEG * 0.985
-    hip = {'L': Vector((0.09, 0, 0.92)), 'R': Vector((-0.09, 0, 0.92))}
+    f0 = F(t0); prev = _facing_f(arm, f0) + 90.0; Lr = P['leg'] * 0.985; lk = P['lk']
+    hip = {'L': Vector((P['hip_x'], P['hip_y'], P['hip_h'])), 'R': Vector((-P['hip_x'], P['hip_y'], P['hip_h']))}
     for fr in range(f0, F(t1) + 1):
         t = sec(fr); db = bdist(t)
         c = at(db); tv = tan(db); yaw = math.degrees(math.atan2(tv.y, tv.x)) + 90.0; yaw += 360 * round((prev - yaw) / 360); prev = yaw
-        Rinv = Matrix.Rotation(math.radians(-yaw), 3, 'Z'); loc = {}; need = 0.0
+        Rinv = Matrix.Rotation(math.radians(-yaw), 3, 'Z'); loc = {}
         for sd in ('L', 'R'):
             d, z, planted = foot(sd, t); fc = at(d); ft_ = tan(d); left = Vector((-ft_.y, ft_.x, 0)); x = 1 if sd == 'L' else -1
-            w = fc + left * (x * 0.1 * s) + Vector((0, 0, (0.09 + z) * s))
+            w = fc + left * (x * P['foot_x'] * s) + Vector((0, 0, (P['ankle_h'] + z) * s))
             l_ = (Rinv @ (w - c)) / s
-            if planted: l_.z += 0.05 * min(1.0, max(0.0, (l_.y - 0.05) / 0.25))
+            if P['hip_y']: l_.y += P['hip_y']           # a fitted figure's feet under its hip joints, not its root
+            if planted: l_.z += 0.05 * lk * min(1.0, max(0.0, (l_.y - 0.05 * lk) / (0.25 * lk)))
             loc[sd] = l_
-            hd = min(math.hypot(l_.x - hip[sd].x, l_.y - hip[sd].y), Lr * 0.999)
-            need = max(need, (0.92 - math.sqrt(Lr * Lr - hd * hd)) - l_.z)
-        drop = max(0.0, need)
+        drop = body.walk_drop(P, Lr, [(loc[sd].x - hip[sd].x, loc[sd].y - hip[sd].y, loc[sd].z) for sd in ('L', 'R')])
         arm.location = (c.x, c.y, floor - drop * s); arm.keyframe_insert('location', frame=fr)
         arm.rotation_euler = (0, 0, math.radians(yaw)); arm.keyframe_insert('rotation_euler', frame=fr)
         for sd in ('L', 'R'):
-            l_ = loc[sd]; tgt(T, 'foot.' + sd, fr, (l_.x, l_.y, l_.z + drop)); tgt(T, 'knee.' + sd, fr, ((1 if sd == 'L' else -1) * 0.1, -0.6, 0.5))
+            l_ = loc[sd]; tgt(T, 'foot.' + sd, fr, (l_.x, l_.y, l_.z + drop)); tgt(T, 'knee.' + sd, fr, body.map(P, ((1 if sd == 'L' else -1) * 0.1, -0.6, 0.5)))
         if arms:
             for sd, x in (('L', 1), ('R', -1)):
                 oy = loc[other[sd]].y; hy = max(-0.24, min(0.2, -0.03 + 0.55 * oy))
-                tgt(T, 'hand.' + sd, fr, (x * 0.245, hy, 0.69 + 0.5 * (hy + 0.03) ** 2)); tgt(T, 'elbow.' + sd, fr, (x * 0.45, 0.35, 1.05))
+                tgt(T, 'hand.' + sd, fr, body.hand(P, None, x, (x * 0.245, hy, 0.69 + 0.5 * (hy + 0.03) ** 2))); tgt(T, 'elbow.' + sd, fr, body.map(P, (x * 0.45, 0.35, 1.05)))
     pose_bone(arm, 'spine', f0, lean)
     if settle: pose_bone(arm, 'spine', F(t0 + N * dt), lean); pose_bone(arm, 'spine', F(t1), 0)
     else: pose_bone(arm, 'spine', F(t1), lean)
@@ -437,6 +462,7 @@ def turn(fig, t0, t1, facing, shuffle=True):
     place(arm, f0, loc, (math.degrees(r0[0]), math.degrees(r0[1]), math.degrees(r0[2])), unwrap=False)
     place(arm, f1, loc, (math.degrees(r0[0]), math.degrees(r0[1]), facing_rot(facing)))
     if shuffle:
+        P = _body(arm)
         for sd, x, u in (('L', 1, 0.33), ('R', -1, 0.66)):
-            fm = F(t0 + (t1 - t0) * u)
-            tgt(T, 'foot.' + sd, F(t0 + (t1 - t0) * (u - 0.2)), (x * 0.11, 0.01, 0.09)); tgt(T, 'foot.' + sd, fm, (x * 0.11, 0.0, 0.15)); tgt(T, 'foot.' + sd, F(t0 + (t1 - t0) * (u + 0.2)), (x * 0.11, 0.01, 0.09))
+            fm = F(t0 + (t1 - t0) * u); fx = x * body.foot_x(P, 0.11); fy = body.fy(P, 0.01)
+            tgt(T, 'foot.' + sd, F(t0 + (t1 - t0) * (u - 0.2)), (fx, fy, P['ankle_h'])); tgt(T, 'foot.' + sd, fm, (fx, body.fy(P, 0.0), P['turn_z'])); tgt(T, 'foot.' + sd, F(t0 + (t1 - t0) * (u + 0.2)), (fx, fy, P['ankle_h']))

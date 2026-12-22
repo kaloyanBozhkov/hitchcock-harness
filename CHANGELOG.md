@@ -2,6 +2,12 @@
 
 What changed in each version of Hitchcock Harness, newest first.
 
+## Unreleased
+
+### New
+
+- **Previz figures in a character's shape** (Blender films). A grey previz figure can be built from a character's own proportions, from the scene script or from the model version the film pins, and it sits, walks, kneels, reaches and looks with that body; the shots and the facts follow its real head. The beauty pass swaps the pinned model in on the same skeleton. Films without a pinned model keep exactly the previz they had.
+
 ## 0.6.0 (20 December 2026)
 
 The film rules move to Film Flow v3.5: one approval before the videos and one yes at the end. The app now files every take's pieces under the shots they show, and brings Experiments, the bell, the cut on the phone and subtitles word by word.
