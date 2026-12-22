@@ -406,6 +406,8 @@ class TearMetrics(unittest.TestCase):
             self.assertLess(m[k], 1e-9, k)
         lim = meshfit.LIMITS['rigid_parts']
         self.assertTrue(all(lim[k] is None or m[k] <= lim[k] for k in m))
+        self.assertEqual(lim['penetration_outside_joint_at_bend'], 0.04)      # the knees' ceiling: a gross fault still fails
+        self.assertIsNone(lim['seam_detach_at_bend'])
         pairs = meshfit.coincident(self.rest)
         self.assertEqual([tuple(p) for p in pairs if self.zone[p[0]] == self.zone[p[1]]], [self.dup])
         self.assertGreater(len(pairs), 1)                                     # the boxes' shared corners too
@@ -551,6 +553,17 @@ class AutoWeights(unittest.TestCase):
         self.assertIn('weak_bones_short', meshfit.NOTES)
         self.assertIsNone(meshfit.LIMITS['auto_weights']['weak_bones_short'])
         self.assertEqual(meshfit.LIMITS['auto_weights']['weak_bones'], 0)
+
+    def test_only_the_seated_and_the_swing_are_reported_apart(self):
+        """the lie and the crossed arms are gated whole again (#66): no end of theirs, the p99 and p999 their gates"""
+        self.assertEqual(set(meshfit.APART), {'_seated', '_swing'})
+        self.assertEqual(set(meshfit.LOCAL), set(meshfit.APART))
+        lim = meshfit.LIMITS['auto_weights']
+        self.assertEqual([k for k in lim if k.endswith(('_lie', '_crossed'))], [])
+        self.assertEqual((lim['edge_stretch_p99'], lim['edge_stretch_p999']), (1.35, 2.0))
+        self.assertEqual(sorted(k for k, v in lim.items() if v is None),
+                         ['edge_stretch_max', 'edge_stretch_p99_seated', 'edge_stretch_p99_swing', 'joint_stretch_p99_seated',
+                          'joint_stretch_p99_swing', 'weak_bones_short'])
 
     def test_the_leg_clamp_and_its_band(self):
         v, Z = self.v, meshfit.ZONES.index

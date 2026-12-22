@@ -554,12 +554,6 @@ def stretch99(lay, posed, edges, key, end, rec, kind):
     return {key: p99(edges[~low]), key + end: p99(edges[low])}
 
 
-def apart(got, end):
-    """got with a whole-body split's metrics as <metric><end> (meshfit.APART: _crossed SPLIT, _lie LIE_SPLIT)"""
-    keys = meshfit.LIE_SPLIT if end == '_lie' else meshfit.SPLIT if end and end not in meshfit.LOCAL else ()
-    return {k + end if k in keys else k: v for k, v in got.items()}
-
-
 def tear(lay, arm, rec, kind='rigid_parts', end=''):
     """The posed tear metrics of lay's mesh as arm poses it now: edge_stretch_max, edge_stretch_p999 and _p99, crack_max,
     head_rigid (the vertices above the head base by the kind's FLAPS share of the head: path B's head clamp),
@@ -581,8 +575,7 @@ def tear(lay, arm, rec, kind='rigid_parts', end=''):
            'crack_max': meshfit.crack_max(lay.rest, posed, lay.W),
            'head_rigid': meshfit.head_rigid(lay.rest, posed, M, hb + meshfit.FLAPS[kind][1] * (rec['head_top'] - hb))}
     if not lay.seam.any():                           # no rig_seam (not cut by path A): no seams to measure by
-        return apart(dict(got, seam_detach=None, penetration_outside_joint=None, joint_overlap=None,
-                          joints={'note': 'no seams'}), end)
+        return dict(got, seam_detach=None, penetration_outside_joint=None, joint_overlap=None, joints={'note': 'no seams'})
     detach = meshfit.seam_detach(lay.rest, posed, lay.zone, lay.seam)
     balls = meshfit.joint_balls(lay.rest, lay.zone, lay.seam, rest_pivot)
     co = posed.tolist()

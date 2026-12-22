@@ -486,12 +486,11 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `joint_collapse` | at each kit bend of an elbow, knee, hip or shoulder, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.70 × the ceiling at that bend |
 | `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the two p99s over the lower body's edges (both ends ride the hips, a thigh, a shin or a foot, or rest below the waist) at the sit and kneel bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the two above; the rest of the body's edges stay gated | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
 | `edge_stretch_p99_swing`, `joint_stretch_p99_swing` | the same, at the walk's hip bends (`rig.py`) and in the walk's frames (`figure_check.py`) | — | reported, "short-torso chibi: hip swing stretches the seat region" |
-| `edge_stretch_p99_crossed` | `edge_stretch_p99`, the whole body, in `figure_check.py`'s frames into and out of the crossed-arms HANDS preset | — | reported, "crossed-arms preset: kit fault, tracked in #66" |
-| `edge_stretch_p999_lie`, `edge_stretch_p99_lie` | the two, the whole body, in `figure_check.py`'s lying frames (the one place p999 is not a gate) | — | reported, "lie pose: kit fault, tracked in #66; becomes a gate again when #66 lands" |
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
 | `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m | — |
 | `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
-| `seam_detach_at_bend`, `penetration_outside_joint_at_bend` | `seam_detach` at the hips and knees, `penetration_outside_joint` at the knees (left out of the two above) | reported, "rigid parts: capped gap at bend" | — |
+| `seam_detach_at_bend` | `seam_detach` at the hips and knees (left out of the one above) | reported, "rigid parts: capped gap at bend" | — |
+| `penetration_outside_joint_at_bend` | `penetration_outside_joint` at the knees (left out of the one above) | ≤ 0.04 m, "rigid parts: capped gap at bend" (they meet deeper bent, by design; the ceiling catches a gross fault) | — |
 
 **Path B's ceiling.** A joint bent θ degrees can keep, at best, `cos²(θ/2)` of a joint vertex's distance from its
 bones by a linear blend, `cos(θ/2)` preserving volume: the vertex on the inside of the joint's plane, weighted half on
@@ -524,9 +523,10 @@ left hip 1.80 against 1.8). One rig is thin evidence: the next characters' still
   `weak_bones_short`, reported), `disjoint_faces`, `head_flaps` (the static four), `crack_max`,
   `head_rigid`, and `joint_collapse` at every kit bend (0.70 of the ceiling at that bend), the walk's hip, the sit and
   the kneel included.
-- **`edge_stretch_p999` ≤ 2.0, gated everywhere** (every joint test bend, every `figure_check.py` frame) but lying.
+- **`edge_stretch_p999` ≤ 2.0, gated everywhere** (every joint test bend, every `figure_check.py` frame, the lies
+  included).
 - **`edge_stretch_p99` ≤ 1.35 and `joint_stretch_p99` ≤ 1.8, gated** at the elbows (reach, HANDS), the walk's knees and
-  shoulders, and in every `figure_check.py` frame but the crossed-arms and lying ones; in the seated, kneeling and
+  shoulders, and in every `figure_check.py` frame, the crossed arms and the lies included; in the seated, kneeling and
   walking ones, and at the sit, kneel and walk-hip bends, for the upper body's edges (the lower body's are reported).
   The hips stay strict: the upper body's stretch at the sit, the kneel and the walk's hip is a gate, so a short-torso
   chibi fails it and routes to D or C.
@@ -538,10 +538,6 @@ left hip 1.80 against 1.8). One rig is thin evidence: the next characters' still
   - `<p99>_swing`, the lower body's p99s at the walk's hip bends and in the walk's frames: "short-torso chibi: hip
     swing stretches the seat region". A chibi's hip joint sits a few centimetres under its belly, and a thigh swung 50
     degrees stretches the seat above it, even with the leg clamp's blend widened up the body.
-  - `edge_stretch_p99_crossed`, the whole body into and out of the crossed-arms HANDS preset: "crossed-arms preset: kit
-    fault, tracked in #66" (it pushes a thick arm through the chest). A gate again when #66 lands.
-  - `edge_stretch_p999_lie` and `_p99_lie`, the whole body lying: "lie pose: kit fault, tracked in #66; becomes a gate
-    again when #66 lands".
   - `edge_stretch_max` everywhere, with its worst edges (`worst_edges`): the few most stretched edges hide under the
     head's overhang or in the seat, and the 99.9th percentile gates instead.
 
@@ -555,7 +551,7 @@ Path D's column is #34's run, on the import's joints; #72's, on Meshy's, is belo
 | cute-tripo (Tripo H3.1, a chibi baker in an apron) | fail: routes to D or C | fail (v14) | B: the hips, joint p99 at the kneel 2.12 to 2.17 (p999 2.23, p99 1.40 to 1.42), the sit 1.85 to 1.88, the walk 1.57 to 1.59, all past 1.5; elbows, knees, the walk's shoulders and every collapse limit pass; weak_bones 0 (hips, neck and a shin short). D: the hips, joint p99 at the kneel 1.69 to 1.98 (p999 2.49 to 2.58), the sit 1.58 to 1.74 (p999 2.12 to 2.19), the walk's now under 1.5 (1.42 to 1.49); and the elbows, collapse 0.07 to 0.31 against 0.60 to 0.64, joint p99 up to 1.58. Knees and shoulders pass. Meshy's mesh is the version's (0 mm), but its joints sit 2 to 9 cm from the record's (hips 9.2 cm, shoulders 8.2, elbows 7.6): the kit bends at the record's joints, Meshy's weights blend at its own |
 | cute-meshy (Meshy 6, the same baker) | fail: routes to D or C | fail (v10) | B: the same hips, and the 78-degree elbow's collapse (0.38 to 0.40 against 0.45). D: the hips, joint p99 at the kneel 2.07 to 2.26 (p999 3.71 to 4.09), the sit 1.82 to 1.92 (p999 3.09 to 3.37), the walk 1.55 to 1.59 (p999 2.42 to 2.58); the elbows, collapse 0.07 to 0.09 against 0.45, joint p99 1.67 to 1.97; one disjoint face. Meshy's hips 10.4 cm from the record's |
 | zele (Meshy 6) and cute-trellis (TRELLIS 2) | refused before path B | not tried | not a T-pose (arms 90 degrees down); TRELLIS's open mesh named too |
-| cute-v2 (Tripo H3.1, cute v2, "a grumpy baker", no apron; #75) | pass (v4), at the limits calibrated by #75 | not tried | Proportions: head 0.325, crotch 0.32, hips 0.35, knees 0.205, `leg_to_height` 0.35 (the chibis' 0.15). With the shoulder on the torso's side (the import's record): the hips nearly passed (joint p99 at the sit 1.53, at the kneel 1.57, limit 1.5; the chibis' 1.85 and 2.12; the kneel's collapse 0.3255 against 0.3267), the walk's shoulders failed clearly (collapse 0.26 to 0.27 against 0.68 at 35 degrees). With the shoulder at the arm's root (step 0, 4.5 cm out): the shoulders 0.666 to 0.673 against 0.693 (at 32 degrees), the elbows better (collapse 0.70 to 0.78, joint p99 1.28 to 1.33), but the heat weights move with the arm bones and the hips' joint p99 gets worse: the sit 1.61 to 1.70, the kneel 1.66 to 1.76, the walk's left hip 1.54; the kneel's collapse 0.324 against 0.326; the left knee kneeling 0.355 against 0.367. Knees in the walk and the sit, the static gates pass. `dqs` is worse. Each run at its own control's bends (sit hip 87, kneel hip 97, walk hip 62 degrees). At the recalibrated limits (above) the second passes: `RIG C01 v4 ok (heat)`, and `figure_check.py --model C01@4` passes every `rig.*` measure (p99 1.31, p999 1.70); it fails only the four lies' lowest point (the kit's lie, #66) |
+| cute-v2 (Tripo H3.1, cute v2, "a grumpy baker", no apron; #75) | pass (v4), at the limits calibrated by #75 | not tried | Proportions: head 0.325, crotch 0.32, hips 0.35, knees 0.205, `leg_to_height` 0.35 (the chibis' 0.15). With the shoulder on the torso's side (the import's record): the hips nearly passed (joint p99 at the sit 1.53, at the kneel 1.57, limit 1.5; the chibis' 1.85 and 2.12; the kneel's collapse 0.3255 against 0.3267), the walk's shoulders failed clearly (collapse 0.26 to 0.27 against 0.68 at 35 degrees). With the shoulder at the arm's root (step 0, 4.5 cm out): the shoulders 0.666 to 0.673 against 0.693 (at 32 degrees), the elbows better (collapse 0.70 to 0.78, joint p99 1.28 to 1.33), but the heat weights move with the arm bones and the hips' joint p99 gets worse: the sit 1.61 to 1.70, the kneel 1.66 to 1.76, the walk's left hip 1.54; the kneel's collapse 0.324 against 0.326; the left knee kneeling 0.355 against 0.367. Knees in the walk and the sit, the static gates pass. `dqs` is worse. Each run at its own control's bends (sit hip 87, kneel hip 97, walk hip 62 degrees). At the recalibrated limits (above) the second passes: `RIG C01 v4 ok (heat)`, and `figure_check.py --model C01@4` passes every `rig.*` measure (p99 1.31, p999 1.70); it failed only the four lies' lowest point (the kit's lie), and passes since #66 lifts the lie by the whole body (lying and crossed frames gated: p99 1.22 and 1.19, p999 1.43 and 1.36) |
 
 Path D on the import's joints did not rescue the chibis: with Meshy's weights on the kit's joints, the hips still
 failed and the elbows failed worse, because Meshy places the joints elsewhere (its hip joints about 9 cm above the
@@ -622,7 +618,10 @@ with the legs, so the hip's and knee's seams are not centred on those joints: at
 and the parts meet deeper. Both sides of every seam are capped, so the gap shows as two flat block faces, as a rigid,
 blocky figure's joints do; it is reported, never a fail. `checks.weights` still fails a hip joint more than 2 cm off the
 leg line, a rest leg that leans or bends more than 15 degrees, and every limit above. In `figure_check.py`, path A's
-`rig.seam_detach` is reported the same way.
+`rig.seam_detach` is reported the same way, and its `rig.penetration_outside_joint` is split as `rig.py` splits it
+(`rig.at_bend()`): the knees' go to `rig.penetration_outside_joint_at_bend`, held to 0.04 m (rigid parts always meet
+deeper at a bent knee: blocky-tripo's 0.022 to 0.027 m at the sit and the kneels, blocky-meshy's 0.020), and the other
+joints' stay gated at 0.02 m.
 
 The seam metrics find the seams by the mesh's `rig_seam` point attribute, which path A writes: on each seam vertex, the
 index (in `meshfit.ZONES`) of the bone across the seam, plus 1; 0 elsewhere. A mesh without it has no seams to measure
@@ -647,8 +646,14 @@ old cute style; #66). Its figure-check.json lists them in `out_of_reach`.
 and D; refused when it is not rigged by the kit or already has the file) and writes only `vN/check/extents.json`. The
 previz kit reads it for that pinned version in the grey previz and the beauty pass alike (`kit/cast.py`), so the
 approved previz keys what renders: the lap's hands land on the thighs' top (`thigh_top`, the thighs' front), and the
-grey figure's thighs take that thickness. A pinned version without it takes the grey parts' radii (`thigh_top` is
-`thigh_r`), and the kit says so once.
+grey figure's thighs take that thickness; a lie rests the body's lowest point on the floor, the lower of the grey parts
+and each bone's box (`body.extent_corners`: a big head, a thick arm); the hands that pass the torso (`front`, `behind`,
+`wrists_front`, `crossed`) move their fingertips and elbow poles clear of it by as much as the torso and the arms are
+thicker than the grey parts (`body.clear()`, `body.fold()`, `body.crossed()`). The grey previz and the bound character
+key exactly the same, but the grey parts are thinner than the body, so a pinned figure's grey previz can hover in a lie
+(up to about 0.11 m on cute-v2 v4's back lie, 0.06 m on the blocky controls) where the character rests on the floor; a
+follow-up sizes the grey parts from the extents. A pinned
+version without the file takes the grey parts' radii (`thigh_top` is `thigh_r`), and the kit says so once.
 
 **A rig preview, to judge a near miss by eye** (#75). `rig.py --path B|D ... --bends <control> --preview`, in a scratch
 film under `studio/scratch.nosync/` only (elsewhere it is refused), binds the rig
@@ -730,11 +735,13 @@ kit refuses a file with problems.
 | `from` | string | The `.blend` measured |
 | `bones` | all 16 kit bones, each `{front, back, left, right, up, down, past_head, past_tail, vertices}` | Over the vertices with more than half their weight on the bone: the farthest one from the bone's line (head to tail), perpendicular to it along the rest pose's axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along it past its head and past its tail (each ≥ 0; 0 when none is that side); `vertices`, how many |
 
-The moves take `thigh_top` from the thighs' `front` (seated, their top). For the lie and crossed arms (#81): the torso's
-front is `spine` and `hips` `front`, the arms' thickness `uarm` and `farm`. Each number is the farthest vertex that side, so one stray vertex
-sets it: the lap keeps it (the figure_check measure is the thighs' highest vertex too); #81 decides whether the lie and
-the crossed arms want a percentile instead. A path A part cut at the middle carries the crotch: `thigh.L`'s `right`
-(inward) can be several times its `left` (blocky-tripo v12: 0.092 against 0.020).
+The moves take `thigh_top` from the thighs' `front` (seated, their top); the lie every bone's box (all eight numbers);
+the hands that pass the torso its front or back (`spine` and `hips`, the farther) and the arms' depth (`uarm` and
+`farm`, `front` + `back`). Each number is the farthest vertex that side, so one stray vertex sets it, and every move keeps it:
+the figure_check measures are by vertex too (the thighs' highest, the lowest point lying, the penetration), so a
+percentile would leave out the very vertex that fails. A path A part cut at the middle carries the crotch: `thigh.L`'s
+`right` (inward) can be several times its `left` (blocky-tripo v12: 0.092 against 0.020); lying on a side, the outward
+side is the one down, and the inward side's box stays above the lower thigh.
 
 ### `provenance`
 

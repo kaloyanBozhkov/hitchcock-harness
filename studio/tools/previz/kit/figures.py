@@ -11,11 +11,10 @@ import bpy, json, math, os, random, sys
 from mathutils import Vector, Matrix, Euler
 from .core import S, F, sec, mat, grey, box, cyl, ell, seg, empty, fcurve, fcurves, k
 from . import body
-from .body import BONES, LEG, THIGH_R, HANDS   # the mannequin's (rig_fit.py reads kf.BONES); HANDS: the hand presets
+from .body import BONES, LEG, THIGH_R, HANDS, BODY   # the mannequin's (rig_fit.py reads kf.BONES); HANDS: the hand presets
 
 FIGS = {}
 def _reset(): FIGS.clear(); PROBES.clear()
-BODY = dict(chest=(0.16, 0.1, 0.14), belly=(0.135, 0.09, 0.11), pelvis=(0.15, 0.1, 0.1), uarm=0.045, farm=0.036, thigh=THIGH_R, knee=0.052, shin=0.046)
 
 
 def _hand(n, s, m):
@@ -324,7 +323,7 @@ def hands(fig, t, preset):
     'lap' on a fitted figure whose arms cannot reach its thighs' top keys the hands as low as the arms go, with a WARN line"""
     arm, T = _fig(fig); P = _body(arm); f = F(t)
     for s, x in (('L', 1), ('R', -1)):
-        hp, ep = HANDS[preset](x); tgt(T, 'hand.' + s, f, body.hand(P, preset, x, hp)); tgt(T, 'elbow.' + s, f, body.map(P, ep))
+        hp, ep = HANDS[preset](x); tgt(T, 'hand.' + s, f, body.hand(P, preset, x, hp)); tgt(T, 'elbow.' + s, f, body.elbow(P, preset, x, ep))
         short = body.lap(P, x)[1] if preset == 'lap' and not body.is_mannequin(P) else 0.0
         if short > 0: print('previz kit: WARN %s lap at %.2fs is %.2f m past %s arm\'s reach' % (arm.name, t, short * arm.scale[0], 'its left' if s == 'L' else 'its right'))
 def stand(fig, t, loc=None, facing=None, width=0.11, hands='side', spine=0.0, head=(0, 0)):
@@ -376,13 +375,28 @@ def kneel(fig, t, loc, facing, style='both', hands='side', lean=0.0, floor=0.0):
     _feet_rest(arm, f)
     if hands: globals()['hands'](arm, t, hands)
     pose_bone(arm, 'spine', f, lean)
+def _lowest(arm, f):
+    """the body's lowest world z at FRAME f: its grey parts' vertices (hidden in the beauty pass, still there) and, for a
+    pinned model with extents, each bone's box (body.extent_corners), so the grey previz and the bound character key alike"""
+    e = _rig(arm, f)
+    if e is None: S.sc.frame_set(f); e = arm
+    P = _body(arm); mw = e.matrix_world; low = math.inf
+    for b in arm.data.bones:
+        M = mw @ e.pose.bones[b.name].matrix @ b.matrix_local.inverted()
+        for c in body.extent_corners(P, b.name): low = min(low, (M @ Vector(c)).z)
+    for o in arm.children:
+        if o.type != 'MESH' or o.parent_type != 'BONE': continue
+        pb = e.pose.bones[o.parent_bone]
+        M = mw @ pb.matrix @ Matrix.Translation((0, pb.bone.length, 0)) @ o.matrix_parent_inverse @ o.matrix_basis
+        low = min(low, min((M @ v.co).z for v in o.data.vertices))
+    return low
 def lie(fig, t, loc, heading, side='back', floor=0.0):
-    """lying at t: loc = (x, y) of the pelvis, heading = compass deg the head points, side 'back'|'front'|'left'|'right' (the side DOWN)"""
+    """lying at t: loc = (x, y) of the pelvis, heading = compass deg the head points, side 'back'|'front'|'left'|'right' (the side DOWN).
+    Posed, then lifted so the body's lowest point (_lowest: a big head, a thick arm) rests on the floor"""
     arm, T = _fig(fig); s = arm.scale[0]; f = F(t); P = _body(arm); a = math.radians(heading); hd = Vector((math.cos(a), math.sin(a), 0))
-    lb, ls = P['lie_lift']; mp = lambda p_: body.map(P, p_)
-    rot, lift = {'back': ((-90, 0, heading - 90), lb), 'front': ((90, 0, heading + 90), lb),
-                 'left': ((0, 90, heading), ls), 'right': ((0, -90, heading + 180), ls)}[side]
-    root = Vector((loc[0], loc[1], floor + lift * s)) - hd * P['lie_pelvis'] * s
+    mp = lambda p_: body.map(P, p_)
+    rot = {'back': (-90, 0, heading - 90), 'front': (90, 0, heading + 90), 'left': (0, 90, heading), 'right': (0, -90, heading + 180)}[side]
+    root = Vector((loc[0], loc[1], floor)) - hd * P['lie_pelvis'] * s
     if P['hip_y']:                  # a fitted figure's hip joint, not its root, on loc (along the floor)
         off = Euler([math.radians(v) for v in rot]).to_matrix() @ Vector((0, P['hip_y'] * s, 0)); root -= Vector((off.x, off.y, 0))
     place(arm, f, tuple(root), rot)
@@ -395,6 +409,7 @@ def lie(fig, t, loc, heading, side='back', floor=0.0):
         tgt(T, 'knee.' + sd, f, mp((x * 0.1, -0.6, 0.5)))
     _feet_rest(arm, f)
     pose_bone(arm, 'spine', f, 0); pose_bone(arm, 'neck', f, 0); pose_bone(arm, 'head', f, 0, 70 if side == 'front' else 0, 0)
+    root.z += floor - _lowest(arm, f); place(arm, f, tuple(root), rot)
 def head_turn(fig, t, nod=0.0, turn=0.0, tilt=0.0, neck=0.4):
     """key the head at t: nod (+ down), turn (+ to the figure's left), tilt, shared between neck and head"""
     arm = _fig(fig)[0]; f = F(t)

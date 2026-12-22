@@ -94,15 +94,14 @@ JOINT_REGION = 0.1          # a joint's region: the vertices with this weight or
 LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 1.01,
                           'crack_max': 0.001, 'head_rigid': 0.002, 'seam_detach': 0.02,
                           'penetration_outside_joint': 0.02, 'joint_overlap': None,      # None: reported only
-                          'seam_detach_at_bend': None, 'penetration_outside_joint_at_bend': None},
+                          'seam_detach_at_bend': None,
+                          'penetration_outside_joint_at_bend': 0.04},   # the knees: they meet deeper bent, by design; a ceiling
           'auto_weights': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'weak_bones': 0, 'weak_bones_short': None,
                            'edge_stretch_p999': 2.0, 'edge_stretch_max': None,   # the max reported, with its worst edges
                            'edge_stretch_p99': 1.35, 'crack_max': 0.001, 'head_rigid': 0.002,   # p99s and collapse: by eye,
                            'joint_stretch_p99': 1.8, 'joint_collapse': 0.70,     # #75 (README); a share of collapse_ceiling()
                            'edge_stretch_p99_seated': None, 'joint_stretch_p99_seated': None,
-                           'edge_stretch_p99_swing': None, 'joint_stretch_p99_swing': None,
-                           'edge_stretch_p99_crossed': None,                     # TODO #66: a gate again then
-                           'edge_stretch_p999_lie': None, 'edge_stretch_p99_lie': None}}   # TODO #66: gates again then
+                           'edge_stretch_p99_swing': None, 'joint_stretch_p99_swing': None}}
 AT_LEAST = ('joint_collapse',)                          # a limit that is a floor: the value is that or more
 IN_JOINT_TEST = ('joint_stretch_p99', 'joint_collapse', 'joint_stretch_p99_seated', 'joint_stretch_p99_swing')  # rig.py's
 SHORT = {'auto_weights': 0.001}   # path B's stretch: only edges this long (m) or longer (a sliver's ratio shows nothing)
@@ -111,23 +110,19 @@ SHORT_BONE = 0.08           # a bone shorter than this share of the height: no v
 NOTES = {'weak_bones_short': 'bone shorter than 8% of height: a vertex at 0.5 or more is not expected'}
 # Path B's stretch reported apart (the owner's calls), <metric><end>, by APART's end, each with its note:
 #   _seated  seated or kneeling (rig.py's sit and kneel bends, figure_check.py's seated and kneeling frames) and _swing,
-#            the walk's hip (rig.py's walk hip bends, figure_check.py's walk frames): only SPLIT, and only over the edges
-#            both of whose ends ride LOWER bones or rest below the waist (lower_edges); the rest of the body is gated
-#   _crossed around the crossed-arms HANDS preset: SPLIT over every edge (TODO #66: it pushes a thick arm through the
-#            chest; a gate again when #66 lands)
-#   _lie     lying: LIE_SPLIT over every edge (TODO #66: the lie sinks a big head under the floor; gates again then)
-SPLIT = ('edge_stretch_p99', 'joint_stretch_p99')     # rig.py's and figure_check.py's split, one tuple
-LIE_SPLIT = SPLIT + ('edge_stretch_p999',)            # the lie's: p999 too, the one place it is not a gate
+#            the walk's hip (rig.py's walk hip bends, figure_check.py's walk frames): only edge_stretch_p99 and
+#            joint_stretch_p99, and only over the edges both of whose ends ride LOWER bones or rest below the waist
+#            (lower_edges); the rest of the body is gated. Every other pose is gated whole, the lie and the crossed arms
+#            included
 LOWER = ('hips', 'thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R')
 SEATED_NOTE = 'seated or kneeling stretch at short legs under an apron or skirt; known limit'
 SWING_NOTE = 'short-torso chibi: hip swing stretches the seat region'
-CROSSED_NOTE = 'crossed-arms preset: kit fault, tracked in #66'
-LIE_NOTE = 'lie pose: kit fault, tracked in #66; becomes a gate again when #66 lands'
-APART = {'_seated': SEATED_NOTE, '_swing': SWING_NOTE, '_lie': LIE_NOTE, '_crossed': CROSSED_NOTE}   # an end, its note
+APART = {'_seated': SEATED_NOTE, '_swing': SWING_NOTE}   # an end, its note
 LOCAL = ('_seated', '_swing')                         # the ends split over lower_edges only
 # path A's hip and knee joints sit on the leg line, so the sit and the walk come out right, and an apron in their seams
 # rides with the legs: their seams part and their parts meet deeper at a bend, by design. Those joints' values are
-# reported apart (<metric>_at_bend, noted AT_BEND); the kit's scene (figure_check.py) reports rig.seam_detach for them all
+# reported apart (<metric>_at_bend, noted AT_BEND), in rig.py and in the kit's scene (figure_check.py), which reports
+# rig.seam_detach for them all (REPORTED_IN_SCENE)
 AT_BEND = {'rigid_parts': {'seam_detach': ('thigh.L', 'thigh.R', 'shin.L', 'shin.R'),
                            'penetration_outside_joint': ('shin.L', 'shin.R')}}
 AT_BEND_NOTE = 'rigid parts: capped gap at bend'

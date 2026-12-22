@@ -22,7 +22,7 @@ BONES_THEN = {
  'uarm.R': ((-0.18, 0, 1.36), (-0.21, 0.02, 1.08), 'spine'), 'farm.R': ((-0.21, 0.02, 1.08), (-0.23, -0.03, 0.84), 'uarm.R'), 'hand.R': ((-0.23, -0.03, 0.84), (-0.245, -0.06, 0.67), 'farm.R'),
  'thigh.L': ((0.09, 0, 0.92), (0.09, -0.02, 0.5), 'hips'), 'shin.L': ((0.09, -0.02, 0.5), (0.09, 0.01, 0.09), 'thigh.L'), 'foot.L': ((0.09, 0.01, 0.09), (0.09, -0.14, 0.03), 'shin.L'),
  'thigh.R': ((-0.09, 0, 0.92), (-0.09, -0.02, 0.5), 'hips'), 'shin.R': ((-0.09, -0.02, 0.5), (-0.09, 0.01, 0.09), 'thigh.R'), 'foot.R': ((-0.09, 0.01, 0.09), (-0.09, -0.14, 0.03), 'shin.R')}
-LITERALS = dict(leg=0.8315, hip_h=0.92, hip_x=0.09, hip_y=0.0, thigh_r=0.062, ankle_h=0.09, kneel_drop=0.44, lie_lift=(0.12, 0.2), lie_pelvis=0.95,
+LITERALS = dict(leg=0.8315, hip_h=0.92, hip_x=0.09, hip_y=0.0, thigh_r=0.062, ankle_h=0.09, kneel_drop=0.44, lie_pelvis=0.95,
                 head_c=(0.11, 0.0), eyes=(0.118, 0.085), top=(0.235, 0.0), chin=(0.005, 0.07), breadth=(0.21, 0.16), raised=0.3, mid=-0.62,
                 foot_x=0.1, turn_z=0.15, wk=1.0, lk=1.0, dk=1.0)
 SPIKE = {'blocky': (0.528, 0.426, 0.550), 'cute': (0.255, 0.153, 0.362)}     # hip, leg, arm at 1.70 m (the spike README's)
@@ -59,8 +59,9 @@ class Mannequin(unittest.TestCase):
         p = (0.1, -0.6, 0.5)
         self.assertIs(body.map(body.MANNEQUIN, p), p)
         for pr, f in body.HANDS.items():
-            tip = f(1)[0]
+            tip, pole = f(1)
             self.assertIs(body.hand(body.MANNEQUIN, pr, 1, tip), tip)
+            self.assertIs(body.elbow(body.MANNEQUIN, pr, 1, pole), pole)
 
     def test_sums_are_todays(self):
         M, s = body.MANNEQUIN, 1.84 / 1.70
@@ -102,7 +103,7 @@ class Fits(unittest.TestCase):
         for k in ('hip_h', 'hip_x', 'knee_h', 'ankle_h', 'leg', 'shoulder_h', 'shoulder_x', 'neck_h', 'head_base', 'head_len', 'head_top',
                   'thigh_r', 'kneel_drop', 'lie_pelvis', 'raised', 'mid', 'foot_x', 'turn_z', 'half_width', 'half_depth', 'wk', 'lk', 'dk'):
             self.assertLessEqual(abs(F[k] - M[k]), 0.02 * abs(M[k]), k)
-        for k in ('lie_lift', 'head_c', 'eyes', 'top', 'chin', 'breadth'):
+        for k in ('head_c', 'eyes', 'top', 'chin', 'breadth'):
             for a, b in zip(F[k], M[k]):
                 self.assertLessEqual(abs(a - b), 0.02 * abs(b) + 1e-12, k)
 
@@ -217,6 +218,73 @@ class Extents(unittest.TestCase):
         self.assertEqual(body.check_extents(E), ['extra: not an extents key (fit, height, made, from, bones)', 'bones: missing head (all 16 kit bones are needed)',
                                                  'bones: tail not a kit bone', 'bones.spine: back not a number of 0 or more'])
         self.assertEqual(body.check_extents([]), ['an object with fit, height, made, from, bones'])
+
+
+class Crossed(unittest.TestCase):
+    def test_without_extents_the_mapped_preset(self):
+        for name, P in fixtures(1.0).items():
+            for s, x in body.SIDES:
+                tip, pole = body.HANDS['crossed'](x)
+                self.assertEqual(body.crossed(P, x), (body.map(P, tip), body.map(P, pole)), name)
+                self.assertEqual(body.elbow(P, 'crossed', x, pole), body.map(P, pole), name)
+                self.assertEqual(body.elbow(P, 'side', x, pole), body.map(P, pole), name)
+
+    def test_thick_arms_fold_in_front_of_the_torso(self):
+        rec = body.load(os.path.join(FIXTURES, 'blocky.json'), 0.9); k = body.H / 0.9
+        E = extents_file(0.9)
+        E['bones']['spine']['front'] = 0.08; E['bones']['hips']['front'] = 0.07                 # the torso's front: the farther
+        for s in 'LR': E['bones']['farm.' + s].update(front=0.06, back=0.05); E['bones']['uarm.' + s].update(front=0.05, back=0.04)
+        P, P0 = body.from_record(rec, 0.9, E), body.from_record(rec, 0.9)
+        h, t = body.bones(P)['spine'][:2]
+        for s, x in body.SIDES:
+            (tip, pole), (tip0, pole0) = body.crossed(P, x), body.crossed(P0, x); sh = body.shoulder(P, s)
+            self.assertAlmostEqual(sh[2] - tip[2], 0.16 * P['arm'] / body.MANNEQUIN['arm'], delta=1e-12)   # as far below the shoulder as the mannequin's, by the arm
+            spine_y = h[1] + (t[1] - h[1]) * (tip[2] - h[2]) / (t[2] - h[2])
+            self.assertAlmostEqual(tip[1], spine_y - (0.08 + 0.05) * k, delta=1e-12)                   # the forearm's back on the torso's front
+            self.assertLessEqual(dist(tip, sh), body.FOLD * P['arm'] + 1e-9)                            # across only as far as FOLD of the arm
+            self.assertTrue(x * tip[0] >= x * tip0[0])                                                   # short of the mapped point across
+            self.assertAlmostEqual(pole0[1] - pole[1], (0.08 + 0.09) * k - 0.1 - 2 * 0.045, delta=1e-12)
+            self.assertEqual((pole[0], pole[2]), (pole0[0], pole0[2]))
+            self.assertEqual(body.elbow(P, 'crossed', x, None), pole)
+            self.assertEqual(body.hand(P, 'crossed', x, None), body.in_reach(P, s, tip))
+
+    def test_the_other_presets_that_pass_the_torso_clear_it(self):
+        rec = body.load(os.path.join(FIXTURES, 'blocky.json'), 0.9); k = body.H / 0.9
+        E = extents_file(0.9); E['bones']['spine'].update(front=0.08, back=0.09)
+        for s in 'LR': E['bones']['farm.' + s].update(front=0.06, back=0.05); E['bones']['uarm.' + s].update(front=0.05, back=0.04)
+        P, P0 = body.from_record(rec, 0.9, E), body.from_record(rec, 0.9)
+        self.assertAlmostEqual(body.clear(P, 'front', 'farm')[1], -((0.08 + 0.11) * k - 0.1 - 0.072), delta=1e-12)
+        self.assertAlmostEqual(body.clear(P, 'wrists_front', 'uarm')[1], -((0.08 + 0.09) * k - 0.1 - 0.09), delta=1e-12)
+        self.assertAlmostEqual(body.clear(P, 'behind', 'uarm')[1], (0.09 + 0.09) * k - 0.1 - 0.09, delta=1e-12)   # behind: back
+        for pr in ('side', 'hips', 'lap', 'pockets'): self.assertEqual(body.clear(P, pr, 'uarm'), (0.0, 0.0, 0.0))
+        self.assertEqual(body.clear(P0, 'front', 'uarm'), (0.0, 0.0, 0.0))                       # no extents: the grey parts
+        for s, x in body.SIDES:
+            tip, pole = body.HANDS['front'](x)
+            self.assertEqual(body.elbow(P, 'front', x, pole), body._add(body.map(P, pole), body.clear(P, 'front', 'uarm')))
+            got = body.hand(P, 'front', x, tip); want = body._add(body.map(P, tip), body.clear(P, 'front', 'farm'))
+            self.assertEqual(got, body.in_reach(P, s, body.fold(P, x, want)))
+            folded = body.fold(P, x, want)
+            self.assertEqual(folded[1:], want[1:])                                                 # only moved toward its own side
+            self.assertTrue(x * folded[0] >= x * want[0])
+        thin = extents_file(0.9, front=0.01)                                                       # thinner than the grey parts: never back
+        for b in thin['bones'].values(): b.update(front=0.01, back=0.01)
+        self.assertEqual(body.clear(body.from_record(rec, 0.9, thin), 'front', 'farm'), (0.0, 0.0, 0.0))
+
+
+class Corners(unittest.TestCase):
+    def test_a_box_about_the_rest_line(self):
+        rec = body.load(os.path.join(FIXTURES, 'blocky.json'), 0.9); k = body.H / 0.9
+        E = extents_file(0.9); E['bones']['head'].update(front=0.1, back=0.2, past_tail=0.03)
+        P = body.from_record(rec, 0.9, E); h, t = body.bones(P)['head'][:2]          # the head bone stands upright: z past each end, then down or up
+        C = body.extent_corners(P, 'head')
+        self.assertEqual(len(C), 16)
+        for i, (lo, hi) in enumerate(((h[0] - 0.05 * k, h[0] + 0.05 * k), (h[1] - 0.1 * k, h[1] + 0.2 * k), (h[2] - (0.05 + 0.05) * k, t[2] + (0.03 + 0.05) * k))):
+            self.assertAlmostEqual(min(c[i] for c in C), lo, delta=1e-9)
+            self.assertAlmostEqual(max(c[i] for c in C), hi, delta=1e-9)
+        E['bones']['neck']['vertices'] = 0
+        self.assertEqual(body.extent_corners(body.from_record(rec, 0.9, E), 'neck'), [])
+        self.assertEqual(body.extent_corners(body.from_record(rec, 0.9), 'head'), [])
+        self.assertEqual(body.extent_corners(body.MANNEQUIN, 'head'), [])
 
 
 class Sums(unittest.TestCase):
