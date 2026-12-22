@@ -2,13 +2,15 @@
 Meshy's weights through fal (#34). A Blender script, run through the slot wrapper (from the sandbox through the Mac's
 runner: python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/rig.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B|D]
-        [--bends <figure-check.json>] [--skinning lbs|dqs] [--export | --rigged <file in model/source/>]
+        [--bends <figure-check.json>] [--skinning lbs|dqs] [--preview] [--export | --rigged <file in model/source/>]
 --version: the newest by default. --path: the style's rig.default (the film's frozen style, else the model's; never D).
 Paths B and D: --bends, a grey control's figure_check.py run at the path's proportions and height (figure_check.py
 --proportions v<N>/path-b/proportions.json, path D's v<N>/meshy/proportions.json, --height <h>), whose "bends" are the
 kit's; without it, the path's first run writes that file and names the control (exit 0); --skinning, the Armature
 modifier's linear blend (lbs, the default) or preserve volume (dqs, dual quaternions), recorded as rig.skinning and used
-by the beauty pass's bind().
+by the beauty pass's bind(); --preview (paths B and D, with --bends): the rig bound even past a limit and written only to
+v<N>/preview/ (preview(): its .blend, rig.json and preview.json marked "preview": "failed gates"), never to model.json,
+the version's .blend or check/, for figure_check.py --preview to look at; no film can cast or bind it.
 Refused, one line each: a version already rigged (re-import for a new version: the T-pose mesh is gone once it is
 rigged); checks.proportions not pass (the import's reason, and the fallbacks; the open-mesh line when the import found
 it open); an external rig (path C, #13); landmarks rebuilt from the mesh more than 1 mm from check/import.json's (the
@@ -112,6 +114,7 @@ TRANSFER = 0.005                # path D: the version's vertices this close (m, 
 RECORD = {'B': os.path.join('path-b', 'proportions.json'),   # path B: the record with its shoulder clearance, for its control
           'D': os.path.join('meshy', 'proportions.json')}    # path D: the record from Meshy's joints, for its control
 CONTROL = {'B': 'b', 'D': 'meshy'}                           # the control's name, <this>-<CID>-v<N>
+PREVIEW = 'preview'                                          # --preview: v<N>/preview/, a scratch copy no film can cast
 OPEN = 'open mesh: remake with Tripo or Meshy'
 FIT_A = 'rig A shoulder clearance, joints on seams v1'
 FIT_B = 'rig B shoulder clearance v1'
@@ -138,6 +141,8 @@ def argv():
                     'weights (paid, through rig_meshy.py); the style\'s rig.default by default')
     ap.add_argument('--bends', help='paths B and D: a grey control\'s figure-check.json at these proportions (the kit\'s bends)')
     ap.add_argument('--skinning', choices=SKINNING, default='lbs', help='paths B and D: linear (lbs) or preserve volume (dqs)')
+    ap.add_argument('--preview', action='store_true', help='paths B and D: the rig bound even past a limit, written only to '
+                    'v<N>/preview/ (never model.json or the version\'s .blend), for figure_check.py --preview to look at')
     ap.add_argument('--export', action='store_true', help='path D: write the T-pose mesh Meshy rigs (v<N>/meshy/)')
     ap.add_argument('--rigged', help='path D: Meshy\'s rigged file in model/source/ (rig_meshy.py run downloads it)')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
@@ -765,24 +770,34 @@ def contract(mesh, rec, height, saved, far, kind):
     return out
 
 
-def save(saved, folder, cid, n, record, info):
-    """The images packed, saved (the mesh alone, as contract() checked) over the version's .blend, model.json (checked
-    first) and check/rig.json; with nothing saved (path B failed) the .blend is left as it is"""
-    for img in (bpy.data.images if saved else ()):
+def pack_images(info):
+    """Every file image packed into the .blend about to be written (a warning for one that cannot be)"""
+    for img in bpy.data.images:
         if img.source == 'FILE' and not img.packed_file:
             try:
                 img.pack()
             except RuntimeError:
                 info['warnings'].append(f'texture image {img.name} could not be packed')
+
+
+def write_blend(path, saved):
+    """saved written to path, through a part file beside it"""
+    part = os.path.join(os.path.dirname(path), f'.{os.path.basename(path)[:-6]}.rig-{os.getpid()}.blend')
+    bpy.data.libraries.write(part, saved, fake_user=True)
+    os.replace(part, path)
+
+
+def save(saved, folder, cid, n, record, info):
+    """The images packed, saved (the mesh alone, as contract() checked) over the version's .blend, model.json (checked
+    first) and check/rig.json; with nothing saved (path B failed) the .blend is left as it is"""
+    if saved:
+        pack_images(info)
     path = os.path.join(folder, 'model.json')
     problems = models.problems(record, path)
     if problems:
         raise Refused('the record would have problems: ' + '; '.join(problems))
     if saved:
-        blend = os.path.join(folder, f'{cid}-model-v{n}.blend')
-        part = os.path.join(folder, f'.{cid}-model-v{n}.rig-{os.getpid()}.blend')
-        bpy.data.libraries.write(part, saved, fake_user=True)
-        os.replace(part, blend)
+        write_blend(os.path.join(folder, f'{cid}-model-v{n}.blend'), saved)
     write_json(path + '.part', record)
     os.replace(path + '.part', path)
     write_json(os.path.join(folder, 'check', 'rig.json'), info)
@@ -1164,6 +1179,8 @@ def run(A):
         raise Refused(why)
     if (A.export or A.rigged) and A.path != 'D':
         raise Refused('--export and --rigged are path D\'s (give --path D)')
+    if A.preview and (kind != 'auto_weights' or not A.bends):
+        raise Refused('--preview is paths B\'s and D\'s, with --bends (path A writes its rig, pass or fail)')
     if A.path == 'D' and bool(A.export) == bool(A.rigged):
         raise Refused('path D takes one of --export (the file Meshy rigs) and --rigged <its rigged file in model/source/>')
     height = float(rec['height'])
@@ -1243,11 +1260,13 @@ def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0, rig=None, new
     null, checks.weights fail, the import's proportions kept: the path's stay in v<N>/<RECORD> and check/rig.json) and check/rig.json, the measures past their limits printed
     with NEXT (B's offers D's commands; D's names path C) (and OPEN). Returns the exit code"""
     failed = over(static, tests)
-    record = dict(rec, rig=None if failed else rig or {'kind': 'auto_weights', 'skinning': A.skinning},
-                  proportions=rec['proportions'] if failed or new is None else new,
+    rig = rig or {'kind': 'auto_weights', 'skinning': A.skinning}
+    record = dict(rec, rig=None if failed else rig, proportions=rec['proportions'] if failed or new is None else new,
                   checks=dict(rec['checks'], weights='fail' if failed else 'pass'))
     info.update(static=static, joint_test=tests, limits=meshfit.LIMITS['auto_weights'], failed=failed,
                 vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
+    if A.preview:
+        return preview(A, n, folder, dict(record, rig=rig, proportions=new), info, mesh)
     save(set() if failed else {mesh}, folder, A.cid, n, record, info)
     for k in ('landmarks_from_import', 'arm_half', 'shoulder_x', 'weld', 'meshy', 'transfer', 'joints_from_landmarks_m', 'weights', 'skinning', 'bends',
               'rest_bones_off_m', 'static', 'seconds'):
@@ -1265,6 +1284,29 @@ def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0, rig=None, new
     if imported(folder).get('open'):
         print(f'RIG {A.cid} v{n} {OPEN}')
     return 1
+
+
+def preview(A, n, folder, record, info, mesh):
+    """--preview: the rig bound whatever the gates said, written only to v<N>/preview/: <CID>-preview-v<N>.blend, rig.json
+    (check/rig.json's facts) and preview.json, the record it would have, marked "preview": "failed gates" (or "gates
+    pass") with the measures past their limits. model.json, the version's .blend and check/ are never touched. No film
+    can cast it: a pin names a version's model.json, model.py refuses the "preview" key, and kit/cast.py refuses a record
+    marked preview; figure_check.py --preview alone binds it. Returns the exit code (0: written)"""
+    out = os.path.join(folder, PREVIEW)
+    os.makedirs(out, exist_ok=True)
+    pack_images(info)
+    blend = os.path.join(out, f'{A.cid}-preview-v{n}.blend')
+    write_blend(blend, {mesh})
+    failed = info['failed']
+    write_json(os.path.join(out, 'rig.json'), info)
+    write_json(os.path.join(out, 'preview.json'), dict(record, preview='failed gates' if failed else 'gates pass',
+                                                        failed=failed, blend=os.path.basename(blend)))
+    for name, ms in info['joint_test'].items():
+        print(f'RIG joint {name} ' + ' '.join(f'{k} {m["value"]}{"" if m["ok"] else " FAIL"}' for k, m in ms.items() if k != 'joints'))
+    print(f'RIG {A.cid} v{n} preview {os.path.relpath(out, os.path.abspath(A.film))} ('
+          + (f'failed gates: {", ".join(failed)}' if failed else 'gates pass') + '); the version is untouched')
+    print(f'RIG {A.cid} v{n} look at it: figure_check.py --preview {A.cid}@{n}')
+    return 0
 
 
 def main():

@@ -1,7 +1,8 @@
 """Offline tests of which body a figure has, kit/cast.py: the order (the script's proportions, then blender/cast.json's pinned
 model, then the mannequin), a pin that cannot be followed (no model folder, no such version), a pinned model without
 proportions (the mannequin, with one note), the heights (the model's over film.json's, a WARN past 1 cm), a film without
-blender/ untouched, the files a location's stamp takes, an external rig refused and path D's rig bound as path B's.
+blender/ untouched, the files a location's stamp takes, an external rig refused, path D's rig bound as path B's, and a
+rig preview (rig.py --preview) never cast or bound.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_cast.py [-v]
 Each case makes a tiny film of its own under the studio's scratch.nosync/ (no Blender, no network, no spend); the folder is
 removed after."""
@@ -135,6 +136,33 @@ class Pins(Case):
         self.pin()
         r, _ = self.resolve()
         self.assertEqual((r['model']['version'], r['height'], cast.rig_kind('BAKER', r['model'])), (1, 0.9, 'auto_weights'))
+
+
+class Preview(Case):
+    """rig.py --preview's scratch copy (v<N>/preview/) can never be cast or bound into a film"""
+    def preview(self, version=1):
+        rec = dict(MODEL, version=version, rig={'kind': 'auto_weights', 'skinning': 'lbs'}, proportions=body.mannequin_record(0.9),
+                   checks={'proportions': 'pass', 'weights': 'fail'}, preview='failed gates', failed=['sit.hip.L joint_stretch_p99 1.7 (limit <= 1.5)'],
+                   blend='C01-preview-v%d.blend' % version)
+        self.write('cast/C01-baker/model/v%d/preview/preview.json' % version, rec)
+        self.write('cast/C01-baker/model/v%d/preview/C01-preview-v%d.blend' % (version, version), '')
+        return rec
+
+    def test_no_pin_reaches_a_preview(self):
+        self.preview(); self.pin()
+        with self.assertRaises(cast.CastError) as e: self.resolve()
+        self.assertIn('BAKER: blender/cast.json pins C01 v1, but cast/C01-baker/model/v1/model.json is not there', str(e.exception))
+
+    def test_a_preview_record_as_model_json_is_refused(self):
+        self.write('cast/C01-baker/model/v1/model.json', self.preview()); self.pin()
+        with self.assertRaises(cast.CastError) as e: self.resolve()
+        self.assertIn('model.json: preview: not a model key', str(e.exception))
+
+    def test_bind_refuses_a_record_marked_preview(self):
+        rec = self.preview()
+        model = dict(cid='C01', version=1, dir=os.path.join(self.d, 'cast/C01-baker/model/v1/preview'), data=rec)
+        with self.assertRaises(cast.CastError) as e: cast.bind(None, 'BAKER', model)
+        self.assertEqual(str(e.exception), 'BAKER: model C01 v1 is a rig preview (rig.py --preview, failed gates): never cast or bound into a film')
 
 
 if __name__ == '__main__':
