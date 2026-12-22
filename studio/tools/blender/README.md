@@ -617,6 +617,18 @@ is no worse than the control by more than 0.02 m, 2 degrees or the same count, i
 not the skinning); a `rig.*` measure never is. Every run also writes the kit's `bends` (the most each knee, hip, shoulder and
 elbow turns at the sit, the walk, the reaches and the HANDS presets): a control's are path B's `--bends`.
 
+**A rig preview, to judge a near miss by eye** (#75). `rig.py --path B|D ... --bends <control> --preview` binds the rig
+whatever the gates say and writes it only to `vN/preview/`: `<CID>-preview-vN.blend`, `rig.json` (the facts
+`check/rig.json` would hold) and `preview.json`, the record it would have, marked `"preview": "failed gates"` (or
+`"gates pass"`) with the measures past their limits. `model.json`, the version's `.blend` and `check/` are never
+touched, and it exits 0. `figure_check.py --film <film> --preview C01@N [--control <figure-check.json>]` builds the
+figure in the preview's proportions, swaps its mesh in (`kit/cast.py` `swap()`), measures it as `--model` does, and
+writes, besides the sheet, `still-<pose>.png`, `still-<pose>-hips.png` and `still-<pose>-shoulders.png` at the walk,
+the sit, the kneel and the reach; its `figure-check.json` says `preview` and the gates it failed, and nothing is
+copied to the version. No film can cast or bind a preview: a pin names a version's `model.json` (the preview has
+none), `model.py` refuses the `preview` key, and `bind()` refuses a record marked preview (`tools/previz/test_cast.py`).
+Path A has no preview: it writes its rig, pass or fail.
+
 ### Rules
 
 - As for styles: unknown keys are refused at every level, except a top-level `_about`; types are strict; `check` names
