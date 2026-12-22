@@ -40,6 +40,7 @@ it into body units, P['extents'].
     hand(P, preset, x, tip) -> tip          a HANDS fingertip on this figure, inside its reach
     elbow(P, preset, x, pole) -> pole       a HANDS elbow pole on this figure
     crossed(P, x) -> (tip, pole)            'crossed' folded in front of a thick torso (the extents')
+    clear(P, preset, limb) -> offset        front, behind, wrists_front, crossed: a thick arm moved clear of the torso
     extent_corners(P, bone) -> [point]      a bone's extents as the 16 corners of a box about its rest line
     lap(P, x) -> (tip, short)               'lap's fingertip on the thigh's top, slid back toward the hip into reach
     sit_root_z, sit_feet, walk_defaults, walk_drop, toe_pitch, reach_past   the helpers' sums"""
@@ -61,6 +62,7 @@ SOURCES = ('landmarks', 'rig', 'manual')
 KEYS = ('source', 'fit', 'bones', 'eyes', 'head_top', 'thigh_r', 'half_width', 'half_depth')   # the record's
 REACH = 0.98          # a hand or foot target is kept inside this much of its chain's length
 FOLD = 0.85           # crossed arms on a thick body: the fingertips at most this much of the arm from the shoulder
+CLEAR = {'crossed': -1, 'front': -1, 'wrists_front': -1, 'behind': 1}   # the presets whose hands pass the torso: in front (-y) or behind
 # the grey figure's parts (figures.py builds them; a fitted figure's keep these radii, its thighs aside): the torso's
 # ellipsoids' radii (x, y, z) and the limbs' radii
 BODY = dict(chest=(0.16, 0.1, 0.14), belly=(0.135, 0.09, 0.11), pelvis=(0.15, 0.1, 0.1), uarm=0.045, farm=0.036, thigh=THIGH_R, knee=0.052, shin=0.046)
@@ -324,14 +326,27 @@ def hand(P, preset, x, tip):
     """a HANDS preset's fingertip (mannequin body coords) on this figure, inside its reach; 'lap' lands on the fitted thighs
     (lap()), 'crossed' in front of its torso and arms (crossed()). The mannequin's is tip itself"""
     if is_mannequin(P): return tip
-    return in_reach(P, 'L' if x > 0 else 'R', lap(P, x)[0] if preset == 'lap' else crossed(P, x)[0] if preset == 'crossed' else map(P, tip))
+    p = lap(P, x)[0] if preset == 'lap' else crossed(P, x)[0] if preset == 'crossed' else _add(map(P, tip), clear(P, preset, 'farm'))
+    return in_reach(P, 'L' if x > 0 else 'R', p)
 
 
 def elbow(P, preset, x, pole):
-    """a HANDS preset's elbow pole (mannequin body coords) on this figure; 'crossed' in front of its torso (crossed()). The
-    mannequin's is pole itself"""
+    """a HANDS preset's elbow pole (mannequin body coords) on this figure; 'crossed' in front of its torso (crossed()), the
+    other presets that pass the torso moved clear of it (clear()). The mannequin's is pole itself"""
     if is_mannequin(P): return pole
-    return crossed(P, x)[1] if preset == 'crossed' else map(P, pole)
+    return crossed(P, x)[1] if preset == 'crossed' else _add(map(P, pole), clear(P, preset, 'uarm'))
+
+
+def clear(P, preset, limb):
+    """how far (body coords, along y) a preset whose hands pass the torso (CLEAR: front, back) moves a fitted figure's
+    fingertip (limb 'farm') or elbow pole ('uarm') so a thick arm clears it: by as much as the torso's side there (the
+    spine's or the hips', the farther) and the limb's depth are past the grey parts' (BODY: the chest's 0.1, the limb's
+    diameter). (0, 0, 0) for another preset, or without extents (the grey parts are BODY's)"""
+    E, side = P.get('extents'), CLEAR.get(preset)
+    if not E or not side: return (0.0, 0.0, 0.0)
+    k_ = 'front' if side < 0 else 'back'
+    past = max(E['spine'][k_], E['hips'][k_]) + _avg(lambda s: E[limb + '.' + s]['front'] + E[limb + '.' + s]['back']) - BODY['chest'][1] - 2 * BODY[limb]
+    return (0.0, side * max(0.0, past), 0.0)
 
 
 def crossed(P, x):
@@ -340,8 +355,7 @@ def crossed(P, x):
     of its torso, not through it: the fingertip as far below the shoulder as the mannequin's by the arm, its forearm's
     back on the torso's front (the spine's or the hips', the farther), and across the chest only as far as FOLD of the
     arm from the shoulder (short arms stop short of the other side: the elbow stays bent and out at the side, the upper
-    arm clear of the chest); the elbow pole forward by as much as the torso's front and the upper arm's depth are past the
-    grey parts' (the chest's front, the upper arm's diameter)"""
+    arm clear of the chest); the elbow pole forward by clear()"""
     tip, pole = (map(P, p) for p in HANDS['crossed'](x))
     E = P.get('extents')
     if not E: return tip, pole
@@ -352,8 +366,7 @@ def crossed(P, x):
     y = h[1] + (t[1] - h[1]) * min(1.0, max(0.0, (z - h[2]) / (t[2] - h[2]))) - front - deep('farm', 'back')
     room = (FOLD * P['arm']) ** 2 - (y - sh[1]) ** 2 - (z - sh[2]) ** 2
     tx = x * max(x * tip[0], x * sh[0] - math.sqrt(max(0.0, room)))
-    push = max(0.0, front + deep('uarm', 'front') + deep('uarm', 'back') - BODY['chest'][1] - 2 * BODY['uarm'])
-    return (tx, y, z), _add(pole, (0.0, -push, 0.0))
+    return (tx, y, z), _add(pole, clear(P, 'crossed', 'uarm'))
 
 
 def extent_corners(P, n):

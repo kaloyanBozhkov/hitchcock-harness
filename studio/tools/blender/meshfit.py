@@ -120,7 +120,8 @@ APART = {'_seated': SEATED_NOTE, '_swing': SWING_NOTE}   # an end, its note
 LOCAL = ('_seated', '_swing')                         # the ends split over lower_edges only
 # path A's hip and knee joints sit on the leg line, so the sit and the walk come out right, and an apron in their seams
 # rides with the legs: their seams part and their parts meet deeper at a bend, by design. Those joints' values are
-# reported apart (<metric>_at_bend, noted AT_BEND); the kit's scene (figure_check.py) reports rig.seam_detach for them all
+# reported apart (<metric>_at_bend, noted AT_BEND), in rig.py and in the kit's scene (figure_check.py), which reports
+# rig.seam_detach for them all (REPORTED_IN_SCENE)
 AT_BEND = {'rigid_parts': {'seam_detach': ('thigh.L', 'thigh.R', 'shin.L', 'shin.R'),
                            'penetration_outside_joint': ('shin.L', 'shin.R')}}
 AT_BEND_NOTE = 'rigid parts: capped gap at bend'

@@ -617,7 +617,9 @@ with the legs, so the hip's and knee's seams are not centred on those joints: at
 and the parts meet deeper. Both sides of every seam are capped, so the gap shows as two flat block faces, as a rigid,
 blocky figure's joints do; it is reported, never a fail. `checks.weights` still fails a hip joint more than 2 cm off the
 leg line, a rest leg that leans or bends more than 15 degrees, and every limit above. In `figure_check.py`, path A's
-`rig.seam_detach` is reported the same way.
+`rig.seam_detach` is reported the same way, and its `rig.penetration_outside_joint` is split as `rig.py` splits it
+(`rig.at_bend()`): the knees' go to `rig.penetration_outside_joint_at_bend`, reported (rigid parts always meet deeper at
+a bent knee: blocky-tripo's 0.022 to 0.027 m at the sit and the kneels), and the other joints' stay gated at 0.02 m.
 
 The seam metrics find the seams by the mesh's `rig_seam` point attribute, which path A writes: on each seam vertex, the
 index (in `meshfit.ZONES`) of the bone across the seam, plus 1; 0 elsewhere. A mesh without it has no seams to measure

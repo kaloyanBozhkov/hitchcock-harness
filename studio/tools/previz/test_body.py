@@ -229,22 +229,42 @@ class Crossed(unittest.TestCase):
                 self.assertEqual(body.elbow(P, 'crossed', x, pole), body.map(P, pole), name)
                 self.assertEqual(body.elbow(P, 'side', x, pole), body.map(P, pole), name)
 
-    def test_thick_arms_go_forward_by_the_depth_past_the_grey_parts(self):
+    def test_thick_arms_fold_in_front_of_the_torso(self):
         rec = body.load(os.path.join(FIXTURES, 'blocky.json'), 0.9); k = body.H / 0.9
         E = extents_file(0.9)
         E['bones']['spine']['front'] = 0.08; E['bones']['hips']['front'] = 0.07                 # the torso's front: the farther
         for s in 'LR': E['bones']['farm.' + s].update(front=0.06, back=0.05); E['bones']['uarm.' + s].update(front=0.05, back=0.04)
         P, P0 = body.from_record(rec, 0.9, E), body.from_record(rec, 0.9)
+        h, t = body.bones(P)['spine'][:2]
         for s, x in body.SIDES:
-            (tip, pole), (tip0, pole0) = body.crossed(P, x), body.crossed(P0, x)
-            self.assertAlmostEqual(tip0[1] - tip[1], (0.08 + 0.11) * k - 0.1 - 2 * 0.036, delta=1e-12)
+            (tip, pole), (tip0, pole0) = body.crossed(P, x), body.crossed(P0, x); sh = body.shoulder(P, s)
+            self.assertAlmostEqual(sh[2] - tip[2], 0.16 * P['arm'] / body.MANNEQUIN['arm'], delta=1e-12)   # as far below the shoulder as the mannequin's, by the arm
+            spine_y = h[1] + (t[1] - h[1]) * (tip[2] - h[2]) / (t[2] - h[2])
+            self.assertAlmostEqual(tip[1], spine_y - (0.08 + 0.05) * k, delta=1e-12)                   # the forearm's back on the torso's front
+            self.assertLessEqual(dist(tip, sh), body.FOLD * P['arm'] + 1e-9)                            # across only as far as FOLD of the arm
+            self.assertTrue(x * tip[0] >= x * tip0[0])                                                   # short of the mapped point across
             self.assertAlmostEqual(pole0[1] - pole[1], (0.08 + 0.09) * k - 0.1 - 2 * 0.045, delta=1e-12)
-            self.assertEqual((tip[0], tip[2], pole[0], pole[2]), (tip0[0], tip0[2], pole0[0], pole0[2]))
+            self.assertEqual((pole[0], pole[2]), (pole0[0], pole0[2]))
             self.assertEqual(body.elbow(P, 'crossed', x, None), pole)
             self.assertEqual(body.hand(P, 'crossed', x, None), body.in_reach(P, s, tip))
+
+    def test_the_other_presets_that_pass_the_torso_clear_it(self):
+        rec = body.load(os.path.join(FIXTURES, 'blocky.json'), 0.9); k = body.H / 0.9
+        E = extents_file(0.9); E['bones']['spine'].update(front=0.08, back=0.09)
+        for s in 'LR': E['bones']['farm.' + s].update(front=0.06, back=0.05); E['bones']['uarm.' + s].update(front=0.05, back=0.04)
+        P, P0 = body.from_record(rec, 0.9, E), body.from_record(rec, 0.9)
+        self.assertAlmostEqual(body.clear(P, 'front', 'farm')[1], -((0.08 + 0.11) * k - 0.1 - 0.072), delta=1e-12)
+        self.assertAlmostEqual(body.clear(P, 'wrists_front', 'uarm')[1], -((0.08 + 0.09) * k - 0.1 - 0.09), delta=1e-12)
+        self.assertAlmostEqual(body.clear(P, 'behind', 'uarm')[1], (0.09 + 0.09) * k - 0.1 - 0.09, delta=1e-12)   # behind: back
+        for pr in ('side', 'hips', 'lap', 'pockets'): self.assertEqual(body.clear(P, pr, 'uarm'), (0.0, 0.0, 0.0))
+        self.assertEqual(body.clear(P0, 'front', 'uarm'), (0.0, 0.0, 0.0))                       # no extents: the grey parts
+        for s, x in body.SIDES:
+            tip, pole = body.HANDS['front'](x)
+            self.assertEqual(body.elbow(P, 'front', x, pole), body._add(body.map(P, pole), body.clear(P, 'front', 'uarm')))
+            self.assertEqual(body.hand(P, 'front', x, tip), body.in_reach(P, s, body._add(body.map(P, tip), body.clear(P, 'front', 'farm'))))
         thin = extents_file(0.9, front=0.01)                                                       # thinner than the grey parts: never back
         for b in thin['bones'].values(): b.update(front=0.01, back=0.01)
-        self.assertEqual(body.crossed(body.from_record(rec, 0.9, thin), 1), body.crossed(P0, 1))
+        self.assertEqual(body.clear(body.from_record(rec, 0.9, thin), 'front', 'farm'), (0.0, 0.0, 0.0))
 
 
 class Corners(unittest.TestCase):

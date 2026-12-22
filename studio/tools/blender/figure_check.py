@@ -23,7 +23,9 @@ still-<pose>-hips.png and still-<pose>-shoulders.png at the walk, the sit, the k
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
 static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them (the bent-joint
 ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is reported, not a limit
-(meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design); path B has no seams, so no seam measures, and
+(meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design), and its rig.penetration_outside_joint is split as
+rig.py splits it (rig.at_bend(), meshfit.AT_BEND): the knees' (rigid parts always meet deeper at a bent knee) are
+rig.penetration_outside_joint_at_bend, reported, the other joints' gated; path B has no seams, so no seam measures, and
 reports some of its stretch apart (meshfit.APART, each with its note): edge_stretch_p99 of the lower body's edges
 (meshfit.lower_edges) while seated or kneeling (DOWN, rig.edge_stretch_p99_seated) and in the walk (WALK, _swing), the
 rest of the body still gated; every other frame, the lies and the crossed arms included, is gated whole by
@@ -436,11 +438,6 @@ for i, pr in enumerate(PRESETS):
     for sd in ('L', 'R'):
         g = (bw('hand.' + sd, True) - T['hand.' + sd].matrix_world.translation).length
         measure('hands.%s_%s_tip_to_target' % (pr, sd), g, '<= 0.02 (in reach, IK not stretched)', g <= 0.02)
-at(HANDS_T(PRESETS.index('crossed')))     # DEBUG #81
-for sd in ('L', 'R'):
-    print('DEBUG81 crossed %s shoulder %s elbow %s tip %s target %s pole %s spine %s' % (sd, tuple(round(c, 3) for c in arm.matrix_world.inverted() @ bw('uarm.' + sd)),
-          tuple(round(c, 3) for c in arm.matrix_world.inverted() @ bw('farm.' + sd)), tuple(round(c, 3) for c in arm.matrix_world.inverted() @ bw('hand.' + sd, True)),
-          tuple(round(c, 3) for c in T['hand.' + sd].location), tuple(round(c, 3) for c in T['elbow.' + sd].location), tuple(round(c, 3) for c in arm.matrix_world.inverted() @ bw('spine', True))))
 at(4.4)                                   # the lap key (the right hand leaves for the cup after it)
 th = group_parts(('thigh.L', 'thigh.R')); top_th = float(th[:, 2].max()) if len(th) else None
 lines = ''.join(TEE.lines).splitlines()
@@ -492,6 +489,16 @@ for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):
     at(t_); lo_, what = lowest_part(PARTS); pel = bw('hips')
     measure('lie.%s_lowest' % sd, lo_, '>= -0.02', lo_ >= -0.02, what)
     d_ = (pel.xy - Vector(SPOT)).length; measure('lie.%s_pelvis_to_loc' % sd, d_, '<= 0.05', d_ <= 0.05)
+
+for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):      # DEBUG #81
+    at(t_); rows = []
+    for b_ in arm.data.bones:
+        M_ = arm.matrix_world @ arm.pose.bones[b_.name].matrix @ b_.matrix_local.inverted()
+        bx = min([(M_ @ Vector(c)).z for c in body.extent_corners(P, b_.name)] or [9])
+        gp = group_parts((b_.name,)); real = float(gp[:, 2].min()) if len(gp) else 9
+        grey_ = min([min((o.matrix_world @ v.co).z for v in o.data.vertices) for o in arm.children if o.type == 'MESH' and o.parent_type == 'BONE' and o.parent_bone == b_.name] or [9])
+        rows.append((round(bx, 4), round(real, 4), round(grey_, 4), b_.name))
+    print('DEBUG81 lie %s %s' % (sd, sorted(rows)[:5]))
 
 # the kit's bends (rig.py's path B joint test takes them from a control's run)
 BENDS = {}                   # name -> (degrees, where)
@@ -559,8 +566,11 @@ RIG = {}                     # metric -> (worst value, where, joint)
 def worst(k, v, where, joints=None, fr=None):
     if v is None: return                              # no seams to measure by (no rig_seam): left None
     if k not in RIG or v > RIG[k][0]:
-        j = max(joints[k], key=joints[k].get) if joints and joints.get(k) else None
-        RIG[k] = (v, where, j, fr)
+        base = k[:-len('_at_bend')] if k.endswith('_at_bend') else k
+        bend = meshfit.AT_BEND.get(KIND, {}).get(base)
+        per = {j_: x for j_, x in (joints or {}).get(base, {}).items() if bend is None or (j_ in bend) == (k != base)} \
+            if isinstance((joints or {}).get(base), dict) else {}
+        RIG[k] = (v, where, max(per, key=per.get) if per else None, fr)
 
 
 if CHAR and fit_rec and KIND in meshfit.LIMITS:
@@ -574,21 +584,19 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
                '_swing' if WALK[0] < t_ < WALK[1] else '')
         for lay in lays:
             got = rigs.tear(lay, arm, fit_rec, KIND, end)
-            if isinstance(got['joints'].get('penetration_outside_joint'), dict):    # DEBUG #81
-                pj = {j: round(v, 4) for j, v in got['joints']['penetration_outside_joint'].items() if v > 0.005}
-                print('DEBUG81 pen %s %s %s' % (where, fr, pj))
-            print('DEBUG81 p99 %s %s %.4f p999 %.4f' % (where, fr, got.get('edge_stretch_p99', 0), got.get('edge_stretch_p999', 0)))
+            got = dict(rigs.at_bend(got, KIND), **{k_: got[k_] for k_ in meshfit.REPORTED_IN_SCENE.get(KIND, ()) if k_ in got})
             for k_, v in got.items():
                 if k_ in meshfit.LIMITS[KIND]: worst(k_, v, where, got['joints'], fr)
     for k_, lim in meshfit.LIMITS[KIND].items():
-        if k_.endswith('_at_bend') or k_ in meshfit.IN_JOINT_TEST: continue    # rig.py's alone; the scene reports seam_detach whole
+        if k_ in meshfit.IN_JOINT_TEST: continue                              # rig.py's alone
+        if k_.endswith('_at_bend') and k_[:-len('_at_bend')] in meshfit.REPORTED_IN_SCENE.get(KIND, ()): continue   # reported whole
         if k_ not in RIG:
             measure('rig.' + k_, None, 'reported' if lim is None else '<= %g' % lim, False, 'no seams (the mesh has no rig_seam)'); continue
         v, where, j = RIG[k_][:3]
         shown = k_ in meshfit.REPORTED_IN_SCENE.get(KIND, ())       # path A: a capped gap at a bent joint, by design
         if shown: lim = None
         measure('rig.' + k_, v, 'reported' if lim is None else '<= %g' % lim, lim is None or v <= lim,
-                'worst at %s%s%s%s' % (where, ', ' + j if j else '', '; ' + meshfit.AT_BEND_NOTE if shown else '',
+                'worst at %s%s%s%s' % (where, ', ' + j if j else '', '; ' + meshfit.AT_BEND_NOTE if shown or k_.endswith('_at_bend') else '',
                                        ''.join('; ' + n for e, n in meshfit.APART.items() if k_.endswith(e)) +
                                        ('; ' + meshfit.NOTES[k_] if k_ in meshfit.NOTES else '')))
 
