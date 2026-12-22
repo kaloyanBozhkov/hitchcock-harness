@@ -572,6 +572,11 @@ def path_a(mesh, height, folder, info):
         m = (zone == meshfit.ZONES.index(c)) & (seam > 0) & (np.abs(v[:, axis] - at) < 10 * meshfit.EPS)
         if m.any() and not c.startswith('uarm'):
             info['joints_off_seams_m'][c] = round(math.dist(v[m].mean(0), tpose[c][0]), 4)
+            if c == 'head':
+                info['dbg_head'] = {'n': int(m.sum()), 'mean': np.round(v[m].mean(0), 4).tolist(), 'lo': np.round(v[m].min(0), 4).tolist(),
+                                    'hi': np.round(v[m].max(0), 4).tolist(), 'joint': tpose[c][0],
+                                    'hist_x': np.histogram(v[m][:, 0], 10)[0].tolist(), 'edges_x': np.round(np.histogram(v[m][:, 0], 10)[1], 3).tolist(),
+                                    'hist_y': np.histogram(v[m][:, 1], 10)[0].tolist(), 'edges_y': np.round(np.histogram(v[m][:, 1], 10)[1], 3).tolist()}
     was = tpose_bones(body.from_landmarks(L, L['H']))
     info['joints_from_landmarks_m'] = {b: round(math.dist(tpose[b][0], was[b][0]), 4) for b in body.BONES}
     new = dict(body.from_rest_bones(rest_bones(tpose), height, 'landmarks'), fit=FIT_A,
