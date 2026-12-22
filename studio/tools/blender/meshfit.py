@@ -24,7 +24,9 @@ import numpy as np
 UNSURE = 0.01               # facing: a toe offset under this much of the height says nothing
 NECK = 0.03                 # the neck joint this much of the height below the head base (the spike's head - neck)
 STEP = 1.3                  # the head base: a cross-section area this many times another, above or below it
-TOP = 0.85                  # the head base is searched between the shoulder line and this much of the height
+TOP = 0.9                   # the head base is searched between the shoulder line and this much of the height: a head
+                            # shorter than 10 % of the height (a realistic adult's is about 13 %) is past it, and the
+                            # spike's neck + 0.03 H is the fallback
 TPOSE = 25                  # arms further below horizontal than this: not a T-pose (the rig paths need one)
 HANGING = 1.4               # tpose_angle: the widest slice under this many times the median slice's width: arms not out
 
@@ -262,8 +264,8 @@ def tpose_angle(p, L):
     """The arm line's angle below horizontal, in degrees, as the spike's glb_facts.pose measured it: a line through the
     mean height of six slices by distance of the arm points, so a mitten or a sleeve does not tilt it. The arm points are
     those from 60 % to 85 % of the half span (short of the hand's end, whose cut tilts a slice), above 15 % of the height
-    and below the head base (a chibi's head reaches past 60 %). 90 when the arms are not out: the widest slice of the body under HANGING times the median slice's
-    width (hanging arms fill every slice)"""
+    and below the head base (a chibi's head reaches past 60 %). 90 when the arms are not out: the widest slice of the
+    body under HANGING times the median slice's width (hanging arms fill every slice)"""
     v = np.asarray(p, float)
     H, half = L['H'], L['hand_x']
     ax, z = np.abs(v[:, 0]), v[:, 2]

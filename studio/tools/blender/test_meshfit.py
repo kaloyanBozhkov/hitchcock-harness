@@ -1,7 +1,8 @@
 """Offline tests of meshfit.py, the numpy core of import_model.py: box figures built with numpy (a T-pose in blocky and
-chibi proportions, and a head box wider than the body; lying, sideways and back-to-front; a symmetric blob; arms down),
-measured as Blender would hand them over: which way is up and which way they face, the landmarks and the head base
-against the joints they were built with, the arm line's angle, and an arms-down figure refused.
+chibi proportions, blocky with the style's 0.25 head, and a head box wider than the body; lying, sideways and
+back-to-front; a symmetric blob; arms down), measured as Blender would hand them over: which way is up and which way
+they face, the landmarks and the head base against the joints they were built with, the arm line's angle, and an
+arms-down figure refused.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
 import math, os, sys, unittest
@@ -23,6 +24,7 @@ CHIBI = dict(head=0.45, neck=0.03, crotch=0.2, arm_z=0.45, arm_t=0.07, shoulder_
              head_w=0.22, head_d=0.2, leg_x=0.08, leg_w=0.08)
 
 WIDE = dict(BLOCKY, head_w=0.26, head_d=0.22)    # a head box wider and deeper than the body under it
+BLOCKY25 = dict(BLOCKY, head=0.25, arm_z=0.65)    # the blocky style's v2 head (0.25), as Tripo and Meshy make it
 
 
 def box(lo, hi):
@@ -119,7 +121,7 @@ class Orientation(unittest.TestCase):
 
 class Landmarks(unittest.TestCase):
     def test_joints_within_a_centimetre(self):
-        for name, f in (('blocky', BLOCKY), ('chibi', CHIBI), ('wide head', WIDE)):
+        for name, f in (('blocky', BLOCKY), ('blocky 0.25', BLOCKY25), ('chibi', CHIBI), ('wide head', WIDE)):
             L = meshfit.landmarks(points(f))
             built = dict(H=1.0, arm_z=f['arm_z'], hand_x=f['hand_x'], shoulder_x=f['shoulder_x'], crotch=f['crotch'],
                          leg_x=f['leg_x'], head=1.0 - f['head'])
