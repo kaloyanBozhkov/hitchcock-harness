@@ -180,6 +180,7 @@ def verts(objs):
         m = np.array(e.matrix_world); out.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]); e.to_mesh_clear()
     return np.vstack(out) if out else np.zeros((0, 3))
 def lowest(objs): v = verts(objs); return float(v[:, 2].min()) if len(v) else None
+def lowest_part(objs): return min(((lowest([o]), o.name) for o in objs), default=(None, None))
 def group_parts(bones):
     """the parts (or the character's vertices) that ride these bones"""
     if CHAR:
@@ -226,10 +227,12 @@ for t_ in (0.0, 8.5, 12.5, 17.5):
         mt = float(verts(CHAR)[:, 2].max()); measure('stand.mesh_top@%g' % t_, mt - HT, '+-0.02', abs(mt - HT) <= 0.02)
 
 # walk: planted runs (the ankle still within 1 mm a frame), the lowest planted ankle, the slide, the lowest point
-runs = {'L': [], 'R': []}; prev = {}; low_walk = 9.0
+at(0.0); lp = lowest_part(PARTS)
+measure('stand.lowest_point@0', lp[0], 'reported', True, lp[1])
+runs = {'L': [], 'R': []}; prev = {}; low_walk = (9.0, None)
 for fr in range(F(0.3), F(2.9) + 1):
     S.sc.frame_set(fr)
-    if fr % 2 == 0: low_walk = min(low_walk, lowest(PARTS))
+    if fr % 2 == 0: low_walk = min(low_walk, lowest_part(PARTS) + (fr,))
     for sd in ('L', 'R'):
         p = bw('shin.' + sd, True).copy()
         if sd in prev and (p.xy - prev[sd].xy).length < 0.001:
@@ -244,7 +247,7 @@ for sd, rs in runs.items():
 measure('walk.planted_ankle', max(plant, key=abs) if plant else None, '+-0.015 (the lowest of each planted run)', bool(plant) and all(abs(v) <= 0.015 for v in plant),
         '%d planted runs' % len(plant))
 measure('walk.slide_per_step', slide, '<= 0.03', slide <= 0.03)
-measure('walk.lowest_point', low_walk, '>= %.3f' % (-0.06 * HT / 1.7), low_walk >= -0.06 * HT / 1.7)
+measure('walk.lowest_point', low_walk[0], '>= %.3f' % (-0.06 * HT / 1.7), low_walk[0] >= -0.06 * HT / 1.7, '%s at frame %s' % low_walk[1:])
 
 # turn
 at(24.5); start = {sd: bw('shin.' + sd, True).copy() for sd in ('L', 'R')}; far_, below = 0.0, 0.0
