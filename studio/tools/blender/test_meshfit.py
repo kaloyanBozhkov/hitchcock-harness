@@ -449,6 +449,9 @@ class AutoWeights(unittest.TestCase):
         W[cheek] = 0.6 * np.eye(16)[Z('head')] + 0.4 * np.eye(16)[Z('uarm.L')]
         self.W, self.base, self.top, self.sx = W, self.L['head'], 1.0, CHIBI['shoulder_x']
         self.hips = (self.L['hip'], self.L['hip'] + meshfit.HIPS)     # the hip joint and the waist (the hips bone's top)
+        az, sx, hx = CHIBI['arm_z'], CHIBI['shoulder_x'], CHIBI['hand_x']            # the T-pose arm bones, and the head's
+        self.arm_bones = [((x * sx, 0, az), (x * hx, 0, az)) for x in (1, -1)]
+        self.head_bone = ((0, 0, self.base), (0, 0, 1.0))
 
     def test_one_welded_mesh(self):
         self.assertEqual(meshfit.parts(len(self.v), self.edges), 1)
@@ -458,7 +461,7 @@ class AutoWeights(unittest.TestCase):
         v, W, Z = self.v.copy(), self.W, meshfit.ZONES.index
         hand = (np.abs(v[:, 0]) > CHIBI['hand_x'] - 0.03)
         v[hand, 2] += 0.12                                       # a hand raised above the head base, still the arm's
-        got, clamped, blended = meshfit.head_clamp(v, W, self.base, self.top, self.sx)
+        got, clamped, blended = meshfit.head_clamp(v, W, self.base, self.top, self.sx, self.arm_bones, self.head_bone)
         line = self.base + meshfit.HEAD_CLAMP * (self.top - self.base)
         above, band = (v[:, 2] > line) & ~hand, (v[:, 2] > self.base) & (v[:, 2] < line) & ~hand
         self.assertTrue(above.any() and band.any() and (hand & (v[:, 2] > self.base)).any())
@@ -484,6 +487,30 @@ class AutoWeights(unittest.TestCase):
         self.assertTrue(np.allclose(got[:50, :8], np.array([0.4, 0.2, 0.15, 0.1, 0.06, 0.04, 0, 0]) / 0.95))
         self.assertLess(np.abs(np.delete(got, 50, 0).sum(1) - 1).max(), 1e-6)
         self.assertEqual(got[50].sum(), 0)
+
+    def test_a_cheek_on_the_arm_is_still_the_heads(self):
+        """a cheek out past the shoulder line whose bled weight is mostly the arm's, nearer the head bone than the arm's,
+        is clamped; a hand raised as far, nearer its arm, is not"""
+        Z = meshfit.ZONES.index
+        line = self.base + meshfit.HEAD_CLAMP * (self.top - self.base)
+        v = np.array([[CHIBI['shoulder_x'] + 0.01, 0.0, line + 0.05], [CHIBI['hand_x'], 0.0, line + 0.05]])
+        W = np.tile(0.3 * np.eye(16)[Z('head')] + 0.7 * np.eye(16)[Z('farm.L')], (2, 1))
+        got = meshfit.head_clamp(v, W, self.base, self.top, self.sx, self.arm_bones, self.head_bone)[0]
+        self.assertTrue(np.allclose(got[0], np.eye(16)[Z('head')]))
+        self.assertTrue(np.array_equal(got[1], W[1]))
+
+    def test_weak_bones_and_the_lower_edges(self):
+        Z = meshfit.ZONES.index
+        W = meshfit.limit(self.W)
+        self.assertEqual(meshfit.weak_bones(W), [b for b in meshfit.ZONES if W[:, Z(b)].max() < meshfit.WEAK])
+        W2 = W.copy(); W2[:, Z('neck')] = np.minimum(W2[:, Z('neck')], 0.4)
+        self.assertIn('neck', meshfit.weak_bones(W2))
+        zone, e = W.argmax(1), self.edges
+        low = meshfit.lower_edges(e, zone, self.v, self.hips[1])
+        lower = np.isin(zone, [Z(b) for b in meshfit.LOWER]) | (self.v[:, 2] < self.hips[1])
+        self.assertTrue(np.array_equal(low, lower[e[:, 0]] & lower[e[:, 1]]))
+        self.assertTrue(low.any() and (~low).any())
+        self.assertFalse(low[(self.v[e[:, 0], 2] > self.base) & (self.v[e[:, 1], 2] > self.base)].any())   # the head: gated
 
     def test_the_leg_clamp_and_its_band(self):
         v, Z = self.v, meshfit.ZONES.index
@@ -541,7 +568,8 @@ class AutoWeights(unittest.TestCase):
         got, n = meshfit.fill_zero(many, self.v, e)
         self.assertEqual(n, int(0.01 * len(W)))
         self.assertTrue(np.array_equal(got, many))
-        self.assertEqual(meshfit.clean(self.v, many, e, self.base, self.top, self.sx, *self.hips)[1]['filled'], 0)
+        self.assertEqual(meshfit.clean(self.v, many, e, self.base, self.top, self.sx, self.arm_bones, self.head_bone,
+                                       *self.hips)[1]['filled'], 0)
 
     def test_a_bent_cylinder_against_the_hand_worked_values(self):
         """A cylinder of radius r along x, 0 to 2, two bones meeting at x 1 (uarm.L, farm.L), the forearm's weight rising
