@@ -1,7 +1,7 @@
 """Offline tests of which body a figure has, kit/cast.py: the order (the script's proportions, then blender/cast.json's pinned
 model, then the mannequin), a pin that cannot be followed (no model folder, no such version), a pinned model without
 proportions (the mannequin, with one note), the heights (the model's over film.json's, a WARN past 1 cm), a film without
-blender/ untouched, the files a location's stamp takes, and an external rig refused.
+blender/ untouched, the files a location's stamp takes, an external rig refused and path D's rig bound as path B's.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_cast.py [-v]
 Each case makes a tiny film of its own under the studio's scratch.nosync/ (no Blender, no network, no spend); the folder is
 removed after."""
@@ -126,6 +126,15 @@ class Pins(Case):
         with self.assertRaises(cast.CastError) as e: cast.rig_kind('BAKER', r['model'])
         self.assertEqual(str(e.exception), "BAKER: external rigs are bound by #13's bone maps (not yet here)")
         self.assertEqual(cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'auto_weights'}))), 'auto_weights')
+
+    def test_path_d_rig_binds_as_path_b(self):
+        """rig.py's path D record (#34): automatic weights through the meshy map, paid; pinned and bound as path B's"""
+        paid = {'service': 'fal.ai · Meshy rigging', 'endpoint': 'fal-ai/meshy/rigging', 'job_id': 'job-1', 'cost': {'amount': 0.2, 'currency': 'USD'}}
+        self.model(rig={'kind': 'auto_weights', 'skinning': 'lbs', 'map': 'meshy', 'paid': paid}, proportions=body.mannequin_record(0.9),
+                   checks={'proportions': 'pass', 'weights': 'pass'})
+        self.pin()
+        r, _ = self.resolve()
+        self.assertEqual((r['model']['version'], r['height'], cast.rig_kind('BAKER', r['model'])), (1, 0.9, 'auto_weights'))
 
 
 if __name__ == '__main__':

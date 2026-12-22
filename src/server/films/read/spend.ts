@@ -2,7 +2,8 @@
 // dollars with the service that charged them, never a bare number. A row is Higgsfield credits, whatever model it names
 // (a Higgsfield voice or music model such as elevenlabs_v4 or elevenlabs_music_v2 included), or fal.ai dollars: a Blender
 // film's generated models, rigs and voices, service "fal.ai · <endpoint>", cost "about $0.30 (€0.28)" until settled,
-// "$0.28 (€0.26)" after, "$0 (failed: …)" for a job fal failed (studio/tools/fal/README.md). The "(€…)" is not read.
+// "$0.28 (€0.26)" after, "about $0 (failed: …, refund unconfirmed)" for a job fal failed until settled ("$0 (failed: …)"
+// in older rows) (studio/tools/fal/README.md). The "(€…)" is not read.
 // Or a Blender take rendered on the Mac: service "Blender (local) · EEVEE 480p", cost "0 cr" (studio/tools/takes/
 // record_sent.py), counted in credits at 0, so a Blender film's total stays true and fal's dollars stay apart.
 import type { Cost, SpendLine } from '../../types';

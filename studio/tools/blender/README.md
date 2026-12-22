@@ -29,8 +29,11 @@ from the studio folder with `.venv/bin/python`.
   Import, below). A Blender script, run through `tools/previz/blender_run.py`. `meshfit.py` is its numpy core (which way
   is up, which way it faces, the landmarks, the arm line, the head), tested by `test_meshfit.py` and the app's
   `scripts/blender-meshfit-test.ts`; `import_check.py` checks it on the Mac with one model in five other forms.
-- `rig.py`: an imported version rigged to the kit's skeleton (Models, Rigging, below), path A rigid parts; a Blender
-  script. `figure_check.py --model C01@<N>` measures it in the kit.
+- `rig.py`: an imported version rigged to the kit's skeleton (Models, Rigging, below), path A rigid parts, path B
+  automatic weights, path D Meshy's weights; a Blender script. `figure_check.py --model C01@<N>` measures it in the kit.
+- `rig_meshy.py`: path D's paid step on fal.ai, `rig_meshy.py quote <film> --cid C01 [--version N] [--go "<words>"]`
+  and, after the go, `rig_meshy.py run <film> --quote <QID>`; and the bone map's code (`bonemaps/meshy.json`). Tested
+  by `test_rig_meshy.py` and the app's `scripts/blender-rig-meshy-test.ts`, on the fal stand-in.
 - `dialogue.py`: a scene's dialogue track, the film's recorded lines at the previz times (Dialogue track, below).
   `dialogue.py --film <film> --id <G> [--take N | --from <take json>] [--json]`. Tested by `test_dialogue.py` and the
   app's `scripts/blender-dialogue-test.ts`.
@@ -38,7 +41,9 @@ from the studio folder with `.venv/bin/python`.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
   `scripts/library-model-test.ts`.
-- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_dialogue.py`, `test_meshfit.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `fixtures/meshy-armature.json`: Meshy's armature from the first real rig (#34; names, parents, joint heads, no mesh),
+  read by `test_rig_meshy.py`.
+- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_dialogue.py`, `test_meshfit.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -304,8 +309,8 @@ It prints the facts and `IMPORT C01 v<N> ok`, or `IMPORT C01 v<N> fail <why>` (b
 ### Rigging
 
 ```
-.venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B] \
-    [--bends <figure-check.json>] [--skinning lbs|dqs]
+.venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B|D] \
+    [--bends <figure-check.json>] [--skinning lbs|dqs] [--export | --rigged <file in model/source/>]
 ```
 
 `rig.py` rigs an imported version to the kit's skeleton, in its own folder, and writes the model file the beauty pass
@@ -313,7 +318,7 @@ binds (`kit/cast.py`: an identity transform, metres, the kit's rest pose, a vert
 the newest by default, `--path` the style's `rig.default`. It refuses, one line each: a version already rigged
 (re-import for a new version: the T-pose mesh is gone once a version is rigged), `checks.proportions` not `pass` (the
 import's reason; use path D, #34, or a rig of your own, path C, #13), an external rig, and a mesh whose landmarks moved
-more than 1 mm since its import.
+more than 1 mm since its import. Path D is never a style's `rig.default`: it is asked for with `--path D`.
 
 - **Path A, rigid parts** (`rigid_parts`, the blocky style's): the T-pose mesh cut into one rigid part per kit bone,
   Minecraft-like. The head is everything from the head base up (moved down under the whole head box), the legs
@@ -328,7 +333,7 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   joints on seams v1"`.
 - **Path B, automatic weights** (`auto_weights`, the cute style's): smooth weights for a smooth character, on its
   T-pose mesh. The proportions stay as the import wrote them. It is a strict tool, suited to humanoid proportions;
-  chibis usually route to D (#34, Meshy rigging through fal) or C (#13): a short torso's hips stretch the belly and the
+  chibis usually route to D (#34, Meshy rigging through fal; below) or C (#13): a short torso's hips stretch the belly and the
   seat past its gates when seated, kneeling or walking (Results, below).
   1. Welded: vertex pairs that are one point (under 0.1 mm) are merged as the import merges them (a user `.blend` may
      have skipped it).
@@ -370,8 +375,63 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   Past any limit nothing is rigged: `rig` stays `null` and the `.blend` keeps the unrigged import, so the beauty pass
   refuses it and nothing torn can be rendered. `model.json` gets `checks.weights: fail`, `check/rig.json` the facts,
   and `rig.py` exits 1 with each measure past its limit and its value, then: "Next: path D, Meshy rigging through fal
-  (#34; paid, a quote card first), or a rig of your own (path C, #13)." It adds "open mesh: remake with Tripo or Meshy"
-  when the import found the mesh open (so does the refusal of a version that is not a T-pose).
+  (#34; paid, a quote card first), or a rig of your own (path C, #13)", and path D's three commands for this version
+  (`--path D --export`, `rig_meshy.py quote`, then after the go `rig_meshy.py run` and `--path D --rigged` with the
+  same `--bends`). It adds "open mesh: remake with Tripo or Meshy" when the import found the mesh open (so does the
+  refusal of a version that is not a T-pose).
+- **Path D, Meshy's weights through fal** (`auto_weights` with `map: meshy`, #34): the paid fallback for a humanoid
+  path B refuses. The same mesh, the same armature, the same bends and the same gates as path B; only the weights come
+  from elsewhere, Meshy's auto-rig on fal.ai (`fal-ai/meshy/rigging`, about $0.20 a rig; skeleton `meshyrig`, no
+  fingers, no animation clip, as the catalogue's defaults pin). It rigs the version in place and is refused as path B
+  is (rigged already, proportions not `pass`, landmarks moved).
+
+  ```
+  .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 --version N --path D --export
+  .venv/bin/python tools/blender/rig_meshy.py quote <film> --cid C01 --version N [--go "<the owner's words>"]
+  .venv/bin/python tools/blender/rig_meshy.py run <film> --quote <QID>                     # after the go
+  .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 --version N --path D \
+      --rigged C01-meshy-rig-vN.glb --bends <the control path B used>
+  ```
+
+  1. `--export` writes the T-pose mesh as `v<N>/meshy/<CID>-v<N>-rig-in.glb`: glTF binary facing +Z (glTF's front,
+     the kit's -Y), its textures in the file (Meshy rigs an untextured mesh poorly); refused over Meshy's 380,000
+     triangles, which a normalised import never is.
+  2. `rig_meshy.py quote` quotes it through the fal client (`tools/fal/README.md`): kind `rig`, stage "2 Characters",
+     label "C01 rig vN meshy", the file and the record's height (`height_meters`). The card asks for the go; `--go` is
+     only ever the owner's words, never written by the tool, and over the film's cap the card asks anyway. The film's
+     open quotes (not run, their cards not closed: `fallib.open_eur`, path D's alone for now) count against the cap. Refused, one line each: a version rigged
+     already, `checks.proportions` not `pass`, no export (it names `--export`), a Meshy rig of vN already in
+     `model/source/` (nothing to pay for: it names `--rigged`), and a quote of vN still open.
+  3. `rig_meshy.py run` is `fal.py run`'s (the job id written before polling, a re-run polls and never sends again,
+     exit 5 while it is still running at fal) into `model/source/<CID>-meshy-rig-v<N>.glb` with its receipt (Meshy's
+     `rig_task_id` in its `result`) and its `spend.md` row. When Meshy could not finish analysing the pose (fal's
+     `service_unavailable`, a 503), the job's row says `about $0 (failed: …, refund unconfirmed)` and it is quoted
+     again once, with the same go ("… meshy (retry)", recorded on the first as `retried_by`); it runs at once when
+     that go covers it, else its card asks. Running the first again never makes a second retry: "retried once already
+     (<QID>): quote it again yourself". Any other failure, a 400 or a 422, is one plain line. Meshy refunds a failed
+     task; whether fal does shows in `fal.py settle`, which writes what fal billed. No key: exit 4, the `FAL_KEY` line.
+  4. `--rigged` imports Meshy's file (its armature at rest; the bone-shape sphere Blender's importer adds is left out)
+     and maps it with `bonemaps/meshy.json`: each kit bone's Meshy bones (the spine chain and the clavicles on `spine`,
+     `Head`, `head_end` and `headfront` on `head`, `ToeBase` on `foot.*`, fingers, when there are any, on `hand.*`).
+     A skeleton that is not meshyrig's family is refused, naming the kit bones it leaves unmapped. Meshy's mesh is
+     fitted to the version's by its box, one scale (Meshy works in centimetres at the height asked, and re-centres
+     the depth), and its merged weights are copied onto the version's own mesh by a Data Transfer (each vertex from the
+     nearest face, interpolated; groups by name). When the version's vertices lie more than 5 mm (p99) from Meshy's
+     surface it is refused, "Meshy changed the mesh" (the two chibis' were 0 mm).
+  5. Meshy's joints are mapped to kit bones (each head a named joint; a chain's end tail `head_end`, or the bone's
+     extent along the hand or the foot), mirrored when a pair is more than 1 cm off (`body.check` needs it), and each
+     head's distance from the record's T-pose bones is reported as `joints_from_record_m`; the raw weights' faults
+     (before the cleanup) as `weights.raw`. Then path B's steps 3 to 6, unchanged: the cleanup, the turn to rest, the
+     joint test at `--bends`, the contract and the save, with path B's limits.
+
+  A pass writes `rig: {kind: auto_weights, skinning, map: meshy, paid: {service, endpoint, job_id, cost}}` (the
+  receipt's) with `checks.weights: pass`, and the beauty pass binds it exactly as path B's (`kit/cast.py`). The
+  `provenance` stays the mesh's: the mesh is unchanged. `check/rig.json` has path B's keys and `path: D`, `meshy`
+  (the file, its sha256, the fal job id, Meshy's `rig_task_id`, the mirrored pairs, its armature), `transfer`
+  (`p99_m`, `max_m`), `joints_from_record_m` and `weights.raw`. It prints `RIG C01 vN ok (meshy)`. A fail is written as
+  path B's (`rig` null, the `.blend` untouched, `checks.weights: fail`), with "Next: a rig of your own (path C, #13)";
+  when the hips fail and Meshy's hip joints are more than 2 cm from the record's it says so: proportions from Meshy's
+  own joints are then the follow-up to try (not in #34).
 
 Then the joint test: each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90
 degrees forward, the neck turned 60 degrees, each measured. It writes the mesh over `v<N>/<CID>-model-v<N>.blend`,
@@ -444,13 +504,18 @@ it is empirical: what cute-tripo's hips and shoulders kept (0.60 to 0.85), not a
 
 Keep chibis standing or walking in v1 scenes; seat one only where the hem's stretch is out of shot.
 
-**Results (#12, on the Mac, 1.0 m, the cute style; each version's `check/rig.json` has the numbers).**
+**Results (#12 and #34, on the Mac, 1.0 m, the cute style, the same control's bends; each version's `check/rig.json` has the numbers).**
 
-| Fixture | Path B | Why |
-|---|---|---|
-| cute-tripo (Tripo H3.1, a chibi baker in an apron) | fail: routes to D or C | the hips: joint p99 at the kneel 2.12 to 2.17 (p999 2.23, p99 1.40 to 1.42), the sit 1.85 to 1.88, the walk 1.57 to 1.59, all past 1.5. Elbows, knees, the walk's shoulders and every collapse limit pass; weak_bones 0 (hips, neck and a shin short) |
-| cute-meshy (Meshy 6, the same baker) | fail: routes to D or C | the same hips, and the 78-degree elbow's collapse (0.38 to 0.40 against 0.45) |
-| zele (Meshy 6) and cute-trellis (TRELLIS 2) | refused before path B | not a T-pose (arms 90 degrees down); TRELLIS's open mesh named too |
+| Fixture | Path B (#12) | Path D (#34) | Why |
+|---|---|---|---|
+| cute-tripo (Tripo H3.1, a chibi baker in an apron) | fail: routes to D or C | fail (v14) | B: the hips, joint p99 at the kneel 2.12 to 2.17 (p999 2.23, p99 1.40 to 1.42), the sit 1.85 to 1.88, the walk 1.57 to 1.59, all past 1.5; elbows, knees, the walk's shoulders and every collapse limit pass; weak_bones 0 (hips, neck and a shin short). D: the hips, joint p99 at the kneel 1.69 to 1.98 (p999 2.49 to 2.58), the sit 1.58 to 1.74 (p999 2.12 to 2.19), the walk's now under 1.5 (1.42 to 1.49); and the elbows, collapse 0.07 to 0.31 against 0.60 to 0.64, joint p99 up to 1.58. Knees and shoulders pass. Meshy's mesh is the version's (0 mm), but its joints sit 2 to 9 cm from the record's (hips 9.2 cm, shoulders 8.2, elbows 7.6): the kit bends at the record's joints, Meshy's weights blend at its own |
+| cute-meshy (Meshy 6, the same baker) | fail: routes to D or C | fail (v10) | B: the same hips, and the 78-degree elbow's collapse (0.38 to 0.40 against 0.45). D: the hips, joint p99 at the kneel 2.07 to 2.26 (p999 3.71 to 4.09), the sit 1.82 to 1.92 (p999 3.09 to 3.37), the walk 1.55 to 1.59 (p999 2.42 to 2.58); the elbows, collapse 0.07 to 0.09 against 0.45, joint p99 1.67 to 1.97; one disjoint face. Meshy's hips 10.4 cm from the record's |
+| zele (Meshy 6) and cute-trellis (TRELLIS 2) | refused before path B | not tried | not a T-pose (arms 90 degrees down); TRELLIS's open mesh named too |
+
+Path D does not rescue the chibis: with Meshy's weights on the kit's joints, the hips still fail and the elbows fail
+worse, because Meshy places the joints elsewhere (its hip joints about 9 cm above the record's, its shoulders 8 cm in). Both hit
+path D's follow-up trigger: proportions from Meshy's own joints (`body.from_rest_bones(..., 'rig')`, a new control),
+tracked apart. Until then chibis stay standing or walking, or use a rig of your own (C, #13).
 
 The two that path B measured are short-torso chibis and it is right to fail them (zele and trellis were refused earlier, at #10's T-pose check, so path B never measured them), and its gates are kept for the humanoid
 proportions it suits.
@@ -561,8 +626,8 @@ One of each:
 | Key | Type / allowed | Meaning |
 |---|---|---|
 | `kind` | `rigid_parts` \| `auto_weights` \| `external` (**required**) | The rig path (the style's `rig.default` is the one a new model tries first) |
-| `map` | a bone-map id (lower case, digits and hyphens) | **Required** for `external` (`mixamo`, `meshy`, `rigify`, `vrm`, …); absent or `null` for the other two, which are rigged to the kit skeleton |
-| `paid` | `null`, or `{service, endpoint, job_id, cost}` as `generated`'s | A paid rigging job; `kind` is then `external` |
+| `map` | a bone-map id (lower case, digits and hyphens) | **Required** for `external` (`mixamo`, `meshy`, `rigify`, `vrm`, …); with `auto_weights`, the map its weights came through (path D: `meshy`); absent or `null` for `rigid_parts` |
+| `paid` | `null`, or `{service, endpoint, job_id, cost}` as `generated`'s | A paid rigging job: `external`, or `auto_weights` with its `map` (path D, the fal receipt's); never with `rigid_parts` |
 | `skinning` | `lbs` \| `dqs` (default `lbs`) | `auto_weights` only: the beauty pass deforms the mesh by a linear blend, or preserving volume (dual quaternions) |
 
 ### `face`

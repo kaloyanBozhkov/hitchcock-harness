@@ -1,0 +1,33 @@
+{
+ "_about": [
+  "A bone map: a rig family's bones onto the kit's 16 (kit/body.py BONES), read by tools/blender/rig_meshy.py (load_map). Path D (#34) merges each kit bone's source groups into its weights; path C (#13) reuses the format for its runtime retarget. Described in: tools/blender/README.md, Rigging, Path D",
+  "bones: each kit bone's source bones (every one must be in the rig: the family check); fingers: a source bone whose name starts with one of these, and is not named in bones, rides that kit bone (a rig made with fingers); joints: where each kit bone's head is (a source joint) and, at a chain's end, its tail (a source joint, or extent: from the first joint towards the second, out to the farthest of the bone's own vertices)"
+ ],
+ "id": "meshy",
+ "family": "meshyrig, Meshy's default skeleton (fal-ai/meshy/rigging, skeleton_template meshyrig, include_fingers false): 24 bones",
+ "bones": {
+  "hips": ["Hips"],
+  "spine": ["Spine02", "Spine01", "Spine", "LeftShoulder", "RightShoulder"],
+  "neck": ["neck"],
+  "head": ["Head", "head_end", "headfront"],
+  "uarm.L": ["LeftArm"], "farm.L": ["LeftForeArm"], "hand.L": ["LeftHand"],
+  "uarm.R": ["RightArm"], "farm.R": ["RightForeArm"], "hand.R": ["RightHand"],
+  "thigh.L": ["LeftUpLeg"], "shin.L": ["LeftLeg"], "foot.L": ["LeftFoot", "LeftToeBase"],
+  "thigh.R": ["RightUpLeg"], "shin.R": ["RightLeg"], "foot.R": ["RightFoot", "RightToeBase"]
+ },
+ "fingers": { "hand.L": "LeftHand", "hand.R": "RightHand" },
+ "joints": {
+  "hips": { "head": "Hips" },
+  "spine": { "head": "Spine02" },
+  "neck": { "head": "neck" },
+  "head": { "head": "Head", "tail": "head_end" },
+  "uarm.L": { "head": "LeftArm" }, "farm.L": { "head": "LeftForeArm" },
+  "hand.L": { "head": "LeftHand", "tail": { "extent": ["LeftForeArm", "LeftHand"] } },
+  "uarm.R": { "head": "RightArm" }, "farm.R": { "head": "RightForeArm" },
+  "hand.R": { "head": "RightHand", "tail": { "extent": ["RightForeArm", "RightHand"] } },
+  "thigh.L": { "head": "LeftUpLeg" }, "shin.L": { "head": "LeftLeg" },
+  "foot.L": { "head": "LeftFoot", "tail": { "extent": ["LeftFoot", "LeftToeBase"] } },
+  "thigh.R": { "head": "RightUpLeg" }, "shin.R": { "head": "RightLeg" },
+  "foot.R": { "head": "RightFoot", "tail": { "extent": ["RightFoot", "RightToeBase"] } }
+ }
+}

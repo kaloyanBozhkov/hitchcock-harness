@@ -28,6 +28,7 @@ export default [
   { file: 'scripts/blender-guard-test.ts', tier: 'quick', covers: ['scripts/blender-code-guard-hook.py', 'src/server/claude/blenderGuard.ts', 'src/server/claude/almaSettings.ts', 'src/lib/video.ts'], secs: 2 },
   { file: 'scripts/blender-meshfit-test.ts', tier: 'quick', covers: ['studio/tools/blender/meshfit.py', 'studio/tools/blender/test_meshfit.py'], secs: 2 },
   { file: 'scripts/blender-model-test.ts', tier: 'quick', covers: ['studio/tools/blender/model.py', 'studio/tools/blender/schema.py', 'studio/tools/blender/style.py', 'studio/templates/blender/**', 'studio/tools/previz/kit/body.py'], secs: 2 },
+  { file: 'scripts/blender-rig-meshy-test.ts', tier: 'quick', covers: ['studio/tools/blender/rig_meshy.py', 'studio/tools/blender/test_rig_meshy.py', 'studio/tools/blender/bonemaps/**', 'studio/tools/blender/fixtures/meshy-armature.json', 'studio/tools/blender/generate.py', 'studio/tools/blender/model.py', 'studio/tools/fal/**'], secs: 4 },
   { file: 'scripts/blender-runner-test.ts', tier: 'slow', covers: ['scripts/blender-runner/**', 'studio/tools/previz/blender_run.py'], secs: 24 },
   { file: 'scripts/board-test.ts', tier: 'quick', covers: ['src/components/lib/flow.ts', 'src/components/lib/derive.ts', 'src/components/characters/Cards.tsx', 'src/server/films/read/master.ts', 'src/server/films/read/feed.ts', 'src/fixtures/cast.ts'], secs: 1 },
   { file: 'scripts/bookmarks-test.ts', tier: 'quick', covers: ['src/components/edit/bookmarks.ts', 'src/components/edit/Tracks.tsx'], secs: 1 },

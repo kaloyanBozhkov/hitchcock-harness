@@ -226,18 +226,32 @@ class TestModel(Case):
         self.assertEqual(model.read(pair)[1], ['folder: "C01-C02-pair" is not one character\'s cast folder; a model lives in cast/<CID>-<name>/model/'])
 
     def test_rig_rules(self):
+        paid = {k: GENERATED[k] for k in ('service', 'endpoint', 'job_id', 'cost')}
         ok = [{'kind': 'rigid_parts'}, {'kind': 'auto_weights', 'map': None}, {'kind': 'external', 'map': 'mixamo'},
-              {'kind': 'external', 'map': 'meshy', 'paid': {k: GENERATED[k] for k in ('service', 'endpoint', 'job_id', 'cost')}}]
+              {'kind': 'external', 'map': 'meshy', 'paid': paid}, {'kind': 'auto_weights', 'map': 'meshy'},
+              {'kind': 'auto_weights', 'skinning': 'lbs', 'map': 'meshy', 'paid': paid}]   # path D (#34)
         for rig in ok:
             self.assertEqual(model.problems(record(rig=rig)), [], rig)
         refused = [({'kind': 'external'}, 'rig.map: missing'), ({'kind': 'rigid_parts', 'map': 'mixamo'}, 'rig.map: not with kind rigid_parts'),
                    ({'kind': 'external', 'map': 'Mixamo'}, 'rig.map: null, or a bone-map id'),
                    ({'kind': 'auto_weights', 'paid': {'service': 'fal.ai'}}, 'rig.paid.endpoint: missing'),
-                   ({'kind': 'auto_weights', 'paid': {**{k: GENERATED[k] for k in ('service', 'endpoint', 'job_id', 'cost')}}}, 'rig.paid: not with kind auto_weights'),
+                   ({'kind': 'auto_weights', 'paid': paid}, 'rig.paid: not with kind auto_weights without its map'),
+                   ({'kind': 'auto_weights', 'map': None, 'paid': paid}, 'rig.paid: not with kind auto_weights without its map'),
+                   ({'kind': 'rigid_parts', 'paid': paid}, 'rig.paid: not with kind rigid_parts'),
+                   ({'kind': 'rigid_parts', 'map': 'meshy', 'paid': paid}, 'rig.map: not with kind rigid_parts'),
                    ({'map': 'vrm'}, 'rig.kind: missing'), ({'kind': 'external', 'map': 'vrm', 'bones': 1}, 'rig.bones: not a rig key')]
         for rig, said in refused:
             probs = model.problems(record(rig=rig))
             self.assertTrue(any(p.startswith(said) for p in probs), (rig, probs))
+
+    def test_rig_refusal(self):
+        """rig.py's and rig_meshy.py's shared refusal: rigged already, or the proportions not measured"""
+        self.assertIsNone(model.rig_refusal(record(rig=None, checks={'proportions': 'pass'})))
+        self.assertEqual(model.rig_refusal(record(version=3, rig={'kind': 'auto_weights'}, checks={'proportions': 'pass'})),
+                         'v3 is rigged already (auto_weights): re-import for a new version (the T-pose mesh is gone once a '
+                         'version is rigged)')
+        for checks, said in (({'proportions': 'fail'}, 'fail'), ({}, 'None'), (None, 'None')):
+            self.assertEqual(model.rig_refusal(record(rig=None, checks=checks)), f'checks.proportions is {said}', checks)
 
     def test_face_rules(self):
         keys9 = {c: f'v_{c.lower()}' for c in 'ABCDEFGHX'}

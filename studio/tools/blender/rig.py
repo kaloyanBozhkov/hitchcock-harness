@@ -1,10 +1,10 @@
-"""A model version rigged to the kit's skeleton: path A, rigid parts (#11), and path B, automatic weights (#12). A Blender
-script, run through the slot wrapper (from the sandbox through the Mac's runner: python3 scripts/blender-runner/submit.py
-blender --script studio/tools/blender/rig.py -- ...):
-    .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B]
-        [--bends <figure-check.json>] [--skinning lbs|dqs]
---version: the newest by default. --path: the style's rig.default (the film's frozen style, else the model's).
-Path B only: --bends, a grey control's figure_check.py run at the version's proportions and height (figure_check.py
+"""A model version rigged to the kit's skeleton: path A, rigid parts (#11), path B, automatic weights (#12), and path D,
+Meshy's weights through fal (#34). A Blender script, run through the slot wrapper (from the sandbox through the Mac's
+runner: python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/rig.py -- ...):
+    .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B|D]
+        [--bends <figure-check.json>] [--skinning lbs|dqs] [--export | --rigged <file in model/source/>]
+--version: the newest by default. --path: the style's rig.default (the film's frozen style, else the model's; never D).
+Paths B and D: --bends, a grey control's figure_check.py run at the version's proportions and height (figure_check.py
 --proportions <its model.json> --height <h>), whose "bends" are the kit's (required); --skinning, the Armature
 modifier's linear blend (lbs, the default) or preserve volume (dqs, dual quaternions), recorded as rig.skinning and used
 by the beauty pass's bind().
@@ -61,7 +61,25 @@ Path B, in this order, on the T-pose mesh (the proportions stay as the import wr
      the facts.
 Prints the facts, then RIG <CID> v<N> ok, or RIG <CID> v<N> fail <why> (both exit 0: written; path B's fail exits 1, each
 measure past its limit with its value, then NEXT, and OPEN for an open mesh); RIG <CID> refused: <why> (exit 1; also on
-an error), or no such film, model or version (exit 2). figure_check.py measures a bound character with tear(), from here."""
+an error), or no such film, model or version (exit 2). figure_check.py measures a bound character with tear(), from here.
+Path B's fail adds path D's three commands for the version (--export, rig_meshy.py quote, then run and --rigged).
+Path D (the paid fallback for a humanoid path B refuses; tools/blender/rig_meshy.py is its fal step and its bone map):
+  --export: the T-pose mesh written as v<N>/meshy/<CID>-v<N>-rig-in.glb (glTF binary facing +Z, the kit's -Y; its
+    textures in the file; refused over Meshy's 380k triangles), after the same refusals and the landmarks' check;
+  --rigged <CID>-meshy-rig-v<N>.glb (in model/source/, its fal receipt beside it), with --bends as path B's:
+  1. Meshy's file imported, its armature at rest; refused, naming the kit bones left unmapped, when its bones are not
+     bonemaps/meshy.json's family; its meshes' groups merged onto the kit's 16 bones by the map (fingers on the hand);
+  2. its box fitted to the version's (one scale: Meshy works in centimetres at the height asked), and its weights
+     copied onto the version's own mesh by a Data Transfer (each vertex from the nearest face, interpolated; groups by
+     name). Refused, "Meshy changed the mesh", when the version's vertices lie more than 5 mm (p99) from its surface;
+  3. Meshy's joints mapped to kit bones (each head a named joint, a chain's end tail a joint or the bone's extent),
+     symmetrised past 1 cm (body.check), each head's distance from the record's T-pose bones reported
+     (joints_from_record_m); the raw weights' faults (weights.raw), then path B's steps 3 to 6 unchanged, with
+     meshfit.LIMITS auto_weights. A pass writes rig {kind auto_weights, skinning, map meshy, paid {service, endpoint,
+     job_id, cost}} and check/rig.json with path D, meshy {file, sha256, job_id, rig_task_id, the armature}, transfer
+     {p99_m, max_m}, joints_from_record_m and weights.raw. It prints RIG <CID> v<N> ok (meshy); a fail is written as
+     path B's (rig null, the .blend untouched), with NEXT a rig of your own (path C, #13), and a line for the follow-up
+     when the hips fail and Meshy's hip joints are more than 2 cm from the record's."""
 import json, math, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -71,12 +89,16 @@ import bmesh, bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
-import meshfit, model as models
+import meshfit, model as models, rig_meshy
 from import_model import MERGE_M, NoSuch, Refused, _active, merge, points, verts, write_json
 from kit import body
 
-KIND = {'A': 'rigid_parts', 'B': 'auto_weights', 'C': 'external'}
+KIND = {'A': 'rigid_parts', 'B': 'auto_weights', 'C': 'external', 'D': 'auto_weights'}
 NEXT = 'Next: path D, Meshy rigging through fal (#34; paid, a quote card first), or a rig of your own (path C, #13).'
+NEXT_D = 'Next: a rig of your own (path C, #13).'
+MESHY_TRIS = 380000             # path D: the most triangles Meshy rigs
+TRANSFER = 0.005                # path D: the version's vertices this close (m, p99) to Meshy's surface: the same mesh
+HIPS_OFF = 0.02                 # path D: Meshy's hip joints this far (m) from the record's, and the hips fail: the follow-up
 OPEN = 'open mesh: remake with Tripo or Meshy'
 FIT_A = 'rig A shoulder clearance, joints on seams v1'
 SKINNING = ('lbs', 'dqs')       # path B: the Armature modifier's linear blend, or preserve volume (dual quaternions)
@@ -97,10 +119,12 @@ def argv():
     ap.add_argument('--film', required=True)
     ap.add_argument('--cid', required=True)
     ap.add_argument('--version', type=int, help='the version to rig (the newest by default)')
-    ap.add_argument('--path', type=str.upper, choices=('A', 'B'), help='A rigid parts, B auto weights; the style\'s '
-                    'rig.default by default')
-    ap.add_argument('--bends', help='path B: a grey control\'s figure-check.json at these proportions (the kit\'s bends)')
-    ap.add_argument('--skinning', choices=SKINNING, default='lbs', help='path B: linear (lbs) or preserve volume (dqs)')
+    ap.add_argument('--path', type=str.upper, choices=('A', 'B', 'D'), help='A rigid parts, B auto weights, D Meshy\'s '
+                    'weights (paid, through rig_meshy.py); the style\'s rig.default by default')
+    ap.add_argument('--bends', help='paths B and D: a grey control\'s figure-check.json at these proportions (the kit\'s bends)')
+    ap.add_argument('--skinning', choices=SKINNING, default='lbs', help='paths B and D: linear (lbs) or preserve volume (dqs)')
+    ap.add_argument('--export', action='store_true', help='path D: write the T-pose mesh Meshy rigs (v<N>/meshy/)')
+    ap.add_argument('--rigged', help='path D: Meshy\'s rigged file in model/source/ (rig_meshy.py run downloads it)')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 
@@ -144,17 +168,18 @@ def imported(folder):
 
 
 def refusal(rec, kind, folder):
-    """Why this version cannot be rigged this way, or None"""
-    if rec.get('rig') is not None:
-        return (f'v{rec["version"]} is rigged already ({rec["rig"].get("kind")}): re-import for a new version (the '
-                'T-pose mesh is gone once a version is rigged)')
-    if rec['checks'].get('proportions') != 'pass':
+    """Why this version cannot be rigged this way, or None: model.rig_refusal's, the proportions' with the import's
+    reason and the fallbacks"""
+    why = models.rig_refusal(rec)
+    if why and rec.get('rig') is None:
         imp = imported(folder)
-        why = imp['proportions'].get('why') if isinstance(imp.get('proportions'), dict) else None
+        said = imp['proportions'].get('why') if isinstance(imp.get('proportions'), dict) else None
         fallback = 'use path D (#34) or a rig of your own (path C, #13)'
-        return (f'checks.proportions is {rec["checks"].get("proportions")}: {why or "no reason in check/import.json"}'
-                + ('' if why and 'path D' in why else '; the rig paths need a measured T-pose: ' + fallback)
+        return (f'{why}: {said or "no reason in check/import.json"}'
+                + ('' if said and 'path D' in said else '; the rig paths need a measured T-pose: ' + fallback)
                 + ('; ' + OPEN if imp.get('open') else ''))
+    if why:
+        return why
     if kind == 'external':
         return 'an external rig is bound by its bone map (path C, #13; not yet here)'
     return None
@@ -884,14 +909,181 @@ def path_b(mesh, rec, folder, info, skinning):
     bpy.data.objects.remove(arm)
     faults = lambda t: t['zero_weight'] + len(t['weak_bones']) + t['disjoint_faces']
     best = min(range(len(tries)), key=lambda i: faults(tries[i]))     # the fewest faults; heat first on a tie
-    hb = P['bones']['head'][0][2]
-    W, facts = meshfit.clean(verts(mesh), Ws[best], edges_of(mesh.data), hb, P['head_top'], P['bones']['uarm.L'][0][0],
+    info['weights'] = dict(route=tries[best]['route'], tries=tries, arm_tilt_deg=tilt, **cleaned(mesh, Ws[best], P, tpose))
+    return to_kit_rest(mesh, tpose, P, skinning)
+
+
+def cleaned(mesh, W, P, tpose):
+    """Path B's step 3 (paths B and D): W cleaned (meshfit.clean) and made the mesh's groups; its facts, with
+    weak_bones_after"""
+    W, facts = meshfit.clean(verts(mesh), W, edges_of(mesh.data), P['bones']['head'][0][2], P['head_top'], P['bones']['uarm.L'][0][0],
                              [tpose[n + s] for n in ARM for s, _ in body.SIDES], tpose['head'],
                              P['bones']['hips'][0][2], (P['bones']['hips'][1][2] + P['bones']['uarm.L'][0][2]) / 2)
     set_weights(mesh, W)
-    info['weights'] = dict(route=tries[best]['route'], tries=tries, arm_tilt_deg=tilt, weak_bones_after=meshfit.weak_bones(W),
-                           **facts)
-    return to_kit_rest(mesh, tpose, P, skinning)
+    return dict(weak_bones_after=meshfit.weak_bones(W), **facts)
+
+
+# ---------------------------------------------------------------- path D: Meshy's weights (#34)
+def export(A, n, folder, mesh):
+    """Path D's --export: the T-pose mesh as glTF binary (facing +Z, glTF's front, the kit's -Y; textures in the file)
+    to v<N>/meshy/<CID>-v<N>-rig-in.glb, for rig_meshy.py quote. Returns the exit code"""
+    p = points(mesh)
+    far = same_landmarks(meshfit.bands(p, meshfit.landmarks(p)), folder)
+    tris = sum(len(f.vertices) - 2 for f in mesh.data.polygons)
+    if tris > MESHY_TRIS:
+        raise Refused(f'{tris} triangles, over the {MESHY_TRIS} Meshy rigs; re-import it under the style\'s poly budget')
+    out = os.path.join(folder, rig_meshy.rig_in(A.cid, n))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    part = os.path.join(os.path.dirname(out), f'.rig-in-{os.getpid()}.glb')
+    _active(mesh)
+    bpy.ops.export_scene.gltf(filepath=part, export_format='GLB', use_selection=True)
+    os.replace(part, out)
+    film = os.path.relpath(os.path.abspath(A.film))
+    print(f'RIG landmarks_from_import {json.dumps(dict(zip(("key", "m"), far)))}')
+    print(f'RIG {A.cid} v{n} export {os.path.relpath(out, os.path.abspath(A.film))} ({tris} triangles, facing +Z)')
+    print(f'RIG {A.cid} v{n} next: tools/blender/rig_meshy.py quote {film} --cid {A.cid} --version {n} (a card asks for the go)')
+    return 0
+
+
+def rigged_file(A, folder):
+    """--rigged's file in model/source/ and (rig.paid, its facts for check/rig.json) from its receipt beside it"""
+    src = os.path.join(os.path.dirname(folder), 'source', os.path.basename(A.rigged))
+    if not os.path.isfile(src):
+        raise Refused(f'--rigged: no {os.path.basename(A.rigged)} in model/source/ (rig_meshy.py run downloads it there)')
+    try:
+        paid, task = rig_meshy.paid_from_receipt(os.path.splitext(src)[0] + '.fal.json')
+    except rig_meshy.MapError as e:
+        raise Refused(f'--rigged: {e}')
+    return src, paid, {'file': os.path.basename(src), 'sha256': models.file_sum(src), 'job_id': paid['job_id'],
+                       'rig_task_id': task}
+
+
+def meshy_rig(src):
+    """Meshy's file imported: (its armature, its meshes at the armature's rest pose, the datablocks the import added).
+    Its meshes are those the armature deforms (the importer adds a bone-shape sphere, deformed by nothing)"""
+    kinds = ('objects', 'meshes', 'armatures', 'materials', 'images', 'actions')
+    before = {k: set(getattr(bpy.data, k)) for k in kinds}
+    bpy.ops.import_scene.gltf(filepath=src)
+    added = {k: [x for x in getattr(bpy.data, k) if x not in before[k]] for k in kinds}
+    arms = [o for o in added['objects'] if o.type == 'ARMATURE']
+    meshes = [o for o in added['objects'] if o.type == 'MESH' and len(arms) == 1
+              and any(md.type == 'ARMATURE' and md.object == arms[0] for md in o.modifiers)]
+    if len(arms) != 1 or not meshes:
+        raise Refused(f'--rigged: {os.path.basename(src)} holds {len(arms)} armatures and {len(meshes)} meshes, not a '
+                      'rigged character (one armature and its mesh)')
+    arms[0].data.pose_position = 'REST'
+    bpy.context.view_layer.update()
+    return arms[0], meshes, added
+
+
+def forget(added):
+    """The datablocks an import added, removed"""
+    for k in ('objects', 'meshes', 'armatures', 'materials', 'images', 'actions'):
+        for x in added[k]:
+            if x.users == 0 or k == 'objects':
+                getattr(bpy.data, k).remove(x)
+
+
+def kit_weights(m, gmap, meshes):
+    """Meshy's meshes as one: (its vertices at rest in the world, its faces, (n, 16) its weights merged onto the kit's
+    bones by the map's groups, how many vertices held weight on bones the map leaves out)"""
+    V, F, W, stray, at = [], [], [], 0, 0
+    col = {b: meshfit.ZONES.index(k) for k, bs in gmap.items() for b in bs}
+    for o in meshes:
+        co = posed_verts(o)
+        V.append(np.c_[co, np.ones(len(co))] @ np.array(o.matrix_world).T)
+        start, vs = faces_of(o.data)
+        F += [[at + int(i) for i in vs[start[f]:start[f + 1]]] for f in range(len(start) - 1)]
+        w = np.zeros((len(co), len(meshfit.ZONES)))
+        names = {g.index: g.name for g in o.vertex_groups}
+        lost = np.zeros(len(co), dtype=bool)
+        for v in o.data.vertices:
+            for g in v.groups:
+                k = col.get(names.get(g.group))
+                if k is not None:
+                    w[v.index, k] += g.weight
+                elif g.weight > 0:
+                    lost[v.index] = True
+        W.append(w)
+        stray += int(lost.sum())
+        at += len(co)
+    return np.vstack(V)[:, :3], F, np.vstack(W), stray
+
+
+def align(v, V):
+    """Meshy's vertices V onto the version's v: Meshy scales the model (centimetres, to the height asked) and may move
+    it; its box is fitted to the version's, the same scale on every axis. (scale, offset)"""
+    lo, hi, Lo, Hi = v.min(0), v.max(0), V.min(0), V.max(0)
+    k = float((hi[2] - lo[2]) / (Hi[2] - Lo[2]))
+    return k, (lo + hi) / 2 - k * (Lo + Hi) / 2
+
+
+def transfer(mesh, V, F, W):
+    """W (Meshy's weights on the kit's bones) onto the mesh by a Data Transfer from a mesh of V and F (each vertex
+    from the nearest face, interpolated; the groups by name), as path B's proxy. Returns how far the mesh's vertices
+    are from that surface: {p99_m, max_m}"""
+    me = bpy.data.meshes.new('meshy-weights')
+    me.from_pydata(V.tolist(), [], F)
+    src = bpy.data.objects.new('meshy-weights', me)
+    bpy.context.collection.objects.link(src)
+    set_weights(src, W)
+    bvh = BVHTree.FromPolygons(V.tolist(), F)
+    d = np.array([bvh.find_nearest(Vector(p))[3] for p in verts(mesh).tolist()])
+    mesh.vertex_groups.clear()
+    for g in src.vertex_groups:
+        mesh.vertex_groups.new(name=g.name)
+    dt = mesh.modifiers.new('weights', 'DATA_TRANSFER')
+    dt.object, dt.use_vert_data, dt.data_types_verts = src, True, {'VGROUP_WEIGHTS'}
+    dt.vert_mapping = 'POLYINTERP_NEAREST'
+    dt.layers_vgroup_select_src, dt.layers_vgroup_select_dst = 'ALL', 'NAME'
+    _active(mesh)
+    bpy.ops.object.modifier_apply(modifier=dt.name)
+    bpy.data.objects.remove(src)
+    bpy.data.meshes.remove(me)
+    return {'p99_m': round(float(np.percentile(d, 99)), 5), 'max_m': round(float(d.max()), 5)}
+
+
+def path_d(A, mesh, rec, folder, info):
+    """Path D on the T-pose mesh (README, Rigging, Path D): Meshy's rig mapped (bonemaps/meshy.json), its weights
+    copied onto the version's own mesh, then path B's steps 3 and 4. Returns (the turned rig's distance from the record's
+    rest bones, the record's rig block: auto_weights with its map and paid)"""
+    src, paid, info['meshy'] = rigged_file(A, folder)
+    P = rec['proportions']
+    p = points(mesh)
+    L = meshfit.bands(p, meshfit.landmarks(p))
+    info['landmarks_from_import'] = dict(zip(('key', 'm'), same_landmarks(L, folder)))
+    try:
+        m = rig_meshy.load_map()
+        arm, meshes, added = meshy_rig(src)
+        gmap, info['meshy']['bones_unmapped'] = rig_meshy.groups(m, [b.name for b in arm.data.bones])
+    except rig_meshy.MapError as e:
+        raise Refused(str(e))
+    V, F, W, stray = kit_weights(m, gmap, meshes)
+    heads = {b.name: (arm.matrix_world @ b.head_local)[:] for b in arm.data.bones}
+    info['meshy']['armature'] = {'bones': {b.name: b.parent.name if b.parent else None for b in arm.data.bones},
+                                 'heads': {k: [round(c, 5) for c in h] for k, h in heads.items()}}
+    forget(added)
+    v = verts(mesh)
+    k, off = align(v, V)
+    info['meshy'].update(vertices=len(V), vertices_unmapped_weight=stray, box=np.round([V.min(0), V.max(0)], 5).tolist(),
+                         scale=round(k, 6), offset_m=np.round(off, 5).tolist())
+    info['transfer'] = transfer(mesh, V * k + off, F, W)
+    if info['transfer']['p99_m'] > TRANSFER:
+        for key in ('meshy', 'transfer'):
+            print(f'RIG {key} {json.dumps({a: b for a, b in info[key].items() if a != "armature"}, ensure_ascii=False)}')
+        raise Refused(f'Meshy changed the mesh: the version\'s vertices lie {info["transfer"]["p99_m"] * 1000:.1f} mm (p99) '
+                      f'from Meshy\'s surface, past {TRANSFER * 1000:.0f} mm; nothing rigged. {NEXT_D}')
+    tilt = meshfit.tpose_angle(p, L)
+    tpose = tpose_bones(P, tilt)
+    Wv = weights(mesh)
+    zone = Wv.argmax(1)
+    joints = rig_meshy.kit_joints(m, {n: [c * k + o for c, o in zip(h, off)] for n, h in heads.items()},
+                                  lambda b: v[zone == meshfit.ZONES.index(b)].tolist())
+    joints, info['meshy']['mirrored_m'] = rig_meshy.symmetrise(joints)
+    info['meshy']['joints'] = {b: [np.round(h, 4).tolist(), np.round(t, 4).tolist()] for b, (h, t) in joints.items()}
+    info['joints_from_record_m'] = rig_meshy.joints_off(joints, tpose)
+    info['weights'] = dict(route='meshy', raw=failure(mesh), arm_tilt_deg=tilt, **cleaned(mesh, Wv, P, tpose))
+    return to_kit_rest(mesh, tpose, P, A.skinning), {'kind': 'auto_weights', 'skinning': A.skinning, 'map': m['id'], 'paid': paid}
 
 
 def over(static, tests):
@@ -914,6 +1106,10 @@ def run(A):
     why = refusal(rec, kind, folder)
     if why:
         raise Refused(why)
+    if (A.export or A.rigged) and A.path != 'D':
+        raise Refused('--export and --rigged are path D\'s (give --path D)')
+    if A.path == 'D' and bool(A.export) == bool(A.rigged):
+        raise Refused('path D takes one of --export (the file Meshy rigs) and --rigged <its rigged file in model/source/>')
     height = float(rec['height'])
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
@@ -926,7 +1122,9 @@ def run(A):
         raise Refused(f'{os.path.basename(blend)} holds {len(objs)} objects, not the one mesh an import writes')
     mesh = meshes[0]
     bpy.context.collection.objects.link(mesh)
-    letter = next(k for k, v in KIND.items() if v == kind)
+    if A.export:
+        return export(A, n, folder, mesh)
+    letter = A.path or next(k for k, v in KIND.items() if v == kind)
     info = {'cid': A.cid, 'version': n, 'path': letter, 'kind': kind, 'folder': os.path.relpath(folder, film),
             'height': height, 'warnings': [], 'vertices_in': len(mesh.data.vertices), 'faces_in': len(mesh.data.polygons)}
     if kind == 'rigid_parts':
@@ -934,10 +1132,11 @@ def run(A):
     else:
         bends = control_bends(A.bends, height, rec['proportions']) if A.bends else None
         if bends is None:
-            raise Refused('path B needs --bends, a grey control\'s figure-check.json at these proportions (figure_check.py '
+            raise Refused(f'path {letter} needs --bends, a grey control\'s figure-check.json at these proportions (figure_check.py '
                           '--proportions <its model.json> --height <h>): the joint test bends the joints as the kit does')
         info.update(skinning=A.skinning, bends={'from': os.path.relpath(os.path.abspath(A.bends), film), 'deg': bends})
-        new, far = rec['proportions'], path_b(mesh, rec, folder, info, A.skinning)
+        new, (far, rig) = rec['proportions'], (path_d(A, mesh, rec, folder, info) if letter == 'D' else
+                                                (path_b(mesh, rec, folder, info, A.skinning), None))
     info['rest_bones_off_m'] = round(far, 6)
     tests, lay = joint_test(mesh, new, kind, *((kit_tests(info['bends']['deg']), A.skinning) if kind == 'auto_weights' else ()))
     static = judged(lay.static(new, kind), kind)
@@ -948,7 +1147,7 @@ def run(A):
     if probs:
         raise Refused('the bind contract does not hold: ' + '; '.join(probs))
     if kind == 'auto_weights':
-        return auto_weights(A, n, rec, folder, info, static, tests, mesh, t0)
+        return auto_weights(A, n, rec, folder, info, static, tests, mesh, t0, rig)
     info['seam_rest_gap_m'] = {c: round(g, 5) for c, g in meshfit.seam_gaps(lay.rest, lay.zone, lay.seam).items()}
     shape = info['shape']
     bent = {k: d for k, d in shape['leg_bend_deg'].items() if d > meshfit.BENT}
@@ -969,26 +1168,46 @@ def run(A):
     return 0
 
 
-def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0):
-    """Path B's end (the docstring's step 6): saved rigged when every limit holds, else only the record (rig null,
-    checks.weights fail) and check/rig.json, the measures past their limits printed with NEXT (and OPEN). Returns the
-    exit code"""
+def offer_d(A, n):
+    """Path B's NEXT with path D's three commands for this version"""
+    film, bends = (os.path.relpath(os.path.abspath(p)) for p in (A.film, A.bends))
+    return [NEXT, 'path D, on the Mac: ' + rig_meshy.rig_d(film, A.cid, n, '--export'),
+            f'then: tools/blender/rig_meshy.py quote {film} --cid {A.cid} --version {n} (a card asks for the go)',
+            f'after the go: tools/blender/rig_meshy.py run {film} --quote <its quote id>, then on the Mac: '
+            + rig_meshy.rig_d(film, A.cid, n, '--rigged', rig_meshy.rigged_name(A.cid, n) + '.glb', '--bends', bends)]
+
+
+def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0, rig=None):
+    """Paths B's and D's end (the docstring's step 6): saved rigged (rig, path D's; else B's) when every limit holds,
+    else only the record (rig null, checks.weights fail) and check/rig.json, the measures past their limits printed
+    with NEXT (B's offers D's commands; D's names path C) (and OPEN). Returns the exit code"""
     failed = over(static, tests)
-    record = dict(rec, rig=None if failed else {'kind': 'auto_weights', 'skinning': A.skinning},
+    record = dict(rec, rig=None if failed else rig or {'kind': 'auto_weights', 'skinning': A.skinning},
                   checks=dict(rec['checks'], weights='fail' if failed else 'pass'))
+    hips = max((info.get('joints_from_record_m') or {}).get(b, 0.0) for b in ('hips', 'thigh.L', 'thigh.R'))
+    follow = rig is not None and hips > HIPS_OFF and any('.hip.' in f for f in failed)
+    if rig is not None:
+        info['meshy']['hips_off_m'] = round(hips, 4)
     info.update(static=static, joint_test=tests, limits=meshfit.LIMITS['auto_weights'], failed=failed,
                 vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
     save(set() if failed else {mesh}, folder, A.cid, n, record, info)
-    for k in ('landmarks_from_import', 'weld', 'weights', 'skinning', 'bends', 'rest_bones_off_m', 'static', 'seconds'):
-        print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
+    for k in ('landmarks_from_import', 'weld', 'meshy', 'transfer', 'joints_from_record_m', 'weights', 'skinning', 'bends',
+              'rest_bones_off_m', 'static', 'seconds'):
+        if k in info:
+            shown = {a: b for a, b in info[k].items() if a not in ('armature', 'joints')} if k == 'meshy' else info[k]
+            print(f'RIG {k} {json.dumps(shown, ensure_ascii=False)}')
     for name, ms in tests.items():
         print(f'RIG joint {name} ' + ' '.join(f'{k} {m["value"]}{"" if m["ok"] else " FAIL"}' for k, m in ms.items() if k != 'joints'))
     print(f'RIG folder {info["folder"]}')
     if not failed:
         print(f'RIG {A.cid} v{n} ok ({info["weights"]["route"]})')
         return 0
-    print(f'RIG {A.cid} v{n} fail {", ".join(failed)} past path B\'s limits; nothing rigged')
-    print(f'RIG {A.cid} v{n} {NEXT}')
+    print(f'RIG {A.cid} v{n} fail {", ".join(failed)} past path {info["path"]}\'s limits; nothing rigged')
+    if follow:
+        print(f'RIG {A.cid} v{n} Meshy\'s hip joints are {hips * 100:.1f} cm from the record\'s: proportions from Meshy\'s '
+              'joints may suit this body (a follow-up to #34)')
+    for line in [NEXT_D] if rig is not None else offer_d(A, n):
+        print(f'RIG {A.cid} v{n} {line}')
     if imported(folder).get('open'):
         print(f'RIG {A.cid} v{n} {OPEN}')
     return 1

@@ -10,13 +10,14 @@ record's head_top for a script's record), else film.json's cast height, else 1.7
 differ by more than 1 cm the kit says so and uses the model's. A film without blender/cast.json is untouched.
 In beauty mode (--beauty draft|final) a pinned model is swapped in by bind(): its .blend's meshes are appended, parented to
 the figure's armature with an Armature modifier on it, and the grey parts are hidden. The model file's contract (rig paths
-A rigid_parts and B auto_weights write it): <cid>-model-v<n>.blend beside model.json; its meshes at an identity transform,
+A rigid_parts and B auto_weights write it, and path D, auto_weights whose weights came from Meshy through the meshy bone
+map, bound exactly as B's): <cid>-model-v<n>.blend beside model.json; its meshes at an identity transform,
 in metres at the model's height, in the kit's rest pose (facing -Y, feet on z 0, arms hanging as the kit's); each with
 vertex groups named by the kit bones; model.json with its proportions. A pinned model without proportions, a missing
 .blend or a mesh with no kit-bone vertex group is refused in beauty mode. There is one armature, built from the model's
 proportions, so nothing is copied from one skeleton to another. Its Armature modifier blends linearly, or preserves volume
-(dual quaternions) when the model's rig.skinning is "dqs" (path B's option). An external rig (path C) is refused until #13 brings its
-bone maps. The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
+(dual quaternions) when the model's rig.skinning is "dqs" (paths B's and D's option). An external rig (path C) is refused until
+#13 brings its runtime retarget. The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
 Plain Python but for bind() (bpy): tools/previz/test_cast.py runs resolve() outside Blender. blender/cast.json and each
 model.json are read with open(), so a saved build (reuse.py) records them; inputs() gives them to the location's stamp."""
 import importlib.util, os
