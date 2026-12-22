@@ -322,6 +322,8 @@ def head_box(rec, body):
 def bl_image(name, px):
     """A Blender image of px ((h, w, 4), rows from the top)"""
     h, w = px.shape[:2]
+    if px.shape[2] == 3:
+        px = np.concatenate([px, np.ones((h, w, 1))], axis=2)
     img = bpy.data.images.new(name, w, h, alpha=True)
     img.pixels.foreach_set(np.ascontiguousarray(px[::-1], np.float32).ravel())
     return img
@@ -361,7 +363,7 @@ def card_material(name, atlas, n, filt, like):
     """The card's material: cell hh_mouth of the atlas (an Attribute node, Object hh_mouth, moves the UV by k / n), at
     filt; roughness, metallic and specular from like (the face's material) where they are plain values"""
     m = bpy.data.materials.new(name)
-    if hasattr(m, 'use_nodes'):
+    if m.node_tree is None:                     # Blender before 5: a new material has no nodes until asked
         m.use_nodes = True
     nt = m.node_tree
     nt.nodes.clear()
@@ -500,7 +502,7 @@ def sheet(body, card, labels, head, out):
     sc.collection.objects.link(label)
     label.parent, label.location = cam, (0, -0.44 * size, -1.0)
     ink = bpy.data.materials.new('mouth-label')
-    if hasattr(ink, 'use_nodes'):
+    if ink.node_tree is None:
         ink.use_nodes = True
     ink.node_tree.nodes.clear()
     em = ink.node_tree.nodes.new('ShaderNodeEmission')
