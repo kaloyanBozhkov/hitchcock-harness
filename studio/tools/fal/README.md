@@ -131,7 +131,7 @@ python tools/fal/fal.py run <film> --quote <QID> --out <film-relative dir> --nam
 3. Per item: upload its files, submit (the job id goes into the quote and its `spend.md` row before any polling), poll
    (every 2 s for 30 s, then every 5 s), fetch the result, download the file to `<out>/<name><ext>` (`<name>-<k><ext>` in
    a batch) through a `.part` file (at most 500 MB) and write the receipt `<name>.fal.json` beside it.
-4. Exit 0 when every item is done; 1 when one failed (its row becomes `$0 (failed: <error_type>)`, no file); 5 at
+4. Exit 0 when every item is done; 1 when one failed (its row becomes `about $0 (failed: <error_type>, refund unconfirmed)`, no file; `settle` writes what fal billed for it, since whether fal refunds a failed job is not confirmed); 5 at
    `--timeout` (default 900 s): "still running at fal: run the same command again to keep waiting".
 
 When fal answers that the account is locked for an exhausted balance, the step stops with exit 6, "fal balance is used

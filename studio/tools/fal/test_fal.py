@@ -855,7 +855,8 @@ class Run(Fal):
         code, _, err = self.run_quote()
         self.assertEqual(code, 1)
         self.assertIn('item 1 failed at fal (image_load_error): bad picture at <link removed>', err)
-        self.assertIn('| $0 (failed: image_load_error) |', self.fal_rows()[0])
+        self.assertIn('| about $0 (failed: image_load_error, refund unconfirmed) |', self.fal_rows()[0])
+        self.assertEqual(fallib.spent(self.film), (0, 0))
         self.assertFalse(os.path.exists(os.path.join(self.film, 'cast', 'C01-anna', 'model', 'source', 'anna.glb')))
         self.assertEqual(self.quote_file()['jobs'][0]['state'], 'failed')
 
@@ -873,6 +874,24 @@ class Run(Fal):
         self.assertIn(f'| $0.28 (€{say(0.28)}) |', rows[0])
         self.assertIn(f'| about $0.30 (€{say(0.3)}) |', rows[1])
         self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 0 rows; 1 not billed yet\n'))
+
+    def test_settle_reads_a_failed_row_and_leaves_done_rows_as_before(self):
+        """A failed job's row says about $0 (refund unconfirmed): settle writes what fal billed for it, or leaves it"""
+        self.go()
+        self.stand.scenario['status'] = 'failed'
+        self.assertEqual(self.run_quote()[0], 1)
+        self.stand.scenario['status'] = 'ok'
+        self.assertEqual(self.quote()[0], 0)
+        self.answer('GO-FAL-C01-model-2', True)
+        self.assertEqual(self.fal('run', self.film, '--quote', 'C01-model-2', '--out', 'cast/C01-anna/model/source', '--name', 'anna-2')[0], 0)
+        failed, done = self.quote_file()['jobs'][0]['job_id'], self.quote_file('C01-model-2')['jobs'][0]['job_id']
+        self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 0 rows; 2 not billed yet\n'))
+        self.assertIn('| about $0 (failed: image_load_error, refund unconfirmed) |', self.fal_rows()[0])
+        self.stand.scenario['billed'] = {failed: 0.0, done: 0.28}
+        self.assertEqual(self.fal('settle', self.film)[:2], (0, 'settled 2 rows; 0 not billed yet\n'))
+        rows = self.fal_rows()
+        self.assertIn('| $0.00 (€0.00) |', rows[0])
+        self.assertIn(f'| $0.28 (€{say(0.28)}) |', rows[1])
 
     def test_file_swapped_for_a_link_out_after_the_quote_refused(self):
         self.go()

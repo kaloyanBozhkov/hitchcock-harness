@@ -1277,7 +1277,7 @@ def run(film, qid, out_dir, name, timeout=900):
         result = wait(job, k, deadline)
         if 'error_type' in result:
             job.update({'state': 'failed', 'error_type': result['error_type'], 'error': result['error'], 'finished': _now()})
-            set_cost(film, job['job_id'], f'$0 (failed: {result["error_type"]})')
+            set_cost(film, job['job_id'], f'about $0 (failed: {result["error_type"]}, refund unconfirmed)')   # settle reads it
             _save_quote(film, q)
             failed.append(job)
             continue
