@@ -26,8 +26,8 @@ ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is re
 (meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design); path B has no seams, so no seam measures, and
 reports some of its stretch apart (meshfit.APART, each with its note): edge_stretch_p99 of the lower body's edges
 (meshfit.lower_edges) while seated or kneeling (DOWN, rig.edge_stretch_p99_seated) and in the walk (WALK, _swing), the
-rest of the body still gated; edge_stretch_p99 around the crossed-arms preset (CROSSED, _crossed) and edge_stretch_p999
-and _p99 while lying (LYING, _lie), the whole body, until #66 fixes those poses.
+rest of the body still gated; every other frame, the lies and the crossed arms included, is gated whole by
+edge_stretch_p99 and edge_stretch_p999.
 The kit's bends: the most each knee, hip, shoulder and elbow swings against its parent bone (degrees; the swing of a
 swing-twist split, its twist about the bone left out) at the sit, in the walk, at the kneels, at the reaches and in the
 HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee, walk.hip, walk.shoulder, kneel.knee, kneel.hip,
@@ -37,7 +37,7 @@ ratio, rest length, rest middle and the two ends' bones). --still <seconds>: als
 from the other side), still-<s>-hips.png and still-<s>-shoulders.png (close), to look at a fault's frame.
 --control <figure-check.json>: a grey figure's run with the same proportions (--proportions <the model.json> --height
 <h>). A measure that fails here and there, and is no worse than there by more than 0.02 m, 2 degrees or the same
-count, is waived (the kit's moves fail it, not the skinning: #66, #15); never a rig.* measure.
+count, is waived (the kit's moves fail it, not the skinning: #15); never a rig.* measure.
 --extents <v<N>/check/extents.json> (with --proportions): the grey control takes its version's extents (rig.py
 --extents), as the version's grey previz in a film does (kit/cast.py), so it keys the moves the bound run keys.
 hands.lap_*_to_thigh_top above +0.05 (the hand too high) is out_of_reach, not a failure and never waived, when the
@@ -98,9 +98,6 @@ EVERY = 12                   # the rig.* measures: every this many frames, besid
 # path B's split windows (meshfit.APART), open at both ends: the stands between are not in them
 DOWN = ((WALK_T[1], UP_T[0]), (UP_T[0], UP_T[1]))    # _seated: into the chair, reaching and looking from it; the kneels
 WALK = WALK_T                                        # _swing: the walk (a short-torso chibi's hip swing)
-LYING = (UP_T[1], UP_T[2])                           # _lie, TODO #66: the four lies, until #66 lands
-CROSSED = tuple(HANDS_T(PRESETS.index('crossed')) + d for d in (-0.5, 0.5))   # _crossed, TODO #66: into and out of the
-                                                                              # crossed-arms preset, until #66 lands
 
 
 class Tee(object):
@@ -569,7 +566,6 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
         S.sc.frame_set(fr)
         t_ = core.sec(fr)
         end = ('' if KIND != 'auto_weights' else '_seated' if any(a < t_ < b for a, b in DOWN) else
-               '_lie' if LYING[0] < t_ < LYING[1] else '_crossed' if CROSSED[0] < t_ < CROSSED[1] else
                '_swing' if WALK[0] < t_ < WALK[1] else '')
         for lay in lays:
             got = rigs.tear(lay, arm, fit_rec, KIND, end)

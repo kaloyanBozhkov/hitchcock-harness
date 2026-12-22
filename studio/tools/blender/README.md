@@ -486,8 +486,6 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `joint_collapse` | at each kit bend of an elbow, knee, hip or shoulder, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.70 × the ceiling at that bend |
 | `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the two p99s over the lower body's edges (both ends ride the hips, a thigh, a shin or a foot, or rest below the waist) at the sit and kneel bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the two above; the rest of the body's edges stay gated | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
 | `edge_stretch_p99_swing`, `joint_stretch_p99_swing` | the same, at the walk's hip bends (`rig.py`) and in the walk's frames (`figure_check.py`) | — | reported, "short-torso chibi: hip swing stretches the seat region" |
-| `edge_stretch_p99_crossed` | `edge_stretch_p99`, the whole body, in `figure_check.py`'s frames into and out of the crossed-arms HANDS preset | — | reported, "crossed-arms preset: kit fault, tracked in #66" |
-| `edge_stretch_p999_lie`, `edge_stretch_p99_lie` | the two, the whole body, in `figure_check.py`'s lying frames (the one place p999 is not a gate) | — | reported, "lie pose: kit fault, tracked in #66; becomes a gate again when #66 lands" |
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
 | `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m | — |
 | `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
@@ -524,9 +522,10 @@ left hip 1.80 against 1.8). One rig is thin evidence: the next characters' still
   `weak_bones_short`, reported), `disjoint_faces`, `head_flaps` (the static four), `crack_max`,
   `head_rigid`, and `joint_collapse` at every kit bend (0.70 of the ceiling at that bend), the walk's hip, the sit and
   the kneel included.
-- **`edge_stretch_p999` ≤ 2.0, gated everywhere** (every joint test bend, every `figure_check.py` frame) but lying.
+- **`edge_stretch_p999` ≤ 2.0, gated everywhere** (every joint test bend, every `figure_check.py` frame, the lies
+  included).
 - **`edge_stretch_p99` ≤ 1.35 and `joint_stretch_p99` ≤ 1.8, gated** at the elbows (reach, HANDS), the walk's knees and
-  shoulders, and in every `figure_check.py` frame but the crossed-arms and lying ones; in the seated, kneeling and
+  shoulders, and in every `figure_check.py` frame, the crossed arms and the lies included; in the seated, kneeling and
   walking ones, and at the sit, kneel and walk-hip bends, for the upper body's edges (the lower body's are reported).
   The hips stay strict: the upper body's stretch at the sit, the kneel and the walk's hip is a gate, so a short-torso
   chibi fails it and routes to D or C.
@@ -538,10 +537,6 @@ left hip 1.80 against 1.8). One rig is thin evidence: the next characters' still
   - `<p99>_swing`, the lower body's p99s at the walk's hip bends and in the walk's frames: "short-torso chibi: hip
     swing stretches the seat region". A chibi's hip joint sits a few centimetres under its belly, and a thigh swung 50
     degrees stretches the seat above it, even with the leg clamp's blend widened up the body.
-  - `edge_stretch_p99_crossed`, the whole body into and out of the crossed-arms HANDS preset: "crossed-arms preset: kit
-    fault, tracked in #66" (it pushes a thick arm through the chest). A gate again when #66 lands.
-  - `edge_stretch_p999_lie` and `_p99_lie`, the whole body lying: "lie pose: kit fault, tracked in #66; becomes a gate
-    again when #66 lands".
   - `edge_stretch_max` everywhere, with its worst edges (`worst_edges`): the few most stretched edges hide under the
     head's overhang or in the seat, and the 99.9th percentile gates instead.
 
@@ -647,8 +642,10 @@ old cute style; #66). Its figure-check.json lists them in `out_of_reach`.
 and D; refused when it is not rigged by the kit or already has the file) and writes only `vN/check/extents.json`. The
 previz kit reads it for that pinned version in the grey previz and the beauty pass alike (`kit/cast.py`), so the
 approved previz keys what renders: the lap's hands land on the thighs' top (`thigh_top`, the thighs' front), and the
-grey figure's thighs take that thickness. A pinned version without it takes the grey parts' radii (`thigh_top` is
-`thigh_r`), and the kit says so once.
+grey figure's thighs take that thickness; a lie rests the body's lowest point on the floor, the lower of the grey parts
+and each bone's box (`body.extent_corners`: a big head, a thick arm); the crossed arms' fingertips and elbow poles go
+forward by as much as the torso's front and the arms' depth are past the grey parts' (`body.crossed()`). A pinned
+version without the file takes the grey parts' radii (`thigh_top` is `thigh_r`), and the kit says so once.
 
 **A rig preview, to judge a near miss by eye** (#75). `rig.py --path B|D ... --bends <control> --preview`, in a scratch
 film under `studio/scratch.nosync/` only (elsewhere it is refused), binds the rig
@@ -730,11 +727,13 @@ kit refuses a file with problems.
 | `from` | string | The `.blend` measured |
 | `bones` | all 16 kit bones, each `{front, back, left, right, up, down, past_head, past_tail, vertices}` | Over the vertices with more than half their weight on the bone: the farthest one from the bone's line (head to tail), perpendicular to it along the rest pose's axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along it past its head and past its tail (each ≥ 0; 0 when none is that side); `vertices`, how many |
 
-The moves take `thigh_top` from the thighs' `front` (seated, their top). For the lie and crossed arms (#81): the torso's
-front is `spine` and `hips` `front`, the arms' thickness `uarm` and `farm`. Each number is the farthest vertex that side, so one stray vertex
-sets it: the lap keeps it (the figure_check measure is the thighs' highest vertex too); #81 decides whether the lie and
-the crossed arms want a percentile instead. A path A part cut at the middle carries the crotch: `thigh.L`'s `right`
-(inward) can be several times its `left` (blocky-tripo v12: 0.092 against 0.020).
+The moves take `thigh_top` from the thighs' `front` (seated, their top); the lie every bone's box (all eight numbers);
+the crossed arms the torso's front (`spine` and `hips` `front`, the farther) and the arms' depth (`uarm` and `farm`,
+`front` + `back`). Each number is the farthest vertex that side, so one stray vertex sets it, and every move keeps it:
+the figure_check measures are by vertex too (the thighs' highest, the lowest point lying, the penetration), so a
+percentile would leave out the very vertex that fails. A path A part cut at the middle carries the crotch: `thigh.L`'s
+`right` (inward) can be several times its `left` (blocky-tripo v12: 0.092 against 0.020); lying on a side, the outward
+side is the one down, and the inward side's box stays above the lower thigh.
 
 ### `provenance`
 

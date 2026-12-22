@@ -19,8 +19,11 @@ tools/blender/rig.py --extents; metres at the model's height; the file's home is
 Each bone's distance from its line (head to tail) to its farthest vertex, perpendicular to the line along the rest pose's
 axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along the line past each end, over the vertices with
 more than half their weight on it. What the moves read: the thighs' front (thigh_top: seated, the thigh's top above its
-joint); for #81, the torso's front (spine, hips) and the arms' thickness (uarm, farm). Without the file the moves take
-the grey parts' radii (thigh_top is thigh_r). from_record(block, height, extents) turns it into body units, P['extents'].
+joint); the lie, every bone's box (extent_corners: the body's lowest point, lying); the crossed arms, the torso's front
+(spine, hips) and the arms' depth (uarm, farm). The farthest vertex each way, not a percentile: figure_check measures the
+lowest vertex and the parts' penetration by vertex, so a stray vertex the moves left out would be the one that sinks.
+Without the file the moves take the grey parts' radii (thigh_top is thigh_r). from_record(block, height, extents) turns
+it into body units, P['extents'].
 
     from_landmarks(L, height, fit=) -> record   rig_fit.landmarks()' dict of a T-pose mesh: the spike's joint formulas, the
                                             arms then turned to hang as the kit's (shoulder kept, lengths kept)
@@ -35,6 +38,9 @@ the grey parts' radii (thigh_top is thigh_r). from_record(block, height, extents
     bones(P) -> {bone: (head, tail, parent)}   the armature to build (the mannequin: BONES itself)
     map(P, p) -> p                          a mannequin body point moved onto this figure (the mannequin: p itself)
     hand(P, preset, x, tip) -> tip          a HANDS fingertip on this figure, inside its reach
+    elbow(P, preset, x, pole) -> pole       a HANDS elbow pole on this figure
+    crossed(P, x) -> (tip, pole)            'crossed' in front of a thick torso and arms (the extents')
+    extent_corners(P, bone) -> [point]      a bone's extents as the 16 corners of a box about its rest line
     lap(P, x) -> (tip, short)               'lap's fingertip on the thigh's top, slid back toward the hip into reach
     sit_root_z, sit_feet, walk_defaults, walk_drop, toe_pitch, reach_past   the helpers' sums"""
 import json, math
@@ -54,6 +60,9 @@ SIDES = (('L', 1), ('R', -1))
 SOURCES = ('landmarks', 'rig', 'manual')
 KEYS = ('source', 'fit', 'bones', 'eyes', 'head_top', 'thigh_r', 'half_width', 'half_depth')   # the record's
 REACH = 0.98          # a hand or foot target is kept inside this much of its chain's length
+# the grey figure's parts (figures.py builds them; a fitted figure's keep these radii, its thighs aside): the torso's
+# ellipsoids' radii (x, y, z) and the limbs' radii
+BODY = dict(chest=(0.16, 0.1, 0.14), belly=(0.135, 0.09, 0.11), pelvis=(0.15, 0.1, 0.1), uarm=0.045, farm=0.036, thigh=THIGH_R, knee=0.052, shin=0.046)
 EXTENT_KEYS = ('front', 'back', 'left', 'right', 'up', 'down', 'past_head', 'past_tail')   # an extents file's, per bone (m)
 EXTENT_TOP = ('fit', 'height', 'made', 'from', 'bones')
 # the ratios that carry the mannequin's numbers onto a fitted figure, each the mannequin's literal over the length it goes with
@@ -95,7 +104,7 @@ def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit, ext
                 neck_h=b['neck'][0][2], head_base=hb[2], head_len=head_len, head_top=head_top,
                 thigh_r=thigh_r, half_width=half_width, half_depth=half_depth, extents=extents,
                 thigh_top=_avg(lambda s: extents['thigh.' + s]['front']) if extents and all(extents['thigh.' + s]['vertices'] for s in 'LR') else thigh_r,
-                kneel_drop=_avg(lambda s: b['shin.' + s][0][2]) - KNEE_R, lie_lift=(half_depth, half_width), lie_pelvis=hip_h + 0.03,
+                kneel_drop=_avg(lambda s: b['shin.' + s][0][2]) - KNEE_R, lie_pelvis=hip_h + 0.03,
                 head_c=(HEAD_C * head_len, 0.0), eyes=(eyes[2] - hb[2], hb[1] - eyes[1]),
                 top=((head_top - hb[2]) * 0.235 / 0.23, 0.0), chin=(0.005 / 0.23 * head_len, 0.07 / 0.23 * head_len),
                 breadth=(1.05 * half_width, 0.8 * half_width), raised=0.3 * (shoulder_h - hip_h) / 0.44, mid=head_top / 2 - hb[2],
@@ -105,8 +114,8 @@ def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit, ext
 MANNEQUIN = dict(_derive({n: (h, t) for n, (h, t, p) in BONES.items()}, (0, -0.085, 1.588), 1.70, THIGH_R, 0.2, 0.12, 'manual', 'the kit mannequin'),
                  # today's literals, one by one (the derived values above are within 2 % of them; these are what the code keyed)
                  mannequin=True, hip_h=0.92, hip_x=0.09, hip_y=0.0, knee_h=0.5, ankle_h=0.09, leg=LEG, shoulder_h=1.36, shoulder_x=0.18,
-                 neck_h=1.36, head_base=1.47, head_len=0.23, head_top=1.70, thigh_r=THIGH_R, thigh_top=THIGH_R, kneel_drop=0.44, lie_lift=(0.12, 0.2),
-                 lie_pelvis=0.95, head_c=(0.11, 0.0), eyes=(0.118, 0.085), top=(0.235, 0.0), chin=(0.005, 0.07), breadth=(0.21, 0.16),
+                 neck_h=1.36, head_base=1.47, head_len=0.23, head_top=1.70, thigh_r=THIGH_R, thigh_top=THIGH_R, kneel_drop=0.44, lie_pelvis=0.95,
+                 head_c=(0.11, 0.0), eyes=(0.118, 0.085), top=(0.235, 0.0), chin=(0.005, 0.07), breadth=(0.21, 0.16),
                  raised=0.3, mid=-0.62, wk=1.0, lk=1.0, dk=1.0, foot_x=0.1, turn_z=0.15, half_width=0.2, half_depth=0.12)
 
 
@@ -312,9 +321,42 @@ def in_reach(P, side, p):
 
 def hand(P, preset, x, tip):
     """a HANDS preset's fingertip (mannequin body coords) on this figure, inside its reach; 'lap' lands on the fitted thighs
-    (lap()). The mannequin's is tip itself"""
+    (lap()), 'crossed' in front of its torso and arms (crossed()). The mannequin's is tip itself"""
     if is_mannequin(P): return tip
-    return in_reach(P, 'L' if x > 0 else 'R', lap(P, x)[0] if preset == 'lap' else map(P, tip))
+    return in_reach(P, 'L' if x > 0 else 'R', lap(P, x)[0] if preset == 'lap' else crossed(P, x)[0] if preset == 'crossed' else map(P, tip))
+
+
+def elbow(P, preset, x, pole):
+    """a HANDS preset's elbow pole (mannequin body coords) on this figure; 'crossed' in front of its torso (crossed()). The
+    mannequin's is pole itself"""
+    if is_mannequin(P): return pole
+    return crossed(P, x)[1] if preset == 'crossed' else map(P, pole)
+
+
+def crossed(P, x):
+    """the 'crossed' preset's fingertip and elbow pole on a fitted figure (body coords; x = +1 for L, -1 for R): the
+    mannequin's moved onto it (map()), then forward by as much as its torso's front (the spine's or the hips', the
+    farther) and its forearms' depth (the fingertip) or its upper arms' (the pole) are past the grey parts' (BODY: the
+    chest's front, each limb's diameter), so thick arms fold in front of the chest, not through it. Without extents the
+    figure's grey parts are BODY's and it is map()'s"""
+    tip, pole = (map(P, p) for p in HANDS['crossed'](x))
+    E = P.get('extents')
+    if not E: return tip, pole
+    front = max(E['spine']['front'], E['hips']['front'])
+    fwd = lambda limb: (0.0, -max(0.0, front + _avg(lambda s: E[limb + '.' + s]['front'] + E[limb + '.' + s]['back'])
+                                   - BODY['chest'][1] - 2 * BODY[limb]), 0.0)
+    return _add(tip, fwd('farm')), _add(pole, fwd('uarm'))
+
+
+def extent_corners(P, n):
+    """bone n's extents (P.extents) as a box about its rest line (body coords): the 16 corners, past its head and its tail
+    along the line, and each way across it (left, right, front, back, up, down); every vertex with more than half its
+    weight on the bone is inside. [] without extents, or with no vertex on the bone"""
+    e = (P.get('extents') or {}).get(n)
+    if not e or not e['vertices']: return []
+    h, t = bones(P)[n][:2]; d = _unit(_sub(t, h))
+    return [_add(_add(h, _mul(d, a)), (x_, y_, z_)) for a in (-e['past_head'], _len(_sub(t, h)) + e['past_tail'])
+            for x_ in (-e['right'], e['left']) for y_ in (-e['front'], e['back']) for z_ in (-e['down'], e['up'])]
 
 
 def lap(P, x):

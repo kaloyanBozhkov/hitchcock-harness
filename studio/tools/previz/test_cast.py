@@ -67,6 +67,9 @@ class Order(Case):
         self.assertAlmostEqual(r['P']['hip_h'], 0.92, delta=1e-4)            # body units: the mannequin's shape at 0.9 m (records keep 5 places)
         self.assertEqual((r['height'], r['model']['cid'], r['model']['version'], said), (0.9, 'C01', 1, NO_EXTENTS))
         self.assertEqual(r['P']['thigh_top'], r['P']['thigh_r'])              # no extents: the grey radius
+        crossed = tuple(body.map(r['P'], p) for p in body.HANDS['crossed'](1))
+        self.assertEqual(body.crossed(r['P'], 1), crossed)                     # the crossed arms as the grey parts' (mapped)
+        self.assertEqual([body.extent_corners(r['P'], n) for n in body.BONES], [[]] * 16)   # the lie by the grey parts alone
         r2, _ = self.resolve('ANNA')                                           # a tag the cast list does not pin
         self.assertIs(r2['P'], body.MANNEQUIN)
 
@@ -100,6 +103,7 @@ class Extents(Case):
         r, said = self.resolve()
         self.assertEqual(said, '')
         self.assertAlmostEqual(r['P']['thigh_top'], 0.03 * body.H / 0.9, delta=1e-12)
+        self.assertEqual([len(body.extent_corners(r['P'], n)) for n in body.BONES], [16] * 16)   # the lie by every bone's box too
         r2, _ = self.resolve(proportions=body.mannequin_record(0.9))               # the script's own record: no version, no extents
         self.assertIsNone(r2['P']['extents'])
 
