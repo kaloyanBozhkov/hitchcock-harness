@@ -365,6 +365,7 @@ def turntable(mesh, path, height):
     tmp = path + '.views'
     os.makedirs(tmp, exist_ok=True)
     tiles, filled = [], {}
+    mesh.rotation_mode = 'XYZ'                                  # glTF's objects turn by quaternion
     for name, deg in VIEWS:
         mesh.rotation_euler = (0, 0, math.radians(-deg))
         sc.render.filepath = os.path.join(tmp, name + '.png')
