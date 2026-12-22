@@ -331,13 +331,15 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   1. Welded: vertex pairs that are one point (under 0.1 mm) are merged as the import merges them (a user `.blend` may
      have skipped it).
   2. The record's bones are laid out in the T-pose, the arms along the mesh's arm line, and Blender's bone heat weights
-     the mesh. Heat has failed when a vertex has no weight, a kit bone has no vertex at 0.5 or more, or a face's corners
-     share no bone. Then the proxy: a voxel remesh of a copy (its largest dimension / 90), heat weights on it, and a
-     Data Transfer to the mesh (each vertex from the nearest face, groups by name); once more at / 60 when a vertex is
-     still left with none. `check/rig.json` says which won: `heat`, `proxy/90` or `proxy/60`.
+     the mesh. A try fails when a vertex has no weight, a kit bone has no vertex at 0.5 or more (`weak_bones`), or a
+     face's corners share no bone. Then the proxy: a voxel remesh of a copy (its largest dimension / 90), heat weights
+     on it, and a Data Transfer to the mesh (each vertex from the nearest face, groups by name); while it still fails,
+     once more at / 60. The try with the fewest faults is kept (heat on a tie); `check/rig.json` says which (`heat`,
+     `proxy/90` or `proxy/60`), every try's faults, and `weak_bones_after`, the cleaned weights' (a static gate).
   3. Cleaned (`meshfit.clean`), in this order: the head clamp (a vertex above the head base by 0.15 of the head is the
      head's alone, and from the base up to there it blends linearly, so a chibi's big cheeks take no arm or spine
-     weight; a raised hand, out past the shoulder and mostly on its arm, is left alone); the leg clamp (no thigh, shin
+     weight; a raised hand, out past the shoulder, mostly on its arm and nearer its arm's bones than the head bone, is
+     left alone); the leg clamp (no thigh, shin
      or foot weight above halfway from the waist to the shoulder line, fading linearly from the hip joint up to it (the
      waist alone squeezed the blend into the seat, which a swung thigh then stretched), what a vertex
      loses given to its upper-body bones: heat spreads a short-bodied chibi's legs up to its armpits, and a swung thigh
@@ -351,9 +353,12 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   5. The joint test bends the joints as the kit does, not by a fixed 90 degrees. `--bends` (required) is a grey
      control's `figure-check.json` at the version's proportions and height (`figure_check.py --proportions <its
      model.json> --height <h>`): its `bends` are the most the kit swings each joint (its twist about the bone left
-     out): each knee and hip at the sit, each knee, hip and shoulder in the walk, and each elbow at the reaches and in
-     the HANDS presets. Each is swung by that much on both sides, the knee back, the hip, the shoulder and the elbow
-     forward, and measured with `joint_stretch_p99` and `joint_collapse` beside the rest.
+     out): each knee and hip at the sit and at the kneels, each knee, hip and shoulder in the walk, and each elbow at
+     the reaches and in the HANDS presets. Each is swung by that much on both sides, the knee back, the hip, the
+     shoulder and the elbow forward, and measured with `joint_stretch_p99` and `joint_collapse` beside the rest. A bend
+     path B does not know is refused, one line; two bends the same (bone, degrees and split) are tested once. The
+     control must be the version's: `--bends` is refused for the mannequin's run, or when the control's `hip_h`, `leg`,
+     `arm`, `ankle_h`, `thigh_r`, `head_len` or `eyes` differ from the version's by more than 0.001 (body units).
 
   `--skinning` is the Armature modifier's blend: `lbs` (linear, the default) or `dqs` (preserve volume, dual
   quaternions). It is used for the turn to rest and the joint test, and recorded as `rig.skinning`, which the beauty
@@ -383,17 +388,18 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `zero_weight` | vertices whose weights add up to 1e-4 or less | 0 | 0 |
 | `disjoint_faces` | faces whose corners share no bone with a weight of 0.05 or more | 0 | 0 |
 | `head_flaps` | vertices above the head base whose `head` weight is under 1 (B: above the base by 0.15 of the head, under 0.95) | 0 | 0 |
+| `weak_bones` | kit bones with no vertex at 0.5 or more (they move nothing of their own), after the cleanup | — | 0 |
 | `edge_stretch_max` | the most an edge (longer than 0.1 mm; B: 1 mm, a shorter sliver's ratio shows nothing) is stretched, posed over rest | ≤ 1.01 | reported, with its worst edges (`worst_edges`: ratio, rest length, place, bones) |
 | `edge_stretch_p999` | the 99.9th percentile of the same, over edges of 1 mm or more (a few hidden edges, under the head's overhang, stretch alone) | — | ≤ 2.0 |
-| `edge_stretch_p99` | the 99th percentile of the same | — | ≤ 1.3 |
+| `edge_stretch_p99` | the 99th percentile of the same (the same edges: B 1 mm or more) | — | ≤ 1.3 |
 | `crack_max` | vertices one point at rest (under 0.1 mm) that ride the same bone: the widest they open | ≤ 0.001 m | ≤ 0.001 m |
 | `head_rigid` | the farthest a head vertex (B: a clamped one) lies from where the head bone's rigid move puts it | ≤ 0.002 m | ≤ 0.002 m |
-| `joint_stretch_p99` | at each kit bend of an elbow, knee or hip, `edge_stretch_p99` over the joint's edges (both ends with 0.1 or more weight on both its bones) | — | ≤ 1.5 |
-| `joint_collapse` | at each kit bend of an elbow, knee or hip, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.75 × the ceiling at that bend |
-| `edge_stretch_max_seated`, `edge_stretch_p999_seated`, `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the three stretch measures at the sit bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the three above | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
-| `edge_stretch_max_swing`, `edge_stretch_p999_swing`, `edge_stretch_p99_swing`, `joint_stretch_p99_swing` | the stretch measures at the walk's hip bends (`rig.py`), and `edge_stretch_p99` in `figure_check.py`'s walk frames, left out of those above | — | reported, "short-torso chibi: hip swing stretches the seat region" |
-| `edge_stretch_max_crossed`, `edge_stretch_p999_crossed`, `edge_stretch_p99_crossed` | the same three in `figure_check.py`'s frames into and out of the crossed-arms HANDS preset | — | reported, "crossed-arms preset: kit fault, tracked in #66" |
-| `edge_stretch_max_lie`, `edge_stretch_p999_lie`, `edge_stretch_p99_lie` | the same three in `figure_check.py`'s lying frames | — | reported, "lie pose: kit fault, tracked in #66; becomes a gate again when #66 lands" |
+| `joint_stretch_p99` | at each kit bend of an elbow, knee, hip or shoulder, `edge_stretch_p99` over the joint's edges (both ends with 0.1 or more weight on both its bones; B 1 mm or more) | — | ≤ 1.5 |
+| `joint_collapse` | at each kit bend of an elbow, knee, hip or shoulder, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.75 × the ceiling at that bend |
+| `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the two p99s over the lower body's edges (both ends ride the hips, a thigh, a shin or a foot, or rest below the waist) at the sit and kneel bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the two above; the rest of the body's edges stay gated | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
+| `edge_stretch_p99_swing`, `joint_stretch_p99_swing` | the same, at the walk's hip bends (`rig.py`) and in the walk's frames (`figure_check.py`) | — | reported, "short-torso chibi: hip swing stretches the seat region" |
+| `edge_stretch_p99_crossed` | `edge_stretch_p99`, the whole body, in `figure_check.py`'s frames into and out of the crossed-arms HANDS preset | — | reported, "crossed-arms preset: kit fault, tracked in #66" |
+| `edge_stretch_p999_lie`, `edge_stretch_p99_lie` | the two, the whole body, in `figure_check.py`'s lying frames (the one place p999 is not a gate) | — | reported, "lie pose: kit fault, tracked in #66; becomes a gate again when #66 lands" |
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
 | `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m | — |
 | `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
@@ -402,29 +408,31 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 **Path B's ceiling.** A joint bent θ degrees can keep, at best, `cos²(θ/2)` of a joint vertex's distance from its
 bones by a linear blend, `cos(θ/2)` preserving volume: the vertex on the inside of the joint's plane, weighted half on
 each bone, lands there (`meshfit.collapse_ceiling`; 0.5 and 0.71 at 90 degrees). Real weights fall short of it, so
-the limit is 0.75 of it at the kit's own bend.
+the limit is 0.75 of it at the kit's own bend. The ceiling is worked out for a limb, a tube about its bones with the
+joint on its plane (an elbow, a knee); at the hip and the shoulder, where the body's mass is not such a tube, 0.75 of
+it is empirical: what cute-tripo's hips and shoulders kept (0.60 to 0.85), not a bound.
 
 **Path B: what is gated and what is reported.** `checks.weights` passes only when every gate holds:
 
-- **Gated, everywhere:** `zero_weight`, `disjoint_faces`, `head_flaps` (the static three), `crack_max`, `head_rigid`,
-  and `joint_collapse` at every kit bend (0.75 of the ceiling at that bend), the walk's hip included.
-- **Gated in `rig.py`'s joint test** at the elbows (reach, HANDS), the walk's knees and shoulders: `edge_stretch_p999`
-  ≤ 2.0, `edge_stretch_p99` ≤ 1.3, `joint_stretch_p99` ≤ 1.5.
-- **Gated in `figure_check.py`** in every frame but the seated, kneeling, lying and crossed-arms ones: `edge_stretch_p999` ≤ 2.0,
-  and `edge_stretch_p99` ≤ 1.3 outside the walk too.
+- **Gated, everywhere:** `zero_weight`, `weak_bones`, `disjoint_faces`, `head_flaps` (the static four), `crack_max`,
+  `head_rigid`, and `joint_collapse` at every kit bend (0.75 of the ceiling at that bend), the walk's hip, the sit and
+  the kneel included.
+- **`edge_stretch_p999` ≤ 2.0, gated everywhere** (every joint test bend, every `figure_check.py` frame) but lying.
+- **`edge_stretch_p99` ≤ 1.3 and `joint_stretch_p99` ≤ 1.5, gated** at the elbows (reach, HANDS), the walk's knees and
+  shoulders, and in every `figure_check.py` frame but the crossed-arms and lying ones; in the seated, kneeling and
+  walking ones, and at the sit, kneel and walk-hip bends, for the upper body's edges (the lower body's are reported).
 - **Reported, never a fail, each with its note**, because the stills show them and nothing but the model's shape or
   the kit's pose would change them:
-  - `<metric>_seated`, the stretch at the sit bends and in the seated and kneeling frames: "seated or kneeling stretch
-    at short legs under an apron or skirt; known limit". The hem is welded over the legs, and the knee sits about where
-    the hem ends.
-  - `<metric>_swing`, the stretch at the walk's hip bends: "short-torso chibi: hip swing stretches the seat region". A
-    chibi's hip joint sits a few centimetres under its belly, and a thigh swung 50 degrees stretches the seat above it,
-    even with the leg clamp's blend widened up the body. In `figure_check.py` the walk's frames report
-    `edge_stretch_p99` the same way; their `edge_stretch_p999` and the walk hip's `joint_collapse` stay gates.
-  - `<metric>_lie`, the stretch in the lying frames: "lie pose: kit fault, tracked in #66; becomes a gate again when
-    #66 lands".
-  - `<metric>_crossed`, the stretch into and out of the crossed-arms HANDS preset: "crossed-arms preset: kit fault,
-    tracked in #66" (it pushes a thick arm through the chest). A gate again when #66 lands.
+  - `<p99>_seated`, the lower body's p99s at the sit and kneel bends and in the seated and kneeling frames: "seated or
+    kneeling stretch at short legs under an apron or skirt; known limit". The hem is welded over the legs, and the knee
+    sits about where the hem ends.
+  - `<p99>_swing`, the lower body's p99s at the walk's hip bends and in the walk's frames: "short-torso chibi: hip
+    swing stretches the seat region". A chibi's hip joint sits a few centimetres under its belly, and a thigh swung 50
+    degrees stretches the seat above it, even with the leg clamp's blend widened up the body.
+  - `edge_stretch_p99_crossed`, the whole body into and out of the crossed-arms HANDS preset: "crossed-arms preset: kit
+    fault, tracked in #66" (it pushes a thick arm through the chest). A gate again when #66 lands.
+  - `edge_stretch_p999_lie` and `_p99_lie`, the whole body lying: "lie pose: kit fault, tracked in #66; becomes a gate
+    again when #66 lands".
   - `edge_stretch_max` everywhere, with its worst edges (`worst_edges`): the few most stretched edges hide under the
     head's overhang or in the seat, and the 99.9th percentile gates instead.
 
