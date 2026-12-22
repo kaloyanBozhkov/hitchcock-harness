@@ -507,8 +507,8 @@ def loose_zones(zone, part, share=LOOSE):
 
 def seam_joints(v, zone, seam, L):
     """The T-pose joints {bone: (head, tail)} of a cut mesh (each vertex's zone and seam): a rigid part turns about the
-    middle of its seam (the box of the child side's seam vertices on the cut it meets its parent on), so its seam stays
-    on its parent's. The shoulder sits L's clearance out from the cut, level with the arm's seam; the left and right are
+    middle of its seam (the mean of the child side's seam vertices on the cut it meets its parent on, as seam_detach
+    measures it), so its seam stays on its parent's. The shoulder sits L's clearance out from the cut, level with the arm's seam; the left and right are
     mirrored (their mean); the spine, neck and head on x 0, the head upright; the tips (hand, toes, head top) as
     from_landmarks puts them, in line with their joint; a joint with no seam (a whole loose piece) where from_landmarks
     puts it"""
@@ -519,7 +519,7 @@ def seam_joints(v, zone, seam, L):
     def mid(child, x, y, z):
         axis, at = seam_plane(PARENT[child], child, L)
         m = (zone == ZONES.index(child)) & (seam > 0) & (np.abs(v[:, axis] - at) < 10 * EPS)
-        c = (v[m].min(0) + v[m].max(0)) / 2 if m.any() else np.array([x, y, z], float)
+        c = v[m].mean(0) if m.any() else np.array([x, y, z], float)
         c[axis] = at
         return c
     J = {}

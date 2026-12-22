@@ -443,10 +443,10 @@ if CONTROL:
 # ---------------------------------------------------------------- the stills and the record
 sd_ = os.path.join(S.outdir, 'check'); stills = {}
 cd = bpy.data.cameras.new('sheet'); c = bpy.data.objects.new('sheet', cd); S.sc.collection.objects.link(c); cd.lens = 35
-for o in bpy.data.objects:          # the walls and ceiling out of the way, the furniture kept
-    if '-wall' in o.name or '-ceiling' in o.name: o.hide_render = True
+for o in bpy.data.objects:          # the walls, the ceiling and the table out of the way, the chair kept
+    if '-wall' in o.name or '-ceiling' in o.name or o.name.split('-')[0] == 'table': o.hide_render = True
 for pose, t_ in SHEET:
-    at(t_); mid = bw('hips'); fac = math.radians(facing_now(arm, t_) - 35)
+    at(t_); mid = bw('hips'); mid.z = (mid.z + bw('head', True).z) / 2; fac = math.radians(facing_now(arm, t_) - 35)
     d_ = 2.6 * HT / 1.7 + 0.6
     c.location = mid + Vector((math.cos(fac) * d_, math.sin(fac) * d_, 0.25 * HT))
     c.rotation_euler = (mid - c.location).to_track_quat('-Z', 'Y').to_euler()
