@@ -258,7 +258,7 @@ def hand(P, preset, x, tip):
     if is_mannequin(P): return tip
     if preset == 'lap':
         thigh = _avg(lambda s: _bone_len(bones(P), 'thigh.' + s))
-        p = (x * P['hip_x'] * 0.12 / 0.09, -thigh * 0.38 / 0.4205, P['hip_h'] + P['thigh_r'] * 0.08 / THIGH_R)
+        p = (x * P['hip_x'] * 0.12 / 0.09, -thigh * 0.38 / 0.4205, P['hip_h'] + P['thigh_r'])   # the thigh's top: as high as its back is low
     else:
         p = map(P, tip)
     return in_reach(P, 'L' if x > 0 else 'R', p)
