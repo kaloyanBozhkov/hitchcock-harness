@@ -14,7 +14,8 @@ The 16 bones are the truth; every length a helper needs is derived from them.
 
     from_landmarks(L, height, fit=) -> record   rig_fit.landmarks()' dict of a T-pose mesh: the spike's joint formulas, the
                                             arms then turned to hang as the kit's (shoulder kept, lengths kept)
-    from_rest_bones(bones, height) -> record   an existing rig's rest bones {kit bone: (head, tail)} in metres (path C)
+    from_rest_bones(bones, height) -> record   an existing rig's rest bones {kit bone: (head, tail)} in metres (paths A, C, D)
+    hang_arms(bones) -> bones               T-pose bones with the arms turned to hang as the kit's (paths A and D, rig.py)
     mannequin_record(height=1.70) -> record    the mannequin as a record (a fitted figure with the mannequin's shape)
     load(path, height=None) -> record       a fixture (landmarks), a record, a model.json's block, or 'mannequin'
     from_record(block, height=None) -> P    body-unit proportions; height: the model's (default the record's head_top)
@@ -144,6 +145,19 @@ def from_landmarks(L, height, fit='body.from_landmarks v1'):
 def from_rest_bones(bones, height, source='rig'):
     """a record from a rig's rest bones {kit bone: (head, tail)} in metres, in the kit's rest pose, `height` tall"""
     return _record({n: (_tup(bones[n][0]), _tup(bones[n][1])) for n in BONES}, float(height), float(height), source, 'body.from_rest_bones v1')
+
+
+def hang_arms(bones):
+    """bones {kit bone: (head, tail)} with each arm turned to hang along the kit's rest arm, the shoulder and each bone's
+    length kept (as from_landmarks turns them): a T-pose rig's joints in the kit's rest pose (rig.py, paths A and D)"""
+    out = dict(bones)
+    for s, _ in SIDES:
+        p = _tup(bones['uarm.' + s][0])
+        for n in ('uarm.', 'farm.', 'hand.'):
+            h0, t0 = BONES[n + s][:2]
+            q = _add(p, _mul(_unit(_sub(t0, h0)), _len(_sub(_tup(bones[n + s][1]), _tup(bones[n + s][0])))))
+            out[n + s], p = (p, q), q
+    return out
 
 
 def mannequin_record(height=H):
