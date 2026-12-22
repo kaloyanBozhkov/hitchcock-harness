@@ -4,7 +4,7 @@ studio/tools/blender/figure_check.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/figure_check.py -- --film <scratch film> [--name <label>]
         [--proportions <fixture.json | mannequin> | --glb <file.glb> --turn <deg> --path A|B [--budget <tris>]]
         [--height <m>] [--res 240] [--samples 4] [--make-model] [--beauty draft] [--model <CID>@<N> | --preview <CID>@<N>]
-        [--control <json>] [--extents <v<N>/check/extents.json>]
+        [--extents <v<N>/check/extents.json>]
 The figure (BAKER): the plain mannequin (neither flag: the control), a grey mannequin in a fixture's proportions
 (tools/previz/fixtures/proportions/, fitted by kit/body.py at --height), or a GLB loaded, measured (spike/rig_fit.py's
 helpers, used here as fixtures), fitted (body.from_landmarks), built (figure(proportions=)), its mesh turned to the kit's rest
@@ -45,12 +45,12 @@ reach.elbow, hands.elbow}: {deg, where}); rig.py --path B bends a model's joints
 A bound character's worst rig.edge_stretch_max frame also gets its 20 most stretched edges in "worst_edges" (each one's
 ratio, rest length, rest middle and the two ends' bones). --still <seconds>: also still-<s>.png (the sheet's framing,
 from the other side), still-<s>-hips.png and still-<s>-shoulders.png (close), to look at a fault's frame.
---control <figure-check.json>: a grey figure's run with the same proportions (--proportions <the model.json> --height
-<h>). A measure that fails here and there, and is no worse than there by more than 0.02 m, 2 degrees or the same
-count, is waived (the kit's moves fail it, not the skinning: #15); never a rig.* measure.
+A version's grey control is this run with its proportions (--proportions <the model.json> --height <h>, with --extents
+when it has them): its "bends" are rig.py's --bends. Nothing is waived: --control (a control's run, whose failures a
+bound run's matched) is gone with #88, every bound fixture passing whole.
 --extents <v<N>/check/extents.json> (with --proportions): the grey control takes its version's extents (rig.py
 --extents), as the version's grey previz in a film does (kit/cast.py), so it keys the moves the bound run keys.
-hands.lap_*_to_thigh_top above +0.05 (the hand too high) is out_of_reach, not a failure and never waived, when the
+hands.lap_*_to_thigh_top above +0.05 (the hand too high) is out_of_reach, not a failure, when the
 figure's arm cannot reach any point of its thigh's top (body.lap()), the kit said so (its lap WARN line) and the posed
 arm is at full stretch (its fingertip at least 0.97 of REACH of the arm's length from the shoulder): the gap is the
 measure's out_of_reach (m), and figure-check.json lists them in "out_of_reach". Its "extents" names the --extents file.
@@ -68,7 +68,7 @@ level feet stand 2 to 4 mm above the floor in the walk (walk.lowest_point +0.002
 not a fault.
 It writes <film>/previz/FIGCHK-<name>/figure-check.json (each measure: value, limit, pass), the facts, and six stills
 (sheet-<pose>.png: stand, walk, sit, reach, look, kneel) tiled 3 by 2 in rig-sheet.png, and prints FIGURE CHECK PASS or
-FAIL <n failed> (exit 1); waived measures are named, and pass."""
+FAIL <n failed> (exit 1); out_of_reach measures are named, and pass."""
 import datetime, json, math, os, shutil, statistics, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -94,7 +94,8 @@ KITCHEN = {"floor": [0, 0, 4, 3], "height": 2.6, "wall": 0.15,
 CUP, AWAY, SPOT = (2.25, 1.55, 0.80), (3.6, 0.4, 1.4), (1.0, 0.8)
 PRESETS = ('side', 'front', 'behind', 'hips', 'lap', 'crossed', 'pockets', 'wrists_front')
 T_END = 27.0
-GLB, PROP, H_ARG, MODEL, CONTROL = arg('--glb'), arg('--proportions'), arg('--height'), arg('--model'), arg('--control')
+GLB, PROP, H_ARG, MODEL = arg('--glb'), arg('--proportions'), arg('--height'), arg('--model')
+if arg('--control'): sys.exit('figure_check: --control is gone (#88): nothing is waived, every measure passes on its own')
 PREVIEW, EXTENTS = arg('--preview'), arg('--extents')
 NAME = arg('--name') or ('model-' + MODEL.replace('@', '-v') if MODEL else 'preview-' + PREVIEW.replace('@', '-v') if PREVIEW else 'glb-' + os.path.basename(GLB)[:-4] if GLB else
                          os.path.basename(PROP or 'mannequin').replace('.json', '')) + ('-%s' % H_ARG if H_ARG else '')
@@ -638,26 +639,6 @@ if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
         measure('face.lids_closed', shut_, '>= 0.01 (hh_blink 1: the lids over the eyes)', shut_ >= 0.01)
 
 
-# ---------------------------------------------------------------- the control's waivers
-def badness(m):
-    """how far a measure is from passing, by its limit's kind (None: not a number)"""
-    v, lim = m['value'], str(m['limit'])
-    if v is None or isinstance(v, bool): return None
-    return -v if lim.startswith('>=') else v if lim.startswith('<=') else abs(v)
-
-
-if CONTROL:
-    with open(CONTROL) as fh: CTL = json.load(fh)['measures']
-    for k_, m in M.items():
-        c = CTL.get(k_)
-        if m['ok'] or m.get('out_of_reach') or k_.startswith('rig.') or not c or c['ok']: continue
-        if isinstance(m['value'], bool) or isinstance(c['value'], bool): same = m['value'] == c['value']
-        else:
-            b, bc = badness(m), badness(c)
-            tol = 2.0 if 'angle' in k_ else 0 if isinstance(m['value'], int) and isinstance(c['value'], int) else 0.02
-            same = b is not None and bc is not None and b <= bc + tol
-        if same: m['waived'] = True; m['control'] = c['value']
-
 WORST_EDGES = None           # the worst rig.edge_stretch_max frame's 20 most stretched edges
 if CHAR and fit_rec and RIG.get('edge_stretch_max', (0, 0, 0, None))[3]:
     fr = RIG['edge_stretch_max'][3]; S.sc.frame_set(fr)
@@ -708,23 +689,21 @@ def tile(paths, out, cols=3):
 
 
 sheet = tile([stills[p_] for p_, _ in SHEET], os.path.join(sd_, 'rig-sheet.png'))
-waived = sorted(k_ for k_, v in M.items() if v.get('waived'))
 out_of_reach = sorted(k_ for k_, v in M.items() if v.get('out_of_reach'))
-failed = sorted(k_ for k_, v in M.items() if not v['ok'] and not v.get('waived') and not v.get('out_of_reach'))
+failed = sorted(k_ for k_, v in M.items() if not v['ok'] and not v.get('out_of_reach'))
 outj = os.path.join(S.outdir, 'figure-check.json')
 with open(outj, 'w') as fh:
     json.dump(dict(name=NAME, figure='glb %s path %s' % (os.path.basename(GLB), arg('--path') or 'A') if GLB else 'model %s' % MODEL if MODEL else
                    'preview %s' % PREVIEW if PREVIEW else (PROP or 'mannequin'), **({'preview': PV[0]['preview'], 'preview_failed': PV[0]['failed']} if PV else {}),
                    height=HT, scale=s, proportions=None if P['mannequin'] else {k_: P[k_] for k_ in ('hip_h', 'leg', 'arm', 'ankle_h', 'thigh_r', 'head_len', 'eyes')},
-                   rig_kind=KIND, control=CONTROL, extents=EXTENTS, build_s=t_build,
-                   bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, worst_edges=WORST_EDGES, failed=failed, waived=waived, out_of_reach=out_of_reach, measures=M, stills=stills, sheet=sheet), fh, indent=1)
+                   rig_kind=KIND, extents=EXTENTS, build_s=t_build,
+                   bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, worst_edges=WORST_EDGES, failed=failed, out_of_reach=out_of_reach, measures=M, stills=stills, sheet=sheet), fh, indent=1)
 if PINNED:
     vck = os.path.join(PINNED[2], 'check'); os.makedirs(vck, exist_ok=True)
     for f_ in (outj, sheet): shutil.copyfile(f_, os.path.join(vck, os.path.basename(f_)))
     print('FIGURE CHECK copied figure-check.json and rig-sheet.png to %s' % vck)
-for k_ in sorted(M): print('MEASURE %-42s %-10s %-40s %s' % (k_, M[k_]['value'], M[k_]['limit'], 'ok' if M[k_]['ok'] else 'waived' if M[k_].get('waived') else
-                                                              'out_of_reach' if M[k_].get('out_of_reach') else 'FAIL'))
-print('FIGURE CHECK %s -> %s' % (('PASS' + (' (waived: %s)' % ', '.join(waived) if waived else '') + (' (out of reach: %s)' % ', '.join(out_of_reach) if out_of_reach else '')) if not failed else
+for k_ in sorted(M): print('MEASURE %-42s %-10s %-40s %s' % (k_, M[k_]['value'], M[k_]['limit'], 'ok' if M[k_]['ok'] else 'out_of_reach' if M[k_].get('out_of_reach') else 'FAIL'))
+print('FIGURE CHECK %s -> %s' % (('PASS' + (' (out of reach: %s)' % ', '.join(out_of_reach) if out_of_reach else '')) if not failed else
                                  'FAIL %d failed: %s' % (len(failed), ', '.join(failed)), outj))
 sys.stdout = TEE.out
 sys.exit(1 if failed else 0)

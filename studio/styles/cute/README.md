@@ -20,4 +20,5 @@ light, a 2D mouth that speaks every sound. The schema of every key is in `tools/
   are asked for a closed mouth, so the mouth card speaks for them; a model with viseme keys of its own uses them instead.
   The images are smooth art (256 x 128, `Linear`, the ink line in the outline's colour) on a card feathered at its edge,
   over the face's own colours behind the card, the painted mouth filled with the skin around it (`tools/blender/face.py`).
+  The blink: a feathered lid over each painted eye, a downward arc in the ink colour.
 - **Sample still**: comes with M3.2.

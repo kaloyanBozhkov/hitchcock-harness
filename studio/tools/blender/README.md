@@ -631,18 +631,18 @@ The seam metrics find the seams by the mesh's `rig_seam` point attribute, which 
 index (in `meshfit.ZONES`) of the bone across the seam, plus 1; 0 elsewhere. A mesh without it has no seams to measure
 by: `seam_detach`, `penetration_outside_joint` and `joint_overlap` are `None`, "no seams", and never pass.
 
-`figure_check.py --model C01@<N> --control <figure-check.json>` proves a rigged version in the kit: it pins BAKER to
+`figure_check.py --model C01@<N>` proves a rigged version in the kit: it pins BAKER to
 that version in the film's `blender/cast.json`, runs the beauty pass's swap, adds the `rig.*` measures (the static
 ones once, the posed ones at the six sheet poses and every 12 frames, each the worst) and tiles the six stills into
-`rig-sheet.png`; it copies `rig-sheet.png` and `figure-check.json` to `v<N>/check/`. The control is the grey figure with
-the same proportions (`figure_check.py --proportions <its model.json> --height <h>`, with `--extents
-<v<N>/check/extents.json>` when the version has them, so it keys the moves the version's grey previz keys): a measure that fails in both, and
-is no worse than the control by more than 0.02 m, 2 degrees or the same count, is `waived` (the kit's moves fail it,
-not the skinning); a `rig.*` measure never is. Every run also writes the kit's `bends` (the most each knee, hip, shoulder and
-elbow turns at the sit, the walk, the reaches and the HANDS presets): a control's are path B's `--bends`.
-`hands.lap_*_to_thigh_top` above +0.05 (the hand too high) is `out_of_reach`, a status of its own (not failed, never
-`waived`), when the figure's arms cannot reach any point of its thighs' top (`body.lap()`, the gap in metres in the
-measure's `out_of_reach`), the kit printed its lap WARN and the posed arm is at full stretch (the fingertip at least 0.97
+`rig-sheet.png`; it copies `rig-sheet.png` and `figure-check.json` to `v<N>/check/`. Nothing is waived: every
+measure passes on its own (#88 removed `--control`, which waived a measure the grey control failed as badly, once every
+bound fixture passed whole). The control is the grey figure with the same proportions (`figure_check.py --proportions
+<its model.json> --height <h>`, with `--extents <v<N>/check/extents.json>` when the version has them, so it keys the
+moves the version's grey previz keys). Every run also writes the kit's `bends` (the most each knee, hip, shoulder and
+elbow turns at the sit, the walk, the reaches and the HANDS presets): a control's are path B's `--bends`. A version
+whose eyes `face.py` measured needs its control made again (`rig.py`'s `--bends` checks the control's `eyes`).
+`hands.lap_*_to_thigh_top` above +0.05 (the hand too high) is `out_of_reach`, a status of its own (not failed), when the
+figure's arms cannot reach any point of its thighs' top (`body.lap()`, the gap in metres in the measure's `out_of_reach`), the kit printed its lap WARN and the posed arm is at full stretch (the fingertip at least 0.97
 of `REACH` of the arm's length from the shoulder): a chibi whose hanging hands are at its belly (the cute fixture, the
 old cute style; #66). Its figure-check.json lists them in `out_of_reach`.
 
@@ -664,7 +664,7 @@ film under `studio/scratch.nosync/` only (elsewhere it is refused), binds the ri
 whatever the gates say and writes it only to `vN/preview/`: `<CID>-preview-vN.blend`, `rig.json` (the facts
 `check/rig.json` would hold) and `preview.json`, the record it would have, marked `"preview": "failed gates"` (or
 `"gates pass"`) with the measures past their limits. `model.json`, the version's `.blend` and `check/` are never
-touched, and it exits 0. `figure_check.py --film <film> --preview C01@N [--control <figure-check.json>]` builds the
+touched, and it exits 0. `figure_check.py --film <film> --preview C01@N` builds the
 figure in the preview's proportions, swaps its mesh in (`kit/cast.py` `swap()`), measures it as `--model` does, and
 writes, besides the sheet, `still-<pose>.png`, `still-<pose>-hips.png` and `still-<pose>-shoulders.png` at the walk,
 the sit, the kneel and the reach; its `figure-check.json` says `preview` and the gates it failed, and nothing is
@@ -674,20 +674,23 @@ Path A has no preview: it writes its rig, pass or fail.
 
 ### Faces
 
-`face.py` gives a rigged version its mouth (#15; the eyes and the blink come with #88, shape keys with #89). From the
-sandbox: `python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/face.py -- --film <film> --cid
-C01 [--version N] [--route texture|none] [--mouth X,Z] [--mouth-w W] [--images <folder>] [--again]`. The order is
-import, rig, face: path A cuts every mesh in the file, and the card rides the rig's head bone. It writes in place, as
-`rig.py` does: the version's `.blend` (the body and the face meshes, the images packed), `model.json` (`face` and
-`checks.mouth`), `v<N>/face/<name>.png` (the mouth images) and `v<N>/check/`: `face.json` (the facts), `face-front.png`
-and `mouth-sheet.png`.
+`face.py` gives a rigged version its mouth, its blink and its measured eyes (#15: the mouth #87, the eyes and the blink
+#88, shape keys come with #89). From the sandbox: `python3 scripts/blender-runner/submit.py blender --script
+studio/tools/blender/face.py -- --film <film> --cid C01 [--version N] [--route texture|none] [--mouth X,Z] [--mouth-w W]
+[--eyes XL,ZL,XR,ZR] [--no-blink] [--images <folder>] [--again]`. The order is import, rig, face: path A cuts every
+mesh in the file, and the card rides the rig's head bone. It writes in place, as `rig.py` does: the version's `.blend`
+(the body and the face meshes, the images packed), `model.json` (`face`, `checks.mouth` and `proportions.eyes`),
+`v<N>/face/<name>.png` (the mouth images, and `lid-L.png`, `lid-R.png`) and `v<N>/check/`: `face.json` (the facts),
+`face-front.png` and `mouth-sheet.png`.
 
 - **The route**: `--route`, else the style's `face.mouth`. `texture` needs a face surface in front at the mouth.
   `none` writes `face {mouth: none, blink: none}` and `checks.mouth: n/a`, for a character that does not speak.
 - **Finding the mouth**: a 160 x 160 grid of front rays over the head box (the head bone's span, the mesh's width above
   the head base) samples each hit's base colour (the image at its UV, else the material's colour). The skin is their
   median; features are hits more than ΔE 18 from it, in 4-connected pieces. Two pieces mirrored about the centre line
-  are a pair (eyes, brows, cheeks); the eyes are the best pair in the upper 65 % of the head. The mouth is the largest
+  are a pair (eyes, brows, cheeks); the eyes are the best pair in the upper 65 % of the head, or, when that pair is thin
+(each no taller than 0.6 of its width: brows) and another pair sits right under it, that pair (cute-v2's eyes are
+under its brows and below the 65 % line). The mouth is the largest
   piece below the eyes that is in no pair, its middle within 20 % of the head's width of the centre line. Not found,
   it goes at the art set's head ratio (0.23 of the head's height above its base for pixel art, 0.30 for smooth) with a
   WARN. `face-front.png` draws the face map with what was found (the mouth red, the eyes blue, the card green) on a grid
@@ -718,16 +721,33 @@ and `mouth-sheet.png`.
   its backing is not opaque), and every image shows (the sheet's front tiles differ over the card); else `fail` with
   the reasons (`FACE C01 v<N> fail …`, exit 0: written). `face.json` also gives the card's `relief_m` (how far the face
   behind it ranges front to back) and the mouth's `mouth_depth_m` (how far the painted mouth lies behind the skin).
-- **The sheet**, `mouth-sheet.png`: a column per image, its letters (`C D -> open`) under the front tile, front over
-  three-quarter, 384 px each, the model's own materials under the turntable's neutral light (#17 brings the style's
-  look). Each tile is made by keying `hh_mouth` to its image, as #22 keys it. `face.sheet()` is the same render for #37.
+- **The eyes** (#88): the pair found, or `--eyes XL,ZL,XR,ZR` (each eye's middle in `face-front.png`'s numbers, the
+  figure's left eye first; `face.json` says `found_by: painted | given | none`). `proportions.eyes` becomes the face's
+  surface between them (a front ray) moved 5 mm x (height / 1.70) into the head; its `fit` gets ` + eyes face.py v1`,
+  and the bones and `head_top` stay. So `look_at`, eyelines and focus land on the painted eyes. The version's grey
+  control is then stale (`rig.py`'s `--bends` checks its `eyes`): the run prints the `figure_check.py` line that makes
+  it again. Without eyes, `proportions.eyes` keeps its head ratio.
+- **The lids** `<CID>-lids` (#88), when there are eyes, the style's `face.blink` is on and `--no-blink` is not given:
+  a patch per eye, the eye's box x 1.25, built as the card is (the face sampled eight times a quad), each showing a
+  closed lid over the card's backing (the skin around that eye; smooth art: the face behind it, feathered): pixel art
+  a 1-row dark bar across the middle, smooth art a downward arc in the ink colour. Its basis shape puts every vertex at
+  the head bone's base, inside the head, so nothing covers the eyes; its `closed` shape key is the patches, and the
+  key's value is driven by the mesh's `hh_blink` (no Python expression). `swap()` sets each mesh's transform, so the
+  lids hide by shape, not by scale. Measured closed: within 3 mm of the face at rest, looking and nodding (plus the
+  painted eyes' relief when they are moulded, 15 mm at most: cute-v2's stand 10 mm proud, with a WARN), and every
+  feature cell of the eyes covered; open: every vertex at the base. `face.json`'s `checks.lids` says pass or fail (a
+  fail fails the run's line). No eyes found gives `blink: none` and a WARN (#15's Q4).
+- **The sheet**, `mouth-sheet.png`: a column per image, its letters (`C D -> open`) under the front tile, then `blink`
+  (`hh_blink` keyed to 1) when there are lids, front over three-quarter, 384 px each, the model's own materials under
+  the turntable's neutral light (#17 brings the style's look). Each tile is made by keying `hh_mouth` (and `hh_blink`)
+  as #22 keys them. `face.sheet()` is the same render for #37.
 - **Refused**, one line each, nothing written: a prop; a locked library version (or one whose `meta.json` cannot be
   read; `face.py` reaches versions through `--film` only, and a film's versions are never locked, so this guards a
   library model's folder handed in another way); an unrigged version ("rig it first");
   an external rig (path C, #13) and a rig of your own (#76); a version whose `face` is set, without `--again` (which
   removes only `<CID>-mouth` and `<CID>-lids`, and the `face/` images no longer named, and does it again); `mouth: bone` (no jaw on the kit rig); `shape_keys`
-  (#89); a mesh with nothing above the record's head base; no face surface in front at the mouth; an image name with
-  no art and no PNG. Exit 0 ok or fail, 1 refused,
+  (#89); a mesh with nothing above the record's head base; no face surface in front at the mouth or the eyes; a
+  malformed `--eyes`; an image name with no art and no PNG. Exit 0 ok or fail, 1 refused,
   2 no such film or version.
 
 **The contract** (#22 keys it, #17 shades it, #37 renders it, #76 reuses it):
@@ -735,13 +755,18 @@ and `mouth-sheet.png`.
 | What | Where | Meaning |
 |---|---|---|
 | `<CID>-mouth` | a mesh in the version's `.blend` | Vertex group `head` at 1.0 on every vertex, so `kit/cast.py` `swap()` binds it and it rides the head. After `swap()` it is `<KEY>.model.<CID>-mouth` (`BAKER.model.C01-mouth`): #22 finds it by `hh_face`, not by its name |
-| `hh_face` | the mesh's custom property | `"mouth"` (15b adds `"lids"`). `figure_check.py` and `rig.py --extents` leave out of the body's measures a mesh marked so and named `…-mouth` or `…-lids`; the no-mannequin check never sees them (never named `*-face*`); `import_model.py` strips every `hh_*` property from an imported file |
+| `<CID>-lids` | a mesh in the version's `.blend` | The blink, when `face.blink` is `texture`: vertex group `head` at 1.0, its basis hidden inside the head, its `closed` shape key over the eyes, driven by `hh_blink` |
+| `hh_face` | the mesh's custom property | `"mouth"` or `"lids"`. `figure_check.py` and `rig.py --extents` leave out of the body's measures a mesh marked so and named `…-mouth` or `…-lids`; the no-mannequin check never sees them (never named `*-face*`); `import_model.py` strips every `hh_*` property from an imported file |
 | `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). #22 keys it `CONSTANT` |
 | `hh_images` | the mesh's custom property | The image names, in `face.images`' order |
-| the material | on the mesh | An atlas of the images, image k in cell k; an Attribute node (Object, `hh_mouth`) moves the UV to its cell, at the style's `texture_filter`. #17 shades it like the model's surfaces, with no outline |
+| `hh_blink` | the lids' custom property, 0 or 1 | 0 open (at rest), 1 closed. #22 keys it `CONSTANT` |
+| the material | on the mesh | An atlas of the images, image k in cell k; an Attribute node (Object, `hh_mouth`) moves the UV to its cell, at the style's `texture_filter` (the lids' UVs name their own cells). #17 shades it like the model's surfaces, with no outline |
 
-`figure_check.py --model C01@N` binds the card with the body and adds `face.follows_head`: its four corners within
-1 mm of where the head carries them, at the sheet's poses and every 12 frames.
+`figure_check.py --model C01@N` binds the card and the lids with the body and adds `face.follows_head`: their four
+corners within 1 mm of where the head carries them, at the sheet's poses and every 12 frames; `face.lids_open` (every
+lid vertex at one point at those frames) and `face.lids_closed` (`hh_blink` 1 shows them), so the driver came through
+the swap. For a version whose `face.json` says its eyes were measured, `eyes.ray_to_face` is held to 0.02 m (0.06
+otherwise) and `eyes.to_painted` holds the kit's eyes within 0.01 m of the face between the painted eyes.
 
 ### Rules
 
@@ -787,7 +812,7 @@ correction). The rules live in `kit/body.py` (`check`).
 | `source` | `landmarks` \| `rig` \| `manual` | What it was measured from |
 | `fit` | string | What wrote it (`body.from_landmarks v1`) |
 | `bones` | all 16 kit bones (`hips spine neck head`, `uarm farm hand thigh shin foot` `.L`/`.R`), each `[[x, y, z], [x, y, z]]` (head, tail) | The source of truth: every length a helper needs comes from them |
-| `eyes` | `[x, y, z]` | The point between the eyes |
+| `eyes` | `[x, y, z]` | The point between the eyes (`face.py` measures it from the painted eyes, #88) |
 | `head_top` | number > 0 | The top of the head; within 0.02 of `height` |
 | `thigh_r` | number > 0 | Seated, the hip joint this far above the cushion |
 | `half_width`, `half_depth` | number > 0 | The torso's half breadths (lying, and the facts' body breadth) |
