@@ -110,7 +110,7 @@ class Quote(Fal):
                         (3, 'checks.proportions is fail (v3): path D rigs a measured T-pose'),
                         (4, f'no cast/C01-anna/model/v4/meshy/C01-v4-rig-in.glb: export it first (on the Mac): {rig_d} 4 --path D --export'),
                         (5, f'v5 has its Meshy rig already (cast/C01-anna/model/source/C01-meshy-rig-v5.glb): nothing to pay for; map it: '
-                            f'{rig_d} 5 --path D --rigged C01-meshy-rig-v5.glb --bends <the control path B used>'),
+                            f'{rig_d} 5 --path D --rigged C01-meshy-rig-v5.glb'),
                         (1, f'v1\'s Meshy rig is quoted already (C01-rig-1): run it after its go: tools/blender/rig_meshy.py run {film} '
                             '--quote C01-rig-1'),
                         (9, 'C01 has no v9 (it has v1, v2, v3, v4, v5)')):
@@ -137,7 +137,7 @@ class Quote(Fal):
         film = os.path.relpath(self.film, STUDIO)
         self.assertEqual(out, f'C01-meshy-rig-v1.glb: fal.ai · Meshy rigging, job {rid}, Meshy task standin-rig-1\n'
                               f'next (on the Mac): .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film {film} '
-                              '--cid C01 --version 1 --path D --rigged C01-meshy-rig-v1.glb --bends <the control path B used>\n')
+                              '--cid C01 --version 1 --path D --rigged C01-meshy-rig-v1.glb\n')
         paid, task = rig_meshy.paid_from_receipt(os.path.join(src, 'C01-meshy-rig-v1.fal.json'))
         self.assertEqual((paid, task), ({'service': 'fal.ai · Meshy rigging', 'endpoint': RIG, 'job_id': rid,
                                          'cost': {'amount': 0.2, 'currency': 'USD'}}, 'standin-rig-1'))
@@ -294,6 +294,34 @@ class BoneMap(unittest.TestCase):
         self.assertEqual([[round(c, 6) for c in p] for p in out['thigh.L']], [[0.115, 0.0, 0.5], [0.1, 0.0, 0.3]])
         self.assertEqual([[round(c, 6) for c in p] for p in out['thigh.R']], [[-0.115, 0.0, 0.5], [-0.1, 0.0, 0.3]])
         self.assertEqual(rig_meshy.joints_off(out, bones), {'uarm.L': 0.0, 'uarm.R': 0.0, 'thigh.L': 0.015, 'thigh.R': 0.015})
+
+    def test_the_head_stands_upright_to_the_top(self):
+        heads = self.arm['heads']
+        bones = rig_meshy.kit_joints(self.map, heads, lambda k: [])
+        up = rig_meshy.upright(bones, 1.0)
+        self.assertEqual(up['head'], (heads['Head'], [heads['Head'][0], heads['Head'][1], 1.0]))
+        self.assertEqual({k: v for k, v in up.items() if k != 'head'}, {k: v for k, v in bones.items() if k != 'head'})
+        self.assertEqual(bones['head'][1], heads['head_end'])             # the input is left as it was
+
+    def test_a_record_from_the_captured_joints_passes_the_check(self):
+        """Meshy's joints, the head upright and the arms hung as the kit's (rig.py's rest_bones), make a record
+        body.check takes (path D's proportions, #72)"""
+        body = model.bodies
+        heads = self.arm['heads']
+        top = max(h[2] for h in heads.values()) + 0.1
+        past = {'hand.L': [[0.44, 0.047, 0.455]], 'hand.R': [[-0.44, 0.047, 0.455]],       # each chain end's vertices past it
+                'foot.L': [heads['LeftToeBase']], 'foot.R': [heads['RightToeBase']]}
+        joints, _ = rig_meshy.symmetrise(rig_meshy.upright(rig_meshy.kit_joints(self.map, heads, lambda k: past.get(k, [])), top))
+        hung = dict(joints)
+        for s, _ in body.SIDES:                              # rest_bones in plain Python: the shoulder and each length kept
+            p = joints['uarm.' + s][0]
+            for n in ('uarm.', 'farm.', 'hand.'):
+                h0, t0 = body.BONES[n + s][:2]
+                q = body._add(p, body._mul(body._unit(body._sub(t0, h0)), body._len(body._sub(joints[n + s][1], joints[n + s][0]))))
+                hung[n + s], p = (p, q), q
+        rec = body.from_rest_bones(hung, top, 'rig')
+        self.assertEqual(body.check(rec, top), [])
+        self.assertEqual(rec['head_top'], round(top, 5))
 
 
 if __name__ == '__main__':

@@ -18,10 +18,12 @@ Path D, in this order (tools/blender/README.md, Rigging, Path D):
      (service_unavailable, a 503) is quoted again once, with the same go (label "... meshy (retry)"), and run when that
      go covers it; the original quote records it (retried_by), and a second retry of the same version is refused
      ("retried once already");
-  4. rig.py --path D --rigged <CID>-meshy-rig-v<N>.glb --bends <the control path B used> maps it (on the Mac).
+  4. rig.py --path D --rigged <CID>-meshy-rig-v<N>.glb writes the record from Meshy's joints (v<N>/meshy/proportions.json)
+     and names its grey control (figure_check.py --proportions <it>); then rig.py --path D --rigged ... --bends <that
+     control's figure-check.json> rigs it (on the Mac, #72).
 Exit codes as tools/fal/fal.py's (0 ok, 1 refused or failed, 2 no such film, 3 waiting for the go, 4 no key, 5 still
 running at fal, 6 the fal balance is used up).
-For rig.py: load_map(), groups(), kit_joints(), symmetrise(), joints_off(), paid_from_receipt(). Standard library
+For rig.py: load_map(), groups(), kit_joints(), symmetrise(), upright(), joints_off(), paid_from_receipt(). Standard library
 only. Tested by tools/blender/test_rig_meshy.py, against tools/fal/standin.py, never the real fal."""
 import argparse, json, math, os, re, sys
 
@@ -92,7 +94,7 @@ def quote(film, cid, n=None, go=None, retry=False):
     src = os.path.join(os.path.dirname(folder), 'source', rigged_name(cid, n) + '.glb')
     if os.path.exists(src):
         raise fal.FalError(f'v{n} has its Meshy rig already ({os.path.relpath(src, film)}): nothing to pay for; map it: '
-                           + rig_d(shown, cid, n, '--rigged', os.path.basename(src), '--bends', '<the control path B used>'))
+                           + rig_d(shown, cid, n, '--rigged', os.path.basename(src)))
     glb = os.path.join(folder, rig_in(cid, n))
     if not os.path.isfile(glb):
         raise fal.FalError(f'no {os.path.relpath(glb, film)}: export it first (on the Mac): ' + rig_d(shown, cid, n, '--export'))
@@ -258,6 +260,13 @@ def symmetrise(bones, within=MIRROR):
     return out, moved
 
 
+def upright(bones, top):
+    """The bones with the head's tail straight above its head, at top (the mesh's): the kit's rest head is upright
+    (body.check: the eyes are measured up it) and reaches the model's top; Meshy's head_end leans and stops short"""
+    h = bones['head'][0]
+    return dict(bones, head=(h, [h[0], h[1], top]))
+
+
 def joints_off(bones, ref):
     """{kit bone: how far its head is from ref's (m)}"""
     return {k: round(math.dist(bones[k][0], ref[k][0]), 4) for k in ref if k in bones}
@@ -288,7 +297,7 @@ def main():
         task = (receipt.get('result') or {}).get('rig_task_id')
         print(f'{receipt["file"]}: {receipt["service"]}, job {receipt["job_id"]}' + (f', Meshy task {task}' if task else ''))
         print('next (on the Mac): ' + rig_d(os.path.relpath(os.path.abspath(A.film)), m['cid'], m['n'], '--rigged',
-                                            os.path.basename(rel), '--bends', '<the control path B used>'))
+                                            os.path.basename(rel)))
 
     fal.exit_on_error(act, ((model.ModelError, 1),))
 
