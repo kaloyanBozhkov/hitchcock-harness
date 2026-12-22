@@ -2,7 +2,7 @@
 grey mannequins, props, lights and cameras by shot. A scene script:
     import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); from kit import *
 (adjust the path to reach tools/previz/), then setup(...), room(...), figure(...), shot(...), run(...). Guide: tools/previz/README.md.
-Outside Blender kit.film (storyboard.py, assemble_film.py), kit.body and kit.cast (but cast.bind) are usable."""
+Outside Blender only kit.film is usable (storyboard.py, assemble_film.py)."""
 try:
     import bpy  # noqa: F401
 except ImportError:
