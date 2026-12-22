@@ -18,8 +18,7 @@ Path A, in this order:
   3. the joints on the seams (meshfit.seam_joints: a rigid part turns about the middle of its seam, so the seam stays
      shut), the arms turned to hang as the kit's (rest_bones: the shoulder and the lengths kept) and the proportions
      rewritten from them (body.from_rest_bones; source landmarks, fit "rig A shoulder clearance, joints on seams v1",
-     the torso's measured half breadths, thigh_r how far the thigh part reaches under the hip joint once its bone lies
-     level, as it does seated);
+     the torso's measured half breadths, thigh_r the thigh part's back behind the hip joint: seated, it is under it);
      to_kit_rest() turns the mesh's arms from the T-pose onto them about their joints;
   4. joint_test(): each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90 degrees
      forward, the neck turned 60 degrees; the tear metrics on each (tear(); meshfit.LIMITS), and the static ones;
@@ -580,11 +579,9 @@ def path_a(mesh, height, folder, info):
     was = tpose_bones(body.from_landmarks(L, L['H']))
     info['joints_from_landmarks_m'] = {b: round(math.dist(tpose[b][0], was[b][0]), 4) for b in body.BONES}
     bands = {k: L[k] for k in ('half_width', 'half_depth') if k in L}
-    thigh = zone == meshfit.ZONES.index('thigh.L')
-    if thigh.any():          # seated, the thigh bone lies level: the thigh part's farthest point that then is under it
-        hip, knee = (np.array(p) for p in tpose['thigh.L'])
-        d = (knee - hip)[1:] / np.linalg.norm((knee - hip)[1:])
-        bands['thigh_r'] = float(((v[thigh] - hip)[:, 1:] @ np.array([-d[1], d[0]])).max())
+    thighs = np.isin(zone, [meshfit.ZONES.index('thigh.' + d) for d in 'LR'])
+    if thighs.any():                                 # seated, the thigh part's back is under the hip joint
+        bands['thigh_r'] = float(v[thighs, 1].max()) - tpose['thigh.L'][0][1]
     new = dict(body.from_rest_bones(rest_bones(tpose), height, 'landmarks'), fit=FIT_A, **{k: round(x, 5) for k, x in bands.items()})
     probs = body.check(new, height)
     if probs:
