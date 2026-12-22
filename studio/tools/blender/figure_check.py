@@ -18,6 +18,9 @@ A bound character also gets the rig.* measures (rig.py's tear metrics, with mesh
 static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them (the bent-joint
 ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is reported, not a limit
 (meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design); path B has no seams, so no seam measures.
+The kit's bends: the most each knee, hip and elbow turns against its parent bone (degrees, twist in it) at the sit, in the
+walk, at the reaches and in the HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee, reach.elbow,
+hands.elbow}: {deg, where}); rig.py --path B bends a model's joints by a control's (--bends).
 --control <figure-check.json>: a grey figure's run with the same proportions (--proportions <the model.json> --height
 <h>). A measure that fails here and there, and is no worse than there by more than 0.02 m, 2 degrees or the same
 count, is waived (the kit's moves fail it, not the skinning: #66, #15); never a rig.* measure.
@@ -375,6 +378,27 @@ for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):
     measure('lie.%s_lowest' % sd, lo_, '>= -0.02', lo_ >= -0.02, what)
     d_ = (pel.xy - Vector(SPOT)).length; measure('lie.%s_pelvis_to_loc' % sd, d_, '<= 0.05', d_ <= 0.05)
 
+# the kit's bends (rig.py's path B joint test takes them from a control's run)
+BENDS = {}                   # name -> (degrees, where)
+def turned(b):
+    """how far pose bone b is turned against its parent, from their rest (degrees)"""
+    pb = arm.pose.bones[b]; pa = pb.parent
+    now = (pa.matrix.inverted() @ pb.matrix).to_quaternion(); was = (pa.bone.matrix_local.inverted() @ pb.bone.matrix_local).to_quaternion()
+    return math.degrees(now.rotation_difference(was).angle)
+def most(name, bone, where):
+    for sd in ('L', 'R'):
+        d = turned(bone + sd)
+        if name not in BENDS or d > BENDS[name][0]: BENDS[name] = (d, '%s %s' % (where, sd))
+for t_ in (4.0, 7.9):
+    at(t_); most('sit.knee', 'shin.', 'sit@%g' % t_); most('sit.hip', 'thigh.', 'sit@%g' % t_)
+for fr in range(F(0.3), F(2.9) + 1):
+    S.sc.frame_set(fr); most('walk.knee', 'shin.', 'walk frame %d' % fr)
+for t_ in (5.2, 22.5, 23.5):
+    at(t_); most('reach.elbow', 'farm.', 'reach@%g' % t_)
+for i, pr in enumerate(PRESETS):
+    at(18.0 + 0.5 * i); most('hands.elbow', 'farm.', 'hands %s' % pr)
+for k_, (d, where) in sorted(BENDS.items()): print('FIGURE CHECK bend %s %.1f deg (%s)' % (k_, d, where))
+
 # facts and framing
 w = S.sc.render.resolution_x; bad = 0
 for sh_ in FACTS['shots']:
@@ -494,7 +518,8 @@ outj = os.path.join(S.outdir, 'figure-check.json')
 with open(outj, 'w') as fh:
     json.dump(dict(name=NAME, figure='glb %s path %s' % (os.path.basename(GLB), arg('--path') or 'A') if GLB else 'model %s' % MODEL if MODEL else (PROP or 'mannequin'),
                    height=HT, scale=s, proportions=None if P['mannequin'] else {k_: P[k_] for k_ in ('hip_h', 'leg', 'arm', 'ankle_h', 'thigh_r', 'head_len', 'eyes')},
-                   rig_kind=KIND, control=CONTROL, build_s=t_build, failed=failed, waived=waived, measures=M, stills=stills, sheet=sheet), fh, indent=1)
+                   rig_kind=KIND, control=CONTROL, build_s=t_build,
+                   bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, failed=failed, waived=waived, measures=M, stills=stills, sheet=sheet), fh, indent=1)
 if PINNED:
     vck = os.path.join(PINNED[2], 'check'); os.makedirs(vck, exist_ok=True)
     for f_ in (outj, sheet): shutil.copyfile(f_, os.path.join(vck, os.path.basename(f_)))
