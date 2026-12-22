@@ -500,9 +500,9 @@ class Voices(Fal):
             self.assertTrue(any(p.startswith(want) for p in probs), (want, probs))
 
 
-    def test_catalogue_turn(self):
+    def test_catalogue_turn_and_characters(self):
         """turn: the degrees about Z a 3D endpoint's model needs to face -Y (import_model.py); the spike measured Tripo
-        H3.1 text at -90, the others at 0"""
+        H3.1 text at -90, the others at 0. characters: false on a 3D endpoint whose models are not for characters"""
         eps = fallib.catalogue()['endpoints']
         turns = {eid: e.get('turn') for eid, e in eps.items() if e['kind'] in ('3d-text', '3d-image')}
         self.assertEqual(turns.pop('tripo3d/h3.1/text-to-3d'), -90)
@@ -514,7 +514,11 @@ class Voices(Fal):
         e[TRELLIS]['turn'] = '90'
         e[RIG]['turn'] = 0
         e[MESHY]['turn'] = 180
+        e[TRELLIS]['characters'] = 'no'
+        e[RIG]['characters'] = False
         probs = fallib.catalogue_problems(cat)
+        self.assertEqual([p for p in probs if '.characters' in p],
+                         [f'endpoints.{p}.characters: true or false, on a 3d-text or 3d-image endpoint' for p in (TRELLIS, RIG)])
         self.assertEqual([p for p in probs if '.turn' in p],
                          [f'endpoints.{p}.turn: degrees about Z, above -180 and up to 180, on a 3d-text or 3d-image endpoint'
                           for p in (TRIPO, TRELLIS, RIG)])

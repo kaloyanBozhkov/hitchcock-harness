@@ -41,8 +41,7 @@ class Generate(Fal):
         self.assertEqual((q['what'], q['label'], q['stage']), ('C01 Anna model · 15,000 faces', 'C01 model v1 source', '2 Characters'))
 
     def test_style_limits_per_endpoint(self):
-        for eid, want in ((MESHY, {'target_polycount': 15000}), (TRELLIS, {'decimation_target': 15000}),
-                          (TRIPO, {'face_limit': 15000})):
+        for eid, want in ((MESHY, {'target_polycount': 15000}), (TRIPO, {'face_limit': 15000})):
             code, _, err = self.gen('quote', self.film, '--cid', 'C01', '--image', 'cast/C01-anna/pick.png', '--endpoint', eid)
             self.assertEqual((code, err), (0, ''), eid)
             qid = sorted(os.listdir(os.path.join(self.film, 'fal', 'quotes')))[-1][:-5]
@@ -50,6 +49,7 @@ class Generate(Fal):
                              {**fal.endpoint(eid)['defaults'], **want, 'image_url': {'file': 'cast/C01-anna/pick.png'}}, eid)
         import generate
         self.assertEqual(generate.style_inputs(fal.endpoint(RIG), styles.load(None, self.film)), ({}, None, []))
+        self.assertEqual(generate.style_inputs(fal.endpoint(TRELLIS), styles.load(None, self.film))[0], {'decimation_target': 15000})
 
     def test_poly_budget_clamped_with_a_warning(self):
         p = styles.frozen(self.film)
@@ -105,14 +105,29 @@ class Generate(Fal):
             return json.load(fh)
 
     def test_style_generator_used_when_on_else_default_with_warning(self):
-        self.generator('fal-ai/trellis-2')
+        self.generator(MESHY)
         code, _, err = self.gen('quote', self.film, '--cid', 'C01', '--image', 'cast/C01-anna/pick.png')
         self.assertEqual((code, err), (0, ''))
-        self.assertEqual(self.quote_file()['endpoint'], 'fal-ai/trellis-2')
+        self.assertEqual(self.quote_file()['endpoint'], MESHY)
         self.setting(f'HARNESS_FAL_ENDPOINTS={TRIPO},{TEXT}\n')
         code, _, err = self.gen('quote', self.film, '--cid', 'C01', '--image', 'cast/C01-anna/pick.png')
-        self.assertEqual((code, err), (0, 'warning: the style\'s generator fal-ai/trellis-2 is not on; the default is used\n'))
+        self.assertEqual((code, err), (0, f'warning: the style\'s generator {MESHY} is not on; the default is used\n'))
         self.assertEqual(self.quote_file('C01-model-2')['endpoint'], TRIPO)
+
+    def test_trellis_not_for_characters(self):
+        """TRELLIS 2's catalogue entry says characters: false (open meshes in pieces): refused when named, passed over
+        as the style's generator; props may still use it through fal.py"""
+        self.assertIs(fal.catalogue()['endpoints'][TRELLIS]['characters'], False)
+        code, out, err = self.gen('quote', self.film, '--cid', 'C01', '--image', 'cast/C01-anna/pick.png', '--endpoint', TRELLIS)
+        self.assertEqual((code, out), (1, ''))
+        self.assertIn(f'{TRELLIS}: its models are not for characters', err)
+        self.assertFalse(os.path.isdir(os.path.join(self.film, 'fal', 'quotes')) and os.listdir(os.path.join(self.film, 'fal', 'quotes')))
+        self.generator(TRELLIS)
+        code, _, err = self.gen('quote', self.film, '--cid', 'C01', '--image', 'cast/C01-anna/pick.png')
+        self.assertEqual((code, err), (0, f'warning: the style\'s generator {TRELLIS} is not for characters; the default is used\n'))
+        self.assertEqual(self.quote_file()['endpoint'], TRIPO)
+        self.assertEqual(self.fal('quote', self.film, '--endpoint', TRELLIS, '--input', self.put('prop.json', [{'image_url': {'file': 'cast/C01-anna/pick.png'}}]),
+                                  '--for', 'P01', '--kind', 'model', '--what', 'P01 Cup model', '--stage', '3 Locations')[0], 0)
 
     def test_image_must_be_in_film(self):
         outside = self.put('face.png', 'x')

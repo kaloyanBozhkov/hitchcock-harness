@@ -23,6 +23,8 @@ from the studio folder with `.venv/bin/python`.
   quote's words name the faces sent (`C01 Baker model · 15,000 faces`). A film keeps its frozen style: `--style` may name
   it, and naming another is refused; a Blender film whose frozen copy is missing takes only its brief's style. A film without one (an experiment, `new_film.py` without `--video blender`) needs
   `--style`, so one film can try several styles, each quote named by its style (`C01 Baker model · style cute v1`).
+  An endpoint the catalogue marks `"characters": false` (TRELLIS 2: open meshes in pieces) is refused for a character,
+  and passed over, with a warning, as a style's generator; a prop may still use it through `tools/fal/fal.py`.
 - `import_model.py`: a model file in `cast/<CID>-<name>/model/source/` made into the character's next version (Models,
   Import, below). A Blender script, run through `tools/previz/blender_run.py`. `meshfit.py` is its numpy core (which way
   is up, which way it faces, the landmarks, the arm line, the head), tested by `test_meshfit.py` and the app's
@@ -281,7 +283,8 @@ version, in the normal form every later step (rig, face, beauty) starts from:
 
 The height is `--height`, else the `film.json` cast height of the tag `blender/cast.json` pins to the CID; else it is
 refused. The style is the film's frozen one, or `--style` for a film without one. The provenance is the receipt beside
-the file (`<stem>.fal.json`, `generated`), else `--provenance`, else `user` with the file's name. `rig` and `face` are
+the file (`<stem>.fal.json`, `generated`; a WARN when the catalogue marks its endpoint `"characters": false`, as
+TRELLIS 2), else `--provenance`, else `user` with the file's name. `rig` and `face` are
 `null`; `weights` and `mouth` stay `not_run`.
 
 It writes `v<N>/<CID>-model-v<N>.blend` (the mesh only, at an identity transform, in metres), `v<N>/model.json`,

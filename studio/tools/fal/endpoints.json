@@ -21,7 +21,7 @@
   "fal-ai/trellis-2": {
    "label": "TRELLIS 2", "kind": "3d-image", "on": true,
    "fields": { "image": "image_url" }, "style_fields": { "faces": { "key": "decimation_target", "min": 5000, "max": 2000000 } },
-   "defaults": { "resolution": 1024 }, "output": "model_glb", "ext": ".glb", "turn": 0,
+   "defaults": { "resolution": 1024 }, "output": "model_glb", "ext": ".glb", "turn": 0, "characters": false,
    "price": { "usd": 0.30, "unit": "request", "priced_as": { "resolution": 1024 }, "note": "1024; 512 $0.25, 1536 $0.35", "checked": "2026-12-21", "page": "https://fal.ai/models/fal-ai/trellis-2" }
   },
   "fal-ai/meshy/v6/image-to-3d": {

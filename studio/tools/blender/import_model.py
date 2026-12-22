@@ -15,8 +15,9 @@ Up and turn, the first rule that applies wins (check/import.json says which, wit
   meshfit.facing). "facing unsure" is a WARN that asks for --turn.
 Height: --height, else the film.json cast height of the tag blender/cast.json pins to this CID, else refused.
 Style: the film's frozen one (--style may name it), or --style for a film without one (generate.py's rule).
-Provenance: the receipt beside the file (<stem>.fal.json, model.provenance_from_receipt), else --provenance (a JSON
-object, or a file holding one), else user, with the file's name.
+Provenance: the receipt beside the file (<stem>.fal.json, model.provenance_from_receipt; a WARN when its endpoint is
+"characters": false in the catalogue), else --provenance (a JSON object, or a file holding one), else user, with the
+file's name.
 It builds in model/.v<N>.part-<pid>/ and moves it into place as v<N> (the next free one when another import took v<N>):
     v<N>/<CID>-model-v<N>.blend   the mesh only, at an identity transform, in metres, images packed
     v<N>/model.json               rig null, face null, proportions (a T-pose within 25 degrees) and checks.proportions
@@ -112,6 +113,9 @@ def provenance(path, given):
     if os.path.isfile(receipt):
         block = models.provenance_from_receipt(receipt)
         ep = fal.catalogue()['endpoints'].get(block['endpoint']) or {}
+        if ep.get('characters') is False:
+            warn(f'{block["endpoint"]}\'s models are not for characters (open meshes in pieces, which rigging and '
+                 'decimation break): for a character, remake it with Tripo or Meshy')
         return block, ep.get('turn'), 'receipt ' + os.path.basename(receipt)
     if given:
         try:

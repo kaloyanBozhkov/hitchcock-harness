@@ -7,9 +7,10 @@
 quote: the style is the film's frozen one (blender/style.json); --style may name it, never another (a film keeps its
 frozen style); a Blender film whose copy is missing takes only the style its brief names (else: run style.py copy).
 A film without one (an experiment) needs --style, and its quote's words name the style
-("C01 Baker model · style cute v1"). The endpoint is --endpoint, else the style's modelling.generator when it is on and of
-the right kind (else a warning), else the settings' default for text-to-3D (--prompt) or image-to-3D (--image). A prompt
-is assembled from the style and the character line, as prompt.py does; an image is a file inside the film. The style's
+("C01 Baker model · style cute v1"). The endpoint is --endpoint, else the style's modelling.generator when it is on, of
+the right kind and for characters (else a warning), else the settings' default for text-to-3D (--prompt) or image-to-3D
+(--image); an endpoint the catalogue marks "characters": false (TRELLIS 2) is refused. A prompt is assembled from the
+style and the character line, as prompt.py does; an image is a file inside the film. The style's
 poly_budget and avoid words go to the inputs the endpoint's catalogue style_fields name (Tripo face_limit and
 negative_prompt, TRELLIS decimation_target, Meshy target_polycount); a budget outside the endpoint's range is clamped to
 it, with a warning, and the quote's words name the faces sent ("· 15,000 faces"). The quote is tools/fal/fal.py's
@@ -89,17 +90,24 @@ def style_inputs(ep, st):
     return values, faces, warnings
 
 
+NOT_FOR_CHARACTERS = 'its models are not for characters (open meshes in pieces, which rigging breaks); props may use it through tools/fal/fal.py'
+
+
 def pick_endpoint(st, kind, given, s):
-    """The endpoint and the warnings: --endpoint, else the style's generator when on and of this kind, else the default."""
+    """The endpoint and the warnings: --endpoint, else the style's generator when on, of this kind and for characters,
+    else the default. An endpoint whose catalogue entry says "characters": false is refused when given (FalError)."""
     if given:
+        if (s['endpoints'].get(given) or {}).get('characters') is False:
+            raise fal.FalError(f'{given}: {NOT_FOR_CHARACTERS}')
         return given, []
     wanted = st['modelling']['generator']
     warnings = []
     if wanted:
         e = s['endpoints'].get(wanted)
-        if wanted in s['on'] and e and e.get('kind') == kind:
+        if wanted in s['on'] and e and e.get('kind') == kind and e.get('characters') is not False:
             return wanted, []
-        why = ('is not on' if e and not e.get('blocked') else 'cannot be used') if e else 'is not in the catalogue'
+        why = ('is not for characters' if e and e.get('characters') is False else
+               'is not on' if e and not e.get('blocked') else 'cannot be used') if e else 'is not in the catalogue'
         warnings.append(f'the style\'s generator {wanted} {why}' + ('' if not e or e.get('kind') == kind else f' or is not {kind}')
                         + '; the default is used')
     d = s['defaults'].get(kind)
