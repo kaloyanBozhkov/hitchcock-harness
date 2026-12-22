@@ -587,6 +587,7 @@ def run(A):
     new, far = path_a(mesh, height, folder, info)
     info['rest_bones_off_m'] = round(far, 6)
     tests, lay = joint_test(mesh, new, kind)
+    info['debug'] = {k: tests.pop(k) for k in ('debug', 'volumes')}
     static = judged(lay.static(new, kind), kind)
     probs = contract(mesh, new, height, {mesh}, far)
     if probs:
