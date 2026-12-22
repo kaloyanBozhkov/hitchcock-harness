@@ -46,13 +46,13 @@ Path B, in this order, on the T-pose mesh (the proportions stay as the import wr
      or a face's corners share no bone (disjoint_faces); then the proxy: a voxel remesh of a copy (its largest dimension
      / 90), heat weights on it, a Data Transfer to the mesh (nearest face, interpolated; groups by name), and once more
      at / 60 when a vertex is still left with none. check/rig.json says which won: heat, proxy/90 or proxy/60;
-  3. cleaned (meshfit.clean): the head clamp, coincident vertices tied, 4 influences, the zero-weight fill;
+  3. cleaned (meshfit.clean): the head clamp, coincident vertices tied, 6 influences, the zero-weight fill;
   4. to_kit_rest() turns the arms to the record's rest pose with those weights and the skinning; the groups are kept;
   5. the joint test at the kit's bends (kit_tests(): each of --bends' sit knee and hip, walk knee, reach and hands
      elbow, on both sides, the way the kit bends it), with joint_stretch_p99 and joint_collapse at each (meshfit.LIMITS
      auto_weights: joint_collapse at least 0.75 of meshfit.collapse_ceiling at that bend and skinning; at the sit
      bends the stretch is reported, meshfit.SEATED);
-  6. the contract (every vertex's weights add up to 1, at most 4 bones) and save(): the mesh, model.json with rig
+  6. the contract (every vertex's weights add up to 1, at most 6 bones) and save(): the mesh, model.json with rig
      {kind: auto_weights, skinning} and checks.weights pass. Past a limit nothing is rigged: rig stays null and the .blend the
      unrigged import (so the beauty pass's bind() refuses it); model.json gets checks.weights fail and check/rig.json
      the facts.

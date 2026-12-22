@@ -7,7 +7,7 @@ face and the back corners too; each face across a cut gets that cut), a 6-part l
 piece across zones is cut), and a figure of one box per bone (each joint on its seam's middle) posed rigidly (every tear
 metric 0) and broken by hand (a head vertex on the spine, a cracked duplicate, a stretched edge, a moved head vertex, a
 detached seam). Rig path B: a smooth chibi as one welded mesh, its weights cleaned (the head clamp and its band, a raised
-hand left alone, a split pair tied, 4 influences adding up to 1, the zero fill and its refusal past 0.5 %), and a
+hand left alone, a split pair tied, 6 influences adding up to 1, the zero fill and its refusal past 0.5 %), and a
 two-bone cylinder bent 90 degrees, its joint_collapse and joint_stretch_p99 against the values worked out by hand
 (and at 60 and 90 degrees joint_collapse on the LBS ceiling, cos^2 of half the bend).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
@@ -471,16 +471,16 @@ class AutoWeights(unittest.TestCase):
         self.assertEqual(meshfit.head_flaps(v[~hand], got[~hand], self.base, self.top, *meshfit.FLAPS['auto_weights']), 0)
         self.assertGreater(meshfit.head_flaps(v[~hand], W[~hand], self.base, self.top, *meshfit.FLAPS['auto_weights']), 0)
 
-    def test_four_influences_adding_up_to_one(self):
+    def test_six_influences_adding_up_to_one(self):
         rng = np.random.default_rng(1)
         W = rng.random((500, 16)) * (rng.random((500, 16)) < 0.45)
         W[:50] = 0
-        W[:50, :6] = [0.5, 0.2, 0.15, 0.1, 0.04, 0.005]        # the 5th and 6th largest dropped
+        W[:50, :8] = [0.4, 0.2, 0.15, 0.1, 0.06, 0.04, 0.03, 0.02]    # the 7th and 8th largest dropped
         W[50] = 0
         got = meshfit.limit(W)
         self.assertTrue(((got > 0).sum(1) <= meshfit.INFLUENCES).all())
         self.assertTrue((got[got > 0] >= meshfit.LEAST).all())
-        self.assertTrue(np.allclose(got[:50, :6], np.array([0.5, 0.2, 0.15, 0.1, 0, 0]) / 0.95))
+        self.assertTrue(np.allclose(got[:50, :8], np.array([0.4, 0.2, 0.15, 0.1, 0.06, 0.04, 0, 0]) / 0.95))
         self.assertLess(np.abs(np.delete(got, 50, 0).sum(1) - 1).max(), 1e-6)
         self.assertEqual(got[50].sum(), 0)
 

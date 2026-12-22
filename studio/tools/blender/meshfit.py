@@ -76,7 +76,9 @@ ON = 5e-4                   # head_flaps: a vertex this far (m) above the head b
 COINCIDENT = 1e-4           # crack_max: vertices this close (m) at rest are one point
 MOVED, BENT = 0.02, 15.0    # path A fails a hip joint this far (m) off the leg line, or a rest leg bent this many degrees
 HEAD_CLAMP = 0.15           # path B: from this share of the head above its base up, a vertex is the head's alone
-INFLUENCES, LEAST = 4, 0.01 # path B: a vertex keeps its 4 largest weights, none under 0.01
+INFLUENCES, LEAST = 6, 0.01 # path B: a vertex keeps its 6 largest weights, none under 0.01 (4 let neighbours keep
+                            # different 4th bones at the crotch, and a bent knee tore the edge between them; Blender's
+                            # Armature modifier has no limit; a glTF export would need its own 4-influence pass)
 FILL = 0.005                # path B: zero-weight vertices are filled from a neighbour up to this share of the vertices
 JOINT_REGION = 0.1          # a joint's region: the vertices with this weight or more on both its bones
 LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 1.01,

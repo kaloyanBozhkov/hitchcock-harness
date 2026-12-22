@@ -338,9 +338,11 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   3. Cleaned (`meshfit.clean`), in this order: the head clamp (a vertex above the head base by 0.15 of the head is the
      head's alone, and from the base up to there it blends linearly, so a chibi's big cheeks take no arm or spine
      weight; a raised hand, out past the shoulder and mostly on its arm, is left alone); vertices that are one point (a
-     split the import kept for a sharp edge) given their mean weights, so they never crack; the 4 largest weights kept,
+     split the import kept for a sharp edge) given their mean weights, so they never crack; the 6 largest weights kept,
      none under 0.01, adding up to 1; a vertex still at zero takes its nearest weighted neighbour's weights (along the
-     edges, then by distance), but only when they are at most 0.5 % of the vertices.
+     edges, then by distance), but only when they are at most 0.5 % of the vertices. Six, not the usual 4: with 4,
+     neighbours at the crotch kept different 4th bones and a bent knee tore the edge between them. Blender's Armature
+     modifier has no limit and the kit renders in Blender; a glTF export would need its own 4-influence pass.
   4. The arms are turned to the kit's rest pose with those weights and the skinning, and the vertex groups kept.
   5. The joint test bends the joints as the kit does, not by a fixed 90 degrees. `--bends` (required) is a grey
      control's `figure-check.json` at the version's proportions and height (`figure_check.py --proportions <its
