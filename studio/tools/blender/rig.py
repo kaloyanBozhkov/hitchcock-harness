@@ -423,6 +423,21 @@ def _local(mesh, arm):
     return m, m.inverted()
 
 
+def inside(bvh, p):
+    """p inside the closed surface bvh holds: an odd number of crossings along at least two of +x, +y and +z (a ray
+    through an edge can count twice; the vote outweighs one such ray)"""
+    votes = 0
+    for d in (Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))):
+        o, n = p, 0
+        for _ in range(64):
+            loc = bvh.ray_cast(o, d)[0]
+            if loc is None:
+                break
+            n, o = n + 1, loc + d * 1e-6
+        votes += n % 2
+    return votes >= 2
+
+
 def tear(lay, arm, rec):
     """The posed tear metrics of lay's mesh as arm poses it now: edge_stretch_max, crack_max, head_rigid, seam_detach,
     penetration_outside_joint and joint_overlap (each joint's in "joints")"""
@@ -444,11 +459,13 @@ def tear(lay, arm, rec):
         if not polys or not len(kids):
             continue
         bvh = BVHTree.FromPolygons(co, polys)
+        box = posed[np.unique(np.concatenate(polys))]
+        lo, hi = box.min(0), box.max(0)
         deep = np.zeros(len(kids))
-        for j, i in enumerate(kids):
-            loc, nrm, _, d = bvh.find_nearest(Vector(co[i]))
-            if loc is not None and (Vector(co[i]) - loc).dot(nrm) < 0:
-                deep[j] = d
+        for j in np.nonzero(np.all((posed[kids] > lo) & (posed[kids] < hi), axis=1))[0]:
+            p = Vector(co[kids[j]])
+            if inside(bvh, p):
+                deep[j] = bvh.find_nearest(p)[3]
         far = np.linalg.norm(posed[kids] - pivot[child], axis=1) > balls[child]
         outside[child] = float(deep[far].max()) if far.any() else 0.0
         inside[child] = float(deep[~far].max()) if (~far).any() else 0.0
