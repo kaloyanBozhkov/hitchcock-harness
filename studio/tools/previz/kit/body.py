@@ -39,7 +39,7 @@ it into body units, P['extents'].
     map(P, p) -> p                          a mannequin body point moved onto this figure (the mannequin: p itself)
     hand(P, preset, x, tip) -> tip          a HANDS fingertip on this figure, inside its reach
     elbow(P, preset, x, pole) -> pole       a HANDS elbow pole on this figure
-    crossed(P, x) -> (tip, pole)            'crossed' in front of a thick torso and arms (the extents')
+    crossed(P, x) -> (tip, pole)            'crossed' folded in front of a thick torso (the extents')
     extent_corners(P, bone) -> [point]      a bone's extents as the 16 corners of a box about its rest line
     lap(P, x) -> (tip, short)               'lap's fingertip on the thigh's top, slid back toward the hip into reach
     sit_root_z, sit_feet, walk_defaults, walk_drop, toe_pitch, reach_past   the helpers' sums"""
@@ -60,6 +60,7 @@ SIDES = (('L', 1), ('R', -1))
 SOURCES = ('landmarks', 'rig', 'manual')
 KEYS = ('source', 'fit', 'bones', 'eyes', 'head_top', 'thigh_r', 'half_width', 'half_depth')   # the record's
 REACH = 0.98          # a hand or foot target is kept inside this much of its chain's length
+FOLD = 0.85           # crossed arms on a thick body: the fingertips at most this much of the arm from the shoulder
 # the grey figure's parts (figures.py builds them; a fitted figure's keep these radii, its thighs aside): the torso's
 # ellipsoids' radii (x, y, z) and the limbs' radii
 BODY = dict(chest=(0.16, 0.1, 0.14), belly=(0.135, 0.09, 0.11), pelvis=(0.15, 0.1, 0.1), uarm=0.045, farm=0.036, thigh=THIGH_R, knee=0.052, shin=0.046)
@@ -334,18 +335,25 @@ def elbow(P, preset, x, pole):
 
 
 def crossed(P, x):
-    """the 'crossed' preset's fingertip and elbow pole on a fitted figure (body coords; x = +1 for L, -1 for R): the
-    mannequin's moved onto it (map()), then forward by as much as its torso's front (the spine's or the hips', the
-    farther) and its forearms' depth (the fingertip) or its upper arms' (the pole) are past the grey parts' (BODY: the
-    chest's front, each limb's diameter), so thick arms fold in front of the chest, not through it. Without extents the
-    figure's grey parts are BODY's and it is map()'s"""
+    """the 'crossed' preset's fingertip and elbow pole on a fitted figure (body coords; x = +1 for L, -1 for R). Without
+    extents its grey parts are BODY's and they are the mannequin's moved onto it (map()). With them the arms fold in front
+    of its torso, not through it: the fingertip as far below the shoulder as the mannequin's by the arm, its forearm's
+    back on the torso's front (the spine's or the hips', the farther), and across the chest only as far as FOLD of the
+    arm from the shoulder (short arms stop short of the other side: the elbow stays bent and out at the side, the upper
+    arm clear of the chest); the elbow pole forward by as much as the torso's front and the upper arm's depth are past the
+    grey parts' (the chest's front, the upper arm's diameter)"""
     tip, pole = (map(P, p) for p in HANDS['crossed'](x))
     E = P.get('extents')
     if not E: return tip, pole
-    front = max(E['spine']['front'], E['hips']['front'])
-    fwd = lambda limb: (0.0, -max(0.0, front + _avg(lambda s: E[limb + '.' + s]['front'] + E[limb + '.' + s]['back'])
-                                   - BODY['chest'][1] - 2 * BODY[limb]), 0.0)
-    return _add(tip, fwd('farm')), _add(pole, fwd('uarm'))
+    deep = lambda b, k_: _avg(lambda s: E[b + '.' + s][k_])
+    front = max(E['spine']['front'], E['hips']['front']); sh = shoulder(P, 'L' if x > 0 else 'R')
+    h, t = bones(P)['spine'][:2]
+    z = sh[2] - (MANNEQUIN['shoulder_h'] - HANDS['crossed'](x)[0][2]) * P['arm'] / MANNEQUIN['arm']
+    y = h[1] + (t[1] - h[1]) * min(1.0, max(0.0, (z - h[2]) / (t[2] - h[2]))) - front - deep('farm', 'back')
+    room = (FOLD * P['arm']) ** 2 - (y - sh[1]) ** 2 - (z - sh[2]) ** 2
+    tx = x * max(x * tip[0], x * sh[0] - math.sqrt(max(0.0, room)))
+    push = max(0.0, front + deep('uarm', 'front') + deep('uarm', 'back') - BODY['chest'][1] - 2 * BODY['uarm'])
+    return (tx, y, z), _add(pole, (0.0, -push, 0.0))
 
 
 def extent_corners(P, n):
