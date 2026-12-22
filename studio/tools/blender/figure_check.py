@@ -40,7 +40,10 @@ from the other side), still-<s>-hips.png and still-<s>-shoulders.png (close), to
 count, is waived (the kit's moves fail it, not the skinning: #66, #15); never a rig.* measure.
 The scene: the spike's kitchen (stand, walk, sit, look at the cup, reach for it, look away) with the spike's two shots aimed
 at hard-coded points and two aimed at the figure's eyes; then stand, kneel (both, left, right), lie (back, front, left,
-right), every HANDS preset, a reach in reach and one out of it, a turn and a look.
+right), every HANDS preset, a reach in reach and one out of it, a turn and a look. The turn's feet: a planted foot's slide
+(turn.feet_from_start, the walk's planted runs: the ankle still within 1 mm a frame) and each ankle's end at its stance at the
+new facing (turn.feet_end). framing.hard_coded_*: the moments of the hard-coded shots the facts call out of frame (neither the
+eyes nor the head's centre inside: kit/facts.py's in_frame).
 It writes <film>/previz/FIGCHK-<name>/figure-check.json (each measure: value, limit, pass), the facts, and six stills
 (sheet-<pose>.png: stand, walk, sit, reach, look, kneel) tiled 3 by 2 in rig-sheet.png, and prints FIGURE CHECK PASS or
 FAIL <n failed> (exit 1); waived measures are named, and pass."""

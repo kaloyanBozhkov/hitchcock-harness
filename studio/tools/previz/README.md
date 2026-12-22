@@ -228,8 +228,9 @@ moves the mannequin's numbers (a pole, a preset) onto the figure. Which body a f
 
 Height: `height=` wins (with proportions it scales the whole fitted body evenly), else the model's height, else the cast's in
 film.json, else 1.70 m; when the model's and film.json's differ by more than 1 cm the kit says `WARN` and uses the model's. A
-figure without proportions builds and keys exactly as before: `golden.py` checks its keys, rest bones, parts, sampled pose,
-cameras, facts and printed lines against captures of the kit before proportions, at tolerance 0. That is the guarantee; the
+figure without proportions builds and keys as before, apart from the moves #66 fixed (look_at, turn): `golden.py` checks its
+keys, rest bones, parts, sampled pose, cameras, facts and printed lines (WARN lines too) against the captures in
+`fixtures/golden/`, made at the #66 commits, at tolerance 0; `--report <out.json>` lists every difference, grouped. That is the guarantee; the
 rendered stills are not (EEVEE on the Mac does not render the same pixels from run to run, so a still's hash is no test). On a fitted figure `sit()` lets the feet
 hang when the floor is out of the legs' reach, `walk()`'s default step and lift follow its leg, and `reach()` past the arm's
 reach prints `previz kit: WARN <FIG> reach at <t>s is <d> m past its <side> arm's reach` (the key is still the asked point).
@@ -245,10 +246,10 @@ until its bone maps come (#13).
 | `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front` |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg); `settle=False` still striding at t1 |
-| `turn(fig, t0, t1, facing)` | turns on the spot (standing) |
+| `turn(fig, t0, t1, facing)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing |
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
 | `kneel(fig, t, (x,y), facing, style='both'/'left'/'right')`, `lie(fig, t, (x,y), heading, side='back')` | kneeling; lying (heading = where the head points, side = the side down) |
-| `look_at(fig, t, point, hold=None)`, `head_turn(fig, t, nod, turn, tilt)` | aim the face at a world point; or key the head directly |
+| `look_at(fig, t, point, hold=None)`, `head_turn(fig, t, nod, turn, tilt)` | aim the eyes at a world point (within 0.5°; past the neck's turn, as far as it goes and `previz kit: WARN <FIG> look at <t>s is <d> deg past its neck's turn`); or key the head directly |
 | `reach(fig, t, 'L'/'R', point, elbow=None)` | fingertips to a world point (a `WARN` past the arm's reach) |
 | `eyes_world(fig, t)`, `head_world(fig, t)`, `bone_world(fig, bone, t)`, `to_local(fig, t, p)`, `facing_now(fig, t)` | where things are |
 | `hide_figure(fig)` | hidden in stills (not keyed) |
@@ -434,10 +435,8 @@ wall; walls must be axis-aligned to be named by compass (a numbered wall works o
 mirror what is on screen. 16 samples leave soft-shadow grain.
 A shot aimed at a hard-coded world point does not follow a figure's height: aim at `eyes_world(fig, t)` (or focus on the figure)
 so a short or tall character stays in frame; the facts say when it leaves a hard-coded one. Measured on the mannequin and on
-fitted figures (`tools/blender/figure_check.py`): `look_at` aims the head from the top of the neck, so the eye line misses a near
-target by 5 to 20 degrees (more on a big-headed figure); `turn` carries the feet round with the body (5 to 10 cm); a figure lying
-on its front or side dips 6 to 14 cm into the floor (its arms); a chibi's toes dip 4 to 6 cm walking and its arms cannot reach
-its lap.
+fitted figures (`tools/blender/figure_check.py`): a figure lying on its front or side dips 6 to 14 cm into the floor (its
+arms); a chibi's toes dip 4 to 6 cm walking and its arms cannot reach its lap.
 
 Arched openings (`"shape": "arch"`) did not cut the wall in a test of the views example (the rectangular and round cuts did):
 check an arch in a render, and use a rectangle if it is missing.
