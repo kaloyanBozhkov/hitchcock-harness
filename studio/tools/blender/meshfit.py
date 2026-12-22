@@ -102,15 +102,32 @@ def up_axis(p):
 
 
 def toes(p, axis):
-    """How far the feet reach past the ankles towards +axis, less how far towards -axis (the heels): positive when the
-    toes point +axis. The feet are the points below 3 % of the height, the ankles those between 6 and 12 %"""
+    """How far the feet reach past the legs towards +axis, less how far towards -axis (the heels): positive when the
+    toes point +axis; 0 when the figure shows no ankle. Slices 1 % of the height thick, up to 30 % of it, each with its
+    extent along axis: the feet are the slices from the floor up to the ankle, the first slice 10 % narrower than the
+    widest below it; the legs the slices from there up while each stays within 10 % of the narrowest of them. A foot as
+    deep as its leg (a chibi's round foot) shows no ankle"""
     z0, H = p[:, 2].min(), np.ptp(p[:, 2])
     z = p[:, 2] - z0
-    feet, ank = p[z < 0.03 * H, axis], p[(z > 0.06 * H) & (z < 0.12 * H), axis]
-    if len(feet) < 20 or len(ank) < 20:
+    rows = []
+    for a in np.arange(0, 0.3, 0.01):
+        q = p[(z >= a * H) & (z < (a + 0.01) * H), axis]
+        if len(q) < 20:
+            break
+        lo, hi = np.percentile(q, (1, 99))
+        rows.append((lo, hi, hi - lo))
+    k = next((j for j in range(1, len(rows)) if rows[j][2] < 0.9 * max(r[2] for r in rows[:j])), None)
+    if k is None:
         return 0.0
-    f_lo, f_hi = np.percentile(feet, (1, 99))
-    a_lo, a_hi = np.percentile(ank, (1, 99))
+    legs = []
+    for r in rows[k:]:
+        if legs and r[2] > 1.1 * min(x[2] for x in legs):
+            break
+        legs.append(r)
+    if len(legs) < 2:
+        return 0.0
+    f_lo, f_hi = min(r[0] for r in rows[:k]), max(r[1] for r in rows[:k])
+    a_lo, a_hi = float(np.median([r[0] for r in legs])), float(np.median([r[1] for r in legs]))
     return float((f_hi - a_hi) - (a_lo - f_lo))
 
 
@@ -244,8 +261,8 @@ def bands(p, L):
 def tpose_angle(p, L):
     """The arm line's angle below horizontal, in degrees, as the spike's glb_facts.pose measured it: a line through the
     mean height of six slices by distance of the arm points, so a mitten or a sleeve does not tilt it. The arm points are
-    those from 60 % (past a chibi head) to 85 % of the half span (short of the hand's end, whose cut tilts a slice), above
-    15 % of the height. 90 when the arms are not out: the widest slice of the body under HANGING times the median slice's
+    those from 60 % to 85 % of the half span (short of the hand's end, whose cut tilts a slice), above 15 % of the height
+    and below the head base (a chibi's head reaches past 60 %). 90 when the arms are not out: the widest slice of the body under HANGING times the median slice's
     width (hanging arms fill every slice)"""
     v = np.asarray(p, float)
     H, half = L['H'], L['hand_x']
@@ -254,7 +271,7 @@ def tpose_angle(p, L):
               if np.count_nonzero((z >= a) & (z < a + 0.02 * H)) >= 20]
     if not widths or max(widths) < HANGING * float(np.median(widths)):
         return 90.0
-    arms = (ax > 0.6 * half) & (ax < 0.85 * half) & (z > 0.15 * H)
+    arms = (ax > 0.6 * half) & (ax < 0.85 * half) & (z > 0.15 * H) & (z < L['head'])
     if np.count_nonzero(arms) < 50:
         return 90.0
     ad, az = ax[arms], z[arms]
