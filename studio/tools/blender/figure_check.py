@@ -436,6 +436,11 @@ for i, pr in enumerate(PRESETS):
     for sd in ('L', 'R'):
         g = (bw('hand.' + sd, True) - T['hand.' + sd].matrix_world.translation).length
         measure('hands.%s_%s_tip_to_target' % (pr, sd), g, '<= 0.02 (in reach, IK not stretched)', g <= 0.02)
+at(HANDS_T(PRESETS.index('crossed')))     # DEBUG #81
+for sd in ('L', 'R'):
+    print('DEBUG81 crossed %s shoulder %s elbow %s tip %s target %s pole %s spine %s' % (sd, tuple(round(c, 3) for c in arm.matrix_world.inverted() @ bw('uarm.' + sd)),
+          tuple(round(c, 3) for c in arm.matrix_world.inverted() @ bw('farm.' + sd)), tuple(round(c, 3) for c in arm.matrix_world.inverted() @ bw('hand.' + sd, True)),
+          tuple(round(c, 3) for c in T['hand.' + sd].location), tuple(round(c, 3) for c in T['elbow.' + sd].location), tuple(round(c, 3) for c in arm.matrix_world.inverted() @ bw('spine', True))))
 at(4.4)                                   # the lap key (the right hand leaves for the cup after it)
 th = group_parts(('thigh.L', 'thigh.R')); top_th = float(th[:, 2].max()) if len(th) else None
 lines = ''.join(TEE.lines).splitlines()
@@ -569,6 +574,9 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
                '_swing' if WALK[0] < t_ < WALK[1] else '')
         for lay in lays:
             got = rigs.tear(lay, arm, fit_rec, KIND, end)
+            if isinstance(got['joints'].get('penetration_outside_joint'), dict):    # DEBUG #81
+                pj = {j: round(v, 4) for j, v in got['joints']['penetration_outside_joint'].items() if v > 0.005}
+                print('DEBUG81 pen %s %s %s' % (where, fr, pj))
             for k_, v in got.items():
                 if k_ in meshfit.LIMITS[KIND]: worst(k_, v, where, got['joints'], fr)
     for k_, lim in meshfit.LIMITS[KIND].items():
