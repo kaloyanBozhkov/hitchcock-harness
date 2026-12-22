@@ -958,13 +958,15 @@ def rigged_file(A, folder):
 
 
 def meshy_rig(src):
-    """Meshy's file imported: (its armature, its meshes at the armature's rest pose, the datablocks the import added)"""
+    """Meshy's file imported: (its armature, its meshes at the armature's rest pose, the datablocks the import added).
+    Its meshes are those the armature deforms (the importer adds a bone-shape sphere, deformed by nothing)"""
     kinds = ('objects', 'meshes', 'armatures', 'materials', 'images', 'actions')
     before = {k: set(getattr(bpy.data, k)) for k in kinds}
     bpy.ops.import_scene.gltf(filepath=src)
     added = {k: [x for x in getattr(bpy.data, k) if x not in before[k]] for k in kinds}
     arms = [o for o in added['objects'] if o.type == 'ARMATURE']
-    meshes = [o for o in added['objects'] if o.type == 'MESH' and len(o.data.vertices)]
+    meshes = [o for o in added['objects'] if o.type == 'MESH' and len(arms) == 1
+              and any(md.type == 'ARMATURE' and md.object == arms[0] for md in o.modifiers)]
     if len(arms) != 1 or not meshes:
         raise Refused(f'--rigged: {os.path.basename(src)} holds {len(arms)} armatures and {len(meshes)} meshes, not a '
                       'rigged character (one armature and its mesh)')
