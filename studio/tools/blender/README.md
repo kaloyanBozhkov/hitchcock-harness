@@ -477,11 +477,11 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `weak_bones_short` | the same, for the bones shorter than 8 % of the height (a chibi's hips, neck, shins: every vertex shares them) | — | reported, "bone shorter than 8% of height: a vertex at 0.5 or more is not expected" |
 | `edge_stretch_max` | the most an edge (longer than 0.1 mm; B: 1 mm, a shorter sliver's ratio shows nothing) is stretched, posed over rest | ≤ 1.01 | reported, with its worst edges (`worst_edges`: ratio, rest length, place, bones) |
 | `edge_stretch_p999` | the 99.9th percentile of the same, over edges of 1 mm or more (a few hidden edges, under the head's overhang, stretch alone) | — | ≤ 2.0 |
-| `edge_stretch_p99` | the 99th percentile of the same (the same edges: B 1 mm or more) | — | ≤ 1.3 |
+| `edge_stretch_p99` | the 99th percentile of the same (the same edges: B 1 mm or more) | — | ≤ 1.35 |
 | `crack_max` | vertices one point at rest (under 0.1 mm) that ride the same bone: the widest they open | ≤ 0.001 m | ≤ 0.001 m |
 | `head_rigid` | the farthest a head vertex (B: a clamped one) lies from where the head bone's rigid move puts it | ≤ 0.002 m | ≤ 0.002 m |
-| `joint_stretch_p99` | at each kit bend of an elbow, knee, hip or shoulder, `edge_stretch_p99` over the joint's edges (both ends with 0.1 or more weight on both its bones; B 1 mm or more) | — | ≤ 1.5 |
-| `joint_collapse` | at each kit bend of an elbow, knee, hip or shoulder, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.75 × the ceiling at that bend |
+| `joint_stretch_p99` | at each kit bend of an elbow, knee, hip or shoulder, `edge_stretch_p99` over the joint's edges (both ends with 0.1 or more weight on both its bones; B 1 mm or more) | — | ≤ 1.8 |
+| `joint_collapse` | at each kit bend of an elbow, knee, hip or shoulder, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.70 × the ceiling at that bend |
 | `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the two p99s over the lower body's edges (both ends ride the hips, a thigh, a shin or a foot, or rest below the waist) at the sit and kneel bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the two above; the rest of the body's edges stay gated | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
 | `edge_stretch_p99_swing`, `joint_stretch_p99_swing` | the same, at the walk's hip bends (`rig.py`) and in the walk's frames (`figure_check.py`) | — | reported, "short-torso chibi: hip swing stretches the seat region" |
 | `edge_stretch_p99_crossed` | `edge_stretch_p99`, the whole body, in `figure_check.py`'s frames into and out of the crossed-arms HANDS preset | — | reported, "crossed-arms preset: kit fault, tracked in #66" |
@@ -494,18 +494,35 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 **Path B's ceiling.** A joint bent θ degrees can keep, at best, `cos²(θ/2)` of a joint vertex's distance from its
 bones by a linear blend, `cos(θ/2)` preserving volume: the vertex on the inside of the joint's plane, weighted half on
 each bone, lands there (`meshfit.collapse_ceiling`; 0.5 and 0.71 at 90 degrees). Real weights fall short of it, so
-the limit is 0.75 of it at the kit's own bend. The ceiling is worked out for a limb, a tube about its bones with the
-joint on its plane (an elbow, a knee); at the hip and the shoulder, where the body's mass is not such a tube, 0.75 of
-it is empirical: what cute-tripo's hips and shoulders kept (0.60 to 0.85), not a bound.
+the limit is 0.70 of it at the kit's own bend (0.75 until #75; below). The ceiling is worked out for a limb, a tube
+about its bones with the joint on its plane (an elbow, a knee); at the hip and the shoulder, where the body's mass is
+not such a tube, the share is empirical, not a bound.
+
+**Path B's limits, calibrated by eye (#75).** The first limits (`edge_stretch_p99` 1.3, `joint_stretch_p99` 1.5,
+`joint_collapse` 0.75 of the ceiling) were set by estimate. #75 put the line where the stills put it, between a rig that
+looks clean and one that does not, both at the current code and their own controls' bends (with the kneels):
+
+| Rig | Looks | `joint_stretch_p99`, worst | `joint_collapse`, worst against the ceiling | `edge_stretch_p99`, worst | `edge_stretch_p999`, worst |
+|---|---|---|---|---|---|
+| cute-v2 v4, path B, LBS, the shoulder at the arm's root (`v4/preview/`, `previz/FIGCHK-preview-C01-v4`) | clean at the walk, the sit and the kneel | 1.76 (the kneel's left hip; the sit 1.61 to 1.70, the walk's left hip 1.54) | 0.745 of it (the kneel's hips 0.324 against a ceiling of 0.435), the walk's shoulders 0.72, the kneel's left knee 0.73 | 1.31 (the whole body at the reach, in `figure_check.py`) | 1.70 |
+| cute-tripo v13, path B (the chibi in an apron) | bad: the apron spikes at the sit and the kneel | 2.17 (the kneel's hips; the sit 1.85 to 1.88) | passes | 1.42 (the kneel) | 2.23 (the kneel) |
+| cute-meshy v9, path B (the same chibi, Meshy 6) | bad, as tripo's | 2.01 (the kneel's hips) | the elbows 0.38 to 0.40 against 0.45 (0.63 to 0.67 of it) | 1.64 (the kneel) | 2.35 (the kneel) |
+
+So `joint_stretch_p99` ≤ 1.8 at every joint (between v4's 1.76 and the chibis' 1.85), `joint_collapse` ≥ 0.70 of
+the ceiling (v4 keeps 0.72 to 0.75 of it where it was short), `edge_stretch_p99` ≤ 1.35 (v4's 1.31; the chibis' 1.42
+and more); `edge_stretch_p999` ≤ 2.0 and every static gate are unchanged. The margin is narrow at the hips (1.76
+against 1.85): the chibis also fail p999, which did not move, and path D's chibi runs (cute-tripo v14, cute-meshy
+v10) still fail it and the sit's collapse. Older chibi runs, made before the kneel bends and the current cleanup
+(cute-tripo v6, v10, v11), would pass these limits at their sit and walk alone; they are not the current code's.
 
 **Path B: what is gated and what is reported.** `checks.weights` passes only when every gate holds:
 
 - **Gated, everywhere:** `zero_weight`, `weak_bones` (bones 8 % of the height or longer; the shorter ones are
   `weak_bones_short`, reported), `disjoint_faces`, `head_flaps` (the static four), `crack_max`,
-  `head_rigid`, and `joint_collapse` at every kit bend (0.75 of the ceiling at that bend), the walk's hip, the sit and
+  `head_rigid`, and `joint_collapse` at every kit bend (0.70 of the ceiling at that bend), the walk's hip, the sit and
   the kneel included.
 - **`edge_stretch_p999` ≤ 2.0, gated everywhere** (every joint test bend, every `figure_check.py` frame) but lying.
-- **`edge_stretch_p99` ≤ 1.3 and `joint_stretch_p99` ≤ 1.5, gated** at the elbows (reach, HANDS), the walk's knees and
+- **`edge_stretch_p99` ≤ 1.35 and `joint_stretch_p99` ≤ 1.8, gated** at the elbows (reach, HANDS), the walk's knees and
   shoulders, and in every `figure_check.py` frame but the crossed-arms and lying ones; in the seated, kneeling and
   walking ones, and at the sit, kneel and walk-hip bends, for the upper body's edges (the lower body's are reported).
   The hips stay strict: the upper body's stretch at the sit, the kneel and the walk's hip is a gate, so a short-torso

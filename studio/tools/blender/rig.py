@@ -59,7 +59,7 @@ Path B, in this order, on the T-pose mesh:
   4. to_kit_rest() turns the arms to the record's rest pose with those weights and the skinning; the groups are kept;
   5. the joint test at the kit's bends (kit_tests(): --bends' sit and kneel knee and hip, walk knee, hip and shoulder,
      reach and hands elbow, on both sides, the way the kit bends it), with joint_stretch_p99 and joint_collapse at each
-     (meshfit.LIMITS auto_weights: joint_collapse at least 0.75 of meshfit.collapse_ceiling at that bend and skinning;
+     (meshfit.LIMITS auto_weights: joint_collapse at least 0.70 of meshfit.collapse_ceiling at that bend and skinning;
      the p99 stretch of the lower body's edges is reported at the sit and kneel bends, _seated, and the walk's hip
      bends, _swing: meshfit.APART);
   6. the contract (every vertex's weights add up to 1, at most 6 bones) and save(): the mesh, model.json with rig

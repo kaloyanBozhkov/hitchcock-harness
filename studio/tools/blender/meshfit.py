@@ -94,8 +94,8 @@ LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0
                           'seam_detach_at_bend': None, 'penetration_outside_joint_at_bend': None},
           'auto_weights': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'weak_bones': 0, 'weak_bones_short': None,
                            'edge_stretch_p999': 2.0, 'edge_stretch_max': None,   # the max reported, with its worst edges
-                           'edge_stretch_p99': 1.3, 'crack_max': 0.001, 'head_rigid': 0.002,
-                           'joint_stretch_p99': 1.5, 'joint_collapse': 0.75,     # a share of collapse_ceiling()
+                           'edge_stretch_p99': 1.35, 'crack_max': 0.001, 'head_rigid': 0.002,   # p99s and collapse: by eye,
+                           'joint_stretch_p99': 1.8, 'joint_collapse': 0.70,     # #75 (README); a share of collapse_ceiling()
                            'edge_stretch_p99_seated': None, 'joint_stretch_p99_seated': None,
                            'edge_stretch_p99_swing': None, 'joint_stretch_p99_swing': None,
                            'edge_stretch_p99_crossed': None,                     # TODO #66: a gate again then
