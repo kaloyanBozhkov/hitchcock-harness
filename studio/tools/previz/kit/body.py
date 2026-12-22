@@ -106,7 +106,7 @@ def _record(j, H_, height, source, fit, eyes=None, head_top=None, thigh_r=None, 
     shoulder = _avg(lambda s: b['uarm.' + s][0][2]) - _avg(lambda s: b['thigh.' + s][0][2])
     d = dict(eyes=_mul(eyes, k) if eyes else (hb[0], hb[1] - EYES_FWD * head_len, hb[2] + EYES_UP * head_len),
              head_top=head_top * k if head_top else b['head'][1][2],
-             thigh_r=thigh_r * k if thigh_r else THIGH_R * leg / LEG,
+             thigh_r=thigh_r * k if thigh_r else THIGH_R,                  # the grey thighs' own radius
              half_width=half_width * k if half_width else 1.11 * _avg(lambda s: abs(b['uarm.' + s][0][0])),
              half_depth=half_depth * k if half_depth else 0.12 * shoulder / 0.44)
     m = height / H                                                                 # body units -> metres at height
@@ -264,16 +264,37 @@ def sit_root_z(P, seat_z, s):
     return seat_z - (P['hip_h'] - P['thigh_r']) * s
 
 
+def foot_x(P, width):
+    """a foot target's distance from the middle (body units) for the mannequin's `width`: on a fitted figure as far outside
+    its hip joint as the mannequin's is outside its own (0.09), scaled by the leg"""
+    return width if is_mannequin(P) else P['hip_x'] + (width - 0.09) * P['lk']
+
+
+def fy(P, y):
+    """a foot target's y (body units) for the mannequin's y: on a fitted figure measured from its hip joint (a fitted body's
+    hips are often in front of or behind its root)"""
+    return y + P['hip_y'] if not is_mannequin(P) and P['hip_y'] else y
+
+
+def kneel_foot(P, x, down, fz):
+    """a kneeling figure's ankle target (body coords): down, the shin along the floor behind the knee; else the planted
+    foot in front (fz: the floor's ankle height in body coords). The mannequin's are its literals"""
+    if is_mannequin(P): return (x * 0.1, 0.38, fz) if down else (x * 0.12, -0.45, fz)
+    if not down: return (x * foot_x(P, 0.12), fy(P, -0.45 * P['lk']), fz)
+    shin = _bone_len(bones(P), 'shin.' + ('L' if x > 0 else 'R'))
+    return (x * foot_x(P, 0.1), fy(P, 0.38 / 0.41 * shin), P['knee_h'] + 0.038 * P['lk'])
+
+
 def sit_feet(P, x, width, feet_fwd, fz):
     """a seated figure's ankle target (body coords): feet_fwd forward on the floor (fz: the floor's ankle height in body
     coords). A fitted figure whose legs cannot reach the floor lets its feet hang, at full reach below the knees, never
     below the floor. (The mannequin keys as it always has.) Returns (target, hanging)"""
-    t = (x * width * P['wk'], -feet_fwd * P['lk'], fz)
+    t = (x * foot_x(P, width), fy(P, -feet_fwd * P['lk']), fz)
     if is_mannequin(P): return t, False
-    hip = (x * P['hip_x'], 0.0, P['hip_h'])
+    hip = (x * P['hip_x'], P['hip_y'], P['hip_h'])
     if _len(_sub(t, hip)) <= REACH * P['leg']: return t, False
     B = bones(P); s_ = 'L' if x > 0 else 'R'
-    return (t[0], -_bone_len(B, 'thigh.' + s_), max(fz, P['hip_h'] - REACH * _bone_len(B, 'shin.' + s_))), True
+    return (t[0], fy(P, -_bone_len(B, 'thigh.' + s_)), max(fz, P['hip_h'] - REACH * _bone_len(B, 'shin.' + s_))), True
 
 
 def walk_defaults(P, step=None, lift=None):

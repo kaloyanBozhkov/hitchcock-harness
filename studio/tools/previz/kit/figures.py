@@ -310,7 +310,7 @@ def stand(fig, t, loc=None, facing=None, width=0.11, hands='side', spine=0.0, he
     if loc is not None:
         place(arm, f, (loc[0], loc[1], loc[2] if len(loc) > 2 else 0.0), (0, 0, facing_rot(facing if facing is not None else _facing_f(arm, f))))
     for s, x in (('L', 1), ('R', -1)):
-        tgt(T, 'foot.' + s, f, (x * width * P['wk'], 0.01, P['ankle_h'])); tgt(T, 'knee.' + s, f, body.map(P, (x * 0.1, -0.6, 0.5)))
+        tgt(T, 'foot.' + s, f, (x * body.foot_x(P, width), body.fy(P, 0.01), P['ankle_h'])); tgt(T, 'knee.' + s, f, body.map(P, (x * 0.1, -0.6, 0.5)))
     if hands: globals()['hands'](arm, t, hands)
     pose_bone(arm, 'spine', f, spine); pose_bone(arm, 'neck', f, 0); pose_bone(arm, 'head', f, head[0], head[1], 0)
 def idle(fig, t0, t1, amount=1.0, head=True, seed=1):
@@ -342,11 +342,11 @@ def kneel(fig, t, loc, facing, style='both', hands='side', lean=0.0, floor=0.0):
     """kneeling at t at loc (x, y): style 'both' (upright on both knees), 'left' / 'right' (that knee down, the other foot planted)"""
     arm, T = _fig(fig); s = arm.scale[0]; f = F(t); P = _body(arm); drop = P['kneel_drop']
     place(arm, f, (loc[0], loc[1], floor - drop * s), (0, 0, facing_rot(facing)))
-    fz = drop + P['ankle_h']; wk, lk = P['wk'], P['lk']
+    fz = drop + P['ankle_h']
     for sd, x in (('L', 1), ('R', -1)):
         down = style == 'both' or (style == 'left') == (sd == 'L')
-        if down: tgt(T, 'foot.' + sd, f, (x * 0.1 * wk, 0.38 * lk, fz)); tgt(T, 'knee.' + sd, f, body.map(P, (x * 0.1, -0.6, 0.6)))
-        else: tgt(T, 'foot.' + sd, f, (x * 0.12 * wk, -0.45 * lk, fz)); tgt(T, 'knee.' + sd, f, body.map(P, (x * 0.12, -0.9, 1.3)))
+        tgt(T, 'foot.' + sd, f, body.kneel_foot(P, x, down, fz))
+        tgt(T, 'knee.' + sd, f, body.map(P, (x * 0.1, -0.6, 0.6) if down else (x * 0.12, -0.9, 1.3)))
     if hands: globals()['hands'](arm, t, hands)
     pose_bone(arm, 'spine', f, lean)
 def lie(fig, t, loc, heading, side='back', floor=0.0):
@@ -434,6 +434,7 @@ def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=T
             d, z, planted = foot(sd, t); fc = at(d); ft_ = tan(d); left = Vector((-ft_.y, ft_.x, 0)); x = 1 if sd == 'L' else -1
             w = fc + left * (x * P['foot_x'] * s) + Vector((0, 0, (P['ankle_h'] + z) * s))
             l_ = (Rinv @ (w - c)) / s
+            if P['hip_y']: l_.y += P['hip_y']           # a fitted figure's feet under its hip joints, not its root
             if planted: l_.z += 0.05 * lk * min(1.0, max(0.0, (l_.y - 0.05 * lk) / (0.25 * lk)))
             loc[sd] = l_
         drop = body.walk_drop(P, Lr, [(loc[sd].x - hip[sd].x, loc[sd].y - hip[sd].y, loc[sd].z) for sd in ('L', 'R')])
@@ -459,5 +460,5 @@ def turn(fig, t0, t1, facing, shuffle=True):
     if shuffle:
         P = _body(arm)
         for sd, x, u in (('L', 1, 0.33), ('R', -1, 0.66)):
-            fm = F(t0 + (t1 - t0) * u); fx = x * 0.11 * P['wk']
-            tgt(T, 'foot.' + sd, F(t0 + (t1 - t0) * (u - 0.2)), (fx, 0.01, P['ankle_h'])); tgt(T, 'foot.' + sd, fm, (fx, 0.0, P['turn_z'])); tgt(T, 'foot.' + sd, F(t0 + (t1 - t0) * (u + 0.2)), (fx, 0.01, P['ankle_h']))
+            fm = F(t0 + (t1 - t0) * u); fx = x * body.foot_x(P, 0.11); fy = body.fy(P, 0.01)
+            tgt(T, 'foot.' + sd, F(t0 + (t1 - t0) * (u - 0.2)), (fx, fy, P['ankle_h'])); tgt(T, 'foot.' + sd, fm, (fx, body.fy(P, 0.0), P['turn_z'])); tgt(T, 'foot.' + sd, F(t0 + (t1 - t0) * (u + 0.2)), (fx, fy, P['ankle_h']))

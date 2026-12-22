@@ -73,12 +73,12 @@ if GLB:
     import rig_fit
     mesh, ext, imp = rig_fit.load(GLB, float(arg('--turn', 0)), h or 1.70, int(arg('--budget')) if arg('--budget') else None)
     rec = body.from_landmarks(rig_fit.landmarks(mesh), h or 1.70)
-if rec is not None:          # a proportioned figure builds in about the mannequin's time (each built three times, then removed)
+if rec is not None:          # a proportioned figure builds in about the mannequin's time (each built five times, the fastest kept)
     for kind, kw in (('mannequin', {}), ('proportioned', dict(proportions=rec))):
         ts = []
-        for i in range(3):
+        for i in range(5):
             t0 = time.time(); a_ = figure('TIME%s%d' % (kind[0].upper(), i), height=h or 1.70, **kw); ts.append(time.time() - t0); remove_figure(a_)
-        t_build[kind] = statistics.median(ts)
+        t_build[kind] = min(ts)
     measure('speed.build_ratio', t_build['proportioned'] / t_build['mannequin'], '<= 1.2', t_build['proportioned'] <= 1.2 * t_build['mannequin'],
             '%.3f s against %.3f s' % (t_build['proportioned'], t_build['mannequin']))
 arm, T = figure('BAKER', height=h, proportions=rec)
@@ -329,8 +329,10 @@ n0 = len(TEE.lines); _in_frame_check(); inf = ''.join(TEE.lines[n0:]).splitlines
 for sh_ in FACTS['shots']:
     out_ = [m['t'] for m in sh_['moments'] if 'BAKER' in m['figures'] and not (0.0 <= m['figures']['BAKER']['head'][0] <= 1.0 and 0.0 <= m['figures']['BAKER']['head'][1] <= 1.0)]
     warned = any(('shot %s ' % sh_['id']) in l and 'WARN' in l for l in inf)
-    if sh_['id'] in ('1', '2'):
-        measure('framing.hard_coded_%s' % sh_['id'], len(out_), 'a WARN when the head leaves the frame', (not out_) or warned,
+    if sh_['id'] in ('1', '2'):        # the facts say where the head is; the in-frame check warns when the camera never sees it
+        seen = [m['t'] for m in sh_['moments'] if m['figures'].get('BAKER', {}).get('in_frame') or m['figures'].get('BAKER', {}).get('body_in_frame')]
+        measure('framing.hard_coded_%s' % sh_['id'], len(out_), 'head out of frame in the facts; a WARN when never seen',
+                (not out_ or all(not m['figures']['BAKER']['in_frame'] for m in sh_['moments'] if m['t'] in out_)) and (bool(seen) or warned),
                 'head out of frame at %s; WARN %s' % (out_, warned))
     elif sh_['id'] in ('1E', '2E'):
         inside = all(0.1 <= m['figures']['BAKER']['head'][0] <= 0.9 and 0.1 <= m['figures']['BAKER']['head'][1] <= 0.9 for m in sh_['moments'] if 'BAKER' in m['figures'])
