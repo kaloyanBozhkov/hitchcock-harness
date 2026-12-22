@@ -66,13 +66,26 @@ def measure(name, value, limit, ok, note=None):
 
 
 # ---------------------------------------------------------------- the figure
+def bands(mesh, L):
+    """the landmarks with the band widths from_landmarks takes when given (rig_fit's spike landmarks have none): the
+    thigh's radius (half a leg's depth halfway down the thigh) and the torso's half width and half depth (halfway up it)"""
+    v = rig_fit._verts(mesh); H_ = L['H']
+    leg = v[(np.abs(v[:, 2] - (L['knee'] + L['hip']) / 2) < 0.02 * H_) & (v[:, 0] > 0)]
+    torso = v[(np.abs(v[:, 2] - (L['hip'] + L['arm_z']) / 2) < 0.02 * H_) & (np.abs(v[:, 0]) < L['shoulder_x'])]
+    out = dict(L)
+    if len(leg): out['thigh_r'] = float(np.ptp(leg[:, 1])) / 2
+    if len(torso): out.update(half_width=float(np.abs(torso[:, 0]).max()), half_depth=float(np.ptp(torso[:, 1])) / 2)
+    print('FIGURE CHECK bands thigh_r %s half_width %s half_depth %s (m at %.2f)' % tuple([round(out.get(k_, 0), 3) for k_ in ('thigh_r', 'half_width', 'half_depth')] + [H_]))
+    return out
+
+
 rec = None; h = float(H_ARG) if H_ARG else None; mesh = None; t_build = {}
 if PROP:
     rec = body.load(PROP, h)
 if GLB:
     import rig_fit
     mesh, ext, imp = rig_fit.load(GLB, float(arg('--turn', 0)), h or 1.70, int(arg('--budget')) if arg('--budget') else None)
-    rec = body.from_landmarks(rig_fit.landmarks(mesh), h or 1.70)
+    rec = body.from_landmarks(bands(mesh, rig_fit.landmarks(mesh)), h or 1.70)
 if rec is not None:          # a proportioned figure builds in about the mannequin's time (each built five times, the fastest kept)
     for kind, kw in (('mannequin', {}), ('proportioned', dict(proportions=rec))):
         ts = []
