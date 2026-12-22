@@ -168,17 +168,18 @@ def imported(folder):
 
 
 def refusal(rec, kind, folder):
-    """Why this version cannot be rigged this way, or None"""
-    if rec.get('rig') is not None:
-        return (f'v{rec["version"]} is rigged already ({rec["rig"].get("kind")}): re-import for a new version (the '
-                'T-pose mesh is gone once a version is rigged)')
-    if rec['checks'].get('proportions') != 'pass':
+    """Why this version cannot be rigged this way, or None: model.rig_refusal's, the proportions' with the import's
+    reason and the fallbacks"""
+    why = models.rig_refusal(rec)
+    if why and rec.get('rig') is None:
         imp = imported(folder)
-        why = imp['proportions'].get('why') if isinstance(imp.get('proportions'), dict) else None
+        said = imp['proportions'].get('why') if isinstance(imp.get('proportions'), dict) else None
         fallback = 'use path D (#34) or a rig of your own (path C, #13)'
-        return (f'checks.proportions is {rec["checks"].get("proportions")}: {why or "no reason in check/import.json"}'
-                + ('' if why and 'path D' in why else '; the rig paths need a measured T-pose: ' + fallback)
+        return (f'{why}: {said or "no reason in check/import.json"}'
+                + ('' if said and 'path D' in said else '; the rig paths need a measured T-pose: ' + fallback)
                 + ('; ' + OPEN if imp.get('open') else ''))
+    if why:
+        return why
     if kind == 'external':
         return 'an external rig is bound by its bone map (path C, #13; not yet here)'
     return None

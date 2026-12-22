@@ -244,6 +244,15 @@ class TestModel(Case):
             probs = model.problems(record(rig=rig))
             self.assertTrue(any(p.startswith(said) for p in probs), (rig, probs))
 
+    def test_rig_refusal(self):
+        """rig.py's and rig_meshy.py's shared refusal: rigged already, or the proportions not measured"""
+        self.assertIsNone(model.rig_refusal(record(rig=None, checks={'proportions': 'pass'})))
+        self.assertEqual(model.rig_refusal(record(version=3, rig={'kind': 'auto_weights'}, checks={'proportions': 'pass'})),
+                         'v3 is rigged already (auto_weights): re-import for a new version (the T-pose mesh is gone once a '
+                         'version is rigged)')
+        for checks, said in (({'proportions': 'fail'}, 'fail'), ({}, 'None'), (None, 'None')):
+            self.assertEqual(model.rig_refusal(record(rig=None, checks=checks)), f'checks.proportions is {said}', checks)
+
     def test_face_rules(self):
         keys9 = {c: f'v_{c.lower()}' for c in 'ABCDEFGHX'}
         ok = [{'mouth': 'texture'}, {'mouth': 'texture', 'shapes': {c: 'open' for c in 'ABCDEFGHX'}},

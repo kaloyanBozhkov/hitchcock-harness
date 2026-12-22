@@ -42,6 +42,8 @@ Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cas
     cast_problems(data, _where=None) -> [str]  a cast list's problems (_where: as problems', unused)
     read(path) -> (data, [problems])           a model.json or cast.json, read and checked (bad JSON is one problem)
     load(path) -> dict                         a model.json with no problems; ModelError
+    rig_refusal(data) -> str | None            why a version cannot be rigged (rig.py, rig_meshy.py): rigged already, or
+                                               its proportions not measured (the caller adds its own way on)
     model_dir(film, cid) -> path | None        cast/<cid>-<name>/model, when the film has exactly one folder for cid
     cast_name(folder) -> str                   a cast folder's character name ("Grumpy Baker")
     version_file(film, cid, n) -> path | None  that folder's v<n>/model.json
@@ -407,6 +409,18 @@ def _is_cast(path):
 def read(path):
     """A model.json or cast.json (by its name) as (data, problems); data is None when the file is not JSON."""
     return read_json(path, cast_problems if _is_cast(path) else problems)
+
+
+def rig_refusal(data):
+    """Why this version cannot be rigged (every rig path, and path D's quote), or None: a rig already (the T-pose mesh is
+    gone once a version is rigged), or checks.proportions not pass ("checks.proportions is <v>": the caller says why and
+    what to do instead)."""
+    if data.get('rig') is not None:
+        return (f'v{data["version"]} is rigged already ({data["rig"].get("kind")}): re-import for a new version (the T-pose '
+                'mesh is gone once a version is rigged)')
+    if (data.get('checks') or {}).get('proportions') != 'pass':
+        return f'checks.proportions is {(data.get("checks") or {}).get("proportions")}'
+    return None
 
 
 def load(path):
