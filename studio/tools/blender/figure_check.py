@@ -67,13 +67,17 @@ def measure(name, value, limit, ok, note=None):
 
 # ---------------------------------------------------------------- the figure
 def bands(mesh, L):
-    """the landmarks with the band widths from_landmarks takes when given (rig_fit's spike landmarks have none): the
-    torso's half width and half depth, halfway up it"""
-    v = rig_fit._verts(mesh); H_ = L['H']
-    torso = v[(np.abs(v[:, 2] - (L['hip'] + L['arm_z']) / 2) < 0.02 * H_) & (np.abs(v[:, 0]) < L['shoulder_x'])]
+    """the landmarks with the band widths from_landmarks takes when given (rig_fit's spike landmarks have none): thigh_r,
+    the back of the thigh behind the hip joint (max y - leg_y of the vertices between knee and crotch within the leg's x:
+    seated, it is what rests on the cushion), and the torso's half width and half depth, halfway up it"""
+    v = rig_fit._verts(mesh); H_ = L['H']; ax = np.abs(v[:, 0])
+    thigh = v[(v[:, 2] > L['knee']) & (v[:, 2] < L['crotch']) & (np.abs(ax - L['leg_x']) < 0.5 * L['leg_x'])]
+    torso = v[(np.abs(v[:, 2] - (L['hip'] + L['arm_z']) / 2) < 0.02 * H_) & (ax < L['shoulder_x'])]
     out = dict(L)
-    if len(torso): out.update(half_width=float(np.abs(torso[:, 0]).max()), half_depth=float(np.ptp(torso[:, 1])) / 2)
-    print('FIGURE CHECK bands half_width %s half_depth %s (m at %.2f)' % (round(out.get('half_width', 0), 3), round(out.get('half_depth', 0), 3), H_))
+    if len(thigh): out['thigh_r'] = float(thigh[:, 1].max()) - L['leg_y']
+    if len(torso): out.update(half_width=float(ax[(np.abs(v[:, 2] - (L['hip'] + L['arm_z']) / 2) < 0.02 * H_) & (ax < L['shoulder_x'])].max()),
+                              half_depth=float(np.ptp(torso[:, 1])) / 2)
+    print('FIGURE CHECK bands thigh_r %s half_width %s half_depth %s (m at %.2f)' % tuple([round(out.get(k_, 0), 3) for k_ in ('thigh_r', 'half_width', 'half_depth')] + [H_]))
     return out
 
 
@@ -295,6 +299,10 @@ at(0.0)
 e = eyes_world(arm, 0.0); hb = P['bones']['head'][0] if not P['mannequin'] else body.BONES['head'][0]
 want = arm.matrix_world @ Vector((hb[0], hb[1] - P['eyes'][1], hb[2] + P['eyes'][0]))
 measure('eyes.to_proportions', (e - want).length, '<= 0.01', (e - want).length <= 0.01)
+fit_rec = rec or ((kcast.pinned(S.film, 'BAKER') or {}).get('data') or {}).get('proportions')
+if CHAR and fit_rec:                 # the fit's eye height, in the record (metres at the figure's height)
+    ez = fit_rec['eyes'][2] * HT / body.record_height(fit_rec)
+    measure('eyes.to_fit_eye_height', abs(e.z - ez), '<= 0.03', abs(e.z - ez) <= 0.03)
 if CHAR:
     dg = bpy.context.evaluated_depsgraph_get(); face = (e - head_world(arm, 0.0)).normalized()
     hit, loc, *_ = S.sc.ray_cast(dg, e, face, distance=1.0)
