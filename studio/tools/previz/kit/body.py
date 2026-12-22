@@ -370,15 +370,18 @@ def crossed(P, x):
 
 
 def extent_corners(P, n):
-    """bone n's extents (P.extents) as points about its rest line (body coords): the cross-section's box (left, right,
-    front, back, up, down) at its head and at its tail, 16 corners, and the two ends of the line past its head and its
-    tail (a capped box: what reaches past an end is the limb's rounded end or a cuff, not a full corner; a box to the
-    ends floats a diagonal forearm 4 to 5 cm above the floor). [] without extents, or with no vertex on the bone"""
+    """bone n's extents (P.extents) as points about its rest line (body coords): its cross-section as a rounded box
+    (|x / a|^4 + |y / b|^4 + |z / c|^4 = 1, a, b and c the left or right, front or back and up or down extent) at its
+    head and at its tail, in the 26 directions of a cube's faces, edges and corners, and the two ends of the line past its
+    head and its tail. A rounded box, not a box: a limb turned diagonally rests on its rounded edge (a box's corner floats
+    a blocky forearm 4 to 5 cm above the floor). [] without extents, or with no vertex on the bone"""
     e = (P.get('extents') or {}).get(n)
     if not e or not e['vertices']: return []
     h, t = bones(P)[n][:2]; d = _unit(_sub(t, h))
-    return [_add(p, (x_, y_, z_)) for p in (h, t) for x_ in (-e['right'], e['left']) for y_ in (-e['front'], e['back'])
-            for z_ in (-e['down'], e['up'])] + [_sub(h, _mul(d, e['past_head'])), _add(t, _mul(d, e['past_tail']))]
+    ax = lambda u, lo, hi: math.copysign(abs(u) ** 0.5 * (hi if u > 0 else lo), u)
+    ring = [(ax(u[0], e['right'], e['left']), ax(u[1], e['front'], e['back']), ax(u[2], e['down'], e['up']))
+            for u in (_unit(c) for c in ((i, j, k_) for i in (-1, 0, 1) for j in (-1, 0, 1) for k_ in (-1, 0, 1)) if any(c))]
+    return [_add(p, q) for p in (h, t) for q in ring] + [_sub(h, _mul(d, e['past_head'])), _add(t, _mul(d, e['past_tail']))]
 
 
 def lap(P, x):
