@@ -20,7 +20,6 @@ import argparse, json, os, shutil, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import bpy
-import numpy as np
 import import_model as im
 import meshfit, model as models
 
