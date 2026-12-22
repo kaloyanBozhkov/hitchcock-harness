@@ -40,9 +40,10 @@ from the other side), still-<s>-hips.png and still-<s>-shoulders.png (close), to
 count, is waived (the kit's moves fail it, not the skinning: #66, #15); never a rig.* measure.
 --extents <v<N>/check/extents.json> (with --proportions): the grey control takes its version's extents (rig.py
 --extents), as the version's grey previz in a film does (kit/cast.py), so it keys the moves the bound run keys.
-hands.lap_*_to_thigh_top past +0.05 is out_of_reach, not a failure and never waived, when the figure's arm cannot reach
-any point of its thigh's top (body.lap()) and the kit said so (its lap WARN line): the gap is the measure's
-out_of_reach (m), and figure-check.json lists them in "out_of_reach".
+hands.lap_*_to_thigh_top above +0.05 (the hand too high) is out_of_reach, not a failure and never waived, when the
+figure's arm cannot reach any point of its thigh's top (body.lap()), the kit said so (its lap WARN line) and the posed
+arm is at full stretch (its fingertip at least 0.97 of REACH of the arm's length from the shoulder): the gap is the
+measure's out_of_reach (m), and figure-check.json lists them in "out_of_reach". Its "extents" names the --extents file.
 The scene: the spike's kitchen (stand, walk, sit, look at the cup, reach for it, look away) with the spike's two shots aimed
 at hard-coded points and two aimed at the figure's eyes; then stand, kneel (both, left, right), lie (back, front, left,
 right), every HANDS preset, a reach in reach and one out of it, a turn and a look. The turn's feet: a planted foot's slide
@@ -447,7 +448,8 @@ for sd, x in (('L', 1), ('R', -1)):
     k_ = 'hands.lap_%s_to_thigh_top' % sd; measure(k_, z - top_th, '+-0.05', abs(z - top_th) <= 0.05)
     short = body.lap(P, x)[1] * s if not P['mannequin'] else 0.0          # no point of the thigh's top in the arm's reach
     said = any('WARN BAKER lap at 4.40s' in l and ('its left' if sd == 'L' else 'its right') in l for l in lines)
-    if not M[k_]['ok'] and short > 0 and said:
+    stretched = (bw('hand.' + sd, True) - bw('uarm.' + sd)).length >= 0.97 * body.REACH * P['arm'] * s   # the arm measured at full stretch
+    if z - top_th > 0.05 and short > 0 and said and stretched:
         M[k_]['out_of_reach'] = round(short, 4); M[k_]['note'] = 'its arm cannot reach its lap: the thigh\'s top is %.3f m past it' % short
 
 # head, eyes, look, focus
@@ -664,7 +666,7 @@ with open(outj, 'w') as fh:
     json.dump(dict(name=NAME, figure='glb %s path %s' % (os.path.basename(GLB), arg('--path') or 'A') if GLB else 'model %s' % MODEL if MODEL else
                    'preview %s' % PREVIEW if PREVIEW else (PROP or 'mannequin'), **({'preview': PV[0]['preview'], 'preview_failed': PV[0]['failed']} if PV else {}),
                    height=HT, scale=s, proportions=None if P['mannequin'] else {k_: P[k_] for k_ in ('hip_h', 'leg', 'arm', 'ankle_h', 'thigh_r', 'head_len', 'eyes')},
-                   rig_kind=KIND, control=CONTROL, build_s=t_build,
+                   rig_kind=KIND, control=CONTROL, extents=EXTENTS, build_s=t_build,
                    bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, worst_edges=WORST_EDGES, failed=failed, waived=waived, out_of_reach=out_of_reach, measures=M, stills=stills, sheet=sheet), fh, indent=1)
 if PINNED:
     vck = os.path.join(PINNED[2], 'check'); os.makedirs(vck, exist_ok=True)

@@ -4,7 +4,8 @@ A scene makes 30 to 45 Blender runs (--check, --project, --panels, --plate, --ma
 same built scene: only the mode differs. With reuse=True the first run saves the scene as its script built it, just before
 the mode's work, to <film>/previz/<G>/built/<G>-built.blend, with a stamp (<G>-built.blend.json) of everything it was built
 from: the script itself, every file the script and the kit read while building (the room plan, the people file, scene files,
-helper modules), the location's shared file stamp, film.json, the kit's code, the Blender version and the build flags
+helper modules), the figures' bodies' files (kit/cast.py inputs(): blender/cast.json, each pinned model.json and its
+version's check/extents.json, there or not), the location's shared file stamp, film.json, the kit's code, the Blender version and the build flags
 (--film, --exposure). A later run whose stamp still matches opens that file and does only its own mode's work; any change to
 any of those (one number in the script) and the run builds again and saves the new state. The build's printed lines are
 printed again on a reused run, so checks the script prints still show.
@@ -68,7 +69,9 @@ def inputs_now():
 
 def _stamp(files, locations, flags):
     from . import shared
-    fs = set(files) | set(saved.kit_files()) | {S.film.config_path}
+    from . import cast
+    fs = set(files) | set(saved.kit_files()) | {S.film.config_path} | set(cast.inputs(S.film))   # the bodies' files, there or not:
+    # a pinned version's check/extents.json is opened only once it exists, so a build made before it would never record it
     sp = script_path()
     if sp: fs.add(sp)
     inputs = saved.file_hashes(fs)

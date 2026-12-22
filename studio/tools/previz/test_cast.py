@@ -103,6 +103,25 @@ class Extents(Case):
         r2, _ = self.resolve(proportions=body.mannequin_record(0.9))               # the script's own record: no version, no extents
         self.assertIsNone(r2['P']['extents'])
 
+    def test_writing_the_extents_changes_the_build_stamp(self):
+        """reuse.py's stamp hashes cast.inputs(), each file's sha256 or 'missing' (saved.file_hashes): a saved grey build
+        made before rig.py --extents is out of date once the file is written"""
+        import hashlib
+        self.model(proportions=body.mannequin_record(0.9)); self.pin()
+        def hashes():
+            out = {}
+            for p in cast.inputs(Film(self.d)):
+                if os.path.isfile(p):
+                    with open(p, 'rb') as fh: out[p] = hashlib.sha256(fh.read()).hexdigest()
+                else: out[p] = 'missing'
+            return out
+        ef = os.path.join(self.d, 'cast', 'C01-baker', 'model', 'v1', 'check', 'extents.json')
+        self.assertEqual(hashes()[ef], 'missing')
+        self.write('cast/C01-baker/model/v1/check/extents.json', extents_file(0.9))
+        self.assertNotEqual(hashes()[ef], 'missing')
+        with open(os.path.join(HERE, 'kit', 'reuse.py')) as fh:                      # and reuse's stamp takes them
+            self.assertIn('set(cast.inputs(S.film))', fh.read())
+
     def test_a_broken_extents_file_is_refused(self):
         self.model(proportions=body.mannequin_record(0.9)); self.pin()
         f = self.write('cast/C01-baker/model/v1/check/extents.json', extents_file(1.2))

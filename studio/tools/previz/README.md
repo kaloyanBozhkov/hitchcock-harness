@@ -167,7 +167,9 @@ figure by name.
 ## A scene's own build, reused between its runs
 `setup('S4', 17.0, title=..., reuse=True)`: the first run saves the scene as the script built it, just before the mode's work
 (`previz/S4/built/S4-built.blend`), with a stamp of everything it was built from: the script, every file the script and the kit
-read while building, helper modules it imported from the film, the location's shared file, film.json, the kit's code, the
+read while building, helper modules it imported from the film, the figures' bodies' files (`blender/cast.json`, each pinned
+`model.json` and its version's `check/extents.json`, there or not: measuring a version with `rig.py --extents` builds
+again), the location's shared file, film.json, the kit's code, the
 Blender version and the build flags (`--film`, `--exposure`). A later run whose stamp still matches opens that file and does only
 its own mode (`previz kit: reused the saved build of S4 ... nothing it was built from has changed`), and prints the script's own
 check lines again, marked `[build hh:mm:ss]`. Change one number in the script and the next run builds again and says which file

@@ -637,9 +637,10 @@ the same proportions (`figure_check.py --proportions <its model.json> --height <
 is no worse than the control by more than 0.02 m, 2 degrees or the same count, is `waived` (the kit's moves fail it,
 not the skinning); a `rig.*` measure never is. Every run also writes the kit's `bends` (the most each knee, hip, shoulder and
 elbow turns at the sit, the walk, the reaches and the HANDS presets): a control's are path B's `--bends`.
-`hands.lap_*_to_thigh_top` past +0.05 is `out_of_reach`, a status of its own (not failed, never `waived`), when the
-figure's arms cannot reach any point of its thighs' top (`body.lap()`, the gap in metres in the measure's
-`out_of_reach`) and the kit printed its lap WARN: a chibi whose hanging hands are at its belly (the cute fixture, the
+`hands.lap_*_to_thigh_top` above +0.05 (the hand too high) is `out_of_reach`, a status of its own (not failed, never
+`waived`), when the figure's arms cannot reach any point of its thighs' top (`body.lap()`, the gap in metres in the
+measure's `out_of_reach`), the kit printed its lap WARN and the posed arm is at full stretch (the fingertip at least 0.97
+of `REACH` of the arm's length from the shoulder): a chibi whose hanging hands are at its belly (the cute fixture, the
 old cute style; #66). Its figure-check.json lists them in `out_of_reach`.
 
 **Extents** (#66). `rig.py --film <film> --cid C01 --version N --extents` measures a rigged version once (paths A, B
@@ -730,7 +731,10 @@ kit refuses a file with problems.
 | `bones` | all 16 kit bones, each `{front, back, left, right, up, down, past_head, past_tail, vertices}` | Over the vertices with more than half their weight on the bone: the farthest one from the bone's line (head to tail), perpendicular to it along the rest pose's axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along it past its head and past its tail (each ≥ 0; 0 when none is that side); `vertices`, how many |
 
 The moves take `thigh_top` from the thighs' `front` (seated, their top). For the lie and crossed arms (#81): the torso's
-front is `spine` and `hips` `front`, the arms' thickness `uarm` and `farm`.
+front is `spine` and `hips` `front`, the arms' thickness `uarm` and `farm`. Each number is the farthest vertex that side, so one stray vertex
+sets it: the lap keeps it (the figure_check measure is the thighs' highest vertex too); #81 decides whether the lie and
+the crossed arms want a percentile instead. A path A part cut at the middle carries the crotch: `thigh.L`'s `right`
+(inward) can be several times its `left` (blocky-tripo v12: 0.092 against 0.020).
 
 ### `provenance`
 
