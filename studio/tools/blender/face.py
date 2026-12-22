@@ -51,12 +51,12 @@ The texture route, in this order:
   6. the lids, <CID>-lids (eyes found or given, the style's face.blink on, no --no-blink; else blink none, and with no
      eyes a WARN): one patch per eye, the eye's box x LID_GROW, built as the card is (hug(): on the face, over its
      relief), each showing its lid (mouths.lid(): the skin around the eye, pixel art's bar or smooth art's arc, the
-     smooth backing the face behind it, feathered) from a 2-cell atlas. Vertex group head at 1.0, hh_face "lids",
+     smooth backing the face behind it, feathered) from a 2-cell atlas, the face sampled LID_SUB x LID_SUB a quad. Vertex group head at 1.0, hh_face "lids",
      hh_blink 0. Its basis shape is every vertex at the head bone's base (inside the head: nothing covers the eyes)
      and its "closed" shape key the patches, the key's value driven by hh_blink (a driver of the object's own
      property, no Python expression), so #22 keys hh_blink 0 open, 1 closed, and kit/cast.py swap() (which sets each
      mesh's transform) needs no change. Measured as the card is, closed: within the gap limit of the face at rest,
-     looking and nodding (the eyes' relief allowed as the mouth's), every feature cell of each eye covered by its
+     looking and nodding (the eyes' relief allowed as the mouth's, to LID_GAP_MOST), every feature cell of each eye covered by its
      opaque backing; open: every vertex at the basis point;
   7. sheet(): mouth-sheet.png, a column per image (its letters, "C D -> open"), then the blink (hh_blink keyed to 1)
      when there are lids, front over three-quarter, TILE px each, the model's own materials under import_model.py's
@@ -88,11 +88,13 @@ import face_find, mouths, model as models
 GRID = 160                      # the face map's rays across and down
 COLS, ROWS = 12, 6              # the card's quads
 SUB = 4                         # the face behind the card sampled this many times a quad, across and down
+LID_SUB = 8                     # and behind a lid (a moulded eye's edge is sharp)
 GROW = 1.2                      # the card: the painted mouth's box x this
 LEAST_W = 0.22                  # and at least this share of the head's width (the spike's)
 LIFT = 0.0015                   # m off the face, at 1.70 m tall (scaled by the height)
 GAP = 0.003                     # the card within this (m) of the face at rest, looking left and nodding,
 GAP_MOST = 0.006                # plus the painted mouth's relief when it stands proud of the skin, to this at most
+LID_GAP_MOST = 0.015            # the closed lids: plus the painted eyes' relief (a moulded eye), to this at most
 OPAQUE = 0.99                   # the backing's alpha that covers
 TILE = 384                      # the sheet's tiles, px
 DIFFER = 0.08                   # two tiles differ at a pixel by this much (a channel, 0..1)
@@ -240,12 +242,12 @@ def control_line(film, folder, height, extents):
             + (f' --extents {os.path.join(v, "check", "extents.json")}' if extents else ''))
 
 
-def gap_limit(mouth_depth, pushed=None):
-    """(the gap limit, the relief allowance), m: GAP, plus how far a painted mouth stands in front of the face's own
-    shape (a moulded moustache: the card has to stand that far off the skin beside it), no more than the card was
-    pushed forward to clear it (pushed), GAP_MOST at most"""
+def gap_limit(mouth_depth, pushed=None, most=GAP_MOST):
+    """(the gap limit, the relief allowance), m: GAP, plus how far a painted mouth (or eye) stands in front of the
+    face's own shape (a moulded moustache: the card has to stand that far off the skin beside it), no more than the card
+    was pushed forward to clear it (pushed), most at most (GAP_MOST; the lids' LID_GAP_MOST)"""
     allow = min(max(0.0, -(mouth_depth or 0.0)), max(0.0, pushed or 0.0))
-    limit = min(GAP + allow, GAP_MOST)
+    limit = min(GAP + allow, most)
     return round(limit, 5), round(limit - GAP, 5)
 
 
@@ -532,27 +534,27 @@ def card_material(name, atlas, n, filt, like, switch=True):
     return m
 
 
-def grid(S, centre, size, cells, lift, y0, atlas_w, cell=0):
+def grid(S, centre, size, cells, lift, y0, atlas_w, cell=0, sub=SUB):
     """A patch on the face: COLS x ROWS quads centred on centre (x, z world) of size (w, h), each vertex at the
-    front-most of the lifted face samples in the quads it touches; UVs over cell `cell` of the atlas (cells (w, h) px,
+    front-most of the lifted face samples (sub x sub a quad) in the quads it touches; UVs over cell `cell` of the atlas (cells (w, h) px,
     atlas_w px wide, half a pixel in from each edge). Returns {co, quads, uv (a pair per loop), misses: the vertices with
     no face behind them, put on the middle's plane; relief_m: how far the face behind it ranges front to back;
     pushed_m: the most a vertex moved forward}"""
     (cx, cz), (w, h), (cw, ch) = centre, size, cells
     fwd = Vector(FWD)
     mid = S['bvh'].ray_cast(Vector((cx, y0, cz)), fwd)[0]
-    Y = np.full((ROWS * SUB + 1, COLS * SUB + 1), np.nan)    # the face SUB x SUB times a quad, lifted
+    Y = np.full((ROWS * sub + 1, COLS * sub + 1), np.nan)    # the face sub x sub times a quad, lifted
     for r in range(Y.shape[0]):
         for c in range(Y.shape[1]):
-            loc, nor, _, _ = S['bvh'].ray_cast(Vector((cx - w / 2 + w * c / (COLS * SUB), y0, cz - h / 2 + h * r / (ROWS * SUB))), fwd)
+            loc, nor, _, _ = S['bvh'].ray_cast(Vector((cx - w / 2 + w * c / (COLS * sub), y0, cz - h / 2 + h * r / (ROWS * sub))), fwd)
             if loc is not None:
                 Y[r, c] = loc.y - lift / max(abs(nor.y), 0.3)
-    D, misses = hug(Y, mid.y - lift)
+    D, misses = hug(Y, mid.y - lift, sub=sub)
     co = [(cx - w / 2 + w * c / COLS, float(D[r, c]), cz - h / 2 + h * r / ROWS) for r in range(ROWS + 1) for c in range(COLS + 1)]
     at = lambda r, c: r * (COLS + 1) + c
     quads = [(at(r, c), at(r, c + 1), at(r + 1, c + 1), at(r + 1, c)) for r in range(ROWS) for c in range(COLS)]
     uv = lambda i: ((cell * cw + 0.5 + (cw - 1) * (i % (COLS + 1)) / COLS) / atlas_w, (0.5 + (ch - 1) * (i // (COLS + 1)) / ROWS) / ch)
-    pushed = np.nanmax(Y[::SUB, ::SUB] - D) if not np.isnan(Y[::SUB, ::SUB]).all() else 0.0
+    pushed = np.nanmax(Y[::sub, ::sub] - D) if not np.isnan(Y[::sub, ::sub]).all() else 0.0
     return {'co': co, 'quads': quads, 'uv': [t for q in quads for i in q for t in uv(i)],
             'misses': misses, 'relief_m': relief(Y), 'pushed_m': round(float(pushed), 5)}
 
@@ -590,7 +592,7 @@ def build_lids(name, S, eyes, base, cells, lift, y0, hide_at, smooth=False):
     LID_GROW, eye k's in atlas cell k. Its basis has every vertex at hide_at (inside the head: open), its "closed" key
     the patches, the key's value driven by the object's hh_blink (AVERAGE of one property: no Python). Returns (the
     object, {misses, relief_m, pushed_m}: the patches' sum, most and most)"""
-    gs = [grid(S, (e['x'], base + e['z']), (LID_GROW * e['w'], LID_GROW * e['h']), cells, lift, y0, 2 * cells[0], k)
+    gs = [grid(S, (e['x'], base + e['z']), (LID_GROW * e['w'], LID_GROW * e['h']), cells, lift, y0, 2 * cells[0], k, LID_SUB)
           for k, e in enumerate(eyes)]
     o = face_mesh(name, gs, smooth)
     o['hh_face'], o['hh_blink'] = 'lids', 0
@@ -612,23 +614,27 @@ def build_lids(name, S, eyes, base, cells, lift, y0, hide_at, smooth=False):
 
 
 def evaluated(o):
-    """o's evaluated vertices in world metres (its shape keys and drivers applied), after a view-layer update"""
+    """o's evaluated vertices in world metres (its shape keys and drivers applied), o and its shape keys tagged (a
+    property set from Python tags nothing) and the view layer updated"""
+    o.update_tag()
+    if o.data.shape_keys:
+        o.data.shape_keys.update_tag()
     bpy.context.view_layer.update()
     co = rigs.posed_verts(o)
     return np.c_[co, np.ones(len(co))] @ np.array(o.matrix_world).T[:, :3]
 
 
-def hug(Y, fallback, passes=40):
-    """The card's vertex depths from the lifted face samples Y ((ROWS * SUB + 1, COLS * SUB + 1), y, smaller is in
+def hug(Y, fallback, passes=40, sub=SUB):
+    """The card's vertex depths from the lifted face samples Y ((ROWS * sub + 1, COLS * sub + 1), y, smaller is in
     front; nan: no face): each vertex at the sample under it; then, a pass at a time, each sample that stands in front
     of the card (the quad's corners bilinear) moves its quad's corners forward by its share (the least move that puts it
     on the card), and a last pass moves each quad's corners by the most any of its samples is still in front. So no
     relief between vertices pokes through, and the card stays on a smooth face. Returns (depths (ROWS + 1, COLS + 1),
     misses: the vertices with no face under them, put at fallback)"""
-    V = Y[::SUB, ::SUB].copy()
+    V = Y[::sub, ::sub].copy()
     misses = int(np.isnan(V).sum())
     V[np.isnan(V)] = fallback
-    t = np.arange(SUB + 1) / SUB
+    t = np.arange(sub + 1) / sub
     W = [np.outer(1 - t, 1 - t), np.outer(1 - t, t), np.outer(t, 1 - t), np.outer(t, t)]    # corners a, b, d, e
     S2 = sum(w * w for w in W)
     for k in range(passes + 1):
@@ -636,7 +642,7 @@ def hug(Y, fallback, passes=40):
         for r in range(ROWS):
             for c in range(COLS):
                 q = [V[r, c], V[r, c + 1], V[r + 1, c], V[r + 1, c + 1]]
-                over = sum(w * v for w, v in zip(W, q)) - Y[r * SUB:(r + 1) * SUB + 1, c * SUB:(c + 1) * SUB + 1]
+                over = sum(w * v for w, v in zip(W, q)) - Y[r * sub:(r + 1) * sub + 1, c * sub:(c + 1) * sub + 1]
                 over = np.where(np.isnan(over), 0.0, over)
                 if over.max() <= 1e-9:
                     continue
@@ -948,6 +954,9 @@ def run(A):
         info['uncovered'] = uncovered(S, fm, found['mask'], b, evaluated(card), card, centre, (w, h), art, head['y0']) if b else None
         if lids:
             measure_lids(info['blink'], S, fm, found, body, lids, eyes, head, art, rec)
+            if info['blink']['gap_m']['relief_allowance']:
+                info['warnings'].append(f'the painted eyes stand {-info["blink"]["eyes_depth_m"] * 1000:.1f} mm proud of the skin: the '
+                                        f'closed lids\' gap limit is {info["blink"]["gap_m"]["limit"] * 1000:.1f} mm')
         lab = mouths.labels(shapes, names)
         info['sheet'] = sheet(body, card, lab, head, os.path.join(tmp, 'mouth-sheet.png'), lids)
         lid_zones = [dict(e, x0=e['x'] - LID_GROW * e['w'] / 2, x1=e['x'] + LID_GROW * e['w'] / 2,
@@ -991,11 +1000,11 @@ def measure_lids(blink, S, fm, found, body, lids, eyes, head, art, rec):
     and the eyes' feature cells uncovered; open (hh_blink 0), open_m: the farthest vertex from where the basis hides
     them"""
     lids['hh_blink'] = 1
+    co = evaluated(lids)
     g = gaps(body, lids, rec)
     depth = [face_find.mouth_depth(fm['P'][..., 1], fm['hit'], found['mask'], fm['xs'], fm['zs'], e) for e in eyes]
     depth = min((d for d in depth if d is not None), default=None)
-    g['limit'], g['relief_allowance'] = gap_limit(depth, blink['lids']['pushed_m'])
-    co = evaluated(lids)
+    g['limit'], g['relief_allowance'] = gap_limit(depth, blink['lids']['pushed_m'], LID_GAP_MOST)
     blink['uncovered'] = sum(uncovered(S, fm, found['mask'], e, co, lids, {'x': e['x'], 'z': head['base'] + e['z'], 'base': head['base']},
                                        (LID_GROW * e['w'], LID_GROW * e['h']), art, head['y0']) for e in eyes)
     lids['hh_blink'] = 0

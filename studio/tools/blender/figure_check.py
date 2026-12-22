@@ -631,10 +631,10 @@ if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
     if LIDS:
         measure('face.lids_open', spread, '<= 0.0001 (hh_blink 0: every vertex at one point, inside the head)', spread <= 0.0001)
         at(0.0)
-        for o in LIDS: o['hh_blink'] = 1
-        bpy.context.view_layer.update(); shut_ = min(span(o) for o in LIDS)
-        for o in LIDS: o['hh_blink'] = 0
-        bpy.context.view_layer.update()
+        def blink(v):                # a property set from Python tags nothing: the lids and their keys tagged
+            for o in LIDS: o['hh_blink'] = v; o.update_tag(); o.data.shape_keys.update_tag()
+            bpy.context.view_layer.update()
+        blink(1); shut_ = min(span(o) for o in LIDS); blink(0)
         measure('face.lids_closed', shut_, '>= 0.01 (hh_blink 1: the lids over the eyes)', shut_ >= 0.01)
 
 
