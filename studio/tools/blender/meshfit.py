@@ -36,13 +36,14 @@ Rig path A, rigid parts (tools/blender/rig.py cuts the mesh with bmesh; these sa
 Rig path B, automatic weights (rig.py makes them in Blender; these clean them), in this order:
     head_clamp(rest, W, base, top, shoulder_x) -> (W, clamped, blended)   the head the head's alone above HEAD_CLAMP of
                                             it, blended linearly from its base up to there; an arm's vertices left alone
-    leg_clamp(rest, W, hip, waist) -> (W, clamped, blended)   no leg weight above the waist (the hips bone's top),
-                                            fading linearly from the hip joint up to it; given to the upper body's bones
+    leg_clamp(rest, W, hip, top) -> (W, clamped, blended)   no leg weight above top (rig.py: halfway from the waist
+                                            to the shoulder line), fading linearly from the hip joint up to it; given to
+                                            the upper body's bones
     tie(W, rest) -> (W, pairs)              vertices one point at rest (a split kept for a sharp edge) given one weight
     limit(W) -> W                           the INFLUENCES largest weights, none under LEAST, adding up to 1
     fill_zero(W, rest, edges) -> (W, n)     a vertex with no weight takes its nearest weighted neighbour's, along the
                                             edges then by distance; none filled past FILL of the vertices
-    clean(rest, W, edges, base, top, shoulder_x, hip, waist) -> (W, facts)   the five in that order
+    clean(rest, W, edges, base, top, shoulder_x, hip, legs_top) -> (W, facts)   the five in that order
 The tear metrics (rig.py's joint test and figure_check.py's rig.* measures; LIMITS has each rig kind's): W the weights
 by ZONES (n, 16), rest and posed the vertices in the mesh's own coordinates:
     zero_weight(W), disjoint_faces(W, start, verts), head_flaps(rest, W, base, top, under, above)
@@ -808,13 +809,14 @@ def head_clamp(rest, W, base, top, shoulder_x, share=HEAD_CLAMP):
 LEGS = [ZONES.index(f'{b}.{s}') for b in ('thigh', 'shin', 'foot') for s in 'LR']
 
 
-def leg_clamp(rest, W, hip, waist):
-    """W with the legs' weight kept to the legs: none above the waist (the hips bone's top, where the spine starts) and
-    fading linearly from the hip joint up to it; what a vertex loses goes to its other (upper-body) bones in their
+def leg_clamp(rest, W, hip, top):
+    """W with the legs' weight kept to the legs: none above top and fading linearly from the hip joint up to it (rig.py:
+    halfway from the waist to the shoulder line; the waist alone squeezed the blend into the seat, which a swung thigh
+    then stretched); what a vertex loses goes to its other (upper-body) bones in their
     proportions, or to the hips when it has none. Heat weights spread a short-bodied chibi's legs up to its armpits, and
     a swung thigh then drags the shoulders. Returns (W, the vertices cleared, the vertices faded)"""
     rest, W = np.asarray(rest, float), np.array(W, float)
-    a = np.clip((rest[:, 2] - hip) / (waist - hip), 0.0, 1.0)
+    a = np.clip((rest[:, 2] - hip) / (top - hip), 0.0, 1.0)
     leg = W[:, LEGS].sum(1)
     cut = a * leg                                       # the leg weight each vertex gives up
     on = cut > 0
@@ -886,10 +888,10 @@ def fill_zero(W, rest, edges, most=FILL):
     return W, n
 
 
-def clean(rest, W, edges, base, top, shoulder_x, hip, waist):
+def clean(rest, W, edges, base, top, shoulder_x, hip, legs_top):
     """Path B's weights cleaned, in this order: head_clamp, leg_clamp, tie, limit, fill_zero. Returns (W, facts)"""
     W, clamped, blended = head_clamp(rest, W, base, top, shoulder_x)
-    W, legs_cleared, legs_faded = leg_clamp(rest, W, hip, waist)
+    W, legs_cleared, legs_faded = leg_clamp(rest, W, hip, legs_top)
     W, pairs = tie(W, rest)
     W, bare = fill_zero(limit(W), rest, edges)
     return W, {'head_clamped': clamped, 'head_blended': blended, 'legs_cleared': legs_cleared, 'legs_faded': legs_faded,
