@@ -1,5 +1,5 @@
 """Every figure helper in one scene, for the golden check (tools/previz/golden.py): kneel in its three styles, lie on its four
-sides, sit, walk, turn, every HANDS preset, head_turn, look_at, a reach in reach and one out of it, a grip, a shot focused on a
+sides, sit, walk, turn, a walk that does not settle and the stand after it, every HANDS preset, head_turn, look_at, a reach in reach and one out of it, a grip, a shot focused on a
 figure, figures at 1.20, 1.68, 1.84 and 1.95 m and a broader build, and a location with a people file and a crowd group (the
 shared file). It copies L01-people.json beside it into the film (previz/rooms/) before location() reads it.
     .venv/bin/python tools/previz/blender_run.py tools/previz/examples/figures/g_moves.py -- --film <scratch film> --facts
@@ -43,10 +43,12 @@ hands(ben, 6.0, 'crossed')
 head_turn(ben, 7.0, nod=10, turn=-20, tilt=5)
 idle(ben, 7.0, 12.0, head=False)
 
-# KID: walks, turns; TALL: turns and goes through every hand preset; WIDE: stands, looks
+# KID: walks, turns, walks on still striding (settle=False) and stands; TALL: turns and goes through every hand preset; WIDE: stands, looks
 stand(kid, 0.0, loc=(0.9, 2.0), facing=0)
 walk(kid, [(0.9, 2.0), (1.2, 1.55), (1.5, 1.2)], 0.5, 3.5)
 turn(kid, 3.5, 4.2, 90)
+walk(kid, [(1.5, 1.2), (1.5, 2.3)], 5.0, 6.6, settle=False)
+stand(kid, 7.2)
 stand(tall, 0.0, loc=(3.4, 0.6), facing=180)
 turn(tall, 0.5, 1.2, 135)
 for i, pr in enumerate(('side', 'front', 'behind', 'hips', 'lap', 'crossed', 'pockets', 'wrists_front')):
@@ -61,4 +63,5 @@ shot('1', 0.0, 4.0, 84, (3.8, 0.15, 1.7), (1.6, 1.4, 0.8), in_frame=['ANNA', 'BE
 shot('2', 4.0, 8.0, 63, (1.6, 0.2, 1.5), (3.4, 0.6, 1.5), in_frame=['TALL'], focus='TALL')
 shot('3', 8.0, 12.0, 47, ring(eB, 250, 1.2), eB, in_frame=['BEN'], move=dict(pos=ring(eB, 250, 1.0)))
 run(moves=[dict(who='ANNA', what='kneels, lies down and gets up', t=[1.0, 10.5]),
-           dict(who='KID', what='walks to the table and turns', t=[0.5, 4.2])])
+           dict(who='KID', what='walks to the table and turns', t=[0.5, 4.2]),
+           dict(who='KID', what='walks on past the table and stops', t=[5.0, 7.2])])

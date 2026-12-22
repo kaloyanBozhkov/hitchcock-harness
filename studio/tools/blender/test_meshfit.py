@@ -9,7 +9,9 @@ metric 0) and broken by hand (a head vertex on the spine, a cracked duplicate, a
 detached seam). Rig path B: a smooth chibi as one welded mesh, its weights cleaned (the head clamp and its band, a raised
 hand left alone, the leg clamp and its band, a split pair tied, 6 influences adding up to 1, the zero fill and its refusal past 0.5 %), and a
 two-bone cylinder bent 90 degrees, its joint_collapse and joint_stretch_p99 against the values worked out by hand
-(and at 60 and 90 degrees joint_collapse on the LBS ceiling, cos^2 of half the bend).
+(and at 60 and 90 degrees joint_collapse on the LBS ceiling, cos^2 of half the bend). The extents (rig.py --extents): a
+box thigh about its bone, each side's distance and past each end, its half-weight vertices left out, a bone with none 0,
+and the keys kit/body.py reads.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
 import math, os, sys, unittest
@@ -342,6 +344,23 @@ def turn_about(v, pivot, axis, deg):
     R = np.eye(3) + s * K + (1 - c) * K @ K
     M = np.eye(4); M[:3, :3] = R; M[:3, 3] = pivot - R @ pivot
     return v @ R.T + M[:3, 3], M
+
+
+class Extents(unittest.TestCase):
+    def test_box_thigh_about_its_bone(self):
+        bones = {b: ((0.0, 0.0, 1.0), (0.0, 0.0, 0.9)) for b in meshfit.ZONES}
+        bones['thigh.L'] = ((0.1, 0.0, 0.5), (0.1, 0.0, 0.3))                       # straight down, 0.2 long
+        th = box((0.05, -0.03, 0.25), (0.17, 0.08, 0.52))[0]                       # 3 cm in front, 8 behind, 5 in, 7 out; 5 cm past the knee, 2 above the hip
+        k = meshfit.ZONES.index('thigh.L'); W = np.zeros((len(th) + 1, len(meshfit.ZONES))); W[:len(th), k] = 1.0
+        W[len(th), k] = 0.5                                                       # half its weight: not the thigh's
+        rest = np.vstack([th, [[0.1, -0.5, 0.4]]])
+        E = meshfit.bone_extents(rest, W, bones)
+        want = dict(front=0.03, back=0.08, left=0.07, right=0.05, up=0.0, down=0.0, past_head=0.02, past_tail=0.05, vertices=len(th))
+        for k_, v in want.items(): self.assertAlmostEqual(E['thigh.L'][k_], v, delta=1e-9, msg=k_)
+        self.assertEqual(E['head'], dict(front=0.0, back=0.0, left=0.0, right=0.0, up=0.0, down=0.0, past_head=0.0, past_tail=0.0, vertices=0))
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'previz')); from kit import body
+        self.assertEqual(set(E['thigh.L']), set(body.EXTENT_KEYS) | {'vertices'})
+        self.assertEqual(set(E), set(body.BONES))
 
 
 class TearMetrics(unittest.TestCase):

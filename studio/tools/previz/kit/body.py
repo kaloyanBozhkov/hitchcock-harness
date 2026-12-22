@@ -12,6 +12,16 @@ The record (model.json's "proportions", in metres at the model's height; the sch
      "eyes": [x, y, z], "head_top": z, "thigh_r": m, "half_width": m, "half_depth": m}
 The 16 bones are the truth; every length a helper needs is derived from them.
 
+A pinned model's extents (its version's check/extents.json, written once from the rigged .blend's rest mesh by
+tools/blender/rig.py --extents; metres at the model's height; the file's home is tools/blender/README.md, Models):
+    {"fit": "<what wrote it>", "height": m, "made": "<date>", "from": "<the .blend>",
+     "bones": {<kit bone>: {"front", "back", "left", "right", "up", "down", "past_head", "past_tail": m, "vertices": n}, ... all 16}}
+Each bone's distance from its line (head to tail) to its farthest vertex, perpendicular to the line along the rest pose's
+axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along the line past each end, over the vertices with
+more than half their weight on it. What the moves read: the thighs' front (thigh_top: seated, the thigh's top above its
+joint); for #81, the torso's front (spine, hips) and the arms' thickness (uarm, farm). Without the file the moves take
+the grey parts' radii (thigh_top is thigh_r). from_record(block, height, extents) turns it into body units, P['extents'].
+
     from_landmarks(L, height, fit=) -> record   rig_fit.landmarks()' dict of a T-pose mesh: the spike's joint formulas, the
                                             arms then turned to hang as the kit's (shoulder kept, lengths kept)
     from_rest_bones(bones, height) -> record   an existing rig's rest bones {kit bone: (head, tail)} in metres (paths A, C, D)
@@ -21,9 +31,11 @@ The 16 bones are the truth; every length a helper needs is derived from them.
     from_record(block, height=None) -> P    body-unit proportions; height: the model's (default the record's head_top)
     proportions(x, height=None) -> P        a record or P as P
     check(block, height=None) -> [str]      a record's problems, one plain line each
+    check_extents(E, height=None) -> [str]  an extents file's problems, one plain line each
     bones(P) -> {bone: (head, tail, parent)}   the armature to build (the mannequin: BONES itself)
     map(P, p) -> p                          a mannequin body point moved onto this figure (the mannequin: p itself)
     hand(P, preset, x, tip) -> tip          a HANDS fingertip on this figure, inside its reach
+    lap(P, x) -> (tip, short)               'lap's fingertip on the thigh's top, slid back toward the hip into reach
     sit_root_z, sit_feet, walk_defaults, walk_drop, toe_pitch, reach_past   the helpers' sums"""
 import json, math
 
@@ -42,6 +54,8 @@ SIDES = (('L', 1), ('R', -1))
 SOURCES = ('landmarks', 'rig', 'manual')
 KEYS = ('source', 'fit', 'bones', 'eyes', 'head_top', 'thigh_r', 'half_width', 'half_depth')   # the record's
 REACH = 0.98          # a hand or foot target is kept inside this much of its chain's length
+EXTENT_KEYS = ('front', 'back', 'left', 'right', 'up', 'down', 'past_head', 'past_tail')   # an extents file's, per bone (m)
+EXTENT_TOP = ('fit', 'height', 'made', 'from', 'bones')
 # the ratios that carry the mannequin's numbers onto a fitted figure, each the mannequin's literal over the length it goes with
 EYES_UP, EYES_FWD, HEAD_C = 0.118 / 0.23, 0.085 / 0.23, 0.11 / 0.23
 WALK_STEP, WALK_LIFT = 0.6, 0.1
@@ -67,8 +81,9 @@ def _bone_len(b, n): return _len(_sub(b[n][1], b[n][0]))
 def _tup(v): return tuple(float(x) for x in v)
 
 
-def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit):
-    """body-unit proportions from body-unit bones and the record's other numbers"""
+def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit, extents=None):
+    """body-unit proportions from body-unit bones and the record's other numbers (extents: body units, or None: the grey
+    parts' radii)"""
     hip_h = _avg(lambda s: b['thigh.' + s][0][2]); hip_x = _avg(lambda s: abs(b['thigh.' + s][0][0]))
     shoulder_h = _avg(lambda s: b['uarm.' + s][0][2]); shoulder_x = _avg(lambda s: abs(b['uarm.' + s][0][0]))
     leg = _avg(lambda s: _len(_sub(b['shin.' + s][1], b['thigh.' + s][0])))
@@ -78,7 +93,8 @@ def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit):
                 leg=leg, shoulder_h=shoulder_h, shoulder_x=shoulder_x,
                 arm=_avg(lambda s: sum(_bone_len(b, n + s) for n in ('uarm.', 'farm.', 'hand.'))),
                 neck_h=b['neck'][0][2], head_base=hb[2], head_len=head_len, head_top=head_top,
-                thigh_r=thigh_r, half_width=half_width, half_depth=half_depth,
+                thigh_r=thigh_r, half_width=half_width, half_depth=half_depth, extents=extents,
+                thigh_top=_avg(lambda s: extents['thigh.' + s]['front']) if extents and all(extents['thigh.' + s]['vertices'] for s in 'LR') else thigh_r,
                 kneel_drop=_avg(lambda s: b['shin.' + s][0][2]) - KNEE_R, lie_lift=(half_depth, half_width), lie_pelvis=hip_h + 0.03,
                 head_c=(HEAD_C * head_len, 0.0), eyes=(eyes[2] - hb[2], hb[1] - eyes[1]),
                 top=((head_top - hb[2]) * 0.235 / 0.23, 0.0), chin=(0.005 / 0.23 * head_len, 0.07 / 0.23 * head_len),
@@ -89,7 +105,7 @@ def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit):
 MANNEQUIN = dict(_derive({n: (h, t) for n, (h, t, p) in BONES.items()}, (0, -0.085, 1.588), 1.70, THIGH_R, 0.2, 0.12, 'manual', 'the kit mannequin'),
                  # today's literals, one by one (the derived values above are within 2 % of them; these are what the code keyed)
                  mannequin=True, hip_h=0.92, hip_x=0.09, hip_y=0.0, knee_h=0.5, ankle_h=0.09, leg=LEG, shoulder_h=1.36, shoulder_x=0.18,
-                 neck_h=1.36, head_base=1.47, head_len=0.23, head_top=1.70, thigh_r=THIGH_R, kneel_drop=0.44, lie_lift=(0.12, 0.2),
+                 neck_h=1.36, head_base=1.47, head_len=0.23, head_top=1.70, thigh_r=THIGH_R, thigh_top=THIGH_R, kneel_drop=0.44, lie_lift=(0.12, 0.2),
                  lie_pelvis=0.95, head_c=(0.11, 0.0), eyes=(0.118, 0.085), top=(0.235, 0.0), chin=(0.005, 0.07), breadth=(0.21, 0.16),
                  raised=0.3, mid=-0.62, wk=1.0, lk=1.0, dk=1.0, foot_x=0.1, turn_z=0.15, half_width=0.2, half_depth=0.12)
 
@@ -173,12 +189,14 @@ def load(path, height=None):
     return d['proportions'] if 'proportions' in d else d
 
 
-def from_record(block, height=None):
-    """body-unit proportions from a record in metres at `height` (the model's; default the record's head_top)"""
+def from_record(block, height=None, extents=None):
+    """body-unit proportions from a record in metres at `height` (the model's; default the record's head_top), with the
+    version's extents file (metres at the same height) when it has one"""
     h = float(height or block['head_top']); k = H / h
     b = {n: (_mul(_tup(block['bones'][n][0]), k), _mul(_tup(block['bones'][n][1]), k)) for n in BONES}
+    E = {n: dict({k_: float(v) * k for k_, v in e.items() if k_ in EXTENT_KEYS}, vertices=int(e['vertices'])) for n, e in extents['bones'].items()} if extents else None
     return _derive(b, _mul(_tup(block['eyes']), k), float(block['head_top']) * k, float(block['thigh_r']) * k,
-                   float(block['half_width']) * k, float(block['half_depth']) * k, block.get('source', 'manual'), block.get('fit', ''))
+                   float(block['half_width']) * k, float(block['half_depth']) * k, block.get('source', 'manual'), block.get('fit', ''), E)
 
 
 def proportions(x, height=None):
@@ -231,6 +249,31 @@ def check(block, height=None):
     return out
 
 
+def check_extents(E, height=None):
+    """an extents file's problems, one plain line each ([] when it is good); height: the model's, when it has one"""
+    if not isinstance(E, dict): return ['an object with %s' % ', '.join(EXTENT_TOP)]
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    out = ['%s: not an extents key (%s)' % (k_, ', '.join(EXTENT_TOP)) for k_ in sorted(set(E) - set(EXTENT_TOP))]
+    if not isinstance(E.get('fit'), str): out.append('fit: a string, what wrote the file (got %r)' % (E.get('fit'),))
+    if not (num(E.get('height')) and E['height'] > 0): out.append('height: a number above 0 (got %r)' % (E.get('height'),))
+    elif height is not None and abs(E['height'] - float(height)) > 0.01:
+        out.append('height: %.3f m, not the model\'s %.3f m (measured from another version?)' % (E['height'], float(height)))
+    bs = E.get('bones')
+    if not isinstance(bs, dict): return out + ['bones: an object with the 16 kit bones, each {%s, vertices}' % ', '.join(EXTENT_KEYS)]
+    missing = [n for n in BONES if n not in bs]
+    if missing: out.append('bones: missing %s (all 16 kit bones are needed)' % ', '.join(missing))
+    extra = sorted(set(bs) - set(BONES))
+    if extra: out.append('bones: %s not a kit bone' % ', '.join(extra))
+    for n in [n for n in BONES if n in bs]:
+        e = bs[n]
+        if not isinstance(e, dict) or set(e) != set(EXTENT_KEYS + ('vertices',)): out.append('bones.%s: {%s, vertices}' % (n, ', '.join(EXTENT_KEYS))); continue
+        bad = [k_ for k_ in EXTENT_KEYS if not (num(e[k_]) and e[k_] >= 0)]
+        if bad: out.append('bones.%s: %s not a number of 0 or more' % (n, ', '.join(bad)))
+        if not (isinstance(e['vertices'], int) and not isinstance(e['vertices'], bool) and e['vertices'] >= 0):
+            out.append('bones.%s.vertices: a whole number of 0 or more (got %r)' % (n, e['vertices']))
+    return out
+
+
 # ---------------------------------------------------------------- the figure's armature and its helpers' sums (body units)
 def bones(P):
     """{bone: (head, tail, parent)}: the armature to build. The mannequin's is BONES itself"""
@@ -268,15 +311,28 @@ def in_reach(P, side, p):
 
 
 def hand(P, preset, x, tip):
-    """a HANDS preset's fingertip (mannequin body coords) on this figure, inside its reach; 'lap' lands on the fitted thighs.
-    The mannequin's is tip itself"""
+    """a HANDS preset's fingertip (mannequin body coords) on this figure, inside its reach; 'lap' lands on the fitted thighs
+    (lap()). The mannequin's is tip itself"""
     if is_mannequin(P): return tip
-    if preset == 'lap':
-        thigh = _avg(lambda s: _bone_len(bones(P), 'thigh.' + s))
-        p = (x * P['hip_x'] * 0.12 / 0.09, -thigh * 0.38 / 0.4205, P['hip_h'] + P['thigh_r'])   # the thigh's top: as high as its back is low
-    else:
-        p = map(P, tip)
-    return in_reach(P, 'L' if x > 0 else 'R', p)
+    return in_reach(P, 'L' if x > 0 else 'R', lap(P, x)[0] if preset == 'lap' else map(P, tip))
+
+
+def lap(P, x):
+    """the 'lap' preset's fingertip on a fitted figure (body coords; x = +1 for L, -1 for R): on the seated thigh's top,
+    P.thigh_top above the hip joint (the thigh's front in rest: its top when seated), near the knee as the mannequin's;
+    past the arm's reach, slid back along the thigh's top toward the hip until it is inside REACH, so it stays on the lap.
+    Returns (tip, short): short is how far (body units) the nearest point of the thigh's top is past the reach (0 when
+    the tip is on the lap); then tip is that nearest point, which hand() clamps toward the shoulder (the hand as low as
+    the arm goes)"""
+    thigh = _avg(lambda s: _bone_len(bones(P), 'thigh.' + s)); px, z = x * P['hip_x'] * 0.12 / 0.09, P['hip_h'] + P['thigh_top']
+    far, near = (px, -thigh * 0.38 / 0.4205, z), (px, P['hip_y'], z)
+    sh = shoulder(P, 'L' if x > 0 else 'R'); r = REACH * P['arm']
+    if _len(_sub(far, sh)) <= r: return far, 0.0
+    d, q = _sub(far, near), _sub(near, sh); dot = lambda u, v: sum(a_ * b_ for a_, b_ in zip(u, v))
+    a = dot(d, d); u0 = min(1.0, max(0.0, -dot(d, q) / a)); c0 = _add(near, _mul(d, u0))   # the thigh's top nearest the shoulder
+    if _len(_sub(c0, sh)) > r: return c0, _len(_sub(c0, sh)) - r
+    b, c = 2 * dot(d, q), dot(q, q) - r * r                    # from there toward the knee, the farthest point inside the reach
+    return _add(near, _mul(d, (-b + math.sqrt(b * b - 4 * a * c)) / (2 * a))), 0.0
 
 
 def sit_root_z(P, seat_z, s):

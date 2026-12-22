@@ -14,6 +14,8 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
     leg_gap_top(p, H, top) -> z | None      where the gap between legs closer than 0.03 of the height closes: their crotch
     head_base(p, L) -> (z | None, how)      the neck notch, or the step at the bottom of a head box; None: neither
     bands(p, L) -> L                        L with thigh_r, half_width and half_depth (figure_check's bands, lifted here)
+    bone_extents(rest, W, bones) -> {bone: {front, back, left, right, up, down, past_head, past_tail, vertices}}
+                                            a rigged mesh's thickness about each bone at rest (rig.py --extents)
     tpose_angle(p, L) -> degrees            the arm line's angle below horizontal; 90 when the arms are not out at all
     head_to_height(L) -> ratio              the head (head base to top) over the height
     parts(n, edges) -> int                  the connected pieces of a mesh of n vertices
@@ -87,6 +89,7 @@ INFLUENCES, LEAST = 6, 0.01 # path B: a vertex keeps its 6 largest weights, none
                             # different 4th bones at the crotch, and a bent knee tore the edge between them; Blender's
                             # Armature modifier has no limit; a glTF export would need its own 4-influence pass)
 FILL = 0.005                # path B: zero-weight vertices are filled from a neighbour up to this share of the vertices
+MOST = 0.5                  # bone_extents: a vertex is a bone's with more than this weight on it
 JOINT_REGION = 0.1          # a joint's region: the vertices with this weight or more on both its bones
 LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 1.01,
                           'crack_max': 0.001, 'head_rigid': 0.002, 'seam_detach': 0.02,
@@ -376,6 +379,23 @@ def bands(p, L):
         out['thigh_r'] = float(thigh[:, 1].max()) - L['leg_y']
     if mid.any():
         out.update(half_width=float(ax[mid].max()), half_depth=float(np.ptp(v[mid][:, 1])) / 2)
+    return out
+
+
+def bone_extents(rest, W, bones, most=MOST):
+    """each kit bone's extents (m) in the rest pose, over the vertices with more than `most` of their weight on it (as
+    figure_check.py's group_parts takes a bone's): from the bone's line (head to tail) to the farthest of them,
+    perpendicular to it along the rest pose's axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along it
+    past its head and past its tail; each 0 when no vertex is that side, and vertices, how many. rest: (n, 3); W: (n, 16)
+    by ZONES; bones: {bone: (head, tail)} in the same coordinates (the record's). rig.py --extents writes them; kit/body.py
+    reads them (EXTENT_KEYS)"""
+    rest, out = np.asarray(rest, float), {}
+    for k, b in enumerate(ZONES):
+        h, t = np.asarray(bones[b][0], float), np.asarray(bones[b][1], float); n = np.linalg.norm(t - h); d = (t - h) / n
+        p = rest[W[:, k] > most] - h; a = p @ d; r = p - np.outer(a, d)
+        top = lambda x: _rnd(max(0.0, float(x.max())) if len(x) else 0.0, 5)
+        out[b] = dict(front=top(-r[:, 1]), back=top(r[:, 1]), left=top(r[:, 0]), right=top(-r[:, 0]), up=top(r[:, 2]), down=top(-r[:, 2]),
+                      past_head=top(-a), past_tail=top(a - n), vertices=int(len(p)))
     return out
 
 

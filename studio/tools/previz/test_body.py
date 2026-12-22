@@ -3,7 +3,8 @@ map() and hand() giving back what they were given); the fits of the spike's thre
 (fixtures/proportions/) give the measured hip, leg and arm, connected chains and arms hanging as the kit's, and fit= names
 what wrote the record (body.from_landmarks v1 by default); the fit of the mannequin's own bones lands within 2 % of each
 literal; metres and body units round-trip; map() keeps its anchors, its order and the hands inside their reach; and the
-helpers' sums (sit, walk, the walk's toe pitch, reach).
+helpers' sums (sit, walk, the walk's toe pitch, reach); the lap on the thighs' top (in reach, slid back toward the hip,
+out of reach), and the extents file (thigh_top from it, the grey radii without it, its check).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_body.py [-v]
 No Blender: body.py is plain Python."""
 import json, math, os, sys, unittest
@@ -156,6 +157,66 @@ class Map(unittest.TestCase):
                 for s, x in body.SIDES:
                     tip = body.hand(P, pr, x, f(x)[0])
                     self.assertLessEqual(dist(tip, body.shoulder(P, s)), body.REACH * P['arm'] + 1e-9, (name, pr, s))
+
+
+def extents_file(height, front=0.05, **over):
+    """an extents file at `height`: every bone 0.05 m each way (the thighs' front `front`), 10 vertices each"""
+    bones = {n: dict(dict.fromkeys(body.EXTENT_KEYS, 0.05), vertices=10) for n in body.BONES}
+    for s in 'LR': bones['thigh.' + s]['front'] = front
+    return dict(dict(fit='test', height=height, made='2026-12-22', bones=bones, **{'from': 'C01-model-v1.blend'}), **over)
+
+
+class Lap(unittest.TestCase):
+    def test_in_reach_near_the_knee_on_the_thighs_top(self):
+        P = fixtures()['tall-1.95']
+        for s, x in body.SIDES:
+            tip, short = body.lap(P, x)
+            self.assertEqual(short, 0.0)
+            self.assertAlmostEqual(tip[2], P['hip_h'] + P['thigh_top'], delta=1e-12)
+            self.assertAlmostEqual(tip[1], -body._avg(lambda s_: body._bone_len(body.bones(P), 'thigh.' + s_)) * 0.38 / 0.4205, delta=1e-12)
+            self.assertEqual(body.hand(P, 'lap', x, None), tip)
+
+    def test_short_arms_slide_back_toward_the_hip(self):
+        P0 = fixtures()['tall-1.95']; P = dict(P0, arm=P0['arm'] * 0.7)
+        for s, x in body.SIDES:
+            far, _ = body.lap(P0, x); tip, short = body.lap(P, x)
+            self.assertEqual(short, 0.0)
+            self.assertAlmostEqual(tip[2], P['hip_h'] + P['thigh_top'], delta=1e-12)                  # still on the thigh's top
+            self.assertTrue(P['hip_y'] <= tip[1] < far[1] or far[1] < tip[1] <= P['hip_y'])               # between the hip and the knee end
+            self.assertAlmostEqual(dist(tip, body.shoulder(P, s)), body.REACH * P['arm'], delta=1e-9)  # as far toward the knee as it reaches
+            self.assertEqual(body.hand(P, 'lap', x, None), tip)
+
+    def test_out_of_reach_as_low_as_the_arm_goes(self):
+        P = fixtures(1.0)['cute']                     # the chibi fixture: its hanging hands are at its belly
+        for s, x in body.SIDES:
+            near, short = body.lap(P, x); sh = body.shoulder(P, s)
+            self.assertGreater(short, 0.1)
+            self.assertAlmostEqual(dist(near, sh) - body.REACH * P['arm'], short, delta=1e-9)
+            tip = body.hand(P, 'lap', x, None)
+            self.assertAlmostEqual(dist(tip, sh), body.REACH * P['arm'], delta=1e-9)
+            self.assertAlmostEqual(dist(tip, near), short, delta=1e-9)                            # toward the shoulder from the thigh's top
+
+
+class Extents(unittest.TestCase):
+    def test_thigh_top_from_the_file_else_the_grey_radius(self):
+        rec = body.load(os.path.join(FIXTURES, 'blocky.json'), 0.9)
+        self.assertEqual(body.from_record(rec, 0.9)['thigh_top'], body.from_record(rec, 0.9)['thigh_r'])
+        self.assertIsNone(body.from_record(rec, 0.9)['extents'])
+        P = body.from_record(rec, 0.9, extents_file(0.9, front=0.03))
+        self.assertAlmostEqual(P['thigh_top'], 0.03 * body.H / 0.9, delta=1e-12)                 # body units
+        self.assertAlmostEqual(P['extents']['spine']['front'], 0.05 * body.H / 0.9, delta=1e-12)
+        self.assertEqual(P['extents']['spine']['vertices'], 10)
+        E = extents_file(0.9, front=0.03); E['bones']['thigh.R']['vertices'] = 0
+        self.assertEqual(body.from_record(rec, 0.9, E)['thigh_top'], P['thigh_r'])                 # a thigh with no vertex: the grey radius
+        self.assertEqual(body.MANNEQUIN['thigh_top'], body.THIGH_R)
+
+    def test_check(self):
+        self.assertEqual(body.check_extents(extents_file(0.9), 0.9), [])
+        self.assertEqual(body.check_extents(extents_file(0.9), 1.2), ["height: 0.900 m, not the model's 1.200 m (measured from another version?)"])
+        E = extents_file(0.9, extra=1); del E['bones']['head']; E['bones']['spine']['back'] = -0.1; E['bones']['tail'] = {}
+        self.assertEqual(body.check_extents(E), ['extra: not an extents key (fit, height, made, from, bones)', 'bones: missing head (all 16 kit bones are needed)',
+                                                 'bones: tail not a kit bone', 'bones.spine: back not a number of 0 or more'])
+        self.assertEqual(body.check_extents([]), ['an object with fit, height, made, from, bones'])
 
 
 class Sums(unittest.TestCase):
