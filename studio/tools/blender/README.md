@@ -444,6 +444,17 @@ it is empirical: what cute-tripo's hips and shoulders kept (0.60 to 0.85), not a
 
 Keep chibis standing or walking in v1 scenes; seat one only where the hem's stretch is out of shot.
 
+**Results (#12, on the Mac, 1.0 m, the cute style; each version's `check/rig.json` has the numbers).**
+
+| Fixture | Path B | Why |
+|---|---|---|
+| cute-tripo (Tripo H3.1, a chibi baker in an apron) | fail: routes to D or C | the hips: joint p99 at the kneel 2.12 to 2.17 (p999 2.23, p99 1.40 to 1.42), the sit 1.85 to 1.88, the walk 1.57 to 1.59, all past 1.5. Elbows, knees, the walk's shoulders and every collapse limit pass; weak_bones 0 (hips, neck and a shin short) |
+| cute-meshy (Meshy 6, the same baker) | fail: routes to D or C | the same hips, and the 78-degree elbow's collapse (0.38 to 0.40 against 0.45) |
+| zele (Meshy 6) and cute-trellis (TRELLIS 2) | refused before path B | not a T-pose (arms 90 degrees down); TRELLIS's open mesh named too |
+
+Every one of them is a short-torso chibi: path B is right to refuse them, and its gates are kept for the humanoid
+proportions it suits.
+
 Path B has no seams, so no seam measures. The two joint measures are the joint test's alone; `figure_check.py`
 measures the rest.
 
