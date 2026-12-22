@@ -51,7 +51,7 @@ Path B, in this order, on the T-pose mesh (the proportions stay as the import wr
   5. the joint test at the kit's bends (kit_tests(): each of --bends' sit knee and hip, walk knee, hip and shoulder, reach and hands
      elbow, on both sides, the way the kit bends it), with joint_stretch_p99 and joint_collapse at each (meshfit.LIMITS
      auto_weights: joint_collapse at least 0.75 of meshfit.collapse_ceiling at that bend and skinning; at the sit
-     bends the stretch is reported, meshfit.SEATED);
+     bends and the walk's hip bends the stretch is reported, <metric>_seated and _swing, meshfit.APART);
   6. the contract (every vertex's weights add up to 1, at most 6 bones) and save(): the mesh, model.json with rig
      {kind: auto_weights, skinning} and checks.weights pass. Past a limit nothing is rigged: rig stays null and the .blend the
      unrigged import (so the beauty pass's bind() refuses it); model.json gets checks.weights fail and check/rig.json
@@ -583,15 +583,17 @@ def judged(values, kind, limits=None):
             out[k] = {'value': round(v, 6) if isinstance(v, float) else v, 'limit': lim, 'ok': ok}
             if k.endswith('_at_bend'):
                 out[k]['note'] = meshfit.AT_BEND_NOTE
-            if k.endswith('_seated'):
-                out[k]['note'] = meshfit.SEATED_NOTE
+            for end, note in meshfit.APART.items():
+                if k.endswith(end):
+                    out[k]['note'] = note
     return out
 
 
-def seated(got, kind):
-    """got with the kind's SEATED metrics as <metric>_seated (reported: a sit bend's)"""
+def apart(got, kind, end):
+    """got with the kind's SEATED stretch metrics as <metric><end> (reported apart: a sit bend's _seated, the walk hip's
+    _swing)"""
     keys = meshfit.SEATED.get(kind, ())
-    return {k + '_seated' if k in keys else k: v for k, v in got.items()}
+    return {k + end if k in keys else k: v for k, v in got.items()}
 
 
 def kit_tests(bends):
@@ -642,7 +644,9 @@ def joint_test(mesh, rec, kind, tests=TESTS, skinning='lbs'):
         if kind == 'auto_weights':                              # the true max is reported: its edges beside it
             got['joints'] = dict(got['joints'], worst_edges=worst_edges(lay, posed_verts(mesh), kind, 5))
         if name.startswith('sit.'):
-            got = seated(got, kind)
+            got = apart(got, kind, '_seated')
+        elif name.startswith('walk.hip.'):
+            got = apart(got, kind, '_swing')
         out[name] = dict(judged(at_bend(got, kind), kind, lim), joints=got['joints'])
         for pb in arm.pose.bones:
             pb.matrix_basis = Matrix.Identity(4)

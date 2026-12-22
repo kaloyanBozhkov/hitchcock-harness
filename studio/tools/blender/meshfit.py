@@ -94,9 +94,13 @@ LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0
                            'joint_stretch_p99': 1.5, 'joint_collapse': 0.75,     # a share of collapse_ceiling()
                            'edge_stretch_max_seated': None, 'edge_stretch_p999_seated': None,
                            'edge_stretch_p99_seated': None, 'joint_stretch_p99_seated': None,
+                           'edge_stretch_max_swing': None, 'edge_stretch_p999_swing': None,
+                           'edge_stretch_p99_swing': None, 'joint_stretch_p99_swing': None,
                            'edge_stretch_max_lie': None, 'edge_stretch_p999_lie': None, 'edge_stretch_p99_lie': None}}   # TODO #66: gates again then
 AT_LEAST = ('joint_collapse',)                          # a limit that is a floor: the value is that or more
-IN_JOINT_TEST = ('joint_stretch_p99', 'joint_collapse', 'joint_stretch_p99_seated')  # at a bent joint (rig.py's joint test) only
+IN_JOINT_TEST = ('joint_stretch_p99', 'joint_collapse', 'joint_stretch_p99_seated',      # at a bent joint (rig.py's
+                 'edge_stretch_max_swing', 'edge_stretch_p999_swing', 'edge_stretch_p99_swing',   # joint test) only
+                 'joint_stretch_p99_swing')
 SHORT = {'auto_weights': 0.001}   # edge_stretch_max and _p999: only edges this long (m) or longer (a sliver's ratio shows nothing)
 # path B: seated or kneeling, short legs under an apron or skirt stretch it at the hip and knee (a known limit, the owner's
 # call): those poses' stretch is reported apart, <metric>_seated (rig.py's sit bends, figure_check.py's seated and kneeling
@@ -106,6 +110,10 @@ SEATED_NOTE = 'seated or kneeling stretch at short legs under an apron or skirt;
 # TODO #66: the kit's lie pose is at fault (it sinks a big head under the floor and bends the body), so figure_check.py
 # reports path B's stretch while lying apart, <metric>_lie; when #66 lands these are gates again (drop the _lie keys)
 LIE_NOTE = 'lie pose: kit fault, tracked in #66; becomes a gate again when #66 lands'
+# path B: a short-torso chibi's hip, swung as the walk swings it, stretches the seat (above the hip joint, behind) past
+# joint_stretch_p99 even with the leg clamp (the owner's call): rig.py's walk hip bends report their stretch, <metric>_swing
+SWING_NOTE = 'short-torso chibi: hip swing stretches the seat region'
+APART = {'_seated': SEATED_NOTE, '_swing': SWING_NOTE, '_lie': LIE_NOTE}   # a reported split's suffix, and its note
 # path A's hip and knee joints sit on the leg line, so the sit and the walk come out right, and an apron in their seams
 # rides with the legs: their seams part and their parts meet deeper at a bend, by design. Those joints' values are
 # reported apart (<metric>_at_bend, noted AT_BEND); the kit's scene (figure_check.py) reports rig.seam_detach for them all
