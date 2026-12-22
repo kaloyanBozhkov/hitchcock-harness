@@ -325,7 +325,29 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   the shoulder moved out by the arm's half thickness so the hung arm clears the torso; the arms are turned to the kit's
   rest pose. The proportions are rewritten from those joints: `source: landmarks`, `fit: "rig A shoulder clearance,
   joints on seams v1"`.
-- **Path B, automatic weights** (`auto_weights`): #12.
+- **Path B, automatic weights** (`auto_weights`, the cute style's): smooth weights for a smooth character, on its
+  T-pose mesh. The proportions stay as the import wrote them.
+  1. Welded: vertex pairs that are one point (under 0.1 mm) are merged as the import merges them (a user `.blend` may
+     have skipped it).
+  2. The record's bones are laid out in the T-pose, the arms along the mesh's arm line, and Blender's bone heat weights
+     the mesh. Heat has failed when a vertex has no weight, a kit bone has no vertex at 0.5 or more, or a face's corners
+     share no bone. Then the proxy: a voxel remesh of a copy (its largest dimension / 90), heat weights on it, and a
+     Data Transfer to the mesh (each vertex from the nearest face, groups by name); once more at / 60 when a vertex is
+     still left with none. `check/rig.json` says which won: `heat`, `proxy/90` or `proxy/60`.
+  3. Cleaned (`meshfit.clean`), in this order: the head clamp (a vertex above the head base by 0.15 of the head is the
+     head's alone, and from the base up to there it blends linearly, so a chibi's big cheeks take no arm or spine
+     weight; a raised hand, out past the shoulder and mostly on its arm, is left alone); vertices that are one point (a
+     split the import kept for a sharp edge) given their mean weights, so they never crack; the 4 largest weights kept,
+     none under 0.01, adding up to 1; a vertex still at zero takes its nearest weighted neighbour's weights (along the
+     edges, then by distance), but only when they are at most 0.5 % of the vertices.
+  4. The arms are turned to the kit's rest pose with those weights, and the vertex groups kept.
+  5. The joint test, as path A's, with `joint_stretch_p99` and `joint_collapse` at each bent elbow and knee.
+
+  Past any limit nothing is rigged: `rig` stays `null` and the `.blend` keeps the unrigged import, so the beauty pass
+  refuses it and nothing torn can be rendered. `model.json` gets `checks.weights: fail`, `check/rig.json` the facts,
+  and `rig.py` exits 1 with each measure past its limit and its value, then: "Next: path D, Meshy rigging through fal
+  (#34; paid, a quote card first), or a rig of your own (path C, #13)." It adds "open mesh: remake with Tripo or Meshy"
+  when the import found the mesh open (so does the refusal of a version that is not a T-pose).
 
 Then the joint test: each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90
 degrees forward, the neck turned 60 degrees, each measured. It writes the mesh over `v<N>/<CID>-model-v<N>.blend`,
@@ -339,19 +361,24 @@ more than 2 cm off the leg line or a rest leg leans or bends more than 15 degree
 
 The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 
-| Metric | What | Path A limit |
-|---|---|---|
-| `zero_weight` | vertices whose weights add up to 1e-4 or less | 0 |
-| `disjoint_faces` | faces whose corners share no bone with a weight of 0.05 or more | 0 |
-| `head_flaps` | vertices above the head base whose `head` weight is under 1 | 0 |
-| `edge_stretch_max` | the most an edge (longer than 0.1 mm) is stretched, posed over rest | ≤ 1.01 |
-| `crack_max` | vertices one point at rest (under 0.1 mm) that ride the same bone: the widest they open | ≤ 0.001 m |
-| `head_rigid` | the farthest a head vertex lies from where the head bone's rigid move puts it | ≤ 0.002 m |
-| `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m |
-| `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m |
-| `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported |
+| Metric | What | Path A limit | Path B limit |
+|---|---|---|---|
+| `zero_weight` | vertices whose weights add up to 1e-4 or less | 0 | 0 |
+| `disjoint_faces` | faces whose corners share no bone with a weight of 0.05 or more | 0 | 0 |
+| `head_flaps` | vertices above the head base whose `head` weight is under 1 (B: above the base by 0.15 of the head, under 0.95) | 0 | 0 |
+| `edge_stretch_max` | the most an edge (longer than 0.1 mm) is stretched, posed over rest | ≤ 1.01 | ≤ 2.0 |
+| `edge_stretch_p99` | the 99th percentile of the same | — | ≤ 1.3 |
+| `crack_max` | vertices one point at rest (under 0.1 mm) that ride the same bone: the widest they open | ≤ 0.001 m | ≤ 0.001 m |
+| `head_rigid` | the farthest a head vertex (B: a clamped one) lies from where the head bone's rigid move puts it | ≤ 0.002 m | ≤ 0.002 m |
+| `joint_stretch_p99` | at a 90-degree elbow or knee, `edge_stretch_p99` over the joint's edges (both ends with 0.1 or more weight on both its bones) | — | ≤ 1.5 |
+| `joint_collapse` | at a 90-degree elbow or knee, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.5 |
+| `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
+| `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m | — |
+| `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
+| `seam_detach_at_bend`, `penetration_outside_joint_at_bend` | `seam_detach` at the hips and knees, `penetration_outside_joint` at the knees (left out of the two above) | reported, "rigid parts: capped gap at bend" | — |
 
-| `seam_detach_at_bend`, `penetration_outside_joint_at_bend` | `seam_detach` at the hips and knees, `penetration_outside_joint` at the knees (left out of the two above) | reported, "rigid parts: capped gap at bend" |
+Path B has no seams, so no seam measures. The two joint measures are the joint test's alone; `figure_check.py`
+measures the rest.
 
 **Path A's trade-off.** The hip and knee joints sit on the landmarks' leg line, so a seated figure rests on the cushion
 and a walking one keeps its feet. Whatever hangs in front of the legs below the hip joint (an apron, a skirt) rides
@@ -359,7 +386,7 @@ with the legs, so the hip's and knee's seams are not centred on those joints: at
 and the parts meet deeper. Both sides of every seam are capped, so the gap shows as two flat block faces, as a rigid,
 blocky figure's joints do; it is reported, never a fail. `checks.weights` still fails a hip joint more than 2 cm off the
 leg line, a rest leg that leans or bends more than 15 degrees, and every limit above. In `figure_check.py`, path A's
-`rig.seam_detach` is reported the same way (path B keeps it as a limit).
+`rig.seam_detach` is reported the same way.
 
 The seam metrics find the seams by the mesh's `rig_seam` point attribute, which path A writes: on each seam vertex, the
 index (in `meshfit.ZONES`) of the bone across the seam, plus 1; 0 elsewhere. A mesh without it has no seams to measure
