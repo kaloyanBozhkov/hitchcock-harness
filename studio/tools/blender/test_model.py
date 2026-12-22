@@ -1,5 +1,5 @@
 """Offline tests of the Blender model records: model.py's check of a model.json (every field, the provenance kinds and
-their licence and spend rules, rig (rig.py's path A record too), face, the folder check), the cast list, check --film and credits --film, an import's
+their licence and spend rules, rig (rig.py's path A and path B records too), face, the folder check), the cast list, check --film and credits --film, an import's
 versions (reserve_version, publish), its provenance from a fal receipt and the turntable picked, and a library model's new,
 next, hand-in and check, with its derived state (fixtures/model-states.json, the app's too).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_model.py [-v]
@@ -276,6 +276,22 @@ class TestModel(Case):
         self.assertEqual(model.problems(rigged), [])
         self.assertEqual(model.problems(dict(rigged, rig={'kind': 'rigid_parts', 'map': 'mixamo'})),
                          ['rig.map: not with kind rigid_parts (it is rigged to the kit skeleton)'])
+
+    def test_a_path_b_record_rigged_or_failed(self):
+        """rig.py's path B: rig auto_weights (its skinning lbs or dqs) with the import's proportions kept and weights
+        pass; or, past a limit, rig null and weights fail (a recorded failure is a valid record)"""
+        fixtures = os.path.join(STUDIO, 'tools', 'previz', 'fixtures', 'proportions')
+        with open(os.path.join(fixtures, 'blocky.json')) as fh:
+            rec = model.bodies.from_landmarks(json.load(fh)['landmarks'], 0.9)
+        rigged = record(height=0.9, rig={'kind': 'auto_weights'}, proportions=rec, checks={'proportions': 'pass', 'weights': 'pass'})
+        self.assertEqual(model.problems(rigged), [])
+        self.assertEqual(model.problems(dict(rigged, rig=None, checks={'proportions': 'pass', 'weights': 'fail'})), [])
+        for skinning in ('lbs', 'dqs'):
+            self.assertEqual(model.problems(dict(rigged, rig={'kind': 'auto_weights', 'skinning': skinning})), [])
+        self.assertEqual(model.problems(dict(rigged, rig={'kind': 'auto_weights', 'skinning': 'smooth'})),
+                         ['rig.skinning: one of lbs, dqs (got "smooth")'])
+        self.assertEqual(model.problems(dict(rigged, rig={'kind': 'rigid_parts', 'skinning': 'dqs'})),
+                         ['rig.skinning: not with kind rigid_parts (only automatic weights blend bones)'])
 
     def test_proportions_rules(self):
         """kit/body.py's record: the template's and each spike fixture's fit pass; each broken case is one plain line"""

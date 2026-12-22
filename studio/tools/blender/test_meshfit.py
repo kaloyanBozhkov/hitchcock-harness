@@ -6,7 +6,10 @@ arms-down figure refused. Rig path A: a blocky figure as one voxel mesh (every h
 face and the back corners too; each face across a cut gets that cut), a 6-part loose figure (the head goes whole, a
 piece across zones is cut), and a figure of one box per bone (each joint on its seam's middle) posed rigidly (every tear
 metric 0) and broken by hand (a head vertex on the spine, a cracked duplicate, a stretched edge, a moved head vertex, a
-detached seam).
+detached seam). Rig path B: a smooth chibi as one welded mesh, its weights cleaned (the head clamp and its band, a raised
+hand left alone, the leg clamp and its band, a split pair tied, 6 influences adding up to 1, the zero fill and its refusal past 0.5 %), and a
+two-bone cylinder bent 90 degrees, its joint_collapse and joint_stretch_p99 against the values worked out by hand
+(and at 60 and 90 degrees joint_collapse on the LBS ceiling, cos^2 of half the bend).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
 import math, os, sys, unittest
@@ -430,6 +433,188 @@ class TearMetrics(unittest.TestCase):
         self.assertAlmostEqual(m['head_rigid'], 0.025, places=9)
         p = self.posed.copy(); p[self.zone == Z('farm.L')] += (0, 0, 0.03)       # the forearm off its seam
         self.assertAlmostEqual(self.metrics(posed=p)['seam_detach'], 0.03, places=9)
+
+
+class AutoWeights(unittest.TestCase):
+    """Path B's cleanup on a smooth chibi (a big head, short limbs, one welded mesh), its weights each vertex's zone with
+    arm weight bled into the cheeks, as heat weights leave a chibi's"""
+    def setUp(self):
+        self.v, self.start, self.verts = voxels(boxes(CHIBI))
+        p = meshfit.surface(*joined(boxes(CHIBI)))
+        self.L = meshfit.landmarks(p)
+        self.edges = edges_of(self.start, self.verts)
+        Z = meshfit.ZONES.index
+        W = np.eye(16)[meshfit.rigid_zones(self.v, meshfit.clearance(p, self.L))]
+        cheek = (self.v[:, 2] > self.L['head']) & (np.abs(self.v[:, 0]) > 0.08)
+        W[cheek] = 0.6 * np.eye(16)[Z('head')] + 0.4 * np.eye(16)[Z('uarm.L')]
+        self.W, self.base, self.top, self.sx = W, self.L['head'], 1.0, CHIBI['shoulder_x']
+        self.hips = (self.L['hip'], self.L['hip'] + meshfit.HIPS)     # the hip joint and the waist (the hips bone's top)
+        az, sx, hx = CHIBI['arm_z'], CHIBI['shoulder_x'], CHIBI['hand_x']            # the T-pose arm bones, and the head's
+        self.arm_bones = [((x * sx, 0, az), (x * hx, 0, az)) for x in (1, -1)]
+        self.head_bone = ((0, 0, self.base), (0, 0, 1.0))
+
+    def test_one_welded_mesh(self):
+        self.assertEqual(meshfit.parts(len(self.v), self.edges), 1)
+        self.assertEqual(len(meshfit.coincident(self.v)), 0)
+
+    def test_the_head_clamp_and_its_band(self):
+        v, W, Z = self.v.copy(), self.W, meshfit.ZONES.index
+        hand = (np.abs(v[:, 0]) > CHIBI['hand_x'] - 0.03)
+        v[hand, 2] += 0.12                                       # a hand raised above the head base, still the arm's
+        got, clamped, blended = meshfit.head_clamp(v, W, self.base, self.top, self.sx, self.arm_bones, self.head_bone)
+        line = self.base + meshfit.HEAD_CLAMP * (self.top - self.base)
+        above, band = (v[:, 2] > line) & ~hand, (v[:, 2] > self.base) & (v[:, 2] < line) & ~hand
+        self.assertTrue(above.any() and band.any() and (hand & (v[:, 2] > self.base)).any())
+        self.assertTrue(np.allclose(got[above], np.eye(16)[Z('head')]))
+        a = (v[band, 2] - self.base) / (line - self.base)
+        self.assertTrue(np.allclose(got[band, Z('head')], a + (1 - a) * W[band, Z('head')]))
+        self.assertTrue(np.allclose(got[band].sum(1), 1.0))
+        self.assertTrue(np.array_equal(got[hand], W[hand]))
+        self.assertTrue(np.array_equal(got[v[:, 2] <= self.base], W[v[:, 2] <= self.base]))
+        self.assertEqual((clamped, blended), (int(np.count_nonzero(above)), int(np.count_nonzero(band))))
+        self.assertEqual(meshfit.head_flaps(v[~hand], got[~hand], self.base, self.top, *meshfit.FLAPS['auto_weights']), 0)
+        self.assertGreater(meshfit.head_flaps(v[~hand], W[~hand], self.base, self.top, *meshfit.FLAPS['auto_weights']), 0)
+
+    def test_six_influences_adding_up_to_one(self):
+        rng = np.random.default_rng(1)
+        W = rng.random((500, 16)) * (rng.random((500, 16)) < 0.45)
+        W[:50] = 0
+        W[:50, :8] = [0.4, 0.2, 0.15, 0.1, 0.06, 0.04, 0.03, 0.02]    # the 7th and 8th largest dropped
+        W[50] = 0
+        got = meshfit.limit(W)
+        self.assertTrue(((got > 0).sum(1) <= meshfit.INFLUENCES).all())
+        self.assertTrue((got[got > 0] >= meshfit.LEAST).all())
+        self.assertTrue(np.allclose(got[:50, :8], np.array([0.4, 0.2, 0.15, 0.1, 0.06, 0.04, 0, 0]) / 0.95))
+        self.assertLess(np.abs(np.delete(got, 50, 0).sum(1) - 1).max(), 1e-6)
+        self.assertEqual(got[50].sum(), 0)
+
+    def test_a_cheek_on_the_arm_is_still_the_heads(self):
+        """a cheek out past the shoulder line whose bled weight is mostly the arm's, nearer the head bone than the arm's,
+        is clamped; a hand raised as far, nearer its arm, is not"""
+        Z = meshfit.ZONES.index
+        line = self.base + meshfit.HEAD_CLAMP * (self.top - self.base)
+        v = np.array([[CHIBI['shoulder_x'] + 0.01, 0.0, line + 0.05], [CHIBI['hand_x'], 0.0, line + 0.05]])
+        W = np.tile(0.3 * np.eye(16)[Z('head')] + 0.7 * np.eye(16)[Z('farm.L')], (2, 1))
+        got = meshfit.head_clamp(v, W, self.base, self.top, self.sx, self.arm_bones, self.head_bone)[0]
+        self.assertTrue(np.allclose(got[0], np.eye(16)[Z('head')]))
+        self.assertTrue(np.array_equal(got[1], W[1]))
+
+    def test_weak_bones_and_the_lower_edges(self):
+        Z = meshfit.ZONES.index
+        W = meshfit.limit(self.W)
+        self.assertEqual(meshfit.weak_bones(W), [b for b in meshfit.ZONES if W[:, Z(b)].max() < meshfit.WEAK])
+        W2 = W.copy(); W2[:, Z('neck')] = np.minimum(W2[:, Z('neck')], 0.4)
+        self.assertIn('neck', meshfit.weak_bones(W2))
+        zone, e = W.argmax(1), self.edges
+        low = meshfit.lower_edges(e, zone, self.v, self.hips[1])
+        lower = np.isin(zone, [Z(b) for b in meshfit.LOWER]) | (self.v[:, 2] < self.hips[1])
+        self.assertTrue(np.array_equal(low, lower[e[:, 0]] & lower[e[:, 1]]))
+        self.assertTrue(low.any() and (~low).any())
+        self.assertFalse(low[(self.v[e[:, 0], 2] > self.base) & (self.v[e[:, 1], 2] > self.base)].any())   # the head: gated
+
+    def test_short_bones_are_not_weak_gates(self):
+        """a bone under 8 % of the height (a chibi's hips, neck, shins) is short: its weakness is reported, not gated"""
+        bones = {b: ((0, 0, 0), (0, 0, 0.2)) for b in meshfit.ZONES}
+        bones.update({'hips': ((0, 0, 0.15), (0, 0, 0.22)), 'neck': ((0, 0, 0.45), (0, 0, 0.48)),
+                      'shin.L': ((0.1, 0, 0.105), (0.1, 0, 0.06)), 'shin.R': ((-0.1, 0, 0.105), (-0.1, 0, 0.06))})
+        self.assertEqual(meshfit.short_bones(bones, 1.0), ['hips', 'neck', 'shin.L', 'shin.R'])
+        self.assertEqual(meshfit.short_bones(bones, 0.5), ['neck'])     # at 0.5 m the line is 4 cm: hips and shins pass
+        self.assertIn('weak_bones_short', meshfit.NOTES)
+        self.assertIsNone(meshfit.LIMITS['auto_weights']['weak_bones_short'])
+        self.assertEqual(meshfit.LIMITS['auto_weights']['weak_bones'], 0)
+
+    def test_the_leg_clamp_and_its_band(self):
+        v, Z = self.v, meshfit.ZONES.index
+        hip, waist = self.hips
+        W = self.W.copy()
+        body = (v[:, 2] > hip) & (np.abs(v[:, 0]) < CHIBI['shoulder_x']) & (v[:, 2] < self.base)
+        W[body] = 0.7 * np.eye(16)[Z('spine')] + 0.2 * np.eye(16)[Z('thigh.L')] + 0.1 * np.eye(16)[Z('shin.L')]
+        lone = int(np.nonzero(body & (v[:, 2] > waist))[0][0])        # a body vertex on the legs alone
+        W[lone] = np.eye(16)[Z('thigh.R')]
+        got, cleared, faded = meshfit.leg_clamp(v, W, hip, waist)
+        legs = got[:, meshfit.LEGS].sum(1)
+        above, band = (v[:, 2] >= waist), (v[:, 2] > hip) & (v[:, 2] < waist)
+        self.assertTrue(above.any() and band.any() and (band & body).any())
+        self.assertEqual(float(legs[above].max()), 0.0)                  # no leg weight above the waist
+        a = (v[band & body, 2] - hip) / (waist - hip)
+        self.assertTrue(np.allclose(legs[band & body], 0.3 * (1 - a)))   # fading linearly across the band
+        self.assertTrue(np.allclose(got[band & body, Z('spine')], 1 - 0.3 * (1 - a)))   # given to the upper body
+        self.assertTrue(np.allclose(got.sum(1), W.sum(1)))
+        self.assertTrue(np.allclose(got[lone], np.eye(16)[Z('hips')]))   # nothing else on it: the hips take it
+        below = v[:, 2] <= hip
+        self.assertTrue(np.array_equal(got[below], W[below]))
+        self.assertEqual((cleared, faded), (int(np.count_nonzero(above & (W[:, meshfit.LEGS].sum(1) > 0))),
+                                            int(np.count_nonzero(band & (W[:, meshfit.LEGS].sum(1) > 0)))))
+
+    def test_a_split_pair_moves_as_one(self):
+        v = np.vstack([self.v, self.v[:1]])
+        W = np.vstack([self.W, np.eye(16)[meshfit.ZONES.index('spine')]])
+        got, pairs = meshfit.tie(W, v)
+        self.assertEqual(pairs, 1)
+        self.assertTrue(np.allclose(got[0], got[-1]) and np.allclose(got[0], (W[0] + W[-1]) / 2))
+        self.assertTrue(np.array_equal(got[1:-1], W[1:-1]))
+
+    def test_the_zero_fill(self):
+        W, v, e = meshfit.limit(self.W), self.v, self.edges
+        nb = {i: set() for i in range(len(v))}
+        for a, b in e:
+            nb[a].add(b); nb[b].add(a)
+        zero, taken = [], set()
+        for i in np.random.default_rng(2).permutation(len(v)):        # vertices with no zero neighbour
+            if len(zero) >= int(meshfit.FILL * len(v)) - 1:
+                break
+            if not (nb[i] | {i}) & taken:
+                zero.append(int(i)); taken |= nb[i] | {i}
+        v = np.vstack([v, [[0.0, 0.0, 2.0]]])                          # a lone vertex on no edge, above the head
+        W0 = np.vstack([W, np.zeros(16)]); W0[zero] = 0
+        got, n = meshfit.fill_zero(W0, v, e)
+        self.assertEqual(n, len(zero) + 1)
+        for i in zero:
+            near = min(nb[i], key=lambda j: np.linalg.norm(v[j] - v[i]))
+            self.assertTrue(np.array_equal(got[i], W[near]), i)
+        have = np.nonzero(W0.sum(1) > 0)[0]
+        self.assertTrue(np.array_equal(got[-1], W0[have[np.argmin(np.linalg.norm(v[have] - v[-1], axis=1))]]))
+        self.assertEqual(meshfit.zero_weight(got), 0)
+        many = W.copy(); many[:int(0.01 * len(W))] = 0                 # 1 %: refused, as it was
+        got, n = meshfit.fill_zero(many, self.v, e)
+        self.assertEqual(n, int(0.01 * len(W)))
+        self.assertTrue(np.array_equal(got, many))
+        self.assertEqual(meshfit.clean(self.v, many, e, self.base, self.top, self.sx, self.arm_bones, self.head_bone,
+                                       *self.hips)[1]['filled'], 0)
+
+    def test_a_bent_cylinder_against_the_hand_worked_values(self):
+        """A cylinder of radius r along x, 0 to 2, two bones meeting at x 1 (uarm.L, farm.L), the forearm's weight rising
+        linearly from 0 at x 0.9 to 1 at 1.1; the forearm turned 90 degrees towards +z, skinned linearly. The joint's
+        region is the rings at 0.95, 1.0 and 1.05 (t = (x - 1) / 0.1 at -0.5, 0, 0.5). On the inner side a vertex lands
+        at r (1 + t^2) / 2 from the bones: joint_collapse is 0.5, at t 0. On the outer side an edge from t 0 to +-0.5
+        stretches sqrt(2 + 0.5^2 / 2) = sqrt(2.125); those two are the region's longest of its 40 edges, so p99 is that"""
+        r, xs, k, Z = 0.1, (0, 0.5, 0.9, 0.95, 1.0, 1.05, 1.1, 1.5, 2.0), 8, meshfit.ZONES.index
+        v = np.array([[x, r * math.cos(2 * math.pi * j / k), r * math.sin(2 * math.pi * j / k)] for x in xs for j in range(k)])
+        at = lambda i, j: i * k + j % k
+        e = np.array([(at(i, j), at(i, j + 1)) for i in range(len(xs)) for j in range(k)] +
+                     [(at(i, j), at(i + 1, j)) for i in range(len(xs) - 1) for j in range(k)])
+        w = np.clip((v[:, 0] - 0.9) / 0.2, 0, 1)
+        W = np.zeros((len(v), 16)); W[:, Z('uarm.L')], W[:, Z('farm.L')] = 1 - w, w
+        J = np.array([1.0, 0, 0])
+        posed = (1 - w)[:, None] * v + w[:, None] * turn_about(v, J, (0, 1, 0), -90)[0]
+        region = meshfit.joint_region(W, 'uarm.L', 'farm.L')
+        self.assertEqual(int(region.sum()), 3 * k)
+        edges = meshfit.region_edges(e, region)
+        self.assertEqual(len(edges), 40)
+        self.assertAlmostEqual(meshfit.edge_stretch(v, posed, edges, 99), math.sqrt(2.125), delta=0.01 * math.sqrt(2.125))
+        bones = [((0, 0, 0), (1, 0, 0)), ((1, 0, 0), (2, 0, 0))]
+        bent = [bones[0], ((1, 0, 0), (1, 0, 1))]
+        self.assertAlmostEqual(meshfit.joint_collapse(v, posed, region, bones, bent), 0.5, delta=0.005)
+        self.assertEqual(meshfit.joint_collapse(v, v, region, bones, bones), 1.0)
+        for deg in (60, 90):                    # the joint plane's inner vertex sets it: cos^2(deg / 2), the LBS ceiling
+            p = (1 - w)[:, None] * v + w[:, None] * turn_about(v, J, (0, 1, 0), -deg)[0]
+            tip = tuple(turn_about(np.array([[2.0, 0, 0]]), J, (0, 1, 0), -deg)[0][0])
+            got = meshfit.joint_collapse(v, p, region, bones, [bones[0], ((1, 0, 0), tip)])
+            self.assertAlmostEqual(got, meshfit.collapse_ceiling(deg, 'lbs'), delta=1e-9)
+        self.assertAlmostEqual(meshfit.collapse_ceiling(90, 'dqs'), math.sqrt(0.5))
+        lim = meshfit.LIMITS['auto_weights']
+        self.assertLessEqual(meshfit.edge_stretch(v, posed, edges, 99), lim['joint_stretch_p99'])
+        self.assertIn('joint_collapse', meshfit.AT_LEAST)
 
 
 if __name__ == '__main__':

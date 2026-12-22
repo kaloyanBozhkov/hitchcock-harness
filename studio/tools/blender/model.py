@@ -161,6 +161,7 @@ RIG = {
     'kind': one_of(REQUIRED, *RIG_KINDS),
     'map': or_null(Leaf(None, 'a bone-map id (lower case, digits and hyphens)', _is(str, SLUG.fullmatch), None), True),
     'paid': or_null(_block(None, ', '.join(SPEND)), True),
+    'skinning': one_of('lbs', 'lbs', 'dqs'),
 }
 FACE = {
     'mouth': one_of(REQUIRED, 'texture', 'shape_keys', 'bone', 'none'),
@@ -256,6 +257,8 @@ def _rig(rig, out):
         out.append('rig.map: missing (an external rig needs its bone map: mixamo, meshy, rigify, vrm, ...)')
     elif kind in ('rigid_parts', 'auto_weights') and _given(rig, RIG, 'map'):
         out.append(f'rig.map: not with kind {kind} (it is rigged to the kit skeleton)')
+    if kind not in (None, 'auto_weights') and _given(rig, RIG, 'skinning'):
+        out.append(f'rig.skinning: not with kind {kind} (only automatic weights blend bones)')
     if isinstance(rig.get('paid'), dict):
         walk(rig['paid'], SPEND, 'rig.paid.', 'paid', out, 'key of a paid rig', NEEDS['paid'])
         _spend(rig['paid'], 'rig.paid.', out)
