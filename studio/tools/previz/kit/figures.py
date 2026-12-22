@@ -420,7 +420,10 @@ def reach(fig, t, side, point, elbow=None):
     return p
 def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=True, floor=0.0, lean=4.0):
     """Walk along path [(x, y), ...] (world, on floor z) from t0 to t1: the root follows the path facing along it, the feet plant
-    and swing, the hips dip as the legs need, the arms counter-swing (arms=False leaves the hands alone).
+    and swing, the hips dip as the legs need, the arms counter-swing (arms=False leaves the hands alone). The feet are keyed
+    level, not turned with the shins: planted, flat on the floor; the leg behind, the heel lifts about the toes, which stay
+    on the floor; swinging, the foot eases back to level from where its toes left the floor. After t1 the foot turns with
+    its shin again.
     settle=True: arrives at the end at t1 with the feet together; False: still mid-stride at t1 (walking on or out).
     step (m) and lift (body units): default 0.6 and 0.1, scaled by a proportioned figure's leg."""
     arm, T = _fig(fig); s = arm.scale[0]; P = _body(arm); step, lift = body.walk_defaults(P, step, lift)
@@ -449,21 +452,23 @@ def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=T
         for (ta, tb, da, db) in sched[sd]:
             if t >= tb: d = db
             elif t > ta:
-                u = (t - ta) / (tb - ta); u2 = u * u * (3 - 2 * u); return da + (db - da) * u2, lift * math.sin(math.pi * u), False
-        return d, 0.0, True
+                u = (t - ta) / (tb - ta); u2 = u * u * (3 - 2 * u); return da + (db - da) * u2, lift * math.sin(math.pi * u), u
+        return d, 0.0, None
     f0 = F(t0); prev = _facing_f(arm, f0) + 90.0; Lr = P['leg'] * 0.985; lk = P['lk']
     hip = {'L': Vector((P['hip_x'], P['hip_y'], P['hip_h'])), 'R': Vector((-P['hip_x'], P['hip_y'], P['hip_h']))}
+    rise = {'L': 0.0, 'R': 0.0}; feet = {}     # the heel's rise when the foot last stood; each frame's (rise, swing u) a foot
     for fr in range(f0, F(t1) + 1):
         t = sec(fr); db = bdist(t)
         c = at(db); tv = tan(db); yaw = math.degrees(math.atan2(tv.y, tv.x)) + 90.0; yaw += 360 * round((prev - yaw) / 360); prev = yaw
         Rinv = Matrix.Rotation(math.radians(-yaw), 3, 'Z'); loc = {}
         for sd in ('L', 'R'):
-            d, z, planted = foot(sd, t); fc = at(d); ft_ = tan(d); left = Vector((-ft_.y, ft_.x, 0)); x = 1 if sd == 'L' else -1
+            d, z, u = foot(sd, t); fc = at(d); ft_ = tan(d); left = Vector((-ft_.y, ft_.x, 0)); x = 1 if sd == 'L' else -1
             w = fc + left * (x * P['foot_x'] * s) + Vector((0, 0, (P['ankle_h'] + z) * s))
             l_ = (Rinv @ (w - c)) / s
             if P['hip_y']: l_.y += P['hip_y']           # a fitted figure's feet under its hip joints, not its root
-            if planted: l_.z += 0.05 * lk * min(1.0, max(0.0, (l_.y - 0.05 * lk) / (0.25 * lk)))
-            loc[sd] = l_
+            if u is None: rise[sd] = 0.05 * lk * min(1.0, max(0.0, (l_.y - 0.05 * lk) / (0.25 * lk)))   # planted: the heel lifts behind
+            up = rise[sd] * (1.0 if u is None else 1 - u * u * (3 - 2 * u))   # swinging, from the height it left at
+            l_.z += up; loc[sd] = l_; feet.setdefault(fr, {})[sd] = (up + z, u)
         drop = body.walk_drop(P, Lr, [(loc[sd].x - hip[sd].x, loc[sd].y - hip[sd].y, loc[sd].z) for sd in ('L', 'R')])
         arm.location = (c.x, c.y, floor - drop * s); arm.keyframe_insert('location', frame=fr)
         arm.rotation_euler = (0, 0, math.radians(yaw)); arm.keyframe_insert('rotation_euler', frame=fr)
@@ -473,10 +478,30 @@ def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=T
             for sd, x in (('L', 1), ('R', -1)):
                 oy = loc[other[sd]].y; hy = max(-0.24, min(0.2, -0.03 + 0.55 * oy))
                 tgt(T, 'hand.' + sd, fr, body.hand(P, None, x, (x * 0.245, hy, 0.69 + 0.5 * (hy + 0.03) ** 2))); tgt(T, 'elbow.' + sd, fr, body.map(P, (x * 0.45, 0.35, 1.05)))
+    off = {'L': 0.0, 'R': 0.0}                  # the pitch a foot left the floor at
+    for fr in range(f0, F(t1) + 1):
+        pitch = {}
+        for sd, (h, u) in feet[fr].items():
+            p_ = body.toe_pitch(P, sd, h)
+            if u is None: off[sd] = pitch[sd] = p_
+            else: v = min(1.0, 2 * u); pitch[sd] = min(p_, off[sd] * (1 - v * v * (3 - 2 * v)))   # never the toes below the floor
+        _feet_level(arm, fr, pitch)
+    for sd in ('L', 'R'): pose_bone(arm, 'foot.' + sd, F(t1) + 1)   # then the foot turns with its shin again
     pose_bone(arm, 'spine', f0, lean)
     if settle: pose_bone(arm, 'spine', F(t0 + N * dt), lean); pose_bone(arm, 'spine', F(t1), 0)
     else: pose_bone(arm, 'spine', F(t1), lean)
     return t1
+def _feet_level(arm, fr, pitch):
+    """key foot.L/R at FRAME fr level against the root (as it lies in the rest pose), whatever the shin's turn: each turned
+    pitch[side] deg about the ankle, + the heel up"""
+    e = _rig(arm, fr)
+    if e is None: S.sc.frame_set(fr); e = arm
+    B = arm.data.bones
+    for sd, a in pitch.items():
+        fo, sh = B['foot.' + sd].matrix_local.to_3x3(), B['shin.' + sd].matrix_local.to_3x3()
+        want = Matrix.Rotation(math.radians(a), 3, 'X') @ fo
+        r = (fo.inverted() @ sh @ e.pose.bones['shin.' + sd].matrix.to_3x3().normalized().inverted() @ want).to_euler('XYZ', arm.pose.bones['foot.' + sd].rotation_euler)
+        pose_bone(arm, 'foot.' + sd, fr, *(math.degrees(v) for v in r))
 def turn(fig, t0, t1, facing, shuffle=True):
     """turn on the spot to a compass facing between t0 and t1 (standing figures; the root keyed every frame, eased): the feet
     stay where they stood, each in its turn stepping (a small lift) to its stance under the hips at the new facing, as wide as

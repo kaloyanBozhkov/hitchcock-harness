@@ -42,8 +42,9 @@ The scene: the spike's kitchen (stand, walk, sit, look at the cup, reach for it,
 at hard-coded points and two aimed at the figure's eyes; then stand, kneel (both, left, right), lie (back, front, left,
 right), every HANDS preset, a reach in reach and one out of it, a turn and a look. The turn's feet: a planted foot's slide
 (turn.feet_from_start, the walk's planted runs: the ankle still within 1 mm a frame), each foot moving in one step of at most
-half the turn's frames (so a foot carried round, shuffle=False, fails), and each ankle's end at its stance at the new facing
-(turn.feet_end); the figure turns on after it (a stand at a later facing), which must not move the turn's feet. framing.hard_coded_*: the moments of the hard-coded shots the facts call out of frame (neither the
+half the turn's frames (so a foot carried round, shuffle=False, fails), and each ankle's end at its stance at the new facing,
+as wide as it stood (turn.feet_end); the figure turns on 0.4 s after it (a stand at a later facing), which must not move the
+turn's feet (a root keyed only at the turn's ends would bend the turn toward that key, and the planted feet with it). framing.hard_coded_*: the moments of the hard-coded shots the facts call out of frame (neither the
 eyes nor the head's centre inside: kit/facts.py's in_frame).
 It writes <film>/previz/FIGCHK-<name>/figure-check.json (each measure: value, limit, pass), the facts, and six stills
 (sheet-<pose>.png: stand, walk, sit, reach, look, kneel) tiled 3 by 2 in rig-sheet.png, and prints FIGURE CHECK PASS or
@@ -252,7 +253,7 @@ reach(arm, 22.5, 'R', IN_REACH)
 reach(arm, 23.5, 'R', OUT_REACH)
 stand(arm, 24.0, loc=SPOT, facing=90, hands='side')
 turn(arm, 24.5, 25.2, 120)
-stand(arm, T_END, loc=SPOT, facing=150, hands=None)   # turning on after the turn: its feet stay planted all the same
+stand(arm, 25.6, loc=SPOT, facing=150, hands=None)    # turning on soon after the turn: its feet stay planted all the same
 e0 = eyes_world(arm, 25.2); d_ = heading(120 + 30); LOOK = e0 + d_ * 1.5 + Vector((0, 0, -0.25))
 look_at(arm, 25.8, LOOK, hold=T_END)
 
@@ -381,7 +382,7 @@ measure('walk.lowest_point', low_walk[0], '>= %.3f' % (-0.06 * HT / 1.7), low_wa
 
 # turn (shuffle on): a planted foot does not slide (its runs, as the walk's), each foot moves in one step (one block of
 # frames, at most half the turn's: a foot carried round with the body, shuffle=False, or skating after its step fails);
-# each ankle ends at its stance at the new facing (stand()'s)
+# each ankle ends at its stance at the new facing (stand()'s), as wide as it stood
 below = [0.0]
 def turn_low(fr): below[0] = min([below[0]] + [bw('shin.' + sd, True).z - (ankle_h() - 0.01) for sd in ('L', 'R')])
 runs, moved = planted(24.5, 25.2, each=turn_low); slide = slide_of(runs); below = below[0]
@@ -390,9 +391,10 @@ measure('turn.feet_from_start', slide, '<= 0.03 (a planted foot\'s slide); each 
         slide <= 0.03 and all(runs.values()) and all(len(b) == 1 and b[0] <= half for b in steps.values()),
         'planted runs: %s; moving frames: %s' % (', '.join('%s %d' % (sd, len(rs)) for sd, rs in sorted(runs.items())),
                                                   ', '.join('%s %s' % (sd, b) for sd, b in sorted(steps.items()))))
-at(25.2); end = max((bw('shin.' + sd, True) - arm.matrix_world @ Vector((x * body.foot_x(P, 0.11), body.fy(P, 0.01), P['ankle_h']))).length
+at(24.5); wide = {sd: abs((arm.matrix_world.inverted() @ bw('shin.' + sd, True)).x) for sd in ('L', 'R')}   # as wide as it stood
+at(25.2); end = max((bw('shin.' + sd, True) - arm.matrix_world @ Vector((x * wide[sd], body.fy(P, 0.01), P['ankle_h']))).length
                     for sd, x in (('L', 1), ('R', -1)))
-measure('turn.feet_end', end, '+-0.02 of the stance', end <= 0.02)
+measure('turn.feet_end', end, '+-0.02 of the stance (each ankle as wide as it stood)', end <= 0.02)
 measure('turn.ankle_below_floor_limit', below, '>= 0', below >= 0)
 
 # reach and hands
