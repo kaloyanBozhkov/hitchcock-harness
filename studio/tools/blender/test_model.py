@@ -1,5 +1,5 @@
 """Offline tests of the Blender model records: model.py's check of a model.json (every field, the provenance kinds and
-their licence and spend rules, rig, face, the folder check), the cast list, check --film and credits --film, an import's
+their licence and spend rules, rig (rig.py's path A record too), face, the folder check), the cast list, check --film and credits --film, an import's
 versions (reserve_version, publish), its provenance from a fal receipt and the turntable picked, and a library model's new,
 next, hand-in and check, with its derived state (fixtures/model-states.json, the app's too).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_model.py [-v]
@@ -265,6 +265,17 @@ class TestModel(Case):
         self.assertEqual(model.problems(dict(prop, face={'mouth': 'none'}, rig={'kind': 'rigid_parts'})),
                          ['rig: a prop has none (null)', 'face: a prop has none (null)'])
         self.assertEqual(model.problems(record(height=None)), ['height: missing (a character needs its standing height in metres)'])
+
+    def test_a_rigged_path_a_record(self):
+        """rig.py's record: rig rigid_parts, its proportions rewritten (source landmarks, path A's fit), weights pass"""
+        fixtures = os.path.join(STUDIO, 'tools', 'previz', 'fixtures', 'proportions')
+        with open(os.path.join(fixtures, 'blocky.json')) as fh:
+            L = json.load(fh)['landmarks']
+        a = model.bodies.from_landmarks(dict(L, shoulder_x=L['shoulder_x'] + 0.02), 0.9, fit='rig A shoulder clearance, joints on seams v1')
+        rigged = record(height=0.9, rig={'kind': 'rigid_parts'}, proportions=a, checks={'proportions': 'pass', 'weights': 'pass'})
+        self.assertEqual(model.problems(rigged), [])
+        self.assertEqual(model.problems(dict(rigged, rig={'kind': 'rigid_parts', 'map': 'mixamo'})),
+                         ['rig.map: not with kind rigid_parts (it is rigged to the kit skeleton)'])
 
     def test_proportions_rules(self):
         """kit/body.py's record: the template's and each spike fixture's fit pass; each broken case is one plain line"""
