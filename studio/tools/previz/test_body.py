@@ -1,8 +1,9 @@
 """Offline tests of a figure's proportions, kit/body.py: the mannequin keeps today's numbers exactly (its fields, its bones,
 map() and hand() giving back what they were given); the fits of the spike's three landmark records
-(fixtures/proportions/) give the measured hip, leg and arm, connected chains and arms hanging as the kit's; the fit of the
-mannequin's own bones lands within 2 % of each literal; metres and body units round-trip; map() keeps its anchors, its
-order and the hands inside their reach; and the helpers' sums (sit, walk, reach).
+(fixtures/proportions/) give the measured hip, leg and arm, connected chains and arms hanging as the kit's, and fit= names
+what wrote the record (body.from_landmarks v1 by default); the fit of the mannequin's own bones lands within 2 % of each
+literal; metres and body units round-trip; map() keeps its anchors, its order and the hands inside their reach; and the
+helpers' sums (sit, walk, reach).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_body.py [-v]
 No Blender: body.py is plain Python."""
 import json, math, os, sys, unittest
@@ -103,6 +104,14 @@ class Fits(unittest.TestCase):
         for k in ('lie_lift', 'head_c', 'eyes', 'top', 'chin', 'breadth'):
             for a, b in zip(F[k], M[k]):
                 self.assertLessEqual(abs(a - b), 0.02 * abs(b) + 1e-12, k)
+
+    def test_fit_names_what_wrote_it(self):
+        L = json.load(open(os.path.join(FIXTURES, 'blocky.json')))['landmarks']
+        plain, rig = body.from_landmarks(L, 0.9), body.from_landmarks(L, 0.9, fit='rig A shoulder clearance v1')
+        self.assertEqual(plain['fit'], 'body.from_landmarks v1')
+        self.assertEqual(rig['fit'], 'rig A shoulder clearance v1')
+        self.assertEqual(dict(rig, fit=None), dict(plain, fit=None))
+        self.assertEqual(body.check(rig, 0.9), [])
 
     def test_records_pass_their_check(self):
         for n in sorted(os.listdir(FIXTURES)):

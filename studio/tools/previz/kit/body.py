@@ -12,7 +12,7 @@ The record (model.json's "proportions", in metres at the model's height; the sch
      "eyes": [x, y, z], "head_top": z, "thigh_r": m, "half_width": m, "half_depth": m}
 The 16 bones are the truth; every length a helper needs is derived from them.
 
-    from_landmarks(L, height) -> record     rig_fit.landmarks()' dict of a T-pose mesh: the spike's joint formulas, the
+    from_landmarks(L, height, fit=) -> record   rig_fit.landmarks()' dict of a T-pose mesh: the spike's joint formulas, the
                                             arms then turned to hang as the kit's (shoulder kept, lengths kept)
     from_rest_bones(bones, height) -> record   an existing rig's rest bones {kit bone: (head, tail)} in metres (path C)
     mannequin_record(height=1.70) -> record    the mannequin as a record (a fitted figure with the mannequin's shape)
@@ -117,12 +117,13 @@ def _r1(v): return round(float(v), 5)
 def _r(p): return [_r1(v) for v in p]
 
 
-def from_landmarks(L, height):
+def from_landmarks(L, height, fit='body.from_landmarks v1'):
     """a record from rig_fit.landmarks()' dict (a T-pose mesh facing -Y, feet on z 0, L['H'] tall): the spike's char_rig
     joints, then each arm turned to hang along the kit's rest arm (the shoulder kept, each segment's length kept). The band
     widths come from L when the mesh was measured: thigh_r (the back of the thigh behind the hip joint, max y - leg_y of the
     band between knee and crotch: seated, the hip joint sits this high above the cushion), half_width and half_depth (the
-    torso). Without a mesh, thigh_r falls back to hip - crotch and the half breadths to the mannequin's ratios"""
+    torso). Without a mesh, thigh_r falls back to hip - crotch and the half breadths to the mannequin's ratios. fit: what
+    wrote it (a rig path that moves a joint names itself: "rig A shoulder clearance v1")"""
     j = {}
     for s, x in SIDES:
         sx, hx = L['shoulder_x'], L['hand_x']; sh = (x * sx, L['arm_y'], L['arm_z']); p = sh
@@ -136,7 +137,7 @@ def from_landmarks(L, height):
     j['spine'] = (j['hips'][1], (0, L['arm_y'], L['neck']))
     j['neck'] = ((0, L['arm_y'], L['neck']), (0, L['arm_y'], L['head']))
     j['head'] = ((0, L['arm_y'], L['head']), (0, L['arm_y'], L['H']))
-    return _record(j, L['H'], height, 'landmarks', 'body.from_landmarks v1', thigh_r=L.get('thigh_r') or L['hip'] - L['crotch'],
+    return _record(j, L['H'], height, 'landmarks', fit, thigh_r=L.get('thigh_r') or L['hip'] - L['crotch'],
                    half_width=L.get('half_width'), half_depth=L.get('half_depth'))
 
 
