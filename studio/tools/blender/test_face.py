@@ -109,6 +109,16 @@ class TestFind(unittest.TestCase):
         low = [(-0.055, -0.035, 0.122, 0.13, DARK), (0.035, 0.055, 0.122, 0.13, DARK)]         # twice as tall: kept
         self.assertEqual(face_find.find(*face_map(thin + low), XS, ZS, 0.2, 0.2)['eyes_rule'], 'best')
 
+    def test_brows_a_little_too_tall_warn(self):
+        brows = [(-0.06, -0.03, 0.12, 0.132, DARK), (0.03, 0.06, 0.12, 0.132, DARK)]          # 0.4 as tall as wide
+        eyes = [(-0.052, -0.038, 0.085, 0.115, DARK), (0.038, 0.052, 0.085, 0.117, DARK)]     # round, under: not quite mirrored
+        f = face_find.find(*face_map(brows + eyes), XS, ZS, 0.2, 0.2)
+        self.assertAlmostEqual(f['eyes'][0]['z'], 0.126, delta=0.003)                         # the brows kept as the best
+        self.assertEqual(f['eyes_rule'], 'best_near_brows')
+        g = face_find.find(*face_map(brows + [(-0.052, -0.038, 0.085, 0.115, PINK), (0.038, 0.052, 0.085, 0.117, PINK)]),
+                           XS, ZS, 0.2, 0.2)
+        self.assertEqual(g['eyes_rule'], 'best')                                               # paler under them: blush
+
     def test_a_band_across_the_face_is_not_a_mouth(self):
         f = face_find.find(*face_map(EYES + [(-0.08, 0.08, 0.05, 0.06, DARK)]), XS, ZS, 0.2, 0.2)
         self.assertIsNone(f['mouth'])

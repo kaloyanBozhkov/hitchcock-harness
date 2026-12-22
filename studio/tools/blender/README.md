@@ -692,7 +692,9 @@ mesh in the file, and the card rides the rig's head bone. It writes in place, as
 (each no taller than 0.35 of its width: brows) and a pair clearly more like eyes sits right under it (not thin, at
 least twice as tall, reaching into the upper 65 %), that pair, with a WARN and `eyes_rule: under_brows` in
 `face.json` (cute-v2's eyes are under its brows, their middles just below the 65 % line). Almond eyes over blush keep
-the eyes. The mouth is the largest
+the eyes. When the best pair is kept but such a pair sits right under it and is at least as far from the skin colour
+(blush is paler), `eyes_rule` is `best_near_brows` and a WARN says to check `face-front.png` or give `--eyes`: brows a
+little taller than 0.35 of their width would otherwise be taken for the eyes silently. The mouth is the largest
   piece below the eyes that is in no pair, its middle within 20 % of the head's width of the centre line. Not found,
   it goes at the art set's head ratio (0.23 of the head's height above its base for pixel art, 0.30 for smooth) with a
   WARN. `face-front.png` draws the face map with what was found (the mouth red, the eyes blue, the card green) on a grid
@@ -744,6 +746,10 @@ the eyes. The mouth is the largest
   pass or fail. Lids that fail are not kept: the `.blend` is saved without them, `face.blink` is `none` (`face.json`'s
   `blink.why` gives the reasons, the sheet's blink tile shows them) and the run's line says `fail`. No eyes found gives
   `blink: none` and a WARN (#15's Q4).
+- **Known limit: the 3 mm gap does not scale.** The lids' relief cap scales by height / 1.70, but `GAP` (3 mm) and the
+  mouth's `GAP_MOST` (6 mm) are fixed: scaled, every bound fixture's mouth card would fail (at 0.9 m `GAP_MOST` would
+  be 3.2 mm against blocky-tripo's 4.3 mm and blocky-meshy's 4.8 mm; at 1.0 m `GAP` 1.8 mm against cute-v2's 2.3 mm).
+  On a small character the card and the lids may stand relatively further off the face than on a 1.70 m one.
 - **The sheet**, `mouth-sheet.png`: a column per image, its letters (`C D -> open`) under the front tile, then `blink`
   (`hh_blink` keyed to 1) when there are lids, front over three-quarter, 384 px each, the model's own materials under
   the turntable's neutral light (#17 brings the style's look). Each tile is made by keying `hh_mouth` (and `hh_blink`)

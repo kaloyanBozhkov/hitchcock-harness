@@ -939,6 +939,9 @@ def run(A):
     if info['eyes'].get('rule') == 'under_brows':
         info['warnings'].append('the eyes are the pair right under a thin pair taken for the brows (eyes_rule under_brows): '
                                 'check face-front.png, and give --eyes XL,ZL,XR,ZR when it is off')
+    elif info['eyes'].get('rule') == 'best_near_brows':
+        info['warnings'].append('a pair right under the chosen eyes looks like eyes (eyes_rule best_near_brows): check '
+                                'face-front.png, or give --eyes XL,ZL,XR,ZR')
     mode, why_b, warn = blink_of(style, A.no_blink, eyes)
     if warn:
         info['warnings'].append(warn)
