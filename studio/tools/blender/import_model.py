@@ -10,9 +10,11 @@ from the custom normals); decimated (collapse) to the style's modelling.poly_bud
 feet on z 0, x centred, the ankles on y 0; every Image Texture node set to the style's materials.texture_filter; the
 images packed. Measured with meshfit.py: the landmarks, the arm line and head_to_height against the style's (+-25 %).
 Up and turn, the first rule that applies wins (check/import.json says which, with its evidence):
-  --up y|z and --turn <deg>; else the receipt's endpoint's turn in tools/fal/endpoints.json (the geometric check still
-  runs and a WARN names a disagreement; the catalogue's value is used); else the geometric check (meshfit.up_axis,
-  meshfit.facing). "facing unsure" is a WARN that asks for --turn.
+  --up y|z (the mesh's up axis as the importer leaves it) and --turn <deg>; else the receipt's endpoint's turn in
+  tools/fal/endpoints.json (the geometric check still runs and a WARN names a disagreement; the catalogue's value is
+  used; "agrees" is null when the check is unsure); else the geometric check (meshfit.up_axis, meshfit.facing).
+  "facing unsure" is a WARN that asks for --turn.
+A record whose source file (--provenance's file or base) is not in model/source/ is refused before a version is taken.
 Height: --height, else the film.json cast height of the tag blender/cast.json pins to this CID, else refused.
 Style: the film's frozen one (--style may name it), or --style for a film without one (generate.py's rule).
 Provenance: the receipt beside the file (<stem>.fal.json, model.provenance_from_receipt; a WARN when its endpoint is
@@ -40,7 +42,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 import meshfit, model as models
-from generate import fal, film_style
+from generate import NOT_FOR_CHARACTERS, fal, film_style
 from kit import body
 from kit.film import Film
 
@@ -75,7 +77,8 @@ def argv():
     ap.add_argument('--height', type=float, help='metres (else the cast height of the tag blender/cast.json pins to it)')
     ap.add_argument('--style', help='the film\'s frozen style, or any for a film without one')
     ap.add_argument('--turn', type=float, help='degrees about Z that make it face -Y (beats every other rule)')
-    ap.add_argument('--up', choices=('y', 'z'), help='the file\'s up axis (beats the geometric check)')
+    ap.add_argument('--up', choices=('y', 'z'), help='the mesh\'s up axis as the importer leaves it (y: lying, turned '
+                    'up about X), beating the geometric check')
     ap.add_argument('--provenance', help='a provenance block as JSON, or a file holding one (when there is no receipt)')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
@@ -114,8 +117,7 @@ def provenance(path, given):
         block = models.provenance_from_receipt(receipt)
         ep = fal.catalogue()['endpoints'].get(block['endpoint']) or {}
         if ep.get('characters') is False:
-            warn(f'{block["endpoint"]}\'s models are not for characters (open meshes in pieces, which rigging and '
-                 'decimation break): for a character, remake it with Tripo or Meshy')
+            warn(f'{block["endpoint"]}: {NOT_FOR_CHARACTERS}; for a character, remake it with Tripo or Meshy')
         return block, ep.get('turn'), 'receipt ' + os.path.basename(receipt)
     if given:
         try:
@@ -239,8 +241,8 @@ def orient(mesh, A, cat_turn):
     if A.turn is not None:
         turn.update(rule='given', deg=A.turn)
     elif cat_turn is not None:
-        turn.update(rule='catalogue', deg=cat_turn, agrees=geo is None or (geo - cat_turn) % 360 == 0)
-        if not turn['agrees']:
+        turn.update(rule='catalogue', deg=cat_turn, agrees=None if geo is None else (geo - cat_turn) % 360 == 0)
+        if turn['agrees'] is False:
             warn(f'the catalogue turns this endpoint\'s model {cat_turn:g} degrees, the geometric check {geo:g} ({ev["by"]}); '
                  'the catalogue\'s is used (give --turn to choose)')
     elif geo is not None:
@@ -458,7 +460,8 @@ def run(A):
               'style': {'id': st['id'], 'version': st['version']}, 'provenance': prov, 'rig': None, 'face': None,
               'proportions': None, 'checks': {'proportions': 'not_run', 'weights': 'not_run', 'mouth': 'not_run'},
               'notes': f'imported from source/{os.path.basename(src)} by tools/blender/import_model.py'}
-    probs = models.problems(record)
+    probs = models.problems(record) + [f'{key}: no source/{name} in {os.path.relpath(d, film)}/'
+                                       for key, name in models.missing_sources(record, d)]
     if probs:
         raise Refused('the record would have problems: ' + '; '.join(probs))
     sha_before = models.file_sum(src)
