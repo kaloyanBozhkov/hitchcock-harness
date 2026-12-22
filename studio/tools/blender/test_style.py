@@ -300,11 +300,13 @@ class Prompt(Case):
         self.assertEqual(self.run_tool(PROMPT, 'clay', 'a baker'), (0, 'prompt: a baker, T-pose, full body, plain background\n', ''))
         got = json.loads(self.run_tool(PROMPT, 'cute', 'a cat', '--json')[1])
         self.assertEqual(got, {'style': 'cute', 'version': 2, 'kind': 'character', 'generator': None,
-                               'prompt': 'cute stylised 3D cartoon style, smooth rounded shapes, soft pastel colours, a cat, big round head '
-                                         'on a visible neck, about 3 heads tall, clearly defined torso with a waist, two long separate legs, '
-                                         'fitted clothes, simple face with a closed mouth, T-pose, full body, plain background, game asset',
+                               'prompt': 'cute stylised 3D cartoon style, smooth soft shapes, soft pastel colours, a cat, child-like '
+                                         'proportions about 3 heads tall, slightly large head on a distinct neck, shoulders, chest, waist and '
+                                         'hips, two long separate legs, fitted clothes, simple face with a closed mouth, T-pose, full body, '
+                                         'plain background, game asset',
                                'avoid': 'realistic, photoreal, horror, sharp edges, detailed teeth, open mouth, apron, skirt, dress, robe, '
-                                        'long coat, cape, tiny legs, short legs, egg-shaped body, round belly, chibi'})
+                                        'long coat, cape, tiny legs, short legs, egg-shaped body, round belly, ball-shaped body, head merged '
+                                        'with body, chibi'})
 
     def test_prompt_film_frozen(self):
         film = self.film()
