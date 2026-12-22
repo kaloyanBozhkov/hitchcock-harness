@@ -1062,10 +1062,12 @@ def path_d(A, mesh, rec, folder, info):
     forget(added)
     v = verts(mesh)
     k, off = align(v, V)
-    V = V * k + off
-    info['meshy'].update(vertices=len(V), vertices_unmapped_weight=stray, scale=round(k, 6), offset_m=np.round(off, 5).tolist())
-    info['transfer'] = transfer(mesh, V, F, W)
+    info['meshy'].update(vertices=len(V), vertices_unmapped_weight=stray, box=np.round([V.min(0), V.max(0)], 5).tolist(),
+                         scale=round(k, 6), offset_m=np.round(off, 5).tolist())
+    info['transfer'] = transfer(mesh, V * k + off, F, W)
     if info['transfer']['p99_m'] > TRANSFER:
+        for key in ('meshy', 'transfer'):
+            print(f'RIG {key} {json.dumps({a: b for a, b in info[key].items() if a != "armature"}, ensure_ascii=False)}')
         raise Refused(f'Meshy changed the mesh: the version\'s vertices lie {info["transfer"]["p99_m"] * 1000:.1f} mm (p99) '
                       f'from Meshy\'s surface, past {TRANSFER * 1000:.0f} mm; nothing rigged. {NEXT_D}')
     tilt = meshfit.tpose_angle(p, L)
