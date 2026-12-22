@@ -15,8 +15,9 @@ flag then takes BAKER from the cast list (kit/cast.py: the swap) and measures th
 runs in --beauty draft (the swap: a rigged version, tools/blender/rig.py). Its figure-check.json and rig-sheet.png are
 copied to v<N>/check/.
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
-static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them; path A's
-rig.seam_detach is reported, not a limit (meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design).
+static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them (the bent-joint
+ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is reported, not a limit
+(meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design); path B has no seams, so no seam measures.
 --control <figure-check.json>: a grey figure's run with the same proportions (--proportions <the model.json> --height
 <h>). A measure that fails here and there, and is no worse than there by more than 0.02 m, 2 degrees or the same
 count, is waived (the kit's moves fail it, not the skinning: #66, #15); never a rig.* measure.
@@ -426,11 +427,11 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
     for where, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
         S.sc.frame_set(fr)
         for lay in lays:
-            got = rigs.tear(lay, arm, fit_rec)
+            got = rigs.tear(lay, arm, fit_rec, KIND)
             for k_ in meshfit.LIMITS[KIND]:
                 if k_ in got: worst(k_, got[k_], where, got['joints'])
     for k_, lim in meshfit.LIMITS[KIND].items():
-        if k_.endswith('_at_bend'): continue                       # rig.py's split; the scene reports seam_detach whole
+        if k_.endswith('_at_bend') or k_ in meshfit.IN_JOINT_TEST: continue    # rig.py's alone; the scene reports seam_detach whole
         if k_ not in RIG:
             measure('rig.' + k_, None, 'reported' if lim is None else '<= %g' % lim, False, 'no seams (the mesh has no rig_seam)'); continue
         v, where, j = RIG[k_]

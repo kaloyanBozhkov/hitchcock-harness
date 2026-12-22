@@ -1,11 +1,12 @@
-"""A model version rigged to the kit's skeleton (#11): path A, rigid parts (#12 adds path B, auto weights). A Blender
+"""A model version rigged to the kit's skeleton: path A, rigid parts (#11), and path B, automatic weights (#12). A Blender
 script, run through the slot wrapper (from the sandbox through the Mac's runner: python3 scripts/blender-runner/submit.py
 blender --script studio/tools/blender/rig.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B]
 --version: the newest by default. --path: the style's rig.default (the film's frozen style, else the model's).
 Refused, one line each: a version already rigged (re-import for a new version: the T-pose mesh is gone once it is
-rigged); checks.proportions not pass (the import's reason, and the fallbacks); an external rig (path C, #13); path B
-(#12); landmarks rebuilt from the mesh more than 1 mm from check/import.json's (the version changed since its import).
+rigged); checks.proportions not pass (the import's reason, and the fallbacks; the open-mesh line when the import found
+it open); an external rig (path C, #13); landmarks rebuilt from the mesh more than 1 mm from check/import.json's (the
+version changed since its import).
 Path A, in this order:
   1. the landmarks as the import measured them (meshfit.landmarks and bands), the head base moved down under the whole
      head box (meshfit.snap_head: all of it rides the head) and the shoulder joint moved out by the arm's half
@@ -32,9 +33,25 @@ Path A, in this order:
      of the landmarks' leg line and each rest leg leans and bends 15 degrees or less; else fail), checked by model.py,
      and check/rig.json (the facts, each joint's seam gap at rest, the static metrics and the joint test, each with
      its limit).
-Prints the facts, then RIG <CID> v<N> ok, or RIG <CID> v<N> fail <why> (both exit 0: written); RIG <CID> refused: <why>
-(exit 1; also on an error), or no such film, model or version (exit 2). figure_check.py measures a bound character with
-tear(), from here."""
+Path B, in this order, on the T-pose mesh (the proportions stay as the import wrote them):
+  1. welded: vertex pairs one point at rest (meshfit.coincident) merged as the import merges (a user .blend that skipped
+     it), the pairs before and after counted;
+  2. the weights: the record's bones laid out in the T-pose, the arms along the mesh's arm line (meshfit.tpose_angle),
+     and Blender's bone heat on the mesh. It failed when a vertex has no weight, a kit bone has no vertex at 0.5 or more,
+     or a face's corners share no bone (disjoint_faces); then the proxy: a voxel remesh of a copy (its largest dimension
+     / 90), heat weights on it, a Data Transfer to the mesh (nearest face, interpolated; groups by name), and once more
+     at / 60 when a vertex is still left with none. check/rig.json says which won: heat, proxy/90 or proxy/60;
+  3. cleaned (meshfit.clean): the head clamp, coincident vertices tied, 4 influences, the zero-weight fill;
+  4. to_kit_rest() turns the arms to the record's rest pose with those weights; the vertex groups are kept;
+  5. the joint test, as path A's, with joint_stretch_p99 and joint_collapse at each bent elbow and knee (meshfit.LIMITS
+     auto_weights);
+  6. the contract (every vertex's weights add up to 1, at most 4 bones) and save(): the mesh, model.json with rig
+     {kind: auto_weights} and checks.weights pass. Past a limit nothing is rigged: rig stays null and the .blend the
+     unrigged import (so the beauty pass's bind() refuses it); model.json gets checks.weights fail and check/rig.json
+     the facts.
+Prints the facts, then RIG <CID> v<N> ok, or RIG <CID> v<N> fail <why> (both exit 0: written; path B's fail exits 1, each
+measure past its limit with its value, then NEXT, and OPEN for an open mesh); RIG <CID> refused: <why> (exit 1; also on
+an error), or no such film, model or version (exit 2). figure_check.py measures a bound character with tear(), from here."""
 import json, math, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -45,10 +62,12 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 import meshfit, model as models
-from import_model import NoSuch, Refused, _active, points, verts, write_json
+from import_model import MERGE_M, NoSuch, Refused, _active, merge, points, verts, write_json
 from kit import body
 
 KIND = {'A': 'rigid_parts', 'B': 'auto_weights', 'C': 'external'}
+NEXT = 'Next: path D, Meshy rigging through fal (#34; paid, a quote card first), or a rig of your own (path C, #13).'
+OPEN = 'open mesh: remake with Tripo or Meshy'
 FIT_A = 'rig A shoulder clearance, joints on seams v1'
 SAME = 0.001                    # landmarks and rest bones: this close (m) is the same
 TOP = 0.02                      # the mesh's top within this of the height (#14's contract)
@@ -65,8 +84,8 @@ def argv():
     ap.add_argument('--film', required=True)
     ap.add_argument('--cid', required=True)
     ap.add_argument('--version', type=int, help='the version to rig (the newest by default)')
-    ap.add_argument('--path', type=str.upper, choices=('A', 'B'), help='A rigid parts, B auto weights (#12); the '
-                    'style\'s rig.default by default')
+    ap.add_argument('--path', type=str.upper, choices=('A', 'B'), help='A rigid parts, B auto weights; the style\'s '
+                    'rig.default by default')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 
@@ -100,23 +119,28 @@ def rig_path(film, rec, given):
     return st['rig']['default']
 
 
+def imported(folder):
+    """check/import.json, or {} when it cannot be read"""
+    try:
+        with open(os.path.join(folder, 'check', 'import.json'), encoding='utf-8') as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
 def refusal(rec, kind, folder):
     """Why this version cannot be rigged this way, or None"""
     if rec.get('rig') is not None:
         return (f'v{rec["version"]} is rigged already ({rec["rig"].get("kind")}): re-import for a new version (the '
                 'T-pose mesh is gone once a version is rigged)')
     if rec['checks'].get('proportions') != 'pass':
-        try:
-            with open(os.path.join(folder, 'check', 'import.json'), encoding='utf-8') as fh:
-                why = json.load(fh)['proportions']['why']
-        except (OSError, ValueError, KeyError, TypeError):
-            why = None
+        imp = imported(folder)
+        why = imp['proportions'].get('why') if isinstance(imp.get('proportions'), dict) else None
         return (f'checks.proportions is {rec["checks"].get("proportions")} ({why or "no reason in check/import.json"}): '
-                'the rig paths need a measured T-pose; use path D (#34) or a rig of your own (path C, #13)')
+                'the rig paths need a measured T-pose; use path D (#34) or a rig of your own (path C, #13)'
+                + ('; ' + OPEN if imp.get('open') else ''))
     if kind == 'external':
         return 'an external rig is bound by its bone map (path C, #13; not yet here)'
-    if kind == 'auto_weights':
-        return 'path B (auto weights) comes with #12'
     return None
 
 
@@ -202,15 +226,17 @@ def deform(mesh, arm):
     return md
 
 
-def tpose_bones(rec):
+def tpose_bones(rec, tilt=0.0):
     """The record's bones, each arm laid out straight along x from its shoulder (each bone's length kept): the T-pose
-    joints body.from_landmarks places before it turns the arms"""
+    joints body.from_landmarks places before it turns the arms; with tilt, the arms that many degrees below horizontal
+    (path B: along the mesh's arm line)"""
     b = {n: (tuple(h), tuple(t)) for n, (h, t) in rec['bones'].items()}
+    c, d = math.cos(math.radians(tilt)), math.sin(math.radians(tilt))
     for s, x in body.SIDES:
         p = b['uarm.' + s][0]
         for n in ARM:
-            h, t = rec['bones'][n + s]
-            q = (p[0] + x * math.dist(h, t), p[1], p[2])
+            k = math.dist(*rec['bones'][n + s])
+            q = (p[0] + x * c * k, p[1], p[2] - d * k)
             b[n + s], p = (p, q), q
     return b
 
@@ -456,10 +482,11 @@ def at_bend(got, kind):
     return out
 
 
-def tear(lay, arm, rec):
-    """The posed tear metrics of lay's mesh as arm poses it now: edge_stretch_max, crack_max, head_rigid, seam_detach,
-    penetration_outside_joint and joint_overlap (each joint's in "joints"); the last three None for a mesh with no
-    rig_seam attribute (no seams to find the joints' balls and loops by)"""
+def tear(lay, arm, rec, kind='rigid_parts'):
+    """The posed tear metrics of lay's mesh as arm poses it now: edge_stretch_max, edge_stretch_p99, crack_max,
+    head_rigid (the vertices above the head base by the kind's FLAPS share of the head: path B's head clamp),
+    seam_detach, penetration_outside_joint and joint_overlap (each joint's in "joints"); the last three None for a mesh
+    with no rig_seam attribute (no seams to find the joints' balls and loops by: path B's)"""
     mesh = lay.mesh
     posed = posed_verts(mesh)
     m, mi = _local(mesh, arm)
@@ -467,11 +494,13 @@ def tear(lay, arm, rec):
     M = np.array(m @ hd.matrix @ hd.bone.matrix_local.inverted() @ mi)
     pivot = {c: np.array(m @ arm.pose.bones[c].head) for c in meshfit.PARENT}
     rest_pivot = {c: np.array(m @ arm.pose.bones[c].bone.head_local) for c in meshfit.PARENT}
+    hb = rec['bones']['head'][0][2]
+    got = {'edge_stretch_max': meshfit.edge_stretch(lay.rest, posed, lay.edges),
+           'edge_stretch_p99': meshfit.edge_stretch(lay.rest, posed, lay.edges, 99),
+           'crack_max': meshfit.crack_max(lay.rest, posed, lay.W),
+           'head_rigid': meshfit.head_rigid(lay.rest, posed, M, hb + meshfit.FLAPS[kind][1] * (rec['head_top'] - hb))}
     if not lay.seam.any():                           # no rig_seam (not cut by path A): no seams to measure by
-        return {'edge_stretch_max': meshfit.edge_stretch(lay.rest, posed, lay.edges),
-                'crack_max': meshfit.crack_max(lay.rest, posed, lay.W),
-                'head_rigid': meshfit.head_rigid(lay.rest, posed, M, rec['bones']['head'][0][2]),
-                'seam_detach': None, 'penetration_outside_joint': None, 'joint_overlap': None, 'joints': {'note': 'no seams'}}
+        return dict(got, seam_detach=None, penetration_outside_joint=None, joint_overlap=None, joints={'note': 'no seams'})
     detach = meshfit.seam_detach(lay.rest, posed, lay.zone, lay.seam)
     balls = meshfit.joint_balls(lay.rest, lay.zone, lay.seam, rest_pivot)
     co = posed.tolist()
@@ -494,43 +523,59 @@ def tear(lay, arm, rec):
         beyond[child] = float(deep[far].max()) if far.any() else 0.0
         within[child] = float(deep[~far].max()) if (~far).any() else 0.0
     top = lambda d: max(d.values(), default=0.0)
-    return {'edge_stretch_max': meshfit.edge_stretch(lay.rest, posed, lay.edges),
-            'crack_max': meshfit.crack_max(lay.rest, posed, lay.W),
-            'head_rigid': meshfit.head_rigid(lay.rest, posed, M, rec['bones']['head'][0][2]),
-            'seam_detach': top(detach), 'penetration_outside_joint': top(beyond), 'joint_overlap': top(within),
-            'joints': {'seam_detach': detach, 'penetration_outside_joint': beyond, 'joint_overlap': within,
-                       'seam_radius': balls}}
+    return dict(got, seam_detach=top(detach), penetration_outside_joint=top(beyond), joint_overlap=top(within),
+                joints={'seam_detach': detach, 'penetration_outside_joint': beyond, 'joint_overlap': within,
+                        'seam_radius': balls})
+
+
+def bend(lay, arm, child):
+    """joint_stretch_p99 and joint_collapse at the joint of child (its parent's and its own bone) as arm poses it now,
+    over the joint's region (meshfit.joint_region; its vertices counted in joint_region)"""
+    parent = meshfit.PARENT[child]
+    m, _ = _local(lay.mesh, arm)
+    region = meshfit.joint_region(lay.W, parent, child)
+    posed = posed_verts(lay.mesh)
+    pb = [arm.pose.bones[parent], arm.pose.bones[child]]
+    rest = [tuple(np.array(m @ p) for p in (b.bone.head_local, b.bone.tail_local)) for b in pb]
+    now = [tuple(np.array(m @ p) for p in (b.head, b.tail)) for b in pb]
+    return {'joint_stretch_p99': meshfit.edge_stretch(lay.rest, posed, meshfit.region_edges(lay.edges, region), 99),
+            'joint_collapse': meshfit.joint_collapse(lay.rest, posed, region, rest, now),
+            'joint_region': int(np.count_nonzero(region))}
 
 
 def judged(values, kind):
     """{metric: {value, limit, ok}} for the metrics LIMITS has (a None limit: reported, ok; a None value: not measured,
-    "no seams", never a pass)"""
+    "no seams", never a pass; a meshfit.AT_LEAST limit is a floor)"""
     out = {}
     for k, lim in meshfit.LIMITS[kind].items():
         if k in values and values[k] is None:
             out[k] = {'value': None, 'limit': lim, 'ok': False, 'note': 'no seams'}
         elif k in values:
             v = values[k]
-            out[k] = {'value': round(v, 6) if isinstance(v, float) else v, 'limit': lim, 'ok': lim is None or v <= lim}
+            ok = lim is None or (v >= lim if k in meshfit.AT_LEAST else v <= lim)
+            out[k] = {'value': round(v, 6) if isinstance(v, float) else v, 'limit': lim, 'ok': ok}
             if k.endswith('_at_bend'):
                 out[k]['note'] = meshfit.AT_BEND_NOTE
     return out
 
 
 def joint_test(mesh, rec, kind):
-    """The 90-degree bends and the neck's turn (the docstring's step 4), each measured; the mesh bound to an armature
-    from the record for it, unbound after"""
+    """The 90-degree bends and the neck's turn (path A's step 4), each measured, and at each elbow and knee its bend();
+    the mesh bound to an armature from the record for it, unbound after"""
     arm = armature('rig-test', {n: tuple(map(tuple, b)) for n, b in rec['bones'].items()})
     md = deform(mesh, arm)
     bpy.context.view_layer.update()
     lay = Layout(mesh)
-    out = {'rest': judged(at_bend(tear(lay, arm, rec), kind), kind)}
+    out = {'rest': judged(at_bend(tear(lay, arm, rec, kind), kind), kind)}
     for name, bone, towards, deg in TESTS:
         pb = arm.pose.bones[bone]
         d = (pb.tail - pb.head).normalized()
         axis = Vector(towards) if bone == 'neck' else d.cross(Vector(towards)).normalized()
         turn_bone(arm, bone, about(pb.head, axis, deg))
-        got = tear(lay, arm, rec)
+        got = tear(lay, arm, rec, kind)
+        if name.startswith(('elbow', 'knee')):
+            got.update(bend(lay, arm, bone))
+            got['joints'] = dict(got['joints'], joint_region=got.pop('joint_region'))
         out[name] = dict(judged(at_bend(got, kind), kind), joints=got['joints'])
         for pb in arm.pose.bones:
             pb.matrix_basis = Matrix.Identity(4)
@@ -541,9 +586,10 @@ def joint_test(mesh, rec, kind):
 
 
 # ---------------------------------------------------------------- the contract, the save
-def contract(mesh, rec, height, saved, far):
+def contract(mesh, rec, height, saved, far, kind):
     """#14's bind contract (kit/cast.py) for saved, the objects save() writes: one plain line per problem ([] when it
-    holds). Path A's own rule too: every vertex in exactly one kit-bone group, at 1.0"""
+    holds). Each path's own rule too: A every vertex in exactly one kit-bone group, at 1.0; B every vertex's weights
+    adding up to 1, on at most meshfit.INFLUENCES bones"""
     out = []
     if any(abs(a - b) > 1e-6 for r, s in zip(mesh.matrix_world, Matrix.Identity(4)) for a, b in zip(r, s)):
         out.append('the mesh is not at an identity transform')
@@ -557,9 +603,17 @@ def contract(mesh, rec, height, saved, far):
     bare = meshfit.zero_weight(W)
     if bare:
         out.append(f'{bare} vertices in no kit-bone group')
-    loose = int(np.count_nonzero(((W > 0).sum(1) != 1) | (np.abs(W.max(1) - 1.0) > 1e-6)) - bare)
-    if loose:
-        out.append(f'{loose} vertices not in exactly one kit-bone group at 1.0')
+    if kind == 'rigid_parts':
+        loose = int(np.count_nonzero(((W > 0).sum(1) != 1) | (np.abs(W.max(1) - 1.0) > 1e-6)) - bare)
+        if loose:
+            out.append(f'{loose} vertices not in exactly one kit-bone group at 1.0')
+    else:
+        off = int(np.count_nonzero(np.abs(W.sum(1) - 1.0) > 1e-4) - bare)
+        many = int(np.count_nonzero((W > 0).sum(1) > meshfit.INFLUENCES))
+        if off:
+            out.append(f'{off} vertices whose weights do not add up to 1')
+        if many:
+            out.append(f'{many} vertices on more than {meshfit.INFLUENCES} bones')
     if any(o.type != 'MESH' for o in saved) or len(saved) != 1:
         out.append(f'the file would hold {", ".join(sorted(o.name for o in saved))}, not the one mesh')
     if far > SAME:
@@ -569,8 +623,8 @@ def contract(mesh, rec, height, saved, far):
 
 def save(saved, folder, cid, n, record, info):
     """The images packed, saved (the mesh alone, as contract() checked) over the version's .blend, model.json (checked
-    first) and check/rig.json"""
-    for img in bpy.data.images:
+    first) and check/rig.json; with nothing saved (path B failed) the .blend is left as it is"""
+    for img in (bpy.data.images if saved else ()):
         if img.source == 'FILE' and not img.packed_file:
             try:
                 img.pack()
@@ -580,10 +634,11 @@ def save(saved, folder, cid, n, record, info):
     problems = models.problems(record, path)
     if problems:
         raise Refused('the record would have problems: ' + '; '.join(problems))
-    blend = os.path.join(folder, f'{cid}-model-v{n}.blend')
-    part = os.path.join(folder, f'.{cid}-model-v{n}.rig-{os.getpid()}.blend')
-    bpy.data.libraries.write(part, saved, fake_user=True)
-    os.replace(part, blend)
+    if saved:
+        blend = os.path.join(folder, f'{cid}-model-v{n}.blend')
+        part = os.path.join(folder, f'.{cid}-model-v{n}.rig-{os.getpid()}.blend')
+        bpy.data.libraries.write(part, saved, fake_user=True)
+        os.replace(part, blend)
     write_json(path + '.part', record)
     os.replace(path + '.part', path)
     write_json(os.path.join(folder, 'check', 'rig.json'), info)
@@ -624,6 +679,106 @@ def path_a(mesh, height, folder, info):
     return new, to_kit_rest(mesh, tpose, new)
 
 
+# ---------------------------------------------------------------- path B: the weights
+def unbind(mesh):
+    """The mesh off its armature: no Armature modifier, no parent (its place kept)"""
+    for md in [md for md in mesh.modifiers if md.type == 'ARMATURE']:
+        mesh.modifiers.remove(md)
+    mw = mesh.matrix_world.copy()
+    mesh.parent = None
+    mesh.matrix_world = mw
+
+
+def heat(mesh, arm):
+    """Blender's automatic weights (bone heat) for mesh from arm's bones, a vertex group each; the mesh left unbound"""
+    _active(mesh)
+    arm.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+    unbind(mesh)
+
+
+def proxy(mesh, arm, cells):
+    """The proxy route: a voxel remesh of a copy of mesh (its largest dimension / cells), heat weights on it, copied to
+    mesh by a Data Transfer (each vertex from the nearest face, interpolated; the groups by name). Returns the proxy's
+    vertices"""
+    p = mesh.copy()
+    p.data = mesh.data.copy()
+    bpy.context.collection.objects.link(p)
+    p.modifiers.clear()
+    p.vertex_groups.clear()
+    r = p.modifiers.new('voxel', 'REMESH')
+    r.mode, r.voxel_size = 'VOXEL', max(p.dimensions) / cells
+    _active(p)
+    bpy.ops.object.modifier_apply(modifier=r.name)
+    heat(p, arm)
+    mesh.vertex_groups.clear()
+    for g in p.vertex_groups:
+        mesh.vertex_groups.new(name=g.name)
+    dt = mesh.modifiers.new('weights', 'DATA_TRANSFER')
+    dt.object, dt.use_vert_data, dt.data_types_verts = p, True, {'VGROUP_WEIGHTS'}
+    dt.vert_mapping = 'POLYINTERP_NEAREST'
+    dt.layers_vgroup_select_src, dt.layers_vgroup_select_dst = 'ALL', 'NAME'
+    _active(mesh)
+    bpy.ops.object.modifier_apply(modifier=dt.name)
+    n, me = len(p.data.vertices), p.data
+    bpy.data.objects.remove(p)
+    bpy.data.meshes.remove(me)
+    return n
+
+
+def failure(mesh):
+    """How the weights failed: zero_weight, the kit bones with no vertex at 0.5 or more (weak_bones), disjoint_faces;
+    and failed, any of them"""
+    W = weights(mesh)
+    out = {'zero_weight': meshfit.zero_weight(W), 'weak_bones': [b for k, b in enumerate(meshfit.ZONES) if W[:, k].max() < 0.5],
+           'disjoint_faces': meshfit.disjoint_faces(W, *faces_of(mesh.data))}
+    return dict(out, failed=bool(out['zero_weight'] or out['weak_bones'] or out['disjoint_faces']))
+
+
+def set_weights(mesh, W):
+    """The mesh's vertex groups made from W (n, 16): one per kit bone, a vertex in those it has weight on"""
+    mesh.vertex_groups.clear()
+    for k, name in enumerate(meshfit.ZONES):
+        g = mesh.vertex_groups.new(name=name)
+        for i in np.nonzero(W[:, k])[0]:
+            g.add([int(i)], float(W[i, k]), 'REPLACE')
+
+
+def path_b(mesh, rec, folder, info):
+    """Steps 1 to 4 of path B on the T-pose mesh; returns the turned rig's distance from the record's rest bones"""
+    p = points(mesh)
+    L = meshfit.bands(p, meshfit.landmarks(p))
+    info['landmarks_from_import'] = dict(zip(('key', 'm'), same_landmarks(L, folder)))
+    pairs = len(meshfit.coincident(verts(mesh)))
+    info['weld'] = {'pairs': pairs, 'merged': merge(mesh, MERGE_M) if pairs else 0}
+    info['weld']['pairs_after'] = len(meshfit.coincident(verts(mesh))) if pairs else 0
+    P = rec['proportions']
+    tilt = meshfit.tpose_angle(p, L)
+    tpose = tpose_bones(P, tilt)
+    arm = armature('rig-heat', tpose)
+    heat(mesh, arm)
+    tries = [dict(route='heat', **failure(mesh))]
+    for cells in ((90, 60) if tries[0]['failed'] else ()):
+        n = proxy(mesh, arm, cells)
+        tries.append(dict(route=f'proxy/{cells}', proxy_vertices=n, **failure(mesh)))
+        if not tries[-1]['zero_weight']:
+            break
+    bpy.data.objects.remove(arm)
+    hb = P['bones']['head'][0][2]
+    W, facts = meshfit.clean(verts(mesh), weights(mesh), edges_of(mesh.data), hb, P['head_top'], P['bones']['uarm.L'][0][0])
+    set_weights(mesh, W)
+    info['weights'] = dict(route=tries[-1]['route'], tries=tries, arm_tilt_deg=tilt, **facts)
+    return to_kit_rest(mesh, tpose, P)
+
+
+def over(static, tests):
+    """Each measure past its limit, '<pose> <metric> <value> (limit <limit>)' (the static ones without a pose)"""
+    line = lambda k, m: f'{k} {m["value"]} (limit {">=" if k in meshfit.AT_LEAST else "<="} {m["limit"]})'
+    return ([line(k, m) for k, m in static.items() if not m['ok']] +
+            [f'{t} ' + line(k, m) for t, ms in tests.items() for k, m in ms.items() if k != 'joints' and not m['ok']])
+
+
 def run(A):
     t0 = time.time()
     film = os.path.abspath(A.film)
@@ -649,18 +804,24 @@ def run(A):
         raise Refused(f'{os.path.basename(blend)} holds {len(objs)} objects, not the one mesh an import writes')
     mesh = meshes[0]
     bpy.context.collection.objects.link(mesh)
-    info = {'cid': A.cid, 'version': n, 'path': 'A', 'kind': kind, 'folder': os.path.relpath(folder, film),
+    letter = next(k for k, v in KIND.items() if v == kind)
+    info = {'cid': A.cid, 'version': n, 'path': letter, 'kind': kind, 'folder': os.path.relpath(folder, film),
             'height': height, 'warnings': [], 'vertices_in': len(mesh.data.vertices), 'faces_in': len(mesh.data.polygons)}
-    new, far = path_a(mesh, height, folder, info)
+    if kind == 'rigid_parts':
+        new, far = path_a(mesh, height, folder, info)
+    else:
+        new, far = rec['proportions'], path_b(mesh, rec, folder, info)
     info['rest_bones_off_m'] = round(far, 6)
     tests, lay = joint_test(mesh, new, kind)
     static = judged(lay.static(new, kind), kind)
     info['parts'] = {b: [np.round(lay.rest[lay.zone == k].min(0), 4).tolist(), np.round(lay.rest[lay.zone == k].max(0), 4).tolist()]
                      for k, b in enumerate(meshfit.ZONES) if (lay.zone == k).any()}      # each part's box at rest
     written = {mesh}
-    probs = contract(mesh, new, height, written, far)
+    probs = contract(mesh, new, height, written, far, kind)
     if probs:
         raise Refused('the bind contract does not hold: ' + '; '.join(probs))
+    if kind == 'auto_weights':
+        return auto_weights(A, n, rec, folder, info, static, tests, mesh, t0)
     info['seam_rest_gap_m'] = {c: round(g, 5) for c, g in meshfit.seam_gaps(lay.rest, lay.zone, lay.seam).items()}
     shape = info['shape']
     bent = {k: d for k, d in shape['leg_bend_deg'].items() if d > meshfit.BENT}
@@ -679,14 +840,37 @@ def run(A):
         print(f'RIG joint {name} ' + ' '.join(f'{k} {m["value"]}{"" if m["ok"] else " FAIL"}' for k, m in ms.items() if k != 'joints'))
     print(f'RIG folder {info["folder"]}')
     print(f'RIG {A.cid} v{n} ' + ('ok' if not failed else f'fail {", ".join(failed)} past path A\'s limits'))
-    return info
+    return 0
+
+
+def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0):
+    """Path B's end (the docstring's step 6): saved rigged when every limit holds, else only the record (rig null,
+    checks.weights fail) and check/rig.json, the measures past their limits printed with NEXT (and OPEN). Returns the
+    exit code"""
+    failed = over(static, tests)
+    record = dict(rec, rig=None if failed else {'kind': 'auto_weights'}, checks=dict(rec['checks'], weights='fail' if failed else 'pass'))
+    info.update(static=static, joint_test=tests, limits=meshfit.LIMITS['auto_weights'], failed=failed,
+                vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
+    save(set() if failed else {mesh}, folder, A.cid, n, record, info)
+    for k in ('landmarks_from_import', 'weld', 'weights', 'rest_bones_off_m', 'static', 'seconds'):
+        print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
+    for name, ms in tests.items():
+        print(f'RIG joint {name} ' + ' '.join(f'{k} {m["value"]}{"" if m["ok"] else " FAIL"}' for k, m in ms.items() if k != 'joints'))
+    print(f'RIG folder {info["folder"]}')
+    if not failed:
+        print(f'RIG {A.cid} v{n} ok ({info["weights"]["route"]})')
+        return 0
+    print(f'RIG {A.cid} v{n} fail {", ".join(failed)} past path B\'s limits; nothing rigged')
+    print(f'RIG {A.cid} v{n} {NEXT}')
+    if imported(folder).get('open'):
+        print(f'RIG {A.cid} v{n} {OPEN}')
+    return 1
 
 
 def main():
     A = argv()
     try:
-        run(A)
-        code = 0
+        code = run(A)
     except NoSuch as e:
         print(f'RIG {A.cid} {e}', file=sys.stderr); code = 2
     except models.NoModel as e:
