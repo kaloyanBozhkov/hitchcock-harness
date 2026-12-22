@@ -333,12 +333,19 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   rest pose. The proportions are rewritten from those joints: `source: landmarks`, `fit: "rig A shoulder clearance,
   joints on seams v1"`.
 - **Path B, automatic weights** (`auto_weights`, the cute style's): smooth weights for a smooth character, on its
-  T-pose mesh. The proportions stay as the import wrote them. It is a strict tool, suited to humanoid proportions;
+  T-pose mesh. It is a strict tool, suited to humanoid proportions;
   chibis usually route to D (#34, Meshy rigging through fal; below) or C (#13): a short torso's hips stretch the belly and the
   seat past its gates when seated, kneeling or walking (Results, below).
+  0. Its proportions: the import's landmarks with the shoulder joint at the arm's root, moved out by the arm's half
+     thickness as path A moves it (`meshfit.clearance`; `fit: "rig B shoulder clearance v1"`), so a swung arm turns
+     about the arm and not the armpit (#75: at the torso's side, the walk's 35-degree swing folded the armpit,
+     collapse 0.26 against 0.68). The first run, without `--bends`, writes them to `vN/path-b/proportions.json` and
+     prints the grey control to make from them (`figure_check.py --proportions` that file `--height <h> --name
+     b-C01-vN`) and the run to make next (exit 0; nothing else written). A pass writes them into `model.json`; a fail
+     keeps the import's.
   1. Welded: vertex pairs that are one point (under 0.1 mm) are merged as the import merges them (a user `.blend` may
      have skipped it).
-  2. The record's bones are laid out in the T-pose, the arms along the mesh's arm line, and Blender's bone heat weights
+  2. Step 0's bones are laid out in the T-pose, the arms along the mesh's arm line, and Blender's bone heat weights
      the mesh. A try fails when a vertex has no weight, a kit bone has no vertex at 0.5 or more (`weak_bones`), or a
      face's corners share no bone. Then the proxy: a voxel remesh of a copy (its largest dimension / 90), heat weights
      on it, and a Data Transfer to the mesh (each vertex from the nearest face, groups by name); while it still fails,
@@ -358,15 +365,16 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      neighbours at the crotch kept different 4th bones and a bent knee tore the edge between them. Blender's Armature
      modifier has no limit and the kit renders in Blender; a glTF export would need its own 4-influence pass.
   4. The arms are turned to the kit's rest pose with those weights and the skinning, and the vertex groups kept.
-  5. The joint test bends the joints as the kit does, not by a fixed 90 degrees. `--bends` (required) is a grey
-     control's `figure-check.json` at the version's proportions and height (`figure_check.py --proportions <its
-     model.json> --height <h>`): its `bends` are the most the kit swings each joint (its twist about the bone left
+  5. The joint test bends the joints as the kit does, not by a fixed 90 degrees. `--bends` is a grey
+     control's `figure-check.json` at step 0's proportions and height (`figure_check.py --proportions
+     vN/path-b/proportions.json --height <h>`): its `bends` are the most the kit swings each joint (its twist about the bone left
      out): each knee and hip at the sit and at the kneels, each knee, hip and shoulder in the walk, and each elbow at
      the reaches and in the HANDS presets. Each is swung by that much on both sides, the knee back, the hip, the
      shoulder and the elbow forward, and measured with `joint_stretch_p99` and `joint_collapse` beside the rest. A bend
      path B does not know is refused, one line; two bends the same (bone, degrees and split) are tested once. The
-     control must be the version's: `--bends` is refused for the mannequin's run, or when the control's `hip_h`, `leg`,
-     `arm`, `ankle_h`, `thigh_r`, `head_len` or `eyes` differ from the version's by more than 0.001 (body units).
+     control must be step 0's: `--bends` is refused for the mannequin's run, or when the control's `hip_h`, `leg`,
+     `arm`, `ankle_h`, `thigh_r`, `head_len` or `eyes` differ from them by more than 0.001 (body units); a control
+     made from the import's `model.json` has the shoulder on the torso's side, and is refused.
 
   `--skinning` is the Armature modifier's blend: `lbs` (linear, the default) or `dqs` (preserve volume, dual
   quaternions). It is used for the turn to rest and the joint test, and recorded as `rig.skinning`, which the beauty

@@ -58,10 +58,15 @@ def rigged_name(cid, n):
     return f'{cid}-meshy-rig-v{n}'
 
 
+def rig_cmd(film, cid, n, path, *more):
+    """rig.py's command line for this version on a path (what to run on the Mac)"""
+    return ' '.join(['.venv/bin/python tools/previz/blender_run.py tools/blender/rig.py --', '--film', film, '--cid', cid,
+                     '--version', str(n), '--path', path, *more])
+
+
 def rig_d(film, cid, n, *more):
     """rig.py --path D's command line for this version (what to run on the Mac)"""
-    return ' '.join(['.venv/bin/python tools/previz/blender_run.py tools/blender/rig.py --', '--film', film, '--cid', cid,
-                     '--version', str(n), '--path', 'D', *more])
+    return rig_cmd(film, cid, n, 'D', *more)
 
 
 def version(film, cid, n=None):

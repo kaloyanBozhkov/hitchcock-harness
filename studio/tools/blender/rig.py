@@ -4,9 +4,9 @@ runner: python3 scripts/blender-runner/submit.py blender --script studio/tools/b
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B|D]
         [--bends <figure-check.json>] [--skinning lbs|dqs] [--export | --rigged <file in model/source/>]
 --version: the newest by default. --path: the style's rig.default (the film's frozen style, else the model's; never D).
-Paths B and D: --bends, a grey control's figure_check.py run at the version's proportions and height (figure_check.py
---proportions <its model.json> --height <h>; path D's: --proportions v<N>/meshy/proportions.json), whose "bends" are
-the kit's (required, but for path D's first --rigged run); --skinning, the Armature
+Paths B and D: --bends, a grey control's figure_check.py run at the path's proportions and height (figure_check.py
+--proportions v<N>/path-b/proportions.json, path D's v<N>/meshy/proportions.json, --height <h>), whose "bends" are the
+kit's; without it, the path's first run writes that file and names the control (exit 0); --skinning, the Armature
 modifier's linear blend (lbs, the default) or preserve volume (dqs, dual quaternions), recorded as rig.skinning and used
 by the beauty pass's bind().
 Refused, one line each: a version already rigged (re-import for a new version: the T-pose mesh is gone once it is
@@ -39,7 +39,11 @@ Path A, in this order:
      of the landmarks' leg line and each rest leg leans and bends 15 degrees or less; else fail), checked by model.py,
      and check/rig.json (the facts, each joint's seam gap at rest, the static metrics and the joint test, each with
      its limit).
-Path B, in this order, on the T-pose mesh (the proportions stay as the import wrote them):
+Path B, in this order, on the T-pose mesh:
+  0. the proportions (b_record()): the import's landmarks with the shoulder joint at the arm's root, moved out by the
+     arm's half thickness as path A moves it (meshfit.clearance; fit "rig B shoulder clearance v1"), so a swung arm
+     turns about the arm and not the armpit. Without --bends they are written to v<N>/path-b/proportions.json, with the
+     grey control to make from them, and that is all;
   1. welded: vertex pairs one point at rest (meshfit.coincident) merged as the import merges (a user .blend that skipped
      it), the pairs before and after counted;
   2. the weights: the record's bones laid out in the T-pose, the arms along the mesh's arm line (meshfit.tpose_angle),
@@ -57,7 +61,7 @@ Path B, in this order, on the T-pose mesh (the proportions stay as the import wr
      the p99 stretch of the lower body's edges is reported at the sit and kneel bends, _seated, and the walk's hip
      bends, _swing: meshfit.APART);
   6. the contract (every vertex's weights add up to 1, at most 6 bones) and save(): the mesh, model.json with rig
-     {kind: auto_weights, skinning} and checks.weights pass. Past a limit nothing is rigged: rig stays null and the .blend the
+     {kind: auto_weights, skinning}, step 0's proportions and checks.weights pass. Past a limit nothing is rigged: rig stays null and the .blend the
      unrigged import (so the beauty pass's bind() refuses it); model.json gets checks.weights fail and check/rig.json
      the facts.
 Prints the facts, then RIG <CID> v<N> ok, or RIG <CID> v<N> fail <why> (both exit 0: written; path B's fail exits 1, each
@@ -105,9 +109,12 @@ NEXT = 'Next: path D, Meshy rigging through fal (#34; paid, a quote card first),
 NEXT_D = 'Next: a rig of your own (path C, #13).'
 MESHY_TRIS = 380000             # path D: the most triangles Meshy rigs
 TRANSFER = 0.005                # path D: the version's vertices this close (m, p99) to Meshy's surface: the same mesh
-MESHY_RECORD = os.path.join('meshy', 'proportions.json')   # path D: the record from Meshy's joints, for its control
+RECORD = {'B': os.path.join('path-b', 'proportions.json'),   # path B: the record with its shoulder clearance, for its control
+          'D': os.path.join('meshy', 'proportions.json')}    # path D: the record from Meshy's joints, for its control
+CONTROL = {'B': 'b', 'D': 'meshy'}                           # the control's name, <this>-<CID>-v<N>
 OPEN = 'open mesh: remake with Tripo or Meshy'
 FIT_A = 'rig A shoulder clearance, joints on seams v1'
+FIT_B = 'rig B shoulder clearance v1'
 FIT_D = 'rig D Meshy\'s joints v1'
 SKINNING = ('lbs', 'dqs')       # path B: the Armature modifier's linear blend, or preserve volume (dual quaternions)
 SAME = 0.001                    # landmarks and rest bones: this close (m) is the same
@@ -890,15 +897,28 @@ def set_weights(mesh, W):
             g.add([int(i)], float(W[i, k]), 'REPLACE')
 
 
-def path_b(mesh, rec, folder, info, skinning):
-    """Steps 1 to 4 of path B on the T-pose mesh; returns the turned rig's distance from the record's rest bones"""
+def b_record(mesh, height, folder, info):
+    """Path B's proportions: the import's landmarks with the shoulder joint at the arm's root, moved out by the arm's half
+    thickness as path A moves it (meshfit.clearance), so a swung arm turns about the arm, not the armpit; refused when
+    body.check finds problems. Returns (them, the mesh's points, the landmarks)"""
     p = points(mesh)
     L = meshfit.bands(p, meshfit.landmarks(p))
     info['landmarks_from_import'] = dict(zip(('key', 'm'), same_landmarks(L, folder)))
+    L = meshfit.clearance(p, L)
+    info.update(arm_half=round(L['arm_half'], 5), shoulder_x={'line': round(L['torso_x'], 5), 'joint': round(L['shoulder_x'], 5)})
+    new = body.from_landmarks(L, height, FIT_B)
+    probs = body.check(new, height)
+    if probs:
+        raise Refused('the path B proportions have problems: ' + '; '.join(probs))
+    return new, p, L
+
+
+def path_b(mesh, P, p, L, info, skinning):
+    """Steps 1 to 4 of path B on the T-pose mesh, at b_record()'s proportions P; returns the turned rig's distance from
+    their rest bones"""
     pairs = len(meshfit.coincident(verts(mesh)))
     info['weld'] = {'pairs': pairs, 'merged': merge(mesh, MERGE_M) if pairs else 0}
     info['weld']['pairs_after'] = len(meshfit.coincident(verts(mesh))) if pairs else 0
-    P = rec['proportions']
     tilt = meshfit.tpose_angle(p, L)
     tpose = tpose_bones(P, tilt)
     arm = armature('rig-heat', tpose)
@@ -1097,21 +1117,23 @@ def meshy_rest(mesh, P, tpose, info, skinning):
     return to_kit_rest(mesh, tpose, P, skinning)
 
 
-def meshy_record(A, n, folder, film, new, info):
-    """Path D's --rigged without --bends: the proportions from Meshy's joints written to v<N>/meshy/proportions.json, and
-    the grey control to make from them (its figure-check.json is --bends). Returns the exit code"""
-    out = os.path.join(folder, MESHY_RECORD)
+def control_record(A, n, folder, film, new, info, letter):
+    """Paths B and D without --bends: the path's proportions written to v<N>/<RECORD> (B's with its shoulder clearance,
+    D's from Meshy's joints), and the grey control to make from them (its figure-check.json is --bends). Returns the
+    exit code"""
+    out = os.path.join(folder, RECORD[letter])
     write_json(out, new)
-    for k in ('landmarks_from_import', 'meshy', 'transfer', 'joints_from_landmarks_m'):
-        print(f'RIG {k} {json.dumps(shown(info, k), ensure_ascii=False)}')
+    for k in ('landmarks_from_import', 'arm_half', 'shoulder_x', 'meshy', 'transfer', 'joints_from_landmarks_m'):
+        if k in info:
+            print(f'RIG {k} {json.dumps(shown(info, k), ensure_ascii=False)}')
     shown_film = os.path.relpath(os.path.abspath(A.film))
-    name = f'meshy-{A.cid}-v{n}'
-    print(f'RIG {A.cid} v{n} proportions {os.path.relpath(out, film)} (Meshy\'s joints)')
+    name = f'{CONTROL[letter]}-{A.cid}-v{n}'
+    print(f'RIG {A.cid} v{n} proportions {os.path.relpath(out, film)} (' + ('Meshy\'s joints' if letter == 'D' else 'the shoulder at the arm\'s root') + ')')
     print(f'RIG {A.cid} v{n} next: its grey control (on the Mac): .venv/bin/python tools/previz/blender_run.py '
           f'tools/blender/figure_check.py -- --film {shown_film} --proportions {os.path.relpath(out)} --height {info["height"]:g} '
           f'--name {name}')
-    print(f'RIG {A.cid} v{n} then: ' + rig_meshy.rig_d(shown_film, A.cid, n, '--rigged', os.path.basename(A.rigged), '--bends',
-                                                      os.path.join(shown_film, 'previz', f'FIGCHK-{name}', 'figure-check.json')))
+    more = ('--rigged', os.path.basename(A.rigged)) if letter == 'D' else ()
+    print(f'RIG {A.cid} v{n} then: ' + rig_meshy.rig_cmd(shown_film, A.cid, n, letter, *more, '--bends', os.path.join(shown_film, 'previz', f'FIGCHK-{name}', 'figure-check.json')))
     return 0
 
 
@@ -1164,18 +1186,16 @@ def run(A):
     if kind == 'rigid_parts':
         new, far = path_a(mesh, height, folder, info)
     else:
-        new, rig = rec['proportions'], None
+        rig = None
         if letter == 'D':
             tpose, new, rig = path_d(A, mesh, folder, info)
-            if not A.bends:
-                return meshy_record(A, n, folder, film, new, info)
-        made = os.path.relpath(os.path.join(folder, MESHY_RECORD), film) if letter == 'D' else '<its model.json>'
-        bends = control_bends(A.bends, height, new, made) if A.bends else None
-        if bends is None:
-            raise Refused(f'path {letter} needs --bends, a grey control\'s figure-check.json at these proportions (figure_check.py '
-                          f'--proportions {made} --height <h>): the joint test bends the joints as the kit does')
+        else:
+            new, p, L = b_record(mesh, height, folder, info)
+        if not A.bends:
+            return control_record(A, n, folder, film, new, info, letter)
+        bends = control_bends(A.bends, height, new, os.path.relpath(os.path.join(folder, RECORD[letter]), film))
         info.update(skinning=A.skinning, bends={'from': os.path.relpath(os.path.abspath(A.bends), film), 'deg': bends})
-        far = meshy_rest(mesh, new, tpose, info, A.skinning) if letter == 'D' else path_b(mesh, rec, folder, info, A.skinning)
+        far = meshy_rest(mesh, new, tpose, info, A.skinning) if letter == 'D' else path_b(mesh, new, p, L, info, A.skinning)
     info['rest_bones_off_m'] = round(far, 6)
     tests, lay = joint_test(mesh, new, kind, *((kit_tests(info['bends']['deg']), A.skinning) if kind == 'auto_weights' else ()))
     static = judged(lay.static(new, kind), kind)
@@ -1219,8 +1239,8 @@ def offer_d(A, n):
 
 def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0, rig=None, new=None):
     """Paths B's and D's end (the docstring's step 6): saved rigged (rig, path D's; else B's) when every limit holds, with
-    the new proportions (path D's, from Meshy's joints), else only the record (rig null, checks.weights fail, its
-    proportions kept: path D's stay in meshy/proportions.json and check/rig.json) and check/rig.json, the measures past their limits printed
+    the new proportions (path B's with its shoulder clearance, path D's from Meshy's joints), else only the record (rig
+    null, checks.weights fail, the import's proportions kept: the path's stay in v<N>/<RECORD> and check/rig.json) and check/rig.json, the measures past their limits printed
     with NEXT (B's offers D's commands; D's names path C) (and OPEN). Returns the exit code"""
     failed = over(static, tests)
     record = dict(rec, rig=None if failed else rig or {'kind': 'auto_weights', 'skinning': A.skinning},
@@ -1229,7 +1249,7 @@ def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0, rig=None, new
     info.update(static=static, joint_test=tests, limits=meshfit.LIMITS['auto_weights'], failed=failed,
                 vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
     save(set() if failed else {mesh}, folder, A.cid, n, record, info)
-    for k in ('landmarks_from_import', 'weld', 'meshy', 'transfer', 'joints_from_landmarks_m', 'weights', 'skinning', 'bends',
+    for k in ('landmarks_from_import', 'arm_half', 'shoulder_x', 'weld', 'meshy', 'transfer', 'joints_from_landmarks_m', 'weights', 'skinning', 'bends',
               'rest_bones_off_m', 'static', 'seconds'):
         if k in info:
             print(f'RIG {k} {json.dumps(shown(info, k), ensure_ascii=False)}')
