@@ -1,0 +1,176 @@
+"""A texture mouth's images, drawn from data (#15): face.py's mouth card shows one at a time. Plain Python and numpy.
+
+The art set follows the style's materials.texture_filter (ART): Closest draws "pixel" art, Linear "smooth" art.
+    pixel   16 x 8 cells, each image a small pixel grid (PIXEL): the mouth the skin colour x 0.3, open with one row of
+            teeth. blocky's closed is a 1-row line, half 2 rows, open 4 rows with the teeth
+    smooth  256 x 128, the lip-sync spike's shapes (SMOOTH: a ... h and x, and closed, half and open): the mouth dark,
+            its ink line the style's outline colour when the outline is on (else the skin x 0.3), teeth and tongue
+Every image is drawn over a backing the size of the card, the skin colour sampled around the mouth, which covers the
+painted mouth (#15's Q1): opaque and hard-edged for pixel art, its alpha feathered over the outer FEATHER of each half
+of the card for smooth art. An owner's own image (face.py --images <folder>/<name>.png) is laid over the same backing.
+
+    ART, PIXEL, SMOOTH, FEATHER, ASPECT, SIZE  the art sets, their shapes, the feather, a card's width to height, each set's image size
+    names(shapes) -> [name]               the images a shapes map needs, the X cue's first, then in cue order (each once)
+    labels(shapes, names) -> [str]        each image's letters, "C D -> open"
+    missing(names, art, own) -> [name]    the names the art set cannot draw and no own image gives
+    backing_alpha(nx, ny, art) -> array   the backing's alpha at card coordinates -1..1 (x across, y up)
+    draw(name, art, skin, ink, size=None) -> (h, w, 4)   one image, rows from the top, colours 0..1 as the texture stores them
+    over(own, skin, art) -> (h, w, 4)     an owner's image laid over the backing
+    atlas(images) -> (h, w * n, 4)        the images side by side, image k in cell k (the card's material shows cell hh_mouth)
+Tested by tools/blender/test_face.py."""
+import numpy as np
+
+LETTERS = 'ABCDEFGHX'                    # the Rhubarb cues (style.LETTERS; kept here so this file needs numpy only)
+ART = {'Closest': 'pixel', 'Linear': 'smooth'}
+SIZE = {'pixel': (16, 8), 'smooth': (256, 128)}   # (w, h) of one image
+ASPECT = 2.0                             # a card is twice as wide as it is tall, as every image is
+FEATHER = 0.15                           # smooth: the backing's alpha fades over this share of each half of the card
+DARK = 0.3                               # the mouth (pixel), the ink line without an outline: the skin x this
+TEETH = (0.95, 0.95, 0.9)
+INSIDE = (0.12, 0.03, 0.04)              # smooth: the inside of an open mouth (the spike's)
+TONGUE = (0.75, 0.25, 0.3)
+INK_PX = 5                               # smooth: the ink line's width (px at 256 x 128)
+
+# pixel: '.' the backing, '#' the mouth, 'o' a tooth; 8 rows of 16
+PIXEL = {
+    'closed': ['................',
+               '................',
+               '................',
+               '................',
+               '...##########...',
+               '................',
+               '................',
+               '................'],
+    'half':   ['................',
+               '................',
+               '................',
+               '....########....',
+               '....########....',
+               '................',
+               '................',
+               '................'],
+    'open':   ['................',
+               '................',
+               '....#oooooo#....',
+               '....########....',
+               '....########....',
+               '.....######.....',
+               '................',
+               '................'],
+}
+# smooth: (mouth width, mouth height) as shares of the card, teeth from the top, tongue from the bottom (shares of the
+# mouth's height), round or not: the lip-sync spike's table (spike/lipsync_scene.py DRAW)
+SMOOTH = {'closed': (0.7, 0.10, 0, 0, 0), 'half': (0.65, 0.35, 0, 0, 0), 'open': (0.6, 0.75, 0, 0.3, 0),
+          'x': (0.55, 0.08, 0, 0, 1), 'a': (0.6, 0.12, 0, 0, 0), 'b': (0.65, 0.35, 0.35, 0, 0), 'c': (0.6, 0.55, 0.2, 0.2, 1),
+          'd': (0.65, 0.85, 0.15, 0.3, 1), 'e': (0.4, 0.6, 0, 0.2, 1), 'f': (0.25, 0.3, 0, 0, 1), 'g': (0.6, 0.35, 0.5, 0, 0),
+          'h': (0.55, 0.6, 0.15, 0.45, 1)}
+SHAPES = {'pixel': PIXEL, 'smooth': SMOOTH}
+
+
+def names(shapes):
+    """The images a shapes map ({A..H, X: name}) needs: the X cue's first (the mouth at rest, hh_mouth 0), then the rest
+    in cue order, each once"""
+    out = [shapes['X']]
+    for c in LETTERS:
+        if shapes[c] not in out:
+            out.append(shapes[c])
+    return out
+
+
+def labels(shapes, names_):
+    """Each image's letters, as the sheet writes them: "C D -> open" """
+    return [' '.join(c for c in LETTERS if shapes[c] == n) + ' -> ' + n for n in names_]
+
+
+def missing(names_, art, own=()):
+    """The names the art set cannot draw and no own image (face.py --images) gives"""
+    return [n for n in names_ if n not in SHAPES[art] and n not in own]
+
+
+def _grid(size):
+    """Card coordinates at each pixel's centre: (nx, ny), -1..1, x across, y up (rows from the top)"""
+    w, h = size
+    nx = (np.arange(w) + 0.5) / w * 2 - 1
+    ny = 1 - (np.arange(h) + 0.5) / h * 2
+    return np.meshgrid(nx, ny)
+
+
+def backing_alpha(nx, ny, art):
+    """The backing's alpha at card coordinates (-1..1): 1 everywhere for pixel art; smooth art fades it to 0 over the
+    outer FEATHER of each half of the card"""
+    nx, ny = np.asarray(nx, float), np.asarray(ny, float)
+    if art == 'pixel':
+        return np.ones(np.broadcast(nx, ny).shape)
+    edge = np.minimum(1 - np.abs(nx), 1 - np.abs(ny))
+    return np.clip(edge / FEATHER, 0.0, 1.0)
+
+
+def _backing(size, skin, art):
+    nx, ny = _grid(size)
+    out = np.empty(nx.shape + (4,))
+    out[..., :3] = np.asarray(skin, float)[:3]
+    out[..., 3] = backing_alpha(nx, ny, art)
+    return out
+
+
+def _paint(px, colour, cover):
+    """colour laid over px where cover (0..1) says, the alpha kept"""
+    c = np.asarray(colour, float)[..., :3]
+    px[..., :3] = px[..., :3] * (1 - cover[..., None]) + c * cover[..., None]
+
+
+def _pixel(name, skin, size):
+    rows = PIXEL[name]
+    w, h = size
+    grid = np.array([list(r) for r in rows])
+    gy = (np.arange(h) * len(rows) // h)[:, None]           # a larger size: each cell repeated (nearest)
+    gx = (np.arange(w) * len(rows[0]) // w)[None, :]
+    cell = grid[gy, gx]
+    px = _backing(size, skin, 'pixel')
+    _paint(px, np.asarray(skin, float)[:3] * DARK, (cell == '#').astype(float))
+    _paint(px, TEETH, (cell == 'o').astype(float))
+    return px
+
+
+def _smooth(name, skin, ink, size):
+    mw, mh, teeth, tongue, round_ = SMOOTH[name]
+    w, h = size
+    nx, ny = _grid(size)
+    hw, hh = mw * w / 2, mh * h / 2                         # the mouth's half sizes, px
+    mx, my = nx * w / 2 / hw, -ny * h / 2 / hh             # mouth coordinates, -1..1, y down
+    if round_:
+        r = np.hypot(mx, my)
+        d = (r - 1) * min(hw, hh)                           # px outside the mouth's edge (about)
+    else:
+        d = np.maximum((np.abs(mx) - 1) * hw, (np.abs(my) - 1) * hh)
+    inside = np.clip(0.5 - d, 0.0, 1.0)                     # antialiased over a pixel
+    px = _backing(size, skin, 'smooth')
+    _paint(px, INSIDE, inside)
+    if teeth:
+        _paint(px, TEETH, inside * (my < -1 + 2 * teeth))
+    if tongue:
+        _paint(px, TONGUE, inside * (my > 1 - 2 * tongue))
+    _paint(px, ink, inside * np.clip(d + INK_PX + 0.5, 0.0, 1.0))
+    return px
+
+
+def draw(name, art, skin, ink, size=None):
+    """One image, (h, w, 4), rows from the top, colours as the texture stores them: name's shape in art's set over the
+    backing; skin the backing's colour, ink the smooth art's line (pixel art draws in the skin x DARK). size (w, h): the
+    set's SIZE unless given (an owner's images' size, when some names are drawn beside them)"""
+    size = tuple(size or SIZE[art])
+    return _pixel(name, skin, size) if art == 'pixel' else _smooth(name, skin, ink, size)
+
+
+def over(own, skin, art):
+    """An owner's image (h, w, 4, rows from the top) laid over the backing; the alpha is the higher of the two"""
+    own = np.asarray(own, float)
+    px = _backing((own.shape[1], own.shape[0]), skin, art)
+    _paint(px, own[..., :3], own[..., 3])
+    px[..., 3] = np.maximum(px[..., 3], own[..., 3])
+    return px
+
+
+def atlas(images):
+    """The images side by side, image k in cell k: (h, w * n, 4)"""
+    return np.concatenate(images, axis=1)

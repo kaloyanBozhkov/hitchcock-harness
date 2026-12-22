@@ -1261,7 +1261,7 @@ def extents(A, n, folder, rec):
     blend = os.path.join(folder, f'{A.cid}-model-v{n}.blend')
     with bpy.data.libraries.load(blend, link=False) as (src, dst):
         dst.objects = list(src.objects)
-    meshes = [o for o in dst.objects if o is not None and o.type == 'MESH']
+    meshes = [o for o in dst.objects if o is not None and o.type == 'MESH' and not o.get('hh_face')]   # face.py's apart
     if not meshes:
         raise Refused(f'{os.path.basename(blend)} has no mesh')
     E = dict(fit='rig.py --extents v1', height=float(rec['height']), made=time.strftime('%Y-%m-%d'), **{'from': os.path.basename(blend)},

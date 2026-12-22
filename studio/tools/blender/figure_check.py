@@ -73,7 +73,7 @@ import numpy as np
 from mathutils import Vector
 from kit import *  # noqa: F401,F403
 from kit import body, core, output, cast as kcast
-import meshfit, model as models, rig as rigs
+import face as faces, meshfit, model as models, rig as rigs
 from kit.figures import FIGS, _body, remove_figure
 from kit.cameras import fill_of
 from bpy_extras.object_utils import world_to_camera_view as w2c
@@ -239,7 +239,8 @@ if PV:
     kcast.swap(arm, 'BAKER', PV[1], PV[0], 'preview %s v%d (%s)' % (PV[0]['id'], PV[0]['version'], PV[0]['preview']), PV[0]['rig']['kind'])
 for o in arm.children:
     if o.type == 'MESH' and o.parent_type == 'BONE' and o.hide_render: o.hide_viewport = True
-CHAR = [o for o in arm.children if o.get('character')]
+CHAR = [o for o in arm.children if o.get('character') and not o.get('hh_face')]   # the body: face.py's meshes apart
+FACE = [o for o in arm.children if o.get('character') and o.get('hh_face')]
 PARTS = CHAR or [o for o in arm.children if o.type == 'MESH' and not o.hide_render]
 
 
@@ -590,6 +591,28 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
                 'worst at %s%s%s%s' % (where, ', ' + j if j else '', '; ' + meshfit.AT_BEND_NOTE if shown or k_.endswith('_at_bend') else '',
                                        ''.join('; ' + n for e, n in meshfit.APART.items() if k_.endswith(e)) +
                                        ('; ' + meshfit.NOTES[k_] if k_ in meshfit.NOTES else '')))
+
+
+# ---------------------------------------------------------------- the face: its meshes ride the head
+def head_local(o, fr):
+    """The face mesh's four corners at frame fr, in world metres where the head's rest frame puts them (rest: where
+    they are at rest; posed: where the head carries them)"""
+    S.sc.frame_set(fr); co = rigs.posed_verts(o); hb = arm.pose.bones['head']
+    ends = [0, faces.COLS, len(co) - 1, len(co) - 1 - faces.COLS]
+    to_rest = arm.matrix_world @ hb.matrix @ hb.bone.matrix_local.inverted() @ arm.matrix_world.inverted()
+    rest = [o.matrix_world @ o.data.vertices[i].co for i in ends]
+    return [(to_rest @ p_, o.matrix_world @ Vector(co[i])) for p_, i in zip(rest, ends)]
+
+
+PIN_FACE = (kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('face') if CHAR and not GLB and not PV else None
+if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
+    far, where = 0.0, None
+    for pose, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
+        for o in FACE:
+            d_ = max((a - b).length for a, b in head_local(o, fr))
+            if d_ > far: far, where = d_, '%s at %s' % (o.name, pose)
+    measure('face.follows_head', far if FACE else None, '<= 0.001 (its corners from where the head carries them)', bool(FACE) and far <= 0.001,
+            ('worst %s' % where if where else None) if FACE else 'the record has a texture mouth, but no face mesh was swapped in')
 
 
 # ---------------------------------------------------------------- the control's waivers

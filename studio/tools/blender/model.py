@@ -167,12 +167,18 @@ RIG = {
     'paid': or_null(_block(None, ', '.join(SPEND)), True),
     'skinning': one_of('lbs', 'lbs', 'dqs'),
 }
+_KEY = lambda v: isinstance(v, str) and 1 <= len(v) <= NAME          # a shape key's name
 FACE = {
     'mouth': one_of(REQUIRED, 'texture', 'shape_keys', 'bone', 'none'),
     'shapes': _block(None, 'the letters ' + ' '.join(styles.LETTERS)),
+    'images': Leaf(None, f'a list of 1 to {len(styles.LETTERS)} different mouth image names, the X cue\'s first',
+                   _is(list, lambda v: 1 <= len(v) <= len(styles.LETTERS) and len(set(map(str, v))) == len(v)
+                       and all(isinstance(s, str) and styles.MOUTH_IMAGE.fullmatch(s) for s in v)), None),
+    'preset': Leaf(None, 'a face-map id (lower case, digits and hyphens)', _is(str, SLUG.fullmatch), None),
     'jaw': text(None, NAME),
     'blink': one_of('none', 'none', 'texture', 'shape_keys'),
-    'blink_key': text(None, NAME),
+    'blink_key': Leaf(None, f'a shape-key name, or a list of them, each a string of 1 to {NAME} characters',
+                      lambda v: _KEY(v) or (isinstance(v, list) and bool(v) and all(_KEY(k) for k in v)), None),
 }
 CHECKS = ('not_run', 'pass', 'fail', 'n/a')
 # "preview" is never a key here: rig.py --preview's preview.json is a model record marked "preview", and this schema
@@ -274,10 +280,15 @@ def _rig(rig, out):
             out.append('rig.paid: not with kind auto_weights without its map (path D\'s weights come through a bone map)')
 
 
+def _mix(v):
+    """A shape-key mix, {key: weight 0 to 1}; {} is the rest"""
+    return isinstance(v, dict) and all(_KEY(k) and is_num(w) and 0 <= w <= 1 for k, w in v.items())
+
+
 def _face(face, out):
     walk(face, FACE, 'face.', 'face', out, 'face key', 'a face has its mouth')
     mouth, blink = valid(face, FACE, 'mouth'), valid(face, FACE, 'blink')
-    shapes = face.get('shapes')
+    shapes, wrong = face.get('shapes'), True
     if mouth in ('bone', 'none') and _given(face, FACE, 'shapes'):
         out.append(f'face.shapes: not with mouth {mouth} (only texture and shape_keys map the cues)')
     elif mouth == 'shape_keys' and _absent(face, FACE, 'shapes'):
@@ -287,12 +298,26 @@ def _face(face, out):
         if wrong:
             out.append(f'face.shapes: {wrong}')
         else:
+            was = len(out)
             for c in styles.LETTERS:
                 v = shapes[c]
                 if mouth == 'texture' and not (isinstance(v, str) and styles.MOUTH_IMAGE.fullmatch(v)):
                     out.append(f'face.shapes.{c}: {styles.MOUTH_IMAGE_RULE} (got {got(v)})')
-                elif mouth == 'shape_keys' and not (isinstance(v, str) and 1 <= len(v) <= NAME):
-                    out.append(f'face.shapes.{c}: a shape-key name, a string of 1 to {NAME} characters (got {got(v)})')
+                elif mouth == 'shape_keys' and not (_KEY(v) or _mix(v)):
+                    out.append(f'face.shapes.{c}: a shape-key name (a string of 1 to {NAME} characters), or a mix '
+                               f'{{key: weight 0 to 1}} ({{}}: the rest) (got {got(v)})')
+            wrong = len(out) > was
+        images = valid(face, FACE, 'images')
+        if mouth == 'texture' and images and not wrong:
+            lost = sorted({v for v in shapes.values() if v not in images})
+            if lost:
+                out.append(f'face.images: {", ".join(lost)} not in it (every image face.shapes names is)')
+            elif images[0] != shapes['X']:
+                out.append(f'face.images: the first is the X cue\'s, {shapes["X"]} (got {got(images[0])})')
+    if mouth not in (None, 'texture') and _given(face, FACE, 'images'):
+        out.append(f'face.images: not with mouth {mouth} (only a texture mouth has images)')
+    if mouth not in (None, 'shape_keys') and _given(face, FACE, 'preset'):
+        out.append(f'face.preset: not with mouth {mouth} (a preset maps shape keys)')
     if mouth == 'bone' and _absent(face, FACE, 'jaw'):
         out.append('face.jaw: missing (mouth bone needs its jaw bone\'s name)')
     elif mouth not in (None, 'bone') and _given(face, FACE, 'jaw'):
