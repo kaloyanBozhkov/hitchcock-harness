@@ -32,6 +32,9 @@ CHIBI = dict(head=0.45, neck=0.03, crotch=0.2, arm_z=0.45, arm_t=0.07, shoulder_
 
 WIDE = dict(BLOCKY, head_w=0.26, head_d=0.22)    # a head box wider and deeper than the body under it
 BLOCKY25 = dict(BLOCKY, head=0.25, arm_z=0.65)    # the blocky style's v2 head (0.25), as Tripo and Meshy make it
+# the cute style's v2 (#75): about 3 heads tall, on a neck, legs 2 cm apart (the back's middle reaches the feet)
+CUTE2 = dict(head=0.32, neck=0.03, crotch=0.32, arm_z=0.59, arm_t=0.07, shoulder_x=0.12, hand_x=0.44, torso_d=0.12,
+             head_w=0.2, head_d=0.18, leg_x=0.05, leg_w=0.08)
 
 
 def box(lo, hi):
@@ -137,7 +140,7 @@ class Orientation(unittest.TestCase):
 
 class Landmarks(unittest.TestCase):
     def test_joints_within_a_centimetre(self):
-        for name, f in (('blocky', BLOCKY), ('blocky 0.25', BLOCKY25), ('chibi', CHIBI), ('wide head', WIDE)):
+        for name, f in (('blocky', BLOCKY), ('blocky 0.25', BLOCKY25), ('chibi', CHIBI), ('wide head', WIDE), ('cute v2', CUTE2)):
             L = meshfit.landmarks(points(f))
             built = dict(H=1.0, arm_z=f['arm_z'], hand_x=f['hand_x'], shoulder_x=f['shoulder_x'], crotch=f['crotch'],
                          leg_x=f['leg_x'], head=1.0 - f['head'])
@@ -148,6 +151,13 @@ class Landmarks(unittest.TestCase):
             self.assertEqual(L['head_by'], 'neck notch' if f['neck'] else 'head box step', name)
             self.assertLessEqual(L['arm_z'], L['neck'])
             self.assertLess(L['neck'], L['head'])
+
+    def test_legs_close_together_split_where_their_gap_closes(self):
+        p = points(CUTE2)
+        self.assertAlmostEqual(meshfit.leg_gap_top(p, 1.0, 0.44), CUTE2['crotch'], delta=CM)
+        self.assertIsNone(meshfit.leg_gap_top(points(dict(CUTE2, leg_x=0.04)), 1.0, 0.44))   # legs touching: no gap
+        self.assertAlmostEqual(meshfit.landmarks(points(dict(CUTE2, leg_x=0.04)))['crotch'], 0.12)  # the floor it had
+        self.assertIsNone(meshfit.leg_gap_top(p, 1.0, 0.2))                                  # no closing below top
 
     def test_bands(self):
         L = meshfit.bands(points(BLOCKY), meshfit.landmarks(points(BLOCKY)))
