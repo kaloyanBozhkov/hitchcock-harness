@@ -499,21 +499,22 @@ about its bones with the joint on its plane (an elbow, a knee); at the hip and t
 not such a tube, the share is empirical, not a bound.
 
 **Path B's limits, calibrated by eye (#75).** The first limits (`edge_stretch_p99` 1.3, `joint_stretch_p99` 1.5,
-`joint_collapse` 0.75 of the ceiling) were set by estimate. #75 put the line where the stills put it, between a rig that
-looks clean and one that does not, both at the current code and their own controls' bends (with the kneels):
+`joint_collapse` 0.75 of the ceiling) were set by estimate. #75's cute v2 baker missed them by small margins and its
+preview looked clean; the chibis in an apron look bad (the apron spikes at the sit and the kneel). Every row is the
+current code (the shoulder at the arm's root), each at its own control's bends, the kneels included; the chibis' are
+the reviewer's `--preview` runs (cute-tripo v13, cute-meshy v9):
 
-| Rig | Looks | `joint_stretch_p99`, worst | `joint_collapse`, worst against the ceiling | `edge_stretch_p99`, worst | `edge_stretch_p999`, worst |
+| Rig | Looks | `joint_stretch_p99` at the hips | `joint_collapse`, worst against the ceiling | `edge_stretch_p99`, worst | `edge_stretch_p999`, worst |
 |---|---|---|---|---|---|
-| cute-v2 v4, path B, LBS, the shoulder at the arm's root (`v4/preview/`, `previz/FIGCHK-preview-C01-v4`) | clean at the walk, the sit and the kneel | 1.76 (the kneel's left hip; the sit 1.61 to 1.70, the walk's left hip 1.54) | 0.745 of it (the kneel's hips 0.324 against a ceiling of 0.435), the walk's shoulders 0.72, the kneel's left knee 0.73 | 1.31 (the whole body at the reach, in `figure_check.py`) | 1.70 |
-| cute-tripo v13, path B (the chibi in an apron) | bad: the apron spikes at the sit and the kneel | 2.17 (the kneel's hips; the sit 1.85 to 1.88) | passes | 1.42 (the kneel) | 2.23 (the kneel) |
-| cute-meshy v9, path B (the same chibi, Meshy 6) | bad, as tripo's | 2.01 (the kneel's hips) | the elbows 0.38 to 0.40 against 0.45 (0.63 to 0.67 of it) | 1.64 (the kneel) | 2.35 (the kneel) |
+| cute-v2 v4, path B, LBS (`v4/preview/`, `previz/FIGCHK-preview-C01-v4`) | clean at the walk, the sit and the kneel | sit 1.61 to 1.70, kneel 1.66 to 1.76, walk 1.47 to 1.54 | 0.72 of it (the walk's shoulders, 0.666 against 0.924; the kneel's left knee 0.73, the kneel's hips 0.745) | 1.31 (the whole body at the reach, in `figure_check.py`) | 1.70 |
+| cute-tripo v13, path B (the chibi in an apron) | bad: the apron spikes | sit 1.80 to 1.85, kneel 2.04 to 2.15 | passes | kneel 1.38 to 1.39 | kneel 2.23 |
+| cute-meshy v9, path B (the same chibi, Meshy 6) | bad, as tripo's | sit 1.84 to 1.86, kneel 2.01 to 2.02 | passes (its elbows now pass too) | kneel 1.59 to 1.62, sit 1.43 to 1.45 | kneel 2.34 to 2.35, sit 2.08 to 2.09 |
 
-So `joint_stretch_p99` ≤ 1.8 at every joint (between v4's 1.76 and the chibis' 1.85), `joint_collapse` ≥ 0.70 of
-the ceiling (v4 keeps 0.72 to 0.75 of it where it was short), `edge_stretch_p99` ≤ 1.35 (v4's 1.31; the chibis' 1.42
-and more); `edge_stretch_p999` ≤ 2.0 and every static gate are unchanged. The margin is narrow at the hips (1.76
-against 1.85): the chibis also fail p999, which did not move, and path D's chibi runs (cute-tripo v14, cute-meshy
-v10) still fail it and the sit's collapse. Older chibi runs, made before the kneel bends and the current cleanup
-(cute-tripo v6, v10, v11), would pass these limits at their sit and walk alone; they are not the current code's.
+The limits were placed just above one passing rig, v4: `joint_stretch_p99` ≤ 1.8 at every joint (v4's worst 1.76),
+`joint_collapse` ≥ 0.70 of the ceiling (v4's worst 0.72), `edge_stretch_p99` ≤ 1.35 (v4's 1.31).
+`edge_stretch_p999` ≤ 2.0 and every static gate are unchanged. The chibis are kept out mainly by the kneel (joint p99
+2.01 to 2.15) and by p999 (2.23 to 2.35, a gate that did not move); at the sit alone they are at the line (cute-tripo's
+left hip 1.80 against 1.8). One rig is thin evidence: the next characters' stills should test these limits.
 
 **Path B: what is gated and what is reported.** `checks.weights` passes only when every gate holds:
 
@@ -634,7 +635,8 @@ is no worse than the control by more than 0.02 m, 2 degrees or the same count, i
 not the skinning); a `rig.*` measure never is. Every run also writes the kit's `bends` (the most each knee, hip, shoulder and
 elbow turns at the sit, the walk, the reaches and the HANDS presets): a control's are path B's `--bends`.
 
-**A rig preview, to judge a near miss by eye** (#75). `rig.py --path B|D ... --bends <control> --preview` binds the rig
+**A rig preview, to judge a near miss by eye** (#75). `rig.py --path B|D ... --bends <control> --preview`, in a scratch
+film under `studio/scratch.nosync/` only (elsewhere it is refused), binds the rig
 whatever the gates say and writes it only to `vN/preview/`: `<CID>-preview-vN.blend`, `rig.json` (the facts
 `check/rig.json` would hold) and `preview.json`, the record it would have, marked `"preview": "failed gates"` (or
 `"gates pass"`) with the measures past their limits. `model.json`, the version's `.blend` and `check/` are never
