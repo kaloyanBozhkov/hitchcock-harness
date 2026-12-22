@@ -4,8 +4,9 @@ back-to-front; a symmetric blob; arms down), measured as Blender would hand them
 they face, the landmarks and the head base against the joints they were built with, the arm line's angle, and an
 arms-down figure refused. Rig path A: a blocky figure as one voxel mesh (every head-box vertex on the head, the lower
 face and the back corners too; each face across a cut gets that cut), a 6-part loose figure (the head goes whole, a
-piece across zones is cut), and a figure of one box per bone posed rigidly (every tear metric 0) and broken by hand (a
-head vertex on the spine, a cracked duplicate, a stretched edge, a moved head vertex, a detached seam).
+piece across zones is cut), and a figure of one box per bone (each joint on its seam's middle) posed rigidly (every tear
+metric 0) and broken by hand (a head vertex on the spine, a cracked duplicate, a stretched edge, a moved head vertex, a
+detached seam).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
 import math, os, sys, unittest
@@ -382,6 +383,20 @@ class TearMetrics(unittest.TestCase):
         self.assertGreater(len(pairs), 1)                                     # the boxes' shared corners too
         self.assertEqual(set(meshfit.seam_detach(self.rest, self.posed, self.zone, self.seam)), {'farm.L'})
         self.assertAlmostEqual(meshfit.joint_balls(self.rest, self.zone, self.seam, self.pivots)['farm.L'], math.hypot(0.03, 0.03))
+
+    def test_joints_sit_on_their_seams(self):
+        L = dict(JL, arm_y=0.02, arm_z=0.66, leg_x=0.07, leg_y=0.01, toe_y=-0.09, crotch=0.27)
+        Z, seam = meshfit.ZONES.index, self.seam.copy()
+        seam[(self.zone == Z('uarm.R')) & np.isclose(self.rest[:, 0], -ELBOW)] = Z('farm.R') + 1
+        seam[(self.zone == Z('farm.R')) & np.isclose(self.rest[:, 0], -ELBOW)] = Z('uarm.R') + 1
+        J = meshfit.seam_joints(self.rest, self.zone, seam, L)
+        self.assertEqual(set(J), set(meshfit.ZONES))
+        self.assertTrue(np.allclose(J['farm.L'][0], (ELBOW, 0.0, 0.65)))          # on the seam's middle, not on L's arm line
+        self.assertTrue(np.allclose(J['uarm.L'][1], J['farm.L'][0]))
+        self.assertTrue(np.allclose(J['farm.R'][0], (-ELBOW, 0.0, 0.65)))         # mirrored
+        self.assertTrue(np.allclose(J['shin.L'][0], (0.07, 0.0, JL['knee'])))      # no seam: from_landmarks' place
+        self.assertTrue(np.allclose(J['uarm.L'][0], (JL['shoulder_x'], 0.02, 0.66)))
+        self.assertEqual(J['head'][0][:2], J['head'][1][:2])                         # upright
 
     def test_each_metric_catches_its_fault(self):
         Z = meshfit.ZONES.index
