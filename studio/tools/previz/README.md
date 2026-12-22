@@ -215,17 +215,37 @@ elbow, hip or knee in a close shot. `figure('X', build=(1.1, 1.05))` (or a peopl
 in its torso and limbs; never scale an armature in x or y for this (the limbs shear): `run()` turns such a scale into a build, keeps
 the hands where they were and says so.
 
+**A character's own body.** `figure('ANNA', proportions=rec)` builds the figure on the character's skeleton: `rec` is a
+model.json `"proportions"` record (metres, the schema in `tools/blender/README.md`, Models) or `body.from_record(rec)`. The grey
+parts take its shape (each moved onto its fitted bone, stretched along it, its thickness kept) and every helper its lengths:
+the hip height a seat puts under the hips, the feet under the hip joints, the leg's reach, the arms' reach for each hand preset
+(a fingertip past it is kept at its reach), the eyes `eyes_world` and the shots aim at, the head the facts measure. `body.map()`
+moves the mannequin's numbers (a pole, a preset) onto the figure. Which body a figure gets, first match wins (`kit/cast.py`):
+1. `proportions=` in the script;
+2. the film's `blender/cast.json` pins the tag to a model version whose `model.json` has `"proportions"`: the grey previz takes
+   the character's shape too, so blocking and framing are approved on the body that is rendered;
+3. the mannequin's.
+
+Height: `height=` wins (with proportions it scales the whole fitted body evenly), else the model's height, else the cast's in
+film.json, else 1.70 m; when the model's and film.json's differ by more than 1 cm the kit says `WARN` and uses the model's. A
+figure without proportions builds and keys exactly as before (`golden.py` checks it). On a fitted figure `sit()` lets the feet
+hang when the floor is out of the legs' reach, `walk()`'s default step and lift follow its leg, and `reach()` past the arm's
+reach prints `previz kit: WARN <FIG> reach at <t>s is <d> m past its <side> arm's reach` (the key is still the asked point).
+In beauty mode (`--beauty draft|final`) the pinned model is swapped in: its mesh (in the kit's rest pose, vertex groups named by
+the 16 kit bones) is bound to the figure's armature and the grey parts hidden. An external rig (`rig.kind` external) is refused
+until its bone maps come (#13).
+
 | helper | does |
 |---|---|
 | `stand(fig, t, loc=None, facing=None, hands='side', spine=0, head=(0,0))` | standing; with loc/facing also places it |
 | `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front` |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
-| `walk(fig, [(x,y), ...], t0, t1, step=0.6, arms=True, settle=True)` | walks the path, feet planted; `settle=False` still striding at t1 |
+| `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg); `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing)` | turns on the spot (standing) |
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
 | `kneel(fig, t, (x,y), facing, style='both'/'left'/'right')`, `lie(fig, t, (x,y), heading, side='back')` | kneeling; lying (heading = where the head points, side = the side down) |
 | `look_at(fig, t, point, hold=None)`, `head_turn(fig, t, nod, turn, tilt)` | aim the face at a world point; or key the head directly |
-| `reach(fig, t, 'L'/'R', point, elbow=None)` | fingertips to a world point |
+| `reach(fig, t, 'L'/'R', point, elbow=None)` | fingertips to a world point (a `WARN` past the arm's reach) |
 | `eyes_world(fig, t)`, `head_world(fig, t)`, `bone_world(fig, bone, t)`, `to_local(fig, t, p)`, `facing_now(fig, t)` | where things are |
 | `hide_figure(fig)` | hidden in stills (not keyed) |
 | `place(fig, F(t), loc, rot)`, `pose_bone(fig, bone, F(t), rx, ry, rz)`, `tgt(fig, key, F(t), local)` | the low-level keyers (frames) |
@@ -408,6 +428,12 @@ and says what it found; a claim it misreads is a false alarm to ignore, not a re
 follow their poles; an extreme reach can flip an elbow (key the pole). Round and arched openings are boolean cuts in a straight
 wall; walls must be axis-aligned to be named by compass (a numbered wall works on any outline). Screen-traced reflections only
 mirror what is on screen. 16 samples leave soft-shadow grain.
+A shot aimed at a hard-coded world point does not follow a figure's height: aim at `eyes_world(fig, t)` (or focus on the figure)
+so a short or tall character stays in frame; the facts say when it leaves a hard-coded one. Measured on the mannequin and on
+fitted figures (`tools/blender/figure_check.py`): `look_at` aims the head from the top of the neck, so the eye line misses a near
+target by 5 to 20 degrees (more on a big-headed figure); `turn` carries the feet round with the body (5 to 10 cm); a figure lying
+on its front or side dips 6 to 14 cm into the floor (its arms); a chibi's toes dip 4 to 6 cm walking and its arms cannot reach
+its lap.
 
 Arched openings (`"shape": "arch"`) did not cut the wall in a test of the views example (the rectangular and round cuts did):
 check an arch in a render, and use a rectangle if it is missing.

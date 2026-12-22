@@ -267,8 +267,31 @@ beauty pass and the Model Workshop do, in later milestones.
 | `provenance` | one of the four kinds below | **required** | Where the model came from |
 | `rig` | `null`, or `{kind, map, paid}` (below) | `null`: not rigged yet | A prop has `null` |
 | `face` | `null`, or `{mouth, shapes, jaw, blink, blink_key}` (below) | `null`: not set up yet | A prop has `null` |
-| `checks` | `{proportions, weights, mouth}`, each `not_run` \| `pass` \| `fail` \| `n/a` | each `not_run` | Written by the rig and mouth checks later |
+| `proportions` | `null`, or the record below | `null`: not fitted yet | The character's joints; a prop has `null` |
+| `checks` | `{proportions, weights, mouth}`, each `not_run` \| `pass` \| `fail` \| `n/a` | each `not_run` | Written by the rig and mouth checks later; `proportions: pass` needs a `proportions` record |
 | `notes` | string | `""` | |
+
+### `proportions`
+
+The character's joints in the kit's rest pose: facing -Y, its left at +X, feet on z 0, the arms hanging as the kit
+mannequin's. Metres at the model's `height`. The previz kit builds the figure's armature from it, and every figure helper
+takes its lengths from it (`tools/previz/README.md`, Figures); the beauty pass binds the model's mesh to that armature. The
+fit writes it: `kit/body.py` `from_landmarks` (paths A and B, from the mesh), `from_rest_bones` (path C, from the rig after the
+rest-pose correction). The rules live in `kit/body.py` (`check`).
+
+| Key | Type / allowed | Meaning |
+|---|---|---|
+| `source` | `landmarks` \| `rig` \| `manual` | What it was measured from |
+| `fit` | string | What wrote it (`body.from_landmarks v1`) |
+| `bones` | all 16 kit bones (`hips spine neck head`, `uarm farm hand thigh shin foot` `.L`/`.R`), each `[[x, y, z], [x, y, z]]` (head, tail) | The source of truth: every length a helper needs comes from them |
+| `eyes` | `[x, y, z]` | The point between the eyes |
+| `head_top` | number > 0 | The top of the head; within 0.02 of `height` |
+| `thigh_r` | number > 0 | Seated, the hip joint this far above the cushion |
+| `half_width`, `half_depth` | number > 0 | The torso's half breadths (lying, and the facts' body breadth) |
+
+`check` refuses, one line each: a missing or unknown bone, heights out of order (0 < ankle < knee < hip < shoulder ≤ neck < head
+base < head top ≤ height + 0.02), a left bone more than 1 cm from its mirrored right one, a bone with no length, eyes outside
+the head, a `head_top` more than 0.02 from `height`, and a key that is not one of these.
 
 ### `provenance`
 
