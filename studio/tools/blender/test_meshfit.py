@@ -212,6 +212,12 @@ def tris_faces(t):
     return np.arange(0, 3 * len(t) + 1, 3), t.ravel()
 
 
+def in_head(v, f):
+    """The head box's vertices (its lower face too)"""
+    return ((v[:, 2] >= 1.0 - f['head'] - 1e-9) & (np.abs(v[:, 0]) <= f['head_w'] / 2 + 1e-9)
+            & (np.abs(v[:, 1]) <= f['head_d'] / 2 + 1e-9))
+
+
 class RigidZones(unittest.TestCase):
     def setUp(self):
         self.parts = boxes(BLOCKY25)
@@ -225,7 +231,7 @@ class RigidZones(unittest.TestCase):
         base = 1.0 - BLOCKY25['head']
         self.assertAlmostEqual(self.L['head'], base, places=9)      # snapped onto the box's lower face
         self.assertNotEqual(self.L['head_snap'], 0)
-        head = v[:, 2] >= base - 1e-9
+        head = in_head(v, BLOCKY25)
         zones = meshfit.rigid_zones(v, self.L)
         self.assertTrue((zones[head] == meshfit.ZONES.index('head')).all())
         fz = meshfit.face_zones(v, start, verts, self.L)[0]
@@ -266,14 +272,18 @@ class RigidZones(unittest.TestCase):
 
     def test_an_arm_above_the_head_base_stays_an_arm(self):
         v, start, verts = self.mesh
-        L = dict(self.L, head=self.L['arm_top'] - 0.01)       # a head base under the arm's top
+        L = dict(self.L, head=BLOCKY25['arm_z'] + 0.01)       # a head base under the arm's top
         z = meshfit.rigid_zones(v, L)
-        arm = (np.abs(v[:, 0]) > L['torso_x'] + 0.01) & (v[:, 2] > L['head'] + 1e-6) & (v[:, 2] < 1.0 - BLOCKY25['head'])
+        self.assertAlmostEqual(self.L['head_x'], BLOCKY25['head_w'] / 2 + 0.02, delta=0.002)
+        arm = (np.abs(v[:, 0]) > max(L['torso_x'], L['head_x'])) & (v[:, 2] > L['head'] + 1e-6) & (v[:, 2] < 1.0 - BLOCKY25['head'])
         self.assertGreater(arm.sum(), 0)
         self.assertTrue(np.isin(z[arm], [meshfit.ZONES.index(f'{b}.{d}') for b in ('uarm', 'farm', 'hand') for d in 'LR']).all())
-        box = v[:, 2] >= 1.0 - BLOCKY25['head']
-        self.assertTrue((z[box] == meshfit.ZONES.index('head')).all())
-        self.assertIn((0, L['torso_x']), meshfit.cuts(L))
+        self.assertTrue((z[in_head(v, BLOCKY25)] == meshfit.ZONES.index('head')).all())
+        self.assertIn((0, max(L['torso_x'], L['head_x'])), meshfit.cuts(L))
+        wide = meshfit.clearance(*(lambda p: (p, meshfit.landmarks(p)))(points(WIDE)))
+        self.assertGreater(wide['head_x'], wide['torso_x'])                  # a head wider than the body stays whole
+        vw, sw, tw = voxels(boxes(WIDE))
+        self.assertTrue((meshfit.rigid_zones(vw, wide)[in_head(vw, WIDE)] == meshfit.ZONES.index('head')).all())
 
     def test_seam_planes(self):
         L = self.L

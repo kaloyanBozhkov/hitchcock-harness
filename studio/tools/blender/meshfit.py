@@ -20,7 +20,7 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
 Rig path A, rigid parts (tools/blender/rig.py cuts the mesh with bmesh; these say where and measure the result):
     clearance(p, L) -> L                    the shoulder joint moved out by the arm's half thickness (arm_half), so a
                                             rigid arm hung about it clears the torso; torso_x keeps the shoulder line,
-                                            arm_top the arm's top
+                                            head_x the head's half width
     zone_tree(L) -> tree                    the zones as a tree of cuts, (axis, at, below, at or above) down to a bone
     rigid_zones(p, L) -> zone per point     an index into ZONES (the kit's 16 bones)
     faces(v, start, verts) -> (mid, normal, area, z spread)   start: each face's first corner in verts, and the end
@@ -361,9 +361,13 @@ def arm_band(p, L):
 def clearance(p, L):
     """L for path A: a rigid arm turned down about a joint at the torso's edge digs into it by its half thickness in z
     (the plane it hangs in), so the shoulder joint moves out by that much (arm_half); torso_x keeps the shoulder line,
-    where the arm is cut off, and arm_top the arm's top (an arm reaching above the head base stays an arm)"""
-    lo, hi = arm_band(p, L) or (L['arm_z'], L['arm_z'])
-    return dict(L, torso_x=L['shoulder_x'], arm_half=(hi - lo) / 2, arm_top=hi, shoulder_x=L['shoulder_x'] + (hi - lo) / 2)
+    where the arm is cut off, and head_x is the head's half width (its widest x above a third of the way up it, with
+    0.02 of the height to spare): above the head base, past it is arm"""
+    v = np.asarray(p, float)
+    lo, hi = arm_band(v, L) or (L['arm_z'], L['arm_z'])
+    up = v[v[:, 2] >= L['head'] + (L['H'] - L['head']) / 3]
+    head_x = float(np.abs(up[:, 0]).max()) + 0.02 * L['H'] if len(up) else L['shoulder_x']
+    return dict(L, torso_x=L['shoulder_x'], arm_half=(hi - lo) / 2, head_x=head_x, shoulder_x=L['shoulder_x'] + (hi - lo) / 2)
 
 
 def zone_tree(L):
@@ -381,7 +385,7 @@ def zone_tree(L):
             ('z', L['hip'],
              ('x', 0.0, leg('.R'), leg('.L')),
              ('z', L['hip'] + HIPS * L['H'], 'hips', ('|x|', L.get('torso_x', s), ('z', L['neck'], 'spine', 'neck'), arms))),
-            ('|x|', L.get('torso_x', s), 'head', ('z', L.get('arm_top', L['head']), arms, 'head')))
+            ('|x|', max(L.get('torso_x', s), L.get('head_x', 0.0)), 'head', arms))
 
 
 def _along(axis, p):
