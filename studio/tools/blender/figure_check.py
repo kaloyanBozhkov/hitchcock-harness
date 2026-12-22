@@ -577,6 +577,7 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
             if isinstance(got['joints'].get('penetration_outside_joint'), dict):    # DEBUG #81
                 pj = {j: round(v, 4) for j, v in got['joints']['penetration_outside_joint'].items() if v > 0.005}
                 print('DEBUG81 pen %s %s %s' % (where, fr, pj))
+            print('DEBUG81 p99 %s %s %.4f p999 %.4f' % (where, fr, got.get('edge_stretch_p99', 0), got.get('edge_stretch_p999', 0)))
             for k_, v in got.items():
                 if k_ in meshfit.LIMITS[KIND]: worst(k_, v, where, got['joints'], fr)
     for k_, lim in meshfit.LIMITS[KIND].items():
