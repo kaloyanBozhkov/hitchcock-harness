@@ -28,6 +28,7 @@ Rig path A, rigid parts (tools/blender/rig.py cuts the mesh with bmesh; these sa
     seam_plane(a, b, L) -> (axis, at)       the plane zones a and b meet on (axis 0 x, 2 z)
     loose_zones(zone, part) -> {part: zone | -1}   each loose piece's majority zone, -1 when LOOSE or more of its
                                             faces are in other zones (it is cut like a single mesh)
+    seam_joints(v, zone, seam, L) -> {bone: (head, tail)}   the T-pose joints of the cut mesh, each on its seam's middle
 The tear metrics (rig.py's joint test and figure_check.py's rig.* measures; LIMITS has each rig kind's): W the weights
 by ZONES (n, 16), rest and posed the vertices in the mesh's own coordinates:
     zero_weight(W), disjoint_faces(W, start, verts), head_flaps(rest, W, base, top, under, above)
@@ -502,6 +503,52 @@ def loose_zones(zone, part, share=LOOSE):
     np.add.at(counts, (inv.ravel(), np.asarray(zone)), 1)
     out = 1 - counts.max(1) / counts.sum(1)
     return {int(p): (int(z) if o < share else -1) for p, z, o in zip(parts_, counts.argmax(1), out)}
+
+
+def seam_joints(v, zone, seam, L):
+    """The T-pose joints {bone: (head, tail)} of a cut mesh (each vertex's zone and seam): a rigid part turns about the
+    middle of its seam (the box of the child side's seam vertices on the cut it meets its parent on), so its seam stays
+    on its parent's. The shoulder sits L's clearance out from the cut, level with the arm's seam; the left and right are
+    mirrored (their mean); the spine, neck and head on x 0, the head upright; the tips (hand, toes, head top) as
+    from_landmarks puts them, in line with their joint; a joint with no seam (a whole loose piece) where from_landmarks
+    puts it"""
+    v, zone, seam = np.asarray(v, float), np.asarray(zone), np.asarray(seam)
+    H, s = L['H'], L['shoulder_x']
+    elbow, wrist = (s + f * (L['hand_x'] - s) for f in ARM_SPLIT)
+
+    def mid(child, x, y, z):
+        axis, at = seam_plane(PARENT[child], child, L)
+        m = (zone == ZONES.index(child)) & (seam > 0) & (np.abs(v[:, axis] - at) < 10 * EPS)
+        c = (v[m].min(0) + v[m].max(0)) / 2 if m.any() else np.array([x, y, z], float)
+        c[axis] = at
+        return c
+    J = {}
+    for d, x in (('L', 1), ('R', -1)):
+        J['shoulder' + d] = mid('uarm.' + d, x * s, L['arm_y'], L['arm_z'])
+        J['shoulder' + d][0] = x * s
+        J['elbow' + d] = mid('farm.' + d, x * elbow, L['arm_y'], L['arm_z'])
+        J['wrist' + d] = mid('hand.' + d, x * wrist, L['arm_y'], L['arm_z'])
+        J['hip' + d] = mid('thigh.' + d, x * L['leg_x'], L['leg_y'], L['hip'])
+        J['knee' + d] = mid('shin.' + d, x * L['leg_x'], L['leg_y'] - 0.01, L['knee'])
+        J['ankle' + d] = mid('foot.' + d, x * L['leg_x'], L['leg_y'], L['ankle'])
+    for k in ('shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'):
+        a, b = J[k + 'L'], J[k + 'R']
+        J[k + 'L'] = np.array([(abs(a[0]) + abs(b[0])) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2])
+        J[k + 'R'] = J[k + 'L'] * (-1, 1, 1)
+    J['spine'], J['neck'], J['head'] = (mid(b, 0.0, y, z) * (0, 1, 1) for b, y, z in
+                                        (('spine', L['leg_y'], L['hip'] + HIPS * H), ('neck', L['arm_y'], L['neck']),
+                                         ('head', L['arm_y'], L['head'])))
+    t = lambda p: tuple(round(float(c), 6) for c in p)
+    out = {'hips': (t((0.0, (J['hipL'][1] + J['hipR'][1]) / 2, J['hipL'][2])), t(J['spine'])),
+           'spine': (t(J['spine']), t(J['neck'])), 'neck': (t(J['neck']), t(J['head'])),
+           'head': (t(J['head']), t((0.0, J['head'][1], H)))}
+    for d, x in (('L', 1), ('R', -1)):
+        w, a = J['wrist' + d], J['ankle' + d]
+        out.update({'uarm.' + d: (t(J['shoulder' + d]), t(J['elbow' + d])), 'farm.' + d: (t(J['elbow' + d]), t(w)),
+                    'hand.' + d: (t(w), t((x * L['hand_x'], w[1], w[2]))),
+                    'thigh.' + d: (t(J['hip' + d]), t(J['knee' + d])), 'shin.' + d: (t(J['knee' + d]), t(a)),
+                    'foot.' + d: (t(a), t((a[0], L['toe_y'], 0.02 * H)))})
+    return out
 
 
 # ---------------------------------------------------------------- the tear metrics

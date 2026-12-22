@@ -42,7 +42,7 @@ from import_model import NoSuch, Refused, _active, points, verts, write_json
 from kit import body
 
 KIND = {'A': 'rigid_parts', 'B': 'auto_weights', 'C': 'external'}
-FIT_A = 'rig A shoulder clearance v1'
+FIT_A = 'rig A shoulder clearance, joints on seams v1'
 SAME = 0.001                    # landmarks and rest bones: this close (m) is the same
 TOP = 0.02                      # the mesh's top within this of the height (#14's contract)
 ARM = ('uarm.', 'farm.', 'hand.')
@@ -324,12 +324,11 @@ def cut(mesh, L):
         loose = len(mine - {x for e in extra for x in e.verts})
         if loose:
             unclosed[f'{meshfit.ZONES[z]} {"xz"[axis // 2]}={at:.4f}'] = loose
+        near = es[0].link_faces[0]                   # the part's side, before its cap is there
+        out = -1.0 if sum(e.link_faces[0].calc_center_median()[axis] - at for e in es) > 0 else 1.0
         no = Vector((1, 0, 0) if axis == 0 else (0, 0, 1))
         made = [f for f in bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=es + list(extra), normal=no)['geom']
                 if isinstance(f, bmesh.types.BMFace)]
-        near = es[0].link_faces[0]
-        side = sum(e.link_faces[0].calc_center_median()[axis] - at for e in es)
-        out = -1.0 if side > 0 else 1.0                                         # away from the part's side
         for f in made:
             f[zl], f[part], f.material_index, f.smooth = z, near[part], near.material_index, False
             f.normal_update()
@@ -366,10 +365,23 @@ def cut(mesh, L):
             'zones': {name: int(np.count_nonzero(zone == k)) for k, name in enumerate(meshfit.ZONES)}}
 
 
-def to_kit_rest(mesh, rec):
-    """The cut T-pose mesh turned to the record's rest pose (the docstring's step 3); returns how far the turned rig's
-    bones are from the record's (m)"""
-    arm = armature('rig-tpose', tpose_bones(rec))
+def rest_bones(tpose):
+    """The T-pose bones with each arm turned to hang along the kit's rest arm, the shoulder and each bone's length kept
+    (as body.from_landmarks turns them)"""
+    out = dict(tpose)
+    for s, _ in body.SIDES:
+        p = Vector(tpose['uarm.' + s][0])
+        for n in ARM:
+            h0, t0 = (Vector(c) for c in body.BONES[n + s][:2])
+            q = p + (t0 - h0).normalized() * (Vector(tpose[n + s][1]) - Vector(tpose[n + s][0])).length
+            out[n + s], p = (tuple(p), tuple(q)), q
+    return out
+
+
+def to_kit_rest(mesh, tpose, rec):
+    """The cut T-pose mesh turned to the record's rest pose (the docstring's step 3): an armature in the T-pose, each arm
+    bone turned onto the record's, the pose applied. Returns how far the turned rig's bones are from the record's (m)"""
+    arm = armature('rig-tpose', tpose)
     md = deform(mesh, arm)
     for s, _ in body.SIDES:
         for n in ARM:
@@ -542,19 +554,23 @@ def save(mesh, folder, cid, n, record, info):
 
 def path_a(mesh, height, folder, info):
     """Steps 1 to 3 on the T-pose mesh; returns (the new proportions, the turned rig's distance from them)"""
-    me = mesh.data
     p = points(mesh)
     L = meshfit.bands(p, meshfit.landmarks(p))
     info['landmarks_from_import'] = dict(zip(('key', 'm'), same_landmarks(L, folder)))
-    L = meshfit.clearance(p, meshfit.snap_head(verts(mesh), *faces_of(me), L))
+    L = meshfit.clearance(p, meshfit.snap_head(verts(mesh), *faces_of(mesh.data), L))
     info.update(head_snap=round(L['head_snap'], 5), arm_half=round(L['arm_half'], 5),
                 shoulder_x={'line': round(L['torso_x'], 5), 'joint': round(L['shoulder_x'], 5)})
-    new = body.from_landmarks(L, height, fit=FIT_A)
+    info['cut'] = cut(mesh, L)
+    tpose = meshfit.seam_joints(verts(mesh), weights(mesh).argmax(1), seams(mesh.data), L)
+    was = tpose_bones(body.from_landmarks(L, L['H']))
+    info['joints_from_landmarks_m'] = {b: round(math.dist(tpose[b][0], was[b][0]), 4) for b in body.BONES}
+    new = dict(body.from_rest_bones(rest_bones(tpose), height, 'landmarks'), fit=FIT_A,
+               **{k: round(L[k] + (L['leg_y'] - tpose['thigh.L'][0][1] if k == 'thigh_r' else 0), 5)
+                  for k in ('thigh_r', 'half_width', 'half_depth') if k in L})
     probs = body.check(new, height)
     if probs:
         raise Refused('the path A proportions have problems: ' + '; '.join(probs))
-    info['cut'] = cut(mesh, L)
-    return new, to_kit_rest(mesh, new)
+    return new, to_kit_rest(mesh, tpose, new)
 
 
 def run(A):
@@ -598,7 +614,8 @@ def run(A):
     info.update(static=static, joint_test=tests, limits=meshfit.LIMITS[kind], failed=failed,
                 vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
     save(mesh, folder, A.cid, n, record, info)
-    for k in ('landmarks_from_import', 'head_snap', 'arm_half', 'shoulder_x', 'cut', 'rest_bones_off_m', 'static', 'seconds'):
+    for k in ('landmarks_from_import', 'head_snap', 'arm_half', 'shoulder_x', 'joints_from_landmarks_m', 'cut',
+              'rest_bones_off_m', 'static', 'seconds'):
         print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
     for name, ms in tests.items():
         print(f'RIG joint {name} ' + ' '.join(f'{k} {m["value"]}{"" if m["ok"] else " FAIL"}' for k, m in ms.items() if k != 'joints'))
