@@ -1173,7 +1173,8 @@ def offer_d(A, n):
     return [NEXT, 'path D, on the Mac: ' + rig_meshy.rig_d(film, A.cid, n, '--export'),
             f'then: tools/blender/rig_meshy.py quote {film} --cid {A.cid} --version {n} (a card asks for the go)',
             f'after the go: tools/blender/rig_meshy.py run {film} --quote <its quote id>, then on the Mac: '
-            + rig_meshy.rig_d(film, A.cid, n, '--rigged', rig_meshy.rigged_name(A.cid, n) + '.glb', '--bends', A.bends)]
+            + rig_meshy.rig_d(film, A.cid, n, '--rigged', rig_meshy.rigged_name(A.cid, n) + '.glb', '--bends',
+                                       os.path.relpath(os.path.abspath(A.bends)))]
 
 
 def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0, rig=None):
