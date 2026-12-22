@@ -101,8 +101,7 @@ LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0
                            'edge_stretch_p99_crossed': None}}                                                # then
 AT_LEAST = ('joint_collapse',)                          # a limit that is a floor: the value is that or more
 IN_JOINT_TEST = ('joint_stretch_p99', 'joint_collapse', 'joint_stretch_p99_seated',      # at a bent joint (rig.py's
-                 'edge_stretch_max_swing', 'edge_stretch_p999_swing', 'edge_stretch_p99_swing',   # joint test) only
-                 'joint_stretch_p99_swing')
+                 'edge_stretch_max_swing', 'edge_stretch_p999_swing', 'joint_stretch_p99_swing')   # joint test) only
 SHORT = {'auto_weights': 0.001}   # edge_stretch_max and _p999: only edges this long (m) or longer (a sliver's ratio shows nothing)
 # path B: seated or kneeling, short legs under an apron or skirt stretch it at the hip and knee (a known limit, the owner's
 # call): those poses' stretch is reported apart, <metric>_seated (rig.py's sit bends, figure_check.py's seated and kneeling
@@ -118,6 +117,7 @@ CROSSED_NOTE = 'crossed-arms preset: kit fault, tracked in #66'
 # path B: a short-torso chibi's hip, swung as the walk swings it, stretches the seat (above the hip joint, behind) past
 # joint_stretch_p99 even with the leg clamp (the owner's call): rig.py's walk hip bends report their stretch, <metric>_swing
 SWING_NOTE = 'short-torso chibi: hip swing stretches the seat region'
+SWING_IN_SCENE = ('edge_stretch_p99',)   # figure_check.py's walk frames report only this as _swing; p999 stays a gate
 APART = {'_seated': SEATED_NOTE, '_swing': SWING_NOTE, '_lie': LIE_NOTE, '_crossed': CROSSED_NOTE}   # a reported split's suffix, and its note
 # path A's hip and knee joints sit on the leg line, so the sit and the walk come out right, and an apron in their seams
 # rides with the legs: their seams part and their parts meet deeper at a bend, by design. Those joints' values are

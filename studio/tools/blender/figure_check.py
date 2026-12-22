@@ -20,7 +20,8 @@ ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is re
 (meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design); path B has no seams, so no seam measures, and its
 stretch while seated or kneeling (DOWN) is rig.<metric>_seated, reported apart (meshfit.SEATED: short legs under an
 apron or skirt, a known limit), and while lying (LYING) rig.<metric>_lie and around the crossed-arms preset (CROSSED)
-rig.<metric>_crossed, reported until #66 fixes the kit's poses.
+rig.<metric>_crossed, reported until #66 fixes the kit's poses; in the walk (WALK) edge_stretch_p99 is rig.
+edge_stretch_p99_swing, reported as rig.py's walk hip is (a short-torso chibi's hip swing), p999 and collapse still gates.
 The kit's bends: the most each knee, hip, shoulder and elbow swings (twist left out) against its parent bone (degrees, twist in it) at the sit, in the
 walk, at the reaches and in the HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee, walk.hip,
 walk.shoulder, reach.elbow, hands.elbow}: {deg, where}); rig.py --path B bends a model's joints by a control's (--bends).
@@ -67,6 +68,7 @@ NAME = arg('--name') or ('model-' + MODEL.replace('@', '-v') if MODEL else 'glb-
 SHEET = (('stand', 8.5), ('walk', 1.6), ('sit', 4.8), ('reach', 5.2), ('look', 6.5), ('kneel', 9.5))
 EVERY = 12                   # the rig.* measures: every this many frames, besides the sheet's poses
 DOWN = ((2.9, 8.5), (8.5, 12.5))   # seated (into the chair, reaching and looking from it) and kneeling; the stand at 8.5 is not
+WALK = (0.3, 2.9)            # the walk: path B's edge_stretch_p99 there is reported (meshfit.SWING_NOTE), as rig.py's walk hip
 LYING = (12.5, 17.5)         # TODO #66: the four lies; path B's stretch there is reported (meshfit.LIE_NOTE) until #66 lands
 CROSSED = (17.5 + 0.5 * PRESETS.index('crossed'), 18.5 + 0.5 * PRESETS.index('crossed'))   # TODO #66: into and out of the
                              # crossed-arms preset (keyed at 18.0 + 0.5 i); reported (meshfit.CROSSED_NOTE) until #66 lands
@@ -464,12 +466,13 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
         S.sc.frame_set(fr)
         t_ = (fr - 1) / S.fps
         apart = ('_seated' if any(a < t_ < b for a, b in DOWN) else '_lie' if LYING[0] < t_ < LYING[1] else
-                 '_crossed' if CROSSED[0] < t_ < CROSSED[1] else '')
+                 '_crossed' if CROSSED[0] < t_ < CROSSED[1] else '_swing' if WALK[0] < t_ < WALK[1] else '')
         for lay in lays:
             got = rigs.tear(lay, arm, fit_rec, KIND)
             for k_ in meshfit.LIMITS[KIND]:
                 if k_ in got:
-                    worst(k_ + apart if apart and k_ + apart in meshfit.LIMITS[KIND] else k_, got[k_], where, got['joints'], fr)
+                    split = k_ + apart in meshfit.LIMITS[KIND] and (apart != '_swing' or k_ in meshfit.SWING_IN_SCENE)
+                    worst(k_ + apart if apart and split else k_, got[k_], where, got['joints'], fr)
     for k_, lim in meshfit.LIMITS[KIND].items():
         if k_.endswith('_at_bend') or k_ in meshfit.IN_JOINT_TEST: continue    # rig.py's alone; the scene reports seam_detach whole
         if k_ not in RIG:

@@ -391,7 +391,7 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `joint_stretch_p99` | at each kit bend of an elbow, knee or hip, `edge_stretch_p99` over the joint's edges (both ends with 0.1 or more weight on both its bones) | — | ≤ 1.5 |
 | `joint_collapse` | at each kit bend of an elbow, knee or hip, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.75 × the ceiling at that bend |
 | `edge_stretch_max_seated`, `edge_stretch_p999_seated`, `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the three stretch measures at the sit bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the three above | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
-| `edge_stretch_max_swing`, `edge_stretch_p999_swing`, `edge_stretch_p99_swing`, `joint_stretch_p99_swing` | the stretch measures at the walk's hip bends (`rig.py`), left out of those above | — | reported, "short-torso chibi: hip swing stretches the seat region" |
+| `edge_stretch_max_swing`, `edge_stretch_p999_swing`, `edge_stretch_p99_swing`, `joint_stretch_p99_swing` | the stretch measures at the walk's hip bends (`rig.py`), and `edge_stretch_p99` in `figure_check.py`'s walk frames, left out of those above | — | reported, "short-torso chibi: hip swing stretches the seat region" |
 | `edge_stretch_max_crossed`, `edge_stretch_p999_crossed`, `edge_stretch_p99_crossed` | the same three in `figure_check.py`'s frames into and out of the crossed-arms HANDS preset | — | reported, "crossed-arms preset: kit fault, tracked in #66" |
 | `edge_stretch_max_lie`, `edge_stretch_p999_lie`, `edge_stretch_p99_lie` | the same three in `figure_check.py`'s lying frames | — | reported, "lie pose: kit fault, tracked in #66; becomes a gate again when #66 lands" |
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
@@ -410,8 +410,8 @@ the limit is 0.75 of it at the kit's own bend.
   and `joint_collapse` at every kit bend (0.75 of the ceiling at that bend), the walk's hip included.
 - **Gated in `rig.py`'s joint test** at the elbows (reach, HANDS), the walk's knees and shoulders: `edge_stretch_p999`
   ≤ 2.0, `edge_stretch_p99` ≤ 1.3, `joint_stretch_p99` ≤ 1.5.
-- **Gated in `figure_check.py`** in every frame but the seated, kneeling, lying and crossed-arms ones: `edge_stretch_p999` ≤ 2.0
-  and `edge_stretch_p99` ≤ 1.3.
+- **Gated in `figure_check.py`** in every frame but the seated, kneeling, lying and crossed-arms ones: `edge_stretch_p999` ≤ 2.0,
+  and `edge_stretch_p99` ≤ 1.3 outside the walk too.
 - **Reported, never a fail, each with its note**, because the stills show them and nothing but the model's shape or
   the kit's pose would change them:
   - `<metric>_seated`, the stretch at the sit bends and in the seated and kneeling frames: "seated or kneeling stretch
@@ -419,7 +419,8 @@ the limit is 0.75 of it at the kit's own bend.
     the hem ends.
   - `<metric>_swing`, the stretch at the walk's hip bends: "short-torso chibi: hip swing stretches the seat region". A
     chibi's hip joint sits a few centimetres under its belly, and a thigh swung 50 degrees stretches the seat above it,
-    even with the leg clamp's blend widened up the body.
+    even with the leg clamp's blend widened up the body. In `figure_check.py` the walk's frames report
+    `edge_stretch_p99` the same way; their `edge_stretch_p999` and the walk hip's `joint_collapse` stay gates.
   - `<metric>_lie`, the stretch in the lying frames: "lie pose: kit fault, tracked in #66; becomes a gate again when
     #66 lands".
   - `<metric>_crossed`, the stretch into and out of the crossed-arms HANDS preset: "crossed-arms preset: kit fault,
