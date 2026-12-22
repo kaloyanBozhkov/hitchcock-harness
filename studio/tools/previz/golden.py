@@ -9,12 +9,15 @@ examples/minimal/film.json), and takes the scene's run() over: the real run() in
   - every camera object's and camera datablock's keys, and each shot's pos, yaw, pitch, lens, f-stop, subject and focus object;
   - the PLAN; each figure's rest bones and scale; a SHA-256 of each of its parts (vertices, parent bone, parent inverse);
   - each figure's evaluated bone heads and tails every 6 frames ("pose");
-  - <G>-facts.json without written, built_from, script and seconds (they name the run, not the scene).
+  - <G>-facts.json without written, built_from, script and seconds (they name the run, not the scene);
+  - every `previz kit:` line the scene printed, its seconds written as N (a run's timing) and the location's shared-file
+    lines left out (whether that file was built or opened depends on the runs before, not on the scene). The out-of-reach
+    WARN of reach() (#14) is left out too: it is the one line the kit adds, and only for a point past the arm's reach.
 Floats are written as repr, so equal JSON is equal numbers. --capture writes the file (never under tools/: the runner's
 rule; copy it there and commit it). --compare prints GOLDEN SAME, or GOLDEN DIFF <file>: and the first 20 differences, and
 exits 1. The pose samples alone may differ by --pose-tol metres (default 0): the spread two captures of the same kit showed.
 A capture made on another Blender version is refused."""
-import json, hashlib, os, struct, sys
+import json, hashlib, os, re, struct, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -27,6 +30,20 @@ from kit.core import S, ARGV, arg, fcurves
 MINIMAL = os.path.join(HERE, 'examples', 'minimal', 'film.json')
 EVERY = 6                                     # pose samples: every 6th frame
 DROP = ('written', 'built_from', 'script', 'seconds')
+NOT_SCENE = re.compile(r' shared file |^previz kit: WARN \S+ reach at ')    # the shared file's state; #14's reach WARN
+
+
+class Tee(object):
+    def __init__(self, out): self.out = out; self.buf = []
+    def write(self, s): self.buf.append(s); return self.out.write(s)
+    def flush(self): self.out.flush()
+    def __getattr__(self, k): return getattr(self.out, k)
+
+
+def kit_lines():
+    """the scene's `previz kit:` lines, seconds as N, the shared file's and #14's reach WARN left out"""
+    return [re.sub(r'\d+(\.\d+)? s\b', 'N s', l) for l in ''.join(TEE.buf).splitlines()
+            if l.startswith('previz kit:') and not NOT_SCENE.search(l)]
 
 
 def kit_commit():
@@ -90,7 +107,7 @@ def capture():
     with open(os.path.join(S.outdir, '%s-facts.json' % S.gen)) as fh: facts = json.load(fh)
     for k_ in DROP: facts.pop(k_, None)
     return dict(meta=dict(blender=bpy.app.version_string, kit_commit=kit_commit(), scene=os.path.relpath(SCENE, HERE), gen=S.gen),
-                figures=figs, shots=shots, plan=[list(p) for p in PLAN], pose=pose, facts=facts)
+                figures=figs, shots=shots, plan=[list(p) for p in PLAN], pose=pose, facts=facts, printed=kit_lines())
 
 
 def diff(a, b, path='', out=None, tol=0.0, worst=None):
@@ -142,6 +159,7 @@ fj = os.path.join(os.path.abspath(arg('--film')), 'previz', 'film.json')
 if not os.path.exists(fj):
     os.makedirs(os.path.dirname(fj), exist_ok=True)
     with open(MINIMAL) as a, open(fj, 'w') as b: b.write(a.read())
+TEE = Tee(sys.stdout); sys.stdout = TEE
 REAL_RUN = output.run
 kit.run = output.run = take_over
 with open(SCENE) as fh: code = compile(fh.read(), SCENE, 'exec')

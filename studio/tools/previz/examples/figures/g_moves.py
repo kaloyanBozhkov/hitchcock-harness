@@ -1,5 +1,5 @@
 """Every figure helper in one scene, for the golden check (tools/previz/golden.py): kneel in its three styles, lie on its four
-sides, sit, walk, turn, every HANDS preset, head_turn, look_at, a reach in reach and one out of it, a shot focused on a
+sides, sit, walk, turn, every HANDS preset, head_turn, look_at, a reach in reach and one out of it, a grip, a shot focused on a
 figure, figures at 1.20, 1.68, 1.84 and 1.95 m and a broader build, and a location with a people file and a crowd group (the
 shared file). It copies L01-people.json beside it into the film (previz/rooms/) before location() reads it.
     .venv/bin/python tools/previz/blender_run.py tools/previz/examples/figures/g_moves.py -- --film <scratch film> --facts
@@ -35,6 +35,7 @@ stand(anna, 10.5, loc=(1.0, 0.6), facing=90, hands='wrists_front')
 sit(ben, 0.0, R.seat('chair'), hands='lap')
 look_at(ben, 1.0, CUP)
 reach(ben, 2.0, 'R', CUP)
+grip(prop('CUP'), ben, 'R', 2.5)                           # the cup in his fist (a hand's bones place it)
 hands(ben, 3.0, 'lap')
 look_at(ben, 4.0, FAR, hold=5.0)
 reach(ben, 5.0, 'L', FAR)
