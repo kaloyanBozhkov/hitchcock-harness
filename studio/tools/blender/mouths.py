@@ -37,6 +37,7 @@ INK_PX = 5                               # smooth: the ink line's width (px at 2
 LID_W = {'pixel': 16, 'smooth': 256}     # a lid image's width (px); its height keeps the lid's shape
 LID_SPAN = 0.8                           # the lid's line spans this share of each half of the lid (the eye's box)
 LID_SAG = 0.4                            # smooth: the arc's middle this much (card units) below its ends
+LID_INK = 0.08                           # smooth: the arc this share of the lid's height wide (INK_PX at least)
 
 # pixel: '.' the backing, '#' the mouth, 'o' a tooth; 8 rows of 16
 PIXEL = {
@@ -191,7 +192,7 @@ def lid_size(art, w, h):
 def lid(art, skin, ink, size):
     """A closed lid, (h, w, 4), rows from the top: the backing (as draw()'s), and across its middle the lid's line over
     LID_SPAN of each half: pixel art a 1-row bar in the skin x DARK, smooth art a downward arc (its middle LID_SAG
-    below its ends) INK_PX wide in ink"""
+    below its ends) LID_INK of its height wide (INK_PX at least) in ink"""
     w, h = size
     px = _backing(size, skin, art)
     nx, ny = _grid(size)
@@ -201,5 +202,5 @@ def lid(art, skin, ink, size):
         return px
     centre = LID_SAG * (nx / LID_SPAN) ** 2 - LID_SAG / 2
     d = np.abs(ny - centre) * h / 2                     # px from the arc, up and down
-    _paint(px, ink, on * np.clip(INK_PX / 2 + 0.5 - d, 0.0, 1.0))
+    _paint(px, ink, on * np.clip(max(INK_PX, LID_INK * h) / 2 + 0.5 - d, 0.0, 1.0))
     return px
