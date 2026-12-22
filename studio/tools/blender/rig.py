@@ -42,16 +42,19 @@ Path B, in this order, on the T-pose mesh (the proportions stay as the import wr
   1. welded: vertex pairs one point at rest (meshfit.coincident) merged as the import merges (a user .blend that skipped
      it), the pairs before and after counted;
   2. the weights: the record's bones laid out in the T-pose, the arms along the mesh's arm line (meshfit.tpose_angle),
-     and Blender's bone heat on the mesh. It failed when a vertex has no weight, a kit bone has no vertex at 0.5 or more,
-     or a face's corners share no bone (disjoint_faces); then the proxy: a voxel remesh of a copy (its largest dimension
-     / 90), heat weights on it, a Data Transfer to the mesh (nearest face, interpolated; groups by name), and once more
-     at / 60 when a vertex is still left with none. check/rig.json says which won: heat, proxy/90 or proxy/60;
-  3. cleaned (meshfit.clean): the head clamp, the leg clamp, coincident vertices tied, 6 influences, the zero-weight fill;
+     and Blender's bone heat on the mesh. A try fails when a vertex has no weight, a kit bone has no vertex at 0.5 or
+     more (weak_bones), or a face's corners share no bone (disjoint_faces); then the proxy: a voxel remesh of a copy
+     (its largest dimension / 90), heat weights on it, a Data Transfer to the mesh (nearest face, interpolated; groups by
+     name), and, while it still fails, once more at / 60. The try with the fewest faults is kept, heat on a tie;
+     check/rig.json says which (heat, proxy/90 or proxy/60) and weak_bones_after, the cleaned weights' (a static gate);
+  3. cleaned (meshfit.clean): the head clamp (a hand left alone when nearer its arm's bones than the head bone), the leg
+     clamp, coincident vertices tied, 6 influences, the zero-weight fill;
   4. to_kit_rest() turns the arms to the record's rest pose with those weights and the skinning; the groups are kept;
-  5. the joint test at the kit's bends (kit_tests(): each of --bends' sit knee and hip, walk knee, hip and shoulder, reach and hands
-     elbow, on both sides, the way the kit bends it), with joint_stretch_p99 and joint_collapse at each (meshfit.LIMITS
-     auto_weights: joint_collapse at least 0.75 of meshfit.collapse_ceiling at that bend and skinning; at the sit
-     bends and the walk's hip bends the stretch is reported, <metric>_seated and _swing, meshfit.APART);
+  5. the joint test at the kit's bends (kit_tests(): --bends' sit and kneel knee and hip, walk knee, hip and shoulder,
+     reach and hands elbow, on both sides, the way the kit bends it), with joint_stretch_p99 and joint_collapse at each
+     (meshfit.LIMITS auto_weights: joint_collapse at least 0.75 of meshfit.collapse_ceiling at that bend and skinning;
+     the p99 stretch of the lower body's edges is reported at the sit and kneel bends, _seated, and the walk's hip
+     bends, _swing: meshfit.APART);
   6. the contract (every vertex's weights add up to 1, at most 6 bones) and save(): the mesh, model.json with rig
      {kind: auto_weights, skinning} and checks.weights pass. Past a limit nothing is rigged: rig stays null and the .blend the
      unrigged import (so the beauty pass's bind() refuses it); model.json gets checks.weights fail and check/rig.json
@@ -148,8 +151,9 @@ def refusal(rec, kind, folder):
     if rec['checks'].get('proportions') != 'pass':
         imp = imported(folder)
         why = imp['proportions'].get('why') if isinstance(imp.get('proportions'), dict) else None
-        return (f'checks.proportions is {rec["checks"].get("proportions")} ({why or "no reason in check/import.json"}): '
-                'the rig paths need a measured T-pose; use path D (#34) or a rig of your own (path C, #13)'
+        fallback = 'use path D (#34) or a rig of your own (path C, #13)'
+        return (f'checks.proportions is {rec["checks"].get("proportions")}: {why or "no reason in check/import.json"}'
+                + ('' if why and 'path D' in why else '; the rig paths need a measured T-pose: ' + fallback)
                 + ('; ' + OPEN if imp.get('open') else ''))
     if kind == 'external':
         return 'an external rig is bound by its bone map (path C, #13; not yet here)'
@@ -454,10 +458,10 @@ class Layout(object):
         self.face_zone = self.zone[self.verts[self.start[:-1]]]
 
     def static(self, rec, kind):
-        """zero_weight, disjoint_faces, head_flaps (the head base and top from the record, metres)"""
+        """zero_weight, weak_bones (how many), disjoint_faces, head_flaps (the head base and top from the record, metres)"""
         under, above = meshfit.FLAPS[kind]
         hb = rec['bones']['head'][0][2]
-        return {'zero_weight': meshfit.zero_weight(self.W),
+        return {'zero_weight': meshfit.zero_weight(self.W), 'weak_bones': len(meshfit.weak_bones(self.W)),
                 'disjoint_faces': meshfit.disjoint_faces(self.W, self.start, self.verts),
                 'head_flaps': meshfit.head_flaps(self.rest, self.W, hb, rec['head_top'], under, above)}
 
@@ -495,11 +499,29 @@ def at_bend(got, kind):
     return out
 
 
-def tear(lay, arm, rec, kind='rigid_parts'):
-    """The posed tear metrics of lay's mesh as arm poses it now: edge_stretch_max, edge_stretch_p99, crack_max,
+def stretch99(lay, posed, edges, key, end, rec, kind):
+    """{key: the 99th percentile stretch over edges (the kind's SHORT floor)}; for a split end (meshfit.LOCAL: seated,
+    swung) key over the edges it leaves gated and key + end over the lower ones (meshfit.lower_edges)"""
+    short = meshfit.SHORT.get(kind, meshfit.COINCIDENT)
+    p99 = lambda e: meshfit.edge_stretch(lay.rest, posed, e, 99, least=short)
+    if end not in meshfit.LOCAL:
+        return {key: p99(edges)}
+    low = meshfit.lower_edges(edges, lay.zone, lay.rest, rec['bones']['hips'][1][2])
+    return {key: p99(edges[~low]), key + end: p99(edges[low])}
+
+
+def apart(got, end):
+    """got with a whole-body split's metrics as <metric><end> (meshfit.APART: _crossed SPLIT, _lie LIE_SPLIT)"""
+    keys = meshfit.LIE_SPLIT if end == '_lie' else meshfit.SPLIT if end and end not in meshfit.LOCAL else ()
+    return {k + end if k in keys else k: v for k, v in got.items()}
+
+
+def tear(lay, arm, rec, kind='rigid_parts', end=''):
+    """The posed tear metrics of lay's mesh as arm poses it now: edge_stretch_max, edge_stretch_p999 and _p99, crack_max,
     head_rigid (the vertices above the head base by the kind's FLAPS share of the head: path B's head clamp),
     seam_detach, penetration_outside_joint and joint_overlap (each joint's in "joints"); the last three None for a mesh
-    with no rig_seam attribute (no seams to find the joints' balls and loops by: path B's)"""
+    with no rig_seam attribute (no seams to find the joints' balls and loops by: path B's). end: path B's split of the
+    pose (meshfit.APART), '' for none"""
     mesh = lay.mesh
     posed = posed_verts(mesh)
     m, mi = _local(mesh, arm)
@@ -511,11 +533,12 @@ def tear(lay, arm, rec, kind='rigid_parts'):
     short = meshfit.SHORT.get(kind, meshfit.COINCIDENT)
     got = {'edge_stretch_max': meshfit.edge_stretch(lay.rest, posed, lay.edges, least=short),
            'edge_stretch_p999': meshfit.edge_stretch(lay.rest, posed, lay.edges, 99.9, least=short),
-           'edge_stretch_p99': meshfit.edge_stretch(lay.rest, posed, lay.edges, 99),
+           **stretch99(lay, posed, lay.edges, 'edge_stretch_p99', end, rec, kind),
            'crack_max': meshfit.crack_max(lay.rest, posed, lay.W),
            'head_rigid': meshfit.head_rigid(lay.rest, posed, M, hb + meshfit.FLAPS[kind][1] * (rec['head_top'] - hb))}
     if not lay.seam.any():                           # no rig_seam (not cut by path A): no seams to measure by
-        return dict(got, seam_detach=None, penetration_outside_joint=None, joint_overlap=None, joints={'note': 'no seams'})
+        return apart(dict(got, seam_detach=None, penetration_outside_joint=None, joint_overlap=None,
+                          joints={'note': 'no seams'}), end)
     detach = meshfit.seam_detach(lay.rest, posed, lay.zone, lay.seam)
     balls = meshfit.joint_balls(lay.rest, lay.zone, lay.seam, rest_pivot)
     co = posed.tolist()
@@ -555,9 +578,9 @@ def worst_edges(lay, posed, kind, n=20):
     return out
 
 
-def bend(lay, arm, child):
-    """joint_stretch_p99 and joint_collapse at the joint of child (its parent's and its own bone) as arm poses it now,
-    over the joint's region (meshfit.joint_region; its vertices counted in joint_region)"""
+def bend(lay, arm, child, rec, kind, end=''):
+    """joint_stretch_p99 (split as stretch99 splits) and joint_collapse at the joint of child (its parent's and its own
+    bone) as arm poses it now, over the joint's region (meshfit.joint_region; its vertices counted in joint_region)"""
     parent = meshfit.PARENT[child]
     m, _ = _local(lay.mesh, arm)
     region = meshfit.joint_region(lay.W, parent, child)
@@ -565,7 +588,7 @@ def bend(lay, arm, child):
     pb = [arm.pose.bones[parent], arm.pose.bones[child]]
     rest = [tuple(np.array(m @ p) for p in (b.bone.head_local, b.bone.tail_local)) for b in pb]
     now = [tuple(np.array(m @ p) for p in (b.head, b.tail)) for b in pb]
-    return {'joint_stretch_p99': meshfit.edge_stretch(lay.rest, posed, meshfit.region_edges(lay.edges, region), 99),
+    return {**stretch99(lay, posed, meshfit.region_edges(lay.edges, region), 'joint_stretch_p99', end, rec, kind),
             'joint_collapse': meshfit.joint_collapse(lay.rest, posed, region, rest, now),
             'joint_region': int(np.count_nonzero(region))}
 
@@ -589,25 +612,36 @@ def judged(values, kind, limits=None):
     return out
 
 
-def apart(got, kind, end):
-    """got with the kind's SEATED stretch metrics as <metric><end> (reported apart: a sit bend's _seated, the walk hip's
-    _swing)"""
-    keys = meshfit.SEATED.get(kind, ())
-    return {k + end if k in keys else k: v for k, v in got.items()}
+def split_of(name):
+    """A path B joint test's split (meshfit.APART): the sit and the kneel _seated, the walk's hip _swing, else none"""
+    return '_seated' if name.startswith(('sit.', 'kneel.')) else '_swing' if name.startswith('walk.hip.') else ''
 
 
 def kit_tests(bends):
     """Path B's joint test from a control's figure-check.json "bends": each on both sides, (name, bone, towards,
-    degrees), bent the way the kit bends that joint"""
-    out = []
+    degrees), bent the way the kit bends that joint; a bend the same as one before it (bone, degrees and split) once.
+    Refused, one line, for a bend path B does not know"""
+    out, seen = [], set()
     for k, b in sorted(bends.items()):
-        bone, towards = BENT[k.split('.')[1]]
-        out += [(f'{k}.{s}', bone + s, towards, round(float(b['deg']), 1)) for s in 'LR']
+        joint = k.split('.')[-1]
+        if joint not in BENT:
+            raise Refused(f'--bends: {k} is not a bend path B knows (its joint is one of {", ".join(sorted(BENT))})')
+        bone, towards = BENT[joint]
+        deg = round(float(b['deg']), 1)
+        if (bone, deg, split_of(k + '.')) in seen:
+            continue
+        seen.add((bone, deg, split_of(k + '.')))
+        out += [(f'{k}.{s}', bone + s, towards, deg) for s in 'LR']
     return tuple(out)
 
 
-def control_bends(path, height):
-    """The "bends" of a grey control's figure-check.json made at this height; Refused when it has none"""
+CONTROL_KEYS = ('hip_h', 'leg', 'arm', 'ankle_h', 'thigh_r', 'head_len', 'eyes')   # a control's proportions, checked
+SAME_BODY = 1e-3                # body units (1.70 m tall): a control's proportion this close is the version's
+
+
+def control_bends(path, height, P):
+    """The "bends" of a grey control's figure-check.json made at this height and the version's proportions P (the record);
+    Refused when it has none, is the mannequin's, or its proportions differ"""
     try:
         with open(path, encoding='utf-8') as fh:
             ctl = json.load(fh)
@@ -618,6 +652,15 @@ def control_bends(path, height):
                       '--proportions <model.json> --height <h>)')
     if abs(float(ctl.get('height') or 0) - height) > 0.01:
         raise Refused(f'--bends: the control is {ctl.get("height")} m tall, the model {height} m')
+    if not ctl.get('proportions'):
+        raise Refused(f'--bends: {os.path.basename(path)} is the mannequin\'s run; make the control with the version\'s '
+                      'proportions (figure_check.py --proportions <its model.json> --height <h>)')
+    want = body.from_record(P, height)
+    off = [k for k in CONTROL_KEYS if not np.allclose(np.asarray(ctl['proportions'].get(k, np.nan), float),
+                                                       np.asarray(want[k], float), atol=SAME_BODY)]
+    if off:
+        raise Refused(f'--bends: the control\'s proportions are not this version\'s ({", ".join(off)} differ); make it '
+                      'with --proportions <its model.json>')
     return ctl['bends']
 
 
@@ -634,19 +677,16 @@ def joint_test(mesh, rec, kind, tests=TESTS, skinning='lbs'):
         d = (pb.tail - pb.head).normalized()
         axis = Vector(towards) if bone == 'neck' else d.cross(Vector(towards)).normalized()
         turn_bone(arm, bone, about(pb.head, axis, deg))
-        got = tear(lay, arm, rec, kind)
+        end = split_of(name) if kind == 'auto_weights' else ''
+        got = tear(lay, arm, rec, kind, end)
         if bone.startswith(('farm.', 'shin.', 'thigh.')) or (bone.startswith('uarm.') and kind == 'auto_weights'):
-            got.update(bend(lay, arm, bone))
+            got.update(bend(lay, arm, bone, rec, kind, end))
             got['joints'] = dict(got['joints'], joint_region=got.pop('joint_region'))
         lim = dict(meshfit.LIMITS[kind])
         if 'joint_collapse' in got and kind == 'auto_weights':   # a share of the skinning's ceiling at this bend
             lim['joint_collapse'] = round(lim['joint_collapse'] * meshfit.collapse_ceiling(deg, skinning), 4)
         if kind == 'auto_weights':                              # the true max is reported: its edges beside it
             got['joints'] = dict(got['joints'], worst_edges=worst_edges(lay, posed_verts(mesh), kind, 5))
-        if name.startswith('sit.'):
-            got = apart(got, kind, '_seated')
-        elif name.startswith('walk.hip.'):
-            got = apart(got, kind, '_swing')
         out[name] = dict(judged(at_bend(got, kind), kind, lim), joints=got['joints'])
         for pb in arm.pose.bones:
             pb.matrix_basis = Matrix.Identity(4)
@@ -829,18 +869,23 @@ def path_b(mesh, rec, folder, info, skinning):
     tpose = tpose_bones(P, tilt)
     arm = armature('rig-heat', tpose)
     heat(mesh, arm)
-    tries = [dict(route='heat', **failure(mesh))]
-    for cells in ((90, 60) if tries[0]['failed'] else ()):
+    tries, Ws = [dict(route='heat', **failure(mesh))], [weights(mesh)]
+    for cells in (90, 60):                           # the proxy while a try fails, at / 90 then / 60
+        if not tries[-1]['failed']:
+            break
         n = proxy(mesh, arm, cells)
         tries.append(dict(route=f'proxy/{cells}', proxy_vertices=n, **failure(mesh)))
-        if not tries[-1]['zero_weight']:
-            break
+        Ws.append(weights(mesh))
     bpy.data.objects.remove(arm)
+    faults = lambda t: t['zero_weight'] + len(t['weak_bones']) + t['disjoint_faces']
+    best = min(range(len(tries)), key=lambda i: faults(tries[i]))     # the fewest faults; heat first on a tie
     hb = P['bones']['head'][0][2]
-    W, facts = meshfit.clean(verts(mesh), weights(mesh), edges_of(mesh.data), hb, P['head_top'], P['bones']['uarm.L'][0][0],
+    W, facts = meshfit.clean(verts(mesh), Ws[best], edges_of(mesh.data), hb, P['head_top'], P['bones']['uarm.L'][0][0],
+                             [tpose[n + s] for n in ARM for s, _ in body.SIDES], tpose['head'],
                              P['bones']['hips'][0][2], (P['bones']['hips'][1][2] + P['bones']['uarm.L'][0][2]) / 2)
     set_weights(mesh, W)
-    info['weights'] = dict(route=tries[-1]['route'], tries=tries, arm_tilt_deg=tilt, **facts)
+    info['weights'] = dict(route=tries[best]['route'], tries=tries, arm_tilt_deg=tilt, weak_bones_after=meshfit.weak_bones(W),
+                           **facts)
     return to_kit_rest(mesh, tpose, P, skinning)
 
 
@@ -882,7 +927,7 @@ def run(A):
     if kind == 'rigid_parts':
         new, far = path_a(mesh, height, folder, info)
     else:
-        bends = control_bends(A.bends, height) if A.bends else None
+        bends = control_bends(A.bends, height, rec['proportions']) if A.bends else None
         if bends is None:
             raise Refused('path B needs --bends, a grey control\'s figure-check.json at these proportions (figure_check.py '
                           '--proportions <its model.json> --height <h>): the joint test bends the joints as the kit does')
@@ -902,8 +947,7 @@ def run(A):
     info['seam_rest_gap_m'] = {c: round(g, 5) for c, g in meshfit.seam_gaps(lay.rest, lay.zone, lay.seam).items()}
     shape = info['shape']
     bent = {k: d for k, d in shape['leg_bend_deg'].items() if d > meshfit.BENT}
-    failed = sorted({k for k, m in static.items() if not m['ok']} |
-                    {f'{t} {k}' for t, ms in tests.items() for k, m in ms.items() if k != 'joints' and not m['ok']} |
+    failed = sorted(set(over(static, tests)) |
                     ({f'hip joint {shape["hip_off_leg_m"] * 100:.1f} cm off the leg line'} if shape['hip_off_leg_m'] > meshfit.MOVED else set()) |
                     {f'{k} bent {d:.0f} degrees at rest' for k, d in bent.items()})
     record = dict(rec, rig={'kind': kind}, proportions=new, checks=dict(rec['checks'], weights='fail' if failed else 'pass'))
