@@ -21,7 +21,9 @@ Path A, in this order:
      the torso's measured half breadths, thigh_r the thigh part's back behind the hip joint: seated, it is under it);
      to_kit_rest() turns the mesh's arms from the T-pose onto them about their joints;
   4. joint_test(): each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90 degrees
-     forward, the neck turned 60 degrees; the tear metrics on each (tear(); meshfit.LIMITS), and the static ones;
+     forward, the neck turned 60 degrees; the tear metrics on each (tear(); meshfit.LIMITS), and the static ones. The
+     hips' and knees' seam gaps and the knees' depth are reported apart, not limits (meshfit.AT_BEND: on the leg line
+     their seams part at a bend, capped, by design);
   5. contract(), #14's bind contract (kit/cast.py) on the objects save() writes: an identity transform, the top within
      0.02 m of the height, every vertex in exactly one kit-bone group at 1.0 and no other group, the mesh alone, the
      turned rig's rest bones within 1 mm of the record. A broken contract is refused, nothing written;
@@ -442,6 +444,18 @@ def inside(bvh, p):
     return votes >= 2
 
 
+def at_bend(got, kind):
+    """got with each AT_BEND metric split: <metric> over the other joints, <metric>_at_bend over those (reported)"""
+    out = dict(got)
+    for k, joints in meshfit.AT_BEND.get(kind, {}).items():
+        per = got['joints'].get(k) if isinstance(got['joints'].get(k), dict) else None
+        if per is None:
+            continue
+        out[k] = max((v for j, v in per.items() if j not in joints), default=0.0)
+        out[k + '_at_bend'] = max((v for j, v in per.items() if j in joints), default=0.0)
+    return out
+
+
 def tear(lay, arm, rec):
     """The posed tear metrics of lay's mesh as arm poses it now: edge_stretch_max, crack_max, head_rigid, seam_detach,
     penetration_outside_joint and joint_overlap (each joint's in "joints"); the last three None for a mesh with no
@@ -498,6 +512,8 @@ def judged(values, kind):
         elif k in values:
             v = values[k]
             out[k] = {'value': round(v, 6) if isinstance(v, float) else v, 'limit': lim, 'ok': lim is None or v <= lim}
+            if k.endswith('_at_bend'):
+                out[k]['note'] = meshfit.AT_BEND_NOTE
     return out
 
 
@@ -508,14 +524,14 @@ def joint_test(mesh, rec, kind):
     md = deform(mesh, arm)
     bpy.context.view_layer.update()
     lay = Layout(mesh)
-    out = {'rest': judged(tear(lay, arm, rec), kind)}
+    out = {'rest': judged(at_bend(tear(lay, arm, rec), kind), kind)}
     for name, bone, towards, deg in TESTS:
         pb = arm.pose.bones[bone]
         d = (pb.tail - pb.head).normalized()
         axis = Vector(towards) if bone == 'neck' else d.cross(Vector(towards)).normalized()
         turn_bone(arm, bone, about(pb.head, axis, deg))
         got = tear(lay, arm, rec)
-        out[name] = dict(judged(got, kind), joints=got['joints'])
+        out[name] = dict(judged(at_bend(got, kind), kind), joints=got['joints'])
         for pb in arm.pose.bones:
             pb.matrix_basis = Matrix.Identity(4)
         bpy.context.view_layer.update()

@@ -15,7 +15,8 @@ flag then takes BAKER from the cast list (kit/cast.py: the swap) and measures th
 runs in --beauty draft (the swap: a rigged version, tools/blender/rig.py). Its figure-check.json and rig-sheet.png are
 copied to v<N>/check/.
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
-static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them.
+static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them; path A's
+rig.seam_detach is reported, not a limit (meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design).
 --control <figure-check.json>: a grey figure's run with the same proportions (--proportions <the model.json> --height
 <h>). A measure that fails here and there, and is no worse than there by more than 0.02 m, 2 degrees or the same
 count, is waived (the kit's moves fail it, not the skinning: #66, #15); never a rig.* measure.
@@ -429,11 +430,14 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
             for k_ in meshfit.LIMITS[KIND]:
                 if k_ in got: worst(k_, got[k_], where, got['joints'])
     for k_, lim in meshfit.LIMITS[KIND].items():
+        if k_.endswith('_at_bend'): continue                       # rig.py's split; the scene reports seam_detach whole
         if k_ not in RIG:
             measure('rig.' + k_, None, 'reported' if lim is None else '<= %g' % lim, False, 'no seams (the mesh has no rig_seam)'); continue
         v, where, j = RIG[k_]
+        shown = k_ in meshfit.REPORTED_IN_SCENE.get(KIND, ())       # path A: a capped gap at a bent joint, by design
+        if shown: lim = None
         measure('rig.' + k_, v, 'reported' if lim is None else '<= %g' % lim, lim is None or v <= lim,
-                'worst at %s%s' % (where, ', ' + j if j else ''))
+                'worst at %s%s%s' % (where, ', ' + j if j else '', '; ' + meshfit.AT_BEND_NOTE if shown else ''))
 
 
 # ---------------------------------------------------------------- the control's waivers

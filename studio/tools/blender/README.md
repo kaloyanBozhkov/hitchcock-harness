@@ -351,9 +351,19 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m |
 | `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported |
 
-The last three find the seams by the mesh's `rig_seam` point attribute, which path A writes: on each seam vertex, the
+| `seam_detach_at_bend`, `penetration_outside_joint_at_bend` | `seam_detach` at the hips and knees, `penetration_outside_joint` at the knees (left out of the two above) | reported, "rigid parts: capped gap at bend" |
+
+**Path A's trade-off.** The hip and knee joints sit on the landmarks' leg line, so a seated figure rests on the cushion
+and a walking one keeps its feet. Whatever hangs in front of the legs below the hip joint (an apron, a skirt) rides
+with the legs, so the hip's and knee's seams are not centred on those joints: at a bent hip or knee the two seams part
+and the parts meet deeper. Both sides of every seam are capped, so the gap shows as two flat block faces, as a rigid,
+blocky figure's joints do; it is reported, never a fail. `checks.weights` still fails a hip joint more than 2 cm off the
+leg line, a rest leg that leans or bends more than 15 degrees, and every limit above. In `figure_check.py`, path A's
+`rig.seam_detach` is reported the same way (path B keeps it as a limit).
+
+The seam metrics find the seams by the mesh's `rig_seam` point attribute, which path A writes: on each seam vertex, the
 index (in `meshfit.ZONES`) of the bone across the seam, plus 1; 0 elsewhere. A mesh without it has no seams to measure
-by: those three are `None`, "no seams", and never pass.
+by: `seam_detach`, `penetration_outside_joint` and `joint_overlap` are `None`, "no seams", and never pass.
 
 `figure_check.py --model C01@<N> --control <figure-check.json>` proves a rigged version in the kit: it pins BAKER to
 that version in the film's `blender/cast.json`, runs the beauty pass's swap, adds the `rig.*` measures (the static

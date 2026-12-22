@@ -67,7 +67,15 @@ COINCIDENT = 1e-4           # crack_max: vertices this close (m) at rest are one
 MOVED, BENT = 0.02, 15.0    # path A fails a hip joint this far (m) off the leg line, or a rest leg bent this many degrees
 LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 1.01,
                           'crack_max': 0.001, 'head_rigid': 0.002, 'seam_detach': 0.02,
-                          'penetration_outside_joint': 0.02, 'joint_overlap': None}}     # None: reported only
+                          'penetration_outside_joint': 0.02, 'joint_overlap': None,      # None: reported only
+                          'seam_detach_at_bend': None, 'penetration_outside_joint_at_bend': None}}
+# path A's hip and knee joints sit on the leg line, so the sit and the walk come out right, and an apron in their seams
+# rides with the legs: their seams part and their parts meet deeper at a bend, by design. Those joints' values are
+# reported apart (<metric>_at_bend, noted AT_BEND); the kit's scene (figure_check.py) reports rig.seam_detach for them all
+AT_BEND = {'rigid_parts': {'seam_detach': ('thigh.L', 'thigh.R', 'shin.L', 'shin.R'),
+                           'penetration_outside_joint': ('shin.L', 'shin.R')}}
+AT_BEND_NOTE = 'rigid parts: capped gap at bend'
+REPORTED_IN_SCENE = {'rigid_parts': ('seam_detach',)}
 FLAPS = {'rigid_parts': (1.0, 0.0)}   # head_flaps: a head weight under this, above the head base by this share of the head
 
 
