@@ -281,12 +281,16 @@ def cut(mesh, L):
     v, start, vs = _arrays(bm)
     q, mid = meshfit.corners(v, start, vs)
     fz, cz = meshfit.face_zones(q, start, L, tree), meshfit.rigid_zones(mid, L, tree)
-    left = 0
+    left = []
     for i, f in enumerate(bm.faces):
         z = whole[f[part]]
         if z < 0:
-            z, left = (int(fz[i]), left) if fz[i] >= 0 else (int(cz[i]), left + 1)
+            z = int(fz[i]) if fz[i] >= 0 else int(cz[i])
+            if fz[i] < 0:
+                left.append(i)
         f[zl] = z
+    debug = [{'plane': meshfit.cut_plane(q[start[i]:start[i + 1]], L, tree), 'corners': np.round(v[vs[start[i]:start[i + 1]]], 6).tolist(),
+              'zones': [meshfit.ZONES[z] for z in meshfit.rigid_zones(q[start[i]:start[i + 1]], L, tree)]} for i in left[:12]]
     # the seams: every edge between two zones, marked with the pair, then split
     edges = []
     for e in bm.edges:
@@ -327,6 +331,7 @@ def cut(mesh, L):
         out = -1.0 if side > 0 else 1.0                                         # away from the part's side
         for f in made:
             f[zl], f[part], f.material_index, f.smooth = z, near[part], near.material_index, False
+            f.normal_update()
             if f.normal[axis] * out < 0:
                 f.normal_flip()
             if uv:
@@ -355,7 +360,7 @@ def cut(mesh, L):
             g.add(idx, 1.0, 'REPLACE')
     return {'loose_parts': n_parts, 'parts_whole': sum(1 for z in whole.values() if z >= 0),
             'parts_cut': sum(1 for z in whole.values() if z < 0), 'cut_passes': passes, 'planes': len(planes),
-            'faces_left_across': left, 'seam_edges': len(edges), 'corners_separated': len(lone), 'cap_faces': caps,
+            'faces_left_across': len(left), 'left_sample': debug, 'seam_edges': len(edges), 'corners_separated': len(lone), 'cap_faces': caps,
             'open_seam_ends': unclosed, 'vertices': len(zone),
             'zones': {name: int(np.count_nonzero(zone == k)) for k, name in enumerate(meshfit.ZONES)}}
 
