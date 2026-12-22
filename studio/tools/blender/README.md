@@ -519,6 +519,7 @@ it is empirical: what cute-tripo's hips and shoulders kept (0.60 to 0.85), not a
 Keep chibis standing or walking in v1 scenes; seat one only where the hem's stretch is out of shot.
 
 **Results (#12 and #34, on the Mac, 1.0 m, the cute style, the same control's bends; each version's `check/rig.json` has the numbers).**
+Path D's column is #34's run, on the import's joints; #72's, on Meshy's, is below.
 
 | Fixture | Path B (#12) | Path D (#34) | Why |
 |---|---|---|---|
@@ -526,10 +527,48 @@ Keep chibis standing or walking in v1 scenes; seat one only where the hem's stre
 | cute-meshy (Meshy 6, the same baker) | fail: routes to D or C | fail (v10) | B: the same hips, and the 78-degree elbow's collapse (0.38 to 0.40 against 0.45). D: the hips, joint p99 at the kneel 2.07 to 2.26 (p999 3.71 to 4.09), the sit 1.82 to 1.92 (p999 3.09 to 3.37), the walk 1.55 to 1.59 (p999 2.42 to 2.58); the elbows, collapse 0.07 to 0.09 against 0.45, joint p99 1.67 to 1.97; one disjoint face. Meshy's hips 10.4 cm from the record's |
 | zele (Meshy 6) and cute-trellis (TRELLIS 2) | refused before path B | not tried | not a T-pose (arms 90 degrees down); TRELLIS's open mesh named too |
 
-Path D does not rescue the chibis: with Meshy's weights on the kit's joints, the hips still fail and the elbows fail
-worse, because Meshy places the joints elsewhere (its hip joints about 9 cm above the record's, its shoulders 8 cm in). Both hit
-path D's follow-up trigger: proportions from Meshy's own joints (`body.from_rest_bones(..., 'rig')`, a new control),
-tracked apart. Until then chibis stay standing or walking, or use a rig of your own (C, #13).
+Path D on the import's joints did not rescue the chibis: with Meshy's weights on the kit's joints, the hips still
+failed and the elbows failed worse, because Meshy places the joints elsewhere (its hip joints about 9 cm above the
+record's, its shoulders 8 cm in).
+
+**Path D on Meshy's joints (#72, on the Mac, the same rigged files, no new fal call; each chibi's own grey control at
+Meshy's proportions, `previz/FIGCHK-meshy-C01-vN`).** Both still fail, honestly:
+
+| Fixture | Path D, Meshy's joints | What changed |
+|---|---|---|
+| cute-tripo (v14) | fail | The elbows now pass, the left one just (collapse 0.49 to 0.53 against 0.49 at the control's 72-degree bend, was 0.07 to 0.31; joint p99 1.40 to 1.42). The hips still fail: the sit (collapse 0.50 to 0.51 against 0.58, joint p99 1.54 to 1.58, p999 2.10 to 2.12) and, by a little, the kneel's and the walk's collapse (0.62 against 0.64, 0.64 against 0.65); the kneel's knees by a little (collapse 0.62 against 0.64). New: the walk's shoulders (collapse 0.29 to 0.49 against 0.70, joint p99 up to 1.74). Static gates, the walk's knees and the sit's knees pass |
+| cute-meshy (v10) | fail | The elbows nearly pass (collapse 0.42 to 0.44 against 0.44 at 81 degrees, was 0.07 to 0.09; the left one 0.02 short; joint p99 1.36 to 1.42). The hips fail worse than tripo's: the sit (p999 2.93 to 3.09, joint p99 1.72 to 1.74, collapse 0.51 against 0.56), the kneel (p999 2.74 to 2.89, joint p99 1.65 to 1.68, collapse 0.57 against 0.60), the walk (p999 2.42 to 2.56, joint p99 1.54 to 1.57). New: the walk's shoulders (collapse 0.40 to 0.57 against 0.69, joint p99 1.59 to 1.66). Knees and the static gates pass; the disjoint face is gone |
+
+The controls' bends are not #34's: on Meshy's proportions the hip joints sit 6 to 7 cm higher and the legs are twice as
+long, so the kit sits the chibi with its feet hanging and kneels it less (sit hip 56 to 60 degrees, was 79; kneel hip
+45 to 54, was 116; kneel knee 38 to 44, was 87). Even at those smaller bends the hips fail. Meshy's joints help the
+elbows and hurt the shoulders: its shoulder joint sits 8 cm in from the record's, on the torso, so the walk's 29 to 34
+degree swing pulls the chest with the arm.
+
+**Our landmark joints against Meshy's, on the two chibis** (#72; centimetres, the T-pose, x, y, z: +x the figure's
+left, -y its front, z up; the left side shown, the right mirrors it; "Δ" is Meshy's minus ours, with the distance).
+Ours are the import's record (`body.from_landmarks`), the arms on the mesh's arm line; Meshy's are its rig's joints
+mapped by `bonemaps/meshy.json`. `check/rig.json` has both sets (`meshy.landmark_joints`, `meshy.joints`).
+
+| Joint | cute-tripo ours | cute-tripo Meshy | Δ | cute-meshy ours | cute-meshy Meshy | Δ |
+|---|---|---|---|---|---|---|
+| pelvis (`hips` head) | 0.0, 0.0, 15.0 | -0.2, 0.4, 24.2 | -0.2, +0.4, +9.2 (9.3) | 0.0, 0.0, 15.0 | 0.0, -2.7, 25.1 | +0.0, -2.7, +10.1 (10.4) |
+| hip joint | 11.1, 0.0, 15.0 | 6.5, 0.4, 21.4 | -4.6, +0.4, +6.4 (7.9) | 10.4, 0.0, 15.0 | 6.5, -2.7, 22.2 | -4.0, -2.7, +7.2 (8.6) |
+| knee | 11.1, -1.0, 10.5 | 12.1, -3.9, 9.9 | +1.0, -2.9, -0.6 (3.1) | 10.4, -1.0, 10.5 | 11.4, -6.4, 10.5 | +1.0, -5.4, +0.0 (5.5) |
+| ankle | 11.1, 0.0, 6.0 | 12.1, 2.1, 3.4 | +1.0, +2.1, -2.6 (3.5) | 10.4, 0.0, 6.0 | 11.2, 1.2, 3.8 | +0.8, +1.2, -2.2 (2.6) |
+| chest (`spine` head) | 0.0, 0.0, 22.0 | -0.2, 1.6, 30.6 | -0.2, +1.6, +8.6 (8.8) | 0.0, 0.0, 22.0 | 0.0, -1.5, 31.1 | -0.0, -1.5, +9.1 (9.3) |
+| neck | 0.0, 4.7, 46.0 | -0.4, 4.8, 48.1 | -0.4, +0.1, +2.1 (2.1) | 0.0, 1.4, 45.0 | -0.2, 1.8, 47.4 | -0.2, +0.5, +2.4 (2.5) |
+| head base | 0.0, 4.7, 49.0 | -0.4, 5.5, 52.1 | -0.4, +0.8, +3.1 (3.2) | 0.0, 1.4, 48.0 | -0.2, 2.7, 51.4 | -0.2, +1.3, +3.4 (3.7) |
+| shoulder | 22.9, 4.7, 44.0 | 14.9, 3.4, 45.0 | -8.1, -1.3, +1.1 (8.2) | 22.7, 1.4, 43.0 | 14.4, 1.3, 44.4 | -8.3, -0.0, +1.4 (8.4) |
+| elbow | 32.5, 4.7, 43.1 | 25.0, 4.0, 44.3 | -7.4, -0.6, +1.2 (7.6) | 32.6, 1.4, 41.7 | 24.9, 1.1, 43.5 | -7.7, -0.3, +1.9 (7.9) |
+| wrist | 39.9, 4.7, 42.4 | 36.1, 4.6, 45.1 | -3.7, -0.1, +2.8 (4.7) | 40.3, 1.4, 40.7 | 36.6, 1.3, 44.2 | -3.7, -0.0, +3.5 (5.1) |
+
+The two disagree the same way on both chibis: Meshy's hip joints sit 4 to 5 cm in and 6 to 7 cm up (inside the
+apron's top, where ours sit on the leg line at the crotch), its shoulders 8 cm in (on the torso, where ours sit at
+the arm's root past the shoulder line), its elbows 7 to 8 cm in, its knees 1 cm out and 3 to 5 cm forward, its ankles
+2 to 3 cm lower. Meshy's are not plainly better: they fix the elbows (the arm bends where the sleeve folds) and break
+the shoulders, and the hips fail either way. No humanoid fixture has a Meshy rig yet; a story to use Meshy's joints
+for paths A and B waits for one. Until then chibis stay standing or walking, or use a rig of your own (C, #13).
 
 The two that path B measured are short-torso chibis and it is right to fail them (zele and trellis were refused earlier, at #10's T-pose check, so path B never measured them), and its gates are kept for the humanoid
 proportions it suits.
