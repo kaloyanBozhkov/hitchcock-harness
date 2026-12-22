@@ -270,7 +270,7 @@ for i, pr in enumerate(PRESETS):
     for sd in ('L', 'R'):
         g = (bw('hand.' + sd, True) - T['hand.' + sd].matrix_world.translation).length
         measure('hands.%s_%s_tip_to_target' % (pr, sd), g, '<= 0.02 (in reach, IK not stretched)', g <= 0.02)
-at(4.8)
+at(4.4)                                   # the lap key (the right hand leaves for the cup after it)
 th = group_parts(('thigh.L', 'thigh.R')); top_th = float(th[:, 2].max()) if len(th) else None
 for sd in ('L', 'R'):
     z = bw('hand.' + sd, True).z
