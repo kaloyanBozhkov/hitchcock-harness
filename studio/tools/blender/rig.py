@@ -508,7 +508,9 @@ def tear(lay, arm, rec, kind='rigid_parts'):
     pivot = {c: np.array(m @ arm.pose.bones[c].head) for c in meshfit.PARENT}
     rest_pivot = {c: np.array(m @ arm.pose.bones[c].bone.head_local) for c in meshfit.PARENT}
     hb = rec['bones']['head'][0][2]
-    got = {'edge_stretch_max': meshfit.edge_stretch(lay.rest, posed, lay.edges, least=meshfit.SHORT.get(kind, meshfit.COINCIDENT)),
+    short = meshfit.SHORT.get(kind, meshfit.COINCIDENT)
+    got = {'edge_stretch_max': meshfit.edge_stretch(lay.rest, posed, lay.edges, least=short),
+           'edge_stretch_p999': meshfit.edge_stretch(lay.rest, posed, lay.edges, 99.9, least=short),
            'edge_stretch_p99': meshfit.edge_stretch(lay.rest, posed, lay.edges, 99),
            'crack_max': meshfit.crack_max(lay.rest, posed, lay.W),
            'head_rigid': meshfit.head_rigid(lay.rest, posed, M, hb + meshfit.FLAPS[kind][1] * (rec['head_top'] - hb))}
@@ -539,6 +541,18 @@ def tear(lay, arm, rec, kind='rigid_parts'):
     return dict(got, seam_detach=top(detach), penetration_outside_joint=top(beyond), joint_overlap=top(within),
                 joints={'seam_detach': detach, 'penetration_outside_joint': beyond, 'joint_overlap': within,
                         'seam_radius': balls})
+
+
+def worst_edges(lay, posed, kind, n=20):
+    """The n most stretched edges (longer than the kind's meshfit.SHORT at rest): each one's ratio, rest length (mm),
+    rest middle and the bones its two ends ride most"""
+    a, r = meshfit.edge_ratios(lay.rest, posed, lay.edges)
+    out = []
+    for i in np.argsort(-np.where(a > meshfit.SHORT.get(kind, meshfit.COINCIDENT), r, 0))[:n]:
+        e = lay.edges[i]
+        out.append(dict(ratio=round(float(r[i]), 3), rest_mm=round(float(a[i]) * 1000, 2),
+                        at=np.round((lay.rest[e[0]] + lay.rest[e[1]]) / 2, 3).tolist(), bones=[meshfit.ZONES[lay.zone[x]] for x in e]))
+    return out
 
 
 def bend(lay, arm, child):
@@ -625,6 +639,8 @@ def joint_test(mesh, rec, kind, tests=TESTS, skinning='lbs'):
         lim = dict(meshfit.LIMITS[kind])
         if 'joint_collapse' in got and kind == 'auto_weights':   # a share of the skinning's ceiling at this bend
             lim['joint_collapse'] = round(lim['joint_collapse'] * meshfit.collapse_ceiling(deg, skinning), 4)
+        if kind == 'auto_weights':                              # the true max is reported: its edges beside it
+            got['joints'] = dict(got['joints'], worst_edges=worst_edges(lay, posed_verts(mesh), kind, 5))
         if name.startswith('sit.'):
             got = seated(got, kind)
         out[name] = dict(judged(at_bend(got, kind), kind, lim), joints=got['joints'])
