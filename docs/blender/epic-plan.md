@@ -76,7 +76,7 @@ Target repo for issues: `kaloyanBozhkov/hitchcock-harness` (fork of `tokenosophe
     "avoid": "realistic, photoreal, smooth skin, fingers",
     "generators": ["hunyuan3d", "tripo"],          // in order of preference; "polyhaven"/"sketchfab"/"polypizza" for props and sets
     "poly_budget": 15000,                           // decimate above it
-    "head_to_height": 0.33                          // proportion check after import; warn outside ±25 %
+    "head_to_height": 0.25                          // proportion check after import; warn outside ±25 %
   },
   "materials": {
     "shader": "flat",                               // flat | toon | principled
