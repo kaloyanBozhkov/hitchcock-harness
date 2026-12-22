@@ -314,7 +314,7 @@ def cut(mesh, L):
                 x[seam] = (b if z == a else a) + 1
     ends = {k: _chain_ends(es) for k, es in groups.items()}
     uv = bm.loops.layers.uv.active
-    caps, unclosed = 0, {}
+    caps, unclosed, capdbg = 0, {}, []
     for (z, axis, at), es in groups.items():
         mine, extra = ends[(z, axis, at)], set()
         for k, other in ends.items():                # the ends on the line where this plane meets another, in pairs
@@ -340,6 +340,7 @@ def cut(mesh, L):
                     if src:
                         lp[uv].uv = src[uv].uv
         caps += len(made)
+        capdbg.append([meshfit.ZONES[z], axis, round(at, 4), out, len(made), round(float(np.mean([f.normal[axis] for f in made])) if made else 0, 3)])
     bm.verts.index_update()
     zone = np.array([x.link_faces[0][zl] if x.link_faces else -1 for x in bm.verts])
     bare = np.nonzero(zone < 0)[0]
@@ -361,7 +362,7 @@ def cut(mesh, L):
     return {'loose_parts': n_parts, 'parts_whole': sum(1 for z in whole.values() if z >= 0),
             'parts_cut': sum(1 for z in whole.values() if z < 0), 'cut_passes': passes, 'planes': len(planes),
             'faces_left_across': len(left), 'left_sample': debug, 'seam_edges': len(edges), 'corners_separated': len(lone), 'cap_faces': caps,
-            'open_seam_ends': unclosed, 'vertices': len(zone),
+            'open_seam_ends': unclosed, 'capdbg': capdbg, 'vertices': len(zone),
             'zones': {name: int(np.count_nonzero(zone == k)) for k, name in enumerate(meshfit.ZONES)}}
 
 

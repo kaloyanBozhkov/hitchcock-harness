@@ -572,11 +572,11 @@ def head_flaps(rest, W, base, top, under=1.0, above=0.0):
 
 
 def edge_stretch(rest, posed, edges):
-    """The most an edge is stretched: its posed length over its rest length (1: none)"""
+    """The most an edge (longer than COINCIDENT at rest) is stretched: its posed length over its rest length (1: none)"""
     e = np.asarray(edges, int).reshape(-1, 2)
     a = np.linalg.norm(rest[e[:, 0]] - rest[e[:, 1]], axis=1)
     b = np.linalg.norm(posed[e[:, 0]] - posed[e[:, 1]], axis=1)
-    ok = a > 1e-7
+    ok = a > COINCIDENT                         # a shorter edge (a cut's sliver) is one point: its ratio is noise
     return float((b[ok] / a[ok]).max()) if ok.any() else 1.0
 
 
