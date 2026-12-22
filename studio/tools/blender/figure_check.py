@@ -490,16 +490,6 @@ for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):
     measure('lie.%s_lowest' % sd, lo_, '>= -0.02', lo_ >= -0.02, what)
     d_ = (pel.xy - Vector(SPOT)).length; measure('lie.%s_pelvis_to_loc' % sd, d_, '<= 0.05', d_ <= 0.05)
 
-for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):      # DEBUG #81
-    at(t_); rows = []
-    for b_ in arm.data.bones:
-        M_ = arm.matrix_world @ arm.pose.bones[b_.name].matrix @ b_.matrix_local.inverted()
-        bx = min([(M_ @ Vector(c)).z for c in body.extent_corners(P, b_.name)] or [9])
-        gp = group_parts((b_.name,)); real = float(gp[:, 2].min()) if len(gp) else 9
-        grey_ = min([min((o.matrix_world @ v.co).z for v in o.data.vertices) for o in arm.children if o.type == 'MESH' and o.parent_type == 'BONE' and o.parent_bone == b_.name] or [9])
-        rows.append((round(bx, 4), round(real, 4), round(grey_, 4), b_.name))
-    print('DEBUG81 lie %s %s' % (sd, sorted(rows)[:5]))
-
 # the kit's bends (rig.py's path B joint test takes them from a control's run)
 BENDS = {}                   # name -> (degrees, where)
 def turned(b):

@@ -243,9 +243,11 @@ On a fitted figure the `lap` hands land on the seated thighs' top (the thighs' f
 slid back toward the hip when the knee end is past the arm's reach; a figure whose arms reach no point of its thighs'
 top (a chibi whose hanging hands are at its belly) keys them as low as the arms go and prints `previz kit: WARN <FIG> lap
 at <t>s is <d> m past its <side> arm's reach`. Its grey thighs are as thick as the body's (`thigh_r` behind, `thigh_top`
-in front), so it rests on the cushion; the mannequin's keep 0.062. With a version's extents, `crossed` folds the arms in
-front of the torso: the fingertips and the elbow poles go forward by as much as the torso's front and the arms' depth are
-past the grey parts'. Every figure's `lie` rests its lowest point on the floor: the lowest of its grey parts, posed, and
+in front), so it rests on the cushion; the mannequin's keep 0.062. With a version's extents, the presets whose hands pass
+the torso clear it (`front`, `wrists_front` and `crossed` in front, `behind` at the back): the fingertips and the elbow
+poles move by as much as the torso and the arms are thicker than the grey parts, and a short arm's hands stop toward
+their own side (within 0.85 of the arm, the elbow bent and out); `crossed` folds the forearms on the torso's front, as
+far below the shoulder as the mannequin's by the arm. Every figure's `lie` rests its lowest point on the floor: the lowest of its grey parts, posed, and
 with extents of each bone's box (a big head or a thick arm no longer sinks).
 In beauty mode (`--beauty draft|final`) the pinned model is swapped in: its mesh is bound to the figure's armature and the
 grey parts hidden. The model file's contract (`kit/cast.py`): `<cid>-model-v<n>.blend` beside `model.json`, its meshes at an
@@ -256,7 +258,7 @@ until its bone maps come (#13).
 | helper | does |
 |---|---|
 | `stand(fig, t, loc=None, facing=None, hands='side', spine=0, head=(0,0))` | standing; with loc/facing also places it |
-| `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front`; `lap` on a fitted figure: on the thighs' top, slid back toward the hip into reach (a `WARN` when no point of it is in reach); `crossed` with extents: in front of a thick torso and arms |
+| `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front`; `lap` on a fitted figure: on the thighs' top, slid back toward the hip into reach (a `WARN` when no point of it is in reach); with extents, `front`, `behind`, `wrists_front` and `crossed` clear a thick torso and arms |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level (a grey fitted figure's stand 2 to 4 mm above the floor: its foot parts' rest pose): the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |

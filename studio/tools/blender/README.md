@@ -645,8 +645,9 @@ and D; refused when it is not rigged by the kit or already has the file) and wri
 previz kit reads it for that pinned version in the grey previz and the beauty pass alike (`kit/cast.py`), so the
 approved previz keys what renders: the lap's hands land on the thighs' top (`thigh_top`, the thighs' front), and the
 grey figure's thighs take that thickness; a lie rests the body's lowest point on the floor, the lower of the grey parts
-and each bone's box (`body.extent_corners`: a big head, a thick arm); the crossed arms' fingertips and elbow poles go
-forward by as much as the torso's front and the arms' depth are past the grey parts' (`body.crossed()`). A pinned
+and each bone's box (`body.extent_corners`: a big head, a thick arm); the hands that pass the torso (`front`, `behind`,
+`wrists_front`, `crossed`) move their fingertips and elbow poles clear of it by as much as the torso and the arms are
+thicker than the grey parts (`body.clear()`, `body.fold()`, `body.crossed()`). A pinned
 version without the file takes the grey parts' radii (`thigh_top` is `thigh_r`), and the kit says so once.
 
 **A rig preview, to judge a near miss by eye** (#75). `rig.py --path B|D ... --bends <control> --preview`, in a scratch
@@ -730,8 +731,8 @@ kit refuses a file with problems.
 | `bones` | all 16 kit bones, each `{front, back, left, right, up, down, past_head, past_tail, vertices}` | Over the vertices with more than half their weight on the bone: the farthest one from the bone's line (head to tail), perpendicular to it along the rest pose's axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along it past its head and past its tail (each ≥ 0; 0 when none is that side); `vertices`, how many |
 
 The moves take `thigh_top` from the thighs' `front` (seated, their top); the lie every bone's box (all eight numbers);
-the crossed arms the torso's front (`spine` and `hips` `front`, the farther) and the arms' depth (`uarm` and `farm`,
-`front` + `back`). Each number is the farthest vertex that side, so one stray vertex sets it, and every move keeps it:
+the hands that pass the torso its front or back (`spine` and `hips`, the farther) and the arms' depth (`uarm` and
+`farm`, `front` + `back`). Each number is the farthest vertex that side, so one stray vertex sets it, and every move keeps it:
 the figure_check measures are by vertex too (the thighs' highest, the lowest point lying, the penetration), so a
 percentile would leave out the very vertex that fails. A path A part cut at the middle carries the crotch: `thigh.L`'s
 `right` (inward) can be several times its `left` (blocky-tripo v12: 0.092 against 0.020); lying on a side, the outward
