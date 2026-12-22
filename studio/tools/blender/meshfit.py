@@ -674,9 +674,11 @@ def short_bones(bones, height, share=SHORT_BONE):
 
 def lower_edges(edges, zone, rest, waist):
     """The edges both of whose ends ride a LOWER bone (zone: each vertex's bone with the most weight) or rest below the
-    waist: the seated and swung split's edges"""
+    waist (arms left out: a hanging hand rests below the waist but is not lower body): the seated and swung split's edges"""
     e = np.asarray(edges, int).reshape(-1, 2)
-    ok = np.isin(np.asarray(zone), [ZONES.index(b) for b in LOWER]) | (np.asarray(rest)[:, 2] < waist)
+    z = np.asarray(zone)
+    arms = np.isin(z, [ZONES.index(f'{b}.{s}') for b in ('uarm', 'farm', 'hand') for s in 'LR'])
+    ok = np.isin(z, [ZONES.index(b) for b in LOWER]) | ((np.asarray(rest)[:, 2] < waist) & ~arms)
     return ok[e[:, 0]] & ok[e[:, 1]]
 
 

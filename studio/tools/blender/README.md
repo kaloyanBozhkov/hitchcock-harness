@@ -452,7 +452,7 @@ Keep chibis standing or walking in v1 scenes; seat one only where the hem's stre
 | cute-meshy (Meshy 6, the same baker) | fail: routes to D or C | the same hips, and the 78-degree elbow's collapse (0.38 to 0.40 against 0.45) |
 | zele (Meshy 6) and cute-trellis (TRELLIS 2) | refused before path B | not a T-pose (arms 90 degrees down); TRELLIS's open mesh named too |
 
-Every one of them is a short-torso chibi: path B is right to refuse them, and its gates are kept for the humanoid
+The two that path B measured are short-torso chibis and it is right to fail them (zele and trellis were refused earlier, at #10's T-pose check, so path B never measured them), and its gates are kept for the humanoid
 proportions it suits.
 
 Path B has no seams, so no seam measures. The two joint measures are the joint test's alone; `figure_check.py`
