@@ -1045,7 +1045,7 @@ def transfer(mesh, V, F, W):
 def path_d(A, mesh, rec, folder, info):
     """Path D on the T-pose mesh (README, Rigging, Path D): Meshy's rig mapped (bonemaps/meshy.json), its weights
     copied onto the version's own mesh, then path B's steps 3 and 4. Returns (the turned rig's distance from the record's
-    rest bones, the rig's paid block)"""
+    rest bones, the record's rig block: auto_weights with its map and paid)"""
     src, paid, info['meshy'] = rigged_file(A, folder)
     P = rec['proportions']
     p = points(mesh)
