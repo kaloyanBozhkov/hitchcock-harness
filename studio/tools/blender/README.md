@@ -346,7 +346,7 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   4. The arms are turned to the kit's rest pose with those weights and the skinning, and the vertex groups kept.
   5. The joint test bends the joints as the kit does, not by a fixed 90 degrees. `--bends` (required) is a grey
      control's `figure-check.json` at the version's proportions and height (`figure_check.py --proportions <its
-     model.json> --height <h>`): its `bends` are the most the kit turns each knee and hip at the sit, each knee in the
+     model.json> --height <h>`): its `bends` are the most the kit turns each knee and hip at the sit, each knee and hip in the
      walk, and each elbow at the reaches and in the HANDS presets. Each is bent on both sides, the knee back, the hip
      and the elbow forward, and measured with `joint_stretch_p99` and `joint_collapse` beside the rest.
 

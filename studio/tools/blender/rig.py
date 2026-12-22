@@ -48,7 +48,7 @@ Path B, in this order, on the T-pose mesh (the proportions stay as the import wr
      at / 60 when a vertex is still left with none. check/rig.json says which won: heat, proxy/90 or proxy/60;
   3. cleaned (meshfit.clean): the head clamp, coincident vertices tied, 6 influences, the zero-weight fill;
   4. to_kit_rest() turns the arms to the record's rest pose with those weights and the skinning; the groups are kept;
-  5. the joint test at the kit's bends (kit_tests(): each of --bends' sit knee and hip, walk knee, reach and hands
+  5. the joint test at the kit's bends (kit_tests(): each of --bends' sit knee and hip, walk knee and hip, reach and hands
      elbow, on both sides, the way the kit bends it), with joint_stretch_p99 and joint_collapse at each (meshfit.LIMITS
      auto_weights: joint_collapse at least 0.75 of meshfit.collapse_ceiling at that bend and skinning; at the sit
      bends the stretch is reported, meshfit.SEATED);

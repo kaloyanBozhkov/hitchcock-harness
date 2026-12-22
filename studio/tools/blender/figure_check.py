@@ -21,7 +21,7 @@ ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is re
 stretch while seated or kneeling (DOWN) is rig.<metric>_seated, reported apart (meshfit.SEATED: short legs under an
 apron or skirt, a known limit), and while lying (LYING) rig.<metric>_lie, reported until #66 fixes the kit's lie.
 The kit's bends: the most each knee, hip and elbow turns against its parent bone (degrees, twist in it) at the sit, in the
-walk, at the reaches and in the HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee,
+walk, at the reaches and in the HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee, walk.hip,
 reach.elbow, hands.elbow}: {deg, where}); rig.py --path B bends a model's joints by a control's (--bends).
 A bound character's worst rig.edge_stretch_max frame also gets its 20 most stretched edges in "worst_edges" (each one's
 ratio, rest length, rest middle and the two ends' bones). --still <seconds>: also still-<s>.png (the sheet's framing)
@@ -399,7 +399,7 @@ def most(name, bone, where):
 for t_ in (4.0, 7.9):
     at(t_); most('sit.knee', 'shin.', 'sit@%g' % t_); most('sit.hip', 'thigh.', 'sit@%g' % t_)
 for fr in range(F(0.3), F(2.9) + 1):
-    S.sc.frame_set(fr); most('walk.knee', 'shin.', 'walk frame %d' % fr)
+    S.sc.frame_set(fr); most('walk.knee', 'shin.', 'walk frame %d' % fr); most('walk.hip', 'thigh.', 'walk frame %d' % fr)
 for t_ in (5.2, 22.5, 23.5):
     at(t_); most('reach.elbow', 'farm.', 'reach@%g' % t_)
 for i, pr in enumerate(PRESETS):
