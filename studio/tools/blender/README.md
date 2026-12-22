@@ -304,7 +304,8 @@ It prints the facts and `IMPORT C01 v<N> ok`, or `IMPORT C01 v<N> fail <why>` (b
 ### Rigging
 
 ```
-.venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B]
+.venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B] \
+    [--bends <figure-check.json>] [--skinning lbs|dqs] [--force-pass]
 ```
 
 `rig.py` rigs an imported version to the kit's skeleton, in its own folder, and writes the model file the beauty pass
@@ -340,8 +341,18 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      split the import kept for a sharp edge) given their mean weights, so they never crack; the 4 largest weights kept,
      none under 0.01, adding up to 1; a vertex still at zero takes its nearest weighted neighbour's weights (along the
      edges, then by distance), but only when they are at most 0.5 % of the vertices.
-  4. The arms are turned to the kit's rest pose with those weights, and the vertex groups kept.
-  5. The joint test, as path A's, with `joint_stretch_p99` and `joint_collapse` at each bent elbow and knee.
+  4. The arms are turned to the kit's rest pose with those weights and the skinning, and the vertex groups kept.
+  5. The joint test bends the joints as the kit does, not by a fixed 90 degrees. `--bends` (required) is a grey
+     control's `figure-check.json` at the version's proportions and height (`figure_check.py --proportions <its
+     model.json> --height <h>`): its `bends` are the most the kit turns each knee and hip at the sit, each knee in the
+     walk, and each elbow at the reaches and in the HANDS presets. Each is bent on both sides, the knee back, the hip
+     and the elbow forward, and measured with `joint_stretch_p99` and `joint_collapse` beside the rest.
+
+  `--skinning` is the Armature modifier's blend: `lbs` (linear, the default) or `dqs` (preserve volume, dual
+  quaternions). It is used for the turn to rest and the joint test, and recorded as `rig.skinning`, which the beauty
+  pass's `bind()` follows. `--force-pass` is **for tests only**: past a limit the rig is saved all the same, with
+  `checks.weights: fail` and `"forced": true` in `check/rig.json`, so `figure_check.py` can bind it and show the fault.
+  It is never used for a film.
 
   Past any limit nothing is rigged: `rig` stays `null` and the `.blend` keeps the unrigged import, so the beauty pass
   refuses it and nothing torn can be rendered. `model.json` gets `checks.weights: fail`, `check/rig.json` the facts,
@@ -370,8 +381,8 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `edge_stretch_p99` | the 99th percentile of the same | — | ≤ 1.3 |
 | `crack_max` | vertices one point at rest (under 0.1 mm) that ride the same bone: the widest they open | ≤ 0.001 m | ≤ 0.001 m |
 | `head_rigid` | the farthest a head vertex (B: a clamped one) lies from where the head bone's rigid move puts it | ≤ 0.002 m | ≤ 0.002 m |
-| `joint_stretch_p99` | at a 90-degree elbow or knee, `edge_stretch_p99` over the joint's edges (both ends with 0.1 or more weight on both its bones) | — | ≤ 1.5 |
-| `joint_collapse` | at a 90-degree elbow or knee, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.5 |
+| `joint_stretch_p99` | at each kit bend of an elbow, knee or hip, `edge_stretch_p99` over the joint's edges (both ends with 0.1 or more weight on both its bones) | — | ≤ 1.5 |
+| `joint_collapse` | at each kit bend of an elbow, knee or hip, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.5 |
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
 | `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m | — |
 | `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
@@ -398,7 +409,8 @@ ones once, the posed ones at the six sheet poses and every 12 frames, each the w
 `rig-sheet.png`; it copies `rig-sheet.png` and `figure-check.json` to `v<N>/check/`. The control is the grey figure with
 the same proportions (`figure_check.py --proportions <its model.json> --height <h>`): a measure that fails in both, and
 is no worse than the control by more than 0.02 m, 2 degrees or the same count, is `waived` (the kit's moves fail it,
-not the skinning); a `rig.*` measure never is.
+not the skinning); a `rig.*` measure never is. Every run also writes the kit's `bends` (the most each knee, hip and
+elbow turns at the sit, the walk, the reaches and the HANDS presets): a control's are path B's `--bends`.
 
 ### Rules
 
@@ -484,6 +496,7 @@ One of each:
 | `kind` | `rigid_parts` \| `auto_weights` \| `external` (**required**) | The rig path (the style's `rig.default` is the one a new model tries first) |
 | `map` | a bone-map id (lower case, digits and hyphens) | **Required** for `external` (`mixamo`, `meshy`, `rigify`, `vrm`, …); absent or `null` for the other two, which are rigged to the kit skeleton |
 | `paid` | `null`, or `{service, endpoint, job_id, cost}` as `generated`'s | A paid rigging job; `kind` is then `external` |
+| `skinning` | `lbs` \| `dqs` (default `lbs`) | `auto_weights` only: the beauty pass deforms the mesh by a linear blend, or preserving volume (dual quaternions) |
 
 ### `face`
 
