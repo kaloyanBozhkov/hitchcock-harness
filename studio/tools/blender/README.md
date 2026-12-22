@@ -282,7 +282,8 @@ version, in the normal form every later step (rig, face, beauty) starts from:
 4. scaled so its height is the height, feet on z 0, x centred, the ankles on y 0 (where the kit's root is);
 5. every Image Texture node set to the style's `materials.texture_filter`, every image packed;
 6. measured: the landmarks of the T-pose (the head base where the cross-section narrows at the neck, or steps at the
-   bottom of a head box), the arm line's angle and `head_to_height`. Within 25 degrees of a T-pose it writes the
+   bottom of a head box; the crotch the lowest point of the back's middle, or, for legs closer together than 0.03 of
+   the height, where the gap between them closes), the arm line's angle and `head_to_height`. Within 25 degrees of a T-pose it writes the
    `proportions` record (`kit/body.py` `from_landmarks`); `checks.proportions` is `pass` when the record passes and
    `head_to_height` is within 25 % of the style's, else `fail`, with the reason. Past 25 degrees `proportions` is
    `null` and the check fails: "not a T-pose (arms N° down): the rig paths need one; remake it with the style's
@@ -526,6 +527,7 @@ Path D's column is #34's run, on the import's joints; #72's, on Meshy's, is belo
 | cute-tripo (Tripo H3.1, a chibi baker in an apron) | fail: routes to D or C | fail (v14) | B: the hips, joint p99 at the kneel 2.12 to 2.17 (p999 2.23, p99 1.40 to 1.42), the sit 1.85 to 1.88, the walk 1.57 to 1.59, all past 1.5; elbows, knees, the walk's shoulders and every collapse limit pass; weak_bones 0 (hips, neck and a shin short). D: the hips, joint p99 at the kneel 1.69 to 1.98 (p999 2.49 to 2.58), the sit 1.58 to 1.74 (p999 2.12 to 2.19), the walk's now under 1.5 (1.42 to 1.49); and the elbows, collapse 0.07 to 0.31 against 0.60 to 0.64, joint p99 up to 1.58. Knees and shoulders pass. Meshy's mesh is the version's (0 mm), but its joints sit 2 to 9 cm from the record's (hips 9.2 cm, shoulders 8.2, elbows 7.6): the kit bends at the record's joints, Meshy's weights blend at its own |
 | cute-meshy (Meshy 6, the same baker) | fail: routes to D or C | fail (v10) | B: the same hips, and the 78-degree elbow's collapse (0.38 to 0.40 against 0.45). D: the hips, joint p99 at the kneel 2.07 to 2.26 (p999 3.71 to 4.09), the sit 1.82 to 1.92 (p999 3.09 to 3.37), the walk 1.55 to 1.59 (p999 2.42 to 2.58); the elbows, collapse 0.07 to 0.09 against 0.45, joint p99 1.67 to 1.97; one disjoint face. Meshy's hips 10.4 cm from the record's |
 | zele (Meshy 6) and cute-trellis (TRELLIS 2) | refused before path B | not tried | not a T-pose (arms 90 degrees down); TRELLIS's open mesh named too |
+| cute-v2 (Tripo H3.1, cute v2, "a grumpy baker", no apron; #75) | fail, near the hips' limits (v4) | not tried | Proportions: head 0.325, crotch 0.32, hips 0.35, knees 0.205, `leg_to_height` 0.35 (the chibis' 0.15). The hips nearly pass: joint p99 at the sit 1.53, at the kneel 1.57 (limit 1.5; the chibis' 1.85 and 2.12), the kneel's collapse 0.3255 against 0.3267; the left knee kneeling 0.355 against 0.367. The walk's hips and knees, the sit's knees, the elbows and the static gates pass. New: the walk's shoulders, collapse 0.26 to 0.27 against 0.68 at the control's 35-degree swing (joint p99 1.20 to 1.22 passes). `dqs` is worse (the elbows, the hips, the shoulders past). The bends are v4's own control's (sit hip 87, kneel hip 97, walk hip 62, walk shoulder 35 degrees) |
 
 Path D on the import's joints did not rescue the chibis: with Meshy's weights on the kit's joints, the hips still
 failed and the elbows failed worse, because Meshy places the joints elsewhere (its hip joints about 9 cm above the
@@ -569,6 +571,16 @@ the arm's root past the shoulder line), its elbows 7 to 8 cm in, its knees 1 cm 
 2 to 3 cm lower. Meshy's are not plainly better: they fix the elbows (the arm bends where the sleeve folds) and break
 the shoulders, and the hips fail either way. No humanoid fixture has a Meshy rig yet; a story to use Meshy's joints
 for paths A and B waits for one. Until then chibis stay standing or walking, or use a rig of your own (C, #13).
+
+**Cute v2 (#75).** The cute style's v2 asks for a body about 3 heads tall, a neck, a torso with a waist and two long
+separate legs, with no apron or skirt (`styles/cute/README.md`). Tripo makes that only when the prompt names the body's
+parts: asked for "a big round head", it made an egg (head and torso one shape, no neck) and then a ball (the arms out
+of the head), both refused by the import's `head_to_height`. The third baker imports in proportion, and its legs stand
+1 to 2 cm apart, which the crotch's back-middle rule read as the floor (the knees in the thighs); the gap rule above
+reads it. On path B it is the nearest pass yet, the hips a few hundredths over their limits and the shoulders the one
+clear fault: path B's shoulder joint sits on the torso's side (the landmarks' shoulder line), and the walk's 35-degree
+arm swing folds the armpit into it. Until path B's shoulder sits at the arm's root, a v2 character routes to D or C,
+as the chibis do.
 
 The two that path B measured are short-torso chibis and it is right to fail them (zele and trellis were refused earlier, at #10's T-pose check, so path B never measured them), and its gates are kept for the humanoid
 proportions it suits.
