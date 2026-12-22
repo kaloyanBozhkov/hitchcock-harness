@@ -327,7 +327,9 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   rest pose. The proportions are rewritten from those joints: `source: landmarks`, `fit: "rig A shoulder clearance,
   joints on seams v1"`.
 - **Path B, automatic weights** (`auto_weights`, the cute style's): smooth weights for a smooth character, on its
-  T-pose mesh. The proportions stay as the import wrote them.
+  T-pose mesh. The proportions stay as the import wrote them. It is a strict tool, suited to humanoid proportions;
+  chibis usually route to D (#34, Meshy rigging through fal) or C (#13): a short torso's hips stretch the belly and the
+  seat past its gates when seated, kneeling or walking (Results, below).
   1. Welded: vertex pairs that are one point (under 0.1 mm) are merged as the import merges them (a user `.blend` may
      have skipped it).
   2. The record's bones are laid out in the T-pose, the arms along the mesh's arm line, and Blender's bone heat weights
@@ -388,7 +390,8 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `zero_weight` | vertices whose weights add up to 1e-4 or less | 0 | 0 |
 | `disjoint_faces` | faces whose corners share no bone with a weight of 0.05 or more | 0 | 0 |
 | `head_flaps` | vertices above the head base whose `head` weight is under 1 (B: above the base by 0.15 of the head, under 0.95) | 0 | 0 |
-| `weak_bones` | kit bones with no vertex at 0.5 or more (they move nothing of their own), after the cleanup | — | 0 |
+| `weak_bones` | kit bones at least 8 % of the height long with no vertex at 0.5 or more (they move nothing of their own), after the cleanup | — | 0 |
+| `weak_bones_short` | the same, for the bones shorter than 8 % of the height (a chibi's hips, neck, shins: every vertex shares them) | — | reported, "bone shorter than 8% of height: a vertex at 0.5 or more is not expected" |
 | `edge_stretch_max` | the most an edge (longer than 0.1 mm; B: 1 mm, a shorter sliver's ratio shows nothing) is stretched, posed over rest | ≤ 1.01 | reported, with its worst edges (`worst_edges`: ratio, rest length, place, bones) |
 | `edge_stretch_p999` | the 99.9th percentile of the same, over edges of 1 mm or more (a few hidden edges, under the head's overhang, stretch alone) | — | ≤ 2.0 |
 | `edge_stretch_p99` | the 99th percentile of the same (the same edges: B 1 mm or more) | — | ≤ 1.3 |
@@ -414,13 +417,16 @@ it is empirical: what cute-tripo's hips and shoulders kept (0.60 to 0.85), not a
 
 **Path B: what is gated and what is reported.** `checks.weights` passes only when every gate holds:
 
-- **Gated, everywhere:** `zero_weight`, `weak_bones`, `disjoint_faces`, `head_flaps` (the static four), `crack_max`,
+- **Gated, everywhere:** `zero_weight`, `weak_bones` (bones 8 % of the height or longer; the shorter ones are
+  `weak_bones_short`, reported), `disjoint_faces`, `head_flaps` (the static four), `crack_max`,
   `head_rigid`, and `joint_collapse` at every kit bend (0.75 of the ceiling at that bend), the walk's hip, the sit and
   the kneel included.
 - **`edge_stretch_p999` ≤ 2.0, gated everywhere** (every joint test bend, every `figure_check.py` frame) but lying.
 - **`edge_stretch_p99` ≤ 1.3 and `joint_stretch_p99` ≤ 1.5, gated** at the elbows (reach, HANDS), the walk's knees and
   shoulders, and in every `figure_check.py` frame but the crossed-arms and lying ones; in the seated, kneeling and
   walking ones, and at the sit, kneel and walk-hip bends, for the upper body's edges (the lower body's are reported).
+  The hips stay strict: the upper body's stretch at the sit, the kneel and the walk's hip is a gate, so a short-torso
+  chibi fails it and routes to D or C.
 - **Reported, never a fail, each with its note**, because the stills show them and nothing but the model's shape or
   the kit's pose would change them:
   - `<p99>_seated`, the lower body's p99s at the sit and kneel bends and in the seated and kneeling frames: "seated or
