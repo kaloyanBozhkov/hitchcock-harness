@@ -248,7 +248,10 @@ the torso clear it (`front`, `wrists_front` and `crossed` in front, `behind` at 
 poles move by as much as the torso and the arms are thicker than the grey parts, and a short arm's hands stop toward
 their own side (within 0.85 of the arm, the elbow bent and out); `crossed` folds the forearms on the torso's front, as
 far below the shoulder as the mannequin's by the arm. Every figure's `lie` rests its lowest point on the floor: the lowest of its grey parts, posed, and
-with extents of each bone's box (a big head or a thick arm no longer sinks).
+with extents of each bone's box (a big head or a thick arm no longer sinks). The grey previz and the beauty pass key
+exactly the same, but a pinned figure's grey parts are thinner than its body, so its grey previz can hover in a lie (up
+to about 0.11 m on cute-v2 v4) while the rendered character rests on the floor; a follow-up sizes the grey parts from
+the extents.
 In beauty mode (`--beauty draft|final`) the pinned model is swapped in: its mesh is bound to the figure's armature and the
 grey parts hidden. The model file's contract (`kit/cast.py`): `<cid>-model-v<n>.blend` beside `model.json`, its meshes at an
 identity transform, in metres at the model's height, in the kit's rest pose, with vertex groups named by the kit bones, and

@@ -25,7 +25,8 @@ static ones once, the posed ones at the six sheet poses and every 12 frames, eac
 ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is reported, not a limit
 (meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design), and its rig.penetration_outside_joint is split as
 rig.py splits it (rig.at_bend(), meshfit.AT_BEND): the knees' (rigid parts always meet deeper at a bent knee) are
-rig.penetration_outside_joint_at_bend, reported, the other joints' gated; path B has no seams, so no seam measures, and
+rig.penetration_outside_joint_at_bend, held to its own ceiling (0.04 m, so a gross knee fault still fails), the other
+joints' gated at 0.02; path B has no seams, so no seam measures, and
 reports some of its stretch apart (meshfit.APART, each with its note): edge_stretch_p99 of the lower body's edges
 (meshfit.lower_edges) while seated or kneeling (DOWN, rig.edge_stretch_p99_seated) and in the walk (WALK, _swing), the
 rest of the body still gated; every other frame, the lies and the crossed arms included, is gated whole by
@@ -557,7 +558,7 @@ def worst(k, v, where, joints=None, fr=None):
     if v is None: return                              # no seams to measure by (no rig_seam): left None
     if k not in RIG or v > RIG[k][0]:
         base = k[:-len('_at_bend')] if k.endswith('_at_bend') else k
-        bend = meshfit.AT_BEND.get(KIND, {}).get(base)
+        bend = None if base in meshfit.REPORTED_IN_SCENE.get(KIND, ()) else meshfit.AT_BEND.get(KIND, {}).get(base)   # reported whole: every joint
         per = {j_: x for j_, x in (joints or {}).get(base, {}).items() if bend is None or (j_ in bend) == (k != base)} \
             if isinstance((joints or {}).get(base), dict) else {}
         RIG[k] = (v, where, max(per, key=per.get) if per else None, fr)

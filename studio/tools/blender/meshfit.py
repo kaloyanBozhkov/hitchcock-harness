@@ -94,7 +94,8 @@ JOINT_REGION = 0.1          # a joint's region: the vertices with this weight or
 LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 1.01,
                           'crack_max': 0.001, 'head_rigid': 0.002, 'seam_detach': 0.02,
                           'penetration_outside_joint': 0.02, 'joint_overlap': None,      # None: reported only
-                          'seam_detach_at_bend': None, 'penetration_outside_joint_at_bend': None},
+                          'seam_detach_at_bend': None,
+                          'penetration_outside_joint_at_bend': 0.04},   # the knees: they meet deeper bent, by design; a ceiling
           'auto_weights': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'weak_bones': 0, 'weak_bones_short': None,
                            'edge_stretch_p999': 2.0, 'edge_stretch_max': None,   # the max reported, with its worst edges
                            'edge_stretch_p99': 1.35, 'crack_max': 0.001, 'head_rigid': 0.002,   # p99s and collapse: by eye,

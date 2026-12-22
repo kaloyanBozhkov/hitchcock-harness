@@ -406,6 +406,8 @@ class TearMetrics(unittest.TestCase):
             self.assertLess(m[k], 1e-9, k)
         lim = meshfit.LIMITS['rigid_parts']
         self.assertTrue(all(lim[k] is None or m[k] <= lim[k] for k in m))
+        self.assertEqual(lim['penetration_outside_joint_at_bend'], 0.04)      # the knees' ceiling: a gross fault still fails
+        self.assertIsNone(lim['seam_detach_at_bend'])
         pairs = meshfit.coincident(self.rest)
         self.assertEqual([tuple(p) for p in pairs if self.zone[p[0]] == self.zone[p[1]]], [self.dup])
         self.assertGreater(len(pairs), 1)                                     # the boxes' shared corners too

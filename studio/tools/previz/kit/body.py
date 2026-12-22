@@ -385,6 +385,8 @@ def extent_corners(P, n):
     with no vertex on the bone"""
     e = (P.get('extents') or {}).get(n)
     if not e or not e['vertices']: return []
+    # the up/down extents are measured across the line, yet added here on top of past_head/past_tail along it: on an
+    # upright bone (the head, the spine) the box overstates along the bone, erring toward floating, never sinking
     h, t = bones(P)[n][:2]; d = _unit(_sub(t, h))
     return [_add(_add(h, _mul(d, a)), (x_, y_, z_)) for a in (-e['past_head'], _len(_sub(t, h)) + e['past_tail'])
             for x_ in (-e['right'], e['left']) for y_ in (-e['front'], e['back']) for z_ in (-e['down'], e['up'])]

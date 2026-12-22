@@ -489,7 +489,8 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
 | `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m | — |
 | `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
-| `seam_detach_at_bend`, `penetration_outside_joint_at_bend` | `seam_detach` at the hips and knees, `penetration_outside_joint` at the knees (left out of the two above) | reported, "rigid parts: capped gap at bend" | — |
+| `seam_detach_at_bend` | `seam_detach` at the hips and knees (left out of the one above) | reported, "rigid parts: capped gap at bend" | — |
+| `penetration_outside_joint_at_bend` | `penetration_outside_joint` at the knees (left out of the one above) | ≤ 0.04 m, "rigid parts: capped gap at bend" (they meet deeper bent, by design; the ceiling catches a gross fault) | — |
 
 **Path B's ceiling.** A joint bent θ degrees can keep, at best, `cos²(θ/2)` of a joint vertex's distance from its
 bones by a linear blend, `cos(θ/2)` preserving volume: the vertex on the inside of the joint's plane, weighted half on
@@ -618,8 +619,9 @@ and the parts meet deeper. Both sides of every seam are capped, so the gap shows
 blocky figure's joints do; it is reported, never a fail. `checks.weights` still fails a hip joint more than 2 cm off the
 leg line, a rest leg that leans or bends more than 15 degrees, and every limit above. In `figure_check.py`, path A's
 `rig.seam_detach` is reported the same way, and its `rig.penetration_outside_joint` is split as `rig.py` splits it
-(`rig.at_bend()`): the knees' go to `rig.penetration_outside_joint_at_bend`, reported (rigid parts always meet deeper at
-a bent knee: blocky-tripo's 0.022 to 0.027 m at the sit and the kneels), and the other joints' stay gated at 0.02 m.
+(`rig.at_bend()`): the knees' go to `rig.penetration_outside_joint_at_bend`, held to 0.04 m (rigid parts always meet
+deeper at a bent knee: blocky-tripo's 0.022 to 0.027 m at the sit and the kneels, blocky-meshy's 0.020), and the other
+joints' stay gated at 0.02 m.
 
 The seam metrics find the seams by the mesh's `rig_seam` point attribute, which path A writes: on each seam vertex, the
 index (in `meshfit.ZONES`) of the bone across the seam, plus 1; 0 elsewhere. A mesh without it has no seams to measure
@@ -647,7 +649,10 @@ approved previz keys what renders: the lap's hands land on the thighs' top (`thi
 grey figure's thighs take that thickness; a lie rests the body's lowest point on the floor, the lower of the grey parts
 and each bone's box (`body.extent_corners`: a big head, a thick arm); the hands that pass the torso (`front`, `behind`,
 `wrists_front`, `crossed`) move their fingertips and elbow poles clear of it by as much as the torso and the arms are
-thicker than the grey parts (`body.clear()`, `body.fold()`, `body.crossed()`). A pinned
+thicker than the grey parts (`body.clear()`, `body.fold()`, `body.crossed()`). The grey previz and the bound character
+key exactly the same, but the grey parts are thinner than the body, so a pinned figure's grey previz can hover in a lie
+(up to about 0.11 m on cute-v2 v4's back lie, 0.06 m on the blocky controls) where the character rests on the floor; a
+follow-up sizes the grey parts from the extents. A pinned
 version without the file takes the grey parts' radii (`thigh_top` is `thigh_r`), and the kit says so once.
 
 **A rig preview, to judge a near miss by eye** (#75). `rig.py --path B|D ... --bends <control> --preview`, in a scratch
