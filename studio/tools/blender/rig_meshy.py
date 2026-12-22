@@ -9,13 +9,15 @@ Path D, in this order (tools/blender/README.md, Rigging, Path D):
   2. quote: fal-ai/meshy/rigging (the catalogue's defaults: skeleton meshyrig, no fingers, no animation) with that file
      and the record's height, for <CID>, kind rig, stage "2 Characters", label "<CID> rig v<N> meshy". The card asks
      for the go unless --go names what covers it (this tool never writes one); over the cap it always asks; the film's
-     open quotes (not run yet) count against the cap. Refused, one line each: a version rigged already,
+     open quotes (fallib.open_eur: not run yet) count against the cap, "in open quotes not run yet" on the card. Refused, one line each: a version rigged already,
      checks.proportions not pass, no input file (rig.py --export first), a Meshy rig of v<N> already in model/source/
      (nothing to pay for: rig.py --rigged), and a quote of v<N> that is still open;
   3. run: tools/fal/fal.py's run (retries, timeouts, the job id written before polling, a re-run polls and never sends
      again) into cast/<CID>-<name>/model/source/<CID>-meshy-rig-v<N>.glb with its receipt beside it (Meshy's
-     rig_task_id kept in its "result"). A job that failed at fal because Meshy could not finish analysing the pose (a
-     503) is quoted again once, with the same go (label "... meshy (retry)"), and run when that go covers it;
+     rig_task_id kept in its "result"). A job that failed at fal because Meshy could not finish analysing the pose
+     (service_unavailable, a 503) is quoted again once, with the same go (label "... meshy (retry)"), and run when that
+     go covers it; the original quote records it (retried_by), and a second retry of the same version is refused
+     ("retried once already");
   4. rig.py --path D --rigged <CID>-meshy-rig-v<N>.glb --bends <the control path B used> maps it (on the Mac).
 Exit codes as tools/fal/fal.py's (0 ok, 1 refused or failed, 2 no such film, 3 waiting for the go, 4 no key, 5 still
 running at fal, 6 the fal balance is used up).
@@ -34,7 +36,7 @@ ENDPOINT = 'fal-ai/meshy/rigging'
 MAP = 'meshy'
 MAPS = os.path.join(HERE, 'bonemaps')
 LABEL = re.compile(r'^(?P<cid>\S+) rig v(?P<n>\d+) meshy(?P<retry> \(retry\))?$')
-RETRY = re.compile(r'\b503\b|analy[sz]', re.I)       # Meshy could not finish analysing the pose: tried once more
+RETRY = ('service_unavailable', 'http 503')         # Meshy could not finish analysing the pose (503): tried once more
 MIRROR = 0.01                                       # mapped joints this far from mirrored (m) are symmetrised (body.check)
 CHAIN = {'hips': 'spine', 'spine': 'neck', 'neck': 'head', 'uarm': 'farm', 'farm': 'hand', 'thigh': 'shin', 'shin': 'foot'}
 
@@ -76,41 +78,17 @@ def version(film, cid, n=None):
     return n, os.path.join(d, f'v{n}'), rec
 
 
-def open_quotes(film):
-    """The film's quotes with an item not run yet whose card is not closed without a go: [(quote, € left)]"""
-    qd = os.path.join(film, 'fal', 'quotes')
-    try:
-        _, cards = fal._cards(film)
-    except (OSError, ValueError):
-        cards = {}
-    answers = {c.get('id'): c.get('answer') for s in cards.get('sections', []) for c in s.get('cards', []) if isinstance(c, dict)}
-    out = []
-    for name in sorted(os.listdir(qd)) if os.path.isdir(qd) else ():
-        try:
-            with open(os.path.join(qd, name), encoding='utf-8') as fh:
-                q = json.load(fh)
-        except (OSError, ValueError):
-            continue
-        left = [j['item'] for j in q.get('jobs', []) if j.get('state') in ('quoted', 'submitted')]
-        if not left or answers.get(q.get('card')) not in (None, True):
-            continue
-        quoted = [j['item'] for j in q['jobs'] if j.get('state') == 'quoted']
-        out.append((q, fal.items_eur(q['price']['per_item_usd'], q['price']['eur_per_usd'], quoted) if quoted else 0))
-    return out
-
-
 # ---------------------------------------------------------------- quote and run
 def quote(film, cid, n=None, go=None, retry=False):
     """Path D's quote (the docstring's step 2): the fal quote, its card and the refusals"""
     film = os.path.abspath(os.path.expanduser(film))
     shown = os.path.relpath(film)
     n, folder, rec = version(film, cid, n)
-    if rec.get('rig') is not None:
-        raise fal.FalError(f'v{n} is rigged already ({rec["rig"].get("kind")}): re-import for a new version (the T-pose '
-                           'mesh is gone once a version is rigged)')
-    if rec['checks'].get('proportions') != 'pass':
-        raise fal.FalError(f'checks.proportions of v{n} is {rec["checks"].get("proportions")}: path D rigs a measured '
-                           'T-pose, as path B does (re-import it, or use a rig of your own: path C, #13)')
+    why = model.rig_refusal(rec)
+    if why:
+        raise fal.FalError(why + ('' if rec.get('rig') is not None else
+                                  f' (v{n}): path D rigs a measured T-pose, as path B does (re-import it, or use a rig of '
+                                  'your own: path C, #13)'))
     src = os.path.join(os.path.dirname(folder), 'source', rigged_name(cid, n) + '.glb')
     if os.path.exists(src):
         raise fal.FalError(f'v{n} has its Meshy rig already ({os.path.relpath(src, film)}): nothing to pay for; map it: '
@@ -119,21 +97,26 @@ def quote(film, cid, n=None, go=None, retry=False):
     if not os.path.isfile(glb):
         raise fal.FalError(f'no {os.path.relpath(glb, film)}: export it first (on the Mac): ' + rig_d(shown, cid, n, '--export'))
     label = f'{cid} rig v{n} {MAP}' + (' (retry)' if retry else '')
-    pending = open_quotes(film)
-    same = [q['id'] for q, _ in pending if q.get('endpoint') == ENDPOINT and LABEL.match(q.get('label') or '')
-            and LABEL.match(q['label'])['cid'] == cid and int(LABEL.match(q['label'])['n']) == n]
+    same = [q['id'] for q, _ in fal.open_quotes(film) if of(q) == (cid, n)]
     if same:
         raise fal.FalError(f'v{n}\'s Meshy rig is quoted already ({same[0]}): run it after its go: tools/blender/rig_meshy.py '
                            f'run {shown} --quote {same[0]}')
     ep = fal.endpoint(ENDPOINT)
     item = {ep['fields']['model']: {'file': os.path.relpath(glb, film)}, ep['fields']['height']: float(rec['height'])}
     what = f'{cid} {model.cast_name(_folder(film, cid))} rig v{n} · Meshy'
-    return fal.quote(film, ENDPOINT, [item], cid, 'rig', what, STAGE, label, go, pending_eur=round(sum(e for _, e in pending), 4))
+    return fal.quote(film, ENDPOINT, [item], cid, 'rig', what, STAGE, label, go, pending_eur=fal.open_eur(film),
+                     pending_from='open')
+
+
+def of(q):
+    """(cid, n) of a Meshy rig's quote, its retry too; None for any other quote"""
+    m = LABEL.match(q.get('label') or '') if q.get('endpoint') == ENDPOINT else None
+    return (m['cid'], int(m['n'])) if m else None
 
 
 def retryable(job):
-    """A job Meshy failed at analysing the pose (a 503): tried once more"""
-    return job.get('state') == 'failed' and bool(RETRY.search(f'{job.get("error_type")} {job.get("error")}'))
+    """A job Meshy failed at analysing the pose (fal's service_unavailable, or a 503): tried once more"""
+    return job.get('state') == 'failed' and job.get('error_type') in RETRY
 
 
 def run(film, qid, timeout=900):
@@ -150,10 +133,15 @@ def run(film, qid, timeout=900):
     try:
         receipt = fal.run(film, qid, out, rigged_name(cid, n), timeout)[0]
     except fal.FalError as e:
-        job = fal.load_quote(film, qid)['jobs'][0]
-        if m['retry'] or not retryable(job):
+        q = fal.load_quote(film, qid)
+        if m['retry'] or not retryable(q['jobs'][0]):
             raise
+        done = q.get('retried_by') or next((r['id'] for r in fal.quotes(film) if of(r) == (cid, n)
+                                            and LABEL.match(r['label'])['retry']), None)
+        if done:
+            raise fal.FalError(f'{e}; retried once already ({done}): quote it again yourself')
         again = quote(film, cid, n, q.get('go'), retry=True)
+        fal.save_quote(film, dict(q, retried_by=again['id']))
         line = f'{e}; quoted again once: {fal.quote_line(again)}'
         if again['asks']:
             raise fal.Waiting(line)

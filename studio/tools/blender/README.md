@@ -399,15 +399,17 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   2. `rig_meshy.py quote` quotes it through the fal client (`tools/fal/README.md`): kind `rig`, stage "2 Characters",
      label "C01 rig vN meshy", the file and the record's height (`height_meters`). The card asks for the go; `--go` is
      only ever the owner's words, never written by the tool, and over the film's cap the card asks anyway. The film's
-     open quotes (not run, their cards not closed) count against the cap. Refused, one line each: a version rigged
+     open quotes (not run, their cards not closed: `fallib.open_eur`, path D's alone for now) count against the cap. Refused, one line each: a version rigged
      already, `checks.proportions` not `pass`, no export (it names `--export`), a Meshy rig of vN already in
      `model/source/` (nothing to pay for: it names `--rigged`), and a quote of vN still open.
   3. `rig_meshy.py run` is `fal.py run`'s (the job id written before polling, a re-run polls and never sends again,
      exit 5 while it is still running at fal) into `model/source/<CID>-meshy-rig-v<N>.glb` with its receipt (Meshy's
-     `rig_task_id` in its `result`) and its `spend.md` row. When Meshy could not finish analysing the pose (a 503),
-     the job's row says `$0 (failed: …)` and it is quoted again once, with the same go ("… meshy (retry)"); it runs at
-     once when that go covers it, else its card asks. A 400 or 422 is one plain line. Meshy refunds a failed task;
-     whether fal does shows in `fal.py settle`. No key: exit 4, the `FAL_KEY` line.
+     `rig_task_id` in its `result`) and its `spend.md` row. When Meshy could not finish analysing the pose (fal's
+     `service_unavailable`, a 503), the job's row says `about $0 (failed: …, refund unconfirmed)` and it is quoted
+     again once, with the same go ("… meshy (retry)", recorded on the first as `retried_by`); it runs at once when
+     that go covers it, else its card asks. Running the first again never makes a second retry: "retried once already
+     (<QID>): quote it again yourself". Any other failure, a 400 or a 422, is one plain line. Meshy refunds a failed
+     task; whether fal does shows in `fal.py settle`, which writes what fal billed. No key: exit 4, the `FAL_KEY` line.
   4. `--rigged` imports Meshy's file (its armature at rest; the bone-shape sphere Blender's importer adds is left out)
      and maps it with `bonemaps/meshy.json`: each kit bone's Meshy bones (the spine chain and the clavicles on `spine`,
      `Head`, `head_end` and `headfront` on `head`, `ToeBase` on `foot.*`, fingers, when there are any, on `hand.*`).

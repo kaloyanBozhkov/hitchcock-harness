@@ -89,6 +89,7 @@ class Quote(Fal):
         self.assertEqual(self.rm('quote', self.film, '--cid', 'C01')[0], 0)
         q = self.quote_file('C01-rig-1')
         self.assertEqual(q['budget']['pending_eur'], fal.item_eur(0.3, q['price']['eur_per_usd']))
+        self.assertIn(f', €{say(0.3)} in open quotes not run yet;', self.card('GO-FAL-C01-rig-1')['text'])
         self.answer('GO-FAL-C01-model-1', {'option': 'no', 'note': 'not now'})
         self.version(2)
         self.assertEqual(self.rm('quote', self.film, '--cid', 'C01')[0], 0)
@@ -106,7 +107,7 @@ class Quote(Fal):
         film = os.path.relpath(self.film, STUDIO)
         rig_d = f'.venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film {film} --cid C01 --version'
         for n, said in ((2, 'v2 is rigged already (auto_weights): re-import for a new version'),
-                        (3, 'checks.proportions of v3 is fail: path D rigs a measured T-pose'),
+                        (3, 'checks.proportions is fail (v3): path D rigs a measured T-pose'),
                         (4, f'no cast/C01-anna/model/v4/meshy/C01-v4-rig-in.glb: export it first (on the Mac): {rig_d} 4 --path D --export'),
                         (5, f'v5 has its Meshy rig already (cast/C01-anna/model/source/C01-meshy-rig-v5.glb): nothing to pay for; map it: '
                             f'{rig_d} 5 --path D --rigged C01-meshy-rig-v5.glb --bends <the control path B used>'),
@@ -170,7 +171,8 @@ class Quote(Fal):
         self.assertTrue(out.startswith('C01-meshy-rig-v1.glb: '), out)
         rows = self.fal_rows()
         self.assertEqual(len(rows), 2)
-        self.assertIn('$0 (failed: service_unavailable)', rows[0])
+        self.assertIn('| about $0 (failed: service_unavailable, refund unconfirmed) |', rows[0])
+        self.assertEqual(self.quote_file('C01-rig-1')['retried_by'], 'C01-rig-2')
         self.stand.scenario['status'] = 'pose'
         self.version(2)
         self.assertEqual(self.rm('quote', self.film, '--cid', 'C01', '--go', GO)[0], 0)
@@ -180,6 +182,33 @@ class Quote(Fal):
         self.assertEqual(self.stand.submits, 4)                 # the retry's retry is not made
         self.assertEqual(sorted(os.listdir(os.path.join(self.film, 'fal', 'quotes'))),
                          ['C01-rig-1.json', 'C01-rig-2.json', 'C01-rig-3.json', 'C01-rig-4.json'])
+
+    def test_the_original_run_again_never_retries_twice(self):
+        """The blocker of review round 1: the retry failed too, then the original is run again"""
+        self.stand.scenario['status'] = 'pose'
+        self.assertEqual(self.rm('quote', self.film, '--cid', 'C01', '--go', GO)[0], 0)
+        self.assertEqual(self.rm('run', self.film, '--quote', 'C01-rig-1')[0], 1)
+        self.assertEqual(self.stand.submits, 2)
+        for qid in ('C01-rig-1', 'C01-rig-2', 'C01-rig-1'):
+            code, out, err = self.rm('run', self.film, '--quote', qid)
+            self.assertEqual((code, out), (1, ''), qid)
+            if qid == 'C01-rig-1':
+                self.assertTrue(err.rstrip().endswith('retried once already (C01-rig-2): quote it again yourself'), err)
+        self.assertEqual(self.stand.submits, 2)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.film, 'fal', 'quotes'))), ['C01-rig-1.json', 'C01-rig-2.json'])
+        q = self.quote_file('C01-rig-1')                       # without retried_by (an older quote): found by its label
+        del q['retried_by']
+        fal.save_quote(self.film, q)
+        code, _, err = self.rm('run', self.film, '--quote', 'C01-rig-1')
+        self.assertTrue(code == 1 and err.rstrip().endswith('retried once already (C01-rig-2): quote it again yourself'), err)
+        self.assertEqual(self.stand.submits, 2)
+
+    def test_only_a_503_is_retried(self):
+        for error_type, again in (('service_unavailable', True), ('http 503', True), ('http 500', False),
+                                  ('image_load_error', False), ('validation_error', False)):
+            job = {'state': 'failed', 'error_type': error_type, 'error': 'could not analyse the pose (503)'}
+            self.assertEqual(rig_meshy.retryable(job), again, error_type)
+        self.assertFalse(rig_meshy.retryable({'state': 'done', 'error_type': 'service_unavailable'}))
 
     def test_retry_waits_for_a_go_when_the_first_asked(self):
         self.stand.scenario['status'] = 'pose'
