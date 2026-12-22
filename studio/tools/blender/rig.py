@@ -23,7 +23,7 @@ Path A, in this order:
      corner share its edge); every vertex 1.0 in its bone's group, and each seam vertex's rig_seam attribute the bone
      across the seam + 1 (the tear measures find the seams by it);
   3. the joints on the seams (meshfit.seam_joints: a rigid part turns about the middle of its seam, so the seam stays
-     shut), the arms turned to hang as the kit's (rest_bones: the shoulder and the lengths kept) and the proportions
+     shut), the arms turned to hang as the kit's (body.hang_arms: the shoulder and the lengths kept) and the proportions
      rewritten from them (body.from_rest_bones; source landmarks, fit "rig A shoulder clearance, joints on seams v1",
      the torso's measured half breadths, thigh_r the thigh part's back behind the hip joint: seated, it is under it);
      to_kit_rest() turns the mesh's arms from the T-pose onto them about their joints;
@@ -448,19 +448,6 @@ def cut(mesh, L):
             'zones': {name: int(np.count_nonzero(zone == k)) for k, name in enumerate(meshfit.ZONES)}}
 
 
-def rest_bones(tpose):
-    """The T-pose bones with each arm turned to hang along the kit's rest arm, the shoulder and each bone's length kept
-    (as body.from_landmarks turns them)"""
-    out = dict(tpose)
-    for s, _ in body.SIDES:
-        p = Vector(tpose['uarm.' + s][0])
-        for n in ARM:
-            h0, t0 = (Vector(c) for c in body.BONES[n + s][:2])
-            q = p + (t0 - h0).normalized() * (Vector(tpose[n + s][1]) - Vector(tpose[n + s][0])).length
-            out[n + s], p = (tuple(p), tuple(q)), q
-    return out
-
-
 def to_kit_rest(mesh, tpose, rec, skinning='lbs'):
     """The cut T-pose mesh turned to the record's rest pose (the docstring's step 3): an armature in the T-pose, each arm
     bone turned onto the record's, the pose applied. Returns how far the turned rig's bones are from the record's (m)"""
@@ -823,14 +810,14 @@ def path_a(mesh, height, folder, info):
 
 
 def rest_record(tpose, height, source, fit, L, v, zone, letter):
-    """The proportions from a rig's T-pose joints (paths A and D): the arms turned to hang as the kit's (rest_bones),
+    """The proportions from a rig's T-pose joints (paths A and D): the arms turned to hang as the kit's (body.hang_arms),
     the torso's measured half breadths, thigh_r the thigh's back behind the hip joint (its vertices by zone: seated, it
     is under it); refused when body.check finds problems"""
     bands = {k: L[k] for k in ('half_width', 'half_depth') if k in L}
     thighs = np.isin(zone, [meshfit.ZONES.index('thigh.' + d) for d in 'LR'])
     if thighs.any():
         bands['thigh_r'] = float(v[thighs, 1].max()) - tpose['thigh.L'][0][1]
-    new = dict(body.from_rest_bones(rest_bones(tpose), height, source), fit=fit, **{k: round(x, 5) for k, x in bands.items()})
+    new = dict(body.from_rest_bones(body.hang_arms(tpose), height, source), fit=fit, **{k: round(x, 5) for k, x in bands.items()})
     probs = body.check(new, height)
     if probs:
         raise Refused(f'the path {letter} proportions have problems: ' + '; '.join(probs))

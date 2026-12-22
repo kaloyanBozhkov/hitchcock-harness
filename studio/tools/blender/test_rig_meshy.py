@@ -304,7 +304,7 @@ class BoneMap(unittest.TestCase):
         self.assertEqual(bones['head'][1], heads['head_end'])             # the input is left as it was
 
     def test_a_record_from_the_captured_joints_passes_the_check(self):
-        """Meshy's joints, the head upright and the arms hung as the kit's (rig.py's rest_bones), make a record
+        """Meshy's joints, the head upright and the arms hung as the kit's (body.hang_arms), make a record
         body.check takes (path D's proportions, #72)"""
         body = model.bodies
         heads = self.arm['heads']
@@ -312,14 +312,7 @@ class BoneMap(unittest.TestCase):
         past = {'hand.L': [[0.44, 0.047, 0.455]], 'hand.R': [[-0.44, 0.047, 0.455]],       # each chain end's vertices past it
                 'foot.L': [heads['LeftToeBase']], 'foot.R': [heads['RightToeBase']]}
         joints, _ = rig_meshy.symmetrise(rig_meshy.upright(rig_meshy.kit_joints(self.map, heads, lambda k: past.get(k, [])), top))
-        hung = dict(joints)
-        for s, _ in body.SIDES:                              # rest_bones in plain Python: the shoulder and each length kept
-            p = joints['uarm.' + s][0]
-            for n in ('uarm.', 'farm.', 'hand.'):
-                h0, t0 = body.BONES[n + s][:2]
-                q = body._add(p, body._mul(body._unit(body._sub(t0, h0)), body._len(body._sub(joints[n + s][1], joints[n + s][0]))))
-                hung[n + s], p = (p, q), q
-        rec = body.from_rest_bones(hung, top, 'rig')
+        rec = body.from_rest_bones(body.hang_arms(joints), top, 'rig')
         self.assertEqual(body.check(rec, top), [])
         self.assertEqual(rec['head_top'], round(top, 5))
 
