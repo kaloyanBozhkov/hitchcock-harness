@@ -66,7 +66,7 @@ class Generate(Fal):
 
     def test_frozen_style_wins(self):
         code, out, err = self.gen('quote', self.film, '--cid', 'C01', '--prompt', 'a baker', '--style', 'cute')
-        self.assertEqual((code, out, err), (1, '', 'the film\'s style is blocky v1, not cute; a film keeps its frozen style '
+        self.assertEqual((code, out, err), (1, '', 'the film\'s style is blocky v2, not cute; a film keeps its frozen style '
                                                    '(leave out --style, or use an experiment film without one)\n'))
         self.assertEqual(self.gen('quote', self.film, '--cid', 'C01', '--prompt', 'a baker', '--style', 'blocky')[0], 0)
         self.assertEqual(self.quote_file()['what'], 'C01 Anna model · 15,000 faces')
@@ -85,7 +85,7 @@ class Generate(Fal):
             self.assertEqual((code, err), (0, ''), style)
         qs = [self.quote_file_in(film, f'C01-model-{n}') for n in (1, 2)]
         self.assertEqual([q['items'][0]['input']['face_limit'] for q in qs], [15000, 30000])
-        self.assertEqual([q['what'] for q in qs], ['C01 Baker model · style blocky v1 · 15,000 faces',
+        self.assertEqual([q['what'] for q in qs], ['C01 Baker model · style blocky v2 · 15,000 faces',
                                                    'C01 Baker model · style cute v1 · 30,000 faces'])
         self.assertEqual(qs[1]['items'][0]['input']['prompt'], prompts.assemble(styles.load('cute'), 'a baker'))
 
@@ -98,7 +98,7 @@ class Generate(Fal):
             self.assertIn('(the brief says style blocky' + (', not cute' if more else '') + '; a Blender film quotes in its own style)', err)
         code, _, err = self.gen('quote', self.film, '--cid', 'C01', '--prompt', 'a baker', '--style', 'blocky')
         self.assertEqual((code, err), (0, ''))
-        self.assertEqual(self.quote_file()['what'], 'C01 Anna model · style blocky v1 · 15,000 faces')
+        self.assertEqual(self.quote_file()['what'], 'C01 Anna model · style blocky v2 · 15,000 faces')
 
     def quote_file_in(self, film, qid):
         with open(os.path.join(film, 'fal', 'quotes', f'{qid}.json'), encoding='utf-8') as fh:

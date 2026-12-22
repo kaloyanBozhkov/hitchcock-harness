@@ -37,7 +37,7 @@ function main(): void {
   mkdirSync(LIBRARY, { recursive: true });
 
   console.log('\n== the shipped styles and the template pass the check');
-  for (const [what, ref, said] of [['blocky', 'blocky', 'ok: blocky v1 (styles/blocky/style.json)'], ['cute', 'cute', 'ok: cute v1 (styles/cute/style.json)'],
+  for (const [what, ref, said] of [['blocky', 'blocky', 'ok: blocky v2 (styles/blocky/style.json)'], ['cute', 'cute', 'ok: cute v1 (styles/cute/style.json)'],
     ['the template', path.join(STUDIO, 'templates', 'blender', 'style.json'), 'ok: my-style v1 (templates/blender/style.json)']] as const) {
     const r = run(STYLE, 'check', ref);
     check(`check ${what}: ok, exit 0`, r.code === 0 && r.out === `${said}\n`, r);
@@ -46,8 +46,8 @@ function main(): void {
   console.log('\n== list');
   const listed = run(STYLE, 'list', '--json');
   const styles = JSON.parse(listed.out) as { id: string; version: number; source: string; problems: string[] }[];
-  check('list --json: blocky and cute, v1, shipped, no problems', listed.code === 0
-    && JSON.stringify(styles.map((s) => [s.id, s.version, s.source, s.problems.length])) === JSON.stringify([['blocky', 1, 'shipped', 0], ['cute', 1, 'shipped', 0]]), styles);
+  check('list --json: blocky v2 and cute v1, shipped, no problems', listed.code === 0
+    && JSON.stringify(styles.map((s) => [s.id, s.version, s.source, s.problems.length])) === JSON.stringify([['blocky', 2, 'shipped', 0], ['cute', 1, 'shipped', 0]]), styles);
 
   console.log('\n== a broken style');
   const broken = path.join(root, 'broken', 'style.json');

@@ -69,7 +69,7 @@ class Case(unittest.TestCase):
 
 class Check(Case):
     def test_shipped_and_template_pass(self):
-        for ref, said in (('blocky', 'ok: blocky v1 (styles/blocky/style.json)\n'), ('cute', 'ok: cute v1 (styles/cute/style.json)\n'),
+        for ref, said in (('blocky', 'ok: blocky v2 (styles/blocky/style.json)\n'), ('cute', 'ok: cute v1 (styles/cute/style.json)\n'),
                           (TEMPLATE, 'ok: my-style v1 (templates/blender/style.json)\n')):
             self.assertEqual(self.run_tool(STYLE, 'check', ref), (0, said, ''))
 
@@ -151,12 +151,12 @@ class Library(Case):
         self.assertIsNone(style.find('nope'))
         code, out, _ = self.run_tool(STYLE, 'list')
         self.assertEqual((code, out), (0, f'Bad Name  v1  Bad  library  BROKEN: 1 problem, run style.py check "{bad}"\n'
-                                          'blocky  v1  Blocky  shipped\nclay  v1  Clay  library\n'
+                                          'blocky  v2  Blocky  shipped\nclay  v1  Clay  library\n'
                                           'cute  v2  Cute  library (over the shipped one)\n'
                                           'mud  v1  Mud  library  BROKEN: 3 problems, run style.py check mud\n'))
         listed = json.loads(self.run_tool(STYLE, 'list', '--json')[1])
         self.assertEqual([(s['id'], s['version'], s['source'], s['shadows_shipped'], len(s['problems'])) for s in listed],
-                         [('Bad Name', 1, 'library', False, 1), ('blocky', 1, 'shipped', False, 0), ('clay', 1, 'library', False, 0), ('cute', 2, 'library', True, 0), ('mud', 1, 'library', False, 3)])
+                         [('Bad Name', 1, 'library', False, 1), ('blocky', 2, 'shipped', False, 0), ('clay', 1, 'library', False, 0), ('cute', 2, 'library', True, 0), ('mud', 1, 'library', False, 3)])
         self.assertEqual(self.run_tool(STYLE, 'check', 'nope')[0], 2)
         self.assertEqual(self.run_tool(STYLE, 'check', bad), (1, f'{bad}: folder: "Bad Name" is not a style id (lower case, digits '
                                                                  'and hyphens); name it as the style\'s id\n', ''))
@@ -184,14 +184,14 @@ class Copy(Case):
         film = self.film()
         target = os.path.join(film, 'blender', 'style.json')
         code, out, _ = self.run_tool(STYLE, 'copy', '--film', film)
-        self.assertEqual((code, out), (0, 'blender/style.json written: blocky v1, frozen for this film\n'))
+        self.assertEqual((code, out), (0, 'blender/style.json written: blocky v2, frozen for this film\n'))
         self.assertEqual(read(target), json.dumps(style.resolve(shipped('blocky')), indent=2, ensure_ascii=False) + '\n')
         before = read(target)
-        self.assertEqual(self.run_tool(STYLE, 'copy', 'blocky', '--film', film)[:2], (0, 'blender/style.json already holds blocky v1; left as it is\n'))
-        self.put('blocky', {**shipped('blocky'), 'version': 2})
+        self.assertEqual(self.run_tool(STYLE, 'copy', 'blocky', '--film', film)[:2], (0, 'blender/style.json already holds blocky v2; left as it is\n'))
+        self.put('blocky', {**shipped('blocky'), 'version': 3})
         code, _, err = self.run_tool(STYLE, 'copy', '--film', film)
         self.assertEqual(code, 1)
-        self.assertEqual(err, 'refused: blender/style.json holds blocky v1, which differs from the preset blocky v2; a film\'s '
+        self.assertEqual(err, 'refused: blender/style.json holds blocky v2, which differs from the preset blocky v3; a film\'s '
                               'style is frozen once picked (--replace changes it and keeps this one as blender/style-v1.json)\n')
         self.assertEqual(read(target), before)
         self.assertEqual(os.listdir(os.path.join(film, 'blender')), ['style.json'])
@@ -214,17 +214,17 @@ class Copy(Case):
         blender = os.path.join(film, 'blender')
         self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film)[0], 0)
         v1 = read(os.path.join(blender, 'style.json'))
-        self.put('blocky', {**shipped('blocky'), 'version': 2})
+        self.put('blocky', {**shipped('blocky'), 'version': 3})
         code, out, _ = self.run_tool(STYLE, 'copy', '--film', film, '--replace')
-        self.assertEqual((code, out), (0, 'blender/style.json now holds blocky v2, frozen for this film; the one before (blocky v1) '
-                                          'is kept as blender/style-v1.json; takes made before were made in blocky v1\n'))
+        self.assertEqual((code, out), (0, 'blender/style.json now holds blocky v3, frozen for this film; the one before (blocky v2) '
+                                          'is kept as blender/style-v1.json; takes made before were made in blocky v2\n'))
         self.assertEqual(read(os.path.join(blender, 'style-v1.json')), v1)
-        self.assertEqual(style.load(None, film)['version'], 2)
+        self.assertEqual(style.load(None, film)['version'], 3)
         brief = read(os.path.join(film, 'brief.md'))
         code, out, _ = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
-        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v1, frozen for this film; the one before (blocky v2) '
+        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v1, frozen for this film; the one before (blocky v3) '
                                           'is kept as blender/style-v2.json; brief.md now says "- Video: Blender, style cute"; '
-                                          'takes made before were made in blocky v2\n'))
+                                          'takes made before were made in blocky v3\n'))
         self.assertEqual(read(os.path.join(film, 'brief.md')), brief.replace('style blocky.', 'style cute.'))
         self.assertEqual(style.load(None, film), style.resolve(shipped('cute')))
         self.assertEqual(sorted(os.listdir(blender)), ['style-v1.json', 'style-v2.json', 'style.json'])
@@ -325,18 +325,18 @@ class NewFilm(Case):
         self.assertEqual((code, err), (0, ''))
         self.assertEqual(style.load(None, film), style.resolve(shipped('blocky')))
         self.assertIn(', generations/upload-registry.json, blender/style.json\n', out)
-        self.assertTrue(out.endswith('  Blender: the film renders in Blender, style blocky; blender/style.json holds blocky v1, frozen for this film.\n'), out)
+        self.assertTrue(out.endswith('  Blender: the film renders in Blender, style blocky; blender/style.json holds blocky v2, frozen for this film.\n'), out)
         film, code, out, err = self.new_film('--video', 'blender', '--style', 'blocky')
         self.assertEqual((code, err), (0, ''))
         self.assertIn('blender/style.json', out.split('kept as they were: ')[1])
-        self.put('blocky', {**shipped('blocky'), 'version': 2})
+        self.put('blocky', {**shipped('blocky'), 'version': 3})
         film, code, out, _ = self.new_film('--video', 'blender', '--style', 'blocky')
         self.assertEqual(code, 0)
-        self.assertIn('note: refused: blender/style.json holds blocky v1, which differs from the preset blocky v2', out)
+        self.assertIn('note: refused: blender/style.json holds blocky v2, which differs from the preset blocky v3', out)
         self.assertNotIn('Blender: the film renders', out)
         film, code, out, _ = self.new_film('--video', 'blender', '--style', 'cute')
         self.assertIn(f'note: or change the film\'s style with tools/blender/style.py copy cute --film {os.path.relpath(film, STUDIO)} --replace', out)
-        self.assertEqual(style.load(None, film)['version'], 1)
+        self.assertEqual(style.load(None, film)['version'], 2)
 
     def test_new_film_unknown_style_refused(self):
         self.put('mud', {'id': 'mud', 'version': 1})
