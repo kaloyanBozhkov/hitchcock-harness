@@ -336,33 +336,44 @@ for t_ in (0.0,) + UP_T:
 # walk: planted runs (the ankle still within 1 mm a frame), the lowest planted ankle, the slide, the lowest point
 at(0.0); lp = lowest_part(PARTS)
 measure('stand.lowest_point@0', lp[0], 'reported', True, lp[1])
-runs = {'L': [], 'R': []}; prev = {}; low_walk = (9.0, None)
-for fr in range(F(WALK_T[0]), F(WALK_T[1]) + 1):
-    S.sc.frame_set(fr)
-    if fr % 2 == 0: low_walk = min(low_walk, lowest_part(PARTS) + (fr,))
-    for sd in ('L', 'R'):
-        p = bw('shin.' + sd, True).copy()
-        if sd in prev and (p.xy - prev[sd].xy).length < 0.001:
-            if not runs[sd] or runs[sd][-1][-1][0] != fr - 1: runs[sd].append([(fr - 1, prev[sd])])
-            runs[sd][-1].append((fr, p))
-        prev[sd] = p
-slide, plant = 0.0, []
-for sd, rs in runs.items():
-    for r in rs:
-        if len(r) < 3: continue
-        slide = max(slide, max((q.xy - r[0][1].xy).length for _, q in r)); plant.append(min(q.z for _, q in r) - ankle_h())
+def planted(t0, t1, each=None):
+    """each ankle's planted runs from t0 to t1 s (the ankle still within 1 mm a frame), those of 3 frames or more:
+    {side: [[(frame, ankle), ...], ...]}; each(frame) is called at every frame too"""
+    runs = {'L': [], 'R': []}; prev = {}
+    for fr in range(F(t0), F(t1) + 1):
+        S.sc.frame_set(fr)
+        if each: each(fr)
+        for sd in ('L', 'R'):
+            p = bw('shin.' + sd, True).copy()
+            if sd in prev and (p.xy - prev[sd].xy).length < 0.001:
+                if not runs[sd] or runs[sd][-1][-1][0] != fr - 1: runs[sd].append([(fr - 1, prev[sd])])
+                runs[sd][-1].append((fr, p))
+            prev[sd] = p
+    return {sd: [r for r in rs if len(r) >= 3] for sd, rs in runs.items()}
+def slide_of(runs):
+    """the farthest a planted ankle moves from where its run began (m)"""
+    return max([(q.xy - r[0][1].xy).length for rs in runs.values() for r in rs for _, q in r], default=0.0)
+
+
+low_walk = [(9.0, None)]
+def walk_low(fr):
+    if fr % 2 == 0: low_walk[0] = min(low_walk[0], lowest_part(PARTS) + (fr,))
+runs = planted(*WALK_T, each=walk_low); low_walk = low_walk[0]
+slide = slide_of(runs); plant = [min(q.z for _, q in r) - ankle_h() for rs in runs.values() for r in rs]
 measure('walk.planted_ankle', max(plant, key=abs) if plant else None, '+-0.015 (the lowest of each planted run)', bool(plant) and all(abs(v) <= 0.015 for v in plant),
         '%d planted runs' % len(plant))
 measure('walk.slide_per_step', slide, '<= 0.03', slide <= 0.03)
 measure('walk.lowest_point', low_walk[0], '>= %.3f' % (-0.06 * HT / 1.7), low_walk[0] >= -0.06 * HT / 1.7, '%s at frame %s' % low_walk[1:])
 
-# turn
-at(24.5); start = {sd: bw('shin.' + sd, True).copy() for sd in ('L', 'R')}; far_, below = 0.0, 0.0
-for fr in range(F(24.5), F(25.2) + 1):
-    S.sc.frame_set(fr)
-    for sd in ('L', 'R'):
-        p = bw('shin.' + sd, True); far_ = max(far_, (p.xy - start[sd].xy).length); below = min(below, p.z - (ankle_h() - 0.01))
-measure('turn.feet_from_start', far_, '<= 0.03', far_ <= 0.03)
+# turn: a planted foot does not slide (its runs, as the walk's); each ankle ends at its stance at the new facing (stand()'s)
+below = [0.0]
+def turn_low(fr): below[0] = min([below[0]] + [bw('shin.' + sd, True).z - (ankle_h() - 0.01) for sd in ('L', 'R')])
+runs = planted(24.5, 25.2, each=turn_low); slide = slide_of(runs); below = below[0]
+measure('turn.feet_from_start', slide, '<= 0.03 (a planted foot\'s slide)', slide <= 0.03 and all(runs.values()),
+        'planted runs: %s' % ', '.join('%s %d' % (sd, len(rs)) for sd, rs in sorted(runs.items())))
+at(25.2); end = max((bw('shin.' + sd, True) - arm.matrix_world @ Vector((x * body.foot_x(P, 0.11), body.fy(P, 0.01), P['ankle_h']))).length
+                    for sd, x in (('L', 1), ('R', -1)))
+measure('turn.feet_end', end, '+-0.02 of the stance', end <= 0.02)
 measure('turn.ankle_below_floor_limit', below, '>= 0', below >= 0)
 
 # reach and hands
@@ -464,15 +475,16 @@ for sh_ in FACTS['shots']:
 measure('facts.head_eyes_projection', bad, '0 off by more than 0.002', bad == 0)
 measure('facts.height', FACTS['people']['BAKER']['height'], '%.3f' % HT, abs(FACTS['people']['BAKER']['height'] - HT) < 1e-3)
 from kit.output import _in_frame_check
+from kit.facts import Facts
 n0 = len(TEE.lines); _in_frame_check(); inf = ''.join(TEE.lines[n0:]).splitlines()
 for sh_ in FACTS['shots']:
-    out_ = [m['t'] for m in sh_['moments'] if 'BAKER' in m['figures'] and not (0.0 <= m['figures']['BAKER']['head'][0] <= 1.0 and 0.0 <= m['figures']['BAKER']['head'][1] <= 1.0)]
+    out_ = [m['t'] for m in sh_['moments'] if 'BAKER' in m['figures'] and not (Facts.inside(m['figures']['BAKER']['eyes']) or Facts.inside(m['figures']['BAKER']['head']))]
     warned = any(('shot %s ' % sh_['id']) in l and 'WARN' in l for l in inf)
     if sh_['id'] in ('1', '2'):        # the facts say where the head is; the in-frame check warns when the camera never sees it
         seen = [m['t'] for m in sh_['moments'] if m['figures'].get('BAKER', {}).get('in_frame') or m['figures'].get('BAKER', {}).get('body_in_frame')]
-        measure('framing.hard_coded_%s' % sh_['id'], len(out_), 'head out of frame in the facts; a WARN when never seen',
+        measure('framing.hard_coded_%s' % sh_['id'], len(out_), 'out of frame in the facts (eyes and head); a WARN when never seen',
                 (not out_ or all(not m['figures']['BAKER']['in_frame'] for m in sh_['moments'] if m['t'] in out_)) and (bool(seen) or warned),
-                'head out of frame at %s; WARN %s' % (out_, warned))
+                'out of frame at %s; WARN %s' % (out_, warned))
     elif sh_['id'] in ('1E', '2E'):
         inside = all(0.1 <= m['figures']['BAKER']['head'][0] <= 0.9 and 0.1 <= m['figures']['BAKER']['head'][1] <= 0.9 for m in sh_['moments'] if 'BAKER' in m['figures'])
         measure('framing.eyes_aimed_%s' % sh_['id'], inside and not warned, 'head inside 0.1-0.9, no WARN', inside and not warned)
