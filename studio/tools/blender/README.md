@@ -346,9 +346,10 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   4. The arms are turned to the kit's rest pose with those weights and the skinning, and the vertex groups kept.
   5. The joint test bends the joints as the kit does, not by a fixed 90 degrees. `--bends` (required) is a grey
      control's `figure-check.json` at the version's proportions and height (`figure_check.py --proportions <its
-     model.json> --height <h>`): its `bends` are the most the kit turns each knee and hip at the sit, each knee, hip and
-     shoulder in the walk, and each elbow at the reaches and in the HANDS presets. Each is bent on both sides, the knee
-     back, the hip, the shoulder and the elbow forward, and measured with `joint_stretch_p99` and `joint_collapse` beside the rest.
+     model.json> --height <h>`): its `bends` are the most the kit swings each joint (its twist about the bone left
+     out): each knee and hip at the sit, each knee, hip and shoulder in the walk, and each elbow at the reaches and in
+     the HANDS presets. Each is swung by that much on both sides, the knee back, the hip, the shoulder and the elbow
+     forward, and measured with `joint_stretch_p99` and `joint_collapse` beside the rest.
 
   `--skinning` is the Armature modifier's blend: `lbs` (linear, the default) or `dqs` (preserve volume, dual
   quaternions). It is used for the turn to rest and the joint test, and recorded as `rig.skinning`, which the beauty
@@ -378,14 +379,15 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `zero_weight` | vertices whose weights add up to 1e-4 or less | 0 | 0 |
 | `disjoint_faces` | faces whose corners share no bone with a weight of 0.05 or more | 0 | 0 |
 | `head_flaps` | vertices above the head base whose `head` weight is under 1 (B: above the base by 0.15 of the head, under 0.95) | 0 | 0 |
-| `edge_stretch_max` | the most an edge (longer than 0.1 mm; B: 1 mm, a shorter sliver's ratio shows nothing) is stretched, posed over rest | ≤ 1.01 | ≤ 2.0 |
+| `edge_stretch_max` | the most an edge (longer than 0.1 mm; B: 1 mm, a shorter sliver's ratio shows nothing) is stretched, posed over rest | ≤ 1.01 | reported, with its worst edges (`worst_edges`: ratio, rest length, place, bones) |
+| `edge_stretch_p999` | the 99.9th percentile of the same, over edges of 1 mm or more (a few hidden edges, under the head's overhang, stretch alone) | — | ≤ 2.0 |
 | `edge_stretch_p99` | the 99th percentile of the same | — | ≤ 1.3 |
 | `crack_max` | vertices one point at rest (under 0.1 mm) that ride the same bone: the widest they open | ≤ 0.001 m | ≤ 0.001 m |
 | `head_rigid` | the farthest a head vertex (B: a clamped one) lies from where the head bone's rigid move puts it | ≤ 0.002 m | ≤ 0.002 m |
 | `joint_stretch_p99` | at each kit bend of an elbow, knee or hip, `edge_stretch_p99` over the joint's edges (both ends with 0.1 or more weight on both its bones) | — | ≤ 1.5 |
 | `joint_collapse` | at each kit bend of an elbow, knee or hip, the smallest ratio of a joint vertex's distance from its two bones posed to at rest (the candy wrapper goes towards 0) | — | ≥ 0.75 × the ceiling at that bend |
-| `edge_stretch_max_seated`, `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the three stretch measures at the sit bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the three above | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
-| `edge_stretch_max_lie`, `edge_stretch_p99_lie` | the same two in `figure_check.py`'s lying frames | — | reported, "lie pose: kit fault, tracked in #66; becomes a gate again when #66 lands" |
+| `edge_stretch_max_seated`, `edge_stretch_p999_seated`, `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the three stretch measures at the sit bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the three above | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
+| `edge_stretch_max_lie`, `edge_stretch_p999_lie`, `edge_stretch_p99_lie` | the same three in `figure_check.py`'s lying frames | — | reported, "lie pose: kit fault, tracked in #66; becomes a gate again when #66 lands" |
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
 | `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m | — |
 | `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |

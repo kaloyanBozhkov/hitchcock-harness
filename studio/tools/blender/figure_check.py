@@ -20,7 +20,7 @@ ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is re
 (meshfit.REPORTED_IN_SCENE: a capped gap at a bent joint, by design); path B has no seams, so no seam measures, and its
 stretch while seated or kneeling (DOWN) is rig.<metric>_seated, reported apart (meshfit.SEATED: short legs under an
 apron or skirt, a known limit), and while lying (LYING) rig.<metric>_lie, reported until #66 fixes the kit's lie.
-The kit's bends: the most each knee, hip, shoulder and elbow turns against its parent bone (degrees, twist in it) at the sit, in the
+The kit's bends: the most each knee, hip, shoulder and elbow swings (twist left out) against its parent bone (degrees, twist in it) at the sit, in the
 walk, at the reaches and in the HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee, walk.hip,
 walk.shoulder, reach.elbow, hands.elbow}: {deg, where}); rig.py --path B bends a model's joints by a control's (--bends).
 A bound character's worst rig.edge_stretch_max frame also gets its 20 most stretched edges in "worst_edges" (each one's
@@ -388,11 +388,11 @@ for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):
 # the kit's bends (rig.py's path B joint test takes them from a control's run)
 BENDS = {}                   # name -> (degrees, where)
 def turned(b):
-    """how far pose bone b is turned against its parent, from their rest (degrees)"""
-    pb = arm.pose.bones[b]; pa = pb.parent
-    now = (pa.matrix.inverted() @ pb.matrix).to_quaternion(); was = (pa.bone.matrix_local.inverted() @ pb.bone.matrix_local).to_quaternion()
-    d = math.degrees(now.rotation_difference(was).angle)
-    return min(d, 360.0 - d)                          # the short way round (a quaternion's angle runs to 360)
+    """how far pose bone b swings against its parent, from their rest (degrees): the swing of a swing-twist split about
+    the bone's own axis, the angle its axis turns in the parent's frame (a twist about the bone moves no joint)"""
+    pb = arm.pose.bones[b]; pa = pb.parent; y = Vector((0, 1, 0))
+    now = (pa.matrix.inverted() @ pb.matrix).to_3x3() @ y; was = (pa.bone.matrix_local.inverted() @ pb.bone.matrix_local).to_3x3() @ y
+    return math.degrees(now.angle(was))
 def most(name, bone, where):
     for sd in ('L', 'R'):
         d = turned(bone + sd)
@@ -501,13 +501,8 @@ if CONTROL:
 
 WORST_EDGES = None           # the worst rig.edge_stretch_max frame's 20 most stretched edges
 if CHAR and fit_rec and RIG.get('edge_stretch_max', (0, 0, 0, None))[3]:
-    fr = RIG['edge_stretch_max'][3]; S.sc.frame_set(fr); rows = []
-    for lay in lays:
-        a, r = meshfit.edge_ratios(lay.rest, rigs.posed_verts(lay.mesh), lay.edges)
-        for i in np.argsort(-np.where(a > meshfit.SHORT.get(KIND, meshfit.COINCIDENT), r, 0))[:20]:
-            e = lay.edges[i]
-            rows.append(dict(ratio=round(float(r[i]), 3), rest_mm=round(float(a[i]) * 1000, 2),
-                             at=np.round((lay.rest[e[0]] + lay.rest[e[1]]) / 2, 3).tolist(), bones=[meshfit.ZONES[lay.zone[x]] for x in e]))
+    fr = RIG['edge_stretch_max'][3]; S.sc.frame_set(fr)
+    rows = [x for lay in lays for x in rigs.worst_edges(lay, rigs.posed_verts(lay.mesh), KIND)]
     WORST_EDGES = dict(frame=fr, edges=sorted(rows, key=lambda x: -x['ratio'])[:20])
     print('FIGURE CHECK worst edges at frame %d: %s' % (fr, ', '.join('%.2f (%.1f mm)' % (x['ratio'], x['rest_mm']) for x in WORST_EDGES['edges'])))
 
