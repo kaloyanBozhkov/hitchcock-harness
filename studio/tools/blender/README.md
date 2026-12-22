@@ -697,9 +697,11 @@ and `mouth-sheet.png`.
   the X cue's first (the mouth at rest), then in cue order. The art set follows the style's
   `materials.texture_filter`: `Closest` draws pixel art (16 x 8: the mouth in the skin colour x 0.3; `closed` one row,
   `half` two, `open` four with a row of teeth), `Linear` smooth art (256 x 128: the spike's shapes a … h and x, the
-  ink line the style's outline colour when the outline is on). Each is drawn over a backing the size of the card, the
-  skin around the painted mouth, which covers it: opaque and hard-edged for pixel art, feathered over the outer 15 % of
-  each half of the card for smooth art. `--images <folder>` takes the owner's own `<name>.png` (over the same backing,
+  ink line the style's outline colour when the outline is on). Each is drawn over a backing the size of the card, which
+  covers the painted mouth: for pixel art the skin around it, opaque and hard-edged; for smooth art the face's own
+  colours behind the card (the painted mouth's cells filled with the skin around it), feathered over the outer 15 % of
+  each half of the card, so its edge meets the face. Covering a moulded mouth also hides anything painted with it: the
+  blocky bakers' moustaches are under the card. `--images <folder>` takes the owner's own `<name>.png` (over the same backing,
   all one size); a name the art set cannot draw and no PNG gives is refused, naming it.
 - **The card** `<CID>-mouth`: a 12 x 6 grid of quads built from data, centred on the mouth, the painted mouth's box x
   1.2 (at least 0.22 of the head's width), as wide as the images to their height. The face behind it is sampled four
@@ -707,7 +709,9 @@ and `mouth-sheet.png`.
   only as far as a sample in a quad it touches stands in front of the card, so a moulded feature never pokes through:
   flat on a flat face, curved on a round head. It casts no shadow.
 - **`checks.mouth`**: `pass` when the card is within 3 mm of the face over its whole grid at rest, looking left and
-  nodding (the record's bones and skinning), no feature cell of the painted mouth's box shows past the card (or where
+  nodding (the record's bones and skinning; when the painted mouth stands proud of the skin, a moulded moustache, the
+  limit grows by that relief, `mouth_depth_m`, to 6 mm at most: the card has to stand that far off the skin beside it,
+  and `face.json`'s `checks.gap_m` and the WARN say how much was allowed), no feature cell of the painted mouth's box shows past the card (or where
   its backing is not opaque), and every image shows (the sheet's front tiles differ over the card); else `fail` with
   the reasons (`FACE C01 v<N> fail …`, exit 0: written). `face.json` also gives the card's `relief_m` (how far the face
   behind it ranges front to back) and the mouth's `mouth_depth_m` (how far the painted mouth lies behind the skin).

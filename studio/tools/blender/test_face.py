@@ -177,6 +177,17 @@ class TestMouths(unittest.TestCase):
         np.testing.assert_allclose(px[4, 4], (1, 0, 0, 1))
         np.testing.assert_allclose(px[0, 0], SKIN + (1,))
 
+    def test_a_backing_from_the_face(self):
+        rgb, hit = face_map(EYES + [MOUTH, (-0.1, -0.035, 0.0, 0.2, (0.84, 0.64, 0.5))])     # a shade, not a feature
+        f = face_find.find(rgb, hit, XS, ZS, 0.2, 0.2)
+        back = face_find.patch(rgb, hit, f['mask'], XS, ZS, (f['mouth']['x'], f['mouth']['z']), (0.08, 0.04), (256, 128), SKIN)
+        self.assertEqual(back.shape, (128, 256, 3))
+        np.testing.assert_allclose(back[64, 200], SKIN, atol=1e-6)         # the face's own colour on the right
+        self.assertGreater(np.abs(back[64, 5] - SKIN).max(), 0.05)          # the shaded left edge's colour, not the skin
+        self.assertFalse(np.isclose(back, DARK, atol=0.05).all(axis=2).any())   # the painted mouth is not copied
+        px = mouths.draw('a', 'smooth', back, CUTE['materials']['outline']['color'])
+        np.testing.assert_allclose(px[2, 200, :3], back[2, 200])
+
     def test_atlas(self):
         a = mouths.atlas([mouths.draw(n, 'pixel', SKIN, None) for n in ('closed', 'half', 'open')])
         self.assertEqual(a.shape, (8, 48, 4))
@@ -278,6 +289,13 @@ class TestRules(unittest.TestCase):
         Y = flat.copy()
         Y[:, :8] = np.nan
         self.assertEqual(face.hug(Y, 0.01)[1], (face.ROWS + 1) * 2)
+
+    def test_the_gap_limit_allows_a_proud_mouth(self):
+        self.assertEqual(face.gap_limit(None), (0.003, 0.0))
+        self.assertEqual(face.gap_limit(0.002), (0.003, 0.0))          # a mouth behind the skin: no allowance
+        self.assertEqual(face.gap_limit(-0.00373), (0.006, 0.003))                  # 6.7 mm, capped at 6
+        self.assertEqual(face.gap_limit(-0.001), (0.004, 0.001))
+        self.assertEqual(face.gap_limit(-0.02), (face.GAP_MOST, 0.003))   # capped: a badly placed card still fails
 
     def test_parse_mouth(self):
         self.assertEqual(face.parse_mouth('0.01,0.09'), (0.01, 0.09))

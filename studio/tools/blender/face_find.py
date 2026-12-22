@@ -22,6 +22,7 @@ cute), "found_by": "ratio"; face.py prints a WARN.
     box(cells, xs, zs) -> {x0, x1, z0, z1, x, z, w, h}   a component's box in head-local metres (cell edges)
     find(rgb, hit, xs, zs, head_w, head_h) -> {skin, eyes, mouth, ...}   the features, each with how it was found
     ring(rgb, hit, mask, b, xs, zs, grow=0.5) -> [r, g, b]   the skin around a box (the backing's colour)
+    patch(rgb, hit, mask, xs, zs, centre, size, px, fill) -> (h, w, 3)   the face behind a card (smooth art's backing)
     front_image(rgb, hit, xs, zs, marks, step) -> (h, w, 3)  the face map drawn large with a grid and the marks
 Tested by tools/blender/test_face.py."""
 import numpy as np
@@ -150,6 +151,22 @@ def ring(rgb, hit, mask, b, xs, zs, grow=0.5):
     X, Z = np.meshgrid(np.asarray(xs, float), np.asarray(zs, float))
     near = (X >= b['x0'] - gx) & (X <= b['x1'] + gx) & (Z >= b['z0'] - gz) & (Z <= b['z1'] + gz) & hit & ~mask
     return np.median(np.asarray(rgb, float)[near], axis=0).tolist() if near.any() else None
+
+
+def patch(rgb, hit, mask, xs, zs, centre, size, px, fill):
+    """The face map behind a card, px (w, h) texels over it (centre (x, z), size (w, h), head-local metres), rows from
+    the top: bilinear over the cells, each feature or missed cell taken as fill first (the painted mouth is not
+    copied onto the card). The smooth art's backing, so its feathered edge meets the face's own colours"""
+    rgb = np.where((np.asarray(hit, bool) & ~np.asarray(mask, bool))[..., None], np.asarray(rgb, float), np.asarray(fill, float)[:3])
+    (cx, cz), (w, h), (pw, ph) = centre, size, px
+    x = cx + ((np.arange(pw) + 0.5) / pw * 2 - 1) * w / 2
+    z = cz + (1 - (np.arange(ph) + 0.5) / ph * 2) * h / 2
+    fx = np.clip((x - xs[0]) / (xs[-1] - xs[0]) * (len(xs) - 1), 0, len(xs) - 1)
+    fz = np.clip((z - zs[0]) / (zs[-1] - zs[0]) * (len(zs) - 1), 0, len(zs) - 1)
+    x0, z0 = np.minimum(fx.astype(int), len(xs) - 2), np.minimum(fz.astype(int), len(zs) - 2)
+    tx, tz = (fx - x0)[None, :, None], (fz - z0)[:, None, None]
+    g = lambda r, c: rgb[r[:, None], c[None, :]]
+    return (g(z0, x0) * (1 - tx) + g(z0, x0 + 1) * tx) * (1 - tz) + (g(z0 + 1, x0) * (1 - tx) + g(z0 + 1, x0 + 1) * tx) * tz
 
 
 # ---------------------------------------------------------------- the face map drawn: face-front.png

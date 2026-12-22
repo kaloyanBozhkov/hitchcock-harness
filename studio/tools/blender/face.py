@@ -18,7 +18,8 @@ The texture route, in this order:
      face.json says found_by painted, ratio or given;
   2. the images (mouths.py): the names from the shapes in effect (the model's face.shapes, else the style's), the X
      cue's first; the art set from the style's materials.texture_filter (Closest pixel, Linear smooth), drawn over a
-     backing of the skin around the mouth; --images <folder> takes the owner's <name>.png instead (each over the same
+     backing: the skin around the mouth (pixel), or the face map behind the card, the mouth's cells filled with that
+     skin (smooth: face_find.patch(), so the feathered edge meets the face; the card is smooth-shaded); --images <folder> takes the owner's <name>.png instead (each over the same
      backing, all one size). Written to v<N>/face/<name>.png; the atlas of them (image k in cell k) is packed;
   3. the card, <CID>-mouth: a COLS x ROWS grid of quads built from data (never bpy.ops: #65), centred on the mouth,
      the painted mouth's box x 1.2 (at least 0.22 of the head's width; --mouth-w W metres), as wide as the images are
@@ -31,8 +32,9 @@ The texture route, in this order:
      hh_mouth of the atlas: an Attribute node (Object, hh_mouth) moves the UV, at the style's texture_filter. It casts
      no shadow;
   4. the measures for checks.mouth: the card within GAP of the face over its whole grid at rest and at a look to the
-     left and a nod (the record's bones, the rig's skinning); the painted mouth covered (no feature cell of its box
-     hit before the card, or where the card's backing is not opaque); every image showing (the sheet's front tiles
+     left and a nod (the record's bones, the rig's skinning), plus the painted mouth's relief when it stands proud of
+     the skin (a moulded moustache), GAP_MOST at most (gap_limit(); face.json's checks say the allowance used); the
+     painted mouth covered (no feature cell of its box hit before the card, or where the card's backing is not opaque); every image showing (the sheet's front tiles
      differ from one another over the card, each made by keying hh_mouth to k, as #22 keys it);
   5. sheet(): mouth-sheet.png, a column per image (its letters, "C D -> open"), front over three-quarter, TILE px each,
      the model's own materials under import_model.py's neutral light (#17 brings the style's look); #37 renders a
@@ -64,7 +66,8 @@ SUB = 4                         # the face behind the card sampled this many tim
 GROW = 1.2                      # the card: the painted mouth's box x this
 LEAST_W = 0.22                  # and at least this share of the head's width (the spike's)
 LIFT = 0.0015                   # m off the face, at 1.70 m tall (scaled by the height)
-GAP = 0.003                     # the card within this (m) of the face at rest, looking left and nodding
+GAP = 0.003                     # the card within this (m) of the face at rest, looking left and nodding,
+GAP_MOST = 0.006                # plus the painted mouth's relief when it stands proud of the skin, to this at most
 OPAQUE = 0.99                   # the backing's alpha that covers
 TILE = 384                      # the sheet's tiles, px
 DIFFER = 0.08                   # two tiles differ at a pixel by this much (a channel, 0..1)
@@ -153,6 +156,14 @@ def face_record(rt, shapes=None, names=None):
     if rt == 'none':
         return {'mouth': 'none', 'blink': 'none'}
     return {'mouth': 'texture', 'shapes': {c: shapes[c] for c in mouths.LETTERS}, 'images': list(names), 'blink': 'none'}
+
+
+def gap_limit(mouth_depth):
+    """(the gap limit, the relief allowance), m: GAP, plus how far a painted mouth stands in front of the skin (a
+    moulded moustache: the card has to stand that far off the skin beside it), GAP_MOST at most"""
+    allow = max(0.0, -(mouth_depth or 0.0))
+    limit = min(GAP + allow, GAP_MOST)
+    return round(limit, 5), round(limit - GAP, 5)
 
 
 def parse_mouth(s):
@@ -409,7 +420,7 @@ def card_material(name, atlas, n, filt, like):
     return m
 
 
-def build_card(name, S, centre, size, cells, lift, y0, atlas_w):
+def build_card(name, S, centre, size, cells, lift, y0, atlas_w, smooth=False):
     """The card mesh: COLS x ROWS quads centred on centre (x, z world) of size (w, h), each vertex at the front-most of
     the lifted face samples in the quads it touches; UVs over cell 0 of the atlas (cells (w, h) px, atlas_w px wide, half a
     pixel in from each edge). Returns (the object, {misses: the vertices with no face behind them, put on the middle's
@@ -431,6 +442,8 @@ def build_card(name, S, centre, size, cells, lift, y0, atlas_w):
     me.from_pydata(co, [], quads)
     uv = lambda i: ((0.5 + (cw - 1) * (i % (COLS + 1)) / COLS) / atlas_w, (0.5 + (ch - 1) * (i // (COLS + 1)) / ROWS) / ch)
     me.uv_layers.new(name='UVMap').data.foreach_set('uv', [t for q in quads for i in q for t in uv(i)])
+    if smooth:                                                # a round face's card shades as the face does
+        me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
     me.update()
     o = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(o)
@@ -682,11 +695,12 @@ def run(A):
     zone = {'x0': mx - w / 2, 'x1': mx + w / 2, 'z0': mz - h / 2, 'z1': mz + h / 2, 'w': w, 'h': h}
     sk = face_find.ring(fm['rgb'], fm['hit'], found['mask'], b if by == 'painted' else dict(zone, x=mx, z=mz), fm['xs'], fm['zs']) or found['skin'] or [0.8, 0.7, 0.6]
     ink = ink_of(style, sk)
-    images = make_images(names, art, sk, ink, imgs_own)
+    back = sk if art == 'pixel' else face_find.patch(fm['rgb'], fm['hit'], found['mask'], fm['xs'], fm['zs'], (mx, mz), (w, h), cell, sk)
+    images = make_images(names, art, back, ink, imgs_own)
     atlas = bl_image(f'{A.cid}-mouth-atlas', mouths.atlas(images))
     atlas.pack()
     lift = LIFT * height / 1.70
-    card, built = build_card(f'{A.cid}-mouth', S, (mx, z_world), (w, h), cell, lift, head['y0'], atlas.size[0])
+    card, built = build_card(f'{A.cid}-mouth', S, (mx, z_world), (w, h), cell, lift, head['y0'], atlas.size[0], art == 'smooth')
     hit_mat = body[0].active_material
     card.data.materials.append(card_material(f'{A.cid}-mouth', atlas, len(names), style['materials']['texture_filter'], hit_mat))
     card['hh_face'], card['hh_mouth'], card['hh_images'] = 'mouth', 0, list(names)
@@ -702,6 +716,11 @@ def run(A):
     os.makedirs(tmp, exist_ok=True)
     try:
         info['gap_m'] = gaps(body, card, rec)
+        info['gap_m']['limit'], info['gap_m']['relief_allowance'] = gap_limit(info['found']['mouth_depth_m'])
+        if info['gap_m']['relief_allowance']:
+            info['warnings'].append(f'the painted mouth stands {-info["found"]["mouth_depth_m"] * 1000:.1f} mm proud of the skin: '
+                                    f'the gap limit is {info["gap_m"]["limit"] * 1000:.1f} mm (a relief allowance of '
+                                    f'{info["gap_m"]["relief_allowance"] * 1000:.1f} mm)')
         centre = {'x': mx, 'z': z_world, 'base': head['base']}
         info['uncovered'] = uncovered(S, fm, found, card, centre, (w, h), art, head['y0']) if b else None
         lab = mouths.labels(shapes, names)
@@ -710,6 +729,10 @@ def run(A):
         save_png(face_find.front_image(fm['rgb'], fm['hit'], fm['xs'], fm['zs'], marks, step=0.05 if head['w'] > 0.3 else 0.04 if head['w'] > 0.15 else 0.02),
                  os.path.join(tmp, 'face-front.png'), 'face-front')
         failed = reasons(info)
+        far = max(info['gap_m'][p] for p, _ in POSES)
+        info['checks'] = {'gap_m': {'value': far, 'limit': info['gap_m']['limit'], 'relief_allowance': info['gap_m']['relief_allowance'],
+                                    'ok': far <= info['gap_m']['limit']},
+                          'uncovered': info['uncovered'], 'distinct': info['sheet']['distinct'], 'mouth': 'fail' if failed else 'pass'}
         record = dict(rec, face=face_record('texture', shapes, names), checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))
         info.update(failed=failed, seconds=round(time.time() - t0, 1))
         pngs = {f'{nm}.png': px for nm, px in zip(names, images)}
@@ -720,19 +743,21 @@ def run(A):
         shutil.rmtree(tmp, ignore_errors=True)
     for w_ in info['warnings']:
         print(f'FACE {A.cid} v{n} WARN {w_}')
-    for k in ('found', 'card', 'gap_m', 'uncovered', 'sheet', 'seconds'):
+    for k in ('found', 'card', 'gap_m', 'uncovered', 'sheet', 'checks', 'seconds'):
         print(f'FACE {k} {json.dumps(info[k], ensure_ascii=False)}')
     print(f'FACE folder {info["folder"]}')
-    print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(failed)}' if failed else 'ok texture'))
+    allow = info['gap_m']['relief_allowance']
+    print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(failed)}' if failed else 'ok texture')
+          + (f' (relief allowance {allow * 1000:.1f} mm)' if allow else ''))
     return 0
 
 
 def reasons(info):
     """Why checks.mouth fails ([] when it passes)"""
     out = []
-    far = max(info['gap_m'][p] for p, _ in POSES)
-    if far > GAP:
-        out.append(f'the card is {far * 1000:.1f} mm from the face (limit {GAP * 1000:.0f} mm; at rest, looking and nodding: {info["gap_m"]})')
+    far, limit = max(info['gap_m'][p] for p, _ in POSES), info['gap_m']['limit']
+    if far > limit:
+        out.append(f'the card is {far * 1000:.1f} mm from the face (limit {limit * 1000:.1f} mm; at rest, looking and nodding: {info["gap_m"]})')
     if info['card']['misses']:
         out.append(f'{info["card"]["misses"]} of the card\'s vertices have no face behind them (give --mouth-w)')
     if info['uncovered']:

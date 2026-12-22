@@ -5,8 +5,8 @@ The art set follows the style's materials.texture_filter (ART): Closest draws "p
             teeth. blocky's closed is a 1-row line, half 2 rows, open 4 rows with the teeth
     smooth  256 x 128, the lip-sync spike's shapes (SMOOTH: a ... h and x, and closed, half and open): the mouth dark,
             its ink line the style's outline colour when the outline is on (else the skin x 0.3), teeth and tongue
-Every image is drawn over a backing the size of the card, the skin colour sampled around the mouth, which covers the
-painted mouth (#15's Q1): opaque and hard-edged for pixel art, its alpha feathered over the outer FEATHER of each half
+Every image is drawn over a backing the size of the card, which covers the painted mouth (#15's Q1): the skin colour
+sampled around the mouth, or (smooth art) the face's own texture behind the card with the mouth's cells filled with it: opaque and hard-edged for pixel art, its alpha feathered over the outer FEATHER of each half
 of the card for smooth art. An owner's own image (face.py --images <folder>/<name>.png) is laid over the same backing.
 
     ART, PIXEL, SMOOTH, FEATHER, ASPECT, SIZE  the art sets, their shapes, the feather, a card's width to height, each set's image size
@@ -108,7 +108,7 @@ def backing_alpha(nx, ny, art):
 def _backing(size, skin, art):
     nx, ny = _grid(size)
     out = np.empty(nx.shape + (4,))
-    out[..., :3] = np.asarray(skin, float)[:3]
+    out[..., :3] = np.asarray(skin, float)[..., :3]          # one colour, or (h, w, 3): the face behind the card
     out[..., 3] = backing_alpha(nx, ny, art)
     return out
 
@@ -127,7 +127,7 @@ def _pixel(name, skin, size):
     gx = (np.arange(w) * len(rows[0]) // w)[None, :]
     cell = grid[gy, gx]
     px = _backing(size, skin, 'pixel')
-    _paint(px, np.asarray(skin, float)[:3] * DARK, (cell == '#').astype(float))
+    _paint(px, np.asarray(skin, float)[..., :3] * DARK, (cell == '#').astype(float))
     _paint(px, TEETH, (cell == 'o').astype(float))
     return px
 
