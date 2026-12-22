@@ -8,7 +8,7 @@ Paths B and D: --bends, a grey control's figure_check.py run at the path's propo
 --proportions v<N>/path-b/proportions.json, path D's v<N>/meshy/proportions.json, --height <h>), whose "bends" are the
 kit's; without it, the path's first run writes that file and names the control (exit 0); --skinning, the Armature
 modifier's linear blend (lbs, the default) or preserve volume (dqs, dual quaternions), recorded as rig.skinning and used
-by the beauty pass's bind(); --preview (paths B and D, with --bends): the rig bound even past a limit and written only to
+by the beauty pass's bind(); --preview (paths B and D, with --bends, a film under studio/scratch.nosync/ only): the rig bound even past a limit and written only to
 v<N>/preview/ (preview(): its .blend, rig.json and preview.json marked "preview": "failed gates"), never to model.json,
 the version's .blend or check/, for figure_check.py --preview to look at; no film can cast or bind it.
 Refused, one line each: a version already rigged (re-import for a new version: the T-pose mesh is gone once it is
@@ -96,6 +96,7 @@ Path D (the paid fallback for a humanoid path B refuses; tools/blender/rig_meshy
 import json, math, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
+SCRATCH = os.path.join(os.path.dirname(TOOLS), 'scratch.nosync')   # --preview: only in a scratch film under here
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(TOOLS, 'previz'))
 import bmesh, bpy
@@ -1181,6 +1182,8 @@ def run(A):
         raise Refused('--export and --rigged are path D\'s (give --path D)')
     if A.preview and (kind != 'auto_weights' or not A.bends):
         raise Refused('--preview is paths B\'s and D\'s, with --bends (path A writes its rig, pass or fail)')
+    if A.preview and os.path.commonpath([os.path.realpath(film), os.path.realpath(SCRATCH)]) != os.path.realpath(SCRATCH):
+        raise Refused('--preview is for a scratch film under studio/scratch.nosync/ (a rig past its gates stays out of real films)')
     if A.path == 'D' and bool(A.export) == bool(A.rigged):
         raise Refused('path D takes one of --export (the file Meshy rigs) and --rigged <its rigged file in model/source/>')
     height = float(rec['height'])
