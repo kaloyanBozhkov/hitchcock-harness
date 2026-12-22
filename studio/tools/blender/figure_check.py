@@ -21,8 +21,11 @@ ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is re
 stretch while seated or kneeling (DOWN) is rig.<metric>_seated, reported apart (meshfit.SEATED: short legs under an
 apron or skirt, a known limit), and while lying (LYING) rig.<metric>_lie, reported until #66 fixes the kit's lie.
 The kit's bends: the most each knee, hip and elbow turns against its parent bone (degrees, twist in it) at the sit, in the
-walk, at the reaches and in the HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee, reach.elbow,
-hands.elbow}: {deg, where}); rig.py --path B bends a model's joints by a control's (--bends).
+walk, at the reaches and in the HANDS presets, written as "bends" ({sit.knee, sit.hip, walk.knee,
+reach.elbow, hands.elbow}: {deg, where}); rig.py --path B bends a model's joints by a control's (--bends).
+A bound character's worst rig.edge_stretch_max frame also gets its 20 most stretched edges in "worst_edges" (each one's
+ratio, rest length, rest middle and the two ends' bones). --still <seconds>: also still-<s>.png (the sheet's framing)
+and still-<s>-hips.png (close on the hips), to look at a fault's frame.
 --control <figure-check.json>: a grey figure's run with the same proportions (--proportions <the model.json> --height
 <h>). A measure that fails here and there, and is no worse than there by more than 0.02 m, 2 degrees or the same
 count, is waived (the kit's moves fail it, not the skinning: #66, #15); never a rig.* measure.
@@ -441,11 +444,11 @@ KIND = ((PIN['data'].get('rig') or {}).get('kind') if PIN else
 RIG = {}                     # metric -> (worst value, where, joint)
 
 
-def worst(k, v, where, joints=None):
+def worst(k, v, where, joints=None, fr=None):
     if v is None: return                              # no seams to measure by (no rig_seam): left None
     if k not in RIG or v > RIG[k][0]:
         j = max(joints[k], key=joints[k].get) if joints and joints.get(k) else None
-        RIG[k] = (v, where, j)
+        RIG[k] = (v, where, j, fr)
 
 
 if CHAR and fit_rec and KIND in meshfit.LIMITS:
@@ -460,12 +463,12 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
             got = rigs.tear(lay, arm, fit_rec, KIND)
             for k_ in meshfit.LIMITS[KIND]:
                 if k_ in got:
-                    worst(k_ + apart if apart and k_ + apart in meshfit.LIMITS[KIND] else k_, got[k_], where, got['joints'])
+                    worst(k_ + apart if apart and k_ + apart in meshfit.LIMITS[KIND] else k_, got[k_], where, got['joints'], fr)
     for k_, lim in meshfit.LIMITS[KIND].items():
         if k_.endswith('_at_bend') or k_ in meshfit.IN_JOINT_TEST: continue    # rig.py's alone; the scene reports seam_detach whole
         if k_ not in RIG:
             measure('rig.' + k_, None, 'reported' if lim is None else '<= %g' % lim, False, 'no seams (the mesh has no rig_seam)'); continue
-        v, where, j = RIG[k_]
+        v, where, j = RIG[k_][:3]
         shown = k_ in meshfit.REPORTED_IN_SCENE.get(KIND, ())       # path A: a capped gap at a bent joint, by design
         if shown: lim = None
         measure('rig.' + k_, v, 'reported' if lim is None else '<= %g' % lim, lim is None or v <= lim,
@@ -494,6 +497,18 @@ if CONTROL:
             same = b is not None and bc is not None and b <= bc + tol
         if same: m['waived'] = True; m['control'] = c['value']
 
+WORST_EDGES = None           # the worst rig.edge_stretch_max frame's 20 most stretched edges
+if CHAR and fit_rec and RIG.get('edge_stretch_max', (0, 0, 0, None))[3]:
+    fr = RIG['edge_stretch_max'][3]; S.sc.frame_set(fr); rows = []
+    for lay in lays:
+        a, r = meshfit.edge_ratios(lay.rest, rigs.posed_verts(lay.mesh), lay.edges)
+        for i in np.argsort(-np.where(a > meshfit.SHORT.get(KIND, meshfit.COINCIDENT), r, 0))[:20]:
+            e = lay.edges[i]
+            rows.append(dict(ratio=round(float(r[i]), 3), rest_mm=round(float(a[i]) * 1000, 2),
+                             at=np.round((lay.rest[e[0]] + lay.rest[e[1]]) / 2, 3).tolist(), bones=[meshfit.ZONES[lay.zone[x]] for x in e]))
+    WORST_EDGES = dict(frame=fr, edges=sorted(rows, key=lambda x: -x['ratio'])[:20])
+    print('FIGURE CHECK worst edges at frame %d: %s' % (fr, ', '.join('%.2f (%.1f mm)' % (x['ratio'], x['rest_mm']) for x in WORST_EDGES['edges'])))
+
 # ---------------------------------------------------------------- the stills and the record
 sd_ = os.path.join(S.outdir, 'check'); stills = {}
 cd = bpy.data.cameras.new('sheet'); c = bpy.data.objects.new('sheet', cd); S.sc.collection.objects.link(c); cd.lens = 35
@@ -505,6 +520,14 @@ for pose, t_ in SHEET:
     c.location = mid + Vector((math.cos(fac) * d_, math.sin(fac) * d_, 0.25 * HT))
     c.rotation_euler = (mid - c.location).to_track_quat('-Z', 'Y').to_euler()
     stills[pose] = output.still(c, t_, os.path.join(sd_, 'sheet-%s.png' % pose))
+if arg('--still'):                   # a fault's frame: the sheet's framing, then close on the hips
+    t_ = float(arg('--still')); at(t_); fac = math.radians(facing_now(arm, t_) - 35)
+    for tag, close, d_ in (('', False, 2.6 * HT / 1.7 + 0.6), ('-hips', True, 0.9 * HT / 1.7 + 0.25)):
+        mid = bw('hips')
+        if not close: mid.z = (mid.z + bw('head', True).z) / 2
+        c.location = mid + Vector((math.cos(fac) * d_, math.sin(fac) * d_, 0.1 * HT))
+        c.rotation_euler = (mid - c.location).to_track_quat('-Z', 'Y').to_euler()
+        output.still(c, t_, os.path.join(sd_, 'still-%g%s.png' % (t_, tag)))
 
 
 def tile(paths, out, cols=3):
@@ -528,7 +551,7 @@ with open(outj, 'w') as fh:
     json.dump(dict(name=NAME, figure='glb %s path %s' % (os.path.basename(GLB), arg('--path') or 'A') if GLB else 'model %s' % MODEL if MODEL else (PROP or 'mannequin'),
                    height=HT, scale=s, proportions=None if P['mannequin'] else {k_: P[k_] for k_ in ('hip_h', 'leg', 'arm', 'ankle_h', 'thigh_r', 'head_len', 'eyes')},
                    rig_kind=KIND, control=CONTROL, build_s=t_build,
-                   bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, failed=failed, waived=waived, measures=M, stills=stills, sheet=sheet), fh, indent=1)
+                   bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, worst_edges=WORST_EDGES, failed=failed, waived=waived, measures=M, stills=stills, sheet=sheet), fh, indent=1)
 if PINNED:
     vck = os.path.join(PINNED[2], 'check'); os.makedirs(vck, exist_ok=True)
     for f_ in (outj, sheet): shutil.copyfile(f_, os.path.join(vck, os.path.basename(f_)))

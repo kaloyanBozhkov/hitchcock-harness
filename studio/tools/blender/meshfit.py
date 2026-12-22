@@ -657,14 +657,20 @@ def head_flaps(rest, W, base, top, under=1.0, above=0.0):
     return int(np.count_nonzero((z > base + ON + above * (top - base)) & (w < under - 1e-6)))
 
 
-def edge_stretch(rest, posed, edges, q=100, least=COINCIDENT):
-    """How far the edges (longer than least at rest) are stretched, their posed length over their rest length (1:
-    none): the most (q 100), or the q-th percentile (edge_stretch_p99: 99)"""
+def edge_ratios(rest, posed, edges):
+    """Each edge's rest length, and its posed length over that (an edge of no length: 1)"""
     e = np.asarray(edges, int).reshape(-1, 2)
     a = np.linalg.norm(rest[e[:, 0]] - rest[e[:, 1]], axis=1)
     b = np.linalg.norm(posed[e[:, 0]] - posed[e[:, 1]], axis=1)
+    return a, np.divide(b, a, out=np.ones_like(b), where=a > 0)
+
+
+def edge_stretch(rest, posed, edges, q=100, least=COINCIDENT):
+    """How far the edges (longer than least at rest) are stretched, their posed length over their rest length (1:
+    none): the most (q 100), or the q-th percentile (edge_stretch_p99: 99)"""
+    a, r = edge_ratios(rest, posed, edges)
     ok = a > least                              # a shorter edge (a cut's sliver) is one point: its ratio is noise
-    return float(np.percentile(b[ok] / a[ok], q)) if ok.any() else 1.0
+    return float(np.percentile(r[ok], q)) if ok.any() else 1.0
 
 
 def coincident(rest, tol=COINCIDENT):
