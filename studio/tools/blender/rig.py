@@ -564,7 +564,14 @@ def path_a(mesh, height, folder, info):
     info.update(head_snap=round(L['head_snap'], 5), arm_half=round(L['arm_half'], 5),
                 shoulder_x={'line': round(L['torso_x'], 5), 'joint': round(L['shoulder_x'], 5)})
     info['cut'] = cut(mesh, L)
-    tpose = meshfit.seam_joints(verts(mesh), weights(mesh).argmax(1), seams(mesh.data), L)
+    v, zone, seam = verts(mesh), weights(mesh).argmax(1), seams(mesh.data)
+    tpose = meshfit.seam_joints(v, zone, seam, L)
+    info['joints_off_seams_m'] = {}
+    for c in meshfit.PARENT:                         # mirroring and the midline move a joint off its seam's mean
+        axis, at = meshfit.seam_plane(meshfit.PARENT[c], c, L)
+        m = (zone == meshfit.ZONES.index(c)) & (seam > 0) & (np.abs(v[:, axis] - at) < 10 * meshfit.EPS)
+        if m.any() and not c.startswith('uarm'):
+            info['joints_off_seams_m'][c] = round(math.dist(v[m].mean(0), tpose[c][0]), 4)
     was = tpose_bones(body.from_landmarks(L, L['H']))
     info['joints_from_landmarks_m'] = {b: round(math.dist(tpose[b][0], was[b][0]), 4) for b in body.BONES}
     new = dict(body.from_rest_bones(rest_bones(tpose), height, 'landmarks'), fit=FIT_A,
@@ -616,7 +623,7 @@ def run(A):
     info.update(static=static, joint_test=tests, limits=meshfit.LIMITS[kind], failed=failed,
                 vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
     save(mesh, folder, A.cid, n, record, info)
-    for k in ('landmarks_from_import', 'head_snap', 'arm_half', 'shoulder_x', 'joints_from_landmarks_m', 'cut',
+    for k in ('landmarks_from_import', 'head_snap', 'arm_half', 'shoulder_x', 'joints_from_landmarks_m', 'joints_off_seams_m', 'cut',
               'rest_bones_off_m', 'static', 'seconds'):
         print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
     for name, ms in tests.items():
