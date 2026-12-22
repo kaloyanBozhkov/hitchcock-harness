@@ -155,7 +155,7 @@ class Sums(unittest.TestCase):
         (x, y, z), hanging = body.sit_feet(P, 1, 0.11, 0.42, fz)
         self.assertTrue(hanging)
         self.assertGreaterEqual(z, fz)                                                   # never below the floor
-        hip = (P['hip_x'], 0.0, P['hip_h'])
+        hip = (P['hip_x'], P['hip_y'], P['hip_h'])
         self.assertLessEqual(dist((x, y, z), hip), body.REACH * P['leg'] + 1e-9)         # within the leg's reach
         T = fixtures()['tall-1.95']; s = 1.95 / body.H; rz = body.sit_root_z(T, 0.46, s)
         self.assertFalse(body.sit_feet(T, 1, 0.11, 0.42, (0.0 - rz) / s + T['ankle_h'])[1])   # a tall figure's feet reach
