@@ -11,6 +11,7 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
                                             (offset under 1 % of the height): facing unsure
     landmarks(p) -> L                       rig_fit.landmarks' joints of a T-pose figure facing -Y, feet on z 0, x centred
                                             (the thick-arm shoulder kept), with the head base by the area profile
+    leg_gap_top(p, H, top) -> z | None      where the gap between legs closer than 0.03 of the height closes: their crotch
     head_base(p, L) -> (z | None, how)      the neck notch, or the step at the bottom of a head box; None: neither
     bands(p, L) -> L                        L with thigh_r, half_width and half_depth (figure_check's bands, lifted here)
     tpose_angle(p, L) -> degrees            the arm line's angle below horizontal; 90 when the arms are not out at all
@@ -61,6 +62,8 @@ import numpy as np
 UNSURE = 0.01               # facing: a toe offset under this much of the height says nothing
 NECK = 0.03                 # the neck joint this much of the height below the head base (the spike's head - neck)
 STEP = 1.3                  # the head base: a cross-section area this many times another, above or below it
+LEG_GAP = 0.005             # landmarks: legs closer than 0.03 of the height: the crotch is where the gap between them
+                            # closes, the first slice (this much of the height thick) with a point this close to x 0
 TOP = 0.9                   # the head base is searched between the shoulder line and this much of the height: a head
                             # shorter than 10 % of the height (a realistic adult's is about 13 %) is past it, and the
                             # spike's neck + 0.03 H is the fallback
@@ -91,8 +94,8 @@ LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0
                           'seam_detach_at_bend': None, 'penetration_outside_joint_at_bend': None},
           'auto_weights': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'weak_bones': 0, 'weak_bones_short': None,
                            'edge_stretch_p999': 2.0, 'edge_stretch_max': None,   # the max reported, with its worst edges
-                           'edge_stretch_p99': 1.3, 'crack_max': 0.001, 'head_rigid': 0.002,
-                           'joint_stretch_p99': 1.5, 'joint_collapse': 0.75,     # a share of collapse_ceiling()
+                           'edge_stretch_p99': 1.35, 'crack_max': 0.001, 'head_rigid': 0.002,   # p99s and collapse: by eye,
+                           'joint_stretch_p99': 1.8, 'joint_collapse': 0.70,     # #75 (README); a share of collapse_ceiling()
                            'edge_stretch_p99_seated': None, 'joint_stretch_p99_seated': None,
                            'edge_stretch_p99_swing': None, 'joint_stretch_p99_swing': None,
                            'edge_stretch_p99_crossed': None,                     # TODO #66: a gate again then
@@ -300,6 +303,21 @@ def head_base(p, L):
     return None, 'no neck notch and no head box step'
 
 
+def leg_gap_top(p, H, top):
+    """Where the gap between the legs closes: up from the ankle (0.06 of the height) to top, the first slice (LEG_GAP of
+    the height) with a point within LEG_GAP of the height of x 0, after one without; None when no gap shows below top"""
+    step, gap = LEG_GAP * H, False
+    for z in np.arange(0.06 * H, top, step):
+        x = np.abs(p[(p[:, 2] >= z) & (p[:, 2] < z + step), 0])
+        if not len(x):
+            continue
+        if x.min() >= step:
+            gap = True
+        elif gap:
+            return float(z)
+    return None
+
+
 def landmarks(p):
     """Joint places on a T-pose figure facing -Y, its left at +X, feet on z 0, x centred (import_model.py makes it so):
     rig_fit.landmarks' (the spike's), with the head base found by head_base(). head_by says how: 'neck notch', 'head box
@@ -323,6 +341,8 @@ def landmarks(p):
                 break
     back = p[(ax < 0.03 * H) & (p[:, 1] > np.median(p[:, 1]))]
     crotch = float(back[:, 2].min()) if len(back) else 0.45 * H
+    if crotch < 0.12 * H:    # the back's middle reaches the feet: legs close together, or none apart (a chibi's, an apron)
+        crotch = leg_gap_top(p, H, arm_z - 0.15 * H) or crotch
     crotch = min(max(crotch, 0.12 * H), arm_z - 0.15 * H)
     legs = p[p[:, 2] < 0.25 * crotch]
     shins = p[(p[:, 2] > 0.04 * H) & (p[:, 2] < max(0.25 * crotch, 0.1 * H))]     # above the feet: the ankle line

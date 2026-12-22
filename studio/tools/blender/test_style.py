@@ -69,7 +69,7 @@ class Case(unittest.TestCase):
 
 class Check(Case):
     def test_shipped_and_template_pass(self):
-        for ref, said in (('blocky', 'ok: blocky v2 (styles/blocky/style.json)\n'), ('cute', 'ok: cute v1 (styles/cute/style.json)\n'),
+        for ref, said in (('blocky', 'ok: blocky v2 (styles/blocky/style.json)\n'), ('cute', 'ok: cute v2 (styles/cute/style.json)\n'),
                           (TEMPLATE, 'ok: my-style v1 (templates/blender/style.json)\n')):
             self.assertEqual(self.run_tool(STYLE, 'check', ref), (0, said, ''))
 
@@ -142,7 +142,7 @@ class Check(Case):
 
 class Library(Case):
     def test_library_wins_and_broken_listed(self):
-        self.put('cute', {**shipped('cute'), 'version': 2})
+        self.put('cute', {**shipped('cute'), 'version': 3})
         self.put('clay', MINIMAL)
         self.put('mud', {'id': 'mud', 'version': 1.0, 'name': 'Mud', 'flavour': 1, 'lighting': {'key_power': 99}, 'rig': 3})
         bad = style._rel(self.put('Bad Name', {'id': 'bad-name', 'version': 1, 'name': 'Bad'}))
@@ -152,11 +152,11 @@ class Library(Case):
         code, out, _ = self.run_tool(STYLE, 'list')
         self.assertEqual((code, out), (0, f'Bad Name  v1  Bad  library  BROKEN: 1 problem, run style.py check "{bad}"\n'
                                           'blocky  v2  Blocky  shipped\nclay  v1  Clay  library\n'
-                                          'cute  v2  Cute  library (over the shipped one)\n'
+                                          'cute  v3  Cute  library (over the shipped one)\n'
                                           'mud  v1  Mud  library  BROKEN: 3 problems, run style.py check mud\n'))
         listed = json.loads(self.run_tool(STYLE, 'list', '--json')[1])
         self.assertEqual([(s['id'], s['version'], s['source'], s['shadows_shipped'], len(s['problems'])) for s in listed],
-                         [('Bad Name', 1, 'library', False, 1), ('blocky', 2, 'shipped', False, 0), ('clay', 1, 'library', False, 0), ('cute', 2, 'library', True, 0), ('mud', 1, 'library', False, 3)])
+                         [('Bad Name', 1, 'library', False, 1), ('blocky', 2, 'shipped', False, 0), ('clay', 1, 'library', False, 0), ('cute', 3, 'library', True, 0), ('mud', 1, 'library', False, 3)])
         self.assertEqual(self.run_tool(STYLE, 'check', 'nope')[0], 2)
         self.assertEqual(self.run_tool(STYLE, 'check', bad), (1, f'{bad}: folder: "Bad Name" is not a style id (lower case, digits '
                                                                  'and hyphens); name it as the style\'s id\n', ''))
@@ -222,13 +222,13 @@ class Copy(Case):
         self.assertEqual(style.load(None, film)['version'], 3)
         brief = read(os.path.join(film, 'brief.md'))
         code, out, _ = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
-        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v1, frozen for this film; the one before (blocky v3) '
+        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v2, frozen for this film; the one before (blocky v3) '
                                           'is kept as blender/style-v2.json; brief.md now says "- Video: Blender, style cute"; '
                                           'takes made before were made in blocky v3\n'))
         self.assertEqual(read(os.path.join(film, 'brief.md')), brief.replace('style blocky.', 'style cute.'))
         self.assertEqual(style.load(None, film), style.resolve(shipped('cute')))
         self.assertEqual(sorted(os.listdir(blender)), ['style-v1.json', 'style-v2.json', 'style.json'])
-        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film, '--replace')[:2], (0, 'blender/style.json already holds cute v1; left as it is\n'))
+        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film, '--replace')[:2], (0, 'blender/style.json already holds cute v2; left as it is\n'))
         self.assertEqual(self.run_tool(STYLE, 'copy', 'cute', '--film', film)[0], 0)
 
     def test_copy_replace_keeps_a_bold_route_word(self):
@@ -274,7 +274,7 @@ class Copy(Case):
     def test_copy_replace_with_no_copy_yet_and_a_brief_it_cannot_write(self):
         film = self.film()
         code, out, _ = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
-        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v1, frozen for this film; brief.md now says '
+        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v2, frozen for this film; brief.md now says '
                                           '"- Video: Blender, style cute"\n'))
         self.assertEqual(os.listdir(os.path.join(film, 'blender')), ['style.json'])
         before = read(os.path.join(film, 'blender', 'style.json'))
@@ -299,10 +299,14 @@ class Prompt(Case):
                          'prompt: low-poly blocky voxel style, pixel-art textures, a rolling pin, single object, plain background, game asset')
         self.assertEqual(self.run_tool(PROMPT, 'clay', 'a baker'), (0, 'prompt: a baker, T-pose, full body, plain background\n', ''))
         got = json.loads(self.run_tool(PROMPT, 'cute', 'a cat', '--json')[1])
-        self.assertEqual(got, {'style': 'cute', 'version': 1, 'kind': 'character', 'generator': None,
-                               'prompt': 'cute stylised chibi 3D style, smooth rounded shapes, soft pastel colours, a cat, big round head, '
-                                         'small body, simple face with a closed mouth, T-pose, full body, plain background, game asset',
-                               'avoid': 'realistic, photoreal, horror, sharp edges, detailed teeth, open mouth'})
+        self.assertEqual(got, {'style': 'cute', 'version': 2, 'kind': 'character', 'generator': None,
+                               'prompt': 'cute stylised 3D cartoon style, smooth soft shapes, soft pastel colours, a cat, child-like '
+                                         'proportions about 3 heads tall, slightly large head on a distinct neck, shoulders, chest, waist and '
+                                         'hips, two long separate legs, fitted clothes, simple face with a closed mouth, T-pose, full body, '
+                                         'plain background, game asset',
+                               'avoid': 'realistic, photoreal, horror, sharp edges, detailed teeth, open mouth, apron, skirt, dress, robe, '
+                                        'long coat, cape, tiny legs, short legs, egg-shaped body, round belly, ball-shaped body, head merged '
+                                        'with body, chibi'})
 
     def test_prompt_film_frozen(self):
         film = self.film()

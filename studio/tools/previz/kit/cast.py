@@ -17,7 +17,9 @@ vertex groups named by the kit bones; model.json with its proportions. A pinned 
 .blend or a mesh with no kit-bone vertex group is refused in beauty mode. There is one armature, built from the model's
 proportions, so nothing is copied from one skeleton to another. Its Armature modifier blends linearly, or preserves volume
 (dual quaternions) when the model's rig.skinning is "dqs" (paths B's and D's option). An external rig (path C) is refused until
-#13 brings its runtime retarget. The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
+#13 brings its runtime retarget. A rig preview (tools/blender/rig.py --preview: a scratch copy in v<n>/preview/, a record
+marked "preview") is never bound: no pin reaches it, model.py refuses its key, and bind() refuses it; only
+figure_check.py --preview swaps it in, through swap(). The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
 Plain Python but for bind() (bpy): tools/previz/test_cast.py runs resolve() outside Blender. blender/cast.json and each
 model.json are read with open(), so a saved build (reuse.py) records them; inputs() gives them to the location's stamp."""
 import importlib.util, os
@@ -25,6 +27,7 @@ from . import body
 
 TOOLS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXTERNAL = '%s: external rigs are bound by #13\'s bone maps (not yet here)'
+PREVIEW = '%s: model %s v%d is a rig preview (rig.py --preview, %s): never cast or bound into a film'
 _M = []
 
 
@@ -112,7 +115,9 @@ def beauty():
 
 
 def rig_kind(key, model):
-    """the model's rig kind, when the kit can bind it (rigid_parts, auto_weights); CastError for an external rig"""
+    """the model's rig kind, when the kit can bind it (rigid_parts, auto_weights); CastError for an external rig, and for
+    a rig preview (rig.py --preview: a record marked "preview", which only figure_check.py --preview binds, by swap())"""
+    if model['data'].get('preview'): raise CastError(PREVIEW % (key, model['cid'], model['version'], model['data']['preview']))
     kind = (model['data'].get('rig') or {}).get('kind')
     if kind == 'external': raise CastError(EXTERNAL % key)
     return kind
@@ -121,13 +126,20 @@ def rig_kind(key, model):
 def bind(arm, key, model):
     """the pinned model swapped in for the grey figure: its meshes appended from <cid>-model-v<n>.blend, parented to the
     figure's armature (scaled from the model's metres into body units) and deformed by it; the grey parts hidden"""
-    import bpy
-    from mathutils import Matrix
     kind = rig_kind(key, model)
     if not model['data'].get('proportions'):
         raise CastError('%s: model %s v%d has no proportions; the beauty pass cannot bind it' % (key, model['cid'], model['version']))
     blend = os.path.join(model['dir'], '%s-model-v%d.blend' % (model['cid'], model['version']))
     if not os.path.isfile(blend): raise CastError('%s: model %s v%d has no %s' % (key, model['cid'], model['version'], os.path.basename(blend)))
+    return swap(arm, key, blend, model['data'], '%s v%d' % (model['cid'], model['version']), kind)
+
+
+def swap(arm, key, blend, data, label, kind):
+    """bind()'s swap of a .blend's meshes onto the figure's armature (data: its record, for the height and the skinning;
+    label names it in the line). bind() is the film's one way in; figure_check.py --preview calls this alone, for a rig
+    preview that bind() refuses"""
+    import bpy
+    from mathutils import Matrix
     with bpy.data.libraries.load(blend, link=False) as (src, dst):
         dst.objects = list(src.objects)
     meshes = [o for o in dst.objects if o is not None and o.type == 'MESH']
@@ -137,7 +149,7 @@ def bind(arm, key, model):
             if o is not None: bpy.data.objects.remove(o)
         raise CastError('%s: %s has %s' % (key, os.path.basename(blend), 'no mesh' if not meshes else
                                            'a mesh with no vertex group named by a kit bone (%s)' % ', '.join(bare)))
-    k = body.H / float(model['data'].get('height') or body.H)
+    k = body.H / float(data.get('height') or body.H)
     for o in meshes:
         bpy.context.collection.objects.link(o)
         for md in [md for md in o.modifiers if md.type == 'ARMATURE']: o.modifiers.remove(md)
@@ -145,13 +157,13 @@ def bind(arm, key, model):
         o.parent = arm; o.parent_type = 'OBJECT'; o.matrix_parent_inverse = Matrix.Identity(4)
         o.matrix_basis = Matrix.Diagonal((k, k, k, 1.0))
         md = o.modifiers.new('Armature', 'ARMATURE'); md.object = arm
-        md.use_deform_preserve_volume = (model['data'].get('rig') or {}).get('skinning') == 'dqs'
+        md.use_deform_preserve_volume = (data.get('rig') or {}).get('skinning') == 'dqs'
     for o in dst.objects:
         if o is not None and o.type != 'MESH': bpy.data.objects.remove(o)
     n = 0
     for o in arm.children:
         if o.type == 'MESH' and o.parent_type == 'BONE' and o.name.startswith(key + '-'):
             o.hide_render = True; o.hide_viewport = True; n += 1
-    print('previz kit: %s: %s v%d swapped in (%s, %d mesh%s); %d grey parts hidden' % (
-        key, model['cid'], model['version'], kind or 'no rig kind', len(meshes), '' if len(meshes) == 1 else 'es', n))
+    print('previz kit: %s: %s swapped in (%s, %d mesh%s); %d grey parts hidden' % (
+        key, label, kind or 'no rig kind', len(meshes), '' if len(meshes) == 1 else 'es', n))
     return meshes

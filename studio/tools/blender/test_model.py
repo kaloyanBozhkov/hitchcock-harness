@@ -292,11 +292,12 @@ class TestModel(Case):
                          ['rig.map: not with kind rigid_parts (it is rigged to the kit skeleton)'])
 
     def test_a_path_b_record_rigged_or_failed(self):
-        """rig.py's path B: rig auto_weights (its skinning lbs or dqs) with the import's proportions kept and weights
-        pass; or, past a limit, rig null and weights fail (a recorded failure is a valid record)"""
+        """rig.py's path B: rig auto_weights (its skinning lbs or dqs) with its proportions (the shoulder at the arm's root,
+        path B's fit) and weights pass; or, past a limit, rig null and weights fail (a recorded failure is a valid record)"""
         fixtures = os.path.join(STUDIO, 'tools', 'previz', 'fixtures', 'proportions')
         with open(os.path.join(fixtures, 'blocky.json')) as fh:
-            rec = model.bodies.from_landmarks(json.load(fh)['landmarks'], 0.9)
+            L = json.load(fh)['landmarks']
+        rec = model.bodies.from_landmarks(dict(L, shoulder_x=L['shoulder_x'] + 0.02), 0.9, fit='rig B shoulder clearance v1')
         rigged = record(height=0.9, rig={'kind': 'auto_weights'}, proportions=rec, checks={'proportions': 'pass', 'weights': 'pass'})
         self.assertEqual(model.problems(rigged), [])
         self.assertEqual(model.problems(dict(rigged, rig=None, checks={'proportions': 'pass', 'weights': 'fail'})), [])

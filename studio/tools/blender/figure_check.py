@@ -3,7 +3,8 @@ slot wrapper (from the sandbox, through the Mac's runner: python3 scripts/blende
 studio/tools/blender/figure_check.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/figure_check.py -- --film <scratch film> [--name <label>]
         [--proportions <fixture.json | mannequin> | --glb <file.glb> --turn <deg> --path A|B [--budget <tris>]]
-        [--height <m>] [--res 240] [--samples 4] [--make-model] [--beauty draft] [--model <CID>@<N>] [--control <json>]
+        [--height <m>] [--res 240] [--samples 4] [--make-model] [--beauty draft] [--model <CID>@<N> | --preview <CID>@<N>]
+        [--control <json>]
 The figure (BAKER): the plain mannequin (neither flag: the control), a grey mannequin in a fixture's proportions
 (tools/previz/fixtures/proportions/, fitted by kit/body.py at --height), or a GLB loaded, measured (spike/rig_fit.py's
 helpers, used here as fixtures), fitted (body.from_landmarks), built (figure(proportions=)), its mesh turned to the kit's rest
@@ -14,6 +15,11 @@ flag then takes BAKER from the cast list (kit/cast.py: the swap) and measures th
 --model C01@N: pins BAKER to v<N> of the film's own C01 in <film>/blender/cast.json (rewritten, its other pins kept) and
 runs in --beauty draft (the swap: a rigged version, tools/blender/rig.py). Its figure-check.json and rig-sheet.png are
 copied to v<N>/check/.
+--preview C01@N: a rig preview (rig.py --preview: v<N>/preview/, bound even past its gates) looked at, never cast: the
+figure is built in the preview's proportions and its mesh swapped in by kit/cast.py's swap() (bind() refuses a preview;
+blender/cast.json is not touched), in --beauty draft, measured as --model is; its figure-check.json says "preview" (the
+gates it failed), nothing is copied to the version, and besides the sheet it writes still-<pose>.png,
+still-<pose>-hips.png and still-<pose>-shoulders.png at the walk, the sit, the kneel and the reach.
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
 static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them (the bent-joint
 ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is reported, not a limit
@@ -64,7 +70,8 @@ CUP, AWAY, SPOT = (2.25, 1.55, 0.80), (3.6, 0.4, 1.4), (1.0, 0.8)
 PRESETS = ('side', 'front', 'behind', 'hips', 'lap', 'crossed', 'pockets', 'wrists_front')
 T_END = 27.0
 GLB, PROP, H_ARG, MODEL, CONTROL = arg('--glb'), arg('--proportions'), arg('--height'), arg('--model'), arg('--control')
-NAME = arg('--name') or ('model-' + MODEL.replace('@', '-v') if MODEL else 'glb-' + os.path.basename(GLB)[:-4] if GLB else
+PREVIEW = arg('--preview')
+NAME = arg('--name') or ('model-' + MODEL.replace('@', '-v') if MODEL else 'preview-' + PREVIEW.replace('@', '-v') if PREVIEW else 'glb-' + os.path.basename(GLB)[:-4] if GLB else
                          os.path.basename(PROP or 'mannequin').replace('.json', '')) + ('-%s' % H_ARG if H_ARG else '')
 WALK_T, SIT_T = (0.3, 2.9), 3.5     # the schedule (seconds): the walk's start and end, the sit,
 UP_T = (8.5, 12.5, 17.5)            # the stands between the moves,
@@ -114,7 +121,25 @@ def pin(film, spec):
     return cid, int(n), os.path.dirname(f)
 
 
+def preview(film, spec):
+    """--preview C01@N: rig.py --preview's record (v<N>/preview/preview.json) and its .blend, and the beauty pass's look
+    on (nothing pinned). Returns (the record, the .blend)"""
+    if MODEL or GLB or PROP:
+        sys.exit('figure_check: --preview takes no --model, --glb or --proportions (the preview has its own)')
+    cid, _, n = spec.partition('@')
+    if not models.CID.fullmatch(cid) or not n.isdigit():
+        sys.exit('figure_check: --preview is <CID>@<N>, such as C01@4 (got %r)' % spec)
+    f = models.version_file(film, cid, int(n))
+    pj = os.path.join(os.path.dirname(f), rigs.PREVIEW, 'preview.json') if f else None
+    if not pj or not os.path.isfile(pj):
+        sys.exit('figure_check: the film has no %s v%s preview (rig.py --preview)' % (cid, n))
+    data = json.load(open(pj))
+    if not kcast.beauty(): core.ARGV.extend(['--beauty', 'draft'])
+    return data, os.path.join(os.path.dirname(pj), data['blend'])
+
+
 PINNED = pin(os.path.abspath(arg('--film')), MODEL) if MODEL else None
+PV = preview(os.path.abspath(arg('--film')), PREVIEW) if PREVIEW else None
 setup('FIGCHK-' + NAME, T_END, title='figure check ' + NAME)
 R = room(KITCHEN, name='L01')
 M = {}                       # the measures: name -> dict(value, limit, pass[, note])
@@ -137,6 +162,8 @@ def bands(mesh, L):
 rec = None; h = float(H_ARG) if H_ARG else None; mesh = None; t_build = {}
 if PROP:
     rec = body.load(PROP, h)
+if PV:
+    rec, h = PV[0]['proportions'], h or float(PV[0]['height'])
 if GLB:
     import rig_fit
     mesh, ext, imp = rig_fit.load(GLB, float(arg('--turn', 0)), h or 1.70, int(arg('--budget')) if arg('--budget') else None)
@@ -188,6 +215,8 @@ if GLB:
         mesh.vertex_groups.clear(); rig_fit.bind_auto(mesh, arm)
     mesh.name = 'BAKER.model.mesh'; mesh['character'] = 'BAKER'
     rig_fit.hide_mannequin(arm)
+if PV:
+    kcast.swap(arm, 'BAKER', PV[1], PV[0], 'preview %s v%d (%s)' % (PV[0]['id'], PV[0]['version'], PV[0]['preview']), PV[0]['rig']['kind'])
 for o in arm.children:
     if o.type == 'MESH' and o.parent_type == 'BONE' and o.hide_render: o.hide_viewport = True
 CHAR = [o for o in arm.children if o.get('character')]
@@ -453,8 +482,8 @@ if kcast.beauty():
     measure('swap.bound', len(CHAR), '>= 1 character mesh', len(CHAR) >= 1)
 
 # ---------------------------------------------------------------- the rig: a bound character's tear metrics
-PIN = kcast.pinned(S.film, 'BAKER') if CHAR and not GLB else None
-KIND = ((PIN['data'].get('rig') or {}).get('kind') if PIN else
+PIN = kcast.pinned(S.film, 'BAKER') if CHAR and not GLB and not PV else None
+KIND = ((PIN['data'].get('rig') or {}).get('kind') if PIN else PV[0]['rig']['kind'] if PV else
         rigs.KIND[(arg('--path') or 'A').upper()]) if CHAR else None
 RIG = {}                     # metric -> (worst value, where, joint)
 
@@ -531,14 +560,22 @@ for pose, t_ in SHEET:
     c.location = mid + Vector((math.cos(fac) * d_, math.sin(fac) * d_, 0.25 * HT))
     c.rotation_euler = (mid - c.location).to_track_quat('-Z', 'Y').to_euler()
     stills[pose] = output.still(c, t_, os.path.join(sd_, 'sheet-%s.png' % pose))
-if arg('--still'):                   # a fault's frame: the sheet's framing from the other side, then close on the hips and shoulders
-    t_ = float(arg('--still')); at(t_); fac = math.radians(facing_now(arm, t_) + 35)
+def close(t_, name):
+    """A fault's frame: the sheet's framing from the other side, then close on the hips and the shoulders
+    (still-<name>.png, -hips, -shoulders)"""
+    at(t_); fac = math.radians(facing_now(arm, t_) + 35)
     whole = bw('hips'); whole.z = (whole.z + bw('head', True).z) / 2
     for tag, mid, d_ in (('', whole, 2.6 * HT / 1.7 + 0.6), ('-hips', bw('hips'), 0.9 * HT / 1.7 + 0.25),
                          ('-shoulders', (bw('uarm.L') + bw('uarm.R')) / 2, 0.9 * HT / 1.7 + 0.25)):
         c.location = mid + Vector((math.cos(fac) * d_, math.sin(fac) * d_, 0.1 * HT))
         c.rotation_euler = (mid - c.location).to_track_quat('-Z', 'Y').to_euler()
-        output.still(c, t_, os.path.join(sd_, 'still-%g%s.png' % (t_, tag)))
+        stills['still-%s%s' % (name, tag)] = output.still(c, t_, os.path.join(sd_, 'still-%s%s.png' % (name, tag)))
+
+
+if arg('--still'):
+    close(float(arg('--still')), '%g' % float(arg('--still')))
+for pose, t_ in (SHEET if PV else ()):
+    if pose in ('walk', 'sit', 'kneel', 'reach'): close(t_, pose)
 
 
 def tile(paths, out, cols=3):
@@ -559,7 +596,8 @@ waived = sorted(k_ for k_, v in M.items() if v.get('waived'))
 failed = sorted(k_ for k_, v in M.items() if not v['ok'] and not v.get('waived'))
 outj = os.path.join(S.outdir, 'figure-check.json')
 with open(outj, 'w') as fh:
-    json.dump(dict(name=NAME, figure='glb %s path %s' % (os.path.basename(GLB), arg('--path') or 'A') if GLB else 'model %s' % MODEL if MODEL else (PROP or 'mannequin'),
+    json.dump(dict(name=NAME, figure='glb %s path %s' % (os.path.basename(GLB), arg('--path') or 'A') if GLB else 'model %s' % MODEL if MODEL else
+                   'preview %s' % PREVIEW if PREVIEW else (PROP or 'mannequin'), **({'preview': PV[0]['preview'], 'preview_failed': PV[0]['failed']} if PV else {}),
                    height=HT, scale=s, proportions=None if P['mannequin'] else {k_: P[k_] for k_ in ('hip_h', 'leg', 'arm', 'ankle_h', 'thigh_r', 'head_len', 'eyes')},
                    rig_kind=KIND, control=CONTROL, build_s=t_build,
                    bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, worst_edges=WORST_EDGES, failed=failed, waived=waived, measures=M, stills=stills, sheet=sheet), fh, indent=1)

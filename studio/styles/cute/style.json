@@ -1,16 +1,16 @@
 {
   "id": "cute",
-  "version": 1,
+  "version": 2,
   "name": "Cute",
-  "about": "Smooth chibi: big round heads, soft pastel toon shading with an ink outline, gentle light, a 2D mouth that speaks every sound.",
+  "about": "Smooth and cute: a big round head about a third of the height, soft pastel toon shading with an ink outline, gentle light, a 2D mouth that speaks every sound.",
   "modelling": {
-    "prompt_prefix": "cute stylised chibi 3D style, smooth rounded shapes, soft pastel colours",
-    "character_suffix": "big round head, small body, simple face with a closed mouth, T-pose, full body, plain background, game asset",
+    "prompt_prefix": "cute stylised 3D cartoon style, smooth soft shapes, soft pastel colours",
+    "character_suffix": "child-like proportions about 3 heads tall, slightly large head on a distinct neck, shoulders, chest, waist and hips, two long separate legs, fitted clothes, simple face with a closed mouth, T-pose, full body, plain background, game asset",
     "prop_suffix": "single object, soft rounded shapes, plain background, game asset",
-    "avoid": "realistic, photoreal, horror, sharp edges, detailed teeth, open mouth",
+    "avoid": "realistic, photoreal, horror, sharp edges, detailed teeth, open mouth, apron, skirt, dress, robe, long coat, cape, tiny legs, short legs, egg-shaped body, round belly, ball-shaped body, head merged with body, chibi",
     "generator": null,
     "poly_budget": 30000,
-    "head_to_height": 0.45
+    "head_to_height": 0.3
   },
   "materials": {
     "shader": "toon",

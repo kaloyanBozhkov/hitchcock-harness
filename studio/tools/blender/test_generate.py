@@ -86,7 +86,7 @@ class Generate(Fal):
         qs = [self.quote_file_in(film, f'C01-model-{n}') for n in (1, 2)]
         self.assertEqual([q['items'][0]['input']['face_limit'] for q in qs], [15000, 30000])
         self.assertEqual([q['what'] for q in qs], ['C01 Baker model · style blocky v2 · 15,000 faces',
-                                                   'C01 Baker model · style cute v1 · 30,000 faces'])
+                                                   'C01 Baker model · style cute v2 · 30,000 faces'])
         self.assertEqual(qs[1]['items'][0]['input']['prompt'], prompts.assemble(styles.load('cute'), 'a baker'))
 
     def test_blender_film_without_its_copy_takes_only_its_brief_style(self):

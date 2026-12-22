@@ -173,6 +173,8 @@ FACE = {
     'blink_key': text(None, NAME),
 }
 CHECKS = ('not_run', 'pass', 'fail', 'n/a')
+# "preview" is never a key here: rig.py --preview's preview.json is a model record marked "preview", and this schema
+# refusing that key is one of the three things that keep a preview out of a film (kit/cast.py, rig.py's preview())
 SCHEMA = {
     'id': Leaf(REQUIRED, 'a character id (C01, C01a) or a library id (lower case, digits and hyphens)',
                _is(str, lambda v: CID.fullmatch(v) or SLUG.fullmatch(v)), None),
