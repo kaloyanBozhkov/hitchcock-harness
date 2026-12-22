@@ -32,8 +32,9 @@ of its files and asks for the owner's review. meta.json is written under meta.js
 check of a library model prints "ok: <id> <name>, <k> versions, <status>[, approved v<n>]", or every problem: meta.json,
 each version's model.json (the open one's are listed and do not fail), and every file of a locked version added,
 missing or changed since it was handed in (by its sums).
-pick copies a film model's v<N>/turntable.png (import_model.py renders it) to its cast folder as pick.png, or as the next
-pick-v<k>.png when there is one (2 Characters: the newest is the pick; one is never overwritten), and prints the file.
+pick copies a film model's v<N>/turntable.png (import_model.py renders it) to its cast folder as pick-model.png, or as the
+next pick-model-v<k>.png when there is one (the newest is the pick; one is never overwritten), and prints the file. The 2D
+sheet's pick.png and pick-v<k>.png are never touched.
 Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cast list; pick: no turntable).
 
     SCHEMA, PROVENANCE, CAST                   model.json's keys, each provenance kind's, the cast list's
@@ -45,10 +46,12 @@ Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cas
     cast_name(folder) -> str                   a cast folder's character name ("Grumpy Baker")
     version_file(film, cid, n) -> path | None  that folder's v<n>/model.json
     reserve_version(film, cid) -> n            the version an import builds next; stale part folders removed
+    sources(data) -> [(key, name)]             the files a record says are in source/
+    missing_sources(data, folder) -> [(key, name)]   those not in <folder>/source/
     part_folder(film, cid, n) -> path          model/.v<n>.part-<pid>: where an import builds v<n>
     publish(part, cid, n) -> n                 the part folder moved into place as v<n>, or the next free version
     provenance_from_receipt(path) -> dict      a generated provenance from a fal receipt (<stem>.fal.json)
-    pick(film, cid, n) -> path                 v<n>/turntable.png copied as the cast folder's next pick
+    pick(film, cid, n) -> path                 v<n>/turntable.png copied as the cast folder's next pick-model.png
     file_sum(path) -> "sha256:<hex>"           a file's sum (hand-in's, import_model.py's)
     cast_list(film) -> dict                    blender/cast.json's cast, when it has no problems; NoModel, ModelError
     film_problems(film) -> [(file, [problems])]   every model and the cast list of a film, with the film's own checks
@@ -79,7 +82,7 @@ CAST_DIR = re.compile(r'^(C\d+[a-z]?(?:-C\d+[a-z]?)*)-(.+)$')    # the app's (sr
 SLUG = styles.STYLE_ID                                          # a library id and a bone-map id: a style id's rule
 VERSION_DIR = re.compile(r'^v([1-9]\d*)$')
 PART_DIR = re.compile(r'^\.v([1-9]\d*)\.part-(\d+)$')             # an import building v<N> (import_model.py)
-PICK = re.compile(r'^pick(?:-v([1-9]\d*))?\.png$')
+PICK = re.compile(r'^pick-model(?:-v([1-9]\d*))?\.png$')        # a model's turntable picked; never the sheet's pick.png
 LIBRARY_REF = r'library:[a-z0-9][a-z0-9-]*@v[1-9]\d*'
 FROM = re.compile(f'^{LIBRARY_REF}$')
 REF = re.compile(rf'^(?:{LIBRARY_REF}|film:C\d+[a-z]?@v[1-9]\d*|source/(?!\.\.?\Z)[^/\n]+)$')   # used with fullmatch
@@ -302,7 +305,7 @@ def _proportions(data, kind, out):
         out.append('checks.proportions: pass, but there is no proportions record (the fit writes it)')
 
 
-def _sources(data):
+def sources(data):
     """The files a record says are in source/, with the key that says so."""
     p = data.get('provenance')
     if not isinstance(p, dict):
@@ -342,9 +345,13 @@ def _folder(data, where, out):
     blend = f'{want}-model-v{n}.blend'
     if not os.path.isfile(os.path.join(version_dir, blend)):
         out.append(f'blend: no {blend} beside model.json')
-    for key, name in _sources(data):
-        if not os.path.isfile(os.path.join(parent, 'source', name)):
-            out.append(f'{key}: no source/{name} (the files as received are kept in source/)')
+    for key, name in missing_sources(data, parent):
+        out.append(f'{key}: no source/{name} (the files as received are kept in source/)')
+
+
+def missing_sources(data, folder):
+    """sources(data) that are not in <folder>/source/ (folder: the model folder), as (key, name)"""
+    return [(k, name) for k, name in sources(data) if not os.path.isfile(os.path.join(folder, 'source', name))]
 
 
 def problems(data, where=None):
@@ -492,7 +499,7 @@ def _renumber(part, cid, old, new):
 def publish(part, cid, n):
     """The part folder moved into place as v<n> beside it; when v<n> is taken (another import got there first), as the
     next free version, its files renumbered. A version folder is claimed with mkdir, so two imports never share one, and
-    nothing is overwritten. Returns the version."""
+    nothing is overwritten; a failure after the claim removes the empty folder. Returns the version."""
     d = os.path.dirname(os.path.abspath(part))
     k = n
     while True:
@@ -502,24 +509,39 @@ def publish(part, cid, n):
         except FileExistsError:
             k += 1
             continue
-        if k != n:
-            _renumber(part, cid, n, k)
-        os.rename(part, target)                                 # onto the empty folder just made
+        try:
+            if k != n:
+                _renumber(part, cid, n, k)
+            os.rename(part, target)                             # onto the empty folder just made
+        except BaseException:
+            os.rmdir(target)                                    # never an empty version left behind
+            raise
         return k
+
+
+_FAL = []
+
+
+def _fallib():
+    """tools/fal/fallib.py, imported once and only when a receipt is read (model.py is plain Python the kit imports)"""
+    if not _FAL:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'fal'))
+        import fallib
+        _FAL.append(fallib)
+    return _FAL[0]
 
 
 def _sent_prompt(film, receipt):
     """The prompt a fal job sent: its quote's input (the item of its job id) under the endpoint's prompt field; None
-    when the film no longer has the quote or the endpoint takes no prompt"""
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'fal'))
-    import fallib
+    when the film no longer has the quote, the endpoint takes no prompt or the quote is not as written"""
+    fallib = _fallib()
     try:
         q = fallib.load_quote(film, receipt['quote'])
         key = (fallib.catalogue()['endpoints'].get(receipt['endpoint']) or {}).get('fields', {}).get('prompt')
-    except (fallib.FalError, KeyError, OSError, ValueError):
+        item = next((j['item'] for j in q.get('jobs', []) if j.get('job_id') == receipt['job_id']), 1)
+        return q['items'][item - 1]['input'].get(key) if key else None
+    except (fallib.FalError, KeyError, IndexError, TypeError, AttributeError, OSError, ValueError):
         return None
-    item = next((j['item'] for j in q.get('jobs', []) if j.get('job_id') == receipt['job_id']), 1)
-    return q['items'][item - 1]['input'].get(key) if key else None
 
 
 def provenance_from_receipt(path):
@@ -543,8 +565,9 @@ def provenance_from_receipt(path):
 
 
 def pick(film, cid, n):
-    """v<n>/turntable.png byte-copied into the cast folder as pick.png, or as the pick after the newest there
-    (pick-v2.png, pick-v3.png ...): never over one. Returns the file. NoModel when there is no such folder or turntable."""
+    """v<n>/turntable.png byte-copied into the cast folder as pick-model.png, or as the pick after the newest there
+    (pick-model-v2.png, pick-model-v3.png ...): never over one, and never the 2D sheet's pick.png. Returns the file.
+    NoModel when there is no such folder or turntable."""
     d = _cast_dir(film, cid)
     src = os.path.join(d, f'v{n}', 'turntable.png')
     if not os.path.isfile(src):
@@ -552,7 +575,7 @@ def pick(film, cid, n):
     folder = os.path.dirname(d)
     k = max((int(m.group(1) or 1) for m in map(PICK.fullmatch, os.listdir(folder)) if m), default=0) + 1
     while True:
-        dest = os.path.join(folder, 'pick.png' if k == 1 else f'pick-v{k}.png')
+        dest = os.path.join(folder, 'pick-model.png' if k == 1 else f'pick-model-v{k}.png')
         try:
             with open(src, 'rb') as a, open(dest, 'xb') as b:
                 shutil.copyfileobj(a, b)

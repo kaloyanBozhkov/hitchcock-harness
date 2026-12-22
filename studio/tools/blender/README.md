@@ -235,8 +235,9 @@ beauty pass and the Model Workshop do, in later milestones.
   - `v<N>/<CID>-model-v<N>.blend` and `v<N>/model.json`: version N. A new version is a new folder; nothing is
     overwritten. An imported version also has `v<N>/turntable.png` (its four views) and `v<N>/check/`, the checks'
     facts (`check/import.json`: Import, below). An import builds in `model/.v<N>.part-<pid>/`, which is never a version.
-  - `pick.png` beside `model/` (the character's folder): the turntable picked, `model.py pick <film> <CID> <N>`; a
-    later pick is the next `pick-v<k>.png`, never over one (2 Characters).
+  - `pick-model.png` beside `model/` (the character's folder): the turntable picked, `model.py pick <film> <CID> <N>`;
+    a later pick is the next `pick-model-v<k>.png`, never over one. The 2D sheet's `pick.png` and `pick-v<k>.png` (2
+    Characters; the app and `generate.py --image` read them) are never touched.
 - In the library (the Model Workshop): `<library>/models/<id>/v<N>/`, the same files with the library id in place of
   the CID, and `models/<id>/source/`, with the model's `meta.json` beside them (Library models, below). Casting a
   library model into a film copies one approved version folder.

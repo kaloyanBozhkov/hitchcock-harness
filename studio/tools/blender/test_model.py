@@ -420,20 +420,48 @@ class TestImport(Case):
             model.provenance_from_receipt(self.write(os.path.join(self.model_dir(), 'source', 'x.fal.json'), {'file': 'x.glb'}))
 
     def test_pick_never_overwrites(self):
+        """the model's turntable picked as pick-model.png, then the next pick-model-v<k>.png; the 2D sheet's pick.png and
+        pick-v<k>.png (the app's and generate.py --image's) are never touched"""
         v1 = os.path.join(self.model_dir(), 'v1')
         self.write(os.path.join(v1, 'turntable.png'), 'four views')
         folder = os.path.dirname(self.model_dir())
-        self.assertEqual(self.run_tool('pick', self.film, 'C01', '1'), (0, 'cast/C01-anna/pick.png\n', ''))
+        self.write(os.path.join(folder, 'pick.png'), 'the sheet')
+        self.write(os.path.join(folder, 'pick-v3.png'), 'the sheet, later')
+        self.assertEqual(self.run_tool('pick', self.film, 'C01', '1'), (0, 'cast/C01-anna/pick-model.png\n', ''))
         self.write(os.path.join(v1, 'turntable.png'), 'four views, again')
-        self.assertEqual(model.pick(self.film, 'C01', 1), os.path.join(folder, 'pick-v2.png'))
-        with open(os.path.join(folder, 'pick.png'), encoding='utf-8') as fh:
-            self.assertEqual(fh.read(), 'four views')
-        with open(os.path.join(folder, 'pick-v2.png'), encoding='utf-8') as fh:
-            self.assertEqual(fh.read(), 'four views, again')
-        self.write(os.path.join(folder, 'pick-v5.png'), 'a later pick')
-        self.assertEqual(model.pick(self.film, 'C01', 1), os.path.join(folder, 'pick-v6.png'))   # after the newest
+        self.assertEqual(model.pick(self.film, 'C01', 1), os.path.join(folder, 'pick-model-v2.png'))
+        for name, said in (('pick-model.png', 'four views'), ('pick-model-v2.png', 'four views, again'),
+                           ('pick.png', 'the sheet'), ('pick-v3.png', 'the sheet, later')):
+            with open(os.path.join(folder, name), encoding='utf-8') as fh:
+                self.assertEqual(fh.read(), said, name)
+        self.write(os.path.join(folder, 'pick-model-v5.png'), 'a later pick')
+        self.assertEqual(model.pick(self.film, 'C01', 1), os.path.join(folder, 'pick-model-v6.png'))   # after the newest
+        self.assertEqual(sorted(os.listdir(folder)), ['model', 'pick-model-v2.png', 'pick-model-v5.png', 'pick-model-v6.png',
+                                                      'pick-model.png', 'pick-v3.png', 'pick.png'])
         code, _, err = self.run_tool('pick', self.film, 'C01', '2')
         self.assertEqual((code, err), (2, 'no turntable for C01 v2 (cast/C01-anna/model/v2/turntable.png)\n'))
+
+    def test_missing_sources(self):
+        """an import refuses a record whose source file is not in source/ before it reserves a version"""
+        data = record(provenance={'kind': 'user', 'file': 'anna.glb'})
+        self.assertEqual(model.sources(data), [('provenance.file', 'anna.glb')])
+        self.assertEqual(model.missing_sources(data, self.model_dir()), [('provenance.file', 'anna.glb')])
+        self.write(os.path.join(self.model_dir(), 'source', 'anna.glb'), 'glb')
+        self.assertEqual(model.missing_sources(data, self.model_dir()), [])
+        built = record(provenance={'kind': 'built', 'base': {'ref': 'source/old.blend', 'provenance': {'kind': 'user', 'file': 'old.blend'}}})
+        self.assertEqual(model.missing_sources(built, self.model_dir()), [('provenance.base.ref', 'old.blend')])
+
+    def test_publish_leaves_no_empty_version_on_failure(self):
+        os.makedirs(self.model_dir())
+        with self.assertRaises(OSError):
+            model.publish(os.path.join(self.model_dir(), '.v1.part-1'), 'C01', 1)   # no part folder: the rename fails
+        self.assertEqual(os.listdir(self.model_dir()), [])
+
+    def test_provenance_from_a_broken_quote(self):
+        """a quote not as written (no items, an item that is not an object) gives no prompt, never an error"""
+        for items in ([], ['x']):
+            quote = {'id': 'C01-model-1', 'items': items, 'jobs': [{'item': 1, 'job_id': 'job-7'}]}
+            self.assertNotIn('prompt', model.provenance_from_receipt(self.receipt(TEXT_RECEIPT, quote)))
 
     def test_imported_record_passes_with_the_folder_check(self):
         sys.path.insert(0, os.path.join(STUDIO, 'tools', 'previz'))
