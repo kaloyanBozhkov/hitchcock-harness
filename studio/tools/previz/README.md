@@ -230,7 +230,7 @@ Height: `height=` wins (with proportions it scales the whole fitted body evenly)
 film.json, else 1.70 m; when the model's and film.json's differ by more than 1 cm the kit says `WARN` and uses the model's. A
 figure without proportions builds and keys as before, apart from the moves #66 fixed (look_at, turn): `golden.py` checks its
 keys, rest bones, parts, sampled pose, cameras, facts and printed lines (WARN lines too) against the captures in
-`fixtures/golden/`, made at the #66 commits, at tolerance 0; `--report <out.json>` lists every difference, grouped. That is the guarantee; the
+`fixtures/golden/`, made at the #66 commits, at tolerance 0; `--report <out.json>` lists every difference, grouped (a channel's changed key count, float noise of 1e-6 or less apart). That is the guarantee; the
 rendered stills are not (EEVEE on the Mac does not render the same pixels from run to run, so a still's hash is no test). On a fitted figure `sit()` lets the feet
 hang when the floor is out of the legs' reach, `walk()`'s default step and lift follow its leg, and `reach()` past the arm's
 reach prints `previz kit: WARN <FIG> reach at <t>s is <d> m past its <side> arm's reach` (the key is still the asked point).
@@ -246,7 +246,7 @@ until its bone maps come (#13).
 | `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front` |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg); `settle=False` still striding at t1 |
-| `turn(fig, t0, t1, facing)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing |
+| `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
 | `kneel(fig, t, (x,y), facing, style='both'/'left'/'right')`, `lie(fig, t, (x,y), heading, side='back')` | kneeling; lying (heading = where the head points, side = the side down) |
 | `look_at(fig, t, point, hold=None)`, `head_turn(fig, t, nod, turn, tilt)` | aim the eyes at a world point (within 0.5°; past the neck's turn, as far as it goes and `previz kit: WARN <FIG> look at <t>s is <d> deg past its neck's turn`); or key the head directly |

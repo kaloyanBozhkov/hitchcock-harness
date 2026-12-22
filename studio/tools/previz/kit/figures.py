@@ -378,17 +378,17 @@ def head_turn(fig, t, nod=0.0, turn=0.0, tilt=0.0, neck=0.4):
     arm = _fig(fig)[0]; f = F(t)
     pose_bone(arm, 'neck', f, nod * neck, turn * neck, 0); pose_bone(arm, 'head', f, nod * (1 - neck), turn * (1 - neck), tilt)
 def _gaze(arm, f):
-    """at FRAME f: the eyes, the gaze (the head's centre to the eyes, as the facts and figure_check measure it) and the
-    spine's frame"""
+    """at FRAME f: the eyes and the gaze (the head's centre to the eyes, as the facts and figure_check measure it)"""
     e = _rig(arm, f)
     if e is None: S.sc.frame_set(f); e = arm
     P = _body(arm); mw = e.matrix_world; hm = mw @ e.pose.bones['head'].matrix
     ey = hm @ Vector((0,) + tuple(P['eyes'])); c_ = hm @ Vector((0,) + tuple(P['head_c']))
-    return ey, ey - c_, mw.to_3x3().normalized() @ e.pose.bones['spine'].matrix.to_3x3()
+    return ey, ey - c_
 def look_at(fig, t, point, neck=0.4, max_yaw=80, max_pitch=50, hold=None):
     """turn neck + head at t so the eyes look at a world point (the spine's lean/twist is respected): aimed from the top of
     the neck, then corrected on the posed figure until the gaze is within 0.5 deg (at most 6 passes). A point past the
-    neck's turn (max_yaw, max_pitch) is looked at as far as it goes, with a WARN line. hold = key the same then"""
+    neck's turn (max_yaw, max_pitch) is looked at as far as it goes, with a WARN line (one too if 6 passes leave it off by
+    more). hold = key the same then"""
     arm = _fig(fig)[0]; f = F(t); e = _rig(arm, f)
     if e is None: S.sc.frame_set(f); e = arm
     piv = e.matrix_world @ e.pose.bones['head'].head; tg = Vector(point)
@@ -398,13 +398,13 @@ def look_at(fig, t, point, neck=0.4, max_yaw=80, max_pitch=50, hold=None):
     key = lambda ff, y, p: (pose_bone(arm, 'neck', ff, p * neck, y * neck, 0), pose_bone(arm, 'head', ff, p * (1 - neck), y * (1 - neck), 0))
     want = ang(Ri @ (tg - piv)); yaw, pitch = clamp(*want)
     for i in range(6):
-        key(f, yaw, pitch); ey, g, _ = _gaze(arm, f); off = math.degrees(g.angle(tg - ey))
+        key(f, yaw, pitch); ey, g = _gaze(arm, f); off = math.degrees(g.angle(tg - ey, 0.0))
         if off < 0.5 or i == 5: break
         (wy, wp), (gy, gp) = ang(Ri @ (tg - ey)), ang(Ri @ g); want = (yaw + wy - gy, pitch + wp - gp)
         if clamp(*want) == (yaw, pitch): break
         yaw, pitch = clamp(*want)
-    if off >= 0.5 and clamp(*want) != want:
-        print('previz kit: WARN %s look at %.2fs is %.1f deg past its neck\'s turn' % (arm.name, t, off))
+    if off >= 0.5:
+        print('previz kit: WARN %s look at %.2fs is %.1f deg %s' % (arm.name, t, off, 'past its neck\'s turn' if clamp(*want) != want else 'off after 6 passes'))
     if hold is not None: key(F(hold), yaw, pitch)
     return yaw, pitch
 def reach(fig, t, side, point, elbow=None):
@@ -478,20 +478,25 @@ def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=T
     else: pose_bone(arm, 'spine', F(t1), lean)
     return t1
 def turn(fig, t0, t1, facing, shuffle=True):
-    """turn on the spot to a compass facing between t0 and t1 (standing figures): the feet stay where they stood, each in
-    its turn stepping (a small lift) to its stance under the hips at the new facing. shuffle=False: the feet turn with the body"""
+    """turn on the spot to a compass facing between t0 and t1 (standing figures; the root keyed every frame, eased): the feet
+    stay where they stood, each in its turn stepping (a small lift) to its stance under the hips at the new facing, as wide as
+    it stood. shuffle=False: the feet turn with the body"""
     arm, T = _fig(fig); f0, f1 = F(t0), F(t1); e = _rig(arm, f0)
     if e is None: S.sc.frame_set(f0); e = arm
-    loc = tuple(e.location); r0 = list(e.rotation_euler); P = _body(arm)
-    was = {sd: _world_at(arm, f0) @ _loc_at(T['foot.' + sd], f0) for sd in ('L', 'R')}     # where each foot stands
-    place(arm, f0, loc, (math.degrees(r0[0]), math.degrees(r0[1]), math.degrees(r0[2])), unwrap=False)
-    place(arm, f1, loc, (math.degrees(r0[0]), math.degrees(r0[1]), facing_rot(facing)))
+    loc = tuple(e.location); rx, ry, r0 = (math.degrees(a) for a in e.rotation_euler); P = _body(arm)
+    r1 = facing_rot(facing); r1 += 360 * round((r0 - r1) / 360)
+    was = {sd: (_world_at(arm, f0), _loc_at(T['foot.' + sd], f0)) for sd in ('L', 'R')} if shuffle else {}   # where each foot stands
+    for fr in range(f0, f1 + 1):
+        u = (fr - f0) / float(f1 - f0) if f1 > f0 else 1.0
+        place(arm, fr, loc, (rx, ry, r0 + (r1 - r0) * u * u * (3 - 2 * u)), unwrap=False)
     if shuffle:
         inv = {fr: _world_at(arm, fr).inverted() for fr in range(f0, f1 + 1)}
         for sd, x, u in (('L', 1, 0.33), ('R', -1, 0.66)):
-            ta, tb = t0 + (t1 - t0) * (u - 0.2), t0 + (t1 - t0) * (u + 0.2)
-            to = inv[f1].inverted() @ Vector((x * body.foot_x(P, 0.11), body.fy(P, 0.01), P['ankle_h']))
+            ta, tb = t0 + (t1 - t0) * (u - 0.16), t0 + (t1 - t0) * (u + 0.16)
+            mw0, l0 = was[sd]; start = mw0 @ l0
+            end = (x * abs(l0.x), body.fy(P, 0.01), P['ankle_h']); to = inv[f1].inverted() @ Vector(end)
             for fr in range(f0, f1 + 1):
-                v = min(1.0, max(0.0, (sec(fr) - ta) / (tb - ta))); l_ = inv[fr] @ was[sd].lerp(to, v * v * (3 - 2 * v))
-                l_.z += (P['turn_z'] - P['ankle_h']) * math.sin(math.pi * v)
+                v = min(1.0, max(0.0, (sec(fr) - ta) / (tb - ta)))
+                if fr == f1: tgt(T, 'foot.' + sd, fr, end); continue
+                l_ = inv[fr] @ start.lerp(to, v * v * (3 - 2 * v)); l_.z += (P['turn_z'] - P['ankle_h']) * math.sin(math.pi * v)
                 tgt(T, 'foot.' + sd, fr, tuple(l_))

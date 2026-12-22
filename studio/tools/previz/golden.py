@@ -17,8 +17,8 @@ Floats are written as repr, so equal JSON is equal numbers. --capture writes the
 rule; copy it there and commit it). --compare prints GOLDEN SAME, or GOLDEN DIFF <file>: and the first 20 differences, and
 exits 1. --report <out.json> (with --compare) also writes every difference, grouped by section (figures, shots, plan, pose,
 facts, printed), figure, data path (a bone's or a target's key channel, a pose sample's bone, a fact) and the frames (keys,
-pose samples) or seconds (facts moments) they are at, each group with its count and largest change, and prints a line per
-group. The pose samples alone may differ by --pose-tol metres (default 0): the spread two captures of the same kit showed.
+pose samples) or seconds (facts moments) they are at, each group with its count, its largest change and a channel's changed
+key count (golden -> capture), changes of 1e-6 or less counted as noise apart, and prints a line per group. The pose samples alone may differ by --pose-tol metres (default 0): the spread two captures of the same kit showed.
 A capture made on another Blender version is refused."""
 import json, hashlib, os, re, struct, sys
 
@@ -35,6 +35,7 @@ EVERY = 6                                     # pose samples: every 6th frame
 DROP = ('written', 'built_from', 'script', 'seconds')
 NOT_SCENE = re.compile(r' shared file ')     # the shared file's state, not the scene's
 MISSING = object()                            # a key only one capture has
+NOISE = 1e-6                                  # --report: a change this small is float noise
 
 
 class Tee(object):
@@ -166,24 +167,27 @@ def change(a, b):
 
 
 def report(d, out):
-    """every difference grouped (group_of) with its count, where (the frames or seconds), the largest change and every line,
-    written to out; a line per group printed"""
+    """every difference grouped (group_of) with its count, where (the frames or seconds), the largest change, a changed key
+    count (golden -> capture) and every line, written to out; a line per group printed. A change of NOISE or less is counted
+    (noise) but left out of where and the largest"""
     groups = {}
     for x in d:
-        g = groups.setdefault(group_of(x[0]), dict(count=0, at=[], largest=None, diffs=[]))
+        g = groups.setdefault(group_of(x[0]), dict(count=0, noise=0, at=[], largest=None, diffs=[]))
         g['count'] += 1; g['diffs'].append(line(x))
-        g['at'] += [x[3]] if x[3] else [('frame', k_[0]) for v in x[1:3] if isinstance(v, list) for k_ in v
-                                        if isinstance(k_, list) and k_] if x[0][-1:] == ('keys',) else []
+        c = change(x[1], x[2])
+        if c is not None and c <= NOISE: g['noise'] += 1; continue          # float noise: counted, not where nor largest
+        keys = x[0][-1:] == ('keys',) and isinstance(x[1], list) and isinstance(x[2], list)
+        if keys: g.setdefault('key_counts', []).append('%d -> %d' % (len(x[1]), len(x[2])))   # a channel's key count changed
+        g['at'] += [x[3]] if x[3] else [('frame', k_[0]) for v in x[1:3] for k_ in v if isinstance(k_, list) and k_] if keys else []
         if x[0] == ('printed',) and isinstance(x[1], list) and isinstance(x[2], list):   # the lines one has and the other not
             g['only_in_golden'] = [l for l in x[1] if l not in x[2]]; g['new'] = [l for l in x[2] if l not in x[1]]
-        c = change(x[1], x[2])
         if c is not None and (g['largest'] is None or c > g['largest']): g['largest'] = c
     rows = []
     for (sec, fig, data), g in sorted(groups.items(), key=lambda kv: tuple('' if v is None else str(v) for v in kv[0])):
         units = sorted({u for u, _ in g['at']}); vals = [v for _, v in g['at']]
         rows.append(dict(section=sec, figure=fig, data=data, count=g['count'], largest=g['largest'],
                          at=dict(unit='/'.join(units), first=min(vals), last=max(vals)) if vals else None,
-                         **{k_: g[k_] for k_ in ('only_in_golden', 'new') if k_ in g}, diffs=g['diffs']))
+                         noise=g['noise'], **{k_: g[k_] for k_ in ('key_counts', 'only_in_golden', 'new') if k_ in g}, diffs=g['diffs']))
     sections = {}
     for r in rows:
         s_ = sections.setdefault(r['section'], dict(count=0, groups=0, largest=None))
@@ -192,8 +196,9 @@ def report(d, out):
     p = os.path.abspath(out); os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, 'w') as fh: json.dump(dict(golden=arg('--compare'), count=len(d), sections=sections, groups=rows), fh, indent=1); fh.write('\n')
     for r in rows:
-        print('golden report: %-8s %-8s %-60s %5d  largest %-10s %s' % (r['section'], r['figure'] or '-', r['data'][:60], r['count'],
-              '%.4g' % r['largest'] if r['largest'] is not None else '-', '%s %g-%g' % (r['at']['unit'], r['at']['first'], r['at']['last']) if r['at'] else ''))
+        print('golden report: %-8s %-8s %-60s %5d  largest %-10s %s%s' % (r['section'], r['figure'] or '-', r['data'][:60], r['count'],
+              '%.4g' % r['largest'] if r['largest'] is not None else '-', '%s %g-%g' % (r['at']['unit'], r['at']['first'], r['at']['last']) if r['at'] else '',
+              ' keys %s' % ', '.join(r['key_counts']) if r.get('key_counts') else ''))
     print('GOLDEN REPORT %s (%d difference(s) in %d group(s))' % (p, len(d), len(rows)))
 
 
