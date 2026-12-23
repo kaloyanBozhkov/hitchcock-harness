@@ -40,7 +40,7 @@ sheet's pick.png and pick-v<k>.png are never touched.
 clips prints an own rig's clip table (rig.kind own, #76: import_model.py --own writes a first guess), one "<verb>
 <action> (loop, stride 0.5 m, ...)" line each, and with --set (the clip made afresh from its action's import facts),
 --drop, --stride or --loop (a clip the import's seam called a one-shot played as a loop, or back: clip_check.py then
-measures its seam) edits it in place, the record checked whole before it is written; refused once blender/cast.json
+measures its seam) edits it in place (a changed table sets checks.weights back to not_run: clip_check.py again), the record checked whole before it is written; refused once blender/cast.json
 pins the version (a change is then a new version: import again). Only the table changes, never the mesh or the rig.
 Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cast list; pick: no turntable; clips: no
 such version).
@@ -875,7 +875,9 @@ def clip_line(verb, c):
 
 def edit_clips(film, cid, k, put=None, drop=None, strides=None, loops=None):
     """An own rig's clip table edited in place (put: {verb: action}, each clip made afresh from its action's import
-    facts; drop: [verb]; strides: {verb: metres}; loops: {verb: True | False}); the record checked whole before it is written. Refused (ModelError)
+    facts; drop: [verb]; strides: {verb: metres}; loops: {verb: True | False}: a loop drops hold_last, a one-shot sit or
+    lie gets it back, a walk or run always loops); a changed table sets checks.weights back to not_run (clip_check.py
+    judged the table before); the record checked whole before it is written. Refused (ModelError)
     once the version is pinned in blender/cast.json (from then on a change is a new version), for a walk or run set to an
     action that travels and was not stripped (the import makes walks and runs in place: import again), when the cast list has
     problems (a pin cannot be told), and without its import facts. A film version has no approval of its own (a
@@ -927,10 +929,16 @@ def edit_clips(film, cid, k, put=None, drop=None, strides=None, loops=None):
             raise ModelError(f'--stride {verb}={n(m)}: no {verb} clip (its clips: {", ".join(clips)})')
         clips[verb] = dict(clips[verb], stride=m)
     for verb, on in (loops or {}).items():
+        said = f'--loop {verb}={"yes" if on else "no"}'
         if verb not in clips:
-            raise ModelError(f'--loop {verb}={"yes" if on else "no"}: no {verb} clip (its clips: {", ".join(clips)})')
-        clips[verb] = {k_: v for k_, v in dict(clips[verb], loop=on).items() if not (on and k_ == 'hold_last')}
+            raise ModelError(f'{said}: no {verb} clip (its clips: {", ".join(clips)})')
+        if not on and verb in STRIDED:
+            raise ModelError(f'{said}: a {verb} is a cycle (its stride is per cycle, the kit repeats it along a path): it loops')
+        c = {k_: v for k_, v in dict(clips[verb], loop=on).items() if k_ != 'hold_last'}
+        clips[verb] = dict(c, hold_last=True) if not on and verb in HELD_VERBS else c       # a one-shot sit or lie ends held
     out = dict(data, rig=dict(rig, clips=clips))
+    if out['rig']['clips'] != rig['clips'] and isinstance(data.get('checks'), dict) and data['checks'].get('weights') != 'not_run':
+        out['checks'] = dict(data['checks'], weights='not_run')     # clip_check.py judged the old table: check it again
     probs = problems(out, path)
     if probs:
         raise ModelError('the clip table would have problems: ' + '; '.join(probs))
