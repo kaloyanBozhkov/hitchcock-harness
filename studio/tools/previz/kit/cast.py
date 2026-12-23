@@ -362,8 +362,8 @@ def bake_all():
 
 
 def _bake_external(key, r):
-    """path C's bake: the rig's pose keyed every frame of the take from what it shows (a new action; the file's own is left
-    untouched), its constraints cleared, its Empties deleted, then the follow measured every FOLLOW_EVERY frames and
+    """path C's bake: the rig's pose keyed every frame of the take from what it shows (pose channels only, the keys digest
+    over them; a new action: the file's own is left untouched), its constraints cleared, its Empties deleted, then the follow measured every FOLLOW_EVERY frames and
     printed. Returns {frames, worst_deg, bone, frame, hips_m, hips_frame, constraints_left, keys}"""
     import bpy, hashlib
     from .core import S, fcurves
@@ -374,7 +374,8 @@ def _bake_external(key, r):
     try:
         bpy.ops.object.mode_set(mode='POSE')
         bpy.ops.nla.bake(frame_start=f0, frame_end=f1, step=1, only_selected=False, visual_keying=True, clear_constraints=True,
-                         use_current_action=False, bake_types={'POSE'})
+                         use_current_action=False, bake_types={'POSE'}, channel_types={'LOCATION', 'ROTATION', 'SCALE', 'BBONE'})
+        # (no PROPS: the rig object's own custom properties, beauty_hidden, are not the pose's and stay unkeyed)
         bpy.ops.object.mode_set(mode='OBJECT')
     except RuntimeError as e:
         import sys
@@ -384,7 +385,7 @@ def _bake_external(key, r):
     r['empties'] = []
     left = sum(len(pb.constraints) for pb in rig.pose.bones)
     h = hashlib.sha1()
-    for fc in sorted(fcurves(rig), key=lambda fc: (fc.data_path, fc.array_index)):
+    for fc in sorted((fc for fc in fcurves(rig) if fc.data_path.startswith('pose.bones')), key=lambda fc: (fc.data_path, fc.array_index)):
         h.update(('%s%d' % (fc.data_path, fc.array_index)).encode())
         for kp in fc.keyframe_points: h.update(('%.5f %.5f;' % tuple(kp.co)).encode())
     frames = list(range(f0, f1 + 1, FOLLOW_EVERY)); K, F, hips = [], [], []
