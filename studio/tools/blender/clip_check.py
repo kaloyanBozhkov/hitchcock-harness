@@ -13,9 +13,9 @@ The measures (meshfit.own_limits(): the floor limits times the height / 1.70, th
   <verb>.float         the lowest of those lowest points (the clip comes down to the floor at least once, a gallop's
                        flight apart), and for a one-shot held at its end the end's too: no hovering. Grounded clips only;
                        grounded false (a fly) skips both with a note
-  <verb>.root_drift    the farthest the root bone's head goes across the floor from where it was at the clip's first
-                       frame: gated for a loop (in place after the import's strip), reported for a one-shot (a sit moves
-                       its hips back over its feet by design)
+  <verb>.root_drift    how far the root bone's head moves across the floor from the clip's first frame to its last (the
+                       import's root_drift): gated for a loop (in place after the import's strip), reported for a one-shot
+                       (a sit moves its hips back over its feet by design)
   <verb>.loop_seam_deg, _m   a loop's pop at its wrap: the most a bone turns (armature space) and the root bone's head moves
                        between its first frame and its loop point; for a loop whose loop point is a frame after its last
                        (the import's "after", closed by cast.close_loop), the wrap step's excess over the steps beside it
@@ -199,11 +199,19 @@ SKINS = [Skin(o) for o in SKIN]
 zero = sum(meshfit.zero_weight(sk.W) for sk in SKINS)
 measure('rig.zero_weight', zero, '0 (vertices no bone moves)', zero <= LIM['zero_weight'], ', '.join(
     '%s %d' % (sk.mesh.name, meshfit.zero_weight(sk.W)) for sk in SKINS if meshfit.zero_weight(sk.W)) or None)
-WORST = {}                          # stretch metric -> (value, where)
+WORST = {}                          # stretch metric -> (value, where, verb, frame)
 
 
-def worst(k, v, where):
-    if k not in WORST or (v < WORST[k][0] if k in meshfit.AT_LEAST else v > WORST[k][0]): WORST[k] = (v, where)
+def worst(k, v, where, verb, f):
+    if k not in WORST or (v < WORST[k][0] if k in meshfit.AT_LEAST else v > WORST[k][0]): WORST[k] = (v, where, verb, f)
+
+
+def worst_edges(sk, n=10):
+    """the n most stretched edges of a skinned mesh as the rig poses it now (edges of meshfit.SHORT['own'] or longer):
+    each one's ratio, rest length (mm) and the bones its two ends ride most"""
+    a, r = meshfit.edge_ratios(sk.rest, rigs.posed_verts(sk.mesh) * sk.k, sk.edges); zone = sk.W.argmax(1)
+    return [dict(ratio=round(float(r[i]), 3), rest_mm=round(float(a[i]) * 1000, 2), bones=[sk.names[zone[x]] for x in sk.edges[i]])
+            for i in np.argsort(-np.where(a > meshfit.SHORT['own'], r, 0))[:n]]
 
 
 # ---------------------------------------------------------------- each clip alone (its action, the NLA off)
@@ -226,7 +234,7 @@ for verb, cl in CL.items():
                 for sk in SKINS:
                     for k_, v in tear(sk).items():
                         v, j = v if isinstance(v, tuple) else (v, None)
-                        worst(k_, v, '%s frame %d%s' % (verb, f, ', ' + j if j else ''))
+                        worst(k_, v, '%s frame %d%s' % (verb, f, ', ' + j if j else ''), verb, f)
                         row[k_] = round(min(row.get(k_, v), v) if k_ in meshfit.AT_LEAST else max(row.get(k_, v), v), 4)
     # the floor
     if cl['grounded']:
@@ -238,7 +246,7 @@ for verb, cl in CL.items():
     else:
         M['%s.lowest' % verb] = dict(value=None, limit='skipped', ok=True, note='grounded false: the floor gates skipped')
     # the drift
-    far = max(float(np.linalg.norm((Rt[f] - Rt[f0])[:2])) for f in frames)
+    far = float(np.linalg.norm((Rt[frames[-1]] - Rt[f0])[:2]))          # first frame to last, as the import's root_drift
     measure('%s.root_drift' % verb, far, '<= %g (m across the floor from its first frame)' % LIM['root_drift'] if cl['loop'] else 'reported (a one-shot)',
             far <= LIM['root_drift'] or not cl['loop'], None if root_pb else 'no rig.root bone: not measured')
     row['root_drift'] = round(far, 4)
@@ -257,8 +265,14 @@ for verb, cl in CL.items():
         measure('%s.loop_seam_m' % verb, m_, '<= %g (the root bone\'s head)' % LIM['loop_seam_m'], m_ <= LIM['loop_seam_m'])
         row.update(seam_deg=round(deg, 3), seam_m=round(m_, 4))
     ROWS[verb] = row
+WORST_EDGES = None                  # the worst edge_stretch_max frame's most stretched edges
+if 'edge_stretch_max' in WORST:
+    v_, _, verb_, f_ = WORST['edge_stretch_max']
+    with playing(RIG, E['actions'][verb_]):
+        S.sc.frame_set(f_); WORST_EDGES = dict(clip=verb_, frame=f_, edges=sorted((x for sk in SKINS for x in worst_edges(sk)), key=lambda x: -x['ratio'])[:10])
+    print('CLIP CHECK worst edges at %s frame %d: %s' % (verb_, f_, ', '.join('%.2f (%.1f mm, %s)' % (x['ratio'], x['rest_mm'], '/'.join(x['bones'])) for x in WORST_EDGES['edges'])))
 for k_ in ('edge_stretch_p99', 'edge_stretch_p999', 'edge_stretch_max', 'joint_stretch_p99', 'joint_collapse'):
-    lim = LIM[k_]; v, where = WORST.get(k_, (None, None))
+    lim = LIM[k_]; v, where = WORST.get(k_, (None, None))[:2]
     if v is None: measure('rig.' + k_, None, 'reported', True, 'no skinned mesh or no joint'); continue
     say = 'reported' if lim is None else ('>= %g of the ceiling at its bend' if k_ in meshfit.AT_LEAST else '<= %g') % lim
     measure('rig.' + k_, v, say, lim is None or (v >= lim if k_ in meshfit.AT_LEAST else v <= lim), 'worst at ' + where)
@@ -343,7 +357,7 @@ for verb, cl in CL.items():
 failed = sorted(k_ for k_, m_ in M.items() if not m_['ok'])
 J = os.path.join(out, 'clip-check.json')
 with open(J, 'w') as fh:
-    json.dump(dict(name=NAME, model='%s v%d' % (MODEL['cid'], MODEL['version']), height=H, limits=LIM, clips=ROWS, failed=failed,
+    json.dump(dict(name=NAME, model='%s v%d' % (MODEL['cid'], MODEL['version']), height=H, limits=LIM, clips=ROWS, worst_edges=WORST_EDGES, failed=failed,
                    not_measured=sorted(k_ for k_, m_ in M.items() if m_.get('not_measured')), measures=M,
                    sheet=SHEET, mp4=MP4), fh, indent=1)
 vck = os.path.join(MODEL['dir'], 'check'); os.makedirs(vck, exist_ok=True)
