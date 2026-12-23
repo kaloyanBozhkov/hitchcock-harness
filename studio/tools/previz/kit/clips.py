@@ -26,6 +26,8 @@ points from its record (look.eyes carried by the look bone, its head, its head's
 hold bone's tail; the evaluated meshes' box). look_at() aims the look bone by a Damped Track (the neck taking NECK of the
 turn) toward a target riding the figure, corrected from look.eyes until the gaze is within AIM_DEG, within max_yaw and
 max_pitch; its influence is the target's keyed "look", so the armature's NLA stays the clips'. hold() rides the hold bone.
+For #95 (76d): the clip check measures the clips alone; a scene's look Damped Tracks ('previz look') on the look bone and
+its neck are not the clip, so clip_check.py builds its rig without them (or mutes them) before it measures.
 A stand-in: figure('REX', own=True, size=(length, width, height)) with no model pinned builds a grey box and head from
 those bounds; stand, walk (the root glides), turn and look_at work on it, every other helper says it shows when the model
 is pinned. A take with a stand-in can't reach Go (M5's precheck).
@@ -38,7 +40,7 @@ SHUFFLE = 0.25                      # turn() without a turn clip: the walk in pl
 MIN_IDLE = 0.3                      # idle(amount)'s lowest influence
 HUMANOID = ('kneel', 'reach', 'head_turn', 'hands', 'grip', 'touch')   # a humanoid's moves: refused on an own rig
 STAND_IN = ('stand', 'walk', 'turn', 'look_at')                       # what a stand-in plays
-LOOK_EASE = 0.3                     # s: a stand-in's look eases in over this
+LOOK_EASE = 0.3                     # s: a look eases in over this (an own rig's out too, after its hold)
 
 
 class ClipError(Exception):
@@ -419,14 +421,18 @@ def lie(fig, t, loc, heading, floor=0.0):
     cl = _clip(e, 'lie'); _place(e['arm'], t, (loc[0], loc[1], floor), heading); _add(fig, play(cl, t))
 
 
-def look_at(fig, t, point, hold=None):
-    """the eyes turned to a world point at t, eased in over LOOK_EASE, held to hold (then eased out) or to the scene's end.
-    An own rig: a Damped Track on its look bone (and on its neck, which takes NECK of the turn) toward a target riding the
-    figure, aimed from look.eyes and corrected on the posed rig until the gaze is within AIM_DEG (at most 6 passes); a point
-    past max_yaw / max_pitch (from the way its clip holds the head) is looked at as far as they go, with #66a's WARN. Without
-    rig.look it is refused. A stand-in: its head turned (within 60 deg of yaw and 35 of pitch). Returns (yaw, pitch) deg"""
+def look_at(fig, t, point, hold=None, neck=None, max_yaw=None, max_pitch=None):
+    """the eyes turned to a world point at t, eased in over LOOK_EASE, held to hold (then eased out) or to the scene's end;
+    a hold at or before t is refused. An own rig: a Damped Track on its look bone (and on its neck, which takes neck of the
+    turn, default NECK) toward a target riding the figure, aimed from look.eyes and corrected on the posed rig until the
+    gaze is within AIM_DEG (at most 6 passes); a point past max_yaw / max_pitch (default its record's, from the way its
+    clip holds the head) is looked at as far as they go, with #66a's WARN. A look that starts before the one before has
+    eased out takes over from it at its start. Without rig.look it is refused. A stand-in: its head turned (within
+    max_yaw and max_pitch, default 60 and 35). Returns (yaw, pitch): the turn in degrees from the way it looked without
+    the look (its clip's, a stand-in's rest), yaw + to its left, pitch + up"""
     e = _entry(fig)
-    if not e.get('stand_in'): return _aim(e, t, point, hold)
+    if hold is not None and hold <= t: _stop('%s: look_at() at %.2f s with hold=%.2f s: the hold must come after the look' % (e['arm'].name, t, hold))
+    if not e.get('stand_in'): return _aim(e, t, point, hold, neck, max_yaw, max_pitch)
     from mathutils import Vector, Matrix
     from .core import F, fcurve
     from .figures import _loc_at
@@ -434,7 +440,8 @@ def look_at(fig, t, point, hold=None):
     fc = fcurve(arm, 'rotation_euler', 2); yaw = fc.evaluate(f) if fc else arm.rotation_euler[2]
     c = _loc_at(arm, f) + Matrix.Rotation(yaw, 3, 'Z') @ Vector(e['head_c'])
     d = Matrix.Rotation(-yaw, 3, 'Z') @ (Vector(point) - c)
-    ty = max(-60.0, min(60.0, math.degrees(math.atan2(d.x, -d.y)))); tp = max(-35.0, min(35.0, -math.degrees(math.atan2(d.z, math.hypot(d.x, d.y)))))
+    my, mp = 60.0 if max_yaw is None else max_yaw, 35.0 if max_pitch is None else max_pitch
+    ty = max(-my, min(my, math.degrees(math.atan2(d.x, -d.y)))); tp = max(-mp, min(mp, -math.degrees(math.atan2(d.z, math.hypot(d.x, d.y)))))
     f0 = max(1, F(t - LOOK_EASE))
     if f0 < f:                                               # eased from where it looked
         hd.rotation_euler = [fcurve(hd, 'rotation_euler', i).evaluate(f0) if fcurve(hd, 'rotation_euler', i) else hd.rotation_euler[i] for i in range(3)]
@@ -465,10 +472,11 @@ def yaw_pitch(v):
 
 def clamp_look(base, want, max_yaw, max_pitch):
     """(yaw, pitch, clamped) of a look: want's turn from base (the way the clip holds the gaze), both (yaw, pitch) deg,
-    within max_yaw and max_pitch; clamped: whether it had to stop short. Plain Python (test_clips.py)"""
-    dy = (want[0] - base[0] + 180) % 360 - 180; dp = want[1] - base[1]
+    within max_yaw and max_pitch, yaw in (-180, 180]; clamped: whether it had to stop short. Plain Python (test_clips.py)"""
+    wrap = lambda a: a - 360 * math.ceil((a - 180) / 360)          # into (-180, 180]
+    dy = wrap(want[0] - base[0]); dp = want[1] - base[1]
     cy, cp = max(-max_yaw, min(max_yaw, dy)), max(-max_pitch, min(max_pitch, dp))
-    return base[0] + cy, max(-89.0, min(89.0, base[1] + cp)), (cy, cp) != (dy, dp)
+    return wrap(base[0] + cy), max(-89.0, min(89.0, base[1] + cp)), (cy, cp) != (dy, dp)
 
 
 def _meshes(e):
@@ -587,23 +595,50 @@ def focus_target(fig):
 
 def _look_rig(e):
     """the look's target Empties (<TAG>-look for the look bone, <TAG>-look.neck), riding the figure, and the Damped Tracks
-    toward them on the look bone and its neck, their influence driven by the target's "look" (0..1, keyed): made once"""
+    ('previz look') toward them on the look bone and its neck, their influence driven by the target's "look" (0..1,
+    keyed): [(bone, target)], made once (a saved build's are found again by name). The constraints are found by name
+    (look_track()): the figure's record holds only names and Blender data, so a saved build keeps it"""
     import bpy
     if 'look' in e: return e['look']
     r = _rest(e); rig = e['rig']; arm = e['arm']; out = []
     for bn, axis, sfx in ((r['neck'], r['neck_axis'], '.neck'), (r['bone'], r['axis'], '')):
         if bn is None or axis is None: continue
-        tg = bpy.data.objects.new('%s-look%s' % (arm.name, sfx), None); bpy.context.collection.objects.link(tg)
-        tg.empty_display_size = 0.03; tg.parent = arm; tg.hide_render = True
-        c = rig.pose.bones[bn].constraints.new('DAMPED_TRACK'); c.target = tg; c.track_axis = axis
-        c.name = 'previz look'                     # (not 'kit <bone>': path C's, which bake_all() bakes)
-        out.append((bn, tg, c))
-    lead = out[-1][1]; lead['look'] = 0.0
-    for bn, tg, c in out:
+        nm = '%s-look%s' % (arm.name, sfx); tg = bpy.data.objects.get(nm)
+        if tg is None:
+            tg = bpy.data.objects.new(nm, None); bpy.context.collection.objects.link(tg)
+            tg.empty_display_size = 0.03; tg.parent = arm; tg.hide_render = True
+        if look_track(rig, bn) is None:
+            c = rig.pose.bones[bn].constraints.new('DAMPED_TRACK'); c.target = tg; c.track_axis = axis
+            c.name = LOOK_TRACK                   # (not 'kit <bone>': path C's, which bake_all() bakes)
+        out.append((bn, tg))
+    lead = out[-1][1]
+    if 'look' not in lead: lead['look'] = 0.0
+    for bn, tg in out:
+        c = look_track(rig, bn)
+        if any(d.data_path == c.path_from_id('influence') for d in (rig.animation_data.drivers if rig.animation_data else ())): continue
         d = c.driver_add('influence').driver; d.type = 'AVERAGE'
         v = d.variables.new(); v.type = 'SINGLE_PROP'; v.targets[0].id_type = 'OBJECT'; v.targets[0].id = lead; v.targets[0].data_path = '["look"]'
     e['look'] = out
     return out
+
+
+LOOK_TRACK = 'previz look'          # the look's Damped Track on a bone
+
+
+def look_track(rig, bone):
+    """the look's Damped Track on the bone, or None"""
+    return rig.pose.bones[bone].constraints.get(LOOK_TRACK)
+
+
+def _unkey_after(o, path, f, n=1):
+    """o's keys on path (n channels) after FRAME f removed: a look that starts before the one before has eased out"""
+    from .core import fcurve
+    for i in range(n):
+        fc = fcurve(o, path, i)
+        if fc is None: continue
+        for kp in reversed(list(fc.keyframe_points)):
+            if kp.co[0] > f + 1e-6: fc.keyframe_points.remove(kp)
+        fc.update()
 
 
 def _gaze(e):
@@ -613,7 +648,7 @@ def _gaze(e):
     return h, ey, ey - h
 
 
-def _aim(e, t, point, hold):
+def _aim(e, t, point, hold, neck=None, max_yaw=None, max_pitch=None):
     import bpy
     from mathutils import Vector, Quaternion
     from .core import S, F, fcurve
@@ -621,32 +656,38 @@ def _aim(e, t, point, hold):
     if r['bone'] is None or r['eyes'] is None or r['axis'] is None:
         _stop("%s (own rig) has no look bone and eyes: look_at() turns rig.look's bone to aim rig.look's eyes; add them to "
               "model.json by hand (tools/blender/README.md, Own rigs)" % key)
-    rig = _look_rig(e); lead = rig[-1][1]; arm = e['arm']; P = Vector(point)
+    share = NECK if neck is None else float(neck)
+    if share and r['neck'] is None and neck is not None: _note(e, 'look_at(neck=%g): it has no look.neck in model.json; its head takes the whole turn' % share)
+    my = look.get('max_yaw', 60) if max_yaw is None else max_yaw; mp = look.get('max_pitch', 35) if max_pitch is None else max_pitch
+    looks = _look_rig(e); rig = e['rig']; lead = looks[-1][1]; arm = e['arm']; P = Vector(point)
+    track = {bn: look_track(rig, bn) for bn, tg in looks}
     f = F(t); f0 = max(1, F(t - LOOK_EASE)); upd = lambda: (S.sc.frame_set(f), bpy.context.view_layer.update())
     fc = fcurve(lead, '["look"]')
     if f0 < f:                                                  # eased in from where it looked (or from no look)
         was = fc.evaluate(f0) if fc else 0.0
-        for bn, tg, c in rig:
-            if fcurve(tg, 'location'): tg.location = [fcurve(tg, 'location', i).evaluate(f0) for i in range(3)]; tg.keyframe_insert('location', frame=f0)
+        at = {bn: [fcurve(tg, 'location', i).evaluate(f0) for i in range(3)] for bn, tg in looks if fcurve(tg, 'location')}
+        _unkey_after(lead, '["look"]', f0)                      # (the look before, still on or easing out: taken over here)
+        for bn, tg in looks:
+            if bn in at: _unkey_after(tg, 'location', f0, 3); tg.location = at[bn]; tg.keyframe_insert('location', frame=f0)
         lead['look'] = was; lead.keyframe_insert('["look"]', frame=f0)
     lead['look'] = 1.0; lead.keyframe_insert('["look"]', frame=f)
-    for bn, tg, c in rig: c.mute = True
+    for c in track.values(): c.mute = True
     upd(); ey0, g0 = _gaze(e)[1:]
-    pbs = {bn: e['rig'].pose.bones[bn] for bn, tg, c in rig}
-    R = e['rig'].matrix_world; axes = {bn: (R.to_3x3() @ pbs[bn].matrix.to_3x3() @ Vector(dict(AXES)[c.track_axis])).normalized() for bn, tg, c in rig}
-    pivots = {bn: R @ pbs[bn].head for bn, tg, c in rig}
-    for bn, tg, c in rig: c.mute = False
+    pbs = {bn: rig.pose.bones[bn] for bn in track}
+    R = rig.matrix_world; axes = {bn: (R.to_3x3() @ pbs[bn].matrix.to_3x3() @ Vector(dict(AXES)[c.track_axis])).normalized() for bn, c in track.items()}
+    pivots = {bn: R @ pbs[bn].head for bn in track}
+    for c in track.values(): c.mute = False
     Er = arm.matrix_world.to_3x3().normalized(); Eri = Er.inverted()
-    want = P - ey0; yaw, pitch, clamped = clamp_look(yaw_pitch(Eri @ g0), yaw_pitch(Eri @ want), look.get('max_yaw', 60), look.get('max_pitch', 35))
+    want = P - ey0; base = yaw_pitch(Eri @ g0); yaw, pitch, clamped = clamp_look(base, yaw_pitch(Eri @ want), my, mp)
     y_, p_ = math.radians(yaw), math.radians(pitch)
     aim = ey0 + Er @ Vector((math.sin(y_) * math.cos(p_), -math.cos(y_) * math.cos(p_), math.sin(p_))) * max(0.3, want.length) if clamped else P
     turn = g0.rotation_difference(aim - ey0)
     Ei = lambda: arm.matrix_world.inverted()
     def put(tg, w): tg.location = Ei() @ w; tg.keyframe_insert('location', frame=f)
-    for bn, tg, c in rig:                                      # the neck NECK of the way, the head the rest
-        q = Quaternion().slerp(turn, NECK) if bn == r['neck'] and len(rig) > 1 else turn
+    for bn, tg in looks:                                       # the neck its share of the way, the head the rest
+        q = Quaternion().slerp(turn, share) if bn == r['neck'] and len(looks) > 1 else turn
         dist = max(0.3, (aim - pivots[bn]).length)
-        if bn == r['bone'] and len(rig) > 1: upd(); pivots[bn] = _gaze(e)[0]
+        if bn == r['bone'] and len(looks) > 1: upd(); pivots[bn] = _gaze(e)[0]
         put(tg, pivots[bn] + (q @ axes[bn]) * dist)
     for i in range(6):                                         # corrected on the posed rig
         upd(); h, ey, g = _gaze(e); off = math.degrees(g.angle(aim - ey, 0.0))
@@ -657,9 +698,9 @@ def _aim(e, t, point, hold):
     if off >= AIM_DEG:
         print('previz kit: WARN %s look at %.2fs is %.1f deg %s' % (key, t, off, 'past its neck\'s turn' if clamped else 'off after 6 passes'))
     if hold is not None:
-        for bn, tg, c in rig: tg.keyframe_insert('location', frame=F(hold))
+        for bn, tg in looks: tg.keyframe_insert('location', frame=F(hold))
         lead.keyframe_insert('["look"]', frame=F(hold)); lead['look'] = 0.0; lead.keyframe_insert('["look"]', frame=F(hold + LOOK_EASE))
-    return round(yaw - yaw_pitch(Eri @ g0)[0], 2), round(pitch - yaw_pitch(Eri @ g0)[1], 2)
+    return round((yaw - base[0] + 180) % 360 - 180, 2), round(pitch - base[1], 2)
 
 
 def act(fig, t0, verb, t1=None, loop=None, layer=None):

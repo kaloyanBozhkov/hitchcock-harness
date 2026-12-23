@@ -185,7 +185,8 @@ class Look(unittest.TestCase):
         self.assertEqual(clips.clamp_look((10.0, -5.0), (40.0, 20.0), 60, 35), (40.0, 20.0, False))
         self.assertEqual(clips.clamp_look((0.0, 0.0), (100.0, -50.0), 60, 35), (60.0, -35.0, True))
         y, p, c = clips.clamp_look((170.0, 0.0), (-170.0, 0.0), 60, 35)                   # across the wrap: 20 deg, not 340
-        self.assertEqual((y, c), (190.0, False))
+        self.assertEqual((y, c), (-170.0, False))                                         # in (-180, 180]
+        self.assertEqual(clips.clamp_look((-170.0, 0.0), (180.0, 0.0), 60, 35)[0], 180.0)
 
 
 if __name__ == '__main__':

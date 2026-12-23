@@ -11,7 +11,9 @@ the film.json beside the scene, else of examples/minimal/film.json), and takes t
     animation (the materials aside);
   - every camera object's and camera datablock's keys, and each shot's pos, yaw, pitch, lens, f-stop, subject and focus object;
   - the PLAN; each figure's rest bones and scale; a SHA-256 of each of its parts (vertices, parent bone, parent inverse);
-  - each figure's evaluated bone heads and tails every 6 frames ("pose");
+  - each figure's evaluated bone heads and tails every 6 frames ("pose"; an own rig's look chain, its look bone and neck
+    and their children, drifts by about 1e-6 m on every frame with its look's Damped Tracks on it, their influence 0
+    or not: a constraint's evaluation, the same in every capture);
   - <G>-facts.json without written, built_from, script and seconds (they name the run, not the scene);
   - every `previz kit:` line the scene printed, WARN lines too (a reach past the arm, a look past the neck: they are the
     scene's previz), its seconds written as N (a run's timing) and the location's shared-file lines left out (whether that
@@ -100,7 +102,9 @@ def _own(e):
     root, rig = e['arm'], e.get('rig')
     out = dict(scale=list(root.scale), height=e['height'], keys=_keys(root), stand_in=bool(e.get('stand_in')),
                parts={o.name: _sha(o) for o in root.children_recursive if o.type == 'MESH'})
-    if e.get('look'): out['look'] = {tg.name: dict(bone=bn, axis=c.track_axis, keys=_keys(tg)) for bn, tg, c in e['look']}
+    if e.get('look'):
+        from kit.clips import look_track
+        out['look'] = {tg.name: dict(bone=bn, axis=look_track(rig, bn).track_axis, keys=_keys(tg)) for bn, tg in e['look']}
     if rig is None: return out
     strips = []
     for tr in rig.animation_data.nla_tracks:

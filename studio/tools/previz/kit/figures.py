@@ -450,12 +450,14 @@ def _gaze(arm, f):
     P = _body(arm); mw = e.matrix_world; hm = mw @ e.pose.bones['head'].matrix
     ey = hm @ Vector((0,) + tuple(P['eyes'])); c_ = hm @ Vector((0,) + tuple(P['head_c']))
     return ey, ey - c_
-def look_at(fig, t, point, neck=0.4, max_yaw=80, max_pitch=50, hold=None):
+def look_at(fig, t, point, neck=None, max_yaw=None, max_pitch=None, hold=None):
     """turn neck + head at t so the eyes look at a world point (the spine's lean/twist is respected): aimed from the top of
     the neck, then corrected on the posed figure until the gaze is within 0.5 deg (at most 6 passes). A point past the
-    neck's turn (max_yaw, max_pitch) is looked at as far as it goes, with a WARN line (one too if 6 passes leave it off by
-    more). hold = key the same then"""
-    if _clips.is_own(fig): return _clips.look_at(fig, t, point, hold)
+    neck's turn (max_yaw, max_pitch; default 80 and 50) is looked at as far as it goes, with a WARN line (one too if 6
+    passes leave it off by more). neck: its share of the turn (default 0.4). hold = key the same then. An own rig or a
+    stand-in: kit/clips.py's look_at (neck, max_yaw and max_pitch, when given, over its record's)"""
+    if _clips.is_own(fig): return _clips.look_at(fig, t, point, hold, neck, max_yaw, max_pitch)
+    neck = 0.4 if neck is None else neck; max_yaw = 80 if max_yaw is None else max_yaw; max_pitch = 50 if max_pitch is None else max_pitch
     arm = _fig(fig)[0]; f = F(t); e = _rig(arm, f)
     if e is None: S.sc.frame_set(f); e = arm
     piv = e.matrix_world @ e.pose.bones['head'].head; tg = Vector(point)

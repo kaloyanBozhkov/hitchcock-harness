@@ -6,7 +6,8 @@ yard L01), copied into the film when it has none; the film is g_dog.py's (its re
         [--beauty draft] [--check | --facts | --panels | --project <shot> t1,t2 | --res 270] [--looks] [--try hold|past]
 --looks prints each look's LOOK line (looks.py) at the middle of the looks and stops. --try hold gives the dog a ball to
 hold from 0.5 s (hold(): refused on a dog whose model.json has no rig.hold; on its mouth's bone when it has one); --try
-past adds a look behind the dog at 7.5 s (past its turn: a WARN)."""
+past adds a look behind the dog at 7.5 s (past its turn: a WARN). It reuses its build (setup(reuse=True)): a run whose
+inputs are unchanged opens the saved build, the dog's look and all (--looks and --try build afresh)."""
 import os, shutil, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE))); sys.path.insert(0, HERE); from kit import *
@@ -16,7 +17,7 @@ _fj = os.path.join(_arg('--film') or '', 'previz', 'film.json')
 if _arg('--film') and not os.path.exists(_fj):
     os.makedirs(os.path.dirname(_fj), exist_ok=True); shutil.copyfile(os.path.join(HERE, 'film.json'), _fj)
 
-setup('OM1', 8.0, title='the dog and the man')
+setup('OM1', 8.0, title='the dog and the man', reuse=True)
 R = room('L01')
 dog = figure('DOG')
 ben = figure('BEN', height=1.8)

@@ -312,6 +312,22 @@ FEET = 0.1                  # foot_names: a leaf bone whose lower end is within 
 FOOT_WORDS = ('foot', 'feet', 'paw', 'hoof', 'toe')     # foot_names: a leaf bone with one of these words is a foot
 
 
+EYES_BAND = (0.1, 0.25)     # an own rig's eyes guess: the band of head vertices this share of the head's height and width about the eyes' height and the middle
+EYES_GAP = 0.05             # the guess this share of the head's size off its surface: a WARN asking for a look
+
+
+def eyes_guess(p):
+    """An own rig's eyes guess (#76) from its head's vertices p (n, 3; the kit's frame, facing -Y): two thirds up the
+    head, in its middle, at the front of the band of vertices within EYES_BAND of that height and of the middle (so a
+    snout below or ears above don't carry it into the air); with no vertex in the band, the front of them all. Returns
+    ((x, y, z), whether the band gave it)"""
+    p = np.asarray(p, dtype=float)
+    z = p[:, 2].min() + 2 / 3 * np.ptp(p[:, 2]); x = (p[:, 0].min() + p[:, 0].max()) / 2
+    band = p[(np.abs(p[:, 2] - z) <= EYES_BAND[0] * np.ptp(p[:, 2])) & (np.abs(p[:, 0] - x) <= EYES_BAND[1] * np.ptp(p[:, 0]))]
+    y = band[:, 1].min() if len(band) else p[:, 1].min()
+    return (float(x), float(y), float(z)), bool(len(band))
+
+
 def foot_names(leaves, height=None):
     """An own rig's feet (#76), by name: the leaf bones with a word of FOOT_WORDS, and those named hand whose lower end
     is within FEET of the height of the floor at rest (a quadruped's front paw; an upright creature's raised hand is
