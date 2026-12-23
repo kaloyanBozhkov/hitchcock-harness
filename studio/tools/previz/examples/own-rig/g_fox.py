@@ -29,7 +29,7 @@ walk(fox, [(5.0, 3.0), (2.0, 3.0)], 13.0, 15.0, gait='run')  # 3 m in 2 s: its r
 
 if has('--feet'):
     import feet
-    feet.report('FOX', 1.5, 8.3); feet.report('FOX', 13.0, 15.0); sys.exit(0)
+    feet.report('FOX', 1.5, 8.3, trace=has('--trace')); feet.report('FOX', 13.0, 15.0); sys.exit(0)
 
 shot('1', 0.0, 9.5, 84, (3.0, -1.6, 0.9), (3.0, 2.2, 0.25), in_frame=['FOX'])
 shot('2', 9.5, 17.0, 63, (3.5, 0.2, 0.6), (3.5, 3.0, 0.25), in_frame=['FOX'])

@@ -45,7 +45,7 @@ stand(dog, 13.0)
 
 if has('--feet'):
     import feet
-    feet.report('DOG', 1.0, 9.0); sys.exit(0)
+    feet.report('DOG', 1.0, 9.0, trace=has('--trace')); sys.exit(0)
 
 shot('1', 0.0, 9.0, 84, (3.2, -0.6, 0.9), (3.2, 2.5, 0.3), in_frame=['DOG'])
 shot('2', 9.0, 14.0, 47, (7.4, 2.0, 0.6), (5.2, 2.5, 0.3), in_frame=['DOG'])

@@ -12,7 +12,7 @@ from kit.figures import FIGS
 from kit import clips
 
 
-def report(tag, t0, t1):
+def report(tag, t0, t1, trace=False):
     e = FIGS[tag]; rig = e['rig']; root = e['arm']; feet = e['record'].get('feet') or []
     if not feet: print('FEET %s: no rig.feet, nothing measured' % tag); return None
     end = {}
@@ -24,6 +24,10 @@ def report(tag, t0, t1):
         S.sc.frame_set(f); rootp.append(root.matrix_world.translation.copy())
         for b in feet:
             pb = rig.pose.bones[b]; pts[b].append(rig.matrix_world @ (pb.head if end[b] == 'head' else pb.tail))
+    if trace:
+        b = feet[0]
+        for i in range(0, min(len(rootp), 60)):
+            print('FEET trace %d root %.4f %.4f foot %s %.4f %.4f %.4f' % (lo + i, rootp[i].x, rootp[i].y, b, pts[b][i].x, pts[b][i].y, pts[b][i].z))
     n = len(rootp); root_speed = sum(((rootp[i + 1] - rootp[i]).xy.length for i in range(n - 1))) / max(1, n - 1)
     zmin = {b: min(p.z for p in pts[b]) for b in feet}; tol = 0.015 * e['height']
     slides, speeds = [], []
