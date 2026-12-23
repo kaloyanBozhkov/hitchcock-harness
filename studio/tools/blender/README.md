@@ -697,8 +697,8 @@ mesh in the file, and the card rides the rig's head bone. It writes in place, as
   mouth. `none` writes `face {mouth: none, blink: none}` and `checks.mouth: n/a`, for a character that does not speak.
 - **The shape-key route** (#89): no card and no lids; the model's own keys, which the import keeps through the join (by
   name, each at 0: a key above 0 in the file is a WARN and `import.json`'s `shape_keys_at`; a mesh with keys and a
-  modifier other than an Armature is refused, "apply each modifier before the shape keys are made, or remove it") and paths A and B keep (path D is not
-  yet run with keys; `check/import.json` and `check/rig.json` give each key's farthest move; a path that drops one is
+  modifier other than an Armature is refused, "apply each modifier before the shape keys are made, or remove it") and
+  paths A and B keep (path D is not yet run with keys; `check/import.json` and `check/rig.json` give each key's farthest move; a path that drops one is
   refused: "the rig (path B) dropped the shape keys …"). A face map,
   `facemaps/<id>.json` (as the bone maps are data), names the keys it needs (`detect`), each cue's key or mix
   `{key: weight}` (`shapes`, by Rhubarb's letters: A closed P B M, B clenched K S T EE, C open, D wide, E rounded, F
