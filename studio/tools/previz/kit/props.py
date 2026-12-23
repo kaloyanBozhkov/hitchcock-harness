@@ -84,11 +84,15 @@ def detach(p, t):
 def grip(p, fig, side='R', t=0.0, axis=(0, -1, 0), edge=(0, 0, -1)):
     """From t the prop is held in the fist of hand side ('L'/'R'). axis = where its +Z points with the arm hanging in the rest
     pose, in body coords (+X the figure's left, -Y forward, +Z up); it then turns with the hand. edge = its +X hint."""
+    from .clips import is_own, refuse
+    if is_own(fig): return refuse(fig, 'grip')
     arm = _fig(fig)[0]; bone = 'hand.' + side; B = body.bones(_body(arm)); h, tl = Vector(B[bone][0]), Vector(B[bone][1]); d = (tl - h).normalized(); sx = 1 if side == 'L' else -1
     o = h + d * 0.06 + Vector((-sx * 0.02, -0.004, 0))
     return attach(p, arm, bone, t, arm.data.bones[bone].matrix_local.inverted() @ _frame(o, axis, edge))
 def touch(p, fig, side='R', t=0.0):
     """From t the prop's origin sits at the FINGERTIPS of hand side (a plug, a small object)"""
+    from .clips import is_own, refuse
+    if is_own(fig): return refuse(fig, 'touch')
     arm = _fig(fig)[0]; return attach(p, arm, 'hand.' + side, t, Matrix.Translation((0, arm.data.bones['hand.' + side].length, 0)))
 def prop_world(p, t):
     """where the prop's origin is at t"""

@@ -114,13 +114,14 @@ def _in_frame_check():
     """WARN when a figure the camera sees is not in the shot's in_frame list, or a listed figure is never seen. A crowd figure of
     the location's shared file counts as its group's tag (CROWD), as the prompts name it."""
     from bpy_extras.object_utils import world_to_camera_view as w2c
-    sc = S.sc; bad = 0; tags = {n: fig_tag(FIGS[n]['arm']) for n in FIGS}
+    sc = S.sc; bad = 0; tags = {n: fig_tag(FIGS[n]['arm']) for n in FIGS}; own = {n for n in FIGS if FIGS[n].get('kind') == 'own'}
     for lab, i, t0, t1 in PLAN:
         c = SHOTS[i]['obj']; seen = set(); count = {}
         for tt in (t0 + 0.05, (t0 + t1) / 2, t1 - 0.05):
             sc.frame_set(F(tt))
             for n in FIGS:
                 arm = FIGS[n]['arm']
+                if FIGS[n].get('kind') == 'own': continue       # an own rig's points: #94
                 if arm.hide_render and all(o.hide_render for o in arm.children_recursive): continue
                 for v in (arm.matrix_world @ arm.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(n)['head_c'])), arm.matrix_world @ arm.pose.bones['hips'].head):
                     x, y, z = w2c(sc, c, v)
@@ -129,7 +130,7 @@ def _in_frame_check():
         groups = {t for n, t in tags.items() if t != n}
         if groups & seen: print('IN_FRAME shot %s sees %s' % (lab, ', '.join('%s(%d)' % (g, len(count[g])) if g in groups else g for g in sorted(seen))))
         for n in sorted(seen - declared): print('previz kit: WARN shot %s sees %s but its in_frame is %s' % (lab, n, sorted(declared))); bad += 1
-        for n in sorted((declared & set(tags.values())) - seen): print('previz kit: WARN shot %s lists %s but its camera never sees them' % (lab, n)); bad += 1
+        for n in sorted((declared & set(tags.values())) - seen - own): print('previz kit: WARN shot %s lists %s but its camera never sees them' % (lab, n)); bad += 1
     print('IN_FRAME CHECK', 'ok' if not bad else '%d warning(s)' % bad)
 
 
@@ -188,7 +189,7 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
             out = {'t': tt}
             for n in FIGS:
                 arm = FIGS[n]['arm']
-                if fig_tag(arm) != n: continue          # crowd figures of the shared file: not one by one
+                if fig_tag(arm) != n or FIGS[n].get('kind') == 'own': continue   # crowd figures of the shared file: not one by one; an own rig's points: #94
                 out[n + '_head'] = P(arm.matrix_world @ arm.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(n)['head_c']))); out[n + '_hips'] = P(arm.matrix_world @ arm.pose.bones['hips'].head)
             for nm, vv in vals.items(): out[nm] = P(vv)
             print('PROJECT', json.dumps(out))
@@ -241,7 +242,7 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
         cd = _cam_data('mq', 47); c = bpy.data.objects.new('mq', cd); sc.collection.objects.link(c); sc.camera = c
         kd = 0.5341 / math.tan(math.radians(vfov(63) / 2))   # full views keep the whole body in either ratio (1 at 9:16)
         for n in FIGS:
-            if fig_tag(FIGS[n]['arm']) != n: continue    # the principals only, not each crowd figure
+            if fig_tag(FIGS[n]['arm']) != n or FIGS[n].get('kind') == 'own': continue    # the principals only, not each crowd figure; an own rig's points: #94
             arm = FIGS[n]['arm']; fac = facing_now(arm, tt); B = _body(n); hc = B['head_c'][0]
             far = 3.0 * kd * (1.0 if B['mannequin'] else FIGS[n]['height'] / 1.70)     # a fitted figure's whole body at its mid-height
             for view, ang, dist, diag, up in (('cu-34', -40, 0.7, 47, hc), ('cu-front', 0, 0.7, 47, hc), ('cu-side', -90, 0.7, 47, hc), ('full-34', -35, far, 63, B['mid']), ('full-back', 180, far, 63, B['mid'])):
@@ -281,6 +282,9 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
                 moves=moves, lines=lines, script=os.path.abspath(sys.argv[sys.argv.index('-P') + 1]) if '-P' in sys.argv else None,
                 built_from=facts['built_from'])
     if _cast.RIGGED: data['rigs'] = {k_: r_['baked'] for k_, r_ in _cast.RIGGED.items()}   # path C: each bake's follow and keys digest
+    from . import clips as _clips
+    own = _clips.record()
+    if own: data['clips'] = own              # an own rig's plays and its strips' and root keys' digests (#76)
     data.update(extra or {})
     with open(mp4[:-4] + '.json', 'w') as fh: json.dump(data, fh, indent=1)
     write_shots_file(); print('WROTE', mp4)

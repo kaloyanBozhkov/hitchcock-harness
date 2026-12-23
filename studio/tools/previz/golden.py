@@ -5,7 +5,10 @@ figure's previz exactly as it was. Run as the Blender script, the scene named af
 From the sandbox, through the Mac's runner: python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/golden.py -- ...
 It builds the scene with reuse off (PREVIZ_NO_REUSE=1), writes the film's previz/film.json when it has none (a copy of
 examples/minimal/film.json), and takes the scene's run() over: the real run() in --facts mode, then the capture:
-  - every key (frame, value, both handles, interpolation) of each figure's armature, pose bones, IK targets and poles;
+  - every key (frame, value, both handles, interpolation) of each figure's armature, pose bones, IK targets and poles; for an
+    own rig (#76) its root's keys, its armature's rest bones, its NLA strips (action, frames, scale, repeat, blend,
+    extrapolation, influence keys) and its meshes' hashes, so a previz capture and a --beauty one compare as the same
+    animation (the materials aside);
   - every camera object's and camera datablock's keys, and each shot's pos, yaw, pitch, lens, f-stop, subject and focus object;
   - the PLAN; each figure's rest bones and scale; a SHA-256 of each of its parts (vertices, parent bone, parent inverse);
   - each figure's evaluated bone heads and tails every 6 frames ("pose");
@@ -86,12 +89,37 @@ def _sha(o):
     return h.hexdigest()
 
 
+def _posed(n):
+    """the armature a figure's pose is read from: its own (a humanoid's), an own rig's (#76), a stand-in's root (no pose)"""
+    from kit.figures import FIGS
+    return FIGS[n].get('rig') or FIGS[n]['arm']
+
+
+def _own(e):
+    """an own rig's capture: the root's keys, the rig's rest bones, its NLA strips, its meshes (#76)"""
+    root, rig = e['arm'], e.get('rig')
+    out = dict(scale=list(root.scale), height=e['height'], keys=_keys(root), stand_in=bool(e.get('stand_in')),
+               parts={o.name: _sha(o) for o in root.children_recursive if o.type == 'MESH'})
+    if rig is None: return out
+    strips = []
+    for tr in rig.animation_data.nla_tracks:
+        for st in tr.strips:
+            fc = st.fcurves.find('influence')
+            strips.append(dict(track=tr.name, action=st.action.name, slot=getattr(st.action_slot, 'identifier', None) if hasattr(st, 'action_slot') else None,
+                               frames=[st.frame_start, st.frame_end], range=[st.action_frame_start, st.action_frame_end], scale=st.scale,
+                               repeat=st.repeat, blend=st.blend_type, extrapolation=st.extrapolation, blend_in=st.blend_in, blend_out=st.blend_out,
+                               influence=[list(kp.co) for kp in fc.keyframe_points] if fc else st.influence))
+    out.update(rest={b.name: [list(b.head_local), list(b.tail_local)] for b in rig.data.bones}, strips=strips)
+    return out
+
+
 def capture():
     from kit.figures import FIGS
     from kit.cameras import SHOTS, PLAN
     figs = {}
     for n in sorted(FIGS):
         arm = FIGS[n]['arm']
+        if FIGS[n].get('kind') == 'own': figs[n] = _own(FIGS[n]); continue
         figs[n] = dict(scale=list(arm.scale), height=FIGS[n]['height'],
                        rest={b.name: [list(b.head_local), list(b.tail_local)] for b in arm.data.bones},
                        keys=_keys(arm),
@@ -107,8 +135,8 @@ def capture():
     pose = {}
     for f in range(1, S.nf + 1, EVERY):
         S.sc.frame_set(f)
-        pose[str(f)] = {n: {pb.name: [list(FIGS[n]['arm'].matrix_world @ pb.head), list(FIGS[n]['arm'].matrix_world @ pb.tail)]
-                            for pb in FIGS[n]['arm'].pose.bones} for n in sorted(FIGS)}
+        pose[str(f)] = {n: {pb.name: [list(_posed(n).matrix_world @ pb.head), list(_posed(n).matrix_world @ pb.tail)]
+                            for pb in (_posed(n).pose.bones if _posed(n).pose else ())} for n in sorted(FIGS)}
     with open(os.path.join(S.outdir, '%s-facts.json' % S.gen)) as fh: facts = json.load(fh)
     for k_ in DROP: facts.pop(k_, None)
     return dict(meta=dict(blender=bpy.app.version_string, kit_commit=kit_commit(), scene=os.path.relpath(SCENE, HERE), gen=S.gen),

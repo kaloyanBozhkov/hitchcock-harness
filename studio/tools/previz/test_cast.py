@@ -2,7 +2,8 @@
 model, then the mannequin), a pin that cannot be followed (no model folder, no such version), a pinned model without
 proportions (the mannequin, with one note), a pinned model's extents (check/extents.json read into its proportions; without
 it the grey radii and one note; a broken one refused), the heights (the model's over film.json's, a WARN past 1 cm), a film without
-blender/ untouched, the files a location's stamp takes, an external rig bound by its armature (refused without one; an own rig refused until #93), its rest
+blender/ untouched, the files a location's stamp takes (an own rig's .blend and import facts too), an external rig bound by its armature (refused without one), an own rig
+given to figure() (#76, #93: its clip facts read from check/import.json, refused without them; never bound onto a mannequin), its rest
 correction read from check/rig.json, path C's follow measure (cast.follow()), path D's rig bound as path B's, and a
 rig preview (rig.py --preview) never cast or bound.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_cast.py [-v]
@@ -97,14 +98,23 @@ class Order(Case):
         self.assertEqual(r['height'], 0.9)
         self.assertEqual(said, "previz kit: BAKER: model C01 v1 has no proportions: the mannequin's\n")
 
-    def test_own_rig_is_the_mannequin_until_93(self):
-        """an own rig (#76) in the previz: the mannequin, with its note; bind() refuses it (rig_kind)"""
+    def test_own_rig_goes_to_figure_with_its_clip_facts(self):
+        """an own rig (#76, #93): resolve() says own, with no note; its clip facts come from check/import.json, and a version
+        without them is refused; the location's stamp takes its .blend and import facts"""
         self.model(rig={'kind': 'own', 'armature': 'C01-rig', 'root': 'Body', 'clips': {'idle': {'action': 'Idle', 'loop': True}}},
                    proportions=None); self.pin()
-        self.write('cast/C01-baker/model/v1/check/import.json', {'rig': {'armature': 'C01-rig', 'bones': {'Body': {}}, 'actions': {'Idle': {}}}})
+        facts = {'Idle': {'frames': [1, 49], 'fps': 24.0, 'slot': 'OBroot', 'cycle_frames': 48, 'cycle_seconds': 2.0}}
+        imp = self.write('cast/C01-baker/model/v1/check/import.json', {'rig': {'armature': 'C01-rig', 'bones': {'Body': {}}, 'actions': facts}})
         r, said = self.resolve()
-        self.assertIs(r['P'], body.MANNEQUIN)
-        self.assertEqual(said, 'previz kit: BAKER: model C01 v1 is an own rig: the mannequin until #93 (the kit plays its own clips then)\n')
+        self.assertTrue(r['own']); self.assertEqual(r['height'], 0.9); self.assertEqual(said, '')
+        self.assertEqual(cast.rig_kind('BAKER', r['model']), 'own')
+        self.assertEqual(cast.own_facts('BAKER', r['model']), facts)
+        self.assertIn(os.path.join(self.d, 'cast/C01-baker/model/v1/C01-model-v1.blend'), cast.inputs(Film(self.d)))
+        self.assertIn(imp, cast.inputs(Film(self.d)))
+        self.write('cast/C01-baker/model/v1/check/import.json', {'rig': {'actions': {}}})
+        with self.assertRaises(cast.CastError) as e: cast.own_facts('BAKER', r['model'])
+        self.assertEqual(str(e.exception), 'BAKER: model C01 v1: check/import.json has no facts for Idle: import it again with '
+                                           'tools/blender/import_model.py --own')
 
 
 class Extents(Case):
@@ -189,9 +199,7 @@ class Pins(Case):
         with self.assertRaises(cast.CastError) as e: cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'external', 'map': 'meshy'})))
         self.assertEqual(str(e.exception), 'BAKER: model C01 v1 is an external rig with no rig.armature: rig it again with tools/blender/rig.py --path C')
         self.assertEqual(cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'auto_weights'}))), 'auto_weights')
-        with self.assertRaises(cast.CastError) as e: cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'own'})))
-        self.assertEqual(str(e.exception), 'BAKER: model C01 v1 is an own rig (its own clips, #76): the kit cannot play its clips '
-                                           'yet (#93); pin a kit-rigged version for now')
+        self.assertEqual(cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'own'}))), 'own')
 
     def test_rest_correction_read_and_refused(self):
         """bind's rest correction comes from check/rig.json, every kit bone's; one missing a bone is refused"""

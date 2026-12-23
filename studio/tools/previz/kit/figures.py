@@ -6,7 +6,10 @@ is the same rig scaled). The hand target is where the FINGERTIPS go, the foot ta
 elbow.L/R (default behind, (+-0.45, 0.35, 1.05)), knee.L/R (in front). Root rotation z = facing + 90.
 Spine/neck/head: rx + bends forward / nods down, ry + turns to the figure's left.
 A figure with proportions (a character's fitted joints, kit/body.py) is built on its own skeleton, and every helper takes
-its lengths from them (body.map() moves the mannequin's numbers onto it); the mannequin's numbers above are then its own."""
+its lengths from them (body.map() moves the mannequin's numbers onto it); the mannequin's numbers above are then its own.
+An own rig (#76: model.json rig.kind own, an animal or a creature with its own skeleton and clips) or its stand-in is no
+mannequin: figure() builds it through kit/clips.py, and each helper below hands it to clips.py at its top, which plays its
+clips (a humanoid's moves are refused there with one line); the humanoid code is untouched."""
 import bpy, json, math, os, random, sys
 from mathutils import Vector, Matrix, Euler
 from .core import S, F, sec, mat, grey, box, cyl, ell, seg, empty, fcurve, fcurves, k
@@ -27,7 +30,7 @@ def _hand(n, s, m):
     return [('hand.' + s, o) for o in P]
 
 
-def figure(name, height=None, build=None, proportions=None):
+def figure(name, height=None, build=None, proportions=None, own=False, size=None):
     """A rigged plain grey mannequin for cast member `name` (its key in film.json's cast; height from there, else `height`,
     else 1.70 m). Returns (arm, T): T holds the IK targets 'hand.L/R' (fingertips), 'foot.L/R' (ankles) and the poles
     'elbow.L/R', 'knee.L/R', in local body coords. Every helper takes the figure as its name, the armature or the tuple.
@@ -36,7 +39,9 @@ def figure(name, height=None, build=None, proportions=None):
     elbows in close shots (run() turns such a scale into a build and says so).
     proportions: the character's own body (model.json's "proportions" record, metres, or body.from_record()'s): the
     skeleton and the grey parts take its shape and every helper its lengths. Else the film's pinned model's (blender/cast.json),
-    else the mannequin's; kit/cast.py has the order. With proportions, `height` scales the whole fitted body evenly."""
+    else the mannequin's; kit/cast.py has the order. With proportions, `height` scales the whole fitted body evenly.
+    A pinned own rig (rig.kind own) is built by kit/clips.py: its own armature and mesh, playing its clips, (root, {}).
+    own=True, size=(length, width, height) m: a stand-in from those bounds while no model is pinned (clips.stand_in)."""
     key = str(name).upper(); cast = S.film.character(key)
     if key in FIGS:            # already there: loaded from the location's shared file (location()), never built twice
         f = FIGS[key]
@@ -47,6 +52,7 @@ def figure(name, height=None, build=None, proportions=None):
     from . import cast as _cast
     try: fit = _cast.resolve(S.film, key, height, proportions)
     except _cast.CastError as e: sys.exit('previz kit: %s' % e)
+    if own or fit.get('own'): return _clips.figure(key, fit, height, own, size)
     P = fit['P']
     h = float(height or fit['height'] or cast.get('height') or 1.70)
     if not cast and height is None and fit['height'] is None: print('previz kit: %s is not in the film cast; %.2f m' % (key, h))
@@ -325,6 +331,7 @@ def _feet_rest(arm, f):
 def hands(fig, t, preset):
     """key both hands to a HANDS preset at t ('side' 'front' 'behind' 'hips' 'lap' 'crossed' 'pockets' 'wrists_front').
     'lap' on a fitted figure whose arms cannot reach its thighs' top keys the hands as low as the arms go, with a WARN line"""
+    if _clips.is_own(fig): return _clips.refuse(fig, 'hands')
     arm, T = _fig(fig); P = _body(arm); f = F(t)
     for s, x in (('L', 1), ('R', -1)):
         hp, ep = HANDS[preset](x); tgt(T, 'hand.' + s, f, body.hand(P, preset, x, hp)); tgt(T, 'elbow.' + s, f, body.elbow(P, preset, x, ep))
@@ -333,6 +340,7 @@ def hands(fig, t, preset):
 def stand(fig, t, loc=None, facing=None, width=0.11, hands='side', spine=0.0, head=(0, 0)):
     """standing at t (feet under the hips, legs straight); loc (x, y[, floor z]) and facing (compass deg) also place the root.
     hands: a HANDS preset or None (leave them)"""
+    if _clips.is_own(fig): return _clips.stand(fig, t, loc, facing, hands, spine, head)
     arm, T = _fig(fig); P = _body(arm); f = F(t)
     if loc is not None:
         place(arm, f, (loc[0], loc[1], loc[2] if len(loc) > 2 else 0.0), (0, 0, facing_rot(facing if facing is not None else _facing_f(arm, f))))
@@ -343,6 +351,7 @@ def stand(fig, t, loc=None, facing=None, width=0.11, hands='side', spine=0.0, he
     pose_bone(arm, 'spine', f, spine); pose_bone(arm, 'neck', f, 0); pose_bone(arm, 'head', f, head[0], head[1], 0)
 def idle(fig, t0, t1, amount=1.0, head=True, seed=1):
     """breathing (spine) and small head drift between t0 and t1, around the spine/head angles keyed at t0"""
+    if _clips.is_own(fig): return _clips.idle(fig, t0, t1, amount)
     arm = _fig(fig)[0]; R = random.Random(seed); f0 = F(t0)
     def cur(b):
         return [math.degrees(fcurve(arm, 'pose.bones["%s"].rotation_euler' % b, i).evaluate(f0)) if fcurve(arm, 'pose.bones["%s"].rotation_euler' % b, i) else 0 for i in range(3)]
@@ -355,6 +364,7 @@ def sit(fig, t, seat, facing=None, lean=0.0, feet_fwd=0.42, width=0.11, hands='l
     """seated at t: seat = (x, y, cushion top[, facing]) under the pelvis (R.seat('chair') gives all four); facing = compass deg
     (default the seat's); lean = spine deg (+ forward). The thighs rest on the cushion. A figure with proportions whose legs
     cannot reach the floor lets its feet hang."""
+    if _clips.is_own(fig): return _clips.sit(fig, t, seat, facing, floor)
     arm, T = _fig(fig); s = arm.scale[0]; f = F(t); P = _body(arm)
     if facing is None:
         if len(seat) < 4: raise ValueError('sit(): give facing, or a seat from R.seat(name)')
@@ -369,6 +379,7 @@ def sit(fig, t, seat, facing=None, lean=0.0, feet_fwd=0.42, width=0.11, hands='l
     pose_bone(arm, 'spine', f, lean)
 def kneel(fig, t, loc, facing, style='both', hands='side', lean=0.0, floor=0.0):
     """kneeling at t at loc (x, y): style 'both' (upright on both knees), 'left' / 'right' (that knee down, the other foot planted)"""
+    if _clips.is_own(fig): return _clips.refuse(fig, 'kneel')
     arm, T = _fig(fig); s = arm.scale[0]; f = F(t); P = _body(arm); drop = P['kneel_drop']
     place(arm, f, (loc[0], loc[1], floor - drop * s), (0, 0, facing_rot(facing)))
     fz = drop + P['ankle_h']
@@ -397,6 +408,7 @@ def _lowest(arm, f):
 def lie(fig, t, loc, heading, side='back', floor=0.0):
     """lying at t: loc = (x, y) of the pelvis, heading = compass deg the head points, side 'back'|'front'|'left'|'right' (the side DOWN).
     Posed, then lifted so the body's lowest point (_lowest: a big head, a thick arm) rests on the floor"""
+    if _clips.is_own(fig): return _clips.lie(fig, t, loc, heading, floor)
     arm, T = _fig(fig); s = arm.scale[0]; f = F(t); P = _body(arm); a = math.radians(heading); hd = Vector((math.cos(a), math.sin(a), 0))
     mp = lambda p_: body.map(P, p_)
     rot = {'back': (-90, 0, heading - 90), 'front': (90, 0, heading + 90), 'left': (0, 90, heading), 'right': (0, -90, heading + 180)}[side]
@@ -416,6 +428,7 @@ def lie(fig, t, loc, heading, side='back', floor=0.0):
     root.z += floor - _lowest(arm, f); place(arm, f, tuple(root), rot)
 def head_turn(fig, t, nod=0.0, turn=0.0, tilt=0.0, neck=0.4):
     """key the head at t: nod (+ down), turn (+ to the figure's left), tilt, shared between neck and head"""
+    if _clips.is_own(fig): return _clips.refuse(fig, 'head_turn')
     arm = _fig(fig)[0]; f = F(t)
     pose_bone(arm, 'neck', f, nod * neck, turn * neck, 0); pose_bone(arm, 'head', f, nod * (1 - neck), turn * (1 - neck), tilt)
 def _gaze(arm, f):
@@ -430,6 +443,7 @@ def look_at(fig, t, point, neck=0.4, max_yaw=80, max_pitch=50, hold=None):
     the neck, then corrected on the posed figure until the gaze is within 0.5 deg (at most 6 passes). A point past the
     neck's turn (max_yaw, max_pitch) is looked at as far as it goes, with a WARN line (one too if 6 passes leave it off by
     more). hold = key the same then"""
+    if _clips.is_own(fig): return _clips.look_at(fig, t, point, hold)
     arm = _fig(fig)[0]; f = F(t); e = _rig(arm, f)
     if e is None: S.sc.frame_set(f); e = arm
     piv = e.matrix_world @ e.pose.bones['head'].head; tg = Vector(point)
@@ -451,6 +465,7 @@ def look_at(fig, t, point, neck=0.4, max_yaw=80, max_pitch=50, hold=None):
 def reach(fig, t, side, point, elbow=None):
     """the fingertips of hand side ('L'/'R') to a world point at t (key the start pose before it); elbow = local pole.
     A point past the arm's reach is still keyed (the take shows the shortfall), with a WARN line"""
+    if _clips.is_own(fig): return _clips.refuse(fig, 'reach')
     arm, T = _fig(fig); f = F(t); p = _world_at(arm, f).inverted() @ Vector(point)
     e = _rig(arm, f)
     if e is None: S.sc.frame_set(f); e = arm
@@ -459,7 +474,7 @@ def reach(fig, t, side, point, elbow=None):
     tgt(T, 'hand.' + side, f, tuple(p))
     if elbow is not None: tgt(T, 'elbow.' + side, f, elbow)
     return p
-def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=True, floor=0.0, lean=4.0):
+def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=True, floor=0.0, lean=4.0, gait='walk'):
     """Walk along path [(x, y), ...] (world, on floor z) from t0 to t1: the root follows the path facing along it, the feet plant
     and swing, the hips dip as the legs need, the arms counter-swing (arms=False leaves the hands alone). The feet are keyed
     level, not turned with the shins: planted, flat on the floor; the leg behind, the heel lifts about the toes, which stay
@@ -467,16 +482,11 @@ def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=T
     before the walk (its legs' last key) and back out to the pose after it (stand, sit, kneel, lie, or a turn's end), over
     the same frames as the legs; with no pose after, the walk's last keys hold.
     settle=True: arrives at the end at t1 with the feet together; False: still mid-stride at t1 (walking on or out).
-    step (m) and lift (body units): default 0.6 and 0.1, scaled by a proportioned figure's leg."""
+    step (m) and lift (body units): default 0.6 and 0.1, scaled by a proportioned figure's leg.
+    gait: an own rig's ('walk' or 'run': the clip it plays, at the rate the path needs); a humanoid walks"""
+    if _clips.is_own(fig): return _clips.walk(fig, path, t0, t1, gait, settle, floor)
     arm, T = _fig(fig); s = arm.scale[0]; P = _body(arm); step, lift = body.walk_defaults(P, step, lift)
-    Q = [Vector((p[0], p[1], floor)) for p in path]; segs = [(Q[i + 1] - Q[i]).length for i in range(len(Q) - 1)]; Lt = sum(segs)
-    def at(d):
-        d = max(0.0, min(Lt, d))
-        for i, l in enumerate(segs):
-            if d <= l or i == len(segs) - 1: return Q[i] + (Q[i + 1] - Q[i]) * (d / l if l else 0)
-            d -= l
-    def tan(d):
-        v = at(d + 0.3) - at(d - 0.3); return v.normalized() if v.length > 1e-6 else Vector((0, 1, 0))
+    at, tan, Lt = _path(path, floor)
     N = max(1, round(Lt / step)); st = Lt / N; dt = (t1 - t0) / (N + (0.6 if settle else 0)); other = {'L': 'R', 'R': 'L'}
     sched = {'L': [], 'R': []}; pos = {'L': 0.0, 'R': 0.0}; strides = [(t0, 0.0)]; last = start
     for kk in range(1, N + 1):
@@ -538,6 +548,18 @@ def walk(fig, path, t0, t1, step=None, lift=None, arms=True, start='L', settle=T
     if settle: pose_bone(arm, 'spine', F(t0 + N * dt), lean); pose_bone(arm, 'spine', F(t1), 0)
     else: pose_bone(arm, 'spine', F(t1), lean)
     return t1
+def _path(path, floor=0.0):
+    """a path [(x, y), ...] on floor z: (at(d), the point d m along it; tan(d), its direction there, over 0.6 m of it; its
+    length). walk()'s, and an own rig's root"""
+    Q = [Vector((p[0], p[1], floor)) for p in path]; segs = [(Q[i + 1] - Q[i]).length for i in range(len(Q) - 1)]; Lt = sum(segs)
+    def at(d):
+        d = max(0.0, min(Lt, d))
+        for i, l in enumerate(segs):
+            if d <= l or i == len(segs) - 1: return Q[i] + (Q[i + 1] - Q[i]) * (d / l if l else 0)
+            d -= l
+    def tan(d):
+        v = at(d + 0.3) - at(d - 0.3); return v.normalized() if v.length > 1e-6 else Vector((0, 1, 0))
+    return at, tan, Lt
 def _feet_level(arm, fr, pitch):
     """key foot.L/R at FRAME fr level against the root (as it lies in the rest pose), whatever the shin's turn: each turned
     pitch[side] deg about the ankle, + the heel up"""
@@ -552,7 +574,8 @@ def _feet_level(arm, fr, pitch):
 def turn(fig, t0, t1, facing, shuffle=True):
     """turn on the spot to a compass facing between t0 and t1 (standing figures; the root keyed every frame, eased): the feet
     stay where they stood, each in its turn stepping (a small lift) to its stance under the hips at the new facing, as wide as
-    it stood. shuffle=False: the feet turn with the body"""
+    it stood. shuffle=False: the feet turn with the body. An own rig: its turn clip, else a shuffle of its walk, else idle"""
+    if _clips.is_own(fig): return _clips.turn(fig, t0, t1, facing)
     arm, T = _fig(fig); f0, f1 = F(t0), F(t1); e = _rig(arm, f0)
     if e is None: S.sc.frame_set(f0); e = arm
     loc = tuple(e.location); rx, ry, r0 = (math.degrees(a) for a in e.rotation_euler); P = _body(arm)
@@ -573,3 +596,10 @@ def turn(fig, t0, t1, facing, shuffle=True):
                 l_ = inv[fr] @ start.lerp(to, v * v * (3 - 2 * v)); l_.z += (P['turn_z'] - P['ankle_h']) * math.sin(math.pi * v)
                 tgt(T, 'foot.' + sd, fr, tuple(l_))
     _feet_rest(arm, f1)
+def act(fig, t0, verb, t1=None, loop=None, layer=None):
+    """an own rig's clip by its verb (any in its clip table, a custom one too: 'wag_tail') from t0: a one-shot its own
+    length unless t1 is given, a loop to t1 or to its next play; loop and layer ('base' | 'over', added over the base)
+    the clip's unless given. A humanoid has no clips: its moves are the helpers above"""
+    if not _clips.is_own(fig): sys.exit('previz kit: act() plays an own rig\'s clips; %s is a humanoid: use stand, walk, sit and the other helpers' % fig_name(fig))
+    return _clips.act(fig, t0, verb, t1, loop, layer)
+from . import clips as _clips   # (at the end: clips.py reads this module's helpers)

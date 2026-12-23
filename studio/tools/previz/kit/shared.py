@@ -35,7 +35,7 @@ from .lights import LIGHTS
 from .props import PROPS, prop_box, prop_cyl, rod, blade
 from .rooms import ROOMS, Room, room
 
-BUILD_CODE = ('core.py', 'figures.py', 'body.py', 'cast.py', 'rooms.py', 'lights.py', 'props.py', 'film.py', 'shared.py', 'saved.py')   # what the file is built with
+BUILD_CODE = ('core.py', 'figures.py', 'clips.py', 'body.py', 'cast.py', 'rooms.py', 'lights.py', 'props.py', 'film.py', 'shared.py', 'saved.py')   # what the file is built with
 TEXT = 'previz-shared'
 
 

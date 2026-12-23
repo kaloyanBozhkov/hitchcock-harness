@@ -1,0 +1,454 @@
+"""An own rig's clips (#76, story 76b #93): a character with its own skeleton (model.json rig.kind own, tools/blender/
+import_model.py --own) plays its own animation clips through the same helpers as a humanoid; the kit never maps it onto
+its bones. figure() asks cast.own_figure() for it: the model's root Empty, armature and meshes under a kit Empty named
+the tag (the figure: the kit keys its location and its turn, facing + 90 as a humanoid's), grey in the previz (its
+materials overridden by grey('figure'), an eye material keeping grey('eye')) and its own materials in beauty: the same
+mesh and the same clips in both, so the previz is the animation that renders.
+Playback: each helper adds a play (a verb's clip from t0, to t1 or its own end or the next play) to the figure's list,
+and the armature's NLA is laid out again from the list (layout(), plain Python):
+  - the base: one track per play, each above the one before, so the newer play always covers the older; a play fades in
+    over XFADE (0.25 s, by its keyed influence) over the one before, which goes on under the fade and then ends (a
+    loop by its repeat, a one-shot held on its last frame and its influence cut). A gap is filled with idle, before the
+    first play too, so the character is never frozen in its rest pose; a one-shot held at the end (hold_last) fills it;
+  - over (layer over: a tail's wag): COMBINE strips above every base track, fading in and out over XFADE, so act('wag')
+    plays under a walk;
+  - every strip plays its action through the armature's slot the import recorded (check/import.json rig.actions[...]
+    .slot: OBroot for a glTF, OBSlot for an FBX); a loop plays one cycle (its first frame to cycle_frames on), repeated;
+    its rate is its strip's scale.
+The clips stay the model's actions, untouched (appended copies): the kit's own keys are on the figure's Empty.
+walk() matches the clip to the path: rate = (length / seconds) / (stride * size / cycle_seconds * rate) (stride: the
+clip table's, metres per cycle at the model's height; size: the figure's height over the model's; cycle_seconds the
+import's, never seconds, which stops a frame short of a cycle that loops after its last frame). Outside 0.6-1.6x a WARN;
+past 2.5x refused. A helper whose verb the table lacks, and a humanoid move (kneel, reach, head_turn, hands, grip,
+touch), stop the build with one plain line naming the clips, in every mode (--check too). look_at, the facts and the
+camera points of an own rig come with #94 (story 76c).
+A stand-in: figure('REX', own=True, size=(length, width, height)) with no model pinned builds a grey box and head from
+those bounds; stand, walk (the root glides), turn and look_at work on it, every other helper says it shows when the model
+is pinned. A take with a stand-in can't reach Go (M5's precheck).
+Plain Python but for the functions that touch the scene (bpy, imported inside them): tools/previz/test_clips.py."""
+import math
+
+XFADE = 0.25                        # s: a crossfade between two base plays, an over play's fade in and out
+SLOW, FAST, TOO_FAST = 0.6, 1.6, 2.5   # a walk's clip rate: a WARN outside SLOW-FAST, refused past TOO_FAST
+SHUFFLE = 0.25                      # turn() without a turn clip: the walk in place at this rate
+MIN_IDLE = 0.3                      # idle(amount)'s lowest influence
+HUMANOID = ('kneel', 'reach', 'head_turn', 'hands', 'grip', 'touch')   # a humanoid's moves: refused on an own rig
+STAND_IN = ('stand', 'walk', 'turn', 'look_at')                       # what a stand-in plays
+LOOK_EASE = 0.3                     # s: a stand-in's look eases in over this
+
+
+class ClipError(Exception):
+    """a scene the own rig can't play: one plain line"""
+
+
+def names(rec):
+    """the clip table's verbs, in its order"""
+    return ', '.join(rec['clips'])
+
+
+def no_clip(key, verb, rec):
+    return ("%s has no '%s' clip (its clips: %s): add one with model.py clips, or change the scene" % (key, verb, names(rec)))
+
+
+def humanoid_move(key, move, rec):
+    return '%s (own rig) has no %s: its clips are %s. Add a clip, or use act()' % (key, move, names(rec))
+
+
+def clip(key, rec, facts, verb):
+    """verb's clip: {verb, action, a0, a1 (one cycle of a loop, the whole of a one-shot, in the action's frames), fps,
+    seconds (a0 to a1), loop, layer, hold, grounded, rate, stride, slot}. rec: the model's rig record; facts: check/
+    import.json's rig.actions. ClipError when the table has no such verb"""
+    c = rec['clips'].get(verb)
+    if c is None: raise ClipError(no_clip(key, verb, rec))
+    f = facts.get(c['action'])
+    if f is None: raise ClipError("%s: the clip %s's action %s is not in check/import.json: import the model again with --own" % (key, verb, c['action']))
+    a0, fps = float(f['frames'][0]), float(f['fps'])
+    n = (f.get('cycle_frames') or f['frames'][1] - f['frames'][0]) if c['loop'] else f['frames'][1] - f['frames'][0]
+    secs = f.get('cycle_seconds') if c['loop'] else None
+    return dict(verb=verb, action=c['action'], a0=a0, a1=a0 + n, fps=fps, seconds=float(secs or n / fps), loop=bool(c['loop']),
+                layer=c.get('layer', 'base'), hold=bool(c.get('hold_last')), grounded=c.get('grounded', True),
+                rate=float(c.get('rate', 1)), stride=c.get('stride'), slot=f.get('slot'))
+
+
+def walk_rate(length, seconds, cl, size):
+    """how many times its natural rate the clip plays for length m in seconds s (size: the figure's height over the model's)"""
+    natural = cl['stride'] * size * cl['rate'] / cl['seconds']
+    return (length / seconds) / natural
+
+
+def rate_line(key, gait, r, length, seconds):
+    """(None | 'warn' | 'refuse', the line) for a walk's clip rate"""
+    said = '%s %ss at %.1fx its %s clip (%.1f m in %.1f s)' % (key, gait, r, gait, length, seconds)
+    if r > TOO_FAST:
+        return 'refuse', "%s: past %.1fx; %s" % (said, TOO_FAST, "use gait='run' or give it longer" if gait == 'walk' else 'give it longer')
+    if r > FAST: return 'warn', '%s: %s' % (said, "use gait='run' or give it longer" if gait == 'walk' else 'give it longer')
+    if r < SLOW: return 'warn', '%s: %s' % (said, "use gait='walk' or give it less time" if gait == 'run' else 'give it less time')
+    return None, said
+
+
+def play(cl, t0, t1=None, rate=1.0, influence=1.0, layer=None, loop=None, what=None):
+    """a play of clip cl from t0 s: to t1, else a one-shot to its own end and a loop to the next play. rate: times the clip's
+    own; loop/layer: the clip's unless given"""
+    loop = cl['loop'] if loop is None else bool(loop)
+    return dict(verb=cl['verb'], action=cl['action'], a0=cl['a0'], a1=cl['a1'], fps=cl['fps'], loop=loop,
+                hold=cl['hold'] and not loop, layer=layer or cl['layer'], rate=cl['rate'] * rate, t0=float(t0),
+                t1=None if t1 is None else float(t1), influence=float(influence), what=what)
+
+
+def length(p):
+    """a play's length in s at its rate (one pass)"""
+    return (p['a1'] - p['a0']) / p['fps'] / p['rate']
+
+
+def end(p):
+    """when a play ends by itself: t1, else a one-shot's own end; None for a loop that plays on"""
+    if p['t1'] is not None: return p['t1']
+    return None if p['loop'] else p['t0'] + length(p)
+
+
+def layout(plays, idle, dur, fps, xfade=XFADE):
+    """the NLA strips for a figure's plays (play()'s dicts) over a scene of dur s at fps: [{track, verb, action, layer,
+    start, stop (frames), a0, a1, scale, repeat, hold (a one-shot held on its last frame past its end), blend
+    ('REPLACE'|'COMBINE'), keys [(frame, influence)] (base) or fade (frames, over)}], the base tracks first, each play's
+    own, in order. idle: the idle clip's play() (a gap's filler). Plain Python (test_clips.py)"""
+    fr = lambda t: t * fps + 1
+    base = [p for p in sorted((p for p in plays if p['layer'] != 'over'), key=lambda p: p['t0'])]
+    segs, cursor = [], 0.0
+    for i, p in enumerate(base):
+        if p['t0'] > cursor + 1e-6: segs.append((dict(idle, t0=cursor, t1=p['t0']), cursor, p['t0']))
+        nxt = base[i + 1]['t0'] if i + 1 < len(base) else dur
+        e = end(p)
+        stop = nxt if e is None or e >= nxt or p['hold'] else e
+        segs.append((p, p['t0'], stop)); cursor = max(cursor, stop)
+    if cursor < dur - 1e-6: segs.append((dict(idle, t0=cursor, t1=dur), cursor, dur))
+    segs = [(p, s, e) for p, s, e in segs if (e - s) * fps >= 0.5]       # (a play the next one starts with: never seen)
+    out = []
+    for i, (p, s, e) in enumerate(segs):
+        last = i == len(segs) - 1
+        cover = e if last else min(dur, e + xfade)                      # the next play fades in over this one
+        scale = (fps / p['fps']) / p['rate']; n = (p['a1'] - p['a0']) * scale
+        span = (cover - s) * fps
+        rep = span / n if p['loop'] else min(1.0, span / n)
+        held = not p['loop'] and span > n + 1e-6                          # past its end: its last frame, held
+        inf = p['influence']
+        keys = [(fr(s), 0.0), (fr(s + xfade), inf)] if i and s > 0 else [(fr(s), inf)]
+        if held and not last: keys += [(fr(cover), inf), (fr(cover) + 1, 0.0)]
+        out.append(dict(track=i, verb=p['verb'], action=p['action'], layer='base', start=fr(s), stop=fr(s) + n * rep,
+                        a0=p['a0'], a1=p['a1'], scale=scale, repeat=rep, hold=held, blend='REPLACE', keys=keys))
+    for j, p in enumerate(q for q in plays if q['layer'] == 'over'):
+        e = end(p); e = dur if e is None else min(dur, e)
+        scale = (fps / p['fps']) / p['rate']; n = (p['a1'] - p['a0']) * scale; span = (e - p['t0']) * fps
+        rep = span / n if p['loop'] else min(1.0, span / n)
+        fade = min(xfade * fps, span / 2)
+        out.append(dict(track=len(segs) + j, verb=p['verb'], action=p['action'], layer='over', start=fr(p['t0']),
+                        stop=fr(p['t0']) + n * rep, a0=p['a0'], a1=p['a1'], scale=scale, repeat=rep, hold=False,
+                        blend='COMBINE', fade=fade, influence=p['influence']))
+    return out
+
+
+def gaps(strips, nf):
+    """the frames from 1 to nf + 1 no base strip covers (layout() leaves none)"""
+    cov = sorted((s['start'], s['stop'] if not s['hold'] else math.inf) for s in strips if s['layer'] == 'base')
+    out, at = [], 1.0
+    for a, b in cov:
+        if a > at + 1e-6: out.append((at, a))
+        at = max(at, b)
+    if at < nf + 1 - 1e-6: out.append((at, nf + 1))
+    return out
+
+
+def what(p, rate=None):
+    """a play as the take's moves say it: walk (clip Walk, 1.1x)"""
+    r = rate if rate is not None else p['rate']
+    return '%s (clip %s%s)' % (p['verb'], p['action'], '' if abs(r - 1) < 0.005 else ', %.1fx' % r)
+
+
+# ---------------------------------------------------------------- in Blender
+def _entry(fig):
+    from .figures import FIGS, _fig
+    return FIGS[_fig(fig)[0].name]
+
+
+def is_own(fig):
+    """whether a figure (its name, root or tuple) is an own rig or a stand-in"""
+    from .figures import FIGS
+    try:
+        n = fig.upper() if isinstance(fig, str) else (fig[0] if isinstance(fig, tuple) else fig).name
+    except (AttributeError, IndexError):
+        return False
+    return FIGS.get(n, {}).get('kind') == 'own'
+
+
+def _stop(line):
+    import sys
+    sys.exit('previz kit: %s' % line)
+
+
+def _clip(e, verb):
+    try: return clip(e['arm'].name, e['record'], e['facts'], verb)
+    except ClipError as x: _stop(x)
+
+
+def refuse(fig, move):
+    """a humanoid move on an own rig: stopped with its line (a stand-in: a WARN, nothing keyed)"""
+    e = _entry(fig)
+    if e.get('stand_in'): return _stand_in(e, move)
+    _stop(humanoid_move(e['arm'].name, move, e['record']))
+
+
+def _stand_in(e, verb):
+    """True when e is a stand-in and verb is not one it plays (the WARN said)"""
+    if not e.get('stand_in') or verb in STAND_IN: return False
+    print('previz kit: WARN %s is a stand-in: %s shows when its model is pinned' % (e['arm'].name, verb))
+    return True
+
+
+def figure(key, fit, height, own, size):
+    """figure()'s own rig: the pinned own model (fit['model'], cast.resolve()'s), else with own=True and size=(length,
+    width, height) a stand-in. Returns (root, {})"""
+    import bpy
+    from . import cast as _cast
+    from .figures import FIGS
+    from .core import S
+    model = fit['model']
+    if model is None or (model['data'].get('rig') or {}).get('kind') != 'own':
+        if model is not None:
+            _stop('%s: figure(own=True), but blender/cast.json pins %s v%d, a %s rig: pin an own rig (import_model.py --own) '
+                  'or drop own=True' % (key, model['cid'], model['version'], (model['data'].get('rig') or {}).get('kind')))
+        if not size or len(size) != 3 or min(float(v) for v in size) <= 0:
+            _stop('%s: figure(own=True) with no model pinned needs size=(length, width, height) in metres (the stand-in\'s bounds)' % key)
+        return stand_in(key, [float(v) for v in size])
+    h = float(height or fit['height'] or S.film.character(key).get('height') or 1.70)
+    try: root, rig, actions, facts = _cast.own_figure(key, model, h)
+    except _cast.CastError as x: _stop(x)
+    rec = model['data']['rig']
+    FIGS[key] = dict(arm=root, T={}, scale=root.scale[0], height=h, props={}, body=None, kind='own', rig=rig, record=rec,
+                     facts=facts, actions=actions, size=h / float(model['data']['height']), plays=[], said=[],
+                     model='%s v%d' % (model['cid'], model['version']))
+    _apply(FIGS[key])
+    bpy.context.view_layer.update()
+    return root, {}
+
+
+def stand_in(key, size):
+    """a grey box and head from the bounds (length along -Y, the figure's facing; width; height), on a kit Empty named key,
+    with two dark eyes so its facing reads; registered as an own figure with no clips"""
+    import bpy
+    from .core import grey, box, ell
+    from .figures import FIGS
+    L, W, H = size
+    root = bpy.data.objects.new(key, None); bpy.context.collection.objects.link(root); root.empty_display_size = 0.1; root['character'] = key
+    m = grey('figure'); hr = (min(0.4 * W, 0.15 * L), 0.15 * L, 0.18 * H); hc = (0.0, -L / 2 + hr[1], H - hr[2])
+    bz = H - 1.2 * hr[2]                                     # the body's top, under the head's middle
+    body = box(key + '-body', (0, hr[1] / 2, bz / 2), (W, L - hr[1], bz), m); body.parent = root
+    head = ell(key + '-head', (0, 0, 0), hr, m); head.location = hc; head.parent = root   # (turns about its own middle)
+    for x, s_ in ((1, 'L'), (-1, 'R')):
+        ell('%s-eye%s' % (key, s_), (x * hr[0] * 0.45, -hr[1] * 0.9, hr[2] * 0.2), (hr[0] * 0.15,) * 3, grey('eye'), seg_=12).parent = head
+    FIGS[key] = dict(arm=root, T={}, scale=1.0, height=H, props={}, body=None, kind='own', stand_in=True, head=head,
+                     head_c=list(hc), record=dict(clips={}), plays=[], said=[], size=1.0)
+    print('previz kit: %s is a stand-in (no model pinned): a grey box %.2f x %.2f x %.2f m; it can\'t reach a take' % (key, L, W, H))
+    return root, {}
+
+
+def _apply(e):
+    """the armature's NLA laid out again from the figure's plays"""
+    if e.get('stand_in'): return
+    from .core import S
+    rig = e['rig']; ad = rig.animation_data or rig.animation_data_create(); ad.action = None; ad.use_nla = True
+    for t in list(ad.nla_tracks): ad.nla_tracks.remove(t)
+    idle = play(_clip(e, 'idle'), 0.0)
+    for s in layout(e['plays'], idle, S.dur, S.fps):
+        tr = ad.nla_tracks.new(); tr.name = '%s %d %s' % (s['layer'], s['track'], s['verb'])
+        a = e['actions'][s['verb']]
+        st = tr.strips.new('%s %s' % (s['verb'], s['action']), int(math.floor(s['start'])), a)
+        slot = _slot(a, e['facts'][s['action']].get('slot'))
+        if slot is not None and getattr(st, 'action_slot', slot) != slot: st.action_slot = slot
+        if s['start'] != st.frame_start: st.frame_start_ui = s['start']        # (moved whole, its length kept)
+        st.action_frame_end = max(s['a1'], st.action_frame_start + 1e-3); st.action_frame_start = s['a0']; st.action_frame_end = s['a1']
+        st.scale = s['scale']; st.repeat = s['repeat']
+        st.blend_type = s['blend']; st.use_auto_blend = False
+        st.extrapolation = 'HOLD_FORWARD' if s['hold'] else 'NOTHING'
+        if s['layer'] == 'over':
+            st.blend_in = st.blend_out = s['fade']; st.influence = s['influence']
+            if s['influence'] < 1: st.use_animated_influence = True; _key_influence(st, [(s['start'], s['influence'])])
+        else:
+            st.blend_in = st.blend_out = 0.0
+            st.use_animated_influence = True; _key_influence(st, s['keys'])
+
+
+def _slot(a, ident):
+    """the action's slot by the identifier the import recorded, else its one object slot (None before Blender 4.4)"""
+    slots = getattr(a, 'slots', None)
+    if slots is None: return None
+    return next((x for x in slots if x.identifier == ident), None) or next((x for x in slots if x.target_id_type == 'OBJECT'), None)
+
+
+def _key_influence(st, keys):
+    """the strip's influence keyed at each (frame, value): linear between, constant after a cut"""
+    fc = st.fcurves.find('influence')
+    if fc is not None:
+        while fc.keyframe_points: fc.keyframe_points.remove(fc.keyframe_points[0])
+    for f, v in keys:
+        st.influence = v; st.keyframe_insert('influence', frame=f)
+    fc = st.fcurves.find('influence')
+    for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
+
+
+def _add(fig, p):
+    e = _entry(fig); e['plays'].append(p); _apply(e); return p
+
+
+def _note(e, what_):
+    """a note said once per figure per scene"""
+    if what_ in e['said']: return
+    e['said'].append(what_); print('previz kit: %s (own rig): %s' % (e['arm'].name, what_))
+
+
+# ---------------------------------------------------------------- the root (SECONDS)
+def _root_path(arm, path, t0, t1, floor):
+    """the root along path at a constant speed from t0 to t1, facing along it (the humanoid walk's path maths); its length"""
+    from .core import F, sec
+    from .figures import _path, _facing_f
+    at, tan, Lt = _path(path, floor)
+    f0, f1 = F(t0), F(t1); prev = _facing_f(arm, f0) + 90.0
+    for fr in range(f0, f1 + 1):
+        d = Lt * (sec(fr) - t0) / (t1 - t0) if t1 > t0 else Lt
+        c = at(d); tv = tan(d); yaw = math.degrees(math.atan2(tv.y, tv.x)) + 90.0; yaw += 360 * round((prev - yaw) / 360); prev = yaw
+        arm.location = (c.x, c.y, floor); arm.keyframe_insert('location', frame=fr)
+        arm.rotation_euler = (0, 0, math.radians(yaw)); arm.keyframe_insert('rotation_euler', frame=fr)
+    return Lt
+
+
+def _root_turn(arm, t0, t1, facing):
+    """the root turned on the spot to a compass facing between t0 and t1, eased (the humanoid turn's)"""
+    from .core import F, fcurve
+    from .figures import place, facing_rot, _loc_at
+    f0, f1 = F(t0), F(t1); fc = fcurve(arm, 'rotation_euler', 2)
+    r0 = math.degrees(fc.evaluate(f0)) if fc else math.degrees(arm.rotation_euler[2]); loc = tuple(_loc_at(arm, f0))
+    r1 = facing_rot(facing); r1 += 360 * round((r0 - r1) / 360)
+    for fr in range(f0, f1 + 1):
+        u = (fr - f0) / float(f1 - f0) if f1 > f0 else 1.0
+        place(arm, fr, loc, (0, 0, r0 + (r1 - r0) * u * u * (3 - 2 * u)), unwrap=False)
+
+
+def _place(arm, t, loc, facing, floor=0.0):
+    from .core import F
+    from .figures import place, facing_rot, _facing_f
+    f = F(t)
+    place(arm, f, (loc[0], loc[1], loc[2] if len(loc) > 2 else floor), (0, 0, facing_rot(facing if facing is not None else _facing_f(arm, f))))
+
+
+# ---------------------------------------------------------------- the helpers on an own rig (SECONDS)
+def stand(fig, t, loc=None, facing=None, hands='side', spine=0.0, head=(0, 0)):
+    e = _entry(fig); arm = e['arm']
+    if loc is not None: _place(arm, t, loc, facing)
+    if e.get('stand_in'): return
+    if hands not in ('side', None) or spine or tuple(head) != (0, 0): _note(e, "stand()'s hands, spine and head are a humanoid's: ignored")
+    _add(fig, play(_clip(e, 'idle'), t, what='stands'))
+
+
+def idle(fig, t0, t1, amount=1.0):
+    e = _entry(fig)
+    if _stand_in(e, 'idle'): return
+    _add(fig, play(_clip(e, 'idle'), t0, t1, influence=max(MIN_IDLE, min(1.0, float(amount)))))
+
+
+def walk(fig, path, t0, t1, gait='walk', settle=True, floor=0.0):
+    """the root along the path, the gait's clip at the rate the path needs; settle: into idle by t1"""
+    e = _entry(fig); arm = e['arm']; key = arm.name
+    if e.get('stand_in'): _root_path(arm, path, t0, t1, floor); return t1
+    cl = _clip(e, gait)
+    if not cl['stride']: _stop("%s: its %s clip has no stride: give it one with model.py clips --stride %s=<m>" % (key, gait, gait))
+    from .figures import _path
+    Lt = _path(path, floor)[2]; r = walk_rate(Lt, t1 - t0, cl, e['size'])
+    kind, line = rate_line(key, gait, r, Lt, t1 - t0)
+    if kind == 'refuse': _stop(line)
+    if kind == 'warn': print('previz kit: WARN %s' % line)
+    _root_path(arm, path, t0, t1, floor)
+    _add(fig, play(cl, t0, t1 - XFADE if settle else t1, rate=r, what=what(dict(cl, rate=r))))
+    if settle: _add(fig, play(_clip(e, 'idle'), t1 - XFADE, what='stands'))
+    return t1
+
+
+def turn(fig, t0, t1, facing):
+    """the root turned; its turn clip, else its walk in place at a quarter rate (a shuffle), else idle"""
+    e = _entry(fig); _root_turn(e['arm'], t0, t1, facing)
+    if e.get('stand_in'): return
+    cl = e['record']['clips']
+    if 'turn' in cl: _add(fig, play(_clip(e, 'turn'), t0, t1, loop=True))
+    elif 'walk' in cl: _add(fig, play(_clip(e, 'walk'), t0, t1, rate=SHUFFLE, loop=True, what='turns (clip %s, a shuffle)' % cl['walk']['action']))
+    else: _add(fig, play(_clip(e, 'idle'), t0, t1))
+
+
+def sit(fig, t, seat, facing=None, floor=0.0):
+    """on the floor at seat (x, y[, z[, facing]]); refused on a seat's top: the clip sits on the floor"""
+    e = _entry(fig); key = e['arm'].name
+    if _stand_in(e, 'sit'): return
+    cl = _clip(e, 'sit')
+    if len(seat) > 2 and seat[2] > floor + 0.05:
+        _stop("%s's sit clip sits on the floor: give sit() a floor point (x, y), not a seat's top (%.2f m)" % (key, seat[2]))
+    _place(e['arm'], t, (seat[0], seat[1], floor), facing if facing is not None else (seat[3] if len(seat) > 3 else None))
+    _add(fig, play(cl, t))
+
+
+def lie(fig, t, loc, heading, floor=0.0):
+    e = _entry(fig)
+    if _stand_in(e, 'lie'): return
+    cl = _clip(e, 'lie'); _place(e['arm'], t, (loc[0], loc[1], floor), heading); _add(fig, play(cl, t))
+
+
+def look_at(fig, t, point, hold=None):
+    """a stand-in's head turned to the point (eased over LOOK_EASE, within 60 deg of yaw and 35 of pitch); an own rig's
+    look by its bone is #94's"""
+    e = _entry(fig)
+    if not e.get('stand_in'):
+        print('previz kit: WARN %s look at %.2fs: an own rig\'s look_at (by its look bone) comes with #94; not keyed' % (e['arm'].name, t))
+        return
+    from mathutils import Vector, Matrix
+    from .core import F, fcurve
+    from .figures import _loc_at
+    arm, hd = e['arm'], e['head']; f = F(t)
+    fc = fcurve(arm, 'rotation_euler', 2); yaw = fc.evaluate(f) if fc else arm.rotation_euler[2]
+    c = _loc_at(arm, f) + Matrix.Rotation(yaw, 3, 'Z') @ Vector(e['head_c'])
+    d = Matrix.Rotation(-yaw, 3, 'Z') @ (Vector(point) - c)
+    ty = max(-60.0, min(60.0, math.degrees(math.atan2(d.x, -d.y)))); tp = max(-35.0, min(35.0, -math.degrees(math.atan2(d.z, math.hypot(d.x, d.y)))))
+    f0 = max(1, F(t - LOOK_EASE))
+    if f0 < f:                                               # eased from where it looked
+        hd.rotation_euler = [fcurve(hd, 'rotation_euler', i).evaluate(f0) if fcurve(hd, 'rotation_euler', i) else hd.rotation_euler[i] for i in range(3)]
+        hd.keyframe_insert('rotation_euler', frame=f0)
+    hd.rotation_euler = (math.radians(tp), 0, math.radians(ty))
+    for ff in [f] + ([F(hold)] if hold is not None else []): hd.keyframe_insert('rotation_euler', frame=ff)
+
+
+def act(fig, t0, verb, t1=None, loop=None, layer=None):
+    """any clip by its verb from t0: a one-shot its own length unless t1 is given, a loop to t1 or to the next play"""
+    e = _entry(fig)
+    if _stand_in(e, 'act(%r)' % verb): return
+    cl = _clip(e, verb)
+    _add(fig, play(cl, t0, t1, loop=loop, layer=layer))
+
+
+def record():
+    """the take's own rigs: {tag: {model, plays: [{verb, clip, t, rate, layer, what}], strips, keys}}: what each played,
+    and digests of its NLA strips and of the root's keys (the same in the previz and the beauty pass)"""
+    import hashlib
+    from .figures import FIGS
+    from .core import fcurves
+    out = {}
+    for n, e in FIGS.items():
+        if e.get('kind') != 'own': continue
+        if e.get('stand_in'): out[n] = dict(stand_in=True); continue
+        h = hashlib.sha1()
+        for tr in e['rig'].animation_data.nla_tracks:
+            for st in tr.strips:
+                h.update(('%s %s %.4f %.4f %.4f %.4f %.5f %.5f %s %s;' % (tr.name, st.action.name.split('.', 1)[-1], st.frame_start, st.frame_end,
+                          st.action_frame_start, st.action_frame_end, st.scale, st.repeat, st.blend_type, st.extrapolation)).encode())
+                fc = st.fcurves.find('influence')
+                for kp in (fc.keyframe_points if fc else ()): h.update(('%.4f %.4f;' % tuple(kp.co)).encode())
+        k = hashlib.sha1()
+        for fc in sorted(fcurves(e['arm']), key=lambda fc: (fc.data_path, fc.array_index)):
+            for kp in fc.keyframe_points: k.update(('%s%d %.5f %.5f;' % (fc.data_path, fc.array_index, kp.co[0], kp.co[1])).encode())
+        out[n] = dict(model=e['model'], plays=[dict(verb=p['verb'], clip=p['action'], t=[p['t0'], p['t1']], rate=round(p['rate'], 4),
+                                                    layer=p['layer'], what=p['what'] or what(p)) for p in e['plays']],
+                      strips=h.hexdigest()[:12], keys=k.hexdigest()[:12])
+    return out

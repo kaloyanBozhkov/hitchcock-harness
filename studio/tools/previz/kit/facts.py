@@ -103,6 +103,7 @@ class Facts(object):
 
     # ------------------------------------------------------------ the figure at the current frame
     def figure(self, n, cam, campos):
+        if FIGS[n].get('kind') == 'own': return None       # an own rig's points: #94 (build_facts says so)
         arm = FIGS[n]['arm']; s = arm.scale.z; mw = arm.matrix_world; pb = arm.pose.bones; P = _body(n)
         parts = [o for o in arm.children_recursive if o.type == 'MESH']     # (a path C figure's body rides its own rig)
         if parts and all(o.hide_render for o in parts): return None
@@ -125,7 +126,7 @@ class Facts(object):
         # who it looks at
         best = None
         for m in FIGS:
-            if m == n: continue
+            if m == n or FIGS[m].get('kind') == 'own': continue
             am = FIGS[m]['arm']
             if am.hide_render and all(o.hide_render for o in am.children_recursive if o.type == 'MESH'): continue
             hm = am.matrix_world @ am.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(m)['head_c'])); v = hm - eyes
@@ -260,6 +261,8 @@ def subject_of(s_, moments):
 def build_facts(panels, moves, lines):
     """every shot's facts (see the module doc); returns the dict written to <G>-facts.json"""
     t0_ = time.time(); fx = Facts(); shots = []
+    for n in [n for n in FIGS if FIGS[n].get('kind') == 'own']:
+        print('previz kit: %s (own rig): not in the facts yet (its eyes, head and feet come with #94)' % n)
     ptimes = {}
     for n, sid, t, cap in panels: ptimes.setdefault(str(sid), []).append((n, t))
     for lab, i, t0, t1 in PLAN:
