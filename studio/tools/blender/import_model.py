@@ -1126,8 +1126,9 @@ def foot_bones(arm, height=None):
 def own_bones(arm, meshes, actions, height):
     """The guesses an own rig's record starts from: (the body bone: from the top bone down, the first that branches or
     whose location a clip moves; the feet: foot_bones(); the look: {bone, neck, eyes} for the bone named head nearest the top (its neck the nearest parent
-    named neck, else its parent; the eyes on the front of the vertices weighted 0.5 or more to it, two thirds up them,
-    m, the kit's frame, at rest: else its tail), or None)"""
+    named neck, else its parent; the eyes two thirds up the vertices weighted 0.5 or more to it, at the front of the band
+    about that height and their middle, meshfit.eyes_guess(), m, the kit's frame, at rest, a WARN when that is off their
+    surface: else its tail), or None)"""
     keyed = {fc.data_path.split('"')[1] for a in actions for fc in curves(a)
              if fc.data_path.startswith('pose.bones["') and fc.data_path.endswith('].location') and moves(fc)}
     tops = sorted((b for b in arm.data.bones if b.parent is None), key=lambda b: -len(b.children_recursive))
@@ -1141,9 +1142,25 @@ def own_bones(arm, meshes, actions, height):
         return body.name, feet, None
     neck = next((b for b in head.parent_recursive if 'neck' in models.action_words(b.name)), head.parent)
     p = bone_points(meshes, head.name)
-    eyes = (w @ head.tail_local if p is None else
-            ((p[:, 0].min() + p[:, 0].max()) / 2, p[:, 1].min(), p[:, 2].min() + 2 / 3 * np.ptp(p[:, 2])))
+    eyes = w @ head.tail_local if p is None else meshfit.eyes_guess(p)[0]
+    if p is not None:
+        gap, size = off_surface(meshes, eyes), float(np.linalg.norm(np.ptp(p, axis=0)))
+        if gap > meshfit.EYES_GAP * size:
+            warn('the look\'s eyes guess (%s) is %s: look at it in a close shot and correct rig.look.eyes in model.json by '
+                 'hand' % (', '.join('%.3f' % v for v in eyes), 'off the head (no surface found)' if math.isinf(gap) else
+                           '%.1f cm off the head\'s surface (%.0f %% of its size)' % (gap * 100, 100 * gap / size)))
     return body.name, feet, {'bone': head.name, 'neck': neck.name if neck else None, 'eyes': [round(float(x), 4) for x in eyes]}
+
+
+def off_surface(meshes, p):
+    """How far the world point p is from the nearest surface of the meshes as they are now (evaluated), m"""
+    from mathutils import Vector
+    dg = bpy.context.evaluated_depsgraph_get(); best = math.inf
+    for o in meshes:
+        e = o.evaluated_get(dg); M = e.matrix_world
+        ok, loc, nrm, i = e.closest_point_on_mesh(M.inverted() @ Vector(p))
+        if ok: best = min(best, (M @ loc - Vector(p)).length)
+    return best
 
 
 def bone_points(meshes, bone):

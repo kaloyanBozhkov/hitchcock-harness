@@ -196,6 +196,26 @@ class Creature(unittest.TestCase):
         self.assertEqual(meshfit.foot_names({'Toe1': (['toe', '1'], 0.3), 'Claw': (['claw'], 0.01)}, 1.0), ['Toe1'])
         self.assertEqual(meshfit.foot_names({'Claw': (['claw'], 0.01), 'Tip': (['tip'], 0.5)}, 1.0), ['Claw'])   # the floor
 
+    def test_eyes_on_a_snout_and_ears_head(self):
+        """the eyes guess two thirds up a head with a snout below and ears above lands on its brow, not in the air in
+        front of it (#94: the Fox's landed at its snout's tip, two thirds up: 8 cm off its face)"""
+        g = lambda lo, hi, n=6: np.stack(np.meshgrid(*[np.linspace(a, b, n) for a, b in zip(lo, hi)]), -1).reshape(-1, 3)
+        skull = g((-0.05, -0.10, 0.30), (0.05, 0.0, 0.44)); snout = g((-0.02, -0.20, 0.30), (0.02, -0.10, 0.34))
+        ears = np.concatenate([g((x - 0.01, -0.03, 0.44), (x + 0.01, 0.0, 0.48), 3) for x in (-0.04, 0.04)])
+        (x, y, z), band = meshfit.eyes_guess(np.concatenate([skull, snout, ears]))
+        self.assertTrue(band)
+        self.assertAlmostEqual(z, 0.30 + 2 / 3 * 0.18)
+        self.assertAlmostEqual(x, 0.0)
+        self.assertAlmostEqual(y, -0.10)                    # the brow's front, not the snout's (-0.20)
+
+    def test_eyes_with_no_band_at_the_front(self):
+        """a head whose vertices miss the band (a box's corners only) falls back to the front of them all"""
+        corners = np.array([[x, y, z] for x in (-0.07, 0.07) for y in (-0.5, -0.3) for z in (0.44, 0.6)])
+        (x, y, z), band = meshfit.eyes_guess(corners)
+        self.assertFalse(band)
+        self.assertAlmostEqual(y, -0.5)
+        self.assertAlmostEqual(z, 0.44 + 2 / 3 * 0.16)
+
     def test_frame_span_rounds_as_the_samples(self):
         """an action's frames are the whole frames it is sampled at: the Fox's Run, 0 to 27.6, is 0 to 28 (#93: it was
         recorded as [0, 27] while its 29 samples and its 28-frame cycle ran to 28)"""

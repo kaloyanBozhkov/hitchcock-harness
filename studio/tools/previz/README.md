@@ -182,7 +182,7 @@ What reuse asks of a script (scripts without `reuse=True` build every time):
 - the building does not depend on the mode or on `--res`, `--samples`, `--grey` (applied after the saved point);
 - `points` for `--project` as world points or specs: `('bone', 'ANNA', 'hand.R')`, `('tail', 'ANNA', 'hand.R')`,
   `('eyes', 'X')`, `('head', 'X')`, `('prop', 'LANTERN')`. A function (`lambda t: ...`) still works, but a `--project` run then builds.
-  An own rig's points are its own bones (`('bone', 'DOG', 'Head')`); its `eyes` and `head` come with #94 and stop the run with a line.
+  An own rig's points are its own bones (`('bone', 'DOG', 'Head')`); its `eyes` and `head` are its named points (Own rigs, below).
 
 ## Pose questions ask one figure, not the whole scene
 `eyes_world`, `head_world`, `bone_world`, `to_local`, `look_at`, `reach` and `turn` read one figure, not the whole scene: each
@@ -302,8 +302,22 @@ in every mode, `--check` too:
 | `sit(fig, t, (x, y), facing)`, `lie(fig, t, (x, y), heading)` | placed there on the floor, its clip played (a `hold_last` one held until the next play). A seat's top is refused (`DOG's sit clip sits on the floor`), and so are a humanoid sit's `hands`, `lean`, `feet_fwd` and `width` |
 | `act(fig, t0, verb, t1=None, loop=None, layer=None)` | any clip by its verb, a custom one too: a one-shot its own length unless t1 is given, a loop to t1 or to the next play; an `over` clip (a tail's wag) adds onto the base |
 | `kneel`, `reach`, `head_turn`, `hands`, `grip`, `touch` | refused: `previz kit: DOG (own rig) has no kneel: its clips are idle, sit, walk, fly, wag. Add a clip, or use act()` |
-| `look_at`, the facts, a shot's focus, `--project`'s head and hips, `--mannequin`, `hold` | #94 (story 76c): a WARN, or left out of them, for now |
-| `head_world`, `eyes_world`, `focus_target`, `attach`, `pose_bone`, `tgt` | stop the run with a line (`previz kit: DOG (own rig): its eyes come with #94 (eyes_world)`); `bone_world(fig, bone, t)` reads its own armature's bones |
+| `look_at(fig, t, point, neck=None, max_yaw=None, max_pitch=None, hold=None)` | its look bone (`rig.look.bone`) turned by a Damped Track toward a target riding the figure, its `neck` taking `neck` of the turn (default 0.4), eased in over 0.3 s and out after `hold` (a hold at or before t is refused); aimed from `look.eyes` and corrected on the posed rig until the gaze is within 0.5 deg (at most 6 passes), and with a `hold` again every 6 frames through it, so the clip's own head turns don't carry the gaze off the point. It plays over any clip, and the armature's NLA stays the clips'. A point past `max_yaw` / `max_pitch` (given, else the record's; from the way the clip holds the head) is looked at as far as they go: `previz kit: WARN DOG look at 7.50s is 64.0 deg past its neck's turn`. A look that starts before the one before has eased out takes over from it. Returns the turn `(yaw, pitch)` in degrees from the way it looked without it (+ to its left, + up). Without `rig.look` it is refused |
+| `hold(prop, fig, side='R', t=0)` | the prop at the tail of its hold bone (`rig.hold`: a mouth, a claw; `side` is not used); refused without one: `previz kit: DOG (own rig) has no hold bone: hold() needs model.json's rig.hold (a mouth, a claw), added by hand`. On a humanoid `hold()` is `grip()` |
+| `head_world`, `eyes_world`, `focus_target`, `attach(prop, fig, bone, ...)`, `bone_world` | its named points (below); `attach` and `bone_world` take its own armature's bones |
+| `pose_bone`, `tgt` | stop the run with a line (`previz kit: DOG (own rig): pose_bone() keys a kit bone; an own rig plays its clips (act())`) |
+
+Its named points (`clips.points(fig, t)`), read by the facts, the cameras, `--project`, `--mannequin` and the look:
+`eyes` is `look.eyes` carried by the look bone (without `look`, the top front of its box); `head` the look bone's head;
+`top` and `chin` the highest and lowest of its head's box (the vertices weighted to the look bone, carried by it); `hips`
+the `root` bone's head; `body` the centre of its evaluated meshes' box; `feet` the `feet` bones' tails; `hold` the hold
+bone's tail. The facts give it its head, eyes, look, `looks_at` (a humanoid's `looks_at` names it too), `in_frame`,
+`head_covered`, its edges, `fill`, what it holds and the furniture on its root and feet, with `kind: "own"` and no hands; a
+shot's focus is its eyes (a focus Empty riding its look bone). `look.eyes` is the import's guess (two thirds up the head's
+vertices, at the front of those about there: `tools/blender/README.md`, Import; a WARN when it is off the head's
+surface): put a close shot on the eyes (the facts' `eyes`, or `--project` with `('eyes', 'DOG')`) and correct them in
+`model.json` by hand when the point is off (the Fox's guess, `[0, -0.392, 0.436]`, is on its brow, 3.6 cm from the
+`[0, -0.41, 0.405]` found by hand).
 
 Playback: each helper adds a play; the NLA is laid out again from the plays (`clips.layout()`, plain Python, tested in
 `test_clips.py`). The base has a track per play, the newer above, each fading in over 0.25 s (its keyed influence) while
@@ -325,9 +339,11 @@ from those bounds; `stand`, `walk` (it glides), `turn` and `look_at` (its head t
 statement (a kit-rigged pin is refused). A take with a stand-in can't reach Go (M5's precheck).
 
 `examples/own-rig/`: `g_dog.py` (the quad fixture: stand, a 4 m walk at its clip's speed with its tail's wag over it, a
-turn, a sit, a stand; `--try <refusal>` adds one refused call), `g_fox.py` (the Khronos glTF Fox: a walk round a corner,
-a turn, Survey by `act()`, a run), `feet.py` (their `--feet` measure: each foot's slide per step and its drift against
-the path's speed), and the yard they play in (`film.json`, copied into a film that has none).
+turn, a sit, a look, a stand; `--try <refusal>` adds one refused call), `g_fox.py` (the Khronos glTF Fox: a walk round a
+corner, a turn, Survey by `act()` with a look at the ground over it, a run), `g_meet.py` (the dog sits and looks up at a
+mannequin's eyes while he looks down at its; shot 2 aimed at the dog's eyes; `--try hold` gives the dog a ball to hold),
+`feet.py` (their `--feet` measure: each foot's slide per step and its drift against the path's speed), `looks.py` (their
+`--looks` measure: each look's gaze off its point), and the yard they play in (`film.json`, copied into a film that has none).
 
 ## Props
 Each prop is an empty (origin = where a hand holds it, +Z along its length) with grey shapes as children; its upper-case name is
@@ -340,6 +356,7 @@ what `in_frame` uses.
 | `blade(name, length=0.8, width=0.032, grip=0.2, guard=0.11)` | a sword-like blade (a knife: 0.2, guard 0.04, grip 0.11) |
 | `cab, end = cable(name, points, r=0.004)` | a cable through world points; its last points follow the `end` empty |
 | `grip(prop, fig, 'R', t, axis=(0,-1,0))`, `touch(prop, fig, 'R', t)` | in the fist / at the fingertips from t |
+| `hold(prop, fig, 'R', t)` | held from t: a humanoid's in the fist (`grip()`), an own rig's at the tail of its hold bone (`rig.hold`), refused without one |
 | `attach(prop, fig, bone, t, offset)`, `detach(prop, t)`, `place_prop(prop, t, loc, rot)`, `prop_world(prop, t)` | carried on a bone / put down / keyed free / where it is |
 
 ## Lights
@@ -407,7 +424,7 @@ A film's scene script lives in `$FILM/previz/scenes/` and reaches the kit five f
 | `--check [--shots 1,2]` | three frames per cut -> `check/shotNN-<id>-<t>.png`, the in_frame check, the sight check (named faces covered or too small, hands in use out of frame or covered: `SIGHT CHECK ok` or WARN lines), `<G>-previz.blend`. Sheet: `.venv/bin/python tools/previz/sheet.py <check dir> <out.jpg>` |
 | `--panels [--version v1] [--only 1,3] [--panel-start N] [--panel-times "id:t,..."]` | `storyboard/<version>/panels/NN-shot<id>-<t>.png`, `panels.json`, `board.json` (written unless a hand-made one is there), the shots file |
 | `--plate <id> <t>` | the empty set through that shot's camera (figures and what they hold hidden) -> `plates/`, with the camera beside it (`<plate>.json`: position, yaw, pitch, lens) for views.md |
-| `--project <id> t1,t2` | prints `PROJECT {...}`: where each figure's head and hips and each `points` entry land (x, y from top-left 0..1, depth); an own rig's head and hips are left out until #94 (give its bones as points) |
+| `--project <id> t1,t2` | prints `PROJECT {...}`: where each figure's head and hips and each `points` entry land (x, y from top-left 0..1, depth); an own rig's are its look bone's head and its root bone |
 | `--mannequin [--mq-time t]` | close-ups and full views of every figure at t, the set hidden -> `check/mq-<name>-<view>.png` |
 | `--facts` | only the scene's facts -> `<G>-facts.json` (nothing rendered, fast lane; `--check`, `--panels` and the take write them too) |
 | `--shots-file` | only the shots file |

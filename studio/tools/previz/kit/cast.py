@@ -325,7 +325,7 @@ def own_figure(key, model, height):
     if miss: raise CastError('%s: %s has no action %s (its clip table names it)' % (key, os.path.basename(blend), ', '.join(miss)))
     got = dict(zip(want, dst.actions))
     for a, act in got.items():
-        act.name = '%s.%s' % (key, a)
+        act.name = '%s.%s' % (key, a); act.use_fake_user = True    # (a clip the scene never plays is kept in a saved build too)
         f = facts[a]
         if f.get('loop_point') == 'after' and f.get('cycle_frames'): close_loop(act, f['frames'][0], f['frames'][0] + f['cycle_frames'])
     ad = rig.animation_data or rig.animation_data_create(); ad.action = None; ad.use_nla = True

@@ -391,8 +391,10 @@ above, with these differences:
   height of the floor (a quadruped's front paws; an upright creature's hands are not), else the leaves within 10 % of
   the floor; each is measured at its end nearer the floor at rest (its tail, or a glTF leaf's head). A
   still foot (it moves under 0.01 % of the height a frame) says nothing of the stride.
-  `look` is the bone named head, its neck and the eyes on the front of its vertices, two thirds up them (a guess to
-  confirm). The clip table (`model.draft_clips`): each action under the kit verb its name says (`Survey`, `Idle`,
+  `look` is the bone named head, its neck and the eyes two thirds up its vertices, in their middle, at the front of
+  those within a tenth of its height and a quarter of its width of there (`meshfit.eyes_guess`: a snout below or ears
+  above don't carry them into the air; with none there, the front of them all), a guess to confirm: a WARN says when it
+  is more than 5 % of the head's size off its surface. The clip table (`model.draft_clips`): each action under the kit verb its name says (`Survey`, `Idle`,
   `Breath` and `Stand` idle; `Gallop` and `Trot` run; an FBX's `Armature|` prefix dropped), else under its own words
   (`WagTail` `wag_tail`), with `loop` from the seam, walk's and run's `stride`, `hold_last` for a one-shot sit or lie,
   `grounded: false` for a fly, swim, jump or hop, and `layer: over` for a custom clip that moves neither the body nor
@@ -411,7 +413,8 @@ travels and was not made in place at the import: import again with `--own --clip
 refused (a change is then a new version: import again), and so it is while the cast list has problems. Only the table
 changes, never the mesh or the rig. `feet`, `look` and `hold` have no command: edit them in `model.json` by hand on an
 unpinned version (bone names from `check/import.json`'s `rig.bones`; `look.eyes` in metres at rest, the model's frame),
-then `model.py check` it, which names a bone the armature does not have.
+then `model.py check` it, which names a bone the armature does not have. The look's eyes are the import's guess: a previz
+`--project` with `('eyes', '<TAG>')` on a close shot shows where they land (`tools/previz/README.md`, Own rigs).
 
 `fixtures/own-rig/quad.py` builds the test animal, a box dog (20 bones, 3.8k triangles, a collar riding its neck bone)
 with five clips: Idle, Walk (0.5 m of root motion, on the Root bone or, with `--root object`, on the armature object;

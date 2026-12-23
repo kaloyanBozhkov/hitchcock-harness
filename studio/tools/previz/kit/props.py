@@ -59,14 +59,14 @@ def _frame(origin, z, xhint):
     return Matrix(((x.x, y.x, z.x, o.x), (x.y, y.y, z.y, o.y), (x.z, y.z, z.z, o.z), (0, 0, 0, 1)))
 def attach(p, fig, bone, t=0.0, offset=None):
     """From t the prop rides on a bone of the figure (offset = a Matrix in the bone's head space). Earlier attachments switch
-    off at t. While attached, keying p.rotation_euler turns it about its own origin."""
-    from .clips import own_note
-    own_note(fig, 'a prop rides its hold bone with #94 (attach)')
+    off at t. While attached, keying p.rotation_euler turns it about its own origin. An own rig: a bone of its own armature"""
+    from .clips import is_own, own_bone
     p = prop(p) if isinstance(p, str) else p; arm = _fig(fig)[0]; f = F(t)
+    rig = own_bone(fig, bone, 'attach') if is_own(fig) else arm
     if not fcurves(p):
         for p_ in ('location', 'rotation_euler', 'scale'): p.keyframe_insert(p_, frame=1)
     for c in p.constraints: c.influence = 0; c.keyframe_insert('influence', frame=f)
-    c = p.constraints.new('CHILD_OF'); c.name = '%s.%s@%.2f' % (arm.name, bone, t); c.target = arm; c.subtarget = bone
+    c = p.constraints.new('CHILD_OF'); c.name = '%s.%s@%.2f' % (arm.name, bone, t); c.target = rig; c.subtarget = bone
     c.inverse_matrix = offset if offset is not None else Matrix.Identity(4)
     try: c.set_inverse_pending = False
     except Exception: pass
@@ -96,6 +96,13 @@ def touch(p, fig, side='R', t=0.0):
     from .clips import is_own, refuse
     if is_own(fig): return refuse(fig, 'touch')
     arm = _fig(fig)[0]; return attach(p, arm, 'hand.' + side, t, Matrix.Translation((0, arm.data.bones['hand.' + side].length, 0)))
+def hold(p, fig, side='R', t=0.0):
+    """From t the prop is held: a humanoid's in the fist of hand side (grip()); an own rig's at the tail of its hold bone
+    (model.json rig.hold: a mouth, a claw; side is not used), refused when it has none"""
+    from .clips import is_own, hold_bone
+    if not is_own(fig): return grip(p, fig, side, t)
+    bone, length = hold_bone(fig)
+    return attach(p, fig, bone, t, Matrix.Translation((0, length, 0)))
 def prop_world(p, t):
     """where the prop's origin is at t"""
     p = prop(p) if isinstance(p, str) else p; S.sc.frame_set(F(t)); return p.matrix_world.translation.copy()
