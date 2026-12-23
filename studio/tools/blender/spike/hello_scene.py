@@ -8,7 +8,8 @@ wrapper (or the Mac runner):
         [--fps 24] [--no-wave]
 
 The line starts at --at s. Without an armature in the .blend, one is built from the record's proportions.bones and every
-mesh bound to it. Writes <out> (H.264, AAC), <out>-open.png (the first frame the mouth is fully open), <out>.blend and
+mesh bound to it. Writes <out> (H.264, AAC), <out>-open.png (the first frame the mouth is fully open),
+<out>-blink.png (the first blink), <out>.blend and
 <out>.json (the keys)."""
 import json, math, os, shutil, subprocess, sys
 
@@ -120,6 +121,8 @@ def main():
     bpy.ops.render.render(animation=True)
     opened = next((f for f, k in mouth if images[k] == 'open'), mouth[-1][0])
     shutil.copyfile(os.path.join(frames, f'{opened:04d}.png'), out[:-4] + '-open.png')
+    if blinks:
+        shutil.copyfile(os.path.join(frames, f'{fr(blinks[0]) + 1:04d}.png'), out[:-4] + '-blink.png')
     ff = shutil.which('ffmpeg') or '/opt/homebrew/bin/ffmpeg'
     subprocess.run([ff, '-y', '-loglevel', 'error', '-framerate', str(fps), '-i', frames + '/%04d.png', '-i', arg('--audio'),
                     '-af', f'adelay={int(at * 1000)}:all=1,apad', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
