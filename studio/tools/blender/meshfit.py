@@ -56,6 +56,10 @@ by ZONES (n, 16), rest and posed the vertices in the mesh's own coordinates:
     collapse_ceiling(deg, skinning)   path B's joint_collapse limit is LIMITS' share of it
     seam_detach(rest, posed, zone, seam), seam_gaps(rest, zone, seam), joint_balls(rest, zone, seam, pivots)
     seam: each vertex's seam, the zone across it + 1 (0: none), as rig.py saves it (the rig_seam attribute)
+A model's own shape keys through the import and the rig (import_model.keys_kept, rig.py; face.py's shape-key route):
+    keys_lost(before, after) -> [key]       the keys ({key: farthest move, m}) a step dropped, or flattened (now under
+                                            FLAT of their move before)
+    key_shift(ref, co) -> [x, y, z]         a key's mean move (m) over the vertices it moves KEY_STILL or more
 Tested by tools/blender/test_meshfit.py and the app's scripts/blender-meshfit-test.ts."""
 import math
 
@@ -83,6 +87,8 @@ LOOSE = 0.2                 # a loose piece with this share of its faces outside
 EPS = 1e-6                  # a corner this close (m) to a cut lies on it (bmesh's bisect distance)
 ON = 5e-4                   # head_flaps: a vertex this far (m) above the head base is above it (the neck's cap is on it)
 COINCIDENT = 1e-4           # crack_max: vertices this close (m) at rest are one point
+KEY_STILL = 1e-5            # a shape key moving a vertex less than this (m) leaves it where it is
+FLAT = 0.5                  # keys_lost: a key whose move falls under this share of what it was is flattened
 MOVED, BENT = 0.02, 15.0    # path A fails a hip joint this far (m) off the leg line, or a rest leg bent this many degrees
 HEAD_CLAMP = 0.15           # path B: from this share of the head above its base up, a vertex is the head's alone
 INFLUENCES, LEAST = 6, 0.01 # path B: a vertex keeps its 6 largest weights, none under 0.01 (4 let neighbours keep
@@ -973,3 +979,17 @@ def clean(rest, W, edges, base, top, shoulder_x, arm_bones, head_bone, hip, legs
     return W, {'head_clamped': clamped, 'head_blended': blended, 'legs_cleared': legs_cleared, 'legs_faded': legs_faded,
                'tied_pairs': pairs, 'zero_after_limit': bare,
                'filled': bare if bare <= FILL * len(W) else 0}
+
+
+def keys_lost(before, after):
+    """The keys of before ({key: its farthest move, m}) that after drops, or flattens: one that moved KEY_STILL or more
+    now moves less than FLAT of that. A key that never moved is kept whatever it does"""
+    return [k for k, m in before.items() if k not in after or m >= KEY_STILL and after[k] < FLAT * m]
+
+
+def key_shift(ref, co):
+    """A shape key's mean move (m, x y z, rounded) over the vertices it moves KEY_STILL or more (ref the reference key's
+    vertices, co the key's); [0, 0, 0] when it moves none"""
+    d = np.asarray(co, float) - np.asarray(ref, float)
+    on = np.linalg.norm(d, axis=1) >= KEY_STILL
+    return [round(float(x), 6) for x in (d[on].mean(0) if on.any() else np.zeros(3))]

@@ -67,8 +67,9 @@ rig.py keeps them) mapped by a face map, facemaps/<id>.json (load_maps(): oculus
 order; match(): the first whose detect keys are all on the mesh, or --keys <id>): face.shapes each cue's key or mix
 {key: weight} from the map, a key a mix names that the mesh lacks left out with a WARN (key_face()); the blink the
 map's first list of blink keys all there (blink shape_keys, blink_key the list), else blink none with a WARN
-(key_blink()). Measured: each cue's mix keyed against the rest (every mapped key 0), the farthest vertex it moves
-(moves_m), and the blink's; the sheet (key_sheet()) a column per cue, X (the rest) first, labelled with its keys, then
+(key_blink()). Measured: each cue's mix keyed against the rest (every mapped key 0), the farthest vertex it moves in
+the head box below the eyes (moves_m: the mouth's; key_zone()), and the blink keys' alone, in the head box; a key
+above 0 in the version is put back to 0, with a WARN (face.json's keys_at); the sheet (key_sheet()) a column per cue, X (the rest) first, labelled with its keys, then
 the blink, each tile keyed as #22 keys them. checks.mouth passes when each cue whose mix names keys moves the mouth
 MOVED or more and its front tile differs from X's over what the cues move; a blink that moves the eyes less, or looks
 like the open eyes, is not kept (blink none, face.json's blink.why). No card and no lids: the .blend is saved with
@@ -973,20 +974,28 @@ def set_keys(meshes, mapped, values):
                 kb.value = float(values.get(kb.name, 0.0))
 
 
-def key_moves(meshes, mapped, poses):
-    """For each pose ({key: value}), the farthest a vertex moves from the rest (every mapped key 0), m, and the world
-    points of the vertices it moves by MOVED / 10 or more, at rest and posed; the keys left at 0"""
+def key_moves(meshes, mapped, poses, zones):
+    """For each pose ({key: value}) and its zone ((lo, hi), a world box: only the vertices in it at rest count), the
+    farthest a vertex moves from the rest (every mapped key 0), m, and the world points of the vertices it moves by
+    MOVED / 10 or more, at rest and posed; the keys left at 0"""
     set_keys(meshes, mapped, {})
     rest = np.vstack([evaluated(o) for o in meshes])
     far, pts = [], []
-    for p in poses:
+    for p, (lo, hi) in zip(poses, zones):
         set_keys(meshes, mapped, p)
         co = np.vstack([evaluated(o) for o in meshes])
-        d = np.linalg.norm(co - rest, axis=1)
+        d = np.linalg.norm(co - rest, axis=1) * np.all((rest >= lo) & (rest <= hi), axis=1)
         far.append(round(float(d.max()), 5) if len(d) else 0.0)
         pts.append(np.vstack([rest[d >= MOVED / 10], co[d >= MOVED / 10]]))
     set_keys(meshes, mapped, {})
     return far, pts
+
+
+def key_zone(head, rec, part):
+    """Where a shape-key pose's moves count, a world box (lo, hi): the head box (its base to its top, the mesh's width
+    above the base, all its depth) for the blink, and for the mouth that box below the eyes (proportions.eyes)"""
+    top = float(rec['proportions']['eyes'][2]) if part == 'mouth' else head['base'] + head['h']
+    return np.array([-head['w'] / 2, -np.inf, head['base']]), np.array([head['w'] / 2, np.inf, top])
 
 
 def corners(pts):
@@ -1248,6 +1257,11 @@ def run_keys(A, rec, n, folder, style, body, fmap, keys, info, t0):
     mesh lacks dropped, with a WARN), the blink its blink keys (key_blink()); measured (key_moves(): each cue's mix and
     the blink against the rest) and shown (key_sheet()); the record's face and checks.mouth written, the .blend saved
     with every key at 0. Returns the exit code"""
+    above = {kb.name: round(kb.value, 4) for o in body for kb in (o.data.shape_keys.key_blocks if o.data.shape_keys else ())
+             if kb != o.data.shape_keys.reference_key and kb.value > 0}
+    if above:
+        info['warnings'].append('shape keys above 0 in the version, put back to 0 (the rest): ' + ', '.join(f'{k} {v:g}' for k, v in above.items()))
+    info['keys_at'] = above
     set_keys(body, set(keys), {})                    # every key at 0, the rest (#22 keys the mapped ones)
     shapes, lost, blink = key_face(fmap, keys)
     mode, why_b, warn = key_blink(style, A.no_blink, blink, fmap)
@@ -1257,10 +1271,10 @@ def run_keys(A, rec, n, folder, style, body, fmap, keys, info, t0):
         info['warnings'].append(f'the {fmap["id"]} face map names keys the mesh lacks, left out of its mixes: {", ".join(lost)}')
     if warn:
         info['warnings'].append(warn)
-    poses = [mix_of(shapes[c]) for c in KEY_ORDER] + ([dict(mix_of(shapes['X']), **dict.fromkeys(blink, 1.0))] if blink else [])
-    far, pts = key_moves(body, mapped, poses)
-    moves = dict(zip(KEY_ORDER, far))
+    poses = [mix_of(shapes[c]) for c in KEY_ORDER] + ([dict.fromkeys(blink, 1.0)] if blink else [])
     head = head_box(rec, body)
+    far, pts = key_moves(body, mapped, poses, [key_zone(head, rec, 'mouth')] * len(KEY_ORDER) + [key_zone(head, rec, 'head')] * bool(blink))
+    moves = dict(zip(KEY_ORDER, far))
     labels = [f'{c} {key_label(shapes[c])}' for c in KEY_ORDER] + (['blink'] if blink else [])
     tmp = os.path.join(folder, f'.face-{os.getpid()}')
     os.makedirs(tmp, exist_ok=True)

@@ -363,8 +363,9 @@ class TestRules(unittest.TestCase):
         maps = face.load_maps()
         keys = ARKIT + ['mouthStretchLeft', 'mouthStretchRight', 'mouthRollLower', 'eyeBlinkLeft', 'eyeBlinkRight']
         shapes, lost, blink = face.key_face(maps['arkit'], keys)
-        self.assertEqual(lost, ['mouthPressLeft', 'mouthPressRight', 'mouthShrugUpper', 'mouthUpperUpLeft', 'mouthUpperUpRight'])
-        self.assertEqual(shapes['A'], {'mouthClose': 0.3})                                  # a missing key leaves the mix
+        self.assertEqual(lost, ['mouthShrugUpper', 'mouthUpperUpLeft', 'mouthUpperUpRight'])
+        self.assertEqual(shapes['A'], {'mouthClose': 0.3, 'jawOpen': 0.05})
+        self.assertEqual(shapes['H'], {'jawOpen': 0.25})                                    # a missing key leaves the mix
         self.assertEqual(shapes['G'], {'mouthRollLower': 0.6})
         self.assertEqual(blink, ['eyeBlinkLeft', 'eyeBlinkRight'])
         o_shapes, o_lost, o_blink = face.key_face(maps['oculus'], OCULUS)

@@ -7,13 +7,16 @@ The body: spheres, ellipsoids and capsules on a chibi's joints (the head 0.325 o
 head_to_height wants), remeshed into one surface (voxel, VOXEL m) and smoothed; skin, a shirt and trousers by where each
 face is; a dark mouth painted on the head's front (a material, so face_find finds it for --route texture). The eyes are
 a second mesh, two dark ellipsoids on the face, each with its blink key (eyeBlinkLeft on the figure's left, +x, and
-eyeBlinkRight; each squashes its eye shut), so the import joins two meshes with shape keys. Each mouth key moves the
+eyeBlinkRight; each squashes its eye shut); a bow on the shirt's front is a third, with no shape keys, so the import
+joins meshes with keys and one without (each mesh's geometry and every key come through: check/import.json's
+triangles_in and shape_keys). Each mouth key moves the
 vertices around the painted mouth (MOUTH, the move falling off to nothing at the patch's edge) by a mix of MOVES: the
 lower lip down (open), the upper lip up, the corners out (wide) or in and forward (round), the lower lip up and back
 (F and V); the sides of a Left or Right key only on that side.
     full     the 15 oculus visemes and the arkit keys jawOpen, mouthFunnel, mouthPucker, mouthClose, mouthStretchLeft,
-             mouthStretchRight and mouthRollLower (the arkit map's mouthPress*, mouthUpperUp* and mouthShrugUpper left
-             out: face.py --keys arkit WARNs for them)
+             mouthStretchRight and mouthRollLower (the arkit map's mouthUpperUp* and mouthShrugUpper left out: face.py
+             --keys arkit WARNs for them); and sleeveLeft, the left forearm raised 10 mm (no face map's: the rig turns
+             the arm to hang, so its move turns with it, check/rig.json's shape_keys_dir)
     partial  viseme_aa, viseme_O, viseme_U, jawOpen and mouthPucker, and the blink keys: no face map matches (face.py
              refuses, naming what the nearest map misses; --route texture then gives it a card)
 Then, as any model: import_model.py --height 1 --style cute, rig.py (path B: its first run, the grey control,
@@ -23,9 +26,10 @@ import bmesh, bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-VOXEL = 0.0085                       # the remesh's voxel (m): about 29,000 triangles, under the cute style's budget
+VOXEL = 0.0085                       # the remesh's voxel (m): about 38,000 triangles in all, over the cute style's 30,000
+                                     # (the import WARNs and does not decimate a mesh with shape keys)
 SKIN, SHIRT, TROUSERS = (0.96, 0.8, 0.7), (0.55, 0.72, 0.92), (0.3, 0.36, 0.6)
-LIPS, EYE = (0.45, 0.1, 0.12), (0.08, 0.06, 0.07)
+LIPS, EYE, BOW = (0.45, 0.1, 0.12), (0.08, 0.06, 0.07), (0.85, 0.3, 0.4)
 HEAD = ((0, 0, 0.835), 0.16)         # centre, radius: the head from 0.675 to 0.995 (the import scales it to 1 m)
 MOUTH = {'z': 0.775, 'w': 0.05, 'h': 0.03, 'band': (0.032, 0.008)}   # the patch the keys move (half sizes), the painted band's
 EYES = {'x': 0.055, 'z': 0.855, 'r': (0.02, 0.008, 0.026)}
@@ -39,6 +43,7 @@ MOVES = {
     'mouthStretchLeft': (0, 0, 8, 0, 0, 1), 'mouthStretchRight': (0, 0, 8, 0, 0, -1), 'mouthRollLower': (0, 0, 0, 0, 8),
 }
 SETS = {'full': list(MOVES), 'partial': ['viseme_aa', 'viseme_O', 'viseme_U', 'jawOpen', 'mouthPucker']}
+SLEEVE = (0.25, 0.4, 0.010)          # sleeveLeft: the left arm's vertices from x 0.25 to 0.4 raised this much (m)
 
 
 def argv():
@@ -130,6 +135,27 @@ def eyes():
     return o
 
 
+def bow():
+    """The bow mesh: two flattened balls and a knot on the shirt's front, under the neck; no shape keys"""
+    bm = bmesh.new()
+    for x, r in ((0.025, (0.022, 0.008, 0.014)), (-0.025, (0.022, 0.008, 0.014)), (0.0, (0.01, 0.009, 0.01))):
+        ball(bm, (x, -0.082, 0.6), r)
+    me = bpy.data.meshes.new('face-keys-bow')
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(material('bow', BOW))
+    o = bpy.data.objects.new('face-keys-bow', me)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def sleeve(v):
+    """The left forearm (+x) raised SLEEVE's height"""
+    out = v.copy()
+    out[(v[:, 0] >= SLEEVE[0]) & (v[:, 0] <= SLEEVE[1]), 2] += SLEEVE[2]
+    return out
+
+
 def coords(o):
     co = np.empty(len(o.data.vertices) * 3)
     o.data.vertices.foreach_get('co', co)
@@ -178,19 +204,19 @@ def main():
     A = argv()
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
-    b, e = body(), eyes()
+    b, e, w_ = body(), eyes(), bow()
     v = coords(b)
-    far = keys(b, {k: mouth_move(v, MOVES[k]) for k in SETS[A.set]})
+    far = keys(b, dict({k: mouth_move(v, MOVES[k]) for k in SETS[A.set]}, **({'sleeveLeft': sleeve(v)} if A.set == 'full' else {})))
     w = coords(e)
     far.update(keys(e, {'eyeBlinkLeft': blink(w, 1), 'eyeBlinkRight': blink(w, -1)}))
     out = os.path.abspath(A.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     for o in bpy.data.objects:
-        o.select_set(o in (b, e))
+        o.select_set(o in (b, e, w_))
     bpy.context.view_layer.objects.active = b
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=True, export_morph=True)
-    tris = sum(len(p.vertices) - 2 for p in b.data.polygons) + sum(len(p.vertices) - 2 for p in e.data.polygons)
-    print(f'FACE-KEYS set {A.set}: {tris} triangles, {len(far)} keys; farthest move (mm) {far}')
+    tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in (b, e, w_)}
+    print(f'FACE-KEYS set {A.set}: {sum(tris.values())} triangles {tris}, {len(far)} keys; farthest move (mm) {far}')
     print(f'FACE-KEYS {out} ok')
 
 

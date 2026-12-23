@@ -18,10 +18,12 @@ modifier's linear blend (lbs, the default) or preserve volume (dqs, dual quatern
 by the beauty pass's bind(); --preview (paths B and D, with --bends, a film under studio/scratch.nosync/ only): the rig bound even past a limit and written only to
 v<N>/preview/ (preview(): its .blend, rig.json and preview.json marked "preview": "failed gates"), never to model.json,
 the version's .blend or check/, for figure_check.py --preview to look at; no film can cast or bind it.
-A model's own shape keys (face.py's shape-key route, #89) come through every path: the turn to rest deforms each key
-with the mesh (import_model.apply), the proxy's copy drops its keys before the remesh, and check/rig.json's shape_keys
-gives each key's farthest move before and after; a path that drops a key, or flattens one, is refused ("the rig (path
-B) dropped the shape keys ...").
+A model's own shape keys (face.py's shape-key route, #89) are kept by paths A and B (checked on the Mac; path D shares
+B's weight transfer and turn but has not been run with keys): the turn to rest deforms each key with the mesh
+(import_model.apply), the proxy's copy drops its keys before the remesh, path D's --export leaves them out of the GLB
+Meshy rigs (it rigs the shape), and check/rig.json's shape_keys gives each key's farthest move before and after
+(shape_keys_dir its mean move, turned with its part); a path that drops a key, or flattens one, is refused ("the rig
+(path B) dropped the shape keys ...").
 Refused, one line each: a version already rigged (re-import for a new version: the T-pose mesh is gone once it is
 rigged); checks.proportions not pass (the import's reason, and the fallbacks; the open-mesh line when the import found
 it open); an external rig (path C, #13); landmarks rebuilt from the mesh more than 1 mm from check/import.json's (the
@@ -115,7 +117,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 import meshfit, model as models, rig_meshy
-from import_model import MERGE_M, NoSuch, Refused, _active, apply, key_moves, keys_kept, merge, points, verts, write_json
+from import_model import MERGE_M, NoSuch, Refused, _active, apply, key_moves, key_shifts, keys_kept, merge, points, verts, write_json
 from kit import body
 
 KIND = {'A': 'rigid_parts', 'B': 'auto_weights', 'C': 'external', 'D': 'auto_weights'}
@@ -980,7 +982,7 @@ def export(A, n, folder, mesh):
     os.makedirs(os.path.dirname(out), exist_ok=True)
     part = os.path.join(os.path.dirname(out), f'.rig-in-{os.getpid()}.glb')
     _active(mesh)
-    bpy.ops.export_scene.gltf(filepath=part, export_format='GLB', use_selection=True)
+    bpy.ops.export_scene.gltf(filepath=part, export_format='GLB', use_selection=True, export_morph=False)   # Meshy rigs the shape, not its keys
     os.replace(part, out)
     film = os.path.relpath(os.path.abspath(A.film))
     print(f'RIG landmarks_from_import {json.dumps(dict(zip(("key", "m"), far)))}')
@@ -1208,7 +1210,7 @@ def run(A):
     letter = A.path or next(k for k, v in KIND.items() if v == kind)
     info = {'cid': A.cid, 'version': n, 'path': letter, 'kind': kind, 'folder': os.path.relpath(folder, film),
             'height': height, 'warnings': [], 'vertices_in': len(mesh.data.vertices), 'faces_in': len(mesh.data.polygons)}
-    keys_in = key_moves(mesh)
+    keys_in, shifts_in = key_moves(mesh), key_shifts(mesh)
     if kind == 'rigid_parts':
         new, far = path_a(mesh, height, folder, info)
     else:
@@ -1225,6 +1227,8 @@ def run(A):
     info['rest_bones_off_m'] = round(far, 6)
     if keys_in:                                      # a model's own shape keys (face.py's shape-key route) come through
         info['shape_keys'] = keys_kept(keys_in, key_moves(mesh), f'the rig (path {letter})')
+        out = key_shifts(mesh)
+        info['shape_keys_dir'] = {k: [v, out[k]] for k, v in shifts_in.items()}   # each key's mean move, turned with its part
     tests, lay = joint_test(mesh, new, kind, *((kit_tests(info['bends']['deg']), A.skinning) if kind == 'auto_weights' else ()))
     static = judged(lay.static(new, kind), kind)
     info['parts'] = {b: [np.round(lay.rest[lay.zone == k].min(0), 4).tolist(), np.round(lay.rest[lay.zone == k].max(0), 4).tolist()]
@@ -1246,7 +1250,7 @@ def run(A):
                 vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
     save(written, folder, A.cid, n, record, info)
     for k in ('landmarks_from_import', 'head_snap', 'arm_half', 'shoulder_x', 'joints_from_landmarks_m', 'joints_off_seams_m', 'shape',
-              'cut', 'rest_bones_off_m', 'shape_keys', 'seam_rest_gap_m', 'static', 'seconds'):
+              'cut', 'rest_bones_off_m', 'shape_keys', 'shape_keys_dir', 'seam_rest_gap_m', 'static', 'seconds'):
         if k in info:
             print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
     for name, ms in tests.items():
@@ -1308,7 +1312,7 @@ def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0, rig=None, new
         return preview(A, n, folder, dict(record, rig=rig, proportions=new), info, mesh)
     save(set() if failed else {mesh}, folder, A.cid, n, record, info)
     for k in ('landmarks_from_import', 'arm_half', 'shoulder_x', 'weld', 'meshy', 'transfer', 'joints_from_landmarks_m', 'weights', 'skinning', 'bends',
-              'rest_bones_off_m', 'shape_keys', 'static', 'seconds'):
+              'rest_bones_off_m', 'shape_keys', 'shape_keys_dir', 'static', 'seconds'):
         if k in info:
             print(f'RIG {k} {json.dumps(shown(info, k), ensure_ascii=False)}')
     for name, ms in tests.items():

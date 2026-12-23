@@ -26,7 +26,7 @@ texture mouth and no face mesh fails it); the lids are hidden at hh_blink 0 at t
 vertex at one point) and show at 1 (face.lids_closed), so their driver came through the swap; closed, each lid's
 middle stays within face.LID_AT of its painted eye (face.json's eyes.points) carried by the head, at the sheet's
 poses (face.lids_to_eyes). A shape-key face (#89): face.keys, every key its face.shapes and face.blink_key name on the
-swapped body.
+swapped body; face.keys_move, cue D's mix (else the first cue that names keys) at its weights moves it MOVED or more.
 The eyes: eyes.ray_to_face (from the eyes along the head's centre to them, to the face) is held to 0.06 m, and to 0.02
 when the version's check/face.json says face.py measured its eyes (found_by painted or given; face.eyes_of()); then
 eyes.to_painted holds the kit's eyes within 0.01 m of the face's point between the painted eyes.
@@ -660,6 +660,17 @@ if (PIN_FACE or {}).get('mouth') == 'shape_keys':     # the shape-key route (#89
     miss_ = [k for k in faces.keys_named(PIN_FACE) if k not in have_]
     measure('face.keys', len(miss_), '== 0 (every key face.shapes and face.blink_key name, on the swapped body)', not miss_,
             'missing ' + ', '.join(miss_) if miss_ else None)
+    cue_ = next((c for c in 'DCEFBAGH' if faces.mix_of(PIN_FACE['shapes'][c])), None)   # the wide-open cue, else the first that moves
+    if cue_ and not miss_:
+        at(0.0); keyed_ = [o for o in CHAR if o.data.shape_keys]; mix_ = faces.mix_of(PIN_FACE['shapes'][cue_])
+        def keys_(vals):             # a value set from Python tags nothing: the meshes and their keys tagged
+            faces.set_keys(keyed_, set(mix_), vals)
+            for o in keyed_: o.update_tag(); o.data.shape_keys.update_tag()
+            bpy.context.view_layer.update()
+            return np.vstack([np.asarray(rigs.posed_verts(o)) * o.matrix_world.to_scale()[0] for o in keyed_])
+        rest_ = keys_({}); moved_ = float(np.linalg.norm(keys_(mix_) - rest_, axis=1).max()); keys_({})
+        measure('face.keys_move', moved_, '>= %g (cue %s\'s mix at its weights moves the swapped body)' % (faces.MOVED, cue_),
+                moved_ >= faces.MOVED, 'cue %s: %s' % (cue_, faces.key_label(PIN_FACE['shapes'][cue_])))
 
 
 WORST_EDGES = None           # the worst rig.edge_stretch_max frame's 20 most stretched edges

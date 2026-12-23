@@ -7,7 +7,7 @@
  "about": "Apple ARKit's 52 blendshapes (face capture rigs, many GLBs): the mouth from jaw and lip keys, mixed",
  "detect": ["jawOpen", "mouthFunnel", "mouthPucker", "mouthClose"],
  "shapes": {
-  "A": {"mouthClose": 0.3, "mouthPressLeft": 0.3, "mouthPressRight": 0.3},
+  "A": {"mouthClose": 0.3, "jawOpen": 0.05},
   "B": {"jawOpen": 0.1, "mouthStretchLeft": 0.3, "mouthStretchRight": 0.3},
   "C": {"jawOpen": 0.35, "mouthStretchLeft": 0.2, "mouthStretchRight": 0.2},
   "D": {"jawOpen": 0.7},

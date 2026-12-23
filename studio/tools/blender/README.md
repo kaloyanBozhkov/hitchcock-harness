@@ -331,8 +331,9 @@ the newest by default, `--path` the style's `rig.default`. It refuses, one line 
 (re-import for a new version: the T-pose mesh is gone once a version is rigged), `checks.proportions` not `pass` (the
 import's reason; use path D, #34, or a rig of your own, path C, #13), an external rig, and a mesh whose landmarks moved
 more than 1 mm since its import. Path D is never a style's `rig.default`: it is asked for with `--path D`.
-A model's own shape keys (visemes, blinks: `face.py`'s shape-key route) come through every path: the turn to the
-rest pose deforms each key with the mesh, and `check/rig.json`'s `shape_keys` gives each key's farthest move before and
+A model's own shape keys (visemes, blinks: `face.py`'s shape-key route) are kept by paths A and B, checked on the Mac
+(path D shares B's weight transfer and turn, but has not been run with keys; its `--export` leaves the keys out of the
+GLB Meshy rigs): the turn to the rest pose deforms each key with the mesh, and `check/rig.json`'s `shape_keys` gives each key's farthest move before and
 after; a path that drops or flattens a key is refused ("the rig (path A) dropped the shape keys …").
 
 - **Path A, rigid parts** (`rigid_parts`, the blocky style's): the T-pose mesh cut into one rigid part per kit bone,
@@ -695,8 +696,10 @@ mesh in the file, and the card rides the rig's head bone. It writes in place, as
   model that has viseme keys uses them); else the style's `face.mouth`. `texture` needs a face surface in front at the
   mouth. `none` writes `face {mouth: none, blink: none}` and `checks.mouth: n/a`, for a character that does not speak.
 - **The shape-key route** (#89): no card and no lids; the model's own keys, which the import keeps through the join (by
-  name, each at 0) and every rig path keeps (`check/import.json` and `check/rig.json` give each key's farthest move;
-  a path that drops one is refused: "the rig (path B) dropped the shape keys …"). A face map,
+  name, each at 0: a key above 0 in the file is a WARN and `import.json`'s `shape_keys_at`; a mesh with keys and a
+  modifier other than an Armature is refused, "apply them in Blender first") and paths A and B keep (path D is not
+  yet run with keys; `check/import.json` and `check/rig.json` give each key's farthest move; a path that drops one is
+  refused: "the rig (path B) dropped the shape keys …"). A face map,
   `facemaps/<id>.json` (as the bone maps are data), names the keys it needs (`detect`), each cue's key or mix
   `{key: weight}` (`shapes`, by Rhubarb's letters: A closed P B M, B clenched K S T EE, C open, D wide, E rounded, F
   puckered, G F V, H L, X rest; `{}` is the rest) and its blink keys (`blink`, lists tried in order). The first map
@@ -709,14 +712,20 @@ mesh in the file, and the card rides the rig's head bone. It writes in place, as
   | `vroid` (VRM 0.x from VRoid) | `Fcl_MTH_A`, `I`, `U`, `E`, `O` (weighted vowels; A and X the rest) | `Fcl_EYE_Close`, or its `_L` + `_R` |
   | `arkit` (52 blendshapes) | `jawOpen`, `mouthFunnel`, `mouthPucker`, `mouthClose` (mixes: D `{jawOpen: 0.7}` …) | `eyeBlinkLeft` + `eyeBlinkRight` |
 
+  A VRM 1.0 model from elsewhere than VRoid names its mouth and blink as expressions (`aa`, `ih`, `ou`, `ee`, `oh`,
+  `blink`) in the file's VRMC_vrm extension, which point at mesh keys of any name: no face map reads the extension yet,
+  so such a model matches only when its mesh keys carry one of the names above (else `--route texture`).
+
   A key a mix names that the mesh lacks is left out of it, with a WARN (`--keys arkit` on a model without
-  `mouthPressLeft`). `face` becomes `{mouth: shape_keys, preset, shapes, blink: shape_keys, blink_key: [...]}`; with no
-  blink keys, `blink: none` and a WARN. Measured: each cue's mix keyed against the rest (every key 0), the farthest
-  vertex it moves (`face.json`'s `moves_m`). `checks.mouth` is `pass` when each cue whose mix names keys moves the
-  mouth 1 mm or more and its sheet tile differs from X's over what the cues move (`sheet.differs_from_rest`); a blink
-  that moves the eyes less, or looks like the open eyes, is not kept (`blink: none`, `blink.why`). The sheet is a
-  column per cue, X first, labelled with its keys (`D viseme_aa`), then `blink`. The `.blend` is saved with every key
-  at 0.
+  `mouthShrugUpper`). `face` becomes `{mouth: shape_keys, preset, shapes, blink: shape_keys, blink_key: [...]}`; with
+  no blink keys, `blink: none` and a WARN. Measured: each cue's mix keyed against the rest (every key 0), the farthest
+  vertex it moves in the head box below the eyes (`face.json`'s `moves_m`), and the blink keys' alone, in the head box;
+  a key above 0 in the version is put back to 0 with a WARN (`keys_at`). `checks.mouth` is `pass` when each cue whose
+  mix names keys moves the mouth 1 mm or more and its sheet tile differs from X's over what the cues move
+  (`sheet.differs_from_rest`); a blink that moves the eyes less, or looks like the open eyes, is not kept (`blink:
+  none`, `blink.why`). The sheet is a column per cue, X first, labelled with its keys (`D viseme_aa`), then `blink`.
+  The `.blend` is saved with every key at 0. `figure_check.py --model` adds `face.keys` (every mapped key came through
+  the swap) and `face.keys_move` (cue D's mix moves the swapped body 1 mm or more).
 - **Finding the mouth**: a 160 x 160 grid of front rays over the head box (the head bone's span, the mesh's width above
   the head base) samples each hit's base colour (the image at its UV, else the material's colour). The skin is their
   median; features are hits more than ΔE 18 from it, in 4-connected pieces. Two pieces mirrored about the centre line
