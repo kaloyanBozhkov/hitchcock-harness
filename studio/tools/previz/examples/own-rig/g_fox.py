@@ -33,7 +33,7 @@ if has('--feet'):
     feet.report('FOX', 1.5, 8.55, trace=has('--trace'))     # the straight 5 m (in 7.05 s)
     feet.report('FOX', 16.0, 20.0); sys.exit(0)
 
-shot('1', 0.0, 12.4, 84, (3.8, -1.6, 0.9), (3.8, 1.8, 0.25), in_frame=['FOX'])
-shot('2', 12.4, 21.0, 84, (3.8, -0.9, 0.7), (3.8, 2.6, 0.25), in_frame=['FOX'])
+shot('1', 0.0, 12.4, 84, (3.8, -1.85, 1.0), (3.8, 1.6, 0.25), in_frame=['FOX'])
+shot('2', 12.4, 21.0, 84, (3.8, -1.85, 0.9), (3.8, 2.6, 0.25), in_frame=['FOX'])
 run(moves=[dict(who='FOX', what='walks down the yard and round the corner', t=[1.5, 11.2]),
            dict(who='FOX', what='turns, looks about and runs back', t=[11.4, 20.0])])
