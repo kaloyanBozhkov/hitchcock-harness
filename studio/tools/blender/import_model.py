@@ -337,15 +337,19 @@ def keep_rig(new, name):
     return arm, sorted(meshes, key=lambda o: o.name), riders   # by name: rig.py --path C measures them in this order
 
 
-def rest_copy(meshes, name):
+def rest_copy(meshes, name, rides=None):
     """The meshes as one new mesh object at an identity transform, its vertices in the world at rest (no modifier, no
-    shape key, no parent), their vertex groups kept by name: what --keep-rig's import and rig.py --path C measure"""
+    shape key, no parent), their vertex groups kept by name: what --keep-rig's import and rig.py --path C measure.
+    rides: {mesh: a bone}, every vertex of that mesh 1.0 in the bone's group (a mesh parented to a bone rides it)"""
     copies = []
     for o in meshes:
         c = bpy.data.objects.new(name, o.data.copy())
         bpy.context.collection.objects.link(c)
         for g in o.vertex_groups:
             c.vertex_groups.new(name=g.name)
+        if (rides or {}).get(o):
+            g = c.vertex_groups.get(rides[o]) or c.vertex_groups.new(name=rides[o])
+            g.add(list(range(len(c.data.vertices))), 1.0, 'REPLACE')
         if c.data.shape_keys:
             c.shape_key_clear()
         c.data.transform(o.matrix_world)
@@ -856,11 +860,13 @@ def rig_facts(root, arm, meshes, riders, actions, norm):
 def channels(action):
     """{object_channels: the data paths keying the armature object itself (location, rotation ...: under the root, so
     they stay valid), bones_keyed: how many bones it keys}; Blender 5's slotted actions keep their F-curves in channel
-    bags, an older one in action.fcurves"""
+    bags, one per slot (only the OBJECT slots' are the armature's: a shape-key slot's paths are not), an older one in
+    action.fcurves"""
     try:
         curves = list(action.fcurves)
     except AttributeError:
-        curves = [fc for layer in action.layers for strip in layer.strips for cb in strip.channelbags for fc in cb.fcurves]
+        curves = [fc for layer in action.layers for strip in layer.strips for cb in strip.channelbags
+                  if getattr(cb.slot, 'target_id_type', 'OBJECT') == 'OBJECT' for fc in cb.fcurves]
     paths = {fc.data_path for fc in curves}
     bones = {p.split('"')[1] for p in paths if p.startswith('pose.bones["')}
     return {'object_channels': sorted(p for p in paths if not p.startswith('pose.bones[')), 'bones_keyed': len(bones)}

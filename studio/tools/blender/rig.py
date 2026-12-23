@@ -1222,7 +1222,8 @@ def kept_rig(folder, cid, n):
 
 def kit_groups(mesh, arm, gmap):
     """(n, 16): each vertex's weight on each kit bone, its rig bones' groups added up by the map's groups (gmap); a
-    bone the map leaves out rides its nearest mapped parent's kit bone (none: not counted)"""
+    bone the map leaves out rides its nearest mapped parent's kit bone (none: not counted). A mesh parented to a bone
+    comes in its bone's group (rest_copy's rides), so it is that bone's kit bone's"""
     col = {b: meshfit.ZONES.index(k) for k, bs in gmap.items() for b in bs}
 
     def ride(name):
@@ -1356,7 +1357,7 @@ def path_c(A, n, folder, rec, t0):
                 family={'map': m['id'], 'family': m.get('family', '')}, bones_unmapped=extra,
                 armature={'name': arm.name, 'bones': len(names)}, meshes={o.name: len(o.data.vertices) for o in meshes + riders},
                 actions=[a.name for a in actions])
-    copy = rest_copy(meshes + riders, 'rig-c')
+    copy = rest_copy(meshes + riders, 'rig-c', {o: o.parent_bone for o in riders if o.parent_type == 'BONE'})   # a bone's rider weighs on it
     v, p = verts(copy), points(copy)
     L = meshfit.bands(p, meshfit.landmarks(p))
     info['landmarks_from_import'] = dict(zip(('key', 'm'), same_landmarks(L, folder)))
