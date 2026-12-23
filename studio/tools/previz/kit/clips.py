@@ -595,7 +595,7 @@ def _look_rig(e):
         if bn is None or axis is None: continue
         tg = bpy.data.objects.new('%s-look%s' % (arm.name, sfx), None); bpy.context.collection.objects.link(tg)
         tg.empty_display_size = 0.03; tg.parent = arm; tg.hide_render = True
-        c = rig.pose.bones[bn].constraints.new('DAMPED_TRACK'); c.name = 'kit look'; c.target = tg; c.track_axis = axis
+        c = rig.pose.bones[bn].constraints.new('DAMPED_TRACK'); c.name = 'previz look'; c.target = tg   # (not 'kit <bone>': path C's, which bake_all() bakes); c.track_axis = axis
         out.append((bn, tg, c))
     lead = out[-1][1]; lead['look'] = 0.0
     for bn, tg, c in out:
