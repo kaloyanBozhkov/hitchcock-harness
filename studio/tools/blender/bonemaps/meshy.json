@@ -1,7 +1,7 @@
 {
  "_about": [
-  "A bone map: a rig family's bones onto the kit's 16 (kit/body.py BONES), read by tools/blender/rig_meshy.py (load_map). Path D (#34) merges each kit bone's source groups into its weights; path C (#13) reuses the format for its runtime retarget. Described in: tools/blender/README.md, Rigging, Path D",
-  "bones: each kit bone's source bones (every one must be in the rig: the family check); fingers: a source bone whose name starts with one of these, and is not named in bones, rides that kit bone (a rig made with fingers); joints: where each kit bone's head is (a source joint) and, at a chain's end, its tail (a source joint, or extent: from the first joint towards the second, out to the farthest of the bone's own vertices)"
+  "A bone map: a rig family's bones onto the kit's 16 (kit/body.py BONES), read by tools/blender/bonemap.py (load_map, detect). Path D (#34) merges each kit bone's source groups into its weights; path C (#13) finds the family of a rig a model kept by it and drives the rig from the kit. Described in: tools/blender/README.md, Rigging, Paths C and D",
+  "bones: each kit bone's source bones (every one must be in the rig: the family check); fingers: a source bone whose name starts with one of these, and is not named in bones, rides that kit bone (a rig made with fingers); joints: where each kit bone's head is (a source joint) and, at a chain's end, its tail (a source joint, or extent: from the first joint towards the second, out to the farthest of the bone's own vertices); drive (optional, path C): the source bone that takes each kit bone's turn, the first of its bones when not named (here Spine02, Head, LeftFoot ...); strip (optional): a regex taken off the rig's bone names before they are matched"
  ],
  "id": "meshy",
  "family": "meshyrig, Meshy's default skeleton (fal-ai/meshy/rigging, skeleton_template meshyrig, include_fingers false): 24 bones",

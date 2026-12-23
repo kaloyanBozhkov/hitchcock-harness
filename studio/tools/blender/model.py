@@ -166,6 +166,7 @@ RIG = {
     'map': or_null(Leaf(None, 'a bone-map id (lower case, digits and hyphens)', _is(str, SLUG.fullmatch), None), True),
     'paid': or_null(_block(None, ', '.join(SPEND)), True),
     'skinning': one_of('lbs', 'lbs', 'dqs'),
+    'armature': text(None, NAME),
 }
 _KEY = lambda v: isinstance(v, str) and 1 <= len(v) <= NAME          # a shape key's name
 FACE = {
@@ -269,8 +270,12 @@ def _rig(rig, out):
         out.append('rig.map: missing (an external rig needs its bone map: mixamo, meshy, rigify, vrm, ...)')
     elif kind == 'rigid_parts' and _given(rig, RIG, 'map'):
         out.append(f'rig.map: not with kind {kind} (it is rigged to the kit skeleton)')
-    if kind not in (None, 'auto_weights') and _given(rig, RIG, 'skinning'):
-        out.append(f'rig.skinning: not with kind {kind} (only automatic weights blend bones)')
+    if kind == 'external' and _absent(rig, RIG, 'armature'):
+        out.append('rig.armature: missing (an external rig names its armature in the .blend: rig.py --path C writes it)')
+    elif kind in ('rigid_parts', 'auto_weights') and _given(rig, RIG, 'armature'):
+        out.append(f'rig.armature: not with kind {kind} (it is rigged to the kit skeleton)')
+    if kind == 'rigid_parts' and _given(rig, RIG, 'skinning'):
+        out.append(f'rig.skinning: not with kind {kind} (a rigid part rides one bone)')
     if isinstance(rig.get('paid'), dict):
         walk(rig['paid'], SPEND, 'rig.paid.', 'paid', out, 'key of a paid rig', NEEDS['paid'])
         _spend(rig['paid'], 'rig.paid.', out)

@@ -1,5 +1,6 @@
 """Rig path D (#34): a model version's paid rig, Meshy rigging on fal.ai, the quote and card, then the run after the go;
-and the bone map that brings Meshy's skeleton onto the kit's 16 bones (bonemaps/meshy.json), for rig.py --path D.
+and the bone map that brings Meshy's skeleton onto the kit's 16 bones (bonemaps/meshy.json, through bonemap.py), for
+rig.py --path D.
 
     python tools/blender/rig_meshy.py quote <film> --cid C01 [--version N] [--go "<the words that cover it>"]
     python tools/blender/rig_meshy.py run <film> --quote <QID> [--timeout SECONDS]
@@ -23,28 +24,22 @@ Path D, in this order (tools/blender/README.md, Rigging, Path D):
      control's figure-check.json> rigs it (on the Mac, #72).
 Exit codes as tools/fal/fal.py's (0 ok, 1 refused or failed, 2 no such film, 3 waiting for the go, 4 no key, 5 still
 running at fal, 6 the fal balance is used up).
-For rig.py: load_map(), groups(), kit_joints(), symmetrise(), upright(), joints_off(), paid_from_receipt(). Standard library
-only. Tested by tools/blender/test_rig_meshy.py, against tools/fal/standin.py, never the real fal."""
-import argparse, json, math, os, re, sys
+For rig.py: paid_from_receipt(), and bonemap.py's load_map(), groups(), kit_joints(), symmetrise(), upright(), joints_off()
+(the bone map's code lives there, path C's too). Standard library only. Tested by tools/blender/test_rig_meshy.py, against tools/fal/standin.py, never the real fal."""
+import argparse, json, os, re, sys
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'fal'))
 import fallib as fal, model
+from bonemap import MapError, MAPS, extent, groups, joints_off, kit_joints, load_map, symmetrise, upright
 from generate import STAGE, _folder
 
 ENDPOINT = 'fal-ai/meshy/rigging'
 MAP = 'meshy'
-MAPS = os.path.join(HERE, 'bonemaps')
 LABEL = re.compile(r'^(?P<cid>\S+) rig v(?P<n>\d+) meshy(?P<retry> \(retry\))?$')
 RETRY = ('service_unavailable', 'http 503')         # Meshy could not finish analysing the pose (503): tried once more
-MIRROR = 0.01                                       # mapped joints this far from mirrored (m) are symmetrised (body.check)
-CHAIN = {'hips': 'spine', 'spine': 'neck', 'neck': 'head', 'uarm': 'farm', 'farm': 'hand', 'thigh': 'shin', 'shin': 'foot'}
-
-
-class MapError(Exception):
-    """A skeleton the bone map cannot take, or a map that is not one: one plain line"""
 
 
 # ---------------------------------------------------------------- the files of a version
@@ -167,115 +162,6 @@ def paid_from_receipt(path):
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise MapError(f'{os.path.basename(path)}: not a fal receipt ({e}); path D maps the file rig_meshy.py run '
                        'downloaded, with its receipt beside it')
-
-
-# ---------------------------------------------------------------- the bone map
-def load_map(name=MAP):
-    """bonemaps/<name>.json, checked: every kit bone has its source bones and its head's joint; MapError otherwise"""
-    try:
-        with open(os.path.join(MAPS, f'{name}.json'), encoding='utf-8') as fh:
-            m = json.load(fh)
-    except (OSError, ValueError) as e:
-        raise MapError(f'no bone map {name} ({e})')
-    kit = model.bodies.BONES
-    named = {b for bs in m.get('bones', {}).values() for b in bs}
-    probs = [f'{k} has no source bones' for k in kit if not m.get('bones', {}).get(k)]
-    probs += [f'{k}: not a kit bone' for k in sorted(set(m.get('bones', {})) - set(kit))]
-    probs += [f'{k} has no head joint' for k in kit if not (m.get('joints', {}).get(k) or {}).get('head')]
-    for k, j in m.get('joints', {}).items():
-        tail = j.get('tail')
-        ends = [j.get('head')] + (tail['extent'] if isinstance(tail, dict) else [tail] if tail else [])
-        probs += [f'{k}: joint {e} is not a mapped bone' for e in ends if e not in named]
-    if probs:
-        raise MapError(f'bonemaps/{name}.json: ' + '; '.join(probs))
-    return m
-
-
-def groups(m, names):
-    """{kit bone: [the rig's bones riding it]} for a rig whose bones are names, and the names the map leaves out.
-    MapError, naming the kit bones left unmapped, when one of the map's bones is not in the rig (another family, or
-    part of one)"""
-    names = list(names)
-    unmapped = [k for k, bs in m['bones'].items() if any(b not in names for b in bs)]
-    if unmapped:
-        missing = sorted({b for k in unmapped for b in m['bones'][k] if b not in names})
-        raise MapError(f'the rig is not {m["id"]}\'s family ({m.get("family", "")}): kit bones '
-                       f'{", ".join(unmapped)} unmapped (no {", ".join(missing)})')
-    named = {b for bs in m['bones'].values() for b in bs}
-    out = {k: list(bs) for k, bs in m['bones'].items()}
-    rest = []
-    for b in names:
-        if b in named:
-            continue
-        k = next((k for k, p in (m.get('fingers') or {}).items() if b.startswith(p)), None)
-        if k:
-            out[k].append(b)
-        else:
-            rest.append(b)
-    return out, rest
-
-
-def _sub(a, b): return [x - y for x, y in zip(a, b)]
-
-
-def extent(head, a, b, points):
-    """From head along a to b, out to the farthest of points (head itself when there are none past it)"""
-    d = _sub(b, a)
-    k = math.sqrt(sum(x * x for x in d)) or 1.0
-    u = [x / k for x in d]
-    far = max((sum(x * y for x, y in zip(_sub(p, head), u)) for p in points), default=0.0)
-    return [h + max(far, 0.0) * x for h, x in zip(head, u)]
-
-
-def kit_joints(m, heads, points_of):
-    """{kit bone: (head, tail)} from the rig's joint heads {name: [x, y, z]} by the map's joints: each head a named
-    joint; a tail its chain's next kit bone's head (CHAIN), else the map's tail (a joint, or its extent over
-    points_of(kit bone), that bone's own vertices)"""
-    head = {k: list(heads[j['head']]) for k, j in m['joints'].items()}
-    out = {}
-    for k, j in m['joints'].items():
-        part, _, side = k.partition('.')
-        nxt = CHAIN.get(part)
-        tail = j.get('tail')
-        if nxt:
-            t = head[nxt + ('.' + side if side else '')]
-        elif isinstance(tail, dict):
-            a, b = tail['extent']
-            t = extent(head[k], heads[a], heads[b], points_of(k))
-        else:
-            t = list(heads[tail])
-        out[k] = (head[k], t)
-    return out
-
-
-def symmetrise(bones, within=MIRROR):
-    """The bones with each .L and .R pair mirrored about x = 0 (their mean) when they are more than within apart, as
-    body.check needs; and {pair: how far apart they were (m)} for those"""
-    out, moved = dict(bones), {}
-    for n in [n for n in bones if n.endswith('.L')]:
-        r = n[:-1] + 'R'
-        far = max(max(abs(bones[n][i][0] + bones[r][i][0]), abs(bones[n][i][1] - bones[r][i][1]),
-                      abs(bones[n][i][2] - bones[r][i][2])) for i in (0, 1))
-        if far > within:
-            mean = [[(abs(bones[n][i][0]) + abs(bones[r][i][0])) / 2] + [(bones[n][i][c] + bones[r][i][c]) / 2 for c in (1, 2)]
-                    for i in (0, 1)]
-            out[n] = tuple(list(p) for p in mean)
-            out[r] = tuple([-p[0], p[1], p[2]] for p in mean)
-            moved[f'{n} {r}'] = round(far, 4)
-    return out, moved
-
-
-def upright(bones, height):
-    """The bones with the head's tail straight above its head, at the model's height (the record's head_top, as
-    body.from_rest_bones takes it): the kit's rest head is upright (body.check: the eyes are measured up it) and reaches
-    the top; Meshy's head_end leans and stops short"""
-    h = bones['head'][0]
-    return dict(bones, head=(h, [h[0], h[1], height]))
-
-
-def joints_off(bones, ref):
-    """{kit bone: how far its head is from ref's (m)}"""
-    return {k: round(math.dist(bones[k][0], ref[k][0]), 4) for k in ref if k in bones}
 
 
 # ---------------------------------------------------------------- the command line

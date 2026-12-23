@@ -1,5 +1,5 @@
 """Offline tests of the Blender model records: model.py's check of a model.json (every field, the provenance kinds and
-their licence and spend rules, rig (rig.py's path A and path B records too), face, the folder check), the cast list, check --film and credits --film, an import's
+their licence and spend rules, rig (rig.py's path A, B, C and D records too), face, the folder check), the cast list, check --film and credits --film, an import's
 versions (reserve_version, publish), its provenance from a fal receipt and the turntable picked, and a library model's new,
 next, hand-in and check, with its derived state (fixtures/model-states.json, the app's too).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_model.py [-v]
@@ -189,7 +189,7 @@ class TestModel(Case):
         """A trailing newline does not pass a pattern, and a source/ ref is a file in source/, not . or .."""
         self.assertEqual(keys(model.problems(record(id='C01\n'))), ['id'])
         self.assertEqual(keys(model.problems(record(provenance=dict(GENERATED, endpoint='fal-ai/x\n')))), ['provenance.endpoint'])
-        self.assertEqual(keys(model.problems(record(rig={'kind': 'external', 'map': 'vrm\n'}))), ['rig.map'])
+        self.assertEqual(keys(model.problems(record(rig={'kind': 'external', 'map': 'vrm\n', 'armature': 'C01-rig'}))), ['rig.map'])
         for ref in ('source/..', 'source/.', 'source/a.glb\n', 'library:x@v1\n'):
             built = {'kind': 'built', 'base': {'ref': ref, 'provenance': CC0}}
             self.assertEqual(keys(model.problems(record(provenance=built))), ['provenance.base.ref'], ref)
@@ -201,7 +201,8 @@ class TestModel(Case):
         for face in ({'mouth': 'shape_keys', 'shapes': None}, {'mouth': 'none', 'jaw': None}, {'mouth': 'bone', 'jaw': ''},
                      {'mouth': 'texture', 'blink': 'texture', 'blink_key': None}, {'mouth': 'bone', 'jaw': 'jaw', 'shapes': 3}):
             self.assertEqual(len(model.problems(record(face=face))), 1, face)
-        for rig in ({'kind': 'rigid_parts', 'map': 'Mixamo'}, {'kind': 'external', 'map': 3}):
+        for rig in ({'kind': 'rigid_parts', 'map': 'Mixamo'}, {'kind': 'external', 'map': 3, 'armature': 'C01-rig'},
+                    {'kind': 'external', 'map': 'meshy', 'armature': ''}):
             self.assertEqual(len(model.problems(record(rig=rig))), 1, rig)
         self.assertEqual(len(model.problems(record(provenance=dict(CC_BY, author='')))), 1)
         self.assertEqual(len(model.problems(record(provenance=dict(CC_BY, licence='CC-BY-NC-4.0', licence_ok=None)))), 1)
@@ -227,19 +228,23 @@ class TestModel(Case):
 
     def test_rig_rules(self):
         paid = {k: GENERATED[k] for k in ('service', 'endpoint', 'job_id', 'cost')}
-        ok = [{'kind': 'rigid_parts'}, {'kind': 'auto_weights', 'map': None}, {'kind': 'external', 'map': 'mixamo'},
-              {'kind': 'external', 'map': 'meshy', 'paid': paid}, {'kind': 'auto_weights', 'map': 'meshy'},
+        ok = [{'kind': 'rigid_parts'}, {'kind': 'auto_weights', 'map': None}, {'kind': 'external', 'map': 'mixamo', 'armature': 'C01-rig'},
+              {'kind': 'external', 'map': 'meshy', 'armature': 'C01-rig', 'skinning': 'dqs', 'paid': paid},   # path C (#13)
+              {'kind': 'auto_weights', 'map': 'meshy'},
               {'kind': 'auto_weights', 'skinning': 'lbs', 'map': 'meshy', 'paid': paid}]   # path D (#34)
         for rig in ok:
             self.assertEqual(model.problems(record(rig=rig)), [], rig)
-        refused = [({'kind': 'external'}, 'rig.map: missing'), ({'kind': 'rigid_parts', 'map': 'mixamo'}, 'rig.map: not with kind rigid_parts'),
-                   ({'kind': 'external', 'map': 'Mixamo'}, 'rig.map: null, or a bone-map id'),
+        refused = [({'kind': 'external', 'armature': 'C01-rig'}, 'rig.map: missing'), ({'kind': 'rigid_parts', 'map': 'mixamo'}, 'rig.map: not with kind rigid_parts'),
+                   ({'kind': 'external', 'map': 'Mixamo', 'armature': 'C01-rig'}, 'rig.map: null, or a bone-map id'),
+                   ({'kind': 'external', 'map': 'meshy'}, 'rig.armature: missing (an external rig names its armature'),
+                   ({'kind': 'auto_weights', 'map': 'meshy', 'armature': 'C01-rig'}, 'rig.armature: not with kind auto_weights'),
+                   ({'kind': 'rigid_parts', 'armature': 'C01-rig'}, 'rig.armature: not with kind rigid_parts'),
                    ({'kind': 'auto_weights', 'paid': {'service': 'fal.ai'}}, 'rig.paid.endpoint: missing'),
                    ({'kind': 'auto_weights', 'paid': paid}, 'rig.paid: not with kind auto_weights without its map'),
                    ({'kind': 'auto_weights', 'map': None, 'paid': paid}, 'rig.paid: not with kind auto_weights without its map'),
                    ({'kind': 'rigid_parts', 'paid': paid}, 'rig.paid: not with kind rigid_parts'),
                    ({'kind': 'rigid_parts', 'map': 'meshy', 'paid': paid}, 'rig.map: not with kind rigid_parts'),
-                   ({'map': 'vrm'}, 'rig.kind: missing'), ({'kind': 'external', 'map': 'vrm', 'bones': 1}, 'rig.bones: not a rig key')]
+                   ({'map': 'vrm'}, 'rig.kind: missing'), ({'kind': 'external', 'map': 'vrm', 'armature': 'C01-rig', 'bones': 1}, 'rig.bones: not a rig key')]
         for rig, said in refused:
             probs = model.problems(record(rig=rig))
             self.assertTrue(any(p.startswith(said) for p in probs), (rig, probs))
@@ -326,7 +331,7 @@ class TestModel(Case):
         self.assertEqual(model.problems(dict(rigged, rig={'kind': 'auto_weights', 'skinning': 'smooth'})),
                          ['rig.skinning: one of lbs, dqs (got "smooth")'])
         self.assertEqual(model.problems(dict(rigged, rig={'kind': 'rigid_parts', 'skinning': 'dqs'})),
-                         ['rig.skinning: not with kind rigid_parts (only automatic weights blend bones)'])
+                         ['rig.skinning: not with kind rigid_parts (a rigid part rides one bone)'])
 
     def test_proportions_rules(self):
         """kit/body.py's record: the template's and each spike fixture's fit pass; each broken case is one plain line"""

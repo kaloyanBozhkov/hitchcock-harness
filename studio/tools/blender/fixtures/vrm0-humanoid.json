@@ -1,0 +1,16 @@
+{
+ "_about": "A VRM 0.x file's JSON chunk, cut down to its nodes and its humanoid table (extensions.VRM.humanoid.humanBones: [{bone, node}]), for tools/blender/test_bonemap.py (bonemap.vrm_names). VRoid's own bone names. No mesh",
+ "asset": { "version": "2.0" },
+ "nodes": [ { "name": "Root" }, { "name": "J_Bip_C_Hips" }, { "name": "J_Bip_C_Spine" }, { "name": "J_Bip_C_Head" }, { "name": "J_Bip_L_UpperArm" } ],
+ "extensions": {
+  "VRM": {
+   "specVersion": "0.0",
+   "humanoid": {
+    "humanBones": [
+     { "bone": "hips", "node": 1 }, { "bone": "spine", "node": 2 }, { "bone": "head", "node": 3 }, { "bone": "leftUpperArm", "node": 4 },
+     { "bone": "rightUpperArm", "node": 9 }
+    ]
+   }
+  }
+ }
+}

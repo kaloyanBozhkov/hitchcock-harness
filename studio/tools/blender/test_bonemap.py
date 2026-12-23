@@ -1,0 +1,206 @@
+"""Offline tests of bonemap.py, the bone maps (#13 path C, #34 path D): every map in bonemaps/ loads; the family found from
+the bone names (meshy from the captured Meshy armature, fixtures/meshy-armature.json; a Mixamo-named map with
+mixamorig:, mixamorig1: and no prefix, through its strip); a renamed or partial rig refused, naming its closest family
+and the kit bones it leaves unmapped, with #76's hint; --map forcing a family; two maps that fit one rig named; drive;
+the VRM 0.x and 1.0 humanoid tables (fixtures/vrm0-humanoid.json, vrm1-humanoid.json, wrapped as glTF binaries) and a
+map read through them; the legs hung straight down for path C's rest pose.
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_bonemap.py [-v]
+Its test maps and files live in a folder of their own under the studio's scratch.nosync/, removed after."""
+import json, math, os, shutil, struct, sys, tempfile, unittest
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+STUDIO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import bonemap
+from bonemap import MapError, body
+
+FIXTURES = os.path.join(HERE, 'fixtures')
+HINT = 'add a bone map (bonemaps/<id>.json), or keep it as its own rig (#76: animals, creatures, own clips)'
+SIDE = {'L': 'Left', 'R': 'Right'}
+# a Mixamo-named map, from the published names (13c brings the real one, from a real file)
+MIXAMO = {'id': 'test-mixamo', 'family': 'Mixamo', 'strip': '^mixamorig[0-9]*[:_]',
+          'bones': {'hips': ['Hips'], 'spine': ['Spine', 'Spine1', 'Spine2', 'LeftShoulder', 'RightShoulder'], 'neck': ['Neck'],
+                    'head': ['Head', 'HeadTop_End'],
+                    **{k + s: [SIDE[s] + b for b in bs] for s in 'LR' for k, bs in (
+                        ('uarm.', ['Arm']), ('farm.', ['ForeArm']), ('hand.', ['Hand']), ('thigh.', ['UpLeg']), ('shin.', ['Leg']),
+                        ('foot.', ['Foot', 'ToeBase', 'Toe_End']))}},
+          'fingers': {'hand.L': 'LeftHand', 'hand.R': 'RightHand'},
+          'joints': {'hips': {'head': 'Hips'}, 'spine': {'head': 'Spine'}, 'neck': {'head': 'Neck'},
+                     'head': {'head': 'Head', 'tail': 'HeadTop_End'},
+                     **{k + s: j for s in 'LR' for k, j in (
+                         ('uarm.', {'head': SIDE[s] + 'Arm'}), ('farm.', {'head': SIDE[s] + 'ForeArm'}),
+                         ('hand.', {'head': SIDE[s] + 'Hand', 'tail': {'extent': [SIDE[s] + 'ForeArm', SIDE[s] + 'Hand']}}),
+                         ('thigh.', {'head': SIDE[s] + 'UpLeg'}), ('shin.', {'head': SIDE[s] + 'Leg'}),
+                         ('foot.', {'head': SIDE[s] + 'Foot', 'tail': {'extent': [SIDE[s] + 'Foot', SIDE[s] + 'ToeBase']}}))}}}
+MIXAMO_NAMES = sorted({b for bs in MIXAMO['bones'].values() for b in bs} | {'LeftHandIndex1', 'RightHandThumb1'})
+VRM_HUMAN = {'hips': 'hips', 'spine': 'spine', 'neck': 'neck', 'head': 'head',
+             **{k + s: (('left' if s == 'L' else 'right') + v) for s in 'LR' for k, v in (
+                 ('uarm.', 'UpperArm'), ('farm.', 'LowerArm'), ('hand.', 'Hand'), ('thigh.', 'UpperLeg'), ('shin.', 'LowerLeg'),
+                 ('foot.', 'Foot'))}}
+VRM = {'id': 'test-vrm', 'family': 'VRM humanoid', 'humanoid': 'vrm', 'bones': {k: [v] for k, v in VRM_HUMAN.items()},
+       'joints': {k: ({'head': v, 'tail': {'extent': [VRM_HUMAN[k.replace('hand', 'farm').replace('foot', 'shin')], v]}}
+                      if k[:4] in ('hand', 'foot') else {'head': v, 'tail': v} if k == 'head' else {'head': v})
+                  for k, v in VRM_HUMAN.items()}}
+
+
+def glb(doc, path):
+    """doc written as a glTF binary's JSON chunk (no BIN chunk): what a .vrm's first chunk holds"""
+    data = json.dumps(doc).encode('utf-8')
+    data += b' ' * (-len(data) % 4)
+    with open(path, 'wb') as fh:
+        fh.write(struct.pack('<4sII', b'glTF', 2, 12 + 8 + len(data)) + struct.pack('<I4s', len(data), b'JSON') + data)
+    return path
+
+
+class BoneMaps(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(FIXTURES, 'meshy-armature.json'), encoding='utf-8') as fh:
+            cls.arm = json.load(fh)
+        cls.names = list(cls.arm['bones'])
+        os.makedirs(os.path.join(STUDIO, 'scratch.nosync'), exist_ok=True)
+        cls.d = tempfile.mkdtemp(prefix='bonemap-', dir=os.path.join(STUDIO, 'scratch.nosync'))
+        cls.maps = os.path.join(cls.d, 'bonemaps')
+        os.makedirs(cls.maps)
+        shutil.copy(os.path.join(bonemap.MAPS, 'meshy.json'), cls.maps)
+        for m in (MIXAMO, VRM):
+            with open(os.path.join(cls.maps, m['id'] + '.json'), 'w', encoding='utf-8') as fh:
+                json.dump(m, fh)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.d, ignore_errors=True)
+
+    def test_every_map_in_bonemaps_loads(self):
+        have = bonemap.maps()
+        self.assertIn('meshy', have)
+        for name in have:
+            m = bonemap.load_map(name)
+            self.assertEqual(sorted(m['bones']), sorted(body.BONES), name)
+            self.assertEqual(sorted(m['joints']), sorted(body.BONES), name)
+        for name in bonemap.maps(self.maps):
+            bonemap.load_map(name, self.maps)
+
+    def test_meshy_found_from_the_captured_armature(self):
+        m, got, rest, alias = bonemap.detect(self.names, folder=self.maps)
+        self.assertEqual((m['id'], rest), ('meshy', []))
+        self.assertEqual(alias, {n: n for n in self.names})
+        self.assertEqual(got['spine'], ['Spine02', 'Spine01', 'Spine', 'LeftShoulder', 'RightShoulder'])
+        self.assertEqual(bonemap.detect(self.names)[0]['id'], 'meshy')            # the real folder too
+
+    def test_mixamo_found_with_and_without_its_prefix(self):
+        for prefix in ('mixamorig:', 'mixamorig1:', 'mixamorig_', ''):
+            names = [prefix + n for n in MIXAMO_NAMES]
+            m, got, rest, alias = bonemap.detect(names, folder=self.maps)
+            self.assertEqual(m['id'], 'test-mixamo', prefix)
+            self.assertEqual(got['hips'], [prefix + 'Hips'], prefix)          # the rig's own names
+            self.assertEqual(got['hand.L'], [prefix + 'LeftHand', prefix + 'LeftHandIndex1'], prefix)
+            self.assertEqual((rest, alias['Spine2']), ([], prefix + 'Spine2'), prefix)
+
+    def test_a_renamed_rig_refused_with_its_closest_family(self):
+        with self.assertRaises(MapError) as e:
+            bonemap.detect([n for n in self.names if n != 'neck'], folder=self.maps)
+        self.assertEqual(str(e.exception), 'the rig is no family the kit knows (closest: meshy: kit bones neck unmapped '
+                                           f'(no neck)); {HINT}')
+        with self.assertRaises(MapError) as e:
+            bonemap.detect(['Bip01 ' + n for n in self.names])
+        said = str(e.exception)
+        self.assertTrue(said.startswith('the rig is no family the kit knows (closest: meshy: kit bones hips, spine, neck, '
+                                        'head, uarm.L, '), said)
+        self.assertIn('unmapped (no Head, Hips, LeftArm, ', said)
+        self.assertTrue(said.endswith('(#76: animals, creatures, own clips)'), said)
+
+    def test_map_forces_a_family(self):
+        self.assertEqual(bonemap.detect(self.names, 'meshy', folder=self.maps)[0]['id'], 'meshy')
+        with self.assertRaises(MapError) as e:
+            bonemap.detect(self.names, 'test-mixamo', folder=self.maps)
+        said = str(e.exception)
+        self.assertTrue(said.startswith('the rig is not test-mixamo\'s family (Mixamo): kit bones spine, neck, head, '), said)
+        self.assertTrue(said.endswith(HINT), said)
+        with self.assertRaises(MapError) as e:
+            bonemap.detect(self.names, 'nope', folder=self.maps)
+        self.assertTrue(str(e.exception).startswith('no bone map nope ('))
+
+    def test_two_maps_for_one_rig_are_named(self):
+        shutil.copy(os.path.join(self.maps, 'meshy.json'), os.path.join(self.maps, 'meshy-copy.json'))
+        try:
+            with self.assertRaises(MapError) as e:
+                bonemap.detect(self.names, folder=self.maps)
+        finally:
+            os.remove(os.path.join(self.maps, 'meshy-copy.json'))
+        self.assertEqual(str(e.exception), 'the rig fits the bone maps meshy, meshy-copy: a rig is one family, so one of the '
+                                           'maps is wrong (give --map <id> to choose)')
+
+    def test_drive_is_the_first_bone_unless_named(self):
+        m = bonemap.load_map('meshy')
+        self.assertEqual({k: d for k, d in bonemap.drive(m).items() if k in ('spine', 'head', 'foot.L')},
+                         {'spine': 'Spine02', 'head': 'Head', 'foot.L': 'LeftFoot'})
+        self.assertEqual(bonemap.drive(dict(m, drive={'spine': 'Spine01'}))['spine'], 'Spine01')
+
+    def test_a_broken_drive_or_strip_is_named(self):
+        bad = dict(MIXAMO, id='test-bad', strip='^mixamorig[', drive={'spine': 'Neck'}, humanoid='mmd')
+        with open(os.path.join(self.maps, 'test-bad.json'), 'w', encoding='utf-8') as fh:
+            json.dump(bad, fh)
+        try:
+            with self.assertRaises(MapError) as e:
+                bonemap.load_map('test-bad', self.maps)
+        finally:
+            os.remove(os.path.join(self.maps, 'test-bad.json'))
+        said = str(e.exception)
+        self.assertTrue(said.startswith('bonemaps/test-bad.json: drive spine: Neck is not one of its bones; strip: not a regex ('), said)
+        self.assertTrue(said.endswith('; humanoid: \'mmd\' is not one of vrm'), said)
+
+    def test_the_vrm_humanoid_tables(self):
+        for v, want in (('vrm0', {'hips': 'J_Bip_C_Hips', 'spine': 'J_Bip_C_Spine', 'head': 'J_Bip_C_Head',
+                                  'leftUpperArm': 'J_Bip_L_UpperArm'}),          # 0.x's rightUpperArm names no node: left out
+                        ('vrm1', {'hips': 'J_Bip_C_Hips', 'spine': 'J_Bip_C_Spine', 'head': 'J_Bip_C_Head',
+                                  'leftUpperArm': 'J_Bip_L_UpperArm'})):
+            with open(os.path.join(FIXTURES, f'{v}-humanoid.json'), encoding='utf-8') as fh:
+                doc = json.load(fh)
+            self.assertEqual(bonemap.vrm_names(glb(doc, os.path.join(self.d, v + '.vrm'))), want, v)
+        self.assertIsNone(bonemap.vrm_names(glb({'asset': {'version': '2.0'}}, os.path.join(self.d, 'plain.vrm'))))
+        with open(os.path.join(self.d, 'text.vrm'), 'w') as fh:
+            fh.write('not a glb')
+        with self.assertRaises(MapError) as e:
+            bonemap.vrm_names(os.path.join(self.d, 'text.vrm'))
+        self.assertTrue(str(e.exception).startswith('text.vrm: not a glTF binary'), str(e.exception))
+
+    def test_a_vrm_map_reads_through_the_table(self):
+        table = {h: 'J_' + h for h in VRM_HUMAN.values()}
+        names = sorted(table.values()) + ['J_Sec_Hair1']
+        m, got, rest, alias = bonemap.detect(names, table=table, folder=self.maps)
+        self.assertEqual((m['id'], got['uarm.L'], rest), ('test-vrm', ['J_leftUpperArm'], ['J_Sec_Hair1']))
+        with self.assertRaises(MapError) as e:                     # no table: the VRM map names nothing
+            bonemap.detect(names, 'test-vrm', folder=self.maps)
+        self.assertIn('kit bones hips, spine, neck, head, ', str(e.exception))
+
+    def test_the_legs_hang_straight_down(self):
+        """Path C's rest pose: each leg turned about its hip until the ankle is below it, each bone's length kept; with the
+        arms hung (body.hang_arms) the captured Meshy joints make a record body.check takes"""
+        m = bonemap.load_map('meshy')
+        heads = self.arm['heads']
+        spread = dict(heads, LeftLeg=[heads['LeftLeg'][0] + 0.03, *heads['LeftLeg'][1:]],
+                      LeftFoot=[heads['LeftFoot'][0] + 0.06, *heads['LeftFoot'][1:]],
+                      LeftToeBase=[heads['LeftToeBase'][0] + 0.06, *heads['LeftToeBase'][1:]])
+        joints = bonemap.kit_joints(m, spread, lambda k: [])
+        hung = bonemap.hang_legs(joints)
+        for s in 'LR':
+            hip, ankle = hung['thigh.' + s][0], hung['shin.' + s][1]
+            self.assertAlmostEqual(math.hypot(ankle[0] - hip[0], ankle[1] - hip[1]), 0.0, places=9)
+            self.assertLess(ankle[2], hip[2])
+            for b in ('thigh.', 'shin.', 'foot.'):
+                self.assertAlmostEqual(math.dist(*hung[b + s]), math.dist(*joints[b + s]), places=9)
+            self.assertAlmostEqual(math.dist(hung['shin.' + s][1], hung['foot.' + s][1]),
+                                   math.dist(joints['shin.' + s][1], joints['foot.' + s][1]), places=9)
+        self.assertEqual({k: v for k, v in hung.items() if not k.startswith(('thigh', 'shin', 'foot'))},
+                         {k: v for k, v in joints.items() if not k.startswith(('thigh', 'shin', 'foot'))})
+        top = max(h[2] for h in heads.values()) + 0.1
+        past = {'hand.L': [[0.44, 0.047, 0.455]], 'hand.R': [[-0.44, 0.047, 0.455]],       # each chain end's vertices past it
+                'foot.L': [heads['LeftToeBase']], 'foot.R': [heads['RightToeBase']]}
+        rest = bonemap.kit_joints(m, heads, lambda k: past.get(k, []))
+        rest, _ = bonemap.symmetrise(bonemap.upright(bonemap.hang_legs(body.hang_arms(rest)), top))
+        self.assertEqual(body.check(body.from_rest_bones(rest, top, 'rig'), top), [])
+
+
+if __name__ == '__main__':
+    unittest.main()
