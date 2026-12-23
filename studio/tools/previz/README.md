@@ -255,8 +255,11 @@ the extents.
 In beauty mode (`--beauty draft|final`) the pinned model is swapped in: its mesh is bound to the figure's armature and the
 grey parts hidden. The model file's contract (`kit/cast.py`): `<cid>-model-v<n>.blend` beside `model.json`, its meshes at an
 identity transform, in metres at the model's height, in the kit's rest pose, with vertex groups named by the kit bones, and
-`model.json` with its proportions; anything else stops the run with one plain line. An external rig (`rig.kind` external) is refused
-until its bone maps come (#13).
+`model.json` with its proportions; anything else stops the run with one plain line. An external rig (`rig.kind` external,
+path C, #13) keeps its own skeleton: it is appended under the figure and each of its mapped bones copies its kit bone's
+turn (`kit/cast.py`: `swap_rig`, `retarget`); `run()` then bakes it to plain keys once per take, before any mode, deletes
+the constraints and prints its follow (`previz kit: BAKER: path C baked 192 frames, follow worst 0.03 deg ...`). The grey
+mannequin never renders in beauty mode: the bind refuses a figure whose grey parts or armatures would.
 
 | helper | does |
 |---|---|

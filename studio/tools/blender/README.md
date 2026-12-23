@@ -544,8 +544,46 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      rest, `rest_correction`, `mirrored_m`, the joint test and its static measures. It prints `RIG C01 vN ok (external,
      meshy)`.
 
-  The bind and the bake (the hidden mannequin, each driven bone copying its kit bone's turn, baked per take) are
-  #13b's; until then the beauty pass refuses an external rig.
+  **The bind and the bake** (#13b, `kit/cast.py`). In beauty mode (`--beauty draft|final`) a pinned path C version
+  keeps its own rig; the grey figure is the hidden mannequin that plays the scene, as in previz:
+  1. `swap_rig()` (shared with #76's own rigs; no bone-map logic) appends the `.blend`'s `<CID>-root` Empty, its
+     armature (`rig.armature`) and its meshes, as `<KEY>.root`, `<KEY>.rig` and `<KEY>.model.<name>`; the root is
+     parented to the figure's armature with the basis `diag(k)` (metres to body units) times the import's N, already
+     on the root; every constraint and driver on the rig's pose bones is removed (the count is printed); the grey
+     parts are hidden;
+  2. `retarget()`: the rig's own clip is unassigned (Meshy's one-frame `Armature|clip0|baselayer` keys all 24 bones
+     and would fight the constraints; it stays in the file) and its pose cleared; with the rig at `check/rig.json`'s
+     `rest_correction` and the figure at rest, one Empty per kit bone rides that bone at its driven bone's world
+     matrix in that pose (the rig's own, so the Empty takes up the rolls, the rest poses and the rig's 1.5 to 1.6 cm
+     unmirrored arm joints); each driven bone gets a Copy Rotation (world to world) from its Empty, the hips' a Copy
+     Location too. The rig's bones the map leaves out ride their parents at rest;
+  3. `bind()` refuses a figure whose grey parts or armatures would render (`cast.mannequin()`);
+  4. `run()` (`kit/output.py`), once per take, after the saved build and before any mode renders or writes facts:
+     `cast.bake_all()` bakes each rig over the take (`nla.bake`, visual keys, `use_current_action=False`: a new
+     action, the file's own untouched), clears the constraints, deletes the Empties and measures the follow
+     (`cast.follow()`: each driven bone's turn from its corrected rest against its kit bone's from rest, every 12
+     frames; the hips' heads), in one line: `previz kit: BAKER: path C baked 192 frames, follow worst 0.03 deg (hand.L
+     at 157), hips 0.0 mm at most (at 49); 0 constraints left, Empties deleted; keys cce3d396cf29` (the keys' digest:
+     two runs of a take give the same). `cast._before_bake()` is the spot for the style's animation feel (#19).
+
+  The previz (grey) is untouched: the goldens are the same. `face.py` still refuses a path C version (its head bone
+  comes with the bone map; a later story).
+
+  `figure_check.py --model C01@<N>` on a path C version needs no control (the hidden mannequin is it, in the same
+  run): it gates `follow.worst_deg` <= 3, `follow.hips_m` <= 0.01, `follow.constraints_left` 0 and
+  `beauty.mannequin_parts_visible` 0, with the kit's own measures as ever, and reports the author's skin (#13 Q2): its
+  edge stretch (`rig.edge_stretch_p99`, `_p999`, `_max`, worst and at each sheet pose, beside path B's limits) and the
+  measures on its mesh (`walk.lowest_point`, `lie.*_lowest`, `sit.thigh_low`, `stand.mesh_top`,
+  `hands.lap_*_to_thigh_top`, `eyes.ray_to_face`). On the two Meshy chibis (1.0 m, 648 frames):
+
+  | version | follow worst | hips | p99 worst (sit, reach, look) | p99 stand, walk, kneel | p999 | lowest in the lies |
+  |---|---|---|---|---|---|---|
+  | cute-tripo C01 v19 | 0.04 deg (shin.L) | 0.0 mm | 2.00 (1.95, 1.95, 1.90) | 1.31, 1.50, 1.35 | 4.01 | -0.147 m (the head, lying back) |
+  | cute-meshy C01 v13 | 0.04 deg (hips) | 0.0 mm | 2.37 (2.37, 2.36, 2.30) | 1.42, 1.68, 1.25 | 4.33 | -0.123 m (the head, lying back) |
+
+  Both pass. Meshy's weights stretch the seat and the arms well past path B's limits at the sit and the reach, as
+  path D on Meshy's joints showed: the rig sheet is the owner's card. The M0 scene (`spike/rig_scene.py`, BAKER pinned
+  to either version, `--beauty draft`) renders with a follow of 0.02 to 0.03 deg.
 
 Then the joint test: each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90
 degrees forward, the neck turned 60 degrees, each measured. It writes the mesh over `v<N>/<CID>-model-v<N>.blend`,
@@ -716,8 +754,9 @@ The seam metrics find the seams by the mesh's `rig_seam` point attribute, which 
 index (in `meshfit.ZONES`) of the bone across the seam, plus 1; 0 elsewhere. A mesh without it has no seams to measure
 by: `seam_detach`, `penetration_outside_joint` and `joint_overlap` are `None`, "no seams", and never pass.
 
-`figure_check.py --model C01@<N>` proves a rigged version in the kit: it pins BAKER to
-that version in the film's `blender/cast.json`, runs the beauty pass's swap, adds the `rig.*` measures (the static
+`figure_check.py --model C01@<N>` proves a rigged version in the kit (path C's gates are in Path C, above): it pins BAKER to
+that version in the film's `blender/cast.json`, runs the beauty pass's swap (every beauty run gates
+`beauty.mannequin_parts_visible` 0), adds the `rig.*` measures (the static
 ones once, the posed ones at the six sheet poses and every 12 frames, each the worst) and tiles the six stills into
 `rig-sheet.png`; it copies `rig-sheet.png` and `figure-check.json` to `v<N>/check/`. Nothing is waived: every
 measure passes on its own (#88 removed `--control`, which waived a measure the grey control failed as badly, once every
