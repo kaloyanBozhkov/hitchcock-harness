@@ -169,6 +169,7 @@ def keys(o, shapes):
     for name, co in shapes.items():
         kb = o.shape_key_add(name=name, from_mix=False)
         kb.data.foreach_set('co', co.ravel())
+        kb.value = 0.0                               # a new key may start at 1: the GLB's weights are its values
         far[name] = round(float(np.linalg.norm(co - base, axis=1).max()) * 1000, 2)
     return far
 

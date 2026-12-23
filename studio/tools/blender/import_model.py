@@ -5,7 +5,7 @@ scripts/blender-runner/submit.py blender --script studio/tools/blender/import_mo
     .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01
         --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>]
 In this order: the file imported (FBX and OBJ with their importers' axis handling) and its meshes joined (every mesh's
-shape keys kept, by name: refused when one is lost), transforms applied; stood up and turned to face -Y (below); seams merged by distance (0.1 mm at the final scale, sharp edges kept
+shape keys kept, by name, each at 0: refused when one is lost), transforms applied; stood up and turned to face -Y (below); seams merged by distance (0.1 mm at the final scale, sharp edges kept
 from the custom normals); decimated (collapse) to the style's modelling.poly_budget when above it; scaled to the height,
 feet on z 0, x centred, the ankles on y 0; every Image Texture node set to the style's materials.texture_filter; the
 images packed. Measured with meshfit.py: the landmarks, the arm line and head_to_height against the style's (+-25 %).
@@ -174,8 +174,8 @@ def import_file(path):
 
 def join(new, name):
     """The file's meshes as one object at an identity transform (modifiers but armatures applied, but on a mesh with
-    shape keys, which Blender would drop; every mesh's shape keys kept, by name; no hh_* custom property, face.py's
-    marks); the rest removed. Refused when the join lost a shape key"""
+    shape keys, which Blender would drop; every mesh's shape keys kept, by name, each at 0; no hh_* custom property,
+    face.py's marks); the rest removed. Refused when the join lost a shape key"""
     meshes = [o for o in new if o.type == 'MESH']
     if not meshes:
         raise Refused('the file has no mesh')
@@ -208,6 +208,8 @@ def join(new, name):
     mesh.name = mesh.data.name = name
     for k in [k for k in mesh.keys() if k.startswith('hh_')]:   # face.py's marks (hh_face ...) are never imported
         del mesh[k]
+    for kb in (mesh.data.shape_keys.key_blocks if mesh.data.shape_keys else ()):
+        kb.value = 0.0                                          # every key at rest (a glTF's weights may be 1): the basis is the model
     lost = [k for k in names if k not in key_names(mesh)]
     if lost:
         raise Refused(f'the import dropped the shape keys {", ".join(lost)} (joining the file\'s meshes)')

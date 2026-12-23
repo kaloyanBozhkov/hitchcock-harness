@@ -72,7 +72,7 @@ map's first list of blink keys all there (blink shape_keys, blink_key the list),
 the blink, each tile keyed as #22 keys them. checks.mouth passes when each cue whose mix names keys moves the mouth
 MOVED or more and its front tile differs from X's over what the cues move; a blink that moves the eyes less, or looks
 like the open eyes, is not kept (blink none, face.json's blink.why). No card and no lids: the .blend is saved with
-every key at 0, its old face meshes removed (--again).
+every key at 0 (the mapped ones and the rest), its old face meshes removed (--again).
 checks.mouth: pass when every mouth measure holds, else fail with the reasons; face.json's checks.lids says the same of
 the lids. Lids that fail are not kept: the .blend is saved without them, face.blink is none (face.json's blink.why
 gives the reasons) and the run's line says fail. The sheet still shows them (its blink tile), to see why.
@@ -1248,6 +1248,7 @@ def run_keys(A, rec, n, folder, style, body, fmap, keys, info, t0):
     mesh lacks dropped, with a WARN), the blink its blink keys (key_blink()); measured (key_moves(): each cue's mix and
     the blink against the rest) and shown (key_sheet()); the record's face and checks.mouth written, the .blend saved
     with every key at 0. Returns the exit code"""
+    set_keys(body, set(keys), {})                    # every key at 0, the rest (#22 keys the mapped ones)
     shapes, lost, blink = key_face(fmap, keys)
     mode, why_b, warn = key_blink(style, A.no_blink, blink, fmap)
     blink = blink if mode == 'shape_keys' else None
