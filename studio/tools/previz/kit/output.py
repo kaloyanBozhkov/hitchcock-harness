@@ -14,6 +14,8 @@
   --build                     only build the scene (with setup(reuse=True): and save it for the next runs); prints BUILD DONE
   (none)                      the take: frames -> OUTDIR/<G>-previz-take-N.mp4 (+ .json: shots, shot_plan, moves, lines) + .blend; the shots file
   --grey (with any mode) every surface one grey, every light white; --res <short side> --samples <n> --exposure <EV>
+In beauty mode (--beauty draft|final) each mode but --build first bakes every bound rig of its own to keys, once (kit/cast.py
+bake_all(): path C's external rigs, their follow printed), after the saved build.
 The shots file (for the pre-submit check): <G>-shots.json in the generation's folder (generations/<G>, else blocks/<G>, as the check finds it):
 {"duration": s, "shots": [{"id": "1", "t0", "t1", "in_frame": [...]}, ...]}, merged into an existing file by id (its other keys
 kept; shots this previz no longer has move to "retired_shots")."""
@@ -161,6 +163,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
         from . import reuse as _reuse
         _reuse.save(dict(panels=panels, moves=moves, lines=lines, points=points, extra=extra, header=header))
     if has('--build'): print('BUILD DONE', G); sys.exit(0)
+    from . import cast as _cast
+    if _cast.beauty(): _cast.bake_all()   # beauty: each bound rig of its own baked to keys once per take (path C), before any mode
     moves = _norm_moves(moves); lines = _norm_lines(lines)
     if has('--panel-times'):
         panels = [(x.split(':')[0], float(x.split(':')[1])) for x in arg('--panel-times').split(',')]

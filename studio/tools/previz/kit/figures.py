@@ -203,6 +203,8 @@ def remove_figure(fig):
         except ReferenceError:          # already removed with an earlier entry (a prop that is also a child of the rig)
             pass
     FIGS.pop(nm, None)
+    from . import cast as _cast
+    _cast.RIGGED.pop(nm, None)
 def group(tag):
     """the figures of a group of the location's shared file ('CROWD', 'QUEUE'), as (arm, T) tuples, in their file order"""
     tag = str(tag).upper()

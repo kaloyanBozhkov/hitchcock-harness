@@ -15,6 +15,15 @@ flag then takes BAKER from the cast list (kit/cast.py: the swap) and measures th
 --model C01@N: pins BAKER to v<N> of the film's own C01 in <film>/blender/cast.json (rewritten, its other pins kept) and
 runs in --beauty draft (the swap: a rigged version, tools/blender/rig.py). Its figure-check.json and rig-sheet.png are
 copied to v<N>/check/.
+A path C version (rig.kind external, #13) needs no control: the hidden mannequin is the control, in the same run. Its
+own rig is bound and driven by kit/cast.py (swap_rig, retarget) and baked once by run(); it gates follow.worst_deg <= 3
+(each driven bone's turn from its corrected rest against its kit bone's from rest, every 12 frames of the take, after
+the bake: cast.follow()), follow.hips_m <= 0.01 (the driven hips' head from the kit's), follow.constraints_left 0 and
+beauty.mannequin_parts_visible 0, with the kit's own measures (the mannequin's bones) as ever. The author's skin is
+reported, never gated (#13 Q2): its edge stretch (rig.edge_stretch_p99, _p999 and _max, worst and at each sheet pose,
+beside path B's limits) and the measures on its mesh (the floor: walk.lowest_point, lie.*_lowest; sit.thigh_low,
+stand.mesh_top, hands.lap_*, eyes.ray_to_face), its vertex groups read as the kit bone each rig bone rides.
+Every beauty run gates beauty.mannequin_parts_visible 0 (cast.mannequin(): no grey part or armature renders).
 --preview C01@N: a rig preview (rig.py --preview: v<N>/preview/, bound even past its gates) looked at, never cast: the
 figure is built in the preview's proportions and its mesh swapped in by kit/cast.py's swap() (bind() refuses a preview;
 blender/cast.json is not touched), in --beauty draft, measured as --model is; its figure-check.json says "preview" (the
@@ -169,9 +178,13 @@ PV = preview(os.path.abspath(arg('--film')), PREVIEW) if PREVIEW else None
 setup('FIGCHK-' + NAME, T_END, title='figure check ' + NAME)
 R = room(KITCHEN, name='L01')
 M = {}                       # the measures: name -> dict(value, limit, pass[, note])
+C_RIG = None                 # a path C figure's kit/cast.py RIGGED entry: its skin's measures reported, not gated (#13 Q2)
+ON_SKIN = ('sit.thigh_low', 'sit.hanging_foot', 'stand.mesh_top', 'walk.lowest_point', 'hands.lap_', 'eyes.ray_to_face', 'rig.')
 
 
 def measure(name, value, limit, ok, note=None):
+    if C_RIG and (name.startswith(ON_SKIN) or (name.startswith('lie.') and name.endswith('_lowest'))):
+        limit, ok = 'reported (%s for the kit\'s own rigs; path C gates the follow, #13 Q2)' % limit, True
     M[name] = dict(value=None if value is None else (round(value, 4) if isinstance(value, float) else value), limit=limit, ok=bool(ok))
     if note: M[name]['note'] = note
 
@@ -208,7 +221,8 @@ if rec is not None:          # a proportioned figure builds in about the mannequ
     measure('speed.build_ratio', t_build['proportioned'] / t_build['mannequin'], '<= 1.2', t_build['proportioned'] <= 1.2 * t_build['mannequin'],
             '%.3f s against %.3f s' % (t_build['proportioned'], t_build['mannequin']))
 arm, T = figure('BAKER', height=h or (body.record_height(rec) if fig_rec else None), proportions=fig_rec or rec)
-P = _body(arm); s = arm.scale[0]; HT = FIGS['BAKER']['height']
+P = _body(arm); s = arm.scale[0]; HT = FIGS['BAKER']['height']; C_RIG = kcast.RIGGED.get('BAKER')
+KIT_OF = (C_RIG or {}).get('kit_of', {})    # a path C rig's bones (its vertex groups) to the kit bone each rides
 
 
 def kit_rest(mesh):
@@ -250,8 +264,8 @@ if PV:
     kcast.swap(arm, 'BAKER', PV[1], PV[0], 'preview %s v%d (%s)' % (PV[0]['id'], PV[0]['version'], PV[0]['preview']), PV[0]['rig']['kind'])
 for o in arm.children:
     if o.type == 'MESH' and o.parent_type == 'BONE' and o.hide_render: o.hide_viewport = True
-CHAR = [o for o in arm.children if o.get('character') and not faces.is_face(o)]   # the body: face.py's meshes apart
-FACE = [o for o in arm.children if o.get('character') and faces.is_face(o)]
+CHAR = [o for o in arm.children_recursive if o.get('character') and not faces.is_face(o)]   # the body: face.py's meshes apart
+FACE = [o for o in arm.children_recursive if o.get('character') and faces.is_face(o)]
 PARTS = CHAR or [o for o in arm.children if o.type == 'MESH' and not o.hide_render]
 
 
@@ -326,7 +340,7 @@ def group_parts(bones):
     if CHAR:
         out = []
         for o in CHAR:
-            idx = {g.index for g in o.vertex_groups if g.name in bones}
+            idx = {g.index for g in o.vertex_groups if KIT_OF.get(g.name, g.name) in bones}
             dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg); me = e.to_mesh()
             keep = [i for i, v in enumerate(o.data.vertices) if any(g.group in idx and g.weight > 0.5 for g in v.groups)]
             co = np.array([tuple(e.matrix_world @ me.vertices[i].co) for i in keep]) if keep else np.zeros((0, 3)); e.to_mesh_clear(); out.append(co)
@@ -565,6 +579,17 @@ if kcast.beauty():
     vis = [o.name for o in bpy.data.objects if o.type == 'MESH' and not o.hide_render and (any(m and m.name.startswith('grey-figure') for m in o.data.materials) or o.name.startswith(('BAKER-skull', 'BAKER-face', 'BAKER-chest')))]
     measure('swap.no_grey_parts_visible', len(vis), '0', not vis, ', '.join(vis[:5]) or None)
     measure('swap.bound', len(CHAR), '>= 1 character mesh', len(CHAR) >= 1)
+    seen_ = kcast.mannequin(arm, 'BAKER')
+    measure('beauty.mannequin_parts_visible', len(seen_), '0 (its grey parts and armatures)', not seen_, ', '.join(seen_[:5]) or None)
+FOLLOW = (C_RIG or {}).get('baked')          # path C: the bake's follow (kit/cast.py), every FOLLOW_EVERY frames of the take
+if C_RIG:
+    f_ = FOLLOW or {}
+    measure('follow.worst_deg', f_.get('worst_deg'), '<= 3 (each driven bone\'s turn against its kit bone\'s, every %d frames)' % kcast.FOLLOW_EVERY,
+            bool(f_) and f_['worst_deg'] <= 3, '%s at frame %s' % (f_.get('bone'), f_.get('frame')) if f_ else 'not baked')
+    measure('follow.hips_m', f_.get('hips_m'), '<= 0.01 (the driven hips\' head from the kit\'s)', bool(f_) and f_['hips_m'] <= 0.01,
+            'at frame %s' % f_.get('hips_frame') if f_ else None)
+    measure('follow.constraints_left', f_.get('constraints_left'), '0 after the bake', bool(f_) and f_['constraints_left'] == 0,
+            'keys %s' % f_.get('keys') if f_ else None)
 
 # ---------------------------------------------------------------- the rig: a bound character's tear metrics
 PIN = kcast.pinned(S.film, 'BAKER') if CHAR and not GLB and not PV else None
@@ -673,8 +698,25 @@ if (PIN_FACE or {}).get('mouth') == 'shape_keys':     # the shape-key route (#89
                 moved_ >= faces.MOVED, 'cue %s: %s' % (cue_, faces.key_label(PIN_FACE['shapes'][cue_])))
 
 
+if C_RIG and CHAR:            # path C: the author's skin, its stretch reported beside path B's limits (#13 Q2), worst and at each sheet pose
+    LIM_B = meshfit.LIMITS['auto_weights']; short_ = meshfit.SHORT['auto_weights']
+    skin = [(o, rigs.verts(o) * o.matrix_world.to_scale()[0], rigs.edges_of(o.data)) for o in CHAR]
+    for where, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
+        S.sc.frame_set(fr)
+        got = {k_: 1.0 for k_ in ('edge_stretch_max', 'edge_stretch_p999', 'edge_stretch_p99')}
+        for o, rest_, edges_ in skin:
+            posed_ = np.asarray(rigs.posed_verts(o)) * o.matrix_world.to_scale()[0]
+            for k_, q_ in (('edge_stretch_max', 100), ('edge_stretch_p999', 99.9), ('edge_stretch_p99', 99)):
+                got[k_] = max(got[k_], meshfit.edge_stretch(rest_, posed_, edges_, q_, least=short_))
+        for k_, v in got.items():
+            worst(k_, v, where, fr=fr)
+        if not where.startswith('frame '): measure('rig.edge_stretch_p99@%s' % where, got['edge_stretch_p99'], '<= %g' % LIM_B['edge_stretch_p99'], True)
+    for k_ in ('edge_stretch_max', 'edge_stretch_p999', 'edge_stretch_p99'):
+        lim = LIM_B.get(k_)
+        measure('rig.' + k_, RIG[k_][0], 'reported' if lim is None else '<= %g' % lim, True, 'worst at %s; the author\'s weights' % RIG[k_][1])
+
 WORST_EDGES = None           # the worst rig.edge_stretch_max frame's 20 most stretched edges
-if CHAR and fit_rec and RIG.get('edge_stretch_max', (0, 0, 0, None))[3]:
+if CHAR and fit_rec and not C_RIG and RIG.get('edge_stretch_max', (0, 0, 0, None))[3]:
     fr = RIG['edge_stretch_max'][3]; S.sc.frame_set(fr)
     rows = [x for lay in lays for x in rigs.worst_edges(lay, rigs.posed_verts(lay.mesh), KIND)]
     WORST_EDGES = dict(frame=fr, edges=sorted(rows, key=lambda x: -x['ratio'])[:20])
@@ -731,7 +773,7 @@ with open(outj, 'w') as fh:
                    'preview %s' % PREVIEW if PREVIEW else (PROP or 'mannequin'), **({'preview': PV[0]['preview'], 'preview_failed': PV[0]['failed']} if PV else {}),
                    height=HT, scale=s, proportions=None if P['mannequin'] else {k_: P[k_] for k_ in ('hip_h', 'leg', 'arm', 'ankle_h', 'thigh_r', 'head_len', 'eyes')},
                    rig_kind=KIND, extents=EXTENTS, build_s=t_build,
-                   bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, worst_edges=WORST_EDGES, failed=failed, out_of_reach=out_of_reach, measures=M, stills=stills, sheet=sheet), fh, indent=1)
+                   bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, worst_edges=WORST_EDGES, follow=FOLLOW, failed=failed, out_of_reach=out_of_reach, measures=M, stills=stills, sheet=sheet), fh, indent=1)
 if PINNED:
     vck = os.path.join(PINNED[2], 'check'); os.makedirs(vck, exist_ok=True)
     for f_ in (outj, sheet): shutil.copyfile(f_, os.path.join(vck, os.path.basename(f_)))
