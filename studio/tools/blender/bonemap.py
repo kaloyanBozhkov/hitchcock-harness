@@ -12,8 +12,11 @@ family of a rig a model kept (import_model.py --keep-rig) and drives it from the
     drive(m) -> {kit bone: source bone}    the bone that takes each kit bone's turn (the map's drive, else its first)
     rides(groups, parents)                 {each rig bone: the kit bone it rides (its group's, else its nearest
                                            mapped parent's), None for none}: the weights' kit bones
-    loose(groups, parents)                 {kit bone: its bones no other bone of the map carries}: path C's bind places
-                                           each from the kit (the hips' top; a Rigify DEF bone hung from an ORG one)
+    helpers(groups, drive, parents, heads, deform)   {a bone left out at a driven bone's head: its kit bone} (twist
+                                           and aim bones beside the arm or the leg, VRoid's J_Aim_)
+    loose(groups, parents, drive)          {kit bone: its bones its own bones do not carry}: path C turns each with its
+                                           kit bone and places each from the kit (the hips' top; a Rigify DEF bone hung
+                                           from an ORG one; a helper)
     clashes(m, names)                      the rig's names the map's strip makes one (a WARN)
     sides(joints) -> str | None            why a rig's left and right are not the kit's (+x the left), or None
     vrm_names(path) -> {human bone: node}  a .vrm's own humanoid table (VRM 0.x or 1.0), None without one
@@ -36,6 +39,7 @@ MAPS = os.path.join(HERE, 'bonemaps')
 MIRROR = 0.01                                       # mapped joints this far from mirrored (m) are symmetrised (body.check)
 CHAIN = {'hips': 'spine', 'spine': 'neck', 'neck': 'head', 'uarm': 'farm', 'farm': 'hand', 'thigh': 'shin', 'shin': 'foot'}
 HUMANOID = ('vrm',)
+HELPER = 0.001                                      # a bone this close (m) to a driven bone's head helps it (helpers)
 HINT = 'add a bone map (bonemaps/<id>.json), or keep it as its own rig (#76: animals, creatures, own clips)'
 
 
@@ -183,18 +187,35 @@ def rides(gmap, parents):
     return out
 
 
-def loose(gmap, parents):
-    """{kit bone: its bones in gmap that no other bone of the map carries}: their parents, up to the top, are none of the
-    map's bones (the hips' top bone; a Rigify DEF bone hung from an ORG one, whose constraints the bind removes). The
-    bind gives each one its own place from the kit (path C's Copy Location; kit/cast.py retarget)"""
-    mapped = {b for bs in gmap.values() for b in bs}
+def helpers(gmap, drive, parents, heads, deform, within=None):
+    """{a deform bone the map leaves out: the kit bone it helps}: its head within `within` (m, HELPER) of a kit bone's
+    driven bone's head (drive: kit bone to the rig's bone; heads: {bone: [x, y, z]}) while it rides another kit bone or
+    none (rides()): a twist or aim bone beside the arm or the leg at its root, as VRoid's J_Aim_L_Shoulder and
+    J_Aim_L_UpperLeg (their VRM constraints are not imported). It goes with that kit bone's bones, so it turns with it"""
+    within = HELPER if within is None else within
+    kit, mapped, out = rides(gmap, parents), {b for bs in gmap.values() for b in bs}, {}
+    for b in parents:
+        if b in mapped or b not in deform:
+            continue
+        d, k = min((math.dist(heads[b], heads[drive[k]]), k) for k in gmap)
+        if d <= within and kit.get(b) != k:
+            out[b] = k
+    return out
 
-    def carried(b):
+
+def loose(gmap, parents, drive):
+    """{kit bone: its bones its own bones do not carry}: the driven bone (drive: kit bone to it) when no bone of the map is
+    above it (the hips' top; a Rigify DEF bone hung from an ORG one, whose constraints the bind removes); another of its
+    bones when the nearest bone of the map above it is none, or another kit bone's (a helper: it would turn with that
+    one). The rest correction turns each with its kit bone and the bind places each from the kit (kit/cast.py retarget)"""
+    col = {b: k for k, bs in gmap.items() for b in bs}
+
+    def above(b):
         p = parents.get(b)
-        while p is not None and p not in mapped:
+        while p is not None and p not in col:
             p = parents.get(p)
-        return p is not None
-    return {k: [b for b in bs if not carried(b)] for k, bs in gmap.items()}
+        return p
+    return {k: [b for b in bs if above(b) is None or (b != drive[k] and col[above(b)] != k)] for k, bs in gmap.items()}
 
 
 def vrm_names(path):

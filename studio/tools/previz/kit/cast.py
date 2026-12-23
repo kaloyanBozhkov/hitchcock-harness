@@ -28,7 +28,8 @@ drives it from the hidden mannequin: the rig's own clip (Meshy's one-frame Armat
 posed at check/rig.json's rest_correction and the figure at rest, one Empty per kit bone, riding that bone, at the driven
 bone's world matrix in that pose (so the Empty takes up the rolls, the rest poses and the rig's own unmirrored joints),
 and on each driven bone a Copy Rotation (world to world) from its Empty, on the hips' a Copy Location too (and on each
-bone check/rig.json lists as loose, no other mapped bone carrying it: a Rigify DEF bone hung from a control). The rig is
+bone check/rig.json lists as loose, its kit bone's own bones not carrying it: a Rigify DEF bone hung from a control,
+VRoid's twist helpers beside the arms). The rig is
 registered in RIGGED; run() (kit/output.py) calls bake_all() once per take in beauty mode, after the saved build and
 before any mode renders or writes facts: each rig is baked to plain keys over the take (a new action: the file's own is
 left as it is), its constraints cleared and its Empties deleted, and the follow measured (follow(): every kit bone's
@@ -299,19 +300,20 @@ def retarget(arm, key, rig, model):
     its rest correction and the figure at rest, for each kit bone an Empty riding it at its driven bone's world matrix in
     that pose, a Copy Rotation (world to world) from it on the driven bone, and on the hips' a Copy Location. A bone
     rest_correction lists as loose (rig.py: no other bone of the map carries it, as a Rigify DEF bone hung from an ORG
-    bone whose constraints swap_rig() removed) is placed from the kit too: a driven one gets the Copy Location as well,
-    another one an Empty of its own on its kit bone and both. Registers the rig in RIGGED (bake_all() bakes it per take)"""
+    bone whose constraints swap_rig() removed; a twist helper beside the arm) is posed at its own rest correction and
+    placed from the kit too: a driven one gets the Copy Location as well, another one an Empty of its own on its kit
+    bone and both. Registers the rig in RIGGED (bake_all() bakes it per take)"""
     import bpy
     from mathutils import Matrix, Quaternion
     rc = rest_correction(key, model)
     drive = {k: rc[k]['bone'] for k in body.BONES}
-    loose = {k: rc[k].get('loose', [drive[k]] if k == 'hips' else []) for k in body.BONES}   # (a record before 13c: the hips')
+    loose = {k: rc[k].get('loose', {drive[k]: rc[k]['quaternion']} if k == 'hips' else {}) for k in body.BONES}   # (before 13c: the hips')
     miss = sorted(({c['bone'] for c in rc.values()} | {b for bs in loose.values() for b in bs}) - set(rig.pose.bones.keys()))
     if miss: raise CastError('%s: model %s v%d\'s rig has no bone %s (check/rig.json\'s rest_correction names it)' % (key, model['cid'], model['version'], ', '.join(miss)))
     if rig.animation_data: rig.animation_data.action = None; rig.animation_data.use_nla = False   # (its clips, as NLA strips too)
     for pb in rig.pose.bones: pb.matrix_basis = Matrix.Identity(4)
-    for c in rc.values():
-        pb = rig.pose.bones[c['bone']]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = Quaternion(c['quaternion'])
+    for b, q in [(c['bone'], c['quaternion']) for c in rc.values()] + [(b, q) for bs in loose.values() for b, q in bs.items()]:
+        pb = rig.pose.bones[b]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = Quaternion(q)
     pos = arm.data.pose_position; arm.data.pose_position = 'REST'
     bpy.context.view_layer.update()
     empties = []; K0, F0 = [], []
@@ -331,7 +333,7 @@ def retarget(arm, key, rig, model):
         K, W = ride('%s-drive-%s' % (key, k), k, rig.pose.bones[drive[k]],
                     ('COPY_ROTATION',) + (('COPY_LOCATION',) if k == 'hips' or drive[k] in loose[k] else ()))
         K0.append(_rot(K)); F0.append(_rot(W))
-        for b in [b for b in loose[k] if b != drive[k]]:    # a bone of the kit bone's no other mapped bone carries
+        for b in [b for b in loose[k] if b != drive[k]]:    # a bone of the kit bone's its own bones do not carry
             ride('%s-carry-%s' % (key, b), k, rig.pose.bones[b], ('COPY_ROTATION', 'COPY_LOCATION'))
     hips = (arm.matrix_world @ arm.data.bones['hips'].head_local - rig.matrix_world @ rig.pose.bones[drive['hips']].head).length
     arm.data.pose_position = pos
