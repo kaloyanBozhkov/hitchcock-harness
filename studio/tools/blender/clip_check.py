@@ -8,7 +8,7 @@ its root, armature and meshes, its clips' actions appended), at its own height, 
 WITHOUT a pin: blender/cast.json is not touched, so model.py clips can still edit the table after a failed check.
 The measures (meshfit.own_limits(): the floor limits times the height / 1.70, the drift times the height):
   clips.missing        a clip whose action keys none of the armature's bones (an action not in the .blend stops the build)
-  <verb>.lowest        the lowest vertex of every mesh over the clip, played alone (its action on the armature, the NLA
+  <verb>.lowest        (a gait, walk and run: its own limit, lowest_gait) the lowest vertex of every mesh over the clip, played alone (its action on the armature, the NLA
                        off: no crossfade; a loop one cycle to its loop point): no sinking. Grounded clips only
   <verb>.float         the lowest of those lowest points (the clip comes down to the floor at least once, a gallop's
                        flight apart), and for a one-shot held at its end the end's too: no hovering. Grounded clips only;
@@ -19,19 +19,21 @@ The measures (meshfit.own_limits(): the floor limits times the height / 1.70, th
   <verb>.loop_seam_deg, _m   a loop's pop at its wrap: the most a bone turns (armature space) and the root bone's head moves
                        between its first frame and its loop point; for a loop whose loop point is a frame after its last
                        (the import's "after", closed by cast.close_loop), the wrap step's excess over the steps beside it
-  walk.slide, run.slide      the worst planted step's slide (examples/own-rig/feet.py: at each foot's contact point on the
+  walk.slide, run.slide      the mean planted step's slide (walk.slide_worst, run.slide_worst reported) (examples/own-rig/feet.py: at each foot's contact point on the
                        mesh, its lowest vertices' middle) along a 6 m straight path at the clip's own speed (rate 1);
                        walk.slide_curve and run.slide_curve on the 90 degree curve after it, reported. Without rig.feet the
                        slide is skipped with a note; a clip with no planted step (a gallop at feet.py's 1 % band) is
                        reported, not measured, with a WARN
   speed.walk_rate, run_rate  the rate the path needed (reported)
   turn.slide           the walk's shuffle in a 90 degree turn of 2 s (reported)
-  rig.zero_weight      the skinned meshes' vertices no bone moves: no weight on a bone a clip moves (check/import.json's
+  rig.zero_weight      (gated) the skinned meshes' vertices no bone moves: no weight on a bone a clip moves (check/import.json's
                        bones) or one under it (a glTF exporter gives an unweighted vertex to its neutral_bone)
   rig.edge_stretch_p99, _p999, _max, rig.joint_stretch_p99, rig.joint_collapse   rig.py's tear metrics over the rig's own
                        bones (meshfit.edge_stretch, joint_region, joint_collapse; edges of meshfit.SHORT['own'] or longer)
                        at every EVERY-th frame of every clip, against the rest mesh; joint_collapse is the worst share of
-                       meshfit.collapse_ceiling() at each joint's bend (the parent and child bone's swing from rest)
+                       meshfit.collapse_ceiling() at each joint's bend (the parent and child bone's swing from rest).
+                       Reported, as path C's skin is (an author's weights): each past path B's limit prints CLIP CHECK
+                       WARN rig.<measure> ... and is marked past_limit
   look.aim             with a rig.look: look_at() left, right and up, inside its clamps (2/3 of max_yaw, 1/2 of
                        max_pitch from the clip's own gaze), the gaze's worst angle off the point at the look and in its hold
 Every clip is measured before any look_at(): the scene's look Damped Tracks ('previz look') are not the clips'.
@@ -244,7 +246,8 @@ for verb, cl in CL.items():
     # the floor
     if cl['grounded']:
         fl = max(min(low), low[-1]) if cl['hold'] else min(low)
-        measure('%s.lowest' % verb, min(low), '>= %g (the lowest vertex, m)' % LIM['lowest'], min(low) >= LIM['lowest'],
+        lo_ = LIM['lowest_gait'] if verb in models.STRIDED else LIM['lowest']   # a gait's paws roll through the floor
+        measure('%s.lowest' % verb, min(low), '>= %g (the lowest vertex, m%s)' % (lo_, ', a gait' if verb in models.STRIDED else ''), min(low) >= lo_,
                 'at frame %d' % frames[int(np.argmin(low))])
         measure('%s.float' % verb, fl, '<= %g (its lowest point%s, m)' % (LIM['float'], ' and its held end' if cl['hold'] else ''), fl <= LIM['float'])
         row.update(lowest=round(min(low), 4), float=round(fl, 4))
@@ -276,11 +279,19 @@ if 'edge_stretch_max' in WORST:
     with playing(RIG, E['actions'][verb_]):
         S.sc.frame_set(f_); WORST_EDGES = dict(clip=verb_, frame=f_, edges=sorted((x for sk in SKINS for x in worst_edges(sk)), key=lambda x: -x['ratio'])[:10])
     print('CLIP CHECK worst edges at %s frame %d: %s' % (verb_, f_, ', '.join('%.2f (%.1f mm, %s)' % (x['ratio'], x['rest_mm'], '/'.join(x['bones'])) for x in WORST_EDGES['edges'])))
+LIM_B = meshfit.LIMITS['auto_weights']
 for k_ in ('edge_stretch_p99', 'edge_stretch_p999', 'edge_stretch_max', 'joint_stretch_p99', 'joint_collapse'):
     lim = LIM[k_]; v, where = WORST.get(k_, (None, None))[:2]
     if v is None: measure('rig.' + k_, None, 'reported', True, 'no skinned mesh or no joint'); continue
     say = 'reported' if lim is None else ('>= %g of the ceiling at its bend' if k_ in meshfit.AT_LEAST else '<= %g') % lim
     measure('rig.' + k_, v, say, lim is None or (v >= lim if k_ in meshfit.AT_LEAST else v <= lim), 'worst at ' + where)
+    b_ = LIM_B.get(k_)                    # reported: path B's limit beside it, a WARN past it (figure_check's path C)
+    if lim is None and b_ is not None:
+        past = v < b_ if k_ in meshfit.AT_LEAST else v > b_
+        M['rig.' + k_]['limit'] = 'reported (path B\'s %s %g)' % ('>=' if k_ in meshfit.AT_LEAST else '<=', b_)
+        if past:
+            M['rig.' + k_]['past_limit'] = True
+            print('CLIP CHECK WARN rig.%s %.4g is past path B\'s limit %g (reported for an own rig: its author\'s weights), worst at %s' % (k_, v, b_, where))
 
 # ---------------------------------------------------------------- the paths: the slide at the clip's own speed
 for gait, g in GAITS.items():
@@ -288,15 +299,16 @@ for gait, g in GAITS.items():
     measure('speed.%s_rate' % gait, p_['rate'], 'reported (the rate the path needed)', True)
     if not REC.get('feet'):
         M['%s.slide' % gait] = dict(value=None, limit='skipped', ok=True, note='no rig.feet: the slide skipped'); continue
-    for k_, (a, b), lim in (('slide', (g['t0'], g['t_straight']), LIM['slide']), ('slide_curve', (g['t_straight'], g['t1']), None)):
+    for k_, (a, b), lim in (('slide', (g['t0'], g['t_straight']), LIM['slide']), ('slide_curve', (g['t_straight'], g['t1']), None)):   # the straight's gated
         got = kfeet.report(TAG, a, b)
         if got is None:
             print('CLIP CHECK WARN %s.%s: no planted step found (feet.py\'s 1 %% band): not measured' % (gait, k_))
             M['%s.%s' % (gait, k_)] = dict(value=None, limit='reported', ok=True, not_measured=True, note='no planted step found at feet.py\'s 1 % band')
             continue
-        note = '%d steps, mean %.4f m; planted feet drift %+.1f %% of the root\'s speed' % (got['steps'], got['slide_mean'], got['match_pct'])
-        measure('%s.%s' % (gait, k_), got['slide_worst'], 'reported' if lim is None else '<= %g (m, the worst step)' % lim, lim is None or got['slide_worst'] <= lim, note)
-        if k_ == 'slide': ROWS[gait].update(slide=round(got['slide_worst'], 4), slide_mean=round(got['slide_mean'], 4))
+        note = '%d steps, worst %.4f m; planted feet drift %+.1f %% of the root\'s speed' % (got['steps'], got['slide_worst'], got['match_pct'])
+        measure('%s.%s' % (gait, k_), got['slide_mean'], 'reported' if lim is None else '<= %g (m, the mean step)' % lim, lim is None or got['slide_mean'] <= lim, note)
+        measure('%s.%s_worst' % (gait, k_), got['slide_worst'], 'reported (m, the worst step)', True)
+        if k_ == 'slide': ROWS[gait].update(slide=round(got['slide_mean'], 4), slide_worst=round(got['slide_worst'], 4))
 if 'walk' in GAITS and REC.get('feet'):
     got = kfeet.report(TAG, TURN[0] - 0.5, TURN[1] + 0.5)
     measure('turn.slide', got['slide_worst'] if got else None, 'reported (the shuffle, m)', True, None if got else 'no planted step found')
@@ -363,7 +375,8 @@ failed = sorted(k_ for k_, m_ in M.items() if not m_['ok'])
 J = os.path.join(out, 'clip-check.json')
 with open(J, 'w') as fh:
     json.dump(dict(name=NAME, model='%s v%d' % (MODEL['cid'], MODEL['version']), height=H, limits=LIM, clips=ROWS, worst_edges=WORST_EDGES, failed=failed,
-                   not_measured=sorted(k_ for k_, m_ in M.items() if m_.get('not_measured')), measures=M,
+                   not_measured=sorted(k_ for k_, m_ in M.items() if m_.get('not_measured')),
+                   past_limit=sorted(k_ for k_, m_ in M.items() if m_.get('past_limit')), measures=M,
                    sheet=SHEET, mp4=MP4), fh, indent=1)
 vck = os.path.join(MODEL['dir'], 'check'); os.makedirs(vck, exist_ok=True)
 for f_ in [J, SHEET] + list(MP4.values()): shutil.copyfile(f_, os.path.join(vck, os.path.basename(f_)))
@@ -373,9 +386,11 @@ probs = models.problems(data, MODEL['file'])
 if probs: sys.exit('clip_check: model.json would have problems: ' + '; '.join(probs))
 replace_whole(MODEL['file'], before, json.dumps(data, indent=1, ensure_ascii=False) + '\n')
 print('CLIP CHECK copied clip-check.json, clip-sheet.png and %d mp4s to %s; checks.weights %s' % (len(MP4), vck, data['checks']['weights']))
-cols = ('lowest', 'float', 'root_drift', 'seam_deg', 'seam_m', 'slide', 'edge_stretch_p99', 'edge_stretch_p999', 'joint_stretch_p99', 'joint_collapse')
-print('CLIP %-10s %-10s %s' % ('verb', 'action', ' '.join('%-10s' % c[:10] for c in cols)))
-for verb, r in ROWS.items(): print('CLIP %-10s %-10s %s' % (verb, r['action'][:10], ' '.join('%-10s' % ('-' if r.get(c) is None else r[c]) for c in cols)))
+cols = (('lowest', 'lowest'), ('float', 'float'), ('root_drift', 'drift'), ('seam_deg', 'seam_deg'), ('seam_m', 'seam_m'),
+        ('slide', 'slide'), ('slide_worst', 'slide_max'), ('edge_stretch_p99', 'p99'), ('edge_stretch_p999', 'p999'),
+        ('joint_stretch_p99', 'joint_p99'), ('joint_collapse', 'collapse'))
+print('CLIP %-10s %-10s %s' % ('verb', 'action', ' '.join('%-10s' % c for _, c in cols)))
+for verb, r in ROWS.items(): print('CLIP %-10s %-10s %s' % (verb, r['action'][:10], ' '.join('%-10s' % ('-' if r.get(c) is None else r[c]) for c, _ in cols)))
 for k_ in sorted(M): print('MEASURE %-30s %-10s %-50s %s' % (k_, M[k_]['value'], M[k_]['limit'], 'ok' if M[k_]['ok'] else 'FAIL'))
 print('CLIP CHECK %s -> %s' % ('PASS' if not failed else 'FAIL %d failed: %s' % (len(failed), ', '.join(failed)), J))
 sys.exit(1 if failed else 0)

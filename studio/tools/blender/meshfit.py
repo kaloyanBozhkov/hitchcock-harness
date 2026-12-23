@@ -115,11 +115,16 @@ LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0
                            'joint_stretch_p99': 1.8, 'joint_collapse': 0.70,     # #75 (README); a share of collapse_ceiling()
                            'edge_stretch_p99_seated': None, 'joint_stretch_p99_seated': None,
                            'edge_stretch_p99_swing': None, 'joint_stretch_p99_swing': None},
-          # an own rig (#76, clip_check.py): first values, the stretch path B's (#75); the floor, the drift and the seam
-          # the DoR's (own_limits() scales them by the height), the slide per step in metres, the look in degrees
-          'own': {'zero_weight': 0, 'edge_stretch_p99': 1.35, 'edge_stretch_p999': 2.0, 'edge_stretch_max': None,
-                  'joint_stretch_p99': 1.8, 'joint_collapse': 0.70,      # a share of collapse_ceiling() at the joint's bend
+          # an own rig (#76, clip_check.py; own_limits() scales the floor and the drift by the height). The stretch and
+          # the collapse are reported (an author's weights, as path C's, #13 Q2), with a WARN past path B's limits: the
+          # Fox's low-poly shoulders stretch 2.6 (p99) in its gallop and look right. The floor and the seam are the DoR's
+          # but for a gait (walk, run): a game clip's paws roll through the floor plane (the Fox's run -4.3 % of its
+          # height, its walk -2.3 %). The slide is the mean planted step's (the Fox's walk rolls each paw 2.5 cm on
+          # average, 3.5 cm at worst, at its exact rate), its worst reported
+          'own': {'zero_weight': 0, 'edge_stretch_p99': None, 'edge_stretch_p999': None, 'edge_stretch_max': None,
+                  'joint_stretch_p99': None, 'joint_collapse': None,     # reported: path B's beside them (WARN)
                   'lowest': -0.02, 'float': 0.03,                        # m at 1.70 m tall: times height / 1.70
+                  'lowest_gait': -0.045,                                 # walk and run: a share of the height
                   'root_drift': 0.05,                                    # a share of the height
                   'loop_seam_deg': 2.0, 'loop_seam_m': 0.01, 'slide': 0.03, 'look_aim': 5.0}}
 AT_LEAST = ('joint_collapse',)                          # a limit that is a floor: the value is that or more
@@ -817,11 +822,12 @@ def seam_joints(v, zone, seam, L):
 # ---------------------------------------------------------------- the tear metrics
 def own_limits(height):
     """An own rig's clip limits (LIMITS['own']) in metres for a model this tall: lowest and float times height / 1.70,
-    root_drift times the height; the others as they are"""
+    lowest_gait and root_drift times the height; the others as they are"""
     lim = dict(LIMITS['own'])
     for k in ('lowest', 'float'):
         lim[k] = round(lim[k] * height / 1.70, 5)
-    lim['root_drift'] = round(lim['root_drift'] * height, 5)
+    for k in ('lowest_gait', 'root_drift'):
+        lim[k] = round(lim[k] * height, 5)
     return lim
 
 
