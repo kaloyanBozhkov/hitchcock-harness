@@ -6,28 +6,34 @@ sandbox, through the Mac's runner:
 The version (rig.kind own, tools/blender/import_model.py --own) is built as kit/clips.py builds it in a scene (cast.own_figure:
 its root, armature and meshes, its clips' actions appended), at its own height, in --beauty draft (its own materials),
 WITHOUT a pin: blender/cast.json is not touched, so model.py clips can still edit the table after a failed check.
-The measures (meshfit.own_limits(): the floor limits times the height / 1.70, the drift times the height):
+The film needs its previz/film.json (its fps and ratio); none is made here.
+The measures (meshfit.own_limits(): the floor limits times the height / 1.70, a gait's and the drift times the height):
   clips.missing        a clip whose action keys none of the armature's bones (an action not in the .blend stops the build)
-  <verb>.lowest        (a gait, walk and run: its own limit, lowest_gait) the lowest vertex of every mesh over the clip, played alone (its action on the armature, the NLA
-                       off: no crossfade; a loop one cycle to its loop point): no sinking. Grounded clips only
+  <verb>.lowest        the lowest vertex of every mesh over the clip, played alone (its action on the armature, the NLA
+                       off: no crossfade; a loop one cycle to its loop point): no sinking. Grounded clips only. A gait
+                       (walk, run) has its own floor, -0.045 of the height but never past -3 cm (meshfit.floor_limit)
   <verb>.float         the lowest of those lowest points (the clip comes down to the floor at least once, a gallop's
                        flight apart), and for a one-shot held at its end the end's too: no hovering. Grounded clips only;
                        grounded false (a fly) skips both with a note
   <verb>.root_drift    how far the root bone's head moves across the floor from the clip's first frame to its last (the
                        import's root_drift): gated for a loop (in place after the import's strip), reported for a one-shot
-                       (a sit moves its hips back over its feet by design)
+                       (a sit moves its hips back over its feet by design); <verb>.root_reach, the farthest it goes from
+                       the first frame, reported
   <verb>.loop_seam_deg, _m   a loop's pop at its wrap: the most a bone turns (armature space) and the root bone's head moves
                        between its first frame and its loop point; for a loop whose loop point is a frame after its last
                        (the import's "after", closed by cast.close_loop), the wrap step's excess over the steps beside it
-  walk.slide, run.slide      the mean planted step's slide (walk.slide_worst, run.slide_worst reported) (examples/own-rig/feet.py: at each foot's contact point on the
-                       mesh, its lowest vertices' middle) along a 6 m straight path at the clip's own speed (rate 1);
-                       walk.slide_curve and run.slide_curve on the 90 degree curve after it, reported. Without rig.feet the
-                       slide is skipped with a note; a clip with no planted step (a gallop at feet.py's 1 % band) is
-                       reported, not measured, with a WARN
+                       (meshfit.seam_excess). The note names the bone nearest the root with the most (meshfit.seam_worst)
+  walk.slide, run.slide      the mean planted step's slide (examples/own-rig/feet.py: at each foot's contact point on
+                       every skinned mesh, its lowest vertices' middle) along a 6 m straight path at the clip's own speed
+                       (rate 1); _worst, and _curve on the 90 degree curve after it, reported. Without rig.feet the slide
+                       is skipped with a note. A walk with no planted step or no contact vertices fails walk.slide; a run
+                       with none (a gallop at feet.py's 1 % band) is reported, not measured, with a WARN
   speed.walk_rate, run_rate  the rate the path needed (reported)
   turn.slide           the walk's shuffle in a 90 degree turn of 2 s (reported)
-  rig.zero_weight      (gated) the skinned meshes' vertices no bone moves: no weight on a bone a clip moves (check/import.json's
-                       bones) or one under it (a glTF exporter gives an unweighted vertex to its neutral_bone)
+  rig.zero_weight      the vertices no bone moves, of every mesh with an Armature modifier (one with no vertex group: all
+                       of them): no weight on a bone a clip moves (check/import.json's bones) or one under it (a glTF
+                       exporter gives an unweighted vertex to its neutral_bone). A bone moved only by IK or a constraint
+                       is not among them: its vertices count, falsely
   rig.edge_stretch_p99, _p999, _max, rig.joint_stretch_p99, rig.joint_collapse   rig.py's tear metrics over the rig's own
                        bones (meshfit.edge_stretch, joint_region, joint_collapse; edges of meshfit.SHORT['own'] or longer)
                        at every EVERY-th frame of every clip, against the rest mesh; joint_collapse is the worst share of
@@ -90,10 +96,9 @@ REC, H = MODEL['data']['rig'], float(MODEL['data']['height'])
 LIM = meshfit.own_limits(H)
 FACTS = kcast.own_facts(TAG, MODEL)
 CL = {v: kclips.clip(TAG, REC, FACTS, v) for v in REC['clips']}
-fj = os.path.join(FILM, 'previz', 'film.json')
-if not os.path.exists(fj):
-    os.makedirs(os.path.dirname(fj), exist_ok=True)
-    shutil.copyfile(os.path.join(TOOLS, 'previz', 'examples', 'own-rig', 'film.json'), fj)
+if not os.path.isfile(os.path.join(FILM, 'previz', 'film.json')):      # (never made here: a real film's is its own)
+    sys.exit('clip_check: %s has no previz/film.json (its fps and ratio): make the film first, or copy '
+             'tools/previz/examples/own-rig/film.json into a scratch film' % FILM)
 if not kcast.beauty(): core.ARGV.extend(['--beauty', 'draft'])
 FPS = Film(FILM).fps                # the scene's frames are the clips' own: a clip alone plays at its action's frames
 
@@ -137,7 +142,7 @@ if gone:                            # own_figure() would stop on it: said here a
     print('CLIP CHECK FAIL 1 failed: clips.missing (%s)' % ', '.join(gone)); sys.exit(1)
 fig, _ = kclips.figure(TAG, dict(P=body.MANNEQUIN, height=H, model=MODEL, own=True), H, False, None)
 E = FIGS[TAG]; RIG = E['rig']; MESHES = kclips._meshes(E)
-SKIN = [o for o in MESHES if o.vertex_groups and any(md.type == 'ARMATURE' for md in o.modifiers)]
+SKIN = [o for o in MESHES if any(md.type == 'ARMATURE' for md in o.modifiers)]   # (with no vertex group: nothing moves it)
 BONES = {b.name for b in RIG.data.bones}
 keyed = {v: {fc.data_path.split('"')[1] for fc in kcast.action_curves(E['actions'][v]) if fc.data_path.startswith('pose.bones["')} & BONES for v in CL}
 none_ = sorted(v for v, b in keyed.items() if not b)
@@ -216,6 +221,7 @@ def worst(k, v, where, verb, f):
 def worst_edges(sk, n=10):
     """the n most stretched edges of a skinned mesh as the rig poses it now (edges of meshfit.SHORT['own'] or longer):
     each one's ratio, rest length (mm) and the bones its two ends ride most"""
+    if not sk.names: return []
     a, r = meshfit.edge_ratios(sk.rest, rigs.posed_verts(sk.mesh) * sk.k, sk.edges); zone = sk.W.argmax(1)
     return [dict(ratio=round(float(r[i]), 3), rest_mm=round(float(a[i]) * 1000, 2), bones=[sk.names[zone[x]] for x in sk.edges[i]])
             for i in np.argsort(-np.where(a > meshfit.SHORT['own'], r, 0))[:n]]
@@ -226,6 +232,7 @@ def turn_deg(a, b): d = math.degrees(a.rotation_difference(b).angle); return min
 
 
 root_pb = RIG.pose.bones.get(REC.get('root') or '')
+DEPTH = {b.name: len(b.parent_recursive) for b in RIG.data.bones}
 for verb, cl in CL.items():
     act = E['actions'][verb]; f0, f1 = int(round(cl['a0'])), int(round(cl['a1']))
     after = cl['loop'] and FACTS[cl['action']].get('loop_point') == 'after'
@@ -246,8 +253,8 @@ for verb, cl in CL.items():
     # the floor
     if cl['grounded']:
         fl = max(min(low), low[-1]) if cl['hold'] else min(low)
-        lo_ = LIM['lowest_gait'] if verb in models.STRIDED else LIM['lowest']   # a gait's paws roll through the floor
-        measure('%s.lowest' % verb, min(low), '>= %g (the lowest vertex, m%s)' % (lo_, ', a gait' if verb in models.STRIDED else ''), min(low) >= lo_,
+        lo_ = meshfit.floor_limit(verb, LIM)                             # a gait's paws roll through the floor
+        measure('%s.lowest' % verb, min(low), '>= %g (the lowest vertex, m%s)' % (lo_, ', a gait' if verb in meshfit.GAITS else ''), min(low) >= lo_,
                 'at frame %d' % frames[int(np.argmin(low))])
         measure('%s.float' % verb, fl, '<= %g (its lowest point%s, m)' % (LIM['float'], ' and its held end' if cl['hold'] else ''), fl <= LIM['float'])
         row.update(lowest=round(min(low), 4), float=round(fl, 4))
@@ -257,18 +264,20 @@ for verb, cl in CL.items():
     far = float(np.linalg.norm((Rt[frames[-1]] - Rt[f0])[:2]))          # first frame to last, as the import's root_drift
     measure('%s.root_drift' % verb, far, '<= %g (m across the floor from its first frame)' % LIM['root_drift'] if cl['loop'] else 'reported (a one-shot)',
             far <= LIM['root_drift'] or not cl['loop'], None if root_pb else 'no rig.root bone: not measured')
+    reach = max(float(np.linalg.norm((Rt[f] - Rt[f0])[:2])) for f in frames)
+    measure('%s.root_reach' % verb, reach, 'reported (m: the farthest across the floor from its first frame)', True)
     row['root_drift'] = round(far, 4)
     # the seam
     if cl['loop'] and len(frames) >= 3:
         if after:                    # the wrap step (last frame to first) past the larger of the steps beside it
             a, b, c, d = frames[-2], frames[-1], f0, f0 + 1
-            deg = max(max(0.0, turn_deg(Q[b][n], Q[c][n]) - max(turn_deg(Q[a][n], Q[b][n]), turn_deg(Q[c][n], Q[d][n]))) for n in Q[c])
+            per = {n: meshfit.seam_excess(turn_deg(Q[b][n], Q[c][n]), turn_deg(Q[a][n], Q[b][n]), turn_deg(Q[c][n], Q[d][n])) for n in Q[c]}
             step = lambda x, y: float(np.linalg.norm(Rt[x] - Rt[y]))
-            m_ = max(0.0, step(b, c) - max(step(a, b), step(c, d)))
+            m_ = meshfit.seam_excess(step(b, c), step(a, b), step(c, d))
         else:
-            deg = max(turn_deg(Q[f1][n], Q[f0][n]) for n in Q[f0]); m_ = float(np.linalg.norm(Rt[f1] - Rt[f0]))
+            per = {n: turn_deg(Q[f1][n], Q[f0][n]) for n in Q[f0]}; m_ = float(np.linalg.norm(Rt[f1] - Rt[f0]))
         how = 'the wrap step past its neighbours (a loop point after its last frame)' if after else 'its loop point against its first frame'
-        bone_ = max(Q[f0], key=lambda n: turn_deg(Q[frames[-1]][n], Q[f0][n]))
+        deg, bone_ = meshfit.seam_worst(per, DEPTH)
         measure('%s.loop_seam_deg' % verb, deg, '<= %g (the most a bone turns: %s)' % (LIM['loop_seam_deg'], how), deg <= LIM['loop_seam_deg'], 'most at %s' % bone_)
         measure('%s.loop_seam_m' % verb, m_, '<= %g (the root bone\'s head)' % LIM['loop_seam_m'], m_ <= LIM['loop_seam_m'])
         row.update(seam_deg=round(deg, 3), seam_m=round(m_, 4))
@@ -284,12 +293,11 @@ for k_ in ('edge_stretch_p99', 'edge_stretch_p999', 'edge_stretch_max', 'joint_s
     lim = LIM[k_]; v, where = WORST.get(k_, (None, None))[:2]
     if v is None: measure('rig.' + k_, None, 'reported', True, 'no skinned mesh or no joint'); continue
     say = 'reported' if lim is None else ('>= %g of the ceiling at its bend' if k_ in meshfit.AT_LEAST else '<= %g') % lim
-    measure('rig.' + k_, v, say, lim is None or (v >= lim if k_ in meshfit.AT_LEAST else v <= lim), 'worst at ' + where)
+    measure('rig.' + k_, v, say, not meshfit.past_limit(k_, v, lim), 'worst at ' + where)
     b_ = LIM_B.get(k_)                    # reported: path B's limit beside it, a WARN past it (figure_check's path C)
     if lim is None and b_ is not None:
-        past = v < b_ if k_ in meshfit.AT_LEAST else v > b_
         M['rig.' + k_]['limit'] = 'reported (path B\'s %s %g)' % ('>=' if k_ in meshfit.AT_LEAST else '<=', b_)
-        if past:
+        if meshfit.past_limit(k_, v, b_):
             M['rig.' + k_]['past_limit'] = True
             print('CLIP CHECK WARN rig.%s %.4g is past path B\'s limit %g (reported for an own rig: its author\'s weights), worst at %s' % (k_, v, b_, where))
 
@@ -301,7 +309,10 @@ for gait, g in GAITS.items():
         M['%s.slide' % gait] = dict(value=None, limit='skipped', ok=True, note='no rig.feet: the slide skipped'); continue
     for k_, (a, b), lim in (('slide', (g['t0'], g['t_straight']), LIM['slide']), ('slide_curve', (g['t_straight'], g['t1']), None)):   # the straight's gated
         got = kfeet.report(TAG, a, b)
-        if got is None:
+        if got is None and gait == 'walk' and lim is not None:             # a walk plants its feet: a fault
+            measure('walk.slide', None, '<= %g (m, the mean step)' % lim, False, 'no planted step, or no contact vertices, found (feet.py\'s 1 % band)')
+            continue
+        if got is None:                                                      # a gallop may have none: not measured
             print('CLIP CHECK WARN %s.%s: no planted step found (feet.py\'s 1 %% band): not measured' % (gait, k_))
             M['%s.%s' % (gait, k_)] = dict(value=None, limit='reported', ok=True, not_measured=True, note='no planted step found at feet.py\'s 1 % band')
             continue

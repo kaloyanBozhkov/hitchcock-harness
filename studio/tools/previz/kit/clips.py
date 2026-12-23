@@ -26,8 +26,8 @@ points from its record (look.eyes carried by the look bone, its head, its head's
 hold bone's tail; the evaluated meshes' box). look_at() aims the look bone by a Damped Track (the neck taking NECK of the
 turn) toward a target riding the figure, corrected from look.eyes until the gaze is within AIM_DEG, within max_yaw and
 max_pitch; its influence is the target's keyed "look", so the armature's NLA stays the clips'. hold() rides the hold bone.
-For #95 (76d): the clip check measures the clips alone; a scene's look Damped Tracks ('previz look') on the look bone and
-its neck are not the clip, so clip_check.py builds its rig without them (or mutes them) before it measures.
+The clip check (#95, tools/blender/clip_check.py) measures the clips alone, each action played on the rig with the NLA
+off, and all of them before its first look_at(): the look's Damped Tracks ('previz look') do not exist yet.
 A stand-in: figure('REX', own=True, size=(length, width, height)) with no model pinned builds a grey box and head from
 those bounds; stand, walk (the root glides), turn and look_at work on it, every other helper says it shows when the model
 is pinned. A take with a stand-in can't reach Go (M5's precheck).
