@@ -139,7 +139,7 @@ class Facts(object):
 
     def own(self, n, cam, campos):
         """an own rig (#76) at the frame the scene is on, from its named points (clips.points()): its head, eyes, look and
-        whom it looks at, its edges (its box, root and feet) and fill, what it holds on its hold bone and the furniture on
+        whom it looks at, where its feet are, its edges (its box, root and feet) and fill, what it holds on its hold bone and the furniture on
         its root and feet; kind own and no hands. A stand-in is measured from its box and head"""
         from .clips import points
         e = FIGS[n]; arm = e['arm']
@@ -147,7 +147,7 @@ class Facts(object):
         if parts and all(o.hide_render for o in parts): return None
         P = points(n); look = e['record'].get('look') or {}
         d = self._sight(n, arm, cam, campos, P['head'], P['eyes'], P['top'], P['chin'], 1.0, ('-head', '-eye'), tuple(b for b in (look.get('bone'), look.get('neck')) if b))
-        d['kind'] = 'own'
+        d['kind'] = 'own'; d['feet'] = {b: list(self.proj(cam, p)) for b, p in P['feet'].items()}     # (rig.feet's tails)
         self._extent(d, cam, [P['head'], P['body'], P['hips']] + list(P['feet'].values()) + P['box'], P['body'])
         if d['tag'] != n: return d
         d['fill'] = round(fill_of(e['height'], max(0.05, self.proj(cam, P['body'])[2]), self._diag), 2)
