@@ -179,11 +179,12 @@ setup('FIGCHK-' + NAME, T_END, title='figure check ' + NAME)
 R = room(KITCHEN, name='L01')
 M = {}                       # the measures: name -> dict(value, limit, pass[, note])
 C_RIG = None                 # a path C figure's kit/cast.py RIGGED entry: its skin's measures reported, not gated (#13 Q2)
-ON_SKIN = ('sit.thigh_low', 'sit.hanging_foot', 'stand.mesh_top', 'walk.lowest_point', 'hands.lap_', 'eyes.ray_to_face', 'rig.')
+ON_SKIN = ('sit.thigh_low', 'sit.hanging_foot', 'stand.mesh_top', 'walk.lowest_point', 'eyes.ray_to_face', 'rig.')
 
 
 def measure(name, value, limit, ok, note=None):
-    if C_RIG and (name.startswith(ON_SKIN) or (name.startswith('lie.') and name.endswith('_lowest'))):
+    if C_RIG and (name.startswith(ON_SKIN) or (name.startswith('lie.') and name.endswith('_lowest')) or
+                  (name.startswith('hands.lap_') and name.endswith('_to_thigh_top'))):
         limit, ok = 'reported (%s for the kit\'s own rigs; path C gates the follow, #13 Q2)' % limit, True
     M[name] = dict(value=None if value is None else (round(value, 4) if isinstance(value, float) else value), limit=limit, ok=bool(ok))
     if note: M[name]['note'] = note

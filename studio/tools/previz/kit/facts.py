@@ -104,7 +104,7 @@ class Facts(object):
     # ------------------------------------------------------------ the figure at the current frame
     def figure(self, n, cam, campos):
         arm = FIGS[n]['arm']; s = arm.scale.z; mw = arm.matrix_world; pb = arm.pose.bones; P = _body(n)
-        parts = [o for o in arm.children if o.type == 'MESH']
+        parts = [o for o in arm.children_recursive if o.type == 'MESH']     # (a path C figure's body rides its own rig)
         if parts and all(o.hide_render for o in parts): return None
         H = lambda b, v: mw @ pb[b].matrix @ Vector(v)
         head_c, eyes, top, chin = (H('head', (0,) + tuple(P[k_])) for k_ in ('head_c', 'eyes', 'top', 'chin'))   # from its proportions
@@ -127,7 +127,7 @@ class Facts(object):
         for m in FIGS:
             if m == n: continue
             am = FIGS[m]['arm']
-            if am.hide_render and all(o.hide_render for o in am.children if o.type == 'MESH'): continue
+            if am.hide_render and all(o.hide_render for o in am.children_recursive if o.type == 'MESH'): continue
             hm = am.matrix_world @ am.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(m)['head_c'])); v = hm - eyes
             if v.length < 1e-3: continue
             a = math.degrees(face.angle(v.normalized()))
