@@ -13,7 +13,8 @@ The film (the golden's too: fixtures/golden/g_dog.json), made the same each time
 (--short: a Walk whose loop point is a frame after its last.) --try adds one call the kit refuses or warns about, before the
 rest: kneel, reach, head_turn, hands, grip (a humanoid's moves), fetch (act() with a verb it has no clip for), lie (a kit
 verb it has no clip for), seat (a sit on a seat's top), fast (4 m in 1 s: refused past 2.5x), warn (4 m in 3.5 s:
-2.3x, a WARN), act (act() on the humanoid BEN)."""
+2.3x, a WARN), act (act() on the humanoid BEN), sit_hands (a humanoid sit's hands), backwards (a walk that ends
+before it starts), eyes (eyes_world: #94's)."""
 import os, shutil, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE))); sys.path.insert(0, HERE); from kit import *
@@ -29,13 +30,15 @@ dog = figure('DOG', own=True, size=(0.98, 0.24, 0.6))       # the stand-in's bou
 A, B = (1.2, 2.5), (5.2, 2.5)
 
 TRY = _arg('--try')
-if TRY in ('kneel', 'reach', 'head_turn', 'hands', 'grip', 'fetch', 'lie', 'seat', 'fast', 'warn', 'act'):
+if TRY in ('kneel', 'reach', 'head_turn', 'hands', 'grip', 'fetch', 'lie', 'seat', 'fast', 'warn', 'act', 'sit_hands', 'backwards', 'eyes'):
     {'kneel': lambda: kneel(dog, 0.5, A, 0), 'reach': lambda: reach(dog, 0.5, 'R', (1.5, 2.5, 0.4)),
      'head_turn': lambda: head_turn(dog, 0.5, turn=20), 'hands': lambda: hands(dog, 0.5, 'front'),
      'grip': lambda: grip(prop_box('BALL', (0.1, 0.1, 0.1), at=(1.5, 2.2, 0.05)), dog, 'R', 0.5),
      'fetch': lambda: act(dog, 0.5, 'fetch'), 'lie': lambda: lie(dog, 0.5, A, 0),
      'seat': lambda: sit(dog, 0.5, (2.0, 2.0, 0.45, 0)), 'fast': lambda: walk(dog, [A, B], 0.0, 1.0),
-     'warn': lambda: walk(dog, [A, B], 0.0, 3.5), 'act': lambda: act(figure('BEN', height=1.8), 0.5, 'wag')}[TRY]()
+     'warn': lambda: walk(dog, [A, B], 0.0, 3.5), 'act': lambda: act(figure('BEN', height=1.8), 0.5, 'wag'),
+     'sit_hands': lambda: sit(dog, 0.5, A, hands='front'), 'backwards': lambda: walk(dog, [A, B], 3.0, 2.0),
+     'eyes': lambda: eyes_world(dog, 0.5)}[TRY]()
     if TRY == 'warn': sys.exit(0)
 elif TRY:
     sys.exit('g_dog: --try %s is not one of the refusals' % TRY)
