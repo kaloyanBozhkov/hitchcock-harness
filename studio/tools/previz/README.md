@@ -313,9 +313,11 @@ Its named points (`clips.points(fig, t)`), read by the facts, the cameras, `--pr
 the `root` bone's head; `body` the centre of its evaluated meshes' box; `feet` the `feet` bones' tails; `hold` the hold
 bone's tail. The facts give it its head, eyes, look, `looks_at` (a humanoid's `looks_at` names it too), `in_frame`,
 `head_covered`, its edges, `fill`, what it holds and the furniture on its root and feet, with `kind: "own"` and no hands; a
-shot's focus is its eyes (a focus Empty riding its look bone). `look.eyes` is the import's guess (the front of the head's
-vertices, two thirds up them): put a close shot on the eyes (`--project` with `('eyes', 'DOG')`) and correct them in
-`model.json` by hand when the point is off (the Fox's lands in front of its snout: its eyes are `[0, -0.41, 0.405]`).
+shot's focus is its eyes (a focus Empty riding its look bone). `look.eyes` is the import's guess (two thirds up the head's
+vertices, at the front of those about there: `tools/blender/README.md`, Import; a WARN when it is off the head's
+surface): put a close shot on the eyes (the facts' `eyes`, or `--project` with `('eyes', 'DOG')`) and correct them in
+`model.json` by hand when the point is off (the Fox's guess, `[0, -0.392, 0.436]`, is on its brow, 3.6 cm from the
+`[0, -0.41, 0.405]` found by hand).
 
 Playback: each helper adds a play; the NLA is laid out again from the plays (`clips.layout()`, plain Python, tested in
 `test_clips.py`). The base has a track per play, the newer above, each fading in over 0.25 s (its keyed influence) while
