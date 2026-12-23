@@ -30,7 +30,9 @@ from the studio folder with `.venv/bin/python`.
   is up, which way it faces, the landmarks, the arm line, the head), tested by `test_meshfit.py` and the app's
   `scripts/blender-meshfit-test.ts`; `import_check.py` checks it on the Mac with one model in five other forms.
 - `rig.py`: an imported version rigged to the kit's skeleton (Models, Rigging, below), path A rigid parts, path B
-  automatic weights, path D Meshy's weights; a Blender script. `figure_check.py --model C01@<N>` measures it in the kit.
+  automatic weights, path D Meshy's weights, or path C, a model's own humanoid rig by its bone map; a Blender script.
+  `bonemap.py` (the bone maps in `bonemaps/<id>.json`: the family check, the joints) is its plain-Python core, tested by
+  `test_bonemap.py` and the app's `scripts/blender-bonemap-test.ts`. `figure_check.py --model C01@<N>` measures it in the kit.
 - `face.py`: a rigged version's face, its mouth card and mouth images, or its own shape keys mapped (Models, Faces,
   below); a Blender script. `face_find.py` (the features on its face map) and `mouths.py` (the mouth art) are its numpy
   core, tested by `test_face.py` and the app's `scripts/blender-face-test.ts`; `facemaps/<id>.json` (`oculus`,
@@ -212,7 +214,7 @@ Resolution and fps are not style keys: they come from the film and the take name
 
 | Key | Type / allowed | Default | Meaning |
 |---|---|---|---|
-| `default` | `rigid_parts` \| `auto_weights` \| `external` | `auto_weights` | The path a model of this style tries first when it has no rig. A model with a rig of its own goes `external` whatever this says |
+| `default` | `rigid_parts` \| `auto_weights` \| `external` | `auto_weights` | The path a model of this style tries first when it has no rig. A model with a rig of its own goes `external` whatever this says: a version imported with `--keep-rig` is rigged by path C when `rig.py` is given no `--path` |
 
 ### `face`
 
@@ -272,11 +274,12 @@ beauty pass and the Model Workshop do, in later milestones.
 
 ```
 .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01 \
-    --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>]
+    --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>] \
+    [--keep-rig]
 .venv/bin/python tools/blender/model.py pick <film> <CID> <N>
 ```
 
-`import_model.py` turns what arrives in `model/source/` (`.glb`, `.gltf`, `.fbx`, `.obj`, `.blend`) into the next
+`import_model.py` turns what arrives in `model/source/` (`.glb`, `.gltf`, `.vrm`, `.fbx`, `.obj`, `.blend`) into the next
 version, in the normal form every later step (rig, face, beauty) starts from:
 
 1. imported (FBX and OBJ with their importers' axis handling) and its meshes joined, transforms applied; every
@@ -304,10 +307,35 @@ version, in the normal form every later step (rig, face, beauty) starts from:
 The height is `--height`, else the `film.json` cast height of the tag `blender/cast.json` pins to the CID; else it is
 refused. The style is the film's frozen one, or `--style` for a film without one. The provenance is the receipt beside
 the file (`<stem>.fal.json`, `generated`; a WARN when the catalogue marks its endpoint `"characters": false`, as
-TRELLIS 2), else `--provenance`, else `user` with the file's name. `rig` and `face` are
-`null`; `weights` and `mouth` stay `not_run`.
+TRELLIS 2), else `--provenance`, else `user` with the file's name. A rigging job's receipt (Meshy rigging, path D's) is
+not a generation: the provenance is that of the version whose rig-in file it rigged (`<CID>-v<N>-rig-in.glb` in its
+inputs; the `.blend` holds the same mesh), its turn 0 (rule `rig-in`: that file faces -Y), and its cost becomes
+`rig.paid` at `rig.py --path C`. `rig` and `face` are `null`; `weights` and `mouth` stay `not_run`.
 
-It writes `v<N>/<CID>-model-v<N>.blend` (the mesh only, at an identity transform, in metres), `v<N>/model.json`,
+**`--keep-rig`** (path C, #13; a rig of your own, #76) keeps the file's rig instead of dropping it:
+
+- the file needs exactly one armature and at least one mesh it deforms; no armature, two, or a mesh it does not deform
+  (it would not follow the rig) is refused by name;
+- the armature, the meshes it deforms (their weights, their shape keys, each at 0) and every action are kept; the
+  meshes are joined only when none has shape keys, and each is the armature's child at an identity transform;
+- nothing is applied: the up, the turn, the scale to the height and the move are measured on the meshes at rest in the
+  world, as above, and set as one matrix on the armature object, over its own (an FBX's 0.01 and its turn too). So the
+  actions' keys stay valid, and the rig is the author's;
+- seams are merged by distance as above; the mesh is never decimated ("over the style's poly budget, kept: a rigged
+  mesh", a WARN);
+- `check/import.json` gets a `rig` block: the armature's name, its bones (parent, rest head and tail in metres in the
+  kit's frame, deform), the meshes (vertices, shape keys, skinning), the actions (frame range and the root bone's motion
+  over it: forward, side and up), the normalising `matrix` and its `scale`, and the rigged file's `receipt`. Without
+  `--keep-rig` it is `rig: null`;
+- `model.json` is as any import's: `rig: null`, the landmarks' `proportions` and `checks.proportions` (path C does not
+  need them: it makes its own from the rig's joints, so an A-posed rig still goes through). The family is not
+  checked here: a four-legged rig imports the same way, for #76.
+
+Without `--keep-rig` the import is what it always was: the rig dropped, the meshes joined, so a rigged file can still
+go through path A or B.
+
+It writes `v<N>/<CID>-model-v<N>.blend` (the mesh only, at an identity transform, in metres; with `--keep-rig` the
+armature, its meshes and the actions), `v<N>/model.json`,
 `v<N>/check/import.json` (the source's sha256 before and after, the rules used and their evidence, triangles in and
 out, vertices merged, the box, the landmarks, the arm angle, `head_to_height` with the style's band, the open edges and
 loose parts, the textures filtered, the turntable's views, the seconds) and `v<N>/turntable.png` (front,
@@ -323,14 +351,17 @@ It prints the facts and `IMPORT C01 v<N> ok`, or `IMPORT C01 v<N> fail <why>` (b
 ```
 .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B|D] \
     [--bends <figure-check.json>] [--skinning lbs|dqs] [--export | --rigged <file in model/source/>]
+.venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 --version N --path C [--map <id>]
 ```
 
 `rig.py` rigs an imported version to the kit's skeleton, in its own folder, and writes the model file the beauty pass
 binds (`kit/cast.py`: an identity transform, metres, the kit's rest pose, a vertex group per kit bone). `--version` is
-the newest by default, `--path` the style's `rig.default`. It refuses, one line each: a version already rigged
-(re-import for a new version: the T-pose mesh is gone once a version is rigged), `checks.proportions` not `pass` (the
-import's reason; use path D, #34, or a rig of your own, path C, #13), an external rig, and a mesh whose landmarks moved
-more than 1 mm since its import. Path D is never a style's `rig.default`: it is asked for with `--path D`.
+the newest by default, `--path` C for a version imported with `--keep-rig`, else the style's `rig.default`. It refuses,
+one line each: a version already rigged (re-import for a new version: the T-pose mesh is gone once a version is rigged),
+`checks.proportions` not `pass` (the import's reason; use path D, #34, or a rig of your own, path C, #13; path C does
+not need it), a version that kept its rig on paths A, B and D (rig it with `--path C`, or re-import it without
+`--keep-rig`), one that kept none on path C ("re-import the rigged file with --keep-rig"), and a mesh whose landmarks
+moved more than 1 mm since its import. Path D is never a style's `rig.default`: it is asked for with `--path D`.
 A model's own shape keys (visemes, blinks: `face.py`'s shape-key route) are kept by paths A and B, checked on the Mac
 (path D shares B's weight transfer and turn, but has not been run with keys; its `--export` leaves the keys out of the
 GLB Meshy rigs): the turn to the rest pose deforms each key with the mesh, and `check/rig.json`'s `shape_keys` gives each key's farthest move before and
@@ -470,6 +501,41 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   it and the landmarks' joints), `transfer` (`p99_m`, `max_m`), `joints_from_landmarks_m` and `weights.raw`. It prints
   `RIG C01 vN ok (meshy)`. A fail is written as path B's (`rig` null, the `.blend` untouched, `checks.weights: fail`,
   the import's proportions kept; Meshy's stay in `vN/meshy/proportions.json` and `check/rig.json`), with "Next: a rig of your own (path C, #13)".
+
+- **Path C, a rig of the model's own** (`external`, #13): a humanoid that comes with its rig (Meshy's, Mixamo,
+  Rigify, VRM, or yours with a bone map) keeps its skeleton, weights, shape keys and actions; the kit drives it at
+  render time (#13b). On a version imported with `--keep-rig`, `rig.py --path C [--map <id>]`, on the Mac:
+  1. the family, from the bone names: `bonemap.detect` tries every `bonemaps/<id>.json` (a map's `strip`, Mixamo's
+     `^mixamorig[0-9]*[:_]`, taken off the names first; a `.vrm`'s names read through its own humanoid table, refused
+     without one), and the one whose bones are all in the rig is it (two that fit are a fault in the maps). `--map`
+     forces one. A rig no map fits is refused: "the rig is no family the kit knows (closest: meshy: kit bones … unmapped
+     (no …)); add a bone map (bonemaps/<id>.json), or keep it as its own rig (#76: animals, creatures, own clips)". The
+     rig's bones the map leaves out (extra spine segments, fingers, toes) are kept and ride their parents;
+  2. the meshes at rest in the world (a copy, measured and thrown away): the landmarks against `check/import.json`'s,
+     and each vertex's kit bone by the map's groups;
+  3. the joints, read from the rig by the map's `joints`, and the kit's rest pose made from them: the arms hung as the
+     kit's (`body.hang_arms`), the legs straight down (`bonemap.hang_legs`). The proportions come from that pose as
+     path D's do (`source: rig`, fit "rig C bone map v1", the head upright to the height); a `.L`/`.R` pair more than
+     1 cm off mirrored is mirrored in the record (the kit's figure is) with a WARN, and the rig is left as it is.
+     `body.check` refuses bad proportions;
+  4. the rest correction: for each mapped chain, the pose that turns the rig's rest pose (T or A) into the kit's, stored
+     per driven bone (the map's `drive`, else its first bone: Meshy's `Spine02`, `Head`, `LeftFoot` …) as a quaternion
+     with its degrees in `check/rig.json`'s `rest_correction`. The posed joints must land within 1 mm of the kit's. The
+     author's rest pose and weights are never applied or rewritten (shape keys would block it, and the rig is theirs);
+  5. the joint test, reported and never gated (#13 Q2: the weights are the author's): the copy, weighted to the kit's
+     bones by the map, turned to the kit's rest pose and bent as path A bends it, each measure beside path B's limit
+     (`past_path_b_limits`), for the owner to compare;
+  6. the contract and the save: the armature at the top holding the import's matrix, each mesh its child at an
+     identity transform, feet on z 0 and the top at the height, every vertex weighted to a deform bone. The armature is
+     renamed `<CID>-rig` and written with its meshes and actions over the version's `.blend`; `model.json` gets `rig:
+     {kind: external, map, armature: <CID>-rig, skinning (dqs when the file's Armature modifier preserves volume, else
+     lbs), paid (the rigging job's receipt, Meshy's)}`, the new proportions and `checks.weights: pass`;
+     `check/rig.json` path C, the source file and its sha256, the family, `bones_unmapped`, the rig's joints at its
+     rest, `rest_correction`, `mirrored_m`, the joint test and its static measures. It prints `RIG C01 vN ok (external,
+     meshy)`.
+
+  The bind and the bake (the hidden mannequin, each driven bone copying its kit bone's turn, baked per take) are
+  #13b's; until then the beauty pass refuses an external rig.
 
 Then the joint test: each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90
 degrees forward, the neck turned 60 degrees, each measured. It writes the mesh over `v<N>/<CID>-model-v<N>.blend`,
@@ -932,10 +998,11 @@ One of each:
 
 | Key | Type / allowed | Meaning |
 |---|---|---|
-| `kind` | `rigid_parts` \| `auto_weights` \| `external` (**required**) | The rig path (the style's `rig.default` is the one a new model tries first) |
+| `kind` | `rigid_parts` \| `auto_weights` \| `external` (**required**) | The rig path (the style's `rig.default` is the one a new model tries first); `external` is path C, the model's own rig |
 | `map` | a bone-map id (lower case, digits and hyphens) | **Required** for `external` (`mixamo`, `meshy`, `rigify`, `vrm`, …); with `auto_weights`, the map its weights came through (path D: `meshy`); absent or `null` for `rigid_parts` |
 | `paid` | `null`, or `{service, endpoint, job_id, cost}` as `generated`'s | A paid rigging job: `external`, or `auto_weights` with its `map` (path D, the fal receipt's); never with `rigid_parts` |
-| `skinning` | `lbs` \| `dqs` (default `lbs`) | `auto_weights` only: the beauty pass deforms the mesh by a linear blend, or preserving volume (dual quaternions) |
+| `skinning` | `lbs` \| `dqs` (default `lbs`) | `auto_weights` and `external`: the beauty pass deforms the mesh by a linear blend, or preserving volume (dual quaternions; path C takes it from the file's Armature modifier); never with `rigid_parts` |
+| `armature` | the armature's name in the `.blend` | **Required** for `external` (`<CID>-rig`, path C writes it); never with the kit's own kinds |
 
 ### `face`
 
