@@ -58,8 +58,12 @@ by ZONES (n, 16), rest and posed the vertices in the mesh's own coordinates:
     zero_weight(W), weak_bones(W), short_bones(bones, height), disjoint_faces(W, start, verts), head_flaps(rest, W, base, top, under, above),
     lower_edges(edges, zone, rest, waist)
     edge_stretch(rest, posed, edges, q=100, least), crack_max(rest, posed, W), head_rigid(rest, posed, M, base)
-    joint_region(W, parent, child), region_edges(edges, mask), joint_collapse(rest, posed, mask, rest_bones, posed_bones),
+    joint_region(W, parent, child, names=ZONES), region_edges(edges, mask), joint_collapse(rest, posed, mask, rest_bones, posed_bones),
     collapse_ceiling(deg, skinning)   path B's joint_collapse limit is LIMITS' share of it
+    own_limits(height) -> limits            an own rig's (LIMITS['own'], clip_check.py) in metres at its height
+    floor_limit(verb, lim), seam_excess(wrap, before, after), seam_worst(values, depth), past_limit(k, v, lim)   the
+                                            clip check's floor for a verb, its open loop's pop, its seam's worst bone, a
+                                            value past its limit
     seam_detach(rest, posed, zone, seam), seam_gaps(rest, zone, seam), joint_balls(rest, zone, seam, pivots)
     seam: each vertex's seam, the zone across it + 1 (0: none), as rig.py saves it (the rig_seam attribute)
 A model's own shape keys through the import and the rig (import_model.keys_kept, rig.py; face.py's shape-key route):
@@ -113,10 +117,23 @@ LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0
                            'edge_stretch_p99': 1.35, 'crack_max': 0.001, 'head_rigid': 0.002,   # p99s and collapse: by eye,
                            'joint_stretch_p99': 1.8, 'joint_collapse': 0.70,     # #75 (README); a share of collapse_ceiling()
                            'edge_stretch_p99_seated': None, 'joint_stretch_p99_seated': None,
-                           'edge_stretch_p99_swing': None, 'joint_stretch_p99_swing': None}}
+                           'edge_stretch_p99_swing': None, 'joint_stretch_p99_swing': None},
+          # an own rig (#76, clip_check.py; own_limits() scales the floor and the drift by the height). The stretch and
+          # the collapse are reported (an author's weights, as path C's, #13 Q2), with a WARN past path B's limits: the
+          # Fox's low-poly shoulders stretch 2.6 (p99) in its gallop and look right. The floor and the seam are the DoR's
+          # but for a gait (walk, run): a game clip's paws roll through the floor plane (the Fox's run -4.3 % of its
+          # height, its walk -2.3 %). The slide is the mean planted step's (the Fox's walk rolls each paw 2.5 cm on
+          # average, 3.5 cm at worst, at its exact rate), its worst reported
+          'own': {'zero_weight': 0, 'edge_stretch_p99': None, 'edge_stretch_p999': None, 'edge_stretch_max': None,
+                  'joint_stretch_p99': None, 'joint_collapse': None,     # reported: path B's beside them (WARN)
+                  'lowest': -0.02, 'float': 0.03,                        # m at 1.70 m tall: times height / 1.70
+                  'lowest_gait': -0.045, 'lowest_gait_cap': -0.03,       # walk and run: a share of the height, never past
+                                                                         # the cap (m: at 1.70 m the share is -7.65 cm)
+                  'root_drift': 0.05,                                    # a share of the height
+                  'loop_seam_deg': 2.0, 'loop_seam_m': 0.01, 'slide': 0.03, 'look_aim': 5.0}}
 AT_LEAST = ('joint_collapse',)                          # a limit that is a floor: the value is that or more
 IN_JOINT_TEST = ('joint_stretch_p99', 'joint_collapse', 'joint_stretch_p99_seated', 'joint_stretch_p99_swing')  # rig.py's
-SHORT = {'auto_weights': 0.001}   # path B's stretch: only edges this long (m) or longer (a sliver's ratio shows nothing)
+SHORT = {'auto_weights': 0.001, 'own': 0.001}   # path B's stretch: only edges this long (m) or longer (a sliver's ratio shows nothing)
 WEAK = 0.5                  # weak_bones: a kit bone with no vertex at this weight or more moves nothing of its own
 SHORT_BONE = 0.08           # a bone shorter than this share of the height: no vertex at WEAK expected (weak_bones_short)
 NOTES = {'weak_bones_short': 'bone shorter than 8% of height: a vertex at 0.5 or more is not expected'}
@@ -807,6 +824,50 @@ def seam_joints(v, zone, seam, L):
 
 
 # ---------------------------------------------------------------- the tear metrics
+def own_limits(height):
+    """An own rig's clip limits (LIMITS['own']) in metres for a model this tall: lowest and float times height / 1.70,
+    lowest_gait and root_drift times the height (lowest_gait never below lowest_gait_cap); the others as they are"""
+    lim = dict(LIMITS['own'])
+    for k in ('lowest', 'float'):
+        lim[k] = round(lim[k] * height / 1.70, 5)
+    for k in ('lowest_gait', 'root_drift'):
+        lim[k] = round(lim[k] * height, 5)
+    lim['lowest_gait'] = max(lim['lowest_gait'], lim['lowest_gait_cap'])
+    return lim
+
+
+GAITS = ('walk', 'run')     # model.py's STRIDED: the clips with a stride, played along a path
+
+
+def floor_limit(verb, lim):
+    """the lowest an own rig's clip may sink (own_limits()' lim): a gait's own floor (its paws roll through the floor
+    plane as they push off), any other clip's"""
+    return lim['lowest_gait'] if verb in GAITS else lim['lowest']
+
+
+def seam_excess(wrap, before, after):
+    """A loop's pop at a wrap whose loop point is a frame after its last: how much the step across the wrap (last frame
+    to first) is larger than the larger of the steps beside it (0: no pop)"""
+    return max(0.0, wrap - max(before, after))
+
+
+SEAM_TIE = 1e-3             # seam_worst: bones within this of the most (deg, m) are as bad (a turned bone's children
+                            # turn as much, give or take the float noise of their own matrices)
+
+
+def seam_worst(values, depth, tie=SEAM_TIE):
+    """(the most, the bone it is at) of a loop seam's per-bone values ({bone: value}): of the bones within tie of the
+    most, the one nearest the root (depth: {bone: its parents' count}), then by name (a turned spine turns every bone
+    under it as much)"""
+    top = max(values.values())
+    return top, min((b for b, v in values.items() if v >= top - tie), key=lambda b: (depth[b], b))
+
+
+def past_limit(k, v, lim):
+    """whether measure k's value v is past lim (a floor for AT_LEAST's measures, a ceiling for the rest; None: no limit)"""
+    return lim is not None and (v < lim if k in AT_LEAST else v > lim)
+
+
 def zero_weight(W):
     """Vertices whose weights add up to 1e-4 or less"""
     return int(np.count_nonzero(np.asarray(W).sum(1) <= 1e-4))
@@ -936,10 +997,11 @@ def joint_balls(rest, zone, seam, pivots):
     return out
 
 
-def joint_region(W, parent, child, least=JOINT_REGION):
-    """The joint's vertices: those with least or more weight on both its bones (names)"""
+def joint_region(W, parent, child, least=JOINT_REGION, names=ZONES):
+    """The joint's vertices: those with least or more weight on both its bones (names: W's columns, the kit's bones
+    unless given, an own rig's own)"""
     W = np.asarray(W)
-    return (W[:, ZONES.index(parent)] >= least) & (W[:, ZONES.index(child)] >= least)
+    return (W[:, names.index(parent)] >= least) & (W[:, names.index(child)] >= least)
 
 
 def region_edges(edges, mask):

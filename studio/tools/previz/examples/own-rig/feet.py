@@ -1,5 +1,5 @@
 """The own-rig scenes' --feet measure (#76, story 76b): how well a walk's clip matches its path. Each rig.feet bone's contact
-(the middle of its lowest vertices on the posed mesh, those weighted most to it or a bone under it) is followed in the
+(the middle of its lowest vertices on the posed meshes, every skinned one's, those weighted most to it or a bone under it) is followed in the
 world every frame of a walk's steady part (its first and last XFADE + 0.25 s
 left out: the crossfades); a frame where it is within 1 % of the height of its lowest in that window is planted, and a
 planted run of 3 frames or more is a step. Per step the slide is how far the foot moves over the floor (m); the drift is
@@ -29,17 +29,21 @@ def _contact(mesh, feet, rig):
 def report(tag, t0, t1, trace=False):
     e = FIGS[tag]; rig = e['rig']; root = e['arm']; feet = e['record'].get('feet') or []
     if not feet: print('FEET %s: no rig.feet, nothing measured' % tag); return None
-    mesh = max((o for o in root.children_recursive if o.type == 'MESH' and o.vertex_groups), key=lambda o: len(o.data.vertices))
-    vs = _contact(mesh, feet, rig); feet = [b for b in feet if vs[b]]
+    meshes = [o for o in root.children_recursive if o.type == 'MESH' and o.vertex_groups]
+    vs = {o: _contact(o, feet, rig) for o in meshes}; feet = [b for b in feet if any(v[b] for v in vs.values())]
+    if not feet: print('FEET %s: no contact vertices (no vertex weighted most to a rig.feet bone or one under it)' % tag); return None
     lo, hi = F(t0 + clips.XFADE + 0.25), F(t1 - clips.XFADE - 0.25); band = 0.01 * e['height']
     pts = {b: [] for b in feet}; rootp = []
     for f in range(lo, hi + 1):
         S.sc.frame_set(f); rootp.append(root.matrix_world.translation.copy())
-        ev = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh(); M = ev.matrix_world
+        w = {b: [] for b in feet}; dg = bpy.context.evaluated_depsgraph_get()
+        for o in meshes:
+            ev = o.evaluated_get(dg); me = ev.to_mesh(); M = ev.matrix_world
+            for b in feet: w[b] += [M @ me.vertices[i].co for i in vs[o][b]]
+            ev.to_mesh_clear()
         for b in feet:
-            w = [M @ me.vertices[i].co for i in vs[b]]; z0 = min(p.z for p in w); low = [p for p in w if p.z <= z0 + band / 2]
+            z0 = min(p.z for p in w[b]); low = [p for p in w[b] if p.z <= z0 + band / 2]
             pts[b].append(sum(low, Vector()) / len(low))        # where the foot meets the floor: its lowest vertices' middle
-        ev.to_mesh_clear()
     if trace:
         b = feet[0]
         for i in range(0, min(len(rootp), 60)):

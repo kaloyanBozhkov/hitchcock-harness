@@ -1,6 +1,7 @@
 """Offline tests of the Blender model records: model.py's check of a model.json (every field, the provenance kinds and
 their licence and spend rules, rig (rig.py's path A, B, C and D records too; an own rig's, #76: its clip table, against check/import.json's bones and
-actions in a model folder, the table guessed from the actions' names, and model.py clips, in place and refused once pinned), face, the folder check), the cast list, check --film and credits --film, an import's
+actions in a model folder, the table guessed from the actions' names, and model.py clips, in place and refused once pinned; --loop; a changed table's
+checks.weights back to not_run), face, the folder check), the cast list, check --film and credits --film, an import's
 versions (reserve_version, publish), its provenance from a fal receipt and the turntable picked, and a library model's new,
 next, hand-in and check, with its derived state (fixtures/model-states.json, the app's too).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_model.py [-v]
@@ -559,6 +560,44 @@ class TestOwnRig(Case):
         self.put('C01-anna', record())
         code, _, err = self.run_tool('clips', self.film, 'C01', '1', '--set', 'idle=Idle')
         self.assertEqual((code, err.strip()), (1, 'clips C01 v1 refused: C01 v1 is not an own rig (rig null): only an own rig has a clip table'))
+
+    def test_clips_loop(self):
+        """model.py clips --loop (#95): yes drops hold_last, no gives a sit its hold_last back, a walk can't be a one-shot;
+        a bad value, an unknown verb and a pinned version refused, the record left as it was"""
+        p = self.own_version()
+        code, out, err = self.run_tool('clips', self.film, 'C02', '1', '--loop', 'sit=yes')
+        self.assertEqual((code, err), (0, ''))
+        self.assertIn('sit Sit (loop)', out)
+        self.assertEqual(model.load(p)['rig']['clips']['sit'], {'action': 'Sit', 'loop': True})
+        code, out, err = self.run_tool('clips', self.film, 'C02', '1', '--loop', 'sit=no', '--loop', 'wag_tail=no')
+        self.assertEqual((code, err), (0, ''))
+        clips = model.load(p)['rig']['clips']
+        self.assertEqual((clips['sit'], clips['wag_tail']), ({'action': 'Sit', 'loop': False, 'hold_last': True},
+                                                            {'action': 'Wag', 'loop': False, 'layer': 'over'}))
+        with open(p, encoding='utf-8') as fh:
+            before = fh.read()
+        for args, said in ((['--loop', 'sit=maybe'], 'clips C02 v1 refused: --loop sit=maybe: verb=<yes|no> is wanted'),
+                           (['--loop', 'swim=yes'], 'clips C02 v1 refused: --loop swim=yes: no swim clip (its clips: idle, walk, sit, wag_tail, fly)'),
+                           (['--loop', 'walk=no'], 'clips C02 v1 refused: --loop walk=no: a walk is a cycle')):
+            code, _, err = self.run_tool('clips', self.film, 'C02', '1', *args)
+            self.assertEqual(code, 1)
+            self.assertTrue(err.startswith(said), err)
+        self.cast({'REX': {'cid': 'C02', 'version': 1}})
+        code, _, err = self.run_tool('clips', self.film, 'C02', '1', '--loop', 'idle=no')
+        self.assertEqual(code, 1)
+        self.assertIn('C02 v1 is pinned in blender/cast.json (REX)', err)
+        with open(p, encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), before)
+
+    def test_a_changed_table_is_checked_again(self):
+        """a clip table edited after clip_check.py judged it: checks.weights back to not_run; an edit that changes nothing
+        leaves it"""
+        data = own(); data['checks'] = dict(data['checks'], weights='pass')
+        p = self.own_version(data)
+        self.assertEqual(self.run_tool('clips', self.film, 'C02', '1', '--loop', 'idle=yes')[0], 0)    # (it loops already)
+        self.assertEqual(model.load(p)['checks']['weights'], 'pass')
+        self.assertEqual(self.run_tool('clips', self.film, 'C02', '1', '--stride', 'walk=0.7')[0], 0)
+        self.assertEqual(model.load(p)['checks'], {'proportions': 'n/a', 'weights': 'not_run', 'mouth': 'not_run'})
 
 
 class TestImport(Case):
