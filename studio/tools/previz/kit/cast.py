@@ -27,7 +27,8 @@ on the root), removes every constraint and driver on the foreign pose bones and 
 drives it from the hidden mannequin: the rig's own clip (Meshy's one-frame Armature|clip0|baselayer) unassigned, the rig
 posed at check/rig.json's rest_correction and the figure at rest, one Empty per kit bone, riding that bone, at the driven
 bone's world matrix in that pose (so the Empty takes up the rolls, the rest poses and the rig's own unmirrored joints),
-and on each driven bone a Copy Rotation (world to world) from its Empty, on the hips' a Copy Location too. The rig is
+and on each driven bone a Copy Rotation (world to world) from its Empty, on the hips' a Copy Location too (and on each
+bone check/rig.json lists as loose, no other mapped bone carrying it: a Rigify DEF bone hung from a control). The rig is
 registered in RIGGED; run() (kit/output.py) calls bake_all() once per take in beauty mode, after the saved build and
 before any mode renders or writes facts: each rig is baked to plain keys over the take (a new action: the file's own is
 left as it is), its constraints cleared and its Empties deleted, and the follow measured (follow(): every kit bone's
@@ -296,12 +297,16 @@ def retarget(arm, key, rig, model):
     """path C's drive (#13): the foreign rig follows the hidden mannequin. Its own clip unassigned (Meshy's one-frame
     Armature|clip0|baselayer keys every bone and would fight the constraints) and its pose cleared; then, with the rig at
     its rest correction and the figure at rest, for each kit bone an Empty riding it at its driven bone's world matrix in
-    that pose, a Copy Rotation (world to world) from it on the driven bone, and on the hips' a Copy Location. Registers
-    the rig in RIGGED (bake_all() bakes it per take)"""
+    that pose, a Copy Rotation (world to world) from it on the driven bone, and on the hips' a Copy Location. A bone
+    rest_correction lists as loose (rig.py: no other bone of the map carries it, as a Rigify DEF bone hung from an ORG
+    bone whose constraints swap_rig() removed) is placed from the kit too: a driven one gets the Copy Location as well,
+    another one an Empty of its own on its kit bone and both. Registers the rig in RIGGED (bake_all() bakes it per take)"""
     import bpy
     from mathutils import Matrix, Quaternion
     rc = rest_correction(key, model)
-    miss = sorted({c['bone'] for c in rc.values()} - set(rig.pose.bones.keys()))
+    drive = {k: rc[k]['bone'] for k in body.BONES}
+    loose = {k: rc[k].get('loose', [drive[k]] if k == 'hips' else []) for k in body.BONES}   # (a record before 13c: the hips')
+    miss = sorted(({c['bone'] for c in rc.values()} | {b for bs in loose.values() for b in bs}) - set(rig.pose.bones.keys()))
     if miss: raise CastError('%s: model %s v%d\'s rig has no bone %s (check/rig.json\'s rest_correction names it)' % (key, model['cid'], model['version'], ', '.join(miss)))
     if rig.animation_data: rig.animation_data.action = None
     for pb in rig.pose.bones: pb.matrix_basis = Matrix.Identity(4)
@@ -309,25 +314,34 @@ def retarget(arm, key, rig, model):
         pb = rig.pose.bones[c['bone']]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = Quaternion(c['quaternion'])
     pos = arm.data.pose_position; arm.data.pose_position = 'REST'
     bpy.context.view_layer.update()
-    drive = {k: rc[k]['bone'] for k in body.BONES}; empties = []; K0, F0 = [], []
-    for k in body.BONES:
-        b = arm.data.bones[k]; pb = rig.pose.bones[drive[k]]
-        K = arm.matrix_world @ b.matrix_local; W = rig.matrix_world @ pb.matrix
-        e = bpy.data.objects.new('%s-drive-%s' % (key, k), None); bpy.context.collection.objects.link(e)
+    empties = []; K0, F0 = [], []
+
+    def ride(name, k, pb, kinds):
+        """an Empty riding kit bone k at pb's world matrix now, and pb's constraints from it (world to world)"""
+        b = arm.data.bones[k]; K = arm.matrix_world @ b.matrix_local; W = rig.matrix_world @ pb.matrix
+        e = bpy.data.objects.new(name, None); bpy.context.collection.objects.link(e)
         e.empty_display_size = 0.03; e.hide_render = True; e['beauty_hidden'] = True
         e.parent = arm; e.parent_type = 'BONE'; e.parent_bone = k
         e.matrix_parent_inverse = (K @ Matrix.Translation((0, b.length, 0))).inverted(); e.matrix_basis = W
-        for kind in ('COPY_ROTATION',) + (('COPY_LOCATION',) if k == 'hips' else ()):
+        for kind in kinds:
             c = pb.constraints.new(kind); c.name = 'kit %s' % k; c.target = e; c.owner_space = c.target_space = 'WORLD'
-        empties.append(e); K0.append(_rot(K)); F0.append(_rot(W))
+        empties.append(e)
+        return K, W
+    for k in body.BONES:
+        K, W = ride('%s-drive-%s' % (key, k), k, rig.pose.bones[drive[k]],
+                    ('COPY_ROTATION',) + (('COPY_LOCATION',) if k == 'hips' or drive[k] in loose[k] else ()))
+        K0.append(_rot(K)); F0.append(_rot(W))
+        for b in [b for b in loose[k] if b != drive[k]]:    # a bone of the kit bone's no other mapped bone carries
+            ride('%s-carry-%s' % (key, b), k, rig.pose.bones[b], ('COPY_ROTATION', 'COPY_LOCATION'))
     hips = (arm.matrix_world @ arm.data.bones['hips'].head_local - rig.matrix_world @ rig.pose.bones[drive['hips']].head).length
     arm.data.pose_position = pos
     bpy.context.view_layer.update()
+    carry = dict({b: k for k, bs in loose.items() for b in bs}, **{d: k for k, d in drive.items()})
     kit_of = {}
-    for b in rig.data.bones:                    # each rig bone's kit bone: its own or its nearest driven parent's (riders)
+    for b in rig.data.bones:                    # each rig bone's kit bone: its own or its nearest driven or loose parent's
         a = b
-        while a is not None and a.name not in drive.values(): a = a.parent
-        if a is not None: kit_of[b.name] = next(k for k in body.BONES if drive[k] == a.name)
+        while a is not None and a.name not in carry: a = a.parent
+        if a is not None: kit_of[b.name] = carry[a.name]
     RIGGED[key] = dict(rig=rig, arm=arm, bake=_bake_external, drive=drive, empties=empties, K0=K0, F0=F0, kit_of=kit_of, baked=None)
     print('previz kit: %s: path C drives %s by %d Empties on the kit\'s bones (its hips %.1f mm from the kit\'s at rest)' % (
         key, rig.name, len(empties), hips * 1000))

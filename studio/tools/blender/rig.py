@@ -1220,25 +1220,28 @@ def kept_rig(folder, cid, n):
     return roots[0], arms[0], meshes, riders, [a for a in dst.actions if a is not None]
 
 
+def parents_of(arm):
+    """{each of the armature's bones: its parent's name, or None}"""
+    return {b.name: b.parent.name if b.parent else None for b in arm.data.bones}
+
+
 def kit_groups(mesh, arm, gmap):
     """(n, 16): each vertex's weight on each kit bone, its rig bones' groups added up by the map's groups (gmap); a
-    bone the map leaves out rides its nearest mapped parent's kit bone (none: not counted). A mesh parented to a bone
-    comes in its bone's group (rest_copy's rides), so it is that bone's kit bone's"""
-    col = {b: meshfit.ZONES.index(k) for k, bs in gmap.items() for b in bs}
-
-    def ride(name):
-        b = arm.data.bones.get(name)
-        while b is not None and b.name not in col:
-            b = b.parent
-        return col.get(b.name) if b is not None else None
-    idx = {g.index: ride(g.name) for g in mesh.vertex_groups}
+    bone the map leaves out rides its nearest mapped parent's kit bone (bonemap.rides; none: not counted). A mesh
+    parented to a bone comes in its bone's group (rest_copy's rides), so it is that bone's kit bone's. And {each of the
+    rig's deform bones that rides none: the vertices weighted to it} (they would stay at rest: a WARN)"""
+    kit, deform = bonemap.rides(gmap, parents_of(arm)), {b.name for b in arm.data.bones if b.use_deform}
+    idx = {g.index: (g.name, meshfit.ZONES.index(kit[g.name]) if kit.get(g.name) else None) for g in mesh.vertex_groups}
     W = np.zeros((len(mesh.data.vertices), len(meshfit.ZONES)))
+    stray = {}
     for v in mesh.data.vertices:
         for g in v.groups:
-            k = idx.get(g.group)
+            name, k = idx.get(g.group, (None, None))
             if k is not None:
                 W[v.index, k] += g.weight
-    return W
+            elif name in deform and g.weight > 0:
+                stray[name] = stray.get(name, 0) + 1
+    return W, stray
 
 
 def rest_correction(arm, rest, target, drive, at):
@@ -1361,7 +1364,11 @@ def path_c(A, n, folder, rec, t0):
     v, p = verts(copy), points(copy)
     L = meshfit.bands(p, meshfit.landmarks(p))
     info['landmarks_from_import'] = dict(zip(('key', 'm'), same_landmarks(L, folder)))
-    W = kit_groups(copy, arm, gmap)
+    W, stray = kit_groups(copy, arm, gmap)
+    if stray:
+        info['warnings'].append(f'the rig\'s bones {", ".join(f"{b} ({n})" for b, n in sorted(stray.items()))} have vertices '
+                                f'weighted to them (how many) but ride no bone of the map: they would stay at rest in a '
+                                f'scene; add them to bonemaps/{m["id"]}.json')
     zone = W.argmax(1)
     w = arm.matrix_world
     rest = bonemap.kit_joints(m, {a: (w @ arm.data.bones[b].head_local)[:] for a, b in alias.items()},
@@ -1382,6 +1389,8 @@ def path_c(A, n, folder, rec, t0):
     info['joints'] = {b: [np.round(h, 4).tolist(), np.round(t, 4).tolist()] for b, (h, t) in rest.items()}
     info['rest_correction'], far = rest_correction(arm, rest, target, {k: alias[b] for k, b in bonemap.drive(m).items()},
                                                    {k: alias[j['head']] for k, j in m['joints'].items()})
+    for k, bs in bonemap.loose(gmap, parents_of(arm)).items():    # the bind places these from the kit (kit/cast.py retarget)
+        info['rest_correction'][k]['loose'] = bs
     info['rest_correction_off_m'] = round(far, 6)
     skinning = 'dqs' if any(md.use_deform_preserve_volume for o in meshes for md in o.modifiers if md.type == 'ARMATURE') else 'lbs'
     set_weights(copy, W / np.maximum(W.sum(1, keepdims=True), 1e-12))   # the joint test, reported: the author's weights on the kit's bones

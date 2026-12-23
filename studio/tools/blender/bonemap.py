@@ -10,6 +10,10 @@ family of a rig a model kept (import_model.py --keep-rig) and drives it from the
     detect(names, given=None, table=None)  (map, groups, left out, aliases): the one map whose bones are all in the rig
                                            (or given's); MapError, naming the closest family, when none fits (#76's hint)
     drive(m) -> {kit bone: source bone}    the bone that takes each kit bone's turn (the map's drive, else its first)
+    rides(groups, parents)                 {each rig bone: the kit bone it rides (its group's, else its nearest
+                                           mapped parent's), None for none}: the weights' kit bones
+    loose(groups, parents)                 {kit bone: its bones no other bone of the map carries}: path C's bind places
+                                           each from the kit (the hips' top; a Rigify DEF bone hung from an ORG one)
     clashes(m, names)                      the rig's names the map's strip makes one (a WARN)
     sides(joints) -> str | None            why a rig's left and right are not the kit's (+x the left), or None
     vrm_names(path) -> {human bone: node}  a .vrm's own humanoid table (VRM 0.x or 1.0), None without one
@@ -163,6 +167,34 @@ def detect(names, given=None, table=None, folder=MAPS):
 def drive(m):
     """{kit bone: the map's bone that takes its turn}: the map's drive, else the first of its bones"""
     return {k: (m.get('drive') or {}).get(k) or bs[0] for k, bs in m['bones'].items()}
+
+
+def rides(gmap, parents):
+    """{each of the rig's bones (parents: {bone: its parent or None}): the kit bone it rides}: its own group's in gmap
+    ({kit bone: [the rig's bones]}, groups()'), else its nearest parent's that is in one; None when no parent up to the
+    top is (a bone of a control rig, or one hung from it)"""
+    col = {b: k for k, bs in gmap.items() for b in bs}
+    out = {}
+    for b in parents:
+        a = b
+        while a is not None and a not in col:
+            a = parents.get(a)
+        out[b] = col.get(a)
+    return out
+
+
+def loose(gmap, parents):
+    """{kit bone: its bones in gmap that no other bone of the map carries}: their parents, up to the top, are none of the
+    map's bones (the hips' top bone; a Rigify DEF bone hung from an ORG one, whose constraints the bind removes). The
+    bind gives each one its own place from the kit (path C's Copy Location; kit/cast.py retarget)"""
+    mapped = {b for bs in gmap.values() for b in bs}
+
+    def carried(b):
+        p = parents.get(b)
+        while p is not None and p not in mapped:
+            p = parents.get(p)
+        return p is not None
+    return {k: [b for b in bs if not carried(b)] for k, bs in gmap.items()}
 
 
 def vrm_names(path):
