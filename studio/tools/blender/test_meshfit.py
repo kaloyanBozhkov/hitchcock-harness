@@ -14,7 +14,9 @@ box thigh about its bone, each side's distance and past each end, its half-weigh
 and the keys kit/body.py reads. A model's shape keys through the rig (#89): a lost, a flattened and a never-moving key,
 and a key's mean move turned with its part. A creature (#76): a box dog's facing by its head bone, turned and back, unsure
 with its head in the middle or off the long axis; a box lizard's up from its bones (kept, and turned back when it lies
-in a Y-up file), and an in-place walk's stride from its planted feet (a still foot ignored, a cycle a frame short).
+in a Y-up file), and an in-place walk's stride from its planted feet (a still foot ignored, a cycle a frame short); the
+clip check's limits (#95): scaled by the height, a gait's floor and its cap, the seam's pop and bone, past a limit, a joint
+region by an own rig's bone names.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
 import math, os, sys, unittest
@@ -782,6 +784,59 @@ class TestShapeKeys(unittest.TestCase):
         self.assertEqual(meshfit.key_shift(ref, ref), [0.0, 0.0, 0.0])
         turned = co[:, [2, 1, 0]]                          # the same key after the arm hangs: its move turned onto x
         self.assertEqual(meshfit.key_shift(ref, turned), [0.01, 0.0, 0.0])
+
+
+
+class TestOwnLimits(unittest.TestCase):
+    """an own rig's clip check (#95): its limits scaled by the height, a gait's floor and its cap, the seam's pop and its
+    bone, a value past its limit, and joint_region over an own rig's bone names"""
+
+    def test_the_keys(self):
+        self.assertEqual(sorted(meshfit.LIMITS['own']), sorted([
+            'zero_weight', 'edge_stretch_p99', 'edge_stretch_p999', 'edge_stretch_max', 'joint_stretch_p99', 'joint_collapse',
+            'lowest', 'float', 'lowest_gait', 'lowest_gait_cap', 'root_drift', 'loop_seam_deg', 'loop_seam_m', 'slide', 'look_aim']))
+        for k in ('edge_stretch_p99', 'edge_stretch_p999', 'edge_stretch_max', 'joint_stretch_p99', 'joint_collapse'):
+            self.assertIsNone(meshfit.LIMITS['own'][k], k)                 # reported: path B's beside them
+
+    def test_scaled_by_the_height_and_rounded(self):
+        q = meshfit.own_limits(0.6)
+        self.assertEqual((q['lowest'], q['float'], q['lowest_gait'], q['root_drift']), (-0.00706, 0.01059, -0.027, 0.03))
+        self.assertEqual((q['loop_seam_deg'], q['loop_seam_m'], q['slide'], q['look_aim'], q['zero_weight']), (2.0, 0.01, 0.03, 5.0, 0))
+        f = meshfit.own_limits(0.5)
+        self.assertEqual((f['lowest'], f['lowest_gait'], f['root_drift']), (-0.00588, -0.0225, 0.025))
+        self.assertEqual(meshfit.own_limits(1.7)['lowest'], -0.02)
+        self.assertEqual(meshfit.own_limits(1 / 3)['lowest'], -0.00392)    # (5 places)
+        self.assertEqual(meshfit.LIMITS['own']['lowest'], -0.02)          # the table itself untouched
+
+    def test_a_gaits_floor_and_its_cap(self):
+        self.assertEqual(meshfit.own_limits(0.66)['lowest_gait'], -0.0297)
+        for h in (0.67, 1.0, 1.7, 3.0):                                    # -0.045 of 1.70 m is -7.65 cm: capped
+            self.assertEqual(meshfit.own_limits(h)['lowest_gait'], -0.03, h)
+        q = meshfit.own_limits(0.6)
+        self.assertEqual([meshfit.floor_limit(v, q) for v in ('walk', 'run', 'idle', 'sit', 'trot')], [-0.027, -0.027, -0.00706, -0.00706, -0.00706])
+
+    def test_the_seam(self):
+        self.assertEqual(meshfit.seam_excess(6.0, 5.0, 4.0), 1.0)
+        self.assertEqual(meshfit.seam_excess(4.0, 5.0, 4.5), 0.0)          # no larger than its neighbours: no pop
+        depth = {'Root': 0, 'Spine': 1, 'Neck': 2, 'Head': 3, 'Tail': 1}
+        self.assertEqual(meshfit.seam_worst({'Root': 0.0, 'Spine': 10.0, 'Neck': 10.0, 'Head': 10.0000004, 'Tail': 2.0}, depth),
+                         (10.0000004, 'Spine'))                            # the turned spine, not a bone it carries
+        self.assertEqual(meshfit.seam_worst({'Root': 1.0, 'Tail': 3.0}, depth), (3.0, 'Tail'))
+
+    def test_past_limit(self):
+        self.assertTrue(meshfit.past_limit('edge_stretch_p99', 1.4, 1.35))
+        self.assertFalse(meshfit.past_limit('edge_stretch_p99', 1.35, 1.35))
+        self.assertTrue(meshfit.past_limit('joint_collapse', 0.69, 0.70))  # a floor
+        self.assertFalse(meshfit.past_limit('joint_collapse', 0.9, 0.70))
+        self.assertFalse(meshfit.past_limit('edge_stretch_max', 9.0, None))
+
+    def test_joint_region_by_an_own_rigs_bones(self):
+        W = np.array([[1.0, 0.0, 0.0], [0.5, 0.5, 0.0], [0.0, 0.6, 0.4], [0.0, 0.05, 0.95]])
+        names = ['Root', 'Leg', 'Paw']
+        self.assertEqual(meshfit.joint_region(W, 'Root', 'Leg', names=names).tolist(), [False, True, False, False])
+        self.assertEqual(meshfit.joint_region(W, 'Leg', 'Paw', names=names).tolist(), [False, False, True, False])
+        kit = np.zeros((2, len(meshfit.ZONES))); kit[0, [0, 1]] = 0.5                # the kit's bones by default
+        self.assertEqual(meshfit.joint_region(kit, 'hips', 'spine').tolist(), [True, False])
 
 
 if __name__ == '__main__':

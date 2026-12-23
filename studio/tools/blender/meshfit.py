@@ -61,6 +61,9 @@ by ZONES (n, 16), rest and posed the vertices in the mesh's own coordinates:
     joint_region(W, parent, child, names=ZONES), region_edges(edges, mask), joint_collapse(rest, posed, mask, rest_bones, posed_bones),
     collapse_ceiling(deg, skinning)   path B's joint_collapse limit is LIMITS' share of it
     own_limits(height) -> limits            an own rig's (LIMITS['own'], clip_check.py) in metres at its height
+    floor_limit(verb, lim), seam_excess(wrap, before, after), seam_worst(values, depth), past_limit(k, v, lim)   the
+                                            clip check's floor for a verb, its open loop's pop, its seam's worst bone, a
+                                            value past its limit
     seam_detach(rest, posed, zone, seam), seam_gaps(rest, zone, seam), joint_balls(rest, zone, seam, pivots)
     seam: each vertex's seam, the zone across it + 1 (0: none), as rig.py saves it (the rig_seam attribute)
 A model's own shape keys through the import and the rig (import_model.keys_kept, rig.py; face.py's shape-key route):
@@ -124,7 +127,8 @@ LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0
           'own': {'zero_weight': 0, 'edge_stretch_p99': None, 'edge_stretch_p999': None, 'edge_stretch_max': None,
                   'joint_stretch_p99': None, 'joint_collapse': None,     # reported: path B's beside them (WARN)
                   'lowest': -0.02, 'float': 0.03,                        # m at 1.70 m tall: times height / 1.70
-                  'lowest_gait': -0.045,                                 # walk and run: a share of the height
+                  'lowest_gait': -0.045, 'lowest_gait_cap': -0.03,       # walk and run: a share of the height, never past
+                                                                         # the cap (m: at 1.70 m the share is -7.65 cm)
                   'root_drift': 0.05,                                    # a share of the height
                   'loop_seam_deg': 2.0, 'loop_seam_m': 0.01, 'slide': 0.03, 'look_aim': 5.0}}
 AT_LEAST = ('joint_collapse',)                          # a limit that is a floor: the value is that or more
@@ -822,13 +826,42 @@ def seam_joints(v, zone, seam, L):
 # ---------------------------------------------------------------- the tear metrics
 def own_limits(height):
     """An own rig's clip limits (LIMITS['own']) in metres for a model this tall: lowest and float times height / 1.70,
-    lowest_gait and root_drift times the height; the others as they are"""
+    lowest_gait and root_drift times the height (lowest_gait never below lowest_gait_cap); the others as they are"""
     lim = dict(LIMITS['own'])
     for k in ('lowest', 'float'):
         lim[k] = round(lim[k] * height / 1.70, 5)
     for k in ('lowest_gait', 'root_drift'):
         lim[k] = round(lim[k] * height, 5)
+    lim['lowest_gait'] = max(lim['lowest_gait'], lim['lowest_gait_cap'])
     return lim
+
+
+GAITS = ('walk', 'run')     # model.py's STRIDED: the clips with a stride, played along a path
+
+
+def floor_limit(verb, lim):
+    """the lowest an own rig's clip may sink (own_limits()' lim): a gait's own floor (its paws roll through the floor
+    plane as they push off), any other clip's"""
+    return lim['lowest_gait'] if verb in GAITS else lim['lowest']
+
+
+def seam_excess(wrap, before, after):
+    """A loop's pop at a wrap whose loop point is a frame after its last: how much the step across the wrap (last frame
+    to first) is larger than the larger of the steps beside it (0: no pop)"""
+    return max(0.0, wrap - max(before, after))
+
+
+def seam_worst(values, depth):
+    """(the most, the bone it is at) of a loop seam's per-bone values ({bone: value}): of the bones within 1e-6 of the
+    most, the one nearest the root (depth: {bone: its parents' count}), then by name (a turned spine turns every bone
+    under it as much)"""
+    top = max(values.values())
+    return top, min((b for b, v in values.items() if v >= top - 1e-6), key=lambda b: (depth[b], b))
+
+
+def past_limit(k, v, lim):
+    """whether measure k's value v is past lim (a floor for AT_LEAST's measures, a ceiling for the rest; None: no limit)"""
+    return lim is not None and (v < lim if k in AT_LEAST else v > lim)
 
 
 def zero_weight(W):
