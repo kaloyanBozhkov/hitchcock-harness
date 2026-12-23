@@ -43,7 +43,7 @@ MAPS = os.path.join(HERE, 'bonemaps')
 MIRROR = 0.01                                       # mapped joints this far from mirrored (m) are symmetrised (body.check)
 CHAIN = {'hips': 'spine', 'spine': 'neck', 'neck': 'head', 'uarm': 'farm', 'farm': 'hand', 'thigh': 'shin', 'shin': 'foot'}
 HUMANOID = ('vrm',)
-HINT = 'add a bone map (bonemaps/<id>.json), or keep it as its own rig (#76: animals, creatures, own clips)'
+HINT = 'add a bone map (bonemaps/<id>.json), or keep it as its own rig: import the file again with --own (#76: animals, creatures, own clips)'
 
 
 class MapError(Exception):

@@ -12,6 +12,7 @@ tools/blender/README.md, Models.
     python tools/blender/model.py next <id | models/<id> folder> [--asked "<what changes>"]
     python tools/blender/model.py hand-in <id | models/<id> folder>
     python tools/blender/model.py pick <film> <CID> <N>
+    python tools/blender/model.py clips <film> <CID> <N> [--set <verb>=<action> ...] [--drop <verb> ...] [--stride <verb>=<m> ...]
 
 check prints "ok: <id> <name> v<n> (<file>)" (a cast list: "ok: cast list, <n> tags (<file>)"), or every problem, one
 "<file>: <key>: <problem>" line each. A file named cast.json is checked as a cast list. A model.json in a model folder
@@ -35,7 +36,12 @@ missing or changed since it was handed in (by its sums).
 pick copies a film model's v<N>/turntable.png (import_model.py renders it) to its cast folder as pick-model.png, or as the
 next pick-model-v<k>.png when there is one (the newest is the pick; one is never overwritten), and prints the file. The 2D
 sheet's pick.png and pick-v<k>.png are never touched.
-Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cast list; pick: no turntable).
+clips prints an own rig's clip table (rig.kind own, #76: import_model.py --own writes a first guess), one "<verb>
+<action> (loop, stride 0.5 m, ...)" line each, and with --set (the clip made afresh from its action's import facts),
+--drop or --stride edits it in place, the record checked whole before it is written; refused once blender/cast.json
+pins the version (a change is then a new version: import again). Only the table changes, never the mesh or the rig.
+Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cast list; pick: no turntable; clips: no
+such version).
 
     SCHEMA, PROVENANCE, CAST                   model.json's keys, each provenance kind's, the cast list's
     problems(data, where=None) -> [str]        every problem, "<dotted.key>: <problem>"; where enables the folder check
@@ -57,6 +63,14 @@ Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cas
     rigged_from_receipt(path, cid) -> (n, provenance) | None   a rigging job's receipt: the version it rigged, and its
                                                provenance (import_model.py; ModelError when it names none, or another's)
     pick(film, cid, n) -> path                 v<n>/turntable.png copied as the cast folder's next pick-model.png
+    VERB, KIT_VERBS, STRIDED, CLIP, LOOK       an own rig's clip keys, the kit's verbs, those with a stride, a clip's and
+                                               a look's keys (#76)
+    action_words(name) -> [str]                an action's (or a bone's) name as lower-case words, FBX's prefix dropped
+    clip_entry(action, verb, facts) -> clip    one clip of the table from its action's import facts
+    draft_clips(actions, given, strides) -> {verb: clip}   the import's first clip table (import_model.py --own)
+    pairs(given, what, value) -> {verb: x}     ["verb=x", ...] parsed (--clip, --set, --stride)
+    clip_line(verb, clip) -> str               "walk Walk (loop, stride 0.5 m)"
+    edit_clips(film, cid, n, put, drop, strides) -> record   clips' edit; ModelError once the version is pinned
     file_sum(path) -> "sha256:<hex>"           a file's sum (hand-in's, import_model.py's)
     cast_list(film) -> dict                    blender/cast.json's cast, when it has no problems; NoModel, ModelError
     film_problems(film) -> [(file, [problems])]   every model and the cast list of a film, with the film's own checks
@@ -79,13 +93,14 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'previz'))
 import style as styles
-from schema import CID, TAG, RIG_KINDS, day, character_id, Leaf, REQUIRED, number, integer, text, one_of, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json, parse, replace_whole, Changed
+from schema import CID, TAG, RIG_KINDS, day, character_id, Leaf, REQUIRED, number, integer, text, one_of, flag, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json, parse, replace_whole, Changed
 from kit.film import Film                                       # plain Python outside Blender
 from kit import body as bodies                                  # the proportions record's check (plain Python)
 
 CAST_DIR = re.compile(r'^(C\d+[a-z]?(?:-C\d+[a-z]?)*)-(.+)$')    # the app's (src/server/films/read/cast.ts)
 SLUG = styles.STYLE_ID                                          # a library id and a bone-map id: a style id's rule
 VERSION_DIR = re.compile(r'^v([1-9]\d*)$')
+IMPORT = os.path.join('check', 'import.json')                   # an import's facts (import_model.py); an own rig's bones and actions
 EXTENTS = os.path.join('check', 'extents.json')                 # a rigged version's bone extents (rig.py --extents; kit/cast.py reads them)
 PART_DIR = re.compile(r'^\.v([1-9]\d*)\.part-(\d+)$')             # an import building v<N> (import_model.py)
 PICK = re.compile(r'^pick-model(?:-v([1-9]\d*))?\.png$')        # a model's turntable picked; never the sheet's pick.png
@@ -163,13 +178,42 @@ BASE = {
     'ref': Leaf(REQUIRED, 'library:<id>@v<n>, film:<CID>@v<n> or source/<file>', _is(str, REF.fullmatch), None),
     'provenance': _block(REQUIRED, 'kind and its keys'),
 }
+_BONE = lambda v: isinstance(v, str) and 1 <= len(v) <= NAME         # a bone's name
+VERB = re.compile(r'^[a-z0-9_]{1,32}$')                         # a clip's key: the verb a scene asks for
+KIT_VERBS = ('idle', 'walk', 'run', 'turn', 'sit', 'lie', 'talk', 'look')   # the verbs the kit's helpers play; any other is act()'s
+STRIDED = ('walk', 'run')                                       # the clips speed matching needs a stride for
+STRIP = 0.05                                                    # a walk or run moving more than this share of the height is made in place (import_model.py --own)
 RIG = {
     'kind': one_of(REQUIRED, *RIG_KINDS),
     'map': or_null(Leaf(None, 'a bone-map id (lower case, digits and hyphens)', _is(str, SLUG.fullmatch), None), True),
     'paid': or_null(_block(None, ', '.join(SPEND)), True),
     'skinning': one_of('lbs', 'lbs', 'dqs'),
     'armature': text(None, NAME),
+    'root': text(None, NAME),                                   # own (#76): the body's bone
+    'feet': Leaf(None, f'a list of different bone names, each a string of 1 to {NAME} characters',
+                 _is(list, lambda v: v and all(map(_BONE, v)) and len(set(v)) == len(v)), None),
+    'look': or_null(_block(None, 'bone, neck, eyes, max_yaw and max_pitch'), True),
+    'hold': or_null(text(None, NAME), True),
+    'clips': _block(None, 'a clip for each verb, idle\'s at least'),
 }
+OWN = ('root', 'feet', 'look', 'hold', 'clips')                 # rig keys only an own rig has
+CLIP = {
+    'action': text(REQUIRED, NAME),
+    'loop': flag(REQUIRED),
+    'stride': number(None, 0.001, 100),
+    'layer': one_of('base', 'base', 'over'),
+    'hold_last': flag(False),
+    'grounded': flag(True),
+    'rate': number(1, 0.05, 20),
+}
+LOOK = {
+    'bone': text(REQUIRED, NAME),
+    'neck': or_null(text(None, NAME), True),
+    'eyes': Leaf(None, 'a point [x, y, z] in metres', _is(list, lambda v: len(v) == 3 and all(map(is_num, v))), None),
+    'max_yaw': number(60, 0, 180),
+    'max_pitch': number(35, 0, 90),
+}
+SIZE = {'length': number(REQUIRED, 0.01, 50), 'width': number(REQUIRED, 0.01, 50)}
 _KEY = lambda v: isinstance(v, str) and 1 <= len(v) <= NAME          # a shape key's name
 FACE = {
     'mouth': one_of(REQUIRED, 'texture', 'shape_keys', 'bone', 'none'),
@@ -199,6 +243,7 @@ SCHEMA = {
     'rig': or_null(_block(None, ', '.join(RIG)), True),
     'face': or_null(_block(None, ', '.join(FACE)), True),
     'proportions': or_null(_block(None, ', '.join(bodies.KEYS)), True),
+    'size': or_null(_block(None, 'length and width'), True),
     'checks': {k: one_of('not_run', *CHECKS) for k in ('proportions', 'weights', 'mouth')},
     'notes': text(''),
 }
@@ -272,10 +317,18 @@ def _rig(rig, out):
         out.append('rig.map: missing (an external rig needs its bone map: mixamo, meshy, rigify, vrm, ...)')
     elif kind == 'rigid_parts' and _given(rig, RIG, 'map'):
         out.append(f'rig.map: not with kind {kind} (it is rigged to the kit skeleton)')
+    elif kind == 'own' and _given(rig, RIG, 'map'):
+        out.append('rig.map: not with kind own (an own rig keeps its skeleton and clips: nothing is mapped onto the kit)')
     if kind == 'external' and _absent(rig, RIG, 'armature'):
         out.append('rig.armature: missing (an external rig names its armature in the .blend: rig.py --path C writes it)')
+    elif kind == 'own' and _absent(rig, RIG, 'armature'):
+        out.append('rig.armature: missing (an own rig names its armature in the .blend: import_model.py --own writes it)')
     elif kind in ('rigid_parts', 'auto_weights') and _given(rig, RIG, 'armature'):
         out.append(f'rig.armature: not with kind {kind} (it is rigged to the kit skeleton)')
+    if kind == 'own':
+        _own(rig, out)
+    elif kind is not None:
+        out.extend(f'rig.{k}: not with kind {kind} (only an own rig has its {k})' for k in OWN if _given(rig, RIG, k))
     if kind == 'rigid_parts' and _given(rig, RIG, 'skinning'):
         out.append(f'rig.skinning: not with kind {kind} (a rigid part rides one bone)')
     if isinstance(rig.get('paid'), dict):
@@ -285,6 +338,33 @@ def _rig(rig, out):
             out.append(f'rig.paid: not with kind {kind} (a paid rig is external, or automatic weights through its map)')
         elif kind == 'auto_weights' and _absent(rig, RIG, 'map'):
             out.append('rig.paid: not with kind auto_weights without its map (path D\'s weights come through a bone map)')
+
+
+def _own(rig, out):
+    """An own rig's keys (#76): its root bone, its clips (idle's at least; walk and run with their stride), its look"""
+    if _absent(rig, RIG, 'root'):
+        out.append('rig.root: missing (an own rig names the bone that carries its body)')
+    if isinstance(rig.get('look'), dict):
+        walk(rig['look'], LOOK, 'rig.look.', 'look', out, 'look key', 'a look names the bone that aims the eyes')
+    clips = rig.get('clips')
+    if not isinstance(clips, dict):
+        if 'clips' not in rig:
+            out.append('rig.clips: missing (an own rig plays its own clips: idle at least)')
+        return
+    for verb, clip in clips.items():
+        key = f'rig.clips.{verb}'
+        if not VERB.fullmatch(verb):
+            out.append(f'{key}: not a verb (lower case, digits and _, 1 to 32 characters)')
+        if not isinstance(clip, dict):
+            out.append(f'{key}: an object with {", ".join(CLIP)} (got {got(clip)})')
+            continue
+        walk(clip, CLIP, key + '.', 'a clip', out, 'clip key', 'a clip names its action and whether it loops')
+        if verb in STRIDED and _absent(clip, CLIP, 'stride'):
+            out.append(f'{key}.stride: missing ({verb} records its metres per cycle at the model\'s height, for speed matching)')
+        if clip.get('hold_last') is True and clip.get('loop') is True:
+            out.append(f'{key}.hold_last: not with loop (a looping clip has no last frame to hold)')
+    if 'idle' not in clips:
+        out.append('rig.clips.idle: missing (every character can stand: an own rig needs an idle clip)')
 
 
 def _mix(v):
@@ -390,6 +470,34 @@ def _folder(data, where, out):
         out.append(f'blend: no {blend} beside model.json')
     for key, name in missing_sources(data, parent):
         out.append(f'{key}: no source/{name} (the files as received are kept in source/)')
+    if isinstance(data.get('rig'), dict) and data['rig'].get('kind') == 'own':
+        _own_folder(data['rig'], version_dir, out)
+
+
+def _own_folder(rig, version_dir, out):
+    """An own rig against the .blend beside it, as check/import.json lists it (the armature, its bones and actions):
+    every bone the record names is the armature's, every clip's action is in the .blend"""
+    try:
+        with open(os.path.join(version_dir, IMPORT), encoding='utf-8') as fh:
+            kept = json.load(fh).get('rig') or {}
+    except (OSError, ValueError):
+        kept = {}
+    if not isinstance(kept.get('bones'), dict) or not isinstance(kept.get('actions'), dict):
+        out.append(f'rig: no rig in {IMPORT} to check the bones and actions against (import_model.py --own writes it)')
+        return
+    if isinstance(rig.get('armature'), str) and rig['armature'] != kept.get('armature'):
+        out.append(f'rig.armature: {got(rig["armature"])} is not the .blend\'s armature ({got(kept.get("armature"))})')
+    look = rig.get('look') if isinstance(rig.get('look'), dict) else {}
+    named = [('rig.root', rig.get('root')), ('rig.hold', rig.get('hold')), ('rig.look.bone', look.get('bone')),
+             ('rig.look.neck', look.get('neck'))] + [('rig.feet', b) for b in (rig.get('feet') if isinstance(rig.get('feet'), list) else [])]
+    for key, bone in named:
+        if isinstance(bone, str) and bone not in kept['bones']:
+            out.append(f'{key}: {got(bone)} is not a bone of {kept.get("armature")}')
+    for verb, clip in (rig.get('clips') or {}).items() if isinstance(rig.get('clips'), dict) else ():
+        action = clip.get('action') if isinstance(clip, dict) else None
+        if isinstance(action, str) and action not in kept['actions']:
+            out.append(f'rig.clips.{verb}.action: {got(action)} is not an action in the .blend (its actions: '
+                       f'{", ".join(sorted(kept["actions"]))})')
 
 
 def missing_sources(data, folder):
@@ -412,6 +520,11 @@ def problems(data, where=None):
     if isinstance(data.get('provenance'), dict):
         _provenance(data['provenance'], 'provenance.', out)
     _proportions(data, kind, out)
+    rig = data.get('rig') if isinstance(data.get('rig'), dict) else {}
+    if rig.get('kind') == 'own' and _given(data, SCHEMA, 'proportions'):
+        out.append('proportions: not with rig kind own (an own rig is not fitted to the kit\'s bones: null)')
+    if isinstance(data.get('size'), dict):
+        walk(data['size'], SIZE, 'size.', 'size', out, 'size key', 'a size is the rest box\'s length and width')
     for key, check in (('rig', _rig), ('face', _face)):
         if kind == 'prop' and _given(data, SCHEMA, key):
             out.append(f'{key}: a prop has none (null)')
@@ -668,6 +781,150 @@ def pick(film, cid, n):
             return dest
         except FileExistsError:
             k += 1
+
+
+# ---------------------------------------------------------------- an own rig's clip table (#76)
+ALIASES = {'idle': ('idle', 'survey', 'breath', 'breathe', 'breathing', 'stand', 'rest', 'wait'), 'walk': ('walk', 'walking'),
+           'run': ('run', 'running', 'gallop', 'trot', 'sprint'), 'sit': ('sit', 'sitting'), 'lie': ('lie', 'lay', 'sleep'),
+           'turn': ('turn',), 'talk': ('talk', 'bark', 'speak')}       # an action's words that name a kit verb
+AIRBORNE = ('fly', 'flying', 'swim', 'swimming', 'jump', 'hop', 'hover', 'fall', 'glide')   # grounded false
+HELD_VERBS = ('sit', 'lie')                                         # a one-shot of these ends held (hold_last)
+
+
+def action_words(name):
+    """An action's name as lower-case words, an exporter's prefix up to the last | dropped (FBX's Armature|Walk), camel
+    case split: "Armature|WagTail" -> ["wag", "tail"]"""
+    return [w.lower() for w in re.findall(r'[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+', name.rsplit('|', 1)[-1])]
+
+
+def clip_entry(action, verb, facts):
+    """One clip of the table, from the import's facts of its action (check/import.json rig.actions: loops, stride,
+    over): loop as the seam says, walk's and run's stride, layer over for a clip that moves neither the root nor its
+    children, hold_last for a one-shot sit or lie, grounded false for a fly, swim, jump or hop"""
+    words = action_words(action)
+    c = {'action': action, 'loop': bool(facts.get('loops'))}
+    if verb in STRIDED and is_num(facts.get('stride')) and facts['stride'] > 0:
+        c['stride'] = round(float(facts['stride']), 4)
+    if facts.get('over'):
+        c['layer'] = 'over'
+    if verb in HELD_VERBS and not c['loop']:
+        c['hold_last'] = True
+    if any(w in AIRBORNE for w in words):
+        c['grounded'] = False
+    return c
+
+
+def draft_clips(actions, given=None, strides=None):
+    """The first clip table an import writes (a draft until it is checked: clips edits it): each action under the kit
+    verb its words name (Survey idle, Gallop run), else under its own words joined by _ (WagTail wag_tail), a second
+    action for a verb under its own words too. actions: {name: its facts}; given: {verb: action} first (--clip);
+    strides: {verb: metres} over the measured ones. ModelError, one line, for a given action that is not there"""
+    given, strides = dict(given or {}), dict(strides or {})
+    for verb, action in given.items():
+        if action not in actions:
+            raise ModelError(f'--clip {verb}={action}: no action {action} (its actions: {", ".join(sorted(actions))})')
+        if not VERB.fullmatch(verb):
+            raise ModelError(f'--clip {verb}={action}: {verb} is not a verb (lower case, digits and _, 1 to 32 characters)')
+    verbs = {a: v for v, a in given.items()}
+    for action in sorted(a for a in actions if a not in verbs):
+        words = action_words(action)
+        verb = next((v for w in words for v, names in ALIASES.items() if w in names), None)
+        own = '_'.join(words)[:32].strip('_') or 'clip'
+        for v in [verb, own] + [f'{own[:29]}_{k}' for k in range(2, 100)]:
+            if v and v not in verbs.values():
+                verbs[action] = v
+                break
+    clips = {v: clip_entry(a, v, actions[a]) for a, v in sorted(verbs.items(), key=lambda av: (av[1] not in KIT_VERBS, av[1]))}
+    for verb, m in strides.items():
+        if verb not in clips:
+            raise ModelError(f'--stride {verb}={n(m)}: no {verb} clip (its clips: {", ".join(clips)})')
+        clips[verb]['stride'] = m
+    return clips
+
+
+def pairs(given, what, value=str):
+    """["verb=x", ...] as {verb: value(x)}; ModelError, one line, for one that is not verb=x"""
+    out = {}
+    for g in given or []:
+        verb, eq, x = g.partition('=')
+        try:
+            if not (verb and eq and x):
+                raise ValueError
+            out[verb] = value(x)
+        except ValueError:
+            raise ModelError(f'{what} {g}: verb=<{"metres" if value is float else "action"}> is wanted')
+    return out
+
+
+def clip_line(verb, c):
+    """"walk Walk (loop, stride 0.5 m)": one clip as clips prints it"""
+    said = [('loop' if c.get('loop') else 'one-shot'), 'stride' in c and f'stride {n(c["stride"])} m',
+            'layer' in c and f'layer {c["layer"]}', c.get('hold_last') and 'held at the end',
+            c.get('grounded') is False and 'not grounded', 'rate' in c and f'rate {n(c["rate"])}']
+    return f'{verb} {c.get("action")} ({", ".join(x for x in said if x)})'
+
+
+def edit_clips(film, cid, k, put=None, drop=None, strides=None):
+    """An own rig's clip table edited in place (put: {verb: action}, each clip made afresh from its action's import
+    facts; drop: [verb]; strides: {verb: metres}); the record checked whole before it is written. Refused (ModelError)
+    once the version is pinned in blender/cast.json (from then on a change is a new version), for a walk or run set to an
+    action that travels and was not stripped (the import makes walks and runs in place: import again), when the cast list has
+    problems (a pin cannot be told), and without its import facts. A film version has no approval of its own (a
+    library model's is in its meta.json, and a film pins it with blender/cast.json's from: refused as pinned).
+    Returns the record"""
+    path = version_file(film, cid, k)
+    if path is None or not os.path.isfile(path):
+        raise NoModel(f'{cid} has no v{k}')
+    data = load(path)
+    rig = data.get('rig') or {}
+    if rig.get('kind') != 'own':
+        raise ModelError(f'{cid} v{k} is not an own rig (rig {rig.get("kind") or "null"}): only an own rig has a clip table')
+    if not (put or drop or strides):
+        return data
+    pins = {}
+    if os.path.isfile(cast_file(film)):
+        cast, probs = read(cast_file(film))
+        if probs:
+            raise ModelError(f'blender/cast.json has problems, so it cannot tell whether {cid} v{k} is pinned (fix it '
+                             f'first): {probs[0]}')
+        pins = cast['cast']
+    tags = sorted(t for t, p in pins.items() if p['cid'] == cid and int(p['version']) == k)
+    if tags:
+        raise ModelError(f'{cid} v{k} is pinned in blender/cast.json ({", ".join(tags)}): its clip table is fixed now; '
+                         'import the file again with --own (and --clip) for a new version')
+    try:
+        with open(os.path.join(os.path.dirname(path), IMPORT), encoding='utf-8') as fh:
+            facts = (json.load(fh).get('rig') or {}).get('actions')
+    except (OSError, ValueError, AttributeError) as e:
+        raise ModelError(f'{cid} v{k}\'s {IMPORT} cannot be read ({e}): it holds the actions the clips are made from')
+    if not isinstance(facts, dict) or not isinstance(rig.get('clips'), dict):
+        raise ModelError(f'{cid} v{k} has no clip table or no actions in {IMPORT}: import the file again with --own')
+    clips = dict(rig['clips'])
+    for verb, action in (put or {}).items():
+        if action not in facts:
+            raise ModelError(f'--set {verb}={action}: no action {action} in the .blend (its actions: {", ".join(sorted(facts))})')
+        moved = facts[action].get('root_motion') or {}
+        travel = math.hypot(moved.get('forward') or 0, moved.get('side') or 0)
+        if verb in STRIDED and not facts[action].get('stripped') and is_num(data.get('height')) and travel > STRIP * data['height']:
+            raise ModelError(f'--set {verb}={action}: {action} travels {travel:.3f} m and was not made in place at the import '
+                             f'(it was not a {verb} then): import the file again with --own --clip {verb}={action}')
+        clips[verb] = clip_entry(action, verb, facts[action])
+    for verb in drop or []:
+        if verb not in clips:
+            raise ModelError(f'--drop {verb}: no {verb} clip (its clips: {", ".join(clips)})')
+        del clips[verb]
+    for verb, m in (strides or {}).items():
+        if verb not in clips:
+            raise ModelError(f'--stride {verb}={n(m)}: no {verb} clip (its clips: {", ".join(clips)})')
+        clips[verb] = dict(clips[verb], stride=m)
+    out = dict(data, rig=dict(rig, clips=clips))
+    probs = problems(out, path)
+    if probs:
+        raise ModelError('the clip table would have problems: ' + '; '.join(probs))
+    with open(path, encoding='utf-8') as fh:
+        before = fh.read()
+    replace_whole(path, before, json.dumps(out, indent=1, ensure_ascii=False) + '\n')
+    return out
 
 
 def cast_file(film):
@@ -1244,6 +1501,24 @@ def _library_command(A):
     return 0
 
 
+def _clips(A):
+    if not os.path.isdir(A.film):
+        print(f'no such film: {A.film}', file=sys.stderr)
+        return 2
+    try:
+        data = edit_clips(A.film, A.cid, A.n, pairs(A.set, '--set'), A.drop, pairs(A.stride, '--stride', float))
+    except NoModel as e:
+        print(e, file=sys.stderr)
+        return 2
+    except (ModelError, Changed) as e:
+        print(f'clips {A.cid} v{A.n} refused: {e}', file=sys.stderr)
+        return 1
+    for verb, c in data['rig']['clips'].items():
+        print(clip_line(verb, c))
+    print(f'clips {A.cid} v{A.n} ' + ('written' if A.set or A.drop or A.stride else 'ok'))
+    return 0
+
+
 def _pick(film, cid, n):
     if not os.path.isdir(film):
         print(f'no such film: {film}', file=sys.stderr)
@@ -1283,8 +1558,17 @@ def main():
     p.add_argument('film', help='the film folder')
     p.add_argument('cid', help='the character id (C01)')
     p.add_argument('n', type=int, help='the version')
+    p = sub.add_parser('clips', help='an own rig\'s clip table, printed or edited (until the version is pinned)')
+    p.add_argument('film', help='the film folder')
+    p.add_argument('cid', help='the character id (C02)')
+    p.add_argument('n', type=int, help='the version')
+    p.add_argument('--set', action='append', metavar='VERB=ACTION', help='the verb plays this action (made afresh from its import facts)')
+    p.add_argument('--drop', action='append', metavar='VERB', help='the verb\'s clip removed (idle stays)')
+    p.add_argument('--stride', action='append', metavar='VERB=M', help='the clip\'s metres per cycle at the model\'s height')
     A = ap.parse_args()
 
+    if A.command == 'clips':
+        sys.exit(_clips(A))
     if A.command == 'pick':
         sys.exit(_pick(A.film, A.cid, A.n))
     if A.command in ('new', 'next', 'hand-in'):

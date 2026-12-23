@@ -114,7 +114,7 @@ the author's rest pose and weights are never applied or rewritten), in this orde
   1. the family: bonemap.detect over every bonemaps/*.json (each map's strip first; a .vrm's names through its own
      humanoid table, refused without one), or --map's. A rig no map fits is refused: "the rig is no family the kit
      knows (closest: <id>: kit bones ... unmapped (no ...)); add a bone map (bonemaps/<id>.json), or keep it as its own
-     rig (#76: animals, creatures, own clips)"; the bones the map leaves out are kept, riding their parents, but
+     rig: import the file again with --own (#76: animals, creatures, own clips)"; the bones the map leaves out are kept, riding their parents, but
      (bonemap.helpers) a .vrm's aim bone (its VRMC_node_constraint, which the importer drops: VRoid's J_Aim_) joins its
      source's parent's kit bone and a bone riding none but by the map's counterpart (Rigify's ORG- to DEF-: the fingers
      and the face) joins that one; a .vrm's roll bones (J_Roll_) keep riding their parents; a weighted deform bone

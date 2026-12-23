@@ -5,7 +5,7 @@
 import type { SentBlender } from '@/server/types';
 
 /** studio/tools/blender/schema.py RIG_KINDS in words; a kind not here shows as written. */
-const RIG_WORDS: Record<string, string> = { rigid_parts: 'rigid parts', auto_weights: 'auto weights', external: 'external rig' };
+const RIG_WORDS: Record<string, string> = { rigid_parts: 'rigid parts', auto_weights: 'auto weights', external: 'external rig', own: 'own rig' };
 
 /** "Set L01-bakery" for "blender/sets/L01-bakery.blend"; a set id as written; null (rendered with no set) → "No set". */
 const setWords = (set: string | null | undefined): string =>

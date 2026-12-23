@@ -19,7 +19,7 @@ import bonemap
 from bonemap import MapError, body
 
 FIXTURES = os.path.join(HERE, 'fixtures')
-HINT = 'add a bone map (bonemaps/<id>.json), or keep it as its own rig (#76: animals, creatures, own clips)'
+HINT = 'add a bone map (bonemaps/<id>.json), or keep it as its own rig: import the file again with --own (#76: animals, creatures, own clips)'
 SIDE = {'L': 'Left', 'R': 'Right'}
 # a Mixamo-named map, from the published names (bonemaps/mixamo.json is the real one, CapturedFamilies tests it)
 MIXAMO = {'id': 'test-mixamo', 'family': 'Mixamo', 'strip': '^mixamorig[0-9]*[:_]',

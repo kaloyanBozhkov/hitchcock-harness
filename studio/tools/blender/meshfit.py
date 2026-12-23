@@ -9,6 +9,12 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
     facing(p) -> (deg about Z | None, evidence)   for an upright figure: the turn that makes the toes point -Y; sideways
                                             (X the smallest extent) +-90, else 0 or 180; None when the toes say nothing
                                             (offset under 1 % of the height): facing unsure
+    facing_head(p, head) -> (deg about Z | None, evidence)   an own rig (#76, a creature): its long axis faces, the end
+                                            its head bone is at forward; None when the head is not off the box's middle
+                                            along the long axis (facing unsure)
+    planted_stride(tails, height, cycle) -> metres | None   an in-place walk's distance per cycle, from its feet's planted runs
+    up_bones(p, feet, head) -> (deg about X | None, evidence)   an own rig's up: its feet lowest, its head above them
+    foot_names(leaves, height) -> [bone]    an own rig's feet: named foot, paw, hoof or toe, a hand at the floor
     landmarks(p) -> L                       rig_fit.landmarks' joints of a T-pose figure facing -Y, feet on z 0, x centred
                                             (the thick-arm shoulder kept), with the head base by the area profile
     leg_gap_top(p, H, top) -> z | None      where the gap between legs closer than 0.03 of the height closes: their crotch
@@ -251,6 +257,89 @@ def facing(p):
     sign = '+' if t > 0 else '-'
     turn = (-90 if t > 0 else 90) if axis == 0 else (180 if t > 0 else 0)
     return turn, {**ev, 'by': 'the toes point %s%s' % (sign, 'XY'[axis])}
+
+
+def facing_head(p, head):
+    """The turn about Z (degrees) that makes an upright creature face -Y, and why; None when unsure. Its long axis (the
+    larger of the X and Y extents) is the one it faces along, the end its head bone (head: its rest head, x y z, in p's
+    frame) lies towards is the front. Unsure when the head lies within UNSURE of the height of the box's middle along
+    that axis, or further off it across the axis than along it (the long axis and the head disagree)"""
+    ext = extents(p)
+    axis = 0 if ext[0] > ext[1] else 1
+    mid = (p[:, :2].min(0) + p[:, :2].max(0)) / 2
+    off = np.asarray(head[:2], dtype=float) - mid
+    ev = {'extents': [_rnd(x) for x in ext], 'long_axis': 'XY'[axis], 'head_off': [_rnd(x) for x in off]}
+    if abs(off[axis]) < UNSURE * ext[2] or abs(off[1 - axis]) > abs(off[axis]):
+        return None, {**ev, 'by': 'facing unsure: the head bone is not towards one end of the long axis'}
+    sign = '+' if off[axis] > 0 else '-'
+    turn = (-90 if off[axis] > 0 else 90) if axis == 0 else (180 if off[axis] > 0 else 0)
+    return turn, {**ev, 'by': 'the head bone is at the %s%s end of the long axis' % (sign, 'XY'[axis])}
+
+
+PLANTED = 0.02              # planted_stride: a foot within this share of the height of its lowest is on the floor
+STILL = 1e-4                # planted_stride: a foot moving less than this share of the height a frame stays put
+FEET_LOW = 0.1              # up_bones: every foot within this share of the extent of the bottom
+HEAD_UP = 0.2               # up_bones: the head at least this share of the extent above the feet
+
+
+def planted_stride(tails, height, cycle=None):
+    """An in-place walk's metres per cycle: the ground passes under a planted foot at the walk's speed, so each foot's
+    move along Y per frame while it is on the floor (within PLANTED of the height of its lowest), its median, times the
+    frames of the cycle (cycle: how many frames apart its loop point is from its first; default the frames given less
+    one, the last frame the first's pose). tails: (frames, feet, 3). A foot that stays put (its median move under STILL
+    of the height a frame: a foot that never steps, a tail tip) says nothing. The feet's median; None when no foot moves
+    on the floor for two frames in a row, or the feet disagree on the way (some forward, some back)"""
+    T = np.asarray(tails, dtype=float)
+    speeds = []
+    for k in range(T.shape[1]):
+        z, y = T[:, k, 2], T[:, k, 1]
+        down = z <= z.min() + PLANTED * height
+        dy = [y[i + 1] - y[i] for i in range(len(y) - 1) if down[i] and down[i + 1]]
+        if dy and abs(float(np.median(dy))) >= STILL * height:
+            speeds.append(float(np.median(dy)))
+    if not speeds or (min(speeds) < 0 < max(speeds)):
+        return None
+    return abs(float(np.median(speeds))) * (T.shape[0] - 1 if cycle is None else cycle)
+
+
+FEET = 0.1                  # foot_names: a leaf bone whose lower end is within this share of the height of the floor
+FOOT_WORDS = ('foot', 'feet', 'paw', 'hoof', 'toe')     # foot_names: a leaf bone with one of these words is a foot
+
+
+def foot_names(leaves, height=None):
+    """An own rig's feet (#76), by name: the leaf bones with a word of FOOT_WORDS, and those named hand whose lower end
+    is within FEET of the height of the floor at rest (a quadruped's front paw; an upright creature's raised hand is
+    not); with neither, the leaves within FEET of the floor. leaves: {name: (its name's lower-case words, its lower
+    end's z at rest in the kit's frame, or None)}; height None (no kit frame yet): the named ones, the hands only when
+    nothing else is named"""
+    low = lambda z: z is not None and height is not None and z < FEET * height
+    named = sorted(n for n, (w, _) in leaves.items() if set(w) & set(FOOT_WORDS))
+    hands = sorted(n for n, (w, z) in leaves.items() if 'hand' in w and (low(z) if height is not None else not named))
+    if named or hands:
+        return sorted(named + hands)
+    return sorted(n for n, (_, z) in leaves.items() if low(z))
+
+
+def up_bones(p, feet, head):
+    """An own rig's up (#76): the turn about X (degrees: 0, 90, -90 or 180) that puts its feet lowest and its head above
+    them, and why; None when no turn does (or there are no feet or no head: the importer's up is kept). p: the mesh's
+    points; feet: each foot bone's two ends, (n, 2, 3) (the lower one under each turn counts); head: its head bone's
+    head; all in the file's frame. Of the turns that do, the importer's own (0) first: a long, low creature (a lizard,
+    Z its smallest extent) is not stood on its end"""
+    if feet is None or not len(feet) or head is None:
+        return None, {'by': 'no feet or no head bone named: the importer\'s up'}
+    feet, head = np.asarray(feet, dtype=float).reshape(len(feet), -1, 3), np.asarray(head, dtype=float)
+    fits = {}
+    for deg in (0, 90, -90, 180):
+        R = rot_x(deg)
+        z, fz, hz = (p @ R.T)[:, 2], (feet @ R.T)[:, :, 2].min(axis=1), (R @ head)[2]
+        span = float(np.ptp(z))
+        if fz.max() <= z.min() + FEET_LOW * span and hz >= fz.mean() + HEAD_UP * span:
+            fits[deg] = {'feet_top': _rnd((fz.max() - z.min()) / span, 3), 'head_up': _rnd((hz - fz.mean()) / span, 3)}
+    if not fits:
+        return None, {'by': 'no turn puts the feet lowest and the head above them: the importer\'s up', 'feet': len(feet)}
+    deg = next(d for d in (0, 90, -90, 180) if d in fits)
+    return deg, {'by': 'the feet lowest and the head above them', 'fits': {str(d): v for d, v in fits.items()}}
 
 
 def _slices(z, lo, hi, dz):

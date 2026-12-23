@@ -91,7 +91,8 @@ def pinned(film, key):
 
 def resolve(film, key, height=None, proportions=None):
     """{P: the figure's proportions (body units), height: the model's (or the script record's) height or None, model: the
-    pinned model (pinned()) or None}. Prints a note when a pinned model has no proportions or no extents, and a WARN when
+    pinned model (pinned()) or None}. Prints a note when a pinned model has no proportions or no extents, or is an own rig
+    (#76: the mannequin until #93), and a WARN when
     its height and film.json's differ by more than 1 cm. CastError for an extents file with problems"""
     if proportions is not None:
         own = isinstance(proportions, dict) and proportions.get('units') == 'body'
@@ -104,6 +105,9 @@ def resolve(film, key, height=None, proportions=None):
     d = pin['data']; mh = d.get('height'); ch = film.character(key).get('height')
     if height is None and mh is not None and ch is not None and abs(float(mh) - float(ch)) > 0.01:
         print('previz kit: WARN %s: model %s v%d is %.2f m, film.json\'s cast says %.2f m: the model\'s' % (key, pin['cid'], pin['version'], mh, ch))
+    if (d.get('rig') or {}).get('kind') == 'own':
+        print('previz kit: %s: model %s v%d is an own rig: the mannequin until #93 (the kit plays its own clips then)' % (key, pin['cid'], pin['version']))
+        return dict(P=body.MANNEQUIN, height=mh, model=pin)
     if d.get('proportions'):
         ef = os.path.join(pin['dir'], _model().EXTENTS); E = read_extents(ef, mh, key) if os.path.isfile(ef) else None
         if E is None:
@@ -152,10 +156,14 @@ def beauty():
 
 def rig_kind(key, model):
     """the model's rig kind, when the kit can bind it (rigid_parts, auto_weights, external); CastError for an external rig
-    without its armature's name, and for a rig preview (rig.py --preview: a record marked "preview", which only
-    figure_check.py --preview binds, by swap())"""
+    without its armature's name, for an own rig (#76: the kit plays its clips from story 76b, #93: bind() refuses it, in
+    every mode that binds; resolve() gives the previz the mannequin, with a note), and for a rig preview
+    (rig.py --preview: a record marked "preview", which only figure_check.py --preview binds, by swap())"""
     if model['data'].get('preview'): raise CastError(PREVIEW % (key, model['cid'], model['version'], model['data']['preview']))
     rig = model['data'].get('rig') or {}
+    if rig.get('kind') == 'own':
+        raise CastError('%s: model %s v%d is an own rig (its own clips, #76): the kit cannot play its clips yet (#93); pin a '
+                        'kit-rigged version for now' % (key, model['cid'], model['version']))
     if rig.get('kind') == 'external' and not rig.get('armature'):
         raise CastError('%s: model %s v%d is an external rig with no rig.armature: rig it again with tools/blender/rig.py --path C' % (
             key, model['cid'], model['version']))

@@ -27,7 +27,7 @@ Leaf = collections.namedtuple('Leaf', 'default want ok cast')
 REQUIRED = object()                                     # a default that is no value: the key must be there
 CID = re.compile(r'^C\d+[a-z]?$')
 TAG = re.compile(r'^[A-Z][A-Z0-9_]*$')
-RIG_KINDS = ('rigid_parts', 'auto_weights', 'external')
+RIG_KINDS = ('rigid_parts', 'auto_weights', 'external', 'own')
 
 
 def n(x):

@@ -12,7 +12,8 @@ from the studio folder with `.venv/bin/python`.
 - `prompt.py`: the modelling prompt for a model in a style.
   `prompt.py <id | path> "<description>" [--kind character|prop] [--film <film>] [--json]`.
 - `model.py`: the model records and the film's cast list (Models, below). `model.py check <model.json | v<N> folder | cast.json>`,
-  `model.py check --film <film>`, `model.py credits --film <film> [--json]`. Later tools read a record with
+  `model.py check --film <film>`, `model.py credits --film <film> [--json]`, `model.py clips <film> <CID> <N>
+  [--set <verb>=<action>] [--drop <verb>] [--stride <verb>=<m>]` (an own rig's clip table, #76). Later tools read a record with
   `model.load(path)`, which returns it or raises `ModelError`. Library models (Library models, below):
   `model.py new|next|hand-in|check <id>`.
 - `generate.py`: a character's model generated on fal.ai in the film's style (tools/fal/README.md).
@@ -285,8 +286,9 @@ beauty pass and the Model Workshop do, in later milestones.
 ```
 .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01 \
     --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>] \
-    [--keep-rig]
+    [--keep-rig] [--own [--clip <verb>=<action> ...] [--stride <verb>=<m> ...]]
 .venv/bin/python tools/blender/model.py pick <film> <CID> <N>
+.venv/bin/python tools/blender/model.py clips <film> <CID> <N> [--set <verb>=<action>] [--drop <verb>] [--stride <verb>=<m>]
 ```
 
 `import_model.py` turns what arrives in `model/source/` (`.glb`, `.gltf`, `.vrm`, `.fbx`, `.obj`, `.blend`) into the next
@@ -348,6 +350,81 @@ inputs; the `.blend` holds the same mesh), its turn 0 (rule `rig-in`: that file 
 
 Without `--keep-rig` the import is what it always was: the rig dropped, the meshes joined, so a rigged file can still
 go through path A or B.
+
+**`--own`** (#76: an animal, a creature, or a rig that plays its own clips) is `--keep-rig` for a character the kit
+never maps onto its bones: it keeps its skeleton and plays its own clips (the `.blend`'s actions). The rig is kept as
+above, with these differences:
+
+- the file needs at least one action keying its armature ("the file has no animation clips"). The armature is named
+  `<CID>-rig`, and its NLA tracks and active action are cleared: the clips are the actions, which the kit plays (#93).
+  The `.blend` holds the pose at rest (no clip's last frame is left in it);
+- up: never the humanoid rule (a long, low creature would be stood on its end). Its bones say it
+  (`meshfit.up_bones`): the turn about X that puts its feet (the foot bones, by name) lowest and its head bone above
+  them, the importer's own first. Without feet or a head bone, or when no turn fits, the importer's up is kept, with
+  "up unsure", a WARN that asks for `--up`, when Z is its smallest extent;
+- facing: the creature faces along its long axis (the larger of the X and Y extents), its head end forward, the end
+  where the bone named head is (`meshfit.facing_head`). No head bone, or a head off the long axis, is "facing unsure",
+  a WARN that asks for `--turn`. Its box is centred in x and in y (there are no ankles to read);
+- each clip is measured (`check/import.json` `rig.actions`, beside #13's facts): its `fps` (a `.blend`'s scene's, else
+  the scene's the importer keyed at), `seconds`, the armature's `slot` in it (Blender 4.4+), the `bones` it moves, the
+  posed meshes' `lowest` point at each frame, the body bone's `root_motion` (forward, side, up, m), its `seam` (the
+  last frame against the first: the most a bone turns, the body's move, and the largest step between two frames in a
+  row), its `loop_point` (`last`: its last frame is its first's pose, within 2 degrees; `after`: a frame after its
+  last, many clips stop one frame short, its seam within 1.5 times its largest step; `null`: not a cycle),
+  `cycle_frames` and `cycle_seconds` (one cycle, to its loop point) and `loops`. Speed matching (#93) is `stride` over
+  `cycle_seconds`, the same span (`seconds` is first frame to last, a frame short of a cycle that loops after it);
+- **root motion is stripped**: a walk or a run (by the table's verb, `--clip` first) that is a cycle (never a sit,
+  whose hips move back over its feet) and travels more than 5 % of the height is made in place. A walk or run that is
+  not a cycle, or a cycle that is not a walk or run, travelling that far is not stripped: a WARN naming it, how far and
+  why (a sit that moves its hips is no WARN). A strip that leaves more than 1 cm is a WARN too. A straight line from the first frame to
+  the last is taken off the armature object's location keys when the clip moves them, else off the body bone's, each
+  key and its handles at their frame, so the curve is the old one less the line; the up and down stay. `stripped`
+  says off what and how far, `root_drift` what is left (0 on the fixtures), and the move over one cycle (to its loop
+  point) is the clip's `stride`.
+  An in-place cycle's stride is read from its planted feet (`meshfit.planted_stride`: how fast the ground passes under
+  a foot on the floor, times the cycle). The file in `source/` keeps the clip as it was; the version holds the
+  in-place copy;
+- `model.json`: `rig: {kind: own, armature, root, feet, look, hold: null, clips, paid: null}` (`rig`, below) as a
+  first guess. `root` is the body bone: from the top bone down, the first that branches or whose location a clip moves.
+  `feet` are the leaf bones named foot, paw, hoof or toe, and those named hand whose lower end is within 10 % of the
+  height of the floor (a quadruped's front paws; an upright creature's hands are not), else the leaves within 10 % of
+  the floor; each is measured at its end nearer the floor at rest (its tail, or a glTF leaf's head). A
+  still foot (it moves under 0.01 % of the height a frame) says nothing of the stride.
+  `look` is the bone named head, its neck and the eyes on the front of its vertices, two thirds up them (a guess to
+  confirm). The clip table (`model.draft_clips`): each action under the kit verb its name says (`Survey`, `Idle`,
+  `Breath` and `Stand` idle; `Gallop` and `Trot` run; an FBX's `Armature|` prefix dropped), else under its own words
+  (`WagTail` `wag_tail`), with `loop` from the seam, walk's and run's `stride`, `hold_last` for a one-shot sit or lie,
+  `grounded: false` for a fly, swim, jump or hop, and `layer: over` for a custom clip that moves neither the body nor
+  its parents and at most a third of the bones. `--clip <verb>=<action>` comes first, `--stride <verb>=<m>` over the
+  measured one. It is refused with no `idle` ("give --clip idle=<action>"), and for a walk or run whose stride could not
+  be measured ("give --stride walk=<m>"). `size: {length, width}` is the rest box; `proportions` is `null` and
+  `checks.proportions` is `n/a`. The import prints each clip (`IMPORT clip walk Walk (loop, stride 0.5 m)`) and ends
+  `IMPORT C01 vN ok`;
+- it writes `clips.png` too: each clip side on at 0, 1/4, 1/2 and 3/4 of its frames, 256 px each, a row per clip in
+  the table's order (`rig.clips_sheet` lists the rows and their frames).
+
+The clip table is a draft until it is checked: `model.py clips <film> <CID> <N>` prints it, and with `--set
+<verb>=<action>` (the clip made afresh from that action's facts), `--drop <verb>` or `--stride <verb>=<m>` edits it in
+place, the record checked whole before it is written. `--set walk=<action>` (or run) is refused when that action
+travels and was not made in place at the import: import again with `--own --clip walk=<action>`. Once the version is pinned in `blender/cast.json` it is
+refused (a change is then a new version: import again), and so it is while the cast list has problems. Only the table
+changes, never the mesh or the rig. `feet`, `look` and `hold` have no command: edit them in `model.json` by hand on an
+unpinned version (bone names from `check/import.json`'s `rig.bones`; `look.eyes` in metres at rest, the model's frame),
+then `model.py check` it, which names a bone the armature does not have.
+
+`fixtures/own-rig/quad.py` builds the test animal, a box dog (20 bones, 3.8k triangles, a collar riding its neck bone)
+with five clips: Idle, Walk (0.5 m of root motion, on the Root bone or, with `--root object`, on the armature object;
+`--short` ends it a frame before its loop point), Sit, Wag (the tail alone) and Fly (an ungrounded hop), written as
+`.blend`, GLB and FBX; `--turn <deg>` turns it away from -Y and `--lie` lays it as a Y-up file does. `fixtures/own-rig/agree.py`
+checks a version against its source file: the rest pose and every clip's posed meshes, every 6 frames, within 1 mm
+after normalising and the strip, each rider on its bone, and the `.blend`'s own pose at rest (`AGREE C01 vN ok`). On the Mac (#92):
+
+| Source | Height, up, facing | Clips (the guessed table) | Walk | Agrees |
+|---|---|---|---|---|
+| quad `.blend`, `.glb`, `.fbx` (`--root bone` and `--root object`) | 0.6 m, up by the bones (0), -Y, all six | idle Idle, sit Sit (held; its 4 cm back is not stripped, no WARN), walk Walk, fly Fly (not grounded), wag Wag (over) | 0.5028 m of root motion stripped (off Root, or off the object), drift 0, stride 0.5028 (0.5 at the file's 0.597 m) | 0.000 mm, the rest and every clip; the collar moves up to 0.25 m with its bone and agrees; the pose saved at rest |
+| quad `--short` (Walk frames 1-24 of a 24-frame cycle) | as above | as above | loop point a frame after the last (seam 11.6 degrees, its largest step 11.6), 0.4819 m stripped, stride 0.5028 over the cycle, `cycle_seconds` 1.0 (`seconds` 0.9583) | 0.000 mm |
+| quad `--turn 90`; `--lie` (Y-up) | turned back by -90; stood up by 90 (the bones) | as above | as above | 0.000 mm |
+| Khronos Fox (`Fox.glb`, CC0 model by PixelMannen, CC-BY 4.0 rig and clips by @tomkranis), 0.5 m | up by the bones (0), -Y, no WARN | idle Survey, walk Walk, run Run; feet the two `Foot02` and the two `Hand` bones (at the floor) | in place: stride 0.5023 m (Run 1.7949 m) from the planted feet | 0.000 mm |
 
 It writes `v<N>/<CID>-model-v<N>.blend` (the mesh only, at an identity transform, in metres; with `--keep-rig` the
 armature, its meshes and the actions), `v<N>/model.json`,
@@ -524,7 +601,7 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      `^mixamorig[0-9]*[:_]`, taken off the names first; a `.vrm`'s names read through its own humanoid table, refused
      without one), and the one whose bones are all in the rig is it (two that fit are a fault in the maps). `--map`
      forces one. A rig no map fits is refused: "the rig is no family the kit knows (closest: meshy: kit bones … unmapped
-     (no …)); add a bone map (bonemaps/<id>.json), or keep it as its own rig (#76: animals, creatures, own clips)". The
+     (no …)); add a bone map (bonemaps/<id>.json), or keep it as its own rig: import the file again with --own (#76: animals, creatures, own clips)". The
      rig's bones the map leaves out (extra spine segments, fingers, toes) are kept and ride their parents. The maps:
      `meshy`, `mixamo` (any `mixamorig[N]:` prefix; the eyes, the head's top and the toes' ends ride their parents),
      `vrm` (`humanoid: vrm`: VRM humanoid names, VRM 0.x and 1.0, through the file's table; VRoid-shaped: the neck and
@@ -1035,9 +1112,10 @@ otherwise) and `eyes.to_painted` holds the kit's eyes within 0.01 m of the face 
 | `height` | number 0.05–20 (metres) | **required** for a character | Standing height in the T-pose |
 | `style` | `{id, version}`: a style id and an integer ≥ 1 | **required** | The style this version was made in |
 | `provenance` | one of the four kinds below | **required** | Where the model came from |
-| `rig` | `null`, or `{kind, map, paid}` (below) | `null`: not rigged yet | A prop has `null` |
+| `rig` | `null`, or `{kind, map, paid, …}` (below) | `null`: not rigged yet | A prop has `null` |
 | `face` | `null`, or `{mouth, shapes, images, preset, jaw, blink, blink_key}` (below) | `null`: not set up yet | A prop has `null`; written by `face.py` |
-| `proportions` | `null`, or the record below | `null`: not fitted yet | The character's joints; a prop has `null` |
+| `proportions` | `null`, or the record below | `null`: not fitted yet | The character's joints; a prop has `null`, and so has an own rig (`rig.kind: own`) |
+| `size` | `null`, or `{length, width}` (metres, 0.01–50) | — | An own rig's rest box (`import_model.py --own`): its length along Y and width along X |
 | `checks` | `{proportions, weights, mouth}`, each `not_run` \| `pass` \| `fail` \| `n/a` | each `not_run` | Written by the import, `rig.py` and `face.py` (`mouth`; `n/a` for `mouth: none`); `proportions: pass` needs a `proportions` record |
 | `notes` | string | `""` | |
 
@@ -1115,11 +1193,20 @@ One of each:
 
 | Key | Type / allowed | Meaning |
 |---|---|---|
-| `kind` | `rigid_parts` \| `auto_weights` \| `external` (**required**) | The rig path (the style's `rig.default` is the one a new model tries first); `external` is path C, the model's own rig |
+| `kind` | `rigid_parts` \| `auto_weights` \| `external` \| `own` (**required**) | The rig path (the style's `rig.default` is the one a new model tries first); `external` is path C, the model's own rig mapped onto the kit; `own` (#76) a rig that keeps its skeleton and plays its own clips (`import_model.py --own`), never mapped. #14's identity-transform rule is relaxed for `external` and `own`: their `.blend` holds the `<CID>-root` Empty with the import's matrix N, the armature under it, not applied |
 | `map` | a bone-map id (lower case, digits and hyphens) | **Required** for `external` (`mixamo`, `meshy`, `rigify`, `vrm`, …); with `auto_weights`, the map its weights came through (path D: `meshy`); absent or `null` for `rigid_parts` |
 | `paid` | `null`, or `{service, endpoint, job_id, cost}` as `generated`'s | A paid rigging job: `external`, or `auto_weights` with its `map` (path D, the fal receipt's); never with `rigid_parts` |
 | `skinning` | `lbs` \| `dqs` (default `lbs`) | `auto_weights` and `external`: the beauty pass deforms the mesh by a linear blend, or preserving volume (dual quaternions; path C takes it from the file's Armature modifier); never with `rigid_parts` |
-| `armature` | the armature's name in the `.blend` | **Required** for `external` (`<CID>-rig`, path C writes it); never with the kit's own kinds |
+| `armature` | the armature's name in the `.blend` | **Required** for `external` (`<CID>-rig`, path C writes it) and `own` (`<CID>-rig`, the import writes it); never with the kit's own kinds |
+| `root` | a bone of `armature` | **Required** for `own`: the bone that carries the body (the facts' hips, the root motion's) |
+| `feet` | a list of different bone names | `own`: the bones that touch the floor in a grounded clip, any number (the slide and floor measures, the facts' feet); without them the slide check is skipped |
+| `look` | `null`, or `{bone, neck, eyes, max_yaw, max_pitch}` | `own`: `bone` (**required**) turns to aim the eyes, `neck` shares the turn, `eyes` a point `[x, y, z]` at rest in metres in the model's frame, `max_yaw` 0–180 (default 60) and `max_pitch` 0–90 (35) degrees. Without it `look_at` is refused |
+| `hold` | `null`, or a bone name | `own`: the bone a prop is held on (a mouth, a claw); `null`: `hold()` is refused |
+| `clips` | `{<verb>: clip}` | **Required** for `own`, with `idle` at least (every character can stand). A verb is lower case, digits and `_`, 1–32 characters: the kit's `idle`, `walk`, `run`, `turn`, `sit`, `lie`, `talk` and `look`, or any other (a custom verb, `act()`'s). Each clip: `action` (**required**, an action in the `.blend`), `loop` (**required**), `stride` (metres per cycle at the model's height: **required** for `walk` and `run`), `layer` `base` (default) \| `over` (added over the base, a tail's wag), `hold_last` (default `false`; a one-shot that ends held, never with `loop`), `grounded` (default `true`; `false` for a fly, a jump or a swim: no floor gates), `rate` (0.05–20, default 1) |
+
+`root`, `feet`, `look`, `hold` and `clips` come with `own` only, and `map` never does. In a model folder the check reads
+`check/import.json`'s `rig` block: `armature` is the `.blend`'s, every bone named is the armature's, and every clip's
+`action` is in the `.blend`.
 
 ### `face`
 
