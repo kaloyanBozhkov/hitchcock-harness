@@ -1,0 +1,33 @@
+{
+ "_about": [
+  "A bone map: a rig family's bones onto the kit's 16 (kit/body.py BONES), read by tools/blender/bonemap.py (load_map, detect). Path C (#13) finds the family of a rig a model kept by it and drives the rig from the kit. Described in: tools/blender/README.md, Rigging, Path C",
+  "A rig Rigify generated from its Basic Human or Human meta-rig: its deform bones, DEF-, which the mesh is weighted to. The twist segments (.001) ride their kit bone's. Its controls, ORG- and MCH- bones deform nothing, and the bind takes their constraints and drivers off (kit/cast.py swap_rig), so a DEF bone hung from one of them (the arms, the legs, the shoulders, the pelvis and the breasts) is carried by an Empty of its own (check/rig.json's rest_correction, loose). counterpart: a DEF bone the map leaves out that rides none of its bones (the Human meta-rig's face, hung from ORG-face) rides the kit bone its ORG- parent's DEF- twin rides (bonemap.helpers: the face the head's), loose too. The palms and fingers need no rule: they hang from ORG-palm, a child of DEF-hand, so they ride the hand. Captured from the fixtures fixtures/make_rigify.py builds (fixtures/rigify-armature.json, Basic Human; rigify-human-armature.json, Human; #13 story 13c)"
+ ],
+ "id": "rigify",
+ "family": "Rigify's generated human rig, Basic Human or Human (DEF-spine, DEF-upper_arm.L, DEF-thigh.L ...)",
+ "counterpart": ["^ORG-", "DEF-"],
+ "bones": {
+  "hips": ["DEF-spine", "DEF-pelvis.L", "DEF-pelvis.R"],
+  "spine": ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-shoulder.L", "DEF-shoulder.R", "DEF-breast.L", "DEF-breast.R"],
+  "neck": ["DEF-spine.004", "DEF-spine.005"],
+  "head": ["DEF-spine.006"],
+  "uarm.L": ["DEF-upper_arm.L", "DEF-upper_arm.L.001"], "farm.L": ["DEF-forearm.L", "DEF-forearm.L.001"], "hand.L": ["DEF-hand.L"],
+  "uarm.R": ["DEF-upper_arm.R", "DEF-upper_arm.R.001"], "farm.R": ["DEF-forearm.R", "DEF-forearm.R.001"], "hand.R": ["DEF-hand.R"],
+  "thigh.L": ["DEF-thigh.L", "DEF-thigh.L.001"], "shin.L": ["DEF-shin.L", "DEF-shin.L.001"], "foot.L": ["DEF-foot.L", "DEF-toe.L"],
+  "thigh.R": ["DEF-thigh.R", "DEF-thigh.R.001"], "shin.R": ["DEF-shin.R", "DEF-shin.R.001"], "foot.R": ["DEF-foot.R", "DEF-toe.R"]
+ },
+ "joints": {
+  "hips": { "head": "DEF-spine" },
+  "spine": { "head": "DEF-spine.001" },
+  "neck": { "head": "DEF-spine.004" },
+  "head": { "head": "DEF-spine.006", "tail": "DEF-spine.006" },
+  "uarm.L": { "head": "DEF-upper_arm.L" }, "farm.L": { "head": "DEF-forearm.L" },
+  "hand.L": { "head": "DEF-hand.L", "tail": { "extent": ["DEF-forearm.L", "DEF-hand.L"] } },
+  "uarm.R": { "head": "DEF-upper_arm.R" }, "farm.R": { "head": "DEF-forearm.R" },
+  "hand.R": { "head": "DEF-hand.R", "tail": { "extent": ["DEF-forearm.R", "DEF-hand.R"] } },
+  "thigh.L": { "head": "DEF-thigh.L" }, "shin.L": { "head": "DEF-shin.L" },
+  "foot.L": { "head": "DEF-foot.L", "tail": { "extent": ["DEF-foot.L", "DEF-toe.L"] } },
+  "thigh.R": { "head": "DEF-thigh.R" }, "shin.R": { "head": "DEF-shin.R" },
+  "foot.R": { "head": "DEF-foot.R", "tail": { "extent": ["DEF-foot.R", "DEF-toe.R"] } }
+ }
+}

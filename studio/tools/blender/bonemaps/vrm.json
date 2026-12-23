@@ -1,0 +1,33 @@
+{
+ "_about": [
+  "A bone map: a rig family's bones onto the kit's 16 (kit/body.py BONES), read by tools/blender/bonemap.py (load_map, detect). Path C (#13) finds the family of a rig a model kept by it and drives the rig from the kit. Described in: tools/blender/README.md, Rigging, Path C",
+  "The VRM humanoid (VRM 0.x and 1.0, VRoid's and others'): humanoid vrm, so the names are VRM humanoid bone names, read through the .vrm file's own table (bonemap.vrm_names), whatever its nodes are called. The bones it maps are those VRM requires, with the neck and the toes (optional in VRM 1.0; VRoid always has them, so a VRM without them is not this family); chest, upperChest, the shoulders, the eyes, the fingers and the rig's own bones (VRoid's J_Sec_ spring bones, J_Adj_ and J_Roll_ helpers) are left out and ride their parents. An aim bone of the file's own VRMC_node_constraint (VRoid's J_Aim_, beside the arm and the leg) joins the kit bone of its source's parent (bonemap.helpers, bonemap.vrm_constraints). Captured from pixiv's VRM1_Constraint_Twist_Sample.vrm (fixtures/vrm-armature.json, #13 story 13c)"
+ ],
+ "id": "vrm",
+ "family": "a VRoid-shaped VRM humanoid (VRM 0.x and 1.0, through the file's humanBones table; the neck and the toes, optional in VRM 1.0, required here)",
+ "humanoid": "vrm",
+ "bones": {
+  "hips": ["hips"],
+  "spine": ["spine"],
+  "neck": ["neck"],
+  "head": ["head"],
+  "uarm.L": ["leftUpperArm"], "farm.L": ["leftLowerArm"], "hand.L": ["leftHand"],
+  "uarm.R": ["rightUpperArm"], "farm.R": ["rightLowerArm"], "hand.R": ["rightHand"],
+  "thigh.L": ["leftUpperLeg"], "shin.L": ["leftLowerLeg"], "foot.L": ["leftFoot", "leftToes"],
+  "thigh.R": ["rightUpperLeg"], "shin.R": ["rightLowerLeg"], "foot.R": ["rightFoot", "rightToes"]
+ },
+ "joints": {
+  "hips": { "head": "hips" },
+  "spine": { "head": "spine" },
+  "neck": { "head": "neck" },
+  "head": { "head": "head", "tail": "head" },
+  "uarm.L": { "head": "leftUpperArm" }, "farm.L": { "head": "leftLowerArm" },
+  "hand.L": { "head": "leftHand", "tail": { "extent": ["leftLowerArm", "leftHand"] } },
+  "uarm.R": { "head": "rightUpperArm" }, "farm.R": { "head": "rightLowerArm" },
+  "hand.R": { "head": "rightHand", "tail": { "extent": ["rightLowerArm", "rightHand"] } },
+  "thigh.L": { "head": "leftUpperLeg" }, "shin.L": { "head": "leftLowerLeg" },
+  "foot.L": { "head": "leftFoot", "tail": { "extent": ["leftFoot", "leftToes"] } },
+  "thigh.R": { "head": "rightUpperLeg" }, "shin.R": { "head": "rightLowerLeg" },
+  "foot.R": { "head": "rightFoot", "tail": { "extent": ["rightFoot", "rightToes"] } }
+ }
+}

@@ -1,0 +1,34 @@
+{
+ "_about": [
+  "A bone map: a rig family's bones onto the kit's 16 (kit/body.py BONES), read by tools/blender/bonemap.py (load_map, detect). Path C (#13) finds the family of a rig a model kept by it and drives the rig from the kit. Described in: tools/blender/README.md, Rigging, Path C",
+  "Mixamo's skeleton (the auto-rigger's and its characters'), its names prefixed mixamorig:, mixamorig1: ... (strip). The bones every Mixamo rig has: the head's eyes and top, the toes' ends and the fingers are left out and ride their parents. Captured from three.js's Xbot.glb (fixtures/mixamo-armature.json, #13 story 13c)"
+ ],
+ "id": "mixamo",
+ "family": "Mixamo's skeleton (mixamorig: Hips, Spine, Spine1, Spine2, Neck, Head ...)",
+ "strip": "^mixamorig[0-9]*[:_]",
+ "bones": {
+  "hips": ["Hips"],
+  "spine": ["Spine", "Spine1", "Spine2", "LeftShoulder", "RightShoulder"],
+  "neck": ["Neck"],
+  "head": ["Head"],
+  "uarm.L": ["LeftArm"], "farm.L": ["LeftForeArm"], "hand.L": ["LeftHand"],
+  "uarm.R": ["RightArm"], "farm.R": ["RightForeArm"], "hand.R": ["RightHand"],
+  "thigh.L": ["LeftUpLeg"], "shin.L": ["LeftLeg"], "foot.L": ["LeftFoot", "LeftToeBase"],
+  "thigh.R": ["RightUpLeg"], "shin.R": ["RightLeg"], "foot.R": ["RightFoot", "RightToeBase"]
+ },
+ "fingers": { "hand.L": "LeftHand", "hand.R": "RightHand" },
+ "joints": {
+  "hips": { "head": "Hips" },
+  "spine": { "head": "Spine" },
+  "neck": { "head": "Neck" },
+  "head": { "head": "Head", "tail": "Head" },
+  "uarm.L": { "head": "LeftArm" }, "farm.L": { "head": "LeftForeArm" },
+  "hand.L": { "head": "LeftHand", "tail": { "extent": ["LeftForeArm", "LeftHand"] } },
+  "uarm.R": { "head": "RightArm" }, "farm.R": { "head": "RightForeArm" },
+  "hand.R": { "head": "RightHand", "tail": { "extent": ["RightForeArm", "RightHand"] } },
+  "thigh.L": { "head": "LeftUpLeg" }, "shin.L": { "head": "LeftLeg" },
+  "foot.L": { "head": "LeftFoot", "tail": { "extent": ["LeftFoot", "LeftToeBase"] } },
+  "thigh.R": { "head": "RightUpLeg" }, "shin.R": { "head": "RightLeg" },
+  "foot.R": { "head": "RightFoot", "tail": { "extent": ["RightFoot", "RightToeBase"] } }
+ }
+}

@@ -114,7 +114,11 @@ the author's rest pose and weights are never applied or rewritten), in this orde
   1. the family: bonemap.detect over every bonemaps/*.json (each map's strip first; a .vrm's names through its own
      humanoid table, refused without one), or --map's. A rig no map fits is refused: "the rig is no family the kit
      knows (closest: <id>: kit bones ... unmapped (no ...)); add a bone map (bonemaps/<id>.json), or keep it as its own
-     rig (#76: animals, creatures, own clips)"; the bones the map leaves out are kept, riding their parents;
+     rig (#76: animals, creatures, own clips)"; the bones the map leaves out are kept, riding their parents, but
+     (bonemap.helpers) a .vrm's aim bone (its VRMC_node_constraint, which the importer drops: VRoid's J_Aim_) joins its
+     source's parent's kit bone and a bone riding none but by the map's counterpart (Rigify's ORG- to DEF-: the fingers
+     and the face) joins that one; a .vrm's roll bones (J_Roll_) keep riding their parents; a weighted deform bone
+     riding no bone of the map is a WARN;
   2. the meshes at rest in the world (import_model.rest_copy, a copy measured and thrown away): the landmarks against
      check/import.json's; each vertex's kit bone by the map's groups (a bone left out rides its nearest mapped parent);
   3. the rig's joints read by the map (bonemap.kit_joints) and the kit's rest pose made from them: the arms hung as the
@@ -124,8 +128,10 @@ the author's rest pose and weights are never applied or rewritten), in this orde
      Refused first when the rig's left is not on +x (bonemap.sides: "the rig's left is on -x: it faces +Y; re-import
      with --turn 180"), and when a pair is more than 0.03 of the height from mirrored (a joint mapped to the wrong bone);
   4. the rest correction (rest_correction()): the pose that turns the rig's rest pose into the kit's, each driven bone's
-     (bonemap.drive) as a quaternion with its degrees, the posed joints within 1 mm of the kit's (the contract); the
-     pose cleared after;
+     (bonemap.drive) as a quaternion with its degrees, and each loose bone's (bonemap.loose: the hips' top, a Rigify DEF
+     bone hung from an ORG one, a helper) turned with its kit bone; the rig still meanwhile (its pose cleared, its
+     action, NLA, constraints and drivers off); the posed joints within 1 mm of the kit's (the contract); the pose
+     cleared after;
   5. the joint test, reported and never gated (#13 Q2: the weights are the author's): the copy weighted to the kit's
      bones by the map, turned to the kit's rest pose and bent as path A bends (TESTS), each measure beside path B's
      limit (past_path_b_limits);
@@ -1220,67 +1226,89 @@ def kept_rig(folder, cid, n):
     return roots[0], arms[0], meshes, riders, [a for a in dst.actions if a is not None]
 
 
+def parents_of(arm):
+    """{each of the armature's bones: its parent's name, or None}"""
+    return {b.name: b.parent.name if b.parent else None for b in arm.data.bones}
+
+
 def kit_groups(mesh, arm, gmap):
     """(n, 16): each vertex's weight on each kit bone, its rig bones' groups added up by the map's groups (gmap); a
-    bone the map leaves out rides its nearest mapped parent's kit bone (none: not counted). A mesh parented to a bone
-    comes in its bone's group (rest_copy's rides), so it is that bone's kit bone's"""
-    col = {b: meshfit.ZONES.index(k) for k, bs in gmap.items() for b in bs}
-
-    def ride(name):
-        b = arm.data.bones.get(name)
-        while b is not None and b.name not in col:
-            b = b.parent
-        return col.get(b.name) if b is not None else None
-    idx = {g.index: ride(g.name) for g in mesh.vertex_groups}
+    bone the map leaves out rides its nearest mapped parent's kit bone (bonemap.rides; none: not counted). A mesh
+    parented to a bone comes in its bone's group (rest_copy's rides), so it is that bone's kit bone's. And {each of the
+    rig's deform bones that rides none: the vertices weighted to it} (they would stay at rest: a WARN)"""
+    kit, deform = bonemap.rides(gmap, parents_of(arm)), {b.name for b in arm.data.bones if b.use_deform}
+    idx = {g.index: (g.name, meshfit.ZONES.index(kit[g.name]) if kit.get(g.name) else None) for g in mesh.vertex_groups}
     W = np.zeros((len(mesh.data.vertices), len(meshfit.ZONES)))
+    stray = {}
     for v in mesh.data.vertices:
         for g in v.groups:
-            k = idx.get(g.group)
+            name, k = idx.get(g.group, (None, None))
             if k is not None:
                 W[v.index, k] += g.weight
-    return W
+            elif name in deform and g.weight > 0:
+                stray[name] = stray.get(name, 0) + 1
+    return W, stray
 
 
-def rest_correction(arm, rest, target, drive, at):
+def rest_correction(arm, rest, target, drive, at, loose):
     """Path C's rest correction: the pose that turns the rig from its own rest pose (rest: the kit joints read from it)
     into the kit's (target: its arms hung, its legs straight down), each mapped chain turned about its joints, the rest
     left. Each kit bone's turn in the world is its parent's and the least turn that lays its joint line on the target's
-    (a thigh's: its hip-to-ankle line, so the leg turns whole and the shin and foot ride it);
-    each driven bone (drive: kit bone to rig bone) is posed to it, parents first. Returns ({kit bone: {bone, quaternion
-    (w, x, y, z: the driven bone's pose rotation, its own frame), deg}}, how far the posed joint heads (at: kit bone to
-    the rig bone at its head) are from the target's (m)). The pose is cleared after: the author's rest pose and weights are never applied or rewritten"""
+    (a thigh's: its hip-to-ankle line, so the leg turns whole and the shin and foot ride it). Each driven bone (drive:
+    kit bone to rig bone) and each loose bone (loose: {kit bone: [the bones its own bones do not carry]},
+    bonemap.loose) is posed by its kit bone's turn, in the rig's hierarchy order. Returns ({kit bone: {bone,
+    quaternion (w, x, y, z: the driven bone's pose rotation, its own frame), deg, loose: {bone: its quaternion}}}, (how
+    far the posed joint heads (at: kit bone to the rig bone at its head) are from the target's (m), the kit bone where
+    they are farthest)). The rig is still while it is posed: every bone's pose cleared first (a clip's last frame, an
+    importer's pose), its action, NLA, constraints and drivers off (a Rigify DEF bone follows its controls), all put
+    back after, also on an error. The author's rest pose and weights are never applied or rewritten"""
     ad, pos = arm.animation_data, arm.data.pose_position
-    was, arm.data.pose_position = (ad.action if ad else None), 'POSE'
-    if ad:
-        ad.action = None                                       # nothing keyed turns the bones while they are posed
-    rot = arm.matrix_world.decompose()[1]                      # the root's N and the armature's own, both
-    turn = {}
-    for k, (_, _, parent) in body.BONES.items():               # parents first
-        up = turn.get(parent, Quaternion())
-        if k in TURNED:                                        # a leg turns whole, about the hip-to-ankle line
-            end = 'shin.' + k[-1] if k.startswith('thigh.') else k
-            d = up @ (Vector(rest[end][1]) - Vector(rest[k][0]))
-            turn[k] = d.rotation_difference(Vector(target[end][1]) - Vector(target[k][0])) @ up
-        else:
-            turn[k] = up
-    out = {}
-    for k in body.BONES:
-        pb = arm.pose.bones[drive[k]]
-        pb.rotation_mode = 'QUATERNION'
-        q = rot.inverted() @ turn[k] @ rot                     # the world's turn in the armature's space
-        pb.matrix = Matrix.Translation(pb.matrix.translation) @ (q.to_matrix() @ pb.bone.matrix_local.to_3x3()).to_4x4()
+    was = (ad.action, ad.use_nla) if ad else None
+    muted = [(x, x.mute) for x in [c for pb in arm.pose.bones for c in pb.constraints] + list(ad.drivers if ad else ())]
+    depth = lambda b: len(arm.pose.bones[b].parent_recursive)
+    try:
+        arm.data.pose_position = 'POSE'
+        if ad:
+            ad.action, ad.use_nla = None, False                # nothing keyed turns the bones while they are posed
+        for x, _ in muted:
+            x.mute = True
+        for pb in arm.pose.bones:
+            pb.matrix_basis = Matrix.Identity(4)
         bpy.context.view_layer.update()
-    for k in body.BONES:
-        q = arm.pose.bones[drive[k]].matrix_basis.to_quaternion()
-        out[k] = {'bone': drive[k], 'quaternion': [round(float(x), 6) for x in q], 'deg': round(math.degrees(q.angle), 2)}
-    posed = {k: arm.matrix_world @ arm.pose.bones[at[k]].head for k in body.BONES}
-    far = max((posed[k] - Vector(target[k][0])).length for k in body.BONES)
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    if ad:
-        ad.action = was
-    arm.data.pose_position = pos
-    bpy.context.view_layer.update()
+        rot = arm.matrix_world.decompose()[1]                  # the root's N and the armature's own, both
+        turn = {}
+        for k, (_, _, parent) in body.BONES.items():           # parents first
+            up = turn.get(parent, Quaternion())
+            if k in TURNED:                                    # a leg turns whole, about the hip-to-ankle line
+                end = 'shin.' + k[-1] if k.startswith('thigh.') else k
+                d = up @ (Vector(rest[end][1]) - Vector(rest[k][0]))
+                turn[k] = d.rotation_difference(Vector(target[end][1]) - Vector(target[k][0])) @ up
+            else:
+                turn[k] = up
+        posing = [(k, drive[k]) for k in body.BONES] + [(k, b) for k in body.BONES for b in loose[k] if b != drive[k]]
+        for k, b in sorted(posing, key=lambda kb: depth(kb[1])):  # the rig's own hierarchy order: a parent before its children
+            pb = arm.pose.bones[b]
+            pb.rotation_mode = 'QUATERNION'
+            q = rot.inverted() @ turn[k] @ rot                 # the world's turn in the armature's space
+            pb.matrix = Matrix.Translation(pb.matrix.translation) @ (q.to_matrix() @ pb.bone.matrix_local.to_3x3()).to_4x4()
+            bpy.context.view_layer.update()
+        quat = lambda b: [round(float(x), 6) for x in arm.pose.bones[b].matrix_basis.to_quaternion()]
+        out = {}
+        for k in body.BONES:
+            q = arm.pose.bones[drive[k]].matrix_basis.to_quaternion()
+            out[k] = {'bone': drive[k], 'quaternion': quat(drive[k]), 'deg': round(math.degrees(q.angle), 2),
+                      'loose': {b: quat(b) for b in loose[k]}}
+        posed = {k: arm.matrix_world @ arm.pose.bones[at[k]].head for k in body.BONES}
+        far = max(((posed[k] - Vector(target[k][0])).length, k) for k in body.BONES)
+    finally:
+        for pb in arm.pose.bones:
+            pb.matrix_basis = Matrix.Identity(4)
+        for x, m in muted:
+            x.mute = m
+        if ad:
+            ad.action, ad.use_nla = was
+        arm.data.pose_position = pos
+        bpy.context.view_layer.update()
     return out, far
 
 
@@ -1288,8 +1316,8 @@ def c_contract(root, arm, meshes, riders, height, far):
     """Path C's contract (the beauty pass's bind reads it, #13b): the <CID>-root Empty at the top holding the import's
     N, the armature under it; each mesh it deforms its child at an identity transform, each other mesh parented to it;
     the rest box's top within 0.02 m of the height and its feet on z 0; every vertex of a deformed mesh weighted to at
-    least one of its deform bones; the rest correction on the kit's rest pose within 1 mm. One plain line per problem
-    ([] when it holds)"""
+    least one of its deform bones; the rest correction on the kit's rest pose within 1 mm (far: rest_correction()'s
+    distance and kit bone). One plain line per problem ([] when it holds)"""
     out = [] if root.parent is None else [f'{root.name} is parented to {root.parent.name}']
     if arm.parent != root:
         out.append(f'the armature is not {root.name}\'s child')
@@ -1308,8 +1336,8 @@ def c_contract(root, arm, meshes, riders, height, far):
         bare = sum(1 for x in o.data.vertices if not any(g.group in on and g.weight > 0 for g in x.groups))
         if bare:
             out.append(f'{o.name}: {bare} vertices weighted to none of the armature\'s deform bones')
-    if far > SAME:
-        out.append(f'the rest correction leaves the joints {far * 1000:.1f} mm from the kit\'s rest pose')
+    if far[0] > SAME:
+        out.append(f'the rest correction leaves the joints {far[0] * 1000:.1f} mm from the kit\'s rest pose (at {far[1]})')
     return out
 
 
@@ -1341,16 +1369,24 @@ def path_c(A, n, folder, rec, t0):
     root, arm, meshes, riders, actions = kept_rig(folder, A.cid, n)
     names = [b.name for b in arm.data.bones]
     src = os.path.join(os.path.dirname(folder), 'source', imp['source']['name'])
-    table = None
+    table, constraints = None, {}
     try:
         if src.lower().endswith('.vrm'):
-            table = bonemap.vrm_names(src)
+            table, constraints = bonemap.vrm_names(src), bonemap.vrm_constraints(src)
             if table is None and not A.map:
                 raise Refused(f'{os.path.basename(src)} has no VRM humanoid table (extensions VRM or VRMC_vrm, humanBones): '
                               'its bones cannot be found by it; add a bone map for its names (bonemaps/<id>.json) and give --map <id>')
         m, gmap, extra, alias = bonemap.detect(names, A.map, table)
     except bonemap.MapError as e:
         raise Refused(str(e))
+    parents, w = parents_of(arm), arm.matrix_world
+    dv = {k: alias[b] for k, b in bonemap.drive(m).items()}
+    helper = bonemap.helpers(gmap, parents, {b.name for b in arm.data.bones if b.use_deform}, constraints,
+                             bonemap.counterpart(m))
+    for b, k in helper.items():                     # a .vrm's aim bone, a Rigify finger or face bone: it turns with its kit bone
+        gmap[k].append(b)
+    extra = [b for b in extra if b not in helper]
+    info['helpers'] = helper
     for a, ns in bonemap.clashes(m, names).items():
         info['warnings'].append(f'the rig\'s bones {", ".join(ns)} are all {a} to the map: {ns[0]} is used')
     info.update(source={'file': os.path.basename(src), 'sha256': models.file_sum(src)},
@@ -1361,9 +1397,12 @@ def path_c(A, n, folder, rec, t0):
     v, p = verts(copy), points(copy)
     L = meshfit.bands(p, meshfit.landmarks(p))
     info['landmarks_from_import'] = dict(zip(('key', 'm'), same_landmarks(L, folder)))
-    W = kit_groups(copy, arm, gmap)
+    W, stray = kit_groups(copy, arm, gmap)
+    if stray:
+        info['warnings'].append(f'the rig\'s bones {", ".join(f"{b} ({n})" for b, n in sorted(stray.items()))} have vertices '
+                                f'weighted to them (how many) but ride no bone of the map: they would stay at rest in a '
+                                f'scene; add them to bonemaps/{m["id"]}.json')
     zone = W.argmax(1)
-    w = arm.matrix_world
     rest = bonemap.kit_joints(m, {a: (w @ arm.data.bones[b].head_local)[:] for a, b in alias.items()},
                               lambda k: v[zone == meshfit.ZONES.index(k)].tolist())
     why = bonemap.sides(rest)
@@ -1380,9 +1419,9 @@ def path_c(A, n, folder, rec, t0):
                                 + '): the kit\'s record is mirrored, the rig is left as it is')
     new = rest_record(joints, height, 'rig', FIT_C, L, v, zone, 'C')
     info['joints'] = {b: [np.round(h, 4).tolist(), np.round(t, 4).tolist()] for b, (h, t) in rest.items()}
-    info['rest_correction'], far = rest_correction(arm, rest, target, {k: alias[b] for k, b in bonemap.drive(m).items()},
-                                                   {k: alias[j['head']] for k, j in m['joints'].items()})
-    info['rest_correction_off_m'] = round(far, 6)
+    info['rest_correction'], far = rest_correction(arm, rest, target, dv, {k: alias[j['head']] for k, j in m['joints'].items()},
+                                                   bonemap.loose(gmap, parents, dv))
+    info['rest_correction_off_m'] = round(far[0], 6)
     skinning = 'dqs' if any(md.use_deform_preserve_volume for o in meshes for md in o.modifiers if md.type == 'ARMATURE') else 'lbs'
     set_weights(copy, W / np.maximum(W.sum(1, keepdims=True), 1e-12))   # the joint test, reported: the author's weights on the kit's bones
     info['rest_bones_off_m'] = round(to_kit_rest(copy, bonemap.upright(rest, height), new, skinning, ARM + LEG), 6)
@@ -1401,7 +1440,7 @@ def path_c(A, n, folder, rec, t0):
                 seconds=round(time.time() - t0, 1))
     arm.data.pose_position = 'POSE'
     save({root, arm, *meshes, *riders, *actions}, folder, A.cid, n, record, info)
-    for k in ('landmarks_from_import', 'family', 'bones_unmapped', 'mirrored_m', 'rest_correction', 'rest_correction_off_m',
+    for k in ('landmarks_from_import', 'family', 'bones_unmapped', 'helpers', 'mirrored_m', 'rest_correction', 'rest_correction_off_m',
               'rest_bones_off_m', 'skinning', 'static', 'past_path_b_limits', 'warnings', 'seconds'):
         print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
     for name, ms in tests.items():
