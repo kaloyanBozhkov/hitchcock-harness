@@ -165,12 +165,12 @@ FIT_A = 'rig A shoulder clearance, joints on seams v1'
 FIT_B = 'rig B shoulder clearance v1'
 FIT_D = 'rig D Meshy\'s joints v1'
 FIT_C = 'rig C bone map v1'
-LEG = ('thigh.', 'shin.', 'foot.')
-TURNED = tuple(n + s for s, _ in body.SIDES for n in ARM + LEG)     # path C: the chains its rest correction turns
 SKINNING = ('lbs', 'dqs')       # path B: the Armature modifier's linear blend, or preserve volume (dual quaternions)
 SAME = 0.001                    # landmarks and rest bones: this close (m) is the same
 TOP = 0.02                      # the mesh's top within this of the height (#14's contract)
 ARM = ('uarm.', 'farm.', 'hand.')
+LEG = ('thigh.', 'shin.', 'foot.')
+TURNED = tuple(n + s for s, _ in body.SIDES for n in ARM + LEG)     # path C: the chains its rest correction turns
 FORWARD, BACK, UP = (0.0, -1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
 TESTS = (('elbow.L', 'farm.L', FORWARD, 90), ('elbow.R', 'farm.R', FORWARD, 90),    # (name, bone, towards, degrees)
          ('knee.L', 'shin.L', BACK, 90), ('knee.R', 'shin.R', BACK, 90),
