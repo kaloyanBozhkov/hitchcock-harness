@@ -28,7 +28,8 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     quote_line(q) -> str                         the line a quote prints
     is_file(v), film_file(film, rel) -> rel      a film file in an input; its film-relative path, or FalError (outside, missing)
     dig(obj, path), put(obj, path, value)        a value at a dotted input or result key ("voice_setting.voice_id"; dig
-                                                 reads a number as a list's index, "images.0")
+                                                 reads a number as a list's index, "images.0", and * as each item's,
+                                                 "animations.*.action_id")
     load_quote(film, qid) -> dict, gate(film, qid) -> dict   (gate raises Waiting or Closed)
     quotes(film) -> [dict], open_quotes(film) -> [(quote, eur)], open_eur(film) -> eur   the film's quotes; those not run
                                                  yet, card not closed, and their € (path D counts them against the cap)
@@ -288,7 +289,7 @@ def catalogue_problems(cat):
                     out.append(f'{at}.price: a unit of characters ("1000 characters") goes with by, and by with it')
         out += _style_fields_problems(at, e.get('style_fields'))
         if 'keep' in e and not (isinstance(e['keep'], list) and all(isinstance(k, str) and k for k in e['keep'])):
-            out.append(f'{at}.keep: a list of result keys to keep in the receipt (a dotted path allowed)')
+            out.append(f'{at}.keep: a list of result keys to keep in the receipt (a dotted path allowed, * for each item of a list)')
         d = e.get('default_for')
         if d is not None:
             if d != e.get('kind'):
@@ -1210,8 +1211,13 @@ def gate(film, qid):
 
 
 def dig(obj, path):
-    """The value at a dotted path ("voice_setting.voice_id"), or None; a number is a list's index ("images.0")."""
-    for part in path.split('.'):
+    """The value at a dotted path ("voice_setting.voice_id"), or None; a number is a list's index ("images.0"), and * each
+    item's ("animations.*.action_id": a list)."""
+    parts = path.split('.')
+    for k, part in enumerate(parts):
+        if part == '*':
+            rest = '.'.join(parts[k + 1:])
+            return [dig(x, rest) if rest else x for x in obj] if isinstance(obj, list) else None
         if isinstance(obj, list) and part.isdigit():
             obj = obj[int(part)] if int(part) < len(obj) else None
         else:
@@ -1230,7 +1236,9 @@ def put(obj, path, value):
 
 
 def _kept(v):
-    """A result value kept in the receipt (the catalogue's "keep"), its words scrubbed."""
+    """A result value kept in the receipt (the catalogue's "keep"), its words scrubbed; a list (a * key's) item by item."""
+    if isinstance(v, list):
+        return [_kept(x) for x in v]
     return scrub(v) if isinstance(v, str) else v if _num(v) or v is None or isinstance(v, bool) else scrub(json.dumps(v))
 
 

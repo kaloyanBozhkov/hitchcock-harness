@@ -61,6 +61,7 @@ class Fal(unittest.TestCase):
         self.stand.submits = 0
         self.stand.payloads.clear()
         self.stand.rids.clear()
+        self.stand.jobs.clear()
         self.stand.audio = FILE_BYTES
         self.stand.uploads.clear()
         self.stand.billing_calls.clear()
@@ -356,6 +357,9 @@ class Picture(Fal):
         self.assertEqual((fallib.dig(r, 'images.0'), fallib.dig(r, 'images.1.url'), fallib.dig(r, 'images.2'),
                           fallib.dig(r, 'images.x')), ({'url': 'a'}, 'b', None, None))
         self.assertEqual(fallib.put({}, 'a.0', 1), {'a': {'0': 1}})
+        self.assertEqual((fallib.dig(r, 'images.*.url'), fallib.dig(r, 'images.*'), fallib.dig(r, 'url.*'),
+                          fallib.dig({'images': []}, 'images.*.url')), (['a', 'b'], r['images'], None, []))
+        self.assertEqual(fallib._kept(['a', f'see {self.stand.url}/x', 2, None]), ['a', 'see <link removed>', 2, None])
 
     def test_image_kind_default_and_setting(self):
         s = fallib.settings()
