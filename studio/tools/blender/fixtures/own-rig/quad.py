@@ -10,9 +10,10 @@ into its parent's (BLEND of the bone's length: the weights are made here, determ
 (the rider: a mesh parented to the Neck bone, no weights) rides the neck.
 The clips, at 24 fps:
     Idle  frames 1-49 (2 s), a breath: the body bobs, the spine and the head turn a little; a loop
-    Walk  frames 1-25 (1 s), the legs swing in diagonal pairs, the body bobs twice and moves STRIDE m forward (-Y):
-          on the Root bone (--root bone) or on the armature object's own location (--root object), the root motion
-          the import strips
+    Walk  frames 1-25 (1 s, keyed every frame), the legs in diagonal pairs, each paw planted half the cycle (it stays
+          where it was put down) and swung forward the other half, the hips 4 cm lower; the body moves STRIDE m forward
+          (-Y): on the Root bone (--root bone) or on the armature object's own location (--root object), the root
+          motion the import strips
     Sit   frames 1-25, a one-shot: the hips go down onto the hind legs' hocks, the chest up, the paws on the floor
           throughout (within 2 mm), held at the end
     Wag   frames 1-13, the tail alone, side to side: a loop for the over layer
@@ -21,9 +22,10 @@ The clips, at 24 fps:
 its loop point (frames 1-24 of a 24-frame cycle: the import's open loop). --turn <deg> turns the armature object about Z
 (it faces away from -Y) and --lie lays it on its side as a Y-up file does (its up along +Y), for the import's facing
 and up; both with --root bone.
-The broken copies, for clip_check.py (each fault named by its gate): --sink keys Walk's Root 4 cm lower (its feet under
-the floor: walk.lowest), --seam turns Idle's Spine 10 degrees more at its last frame (a pop at the wrap: idle.loop_seam;
-the import calls it a one-shot, so set its loop back to true in model.json), --unweighted leaves the first vertex in no
+The broken copies, for clip_check.py (each fault named by its gate): --sink [M] keys Walk's Root 4 cm (or M) lower (its
+feet under the floor: walk.lowest; --sink 0.014 imported at 1.70 m is a 4 cm sink there), --skate slides its planted
+paws at half the body's speed (walk.slide), --seam turns Idle's Spine 10 degrees more at its last frame (a pop at the wrap: idle.loop_seam;
+the import calls it a one-shot: model.py clips <film> C01 <N> --loop idle=yes), --unweighted leaves the first vertex in no
 vertex group (rig.zero_weight).
 Writes <out>/<name>.blend, <name>.glb (export_animation_mode ACTIONS) and <name>.fbx (every action baked, no leaf
 bones). Prints its bones, each clip and QUAD <out>/<name> ok."""
@@ -32,7 +34,9 @@ import bmesh, bpy
 from mathutils import Matrix, Vector
 
 STRIDE, HOP, SUB, BLEND = 0.5, 0.25, 3, 0.25
-SINK, SEAM = 0.04, 10.0                 # --sink: Walk's Root this much lower (m); --seam: Idle's last frame this far off (deg)
+SINK, SEAM, SKATE = 0.04, 10.0, 0.5     # --sink: Walk's Root this much lower (m); --seam: Idle's last frame this far off
+                                        # (deg); --skate: a planted paw moves this share of the body's speed
+LEG, WALK_DROP, LIFT = (0.14, 0.12), 0.04, 0.04   # Walk: a leg's two bones (m), the hips lowered, a swung paw's lift
 X, YF, YB = 0.08, -0.16, 0.16           # the legs: half the track, the front and back legs' y
 # bone: (head, tail, parent, its box's half size across: x, z), metres
 LEGS = {f'{part}.{k}': v for k, x, y in (('FL', X, YF), ('FR', -X, YF), ('BL', X, YB), ('BR', -X, YB))
@@ -67,7 +71,9 @@ def argv():
                     'along +Y, as a Y-up file (--root bone)')
     ap.add_argument('--loose', action='store_true', help='a mesh of its own beside the dog, parented to nothing (the '
                     'import refuses it by name)')
-    ap.add_argument('--sink', action='store_true', help=f'Walk\'s Root keyed {SINK:g} m lower: its feet under the floor')
+    ap.add_argument('--sink', type=float, nargs='?', const=SINK, default=0.0, metavar='M',
+                    help=f'Walk\'s Root keyed this much lower (default {SINK:g} m): its feet under the floor')
+    ap.add_argument('--skate', action='store_true', help=f'Walk\'s planted paws slide (they move {SKATE:g} of the body\'s speed)')
     ap.add_argument('--seam', action='store_true', help=f'Idle\'s Spine {SEAM:g} degrees off at its last frame: a pop at the wrap')
     ap.add_argument('--unweighted', action='store_true', help='the first vertex in no vertex group: a vertex no bone moves')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
@@ -174,16 +180,32 @@ def idle_on(seam):
     return idle
 
 
-def walk_on(root, sink=False):
+def leg_angles(dy, dz):
+    """a leg's Leg and Shin turns about X (rad; + swings it back, +Y) that put its ankle (the Shin's tail) dy along Y and dz
+    up from its hip: two bones, LEG long, the knee forward"""
+    d = math.hypot(dy, dz)
+    t2 = math.acos(max(-1.0, min(1.0, (d * d - LEG[0] ** 2 - LEG[1] ** 2) / (2 * LEG[0] * LEG[1]))))
+    return math.atan2(dy, -dz) - math.atan2(LEG[1] * math.sin(t2), LEG[0] + LEG[1] * math.cos(t2)), t2
+
+
+def walk_on(root, sink=0.0, skate=1.0):
+    """Walk: the legs in diagonal pairs (FL with BR), each half a cycle planted and half swung through LIFT; a planted paw
+    stays where it was put down while the body moves STRIDE a cycle over it (each ankle at the leg's own place by
+    leg_angles(), the paw kept level), the hips WALK_DROP lower than at rest so a leg reaches. sink: the Root that much
+    lower still (--sink); skate: a planted paw moves this share of the body's speed (--skate: it slides)"""
     def walk(k):
-        swing = math.radians(25) * math.sin(2 * math.pi * k)
-        bob = 0.012 * math.sin(4 * math.pi * k) - (SINK if sink else 0.0)
-        out = {'Root': {'location': (0, STRIDE * k if root == 'bone' else 0, bob if root == 'bone' else 0)}}
+        out = {'Root': {'location': (0, STRIDE * k if root == 'bone' else 0, -WALK_DROP - sink)}}
         if root == 'object':
-            out[''] = {'location': (0, -STRIDE * k, bob)}
-        for leg, sign in (('FL', 1), ('BR', 1), ('FR', -1), ('BL', -1)):
-            out[f'Leg.{leg}'] = {'rotation_euler': (sign * swing, 0, 0)}
-            out[f'Shin.{leg}'] = {'rotation_euler': (max(0.0, sign * swing) * 0.8, 0, 0)}
+            out[''] = {'location': (0, -STRIDE * k, 0)}
+        half = STRIDE / 4 * skate                      # the ankle's reach ahead of and behind the hip, planted
+        for leg, phase in (('FL', 0), ('BR', 0), ('FR', 0.5), ('BL', 0.5)):
+            u = (k + phase) % 1.0
+            dy = -half + 4 * half * u if u < 0.5 else half - 4 * half * (u - 0.5)
+            lift = 0.0 if u < 0.5 else LIFT * math.sin(2 * math.pi * (u - 0.5))
+            t1, t2 = leg_angles(dy, -(0.26 - WALK_DROP) + lift)
+            out[f'Leg.{leg}'] = {'rotation_euler': (t1, 0, 0)}
+            out[f'Shin.{leg}'] = {'rotation_euler': (t2, 0, 0)}
+            out[f'Paw.{leg}'] = {'rotation_euler': (-(t1 + t2), 0, 0)}
         return out
     return walk
 
@@ -247,7 +269,7 @@ def main():
     ring.matrix_parent_inverse = (arm.matrix_world @ neck.matrix_local @ Matrix.Translation((0, neck.length, 0))).inverted()
     arm.animation_data_create()
     clips = [('Idle', (1, 49), idle_on(A.seam), None),
-             ('Walk', (1, 24) if A.short else (1, 25), walk_on(A.root, A.sink), 24 if A.short else None),
+             ('Walk', (1, 24) if A.short else (1, 25), walk_on(A.root, A.sink, SKATE if A.skate else 1.0), 24),
              ('Sit', (1, 25), sit, None), ('Wag', (1, 13), wag, None), ('Fly', (1, 25), fly, None)]
     actions = [key(arm, bpy.data.actions.new(name), frames, pose, period) for name, frames, pose, period in clips]
     stash(arm, actions)
