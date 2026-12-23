@@ -34,7 +34,7 @@ walk(fox, RUN, 16.0, 20.0, gait='run')                      # 6 m in 4 s: its ru
 
 if has('--looks'):
     import looks
-    looks.report('FOX', SPOT, (13.0, 14.0, 15.0)); sys.exit(0)
+    looks.report('FOX', SPOT, [round(13.0 + 0.1 * i, 2) for i in range(23)]); sys.exit(0)   # through its hold, every 0.1 s
 if has('--feet'):
     import feet
     feet.report('FOX', 1.5, 8.55, trace=has('--trace'))     # the straight 5 m (in 7.05 s)
