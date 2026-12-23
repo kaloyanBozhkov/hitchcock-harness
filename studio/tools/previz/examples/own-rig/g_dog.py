@@ -47,7 +47,7 @@ if has('--feet'):
     import feet
     feet.report('DOG', 1.0, 9.0); sys.exit(0)
 
-shot('1', 0.0, 9.0, 84, (3.2, -1.6, 1.0), (3.2, 2.5, 0.3), in_frame=['DOG'])
-shot('2', 9.0, 14.0, 47, (5.2, 0.6, 0.7), (5.2, 2.5, 0.3), in_frame=['DOG'])
+shot('1', 0.0, 9.0, 84, (3.2, -0.6, 0.9), (3.2, 2.5, 0.3), in_frame=['DOG'])
+shot('2', 9.0, 14.0, 47, (7.4, 2.0, 0.6), (5.2, 2.5, 0.3), in_frame=['DOG'])
 run(moves=[dict(who='DOG', what='walks down the yard, wagging its tail', t=[1.0, 9.0]),
            dict(who='DOG', what='turns and sits', t=[9.5, 12.0])])
