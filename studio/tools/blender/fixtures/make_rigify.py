@@ -72,7 +72,7 @@ def fit(meta, at):
 
 def main():
     A = argv()
-    if not addon_utils.enable('rigify', default_set=False):
+    if not addon_utils.enable('rigify', default_set=True):           # (Rigify reads its preferences as it registers)
         sys.exit('RIGIFY refused: this Blender has no Rigify add-on to enable')
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
