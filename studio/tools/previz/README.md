@@ -315,7 +315,7 @@ bone's tail. The facts give it its head, eyes, look, `looks_at` (a humanoid's `l
 `head_covered`, its edges, `fill`, what it holds and the furniture on its root and feet, with `kind: "own"` and no hands; a
 shot's focus is its eyes (a focus Empty riding its look bone). `look.eyes` is the import's guess (the front of the head's
 vertices, two thirds up them): put a close shot on the eyes (`--project` with `('eyes', 'DOG')`) and correct them in
-`model.json` by hand when the point is off (the Fox's lands in front of its snout: its eyes are `[0, -0.41, 0.4]`).
+`model.json` by hand when the point is off (the Fox's lands in front of its snout: its eyes are `[0, -0.41, 0.405]`).
 
 Playback: each helper adds a play; the NLA is laid out again from the plays (`clips.layout()`, plain Python, tested in
 `test_clips.py`). The base has a track per play, the newer above, each fading in over 0.25 s (its keyed influence) while
