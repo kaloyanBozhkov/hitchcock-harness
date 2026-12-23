@@ -49,16 +49,22 @@ def main():
     with open(os.path.join(vdir, 'model.json')) as f:
         rec = json.load(f)
     blend = next(os.path.join(vdir, n) for n in os.listdir(vdir) if n.endswith('.blend'))
-    bpy.ops.wm.open_mainfile(filepath=blend)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    with bpy.data.libraries.load(blend, link=False) as (src, dst):      # a version's .blend has no scene: as swap() loads it
+        dst.objects = list(src.objects)
+    sc = bpy.context.scene
+    for o in filter(None, dst.objects):
+        sc.collection.objects.link(o)
     fps, res, at, dur = int(arg('--fps', 24)), int(arg('--res', 720)), float(arg('--at', 0.75)), float(arg('--dur', 3.5))
     out = os.path.abspath(arg('--out'))
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    sc = bpy.context.scene
     meshes = [o for o in sc.objects if o.type == 'MESH']
     arm = next((o for o in sc.objects if o.type == 'ARMATURE'), None)
     if arm is None:
         arm = rig.armature('BAKER', {b: tuple(map(tuple, v)) for b, v in rec['proportions']['bones'].items()})
         for o in meshes:
+            for md in [md for md in o.modifiers if md.type == 'ARMATURE']:
+                o.modifiers.remove(md)
             o.parent = arm
             rig.deform(o, arm, (rec.get('rig') or {}).get('skinning', 'lbs'))
     card = next(o for o in meshes if o.get('hh_face') == 'mouth')
