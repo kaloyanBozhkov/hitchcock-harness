@@ -35,6 +35,9 @@ from the studio folder with `.venv/bin/python`.
   `bonemap.py` (the bone maps in `bonemaps/<id>.json`, `meshy`, `mixamo`, `vrm` and `rigify`: the family check, the
   joints) is its plain-Python core, tested by
   `test_bonemap.py` and the app's `scripts/blender-bonemap-test.ts`. `figure_check.py --model C01@<N>` measures it in the kit.
+- `clip_check.py --model C01@<N>`: an own rig's gate (#76). It plays every clip of its table and measures the floor, the
+  drift, the loop seams, the slide, the stretch and the look against `meshfit.LIMITS['own']` (Models, Import, The clip
+  check, below); a Blender script.
 - `face.py`: a rigged version's face, its mouth card and mouth images, or its own shape keys mapped (Models, Faces,
   below); a Blender script. `face_find.py` (the features on its face map) and `mouths.py` (the mouth art) are its numpy
   core, tested by `test_face.py` and the app's `scripts/blender-face-test.ts`; `facemaps/<id>.json` (`oculus`,
@@ -441,6 +444,49 @@ with Tripo or Meshy. `source/` is only read. A second run makes `v<N+1>`. A fail
 
 It prints the facts and `IMPORT C01 v<N> ok`, or `IMPORT C01 v<N> fail <why>` (both exit 0); `IMPORT C01 refused:
 <why>` exits 1, no such film or file 2.
+
+**The clip check** (#76, story 76d: `clip_check.py`) is an own rig's gate, as `figure_check.py` is a humanoid's. It plays
+every clip of a version's table and says pass or fail with numbers. From the sandbox:
+`python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/clip_check.py -- --film <film> --model
+<CID>@<N> [--res 240]`.
+
+The version is built as a scene builds it (`cast.own_figure`), at its own height, in `--beauty draft`. Nothing is pinned,
+so `model.py clips` can still fix the table after a failure. Each clip is measured **alone**: its action on the
+armature with the NLA off, so there is no crossfade, a loop for one cycle to its loop point. Then the walk and the run go
+along a 6 m straight path and a 90 degree curve at their own speed (rate 1), there is a 90 degree turn, and, with a
+`look`, there are three looks inside its clamps. Every clip is measured before the first `look_at()`, because the
+scene's look Damped Tracks are not the clip. None of `figure_check.py`'s humanoid gates run. The limits are
+`meshfit.LIMITS['own']`, scaled by `meshfit.own_limits(height)`:
+
+| Measure | Limit (first values, the DoR's) | What |
+|---|---|---|
+| `clips.missing` | 0 | A clip whose action keys none of the armature's bones |
+| `<verb>.lowest` | ≥ −0.02 × H/1.70 m | The lowest vertex over a grounded clip: no sinking |
+| `<verb>.float` | ≤ +0.03 × H/1.70 m | The same lowest point, and a held one-shot's end too: no hovering. `grounded: false` skips both with a note |
+| `<verb>.root_drift` | ≤ 0.05 × H, for a loop | The root bone's move across the floor, first frame to last (the import's `root_drift`). A one-shot's is only reported |
+| `<verb>.loop_seam_deg`, `_m` | ≤ 2 degrees, ≤ 0.01 m | A loop's first frame against its loop point. For an `after` loop point, it is the wrap step's excess over the steps beside it |
+| `walk.slide`, `run.slide` | ≤ 0.03 m, the worst step | `examples/own-rig/feet.py` on the straight 6 m, at each foot's contact point on the mesh. `_curve` is reported. With no `feet`, it is skipped with a note. With no planted step, it is reported as not measured, with a WARN |
+| `rig.zero_weight` | 0 | Vertices with no weight on a bone a clip moves, or one under it. A glTF exporter puts an unweighted vertex on its `neutral_bone` |
+| `rig.edge_stretch_p99`, `_p999`, `_max` | ≤ 1.35, ≤ 2.0, reported | Path B's, over edges of 1 mm or more, every 12th frame of every clip, against rest. The worst max frame's ten edges are named |
+| `rig.joint_stretch_p99`, `rig.joint_collapse` | ≤ 1.8, ≥ 0.70 of the ceiling | At each pair of the rig's own parent and child deform bones. The ceiling is `collapse_ceiling()` at the child's swing |
+| `look.aim` | ≤ 5 degrees | The gaze off each point, at the look and in its hold |
+| `speed.walk_rate`, `run_rate`, `turn.slide` | reported | |
+
+It writes `clip-check.json`, `clip-sheet.png` and `clip-<verb>.mp4` to `<film>/previz/CLIPCHK-<name>/check/`, copied
+to `v<N>/check/`:
+- `clip-sheet.png`: each clip side on at 0, 1/4, 1/2 and 3/4 of its frames, a row a clip. It is the own rig's approval card.
+- `clip-<verb>.mp4`: each clip alone at 480 px; a loop for one cycle, so it loops.
+
+It also sets `checks.weights` in `model.json` to `pass` or `fail`, that key alone. It prints a `CLIP` row per clip,
+`MEASURE` lines and `CLIP CHECK PASS`, or `CLIP CHECK FAIL <n> failed: …` (exit 1). The quad fixture's broken copies
+(`quad.py --sink --seam --unweighted`; set idle's `loop` back to `true` by hand, because the import calls a 10 degree
+seam a one-shot) fail each planted fault: `walk.lowest` −0.053 (clean −0.012), `idle.loop_seam_deg` 10.0 and
+`rig.zero_weight` 1. On the Mac (#95), at the DoR's limits:
+
+| Model | Fails | Values |
+|---|---|---|
+| quad, `.glb`, 0.6 m | `walk.lowest`, `sit.lowest`, `sit.float`, `rig.joint_collapse` | walk −0.0124 and sit −0.0110 (limit −0.0071); sit ends 0.0361 up (limit 0.0106); collapse 0.667 of the ceiling at Paw.BL in the sit. The walk's pendulum legs never plant, so the slide is not measured |
+| Khronos Fox, 0.5 m | `walk.lowest`, `run.lowest`, `walk.slide`, `rig.edge_stretch_p99`, `_p999`, `rig.joint_stretch_p99`, `rig.joint_collapse` | walk −0.0117 and run −0.0214 (limit −0.0059); walk slide 0.035 worst, 0.025 mean (22 steps); p99 2.63, p999 4.71, max 5.83 (the shoulder's body-to-arm edges in the gallop); joint p99 2.66; collapse 0.03 (Tail02, the gallop). The run has no planted step |
 
 ### Rigging
 
