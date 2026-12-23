@@ -7,14 +7,20 @@ figure's centre line), z above the head base.
     features   hits more than DELTA_E (CIE76, in Lab) from the skin, grouped into 4-connected components
     pairs      two components mirrored about x = 0 within MIRROR of the head width, at about the same height, of
                similar size (eyes, brows, cheeks)
-    the eyes   the best pair in the upper (1 - EYES_UP) of the head
+    the eyes   the best pair in the upper (1 - EYES_UP) of the head; when that pair is thin (brows: each no taller than
+               BROW of its width) and a pair clearly more like eyes sits right under it (each over its side's box,
+               within BROW_GAP of the head's height below, reaching into the upper part of the head, not thin itself
+               and at least UNDER_H times as tall), the pair under it ("eyes_rule": "under_brows"; face.py WARNs).
+               When the best pair is kept but such a pair sits right under it, at least as far from the skin
+               (median ΔE; blush is not), "eyes_rule" is "best_near_brows" and face.py WARNs: the best may be brows
+               a little too tall for BROW
     the mouth  the largest component below the eyes (below MOUTH_UP of the head without them) that is in no pair, its
                centre within MOUTH_X of the head width of the centre line (an off-centre mouth too), no wider than
                MOUTH_W of it
 Not found: the mouth at the art set's RATIO of the head's height above its base (pixel 0.23, blocky; smooth 0.30,
 cute), "found_by": "ratio"; face.py prints a WARN.
 
-    DELTA_E, EYES_UP, MIRROR, MOUTH_X, MOUTH_W, MOUTH_UP, MIN_CELLS, RATIO
+    DELTA_E, EYES_UP, MIRROR, BROW, BROW_GAP, UNDER_H, MOUTH_X, MOUTH_W, MOUTH_UP, MIN_CELLS, RATIO
     lab(rgb) -> Lab                      sRGB 0..1 to CIE Lab (D65)
     skin(rgb, hit) -> [r, g, b]          the median of the hits
     features(rgb, hit, skin) -> bool     the hits far from the skin
@@ -35,6 +41,9 @@ EYES_DZ = 0.1           # and at the same height within this share of its height
 EYES_SIZE = 0.4         # the smaller eye at least this share of the larger's cells
 EYE_W = 0.35            # an eye no wider than this share of the head width
 SIDE = 0.05             # each of a pair at least this share of the head width off the centre line
+BROW = 0.35             # a pair this thin (height to width) with an eye-like pair right under it is the brows
+BROW_GAP = 0.1          # that pair at most this share of the head's height under them
+UNDER_H = 2.0           # and each of it at least this many times as tall as the brows (almond eyes over blush stay)
 MOUTH_X = 0.20          # the mouth's centre within this share of the head width of the centre line
 MOUTH_W = 0.6           # and no wider than this share of it (a band across the face is not a mouth)
 MOUTH_UP = 0.5          # without eyes, the mouth's centre below this share of the head's height
@@ -117,31 +126,55 @@ def _pairs(boxes, head_w, head_h):
     return sorted(out, key=lambda p: -p[1])
 
 
+def _thin(pair):
+    return all(b['h'] <= BROW * b['w'] for b in pair)
+
+
+def _under(top, low, head_h):
+    """Pair low is the eyes under the brows top: each box over its side's in x, wholly below it, within BROW_GAP of the
+    head's height, reaching into the upper head (its top at EYES_UP or above: cute-v2's eyes' middles are just under
+    it), not thin, and at least UNDER_H times as tall as the brows"""
+    return not _thin(low) and all(
+        b['x0'] < a['x1'] and a['x0'] < b['x1'] and b['z1'] <= a['z0'] and a['z0'] - b['z1'] <= BROW_GAP * head_h
+        and b['z1'] >= EYES_UP * head_h and b['h'] >= UNDER_H * max(t['h'] for t in top) for a, b in zip(top, low))
+
+
 def _eyes(pairs, head_w, head_h):
-    """The best pair in the upper head, no wider than EYE_W of it each: ([left, right], score) or (None, 0)"""
-    up = [p for p in pairs if all(b['z'] >= EYES_UP * head_h and b['w'] <= EYE_W * head_w for b in p[0])]
-    return up[0] if up else (None, 0.0)
+    """The best pair in the upper head, no wider than EYE_W of it each, or the eyes right under it when it is the
+    brows (_thin, _under): ([left, right], score, the rule: best | under_brows | best_near_brows) or (None, 0, None)"""
+    narrow = [p for p in pairs if all(b['w'] <= EYE_W * head_w for b in p[0])]
+    up = [p for p in narrow if all(b['z'] >= EYES_UP * head_h for b in p[0])]
+    if not up:
+        return None, 0.0, None
+    best = up[0]
+    under = [p for p in narrow if _under(best[0], p[0], head_h)] if _thin(best[0]) else []
+    if under:
+        return max(under, key=lambda p: min(b['z1'] for b in p[0])) + ('under_brows',)
+    near = [p for p in narrow if _under(best[0], p[0], head_h) and all(b['de'] >= a['de'] for a, b in zip(best[0], p[0]))]
+    return best + ('best_near_brows' if near else 'best',)
 
 
 def find(rgb, hit, xs, zs, head_w, head_h):
     """The skin, the eyes and the mouth on a face map (rgb (rows, cols, 3), hit (rows, cols); xs the columns' x, zs
-    the rows' z, head-local metres). Returns {skin, features (cells), eyes [left, right] | None, eyes_score, mouth box |
+    the rows' z, head-local metres; each box also gives de, its cells' median ΔE from the skin). Returns {skin,
+    features (cells), eyes [left, right] | None, eyes_score, eyes_rule, mouth box |
     None, mouth_cells, below (the z the mouth was looked for under)}"""
     rgb, hit = np.asarray(rgb, float), np.asarray(hit, bool)
     if not hit.any():
-        return {'skin': None, 'features': 0, 'eyes': None, 'eyes_score': 0.0, 'mouth': None, 'below': None, 'mask': hit}
+        return {'skin': None, 'features': 0, 'eyes': None, 'eyes_score': 0.0, 'eyes_rule': None, 'mouth': None, 'below': None, 'mask': hit}
     sk = skin(rgb, hit)
     mask = features(rgb, hit, sk)
     comps = [c for c in components(mask) if len(c) >= MIN_CELLS]
-    boxes = [box(c, xs, zs) for c in comps]
+    de = np.linalg.norm(lab(rgb) - lab(np.asarray(sk, float)), axis=-1)
+    boxes = [dict(box(c, xs, zs), de=round(float(np.median([de[r, k] for r, k in c])), 2)) for c in comps]
     pairs = _pairs(boxes, head_w, head_h)
-    eyes, score = _eyes(pairs, head_w, head_h)
+    eyes, score, rule = _eyes(pairs, head_w, head_h)
     paired = {id(b) for p, _ in pairs for b in p}            # eyes, brows, cheeks: a mouth has no twin
     below = min(e['z0'] for e in eyes) if eyes else MOUTH_UP * head_h
     mouths = [b for b in boxes if b['z'] < below and abs(b['x']) <= MOUTH_X * head_w and b['w'] <= MOUTH_W * head_w
               and id(b) not in paired]
     mouth = max(mouths, key=lambda b: b['cells']) if mouths else None
-    return {'skin': [round(float(v), 4) for v in sk], 'features': int(mask.sum()), 'eyes': eyes, 'eyes_score': score,
+    return {'skin': [round(float(v), 4) for v in sk], 'features': int(mask.sum()), 'eyes': eyes, 'eyes_score': score, 'eyes_rule': rule,
             'mouth': mouth, 'below': round(float(below), 5), 'mask': mask}
 
 

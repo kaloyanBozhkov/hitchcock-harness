@@ -1,12 +1,14 @@
-"""A rigged model version's face (#15): its mouth, which #22 drives from cues. A Blender script, run through the slot
-wrapper (from the sandbox through the Mac's runner: python3 scripts/blender-runner/submit.py blender --script
-studio/tools/blender/face.py -- ...):
+"""A rigged model version's face (#15): its mouth, which #22 drives from cues, its blink and its eyes. A Blender script,
+run through the slot wrapper (from the sandbox through the Mac's runner: python3 scripts/blender-runner/submit.py
+blender --script studio/tools/blender/face.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/face.py -- --film <film> --cid C01 [--version N]
-        [--route texture|none] [--mouth X,Z] [--mouth-w W] [--images <folder of name.png>] [--again]
+        [--route texture|none] [--mouth X,Z] [--mouth-w W] [--eyes XL,ZL,XR,ZR] [--no-blink]
+        [--images <folder of name.png>] [--again]
 The order is import, rig, face: path A cuts every mesh in the file (a card would be cut too), and the card rides the
 rig's head bone (head_bone(): paths A, B and D's "head"). It writes in place, as rig.py does: the version's .blend
-(the body and the face meshes, the images packed), model.json (face and checks.mouth) and check/: face.json (the
-facts), face-front.png (the face map with what was found) and mouth-sheet.png. --version: the newest by default.
+(the body and the face meshes, the images packed), model.json (face, checks.mouth and proportions.eyes) and check/:
+face.json (the facts), face-front.png (the face map with what was found) and mouth-sheet.png. --version: the newest by
+default.
 The route (route()): --route, else the style's face.mouth (the film's frozen style, else the model's). texture needs a
 face surface in front at the mouth; none writes face {mouth: none, blink: none} and checks.mouth n/a. shape_keys comes
 with #89 (15c) and bone needs a jaw the kit rig does not have: both refused.
@@ -15,7 +17,9 @@ The texture route, in this order:
      head base), each hit's base colour (the image at the hit's UV, else the material's colour); face_find.find() finds
      the skin, the eyes and the mouth on it. Not found, the mouth goes at the art set's head ratio, with a WARN;
      --mouth X,Z (head-local metres: x across, z above the head base, as face-front.png's grid prints them) places it;
-     face.json says found_by painted, ratio or given;
+     face.json says found_by painted, ratio or given. The eyes: the pair face_find found, or --eyes XL,ZL,XR,ZR
+     (head-local, each eye's middle; the found boxes' sizes, else EYE_GIVEN of the head's width), found_by painted,
+     given or none;
   2. the images (mouths.py): the names from the shapes in effect (the model's face.shapes, else the style's), the X
      cue's first; the art set from the style's materials.texture_filter (Closest pixel, Linear smooth), drawn over a
      backing: the skin around the mouth (pixel), or the face map behind the card, the mouth's cells filled with that
@@ -39,19 +43,37 @@ The texture route, in this order:
      painted mouth covered (no feature cell of its box hit before the card, or where the card's backing is not
      opaque); every image showing (the sheet's front tiles differ from one another over the card, each made by keying
      hh_mouth to k, as #22 keys it);
-  5. sheet(): mouth-sheet.png, a column per image (its letters, "C D -> open"), front over three-quarter, TILE px each,
-     the model's own materials under import_model.py's neutral light (#17 brings the style's look); #37 renders a
-     version's sheet by the same function.
-checks.mouth: pass when every measure holds, else fail with the reasons. Blink is none here (#88 brings the lids).
+  5. the eyes into the record (eyes found or given): proportions.eyes becomes the face's surface at the eyes' middle
+     (a front ray; at the eyes themselves when it misses between them) moved INSET x (height / 1.70) into the head
+     (eyes_point()), its fit " + eyes face.py v1"; the bones and head_top as they were. face.json gives the point
+     before and after, and the surface point (figure_check.py's eyes.to_painted). The version's grey control is stale
+     (rig.py's CONTROL_KEYS hold the eyes): the run prints the figure_check.py line that re-makes it;
+  6. the lids, <CID>-lids (eyes found or given, the style's face.blink on, no --no-blink; else blink none, and with no
+     eyes a WARN): one patch per eye, the eye's box x LID_GROW, built as the card is (hug(): on the face, over its
+     relief), each showing its lid (mouths.lid(): the skin around the eye, pixel art's bar or smooth art's arc, the
+     smooth backing the face behind it, feathered) from a 2-cell atlas, the face sampled LID_SUB x LID_SUB a quad. Vertex group head at 1.0, hh_face "lids",
+     hh_blink 0. Its basis shape is every vertex at the head bone's base (inside the head: nothing covers the eyes)
+     and its "closed" shape key the patches, the key's value driven by hh_blink (a driver of the object's own
+     property, no Python expression), so #22 keys hh_blink 0 open, 1 closed, and kit/cast.py swap() (which sets each
+     mesh's transform) needs no change. Measured as the card is, closed: within the gap limit of the face at rest,
+     looking and nodding (the eyes' relief allowed as the mouth's, to LID_GAP_MOST x height / 1.70), every feature cell of each eye covered by its
+     opaque backing; open: every vertex at the basis point;
+  7. sheet(): mouth-sheet.png, a column per image (its letters, "C D -> open"), then the blink (hh_blink keyed to 1)
+     when there are lids, front over three-quarter, TILE px each, the model's own materials under import_model.py's
+     neutral light (#17 brings the style's look); #37 renders a version's sheet by the same function.
+checks.mouth: pass when every mouth measure holds, else fail with the reasons; face.json's checks.lids says the same of
+the lids. Lids that fail are not kept: the .blend is saved without them, face.blink is none (face.json's blink.why
+gives the reasons) and the run's line says fail. The sheet still shows them (its blink tile), to see why.
 Refused, one line each, nothing written (refusal(), route()): a prop; a locked library version; an unrigged version
 ("rig it first"); path C and a rig of your own (#13, #76); a face already set without --again (--again removes only
 <CID>-mouth and <CID>-lids and does it again); mouth bone; shape keys (#89); nothing above the head base; no face
-surface in front at the mouth; an
-image name the art set cannot draw and no --images PNG gives (the line names them).
-Prints the facts, then FACE <CID> v<N> ok <route> (exit 0), FACE <CID> v<N> fail <why> (exit 0: written with
-checks.mouth fail), FACE <CID> refused: <why> (exit 1), or no such film, model or version (exit 2).
-The rules (head_bone(), refusal(), route(), the record) are plain Python, tested by tools/blender/test_face.py with
-face_find.py and mouths.py."""
+surface in front at the mouth or the eyes given; an image name the art set cannot draw and no --images PNG gives (the
+line names them).
+Prints the facts, the grey control's line when the eyes moved, then FACE <CID> v<N> ok <route>; blink <mode> (exit 0),
+FACE <CID> v<N> fail <why>; blink <mode> (exit 0: written, with checks.mouth fail when the mouth's measures fail),
+FACE <CID> refused: <why> (exit 1), or no such film, model or version (exit 2).
+The rules (head_bone(), refusal(), route(), the record, the eyes' point, blink_of(), eyes_of()) are plain Python,
+tested by tools/blender/test_face.py with face_find.py and mouths.py."""
 import json, math, os, shutil, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -67,16 +89,24 @@ import face_find, mouths, model as models
 GRID = 160                      # the face map's rays across and down
 COLS, ROWS = 12, 6              # the card's quads
 SUB = 4                         # the face behind the card sampled this many times a quad, across and down
+LID_SUB = 8                     # and behind a lid (a moulded eye's edge is sharp)
 GROW = 1.2                      # the card: the painted mouth's box x this
 LEAST_W = 0.22                  # and at least this share of the head's width (the spike's)
 LIFT = 0.0015                   # m off the face, at 1.70 m tall (scaled by the height)
 GAP = 0.003                     # the card within this (m) of the face at rest, looking left and nodding,
 GAP_MOST = 0.006                # plus the painted mouth's relief when it stands proud of the skin, to this at most
+LID_GAP_MOST = 0.015            # the closed lids: plus the painted eyes' relief (a moulded eye), to this at most at
+                                # 1.70 m tall (scaled by the height; GAP and GAP_MOST are not: #87's cards hold them)
+LID_AT = 0.005                  # figure_check.py: a closed lid's middle within this (m) of its painted eye, posed
 OPAQUE = 0.99                   # the backing's alpha that covers
 TILE = 384                      # the sheet's tiles, px
 DIFFER = 0.08                   # two tiles differ at a pixel by this much (a channel, 0..1)
 DISTINCT = 0.005                # and at this share of the card's pixels, or more
 PER_ROW = 5                     # the sheet's images a row
+LID_GROW = 1.25                 # a lid: the eye's box x this
+EYE_GIVEN = 0.15                # --eyes with none found: each eye's box this share of the head's width, square
+INSET = 0.005                   # m: proportions.eyes this far into the head behind the face, at 1.70 m tall
+FIT_EYES = ' + eyes face.py v1' # proportions.fit gets this when the eyes are rewritten
 POSES = (('rest', {}), ('look', {'neck': (0, 24), 'head': (0, 36)}), ('nod', {'neck': (12, 0), 'head': (18, 0)}))
 OBJECTS = ('{cid}-mouth', '{cid}-lids')   # the face meshes this writes (never *-face*: the no-mannequin check, #17)
 FWD = (0.0, 1.0, 0.0)           # the rays go from the front (-y) to the back
@@ -163,19 +193,77 @@ def images_refusal(names, art, own):
     return None
 
 
-def face_record(rt, shapes=None, names=None):
-    """model.json's face for the route: texture's shapes and images (blink none until #88), or none's"""
+def face_record(rt, shapes=None, names=None, blink='none'):
+    """model.json's face for the route: texture's shapes, images and blink (texture with lids, else none), or none's"""
     if rt == 'none':
         return {'mouth': 'none', 'blink': 'none'}
-    return {'mouth': 'texture', 'shapes': {c: shapes[c] for c in mouths.LETTERS}, 'images': list(names), 'blink': 'none'}
+    return {'mouth': 'texture', 'shapes': {c: shapes[c] for c in mouths.LETTERS}, 'images': list(names), 'blink': blink}
 
 
-def gap_limit(mouth_depth, pushed=None):
-    """(the gap limit, the relief allowance), m: GAP, plus how far a painted mouth stands in front of the face's own
-    shape (a moulded moustache: the card has to stand that far off the skin beside it), no more than the card was
-    pushed forward to clear it (pushed), GAP_MOST at most"""
+def blink_of(style, no_blink, eyes):
+    """(the blink mode, why it is none or None, a WARN or None): texture when there are eyes (found or given), the
+    style's face.blink is on and --no-blink is not given; no eyes is #15's Q4, blink off with a WARN"""
+    if no_blink:
+        return 'none', 'off: --no-blink', None
+    if not style['face'].get('blink', True):
+        return 'none', f'off: the style {style["id"]} has face.blink false', None
+    if not eyes:
+        why = 'no painted eyes found: blink none (give --eyes XL,ZL,XR,ZR from face-front.png to have lids)'
+        return 'none', why, why
+    return 'texture', None, None
+
+
+def eyes_point(x, surface_y, z, height):
+    """proportions.eyes from the face's surface at the eyes' middle (x, z world, surface_y the front ray's hit): INSET x
+    (height / 1.70) into the head (+y, the rays' way)"""
+    return [round(x, 5), round(surface_y + INSET * height / 1.70, 5), round(z, 5)]
+
+
+def with_eyes(proportions, point):
+    """The proportions with their eyes at point, fit marked FIT_EYES once; the bones and head_top as they were"""
+    fit = proportions.get('fit', '')
+    return dict(proportions, eyes=point, fit=fit if fit.endswith(FIT_EYES) else fit + FIT_EYES)
+
+
+def first_eyes(rec, old):
+    """The eyes before face.py first moved them: the old face.json's eyes.before when the record's fit says face.py
+    wrote them (--again), else the record's own"""
+    if rec['proportions'].get('fit', '').endswith(FIT_EYES) and (old.get('eyes') or {}).get('before'):
+        return old['eyes']['before']
+    return rec['proportions']['eyes']
+
+
+def old_info(folder):
+    """The version's check/face.json, {} when there is none or it cannot be read"""
+    try:
+        with open(os.path.join(folder, 'check', 'face.json'), encoding='utf-8') as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def eyes_of(folder):
+    """A version's measured eyes for figure_check.py, from its check/face.json: {found_by, surface (the face's point at
+    the eyes' middle, metres in the record's frame), after (proportions.eyes)} when they were found or given, else
+    None"""
+    eyes = old_info(folder).get('eyes') or {}
+    return eyes if eyes.get('found_by') in ('painted', 'given') and eyes.get('surface') else None
+
+
+def control_line(film, folder, height, extents):
+    """The figure_check.py line that re-makes the version's grey control (its proportions.eyes moved)"""
+    v = os.path.join(film, folder)
+    return ('python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/figure_check.py -- '
+            f'--film {film} --proportions {os.path.join(v, "model.json")} --height {height:g}'
+            + (f' --extents {os.path.join(v, "check", "extents.json")}' if extents else ''))
+
+
+def gap_limit(mouth_depth, pushed=None, most=GAP_MOST):
+    """(the gap limit, the relief allowance), m: GAP, plus how far a painted mouth (or eye) stands in front of the
+    face's own shape (a moulded moustache: the card has to stand that far off the skin beside it), no more than the card
+    was pushed forward to clear it (pushed), most at most (GAP_MOST; the lids' LID_GAP_MOST x height / 1.70)"""
     allow = min(max(0.0, -(mouth_depth or 0.0)), max(0.0, pushed or 0.0))
-    limit = min(GAP + allow, GAP_MOST)
+    limit = min(GAP + allow, most)
     return round(limit, 5), round(limit - GAP, 5)
 
 
@@ -188,6 +276,30 @@ def parse_mouth(s):
         raise ValueError(f'--mouth is X,Z in head-local metres, such as 0,0.09 (got {s!r})')
 
 
+def parse_eyes(s):
+    """--eyes XL,ZL,XR,ZR, head-local metres: the figure's left eye (+x) and its right"""
+    try:
+        xl, zl, xr, zr = (float(v) for v in s.split(','))
+    except (ValueError, AttributeError):
+        raise ValueError(f'--eyes is XL,ZL,XR,ZR in head-local metres, such as 0.05,0.12,-0.05,0.12 (got {s!r})')
+    if xl <= xr:
+        raise ValueError(f'--eyes: the left eye (XL) is the figure\'s left, +x, so XL is more than XR (got {s!r})')
+    return (xl, zl), (xr, zr)
+
+
+def given_eyes(given, found, head_w):
+    """--eyes as boxes ([left, right], face_find's box keys): each the found eye's size when the found eye's middle is
+    inside that box at the given point (the same eye, moved), else EYE_GIVEN of the head's width, square"""
+    out = []
+    for k, (x, z) in enumerate(given):
+        f = found[k] if found else None
+        same = f and abs(f['x'] - x) <= f['w'] / 2 and abs(f['z'] - z) <= f['h'] / 2
+        w, h = (f['w'], f['h']) if same else (EYE_GIVEN * head_w,) * 2
+        out.append({'x0': round(x - w / 2, 5), 'x1': round(x + w / 2, 5), 'z0': round(z - h / 2, 5), 'z1': round(z + h / 2, 5),
+                    'x': x, 'z': z, 'w': w, 'h': h})
+    return out
+
+
 def argv():
     import argparse
     ap = argparse.ArgumentParser(prog='face.py', description=__doc__.split('\n')[0])
@@ -197,6 +309,8 @@ def argv():
     ap.add_argument('--route', choices=('texture', 'shape_keys', 'none'), help='the style\'s face.mouth by default')
     ap.add_argument('--mouth', help='X,Z: the mouth\'s middle, head-local metres (x across, z above the head base)')
     ap.add_argument('--mouth-w', type=float, help='the card\'s width, metres')
+    ap.add_argument('--eyes', help='XL,ZL,XR,ZR: each eye\'s middle, head-local metres (the figure\'s left eye first)')
+    ap.add_argument('--no-blink', action='store_true', help='no lids: blink none')
     ap.add_argument('--images', help='a folder of <name>.png: the owner\'s own mouth images')
     ap.add_argument('--again', action='store_true', help='a version with its face: remove its face meshes and do it again')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
@@ -397,28 +511,32 @@ def make_images(names, art, skin, ink, own):
     return [mouths.over(own[n], skin, art) if n in own else mouths.draw(n, art, skin, ink, size) for n in names]
 
 
-def card_material(name, atlas, n, filt, like):
-    """The card's material: cell hh_mouth of the atlas (an Attribute node, Object hh_mouth, moves the UV by k / n), at
-    filt; roughness, metallic and specular from like (the face's material) where they are plain values"""
+def card_material(name, atlas, n, filt, like, switch=True):
+    """A face mesh's material: the atlas at filt, cell hh_mouth of it when switch (an Attribute node, Object hh_mouth,
+    moves the UV by k / n; the lids' UVs name their own cells); roughness, metallic and specular from like (the face's
+    material) where they are plain values"""
     m = bpy.data.materials.new(name)
     if m.node_tree is None:                     # Blender before 5: a new material has no nodes until asked
         m.use_nodes = True
     nt = m.node_tree
     nt.nodes.clear()
     out, bsdf = nt.nodes.new('ShaderNodeOutputMaterial'), nt.nodes.new('ShaderNodeBsdfPrincipled')
-    uv, at = nt.nodes.new('ShaderNodeUVMap'), nt.nodes.new('ShaderNodeAttribute')
-    at.attribute_type, at.attribute_name = 'OBJECT', 'hh_mouth'
-    mul = nt.nodes.new('ShaderNodeMath')
-    mul.operation, mul.inputs[1].default_value = 'MULTIPLY', 1.0 / n
-    comb, add = nt.nodes.new('ShaderNodeCombineXYZ'), nt.nodes.new('ShaderNodeVectorMath')
-    add.operation = 'ADD'
-    tex = nt.nodes.new('ShaderNodeTexImage')
+    uv, tex = nt.nodes.new('ShaderNodeUVMap'), nt.nodes.new('ShaderNodeTexImage')
     tex.image, tex.interpolation, tex.extension = atlas, filt, 'EXTEND'
-    nt.links.new(at.outputs['Fac'], mul.inputs[0])
-    nt.links.new(mul.outputs['Value'], comb.inputs['X'])
-    nt.links.new(uv.outputs['UV'], add.inputs[0])
-    nt.links.new(comb.outputs['Vector'], add.inputs[1])
-    nt.links.new(add.outputs['Vector'], tex.inputs['Vector'])
+    if switch:
+        at = nt.nodes.new('ShaderNodeAttribute')
+        at.attribute_type, at.attribute_name = 'OBJECT', 'hh_mouth'
+        mul = nt.nodes.new('ShaderNodeMath')
+        mul.operation, mul.inputs[1].default_value = 'MULTIPLY', 1.0 / n
+        comb, add = nt.nodes.new('ShaderNodeCombineXYZ'), nt.nodes.new('ShaderNodeVectorMath')
+        add.operation = 'ADD'
+        nt.links.new(at.outputs['Fac'], mul.inputs[0])
+        nt.links.new(mul.outputs['Value'], comb.inputs['X'])
+        nt.links.new(uv.outputs['UV'], add.inputs[0])
+        nt.links.new(comb.outputs['Vector'], add.inputs[1])
+        nt.links.new(add.outputs['Vector'], tex.inputs['Vector'])
+    else:
+        nt.links.new(uv.outputs['UV'], tex.inputs['Vector'])
     nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
     nt.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
     nt.links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
@@ -434,29 +552,44 @@ def card_material(name, atlas, n, filt, like):
     return m
 
 
-def build_card(name, S, centre, size, cells, lift, y0, atlas_w, smooth=False):
-    """The card mesh: COLS x ROWS quads centred on centre (x, z world) of size (w, h), each vertex at the front-most of
-    the lifted face samples in the quads it touches; UVs over cell 0 of the atlas (cells (w, h) px, atlas_w px wide, half a
-    pixel in from each edge). Returns (the object, {misses: the vertices with no face behind them, put on the middle's
-    plane; relief_m: how far the face behind it ranges front to back; pushed_m: the most a vertex moved forward})"""
+def grid(S, centre, size, cells, lift, y0, atlas_w, cell=0, sub=SUB):
+    """A patch on the face: COLS x ROWS quads centred on centre (x, z world) of size (w, h), each vertex at the
+    front-most of the lifted face samples (sub x sub a quad) in the quads it touches; UVs over cell `cell` of the atlas (cells (w, h) px,
+    atlas_w px wide, half a pixel in from each edge). Returns {co, quads, uv (a pair per loop), misses: the vertices with
+    no face behind them, put on the middle's plane (the samples' median when the middle has none); relief_m: how far the face behind it ranges front to back;
+    pushed_m: the most a vertex moved forward}"""
     (cx, cz), (w, h), (cw, ch) = centre, size, cells
     fwd = Vector(FWD)
     mid = S['bvh'].ray_cast(Vector((cx, y0, cz)), fwd)[0]
-    Y = np.full((ROWS * SUB + 1, COLS * SUB + 1), np.nan)    # the face SUB x SUB times a quad, lifted
+    Y = np.full((ROWS * sub + 1, COLS * sub + 1), np.nan)    # the face sub x sub times a quad, lifted
     for r in range(Y.shape[0]):
         for c in range(Y.shape[1]):
-            loc, nor, _, _ = S['bvh'].ray_cast(Vector((cx - w / 2 + w * c / (COLS * SUB), y0, cz - h / 2 + h * r / (ROWS * SUB))), fwd)
+            loc, nor, _, _ = S['bvh'].ray_cast(Vector((cx - w / 2 + w * c / (COLS * sub), y0, cz - h / 2 + h * r / (ROWS * sub))), fwd)
             if loc is not None:
                 Y[r, c] = loc.y - lift / max(abs(nor.y), 0.3)
-    D, misses = hug(Y, mid.y - lift)
+    back = mid.y - lift if mid is not None else float(np.nanmedian(Y)) if not np.isnan(Y).all() else y0
+    D, misses = hug(Y, back, sub=sub)           # a vertex with no face behind it: on the middle's plane (the samples')
     co = [(cx - w / 2 + w * c / COLS, float(D[r, c]), cz - h / 2 + h * r / ROWS) for r in range(ROWS + 1) for c in range(COLS + 1)]
     at = lambda r, c: r * (COLS + 1) + c
     quads = [(at(r, c), at(r, c + 1), at(r + 1, c + 1), at(r + 1, c)) for r in range(ROWS) for c in range(COLS)]
+    uv = lambda i: ((cell * cw + 0.5 + (cw - 1) * (i % (COLS + 1)) / COLS) / atlas_w, (0.5 + (ch - 1) * (i // (COLS + 1)) / ROWS) / ch)
+    pushed = np.nanmax(Y[::sub, ::sub] - D) if not np.isnan(Y[::sub, ::sub]).all() else 0.0
+    return {'co': co, 'quads': quads, 'uv': [t for q in quads for i in q for t in uv(i)],
+            'misses': misses, 'relief_m': relief(Y), 'pushed_m': round(float(pushed), 5)}
+
+
+def face_mesh(name, grids, smooth=False):
+    """A face mesh of the patches (grid()'s), linked: vertex group head at 1.0 on every vertex, no shadow; smooth: it
+    shades as a round face does"""
+    co, quads, uvs = [], [], []
+    for g in grids:
+        quads += [tuple(i + len(co) for i in q) for q in g['quads']]
+        co += g['co']
+        uvs += g['uv']
     me = bpy.data.meshes.new(name)
     me.from_pydata(co, [], quads)
-    uv = lambda i: ((0.5 + (cw - 1) * (i % (COLS + 1)) / COLS) / atlas_w, (0.5 + (ch - 1) * (i // (COLS + 1)) / ROWS) / ch)
-    me.uv_layers.new(name='UVMap').data.foreach_set('uv', [t for q in quads for i in q for t in uv(i)])
-    if smooth:                                                # a round face's card shades as the face does
+    me.uv_layers.new(name='UVMap').data.foreach_set('uv', uvs)
+    if smooth:
         me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
     me.update()
     o = bpy.data.objects.new(name, me)
@@ -464,21 +597,63 @@ def build_card(name, S, centre, size, cells, lift, y0, atlas_w, smooth=False):
     o.vertex_groups.new(name='head').add(list(range(len(co))), 1.0, 'REPLACE')
     if hasattr(o, 'visible_shadow'):
         o.visible_shadow = False
-    pushed = np.nanmax(Y[::SUB, ::SUB] - D) if not np.isnan(Y[::SUB, ::SUB]).all() else 0.0
-    return o, {'misses': misses, 'relief_m': relief(Y), 'pushed_m': round(float(pushed), 5)}
+    return o
 
 
-def hug(Y, fallback, passes=40):
-    """The card's vertex depths from the lifted face samples Y ((ROWS * SUB + 1, COLS * SUB + 1), y, smaller is in
+def build_card(name, S, centre, size, cells, lift, y0, atlas_w, smooth=False):
+    """The card mesh, one grid(): (the object, {misses, relief_m, pushed_m})"""
+    g = grid(S, centre, size, cells, lift, y0, atlas_w)
+    return face_mesh(name, [g], smooth), {k: g[k] for k in ('misses', 'relief_m', 'pushed_m')}
+
+
+def build_lids(name, S, eyes, base, cells, lift, y0, hide_at, smooth=False):
+    """The lids mesh: a grid() per eye (eyes: [left, right] head-local boxes, base the head base's z), the eye's box x
+    LID_GROW, eye k's in atlas cell k. Its basis has every vertex at hide_at (inside the head: open), its "closed" key
+    the patches, the key's value driven by the object's hh_blink (AVERAGE of one property: no Python). Returns (the
+    object, {misses, relief_m, pushed_m}: the patches' sum, most and most)"""
+    gs = [grid(S, (e['x'], base + e['z']), (LID_GROW * e['w'], LID_GROW * e['h']), cells, lift, y0, 2 * cells[0], k, LID_SUB)
+          for k, e in enumerate(eyes)]
+    o = face_mesh(name, gs, smooth)
+    o['hh_face'], o['hh_blink'] = 'lids', 0
+    closed = np.array([c for g in gs for c in g['co']], float).ravel()
+    shut = np.tile(np.asarray(hide_at, float), len(o.data.vertices))
+    o.shape_key_add(name='Basis', from_mix=False)
+    key = o.shape_key_add(name='closed', from_mix=False)
+    key.data.foreach_set('co', closed)
+    o.data.shape_keys.key_blocks['Basis'].data.foreach_set('co', shut)
+    o.data.vertices.foreach_set('co', shut)
+    d = key.driver_add('value').driver
+    d.type = 'AVERAGE'
+    v = d.variables.new()
+    v.name, v.type = 'blink', 'SINGLE_PROP'
+    v.targets[0].id_type, v.targets[0].id, v.targets[0].data_path = 'OBJECT', o, '["hh_blink"]'
+    o.data.update()
+    return o, {'misses': sum(g['misses'] for g in gs), 'relief_m': max((g['relief_m'] or 0.0) for g in gs),
+               'pushed_m': max(g['pushed_m'] for g in gs)}
+
+
+def evaluated(o):
+    """o's evaluated vertices in world metres (its shape keys and drivers applied), o and its shape keys tagged (a
+    property set from Python tags nothing) and the view layer updated"""
+    o.update_tag()
+    if o.data.shape_keys:
+        o.data.shape_keys.update_tag()
+    bpy.context.view_layer.update()
+    co = rigs.posed_verts(o)
+    return np.c_[co, np.ones(len(co))] @ np.array(o.matrix_world).T[:, :3]
+
+
+def hug(Y, fallback, passes=40, sub=SUB):
+    """The card's vertex depths from the lifted face samples Y ((ROWS * sub + 1, COLS * sub + 1), y, smaller is in
     front; nan: no face): each vertex at the sample under it; then, a pass at a time, each sample that stands in front
     of the card (the quad's corners bilinear) moves its quad's corners forward by its share (the least move that puts it
     on the card), and a last pass moves each quad's corners by the most any of its samples is still in front. So no
     relief between vertices pokes through, and the card stays on a smooth face. Returns (depths (ROWS + 1, COLS + 1),
     misses: the vertices with no face under them, put at fallback)"""
-    V = Y[::SUB, ::SUB].copy()
+    V = Y[::sub, ::sub].copy()
     misses = int(np.isnan(V).sum())
     V[np.isnan(V)] = fallback
-    t = np.arange(SUB + 1) / SUB
+    t = np.arange(sub + 1) / sub
     W = [np.outer(1 - t, 1 - t), np.outer(1 - t, t), np.outer(t, 1 - t), np.outer(t, t)]    # corners a, b, d, e
     S2 = sum(w * w for w in W)
     for k in range(passes + 1):
@@ -486,7 +661,7 @@ def hug(Y, fallback, passes=40):
         for r in range(ROWS):
             for c in range(COLS):
                 q = [V[r, c], V[r, c + 1], V[r + 1, c], V[r + 1, c + 1]]
-                over = sum(w * v for w, v in zip(W, q)) - Y[r * SUB:(r + 1) * SUB + 1, c * SUB:(c + 1) * SUB + 1]
+                over = sum(w * v for w, v in zip(W, q)) - Y[r * sub:(r + 1) * sub + 1, c * sub:(c + 1) * sub + 1]
                 over = np.where(np.isnan(over), 0.0, over)
                 if over.max() <= 1e-9:
                     continue
@@ -507,7 +682,8 @@ def relief(Y):
 # ---------------------------------------------------------------- Blender: the measures
 def gaps(body, card, rec):
     """The farthest card vertex from the face (m) at rest, looking left and nodding (POSES), and where it is on the
-    grid ("worst": the pose, the row from the bottom and the column from the figure's right of the farthest of all):
+    grid ("worst": the pose, the patch (the lids' eye: 0 left, 1 right; the card's 0), the row from the bottom and the
+    column from the figure's right of the farthest of all):
     the body and the card bound to an armature from the record's bones, with the rig's skinning"""
     arm = rigs.armature('face-test', {n: tuple(map(tuple, b)) for n, b in rec['proportions']['bones'].items()})
     skin = (rec.get('rig') or {}).get('skinning', 'lbs')
@@ -525,25 +701,26 @@ def gaps(body, card, rec):
         k = int(np.argmax(d))
         out[pose] = round(d[k], 5)
         if d[k] > far:                                           # the farthest vertex over every pose: (row, column)
-            far, out['worst'] = d[k], [pose] + list(divmod(k, COLS + 1))
+            patch, at = divmod(k, (ROWS + 1) * (COLS + 1))
+            far, out['worst'] = d[k], [pose, patch] + list(divmod(at, COLS + 1))
     for o, md in mds:
         o.modifiers.remove(md)
     bpy.data.objects.remove(arm)
     return out
 
 
-def uncovered(S, fm, found, card, centre, size, art, y0):
-    """The painted mouth's feature cells that show: no card hit before the face, or the card's backing not opaque there"""
-    b = found['mouth']
-    tree = BVHTree.FromPolygons([v.co[:] for v in card.data.vertices], [p.vertices[:] for p in card.data.polygons])
+def uncovered(S, fm, mask, b, co, o, centre, size, art, y0):
+    """The feature cells of box b (head-local) that show: no hit on the face mesh o (its vertices co, world) before the
+    face, or the backing of the patch at centre ({x, z world, base}) of size (w, h) not opaque there"""
+    tree = BVHTree.FromPolygons([tuple(p) for p in co], [p.vertices[:] for p in o.data.polygons])
     fwd, n = Vector(FWD), 0
     for i, z in enumerate(fm['zs']):
         for j, x in enumerate(fm['xs']):
-            if not (found['mask'][i, j] and b['x0'] <= x <= b['x1'] and b['z0'] <= z <= b['z1']):
+            if not (mask[i, j] and b['x0'] <= x <= b['x1'] and b['z0'] <= z <= b['z1']):
                 continue
-            o = Vector((x, y0, z + centre['base']))
-            k = tree.ray_cast(o, fwd)
-            f = S['bvh'].ray_cast(o, fwd)
+            p = Vector((x, y0, z + centre['base']))
+            k = tree.ray_cast(p, fwd)
+            f = S['bvh'].ray_cast(p, fwd)
             alpha = mouths.backing_alpha((x - centre['x']) / (size[0] / 2), (z + centre['base'] - centre['z']) / (size[1] / 2), art)
             if k[0] is None or (f[0] is not None and f[3] < k[3]) or float(alpha) < OPAQUE:
                 n += 1
@@ -560,10 +737,12 @@ def _render(sc, path):
     return px
 
 
-def sheet(body, card, labels, head, out):
-    """mouth-sheet.png at out: for each image k (hh_mouth keyed to k, CONSTANT, as #22 keys it) a column, front over
-    three-quarter, TILE px each, under neutral_scene()'s light; the front tile labelled with its letters. Returns
-    {distinct: the least share of the card's pixels two front tiles differ at, same: [pairs below DISTINCT]}"""
+def sheet(body, card, labels, head, out, lids=None):
+    """mouth-sheet.png at out: for each image k (hh_mouth keyed to k, CONSTANT, as #22 keys it) a column, then with
+    lids the blink (hh_mouth 0, hh_blink keyed to 1), front over three-quarter, TILE px each, under neutral_scene()'s
+    light; the front tile labelled with its letters. Returns {distinct: the least share of the card's pixels two front
+    tiles differ at, same: [pairs below DISTINCT], blink: the share of the lids' pixels the blink's front tile differs
+    at from image 0's (None without lids)}"""
     sc = neutral_scene(TILE)
     size = 1.3 * max(head['w'], head['h'])
     mid = Vector((0.0, head['y'], head['base'] + head['h'] / 2))
@@ -587,15 +766,23 @@ def sheet(body, card, labels, head, out):
     font.materials.append(ink)
     edit = bpy.context.preferences.edit
     was, edit.keyframe_new_interpolation_type = edit.keyframe_new_interpolation_type, 'CONSTANT'
-    for k in range(len(labels)):
-        card['hh_mouth'] = k
+    tiles = list(labels) + (['blink'] if lids else [])
+    for k in range(len(tiles)):
+        card['hh_mouth'] = k if k < len(labels) else 0
         card.keyframe_insert('["hh_mouth"]', frame=k + 1)
+        if lids:
+            lids['hh_blink'] = int(k == len(labels))
+            lids.keyframe_insert('["hh_blink"]', frame=k + 1)
     edit.keyframe_new_interpolation_type = was
     tmp = out + '.tiles'
     os.makedirs(tmp, exist_ok=True)
     corners = [card.matrix_world @ card.data.vertices[i].co for i in (0, COLS, len(card.data.vertices) - 1, ROWS * (COLS + 1))]
-    cols, crops = [], []
-    for k, text in enumerate(labels):
+    shut = [lids.matrix_world @ v.co for v in lids.data.shape_keys.key_blocks['closed'].data] if lids else []
+    box = lambda pts, px: (lambda uv: px[max(int((1 - uv[:, 1].max()) * TILE), 0):int(math.ceil((1 - uv[:, 1].min()) * TILE)),
+                                         max(int(uv[:, 0].min() * TILE), 0):int(math.ceil(uv[:, 0].max() * TILE)), :3])(
+        np.array([world_to_camera_view(sc, cam, p)[:2] for p in pts]))
+    cols, crops, eyes = [], [], []
+    for k, text in enumerate(tiles):
         sc.frame_set(k + 1)
         font.body = text
         col = []
@@ -606,15 +793,17 @@ def sheet(body, card, labels, head, out):
             label.hide_render = view != 'front'
             bpy.context.view_layer.update()
             px = _render(sc, os.path.join(tmp, f'{k}-{view}.png'))
-            if view == 'front':
-                uv = np.array([world_to_camera_view(sc, cam, p)[:2] for p in corners])
-                c0, c1 = int(uv[:, 0].min() * TILE), int(math.ceil(uv[:, 0].max() * TILE))
-                r0, r1 = int((1 - uv[:, 1].max()) * TILE), int(math.ceil((1 - uv[:, 1].min()) * TILE))
-                crops.append(px[max(r0, 0):r1, max(c0, 0):c1, :3])
+            if view == 'front' and k < len(labels):
+                crops.append(box(corners, px))
+            if view == 'front' and lids and k in (0, len(labels)):
+                eyes.append(box(shut, px))
             col.append(px)
         cols.append(np.concatenate(col, axis=0))
     card.animation_data_clear()
     card['hh_mouth'] = 0
+    if lids:
+        lids.animation_data_clear()                           # the keys go; the driver is the shape keys'
+        lids['hh_blink'] = 0
     shutil.rmtree(tmp, ignore_errors=True)
     blank = np.empty_like(cols[0])
     blank[:] = cols[0][0, 0]                                  # the background
@@ -624,7 +813,8 @@ def sheet(body, card, labels, head, out):
     differ = lambda a, b: float(np.mean(np.abs(a - b).max(axis=2) > DIFFER)) if a.size else 0.0
     pairs = {(i, j): differ(crops[i], crops[j]) for i in range(len(crops)) for j in range(i + 1, len(crops))}
     return {'distinct': round(min(pairs.values()), 4) if pairs else None,
-            'same': [list(p) for p, d in pairs.items() if d < DISTINCT], 'card_px': list(crops[0].shape[:2]) if crops else None}
+            'same': [list(p) for p, d in pairs.items() if d < DISTINCT], 'card_px': list(crops[0].shape[:2]) if crops else None,
+            'blink': round(differ(*eyes), 4) if len(eyes) == 2 else None}
 
 
 # ---------------------------------------------------------------- the run
@@ -656,6 +846,7 @@ def run(A):
     if why:
         raise Refused(why)
     given = parse_mouth(A.mouth) if A.mouth else None
+    given_e = parse_eyes(A.eyes) if A.eyes else None
     shapes = shapes_of(rec, style)
     names, art = mouths.names(shapes), art_of(style)
     own = sorted(f[:-4] for f in os.listdir(A.images) if f.endswith('.png')) if A.images and os.path.isdir(A.images) else []
@@ -679,8 +870,9 @@ def run(A):
     height = float(rec['height'])
     info = {'cid': A.cid, 'version': n, 'route': rt, 'style': {'id': style['id'], 'version': style['version']},
             'folder': os.path.relpath(folder, film), 'height': height, 'again': bool(A.again), 'removed': removed,
-            'warnings': [], 'blink': {'mode': 'none', 'why': 'the lids come with #88 (story 15b)'}}
+            'warnings': [], 'blink': {'mode': 'none', 'why': 'mouth none: no face set up'}}
     check = os.path.join(folder, 'check')
+    old = old_info(folder)                                      # before this run writes over it (--again)
     if rt == 'none':
         record = dict(rec, face=face_record('none'), checks=dict(rec['checks'], mouth='n/a'))
         save(folder, A.cid, n, record, info, set(body), {})
@@ -720,6 +912,59 @@ def run(A):
     hit_mat = S['materials'][S['src'][at_mouth]]                # the face's material where the card sits
     card.data.materials.append(card_material(f'{A.cid}-mouth', atlas, len(names), style['materials']['texture_filter'], hit_mat))
     card['hh_face'], card['hh_mouth'], card['hh_images'] = 'mouth', 0, list(names)
+    eyes, eyes_by = ((given_eyes(given_e, found['eyes'], head['w']), 'given') if given_e else
+                     (found['eyes'], 'painted') if found['eyes'] else (None, 'none'))
+    proportions = rec['proportions']
+    if eyes:
+        ex, ez = sum(e['x'] for e in eyes) / 2, head['base'] + sum(e['z'] for e in eyes) / 2
+        hits = [S['bvh'].ray_cast(Vector((x, head['y0'], z)), Vector(FWD))[0]
+                for x, z in [(ex, ez)] + [(e['x'], head['base'] + e['z']) for e in eyes]]
+        ys = [hits[0].y] if hits[0] is not None else [p.y for p in hits[1:] if p is not None]
+        if not ys:
+            raise Refused(f'no face surface in front at the eyes (x {ex:.3f}, z {ez - head["base"]:.3f} above the head base): give --eyes XL,ZL,XR,ZR')
+        sy = float(np.mean(ys))
+        point = eyes_point(ex, sy, ez, height)
+        proportions = with_eyes(rec['proportions'], point)
+        info['eyes'] = {'found_by': eyes_by, 'rule': found['eyes_rule'] if eyes_by == 'painted' else None, 'boxes': eyes,
+                        'mid': [round(ex, 5), round(ez - head['base'], 5)],
+                        'surface': [round(ex, 5), round(sy, 5), round(ez, 5)], 'surface_by': 'middle' if hits[0] is not None else 'eyes',
+                        'points': [[round(e['x'], 5), round(p.y if p is not None else sy, 5), round(head['base'] + e['z'], 5)]
+                                   for e, p in zip(eyes, hits[1:])],
+                        'inset_m': round(INSET * height / 1.70, 5), 'before': first_eyes(rec, old), 'was': rec['proportions']['eyes'],
+                        'after': point, 'moved': point != list(rec['proportions']['eyes']),
+                        'control': control_line(A.film, info['folder'], height, os.path.isfile(os.path.join(folder, 'check', 'extents.json')))}
+    else:
+        info['eyes'] = {'found_by': 'none', 'why': 'no painted eyes found: proportions.eyes keeps its head ratio',
+                        'kept': rec['proportions']['eyes']}
+    if info['eyes'].get('rule') == 'under_brows':
+        info['warnings'].append('the eyes are the pair right under a thin pair taken for the brows (eyes_rule under_brows): '
+                                'check face-front.png, and give --eyes XL,ZL,XR,ZR when it is off')
+    elif info['eyes'].get('rule') == 'best_near_brows':
+        info['warnings'].append('a pair right under the chosen eyes looks like eyes (eyes_rule best_near_brows): check '
+                                'face-front.png, or give --eyes XL,ZL,XR,ZR')
+    mode, why_b, warn = blink_of(style, A.no_blink, eyes)
+    if warn:
+        info['warnings'].append(warn)
+    lids, lid_imgs = None, []
+    if mode == 'texture':
+        lid_px = mouths.lid_size(art, sum(e['w'] for e in eyes), sum(e['h'] for e in eyes))
+        for e in eyes:
+            lsk = face_find.ring(fm['rgb'], fm['hit'], found['mask'], e, fm['xs'], fm['zs']) or sk
+            lback = lsk if art == 'pixel' else face_find.patch(fm['rgb'], fm['hit'], found['mask'], fm['xs'], fm['zs'], (e['x'], e['z']),
+                                                                (LID_GROW * e['w'], LID_GROW * e['h']), lid_px, lsk)
+            lid_imgs.append(mouths.lid(art, lback, ink_of(style, lsk), lid_px))
+        latlas = bl_image(f'{A.cid}-lids-atlas', mouths.atlas(lid_imgs))
+        latlas.pack()
+        hide_at = rec['proportions']['bones']['head'][0]
+        lids, lbuilt = build_lids(f'{A.cid}-lids', S, eyes, head['base'], lid_px, lift, head['y0'], hide_at, art == 'smooth')
+        at_eye = S['bvh'].ray_cast(Vector((eyes[0]['x'], head['y0'], head['base'] + eyes[0]['z'])), Vector(FWD))[2]
+        lids.data.materials.append(card_material(f'{A.cid}-lids', latlas, len(eyes), style['materials']['texture_filter'],
+                                                 S['materials'][S['src'][at_eye]] if at_eye is not None else hit_mat, switch=False))
+        info['blink'] = {'mode': 'texture', 'lids': {'name': lids.name, 'size_m': [[round(LID_GROW * e['w'], 5), round(LID_GROW * e['h'], 5)] for e in eyes],
+                                                     'grid': [COLS, ROWS], 'lift_m': round(lift, 5), 'px': list(lid_px), **lbuilt,
+                                                     'hidden_at': hide_at}}
+    else:
+        info['blink'] = {'mode': 'none', 'why': why_b}
     info['found'] = {'skin': found['skin'], 'features': found['features'], 'below': found['below'],
                      'mouth': b, 'eyes': found['eyes'], 'eyes_score': found['eyes_score'],
                      'mouth_at': {'x': round(mx, 5), 'z': round(mz, 5)}, 'found_by': by,
@@ -738,34 +983,88 @@ def run(A):
                                     f'the gap limit is {info["gap_m"]["limit"] * 1000:.1f} mm (a relief allowance of '
                                     f'{info["gap_m"]["relief_allowance"] * 1000:.1f} mm)')
         centre = {'x': mx, 'z': z_world, 'base': head['base']}
-        info['uncovered'] = uncovered(S, fm, found, card, centre, (w, h), art, head['y0']) if b else None
+        info['uncovered'] = uncovered(S, fm, found['mask'], b, evaluated(card), card, centre, (w, h), art, head['y0']) if b else None
+        if lids:
+            measure_lids(info['blink'], S, fm, found, body, lids, eyes, head, art, rec)
+            if info['blink']['gap_m']['relief_allowance']:
+                info['warnings'].append(f'the painted eyes stand {-info["blink"]["eyes_depth_m"] * 1000:.1f} mm proud of the skin: the '
+                                        f'closed lids\' gap limit is {info["blink"]["gap_m"]["limit"] * 1000:.1f} mm')
         lab = mouths.labels(shapes, names)
-        info['sheet'] = sheet(body, card, lab, head, os.path.join(tmp, 'mouth-sheet.png'))
-        marks = [(b, (0.9, 0.1, 0.1))] + [(e, (0.1, 0.3, 0.9)) for e in found['eyes'] or ()] + [(zone, (0.1, 0.8, 0.2))]
+        info['sheet'] = sheet(body, card, lab, head, os.path.join(tmp, 'mouth-sheet.png'), lids)
+        lid_zones = [dict(e, x0=e['x'] - LID_GROW * e['w'] / 2, x1=e['x'] + LID_GROW * e['w'] / 2,
+                          z0=e['z'] - LID_GROW * e['h'] / 2, z1=e['z'] + LID_GROW * e['h'] / 2) for e in eyes or ()] if lids else []
+        marks = ([(b, (0.9, 0.1, 0.1))] + [(e, (0.1, 0.3, 0.9)) for e in eyes or ()] + [(zone, (0.1, 0.8, 0.2))]
+                 + [(z, (0.7, 0.2, 0.9)) for z in lid_zones])
         save_png(face_find.front_image(fm['rgb'], fm['hit'], fm['xs'], fm['zs'], marks, step=0.05 if head['w'] > 0.3 else 0.04 if head['w'] > 0.15 else 0.02),
                  os.path.join(tmp, 'face-front.png'), 'face-front')
         failed = reasons(info)
+        lid_failed = lid_reasons(info['blink'], info['sheet'])
+        if lid_failed:                       # the record never claims a blink that failed: no lids saved, blink none
+            mode, lids, lid_imgs = 'none', None, []
+            info['blink'].update(mode='none', why='the lids failed: ' + '; '.join(lid_failed), built=True)
         far = max(info['gap_m'][p] for p, _ in POSES)
         info['checks'] = {'gap_m': {'value': far, 'limit': info['gap_m']['limit'], 'relief_allowance': info['gap_m']['relief_allowance'],
                                     'ok': far <= info['gap_m']['limit']},
-                          'uncovered': info['uncovered'], 'distinct': info['sheet']['distinct'], 'mouth': 'fail' if failed else 'pass'}
-        record = dict(rec, face=face_record('texture', shapes, names), checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))
-        info.update(failed=failed, seconds=round(time.time() - t0, 1))
+                          'uncovered': info['uncovered'], 'distinct': info['sheet']['distinct'], 'mouth': 'fail' if failed else 'pass',
+                          'lids': 'fail' if lid_failed else 'pass' if lids else None}
+        record = dict(rec, proportions=proportions, face=face_record('texture', shapes, names, mode),
+                      checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))
+        info.update(failed=failed + lid_failed, seconds=round(time.time() - t0, 1))
         pngs = {f'{nm}.png': px for nm, px in zip(names, images)}
-        save(folder, A.cid, n, record, info, set(body) | {card}, pngs)
+        pngs.update({f'lid-{sd}.png': px for sd, px in zip('LR', lid_imgs)})
+        save(folder, A.cid, n, record, info, set(body) | {card} | ({lids} if lids else set()), pngs)
         for f in ('mouth-sheet.png', 'face-front.png'):
             os.replace(os.path.join(tmp, f), os.path.join(check, f))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for w_ in info['warnings']:
         print(f'FACE {A.cid} v{n} WARN {w_}')
-    for k in ('found', 'card', 'gap_m', 'uncovered', 'sheet', 'checks', 'seconds'):
+    for k in ('found', 'card', 'gap_m', 'uncovered', 'eyes', 'blink', 'sheet', 'checks', 'seconds'):
         print(f'FACE {k} {json.dumps(info[k], ensure_ascii=False)}')
     print(f'FACE folder {info["folder"]}')
+    if eyes and info['eyes']['moved']:
+        print(f'FACE {A.cid} v{n} control: proportions.eyes moved, so the grey control is stale; re-make it: {info["eyes"]["control"]}')
     allow = info['gap_m']['relief_allowance']
-    print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(failed)}' if failed else 'ok texture')
-          + (f' (relief allowance {allow * 1000:.1f} mm)' if allow else ''))
+    print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(info["failed"])}' if info['failed'] else 'ok texture')
+          + f'; blink {mode}' + (f' (relief allowance {allow * 1000:.1f} mm)' if allow else ''))
     return 0
+
+
+def measure_lids(blink, S, fm, found, body, lids, eyes, head, art, rec):
+    """The lids' measures into blink: closed (hh_blink 1), gap_m as the card's (the eyes' relief allowed: eyes_depth_m)
+    and the eyes' feature cells uncovered; open (hh_blink 0), open_m: the farthest vertex from where the basis hides
+    them"""
+    lids['hh_blink'] = 1
+    co = evaluated(lids)
+    g = gaps(body, lids, rec)
+    depth = [face_find.mouth_depth(fm['P'][..., 1], fm['hit'], found['mask'], fm['xs'], fm['zs'], e) for e in eyes]
+    depth = min((d for d in depth if d is not None), default=None)
+    g['limit'], g['relief_allowance'] = gap_limit(depth, blink['lids']['pushed_m'], LID_GAP_MOST * float(rec['height']) / 1.70)
+    blink['uncovered'] = sum(uncovered(S, fm, found['mask'], e, co, lids, {'x': e['x'], 'z': head['base'] + e['z'], 'base': head['base']},
+                                       (LID_GROW * e['w'], LID_GROW * e['h']), art, head['y0']) for e in eyes)
+    lids['hh_blink'] = 0
+    blink['open_m'] = round(float(np.abs(evaluated(lids) - np.asarray(blink['lids']['hidden_at'], float)).max()), 6)
+    blink.update(gap_m=g, eyes_depth_m=depth)
+
+
+def lid_reasons(blink, sh):
+    """Why the lids fail ([] when they pass or there are none): closed, farther from the face than their gap limit,
+    vertices with no face behind them, eye cells showing; open, not hidden; the sheet's blink tile like image 0's"""
+    if blink['mode'] != 'texture':
+        return []
+    out, g = [], blink['gap_m']
+    far = max(g[p] for p, _ in POSES)
+    if far > g['limit']:
+        out.append(f'the closed lids are {far * 1000:.1f} mm from the face (limit {g["limit"] * 1000:.1f} mm; at rest, looking and nodding: {g})')
+    if blink['lids']['misses']:
+        out.append(f'{blink["lids"]["misses"]} of the lids\' vertices have no face behind them (give --eyes)')
+    if blink['uncovered']:
+        out.append(f'{blink["uncovered"]} cells of the painted eyes show past the closed lids')
+    if blink['open_m'] > 1e-5:
+        out.append(f'the open lids are not hidden (a vertex {blink["open_m"] * 1000:.1f} mm from the head base): hh_blink does not drive them')
+    if sh.get('blink') is not None and sh['blink'] < DISTINCT:
+        out.append('the sheet\'s blink looks like the open eyes (hh_blink does not show the lids)')
+    return out
 
 
 def reasons(info):

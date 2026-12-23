@@ -4,7 +4,7 @@ studio/tools/blender/figure_check.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/figure_check.py -- --film <scratch film> [--name <label>]
         [--proportions <fixture.json | mannequin> | --glb <file.glb> --turn <deg> --path A|B [--budget <tris>]]
         [--height <m>] [--res 240] [--samples 4] [--make-model] [--beauty draft] [--model <CID>@<N> | --preview <CID>@<N>]
-        [--control <json>] [--extents <v<N>/check/extents.json>]
+        [--extents <v<N>/check/extents.json>]
 The figure (BAKER): the plain mannequin (neither flag: the control), a grey mannequin in a fixture's proportions
 (tools/previz/fixtures/proportions/, fitted by kit/body.py at --height), or a GLB loaded, measured (spike/rig_fit.py's
 helpers, used here as fixtures), fitted (body.from_landmarks), built (figure(proportions=)), its mesh turned to the kit's rest
@@ -22,7 +22,13 @@ gates it failed), nothing is copied to the version, and besides the sheet it wri
 still-<pose>-hips.png and still-<pose>-shoulders.png at the walk, the sit, the kneel and the reach.
 A bound character's face meshes (face.py's: hh_face, named <KEY>.model.<CID>-mouth or -lids) are left out of every body measure; face.follows_head holds their
 four corners within 1 mm of where the head carries them, at the sheet's poses and every 12 frames (a record with a
-texture mouth and no face mesh fails it).
+texture mouth and no face mesh fails it); the lids are hidden at hh_blink 0 at those frames (face.lids_open: every
+vertex at one point) and show at 1 (face.lids_closed), so their driver came through the swap; closed, each lid's
+middle stays within face.LID_AT of its painted eye (face.json's eyes.points) carried by the head, at the sheet's
+poses (face.lids_to_eyes).
+The eyes: eyes.ray_to_face (from the eyes along the head's centre to them, to the face) is held to 0.06 m, and to 0.02
+when the version's check/face.json says face.py measured its eyes (found_by painted or given; face.eyes_of()); then
+eyes.to_painted holds the kit's eyes within 0.01 m of the face's point between the painted eyes.
 A bound character also gets the rig.* measures (rig.py's tear metrics, with meshfit.LIMITS for its rig kind): the
 static ones once, the posed ones at the six sheet poses and every 12 frames, each the worst of them (the bent-joint
 ones, meshfit.IN_JOINT_TEST, are rig.py's alone); path A's rig.seam_detach is reported, not a limit
@@ -41,12 +47,12 @@ reach.elbow, hands.elbow}: {deg, where}); rig.py --path B bends a model's joints
 A bound character's worst rig.edge_stretch_max frame also gets its 20 most stretched edges in "worst_edges" (each one's
 ratio, rest length, rest middle and the two ends' bones). --still <seconds>: also still-<s>.png (the sheet's framing,
 from the other side), still-<s>-hips.png and still-<s>-shoulders.png (close), to look at a fault's frame.
---control <figure-check.json>: a grey figure's run with the same proportions (--proportions <the model.json> --height
-<h>). A measure that fails here and there, and is no worse than there by more than 0.02 m, 2 degrees or the same
-count, is waived (the kit's moves fail it, not the skinning: #15); never a rig.* measure.
+A version's grey control is this run with its proportions (--proportions <the model.json> --height <h>, with --extents
+when it has them): its "bends" are rig.py's --bends. Nothing is waived: --control (a control's run, whose failures a
+bound run's matched) is gone with #88, every bound fixture passing whole.
 --extents <v<N>/check/extents.json> (with --proportions): the grey control takes its version's extents (rig.py
 --extents), as the version's grey previz in a film does (kit/cast.py), so it keys the moves the bound run keys.
-hands.lap_*_to_thigh_top above +0.05 (the hand too high) is out_of_reach, not a failure and never waived, when the
+hands.lap_*_to_thigh_top above +0.05 (the hand too high) is out_of_reach, not a failure, when the
 figure's arm cannot reach any point of its thigh's top (body.lap()), the kit said so (its lap WARN line) and the posed
 arm is at full stretch (its fingertip at least 0.97 of REACH of the arm's length from the shoulder): the gap is the
 measure's out_of_reach (m), and figure-check.json lists them in "out_of_reach". Its "extents" names the --extents file.
@@ -64,7 +70,7 @@ level feet stand 2 to 4 mm above the floor in the walk (walk.lowest_point +0.002
 not a fault.
 It writes <film>/previz/FIGCHK-<name>/figure-check.json (each measure: value, limit, pass), the facts, and six stills
 (sheet-<pose>.png: stand, walk, sit, reach, look, kneel) tiled 3 by 2 in rig-sheet.png, and prints FIGURE CHECK PASS or
-FAIL <n failed> (exit 1); waived measures are named, and pass."""
+FAIL <n failed> (exit 1); out_of_reach measures are named, and pass."""
 import datetime, json, math, os, shutil, statistics, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -90,7 +96,8 @@ KITCHEN = {"floor": [0, 0, 4, 3], "height": 2.6, "wall": 0.15,
 CUP, AWAY, SPOT = (2.25, 1.55, 0.80), (3.6, 0.4, 1.4), (1.0, 0.8)
 PRESETS = ('side', 'front', 'behind', 'hips', 'lap', 'crossed', 'pockets', 'wrists_front')
 T_END = 27.0
-GLB, PROP, H_ARG, MODEL, CONTROL = arg('--glb'), arg('--proportions'), arg('--height'), arg('--model'), arg('--control')
+GLB, PROP, H_ARG, MODEL = arg('--glb'), arg('--proportions'), arg('--height'), arg('--model')
+if arg('--control'): sys.exit('figure_check: --control is gone (#88): nothing is waived, every measure passes on its own')
 PREVIEW, EXTENTS = arg('--preview'), arg('--extents')
 NAME = arg('--name') or ('model-' + MODEL.replace('@', '-v') if MODEL else 'preview-' + PREVIEW.replace('@', '-v') if PREVIEW else 'glb-' + os.path.basename(GLB)[:-4] if GLB else
                          os.path.basename(PROP or 'mannequin').replace('.json', '')) + ('-%s' % H_ARG if H_ARG else '')
@@ -465,10 +472,17 @@ fit_rec = rec or ((kcast.pinned(S.film, 'BAKER') or {}).get('data') or {}).get('
 if CHAR and fit_rec:                 # the fit's eye height, in the record (metres at the figure's height)
     ez = fit_rec['eyes'][2] * HT / body.record_height(fit_rec)
     measure('eyes.to_fit_eye_height', abs(e.z - ez), '<= 0.03', abs(e.z - ez) <= 0.03)
+PAINTED = faces.eyes_of(PINNED[2]) if PINNED and CHAR else None    # the eyes face.py measured on the face
 if CHAR:
     dg = bpy.context.evaluated_depsgraph_get(); face = (e - head_world(arm, 0.0)).normalized()
-    hit, loc, *_ = S.sc.ray_cast(dg, e, face, distance=1.0)
-    measure('eyes.ray_to_face', (loc - e).length if hit else None, '<= 0.06', hit and (loc - e).length <= 0.06)
+    hit, loc, *_ = S.sc.ray_cast(dg, e, face, distance=1.0); lim_ = 0.02 if PAINTED else 0.06
+    measure('eyes.ray_to_face', (loc - e).length if hit else None, '<= %g' % lim_, hit and (loc - e).length <= lim_,
+            'the eyes measured on the face (face.py, found_by %s)' % PAINTED['found_by'] if PAINTED else None)
+TO_BODY = None                       # the pinned record's metres to body units
+if PAINTED and fit_rec:              # the face's point between the painted eyes, from the record's frame to the head's
+    hp_ = arm.pose.bones['head']; TO_BODY = body.H / float((kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('height') or body.record_height(fit_rec))
+    g_ = (e - arm.matrix_world @ hp_.matrix @ hp_.bone.matrix_local.inverted() @ (Vector(PAINTED['surface']) * TO_BODY)).length
+    measure('eyes.to_painted', g_, '<= 0.01', g_ <= 0.01, 'from the face between the painted eyes (check/face.json, found_by %s)' % PAINTED['found_by'])
 for t_, tg, nm in ((4.2, Vector(CUP), 'cup'), (6.2, Vector(AWAY), 'away'), (25.8, LOOK, 'ahead')):
     at(t_); ey = eyes_world(arm, t_); fc = ey - head_world(arm, t_)
     a_ = math.degrees(fc.angle(tg - ey))
@@ -609,34 +623,37 @@ def head_local(o, fr):
 
 PIN_FACE = (kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('face') if CHAR and not GLB and not PV else None
 if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
-    far, where = 0.0, None
+    far, where, LIDS, spread = 0.0, None, [o for o in FACE if o.get('hh_face') == 'lids'], 0.0
+    span = lambda o: float(np.ptp(rigs.posed_verts(o) * o.matrix_world.to_scale()[0], axis=0).max())   # m, its vertices' spread
     for pose, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
         for o in FACE:
             d_ = max((a - b).length for a, b in head_local(o, fr))
             if d_ > far: far, where = d_, '%s at %s' % (o.name, pose)
+        spread = max([spread] + [span(o) for o in LIDS])
     measure('face.follows_head', far if FACE else None, '<= 0.001 (its corners from where the head carries them)', bool(FACE) and far <= 0.001,
             ('worst %s' % where if where else None) if FACE else 'the record has a texture mouth, but no face mesh was swapped in')
+    if LIDS:
+        measure('face.lids_open', spread, '<= 0.0001 (hh_blink 0: every vertex at one point, inside the head)', spread <= 0.0001)
+        at(0.0)
+        def blink(v):                # a property set from Python tags nothing: the lids and their keys tagged
+            for o in LIDS: o['hh_blink'] = v; o.update_tag(); o.data.shape_keys.update_tag()
+            bpy.context.view_layer.update()
+        blink(1); shut_ = min(span(o) for o in LIDS); off_, where_ = 0.0, None
+        if TO_BODY and PAINTED.get('points'):   # each closed lid's middle against its painted eye, both carried by the head
+            n_ = (faces.ROWS + 1) * (faces.COLS + 1); mid_ = faces.ROWS // 2 * (faces.COLS + 1) + faces.COLS // 2
+            for pose, t_ in SHEET:
+                at(t_); hp_ = arm.pose.bones['head']; carry = arm.matrix_world @ hp_.matrix @ hp_.bone.matrix_local.inverted()
+                for o in LIDS:
+                    co_ = rigs.posed_verts(o)
+                    for i_, pt in enumerate(PAINTED['points']):
+                        d_ = (o.matrix_world @ Vector(co_[i_ * n_ + mid_]) - carry @ (Vector(pt) * TO_BODY)).length
+                        if d_ > off_: off_, where_ = d_, '%s eye at %s' % ('left' if i_ == 0 else 'right', pose)
+        blink(0)
+        measure('face.lids_closed', shut_, '>= 0.01 (hh_blink 1: the lids over the eyes)', shut_ >= 0.01)
+        if where_:
+            measure('face.lids_to_eyes', off_, '<= %g (each closed lid\'s middle from its painted eye, posed)' % faces.LID_AT,
+                    off_ <= faces.LID_AT, 'worst the %s' % where_)
 
-
-# ---------------------------------------------------------------- the control's waivers
-def badness(m):
-    """how far a measure is from passing, by its limit's kind (None: not a number)"""
-    v, lim = m['value'], str(m['limit'])
-    if v is None or isinstance(v, bool): return None
-    return -v if lim.startswith('>=') else v if lim.startswith('<=') else abs(v)
-
-
-if CONTROL:
-    with open(CONTROL) as fh: CTL = json.load(fh)['measures']
-    for k_, m in M.items():
-        c = CTL.get(k_)
-        if m['ok'] or m.get('out_of_reach') or k_.startswith('rig.') or not c or c['ok']: continue
-        if isinstance(m['value'], bool) or isinstance(c['value'], bool): same = m['value'] == c['value']
-        else:
-            b, bc = badness(m), badness(c)
-            tol = 2.0 if 'angle' in k_ else 0 if isinstance(m['value'], int) and isinstance(c['value'], int) else 0.02
-            same = b is not None and bc is not None and b <= bc + tol
-        if same: m['waived'] = True; m['control'] = c['value']
 
 WORST_EDGES = None           # the worst rig.edge_stretch_max frame's 20 most stretched edges
 if CHAR and fit_rec and RIG.get('edge_stretch_max', (0, 0, 0, None))[3]:
@@ -688,23 +705,21 @@ def tile(paths, out, cols=3):
 
 
 sheet = tile([stills[p_] for p_, _ in SHEET], os.path.join(sd_, 'rig-sheet.png'))
-waived = sorted(k_ for k_, v in M.items() if v.get('waived'))
 out_of_reach = sorted(k_ for k_, v in M.items() if v.get('out_of_reach'))
-failed = sorted(k_ for k_, v in M.items() if not v['ok'] and not v.get('waived') and not v.get('out_of_reach'))
+failed = sorted(k_ for k_, v in M.items() if not v['ok'] and not v.get('out_of_reach'))
 outj = os.path.join(S.outdir, 'figure-check.json')
 with open(outj, 'w') as fh:
     json.dump(dict(name=NAME, figure='glb %s path %s' % (os.path.basename(GLB), arg('--path') or 'A') if GLB else 'model %s' % MODEL if MODEL else
                    'preview %s' % PREVIEW if PREVIEW else (PROP or 'mannequin'), **({'preview': PV[0]['preview'], 'preview_failed': PV[0]['failed']} if PV else {}),
                    height=HT, scale=s, proportions=None if P['mannequin'] else {k_: P[k_] for k_ in ('hip_h', 'leg', 'arm', 'ankle_h', 'thigh_r', 'head_len', 'eyes')},
-                   rig_kind=KIND, control=CONTROL, extents=EXTENTS, build_s=t_build,
-                   bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, worst_edges=WORST_EDGES, failed=failed, waived=waived, out_of_reach=out_of_reach, measures=M, stills=stills, sheet=sheet), fh, indent=1)
+                   rig_kind=KIND, extents=EXTENTS, build_s=t_build,
+                   bends={k_: dict(deg=round(d, 2), where=w_) for k_, (d, w_) in BENDS.items()}, worst_edges=WORST_EDGES, failed=failed, out_of_reach=out_of_reach, measures=M, stills=stills, sheet=sheet), fh, indent=1)
 if PINNED:
     vck = os.path.join(PINNED[2], 'check'); os.makedirs(vck, exist_ok=True)
     for f_ in (outj, sheet): shutil.copyfile(f_, os.path.join(vck, os.path.basename(f_)))
     print('FIGURE CHECK copied figure-check.json and rig-sheet.png to %s' % vck)
-for k_ in sorted(M): print('MEASURE %-42s %-10s %-40s %s' % (k_, M[k_]['value'], M[k_]['limit'], 'ok' if M[k_]['ok'] else 'waived' if M[k_].get('waived') else
-                                                              'out_of_reach' if M[k_].get('out_of_reach') else 'FAIL'))
-print('FIGURE CHECK %s -> %s' % (('PASS' + (' (waived: %s)' % ', '.join(waived) if waived else '') + (' (out of reach: %s)' % ', '.join(out_of_reach) if out_of_reach else '')) if not failed else
+for k_ in sorted(M): print('MEASURE %-42s %-10s %-40s %s' % (k_, M[k_]['value'], M[k_]['limit'], 'ok' if M[k_]['ok'] else 'out_of_reach' if M[k_].get('out_of_reach') else 'FAIL'))
+print('FIGURE CHECK %s -> %s' % (('PASS' + (' (out of reach: %s)' % ', '.join(out_of_reach) if out_of_reach else '')) if not failed else
                                  'FAIL %d failed: %s' % (len(failed), ', '.join(failed)), outj))
 sys.stdout = TEE.out
 sys.exit(1 if failed else 0)
