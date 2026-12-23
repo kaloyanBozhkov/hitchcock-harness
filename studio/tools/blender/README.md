@@ -416,10 +416,12 @@ with five clips: Idle, Walk (0.5 m of root motion, on the Root bone or, with `--
 checks a version against its source file: the rest pose and every clip's posed meshes, every 6 frames, within 1 mm
 after normalising and the strip, each rider on its bone, and the `.blend`'s own pose at rest (`AGREE C01 vN ok`). On the Mac (#92):
 
-| Source | Height, facing | Clips (the guessed table) | Walk | Agrees |
+| Source | Height, up, facing | Clips (the guessed table) | Walk | Agrees |
 |---|---|---|---|---|
-| quad `.blend`, `.glb`, `.fbx` (`--root bone` and `--root object`) | 0.6 m, -Y (head bone at -Y), all six | idle Idle, sit Sit (held), walk Walk, fly Fly (not grounded), wag Wag (over) | 0.5028 m of root motion stripped (off Root, or off the object), drift 0, stride 0.5028 (0.5 at the file's 0.597 m) | 0.000 mm, the rest and every clip; the collar moves up to 0.25 m with its bone and agrees |
-| Khronos Fox (`Fox.glb`, CC0 model by PixelMannen, CC-BY 4.0 rig and clips by @tomkranis), 0.5 m | -Y, no WARN | idle Survey, walk Walk, run Run; feet the two `Foot02` and `Hand` bones | in place: stride 0.5023 m (Run 1.7949 m) from the planted feet | 0.000 mm |
+| quad `.blend`, `.glb`, `.fbx` (`--root bone` and `--root object`) | 0.6 m, up by the bones (0), -Y, all six | idle Idle, sit Sit (held), walk Walk, fly Fly (not grounded), wag Wag (over); Sit's 4 cm back is a WARN, not stripped (not a cycle) | 0.5028 m of root motion stripped (off Root, or off the object), drift 0, stride 0.5028 (0.5 at the file's 0.597 m) | 0.000 mm, the rest and every clip; the collar moves up to 0.25 m with its bone and agrees; the pose saved at rest |
+| quad `--short` (Walk frames 1-24 of a 24-frame cycle) | as above | as above | loop point a frame after the last (seam 11.6 degrees, its largest step 11.6), 0.4819 m stripped, stride 0.5028 over the cycle | 0.000 mm |
+| quad `--turn 90`; `--lie` (Y-up) | turned back by -90; stood up by 90 (the bones) | as above | as above | 0.000 mm |
+| Khronos Fox (`Fox.glb`, CC0 model by PixelMannen, CC-BY 4.0 rig and clips by @tomkranis), 0.5 m | up by the bones (0), -Y, no WARN | idle Survey, walk Walk, run Run; feet the two `Foot02` bones (its `Hand` bones only without them) | in place: stride 0.4655 m (Run 1.7949 m) from the planted hind feet | 0.000 mm |
 
 It writes `v<N>/<CID>-model-v<N>.blend` (the mesh only, at an identity transform, in metres; with `--keep-rig` the
 armature, its meshes and the actions), `v<N>/model.json`,
