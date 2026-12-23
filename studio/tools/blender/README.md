@@ -10,14 +10,16 @@ from the studio folder with `.venv/bin/python`.
   `style.py copy [<id>] --film <film> [--replace]`. Later tools read a style with `style.load(id)` or
   `style.load(None, film)`, which returns it complete (every default filled in) or raises `StyleError`.
 - `prompt.py`: the modelling prompt for a model in a style.
-  `prompt.py <id | path> "<description>" [--kind character|prop] [--film <film>] [--json]`.
+  `prompt.py <id | path> "<description>" [--kind character|creature|prop] [--film <film>] [--json]`. A creature (an
+  animal for an own rig, #76) gets "four-legged, standing on all fours, side on, legs apart, full body, plain background"
+  in place of the style's character words, which describe a person in a T-pose.
 - `model.py`: the model records and the film's cast list (Models, below). `model.py check <model.json | v<N> folder | cast.json>`,
   `model.py check --film <film>`, `model.py credits --film <film> [--json]`, `model.py clips <film> <CID> <N>
   [--set <verb>=<action>] [--drop <verb>] [--stride <verb>=<m>] [--loop <verb>=yes|no]` (an own rig's clip table, #76). Later tools read a record with
   `model.load(path)`, which returns it or raises `ModelError`. Library models (Library models, below):
   `model.py new|next|hand-in|check <id>`.
 - `generate.py`: a character's model generated on fal.ai in the film's style (tools/fal/README.md).
-  `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--style <id | path>] [--endpoint <id>] [--go "<words>"]`
+  `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--kind character|creature] [--style <id | path>] [--endpoint <id>] [--go "<words>"]`
   writes the quote and its go card; after the go, `generate.py run <film> --quote <QID>` puts the file in
   `cast/<CID>-<name>/model/source/` with its receipt and prints the `generated` provenance for `model.json`. The style's
   `poly_budget` and `avoid` words go to the inputs the endpoint takes for them (its catalogue `style_fields`), and the

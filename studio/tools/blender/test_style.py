@@ -298,6 +298,9 @@ class Prompt(Case):
         self.assertEqual(self.run_tool(PROMPT, 'blocky', 'a rolling pin', '--kind', 'prop')[1].splitlines()[0],
                          'prompt: low-poly blocky voxel style, pixel-art textures, a rolling pin, single object, plain background, game asset')
         self.assertEqual(self.run_tool(PROMPT, 'clay', 'a baker'), (0, 'prompt: a baker, T-pose, full body, plain background\n', ''))
+        self.assertEqual(self.run_tool(PROMPT, 'blocky', 'a brown dog', '--kind', 'creature')[1].splitlines()[0],
+                         'prompt: low-poly blocky voxel style, pixel-art textures, a brown dog, four-legged, standing on all '
+                         'fours, side on, legs apart, full body, plain background')   # the style's person words left out
         got = json.loads(self.run_tool(PROMPT, 'cute', 'a cat', '--json')[1])
         self.assertEqual(got, {'style': 'cute', 'version': 2, 'kind': 'character', 'generator': None,
                                'prompt': 'cute stylised 3D cartoon style, smooth soft shapes, soft pastel colours, a cat, child-like '

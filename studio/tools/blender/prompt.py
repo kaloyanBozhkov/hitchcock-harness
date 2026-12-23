@@ -1,16 +1,18 @@
 """The modelling prompt for a model in a style: the style's look words, the description, then its character or prop words.
 
-    python tools/blender/prompt.py <id | path> "<description>" [--kind character|prop] [--film <film>] [--json]
+    python tools/blender/prompt.py <id | path> "<description>" [--kind character|creature|prop] [--film <film>] [--json]
 
 prints "prompt: <the prompt>" and, when the style has avoid words, "avoid: <them>"; generate.py sends those words to the
 endpoint's negative prompt where it has one (its catalogue style_fields, tools/fal/endpoints.json). The parts are the style's
-modelling.prompt_prefix, the description, then character_suffix (default) or prop_suffix with --kind prop; each is
-stripped of spaces and of commas at its ends (the description also of a full stop at its end), an empty one is left out,
+modelling.prompt_prefix, the description, then character_suffix (default), prop_suffix with --kind prop, or CREATURE with
+--kind creature (an animal for an own rig, #76: four legs, standing, side on, legs apart, in place of the style's
+character words, which describe a person in a T-pose); each is stripped of spaces and of commas at its ends (the description also of a full stop at its end), an empty one is left out,
 and the rest are joined with ", ". --film uses the film's frozen copy, blender/style.json (the style may then be left
 out). --json prints {"style", "version", "kind", "prompt", "avoid", "generator"}, generator the style's preferred fal
 endpoint or null. Exit 0 ok, 1 an empty description or a style with problems, 2 no such style.
 
-    assemble(style, description, kind='character') -> str   the prompt, for a resolved style (style.load)
+    assemble(style, description, kind='character') -> str   the prompt, for a resolved style (style.load); kind is one
+                                                 of KINDS
     clean_description(s) -> str                 the description as it goes in: no spaces, commas or full stop at its ends
     avoid(style) -> str                          the style's avoid words as printed and sent ("" for none)
 Standard library only. Tested by tools/blender/test_style.py and the app's scripts/style-presets-test.ts."""
@@ -20,7 +22,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import style as styles
 
-KINDS = ('character', 'prop')
+KINDS = ('character', 'creature', 'prop')
+CREATURE = 'four-legged, standing on all fours, side on, legs apart, full body, plain background'   # --kind creature's words
 
 
 def _part(s):
@@ -34,9 +37,11 @@ def clean_description(s):
 
 
 def assemble(style, description, kind='character'):
-    """prompt_prefix, the description (without a full stop at its end), then the kind's suffix, joined with ", "."""
+    """prompt_prefix, the description (without a full stop at its end), then the kind's suffix (a creature's CREATURE),
+    joined with ", "."""
     m = style['modelling']
-    parts = (_part(m['prompt_prefix']), clean_description(description), _part(m[f'{kind}_suffix']))
+    suffix = CREATURE if kind == 'creature' else m[f'{kind}_suffix']
+    parts = (_part(m['prompt_prefix']), clean_description(description), _part(suffix))
     return ', '.join(p for p in parts if p)
 
 
@@ -50,7 +55,8 @@ def main():
                                  epilog=__doc__.split('\n\n', 1)[1])
     ap.add_argument('words', nargs='+', metavar='<id | path> "<description>"',
                     help='the style (left out with --film) and the description')
-    ap.add_argument('--kind', choices=KINDS, default='character', help='a character (default) or a prop')
+    ap.add_argument('--kind', choices=KINDS, default='character', help='a character (default), a creature (four legs, '
+                    'an own rig) or a prop')
     ap.add_argument('--film', help='the film folder: its frozen style, blender/style.json')
     ap.add_argument('--json', action='store_true', help='print the style, kind, prompt, avoid words and generator as JSON')
     A = ap.parse_args()
