@@ -194,8 +194,8 @@ def join(new, name):
             bpy.data.objects.remove(o)
     stuck = [f'{o.name} ({", ".join(md.type.lower() for md in o.modifiers)})' for o in meshes if key_names(o) and o.modifiers]
     if stuck:                                # convert would drop the keys, and join and the rig would not apply these
-        raise Refused(f'a mesh with shape keys has modifiers: {"; ".join(stuck)}; apply them in Blender first (Apply as Shape '
-                      'Key, or apply them before the keys are made) and save the file again')
+        raise Refused(f'a mesh with shape keys has modifiers: {"; ".join(stuck)}; apply each modifier before the shape keys are '
+                      'made, or remove it, and save the file again')
     KEYS_AT.clear()
     KEYS_AT.update({kb.name: round(kb.value, 4) for o in meshes if key_names(o) for kb in o.data.shape_keys.key_blocks
                     if kb != o.data.shape_keys.reference_key and kb.value > 0})

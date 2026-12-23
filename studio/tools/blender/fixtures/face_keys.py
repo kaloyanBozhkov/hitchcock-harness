@@ -2,7 +2,7 @@
 keys named as the oculus and arkit face maps name them (tools/blender/facemaps/), built from data and written as a GLB
 for import_model.py. A Blender script, from the sandbox through the Mac's runner:
     python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/fixtures/face_keys.py -- \
-        --out <film>/cast/C01-<name>/model/source/face-keys.glb [--set full|partial]
+        --out <film>/cast/C01-<name>/model/source/face-keys.glb [--set full|partial] [--weight KEY=VALUE]
 The body: spheres, ellipsoids and capsules on a chibi's joints (the head 0.325 of the height, as the cute style's
 head_to_height wants), remeshed into one surface (voxel, VOXEL m) and smoothed; skin, a shirt and trousers by where each
 face is; a dark mouth painted on the head's front (a material, so face_find finds it for --route texture). The eyes are
@@ -19,6 +19,8 @@ lower lip down (open), the upper lip up, the corners out (wide) or in and forwar
              the arm to hang, so its move turns with it, check/rig.json's shape_keys_dir)
     partial  viseme_aa, viseme_O, viseme_U, jawOpen and mouthPucker, and the blink keys: no face map matches (face.py
              refuses, naming what the nearest map misses; --route texture then gives it a card)
+--weight KEY=VALUE (again for more): that key exported at that value, as a file whose default weights are above 0
+(import_model.py WARNs, records it in import.json's shape_keys_at and puts it back to 0).
 Then, as any model: import_model.py --height 1 --style cute, rig.py (path B: its first run, the grey control,
 then --bends), face.py. Prints each key's farthest move (mm) and FACE-KEYS <out> ok."""
 import math, os, sys
@@ -51,6 +53,8 @@ def argv():
     ap = argparse.ArgumentParser(prog='face_keys.py', description=__doc__.split('\n')[0])
     ap.add_argument('--out', required=True, help='the GLB to write')
     ap.add_argument('--set', choices=sorted(SETS), default='full')
+    ap.add_argument('--weight', action='append', default=[], metavar='KEY=VALUE',
+                    help='export this key at this value (0 to 1), as a file whose default weights are above 0')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 
@@ -209,6 +213,9 @@ def main():
     far = keys(b, dict({k: mouth_move(v, MOVES[k]) for k in SETS[A.set]}, **({'sleeveLeft': sleeve(v)} if A.set == 'full' else {})))
     w = coords(e)
     far.update(keys(e, {'eyeBlinkLeft': blink(w, 1), 'eyeBlinkRight': blink(w, -1)}))
+    for kv in A.weight:                              # --weight: the GLB's default weight for that key (the import WARNs)
+        k, v = kv.split('=')
+        next(o for o in (b, e) if o.data.shape_keys.key_blocks.get(k)).data.shape_keys.key_blocks[k].value = float(v)
     out = os.path.abspath(A.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     for o in bpy.data.objects:
