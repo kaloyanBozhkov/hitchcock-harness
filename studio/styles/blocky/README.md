@@ -14,4 +14,5 @@ Minecraft-like: cube heads, box limbs, pixel textures, bright flat light, steppe
 - **Lip-sync**: `shapes` on a 2D mouth (`texture`): three images, `closed` (A, X), `open` (C, D) and `half` (the rest),
   drawn as pixel art (16 x 8, `Closest`) on a hard-edged card in the model's skin colour (`tools/blender/face.py`).
   The blink: a hard-edged lid over each painted eye, a 1-row dark bar across it.
+  A model with viseme or ARKit keys of its own speaks with them instead (`face.py`'s shape-key route).
 - **Sample still**: comes with M3.2.
