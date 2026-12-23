@@ -12,6 +12,7 @@ tools/blender/README.md, Models.
     python tools/blender/model.py next <id | models/<id> folder> [--asked "<what changes>"]
     python tools/blender/model.py hand-in <id | models/<id> folder>
     python tools/blender/model.py pick <film> <CID> <N>
+    python tools/blender/model.py clips <film> <CID> <N> [--set <verb>=<action> ...] [--drop <verb> ...] [--stride <verb>=<m> ...]
 
 check prints "ok: <id> <name> v<n> (<file>)" (a cast list: "ok: cast list, <n> tags (<file>)"), or every problem, one
 "<file>: <key>: <problem>" line each. A file named cast.json is checked as a cast list. A model.json in a model folder
@@ -35,7 +36,12 @@ missing or changed since it was handed in (by its sums).
 pick copies a film model's v<N>/turntable.png (import_model.py renders it) to its cast folder as pick-model.png, or as the
 next pick-model-v<k>.png when there is one (the newest is the pick; one is never overwritten), and prints the file. The 2D
 sheet's pick.png and pick-v<k>.png are never touched.
-Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cast list; pick: no turntable).
+clips prints an own rig's clip table (rig.kind own, #76: import_model.py --own writes a first guess), one "<verb>
+<action> (loop, stride 0.5 m, ...)" line each, and with --set (the clip made afresh from its action's import facts),
+--drop or --stride edits it in place, the record checked whole before it is written; refused once blender/cast.json
+pins the version (a change is then a new version: import again). Only the table changes, never the mesh or the rig.
+Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cast list; pick: no turntable; clips: no
+such version).
 
     SCHEMA, PROVENANCE, CAST                   model.json's keys, each provenance kind's, the cast list's
     problems(data, where=None) -> [str]        every problem, "<dotted.key>: <problem>"; where enables the folder check
@@ -57,6 +63,14 @@ Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cas
     rigged_from_receipt(path, cid) -> (n, provenance) | None   a rigging job's receipt: the version it rigged, and its
                                                provenance (import_model.py; ModelError when it names none, or another's)
     pick(film, cid, n) -> path                 v<n>/turntable.png copied as the cast folder's next pick-model.png
+    VERB, KIT_VERBS, STRIDED, CLIP, LOOK       an own rig's clip keys, the kit's verbs, those with a stride, a clip's and
+                                               a look's keys (#76)
+    action_words(name) -> [str]                an action's (or a bone's) name as lower-case words, FBX's prefix dropped
+    clip_entry(action, verb, facts) -> clip    one clip of the table from its action's import facts
+    draft_clips(actions, given, strides) -> {verb: clip}   the import's first clip table (import_model.py --own)
+    pairs(given, what, value) -> {verb: x}     ["verb=x", ...] parsed (--clip, --set, --stride)
+    clip_line(verb, clip) -> str               "walk Walk (loop, stride 0.5 m)"
+    edit_clips(film, cid, n, put, drop, strides) -> record   clips' edit; ModelError once the version is pinned
     file_sum(path) -> "sha256:<hex>"           a file's sum (hand-in's, import_model.py's)
     cast_list(film) -> dict                    blender/cast.json's cast, when it has no problems; NoModel, ModelError
     film_problems(film) -> [(file, [problems])]   every model and the cast list of a film, with the film's own checks

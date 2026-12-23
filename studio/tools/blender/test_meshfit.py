@@ -12,7 +12,8 @@ two-bone cylinder bent 90 degrees, its joint_collapse and joint_stretch_p99 agai
 (and at 60 and 90 degrees joint_collapse on the LBS ceiling, cos^2 of half the bend). The extents (rig.py --extents): a
 box thigh about its bone, each side's distance and past each end, its half-weight vertices left out, a bone with none 0,
 and the keys kit/body.py reads. A model's shape keys through the rig (#89): a lost, a flattened and a never-moving key,
-and a key's mean move turned with its part.
+and a key's mean move turned with its part. A creature (#76): a box dog's facing by its head bone, turned and back, unsure
+with its head in the middle or off the long axis, and an in-place walk's stride from its planted feet.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
 import math, os, sys, unittest
@@ -139,6 +140,44 @@ class Orientation(unittest.TestCase):
         self.assertEqual(meshfit.parts(len(v), edges), 8)         # 2 feet, 2 legs, 2 arms, the torso and the head
         self.assertEqual(meshfit.parts(3, [(0, 1), (1, 2)]), 1)
         self.assertEqual(meshfit.parts(4, []), 4)
+
+
+class Creature(unittest.TestCase):
+    """An own rig's facing and an in-place walk's stride (#76): a box dog, 0.6 m tall and 1 m long, its head at -Y"""
+
+    def dog(self):
+        parts = [box((-0.12, -0.3, 0.28), (0.12, 0.3, 0.44)), box((-0.07, -0.5, 0.44), (0.07, -0.3, 0.6))]
+        parts += [box((x - 0.03, y - 0.03, 0), (x + 0.03, y + 0.03, 0.28)) for x in (-0.08, 0.08) for y in (-0.22, 0.22)]
+        return meshfit.surface(*joined(parts)), np.array([0, -0.32, 0.52])
+
+    def test_the_head_end_is_forward(self):
+        p, head = self.dog()
+        self.assertEqual(meshfit.facing_head(p, head)[0], 0)
+        for deg, want in ((90, -90), (-90, 90), (180, 180)):            # the dog turned: the turn that brings it back
+            m = meshfit.rot_z(deg)
+            t, ev = meshfit.facing_head(turn(p, m), m @ head)
+            self.assertEqual(t % 360, want % 360, (deg, ev))
+        t, ev = meshfit.facing_head(p, np.array([0, -0.098, 0.52]))    # a head bone at the box's middle: unsure
+        self.assertIsNone(t)
+        self.assertTrue(ev['by'].startswith('facing unsure'), ev)
+        self.assertIsNone(meshfit.facing_head(p, np.array([0.2, -0.1, 0.5]))[0])   # off the long axis: unsure
+
+    def test_planted_stride(self):
+        """Four feet in an in-place walk of 25 frames: each on the floor half the cycle, sliding back 0.5 m over the
+        cycle at the walk's speed while planted, swung forward in the air the other half"""
+        frames, stride = 25, 0.5
+        tails = np.zeros((frames, 4, 3))
+        for k in range(4):
+            for f in range(frames):
+                ph = ((f / (frames - 1)) + k / 4) % 1.0
+                down = ph < 0.5
+                tails[f, k] = (0, -0.25 * stride + stride * ph if down else 0.25 * stride - stride * (ph - 0.5), 0 if down else 0.05)
+        self.assertAlmostEqual(meshfit.planted_stride(tails, 0.6), stride, delta=0.01)
+        self.assertEqual(meshfit.planted_stride(np.zeros((frames, 4, 3)), 0.6), 0.0)    # standing: no travel
+        lifted = tails.copy(); lifted[:, :, 2] = np.arange(frames)[:, None] * 0.02     # never two frames on the floor
+        self.assertIsNone(meshfit.planted_stride(lifted, 0.6))
+        both = tails.copy(); both[:, :2, 1] *= -1                     # two feet slide forward, two back: they disagree
+        self.assertIsNone(meshfit.planted_stride(both, 0.6))
 
 
 class Landmarks(unittest.TestCase):

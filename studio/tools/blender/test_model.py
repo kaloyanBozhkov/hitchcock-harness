@@ -1,5 +1,6 @@
 """Offline tests of the Blender model records: model.py's check of a model.json (every field, the provenance kinds and
-their licence and spend rules, rig (rig.py's path A, B, C and D records too), face, the folder check), the cast list, check --film and credits --film, an import's
+their licence and spend rules, rig (rig.py's path A, B, C and D records too; an own rig's, #76: its clip table, against check/import.json's bones and
+actions in a model folder, the table guessed from the actions' names, and model.py clips, in place and refused once pinned), face, the folder check), the cast list, check --film and credits --film, an import's
 versions (reserve_version, publish), its provenance from a fal receipt and the turntable picked, and a library model's new,
 next, hand-in and check, with its derived state (fixtures/model-states.json, the app's too).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_model.py [-v]
@@ -423,6 +424,133 @@ TEXT_RECEIPT = {'service': 'fal.ai · Tripo H3.1 text-to-3D', 'endpoint': 'tripo
                 'cost': {'amount': 0.2, 'currency': 'USD'}, 'cost_eur': 0.19, 'cost_from': 'about (fal estimate)',
                 'quote': 'C01-model-1', 'submitted': '2026-12-21T13:59:52Z', 'finished': '2026-12-21T14:01:33Z',
                 'inference_s': 95.8, 'file': 'C01-h3-1-text-to-3d-1.glb', 'inputs': []}
+
+
+OWN = {'kind': 'own', 'armature': 'C02-rig', 'root': 'Body', 'feet': ['PawL', 'PawR'],
+       'look': {'bone': 'Head', 'neck': 'Neck', 'eyes': [0, -0.31, 0.52]}, 'hold': None,
+       'clips': {'idle': {'action': 'Idle', 'loop': True}, 'walk': {'action': 'Walk', 'loop': True, 'stride': 0.62},
+                 'sit': {'action': 'Sit', 'loop': False, 'hold_last': True}, 'wag_tail': {'action': 'Wag', 'loop': True, 'layer': 'over'},
+                 'fly': {'action': 'Fly', 'loop': True, 'grounded': False, 'rate': 1.5}}, 'paid': None}
+KEPT = {'armature': 'C02-rig', 'bones': {b: {} for b in ('Body', 'Neck', 'Head', 'PawL', 'PawR', 'Tail')},
+        'actions': {'Idle': {'loops': True}, 'Walk': {'loops': True, 'stride': 0.62}, 'Sit': {'loops': False},
+                    'Wag': {'loops': True, 'over': True}, 'Fly': {'loops': True}, 'Gallop': {'loops': True, 'stride': 1.9}}}
+
+
+def own(**over):
+    """An own rig's record (#76): proportions null, the rig over OWN's keys (None drops one)"""
+    rig = copy.deepcopy(OWN)
+    for k, v in over.items():
+        if v is None: rig.pop(k, None)
+        else: rig[k] = v
+    return record(id='C02', name='Rex', height=0.6, rig=rig, proportions=None, size={'length': 0.98, 'width': 0.24},
+                  checks={'proportions': 'n/a', 'weights': 'not_run', 'mouth': 'not_run'})
+
+
+class TestOwnRig(Case):
+    """rig.kind own (#76, story 76a): the record, its clip table guessed, and model.py clips"""
+
+    def own_version(self, data=None, n=1):
+        """C02's v<n> with an own rig, its check/import.json's rig block KEPT"""
+        data = dict(data or own(), version=n)
+        path = self.put('C02-rex', data)
+        self.write(os.path.join(os.path.dirname(path), 'check', 'import.json'), {'rig': KEPT})
+        return path
+
+    def test_own_record(self):
+        self.assertEqual(model.problems(own()), [])
+        self.assertEqual(model.problems(own(feet=None, look=None, hold=None, paid=None)), [])
+        self.assertEqual(model.read(self.own_version())[1], [])
+        clips = OWN['clips']
+        refused = [(own(clips={k: v for k, v in clips.items() if k != 'idle'}),
+                    'rig.clips.idle: missing (every character can stand: an own rig needs an idle clip)'),
+                   (own(clips=dict(clips, walk={'action': 'Walk', 'loop': True})),
+                    'rig.clips.walk.stride: missing (walk records its metres per cycle at the model\'s height, for speed matching)'),
+                   (own(map='mixamo'), 'rig.map: not with kind own (an own rig keeps its skeleton and clips: nothing is mapped onto the kit)'),
+                   (own(clips=dict(clips, idle={'action': 'Idle', 'loop': True, 'speed': 2})),
+                    'rig.clips.idle.speed: not a clip key (a clip has action, loop, stride, layer, hold_last, grounded, rate)'),
+                   (dict(own(), proportions={'units': 'body'}), 'proportions: not with rig kind own (an own rig is not fitted to the kit\'s bones: null)'),
+                   (own(clips=dict(clips, Wag={'action': 'Wag', 'loop': True})), 'rig.clips.Wag: not a verb (lower case, digits and _, 1 to 32 characters)'),
+                   (own(clips=dict(clips, sit={'action': 'Sit', 'loop': True, 'hold_last': True})),
+                    'rig.clips.sit.hold_last: not with loop (a looping clip has no last frame to hold)'),
+                   (own(root=None), 'rig.root: missing (an own rig names the bone that carries its body)'),
+                   (own(armature=None), 'rig.armature: missing (an own rig names its armature in the .blend: import_model.py --own writes it)'),
+                   (own(clips=None), 'rig.clips: missing (an own rig plays its own clips: idle at least)'),
+                   (own(look={'neck': 'Neck'}), 'rig.look.bone: missing (a look names the bone that aims the eyes)'),
+                   (dict(own(), size={'length': 0}), 'size.length: a number from 0.01 to 50 (got 0)')]
+        for data, said in refused:
+            probs = [p for p in model.problems(data) if not (said.startswith('proportions') and p.startswith('proportions.'))]
+            self.assertEqual(probs[:1], [said], probs)
+            if not said.startswith(('proportions', 'size')):
+                self.assertEqual(len(probs), 1, probs)
+        for kind in ('rigid_parts', 'external'):
+            self.assertIn(f'rig.clips: not with kind {kind} (only an own rig has its clips)',
+                          model.problems(record(rig={'kind': kind, 'map': 'mixamo', 'armature': 'C01-rig', 'clips': clips})))
+
+    def test_own_against_the_blend(self):
+        """In a model folder: the bones and actions check/import.json lists"""
+        clips = dict(OWN['clips'], run={'action': 'Run', 'loop': True, 'stride': 1.9})
+        p = self.own_version(own(clips=clips, root='Hips', look={'bone': 'Skull'}, armature='rig'))
+        self.assertEqual(model.read(p)[1], [
+            'rig.armature: "rig" is not the .blend\'s armature ("C02-rig")',
+            'rig.root: "Hips" is not a bone of C02-rig', 'rig.look.bone: "Skull" is not a bone of C02-rig',
+            'rig.clips.run.action: "Run" is not an action in the .blend (its actions: Fly, Gallop, Idle, Sit, Wag, Walk)'])
+        os.remove(os.path.join(os.path.dirname(p), 'check', 'import.json'))
+        self.assertEqual(model.read(p)[1], ['rig: no rig in check/import.json to check the bones and actions against (import_model.py --own writes it)'])
+
+    def test_draft_clips(self):
+        """The import's first table: kit verbs by the actions' words, the rest under their own"""
+        facts = {'Armature|Survey': {'loops': True}, 'Armature|Walk': {'loops': True, 'stride': 0.5}, 'Gallop': {'loops': True, 'stride': 1.9},
+                 'WagTail': {'loops': True, 'over': True}, 'SitDown': {'loops': False}, 'Fly': {'loops': False}, 'Run': {'loops': True}}
+        got = model.draft_clips(facts)
+        self.assertEqual(list(got), ['idle', 'run', 'sit', 'walk', 'fly', 'run_2', 'wag_tail'])
+        self.assertEqual(got['idle'], {'action': 'Armature|Survey', 'loop': True})
+        self.assertEqual(got['run'], {'action': 'Gallop', 'loop': True, 'stride': 1.9})
+        self.assertEqual(got['run_2'], {'action': 'Run', 'loop': True})          # a second run: under its own words
+        self.assertEqual(got['sit'], {'action': 'SitDown', 'loop': False, 'hold_last': True})
+        self.assertEqual(got['fly'], {'action': 'Fly', 'loop': False, 'grounded': False})
+        self.assertEqual(got['wag_tail'], {'action': 'WagTail', 'loop': True, 'layer': 'over'})
+        given = model.draft_clips(facts, {'idle': 'SitDown', 'run': 'Run'}, {'run': 2.5})
+        self.assertEqual((given['idle']['action'], given['run'], given['survey']['action']),
+                         ('SitDown', {'action': 'Run', 'loop': True, 'stride': 2.5}, 'Armature|Survey'))
+        for bad, said in ((({'idle': 'Nope'}, None), '--clip idle=Nope: no action Nope (its actions: '),
+                          (({'Idle': 'Fly'}, None), '--clip Idle=Fly: Idle is not a verb'),
+                          ((None, {'trot': 1.0}), '--stride trot=1: no trot clip')):
+            with self.assertRaises(model.ModelError) as e:
+                model.draft_clips(facts, *bad)
+            self.assertTrue(str(e.exception).startswith(said), str(e.exception))
+        self.assertEqual(model.pairs(['walk=0.5'], '--stride', float), {'walk': 0.5})
+        with self.assertRaises(model.ModelError):
+            model.pairs(['walk'], '--stride', float)
+        self.assertEqual(model.clip_line('walk', got['walk']), 'walk Armature|Walk (loop, stride 0.5 m)')
+
+    def test_clips_command(self):
+        """model.py clips: printed, edited in place, refused once pinned"""
+        p = self.own_version()
+        code, out, _ = self.run_tool('clips', self.film, 'C02', '1')
+        self.assertEqual((code, out.splitlines()[0], out.splitlines()[-1]), (0, 'idle Idle (loop)', 'clips C02 v1 ok'))
+        code, out, err = self.run_tool('clips', self.film, 'C02', '1', '--set', 'run=Gallop', '--drop', 'fly', '--stride', 'walk=0.7')
+        self.assertEqual((code, err), (0, ''))
+        self.assertIn('run Gallop (loop, stride 1.9 m)', out)
+        clips = model.load(p)['rig']['clips']
+        self.assertEqual((clips['run'], clips['walk']['stride'], 'fly' in clips), ({'action': 'Gallop', 'loop': True, 'stride': 1.9}, 0.7, False))
+        for args, said in ((['--drop', 'idle'], 'clips C02 v1 refused: the clip table would have problems: rig.clips.idle: missing'),
+                           (['--set', 'idle=Nope'], 'clips C02 v1 refused: --set idle=Nope: no action Nope in the .blend'),
+                           (['--stride', 'walk=fast'], 'clips C02 v1 refused: --stride walk=fast: verb=<metres> is wanted')):
+            code, _, err = self.run_tool('clips', self.film, 'C02', '1', *args)
+            self.assertEqual(code, 1)
+            self.assertTrue(err.startswith(said), err)
+        with open(p, encoding='utf-8') as fh:
+            before = fh.read()
+        self.cast({'REX': {'cid': 'C02', 'version': 1}})
+        code, _, err = self.run_tool('clips', self.film, 'C02', '1', '--stride', 'walk=0.6')
+        self.assertEqual((code, err.strip()), (1, 'clips C02 v1 refused: C02 v1 is pinned in blender/cast.json (REX): its clip '
+                                                  'table is fixed now; import the file again with --own (and --clip) for a new version'))
+        with open(p, encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), before)
+        self.assertEqual(self.run_tool('clips', self.film, 'C02', '2')[0], 2)
+        self.put('C01-anna', record())
+        code, _, err = self.run_tool('clips', self.film, 'C01', '1', '--set', 'idle=Idle')
+        self.assertEqual((code, err.strip()), (1, 'clips C01 v1 refused: C01 v1 is not an own rig (rig null): only an own rig has a clip table'))
 
 
 class TestImport(Case):
