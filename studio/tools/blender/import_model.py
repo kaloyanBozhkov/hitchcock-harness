@@ -4,7 +4,7 @@ through the slot wrapper (the render lane: it renders the turntable); from the s
 scripts/blender-runner/submit.py blender --script studio/tools/blender/import_model.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01
         --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>]
-        [--keep-rig]
+        [--keep-rig] [--own [--clip <verb>=<action> ...] [--stride <verb>=<m> ...]]
 In this order: the file imported (FBX and OBJ with their importers' axis handling) and its meshes joined (every mesh's
 shape keys kept, by name, each at 0 (a WARN names those above 0): refused when one is lost, or when a mesh with
 shape keys has a modifier but an Armature), transforms applied; stood up and turned to face -Y (below); seams merged by distance (0.1 mm at the final scale, sharp edges kept
@@ -24,6 +24,21 @@ at rest in the world and set as one matrix N on a new top Empty, <CID>-root, wit
 matrix (an FBX's 0.01 and turn), so the actions' keys stay valid, those keying the armature object too; merged by
 distance as above; never decimated (over the poly budget is a WARN: a rigged mesh is kept). Without it the rig is
 dropped, as it always was.
+--own (#76: an animal, a creature, a rig with its own clips) is --keep-rig for a character that keeps its rig and plays
+its own clips, never mapped onto the kit: the armature named <CID>-rig, its NLA tracks and active action cleared (the
+clips are the .blend's actions, played by the kit); refused with no action keying the armature. Its facing: its long
+axis, the end its head bone (a bone named head) is at forward (meshfit.facing_head), else "facing unsure"; y centred on
+its box (no ankles to read). Each clip (own_clips()): its fps, the bones it moves, the lowest point per frame, the
+body bone's motion; motion forward or sideways over STRIP of the height stripped into in place (strip(): the
+armature object's location keys, else the body bone's, less a straight line from the first frame to the last, the
+up and down kept; the stride is the distance it moved), else an in-place clip's stride from its planted feet
+(meshfit.planted_stride); the seam (first frame against last: loops when within SEAM_DEG and SEAM_M). model.json: rig
+{kind own, armature, root (the body bone: from the top bone down, the first that branches or whose location a clip
+keys), feet (the leaf bones whose tails are within FEET of the height of the floor at rest), look (the bone named head,
+its neck, its tail as the eyes: a guess to confirm), hold null, clips (model.draft_clips: --clip first, a verb for
+each action, walk's and run's stride, --stride over it)}, size {length, width}, proportions null and checks.proportions
+n/a. Refused with no idle clip ("give --clip idle=<action>"), or a walk or run with no stride ("give --stride").
+Writes clips.png too: each clip at 0, 1/4, 1/2 and 3/4 of its frames, side on, one row each in the table's order.
 A rigging job's receipt (the catalogue's kind rig: Meshy's, path D) gives the provenance of the version whose rig-in file
 it rigged (<CID>-v<N>-rig-in.glb in its inputs) and a turn of 0 (rule rig-in: that file is the version, facing -Y).
 A record whose source file (--provenance's file or base) is not in model/source/ is refused before a version is taken.
@@ -41,13 +56,15 @@ It builds in model/.v<N>.part-<pid>/ and moves it into place as v<N> (the next f
                                   open (boundary) edges and loose parts after the merge and of the mesh saved (more
                                   than 0.5 % of its edges open: the open-mesh WARN), the textures filtered, the
                                   turntable's views, the shape keys (each one's farthest vertex move, m; shape_keys_at:
-                                  those above 0 in the file), rig (null, or --keep-rig's: rig_facts()), the seconds
+                                  those above 0 in the file), rig (null, or --keep-rig's: rig_facts(); --own adds each
+                                  clip's own_clips() facts and the clip sheet's rows), the seconds
     v<N>/turntable.png            front, three-quarter, side and back, 512 px each in a 2x2 grid, EEVEE, the model's own
                                   materials under a neutral three-point light (#17 brings the style's look)
+    v<N>/clips.png                --own: each clip at 4 phases, SHEET px each, a row per clip
 model/source/ is only read. A failed run leaves no v<N> (its part folder is removed, or by the next run).
 Prints the facts, then IMPORT <CID> v<N> ok, or IMPORT <CID> v<N> fail <why> when checks.proportions fails (both exit
 0: written), or IMPORT <CID> refused: <why> (exit 1; also on an error), or no such film or file (exit 2)."""
-import datetime, json, math, os, shutil, sys, time
+import contextlib, datetime, json, math, os, shutil, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -66,6 +83,11 @@ OPEN = 0.005                        # more than this share of the edges open (bo
 H2H_BAND = 0.25                     # head_to_height within +-25 % of the style's
 VIEW = 512
 VIEWS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))
+STRIP = 0.05                        # --own: root motion forward or sideways over this share of the height is stripped
+SEAM_DEG, SEAM_M = 2.0, 0.01        # --own: a clip whose last frame is within this of its first (each bone, the body) loops
+FEET = 0.1                          # --own: a leaf bone whose tail is within this share of the height of the floor is a foot
+SHEET = 256                         # clips.png: each tile, px
+PHASES = (0, 0.25, 0.5, 0.75)       # clips.png: each clip at these shares of its frames
 WARNINGS = []                       # this import's (run() starts it empty)
 KEYS_AT = {}                        # this import's shape keys set above 0 in the file (join(): put back to 0)
 
@@ -97,6 +119,12 @@ def argv():
     ap.add_argument('--provenance', help='a provenance block as JSON, or a file holding one (when there is no receipt)')
     ap.add_argument('--keep-rig', action='store_true', help='keep the file\'s armature, its weights, shape keys and actions '
                     '(path C, #13; own rigs, #76): normalised on the armature object, not applied')
+    ap.add_argument('--own', action='store_true', help='--keep-rig for a character that plays its own clips (#76): rig.kind '
+                    'own with a clip table, root motion stripped into in place')
+    ap.add_argument('--clip', action='append', metavar='VERB=ACTION', help='--own: the verb plays this action (idle=Survey), '
+                    'before the guess from the actions\' names')
+    ap.add_argument('--stride', action='append', metavar='VERB=M', help='--own: the clip\'s metres per cycle at the height, '
+                    'over the measured one')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 
@@ -474,9 +502,10 @@ def transform(mesh, m3=None, move=(0, 0, 0), scale=1.0):
     mesh.data.update()
 
 
-def orient(mesh, A, cat_turn):
+def orient(mesh, A, cat_turn, head=None):
     """Stand it up and turn it to face -Y, by the first rule that applies (cat_turn: provenance()'s (degrees, rule), the
-    catalogue's or a rig-in file's, or None); returns (up, turn) facts"""
+    catalogue's or a rig-in file's, or None); returns (up, turn) facts. head: an own rig's (--own) head bone's rest head
+    in the mesh's frame, its geometric facing meshfit.facing_head's (None: no head bone, facing unsure)"""
     p = points(mesh)
     if A.up:
         deg = 90 if A.up == 'y' else 0
@@ -485,7 +514,12 @@ def orient(mesh, A, cat_turn):
         deg, ev = meshfit.up_axis(p)
         up = {'rule': 'geometry', 'deg': deg, 'evidence': ev}
     p = p @ meshfit.rot_x(deg).T
-    geo, ev = meshfit.facing(p)
+    if not getattr(A, 'own', False):
+        geo, ev = meshfit.facing(p)
+    elif head is not None:
+        geo, ev = meshfit.facing_head(p, meshfit.rot_x(deg) @ np.asarray(head))
+    else:
+        geo, ev = None, {'by': 'facing unsure: no bone named head'}
     turn = {'geometry': geo, 'evidence': ev}
     if A.turn is not None:
         turn.update(rule='given', deg=A.turn)
@@ -560,14 +594,16 @@ def decimate(mesh, budget):
     return passes
 
 
-def place(mesh, height):
-    """Scaled to height, feet on z 0, x centred on the box, the ankles (meshfit's leg_y) on y 0; returns the surface
-    points, placed as the mesh"""
+def place(mesh, height, middle=False):
+    """Scaled to height, feet on z 0, x centred on the box, the ankles (meshfit's leg_y) on y 0 (middle: y centred on
+    the box too, an own rig's: a creature has no ankles to read); returns the surface points, placed as the mesh"""
     v = verts(mesh)
     lo, hi = v.min(0), v.max(0)
     s = height / (hi[2] - lo[2])
-    transform(mesh, move=(-(lo[0] + hi[0]) / 2 * s, -lo[1] * s, -lo[2] * s), scale=s)
+    transform(mesh, move=(-(lo[0] + hi[0]) / 2 * s, -(lo[1] + hi[1]) / 2 * s if middle else -lo[1] * s, -lo[2] * s), scale=s)
     p = points(mesh)
+    if middle:
+        return p
     y = meshfit.landmarks(p)['leg_y']
     transform(mesh, move=(0, -y, 0))
     p[:, 1] -= y
@@ -634,36 +670,89 @@ def turntable(mesh, path, height, v=None):
     sc = neutral_scene(VIEW)
     v = verts(mesh) if v is None else v
     reach = float(np.max(np.hypot(v[:, 0], v[:, 1])))
-    cd = bpy.data.cameras.new('turntable'); cd.type = 'ORTHO'; cd.ortho_scale = 1.08 * max(height, 2 * reach)
-    cam = bpy.data.objects.new('turntable', cd); sc.collection.objects.link(cam); sc.camera = cam
-    cam.location = (0, -10 * max(height, reach), height / 2)
-    cam.rotation_euler = (math.radians(90), 0, 0)
-    cd.clip_end = 30 * max(height, reach)
+    camera(sc, 'turntable', 1.08 * max(height, 2 * reach), (0, -10 * max(height, reach), height / 2), 30 * max(height, reach))
     tmp = path + '.views'
     os.makedirs(tmp, exist_ok=True)
     tiles, filled = [], {}
     mesh.rotation_mode = 'XYZ'                                  # glTF's objects turn by quaternion
     for name, deg in VIEWS:
         mesh.rotation_euler = (0, 0, math.radians(-deg))
-        sc.render.filepath = os.path.join(tmp, name + '.png')
-        bpy.ops.render.render(write_still=True)
-        img = bpy.data.images.load(sc.render.filepath)
-        px = np.empty(VIEW * VIEW * 4, dtype=np.float32)
-        img.pixels.foreach_get(px)
-        px = px.reshape(VIEW, VIEW, 4)
-        bpy.data.images.remove(img)
+        px = render(sc, os.path.join(tmp, name + '.png'), VIEW)
         filled[name] = round(float(np.mean(np.abs(px[..., :3] - px[0, 0, :3]).max(axis=2) > 0.02)), 4)
         tiles.append(px)
     mesh.rotation_euler = (0, 0, 0)
-    grid = np.concatenate([np.concatenate(tiles[2:], axis=1), np.concatenate(tiles[:2], axis=1)], axis=0)   # rows bottom up
-    out = bpy.data.images.new('turntable', 2 * VIEW, 2 * VIEW, alpha=True)
-    out.pixels.foreach_set(grid.ravel())
+    grid(path, [tiles[:2], tiles[2:]])
+    shutil.rmtree(tmp, ignore_errors=True)
+    return filled
+
+
+def camera(sc, name, scale, at, clip):
+    """An orthographic camera looking along +Y, the scene's"""
+    cd = bpy.data.cameras.new(name); cd.type = 'ORTHO'; cd.ortho_scale = scale
+    cam = bpy.data.objects.new(name, cd); sc.collection.objects.link(cam); sc.camera = cam
+    cam.location = at
+    cam.rotation_euler = (math.radians(90), 0, 0)
+    cd.clip_end = clip
+    return cam
+
+
+def render(sc, path, res):
+    """The scene rendered to path, its pixels (res, res, 4), rows bottom up"""
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(sc.render.filepath)
+    px = np.empty(res * res * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    bpy.data.images.remove(img)
+    return px.reshape(res, res, 4)
+
+
+def grid(path, rows):
+    """Tiles (rows top down, each a list of render()'s pixels) written as one PNG"""
+    px = np.concatenate([np.concatenate(r, axis=1) for r in reversed(rows)], axis=0)   # rows bottom up
+    out = bpy.data.images.new(os.path.splitext(os.path.basename(path))[0], px.shape[1], px.shape[0], alpha=True)
+    out.pixels.foreach_set(px.ravel())
     out.filepath_raw = path
     out.file_format = 'PNG'
     out.save()
     bpy.data.images.remove(out)
+
+
+def clip_sheet(spin, arm, every, clips, path, height):
+    """clips.png: each clip (clips: [(verb, its action)], the table's order) at PHASES of its frames, side on (the model
+    turned as the turntable's side view), SHEET px each, one row a clip, framed on every tile's posed meshes, under the
+    turntable's camera kind and light (turntable() set the scene up). Returns [[verb, action, [frames]]]"""
+    sc = bpy.context.scene
+    sc.render.resolution_x = sc.render.resolution_y = SHEET
+    spin.rotation_mode = 'XYZ'
+    spin.rotation_euler = (0, 0, math.radians(-90))
+    rows, seen = [], []
+    for verb, action in clips:
+        f0, f1 = action.frame_range
+        frames = [int(round(f0 + k * (f1 - f0))) for k in PHASES]
+        with playing(arm, action):
+            for f in frames:
+                sc.frame_set(f)
+                seen.append(posed(every))
+        rows.append([verb, action.name, frames])
+    v = np.concatenate(seen)
+    lo, hi = v.min(0), v.max(0)
+    size = 1.1 * max(hi[0] - lo[0], hi[2] - lo[2], height * 0.5)          # turned side on: its length along x
+    camera(sc, 'clips', size, ((lo[0] + hi[0]) / 2, -10 * size, (lo[2] + hi[2]) / 2), 30 * size)
+    tmp = path + '.tiles'
+    os.makedirs(tmp, exist_ok=True)
+    tiles = []
+    for verb, name, frames in rows:
+        with playing(arm, bpy.data.actions[name]):
+            row = []
+            for k, f in enumerate(frames):
+                sc.frame_set(f)
+                row.append(render(sc, os.path.join(tmp, f'{verb}-{k}.png'), SHEET))
+            tiles.append(row)
+    grid(path, tiles)
     shutil.rmtree(tmp, ignore_errors=True)
-    return filled
+    spin.rotation_euler = (0, 0, 0)
+    return rows
 
 
 # ---------------------------------------------------------------- the measures, the record
@@ -722,6 +811,12 @@ def run(A):
     if not d:
         raise NoSuch(f'no single cast folder for {A.cid} (cast/{A.cid}-<name>/) in the film')
     src = source_file(d, A.source)
+    if getattr(A, 'own', False):
+        A.keep_rig = True
+        try:
+            models.pairs(A.clip, '--clip'), models.pairs(A.stride, '--stride', float)
+        except models.ModelError as e:
+            raise Refused(str(e))
     height, tag = (A.height, None) if A.height else cast_height(film, A.cid)
     if not height:
         raise Refused(f'no height for {A.cid}: give --height <m> (or pin it in blender/cast.json to a tag with a film.json cast height)')
@@ -768,19 +863,36 @@ def plain(A, new, height, st, cat_turn):
                 spin=mesh, rig=None)
 
 
-def rigged(A, new, height, st, cat_turn, actions):
+def rigged(A, new, height, st, cat_turn, actions, fps=None):
     """--keep-rig's steps (keep_rig()), with the rig at rest: the up and turn, the box and the landmarks measured on the
     meshes in the world (rest_copy()); merged by distance as plain() merges; never decimated (a WARN over the poly
     budget); the normalising matrix N (the turn, the scale to the height, the move) set on a new top Empty,
     <CID>-root, with the armature under it at its own matrix (an FBX's 0.01 and turn), applied to nothing: a clip that
-    keys the armature object keys it under the root. Returns plain()'s dict, with the rig block"""
+    keys the armature object keys it under the root. --own (fps: the file's): the armature <CID>-rig, its NLA and
+    action cleared, faced by its head bone, y centred, its clips measured and made in place (own_clips()) and its
+    record (own_record()). Returns plain()'s dict, with the rig block (and own: (the rig record, size), clips: the
+    table's [(verb, action)], arm, every)"""
+    own = getattr(A, 'own', False)
     arm, meshes, riders = keep_rig(new, f'{A.cid}-model')
+    every = meshes + riders
+    clipped = [a for a in actions if curves(a)]
+    if own:
+        if not clipped:
+            raise Refused(f'the file has no animation clips (actions) keying its armature {arm.name}: an own rig plays its '
+                          'own clips, idle at least; import it with --keep-rig for path C, or animate it first')
+        arm.name = arm.data.name = f'{A.cid}-rig'
+        for o in [arm] + every:
+            ad = o.animation_data
+            for t in list(ad.nla_tracks) if ad else ():
+                ad.nla_tracks.remove(t)
+            if ad:
+                ad.action = None
     arm.data.pose_position = 'REST'                            # a mesh parented to a bone at its rest place
     bpy.context.view_layer.update()
-    every = meshes + riders
     tris_in = sum(tris(o) for o in every)
     probe = rest_copy(every, 'probe')
-    up, turn = orient(probe, A, cat_turn)
+    hb = head_bone(arm) if own else None
+    up, turn = orient(probe, A, cat_turn, None if hb is None else np.array(arm.matrix_world @ hb.head_local))
     R3 = meshfit.rot_z(turn['deg']) @ meshfit.rot_x(up['deg'])
     far = MERGE_M * float(np.ptp(verts(probe)[:, 2])) / height  # in the file's world; each mesh's own units below
     merged = sum(merge(o, far / float(o.matrix_world.to_scale()[0])) for o in every)
@@ -795,7 +907,7 @@ def rigged(A, new, height, st, cat_turn, actions):
     probe = rest_copy(every, 'probe')
     transform(probe, R3)
     vr = verts(probe)
-    p = place(probe, height)
+    p = place(probe, height, own)
     v = verts(probe)
     drop(probe)
     s = float(np.ptp(v[:, 2]) / np.ptp(vr[:, 2]))
@@ -809,12 +921,21 @@ def rigged(A, new, height, st, cat_turn, actions):
     arm.matrix_basis = own
     bpy.context.view_layer.update()
     got = [textures(o, st['materials']['texture_filter']) for o in every]
-    moves = {key: round(m * float(o.matrix_world.to_scale()[0]), 6) for o in every for key, m in key_moves(o).items()}   # in metres, as plain()'s
+    keys = {key: round(m * float(o.matrix_world.to_scale()[0]), 6) for o in every for key, m in key_moves(o).items()}   # in metres, as plain()'s
+    if own:
+        clips, guess = own_clips(arm, every, clipped, height, fps)
     rig = rig_facts(root, arm, meshes, riders, actions, dict(scale=s, turn_z=turn['deg'], up_x=up['deg']))
+    record = None
+    if own:
+        for name, f in clips.items():
+            rig['actions'][name].update(f)
+        record = own_record(A, arm, clips, guess, v)
     arm.data.pose_position = 'POSE'
     return dict(tris_in=tris_in, up=up, turn=turn, merged=merged, merged_open=merged_open, budget=budget, passes=[],
                 opened=opened, p=p, tex=(sum(g[0] for g in got), sum(g[1] for g in got), [m for g in got for m in g[2]]),
-                v=v, tris_out=n, shape_keys=moves, saved={root, arm, *every, *actions}, spin=root, rig=rig)
+                v=v, tris_out=n, shape_keys=keys, saved={root, arm, *every, *actions}, spin=root, rig=rig, own=record,
+                clips=[(verb, bpy.data.actions[c['action']]) for verb, c in record[0]['clips'].items()] if own else None,
+                arm=arm, every=every)
 
 
 def summed(counts):
@@ -857,45 +978,262 @@ def rig_facts(root, arm, meshes, riders, actions, norm):
                           'metres_per_unit': round(float(w.to_scale()[0]), 6)}}
 
 
-def channels(action):
-    """{object_channels: the data paths keying the armature object itself (location, rotation ...: under the root, so
-    they stay valid), bones_keyed: how many bones it keys}; Blender 5's slotted actions keep their F-curves in channel
-    bags, one per slot (only the OBJECT slots' are the armature's: a shape-key slot's paths are not), an older one in
+def curves(action):
+    """The action's F-curves that key an object (the armature): Blender 5's slotted actions keep them in channel bags,
+    one per slot (only the OBJECT slots' are the armature's: a shape-key slot's paths are not), an older one in
     action.fcurves"""
     try:
-        curves = list(action.fcurves)
+        return list(action.fcurves)
     except AttributeError:
-        curves = [fc for layer in action.layers for strip in layer.strips for cb in strip.channelbags
-                  if getattr(cb.slot, 'target_id_type', 'OBJECT') == 'OBJECT' for fc in cb.fcurves]
-    paths = {fc.data_path for fc in curves}
-    bones = {p.split('"')[1] for p in paths if p.startswith('pose.bones["')}
-    return {'object_channels': sorted(p for p in paths if not p.startswith('pose.bones[')), 'bones_keyed': len(bones)}
+        return [fc for layer in action.layers for strip in layer.strips for cb in strip.channelbags
+                if getattr(cb.slot, 'target_id_type', 'OBJECT') == 'OBJECT' for fc in cb.fcurves]
 
 
-def root_motion(arm, action):
-    """The root bone's head over the action, first frame to last, in the world, the kit's frame (the root Empty's N
-    above the armature, so the armature object's own keys are measured too; m): {forward (-y), side (x), up}; the
-    armature's own action, frame, pose position and matrix put back"""
-    roots = [pb for pb in arm.pose.bones if pb.parent is None]
-    if not roots:
-        return None
+def moves(fc):
+    """The F-curve's keys are not all one value"""
+    k = [kp.co[1] for kp in fc.keyframe_points]
+    return bool(k) and max(k) - min(k) > 1e-6
+
+
+def channels(action):
+    """{object_channels: the data paths keying the armature object itself (location, rotation ...: under the root, so
+    they stay valid), bones_keyed: how many bones it keys, bones: those it moves (a key not all one value: an FBX
+    keys every bone), by name}"""
+    cs = curves(action)
+    paths = {fc.data_path for fc in cs}
+    bone = lambda p: p.split('"')[1]
+    return {'object_channels': sorted(p for p in paths if not p.startswith('pose.bones[')),
+            'bones_keyed': len({bone(p) for p in paths if p.startswith('pose.bones["')}),
+            'bones': sorted({bone(fc.data_path) for fc in cs if fc.data_path.startswith('pose.bones["') and moves(fc)})}
+
+
+@contextlib.contextmanager
+def playing(arm, action):
+    """The armature playing action alone (its NLA off; Blender 4.4+: through its OBJECT slot), in its pose; its own
+    action, NLA, frame, pose position and matrix put back after"""
     sc, basis, pos = bpy.context.scene, arm.matrix_basis.copy(), arm.data.pose_position
     ad = arm.animation_data or arm.animation_data_create()
-    was, frame = ad.action, sc.frame_current
+    was, nla, frame = ad.action, ad.use_nla, sc.frame_current
     arm.data.pose_position = 'POSE'
+    ad.use_nla = False
     ad.action = action
     if getattr(ad, 'action_slot', True) is None:               # Blender 4.4+: a slotted action plays through a slot
         ad.action_slot = next((x for x in action.slots if x.target_id_type == 'OBJECT'), None)
+    try:
+        yield ad
+    finally:
+        ad.action, ad.use_nla = was, nla
+        sc.frame_set(frame)
+        arm.matrix_basis, arm.data.pose_position = basis, pos
+        bpy.context.view_layer.update()
 
-    def at(f):
-        sc.frame_set(int(f))
-        return arm.matrix_world @ roots[0].head
-    a, b = at(action.frame_range[0]), at(action.frame_range[1])
-    ad.action = was
-    sc.frame_set(frame)
-    arm.matrix_basis, arm.data.pose_position = basis, pos
-    bpy.context.view_layer.update()
-    return {'forward': round(float(a.y - b.y), 5), 'side': round(float(b.x - a.x), 5), 'up': round(float(b.z - a.z), 5)}
+
+def frames(action):
+    f0, f1 = action.frame_range
+    return list(range(int(round(f0)), int(round(f1)) + 1))
+
+
+def posed(objs):
+    """The objects' evaluated (deformed) vertices in the world, at the scene's frame, as one (n, 3)"""
+    dg = bpy.context.evaluated_depsgraph_get()
+    out = []
+    for o in objs:
+        e = o.evaluated_get(dg)
+        me = e.to_mesh()
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get('co', co)
+        e.to_mesh_clear()
+        M = np.array(e.matrix_world)
+        out.append(co.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3])
+    return np.concatenate(out)
+
+
+def root_path(arm, action, bone=None):
+    """The bone's head (default: the armature's first top bone) in the world, the kit's frame, at each of the action's
+    frames: (frames, 3); None for an armature with no bone"""
+    pb = arm.pose.bones.get(bone) if bone else next((pb for pb in arm.pose.bones if pb.parent is None), None)
+    if pb is None:
+        return None
+    sc = bpy.context.scene
+    with playing(arm, action):
+        out = []
+        for f in frames(action):
+            sc.frame_set(f)
+            out.append(np.array(arm.matrix_world @ pb.head))
+    return np.array(out)
+
+
+def root_motion(arm, action, bone=None):
+    """The bone's head (root_path()) over the action, first frame to last, in the world, the kit's frame (the root
+    Empty's N above the armature, so the armature object's own keys are measured too; m): {forward (-y), side (x), up}"""
+    path = root_path(arm, action, bone)
+    if path is None:
+        return None
+    a, b = path[0], path[-1]
+    return {'forward': round(float(a[1] - b[1]), 5), 'side': round(float(b[0] - a[0]), 5), 'up': round(float(b[2] - a[2]), 5)}
+
+
+# ---------------------------------------------------------------- --own: a character with its own clips (#76)
+def head_bone(arm):
+    """The bone named head (its name's words, model.action_words) nearest the top, or None"""
+    heads = sorted((b for b in arm.data.bones if 'head' in models.action_words(b.name)),
+                   key=lambda b: (len(b.parent_recursive), b.name))
+    return heads[0] if heads else None
+
+
+def own_bones(arm, actions, height):
+    """The guesses an own rig's record starts from: (the body bone: from the top bone down, the first that branches or
+    whose location a clip moves; the feet: the leaf bones whose tails are within FEET of the height of the floor at
+    rest, by name; the look: {bone, neck, eyes} for the bone named head nearest the top (its neck the nearest parent
+    named neck, else its parent; the eyes its tail, m, the kit's frame), or None)"""
+    keyed = {fc.data_path.split('"')[1] for a in actions for fc in curves(a)
+             if fc.data_path.startswith('pose.bones["') and fc.data_path.endswith('].location') and moves(fc)}
+    tops = sorted((b for b in arm.data.bones if b.parent is None), key=lambda b: -len(b.children_recursive))
+    body = tops[0]
+    while len(body.children) == 1 and body.name not in keyed:
+        body = body.children[0]
+    w = arm.matrix_world
+    feet = sorted(b.name for b in arm.data.bones if not b.children and (w @ b.tail_local).z < FEET * height)
+    head = head_bone(arm)
+    if head is None:
+        return body.name, feet, None
+    neck = next((b for b in head.parent_recursive if 'neck' in models.action_words(b.name)), head.parent)
+    return body.name, feet, {'bone': head.name, 'neck': neck.name if neck else None,
+                             'eyes': [round(float(x), 4) for x in w @ head.tail_local]}
+
+
+def bag(action, ad):
+    """The F-curves of the slot the armature plays action through (ad: its animation data, playing()'s), where a new
+    one is made: Blender 4.4+'s channel bag (made when there is none), else action.fcurves"""
+    try:
+        return action.fcurves
+    except AttributeError:
+        strip = action.layers[0].strips[0]
+        return strip.channelbag(ad.action_slot, ensure=True).fcurves
+
+
+def strip_motion(arm, action, bone, drift):
+    """The action made in place: drift (x y z, m, the world: the motion over it, first frame to last; z is not used, the
+    up and down kept) less, by a straight line from the first frame (0) to the last (all of it), off the armature
+    object's location keys when a clip moves them, else off the bone's. Each key and both its handles (made free) take
+    the line's value at their frame off, so a Bezier between them is the curve less the line, exactly. Returns what it keyed
+    ("object" or the bone's name)"""
+    f0, f1 = action.frame_range
+    per = np.array([drift[0], drift[1], 0.0]) / (f1 - f0)
+    sc = bpy.context.scene
+    with playing(arm, action) as ad:
+        sc.frame_set(int(round(f0)))
+        on_object = any(fc.data_path == 'location' and moves(fc) for fc in curves(action))
+        if on_object:
+            path, M = 'location', arm.parent.matrix_world.to_3x3()
+        else:
+            pb = arm.pose.bones[bone]
+            rest = (pb.parent.matrix @ pb.parent.bone.matrix_local.inverted() @ pb.bone.matrix_local if pb.parent
+                    else pb.bone.matrix_local)
+            path, M = f'pose.bones["{bone}"].location', arm.matrix_world.to_3x3() @ rest.to_3x3()
+        step = np.array(M.inverted()) @ per                     # per frame, in the channel's own space
+        fcs = bag(action, ad)
+        for i, c in enumerate(step):
+            if abs(c) < 1e-12:
+                continue
+            fc = fcs.find(path, index=i)
+            if fc is None:
+                fc = fcs.new(path, index=i)
+                for f in (f0, f1):
+                    fc.keyframe_points.insert(f, 0.0).interpolation = 'LINEAR'
+            for kp in fc.keyframe_points:
+                kp.handle_left_type = kp.handle_right_type = 'FREE'     # kept where they are: no auto handle recalculated
+                for pt in (kp.co, kp.handle_left, kp.handle_right):
+                    pt[1] -= c * (pt[0] - f0)
+    return 'object' if on_object else bone
+
+
+def seam(arm, action, bone):
+    """The action's last frame against its first: {deg: the most any bone turns between them (armature space),
+    m: the body bone's head's move (the world)}"""
+    sc, f = bpy.context.scene, frames(action)
+    with playing(arm, action):
+        pose = []
+        for k in (f[0], f[-1]):
+            sc.frame_set(k)
+            pose.append(({pb.name: pb.matrix.to_quaternion() for pb in arm.pose.bones},
+                         np.array(arm.matrix_world @ arm.pose.bones[bone].head)))
+    deg = max((math.degrees(q.rotation_difference(pose[1][0][k]).angle) for k, q in pose[0][0].items()), default=0.0)
+    return {'deg': round(min(deg, 360 - deg), 3), 'm': round(float(np.linalg.norm(pose[1][1] - pose[0][1])), 5)}
+
+
+def own_clips(arm, every, actions, height, fps):
+    """--own's facts of each clip (an action that keys the armature), the version's in-place copies made: {action:
+    {fps, seconds, body (the bone measured), root_motion (before the strip), stripped (off what, the m taken off:
+    forward, side) or None, root_drift (after it, m), stride (the strip's distance, else the planted feet's, m) and
+    stride_by, seam, loops, over (a layer: moves neither the body bone nor its parents, nor the object, and at most a
+    third of the bones), lowest (the posed meshes' lowest z at each frame, m)}}, and the guesses (own_bones())"""
+    body, feet, look = own_bones(arm, actions, height)
+    ups = {body} | {b.name for b in arm.data.bones[body].parent_recursive}
+    sc, out = bpy.context.scene, {}
+    for a in actions:
+        motion = root_motion(arm, a, body)
+        moved = (motion['forward'], motion['side'])
+        stripped = None
+        if math.hypot(*moved) > STRIP * height:
+            off = strip_motion(arm, a, body, (motion['side'], -motion['forward']))
+            stripped = {'off': off, 'forward': moved[0], 'side': moved[1]}
+        after = root_motion(arm, a, body)
+        tails = []
+        lowest = []
+        with playing(arm, a):
+            for f in frames(a):
+                sc.frame_set(f)
+                lowest.append(round(float(posed(every)[:, 2].min()), 4))
+                tails.append([np.array(arm.matrix_world @ arm.pose.bones[b].tail) for b in feet])
+        planted = meshfit.planted_stride(tails, height) if feet and not stripped else None
+        sm = seam(arm, a, body)
+        ch = channels(a)
+        out[a.name] = {'fps': fps, 'seconds': round((a.frame_range[1] - a.frame_range[0]) / fps, 4), 'body': body,
+                       'root_motion': motion, 'stripped': stripped,
+                       'root_drift': round(math.hypot(after['forward'], after['side']), 5),
+                       'stride': round(math.hypot(*moved), 4) if stripped else (round(planted, 4) if planted else None),
+                       'stride_by': 'root motion' if stripped else ('planted feet' if planted else None),
+                       'seam': sm, 'loops': sm['deg'] <= SEAM_DEG and sm['m'] <= SEAM_M,
+                       'over': not (set(ch['bones']) & ups) and not ch['object_channels'] and len(ch['bones']) <= len(arm.data.bones) / 3,
+                       'lowest': lowest}
+    return out, (body, feet, look)
+
+
+def own_record(A, arm, facts, guess, v):
+    """--own's rig record and size: the guesses, the clip table (model.draft_clips: --clip, --stride). Refused with no
+    idle, or a walk or run with no stride"""
+    body, feet, look = guess
+    try:
+        clips = models.draft_clips(facts, models.pairs(A.clip, '--clip'), models.pairs(A.stride, '--stride', float))
+    except models.ModelError as e:
+        raise Refused(str(e))
+    if 'idle' not in clips:
+        raise Refused(f'no clip for idle in the actions\' names (every character can stand): give --clip idle=<action> '
+                      f'(its actions: {", ".join(sorted(facts))})')
+    flat = [v for v in models.STRIDED if v in clips and 'stride' not in clips[v]]
+    if flat:
+        raise Refused(f'{" and ".join(flat)}: no stride measured (no root motion, no planted feet): give '
+                      + ' '.join(f'--stride {v}=<m>' for v in flat))
+    rig = {'kind': 'own', 'armature': arm.name, 'root': body, **({'feet': feet} if feet else {}),
+           **({'look': dict(look, max_yaw=60, max_pitch=35)} if look else {}), 'hold': None, 'clips': clips, 'paid': None}
+    return rig, {'length': round(float(np.ptp(v[:, 1])), 4), 'width': round(float(np.ptp(v[:, 0])), 4)}
+
+
+def file_fps(path):
+    """The frames per second the file's actions are keyed at: a .blend's first scene's (loaded, read and removed with
+    all it brought), else this scene's (the glTF and FBX importers key at it)"""
+    if os.path.splitext(path)[1].lower() == '.blend':
+        before = set(bpy.data.user_map())
+        with bpy.data.libraries.load(path, link=False) as (src, dst):
+            dst.scenes = list(src.scenes)[:1]
+        got = dst.scenes[0] if dst.scenes and dst.scenes[0] is not None else None
+        fps = got.render.fps / got.render.fps_base if got else None
+        bpy.data.batch_remove([i for i in bpy.data.user_map() if i not in before])   # the scene and all it brought
+        if fps:
+            return round(fps, 3)
+    r = bpy.context.scene.render
+    return round(r.fps / r.fps_base, 3)
 
 
 def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, sha_before, t0):
@@ -903,8 +1241,9 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
         bpy.data.objects.remove(o)
     had = set(bpy.data.actions)
     new, importer = import_file(src)
-    S = (rigged(A, new, height, st, cat_turn, [a for a in bpy.data.actions if a not in had]) if A.keep_rig
-         else plain(A, new, height, st, cat_turn))
+    own = getattr(A, 'own', False)
+    S = (rigged(A, new, height, st, cat_turn, [a for a in bpy.data.actions if a not in had], file_fps(src) if own else None)
+         if A.keep_rig else plain(A, new, height, st, cat_turn))
     if S['rig'] is not None:
         receipt = os.path.splitext(src)[0] + '.fal.json'
         S['rig']['receipt'] = os.path.basename(receipt) if os.path.isfile(receipt) else None
@@ -913,8 +1252,11 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
     boundary, edges, loose = S['opened']
     filt = st['materials']['texture_filter']
     filtered, packed, missing = S['tex']
-    facts, rec, check, why = fit(p, height, st, S['rig'] is not None)
+    facts, rec, check, why = (fit(p, height, st, S['rig'] is not None) if not own else
+                              ({'landmarks': None, 'arm_angle_deg': None, 'head_to_height': None}, None, 'n/a', None))
     record.update(version=n, proportions=rec, checks=dict(record['checks'], proportions=check))
+    if own:
+        record.update(rig=S['own'][0], size=S['own'][1])
     blend = os.path.join(part, f'{A.cid}-model-v{n}.blend')
     bpy.data.libraries.write(blend, S['saved'], fake_user=True)
     if S['rig'] is not None:
@@ -926,6 +1268,8 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
     for name, share in views.items():
         if share < 0.01:
             warn(f'the turntable\'s {name} view is empty')
+    if own:
+        S['rig']['clips_sheet'] = clip_sheet(spin, S['arm'], S['every'], S['clips'], os.path.join(part, 'clips.png'), height)
     sha_after = models.file_sum(src)
     if sha_after != sha_before:
         raise Refused(f'source/{os.path.basename(src)} changed while it was imported')
@@ -936,7 +1280,7 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
             'vertices_merged': merged, 'merge_distance_m': MERGE_M,
             'height': height, 'height_from': '--height' if A.height else f'film.json cast {tag}',
             'box': {'min': [round(float(x), 5) for x in v.min(0)], 'max': [round(float(x), 5) for x in v.max(0)]},
-            'toe_offset_y': round(meshfit.toes(p, 1), 5), **facts,
+            'toe_offset_y': None if own else round(meshfit.toes(p, 1), 5), **facts,
             'proportions': {'check': check, 'why': why},
             'boundary_edges': boundary, 'edges': edges, 'loose_parts': loose, 'open': boundary > OPEN * edges,
             'after_merge': merged_open,
@@ -956,11 +1300,16 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
         print(f'IMPORT {k} {json.dumps(info[k], ensure_ascii=False)}')
     if S['rig'] is not None:
         rig = S['rig']
-        print(f'IMPORT rig {json.dumps(dict(root=rig["root"], armature=rig["armature"], bones=len(rig["bones"]), meshes=rig["meshes"], riders=rig["riders"], actions=rig["actions"], normalise={k: rig["normalise"][k] for k in ("scale", "turn_z", "up_x", "offset", "metres_per_unit")}), ensure_ascii=False)}')
+        acts = {a: {k: x for k, x in f.items() if k != 'lowest'} for a, f in rig['actions'].items()}   # (a number a frame)
+        print(f'IMPORT rig {json.dumps(dict(root=rig["root"], armature=rig["armature"], bones=len(rig["bones"]), meshes=rig["meshes"], riders=rig["riders"], actions=acts, normalise={k: rig["normalise"][k] for k in ("scale", "turn_z", "up_x", "offset", "metres_per_unit")}), ensure_ascii=False)}')
+    if own:
+        print(f'IMPORT own {json.dumps({k: x for k, x in record["rig"].items() if k != "clips"}, ensure_ascii=False)} size {json.dumps(record["size"])}')
+        for verb, c in record['rig']['clips'].items():
+            print(f'IMPORT clip {models.clip_line(verb, c)}')
     print(f'IMPORT folder {os.path.relpath(final, film)}')
     if problems:
         raise Refused('the written model.json has problems: ' + '; '.join(problems))
-    print(f'IMPORT {A.cid} v{n} ' + ('ok' if check == 'pass' else f'fail {why}'))
+    print(f'IMPORT {A.cid} v{n} ' + ('ok' if check in ('pass', 'n/a') else f'fail {why}'))
     return dict(info, version=n, folder=final)
 
 

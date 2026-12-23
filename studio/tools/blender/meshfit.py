@@ -9,6 +9,10 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
     facing(p) -> (deg about Z | None, evidence)   for an upright figure: the turn that makes the toes point -Y; sideways
                                             (X the smallest extent) +-90, else 0 or 180; None when the toes say nothing
                                             (offset under 1 % of the height): facing unsure
+    facing_head(p, head) -> (deg about Z | None, evidence)   an own rig (#76, a creature): its long axis faces, the end
+                                            its head bone is at forward; None when the head is not off the box's middle
+                                            along the long axis (facing unsure)
+    planted_stride(tails, height) -> metres | None   an in-place walk's distance per cycle, from its feet's planted runs
     landmarks(p) -> L                       rig_fit.landmarks' joints of a T-pose figure facing -Y, feet on z 0, x centred
                                             (the thick-arm shoulder kept), with the head base by the area profile
     leg_gap_top(p, H, top) -> z | None      where the gap between legs closer than 0.03 of the height closes: their crotch
@@ -251,6 +255,44 @@ def facing(p):
     sign = '+' if t > 0 else '-'
     turn = (-90 if t > 0 else 90) if axis == 0 else (180 if t > 0 else 0)
     return turn, {**ev, 'by': 'the toes point %s%s' % (sign, 'XY'[axis])}
+
+
+def facing_head(p, head):
+    """The turn about Z (degrees) that makes an upright creature face -Y, and why; None when unsure. Its long axis (the
+    larger of the X and Y extents) is the one it faces along, the end its head bone (head: its rest head, x y z, in p's
+    frame) lies towards is the front. Unsure when the head lies within UNSURE of the height of the box's middle along
+    that axis, or further off it across the axis than along it (the long axis and the head disagree)"""
+    ext = extents(p)
+    axis = 0 if ext[0] > ext[1] else 1
+    mid = (p[:, :2].min(0) + p[:, :2].max(0)) / 2
+    off = np.asarray(head[:2], dtype=float) - mid
+    ev = {'extents': [_rnd(x) for x in ext], 'long_axis': 'XY'[axis], 'head_off': [_rnd(x) for x in off]}
+    if abs(off[axis]) < UNSURE * ext[2] or abs(off[1 - axis]) > abs(off[axis]):
+        return None, {**ev, 'by': 'facing unsure: the head bone is not towards one end of the long axis'}
+    sign = '+' if off[axis] > 0 else '-'
+    turn = (-90 if off[axis] > 0 else 90) if axis == 0 else (180 if off[axis] > 0 else 0)
+    return turn, {**ev, 'by': 'the head bone is at the %s%s end of the long axis' % (sign, 'XY'[axis])}
+
+
+PLANTED = 0.02              # planted_stride: a foot within this share of the height of its lowest is on the floor
+
+
+def planted_stride(tails, height):
+    """An in-place walk's metres per cycle: the ground passes under a planted foot at the walk's speed, so each foot's
+    move along Y per frame while it is on the floor (within PLANTED of the height of its lowest), its median, times the
+    frames of the cycle. tails: (frames, feet, 3), the first and last frame the same pose. The feet's median; None when
+    no foot has two planted frames in a row, or the feet disagree on the way (some forward, some back)"""
+    T = np.asarray(tails, dtype=float)
+    speeds = []
+    for k in range(T.shape[1]):
+        z, y = T[:, k, 2], T[:, k, 1]
+        down = z <= z.min() + PLANTED * height
+        dy = [y[i + 1] - y[i] for i in range(len(y) - 1) if down[i] and down[i + 1]]
+        if dy:
+            speeds.append(float(np.median(dy)))
+    if not speeds or (min(speeds) < 0 < max(speeds)):
+        return None
+    return abs(float(np.median(speeds))) * (T.shape[0] - 1)
 
 
 def _slices(z, lo, hi, dz):

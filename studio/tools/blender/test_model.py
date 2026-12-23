@@ -93,7 +93,7 @@ class TestModel(Case):
         want = ['_about', 'id', 'name', 'kind', 'version', 'made', 'height', 'checks.weights', 'checks.x', 'notes', 'extra',
                 'style.id', 'style.x', 'provenance.file', 'rig.kind', 'face.mouth']
         self.assertEqual(sorted(keys(probs)), sorted(want), probs)
-        self.assertIn('extra: not a model key (a model has id, name, kind, version, made, height, style, provenance, rig, face, proportions, checks, notes)', probs)
+        self.assertIn('extra: not a model key (a model has id, name, kind, version, made, height, style, provenance, rig, face, proportions, size, checks, notes)', probs)
         self.assertEqual(keys(model.problems({})), ['id', 'name', 'version', 'made', 'style', 'provenance', 'height'])
         self.assertEqual(model.problems(record(provenance='x', style=[])),
                          ['style: an object with id and version (got [])', 'provenance: an object with kind and its keys (got "x")'])

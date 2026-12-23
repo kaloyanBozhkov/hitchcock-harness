@@ -152,10 +152,13 @@ def beauty():
 
 def rig_kind(key, model):
     """the model's rig kind, when the kit can bind it (rigid_parts, auto_weights, external); CastError for an external rig
-    without its armature's name, and for a rig preview (rig.py --preview: a record marked "preview", which only
-    figure_check.py --preview binds, by swap())"""
+    without its armature's name, for an own rig (#76: the kit plays its clips from story 76b, #93), and for a rig preview
+    (rig.py --preview: a record marked "preview", which only figure_check.py --preview binds, by swap())"""
     if model['data'].get('preview'): raise CastError(PREVIEW % (key, model['cid'], model['version'], model['data']['preview']))
     rig = model['data'].get('rig') or {}
+    if rig.get('kind') == 'own':
+        raise CastError('%s: model %s v%d is an own rig (its own clips, #76): the kit cannot play its clips yet (#93); pin a '
+                        'kit-rigged version for now' % (key, model['cid'], model['version']))
     if rig.get('kind') == 'external' and not rig.get('armature'):
         raise CastError('%s: model %s v%d is an external rig with no rig.armature: rig it again with tools/blender/rig.py --path C' % (
             key, model['cid'], model['version']))
