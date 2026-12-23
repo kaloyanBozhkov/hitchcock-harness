@@ -314,22 +314,27 @@ inputs; the `.blend` holds the same mesh), its turn 0 (rule `rig-in`: that file 
 
 **`--keep-rig`** (path C, #13; a rig of your own, #76) keeps the file's rig instead of dropping it:
 
-- the file needs exactly one armature and at least one mesh it deforms; no armature, two, or a mesh it does not deform
-  (it would not follow the rig) is refused by name;
+- the file needs exactly one armature and at least one mesh it deforms; no armature, two, or a mesh neither deformed
+  by it nor parented to it (it would not follow the rig) is refused by name. A mesh parented to it (a hat on the head
+  bone) is kept as it is;
 - the armature, the meshes it deforms (their weights, their shape keys, each at 0) and every action are kept; the
   meshes are joined only when none has shape keys, and each is the armature's child at an identity transform;
 - nothing is applied: the up, the turn, the scale to the height and the move are measured on the meshes at rest in the
-  world, as above, and set as one matrix on the armature object, over its own (an FBX's 0.01 and its turn too). So the
-  actions' keys stay valid, and the rig is the author's;
+  world, as above, and set as one matrix N on a new top Empty, `<CID>-root`, with the armature under it at its own
+  matrix (an FBX's 0.01 and its turn). So the actions' keys stay valid, those that key the armature object too, and the
+  rig is the author's;
 - seams are merged by distance as above; the mesh is never decimated ("over the style's poly budget, kept: a rigged
   mesh", a WARN);
-- `check/import.json` gets a `rig` block: the armature's name, its bones (parent, rest head and tail in metres in the
-  kit's frame, deform), the meshes (vertices, shape keys, skinning), the actions (frame range and the root bone's motion
-  over it: forward, side and up), the normalising `matrix` and its `scale`, and the rigged file's `receipt`. Without
-  `--keep-rig` it is `rig: null`;
+- `check/import.json` gets a `rig` block: the root's and the armature's names, its bones (parent, rest head and tail in
+  metres in the kit's frame, deform), the meshes it deforms (vertices, shape keys, skinning) and those parented to it
+  (`riders`, the bone each rides), the actions (frame range, `object_channels`: the channels keying the armature
+  object, `bones_keyed`, and the root bone's motion over it in the kit's frame: forward, side and up), `normalise`
+  (`scale`, `turn_z`, `up_x`, `offset`, the root's `matrix`, the `armature_matrix` under it, `metres_per_unit`), and
+  the rigged file's `receipt`. Without `--keep-rig` it is `rig: null`;
 - `model.json` is as any import's: `rig: null`, the landmarks' `proportions` and `checks.proportions` (path C does not
-  need them: it makes its own from the rig's joints, so an A-posed rig still goes through). The family is not
-  checked here: a four-legged rig imports the same way, for #76.
+  need them: it makes its own from the rig's joints, so an A-posed rig still goes through; a kept rig that is not a
+  T-pose says "no landmark proportions for this kept rig (a creature, or a rig with its own clips, is #76's)"). The
+  family is not checked here: a four-legged rig imports the same way, for #76.
 
 Without `--keep-rig` the import is what it always was: the rig dropped, the meshes joined, so a rigged file can still
 go through path A or B.
@@ -516,8 +521,9 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   3. the joints, read from the rig by the map's `joints`, and the kit's rest pose made from them: the arms hung as the
      kit's (`body.hang_arms`), the legs straight down (`bonemap.hang_legs`). The proportions come from that pose as
      path D's do (`source: rig`, fit "rig C bone map v1", the head upright to the height); a `.L`/`.R` pair more than
-     1 cm off mirrored is mirrored in the record (the kit's figure is) with a WARN, and the rig is left as it is.
-     `body.check` refuses bad proportions;
+     1 cm off mirrored is mirrored in the record (the kit's figure is) with a WARN, and the rig is left as it is; past
+     0.03 of the height it is refused (a joint mapped to the wrong bone). A rig whose left is not on +x is refused
+     first: "the rig's left is on -x: it faces +Y; re-import with --turn 180". `body.check` refuses bad proportions;
   4. the rest correction: for each mapped chain, the pose that turns the rig's rest pose (T or A) into the kit's, stored
      per driven bone (the map's `drive`, else its first bone: Meshy's `Spine02`, `Head`, `LeftFoot` …) as a quaternion
      with its degrees in `check/rig.json`'s `rest_correction`. The posed joints must land within 1 mm of the kit's. The
@@ -525,11 +531,15 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   5. the joint test, reported and never gated (#13 Q2: the weights are the author's): the copy, weighted to the kit's
      bones by the map, turned to the kit's rest pose and bent as path A bends it, each measure beside path B's limit
      (`past_path_b_limits`), for the owner to compare;
-  6. the contract and the save: the armature at the top holding the import's matrix, each mesh its child at an
-     identity transform, feet on z 0 and the top at the height, every vertex weighted to a deform bone. The armature is
+  6. the contract and the save: the `<CID>-root` Empty at the top holding the import's N, the armature under it, each
+     mesh it deforms its child at an identity transform (a mesh parented to it kept so), feet on z 0 and the top at the
+     height, every deformed vertex weighted to a deform bone. The armature is
      renamed `<CID>-rig` and written with its meshes and actions over the version's `.blend`; `model.json` gets `rig:
      {kind: external, map, armature: <CID>-rig, skinning (dqs when the file's Armature modifier preserves volume, else
-     lbs), paid (the rigging job's receipt, Meshy's)}`, the new proportions and `checks.weights: pass`;
+     lbs; `--skinning` is refused), paid (the rigging job's receipt, Meshy's)}`, the new proportions and
+     `checks.weights: pass`. `checks.proportions` stays the import's landmark check (the style's T-pose and
+     `head_to_height`), which path C does not need: both Meshy chibis fail the cute style's `head_to_height` and are
+     rigged;
      `check/rig.json` path C, the source file and its sha256, the family, `bones_unmapped`, the rig's joints at its
      rest, `rest_correction`, `mirrored_m`, the joint test and its static measures. It prints `RIG C01 vN ok (external,
      meshy)`.

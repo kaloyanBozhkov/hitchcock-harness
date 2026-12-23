@@ -3,7 +3,8 @@ the bone names (meshy from the captured Meshy armature, fixtures/meshy-armature.
 mixamorig:, mixamorig1: and no prefix, through its strip); a renamed or partial rig refused, naming its closest family
 and the kit bones it leaves unmapped, with #76's hint; --map forcing a family; two maps that fit one rig named; drive;
 the VRM 0.x and 1.0 humanoid tables (fixtures/vrm0-humanoid.json, vrm1-humanoid.json, wrapped as glTF binaries) and a
-map read through them; the legs hung straight down for path C's rest pose.
+map read through them; a rig facing +Y named (its left on -x); names that strip to one; the legs hung straight down for
+path C's rest pose.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_bonemap.py [-v]
 Its test maps and files live in a folder of their own under the studio's scratch.nosync/, removed after."""
 import json, math, os, shutil, struct, sys, tempfile, unittest
@@ -173,6 +174,24 @@ class BoneMaps(unittest.TestCase):
         with self.assertRaises(MapError) as e:                     # no table: the VRM map names nothing
             bonemap.detect(names, 'test-vrm', folder=self.maps)
         self.assertIn('kit bones hips, spine, neck, head, ', str(e.exception))
+
+    def test_a_mirrored_rig_is_named(self):
+        """A rig facing +Y (its left on -x) is refused before its arms are hung; one side swapped is named"""
+        m = bonemap.load_map('meshy')
+        joints = bonemap.kit_joints(m, self.arm['heads'], lambda k: [])
+        self.assertIsNone(bonemap.sides(joints))
+        flipped = {n: [-h[0], -h[1], h[2]] for n, h in self.arm['heads'].items()}     # turned 180 degrees about z
+        self.assertEqual(bonemap.sides(bonemap.kit_joints(m, flipped, lambda k: [])),
+                         'the rig\'s left is on -x: it faces +Y; re-import with --turn 180')
+        swapped = dict(joints, **{'hand.L': joints['hand.R'], 'hand.R': joints['hand.L']})
+        self.assertTrue(bonemap.sides(swapped).startswith('the rig\'s left and right are mixed (hand.L, hand.R on the wrong '
+                                                          'side of the hips)'), bonemap.sides(swapped))
+
+    def test_names_that_strip_to_one_are_named(self):
+        names = ['mixamorig:Hips', 'mixamorig1:Hips'] + ['mixamorig:' + n for n in MIXAMO_NAMES if n != 'Hips']
+        self.assertEqual(bonemap.clashes(MIXAMO, names), {'Hips': ['mixamorig:Hips', 'mixamorig1:Hips']})
+        self.assertEqual(bonemap.aliases(MIXAMO, names)['Hips'], 'mixamorig:Hips')
+        self.assertEqual(bonemap.clashes(bonemap.load_map('meshy'), self.names), {})
 
     def test_the_legs_hang_straight_down(self):
         """Path C's rest pose: each leg turned about its hip until the ankle is below it, each bone's length kept; with the

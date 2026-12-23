@@ -10,6 +10,8 @@ family of a rig a model kept (import_model.py --keep-rig) and drives it from the
     detect(names, given=None, table=None)  (map, groups, left out, aliases): the one map whose bones are all in the rig
                                            (or given's); MapError, naming the closest family, when none fits (#76's hint)
     drive(m) -> {kit bone: source bone}    the bone that takes each kit bone's turn (the map's drive, else its first)
+    clashes(m, names)                      the rig's names the map's strip makes one (a WARN)
+    sides(joints) -> str | None            why a rig's left and right are not the kit's (+x the left), or None
     vrm_names(path) -> {human bone: node}  a .vrm's own humanoid table (VRM 0.x or 1.0), None without one
     kit_joints, extent, symmetrise, upright, joints_off, hang_legs   the joints the proportions are made from
 A map: id, family, bones (each kit bone's source bones: every one must be in the rig, the family check), fingers
@@ -83,6 +85,16 @@ def aliases(m, names, table=None):
     for n in names:
         out.setdefault(re.sub(m['strip'], '', n) if m.get('strip') else n, n)
     return out
+
+
+def clashes(m, names):
+    """{alias: [the rig's names]} for two or more of the rig's names that the map's strip makes the same (aliases()
+    keeps the first: a WARN)"""
+    seen = {}
+    for n in names:
+        if m.get('strip') and m.get('humanoid') != 'vrm':
+            seen.setdefault(re.sub(m['strip'], '', n), []).append(n)
+    return {a: ns for a, ns in seen.items() if len(ns) > 1}
 
 
 def unmapped(m, alias):
@@ -236,6 +248,19 @@ def upright(bones, height):
 def joints_off(bones, ref):
     """{kit bone: how far its head is from ref's (m)}"""
     return {k: round(math.dist(bones[k][0], ref[k][0]), 4) for k in ref if k in bones}
+
+
+def sides(joints):
+    """Why the rig's .L and .R are not the kit's sides, one line, or None: each .L upper arm, hand and thigh head on +x of
+    the hips' head and each .R on -x (a rig facing +Y has them the other way, and abs() in symmetrise would hide it)"""
+    x0 = joints['hips'][0][0]
+    wrong = [b + s for b in ('uarm.', 'hand.', 'thigh.') for s, k in body.SIDES if (joints[b + s][0][0] - x0) * k <= 0]
+    if not wrong:
+        return None
+    if len(wrong) == 6:
+        return 'the rig\'s left is on -x: it faces +Y; re-import with --turn 180'
+    return (f'the rig\'s left and right are mixed ({", ".join(wrong)} on the wrong side of the hips): a bone map\'s .L and '
+            '.R are swapped, or the rig is; check bonemaps/<id>.json')
 
 
 def _turn(p, o, axis, c, s):

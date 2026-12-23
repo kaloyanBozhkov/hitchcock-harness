@@ -4,13 +4,14 @@ line names #76), and #76's own rigs import the same way. A Blender script, from 
     python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/fixtures/creature_rig.py -- \
         --out <film>/cast/C01-<name>/model/source/creature.glb
 The body: a box along Y facing -Y, a neck, a head, a tail and four legs (BOXES), one mesh, every vertex 1.0 in its part's
-bone's group. The armature: Root (the body), Neck, Head, Tail and Leg.FL, Leg.FR, Leg.BL, Leg.BR, children of Root. The
-clip, Walk (frames 1 to 25): Root moves STRIDE m forward (-y) and the legs swing SWING degrees in pairs. Prints its
+bone's group, and one shape key (KEY: the head raised). The armature: Root (the body), Neck, Head, Tail and Leg.FL,
+Leg.FR, Leg.BL, Leg.BR, children of Root. The clip, Walk (frames 1 to 25): Root moves STRIDE m forward (-y) and the legs swing SWING degrees in pairs. Prints its
 bones and WALK, and CREATURE <out> ok."""
 import math, os, sys
 import bmesh, bpy
 
 STRIDE, SWING = 0.5, 20.0
+KEY = ('EarsUp', 0.02)               # its one shape key: the head box's vertices this much higher (m), the kept rig's keys
 # bone: (head, tail, parent, the part's box centre, its size): metres, the creature 0.6 m tall
 BONES = {
     'Root': ((0, 0.25, 0.35), (0, -0.25, 0.35), None, (0, 0, 0.36), (0.26, 0.6, 0.2)),
@@ -44,6 +45,11 @@ def body():
     bpy.context.collection.objects.link(mesh)
     for name in BONES:
         mesh.vertex_groups.new(name=name).add([i for i, p in enumerate(part) if p == name], 1.0, 'REPLACE')
+    mesh.shape_key_add(name='Basis')
+    ears = mesh.shape_key_add(name=KEY[0])
+    for i, p in enumerate(part):
+        if p == 'Head':
+            ears.data[i].co.z += KEY[1]
     return mesh
 
 

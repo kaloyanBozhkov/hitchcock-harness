@@ -486,6 +486,28 @@ class TestImport(Case):
         with self.assertRaises(model.ModelError):
             model.provenance_from_receipt(self.write(os.path.join(self.model_dir(), 'source', 'x.fal.json'), {'file': 'x.glb'}))
 
+    def test_rigged_from_receipt(self):
+        """A rigging job's receipt (Meshy rigging, path D) gives the rigged version's provenance, not a generation's;
+        refused when it names no rig-in file, another character's, or a version with no record"""
+        rig = dict(TEXT_RECEIPT, service='fal.ai · Meshy rigging', endpoint='fal-ai/meshy/rigging', file='C01-meshy-rig-v3.glb',
+                   inputs=['cast/C01-anna/model/v3/meshy/C01-v3-rig-in.glb'])
+        self.assertIsNone(model.rigged_from_receipt(self.receipt(TEXT_RECEIPT), 'C01'))       # a generation's receipt
+        path = self.receipt(rig)
+        with self.assertRaises(model.ModelError) as e:
+            model.rigged_from_receipt(path, 'C01')
+        self.assertTrue(str(e.exception).startswith('C01-meshy-rig-v3.fal.json rigged v3, whose record gives the provenance: '),
+                        str(e.exception))
+        self.write(os.path.join(self.model_dir(), 'v3', 'model.json'), record(version=3, provenance=GENERATED))
+        self.write(os.path.join(self.model_dir(), 'v3', 'C01-model-v3.blend'), '')
+        self.assertEqual(model.rigged_from_receipt(path, 'C01'), (3, GENERATED))
+        with self.assertRaises(model.ModelError) as e:
+            model.rigged_from_receipt(path, 'C02')
+        self.assertEqual(str(e.exception), 'C01-meshy-rig-v3.fal.json rigged C01\'s v3, not C02\'s: import it into C01')
+        for inputs in ([], ['cast/C01-anna/model/v3/meshy/C01-v3-rig-in.glb', 'cast/C01-anna/model/v2/meshy/C01-v2-rig-in.glb']):
+            with self.assertRaises(model.ModelError) as e:
+                model.rigged_from_receipt(self.receipt(dict(rig, inputs=inputs)), 'C01')
+            self.assertIn('is a rigging job\'s receipt, but names', str(e.exception))
+
     def test_pick_never_overwrites(self):
         """the model's turntable picked as pick-model.png, then the next pick-model-v<k>.png; the 2D sheet's pick.png and
         pick-v<k>.png (the app's and generate.py --image's) are never touched"""

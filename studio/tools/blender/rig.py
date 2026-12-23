@@ -120,19 +120,22 @@ the author's rest pose and weights are never applied or rewritten), in this orde
   3. the rig's joints read by the map (bonemap.kit_joints) and the kit's rest pose made from them: the arms hung as the
      kit's (body.hang_arms), the legs straight down (bonemap.hang_legs); the proportions from that pose as path D makes
      its own (rest_record(): source rig, fit "rig C bone map v1", the head upright to the height, the pairs mirrored
-     past 1 cm for the kit's record, a WARN naming them: the rig is left as it is); body.check refuses bad ones;
+     past 1 cm for the kit's record, a WARN naming them: the rig is left as it is); body.check refuses bad ones.
+     Refused first when the rig's left is not on +x (bonemap.sides: "the rig's left is on -x: it faces +Y; re-import
+     with --turn 180"), and when a pair is more than 0.03 of the height from mirrored (a joint mapped to the wrong bone);
   4. the rest correction (rest_correction()): the pose that turns the rig's rest pose into the kit's, each driven bone's
      (bonemap.drive) as a quaternion with its degrees, the posed joints within 1 mm of the kit's (the contract); the
      pose cleared after;
   5. the joint test, reported and never gated (#13 Q2: the weights are the author's): the copy weighted to the kit's
      bones by the map, turned to the kit's rest pose and bent as path A bends (TESTS), each measure beside path B's
      limit (past_path_b_limits);
-  6. the contract (c_contract(): the armature at the top holding the import's matrix, each mesh its child at an
-     identity transform, feet on z 0 and the top at the height, every vertex weighted to a deform bone, the rest
-     correction) and the save: the armature renamed <CID>-rig and written with its meshes and actions over the
-     version's .blend, model.json with rig {kind: external, map, armature, skinning (dqs when the Armature modifier
-     preserves volume, else lbs), paid (the rigging job's receipt, Meshy's)}, the new proportions and checks.weights
-     pass; check/rig.json with path C, the source file and its sha256, family, bones_unmapped, joints (the rig's, at
+  6. the contract (c_contract(): the <CID>-root Empty at the top holding the import's N, the armature under it at its
+     own matrix, each mesh it deforms its child at an identity transform, a mesh parented to it kept so, feet on z 0
+     and the top at the height, every deformed vertex weighted to a deform bone, the rest correction) and the save: the
+     armature renamed <CID>-rig and written with the root, its meshes and actions over the version's .blend, model.json
+     with rig {kind: external, map, armature, skinning (dqs when the Armature modifier preserves volume, else lbs; no
+     --skinning), paid (the rigging job's receipt, Meshy's)}, the new proportions and checks.weights pass
+     (checks.proportions stays the import's landmark check, which path C does not need); check/rig.json with path C, the source file and its sha256, family, bones_unmapped, joints (the rig's, at
      its rest), rest_correction, mirrored_m, the joint test and its static measures. It prints RIG <CID> v<N> ok
      (external, <map>). The beauty pass's bind and bake are #13b's."""
 import json, math, os, sys, time
@@ -165,6 +168,7 @@ FIT_A = 'rig A shoulder clearance, joints on seams v1'
 FIT_B = 'rig B shoulder clearance v1'
 FIT_D = 'rig D Meshy\'s joints v1'
 FIT_C = 'rig C bone map v1'
+MIRROR_MAX = 0.03               # path C: a pair this far from mirrored (a share of the height) is a joint mapped wrong
 SKINNING = ('lbs', 'dqs')       # path B: the Armature modifier's linear blend, or preserve volume (dual quaternions)
 SAME = 0.001                    # landmarks and rest bones: this close (m) is the same
 TOP = 0.02                      # the mesh's top within this of the height (#14's contract)
@@ -190,7 +194,8 @@ def argv():
                     'rig.default by default (C for a version that kept its rig)')
     ap.add_argument('--map', help='path C: the bone map to use (bonemaps/<id>.json), else the family found from the bone names')
     ap.add_argument('--bends', help='paths B and D: a grey control\'s figure-check.json at these proportions (the kit\'s bends)')
-    ap.add_argument('--skinning', choices=SKINNING, default='lbs', help='paths B and D: linear (lbs) or preserve volume (dqs)')
+    ap.add_argument('--skinning', choices=SKINNING, help='paths B and D: linear (lbs, the default) or preserve volume (dqs); '
+                    'path C takes the file\'s')
     ap.add_argument('--preview', action='store_true', help='paths B and D: the rig bound even past a limit, written only to '
                     'v<N>/preview/ (never model.json or the version\'s .blend), for figure_check.py --preview to look at')
     ap.add_argument('--export', action='store_true', help='path D: write the T-pose mesh Meshy rigs (v<N>/meshy/)')
@@ -1192,22 +1197,27 @@ def meshy_rest(mesh, P, tpose, info, skinning):
 
 # ---------------------------------------------------------------- path C: the model's own rig, by its bone map (#13)
 def kept_rig(folder, cid, n):
-    """The version's .blend as import_model.py --keep-rig wrote it, in the scene: (its armature, the meshes it deforms,
-    the actions). Refused, one line, when it is not that"""
+    """The version's .blend as import_model.py --keep-rig wrote it, in the scene, the rig at rest: (the <CID>-root
+    Empty, its armature, the meshes it deforms, the meshes parented to it, the actions). Refused, one line, when it is
+    not that"""
     blend = os.path.join(folder, f'{cid}-model-v{n}.blend')
     with bpy.data.libraries.load(blend, link=False) as (src, dst):
         dst.objects, dst.actions = list(src.objects), list(src.actions)
     objs = [o for o in dst.objects if o is not None]
     for o in objs:
         bpy.context.collection.objects.link(o)
-    arms = [o for o in objs if o.type == 'ARMATURE']
-    meshes = sorted((o for o in objs if o.type == 'MESH' and len(arms) == 1
-                     and any(md.type == 'ARMATURE' and md.object == arms[0] for md in o.modifiers)), key=lambda o: o.name)
-    if len(arms) != 1 or not meshes or len(objs) != 1 + len(meshes):
-        raise Refused(f'{os.path.basename(blend)} holds {len(arms)} armatures, {len(meshes)} meshes they deform and '
-                      f'{len(objs) - len(arms) - len(meshes)} other objects, not the rig an import --keep-rig writes')
+    roots = [o for o in objs if o.type == 'EMPTY' and o.name == f'{cid}-root' and o.parent is None]
+    arms = [o for o in objs if o.type == 'ARMATURE' and roots and o.parent == roots[0]]
+    on = lambda o: len(arms) == 1 and any(md.type == 'ARMATURE' and md.object == arms[0] for md in o.modifiers)
+    meshes = sorted((o for o in objs if o.type == 'MESH' and on(o)), key=lambda o: o.name)
+    riders = sorted((o for o in objs if o.type == 'MESH' and not on(o) and arms and o.parent == arms[0]), key=lambda o: o.name)
+    if len(arms) != 1 or not meshes or len(objs) != 2 + len(meshes) + len(riders):
+        raise Refused(f'{os.path.basename(blend)} holds {len(roots)} {cid}-root Empties, {len(arms)} armatures under one, '
+                      f'{len(meshes) + len(riders)} meshes on it and {len(objs) - len(roots) - len(arms) - len(meshes) - len(riders)} '
+                      'other objects, not the rig an import --keep-rig writes')
+    arms[0].data.pose_position = 'REST'
     bpy.context.view_layer.update()
-    return arms[0], meshes, [a for a in dst.actions if a is not None]
+    return roots[0], arms[0], meshes, riders, [a for a in dst.actions if a is not None]
 
 
 def kit_groups(mesh, arm, gmap):
@@ -1238,11 +1248,11 @@ def rest_correction(arm, rest, target, drive, at):
     each driven bone (drive: kit bone to rig bone) is posed to it, parents first. Returns ({kit bone: {bone, quaternion
     (w, x, y, z: the driven bone's pose rotation, its own frame), deg}}, how far the posed joint heads (at: kit bone to
     the rig bone at its head) are from the target's (m)). The pose is cleared after: the author's rest pose and weights are never applied or rewritten"""
-    ad = arm.animation_data
+    ad, pos = arm.animation_data, arm.data.pose_position
     was, arm.data.pose_position = (ad.action if ad else None), 'POSE'
     if ad:
         ad.action = None                                       # nothing keyed turns the bones while they are posed
-    rot = arm.matrix_world.decompose()[1]
+    rot = arm.matrix_world.decompose()[1]                      # the root's N and the armature's own, both
     turn = {}
     for k, (_, _, parent) in body.BONES.items():               # parents first
         up = turn.get(parent, Quaternion())
@@ -1268,20 +1278,26 @@ def rest_correction(arm, rest, target, drive, at):
         pb.matrix_basis = Matrix.Identity(4)
     if ad:
         ad.action = was
+    arm.data.pose_position = pos
     bpy.context.view_layer.update()
     return out, far
 
 
-def c_contract(arm, meshes, height, far):
-    """Path C's contract (the beauty pass's bind reads it, #13b): the armature at the top; each mesh its child at an
-    identity transform, deformed by it; the rest box's top within 0.02 m of the height and its feet on z 0; every vertex
-    weighted to at least one of its deform bones; the rest correction on the kit's rest pose within 1 mm. One plain line
-    per problem ([] when it holds)"""
-    out = [] if arm.parent is None else [f'the armature is parented to {arm.parent.name}']
+def c_contract(root, arm, meshes, riders, height, far):
+    """Path C's contract (the beauty pass's bind reads it, #13b): the <CID>-root Empty at the top holding the import's
+    N, the armature under it; each mesh it deforms its child at an identity transform, each other mesh parented to it;
+    the rest box's top within 0.02 m of the height and its feet on z 0; every vertex of a deformed mesh weighted to at
+    least one of its deform bones; the rest correction on the kit's rest pose within 1 mm. One plain line per problem
+    ([] when it holds)"""
+    out = [] if root.parent is None else [f'{root.name} is parented to {root.parent.name}']
+    if arm.parent != root:
+        out.append(f'the armature is not {root.name}\'s child')
     for o in meshes:
         if o.parent != arm or not identity(o.matrix_basis) or not identity(o.matrix_parent_inverse):
             out.append(f'{o.name} is not the armature\'s child at an identity transform')
-    v = np.vstack([np.c_[verts(o), np.ones(len(o.data.vertices))] @ np.array(o.matrix_world).T for o in meshes])[:, :3]
+    out += [f'{o.name} is not parented to the armature' for o in riders if o.parent != arm]
+    every = meshes + riders
+    v = np.vstack([np.c_[verts(o), np.ones(len(o.data.vertices))] @ np.array(o.matrix_world).T for o in every])[:, :3]
     if abs(float(v[:, 2].max()) - height) > TOP or abs(float(v[:, 2].min())) > TOP:
         out.append(f'its rest box is {float(v[:, 2].min()):.3f} to {float(v[:, 2].max()):.3f} m, not feet on z 0 and the '
                    f'height {height:.3f} (within {TOP})')
@@ -1321,7 +1337,7 @@ def path_c(A, n, folder, rec, t0):
             'height': height, 'warnings': []}
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
-    arm, meshes, actions = kept_rig(folder, A.cid, n)
+    root, arm, meshes, riders, actions = kept_rig(folder, A.cid, n)
     names = [b.name for b in arm.data.bones]
     src = os.path.join(os.path.dirname(folder), 'source', imp['source']['name'])
     table = None
@@ -1334,11 +1350,13 @@ def path_c(A, n, folder, rec, t0):
         m, gmap, extra, alias = bonemap.detect(names, A.map, table)
     except bonemap.MapError as e:
         raise Refused(str(e))
+    for a, ns in bonemap.clashes(m, names).items():
+        info['warnings'].append(f'the rig\'s bones {", ".join(ns)} are all {a} to the map: {ns[0]} is used')
     info.update(source={'file': os.path.basename(src), 'sha256': models.file_sum(src)},
                 family={'map': m['id'], 'family': m.get('family', '')}, bones_unmapped=extra,
-                armature={'name': arm.name, 'bones': len(names)}, meshes={o.name: len(o.data.vertices) for o in meshes},
+                armature={'name': arm.name, 'bones': len(names)}, meshes={o.name: len(o.data.vertices) for o in meshes + riders},
                 actions=[a.name for a in actions])
-    copy = rest_copy(meshes, 'rig-c')
+    copy = rest_copy(meshes + riders, 'rig-c')
     v, p = verts(copy), points(copy)
     L = meshfit.bands(p, meshfit.landmarks(p))
     info['landmarks_from_import'] = dict(zip(('key', 'm'), same_landmarks(L, folder)))
@@ -1347,8 +1365,15 @@ def path_c(A, n, folder, rec, t0):
     w = arm.matrix_world
     rest = bonemap.kit_joints(m, {a: (w @ arm.data.bones[b].head_local)[:] for a, b in alias.items()},
                               lambda k: v[zone == meshfit.ZONES.index(k)].tolist())
+    why = bonemap.sides(rest)
+    if why:
+        raise Refused(why)
     target = bonemap.hang_legs(body.hang_arms(rest))
     joints, info['mirrored_m'] = bonemap.symmetrise(bonemap.upright(target, height))
+    worst = max(info['mirrored_m'].items(), key=lambda kv: kv[1], default=None)
+    if worst and worst[1] > MIRROR_MAX * height:
+        raise Refused(f'the rig\'s {worst[0]} joints are {worst[1]:g} m from mirrored, past {MIRROR_MAX:g} of the height: a '
+                      f'joint is probably mapped to the wrong bone; check bonemaps/{m["id"]}.json')
     if info['mirrored_m']:
         info['warnings'].append('the rig\'s joints are not mirrored past 1 cm (' + ', '.join(f'{k} {d:g} m' for k, d in info['mirrored_m'].items())
                                 + '): the kit\'s record is mirrored, the rig is left as it is')
@@ -1363,7 +1388,7 @@ def path_c(A, n, folder, rec, t0):
     tests, lay = joint_test(copy, new, 'auto_weights', TESTS, skinning)
     static = judged(lay.static(new, 'auto_weights'), 'auto_weights')
     drop(copy)
-    probs = c_contract(arm, meshes, height, far)
+    probs = c_contract(root, arm, meshes, riders, height, far)
     if probs:
         raise Refused('the bind contract does not hold: ' + '; '.join(probs))
     paid = rig_paid(folder, imp['rig'].get('receipt'))
@@ -1373,7 +1398,8 @@ def path_c(A, n, folder, rec, t0):
     info.update(skinning=skinning, static=static, joint_test=tests, limits=meshfit.LIMITS['auto_weights'],
                 past_path_b_limits=over(static, tests), gated='no: the weights are the author\'s, reported beside path B\'s limits (#13 Q2)',
                 seconds=round(time.time() - t0, 1))
-    save({arm, *meshes, *actions}, folder, A.cid, n, record, info)
+    arm.data.pose_position = 'POSE'
+    save({root, arm, *meshes, *riders, *actions}, folder, A.cid, n, record, info)
     for k in ('landmarks_from_import', 'family', 'bones_unmapped', 'mirrored_m', 'rest_correction', 'rest_correction_off_m',
               'rest_bones_off_m', 'skinning', 'static', 'past_path_b_limits', 'warnings', 'seconds'):
         print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
@@ -1433,10 +1459,12 @@ def run(A):
         raise Refused(why)
     if A.map and kind != 'external':
         raise Refused('--map is path C\'s (a rig of the model\'s own, by its bone map)')
-    if kind == 'external' and (A.bends or A.preview or A.export or A.rigged):
-        raise Refused('--bends, --preview, --export and --rigged are paths B\'s and D\'s; path C takes --map')
+    if kind == 'external' and (A.bends or A.preview or A.export or A.rigged or A.skinning):
+        raise Refused('--bends, --skinning, --preview, --export and --rigged are paths B\'s and D\'s; path C takes --map '
+                      '(and its skinning from the file\'s Armature modifier)')
     if kind == 'external':
         return path_c(A, n, folder, rec, t0)
+    A.skinning = A.skinning or 'lbs'
     if (A.export or A.rigged) and A.path != 'D':
         raise Refused('--export and --rigged are path D\'s (give --path D)')
     if A.preview and (kind != 'auto_weights' or not A.bends):

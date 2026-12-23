@@ -18,10 +18,12 @@ Up and turn, the first rule that applies wins (check/import.json says which, wit
   "facing unsure" is a WARN that asks for --turn.
 --keep-rig (path C, #13; own rigs, #76): the file's one armature, its weights, shape keys and actions kept (keep_rig():
 the armature at the top, each mesh it deforms its child at an identity transform; joined only when none has shape keys;
-refused with no armature, more than one, or a mesh it does not deform). Nothing is applied: the up, the turn, the scale to
-the height and the move are measured on the meshes at rest in the world and set as one matrix N on the armature object
-(over its own: an FBX's 0.01 and turn too), so the actions' keys stay valid; merged by distance as above; never
-decimated (over the poly budget is a WARN: a rigged mesh is kept). Without it the rig is dropped, as it always was.
+a mesh parented to it kept as it is; refused with no armature, more than one, or a mesh neither deformed by it nor
+parented to it). Nothing is applied: the up, the turn, the scale to the height and the move are measured on the meshes
+at rest in the world and set as one matrix N on a new top Empty, <CID>-root, with the armature under it at its own
+matrix (an FBX's 0.01 and turn), so the actions' keys stay valid, those keying the armature object too; merged by
+distance as above; never decimated (over the poly budget is a WARN: a rigged mesh is kept). Without it the rig is
+dropped, as it always was.
 A rigging job's receipt (the catalogue's kind rig: Meshy's, path D) gives the provenance of the version whose rig-in file
 it rigged (<CID>-v<N>-rig-in.glb in its inputs) and a turn of 0 (rule rig-in: that file is the version, facing -Y).
 A record whose source file (--provenance's file or base) is not in model/source/ is refused before a version is taken.
@@ -32,7 +34,7 @@ Provenance: the receipt beside the file (<stem>.fal.json, model.provenance_from_
 file's name.
 It builds in model/.v<N>.part-<pid>/ and moves it into place as v<N> (the next free one when another import took v<N>):
     v<N>/<CID>-model-v<N>.blend   the mesh only, at an identity transform, in metres, images packed (--keep-rig: the
-                                  armature, holding N, its meshes and the file's actions)
+                                  <CID>-root Empty holding N, the armature under it, its meshes and the file's actions)
     v<N>/model.json               rig null, face null, proportions (a T-pose within 25 degrees) and checks.proportions
     v<N>/check/import.json        the facts: the source and its sha256 before and after, the rules used, triangles in
                                   and out, vertices merged, the box, the landmarks, the arm angle, head_to_height, the
@@ -45,7 +47,7 @@ It builds in model/.v<N>.part-<pid>/ and moves it into place as v<N> (the next f
 model/source/ is only read. A failed run leaves no v<N> (its part folder is removed, or by the next run).
 Prints the facts, then IMPORT <CID> v<N> ok, or IMPORT <CID> v<N> fail <why> when checks.proportions fails (both exit
 0: written), or IMPORT <CID> refused: <why> (exit 1; also on an error), or no such film or file (exit 2)."""
-import datetime, json, math, os, re, shutil, sys, time
+import datetime, json, math, os, shutil, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -66,7 +68,6 @@ VIEW = 512
 VIEWS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))
 WARNINGS = []                       # this import's (run() starts it empty)
 KEYS_AT = {}                        # this import's shape keys set above 0 in the file (join(): put back to 0)
-RIG_IN = re.compile(r'^(C\d+[a-z]?)-v([1-9]\d*)-rig-in\.glb$')   # the file a rigging job rigged (rig.py --path D --export)
 
 
 class Refused(Exception):
@@ -126,12 +127,12 @@ def cast_height(film, cid):
     return None, None
 
 
-def provenance(path, given):
+def provenance(path, given, cid):
     """(the provenance block, the turn its source gives as (degrees, rule) or None, where it came from): a rigging job's
     receipt gives the rigged version's (rigged_from())"""
     receipt = os.path.splitext(path)[0] + '.fal.json'
     if os.path.isfile(receipt):
-        rigged = rigged_from(receipt)
+        rigged = rigged_from(receipt, cid)
         if rigged:
             return rigged
         block = models.provenance_from_receipt(receipt)
@@ -149,31 +150,19 @@ def provenance(path, given):
     return {'kind': 'user', 'file': os.path.basename(path)}, None, 'user (no receipt, no --provenance)'
 
 
-def rigged_from(receipt):
-    """For a rigging job's receipt (its endpoint's catalogue kind is rig: Meshy's, path D's): (the provenance of the
-    version whose rig-in file it rigged, a turn of 0 (that file is the version, facing -Y), where it came from); the
-    job's cost is not a generation's: rig.py --path C makes it rig.paid. None for any other receipt. Refused when the
-    receipt names no rig-in file, or that version has no record here"""
+def rigged_from(receipt, cid):
+    """For a rigging job's receipt (Meshy's, path D's: models.rigged_from_receipt): (the provenance of the version whose
+    rig-in file it rigged, a turn of 0 (that file is the version, facing -Y), where it came from); the job's cost is not
+    a generation's: rig.py --path C makes it rig.paid. None for any other receipt. Refused when the receipt names no
+    rig-in file of cid's, or that version has no good record here"""
     try:
-        with open(receipt, encoding='utf-8') as fh:
-            r = json.load(fh)
-    except (OSError, ValueError):
-        return None                             # models.provenance_from_receipt says why
-    if ((fal.catalogue()['endpoints'].get(r.get('endpoint')) or {}).get('kind')) != 'rig':
-        return None
-    name = os.path.basename(receipt)
-    ins = [RIG_IN.match(os.path.basename(f)) for f in r.get('inputs') or [] if isinstance(f, str)]
-    got = [m for m in ins if m]
-    if len(got) != 1:
-        raise Refused(f'{name} is a rigging job\'s receipt, but names no rig-in file (<CID>-v<N>-rig-in.glb): the version '
-                      'it rigged gives the provenance')
-    n = int(got[0][2])
-    rec = os.path.join(os.path.dirname(os.path.dirname(receipt)), f'v{n}', 'model.json')
-    try:
-        block = models.load(rec)['provenance']
+        got = models.rigged_from_receipt(receipt, cid)
     except models.ModelError as e:
-        raise Refused(f'{name} rigged v{n}, whose record gives the provenance: {e}')
-    return block, (0, 'rig-in'), f'v{n}/model.json (the receipt {name} is a rigging job of v{n}\'s rig-in file)'
+        raise Refused(str(e))
+    if got is None:
+        return None
+    n, block = got
+    return block, (0, 'rig-in'), f'v{n}/model.json (the receipt {os.path.basename(receipt)} is a rigging job of v{n}\'s rig-in file)'
 
 
 # ---------------------------------------------------------------- Blender
@@ -291,12 +280,13 @@ def keys_rest(meshes):
 
 
 def keep_rig(new, name):
-    """--keep-rig: the file's one armature and the meshes it deforms, the rest removed (the importer's bone shapes
-    too). The armature at the top, its world matrix kept; each mesh its child at an identity transform, its vertices
-    (and shape keys) moved into the armature's space, so the Armature modifier deforms it as before; the meshes joined
-    into one when none has shape keys (a join keeps the groups, by name); every key at 0. Returns (the armature, its
-    meshes). Refused, one line, with no armature or more than one, with no mesh it deforms, and naming a mesh it does
-    not deform (it would not follow the rig)"""
+    """--keep-rig: the file's one armature, the meshes it deforms and the meshes parented to it (a hat on its head bone
+    rides it), the rest removed (the importer's bone shapes too). The armature at the top, its world matrix kept; each
+    mesh it deforms its child at an identity transform, its vertices (and shape keys) moved into the armature's space,
+    so the Armature modifier deforms it as before; those joined into one when none has shape keys (a join keeps the
+    groups, by name); a mesh parented to it kept as it is; every key at 0. Returns (the armature, the meshes it deforms,
+    the meshes parented to it). Refused, one line, with no armature or more than one, with no mesh it deforms, and
+    naming a mesh neither deformed by it nor parented to it (it would not follow the rig)"""
     arms = [o for o in new if o.type == 'ARMATURE']
     if not arms:
         raise Refused('the file has no armature: import it without --keep-rig, or rig it first')
@@ -308,13 +298,17 @@ def keep_rig(new, name):
     meshes = [o for o in new if o.type == 'MESH' and any(md.type == 'ARMATURE' and md.object == arm for md in o.modifiers)]
     if not meshes:
         raise Refused(f'no mesh in the file is deformed by its armature {arm.name}: import it without --keep-rig, or rig it first')
-    loose = sorted(o.name for o in new if o.type == 'MESH' and o not in meshes and o not in shapes)
+    riders = sorted((o for o in new if o.type == 'MESH' and o not in meshes and o.parent == arm), key=lambda o: o.name)
+    loose = sorted(o.name for o in new if o.type == 'MESH' and o not in meshes and o not in riders and o not in shapes)
     if loose:
-        raise Refused(f'meshes the armature does not deform would not follow the rig: {", ".join(loose)}; weight them '
-                      'to its bones, or remove them, and save the file again')
+        raise Refused(f'meshes neither deformed by the armature nor parented to it would not follow the rig: '
+                      f'{", ".join(loose)}; weight them to its bones, or parent them to it, and save the file again')
     mw = arm.matrix_world.copy()
+    worlds = {o: o.matrix_world.copy() for o in riders}
     arm.parent = None
     arm.matrix_world = mw
+    for o in riders:
+        o.matrix_world = worlds[o]
     for o in meshes:
         rel = mw.inverted() @ o.matrix_world
         if o.data.users > 1:
@@ -323,12 +317,13 @@ def keep_rig(new, name):
         o.parent, o.parent_type = arm, 'OBJECT'
         o.matrix_parent_inverse = Matrix.Identity(4)
         o.matrix_basis = Matrix.Identity(4)
+    for o in meshes + riders:
         unmark(o)
     for o in new:
-        if o is not arm and o not in meshes:
+        if o is not arm and o not in meshes and o not in riders:
             bpy.data.objects.remove(o)
     KEYS_AT.clear()
-    KEYS_AT.update(keys_at(meshes))
+    KEYS_AT.update(keys_at(meshes + riders))
     if len(meshes) > 1 and not any(key_names(o) for o in meshes):
         _active(meshes[0])
         for o in meshes:
@@ -337,9 +332,9 @@ def keep_rig(new, name):
         meshes = [bpy.context.view_layer.objects.active]
     for k, o in enumerate(meshes):
         o.name = o.data.name = name if len(meshes) == 1 else f'{name}-{k + 1:02d}'
-    keys_rest(meshes)
+    keys_rest(meshes + riders)
     bpy.context.view_layer.update()
-    return arm, sorted(meshes, key=lambda o: o.name)            # by name: rig.py --path C measures them in this order
+    return arm, sorted(meshes, key=lambda o: o.name), riders   # by name: rig.py --path C measures them in this order
 
 
 def rest_copy(meshes, name):
@@ -668,8 +663,9 @@ def turntable(mesh, path, height, v=None):
 
 
 # ---------------------------------------------------------------- the measures, the record
-def fit(p, height, st):
-    """(the facts, the proportions record or None, checks.proportions, the reason it fails or None)"""
+def fit(p, height, st, kept=False):
+    """(the facts, the proportions record or None, checks.proportions, the reason it fails or None); kept: a rig kept
+    (--keep-rig), whose not-a-T-pose line names #76, not the kit's paths"""
     L = meshfit.landmarks(p)
     angle = meshfit.tpose_angle(p, L)
     h2h = round(meshfit.head_to_height(L), 3)
@@ -678,7 +674,9 @@ def fit(p, height, st):
     facts = {'landmarks': {k: (round(v, 5) if isinstance(v, float) else v) for k, v in L.items()}, 'arm_angle_deg': angle,
              'head_to_height': {'value': h2h, 'style': want, 'band': band, 'head_by': L['head_by']}}
     if angle > meshfit.TPOSE:
-        why = (f'not a T-pose (arms {angle:.0f}° down): the rig paths need one; remake it with the style\'s prompt, or use '
+        why = (f'not a T-pose (arms {angle:.0f}° down): no landmark proportions for this kept rig (a creature, or a rig '
+               'with its own clips, is #76\'s)' if kept else
+               f'not a T-pose (arms {angle:.0f}° down): the rig paths need one; remake it with the style\'s prompt, or use '
                'path D (#34) or a rig of your own (path C, #13)')
         return facts, None, 'fail', why
     L = meshfit.bands(p, L)
@@ -691,13 +689,11 @@ def fit(p, height, st):
     return facts, (None if probs else rec), ('fail' if reasons else 'pass'), ('; '.join(reasons) or None)
 
 
-def pivot(arm):
-    """An empty at the origin with arm under it, for the turntable to turn (arm's own matrix is the import's N), the rig
-    at rest"""
-    arm.data.pose_position = 'REST'
+def pivot(root):
+    """An empty at the origin with root under it, for the turntable to turn (root's own matrix is the import's N)"""
     e = bpy.data.objects.new('turntable', None)
     bpy.context.collection.objects.link(e)
-    arm.parent = e
+    root.parent = e
     return e
 
 
@@ -729,7 +725,7 @@ def run(A):
         st = film_style(film, A.style)[0]
     except (models.styles.NoStyle, models.styles.StyleError) as e:
         raise Refused(str(e))
-    prov, cat_turn, prov_from = provenance(src, A.provenance)
+    prov, cat_turn, prov_from = provenance(src, A.provenance, A.cid)
     record = {'id': A.cid, 'name': models.cast_name(os.path.dirname(d))[:40], 'kind': 'character', 'version': 1,
               'made': datetime.date.today().isoformat(), 'height': round(height, 4),
               'style': {'id': st['id'], 'version': st['version']}, 'provenance': prov, 'rig': None, 'face': None,
@@ -750,7 +746,7 @@ def run(A):
         raise
 
 
-def plain(A, new, height, st, cat_turn, actions):
+def plain(A, new, height, st, cat_turn):
     """The import's steps on the file's meshes joined into one (join(): the rig dropped): {the facts build() writes, the
     objects to save, the object the turntable turns}"""
     mesh = join(new, f'{A.cid}-model')
@@ -769,40 +765,52 @@ def plain(A, new, height, st, cat_turn, actions):
 
 
 def rigged(A, new, height, st, cat_turn, actions):
-    """--keep-rig's steps (keep_rig()): the up and turn, the box and the landmarks measured on the meshes at rest in the
-    world (rest_copy()); merged by distance as plain() merges; never decimated (a WARN over the poly budget); the
-    normalising matrix N (the turn, the scale to the height, the move) set on the armature object over its own, applied
-    to nothing. Returns plain()'s dict, with the rig block"""
-    arm, meshes = keep_rig(new, f'{A.cid}-model')
-    tris_in = sum(tris(o) for o in meshes)
-    probe = rest_copy(meshes, 'probe')
+    """--keep-rig's steps (keep_rig()), with the rig at rest: the up and turn, the box and the landmarks measured on the
+    meshes in the world (rest_copy()); merged by distance as plain() merges; never decimated (a WARN over the poly
+    budget); the normalising matrix N (the turn, the scale to the height, the move) set on a new top Empty,
+    <CID>-root, with the armature under it at its own matrix (an FBX's 0.01 and turn), applied to nothing: a clip that
+    keys the armature object keys it under the root. Returns plain()'s dict, with the rig block"""
+    arm, meshes, riders = keep_rig(new, f'{A.cid}-model')
+    arm.data.pose_position = 'REST'                            # a mesh parented to a bone at its rest place
+    bpy.context.view_layer.update()
+    every = meshes + riders
+    tris_in = sum(tris(o) for o in every)
+    probe = rest_copy(every, 'probe')
     up, turn = orient(probe, A, cat_turn)
     R3 = meshfit.rot_z(turn['deg']) @ meshfit.rot_x(up['deg'])
-    k = float(arm.matrix_world.to_scale()[0])                   # the file's own (an FBX's 0.01): the meshes' units to the world's
-    merged = sum(merge(o, MERGE_M * float(np.ptp(verts(probe)[:, 2])) / height / k) for o in meshes)
+    far = MERGE_M * float(np.ptp(verts(probe)[:, 2])) / height  # in the file's world; each mesh's own units below
+    merged = sum(merge(o, far / float(o.matrix_world.to_scale()[0])) for o in every)
     drop(probe)
-    merged_open = summed(openness(o) for o in meshes)
+    merged_open = summed(openness(o) for o in every)
     budget = int(st['modelling']['poly_budget'])
-    n = sum(tris(o) for o in meshes)
+    n = sum(tris(o) for o in every)
     if n > budget:
         warn(f'{n:,} triangles, over the style\'s poly budget of {budget:,}, kept: a rigged mesh (decimating would change '
              'its weights)')
-    opened = open_warn(summed(openness(o) for o in meshes))
-    probe = rest_copy(meshes, 'probe')
+    opened = open_warn(summed(openness(o) for o in every))
+    probe = rest_copy(every, 'probe')
     transform(probe, R3)
     vr = verts(probe)
     p = place(probe, height)
     v = verts(probe)
     drop(probe)
     s = float(np.ptp(v[:, 2]) / np.ptp(vr[:, 2]))
-    arm.matrix_world = (Matrix.Translation(v.min(0) - s * vr.min(0)) @ Matrix.Diagonal((s, s, s, 1.0))
-                        @ Matrix([list(r) for r in R3]).to_4x4() @ arm.matrix_world)
+    root = bpy.data.objects.new(f'{A.cid}-root', None)
+    bpy.context.collection.objects.link(root)
+    root.matrix_world = (Matrix.Translation(v.min(0) - s * vr.min(0)) @ Matrix.Diagonal((s, s, s, 1.0))
+                         @ Matrix([list(r) for r in R3]).to_4x4())
+    own = arm.matrix_world.copy()
+    arm.parent = root
+    arm.matrix_parent_inverse = Matrix.Identity(4)
+    arm.matrix_basis = own
     bpy.context.view_layer.update()
-    got = [textures(o, st['materials']['texture_filter']) for o in meshes]
-    moves = {key: round(m * s * k, 6) for o in meshes for key, m in key_moves(o).items()}   # in metres, as plain()'s
+    got = [textures(o, st['materials']['texture_filter']) for o in every]
+    moves = {key: round(m * float(o.matrix_world.to_scale()[0]), 6) for o in every for key, m in key_moves(o).items()}   # in metres, as plain()'s
+    rig = rig_facts(root, arm, meshes, riders, actions, dict(scale=s, turn_z=turn['deg'], up_x=up['deg']))
+    arm.data.pose_position = 'POSE'
     return dict(tris_in=tris_in, up=up, turn=turn, merged=merged, merged_open=merged_open, budget=budget, passes=[],
-                opened=opened, p=p, tex=(sum(g[0] for g in got), sum(g[1] for g in got), [m for g in got for m in g[2]]), v=v, tris_out=n, shape_keys=moves,
-                saved={arm, *meshes, *actions}, spin=arm, rig=rig_facts(arm, meshes, actions, s * k))
+                opened=opened, p=p, tex=(sum(g[0] for g in got), sum(g[1] for g in got), [m for g in got for m in g[2]]),
+                v=v, tris_out=n, shape_keys=moves, saved={root, arm, *every, *actions}, spin=root, rig=rig)
 
 
 def summed(counts):
@@ -819,33 +827,56 @@ def open_warn(opened):
     return opened
 
 
-def rig_facts(arm, meshes, actions, scale):
-    """check/import.json's rig block (#13's path C and #76's own rigs read it): the armature's name, its bones (parent,
-    rest head and tail in the world, m, deform), the meshes it deforms (vertices, shape keys, skinning: dqs when the
-    Armature modifier preserves volume), the actions (frame range, the root bone's motion over it: forward (-y), side
-    (x) and up, m), and the normalising matrix on the armature object, with its scale (the file's units to metres)"""
+def rig_facts(root, arm, meshes, riders, actions, norm):
+    """check/import.json's rig block (#13's path C and #76's own rigs read it): the root Empty's and the armature's
+    names, its bones (parent, rest head and tail in the world, m, deform), the meshes it deforms (vertices, shape keys,
+    skinning: dqs when the Armature modifier preserves volume) and those parented to it (the bone each rides), the
+    actions (frame range, the channels keying the armature object itself, how many bones they key, the root bone's
+    motion over it in the world: forward (-y), side (x) and up, m), and normalise: the root's scale, turn about z, up
+    turn about x and offset (m), its matrix, the armature's own matrix under it, and metres per mesh unit"""
     w = arm.matrix_world.copy()
     pt = lambda c: [round(float(x), 5) for x in c]
+    rows = lambda M: [[round(float(x), 6) for x in r] for r in M]
     deform = lambda o: next((md for md in o.modifiers if md.type == 'ARMATURE' and md.object == arm), None)
-    return {'armature': arm.name,
+    return {'root': root.name, 'armature': arm.name,
             'bones': {b.name: {'parent': b.parent.name if b.parent else None, 'head': pt(w @ b.head_local),
                                'tail': pt(w @ b.tail_local), 'deform': b.use_deform} for b in arm.data.bones},
             'meshes': {o.name: {'vertices': len(o.data.vertices), 'shape_keys': len(key_names(o)),
                                 'skinning': 'dqs' if deform(o).use_deform_preserve_volume else 'lbs'} for o in meshes},
-            'actions': {a.name: {'frames': [int(a.frame_range[0]), int(a.frame_range[1])], 'root_motion': root_motion(arm, a)}
-                        for a in actions},
-            'normalise': {'matrix': [[round(float(x), 6) for x in r] for r in w], 'scale': round(scale, 6)}}
+            'riders': {o.name: {'vertices': len(o.data.vertices), 'shape_keys': len(key_names(o)),
+                                'rides': o.parent_bone if o.parent_type == 'BONE' else arm.name} for o in riders},
+            'actions': {a.name: dict(channels(a), frames=[int(a.frame_range[0]), int(a.frame_range[1])],
+                                     root_motion=root_motion(arm, a)) for a in actions},
+            'normalise': {'scale': round(norm['scale'], 6), 'turn_z': norm['turn_z'], 'up_x': norm['up_x'],
+                          'offset': pt(root.matrix_world.translation), 'matrix': rows(root.matrix_world),
+                          'armature_matrix': rows(arm.matrix_basis),
+                          'metres_per_unit': round(float(w.to_scale()[0]), 6)}}
+
+
+def channels(action):
+    """{object_channels: the data paths keying the armature object itself (location, rotation ...: under the root, so
+    they stay valid), bones_keyed: how many bones it keys}; Blender 5's slotted actions keep their F-curves in channel
+    bags, an older one in action.fcurves"""
+    try:
+        curves = list(action.fcurves)
+    except AttributeError:
+        curves = [fc for layer in action.layers for strip in layer.strips for cb in strip.channelbags for fc in cb.fcurves]
+    paths = {fc.data_path for fc in curves}
+    bones = {p.split('"')[1] for p in paths if p.startswith('pose.bones["')}
+    return {'object_channels': sorted(p for p in paths if not p.startswith('pose.bones[')), 'bones_keyed': len(bones)}
 
 
 def root_motion(arm, action):
-    """The root bone's head over the action, first frame to last, in the world (m): {forward (-y), side (x), up}; the
-    armature's own action and frame put back, and its matrix"""
+    """The root bone's head over the action, first frame to last, in the world, the kit's frame (the root Empty's N
+    above the armature, so the armature object's own keys are measured too; m): {forward (-y), side (x), up}; the
+    armature's own action, frame, pose position and matrix put back"""
     roots = [pb for pb in arm.pose.bones if pb.parent is None]
     if not roots:
         return None
-    sc, w = bpy.context.scene, arm.matrix_world.copy()
+    sc, basis, pos = bpy.context.scene, arm.matrix_basis.copy(), arm.data.pose_position
     ad = arm.animation_data or arm.animation_data_create()
     was, frame = ad.action, sc.frame_current
+    arm.data.pose_position = 'POSE'
     ad.action = action
     if getattr(ad, 'action_slot', True) is None:               # Blender 4.4+: a slotted action plays through a slot
         ad.action_slot = next((x for x in action.slots if x.target_id_type == 'OBJECT'), None)
@@ -856,7 +887,8 @@ def root_motion(arm, action):
     a, b = at(action.frame_range[0]), at(action.frame_range[1])
     ad.action = was
     sc.frame_set(frame)
-    arm.matrix_world = w
+    arm.matrix_basis, arm.data.pose_position = basis, pos
+    bpy.context.view_layer.update()
     return {'forward': round(float(a.y - b.y), 5), 'side': round(float(b.x - a.x), 5), 'up': round(float(b.z - a.z), 5)}
 
 
@@ -865,7 +897,8 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
         bpy.data.objects.remove(o)
     had = set(bpy.data.actions)
     new, importer = import_file(src)
-    S = (rigged if A.keep_rig else plain)(A, new, height, st, cat_turn, [a for a in bpy.data.actions if a not in had])
+    S = (rigged(A, new, height, st, cat_turn, [a for a in bpy.data.actions if a not in had]) if A.keep_rig
+         else plain(A, new, height, st, cat_turn))
     if S['rig'] is not None:
         receipt = os.path.splitext(src)[0] + '.fal.json'
         S['rig']['receipt'] = os.path.basename(receipt) if os.path.isfile(receipt) else None
@@ -874,10 +907,14 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
     boundary, edges, loose = S['opened']
     filt = st['materials']['texture_filter']
     filtered, packed, missing = S['tex']
-    facts, rec, check, why = fit(p, height, st)
+    facts, rec, check, why = fit(p, height, st, S['rig'] is not None)
     record.update(version=n, proportions=rec, checks=dict(record['checks'], proportions=check))
     blend = os.path.join(part, f'{A.cid}-model-v{n}.blend')
     bpy.data.libraries.write(blend, S['saved'], fake_user=True)
+    if S['rig'] is not None:
+        for o in S['saved']:
+            if getattr(o, 'type', None) == 'ARMATURE':
+                o.data.pose_position = 'REST'                   # the turntable shows the rig at rest
     spin = S['spin'] if S['rig'] is None else pivot(S['spin'])
     views = turntable(spin, os.path.join(part, 'turntable.png'), height, v)
     for name, share in views.items():
@@ -913,7 +950,7 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
         print(f'IMPORT {k} {json.dumps(info[k], ensure_ascii=False)}')
     if S['rig'] is not None:
         rig = S['rig']
-        print(f'IMPORT rig {json.dumps(dict(armature=rig["armature"], bones=len(rig["bones"]), meshes=rig["meshes"], actions=rig["actions"], scale=rig["normalise"]["scale"]), ensure_ascii=False)}')
+        print(f'IMPORT rig {json.dumps(dict(root=rig["root"], armature=rig["armature"], bones=len(rig["bones"]), meshes=rig["meshes"], riders=rig["riders"], actions=rig["actions"], normalise={k: rig["normalise"][k] for k in ("scale", "turn_z", "up_x", "offset", "metres_per_unit")}), ensure_ascii=False)}')
     print(f'IMPORT folder {os.path.relpath(final, film)}')
     if problems:
         raise Refused('the written model.json has problems: ' + '; '.join(problems))
