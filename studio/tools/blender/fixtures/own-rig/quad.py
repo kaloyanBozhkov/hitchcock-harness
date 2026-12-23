@@ -16,6 +16,7 @@ The clips, at 24 fps:
     Sit   frames 1-25, a one-shot: the hips go down, the hind legs fold under them, held at the end
     Wag   frames 1-13, the tail alone, side to side: a loop for the over layer
     Fly   frames 1-25, an ungrounded hop: the body HOP m up and down, the legs tucked (grounded false)
+--loose adds Ball, a mesh parented to nothing, which the import refuses by name.
 Writes <out>/<name>.blend, <name>.glb (export_animation_mode ACTIONS) and <name>.fbx (every action baked, no leaf
 bones). Prints its bones, each clip and QUAD <out>/<name> ok."""
 import math, os, sys
@@ -49,6 +50,8 @@ def argv():
     ap.add_argument('--out', required=True, help='the folder to write into (a film\'s cast/<CID>-<name>/model/source/)')
     ap.add_argument('--name', default='quad', help='the files\' stem (default quad)')
     ap.add_argument('--root', choices=('bone', 'object'), default='bone', help='where Walk\'s root motion is keyed')
+    ap.add_argument('--loose', action='store_true', help='a mesh of its own beside the dog, parented to nothing (the '
+                    'import refuses it by name)')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 
@@ -204,6 +207,11 @@ def main():
     sc = bpy.context.scene
     sc.render.fps, sc.render.fps_base = FPS, 1.0
     mesh, arm, ring = body(), rig(), collar()
+    if A.loose:
+        ball = bpy.data.objects.new('Ball', bpy.data.meshes.new('Ball'))
+        bm = bmesh.new(); bmesh.ops.create_cube(bm, size=0.1); bm.to_mesh(ball.data); bm.free()
+        ball.location = (0.3, -0.5, 0.05)
+        bpy.context.collection.objects.link(ball)
     mesh.parent = arm
     mesh.modifiers.new('Armature', 'ARMATURE').object = arm
     ring.parent, ring.parent_type, ring.parent_bone = arm, 'BONE', 'Neck'
@@ -221,7 +229,7 @@ def main():
     bpy.ops.wm.save_as_mainfile(filepath=stem + '.blend', check_existing=False)
     for o in bpy.context.selected_objects:
         o.select_set(False)
-    for o in (mesh, arm, ring):
+    for o in [mesh, arm, ring] + ([bpy.data.objects['Ball']] if A.loose else []):
         o.select_set(True)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.export_scene.gltf(filepath=stem + '.glb', export_format='GLB', use_selection=True, export_animations=True,
