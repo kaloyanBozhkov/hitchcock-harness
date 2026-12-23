@@ -1233,7 +1233,8 @@ def kit_groups(mesh, arm, gmap):
 def rest_correction(arm, rest, target, drive, at):
     """Path C's rest correction: the pose that turns the rig from its own rest pose (rest: the kit joints read from it)
     into the kit's (target: its arms hung, its legs straight down), each mapped chain turned about its joints, the rest
-    left. Each kit bone's turn in the world is its parent's and the least turn that lays its joint line on the target's;
+    left. Each kit bone's turn in the world is its parent's and the least turn that lays its joint line on the target's
+    (a thigh's: its hip-to-ankle line, so the leg turns whole and the shin and foot ride it);
     each driven bone (drive: kit bone to rig bone) is posed to it, parents first. Returns ({kit bone: {bone, quaternion
     (w, x, y, z: the driven bone's pose rotation, its own frame), deg}}, how far the posed joint heads (at: kit bone to
     the rig bone at its head) are from the target's (m)). The pose is cleared after: the author's rest pose and weights are never applied or rewritten"""
@@ -1245,9 +1246,10 @@ def rest_correction(arm, rest, target, drive, at):
     turn = {}
     for k, (_, _, parent) in body.BONES.items():               # parents first
         up = turn.get(parent, Quaternion())
-        if k in TURNED:
-            d = up @ (Vector(rest[k][1]) - Vector(rest[k][0]))
-            turn[k] = d.rotation_difference(Vector(target[k][1]) - Vector(target[k][0])) @ up
+        if k in TURNED:                                        # a leg turns whole, about the hip-to-ankle line
+            end = 'shin.' + k[-1] if k.startswith('thigh.') else k
+            d = up @ (Vector(rest[end][1]) - Vector(rest[k][0]))
+            turn[k] = d.rotation_difference(Vector(target[end][1]) - Vector(target[k][0])) @ up
         else:
             turn[k] = up
     out = {}
