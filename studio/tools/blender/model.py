@@ -13,6 +13,7 @@ tools/blender/README.md, Models.
     python tools/blender/model.py hand-in <id | models/<id> folder>
     python tools/blender/model.py pick <film> <CID> <N>
     python tools/blender/model.py clips <film> <CID> <N> [--set <verb>=<action> ...] [--drop <verb> ...] [--stride <verb>=<m> ...]
+        [--loop <verb>=yes|no ...]
 
 check prints "ok: <id> <name> v<n> (<file>)" (a cast list: "ok: cast list, <n> tags (<file>)"), or every problem, one
 "<file>: <key>: <problem>" line each. A file named cast.json is checked as a cast list. A model.json in a model folder
@@ -38,7 +39,8 @@ next pick-model-v<k>.png when there is one (the newest is the pick; one is never
 sheet's pick.png and pick-v<k>.png are never touched.
 clips prints an own rig's clip table (rig.kind own, #76: import_model.py --own writes a first guess), one "<verb>
 <action> (loop, stride 0.5 m, ...)" line each, and with --set (the clip made afresh from its action's import facts),
---drop or --stride edits it in place, the record checked whole before it is written; refused once blender/cast.json
+--drop, --stride or --loop (a clip the import's seam called a one-shot played as a loop, or back: clip_check.py then
+measures its seam) edits it in place, the record checked whole before it is written; refused once blender/cast.json
 pins the version (a change is then a new version: import again). Only the table changes, never the mesh or the rig.
 Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cast list; pick: no turntable; clips: no
 such version).
@@ -70,7 +72,7 @@ such version).
     draft_clips(actions, given, strides) -> {verb: clip}   the import's first clip table (import_model.py --own)
     pairs(given, what, value) -> {verb: x}     ["verb=x", ...] parsed (--clip, --set, --stride)
     clip_line(verb, clip) -> str               "walk Walk (loop, stride 0.5 m)"
-    edit_clips(film, cid, n, put, drop, strides) -> record   clips' edit; ModelError once the version is pinned
+    edit_clips(film, cid, n, put, drop, strides, loops) -> record   clips' edit; ModelError once the version is pinned
     file_sum(path) -> "sha256:<hex>"           a file's sum (hand-in's, import_model.py's)
     cast_list(film) -> dict                    blender/cast.json's cast, when it has no problems; NoModel, ModelError
     film_problems(film) -> [(file, [problems])]   every model and the cast list of a film, with the film's own checks
@@ -852,8 +854,15 @@ def pairs(given, what, value=str):
                 raise ValueError
             out[verb] = value(x)
         except ValueError:
-            raise ModelError(f'{what} {g}: verb=<{"metres" if value is float else "action"}> is wanted')
+            raise ModelError(f'{what} {g}: verb=<{"metres" if value is float else "yes|no" if value is yes_no else "action"}> is wanted')
     return out
+
+
+def yes_no(x):
+    """--loop's value: yes or no as True or False (ValueError for anything else)"""
+    if x not in ('yes', 'no'):
+        raise ValueError(x)
+    return x == 'yes'
 
 
 def clip_line(verb, c):
@@ -864,9 +873,9 @@ def clip_line(verb, c):
     return f'{verb} {c.get("action")} ({", ".join(x for x in said if x)})'
 
 
-def edit_clips(film, cid, k, put=None, drop=None, strides=None):
+def edit_clips(film, cid, k, put=None, drop=None, strides=None, loops=None):
     """An own rig's clip table edited in place (put: {verb: action}, each clip made afresh from its action's import
-    facts; drop: [verb]; strides: {verb: metres}); the record checked whole before it is written. Refused (ModelError)
+    facts; drop: [verb]; strides: {verb: metres}; loops: {verb: True | False}); the record checked whole before it is written. Refused (ModelError)
     once the version is pinned in blender/cast.json (from then on a change is a new version), for a walk or run set to an
     action that travels and was not stripped (the import makes walks and runs in place: import again), when the cast list has
     problems (a pin cannot be told), and without its import facts. A film version has no approval of its own (a
@@ -879,7 +888,7 @@ def edit_clips(film, cid, k, put=None, drop=None, strides=None):
     rig = data.get('rig') or {}
     if rig.get('kind') != 'own':
         raise ModelError(f'{cid} v{k} is not an own rig (rig {rig.get("kind") or "null"}): only an own rig has a clip table')
-    if not (put or drop or strides):
+    if not (put or drop or strides or loops):
         return data
     pins = {}
     if os.path.isfile(cast_file(film)):
@@ -917,6 +926,10 @@ def edit_clips(film, cid, k, put=None, drop=None, strides=None):
         if verb not in clips:
             raise ModelError(f'--stride {verb}={n(m)}: no {verb} clip (its clips: {", ".join(clips)})')
         clips[verb] = dict(clips[verb], stride=m)
+    for verb, on in (loops or {}).items():
+        if verb not in clips:
+            raise ModelError(f'--loop {verb}={"yes" if on else "no"}: no {verb} clip (its clips: {", ".join(clips)})')
+        clips[verb] = {k_: v for k_, v in dict(clips[verb], loop=on).items() if not (on and k_ == 'hold_last')}
     out = dict(data, rig=dict(rig, clips=clips))
     probs = problems(out, path)
     if probs:
@@ -1506,7 +1519,8 @@ def _clips(A):
         print(f'no such film: {A.film}', file=sys.stderr)
         return 2
     try:
-        data = edit_clips(A.film, A.cid, A.n, pairs(A.set, '--set'), A.drop, pairs(A.stride, '--stride', float))
+        data = edit_clips(A.film, A.cid, A.n, pairs(A.set, '--set'), A.drop, pairs(A.stride, '--stride', float),
+                          pairs(A.loop, '--loop', yes_no))
     except NoModel as e:
         print(e, file=sys.stderr)
         return 2
@@ -1515,7 +1529,7 @@ def _clips(A):
         return 1
     for verb, c in data['rig']['clips'].items():
         print(clip_line(verb, c))
-    print(f'clips {A.cid} v{A.n} ' + ('written' if A.set or A.drop or A.stride else 'ok'))
+    print(f'clips {A.cid} v{A.n} ' + ('written' if A.set or A.drop or A.stride or A.loop else 'ok'))
     return 0
 
 
@@ -1565,6 +1579,7 @@ def main():
     p.add_argument('--set', action='append', metavar='VERB=ACTION', help='the verb plays this action (made afresh from its import facts)')
     p.add_argument('--drop', action='append', metavar='VERB', help='the verb\'s clip removed (idle stays)')
     p.add_argument('--stride', action='append', metavar='VERB=M', help='the clip\'s metres per cycle at the model\'s height')
+    p.add_argument('--loop', action='append', metavar='VERB=yes|no', help='the clip plays as a loop, or as a one-shot')
     A = ap.parse_args()
 
     if A.command == 'clips':
