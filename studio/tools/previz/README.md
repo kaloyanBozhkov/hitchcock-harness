@@ -236,7 +236,8 @@ goes into its proportions, in the grey previz and the beauty pass alike; without
 and says `previz kit: <TAG>: model <CID> v<N> has no check/extents.json: the grey parts' radii (...)`. A
 figure without proportions builds and keys as before, apart from the moves #66 fixed (look_at, turn, walk's feet, lie): `golden.py` checks its
 keys, rest bones, parts, sampled pose, cameras, facts and printed lines (WARN lines too) against the captures in
-`fixtures/golden/`, made at the #66 commits, at tolerance 0; `--report <out.json>` lists every difference, grouped (a channel's changed key count, float noise of 1e-6 or less apart). That is the guarantee; the
+`fixtures/golden/`, made at the #66 commits, at tolerance 0 (and `g_dog.json`, an own rig's, #93: its film from
+`examples/own-rig/g_dog.py`'s recipe, the quad fixture built and imported afresh); `--report <out.json>` lists every difference, grouped (a channel's changed key count, float noise of 1e-6 or less apart). That is the guarantee; the
 rendered stills are not (EEVEE on the Mac does not render the same pixels from run to run, so a still's hash is no test). On a fitted figure `sit()` lets the feet
 hang when the floor is out of the legs' reach, `walk()`'s default step and lift follow its leg, and `reach()` past the arm's
 reach prints `previz kit: WARN <FIG> reach at <t>s is <d> m past its <side> arm's reach` (the key is still the asked point).

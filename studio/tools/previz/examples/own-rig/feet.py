@@ -71,17 +71,24 @@ def report(tag, t0, t1, trace=False):
 
 
 def stall(tag, t0, t1):
-    """a loop that holds a frame at its wrap (a stall): every frame of a walk's steady part, the most any bone of the rig
-    turns from the frame before (armature space, degrees); a frame whose step is under a tenth of the median is a stall.
-    Prints STALL <tag> <t0>-<t1> s: the stalls (their frames), the smallest step and the median"""
-    e = FIGS[tag]; rig = e['rig']
+    """a loop that holds a frame at its wrap (a stall): the walk clip's action (the appended copy the strips play) at its
+    loop point against its first frame (the most any curve differs: 0 when the loop is closed there), and every frame of
+    a walk's steady part as played, the most any bone turns from the frame before (armature space, degrees); a frame
+    under 0.05 deg is a held frame. Prints STALL <tag> <t0>-<t1> s: the loop point, the held frames, the smallest step"""
+    from kit.cast import action_curves
+    e = FIGS[tag]; rig = e['rig']; f = e['facts'][e['record']['clips']['walk']['action']]
+    a0 = f['frames'][0]; at = a0 + (f.get('cycle_frames') or f['frames'][1] - a0); act = e['actions']['walk']
+    gap = max((abs(fc.evaluate(at) - fc.evaluate(a0)) for fc in action_curves(act)), default=0.0)
+    last = max((abs(fc.evaluate(at - 1) - fc.evaluate(a0)) for fc in action_curves(act)), default=0.0)   # what an open loop held
     lo, hi = F(t0 + clips.XFADE + 0.25), F(t1 - clips.XFADE - 0.25); prev, steps = None, []
-    for f in range(lo, hi + 1):
-        S.sc.frame_set(f); q = {pb.name: pb.matrix.to_quaternion() for pb in rig.pose.bones}
+    for fr in range(lo, hi + 1):
+        S.sc.frame_set(fr); q = {pb.name: pb.matrix.to_quaternion() for pb in rig.pose.bones}
         if prev is not None:
-            steps.append((max(math.degrees(prev[k].rotation_difference(v).angle) for k, v in q.items()), f))
+            steps.append((max(math.degrees(prev[k].rotation_difference(v).angle) for k, v in q.items()), fr))
         prev = q
-    med = sorted(s for s, f in steps)[len(steps) // 2]; low = [f for s, f in steps if s < 0.1 * med]
-    print('STALL %s %.2f-%.2f s: %d stall frame(s)%s; the smallest step %.3f deg (frame %d), the median %.3f deg' % (
-        tag, t0, t1, len(low), (' at ' + ', '.join(map(str, low[:12]))) if low else '', min(steps)[0], min(steps)[1], med))
-    return low
+    held = [fr for s, fr in steps if s < 0.05]
+    print('STALL %s %.2f-%.2f s: walk loop point %s at frame %g, its curves %.5f off the first frame\'s (the last frame %.5f); '
+          '%d held frame(s)%s in %d played; the smallest step %.3f deg (frame %d)' % (tag, t0, t1, f.get('loop_point'), at, gap, last, len(held),
+                                                                  (' at ' + ', '.join(map(str, held[:12]))) if held else '',
+                                                                  len(steps), min(steps)[0], min(steps)[1]))
+    return held

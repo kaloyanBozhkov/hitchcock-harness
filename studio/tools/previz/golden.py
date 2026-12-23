@@ -4,7 +4,7 @@ figure's previz exactly as it was. Run as the Blender script, the scene named af
         --capture <out.json> | --compare <golden.json> [--pose-tol <m>] [--report <out.json>] [the scene's own flags]
 From the sandbox, through the Mac's runner: python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/golden.py -- ...
 It builds the scene with reuse off (PREVIZ_NO_REUSE=1), writes the film's previz/film.json when it has none (a copy of
-examples/minimal/film.json), and takes the scene's run() over: the real run() in --facts mode, then the capture:
+the film.json beside the scene, else of examples/minimal/film.json), and takes the scene's run() over: the real run() in --facts mode, then the capture:
   - every key (frame, value, both handles, interpolation) of each figure's armature, pose bones, IK targets and poles; for an
     own rig (#76) its root's keys, its armature's rest bones, its NLA strips (action, frames, scale, repeat, blend,
     extrapolation, influence keys) and its meshes' hashes, so a previz capture and a --beauty one compare as the same
@@ -262,9 +262,9 @@ if arg('--report') and not arg('--compare'):
     sys.exit('golden: --report <out.json> goes with --compare')
 SCENE = os.path.abspath(arg('--scene'))
 fj = os.path.join(os.path.abspath(arg('--film')), 'previz', 'film.json')
-if not os.path.exists(fj):
-    os.makedirs(os.path.dirname(fj), exist_ok=True)
-    with open(MINIMAL) as a, open(fj, 'w') as b: b.write(a.read())
+if not os.path.exists(fj):                    # the scene's own film.json beside it (examples/own-rig/), else the minimal example's
+    os.makedirs(os.path.dirname(fj), exist_ok=True); own = os.path.join(os.path.dirname(SCENE), 'film.json')
+    with open(own if os.path.isfile(own) else MINIMAL) as a, open(fj, 'w') as b: b.write(a.read())
 TEE = Tee(sys.stdout); sys.stdout = TEE
 REAL_RUN = output.run
 kit.run = output.run = take_over
