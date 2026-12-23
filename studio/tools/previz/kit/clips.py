@@ -426,7 +426,8 @@ def look_at(fig, t, point, hold=None, neck=None, max_yaw=None, max_pitch=None):
     a hold at or before t is refused. An own rig: a Damped Track on its look bone (and on its neck, which takes neck of the
     turn, default NECK) toward a target riding the figure, aimed from look.eyes and corrected on the posed rig until the
     gaze is within AIM_DEG (at most 6 passes), and with a hold again every HOLD_STEP frames through it (the clip still
-    turns the head under the look); a point past max_yaw / max_pitch (default its record's, from the way its
+    turns the head under the look), within max_yaw / max_pitch of the clip's gaze at t (a WARN at the first step past
+    them; a look clamped at t is not re-aimed); a point past max_yaw / max_pitch (default its record's, from the way its
     clip holds the head) is looked at as far as they go, with #66a's WARN. A look that starts before the one before has
     eased out takes over from it at its start. Without rig.look it is refused. A stand-in: its head turned (within
     max_yaw and max_pitch, default 60 and 35). Returns (yaw, pitch): the turn in degrees from the way it looked without
@@ -653,7 +654,7 @@ def _gaze(e):
 def _aim(e, t, point, hold, neck=None, max_yaw=None, max_pitch=None):
     import bpy
     from mathutils import Vector, Quaternion
-    from .core import S, F, fcurve
+    from .core import S, F, sec, fcurve
     key = e['arm'].name; look = e['record'].get('look') or {}; r = _rest(e)
     if r['bone'] is None or r['eyes'] is None or r['axis'] is None:
         _stop("%s (own rig) has no look bone and eyes: look_at() turns rig.look's bone to aim rig.look's eyes; add them to "
@@ -701,12 +702,19 @@ def _aim(e, t, point, hold, neck=None, max_yaw=None, max_pitch=None):
         print('previz kit: WARN %s look at %.2fs is %.1f deg %s' % (key, t, off, 'past its neck\'s turn' if clamped else 'off after 6 passes'))
     if hold is not None:
         for bn, tg in looks: tg.keyframe_insert('location', frame=F(hold))
-        fh = F(hold)                                           # kept on its point through the hold: the clip's own turns
-        for fr in list(range(f + HOLD_STEP, fh, HOLD_STEP)) + [fh]:   # of the head would carry the gaze off it
-            for i in range(3):
+        fh = F(hold); said = False                             # kept on its point through the hold: the clip's own turns
+        for fr in ([] if clamped else list(range(f + HOLD_STEP, fh, HOLD_STEP)) + [fh]):   # of the head would carry it off;
+            for i in range(3):                                 # within max_yaw / max_pitch of the clip's gaze at t (base)
                 S.sc.frame_set(fr); bpy.context.view_layer.update(); h, ey, g = _gaze(e)
-                if math.degrees(g.angle(aim - ey, 0.0)) < AIM_DEG: break
-                q = g.rotation_difference(aim - ey); w = arm.matrix_world @ lead.location
+                Er = arm.matrix_world.to_3x3().normalized(); d = aim - ey
+                y2, p2, c2 = clamp_look(base, yaw_pitch(Er.inverted() @ d), my, mp)
+                if c2:
+                    y_, p_ = math.radians(y2), math.radians(p2); d = Er @ Vector((math.sin(y_) * math.cos(p_), -math.cos(y_) * math.cos(p_), math.sin(p_))) * d.length
+                    if not said:
+                        said = True; off = math.degrees(g.angle(aim - ey, 0.0))
+                        print('previz kit: WARN %s look at %.2fs is %.1f deg past its neck\'s turn at %.2fs (its hold)' % (key, t, off, sec(fr)))
+                if math.degrees(g.angle(d, 0.0)) < AIM_DEG: break
+                q = g.rotation_difference(d); w = arm.matrix_world @ lead.location
                 lead.location = Ei() @ (h + q @ (w - h)); lead.keyframe_insert('location', frame=fr)
         lead.keyframe_insert('["look"]', frame=fh); lead['look'] = 0.0; lead.keyframe_insert('["look"]', frame=F(hold + LOOK_EASE))
     return round((yaw - base[0] + 180) % 360 - 180, 2), round(pitch - base[1], 2)

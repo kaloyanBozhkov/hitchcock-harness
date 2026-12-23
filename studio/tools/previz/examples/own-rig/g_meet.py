@@ -6,7 +6,8 @@ yard L01), copied into the film when it has none; the film is g_dog.py's (its re
         [--beauty draft] [--check | --facts | --panels | --project <shot> t1,t2 | --res 270] [--looks] [--try hold|past]
 --looks prints each look's LOOK line (looks.py) at the middle of the looks and stops. --try hold gives the dog a ball to
 hold from 0.5 s (hold(): refused on a dog whose model.json has no rig.hold; on its mouth's bone when it has one); --try
-past adds a look behind the dog at 7.5 s (past its turn: a WARN). It reuses its build (setup(reuse=True)): a run whose
+past adds a look behind the dog at 7.5 s (past its turn: a WARN); --try turn turns the dog to face north from 4.0 to
+5.5 s, during its look's hold (BEN ends up 90 deg to its right: its look stops at its max_yaw, with one WARN). It reuses its build (setup(reuse=True)): a run whose
 inputs are unchanged opens the saved build, the dog's look and all (--looks and --try build afresh)."""
 import os, shutil, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,19 +24,20 @@ dog = figure('DOG')
 ben = figure('BEN', height=1.8)
 D, B = (2.2, 2.5), (4.6, 2.5)
 TRY = _arg('--try')
-if TRY not in (None, 'hold', 'past'): sys.exit('g_meet: --try %s is not one of hold, past' % TRY)
+if TRY not in (None, 'hold', 'past', 'turn'): sys.exit('g_meet: --try %s is not one of hold, past, turn' % TRY)
 
 stand(dog, 0.0, loc=D, facing=0)                            # facing east, toward BEN
 stand(ben, 0.0, loc=B, facing=180)                          # facing west, toward the dog
 if TRY == 'hold': hold(prop_cyl('BALL', 0.035, 0.07, at=(2.0, 2.2, 0.035)), dog, t=0.5)
 sit(dog, 1.0, D)
+if TRY == 'turn': turn(dog, 4.0, 5.5, 90)                    # (before the look, which is aimed through its hold)
 look_at(dog, 2.5, eyes_world(ben, 2.5), hold=7.0)           # up at BEN's eyes
 look_at(ben, 3.0, eyes_world(dog, 3.0), hold=7.0)           # down at the dog's
 if TRY == 'past': look_at(dog, 7.5, (0.4, 2.5, 0.4))         # behind it
 
 if has('--looks'):
     import looks
-    looks.report('DOG', lambda t: eyes_world(ben, t), (3.5, 5.0, 6.5))
+    looks.report('DOG', lambda t: eyes_world(ben, t), (3.5, 4.5, 5.0, 5.5, 6.5) if TRY == 'turn' else (3.5, 5.0, 6.5))
     looks.report('BEN', lambda t: eyes_world(dog, t), (3.5, 5.0, 6.5))
     sys.exit(0)
 

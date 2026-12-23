@@ -1146,8 +1146,9 @@ def own_bones(arm, meshes, actions, height):
     if p is not None:
         gap, size = off_surface(meshes, eyes), float(np.linalg.norm(np.ptp(p, axis=0)))
         if gap > meshfit.EYES_GAP * size:
-            warn('the look\'s eyes guess (%s) is %.1f cm off the head\'s surface (%.0f %% of its size): look at it in a close '
-                 'shot and correct rig.look.eyes in model.json by hand' % (', '.join('%.3f' % v for v in eyes), gap * 100, 100 * gap / size))
+            warn('the look\'s eyes guess (%s) is %s: look at it in a close shot and correct rig.look.eyes in model.json by '
+                 'hand' % (', '.join('%.3f' % v for v in eyes), 'off the head (no surface found)' if math.isinf(gap) else
+                           '%.1f cm off the head\'s surface (%.0f %% of its size)' % (gap * 100, 100 * gap / size)))
     return body.name, feet, {'bone': head.name, 'neck': neck.name if neck else None, 'eyes': [round(float(x), 4) for x in eyes]}
 
 
