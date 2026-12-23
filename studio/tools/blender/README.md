@@ -49,9 +49,9 @@ from the studio folder with `.venv/bin/python`.
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
   `scripts/library-model-test.ts`.
 - `fixtures/meshy-armature.json`: Meshy's armature from the first real rig (#34; names, parents, joint heads, no mesh),
-  read by `test_rig_meshy.py`. `fixtures/mixamo-armature.json`, `vrm-armature.json`, `rigify-armature.json` and `rigify-human-armature.json`: the
-  armatures path C's other maps were captured from (#13 story 13c: three.js's Xbot.glb, pixiv's
-  VRM1_Constraint_Twist_Sample.vrm with its humanoid table, and the Rigify fixture; names, parents, heads, the deform
+  read by `test_rig_meshy.py`. `fixtures/mixamo-armature.json`, `vrm-armature.json`, `rigify-armature.json` and
+  `rigify-human-armature.json`: the armatures path C's other maps were captured from (#13 story 13c: three.js's
+  Xbot.glb, pixiv's VRM1_Constraint_Twist_Sample.vrm, and the Rigify fixtures; names, parents, heads, the deform
   bones, a `.vrm`'s table and node constraints, no mesh; written from a version's `check/import.json` by
   `fixtures/armature_fixture.py`), read by `test_bonemap.py`. The model files stay in scratch films, never in git.
 - `fixtures/make_rigify.py`: the Rigify fixture (#13 story 13c), a Blender script that fits Rigify's Basic Human
