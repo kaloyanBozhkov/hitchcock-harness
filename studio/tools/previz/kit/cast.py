@@ -240,7 +240,7 @@ def swap_rig(arm, key, blend, data, label):
     from mathutils import Matrix
     name = (data.get('rig') or {}).get('armature')
     with bpy.data.libraries.load(blend, link=False) as (src, dst):
-        names = list(src.objects); dst.objects = names
+        names = list(src.objects); dst.objects = list(names)   # (a list of its own: the load fills it with the objects)
     objs = [o for o in dst.objects if o is not None]
     rig = next((o for n_, o in zip(names, dst.objects) if n_ == name and o is not None and o.type == 'ARMATURE'), None)
     if rig is None or rig.parent is None or rig.parent.type != 'EMPTY' or rig.parent.parent is not None:
