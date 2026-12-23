@@ -81,7 +81,7 @@ def main():
         a.data.pose_position = 'REST'
     bpy.context.view_layer.update()
     worst['rest'] = farthest(im.posed(ver_meshes), kit(im.posed(src_meshes)))
-    ver_riders = sorted((o for o in ver_meshes if o.name in rig['riders']), key=lambda o: o.name)
+    ver_riders = sorted((o for o in ver_meshes if o.parent_type == 'BONE'), key=lambda o: o.name)
     src_riders = sorted((o for o in src_meshes if o.parent_type == 'BONE'), key=lambda o: o.name)
     rest = {o.name: im.posed([o]) for o in ver_riders}
     for a in (src_arm, arm):
@@ -107,7 +107,7 @@ def main():
                     ride.append((o.name, float(np.abs(now - rest[o.name]).max()), farthest(now, kit(im.posed([so])) - shift)))
         for r in sorted({r[0] for r in ride}):
             got = [x for x in ride if x[0] == r]
-            print(f'AGREE {verb} rider {r} on {rig["riders"][r]["rides"]}: moves up to {max(x[1] for x in got):.4f} m from '
+            print(f'AGREE {verb} rider {r} on {bpy.data.objects[r].parent_bone}: moves up to {max(x[1] for x in got):.4f} m from '
                   f'its rest, agreeing to {max(x[2] for x in got) * 1000:.3f} mm')
         motion = facts['root_motion']
         print(f'AGREE {verb} ({name}) {len(sample)} frames {far * 1000:.3f} mm (source forward {motion["forward"]} m, side '
