@@ -54,6 +54,8 @@ Exit 0 ok, 1 problems or refused, 2 no such file, film or model (credits: no cas
     part_folder(film, cid, n) -> path          model/.v<n>.part-<pid>: where an import builds v<n>
     publish(part, cid, n) -> n                 the part folder moved into place as v<n>, or the next free version
     provenance_from_receipt(path) -> dict      a generated provenance from a fal receipt (<stem>.fal.json)
+    rigged_from_receipt(path, cid) -> (n, provenance) | None   a rigging job's receipt: the version it rigged, and its
+                                               provenance (import_model.py; ModelError when it names none, or another's)
     pick(film, cid, n) -> path                 v<n>/turntable.png copied as the cast folder's next pick-model.png
     file_sum(path) -> "sha256:<hex>"           a file's sum (hand-in's, import_model.py's)
     cast_list(film) -> dict                    blender/cast.json's cast, when it has no problems; NoModel, ModelError
@@ -166,6 +168,7 @@ RIG = {
     'map': or_null(Leaf(None, 'a bone-map id (lower case, digits and hyphens)', _is(str, SLUG.fullmatch), None), True),
     'paid': or_null(_block(None, ', '.join(SPEND)), True),
     'skinning': one_of('lbs', 'lbs', 'dqs'),
+    'armature': text(None, NAME),
 }
 _KEY = lambda v: isinstance(v, str) and 1 <= len(v) <= NAME          # a shape key's name
 FACE = {
@@ -269,8 +272,12 @@ def _rig(rig, out):
         out.append('rig.map: missing (an external rig needs its bone map: mixamo, meshy, rigify, vrm, ...)')
     elif kind == 'rigid_parts' and _given(rig, RIG, 'map'):
         out.append(f'rig.map: not with kind {kind} (it is rigged to the kit skeleton)')
-    if kind not in (None, 'auto_weights') and _given(rig, RIG, 'skinning'):
-        out.append(f'rig.skinning: not with kind {kind} (only automatic weights blend bones)')
+    if kind == 'external' and _absent(rig, RIG, 'armature'):
+        out.append('rig.armature: missing (an external rig names its armature in the .blend: rig.py --path C writes it)')
+    elif kind in ('rigid_parts', 'auto_weights') and _given(rig, RIG, 'armature'):
+        out.append(f'rig.armature: not with kind {kind} (it is rigged to the kit skeleton)')
+    if kind == 'rigid_parts' and _given(rig, RIG, 'skinning'):
+        out.append(f'rig.skinning: not with kind {kind} (a rigid part rides one bone)')
     if isinstance(rig.get('paid'), dict):
         walk(rig['paid'], SPEND, 'rig.paid.', 'paid', out, 'key of a paid rig', NEEDS['paid'])
         _spend(rig['paid'], 'rig.paid.', out)
@@ -610,6 +617,37 @@ def provenance_from_receipt(path):
     if r.get('inputs'):
         block['images'] = [os.path.relpath(os.path.join(film, f), model_folder) for f in r['inputs']]
     return block
+
+
+RIG_IN = re.compile(r'^(C\d+[a-z]?)-v([1-9]\d*)-rig-in\.glb$')   # the file a rigging job rigged (rig.py --path D --export)
+
+
+def rigged_from_receipt(path, cid):
+    """For a rigging job's receipt (its endpoint's catalogue kind is rig: Meshy's, path D's): (the version whose rig-in
+    file it rigged, that version's provenance); None for any other receipt (or one that cannot be read:
+    provenance_from_receipt says why). ModelError, one line, when it names no rig-in file or more than one, one of
+    another character's, or a version with no good record here"""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            r = json.load(fh)
+        kind = (_fallib().catalogue()['endpoints'].get(r.get('endpoint')) or {}).get('kind')
+    except (OSError, ValueError, AttributeError):
+        return None
+    if kind != 'rig':
+        return None
+    name = os.path.basename(path)
+    got = [m for m in (RIG_IN.match(os.path.basename(f)) for f in r.get('inputs') or [] if isinstance(f, str)) if m]
+    if len(got) != 1:
+        raise ModelError(f'{name} is a rigging job\'s receipt, but names {len(got) or "no"} rig-in files '
+                         '(<CID>-v<N>-rig-in.glb): the version it rigged gives the provenance')
+    if got[0][1] != cid:
+        raise ModelError(f'{name} rigged {got[0][1]}\'s v{got[0][2]}, not {cid}\'s: import it into {got[0][1]}')
+    n = int(got[0][2])
+    rec = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(path))), f'v{n}', 'model.json')
+    try:
+        return n, load(rec)['provenance']
+    except ModelError as e:
+        raise ModelError(f'{name} rigged v{n}, whose record gives the provenance: {e}') from None
 
 
 def pick(film, cid, n):

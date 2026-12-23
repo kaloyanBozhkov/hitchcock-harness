@@ -95,7 +95,7 @@ def variants(glb, out):
 
 def imported(film, source, height, style):
     A = argparse.Namespace(film=film, cid=CID, source=os.path.basename(source), height=height, style=style, turn=None,
-                           up=None, provenance=None)
+                           up=None, provenance=None, keep_rig=False)
     return im.run(A)
 
 

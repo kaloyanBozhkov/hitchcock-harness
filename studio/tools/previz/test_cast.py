@@ -171,7 +171,7 @@ class Pins(Case):
         self.assertEqual(cast.inputs(Film(self.d)), [os.path.join(self.d, 'blender', 'cast.json')])
 
     def test_external_rig_refused(self):
-        m = self.model(rig={'kind': 'external', 'map': 'mixamo'}); self.pin()
+        m = self.model(rig={'kind': 'external', 'map': 'mixamo', 'armature': 'C01-rig'}); self.pin()
         r, _ = self.resolve()
         with self.assertRaises(cast.CastError) as e: cast.rig_kind('BAKER', r['model'])
         self.assertEqual(str(e.exception), "BAKER: external rigs are bound by #13's bone maps (not yet here)")
