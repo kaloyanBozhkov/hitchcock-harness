@@ -307,6 +307,24 @@ class CapturedFamilies(unittest.TestCase):
         self.assertEqual((twin('ORG-hand.L'), twin('MCH-hand.L'), twin('DEF-ORG-x')), ('DEF-hand.L', 'MCH-hand.L', 'DEF-ORG-x'))
         self.assertEqual(bonemap.rides(gmap, a['bones'], twin)['ORG-upper_arm.L'], 'uarm.L')   # by its DEF twin
 
+    def test_rigify_human_face_rides_the_head_and_fingers_the_hand(self):
+        """The Human meta-rig's rig: its face DEF bones hang from ORG-face (it never moves once its constraints are gone),
+        so they join the head by their counterpart (ORG-spine.006's DEF twin) and are loose; its fingers hang from
+        ORG-palm, a child of DEF-hand, so they ride the hand as they are; no DEF bone rides nothing"""
+        a, deform, m, gmap, _, _, drive = self.found('rigify-human')
+        got = bonemap.helpers(gmap, a['bones'], set(deform), twin=bonemap.counterpart(m))
+        self.assertEqual(set(got.values()), {'head'})
+        self.assertIn('DEF-forehead.L', got)
+        self.assertEqual([b for b in got if 'f_' in b or 'thumb' in b or 'palm' in b], [])
+        for b, k in got.items():
+            gmap[k].append(b)
+        kit = bonemap.rides(gmap, a['bones'])
+        self.assertEqual((kit['DEF-f_index.03.L'], kit['DEF-thumb.01.R'], kit['DEF-palm.02.L']), ('hand.L', 'hand.R', 'hand.L'))
+        self.assertEqual(sorted(b for b in deform if kit[b] is None), [])
+        loose = bonemap.loose(gmap, a['bones'], drive)
+        self.assertEqual(sorted(loose['head']), sorted(got))                         # each face bone placed from the head
+        self.assertEqual((loose['hand.L'], loose['neck']), ([], []))
+
     def test_meshy_and_mixamo_have_only_their_hips_loose(self):
         for family, hips in (('meshy', 'Hips'), ('mixamo', 'mixamorig:Hips')):
             a, deform, m, gmap, _, _, drive = self.found(family)

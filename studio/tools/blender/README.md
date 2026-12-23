@@ -49,14 +49,16 @@ from the studio folder with `.venv/bin/python`.
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
   `scripts/library-model-test.ts`.
 - `fixtures/meshy-armature.json`: Meshy's armature from the first real rig (#34; names, parents, joint heads, no mesh),
-  read by `test_rig_meshy.py`. `fixtures/mixamo-armature.json`, `vrm-armature.json` and `rigify-armature.json`: the
+  read by `test_rig_meshy.py`. `fixtures/mixamo-armature.json`, `vrm-armature.json`, `rigify-armature.json` and `rigify-human-armature.json`: the
   armatures path C's other maps were captured from (#13 story 13c: three.js's Xbot.glb, pixiv's
   VRM1_Constraint_Twist_Sample.vrm with its humanoid table, and the Rigify fixture; names, parents, heads, the deform
-  bones, no mesh), read by `test_bonemap.py`. The model files stay in scratch films, never in git.
+  bones, a `.vrm`'s table and node constraints, no mesh; written from a version's `check/import.json` by
+  `fixtures/armature_fixture.py`), read by `test_bonemap.py`. The model files stay in scratch films, never in git.
 - `fixtures/make_rigify.py`: the Rigify fixture (#13 story 13c), a Blender script that fits Rigify's Basic Human
   meta-rig to a T-pose import's mesh at a version's proportions, generates the rig, weights the mesh to its DEF bones
   by bone heat and writes a `.blend` for `import_model.py --keep-rig` (`--blend <v.blend> --record <model.json> --out
-  <film>/cast/C01-<name>/model/source/<name>.blend`).
+  <film>/cast/C01-<name>/model/source/<name>.blend [--metarig basic_human|human]`; Human's palms, fingers and face
+  carried with the hand and the head).
 - `fixtures/face_keys.py`: the shape-key fixture (#89), a Blender script that writes a 1 m chibi as a GLB whose face
   carries oculus and arkit keys (`--set full`) or a few that no face map matches (`--set partial`), for
   `import_model.py`, `rig.py` and `face.py` (Faces, below).
@@ -525,13 +527,16 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      (no …)); add a bone map (bonemaps/<id>.json), or keep it as its own rig (#76: animals, creatures, own clips)". The
      rig's bones the map leaves out (extra spine segments, fingers, toes) are kept and ride their parents. The maps:
      `meshy`, `mixamo` (any `mixamorig[N]:` prefix; the eyes, the head's top and the toes' ends ride their parents),
-     `vrm` (`humanoid: vrm`: VRM humanoid names, VRM 0.x and 1.0, through the file's table; the neck and the toes
-     required, chest, upperChest and the shoulders riding the spine) and `rigify` (a Basic Human meta-rig's generated
-     DEF bones; the Human meta-rig's fingers and face are not in it). A deform bone the map leaves out whose head is
-     within 1 mm of a driven bone's (`bonemap.helpers`: VRoid's `J_Aim_` and `J_Roll_` twist bones beside the arm and
-     the leg, whose VRM constraints are not imported) joins that kit bone's bones, so it turns with it
-     (`check/rig.json`'s `helpers`); a weighted deform bone that rides no bone of the map is a WARN (it would stay at
-     rest);
+     `vrm` (`humanoid: vrm`: VRM humanoid names, VRM 0.x and 1.0, through the file's table; VRoid-shaped: the neck and
+     the toes, optional in VRM 1.0, required; chest, upperChest and the shoulders riding the spine) and `rigify` (the
+     DEF bones Rigify generates from its Basic Human or Human meta-rig). Helpers (`bonemap.helpers`, `check/rig.json`'s
+     `helpers`) join a kit bone's bones, so they turn with it: a `.vrm`'s aim bones, read from its own
+     `VRMC_node_constraint` (`bonemap.vrm_constraints`; Blender's glTF importer drops them), join the kit bone of
+     their source's parent (VRoid's `J_Aim_L_Shoulder` aims at the lower arm: the upper arm's), and a bone that rides
+     no bone of the map but by the map's `counterpart` (rigify's `["^ORG-", "DEF-"]`: the Human meta-rig's face bones,
+     hung from `ORG-face`, ride the head through `DEF-spine.006`) joins that one. A `.vrm`'s roll bones (`J_Roll_`: a
+     share of a twist or a bend) are not helpers and keep riding their parents; their twist share is not applied. A
+     weighted deform bone that rides no bone of the map is a WARN (it would stay at rest);
   2. the meshes at rest in the world (a copy, measured and thrown away): the landmarks against `check/import.json`'s,
      and each vertex's kit bone by the map's groups;
   3. the joints, read from the rig by the map's `joints`, and the kit's rest pose made from them: the arms hung as the
@@ -587,7 +592,7 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      Location too. Each loose bone is posed at its `rest_correction` quaternion and placed from the kit as well: a
      driven one gets the Copy Location too (Rigify's `DEF-upper_arm` and `DEF-thigh`, hung from `ORG-shoulder` and
      `ORG-spine`, which no longer move once their constraints are gone), another one an Empty of its own on its kit
-     bone and both (`DEF-shoulder`, `DEF-breast`, `DEF-pelvis`; VRoid's `J_Aim_` helpers). The rig's bones the map
+     bone and both (`DEF-shoulder`, `DEF-breast`, `DEF-pelvis`, the Human's face bones; VRoid's `J_Aim_` helpers). The rig's bones the map
      leaves out ride their parents at rest;
   3. `bind()` refuses a figure whose grey parts would render (`cast.mannequin()`). They and the rig's root, armature
      and Empties are marked `beauty_hidden`, which `show()` and `hide_figure()` leave hidden;
@@ -625,21 +630,28 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   to either version, `--beauty draft`) renders with a follow of 0.02 to 0.03 deg.
 
   **The other families** (#13 story 13c), each imported with `--keep-rig` (style cute, so `checks.proportions` fails
-  on the two humans' `head_to_height`; path C does not need it), `rig.py --path C` (`RIG C01 v2 ok (external, <map>)`,
-  no WARN, nothing mirrored, the rest correction 0 to 0.005 mm off) and `figure_check.py --model C01@2` (648 frames,
-  all pass; the model files in `scratch.nosync/m13c/`, never in git):
+  on the two humans' `head_to_height`; path C does not need it), `rig.py --path C` (`RIG C01 vN ok (external, <map>)`,
+  no WARN, nothing mirrored, the rest correction 0 to 0.005 mm off) and `figure_check.py --model` (648 frames, all
+  pass; the model files in `scratch.nosync/m13c/`, never in git; each armature captured by
+  `fixtures/armature_fixture.py`):
 
   | family, file | bones (mapped bind) | follow worst | hips | removed at the bind | p99 worst (stand, walk, sit, kneel, reach, look) | p999 | lowest in the lies |
   |---|---|---|---|---|---|---|---|
   | mixamo: three.js `Xbot.glb` (MIT), 1.8 m, 0.01 armature scale, seven clips | 67 (16 Empties) | 0.04 deg (hand.R) | 0.0 mm | 0 | 1.00 (1.00 at each) | 5.24 | -0.022 m |
-  | vrm: pixiv's `VRM1_Constraint_Twist_Sample.vrm` (VRM 1.0, VRM Public License 1.0: redistribution allowed), 1.55 m, three meshes, 57 shape keys | 154 (26: 12 helpers) | 0.04 deg (thigh.L) | 0.0 mm | 0 | 1.52 (1.14, 1.21, 1.50, 1.20, 1.51, 1.52) | 2.90 | -0.053 m |
-  | rigify: `fixtures/make_rigify.py` on cute-v2's baker, 1.0 m | 222, 35 DEF (22: 6 loose) | 0.03 deg (farm.R) | 0.0 mm | 217 constraints and drivers | 1.49 (1.23, 1.28, 1.48, 1.24, 1.47, 1.49) | 1.76 | -0.103 m |
+  | vrm: pixiv's `VRM1_Constraint_Twist_Sample.vrm` (VRM 1.0, VRM Public License 1.0: redistribution allowed), 1.55 m, three meshes, 57 shape keys | 154 (22: 6 aim helpers) | 0.04 deg (thigh.L) | 0.0 mm | 0 | 1.52 (1.14, 1.20, 1.50, 1.20, 1.50, 1.52) | 2.90 | -0.053 m |
+  | rigify, Basic Human: `fixtures/make_rigify.py` on cute-v2's baker, 1.0 m | 222, 35 DEF (22: 6 loose) | 0.03 deg (farm.R) | 0.0 mm | 217 constraints and drivers | 1.49 (1.23, 1.28, 1.48, 1.24, 1.47, 1.49) | 1.76 | -0.103 m |
+  | rigify, Human (`--metarig human`: fingers and face) | 706, 160 DEF (109: 87 face bones by counterpart) | 0.03 deg (farm.R) | 0.0 mm | 561 constraints and drivers | 1.50 (1.23, 1.28, 1.48, 1.24, 1.47, 1.50) | 1.76 | -0.103 m |
 
   Xbot's p999 is its joint pieces' small separate shells (79 disjoint faces at rig time); the VRM's skin stretches at
-  the shoulders and the seat, where VRoid's twist bones would share the turn through their constraints; the Rigify
-  fixture's are bone heat's. Before the helpers joined their bones, the VRM's sleeves stayed in a T-pose while its arms
-  hung (p99 1.45 standing): the gates passed, the sheet did not, so the sheet stays the owner's card. The Meshy
-  versions give the same bake as before (the same keys) and a fresh `rig.py --path C` on each passes the same way.
+  the shoulders and the seat, where VRoid's roll bones would share the turn through their constraints; the Rigify
+  fixtures' are bone heat's. Before the aim bones joined their bones, the VRM's sleeves stayed in a T-pose while its
+  arms hung (p99 1.45 standing): the gates passed, the sheet did not, so the sheet stays the owner's card. The
+  Human's fingers need no rule: Rigify hangs them from `ORG-palm`, a child of `DEF-hand`, so they ride the hand. The
+  Meshy versions bind as before (v19 and v13: the same keys), and a fresh `rig.py --path C` on each passes the same
+  way. A fresh Meshy version's keys can differ from an older one's in the last digits: its rest correction's
+  quaternions are rounded to 6 places, and two runs differ by 1e-6 (cute-meshy v13 and v15, `uarm.L` and `uarm.R`);
+  over the M0 take that is at most 2.5e-5 on a key (`RightHand`'s location, bone units) and 6e-6 on a rotation
+  (`fixtures/bake_paths.py --keys` on both takes).
 
 Then the joint test: each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90
 degrees forward, the neck turned 60 degrees, each measured. It writes the mesh over `v<N>/<CID>-model-v<N>.blend`,
