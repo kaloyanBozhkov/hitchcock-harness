@@ -312,7 +312,9 @@ pose; a one-shot is held on its last frame under the next play's fade, and a `ho
 loop with its own end that a one-shot cuts (a base `act()` during a walk) goes on after it, in its own phase, to that
 end: the animal never idles while its root glides. A loop whose loop point is a frame after its last (`loop_point:
 after`) gets a closing key there on the appended copy (the first frame's value on every curve), so it never holds its
-last frame for one at the wrap. Each play is in the take's `moves` too (`walk (clip Walk, 1.1x)`), for the captions. An
+last frame for one at the wrap. Each play is in the take's `moves` too (`walk (clip Walk, 1.1x)`, marked `auto`): a
+caption says it only while the scene has no move of its own for that figure, and precheck's on-screen and panel
+checks never count it. An
 `over` play is a COMBINE strip above every base track, fading in and out over 0.25 s. Every strip plays its action
 through the slot `check/import.json` recorded (`OBQuadRig`, `OBroot` for a glTF, `OBSlot` for an FBX), one cycle of a
 loop (its first frame to `cycle_frames` on) repeated.

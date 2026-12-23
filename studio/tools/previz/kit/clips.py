@@ -447,8 +447,9 @@ def act(fig, t0, verb, t1=None, loop=None, layer=None):
 
 
 def moves():
-    """every own rig's plays as the take's moves ({who, what, t}, the captions read them): a play to its own end, else
-    to the next base play or the scene's end"""
+    """every own rig's plays as the take's moves ({who, what, t, clip, auto: True}): a play to its own end, else to the
+    next base play or the scene's end. auto: the kit's, not the scene's; a caption leaves it out while the scene has a
+    move of its own for that figure (unrepeated()), and precheck's on-screen and panel checks never count it"""
     from .figures import FIGS
     from .core import S
     out = []
@@ -458,8 +459,16 @@ def moves():
         for p in e['plays']:
             t1 = end(p)
             if t1 is None: t1 = next((t for t in starts if t > p['t0'] + 1e-6), S.dur)
-            out.append(dict(who=n, what=p['what'] or what(p), t=[round(p['t0'], 3), round(t1, 3)], clip=p['action']))
+            out.append(dict(who=n, what=p['what'] or what(p), t=[round(p['t0'], 3), round(t1, 3)], clip=p['action'], auto=True))
     return out
+
+
+def unrepeated(active):
+    """the moves a caption says, of those under way (active): an auto move (moves()') left out while the scene has a move
+    of its own for that figure, so "Dog walks down the yard" is not followed by "Dog walk (clip Walk, 1.0x)". Plain
+    Python (test_clips.py)"""
+    own = {m.get('who') for m in active if not m.get('auto')}
+    return [m for m in active if not (m.get('auto') and m.get('who') in own)]
 
 
 def own_note(fig, what_):

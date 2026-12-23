@@ -352,6 +352,9 @@ def close_loop(act, a0, at):
     of holding the last frame for one (a stall a cycle). On the appended copy only; the model file is never edited"""
     for fc in action_curves(act):
         if not fc.keyframe_points or fc.keyframe_points[-1].co[0] >= at - 1e-6: continue
+        # (the new key takes the default interpolation and auto handles; update() then sorts the keys and recalculates the
+        # handles, of the last key before it too, so the curve's shape between the last frame and the loop point changes:
+        # only that one frame's span, which the strip never held before)
         fc.keyframe_points.insert(at, fc.evaluate(a0), options={'FAST'})
         fc.update()
 

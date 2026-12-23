@@ -71,6 +71,14 @@ class Speed(unittest.TestCase):
         self.assertEqual(clips.rate_line('DOG', 'walk', 1.6, 1.0, 1.0)[0], None)
         self.assertEqual(clips.rate_line('DOG', 'walk', 2.5, 1.0, 1.0)[0], 'warn')
 
+    def test_a_caption_leaves_out_the_kit_s_move_under_the_scene_s(self):
+        """an own rig's plays (auto) are said only while the scene has no move of its own for that figure"""
+        scene = dict(who='DOG', what='walks down the yard', t=[1.0, 9.0])
+        walk = dict(who='DOG', what='walk (clip Walk, 1.0x)', t=[1.0, 8.75], auto=True)
+        fox = dict(who='FOX', what='idle (clip Survey)', t=[0.0, 9.0], auto=True)
+        self.assertEqual(clips.unrepeated([scene, walk, fox]), [scene, fox])
+        self.assertEqual(clips.unrepeated([walk]), [walk])
+
     def test_the_what_line(self):
         self.assertEqual(clips.what(dict(verb='walk', action='Walk', rate=1.1)), 'walk (clip Walk, 1.1x)')
         self.assertEqual(clips.what(dict(verb='sit', action='Sit', rate=1.0)), 'sit (clip Sit)')

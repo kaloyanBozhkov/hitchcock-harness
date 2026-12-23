@@ -65,7 +65,8 @@ def _active(items, t):
     return res
 def auto_caption(t, moves, lines, sid=None):
     """a caption from what happens at t: the moves under way and the line being spoken (else what the shot shows)"""
-    parts = ['%s %s' % (m['who'].title(), m['what']) for m in _active(moves, t) if m.get('what')]
+    from .clips import unrepeated
+    parts = ['%s %s' % (m['who'].title(), m['what']) for m in unrepeated(_active(moves, t)) if m.get('what')]
     parts += ['%s: "%s"' % (l['who'].title(), l['text']) for l in _active(lines, t) if l.get('text')]
     if not parts and sid is not None:
         s_ = _shot(sid)
