@@ -26,7 +26,8 @@ The measures (meshfit.own_limits(): the floor limits times the height / 1.70, th
                        reported, not measured, with a WARN
   speed.walk_rate, run_rate  the rate the path needed (reported)
   turn.slide           the walk's shuffle in a 90 degree turn of 2 s (reported)
-  rig.zero_weight      the skinned meshes' vertices no bone moves
+  rig.zero_weight      the skinned meshes' vertices no bone moves: no weight on a bone a clip moves (check/import.json's
+                       bones) or one under it (a glTF exporter gives an unweighted vertex to its neutral_bone)
   rig.edge_stretch_p99, _p999, _max, rig.joint_stretch_p99, rig.joint_collapse   rig.py's tear metrics over the rig's own
                        bones (meshfit.edge_stretch, joint_region, joint_collapse; edges of meshfit.SHORT['own'] or longer)
                        at every EVERY-th frame of every clip, against the rest mesh; joint_collapse is the worst share of
@@ -196,9 +197,13 @@ def tear(sk):
 
 
 SKINS = [Skin(o) for o in SKIN]
-zero = sum(meshfit.zero_weight(sk.W) for sk in SKINS)
-measure('rig.zero_weight', zero, '0 (vertices no bone moves)', zero <= LIM['zero_weight'], ', '.join(
-    '%s %d' % (sk.mesh.name, meshfit.zero_weight(sk.W)) for sk in SKINS if meshfit.zero_weight(sk.W)) or None)
+MOVING = {b for c in REC['clips'].values() for b in FACTS[c['action']].get('bones') or ()}   # the bones a clip moves,
+MOVING |= {d.name for b in list(MOVING) if b in BONES for d in RIG.data.bones[b].children_recursive}   # and those under them
+idle_ = {sk.mesh.name: meshfit.zero_weight(sk.W[:, [n in MOVING for n in sk.names]]) for sk in SKINS}
+still_ = sorted({n for sk in SKINS for n in sk.names if n not in MOVING and sk.W[:, sk.names.index(n)].max() > 1e-4})
+measure('rig.zero_weight', sum(idle_.values()), '0 (vertices no bone moves: no weight on a bone a clip moves, or one under it)',
+        sum(idle_.values()) <= LIM['zero_weight'], ('; '.join('%s %d' % kv for kv in idle_.items() if kv[1]) +
+                                                    ('; weighted to bones no clip moves: %s' % ', '.join(still_) if still_ else '')) or None)
 WORST = {}                          # stretch metric -> (value, where, verb, frame)
 
 
