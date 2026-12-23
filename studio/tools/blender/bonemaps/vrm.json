@@ -1,10 +1,10 @@
 {
  "_about": [
   "A bone map: a rig family's bones onto the kit's 16 (kit/body.py BONES), read by tools/blender/bonemap.py (load_map, detect). Path C (#13) finds the family of a rig a model kept by it and drives the rig from the kit. Described in: tools/blender/README.md, Rigging, Path C",
-  "The VRM humanoid (VRM 0.x and 1.0, VRoid's and others'): humanoid vrm, so the names are VRM humanoid bone names, read through the .vrm file's own table (bonemap.vrm_names), whatever its nodes are called. The bones it maps are those VRM requires, with the neck and the toes (VRoid always has them); chest, upperChest, the shoulders, the eyes, the fingers and the rig's own bones (VRoid's J_Sec_ spring bones, J_Adj_, J_Aim_ and J_Roll_ helpers) are left out and ride their parents. Captured from pixiv's VRM1_Constraint_Twist_Sample.vrm (fixtures/vrm-armature.json, #13 story 13c)"
+  "The VRM humanoid (VRM 0.x and 1.0, VRoid's and others'): humanoid vrm, so the names are VRM humanoid bone names, read through the .vrm file's own table (bonemap.vrm_names), whatever its nodes are called. The bones it maps are those VRM requires, with the neck and the toes (optional in VRM 1.0; VRoid always has them, so a VRM without them is not this family); chest, upperChest, the shoulders, the eyes, the fingers and the rig's own bones (VRoid's J_Sec_ spring bones, J_Adj_ and J_Roll_ helpers) are left out and ride their parents. An aim bone of the file's own VRMC_node_constraint (VRoid's J_Aim_, beside the arm and the leg) joins the kit bone of its source's parent (bonemap.helpers, bonemap.vrm_constraints). Captured from pixiv's VRM1_Constraint_Twist_Sample.vrm (fixtures/vrm-armature.json, #13 story 13c)"
  ],
  "id": "vrm",
- "family": "the VRM humanoid (VRM 0.x and 1.0: the file's humanBones table)",
+ "family": "a VRoid-shaped VRM humanoid (VRM 0.x and 1.0, through the file's humanBones table; the neck and the toes, optional in VRM 1.0, required here)",
  "humanoid": "vrm",
  "bones": {
   "hips": ["hips"],

@@ -195,6 +195,22 @@ class Pins(Case):
         with self.assertRaises(cast.CastError) as e: cast.rest_correction('BAKER', r['model'])
         self.assertIn("check/rig.json's rest_correction drives Xhead from two kit bones", str(e.exception))
 
+    def test_drives_reads_loose_bones_and_old_records(self):
+        """drives(): a record made before #13 story 13c (no loose) places only the hips' driven bone; one with loose bones
+        (a Rigify DEF bone hung from a control, a VRoid aim bone) carries them to their kit bones"""
+        old = {b: {'bone': 'X' + b, 'quaternion': [1, 0, 0, 0], 'deg': 0} for b in body.BONES}
+        drive, loose, carry = cast.drives(old)
+        self.assertEqual(drive, {b: 'X' + b for b in body.BONES})
+        self.assertEqual({k: v for k, v in loose.items() if v}, {'hips': {'Xhips': [1, 0, 0, 0]}})
+        self.assertEqual(carry, {'X' + b: b for b in body.BONES})
+        q = [0.9, 0.1, 0.0, 0.0]
+        new = dict(old, **{'uarm.L': dict(old['uarm.L'], loose={'Xuarm.L': q, 'Aim.L': q}), 'hips': dict(old['hips'], loose={'Xhips': [1, 0, 0, 0]}),
+                           'spine': dict(old['spine'], loose={'Shoulder.L': [1, 0, 0, 0]})})
+        drive, loose, carry = cast.drives(new)
+        self.assertEqual(loose['uarm.L'], {'Xuarm.L': q, 'Aim.L': q})
+        self.assertEqual((carry['Aim.L'], carry['Shoulder.L'], carry['Xuarm.L']), ('uarm.L', 'spine', 'uarm.L'))
+        self.assertEqual(loose['neck'], {})
+
 
     def test_path_d_rig_binds_as_path_b(self):
         """rig.py's path D record (#34): automatic weights through the meshy map, paid; pinned and bound as path B's"""

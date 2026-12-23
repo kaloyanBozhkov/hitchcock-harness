@@ -1,6 +1,6 @@
 {
  "_about": [
-  "Rigify's generated rig from its Basic Human meta-rig, as fixtures/make_rigify.py builds it on cute-v2's baker (Tripo H3.1, C01 v3's mesh at v4's proportions, 1.0 m; Blender 5.3.1), imported with import_model.py --keep-rig (#13, story 13c #86): each bone's parent (222: the DEF bones, ORG, MCH and the controls), its head in metres in the kit's frame (facing -Y, feet on z 0), and the deform bones. No mesh. Read by tools/blender/test_bonemap.py"
+  "Rigify's generated rig from its Basic Human meta-rig, as fixtures/make_rigify.py builds it on cute-v2's baker (Tripo H3.1, C01 v3's mesh at v4's proportions, 1.0 m; Blender 5.3.1), imported with import_model.py --keep-rig (#13, story 13c #86): each bone's parent (222: the DEF bones, ORG, MCH and the controls), its head in metres in the kit's frame (facing -Y, feet on z 0), and the deform bones. No mesh. Written by tools/blender/fixtures/armature_fixture.py, read by tools/blender/test_bonemap.py"
  ],
  "bones": {
   "root": null,

@@ -1,6 +1,6 @@
 {
  "_about": [
-  "A VRM 1.0 armature as pixiv's VRM1_Constraint_Twist_Sample.vrm has it (pixiv/three-vrm, packages/three-vrm/examples/models; its meta: VRM Public License 1.0, redistribution and modification allowed; sha256 12c2b97e...31a2, 154 bones), imported with import_model.py --keep-rig at 1.55 m (#13, story 13c #86): each bone's parent, its head in metres in the kit's frame (facing -Y, feet on z 0), and the file's humanoid table (bonemap.vrm_names: VRM humanoid bone name to node). No mesh. Read by tools/blender/test_bonemap.py"
+  "A VRM 1.0 armature as pixiv's VRM1_Constraint_Twist_Sample.vrm has it (pixiv/three-vrm, packages/three-vrm/examples/models; its meta: VRM Public License 1.0, redistribution and modification allowed; sha256 12c2b97e...31a2, 154 bones), imported with import_model.py --keep-rig at 1.55 m (#13, story 13c #86): each bone's parent, its head in metres in the kit's frame (facing -Y, feet on z 0), the file's humanoid table (bonemap.vrm_names: VRM humanoid bone name to node) and its node constraints (bonemap.vrm_constraints). No mesh. Written by tools/blender/fixtures/armature_fixture.py, read by tools/blender/test_bonemap.py"
  ],
  "bones": {
   "J_Bip_C_Hips": null,
@@ -985,5 +985,91 @@
   "rightUpperLeg": "J_Bip_R_UpperLeg",
   "spine": "J_Bip_C_Spine",
   "upperChest": "J_Bip_C_UpperChest"
+ },
+ "constraints": {
+  "J_Aim_L_UpperLeg": {
+   "kind": "aim",
+   "source": "J_Bip_L_LowerLeg",
+   "weight": 1,
+   "axis": "NegativeY"
+  },
+  "J_Aim_R_UpperLeg": {
+   "kind": "aim",
+   "source": "J_Bip_R_LowerLeg",
+   "weight": 1,
+   "axis": "NegativeY"
+  },
+  "J_Aim_L_Shoulder": {
+   "kind": "aim",
+   "source": "J_Bip_L_LowerArm",
+   "weight": 1,
+   "axis": "PositiveX"
+  },
+  "J_Roll_L_UpperArm": {
+   "kind": "roll",
+   "source": "J_Bip_L_UpperArm",
+   "weight": 0.5,
+   "axis": "X"
+  },
+  "J_Aim_L_TopsUpperArm": {
+   "kind": "aim",
+   "source": "J_Bip_L_LowerArm",
+   "weight": 1,
+   "axis": "PositiveX"
+  },
+  "J_Roll_L_Hand": {
+   "kind": "roll",
+   "source": "J_Bip_L_Hand",
+   "weight": 1,
+   "axis": "X"
+  },
+  "J_Roll_L_LowerArm": {
+   "kind": "roll",
+   "source": "J_Bip_L_Hand",
+   "weight": 0.5,
+   "axis": "X"
+  },
+  "J_Roll_L_Elbow": {
+   "kind": "roll",
+   "source": "J_Bip_L_LowerArm",
+   "weight": 0.5,
+   "axis": "Y"
+  },
+  "J_Aim_R_Shoulder": {
+   "kind": "aim",
+   "source": "J_Bip_R_LowerArm",
+   "weight": 1,
+   "axis": "NegativeX"
+  },
+  "J_Roll_R_UpperArm": {
+   "kind": "roll",
+   "source": "J_Bip_R_UpperArm",
+   "weight": 0.5,
+   "axis": "X"
+  },
+  "J_Aim_R_TopsUpperArm": {
+   "kind": "aim",
+   "source": "J_Bip_R_LowerArm",
+   "weight": 1,
+   "axis": "NegativeX"
+  },
+  "J_Roll_R_Hand": {
+   "kind": "roll",
+   "source": "J_Bip_R_Hand",
+   "weight": 1,
+   "axis": "X"
+  },
+  "J_Roll_R_LowerArm": {
+   "kind": "roll",
+   "source": "J_Bip_R_Hand",
+   "weight": 0.5,
+   "axis": "X"
+  },
+  "J_Roll_R_Elbow": {
+   "kind": "roll",
+   "source": "J_Bip_R_LowerArm",
+   "weight": 0.5,
+   "axis": "Y"
+  }
  }
 }

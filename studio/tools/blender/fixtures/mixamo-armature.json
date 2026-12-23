@@ -1,6 +1,6 @@
 {
  "_about": [
-  "Mixamo's armature as three.js's examples/models/gltf/Xbot.glb has it (mrdoob/three.js, MIT; sha256 002f8d26...3ba5, 67 bones), imported with import_model.py --keep-rig at 1.8 m (#13, story 13c #86): each bone's parent, and its head in metres in the kit's frame (facing -Y, feet on z 0). No mesh. Read by tools/blender/test_bonemap.py"
+  "Mixamo's armature as three.js's examples/models/gltf/Xbot.glb has it (mrdoob/three.js, MIT; sha256 002f8d26...3ba5, 67 bones), imported with import_model.py --keep-rig at 1.8 m (#13, story 13c #86): each bone's parent, and its head in metres in the kit's frame (facing -Y, feet on z 0). No mesh. Written by tools/blender/fixtures/armature_fixture.py, read by tools/blender/test_bonemap.py"
  ],
  "bones": {
   "mixamorig:Hips": null,

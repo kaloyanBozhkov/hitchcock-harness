@@ -1,10 +1,11 @@
 {
  "_about": [
   "A bone map: a rig family's bones onto the kit's 16 (kit/body.py BONES), read by tools/blender/bonemap.py (load_map, detect). Path C (#13) finds the family of a rig a model kept by it and drives the rig from the kit. Described in: tools/blender/README.md, Rigging, Path C",
-  "A rig Rigify generated from its Basic Human meta-rig: its deform bones, DEF-, which the mesh is weighted to. The twist segments (.001) ride their kit bone's. Its controls, ORG- and MCH- bones deform nothing, and the bind takes their constraints and drivers off (kit/cast.py swap_rig), so a DEF bone hung from one of them (the arms, the legs, the shoulders, the pelvis and the breasts) is carried by an Empty of its own (check/rig.json's rest_correction, loose). The Human meta-rig's fingers and face hang from ORG- bones too and are not in this map: rig.py --path C names them in a WARN, as they would stay at rest. Captured from the fixture fixtures/make_rigify.py builds (fixtures/rigify-armature.json, #13 story 13c)"
+  "A rig Rigify generated from its Basic Human or Human meta-rig: its deform bones, DEF-, which the mesh is weighted to. The twist segments (.001) ride their kit bone's. Its controls, ORG- and MCH- bones deform nothing, and the bind takes their constraints and drivers off (kit/cast.py swap_rig), so a DEF bone hung from one of them (the arms, the legs, the shoulders, the pelvis and the breasts) is carried by an Empty of its own (check/rig.json's rest_correction, loose). counterpart: a DEF bone the map leaves out that rides none of its bones (the Human meta-rig's palms, fingers and face, hung from ORG- bones) rides the kit bone its ORG- parent's DEF- twin rides (bonemap.helpers: the fingers the hand's, the face the head's), loose too. Captured from the fixtures fixtures/make_rigify.py builds (fixtures/rigify-armature.json, Basic Human; rigify-human-armature.json, Human; #13 story 13c)"
  ],
  "id": "rigify",
- "family": "Rigify's generated human rig (DEF-spine, DEF-upper_arm.L, DEF-thigh.L ...)",
+ "family": "Rigify's generated human rig, Basic Human or Human (DEF-spine, DEF-upper_arm.L, DEF-thigh.L ...)",
+ "counterpart": ["^ORG-", "DEF-"],
  "bones": {
   "hips": ["DEF-spine", "DEF-pelvis.L", "DEF-pelvis.R"],
   "spine": ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-shoulder.L", "DEF-shoulder.R", "DEF-breast.L", "DEF-breast.R"],

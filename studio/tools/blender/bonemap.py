@@ -10,22 +10,26 @@ family of a rig a model kept (import_model.py --keep-rig) and drives it from the
     detect(names, given=None, table=None)  (map, groups, left out, aliases): the one map whose bones are all in the rig
                                            (or given's); MapError, naming the closest family, when none fits (#76's hint)
     drive(m) -> {kit bone: source bone}    the bone that takes each kit bone's turn (the map's drive, else its first)
-    rides(groups, parents)                 {each rig bone: the kit bone it rides (its group's, else its nearest
+    rides(groups, parents, twin)           {each rig bone: the kit bone it rides (its group's, else its nearest
                                            mapped parent's), None for none}: the weights' kit bones
-    helpers(groups, drive, parents, heads, deform)   {a bone left out at a driven bone's head: its kit bone} (twist
-                                           and aim bones beside the arm or the leg, VRoid's J_Aim_)
+    counterpart(m)                         the map's counterpart rule (Rigify's ORG- to DEF-), a function, or None
+    helpers(groups, parents, deform, constraints, twin)   {a bone left out: the kit bone it joins}: a .vrm's aim bones
+                                           (vrm_constraints) and the bones that ride a kit bone only by their
+                                           counterpart (Rigify's fingers and face)
     loose(groups, parents, drive)          {kit bone: its bones its own bones do not carry}: path C turns each with its
                                            kit bone and places each from the kit (the hips' top; a Rigify DEF bone hung
                                            from an ORG one; a helper)
     clashes(m, names)                      the rig's names the map's strip makes one (a WARN)
     sides(joints) -> str | None            why a rig's left and right are not the kit's (+x the left), or None
     vrm_names(path) -> {human bone: node}  a .vrm's own humanoid table (VRM 0.x or 1.0), None without one
+    vrm_constraints(path)                  a .vrm's own node constraints (VRM 1.0's aim, roll and rotation), {} without
     kit_joints, extent, symmetrise, upright, joints_off, hang_legs   the joints the proportions are made from
 A map: id, family, bones (each kit bone's source bones: every one must be in the rig, the family check), fingers
 (a source bone whose name starts with one of these, and is not in bones, rides that kit bone), joints (where each kit
 bone's head is, a source joint, and at a chain's end its tail: a joint, or extent: from the first joint towards the
-second, out to the farthest of the bone's own vertices), and optionally strip (a regex removed from the rig's names
-first: Mixamo's "^mixamorig[0-9]*[:_]"), drive ({kit bone: one of its bones}, path C) and humanoid ("vrm": the names are
+second, out to the farthest of the bone's own vertices), and optionally counterpart ([regex, replacement]: a bone
+that rides none of the map's bones rides the one its counterpart's name finds, Rigify's ["^ORG-", "DEF-"]), strip (a
+regex removed from the rig's names first: Mixamo's "^mixamorig[0-9]*[:_]"), drive ({kit bone: one of its bones}, path C) and humanoid ("vrm": the names are
 VRM humanoid bone names, read through the file's table). Maps are humanoid and complete: all 16 kit bones.
 Tested by tools/blender/test_bonemap.py (and test_rig_meshy.py, path D's)."""
 import json, math, os, re, struct, sys
@@ -39,7 +43,6 @@ MAPS = os.path.join(HERE, 'bonemaps')
 MIRROR = 0.01                                       # mapped joints this far from mirrored (m) are symmetrised (body.check)
 CHAIN = {'hips': 'spine', 'spine': 'neck', 'neck': 'head', 'uarm': 'farm', 'farm': 'hand', 'thigh': 'shin', 'shin': 'foot'}
 HUMANOID = ('vrm',)
-HELPER = 0.001                                      # a bone this close (m) to a driven bone's head helps it (helpers)
 HINT = 'add a bone map (bonemaps/<id>.json), or keep it as its own rig (#76: animals, creatures, own clips)'
 
 
@@ -80,6 +83,15 @@ def load_map(name='meshy', folder=MAPS):
         re.compile(m.get('strip') or '')
     except re.error as e:
         probs.append(f'strip: not a regex ({e})')
+    c = m.get('counterpart')
+    if c is not None:
+        if not (isinstance(c, list) and len(c) == 2 and all(isinstance(x, str) for x in c)):
+            probs.append('counterpart: not [regex, replacement]')
+        else:
+            try:
+                re.compile(c[0])
+            except re.error as e:
+                probs.append(f'counterpart: not a regex ({e})')
     if m.get('humanoid') not in (None,) + HUMANOID:
         probs.append(f'humanoid: {m["humanoid"]!r} is not one of {", ".join(HUMANOID)}')
     if probs:
@@ -173,33 +185,47 @@ def drive(m):
     return {k: (m.get('drive') or {}).get(k) or bs[0] for k, bs in m['bones'].items()}
 
 
-def rides(gmap, parents):
+def rides(gmap, parents, twin=None):
     """{each of the rig's bones (parents: {bone: its parent or None}): the kit bone it rides}: its own group's in gmap
     ({kit bone: [the rig's bones]}, groups()'), else its nearest parent's that is in one; None when no parent up to the
-    top is (a bone of a control rig, or one hung from it)"""
+    top is (a bone of a control rig, or one hung from it). twin(name) -> name: a bone's counterpart (counterpart()),
+    taken for it on the way up when it is in a group itself (Rigify's ORG-hand.L stands for DEF-hand.L)"""
     col = {b: k for k, bs in gmap.items() for b in bs}
     out = {}
     for b in parents:
         a = b
-        while a is not None and a not in col:
+        while a is not None and a not in col and (twin is None or twin(a) not in col):
             a = parents.get(a)
-        out[b] = col.get(a)
+        out[b] = None if a is None else col.get(a) or col.get(twin(a))
     return out
 
 
-def helpers(gmap, drive, parents, heads, deform, within=None):
-    """{a deform bone the map leaves out: the kit bone it helps}: its head within `within` (m, HELPER) of a kit bone's
-    driven bone's head (drive: kit bone to the rig's bone; heads: {bone: [x, y, z]}) while it rides another kit bone or
-    none (rides()): a twist or aim bone beside the arm or the leg at its root, as VRoid's J_Aim_L_Shoulder and
-    J_Aim_L_UpperLeg (their VRM constraints are not imported). It goes with that kit bone's bones, so it turns with it"""
-    within = HELPER if within is None else within
-    kit, mapped, out = rides(gmap, parents), {b for bs in gmap.values() for b in bs}, {}
+def counterpart(m):
+    """The map's counterpart rule as a function (name -> name), or None: counterpart [regex, replacement] (Rigify's
+    ["^ORG-", "DEF-"]: a DEF bone hung from an ORG bone rides the kit bone that ORG bone's DEF twin rides)"""
+    c = m.get('counterpart')
+    return (lambda n: re.sub(c[0], c[1], n, count=1)) if c else None
+
+
+def helpers(gmap, parents, deform, constraints=None, twin=None):
+    """{a deform bone the map leaves out: the kit bone it joins}, so it turns with that bone:
+      - an aim bone (constraints: {bone: {kind, source, weight, axis}}, vrm_constraints(): a .vrm's own; Blender's glTF
+        importer drops them) joins the kit bone of its source's parent (VRoid's J_Aim_L_UpperLeg aims at the lower leg:
+        the thigh's), when it rides another one;
+      - a bone that rides no kit bone but by its counterpart (twin: counterpart()) joins that one (a Rigify finger or
+        face DEF bone hung from an ORG bone).
+    A roll or rotation bone (VRoid's J_Roll_: a share of its source's twist or bend) keeps riding its parent"""
+    kit, near = rides(gmap, parents), rides(gmap, parents, twin) if twin else {}
+    mapped, out = {b for bs in gmap.values() for b in bs}, {}
     for b in parents:
         if b in mapped or b not in deform:
             continue
-        d, k = min((math.dist(heads[b], heads[drive[k]]), k) for k in gmap)
-        if d <= within and kit.get(b) != k:
+        c = (constraints or {}).get(b) or {}
+        k = kit.get(parents.get(c.get('source'))) if c.get('kind') == 'aim' else None
+        if k and k != kit.get(b):
             out[b] = k
+        elif kit.get(b) is None and near.get(b):
+            out[b] = near[b]
     return out
 
 
@@ -218,11 +244,8 @@ def loose(gmap, parents, drive):
     return {k: [b for b in bs if above(b) is None or (b != drive[k] and col[above(b)] != k)] for k, bs in gmap.items()}
 
 
-def vrm_names(path):
-    """{VRM humanoid bone name: its node's name} from a .vrm (a glTF binary) file's JSON chunk: VRM 0.x's
-    extensions.VRM.humanoid.humanBones [{bone, node}], or VRM 1.0's extensions.VRMC_vrm.humanoid.humanBones {name:
-    {node}}; None when the file has neither. The node's name is the bone's in Blender. MapError when it is not a glTF
-    binary"""
+def gltf_json(path):
+    """A glTF binary's (a .vrm's) JSON chunk; MapError when it is not one"""
     try:
         with open(path, 'rb') as fh:
             magic, _, _ = struct.unpack('<4sII', fh.read(12))
@@ -232,8 +255,21 @@ def vrm_names(path):
         raise MapError(f'{os.path.basename(path)}: not a glTF binary ({e})')
     if doc is None:
         raise MapError(f'{os.path.basename(path)}: not a glTF binary (no JSON chunk first)')
-    ext, nodes = doc.get('extensions') or {}, doc.get('nodes') or []
-    name = lambda i: nodes[i].get('name') if isinstance(i, int) and 0 <= i < len(nodes) else None
+    return doc
+
+
+def _node_name(doc):
+    nodes = doc.get('nodes') or []
+    return lambda i: nodes[i].get('name') if isinstance(i, int) and 0 <= i < len(nodes) else None
+
+
+def vrm_names(path):
+    """{VRM humanoid bone name: its node's name} from a .vrm (a glTF binary) file's JSON chunk: VRM 0.x's
+    extensions.VRM.humanoid.humanBones [{bone, node}], or VRM 1.0's extensions.VRMC_vrm.humanoid.humanBones {name:
+    {node}}; None when the file has neither. The node's name is the bone's in Blender. MapError when it is not a glTF
+    binary"""
+    doc = gltf_json(path)
+    ext, name = doc.get('extensions') or {}, _node_name(doc)
     if isinstance((ext.get('VRMC_vrm') or {}).get('humanoid', {}).get('humanBones'), dict):
         got = {h: name(b.get('node')) for h, b in ext['VRMC_vrm']['humanoid']['humanBones'].items()}
     elif isinstance((ext.get('VRM') or {}).get('humanoid', {}).get('humanBones'), list):
@@ -241,6 +277,19 @@ def vrm_names(path):
     else:
         return None
     return {h: n for h, n in got.items() if h and n}
+
+
+def vrm_constraints(path):
+    """{node name: {kind (aim, roll or rotation), source (a node name), weight, axis}} from a .vrm's VRM 1.0 node
+    constraints (each node's extensions.VRMC_node_constraint.constraint); {} without any (VRM 0.x has none)"""
+    doc = gltf_json(path)
+    name, out = _node_name(doc), {}
+    for n in doc.get('nodes') or []:
+        for kind, c in (((n.get('extensions') or {}).get('VRMC_node_constraint') or {}).get('constraint') or {}).items():
+            if n.get('name') and name(c.get('source')):
+                out[n['name']] = {'kind': kind, 'source': name(c['source']), 'weight': c.get('weight', 1.0),
+                                  'axis': c.get('aimAxis') or c.get('rollAxis')}
+    return out
 
 
 # ---------------------------------------------------------------- the joints

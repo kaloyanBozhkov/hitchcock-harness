@@ -289,6 +289,17 @@ def rest_correction(key, model):
     return rc
 
 
+def drives(rc):
+    """(drive, loose, carry) from rest_correction()'s record: {kit bone: its driven bone}; {kit bone: {each of its loose
+    bones: its quaternion}} (rig.py --path C: those its own bones do not carry; a record made before #13 story 13c has
+    none, and its hips' driven bone is the one); {rig bone: its kit bone} for every driven and loose bone (the bones the
+    rig's others ride). Plain Python (tools/previz/test_cast.py)"""
+    drive = {k: rc[k]['bone'] for k in body.BONES}
+    loose = {k: rc[k].get('loose', {drive[k]: rc[k]['quaternion']} if k == 'hips' else {}) for k in body.BONES}
+    carry = dict({b: k for k, bs in loose.items() for b in bs}, **{d: k for k, d in drive.items()})
+    return drive, loose, carry
+
+
 def _rot(M):
     """a world matrix's rotation, as a 3x3 list (its scale taken out)"""
     return [list(r) for r in M.to_3x3().normalized()]
@@ -306,8 +317,7 @@ def retarget(arm, key, rig, model):
     import bpy
     from mathutils import Matrix, Quaternion
     rc = rest_correction(key, model)
-    drive = {k: rc[k]['bone'] for k in body.BONES}
-    loose = {k: rc[k].get('loose', {drive[k]: rc[k]['quaternion']} if k == 'hips' else {}) for k in body.BONES}   # (before 13c: the hips')
+    drive, loose, carry = drives(rc)
     miss = sorted(({c['bone'] for c in rc.values()} | {b for bs in loose.values() for b in bs}) - set(rig.pose.bones.keys()))
     if miss: raise CastError('%s: model %s v%d\'s rig has no bone %s (check/rig.json\'s rest_correction names it)' % (key, model['cid'], model['version'], ', '.join(miss)))
     if rig.animation_data: rig.animation_data.action = None; rig.animation_data.use_nla = False   # (its clips, as NLA strips too)
@@ -338,7 +348,6 @@ def retarget(arm, key, rig, model):
     hips = (arm.matrix_world @ arm.data.bones['hips'].head_local - rig.matrix_world @ rig.pose.bones[drive['hips']].head).length
     arm.data.pose_position = pos
     bpy.context.view_layer.update()
-    carry = dict({b: k for k, bs in loose.items() for b in bs}, **{d: k for k, d in drive.items()})
     kit_of = {}
     for b in rig.data.bones:                    # each rig bone's kit bone: its own or its nearest driven or loose parent's
         a = b

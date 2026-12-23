@@ -5,8 +5,9 @@ and the kit bones it leaves unmapped, with #76's hint; --map forcing a family; t
 the VRM 0.x and 1.0 humanoid tables (fixtures/vrm0-humanoid.json, vrm1-humanoid.json, wrapped as glTF binaries) and a
 map read through them; a rig facing +Y named (its left on -x); names that strip to one; the legs hung straight down for
 path C's rest pose. The captured armatures (fixtures/<family>-armature.json: Meshy, Mixamo from Xbot.glb, VRM 1.0 from
-pixiv's sample, Rigify from make_rigify.py's fixture) each found by its own map, facing the kit and mirrored; VRoid's
-twist helpers (bonemap.helpers) and Rigify's DEF bones hung from its controls (bonemap.loose).
+pixiv's sample with its node constraints, Rigify from make_rigify.py's fixtures) each found by its own map, facing the
+kit and mirrored; VRoid's aim bones joining their bone and its roll bones riding their parents (bonemap.helpers), and
+Rigify's DEF bones hung from its controls (bonemap.loose), the Human meta-rig's fingers and face by their counterparts.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_bonemap.py [-v]
 Its test maps and files live in a folder of their own under the studio's scratch.nosync/, removed after."""
 import json, math, os, shutil, struct, sys, tempfile, unittest
@@ -268,23 +269,32 @@ class CapturedFamilies(unittest.TestCase):
             self.assertIsNone(bonemap.sides(joints), family)
             self.assertEqual(bonemap.symmetrise(bonemap.hang_legs(body.hang_arms(joints)))[1], {}, family)
 
-    def test_vroid_helpers_turn_with_their_bone(self):
+    def test_vroid_aim_bones_join_their_bone_and_roll_bones_ride_their_parents(self):
+        """The .vrm's own node constraints (VRMC_node_constraint, which the importer drops): each aim bone joins the kit
+        bone of its source's parent (J_Aim_L_Shoulder aims at the lower arm: the upper arm's); the roll bones (a share
+        of a twist or a bend) are not helpers and keep riding their parents"""
         a, deform, m, gmap, _, _, drive = self.found('vrm')
-        got = bonemap.helpers(gmap, drive, a['bones'], a['heads'], set(deform))
-        self.assertEqual(got, {**{f'J_{h}_{s}_{b}': k + s for s in 'LR' for h, b, k in (
-            ('Aim', 'UpperLeg', 'thigh.'), ('Roll', 'UpperLeg', 'thigh.'), ('Aim', 'Shoulder', 'uarm.'),
-            ('Aim', 'TopsUpperArm', 'uarm.'), ('Roll', 'Elbow', 'farm.'), ('Roll', 'Hand', 'hand.'))}})
+        cons = a['constraints']
+        self.assertEqual(cons['J_Roll_L_Hand'], {'kind': 'roll', 'source': 'J_Bip_L_Hand', 'weight': 1, 'axis': 'X'})
+        got = bonemap.helpers(gmap, a['bones'], set(deform), cons)
+        self.assertEqual(got, {f'J_Aim_{s}_{b}': k + s for s in 'LR' for b, k in (
+            ('UpperLeg', 'thigh.'), ('Shoulder', 'uarm.'), ('TopsUpperArm', 'uarm.'))})
+        self.assertEqual(bonemap.helpers(gmap, a['bones'], set(deform)), {})            # no constraints: no helpers
         for b, k in got.items():
             gmap[k].append(b)
         loose = bonemap.loose(gmap, a['bones'], drive)
         self.assertEqual(loose['hips'], ['J_Bip_C_Hips'])
         self.assertEqual(sorted(loose['uarm.L']), ['J_Aim_L_Shoulder', 'J_Aim_L_TopsUpperArm'])  # beside the arm, under the spine
-        self.assertEqual(loose['thigh.L'], ['J_Aim_L_UpperLeg'])                              # its J_Roll_ rides it
-        self.assertEqual(bonemap.rides(gmap, a['bones'])['J_Roll_L_UpperArm'], 'uarm.L')
+        self.assertEqual((loose['thigh.L'], loose['farm.L'], loose['hand.L']), (['J_Aim_L_UpperLeg'], [], []))
+        kit = bonemap.rides(gmap, a['bones'])
+        self.assertEqual({b: kit[b] for b in ('J_Roll_L_UpperArm', 'J_Roll_L_UpperLeg', 'J_Roll_L_Elbow', 'J_Roll_L_Hand',
+                                              'J_Roll_L_LowerArm')},
+                         {'J_Roll_L_UpperArm': 'uarm.L', 'J_Roll_L_UpperLeg': 'thigh.L', 'J_Roll_L_Elbow': 'uarm.L',
+                          'J_Roll_L_Hand': 'farm.L', 'J_Roll_L_LowerArm': 'farm.L'})       # their parents'
 
     def test_rigify_def_bones_hung_from_its_controls_are_loose(self):
         a, deform, m, gmap, _, _, drive = self.found('rigify')
-        self.assertEqual(bonemap.helpers(gmap, drive, a['bones'], a['heads'], set(deform)), {})
+        self.assertEqual(bonemap.helpers(gmap, a['bones'], set(deform), twin=bonemap.counterpart(m)), {})
         loose = {k: bs for k, bs in bonemap.loose(gmap, a['bones'], drive).items() if bs}
         self.assertEqual(loose, {'hips': ['DEF-spine', 'DEF-pelvis.L', 'DEF-pelvis.R'],
                                  'spine': ['DEF-shoulder.L', 'DEF-shoulder.R', 'DEF-breast.L', 'DEF-breast.R'],
@@ -293,11 +303,14 @@ class CapturedFamilies(unittest.TestCase):
         self.assertEqual((kit['DEF-forearm.L.001'], kit['DEF-toe.R'], kit['ORG-upper_arm.L'], kit['root']),
                          ('farm.L', 'foot.R', None, None))
         self.assertEqual(sorted(b for b in deform if kit[b] is None), [])            # every DEF bone rides a kit bone
+        twin = bonemap.counterpart(m)
+        self.assertEqual((twin('ORG-hand.L'), twin('MCH-hand.L'), twin('DEF-ORG-x')), ('DEF-hand.L', 'MCH-hand.L', 'DEF-ORG-x'))
+        self.assertEqual(bonemap.rides(gmap, a['bones'], twin)['ORG-upper_arm.L'], 'uarm.L')   # by its DEF twin
 
     def test_meshy_and_mixamo_have_only_their_hips_loose(self):
         for family, hips in (('meshy', 'Hips'), ('mixamo', 'mixamorig:Hips')):
             a, deform, m, gmap, _, _, drive = self.found(family)
-            self.assertEqual(bonemap.helpers(gmap, drive, a['bones'], a['heads'], set(deform)), {}, family)
+            self.assertEqual(bonemap.helpers(gmap, a['bones'], set(deform)), {}, family)
             self.assertEqual({k: bs for k, bs in bonemap.loose(gmap, a['bones'], drive).items() if bs}, {'hips': [hips]}, family)
 
 
