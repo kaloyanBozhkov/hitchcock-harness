@@ -425,7 +425,8 @@ def look_at(fig, t, point, hold=None, neck=None, max_yaw=None, max_pitch=None):
     """the eyes turned to a world point at t, eased in over LOOK_EASE, held to hold (then eased out) or to the scene's end;
     a hold at or before t is refused. An own rig: a Damped Track on its look bone (and on its neck, which takes neck of the
     turn, default NECK) toward a target riding the figure, aimed from look.eyes and corrected on the posed rig until the
-    gaze is within AIM_DEG (at most 6 passes); a point past max_yaw / max_pitch (default its record's, from the way its
+    gaze is within AIM_DEG (at most 6 passes), and with a hold again every HOLD_STEP frames through it (the clip still
+    turns the head under the look); a point past max_yaw / max_pitch (default its record's, from the way its
     clip holds the head) is looked at as far as they go, with #66a's WARN. A look that starts before the one before has
     eased out takes over from it at its start. Without rig.look it is refused. A stand-in: its head turned (within
     max_yaw and max_pitch, default 60 and 35). Returns (yaw, pitch): the turn in degrees from the way it looked without
@@ -454,6 +455,7 @@ def look_at(fig, t, point, hold=None, neck=None, max_yaw=None, max_pitch=None):
 # ---------------------------------------------------------------- an own rig's points and look (#94, story 76c)
 NECK = 0.4                          # the neck's share of a look's turn (the mannequin's)
 AIM_DEG = 0.5                       # a look's aim is corrected until the gaze is this close
+HOLD_STEP = 6                       # frames: a held look's aim is corrected again this often through its hold
 AXES = (('TRACK_X', (1, 0, 0)), ('TRACK_Y', (0, 1, 0)), ('TRACK_Z', (0, 0, 1)),
         ('TRACK_NEGATIVE_X', (-1, 0, 0)), ('TRACK_NEGATIVE_Y', (0, -1, 0)), ('TRACK_NEGATIVE_Z', (0, 0, -1)))
 
@@ -699,7 +701,14 @@ def _aim(e, t, point, hold, neck=None, max_yaw=None, max_pitch=None):
         print('previz kit: WARN %s look at %.2fs is %.1f deg %s' % (key, t, off, 'past its neck\'s turn' if clamped else 'off after 6 passes'))
     if hold is not None:
         for bn, tg in looks: tg.keyframe_insert('location', frame=F(hold))
-        lead.keyframe_insert('["look"]', frame=F(hold)); lead['look'] = 0.0; lead.keyframe_insert('["look"]', frame=F(hold + LOOK_EASE))
+        fh = F(hold)                                           # kept on its point through the hold: the clip's own turns
+        for fr in list(range(f + HOLD_STEP, fh, HOLD_STEP)) + [fh]:   # of the head would carry the gaze off it
+            for i in range(3):
+                S.sc.frame_set(fr); bpy.context.view_layer.update(); h, ey, g = _gaze(e)
+                if math.degrees(g.angle(aim - ey, 0.0)) < AIM_DEG: break
+                q = g.rotation_difference(aim - ey); w = arm.matrix_world @ lead.location
+                lead.location = Ei() @ (h + q @ (w - h)); lead.keyframe_insert('location', frame=fr)
+        lead.keyframe_insert('["look"]', frame=fh); lead['look'] = 0.0; lead.keyframe_insert('["look"]', frame=F(hold + LOOK_EASE))
     return round((yaw - base[0] + 180) % 360 - 180, 2), round(pitch - base[1], 2)
 
 
