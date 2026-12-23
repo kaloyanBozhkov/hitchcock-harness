@@ -20,6 +20,10 @@ The clips, at 24 fps:
 its loop point (frames 1-24 of a 24-frame cycle: the import's open loop). --turn <deg> turns the armature object about Z
 (it faces away from -Y) and --lie lays it on its side as a Y-up file does (its up along +Y), for the import's facing
 and up; both with --root bone.
+The broken copies, for clip_check.py (each fault named by its gate): --sink keys Walk's Root 4 cm lower (its feet under
+the floor: walk.lowest), --seam turns Idle's Spine 10 degrees more at its last frame (a pop at the wrap: idle.loop_seam;
+the import calls it a one-shot, so set its loop back to true in model.json), --unweighted leaves the first vertex in no
+vertex group (rig.zero_weight).
 Writes <out>/<name>.blend, <name>.glb (export_animation_mode ACTIONS) and <name>.fbx (every action baked, no leaf
 bones). Prints its bones, each clip and QUAD <out>/<name> ok."""
 import math, os, sys
@@ -27,6 +31,7 @@ import bmesh, bpy
 from mathutils import Matrix, Vector
 
 STRIDE, HOP, SUB, BLEND = 0.5, 0.25, 3, 0.25
+SINK, SEAM = 0.04, 10.0                 # --sink: Walk's Root this much lower (m); --seam: Idle's last frame this far off (deg)
 X, YF, YB = 0.08, -0.16, 0.16           # the legs: half the track, the front and back legs' y
 # bone: (head, tail, parent, its box's half size across: x, z), metres
 LEGS = {f'{part}.{k}': v for k, x, y in (('FL', X, YF), ('FR', -X, YF), ('BL', X, YB), ('BR', -X, YB))
@@ -61,11 +66,15 @@ def argv():
                     'along +Y, as a Y-up file (--root bone)')
     ap.add_argument('--loose', action='store_true', help='a mesh of its own beside the dog, parented to nothing (the '
                     'import refuses it by name)')
+    ap.add_argument('--sink', action='store_true', help=f'Walk\'s Root keyed {SINK:g} m lower: its feet under the floor')
+    ap.add_argument('--seam', action='store_true', help=f'Idle\'s Spine {SEAM:g} degrees off at its last frame: a pop at the wrap')
+    ap.add_argument('--unweighted', action='store_true', help='the first vertex in no vertex group: a vertex no bone moves')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 
-def body():
-    """The mesh, one box per bone (each its own piece), and its weights: {bone: [(vertex, weight)]}"""
+def body(unweighted=False):
+    """The mesh, one box per bone (each its own piece), and its weights: {bone: [(vertex, weight)]}; unweighted: the
+    first vertex left out of them"""
     bm = bmesh.new()
     owner = []
     for name, (h, t, _, half) in BONES.items():
@@ -102,7 +111,8 @@ def body():
     for name, vw in weights.items():
         g = mesh.vertex_groups.new(name=name)
         for i, w in vw:
-            g.add([i], w, 'REPLACE')
+            if not (unweighted and i == 0):
+                g.add([i], w, 'REPLACE')
     return mesh
 
 
@@ -154,16 +164,19 @@ def key(arm, action, frames, pose, period=None):
     return action
 
 
-def idle(k):
-    s = math.sin(2 * math.pi * k)
-    return {'Root': {'location': (0, 0, 0.006 * s)}, 'Spine': {'rotation_euler': (math.radians(2) * s, 0, 0)},
-            'Head': {'rotation_euler': (math.radians(-4) * s, 0, math.radians(5) * s)}}
+def idle_on(seam):
+    def idle(k):
+        s = math.sin(2 * math.pi * k)
+        off = math.radians(SEAM) if seam and k >= 1 else 0.0
+        return {'Root': {'location': (0, 0, 0.006 * s)}, 'Spine': {'rotation_euler': (math.radians(2) * s + off, 0, 0)},
+                'Head': {'rotation_euler': (math.radians(-4) * s, 0, math.radians(5) * s)}}
+    return idle
 
 
-def walk_on(root):
+def walk_on(root, sink=False):
     def walk(k):
         swing = math.radians(25) * math.sin(2 * math.pi * k)
-        bob = 0.012 * math.sin(4 * math.pi * k)
+        bob = 0.012 * math.sin(4 * math.pi * k) - (SINK if sink else 0.0)
         out = {'Root': {'location': (0, STRIDE * k if root == 'bone' else 0, bob if root == 'bone' else 0)}}
         if root == 'object':
             out[''] = {'location': (0, -STRIDE * k, bob)}
@@ -218,7 +231,7 @@ def main():
         bpy.data.objects.remove(o)
     sc = bpy.context.scene
     sc.render.fps, sc.render.fps_base = FPS, 1.0
-    mesh, arm, ring = body(), rig(), collar()
+    mesh, arm, ring = body(A.unweighted), rig(), collar()
     if A.loose:
         ball = bpy.data.objects.new('Ball', bpy.data.meshes.new('Ball'))
         bm = bmesh.new(); bmesh.ops.create_cube(bm, size=0.1); bm.to_mesh(ball.data); bm.free()
@@ -230,7 +243,8 @@ def main():
     neck = arm.data.bones['Neck']                          # a bone child hangs from its bone's tail
     ring.matrix_parent_inverse = (arm.matrix_world @ neck.matrix_local @ Matrix.Translation((0, neck.length, 0))).inverted()
     arm.animation_data_create()
-    clips = [('Idle', (1, 49), idle, None), ('Walk', (1, 24) if A.short else (1, 25), walk_on(A.root), 24 if A.short else None),
+    clips = [('Idle', (1, 49), idle_on(A.seam), None),
+             ('Walk', (1, 24) if A.short else (1, 25), walk_on(A.root, A.sink), 24 if A.short else None),
              ('Sit', (1, 25), sit, None), ('Wag', (1, 13), wag, None), ('Fly', (1, 25), fly, None)]
     actions = [key(arm, bpy.data.actions.new(name), frames, pose, period) for name, frames, pose, period in clips]
     stash(arm, actions)
