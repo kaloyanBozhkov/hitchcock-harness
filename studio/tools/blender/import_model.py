@@ -4,8 +4,8 @@ wrapper (the render lane: it renders the turntable); from the sandbox through th
 scripts/blender-runner/submit.py blender --script studio/tools/blender/import_model.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01
         --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>]
-In this order: the file imported (FBX and OBJ with their importers' axis handling) and its meshes joined, transforms
-applied; stood up and turned to face -Y (below); seams merged by distance (0.1 mm at the final scale, sharp edges kept
+In this order: the file imported (FBX and OBJ with their importers' axis handling) and its meshes joined (every mesh's
+shape keys kept, by name: refused when one is lost), transforms applied; stood up and turned to face -Y (below); seams merged by distance (0.1 mm at the final scale, sharp edges kept
 from the custom normals); decimated (collapse) to the style's modelling.poly_budget when above it; scaled to the height,
 feet on z 0, x centred, the ankles on y 0; every Image Texture node set to the style's materials.texture_filter; the
 images packed. Measured with meshfit.py: the landmarks, the arm line and head_to_height against the style's (+-25 %).
@@ -27,7 +27,7 @@ It builds in model/.v<N>.part-<pid>/ and moves it into place as v<N> (the next f
                                   and out, vertices merged, the box, the landmarks, the arm angle, head_to_height, the
                                   open (boundary) edges and loose parts after the merge and of the mesh saved (more
                                   than 0.5 % of its edges open: the open-mesh WARN), the textures filtered, the
-                                  turntable's views, the seconds
+                                  turntable's views, the shape keys (each one's farthest vertex move, m), the seconds
     v<N>/turntable.png            front, three-quarter, side and back, 512 px each in a 2x2 grid, EEVEE, the model's own
                                   materials under a neutral three-point light (#17 brings the style's look)
 model/source/ is only read. A failed run leaves no v<N> (its part folder is removed, or by the next run).
@@ -173,8 +173,9 @@ def import_file(path):
 
 
 def join(new, name):
-    """The file's meshes as one object at an identity transform (modifiers but armatures applied; no hh_* custom
-    property, face.py's marks); the rest removed"""
+    """The file's meshes as one object at an identity transform (modifiers but armatures applied, but on a mesh with
+    shape keys, which Blender would drop; every mesh's shape keys kept, by name; no hh_* custom property, face.py's
+    marks); the rest removed. Refused when the join lost a shape key"""
     meshes = [o for o in new if o.type == 'MESH']
     if not meshes:
         raise Refused('the file has no mesh')
@@ -187,12 +188,19 @@ def join(new, name):
     for o in new:
         if o.type != 'MESH':
             bpy.data.objects.remove(o)
-    _active(meshes[0])
+    keyed = sorted(meshes, key=lambda o: -len(key_names(o)))     # the most keys active: the join keeps the active's
+    names = sorted({k for o in meshes for k in key_names(o)})
+    _active(keyed[0])
     for o in meshes:
         o.select_set(True)
         if o.data.users > 1:
             o.data = o.data.copy()
-    bpy.ops.object.convert(target='MESH')
+    for o in meshes:                         # convert (it applies the modifiers) drops shape keys: not those meshes
+        o.select_set(not key_names(o))
+    if any(not key_names(o) for o in meshes):
+        bpy.ops.object.convert(target='MESH')
+    for o in meshes:
+        o.select_set(True)
     if len(meshes) > 1:
         bpy.ops.object.join()
     mesh = bpy.context.view_layer.objects.active
@@ -200,7 +208,67 @@ def join(new, name):
     mesh.name = mesh.data.name = name
     for k in [k for k in mesh.keys() if k.startswith('hh_')]:   # face.py's marks (hh_face ...) are never imported
         del mesh[k]
+    lost = [k for k in names if k not in key_names(mesh)]
+    if lost:
+        raise Refused(f'the import dropped the shape keys {", ".join(lost)} (joining the file\'s meshes)')
     return mesh
+
+
+def key_names(mesh):
+    """The mesh's shape keys but its reference key, in order"""
+    ks = mesh.data.shape_keys
+    return [kb.name for kb in ks.key_blocks if kb != ks.reference_key] if ks else []
+
+
+def key_moves(mesh):
+    """{each shape key: the farthest a vertex lies from the reference key's (m)}, {} without keys"""
+    ks = mesh.data.shape_keys
+    if not ks:
+        return {}
+    co = lambda kb: (lambda a: (kb.data.foreach_get('co', a), a.reshape(-1, 3))[1])(np.empty(len(kb.data) * 3))
+    ref = co(ks.reference_key)
+    return {kb.name: round(float(np.linalg.norm(co(kb) - ref, axis=1).max()), 6) for kb in ks.key_blocks if kb != ks.reference_key}
+
+
+def keys_kept(before, after, by):
+    """{key: [moved before, moved after]} (key_moves()'), or Refused when by (a step) dropped a key, or flattened one
+    that moved: it now moves less than half as far"""
+    lost = [k for k, m in before.items() if k not in after or m > 1e-5 and after[k] < m / 2]
+    if lost:
+        raise Refused(f'{by} dropped the shape keys {", ".join(lost)}')
+    return {k: [m, after[k]] for k, m in before.items()}
+
+
+def apply(mesh, md):
+    """md applied to mesh. Blender applies no modifier but a non-geometric one (a Data Transfer) to a mesh with shape
+    keys: an Armature is applied here to each key, its shape alone deformed and written back; another is Refused"""
+    ks = mesh.data.shape_keys
+    _active(mesh)
+    if ks is None or md.type != 'ARMATURE':
+        try:
+            bpy.ops.object.modifier_apply(modifier=md.name)
+        except RuntimeError as e:
+            raise Refused(f'Blender cannot apply the {md.type} modifier to this mesh ({str(e).strip()})')
+        return
+    was = mesh.show_only_shape_key, mesh.active_shape_key_index
+    mesh.show_only_shape_key, shapes = True, []
+    for i in range(len(ks.key_blocks)):
+        mesh.active_shape_key_index = i
+        mesh.update_tag()
+        ks.update_tag()
+        bpy.context.view_layer.update()
+        e = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        me = e.to_mesh()
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get('co', co)
+        e.to_mesh_clear()
+        shapes.append(co)
+    mesh.modifiers.remove(md)
+    for kb, co in zip(ks.key_blocks, shapes):
+        kb.data.foreach_set('co', co)
+    mesh.data.vertices.foreach_set('co', shapes[list(ks.key_blocks).index(ks.reference_key)])
+    mesh.show_only_shape_key, mesh.active_shape_key_index = was
+    mesh.data.update()
 
 
 def verts(mesh):
@@ -225,7 +293,7 @@ def transform(mesh, m3=None, move=(0, 0, 0), scale=1.0):
     m = Matrix.Identity(4)
     if m3 is not None:
         m = Matrix([list(r) for r in m3]).to_4x4()
-    mesh.data.transform(Matrix.Translation(move) @ Matrix.Diagonal((scale, scale, scale, 1.0)) @ m)
+    mesh.data.transform(Matrix.Translation(move) @ Matrix.Diagonal((scale, scale, scale, 1.0)) @ m, shape_keys=True)
     mesh.data.update()
 
 
@@ -527,7 +595,7 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
             'boundary_edges': boundary, 'edges': edges, 'loose_parts': loose, 'open': boundary > OPEN * edges,
             'after_merge': merged_open,
             'texture_filter': filt, 'textures_filtered': filtered, 'images_packed': packed, 'images_missing': missing,
-            'turntable': {'views': views}, 'warnings': list(WARNINGS), 'seconds': round(time.time() - t0, 1)}
+            'turntable': {'views': views}, 'shape_keys': key_moves(mesh), 'warnings': list(WARNINGS), 'seconds': round(time.time() - t0, 1)}
     write_json(os.path.join(part, 'check', 'import.json'), info)
     problems = models.problems(record)
     if problems:
@@ -537,7 +605,7 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
     problems = models.problems(dict(record, version=n), os.path.join(final, 'model.json'))
     for k in ('importer', 'provenance_from', 'up', 'turn', 'triangles_in', 'decimate_passes', 'triangles_out',
               'vertices_merged', 'height', 'box', 'toe_offset_y', 'arm_angle_deg', 'head_to_height', 'boundary_edges',
-              'edges', 'loose_parts', 'after_merge', 'textures_filtered', 'turntable', 'seconds'):
+              'edges', 'loose_parts', 'after_merge', 'textures_filtered', 'turntable', 'shape_keys', 'seconds'):
         print(f'IMPORT {k} {json.dumps(info[k], ensure_ascii=False)}')
     print(f'IMPORT folder {os.path.relpath(final, film)}')
     if problems:

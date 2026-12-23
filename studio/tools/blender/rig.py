@@ -18,6 +18,10 @@ modifier's linear blend (lbs, the default) or preserve volume (dqs, dual quatern
 by the beauty pass's bind(); --preview (paths B and D, with --bends, a film under studio/scratch.nosync/ only): the rig bound even past a limit and written only to
 v<N>/preview/ (preview(): its .blend, rig.json and preview.json marked "preview": "failed gates"), never to model.json,
 the version's .blend or check/, for figure_check.py --preview to look at; no film can cast or bind it.
+A model's own shape keys (face.py's shape-key route, #89) come through every path: the turn to rest deforms each key
+with the mesh (import_model.apply), the proxy's copy drops its keys before the remesh, and check/rig.json's shape_keys
+gives each key's farthest move before and after; a path that drops a key, or flattens one, is refused ("the rig (path
+B) dropped the shape keys ...").
 Refused, one line each: a version already rigged (re-import for a new version: the T-pose mesh is gone once it is
 rigged); checks.proportions not pass (the import's reason, and the fallbacks; the open-mesh line when the import found
 it open); an external rig (path C, #13); landmarks rebuilt from the mesh more than 1 mm from check/import.json's (the
@@ -111,7 +115,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 import meshfit, model as models, rig_meshy
-from import_model import MERGE_M, NoSuch, Refused, _active, merge, points, verts, write_json
+from import_model import MERGE_M, NoSuch, Refused, _active, apply, key_moves, keys_kept, merge, points, verts, write_json
 from kit import body
 
 KIND = {'A': 'rigid_parts', 'B': 'auto_weights', 'C': 'external', 'D': 'auto_weights'}
@@ -482,8 +486,7 @@ def to_kit_rest(mesh, tpose, rec, skinning='lbs'):
             q = (pb.tail - pb.head).normalized().rotation_difference((t - h).normalized())
             turn_bone(arm, n + s, about(pb.head, q.axis, math.degrees(q.angle)))
     far = bones_off(arm, rec)
-    _active(mesh)
-    bpy.ops.object.modifier_apply(modifier=md.name)
+    apply(mesh, md)                                  # each shape key turned with it (import_model.apply)
     bpy.data.objects.remove(arm)
     return far
 
@@ -877,10 +880,10 @@ def proxy(mesh, arm, cells):
     bpy.context.collection.objects.link(p)
     p.modifiers.clear()
     p.vertex_groups.clear()
+    p.shape_key_clear()                              # a remesh is not applied to a mesh with shape keys
     r = p.modifiers.new('voxel', 'REMESH')
     r.mode, r.voxel_size = 'VOXEL', max(p.dimensions) / cells
-    _active(p)
-    bpy.ops.object.modifier_apply(modifier=r.name)
+    apply(p, r)
     heat(p, arm)
     mesh.vertex_groups.clear()
     for g in p.vertex_groups:
@@ -889,8 +892,7 @@ def proxy(mesh, arm, cells):
     dt.object, dt.use_vert_data, dt.data_types_verts = p, True, {'VGROUP_WEIGHTS'}
     dt.vert_mapping = 'POLYINTERP_NEAREST'
     dt.layers_vgroup_select_src, dt.layers_vgroup_select_dst = 'ALL', 'NAME'
-    _active(mesh)
-    bpy.ops.object.modifier_apply(modifier=dt.name)
+    apply(mesh, dt)
     n, me = len(p.data.vertices), p.data
     bpy.data.objects.remove(p)
     bpy.data.meshes.remove(me)
@@ -1078,8 +1080,7 @@ def transfer(mesh, V, F, W):
     dt.object, dt.use_vert_data, dt.data_types_verts = src, True, {'VGROUP_WEIGHTS'}
     dt.vert_mapping = 'POLYINTERP_NEAREST'
     dt.layers_vgroup_select_src, dt.layers_vgroup_select_dst = 'ALL', 'NAME'
-    _active(mesh)
-    bpy.ops.object.modifier_apply(modifier=dt.name)
+    apply(mesh, dt)
     bpy.data.objects.remove(src)
     bpy.data.meshes.remove(me)
     return {'p99_m': round(float(np.percentile(d, 99)), 5), 'max_m': round(float(d.max()), 5)}
@@ -1207,6 +1208,7 @@ def run(A):
     letter = A.path or next(k for k, v in KIND.items() if v == kind)
     info = {'cid': A.cid, 'version': n, 'path': letter, 'kind': kind, 'folder': os.path.relpath(folder, film),
             'height': height, 'warnings': [], 'vertices_in': len(mesh.data.vertices), 'faces_in': len(mesh.data.polygons)}
+    keys_in = key_moves(mesh)
     if kind == 'rigid_parts':
         new, far = path_a(mesh, height, folder, info)
     else:
@@ -1221,6 +1223,8 @@ def run(A):
         info.update(skinning=A.skinning, bends={'from': os.path.relpath(os.path.abspath(A.bends), film), 'deg': bends})
         far = meshy_rest(mesh, new, tpose, info, A.skinning) if letter == 'D' else path_b(mesh, new, p, L, info, A.skinning)
     info['rest_bones_off_m'] = round(far, 6)
+    if keys_in:                                      # a model's own shape keys (face.py's shape-key route) come through
+        info['shape_keys'] = keys_kept(keys_in, key_moves(mesh), f'the rig (path {letter})')
     tests, lay = joint_test(mesh, new, kind, *((kit_tests(info['bends']['deg']), A.skinning) if kind == 'auto_weights' else ()))
     static = judged(lay.static(new, kind), kind)
     info['parts'] = {b: [np.round(lay.rest[lay.zone == k].min(0), 4).tolist(), np.round(lay.rest[lay.zone == k].max(0), 4).tolist()]
@@ -1242,8 +1246,9 @@ def run(A):
                 vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
     save(written, folder, A.cid, n, record, info)
     for k in ('landmarks_from_import', 'head_snap', 'arm_half', 'shoulder_x', 'joints_from_landmarks_m', 'joints_off_seams_m', 'shape',
-              'cut', 'rest_bones_off_m', 'seam_rest_gap_m', 'static', 'seconds'):
-        print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
+              'cut', 'rest_bones_off_m', 'shape_keys', 'seam_rest_gap_m', 'static', 'seconds'):
+        if k in info:
+            print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
     for name, ms in tests.items():
         print(f'RIG joint {name} ' + ' '.join(f'{k} {m["value"]}{"" if m["ok"] else " FAIL"}' for k, m in ms.items() if k != 'joints'))
     print(f'RIG folder {info["folder"]}')
@@ -1303,7 +1308,7 @@ def auto_weights(A, n, rec, folder, info, static, tests, mesh, t0, rig=None, new
         return preview(A, n, folder, dict(record, rig=rig, proportions=new), info, mesh)
     save(set() if failed else {mesh}, folder, A.cid, n, record, info)
     for k in ('landmarks_from_import', 'arm_half', 'shoulder_x', 'weld', 'meshy', 'transfer', 'joints_from_landmarks_m', 'weights', 'skinning', 'bends',
-              'rest_bones_off_m', 'static', 'seconds'):
+              'rest_bones_off_m', 'shape_keys', 'static', 'seconds'):
         if k in info:
             print(f'RIG {k} {json.dumps(shown(info, k), ensure_ascii=False)}')
     for name, ms in tests.items():

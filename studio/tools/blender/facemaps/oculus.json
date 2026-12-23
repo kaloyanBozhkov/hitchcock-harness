@@ -1,0 +1,21 @@
+{
+ "_about": [
+  "A face map: a family of shape keys onto the Rhubarb cues, read by tools/blender/face.py (load_maps) for the shape-key route (#15, story 15c #89). Described in: tools/blender/README.md, Faces",
+  "detect: the keys that must all be on one mesh for this map to apply (face.py tries oculus, vrchat, vroid, arkit in that order; --keys <id> picks one); shapes: each cue A..H, X as a key name or a mix {key: weight 0 to 1} ({}: the rest), following Rhubarb's letters (A closed P B M, B clenched K S T EE, C open EH AE, D wide AA, E rounded AO ER, F puckered UW OW W, G F V, H L, X rest); a key a mix names that the mesh lacks is dropped with a WARN; blink: the blink's keys, the first list whose keys are all on the mesh"
+ ],
+ "id": "oculus",
+ "about": "Oculus (Meta) visemes: Ready Player Me, Character Creator and many GLBs",
+ "detect": ["viseme_sil", "viseme_PP", "viseme_FF", "viseme_TH", "viseme_DD", "viseme_kk", "viseme_CH", "viseme_SS", "viseme_nn", "viseme_RR", "viseme_aa", "viseme_E", "viseme_I", "viseme_O", "viseme_U"],
+ "shapes": {
+  "A": "viseme_PP",
+  "B": "viseme_kk",
+  "C": "viseme_E",
+  "D": "viseme_aa",
+  "E": "viseme_O",
+  "F": "viseme_U",
+  "G": "viseme_FF",
+  "H": "viseme_nn",
+  "X": "viseme_sil"
+ },
+ "blink": [["eyeBlinkLeft", "eyeBlinkRight"], ["eyesClosed"]]
+}

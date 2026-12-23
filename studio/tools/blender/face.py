@@ -2,16 +2,17 @@
 run through the slot wrapper (from the sandbox through the Mac's runner: python3 scripts/blender-runner/submit.py
 blender --script studio/tools/blender/face.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/face.py -- --film <film> --cid C01 [--version N]
-        [--route texture|none] [--mouth X,Z] [--mouth-w W] [--eyes XL,ZL,XR,ZR] [--no-blink]
-        [--images <folder of name.png>] [--again]
+        [--route texture|shape_keys|none] [--mouth X,Z] [--mouth-w W] [--eyes XL,ZL,XR,ZR] [--no-blink]
+        [--images <folder of name.png>] [--keys <face map id>] [--again]
 The order is import, rig, face: path A cuts every mesh in the file (a card would be cut too), and the card rides the
 rig's head bone (head_bone(): paths A, B and D's "head"). It writes in place, as rig.py does: the version's .blend
 (the body and the face meshes, the images packed), model.json (face, checks.mouth and proportions.eyes) and check/:
 face.json (the facts), face-front.png (the face map with what was found) and mouth-sheet.png. --version: the newest by
 default.
-The route (route()): --route, else the style's face.mouth (the film's frozen style, else the model's). texture needs a
-face surface in front at the mouth; none writes face {mouth: none, blink: none} and checks.mouth n/a. shape_keys comes
-with #89 (15c) and bone needs a jaw the kit rig does not have: both refused.
+The route (route()): --route; else shape_keys when the body carries shape keys (whatever the style says: #1's Q2),
+else the style's face.mouth (the film's frozen style, else the model's). texture needs a face surface in front at the
+mouth; none writes face {mouth: none, blink: none} and checks.mouth n/a; bone needs a jaw the kit rig does not have:
+refused.
 The texture route, in this order:
   1. the face map: a GRID x GRID grid of front rays over the head box (the head bone's span, the mesh's width above the
      head base), each hit's base colour (the image at the hit's UV, else the material's colour); face_find.find() finds
@@ -61,18 +62,32 @@ The texture route, in this order:
   7. sheet(): mouth-sheet.png, a column per image (its letters, "C D -> open"), then the blink (hh_blink keyed to 1)
      when there are lids, front over three-quarter, TILE px each, the model's own materials under import_model.py's
      neutral light (#17 brings the style's look); #37 renders a version's sheet by the same function.
+The shape-key route (#89, run_keys()): the body's own keys (an import joins the file's meshes, keys and all, into one;
+rig.py keeps them) mapped by a face map, facemaps/<id>.json (load_maps(): oculus, vrchat, vroid, arkit, tried in that
+order; match(): the first whose detect keys are all on the mesh, or --keys <id>): face.shapes each cue's key or mix
+{key: weight} from the map, a key a mix names that the mesh lacks left out with a WARN (key_face()); the blink the
+map's first list of blink keys all there (blink shape_keys, blink_key the list), else blink none with a WARN
+(key_blink()). Measured: each cue's mix keyed against the rest (every mapped key 0), the farthest vertex it moves
+(moves_m), and the blink's; the sheet (key_sheet()) a column per cue, X (the rest) first, labelled with its keys, then
+the blink, each tile keyed as #22 keys them. checks.mouth passes when each cue whose mix names keys moves the mouth
+MOVED or more and its front tile differs from X's over what the cues move; a blink that moves the eyes less, or looks
+like the open eyes, is not kept (blink none, face.json's blink.why). No card and no lids: the .blend is saved with
+every key at 0, its old face meshes removed (--again).
 checks.mouth: pass when every mouth measure holds, else fail with the reasons; face.json's checks.lids says the same of
 the lids. Lids that fail are not kept: the .blend is saved without them, face.blink is none (face.json's blink.why
 gives the reasons) and the run's line says fail. The sheet still shows them (its blink tile), to see why.
 Refused, one line each, nothing written (refusal(), route()): a prop; a locked library version; an unrigged version
 ("rig it first"); path C and a rig of your own (#13, #76); a face already set without --again (--again removes only
-<CID>-mouth and <CID>-lids and does it again); mouth bone; shape keys (#89); nothing above the head base; no face
-surface in front at the mouth or the eyes given; an image name the art set cannot draw and no --images PNG gives (the
-line names them).
+<CID>-mouth and <CID>-lids and does it again); mouth bone; shape keys that no face map matches (the line names what
+the nearest misses: give --keys or --route texture), --keys whose map's detect keys are not there, --keys with
+--route texture or none, the shape-key route with no shape keys, or with --mouth, --mouth-w, --eyes or --images;
+nothing above the head base; no face surface in front at the mouth or the eyes given; an image name the art set cannot
+draw and no --images PNG gives (the line names them).
 Prints the facts, the grey control's line when the eyes moved, then FACE <CID> v<N> ok <route>; blink <mode> (exit 0),
-FACE <CID> v<N> fail <why>; blink <mode> (exit 0: written, with checks.mouth fail when the mouth's measures fail),
+FACE <CID> v<N> ok shape_keys <map>; blink <mode>, FACE <CID> v<N> fail <why>; blink <mode> (exit 0: written, with checks.mouth fail when the mouth's measures fail),
 FACE <CID> refused: <why> (exit 1), or no such film, model or version (exit 2).
-The rules (head_bone(), refusal(), route(), the record, the eyes' point, blink_of(), eyes_of()) are plain Python,
+The rules (head_bone(), refusal(), route(), the face maps, the record, the eyes' point, blink_of(), key_blink(),
+eyes_of()) are plain Python,
 tested by tools/blender/test_face.py with face_find.py and mouths.py."""
 import json, math, os, shutil, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -110,6 +125,11 @@ FIT_EYES = ' + eyes face.py v1' # proportions.fit gets this when the eyes are re
 POSES = (('rest', {}), ('look', {'neck': (0, 24), 'head': (0, 36)}), ('nod', {'neck': (12, 0), 'head': (18, 0)}))
 OBJECTS = ('{cid}-mouth', '{cid}-lids')   # the face meshes this writes (never *-face*: the no-mannequin check, #17)
 FWD = (0.0, 1.0, 0.0)           # the rays go from the front (-y) to the back
+MAPS = os.path.join(HERE, 'facemaps')   # the shape-key route's face maps (#89)
+MAP_ORDER = ('oculus', 'vrchat', 'vroid', 'arkit')   # tried in this order
+MOVED = 0.001                   # the shape-key route: a cue's mix moves the mouth (a blink the eyes) this far (m), or more
+KEY_ORDER = 'XABCDEFGH'         # its sheet's columns: the rest first, as a texture mouth's image 0
+LABEL_CHARS = 24                # a label longer than this is drawn smaller, to fit its tile
 
 
 # ---------------------------------------------------------------- the rules (plain Python)
@@ -158,14 +178,86 @@ def refusal(rec, n, folder, again=False):
     return None
 
 
-def route(style, given=None):
-    """(the route, None) or (None, why): --route, else the style's face.mouth"""
-    r = given or style['face']['mouth']
+def route(style, given=None, keys=(), maps=None, forced=None):
+    """(the route, its face map or None, None) or (None, None, why): --route; else shape_keys when the body carries
+    shape keys (--keys, or a face map they match, whatever the style says: #1's Q2), else the style's face.mouth"""
+    if forced and given in ('texture', 'none'):
+        return None, None, f'--keys is the shape-key route\'s, not --route {given}\'s'
+    r = given or ('shape_keys' if keys or forced else style['face']['mouth'])
     if r == 'bone':
-        return None, 'mouth bone needs a jaw bone, and the kit rig has none; external rigs come with #13'
+        return None, None, 'mouth bone needs a jaw bone, and the kit rig has none; external rigs come with #13'
     if r == 'shape_keys':
-        return None, 'the shape-key route comes with #89 (story 15c); give --route texture'
-    return r, None
+        if not keys:
+            return None, None, ('the model has no shape keys for the shape-key route' + (' (the style\'s face.mouth)' if not given else '')
+                                + ': give --route texture')
+        m, why = match(keys, maps, forced)
+        return (r, m, None) if m else (None, None, why)
+    return r, None, None
+
+
+def load_maps(ids=MAP_ORDER):
+    """facemaps/<id>.json for each id, in that order, checked: {id: map}; ValueError naming what is wrong"""
+    out = {}
+    for i in ids:
+        try:
+            with open(os.path.join(MAPS, f'{i}.json'), encoding='utf-8') as fh:
+                m = json.load(fh)
+        except (OSError, ValueError) as e:
+            raise ValueError(f'no face map {i} ({e})')
+        shapes, blink = m.get('shapes') or {}, m.get('blink') or []
+        probs = ([] if m.get('id') == i else [f'its id is not {i}']) + ([] if m.get('detect') else ['no detect keys'])
+        probs += [] if sorted(shapes) == sorted(mouths.LETTERS) else [f'shapes has not exactly the cues {" ".join(mouths.LETTERS)}']
+        probs += [f'shapes.{c}: a key name or a mix {{key: weight 0 to 1}}' for c, v in shapes.items()
+                  if not (isinstance(v, str) or isinstance(v, dict) and all(isinstance(w, (int, float)) and 0 <= w <= 1 for w in v.values()))]
+        probs += [] if all(isinstance(b, list) and b for b in blink) else ['blink: a list of lists of key names']
+        if probs:
+            raise ValueError(f'facemaps/{i}.json: ' + '; '.join(probs))
+        out[i] = m
+    return out
+
+
+def match(keys, maps, forced=None):
+    """(the face map for these shape keys, None) or (None, why): --keys' map (its detect keys there), else the first of
+    maps whose detect keys are all there; none, the nearest (the most of its detect keys there) named with what it misses"""
+    keys = set(keys)
+    if forced:
+        if forced not in maps:
+            return None, f'--keys: no face map {forced} (tools/blender/facemaps/ has {", ".join(maps)})'
+        miss = [k for k in maps[forced]['detect'] if k not in keys]
+        return (None, f'the {forced} face map needs {", ".join(miss)}: not on the mesh') if miss else (maps[forced], None)
+    m = next((m for m in maps.values() if all(k in keys for k in m['detect'])), None)
+    if m:
+        return m, None
+    near = max(maps.values(), key=lambda m: sum(k in keys for k in m['detect']))
+    return None, (f'shape keys present but no face map matches: the nearest, {near["id"]}, misses '
+                  f'{", ".join(k for k in near["detect"] if k not in keys)} (tools/blender/facemaps/); give --keys <id> or --route texture')
+
+
+def mix_of(v):
+    """A face.shapes value of the shape-key route as a mix: a key name is {name: 1}"""
+    return {v: 1.0} if isinstance(v, str) else dict(v)
+
+
+def key_face(m, keys):
+    """(face.shapes from face map m, the keys its mixes name that the mesh lacks (dropped: a key name lacking is the
+    rest, {}), the blink's keys (the first of the map's lists all there) or None)"""
+    keys = set(keys)
+    shapes = {c: (v if v in keys else {}) if isinstance(v, str) else {k: w for k, w in v.items() if k in keys}
+              for c, v in ((c, m['shapes'][c]) for c in mouths.LETTERS)}
+    lost = sorted({k for v in m['shapes'].values() for k in mix_of(v)} - keys)
+    return shapes, lost, next((list(b) for b in m['blink'] if all(k in keys for k in b)), None)
+
+
+def keys_named(face):
+    """Every shape key a shape-key face names (its shapes' and its blink_key's), sorted"""
+    b = face.get('blink_key') or []
+    return sorted({k for v in (face.get('shapes') or {}).values() for k in mix_of(v)} | set([b] if isinstance(b, str) else b))
+
+
+def key_label(v):
+    """A shape-key cue's words on the sheet: its key, or its mix (key weight + ...), or rest"""
+    mix = mix_of(v)
+    return ' + '.join(k if w == 1 else f'{k} {w:g}' for k, w in mix.items()) or 'rest'
 
 
 def shapes_of(rec, style):
@@ -193,24 +285,48 @@ def images_refusal(names, art, own):
     return None
 
 
-def face_record(rt, shapes=None, names=None, blink='none'):
-    """model.json's face for the route: texture's shapes, images and blink (texture with lids, else none), or none's"""
+def face_record(rt, shapes=None, names=None, blink='none', preset=None, blink_key=None):
+    """model.json's face for the route: texture's shapes, images and blink (texture with lids, else none); shape_keys'
+    face map, shapes and blink (shape_keys with its keys, else none); or none's"""
     if rt == 'none':
         return {'mouth': 'none', 'blink': 'none'}
+    if rt == 'shape_keys':
+        f = {'mouth': 'shape_keys', 'preset': preset, 'shapes': {c: shapes[c] for c in mouths.LETTERS}, 'blink': blink}
+        return dict(f, blink_key=list(blink_key)) if blink == 'shape_keys' else f
     return {'mouth': 'texture', 'shapes': {c: shapes[c] for c in mouths.LETTERS}, 'images': list(names), 'blink': blink}
+
+
+def blink_off(style, no_blink):
+    """Why the blink is off whatever the face has (--no-blink, the style's face.blink false), or None"""
+    if no_blink:
+        return 'off: --no-blink'
+    if not style['face'].get('blink', True):
+        return f'off: the style {style["id"]} has face.blink false'
+    return None
 
 
 def blink_of(style, no_blink, eyes):
     """(the blink mode, why it is none or None, a WARN or None): texture when there are eyes (found or given), the
     style's face.blink is on and --no-blink is not given; no eyes is #15's Q4, blink off with a WARN"""
-    if no_blink:
-        return 'none', 'off: --no-blink', None
-    if not style['face'].get('blink', True):
-        return 'none', f'off: the style {style["id"]} has face.blink false', None
+    off = blink_off(style, no_blink)
+    if off:
+        return 'none', off, None
     if not eyes:
         why = 'no painted eyes found: blink none (give --eyes XL,ZL,XR,ZR from face-front.png to have lids)'
         return 'none', why, why
     return 'texture', None, None
+
+
+def key_blink(style, no_blink, blink, m):
+    """blink_of() for the shape-key route: shape_keys when face map m's blink keys are on the mesh (blink), else none
+    with a WARN naming the keys looked for"""
+    off = blink_off(style, no_blink)
+    if off:
+        return 'none', off, None
+    if not blink:
+        why = f'no blink keys on the mesh ({" or ".join(" + ".join(b) for b in m["blink"])}, the {m["id"]} face map\'s): blink none'
+        return 'none', why, why
+    return 'shape_keys', None, None
 
 
 def eyes_point(x, surface_y, z, height):
@@ -312,6 +428,7 @@ def argv():
     ap.add_argument('--eyes', help='XL,ZL,XR,ZR: each eye\'s middle, head-local metres (the figure\'s left eye first)')
     ap.add_argument('--no-blink', action='store_true', help='no lids: blink none')
     ap.add_argument('--images', help='a folder of <name>.png: the owner\'s own mouth images')
+    ap.add_argument('--keys', help='the shape-key route\'s face map (tools/blender/facemaps/<id>.json): found from the keys by default')
     ap.add_argument('--again', action='store_true', help='a version with its face: remove its face meshes and do it again')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
@@ -737,12 +854,25 @@ def _render(sc, path):
     return px
 
 
-def sheet(body, card, labels, head, out, lids=None):
-    """mouth-sheet.png at out: for each image k (hh_mouth keyed to k, CONSTANT, as #22 keys it) a column, then with
-    lids the blink (hh_mouth 0, hh_blink keyed to 1), front over three-quarter, TILE px each, under neutral_scene()'s
-    light; the front tile labelled with its letters. Returns {distinct: the least share of the card's pixels two front
-    tiles differ at, same: [pairs below DISTINCT], blink: the share of the lids' pixels the blink's front tile differs
-    at from image 0's (None without lids)}"""
+def constant(key):
+    """key(k) for each tile keyed CONSTANT (as #22 keys a face)"""
+    edit = bpy.context.preferences.edit
+    was, edit.keyframe_new_interpolation_type = edit.keyframe_new_interpolation_type, 'CONSTANT'
+    try:
+        key()
+    finally:
+        edit.keyframe_new_interpolation_type = was
+
+
+def differ(a, b):
+    """The share of two crops' pixels that differ by DIFFER or more (in a channel)"""
+    return float(np.mean(np.abs(a - b).max(axis=2) > DIFFER)) if a.size and a.shape == b.shape else 0.0
+
+
+def tiles(head, out, labels, boxes):
+    """The sheet at out: a column per label, tile k at frame k + 1 (keyed by the caller), front over three-quarter,
+    TILE px each, under neutral_scene()'s light, the front tile labelled. boxes: {name: (world points, the tiles)}; returns
+    {name: {k: the front tile k's pixels over those points' box}}"""
     sc = neutral_scene(TILE)
     size = 1.3 * max(head['w'], head['h'])
     mid = Vector((0.0, head['y'], head['base'] + head['h'] / 2))
@@ -752,7 +882,7 @@ def sheet(body, card, labels, head, out, lids=None):
     sc.collection.objects.link(cam)
     sc.camera = cam
     font = bpy.data.curves.new('mouth-label', 'FONT')
-    font.size, font.align_x = 0.06 * size, 'CENTER'
+    font.align_x = 'CENTER'
     label = bpy.data.objects.new('mouth-label', font)
     sc.collection.objects.link(label)
     label.parent, label.location = cam, (0, -0.44 * size, -1.0)
@@ -764,27 +894,15 @@ def sheet(body, card, labels, head, out, lids=None):
     em.inputs['Color'].default_value = (0, 0, 0, 1)
     ink.node_tree.links.new(em.outputs['Emission'], ink.node_tree.nodes.new('ShaderNodeOutputMaterial').inputs['Surface'])
     font.materials.append(ink)
-    edit = bpy.context.preferences.edit
-    was, edit.keyframe_new_interpolation_type = edit.keyframe_new_interpolation_type, 'CONSTANT'
-    tiles = list(labels) + (['blink'] if lids else [])
-    for k in range(len(tiles)):
-        card['hh_mouth'] = k if k < len(labels) else 0
-        card.keyframe_insert('["hh_mouth"]', frame=k + 1)
-        if lids:
-            lids['hh_blink'] = int(k == len(labels))
-            lids.keyframe_insert('["hh_blink"]', frame=k + 1)
-    edit.keyframe_new_interpolation_type = was
     tmp = out + '.tiles'
     os.makedirs(tmp, exist_ok=True)
-    corners = [card.matrix_world @ card.data.vertices[i].co for i in (0, COLS, len(card.data.vertices) - 1, ROWS * (COLS + 1))]
-    shut = [lids.matrix_world @ v.co for v in lids.data.shape_keys.key_blocks['closed'].data] if lids else []
     box = lambda pts, px: (lambda uv: px[max(int((1 - uv[:, 1].max()) * TILE), 0):int(math.ceil((1 - uv[:, 1].min()) * TILE)),
                                          max(int(uv[:, 0].min() * TILE), 0):int(math.ceil(uv[:, 0].max() * TILE)), :3])(
-        np.array([world_to_camera_view(sc, cam, p)[:2] for p in pts]))
-    cols, crops, eyes = [], [], []
-    for k, text in enumerate(tiles):
+        np.array([world_to_camera_view(sc, cam, Vector(p))[:2] for p in pts]))
+    cols, crops = [], {name: {} for name in boxes}
+    for k, text in enumerate(labels):
         sc.frame_set(k + 1)
-        font.body = text
+        font.body, font.size = text, 0.06 * size * min(1.0, LABEL_CHARS / max(len(text), 1))
         col = []
         for view, deg in (('front', 0), ('three-quarter', 35)):
             a = math.radians(deg)
@@ -793,28 +911,116 @@ def sheet(body, card, labels, head, out, lids=None):
             label.hide_render = view != 'front'
             bpy.context.view_layer.update()
             px = _render(sc, os.path.join(tmp, f'{k}-{view}.png'))
-            if view == 'front' and k < len(labels):
-                crops.append(box(corners, px))
-            if view == 'front' and lids and k in (0, len(labels)):
-                eyes.append(box(shut, px))
+            for name, (pts, ks) in boxes.items():
+                if view == 'front' and k in ks and len(pts):
+                    crops[name][k] = box(pts, px)
             col.append(px)
         cols.append(np.concatenate(col, axis=0))
-    card.animation_data_clear()
-    card['hh_mouth'] = 0
-    if lids:
-        lids.animation_data_clear()                           # the keys go; the driver is the shape keys'
-        lids['hh_blink'] = 0
     shutil.rmtree(tmp, ignore_errors=True)
     blank = np.empty_like(cols[0])
     blank[:] = cols[0][0, 0]                                  # the background
     rows = [cols[i:i + PER_ROW] + [blank] * (PER_ROW - len(cols[i:i + PER_ROW]) if len(cols) > PER_ROW else 0)
             for i in range(0, len(cols), PER_ROW)]
     save_png(np.concatenate([np.concatenate(r, axis=1) for r in rows], axis=0), out, 'mouth-sheet')
-    differ = lambda a, b: float(np.mean(np.abs(a - b).max(axis=2) > DIFFER)) if a.size else 0.0
+    return crops
+
+
+def sheet(body, card, labels, head, out, lids=None):
+    """mouth-sheet.png at out (tiles()): for each image k (hh_mouth keyed to k, CONSTANT, as #22 keys it) a column, then
+    with lids the blink (hh_mouth 0, hh_blink keyed to 1); the front tile labelled with its letters. Returns {distinct:
+    the least share of the card's pixels two front tiles differ at, same: [pairs below DISTINCT], blink: the share of
+    the lids' pixels the blink's front tile differs at from image 0's (None without lids)}"""
+    names = list(labels) + (['blink'] if lids else [])
+
+    def key():
+        for k in range(len(names)):
+            card['hh_mouth'] = k if k < len(labels) else 0
+            card.keyframe_insert('["hh_mouth"]', frame=k + 1)
+            if lids:
+                lids['hh_blink'] = int(k == len(labels))
+                lids.keyframe_insert('["hh_blink"]', frame=k + 1)
+    constant(key)
+    corners = [card.matrix_world @ card.data.vertices[i].co for i in (0, COLS, len(card.data.vertices) - 1, ROWS * (COLS + 1))]
+    shut = [lids.matrix_world @ v.co for v in lids.data.shape_keys.key_blocks['closed'].data] if lids else []
+    got = tiles(head, out, names, {'card': (corners, range(len(labels))), 'eyes': (shut, (0, len(labels)))})
+    card.animation_data_clear()
+    card['hh_mouth'] = 0
+    if lids:
+        lids.animation_data_clear()                           # the keys go; the driver is the shape keys'
+        lids['hh_blink'] = 0
+    crops, eyes = [got['card'][k] for k in sorted(got['card'])], [got['eyes'][k] for k in sorted(got['eyes'])]
     pairs = {(i, j): differ(crops[i], crops[j]) for i in range(len(crops)) for j in range(i + 1, len(crops))}
     return {'distinct': round(min(pairs.values()), 4) if pairs else None,
             'same': [list(p) for p, d in pairs.items() if d < DISTINCT], 'card_px': list(crops[0].shape[:2]) if crops else None,
             'blink': round(differ(*eyes), 4) if len(eyes) == 2 else None}
+
+
+# ---------------------------------------------------------------- Blender: the shape-key route
+def key_names(meshes):
+    """The body's shape keys (each mesh's but its reference key), in order, once each"""
+    out = []
+    for o in meshes:
+        ks = o.data.shape_keys
+        out += [kb.name for kb in (ks.key_blocks if ks else ()) if kb != ks.reference_key and kb.name not in out]
+    return out
+
+
+def set_keys(meshes, mapped, values):
+    """Each mapped shape key on the meshes at its value in values (0 when not there)"""
+    for o in meshes:
+        for kb in (o.data.shape_keys.key_blocks if o.data.shape_keys else ()):
+            if kb.name in mapped:
+                kb.value = float(values.get(kb.name, 0.0))
+
+
+def key_moves(meshes, mapped, poses):
+    """For each pose ({key: value}), the farthest a vertex moves from the rest (every mapped key 0), m, and the world
+    points of the vertices it moves by MOVED / 10 or more, at rest and posed; the keys left at 0"""
+    set_keys(meshes, mapped, {})
+    rest = np.vstack([evaluated(o) for o in meshes])
+    far, pts = [], []
+    for p in poses:
+        set_keys(meshes, mapped, p)
+        co = np.vstack([evaluated(o) for o in meshes])
+        d = np.linalg.norm(co - rest, axis=1)
+        far.append(round(float(d.max()), 5) if len(d) else 0.0)
+        pts.append(np.vstack([rest[d >= MOVED / 10], co[d >= MOVED / 10]]))
+    set_keys(meshes, mapped, {})
+    return far, pts
+
+
+def corners(pts):
+    """The 8 corners of the points' box (none without points)"""
+    if not len(pts):
+        return []
+    lo, hi = pts.min(0), pts.max(0)
+    return [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+
+
+def key_sheet(meshes, mapped, poses, labels, head, out, mouth, eyes):
+    """mouth-sheet.png for the shape-key route (tiles()): pose k's keys keyed at frame k + 1, CONSTANT (as #22 keys
+    them), the keys' animation removed after (their drivers kept) and every mapped key left at 0. mouth and eyes: the
+    world points of what the cues and the blink move. Returns ({k: the mouth's crop}, {k: the eyes' crop})"""
+    def key():
+        for k, p in enumerate(poses):
+            set_keys(meshes, mapped, p)
+            for o in meshes:
+                for kb in (o.data.shape_keys.key_blocks if o.data.shape_keys else ()):
+                    if kb.name in mapped:
+                        kb.keyframe_insert('value', frame=k + 1)
+    keyed = [o.data.shape_keys for o in meshes if o.data.shape_keys]
+    was = [ks.animation_data.action if ks.animation_data else None for ks in keyed]
+    constant(key)
+    got = tiles(head, out, labels, {'mouth': (corners(mouth), range(len(KEY_ORDER))), 'eyes': (corners(eyes), (0, len(KEY_ORDER)))})
+    for ks, a in zip(keyed, was):
+        act = ks.animation_data.action
+        ks.animation_data.action = a
+        if act is not None and act != a:
+            bpy.data.actions.remove(act)
+        if a is None and not ks.animation_data.drivers:
+            ks.animation_data_clear()
+    set_keys(meshes, mapped, {})
+    return got['mouth'], got['eyes']
 
 
 # ---------------------------------------------------------------- the run
@@ -842,19 +1048,9 @@ def run(A):
     if why:
         raise Refused(why)
     style = style_of(film, rec)
-    rt, why = route(style, A.route)
-    if why:
-        raise Refused(why)
+    maps = load_maps()
     given = parse_mouth(A.mouth) if A.mouth else None
     given_e = parse_eyes(A.eyes) if A.eyes else None
-    shapes = shapes_of(rec, style)
-    names, art = mouths.names(shapes), art_of(style)
-    own = sorted(f[:-4] for f in os.listdir(A.images) if f.endswith('.png')) if A.images and os.path.isdir(A.images) else []
-    if A.images and not os.path.isdir(A.images):
-        raise Refused(f'--images: no folder {A.images}')
-    why = images_refusal(names, art, own) if rt == 'texture' else None
-    if why:
-        raise Refused(why)
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
     blend = os.path.join(folder, f'{A.cid}-model-v{n}.blend')
@@ -867,6 +1063,21 @@ def run(A):
         bpy.data.objects.remove(o)
     if not body:
         raise Refused(f'{os.path.basename(blend)} has no body mesh')
+    keys = key_names(body)
+    rt, fmap, why = route(style, A.route, keys, maps, A.keys)
+    if why:
+        raise Refused(why)
+    texture_only = [f for f, v in (('--mouth', A.mouth), ('--mouth-w', A.mouth_w), ('--eyes', A.eyes), ('--images', A.images)) if v]
+    if rt == 'shape_keys' and texture_only:
+        raise Refused(f'{", ".join(texture_only)}: the texture route\'s, and the route is shape_keys (give --route texture for a card)')
+    shapes = shapes_of(rec, style)
+    names, art = mouths.names(shapes), art_of(style)
+    own = sorted(f[:-4] for f in os.listdir(A.images) if f.endswith('.png')) if A.images and os.path.isdir(A.images) else []
+    if A.images and not os.path.isdir(A.images):
+        raise Refused(f'--images: no folder {A.images}')
+    why = images_refusal(names, art, own) if rt == 'texture' else None
+    if why:
+        raise Refused(why)
     height = float(rec['height'])
     info = {'cid': A.cid, 'version': n, 'route': rt, 'style': {'id': style['id'], 'version': style['version']},
             'folder': os.path.relpath(folder, film), 'height': height, 'again': bool(A.again), 'removed': removed,
@@ -878,6 +1089,8 @@ def run(A):
         save(folder, A.cid, n, record, info, set(body), {})
         print(f'FACE {A.cid} v{n} ok none')
         return 0
+    if rt == 'shape_keys':
+        return run_keys(A, rec, n, folder, style, body, fmap, keys, info, t0)
     head = head_box(rec, body)
     S = surface(body)
     fm = face_map(S, head)
@@ -1030,6 +1243,62 @@ def run(A):
     return 0
 
 
+def run_keys(A, rec, n, folder, style, body, fmap, keys, info, t0):
+    """The shape-key route (#89): the body's own keys mapped by face map fmap (key_face(): a key its mixes name that the
+    mesh lacks dropped, with a WARN), the blink its blink keys (key_blink()); measured (key_moves(): each cue's mix and
+    the blink against the rest) and shown (key_sheet()); the record's face and checks.mouth written, the .blend saved
+    with every key at 0. Returns the exit code"""
+    shapes, lost, blink = key_face(fmap, keys)
+    mode, why_b, warn = key_blink(style, A.no_blink, blink, fmap)
+    blink = blink if mode == 'shape_keys' else None
+    mapped = set(keys_named({'shapes': shapes, 'blink_key': blink}))
+    if lost:
+        info['warnings'].append(f'the {fmap["id"]} face map names keys the mesh lacks, left out of its mixes: {", ".join(lost)}')
+    if warn:
+        info['warnings'].append(warn)
+    poses = [mix_of(shapes[c]) for c in KEY_ORDER] + ([dict(mix_of(shapes['X']), **dict.fromkeys(blink, 1.0))] if blink else [])
+    far, pts = key_moves(body, mapped, poses)
+    moves = dict(zip(KEY_ORDER, far))
+    head = head_box(rec, body)
+    labels = [f'{c} {key_label(shapes[c])}' for c in KEY_ORDER] + (['blink'] if blink else [])
+    tmp = os.path.join(folder, f'.face-{os.getpid()}')
+    os.makedirs(tmp, exist_ok=True)
+    try:
+        mouth, eyes = key_sheet(body, mapped, poses, labels, head, os.path.join(tmp, 'mouth-sheet.png'),
+                                np.vstack(pts[:len(KEY_ORDER)]), pts[-1] if blink else np.empty((0, 3)))
+        shown = {c: round(differ(mouth[k], mouth[0]), 4) if k in mouth and 0 in mouth else None for k, c in enumerate(KEY_ORDER)}
+        info.update(preset=fmap['id'], keys={'on_mesh': len(keys), 'mapped': sorted(mapped), 'lost': lost},
+                    shapes=shapes, moves_m=moves, sheet={'differs_from_rest': shown, 'mouth_px': list(mouth[0].shape[:2]) if 0 in mouth else None})
+        failed = key_reasons(shapes, moves, shown)
+        if blink:
+            info['blink'] = {'mode': 'shape_keys', 'keys': blink, 'moves_m': far[-1],
+                             'differs_from_rest': round(differ(eyes[len(KEY_ORDER)], eyes[0]), 4) if len(eyes) == 2 else None}
+            lid_failed = key_blink_reasons(info['blink'])
+            if lid_failed:                   # the record never claims a blink that failed
+                mode, blink = 'none', None
+                info['blink'].update(mode='none', why='the blink keys failed: ' + '; '.join(lid_failed))
+        else:
+            info['blink'], lid_failed = {'mode': 'none', 'why': why_b}, []
+        info['checks'] = {'mouth': 'fail' if failed else 'pass', 'blink': 'fail' if lid_failed else 'pass' if blink else None}
+        record = dict(rec, face=face_record('shape_keys', shapes, blink=mode, preset=fmap['id'], blink_key=blink),
+                      checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))
+        info.update(failed=failed + lid_failed, seconds=round(time.time() - t0, 1))
+        save(folder, A.cid, n, record, info, set(body), {})
+        check = os.path.join(folder, 'check')
+        os.replace(os.path.join(tmp, 'mouth-sheet.png'), os.path.join(check, 'mouth-sheet.png'))
+        if os.path.isfile(os.path.join(check, 'face-front.png')):   # --again after a texture face: no face map here
+            os.remove(os.path.join(check, 'face-front.png'))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    for w_ in info['warnings']:
+        print(f'FACE {A.cid} v{n} WARN {w_}')
+    for k in ('preset', 'keys', 'shapes', 'moves_m', 'blink', 'sheet', 'checks', 'seconds'):
+        print(f'FACE {k} {json.dumps(info[k], ensure_ascii=False)}')
+    print(f'FACE folder {info["folder"]}')
+    print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(info["failed"])}' if info['failed'] else f'ok shape_keys {fmap["id"]}') + f'; blink {mode}')
+    return 0
+
+
 def measure_lids(blink, S, fm, found, body, lids, eyes, head, art, rec):
     """The lids' measures into blink: closed (hh_blink 1), gap_m as the card's (the eyes' relief allowed: eyes_depth_m)
     and the eyes' feature cells uncovered; open (hh_blink 0), open_m: the farthest vertex from where the basis hides
@@ -1081,6 +1350,29 @@ def reasons(info):
     if info['sheet']['same']:
         out.append(f'the sheet\'s images {info["sheet"]["same"]} look the same (hh_mouth does not switch the image)')
     return out
+
+
+def key_reasons(shapes, moves, shown):
+    """Why a shape-key checks.mouth fails ([] when it passes): a cue whose mix names keys (not the rest, {}) that move
+    the mouth less than MOVED, or whose sheet tile looks like the rest's (X's)"""
+    out = []
+    still = [c for c in KEY_ORDER[1:] if mix_of(shapes[c]) and moves[c] < MOVED]
+    if still:
+        out.append(f'the cues {" ".join(still)} move the mouth less than {MOVED * 1000:g} mm (their keys do next to nothing)')
+    same = [c for c in KEY_ORDER[1:] if mix_of(shapes[c]) and c not in still and (shown[c] or 0.0) < DISTINCT]
+    if same:
+        out.append(f'the sheet\'s cues {" ".join(same)} look like the rest (X)')
+    return out
+
+
+def key_blink_reasons(blink):
+    """Why the blink keys fail ([] when they pass): they move the eyes less than MOVED, or the sheet's blink looks like
+    the rest"""
+    if blink['moves_m'] < MOVED:
+        return [f'the blink keys move the eyes {blink["moves_m"] * 1000:.2f} mm, under {MOVED * 1000:g} mm']
+    if (blink['differs_from_rest'] or 0.0) < DISTINCT:
+        return ['the sheet\'s blink looks like the open eyes']
+    return []
 
 
 def save(folder, cid, n, record, info, saved, pngs):
