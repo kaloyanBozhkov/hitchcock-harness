@@ -253,6 +253,9 @@ def refusal(rec, kind, folder):
             return (f'v{rec["version"]} kept no rig at its import: re-import the rigged file with --keep-rig '
                     '(tools/blender/import_model.py), then rig that version')
         return None
+    if rec.get('rig') is None and imported(folder).get('rig'):
+        return (f'v{rec["version"]} kept its own rig (import_model.py --keep-rig): rig it with --path C, or re-import the file '
+                'without --keep-rig for the kit\'s paths')
     why = models.rig_refusal(rec)
     if why and rec.get('rig') is None:
         imp = imported(folder)
@@ -261,12 +264,7 @@ def refusal(rec, kind, folder):
         return (f'{why}: {said or "no reason in check/import.json"}'
                 + ('' if said and 'path D' in said else '; the rig paths need a measured T-pose: ' + fallback)
                 + ('; ' + OPEN if imp.get('open') else ''))
-    if why:
-        return why
-    if imported(folder).get('rig'):
-        return (f'v{rec["version"]} kept its own rig (import_model.py --keep-rig): rig it with --path C, or re-import the file '
-                'without --keep-rig for the kit\'s paths')
-    return None
+    return why
 
 
 def same_landmarks(L, folder):
@@ -1359,7 +1357,7 @@ def path_c(A, n, folder, rec, t0):
     info['rest_correction_off_m'] = round(far, 6)
     skinning = 'dqs' if any(md.use_deform_preserve_volume for o in meshes for md in o.modifiers if md.type == 'ARMATURE') else 'lbs'
     set_weights(copy, W / np.maximum(W.sum(1, keepdims=True), 1e-12))   # the joint test, reported: the author's weights on the kit's bones
-    info['rest_bones_off_m'] = round(to_kit_rest(copy, rest, new, skinning, ARM + LEG), 6)
+    info['rest_bones_off_m'] = round(to_kit_rest(copy, bonemap.upright(rest, height), new, skinning, ARM + LEG), 6)
     tests, lay = joint_test(copy, new, 'auto_weights', TESTS, skinning)
     static = judged(lay.static(new, 'auto_weights'), 'auto_weights')
     drop(copy)
