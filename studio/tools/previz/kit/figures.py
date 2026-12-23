@@ -187,9 +187,11 @@ def _fig(x):
     return x, FIGS[x.name]['T']
 def fig_name(x): return _fig(x)[0].name
 def hide_figure(fig, hidden=True):
-    """hide/show a whole figure and the props it holds in every render (not keyed: checks and stills)"""
+    """hide/show a whole figure and the props it holds in every render (not keyed: checks and stills); what the beauty pass
+    keeps hidden (beauty_hidden) stays hidden"""
     arm = _fig(fig)[0]; pr = [o for o in bpy.data.objects if o.get('fig') == arm.name]
-    for o in list(arm.children_recursive) + pr + [c for p_ in pr for c in p_.children_recursive]: o.hide_render = hidden
+    for o in list(arm.children_recursive) + pr + [c for p_ in pr for c in p_.children_recursive]:
+        if not o.get('beauty_hidden'): o.hide_render = hidden
 def remove_figure(fig):
     """take a figure (and the props it holds) out of the scene altogether: for someone of the location's shared file who is not
     in this scene. Cheaper than hiding: a hidden rig is still evaluated on every frame change."""
@@ -203,6 +205,8 @@ def remove_figure(fig):
         except ReferenceError:          # already removed with an earlier entry (a prop that is also a child of the rig)
             pass
     FIGS.pop(nm, None)
+    from . import cast as _cast
+    _cast.RIGGED.pop(nm, None)
 def group(tag):
     """the figures of a group of the location's shared file ('CROWD', 'QUEUE'), as (arm, T) tuples, in their file order"""
     tag = str(tag).upper()

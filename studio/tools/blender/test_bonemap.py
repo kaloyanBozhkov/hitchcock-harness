@@ -151,6 +151,17 @@ class BoneMaps(unittest.TestCase):
         self.assertTrue(said.startswith('bonemaps/test-bad.json: drive spine: Neck is not one of its bones; strip: not a regex ('), said)
         self.assertTrue(said.endswith('; humanoid: \'mmd\' is not one of vrm'), said)
 
+    def test_a_bone_driven_for_two_kit_bones_is_named(self):
+        bad = dict(MIXAMO, id='test-twice', bones=dict(MIXAMO['bones'], neck=['Neck', 'Head']), drive={'neck': 'Head'})
+        with open(os.path.join(self.maps, 'test-twice.json'), 'w', encoding='utf-8') as fh:
+            json.dump(bad, fh)
+        try:
+            with self.assertRaises(MapError) as e:
+                bonemap.load_map('test-twice', self.maps)
+        finally:
+            os.remove(os.path.join(self.maps, 'test-twice.json'))
+        self.assertEqual(str(e.exception), 'bonemaps/test-twice.json: drive: Head takes the turn of neck, head')
+
     def test_the_vrm_humanoid_tables(self):
         for v, want in (('vrm0', {'hips': 'J_Bip_C_Hips', 'spine': 'J_Bip_C_Spine', 'head': 'J_Bip_C_Head',
                                   'leftUpperArm': 'J_Bip_L_UpperArm'}),          # 0.x's rightUpperArm names no node: left out

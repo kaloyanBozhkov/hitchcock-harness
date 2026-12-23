@@ -2,12 +2,14 @@
 model, then the mannequin), a pin that cannot be followed (no model folder, no such version), a pinned model without
 proportions (the mannequin, with one note), a pinned model's extents (check/extents.json read into its proportions; without
 it the grey radii and one note; a broken one refused), the heights (the model's over film.json's, a WARN past 1 cm), a film without
-blender/ untouched, the files a location's stamp takes, an external rig refused, path D's rig bound as path B's, and a
+blender/ untouched, the files a location's stamp takes, an external rig bound by its armature (refused without one), its rest
+correction read from check/rig.json, path C's follow measure (cast.follow()), path D's rig bound as path B's, and a
 rig preview (rig.py --preview) never cast or bound.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_cast.py [-v]
 Each case makes a tiny film of its own under the studio's scratch.nosync/ (no Blender, no network, no spend); the folder is
 removed after."""
-import contextlib, io, json, os, shutil, sys, tempfile, unittest
+import contextlib, io, json, math, os, shutil, sys, tempfile, unittest
+import numpy as np
 from test_body import extents_file
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -170,12 +172,29 @@ class Pins(Case):
         self.write('blender/cast.json', {'cast': {'baker': {'cid': 'C01', 'version': 1}}})
         self.assertEqual(cast.inputs(Film(self.d)), [os.path.join(self.d, 'blender', 'cast.json')])
 
-    def test_external_rig_refused(self):
-        m = self.model(rig={'kind': 'external', 'map': 'mixamo', 'armature': 'C01-rig'}); self.pin()
+    def test_external_rig_binds_by_its_armature(self):
+        """path C's record (#13): external with its armature's name is bound; one without the name is refused"""
+        m = self.model(rig={'kind': 'external', 'map': 'meshy', 'armature': 'C01-rig'}); self.pin()
         r, _ = self.resolve()
-        with self.assertRaises(cast.CastError) as e: cast.rig_kind('BAKER', r['model'])
-        self.assertEqual(str(e.exception), "BAKER: external rigs are bound by #13's bone maps (not yet here)")
+        self.assertEqual(cast.rig_kind('BAKER', r['model']), 'external')
+        with self.assertRaises(cast.CastError) as e: cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'external', 'map': 'meshy'})))
+        self.assertEqual(str(e.exception), 'BAKER: model C01 v1 is an external rig with no rig.armature: rig it again with tools/blender/rig.py --path C')
         self.assertEqual(cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'auto_weights'}))), 'auto_weights')
+
+    def test_rest_correction_read_and_refused(self):
+        """bind's rest correction comes from check/rig.json, every kit bone's; one missing a bone is refused"""
+        self.model(rig={'kind': 'external', 'map': 'meshy', 'armature': 'C01-rig'}); self.pin()
+        r, _ = self.resolve()
+        rc = {b: {'bone': 'X' + b, 'quaternion': [1, 0, 0, 0], 'deg': 0} for b in body.BONES}
+        self.write('cast/C01-baker/model/v1/check/rig.json', {'rest_correction': rc})
+        self.assertEqual(cast.rest_correction('BAKER', r['model']), rc)
+        self.write('cast/C01-baker/model/v1/check/rig.json', {'rest_correction': {b: v for b, v in rc.items() if b != 'hand.L'}})
+        with self.assertRaises(cast.CastError) as e: cast.rest_correction('BAKER', r['model'])
+        self.assertIn("check/rig.json's rest_correction has no hand.L", str(e.exception))
+        self.write('cast/C01-baker/model/v1/check/rig.json', {'rest_correction': dict(rc, neck=rc['head'])})
+        with self.assertRaises(cast.CastError) as e: cast.rest_correction('BAKER', r['model'])
+        self.assertIn("check/rig.json's rest_correction drives Xhead from two kit bones", str(e.exception))
+
 
     def test_path_d_rig_binds_as_path_b(self):
         """rig.py's path D record (#34): automatic weights through the meshy map, paid; pinned and bound as path B's"""
@@ -185,6 +204,35 @@ class Pins(Case):
         self.pin()
         r, _ = self.resolve()
         self.assertEqual((r['model']['version'], r['height'], cast.rig_kind('BAKER', r['model'])), (1, 0.9, 'auto_weights'))
+
+
+def turn(axis, deg):
+    """a rotation matrix about x, y or z"""
+    a = math.radians(deg); c, s_ = math.cos(a), math.sin(a)
+    i, j = [(1, 2), (2, 0), (0, 1)]['xyz'.index(axis)]
+    M = np.eye(3); M[i, i] = M[j, j] = c; M[i, j], M[j, i] = -s_, s_
+    return M
+
+
+class Follow(unittest.TestCase):
+    """cast.follow(): a driven bone's turn from its corrected rest against its kit bone's turn from rest (path C, #13)"""
+    K0 = np.stack([turn('x', 30), turn('z', -80)])                 # two kit bones at rest
+    F0 = np.stack([turn('y', 90) @ turn('x', 10), turn('z', 15)])  # their driven bones: other rolls and rest poses
+
+    def test_the_same_turn_is_zero_whatever_the_rests(self):
+        R = [turn('z', 40) @ turn('x', -25), turn('y', 70)]
+        K = [[R[0] @ self.K0[0], R[1] @ self.K0[1]]]
+        F = [[R[0] @ self.F0[0], R[1] @ self.F0[1]]]
+        np.testing.assert_allclose(cast.follow(K, self.K0, F, self.F0), [[0, 0]], atol=1e-5)
+
+    def test_an_extra_turn_is_its_angle(self):
+        R = turn('x', 50)
+        K = [[R @ self.K0[0], self.K0[1]], [self.K0[0], self.K0[1]]]
+        F = [[turn('y', 4) @ R @ self.F0[0], self.F0[1]], [self.F0[0], turn('z', -2.5) @ self.F0[1]]]
+        np.testing.assert_allclose(cast.follow(K, self.K0, F, self.F0), [[4, 0], [0, 2.5]], atol=1e-6)
+
+    def test_at_rest_with_nothing_turned(self):
+        np.testing.assert_allclose(cast.follow([self.K0], self.K0, [self.F0], self.F0), [[0, 0]], atol=1e-5)
 
 
 class Preview(Case):

@@ -292,10 +292,12 @@ def key_glow(m, t, strength=None, rgb=None, interp=None):
         c_ = b.inputs['Emission Color']; c_.default_value = (*rgb, 1); c_.keyframe_insert('default_value', frame=F(t))
     if interp: set_interp(m.node_tree, interp, t0=t, t1=t)
 def show(objs, t, on=True):
-    """key visibility of objects (and their children) from t s on"""
+    """key visibility of objects (and their children) from t s on; what the beauty pass keeps hidden (beauty_hidden: a bound
+    figure's grey parts, a path C rig's root, armature and Empties) is left as it is"""
     if not isinstance(objs, (list, tuple)): objs = [objs]
     for o in objs:
         for x in [o] + list(o.children_recursive):
+            if x.get('beauty_hidden'): continue
             x.hide_render = not on; x.keyframe_insert('hide_render', frame=F(t)); _interp_at(x, 'hide_render', F(t), 'CONSTANT')
             x.hide_viewport = not on; x.keyframe_insert('hide_viewport', frame=F(t)); _interp_at(x, 'hide_viewport', F(t), 'CONSTANT')
 def drift(o, path='location', idx=0, strength=0.5, period=8.0, phase=0.0):

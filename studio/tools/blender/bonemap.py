@@ -47,7 +47,7 @@ def maps(folder=MAPS):
 
 def load_map(name='meshy', folder=MAPS):
     """bonemaps/<name>.json, checked: every kit bone has its source bones and its head's joint; strip a regex; drive one
-    of its kit bone's bones; MapError otherwise"""
+    of its kit bone's bones, no bone driven for two kit bones; MapError otherwise"""
     try:
         with open(os.path.join(folder, f'{name}.json'), encoding='utf-8') as fh:
             m = json.load(fh)
@@ -64,6 +64,10 @@ def load_map(name='meshy', folder=MAPS):
         ends = [j.get('head')] + (tail['extent'] if isinstance(tail, dict) else [tail] if tail else [])
         probs += [f'{k}: joint {e} is not a mapped bone' for e in ends if e not in named]
     probs += [f'drive {k}: {b} is not one of its bones' for k, b in (m.get('drive') or {}).items() if b not in bones.get(k, ())]
+    dv = m.get('drive') or {}                       # drive()'s bones (a broken drive named above): one rig bone a kit bone
+    driven = [dv[k] if dv.get(k) in (bs or ()) else (bs or [None])[0] for k, bs in bones.items()]
+    probs += [f'drive: {b} takes the turn of {", ".join(k for k, d in zip(bones, driven) if d == b)}'
+              for b in sorted({d for d in driven if d is not None and driven.count(d) > 1})]
     try:
         re.compile(m.get('strip') or '')
     except re.error as e:

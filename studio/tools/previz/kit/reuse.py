@@ -27,6 +27,8 @@ MODE_FLAGS = {'--check': 0, '--facts': 0, '--shots': 1, '--panels': 0, '--versio
               '--project': 2, '--plate': 2, '--mannequin': 0, '--mq-time': 1, '--shots-file': 0, '--build': 0, '--grey': 0,
               '--res': 1, '--samples': 1}
 BUILD_FLAGS = {'--film': 1, '--exposure': 1}
+# --beauty is in neither: a beauty run never reuses a saved build (an unknown flag turns reuse off). The bind (kit/cast.py)
+# and its RIGGED registry are made while building and are not saved, so a path C rig is bound and baked afresh every run.
 REC = None
 _open = builtins.open
 

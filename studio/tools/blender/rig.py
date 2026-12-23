@@ -137,7 +137,7 @@ the author's rest pose and weights are never applied or rewritten), in this orde
      --skinning), paid (the rigging job's receipt, Meshy's)}, the new proportions and checks.weights pass
      (checks.proportions stays the import's landmark check, which path C does not need); check/rig.json with path C, the source file and its sha256, family, bones_unmapped, joints (the rig's, at
      its rest), rest_correction, mirrored_m, the joint test and its static measures. It prints RIG <CID> v<N> ok
-     (external, <map>). The beauty pass's bind and bake are #13b's."""
+     (external, <map>). The beauty pass binds and bakes it (kit/cast.py swap_rig, retarget, bake_all; #13b)."""
 import json, math, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
