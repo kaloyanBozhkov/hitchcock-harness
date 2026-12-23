@@ -3,9 +3,11 @@ maps (two eyes and a mouth, a mouth off the centre line, a blank face that falls
 feature, a moustache band too wide to be a mouth, brows right over the eyes); the images' sizes, their order (the X
 cue's first) and labels, the backing (opaque for pixel art, feathered for smooth), an owner's image over it, the lids'
 images; face-front.png's drawing; the refusals (a prop, a locked library version, an unrigged version, path C and a
-rig of your own, a face already set, mouth bone, shape keys, an image name the art set cannot draw); the route and the
-record, which model.py checks; the eyes into the proportions (the point, the fit, --eyes), the blink's mode (no eyes:
-off with a WARN) and figure_check.py's reading of face.json.
+rig of your own, a face already set, mouth bone, an image name the art set cannot draw); the route and the record,
+which model.py checks; the shape-key route (#89): the face maps (each loads, maps every cue, and its record passes
+model.py), the match (the order, --keys, keys no map matches named with what the nearest misses), the mixes without
+the keys the mesh lacks, the blink keys, the record and its reasons; the eyes into the proportions (the point, the
+fit, --eyes), the blink's mode (no eyes: off with a WARN) and figure_check.py's reading of face.json.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_face.py [-v]
 No Blender: face.py's Blender part is not imported outside it."""
 import json, os, shutil, sys, tempfile, unittest
@@ -44,6 +46,8 @@ def record(**over):
     return dict(rec, **over)
 
 
+OCULUS = ['viseme_' + k for k in 'sil PP FF TH DD kk CH SS nn RR aa E I O U'.split()]
+ARKIT = ['jawOpen', 'mouthFunnel', 'mouthPucker', 'mouthClose']
 BLOCKY = model.styles.load('blocky')
 CUTE = model.styles.load('cute')
 
@@ -309,11 +313,101 @@ class TestRules(unittest.TestCase):
         self.assertEqual(self.refused(record()), 'the model\'s meta.json cannot be read (KeyError: \'rounds\'); check it with model.py check')
 
     def test_route(self):
-        self.assertEqual(face.route(BLOCKY), ('texture', None))
-        self.assertEqual(face.route(CUTE, 'none'), ('none', None))
+        self.assertEqual(face.route(BLOCKY), ('texture', None, None))
+        self.assertEqual(face.route(CUTE, 'none'), ('none', None, None))
         self.assertEqual(face.route(dict(CUTE, face=dict(CUTE['face'], mouth='bone'))),
-                         (None, 'mouth bone needs a jaw bone, and the kit rig has none; external rigs come with #13'))
-        self.assertIn('#89', face.route(CUTE, 'shape_keys')[1])
+                         (None, None, 'mouth bone needs a jaw bone, and the kit rig has none; external rigs come with #13'))
+        self.assertEqual(face.route(CUTE, 'shape_keys')[2], 'the model has no shape keys for the shape-key route: give --route texture')
+        self.assertIn('(the style\'s face.mouth)', face.route(dict(CUTE, face=dict(CUTE['face'], mouth='shape_keys')))[2])
+
+    def test_route_shape_keys(self):
+        maps = face.load_maps()
+        rt, m, why = face.route(BLOCKY, None, OCULUS + ['eyeBlinkLeft'], maps)       # keys win over the style (#1's Q2)
+        self.assertEqual((rt, m['id'], why), ('shape_keys', 'oculus', None))
+        self.assertEqual(face.route(CUTE, None, OCULUS + ARKIT, maps, 'arkit')[1]['id'], 'arkit')
+        self.assertEqual(face.route(CUTE, 'texture', OCULUS, maps), ('texture', None, None))   # --route texture beats keys
+        self.assertEqual(face.route(CUTE, 'none', OCULUS, maps), ('none', None, None))
+        self.assertEqual(face.route(CUTE, 'texture', OCULUS, maps, 'oculus')[2], '--keys is the shape-key route\'s, not --route texture\'s')
+        rt, m, why = face.route(CUTE, None, ['viseme_aa', 'viseme_O', 'jawOpen'], maps)
+        self.assertEqual((rt, m), (None, None))
+        self.assertTrue(why.startswith('shape keys present but no face map matches: the nearest, oculus, misses viseme_sil, viseme_PP'), why)
+        self.assertNotIn('viseme_aa,', why)
+        self.assertTrue(why.endswith('give --keys <id> or --route texture'))
+
+    def test_face_maps(self):
+        maps = face.load_maps()
+        self.assertEqual(list(maps), ['oculus', 'vrchat', 'vroid', 'arkit'])
+        for m in maps.values():
+            self.assertEqual(sorted(m['shapes']), sorted('ABCDEFGHX'))
+            shapes, lost, blink = face.key_face(m, set(m['detect']) | {k for b in m['blink'] for k in b} |
+                                                {k for v in m['shapes'].values() for k in face.mix_of(v)})
+            self.assertEqual((lost, blink), ([], m['blink'][0]), m['id'])
+            f = face.face_record('shape_keys', shapes, blink='shape_keys', preset=m['id'], blink_key=blink)
+            self.assertEqual(model.problems(record(face=f, checks={'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'})), [], m['id'])
+        self.assertEqual(maps['oculus']['shapes']['D'], 'viseme_aa')
+        self.assertEqual(maps['vroid']['shapes']['A'], {})
+        self.assertEqual(maps['arkit']['shapes']['D'], {'jawOpen': 0.7})
+        with self.assertRaises(ValueError):
+            face.load_maps(('nope',))
+
+    def test_match(self):
+        maps = face.load_maps()
+        self.assertEqual(face.match(['vrc.v_' + k for k in ('sil pp ff th dd kk ch ss nn rr aa e ih oh ou'.split())], maps)[0]['id'], 'vrchat')
+        self.assertEqual(face.match(['Fcl_MTH_' + v for v in 'AIUEO'] + ['Fcl_EYE_Close'], maps)[0]['id'], 'vroid')
+        self.assertEqual(face.match(ARKIT, maps)[0]['id'], 'arkit')
+        self.assertEqual(face.match(OCULUS + ARKIT, maps)[0]['id'], 'oculus')                 # the order
+        self.assertEqual(face.match(OCULUS, maps, 'arkit'), (None, 'the arkit face map needs jawOpen, mouthFunnel, mouthPucker, mouthClose: not on the mesh'))
+        self.assertIn('no face map zzz', face.match(OCULUS, maps, 'zzz')[1])
+
+    def test_the_mixes_and_the_blink_keys(self):
+        maps = face.load_maps()
+        keys = ARKIT + ['mouthStretchLeft', 'mouthStretchRight', 'mouthRollLower', 'eyeBlinkLeft', 'eyeBlinkRight']
+        shapes, lost, blink = face.key_face(maps['arkit'], keys)
+        self.assertEqual(lost, ['mouthShrugUpper', 'mouthUpperUpLeft', 'mouthUpperUpRight'])
+        self.assertEqual(shapes['A'], {'mouthClose': 0.3, 'jawOpen': 0.05})
+        self.assertEqual(shapes['H'], {'jawOpen': 0.25})                                    # a missing key leaves the mix
+        self.assertEqual(shapes['G'], {'mouthRollLower': 0.6})
+        self.assertEqual(blink, ['eyeBlinkLeft', 'eyeBlinkRight'])
+        o_shapes, o_lost, o_blink = face.key_face(maps['oculus'], OCULUS)
+        self.assertEqual((o_shapes['X'], o_lost, o_blink), ('viseme_sil', [], None))
+        self.assertEqual(face.key_face(maps['oculus'], [k for k in OCULUS if k != 'viseme_aa'])[0]['D'], {})   # a lost name: the rest
+        self.assertEqual(face.key_face(maps['vrchat'], ['vrc.blink'])[2], ['vrc.blink'])   # the first list there
+        self.assertEqual(face.keys_named({'shapes': {'A': 'a', 'B': {'b': 0.5, 'a': 1}}, 'blink_key': 'blink'}), ['a', 'b', 'blink'])
+        self.assertEqual(face.keys_named({'shapes': {'A': {}}, 'blink_key': ['l', 'r']}), ['l', 'r'])
+        self.assertEqual(face.key_label({'mouthPucker': 0.8, 'jawOpen': 0.1}), 'mouthPucker 0.8 + jawOpen 0.1')
+        self.assertEqual((face.key_label('viseme_aa'), face.key_label({})), ('viseme_aa', 'rest'))
+
+    def test_the_key_blink(self):
+        maps = face.load_maps()
+        self.assertEqual(face.key_blink(CUTE, False, ['eyeBlinkLeft', 'eyeBlinkRight'], maps['oculus']), ('shape_keys', None, None))
+        mode, why, warn = face.key_blink(CUTE, False, None, maps['oculus'])
+        self.assertEqual((mode, why == warn), ('none', True))
+        self.assertIn('eyeBlinkLeft + eyeBlinkRight or eyesClosed', warn)
+        self.assertEqual(face.key_blink(CUTE, True, ['x'], maps['oculus']), ('none', 'off: --no-blink', None))
+
+    def test_the_shape_key_record(self):
+        maps = face.load_maps()
+        shapes, _, blink = face.key_face(maps['oculus'], OCULUS + ['eyeBlinkLeft', 'eyeBlinkRight'])
+        f = face.face_record('shape_keys', shapes, blink='shape_keys', preset='oculus', blink_key=blink)
+        self.assertEqual(f, {'mouth': 'shape_keys', 'preset': 'oculus', 'shapes': maps['oculus']['shapes'], 'blink': 'shape_keys',
+                             'blink_key': ['eyeBlinkLeft', 'eyeBlinkRight']})
+        self.assertNotIn('blink_key', face.face_record('shape_keys', shapes, blink='none', preset='oculus', blink_key=None))
+        ok = {'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'}
+        self.assertEqual(model.problems(record(face=f, checks=ok)), [])
+        a_shapes = face.key_face(maps['arkit'], ARKIT)[0]
+        self.assertEqual(model.problems(record(face=face.face_record('shape_keys', a_shapes, preset='arkit'), checks=ok)), [])
+
+    def test_key_reasons(self):
+        shapes = face.load_maps()['vroid']['shapes']
+        moves = dict.fromkeys('ABCDEFGHX', 0.004) | {'A': 0.0, 'X': 0.0}
+        shown = dict.fromkeys('ABCDEFGHX', 0.05) | {'A': 0.0, 'X': 0.0}
+        self.assertEqual(face.key_reasons(shapes, moves, shown), [])                         # A and X {}: the rest by design
+        got = face.key_reasons(shapes, dict(moves, D=0.0005), dict(shown, E=0.001))
+        self.assertEqual(got, ['the cues D move the mouth less than 1 mm (their keys do next to nothing)',
+                               'the sheet\'s cues E look like the rest (X)'])
+        self.assertEqual(face.key_blink_reasons({'moves_m': 0.004, 'differs_from_rest': 0.03}), [])
+        self.assertIn('0.20 mm', face.key_blink_reasons({'moves_m': 0.0002, 'differs_from_rest': 0.03})[0])
+        self.assertEqual(face.key_blink_reasons({'moves_m': 0.004, 'differs_from_rest': 0.0}), ['the sheet\'s blink looks like the open eyes'])
 
     def test_unknown_image_names(self):
         shapes = dict(BLOCKY['face']['shapes'], C='grin', D='grin')

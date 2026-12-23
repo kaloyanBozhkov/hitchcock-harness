@@ -1,0 +1,21 @@
+{
+ "_about": [
+  "A face map: a family of shape keys onto the Rhubarb cues, read by tools/blender/face.py (load_maps) for the shape-key route (#15, story 15c #89). Described in: tools/blender/README.md, Faces",
+  "detect: the keys that must all be on one mesh for this map to apply (face.py tries oculus, vrchat, vroid, arkit in that order; --keys <id> picks one); shapes: each cue A..H, X as a key name or a mix {key: weight 0 to 1} ({}: the rest), following Rhubarb's letters (A closed P B M, B clenched K S T EE, C open EH AE, D wide AA, E rounded AO ER, F puckered UW OW W, G F V, H L, X rest); a key a mix names that the mesh lacks is dropped with a WARN; blink: the blink's keys, the first list whose keys are all on the mesh"
+ ],
+ "id": "arkit",
+ "about": "Apple ARKit's 52 blendshapes (face capture rigs, many GLBs): the mouth from jaw and lip keys, mixed",
+ "detect": ["jawOpen", "mouthFunnel", "mouthPucker", "mouthClose"],
+ "shapes": {
+  "A": {"mouthClose": 0.3, "jawOpen": 0.05},
+  "B": {"jawOpen": 0.1, "mouthStretchLeft": 0.3, "mouthStretchRight": 0.3},
+  "C": {"jawOpen": 0.35, "mouthStretchLeft": 0.2, "mouthStretchRight": 0.2},
+  "D": {"jawOpen": 0.7},
+  "E": {"jawOpen": 0.3, "mouthFunnel": 0.5},
+  "F": {"mouthPucker": 0.8, "jawOpen": 0.1},
+  "G": {"mouthRollLower": 0.6, "mouthUpperUpLeft": 0.2, "mouthUpperUpRight": 0.2},
+  "H": {"jawOpen": 0.25, "mouthShrugUpper": 0.2},
+  "X": {}
+ },
+ "blink": [["eyeBlinkLeft", "eyeBlinkRight"]]
+}

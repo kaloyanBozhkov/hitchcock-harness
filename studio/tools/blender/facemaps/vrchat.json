@@ -1,0 +1,21 @@
+{
+ "_about": [
+  "A face map: a family of shape keys onto the Rhubarb cues, read by tools/blender/face.py (load_maps) for the shape-key route (#15, story 15c #89). Described in: tools/blender/README.md, Faces",
+  "detect: the keys that must all be on one mesh for this map to apply (face.py tries oculus, vrchat, vroid, arkit in that order; --keys <id> picks one); shapes: each cue A..H, X as a key name or a mix {key: weight 0 to 1} ({}: the rest), following Rhubarb's letters (A closed P B M, B clenched K S T EE, C open EH AE, D wide AA, E rounded AO ER, F puckered UW OW W, G F V, H L, X rest); a key a mix names that the mesh lacks is dropped with a WARN; blink: the blink's keys, the first list whose keys are all on the mesh"
+ ],
+ "id": "vrchat",
+ "about": "VRChat visemes (vrc.v_*), as VRChat avatars name them",
+ "detect": ["vrc.v_sil", "vrc.v_pp", "vrc.v_ff", "vrc.v_th", "vrc.v_dd", "vrc.v_kk", "vrc.v_ch", "vrc.v_ss", "vrc.v_nn", "vrc.v_rr", "vrc.v_aa", "vrc.v_e", "vrc.v_ih", "vrc.v_oh", "vrc.v_ou"],
+ "shapes": {
+  "A": "vrc.v_pp",
+  "B": "vrc.v_kk",
+  "C": "vrc.v_e",
+  "D": "vrc.v_aa",
+  "E": "vrc.v_oh",
+  "F": "vrc.v_ou",
+  "G": "vrc.v_ff",
+  "H": "vrc.v_nn",
+  "X": "vrc.v_sil"
+ },
+ "blink": [["vrc.blink_left", "vrc.blink_right"], ["vrc.blink"], ["Blink"]]
+}

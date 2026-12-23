@@ -31,9 +31,10 @@ from the studio folder with `.venv/bin/python`.
   `scripts/blender-meshfit-test.ts`; `import_check.py` checks it on the Mac with one model in five other forms.
 - `rig.py`: an imported version rigged to the kit's skeleton (Models, Rigging, below), path A rigid parts, path B
   automatic weights, path D Meshy's weights; a Blender script. `figure_check.py --model C01@<N>` measures it in the kit.
-- `face.py`: a rigged version's face, its mouth card and mouth images (Models, Faces, below); a Blender script.
-  `face_find.py` (the features on its face map) and `mouths.py` (the mouth art) are its numpy core, tested by
-  `test_face.py` and the app's `scripts/blender-face-test.ts`.
+- `face.py`: a rigged version's face, its mouth card and mouth images, or its own shape keys mapped (Models, Faces,
+  below); a Blender script. `face_find.py` (the features on its face map) and `mouths.py` (the mouth art) are its numpy
+  core, tested by `test_face.py` and the app's `scripts/blender-face-test.ts`; `facemaps/<id>.json` (`oculus`,
+  `vrchat`, `vroid`, `arkit`) are its shape-key maps.
 - `rig_meshy.py`: path D's paid step on fal.ai, `rig_meshy.py quote <film> --cid C01 [--version N] [--go "<words>"]`
   and, after the go, `rig_meshy.py run <film> --quote <QID>`; and the bone map's code (`bonemaps/meshy.json`). Tested
   by `test_rig_meshy.py` and the app's `scripts/blender-rig-meshy-test.ts`, on the fal stand-in.
@@ -46,6 +47,9 @@ from the studio folder with `.venv/bin/python`.
   `scripts/library-model-test.ts`.
 - `fixtures/meshy-armature.json`: Meshy's armature from the first real rig (#34; names, parents, joint heads, no mesh),
   read by `test_rig_meshy.py`.
+- `fixtures/face_keys.py`: the shape-key fixture (#89), a Blender script that writes a 1 m chibi as a GLB whose face
+  carries oculus and arkit keys (`--set full`) or a few that no face map matches (`--set partial`), for
+  `import_model.py`, `rig.py` and `face.py` (Faces, below).
 - `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
@@ -275,7 +279,8 @@ beauty pass and the Model Workshop do, in later milestones.
 `import_model.py` turns what arrives in `model/source/` (`.glb`, `.gltf`, `.fbx`, `.obj`, `.blend`) into the next
 version, in the normal form every later step (rig, face, beauty) starts from:
 
-1. imported (FBX and OBJ with their importers' axis handling) and its meshes joined, transforms applied;
+1. imported (FBX and OBJ with their importers' axis handling) and its meshes joined, transforms applied; every
+   mesh's shape keys kept through the join, by name, each at 0 (a lost key is refused), and never decimated;
 2. stood up and turned to face -Y. The first rule that applies wins, and `check/import.json` says which, with its
    evidence: `--up` and `--turn`; else the receipt's endpoint's `turn` in `tools/fal/endpoints.json` (Tripo H3.1
    text-to-3D -90, the others 0), with the geometric check beside it and a WARN when they disagree; else the geometric
@@ -326,6 +331,10 @@ the newest by default, `--path` the style's `rig.default`. It refuses, one line 
 (re-import for a new version: the T-pose mesh is gone once a version is rigged), `checks.proportions` not `pass` (the
 import's reason; use path D, #34, or a rig of your own, path C, #13), an external rig, and a mesh whose landmarks moved
 more than 1 mm since its import. Path D is never a style's `rig.default`: it is asked for with `--path D`.
+A model's own shape keys (visemes, blinks: `face.py`'s shape-key route) are kept by paths A and B, checked on the Mac
+(path D shares B's weight transfer and turn, but has not been run with keys; its `--export` leaves the keys out of the
+GLB Meshy rigs): the turn to the rest pose deforms each key with the mesh, and `check/rig.json`'s `shape_keys` gives each key's farthest move before and
+after; a path that drops or flattens a key is refused ("the rig (path A) dropped the shape keys …").
 
 - **Path A, rigid parts** (`rigid_parts`, the blocky style's): the T-pose mesh cut into one rigid part per kit bone,
   Minecraft-like. The head is everything from the head base up (moved down under the whole head box), the legs
@@ -675,16 +684,48 @@ Path A has no preview: it writes its rig, pass or fail.
 ### Faces
 
 `face.py` gives a rigged version its mouth, its blink and its measured eyes (#15: the mouth #87, the eyes and the blink
-#88, shape keys come with #89). From the sandbox: `python3 scripts/blender-runner/submit.py blender --script
-studio/tools/blender/face.py -- --film <film> --cid C01 [--version N] [--route texture|none] [--mouth X,Z] [--mouth-w W]
-[--eyes XL,ZL,XR,ZR] [--no-blink] [--images <folder>] [--again]`. The order is import, rig, face: path A cuts every
+#88, shape keys #89). From the sandbox: `python3 scripts/blender-runner/submit.py blender --script
+studio/tools/blender/face.py -- --film <film> --cid C01 [--version N] [--route texture|shape_keys|none] [--mouth X,Z]
+[--mouth-w W] [--eyes XL,ZL,XR,ZR] [--no-blink] [--images <folder>] [--keys <face map id>] [--again]`. The order is import, rig, face: path A cuts every
 mesh in the file, and the card rides the rig's head bone. It writes in place, as `rig.py` does: the version's `.blend`
 (the body and the face meshes, the images packed), `model.json` (`face`, `checks.mouth` and `proportions.eyes`),
 `v<N>/face/<name>.png` (the mouth images, and `lid-L.png`, `lid-R.png`) and `v<N>/check/`: `face.json` (the facts),
 `face-front.png` and `mouth-sheet.png`.
 
-- **The route**: `--route`, else the style's `face.mouth`. `texture` needs a face surface in front at the mouth.
-  `none` writes `face {mouth: none, blink: none}` and `checks.mouth: n/a`, for a character that does not speak.
+- **The route**: `--route`; else `shape_keys` when the body carries shape keys, whatever the style says (#1's Q2: a
+  model that has viseme keys uses them); else the style's `face.mouth`. `texture` needs a face surface in front at the
+  mouth. `none` writes `face {mouth: none, blink: none}` and `checks.mouth: n/a`, for a character that does not speak.
+- **The shape-key route** (#89): no card and no lids; the model's own keys, which the import keeps through the join (by
+  name, each at 0: a key above 0 in the file is a WARN and `import.json`'s `shape_keys_at`; a mesh with keys and a
+  modifier other than an Armature is refused, "apply each modifier before the shape keys are made, or remove it") and
+  paths A and B keep (path D is not yet run with keys; `check/import.json` and `check/rig.json` give each key's farthest move; a path that drops one is
+  refused: "the rig (path B) dropped the shape keys …"). A face map,
+  `facemaps/<id>.json` (as the bone maps are data), names the keys it needs (`detect`), each cue's key or mix
+  `{key: weight}` (`shapes`, by Rhubarb's letters: A closed P B M, B clenched K S T EE, C open, D wide, E rounded, F
+  puckered, G F V, H L, X rest; `{}` is the rest) and its blink keys (`blink`, lists tried in order). The first map
+  whose `detect` keys are all on the mesh is used, in this order, or the one `--keys <id>` names:
+
+  | Map | Detect | Blink |
+  |---|---|---|
+  | `oculus` (Ready Player Me, Character Creator, many GLBs) | the 15 `viseme_sil` … `viseme_U` | `eyeBlinkLeft` + `eyeBlinkRight`, or `eyesClosed` |
+  | `vrchat` | the 15 `vrc.v_sil` … `vrc.v_ou` | `vrc.blink_left` + `vrc.blink_right`, `vrc.blink` or `Blink` |
+  | `vroid` (VRM 0.x from VRoid) | `Fcl_MTH_A`, `I`, `U`, `E`, `O` (weighted vowels; A and X the rest) | `Fcl_EYE_Close`, or its `_L` + `_R` |
+  | `arkit` (52 blendshapes) | `jawOpen`, `mouthFunnel`, `mouthPucker`, `mouthClose` (mixes: D `{jawOpen: 0.7}` …) | `eyeBlinkLeft` + `eyeBlinkRight` |
+
+  A VRM 1.0 model from elsewhere than VRoid names its mouth and blink as expressions (`aa`, `ih`, `ou`, `ee`, `oh`,
+  `blink`) in the file's VRMC_vrm extension, which point at mesh keys of any name: no face map reads the extension yet,
+  so such a model matches only when its mesh keys carry one of the names above (else `--route texture`).
+
+  A key a mix names that the mesh lacks is left out of it, with a WARN (`--keys arkit` on a model without
+  `mouthShrugUpper`). `face` becomes `{mouth: shape_keys, preset, shapes, blink: shape_keys, blink_key: [...]}`; with
+  no blink keys, `blink: none` and a WARN. Measured: each cue's mix keyed against the rest (every key 0), the farthest
+  vertex it moves in the head box below the eyes (`face.json`'s `moves_m`), and the blink keys' alone, in the head box;
+  a key above 0 in the version is put back to 0 with a WARN (`keys_at`). `checks.mouth` is `pass` when each cue whose
+  mix names keys moves the mouth 1 mm or more and its sheet tile differs from X's over what the cues move
+  (`sheet.differs_from_rest`); a blink that moves the eyes less, or looks like the open eyes, is not kept (`blink:
+  none`, `blink.why`). The sheet is a column per cue, X first, labelled with its keys (`D viseme_aa`), then `blink`.
+  The `.blend` is saved with every key at 0. `figure_check.py --model` adds `face.keys` (every mapped key came through
+  the swap) and `face.keys_move` (cue D's mix moves the swapped body 1 mm or more).
 - **Finding the mouth**: a 160 x 160 grid of front rays over the head box (the head bone's span, the mesh's width above
   the head base) samples each hit's base colour (the image at its UV, else the material's colour). The skin is their
   median; features are hits more than ΔE 18 from it, in 4-connected pieces. Two pieces mirrored about the centre line
@@ -758,9 +799,12 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
   read; `face.py` reaches versions through `--film` only, and a film's versions are never locked, so this guards a
   library model's folder handed in another way); an unrigged version ("rig it first");
   an external rig (path C, #13) and a rig of your own (#76); a version whose `face` is set, without `--again` (which
-  removes only `<CID>-mouth` and `<CID>-lids`, and the `face/` images no longer named, and does it again); `mouth: bone` (no jaw on the kit rig); `shape_keys`
-  (#89); a mesh with nothing above the record's head base; no face surface in front at the mouth or the eyes; a
-  malformed `--eyes`; an image name with no art and no PNG. Exit 0 ok or fail, 1 refused,
+  removes only `<CID>-mouth` and `<CID>-lids`, and the `face/` images no longer named, and does it again); `mouth: bone` (no jaw on the kit rig);
+  shape keys that no face map matches ("shape keys present but no face map matches: the nearest, oculus, misses
+  viseme_sil, … ; give --keys <id> or --route texture"); `--keys` whose map's `detect` keys are not all there; `--keys`
+  with `--route texture` or `none`; the shape-key route on a model with no shape keys, or with `--mouth`, `--mouth-w`,
+  `--eyes` or `--images`; a mesh with nothing above the record's head base; no face surface in front at the mouth or
+  the eyes; a malformed `--eyes`; an image name with no art and no PNG. Exit 0 ok or fail, 1 refused,
   2 no such film or version.
 
 **The contract** (#22 keys it, #17 shades it, #37 renders it, #76 reuses it):
@@ -773,6 +817,7 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
 | `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). #22 keys it `CONSTANT` |
 | `hh_images` | the mesh's custom property | The image names, in `face.images`' order |
 | `hh_blink` | the lids' custom property, 0 or 1 | 0 open (at rest), 1 closed. #22 keys it `CONSTANT` |
+| the body's shape keys | `face.mouth: shape_keys` | #22 keys each key `face.shapes` names for a cue (a name at 1, a mix at its weights, every other mapped key 0) and the `face.blink_key` keys (1 closed), `CONSTANT`. The `.blend` leaves every key at 0. `figure_check.py --model` checks they came through the swap (`face.keys`) |
 | motion blur | on every `hh_face` mesh | #22 and #17 turn it off on these meshes: the lids open and close by a shape key in one frame, so blurred they would streak from inside the head |
 | the material | on the mesh | An atlas of the images, image k in cell k; an Attribute node (Object, `hh_mouth`) moves the UV to its cell, at the style's `texture_filter` (the lids' UVs name their own cells). #17 shades it like the model's surfaces, with no outline |
 

@@ -68,7 +68,10 @@ def main():
                 o.modifiers.remove(md)
             o.parent = arm
             rig.deform(o, arm, (rec.get('rig') or {}).get('skinning', 'lbs'))
-    card = next(o for o in meshes if o.get('hh_face') == 'mouth')
+    card = next((o for o in meshes if o.get('hh_face') == 'mouth'), None)
+    if card is None:                  # a shape-key face (face.mouth shape_keys) has no card: this demo keys a card only
+        sys.exit(f'hello_scene: {vdir} has no mouth card (face.mouth is {(rec.get("face") or {}).get("mouth")}): '
+                 'the demo keys a texture mouth only')
     lids = next((o for o in meshes if o.get('hh_face') == 'lids'), None)
     sc.frame_start, sc.frame_end = 1, int(round(dur * fps))
     fr = lambda t: int(round(t * fps)) + 1

@@ -11,7 +11,8 @@ hand left alone, the leg clamp and its band, a split pair tied, 6 influences add
 two-bone cylinder bent 90 degrees, its joint_collapse and joint_stretch_p99 against the values worked out by hand
 (and at 60 and 90 degrees joint_collapse on the LBS ceiling, cos^2 of half the bend). The extents (rig.py --extents): a
 box thigh about its bone, each side's distance and past each end, its half-weight vertices left out, a bone with none 0,
-and the keys kit/body.py reads.
+and the keys kit/body.py reads. A model's shape keys through the rig (#89): a lost, a flattened and a never-moving key,
+and a key's mean move turned with its part.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
 import math, os, sys, unittest
@@ -657,6 +658,27 @@ class AutoWeights(unittest.TestCase):
         lim = meshfit.LIMITS['auto_weights']
         self.assertLessEqual(meshfit.edge_stretch(v, posed, edges, 99), lim['joint_stretch_p99'])
         self.assertIn('joint_collapse', meshfit.AT_LEAST)
+
+
+
+class TestShapeKeys(unittest.TestCase):
+    def test_keys_lost(self):
+        before = {'jawOpen': 0.012, 'viseme_sil': 0.0, 'eyeBlinkLeft': 0.024}
+        self.assertEqual(meshfit.keys_lost(before, dict(before)), [])
+        self.assertEqual(meshfit.keys_lost(before, {'viseme_sil': 0.0, 'eyeBlinkLeft': 0.024}), ['jawOpen'])      # lost
+        self.assertEqual(meshfit.keys_lost(before, dict(before, jawOpen=0.005)), ['jawOpen'])                     # flattened
+        self.assertEqual(meshfit.keys_lost(before, dict(before, jawOpen=0.0061)), [])                             # half kept
+        self.assertEqual(meshfit.keys_lost(before, dict(before, viseme_sil=0.0)), [])        # never moved: kept as it is
+        self.assertEqual(meshfit.keys_lost(before, {'jawOpen': 0.012, 'eyeBlinkLeft': 0.024}), ['viseme_sil'])    # but not dropped
+
+    def test_key_shift(self):
+        ref = np.zeros((4, 3))
+        co = ref.copy()
+        co[:2, 2] = 0.01                                   # two vertices up 1 cm, two still
+        self.assertEqual(meshfit.key_shift(ref, co), [0.0, 0.0, 0.01])
+        self.assertEqual(meshfit.key_shift(ref, ref), [0.0, 0.0, 0.0])
+        turned = co[:, [2, 1, 0]]                          # the same key after the arm hangs: its move turned onto x
+        self.assertEqual(meshfit.key_shift(ref, turned), [0.01, 0.0, 0.0])
 
 
 if __name__ == '__main__':
