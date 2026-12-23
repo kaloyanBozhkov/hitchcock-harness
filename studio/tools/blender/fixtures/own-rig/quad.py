@@ -167,7 +167,7 @@ def sit(k):
             **{f'Leg.B{s}': {'rotation_euler': (math.radians(-45) * e, 0, 0)} for s in 'LR'},
             **{f'Shin.B{s}': {'rotation_euler': (math.radians(95) * e, 0, 0)} for s in 'LR'},
             **{f'Paw.B{s}': {'rotation_euler': (math.radians(-25) * e, 0, 0)} for s in 'LR'},
-            **{f'Leg.F{s}': {'rotation_euler': (math.radians(-25) * e, 0, 0)} for s in 'LR'}}
+            **{f'Leg.F{s}': {'rotation_euler': (math.radians(25) * e, 0, 0)} for s in 'LR'}}
 
 
 def wag(k):
