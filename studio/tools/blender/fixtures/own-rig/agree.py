@@ -1,8 +1,8 @@
 """An own-rig version (import_model.py --own) against the file it came from (#76, story 76a #92): the rest-pose mesh and
 every clip's posed mesh, sampled every EVERY frames and at the last, agree with the source's after normalising (the
 version's root N, the strip's straight line taken off) to within LIMIT_MM; the normalising matrix is on the root and
-not applied (the meshes' own vertices as the file's, in the armature's space); the source's root motion and the
-version's drift. A Blender script, from the sandbox through the Mac's runner:
+not applied (the meshes' own vertices as the file's, in the armature's space); each rider (a mesh parented to a bone)
+follows its bone: how far it moves, and that it agrees alone; the source's root motion and the version's drift. A Blender script, from the sandbox through the Mac's runner:
     python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/fixtures/own-rig/agree.py -- \
         --film <film> --cid C01 --version <N>
 The source is the file check/import.json names, in model/source/ (only read), imported as the import does. Each
@@ -81,6 +81,9 @@ def main():
         a.data.pose_position = 'REST'
     bpy.context.view_layer.update()
     worst['rest'] = farthest(im.posed(ver_meshes), kit(im.posed(src_meshes)))
+    ver_riders = sorted((o for o in ver_meshes if o.name in rig['riders']), key=lambda o: o.name)
+    src_riders = sorted((o for o in src_meshes if o.parent_type == 'BONE'), key=lambda o: o.name)
+    rest = {o.name: im.posed([o]) for o in ver_riders}
     for a in (src_arm, arm):
         a.data.pose_position = 'POSE'
     sc = bpy.context.scene
@@ -92,12 +95,20 @@ def main():
         line = np.zeros(3)
         if facts.get('stripped'):
             line = np.array([facts['stripped']['side'], -facts['stripped']['forward'], 0.0])
-        far = 0.0
+        far, ride = 0.0, []
         with im.playing(src_arm, src_actions[name]), im.playing(arm, ver_actions[name]):
             for k in sample:
                 sc.frame_set(k)
-                want = kit(im.posed(src_meshes)) - line * (k - f[0]) / (f[-1] - f[0])
+                shift = line * (k - f[0]) / (f[-1] - f[0])
+                want = kit(im.posed(src_meshes)) - shift
                 far = max(far, farthest(im.posed(ver_meshes), want))
+                for o, so in zip(ver_riders, src_riders):           # each rider on its bone, alone
+                    now = im.posed([o])
+                    ride.append((o.name, float(np.abs(now - rest[o.name]).max()), farthest(now, kit(im.posed([so])) - shift)))
+        for r in sorted({r[0] for r in ride}):
+            got = [x for x in ride if x[0] == r]
+            print(f'AGREE {verb} rider {r} on {rig["riders"][r]["rides"]}: moves up to {max(x[1] for x in got):.4f} m from '
+                  f'its rest, agreeing to {max(x[2] for x in got) * 1000:.3f} mm')
         motion = facts['root_motion']
         print(f'AGREE {verb} ({name}) {len(sample)} frames {far * 1000:.3f} mm (source forward {motion["forward"]} m, side '
               f'{motion["side"]} m; stripped {facts.get("stripped") and facts["stripped"]["off"]}; drift {facts["root_drift"]} m; '

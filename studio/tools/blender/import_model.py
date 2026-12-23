@@ -34,8 +34,8 @@ armature object's location keys, else the body bone's, less a straight line from
 up and down kept; the stride is the distance it moved), else an in-place clip's stride from its planted feet
 (meshfit.planted_stride); the seam (first frame against last: loops when within SEAM_DEG and SEAM_M). model.json: rig
 {kind own, armature, root (the body bone: from the top bone down, the first that branches or whose location a clip
-keys), feet (the leaf bones whose tails are within FEET of the height of the floor at rest), look (the bone named head,
-its neck, its tail as the eyes: a guess to confirm), hold null, clips (model.draft_clips: --clip first, a verb for
+keys), feet (the leaf bones named foot, paw, hoof, hand or toe, else those within FEET of the height of the floor at
+rest), look (the bone named head, its neck, the eyes on its front: a guess to confirm), hold null, clips (model.draft_clips: --clip first, a verb for
 each action, walk's and run's stride, --stride over it)}, size {length, width}, proportions null and checks.proportions
 n/a. Refused with no idle clip ("give --clip idle=<action>"), or a walk or run with no stride ("give --stride").
 Writes clips.png too: each clip at 0, 1/4, 1/2 and 3/4 of its frames, side on, one row each in the table's order.
@@ -85,7 +85,8 @@ VIEW = 512
 VIEWS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))
 STRIP = 0.05                        # --own: root motion forward or sideways over this share of the height is stripped
 SEAM_DEG, SEAM_M = 2.0, 0.01        # --own: a clip whose last frame is within this of its first (each bone, the body) loops
-FEET = 0.1                          # --own: a leaf bone whose tail is within this share of the height of the floor is a foot
+FEET = 0.1                          # --own: a leaf bone whose lower end is within this share of the height of the floor is a foot
+FOOT_WORDS = ('foot', 'feet', 'paw', 'hoof', 'hand', 'toe')   # --own: a leaf bone so named is a foot, before FEET
 SHEET = 256                         # clips.png: each tile, px
 PHASES = (0, 0.25, 0.5, 0.75)       # clips.png: each clip at these shares of its frames
 WARNINGS = []                       # this import's (run() starts it empty)
@@ -1086,8 +1087,8 @@ def head_bone(arm):
 
 def own_bones(arm, meshes, actions, height):
     """The guesses an own rig's record starts from: (the body bone: from the top bone down, the first that branches or
-    whose location a clip moves; the feet: the leaf bones whose tails are within FEET of the height of the floor at
-    rest, by name; the look: {bone, neck, eyes} for the bone named head nearest the top (its neck the nearest parent
+    whose location a clip moves; the feet: the leaf bones named foot, paw, hoof, hand or toe, else those whose lower end
+    is within FEET of the height of the floor at rest, by name; the look: {bone, neck, eyes} for the bone named head nearest the top (its neck the nearest parent
     named neck, else its parent; the eyes on the front of the vertices weighted 0.5 or more to it, two thirds up them,
     m, the kit's frame, at rest: else its tail), or None)"""
     keyed = {fc.data_path.split('"')[1] for a in actions for fc in curves(a)
@@ -1097,7 +1098,9 @@ def own_bones(arm, meshes, actions, height):
     while len(body.children) == 1 and body.name not in keyed:
         body = body.children[0]
     w = arm.matrix_world
-    feet = sorted(b.name for b in arm.data.bones if not b.children and (w @ b.tail_local).z < FEET * height)
+    leaves = [b for b in arm.data.bones if not b.children]
+    feet = (sorted(b.name for b in leaves if set(models.action_words(b.name)) & set(FOOT_WORDS))
+            or sorted(b.name for b in leaves if min((w @ b.head_local).z, (w @ b.tail_local).z) < FEET * height))
     head = head_bone(arm)
     if head is None:
         return body.name, feet, None
@@ -1183,14 +1186,16 @@ def own_clips(arm, every, actions, height, fps):
     """--own's facts of each clip (an action that keys the armature), the version's in-place copies made: {action:
     {fps, seconds, slot (the armature's slot in it, Blender 4.4+), body (the bone measured), root_motion (before the
     strip), stripped (off what, the m taken off: forward, side) or None, root_drift (after it, m), stride (the strip's
-    distance, else the planted feet's, m) and stride_by, seam (after the strip), loops, over (a layer: moves neither the
+    distance, else the planted feet's: each foot's end nearer the floor at rest, its tail, or a glTF leaf's head, m)
+    and stride_by, seam (after the strip), loops, over (a layer: moves neither the
     body bone nor its parents, nor the object, and at most a third of the bones), lowest (the posed meshes' lowest z at
     each frame, m)}}, and the guesses (own_bones()). Only a cycle travels: a clip is stripped when its bones end turned
     as they start (within SEAM_DEG: a walk, a run; not a sit, whose hips move back over its feet) and it moved more
     than STRIP of the height"""
     body, feet, look = own_bones(arm, [o for o in every if o.parent_type == 'OBJECT'], actions, height)
     ups = {body} | {b.name for b in arm.data.bones[body].parent_recursive}
-    sc, out = bpy.context.scene, {}
+    sc, out, w = bpy.context.scene, {}, arm.matrix_world
+    ends = {b: 'head' if (w @ arm.data.bones[b].head_local).z < (w @ arm.data.bones[b].tail_local).z else 'tail' for b in feet}
     for a in actions:
         motion = root_motion(arm, a, body)
         moved = (motion['forward'], motion['side'])
@@ -1206,7 +1211,7 @@ def own_clips(arm, every, actions, height, fps):
             for f in frames(a):
                 sc.frame_set(f)
                 lowest.append(round(float(posed(every)[:, 2].min()), 4))
-                tails.append([np.array(arm.matrix_world @ arm.pose.bones[b].tail) for b in feet])
+                tails.append([np.array(arm.matrix_world @ getattr(arm.pose.bones[b], ends[b])) for b in feet])
         planted = meshfit.planted_stride(tails, height) if feet and not stripped else None
         planted = planted if planted and planted >= 0.001 else None              # under 1 mm: it does not travel
         sm = seam(arm, a, body)
