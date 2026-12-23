@@ -203,8 +203,7 @@ WORST = {}                          # stretch metric -> (value, where)
 
 
 def worst(k, v, where):
-    better = v < WORST[k][0] if k in meshfit.AT_LEAST else v > WORST[k][0]
-    if k not in WORST or better: WORST[k] = (v, where)
+    if k not in WORST or (v < WORST[k][0] if k in meshfit.AT_LEAST else v > WORST[k][0]): WORST[k] = (v, where)
 
 
 # ---------------------------------------------------------------- each clip alone (its action, the NLA off)
