@@ -873,11 +873,11 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
     action cleared, faced by its head bone, y centred, its clips measured and made in place (own_clips()) and its
     record (own_record()). Returns plain()'s dict, with the rig block (and own: (the rig record, size), clips: the
     table's [(verb, action)], arm, every)"""
-    own = getattr(A, 'own', False)
+    own_rig = getattr(A, 'own', False)
     arm, meshes, riders = keep_rig(new, f'{A.cid}-model')
     every = meshes + riders
     clipped = [a for a in actions if curves(a)]
-    if own:
+    if own_rig:
         if not clipped:
             raise Refused(f'the file has no animation clips (actions) keying its armature {arm.name}: an own rig plays its '
                           'own clips, idle at least; import it with --keep-rig for path C, or animate it first')
@@ -892,7 +892,7 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
     bpy.context.view_layer.update()
     tris_in = sum(tris(o) for o in every)
     probe = rest_copy(every, 'probe')
-    hb = head_bone(arm) if own else None
+    hb = head_bone(arm) if own_rig else None
     up, turn = orient(probe, A, cat_turn, None if hb is None else np.array(arm.matrix_world @ hb.head_local))
     R3 = meshfit.rot_z(turn['deg']) @ meshfit.rot_x(up['deg'])
     far = MERGE_M * float(np.ptp(verts(probe)[:, 2])) / height  # in the file's world; each mesh's own units below
@@ -908,7 +908,7 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
     probe = rest_copy(every, 'probe')
     transform(probe, R3)
     vr = verts(probe)
-    p = place(probe, height, own)
+    p = place(probe, height, own_rig)
     v = verts(probe)
     drop(probe)
     s = float(np.ptp(v[:, 2]) / np.ptp(vr[:, 2]))
@@ -923,11 +923,11 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
     bpy.context.view_layer.update()
     got = [textures(o, st['materials']['texture_filter']) for o in every]
     keys = {key: round(m * float(o.matrix_world.to_scale()[0]), 6) for o in every for key, m in key_moves(o).items()}   # in metres, as plain()'s
-    if own:
+    if own_rig:
         clips, guess = own_clips(arm, every, clipped, height, fps)
     rig = rig_facts(root, arm, meshes, riders, actions, dict(scale=s, turn_z=turn['deg'], up_x=up['deg']))
     record = None
-    if own:
+    if own_rig:
         for name, f in clips.items():
             rig['actions'][name].update(f)
         record = own_record(A, arm, clips, guess, v)
@@ -935,7 +935,7 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
     return dict(tris_in=tris_in, up=up, turn=turn, merged=merged, merged_open=merged_open, budget=budget, passes=[],
                 opened=opened, p=p, tex=(sum(g[0] for g in got), sum(g[1] for g in got), [m for g in got for m in g[2]]),
                 v=v, tris_out=n, shape_keys=keys, saved={root, arm, *every, *actions}, spin=root, rig=rig, own=record,
-                clips=[(verb, bpy.data.actions[c['action']]) for verb, c in record[0]['clips'].items()] if own else None,
+                clips=[(verb, bpy.data.actions[c['action']]) for verb, c in record[0]['clips'].items()] if own_rig else None,
                 arm=arm, every=every)
 
 
