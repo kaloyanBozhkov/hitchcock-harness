@@ -541,6 +541,11 @@ class TestOwnRig(Case):
             self.assertTrue(err.startswith(said), err)
         with open(p, encoding='utf-8') as fh:
             before = fh.read()
+        self.write(os.path.join(self.film, 'blender', 'cast.json'), '{"cast": {"rex": 1}')      # not JSON: no pin can be told
+        code, _, err = self.run_tool('clips', self.film, 'C02', '1', '--stride', 'walk=0.6')
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith('clips C02 v1 refused: blender/cast.json has problems, so it cannot tell whether C02 v1 '
+                                       'is pinned (fix it first): not JSON'), err)
         self.cast({'REX': {'cid': 'C02', 'version': 1}})
         code, _, err = self.run_tool('clips', self.film, 'C02', '1', '--stride', 'walk=0.6')
         self.assertEqual((code, err.strip()), (1, 'clips C02 v1 refused: C02 v1 is pinned in blender/cast.json (REX): its clip '

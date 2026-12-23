@@ -16,7 +16,10 @@ The clips, at 24 fps:
     Sit   frames 1-25, a one-shot: the hips go down, the hind legs fold under them, held at the end
     Wag   frames 1-13, the tail alone, side to side: a loop for the over layer
     Fly   frames 1-25, an ungrounded hop: the body HOP m up and down, the legs tucked (grounded false)
---loose adds Ball, a mesh parented to nothing, which the import refuses by name.
+--loose adds Ball, a mesh parented to nothing, which the import refuses by name. --short makes Walk end a frame before
+its loop point (frames 1-24 of a 24-frame cycle: the import's open loop). --turn <deg> turns the armature object about Z
+(it faces away from -Y) and --lie lays it on its side as a Y-up file does (its up along +Y), for the import's facing
+and up; both with --root bone.
 Writes <out>/<name>.blend, <name>.glb (export_animation_mode ACTIONS) and <name>.fbx (every action baked, no leaf
 bones). Prints its bones, each clip and QUAD <out>/<name> ok."""
 import math, os, sys
@@ -50,6 +53,12 @@ def argv():
     ap.add_argument('--out', required=True, help='the folder to write into (a film\'s cast/<CID>-<name>/model/source/)')
     ap.add_argument('--name', default='quad', help='the files\' stem (default quad)')
     ap.add_argument('--root', choices=('bone', 'object'), default='bone', help='where Walk\'s root motion is keyed')
+    ap.add_argument('--short', action='store_true', help='Walk ends a frame before its loop point (frames 1-24 of a '
+                    '24-frame cycle)')
+    ap.add_argument('--turn', type=float, default=0, help='the armature object turned this many degrees about Z (it no '
+                    'longer faces -Y; --root bone)')
+    ap.add_argument('--lie', action='store_true', help='the armature object turned -90 degrees about X: lying, its up '
+                    'along +Y, as a Y-up file (--root bone)')
     ap.add_argument('--loose', action='store_true', help='a mesh of its own beside the dog, parented to nothing (the '
                     'import refuses it by name)')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
@@ -128,13 +137,14 @@ def rig():
     return arm
 
 
-def key(arm, action, frames, pose):
-    """action keyed on arm at each frame: pose(k) (k from 0 to 1 over the frames) -> {bone or '': {location,
-    rotation_euler}} ('': the armature object)"""
+def key(arm, action, frames, pose, period=None):
+    """action keyed on arm at each frame: pose(k) (k from 0 to 1 over the frames, or over period frames: a cycle whose
+    loop point is after its last frame, keyed every frame) -> {bone or '': {location, rotation_euler}} ('': the
+    armature object)"""
     arm.animation_data.action = action                 # (Blender 4.4+: the first key makes the armature's slot)
     f0, f1 = frames
-    for f in range(f0, f1 + 1, 2 if f1 - f0 > 12 else 1):
-        k = (f - f0) / (f1 - f0)
+    for f in range(f0, f1 + 1, 1 if period or f1 - f0 <= 12 else 2):
+        k = (f - f0) / (period or (f1 - f0))
         for bone, channels in pose(k).items():
             target = arm if bone == '' else arm.pose.bones[bone]
             for path, value in channels.items():
@@ -202,6 +212,8 @@ def stash(arm, actions):
 
 def main():
     A = argv()
+    if (A.turn or A.lie) and A.root != 'bone':
+        sys.exit('quad.py: --turn and --lie turn the armature object, which --root object keys: use --root bone')
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
     sc = bpy.context.scene
@@ -218,10 +230,12 @@ def main():
     neck = arm.data.bones['Neck']                          # a bone child hangs from its bone's tail
     ring.matrix_parent_inverse = (arm.matrix_world @ neck.matrix_local @ Matrix.Translation((0, neck.length, 0))).inverted()
     arm.animation_data_create()
-    clips = [('Idle', (1, 49), idle), ('Walk', (1, 25), walk_on(A.root)), ('Sit', (1, 25), sit), ('Wag', (1, 13), wag),
-             ('Fly', (1, 25), fly)]
-    actions = [key(arm, bpy.data.actions.new(name), frames, pose) for name, frames, pose in clips]
+    clips = [('Idle', (1, 49), idle, None), ('Walk', (1, 24) if A.short else (1, 25), walk_on(A.root), 24 if A.short else None),
+             ('Sit', (1, 25), sit, None), ('Wag', (1, 13), wag, None), ('Fly', (1, 25), fly, None)]
+    actions = [key(arm, bpy.data.actions.new(name), frames, pose, period) for name, frames, pose, period in clips]
     stash(arm, actions)
+    arm.rotation_mode = 'XYZ'
+    arm.rotation_euler = (math.radians(-90) if A.lie else 0, 0, math.radians(A.turn))
     sc.frame_start, sc.frame_end = 1, 49
     sc.frame_set(1)
     os.makedirs(A.out, exist_ok=True)

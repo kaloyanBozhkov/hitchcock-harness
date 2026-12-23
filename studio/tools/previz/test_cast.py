@@ -97,6 +97,15 @@ class Order(Case):
         self.assertEqual(r['height'], 0.9)
         self.assertEqual(said, "previz kit: BAKER: model C01 v1 has no proportions: the mannequin's\n")
 
+    def test_own_rig_is_the_mannequin_until_93(self):
+        """an own rig (#76) in the previz: the mannequin, with its note; bind() refuses it (rig_kind)"""
+        self.model(rig={'kind': 'own', 'armature': 'C01-rig', 'root': 'Body', 'clips': {'idle': {'action': 'Idle', 'loop': True}}},
+                   proportions=None); self.pin()
+        self.write('cast/C01-baker/model/v1/check/import.json', {'rig': {'armature': 'C01-rig', 'bones': {'Body': {}}, 'actions': {'Idle': {}}}})
+        r, said = self.resolve()
+        self.assertIs(r['P'], body.MANNEQUIN)
+        self.assertEqual(said, 'previz kit: BAKER: model C01 v1 is an own rig: the mannequin until #93 (the kit plays its own clips then)\n')
+
 
 class Extents(Case):
     def test_the_versions_extents_go_into_its_proportions(self):

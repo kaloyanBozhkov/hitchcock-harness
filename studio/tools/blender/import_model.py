@@ -26,18 +26,22 @@ distance as above; never decimated (over the poly budget is a WARN: a rigged mes
 dropped, as it always was.
 --own (#76: an animal, a creature, a rig with its own clips) is --keep-rig for a character that keeps its rig and plays
 its own clips, never mapped onto the kit: the armature named <CID>-rig, its NLA tracks and active action cleared (the
-clips are the .blend's actions, played by the kit); refused with no action keying the armature. Its facing: its long
-axis, the end its head bone (a bone named head) is at forward (meshfit.facing_head), else "facing unsure"; y centred on
-its box (no ankles to read). Each clip (own_clips()): its fps, the bones it moves, the lowest point per frame, the
-body bone's motion; motion forward or sideways over STRIP of the height stripped into in place (strip(): the
-armature object's location keys, else the body bone's, less a straight line from the first frame to the last, the
-up and down kept; the stride is the distance it moved), else an in-place clip's stride from its planted feet
-(meshfit.planted_stride); the seam (first frame against last: loops when within SEAM_DEG and SEAM_M). model.json: rig
-{kind own, armature, root (the body bone: from the top bone down, the first that branches or whose location a clip
-keys), feet (the leaf bones named foot, paw, hoof, hand or toe, else those within FEET of the height of the floor at
-rest), look (the bone named head, its neck, the eyes on its front: a guess to confirm), hold null, clips (model.draft_clips: --clip first, a verb for
-each action, walk's and run's stride, --stride over it)}, size {length, width}, proportions null and checks.proportions
-n/a. Refused with no idle clip ("give --clip idle=<action>"), or a walk or run with no stride ("give --stride").
+clips are the .blend's actions, played by the kit), the pose saved at rest; refused with no action keying the armature.
+Its up: its bones' (meshfit.up_bones: its feet lowest, its head above them), else the importer's (a WARN asking for
+--up when Z is the smallest extent), never the humanoid rule. Its facing: its long axis, the end its head bone (a bone
+named head) is at forward (meshfit.facing_head), else "facing unsure"; y centred on its box (no ankles to read). Each
+clip (own_clips()): its fps, the bones it moves, the lowest point per frame, the body bone's motion, its seam and loop
+point (its last frame, or a frame after it: loop_point()). A walk or run (by the table's verb) that is a cycle and
+travels more than STRIP of the height is made in place (strip_motion(): the armature object's location keys, else the
+body bone's, less a straight line from the first frame to the last, the up and down kept; the stride the move over one
+cycle), else an in-place clip's stride comes from its planted feet (meshfit.planted_stride). Any other clip that
+travels is a WARN (not stripped), and so is a strip that leaves more than SEAM_M. model.json: rig {kind own, armature,
+root (the body bone: from the top bone down, the first that branches or whose location a clip keys), feet
+(foot_bones(): the leaf bones named foot, paw, hoof or toe, else hand, else those within FEET of the height of the
+floor at rest), look (the bone named head, its neck, the eyes on its front: a guess to confirm), hold null, clips
+(model.draft_clips: --clip first, a verb for each action, walk's and run's stride, --stride over it)}, size {length,
+width}, proportions null and checks.proportions n/a. Refused with no idle clip ("give --clip idle=<action>"), or a
+walk or run with no stride ("give --stride").
 Writes clips.png too: each clip at 0, 1/4, 1/2 and 3/4 of its frames, side on, one row each in the table's order.
 A rigging job's receipt (the catalogue's kind rig: Meshy's, path D) gives the provenance of the version whose rig-in file
 it rigged (<CID>-v<N>-rig-in.glb in its inputs) and a turn of 0 (rule rig-in: that file is the version, facing -Y).
@@ -86,7 +90,9 @@ VIEWS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))
 STRIP = 0.05                        # --own: root motion forward or sideways over this share of the height is stripped
 SEAM_DEG, SEAM_M = 2.0, 0.01        # --own: a clip whose last frame is within this of its first (each bone, the body) loops
 FEET = 0.1                          # --own: a leaf bone whose lower end is within this share of the height of the floor is a foot
-FOOT_WORDS = ('foot', 'feet', 'paw', 'hoof', 'hand', 'toe')   # --own: a leaf bone so named is a foot, before FEET
+FOOT_WORDS = ('foot', 'feet', 'paw', 'hoof', 'toe')   # --own: a leaf bone so named is a foot (then hand, then FEET)
+OPEN_LOOP = 1.5                     # --own: a cycle may end a frame before its loop point: its seam within this many of
+                                    # its largest step (a bone's turn, the body's move between two frames in a row)
 SHEET = 256                         # clips.png: each tile, px
 PHASES = (0, 0.25, 0.5, 0.75)       # clips.png: each clip at these shares of its frames
 WARNINGS = []                       # this import's (run() starts it empty)
@@ -308,19 +314,19 @@ def keys_rest(meshes):
             kb.value = 0.0
 
 
-def keep_rig(new, name):
+def keep_rig(new, name, file='the file'):
     """--keep-rig: the file's one armature, the meshes it deforms and the meshes parented to it (a hat on its head bone
     rides it), the rest removed (the importer's bone shapes too). The armature at the top, its world matrix kept; each
     mesh it deforms its child at an identity transform, its vertices (and shape keys) moved into the armature's space,
     so the Armature modifier deforms it as before; those joined into one when none has shape keys (a join keeps the
     groups, by name); a mesh parented to it kept as it is; every key at 0. Returns (the armature, the meshes it deforms,
-    the meshes parented to it). Refused, one line, with no armature or more than one, with no mesh it deforms, and
+    the meshes parented to it). Refused, one line naming the file, with no armature or more than one, with no mesh it deforms, and
     naming a mesh neither deformed by it nor parented to it (it would not follow the rig)"""
     arms = [o for o in new if o.type == 'ARMATURE']
     if not arms:
-        raise Refused('the file has no armature: import it without --keep-rig, or rig it first')
+        raise Refused(f'{file} has no armature: import it without --keep-rig, or rig it first')
     if len(arms) > 1:
-        raise Refused(f'the file has {len(arms)} armatures ({", ".join(sorted(o.name for o in arms))}): --keep-rig keeps '
+        raise Refused(f'{file} has {len(arms)} armatures ({", ".join(sorted(o.name for o in arms))}): --keep-rig keeps '
                       'one, and the meshes it deforms')
     arm = arms[0]
     shapes = {pb.custom_shape for pb in arm.pose.bones if pb.custom_shape}
@@ -503,14 +509,26 @@ def transform(mesh, m3=None, move=(0, 0, 0), scale=1.0):
     mesh.data.update()
 
 
-def orient(mesh, A, cat_turn, head=None):
+def orient(mesh, A, cat_turn, head=None, feet=None):
     """Stand it up and turn it to face -Y, by the first rule that applies (cat_turn: provenance()'s (degrees, rule), the
-    catalogue's or a rig-in file's, or None); returns (up, turn) facts. head: an own rig's (--own) head bone's rest head
-    in the mesh's frame, its geometric facing meshfit.facing_head's (None: no head bone, facing unsure)"""
+    catalogue's or a rig-in file's, or None); returns (up, turn) facts. An own rig's (--own) up is its bones' (head: its
+    head bone's rest head, feet: its feet's two ends, in the mesh's frame; meshfit.up_bones), else the importer's (a
+    WARN asking for --up when Z is the smallest extent: it may lie), never the humanoid's rule; its facing
+    meshfit.facing_head's (no head bone: facing unsure)"""
     p = points(mesh)
     if A.up:
         deg = 90 if A.up == 'y' else 0
         up = {'rule': 'given', 'deg': deg, 'evidence': f'--up {A.up}'}
+    elif getattr(A, 'own', False):
+        deg, ev = meshfit.up_bones(p, feet, head)
+        up = {'rule': 'bones', 'deg': deg, 'evidence': ev}
+        if deg is None:
+            ext = meshfit.extents(p)
+            deg = 0
+            up = {'rule': 'importer', 'deg': 0, 'evidence': {**ev, 'extents': [round(float(x), 4) for x in ext]}}
+            if ext[2] < min(ext[0], ext[1]):
+                warn(f'up unsure ({ev["by"]}): Z is its smallest extent, so it may be lying as the importer left it; give '
+                     '--up y if it does not stand in the turntable')
     else:
         deg, ev = meshfit.up_axis(p)
         up = {'rule': 'geometry', 'deg': deg, 'evidence': ev}
@@ -874,7 +892,7 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
     record (own_record()). Returns plain()'s dict, with the rig block (and own: (the rig record, size), clips: the
     table's [(verb, action)], arm, every)"""
     own_rig = getattr(A, 'own', False)
-    arm, meshes, riders = keep_rig(new, f'{A.cid}-model')
+    arm, meshes, riders = keep_rig(new, f'{A.cid}-model', os.path.basename(A.source))
     every = meshes + riders
     clipped = [a for a in actions if curves(a)]
     if own_rig:
@@ -893,7 +911,9 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
     tris_in = sum(tris(o) for o in every)
     probe = rest_copy(every, 'probe')
     hb = head_bone(arm) if own_rig else None
-    up, turn = orient(probe, A, cat_turn, None if hb is None else np.array(arm.matrix_world @ hb.head_local))
+    w = arm.matrix_world
+    ends = [[np.array(w @ arm.data.bones[b].head_local), np.array(w @ arm.data.bones[b].tail_local)] for b in foot_bones(arm)]
+    up, turn = orient(probe, A, cat_turn, None if hb is None else np.array(w @ hb.head_local), ends)
     R3 = meshfit.rot_z(turn['deg']) @ meshfit.rot_x(up['deg'])
     far = MERGE_M * float(np.ptp(verts(probe)[:, 2])) / height  # in the file's world; each mesh's own units below
     merged = sum(merge(o, far / float(o.matrix_world.to_scale()[0])) for o in every)
@@ -924,13 +944,18 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
     got = [textures(o, st['materials']['texture_filter']) for o in every]
     keys = {key: round(m * float(o.matrix_world.to_scale()[0]), 6) for o in every for key, m in key_moves(o).items()}   # in metres, as plain()'s
     if own_rig:
-        clips, guess = own_clips(arm, every, clipped, height, fps)
+        try:
+            verbs = {c['action']: v for v, c in models.draft_clips({a.name: {} for a in clipped}, models.pairs(A.clip, '--clip')).items()}
+        except models.ModelError as e:
+            raise Refused(str(e))
+        clips, guess = own_clips(arm, every, clipped, height, fps, verbs)
     rig = rig_facts(root, arm, meshes, riders, actions, dict(scale=s, turn_z=turn['deg'], up_x=up['deg']))
     record = None
     if own_rig:
         for name, f in clips.items():
             rig['actions'][name].update(f)
         record = own_record(A, arm, clips, guess, v)
+    rest_pose(arm)                                             # the .blend's pose is the rest pose, no clip's frame
     arm.data.pose_position = 'POSE'
     return dict(tris_in=tris_in, up=up, turn=turn, merged=merged, merged_open=merged_open, budget=budget, passes=[],
                 opened=opened, p=p, tex=(sum(g[0] for g in got), sum(g[1] for g in got), [m for g in got for m in g[2]]),
@@ -1008,16 +1033,22 @@ def channels(action):
             'bones': sorted({bone(fc.data_path) for fc in cs if fc.data_path.startswith('pose.bones["') and moves(fc)})}
 
 
+def rest_pose(arm):
+    """Every pose bone at rest: no location, no rotation (quaternion, Euler and axis-angle), a scale of 1"""
+    for pb in arm.pose.bones:
+        pb.location, pb.scale = (0, 0, 0), (1, 1, 1)
+        pb.rotation_quaternion, pb.rotation_euler, pb.rotation_axis_angle = (1, 0, 0, 0), (0, 0, 0), (0, 0, 1, 0)
+
+
 @contextlib.contextmanager
 def playing(arm, action):
     """The armature playing action alone (its NLA off; Blender 4.4+: through its OBJECT slot), in its pose, from the
     rest pose (a bone the action does not key is not left where another action put it); its own action, NLA, frame,
-    pose position and matrix put back after"""
+    pose position and matrix put back after, and the pose at rest again (no clip's last frame is left in the pose)"""
     sc, basis, pos = bpy.context.scene, arm.matrix_basis.copy(), arm.data.pose_position
     ad = arm.animation_data or arm.animation_data_create()
     was, nla, frame = ad.action, ad.use_nla, sc.frame_current
-    for pb in arm.pose.bones:
-        pb.location, pb.rotation_quaternion, pb.rotation_euler, pb.scale = (0, 0, 0), (1, 0, 0, 0), (0, 0, 0), (1, 1, 1)
+    rest_pose(arm)
     arm.data.pose_position = 'POSE'
     ad.use_nla = False
     ad.action = action
@@ -1027,6 +1058,7 @@ def playing(arm, action):
         yield ad
     finally:
         ad.action, ad.use_nla = was, nla
+        rest_pose(arm)
         sc.frame_set(frame)
         arm.matrix_basis, arm.data.pose_position = basis, pos
         bpy.context.view_layer.update()
@@ -1085,10 +1117,20 @@ def head_bone(arm):
     return heads[0] if heads else None
 
 
+def foot_bones(arm, height=None):
+    """The leaf bones named foot, paw, hoof or toe; else those named hand (a front foot named as a hand, only when no
+    bone is named so); else (height: the kit's frame, the rig at rest) those whose lower end is within FEET of the height
+    of the floor. By name"""
+    leaves = [b for b in arm.data.bones if not b.children]
+    named = lambda words: sorted(b.name for b in leaves if set(models.action_words(b.name)) & set(words))
+    w = arm.matrix_world
+    low = lambda b: min((w @ b.head_local).z, (w @ b.tail_local).z)
+    return named(FOOT_WORDS) or named(('hand',)) or (sorted(b.name for b in leaves if low(b) < FEET * height) if height else [])
+
+
 def own_bones(arm, meshes, actions, height):
     """The guesses an own rig's record starts from: (the body bone: from the top bone down, the first that branches or
-    whose location a clip moves; the feet: the leaf bones named foot, paw, hoof, hand or toe, else those whose lower end
-    is within FEET of the height of the floor at rest, by name; the look: {bone, neck, eyes} for the bone named head nearest the top (its neck the nearest parent
+    whose location a clip moves; the feet: foot_bones(); the look: {bone, neck, eyes} for the bone named head nearest the top (its neck the nearest parent
     named neck, else its parent; the eyes on the front of the vertices weighted 0.5 or more to it, two thirds up them,
     m, the kit's frame, at rest: else its tail), or None)"""
     keyed = {fc.data_path.split('"')[1] for a in actions for fc in curves(a)
@@ -1098,9 +1140,7 @@ def own_bones(arm, meshes, actions, height):
     while len(body.children) == 1 and body.name not in keyed:
         body = body.children[0]
     w = arm.matrix_world
-    leaves = [b for b in arm.data.bones if not b.children]
-    feet = (sorted(b.name for b in leaves if set(models.action_words(b.name)) & set(FOOT_WORDS))
-            or sorted(b.name for b in leaves if min((w @ b.head_local).z, (w @ b.tail_local).z) < FEET * height))
+    feet = foot_bones(arm, height)
     head = head_bone(arm)
     if head is None:
         return body.name, feet, None
@@ -1169,29 +1209,45 @@ def strip_motion(arm, action, bone, drift):
 
 
 def seam(arm, action, bone):
-    """The action's last frame against its first: {deg: the most any bone turns between them (armature space),
-    m: the body bone's head's move (the world)}"""
-    sc, f = bpy.context.scene, frames(action)
+    """The action's last frame against its first, and its largest step: {deg: the most any bone turns between them
+    (armature space), m: the body bone's head's move (the world), step_deg and step_m: the most between two frames in
+    a row}"""
+    sc = bpy.context.scene
     with playing(arm, action):
         pose = []
-        for k in (f[0], f[-1]):
+        for k in frames(action):
             sc.frame_set(k)
             pose.append(({pb.name: pb.matrix.to_quaternion() for pb in arm.pose.bones},
                          np.array(arm.matrix_world @ arm.pose.bones[bone].head)))
-    deg = max((math.degrees(q.rotation_difference(pose[1][0][k]).angle) for k, q in pose[0][0].items()), default=0.0)
-    return {'deg': round(min(deg, 360 - deg), 3), 'm': round(float(np.linalg.norm(pose[1][1] - pose[0][1])), 5)}
+    turn = lambda a, b: max((min(d, 360 - d) for d in (math.degrees(q.rotation_difference(b[0][k]).angle)
+                                                         for k, q in a[0].items())), default=0.0)
+    move = lambda a, b: float(np.linalg.norm(b[1] - a[1]))
+    pairs = list(zip(pose, pose[1:]))
+    return {'deg': round(turn(pose[0], pose[-1]), 3), 'm': round(move(pose[0], pose[-1]), 5),
+            'step_deg': round(max((turn(a, b) for a, b in pairs), default=0.0), 3),
+            'step_m': round(max((move(a, b) for a, b in pairs), default=0.0), 5)}
 
 
-def own_clips(arm, every, actions, height, fps):
+def loop_point(sm):
+    """Where a clip's loop point is, by its seam: "last" (its last frame is its first's pose), "after" (a frame after
+    its last: within OPEN_LOOP of its largest step), or None (not a cycle)"""
+    if sm['deg'] <= SEAM_DEG:
+        return 'last'
+    return 'after' if sm['deg'] <= OPEN_LOOP * sm['step_deg'] else None
+
+
+def own_clips(arm, every, actions, height, fps, verbs):
     """--own's facts of each clip (an action that keys the armature), the version's in-place copies made: {action:
     {fps, seconds, slot (the armature's slot in it, Blender 4.4+), body (the bone measured), root_motion (before the
     strip), stripped (off what, the m taken off: forward, side) or None, root_drift (after it, m), stride (the strip's
     distance, else the planted feet's: each foot's end nearer the floor at rest, its tail, or a glTF leaf's head, m)
     and stride_by, seam (after the strip), loops, over (a layer: moves neither the
     body bone nor its parents, nor the object, and at most a third of the bones), lowest (the posed meshes' lowest z at
-    each frame, m)}}, and the guesses (own_bones()). Only a cycle travels: a clip is stripped when its bones end turned
-    as they start (within SEAM_DEG: a walk, a run; not a sit, whose hips move back over its feet) and it moved more
-    than STRIP of the height"""
+    each frame, m), loop_point and cycle_frames (loop_point(): its loop point on its last frame, or a frame after it;
+    the frames of one cycle)}}, and the guesses (own_bones()). verbs: {action: the verb the table gives it}. Only a walk or
+    a run that is a cycle is stripped (its bones end as they start, or a frame before: not a sit, whose hips move back
+    over its feet), when it moved more than STRIP of the height; its stride is the move over one cycle. A clip that
+    travels and is not stripped is a WARN, and so is a strip that leaves more than SEAM_M"""
     body, feet, look = own_bones(arm, [o for o in every if o.parent_type == 'OBJECT'], actions, height)
     ups = {body} | {b.name for b in arm.data.bones[body].parent_recursive}
     sc, out, w = bpy.context.scene, {}, arm.matrix_world
@@ -1199,11 +1255,24 @@ def own_clips(arm, every, actions, height, fps):
     for a in actions:
         motion = root_motion(arm, a, body)
         moved = (motion['forward'], motion['side'])
+        travel, verb = math.hypot(*moved), verbs.get(a.name)
+        before = seam(arm, a, body)
+        point = loop_point(before)
+        n = len(frames(a)) - 1                                  # frames apart, first to last
+        cycle = n + (point == 'after')                          # frames apart, first to the loop point
         stripped = None
-        if math.hypot(*moved) > STRIP * height and seam(arm, a, body)['deg'] <= SEAM_DEG:
+        if travel > STRIP * height and point and verb in models.STRIDED:
             off = strip_motion(arm, a, body, (motion['side'], -motion['forward']))
             stripped = {'off': off, 'forward': moved[0], 'side': moved[1]}
+        elif travel > STRIP * height:
+            warn(f'{a.name} travels {travel:.3f} m (more than {STRIP:g} of the height) but is not stripped: '
+                 + (f'it is {verb}, not walk or run (give --clip walk={a.name} if it is a walk)' if point else
+                    f'its last frame is {before["deg"]:g} degrees off its first, more than {OPEN_LOOP:g} times its largest '
+                    f'step ({before["step_deg"]:g} degrees): not a cycle'))
         after = root_motion(arm, a, body)
+        drift = math.hypot(after['forward'], after['side'])
+        if stripped and drift > SEAM_M:
+            warn(f'{a.name}: {drift:.3f} m of root motion is left after the strip (more than {SEAM_M:g} m)')
         tails = []
         lowest = []
         with playing(arm, a) as ad:
@@ -1212,16 +1281,16 @@ def own_clips(arm, every, actions, height, fps):
                 sc.frame_set(f)
                 lowest.append(round(float(posed(every)[:, 2].min()), 4))
                 tails.append([np.array(arm.matrix_world @ getattr(arm.pose.bones[b], ends[b])) for b in feet])
-        planted = meshfit.planted_stride(tails, height) if feet and not stripped else None
+        planted = meshfit.planted_stride(tails, height, cycle) if feet and not stripped else None
         planted = planted if planted and planted >= 0.001 else None              # under 1 mm: it does not travel
         sm = seam(arm, a, body)
         ch = channels(a)
-        out[a.name] = {'fps': fps, 'seconds': round((a.frame_range[1] - a.frame_range[0]) / fps, 4), 'slot': slot, 'body': body,
-                       'root_motion': motion, 'stripped': stripped,
-                       'root_drift': round(math.hypot(after['forward'], after['side']), 5),
-                       'stride': round(math.hypot(*moved), 4) if stripped else (round(planted, 4) if planted else None),
+        out[a.name] = {'fps': fps, 'seconds': round(n / fps, 4), 'slot': slot, 'body': body,
+                       'loop_point': point, 'cycle_frames': cycle if point else None,
+                       'root_motion': motion, 'stripped': stripped, 'root_drift': round(drift, 5),
+                       'stride': round(travel * cycle / n, 4) if stripped else (round(planted, 4) if planted else None),
                        'stride_by': 'root motion' if stripped else ('planted feet' if planted else None),
-                       'seam': sm, 'loops': sm['deg'] <= SEAM_DEG and sm['m'] <= SEAM_M,
+                       'seam': sm, 'loops': bool(loop_point(sm)) and sm['m'] <= max(SEAM_M, OPEN_LOOP * sm['step_m']),
                        'over': (not (set(ch['bones']) & ups) and len(ch['bones']) <= len(arm.data.bones) / 3
                                 and not any(not fc.data_path.startswith('pose.bones[') and moves(fc) for fc in curves(a))),
                        'lowest': lowest}

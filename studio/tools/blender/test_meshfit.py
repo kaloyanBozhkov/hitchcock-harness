@@ -13,7 +13,8 @@ two-bone cylinder bent 90 degrees, its joint_collapse and joint_stretch_p99 agai
 box thigh about its bone, each side's distance and past each end, its half-weight vertices left out, a bone with none 0,
 and the keys kit/body.py reads. A model's shape keys through the rig (#89): a lost, a flattened and a never-moving key,
 and a key's mean move turned with its part. A creature (#76): a box dog's facing by its head bone, turned and back, unsure
-with its head in the middle or off the long axis, and an in-place walk's stride from its planted feet.
+with its head in the middle or off the long axis; a box lizard's up from its bones (kept, and turned back when it lies
+in a Y-up file), and an in-place walk's stride from its planted feet (a still foot ignored, a cycle a frame short).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
 import math, os, sys, unittest
@@ -162,6 +163,24 @@ class Creature(unittest.TestCase):
         self.assertTrue(ev['by'].startswith('facing unsure'), ev)
         self.assertIsNone(meshfit.facing_head(p, np.array([0.2, -0.1, 0.5]))[0])   # off the long axis: unsure
 
+    def test_up_from_the_bones(self):
+        """A box lizard, 1 m long, 0.3 m wide and 0.14 m tall (Z its smallest extent: the humanoid rule would stand it on
+        its end): its feet lowest and its head above them keep the importer's up; lying in a Y-up file, it is turned back"""
+        parts = [box((-0.1, -0.5, 0.05), (0.1, 0.5, 0.12)), box((-0.05, -0.62, 0.06), (0.05, -0.5, 0.14))]
+        parts += [box((x - 0.02, y - 0.02, 0), (x + 0.02, y + 0.02, 0.06)) for x in (-0.15, 0.15) for y in (-0.3, 0.3)]
+        p = meshfit.surface(*joined(parts))
+        feet = np.array([[(x, y, 0.06), (x, y - 0.03, 0.0)] for x in (-0.15, 0.15) for y in (-0.3, 0.3)])
+        head = np.array([0, -0.52, 0.11])
+        self.assertEqual(meshfit.up_axis(p)[0], -90)                   # the humanoid rule: lying, stood on its end
+        deg, ev = meshfit.up_bones(p, feet, head)
+        self.assertEqual(deg, 0, ev)
+        m = meshfit.rot_x(-90)                                         # lying as a Y-up file leaves it: up along +Y
+        deg, ev = meshfit.up_bones(turn(p, m), feet @ m.T, m @ head)
+        self.assertEqual(deg, 90, ev)
+        self.assertTrue(np.allclose(turn(turn(p, m), meshfit.rot_x(deg)), p, atol=1e-9))
+        self.assertIsNone(meshfit.up_bones(p, None, head)[0])
+        self.assertIsNone(meshfit.up_bones(p, feet, np.array([0, -0.52, 0.01]))[0])   # a head down at the feet: no turn fits
+
     def test_planted_stride(self):
         """Four feet in an in-place walk of 25 frames: each on the floor half the cycle, sliding back 0.5 m over the
         cycle at the walk's speed while planted, swung forward in the air the other half"""
@@ -173,7 +192,10 @@ class Creature(unittest.TestCase):
                 down = ph < 0.5
                 tails[f, k] = (0, -0.25 * stride + stride * ph if down else 0.25 * stride - stride * (ph - 0.5), 0 if down else 0.05)
         self.assertAlmostEqual(meshfit.planted_stride(tails, 0.6), stride, delta=0.01)
-        self.assertEqual(meshfit.planted_stride(np.zeros((frames, 4, 3)), 0.6), 0.0)    # standing: no travel
+        self.assertIsNone(meshfit.planted_stride(np.zeros((frames, 4, 3)), 0.6))      # standing: no foot moves
+        still = np.concatenate([tails, np.zeros((frames, 1, 3))], axis=1)           # a fifth foot that never steps
+        self.assertAlmostEqual(meshfit.planted_stride(still, 0.6), stride, delta=0.01)
+        self.assertAlmostEqual(meshfit.planted_stride(tails[:-1], 0.6, cycle=frames - 1), stride, delta=0.01)   # a frame short
         lifted = tails.copy(); lifted[:, :, 2] = np.arange(frames)[:, None] * 0.02     # never two frames on the floor
         self.assertIsNone(meshfit.planted_stride(lifted, 0.6))
         both = tails.copy(); both[:, :2, 1] *= -1                     # two feet slide forward, two back: they disagree

@@ -2,7 +2,9 @@
 every clip's posed mesh, sampled every EVERY frames and at the last, agree with the source's after normalising (the
 version's root N, the strip's straight line taken off) to within LIMIT_MM; the normalising matrix is on the root and
 not applied (the meshes' own vertices as the file's, in the armature's space); each rider (a mesh parented to a bone)
-follows its bone: how far it moves, and that it agrees alone; the source's root motion and the version's drift. A Blender script, from the sandbox through the Mac's runner:
+follows its bone: how far it moves, and that it agrees alone; the source's root motion and the version's drift; and
+the .blend's own pose at rest (every bone's location, rotation (quaternion, Euler, axis-angle) and scale), before any
+clip plays. A Blender script, from the sandbox through the Mac's runner:
     python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/fixtures/own-rig/agree.py -- \
         --film <film> --cid C01 --version <N>
 The source is the file check/import.json names, in model/source/ (only read), imported as the import does. Each
@@ -68,6 +70,14 @@ def main():
     arm = next(o for o in dst.objects if o.type == 'ARMATURE')
     ver_meshes = deformed(dst.objects)
     bpy.context.view_layer.update()
+    off = lambda got, want: max(abs(g - w) for g, w in zip(got, want)) > 1e-6
+    unrest = sorted(pb.name for pb in arm.pose.bones                 # the .blend's own pose, before any clip plays
+                    if off(pb.location, (0, 0, 0)) or off(pb.scale, (1, 1, 1)) or off(pb.rotation_quaternion, (1, 0, 0, 0))
+                    or off(pb.rotation_euler, (0, 0, 0)) or off(pb.rotation_axis_angle, (0, 0, 1, 0)))
+    ad = arm.animation_data
+    print(f'AGREE pose saved at rest: {"every" if not unrest else "not"} channel of {len(arm.pose.bones)} bones'
+          + (f' ({", ".join(unrest[:8])})' if unrest else '') + f'; active action {ad.action.name if ad and ad.action else None}, '
+          f'{len(ad.nla_tracks) if ad else 0} NLA tracks')
     N = np.array(root.matrix_world)
     kit = lambda v: v @ N[:3, :3].T + N[:3, 3]
     # the normalising matrix on the root, not applied: each mesh's own vertices are the file's, in the armature's space
@@ -115,7 +125,7 @@ def main():
               f'stride {clip.get("stride")})')
         worst[verb] = far
     print(f'AGREE rest {worst["rest"] * 1000:.3f} mm')
-    over = [k for k, v in worst.items() if v * 1000 > LIMIT_MM]
+    over = [k for k, v in worst.items() if v * 1000 > LIMIT_MM] + (['pose'] if unrest else [])
     print(f'AGREE {A.cid} v{A.version} ' + ('ok' if not over else 'fail ' + ', '.join(over)))
     sys.stdout.flush()
     sys.exit(1 if over else 0)

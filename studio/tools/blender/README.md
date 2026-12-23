@@ -356,25 +356,38 @@ never maps onto its bones: it keeps its skeleton and plays its own clips (the `.
 above, with these differences:
 
 - the file needs at least one action keying its armature ("the file has no animation clips"). The armature is named
-  `<CID>-rig`, and its NLA tracks and active action are cleared: the clips are the actions, which the kit plays (#93);
+  `<CID>-rig`, and its NLA tracks and active action are cleared: the clips are the actions, which the kit plays (#93).
+  The `.blend` holds the pose at rest (no clip's last frame is left in it);
+- up: never the humanoid rule (a long, low creature would be stood on its end). Its bones say it
+  (`meshfit.up_bones`): the turn about X that puts its feet (the foot bones, by name) lowest and its head bone above
+  them, the importer's own first. Without feet or a head bone, or when no turn fits, the importer's up is kept, with
+  "up unsure", a WARN that asks for `--up`, when Z is its smallest extent;
 - facing: the creature faces along its long axis (the larger of the X and Y extents), its head end forward, the end
   where the bone named head is (`meshfit.facing_head`). No head bone, or a head off the long axis, is "facing unsure",
   a WARN that asks for `--turn`. Its box is centred in x and in y (there are no ankles to read);
 - each clip is measured (`check/import.json` `rig.actions`, beside #13's facts): its `fps` (a `.blend`'s scene's, else
   the scene's the importer keyed at), `seconds`, the armature's `slot` in it (Blender 4.4+), the `bones` it moves, the
   posed meshes' `lowest` point at each frame, the body bone's `root_motion` (forward, side, up, m), its `seam` (the
-  last frame against the first: the most a bone turns, the body's move) and `loops` (within 2 degrees and 1 cm);
-- **root motion is stripped**: a cycle (its bones end as they start: a walk, a run; never a sit, whose hips move back
-  over its feet) that travels more than 5 % of the height is made in place. A straight line from the first frame to
+  last frame against the first: the most a bone turns, the body's move, and the largest step between two frames in a
+  row), its `loop_point` (`last`: its last frame is its first's pose, within 2 degrees; `after`: a frame after its
+  last, many clips stop one frame short, its seam within 1.5 times its largest step; `null`: not a cycle),
+  `cycle_frames` (the frames of one cycle) and `loops`;
+- **root motion is stripped**: a walk or a run (by the table's verb, `--clip` first) that is a cycle (never a sit,
+  whose hips move back over its feet) and travels more than 5 % of the height is made in place. Any other clip that
+  travels that far is not stripped, a WARN naming it, how far and why (not a walk or run, or not a cycle: its seam
+  against its largest step), and a strip that leaves more than 1 cm is a WARN too. A straight line from the first frame to
   the last is taken off the armature object's location keys when the clip moves them, else off the body bone's, each
   key and its handles at their frame, so the curve is the old one less the line; the up and down stay. `stripped`
-  says off what and how far, `root_drift` what is left (0 on the fixtures), and the distance is the clip's `stride`.
+  says off what and how far, `root_drift` what is left (0 on the fixtures), and the move over one cycle (to its loop
+  point) is the clip's `stride`.
   An in-place cycle's stride is read from its planted feet (`meshfit.planted_stride`: how fast the ground passes under
   a foot on the floor, times the cycle). The file in `source/` keeps the clip as it was; the version holds the
   in-place copy;
 - `model.json`: `rig: {kind: own, armature, root, feet, look, hold: null, clips, paid: null}` (`rig`, below) as a
   first guess. `root` is the body bone: from the top bone down, the first that branches or whose location a clip moves.
-  `feet` are the leaf bones named foot, paw, hoof, hand or toe, else those within 10 % of the height of the floor.
+  `feet` are the leaf bones named foot, paw, hoof or toe, else those named hand (only then), else those within 10 % of
+  the height of the floor; each is measured at its end nearer the floor at rest (its tail, or a glTF leaf's head). A
+  still foot (it moves under 0.01 % of the height a frame) says nothing of the stride.
   `look` is the bone named head, its neck and the eyes on the front of its vertices, two thirds up them (a guess to
   confirm). The clip table (`model.draft_clips`): each action under the kit verb its name says (`Survey`, `Idle`,
   `Breath` and `Stand` idle; `Gallop` and `Trot` run; an FBX's `Armature|` prefix dropped), else under its own words
@@ -391,13 +404,17 @@ above, with these differences:
 The clip table is a draft until it is checked: `model.py clips <film> <CID> <N>` prints it, and with `--set
 <verb>=<action>` (the clip made afresh from that action's facts), `--drop <verb>` or `--stride <verb>=<m>` edits it in
 place, the record checked whole before it is written. Once the version is pinned in `blender/cast.json` it is
-refused: a change is then a new version (import again). Only the table changes, never the mesh or the rig.
+refused (a change is then a new version: import again), and so it is while the cast list has problems. Only the table
+changes, never the mesh or the rig. `feet`, `look` and `hold` have no command: edit them in `model.json` by hand on an
+unpinned version (bone names from `check/import.json`'s `rig.bones`; `look.eyes` in metres at rest, the model's frame),
+then `model.py check` it, which names a bone the armature does not have.
 
 `fixtures/own-rig/quad.py` builds the test animal, a box dog (20 bones, 3.8k triangles, a collar riding its neck bone)
-with five clips: Idle, Walk (0.5 m of root motion, on the Root bone or, with `--root object`, on the armature object),
-Sit, Wag (the tail alone) and Fly (an ungrounded hop), written as `.blend`, GLB and FBX. `fixtures/own-rig/agree.py`
+with five clips: Idle, Walk (0.5 m of root motion, on the Root bone or, with `--root object`, on the armature object;
+`--short` ends it a frame before its loop point), Sit, Wag (the tail alone) and Fly (an ungrounded hop), written as
+`.blend`, GLB and FBX; `--turn <deg>` turns it away from -Y and `--lie` lays it as a Y-up file does. `fixtures/own-rig/agree.py`
 checks a version against its source file: the rest pose and every clip's posed meshes, every 6 frames, within 1 mm
-after normalising and the strip (`AGREE C01 vN ok`). On the Mac (#92):
+after normalising and the strip, each rider on its bone, and the `.blend`'s own pose at rest (`AGREE C01 vN ok`). On the Mac (#92):
 
 | Source | Height, facing | Clips (the guessed table) | Walk | Agrees |
 |---|---|---|---|---|

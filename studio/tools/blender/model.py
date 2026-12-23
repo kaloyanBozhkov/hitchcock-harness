@@ -866,7 +866,10 @@ def clip_line(verb, c):
 def edit_clips(film, cid, k, put=None, drop=None, strides=None):
     """An own rig's clip table edited in place (put: {verb: action}, each clip made afresh from its action's import
     facts; drop: [verb]; strides: {verb: metres}); the record checked whole before it is written. Refused (ModelError)
-    once the version is pinned in blender/cast.json: from then on a change is a new version. Returns the record"""
+    once the version is pinned in blender/cast.json (from then on a change is a new version), when the cast list has
+    problems (a pin cannot be told), and without its import facts. A film version has no approval of its own (a
+    library model's is in its meta.json, and a film pins it with blender/cast.json's from: refused as pinned).
+    Returns the record"""
     path = version_file(film, cid, k)
     if path is None or not os.path.isfile(path):
         raise NoModel(f'{cid} has no v{k}')
@@ -876,14 +879,24 @@ def edit_clips(film, cid, k, put=None, drop=None, strides=None):
         raise ModelError(f'{cid} v{k} is not an own rig (rig {rig.get("kind") or "null"}): only an own rig has a clip table')
     if not (put or drop or strides):
         return data
-    cast = read(cast_file(film))[0] if os.path.isfile(cast_file(film)) else None
-    pins = cast.get('cast') if isinstance(cast, dict) and isinstance(cast.get('cast'), dict) else {}
-    tags = sorted(t for t, p in pins.items() if isinstance(p, dict) and p.get('cid') == cid and p.get('version') == k)
+    pins = {}
+    if os.path.isfile(cast_file(film)):
+        cast, probs = read(cast_file(film))
+        if probs:
+            raise ModelError(f'blender/cast.json has problems, so it cannot tell whether {cid} v{k} is pinned (fix it '
+                             f'first): {probs[0]}')
+        pins = cast['cast']
+    tags = sorted(t for t, p in pins.items() if p['cid'] == cid and int(p['version']) == k)
     if tags:
         raise ModelError(f'{cid} v{k} is pinned in blender/cast.json ({", ".join(tags)}): its clip table is fixed now; '
                          'import the file again with --own (and --clip) for a new version')
-    with open(os.path.join(os.path.dirname(path), IMPORT), encoding='utf-8') as fh:
-        facts = (json.load(fh).get('rig') or {}).get('actions') or {}
+    try:
+        with open(os.path.join(os.path.dirname(path), IMPORT), encoding='utf-8') as fh:
+            facts = (json.load(fh).get('rig') or {}).get('actions')
+    except (OSError, ValueError, AttributeError) as e:
+        raise ModelError(f'{cid} v{k}\'s {IMPORT} cannot be read ({e}): it holds the actions the clips are made from')
+    if not isinstance(facts, dict) or not isinstance(rig.get('clips'), dict):
+        raise ModelError(f'{cid} v{k} has no clip table or no actions in {IMPORT}: import the file again with --own')
     clips = dict(rig['clips'])
     for verb, action in (put or {}).items():
         if action not in facts:
