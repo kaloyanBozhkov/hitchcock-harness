@@ -181,6 +181,21 @@ class Creature(unittest.TestCase):
         self.assertIsNone(meshfit.up_bones(p, None, head)[0])
         self.assertIsNone(meshfit.up_bones(p, feet, np.array([0, -0.52, 0.01]))[0])   # a head down at the feet: no turn fits
 
+    def test_feet_by_name_and_the_floor(self):
+        """A quadruped's Hand bones at the floor are feet (the Fox's front paws); an upright creature's raised hands and
+        fingers are not"""
+        fox = {'b_LeftFoot02_018': (['b', 'left', 'foot', '02', '018'], 0.004), 'b_RightFoot02_022': (['b', 'right', 'foot', '02', '022'], 0.004),
+               'b_LeftHand_011': (['b', 'left', 'hand', '011'], 0.022), 'b_RightHand_08': (['b', 'right', 'hand', '08'], 0.022),
+               'b_Tail03_014': (['b', 'tail', '03', '014'], 0.025), 'b_Head_05': (['b', 'head', '05'], 0.38)}
+        self.assertEqual(meshfit.foot_names(fox, 0.5), ['b_LeftFoot02_018', 'b_LeftHand_011', 'b_RightFoot02_022', 'b_RightHand_08'])
+        upright = {'FootL': (['foot', 'l'], 0.0), 'FootR': (['foot', 'r'], 0.0), 'HandL': (['hand', 'l'], 0.9),
+                   'HandR': (['hand', 'r'], 0.9), 'HandL.Index': (['hand', 'l', 'index'], 0.85)}
+        self.assertEqual(meshfit.foot_names(upright, 1.8), ['FootL', 'FootR'])
+        self.assertEqual(meshfit.foot_names(fox), ['b_LeftFoot02_018', 'b_RightFoot02_022'])      # no kit frame yet: by name
+        self.assertEqual(meshfit.foot_names({'HandL': (['hand', 'l'], None)}), ['HandL'])
+        self.assertEqual(meshfit.foot_names({'Toe1': (['toe', '1'], 0.3), 'Claw': (['claw'], 0.01)}, 1.0), ['Toe1'])
+        self.assertEqual(meshfit.foot_names({'Claw': (['claw'], 0.01), 'Tip': (['tip'], 0.5)}, 1.0), ['Claw'])   # the floor
+
     def test_planted_stride(self):
         """Four feet in an in-place walk of 25 frames: each on the floor half the cycle, sliding back 0.5 m over the
         cycle at the walk's speed while planted, swung forward in the air the other half"""

@@ -371,11 +371,12 @@ above, with these differences:
   last frame against the first: the most a bone turns, the body's move, and the largest step between two frames in a
   row), its `loop_point` (`last`: its last frame is its first's pose, within 2 degrees; `after`: a frame after its
   last, many clips stop one frame short, its seam within 1.5 times its largest step; `null`: not a cycle),
-  `cycle_frames` (the frames of one cycle) and `loops`;
+  `cycle_frames` and `cycle_seconds` (one cycle, to its loop point) and `loops`. Speed matching (#93) is `stride` over
+  `cycle_seconds`, the same span (`seconds` is first frame to last, a frame short of a cycle that loops after it);
 - **root motion is stripped**: a walk or a run (by the table's verb, `--clip` first) that is a cycle (never a sit,
-  whose hips move back over its feet) and travels more than 5 % of the height is made in place. Any other clip that
-  travels that far is not stripped, a WARN naming it, how far and why (not a walk or run, or not a cycle: its seam
-  against its largest step), and a strip that leaves more than 1 cm is a WARN too. A straight line from the first frame to
+  whose hips move back over its feet) and travels more than 5 % of the height is made in place. A walk or run that is
+  not a cycle, or a cycle that is not a walk or run, travelling that far is not stripped: a WARN naming it, how far and
+  why (a sit that moves its hips is no WARN). A strip that leaves more than 1 cm is a WARN too. A straight line from the first frame to
   the last is taken off the armature object's location keys when the clip moves them, else off the body bone's, each
   key and its handles at their frame, so the curve is the old one less the line; the up and down stay. `stripped`
   says off what and how far, `root_drift` what is left (0 on the fixtures), and the move over one cycle (to its loop
@@ -385,8 +386,9 @@ above, with these differences:
   in-place copy;
 - `model.json`: `rig: {kind: own, armature, root, feet, look, hold: null, clips, paid: null}` (`rig`, below) as a
   first guess. `root` is the body bone: from the top bone down, the first that branches or whose location a clip moves.
-  `feet` are the leaf bones named foot, paw, hoof or toe, else those named hand (only then), else those within 10 % of
-  the height of the floor; each is measured at its end nearer the floor at rest (its tail, or a glTF leaf's head). A
+  `feet` are the leaf bones named foot, paw, hoof or toe, and those named hand whose lower end is within 10 % of the
+  height of the floor (a quadruped's front paws; an upright creature's hands are not), else the leaves within 10 % of
+  the floor; each is measured at its end nearer the floor at rest (its tail, or a glTF leaf's head). A
   still foot (it moves under 0.01 % of the height a frame) says nothing of the stride.
   `look` is the bone named head, its neck and the eyes on the front of its vertices, two thirds up them (a guess to
   confirm). The clip table (`model.draft_clips`): each action under the kit verb its name says (`Survey`, `Idle`,
@@ -403,7 +405,8 @@ above, with these differences:
 
 The clip table is a draft until it is checked: `model.py clips <film> <CID> <N>` prints it, and with `--set
 <verb>=<action>` (the clip made afresh from that action's facts), `--drop <verb>` or `--stride <verb>=<m>` edits it in
-place, the record checked whole before it is written. Once the version is pinned in `blender/cast.json` it is
+place, the record checked whole before it is written. `--set walk=<action>` (or run) is refused when that action
+travels and was not made in place at the import: import again with `--own --clip walk=<action>`. Once the version is pinned in `blender/cast.json` it is
 refused (a change is then a new version: import again), and so it is while the cast list has problems. Only the table
 changes, never the mesh or the rig. `feet`, `look` and `hold` have no command: edit them in `model.json` by hand on an
 unpinned version (bone names from `check/import.json`'s `rig.bones`; `look.eyes` in metres at rest, the model's frame),
@@ -418,10 +421,10 @@ after normalising and the strip, each rider on its bone, and the `.blend`'s own 
 
 | Source | Height, up, facing | Clips (the guessed table) | Walk | Agrees |
 |---|---|---|---|---|
-| quad `.blend`, `.glb`, `.fbx` (`--root bone` and `--root object`) | 0.6 m, up by the bones (0), -Y, all six | idle Idle, sit Sit (held), walk Walk, fly Fly (not grounded), wag Wag (over); Sit's 4 cm back is a WARN, not stripped (not a cycle) | 0.5028 m of root motion stripped (off Root, or off the object), drift 0, stride 0.5028 (0.5 at the file's 0.597 m) | 0.000 mm, the rest and every clip; the collar moves up to 0.25 m with its bone and agrees; the pose saved at rest |
-| quad `--short` (Walk frames 1-24 of a 24-frame cycle) | as above | as above | loop point a frame after the last (seam 11.6 degrees, its largest step 11.6), 0.4819 m stripped, stride 0.5028 over the cycle | 0.000 mm |
+| quad `.blend`, `.glb`, `.fbx` (`--root bone` and `--root object`) | 0.6 m, up by the bones (0), -Y, all six | idle Idle, sit Sit (held; its 4 cm back is not stripped, no WARN), walk Walk, fly Fly (not grounded), wag Wag (over) | 0.5028 m of root motion stripped (off Root, or off the object), drift 0, stride 0.5028 (0.5 at the file's 0.597 m) | 0.000 mm, the rest and every clip; the collar moves up to 0.25 m with its bone and agrees; the pose saved at rest |
+| quad `--short` (Walk frames 1-24 of a 24-frame cycle) | as above | as above | loop point a frame after the last (seam 11.6 degrees, its largest step 11.6), 0.4819 m stripped, stride 0.5028 over the cycle, `cycle_seconds` 1.0 (`seconds` 0.9583) | 0.000 mm |
 | quad `--turn 90`; `--lie` (Y-up) | turned back by -90; stood up by 90 (the bones) | as above | as above | 0.000 mm |
-| Khronos Fox (`Fox.glb`, CC0 model by PixelMannen, CC-BY 4.0 rig and clips by @tomkranis), 0.5 m | up by the bones (0), -Y, no WARN | idle Survey, walk Walk, run Run; feet the two `Foot02` bones (its `Hand` bones only without them) | in place: stride 0.4655 m (Run 1.7949 m) from the planted hind feet | 0.000 mm |
+| Khronos Fox (`Fox.glb`, CC0 model by PixelMannen, CC-BY 4.0 rig and clips by @tomkranis), 0.5 m | up by the bones (0), -Y, no WARN | idle Survey, walk Walk, run Run; feet the two `Foot02` and the two `Hand` bones (at the floor) | in place: stride FOXWALK m (Run FOXRUN m) from the planted feet | 0.000 mm |
 
 It writes `v<N>/<CID>-model-v<N>.blend` (the mesh only, at an identity transform, in metres; with `--keep-rig` the
 armature, its meshes and the actions), `v<N>/model.json`,

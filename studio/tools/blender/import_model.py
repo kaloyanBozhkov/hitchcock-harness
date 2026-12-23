@@ -37,7 +37,7 @@ body bone's, less a straight line from the first frame to the last, the up and d
 cycle), else an in-place clip's stride comes from its planted feet (meshfit.planted_stride). Any other clip that
 travels is a WARN (not stripped), and so is a strip that leaves more than SEAM_M. model.json: rig {kind own, armature,
 root (the body bone: from the top bone down, the first that branches or whose location a clip keys), feet
-(foot_bones(): the leaf bones named foot, paw, hoof or toe, else hand, else those within FEET of the height of the
+(foot_bones(): the leaf bones named foot, paw, hoof or toe, and those named hand at the floor, else those within FEET of the height of the
 floor at rest), look (the bone named head, its neck, the eyes on its front: a guess to confirm), hold null, clips
 (model.draft_clips: --clip first, a verb for each action, walk's and run's stride, --stride over it)}, size {length,
 width}, proportions null and checks.proportions n/a. Refused with no idle clip ("give --clip idle=<action>"), or a
@@ -87,10 +87,8 @@ OPEN = 0.005                        # more than this share of the edges open (bo
 H2H_BAND = 0.25                     # head_to_height within +-25 % of the style's
 VIEW = 512
 VIEWS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))
-STRIP = 0.05                        # --own: root motion forward or sideways over this share of the height is stripped
+STRIP = models.STRIP                # --own: root motion forward or sideways over this share of the height is stripped
 SEAM_DEG, SEAM_M = 2.0, 0.01        # --own: a clip whose last frame is within this of its first (each bone, the body) loops
-FEET = 0.1                          # --own: a leaf bone whose lower end is within this share of the height of the floor is a foot
-FOOT_WORDS = ('foot', 'feet', 'paw', 'hoof', 'toe')   # --own: a leaf bone so named is a foot (then hand, then FEET)
 OPEN_LOOP = 1.5                     # --own: a cycle may end a frame before its loop point: its seam within this many of
                                     # its largest step (a bone's turn, the body's move between two frames in a row)
 SHEET = 256                         # clips.png: each tile, px
@@ -1118,14 +1116,11 @@ def head_bone(arm):
 
 
 def foot_bones(arm, height=None):
-    """The leaf bones named foot, paw, hoof or toe; else those named hand (a front foot named as a hand, only when no
-    bone is named so); else (height: the kit's frame, the rig at rest) those whose lower end is within FEET of the height
-    of the floor. By name"""
-    leaves = [b for b in arm.data.bones if not b.children]
-    named = lambda words: sorted(b.name for b in leaves if set(models.action_words(b.name)) & set(words))
+    """meshfit.foot_names of the armature's leaf bones (height: the kit's frame, the rig at rest, each bone's lower end
+    against the floor; None: by name only)"""
     w = arm.matrix_world
-    low = lambda b: min((w @ b.head_local).z, (w @ b.tail_local).z)
-    return named(FOOT_WORDS) or named(('hand',)) or (sorted(b.name for b in leaves if low(b) < FEET * height) if height else [])
+    low = lambda b: min((w @ b.head_local).z, (w @ b.tail_local).z) if height else None
+    return meshfit.foot_names({b.name: (models.action_words(b.name), low(b)) for b in arm.data.bones if not b.children}, height)
 
 
 def own_bones(arm, meshes, actions, height):
@@ -1243,11 +1238,12 @@ def own_clips(arm, every, actions, height, fps, verbs):
     distance, else the planted feet's: each foot's end nearer the floor at rest, its tail, or a glTF leaf's head, m)
     and stride_by, seam (after the strip), loops, over (a layer: moves neither the
     body bone nor its parents, nor the object, and at most a third of the bones), lowest (the posed meshes' lowest z at
-    each frame, m), loop_point and cycle_frames (loop_point(): its loop point on its last frame, or a frame after it;
-    the frames of one cycle)}}, and the guesses (own_bones()). verbs: {action: the verb the table gives it}. Only a walk or
+    each frame, m), loop_point, cycle_frames and cycle_seconds (loop_point(): its loop point on its last frame, or a
+    frame after it; one cycle's frames and seconds: stride is over one cycle, so speed is stride / cycle_seconds)}}, and the guesses (own_bones()). verbs: {action: the verb the table gives it}. Only a walk or
     a run that is a cycle is stripped (its bones end as they start, or a frame before: not a sit, whose hips move back
     over its feet), when it moved more than STRIP of the height; its stride is the move over one cycle. A clip that
-    travels and is not stripped is a WARN, and so is a strip that leaves more than SEAM_M"""
+    travels and is not stripped is a WARN when it is a walk or run, or a cycle (a sit that moves its hips is not), and
+    so is a strip that leaves more than SEAM_M"""
     body, feet, look = own_bones(arm, [o for o in every if o.parent_type == 'OBJECT'], actions, height)
     ups = {body} | {b.name for b in arm.data.bones[body].parent_recursive}
     sc, out, w = bpy.context.scene, {}, arm.matrix_world
@@ -1264,7 +1260,7 @@ def own_clips(arm, every, actions, height, fps, verbs):
         if travel > STRIP * height and point and verb in models.STRIDED:
             off = strip_motion(arm, a, body, (motion['side'], -motion['forward']))
             stripped = {'off': off, 'forward': moved[0], 'side': moved[1]}
-        elif travel > STRIP * height:
+        elif travel > STRIP * height and (verb in models.STRIDED or point):     # a sit that moves its hips: no WARN
             warn(f'{a.name} travels {travel:.3f} m (more than {STRIP:g} of the height) but is not stripped: '
                  + (f'it is {verb}, not walk or run (give --clip walk={a.name} if it is a walk)' if point else
                     f'its last frame is {before["deg"]:g} degrees off its first, more than {OPEN_LOOP:g} times its largest '
@@ -1287,6 +1283,7 @@ def own_clips(arm, every, actions, height, fps, verbs):
         ch = channels(a)
         out[a.name] = {'fps': fps, 'seconds': round(n / fps, 4), 'slot': slot, 'body': body,
                        'loop_point': point, 'cycle_frames': cycle if point else None,
+                       'cycle_seconds': round(cycle / fps, 4) if point else None,
                        'root_motion': motion, 'stripped': stripped, 'root_drift': round(drift, 5),
                        'stride': round(travel * cycle / n, 4) if stripped else (round(planted, 4) if planted else None),
                        'stride_by': 'root motion' if stripped else ('planted feet' if planted else None),

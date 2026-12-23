@@ -14,6 +14,7 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
                                             along the long axis (facing unsure)
     planted_stride(tails, height, cycle) -> metres | None   an in-place walk's distance per cycle, from its feet's planted runs
     up_bones(p, feet, head) -> (deg about X | None, evidence)   an own rig's up: its feet lowest, its head above them
+    foot_names(leaves, height) -> [bone]    an own rig's feet: named foot, paw, hoof or toe, a hand at the floor
     landmarks(p) -> L                       rig_fit.landmarks' joints of a T-pose figure facing -Y, feet on z 0, x centred
                                             (the thick-arm shoulder kept), with the head base by the area profile
     leg_gap_top(p, H, top) -> z | None      where the gap between legs closer than 0.03 of the height closes: their crotch
@@ -299,6 +300,24 @@ def planted_stride(tails, height, cycle=None):
     if not speeds or (min(speeds) < 0 < max(speeds)):
         return None
     return abs(float(np.median(speeds))) * (T.shape[0] - 1 if cycle is None else cycle)
+
+
+FEET = 0.1                  # foot_names: a leaf bone whose lower end is within this share of the height of the floor
+FOOT_WORDS = ('foot', 'feet', 'paw', 'hoof', 'toe')     # foot_names: a leaf bone with one of these words is a foot
+
+
+def foot_names(leaves, height=None):
+    """An own rig's feet (#76), by name: the leaf bones with a word of FOOT_WORDS, and those named hand whose lower end
+    is within FEET of the height of the floor at rest (a quadruped's front paw; an upright creature's raised hand is
+    not); with neither, the leaves within FEET of the floor. leaves: {name: (its name's lower-case words, its lower
+    end's z at rest in the kit's frame, or None)}; height None (no kit frame yet): the named ones, the hands only when
+    nothing else is named"""
+    low = lambda z: z is not None and height is not None and z < FEET * height
+    named = sorted(n for n, (w, _) in leaves.items() if set(w) & set(FOOT_WORDS))
+    hands = sorted(n for n, (w, z) in leaves.items() if 'hand' in w and (low(z) if height is not None else not named))
+    if named or hands:
+        return sorted(named + hands)
+    return sorted(n for n, (_, z) in leaves.items() if low(z))
 
 
 def up_bones(p, feet, head):

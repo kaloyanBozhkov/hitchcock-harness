@@ -433,6 +433,7 @@ OWN = {'kind': 'own', 'armature': 'C02-rig', 'root': 'Body', 'feet': ['PawL', 'P
                  'fly': {'action': 'Fly', 'loop': True, 'grounded': False, 'rate': 1.5}}, 'paid': None}
 KEPT = {'armature': 'C02-rig', 'bones': {b: {} for b in ('Body', 'Neck', 'Head', 'PawL', 'PawR', 'Tail')},
         'actions': {'Idle': {'loops': True}, 'Walk': {'loops': True, 'stride': 0.62}, 'Sit': {'loops': False},
+                    'Trot': {'loops': True, 'root_motion': {'forward': 0.4, 'side': 0.0, 'up': 0.0}, 'stripped': None},
                     'Wag': {'loops': True, 'over': True}, 'Fly': {'loops': True}, 'Gallop': {'loops': True, 'stride': 1.9}}}
 
 
@@ -493,7 +494,7 @@ class TestOwnRig(Case):
         self.assertEqual(model.read(p)[1], [
             'rig.armature: "rig" is not the .blend\'s armature ("C02-rig")',
             'rig.root: "Hips" is not a bone of C02-rig', 'rig.look.bone: "Skull" is not a bone of C02-rig',
-            'rig.clips.run.action: "Run" is not an action in the .blend (its actions: Fly, Gallop, Idle, Sit, Wag, Walk)'])
+            'rig.clips.run.action: "Run" is not an action in the .blend (its actions: Fly, Gallop, Idle, Sit, Trot, Wag, Walk)'])
         os.remove(os.path.join(os.path.dirname(p), 'check', 'import.json'))
         self.assertEqual(model.read(p)[1], ['rig: no rig in check/import.json to check the bones and actions against (import_model.py --own writes it)'])
 
@@ -535,7 +536,9 @@ class TestOwnRig(Case):
         self.assertEqual((clips['run'], clips['walk']['stride'], 'fly' in clips), ({'action': 'Gallop', 'loop': True, 'stride': 1.9}, 0.7, False))
         for args, said in ((['--drop', 'idle'], 'clips C02 v1 refused: the clip table would have problems: rig.clips.idle: missing'),
                            (['--set', 'idle=Nope'], 'clips C02 v1 refused: --set idle=Nope: no action Nope in the .blend'),
-                           (['--stride', 'walk=fast'], 'clips C02 v1 refused: --stride walk=fast: verb=<metres> is wanted')):
+                           (['--stride', 'walk=fast'], 'clips C02 v1 refused: --stride walk=fast: verb=<metres> is wanted'),
+                           (['--set', 'walk=Trot'], 'clips C02 v1 refused: --set walk=Trot: Trot travels 0.400 m and was not made '
+                                                    'in place at the import (it was not a walk then): import the file again with --own --clip walk=Trot')):
             code, _, err = self.run_tool('clips', self.film, 'C02', '1', *args)
             self.assertEqual(code, 1)
             self.assertTrue(err.startswith(said), err)

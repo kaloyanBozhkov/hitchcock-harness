@@ -182,6 +182,7 @@ _BONE = lambda v: isinstance(v, str) and 1 <= len(v) <= NAME         # a bone's 
 VERB = re.compile(r'^[a-z0-9_]{1,32}$')                         # a clip's key: the verb a scene asks for
 KIT_VERBS = ('idle', 'walk', 'run', 'turn', 'sit', 'lie', 'talk', 'look')   # the verbs the kit's helpers play; any other is act()'s
 STRIDED = ('walk', 'run')                                       # the clips speed matching needs a stride for
+STRIP = 0.05                                                    # a walk or run moving more than this share of the height is made in place (import_model.py --own)
 RIG = {
     'kind': one_of(REQUIRED, *RIG_KINDS),
     'map': or_null(Leaf(None, 'a bone-map id (lower case, digits and hyphens)', _is(str, SLUG.fullmatch), None), True),
@@ -866,7 +867,8 @@ def clip_line(verb, c):
 def edit_clips(film, cid, k, put=None, drop=None, strides=None):
     """An own rig's clip table edited in place (put: {verb: action}, each clip made afresh from its action's import
     facts; drop: [verb]; strides: {verb: metres}); the record checked whole before it is written. Refused (ModelError)
-    once the version is pinned in blender/cast.json (from then on a change is a new version), when the cast list has
+    once the version is pinned in blender/cast.json (from then on a change is a new version), for a walk or run set to an
+    action that travels and was not stripped (the import makes walks and runs in place: import again), when the cast list has
     problems (a pin cannot be told), and without its import facts. A film version has no approval of its own (a
     library model's is in its meta.json, and a film pins it with blender/cast.json's from: refused as pinned).
     Returns the record"""
@@ -901,6 +903,11 @@ def edit_clips(film, cid, k, put=None, drop=None, strides=None):
     for verb, action in (put or {}).items():
         if action not in facts:
             raise ModelError(f'--set {verb}={action}: no action {action} in the .blend (its actions: {", ".join(sorted(facts))})')
+        moved = facts[action].get('root_motion') or {}
+        travel = math.hypot(moved.get('forward') or 0, moved.get('side') or 0)
+        if verb in STRIDED and not facts[action].get('stripped') and is_num(data.get('height')) and travel > STRIP * data['height']:
+            raise ModelError(f'--set {verb}={action}: {action} travels {travel:.3f} m and was not made in place at the import '
+                             f'(it was not a {verb} then): import the file again with --own --clip {verb}={action}')
         clips[verb] = clip_entry(action, verb, facts[action])
     for verb in drop or []:
         if verb not in clips:
