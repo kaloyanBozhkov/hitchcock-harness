@@ -851,12 +851,16 @@ def seam_excess(wrap, before, after):
     return max(0.0, wrap - max(before, after))
 
 
-def seam_worst(values, depth):
-    """(the most, the bone it is at) of a loop seam's per-bone values ({bone: value}): of the bones within 1e-6 of the
+SEAM_TIE = 1e-3             # seam_worst: bones within this of the most (deg, m) are as bad (a turned bone's children
+                            # turn as much, give or take the float noise of their own matrices)
+
+
+def seam_worst(values, depth, tie=SEAM_TIE):
+    """(the most, the bone it is at) of a loop seam's per-bone values ({bone: value}): of the bones within tie of the
     most, the one nearest the root (depth: {bone: its parents' count}), then by name (a turned spine turns every bone
     under it as much)"""
     top = max(values.values())
-    return top, min((b for b, v in values.items() if v >= top - 1e-6), key=lambda b: (depth[b], b))
+    return top, min((b for b, v in values.items() if v >= top - tie), key=lambda b: (depth[b], b))
 
 
 def past_limit(k, v, lim):

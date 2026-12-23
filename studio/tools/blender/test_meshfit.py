@@ -819,8 +819,9 @@ class TestOwnLimits(unittest.TestCase):
         self.assertEqual(meshfit.seam_excess(6.0, 5.0, 4.0), 1.0)
         self.assertEqual(meshfit.seam_excess(4.0, 5.0, 4.5), 0.0)          # no larger than its neighbours: no pop
         depth = {'Root': 0, 'Spine': 1, 'Neck': 2, 'Head': 3, 'Tail': 1}
-        self.assertEqual(meshfit.seam_worst({'Root': 0.0, 'Spine': 10.0, 'Neck': 10.0, 'Head': 10.0000004, 'Tail': 2.0}, depth),
-                         (10.0000004, 'Spine'))                            # the turned spine, not a bone it carries
+        self.assertEqual(meshfit.seam_worst({'Root': 0.0, 'Spine': 9.99996, 'Neck': 10.0, 'Head': 9.99997, 'Tail': 2.0}, depth),
+                         (10.0, 'Spine'))                                  # the turned spine, not a bone it carries (the Mac's noise)
+        self.assertEqual(meshfit.seam_worst({'Root': 0.0, 'Spine': 9.9, 'Neck': 10.0}, depth), (10.0, 'Neck'))
         self.assertEqual(meshfit.seam_worst({'Root': 1.0, 'Tail': 3.0}, depth), (3.0, 'Tail'))
 
     def test_past_limit(self):
