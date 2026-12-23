@@ -1,9 +1,10 @@
-"""A model file in a film's cast/<CID>-<name>/model/source/ (glb, gltf, fbx, obj or blend) made into the character's next
-version, v<N>: normalised, measured and saved with its record and a turntable. A Blender script, run through the slot
-wrapper (the render lane: it renders the turntable); from the sandbox through the Mac's runner (python3
+"""A model file in a film's cast/<CID>-<name>/model/source/ (glb, gltf, vrm, fbx, obj or blend) made into the
+character's next version, v<N>: normalised, measured and saved with its record and a turntable. A Blender script, run
+through the slot wrapper (the render lane: it renders the turntable); from the sandbox through the Mac's runner (python3
 scripts/blender-runner/submit.py blender --script studio/tools/blender/import_model.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01
         --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>]
+        [--keep-rig]
 In this order: the file imported (FBX and OBJ with their importers' axis handling) and its meshes joined (every mesh's
 shape keys kept, by name, each at 0 (a WARN names those above 0): refused when one is lost, or when a mesh with
 shape keys has a modifier but an Armature), transforms applied; stood up and turned to face -Y (below); seams merged by distance (0.1 mm at the final scale, sharp edges kept
@@ -15,6 +16,14 @@ Up and turn, the first rule that applies wins (check/import.json says which, wit
   tools/fal/endpoints.json (the geometric check still runs and a WARN names a disagreement; the catalogue's value is
   used; "agrees" is null when the check is unsure); else the geometric check (meshfit.up_axis, meshfit.facing).
   "facing unsure" is a WARN that asks for --turn.
+--keep-rig (path C, #13; own rigs, #76): the file's one armature, its weights, shape keys and actions kept (keep_rig():
+the armature at the top, each mesh it deforms its child at an identity transform; joined only when none has shape keys;
+refused with no armature, more than one, or a mesh it does not deform). Nothing is applied: the up, the turn, the scale to
+the height and the move are measured on the meshes at rest in the world and set as one matrix N on the armature object
+(over its own: an FBX's 0.01 and turn too), so the actions' keys stay valid; merged by distance as above; never
+decimated (over the poly budget is a WARN: a rigged mesh is kept). Without it the rig is dropped, as it always was.
+A rigging job's receipt (the catalogue's kind rig: Meshy's, path D) gives the provenance of the version whose rig-in file
+it rigged (<CID>-v<N>-rig-in.glb in its inputs) and a turn of 0 (rule rig-in: that file is the version, facing -Y).
 A record whose source file (--provenance's file or base) is not in model/source/ is refused before a version is taken.
 Height: --height, else the film.json cast height of the tag blender/cast.json pins to this CID, else refused.
 Style: the film's frozen one (--style may name it), or --style for a film without one (generate.py's rule).
@@ -22,20 +31,21 @@ Provenance: the receipt beside the file (<stem>.fal.json, model.provenance_from_
 "characters": false in the catalogue), else --provenance (a JSON object, or a file holding one), else user, with the
 file's name.
 It builds in model/.v<N>.part-<pid>/ and moves it into place as v<N> (the next free one when another import took v<N>):
-    v<N>/<CID>-model-v<N>.blend   the mesh only, at an identity transform, in metres, images packed
+    v<N>/<CID>-model-v<N>.blend   the mesh only, at an identity transform, in metres, images packed (--keep-rig: the
+                                  armature, holding N, its meshes and the file's actions)
     v<N>/model.json               rig null, face null, proportions (a T-pose within 25 degrees) and checks.proportions
     v<N>/check/import.json        the facts: the source and its sha256 before and after, the rules used, triangles in
                                   and out, vertices merged, the box, the landmarks, the arm angle, head_to_height, the
                                   open (boundary) edges and loose parts after the merge and of the mesh saved (more
                                   than 0.5 % of its edges open: the open-mesh WARN), the textures filtered, the
                                   turntable's views, the shape keys (each one's farthest vertex move, m; shape_keys_at:
-                                  those above 0 in the file), the seconds
+                                  those above 0 in the file), rig (null, or --keep-rig's: rig_facts()), the seconds
     v<N>/turntable.png            front, three-quarter, side and back, 512 px each in a 2x2 grid, EEVEE, the model's own
                                   materials under a neutral three-point light (#17 brings the style's look)
 model/source/ is only read. A failed run leaves no v<N> (its part folder is removed, or by the next run).
 Prints the facts, then IMPORT <CID> v<N> ok, or IMPORT <CID> v<N> fail <why> when checks.proportions fails (both exit
 0: written), or IMPORT <CID> refused: <why> (exit 1; also on an error), or no such film or file (exit 2)."""
-import datetime, json, math, os, shutil, sys, time
+import datetime, json, math, os, re, shutil, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -48,7 +58,7 @@ from generate import NOT_FOR_CHARACTERS, fal, film_style
 from kit import body
 from kit.film import Film
 
-FORMATS = ('.glb', '.gltf', '.fbx', '.obj', '.blend')
+FORMATS = ('.glb', '.gltf', '.vrm', '.fbx', '.obj', '.blend')
 MERGE_M = 0.0001                    # merge by distance: 0.1 mm at the final scale
 OPEN = 0.005                        # more than this share of the edges open (boundary): the open-mesh WARN
 H2H_BAND = 0.25                     # head_to_height within +-25 % of the style's
@@ -56,6 +66,7 @@ VIEW = 512
 VIEWS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))
 WARNINGS = []                       # this import's (run() starts it empty)
 KEYS_AT = {}                        # this import's shape keys set above 0 in the file (join(): put back to 0)
+RIG_IN = re.compile(r'^(C\d+[a-z]?)-v([1-9]\d*)-rig-in\.glb$')   # the file a rigging job rigged (rig.py --path D --export)
 
 
 class Refused(Exception):
@@ -83,6 +94,8 @@ def argv():
     ap.add_argument('--up', choices=('y', 'z'), help='the mesh\'s up axis as the importer leaves it (y: lying, turned '
                     'up about X), beating the geometric check')
     ap.add_argument('--provenance', help='a provenance block as JSON, or a file holding one (when there is no receipt)')
+    ap.add_argument('--keep-rig', action='store_true', help='keep the file\'s armature, its weights, shape keys and actions '
+                    '(path C, #13; own rigs, #76): normalised on the armature object, not applied')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 
@@ -114,14 +127,18 @@ def cast_height(film, cid):
 
 
 def provenance(path, given):
-    """(the provenance block, its endpoint's catalogue turn or None, where it came from)"""
+    """(the provenance block, the turn its source gives as (degrees, rule) or None, where it came from): a rigging job's
+    receipt gives the rigged version's (rigged_from())"""
     receipt = os.path.splitext(path)[0] + '.fal.json'
     if os.path.isfile(receipt):
+        rigged = rigged_from(receipt)
+        if rigged:
+            return rigged
         block = models.provenance_from_receipt(receipt)
         ep = fal.catalogue()['endpoints'].get(block['endpoint']) or {}
         if ep.get('characters') is False:
             warn(f'{block["endpoint"]}: {NOT_FOR_CHARACTERS}; for a character, remake it with Tripo or Meshy')
-        return block, ep.get('turn'), 'receipt ' + os.path.basename(receipt)
+        return block, None if ep.get('turn') is None else (ep['turn'], 'catalogue'), 'receipt ' + os.path.basename(receipt)
     if given:
         try:
             text = open(given, encoding='utf-8').read() if os.path.isfile(given) else given
@@ -130,6 +147,33 @@ def provenance(path, given):
             raise Refused(f'--provenance: not a JSON object or a file holding one ({e})')
         return block, None, '--provenance'
     return {'kind': 'user', 'file': os.path.basename(path)}, None, 'user (no receipt, no --provenance)'
+
+
+def rigged_from(receipt):
+    """For a rigging job's receipt (its endpoint's catalogue kind is rig: Meshy's, path D's): (the provenance of the
+    version whose rig-in file it rigged, a turn of 0 (that file is the version, facing -Y), where it came from); the
+    job's cost is not a generation's: rig.py --path C makes it rig.paid. None for any other receipt. Refused when the
+    receipt names no rig-in file, or that version has no record here"""
+    try:
+        with open(receipt, encoding='utf-8') as fh:
+            r = json.load(fh)
+    except (OSError, ValueError):
+        return None                             # models.provenance_from_receipt says why
+    if ((fal.catalogue()['endpoints'].get(r.get('endpoint')) or {}).get('kind')) != 'rig':
+        return None
+    name = os.path.basename(receipt)
+    ins = [RIG_IN.match(os.path.basename(f)) for f in r.get('inputs') or [] if isinstance(f, str)]
+    got = [m for m in ins if m]
+    if len(got) != 1:
+        raise Refused(f'{name} is a rigging job\'s receipt, but names no rig-in file (<CID>-v<N>-rig-in.glb): the version '
+                      'it rigged gives the provenance')
+    n = int(got[0][2])
+    rec = os.path.join(os.path.dirname(os.path.dirname(receipt)), f'v{n}', 'model.json')
+    try:
+        block = models.load(rec)['provenance']
+    except models.ModelError as e:
+        raise Refused(f'{name} rigged v{n}, whose record gives the provenance: {e}')
+    return block, (0, 'rig-in'), f'v{n}/model.json (the receipt {name} is a rigging job of v{n}\'s rig-in file)'
 
 
 # ---------------------------------------------------------------- Blender
@@ -152,7 +196,7 @@ def import_file(path):
     """The file's objects in the scene, and the importer used. FBX: the add-on's importer, else the built-in one"""
     ext = os.path.splitext(path)[1].lower()
     before = set(bpy.data.objects)
-    if ext in ('.glb', '.gltf'):
+    if ext in ('.glb', '.gltf', '.vrm'):                       # a .vrm is a glTF binary
         bpy.ops.import_scene.gltf(filepath=path); used = 'bpy.ops.import_scene.gltf'
     elif ext == '.obj':
         bpy.ops.wm.obj_import(filepath=path); used = 'bpy.ops.wm.obj_import'
@@ -197,8 +241,7 @@ def join(new, name):
         raise Refused(f'a mesh with shape keys has modifiers: {"; ".join(stuck)}; apply each modifier before the shape keys are '
                       'made, or remove it, and save the file again')
     KEYS_AT.clear()
-    KEYS_AT.update({kb.name: round(kb.value, 4) for o in meshes if key_names(o) for kb in o.data.shape_keys.key_blocks
-                    if kb != o.data.shape_keys.reference_key and kb.value > 0})
+    KEYS_AT.update(keys_at(meshes))
     keyed = sorted(meshes, key=lambda o: -len(key_names(o)))     # the most keys active: the join keeps the active's
     names = sorted({k for o in meshes for k in key_names(o)})
     _active(keyed[0])
@@ -217,17 +260,116 @@ def join(new, name):
     mesh = bpy.context.view_layer.objects.active
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     mesh.name = mesh.data.name = name
-    for k in [k for k in mesh.keys() if k.startswith('hh_')]:   # face.py's marks (hh_face ...) are never imported
-        del mesh[k]
-    if KEYS_AT:
-        warn(f'shape keys set above 0 in the file, put back to 0 (the basis is the model at rest): '
-             + ', '.join(f'{k} {v:g}' for k, v in KEYS_AT.items()))
-    for kb in (mesh.data.shape_keys.key_blocks if mesh.data.shape_keys else ()):
-        kb.value = 0.0                                          # every key at rest (a glTF's weights may be 1)
+    unmark(mesh)
+    keys_rest([mesh])
     lost = [k for k in names if k not in key_names(mesh)]
     if lost:
         raise Refused(f'the import dropped the shape keys {", ".join(lost)} (joining the file\'s meshes)')
     return mesh
+
+
+def unmark(o):
+    """face.py's marks (hh_face ...) are never imported"""
+    for k in [k for k in o.keys() if k.startswith('hh_')]:
+        del o[k]
+
+
+def keys_at(meshes):
+    """{shape key: its value} for the meshes' keys set above 0 in the file"""
+    return {kb.name: round(kb.value, 4) for o in meshes if key_names(o) for kb in o.data.shape_keys.key_blocks
+            if kb != o.data.shape_keys.reference_key and kb.value > 0}
+
+
+def keys_rest(meshes):
+    """Every shape key of the meshes at 0, the model at rest (a glTF's weights may be 1), with KEYS_AT's WARN"""
+    if KEYS_AT:
+        warn(f'shape keys set above 0 in the file, put back to 0 (the basis is the model at rest): '
+             + ', '.join(f'{k} {v:g}' for k, v in KEYS_AT.items()))
+    for o in meshes:
+        for kb in (o.data.shape_keys.key_blocks if o.data.shape_keys else ()):
+            kb.value = 0.0
+
+
+def keep_rig(new, name):
+    """--keep-rig: the file's one armature and the meshes it deforms, the rest removed (the importer's bone shapes
+    too). The armature at the top, its world matrix kept; each mesh its child at an identity transform, its vertices
+    (and shape keys) moved into the armature's space, so the Armature modifier deforms it as before; the meshes joined
+    into one when none has shape keys (a join keeps the groups, by name); every key at 0. Returns (the armature, its
+    meshes). Refused, one line, with no armature or more than one, with no mesh it deforms, and naming a mesh it does
+    not deform (it would not follow the rig)"""
+    arms = [o for o in new if o.type == 'ARMATURE']
+    if not arms:
+        raise Refused('the file has no armature: import it without --keep-rig, or rig it first')
+    if len(arms) > 1:
+        raise Refused(f'the file has {len(arms)} armatures ({", ".join(sorted(o.name for o in arms))}): --keep-rig keeps '
+                      'one, and the meshes it deforms')
+    arm = arms[0]
+    shapes = {pb.custom_shape for pb in arm.pose.bones if pb.custom_shape}
+    meshes = [o for o in new if o.type == 'MESH' and any(md.type == 'ARMATURE' and md.object == arm for md in o.modifiers)]
+    if not meshes:
+        raise Refused(f'no mesh in the file is deformed by its armature {arm.name}: import it without --keep-rig, or rig it first')
+    loose = sorted(o.name for o in new if o.type == 'MESH' and o not in meshes and o not in shapes)
+    if loose:
+        raise Refused(f'meshes the armature does not deform would not follow the rig: {", ".join(loose)}; weight them '
+                      'to its bones, or remove them, and save the file again')
+    mw = arm.matrix_world.copy()
+    arm.parent = None
+    arm.matrix_world = mw
+    for o in meshes:
+        rel = mw.inverted() @ o.matrix_world
+        if o.data.users > 1:
+            o.data = o.data.copy()
+        o.data.transform(rel, shape_keys=True)
+        o.parent, o.parent_type = arm, 'OBJECT'
+        o.matrix_parent_inverse = Matrix.Identity(4)
+        o.matrix_basis = Matrix.Identity(4)
+        unmark(o)
+    for o in new:
+        if o is not arm and o not in meshes:
+            bpy.data.objects.remove(o)
+    KEYS_AT.clear()
+    KEYS_AT.update(keys_at(meshes))
+    if len(meshes) > 1 and not any(key_names(o) for o in meshes):
+        _active(meshes[0])
+        for o in meshes:
+            o.select_set(True)
+        bpy.ops.object.join()
+        meshes = [bpy.context.view_layer.objects.active]
+    for k, o in enumerate(meshes):
+        o.name = o.data.name = name if len(meshes) == 1 else f'{name}-{k + 1:02d}'
+    keys_rest(meshes)
+    bpy.context.view_layer.update()
+    return arm, sorted(meshes, key=lambda o: o.name)            # by name: rig.py --path C measures them in this order
+
+
+def rest_copy(meshes, name):
+    """The meshes as one new mesh object at an identity transform, its vertices in the world at rest (no modifier, no
+    shape key, no parent), their vertex groups kept by name: what --keep-rig's import and rig.py --path C measure"""
+    copies = []
+    for o in meshes:
+        c = bpy.data.objects.new(name, o.data.copy())
+        bpy.context.collection.objects.link(c)
+        for g in o.vertex_groups:
+            c.vertex_groups.new(name=g.name)
+        if c.data.shape_keys:
+            c.shape_key_clear()
+        c.data.transform(o.matrix_world)
+        copies.append(c)
+    _active(copies[0])
+    if len(copies) > 1:
+        for c in copies:
+            c.select_set(True)
+        bpy.ops.object.join()
+    out = bpy.context.view_layer.objects.active
+    out.name = name
+    return out
+
+
+def drop(o):
+    """A mesh object and its mesh, removed"""
+    me = o.data
+    bpy.data.objects.remove(o)
+    bpy.data.meshes.remove(me)
 
 
 def key_names(mesh):
@@ -334,7 +476,8 @@ def transform(mesh, m3=None, move=(0, 0, 0), scale=1.0):
 
 
 def orient(mesh, A, cat_turn):
-    """Stand it up and turn it to face -Y, by the first rule that applies; returns (up, turn) facts"""
+    """Stand it up and turn it to face -Y, by the first rule that applies (cat_turn: provenance()'s (degrees, rule), the
+    catalogue's or a rig-in file's, or None); returns (up, turn) facts"""
     p = points(mesh)
     if A.up:
         deg = 90 if A.up == 'y' else 0
@@ -348,10 +491,14 @@ def orient(mesh, A, cat_turn):
     if A.turn is not None:
         turn.update(rule='given', deg=A.turn)
     elif cat_turn is not None:
-        turn.update(rule='catalogue', deg=cat_turn, agrees=None if geo is None else (geo - cat_turn) % 360 == 0)
-        if turn['agrees'] is False:
-            warn(f'the catalogue turns this endpoint\'s model {cat_turn:g} degrees, the geometric check {geo:g} ({ev["by"]}); '
+        deg, rule = cat_turn
+        turn.update(rule=rule, deg=deg, agrees=None if geo is None else (geo - deg) % 360 == 0)
+        if turn['agrees'] is False and rule == 'catalogue':
+            warn(f'the catalogue turns this endpoint\'s model {deg:g} degrees, the geometric check {geo:g} ({ev["by"]}); '
                  'the catalogue\'s is used (give --turn to choose)')
+        elif turn['agrees'] is False:
+            warn(f'the rig-in file the rigging job rigged faces -Y (turn {deg:g}), the geometric check says {geo:g} '
+                 f'({ev["by"]}); the rig-in\'s is used (give --turn to choose)')
     elif geo is not None:
         turn.update(rule='geometry', deg=geo)
     else:
@@ -481,11 +628,12 @@ def neutral_scene(res):
     return sc
 
 
-def turntable(mesh, path, height):
+def turntable(mesh, path, height, v=None):
     """Front, three-quarter, side and back in a 2x2 grid, VIEW px each: the model turned under a fixed orthographic
-    camera and neutral_scene()'s light, on a neutral grey. Returns each view's share of non-background pixels"""
+    camera and neutral_scene()'s light, on a neutral grey (mesh: the object turned, at the origin; v: the model's
+    vertices in the world, else mesh's own). Returns each view's share of non-background pixels"""
     sc = neutral_scene(VIEW)
-    v = verts(mesh)
+    v = verts(mesh) if v is None else v
     reach = float(np.max(np.hypot(v[:, 0], v[:, 1])))
     cd = bpy.data.cameras.new('turntable'); cd.type = 'ORTHO'; cd.ortho_scale = 1.08 * max(height, 2 * reach)
     cam = bpy.data.objects.new('turntable', cd); sc.collection.objects.link(cam); sc.camera = cam
@@ -543,6 +691,16 @@ def fit(p, height, st):
     return facts, (None if probs else rec), ('fail' if reasons else 'pass'), ('; '.join(reasons) or None)
 
 
+def pivot(arm):
+    """An empty at the origin with arm under it, for the turntable to turn (arm's own matrix is the import's N), the rig
+    at rest"""
+    arm.data.pose_position = 'REST'
+    e = bpy.data.objects.new('turntable', None)
+    bpy.context.collection.objects.link(e)
+    arm.parent = e
+    return e
+
+
 def write_json(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as fh:
@@ -592,30 +750,136 @@ def run(A):
         raise
 
 
-def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, sha_before, t0):
-    for o in list(bpy.data.objects):
-        bpy.data.objects.remove(o)
-    new, importer = import_file(src)
+def plain(A, new, height, st, cat_turn, actions):
+    """The import's steps on the file's meshes joined into one (join(): the rig dropped): {the facts build() writes, the
+    objects to save, the object the turntable turns}"""
     mesh = join(new, f'{A.cid}-model')
     tris_in = tris(mesh)
     up, turn = orient(mesh, A, cat_turn)
     merged = merge(mesh, MERGE_M * float(np.ptp(verts(mesh)[:, 2])) / height)
-    merged_open = dict(zip(('boundary_edges', 'edges', 'loose_parts'), openness(mesh)))
+    merged_open = openness(mesh)
     budget = int(st['modelling']['poly_budget'])
     passes = decimate(mesh, budget)
-    boundary, edges, loose = openness(mesh)
+    opened = open_warn(openness(mesh))
+    p = place(mesh, height)
+    tex = textures(mesh, st['materials']['texture_filter'])
+    return dict(tris_in=tris_in, up=up, turn=turn, merged=merged, merged_open=merged_open, budget=budget, passes=passes,
+                opened=opened, p=p, tex=tex, v=verts(mesh), tris_out=tris(mesh), shape_keys=key_moves(mesh), saved={mesh},
+                spin=mesh, rig=None)
+
+
+def rigged(A, new, height, st, cat_turn, actions):
+    """--keep-rig's steps (keep_rig()): the up and turn, the box and the landmarks measured on the meshes at rest in the
+    world (rest_copy()); merged by distance as plain() merges; never decimated (a WARN over the poly budget); the
+    normalising matrix N (the turn, the scale to the height, the move) set on the armature object over its own, applied
+    to nothing. Returns plain()'s dict, with the rig block"""
+    arm, meshes = keep_rig(new, f'{A.cid}-model')
+    tris_in = sum(tris(o) for o in meshes)
+    probe = rest_copy(meshes, 'probe')
+    up, turn = orient(probe, A, cat_turn)
+    R3 = meshfit.rot_z(turn['deg']) @ meshfit.rot_x(up['deg'])
+    k = float(arm.matrix_world.to_scale()[0])                   # the file's own (an FBX's 0.01): the meshes' units to the world's
+    merged = sum(merge(o, MERGE_M * float(np.ptp(verts(probe)[:, 2])) / height / k) for o in meshes)
+    drop(probe)
+    merged_open = summed(openness(o) for o in meshes)
+    budget = int(st['modelling']['poly_budget'])
+    n = sum(tris(o) for o in meshes)
+    if n > budget:
+        warn(f'{n:,} triangles, over the style\'s poly budget of {budget:,}, kept: a rigged mesh (decimating would change '
+             'its weights)')
+    opened = open_warn(summed(openness(o) for o in meshes))
+    probe = rest_copy(meshes, 'probe')
+    transform(probe, R3)
+    vr = verts(probe)
+    p = place(probe, height)
+    v = verts(probe)
+    drop(probe)
+    s = float(np.ptp(v[:, 2]) / np.ptp(vr[:, 2]))
+    arm.matrix_world = (Matrix.Translation(v.min(0) - s * vr.min(0)) @ Matrix.Diagonal((s, s, s, 1.0))
+                        @ Matrix([list(r) for r in R3]).to_4x4() @ arm.matrix_world)
+    bpy.context.view_layer.update()
+    got = [textures(o, st['materials']['texture_filter']) for o in meshes]
+    moves = {key: round(m * s * k, 6) for o in meshes for key, m in key_moves(o).items()}   # in metres, as plain()'s
+    return dict(tris_in=tris_in, up=up, turn=turn, merged=merged, merged_open=merged_open, budget=budget, passes=[],
+                opened=opened, p=p, tex=(sum(g[0] for g in got), sum(g[1] for g in got), [m for g in got for m in g[2]]), v=v, tris_out=n, shape_keys=moves,
+                saved={arm, *meshes, *actions}, spin=arm, rig=rig_facts(arm, meshes, actions, s * k))
+
+
+def summed(counts):
+    """openness() of several meshes, added"""
+    return tuple(sum(x) for x in zip(*counts))
+
+
+def open_warn(opened):
+    """The open-mesh WARN when more than OPEN of the edges are open; returns opened (boundary, edges, loose parts)"""
+    boundary, edges, loose = opened
     if boundary > OPEN * edges:
         warn(f'open mesh (holes will show): {boundary:,} of {edges:,} edges are open, {loose:,} loose parts; '
              'for a character, remake it with Tripo or Meshy')
-    p = place(mesh, height)
+    return opened
+
+
+def rig_facts(arm, meshes, actions, scale):
+    """check/import.json's rig block (#13's path C and #76's own rigs read it): the armature's name, its bones (parent,
+    rest head and tail in the world, m, deform), the meshes it deforms (vertices, shape keys, skinning: dqs when the
+    Armature modifier preserves volume), the actions (frame range, the root bone's motion over it: forward (-y), side
+    (x) and up, m), and the normalising matrix on the armature object, with its scale (the file's units to metres)"""
+    w = arm.matrix_world.copy()
+    pt = lambda c: [round(float(x), 5) for x in c]
+    deform = lambda o: next((md for md in o.modifiers if md.type == 'ARMATURE' and md.object == arm), None)
+    return {'armature': arm.name,
+            'bones': {b.name: {'parent': b.parent.name if b.parent else None, 'head': pt(w @ b.head_local),
+                               'tail': pt(w @ b.tail_local), 'deform': b.use_deform} for b in arm.data.bones},
+            'meshes': {o.name: {'vertices': len(o.data.vertices), 'shape_keys': len(key_names(o)),
+                                'skinning': 'dqs' if deform(o).use_deform_preserve_volume else 'lbs'} for o in meshes},
+            'actions': {a.name: {'frames': [int(a.frame_range[0]), int(a.frame_range[1])], 'root_motion': root_motion(arm, a)}
+                        for a in actions},
+            'normalise': {'matrix': [[round(float(x), 6) for x in r] for r in w], 'scale': round(scale, 6)}}
+
+
+def root_motion(arm, action):
+    """The root bone's head over the action, first frame to last, in the world (m): {forward (-y), side (x), up}; the
+    armature's own action and frame put back, and its matrix"""
+    roots = [pb for pb in arm.pose.bones if pb.parent is None]
+    if not roots:
+        return None
+    sc, w = bpy.context.scene, arm.matrix_world.copy()
+    ad = arm.animation_data or arm.animation_data_create()
+    was, frame = ad.action, sc.frame_current
+    ad.action = action
+    if getattr(ad, 'action_slot', True) is None:               # Blender 4.4+: a slotted action plays through a slot
+        ad.action_slot = next((x for x in action.slots if x.target_id_type == 'OBJECT'), None)
+
+    def at(f):
+        sc.frame_set(int(f))
+        return arm.matrix_world @ roots[0].head
+    a, b = at(action.frame_range[0]), at(action.frame_range[1])
+    ad.action = was
+    sc.frame_set(frame)
+    arm.matrix_world = w
+    return {'forward': round(float(a.y - b.y), 5), 'side': round(float(b.x - a.x), 5), 'up': round(float(b.z - a.z), 5)}
+
+
+def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, sha_before, t0):
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    had = set(bpy.data.actions)
+    new, importer = import_file(src)
+    S = (rigged if A.keep_rig else plain)(A, new, height, st, cat_turn, [a for a in bpy.data.actions if a not in had])
+    if S['rig'] is not None:
+        receipt = os.path.splitext(src)[0] + '.fal.json'
+        S['rig']['receipt'] = os.path.basename(receipt) if os.path.isfile(receipt) else None
+    tris_in, up, turn, merged, budget, passes, p, v = (S[k] for k in ('tris_in', 'up', 'turn', 'merged', 'budget', 'passes', 'p', 'v'))
+    merged_open = dict(zip(('boundary_edges', 'edges', 'loose_parts'), S['merged_open']))
+    boundary, edges, loose = S['opened']
     filt = st['materials']['texture_filter']
-    filtered, packed, missing = textures(mesh, filt)
-    v = verts(mesh)
+    filtered, packed, missing = S['tex']
     facts, rec, check, why = fit(p, height, st)
     record.update(version=n, proportions=rec, checks=dict(record['checks'], proportions=check))
     blend = os.path.join(part, f'{A.cid}-model-v{n}.blend')
-    bpy.data.libraries.write(blend, {mesh}, fake_user=True)
-    views = turntable(mesh, os.path.join(part, 'turntable.png'), height)
+    bpy.data.libraries.write(blend, S['saved'], fake_user=True)
+    spin = S['spin'] if S['rig'] is None else pivot(S['spin'])
+    views = turntable(spin, os.path.join(part, 'turntable.png'), height, v)
     for name, share in views.items():
         if share < 0.01:
             warn(f'the turntable\'s {name} view is empty')
@@ -625,7 +889,7 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
     write_json(os.path.join(part, 'model.json'), record)
     info = {'cid': A.cid, 'version': n, 'source': {'name': os.path.basename(src), 'sha256_before': sha_before, 'sha256_after': sha_after},
             'importer': importer, 'provenance_from': prov_from, 'style': record['style'], 'up': up, 'turn': turn,
-            'triangles_in': tris_in, 'triangles_out': tris(mesh), 'budget': budget, 'decimate_passes': passes,
+            'triangles_in': tris_in, 'triangles_out': S['tris_out'], 'budget': budget, 'decimate_passes': passes,
             'vertices_merged': merged, 'merge_distance_m': MERGE_M,
             'height': height, 'height_from': '--height' if A.height else f'film.json cast {tag}',
             'box': {'min': [round(float(x), 5) for x in v.min(0)], 'max': [round(float(x), 5) for x in v.max(0)]},
@@ -634,7 +898,8 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
             'boundary_edges': boundary, 'edges': edges, 'loose_parts': loose, 'open': boundary > OPEN * edges,
             'after_merge': merged_open,
             'texture_filter': filt, 'textures_filtered': filtered, 'images_packed': packed, 'images_missing': missing,
-            'turntable': {'views': views}, 'shape_keys': key_moves(mesh), 'shape_keys_at': dict(KEYS_AT), 'warnings': list(WARNINGS), 'seconds': round(time.time() - t0, 1)}
+            'turntable': {'views': views}, 'shape_keys': S['shape_keys'], 'shape_keys_at': dict(KEYS_AT), 'rig': S['rig'],
+            'warnings': list(WARNINGS), 'seconds': round(time.time() - t0, 1)}
     write_json(os.path.join(part, 'check', 'import.json'), info)
     problems = models.problems(record)
     if problems:
@@ -646,6 +911,9 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
               'vertices_merged', 'height', 'box', 'toe_offset_y', 'arm_angle_deg', 'head_to_height', 'boundary_edges',
               'edges', 'loose_parts', 'after_merge', 'textures_filtered', 'turntable', 'shape_keys', 'seconds'):
         print(f'IMPORT {k} {json.dumps(info[k], ensure_ascii=False)}')
+    if S['rig'] is not None:
+        rig = S['rig']
+        print(f'IMPORT rig {json.dumps(dict(armature=rig["armature"], bones=len(rig["bones"]), meshes=rig["meshes"], actions=rig["actions"], scale=rig["normalise"]["scale"]), ensure_ascii=False)}')
     print(f'IMPORT folder {os.path.relpath(final, film)}')
     if problems:
         raise Refused('the written model.json has problems: ' + '; '.join(problems))
