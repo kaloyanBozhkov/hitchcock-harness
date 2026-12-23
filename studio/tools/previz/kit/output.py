@@ -122,9 +122,8 @@ def _in_frame_check():
             sc.frame_set(F(tt))
             for n in FIGS:
                 arm = FIGS[n]['arm']
-                if FIGS[n].get('kind') == 'own': continue       # an own rig's points: #94
                 if arm.hide_render and all(o.hide_render for o in arm.children_recursive): continue
-                for v in (arm.matrix_world @ arm.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(n)['head_c'])), arm.matrix_world @ arm.pose.bones['hips'].head):
+                for v in _head_hips(n):
                     x, y, z = w2c(sc, c, v)
                     if z > 0 and 0 <= x <= 1 and 0 <= y <= 1: seen.add(tags[n]); count.setdefault(tags[n], set()).add(n)
         declared = set(SHOTS[i]['in_frame'])
@@ -133,6 +132,16 @@ def _in_frame_check():
         for n in sorted(seen - declared): print('previz kit: WARN shot %s sees %s but its in_frame is %s' % (lab, n, sorted(declared))); bad += 1
         for n in sorted((declared & set(tags.values())) - seen - own): print('previz kit: WARN shot %s lists %s but its camera never sees them' % (lab, n)); bad += 1
     print('IN_FRAME CHECK', 'ok' if not bad else '%d warning(s)' % bad)
+
+
+def _head_hips(n):
+    """a figure's head and hips in the world, the scene's frame as it is: a humanoid's head centre and hips bone; an own rig's
+    look bone's head and root bone (clips.points())"""
+    arm = FIGS[n]['arm']
+    if FIGS[n].get('kind') == 'own':
+        from .clips import points
+        P = points(n); return P['head'], P['hips']
+    return arm.matrix_world @ arm.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(n)['head_c'])), arm.matrix_world @ arm.pose.bones['hips'].head
 
 
 def _point(v, t):
@@ -191,8 +200,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
             out = {'t': tt}
             for n in FIGS:
                 arm = FIGS[n]['arm']
-                if fig_tag(arm) != n or FIGS[n].get('kind') == 'own': continue   # crowd figures of the shared file: not one by one; an own rig's points: #94
-                out[n + '_head'] = P(arm.matrix_world @ arm.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(n)['head_c']))); out[n + '_hips'] = P(arm.matrix_world @ arm.pose.bones['hips'].head)
+                if fig_tag(arm) != n: continue   # crowd figures of the shared file: not one by one
+                hd, hp = _head_hips(n); out[n + '_head'] = P(hd); out[n + '_hips'] = P(hp)
             for nm, vv in vals.items(): out[nm] = P(vv)
             print('PROJECT', json.dumps(out))
         sys.exit(0)
@@ -244,11 +253,18 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
         cd = _cam_data('mq', 47); c = bpy.data.objects.new('mq', cd); sc.collection.objects.link(c); sc.camera = c
         kd = 0.5341 / math.tan(math.radians(vfov(63) / 2))   # full views keep the whole body in either ratio (1 at 9:16)
         for n in FIGS:
-            if fig_tag(FIGS[n]['arm']) != n or FIGS[n].get('kind') == 'own': continue    # the principals only, not each crowd figure; an own rig's points: #94
-            arm = FIGS[n]['arm']; fac = facing_now(arm, tt); B = _body(n); hc = B['head_c'][0]
-            far = 3.0 * kd * (1.0 if B['mannequin'] else FIGS[n]['height'] / 1.70)     # a fitted figure's whole body at its mid-height
-            for view, ang, dist, diag, up in (('cu-34', -40, 0.7, 47, hc), ('cu-front', 0, 0.7, 47, hc), ('cu-side', -90, 0.7, 47, hc), ('full-34', -35, far, 63, B['mid']), ('full-back', 180, far, 63, B['mid'])):
-                hp = head_world(arm, tt, up=up); a = fac + ang
+            if fig_tag(FIGS[n]['arm']) != n: continue    # the principals only, not each crowd figure
+            arm = FIGS[n]['arm']; fac = facing_now(arm, tt)
+            if FIGS[n].get('kind') == 'own':             # an own rig: its head close, its box whole (clips.points())
+                from .clips import points
+                P_ = points(n, tt); near = 0.7 * max(0.5, FIGS[n]['height'] / 1.70); far = 3.0 * kd * max(FIGS[n]['height'], P_['length']) / 1.70
+                at = lambda up: P_[up]; hc, mid = 'head', 'body'
+            else:
+                B = _body(n); hc = B['head_c'][0]; mid = B['mid']; near = 0.7
+                far = 3.0 * kd * (1.0 if B['mannequin'] else FIGS[n]['height'] / 1.70)     # a fitted figure's whole body at its mid-height
+                at = lambda up: head_world(arm, tt, up=up)
+            for view, ang, dist, diag, up in (('cu-34', -40, near, 47, hc), ('cu-front', 0, near, 47, hc), ('cu-side', -90, near, 47, hc), ('full-34', -35, far, 63, mid), ('full-back', 180, far, 63, mid)):
+                hp = at(up); a = fac + ang
                 pos = Vector((hp.x + dist * math.cos(math.radians(a)), hp.y + dist * math.sin(math.radians(a)), hp.z + 0.05)); yaw, pitch = frame_on(pos, hp, diag)
                 cd.lens = lens_mm(diag); c.location = pos; c.rotation_euler = (math.radians(90 + pitch), 0, math.radians(yaw - 90))
                 sc.frame_set(F(tt)); sc.render.filepath = os.path.join(md, 'mq-%s-%s.png' % (n, view)); bpy.ops.render.render(write_still=True)

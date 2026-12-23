@@ -7,7 +7,7 @@ It builds the scene with reuse off (PREVIZ_NO_REUSE=1), writes the film's previz
 the film.json beside the scene, else of examples/minimal/film.json), and takes the scene's run() over: the real run() in --facts mode, then the capture:
   - every key (frame, value, both handles, interpolation) of each figure's armature, pose bones, IK targets and poles; for an
     own rig (#76) its root's keys, its armature's rest bones, its NLA strips (action, frames, scale, repeat, blend,
-    extrapolation, influence keys) and its meshes' hashes, so a previz capture and a --beauty one compare as the same
+    extrapolation, influence keys), its meshes' hashes and its look's targets (bone, axis, keys), so a previz capture and a --beauty one compare as the same
     animation (the materials aside);
   - every camera object's and camera datablock's keys, and each shot's pos, yaw, pitch, lens, f-stop, subject and focus object;
   - the PLAN; each figure's rest bones and scale; a SHA-256 of each of its parts (vertices, parent bone, parent inverse);
@@ -96,10 +96,11 @@ def _posed(n):
 
 
 def _own(e):
-    """an own rig's capture: the root's keys, the rig's rest bones, its NLA strips, its meshes (#76)"""
+    """an own rig's capture: the root's keys, the rig's rest bones, its NLA strips, its meshes, its look's targets (#76)"""
     root, rig = e['arm'], e.get('rig')
     out = dict(scale=list(root.scale), height=e['height'], keys=_keys(root), stand_in=bool(e.get('stand_in')),
                parts={o.name: _sha(o) for o in root.children_recursive if o.type == 'MESH'})
+    if e.get('look'): out['look'] = {tg.name: dict(bone=bn, axis=c.track_axis, keys=_keys(tg)) for bn, tg, c in e['look']}
     if rig is None: return out
     strips = []
     for tr in rig.animation_data.nla_tracks:

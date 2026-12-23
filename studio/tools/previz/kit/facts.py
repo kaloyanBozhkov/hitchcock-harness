@@ -103,37 +103,14 @@ class Facts(object):
 
     # ------------------------------------------------------------ the figure at the current frame
     def figure(self, n, cam, campos):
-        if FIGS[n].get('kind') == 'own': return None       # an own rig's points: #94 (build_facts says so)
+        if FIGS[n].get('kind') == 'own': return self.own(n, cam, campos)
         arm = FIGS[n]['arm']; s = arm.scale.z; mw = arm.matrix_world; pb = arm.pose.bones; P = _body(n)
         parts = [o for o in arm.children_recursive if o.type == 'MESH']     # (a path C figure's body rides its own rig)
         if parts and all(o.hide_render for o in parts): return None
         H = lambda b, v: mw @ pb[b].matrix @ Vector(v)
         head_c, eyes, top, chin = (H('head', (0,) + tuple(P[k_])) for k_ in ('head_c', 'eyes', 'top', 'chin'))   # from its proportions
-        face = (eyes - head_c).normalized()
-        to_cam = (campos - eyes); dist = to_cam.length; to_cam = to_cam.normalized()
-        ang = math.degrees(face.angle(to_cam)) if face.length > 0 else 180.0
-        pe, pt_, pc = self.proj(cam, eyes), self.proj(cam, top), self.proj(cam, chin)
-        r = Vector((cam.matrix_world.to_3x3() @ Vector((1, 0, 0))))
-        side = face.dot(r)
-        if ang < 5: look = 'into the lens'
-        elif ang > 135: look = 'away from the lens'
-        else: look = 'screen right' if side > 0 else 'screen left'
         hips = mw @ pb['hips'].head
-        d = dict(tag=fig_tag(arm), head=list(self.proj(cam, head_c)), eyes=list(pe), head_px=round(abs(pt_[1] - pc[1]) * self.res[1] * 1.15, 1),
-                 dist=round(dist, 2), face_to_lens=round(ang, 1), look=look, look_x=round(side, 3), height=round(FIGS[n]['height'], 3))
-        d['in_frame'] = self.inside(pe) or self.inside(self.proj(cam, head_c))
-        if d['in_frame'] and d['tag'] == n: d['head_covered'] = self.cover(cam, eyes, n, HEAD_PARTS, ('head', 'neck'))
-        # who it looks at
-        best = None
-        for m in FIGS:
-            if m == n or FIGS[m].get('kind') == 'own': continue
-            am = FIGS[m]['arm']
-            if am.hide_render and all(o.hide_render for o in am.children_recursive if o.type == 'MESH'): continue
-            hm = am.matrix_world @ am.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(m)['head_c'])); v = hm - eyes
-            if v.length < 1e-3: continue
-            a = math.degrees(face.angle(v.normalized()))
-            if a < 14 and (best is None or a < best[0]): best = (a, fig_tag(am) if fig_tag(am) != m else m)
-        if best: d['looks_at'] = best[1]
+        d = self._sight(n, arm, cam, campos, head_c, eyes, top, chin, 1.15, HEAD_PARTS, ('head', 'neck'))
         # the body's extent on screen (edge cuts) and its parts
         pts = [head_c, H('spine', (0, 0.7 * pb['spine'].bone.length, 0)), hips, H('shin.L', (0, 0, 0)), H('shin.R', (0, 0, 0)),
                H('foot.L', (0, 0, 0)), H('foot.R', (0, 0, 0))]
@@ -141,15 +118,7 @@ class Facts(object):
         if r_.length > 1e-6: r_.normalize()
         bc, bh = P['breadth']
         pts += [pts[1] + r_ * bc * s, pts[1] - r_ * bc * s, hips + r_ * bh * s, hips - r_ * bh * s]   # the body's breadth
-        prs = [self.proj(cam, p) for p in pts]; xs = [p_[0] for p_ in prs if p_[2] > 0]
-        if xs:
-            d['x_span'] = [round(min(xs), 3), round(max(xs), 3)]
-            chest = self.proj(cam, pts[1])
-            ins = [self.inside(p_) for p_ in prs]; d['body_in_frame'] = any(ins)
-            if any(ins) and not all(ins):
-                if min(xs) < 0 < max(xs): d['cut_by'] = 'left edge'
-                elif min(xs) < 1 < max(xs): d['cut_by'] = 'right edge'
-            if chest[2] > 0 and (-0.04 < chest[0] < 0.04 or 0.96 < chest[0] < 1.04) and 0 <= chest[1] <= 1: d['cut_by'] = 'left edge' if chest[0] < 0.5 else 'right edge'
+        self._extent(d, cam, pts, pts[1])
         if d['tag'] != n: return d                    # a crowd figure: place, look and edges only
         d['fill'] = round(fill_of(FIGS[n]['height'], max(0.05, self.proj(cam, pts[1])[2]), self._diag), 2)
         hands = {}
@@ -164,9 +133,77 @@ class Facts(object):
             if hd['in_frame'] and (pp[0] < 0.04 or pp[0] > 0.96 or pp[1] < 0.04 or pp[1] > 0.96): hd['at_edge'] = True
             hands[sd] = hd
         d['hands'] = hands
-        inside = self._inside_furniture(arm, mw, pb)
+        inside = self._inside_furniture(arm, [(nm, mw @ (pb[b].head + (pb[b].tail - pb[b].head) * u)) for nm, b, u in BODY_PTS])
         if inside: d['inside'] = inside
         return d
+
+    def own(self, n, cam, campos):
+        """an own rig (#76) at the frame the scene is on, from its named points (clips.points()): its head, eyes, look and
+        whom it looks at, its edges (its box, root and feet) and fill, what it holds on its hold bone and the furniture on
+        its root and feet; kind own and no hands. A stand-in is measured from its box and head"""
+        from .clips import points
+        e = FIGS[n]; arm = e['arm']
+        parts = [o for o in arm.children_recursive if o.type == 'MESH']
+        if parts and all(o.hide_render for o in parts): return None
+        P = points(n); look = e['record'].get('look') or {}
+        d = self._sight(n, arm, cam, campos, P['head'], P['eyes'], P['top'], P['chin'], 1.0, ('-head', '-eye'), tuple(b for b in (look.get('bone'), look.get('neck')) if b))
+        d['kind'] = 'own'
+        self._extent(d, cam, [P['head'], P['body'], P['hips']] + list(P['feet'].values()) + P['box'], P['body'])
+        if d['tag'] != n: return d
+        d['fill'] = round(fill_of(e['height'], max(0.05, self.proj(cam, P['body'])[2]), self._diag), 2)
+        hb = e['record'].get('hold'); rig = e.get('rig')
+        held = [nm for nm, po in PROPS.items() if hb and self._held_by(po, rig, hb)]
+        if held: d['holding'] = held; d['prop_gap'] = {nm: self._gap(PROPS[nm], P['hold']) for nm in held}
+        if not e.get('stand_in'):
+            inside = self._inside_furniture(arm, [('root', P['hips'])] + list(P['feet'].items()), rig)
+            if inside: d['inside'] = inside
+        return d
+
+    def _sight(self, n, arm, cam, campos, head_c, eyes, top, chin, px, parts, bones):
+        """a figure's head on screen from its points: where its head and eyes are, how tall its head is (top to chin, times
+        px), which way it looks, whether its face is covered (parts, bones: its own, cover()'s) and whom it looks at"""
+        face = (eyes - head_c).normalized()
+        to_cam = (campos - eyes); dist = to_cam.length; to_cam = to_cam.normalized()
+        ang = math.degrees(face.angle(to_cam)) if face.length > 0 else 180.0
+        pe, pt_, pc = self.proj(cam, eyes), self.proj(cam, top), self.proj(cam, chin)
+        r = Vector((cam.matrix_world.to_3x3() @ Vector((1, 0, 0))))
+        side = face.dot(r)
+        if ang < 5: look = 'into the lens'
+        elif ang > 135: look = 'away from the lens'
+        else: look = 'screen right' if side > 0 else 'screen left'
+        d = dict(tag=fig_tag(arm), head=list(self.proj(cam, head_c)), eyes=list(pe), head_px=round(abs(pt_[1] - pc[1]) * self.res[1] * px, 1),
+                 dist=round(dist, 2), face_to_lens=round(ang, 1), look=look, look_x=round(side, 3), height=round(FIGS[n]['height'], 3))
+        d['in_frame'] = self.inside(pe) or self.inside(self.proj(cam, head_c))
+        if d['in_frame'] and d['tag'] == n: d['head_covered'] = self.cover(cam, eyes, n, parts, bones)
+        # who it looks at
+        best = None
+        for m in FIGS:
+            if m == n: continue
+            am = FIGS[m]['arm']
+            if am.hide_render and all(o.hide_render for o in am.children_recursive if o.type == 'MESH'): continue
+            if FIGS[m].get('kind') == 'own':
+                from .clips import points
+                hm = points(m)['head']
+            else: hm = am.matrix_world @ am.pose.bones['head'].matrix @ Vector((0,) + tuple(_body(m)['head_c']))
+            v = hm - eyes
+            if v.length < 1e-3: continue
+            a = math.degrees(face.angle(v.normalized()))
+            if a < 14 and (best is None or a < best[0]): best = (a, fig_tag(am) if fig_tag(am) != m else m)
+        if best: d['looks_at'] = best[1]
+        return d
+
+    def _extent(self, d, cam, pts, chest_p):
+        """the body's extent on screen from its points: x_span, body_in_frame, and cut_by an edge (also when its chest,
+        chest_p, sits on one)"""
+        prs = [self.proj(cam, p) for p in pts]; xs = [p_[0] for p_ in prs if p_[2] > 0]
+        if xs:
+            d['x_span'] = [round(min(xs), 3), round(max(xs), 3)]
+            chest = self.proj(cam, chest_p)
+            ins = [self.inside(p_) for p_ in prs]; d['body_in_frame'] = any(ins)
+            if any(ins) and not all(ins):
+                if min(xs) < 0 < max(xs): d['cut_by'] = 'left edge'
+                elif min(xs) < 1 < max(xs): d['cut_by'] = 'right edge'
+            if chest[2] > 0 and (-0.04 < chest[0] < 0.04 or 0.96 < chest[0] < 1.04) and 0 <= chest[1] <= 1: d['cut_by'] = 'left edge' if chest[0] < 0.5 else 'right edge'
 
     def _held_by(self, po, arm, bone):
         if po is None or getattr(po, 'type', None) != 'EMPTY': return False
@@ -202,19 +239,20 @@ class Facts(object):
             out.append(o)
         self.colliders = out; return out
 
-    def _inside_furniture(self, arm, mw, pb):
+    def _inside_furniture(self, arm, pts, rides=None):
+        """{part: {depth, inside}} for each of pts [(name, world point)] more than INSIDE_M inside a piece of furniture (a
+        prop the figure holds aside: one riding arm, or rides, an own rig's armature)"""
         dg = bpy.context.evaluated_depsgraph_get(); found = {}
-        held = set()
+        held = set(); by = (arm, rides or arm)
         for nm, po in PROPS.items():
-            if po is not None and getattr(po, 'type', None) == 'EMPTY' and any(c.type == 'CHILD_OF' and c.target == arm and c.influence > 0.5 for c in po.constraints):
+            if po is not None and getattr(po, 'type', None) == 'EMPTY' and any(c.type == 'CHILD_OF' and c.target in by and c.influence > 0.5 for c in po.constraints):
                 held.add(po.name)
         for o in self._colliders():
             t = _top(o)
             if t.name in held or o.get('fig') == arm.name or t.get('fig') == arm.name: continue
             e = o.evaluated_get(dg); M = e.matrix_world; Mi = M.inverted()
             bb = [M @ Vector(c) for c in e.bound_box]; lo = Vector((min(v.x for v in bb), min(v.y for v in bb), min(v.z for v in bb))); hi = Vector((max(v.x for v in bb), max(v.y for v in bb), max(v.z for v in bb)))
-            for nm, b, u in BODY_PTS:
-                p = mw @ (pb[b].head + (pb[b].tail - pb[b].head) * u)
+            for nm, p in pts:
                 if not (lo.x - 0.01 <= p.x <= hi.x + 0.01 and lo.y - 0.01 <= p.y <= hi.y + 0.01 and lo.z - 0.01 <= p.z <= hi.z + 0.01): continue
                 lp = Mi @ p; ok, loc, nrm, idx = e.closest_point_on_mesh(lp)
                 if not ok: continue
@@ -261,8 +299,6 @@ def subject_of(s_, moments):
 def build_facts(panels, moves, lines):
     """every shot's facts (see the module doc); returns the dict written to <G>-facts.json"""
     t0_ = time.time(); fx = Facts(); shots = []
-    for n in [n for n in FIGS if FIGS[n].get('kind') == 'own']:
-        print('previz kit: %s (own rig): not in the facts yet (its eyes, head and feet come with #94)' % n)
     ptimes = {}
     for n, sid, t, cap in panels: ptimes.setdefault(str(sid), []).append((n, t))
     for lab, i, t0, t1 in PLAN:
@@ -285,7 +321,8 @@ def build_facts(panels, moves, lines):
     out = dict(generation=S.gen, title=S.title, duration=S.dur, ratio=S.ratio, res=list(fx.res), written=time.strftime('%Y-%m-%dT%H:%M:%S'),
                script=_r.script_path(), built_from=_r.inputs_now(), shots=shots,
                panels=[dict(n=n, shot=str(sid), t=t, caption=cap) for n, sid, t, cap in panels], moves=moves, lines=lines,
-               people={n: dict(height=FIGS[n]['height'], tag=fig_tag(FIGS[n]['arm'])) for n in FIGS if fig_tag(FIGS[n]['arm']) == n},
+               people={n: dict(height=FIGS[n]['height'], tag=fig_tag(FIGS[n]['arm']), **({'kind': 'own'} if FIGS[n].get('kind') == 'own' else {}))
+                       for n in FIGS if fig_tag(FIGS[n]['arm']) == n},
                seconds=round(time.time() - t0_, 1))
     return out
 

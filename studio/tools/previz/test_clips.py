@@ -5,7 +5,9 @@ path, its stride and the figure's size, the WARN outside 0.6-1.6x and the refusa
 base never has a gap (idle before the first play, after a one-shot, to the end), a one-shot held on its last frame
 until the next play, every crossfade 0.25 s with the play before going on under it, the newer play on the higher track,
 an over strip (COMBINE) above every base track, a loop's repeat and a rate's scale; a walk a one-shot cuts going on
-after it in its own phase, and a one-shot's length from its seconds.
+after it in its own phase, and a one-shot's length from its seconds. The look (#94, story 76c): the Damped Track axis
+nearest the gaze (a head whose bone points up turns its face), a direction's yaw and pitch in the figure's frame, and a
+look clamped to max_yaw and max_pitch from the way the clip holds the head.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_clips.py [-v]
 No Blender: the layout is plain Python."""
 import os, sys, unittest
@@ -166,6 +168,24 @@ class Layout(unittest.TestCase):
     def test_an_influence_below_one_and_the_first_play_at_zero(self):
         s = self.lay([clips.play(cl('idle'), 0.0, 4.0, influence=0.5)])
         self.assertEqual(s[0]['keys'], [(1.0, 0.5)])                                       # no fade at the start
+
+
+class Look(unittest.TestCase):
+    def test_the_axis_nearest_the_gaze(self):
+        self.assertEqual(clips.track_axis((0.0, 0.9, 0.1)), 'TRACK_Y')                     # the dog's head bone: along its face
+        self.assertEqual(clips.track_axis((0.05, 0.2, -0.95)), 'TRACK_NEGATIVE_Z')         # a bone pointing up (the Fox's)
+        self.assertEqual(clips.track_axis((-3.0, 1.0, 0.0)), 'TRACK_NEGATIVE_X')
+
+    def test_yaw_and_pitch_in_the_figure_frame(self):
+        self.assertEqual(clips.yaw_pitch((0, -1, 0)), (0.0, 0.0))                          # it faces -Y
+        self.assertAlmostEqual(clips.yaw_pitch((1, 0, 0))[0], 90.0)                        # + to its left
+        self.assertAlmostEqual(clips.yaw_pitch((0, -1, 1))[1], 45.0)
+
+    def test_a_look_within_its_turn(self):
+        self.assertEqual(clips.clamp_look((10.0, -5.0), (40.0, 20.0), 60, 35), (40.0, 20.0, False))
+        self.assertEqual(clips.clamp_look((0.0, 0.0), (100.0, -50.0), 60, 35), (60.0, -35.0, True))
+        y, p, c = clips.clamp_look((170.0, 0.0), (-170.0, 0.0), 60, 35)                   # across the wrap: 20 deg, not 340
+        self.assertEqual((y, c), (190.0, False))
 
 
 if __name__ == '__main__':

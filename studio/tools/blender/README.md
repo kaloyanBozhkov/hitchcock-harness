@@ -411,7 +411,8 @@ travels and was not made in place at the import: import again with `--own --clip
 refused (a change is then a new version: import again), and so it is while the cast list has problems. Only the table
 changes, never the mesh or the rig. `feet`, `look` and `hold` have no command: edit them in `model.json` by hand on an
 unpinned version (bone names from `check/import.json`'s `rig.bones`; `look.eyes` in metres at rest, the model's frame),
-then `model.py check` it, which names a bone the armature does not have.
+then `model.py check` it, which names a bone the armature does not have. The look's eyes are the import's guess: a previz
+`--project` with `('eyes', '<TAG>')` on a close shot shows where they land (`tools/previz/README.md`, Own rigs).
 
 `fixtures/own-rig/quad.py` builds the test animal, a box dog (20 bones, 3.8k triangles, a collar riding its neck bone)
 with five clips: Idle, Walk (0.5 m of root motion, on the Root bone or, with `--root object`, on the armature object;

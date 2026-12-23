@@ -179,7 +179,7 @@ def fix_scaled_builds():
     return fixed
 def focus_target(fig):
     """an empty between the figure's eyes, riding its head: a camera focuses on it (the kit's default focus for a face)"""
-    _clips.own_note(fig, 'its eyes come with #94 (a focus on them)')
+    if _clips.is_own(fig): return _clips.focus_target(fig)
     arm = _fig(fig)[0]; nm = arm.name + '-focus'
     o = bpy.data.objects.get(nm)
     if o is None:
@@ -300,14 +300,14 @@ def _world_at(arm, f):
     S.sc.frame_set(f); return arm.matrix_world.copy()
 def head_world(fig, t, up=None, fwd=None):
     """world point on the head at t: up from the top of the neck along the head, fwd toward the face (body units; default
-    the head's centre, 0.11 up on the mannequin, from the figure's proportions)"""
-    _clips.own_note(fig, 'its head comes with #94 (head_world)')
+    the head's centre, 0.11 up on the mannequin, from the figure's proportions). An own rig: its look bone's head (points())"""
+    if _clips.is_own(fig): return _clips.points(fig, t)['head']
     arm = _fig(fig)[0]; c_ = _body(arm)['head_c']; e = _rig(arm, F(t))
     if e is None: S.sc.frame_set(F(t)); e = arm
     return e.matrix_world @ e.pose.bones['head'].matrix @ Vector((0, c_[0] if up is None else up, c_[1] if fwd is None else fwd))
 def eyes_world(fig, t):
-    """the point between the eyes at t (focus and look targets)"""
-    _clips.own_note(fig, 'its eyes come with #94 (eyes_world)')
+    """the point between the eyes at t (focus and look targets); an own rig's look.eyes, carried by its look bone (points())"""
+    if _clips.is_own(fig): return _clips.points(fig, t)['eyes']
     e_ = _body(fig)['eyes']; return head_world(fig, t, up=e_[0], fwd=e_[1])
 def bone_world(fig, bone, t, tail=False):
     """a bone's head (or tail) in the world at t; an own rig's bones are its own armature's (rig.armature's names)"""
