@@ -1009,11 +1009,14 @@ def channels(action):
 
 @contextlib.contextmanager
 def playing(arm, action):
-    """The armature playing action alone (its NLA off; Blender 4.4+: through its OBJECT slot), in its pose; its own
-    action, NLA, frame, pose position and matrix put back after"""
+    """The armature playing action alone (its NLA off; Blender 4.4+: through its OBJECT slot), in its pose, from the
+    rest pose (a bone the action does not key is not left where another action put it); its own action, NLA, frame,
+    pose position and matrix put back after"""
     sc, basis, pos = bpy.context.scene, arm.matrix_basis.copy(), arm.data.pose_position
     ad = arm.animation_data or arm.animation_data_create()
     was, nla, frame = ad.action, ad.use_nla, sc.frame_current
+    for pb in arm.pose.bones:
+        pb.location, pb.rotation_quaternion, pb.rotation_euler, pb.scale = (0, 0, 0), (1, 0, 0, 0), (0, 0, 0), (1, 1, 1)
     arm.data.pose_position = 'POSE'
     ad.use_nla = False
     ad.action = action
@@ -1081,11 +1084,12 @@ def head_bone(arm):
     return heads[0] if heads else None
 
 
-def own_bones(arm, actions, height):
+def own_bones(arm, meshes, actions, height):
     """The guesses an own rig's record starts from: (the body bone: from the top bone down, the first that branches or
     whose location a clip moves; the feet: the leaf bones whose tails are within FEET of the height of the floor at
     rest, by name; the look: {bone, neck, eyes} for the bone named head nearest the top (its neck the nearest parent
-    named neck, else its parent; the eyes its tail, m, the kit's frame), or None)"""
+    named neck, else its parent; the eyes on the front of the vertices weighted 0.5 or more to it, two thirds up them,
+    m, the kit's frame, at rest: else its tail), or None)"""
     keyed = {fc.data_path.split('"')[1] for a in actions for fc in curves(a)
              if fc.data_path.startswith('pose.bones["') and fc.data_path.endswith('].location') and moves(fc)}
     tops = sorted((b for b in arm.data.bones if b.parent is None), key=lambda b: -len(b.children_recursive))
@@ -1098,8 +1102,21 @@ def own_bones(arm, actions, height):
     if head is None:
         return body.name, feet, None
     neck = next((b for b in head.parent_recursive if 'neck' in models.action_words(b.name)), head.parent)
-    return body.name, feet, {'bone': head.name, 'neck': neck.name if neck else None,
-                             'eyes': [round(float(x), 4) for x in w @ head.tail_local]}
+    p = bone_points(meshes, head.name)
+    eyes = (w @ head.tail_local if p is None else
+            ((p[:, 0].min() + p[:, 0].max()) / 2, p[:, 1].min(), p[:, 2].min() + 2 / 3 * np.ptp(p[:, 2])))
+    return body.name, feet, {'bone': head.name, 'neck': neck.name if neck else None, 'eyes': [round(float(x), 4) for x in eyes]}
+
+
+def bone_points(meshes, bone):
+    """The vertices weighted 0.5 or more to the bone, where the meshes are now (posed()), as one (n, 3); None: none"""
+    out = []
+    for o in meshes:
+        g = o.vertex_groups.get(bone)
+        idx = [v.index for v in o.data.vertices if g and any(x.group == g.index and x.weight >= 0.5 for x in v.groups)]
+        if idx:
+            out.append(posed([o])[idx])
+    return np.concatenate(out) if out else None
 
 
 def bag(action, ad):
@@ -1164,38 +1181,44 @@ def seam(arm, action, bone):
 
 def own_clips(arm, every, actions, height, fps):
     """--own's facts of each clip (an action that keys the armature), the version's in-place copies made: {action:
-    {fps, seconds, body (the bone measured), root_motion (before the strip), stripped (off what, the m taken off:
-    forward, side) or None, root_drift (after it, m), stride (the strip's distance, else the planted feet's, m) and
-    stride_by, seam, loops, over (a layer: moves neither the body bone nor its parents, nor the object, and at most a
-    third of the bones), lowest (the posed meshes' lowest z at each frame, m)}}, and the guesses (own_bones())"""
-    body, feet, look = own_bones(arm, actions, height)
+    {fps, seconds, slot (the armature's slot in it, Blender 4.4+), body (the bone measured), root_motion (before the
+    strip), stripped (off what, the m taken off: forward, side) or None, root_drift (after it, m), stride (the strip's
+    distance, else the planted feet's, m) and stride_by, seam (after the strip), loops, over (a layer: moves neither the
+    body bone nor its parents, nor the object, and at most a third of the bones), lowest (the posed meshes' lowest z at
+    each frame, m)}}, and the guesses (own_bones()). Only a cycle travels: a clip is stripped when its bones end turned
+    as they start (within SEAM_DEG: a walk, a run; not a sit, whose hips move back over its feet) and it moved more
+    than STRIP of the height"""
+    body, feet, look = own_bones(arm, [o for o in every if o.parent_type == 'OBJECT'], actions, height)
     ups = {body} | {b.name for b in arm.data.bones[body].parent_recursive}
     sc, out = bpy.context.scene, {}
     for a in actions:
         motion = root_motion(arm, a, body)
         moved = (motion['forward'], motion['side'])
         stripped = None
-        if math.hypot(*moved) > STRIP * height:
+        if math.hypot(*moved) > STRIP * height and seam(arm, a, body)['deg'] <= SEAM_DEG:
             off = strip_motion(arm, a, body, (motion['side'], -motion['forward']))
             stripped = {'off': off, 'forward': moved[0], 'side': moved[1]}
         after = root_motion(arm, a, body)
         tails = []
         lowest = []
-        with playing(arm, a):
+        with playing(arm, a) as ad:
+            slot = getattr(getattr(ad, 'action_slot', None), 'identifier', None)
             for f in frames(a):
                 sc.frame_set(f)
                 lowest.append(round(float(posed(every)[:, 2].min()), 4))
                 tails.append([np.array(arm.matrix_world @ arm.pose.bones[b].tail) for b in feet])
         planted = meshfit.planted_stride(tails, height) if feet and not stripped else None
+        planted = planted if planted and planted >= 0.001 else None              # under 1 mm: it does not travel
         sm = seam(arm, a, body)
         ch = channels(a)
-        out[a.name] = {'fps': fps, 'seconds': round((a.frame_range[1] - a.frame_range[0]) / fps, 4), 'body': body,
+        out[a.name] = {'fps': fps, 'seconds': round((a.frame_range[1] - a.frame_range[0]) / fps, 4), 'slot': slot, 'body': body,
                        'root_motion': motion, 'stripped': stripped,
                        'root_drift': round(math.hypot(after['forward'], after['side']), 5),
                        'stride': round(math.hypot(*moved), 4) if stripped else (round(planted, 4) if planted else None),
                        'stride_by': 'root motion' if stripped else ('planted feet' if planted else None),
                        'seam': sm, 'loops': sm['deg'] <= SEAM_DEG and sm['m'] <= SEAM_M,
-                       'over': not (set(ch['bones']) & ups) and not ch['object_channels'] and len(ch['bones']) <= len(arm.data.bones) / 3,
+                       'over': (not (set(ch['bones']) & ups) and len(ch['bones']) <= len(arm.data.bones) / 3
+                                and not any(not fc.data_path.startswith('pose.bones[') and moves(fc) for fc in curves(a))),
                        'lowest': lowest}
     return out, (body, feet, look)
 

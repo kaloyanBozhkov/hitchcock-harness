@@ -13,7 +13,7 @@ The clips, at 24 fps:
     Walk  frames 1-25 (1 s), the legs swing in diagonal pairs, the body bobs twice and moves STRIDE m forward (-Y):
           on the Root bone (--root bone) or on the armature object's own location (--root object), the root motion
           the import strips
-    Sit   frames 1-25, a one-shot: the hips go down and back, the hind legs fold, held at the end
+    Sit   frames 1-25, a one-shot: the hips go down, the hind legs fold under them, held at the end
     Wag   frames 1-13, the tail alone, side to side: a loop for the over layer
     Fly   frames 1-25, an ungrounded hop: the body HOP m up and down, the legs tucked (grounded false)
 Writes <out>/<name>.blend, <name>.glb (export_animation_mode ACTIONS) and <name>.fbx (every action baked, no leaf
@@ -163,10 +163,11 @@ def walk_on(root):
 
 def sit(k):
     e = 0.5 - 0.5 * math.cos(math.pi * k)              # eased 0 to 1
-    return {'Root': {'location': (0, -0.06 * e, -0.12 * e), 'rotation_euler': (math.radians(-30) * e, 0, 0)},
-            **{f'Leg.B{s}': {'rotation_euler': (math.radians(70) * e, 0, 0)} for s in 'LR'},
-            **{f'Shin.B{s}': {'rotation_euler': (math.radians(-110) * e, 0, 0)} for s in 'LR'},
-            **{f'Leg.F{s}': {'rotation_euler': (math.radians(-30) * e, 0, 0)} for s in 'LR'}}
+    return {'Root': {'location': (0, -0.04 * e, -0.09 * e), 'rotation_euler': (math.radians(25) * e, 0, 0)},
+            **{f'Leg.B{s}': {'rotation_euler': (math.radians(-45) * e, 0, 0)} for s in 'LR'},
+            **{f'Shin.B{s}': {'rotation_euler': (math.radians(95) * e, 0, 0)} for s in 'LR'},
+            **{f'Paw.B{s}': {'rotation_euler': (math.radians(-25) * e, 0, 0)} for s in 'LR'},
+            **{f'Leg.F{s}': {'rotation_euler': (math.radians(-25) * e, 0, 0)} for s in 'LR'}}
 
 
 def wag(k):
