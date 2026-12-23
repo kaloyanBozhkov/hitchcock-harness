@@ -1251,11 +1251,20 @@ def rest_correction(arm, rest, target, drive, at):
     (a thigh's: its hip-to-ankle line, so the leg turns whole and the shin and foot ride it);
     each driven bone (drive: kit bone to rig bone) is posed to it, parents first. Returns ({kit bone: {bone, quaternion
     (w, x, y, z: the driven bone's pose rotation, its own frame), deg}}, how far the posed joint heads (at: kit bone to
-    the rig bone at its head) are from the target's (m)). The pose is cleared after: the author's rest pose and weights are never applied or rewritten"""
+    the rig bone at its head) are from the target's (m), and the kit bone where they are farthest). The rig is still while
+    it is posed: every bone's pose cleared first (a clip's last frame, an importer's pose), its action, NLA, constraints
+    and drivers off (a Rigify DEF bone follows its controls), all put back after. The pose is cleared after: the author's
+    rest pose and weights are never applied or rewritten"""
     ad, pos = arm.animation_data, arm.data.pose_position
-    was, arm.data.pose_position = (ad.action if ad else None), 'POSE'
+    was, arm.data.pose_position = ((ad.action, ad.use_nla) if ad else None), 'POSE'
     if ad:
-        ad.action = None                                       # nothing keyed turns the bones while they are posed
+        ad.action, ad.use_nla = None, False                    # nothing keyed turns the bones while they are posed
+    muted = [(x, x.mute) for x in [c for pb in arm.pose.bones for c in pb.constraints] + list(ad.drivers if ad else ())]
+    for x, _ in muted:
+        x.mute = True
+    for pb in arm.pose.bones:
+        pb.matrix_basis = Matrix.Identity(4)
+    bpy.context.view_layer.update()
     rot = arm.matrix_world.decompose()[1]                      # the root's N and the armature's own, both
     turn = {}
     for k, (_, _, parent) in body.BONES.items():               # parents first
@@ -1277,11 +1286,13 @@ def rest_correction(arm, rest, target, drive, at):
         q = arm.pose.bones[drive[k]].matrix_basis.to_quaternion()
         out[k] = {'bone': drive[k], 'quaternion': [round(float(x), 6) for x in q], 'deg': round(math.degrees(q.angle), 2)}
     posed = {k: arm.matrix_world @ arm.pose.bones[at[k]].head for k in body.BONES}
-    far = max((posed[k] - Vector(target[k][0])).length for k in body.BONES)
+    far = max(((posed[k] - Vector(target[k][0])).length, k) for k in body.BONES)
     for pb in arm.pose.bones:
         pb.matrix_basis = Matrix.Identity(4)
+    for x, m in muted:
+        x.mute = m
     if ad:
-        ad.action = was
+        ad.action, ad.use_nla = was
     arm.data.pose_position = pos
     bpy.context.view_layer.update()
     return out, far
@@ -1291,8 +1302,8 @@ def c_contract(root, arm, meshes, riders, height, far):
     """Path C's contract (the beauty pass's bind reads it, #13b): the <CID>-root Empty at the top holding the import's
     N, the armature under it; each mesh it deforms its child at an identity transform, each other mesh parented to it;
     the rest box's top within 0.02 m of the height and its feet on z 0; every vertex of a deformed mesh weighted to at
-    least one of its deform bones; the rest correction on the kit's rest pose within 1 mm. One plain line per problem
-    ([] when it holds)"""
+    least one of its deform bones; the rest correction on the kit's rest pose within 1 mm (far: rest_correction()'s
+    distance and kit bone). One plain line per problem ([] when it holds)"""
     out = [] if root.parent is None else [f'{root.name} is parented to {root.parent.name}']
     if arm.parent != root:
         out.append(f'the armature is not {root.name}\'s child')
@@ -1311,8 +1322,8 @@ def c_contract(root, arm, meshes, riders, height, far):
         bare = sum(1 for x in o.data.vertices if not any(g.group in on and g.weight > 0 for g in x.groups))
         if bare:
             out.append(f'{o.name}: {bare} vertices weighted to none of the armature\'s deform bones')
-    if far > SAME:
-        out.append(f'the rest correction leaves the joints {far * 1000:.1f} mm from the kit\'s rest pose')
+    if far[0] > SAME:
+        out.append(f'the rest correction leaves the joints {far[0] * 1000:.1f} mm from the kit\'s rest pose (at {far[1]})')
     return out
 
 
@@ -1391,7 +1402,7 @@ def path_c(A, n, folder, rec, t0):
                                                    {k: alias[j['head']] for k, j in m['joints'].items()})
     for k, bs in bonemap.loose(gmap, parents_of(arm)).items():    # the bind places these from the kit (kit/cast.py retarget)
         info['rest_correction'][k]['loose'] = bs
-    info['rest_correction_off_m'] = round(far, 6)
+    info['rest_correction_off_m'] = round(far[0], 6)
     skinning = 'dqs' if any(md.use_deform_preserve_volume for o in meshes for md in o.modifiers if md.type == 'ARMATURE') else 'lbs'
     set_weights(copy, W / np.maximum(W.sum(1, keepdims=True), 1e-12))   # the joint test, reported: the author's weights on the kit's bones
     info['rest_bones_off_m'] = round(to_kit_rest(copy, bonemap.upright(rest, height), new, skinning, ARM + LEG), 6)

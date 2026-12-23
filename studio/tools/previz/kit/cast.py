@@ -295,7 +295,7 @@ def _rot(M):
 
 def retarget(arm, key, rig, model):
     """path C's drive (#13): the foreign rig follows the hidden mannequin. Its own clip unassigned (Meshy's one-frame
-    Armature|clip0|baselayer keys every bone and would fight the constraints) and its pose cleared; then, with the rig at
+    Armature|clip0|baselayer keys every bone and would fight the constraints), its NLA off and its pose cleared; then, with the rig at
     its rest correction and the figure at rest, for each kit bone an Empty riding it at its driven bone's world matrix in
     that pose, a Copy Rotation (world to world) from it on the driven bone, and on the hips' a Copy Location. A bone
     rest_correction lists as loose (rig.py: no other bone of the map carries it, as a Rigify DEF bone hung from an ORG
@@ -308,7 +308,7 @@ def retarget(arm, key, rig, model):
     loose = {k: rc[k].get('loose', [drive[k]] if k == 'hips' else []) for k in body.BONES}   # (a record before 13c: the hips')
     miss = sorted(({c['bone'] for c in rc.values()} | {b for bs in loose.values() for b in bs}) - set(rig.pose.bones.keys()))
     if miss: raise CastError('%s: model %s v%d\'s rig has no bone %s (check/rig.json\'s rest_correction names it)' % (key, model['cid'], model['version'], ', '.join(miss)))
-    if rig.animation_data: rig.animation_data.action = None
+    if rig.animation_data: rig.animation_data.action = None; rig.animation_data.use_nla = False   # (its clips, as NLA strips too)
     for pb in rig.pose.bones: pb.matrix_basis = Matrix.Identity(4)
     for c in rc.values():
         pb = rig.pose.bones[c['bone']]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = Quaternion(c['quaternion'])
