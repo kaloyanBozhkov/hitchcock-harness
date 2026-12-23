@@ -5,6 +5,7 @@
   "lines": [],
   "moves": [
    {
+    "auto": true,
     "clip": "Idle",
     "t": [
      0.0,
@@ -22,6 +23,7 @@
     "who": "DOG"
    },
    {
+    "auto": true,
     "clip": "Walk",
     "t": [
      1.0,
@@ -31,6 +33,7 @@
     "who": "DOG"
    },
    {
+    "auto": true,
     "clip": "Wag",
     "t": [
      3.0,
@@ -40,6 +43,7 @@
     "who": "DOG"
    },
    {
+    "auto": true,
     "clip": "Idle",
     "t": [
      8.75,
@@ -57,6 +61,7 @@
     "who": "DOG"
    },
    {
+    "auto": true,
     "clip": "Walk",
     "t": [
      9.5,
@@ -66,6 +71,7 @@
     "who": "DOG"
    },
    {
+    "auto": true,
     "clip": "Sit",
     "t": [
      11.0,
@@ -75,6 +81,7 @@
     "who": "DOG"
    },
    {
+    "auto": true,
     "clip": "Idle",
     "t": [
      13.0,
@@ -15332,7 +15339,7 @@
  "meta": {
   "blender": "5.3.1",
   "gen": "OD1",
-  "kit_commit": "5f37c069fcd8dfb3bf95fbbd8337004f6ac0ef2b",
+  "kit_commit": "00d927f845e2cfbbdbee0a3f0778db71f6d54068",
   "scene": "examples/own-rig/g_dog.py"
  },
  "plan": [
