@@ -114,7 +114,9 @@ the author's rest pose and weights are never applied or rewritten), in this orde
   1. the family: bonemap.detect over every bonemaps/*.json (each map's strip first; a .vrm's names through its own
      humanoid table, refused without one), or --map's. A rig no map fits is refused: "the rig is no family the kit
      knows (closest: <id>: kit bones ... unmapped (no ...)); add a bone map (bonemaps/<id>.json), or keep it as its own
-     rig (#76: animals, creatures, own clips)"; the bones the map leaves out are kept, riding their parents;
+     rig (#76: animals, creatures, own clips)"; the bones the map leaves out are kept, riding their parents, but a
+     deform bone at a driven bone's head (bonemap.helpers: VRoid's J_Aim_ twist bones) joins that kit bone's bones; a
+     weighted deform bone riding no bone of the map is a WARN;
   2. the meshes at rest in the world (import_model.rest_copy, a copy measured and thrown away): the landmarks against
      check/import.json's; each vertex's kit bone by the map's groups (a bone left out rides its nearest mapped parent);
   3. the rig's joints read by the map (bonemap.kit_joints) and the kit's rest pose made from them: the arms hung as the
@@ -124,8 +126,10 @@ the author's rest pose and weights are never applied or rewritten), in this orde
      Refused first when the rig's left is not on +x (bonemap.sides: "the rig's left is on -x: it faces +Y; re-import
      with --turn 180"), and when a pair is more than 0.03 of the height from mirrored (a joint mapped to the wrong bone);
   4. the rest correction (rest_correction()): the pose that turns the rig's rest pose into the kit's, each driven bone's
-     (bonemap.drive) as a quaternion with its degrees, the posed joints within 1 mm of the kit's (the contract); the
-     pose cleared after;
+     (bonemap.drive) as a quaternion with its degrees, and each loose bone's (bonemap.loose: the hips' top, a Rigify DEF
+     bone hung from an ORG one, a helper) turned with its kit bone; the rig still meanwhile (its pose cleared, its
+     action, NLA, constraints and drivers off); the posed joints within 1 mm of the kit's (the contract); the pose
+     cleared after;
   5. the joint test, reported and never gated (#13 Q2: the weights are the author's): the copy weighted to the kit's
      bones by the map, turned to the kit's rest pose and bent as path A bends (TESTS), each measure beside path B's
      limit (past_path_b_limits);

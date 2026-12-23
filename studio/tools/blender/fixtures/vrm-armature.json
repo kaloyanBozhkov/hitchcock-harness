@@ -1,0 +1,989 @@
+{
+ "_about": [
+  "A VRM 1.0 armature as pixiv's VRM1_Constraint_Twist_Sample.vrm has it (pixiv/three-vrm, packages/three-vrm/examples/models; its meta: VRM Public License 1.0, redistribution and modification allowed; sha256 12c2b97e...31a2, 154 bones), imported with import_model.py --keep-rig at 1.55 m (#13, story 13c #86): each bone's parent, its head in metres in the kit's frame (facing -Y, feet on z 0), and the file's humanoid table (bonemap.vrm_names: VRM humanoid bone name to node). No mesh. Read by tools/blender/test_bonemap.py"
+ ],
+ "bones": {
+  "J_Bip_C_Hips": null,
+  "J_Aim_L_UpperLeg": "J_Bip_C_Hips",
+  "J_Roll_L_UpperLeg": "J_Aim_L_UpperLeg",
+  "J_Sec_L_TopsUpperLegBack": "J_Roll_L_UpperLeg",
+  "J_Sec_L_TopsUpperLegBack_end": "J_Sec_L_TopsUpperLegBack",
+  "J_Sec_L_TopsUpperLegFront": "J_Roll_L_UpperLeg",
+  "J_Sec_L_TopsUpperLegFront_end": "J_Sec_L_TopsUpperLegFront",
+  "J_Sec_L_TopsUpperLegSide": "J_Roll_L_UpperLeg",
+  "J_Sec_L_TopsUpperLegSide_end": "J_Sec_L_TopsUpperLegSide",
+  "J_Aim_R_UpperLeg": "J_Bip_C_Hips",
+  "J_Roll_R_UpperLeg": "J_Aim_R_UpperLeg",
+  "J_Sec_R_TopsUpperLegBack": "J_Roll_R_UpperLeg",
+  "J_Sec_R_TopsUpperLegBack_end": "J_Sec_R_TopsUpperLegBack",
+  "J_Sec_R_TopsUpperLegFront": "J_Roll_R_UpperLeg",
+  "J_Sec_R_TopsUpperLegFront_end": "J_Sec_R_TopsUpperLegFront",
+  "J_Sec_R_TopsUpperLegSide": "J_Roll_R_UpperLeg",
+  "J_Sec_R_TopsUpperLegSide_end": "J_Sec_R_TopsUpperLegSide",
+  "J_Bip_C_Spine": "J_Bip_C_Hips",
+  "J_Bip_C_Chest": "J_Bip_C_Spine",
+  "J_Bip_C_UpperChest": "J_Bip_C_Chest",
+  "J_Bip_C_Neck": "J_Bip_C_UpperChest",
+  "J_Bip_C_Head": "J_Bip_C_Neck",
+  "J_Adj_L_FaceEye": "J_Bip_C_Head",
+  "J_Adj_R_FaceEye": "J_Bip_C_Head",
+  "J_Sec_Hair1_01": "J_Bip_C_Head",
+  "J_Sec_Hair2_01": "J_Sec_Hair1_01",
+  "J_Sec_Hair2_01_end": "J_Sec_Hair2_01",
+  "J_Sec_Hair1_02": "J_Bip_C_Head",
+  "J_Sec_Hair2_02": "J_Sec_Hair1_02",
+  "J_Sec_Hair2_02_end": "J_Sec_Hair2_02",
+  "J_Sec_Hair1_03": "J_Bip_C_Head",
+  "J_Sec_Hair2_03": "J_Sec_Hair1_03",
+  "J_Sec_Hair2_03_end": "J_Sec_Hair2_03",
+  "J_Sec_Hair1_04": "J_Bip_C_Head",
+  "J_Sec_Hair2_04": "J_Sec_Hair1_04",
+  "J_Sec_Hair2_04_end": "J_Sec_Hair2_04",
+  "J_Sec_Hair1_05": "J_Bip_C_Head",
+  "J_Sec_Hair2_05": "J_Sec_Hair1_05",
+  "J_Sec_Hair3_05": "J_Sec_Hair2_05",
+  "J_Sec_Hair4_05": "J_Sec_Hair3_05",
+  "J_Sec_Hair5_05": "J_Sec_Hair4_05",
+  "J_Sec_Hair6_05": "J_Sec_Hair5_05",
+  "J_Sec_Hair6_05_end": "J_Sec_Hair6_05",
+  "J_Sec_Hair1_06": "J_Bip_C_Head",
+  "J_Sec_Hair2_06": "J_Sec_Hair1_06",
+  "J_Sec_Hair3_06": "J_Sec_Hair2_06",
+  "J_Sec_Hair4_06": "J_Sec_Hair3_06",
+  "J_Sec_Hair5_06": "J_Sec_Hair4_06",
+  "J_Sec_Hair5_06_end": "J_Sec_Hair5_06",
+  "J_Sec_Hair1_07": "J_Bip_C_Head",
+  "J_Sec_Hair2_07": "J_Sec_Hair1_07",
+  "J_Sec_Hair3_07": "J_Sec_Hair2_07",
+  "J_Sec_Hair4_07": "J_Sec_Hair3_07",
+  "J_Sec_Hair5_07": "J_Sec_Hair4_07",
+  "J_Sec_Hair5_07_end": "J_Sec_Hair5_07",
+  "J_Sec_Hair1_08": "J_Bip_C_Head",
+  "J_Sec_Hair2_08": "J_Sec_Hair1_08",
+  "J_Sec_Hair3_08": "J_Sec_Hair2_08",
+  "J_Sec_Hair4_08": "J_Sec_Hair3_08",
+  "J_Sec_Hair5_08": "J_Sec_Hair4_08",
+  "J_Sec_Hair5_08_end": "J_Sec_Hair5_08",
+  "J_Sec_Hair1_09": "J_Bip_C_Head",
+  "J_Sec_Hair2_09": "J_Sec_Hair1_09",
+  "J_Sec_Hair3_09": "J_Sec_Hair2_09",
+  "J_Sec_Hair4_09": "J_Sec_Hair3_09",
+  "J_Sec_Hair5_09": "J_Sec_Hair4_09",
+  "J_Sec_Hair5_09_end": "J_Sec_Hair5_09",
+  "J_Sec_Hair1_10": "J_Bip_C_Head",
+  "J_Sec_Hair2_10": "J_Sec_Hair1_10",
+  "J_Sec_Hair3_10": "J_Sec_Hair2_10",
+  "J_Sec_Hair4_10": "J_Sec_Hair3_10",
+  "J_Sec_Hair5_10": "J_Sec_Hair4_10",
+  "J_Sec_Hair5_10_end": "J_Sec_Hair5_10",
+  "J_Sec_Hair1_11": "J_Bip_C_Head",
+  "J_Sec_Hair2_11": "J_Sec_Hair1_11",
+  "J_Sec_Hair3_11": "J_Sec_Hair2_11",
+  "J_Sec_Hair4_11": "J_Sec_Hair3_11",
+  "J_Sec_Hair4_11_end": "J_Sec_Hair4_11",
+  "J_Sec_Hair1_12": "J_Bip_C_Head",
+  "J_Sec_Hair2_12": "J_Sec_Hair1_12",
+  "J_Sec_Hair3_12": "J_Sec_Hair2_12",
+  "J_Sec_Hair4_12": "J_Sec_Hair3_12",
+  "J_Sec_Hair4_12_end": "J_Sec_Hair4_12",
+  "J_Bip_L_Shoulder": "J_Bip_C_UpperChest",
+  "J_Aim_L_Shoulder": "J_Bip_L_Shoulder",
+  "J_Roll_L_UpperArm": "J_Aim_L_Shoulder",
+  "J_Aim_L_TopsUpperArm": "J_Bip_L_Shoulder",
+  "J_Sec_L_TopsUpperArmInside": "J_Aim_L_TopsUpperArm",
+  "J_Sec_L_TopsUpperArmInside_end": "J_Sec_L_TopsUpperArmInside",
+  "J_Sec_L_TopsUpperArmOutside": "J_Aim_L_TopsUpperArm",
+  "J_Sec_L_TopsUpperArmOutside_end": "J_Sec_L_TopsUpperArmOutside",
+  "J_Bip_L_UpperArm": "J_Bip_L_Shoulder",
+  "J_Bip_L_LowerArm": "J_Bip_L_UpperArm",
+  "J_Bip_L_Hand": "J_Bip_L_LowerArm",
+  "J_Bip_L_Index1": "J_Bip_L_Hand",
+  "J_Bip_L_Index2": "J_Bip_L_Index1",
+  "J_Bip_L_Index3": "J_Bip_L_Index2",
+  "J_Bip_L_Little1": "J_Bip_L_Hand",
+  "J_Bip_L_Little2": "J_Bip_L_Little1",
+  "J_Bip_L_Little3": "J_Bip_L_Little2",
+  "J_Bip_L_Middle1": "J_Bip_L_Hand",
+  "J_Bip_L_Middle2": "J_Bip_L_Middle1",
+  "J_Bip_L_Middle3": "J_Bip_L_Middle2",
+  "J_Bip_L_Ring1": "J_Bip_L_Hand",
+  "J_Bip_L_Ring2": "J_Bip_L_Ring1",
+  "J_Bip_L_Ring3": "J_Bip_L_Ring2",
+  "J_Bip_L_Thumb1": "J_Bip_L_Hand",
+  "J_Bip_L_Thumb2": "J_Bip_L_Thumb1",
+  "J_Bip_L_Thumb3": "J_Bip_L_Thumb2",
+  "J_Roll_L_Hand": "J_Bip_L_LowerArm",
+  "J_Roll_L_LowerArm": "J_Bip_L_LowerArm",
+  "J_Roll_L_Elbow": "J_Bip_L_UpperArm",
+  "J_Bip_R_Shoulder": "J_Bip_C_UpperChest",
+  "J_Aim_R_Shoulder": "J_Bip_R_Shoulder",
+  "J_Roll_R_UpperArm": "J_Aim_R_Shoulder",
+  "J_Aim_R_TopsUpperArm": "J_Bip_R_Shoulder",
+  "J_Sec_R_TopsUpperArmInside": "J_Aim_R_TopsUpperArm",
+  "J_Sec_R_TopsUpperArmInside_end": "J_Sec_R_TopsUpperArmInside",
+  "J_Sec_R_TopsUpperArmOutside": "J_Aim_R_TopsUpperArm",
+  "J_Sec_R_TopsUpperArmOutside_end": "J_Sec_R_TopsUpperArmOutside",
+  "J_Bip_R_UpperArm": "J_Bip_R_Shoulder",
+  "J_Bip_R_LowerArm": "J_Bip_R_UpperArm",
+  "J_Bip_R_Hand": "J_Bip_R_LowerArm",
+  "J_Bip_R_Index1": "J_Bip_R_Hand",
+  "J_Bip_R_Index2": "J_Bip_R_Index1",
+  "J_Bip_R_Index3": "J_Bip_R_Index2",
+  "J_Bip_R_Little1": "J_Bip_R_Hand",
+  "J_Bip_R_Little2": "J_Bip_R_Little1",
+  "J_Bip_R_Little3": "J_Bip_R_Little2",
+  "J_Bip_R_Middle1": "J_Bip_R_Hand",
+  "J_Bip_R_Middle2": "J_Bip_R_Middle1",
+  "J_Bip_R_Middle3": "J_Bip_R_Middle2",
+  "J_Bip_R_Ring1": "J_Bip_R_Hand",
+  "J_Bip_R_Ring2": "J_Bip_R_Ring1",
+  "J_Bip_R_Ring3": "J_Bip_R_Ring2",
+  "J_Bip_R_Thumb1": "J_Bip_R_Hand",
+  "J_Bip_R_Thumb2": "J_Bip_R_Thumb1",
+  "J_Bip_R_Thumb3": "J_Bip_R_Thumb2",
+  "J_Roll_R_Hand": "J_Bip_R_LowerArm",
+  "J_Roll_R_LowerArm": "J_Bip_R_LowerArm",
+  "J_Roll_R_Elbow": "J_Bip_R_UpperArm",
+  "J_Sec_L_Bust1": "J_Bip_C_UpperChest",
+  "J_Sec_L_Bust2": "J_Sec_L_Bust1",
+  "J_Sec_R_Bust1": "J_Bip_C_UpperChest",
+  "J_Sec_R_Bust2": "J_Sec_R_Bust1",
+  "J_Bip_L_UpperLeg": "J_Bip_C_Hips",
+  "J_Bip_L_LowerLeg": "J_Bip_L_UpperLeg",
+  "J_Bip_L_Foot": "J_Bip_L_LowerLeg",
+  "J_Bip_L_ToeBase": "J_Bip_L_Foot",
+  "J_Bip_L_ToeBase_end": "J_Bip_L_ToeBase",
+  "J_Bip_R_UpperLeg": "J_Bip_C_Hips",
+  "J_Bip_R_LowerLeg": "J_Bip_R_UpperLeg",
+  "J_Bip_R_Foot": "J_Bip_R_LowerLeg",
+  "J_Bip_R_ToeBase": "J_Bip_R_Foot"
+ },
+ "heads": {
+  "J_Bip_C_Hips": [
+   0.0,
+   -0.02199,
+   0.8713
+  ],
+  "J_Aim_L_UpperLeg": [
+   0.07403,
+   -0.01848,
+   0.83313
+  ],
+  "J_Roll_L_UpperLeg": [
+   0.07403,
+   -0.01848,
+   0.83313
+  ],
+  "J_Sec_L_TopsUpperLegBack": [
+   0.07424,
+   0.0951,
+   0.83685
+  ],
+  "J_Sec_L_TopsUpperLegBack_end": [
+   0.08717,
+   0.11692,
+   0.7215
+  ],
+  "J_Sec_L_TopsUpperLegFront": [
+   0.07424,
+   -0.14517,
+   0.81935
+  ],
+  "J_Sec_L_TopsUpperLegFront_end": [
+   0.08526,
+   -0.14561,
+   0.71196
+  ],
+  "J_Sec_L_TopsUpperLegSide": [
+   0.17576,
+   -0.01864,
+   0.82542
+  ],
+  "J_Sec_L_TopsUpperLegSide_end": [
+   0.20279,
+   -0.01528,
+   0.72134
+  ],
+  "J_Aim_R_UpperLeg": [
+   -0.07403,
+   -0.01848,
+   0.83313
+  ],
+  "J_Roll_R_UpperLeg": [
+   -0.07403,
+   -0.01848,
+   0.83313
+  ],
+  "J_Sec_R_TopsUpperLegBack": [
+   -0.07424,
+   0.0951,
+   0.83685
+  ],
+  "J_Sec_R_TopsUpperLegBack_end": [
+   -0.08717,
+   0.11692,
+   0.7215
+  ],
+  "J_Sec_R_TopsUpperLegFront": [
+   -0.07424,
+   -0.14517,
+   0.81935
+  ],
+  "J_Sec_R_TopsUpperLegFront_end": [
+   -0.08528,
+   -0.14561,
+   0.71196
+  ],
+  "J_Sec_R_TopsUpperLegSide": [
+   -0.17576,
+   -0.01864,
+   0.82542
+  ],
+  "J_Sec_R_TopsUpperLegSide_end": [
+   -0.20165,
+   -0.01646,
+   0.72102
+  ],
+  "J_Bip_C_Spine": [
+   0.0,
+   -0.034,
+   0.92127
+  ],
+  "J_Bip_C_Chest": [
+   0.0,
+   -0.03693,
+   1.0297
+  ],
+  "J_Bip_C_UpperChest": [
+   0.0,
+   -0.02288,
+   1.13299
+  ],
+  "J_Bip_C_Neck": [
+   0.0,
+   0.01393,
+   1.25992
+  ],
+  "J_Bip_C_Head": [
+   -0.0,
+   0.00515,
+   1.33013
+  ],
+  "J_Adj_L_FaceEye": [
+   0.01662,
+   -0.01542,
+   1.39023
+  ],
+  "J_Adj_R_FaceEye": [
+   -0.01662,
+   -0.01542,
+   1.39023
+  ],
+  "J_Sec_Hair1_01": [
+   -0.06645,
+   -0.06819,
+   1.45413
+  ],
+  "J_Sec_Hair2_01": [
+   -0.07187,
+   -0.06017,
+   1.40626
+  ],
+  "J_Sec_Hair2_01_end": [
+   -0.07463,
+   -0.04924,
+   1.35859
+  ],
+  "J_Sec_Hair1_02": [
+   -0.02982,
+   -0.08721,
+   1.47051
+  ],
+  "J_Sec_Hair2_02": [
+   -0.03018,
+   -0.09377,
+   1.43945
+  ],
+  "J_Sec_Hair2_02_end": [
+   -0.02504,
+   -0.09562,
+   1.40813
+  ],
+  "J_Sec_Hair1_03": [
+   -0.00015,
+   -0.09421,
+   1.4658
+  ],
+  "J_Sec_Hair2_03": [
+   0.03338,
+   -0.09335,
+   1.42426
+  ],
+  "J_Sec_Hair2_03_end": [
+   0.07163,
+   -0.06816,
+   1.39477
+  ],
+  "J_Sec_Hair1_04": [
+   0.06111,
+   -0.07043,
+   1.4598
+  ],
+  "J_Sec_Hair2_04": [
+   0.07083,
+   -0.06187,
+   1.41329
+  ],
+  "J_Sec_Hair2_04_end": [
+   0.07734,
+   -0.0507,
+   1.36654
+  ],
+  "J_Sec_Hair1_05": [
+   0.10278,
+   0.03104,
+   1.3897
+  ],
+  "J_Sec_Hair2_05": [
+   0.10935,
+   0.04239,
+   1.31851
+  ],
+  "J_Sec_Hair3_05": [
+   0.11914,
+   0.06291,
+   1.24966
+  ],
+  "J_Sec_Hair4_05": [
+   0.13383,
+   0.08434,
+   1.18202
+  ],
+  "J_Sec_Hair5_05": [
+   0.14848,
+   0.09058,
+   1.1115
+  ],
+  "J_Sec_Hair6_05": [
+   0.14517,
+   0.07608,
+   1.04168
+  ],
+  "J_Sec_Hair6_05_end": [
+   0.10766,
+   0.04163,
+   0.99295
+  ],
+  "J_Sec_Hair1_06": [
+   0.05944,
+   0.10056,
+   1.39975
+  ],
+  "J_Sec_Hair2_06": [
+   0.06292,
+   0.1061,
+   1.31373
+  ],
+  "J_Sec_Hair3_06": [
+   0.07279,
+   0.11606,
+   1.22861
+  ],
+  "J_Sec_Hair4_06": [
+   0.08812,
+   0.12892,
+   1.14469
+  ],
+  "J_Sec_Hair5_06": [
+   0.09473,
+   0.13258,
+   1.05922
+  ],
+  "J_Sec_Hair5_06_end": [
+   0.05674,
+   0.10079,
+   0.99257
+  ],
+  "J_Sec_Hair1_07": [
+   0.02072,
+   0.11883,
+   1.38745
+  ],
+  "J_Sec_Hair2_07": [
+   0.02215,
+   0.12344,
+   1.3045
+  ],
+  "J_Sec_Hair3_07": [
+   0.02635,
+   0.13258,
+   1.22203
+  ],
+  "J_Sec_Hair4_07": [
+   0.03385,
+   0.14575,
+   1.14033
+  ],
+  "J_Sec_Hair5_07": [
+   0.03521,
+   0.15325,
+   1.05793
+  ],
+  "J_Sec_Hair5_07_end": [
+   0.0149,
+   0.11355,
+   0.99232
+  ],
+  "J_Sec_Hair1_08": [
+   -0.05955,
+   0.09966,
+   1.38769
+  ],
+  "J_Sec_Hair2_08": [
+   -0.06387,
+   0.10531,
+   1.30395
+  ],
+  "J_Sec_Hair3_08": [
+   -0.07347,
+   0.11599,
+   1.2212
+  ],
+  "J_Sec_Hair4_08": [
+   -0.08627,
+   0.12935,
+   1.13919
+  ],
+  "J_Sec_Hair5_08": [
+   -0.08639,
+   0.13448,
+   1.05589
+  ],
+  "J_Sec_Hair5_08_end": [
+   -0.05123,
+   0.10012,
+   0.99199
+  ],
+  "J_Sec_Hair1_09": [
+   -0.08578,
+   0.06935,
+   1.3934
+  ],
+  "J_Sec_Hair2_09": [
+   -0.09049,
+   0.0787,
+   1.30842
+  ],
+  "J_Sec_Hair3_09": [
+   -0.1055,
+   0.09055,
+   1.22496
+  ],
+  "J_Sec_Hair4_09": [
+   -0.12079,
+   0.10736,
+   1.14241
+  ],
+  "J_Sec_Hair5_09": [
+   -0.1188,
+   0.11243,
+   1.05757
+  ],
+  "J_Sec_Hair5_09_end": [
+   -0.07886,
+   0.08107,
+   0.99233
+  ],
+  "J_Sec_Hair1_10": [
+   -0.10053,
+   0.03051,
+   1.38884
+  ],
+  "J_Sec_Hair2_10": [
+   -0.10863,
+   0.04595,
+   1.3038
+  ],
+  "J_Sec_Hair3_10": [
+   -0.12133,
+   0.07249,
+   1.22201
+  ],
+  "J_Sec_Hair4_10": [
+   -0.14026,
+   0.0903,
+   1.13932
+  ],
+  "J_Sec_Hair5_10": [
+   -0.14462,
+   0.08101,
+   1.05415
+  ],
+  "J_Sec_Hair5_10_end": [
+   -0.10345,
+   0.04163,
+   0.99247
+  ],
+  "J_Sec_Hair1_11": [
+   -0.09637,
+   -0.03561,
+   1.37517
+  ],
+  "J_Sec_Hair2_11": [
+   -0.09936,
+   -0.05685,
+   1.28334
+  ],
+  "J_Sec_Hair3_11": [
+   -0.10427,
+   -0.095,
+   1.19724
+  ],
+  "J_Sec_Hair4_11": [
+   -0.11525,
+   -0.12936,
+   1.11041
+  ],
+  "J_Sec_Hair4_11_end": [
+   -0.09187,
+   -0.13591,
+   1.0221
+  ],
+  "J_Sec_Hair1_12": [
+   0.09563,
+   -0.03407,
+   1.3861
+  ],
+  "J_Sec_Hair2_12": [
+   0.09933,
+   -0.05432,
+   1.29124
+  ],
+  "J_Sec_Hair3_12": [
+   0.10378,
+   -0.09261,
+   1.20221
+  ],
+  "J_Sec_Hair4_12": [
+   0.11497,
+   -0.12876,
+   1.11309
+  ],
+  "J_Sec_Hair4_12_end": [
+   0.09186,
+   -0.13591,
+   1.0221
+  ],
+  "J_Bip_L_Shoulder": [
+   0.02149,
+   0.00588,
+   1.23439
+  ],
+  "J_Aim_L_Shoulder": [
+   0.10419,
+   0.00588,
+   1.22263
+  ],
+  "J_Roll_L_UpperArm": [
+   0.21922,
+   0.00589,
+   1.22263
+  ],
+  "J_Aim_L_TopsUpperArm": [
+   0.10417,
+   0.00592,
+   1.22263
+  ],
+  "J_Sec_L_TopsUpperArmInside": [
+   0.22311,
+   0.01025,
+   1.14369
+  ],
+  "J_Sec_L_TopsUpperArmInside_end": [
+   0.33291,
+   0.00947,
+   1.16237
+  ],
+  "J_Sec_L_TopsUpperArmOutside": [
+   0.12326,
+   0.01606,
+   1.26602
+  ],
+  "J_Sec_L_TopsUpperArmOutside_end": [
+   0.29832,
+   0.01181,
+   1.29837
+  ],
+  "J_Bip_L_UpperArm": [
+   0.10416,
+   0.00588,
+   1.22263
+  ],
+  "J_Bip_L_LowerArm": [
+   0.31511,
+   0.0059,
+   1.22263
+  ],
+  "J_Bip_L_Hand": [
+   0.5211,
+   0.00555,
+   1.22263
+  ],
+  "J_Bip_L_Index1": [
+   0.58393,
+   -0.01334,
+   1.22971
+  ],
+  "J_Bip_L_Index2": [
+   0.61585,
+   -0.01272,
+   1.22971
+  ],
+  "J_Bip_L_Index3": [
+   0.63548,
+   -0.01197,
+   1.22915
+  ],
+  "J_Bip_L_Little1": [
+   0.57973,
+   0.03351,
+   1.22971
+  ],
+  "J_Bip_L_Little2": [
+   0.6099,
+   0.03351,
+   1.22971
+  ],
+  "J_Bip_L_Little3": [
+   0.62728,
+   0.03351,
+   1.22971
+  ],
+  "J_Bip_L_Middle1": [
+   0.58479,
+   0.00356,
+   1.22971
+  ],
+  "J_Bip_L_Middle2": [
+   0.62034,
+   0.00356,
+   1.22971
+  ],
+  "J_Bip_L_Middle3": [
+   0.64228,
+   0.00356,
+   1.22971
+  ],
+  "J_Bip_L_Ring1": [
+   0.58407,
+   0.01856,
+   1.22971
+  ],
+  "J_Bip_L_Ring2": [
+   0.61705,
+   0.01856,
+   1.22971
+  ],
+  "J_Bip_L_Ring3": [
+   0.63608,
+   0.01856,
+   1.22971
+  ],
+  "J_Bip_L_Thumb1": [
+   0.52448,
+   -0.0098,
+   1.21303
+  ],
+  "J_Bip_L_Thumb2": [
+   0.55842,
+   -0.03884,
+   1.21105
+  ],
+  "J_Bip_L_Thumb3": [
+   0.58007,
+   -0.05577,
+   1.21012
+  ],
+  "J_Roll_L_Hand": [
+   0.52111,
+   0.00553,
+   1.22262
+  ],
+  "J_Roll_L_LowerArm": [
+   0.42069,
+   0.00569,
+   1.22263
+  ],
+  "J_Roll_L_Elbow": [
+   0.31512,
+   0.00589,
+   1.22263
+  ],
+  "J_Bip_R_Shoulder": [
+   -0.02149,
+   0.00588,
+   1.23439
+  ],
+  "J_Aim_R_Shoulder": [
+   -0.10419,
+   0.00588,
+   1.22263
+  ],
+  "J_Roll_R_UpperArm": [
+   -0.21922,
+   0.00591,
+   1.22263
+  ],
+  "J_Aim_R_TopsUpperArm": [
+   -0.10417,
+   0.00592,
+   1.22263
+  ],
+  "J_Sec_R_TopsUpperArmInside": [
+   -0.22311,
+   0.01025,
+   1.14369
+  ],
+  "J_Sec_R_TopsUpperArmInside_end": [
+   -0.33291,
+   0.00947,
+   1.16237
+  ],
+  "J_Sec_R_TopsUpperArmOutside": [
+   -0.12326,
+   0.01606,
+   1.26602
+  ],
+  "J_Sec_R_TopsUpperArmOutside_end": [
+   -0.29832,
+   0.01181,
+   1.29837
+  ],
+  "J_Bip_R_UpperArm": [
+   -0.10416,
+   0.00588,
+   1.22263
+  ],
+  "J_Bip_R_LowerArm": [
+   -0.31511,
+   0.0059,
+   1.22263
+  ],
+  "J_Bip_R_Hand": [
+   -0.5211,
+   0.00555,
+   1.22263
+  ],
+  "J_Bip_R_Index1": [
+   -0.58393,
+   -0.01334,
+   1.22971
+  ],
+  "J_Bip_R_Index2": [
+   -0.61585,
+   -0.01272,
+   1.22971
+  ],
+  "J_Bip_R_Index3": [
+   -0.63548,
+   -0.01197,
+   1.22915
+  ],
+  "J_Bip_R_Little1": [
+   -0.57973,
+   0.03351,
+   1.22971
+  ],
+  "J_Bip_R_Little2": [
+   -0.6099,
+   0.03351,
+   1.22971
+  ],
+  "J_Bip_R_Little3": [
+   -0.62728,
+   0.03351,
+   1.22971
+  ],
+  "J_Bip_R_Middle1": [
+   -0.58479,
+   0.00356,
+   1.22971
+  ],
+  "J_Bip_R_Middle2": [
+   -0.62034,
+   0.00356,
+   1.22971
+  ],
+  "J_Bip_R_Middle3": [
+   -0.64228,
+   0.00356,
+   1.22971
+  ],
+  "J_Bip_R_Ring1": [
+   -0.58407,
+   0.01856,
+   1.22971
+  ],
+  "J_Bip_R_Ring2": [
+   -0.61705,
+   0.01856,
+   1.22971
+  ],
+  "J_Bip_R_Ring3": [
+   -0.63608,
+   0.01856,
+   1.22971
+  ],
+  "J_Bip_R_Thumb1": [
+   -0.52448,
+   -0.0098,
+   1.21303
+  ],
+  "J_Bip_R_Thumb2": [
+   -0.55842,
+   -0.03884,
+   1.21105
+  ],
+  "J_Bip_R_Thumb3": [
+   -0.58007,
+   -0.05577,
+   1.21012
+  ],
+  "J_Roll_R_Hand": [
+   -0.52111,
+   0.00552,
+   1.22262
+  ],
+  "J_Roll_R_LowerArm": [
+   -0.42069,
+   0.00567,
+   1.22263
+  ],
+  "J_Roll_R_Elbow": [
+   -0.31512,
+   0.00588,
+   1.22263
+  ],
+  "J_Sec_L_Bust1": [
+   0.05159,
+   -0.08906,
+   1.12602
+  ],
+  "J_Sec_L_Bust2": [
+   0.07664,
+   -0.13776,
+   1.13202
+  ],
+  "J_Sec_R_Bust1": [
+   -0.05159,
+   -0.08906,
+   1.12602
+  ],
+  "J_Sec_R_Bust2": [
+   -0.07664,
+   -0.13776,
+   1.13202
+  ],
+  "J_Bip_L_UpperLeg": [
+   0.07403,
+   -0.01848,
+   0.83314
+  ],
+  "J_Bip_L_LowerLeg": [
+   0.07403,
+   -0.0114,
+   0.49452
+  ],
+  "J_Bip_L_Foot": [
+   0.07403,
+   0.01253,
+   0.09658
+  ],
+  "J_Bip_L_ToeBase": [
+   0.07403,
+   -0.09368,
+   0.03607
+  ],
+  "J_Bip_L_ToeBase_end": [
+   0.07403,
+   -0.14768,
+   0.03607
+  ],
+  "J_Bip_R_UpperLeg": [
+   -0.07403,
+   -0.01848,
+   0.83314
+  ],
+  "J_Bip_R_LowerLeg": [
+   -0.07403,
+   -0.0114,
+   0.49452
+  ],
+  "J_Bip_R_Foot": [
+   -0.07403,
+   0.01253,
+   0.09658
+  ],
+  "J_Bip_R_ToeBase": [
+   -0.07403,
+   -0.09368,
+   0.03607
+  ]
+ },
+ "humanoid": {
+  "chest": "J_Bip_C_Chest",
+  "head": "J_Bip_C_Head",
+  "hips": "J_Bip_C_Hips",
+  "leftEye": "J_Adj_L_FaceEye",
+  "leftFoot": "J_Bip_L_Foot",
+  "leftHand": "J_Bip_L_Hand",
+  "leftIndexDistal": "J_Bip_L_Index3",
+  "leftIndexIntermediate": "J_Bip_L_Index2",
+  "leftIndexProximal": "J_Bip_L_Index1",
+  "leftLittleDistal": "J_Bip_L_Little3",
+  "leftLittleIntermediate": "J_Bip_L_Little2",
+  "leftLittleProximal": "J_Bip_L_Little1",
+  "leftLowerArm": "J_Bip_L_LowerArm",
+  "leftLowerLeg": "J_Bip_L_LowerLeg",
+  "leftMiddleDistal": "J_Bip_L_Middle3",
+  "leftMiddleIntermediate": "J_Bip_L_Middle2",
+  "leftMiddleProximal": "J_Bip_L_Middle1",
+  "leftRingDistal": "J_Bip_L_Ring3",
+  "leftRingIntermediate": "J_Bip_L_Ring2",
+  "leftRingProximal": "J_Bip_L_Ring1",
+  "leftShoulder": "J_Bip_L_Shoulder",
+  "leftThumbDistal": "J_Bip_L_Thumb3",
+  "leftThumbMetacarpal": "J_Bip_L_Thumb1",
+  "leftThumbProximal": "J_Bip_L_Thumb2",
+  "leftToes": "J_Bip_L_ToeBase",
+  "leftUpperArm": "J_Bip_L_UpperArm",
+  "leftUpperLeg": "J_Bip_L_UpperLeg",
+  "neck": "J_Bip_C_Neck",
+  "rightEye": "J_Adj_R_FaceEye",
+  "rightFoot": "J_Bip_R_Foot",
+  "rightHand": "J_Bip_R_Hand",
+  "rightIndexDistal": "J_Bip_R_Index3",
+  "rightIndexIntermediate": "J_Bip_R_Index2",
+  "rightIndexProximal": "J_Bip_R_Index1",
+  "rightLittleDistal": "J_Bip_R_Little3",
+  "rightLittleIntermediate": "J_Bip_R_Little2",
+  "rightLittleProximal": "J_Bip_R_Little1",
+  "rightLowerArm": "J_Bip_R_LowerArm",
+  "rightLowerLeg": "J_Bip_R_LowerLeg",
+  "rightMiddleDistal": "J_Bip_R_Middle3",
+  "rightMiddleIntermediate": "J_Bip_R_Middle2",
+  "rightMiddleProximal": "J_Bip_R_Middle1",
+  "rightRingDistal": "J_Bip_R_Ring3",
+  "rightRingIntermediate": "J_Bip_R_Ring2",
+  "rightRingProximal": "J_Bip_R_Ring1",
+  "rightShoulder": "J_Bip_R_Shoulder",
+  "rightThumbDistal": "J_Bip_R_Thumb3",
+  "rightThumbMetacarpal": "J_Bip_R_Thumb1",
+  "rightThumbProximal": "J_Bip_R_Thumb2",
+  "rightToes": "J_Bip_R_ToeBase",
+  "rightUpperArm": "J_Bip_R_UpperArm",
+  "rightUpperLeg": "J_Bip_R_UpperLeg",
+  "spine": "J_Bip_C_Spine",
+  "upperChest": "J_Bip_C_UpperChest"
+ }
+}
