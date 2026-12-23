@@ -356,7 +356,8 @@ never maps onto its bones: it keeps its skeleton and plays its own clips (the `.
 above, with these differences:
 
 - the file needs at least one action keying its armature ("the file has no animation clips"). The armature is named
-  `<CID>-rig`, and its NLA tracks and active action are cleared: the clips are the actions, which the kit plays (#93).
+  `<CID>-rig`, and its NLA tracks and active action are cleared: the clips are the actions, which the kit plays
+  (`tools/previz/README.md`, Figures: Own rigs).
   The `.blend` holds the pose at rest (no clip's last frame is left in it);
 - up: never the humanoid rule (a long, low creature would be stood on its end). Its bones say it
   (`meshfit.up_bones`): the turn about X that puts its feet (the foot bones, by name) lowest and its head bone above
@@ -371,7 +372,7 @@ above, with these differences:
   last frame against the first: the most a bone turns, the body's move, and the largest step between two frames in a
   row), its `loop_point` (`last`: its last frame is its first's pose, within 2 degrees; `after`: a frame after its
   last, many clips stop one frame short, its seam within 1.5 times its largest step; `null`: not a cycle),
-  `cycle_frames` and `cycle_seconds` (one cycle, to its loop point) and `loops`. Speed matching (#93) is `stride` over
+  `cycle_frames` and `cycle_seconds` (one cycle, to its loop point) and `loops`. The kit's speed matching is `stride` over
   `cycle_seconds`, the same span (`seconds` is first frame to last, a frame short of a cycle that loops after it);
 - **root motion is stripped**: a walk or a run (by the table's verb, `--clip` first) that is a cycle (never a sit,
   whose hips move back over its feet) and travels more than 5 % of the height is made in place. A walk or run that is

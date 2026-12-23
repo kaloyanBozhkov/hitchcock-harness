@@ -282,6 +282,12 @@ FEET_LOW = 0.1              # up_bones: every foot within this share of the exte
 HEAD_UP = 0.2               # up_bones: the head at least this share of the extent above the feet
 
 
+def frame_span(f0, f1):
+    """an action's frame range (Blender's floats) as the whole frames its clip is sampled at, first and last, rounded:
+    the clip's facts (frames) and its samples agree (a range ending at 27.6 is 28 frames apart, not 27)"""
+    return int(round(f0)), int(round(f1))
+
+
 def planted_stride(tails, height, cycle=None):
     """An in-place walk's metres per cycle: the ground passes under a planted foot at the walk's speed, so each foot's
     move along Y per frame while it is on the floor (within PLANTED of the height of its lowest), its median, times the

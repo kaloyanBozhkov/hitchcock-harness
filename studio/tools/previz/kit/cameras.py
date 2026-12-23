@@ -93,7 +93,7 @@ def focus_subject(s_):
     from .figures import FIGS, fig_tag, eyes_world, head_world
     t = (s_['t0'] + s_['t1']) / 2; pos = cam_state(s_, t)[0]; best = []
     for n in s_['in_frame']:
-        if n not in FIGS or fig_tag(FIGS[n]['arm']) != n: continue
+        if n not in FIGS or fig_tag(FIGS[n]['arm']) != n or FIGS[n].get('kind') == 'own': continue   # an own rig's eyes: #94
         e = eyes_world(n, t); h = head_world(n, t); x, y, z = project(s_, t, e)
         if z <= 0.05 or not (0.02 <= x <= 0.98 and 0.02 <= y <= 0.98): continue
         face = (e - h).normalized(); to_cam = (pos - e).normalized()
@@ -115,7 +115,9 @@ def make_cameras():
         s_['subject'] = subj
         if subj:
             from .figures import focus_target, FIGS
-            if subj in FIGS: cd.dof.focus_object = focus_target(subj)
+            if subj in FIGS and FIGS[subj].get('kind') == 'own':
+                print('previz kit: WARN shot %s focus %s: an own rig\'s eyes come with #94; focus on its aim point' % (s_['id'], subj)); s_['subject'] = None
+            elif subj in FIGS: cd.dof.focus_object = focus_target(subj)
             else: print('previz kit: WARN shot %s focus %s is not a figure here; focus on its aim point' % (s_['id'], subj)); s_['subject'] = None
         pos, yaw, pitch, fd, diag = cam_state(s_, s_['t0'])
         c.location = pos; c.rotation_euler = (math.radians(90 + pitch), 0.0, math.radians(yaw - 90)); cd.lens = lens_mm(diag); cd.dof.focus_distance = fd

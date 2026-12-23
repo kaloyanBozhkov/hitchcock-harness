@@ -38,7 +38,9 @@ in one line: previz kit: <KEY>: path C baked <n> frames, follow worst <d> deg (<
 The grey mannequin is never seen in beauty mode: bind() refuses a figure whose grey parts render (mannequin()); they and
 the rig's own root, armature and Empties are marked beauty_hidden, which show() and hide_figure() leave hidden. The previz (grey) is untouched: a path C figure is the grey figure in the rig's proportions. A rig preview (tools/blender/rig.py --preview: a scratch copy in v<n>/preview/, a record
 marked "preview") is never bound: no pin reaches it, model.py refuses its key, and bind() refuses it; only
-figure_check.py --preview swaps it in, through swap(). The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
+figure_check.py --preview swaps it in, through swap(). An own rig (#76: rig.kind own, an animal or a creature with its own skeleton and clips) is never bound onto a mannequin:
+resolve() says own, and figure() asks own_figure() for it, through swap_rig() (kit/clips.py plays its clips), in the
+previz and in beauty alike. The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
 Plain Python but for bind() (bpy): tools/previz/test_cast.py runs resolve() outside Blender. blender/cast.json and each
 model.json are read with open(), so a saved build (reuse.py) records them; inputs() gives them to the location's stamp."""
 import importlib.util, json, os
@@ -91,9 +93,9 @@ def pinned(film, key):
 
 def resolve(film, key, height=None, proportions=None):
     """{P: the figure's proportions (body units), height: the model's (or the script record's) height or None, model: the
-    pinned model (pinned()) or None}. Prints a note when a pinned model has no proportions or no extents, or is an own rig
-    (#76: the mannequin until #93), and a WARN when
-    its height and film.json's differ by more than 1 cm. CastError for an extents file with problems"""
+    pinned model (pinned()) or None, own: True for an own rig (#76: figure() asks own_figure() for it)}. Prints a note when
+    a pinned model has no proportions or no extents, and a WARN when its height and film.json's differ by more than 1 cm.
+    CastError for an extents file with problems"""
     if proportions is not None:
         own = isinstance(proportions, dict) and proportions.get('units') == 'body'
         if not own:
@@ -105,9 +107,7 @@ def resolve(film, key, height=None, proportions=None):
     d = pin['data']; mh = d.get('height'); ch = film.character(key).get('height')
     if height is None and mh is not None and ch is not None and abs(float(mh) - float(ch)) > 0.01:
         print('previz kit: WARN %s: model %s v%d is %.2f m, film.json\'s cast says %.2f m: the model\'s' % (key, pin['cid'], pin['version'], mh, ch))
-    if (d.get('rig') or {}).get('kind') == 'own':
-        print('previz kit: %s: model %s v%d is an own rig: the mannequin until #93 (the kit plays its own clips then)' % (key, pin['cid'], pin['version']))
-        return dict(P=body.MANNEQUIN, height=mh, model=pin)
+    if (d.get('rig') or {}).get('kind') == 'own': return dict(P=body.MANNEQUIN, height=mh, model=pin, own=True)
     if d.get('proportions'):
         ef = os.path.join(pin['dir'], _model().EXTENTS); E = read_extents(ef, mh, key) if os.path.isfile(ef) else None
         if E is None:
@@ -131,7 +131,8 @@ def read_extents(path, height=None, key=None):
 
 def inputs(film):
     """the files the figures' bodies are read from: blender/cast.json, each pinned model.json and its version's extents file,
-    there or not (for the location's stamp: measuring a version changes its figures)"""
+    there or not (for the location's stamp: measuring a version changes its figures), and an own rig's .blend and
+    check/import.json (its clips)"""
     p = cast_path(film)
     if not os.path.isfile(p): return []
     M = _model(); out = [p]
@@ -142,8 +143,18 @@ def inputs(film):
     for pin in pins.values():
         try: f = M.version_file(film.folder, pin['cid'], int(pin['version']))
         except (TypeError, KeyError, ValueError): f = None
-        if f: out += [f, os.path.join(os.path.dirname(f), M.EXTENTS)]
+        if f: out += [f, os.path.join(os.path.dirname(f), M.EXTENTS)] + _own_files(f, pin)
     return out
+
+
+def _own_files(f, pin):
+    """an own rig's .blend and check/import.json beside its model.json f ([] for any other)"""
+    try:
+        with open(f) as fh: own = (json.load(fh).get('rig') or {}).get('kind') == 'own'
+    except (OSError, ValueError):
+        return []
+    d = os.path.dirname(f)
+    return [os.path.join(d, '%s-model-v%d.blend' % (pin['cid'], int(pin['version']))), os.path.join(d, 'check', 'import.json')] if own else []
 
 
 def beauty():
@@ -155,15 +166,11 @@ def beauty():
 
 
 def rig_kind(key, model):
-    """the model's rig kind, when the kit can bind it (rigid_parts, auto_weights, external); CastError for an external rig
-    without its armature's name, for an own rig (#76: the kit plays its clips from story 76b, #93: bind() refuses it, in
-    every mode that binds; resolve() gives the previz the mannequin, with a note), and for a rig preview
-    (rig.py --preview: a record marked "preview", which only figure_check.py --preview binds, by swap())"""
+    """the model's rig kind, when the kit can use it (rigid_parts, auto_weights, external, own: own_figure()'s); CastError
+    for an external rig without its armature's name and for a rig preview (rig.py --preview: a record marked "preview",
+    which only figure_check.py --preview binds, by swap())"""
     if model['data'].get('preview'): raise CastError(PREVIEW % (key, model['cid'], model['version'], model['data']['preview']))
     rig = model['data'].get('rig') or {}
-    if rig.get('kind') == 'own':
-        raise CastError('%s: model %s v%d is an own rig (its own clips, #76): the kit cannot play its clips yet (#93); pin a '
-                        'kit-rigged version for now' % (key, model['cid'], model['version']))
     if rig.get('kind') == 'external' and not rig.get('armature'):
         raise CastError('%s: model %s v%d is an external rig with no rig.armature: rig it again with tools/blender/rig.py --path C' % (
             key, model['cid'], model['version']))
@@ -175,6 +182,7 @@ def bind(arm, key, model):
     figure's armature (scaled from the model's metres into body units) and deformed by it, or for an external rig its own
     armature driven by the figure's (swap_rig(), retarget()); the grey parts hidden, and refused when any still shows"""
     kind = rig_kind(key, model)
+    if kind == 'own': raise CastError('%s: model %s v%d is an own rig: figure() builds it (own_figure()), never bound onto a mannequin' % (key, model['cid'], model['version']))
     if not model['data'].get('proportions'):
         raise CastError('%s: model %s v%d has no proportions; the beauty pass cannot bind it' % (key, model['cid'], model['version']))
     blend = os.path.join(model['dir'], '%s-model-v%d.blend' % (model['cid'], model['version']))
@@ -238,12 +246,13 @@ def swap(arm, key, blend, data, label, kind):
     return meshes
 
 
-def swap_rig(arm, key, blend, data, label):
+def swap_rig(arm, key, blend, data, label, kind='external'):
     """bind()'s append of a model that keeps its own rig (path C's external; #76's own rigs): the .blend's <CID>-root Empty,
     its armature (data's rig.armature) and meshes (the root's tree; anything else in the file is left out), renamed <KEY>.root, <KEY>.rig and <KEY>.model.<name>; the root parented
     to the figure's armature, its basis diag(k) (metres to body units) times the import's N (on the root already); every
     constraint and driver on the foreign pose bones removed (a Rigify DEF chain stops following its controls); the grey parts
-    hidden. Returns the foreign armature. No bone-map logic: retarget() is path C's"""
+    hidden. Returns the foreign armature. No bone-map logic: retarget() is path C's. kind: the record's; an own rig keeps
+    its constraints and drivers (its IK plays its clips) and the line says how many"""
     import bpy
     from mathutils import Matrix
     name = (data.get('rig') or {}).get('armature')
@@ -253,7 +262,8 @@ def swap_rig(arm, key, blend, data, label):
     rig = next((o for n_, o in zip(names, dst.objects) if n_ == name and o is not None and o.type == 'ARMATURE'), None)
     if rig is None or rig.parent is None or rig.parent.type != 'EMPTY' or rig.parent.parent is not None:
         for o in objs: bpy.data.objects.remove(o)
-        raise CastError('%s: %s has no armature %s under a root Empty (tools/blender/rig.py --path C writes it)' % (key, os.path.basename(blend), name))
+        raise CastError('%s: %s has no armature %s under a root Empty (%s writes it)' % (
+            key, os.path.basename(blend), name, 'tools/blender/import_model.py --own' if kind == 'own' else 'tools/blender/rig.py --path C'))
     root = rig.parent; keep = [root] + list(root.children_recursive)
     for o in objs:
         if o not in keep: bpy.data.objects.remove(o)          # what the file holds besides the root's tree, as swap() does
@@ -267,15 +277,86 @@ def swap_rig(arm, key, blend, data, label):
     root.matrix_basis = Matrix.Diagonal((k, k, k, 1.0)) @ N
     root.hide_render = rig.hide_render = True; rig.hide_viewport = False; rig.data.pose_position = 'POSE'
     root['beauty_hidden'] = rig['beauty_hidden'] = True
-    n = 0
-    for pb in rig.pose.bones:
-        for c in list(pb.constraints): pb.constraints.remove(c); n += 1
-    ad = rig.animation_data
-    for d in [d for d in ad.drivers if d.data_path.startswith('pose.bones')] if ad else []: ad.drivers.remove(d); n += 1
+    n = 0; ad = rig.animation_data
+    if kind == 'own':                   # its own IK and drivers play its clips: kept
+        n = sum(len(pb.constraints) for pb in rig.pose.bones) + (len([d for d in ad.drivers if d.data_path.startswith('pose.bones')]) if ad else 0)
+    else:
+        for pb in rig.pose.bones:
+            for c in list(pb.constraints): pb.constraints.remove(c); n += 1
+        for d in [d for d in ad.drivers if d.data_path.startswith('pose.bones')] if ad else []: ad.drivers.remove(d); n += 1
     g = _hide_grey(arm, key)
-    print('previz kit: %s: %s swapped in (external, its own rig %s, %d bones, %d mesh%s); %d grey parts hidden; %d of its own '
-          'constraints and drivers removed' % (key, label, name, len(rig.pose.bones), len(meshes), '' if len(meshes) == 1 else 'es', g, n))
+    print('previz kit: %s: %s swapped in (%s, its own rig %s, %d bones, %d mesh%s); %d grey parts hidden; %d of its own '
+          'constraints and drivers %s' % (key, label, kind, name, len(rig.pose.bones), len(meshes), '' if len(meshes) == 1 else 'es', g, n,
+                                          'kept' if kind == 'own' else 'removed'))
     return rig
+
+
+def own_facts(key, model):
+    """an own rig's clip facts: check/import.json's rig.actions ({action: {frames, fps, slot, cycle_frames, cycle_seconds,
+    ...}}, import_model.py --own); CastError without them, or without an action the clip table names"""
+    p = os.path.join(model['dir'], 'check', 'import.json'); label = '%s: model %s v%d' % (key, model['cid'], model['version'])
+    try:
+        with open(p) as fh: acts = (json.load(fh).get('rig') or {}).get('actions') or {}
+    except (OSError, ValueError) as e:
+        raise CastError('%s: check/import.json cannot be read (%s): import it again with tools/blender/import_model.py --own' % (label, e))
+    miss = sorted({c['action'] for c in model['data']['rig']['clips'].values()} - set(acts))
+    if miss: raise CastError('%s: check/import.json has no facts for %s: import it again with tools/blender/import_model.py --own' % (label, ', '.join(miss)))
+    return acts
+
+
+def own_figure(key, model, height):
+    """an own rig's figure (#76, story 76b): a kit Empty named key, scaled height / 1.70 as a humanoid's armature, with
+    the version's <CID>-root, armature and meshes under it (swap_rig(): the root's basis diag(1.70 / model height) times
+    the import's N, so the model stands at height); the clip table's actions appended (copies, <KEY>.<action>; a loop
+    whose loop point is a frame after its last closed there, close_loop()), the
+    armature's NLA on and empty. In the previz (no --beauty) every material of its meshes is the kit's grey('figure'),
+    one whose name says eye grey('eye'); in beauty its own. Returns (root, armature, {verb: action}, the clip facts)"""
+    import bpy
+    rig_kind(key, model)
+    blend = os.path.join(model['dir'], '%s-model-v%d.blend' % (model['cid'], model['version']))
+    if not os.path.isfile(blend): raise CastError('%s: model %s v%d has no %s' % (key, model['cid'], model['version'], os.path.basename(blend)))
+    facts = own_facts(key, model); clips = model['data']['rig']['clips']
+    root = bpy.data.objects.new(key, None); bpy.context.collection.objects.link(root); root.empty_display_size = 0.1
+    root['character'] = key; s = float(height) / body.H; root.scale = (s, s, s)
+    rig = swap_rig(root, key, blend, model['data'], '%s v%d' % (model['cid'], model['version']), kind='own')
+    want = sorted({c['action'] for c in clips.values()})
+    with bpy.data.libraries.load(blend, link=False) as (src, dst):
+        miss = sorted(set(want) - set(src.actions)); dst.actions = [a for a in want if a in src.actions]
+    if miss: raise CastError('%s: %s has no action %s (its clip table names it)' % (key, os.path.basename(blend), ', '.join(miss)))
+    got = dict(zip(want, dst.actions))
+    for a, act in got.items():
+        act.name = '%s.%s' % (key, a)
+        f = facts[a]
+        if f.get('loop_point') == 'after' and f.get('cycle_frames'): close_loop(act, f['frames'][0], f['frames'][0] + f['cycle_frames'])
+    ad = rig.animation_data or rig.animation_data_create(); ad.action = None; ad.use_nla = True
+    for t in list(ad.nla_tracks): ad.nla_tracks.remove(t)
+    if not beauty():
+        from .core import grey
+        for o in [o for o in root.children_recursive if o.type == 'MESH']:
+            for sl in o.material_slots:
+                sl.material = grey('eye') if sl.material is not None and 'eye' in sl.material.name.lower() else grey('figure')
+            if not o.material_slots: o.data.materials.append(grey('figure'))
+    return root, rig, {v: got[c['action']] for v, c in clips.items()}, facts
+
+
+def action_curves(act):
+    """every F-curve of an action: Blender 5's slotted layers' channel bags, else the legacy list"""
+    try: return list(act.fcurves)
+    except AttributeError: pass
+    return [fc for ly in act.layers for st in ly.strips for cb in st.channelbags for fc in cb.fcurves]
+
+
+def close_loop(act, a0, at):
+    """a loop whose loop point is a frame after its last (check/import.json loop_point after): a key at its loop point
+    on every curve, holding the first frame's value, so a strip repeating to there turns back to the first pose instead
+    of holding the last frame for one (a stall a cycle). On the appended copy only; the model file is never edited"""
+    for fc in action_curves(act):
+        if not fc.keyframe_points or fc.keyframe_points[-1].co[0] >= at - 1e-6: continue
+        # (the new key takes the default interpolation and auto handles; update() then sorts the keys and recalculates the
+        # handles, of the last key before it too, so the curve's shape between the last frame and the loop point changes:
+        # only that one frame's span, which the strip never held before)
+        fc.keyframe_points.insert(at, fc.evaluate(a0), options={'FAST'})
+        fc.update()
 
 
 def rest_correction(key, model):

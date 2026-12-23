@@ -1,0 +1,15 @@
+{
+ "title": "Own Rig Test",
+ "prefix": "OR",
+ "ratio": "16:9",
+ "fps": 24,
+ "res": 540,
+ "cast": {"DOG": {"height": 0.6}, "FOX": {"height": 0.5}},
+ "locations": {
+  "L01": {"name": "the yard", "room": {
+   "floor": [0, -2, 8, 5], "height": 3.0, "wall": 0.15,
+   "furniture": [{"name": "crate", "kind": "box", "at": [7.2, 4.3], "size": [0.5, 0.5, 0.45]}],
+   "lights": [
+    {"kind": "area", "name": "sky", "at": [4.0, 2.5, 2.9], "target": [4.0, 2.5, 0.0], "power": 900, "size": 4.0},
+    {"kind": "point", "name": "fill", "at": [3.0, -1.0, 1.6], "power": 120}]}}}
+}

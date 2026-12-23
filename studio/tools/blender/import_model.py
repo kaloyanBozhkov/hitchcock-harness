@@ -994,7 +994,7 @@ def rig_facts(root, arm, meshes, riders, actions, norm):
                                 'skinning': 'dqs' if deform(o).use_deform_preserve_volume else 'lbs'} for o in meshes},
             'riders': {o.name: {'vertices': len(o.data.vertices), 'shape_keys': len(key_names(o)),
                                 'rides': o.parent_bone if o.parent_type == 'BONE' else arm.name} for o in riders},
-            'actions': {a.name: dict(channels(a), frames=[int(a.frame_range[0]), int(a.frame_range[1])],
+            'actions': {a.name: dict(channels(a), frames=list(meshfit.frame_span(*a.frame_range)),
                                      root_motion=root_motion(arm, a)) for a in actions},
             'normalise': {'scale': round(norm['scale'], 6), 'turn_z': norm['turn_z'], 'up_x': norm['up_x'],
                           'offset': pt(root.matrix_world.translation), 'matrix': rows(root.matrix_world),
@@ -1063,8 +1063,8 @@ def playing(arm, action):
 
 
 def frames(action):
-    f0, f1 = action.frame_range
-    return list(range(int(round(f0)), int(round(f1)) + 1))
+    f0, f1 = meshfit.frame_span(*action.frame_range)
+    return list(range(f0, f1 + 1))
 
 
 def posed(objs):
