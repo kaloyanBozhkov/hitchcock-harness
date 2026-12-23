@@ -191,6 +191,9 @@ class Pins(Case):
         self.write('cast/C01-baker/model/v1/check/rig.json', {'rest_correction': {b: v for b, v in rc.items() if b != 'hand.L'}})
         with self.assertRaises(cast.CastError) as e: cast.rest_correction('BAKER', r['model'])
         self.assertIn("check/rig.json's rest_correction has no hand.L", str(e.exception))
+        self.write('cast/C01-baker/model/v1/check/rig.json', {'rest_correction': dict(rc, neck=rc['head'])})
+        with self.assertRaises(cast.CastError) as e: cast.rest_correction('BAKER', r['model'])
+        self.assertIn("check/rig.json's rest_correction drives Xhead from two kit bones", str(e.exception))
 
 
     def test_path_d_rig_binds_as_path_b(self):

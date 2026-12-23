@@ -259,7 +259,8 @@ identity transform, in metres at the model's height, in the kit's rest pose, wit
 path C, #13) keeps its own skeleton: it is appended under the figure and each of its mapped bones copies its kit bone's
 turn (`kit/cast.py`: `swap_rig`, `retarget`); `run()` then bakes it to plain keys once per take, before any mode, deletes
 the constraints and prints its follow (`previz kit: BAKER: path C baked 192 frames, follow worst 0.03 deg ...`). The grey
-mannequin never renders in beauty mode: the bind refuses a figure whose grey parts or armatures would.
+mannequin never renders in beauty mode: the bind refuses a figure whose grey parts would, and `show()` and `hide_figure()`
+leave them (and a path C rig's internals) hidden. The take's JSON gets `rigs`, each bake's follow and keys digest.
 
 | helper | does |
 |---|---|

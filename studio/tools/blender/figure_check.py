@@ -22,8 +22,9 @@ the bake: cast.follow()), follow.hips_m <= 0.01 (the driven hips' head from the 
 beauty.mannequin_parts_visible 0, with the kit's own measures (the mannequin's bones) as ever. The author's skin is
 reported, never gated (#13 Q2): its edge stretch (rig.edge_stretch_p99, _p999 and _max, worst and at each sheet pose,
 beside path B's limits) and the measures on its mesh (the floor: walk.lowest_point, lie.*_lowest; sit.thigh_low,
-stand.mesh_top, hands.lap_*, eyes.ray_to_face), its vertex groups read as the kit bone each rig bone rides.
-Every beauty run gates beauty.mannequin_parts_visible 0 (cast.mannequin(): no grey part or armature renders).
+stand.mesh_top, hands.lap_*, eyes.ray_to_face), its vertex groups read as the kit bone each rig bone rides; each one
+past the kit's limit prints FIGURE CHECK WARN <measure> ... and is marked past_limit (path C has no extents yet).
+Every beauty run gates beauty.mannequin_parts_visible 0 (cast.mannequin(): no grey part renders).
 --preview C01@N: a rig preview (rig.py --preview: v<N>/preview/, bound even past its gates) looked at, never cast: the
 figure is built in the preview's proportions and its mesh swapped in by kit/cast.py's swap() (bind() refuses a preview;
 blender/cast.json is not touched), in --beauty draft, measured as --model is; its figure-check.json says "preview" (the
@@ -185,8 +186,11 @@ ON_SKIN = ('sit.thigh_low', 'sit.hanging_foot', 'stand.mesh_top', 'walk.lowest_p
 def measure(name, value, limit, ok, note=None):
     if C_RIG and (name.startswith(ON_SKIN) or (name.startswith('lie.') and name.endswith('_lowest')) or
                   (name.startswith('hands.lap_') and name.endswith('_to_thigh_top'))):
-        limit, ok = 'reported (%s for the kit\'s own rigs; path C gates the follow, #13 Q2)' % limit, True
+        if not ok: print('FIGURE CHECK WARN %s %s is past the kit\'s limit %s (reported on path C: no extents yet)' % (name, value, limit))
+        limit, ok, past = 'reported (%s for the kit\'s own rigs; path C gates the follow, #13 Q2)' % limit, True, not ok
+    else: past = False
     M[name] = dict(value=None if value is None else (round(value, 4) if isinstance(value, float) else value), limit=limit, ok=bool(ok))
+    if past: M[name]['past_limit'] = True
     if note: M[name]['note'] = note
 
 
@@ -581,7 +585,7 @@ if kcast.beauty():
     measure('swap.no_grey_parts_visible', len(vis), '0', not vis, ', '.join(vis[:5]) or None)
     measure('swap.bound', len(CHAR), '>= 1 character mesh', len(CHAR) >= 1)
     seen_ = kcast.mannequin(arm, 'BAKER')
-    measure('beauty.mannequin_parts_visible', len(seen_), '0 (its grey parts and armatures)', not seen_, ', '.join(seen_[:5]) or None)
+    measure('beauty.mannequin_parts_visible', len(seen_), '0 (its grey parts)', not seen_, ', '.join(seen_[:5]) or None)
 FOLLOW = (C_RIG or {}).get('baked')          # path C: the bake's follow (kit/cast.py), every FOLLOW_EVERY frames of the take
 if C_RIG:
     f_ = FOLLOW or {}
@@ -711,10 +715,12 @@ if C_RIG and CHAR:            # path C: the author's skin, its stretch reported 
                 got[k_] = max(got[k_], meshfit.edge_stretch(rest_, posed_, edges_, q_, least=short_))
         for k_, v in got.items():
             worst(k_, v, where, fr=fr)
-        if not where.startswith('frame '): measure('rig.edge_stretch_p99@%s' % where, got['edge_stretch_p99'], '<= %g' % LIM_B['edge_stretch_p99'], True)
+        if not where.startswith('frame '):
+            measure('rig.edge_stretch_p99@%s' % where, got['edge_stretch_p99'], '<= %g' % LIM_B['edge_stretch_p99'], got['edge_stretch_p99'] <= LIM_B['edge_stretch_p99'])
     for k_ in ('edge_stretch_max', 'edge_stretch_p999', 'edge_stretch_p99'):
         lim = LIM_B.get(k_)
-        measure('rig.' + k_, RIG[k_][0], 'reported' if lim is None else '<= %g' % lim, True, 'worst at %s; the author\'s weights' % RIG[k_][1])
+        measure('rig.' + k_, RIG[k_][0], 'reported' if lim is None else '<= %g' % lim, lim is None or RIG[k_][0] <= lim,
+                'worst at %s; the author\'s weights' % RIG[k_][1])
 
 WORST_EDGES = None           # the worst rig.edge_stretch_max frame's 20 most stretched edges
 if CHAR and fit_rec and not C_RIG and RIG.get('edge_stretch_max', (0, 0, 0, None))[3]:

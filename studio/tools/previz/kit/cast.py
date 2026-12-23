@@ -33,8 +33,8 @@ before any mode renders or writes facts: each rig is baked to plain keys over th
 left as it is), its constraints cleared and its Empties deleted, and the follow measured (follow(): every kit bone's
 turn from its rest against its driven bone's from its corrected rest, every FOLLOW_EVERY frames, and the hips' heads),
 in one line: previz kit: <KEY>: path C baked <n> frames, follow worst <d> deg (<bone> at <f>), hips <mm> mm; ...
-The grey mannequin is never seen in beauty mode: bind() refuses a figure whose grey parts or armatures render
-(mannequin()). The previz (grey) is untouched: a path C figure is the grey figure in the rig's proportions. A rig preview (tools/blender/rig.py --preview: a scratch copy in v<n>/preview/, a record
+The grey mannequin is never seen in beauty mode: bind() refuses a figure whose grey parts render (mannequin()); they and
+the rig's own root, armature and Empties are marked beauty_hidden, which show() and hide_figure() leave hidden. The previz (grey) is untouched: a path C figure is the grey figure in the rig's proportions. A rig preview (tools/blender/rig.py --preview: a scratch copy in v<n>/preview/, a record
 marked "preview") is never bound: no pin reaches it, model.py refuses its key, and bind() refuses it; only
 figure_check.py --preview swaps it in, through swap(). The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
 Plain Python but for bind() (bpy): tools/previz/test_cast.py runs resolve() outside Blender. blender/cast.json and each
@@ -182,19 +182,17 @@ def bind(arm, key, model):
 
 
 def mannequin(arm, key):
-    """what of the grey mannequin would render: its grey parts (the meshes riding its bones, named <KEY>-...) and any
-    armature of the figure ([] in a clean beauty pass)"""
-    objs = [arm] + list(arm.children_recursive)
-    return [o.name for o in objs if not o.hide_render and (o.type == 'ARMATURE' or (
-        o.type == 'MESH' and o.parent == arm and o.parent_type == 'BONE' and o.name.startswith(key + '-')))]
+    """what of the grey mannequin would render: its grey parts (the meshes riding its bones, named <KEY>-...; [] in a
+    clean beauty pass)"""
+    return [o.name for o in arm.children if not o.hide_render and o.type == 'MESH' and o.parent_type == 'BONE' and o.name.startswith(key + '-')]
 
 
 def _hide_grey(arm, key):
-    """the grey parts hidden (render and viewport); how many"""
+    """the grey parts hidden (render and viewport) and marked beauty_hidden (show() and hide_figure() leave them so); how many"""
     n = 0
     for o in arm.children:
         if o.type == 'MESH' and o.parent_type == 'BONE' and o.name.startswith(key + '-'):
-            o.hide_render = True; o.hide_viewport = True; n += 1
+            o.hide_render = True; o.hide_viewport = True; o['beauty_hidden'] = True; n += 1
     return n
 
 
@@ -232,7 +230,7 @@ def swap(arm, key, blend, data, label, kind):
 
 def swap_rig(arm, key, blend, data, label):
     """bind()'s append of a model that keeps its own rig (path C's external; #76's own rigs): the .blend's <CID>-root Empty,
-    its armature (data's rig.armature) and meshes, renamed <KEY>.root, <KEY>.rig and <KEY>.model.<name>; the root parented
+    its armature (data's rig.armature) and meshes (the root's tree; anything else in the file is left out), renamed <KEY>.root, <KEY>.rig and <KEY>.model.<name>; the root parented
     to the figure's armature, its basis diag(k) (metres to body units) times the import's N (on the root already); every
     constraint and driver on the foreign pose bones removed (a Rigify DEF chain stops following its controls); the grey parts
     hidden. Returns the foreign armature. No bone-map logic: retarget() is path C's"""
@@ -246,9 +244,11 @@ def swap_rig(arm, key, blend, data, label):
     if rig is None or rig.parent is None or rig.parent.type != 'EMPTY' or rig.parent.parent is not None:
         for o in objs: bpy.data.objects.remove(o)
         raise CastError('%s: %s has no armature %s under a root Empty (tools/blender/rig.py --path C writes it)' % (key, os.path.basename(blend), name))
-    root = rig.parent
-    for o in objs: bpy.context.collection.objects.link(o)
-    meshes = [o for o in objs if o.type == 'MESH']
+    root = rig.parent; keep = [root] + list(root.children_recursive)
+    for o in objs:
+        if o not in keep: bpy.data.objects.remove(o)          # what the file holds besides the root's tree, as swap() does
+    for o in keep: bpy.context.collection.objects.link(o)
+    meshes = [o for o in keep if o.type == 'MESH']
     for o in meshes: o.name = '%s.model.%s' % (key, o.name); o['character'] = key
     root.name, rig.name = key + '.root', key + '.rig'
     k = body.H / float(data.get('height') or body.H)
@@ -256,6 +256,7 @@ def swap_rig(arm, key, blend, data, label):
     root.parent = arm; root.parent_type = 'OBJECT'; root.matrix_parent_inverse = Matrix.Identity(4)
     root.matrix_basis = Matrix.Diagonal((k, k, k, 1.0)) @ N
     root.hide_render = rig.hide_render = True; rig.hide_viewport = False; rig.data.pose_position = 'POSE'
+    root['beauty_hidden'] = rig['beauty_hidden'] = True
     n = 0
     for pb in rig.pose.bones:
         for c in list(pb.constraints): pb.constraints.remove(c); n += 1
@@ -279,6 +280,10 @@ def rest_correction(key, model):
     if miss:
         raise CastError('%s: model %s v%d: check/rig.json\'s rest_correction has no %s: rig it again with tools/blender/rig.py --path C' % (
             key, model['cid'], model['version'], ', '.join(miss)))
+    bones = [c['bone'] for c in rc.values()]; twice = sorted({b for b in bones if bones.count(b) > 1})
+    if twice:
+        raise CastError('%s: model %s v%d: check/rig.json\'s rest_correction drives %s from two kit bones: one rig bone takes one '
+                        'kit bone\'s turn (fix the bone map\'s drive, then rig.py --path C again)' % (key, model['cid'], model['version'], ', '.join(twice)))
     return rc
 
 
@@ -309,7 +314,7 @@ def retarget(arm, key, rig, model):
         b = arm.data.bones[k]; pb = rig.pose.bones[drive[k]]
         K = arm.matrix_world @ b.matrix_local; W = rig.matrix_world @ pb.matrix
         e = bpy.data.objects.new('%s-drive-%s' % (key, k), None); bpy.context.collection.objects.link(e)
-        e.empty_display_size = 0.03; e.hide_render = True
+        e.empty_display_size = 0.03; e.hide_render = True; e['beauty_hidden'] = True
         e.parent = arm; e.parent_type = 'BONE'; e.parent_bone = k
         e.matrix_parent_inverse = (K @ Matrix.Translation((0, b.length, 0))).inverted(); e.matrix_basis = W
         for kind in ('COPY_ROTATION',) + (('COPY_LOCATION',) if k == 'hips' else ()):
@@ -343,8 +348,14 @@ def _before_bake():
 
 
 def bake_all():
-    """beauty mode, once per take (run()): each rig in RIGGED baked by its own bake (path C: _bake_external), once"""
-    if not RIGGED: return
+    """beauty mode, once per take (run()): each rig in RIGGED baked by its own bake (path C: _bake_external), once. A WARN
+    when an armature carries path C's "kit <bone>" constraints but nothing registered it (a scene that came from a saved
+    file: its rig would play live, unbaked)"""
+    if not RIGGED:
+        import bpy
+        left = [o.name for o in bpy.data.objects if o.type == 'ARMATURE' and any(c.name.startswith('kit ') for pb in o.pose.bones for c in pb.constraints)]
+        if left: print('previz kit: WARN %s carry path C\'s kit constraints, but no bind registered them: not baked' % ', '.join(left))
+        return
     _before_bake()
     for key, r in RIGGED.items():
         if r['baked'] is None: r['baked'] = r['bake'](key, r)
@@ -360,10 +371,15 @@ def _bake_external(key, r):
     vl = bpy.context.view_layer; was = vl.objects.active
     for o in list(bpy.context.selected_objects): o.select_set(False)
     vl.objects.active = rig; rig.select_set(True)
-    bpy.ops.object.mode_set(mode='POSE')
-    bpy.ops.nla.bake(frame_start=f0, frame_end=f1, step=1, only_selected=False, visual_keying=True, clear_constraints=True,
-                     use_current_action=False, bake_types={'POSE'})
-    bpy.ops.object.mode_set(mode='OBJECT'); rig.select_set(False); vl.objects.active = was
+    try:
+        bpy.ops.object.mode_set(mode='POSE')
+        bpy.ops.nla.bake(frame_start=f0, frame_end=f1, step=1, only_selected=False, visual_keying=True, clear_constraints=True,
+                         use_current_action=False, bake_types={'POSE'})
+        bpy.ops.object.mode_set(mode='OBJECT')
+    except RuntimeError as e:
+        import sys
+        sys.exit('previz kit: %s: path C\'s bake of %s failed (%s)' % (key, rig.name, (str(e).strip().splitlines() or ['no reason given'])[-1]))
+    rig.select_set(False); vl.objects.active = was
     for e in r['empties']: bpy.data.objects.remove(e)
     r['empties'] = []
     left = sum(len(pb.constraints) for pb in rig.pose.bones)
