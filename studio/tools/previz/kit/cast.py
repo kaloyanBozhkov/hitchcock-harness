@@ -38,7 +38,9 @@ in one line: previz kit: <KEY>: path C baked <n> frames, follow worst <d> deg (<
 The grey mannequin is never seen in beauty mode: bind() refuses a figure whose grey parts render (mannequin()); they and
 the rig's own root, armature and Empties are marked beauty_hidden, which show() and hide_figure() leave hidden. The previz (grey) is untouched: a path C figure is the grey figure in the rig's proportions. A rig preview (tools/blender/rig.py --preview: a scratch copy in v<n>/preview/, a record
 marked "preview") is never bound: no pin reaches it, model.py refuses its key, and bind() refuses it; only
-figure_check.py --preview swaps it in, through swap(). The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
+figure_check.py --preview swaps it in, through swap(). An own rig (#76: rig.kind own, an animal or a creature with its own skeleton and clips) is never bound onto a mannequin:
+resolve() says own, and figure() asks own_figure() for it, through swap_rig() (kit/clips.py plays its clips), in the
+previz and in beauty alike. The pin, the model folder and the record's rules are tools/blender/model.py's (its README: Models).
 Plain Python but for bind() (bpy): tools/previz/test_cast.py runs resolve() outside Blender. blender/cast.json and each
 model.json are read with open(), so a saved build (reuse.py) records them; inputs() gives them to the location's stamp."""
 import importlib.util, json, os

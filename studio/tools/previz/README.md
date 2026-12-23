@@ -276,6 +276,48 @@ leave them (and a path C rig's internals) hidden. The take's JSON gets `rigs`, e
 | `eyes_world(fig, t)`, `head_world(fig, t)`, `bone_world(fig, bone, t)`, `to_local(fig, t, p)`, `facing_now(fig, t)` | where things are |
 | `hide_figure(fig)` | hidden in stills (not keyed) |
 | `place(fig, F(t), loc, rot)`, `pose_bone(fig, bone, F(t), rx, ry, rz)`, `tgt(fig, key, F(t), local)` | the low-level keyers (frames) |
+| `act(fig, t0, verb, t1=None, loop=None, layer=None)` | an own rig's clip by its verb (below); refused on a humanoid |
+
+**Own rigs (#76: an animal, a creature, a rig that plays its own clips).** A tag pinned to a version whose `rig.kind` is
+`own` (`tools/blender/import_model.py --own`) is no mannequin: `figure('DOG')` appends the version's `<CID>-root`, its
+armature and its meshes under a kit Empty named the tag (`kit/cast.py` `own_figure()`, through `swap_rig()`), scaled to
+the figure's height, and appends the clip table's actions (copies; the model file is never edited). The kit keys the
+Empty's place and turn (facing + 90, as a mannequin's) and plays the clips on the armature's NLA (`kit/clips.py`). In the
+previz the model's materials are the kit's grey (`grey('figure')`, an eye material `grey('eye')`), in beauty its own:
+the same mesh and the same clips in both, so the previz is the animation that renders. The take's JSON gets `clips`:
+each own rig's plays (`walk (clip Walk, 1.1x)`) and digests of its strips and its root's keys, the same in both modes.
+The same helpers play its clips; a helper whose verb its clip table lacks stops the build with
+`previz kit: DOG has no 'lie' clip (its clips: idle, sit, walk, fly, wag): add one with model.py clips, or change the scene`,
+in every mode, `--check` too:
+
+| helper | on an own rig |
+|---|---|
+| `stand(fig, t, loc, facing)` | places it; idle from t (`hands`, `spine` and `head` are a humanoid's: ignored, with one note) |
+| `idle(fig, t0, t1, amount)` | idle from t0 to t1, `amount` its influence (at least 0.3) |
+| `walk(fig, path, t0, t1, gait='walk', settle=True)` | the Empty along the path at a constant speed, facing along it (the mannequin's path maths); the gait's clip (`walk` or `run`) at the rate the path needs, `(length / seconds) / (stride x height / model height / cycle_seconds)`. Outside 0.6-1.6x `previz kit: WARN DOG walks at 2.3x its walk clip (4.0 m in 3.5 s): use gait='run' or give it longer`; past 2.5x refused with that line. `settle`: into idle over the last 0.25 s |
+| `turn(fig, t0, t1, facing)` | the Empty turned, eased; its `turn` clip, else its walk in place at a quarter rate (a shuffle), else idle |
+| `sit(fig, t, (x, y), facing)`, `lie(fig, t, (x, y), heading)` | placed there on the floor, its clip played (a `hold_last` one held until the next play). A seat's top is refused: `DOG's sit clip sits on the floor` |
+| `act(fig, t0, verb, t1=None, loop=None, layer=None)` | any clip by its verb, a custom one too: a one-shot its own length unless t1 is given, a loop to t1 or to the next play; an `over` clip (a tail's wag) adds onto the base |
+| `kneel`, `reach`, `head_turn`, `hands`, `grip`, `touch` | refused: `previz kit: DOG (own rig) has no kneel: its clips are idle, sit, walk, fly, wag. Add a clip, or use act()` |
+| `look_at`, the facts, a shot's focus, `--project`, `--mannequin`, `hold` | #94 (story 76c): a WARN, or left out of them, for now |
+
+Playback: each helper adds a play; the NLA is laid out again from the plays (`clips.layout()`, plain Python, tested in
+`test_clips.py`). The base has a track per play, the newer above, each fading in over 0.25 s (its keyed influence) while
+the one before goes on under it; a gap, before the first play too, is idle, so the character never stands in its rest
+pose; a one-shot is held on its last frame under the next play's fade, and a `hold_last` one until the next play. An
+`over` play is a COMBINE strip above every base track, fading in and out over 0.25 s. Every strip plays its action
+through the slot `check/import.json` recorded (`OBQuadRig`, `OBroot` for a glTF, `OBSlot` for an FBX), one cycle of a
+loop (its first frame to `cycle_frames` on) repeated.
+
+A stand-in: before a model is pinned, `figure('DOG', own=True, size=(length, width, height))` builds a grey box and head
+from those bounds; `stand`, `walk` (it glides), `turn` and `look_at` (its head turns) work, and every other helper prints
+`previz kit: WARN DOG is a stand-in: sit shows when its model is pinned`. With a pin, `own=True` and `size` are only a
+statement (a kit-rigged pin is refused). A take with a stand-in can't reach Go (M5's precheck).
+
+`examples/own-rig/`: `g_dog.py` (the quad fixture: stand, a 4 m walk at its clip's speed with its tail's wag over it, a
+turn, a sit, a stand; `--try <refusal>` adds one refused call), `g_fox.py` (the Khronos glTF Fox: a walk round a corner,
+a turn, Survey by `act()`, a run), `feet.py` (their `--feet` measure: each foot's slide per step and its drift against
+the path's speed), and the yard they play in (`film.json`, copied into a film that has none).
 
 ## Props
 Each prop is an empty (origin = where a hand holds it, +Z along its length) with grey shapes as children; its upper-case name is
