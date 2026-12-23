@@ -566,7 +566,7 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   3. `bind()` refuses a figure whose grey parts would render (`cast.mannequin()`). They and the rig's root, armature
      and Empties are marked `beauty_hidden`, which `show()` and `hide_figure()` leave hidden;
   4. `run()` (`kit/output.py`), once per take, after the saved build and before any mode renders or writes facts:
-     `cast.bake_all()` bakes each rig over the take (`nla.bake`, visual keys, `use_current_action=False`: a new
+     `cast.bake_all()` bakes each rig over the take (`nla.bake`, visual keys of the pose channels only, never the rig's custom properties; `use_current_action=False`: a new
      action, the file's own untouched), clears the constraints, deletes the Empties and measures the follow
      (`cast.follow()`: each driven bone's turn from its corrected rest against its kit bone's from rest, every 12
      frames; the hips' heads), in one line: `previz kit: BAKER: path C baked 192 frames, follow worst 0.03 deg (hand.L
