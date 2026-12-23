@@ -40,8 +40,8 @@ if has('--feet'):
     feet.report('FOX', 1.5, 8.55, trace=has('--trace'))     # the straight 5 m (in 7.05 s)
     feet.report('FOX', 16.0, 20.0); sys.exit(0)
 
-shot('1', 0.0, 12.4, 84, (3.8, -1.85, 1.0), (3.8, 1.6, 0.25), in_frame=['FOX'])
+shot('1', 0.0, 12.4, 84, (3.8, -1.85, 1.0), (2.8, 1.6, 0.25), in_frame=['FOX'], move=dict(pt=(4.6, 1.6, 0.25), t0=1.5, t1=11.2))   # pans with it
 shot('2', 12.4, 15.8, 47, (5.7, 3.55, 0.45), eyes_world(fox, 14.0), in_frame=['FOX'])    # aimed at its eyes
-shot('3', 15.8, 21.0, 84, (3.8, -1.85, 0.9), (3.8, 2.6, 0.25), in_frame=['FOX'])
+shot('3', 15.8, 21.0, 84, (3.8, -1.85, 0.9), (4.6, 2.6, 0.25), in_frame=['FOX'], move=dict(pt=(2.8, 2.6, 0.25), t0=16.0, t1=20.0))
 run(moves=[dict(who='FOX', what='walks down the yard and round the corner', t=[1.5, 11.2]),
            dict(who='FOX', what='turns, looks at the ground ahead and runs back', t=[11.4, 20.0])], points={'FOX_eyes': ('eyes', 'FOX')})

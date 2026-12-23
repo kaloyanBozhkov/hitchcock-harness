@@ -49,7 +49,7 @@ walk(dog, [A, B], 1.0, 9.0)                                 # 4 m in 8 s: 0.5 m/
 act(dog, 3.0, 'wag', 7.0)                                   # the tail over the walk
 turn(dog, 9.5, 10.5, 90)                                    # to face north (no turn clip: its walk, shuffled)
 sit(dog, 11.0, B)                                           # on the floor where it stands
-look_at(dog, 12.0, (5.2, 4.5, 0.4))                         # to the north, by its Head bone
+look_at(dog, 12.0, (5.2, 4.5, 0.9))                         # to the north, by its Head bone
 stand(dog, 13.0)
 
 if has('--feet') or has('--stall'):
