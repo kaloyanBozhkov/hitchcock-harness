@@ -13,7 +13,8 @@ The clips, at 24 fps:
     Walk  frames 1-25 (1 s), the legs swing in diagonal pairs, the body bobs twice and moves STRIDE m forward (-Y):
           on the Root bone (--root bone) or on the armature object's own location (--root object), the root motion
           the import strips
-    Sit   frames 1-25, a one-shot: the hips go down, the hind legs fold under them, held at the end
+    Sit   frames 1-25, a one-shot: the hips go down onto the hind legs' hocks, the chest up, the paws on the floor
+          throughout (within 2 mm), held at the end
     Wag   frames 1-13, the tail alone, side to side: a loop for the over layer
     Fly   frames 1-25, an ungrounded hop: the body HOP m up and down, the legs tucked (grounded false)
 --loose adds Ball, a mesh parented to nothing, which the import refuses by name. --short makes Walk end a frame before
@@ -188,12 +189,14 @@ def walk_on(root, sink=False):
 
 
 def sit(k):
+    """the hips down onto the hind legs' hocks and the chest up, the four paws on the floor all the way (the posed mesh's
+    lowest point within 2 mm of it, clip_check.py's sit.lowest and sit.float): the angles fitted to these boxes"""
     e = 0.5 - 0.5 * math.cos(math.pi * k)              # eased 0 to 1
-    return {'Root': {'location': (0, -0.04 * e, -0.09 * e), 'rotation_euler': (math.radians(25) * e, 0, 0)},
-            **{f'Leg.B{s}': {'rotation_euler': (math.radians(-45) * e, 0, 0)} for s in 'LR'},
-            **{f'Shin.B{s}': {'rotation_euler': (math.radians(95) * e, 0, 0)} for s in 'LR'},
-            **{f'Paw.B{s}': {'rotation_euler': (math.radians(-25) * e, 0, 0)} for s in 'LR'},
-            **{f'Leg.F{s}': {'rotation_euler': (math.radians(25) * e, 0, 0)} for s in 'LR'}}
+    return {'Root': {'location': (0, -0.04 * e, -0.10 * e), 'rotation_euler': (math.radians(16) * e, 0, 0)},
+            **{f'Leg.B{s}': {'rotation_euler': (math.radians(-19) * e, 0, 0)} for s in 'LR'},
+            **{f'Shin.B{s}': {'rotation_euler': (math.radians(2) * e, 0, 0)} for s in 'LR'},
+            **{f'Paw.B{s}': {'rotation_euler': (math.radians(-59) * e, 0, 0)} for s in 'LR'},
+            **{f'Leg.F{s}': {'rotation_euler': (math.radians(20) * e, 0, 0)} for s in 'LR'}}
 
 
 def wag(k):
