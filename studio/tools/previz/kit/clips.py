@@ -63,7 +63,8 @@ def clip(key, rec, facts, verb):
     f = facts.get(c['action'])
     if f is None: raise ClipError("%s: the clip %s's action %s is not in check/import.json: import the model again with --own" % (key, verb, c['action']))
     a0, fps = float(f['frames'][0]), float(f['fps'])
-    n = (f.get('cycle_frames') or f['frames'][1] - f['frames'][0]) if c['loop'] else f['frames'][1] - f['frames'][0]
+    whole = round(f['seconds'] * fps) if f.get('seconds') else f['frames'][1] - f['frames'][0]   # (frames: a record before #93 truncates them)
+    n = (f.get('cycle_frames') or whole) if c['loop'] else whole
     secs = f.get('cycle_seconds') if c['loop'] else None
     return dict(verb=verb, action=c['action'], a0=a0, a1=a0 + n, fps=fps, seconds=float(secs or n / fps), loop=bool(c['loop']),
                 layer=c.get('layer', 'base'), hold=bool(c.get('hold_last')), grounded=c.get('grounded', True),
@@ -110,30 +111,41 @@ def layout(plays, idle, dur, fps, xfade=XFADE):
     """the NLA strips for a figure's plays (play()'s dicts) over a scene of dur s at fps: [{track, verb, action, layer,
     start, stop (frames), a0, a1, scale, repeat, hold (a one-shot held on its last frame past its end), blend
     ('REPLACE'|'COMBINE'), keys [(frame, influence)] (base) or fade (frames, over)}], the base tracks first, each play's
-    own, in order. idle: the idle clip's play() (a gap's filler). Plain Python (test_clips.py)"""
+    own, in order. idle: the idle clip's play() (a gap's filler). A loop with its own t1 that a one-shot cuts (a base
+    act() during a walk) goes on after the one-shot, to its t1, in its own phase (its strip starts where it first did,
+    faded in where it comes back), so the animal never idles while its root glides; any other play the next one cuts
+    is over. Plain Python (test_clips.py)"""
     fr = lambda t: t * fps + 1
     base = [p for p in sorted((p for p in plays if p['layer'] != 'over'), key=lambda p: p['t0'])]
-    segs, cursor = [], 0.0
+    segs, cursor, cut = [], 0.0, None              # (play, start, stop, its strip's origin); the loop a one-shot cut
+
+    def fill(upto):
+        nonlocal cursor
+        if cut is not None and cut['t1'] > cursor + 1e-6 and upto > cursor + 1e-6:
+            r = min(cut['t1'], upto); segs.append((cut, cursor, r, cut['t0'])); cursor = r
+        if upto > cursor + 1e-6: segs.append((dict(idle, t0=cursor, t1=upto), cursor, upto, cursor)); cursor = upto
     for i, p in enumerate(base):
-        if p['t0'] > cursor + 1e-6: segs.append((dict(idle, t0=cursor, t1=p['t0']), cursor, p['t0']))
+        fill(p['t0'])
         nxt = base[i + 1]['t0'] if i + 1 < len(base) else dur
         e = end(p)
         stop = nxt if e is None or e >= nxt or p['hold'] else e
-        segs.append((p, p['t0'], stop)); cursor = max(cursor, stop)
-    if cursor < dur - 1e-6: segs.append((dict(idle, t0=cursor, t1=dur), cursor, dur))
-    segs = [(p, s, e) for p, s, e in segs if (e - s) * fps >= 0.5]       # (a play the next one starts with: never seen)
+        segs.append((p, p['t0'], stop, p['t0'])); cursor = max(cursor, stop)
+        if p['loop'] or p['hold']:                 # (a one-shot that ends by itself is an interruption: the loop it cut goes on)
+            cut = p if p['loop'] and p['t1'] is not None and p['t1'] > stop + 1e-6 else None
+    fill(dur)
+    segs = [x for x in segs if (x[2] - x[1]) * fps >= 0.5]             # (a play the next one starts with: never seen)
     out = []
-    for i, (p, s, e) in enumerate(segs):
+    for i, (p, s, e, o) in enumerate(segs):
         last = i == len(segs) - 1
         cover = e if last else min(dur, e + xfade)                      # the next play fades in over this one
         scale = (fps / p['fps']) / p['rate']; n = (p['a1'] - p['a0']) * scale
-        span = (cover - s) * fps
+        span = (cover - o) * fps
         rep = span / n if p['loop'] else min(1.0, span / n)
         held = not p['loop'] and span > n + 1e-6                          # past its end: its last frame, held
         inf = p['influence']
         keys = [(fr(s), 0.0), (fr(s + xfade), inf)] if i and s > 0 else [(fr(s), inf)]
         if held and not last: keys += [(fr(cover), inf), (fr(cover) + 1, 0.0)]
-        out.append(dict(track=i, verb=p['verb'], action=p['action'], layer='base', start=fr(s), stop=fr(s) + n * rep,
+        out.append(dict(track=i, verb=p['verb'], action=p['action'], layer='base', start=fr(o), stop=fr(o) + n * rep,
                         a0=p['a0'], a1=p['a1'], scale=scale, repeat=rep, hold=held, blend='REPLACE', keys=keys))
     for j, p in enumerate(q for q in plays if q['layer'] == 'over'):
         e = end(p); e = dur if e is None else min(dur, e)
@@ -348,6 +360,8 @@ def stand(fig, t, loc=None, facing=None, hands='side', spine=0.0, head=(0, 0)):
 
 
 def idle(fig, t0, t1, amount=1.0):
+    """idle from t0 to t1 at influence amount (at least MIN_IDLE): below 1 the rest is the rig's rest pose, so it
+    reads as a calmer idle only on a rig whose rest pose is a neutral standing one (the import's: the .blend at rest)"""
     e = _entry(fig)
     if _stand_in(e, 'idle'): return
     _add(fig, play(_clip(e, 'idle'), t0, t1, influence=max(MIN_IDLE, min(1.0, float(amount)))))
@@ -356,6 +370,7 @@ def idle(fig, t0, t1, amount=1.0):
 def walk(fig, path, t0, t1, gait='walk', settle=True, floor=0.0):
     """the root along the path, the gait's clip at the rate the path needs; settle: into idle by t1"""
     e = _entry(fig); arm = e['arm']; key = arm.name
+    if t1 <= t0: _stop('%s: walk() from %.2f s to %.2f s: its end must come after its start' % (key, t0, t1))
     if e.get('stand_in'): _root_path(arm, path, t0, t1, floor); return t1
     cl = _clip(e, gait)
     if not cl['stride']: _stop("%s: its %s clip has no stride: give it one with model.py clips --stride %s=<m>" % (key, gait, gait))
@@ -380,10 +395,13 @@ def turn(fig, t0, t1, facing):
     else: _add(fig, play(_clip(e, 'idle'), t0, t1))
 
 
-def sit(fig, t, seat, facing=None, floor=0.0):
-    """on the floor at seat (x, y[, z[, facing]]); refused on a seat's top: the clip sits on the floor"""
+def sit(fig, t, seat, facing=None, floor=0.0, humanoid=()):
+    """on the floor at seat (x, y[, z[, facing]]); refused on a seat's top: the clip sits on the floor. humanoid: the
+    humanoid sit's arguments the scene gave (hands, lean, feet_fwd, width): refused"""
     e = _entry(fig); key = e['arm'].name
     if _stand_in(e, 'sit'): return
+    if humanoid: _stop('%s (own rig): sit() plays its sit clip; %s %s a humanoid\'s: drop %s' % (
+        key, ', '.join(humanoid), 'is' if len(humanoid) == 1 else 'are', 'it' if len(humanoid) == 1 else 'them'))
     cl = _clip(e, 'sit')
     if len(seat) > 2 and seat[2] > floor + 0.05:
         _stop("%s's sit clip sits on the floor: give sit() a floor point (x, y), not a seat's top (%.2f m)" % (key, seat[2]))
@@ -426,6 +444,27 @@ def act(fig, t0, verb, t1=None, loop=None, layer=None):
     if _stand_in(e, 'act(%r)' % verb): return
     cl = _clip(e, verb)
     _add(fig, play(cl, t0, t1, loop=loop, layer=layer))
+
+
+def moves():
+    """every own rig's plays as the take's moves ({who, what, t}, the captions read them): a play to its own end, else
+    to the next base play or the scene's end"""
+    from .figures import FIGS
+    from .core import S
+    out = []
+    for n, e in FIGS.items():
+        if e.get('kind') != 'own' or e.get('stand_in'): continue
+        starts = sorted(p['t0'] for p in e['plays'] if p['layer'] != 'over')
+        for p in e['plays']:
+            t1 = end(p)
+            if t1 is None: t1 = next((t for t in starts if t > p['t0'] + 1e-6), S.dur)
+            out.append(dict(who=n, what=p['what'] or what(p), t=[round(p['t0'], 3), round(t1, 3)], clip=p['action']))
+    return out
+
+
+def own_note(fig, what_):
+    """stop on a helper that reads a humanoid's bones, for an own rig: "DOG (own rig): its eyes come with #94"""
+    if is_own(fig): _stop('%s (own rig): %s' % (_entry(fig)['arm'].name, what_))
 
 
 def record():

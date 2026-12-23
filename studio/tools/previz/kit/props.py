@@ -60,6 +60,8 @@ def _frame(origin, z, xhint):
 def attach(p, fig, bone, t=0.0, offset=None):
     """From t the prop rides on a bone of the figure (offset = a Matrix in the bone's head space). Earlier attachments switch
     off at t. While attached, keying p.rotation_euler turns it about its own origin."""
+    from .clips import own_note
+    own_note(fig, 'a prop rides its hold bone with #94 (attach)')
     p = prop(p) if isinstance(p, str) else p; arm = _fig(fig)[0]; f = F(t)
     if not fcurves(p):
         for p_ in ('location', 'rotation_euler', 'scale'): p.keyframe_insert(p_, frame=1)

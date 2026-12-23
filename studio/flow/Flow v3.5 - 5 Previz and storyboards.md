@@ -71,6 +71,7 @@ status: live
    - `figure()` gives every character the same plain grey mannequin at its cast height; no colour, no costumes, no designed objects;
    - the mannequins have eyes: two dark eyes, a nose and a brow, so where a figure looks reads in every panel. The eyes are fixed in the head, so a look is the head's turn;
    - a broader or slighter body is `figure('<TAG>', build=(<wide>, <deep>))`, or `"build"` in the people file. Never scale a rig for it;
+   - an animal or creature pinned as an own rig (`rig.kind: own`) is its model in grey, playing its own clips through the same helpers, and `act(<fig>, t, '<verb>')` plays a clip of its own; a move it has no clip for stops the script with a line ([[tools/previz/README.md]], Figures: Own rigs);
    - position, size, pose, camera, screen direction and the light sources stay: the room's lights come from its plan; add any other with the light helpers;
    - render with `--grey`: every surface one neutral grey, every light and glow white, in the same places at the same strength. Water and foam keep greys of their own: give them `grey('water')` and `grey('foam')`, or they take the ground's grey;
    - give designed objects simple stand-ins: boxes and cylinders (`prop_box`, `prop_cyl`, or plan furniture), with `glow` on a part that gives light. A screen inside the frame shows nothing, or grey;

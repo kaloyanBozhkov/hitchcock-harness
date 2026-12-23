@@ -68,3 +68,20 @@ def report(tag, t0, t1, trace=False):
           '%.3f m/s along the way (+ forward: the clip too slow; - back: too fast); clip rate %s' % (
               tag, t0, t1, out['steps'], out['slide_mean'], out['slide_worst'], match, out['root_mps'], '%.4fx' % rate if rate else '-'))
     return out
+
+
+def stall(tag, t0, t1):
+    """a loop that holds a frame at its wrap (a stall): every frame of a walk's steady part, the most any bone of the rig
+    turns from the frame before (armature space, degrees); a frame whose step is under a tenth of the median is a stall.
+    Prints STALL <tag> <t0>-<t1> s: the stalls (their frames), the smallest step and the median"""
+    e = FIGS[tag]; rig = e['rig']
+    lo, hi = F(t0 + clips.XFADE + 0.25), F(t1 - clips.XFADE - 0.25); prev, steps = None, []
+    for f in range(lo, hi + 1):
+        S.sc.frame_set(f); q = {pb.name: pb.matrix.to_quaternion() for pb in rig.pose.bones}
+        if prev is not None:
+            steps.append((max(math.degrees(prev[k].rotation_difference(v).angle) for k, v in q.items()), f))
+        prev = q
+    med = sorted(s for s, f in steps)[len(steps) // 2]; low = [f for s, f in steps if s < 0.1 * med]
+    print('STALL %s %.2f-%.2f s: %d stall frame(s)%s; the smallest step %.3f deg (frame %d), the median %.3f deg' % (
+        tag, t0, t1, len(low), (' at ' + ', '.join(map(str, low[:12]))) if low else '', min(steps)[0], min(steps)[1], med))
+    return low

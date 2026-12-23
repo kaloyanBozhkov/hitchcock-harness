@@ -4,7 +4,8 @@ hold and rate); a verb the table lacks and a humanoid move refused in one line n
 path, its stride and the figure's size, the WARN outside 0.6-1.6x and the refusal past 2.5x; and the NLA layout: the
 base never has a gap (idle before the first play, after a one-shot, to the end), a one-shot held on its last frame
 until the next play, every crossfade 0.25 s with the play before going on under it, the newer play on the higher track,
-an over strip (COMBINE) above every base track, a loop's repeat and a rate's scale.
+an over strip (COMBINE) above every base track, a loop's repeat and a rate's scale; a walk a one-shot cuts going on
+after it in its own phase, and a one-shot's length from its seconds.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_clips.py [-v]
 No Blender: the layout is plain Python."""
 import os, sys, unittest
@@ -19,9 +20,9 @@ REC = {'clips': {'idle': {'action': 'Idle', 'loop': True}, 'walk': {'action': 'W
                  'eat': {'action': 'Eat', 'loop': False}}}
 FACTS = {'Idle': {'frames': [1, 49], 'fps': 24.0, 'slot': 'OBroot', 'cycle_frames': 48, 'cycle_seconds': 2.0},
          'Walk': {'frames': [1, 24], 'fps': 24.0, 'slot': 'OBroot', 'cycle_frames': 24, 'cycle_seconds': 1.0},   # a loop point after its last frame
-         'Sit': {'frames': [1, 25], 'fps': 24.0, 'slot': 'OBroot', 'cycle_frames': None, 'cycle_seconds': None},
+         'Sit': {'frames': [1, 25], 'fps': 24.0, 'slot': 'OBroot', 'cycle_frames': None, 'cycle_seconds': None, 'seconds': 1.0},
          'Wag': {'frames': [1, 13], 'fps': 24.0, 'slot': 'OBroot', 'cycle_frames': 12, 'cycle_seconds': 0.5},
-         'Eat': {'frames': [0, 36], 'fps': 24.0, 'slot': 'OBroot', 'cycle_frames': None, 'cycle_seconds': None}}
+         'Eat': {'frames': [0, 36], 'fps': 24.0, 'slot': 'OBroot', 'cycle_frames': None, 'cycle_seconds': None, 'seconds': 1.5}}
 
 
 def cl(verb): return clips.clip('DOG', REC, FACTS, verb)
@@ -120,6 +121,28 @@ class Layout(unittest.TestCase):
         s = self.lay([clips.play(cl('eat'), 1.0), clips.play(cl('walk'), 1.5, 3.0), clips.play(cl('idle'), 1.5)])
         self.assertEqual([x['verb'] for x in s], ['idle', 'eat', 'idle'])                  # the walk the idle starts with: never seen
         self.assertAlmostEqual(s[1]['repeat'], (0.75 * FPS) / 36.0)                       # eat cut under the fade
+
+    def test_a_walk_a_one_shot_cuts_goes_on_after_it_in_its_phase(self):
+        """a base act() during a walk: the walk comes back after the one-shot, to its own end, its strip starting where the
+        walk first did (its phase kept), faded in where it comes back; never idle while the root glides"""
+        p = [clips.play(cl('idle'), 0.0), clips.play(cl('walk'), 1.0, 8.75), clips.play(cl('eat'), 3.0), clips.play(cl('idle'), 8.75)]
+        s = self.lay(p)
+        self.assertEqual([x['verb'] for x in s], ['idle', 'walk', 'eat', 'walk', 'idle'])
+        back = s[3]
+        self.assertEqual(back['start'], s[1]['start'])                                   # the same phase
+        self.assertEqual(back['keys'][:2], [(4.5 * FPS + 1, 0.0), (4.75 * FPS + 1, 1.0)])   # in after the eat's 1.5 s
+        self.assertAlmostEqual(back['repeat'], (9.0 - 1.0) * FPS / 24.0)                 # to the idle's fade
+        self.assertEqual(clips.gaps(s, 240), [])
+
+    def test_a_loop_the_next_play_replaces_is_over(self):
+        """a walk a stand cuts does not come back after a later one-shot"""
+        p = [clips.play(cl('walk'), 0.0, 8.0), clips.play(cl('idle'), 2.0), clips.play(cl('eat'), 4.0)]
+        self.assertEqual([x['verb'] for x in self.lay(p)], ['walk', 'idle', 'eat', 'idle'])
+
+    def test_a_one_shot_is_its_seconds_long(self):
+        """a one-shot's length is its seconds (frames as the samples run), not a record's truncated frames"""
+        f = dict(FACTS, Eat=dict(FACTS['Eat'], frames=[0, 27], seconds=28 / 24.0))
+        self.assertEqual(clips.clip('DOG', REC, f, 'eat')['a1'], 28.0)
 
     def test_an_over_play_is_combined_above_every_base_track(self):
         p = [clips.play(cl('walk'), 0.0, 4.0), clips.play(cl('wag'), 1.0, 3.0)]

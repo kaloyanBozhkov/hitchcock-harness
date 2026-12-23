@@ -196,6 +196,13 @@ class Creature(unittest.TestCase):
         self.assertEqual(meshfit.foot_names({'Toe1': (['toe', '1'], 0.3), 'Claw': (['claw'], 0.01)}, 1.0), ['Toe1'])
         self.assertEqual(meshfit.foot_names({'Claw': (['claw'], 0.01), 'Tip': (['tip'], 0.5)}, 1.0), ['Claw'])   # the floor
 
+    def test_frame_span_rounds_as_the_samples(self):
+        """an action's frames are the whole frames it is sampled at: the Fox's Run, 0 to 27.6, is 0 to 28 (#93: it was
+        recorded as [0, 27] while its 29 samples and its 28-frame cycle ran to 28)"""
+        self.assertEqual(meshfit.frame_span(0.0, 27.6), (0, 28))
+        self.assertEqual(meshfit.frame_span(1.0, 25.0), (1, 25))
+        self.assertEqual(meshfit.frame_span(0.4, 17.2), (0, 17))
+
     def test_planted_stride(self):
         """Four feet in an in-place walk of 25 frames: each on the floor half the cycle, sliding back 0.5 m over the
         cycle at the walk's speed while planted, swung forward in the air the other half"""

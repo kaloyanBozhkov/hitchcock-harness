@@ -182,6 +182,7 @@ What reuse asks of a script (scripts without `reuse=True` build every time):
 - the building does not depend on the mode or on `--res`, `--samples`, `--grey` (applied after the saved point);
 - `points` for `--project` as world points or specs: `('bone', 'ANNA', 'hand.R')`, `('tail', 'ANNA', 'hand.R')`,
   `('eyes', 'X')`, `('head', 'X')`, `('prop', 'LANTERN')`. A function (`lambda t: ...`) still works, but a `--project` run then builds.
+  An own rig's points are its own bones (`('bone', 'DOG', 'Head')`); its `eyes` and `head` come with #94 and stop the run with a line.
 
 ## Pose questions ask one figure, not the whole scene
 `eyes_world`, `head_world`, `bone_world`, `to_local`, `look_at`, `reach` and `turn` read one figure, not the whole scene: each
@@ -284,7 +285,8 @@ armature and its meshes under a kit Empty named the tag (`kit/cast.py` `own_figu
 the figure's height, and appends the clip table's actions (copies; the model file is never edited). The kit keys the
 Empty's place and turn (facing + 90, as a mannequin's) and plays the clips on the armature's NLA (`kit/clips.py`). In the
 previz the model's materials are the kit's grey (`grey('figure')`, an eye material `grey('eye')`), in beauty its own:
-the same mesh and the same clips in both, so the previz is the animation that renders. The take's JSON gets `clips`:
+the same mesh and the same clips in both, so the previz is the animation that renders. The rig keeps its own
+constraints and drivers (an IK rig plays its clips as it was made). The take's JSON gets `clips`:
 each own rig's plays (`walk (clip Walk, 1.1x)`) and digests of its strips and its root's keys, the same in both modes.
 The same helpers play its clips; a helper whose verb its clip table lacks stops the build with
 `previz kit: DOG has no 'lie' clip (its clips: idle, sit, walk, fly, wag): add one with model.py clips, or change the scene`,
@@ -293,18 +295,23 @@ in every mode, `--check` too:
 | helper | on an own rig |
 |---|---|
 | `stand(fig, t, loc, facing)` | places it; idle from t (`hands`, `spine` and `head` are a humanoid's: ignored, with one note) |
-| `idle(fig, t0, t1, amount)` | idle from t0 to t1, `amount` its influence (at least 0.3) |
+| `idle(fig, t0, t1, amount)` | idle from t0 to t1, `amount` its influence (at least 0.3; below 1 the rest is the rig's rest pose, which reads as a calmer idle only when that is a neutral stance, as the import saves it) |
 | `walk(fig, path, t0, t1, gait='walk', settle=True)` | the Empty along the path at a constant speed, facing along it (the mannequin's path maths); the gait's clip (`walk` or `run`) at the rate the path needs, `(length / seconds) / (stride x height / model height / cycle_seconds)`. Outside 0.6-1.6x `previz kit: WARN DOG walks at 2.3x its walk clip (4.0 m in 3.5 s): use gait='run' or give it longer`; past 2.5x refused with that line. `settle`: into idle over the last 0.25 s |
 | `turn(fig, t0, t1, facing)` | the Empty turned, eased; its `turn` clip, else its walk in place at a quarter rate (a shuffle), else idle |
-| `sit(fig, t, (x, y), facing)`, `lie(fig, t, (x, y), heading)` | placed there on the floor, its clip played (a `hold_last` one held until the next play). A seat's top is refused: `DOG's sit clip sits on the floor` |
+| `sit(fig, t, (x, y), facing)`, `lie(fig, t, (x, y), heading)` | placed there on the floor, its clip played (a `hold_last` one held until the next play). A seat's top is refused (`DOG's sit clip sits on the floor`), and so are a humanoid sit's `hands`, `lean`, `feet_fwd` and `width` |
 | `act(fig, t0, verb, t1=None, loop=None, layer=None)` | any clip by its verb, a custom one too: a one-shot its own length unless t1 is given, a loop to t1 or to the next play; an `over` clip (a tail's wag) adds onto the base |
 | `kneel`, `reach`, `head_turn`, `hands`, `grip`, `touch` | refused: `previz kit: DOG (own rig) has no kneel: its clips are idle, sit, walk, fly, wag. Add a clip, or use act()` |
-| `look_at`, the facts, a shot's focus, `--project`, `--mannequin`, `hold` | #94 (story 76c): a WARN, or left out of them, for now |
+| `look_at`, the facts, a shot's focus, `--project`'s head and hips, `--mannequin`, `hold` | #94 (story 76c): a WARN, or left out of them, for now |
+| `head_world`, `eyes_world`, `focus_target`, `attach`, `pose_bone`, `tgt` | stop the run with a line (`previz kit: DOG (own rig): its eyes come with #94 (eyes_world)`); `bone_world(fig, bone, t)` reads its own armature's bones |
 
 Playback: each helper adds a play; the NLA is laid out again from the plays (`clips.layout()`, plain Python, tested in
 `test_clips.py`). The base has a track per play, the newer above, each fading in over 0.25 s (its keyed influence) while
 the one before goes on under it; a gap, before the first play too, is idle, so the character never stands in its rest
-pose; a one-shot is held on its last frame under the next play's fade, and a `hold_last` one until the next play. An
+pose; a one-shot is held on its last frame under the next play's fade, and a `hold_last` one until the next play. A
+loop with its own end that a one-shot cuts (a base `act()` during a walk) goes on after it, in its own phase, to that
+end: the animal never idles while its root glides. A loop whose loop point is a frame after its last (`loop_point:
+after`) gets a closing key there on the appended copy (the first frame's value on every curve), so it never holds its
+last frame for one at the wrap. Each play is in the take's `moves` too (`walk (clip Walk, 1.1x)`), for the captions. An
 `over` play is a COMBINE strip above every base track, fading in and out over 0.25 s. Every strip plays its action
 through the slot `check/import.json` recorded (`OBQuadRig`, `OBroot` for a glTF, `OBSlot` for an FBX), one cycle of a
 loop (its first frame to `cycle_frames` on) repeated.
@@ -397,7 +404,7 @@ A film's scene script lives in `$FILM/previz/scenes/` and reaches the kit five f
 | `--check [--shots 1,2]` | three frames per cut -> `check/shotNN-<id>-<t>.png`, the in_frame check, the sight check (named faces covered or too small, hands in use out of frame or covered: `SIGHT CHECK ok` or WARN lines), `<G>-previz.blend`. Sheet: `.venv/bin/python tools/previz/sheet.py <check dir> <out.jpg>` |
 | `--panels [--version v1] [--only 1,3] [--panel-start N] [--panel-times "id:t,..."]` | `storyboard/<version>/panels/NN-shot<id>-<t>.png`, `panels.json`, `board.json` (written unless a hand-made one is there), the shots file |
 | `--plate <id> <t>` | the empty set through that shot's camera (figures and what they hold hidden) -> `plates/`, with the camera beside it (`<plate>.json`: position, yaw, pitch, lens) for views.md |
-| `--project <id> t1,t2` | prints `PROJECT {...}`: where each figure's head and hips and each `points` entry land (x, y from top-left 0..1, depth) |
+| `--project <id> t1,t2` | prints `PROJECT {...}`: where each figure's head and hips and each `points` entry land (x, y from top-left 0..1, depth); an own rig's head and hips are left out until #94 (give its bones as points) |
 | `--mannequin [--mq-time t]` | close-ups and full views of every figure at t, the set hidden -> `check/mq-<name>-<view>.png` |
 | `--facts` | only the scene's facts -> `<G>-facts.json` (nothing rendered, fast lane; `--check`, `--panels` and the take write them too) |
 | `--shots-file` | only the shots file |

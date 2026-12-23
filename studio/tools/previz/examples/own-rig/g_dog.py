@@ -5,7 +5,12 @@ it has no turn clip), sits, looks (#94: a WARN), and stands again. The film is t
 copied into the film when it has none. Without a pin DOG is the stand-in from its bounds (figure(own=True, size=...)).
     python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/examples/own-rig/g_dog.py -- --film <film> \\
         [--beauty draft] [--check | --facts | --res 270] [--feet] [--try <refusal>]
---feet prints the walk's FEET line (feet.py) and stops. --try adds one call the kit refuses or warns about, before the
+--feet prints the walk's FEET line (feet.py) and stops; --stall its STALL line (a frame held at the loop's wrap).
+The film (the golden's too: fixtures/golden/g_dog.json), made the same each time, from the studio folder through the runner:
+    blender --script tools/blender/fixtures/own-rig/quad.py -- --out <film>/cast/C01-quad/model/source [--short]
+    blender --script tools/blender/import_model.py -- --film <film> --cid C01 --source quad.glb --height 0.6 --style cute --own
+    and <film>/blender/cast.json: {"cast": {"DOG": {"cid": "C01", "version": 1}}}
+(--short: a Walk whose loop point is a frame after its last.) --try adds one call the kit refuses or warns about, before the
 rest: kneel, reach, head_turn, hands, grip (a humanoid's moves), fetch (act() with a verb it has no clip for), lie (a kit
 verb it has no clip for), seat (a sit on a seat's top), fast (4 m in 1 s: refused past 2.5x), warn (4 m in 3.5 s:
 2.3x, a WARN), act (act() on the humanoid BEN)."""
@@ -43,9 +48,11 @@ sit(dog, 11.0, B)                                           # on the floor where
 look_at(dog, 12.0, (5.2, 4.5, 0.4))                         # #94: a WARN for now
 stand(dog, 13.0)
 
-if has('--feet'):
+if has('--feet') or has('--stall'):
     import feet
-    feet.report('DOG', 1.0, 9.0, trace=has('--trace')); sys.exit(0)
+    if has('--feet'): feet.report('DOG', 1.0, 9.0, trace=has('--trace'))
+    if has('--stall'): feet.stall('DOG', 1.0, 9.0)
+    sys.exit(0)
 
 shot('1', 0.0, 9.0, 84, (3.2, -0.6, 0.9), (3.2, 2.5, 0.3), in_frame=['DOG'])
 shot('2', 9.0, 14.0, 47, (7.4, 2.0, 0.6), (5.2, 2.5, 0.3), in_frame=['DOG'])

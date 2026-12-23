@@ -251,7 +251,8 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
     its armature (data's rig.armature) and meshes (the root's tree; anything else in the file is left out), renamed <KEY>.root, <KEY>.rig and <KEY>.model.<name>; the root parented
     to the figure's armature, its basis diag(k) (metres to body units) times the import's N (on the root already); every
     constraint and driver on the foreign pose bones removed (a Rigify DEF chain stops following its controls); the grey parts
-    hidden. Returns the foreign armature. No bone-map logic: retarget() is path C's. kind: the record's, for the lines"""
+    hidden. Returns the foreign armature. No bone-map logic: retarget() is path C's. kind: the record's; an own rig keeps
+    its constraints and drivers (its IK plays its clips) and the line says how many"""
     import bpy
     from mathutils import Matrix
     name = (data.get('rig') or {}).get('armature')
@@ -276,14 +277,17 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
     root.matrix_basis = Matrix.Diagonal((k, k, k, 1.0)) @ N
     root.hide_render = rig.hide_render = True; rig.hide_viewport = False; rig.data.pose_position = 'POSE'
     root['beauty_hidden'] = rig['beauty_hidden'] = True
-    n = 0
-    for pb in rig.pose.bones:
-        for c in list(pb.constraints): pb.constraints.remove(c); n += 1
-    ad = rig.animation_data
-    for d in [d for d in ad.drivers if d.data_path.startswith('pose.bones')] if ad else []: ad.drivers.remove(d); n += 1
+    n = 0; ad = rig.animation_data
+    if kind == 'own':                   # its own IK and drivers play its clips: kept
+        n = sum(len(pb.constraints) for pb in rig.pose.bones) + (len([d for d in ad.drivers if d.data_path.startswith('pose.bones')]) if ad else 0)
+    else:
+        for pb in rig.pose.bones:
+            for c in list(pb.constraints): pb.constraints.remove(c); n += 1
+        for d in [d for d in ad.drivers if d.data_path.startswith('pose.bones')] if ad else []: ad.drivers.remove(d); n += 1
     g = _hide_grey(arm, key)
     print('previz kit: %s: %s swapped in (%s, its own rig %s, %d bones, %d mesh%s); %d grey parts hidden; %d of its own '
-          'constraints and drivers removed' % (key, label, kind, name, len(rig.pose.bones), len(meshes), '' if len(meshes) == 1 else 'es', g, n))
+          'constraints and drivers %s' % (key, label, kind, name, len(rig.pose.bones), len(meshes), '' if len(meshes) == 1 else 'es', g, n,
+                                          'kept' if kind == 'own' else 'removed'))
     return rig
 
 
@@ -303,7 +307,8 @@ def own_facts(key, model):
 def own_figure(key, model, height):
     """an own rig's figure (#76, story 76b): a kit Empty named key, scaled height / 1.70 as a humanoid's armature, with
     the version's <CID>-root, armature and meshes under it (swap_rig(): the root's basis diag(1.70 / model height) times
-    the import's N, so the model stands at height); the clip table's actions appended (copies, <KEY>.<action>), the
+    the import's N, so the model stands at height); the clip table's actions appended (copies, <KEY>.<action>; a loop
+    whose loop point is a frame after its last closed there, close_loop()), the
     armature's NLA on and empty. In the previz (no --beauty) every material of its meshes is the kit's grey('figure'),
     one whose name says eye grey('eye'); in beauty its own. Returns (root, armature, {verb: action}, the clip facts)"""
     import bpy
@@ -319,7 +324,10 @@ def own_figure(key, model, height):
         miss = sorted(set(want) - set(src.actions)); dst.actions = [a for a in want if a in src.actions]
     if miss: raise CastError('%s: %s has no action %s (its clip table names it)' % (key, os.path.basename(blend), ', '.join(miss)))
     got = dict(zip(want, dst.actions))
-    for a, act in got.items(): act.name = '%s.%s' % (key, a)
+    for a, act in got.items():
+        act.name = '%s.%s' % (key, a)
+        f = facts[a]
+        if f.get('loop_point') == 'after' and f.get('cycle_frames'): close_loop(act, f['frames'][0], f['frames'][0] + f['cycle_frames'])
     ad = rig.animation_data or rig.animation_data_create(); ad.action = None; ad.use_nla = True
     for t in list(ad.nla_tracks): ad.nla_tracks.remove(t)
     if not beauty():
@@ -329,6 +337,23 @@ def own_figure(key, model, height):
                 sl.material = grey('eye') if sl.material is not None and 'eye' in sl.material.name.lower() else grey('figure')
             if not o.material_slots: o.data.materials.append(grey('figure'))
     return root, rig, {v: got[c['action']] for v, c in clips.items()}, facts
+
+
+def action_curves(act):
+    """every F-curve of an action: Blender 5's slotted layers' channel bags, else the legacy list"""
+    try: return list(act.fcurves)
+    except AttributeError: pass
+    return [fc for ly in act.layers for st in ly.strips for cb in st.channelbags for fc in cb.fcurves]
+
+
+def close_loop(act, a0, at):
+    """a loop whose loop point is a frame after its last (check/import.json loop_point after): a key at its loop point
+    on every curve, holding the first frame's value, so a strip repeating to there turns back to the first pose instead
+    of holding the last frame for one (a stall a cycle). On the appended copy only; the model file is never edited"""
+    for fc in action_curves(act):
+        if not fc.keyframe_points or fc.keyframe_points[-1].co[0] >= at - 1e-6: continue
+        fc.keyframe_points.insert(at, fc.evaluate(a0), options={'FAST'})
+        fc.update()
 
 
 def rest_correction(key, model):

@@ -167,7 +167,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     if has('--build'): print('BUILD DONE', G); sys.exit(0)
     from . import cast as _cast
     if _cast.beauty(): _cast.bake_all()   # beauty: each bound rig of its own baked to keys once per take (path C), before any mode
-    moves = _norm_moves(moves); lines = _norm_lines(lines)
+    from . import clips as _clips
+    moves = _norm_moves(list(moves or []) + _clips.moves()); lines = _norm_lines(lines)   # (an own rig's plays: walk (clip Walk, 1.1x))
     if has('--panel-times'):
         panels = [(x.split(':')[0], float(x.split(':')[1])) for x in arg('--panel-times').split(',')]
     if panels is None: panels = [(SHOTS[i]['id'], round(tt, 2)) for lab, i, t0, t1 in PLAN for tt in (t0 + 0.1, (t0 + t1) / 2, t1 - 0.1)]
@@ -282,7 +283,6 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
                 moves=moves, lines=lines, script=os.path.abspath(sys.argv[sys.argv.index('-P') + 1]) if '-P' in sys.argv else None,
                 built_from=facts['built_from'])
     if _cast.RIGGED: data['rigs'] = {k_: r_['baked'] for k_, r_ in _cast.RIGGED.items()}   # path C: each bake's follow and keys digest
-    from . import clips as _clips
     own = _clips.record()
     if own: data['clips'] = own              # an own rig's plays and its strips' and root keys' digests (#76)
     data.update(extra or {})

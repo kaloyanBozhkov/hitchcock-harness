@@ -179,6 +179,7 @@ def fix_scaled_builds():
     return fixed
 def focus_target(fig):
     """an empty between the figure's eyes, riding its head: a camera focuses on it (the kit's default focus for a face)"""
+    _clips.own_note(fig, 'its eyes come with #94 (a focus on them)')
     arm = _fig(fig)[0]; nm = arm.name + '-focus'
     o = bpy.data.objects.get(nm)
     if o is None:
@@ -232,10 +233,11 @@ def fig_objects():
 # ---------------------------------------------------------------- keyers (FRAMES)
 def pose_bone(fig, b, f, rx=0, ry=0, rz=0):
     """key a bone's rotation (deg) at FRAME f. spine/neck/head: rx + = bend forward (nod down), ry + = turn to the figure's left"""
+    _clips.own_note(fig, "pose_bone() keys a kit bone; an own rig plays its clips (act())")
     arm = _fig(fig)[0]; pb = arm.pose.bones[b]; pb.rotation_euler = (math.radians(rx), math.radians(ry), math.radians(rz)); pb.keyframe_insert('rotation_euler', frame=f)
 def tgt(T, key, f, loc):
     """key an IK target / pole (local body coords) at FRAME f. T: the targets dict, or the figure"""
-    if not isinstance(T, dict): T = _fig(T)[1]
+    if not isinstance(T, dict): _clips.own_note(T, "tgt() keys a kit IK target; an own rig has none (it plays its clips: act())"); T = _fig(T)[1]
     T[key].location = loc; T[key].keyframe_insert('location', frame=f)
 def place(fig, f, loc, rot_deg, unwrap=True):
     """key the figure's root (between the feet on the floor at rest) at FRAME f: world loc, rotation (deg; z = facing + 90).
@@ -273,7 +275,7 @@ def clear_probes():
 def _rig(arm, f):
     """the figure evaluated at FRAME f in its side scene (an evaluated copy: .matrix_world, .pose), or None when it cannot be
     asked alone (a parent, or a constraint that reaches outside its own targets): then the caller sets the scene's frame"""
-    if not FAST_POSE or arm.parent is not None or arm.constraints: return None
+    if not FAST_POSE or arm.parent is not None or arm.constraints or arm.type != 'ARMATURE': return None   # (an own rig's root)
     p = PROBES.get(arm.name)
     try:
         ok = p is not None and p[0].name in bpy.data.scenes
@@ -299,13 +301,21 @@ def _world_at(arm, f):
 def head_world(fig, t, up=None, fwd=None):
     """world point on the head at t: up from the top of the neck along the head, fwd toward the face (body units; default
     the head's centre, 0.11 up on the mannequin, from the figure's proportions)"""
+    _clips.own_note(fig, 'its head comes with #94 (head_world)')
     arm = _fig(fig)[0]; c_ = _body(arm)['head_c']; e = _rig(arm, F(t))
     if e is None: S.sc.frame_set(F(t)); e = arm
     return e.matrix_world @ e.pose.bones['head'].matrix @ Vector((0, c_[0] if up is None else up, c_[1] if fwd is None else fwd))
 def eyes_world(fig, t):
     """the point between the eyes at t (focus and look targets)"""
+    _clips.own_note(fig, 'its eyes come with #94 (eyes_world)')
     e_ = _body(fig)['eyes']; return head_world(fig, t, up=e_[0], fwd=e_[1])
 def bone_world(fig, bone, t, tail=False):
+    """a bone's head (or tail) in the world at t; an own rig's bones are its own armature's (rig.armature's names)"""
+    if _clips.is_own(fig):
+        r = FIGS[_fig(fig)[0].name].get('rig')
+        if r is None: _clips.own_note(fig, 'a stand-in has no bones (bone_world)')
+        if bone not in r.pose.bones: sys.exit('previz kit: %s (own rig) has no bone %s (its bones: check/import.json rig.bones)' % (fig_name(fig), bone))
+        S.sc.frame_set(F(t)); pb = r.pose.bones[bone]; return r.matrix_world @ (pb.tail if tail else pb.head)
     arm = _fig(fig)[0]; e = _rig(arm, F(t))
     if e is None: S.sc.frame_set(F(t)); e = arm
     pb = e.pose.bones[bone]; return e.matrix_world @ (pb.tail if tail else pb.head)
@@ -364,7 +374,9 @@ def sit(fig, t, seat, facing=None, lean=0.0, feet_fwd=0.42, width=0.11, hands='l
     """seated at t: seat = (x, y, cushion top[, facing]) under the pelvis (R.seat('chair') gives all four); facing = compass deg
     (default the seat's); lean = spine deg (+ forward). The thighs rest on the cushion. A figure with proportions whose legs
     cannot reach the floor lets its feet hang."""
-    if _clips.is_own(fig): return _clips.sit(fig, t, seat, facing, floor)
+    if _clips.is_own(fig):
+        given = [n_ for n_, v, d in (('hands', hands, 'lap'), ('lean', lean, 0.0), ('feet_fwd', feet_fwd, 0.42), ('width', width, 0.11)) if v != d]
+        return _clips.sit(fig, t, seat, facing, floor, given)
     arm, T = _fig(fig); s = arm.scale[0]; f = F(t); P = _body(arm)
     if facing is None:
         if len(seat) < 4: raise ValueError('sit(): give facing, or a seat from R.seat(name)')
