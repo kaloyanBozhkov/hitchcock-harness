@@ -631,7 +631,7 @@ def _aim(e, t, point, hold):
         lead['look'] = was; lead.keyframe_insert('["look"]', frame=f0)
     lead['look'] = 1.0; lead.keyframe_insert('["look"]', frame=f)
     for bn, tg, c in rig: c.mute = True
-    upd(); h0, ey0, g0 = _gaze(e)
+    upd(); ey0, g0 = _gaze(e)[1:]
     pbs = {bn: e['rig'].pose.bones[bn] for bn, tg, c in rig}
     R = e['rig'].matrix_world; axes = {bn: (R.to_3x3() @ pbs[bn].matrix.to_3x3() @ Vector(dict(AXES)[c.track_axis])).normalized() for bn, tg, c in rig}
     pivots = {bn: R @ pbs[bn].head for bn, tg, c in rig}
