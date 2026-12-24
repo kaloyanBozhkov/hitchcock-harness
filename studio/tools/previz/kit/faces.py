@@ -117,7 +117,8 @@ def _read(path):
 
 
 def spoken(B):
-    """{cid: its cue file's data}, for the characters in the scene who speak, and {cid} of those who speak off screen; Refused"""
+    """{tag: its cue file's data}, for the characters in the scene who speak, and {cid} of those who speak off screen; Refused.
+    Of two tags with one model the one a line names speaks (who CUTE BAKER is CUTE_BAKER), else the first"""
     from .beauty import Refused
     if not B.lines: return {}, set()
     d = os.path.join(B.folder, 'blender'); T = _read(os.path.join(d, '%s-dialogue.json' % B.gen))
@@ -129,7 +130,8 @@ def spoken(B):
     try:
         with open(os.path.join(d, T['wav']), 'rb') as fh: sha1 = hashlib.sha1(fh.read()).hexdigest()
     except OSError: raise Refused('the dialogue track %s is missing: %s' % (T['wav'], again))
-    here = {m['cid']: (tag, m) for tag, m in B.models.items()}; out = {}
+    named = {l['who'].replace(' ', '_') for l in T['lines']}; here = {}; out = {}
+    for tag, m in sorted(B.models.items(), key=lambda x: x[0] not in named): here.setdefault(m['cid'], (tag, m))
     for cid in sorted({l['character'] for l in T['lines']} & set(here)):
         tag, m = here[cid]; name = '%s-mouth-%s.json' % (B.gen, cid); C = _read(os.path.join(d, name))
         if (m['data'].get('face') or {}).get('mouth') in (None, 'none'):
@@ -137,7 +139,7 @@ def spoken(B):
         if C is None: raise Refused('%s speaks and has no mouth cues (%s): run tools/blender/lipsync.py --id %s' % (tag, name, B.gen))
         if C['wav_sha1'] != sha1 or (C['fps'], C['frames']) != (B.fps, B.frames):
             raise Refused('%s\'s mouth cues (%s) are not this dialogue track\'s: run tools/blender/lipsync.py --id %s again' % (tag, name, B.gen))
-        out[cid] = C
+        out[tag] = C
     return out, {str(l['character']) for l in T['lines']} - set(here)
 
 
@@ -196,7 +198,7 @@ def apply(B):
     cues, off = spoken(B); st = B.style['face']; cuts = [F(p[2]) for p in PLAN[1:]]; taken, modes = set(), ['none']
     if off: print('previz kit: %s speak%s off screen: no model of theirs in the scene, so no mouth moves' % (', '.join(sorted(off)), 's' * (len(off) == 1)))
     for tag, m in B.models.items():
-        face = m['data'].get('face') or {}; C = cues.get(m['cid']); n = shut = 0; said = ['X'] * B.frames
+        face = m['data'].get('face') or {}; C = cues.get(tag); n = shut = 0; said = ['X'] * B.frames
         if face.get('mouth') not in (None, 'none'):
             said, shown = play(face, C, B.fps, B.frames, st['min_hold_frames']); key_mouth(face, m['meshes'], shown); n = len(changes(shown)) - 1
             if C: modes.append(C['mode'])
@@ -205,5 +207,5 @@ def apply(B):
             key_blinks(face, m['meshes'], [int(any(b <= f < b + shut for b in at)) for f in range(1, B.frames + 1)])
             taken |= {f for b in at for f in range(b - gap, b + shut + gap)}; shut = len(at)
         print('previz kit: %s: the mouth changes %d times (%s), %d blink%s' % (tag, n, C['mode'] if C else 'at rest: no line', shut, 's' * (shut != 1)))
-    paths = [os.path.relpath(os.path.join(B.folder, 'blender', '%s-mouth-%s.json' % (B.gen, c)), S.film_dir) for c in sorted(cues)]
+    paths = [os.path.relpath(os.path.join(B.folder, 'blender', '%s-mouth-%s.json' % (B.gen, c)), S.film_dir) for c in sorted(B.models[t]['cid'] for t in cues)]
     return dict(mode=max(modes, key=MODES.index), cues=paths)

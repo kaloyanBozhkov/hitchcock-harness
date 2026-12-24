@@ -135,7 +135,7 @@ class Files(unittest.TestCase):
         for w in words: self.assertIn(w, str(e.exception))
 
     def test_read(self):
-        self.assertEqual(faces.spoken(self.B), ({'C01': self.cues}, set()))
+        self.assertEqual(faces.spoken(self.B), ({'BAKER': self.cues}, set()))
         self.B.lines = []
         self.assertEqual(faces.spoken(self.B), ({}, set()))                                 # no line: no file is asked for
 
@@ -155,6 +155,12 @@ class Files(unittest.TestCase):
     def test_a_speaker_without_a_mouth(self):
         for face in (None, {'mouth': 'none', 'blink': 'none'}):
             self.B.models['BAKER']['data'] = {'face': face}; self.refused('BAKER speaks, and its model C01 v4 has no mouth')
+
+    def test_two_figures_with_one_model(self):
+        """the one a line names speaks, whichever was made first; else the first; never both"""
+        baker = self.B.models['BAKER']
+        self.B.models = {'TWIN': baker, 'BAKER': baker}; self.assertEqual(list(faces.spoken(self.B)[0]), ['BAKER'])
+        self.B.models = {'TWIN': baker, 'OTHER': baker}; self.assertEqual(list(faces.spoken(self.B)[0]), ['TWIN'])
 
     def test_a_voice_off_screen(self):
         self.B.models = {}
