@@ -88,15 +88,18 @@ export function LostLine({ lost }: { lost?: Lost }) {
 }
 
 /** Scrolls something of a Workshop page into view, as little as it takes, clear of the bar at the foot (which is drawn over the
- *  page) and of the header; and puts the keyboard there when asked. */
-export function bringIntoView(el: HTMLElement | null | undefined, focus = false): void {
+ *  page) and of the header; and puts the keyboard there when asked. `top`: to the top of the page, for a place that is gone to. */
+export function bringIntoView(el: HTMLElement | null | undefined, focus = false, top = false): void {
   if (!el) return;
   const bar = document.querySelector<HTMLElement>('[data-decide]');
   if (!bar?.contains(el)) {
-    el.style.scrollMarginBottom = `${(bar?.offsetHeight ?? 0) + 16}px`;
+    // on a phone the page also runs on behind the message box, which its padding makes room for
+    const page = el.closest('main');
+    const under = page ? Math.max(bar ? page.getBoundingClientRect().bottom - bar.getBoundingClientRect().top : 0, Number.parseFloat(getComputedStyle(page).paddingBottom) || 0) : 0;
+    el.style.scrollMarginBottom = `${Math.round(under) + 16}px`;
     el.style.scrollMarginTop = '16px';
     const tall = el.offsetHeight > window.innerHeight * 0.6;
-    el.scrollIntoView({ block: tall ? 'start' : 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    el.scrollIntoView({ block: tall || top ? 'start' : 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   if (focus) el.focus({ preventScroll: true });
 }

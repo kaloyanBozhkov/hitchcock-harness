@@ -24,10 +24,10 @@ const roundWords = (round: string): string => (/^r?\d+$/.test(round) ? `Round ${
 export const voicesWords = (n: number): string => (n === 1 ? '1 voice' : `${n} voices`);
 
 /** To the voice card, the keyboard with it. */
-export const goToVoices = (): void => bringIntoView(document.querySelector<HTMLElement>('[data-voice-card]'), true);
+export const goToVoices = (): void => bringIntoView(document.querySelector<HTMLElement>('[data-voice-card]'), true, true);
 
 /** To a round that is ready to hear, once the fold it may be in has opened. */
-export const goToRound = (round: string): void => { setTimeout(() => bringIntoView(document.querySelector<HTMLElement>(`[data-voice-round="${CSS.escape(round)}"]`), true), 260); };
+export const goToRound = (round: string): void => { setTimeout(() => bringIntoView(document.querySelector<HTMLElement>(`[data-voice-round="${CSS.escape(round)}"]`), true, true), 260); };
 
 /** The voice in the preset's facts: its name to hear, or that there is none, or none a film would use. */
 export function PresetVoice({ voice }: { voice?: WorkshopVoice }) {
@@ -108,15 +108,20 @@ function LibraryList({ id, of, ...pick }: Pick & { id: string; of?: string }) {
   return <Voices options={data.voices.map((o) => ({ ...o, current: o.of && o.of === of ? true : undefined }))} label="Voices in the library" none={data.voices.length ? 'No voice in the library can be a default voice.' : 'No voices in the library yet. A voice picked in a film lands there.'} {...pick} />;
 }
 
-/** How far a round of voices has come, in the server's words; undefined when none is under way. */
-export function roundUnderWay(view: WorkshopView): { state: 'asked' | 'priced' | 'making'; words: string } | undefined {
-  const count = (list: { kind: string; voices?: string[] }[]) => { const v = list.filter((j) => j.kind.startsWith('voice')); return v.length ? v.reduce((n, j) => n + (j.voices?.length ?? 1), 0) : 0; };
-  const making = count(view.jobs.answered.filter((j) => j.state === 'given' || j.state === 'making'));
+/** How far a round of voices has come, in the server's words and as the rows at the top of the page have it; undefined when
+ *  none is under way. After `asked` and `failed` the owner may ask again. */
+export function roundUnderWay(view: WorkshopView): { state: 'asked' | 'priced' | 'given' | 'making' | 'failed'; words: string } | undefined {
+  const count = (list: { kind: string; voices?: string[] }[]) => list.filter((j) => j.kind.startsWith('voice')).reduce((n, j) => n + (j.voices?.length ?? 1), 0);
+  const inState = (...of: string[]) => count(view.jobs.answered.filter((j) => of.includes(j.state)));
+  const making = inState('making');
   if (making) return { state: 'making', words: `${voicesWords(making)} ${making === 1 ? 'is' : 'are'} being made. You can hear ${making === 1 ? 'it' : 'them'} here in a minute or two.` };
+  const given = inState('given');
+  if (given) return { state: 'given', words: `You said yes to ${voicesWords(given)}. ${given === 1 ? 'It shows' : 'They show'} here once Alma has had ${given === 1 ? 'it' : 'them'} made.` };
   const priced = count(view.jobs.prices);
   if (priced) return { state: 'priced', words: `The price of ${voicesWords(priced)} waits for your yes, at the top of this page.` };
   const asked = view.voice?.asked;
-  return asked && { state: 'asked', words: `Alma was asked for voices at ${new Date(asked.at).toTimeString().slice(0, 5)}. Their price shows at the top of this page first; nothing is paid before your yes.` };
+  if (asked) return { state: 'asked', words: `Alma was asked for voices at ${new Date(asked.at).toTimeString().slice(0, 5)}. Their price shows at the top of this page first; nothing is paid before your yes.` };
+  return inState('failed', 'unknown', 'changed') ? { state: 'failed', words: 'The voices you said yes to were not all made: the top of this page says why.' } : undefined;
 }
 
 /** New voices to hear, as a row of the waiting area at the top of the page; undefined with none. A price and voices being
@@ -163,7 +168,7 @@ export function VoiceCard({ view, busy, error, others, setOthers, onUse, onAsk }
   const pick = { busy, onUse: press, asking };
   const count = rounds.reduce((n, r) => n + r.options.filter((o) => !o.refused).length, 0);
   const list = (r: (typeof rounds)[number]) => <Voices options={r.options} label={`Voices of ${roundWords(r.round).toLowerCase()}`} none="None of these can be the default." {...pick} />;
-  const again = under?.state === 'asked';
+  const again = under?.state === 'asked' || under?.state === 'failed';
   return (
     <Card data-voice-card="" tabIndex={-1} aria-label="Voice" className="flex flex-col gap-3.5 px-4 py-3.5 outline-none focus-visible:border-edge-strong">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -192,7 +197,7 @@ export function VoiceCard({ view, busy, error, others, setOthers, onUse, onAsk }
 
       {under && <p ref={status} tabIndex={-1} role="status" data-voices-state={under.state} className="m-0 text-[12.5px] leading-normal text-sub outline-none">{under.words}</p>}
       <div className="flex flex-wrap gap-2">
-        {(!under || again) && <Btn aria-expanded={open === 'ask'} disabled={!!busy || !!blocked} title={blocked} onClick={() => flip('ask')}>{again ? 'Ask again' : voice.rounds.length ? 'Ask for more voices' : 'Ask for voices'}</Btn>}
+        {(!under || again) && <Btn aria-expanded={open === 'ask'} disabled={!!busy || !!blocked} title={blocked} onClick={() => flip('ask')}>{under?.state === 'asked' ? 'Ask again' : voice.rounds.length ? 'Ask for more voices' : 'Ask for voices'}</Btn>}
         <Btn aria-expanded={open === 'library'} disabled={!!busy} onClick={() => flip('library')}>From the library</Btn>
       </div>
       {blocked && <p className="m-0 text-[12px] leading-normal text-sub">No new voices for now. {blocked}</p>}
