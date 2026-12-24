@@ -245,7 +245,7 @@ async function main(): Promise<void> {
   const line = log().at(-1) as { decision: string; v: number; model: string; origin: Record<string, string> };
   check('approve v2, an older one: approved, films get v2', r.status === 200 && r.body.view?.preset?.v === 2 && r.body.view.versions.find((x) => x.v === 2)?.current === true && r.body.view.status === 'in review', r.body.error);
   check('…logged with where the click came from, and no cookie', line.decision === 'clicked' && /^sha256:[0-9a-f]{64}$/.test((line as { files?: string }).files ?? '') && line.v === 2 && line.model === id && line.origin['sec-fetch-site'] === 'same-origin' && line.origin['sec-fetch-mode'] === 'cors' && line.origin.origin === PAGE.origin && line.origin.referer === PAGE.referer && line.origin['user-agent'] === 'Safari' && !JSON.stringify(line).includes('secret'), line);
-  check('…the preset card\'s facts, and no voice yet', JSON.stringify(r.body.view?.preset) === JSON.stringify({ v: 2, style: { id: 'cute', version: 2 }, height: 1.1, rig: null, face: null, voice: null, ready: true }), r.body.view?.preset);
+  check('…the preset card\'s facts, and no voice yet', JSON.stringify(r.body.view?.preset) === JSON.stringify({ v: 2, style: { id: 'cute', version: 2 }, height: 1.1, rig: null, face: null, voice: null, castable: true, ready: true }), r.body.view?.preset);
   check('…a press stands behind it, and the owner has decided: nothing waits', !r.body.view?.versions.some((x) => x.noClick) && !r.body.view?.waits && !(await workshopList()).models.find((m) => m.id === id)!.waits);
   check('…nothing was sent to Alma', told().length === messages);
   check('approve it again: 409', (await press('approve', { v: 2 })).status === 409);
@@ -553,8 +553,8 @@ async function main(): Promise<void> {
   const crafted = async (change: (q: Run & { items: unknown[] }) => void) => { const q = JSON.parse(afterYes) as Run & { items: unknown[] }; change(q); writeFileSync(quoteFile, JSON.stringify(q)); const r = (await workshopView('cook'))!.jobs; writeFileSync(quoteFile, afterYes); return r; };
   const three = (...s: string[]) => (q: Run & { items: unknown[] }) => { q.items = [q.items[0], q.items[0], q.items[0]]; q.price.per_item_usd = [0.1, 0.2, 0.4]; q.price.eur_per_usd = 1; q.jobs = s.map((x, i) => ({ item: i + 1, state: x, ...(x === 'failed' ? { error: 'no' } : {}) })); };
   const [part, cut, halfway] = [await crafted(three('done', 'failed', 'done')), await crafted(three('done', 'unknown', 'quoted')), await crafted(three('done', 'quoted', 'quoted'))].map((x) => x.answered[0]);
-  check('a batch is told by its items: one of three failed, one lost, one stopped partway, each with what it comes to', part.state === 'failed' && JSON.stringify(part.batch) === JSON.stringify({ of: 3, made: 2, failed: 1, lost: 0, madeEur: 0.5, lostEur: 0 })
-    && cut.state === 'unknown' && JSON.stringify(cut.batch) === JSON.stringify({ of: 3, made: 1, failed: 0, lost: 1, madeEur: 0.1, lostEur: 0.2 }) && halfway.state === 'making' && halfway.batch?.made === 1 && given.batch === undefined, [part, cut, halfway]);
+  check('a batch is told by its items: one of three failed, one lost, one stopped partway, each with what it comes to', part.state === 'failed' && JSON.stringify(part.batch) === JSON.stringify({ of: 3, made: 2, failed: 1, lost: 0, unsent: 0, madeEur: 0.5, lostEur: 0 })
+    && cut.state === 'unknown' && JSON.stringify(cut.batch) === JSON.stringify({ of: 3, made: 1, failed: 0, lost: 1, unsent: 1, madeEur: 0.1, lostEur: 0.2 }) && halfway.state === 'making' && halfway.batch?.made === 1 && given.batch === undefined, [part, cut, halfway]);
   check('…one with broken jobs is changed, never made', (await crafted((q) => { q.jobs = []; })).answered[0].state === 'changed' && (await crafted((q) => { q.jobs[0].state = 'splendid'; })).answered[0].state === 'changed');
   put(claim, '');
   const going = await jobLines();
@@ -596,7 +596,8 @@ async function main(): Promise<void> {
   // ---- the presses in the chat
   const label = (t: string) => { const a = parseHarnessAction(t); return a && actionLabel(a); };
   check('each press reads as one line in the chat', label('<harness-action kind="new-model" model="x" name="Grumpy &quot;B&quot;"/> x') === 'You started a new model · Grumpy "B"'
-    && label('<harness-action kind="model-notes" model="x" name="Baker" v="1" round="2"/> x') === 'You gave notes on Baker v1 · round 2' && label('<harness-action kind="model-again" name="Baker" round="2"/>') === 'You asked Alma to go on with Baker · round 2' && label('<harness-action kind="model-discarded" name="Baker"/>') === 'You discarded Baker');
+    && label('<harness-action kind="model-notes" model="x" name="Baker" v="1" round="2"/> x') === 'You gave notes on Baker v1 · round 2' && label('<harness-action kind="model-again" name="Baker" round="2"/>') === 'You asked Alma to go on with Baker · round 2' && label('<harness-action kind="model-discarded" name="Baker"/>') === 'You discarded Baker'
+    && label('<harness-action kind="model-voices" name="Baker" round="r1"/>') === 'You asked for voices for Baker');
   console.log(`\nworkshop-test: all ${checks} checks passed`);
 }
 

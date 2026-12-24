@@ -428,24 +428,25 @@ def pinned(F):
     return {t: (p.get('cid'), p.get('version')) for t, p in c.items() if isinstance(p, dict)}
 
 
-def still_true(F, G, J, previz, script):
+def still_true(F, G, J, previz, script, more):
     """whether a render that never landed is the scene as it is now: its previz the newest, the same script, sound, characters
     and style (scene_script() has seen to the scene's files)"""
     data = load(os.path.join(F, J['beauty'][:-4] + '.json')); wav = os.path.join(out_dir(F, G), f'{G}-dialogue.wav')
-    if not data or J['previz'] != os.path.relpath(previz, F) or J['script'] != script or J['wav_sha1'] != filehash.sha1(wav): return False
+    if not data or J['previz'] != os.path.relpath(previz, F) or J['script'] != script or J['wav_sha1'] != filehash.sha1(wav) \
+            or J.get('flags', []) != more: return False
     b, pins, style = data['beauty'], pinned(F), styles.load(None, film=F)
     return b['style'] == {'id': style['id'], 'version': style['version']} and b['samples'] == style['render']['samples_final'] \
         and all(pins.get(t) == (c['cid'], c['version']) for t, c in b['cast'].items())
 
 
-def left_over(F, G, gd, previz, script):
+def left_over(F, G, gd, previz, script, more):
     """the run before this one, when it never landed its take: its exit code when its render is landed now, else None, and a new
     take is made. A landing that failed is tried once more; one that was stopped doesn't count. A render of the scene as it was
     before a change never takes the boards' place"""
     if not takes(gd): return None
     n, folder = max(takes(gd).items()); J = load(journal_of(folder))
     if not J or J.get('landed'): return None
-    if J.get('beauty') and not J.get('useless') and J.get('failed', 0) < 2 and still_true(F, G, J, previz, script):
+    if J.get('beauty') and not J.get('useless') and J.get('failed', 0) < 2 and still_true(F, G, J, previz, script, more):
         say(f'{G} take {n} was rendered and never landed: landing it now, nothing is rendered. Run this again for a new take')
         return guarded(folder, lambda: finish(F, G, n, folder))
     if os.path.exists(clip_of(folder)):    # in the app's list already: its card, and nothing more
@@ -467,14 +468,14 @@ def make(F, G, gd, script, more):
     if on_runner() and q and q['minutes'] * 60 > HOUR:
         raise Refused(1, f'{G} needs up to {math.ceil(q["minutes"])} minutes, and a job on the Mac\'s runner gets an hour: run it on the Mac itself, or split the scene')
     dialogue(F, G)                         # (a line recorded again since makes another track)
-    old = left_over(F, G, gd, previz, script)
+    old = left_over(F, G, gd, previz, script, more)
     if old is not None: return old
     cues(F, G, more)
     D = track(F, G)
     n, folder = claim(gd)
     job = str(uuid.uuid4())
     def work():
-        note(folder, job=job, started=now(), previz=os.path.relpath(previz, F), script=script)
+        note(folder, job=job, started=now(), previz=os.path.relpath(previz, F), script=script, flags=more)
         write(os.path.join(folder, f'{G}-take{n}.jobid'), job + '\n')
         with locked(os.path.join(F, 'blender', '.landing.lock')):
             fallib.add_row(F, {'date': datetime.date.today().isoformat(), 'stage': '7 Takes', 'service': 'Blender (local) · EEVEE 1080p', 'job id': job,

@@ -13,10 +13,11 @@ import { STUDIO_MISSING, studioDir } from '../config';
 import { blenderHere } from '../blenderSettings';
 import { HARNESS_ROOT } from '../recipes';
 import { falSettings, type FalSettings } from '../fal';
-import { clicks, type ApprovalLine } from './click';
+import { clicks, voiceClicks, type ApprovalLine } from './click';
 import { modelJobs, type ModelJobs } from './jobs';
 import { readyOf, type Ready } from './ready';
 import { capped } from './rounds';
+import { voiceView, type WorkshopVoice } from './voice';
 import { runInPlace } from '../films/optional';
 import { gateResult, HEIGHT_MAX, HEIGHT_MIN, type Gate, type Heights, type Measure, type Start } from '../../lib/workshop';
 
@@ -131,6 +132,8 @@ export interface WorkshopView {
   jobs: ModelJobs;
   /** What a film gets, and whether it may (ready.ts). */
   preset?: ModelPreset & Ready;
+  /** Its default voice and what can be chosen instead (voice.ts); a prop has none. */
+  voice?: WorkshopVoice;
   discarded: boolean;
   deletable: boolean;
   blocked?: string;
@@ -257,7 +260,7 @@ async function versionOf(m: ModelEntry, x: ModelVersion, r: ModelRound, noClick 
     gates: own || gatesOfRecord(record), ...(own ? {} : { gatesFromRecord: true }),
     ...(sheet.stats && !r.no_sheet ? { stats: sheet.stats } : { stats: { height: num(record.height) } }),
     rig: str(rig.kind) ? { kind: str(rig.kind)!, map: str(rig.map) ?? null } : null,
-    face: str(face.mouth) ? { mouth: str(face.mouth), blink: face.blink as string | boolean | null | undefined } : null,
+    face: str(face.mouth) ? { mouth: str(face.mouth)!, blink: (face.blink ?? null) as string | boolean | null } : null,
   };
 }
 
@@ -364,7 +367,7 @@ export async function viewOf(m: ModelEntry): Promise<WorkshopView> {
     versions: versions.reverse(),
     ...(m.status === 'draft' ? { open: { v: m.lockedThrough + 1, round: last.n, asked: last.asked, by: last.by, at: last.at } } : {}),
     start: m.meta.rounds[0].start ?? 'build', jobs: await modelJobs(m).then((j) => (isDiscarded(m.meta) ? { ...j, prices: [], answered: [] } : j)),
-    ...(preset ? { preset: { ...preset, ...ready } } : {}), discarded: isDiscarded(m.meta), deletable: deletable(m.meta), ...(blocked ? { blocked } : {}),
+    ...(preset ? { preset: { ...preset, ...ready } } : {}), ...(m.meta.type === 'character' ? { voice: await voiceView(m, await voiceClicks()) } : {}), discarded: isDiscarded(m.meta), deletable: deletable(m.meta), ...(blocked ? { blocked } : {}),
     source: (await fs.readdir(path.join(m.dir, 'source')).catch(() => [] as string[])).filter((n) => !n.startsWith('.')).sort(),
   };
 }
@@ -374,7 +377,7 @@ export async function workshopView(id: string): Promise<WorkshopView | undefined
   return m && viewOf(m);
 }
 
-/** A picture or a clip of a model, for the file route: only inside a version or source/ (library/models.ts modelFile). */
+/** A picture or a clip of a model, for the file route: only inside a version, source/ or voice/, or a voice candidate of its bench (library/models.ts modelFile). */
 export async function resolveModelFile(id: string, rel: string | null): Promise<Resolved> {
   if (!rel || rel.includes('\0')) throw new MediaError(400, 'no path');
   const type = contentTypeOf(rel);

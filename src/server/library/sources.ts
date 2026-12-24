@@ -209,6 +209,7 @@ export async function voiceDraft(film: FilmInfo, cid: string, option: number | u
   // a fal voice that copies a film file (#ref:) is reused by its preview only, never by its id
   const fal = isPick && str(C?.voice_type) === 'fal' && !!pickedId;
   const copies = fal && pickedId!.includes('#ref:');
+  const settings = (rec(rec(C?.fal)?.settings) ?? {}) as NonNullable<NonNullable<LibraryDraft['meta']['voice']>['settings']>;
   const voiceId = isPick ? (copies ? undefined : pickedId) : str(opt?.voice_id) ?? str(opt?.gid);
   const kind: VoiceIdKind = isPick ? (fal ? (copies ? 'picked preview' : 'fal voice') : pickedId ? 'saved voice' : 'picked preview') : 'design preview';
   // a pick made from another character's preview or a library voice was not designed from this character's prompt
@@ -226,6 +227,7 @@ export async function voiceDraft(film: FilmInfo, cid: string, option: number | u
         model: str(C?.model) ?? (kind === 'picked preview' ? undefined : 'elevenlabs_v4'), hz: num(el?.f0) ?? num(opt?.f0_element_line) ?? num(opt?.f0), seconds: isPick ? num(el?.seconds) : num(opt?.seconds),
         source: isPick ? str(C?.source) ?? (want !== undefined ? `design option ${want}` : undefined) : `design option ${want}${opt?.round ? ` (${str(opt.round)} round)` : ''}`,
         note: isPick ? str(C?.note) ?? str(rec(O?.chosen)?.note) ?? str(el?.note) : undefined,
+        ...(fal && Object.keys(settings).length ? { settings } : {}),
       },
       dates: { made: preview ? await mtimeDay(preview) : undefined, ...(status === 'picked' ? { picked: new Date().toISOString().slice(0, 10) } : {}) },
       tags: [film.title, cid, name, ...(opts.role ? [opts.role] : [])],

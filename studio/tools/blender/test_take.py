@@ -5,7 +5,8 @@ render that is refused, stopped, killed outright or run twice at once, a landing
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_take.py [-v]
 Needs ffmpeg and ffprobe. Each case makes its film under the studio's scratch.nosync/ (a tone burst for its one line) and
 removes it after. BLENDER_BIN is a small Python script that writes what a beauty run of the kit writes (kit/beauty.py,
-record()), and does what the film's previz/stand-in.json tells it; lipsync.py has a stand-in too, which writes down when it ran."""
+record()), and does what the film's previz/stand-in.json tells it. lipsync.py is the real one, behind a script that writes down
+when it ran, with a Rhubarb that always fails: the mouth follows the loudness."""
 import array, fcntl, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, unittest
 from unittest import mock
 sys.dont_write_bytecode = True
@@ -32,7 +33,7 @@ short = 1080 if level == 'final' else 480; size = do.get('size') or [short, {108
 subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=navy:s=%%dx%%d:r=%%d' %% (*size, T['fps']), '-frames:v', str(T['frames']),
                 '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', mp4], check=True)
 open(mp4[:-4] + '.blend', 'w').close()
-T['beauty'] = dict(level=level, style=dict(id=style['id'], version=style['version']), cast=dict(ANNA=dict(cid='C01', version=1, rig='auto_weights')), background=None,
+T['beauty'] = dict(level=level, style=dict(id=style['id'], version=style['version']), cast={t: dict(p, rig='auto_weights') for t, p in json.load(open(F + '/blender/cast.json'))['cast'].items()}, background=None,
                    look=None, lipsync=dict(mode='none', cues=[]), samples=style['render']['samples_final'], size=size, render_s=T['frames'] * 2.0,
                    blend=os.path.relpath(mp4[:-4] + '.blend', F))
 json.dump(T, open(mp4[:-4] + '.json', 'w'))
@@ -41,8 +42,10 @@ if do.get('break_cards'): open(F + '/review/cards.json', 'w').write('{')
 if do.get('block'): os.mkdir(sorted(glob.glob(F + '/generations/S1/takes/take*'))[-1] + '/S1-take1-action.txt')     # (no landing can write it)
 ''' % sys.executable
 LIPSYNC = '''import os, sys
+sys.argv[0] = os.environ['LIPSYNC']
 F = sys.argv[sys.argv.index('--film') + 1]; G = sys.argv[sys.argv.index('--id') + 1]; d = F + '/generations/' + G + '/blender/'
 open(F + '/cues.log', 'a').write('%d %s\\n' % (os.path.exists(d + G + '-dialogue.json'), '--phonetic' in sys.argv))
+os.execv(sys.executable, [sys.executable] + sys.argv)
 '''
 DRIVER = 'import sys; sys.path.insert(0, %r); import take; take.LIPSYNC = sys.argv.pop(1); exec(sys.argv.pop(1)); sys.exit(take.main())' % HERE
 SPEND = '| date | stage | service | job id | units | rate | cost | version or take | purpose | the user\'s go |\n' + '|---' * 10 + '|\n'
@@ -107,7 +110,8 @@ class Film(unittest.TestCase):
 
     def env(self, **more):
         return dict(os.environ, PYTHONDONTWRITEBYTECODE='1', BLENDER_BIN=self.at('../blender'), BLENDER_RUN_PREFIX=self.at('../line'),
-                    BLENDER_RUN_LOG=self.at('../runs.log'), MEM_CHECK='0', HARNESS_DIR=self.at('../harness'), HARNESS_UV='/nowhere/uv', **more)
+                    BLENDER_RUN_LOG=self.at('../runs.log'), MEM_CHECK='0', HARNESS_DIR=self.at('../harness'), HARNESS_UV='/nowhere/uv',
+                    LIPSYNC=take.LIPSYNC, RHUBARB_BIN='/bin/false', **more)
     patch = ''                                              # Python the run does first
     def start(self, *args, G='S1'):
         return subprocess.Popen([sys.executable, '-c', DRIVER, self.at('../lipsync.py'), self.patch, '--film', self.film, '--id', G, *args], env=self.env(),
@@ -306,6 +310,7 @@ class Film(unittest.TestCase):
                 self.assertEqual((p.poll(), 'S1-take1-480p.mp4' in self.names(1)), (None, False))
                 p.terminate(); p.communicate(timeout=30); self.assertIn('stopped', self.why(1))
         self.assertIn('landing it now', self.ok()); self.assertEqual((self.takes(), 'failed.txt' in self.names(1)), (['take1'], False))
+        self.assertTrue(os.path.exists(self.at('generations/S1/blender/S1-mouth-C01.json')))
 
     def test_a_render_from_before_a_change_never_lands_as_the_scene(self):
         """a line recorded again, another version of the character, another style, a new previz: a new take each time"""
