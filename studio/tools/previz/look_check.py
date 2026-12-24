@@ -121,6 +121,7 @@ def main():
         size = max(size, wide / 0.94 * S.aspect[1] / S.aspect[0]) if n != 'face' else size; mid = (chin - 0.5) * size; diag = 40; far = size * tall / 2 / math.tan(math.radians(vfov(diag) / 2)); a = math.radians(270 + az); p = up(mid)
         shot(n, i * D, (i + 1) * D, diag, p + Vector((far * math.cos(a), far * math.sin(a), 0.02)), p, in_frame=[who], focus=who)
     make_cameras(); shot_plan(); cast.bake_all(); real_back = arg('--backdrop')
+    if real_back and os.path.isabs(real_back): real_back = os.path.relpath(real_back, S.film_dir)      # (the Mac's runner makes a path whole)
     if real_back: globals()['backdrop'](**{'picture' if '.' in real_back else 'colours': real_back})
     from kit.film import Film
     changes = [x.split('=') for x in (arg('--set') or '').split(';') if x]; real = beauty.film_style
