@@ -17,7 +17,7 @@ export default [
   { file: 'scripts/addfilm-test.ts', tier: 'quick', covers: ['src/components/edit/shots.ts', 'src/components/edit/EditPage.tsx', 'src/server/edit/timeline.ts'], secs: 1 },
   { file: 'scripts/afterlock-test.ts', tier: 'quick', covers: ['src/components/lib/making.ts', 'src/components/flow/Making.tsx', 'src/components/edit/early.ts', 'src/components/lib/derive.ts', 'src/server/films/read/cast.ts', 'src/server/films/read/locations.ts', 'src/fixtures/afterlock.ts'], secs: 1 },
   { file: 'scripts/alma-drop-test.ts', tier: 'slow', covers: ['src/server/edit/alma-drop.ts', 'src/server/edit/working*.ts', 'src/server/edit/watch.ts', 'src/server/edit/timeline.ts'], secs: 9 },
-  { file: 'scripts/alma-start-test.ts', tier: 'slow', covers: ['src/server/claude/almaSettings.ts', 'scripts/agents-background-hook.py', 'scripts/foreground-cap-hook.py', 'scripts/flow-card-hook.py', 'scripts/blender-code-guard-hook.py', 'src/server/claude/blenderGuard.ts', 'src/server/claude/foreground.ts', 'src/server/flow.ts', 'src/server/claude/process.ts', 'src/server/claude/model.ts', 'src/components/lib/almaModel.ts'], secs: 4 },
+  { file: 'scripts/alma-start-test.ts', tier: 'slow', covers: ['src/server/claude/almaSettings.ts', 'scripts/agents-background-hook.py', 'scripts/foreground-cap-hook.py', 'scripts/flow-card-hook.py', 'scripts/blender-code-guard-hook.py', 'scripts/workshop-approve-hook.py', 'src/server/claude/blenderGuard.ts', 'src/server/claude/foreground.ts', 'src/server/flow.ts', 'src/server/claude/process.ts', 'src/server/claude/model.ts', 'src/components/lib/almaModel.ts'], secs: 4 },
   { file: 'scripts/almaoutbox-test.ts', tier: 'quick', covers: ['src/components/data/almaOutbox.ts', 'src/components/data/thread.tsx'], secs: 1 },
   { file: 'scripts/answer-test.ts', tier: 'quick', covers: ['src/server/actions/answer*.ts', 'src/server/films/read/feed.ts'], secs: 1 },
   { file: 'scripts/askmedia-test.ts', tier: 'quick', covers: ['src/components/feed/askMedia.ts', 'src/components/feed/Feed.tsx'], secs: 1 },
@@ -181,6 +181,8 @@ export default [
   { file: 'scripts/watch-guard-test.ts', tier: 'slow', covers: ['src/server/films/watcher.ts', 'src/server/films/state.ts', 'src/app/api/films/[film]/state/route.ts'], secs: 8 },
   { file: 'scripts/working-test.ts', tier: 'quick', covers: ['src/server/edit/working*.ts', 'src/components/edit/history.ts', 'src/server/edit/timeline.ts'], secs: 4 },
   { file: 'scripts/words-test.ts', tier: 'quick', covers: ['src/server/edit/localWords.ts', 'scripts/words.ts'], secs: 3 },
+  { file: 'scripts/workshop-guard-test.ts', tier: 'quick', covers: ['scripts/workshop-approve-hook.py', 'src/server/claude/almaSettings.ts'], secs: 3 },
+  { file: 'scripts/workshop-test.ts', tier: 'quick', covers: ['src/server/workshop/**', 'src/lib/workshop.ts', 'src/app/api/workshop/**', 'src/server/library/models.ts', 'src/server/blenderSettings.ts', 'src/components/lib/harnessAction.ts', 'studio/tools/blender/model.py', 'studio/tools/blender/review_sheet.py'], secs: 3 },
   { file: 'scripts/zoom-math-test.ts', tier: 'quick', covers: ['src/components/media/zoomMath.ts', 'src/components/media/useZoom.ts'], secs: 1 },
   { file: 'scripts/zoom-set-test.ts', tier: 'quick', covers: ['src/components/media/zoomSet.ts', 'src/components/media/Lightbox.tsx'], secs: 1 },
 ];

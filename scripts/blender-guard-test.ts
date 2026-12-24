@@ -442,7 +442,7 @@ function commandLine(): void {
   const command = (python: string): string => {
     process.env.HARNESS_HOOK_PYTHON = python;
     try {
-      const s = almaSettings({ cap: false, agents: false, card: false, blender: true }, undefined, path.dirname(LOG)) as { hooks: { PreToolUse: { hooks: { command: string }[] }[] } };
+      const s = almaSettings({ cap: false, agents: false, card: false, blender: true, workshop: false }, undefined, path.dirname(LOG)) as { hooks: { PreToolUse: { hooks: { command: string }[] }[] } };
       return s.hooks.PreToolUse[0].hooks[0].command;
     } finally {
       if (kept === undefined) delete process.env.HARNESS_HOOK_PYTHON; else process.env.HARNESS_HOOK_PYTHON = kept;

@@ -21,6 +21,8 @@ export interface SheetItem { key: string; title: string; files: SheetFile[]; mis
 export interface VersionStats {
   height?: number;
   triangles?: number;
+  /** Triangles as imported, which the style's budget is held to: a rig of stiff parts adds faces after it. */
+  imported?: number;
   budget?: number;
   materials?: number;
   madeFrom?: { kind: string; service?: string; cost?: string };
@@ -103,7 +105,7 @@ export interface WorkshopView {
 /** The Modeler's recipe (#36). Until it is there, or without Blender, no model can be made: the page says so. */
 export const MODEL_RECIPE = path.join(HARNESS_ROOT, 'recipes', 'model.md');
 export function blockedWhy(recipe: string = MODEL_RECIPE): string | undefined {
-  if (!existsSync(recipe)) return 'The Modeler, the helper that builds models in Blender, is not in this version of the app yet. The models that are here can be looked at and approved.';
+  if (!existsSync(/*turbopackIgnore: true*/ recipe)) return 'The Modeler, the helper that builds models in Blender, is not in this version of the app yet. The models that are here can be looked at and approved.';
   if (!blenderHere()) return 'Blender was not found on this computer, and models are built in it. Settings, Services says how to set it up.';
   return undefined;
 }
@@ -159,10 +161,16 @@ function gatesOf(index: Loose, stats: Loose): Gate[] | undefined {
   return out.length ? out : undefined;
 }
 
-/** A version with no sheet of its own files: what its record says of the checks, a blank as not run. */
+/** A version with no sheet of its own files: what its record says of the checks, a blank as not run. The record does not
+ *  say how the figure check went, but for an own rig, whose weights are its clip check's word (review_sheet.py gates). */
 function gatesOfRecord(record: Loose): Gate[] {
   const c = obj(record.checks);
-  return ([['import', c.proportions], ['rig', c.weights], ['face', c.mouth]] as const).map(([key, r]) => ({ key, title: TITLES[key], result: gateResult(r ?? 'not_run'), failed: [], measures: [] }));
+  const own = obj(record.rig).kind === 'own';
+  const said: [string, string, unknown][] = [
+    ['import', TITLES.import, c.proportions ?? 'not_run'], ['rig', TITLES.rig, own ? 'n/a' : c.weights ?? 'not_run'], ['face', TITLES.face, c.mouth ?? 'not_run'],
+    ['scene', own ? 'Clip check' : TITLES.scene, own ? c.weights ?? 'not_run' : record.kind === 'prop' ? 'n/a' : undefined],
+  ];
+  return said.map(([key, title, r]) => ({ key, title, result: gateResult(r), failed: [], measures: [] }));
 }
 
 function statsOf(s: Loose): VersionStats {
@@ -174,7 +182,7 @@ function statsOf(s: Loose): VersionStats {
   const cap = num(cost.cap_eur);
   const kind = str(from.kind);
   return {
-    height: num(s.height), triangles: num(polys.triangles), budget: num(polys.budget), materials: Array.isArray(s.materials) ? s.materials.length : undefined,
+    height: num(s.height), triangles: num(polys.triangles), imported: num(polys.imported), budget: num(polys.budget), materials: Array.isArray(s.materials) ? s.materials.length : undefined,
     ...(kind ? { madeFrom: { kind, service: str(from.service), ...(num(paid.amount) !== undefined ? { cost: `${num(paid.amount)!.toFixed(2)} ${str(paid.currency) ?? ''}`.trim() } : {}) } } : {}),
     ...(eur !== undefined && cap !== undefined ? { cost: { eur, cap } } : {}),
   };
@@ -231,7 +239,7 @@ async function rowOf(m: ModelEntry): Promise<WorkshopRow> {
 export async function modelStyles(): Promise<{ id: string; name: string }[]> {
   const found = new Map<string, string>();
   for (const root of [path.join(studioDir(), 'styles'), path.join(libraryRoot(), 'styles')]) {
-    for (const id of (await fs.readdir(root).catch(() => [] as string[])).sort()) {
+    for (const id of (await fs.readdir(/*turbopackIgnore: true*/ root).catch(() => [] as string[])).sort()) {
       const s = await readJson(path.join(root, id, 'style.json'));
       if (s && s.id === id) found.set(id, str(s.name) ?? id);
     }

@@ -7,7 +7,7 @@
 export const INTRO_KEYS = [
   'idea', 'story', 'loc', 'views', 'shots', 'shotlist', 'shotdetails', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'gate', 'elements',
   'cast', 'character', 'object', 'go', 'scenes', 'scene', 'newtakes', 'edit', 'finish', 'sound', 'release', 'platform', 'debrief', 'library',
-  'experiments', 'experiment',
+  'experiments', 'experiment', 'workshop', 'model',
 ] as const;
 
 export type IntroKey = (typeof INTRO_KEYS)[number];
@@ -147,5 +147,13 @@ export const INTROS: Record<IntroKey, Intro> = {
     name: 'this experiment',
     text: 'One shot, made two or three ways. “Play all together” starts them at the same moment, so you compare like with like. Tell me which way wins, or that none does; a paid way waits for your go here first.',
     phone: 'One shot, made two or three ways. Play them together and tell me which one wins.',
+  },
+  workshop: {
+    name: 'the Workshop',
+    text: 'Here we make characters that any of your Blender films can use. You tell me who it is in a line or two, my Modeler builds it by hand in your open Blender, and each try comes back as a version you can turn around. Nothing goes into a film until you approve it.',
+  },
+  model: {
+    name: 'a model',
+    text: 'Turn it, look at how it stands, bends and speaks, and read the checks: they say plainly what failed. Tell me what to change and I make the next version beside this one, or approve it. That click is always yours, never mine.',
   },
 };

@@ -172,8 +172,8 @@ function useLastPage() {
   useEffect(() => { const f = filmOfPath(path); if (f) keepLastFilm(f); }, [path]);
 }
 
-/** `borrowed`: the thread shown is a film's Alma on a page outside that film (the Experiments pages): the films list
- *  marks no film as open, the film's "Done picking" bar is not drawn, and `threadHead` says in the thread's header
+/** `borrowed`: the thread shown is another place's Alma on a page outside it (a film's on the Experiments pages, the
+ *  library's in the Workshop): the films list marks no film (and no library section) as open, the film's "Done picking" bar is not drawn, and `threadHead` says in the thread's header
  *  whose Alma it is. */
 function Frame({ film, thread, borrowed, threadHead, threadWho, wrapThread, foot, children }: {
   film?: string; thread?: React.ReactNode; borrowed?: boolean; threadHead?: React.ReactNode; threadWho?: string;
@@ -313,13 +313,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const film = params?.film;
   const library = !film && (pathname === '/library' || pathname?.startsWith('/library/'));
+  // the Workshop's Alma is the library's: its models live there (blenderGuard.ts gives that thread their folder)
+  const workshop = !film && (pathname === '/workshop' || pathname?.startsWith('/workshop/'));
   const settings = !film && pathname === '/settings';
   return (
     <FilmsProvider>
-      {library ? (
+      {library || workshop ? (
         <ThreadProvider film={LIBRARY_THREAD}>
           <UIProvider film={LIBRARY_THREAD}>
-            <Frame film={LIBRARY_THREAD}>{children}</Frame>
+            <Frame film={LIBRARY_THREAD} borrowed={workshop}>{children}</Frame>
           </UIProvider>
         </ThreadProvider>
       ) : settings ? (

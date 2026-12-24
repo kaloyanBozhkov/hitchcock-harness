@@ -13,7 +13,7 @@ import { HEIGHT_MAX, HEIGHT_MIN, NAME_MAX, ROUND_CAP, WORDS_MAX } from '@/lib/wo
 import { pythonBin, studioDir } from '../config';
 import { runTool } from '../actions/newFilm';
 import { Writer } from '../actions/writes';
-import { addNotes, approveModel, deleteModel, discardModel, getModel, ModelRefused, modelsRoot, type ModelEntry } from '../library/models';
+import { addNotes, approveModel, deleteModel, discardModel, getModel, isDiscarded, ModelRefused, modelsRoot, type ModelEntry } from '../library/models';
 import { libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
 import { adoptPending, missingPending, pendingThread } from '../uploads';
 import { logApproval, originOf } from './click';
@@ -78,7 +78,7 @@ function freeId(name: string): string {
   const base = libraryId(name).slice(0, 100);
   for (let n = 1; ; n++) {
     const id = n === 1 ? base : `${base}-${n}`;
-    if (!existsSync(path.join(modelsRoot(), id))) return id;
+    if (!existsSync(/*turbopackIgnore: true*/ path.join(modelsRoot(), id))) return id;
   }
 }
 
@@ -124,6 +124,12 @@ export async function newModel(input: NewModel, recipe: string = MODEL_RECIPE): 
   return { view: await viewOf(m), ...(untold ? { untold } : {}) };
 }
 
+/** A round goes on only for a model that is not discarded. */
+const kept = (m: ModelEntry): ModelEntry => {
+  if (isDiscarded(m.meta)) throw new ModelRefused(`${m.meta.id} is discarded; bring it back first`);
+  return m;
+};
+
 const found = async (id: string): Promise<ModelEntry> => {
   const m = await getModel(id);
   if (m) return m;
@@ -134,7 +140,7 @@ const found = async (id: string): Promise<ModelEntry> => {
 /** `more`: the owner said yes to another round, when Alma asked. */
 export async function sendNotes(id: string, text: string, more: boolean, recipe: string = MODEL_RECIPE): Promise<Done> {
   await ready(recipe);
-  const before = await found(id);
+  const before = kept(await found(id));
   const n = before.meta.rounds.length;
   if (before.status !== 'draft' && n >= ROUND_CAP && !more) throw new WorkshopError(`${n} rounds are made; Alma asks how to go on before another one starts`, 409);
   const about = before.lockedThrough;
@@ -146,7 +152,7 @@ export async function sendNotes(id: string, text: string, more: boolean, recipe:
 
 export async function askAgain(id: string, recipe: string = MODEL_RECIPE): Promise<Done> {
   await ready(recipe);
-  const m = await found(id);
+  const m = kept(await found(id));
   if (m.status !== 'draft') throw new ModelRefused(`v${m.lockedThrough} is handed in; there is no round to go on with`);
   const round = m.meta.rounds[m.meta.rounds.length - 1];
   const untold = await tell(tag('model-again', { model: id, name: m.meta.name, round: round.n }) + defuse(
@@ -168,6 +174,14 @@ export async function approve(id: string, v: unknown, headers: Headers): Promise
     await logApproval({ ...line, decision: 'not made', why: e instanceof Error ? e.message : String(e) }).catch(() => undefined);
     throw e;
   }
+}
+
+/** The owner says an approval the app has no click for was theirs: a line in the log, nothing in the model. */
+export async function confirmApproval(id: string, v: unknown, headers: Headers): Promise<Done> {
+  const m = await found(id);
+  if (typeof v !== 'number' || !m.approvedVersions.includes(v)) throw new ModelRefused(`v${String(v)} is not an approved version`);
+  await logApproval({ model: id, v, decision: 'confirmed', origin: originOf(headers) });
+  return { view: await viewOf(m) };
 }
 
 export async function discard(id: string, on: boolean): Promise<Done> {

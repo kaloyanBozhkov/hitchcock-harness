@@ -6,7 +6,8 @@
 //     (scripts/workshop-approve-hook.py, on every start: claude/almaSettings.ts);
 //  3. every press of Approve, let through or refused, is a line here with the headers it came with
 //     (harness/workshop-approvals.jsonl), written before the approval is made: one that cannot be written down is not
-//     made. The page then says so of an approval in meta.json that no line here stands behind.
+//     made. The page then says so of an approval in meta.json that no line here stands behind, and the owner can say
+//     it was theirs (a `confirmed` line: a library brought from another computer, a harness folder made anew).
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { claudeConfig } from '../claude/config';
@@ -26,8 +27,8 @@ export function originOf(headers: Headers): Record<string, string> {
 }
 
 /** `clicked`: let through (written before the approval is made); `refused`: not a click; `not made`: a click the model
- *  could not take (no such version, already approved). */
-export interface ApprovalLine { at: string; model: string; v: number | null; decision: 'clicked' | 'refused' | 'not made'; why?: string; origin: Record<string, string> }
+ *  could not take (no such version, already approved); `confirmed`: the owner stands behind an approval already there. */
+export interface ApprovalLine { at: string; model: string; v: number | null; decision: 'clicked' | 'confirmed' | 'refused' | 'not made'; why?: string; origin: Record<string, string> }
 
 export async function logApproval(line: Omit<ApprovalLine, 'at'>): Promise<void> {
   const file = approvalsLog();
@@ -43,9 +44,9 @@ export async function clicks(): Promise<ApprovalLine[]> {
   for (const l of text.split('\n')) {
     let x: ApprovalLine | null;
     try { x = JSON.parse(l) as ApprovalLine | null; } catch { continue; }
-    if (x?.decision === 'clicked') out.push(x);
+    if (x?.decision === 'clicked' || x?.decision === 'confirmed') out.push(x);
     else if (x?.decision === 'not made') {
-      const i = out.findLastIndex((c) => c.model === x.model && c.v === x.v);
+      const i = out.findLastIndex((c) => c.decision === 'clicked' && c.model === x.model && c.v === x.v);
       if (i >= 0) out.splice(i, 1);
     }
   }
@@ -55,10 +56,13 @@ export async function clicks(): Promise<ApprovalLine[]> {
 /** How long after its press an approval may be stamped (the version's files are summed in between). */
 const WITHIN_MS = 120_000;
 
-/** The approvals of a model that no press here stands behind: each press vouches for one, made right after it. */
+/** The approvals of a model that no press here stands behind: each press of Approve vouches for one, made right after it;
+ *  a confirmation for every one of its version made before it. */
 export function withoutClick(model: string, approvals: { v: number; at: string }[], pressed: ApprovalLine[]): number[] {
-  const left = pressed.filter((c) => c.model === model);
+  const mine = pressed.filter((c) => c.model === model);
+  const left = mine.filter((c) => c.decision === 'clicked');
   return approvals.flatMap((a) => {
+    if (mine.some((c) => c.decision === 'confirmed' && c.v === a.v && Date.parse(c.at) >= Date.parse(a.at))) return [];
     // the approval's time is in whole seconds
     const i = left.findIndex((c) => c.v === a.v && Date.parse(a.at) - Date.parse(c.at) > -1000 && Date.parse(a.at) - Date.parse(c.at) < WITHIN_MS);
     if (i < 0) return [a.v];

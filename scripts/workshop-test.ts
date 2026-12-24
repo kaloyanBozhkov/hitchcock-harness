@@ -70,7 +70,7 @@ async function main(): Promise<void> {
     [['pass', 'fail', 'warn', 'not_run'], 'bad', 'Failed: Rig · A warning: Face · Not checked: Figure check'],
     [['pass', 'pass', 'warn', 'pass'], 'warn', 'A warning: Face'],
     [['n/a', 'n/a', 'not_run', 'pass'], 'unknown', 'Not checked: Face'],
-    [['pass', 'splendid', 'pass', 'pass'], 'unknown', 'Not checked: Rig'],
+    [['pass', 'splendid', 'pass', 'pass'], 'unknown', 'Not known: Rig'],
     [['n/a', 'n/a', 'n/a', 'n/a'], 'unknown', 'Nothing here needed a check'],
     [[], 'unknown', 'No checks were kept with this version'],
   ];
@@ -170,7 +170,7 @@ async function main(): Promise<void> {
   await sendNotes(id, 'a smaller hat', false, recipe);
   handIn(3, { noSheet: 'the Mac was away' });
   v = (await workshopView(id))!;
-  check('v3 without a sheet: the reason in its place, its checks from the record, none of them passed', v.versions[0].noSheet === 'the Mac was away' && !v.versions[0].items && !!v.versions[0].gatesFromRecord && lib.verdict(v.versions[0].gates).words === 'Not checked: Import, Rig, Face', v.versions[0]);
+  check('v3 without a sheet: the reason in its place, its checks from the record, none of them passed', v.versions[0].noSheet === 'the Mac was away' && !v.versions[0].items && !!v.versions[0].gatesFromRecord && lib.verdict(v.versions[0].gates).words === 'Not checked: Import, Rig, Face · Not known: Figure check', v.versions[0]);
   check('three rounds: Alma asks first', v.capped);
   const messages = 5;
   await heard(messages);
@@ -244,6 +244,7 @@ async function main(): Promise<void> {
   check('…it is under the discarded ones', !l.models.some((m) => m.id === id) && l.discarded.some((m) => m.id === id));
   const said = spawnSync(pythonBin(), [path.join(STUDIO, 'tools', 'blender', 'model.py'), 'check', id], { cwd: STUDIO, encoding: 'utf8', env: process.env }).stdout;
   check('…model.py finds nothing wrong with its meta.json, only the picture changed above', said.includes('v1/review/front.png: changed') && !said.includes('meta.json:'), said);
+  await refused('…notes on it', () => sendNotes(id, 'x', true, recipe), 409, 'bring it back first');
   check('…approving it is refused until it is back', (await press('approve', { v: 3 })).status === 409);
   r = await press('delete', {});
   check('…its files stay: an approved version may be in a film', r.status === 409 && /a film may use/.test(r.body.error ?? '') && r.body.view === undefined && existsSync(path.join(dir, 'v2')), r);
@@ -263,6 +264,11 @@ async function main(): Promise<void> {
   // ---- an approval made around the button
   await approveModel(id, 3, new Writer('test', (x) => x));
   check('an approval in meta.json that no press made: named on the page', (await workshopView(id))!.withoutClick.join() === '2,3');
+
+  check('…confirming needs a page\'s headers too, and is logged when it has none', (await press('confirm', { v: 3 }, {})).status === 403 && log().at(-1)!.decision === 'refused');
+  check('…and a version that is approved', (await press('confirm', { v: 1 })).status === 409);
+  r = await press('confirm', { v: 3 });
+  check('the owner says it was theirs: logged, the model as it was', r.body.view?.withoutClick.join() === '2' && log().at(-1)!.decision === 'confirmed' && meta().approvals.length === 2, r);
 
   // ---- the file route
   const get = async (f: string) => (await scoped(() => file.GET(new Request(`http://localhost:8800/api/workshop/${id}/file?f=${encodeURIComponent(f)}`), { params: Promise.resolve({ id }) } as never))).status;

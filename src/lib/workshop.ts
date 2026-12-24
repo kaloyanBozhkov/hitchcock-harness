@@ -37,13 +37,15 @@ export function verdict(gates: Pick<Gate, 'title' | 'result'>[] | undefined): Ve
   const of = (...r: GateResult[]) => gates.filter((g) => r.includes(g.result)).map((g) => g.title);
   const failed = of('fail');
   const warned = of('warn');
-  const open = of('not_run', 'unknown');
+  const open = of('not_run');
+  const dark = of('unknown');
   const passed = of('pass');
-  if (!failed.length && !warned.length && !open.length) return passed.length ? { tone: 'ok', words: 'All checks passed' } : { tone: 'unknown', words: 'Nothing here needed a check' };
+  if (!failed.length && !warned.length && !open.length && !dark.length) return passed.length ? { tone: 'ok', words: 'All checks passed' } : { tone: 'unknown', words: 'Nothing here needed a check' };
   const words = [
     failed.length ? `Failed: ${failed.join(', ')}` : '',
     warned.length ? `A warning: ${warned.join(', ')}` : '',
     open.length ? `Not checked: ${open.join(', ')}` : '',
+    dark.length ? `Not known: ${dark.join(', ')}` : '',
   ].filter(Boolean).join(' · ');
   return { tone: failed.length ? 'bad' : warned.length ? 'warn' : 'unknown', words };
 }
