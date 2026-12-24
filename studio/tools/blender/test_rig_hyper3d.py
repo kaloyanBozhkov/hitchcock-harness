@@ -118,6 +118,22 @@ class Hyper3D(Fal):
         q = self.quote_file('C02-rig-2')
         self.assertEqual((q['budget']['pending_eur'], q['budget']['over']), (fal.item_eur(0.2, q['price']['eur_per_usd']), True))
 
+    def test_an_unsure_import_is_named(self):
+        """rig_in.py's WARN: what a --kind creature import was not sure of; nothing for a sure one, a turn given by hand,
+        a person's import, or none"""
+        folder = os.path.join(self.film, 'facts')
+        os.makedirs(os.path.join(folder, 'check'))
+        rule = lambda why, **more: {'rule': 'creature', 'deg': 0, 'evidence': {'by': why}, **more}
+        self.assertEqual(rig_hyper3d.unsure(folder), [])
+        for up, turn, want in (
+                (rule('4 feet', sure=True), rule('its toes', sure=True), []),
+                (rule('no feet', sure=False), rule('its head', sure=False), ['up: no feet', 'turn: its head']),
+                ({'rule': 'given', 'deg': 0, 'evidence': '--up z'}, rule('its head', sure=False), ['turn: its head']),
+                (rule('standing'), rule('the toes'), [])):
+            with open(os.path.join(folder, 'check', 'import.json'), 'w', encoding='utf-8') as fh:
+                json.dump({'up': up, 'turn': turn}, fh)
+            self.assertEqual(rig_hyper3d.unsure(folder), want)
+
     def test_open_quotes_count_against_the_cap(self):
         self.assertEqual(self.quote()[0], 0)                   # a model quote, not run
         self.assertEqual(self.quoted()[0], 0)

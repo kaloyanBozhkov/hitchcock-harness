@@ -12,7 +12,8 @@ A film without one (an experiment) needs --style, and its quote's words name the
 the right kind and for characters (else a warning), else the settings' default for text-to-3D (--prompt) or image-to-3D
 (--image); an endpoint the catalogue marks "characters": false (TRELLIS 2) is refused. A prompt is assembled from the
 style and the character line, as prompt.py does (--kind creature: a four-legged animal for an own rig, #76, rigged
-after by tools/blender/rig_hyper3d.py --template quadruped; with --prompt only); an image is a file inside the film. The style's
+after by tools/blender/rig_hyper3d.py --template quadruped; with --prompt only; imported with import_model.py --kind
+creature, #118); an image is a file inside the film. The style's
 poly_budget and avoid words go to the inputs the endpoint's catalogue style_fields name (Tripo face_limit and
 negative_prompt, TRELLIS decimation_target, Meshy target_polycount); a budget outside the endpoint's range is clamped to
 it, with a warning, and the quote's words name the faces sent ("· 15,000 faces"). The quote is tools/fal/fal.py's

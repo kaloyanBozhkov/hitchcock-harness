@@ -7,7 +7,7 @@ blender --script studio/tools/blender/rig_in.py -- ...):
 --version: the newest by default. Refused, one line each: no such version, a version rigged already (Hyper3D rigs an
 import's unrigged mesh), a .blend that is not the one mesh an import writes, and a rig-in file there already (it is
 written once). Prints RIG-IN <CID> v<N> <file> (<n> triangles, facing +Z), the turntable to check first (Hyper3D does
-not turn the model) and the quote's command; RIG-IN <CID> refused: <why> (exit 1; also on any error, the part file
+not turn the model), a WARN when the import was not sure of its up or its turn (#118), and the quote's command; RIG-IN <CID> refused: <why> (exit 1; also on any error, the part file
 removed)."""
 import argparse, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -62,6 +62,9 @@ def run(A):
     print(f'RIG-IN {A.cid} v{n} {os.path.relpath(out, film)} ({tris} triangles, facing +Z)')
     print(f'RIG-IN {A.cid} v{n} check {os.path.relpath(os.path.join(folder, "turntable.png"), film)} first: Hyper3D does '
           'not turn the model, so it must stand up and face -Y (the front view shows its face)')
+    doubts = rig_hyper3d.unsure(folder)
+    if doubts:
+        print(f'RIG-IN {A.cid} v{n} WARN its import was not sure of its {"; ".join(doubts)}')
     print(f'RIG-IN {A.cid} v{n} next: tools/blender/rig_hyper3d.py quote {shown} --cid {A.cid} --version {n} --template '
           'quadruped --clip idle=<clip id> ... (rig_hyper3d.py clips lists them; a card asks for the go)')
     return out
