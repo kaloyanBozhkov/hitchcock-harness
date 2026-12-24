@@ -54,8 +54,9 @@ function when(at?: string): string {
 
 const dot = (s: string): string => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 
-/** An answered job in one plain line, and what the owner may do about it. `idle`: Alma is not at work, so nobody waits for it. */
-function lineOf(j: JobLine, idle: boolean): { text: string; more?: string; tone: 'running' | 'waiting' | 'done' | 'warn' | 'bad' } {
+/** An answered job in one plain line, and what the owner may do about it. `idle`: Alma is not at work, or it has taken
+ *  longer than it should. */
+export function lineOf(j: JobLine, idle: boolean): { text: string; more?: string; tone: 'running' | 'waiting' | 'done' | 'warn' | 'bad' } {
   const { it, many } = nameOf(j);
   const [is, was] = many ? ['are', 'were'] : ['is', 'was'];
   const price = j.eur === undefined ? '' : ` for ${euros(j.eur)}`;
@@ -63,21 +64,25 @@ function lineOf(j: JobLine, idle: boolean): { text: string; more?: string; tone:
   const b = j.batch;
   const things = j.kind.startsWith('voice') ? 'voices' : 'parts';
   const made = (n: number) => `${n} of ${b!.of} ${things} ${n === 1 ? 'was' : 'were'} made`;
+  const failed = b?.names?.failed.length ? `${listOf(b.names.failed)} failed` : `${b?.failed} failed`;
+  const lost = b?.names?.lost.length ? listOf(b.names.lost) : `${b?.lost}`;
+  const unsent = b?.unsent ? ` ${b.unsent === 1 ? 'One' : b.unsent} of them ${b.unsent === 1 ? 'was' : 'were'} never sent, and cost nothing.` : '';
+  const forNothing = (eur?: number) => `The connection broke or the work was stopped. You may have paid ${eur === undefined ? 'for it' : euros(eur)} and got nothing, and it is counted here. Look under Requests on fal.ai before you say yes to another.`;
   const forMade = b?.made ? ` You paid ${euros(b.madeEur)} for what was made.` : '';
   switch (j.state) {
     case 'given': return j.why ? { text: `${first(it)} will not be made${price}. ${yes}`, more: `${j.why} Nothing was paid. Ask Alma for a new price.`, tone: 'warn' } : { text: `${first(it)} ${is} to be made${price}. ${yes}`, more: 'Alma has not sent it to the service yet, so nothing is paid so far.', tone: 'waiting' };
     case 'making': {
-      const some = b && b.made + b.failed ? `${made(b.made)}${b.failed ? `, ${b.failed} failed` : ''} so far. ` : '';
-      return idle ? { text: `${first(it)} ${is} not here yet. ${yes}`, more: b ? `${some}What was sent is paid for. Nobody is waiting for the rest now.` : `It was sent and paid for${j.eur === undefined ? '' : ` (${euros(j.eur)})`}. Nobody is waiting for it now.`, tone: 'warn' }
+      const some = b && b.made + b.failed ? `${made(b.made)}${b.failed ? `, ${failed}` : ''} so far. ` : '';
+      return idle ? { text: `${first(it)} ${is} not here yet. ${yes}`, more: b ? `${some}What was sent is paid for. The rest is taking long.` : `It was sent and paid for${j.eur === undefined ? '' : ` (${euros(j.eur)})`}. This is taking long.`, tone: 'warn' }
         : { text: `${first(it)} ${is} being made${price}. ${yes}`, more: some.trim() || undefined, tone: 'running' };
     }
     case 'done': return { text: `${first(it)} ${is} made${price}. ${yes}`, more: j.kind === 'model' || j.kind === 'rig' ? 'The version made from it shows below once the Modeler hands it in.' : undefined, tone: 'done' };
     case 'failed': return b && b.failed < b.of
-      ? { text: `${made(b.made)}, ${b.failed} failed. ${yes}`, more: `${j.why ? `${dot(j.why)} ` : ''}What failed is counted as €0 here; Billing on fal.ai says whether it was charged.${forMade}`, tone: 'bad' }
+      ? { text: `${made(b.made)}, ${failed}. ${yes}`, more: `${j.why ? `${dot(j.why)} ` : ''}What failed is counted as €0 here; Billing on fal.ai says whether it was charged.${forMade}`, tone: 'bad' }
       : { text: `${first(it)} could not be made. ${yes}`, more: `${j.why ? `${dot(j.why)} ` : ''}Counted as €0 here; Billing on fal.ai says whether it was charged. Another try is a new price.`, tone: 'bad' };
     case 'unknown': return b && b.lost < b.of
-      ? { text: `${made(b.made)}${b.failed ? `, ${b.failed} failed` : ''}; nobody knows whether ${b.lost} ${b.lost === 1 ? 'was' : 'were'} sent. ${yes}`, more: `The connection broke or the work was stopped, so ${euros(b.lostEur)} may have been paid for nothing, and is counted here. Look under Requests on fal.ai before you say yes to another.${forMade}`, tone: 'warn' }
-      : { text: `Nobody knows whether ${it} ${was} sent. ${yes}`, more: `The connection broke or the work was stopped, so ${j.eur === undefined ? 'it' : euros(j.eur)} may have been paid for nothing, and is counted here. Look under Requests on fal.ai before you say yes to another.`, tone: 'warn' };
+      ? { text: `${made(b.made)}${b.failed ? `, ${failed}` : ''}; nobody knows whether ${lost} ${b.lost === 1 ? 'was' : 'were'} sent. ${yes}`, more: `${forNothing(b.lostEur)}${unsent}${forMade}`, tone: 'warn' }
+      : { text: `Nobody knows whether ${it} ${was} sent. ${yes}`, more: forNothing(j.eur), tone: 'warn' };
     default: return { text: `The price for ${it} has changed. ${yes}`, more: `${j.why ? `${j.why} ` : ''}${j.at ? '' : 'Nothing was paid. '}Ask Alma for a new price.`, tone: 'warn' };
   }
 }

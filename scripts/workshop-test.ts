@@ -553,8 +553,8 @@ async function main(): Promise<void> {
   const crafted = async (change: (q: Run & { items: unknown[] }) => void) => { const q = JSON.parse(afterYes) as Run & { items: unknown[] }; change(q); writeFileSync(quoteFile, JSON.stringify(q)); const r = (await workshopView('cook'))!.jobs; writeFileSync(quoteFile, afterYes); return r; };
   const three = (...s: string[]) => (q: Run & { items: unknown[] }) => { q.items = [q.items[0], q.items[0], q.items[0]]; q.price.per_item_usd = [0.1, 0.2, 0.4]; q.price.eur_per_usd = 1; q.jobs = s.map((x, i) => ({ item: i + 1, state: x, ...(x === 'failed' ? { error: 'no' } : {}) })); };
   const [part, cut, halfway] = [await crafted(three('done', 'failed', 'done')), await crafted(three('done', 'unknown', 'quoted')), await crafted(three('done', 'quoted', 'quoted'))].map((x) => x.answered[0]);
-  check('a batch is told by its items: one of three failed, one lost, one stopped partway, each with what it comes to', part.state === 'failed' && JSON.stringify(part.batch) === JSON.stringify({ of: 3, made: 2, failed: 1, lost: 0, madeEur: 0.5, lostEur: 0 })
-    && cut.state === 'unknown' && JSON.stringify(cut.batch) === JSON.stringify({ of: 3, made: 1, failed: 0, lost: 1, madeEur: 0.1, lostEur: 0.2 }) && halfway.state === 'making' && halfway.batch?.made === 1 && given.batch === undefined, [part, cut, halfway]);
+  check('a batch is told by its items: one of three failed, one lost, one stopped partway, each with what it comes to', part.state === 'failed' && JSON.stringify(part.batch) === JSON.stringify({ of: 3, made: 2, failed: 1, lost: 0, unsent: 0, madeEur: 0.5, lostEur: 0 })
+    && cut.state === 'unknown' && JSON.stringify(cut.batch) === JSON.stringify({ of: 3, made: 1, failed: 0, lost: 1, unsent: 1, madeEur: 0.1, lostEur: 0.2 }) && halfway.state === 'making' && halfway.batch?.made === 1 && given.batch === undefined, [part, cut, halfway]);
   check('…one with broken jobs is changed, never made', (await crafted((q) => { q.jobs = []; })).answered[0].state === 'changed' && (await crafted((q) => { q.jobs[0].state = 'splendid'; })).answered[0].state === 'changed');
   put(claim, '');
   const going = await jobLines();

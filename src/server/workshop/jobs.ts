@@ -47,7 +47,7 @@ export interface PaidJob {
 /** A job after the owner's yes, until what it made is on the page. `given`: not sent yet; `unknown`: it may have been sent and
  *  paid for, and nothing came back; `changed`: it is no longer what was quoted, or no press of the owner's is behind its
  *  answer, so the tools will not run it. */
-export interface JobLine { quote: string; card: string; order: number; kind: string; service: string; eur?: number; usd?: number; voices?: string[]; state: 'given' | 'making' | 'done' | 'failed' | 'unknown' | 'changed'; /** A batch, by its items: how many it has, and how many are made, failed or lost, with what those made and those lost come to, €. */ batch?: { of: number; made: number; failed: number; lost: number; madeEur: number; lostEur: number }; /** When the owner said yes. */ at?: string; /** In plain words: what stands in its way, or what went wrong. */ why?: string }
+export interface JobLine { quote: string; card: string; order: number; kind: string; service: string; eur?: number; usd?: number; voices?: string[]; state: 'given' | 'making' | 'done' | 'failed' | 'unknown' | 'changed'; /** A batch, by its items: how many it has, and how many are made, failed or lost, with what those made and those lost come to, €. */ batch?: { of: number; made: number; failed: number; lost: number; /** Not sent: nothing sends them once one of the batch is lost. */ unsent: number; /** The voices that failed and those that were lost, by name. */ names?: { failed: string[]; lost: string[] }; madeEur: number; lostEur: number }; /** When the owner said yes. */ at?: string; /** In plain words: what stands in its way, or what went wrong. */ why?: string }
 /** `spent` and `cap`: what the model has cost on fal.ai by now, and its limit, €. */
 export interface ModelJobs { prices: PaidJob[]; answered: JobLine[]; spent: number; cap: number }
 
@@ -189,7 +189,7 @@ export async function modelJobs(m: ModelEntry): Promise<ModelJobs> {
     const eur = job?.eur ?? num(obj(q.price).eur);
     const usd = job?.usd ?? num(obj(q.price).usd);
     const voices = job?.voices ?? voicesOf(list(q.items).map((i) => obj(i.input)));
-    answered.push({ quote, card: String(c.id), order: k, kind, service: serviceOf(q), ...(eur !== undefined ? { eur } : {}), ...(usd !== undefined ? { usd } : {}), ...(voices.length ? { voices } : {}), state, ...(whole && states.length > 1 ? { batch: { of: states.length, made, failed: broke, lost, madeEur, lostEur } } : {}), ...(press ? { at: press.at } : {}), ...(why ? { why } : {}) });
+    answered.push({ quote, card: String(c.id), order: k, kind, service: serviceOf(q), ...(eur !== undefined ? { eur } : {}), ...(usd !== undefined ? { usd } : {}), ...(voices.length ? { voices } : {}), state, ...(whole && states.length > 1 ? { batch: { of: states.length, made, failed: broke, lost, unsent: total('quoted')[0], ...(voices.length === states.length ? { names: { failed: voices.filter((_, i) => states[i] === 'failed'), lost: voices.filter((_, i) => states[i] === 'unknown') } } : {}), madeEur, lostEur } } : {}), ...(press ? { at: press.at } : {}), ...(why ? { why } : {}) });
   }
   return { prices, answered, spent: Math.round(spent * 1e6) / 1e6, cap };
 }
