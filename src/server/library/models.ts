@@ -406,9 +406,9 @@ export interface NewVoice extends Pick<ModelVoice, 'model' | 'f0' | 'seconds' | 
 }
 
 /** Makes a voice the model's default: a new one, its recordings copied into voice/ under new names (<id>-voice-<k>…,
- *  nothing overwritten, no link followed, each one what the owner heard), or, by its number, one of the voices before.
+ *  nothing overwritten, no link followed, each one what the owner heard), or one of the voices before, by its recording (`earlier`, its `preview`).
  *  The voice it replaces goes to the end of `voices`. No version is touched. Only ever the owner's own click. */
-export async function setVoice(id: string, next: NewVoice | { earlier: number }, w: Writer): Promise<ModelEntry> {
+export async function setVoice(id: string, next: NewVoice | { earlier: string }, w: Writer): Promise<ModelEntry> {
   const { entry, text: before } = await toChange(id);
   const { voice: was, voices = [], ...rest } = entry.meta;
   if (rest.type !== 'character') throw new ModelRefused('a prop has no voice');
@@ -416,7 +416,7 @@ export async function setVoice(id: string, next: NewVoice | { earlier: number },
   const write = (voice: ModelVoice, kept: ModelVoice[]): Promise<ModelEntry> =>
     save(entry, before, { ...rest, voice, ...(kept.length || was ? { voices: [...kept, ...(was ? [was] : [])] } : {}) }, w, `default voice: ${voice.voice_id}`);
   if ('earlier' in next) {
-    const back = voices[next.earlier];
+    const back = voices.find((v) => v.preview === next.earlier);
     if (!back) throw new ModelRefused('there is no such earlier voice');
     return write({ ...back, at: stamp(), by: 'owner' }, voices.filter((v) => v !== back));
   }

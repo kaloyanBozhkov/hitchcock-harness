@@ -248,7 +248,7 @@ export async function nextRound(m: ModelEntry): Promise<string> {
 }
 
 /** The voice a press names, as it is now: what setVoice takes, and its sum. */
-export async function voiceChosen(m: ModelEntry, key: string): Promise<{ of?: string; refused?: string; option?: number; next?: NewVoice | { earlier: number }; } | undefined> {
+export async function voiceChosen(m: ModelEntry, key: string): Promise<{ of?: string; refused?: string; option?: number; next?: NewVoice | { earlier: string } } | undefined> {
   const all = await services();
   const [kind, name] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
   if (kind === 'option') {
@@ -264,5 +264,5 @@ export async function voiceChosen(m: ModelEntry, key: string): Promise<{ of?: st
   const v = key === 'now' ? m.meta.voice : m.meta.voices?.[i];
   if (!v || voiceProblems(v).length) return undefined;
   const o = await held(m, v, key, all);
-  return { of: o.of, refused: o.refused, ...(key === 'now' ? {} : { next: { earlier: i } }) };
+  return { of: o.of, refused: o.refused, ...(key === 'now' ? {} : { next: { earlier: v.preview } }) };
 }
