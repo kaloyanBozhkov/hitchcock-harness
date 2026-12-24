@@ -90,8 +90,9 @@ export interface WorkshopRow {
 /** What a generated start costs a try, from words and from a picture, by the endpoints that are on; `why` it cannot be
  *  made here. The real price is on the quote card of each try. */
 export interface GenerateStart { text?: { eur: number; service: string }; image?: { eur: number; service: string }; checked?: string; why?: string }
-/** A style of the New model form, with the heights its hand-made characters pass at when they are known. */
-export interface ModelStyle { id: string; name: string; heights?: Heights }
+/** A style of the New model form, with the heights its hand-made characters pass at, and those that start from a generated
+ *  model or a file, when they are known. */
+export interface ModelStyle { id: string; name: string; heights?: Heights; received?: Heights }
 export interface WorkshopList {
   root: string;
   models: WorkshopRow[];
@@ -297,13 +298,14 @@ async function rowOf(m: ModelEntry, pressed: ApprovalLine[]): Promise<WorkshopRo
   };
 }
 
-/** The heights a character built by hand passes its checks at, for a style's build: measured by the Modeler's tools and
- *  kept in the studio (tools/blender/build_heights.json, whose reader is build_guide.py): `boxes` for a style rigged in
- *  stiff parts, `rounded` for any other. Undefined when the file is not there or does not read. */
-async function heightsFor(file: string): Promise<(style: Loose) => Heights | undefined> {
+/** The heights a character passes its checks at, for a style's build: measured by the Modeler's tools and kept in the studio
+ *  (tools/blender/build_heights.json, whose reader is build_guide.py): `boxes` for a style rigged in stiff parts, `rounded`
+ *  for any other, built by hand; and under `received` the same for one that starts from a generated model or a file.
+ *  Undefined when the file is not there or does not read. */
+async function heightsFor(file: string): Promise<(style: Loose, received?: boolean) => Heights | undefined> {
   const all = obj(await readJson(file));
-  return (style) => {
-    const x = obj(all[obj(style.rig).default === 'rigid_parts' ? 'boxes' : 'rounded']);
+  return (style, received) => {
+    const x = obj((received ? obj(all.received) : all)[obj(style.rig).default === 'rigid_parts' ? 'boxes' : 'rounded']);
     const [start, least, most] = [num(x.default), num(x.least), num(x.most)];
     return start !== undefined && least !== undefined && most !== undefined && least >= HEIGHT_MIN && least <= start && start <= most && most <= HEIGHT_MAX ? { start, least, most } : undefined;
   };
@@ -317,8 +319,8 @@ export async function modelStyles(heights: string = path.join(studioDir(), 'tool
     for (const id of (await fs.readdir(/*turbopackIgnore: true*/ root).catch(() => [] as string[])).sort()) {
       const s = await readJson(path.join(root, id, 'style.json'));
       if (!s || s.id !== id) continue;
-      const h = at(s);
-      found.set(id, { id, name: str(s.name) ?? id, ...(h ? { heights: h } : {}) });
+      const [h, r] = [at(s), at(s, true)];
+      found.set(id, { id, name: str(s.name) ?? id, ...(h ? { heights: h } : {}), ...(r ? { received: r } : {}) });
     }
   }
   return [...found.values()];

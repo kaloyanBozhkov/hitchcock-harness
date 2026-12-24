@@ -20,16 +20,17 @@ export const FROM_MAX = 300;
 export const HEIGHT_MIN = 0.05;
 export const HEIGHT_MAX = 20;
 
-/** Metres: the height a style's new character starts at, and the least and the most one built by hand passes its checks at. */
+/** Metres: the height a style's new character starts at, and the least and the most one passes its checks at. */
 export interface Heights { start: number; least: number; most: number }
 const metres = (n: number): string => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 /** The height the form starts at; 1.0 where the style's own is not known. */
 export const startHeight = (h: Heights | undefined): string => metres(h?.start ?? 1);
+const KIND_OF: Record<Start, string> = { build: 'characters built by hand', generate: 'generated characters', refine: 'characters like this' };
 export const heightHint = (style: string, h: Heights | undefined, start: Start = 'build'): string =>
-  `The height counts everything, a hat too.${!h ? '' : start === 'build' ? ` In the ${style} style, characters built by hand pass their checks from ${metres(h.least)} to ${metres(h.most)} m.` : ` In the ${style} style, stay near ${metres(h.start)} m: the checks are measured in metres.`}`;
+  `The height counts everything, a hat too.${h ? ` In the ${style} style, ${KIND_OF[start]} pass their checks from ${metres(h.least)} to ${metres(h.most)} m.` : ''}`;
 /** What to know before making one of another height; undefined inside the range, or with none known. */
 export const heightWarning = (n: number, h: Heights | undefined, start: Start = 'build'): string | undefined =>
-  (h && Number.isFinite(n) && (n < h.least || n > h.most) ? `${start === 'build' ? 'Built by hand, a' : 'A'} character ${metres(n)} m tall usually fails its checks. You can go on all the same.` : undefined);
+  (h && Number.isFinite(n) && (n < h.least || n > h.most) ? `${start === 'build' ? 'Built by hand, a' : start === 'generate' ? 'Generated, a' : 'A'} character ${metres(n)} m tall usually fails its checks. You can go on all the same.` : undefined);
 
 /** Euros as the page says them: "€0.19", "€10". */
 export const euros = (n: number): string => `€${Number.isInteger(n) ? n : n.toFixed(2)}`;

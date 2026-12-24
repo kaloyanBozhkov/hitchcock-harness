@@ -52,7 +52,8 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
   // until the owner types a height it is the style's own, and changes with it
   const [typed, setTyped] = useState<string>();
   const chosen = list.styles.find((s) => s.id === style);
-  const height = typed ?? startHeight(chosen?.heights);
+  const heights = start === 'build' ? chosen?.heights : chosen?.received;
+  const height = typed ?? startHeight(heights ?? chosen?.heights);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [pending] = useState(newPendingId);
@@ -62,7 +63,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
   const chips: Chip[] = attached.map((f) => ({ id: uploadChipId({ pending }, f.file), label: f.name ?? f.file, ref: f.path }));
   const h = Number(height.replace(',', '.'));
   const heightBad = !Number.isFinite(h) || h < HEIGHT_MIN || h > HEIGHT_MAX;
-  const warning = heightBad ? undefined : heightWarning(h, chosen?.heights, start);
+  const warning = heightBad ? undefined : heightWarning(h, heights, start);
   const price = tryPrice(list.generate, attached.some((f) => isPicture(f.file)));
   const models = attached.filter((f) => isModelFile(f.file)).length;
   const refine = start === 'refine';
@@ -133,7 +134,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
               className={cn(box, 'h-10 px-3 text-[14px] tabular-nums max-[760px]:text-[16px]', heightBad ? 'border-bad' : 'border-edge')} />
           </div>
           <span id={`${id}-height-hint`} className="-mt-2 flex flex-col gap-1 text-[12px] leading-normal text-sub min-[761px]:col-span-2">
-            {heightHint(chosen?.name ?? '', chosen?.heights, start)}
+            {heightHint(chosen?.name ?? '', heights, start)}
             {warning && <span role="status" data-height-warning="" className="text-warn">{warning}</span>}
           </span>
         </div>
