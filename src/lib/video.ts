@@ -31,7 +31,7 @@ export const STYLE_ID = /^[a-z0-9][a-z0-9-]*$/;
 /** Whether a brief names Blender on a Video line, the film's or a scene's, in any way it can be written: a line with a
  *  bad style, or one that does not read, counts too (lib/paidWork.ts: a sign of Blender). */
 export const namesBlender = (markdown: string): boolean =>
-  /^[ \t>*-]*video(?:[ \t]+for[ \t]+[^\s:=]+)?\**[ \t]*[:=–—-][ \t*]*blender/im.test(markdown);
+  /^[ \t>*-]*video(?:[ \t]+for[ \t]+[^\s:=]+)?\**[ \t]*[:=–—-][ \t*]*blender\b/im.test(markdown);
 
 /** The words after a line that starts as a Video line but is not one. */
 const NOT_A_LINE = 'does not read as a Video line ("- Video: Blender, style <id>" or "- Video for S3: Higgsfield"); the line is ignored';

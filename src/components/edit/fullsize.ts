@@ -124,7 +124,10 @@ export type PieceKind = 'take' | 'upscaled' | 'original' | 'base' | 'small';
  *  what may be offered for the clip where that is not the paid work (lib/paidWork.ts). */
 export interface Piece { from: number; to: number; src: string; t0: number; rate: number; kind: PieceKind; clip: TimelineClip; drawn: boolean; fades?: boolean; label: string; offer?: Exclude<Offer, 'paid'> }
 /** Why a piece has no full-size picture, by what may be offered for it. */
-const SMALL_LABEL: Record<Offer, string> = { paid: 'not upscaled', blender: 'render again in Blender', ask: 'no record of what made it', none: 'not full size' };
+const SMALL_LABEL: Record<Offer, string> = { paid: 'not upscaled', blender: 'render again in Blender', ask: 'not known what made it', none: 'not full size' };
+/** A clip of a file put in the cut that is no take: a title card, a previz clip, an added file (not a planned clip, whose
+ *  take is still to come). Its full-size copy is made beside it (recipes/edit.md, "Full-size pictures"), never paid for. */
+export const isAdded = (c: Pick<TimelineClip, 'src' | 'plan'>): boolean => !!c.src && !c.plan && !c.src.includes('/takes/');
 
 const vn = (v: string) => Number(/\d+/.exec(v)?.[0] ?? 0);
 

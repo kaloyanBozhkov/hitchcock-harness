@@ -54,7 +54,8 @@ export function FinishPage() {
   const settled = state.film.status === 'delivered';
   // facts read before the brief named Blender: nothing is known of the takes yet, so nothing is offered for them
   const plan = finishPlan(f.video ?? (namesBlender(state.brief?.markdown ?? '') ? { blender: [], higgsfield: [], unknown: [] } : undefined), cutV, { hasMaster: !!master, settled });
-  const allBlender = plan.kind === 'blender';
+  // no take known to be Higgsfield's: nothing on the page speaks of paid work
+  const unpaid = plan.kind === 'blender' || plan.kind === 'unknown';
   const shown = namerOf(state.sceneNames).text;
   const askBtn = (a: FinishAsk, primary: boolean, className?: string) => (
     <Btn key={a.id} primary={primary} className={cn('h-auto min-h-8 self-start whitespace-normal py-1.5 text-left', className)} onClick={() => ui.command({ id: a.id, label: a.label }, a.text)}>
@@ -74,7 +75,7 @@ export function FinishPage() {
         actions={<ShownLink places={['finish']} />} />
       <PageBody wide>
         <StageTitle kicker="Stage 10 · Finish and 1080p" title="Finish"
-          sub={`The 1080p master and the captions of ${f.cut?.render ?? cutV}, with the music that is in it.${settled ? '' : allBlender ? ' Blender’s takes cost no credits to finish.' : ' 1080p runs only on your word, per action.'}`}
+          sub={`The 1080p master and the captions of ${f.cut?.render ?? cutV}, with the music that is in it.${settled || plan.kind === 'unknown' ? '' : unpaid ? ' Blender’s takes cost no credits to finish.' : ' 1080p runs only on your word, per action.'}`}
           right={<QCChip spec={qcSpec('captions')} targets={{ target: FILM_TARGET, label: 'captions', entry: qcEntry(state, 'captions', FILM_TARGET), ready: f.captions.srts.length > 0, waitsFor: f.captions.srts.length ? 'the caption file against the spoken lines' : 'the captions' }} />} />
         <StepIntro step="finish" say={plan.intro && FINISH_BLENDER[plan.intro]} />
         <StepRunning step="finish" />
@@ -86,15 +87,15 @@ export function FinishPage() {
           {/* ---- 1080p */}
           <Card>
             <PanelHead title="1080p" sub={plan.sub}
-              right={<QCChip spec={allBlender ? FRAMES_AS_MADE : qcSpec('frames')} targets={{ target: FILM_TARGET, label: 'frames', entry: qcEntry(state, 'frames', FILM_TARGET), ready: !!master, waitsFor: master ? (allBlender ? 'frames of the 1080p master' : 'frames of the 1080p master beside the 480p') : 'the 1080p master' }} />} />
-            {!(settled && allBlender) && <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
+              right={<QCChip spec={unpaid ? FRAMES_AS_MADE : qcSpec('frames')} targets={{ target: FILM_TARGET, label: 'frames', entry: qcEntry(state, 'frames', FILM_TARGET), ready: !!master, waitsFor: master ? (unpaid ? 'frames of the 1080p master' : 'frames of the 1080p master beside the 480p') : 'the 1080p master' }} />} />
+            {!(settled && unpaid) && <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
               <SubLabel>{settled ? 'The run' : 'Next run'}</SubLabel>
               {/* the setup default: each take finalized at 1080p in Seedance 2.5 (…-1080p.mp4 beside its 480p) */}
               {!settled && plan.routes.length > 0 && <div className="flex flex-col gap-2">
                 {plan.routes.map((x) => <Route key={x.name} name={x.name} line={shown(x.line)} mark={plan.kind === 'higgsfield'} />)}
               </div>}
               {!settled && plan.open.map((x) => <KV key={x.name} k={shown(x.name)}><span className="text-warn">{x.why}</span></KV>)}
-              {!allBlender && f.upscale.lastRun && (
+              {!unpaid && f.upscale.lastRun && (
                 <p className="m-0 text-[12.5px] leading-normal text-sub">
                   {settled ? '' : 'Last run: '}{f.upscale.lastRun.service ?? 'Higgsfield upscale'} · {fmtDate(f.upscale.lastRun.date)} · {f.upscale.segments.length ? `${f.upscale.segments.length} segments, ` : ''}{f.upscale.source?.frames ? `${Math.round(f.upscale.source.frames / fps)} s, ` : ''}{f.upscale.lastRun.cost ?? ''}
                 </p>
@@ -111,7 +112,7 @@ export function FinishPage() {
             </div>}
 
             {/* the path the last run took: split → upscale → fill and crop → join */}
-            {!allBlender && f.upscale.segments.length > 0 && (
+            {!unpaid && f.upscale.segments.length > 0 && (
               <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
                 <SubLabel right="video/1080/">The path</SubLabel>
                 <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-[12.5px]">
@@ -327,7 +328,7 @@ export function FinishPage() {
               ))}
             </div>
           ) : (
-            <p className="m-0 px-4 py-3.5 text-[12.5px] text-sub">They run on the 1080p master: its length against the cut’s frame count, the true peak of the mix, black level and warmth per shot{allBlender ? '' : ', the edges of the upscale’s fill'}.</p>
+            <p className="m-0 px-4 py-3.5 text-[12.5px] text-sub">They run on the 1080p master: its length against the cut’s frame count, the true peak of the mix, black level and warmth per shot{unpaid ? '' : ', the edges of the upscale’s fill'}.</p>
           )}
         </Card>
         <ReadingNotes notes={f.warnings} />

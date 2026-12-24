@@ -1454,14 +1454,16 @@ export function EditPage() {
   const phoneStream = !phoneFile || cutStream.forced ? cutStream.url : undefined;
   // the requests about full size for Alma's box (UpscaleCheck.tsx fullAsks: which takes each may name), of the whole cut
   // or of the one shot asked about; nothing is sent
-  const asksOf = (takes = check?.takes ?? [], src?: string) => fullAsks({ takes, marks: seedance.marks, version: almaCut, tc: (s) => smpte(s, fps), fps, src });
+  const asksOf = (takes = check?.takes ?? [], src?: string) => fullAsks({ takes, marks: seedance.marks, version: almaCut, tc: (s) => smpte(s, fps), fps, src, size: tl });
   const askFull = (a: FullAsk | undefined) => { if (a) ui.command({ id: a.id, label: a.label }, a.text); };
-  /** What a shot at 480p offers: its whole take upscaled on Higgsfield, rendered again in Blender, or asked about. */
+  /** What a shot at 480p offers: its whole take upscaled on Higgsfield, rendered again in Blender or asked about; a card's
+   *  or an added clip's full-size copy. */
   const smallAsk = (c: TimelineClip) => {
     const a = asksOf(undefined, c.src);
     return a.upscale ? { ask: a.upscale, words: 'Upscale on Higgsfield', title: "Puts its whole take in Alma's box, to upscale on Higgsfield" }
       : a.blender ? { ask: a.blender, words: 'Render again in Blender', title: "Puts its whole take in Alma's box, to render again in Blender at full size, with no credits" }
-        : a.record ? { ask: a.record, words: 'Ask Alma what made it', title: 'No record says what made its take' } : undefined;
+        : a.record ? { ask: a.record, words: 'Ask Alma what made it', title: 'No record says what made its take' }
+          : a.copy ? { ask: a.copy, words: 'Ask Alma to make it full size', title: "Puts it in Alma's box, for a full-size copy beside it, with no credits" } : undefined;
   };
   /** Whether a shot's take may be marked to redo in Seedance. */
   const mayRedo = (c: TimelineClip) => !hasOwnFull(fullFor?.info, c.src ?? '') && offerOf(fullFor?.info.makers, c.src) === 'paid';
@@ -1668,11 +1670,12 @@ export function EditPage() {
       case 'upscale': if (sw.res !== '1080') sw.setRes('1080'); setLowerTab('upscale'); return;
       case 'upscaled': {
         // nothing full size yet: the Seedance 2.5 ask for every take it may name, as the bar's first button words it;
-        // with none, Blender's are rendered again, or the ones with no record asked about
+        // with no shot left that may be paid for, the request What's next names (left.ts fullCounts `rest`)
         const src = sw.sources;
         if (!src || !masterNow) return;
         const a = asksOf(checkTakes(tl, masterNow.pieces, shots.by, names, src.info).takes);
-        askFull(a.first ?? a.blender ?? a.record);
+        const rest = leftInput?.full?.rest;
+        askFull(!rest ? a.first : rest === 'none' ? undefined : a[rest]);
         return;
       }
       case 'sound': showClip(soundCounts(tl).first, 0); return;
@@ -2945,7 +2948,7 @@ export function EditPage() {
               p={(() => { const c = (hearEdit ? findClip(hearEdit.tl, sel!)?.clip : undefined) ?? selAt.clip; const a = startF(c, fps), n = lenF(c, fps); return frame >= a && frame <= a + n ? (frame - a) / n : undefined; })()}
               onHear={hearOption} onAnother={() => askAnother()} />
           ) : check && fullFor && lowerTab === 'upscale' ? (
-            <UpscaleCheck tl={tl} takes={check.takes} shots={check.shots} marks={seedance.marks} onToggle={seedance.toggle} frame={frame} fps={fps} label={fullFor.info.label} onPlay={playShot} />
+            <UpscaleCheck tl={tl} takes={check.takes} shots={check.shots} marks={seedance.marks} onToggle={seedance.toggle} frame={frame} fps={fps} label={fullFor.info.label} onPlay={playShot} onCopy={(src) => askFull(asksOf(undefined, src).copy)} />
           ) : gridScene && planned && plannedScene(gridScene.id) && !shots.takes.some((t) => t.scene === gridScene.id && t.state !== 'making') ? (
             // a scene with no take yet (the timeline from day one): its planned shots as the columns, no takes
             <div key={`planned-${gridScene.id}`} className="duration-200 animate-in fade-in-0">

@@ -5,12 +5,14 @@
 // says to render the master only when nothing else is left to do. No `video`: a film with no sign of Blender, its words
 // as they always were. Pure: the page draws it, scripts/finish-blender-test.ts holds the words.
 import type { FinishInfo, FinishTake } from '@/server/films/read/finish';
+import { UNKNOWN_MAKER } from '@/lib/paidWork';
 
 /** `button`: the words on it; `label` the chip's, `text` what Alma is told. */
 export interface FinishAsk { id: string; button: string; label: string; text: string }
 export interface FinishPlan {
-  /** `higgsfield`: no sign of Blender; `mixed`: some of the takes are Higgsfield's; `blender`: none is. */
-  kind: 'higgsfield' | 'mixed' | 'blender';
+  /** `higgsfield`: no sign of Blender; `mixed`: some of the takes are Higgsfield's; else none is known to be:
+   *  `blender`: every take is Blender's (or there is none yet); `unknown`: nothing says what made some. */
+  kind: 'higgsfield' | 'mixed' | 'blender' | 'unknown';
   /** The line under the card's title. */
   sub: string;
   /** How the takes are made full size, one line a maker. */
@@ -18,7 +20,7 @@ export interface FinishPlan {
   /** Blender's takes that are not full size, and every take with nothing on record, with what to say beside each. */
   open: { name: string; why: string }[];
   /** Alma's word at the top of the page, when it is not the step's own. */
-  intro?: 'blender' | 'mixed';
+  intro?: 'blender' | 'mixed' | 'unknown' | 'full';
   /** The 1080p in Seedance 2.5; the ask to render Blender's takes again, at no cost; the ask about the ones with no record. */
   make?: FinishAsk;
   again?: FinishAsk;
@@ -30,7 +32,6 @@ export interface FinishPlan {
 }
 
 export const REDO = 'render again in Blender';
-export const NO_RECORD = 'no record of what made it';
 
 const names = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 const of = (ts: FinishTake[]) => ts.map((t) => t.name);
@@ -49,7 +50,7 @@ export function finishPlan(video: FinishInfo['video'], cut: string, o: { hasMast
     };
   }
   const { blender, higgsfield, unknown } = video;
-  const kind = higgsfield.length ? 'mixed' : 'blender';
+  const kind = higgsfield.length ? 'mixed' : unknown.length ? 'unknown' : 'blender';
   const paid = small(higgsfield), redo = small(blender), ask = small(unknown);
   // the master waits while any other take is left to do, or a scene has no take in the cut
   const left = redo.length + ask.length > 0 || !!video.planned;
@@ -59,13 +60,14 @@ export function finishPlan(video: FinishInfo['video'], cut: string, o: { hasMast
   const none = !blender.length && !higgsfield.length && !unknown.length;
   return {
     kind,
-    sub: kind === 'blender' ? 'Blender · on this computer, no credits' : settled ? `Seedance 2.5${blender.length ? ' and Blender' : ''}` : `Seedance 2.5 per take, on your word${blender.length ? ' · Blender on this computer, no credits' : ''}`,
+    sub: kind === 'blender' ? 'Blender · on this computer, no credits' : kind === 'unknown' ? (ask.length ? 'We don’t know yet what made some takes' : 'Not known what made some takes') : settled ? `Seedance 2.5${blender.length ? ' and Blender' : ''}` : `Seedance 2.5 per take, on your word${blender.length ? ' · Blender on this computer, no credits' : ''}`,
     routes: [
       ...(higgsfield.length ? [{ name: 'Seedance 2.5', line: paid.length ? `${paid.join(', ')} · per take, on your word` : 'takes full size already' }] : []),
       ...(blender.length ? [{ name: 'Blender', line: redo.length ? `${blender.length - redo.length} of ${blender.length} takes full size` : 'takes full size already' }] : none ? [{ name: 'Blender', line: 'takes come full size, no credits' }] : []),
     ],
-    open: [...redo.map((name) => ({ name, why: REDO })), ...unknown.map((t) => ({ name: t.name, why: t.full ? `full size, ${NO_RECORD}` : NO_RECORD }))],
-    ...(kind === 'blender' ? { intro: 'blender' as const } : blender.length ? { intro: 'mixed' as const } : {}),
+    open: [...redo.map((name) => ({ name, why: REDO })), ...unknown.map((t) => ({ name: t.name, why: t.full ? `Full size · ${UNKNOWN_MAKER}` : UNKNOWN_MAKER }))],
+    // Blender's words only when nothing is unknown
+    ...(unknown.length ? { intro: ask.length || paid.length || redo.length ? 'unknown' as const : 'full' as const } : kind === 'blender' ? { intro: 'blender' as const } : blender.length ? { intro: 'mixed' as const } : {}),
     ...(paid.length ? { make: {
       id: 'finish:1080', button: left ? `Make the 1080p of ${what}` : render, label: `Make the 1080p · ${left ? what : cut}`,
       text: `Make the 1080p of ${names(paid)} with Seedance 2.5 for ${cut}: finalize ${one(paid, 'that take', 'each of those takes')} at 1080p, ${left ? 'and nothing else yet: the master waits for the other takes.' : 'then render the master.'}${rest.length ? ` Leave ${names(rest)} out of every paid job.` : ''}`,

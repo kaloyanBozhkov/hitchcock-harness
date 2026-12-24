@@ -1,6 +1,7 @@
 // npx tsx scripts/finish-blender-test.ts
 // Finishing a film with Blender in it (#27), by the one rule in src/lib/paidWork.ts: on a film with any sign of Blender,
-// paid video work is offered only for a take known to be Higgsfield's by its record, spend row or card; on a film with no
+// paid video work is offered only for a take known to be Higgsfield's by the first of its record, spend row and card that
+// says what made it; on a film with no
 // sign of it, the Finish page and the Edit page's 1080p view say and ask word for word what they always did.
 //   - Small films in the temp folder, their takes real files made with ffmpeg, read by the real readers (buildFilmState,
 //     readFinish, readFullSize), each with what is expected of every take.
@@ -47,11 +48,11 @@ async function main(): Promise<void> {
   const { filmTarget } = await import('../src/server/actions/film');
   const { finishPlan } = await import('../src/components/pages/finishVideo');
   const { picturePieces } = await import('../src/components/edit/fullsize');
-  const { fullCounts } = await import('../src/components/edit/left');
+  const { fullCounts, whatIsLeft } = await import('../src/components/edit/left');
   const { liveMarks } = await import('../src/components/edit/marks');
   const { checkTakes, fullAsks } = await import('../src/components/edit/UpscaleCheck');
   const { FRAMES_AS_MADE, qcSpec, runQCText } = await import('../src/components/lib/qc');
-  const { hasSigns, withSigns } = await import('../src/lib/paidWork');
+  const { hasSigns, UNKNOWN_MAKER, withSigns } = await import('../src/lib/paidWork');
   const { namesBlender } = await import('../src/lib/video');
 
   const small = path.join(root, 'small.mp4'), big = path.join(root, 'big.mp4');
@@ -114,7 +115,7 @@ async function main(): Promise<void> {
     // with nothing known to be Higgsfield's, no word of paid work anywhere the card, the shots or the check speak
     if (!known.length) {
       const said = [JSON.stringify(f.plan), JSON.stringify(f.finishAsks), JSON.stringify(f.editAsks), f.pieces.map((p) => p.label).join(), JSON.stringify(FRAMES_AS_MADE.checks), FRAMES_AS_MADE.reads];
-      for (const x of said) if (PAID.test(x)) wrong.push(x);
+      for (const x of said) if (PAID.test(x.replaceAll(UNKNOWN_MAKER, ''))) wrong.push(x);
     }
     check(!wrong.length, `${f.slug}: every message names only takes known to be Higgsfield's (${known.join(', ') || 'none'})`, wrong);
   };
@@ -154,7 +155,12 @@ async function main(): Promise<void> {
     { slug: 'no-prompt', brief: OFF, clips: [s1({ sent: { model: 'blender', settings: { resolution: '480p' } } })], by: ['blender'] },
     { slug: 'hand-copy', brief: OFF, clips: [s1({ n: 2, copyOf: relOf(s1()) })], by: ['blender'], o: { also: [s1({ sent: B })] } },
     { slug: 'capital', brief: OFF, clips: [s1({ sent: { ...B, model: 'Blender' } })], by: ['blender'] },
-    { slug: 'two-words', brief: OFF, clips: [s1({ sent: H, job: JOB })], by: ['blender'], o: { files: { 'spend.md': BLENDER_ROW } } },
+    { slug: 'model-name', brief: OFF, clips: [s1({ sent: { ...B, model: 'blender_cycles' } })], by: ['blender'] },
+    // the first source that says it: the record, then the row, then the card; a copy goes by its take's record before its card
+    { slug: 'record-over-card', brief: ON, clips: [s1({ sent: H })], by: ['higgsfield'], o: { files: { 'review/cards.json': card('S1 take 1 (Blender previz, same framing)', 'Blender previz left, the take right') } } },
+    { slug: 'record-over-row', brief: ON, clips: [s1({ sent: B, job: JOB })], by: ['blender'], o: { files: { 'spend.md': SEEDANCE_ROW } } },
+    { slug: 'row-over-card', brief: ON, clips: [s1({ job: JOB })], by: ['higgsfield'], o: { files: { 'spend.md': SEEDANCE_ROW, 'review/cards.json': card('S1 take 1 (Blender)', 'Blender · 12.0 s') } } },
+    { slug: 'copy-over-card', brief: ON, clips: [s1({ copyOf: relOf(s1({ n: 2 })) })], by: ['higgsfield'], o: { also: [s1({ n: 2, sent: H })], files: { 'review/cards.json': card('S1 take 1 (Blender)', 'Blender · 12.0 s') } } },
     { slug: 'bad-style', brief: '- Video: Blender, style Cute Style', clips: [s1()], by: ['unknown'] },
     { slug: 'scene-line', brief: '- Video for S2: Blender', clips: [s1(), s2({ sent: H })], by: ['unknown', 'higgsfield'] },
     // a Blender take not in the cut is a sign for the whole film
@@ -179,14 +185,42 @@ async function main(): Promise<void> {
   }
   const of = (slug: string) => films.get(slug)!;
 
+  // ---- no sign of Blender: a word of it somewhere, on takes whose record or spend row says Seedance
+  const PV: T = { id: 'P', file: 'previz/S1/S1-previz-take-1.mp4' };
+  const twoFiles = JSON.stringify({ sections: [{ heading: 'Takes', cards: [{ type: 'video', title: 'S1 take 1 beside its previz', sub: 'Blender previz left, Seedance take right', files: ['generations/S1/takes/take1/S1-take1-480p.mp4', PV.file] }] }] });
+  for (const [slug, clips, files] of [
+    ['card-line', [s1({ sent: H, job: JOB })], { 'spend.md': SEEDANCE_ROW, 'review/cards.json': card('S1 take 1', 'Blender previz left, the take right') }],
+    ['card-title', [s1({ sent: H, job: JOB })], { 'spend.md': SEEDANCE_ROW, 'review/cards.json': card('S1 take 1 (Blender previz, same framing)', '15 credits') }],
+    ['card-two-files', [s1({ sent: H, job: JOB })], { 'spend.md': SEEDANCE_ROW, 'review/cards.json': twoFiles }],
+    ['card-record-only', [s1({ sent: H })], { 'review/cards.json': card('S1 take 1 (Blender)', 'Blender · 12.0 s') }],
+    ['card-row-only', [s1({ job: JOB })], { 'spend.md': SEEDANCE_ROW, 'review/cards.json': card('S1 take 1 (Blender)', 'Blender · 12.0 s') }],
+    ['row-of-another', [s1({ sent: H, job: JOB })], { 'spend.md': BLENDER_ROW }],
+    ['row-of-previz', [s1({ sent: H })], { 'spend.md': BLENDER_ROW }],
+  ] as [string, T[], Record<string, string>][]) {
+    const f = await film(slug, OFF, clips, { files, also: [PV] });
+    check(f.video === undefined && !('makers' in f.info) && f.finishAsks.length === 1 && f.plan.make?.text === hf.plan.make?.text && f.editAsks.some((a) => /Upscale these takes on Higgsfield/.test(a.text)), `${slug}: a word of Blender beside a Seedance take is no sign: its paid 1080p is offered as ever`, [f.info.makers, f.plan]);
+  }
+
   // ---- what each says in place of the paid step
   check(of('blender').plan.kind === 'blender' && !!of('blender').plan.master && !of('blender').plan.open.length && !of('blender').editAsks.length, 'Blender, full size: Render master next, nothing to ask', of('blender').plan);
   check(same(of('blender-small').plan.open, [{ name: 'S2 take 1', why: 'render again in Blender' }]) && !!of('blender-small').plan.again && !of('blender-small').plan.master
     && of('blender-small').editAsks.every((a) => /^Render these takes again in Blender/.test(a.text) && a.text.includes('S2-take1') && !a.text.includes('S1-take1')) && fullCounts(of('blender-small').pieces, new Set()).rest === 'blender',
   'a 480p Blender take is rendered again in Blender, on both pages and in What\'s next', of('blender-small').editAsks);
+  const cards = of('cards'), copies = fullAsks({ takes: cards.rows, version: 'v1', tc, fps: 24, size: cards.tl });
+  check(same(Object.keys(copies), ['copy']) && copies.copy?.label === 'Make it full size · 2 files' && ['title-480x854.mp4', 'S2-previz-take-1.mp4', '-1080x1920.mp4', 'no credits and no video job'].every((x) => copies.copy!.text.includes(x)) && !copies.copy.text.includes('S1-take1'), 'a title card and an added clip: a full-size copy of each is asked for, nothing paid', copies);
+  const next = { ...fullCounts(cards.pieces, new Set()), has: true };
+  const step = whatIsLeft({ cut: 'v1', versions: ['v1'], ready: true, approved: { version: 'v1' }, full: next, sound: { music: 0, effects: 0 }, subs: { lines: 0, srt: 0, unread: 0 }, master: {}, ticks: {} }).steps.find((x) => x.id === 'full');
+  check(next.rest === 'copy' && step?.action?.label === 'Ask Alma to make them full size' && step.action.do.kind === 'upscaled', 'only cards left at 480p: What\'s next asks for them, so the step can be done', [next, step]);
+  const { copyFileSync: cp } = await import('node:fs');
+  cp(big, path.join(root, 'assets/films/cards/cut/cards/title-1080x1920.mp4'));
+  utimesSync(path.join(root, 'assets/films/cards/cut/cards/title-1080x1920.mp4'), AGO, AGO);
+  const done = await readFullSize((await filmTarget('cards', root))!);
+  check(fullAsks({ takes: checkTakes(cards.tl, picturePieces(cards.tl, done), new Map(), new Map(), done).takes, version: 'v1', tc, fps: 24 }).copy?.label === 'Make it full size · 1 file', 'the copy beside the card makes it full size, and it is asked for no more');
   check(!of('half-made').editAsks.length && of('half-made').rows[1]?.offer === 'none' && !of('half-made').plan.master && fullCounts(of('half-made').pieces, new Set()).rest === 'none', 'a half-made film: nothing is asked for a storyboard picture, and the master waits for its take', [of('half-made').rows, of('half-made').editAsks, fullCounts(of('half-made').pieces, new Set())]);
-  check(same(of('was-nothing').plan.open, [{ name: 'S1 take 1', why: 'no record of what made it' }]) && !!of('was-nothing').plan.record && !of('was-nothing').plan.master && of('was-nothing').editAsks.every((a) => /^Nothing on record says what made these takes/.test(a.text)) && of('was-nothing').pieces[0].label === 'no record of what made it',
+  check(same(of('was-nothing').plan.open, [{ name: 'S1 take 1', why: UNKNOWN_MAKER }]) && !!of('was-nothing').plan.record && !of('was-nothing').plan.master && of('was-nothing').editAsks.every((a) => /^Nothing on record says what made these takes/.test(a.text)) && of('was-nothing').pieces[0].label === 'not known what made it',
     'a take with nothing on record: said beside it, with a way to ask Alma', of('was-nothing').plan);
+  const unsure = [of('was-nothing').plan, of('bad-style').plan, of('scene-line').plan, finishPlan({ blender: [], higgsfield: [], unknown: [{ name: 'S1 take 1', full: true }], cut: true }, 'cut v1')];
+  check(same(unsure.map((p) => [p.kind, p.intro]), [['unknown', 'unknown'], ['unknown', 'unknown'], ['mixed', 'unknown'], ['unknown', 'full']]) && unsure.every((p) => !/Blender · on this computer/.test(p.sub)) && !!unsure[3].master, 'a take nobody knows the maker of: the page does not say Blender makes your takes', unsure);
   // 6. the master is not asked for while another take is left to do
   const mixed = of('mixed').plan, ready = of('mixed-ready').plan;
   check(mixed.make?.button === 'Make the 1080p of S2 take 1' && !/then render the master/.test(mixed.make.text) && /nothing else yet/.test(mixed.make.text) && /Leave S1 take 1 and S3 take 1 out of every paid job\.$/.test(mixed.make.text), 'mixed, a Blender take left to redo: only the 1080p of the named take is asked', mixed.make);
@@ -216,7 +250,7 @@ async function main(): Promise<void> {
   check(withSigns(hf.info, { brief: OFF, takes: [{ src: 'x', madeBy: { model: 'Seedance 2.5' } }] }) === hf.info && !hasSigns({ brief: OFF, takes: [] }), 'no sign on the page either: the facts as they are');
 
   // ---- the brief's line
-  for (const [line, yes] of [['- Video: Blender', true], ['**Video:** **Blender**, style blocky', true], ['- Video: blender, style Bad One', true], ['Video — Blender', true], ['- Video for S2.1: Blender', true], ['- Video: Higgsfield', false], ['- Video elements: Blender previz', false], ['The Blender previz comes first.', false], ['- Video: Higgsfield, from the Blender previz', false]] as const) {
+  for (const [line, yes] of [['- Video: Blender', true], ['**Video:** **Blender**, style blocky', true], ['- Video: blender, style Bad One', true], ['Video — Blender', true], ['- Video for S2.1: Blender', true], ['- Video: Higgsfield', false], ['- Video elements: Blender previz', false], ['The Blender previz comes first.', false], ['- Video: Higgsfield, from the Blender previz', false], ['- Video: BlenderBottle ad, 30 s', false]] as const) {
     check(namesBlender(`# x\n\n${line}\n`) === yes, `"${line}" ${yes ? 'names' : 'does not name'} Blender`);
   }
 }

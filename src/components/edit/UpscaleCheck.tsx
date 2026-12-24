@@ -9,7 +9,8 @@
 // spent from here). The marks are kept with the film (marks.ts), shown to Alma in "Alma sees" with every message, and
 // dropped for a take once it has its own full-size file.
 // What a row, the bar and every message offer goes by lib/paidWork.ts: on a film with a sign of Blender only a take known
-// to be Higgsfield's gets the paid asks; a Blender take is rendered again there, one with no record is asked about.
+// to be Higgsfield's gets the paid asks; a Blender take is rendered again there, one nothing says what made is asked
+// about, and a card or an added clip gets a full-size copy.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Timeline, TimelineClip } from '@/server/types';
 import { mediaUrl } from '@/components/media/Media';
@@ -19,8 +20,8 @@ import { useUIActions } from '@/components/data/ui';
 import { liveMarks, markOf, marksLabel, marksText, refreshMarks, shotLabel, type CutTake, type SeedanceMark } from './marks';
 import { lenF, startF } from './model';
 import { sceneOf, shotNo, type BySrc } from './shots';
-import { hasSigns, offerOf, withSigns, type Offer, type PageSigns } from '@/lib/paidWork';
-import { hasOwnFull, isFull, madeFull, type FullInfo, type Piece } from './fullsize';
+import { hasSigns, offerOf, UNKNOWN_MAKER, withSigns, type Offer, type PageSigns } from '@/lib/paidWork';
+import { hasOwnFull, isAdded, isFull, madeFull, type FullInfo, type Piece } from './fullsize';
 import { forgetGet, gotJson, keptGet } from '@/components/lib/sharedGet';
 
 type Cut = { takes: CutTake[]; version: string; fps: number };
@@ -168,19 +169,23 @@ export function upscaleAsk(takes: CheckTake[], version: string, tc: (s: number) 
   return `Upscale these takes on Higgsfield for cut ${version}, each whole take so later trims stay covered; these shots play at 480p in the 1080p view:\n${takeLines(takes, tc, fps, (s) => s.kind === 'small')}\n`;
 }
 
+/** A card or an added clip on a film with a sign of Blender: no take, and offered nothing paid. */
+const isAddedFile = (t: CheckTake): boolean => t.offer === 'none' && t.shots.every((s) => isAdded(s.clip));
+
 /** A request for Alma's box: its chip and its words. */
 export interface FullAsk { id: string; label: string; text: string }
 /** Every request about full size the Edit page can put in Alma's box, each only when it has a take it may name: the one
  *  place they are made, so none can name a take it may not (lib/paidWork.ts).
  *  `seedance`: the marked takes, redone; `upscale`: the takes with shots at 480p, whole; `first`: every take, when nothing
  *  is full size yet (What's next); `blender`: Blender's takes that are not full size, rendered again; `record`: the
- *  takes with nothing on record that are not full size. `src`: about the one shot asked about. */
-export function fullAsks({ takes, marks, version, tc, fps, src }: { takes: CheckTake[]; marks?: Set<string>; version: string; tc: (s: number) => string; fps: number; src?: string }): Partial<Record<'seedance' | 'upscale' | 'first' | 'blender' | 'record', FullAsk>> {
+ *  takes with nothing on record that are not full size; `copy`: cards and added clips, a full-size copy beside each
+ *  (`size`: the cut's). `src`: about the one shot asked about. */
+export function fullAsks({ takes, marks, version, tc, fps, src, size }: { takes: CheckTake[]; marks?: Set<string>; version: string; tc: (s: number) => string; fps: number; src?: string; size?: { width?: number; height?: number } }): Partial<Record<'seedance' | 'upscale' | 'first' | 'blender' | 'record' | 'copy', FullAsk>> {
   const may = (o: Offer) => takes.filter((t) => t.offer === o);
   const small = (t: CheckTake) => (src ? t.src === src : t.shots.some((s) => s.kind === 'small'));
-  const n = (ts: CheckTake[]) => `${ts.length} ${ts.length === 1 ? 'take' : 'takes'}`;
-  const ask = (ts: CheckTake[], id: string, label: string, text: (ts: CheckTake[]) => string): FullAsk | undefined =>
-    (ts.length ? { id: `${id}:${version}`, label: `${label} · ${n(ts)}`, text: text(ts) } : undefined);
+  const ask = (ts: CheckTake[], id: string, label: string, text: (ts: CheckTake[]) => string, one = 'take'): FullAsk | undefined =>
+    (ts.length ? { id: `${id}:${version}`, label: `${label} · ${ts.length} ${one}${ts.length === 1 ? '' : 's'}`, text: text(ts) } : undefined);
+  const to = `${size?.width ?? 1080}x${size?.height ?? 1920}`;
   const paid = may('paid');
   const all = {
     seedance: ask(paid.filter((t) => marks?.has(t.src)), 'seedance', 'Redo in Seedance', (ts) => seedanceAsk(ts, version, tc, fps)),
@@ -190,12 +195,15 @@ export function fullAsks({ takes, marks, version, tc, fps, src }: { takes: Check
       `Render these takes again in Blender at full size (1080p) for cut ${version}, on this computer, no credits:\n${takeLines(ts, tc, fps)}\n`),
     record: ask(may('ask').filter((t) => !t.own && small(t)), 'record', 'What made it', (ts) =>
       `Nothing on record says what made these takes of cut ${version}. Find out what made each, write it in its record and tell me. Start no video job for them:\n${takeLines(ts, tc, fps)}\n`),
+    copy: ask(takes.filter((t) => isAddedFile(t) && !t.own && small(t)), 'copy', 'Make it full size', (ts) =>
+      `Make these files full size (${to}) for cut ${version}, on this computer, no credits and no video job: remake each, or scale it up. As the edit recipe says under "Full-size pictures", put the copy beside the file, under the same name with the cut's size (…-480x854.mp4 → …-${to}.mp4); where the name has no size, add it (….mp4 → …-${to}.mp4) and put the copy in the file's place in the cut:\n${takeLines(ts, tc, fps)}\n`, 'file'),
   };
   return Object.fromEntries(Object.entries(all).filter(([, a]) => a));
 }
 
 /** The slim bar over the lower panel in the 1080p view: how much of the film is full size, the requests (Seedance 2.5
- *  first, the Higgsfield upscale second, then Blender's takes and the ones with no record), the keys. */
+ *  first, the Higgsfield upscale second, then Blender's takes, the ones nothing says what made, the cards and
+ *  added clips), the keys. */
 export function FullBar({ shots, takes, marks, asks, onAsk }: { shots: CheckShot[]; takes: CheckTake[]; marks: Set<string>; asks: ReturnType<typeof fullAsks>; onAsk: (a: FullAsk) => void }) {
   const small = shots.filter((s) => s.kind === 'small').length;
   const marked = takes.filter((t) => marks.has(t.src));
@@ -209,6 +217,7 @@ export function FullBar({ shots, takes, marks, asks, onAsk }: { shots: CheckShot
       {asks.upscale && <button type="button" onClick={() => onAsk(asks.upscale!)} className={cn(btn, 'border-edge-strong text-ink hover:bg-raised')}>Upscale on Higgsfield</button>}
       {asks.blender && <button type="button" onClick={() => onAsk(asks.blender!)} className={cn(btn, 'border-edge-strong text-ink hover:bg-raised')}>Render again in Blender</button>}
       {asks.record && <button type="button" onClick={() => onAsk(asks.record!)} className={cn(btn, 'border-edge-strong text-ink hover:bg-raised')}>Ask Alma what made {takes.filter((t) => t.offer === 'ask' && !t.own).length === 1 ? 'it' : 'them'}</button>}
+      {asks.copy && <button type="button" onClick={() => onAsk(asks.copy!)} className={cn(btn, 'border-edge-strong text-ink hover:bg-raised')}>Ask Alma to make {takes.filter((t) => isAddedFile(t) && !t.own).length === 1 ? 'it' : 'them'} full size</button>}
       <span className="ml-auto font-mono text-[11px] text-mute">↑ ↓ shot by shot · hold C to see the 480p</span>
     </div>
   );
@@ -217,14 +226,17 @@ export function FullBar({ shots, takes, marks, asks, onAsk }: { shots: CheckShot
 /** What a take's row says in place of the switch, when no paid work may be offered for it. */
 function unpaidWords(t: CheckTake): string {
   if (t.offer === 'blender') return 'Not full size · render again in Blender';
-  if (t.offer === 'ask') return 'Not full size · no record of what made it';
-  return t.src.includes('/takes/') ? 'Not full size · reading what made it…' : 'Not full size · not a take';
+  if (t.offer === 'ask') return UNKNOWN_MAKER;
+  if (t.shots.some((s) => s.clip.plan)) return 'Storyboard · its take isn’t made yet';
+  return isAddedFile(t) ? 'Small picture (480p) · a card or added clip' : 'Not full size · reading what made it…';
 }
 const OWN_FILE: Record<Offer, string> = { paid: 'Seedance · its own full-size file', blender: 'Blender · its own full-size file', ask: 'its own full-size file', none: 'its own full-size file' };
 
-export function UpscaleCheck({ tl, takes, shots, marks, onToggle, frame, fps, label, onPlay }: {
+export function UpscaleCheck({ tl, takes, shots, marks, onToggle, frame, fps, label, onPlay, onCopy }: {
   tl: Timeline; takes: CheckTake[]; shots: CheckShot[]; marks: Set<string>; onToggle: (src: string) => void; frame: number; fps: number; label: string;
   onPlay: (s: CheckShot) => void;
+  /** Asks for a full-size copy of a card or an added clip. */
+  onCopy: (src: string) => void;
 }) {
   const cur = shots.find((s) => s.from <= frame && s.from + s.len > frame);
   return (
@@ -243,9 +255,12 @@ export function UpscaleCheck({ tl, takes, shots, marks, onToggle, frame, fps, la
                   <span className="truncate font-mono text-[11px] text-mute">{t.src.split('/').pop()}</span>
                 </span>
                 {t.own ? (
-                  <span className="text-[12px] text-sub">{t.full ? '1080p · made at full size' : OWN_FILE[t.offer]}{t.offer === 'ask' ? ' · no record of what made it' : ''}</span>
+                  <span className="text-[12px] text-sub">{t.full ? '1080p · made at full size' : OWN_FILE[t.offer]}{t.offer === 'ask' ? ` · ${UNKNOWN_MAKER}` : ''}</span>
                 ) : t.offer !== 'paid' ? (
-                  <span className="text-[12px] text-warn">{unpaidWords(t)}</span>
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <span className="text-[12px] text-warn">{unpaidWords(t)}</span>
+                    {isAddedFile(t) && <button type="button" onClick={() => onCopy(t.src)} className="inline-flex h-7 cursor-pointer items-center rounded-lg border border-edge-strong px-2.5 text-[12px] font-medium text-ink transition-colors duration-200 hover:bg-raised">Ask Alma to make it full size</button>}
+                  </span>
                 ) : (
                   <button type="button" role="switch" aria-checked={on} onClick={() => onToggle(t.src)}
                     className={cn('inline-flex h-7 cursor-pointer items-center gap-2 rounded-[14px] border px-2.5 text-[12px] transition-colors duration-200', on ? 'border-warn text-warn' : 'border-edge-strong text-sub hover:text-ink')}>
