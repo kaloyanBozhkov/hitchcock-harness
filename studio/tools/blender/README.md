@@ -120,8 +120,8 @@ A refusal names the rule and the line; rewrite the code and send it again.
 ## Styles
 
 A film's look is data. A style is one JSON file that says how its models are prompted, how their surfaces, light and
-render look, how they move, which rig path a new model tries first, and how mouths speak. Nothing in Blender reads it
-yet: the kit's beauty mode, import, animation and lip-sync do, in later milestones.
+render look, how they move, which rig path a new model tries first, and how mouths speak. `materials`, `lighting` and
+`render` are put on a scene by a beauty run (`tools/previz/README.md`, The look); `animation` by later milestones.
 
 ### Where styles live
 
@@ -212,17 +212,18 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | `outline.on` | boolean | `false` | Draw an ink outline |
 | `outline.width_px` | number 0.5–10 | `2` | Line width in pixels at a 1080 short side; a 480p draft scales it down |
 | `outline.color` | colour | `[0.05, 0.05, 0.05]` | The line colour |
-| `texture_filter` | `Closest` \| `Linear` | `Linear` | Image-texture interpolation; `Closest` keeps pixel art crisp |
+| `texture_filter` | `Closest` \| `Linear` | `Linear` | Image-texture interpolation; `Closest` keeps pixel art crisp. In a beauty run a texture wider than 1024 px is `Linear` all the same: its own pixels are finer than the art's, and show as teeth |
 | `saturation` | number 0–2 | `1.0` | Multiplies the saturation of base colours; 1 leaves them as they are |
+| `white_balance` | number 0–1 | `0` | How far a character's cream whites go to white, its other colours with them: it takes out the warm light a generator paints into a texture. 0 leaves the texture as it is |
 
 ### `lighting`
 
 | Key | Type / allowed | Default | Meaning |
 |---|---|---|---|
-| `rig` | `sun_sky` \| `three_point` \| `soft_key` | `three_point` | `sun_sky`: one sun and a sky-coloured world. `three_point`: key, fill and rim area lights. `soft_key`: one large soft key and a bright world |
+| `rig` | `sun_sky` \| `three_point` \| `soft_key` | `three_point` | `sun_sky`: one sun and a sky-coloured world. `three_point`: key, fill and rim suns. `soft_key`: one large soft key and a bright world. With `toon` the shader draws the fill and the rim itself, and the rig gives the key's direction and size |
 | `key_power` | number 0.1–10 | `1.0` | Multiplies the rig's normal key strength (not watts) |
 | `fill_ratio` | number 0–1 | `0.5` | Fill strength as a share of the key |
-| `world` | colour | `[0.05, 0.05, 0.05]` | The world (ambient) colour |
+| `world` | colour | `[0.05, 0.05, 0.05]` | The world's colour: half of it tints the fill (its brightness does not count), and it is what shows where nothing stands behind |
 | `shadows` | `hard` \| `soft` | `soft` | Small or large light radius |
 
 ### `render` (EEVEE always)
@@ -234,7 +235,7 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | `motion_blur` | boolean | `false` | Render motion blur |
 | `filter_px` | number 0–3 | `1.5` | The pixel filter width (Blender's default 1.5); lower is crisper |
 | `view_transform` | `Standard` \| `AgX` | `Standard` | `Standard` keeps flat toon colours exact; `AgX` is the grey previz's |
-| `look` | string | `"None"` | Blender's look for the view transform, e.g. `"AgX - Medium High Contrast"` |
+| `look` | string | `"None"` | Blender's look for the view transform, e.g. `"AgX - Medium High Contrast"`. `Standard` takes only `"None"`: a beauty run refuses the rest |
 
 Resolution and fps are not style keys: they come from the film and the take names (`-480p`, `-1080p`).
 

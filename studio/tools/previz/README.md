@@ -497,10 +497,37 @@ A Blender film's own picture: the same scene script, shots and moves as its prev
 | `kit/style.py` `apply(B)` | the style's materials, outline, lights and colour | `look` |
 | `kit/faces.py` `apply(B)` | the mouth and the blinks | `lipsync` |
 
-All three do nothing yet (`None`). `B` gives them the level, the style, the size, the samples, the scene's id and generation
+The backdrop and the faces do nothing yet (`None`). `B` gives them the level, the style, the size, the samples, the scene's id and generation
 folder, the clock, the lines, each character's model with its meshes, and what the ones before returned; one refuses with
 `raise Refused('<one plain line>')`. The full list is in `kit/beauty.py`'s doc. A look is changed in these files, never in
 `output.py` or `core.py`.
+
+### The look
+`kit/style.py` puts the film's frozen style (`tools/blender/README.md`, Styles) on the scene. Its doc has the how; what to know:
+- **The light is the style's,** not the script's: the scene's own lamps, suns and candles go out (the record's `look.lights_off`
+  names them). One sun as the key, from the backdrop's bright side when `kit/backdrop.py` gives one, else from the lens's
+  right. It stays where it is through the cut. The view's exposure is left at the script's: leave it at 0.
+- **A face turned to the lens shows its texture's own colours,** a little under white, so no style blows skin out.
+- **White cloth is white.** A generated texture has warm light painted into it: cream whites and orange skin, close to each
+  other. `white_balance` takes it out by the whites it finds. A character with hardly any white is left as it is.
+- **Faces:** the mouth card and the lids take the skin's colour and its shading, with no outline. On a blink a moulded eye
+  sinks behind the skin (the body's shape key `look_shut`, driven by the lids' `hh_blink`) and the lid lies flat on the face.
+  With `toon`, a painted eye with no light in it gets two small ones, on the key's side.
+- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height.
+- **Left alone:** the backdrop, things that glow, a character's own materials with `principled`.
+- **What it can't mend** in a generated model: flecks where the texture's pieces meet, and shadows painted into the texture.
+
+Look at it, and measure it, on stills before you render a take:
+```bash
+.venv/bin/python tools/previz/blender_run.py tools/previz/look_check.py -- --film $FILM --beauty draft --behind mint
+```
+`previz/LOOK/beauty/check/look.png` shows the character close, turned and chest-up, each at rest, mouth open and eyes closed.
+A line a still gives its numbers, and the run ends with exit 1 when one does not hold: face skin blown out at most 1 %; the
+head's edge at least 0.10 lighter or darker than what is behind; less fine detail behind than in the face; the chin above 65 %
+and the head's top below 8 % of the frame. `--behind` takes a colour, `--light` where the light comes from, `--set
+materials.saturation=0.8` tries a style's key without changing the film's, and `--times 16,64` times a frame.
+
+@@TIMES@@
 
 ## What it writes
 - **Take json** `<G>-previz-take-N.json`: `generation, take, fps, frames, duration, ratio, res, grey`, `shots` (per cut: `id`,

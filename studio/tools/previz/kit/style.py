@@ -103,7 +103,7 @@ def balance(texels, amount):
     import numpy as np
     t = np.asarray(texels, float).reshape(-1, 3); hi, lo = t.max(1), t.min(1)
     white = t[(hi > 0.88) & (hi - lo < CREAM * hi)]
-    if amount <= 0 or len(white) < 0.04 * len(t): return [1.0, 1.0, 1.0]
+    if amount <= 0 or not len(white) or len(white) < 0.04 * len(t): return [1.0, 1.0, 1.0]
     w = [linear(x) for x in np.median(white, axis=0)]; return [round((max(w) / x) ** (amount * k), 4) for x, k in zip(w, (1, PINK, 1))]
 
 

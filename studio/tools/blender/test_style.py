@@ -69,7 +69,7 @@ class Case(unittest.TestCase):
 
 class Check(Case):
     def test_shipped_and_template_pass(self):
-        for ref, said in (('blocky', 'ok: blocky v2 (styles/blocky/style.json)\n'), ('cute', 'ok: cute v2 (styles/cute/style.json)\n'),
+        for ref, said in (('blocky', 'ok: blocky v3 (styles/blocky/style.json)\n'), ('cute', 'ok: cute v3 (styles/cute/style.json)\n'),
                           (TEMPLATE, 'ok: my-style v1 (templates/blender/style.json)\n')):
             self.assertEqual(self.run_tool(STYLE, 'check', ref), (0, said, ''))
 
@@ -188,7 +188,7 @@ class Copy(Case):
         self.assertEqual(read(target), json.dumps(style.resolve(shipped('blocky')), indent=2, ensure_ascii=False) + '\n')
         before = read(target)
         self.assertEqual(self.run_tool(STYLE, 'copy', 'blocky', '--film', film)[:2], (0, 'blender/style.json already holds blocky v2; left as it is\n'))
-        self.put('blocky', {**shipped('blocky'), 'version': 3})
+        self.put('blocky', {**shipped('blocky'), 'version': 4})
         code, _, err = self.run_tool(STYLE, 'copy', '--film', film)
         self.assertEqual(code, 1)
         self.assertEqual(err, 'refused: blender/style.json holds blocky v2, which differs from the preset blocky v3; a film\'s '
@@ -216,19 +216,19 @@ class Copy(Case):
         v1 = read(os.path.join(blender, 'style.json'))
         self.put('blocky', {**shipped('blocky'), 'version': 3})
         code, out, _ = self.run_tool(STYLE, 'copy', '--film', film, '--replace')
-        self.assertEqual((code, out), (0, 'blender/style.json now holds blocky v3, frozen for this film; the one before (blocky v2) '
-                                          'is kept as blender/style-v1.json; takes made before were made in blocky v2\n'))
+        self.assertEqual((code, out), (0, 'blender/style.json now holds blocky v4, frozen for this film; the one before (blocky v3) '
+                                          'is kept as blender/style-v1.json; takes made before were made in blocky v3\n'))
         self.assertEqual(read(os.path.join(blender, 'style-v1.json')), v1)
-        self.assertEqual(style.load(None, film)['version'], 3)
+        self.assertEqual(style.load(None, film)['version'], 4)
         brief = read(os.path.join(film, 'brief.md'))
         code, out, _ = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
-        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v2, frozen for this film; the one before (blocky v3) '
+        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v3, frozen for this film; the one before (blocky v4) '
                                           'is kept as blender/style-v2.json; brief.md now says "- Video: Blender, style cute"; '
-                                          'takes made before were made in blocky v3\n'))
+                                          'takes made before were made in blocky v4\n'))
         self.assertEqual(read(os.path.join(film, 'brief.md')), brief.replace('style blocky.', 'style cute.'))
         self.assertEqual(style.load(None, film), style.resolve(shipped('cute')))
         self.assertEqual(sorted(os.listdir(blender)), ['style-v1.json', 'style-v2.json', 'style.json'])
-        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film, '--replace')[:2], (0, 'blender/style.json already holds cute v2; left as it is\n'))
+        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film, '--replace')[:2], (0, 'blender/style.json already holds cute v3; left as it is\n'))
         self.assertEqual(self.run_tool(STYLE, 'copy', 'cute', '--film', film)[0], 0)
 
     def test_copy_replace_keeps_a_bold_route_word(self):
