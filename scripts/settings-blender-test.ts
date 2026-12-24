@@ -171,7 +171,7 @@ async function main(): Promise<void> {
   const settings = await readSettings({ fresh: true });
   check('Services: Claude Code, Higgsfield, Blender, Blender runner, fal.ai', settings.services.map((s) => s.name).join() === 'Claude Code,Higgsfield,Blender,Blender runner,fal.ai', settings.services.map((s) => s.name));
   check('…the Higgsfield row still from claude mcp get higgsfield', settings.services[1].state === 'present', settings.services[1]);
-  const NOTE = (follow: string) => `Blender work runs on Fable, the most capable model, or on Opus while Fable is busy or not on your plan. Pick another at the top of a thread and ${follow}. If Fable's own usage limit stops her, pick Opus there.`;
+  const NOTE = (follow: string) => `Blender work runs on Opus. Pick another model at the top of a thread and ${follow}.`;
   check('…the Blender row says which model Blender work runs on, no other row does', settings.services[2].note === NOTE('Alma and her helpers that build in Blender follow it') && settings.services.filter((s) => s.note).length === 1, settings.services[2]);
   process.env.HARNESS_ALMA_PERMISSIONS = 'ask';
   check('…with permissions asked for: not her helpers', (await readSettings()).services[2].note === NOTE('Alma follows it; with HARNESS_ALMA_PERMISSIONS=ask her helpers run on the model she names for them'));

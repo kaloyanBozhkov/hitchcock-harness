@@ -5,8 +5,8 @@
 // (scripts/agents-background-hook.py) on sample inputs shaped like the real one (Claude Code 2.1.346: tool "Agent",
 // boolean run_in_background), and starts through a stand-in CLI that records its arguments and environment: exactly one
 // --settings, holding the hooks that apply; the Blender guard's folders only on a Blender film and the library thread
-// (the guard's own cases are in blender-guard:test). The model of a start (src/server/claude/model.ts): Fable with an Opus
-// fallback on those two when no model is chosen, the choice when there is one, nothing on any other film; the header's
+// (the guard's own cases are in blender-guard:test). The model of a start (src/server/claude/model.ts): Opus on
+// those two when no model is chosen, the choice when there is one, nothing on any other film, never a fallback model; the header's
 // change told to the running CLI, and her Blender agents' model by the same hook script. In a temp folder (deleted after); never a real Alma, never the
 // real setting, never a write in a flow folder.
 //
@@ -85,7 +85,7 @@ const settingsOf = (s: Start) => s.argv.flatMap((x, i) => (x === '--settings' ? 
 const hooksOf = (s: Start) => settingsOf(s).map((f) => JSON.parse(readFileSync(f, 'utf8')));
 const matchers = (j: { hooks: { PreToolUse?: { matcher: string }[] } }) => JSON.stringify((j.hooks.PreToolUse ?? []).map((h) => h.matcher));
 
-/** What a start says of the model: "--model fable --fallback-model opus", "" when nothing. */
+/** What a start says of the model: "--model opus", "" when nothing. */
 const modelOf = (s: Start) => s.argv.flatMap((x, i) => (x === '--model' || x === '--fallback-model' ? [x, s.argv[i + 1]] : [])).join(' ');
 
 /** One start of a fresh Alma with these switches (env), its recording. */
@@ -197,39 +197,39 @@ async function main(): Promise<void> {
   const { BLENDER_MODEL } = await import('../src/server/types');
   const choices = path.join(root, 'choices.json');
   const onBlender = { HARNESS_ALMA_MODEL_FILE: choices, HARNESS_ALMA_MODEL_FILM: 'bl' };
-  /** The model the hook leaves on a call of this name (sent with Opus, as the flow says). */
+  /** The model the hook leaves on a call of this name (sent with Haiku, so a change to the default shows). */
   const modelFor = (description: unknown, env: Record<string, string> = onBlender, more: object = {}) => {
-    const r = run({ ...base, tool_name: 'Agent', tool_input: { ...own, description, model: 'opus' }, ...more }, env);
+    const r = run({ ...base, tool_name: 'Agent', tool_input: { ...own, description, model: 'haiku' }, ...more }, env);
     return r.code === 0 && r.err === '' ? (r.out ? JSON.parse(r.out).hookSpecificOutput.updatedInput.model : 'as sent') : r;
   };
   const BUILDS = ['previz · S3 boards', 'modeler · Chick', 'Modeler · Chick', 'modeler·Chick', 'modeler: Chick', 'modeler - Chick', 'model · C01', 'rig · C01', 'set · L01', 'beauty · S3', 'scene · S3', 'scene files · S1-S5', 'scene file · S1', 'blender · S3'];
   const OTHERS = ['music · score take 3', 'take · S4 take 2', 'download · S4', 'land · S3 previz', 'location · L01 style images', 'shot list · S3', 'preset · x', 'Build the previz scene', 'modeler', '', 7,
     'scene prompts · S3', 'scene music · S3', 'landing scene take · S4 take 2', 'download models · x', 'previz qc · S3', 'qc previz · S3', 'voice model · C01', 'model sheet · C01', 'set photos · L01', 'pick-up · FIX-S3-set'];
-  check('hook · on Blender with no choices file yet: her agents that build in Blender run on Blender\'s default model', BUILDS.every((d) => modelFor(d) === BLENDER_MODEL.id), BUILDS.map((d) => modelFor(d)));
-  check('hook · …every other agent runs on the model it was sent with', OTHERS.every((d) => modelFor(d) === 'opus'), OTHERS.map((d) => modelFor(d)));
+  check('hook · on Blender with no choices file yet: her agents that build in Blender run on Blender\'s default model', BUILDS.every((d) => modelFor(d) === BLENDER_MODEL), BUILDS.map((d) => modelFor(d)));
+  check('hook · …every other agent runs on the model it was sent with', OTHERS.every((d) => modelFor(d) === 'haiku'), OTHERS.map((d) => modelFor(d)));
   // every job word of the board's table, and every name the recipes and the flow notes give as an example
   const NAMED = new Set(['previz', 'scene', 'scene files', 'scene file', 'modeler', 'rig', 'set']);
   const notes = [path.join(REPO, 'recipes'), path.join(REPO, 'studio', 'flow')].flatMap((d) => readdirSync(d).filter((f) => f.endsWith('.md')).map((f) => readFileSync(path.join(d, f), 'utf8')));
   const table = readFileSync(path.join(REPO, 'recipes', 'dispatch.md'), 'utf8').split('\n').map((l) => l.split('|').map((c) => c.trim())).filter((c) => c.length === 5 && !/^(Step|-+)$/.test(c[1]));
   const names = [...new Set([...table.flatMap((c) => c[2].split(', ').map((w) => `${w} · x`)), ...notes.flatMap((t) => [...t.matchAll(/`([a-z0-9][a-z0-9 -]* · [^`\n]+)`/gi)].map((m) => m[1]))])];
-  const moved0 = names.filter((n) => (modelFor(n) === 'opus') === NAMED.has(n.split(' · ')[0]));
+  const moved0 = names.filter((n) => (modelFor(n) === 'haiku') === NAMED.has(n.split(' · ')[0]));
   check(`hook · the ${names.length} names in the recipes and the flow notes: only the Blender ones follow the film's model`, names.length > 60 && moved0.length === 0, { count: names.length, wrong: moved0 });
-  writeFileSync(choices, JSON.stringify({ other: 'haiku', bl: 'sonnet' }));
+  writeFileSync(choices, JSON.stringify({ other: 'fable', bl: 'sonnet' }));
   check('hook · the choice made in the header since: followed at the next call', modelFor('previz · S3') === 'sonnet');
-  writeFileSync(choices, JSON.stringify({ other: 'haiku' }));
-  check('hook · the choice taken back: the default again', modelFor('previz · S3') === BLENDER_MODEL.id);
+  writeFileSync(choices, JSON.stringify({ other: 'fable' }));
+  check('hook · the choice taken back: the default again', modelFor('previz · S3') === BLENDER_MODEL);
   const already = run({ ...base, tool_name: 'Agent', tool_input: { ...own, description: 'rig · C01', run_in_background: true } }, onBlender);
   check('hook · a call already in the background: the model alone is added, the rest of its input kept',
-    JSON.stringify(JSON.parse(already.out || '{}').hookSpecificOutput?.updatedInput) === JSON.stringify({ ...own, description: 'rig · C01', run_in_background: true, model: BLENDER_MODEL.id }), already);
+    JSON.stringify(JSON.parse(already.out || '{}').hookSpecificOutput?.updatedInput) === JSON.stringify({ ...own, description: 'rig · C01', run_in_background: true, model: BLENDER_MODEL }), already);
   const stay = run({ ...base, tool_name: 'Agent', tool_input: { ...own, description: 'rig · C01' } }, { ...onBlender, HARNESS_ALMA_AGENTS_BACKGROUND: 'off' });
-  check('hook · the background switched off: the model alone', JSON.stringify(JSON.parse(stay.out || '{}').hookSpecificOutput?.updatedInput) === JSON.stringify({ ...own, description: 'rig · C01', model: BLENDER_MODEL.id }), stay);
+  check('hook · the background switched off: the model alone', JSON.stringify(JSON.parse(stay.out || '{}').hookSpecificOutput?.updatedInput) === JSON.stringify({ ...own, description: 'rig · C01', model: BLENDER_MODEL }), stay);
   check('hook · a sub-agent\'s own call: left alone', modelFor('previz · S3', onBlender, { agent_id: 'a1' }) === 'as sent');
-  check('hook · a Higgsfield film (no variables): the model as sent', modelFor('previz · S3', {}) === 'opus');
+  check('hook · a Higgsfield film (no variables): the model as sent', modelFor('previz · S3', {}) === 'haiku');
   for (const [what, text] of [['not JSON', '{'], ['a list', '[]'], ['a model the tool does not take', '{"bl":"opus[1m]"}'], ['not a word', '{"bl":{"a":1}}']] as const) {
     writeFileSync(choices, text);
-    check(`hook · a choices file that is ${what}: the model as sent, still moved to the background`, modelFor('previz · S3') === 'opus');
+    check(`hook · a choices file that is ${what}: the model as sent, still moved to the background`, modelFor('previz · S3') === 'haiku');
   }
-  check('hook · a choices file that cannot be read (a folder): the model as sent', modelFor('previz · S3', { ...onBlender, HARNESS_ALMA_MODEL_FILE: root }) === 'opus');
+  check('hook · a choices file that cannot be read (a folder): the model as sent', modelFor('previz · S3', { ...onBlender, HARNESS_ALMA_MODEL_FILE: root }) === 'haiku');
   // the cap's hook beside it, on the same kind of input
   const capHook = (input: object) => spawnSync(st.hookPython(), [path.join(REPO, 'scripts', 'foreground-cap-hook.py')], { input: JSON.stringify(input), env: { PATH: '/usr/bin:/bin', HARNESS_FOREGROUND_CAP_MS: '60000' } as unknown as NodeJS.ProcessEnv, encoding: 'utf8' }).stdout;
   check('cap hook · her own foreground Bash: timeout at the cap; a sub-agent\'s: left alone; an Agent call: left alone',
@@ -288,10 +288,10 @@ async function main(): Promise<void> {
   delete process.env.HARNESS_BLENDER_GUARD;
 
   // the model of a start
-  const DEFAULT = '--model fable --fallback-model opus';
+  const DEFAULT = '--model opus';
   const modelFile = path.join(root, 'harness', 'alma-model.json');
   const modelEnv = (s: Start) => [s.env.HARNESS_ALMA_MODEL_FILE, s.env.HARNESS_ALMA_MODEL_FILM].join();
-  check('model · a Blender film and the library thread with no choice: Fable, Opus the fallback', modelOf(sb) === DEFAULT && modelOf(sl) === DEFAULT, [modelOf(sb), modelOf(sl)]);
+  check('model · a Blender film and the library thread with no choice: Opus, no fallback model', modelOf(sb) === DEFAULT && modelOf(sl) === DEFAULT, [modelOf(sb), modelOf(sl)]);
   check('model · …and with the guard off', modelOf(so) === DEFAULT, modelOf(so));
   check('model · …where the hook reads the choice: the file and the thread', modelEnv(sb) === `${modelFile},alma-start-blender` && modelEnv(sl) === `${modelFile},library` && modelEnv(so) === modelEnv(sb), [modelEnv(sb), modelEnv(sl)]);
   const sk = await startWith('alma-start-blender', { ...ALL_OFF, HARNESS_ALMA_PERMISSIONS: 'ask' });
@@ -306,24 +306,22 @@ async function main(): Promise<void> {
   await alma.send('hello');
   await until(() => !alma.busy);
   const shown0 = alma.info();
-  check('header · no choice: Default is Fable, and why', shown0.model === '' && shown0.defaultModel === 'fable' && shown0.defaultWhy === 'blender', shown0);
+  check('header · no choice: Default is Opus, and why', shown0.model === '' && shown0.defaultModel === 'opus' && shown0.defaultWhy === 'blender', shown0);
   await alma.setModel('sonnet');
   check('header · Sonnet: saved, and the running CLI told', saved()['alma-start-blender'] === 'sonnet' && told()?.subtype === 'set_model' && told()?.model === 'sonnet', told());
-  check('header · …and, started with the fallback, she ends once idle', await until(() => !alma.alive));
   /** Her next message, on the process that is there or a new one: the last start's model. */
   const next = async () => { await alma.send('next'); await until(() => !alma.busy); return modelOf(starts().at(-1)!); };
-  check('header · the next start with a choice: --model sonnet, no fallback', (await next()) === '--model sonnet', modelOf(starts().at(-1)!));
-  await alma.setModel('haiku');
   await sleep(150);
-  check('header · from one choice to another: told, the same process', told()?.model === 'haiku' && alma.alive, told());
+  check('header · …the same process goes on', alma.alive && (await next()) === DEFAULT);
   await alma.setModel('');
-  check('header · Default: the entry gone, the running CLI told Fable, not its own setting', !('alma-start-blender' in saved()) && told()?.model === 'fable', told());
-  check('header · …and, started without the fallback, she ends once idle', await until(() => !alma.alive));
-  check('header · the next start is on Fable with its fallback, the session resumed', (await next()) === DEFAULT && starts().at(-1)!.argv.includes('--resume'), starts().at(-1)!.argv.filter((x) => x.length < 200));
+  check('header · Default: the entry gone, the running CLI told Opus, not its own setting', !('alma-start-blender' in saved()) && told()?.model === 'opus', told());
+  await alma.setModel('fable');
+  await alma.close(5000);
+  check('header · a start with a choice: that model, the session resumed', (await next()) === '--model fable' && starts().at(-1)!.argv.includes('--resume'), starts().at(-1)!.argv.filter((x) => x.length < 200));
   writeFileSync(`${log}.exits`, '');
-  await alma.setModel('opus');
+  await alma.setModel('haiku');
   rmSync(`${log}.exits`);
-  check('header · the CLI ended before it answered the change: the next message still starts her, on the new model', !alma.alive && (await next()) === '--model opus', modelOf(starts().at(-1)!));
+  check('header · the CLI ended before it answered the change: the next message still starts her, on the new model', !alma.alive && (await next()) === '--model haiku', modelOf(starts().at(-1)!));
   await alma.setModel('sonnet');
   const { setAlmaModel } = await import('../src/server/claude/model');
   await setAlmaModel('alma-start-g', 'opus');
@@ -340,6 +338,7 @@ async function main(): Promise<void> {
   const brief = path.join(film, 'brief.md');
   await setAlmaModel('alma-start-blender', '');
   await alma.setModel('');
+  await alma.close(5000);
   writeFileSync(brief, '# Blender Film\n\n- Video: Higgsfield\n');
   await alma.send('hello');
   await until(() => !alma.busy);
@@ -352,7 +351,7 @@ async function main(): Promise<void> {
   check('…its brief now says Blender: the open pages hear it once she stops', await until(() => heard.at(-1) === 'blender'), heard);
   off();
   const moved = await startWith('alma-start-blender', ALL_OFF);
-  check('…and her next start is on Fable', modelOf(moved) === DEFAULT, modelOf(moved));
+  check('…and her next start is on Opus', modelOf(moved) === DEFAULT, modelOf(moved));
 
   // a dry run records the start a real one would make, also when the film was not looked up yet
   const dry = path.join(root, 'dry.jsonl');
@@ -376,33 +375,33 @@ async function main(): Promise<void> {
   (await import('../src/server/films/registry')).invalidateRegistry();
   const why = async (film = 'alma-start-cold') => { const i = await threadInfo(film); return [i.defaultModel, i.defaultWhy ?? null].join(); };
   const w1 = await why();
-  check('page · the first answer after a server start already says Fable, for Blender', w1 === 'fable,blender', w1);
+  check('page · the first answer after a server start already says Opus, for Blender', w1 === 'opus,blender', w1);
   video('Higgsfield');
   const w2 = await threadInfo('alma-start-cold');
   check('page · the brief says Higgsfield now: Default is read and names no model (null, not left out)', w2.defaultModel === null && !w2.defaultWhy && 'defaultModel' in JSON.parse(JSON.stringify(w2)), w2);
   video('Blender, style blocky');
-  check('page · …and back', (await why()) === 'fable,blender');
+  check('page · …and back', (await why()) === 'opus,blender');
   const c0 = getAlma('alma-start-cold');
   await c0.send('hello');
   await until(() => !c0.busy);
   video('Higgsfield');
-  check('page · while she runs: what she was started on', (await why()) === 'fable,blender');
+  check('page · while she runs: what she was started on', (await why()) === 'opus,blender');
   await c0.close(5000);
   check('page · stopped: the brief again', (await why()) === ',');
 
   // what the pickers say of Default, and which answers the header follows
   const { defaultLabel, defaultWords, headerModel } = await import('../src/components/lib/almaModel');
-  check('label · on Blender, any other thread', defaultLabel('fable', 'blender') === 'Default · Fable (Blender)' && defaultLabel('opus[1m]') === 'Default · opus[1m]' && defaultLabel() === 'Default',
-    [defaultLabel('fable', 'blender'), defaultLabel('opus[1m]'), defaultLabel()]);
-  check('tooltip · a Blender film, the library, any other thread as before', defaultWords('fable', 'blender') === 'A Blender film runs on the most capable model unless you pick another.' && defaultWords('fable', 'blender', true) === 'The library thread runs on the most capable model unless you pick another.' && defaultWords('opus') === "Default is Claude Code's own setting (opus)." && defaultWords() === "Default is Claude Code's own setting.");
+  check('label · on Blender, any other thread', defaultLabel('opus', 'blender') === 'Default · Opus (Blender)' && defaultLabel('opus[1m]') === 'Default · opus[1m]' && defaultLabel() === 'Default',
+    [defaultLabel('opus', 'blender'), defaultLabel('opus[1m]'), defaultLabel()]);
+  check('tooltip · a Blender film, the library, any other thread as before', defaultWords('opus', 'blender') === 'A Blender film runs on Opus unless you pick another model.' && defaultWords('opus', 'blender', true) === 'The library thread runs on Opus unless you pick another model.' && defaultWords('opus') === "Default is Claude Code's own setting (opus)." && defaultWords() === "Default is Claude Code's own setting.");
   const frame = (more: object) => ({ film: 'x', messageCount: 0, running: [], model: '' as const, ...more });
-  const onBl = frame({ defaultModel: 'fable', defaultWhy: 'blender' });
+  const onBl = frame({ defaultModel: 'opus', defaultWhy: 'blender' });
   const offBl = frame({ defaultModel: null });
   const h = headerModel();
   check('header · an answer before any frame is taken; a frame from before the thread was read is not', h(onBl, 'answer')?.why === 'blender' && h(frame({}), 'stream') === undefined && h({ film: 'x', messageCount: 0, running: [], keeper: 'reconnecting' }, 'stream') === undefined);
   const off0 = h(offBl, 'stream');
   check('header · the frame of a film no longer on Blender, no model in the settings: Default alone', !!off0 && off0.choice === '' && defaultLabel(off0.fallback, off0.why) === 'Default', off0);
-  check('header · an answer that comes after a frame is not taken; the next frame is', h(onBl, 'answer') === undefined && h(onBl, 'stream')?.fallback === 'fable');
+  check('header · an answer that comes after a frame is not taken; the next frame is', h(onBl, 'answer') === undefined && h(onBl, 'stream')?.fallback === 'opus');
 
   // the guard-only start against another version's (git archive), byte for byte after the placeholders
   const ai = process.argv.indexOf('--against');

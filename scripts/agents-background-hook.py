@@ -18,9 +18,9 @@ import re
 import sys
 
 # the aliases the tool's model takes; anything else in the file is left alone
-ALIASES = ('fable', 'opus', 'sonnet', 'haiku')
-# BLENDER_MODEL.id in src/server/types.ts (alma-start-test holds the two together)
-BLENDER_DEFAULT = 'fable'
+ALIASES = ('opus', 'fable', 'sonnet', 'haiku')
+# BLENDER_MODEL in src/server/types.ts (alma-start-test holds the two together)
+BLENDER_DEFAULT = 'opus'
 BLENDER_JOBS = frozenset((
     'previz', 'scene', 'scenes', 'scene file', 'scene files', 'set', 'sets', 'model', 'models', 'modeler', 'modeller',
     'rig', 'rigs', 'beauty', 'blender',

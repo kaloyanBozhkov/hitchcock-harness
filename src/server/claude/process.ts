@@ -163,7 +163,6 @@ export class AlmaSession {
   private dryStarted = false;         // a dry run recorded what its first start would have been
   // account switching (accounts.ts): nothing changes while HARNESS_CLAUDE_ACCOUNTS names fewer than two accounts
   private runHome: string | undefined;          // the config folder the running process was started with
-  private onFallback = false;                   // the running process was started with a fallback model
   private switching = false;                    // moving to another account: the queue waits, nothing is dropped
   private bgCount = 0;                          // background jobs the CLI lists as running (background_tasks_changed)
   private limitHit: (LimitHit & { at: string; running: string[] }) | undefined; // the plan's limit refused a request
@@ -226,7 +225,7 @@ export class AlmaSession {
     const hasKey = hasReserveKey();
     // with no process running, the next start follows the setting, so nothing is pending
     const onKey = this.child && !this.closing ? !!this.onKey : r.on && hasKey;
-    return { film: this.film, sessionId: this.sessionId, messageCount: this.messageCount, since: this.since, running: this.tasks.running(), model: this.model ?? '', ...(this.blender ? { defaultModel: BLENDER_MODEL.id, defaultWhy: 'blender' as const } : { defaultModel: this.defaultModel }), servedModel: this.servedModel, reserve: { on: r.on, hasKey, onKey },
+    return { film: this.film, sessionId: this.sessionId, messageCount: this.messageCount, since: this.since, running: this.tasks.running(), model: this.model ?? '', ...(this.blender ? { defaultModel: BLENDER_MODEL, defaultWhy: 'blender' as const } : { defaultModel: this.defaultModel }), servedModel: this.servedModel, reserve: { on: r.on, hasKey, onKey },
       turn: { working: this.busy, ...(this.inFlight?.startedAt ? { since: this.inFlight.startedAt } : {}), queued: this.queue.length } };
   }
   /** info() for a page that opens: with no process there, whether the film is on Blender is read again, as her next start
@@ -438,9 +437,7 @@ export class AlmaSession {
     // --settings.
     a.push(...almaSettingsArgs(claudeConfig().harnessDir, { cap: cap !== undefined && capHow() === 'hook', agents: agentsHook(!!this.blender), card: !!this.card, blender: blenderGuardOn() }));
     for (const dir of addDirs(this.cwd)) a.push('--add-dir', dir);
-    // on Blender with no choice made, a turn the default cannot take goes to the next model down; so do her sub-agents
     if (this.runsOn) a.push('--model', this.runsOn);
-    if (this.wantsFallback) a.push('--fallback-model', BLENDER_MODEL.fallback);
     if (this.sessionId) a.push('--resume', this.sessionId);
     else a.push('--name', `Alma · ${this.film}`);
     return [...a, ...this.extraArgs];
@@ -469,11 +466,7 @@ export class AlmaSession {
   /** The model she is started on or told to switch to: the choice, else Blender's default on a thread on Blender, else ''
    *  (Claude Code's own setting). */
   private get runsOn(): AlmaModel {
-    return this.model || (this.blender ? BLENDER_MODEL.id : '');
-  }
-  /** Whether a start carries the fallback model: on Blender's default only, never beside a choice. */
-  private get wantsFallback(): boolean {
-    return !!this.blender && !this.model;
+    return this.model || (this.blender ? BLENDER_MODEL : '');
   }
 
   /** One Alma per film: an earlier Alma of this film that this server does not own (left by a server that crashed
@@ -550,7 +543,6 @@ export class AlmaSession {
     this.child = child;
     this.onKey = !!reserveKey;
     this.runHome = home;
-    this.onFallback = this.wantsFallback;
     this.bgCount = 0;
     // with two accounts or more each film's account is on record, so reordering the setting never moves a film
     if (switchingOn() && readAccountsState().films[this.film]?.home !== home) void setFilmHome(this.film, home, this.sessionId);
@@ -729,9 +721,8 @@ export class AlmaSession {
 
   /** Changes the model this film's Alma runs on, kept across restarts. A running CLI is told to switch, which takes
    *  effect from the next turn and keeps the conversation; if it will not, it is closed once idle, and the next
-   *  message resumes the same session on the new model. So it is when the change adds or drops the fallback model, which
-   *  only a start can. While she waits for a reset she tries again at once on the new model: the limit may be the old
-   *  model's own. Refused again, she waits again. */
+   *  message resumes the same session on the new model. While she waits for a reset she tries again at
+   *  once on the new model: the limit may be the old model's own. Refused again, she waits again. */
   async setModel(model: AlmaModel): Promise<{ ok: boolean; error?: string }> {
     await this.load();
     if (model === this.model) return { ok: true };
@@ -752,9 +743,6 @@ export class AlmaSession {
       } else if (!r.ok) {
         if (this.busy || this.tasks.running().length) this.restartWhenIdle = true;
         else { this.closing = true; this.child?.stdin.end(); }
-      } else if (!!this.onFallback !== this.wantsFallback) {
-        this.restartWhenIdle = true;
-        this.restartIfIdle();
       }
     }
     this.emitInfo();
@@ -762,8 +750,8 @@ export class AlmaSession {
   }
   private restartWhenIdle = false;
 
-  /** A change that needs a new process (the model the CLI would not switch to, the fallback model, the reserve switch) waits
-   *  for a moment with no turn in flight and no background job running; then stdin is closed, the CLI finishes and exits,
+  /** A change that needs a new process (the model the CLI would not switch to, the reserve switch) waits for a
+   *  moment with no turn in flight and no background job running; then stdin is closed, the CLI finishes and exits,
    *  and the next message resumes the same session (--resume) with the new arguments and environment. */
   private restartIfIdle(): void {
     if (!this.restartWhenIdle || this.inFlight || this.tasks.running().length || (this.bgCount ?? 0) > 0 || !this.child || this.closing) return;

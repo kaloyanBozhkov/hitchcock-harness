@@ -597,9 +597,8 @@ export const ALMA_MODELS = [
   { id: 'haiku', label: 'Haiku' },
 ] as const;
 export type AlmaModel = (typeof ALMA_MODELS)[number]['id'];
-/** What a thread on Blender (a Blender film, the library thread) runs on while no model is chosen for it: the most
- *  capable one, and the one that takes a turn it cannot (busy, or not on the account). */
-export const BLENDER_MODEL = { id: 'fable', fallback: 'opus' } as const satisfies Record<string, AlmaModel>;
+/** What a thread on Blender (a Blender film, the library thread) runs on while no model is chosen for it. */
+export const BLENDER_MODEL = 'opus' satisfies AlmaModel;
 export interface ThreadInfo {
   film: string; sessionId?: string; messageCount: number; stage?: Stage; since?: string; running: TaskCard[];
   /** The model chosen for this film's Alma ('' = the default, named in `defaultModel`). */

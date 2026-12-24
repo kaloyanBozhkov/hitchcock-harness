@@ -114,11 +114,10 @@ async function folder(label: string, p: string | undefined, slow = false, note?:
 /** The model Blender work runs on (claude/model.ts). With permissions asked for, the hook that gives it to her helpers is
  *  left out (claude/almaSettings.ts). */
 function blenderModelWords(): string {
-  const [model, fallback] = [BLENDER_MODEL.id, BLENDER_MODEL.fallback].map((id) => ALMA_MODELS.find((m) => m.id === id)?.label ?? id);
   const follow = process.env.HARNESS_ALMA_PERMISSIONS === 'ask'
     ? 'Alma follows it; with HARNESS_ALMA_PERMISSIONS=ask her helpers run on the model she names for them'
     : 'Alma and her helpers that build in Blender follow it';
-  return `Blender work runs on ${model}, the most capable model, or on ${fallback} while ${model} is busy or not on your plan. Pick another at the top of a thread and ${follow}. If ${model}'s own usage limit stops her, pick ${fallback} there.`;
+  return `Blender work runs on ${ALMA_MODELS.find((m) => m.id === BLENDER_MODEL)?.label}. Pick another model at the top of a thread and ${follow}.`;
 }
 
 /** `fresh`: Blender's facts are read again rather than taken from their ten-minute keep (the Blender row's Check). */
