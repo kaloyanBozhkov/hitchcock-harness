@@ -1,6 +1,6 @@
 """How well lipsync.py's cues are timed, against speech whose every sound has a known time (README, Mouth cues).
 
-    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/fixtures/mouth-cues/measure_cues.py [--lines 61-90] [--jobs 4] [--no-rhubarb]
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/fixtures/mouth-cues/measure_cues.py [--lines 61-90] [--jobs 4] [--no-rhubarb | --phonetic]
 
 The speech is CMU ARCTIC's (festvox.org/cmu_arctic): three American speakers reading the same sentences, slt (a woman),
 bdl and rms (men), with the phone times its makers got by aligning the words to the sound. Free for any use, with its
@@ -12,7 +12,9 @@ dialogue.py and lipsync.py run on it, scene by scene: by loudness, and by Rhubar
     the time from a sound's own start or end to the mouth's, in ms (+ is late), at the lines' ends and at pauses
     the shift of the whole line that fits its cues to its sounds best (0: in time)
     how often an open vowel shows an open mouth, an m, b or p a shut one, and any vowel a shut one (wrong)
-then, for a breath put before each line, how often the mouth opens on it. Rhubarb takes about 1.2 s per second of speech.
+then, for a breath put before each line, how often the mouth opens on it. --phonetic
+asks Rhubarb for its sound-by-sound mode, the one for other languages. Rhubarb takes about 1.2 s per second of speech, and
+several times that on a busy machine.
 ffmpeg and ffprobe on PATH; no service calls but the download."""
 import argparse, contextlib, io, json, multiprocessing, os, re, shutil, sys, tempfile, urllib.request, wave
 
@@ -89,7 +91,7 @@ def run(tool, *args):
 
 def scene(job):
     """The lines [(speaker, sentences, beat)] as one scene through the tools: [(method, line, its cues, its phones)]."""
-    lines, methods = job
+    lines, methods, more = job
     with tempfile.TemporaryDirectory(prefix='arctic-', dir=SCRATCH) as film:
         for d in ('audio/lines', 'voices', 'blender', 'previz/S1', 'generations/S1'): os.makedirs(os.path.join(film, d))
         def put(rel, data):
@@ -106,7 +108,7 @@ def scene(job):
         with open(os.path.join(film, 'generations/S1/blender/S1-dialogue.json'), encoding='utf-8') as fh: offsets = [l['offset'] for l in json.load(fh)['lines']]
         out = []
         for m in methods:
-            said = run(lipsync, '--film', film, '--id', 'S1', '--method', m)
+            said = run(lipsync, '--film', film, '--id', 'S1', '--method', m, *more)
             with open(os.path.join(film, 'generations/S1/blender/S1-mouth-C01.json'), encoding='utf-8') as fh: data = json.load(fh)
             if data['method'] != m: raise SystemExit(said)
             cues = [(1000 * c['start'], 1000 * c['end'], c['value']) for c in data['cues']]
@@ -176,14 +178,14 @@ def breath(job):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--lines', default='61-90'); ap.add_argument('--jobs', type=int, default=4); ap.add_argument('--no-rhubarb', action='store_true')
+    ap.add_argument('--lines', default='61-90'); ap.add_argument('--jobs', type=int, default=4); ap.add_argument('--no-rhubarb', action='store_true'); ap.add_argument('--phonetic', action='store_true')
     a = ap.parse_args(); lo, hi = map(int, a.lines.split('-')); numbers = range(lo, hi + 1)
     methods = ['loudness'] + ['rhubarb'] * (not a.no_rhubarb)
-    jobs = []
+    more, jobs = ['--phonetic'] * a.phonetic, []
     for s in SPEAKERS:
         for n in numbers: recording(s, n); phones(s, n)                                 # downloaded before the jobs start
-        jobs += [([(s, [n], 0) for n in numbers[k:k + 5]], methods) for k in range(0, len(numbers), 5)]
-        jobs.append(([(s, numbers[2 * k:2 * k + 2], b) for k, b in enumerate(BEATS) if len(numbers) > 2 * k + 1], methods))
+        jobs += [([(s, [n], 0) for n in numbers[k:k + 5]], methods, more) for k in range(0, len(numbers), 5)]
+        jobs.append(([(s, numbers[2 * k:2 * k + 2], b) for k, b in enumerate(BEATS) if len(numbers) > 2 * k + 1], methods, more))
     words(lo)
     with multiprocessing.Pool(a.jobs) as pool:
         rows = [r for rs in pool.imap(scene, jobs) for r in rs]

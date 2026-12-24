@@ -1,7 +1,8 @@
 """Offline tests of a Blender scene's mouth cues (lipsync.py): the loudness route on a made-up line whose loud, soft, shut
 and silent parts are known to the millisecond, the Rhubarb route with a stand-in program (what it is asked, its cues
 placed, the mouth at rest in the pause, loudness where it rests in sound), where a line's sound starts and ends (a soft
-first and last sound, a breath, a click, a noisy room, the next line), the rules every cue file keeps, the fall back when Rhubarb is missing, fails or the job runner is off, which route a face gets, two characters and overlapping lines,
+first and last sound, a breath, a click, a noisy room, the next line, the scene's ends), the rules every cue file keeps at
+any frame rate, recordings with nothing in them and very quiet ones, words that are not English, the fall back when Rhubarb is missing, fails or the job runner is off, which route a face gets, two characters and overlapping lines,
 the refusals (nothing written), a second run byte for byte, and the example the README shows.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_lipsync.py [-v]
 Needs numpy and ffmpeg (HARNESS_FFMPEG or on PATH). No Rhubarb and no Mac job: every case names a stand-in or none. Each
@@ -25,12 +26,15 @@ PAUSE = (0.9, 1.2)                                       # in the line file
 SPEECH = (0.1, 1.6)
 # a stand-in Rhubarb: writes down what it was asked, then prints cues, or fails
 RHUBARB = '''#!{python}
-import json, os, sys, wave
+import json, os, sys, time, wave
 a = sys.argv[1:]
-with open(a[a.index('-d') + 1], encoding='utf-8') as fh: words = fh.read()
+time.sleep({slow})
+words = None
+if '-d' in a:
+    with open(a[a.index('-d') + 1], encoding='utf-8') as fh: words = fh.read()
 with wave.open(a[-1]) as w: sound = [w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()]
-with open({log!r}, 'a') as fh: fh.write(json.dumps(dict(args=a[:5], words=words, sound=sound)) + '\\n')
-sys.stderr.write({said!r}); sys.stdout.write({cues!r}); sys.exit({code})
+with open({log!r}, 'a') as fh: fh.write(json.dumps(dict(args=[x for x in a if not os.path.isabs(x)], files=[x for x in a if os.path.isabs(x)], words=words, sound=sound)) + '\\n')
+sys.stderr.buffer.write({said!r}); sys.stdout.write({cues!r}); sys.exit({code})
 '''
 
 
@@ -47,7 +51,7 @@ class Mouth(unittest.TestCase):
         for p in (mock.patch.object(lipsync, 'SETUP', nothing), mock.patch.object(lipsync, 'SUBMIT', nothing),
                   mock.patch.object(lipsync.shutil, 'which', lambda _: None), mock.patch.dict(os.environ)):
             p.start(); self.addCleanup(p.stop)
-        os.environ.pop('RHUBARB_BIN', None)
+        os.environ.pop('RHUBARB_BIN', None); os.environ['HARNESS_APP'] = self.dir    # its .env.local, not this machine's
         self.style('visemes')
 
     def tearDown(self):
@@ -71,16 +75,17 @@ class Mouth(unittest.TestCase):
                                  seconds=round(len(x) / RATE, 2), speech_start=speech[0], speech_end=speech[1]))
         self.json('audio/lines.json', self.records)
 
-    def track(self, *at, frames=120):
+    def track(self, *at, frames=120, fps=24):
         """dialogue.py's track of every line so far, its speech from each of at."""
-        self.json('previz/S3/S3-previz-take-1.json', dict(generation='S3', fps=24, frames=frames, duration=frames / 24, lines=[
+        self.json('previz/S3/S3-previz-take-1.json', dict(generation='S3', fps=fps, frames=frames, duration=frames / fps, lines=[
             dict(id=r['id'], who=r['name'].upper(), text=r['text'], t=[t, t + 1.55]) for r, t in zip(self.records, at)]))
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(dialogue.main(['--film', self.film, '--id', 'S3']), 0)
 
-    def rhubarb(self, cues='', code=0, said='', name='rhubarb'):
+    def rhubarb(self, cues='', code=0, said='', name='rhubarb', slow=0):
         p = os.path.join(self.dir, name)
-        with open(p, 'w') as fh: fh.write(RHUBARB.format(python=sys.executable, log=self.log, cues=cues, code=code, said=said))
+        with open(p, 'w') as fh: fh.write(RHUBARB.format(python=sys.executable, log=self.log, cues=cues, code=code, slow=slow,
+                                                           said=said if isinstance(said, bytes) else said.encode()))
         os.chmod(p, 0o755)
         return p
 
@@ -145,8 +150,10 @@ class Mouth(unittest.TestCase):
         os.environ['RHUBARB_BIN'] = self.rhubarb('0.00\tX\n0.10\tC\n0.20\tX\n0.40\tE\n0.60\tA\n0.70\tC\n1.22\tG\n1.40\tF\n1.60\tX\n1.95\tX\n')
         data, err = self.made()
         self.assertEqual((data['method'], data['lines'][0]['method'], err), ('rhubarb', 'rhubarb', ''))
-        self.assertEqual(self.asked(), [dict(args=['-q', '-f', 'tsv', '--extendedShapes', 'GHX'], words='One. Two.\n',
-                                             sound=[48000, 1, 2, round(1.95 * 48000)])])
+        asked, = self.asked()
+        self.assertTrue(all(f.startswith(self.film) for f in asked.pop('files')), 'the job runner reads the repo folder only')
+        self.assertEqual(asked, dict(args=['-q', '-f', 'tsv', '--extendedShapes', 'GHX', '-d'], words='One. Two.\n',
+                                     sound=[48000, 1, 2, round(1.95 * 48000)]))
         for t, v in ((1.05, 'C'), (1.25, 'D'), (1.4, 'E'), (1.55, 'A'), (1.7, 'C'), (2.2, 'G'), (2.4, 'F')):
             self.assertEqual(self.at(data, t), v, f'at {t} s: {data["cues"]}')
         self.assertEqual([self.at(data, t) for t in (0.95, 1.95, 2.55)], ['X'] * 3)
@@ -169,14 +176,87 @@ class Mouth(unittest.TestCase):
         self.assertEqual((data['method'], data['cues'], len(self.asked())), ('loudness', want, 3))
         self.assertIn('Bad CPU type in executable', err)
 
+    def test_rhubarb_too_slow(self):
+        self.line(); self.line('V02', text='Three.'); self.track(0.5, 3.0)
+        os.environ['RHUBARB_BIN'] = self.rhubarb('0.00\tC\n1.60\tX\n', slow=20)
+        with mock.patch.object(lipsync, 'PATIENCE', (0.5, 0.1)): data, err = self.made()
+        self.assertEqual((data['method'], len(data['warnings'])), ('loudness', 1))
+        self.assertIn('no answer in 1 s', err); self.assertIn('on every line from here', err)
+        os.environ.pop('RHUBARB_BIN')
+        for code in (143, 137):                          # the job runner stopped it: the next line does not wait as long again
+            if os.path.exists(self.log): os.remove(self.log)
+            with mock.patch.object(lipsync, 'SUBMIT', self.rhubarb(code=code, said='submit: exit (timed out)\n', name='submit.py')):
+                data, err = self.made()
+            self.assertEqual((data['method'], len(self.asked()), len(data['warnings'])), ('loudness', 1, 1))
+            self.assertEqual(self.asked()[0]['args'][:3], ['rhubarb', '--timeout', '90'])
+
+    def test_rhubarb_answers_badly(self):
+        self.line(); self.track(1.0)
+        long = ''.join(f'{k * 0.14:.2f}\t{"BC"[k % 2]}\n' for k in range(1500))
+        for case, how, says in (('cut at the start', dict(cues='0.40\tC\n1.60\tX\n'), 'the start of its answer is missing'),
+                                ('not text', dict(code=1, said=b'\xff\xfe bad\n'), 'bad')):
+            with self.subTest(case):
+                os.environ['RHUBARB_BIN'] = self.rhubarb(**how)
+                data, err = self.made()
+                self.assertEqual(data['method'], 'loudness'); self.assertIn(says, err)
+        os.environ.pop('RHUBARB_BIN')                    # the runner's last 8 KB, cut inside "120.00": it looks like a start
+        with mock.patch.object(lipsync, 'SUBMIT', self.rhubarb('0.00\tB\n' + long[-8185:], name='submit.py')):
+            self.assertIn('the start of its answer is missing', self.made()[1])
+
+    def test_which_rhubarb(self):
+        self.line(); self.track(1.0)
+        given = self.rhubarb('0.00\tC\n1.60\tX\n')
+        with open(os.path.join(self.dir, '.env.local'), 'w') as fh: fh.write(f'RHUBARB_BIN={given}\n')
+        self.assertEqual(self.made()[0]['method'], 'rhubarb')
+        for bad in ('/no/such', self.dir):
+            with open(os.path.join(self.dir, '.env.local'), 'w') as fh: fh.write(f'RHUBARB_BIN={bad}\n')
+            data, err = self.made()
+            self.assertEqual(data['method'], 'loudness'); self.assertIn(f'RHUBARB_BIN is {bad}, which is no program', err)
+
+    def test_other_languages(self):
+        os.environ['RHUBARB_BIN'] = self.rhubarb('0.00\tC\n1.60\tX\n')
+        for text, flag, by_sound, says in (('Кой е там?', (), True, True), ('Who is Иван?', (), True, True), ('谁？', (), True, True),
+                                           ('¿Quién está ahí? Perché, Größe, Łódź.', (), False, False), ('“Who” 😀 — 12!', (), False, False),
+                                           ('¿Quién está ahí?', ('--phonetic',), True, False)):
+            with self.subTest(text):
+                if os.path.exists(self.log): os.remove(self.log)
+                self.records = []; self.line(text=text); self.track(1.0)
+                data, err = self.made(*flag)
+                asked, = self.asked()
+                self.assertEqual((data['method'], asked['words']), ('rhubarb', None if by_sound else text + '\n'))
+                self.assertEqual('phonetic' in asked['args'], by_sound)
+                self.assertEqual(('followed the sounds' in err, len(data['warnings'])), (says, int(says)))
+
+    def test_nothing_recorded(self):
+        for mode in ('shapes', 'visemes'):
+            self.style(mode); os.environ['RHUBARB_BIN'] = self.rhubarb('0.00\tC\n1.60\tX\n')
+            for case, parts, room in (('silent', [(2, 0, 0)], 0), ('faint noise', [(2, 0, 0)], 0.001),
+                                      ('a hum nobody hears', [(0.5, 0, 0), (1, 1000, 0.0005), (0.5, 0, 0)], 0)):
+                with self.subTest(case, mode=mode):
+                    self.records = []; self.line(parts=parts, room=room); self.track(1.0)
+                    data, err = self.made()
+                    self.assertEqual((data['cues'], len(data['warnings']), err.count('WARN')), ([dict(start=0, end=5.0, value='X')], 1, 1))
+                    self.assertIn('no voice in audio/lines/V01.wav', err)
+        self.assertEqual(self.asked(), [])
+
+    def test_turned_far_down(self):
+        self.style('shapes')
+        letters = []
+        for down in (1, 0.01, 0.004):                    # by 40 and 48 dB
+            self.records = []; self.line(parts=[(s, hz, v * down) for s, hz, v in LINE]); self.track(1.0)
+            data, _ = self.made()
+            letters.append([c['value'] for c in data['cues']])
+        self.assertEqual(letters, [letters[0]] * 3)
+
     def test_the_face_picks_the_route(self):
         self.line(); self.track(1.0)
-        os.environ['RHUBARB_BIN'] = self.rhubarb('0.10\tC\n1.60\tX\n')
+        os.environ['RHUBARB_BIN'] = self.rhubarb('0.00\tC\n1.60\tX\n')
         keys = {c: 'mouth_' + c for c in 'ABCDEFGHX'}
         for style, face, mode, method in (
                 ('visemes', dict(mouth='texture', shapes={c: 'closed' if c in 'AX' else 'open' for c in keys}), 'open_close', 'loudness'),
                 ('open_close', dict(mouth='shape_keys', shapes=keys), 'visemes', 'rhubarb'),
                 ('visemes', dict(mouth='shape_keys', shapes={c: {} if c in 'AX' else {'jaw': 0.5 if c in 'BEF' else 1} for c in keys}), 'shapes', 'loudness'),
+                ('visemes', dict(mouth='bone', jaw='jaw'), 'open_close', 'loudness'),
                 ('shapes', None, 'shapes', 'loudness')):
             with self.subTest(style=style, face=face and face['mouth'], mode=mode):
                 self.style(style)
@@ -209,12 +289,13 @@ class Mouth(unittest.TestCase):
         word, tail = (0.5, 1000, 0.5), (0.35, 0, 0)
         for case, parts, speech, want, room in (
                 ('a soft first and last sound', [(0.1, 0, 0), (0.06, 2000, 0.03), word, (0.08, 2000, 0.03), tail], (0.16, 0.66), (0.1, 0.74), 0),
-                ('soft sound that goes on: a breath into the word', [(0.05, 0, 0), (0.3, 2000, 0.03), word, tail], (0.35, 0.85), (0.35, 0.85), 0),
+                ('soft sound that goes on: a breath into the word', [(0.1, 0, 0), (0.3, 2000, 0.03), word, tail], (0.4, 0.9), (0.4, 0.9), 0),
                 ('a breath cut by the file\'s start', [(0.1, 2000, 0.03), word, tail], (0.1, 0.6), (0.1, 0.6), 0),
                 ('a breath, then the word', [(0.1, 0, 0), (0.3, 2000, 0.05), (0.06, 0, 0), word, tail], (0.46, 0.96), (0.46, 0.96), 0),
                 ('a breath the record took for a word', [(0.1, 0, 0), (0.3, 2000, 0.05), (0.06, 0, 0), word, tail], (0.1, 0.96), (0.46, 0.96), 0),
                 ('a click', [(0.1, 0, 0), (0.005, 1000, 0.5), (0.055, 0, 0), word, tail], (0.16, 0.66), (0.16, 0.66), 0),
                 ('a noisy room', [(0.1, 0, 0), word, tail], (0.1, 0.6), (0.1, 0.6), 0.011),
+                ('a noisier room', [(0.1, 0, 0), word, tail], (0.1, 0.6), (0.1, 0.6), 0.016),
                 ('a room as loud as a soft sound', [(0.1, 0, 0), word, tail], (0.1, 0.6), (0.1, 0.6), 0.03)):
             with self.subTest(case):
                 self.records = []; self.line(parts=parts, speech=speech, room=room); self.track(1.0)
@@ -224,6 +305,24 @@ class Mouth(unittest.TestCase):
                 self.assertEqual([self.rests(data)[0][1], self.rests(data)[-1][0]], got)
                 self.assertEqual(len(self.rests(data)), 2, data['cues'])
 
+    def test_a_stop_is_no_pause(self):
+        os.environ['RHUBARB_BIN'] = self.rhubarb('0.00\tC\n1.60\tX\n')
+        self.line(parts=[(0.1, 0, 0), (0.4, 1000, 0.5), (0.12, 0, 0), (0.4, 1000, 0.5), (0.2, 0, 0), (0.4, 1000, 0.5), (0.35, 0, 0)], speech=(0.1, 1.62))
+        self.track(1.0)
+        data, _ = self.made()
+        self.assertEqual(len(self.rests(data)), 3, data['cues'])
+        self.assertAlmostEqual(self.rests(data)[1][0], 1.92, delta=0.021)
+
+    def test_pauses_in_a_noisy_room(self):
+        self.style('shapes')
+        parts, speech = [(0.1, 0, 0), (0.5, 1000, 0.5), (0.3, 0, 0), (0.5, 1000, 0.5), (0.3, 2000, 0.05), (0.2, 1000, 0.5), (0.35, 0, 0)], (0.1, 1.9)
+        for room, rests in ((0.011, 3), (0.025, 2)):     # 30 dB under the voice the pause still rests; 23 dB under it does not,
+            with self.subTest(room=room):                # and a soft sound that is hardly louder than the room is still speech
+                self.records = []; self.line(parts=parts, speech=speech, room=room); self.track(1.0)
+                data, _ = self.made()
+                self.assertEqual(len(self.rests(data)), rests, data['cues'])
+                self.assertNotEqual(self.at(data, 2.4), 'X')
+
     def test_not_into_the_next_line(self):
         self.style('shapes')
         parts, speech = [(0.1, 0, 0), (0.08, 2000, 0.03), (0.5, 1000, 0.5), (0.08, 2000, 0.03), (0.35, 0, 0)], (0.18, 0.68)
@@ -232,8 +331,32 @@ class Mouth(unittest.TestCase):
         a, b = self.made()[0]['lines']
         self.assertEqual((a['speech'], a['sound'][1], b['sound'][0]), ([1.0, 1.5], 1.55, 1.55))
 
+    def test_the_later_line_wins(self):
+        self.style('shapes')
+        self.line(parts=[(0.1, 0, 0), (2.0, 1000, 0.5), (0.35, 0, 0)], speech=(0.1, 2.1))
+        self.line('V02', parts=[(0.1, 0, 0), (0.3, 1000, 0.5), (0.4, 1000, 0.12), (0.3, 1000, 0.5), (0.35, 0, 0)], speech=(0.1, 1.1))
+        self.track(1.0, 1.5)
+        data, _ = self.made()
+        self.assertEqual([self.at(data, t) for t in (1.2, 2.0, 2.8)], ['D', 'B', 'D'])
+
+    def test_frame_rates(self):
+        self.style('shapes'); self.line()
+        for fps, frames in ((24, 120), (25, 125), (30, 143), (23.976, 120), (60, 301)):
+            with self.subTest(fps=fps):
+                self.track(1.0, frames=frames, fps=fps)
+                data, _ = self.made()                    # made() checks that duration is frames / fps
+                self.assertEqual((data['fps'], data['frames'], data['cues'][-1]['end']), (fps, frames, round(frames / fps, 3)))
+                self.assertAlmostEqual(self.rests(data)[0][1], 1.0, delta=0.021)
+
     def test_cut_by_the_scene(self):
         self.style('shapes')
+        self.line(parts=[(0.1, 0, 0), (0.08, 2000, 0.03), (0.5, 1000, 0.5), (0.08, 2000, 0.03), (0.35, 0, 0)], speech=(0.18, 0.68))
+        for at, frames, sound in ((0.02, 120, [0, 0.6]), (1.0, 37, [0.92, 1.542])):          # its soft ends run out of the scene
+            self.track(at, frames=frames)
+            got = self.made()[0]['lines'][0]['sound']
+            for g, w in zip(got, sound): self.assertAlmostEqual(g, w, delta=0.021)
+            self.assertTrue(0 <= got[0] < got[1] <= round(frames / 24, 3), got)
+        self.records = []
         self.line(); self.line('V02', text='Six.'); self.track(-0.3, 4.3)
         data, _ = self.made()
         self.assertEqual((data['cues'][0]['value'], data['cues'][-1]['value']), ('B', 'D'))
@@ -264,7 +387,16 @@ class Mouth(unittest.TestCase):
             with open(path, 'ab') as fh: fh.write(b' ')
             refused(says)
             with open(path, 'wb') as fh: fh.write(was)
+        track = os.path.join(self.out, 'S3-dialogue.wav')
+        os.rename(track, self.dir + '/track.wav')
+        code, _, err = self.run_tool()
+        self.assertEqual((code, os.listdir(self.out)), (1, ['S3-dialogue.json']))
+        self.assertIn('the track S3-dialogue.wav is missing', err)
+        os.rename(self.dir + '/track.wav', track)
         os.rename(wav, wav + '.gone'); refused('is missing'); os.rename(wav + '.gone', wav)
+        self.records[0]['character'] = None; self.records[0]['name'] = 'Anna'
+        self.json('audio/lines.json', self.records); self.track(1.0); refused('V01 has no character')
+        self.records[0]['character'] = 'C01'; self.json('audio/lines.json', self.records); self.track(1.0)
         os.remove(os.path.join(self.film, 'blender/style.json'))
         code, _, err = self.run_tool()
         self.assertEqual(code, 1); self.assertIn('style.py copy', err)

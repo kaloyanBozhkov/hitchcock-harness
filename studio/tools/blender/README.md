@@ -63,7 +63,7 @@ from the studio folder with `.venv/bin/python`.
   `dialogue.py --film <film> --id <G> [--take N | --from <take json>] [--json]`. Tested by `test_dialogue.py` and the
   app's `scripts/blender-dialogue-test.ts`.
 - `lipsync.py`: each speaking character's mouth cues, from the dialogue track (Mouth cues, below).
-  `lipsync.py --film <film> --id <G> [--method rhubarb|loudness] [--json]`. Tested by `test_lipsync.py` and the app's
+  `lipsync.py --film <film> --id <G> [--method rhubarb|loudness] [--phonetic] [--json]`. Tested by `test_lipsync.py` and the app's
   `scripts/blender-lipsync-test.ts`; `fixtures/mouth-cues/measure_cues.py` measures its timing.
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
@@ -1949,13 +1949,16 @@ A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01
 - **`lines[].speech`** is the dialogue track's: the first and last word as `record.py` measured them. **`lines[].sound`** is
   where the line is really heard, and what the cues follow: a reader or a check that wants the mouth shut looks outside
   `sound`, not `speech`. It reaches at most 0.1 s outside `speech` (How they are made, below).
-- **Times are not on frames.** A shape lasts 0.04 s or more, which can still be under a frame. Frame `f` (1 is the first) shows the cue at its
-  middle, so a cue that starts at `t` first shows on frame `round(t x fps) + 1`. The style's `min_hold_frames` is the
+- **Times are not on frames.** A shape lasts 0.04 s or more, which can still be under a frame; a rest (`X`) between two lines
+  can be shorter than that. Frame `f` (1 is the first) shows the cue at its middle, so a cue that starts at `t` first shows on frame `round(t x fps) + 1`. The style's `min_hold_frames` is the
   reader's to keep.
 - **`mode`** is the face's `lipsync` (`visemes`, `shapes` or `open_close`), `method` how the cues were made (`rhubarb` or
   `loudness`; each line has its own, and the file's is `mixed` when they differ).
 - **`wav_sha1`** is the sum of the track the cues belong to: a reader refuses cues whose track has changed since.
 - A character with no line in the scene has no file, and an old one is removed.
+- **`take.py` always runs `dialogue.py` and then `lipsync.py`,** and never keeps cues because their `wav_sha1` still matches:
+  when a line moves to another character the track sounds the same, so the old character's file matches until `lipsync.py`
+  has run again.
 
 ### How they are made
 
@@ -1981,10 +1984,20 @@ A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01
   - a sound of its own next to a pause or the line's edge that never comes within 14 dB of the line's loud parts is a breath,
     in a pause too, and also when `record.py` took it for the first word (every word has a vowel, and a vowel is louder);
   - silence is 35 dB under the loud parts, or 6 dB over the recording's own background when that is higher.
+- **With music or a loud room behind the voice, pauses stop resting the mouth:** from about 25 dB under the voice, the
+  background counts as sound, so the mouth keeps moving through a pause. Lines are recorded clean; use the clean one.
+- **A recording with no voice in it** (its loud parts under -62 dBFS, or under -50 dBFS and nearly as even as the room) leaves
+  the mouth at rest, with a `WARN` that names the file. A voice turned down by 40 dB still works.
 - **Shapes shorter than 0.04 s** join the longer shape they touch.
-- **Rhubarb** is `RHUBARB_BIN`, else the one `setup.sh` installed, else `rhubarb` on the PATH, else the Mac's job runner
+- **Rhubarb** is `RHUBARB_BIN` (the app's `.env.local`, else the environment; a path that is no program is said), else the one `setup.sh` installed, else `rhubarb` on the PATH, else the Mac's job runner
   (`scripts/blender-runner/submit.py rhubarb`, from a sandbox, for a film in the repo folder). With none of them, or when it
-  fails on a line, the loudness is used instead and one `WARN` line says so, also in `warnings`. It knows English only.
+  fails on a line, the loudness is used instead and one `WARN` line says so, also in `warnings`. A run may take 60 s and 15 s
+  for each second of the line. When it takes longer, or the job runner stopped it, it is not asked for the lines after it.
+  Through the job runner, only the last 8 KB of its answer comes back, about 2 minutes of speech: a longer line goes by loudness.
+- **Other languages:** Rhubarb's word recogniser knows English only. Words with a letter outside the Latin alphabet (Cyrillic,
+  Greek, Chinese) are left to its sound-by-sound mode (`-r phonetic`), which does not look at the words, and a `WARN` line says
+  so. Spanish, Italian and others in Latin letters cannot be told from English: give `--phonetic`, or they are heard as
+  English words. Loudness does not depend on the language.
 - **Refused, nothing written:** a line file changed since the track was made (its `sha1`) or missing, a changed previz take,
   a missing track. Run `dialogue.py` again. The same track always gives the same files, byte for byte. Exit codes: 0
   written, 1 refused, 2 no film, no such scene id or no dialogue track.
@@ -2013,12 +2026,15 @@ frame at 24 fps is 42.
 - The ends and the pauses are the same in both ways, as both follow the line's sound.
 - All 12 written beats were found. The misses are the speakers' own short breaks: one under about 0.2 s may not rest the mouth.
 - Loudness cannot tell sounds apart: it also shuts the mouth on many an s, f, t or k.
+- **Rhubarb's sound-by-sound mode** was measured against its word mode on 27 of these lines, in English. The best shift was -10 ms
+  in both, 9 in 10 lines within 58 ms (with the words, 24), and m, b and p shut in 81 % (with the words, 100 %). It was not
+  measured on another language.
 - **A breath put before each of 90 sentences** opened the mouth early in none of them up to 25 dB under the voice, though the
   record's own `speech` began on it in 8. At 20 dB under, when it runs straight into the word, 5 of 90; at 16 dB, 18.
 - These are studio recordings in English. The times they are held to come from aligning the words to the sound by machine;
   how far off those are was not measured. Whether it looks right is the eye's to say, on a rendered clip.
 
 To run it again: `.venv/bin/python tools/blender/fixtures/mouth-cues/measure_cues.py` (`--no-rhubarb` for loudness alone, a
-few minutes). It downloads the speech, about 8 MB, into `scratch.nosync/arctic/`; no recording is in the repo. It is
+few minutes; `--phonetic` for the sound-by-sound mode). It downloads the speech, about 8 MB, into `scratch.nosync/arctic/`; no recording is in the repo. It is
 CMU ARCTIC (festvox.org/cmu_arctic), Copyright (c) 2003 Carnegie Mellon University: free to use, copy and change for any
 purpose, as long as its copyright notice, conditions and disclaimer are kept with it.
