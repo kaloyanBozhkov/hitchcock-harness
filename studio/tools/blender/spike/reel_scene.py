@@ -196,7 +196,7 @@ def glints(sc, arm, lids, r):
     co, faces = [], []
     for eye in np.array_split(shut, 2):
         mid = (eye.min(axis=0) + eye.max(axis=0)) / 2
-        for dx, dz, size in ((-0.006, 0.0075, r), (0.006, -0.007, r * 0.45)):
+        for dx, dz, size in ((-0.003, 0.0075, r), (0.006, -0.007, r * 0.45)):
             x, z = mid[0] + dx, mid[2] + dz
             y = eye[np.argmin(np.hypot(eye[:, 0] - x, eye[:, 2] - z)), 1] - 0.0015
             faces.append(tuple(range(len(co), len(co) + 20)))

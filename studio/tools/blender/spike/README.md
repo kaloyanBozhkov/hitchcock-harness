@@ -20,6 +20,7 @@ here is part of the flow; later milestones may copy from it and then delete it.
 | `rig_scene.py` | `blender_run.py` | the scene (walk, sit, look_at, reach) with the character in place of the mannequin |
 | `lipsync_cues.py` | `python3` | mouth cues by Rhubarb (timed) or by the RMS fallback |
 | `lipsync_scene.py` | `blender_run.py` | one line spoken by a head: a 3-shape or 9-shape mouth card, open/close, or shape keys |
+| `reel_scene.py` | `blender_run.py` | R0 (#142): a bound character says one line in a 1080x1920 close-up, on a painted, blurred bakery; `--stills` for a quick look, `--sheet` for a contact sheet of the finished clip |
 | `MAC-RUNBOOK.md` | the owner's Mac | the part a sandbox cannot do: Blender, MCP, rigs, lip-sync |
 
 ## #2: what the generators give back (sandbox, 2026-12-21)
