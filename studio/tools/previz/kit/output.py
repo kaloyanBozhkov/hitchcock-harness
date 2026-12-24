@@ -12,13 +12,14 @@
   hands in use out of frame or covered)
   --shots-file                only write the generation's shots file
   --build                     only build the scene (with setup(reuse=True): and save it for the next runs); prints BUILD DONE
-  (none)                      the take: frames -> OUTDIR/<G>-previz-take-N.mp4 (+ .json: shots, shot_plan, moves, lines; in beauty
-                              mode rigs: each baked rig's follow and keys digest) + .blend; the shots file
+  (none)                      the take: frames -> OUTDIR/<G>-previz-take-N.mp4 (+ .json: shots, shot_plan, moves, lines) + .blend;
+                              the shots file
   --grey (with any mode) every surface one grey, every light white; --res <short side> --samples <n> --exposure <EV>
 In beauty mode (--beauty draft|final) each mode but --build first bakes every bound rig of its own to keys, once (kit/cast.py
 bake_all(): path C's external rigs, their follow printed), after the saved build. A beauty run writes only to OUTDIR/beauty/:
-its render is <G>-beauty-<n>.mp4 + .json (never a previz take), and it leaves the shots file, the boards and the plates alone.
-Its background, look and faces are put on by kit/beauty.py prepare(), whose doc has their call points.
+its render is <G>-beauty-<n>.mp4 + .json, never a previz take (the json also has rigs, each baked rig's follow and keys
+digest), and it leaves the shots file, the boards and the plates alone. Its background, look and faces are put on by
+kit/beauty.py prepare(), whose doc has their call points.
 The shots file (for the pre-submit check): <G>-shots.json in the generation's folder (generations/<G>, else blocks/<G>, as the check finds it):
 {"duration": s, "shots": [{"id": "1", "t0", "t1", "in_frame": [...]}, ...]}, merged into an existing file by id (its other keys
 kept; shots this previz no longer has move to "retired_shots")."""

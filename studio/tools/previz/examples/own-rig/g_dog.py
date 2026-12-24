@@ -5,6 +5,7 @@ it has no turn clip), sits, looks to the north (look_at by its Head bone), and s
 copied into the film when it has none. Without a pin DOG is the stand-in from its bounds (figure(own=True, size=...)).
     python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/examples/own-rig/g_dog.py -- --film <film> \\
         [--beauty draft] [--check | --facts | --res 270] [--feet] [--try <refusal>] [--walk-only]
+In --beauty only --facts, --project, --feet and --stall run: the yard is grey, and a beauty run renders nothing grey.
 --walk-only leaves out the wag and the sit, for a dog that has no clip for them (#96's Hyper3D dog: idle, walk, run).
 --feet prints the walk's FEET line (feet.py) and stops; --stall its STALL line (a frame held at the loop's wrap).
 The film (the golden's too: fixtures/golden/g_dog.json), made the same each time, from the studio folder through the runner:

@@ -29,7 +29,7 @@ One agreement between two of them: a background that should light the scene retu
 
 After the three, nothing grey may be left: an object that would render with one of the kit's greys on it, or with no material,
 is refused by name (grey_left()). Plain Python outside Blender but for what touches the scene: tools/previz/test_beauty.py."""
-import os, re, shutil, subprocess, sys
+import json, os, re, shutil, subprocess
 from types import SimpleNamespace
 from . import cast
 
@@ -48,7 +48,7 @@ def check(argv, level):
     if not any(a == '--beauty' or a.startswith('--beauty=') for a in argv): return None
     if level not in SHORT_SIDE: return '--beauty takes draft or final (got %s)' % (level or 'nothing')
     bad = [f for f in PREVIZ_ONLY if f in argv]
-    if bad: return '%s makes the previz\'s own files: run it without --beauty' % ' and '.join(bad)
+    if bad: return 'a beauty run takes no %s: what that makes is the previz\'s' % ' or '.join(bad)
     return None
 
 
@@ -78,10 +78,22 @@ def models():
     return out
 
 
+def put_on(B):
+    """the three call points, in their order, each one's answer put in B for the next"""
+    # (each function from its module, never `from . import backdrop`: the kit gives a scene script the helper backdrop(), and
+    # that name on the package is then the function, not the module)
+    from .backdrop import apply as set_background
+    from .style import apply as set_look
+    from .faces import apply as set_faces
+    B.background = set_background(B); B.look = set_look(B); B.lipsync = set_faces(B)
+    for k, v in (('background', B.background), ('look', B.look), ('lipsync', B.lipsync)):    # before the render, not after it
+        try: json.dumps(v)
+        except (TypeError, ValueError) as e: raise Refused('the %s cannot be written in the record: %s' % (k, e))
+
+
 def prepare(lines):
     """the beauty run's own work between the build and the first picture (see the module doc); returns B"""
     from .core import S, arg
-    from . import backdrop, faces, style as look
     level = cast.beauty(); style = film_style(S.film_dir)
     S.res = int(arg('--res', SHORT_SIDE[level])); S.samples = int(arg('--samples', style['render']['samples_' + level]))
     w, h = S.film.size(S.res); S.sc.render.resolution_x = w; S.sc.render.resolution_y = h; S.sc.eevee.taa_render_samples = S.samples
@@ -89,7 +101,7 @@ def prepare(lines):
                         fps=S.fps, frames=S.nf, lines=lines, models=models(), background=None, look=None, lipsync=None)
     print('previz kit: beauty %s: %dx%d, %d samples, style %s v%d, %s' % (level, w, h, S.samples, style['id'], style['version'],
           ', '.join('%s %s v%d' % (t, m['cid'], m['version']) for t, m in B.models.items()) or 'no model'))
-    B.background = backdrop.apply(B); B.look = look.apply(B); B.lipsync = faces.apply(B)
+    put_on(B)
     left = grey_left(S.sc.objects, S.nf)
     if left:
         raise Refused('grey stand-ins would show in the beauty render, so nothing is rendered:\n%s\nPin a figure\'s model in '
@@ -146,7 +158,7 @@ def claim(d, gen):
 
 def encode(frames, fps, mp4):
     """the frames as mp4 (H.264, BT.709 and marked so, for a player to show the colours as rendered), written whole; the
-    frames are deleted (a 1080p second is some 50 MB of them)"""
+    frames are deleted"""
     part = mp4[:-4] + '.part.mp4'
     subprocess.run(['ffmpeg', '-y', '-v', 'error', '-framerate', str(fps), '-i', os.path.join(frames, 'f%04d.png'),
                     '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '18', '-colorspace', 'bt709',
