@@ -18,6 +18,10 @@ from the studio folder with `.venv/bin/python`.
   [--set <verb>=<action>] [--drop <verb>] [--stride <verb>=<m>] [--loop <verb>=yes|no]` (an own rig's clip table, #76). Later tools read a record with
   `model.load(path)`, which returns it or raises `ModelError`. Library models (Library models, below):
   `model.py new|next|hand-in|check <id>`.
+- `review_sheet.py <id | models/<id> folder> --beauty draft`: a library version's review sheet (Library models, The review
+  sheet, below): its turntable mp4, the pictures the other tools made of it, its stats and the index the app reads, in
+  `v<n>/review/`. A Blender script, in the wrapper's beauty lane only. Tested by `test_review_sheet.py` and the app's
+  `scripts/blender-review-sheet-test.ts`.
 - `generate.py`: a character's model generated on fal.ai in the film's style (tools/fal/README.md).
   `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--kind character|creature] [--style <id | path>] [--endpoint <id>] [--go "<words>"]`
   writes the quote and its go card; after the go, `generate.py run <film> --quote <QID>` puts the file in
@@ -75,7 +79,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -1598,6 +1602,82 @@ writes it only when it is as it was read. Otherwise nothing is written, and the 
 **The owner's actions are the app's** (`src/server/library/models.ts`, behind the Workshop's buttons): notes on a
 handed-in version start the next round (`next` then gives its folder), and **approve**. There is no command for it;
 an approval is only ever made by the owner's click in the Workshop.
+
+#### The review sheet
+
+What the owner looks at to say yes or give notes: one folder per version, `v<n>/review/`, made between `publish` and
+`hand-in` and locked with the version. From the sandbox:
+
+```sh
+python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/review_sheet.py -- <id | models/<id> folder> --beauty draft
+```
+
+`review_sheet.py` renders the turntable and copies the rest from the version's `check/`, where `face.py`,
+`figure_check.py` and `clip_check.py` left it; it makes none of their pictures again. It renders only through
+`blender_run.py`'s beauty lane and is refused anywhere else. It takes the open version, as `hand-in` does: a version that
+is handed in is refused, also when that happened while the sheet was rendering, and so is one whose `model.json` fails the
+check or that holds a symbolic link. A re-run replaces that version's `review/` whole and touches nothing else. The new
+one is built beside the versions and moved into place, so a failed run leaves the old one. It costs nothing.
+
+| File | What it is |
+|---|---|
+| `turntable.mp4` | One turn in 6 s, 480 × 480, 24 fps, H.264. The version's `.blend` as it stands (paths A, B and D with the arms down, an external or own rig in its author's rest), with its face, in its own materials under the import's neutral light. It loops without a repeated frame. The style's own look comes with beauty mode (#17) |
+| `front.png`, `three-quarter.png`, `side.png`, `back.png` | Four of its frames (0, 45, 90 and 180 degrees). The import's `turntable.png` shows the same sides before the rig and the face |
+| `rig-sheet.png` | `figure_check.py`'s six poses. For an own rig, `clip_check.py`'s `clip-sheet.png` and one `clip-<verb>.mp4` a clip |
+| `mouth-sheet.png`, `face-front.png` | `face.py`'s: every mouth shape on the face, and the face map with what was found (none for a face of shape keys) |
+| `stats.json`, `index.json` | Below |
+
+A version with no `review/index.json` (handed in before this tool, or without a sheet) simply has no sheet.
+
+**`index.json`** is what a page reads. `items` holds the same six keys in the same order in every index, so two versions
+line up row by row, by `key`:
+
+```json
+{
+ "schema": 1,
+ "id": "grumpy-baker", "name": "Grumpy Baker", "version": 2, "kind": "character",
+ "style": {"id": "cute", "version": 2}, "made": "2026-12-24T15:04:10Z",
+ "stats": "stats.json",
+ "items": [
+  {"key": "turntable", "title": "Turntable", "files": [{"file": "turntable.mp4", "kind": "video", "label": "turntable", "w": 480, "h": 480, "fps": 24.0, "frames": 144, "seconds": 6.0, "poster": "front.png"}]},
+  {"key": "stills", "title": "Four sides", "files": [{"file": "front.png", "kind": "image", "label": "front", "w": 480, "h": 480}, "… three-quarter, side, back"]},
+  {"key": "rig", "title": "Rig", "files": [{"file": "rig-sheet.png", "kind": "image", "label": "poses", "w": 1281, "h": 480}]},
+  {"key": "mouth", "title": "Mouth shapes", "files": [], "missing": "no face yet"},
+  {"key": "face", "title": "Face", "files": [], "missing": "no face yet"},
+  {"key": "talk", "title": "Talking test", "files": [], "missing": "talking test after lip-sync (#21, #22)"}
+ ]
+}
+```
+
+- `file` is a name in `review/`, never a path. `kind` is `image` or `video`. `w` and `h` are its pixels, so a page can
+  keep its place before it loads.
+- `missing` is there exactly when `files` is empty: one plain line to show in its place (`not rigged yet`, `no face yet`,
+  `a prop has no rig`, `rigged, not checked yet (…)`).
+- `schema` goes up when a key changes its meaning or goes. A new key, or a new item at the end, does not raise it, so a
+  reader skips what it does not know and refuses only a higher `schema`.
+
+**`stats.json`**, the version in numbers, with the same `schema`:
+
+| Key | What |
+|---|---|
+| `id`, `version`, `height` | The record's |
+| `polys` | `{triangles, vertices, face_triangles, imported, budget}`: the model's own, `face.py`'s mouth card and lids apart, the triangles as imported and the style's `poly_budget` they were held to (path A's cuts add faces after it) |
+| `materials` | `[{name, textures: [{name, w, h}]}]`, the face's too |
+| `rig` | `null`, or `{kind, path, map, skinning, clips, paid}`; `path` is `A` to `D`, `null` for an own rig |
+| `face` | `null`, or `{mouth, images, blink}`; `images` is how many |
+| `gates` | Always `import`, `rig`, `face` and `scene`, in that order: `{key, title, result, from, failed, measures}` (below) |
+| `provenance` | The record's, with a generated model's cost |
+| `cost` | `null` without a bench, or `{eur, cap_eur, from}`: what the model has cost on fal.ai so far, every round, from its bench's `spend.md`. A model generated somewhere else shows its price only in `provenance` |
+
+A gate's `result` is `pass`, `fail`, `not_run` or `n/a`: the record's `checks` for `import` (proportions), `rig` (weights)
+and `face` (mouth), and for `scene` whether `figure_check.py`, or `clip_check.py` for an own rig, failed anything. `from`
+is the check file (`null` when there is none) and `failed` the names or reasons that failed. A measure is `{name, value,
+limit, state, note?}`: `limit` is words, or `null`; `state` is `ok`, `fail`, `warn` (past the limit, and allowed to be: an
+external rig's own weights, a hand that cannot reach) or `reported` (held to no limit). `rig`'s are each at its worst
+joint, at rest and in the joint test. Names are the same in every version, so two versions compare by `name`.
+
+**The talking test** (`review/talk.mp4`: one line in the model's default voice, its mouth moving) waits for lip-sync (#21,
+#22) and the default voice. `review_sheet.py`'s `talk()` is its place; its item is in every index already.
 
 #### The bench
 
