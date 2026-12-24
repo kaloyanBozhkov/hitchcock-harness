@@ -163,7 +163,10 @@ def quote(film, cid, n, template, clips, go=None):
     item = {ep['fields']['model']: {'file': os.path.relpath(glb, film)}, 'bone_template': template,
             'animation_presets': list(put.values())}
     what = f'{cid} {model.cast_name(_folder(film, cid))} rig v{n} · Hyper3D {template}, clips {", ".join(put)}'
-    q = dict(fal.quote(film, ENDPOINT, [item], cid, 'rig', what, STAGE, f'{cid} rig v{n} hyper3d', go,
+    turntable = os.path.relpath(os.path.join(folder, 'turntable.png'), film)
+    note = (f'Before the go, check {turntable}: Hyper3D does not turn the model, so it must stand up and face -Y (the '
+            'front view shows its face).')
+    q = dict(fal.quote(film, ENDPOINT, [item], cid, 'rig', what, STAGE, f'{cid} rig v{n} hyper3d', go, note=note,
                        pending_eur=fal.open_eur(film), pending_from='open'), clips=put)
     fal.save_quote(film, q)
     return q

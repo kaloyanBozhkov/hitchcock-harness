@@ -96,6 +96,7 @@ class Hyper3D(Fal):
         c = self.card('GO-FAL-C02-rig-1')
         self.assertEqual((c['ask'], c['at'], c['items']), ('go', 'sheet', [{'file': RIG_IN, 'label': 'the model'}]))
         self.assertIn('€10', c['text'])                        # the film's cap
+        self.assertIn('check cast/C02-rex/model/v1/turntable.png: Hyper3D does not turn the model', c['text'])
         self.assertEqual(self.stand.submits, 0)
 
     def test_covered_by_go_then_over_the_cap_asks(self):

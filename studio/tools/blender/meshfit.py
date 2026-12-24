@@ -27,7 +27,9 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
     parts(n, edges) -> int                  the connected pieces of a mesh of n vertices
     part_labels(n, edges) -> labels         each vertex's piece (the smallest vertex index in it)
     islands(v, edges, share, gap) -> (drop, pieces)   the vertices of the small loose pieces away from the body (an own
-                                            rig's import drops them, #96): their indices, and [{vertices, off}] each
+                                            rig's import drops them, #96): their indices, and [{first, vertices, off}] each
+    floor_lift(lowest, least) -> m          the lift that stands a clip on the floor (an own rig's idle, #96), or 0
+    lifted(point, lift) -> point            a rest point lifted with the root
 Rig path A, rigid parts (tools/blender/rig.py cuts the mesh with bmesh; these say where and measure the result):
     clearance(p, L) -> L                    the shoulder joint moved out by the arm's half thickness (arm_half), so a
                                             rigid arm hung about it clears the torso; torso_x keeps the shoulder line,
@@ -572,7 +574,8 @@ def islands(v, edges, share=ISLAND_SHARE, gap=ISLAND_GAP):
     """The small loose pieces away from the body (a generator's stray bits: Tripo's dog had one at its paws, #96): each
     connected piece but the largest (the body) with under share of the vertices whose nearest vertex is more than gap
     of the mesh's largest extent from the body's. (their vertex indices sorted, [{vertices, off}] each, off its gap as a
-    share of that extent). A small piece on or close to the body (an eye, a nose, a collar) is kept"""
+    share of that extent, first its smallest vertex index). A small piece on or close to the body (an eye, a nose, a
+    collar) is kept"""
     v = np.asarray(v, float)
     lab = part_labels(len(v), edges)
     ids, counts = np.unique(lab, return_counts=True)
@@ -586,8 +589,23 @@ def islands(v, edges, share=ISLAND_SHARE, gap=ISLAND_GAP):
         off = min(float(np.sqrt(((body - q) ** 2).sum(1)).min()) for q in v[at]) / size
         if off > gap:
             drop.append(at)
-            pieces.append({'vertices': int(c), 'off': round(off, 4)})
+            pieces.append({'first': int(at[0]), 'vertices': int(c), 'off': round(off, 4)})
     return (np.sort(np.concatenate(drop)) if drop else np.empty(0, int)), pieces
+
+
+LIFT_MIN = 0.001                    # floor_lift(): a clip this far under the floor (m) or more is lifted
+
+
+def floor_lift(lowest, least=LIFT_MIN):
+    """The lift (m) that stands a clip on the floor: minus its lowest point (lowest: per frame, m) when that is more than
+    least under it, else 0 (a clip on or above the floor is left)"""
+    low = min(lowest, default=0.0)
+    return round(-float(low), 4) if low < -least else 0.0
+
+
+def lifted(point, lift):
+    """A rest point [x, y, z] (an own rig's look.eyes) lifted with the root by lift (m)"""
+    return [point[0], point[1], round(float(point[2]) + lift, 4)]
 
 
 def part_labels(n, edges):

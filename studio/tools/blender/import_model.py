@@ -4,7 +4,7 @@ through the slot wrapper (the render lane: it renders the turntable); from the s
 scripts/blender-runner/submit.py blender --script studio/tools/blender/import_model.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01
         --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>]
-        [--keep-rig] [--own [--clip <verb>=<action> ...] [--stride <verb>=<m> ...]]
+        [--keep-rig] [--own [--clip <verb>=<action> ...] [--stride <verb>=<m> ...] [--lift] [--keep-strays]]
 In this order: the file imported (FBX and OBJ with their importers' axis handling) and its meshes joined (every mesh's
 shape keys kept, by name, each at 0 (a WARN names those above 0): refused when one is lost, or when a mesh with
 shape keys has a modifier but an Armature), transforms applied; stood up and turned to face -Y (below); seams merged by distance (0.1 mm at the final scale, sharp edges kept
@@ -26,12 +26,15 @@ distance as above; never decimated (over the poly budget is a WARN: a rigged mes
 dropped, as it always was.
 --own (#76: an animal, a creature, a rig with its own clips) is --keep-rig for a character that keeps its rig and plays
 its own clips, never mapped onto the kit: the armature named <CID>-rig, its NLA tracks and active action cleared (the
-clips are the .blend's actions, played by the kit), the pose saved at rest; each deformed mesh's small loose pieces away
-from its body dropped after the merge (drop_strays(), meshfit.islands: under 1 % of its vertices and more than 1 % of
-its largest extent off the body; a generator's stray bits, which sink through the floor in a clip), a WARN with the count
-and check/import.json's rig.strays_dropped {mesh: [{vertices, off}]}; when its idle clip stands more than LIFT_MIN
-under the floor (Hyper3D's stock clips do), the root lifted by that much, the same for every clip (floor_lift(): a WARN,
-rig.normalise.lift in metres, the rest pose then that much above the floor); refused with no action keying the armature.
+clips are the .blend's actions, played by the kit), the pose saved at rest. A paid rigging job's file (its receipt
+beside it, kind rig: Hyper3D's, rig_hyper3d.py) is a generated model, so two more: the small loose pieces away from the
+body dropped after the merge (drop_strays(), meshfit.islands: under 1 % of the vertices and more than 1 % of the largest
+extent off the body, measured across every deformed mesh in the world; a generator's stray bits, which sink through the
+floor in a clip), a WARN with the count and check/import.json's rig.strays_dropped {mesh: [{vertices, off}]}, unless
+--keep-strays; and when its idle clip stands more than meshfit.LIFT_MIN under the floor (Hyper3D's stock clips do), the
+root lifted by that much, the same for every clip, the eyes and the box with it (floor_lift(): a WARN,
+rig.normalise.lift in metres, the rest pose then that much above the floor). --lift lifts a file without a receipt too;
+any other file is never lifted, so the clip check's floor gate sees its clips as they are; refused with no action keying the armature.
 Its up: its bones' (meshfit.up_bones: its feet lowest, its head above them), else the importer's (a WARN asking for
 --up when Z is the smallest extent), never the humanoid rule. Its facing: its long axis, the end its head bone (a bone
 named head) is at forward (meshfit.facing_head), else "facing unsure"; y centred on its box (no ankles to read). Each
@@ -94,7 +97,6 @@ H2H_BAND = 0.25                     # head_to_height within +-25 % of the style'
 VIEW = 512
 VIEWS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))
 STRIP = models.STRIP                # --own: root motion forward or sideways over this share of the height is stripped
-LIFT_MIN = 0.001                    # --own: idle's lowest point this far under the floor (m) lifts the root (floor_lift())
 SEAM_DEG, SEAM_M = 2.0, 0.01        # --own: a clip whose last frame is within this of its first (each bone, the body) loops
 OPEN_LOOP = 1.5                     # --own: a cycle may end a frame before its loop point: its seam within this many of
                                     # its largest step (a bone's turn, the body's move between two frames in a row)
@@ -133,6 +135,10 @@ def argv():
                     '(path C, #13; own rigs, #76): normalised on the armature object, not applied')
     ap.add_argument('--own', action='store_true', help='--keep-rig for a character that plays its own clips (#76): rig.kind '
                     'own with a clip table, root motion stripped into in place')
+    ap.add_argument('--lift', action='store_true', help='--own: lift the root onto the floor by the idle clip\'s sink '
+                    'without a paid rigging job\'s receipt (the default with one, Hyper3D\'s)')
+    ap.add_argument('--keep-strays', action='store_true', help='--own: keep the small loose pieces away from the body '
+                    '(dropped by default only from a paid rigging job\'s file, Hyper3D\'s)')
     ap.add_argument('--clip', action='append', metavar='VERB=ACTION', help='--own: the verb plays this action (idle=Survey), '
                     'before the guess from the actions\' names')
     ap.add_argument('--stride', action='append', metavar='VERB=M', help='--own: the clip\'s metres per cycle at the height, '
@@ -170,7 +176,7 @@ def cast_height(film, cid):
 def provenance(path, given, cid):
     """(the provenance block, the turn its source gives as (degrees, rule) or None, where it came from): a rigging job's
     receipt gives the rigged version's (rigged_from())"""
-    receipt = os.path.splitext(path)[0] + '.fal.json'
+    receipt = receipt_of(path)
     if os.path.isfile(receipt):
         rigged = rigged_from(receipt, cid)
         if rigged:
@@ -188,6 +194,11 @@ def provenance(path, given, cid):
             raise Refused(f'--provenance: not a JSON object or a file holding one ({e})')
         return block, None, '--provenance'
     return {'kind': 'user', 'file': os.path.basename(path)}, None, 'user (no receipt, no --provenance)'
+
+
+def receipt_of(path):
+    """The fal receipt beside a source file: <stem>.fal.json"""
+    return os.path.splitext(path)[0] + '.fal.json'
 
 
 def rigged_from(receipt, cid):
@@ -581,24 +592,36 @@ def merge(mesh, distance):
     return n0 - len(mesh.data.vertices)
 
 
-def drop_strays(mesh):
-    """--own: the mesh's small loose pieces away from its body (meshfit.islands: a generator's stray bits) deleted, with a
-    WARN; [{vertices, off}] each piece dropped"""
-    me = mesh.data
-    e = np.empty(len(me.edges) * 2, dtype=np.int64)
-    me.edges.foreach_get('vertices', e)
-    drop, pieces = meshfit.islands(verts(mesh), e.reshape(-1, 2))
-    if pieces:
+def drop_strays(meshes):
+    """--own from a paid rigging job's file: the small loose pieces away from the body (meshfit.islands: a generator's
+    stray bits) deleted, the body measured across every deformed mesh in the world (a separate eye or collar mesh on
+    it is kept), with a WARN; {mesh: [{vertices, off}] each piece dropped}"""
+    world, edges, starts = [], [], [0]
+    for o in meshes:
+        M = np.array(o.matrix_world)
+        world.append(verts(o) @ M[:3, :3].T + M[:3, 3])
+        e = np.empty(len(o.data.edges) * 2, dtype=np.int64)
+        o.data.edges.foreach_get('vertices', e)
+        edges.append(e.reshape(-1, 2) + starts[-1])
+        starts.append(starts[-1] + len(o.data.vertices))
+    drop, pieces = meshfit.islands(np.vstack(world), np.vstack(edges))
+    out = {}
+    for k, o in enumerate(meshes):
+        mine = [int(i) - starts[k] for i in drop if starts[k] <= i < starts[k + 1]]
+        got = [{'vertices': c['vertices'], 'off': c['off']} for c in pieces if starts[k] <= c['first'] < starts[k + 1]]
+        if not got:
+            continue
         bm = bmesh.new()
-        bm.from_mesh(me)
+        bm.from_mesh(o.data)
         bm.verts.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[bm.verts[int(i)] for i in drop], context='VERTS')
-        bm.to_mesh(me)
+        bmesh.ops.delete(bm, geom=[bm.verts[i] for i in mine], context='VERTS')
+        bm.to_mesh(o.data)
         bm.free()
-        me.update()
-        warn(f'{mesh.name}: {len(pieces)} loose piece{"s" if len(pieces) > 1 else ""} away from the body dropped '
-             f'({len(drop)} vertices, under {meshfit.ISLAND_SHARE:.1%} of the mesh each): a generator\'s stray bits')
-    return pieces
+        o.data.update()
+        out[o.name] = got
+        warn(f'{o.name}: {len(got)} loose piece{"s" if len(got) > 1 else ""} away from the body dropped ({len(mine)} '
+             f'vertices, under {meshfit.ISLAND_SHARE:.0%} of the mesh each): a generator\'s stray bits (--keep-strays keeps them)')
+    return out
 
 
 def openness(mesh):
@@ -855,6 +878,8 @@ def run(A):
     if not d:
         raise NoSuch(f'no single cast folder for {A.cid} (cast/{A.cid}-<name>/) in the film')
     src = source_file(d, A.source)
+    if (getattr(A, 'lift', False) or getattr(A, 'keep_strays', False)) and not getattr(A, 'own', False):
+        raise Refused('--lift and --keep-strays are --own\'s (an animal or a creature with its own clips)')
     if getattr(A, 'own', False):
         A.keep_rig = True
         try:
@@ -907,7 +932,7 @@ def plain(A, new, height, st, cat_turn):
                 spin=mesh, rig=None)
 
 
-def rigged(A, new, height, st, cat_turn, actions, fps=None):
+def rigged(A, new, height, st, cat_turn, actions, fps=None, paid=None):
     """--keep-rig's steps (keep_rig()), with the rig at rest: the up and turn, the box and the landmarks measured on the
     meshes in the world (rest_copy()); merged by distance as plain() merges; never decimated (a WARN over the poly
     budget); the normalising matrix N (the turn, the scale to the height, the move) set on a new top Empty,
@@ -944,7 +969,7 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
     merged = sum(merge(o, far / float(o.matrix_world.to_scale()[0])) for o in every)
     drop(probe)
     merged_open = summed(openness(o) for o in every)
-    strays = {o.name: got for o in meshes if (got := drop_strays(o))} if own_rig else {}
+    strays = drop_strays(meshes) if own_rig and paid and not getattr(A, 'keep_strays', False) else {}
     budget = int(st['modelling']['poly_budget'])
     n = sum(tris(o) for o in every)
     if n > budget:
@@ -975,7 +1000,12 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
         except models.ModelError as e:
             raise Refused(str(e))
         clips, guess = own_clips(arm, every, clipped, height, fps, verbs)
-    lift = floor_lift(root, clips, next((a for a, v in verbs.items() if v == 'idle'), None)) if own_rig else 0.0
+    lift = (floor_lift(root, clips, next((a for a, v in verbs.items() if v == 'idle'), None))
+            if own_rig and (paid or getattr(A, 'lift', False)) else 0.0)
+    if lift:
+        v, p = v + (0.0, 0.0, lift), p + (0.0, 0.0, lift)        # every rest point stands where the lifted root puts it
+        if guess[2]:
+            guess[2]['eyes'] = meshfit.lifted(guess[2]['eyes'], lift)
     rig = rig_facts(root, arm, meshes, riders, actions, dict(scale=s, turn_z=turn['deg'], up_x=up['deg'], lift=lift))
     record = None
     if own_rig:
@@ -1363,19 +1393,19 @@ def own_record(A, arm, facts, guess, v):
 
 
 def floor_lift(root, clips, idle):
-    """--own: when the idle clip's lowest point is more than LIFT_MIN under the floor (a rig whose clips stand lower than
-    its rest pose: Hyper3D's stock clips, #96), the root (its N) lifted by that much, every clip with it, their lowest
-    points too, with a WARN; the lift (m), 0 when none"""
-    low = min(clips[idle]['lowest'], default=0.0) if idle in clips else 0.0
-    if low >= -LIFT_MIN:
+    """--own from a paid rigging job's file (or --lift): when the idle clip stands under the floor (meshfit.floor_lift: a
+    rig whose clips stand lower than its rest pose, Hyper3D's stock clips, #96), the root (its N) lifted by that much,
+    every clip with it, their lowest points too, with a WARN; the lift (m), 0 when none"""
+    lift = meshfit.floor_lift(clips[idle]['lowest']) if idle in clips else 0.0
+    if not lift:
         return 0.0
-    root.matrix_world = Matrix.Translation((0.0, 0.0, -low)) @ root.matrix_world
+    root.matrix_world = Matrix.Translation((0.0, 0.0, lift)) @ root.matrix_world
     bpy.context.view_layer.update()
     for f in clips.values():
-        f['lowest'] = [round(z - low, 4) for z in f['lowest']]
-    warn(f'idle ({idle}) stands {-low:.4f} m under the floor: the root is lifted {-low:.4f} m, every clip with it '
-         '(check/import.json rig.normalise.lift)')
-    return -low
+        f['lowest'] = [round(z + lift, 4) for z in f['lowest']]
+    warn(f'idle ({idle}) stands {lift:.4f} m under the floor: the root is lifted {lift:.4f} m, every clip and the eyes '
+         'with it (check/import.json rig.normalise.lift)')
+    return lift
 
 
 def file_fps(path):
@@ -1400,10 +1430,11 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
     had = set(bpy.data.actions)
     new, importer = import_file(src)
     own = getattr(A, 'own', False)
-    S = (rigged(A, new, height, st, cat_turn, [a for a in bpy.data.actions if a not in had], file_fps(src) if own else None)
-         if A.keep_rig else plain(A, new, height, st, cat_turn))
+    receipt = receipt_of(src)
+    paid = models.paid_from_receipt(receipt) if own and os.path.isfile(receipt) else None
+    S = (rigged(A, new, height, st, cat_turn, [a for a in bpy.data.actions if a not in had], file_fps(src) if own else None,
+                paid) if A.keep_rig else plain(A, new, height, st, cat_turn))
     if S['rig'] is not None:
-        receipt = os.path.splitext(src)[0] + '.fal.json'
         S['rig']['receipt'] = os.path.basename(receipt) if os.path.isfile(receipt) else None
     tris_in, up, turn, merged, budget, passes, p, v = (S[k] for k in ('tris_in', 'up', 'turn', 'merged', 'budget', 'passes', 'p', 'v'))
     merged_open = dict(zip(('boundary_edges', 'edges', 'loose_parts'), S['merged_open']))
@@ -1414,8 +1445,6 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
                               ({'landmarks': None, 'arm_angle_deg': None, 'head_to_height': None}, None, 'n/a', None))
     record.update(version=n, proportions=rec, checks=dict(record['checks'], proportions=check))
     if own:
-        receipt = os.path.splitext(src)[0] + '.fal.json'
-        paid = models.paid_from_receipt(receipt) if os.path.isfile(receipt) else None
         record.update(rig=dict(S['own'][0], paid=paid), size=S['own'][1])
     blend = os.path.join(part, f'{A.cid}-model-v{n}.blend')
     bpy.data.libraries.write(blend, S['saved'], fake_user=True)

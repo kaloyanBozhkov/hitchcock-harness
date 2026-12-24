@@ -153,15 +153,18 @@ def run(film, qid, timeout=900):
 
 
 def paid_from_receipt(path):
-    """(rig.paid, Meshy's rig_task_id) from the rigged file's receipt (<stem>.fal.json beside it); MapError when it is
-    not one"""
+    """(rig.paid, Meshy's rig_task_id) from the rigged file's receipt (<stem>.fal.json beside it; model.paid_from_receipt);
+    MapError when it is not a rigging job's"""
+    then = '; path D maps the file rig_meshy.py run downloaded, with its receipt beside it'
     try:
+        paid = model.paid_from_receipt(path)
         with open(path, encoding='utf-8') as fh:
-            r = json.load(fh)
-        return {k: r[k] for k in ('service', 'endpoint', 'job_id', 'cost')}, (r.get('result') or {}).get('rig_task_id')
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        raise MapError(f'{os.path.basename(path)}: not a fal receipt ({e}); path D maps the file rig_meshy.py run '
-                       'downloaded, with its receipt beside it')
+            task = (json.load(fh).get('result') or {}).get('rig_task_id')
+    except (model.ModelError, OSError, ValueError, AttributeError) as e:
+        raise MapError(f'{e}{then}')
+    if paid is None:
+        raise MapError(f'{os.path.basename(path)}: not a rigging job\'s receipt{then}')
+    return paid, task
 
 
 # ---------------------------------------------------------------- the command line

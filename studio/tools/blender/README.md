@@ -10,8 +10,8 @@ from the studio folder with `.venv/bin/python`.
   `style.py copy [<id>] --film <film> [--replace]`. Later tools read a style with `style.load(id)` or
   `style.load(None, film)`, which returns it complete (every default filled in) or raises `StyleError`.
 - `prompt.py`: the modelling prompt for a model in a style.
-  `prompt.py <id | path> "<description>" [--kind character|creature|prop] [--film <film>] [--json]`. A creature (an
-  animal for an own rig, #76) gets "four-legged, standing on all fours, side on, legs apart, full body, plain background"
+  `prompt.py <id | path> "<description>" [--kind character|creature|prop] [--film <film>] [--json]`. A creature (a
+  four-legged animal for an own rig, #76; `generate.py quote --prompt` only, and a bird or a dragon has no words yet) gets "four-legged, standing on all fours, side on, legs apart, full body, plain background"
   in place of the style's character words, which describe a person in a T-pose.
 - `model.py`: the model records and the film's cast list (Models, below). `model.py check <model.json | v<N> folder | cast.json>`,
   `model.py check --film <film>`, `model.py credits --film <film> [--json]`, `model.py clips <film> <CID> <N>

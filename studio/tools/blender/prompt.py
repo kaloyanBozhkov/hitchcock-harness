@@ -5,8 +5,9 @@
 prints "prompt: <the prompt>" and, when the style has avoid words, "avoid: <them>"; generate.py sends those words to the
 endpoint's negative prompt where it has one (its catalogue style_fields, tools/fal/endpoints.json). The parts are the style's
 modelling.prompt_prefix, the description, then character_suffix (default), prop_suffix with --kind prop, or CREATURE with
---kind creature (an animal for an own rig, #76: four legs, standing, side on, legs apart, in place of the style's
-character words, which describe a person in a T-pose); each is stripped of spaces and of commas at its ends (the description also of a full stop at its end), an empty one is left out,
+--kind creature (a four-legged animal for an own rig, #76, rigged with Hyper3D's quadruped template: four legs,
+standing, side on, legs apart, in place of the style's character words, which describe a person in a T-pose; a bird or
+a dragon has no words of its own yet); each is stripped of spaces and of commas at its ends (the description also of a full stop at its end), an empty one is left out,
 and the rest are joined with ", ". --film uses the film's frozen copy, blender/style.json (the style may then be left
 out). --json prints {"style", "version", "kind", "prompt", "avoid", "generator"}, generator the style's preferred fal
 endpoint or null. Exit 0 ok, 1 an empty description or a style with problems, 2 no such style.

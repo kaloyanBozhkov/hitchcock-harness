@@ -6,8 +6,9 @@ blender --script studio/tools/blender/rig_in.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig_in.py -- --film <film> --cid C02 [--version N]
 --version: the newest by default. Refused, one line each: no such version, a version rigged already (Hyper3D rigs an
 import's unrigged mesh), a .blend that is not the one mesh an import writes, and a rig-in file there already (it is
-written once). Prints RIG-IN <CID> v<N> <file> (<n> triangles, facing +Z) and the quote's command; RIG-IN <CID> refused:
-<why> (exit 1; also on an error)."""
+written once). Prints RIG-IN <CID> v<N> <file> (<n> triangles, facing +Z), the turntable to check first (Hyper3D does
+not turn the model) and the quote's command; RIG-IN <CID> refused: <why> (exit 1; also on any error, the part file
+removed)."""
 import argparse, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -49,11 +50,18 @@ def run(A):
     mesh.select_set(True)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     part = os.path.join(os.path.dirname(out), f'.rig-in-{os.getpid()}.glb')
-    bpy.ops.export_scene.gltf(filepath=part, export_format='GLB', use_selection=True, export_morph=False)
-    os.replace(part, out)
+    try:
+        bpy.ops.export_scene.gltf(filepath=part, export_format='GLB', use_selection=True, export_morph=False,
+                                  export_yup=True)                 # +Y up: Blender's -Y forward is glTF's +Z
+        os.replace(part, out)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
     tris = sum(len(f.vertices) - 2 for f in mesh.data.polygons)
     shown = os.path.relpath(film)
     print(f'RIG-IN {A.cid} v{n} {os.path.relpath(out, film)} ({tris} triangles, facing +Z)')
+    print(f'RIG-IN {A.cid} v{n} check {os.path.relpath(os.path.join(folder, "turntable.png"), film)} first: Hyper3D does '
+          'not turn the model, so it must stand up and face -Y (the front view shows its face)')
     print(f'RIG-IN {A.cid} v{n} next: tools/blender/rig_hyper3d.py quote {shown} --cid {A.cid} --version {n} --template '
           'quadruped --clip idle=<clip id> ... (rig_hyper3d.py clips lists them; a card asks for the go)')
     return out
@@ -66,6 +74,8 @@ def main():
         code = 0
     except fal.FalError as e:
         print(f'RIG-IN {A.cid} refused: {e}', file=sys.stderr); code = 1
+    except Exception as e:                                      # Blender's own errors too: one line, exit 1
+        print(f'RIG-IN {A.cid} refused: {type(e).__name__}: {e}', file=sys.stderr); code = 1
     sys.stdout.flush()
     sys.exit(code)
 

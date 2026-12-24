@@ -151,10 +151,31 @@ class Orientation(unittest.TestCase):
         edges += [(1000, 1001), (1002, 1003)] + [(1004 + k, 1005 + k) for k in range(5)]
         drop, pieces = meshfit.islands(v, edges, share=0.004)
         self.assertEqual(drop.tolist(), [1002, 1003])                 # 1 m under it; the eye 5 cm off its top is kept
-        self.assertEqual(pieces, [{'vertices': 2, 'off': round(1 / 21, 4)}])          # 21 m: the largest extent
+        self.assertEqual(pieces, [{'first': 1002, 'vertices': 2, 'off': round(1 / 21, 4)}])   # 21 m: the largest extent
         drop, _ = meshfit.islands(v, edges)                            # the 6 far away are small at the 1 % share
         self.assertEqual(drop.tolist(), [1002, 1003] + list(range(1004, 1010)))
         self.assertEqual(meshfit.islands(body, edges[:999])[0].tolist(), [])
+
+    def test_islands_dog_sized_near_the_line(self):
+        """#96's dog: a 14,580-vertex body 0.78 m long, a stray of 81 vertices (0.55 %) 4.7 cm under its belly; at 147 it is
+        1.0 % and kept, and one 5 mm off the body (under 1 % of 0.78 m) is kept"""
+        rng = np.random.default_rng(0)
+        body = rng.uniform((-0.25, -0.39, 0.0), (0.25, 0.39, 0.6), (14580, 3))
+        chain = lambda n, at: [(at + k, at + k + 1) for k in range(n - 1)]
+        low = body[np.argmin(body[:, 2])]                              # the body's lowest vertex
+        def mesh(n, z):
+            stray = np.column_stack([low[0] + np.linspace(0, 0.002, n), np.full(n, low[1]), np.full(n, low[2] + z)])
+            return np.vstack([body, stray]), chain(14580, 0) + chain(n, 14580)
+        v, e = mesh(81, -0.047)
+        drop, pieces = meshfit.islands(v, e)
+        self.assertEqual((len(drop), pieces[0]['vertices'], pieces[0]['first']), (81, 81, 14580))
+        self.assertEqual(meshfit.islands(*mesh(148, -0.047))[1], [])      # 148 of 14,728: 1.005 %, not small
+        self.assertEqual(meshfit.islands(*mesh(81, -0.005))[1], [])       # 5 mm off: close to the body
+
+    def test_floor_lift_and_the_eyes_lifted_with_it(self):
+        self.assertEqual(meshfit.floor_lift([0.0, -0.0204, -0.01]), 0.0204)
+        self.assertEqual((meshfit.floor_lift([-0.0009, 0.0]), meshfit.floor_lift([0.01]), meshfit.floor_lift([])), (0.0, 0.0, 0.0))
+        self.assertEqual(meshfit.lifted([-0.0154, -0.3441, 0.4793], 0.0204), [-0.0154, -0.3441, 0.4997])
 
 
 class Creature(unittest.TestCase):

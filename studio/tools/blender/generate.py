@@ -11,8 +11,8 @@ A film without one (an experiment) needs --style, and its quote's words name the
 ("C01 Baker model · style cute v1"). The endpoint is --endpoint, else the style's modelling.generator when it is on, of
 the right kind and for characters (else a warning), else the settings' default for text-to-3D (--prompt) or image-to-3D
 (--image); an endpoint the catalogue marks "characters": false (TRELLIS 2) is refused. A prompt is assembled from the
-style and the character line, as prompt.py does (--kind creature: an animal on four legs for an own rig, #76, rigged
-after by tools/blender/rig_hyper3d.py); an image is a file inside the film. The style's
+style and the character line, as prompt.py does (--kind creature: a four-legged animal for an own rig, #76, rigged
+after by tools/blender/rig_hyper3d.py --template quadruped; with --prompt only); an image is a file inside the film. The style's
 poly_budget and avoid words go to the inputs the endpoint's catalogue style_fields name (Tripo face_limit and
 negative_prompt, TRELLIS decimation_target, Meshy target_polycount); a budget outside the endpoint's range is clamped to
 it, with a warning, and the quote's words name the faces sent ("· 15,000 faces"). The quote is tools/fal/fal.py's
@@ -125,6 +125,9 @@ def quote(film, cid, prompt_line=None, image=None, endpoint_id=None, go=None, at
     st, chosen = film_style(film, style_ref)
     s = fal.settings()
     kind = '3d-text' if prompt_line is not None else '3d-image'
+    if kind_of != 'character' and image is not None:
+        raise fal.FalError(f'--kind {kind_of} sets the prompt\'s words, and an image has none: draw the picture four-legged '
+                           'and side on instead')
     eid, warnings = pick_endpoint(st, kind, endpoint_id, s)
     ep = fal.endpoint(eid, s)
     if ep['kind'] != kind:
@@ -176,7 +179,7 @@ def main():
     src.add_argument('--prompt', help='the character line (text-to-3D)')
     src.add_argument('--image', help='a picture in the film, from the film folder (image-to-3D)')
     p.add_argument('--kind', choices=('character', 'creature'), default='character',
-                   help='the prompt\'s words: a person (default) or an animal on four legs, for an own rig (#76)')
+                   help='the prompt\'s words: a person (default) or a four-legged animal, for an own rig (#76; --prompt only)')
     p.add_argument('--style', help='the style: the film\'s frozen one, or any for a film without one (an experiment)')
     p.add_argument('--endpoint')
     p.add_argument('--go', help='the words that cover it (the script lock\'s first model, the owner\'s standing word)')
