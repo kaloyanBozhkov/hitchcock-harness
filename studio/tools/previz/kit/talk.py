@@ -523,12 +523,18 @@ TALKS = {}                    # figure -> [(t0, t1), ...] talked: close_up() che
 def _reset(): TALKS.clear()
 
 
+def _json(path):
+    """a json file of the film, None when it is not there: asked for by opening it, so a saved build (reuse.py) knows it was
+    looked for and is built again once it is there"""
+    try:
+        with open(path) as fh: return json.load(fh)
+    except FileNotFoundError: return None
+
+
 def _style_idle():
     """the film style's idle_amount (blender/style.json, frozen in the film), else IDLE"""
     from .core import S
-    p = os.path.join(S.film_dir, 'blender', 'style.json')
-    if not os.path.isfile(p): return IDLE
-    with open(p) as fh: return float((json.load(fh).get('animation') or {}).get('idle_amount', IDLE))
+    d = _json(os.path.join(S.film_dir, 'blender', 'style.json')) or {}; return float((d.get('animation') or {}).get('idle_amount', IDLE))
 
 
 def _recorded(lines):
@@ -536,12 +542,11 @@ def _recorded(lines):
     dialogue.py match(): by id, else by who and words, in order, none twice); a line without one is left out"""
     from .core import S
     import importlib.util
-    if not os.path.isfile(os.path.join(S.film_dir, 'audio', 'lines.json')): return {}
+    records = _json(os.path.join(S.film_dir, 'audio', 'lines.json'))
+    if not records: return {}
     spec = importlib.util.spec_from_file_location('previz_dialogue', os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'blender', 'dialogue.py'))
     D = importlib.util.module_from_spec(spec); was = list(sys.path); spec.loader.exec_module(D); sys.path[:] = was
-    records = D.voices.load_lines(S.film_dir); p = os.path.join(S.film_dir, 'voices', 'cast.json'); cast = {}; out = {}
-    if os.path.isfile(p):
-        with open(p) as fh: cast = json.load(fh)
+    cast = _json(os.path.join(S.film_dir, 'voices', 'cast.json')) or {}; out = {}
     for i in sorted(range(len(lines)), key=lambda i: (not lines[i].get('id'), lines[i]['t'][0])):
         try: r = D.match(S.gen, [lines[i]], records, cast)[0][1]
         except D.Refused: continue
@@ -562,9 +567,8 @@ def _sound(line, rec):
         print('previz kit: WARN %s cannot be heard (%s): the line is timed from its text' % (rec['file'], e)); return None, None
     stt = None
     for p, key in ((os.path.splitext(rec['path'])[0] + '.stt.json', None), (os.path.join(S.film_dir, 'audio', 'caption-words.json'), '%s:%s' % (rec['id'], rec.get('seconds')))):
-        if stt is None and os.path.isfile(p):
-            with open(p) as fh: d = json.load(fh)
-            stt = d.get(key) if key else d['words'] if isinstance(d, dict) else d
+        d = _json(p) if stt is None else None
+        if d: stt = d.get(key) if key else d['words'] if isinstance(d, dict) else d
     if stt: stt = [w for w in stt if w.get('type', 'word') == 'word']
     return dict(db=level(x, rate), hop=0.01, start=line['t'][0] - float(rec.get('speech_start') or 0.0)), stt
 
@@ -573,11 +577,11 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
     """the figure says its lines to the lens between t0 and t1 (default the whole scene): run()'s own list
     [{who, text, t: [first word, last word]}, ...], the others' lines left out. Call it after the figure's pose (stand, sit:
     its hands there are the rest the gestures come from and go back to) and after its shots: the face is on the lens of
-    whichever shot is on, a cut included (after a move, from t0 > 0, it takes over from the pose there in half a second); look: a world point instead. energy: 0.5 calm, 1, 1.5 excited. idle: the breathing
-    and sway (default the style's idle_amount). A line may say its own gestures: gestures={'flour': 'point'} (a word of it, or
+    whichever shot is on, a cut included; look: a world point instead. After a move (t0 > 0) it takes over from the pose there
+    in half a second. energy: 0.5 calm, 1, 1.5 excited. idle: the breathing and sway (default the style's idle_amount). A line may say its own gestures: gestures={'flour': 'point'} (a word of it, or
     its number: a name of GESTURES). Another seed is another performance. Returns the score"""
     from .core import S, F, sec, fcurve, fcurves
-    from .figures import _fig, _body, _loc_at, _clips, facing_now, _world_at
+    from .figures import _fig, _body, _loc_at, _clips, _world_at
     from .cameras import SHOTS, cam_state, project
     from mathutils import Vector, Matrix, Euler, Quaternion
     if _clips.is_own(fig): return _clips.refuse(fig, 'talk')
@@ -635,6 +639,9 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
             T['hand.' + s].location = Vector(tip).lerp(carry(tip), c); T['elbow.' + s].location = Vector(pole).lerp(carry(pole), c)
             hand[s] = (Matrix.Rotation(r(-WRIST * wrist), 3, 'X') @ Matrix.Rotation(r(palm if s == 'L' else -palm), 3, 'Y')).to_euler('XYZ', hand[s]); pb['hand.' + s].rotation_euler = hand[s]
             T['hand.' + s].keyframe_insert('location', frame=f); T['elbow.' + s].keyframe_insert('location', frame=f); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
+        if t1 < S.dur - 1e-6 and t > t1 - 0.5:                # more to come: the hips over the feet again, the hands turned as they were
+            u = ease((t1 - t) / 0.5); pb['hips'].location *= u
+            for s in 'LR': pb['hand.' + s].rotation_euler = Euler([v * u for v in pb['hand.' + s].rotation_euler]); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
         if t < t0 + join:
             u = ease((t - t0) / join); pb['hips'].location *= u
             for b, e in first.items(): pb[b].rotation_euler = Euler([a + (v - a) * u for a, v in zip(e, pb[b].rotation_euler)])
