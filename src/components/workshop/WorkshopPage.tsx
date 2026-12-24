@@ -12,7 +12,7 @@ import { Btn, Card } from '@/components/shell/atoms';
 import { Reveal } from '@/components/shell/Reveal';
 import { IconChevronDown, IconPlus } from '@/components/shell/icons';
 import { fmtDate } from '@/components/lib/format';
-import { standing, verdict } from '@/lib/workshop';
+import { euros, standing, verdict } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
 import { LostLine, modelFileUrl, StatusChip, useFresh, VerdictLine } from './common';
 import { listContext } from './context';
@@ -21,7 +21,7 @@ import { useWorkshopContext } from './useWorkshopContext';
 
 function ModelCard({ m, styles, dim }: { m: WorkshopRow; styles: WorkshopList['styles']; dim?: boolean }) {
   const style = styles.find((s) => s.id === m.style)?.name ?? m.style;
-  const waits = m.waits && !dim;
+  const waits = (m.waits || !!m.paid) && !dim;
   // an older version approved, with a newer one there: said in words, and it is no longer the owner's turn
   const older = m.status === 'in review' && !m.waits && m.approved !== null;
   const facts = [style, m.type === 'prop' ? 'prop' : '', m.v ? `v${m.v}` : 'no version yet', m.approved && (m.approved !== m.v || m.status === 'draft') ? `v${m.approved} approved` : '', m.status === 'draft' && m.v ? `v${m.v + 1} being made` : '', fmtDate(m.at)].filter(Boolean).join(' · ');
@@ -33,7 +33,7 @@ function ModelCard({ m, styles, dim }: { m: WorkshopRow; styles: WorkshopList['s
           // eslint-disable-next-line @next/next/no-img-element
           <img src={modelFileUrl(m.id, m.picture, 640)} alt={`${m.name}, v${m.v}, from the front`} loading="lazy" className="absolute inset-0 size-full object-cover" />
         ) : (
-          <span className="absolute inset-0 flex items-center justify-center px-4 text-center text-[12.5px] leading-normal text-mute">{m.v ? `v${m.v} has no picture` : 'Being made'}</span>
+          <span className="absolute inset-0 flex items-center justify-center px-4 text-center text-[12.5px] leading-normal text-mute">{m.v ? `v${m.v} has no picture` : m.paid ? 'Not made yet' : 'No version yet'}</span>
         )}
         <StatusChip status={older ? 'approved' : m.status} className="absolute left-2.5 top-2.5 bg-bg/85 backdrop-blur" />
       </span>
@@ -43,6 +43,7 @@ function ModelCard({ m, styles, dim }: { m: WorkshopRow; styles: WorkshopList['s
         {m.v && <VerdictLine v={verdict(m.gates)} className="text-[12px] leading-snug" />}
         {older && <span className="text-[12px] leading-snug text-ink-2">{standing({ newest: m.v, approved: m.approved ?? undefined, waits: false, rounds: m.rounds }).bar}</span>}
         {m.notReady && <span data-not-ready="" className="text-[12px] leading-snug text-bad">Not ready: {m.notReady}</span>}
+        {!!m.paid && <span data-paid={m.paid.n} className="text-[12px] leading-snug text-ink-2">{m.paid.n === 1 ? 'A price' : `${m.paid.n} prices`} to answer: {euros(m.paid.eur)}</span>}
         {waits && (
           <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
             <span aria-hidden="true" className="box-border size-[7px] flex-none rounded-full border-[1.5px] border-ink bg-bg" />Waiting for you

@@ -1,18 +1,81 @@
 # Model · the recipe
 
-How a character is made by hand in the user's Blender and becomes a version of a library model: one background sub-agent, `modeler · <name> · <id>`, builds it, takes it through the checks and hands it in. Alma reads "Before you dispatch"; the Modeler reads the rest. The commands run from the studio folder, and the tools' own pages are in `tools/blender/README.md` there (Library models, The bench, Import, Rigging, Faces); this file says the order and the rules.
+How a character is made, by hand in the user's Blender, from a generated model or from a file, and becomes a version of a library model: one background sub-agent, `modeler · <name> · <id>`, builds it, takes it through the checks and hands it in. Alma reads "Before you dispatch"; the Modeler reads the rest. The commands run from the studio folder, and the tools' own pages are in `tools/blender/README.md` there (Library models, The bench, Import, Rigging, Faces); this file says the order and the rules.
 
-**What it makes today:** a character with a mouth, on two legs, built from shapes and flat colours. A prop, or a character with no mouth, cannot be published yet: say so and stop. There are no painted textures and no sculpting.
+**What it makes today:** a character with a mouth, on two legs. A prop, or a character with no mouth, cannot be published yet: say so and stop. There is no sculpting and no painting: one built by hand has shapes and flat colours, and one that starts from another model keeps the colours it came with.
+
+**Three starts**, in round 1's `start`:
+
+| Start | What it is | Costs | Read |
+|---|---|---|---|
+| `build` | built by hand from shapes | nothing | A round |
+| `generate` | a service makes the whole figure from words or a picture | each try is paid, €0.19 from words and €0.28 from a picture when this was written, and only after the user's press | A generated start |
+| `refine` | from a file of the user's, or from another library model | nothing | A start from a file |
+
+Say plainly what each is good for when they ask: by hand is clean and simple, passes the checks nearly every time and can be changed part by part; a generated one is richer to look at, comes out in a shape the checks refuse now and then, and cannot be taken apart later.
 
 ## Before you dispatch (Alma)
 
-1. The model exists. The user made it in the app's Workshop, or you make it: `.venv/bin/python tools/blender/model.py new <id> --name "<name>" --type character --style <style> --asked "<the user's words>" --start build`. A model that exists needs an open round. On a version that waits for review only the user opens one, with their notes in the Workshop: when `model.py next <id>` says it waits, tell them so, and never write `meta.json` yourself. A change to an approved model starts with `model.py next <id> --asked "<what changes>"`.
+1. The model exists. The user made it in the app's Workshop, or you make it: `.venv/bin/python tools/blender/model.py new <id> --name "<name>" --type character --style <style> --asked "<the user's words>" --start build` (or `generate`, `refine`). A model that exists needs an open round. On a version that waits for review only the user opens one, with their notes in the Workshop: when `model.py next <id>` says it waits, tell them so, and never write `meta.json` yourself. A change to an approved model starts with `model.py next <id> --asked "<what changes>"`.
 2. **One user of the open Blender at a time.** It has one file open, and the user, every Modeler and you share it. Tell the user, before you dispatch, to leave Blender alone until you say the round is over, and to change nothing in the character's own file: a call cannot tell their work in it from the Modeler's, and saves over it. When it is over, tell them that this file is still open, and to use File > Open before they start work of their own; name the file they had open. Send one Modeler, and do no Blender work of your own until its report is in, in another thread either. Save your own work in Blender first: Blender does not mark changes made by code as unsaved, so the Modeler cannot see that they would be lost.
-3. Describe the sub-agent `modeler · <name> · <id>`, the model's name and its library id (`modeler · Grumpy baker · grumpy-baker`): two models may share a name, and the app finds the job by the id. The brief gives: the idea in the user's words, the library id, the style, the height in metres, reference pictures if there are any (their paths in the model's `source/`), the start (`build`), and this file's path to read first.
+3. Describe the sub-agent `modeler · <name> · <id>`, the model's name and its library id (`modeler · Grumpy baker · grumpy-baker`): two models may share a name, and the app finds the job by the id. The brief gives: the idea in the user's words, the library id, the style, the height in metres, reference pictures if there are any (their paths in the model's `source/`), the start (`build`, `generate` or `refine`; for the last two the file it starts from, and whether anything is to be changed on it by hand), and this file's path to read first.
 4. **The height.** Unless the user gives one, a blocky character is 0.9 m tall and a cute one 1.0 m (a style of the user's own: as blocky when its `rig.default` is `rigid_parts`, else as cute). A blocky one passes the gates from 0.7 to 1.2 m, a cute one from 0.7 to 1.3 m; the height counts a hat too. When the user wants a taller one, or the model from the Workshop is taller, say before you dispatch: "A character built by hand passes the checks up to 1.2 m (cute: 1.3 m). The checks are measured in metres, and a taller one goes past them. I can build it at 1.2 m with the same look; a grown-up then reads as one next to shorter characters and a set built to match." Then do what they choose. One smaller than 0.7 m walks under the floor: say so, and offer 0.7. A bench keeps its height, so a model made at another one is made anew; the user starts it again in the Workshop when they made it there. If they still want their height, put that in the brief, so that the Modeler does not stop at the guide's warning, and tell them it may end at a gate that no change mends.
 5. When it stops because the user's file has unsaved changes, ask the user to save it or close it, then send the Modeler again. When it stops because another file was opened, or Blender does not answer, say so to the user, and send it again once Blender is free: it goes on from its files. When it reports a gate it could not pass, read its numbers and decide with the user; never tell it to go past one.
+6. A start that is not `build` has its own part to do before you dispatch: "A generated start", "A start from a file" below. Neither needs the open Blender while nothing is changed by hand: then the user may go on working in it, and points 2 and 5 do not apply.
 
-Two more ways to start will come here: from a generated model and from an upload or another model (`--start generate`, `--start refine`). They are not built yet; this recipe is `build`.
+### A generated start (Alma)
+
+Every try costs money, so the price comes first and only the user's press on it lets the job run.
+
+1. Make the bench if it is not there (`model.py bench <id> --height <h>`; the app has made it for a model from the Workshop). Stay near the style's own height, 0.9 m for blocky and 1.0 m for cute. The range is narrower than for one built by hand: the generated characters that were measured pass from 0.8 to 1.1 m (blocky) and from 0.8 to 1.2 m (cute). Say so before they pay for one of another height.
+2. Quote it. From words, one line that says who it is, what they wear and the colours; the tool puts the style's words around it:
+
+   ```sh
+   .venv/bin/python tools/blender/generate.py quote <bench> --cid C01 --prompt "a grumpy baker with a flat cap, a white shirt and dark trousers"
+   ```
+
+   For a **cute** one leave out an apron, a skirt, a robe, a long coat, a round belly and "a big head", also when the user said them, and tell them so: with those words the figure comes back as an egg or a ball, and the checks refuse it. What is left out can be put on by hand after.
+
+   From a picture, when they gave one that shows the whole character from the front, the arms straight out to the sides, on a plain background. One with the arms down comes back with the arms down, and is refused: say so before they pay, and offer the words instead. The picture has to be in the bench:
+
+   ```sh
+   cp -n <model>/source/<picture> <bench>/cast/C01-<id>/model/source/
+   .venv/bin/python tools/blender/generate.py quote <bench> --cid C01 --image cast/C01-<id>/model/source/<picture>
+   ```
+
+3. The price is on the model's page the moment the quote is made (`[Grumpy baker](/workshop/grumpy-baker)`). Say in one line what it is and that it waits there, and end your turn. **A yes in the thread is not the go**, and you never write an answer on the card: tell them the button is on the page. `--go` changes nothing here.
+4. Their press reaches you with the command to run. Run it in the background, it takes a few minutes. Exit 5: it is still being made, run the same command again; it never pays twice. Exit 4: no key. Exit 6: the balance at fal.ai is used up. Exit 1: it failed; say what it said. Another try is another quote, never your own decision.
+5. Then dispatch the Modeler with the file the run named.
+
+### A start from a file (Alma)
+
+The user's file is only ever read. What is worked on is a copy.
+
+1. **Where is it from?** The Workshop's form asked them; their words are in the message and in the model's `start.json`, and `base` below writes them into the record. Leave them as they are: `base` refuses other words for that file. For a file named in the thread, ask, and give the words yourself: `--provenance '{"kind": "user", "from": "<their words>"}'`. Their own work needs no more than that. One from a website has a licence: open its page and read it, never guess it. Write it down as the asset it is, and give it to the command below as `--provenance`: `{"kind": "asset", "source": "sketchfab", "id": "<its id>", "url": "https://…", "title": "<title>", "author": "<author>", "licence": "CC-BY-4.0"}` (the sources and the licences there are: `tools/blender/README.md`, `provenance`). A licence with NC or ND in it is refused, because a film may earn money and rigging is a change: tell the user what it says and ask. Only their own words make `"licence_ok": "<date> · <their words>"`. A licence that is not on the list, or none to be found, is a no until they settle it.
+2. Make the copy and its record:
+
+   ```sh
+   .venv/bin/python tools/blender/model.py base <id> --from "<the file>" [--provenance <json, or a file holding it>]
+   ```
+
+   From the Workshop the file is already in the model's `source/`: give that path. For one the user names in the thread, make the model and its bench first, then give the path they said. It takes one whole file (`.glb`, `.vrm`, `.fbx`, `.blend`), with its pictures packed in (in Blender: File > External Data > Pack Resources). It prints the copy's path and what the model is built on.
+3. **From another library model** (`--from library:<other id>@v<n>`, a version that is handed in): it brings the file that version was made from, not the rigged version. Keep the other model's style, and make the bench at its height. When what it prints is a `-built-r<n>.blend`, the other one was built by hand and its parts are there: tell the Modeler to go by "A round" from step 2 with that file in place of its newest built file, and with `<source>/<id>-base.json` as the provenance.
+4. It has to stand on two legs with its arms straight out to the sides. One with its arms down, or sitting, is refused at the import: ask for the same file saved in a T-pose. A `.vrm`, or a rigged character from Mixamo, usually is in one. Its own bones are dropped and it gets the kit's.
+5. Dispatch the Modeler with the copy's path.
+
+### When a generated or received character cannot pass (Alma)
+
+No gate is eased for them, and most of what fails here cannot be mended by hand. Tell the user in one or two sentences which it is, and what you would do:
+
+| The report says | What it means | What to offer |
+|---|---|---|
+| `not a T-pose`, `head_to_height … is outside` | the figure has the wrong shape | generated: one more try with other words (a new price); a file: the same one in a T-pose. After two generated tries that failed, offer to build it by hand, which is free |
+| `open mesh` | it is made of loose sheets | the same |
+| path B's `joint_stretch`, `joint_collapse`, `edge_stretch` at the hips | the legs are too short, or an apron or a skirt hangs between them | another try without the garment, or by hand. There is also path D, a bought rig for about €0.19 (its commands are in what `rig.py` prints; its quote shows on the model's page like any other): say that it did not rescue either of the two characters it was tried on |
+| `penetration_outside_joint…`, `shoulder_ball`, a leg bent at rest, the walk under the floor | often the height, below 0.8 m or above 1.1 | a model at the style's own height, begun anew; the paid file need not be paid again: start that one from this file |
+| `closed lids`, `the card is …`, no eyes found | the painted face stands out of the head, or is not where the tool looks; a tall one fails here first | a lower height, begun anew as above; else another try |
+
+These numbers come from three generated characters (`tools/blender/README.md`, "Received"), so promise nobody that a try will pass. Of the three cute ones that were paid for in this style, two were refused for their shape.
 
 ## The rules (the Modeler)
 
@@ -26,6 +89,8 @@ Two more ways to start will come here: from a generated model and from an upload
 - **You report to Alma and never ask the user.** You write only in the model's folder, and never run git.
 
 ## A round
+
+This is the whole of a round by hand. One that starts from a generated model or a file goes by "From a received body" instead, and comes here for the parts it names.
 
 Names: `<id>` the model's id, `<n>` the round. Run these first, and keep the folders they print:
 
@@ -279,6 +344,50 @@ bpy.ops.wm.open_mainfile(filepath='<source>/<id>-work.blend', load_ui=False, use
 
 **When a call does not come back.** The server stops waiting after three minutes, while Blender carries on. Never send a save or a fuse again blindly: wait two minutes, send "First look", and `ls <source>` to see what was written. The file is there: go on. It is not, and the parts are listed: send the call again. When "First look" gets no answer either, three times over ten minutes, stop with the verdict `stopped (Blender does not answer)`: the files are safe, and the next Modeler goes on from the newest built one.
 
+### From a received body
+
+For `generate` and `refine`: the brief names the file, `<file>`, in the bench's `source/`. Run the first two commands of "A round" and look for what is there already, as it says: files of this round with nothing published mean that you go on from the newest one. The guide's numbers are not this body's; its own are in the import's `check/import.json` (`landmarks`, `box`, in metres).
+
+**1. The import.** A generated file has its receipt beside it and needs no provenance; any other gets the one `model.py base` wrote:
+
+```sh
+blender() { .venv/bin/python tools/previz/blender_run.py "$@"; }
+blender tools/blender/import_model.py -- --film <bench> --cid C01 --source <file>                                                 # generated
+blender tools/blender/import_model.py -- --film <bench> --cid C01 --source <file> --provenance <source>/<id>-base.json             # a file, a library model
+```
+
+Look at `turntable.png` before anything else: does it stand on its feet, face you in the first picture, with its arms out, and is it the character that was asked for? When it only faces another way, or lies down, import again with `--turn <degrees>` or `--up y`. When the shape is wrong, stop here and say so: nothing after this mends it. Stop as well when the import warns that `texture image(s) could not be found`: an `.fbx` or a `.blend` can keep its pictures in other files, and without them the character has lost its colours and its face. Ask, through Alma, for the file with its textures packed in, or as a `.glb`.
+
+**2. Nothing to change by hand?** Go on with the rig ("5. The checks, headless", after its import) and to the end.
+
+**3. Something to change.** Now the open Blender is used, with every rule above. What can be done on a body like this: add pieces (a cap, a belt, a bag, hair), take a loose piece away, change a plain colour, widen or lower a part a little by moving its points. What cannot: repaint what is painted on it, change its pose, open its clothes. Say in your notes what you left. Send "First look" and "open the work file" (step 2; when this start has a `-built-r<k>.blend` already, open that and take it over instead). Then bring in the body of an import that is **not rigged**; when the version has its rig, import `<file>` again first. `<version>` is that import's folder and `<v>` its number:
+
+```python
+# bring the body in
+import bpy
+if bpy.data.filepath != '<source>/<id>-work.blend':
+    raise RuntimeError('another file is open in Blender: stop')
+if 'body' in bpy.data.objects:
+    raise RuntimeError('the body is in already')
+bpy.ops.wm.append(directory='<version>/C01-model-v<v>.blend/Object/', filename='C01-model')
+body = bpy.data.objects['C01-model']
+body.name = 'body'
+body['fuse'] = False
+print('the body,', len(body.data.vertices), 'points,', [round(x, 3) for x in body.dimensions])
+```
+
+**Add little.** A generated cute body passes near the limits as it is: a belt around its hips was enough to fail the kneel (`joint_collapse`), a dark hat to fail the mouth. A blocky one bears more.
+
+Add a piece with `part` (step 3's call, without its last loop), always `fuse=False`, sunk well into the body, all of it on one part; read where it goes off the body's own points, as `tools/blender/fixtures/hand-built/cap-on-a-body.py` does. Look, then "save the parts" (step 4). Nothing is fused. The import takes the built file itself, which stands and faces as it should already, with the same provenance as a file: `<source>/<id>-base.json`. A **generated** body changed by hand is no longer what the service sent, so make that record first, `model.py base <id> --from <source>/<file>`:
+
+```sh
+blender tools/blender/import_model.py -- --film <bench> --cid C01 --source <id>-built-r<n>.blend --up z --turn 0 --provenance <source>/<id>-base.json
+```
+
+**4. The rest is the same:** the rig on the style's path, the face, the extents, the figure check, publish, the review sheet, the notes and the hand-in (steps 5 and 6). **Here `face.py` can end with `ok` and still be wrong**, and no gate sees it: it covers the mouth that is painted on the body with its own, and lays lids over the painted eyes, so it has to find them. Its last line must say `blink texture`, and in `face-front.png` the green frame must lie over the whole painted mouth and the blue ones over the eyes. When it says `no painted mouth found` or `no painted eyes found`, or a frame is off, read the places off that picture and run it again with `--again --mouth X,Z --mouth-w W --eyes XL,ZL,XR,ZR`. The usual cause is a piece you added on the head, a hat above all: it changes what the tool takes for skin, and it then takes the brows for the eyes, or the chin for the mouth. Raise it clear of the brows, give the places by hand, and try a light colour in place of a dark one. When the mouth still fails, take the piece off again and say so in your notes. In the notes, **Asked** also says what it started from.
+
+**When a gate fails** you may try, at most three times on the same one: a face measured by hand, a piece you added made smaller, a small change to the body. A shape that is wrong, a leg too short, a skirt between the legs, a garment welded to an arm: stop and report the gate, its number and its limit. Alma and the user decide what is paid for next; you never quote, and never run a paid job.
+
 ### 5. The checks, headless
 
 Write the provenance once, as a file, `<source>/<id>-built.json`: `{"kind": "built", "by": "modeler", "base": null}`. Then, one after the other, reading the last lines of each:
@@ -357,6 +466,8 @@ After the third try on the same gate, stop: leave the files, hand nothing in, an
 
 ## A later round
 
+**On a model that started from a generated one or a file** it goes by "From a received body": `model.py base <id> --from library:<id>@v<the last version>` makes the provenance (it hands on what the first version started from), then the newest `<id>-built-r<k>.blend` is opened and taken over, or, when nothing was ever changed by hand, the file is imported again and its body brought in. Notes that need another figure altogether are a new try: stop and say so.
+
 The user's notes open it, and `model.py next <id>` gives the new version's folder. Open the newest `<id>-built-r<k>.blend` and take the parts over (step 2), change only what the notes ask for, and save as the new round's `-built-r<n>.blend`. A note about a part is that part again with a new size; what the notes do not name stays as it was. The versions before are locked: nothing in them is touched. `notes-v<n>.md` answers each note under its own words. For a round on the same model the provenance stays `"base": null`.
 
 ## What Blender takes from you
@@ -367,7 +478,7 @@ Every piece of code is read by a guard before it runs, and the log keeps what wa
 
 The four headings of the dispatch recipe, about a dozen lines:
 
-- **Verdict:** `done`, `stopped (unsaved work in Blender)`, `stopped (another file was opened)`, `stopped (Blender does not answer)` or `stopped (a gate)`, and one sentence why.
+- **Verdict:** `done`, `stopped (unsaved work in Blender)`, `stopped (another file was opened)`, `stopped (Blender does not answer)`, `stopped (the shape)` or `stopped (a gate)`, and one sentence why.
 - **Frames:** the version's `review/`: the turntable, the mouth sheet and the rig sheet.
 - **Faults:** the gates' last lines, the numbers close to a limit, what failed on the way, any refusal by the guard.
 - **Files:** the version's folder, the built and fused files, `notes-v<n>.md`, and the file that was open in Blender when you came, so the user can open it again.

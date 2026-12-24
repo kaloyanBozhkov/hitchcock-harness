@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, promises as fs, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { claudeConfig } from './claude/config';
+import { latin } from '../lib/latin';
 import type { Writer } from './actions/writes';
 
 export const UPLOAD_MAX = 50 * 1024 * 1024;
@@ -52,7 +53,7 @@ export const uploadType = (file: string): string => TYPES[file.split('.').pop()?
 /** "Screenshot 2026-11-11 at 09.12.png" → "screenshot-2026-11-11-at-09.12.png"; a pasted picture has no name, so it gets "pasted". */
 function safeName(name: string, type: string): string {
   const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(name)?.[1] ?? BY_TYPE[type.split(';')[0].trim()] ?? 'bin').toLowerCase();
-  const stem = name.replace(/\.[A-Za-z0-9]{1,5}$/, '').normalize('NFKD').replace(/[^A-Za-z0-9.]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60).toLowerCase();
+  const stem = latin(name.replace(/\.[A-Za-z0-9]{1,5}$/, '')).normalize('NFKD').replace(/[^A-Za-z0-9.]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60).toLowerCase();
   return `${stem && !/^image$/.test(stem) ? stem : 'pasted'}.${ext}`;
 }
 

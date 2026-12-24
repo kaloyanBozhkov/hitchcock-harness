@@ -159,7 +159,7 @@ export const INTROS: Record<IntroKey, Intro> = {
   },
   workshop: {
     name: 'the Workshop',
-    text: 'Here we make characters that any of your Blender films can use. You tell me who it is in a line or two, my Modeler builds it by hand in your open Blender, and each try comes back as a version you can turn around. Nothing goes into a film until you approve it.',
+    text: 'Here we make characters that any of your Blender films can use. You tell me who it is in a line or two, my Modeler builds it by hand in your open Blender, or starts from a generated model or a file of yours, and each try comes back as a version you can turn around. Nothing goes into a film until you approve it.',
   },
   model: {
     name: 'a model',
