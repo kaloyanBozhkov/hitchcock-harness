@@ -132,7 +132,7 @@ export async function newModel(input: NewModel, recipe: string = MODEL_RECIPE): 
   const style = (await modelStyles()).find((s) => s.id === input.style);
   if (!style) throw new WorkshopError('choose a style');
   // the page warned of it and the owner went on: said to Alma, so that nobody asks them again
-  const chose = heightWarning(input.height, style.heights, input.start) ? 'That height is outside the ones such characters pass their checks at: the page said so and the user chose it all the same, so put that in the brief and do not ask again. ' : '';
+  const chose = heightWarning(input.height, input.start === 'build' ? style.heights : style.received, input.start) ? 'That height is outside the ones such characters pass their checks at: the page said so and the user chose it all the same, so put that in the brief and do not ask again. ' : '';
   const gone = input.pending ? await missingPending(input.pending.id, input.pending.files) : [];
   const cannot = input.start === 'generate' ? generateStart().why : undefined;
   if (cannot) throw new WorkshopError(`A generated model cannot be made now. ${cannot}`, 409);

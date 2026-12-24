@@ -112,6 +112,10 @@ async function main(): Promise<void> {
   const known = await tall({ boxes: { default: 0.8, least: 0.5, most: 1.1 }, rounded: { default: 2, least: 1.5, most: 2.25 } });
   check('heights: boxes for a style of stiff parts, rounded for any other, one of the owner\'s own among them', JSON.stringify([known.blocky, known.cute, known.paper]) === JSON.stringify([{ start: 0.8, least: 0.5, most: 1.1 }, { start: 2, least: 1.5, most: 2.25 }, { start: 2, least: 1.5, most: 2.25 }]), known);
   check('…missing, broken or senseless: every style is there, with no heights', (await Promise.all([path.join(root, 'none.json'), put(path.join(root, 'bad.json'), '{'), { boxes: { default: 9, least: 1, most: 2 }, rounded: { default: '1' } }].map(tall))).every((s) => 'blocky' in s && Object.values(s).every((h) => h === undefined)));
+  const two = put(path.join(root, 'heights.json'), { boxes: { default: 0.8, least: 0.5, most: 1.1 }, received: { boxes: { default: 0.8, least: 0.7, most: 0.9 } } });
+  const blocky = (await modelStyles(two)).find((s) => s.id === 'blocky')!;
+  check('…one that starts from a generated model or a file has a range of its own', JSON.stringify([blocky.heights, blocky.received]) === JSON.stringify([{ start: 0.8, least: 0.5, most: 1.1 }, { start: 0.8, least: 0.7, most: 0.9 }])
+    && lib.heightHint('Blocky', blocky.received, 'generate') === 'The height counts everything, a hat too. In the Blocky style, generated characters pass their checks from 0.7 to 0.9 m.' && lib.heightWarning(1, blocky.received, 'generate') === 'Generated, a character 1.0 m tall usually fails its checks. You can go on all the same.' && !lib.heightWarning(0.9, blocky.received, 'refine'));
   rmSync(path.dirname(own), { recursive: true });
   const h = known.cute;
   check('the form: the style\'s own height, its range in words, 1.0 and no range when they are not known', lib.startHeight(h) === '2.0' && lib.startHeight(undefined) === '1.0' && lib.startHeight({ start: 0.95, least: 0.7, most: 1.2 }) === '0.95'
