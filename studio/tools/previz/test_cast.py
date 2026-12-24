@@ -125,6 +125,7 @@ class Extents(Case):
         self.assertEqual(said, '')
         self.assertAlmostEqual(r['P']['thigh_top'], 0.03 * body.H / 0.9, delta=1e-12)
         self.assertEqual([len(body.extent_corners(r['P'], n)) for n in body.BONES], [16] * 16)   # the lie by every bone's box too
+        self.assertTrue(r['P']['rigid'])                                                            # the test model's rigid parts: a box head
         r2, _ = self.resolve(proportions=body.mannequin_record(0.9))               # the script's own record: no version, no extents
         self.assertIsNone(r2['P']['extents'])
 
