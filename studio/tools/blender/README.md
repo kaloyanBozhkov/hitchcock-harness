@@ -1329,7 +1329,8 @@ live in `kit/body.py` (`check_extents`); the previz kit refuses a file with prob
 | `from` | string | The `.blend` measured |
 | `bones` | all 16 kit bones, each `{front, back, left, right, up, down, past_head, past_tail, vertices}` | Over the vertices with more than half their weight on the bone: the farthest one from the bone's line (head to tail), perpendicular to it along the rest pose's axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along it past its head and past its tail (each ≥ 0; 0 when none is that side); `vertices`, how many |
 
-The grey previz parts are drawn to these numbers (`body.extent_box`; a bone with 0 vertices keeps its own grey size).
+The grey previz parts are drawn to these numbers (`body.extent_box`; a bone with 0 vertices keeps its
+own grey size, and the hips' and the neck's, often a few vertices' only, never get narrower than it).
 The moves take `thigh_top` from the thighs' `front` (seated, their top); the lie every bone's box (all eight numbers);
 the hands that pass the torso its front or back (`spine` and `hips`, the farther) and the arms' depth (`uarm` and
 `farm`, `front` + `back`). Each number is the farthest vertex that side, so one stray vertex sets it, and every move keeps it:

@@ -75,7 +75,7 @@ def figure(name, height=None, build=None, proportions=None, own=False, size=None
              # grey in --grey
              ('head', ell(n + '-eyeL', (0.029, -0.089, 1.577), (0.011, 0.008, 0.009), grey('eye'), seg_=12)),
              ('head', ell(n + '-eyeR', (-0.029, -0.089, 1.577), (0.011, 0.008, 0.009), grey('eye'), seg_=12)),
-             ('neck', seg(n + '-neck', (0, 0.005, 1.37), (0, 0.005, 1.49), 0.043, m)),
+             ('neck', seg(n + '-neck', (0, 0.005, 1.37), (0, 0.005, 1.49), R_['neck'], m)),
              ('spine', ell(n + '-chest', (0, 0, 1.26), R_['chest'], m)), ('spine', ell(n + '-belly', (0, 0, 1.1), R_['belly'], m)),
              ('hips', ell(n + '-pelvis', (0, 0, 0.95), R_['pelvis'], m))]
     for s in ('L', 'R'):
@@ -139,7 +139,8 @@ def _fill(parts, P, n):
     The torso, the head, a hand and a foot fill their box as one shape; an arm's or a shin's parts each fill its width and
     depth and keep their lengths, so the joints stay round. The ears and the nose end at the head's box, the face as far
     behind the nose's tip as it was; the head goes no lower than it did (long hair hangs below it, and its eyes would sink
-    with the box). A bone with no vertex keeps its parts, and so does a thigh (_thigh() made it as thick as the body).
+    with the box). A bone with no vertex keeps its parts, and so does a thigh (_thigh() made it as thick as the body);
+    the pelvis and the neck never get narrower than they were (extent_box).
     The moves never read these shapes: each part keeps the mesh it had as o['plan'], and _lowest() measures that, so how
     a figure is drawn never changes its keys"""
     of = {}

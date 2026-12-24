@@ -317,6 +317,22 @@ class GreyBox(unittest.TestCase):
         self.assertGreater(axes[1][2], abs(axes[1][1]))                                             # across the foot: up
         self.close(ends[1:2], ((-0.06 * self.k / axes[1][2], 0.02 * self.k / axes[1][2]),))         # the sole as far below the bone as measured
 
+    def test_a_leaning_bones_sides_are_square_to_it(self):
+        P = body.from_record(self.rec, 0.9, extents_file(0.9)); axes, ends = self.ends(P, 'farm.L')
+        self.assertLess(axes[0][0], 1.0)                                                            # leans to the side: measured level, turned square
+        self.close(ends[:1], ((-0.05 * self.k / axes[0][0], 0.05 * self.k / axes[0][0]),))
+
+    def test_few_vertices_never_make_a_sliver_of_the_hips_or_the_neck(self):
+        """cute-v2's hips: 93 vertices, 0.03 m wide between them, on a body whose torso is 0.26 m wide"""
+        E = extents_file(0.9)
+        E['bones']['hips'].update(left=0.02, right=0.015, front=0.04, back=0.1, vertices=93); E['bones']['neck'].update(left=0.0, right=0.01, front=0.0, back=0.2, vertices=11)
+        P = body.from_record(self.rec, 0.9, E); wide, deep, _ = body.BODY['pelvis']; r = body.BODY['neck']
+        self.close(self.ends(P, 'hips')[1][:2], ((-wide, wide), (-deep, 0.1 * self.k)))              # their own size, or the extents where they go farther
+        self.close(self.ends(P, 'neck')[1][:2], ((-r, r), (-r, 0.2 * self.k)))
+        E['bones']['spine'].update(left=0.02, right=0.02)
+        self.close(self.ends(body.from_record(self.rec, 0.9, E), 'spine')[1][:1], ((-0.02 * self.k, 0.02 * self.k),))   # only those two
+        self.assertEqual(max(abs(c[0]) for c in body.extent_corners(P, 'hips')), 0.02 * self.k)     # the box the moves plan on: the extents alone
+
     def test_no_box_keeps_the_grey_size(self):
         E = extents_file(0.9); E['bones']['hips']['vertices'] = 0
         P = body.from_record(self.rec, 0.9, E)

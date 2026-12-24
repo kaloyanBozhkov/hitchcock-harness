@@ -69,7 +69,7 @@ FOLD = 0.85           # the CLEAR presets on a thick body (fold()): the fingerti
 CLEAR = {'crossed': -1, 'front': -1, 'wrists_front': -1, 'behind': 1}   # the presets whose hands pass the torso: in front (-y) or behind
 # the grey figure's parts (figures.py builds them; a fitted figure's keep these radii, its thighs aside): the torso's
 # ellipsoids' radii (x, y, z) and the limbs' radii. With extents they are drawn thicker (figures.py _fill); the moves keep these
-BODY = dict(chest=(0.16, 0.1, 0.14), belly=(0.135, 0.09, 0.11), pelvis=(0.15, 0.1, 0.1), uarm=0.045, farm=0.036, thigh=THIGH_R, knee=0.052, shin=0.046)
+BODY = dict(chest=(0.16, 0.1, 0.14), belly=(0.135, 0.09, 0.11), pelvis=(0.15, 0.1, 0.1), neck=0.043, uarm=0.045, farm=0.036, thigh=THIGH_R, knee=0.052, shin=0.046)
 EXTENT_KEYS = ('front', 'back', 'left', 'right', 'up', 'down', 'past_head', 'past_tail')   # an extents file's, per bone (m)
 EXTENT_TOP = ('fit', 'height', 'made', 'from', 'bones')
 # the ratios that carry the mannequin's numbers onto a fitted figure, each the mannequin's literal over the length it goes with
@@ -404,16 +404,20 @@ def extent_corners(P, n):
 def extent_box(P, n):
     """the box bone n's grey parts fill (figures.py _fill; the moves plan on extent_corners() instead): (its middle, its
     three axes, its half sizes) in body coords. The axes are square to each other: across the bone toward the figure's
-    left, across it to the back (a foot's: up), and along it. None without extents, or with no vertex on the bone (its grey
-    parts keep their own size)"""
+    left, across it to the back (a foot's: up), and along it. The hips' and the neck's go at least as far to each side as
+    their grey parts (BODY): the skin there is shared with the thighs, the torso and the head, so few vertices are mostly
+    theirs and the extents say how far those few go, not how thick the body is. None without extents, or with no vertex on
+    the bone (its grey parts keep their own size)"""
     e = (P.get('extents') or {}).get(n)
     if not e or not e['vertices']: return None
+    wide, deep = {'hips': BODY['pelvis'][:2], 'neck': (BODY['neck'],) * 2}.get(n, (0.0, 0.0))
+    e = dict(e, **{k_: max(e[k_], r) for k_, r in (('left', wide), ('right', wide), ('front', deep), ('back', deep))})
     h, t = bones(P)[n][:2]; w = _unit(_sub(t, h)); u = _unit(_sub((1.0, 0.0, 0.0), _mul(w, w[0])))
     v = (w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0])
     i = 1 if abs(v[1]) >= abs(v[2]) else 2                     # an upright bone's other way is front to back, a foot's down to up
     if v[i] < 0: v = _mul(v, -1.0)
-    lo = (-e['right'], -e[('front', 'down')[i - 1]] / v[i], -e['past_head'])
-    hi = (e['left'], e[('back', 'up')[i - 1]] / v[i], _len(_sub(t, h)) + e['past_tail'])
+    lo = (-e['right'] / u[0], -e[('front', 'down')[i - 1]] / v[i], -e['past_head'])
+    hi = (e['left'] / u[0], e[('back', 'up')[i - 1]] / v[i], _len(_sub(t, h)) + e['past_tail'])
     mid = h
     for a, l_, h_ in zip((u, v, w), lo, hi): mid = _add(mid, _mul(a, (l_ + h_) / 2))
     return mid, (u, v, w), tuple((h_ - l_) / 2 for l_, h_ in zip(lo, hi))
