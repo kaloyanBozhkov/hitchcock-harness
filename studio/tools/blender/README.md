@@ -571,6 +571,10 @@ The run clip (`canine_000002`, "galloping at full speed") sank to -0.0307 agains
 the lift, so it was dropped from the table (`model.py clips --drop run`). The limits stay as they are. The success
 criterion asks for idle and walk only. A gallop can be rigged again later (`canine_000033` is the other one).
 Without the stray piece and the lift, every clip failed: idle -0.0204, walk -0.0411, run -0.0511.
+With the lift and the strays only for a paid rigging job's file (#96 review), v9 of the dog passes the same (its eyes
+lifted to 0.4997 m with the root; the run's action, guessed as a verb of its own, dropped again), and the 76d fixtures
+are as before: the broken quad (`--sink --seam --unweighted`, `--loop idle=yes`) fails its 4, `idle.loop_seam_deg`,
+`idle.lowest`, `rig.zero_weight` and `walk.lowest`, with no lift and no WARN, and the clean quad and the Fox pass.
 
 ### Rigging
 
