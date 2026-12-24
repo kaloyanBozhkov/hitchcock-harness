@@ -5,16 +5,18 @@
 // and its line; allowed code prints nothing; any error is a refusal; a sub-agent's call is checked alike; Blender MCP's
 // paid tools are always refused (told by the end of the tool's name, Higgsfield's tools of the same names left alone); a
 // thread with no folders (a film not on Blender) has every Blender tool refused; the security review's attack inputs
-// are each refused (three allowed on purpose); realistic scene building is allowed; each call is one log line with a
+// are each refused (three allowed on purpose); realistic scene building is allowed, and every call recipes/model.md gives
+// the Modeler, filled in as it says, on the library thread's folders; each call is one log line with a
 // hash, never the code. Then the command line with no python, the folders a start gets (blenderRoots, with the
 // registry and the brief injected), the switch and the environment. Temp folder deleted after; never a real film or Blender.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { almaSettings, hookPython } from '../src/server/claude/almaSettings';
 import { blenderGuardOn, blenderRoots, withBlenderEnv } from '../src/server/claude/blenderGuard';
+import { pythonBin } from '../src/server/config';
 
 const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'blender-guard-test-')));
 const HOOK = path.resolve('scripts', 'blender-code-guard-hook.py');
@@ -349,7 +351,27 @@ bpy.context.scene.camera = cam`],
   ['_ as a name; "subprocess" in a comment and a string', '# never use subprocess here\nnote = "subprocess is not allowed"\nfor _ in range(2):\n    print(note)'],
 ];
 
-function main(): void {
+/** The Modeler's calls as recipes/model.md writes them (its python blocks, by their first comment), the placeholders
+ *  filled in as it fills them: the build guide's own line, and the bench's source folder in the library. */
+function recipeCalls(source: string): [string, string][] {
+  const blocks = [...readFileSync(path.resolve('recipes', 'model.md'), 'utf8').matchAll(/^```python\n([\s\S]*?)^```/gm)].map((m) => m[1]);
+  const guide = (style: string) => {
+    const r = spawnSync(pythonBin(), [path.resolve('studio', 'tools', 'blender', 'build_guide.py'), style, '--height', '1', '--kind', 'character', '--json'], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`build_guide.py ${style}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const fill = (code: string, line: string) => code.replaceAll('<source>', source).replaceAll('<id>', 'baker').replaceAll('<n>', '2').replaceAll('<k>', '1').replace('<guide>', line).replace('<voxel>', String(JSON.parse(line).voxel));
+  return ['blocky', 'cute'].flatMap((style) => {
+    const line = guide(style);
+    const build = blocks.find((b) => b.startsWith("# build the guide's parts"))!;
+    const built = path.resolve('studio', 'tools', 'blender', 'fixtures', 'hand-built');
+    const more = readdirSync(built).filter((f) => f.endsWith(`-${style}.py`)).sort();
+    return [...blocks.map((b): [string, string] => [`${style}: ${b.split('\n')[0].slice(2)}`, fill(b, line)]),
+      ...more.map((f): [string, string] => [`${style}: one more call with the parts' code (fixtures/hand-built/${f})`, fill(build, line).split('for bone, p in ')[0] + readFileSync(path.join(built, f), 'utf8')])];
+  });
+}
+
+async function main(): Promise<void> {
   console.log('\n== execute_blender_code: refused, each with its reason and line');
   for (const [what, code, rules, said] of REFUSED) {
     const before = logLines().length;
@@ -378,6 +400,32 @@ function main(): void {
     const r = run(codeCall(code));
     check(`${what}: allowed`, allowed(r), r);
   }
+  // the Modeler works from the library's thread: its folders only (scratch and the models), as blenderRoots gives them
+  const libraryRoots = JSON.stringify(await blenderRoots('library', { studio, library }));
+  const source = path.join(library, 'models', 'baker', 'bench', 'cast', 'C01-baker', 'model', 'source');
+  mkdirSync(source, { recursive: true });
+  const calls = recipeCalls(source);
+  console.log(`\n== recipes/model.md: every call of the Modeler's is allowed on the library's thread (${calls.length})`);
+  const named = ['first look', 'open the work file', 'open the newest built file', 'take the parts over', "build the guide's parts", 'add a detail with a modifier', 'save the parts', 'fuse the boxes', 'fuse the rounded parts', 'back to the parts'];
+  check('the calls are all there, and no other', JSON.stringify(calls.map(([n]) => n).filter((n) => n.startsWith('cute: ') && !n.includes('one more call'))) === JSON.stringify(named.map((n) => `cute: ${n}`)), calls.map(([n]) => n));
+  // whose file is open (hand_built.py --stops proves in Blender that each one stops)
+  const opens = /: open the /, look = /: first look$/;
+  check('every call after an open starts with the check of the open file', calls.filter(([n]) => !opens.test(n) && !look.test(n)).every(([, c]) => /^(#.*\n|import .*\n|from .*\n)+if bpy\.data\.filepath != '[^']+\.blend':\n    raise RuntimeError\('another file is open in Blender: stop'\)\n/.test(c)));
+  check('each open refuses unsaved work that is not its own, in the same call', calls.filter(([n]) => opens.test(n)).every(([, c]) => c.indexOf('if bpy.data.is_dirty and bpy.data.filepath !=') > 0 && c.indexOf('is_dirty') < c.indexOf('open_mainfile')));
+  for (const [what, code] of calls) {
+    const r = run(codeCall(code, { agent_id: 'a1', agent_type: 'general-purpose' }), libraryRoots);
+    check(`${what}: allowed`, !/<[a-z]+>/.test(code) && allowed(r), r);
+  }
+  for (const [what, was, now] of [
+    ['the same open outside the library', source, '/Users/k/Desktop'],
+    ['the same save with its path put together in code', `filepath='${source}/`, `filepath='${source}' + '/`],
+    ['the same open without use_scripts=False', ', use_scripts=False', ''],
+  ]) {
+    const bad = calls.filter(([, c]) => c.includes(was) && /wm\.(open|save_as)_mainfile/.test(c)).map(([, c]) => c.replaceAll(was, now));
+    check(`${what}: refused`, bad.length > 0 && bad.every((c) => denied(run(codeCall(c), libraryRoots))));
+  }
+  check('its look is allowed', allowed(run({ ...base, agent_id: 'a1', tool_name: 'mcp__blender__look', tool_input: { mode: 'angles', views: ['front', 'right', 'three_quarter'], shading: 'material' } }, libraryRoots)));
+
   check('a sub-agent\'s call (agent_id) is checked like hers', denied(run(codeCall('import socket', { agent_id: 'a1', agent_type: 'modeler' }))) && allowed(run(codeCall('x = 1', { agent_id: 'a1' }))));
   check('the server under its other name (blender-mcp) is checked too', denied(run({ ...codeCall('import socket'), tool_name: 'mcp__blender-mcp__execute_blender_code' })));
   check('a server under any name (a plugin\'s): told by the end of the tool\'s name', denied(run({ ...codeCall('import socket'), tool_name: 'mcp__plugin_blender-kit_blender__execute_blender_code' })) && denied(run({ ...base, tool_name: 'mcp__studio3d__generate_3d', tool_input: {} })));
@@ -408,7 +456,17 @@ function main(): void {
     check(`${tool}: refused, money goes through fal`, denied(r) && !!r.reason?.includes(`${tool} spends money outside fal and the quote cards`), r.reason);
   }
   check('render_cloud: refused, renders go through the kit', !!run({ ...base, tool_name: 'mcp__blender__render_cloud', tool_input: {} }).reason?.includes('never a paid cloud render'));
-  check('look, get_scene_info, import_asset: allowed', ['look', 'get_scene_info', 'import_asset'].every((t) => allowed(run({ ...base, tool_name: `mcp__blender__${t}`, tool_input: {} }))));
+  check('get_scene_info, import_asset: allowed', ['get_scene_info', 'import_asset'].every((t) => allowed(run({ ...base, tool_name: `mcp__blender__${t}`, tool_input: {} }))));
+  const looked = (tool_input: unknown, server = 'blender') => run({ ...base, tool_name: `mcp__${server}__look`, tool_input });
+  for (const shading of ['solid', 'material', 'wireframe', 'xray']) check(`look with shading ${shading}: allowed`, allowed(looked({ mode: 'angles', shading })));
+  check('look at an image: allowed, it renders nothing', allowed(looked({ image: 'Render Result' })));
+  for (const [what, input] of [['no shading (the server renders then)', {}], ['shading rendered', { shading: 'rendered' }], ['shading null', { shading: null }], ['a shading there is not', { shading: 'Material' }], ['a list for a shading', { shading: ['solid'] }], ['no input', undefined]] as const) {
+    const before = logLines().length;
+    const r = looked(input);
+    const line = logLines()[before];
+    check(`look, ${what}: refused, naming the fix`, denied(r) && !!r.reason?.includes('Send it again with shading "material"') && JSON.stringify(line?.rules) === '["look"]', { r, line });
+  }
+  check('a server under another name with blender in it: the same', denied(looked({}, 'plugin_blender-kit_blender')) && allowed(looked({}, 'camera')));
 
   console.log('\n== a thread whose film is not on Blender (no folders): every Blender tool refused');
   for (const tool of ['execute_blender_code', 'get_scene_info', 'look']) {
@@ -428,6 +486,9 @@ function main(): void {
     && ok.code_chars === secret.length && ok.code_sha256 === createHash('sha256').update(secret).digest('hex') && ok.first_line === 'import bpy # the secret words' && typeof ok.at === 'string'
     && !text.includes('primitive_ico_sphere_add'), ok);
   check('a refused call: one line with its rules and reasons, agent_id null', no?.decision === 'deny' && JSON.stringify(no.rules) === '["import"]' && no.reasons[0].startsWith('importing socket') && no.agent_id === null, no);
+  const m = logLines().length;
+  looked({ shading: 'solid' }); looked({});
+  check('a look is logged with its shading, null when it had none', JSON.stringify(logLines().slice(m).map((l) => [l.tool, l.decision, l.shading])) === '[["look","allow","solid"],["look","deny",null]]' && !('shading' in ok), logLines().slice(m));
   check('a log that cannot be written: the same decisions', denied(run(codeCall('import socket'), JSON.stringify(ROOTS), '/dev/null/x.log')) && allowed(run(codeCall('x = 1'), JSON.stringify(ROOTS), '/dev/null/x.log')));
   writeFileSync(LOG, `${'x'.repeat(5 * 1024 * 1024 + 1)}\n`);
   run(codeCall('x = 1'));

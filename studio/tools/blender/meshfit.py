@@ -75,7 +75,8 @@ by ZONES (n, 16), rest and posed the vertices in the mesh's own coordinates:
     floor_limit(verb, lim), seam_excess(wrap, before, after), seam_worst(values, depth), past_limit(k, v, lim)   the
                                             clip check's floor for a verb, its open loop's pop, its seam's worst bone, a
                                             value past its limit
-    seam_detach(rest, posed, zone, seam), seam_gaps(rest, zone, seam), joint_balls(rest, zone, seam, pivots)
+    seam_detach(rest, posed, zone, seam), seam_gaps(rest, zone, seam), joint_balls(rest, zone, seam, pivots),
+    past_ball(p, pivot, ball), shoulder_ball(balls, arm_half)
     seam: each vertex's seam, the zone across it + 1 (0: none), as rig.py saves it (the rig_seam attribute)
 A model's own shape keys through the import and the rig (import_model.keys_kept, rig.py; face.py's shape-key route):
     keys_lost(before, after) -> [key]       the keys ({key: farthest move, m}) a step dropped, or flattened (now under
@@ -124,7 +125,9 @@ LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0
                           'crack_max': 0.001, 'head_rigid': 0.002, 'seam_detach': 0.02,
                           'penetration_outside_joint': 0.02, 'joint_overlap': None,      # None: reported only
                           'seam_detach_at_bend': None,
-                          'penetration_outside_joint_at_bend': 0.04},   # the knees: they meet deeper bent, by design; a ceiling
+                          'penetration_outside_joint_at_bend': 0.04,    # the knees: they meet deeper bent, by design; a ceiling
+                          'shoulder_ball': 2.5},                        # the healthy rigs' 1.7 to 2.1, a belly cut off with
+                                                                        # the arm 3.5 (#36): what is inside the ball is not gated
           'auto_weights': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'weak_bones': 0, 'weak_bones_short': None,
                            'edge_stretch_p999': 2.0, 'edge_stretch_max': None,   # the max reported, with its worst edges
                            'edge_stretch_p99': 1.35, 'crack_max': 0.001, 'head_rigid': 0.002,   # p99s and collapse: by eye,
@@ -145,7 +148,7 @@ LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0
                   'root_drift': 0.05,                                    # a share of the height
                   'loop_seam_deg': 2.0, 'loop_seam_m': 0.01, 'slide': 0.03, 'look_aim': 5.0}}
 AT_LEAST = ('joint_collapse',)                          # a limit that is a floor: the value is that or more
-IN_JOINT_TEST = ('joint_stretch_p99', 'joint_collapse', 'joint_stretch_p99_seated', 'joint_stretch_p99_swing')  # rig.py's
+IN_JOINT_TEST = ('shoulder_ball', 'joint_stretch_p99', 'joint_collapse', 'joint_stretch_p99_seated', 'joint_stretch_p99_swing')  # rig.py's
 SHORT = {'auto_weights': 0.001, 'own': 0.001}   # path B's stretch: only edges this long (m) or longer (a sliver's ratio shows nothing)
 WEAK = 0.5                  # weak_bones: a kit bone with no vertex at this weight or more moves nothing of its own
 SHORT_BONE = 0.08           # a bone shorter than this share of the height: no vertex at WEAK expected (weak_bones_short)
@@ -1301,6 +1304,19 @@ def joint_balls(rest, zone, seam, pivots):
         b = _seam_sides(zone, seam, child)[1]
         out[child] = float(np.linalg.norm(rest[b] - np.asarray(pivots[child]), axis=1).max()) if b.any() else 0.0
     return out
+
+
+def past_ball(p, pivot, ball):
+    """Which points lie past the joint's ball (its radius from joint_balls, about its pivot as posed), by more than one
+    point's width: the seam's farthest corner is on it, and rounding alone (0.4 micron on a box arm, #36) put it in or out"""
+    return np.linalg.norm(np.asarray(p, float) - np.asarray(pivot, float), axis=1) > ball + COINCIDENT
+
+
+def shoulder_ball(balls, arm_half):
+    """The larger shoulder's ball over the arm's half thickness (clearance()'s arm_half). An arm cut off alone has its seam
+    close round it; what reaches past the shoulder line under it (a wide chest, a belly) is cut off with it, makes the
+    ball large, and moves with the arm where no other measure sees it. None without an arm's thickness"""
+    return max(balls['uarm.L'], balls['uarm.R']) / arm_half if arm_half else None
 
 
 def joint_region(W, parent, child, least=JOINT_REGION, names=ZONES):

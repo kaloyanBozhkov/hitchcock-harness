@@ -1,0 +1,4 @@
+{
+  "boxes": { "default": 0.9, "least": 0.7, "most": 1.2 },
+  "rounded": { "default": 1.0, "least": 0.7, "most": 1.3 }
+}

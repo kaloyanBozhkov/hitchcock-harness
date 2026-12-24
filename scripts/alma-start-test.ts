@@ -202,7 +202,7 @@ async function main(): Promise<void> {
     const r = run({ ...base, tool_name: 'Agent', tool_input: { ...own, description, model: 'haiku' }, ...more }, env);
     return r.code === 0 && r.err === '' ? (r.out ? JSON.parse(r.out).hookSpecificOutput.updatedInput.model : 'as sent') : r;
   };
-  const BUILDS = ['previz · S3 boards', 'modeler · Chick', 'Modeler · Chick', 'modeler·Chick', 'modeler: Chick', 'modeler - Chick', 'model · C01', 'rig · C01', 'set · L01', 'beauty · S3', 'scene · S3', 'scene files · S1-S5', 'scene file · S1', 'blender · S3'];
+  const BUILDS = ['previz · S3 boards', 'modeler · Chick', 'modeler · Grumpy baker · grumpy-baker', 'Modeler · Chick', 'modeler·Chick', 'modeler: Chick', 'modeler - Chick', 'model · C01', 'rig · C01', 'set · L01', 'beauty · S3', 'scene · S3', 'scene files · S1-S5', 'scene file · S1', 'blender · S3'];
   const OTHERS = ['music · score take 3', 'take · S4 take 2', 'download · S4', 'land · S3 previz', 'location · L01 style images', 'shot list · S3', 'preset · x', 'Build the previz scene', 'modeler', '', 7,
     'scene prompts · S3', 'scene music · S3', 'landing scene take · S4 take 2', 'download models · x', 'previz qc · S3', 'qc previz · S3', 'voice model · C01', 'model sheet · C01', 'set photos · L01', 'pick-up · FIX-S3-set'];
   check('hook · on Blender with no choices file yet: her agents that build in Blender run on Blender\'s default model', BUILDS.every((d) => modelFor(d) === BLENDER_MODEL), BUILDS.map((d) => modelFor(d)));

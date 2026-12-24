@@ -52,7 +52,8 @@ Path A, in this order:
      the torso's measured half breadths, thigh_r the thigh part's back behind the hip joint: seated, it is under it);
      to_kit_rest() turns the mesh's arms from the T-pose onto them about their joints;
   4. joint_test(): each elbow and knee bent 90 degrees the way the kit's IK bends them, each shoulder raised 90 degrees
-     forward, the neck turned 60 degrees; the tear metrics on each (tear(); meshfit.LIMITS), and the static ones. The
+     forward, the neck turned 60 degrees; the tear metrics on each (tear(); meshfit.LIMITS), and the static ones, with
+     shoulder_ball: a chest or a belly cut off with the arm, and the line it must stay inside (path A's alone). The
      hips' and knees' seam gaps and the knees' depth are reported apart, not limits (meshfit.AT_BEND: on the leg line
      their seams part at a bend, capped, by design);
   5. contract(), #14's bind contract (kit/cast.py) on the objects save() writes: an identity transform, the top within
@@ -663,7 +664,7 @@ def tear(lay, arm, rec, kind='rigid_parts', end=''):
             p = Vector(co[kids[j]])
             if inside(bvh, p):
                 deep[j] = bvh.find_nearest(p)[3]
-        far = np.linalg.norm(posed[kids] - pivot[child], axis=1) > balls[child]
+        far = meshfit.past_ball(posed[kids], pivot[child], balls[child])
         beyond[child] = float(deep[far].max()) if far.any() else 0.0
         within[child] = float(deep[~far].max()) if (~far).any() else 0.0
     top = lambda d: max(d.values(), default=0.0)
@@ -901,6 +902,9 @@ def path_a(mesh, height, folder, info):
     hip = tpose['thigh.L'][0]
     info['shape'] = {'hip_off_leg_m': round(math.hypot(hip[0] - L['leg_x'], hip[1] - L['leg_y']), 4),
                      'leg_bend_deg': meshfit.chain_bends(tpose)}
+    ball = meshfit.shoulder_ball(meshfit.joint_balls(v, zone, seam, {c: tpose[c][0] for c in meshfit.PARENT}), L['arm_half'])
+    info['shoulder_ball'] = {'value': ball, 'cut_off_with_the_arm': {'past_x': round(L['torso_x'], 3),
+                             'from_z': round(L['hip'] + meshfit.HIPS * L['H'], 3), 'to_z': round(L['head'], 3)}}
     was = tpose_bones(body.from_landmarks(L, L['H']))
     info['joints_from_landmarks_m'] = {b: round(math.dist(tpose[b][0], was[b][0]), 4) for b in body.BONES}
     new = rest_record(tpose, height, 'landmarks', FIT_A, L, v, zone, 'A')
@@ -1497,8 +1501,9 @@ def shown(info, k):
 
 
 def over(static, tests):
-    """Each measure past its limit, '<pose> <metric> <value> (limit <limit>)' (the static ones without a pose)"""
-    line = lambda k, m: f'{k} {m["value"]} (limit {">=" if k in meshfit.AT_LEAST else "<="} {m["limit"]})'
+    """Each measure past its limit, '<pose> <metric> <value> (limit <limit>)' (the static ones without a pose), with what to
+    change in the model when the measure says it (fix)"""
+    line = lambda k, m: f'{k} {m["value"]} (limit {">=" if k in meshfit.AT_LEAST else "<="} {m["limit"]}{": " + m["fix"] if "fix" in m else ""})'
     return ([line(k, m) for k, m in static.items() if not m['ok']] +
             [f'{t} ' + line(k, m) for t, ms in tests.items() for k, m in ms.items() if k != 'joints' and not m['ok']])
 
@@ -1571,7 +1576,7 @@ def run(A):
         out = key_shifts(mesh)
         info['shape_keys_dir'] = {k: [v, out[k]] for k, v in shifts_in.items()}   # each key's mean move, turned with its part
     tests, lay = joint_test(mesh, new, kind, *((kit_tests(info['bends']['deg']), A.skinning) if kind == 'auto_weights' else ()))
-    static = judged(lay.static(new, kind), kind)
+    static = judged(dict(lay.static(new, kind), **({'shoulder_ball': info['shoulder_ball']['value']} if kind == 'rigid_parts' else {})), kind)
     info['parts'] = {b: [np.round(lay.rest[lay.zone == k].min(0), 4).tolist(), np.round(lay.rest[lay.zone == k].max(0), 4).tolist()]
                      for k, b in enumerate(meshfit.ZONES) if (lay.zone == k).any()}      # each part's box at rest
     written = {mesh}
@@ -1583,6 +1588,10 @@ def run(A):
     info['seam_rest_gap_m'] = {c: round(g, 5) for c, g in meshfit.seam_gaps(lay.rest, lay.zone, lay.seam).items()}
     shape = info['shape']
     bent = {k: d for k, d in shape['leg_bend_deg'].items() if d > meshfit.BENT}
+    if not static['shoulder_ball']['ok']:
+        at = info['shoulder_ball']['cut_off_with_the_arm']
+        static['shoulder_ball']['fix'] = (f'the chest, the belly or something on them reaches past the shoulder and is cut off with the arm; '
+                                          f'between z {at["from_z"]:.3f} and {at["to_z"]:.3f} keep all but the arm within {at["past_x"]:.3f} m of the middle')
     failed = sorted(set(over(static, tests)) |
                     ({f'hip joint {shape["hip_off_leg_m"] * 100:.1f} cm off the leg line'} if shape['hip_off_leg_m'] > meshfit.MOVED else set()) |
                     {f'{k} bent {d:.0f} degrees at rest' for k, d in bent.items()})
@@ -1590,7 +1599,7 @@ def run(A):
     info.update(static=static, joint_test=tests, limits=meshfit.LIMITS[kind], failed=failed,
                 vertices_out=len(mesh.data.vertices), faces_out=len(mesh.data.polygons), seconds=round(time.time() - t0, 1))
     save(written, folder, A.cid, n, record, info)
-    for k in ('landmarks_from_import', 'head_snap', 'arm_half', 'shoulder_x', 'joints_from_landmarks_m', 'joints_off_seams_m', 'shape',
+    for k in ('landmarks_from_import', 'head_snap', 'arm_half', 'shoulder_x', 'shoulder_ball', 'joints_from_landmarks_m', 'joints_off_seams_m', 'shape',
               'cut', 'rest_bones_off_m', 'shape_keys', 'shape_keys_dir', 'seam_rest_gap_m', 'static', 'seconds'):
         if k in info:
             print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')

@@ -61,6 +61,24 @@ const two = aimOf({ title: 'Alma › pick-up · FIX-S2S3-gull' } as TaskCard);
 if (two.ids.join(',') !== 'S2,S3' || two.node !== 'scenes') fail(`"FIX-S2S3-gull" read as ${two.node} on "${two.ids.join(',')}"`);
 if (ids !== 'S3,C05-C06,L01') fail(`ids read as "${ids}"`);
 
+// a library model made by hand: its job name is no film's step, dispatch says one at a time, and the recipe keeps the rules
+// that protect the user's open Blender and the gates (its calls are checked against the guard in blender-guard-test)
+const job = 'modeler · Grumpy baker · grumpy-baker';
+if (node(job)) fail(`"${job}" should light no step, lights ${node(job)}`);
+if (!dispatch.includes(`\`modeler · <name> · <id>\` (\`${job}\`)`) || !dispatch.includes('through the recipe `recipes/model.md`. One at a time')) fail('dispatch.md does not send a library model to recipes/model.md, one at a time');
+const model = readFileSync(RECIPES.model, 'utf8');
+for (const line of ['`modeler · <name> · <id>`', `\`${job}\``, '**One user of the open Blender at a time.**', '- `unsaved`: stop. Send nothing more to Blender', '**Never save the user\'s file.**',
+  '**A new built file each time, never one written over.**', '**Every path is written out in full, as one piece of text**', '**Nothing is rendered from the open Blender.**',
+  '**A gate that fails is fixed in the built file, never waived.**', 'After three tries on the same gate, stop and report its numbers.', '**You report to Alma and never ask the user.**',
+  'Hand-in refuses without it.', '`{"kind": "built", "by": "modeler", "base": null}`', 'A prop, or a character with no mouth, cannot be published yet'])
+  if (!model.includes(line)) fail(`model.md does not say: ${line}`);
+// the heights it names are the ones the build guide warns outside of (measured, build_heights.json)
+type Heights = Record<'default' | 'least' | 'most', number>;
+const { boxes, rounded } = JSON.parse(readFileSync(path.resolve('studio', 'tools', 'blender', 'build_heights.json'), 'utf8')) as Record<'boxes' | 'rounded', Heights>;
+for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall and a cute one ${rounded.default.toFixed(1)} m`,
+  `A blocky one passes the gates from ${boxes.least} to ${boxes.most} m, a cute one from ${rounded.least} to ${rounded.most} m`])
+  if (!model.includes(line)) fail(`model.md does not say: ${line}`);
+
 const show = readFileSync(RECIPES.show, 'utf8');
 const atLine = show.split('\n').find((l) => l.startsWith('- `"at"`')) ?? '';
 const said = [...atLine.split('One of')[1]?.split('. ')[0]?.matchAll(/`([a-z]+)`/g) ?? []].map((m) => m[1]);

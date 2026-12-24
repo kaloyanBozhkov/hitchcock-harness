@@ -32,6 +32,9 @@ from the studio folder with `.venv/bin/python`.
   `--style`, so one film can try several styles, each quote named by its style (`C01 Baker model · style cute v1`).
   An endpoint the catalogue marks `"characters": false` (TRELLIS 2: open meshes in pieces) is refused for a character,
   and passed over, with a warning, as a style's generator; a prop may still use it through `tools/fal/fal.py`.
+- `build_guide.py`: the measures a character is built to by hand (By hand, below).
+  `build_guide.py <style> --height <m> --kind character [--legs <times>] [--json]` prints the T-pose joints, a part for each bone, the
+  eyes, the mouth zone and the limits; tested by `test_build_guide.py` and the app's `scripts/blender-build-guide-test.ts`.
 - `import_model.py`: a model file in `cast/<CID>-<name>/model/source/` made into the character's next version (Models,
   Import, below). A Blender script, run through `tools/previz/blender_run.py`. `meshfit.py` is its numpy core (which way
   is up, which way it faces, the landmarks, the arm line, the head), tested by `test_meshfit.py` and the app's
@@ -74,16 +77,18 @@ from the studio folder with `.venv/bin/python`.
   by bone heat and writes a `.blend` for `import_model.py --keep-rig` (`--blend <v.blend> --record <model.json> --out
   <film>/cast/C01-<name>/model/source/<name>.blend [--metarig basic_human|human]`; Human's palms, fingers and face
   carried with the hand and the head).
+- `fixtures/hand_built.py`: the Modeler's calls to Blender, taken from `recipes/model.md` and run headless with the build
+  guide's numbers in a bench (By hand, below); `fixtures/hand-built/`: what it adds for two bakers (`--extra`).
 - `fixtures/face_keys.py`: the shape-key fixture (#89), a Blender script that writes a 1 m chibi as a GLB whose face
   carries oculus and arkit keys (`--set full`) or a few that no face map matches (`--set partial`), for
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
-Alma (and the Modeler) build sets and models in the owner's open Blender through Blender MCP's `execute_blender_code`.
+Alma (and the Modeler, `recipes/model.md` in the app) build sets and models in the owner's open Blender through Blender MCP's `execute_blender_code`.
 Every piece of that code is checked first by the app's guard (`scripts/blender-code-guard-hook.py`), and MCP code is for
 building scenes only:
 
@@ -102,7 +107,13 @@ building scenes only:
   Write the path out in full; a path built in code (`root + "/x.blend"`, `os.path.join`) is refused.
 - **Renders, scripts and files go through the studio tools:** never render, run a script, write a file with `open()`,
   save an image, touch the preferences or the clipboard, or make text blocks or drivers through MCP. Renders run headless through
-  `tools/previz/blender_run.py`.
+  `tools/previz/blender_run.py`. The server's `look` renders too when its `shading` is left out (its default is
+  `rendered`), so the guard refuses that: send `look` with `shading` `material`, `solid`, `wireframe` or `xray` (a look
+  at an `image` needs none). The guard's log keeps each look's shading.
+- **Blender does not mark code's changes as unsaved.** After edits made through MCP `bpy.data.is_dirty` stays `False`
+  (it is the user's own edits, through the interface, that set it), so save your work before another job opens a file.
+  What does tell whose work is open is `bpy.data.filepath`: the Modeler's calls each check it before they change or save
+  anything (`recipes/model.md`), and a set built over several calls should do the same.
 
 A refusal names the rule and the line; rewrite the code and send it again.
 
@@ -970,8 +981,9 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the two p99s over the lower body's edges (both ends ride the hips, a thigh, a shin or a foot, or rest below the waist) at the sit and kneel bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the two above; the rest of the body's edges stay gated | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
 | `edge_stretch_p99_swing`, `joint_stretch_p99_swing` | the same, at the walk's hip bends (`rig.py`) and in the walk's frames (`figure_check.py`) | — | reported, "short-torso chibi: hip swing stretches the seat region" |
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
-| `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m | — |
-| `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
+| `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint (by more than 0.1 mm: the seam's own farthest corner is on it) | ≤ 0.02 m | — |
+| `shoulder_ball` | the larger shoulder seam's radius from its joint over the arm's half thickness, on the T-pose (`rig.py` alone). What reaches past the shoulder line under the arm is cut off with it and moves with it, where no other measure looks: inside the radius the depth is only reported | ≤ 2.5 | — |
+| `joint_overlap` | the same as `penetration_outside_joint`, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
 | `seam_detach_at_bend` | `seam_detach` at the hips and knees (left out of the one above) | reported, "rigid parts: capped gap at bend" | — |
 | `penetration_outside_joint_at_bend` | `penetration_outside_joint` at the knees (left out of the one above) | ≤ 0.04 m, "rigid parts: capped gap at bend" (they meet deeper bent, by design; the ceiling catches a gross fault) | — |
 
@@ -1109,6 +1121,25 @@ joints' stay gated at 0.02 m.
 The seam metrics find the seams by the mesh's `rig_seam` point attribute, which path A writes: on each seam vertex, the
 index (in `meshfit.ZONES`) of the bone across the seam, plus 1; 0 elsewhere. A mesh without it has no seams to measure
 by: `seam_detach`, `penetration_outside_joint` and `joint_overlap` are `None`, "no seams", and never pass.
+
+**What is cut off with an arm (`shoulder_ball`, #36).** The arm is everything out past the shoulder line between the hips
+bone and the head base, so a chest or a belly that reaches that far loses its sides to the arms, and they swing with them.
+Those sides are part of the seam, which makes the joint's ball large, and depth inside the ball has no limit: the figure
+passed every gate with its body in pieces. So the ball is held to the arm it belongs to, and a failure says where the body
+must stay (`RIG shoulder_ball`: past which x, between which heights).
+
+| Rig | The ball over the arm's half thickness |
+|---|---|
+| `blocky-tripo` v4 and v14, `blocky-trellis` v1 and v2 | 1.7 to 1.8 |
+| `blocky-meshy` v3 and v12 | 2.1 |
+| a figure of the guide's boxes, 0.4 to 1.7 m, and the baker | 1.8 |
+| the same with a belly 0.30 or 0.32 of the height wide | 3.5: its sides swing with the arms |
+| with a chest 1.35 or 1.5 times as wide | 4.6, 4.8: shards at the shoulders |
+
+A little narrower (a belly of 0.285, a chest of 1.2 to 1.3 times) nothing is cut off, and `penetration_outside_joint`
+fails instead. The hips have no such limit. An apron in the legs' seam makes that ball large by design (3.2 times the
+shin's half thickness on `blocky-meshy`, which looks right), and hips 1.6 times as wide have a smaller one (2.9). Nothing
+is torn off by wide hips; past their `thick` they move the shoulder joint out along the arm, which only the eye sees.
 
 `figure_check.py --model C01@<N>` proves a rigged version in the kit (path C's gates are in Path C, above): it pins BAKER to
 that version in the film's `blender/cast.json`, runs the beauty pass's swap (every beauty run gates
@@ -1744,6 +1775,98 @@ as `kind: character`, so publish refuses a prop's.
 
   Keep the bench: until story 8c (generate and refine), a generated or hand-built model's original (the service's file,
   the work `.blend`) is only in `bench/`, as publish copies just the source file the record names.
+
+#### By hand
+
+The Modeler (`recipes/model.md` in the app) builds a character in the owner's open Blender through MCP and takes it
+through the bench. `build_guide.py` gives it the measures: a part for each bone at the style's `head_to_height`, with the
+thinnest and the thickest it may be, and the joints the rig will bend it at. A figure made of those parts passes every
+gate as it is, at these heights (`build_heights.json`; metres, a hat counted):
+
+| Build | Default | Passed | Failed |
+|---|---|---|---|
+| boxes, `blocky` | 0.9 | 0.7 to 1.2, and 1.3 by a hair (`penetration_outside_joint` 0.019 of 0.02) | 0.4 to 0.6: the legs stand bent and the walk goes under the floor. 1.4 and 1.7: `penetration_outside_joint`, the raised thigh |
+| rounded parts, `cute` | 1.0 | 0.7 to 1.4 | 0.6: the walk goes under the floor. 1.5 and 1.7: the cup does not sit in the hand (`look.cup_angle`) |
+
+The bare parts and the two bakers below were run through the chain, the baker of each at 0.1 m steps over the range. `least` and `most` stop one step short
+of the failures (1.2 and 1.3 at the top); outside them the guide prints a `WARN` on stderr and its numbers all the same.
+The Workshop's form can read the file: `boxes` is for a style whose `rig.default` is `rigid_parts`, `rounded` for the others.
+
+**Where the sizes come from.** The kit does not fix them. The import fits the kit's skeleton to the mesh, so the legs'
+length and the limbs' girth are the mesh's to choose; a style says only the head's share of the height. The guide's first
+sizes were the kit's own mannequin under the style's head: an adult's long legs (the hip at 0.47 of the height) and an
+adult's thin arms (0.024 thick from the middle), which passed and looked like no style. The two builds (`BUILDS`) are now
+measured off the generated characters that pass the same gates:
+
+| Shares of the height | blocky-tripo v14 | the boxes | cute-v2 v4 | the rounded parts |
+|---|---|---|---|---|
+| hip joint | 0.31 | 0.38 | 0.35 | 0.34 |
+| arm, middle to side | 0.041 | 0.052 | 0.045 | 0.044 |
+| leg, across | 0.124 | 0.124 | 0.119 | 0.124 |
+| hand, across | 0.124 | 0.116 | 0.037 (a flat one) | 0.108 |
+| chest, half its width | 0.128 | 0.112 | 0.122 | 0.115 |
+
+**How far they may move** (`RANGE`, `LEGS`; times the guide's own size, that part alone, at the default height, every gate passed):
+
+| Part | Boxes | Rounded |
+|---|---|---|
+| head | 0.8 to 1.25 | 0.8 to 1.2 |
+| neck | 0.6 to 1.25 | 0.7 to 1.25 |
+| chest and belly | 0.6 to 1.1 | 0.7 to 1.1 |
+| hips | 0.8 to 1.25 | 0.7 to 1.25 |
+| upper arm | 0.6 to 1.1 | 0.7 to 1.25 |
+| forearm | 0.6 to 1.25 | 0.7 to 1.25 |
+| hand | 0.6 to 1.25 | 0.7 to 1.25 |
+| thigh | 0.6 to 1.1 | 0.7 to 1.05 |
+| shin | 0.6 to 1.25 | 0.7 to 1.05 |
+| foot | 0.6 to 1.1 | 0.7 to 1.1 |
+| the legs' length (`--legs`) | 0.85 to 1.1 | 0.75 to 1.13 |
+
+Both arms and both legs whole were also run, at the ends where their parts allow it. Past them: a thicker arm reaches the
+neck joint and its corner is taken for the head's; a thicker chest is in the folded arms' way; thicker rounded legs grow
+together; a higher or longer foot pulls the ankle line forward and the leg stands bent.
+
+What the gates asked of the parts, found by building them:
+
+- **The parts are fused before the import**, on both paths. Boxes left loose have no seams at the shoulder, the elbow,
+  the hip or the knee (`rig.py` finds a seam where it cuts), so any overlap of a bent joint counts as one part going
+  through another. Rounded parts left loose tear at the knees and the elbows (`disjoint_faces`, `joint_collapse`).
+- **Boxes:** a wide chest is in a folded arm's way. Hips and legs wider than the chest help: the import reads the shoulder
+  at the widest thing that reaches down the body, so the arm's joint moves out. The hips are as wide as the legs and
+  deeper, or a raised thigh's corner goes into them; and they end below the waist joint, since above it whatever is out
+  past the shoulder line is cut off with the arm. An arm's top stays under the neck joint.
+- **Rounded parts:** the colours of the arms and legs are fused at a voxel of 0.0095 of the height, the rest at half as
+  much again. With one voxel for all, the head and the clothes take the triangles, the import decimates the whole to the
+  style's budget, and the inside of a kneeling knee or a bent elbow collapses on some builds and not on others. The legs
+  stand at least two and a half voxels apart, or the fusing makes a web between them. The voxel is given to the micron:
+  rounded to 0.1 mm it was a slightly different share at each height, and the baker's kneeling knee collapsed (0.95 and
+  0.97 of its limit) at 0.9 and 1.1 m but not at 0.8, 1.0 or 1.2. Now it reads 1.19 or 1.2 from 0.7 to 1.5 m.
+- **The eyes and other loose details are sunk into the body**, with no other skin between them and the bone (a cap of hair
+  that goes through the head). One that sees no bone gets no bone heat, and the whole mesh falls back to the proxy's
+  weights, which pass by less.
+- **Boxes and rounding.** `penetration_outside_joint` used to let rounding decide whether a seam's own farthest corner was
+  past the joint's ball: 4 of 12 box figures failed at an upper arm nothing had changed (0.4 micron past). A corner now
+  has to be past it by 0.1 mm. `blocky-tripo` v14 reads 0.0110 instead of 0.0129, `blocky-meshy` v12 0.0142 as before.
+
+`fixtures/hand_built.py` proves the recipe and the guide together, without the GUI: it runs the recipe's own Python with
+the guide's numbers and the bench's paths filled in, each call in the 3D Viewport's context as the add-on runs it. Then
+the recipe's chain (import, rig, face, extents, `figure_check.py`, publish, hand-in). `--from <round>` runs a later round
+from the built file of an earlier one, and `--stops` opens someone else's file in the middle of a round and checks that
+every call stops and no file changes.
+
+| Character | Path | `figure_check.py` | The number nearest its limit | Face |
+|---|---|---|---|---|
+| the guide's parts, blocky, 0.9 m | A | PASS | `rig.penetration_outside_joint` 0.0143 (0.02) | mouth and blink ok |
+| `hand-built/baker-blocky.py`: a flat cap, an apron, rolled sleeves, boots, a moustache | A | PASS | 0.0129 (0.02) | ok |
+| the guide's parts, cute, 1.0 m | B, bone heat | PASS | the kneeling knee's `joint_collapse` 1.12 times its limit | ok |
+| `hand-built/baker-cute.py`: a round belly, a puffy cap, a scarf, hair and ears | B, bone heat | PASS | the reaching elbow's, 1.20 times | ok |
+| `hand-built/notes-cute.py` on it: "a rounder belly", "a smaller hat" (`--from 1 --round 2`) | B, bone heat | PASS | v1's built file unchanged | ok |
+
+These are the Mac's (#36), the first four through publish, the review sheet and hand-in. The same four passed
+there at both ends of their heights (0.7 and 1.2 or 1.3 m), and the cute baker at 0.9 and 1.1 m. Blender 5.3.1's own
+`bpy` module on Linux gave the same numbers, and the ranges above were swept there.
+
+`scripts/blender-guard-test.ts` sends the same calls to the MCP guard.
 
 ## Dialogue track
 

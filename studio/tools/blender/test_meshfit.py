@@ -755,6 +755,29 @@ class TearMetrics(unittest.TestCase):
         self.assertEqual(set(meshfit.seam_detach(self.rest, self.posed, self.zone, self.seam)), {'farm.L'})
         self.assertAlmostEqual(meshfit.joint_balls(self.rest, self.zone, self.seam, self.pivots)['farm.L'], math.hypot(0.03, 0.03))
 
+    def test_a_seams_own_corner_is_not_past_its_ball(self):
+        ball = meshfit.joint_balls(self.rest, self.zone, self.seam, self.pivots)['farm.L']
+        out = lambda d: meshfit.past_ball(self.pivots['farm.L'] + np.array([[0, ball + d, 0]]), self.pivots['farm.L'], ball)[0]
+        self.assertEqual([bool(out(d)) for d in (-0.001, 0, 4e-7, 5e-5, 2e-4)], [False, False, False, False, True])   # 4e-7: #36's rounding
+
+    def test_a_belly_cut_off_with_the_arm_fails(self):
+        # a cut face at the shoulder line x 0.13, the joint 0.05 (the arm's half thickness) farther out, at 0.65 up
+        Z, half, pivots = meshfit.ZONES.index, 0.05, {**self.pivots, 'uarm.L': np.array([0.18, 0, 0.65]), 'uarm.R': np.array([-0.18, 0, 0.65])}
+        face = lambda x, y, lo, hi: np.array([(x, a, b) for a in (-y, y) for b in (lo, hi)])
+        arms = [face(0.13, half, 0.6, 0.7), face(-0.13, half, 0.6, 0.7)]
+        def share(*more):                                                    # more: faces of the left arm's seam
+            v = np.vstack(arms + list(more))
+            zone = np.array([Z('uarm.L')] * 4 + [Z('uarm.R')] * 4 + [Z('uarm.L')] * 4 * len(more))
+            return meshfit.shoulder_ball(meshfit.joint_balls(v, zone, np.full(len(v), Z('spine') + 1), pivots), half)
+        limit = meshfit.LIMITS['rigid_parts']['shoulder_ball']
+        self.assertAlmostEqual(share(), math.sqrt(3))                        # an arm as deep as it is thick
+        self.assertLess(share(), limit)
+        self.assertGreater(share(face(0.13, 0.08, 0.5, 0.56)), limit)        # a belly under it, past the line on one side
+        self.assertGreater(limit, 2.08)                                      # blocky-meshy v12's, a healthy rig
+        self.assertIn('shoulder_ball', meshfit.IN_JOINT_TEST)                # figure_check.py does not look for it
+        self.assertNotIn('shoulder_ball', meshfit.LIMITS['auto_weights'])
+        self.assertIsNone(meshfit.shoulder_ball({'uarm.L': 0.1, 'uarm.R': 0.1}, 0.0))   # no arm measured: never a pass
+
     def test_joints_sit_on_their_seams(self):
         L = dict(JL, arm_y=0.02, arm_z=0.66, leg_x=0.07, leg_y=0.01, toe_y=-0.09, crotch=0.27)
         Z, seam = meshfit.ZONES.index, self.seam.copy()
