@@ -17,10 +17,11 @@ The sandbox can write anything in the repo folder, ignored files included, so no
     (under a random name, then moved in), files are read only when they are regular files, and the queue's folders
     must be real folders (when they are not, it says so in its own log and waits);
   - a Blender script must be a .py file inside studio/tools/ (every link followed), and everything under studio/tools/
-    must be the last commit's, byte for byte, with nothing else there (__pycache__ aside: Blender keeps its compiled
-    files elsewhere, see blender_run.py), and nothing git is told to skip; git runs with the repo's .git named outright
-    (a real folder, with no commondir file, which would send git to another repo), no fsmonitor, no hooks, no replaced
-    objects and no protocol it may fetch with (a remote can name a program). The commit is read once and logged. The script
+    must be the last commit's, byte for byte, with nothing else there (a __pycache__'s .pyc files aside: Blender keeps
+    its own elsewhere, see blender_run.py), and nothing git is told to skip; git runs with the repo's .git named outright
+    (a real folder, with no commondir file, which would send git to another repo), and with every setting off that could
+    start a program (GIT_SET, and no fetching). The commit is read once, must be a commit, and is logged; it, its folders
+    and its files are each hashed here against their ids, so nothing else in .git can change what they are. The script
     runs through studio/tools/previz/blender_run.py, started with python -I -B, never in its fast lane (its flags and
     build_location.py are refused);
   - ffprobe and Rhubarb take only the flags on their lists below (no output files, no forced formats, no lavfi), and
@@ -73,6 +74,11 @@ DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 PATH = 'path'                                               # a flag whose value is a file
 LEVEL = re.compile(r'[a-z+]{1,40}')
 NUM = re.compile(r'[0-9]{1,6}')
+PYC = re.compile(r'\.pyc(\.[0-9]+)?\Z')                       # Python's compiled file, and its name while it is written
+# before every git command, over whatever the repo's own config says: no program of its choosing (an fsmonitor, a hook, a
+# credential helper, an askpass, ssh, gpg), and no commit-graph file in the place of the commits. install.sh's G() has the same
+GIT_SET = ('core.fsmonitor=false', 'core.hooksPath=' + os.devnull, 'core.commitGraph=false', 'log.showSignature=false', 'credential.helper=',
+           'core.askPass=', 'core.sshCommand=', 'gpg.program=')
 FFPROBE_FLAGS = {f: None for f in ('-hide_banner', '-show_format', '-show_streams', '-show_frames', '-show_packets', '-show_chapters',
                                    '-show_programs', '-show_error', '-count_frames', '-count_packets', '-pretty', '-sexagesimal',
                                    '-unit', '-prefix', '-byte_binary_prefix')}
@@ -365,17 +371,18 @@ def blender_args(args, co):
 def git(co, *args):
     """git's output for a checkout: always the repo's own .git, a real folder named outright, with the checkout's folder and
     index (a worktree's record is never git's folder, so git reads no path in it); no config of the system's or the
-    user's, no program the repo's own config could name (an fsmonitor, a hook, a remote to fetch a missing object from),
-    and no replaced objects. Refused when it fails"""
+    user's, GIT_SET over the repo's, no fetching of a missing object (GIT_NO_LAZY_FETCH, and for a git before 2.45 no
+    protocol to fetch with), and no replaced objects or grafts. Refused when it fails"""
     dot_git = os.path.join(REPO, '.git')
     if not stat.S_ISDIR(os.lstat(dot_git).st_mode if os.path.lexists(dot_git) else 0): raise Refused("the repo's .git is not a real folder")
     if os.path.lexists(os.path.join(dot_git, 'commondir')):
         raise Refused("the repo's .git has a commondir file, which only a worktree's record has")
     env = dict(PATH=os.environ.get('PATH', '/usr/bin:/bin'), HOME=os.environ.get('HOME', '/'), LC_ALL='C', GIT_OPTIONAL_LOCKS='0',
-               GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='',
-               GIT_NO_REPLACE_OBJECTS='1', GIT_DIR=dot_git, GIT_COMMON_DIR=dot_git, GIT_INDEX_FILE=os.path.join(co.git_dir, 'index'), GIT_WORK_TREE=co.root)
+               GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0', GIT_NO_LAZY_FETCH='1',
+               GIT_ALLOW_PROTOCOL='', GIT_NO_REPLACE_OBJECTS='1', GIT_GRAFT_FILE=os.devnull, GIT_DIR=dot_git, GIT_COMMON_DIR=dot_git,
+               GIT_INDEX_FILE=os.path.join(co.git_dir, 'index'), GIT_WORK_TREE=co.root)
     try:
-        r = subprocess.run([program('git'), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + os.devnull] + list(args), cwd=co.root, env=env,
+        r = subprocess.run([program('git')] + [x for s in GIT_SET for x in ('-c', s)] + list(args), cwd=co.root, env=env,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         raise Refused('git could not read the repo')
@@ -384,27 +391,57 @@ def git(co, *args):
 
 
 def last_commit(co):
-    """the id of a checkout's last commit, read once. A worktree's HEAD is read here, and its branch looked up in the repo's
-    own .git; with no branch checked out, the commit must be on a branch or tag there."""
-    if co.what == 'repo': return git(co, 'rev-parse', '--verify', 'HEAD^{commit}').decode().strip()
+    """the id of a checkout's last commit, read once: always a commit's (a tag's commit, never a tree). A worktree's HEAD is
+    read here, and its branch looked up in the repo's own .git; with no branch checked out, the commit must be on a
+    branch or tag there."""
+    commit_of = lambda rev: git(co, 'rev-parse', '--verify', rev + '^{commit}').decode().strip()
+    if co.what == 'repo': return commit_of('HEAD')
     head = record(co.git_dir, 'HEAD')
-    if head.startswith(b'ref: refs/heads/'): return git(co, 'show-ref', '--verify', '--hash', os.fsdecode(head[5:])).decode().strip()
+    if head.startswith(b'ref: refs/heads/'): return commit_of(git(co, 'show-ref', '--verify', '--hash', os.fsdecode(head[5:])).decode().strip())
     if not re.fullmatch(rb'[0-9a-f]{40}|[0-9a-f]{64}', head): raise Refused("the repo's .git has that worktree's record wrong (its HEAD)")
-    if not git(co, 'for-each-ref', '--count=1', '--contains', head.decode(), 'refs/heads', 'refs/remotes', 'refs/tags'):
+    commit = commit_of(head.decode())
+    if not git(co, 'for-each-ref', '--count=1', '--contains', commit, 'refs/heads', 'refs/remotes', 'refs/tags'):
         raise Refused("the worktree's last commit is on no branch of the repo")
-    return head.decode()
+    return commit
+
+
+def object_id(kind, data, like):
+    """the id git gives an object, in the hash the id `like` is in"""
+    return hashlib.new('sha1' if len(like) == 40 else 'sha256', b'%s %d\0' % (kind.encode(), len(data)) + data).hexdigest()
+
+
+def committed(co, commit, folder):
+    """{path: (mode, id)} of the files a commit has under a folder. The commit and each folder on the way are hashed here:
+    git itself takes an object file that was rewritten under its old name."""
+    def read(kind, oid):
+        data = git(co, 'cat-file', kind, oid)
+        if object_id(kind, data, oid) != oid: raise Refused("the repo's .git has an object that is not what its id says")
+        return data
+    def entries(oid):   # a tree's records: b'<mode> <name>\0<the id's bytes>'
+        data, n = read('tree', oid), len(oid) // 2
+        while data:
+            meta, _, data = data.partition(b'\0')
+            mode, _, name = meta.partition(b' ')
+            yield mode, os.fsdecode(name), data[:n].hex()
+            data = data[n:]
+    def files(oid, at):
+        for mode, name, entry in entries(oid):
+            if mode == b'40000': yield from files(entry, os.path.join(at, name))
+            else: yield os.path.join(at, name), (mode, entry)
+    tree = read('commit', commit).split(b'\n', 1)[0][len(b'tree '):].decode()
+    for part in folder.split(os.sep):
+        tree = next((entry for mode, name, entry in entries(tree) if mode == b'40000' and name == part), None)
+        if tree is None: return {}
+    return dict(files(tree, folder))
 
 
 def unchanged(folder, co):
-    """the id of the checkout's last commit; Refused unless every file under the checkout's `folder` is the last commit's, byte for byte, and nothing else is there
-    (__pycache__ folders aside, which no job's Python reads): no file changed, added or missing, and none that git is
-    told to skip (assume-unchanged, skip-worktree). Blobs are hashed here, so no filter of .gitattributes ever runs."""
-    commit, head = last_commit(co), {}
-    for rec in git(co, 'ls-tree', '-r', '-z', commit, '--', folder).split(b'\0'):
-        if rec:
-            meta, path = rec.split(b'\t', 1)
-            mode, _, oid = meta.split()
-            head[os.fsdecode(path)] = (mode, oid.decode())
+    """the id of the checkout's last commit; Refused unless every file under the checkout's `folder` is that commit's, byte for
+    byte, and nothing else is there (the .pyc files of a __pycache__ aside, which no job's Python reads): no file changed,
+    added or missing, and none that git is told to skip (assume-unchanged, skip-worktree). Files are hashed here, so no
+    filter of .gitattributes ever runs."""
+    commit = last_commit(co)
+    head = committed(co, commit, folder)
     if any(f[:1].islower() or f[:1] == b'S' for f in git(co, 'ls-files', '-v', '-z', '--', folder).split(b'\0') if f):
         raise Refused('git is told to skip changes under %s (assume-unchanged or skip-worktree)' % folder)
     seen = set()
@@ -412,15 +449,16 @@ def unchanged(folder, co):
         raise Refused('a folder under %s cannot be read' % folder)
     for d, dirs, files in os.walk(os.path.join(co.root, folder), onerror=unreadable):
         links = [x for x in dirs if os.path.islink(os.path.join(d, x))]
-        dirs[:] = [x for x in dirs if x not in links and x != '__pycache__']
+        dirs[:] = [x for x in dirs if x not in links]
         for name in files + links:
+            if os.path.basename(d) == '__pycache__' and PYC.search(name): continue
             rel = os.path.relpath(os.path.join(d, name), co.root)
             mode, oid = head.get(rel, (None, None))
             if mode is None: raise Refused('%s has a file that is not in the last commit' % folder)
             path = os.path.join(co.root, rel)
             if mode == b'120000': data = os.fsencode(os.readlink(path)) if os.path.islink(path) else None
             else: data = read_file(path, None)
-            if data is None or hashlib.new('sha1' if len(oid) == 40 else 'sha256', b'blob %d\0' % len(data) + data).hexdigest() != oid:
+            if data is None or object_id('blob', data, oid) != oid:
                 raise Refused('a file under %s differs from the last commit' % folder)
             seen.add(rel)
     if set(head) - seen: raise Refused('a file of the last commit is missing under %s' % folder)

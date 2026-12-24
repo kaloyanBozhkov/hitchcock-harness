@@ -112,10 +112,11 @@ broke, never the job's value.
   ordinary change show up in `git log`, but a determined sandbox can swap a file after the check and back again, or
   rewrite history, because it can write the repo and `.git`. The runner reads the commit's id once, checks against that id and logs it, so
   a branch moved for a moment still leaves the id that ran in `harness/blender-runner.log`. `.git` must be a real folder
-  with no `commondir` file (that sends git to another repo). Git runs with its fsmonitor and hooks off, ignores replaced
-  objects, and may fetch nothing, since a remote in the repo's config can name a program. Blender keeps
+  with no `commondir` file (that sends git to another repo). Git runs with every setting off that could start a program
+  (its fsmonitor, hooks, credential and signature programs, and fetching). The runner hashes the commit, its folders and
+  its files itself, so replaced or rewritten objects in `.git` are refused. Blender keeps
   its compiled Python files in `~/Library/Caches/hitchcock-harness/pycache`, so a `.pyc` in a `__pycache__` folder is
-  never loaded.
+  never loaded; any other file in one refuses the job.
 - **ffprobe and Rhubarb take only the flags on their lists.** No output file (`-o`), no forced format (ffprobe's
   `-f`), no `-report` or `-protocol_whitelist`, and nothing that names `lavfi`. ffprobe always runs with
   `-protocol_whitelist file` and a `-format_whitelist` of the formats a film uses.
