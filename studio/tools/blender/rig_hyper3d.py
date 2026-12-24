@@ -26,9 +26,9 @@ In this order (tools/blender/README.md, Import, Hyper3D):
      cast/<CID>-<name>/model/source/<CID>-hyper3d-rig-v<N>.glb (model_mesh: the rig with every clip) with its receipt
      beside it (each clip's action name in its "result", animations.*.action_id) and its spend.md row. A failed job
      leaves no file, so no version. It prints the import that makes the own rig: import_model.py --own, with --clip
-     <verb>=<action> for each verb whose clip id came back as an action's name (Hyper3D's actions are named by their
-     ids, in its own order: #96's run gave them sorted), else the verbs in the order sent against the actions in the
-     order they came back (when as many came back: the clip sheet shows them), at v<N>'s height. That import keeps v<N>'s provenance (the receipt names its
+     <verb>=<action> for each verb when every clip id came back as an action's name (Hyper3D's actions are named by
+     their ids, in its own order: #96's run gave them sorted), at v<N>'s height; else with no --clip, and a line asking
+     to name them from the import's clips.png with model.py clips (the order they came back in says nothing). That import keeps v<N>'s provenance (the receipt names its
      rig-in file) and takes rig.paid from the receipt; clip_check.py is its gate.
 Exit codes as tools/fal/fal.py's (0 ok, 1 refused or failed, 2 no such film, 3 waiting for the go, 4 no key, 5 still
 running at fal, 6 the fal balance is used up).
@@ -44,7 +44,7 @@ from generate import STAGE, _folder
 from rig_meshy import version
 
 ENDPOINT = 'hyper3d/rigging'
-CLIPS = 'hyper3d/rigging/animations'                # the stock clips' list: free at fal
+CLIPS = 'hyper3d/rigging/animations'                # the stock clips' list: free at fal (the catalogue's kind list)
 TEMPLATES = ('quadruped', 'bird', 'dragon', 'kaiju', 'auto')   # bone_template (human is path D's, custom not yet)
 CATEGORIES = ('human', 'canine', 'bird', 'fish', 'heavyhooved', 'leanhooved', 'lizard', 'rodentia', 'seaturtle')
 MAX_CLIPS = 10                                      # animation_presets' most
@@ -71,16 +71,11 @@ def blender(script, film, cid, *more):
 
 
 def import_cmd(film, cid, file, height, sent, actions):
-    """import_model.py --own's command line for the rigged file: --clip verb=action for each verb of sent ({verb: clip
-    id}) whose id came back as an action's name (Hyper3D names each action by its clip id, and gives them in its own
-    order); else, when as many came back, the verbs as sent against the actions as they came back"""
-    if all(i in actions for i in sent.values()):
-        pairs = sent.items()
-    elif len(sent) == len(actions) and all(isinstance(a, str) and a for a in actions):
-        pairs = zip(sent, actions)
-    else:
-        pairs = ()
-    clips = [f'--clip {v}={a}' for v, a in pairs]
+    """import_model.py --own's command line for the rigged file, and whether its clip table is given: --clip
+    verb=action for each verb of sent ({verb: clip id}) when every id came back as an action's name (Hyper3D names
+    each action by its clip id, in its own order, so the order says nothing); else no --clip at all"""
+    named = bool(sent) and all(i in actions for i in sent.values())
+    clips = [f'--clip {v}={a}' for v, a in sent.items()] if named else []
     return blender('import_model.py', film, cid, '--source', file, '--height', f'{height:g}', '--own', *clips)
 
 
@@ -91,11 +86,12 @@ def stock_clips(category=None, timeout=LIST_TIMEOUT):
     k = fal.key()
     if not k:
         raise fal.NoKey(fal.NO_KEY)
-    job = fal.submit(CLIPS, {'category': category} if category else {}, k)
+    ep = fal.endpoint(CLIPS)
+    job = fal.submit(CLIPS, {ep['fields']['category']: category} if category else {}, k)
     got = fal.wait(job, k, time.time() + timeout)
     if 'error_type' in got:
         raise fal.FalError(f'fal could not list Hyper3D\'s clips ({got["error_type"]}): {got["error"] or "no words"}')
-    clips = (got['output'] or {}).get('animations')
+    clips = fal.dig(got['output'] or {}, ep['output'])
     if not isinstance(clips, list):
         raise fal.FalError('fal\'s answer has no list of clips (animations)')
     return clips
@@ -224,6 +220,10 @@ def main():
             print(f'{receipt["file"]}: {receipt["service"]}, job {receipt["job_id"]}'
                   + (f', clips {", ".join(map(str, actions))}' if actions else ', no clips'))
             print(f'next (on the Mac): {cmd}')
+            if ' --clip ' not in cmd:
+                print('the clips did not come back under their ids, so the order says nothing: name each one on the import '
+                      '(--clip <verb>=<action>, the actions above), then check them on its clips.png and fix the table '
+                      'with tools/blender/model.py clips')
 
     fal.exit_on_error(act, ((model.ModelError, 1),))
 

@@ -207,15 +207,14 @@ class Hyper3D(Fal):
         code, _, err = self.quoted()
         self.assertTrue(code == 1 and err.startswith('v1 has its Hyper3D rig already'), err)
 
-    def test_clips_paired_by_id_else_by_order(self):
+    def test_clips_paired_by_id_only(self):
         cmd = '.venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film f --cid C02 --source x.glb --height 0.6 --own'
         sent = {'idle': 'canine_000001', 'walk': 'canine_000007', 'run': 'canine_000002'}
         got = ['canine_000001', 'canine_000002', 'canine_000007']             # as fal gave #96's run's: sorted
         self.assertEqual(rig_hyper3d.import_cmd('f', 'C02', 'x.glb', 0.6, sent, got),
                          cmd + ' --clip idle=canine_000001 --clip walk=canine_000007 --clip run=canine_000002')
-        self.assertEqual(rig_hyper3d.import_cmd('f', 'C02', 'x.glb', 0.6, sent, ['Idle', 'Run', 'Walk']),
-                         cmd + ' --clip idle=Idle --clip walk=Run --clip run=Walk')        # other names: as sent
-        self.assertEqual(rig_hyper3d.import_cmd('f', 'C02', 'x.glb', 0.6, sent, ['Idle']), cmd)   # fewer: no table
+        for other in (['Idle', 'Run', 'Walk'], ['canine_000001'], []):          # other names, or fewer: no table at all
+            self.assertEqual(rig_hyper3d.import_cmd('f', 'C02', 'x.glb', 0.6, sent, other), cmd, other)
 
     def test_a_failed_job_leaves_no_file_and_no_version(self):
         self.stand.scenario['status'] = 'failed'
@@ -224,7 +223,9 @@ class Hyper3D(Fal):
         self.assertEqual((code, out), (1, ''))
         self.assertTrue(err.startswith('item 1 failed at fal (image_load_error)') and err.rstrip().endswith('no file was written'), err)
         self.assertEqual(sorted(os.listdir(os.path.join(self.cast, 'model', 'source'))), ['C02-h3-1-text-to-3d-1.glb'])
-        self.assertEqual(model.versions(os.path.join(self.cast, 'model')), [1])
+        self.assertIsNone(model.load(os.path.join(self.cast, 'model', 'v1', 'model.json'))['rig'])    # v1 still unrigged
+        code, out, _ = self.quoted('--go', GO)                         # nothing to import: v1 can be quoted again
+        self.assertTrue(code == 0 and out.startswith('quote C02-rig-2: '), out)
         rows = self.fal_rows()
         self.assertEqual(len(rows), 1)
         self.assertIn('| about $0 (failed: image_load_error, refund unconfirmed) |', rows[0])

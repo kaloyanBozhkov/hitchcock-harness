@@ -361,6 +361,12 @@ class Picture(Fal):
                           fallib.dig({'images': []}, 'images.*.url')), (['a', 'b'], r['images'], None, []))
         self.assertEqual(fallib._kept(['a', f'see {self.stand.url}/x', 2, None]), ['a', 'see <link removed>', 2, None])
 
+    def test_a_list_endpoint_is_never_quoted(self):
+        code, out, err = self.quote(endpoint='hyper3d/rigging/animations', input={'category': 'canine'})
+        self.assertEqual((code, out), (1, ''))
+        self.assertTrue(err.startswith('hyper3d/rigging/animations is free and lists (kind list)'), err)
+        self.assertEqual(fallib.endpoint('hyper3d/rigging/animations')['price']['usd'], 0)
+
     def test_image_kind_default_and_setting(self):
         s = fallib.settings()
         self.assertEqual((s['defaults']['image'], fallib.DEFAULT_SETTINGS['image']), (FLUX, 'HARNESS_FAL_DEFAULT_IMAGE'))

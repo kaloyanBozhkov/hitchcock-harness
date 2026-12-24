@@ -540,9 +540,9 @@ imported as an own rig. Meshy's rigging (path D) is for humanoids only. On fal, 
    with every clip) with its receipt and its `spend.md` row. The receipt's `result` keeps each clip's action name
    (`animations.*.action_id`). A failed job writes no file, so no version is made. It prints the import: `--own` with
    `--clip <verb>=<action>`, at vN's height. Hyper3D names each action by its clip id and gives them back in its own
-   order (#96's run: sorted by id), so each verb gets the action named by its id. When the names are something else,
-   the verbs in the order sent go against the actions in the order they came back. Check them on the clip sheet, and
-   fix them with `model.py clips` if needed.
+   order (#96's run: sorted by id), so each verb gets the action named by its id. When the ids do not come back as the
+   actions' names, it gives no `--clip` (the order says nothing) and asks you to name each one on the import, from the
+   receipt's actions. Check them on its `clips.png`, and fix the table with `model.py clips` if needed.
 6. That import makes the own rig. The receipt names vN's rig-in file, so the record keeps vN's provenance (the
    generated mesh, rule `rig-in`, turn 0), and `rig.paid` comes from the receipt. `clip_check.py` is its gate.
 

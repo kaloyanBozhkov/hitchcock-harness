@@ -25,7 +25,7 @@ export interface FalSettings {
   warnings: string[];
 }
 
-const KINDS = ['3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx'];
+const KINDS = ['3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx', 'list'];
 const DEFAULT_SETTINGS: [string, string][] = [['3d-text', 'HARNESS_FAL_DEFAULT_3D_TEXT'], ['3d-image', 'HARNESS_FAL_DEFAULT_3D_IMAGE'], ['image', 'HARNESS_FAL_DEFAULT_IMAGE'], ['voice', 'HARNESS_FAL_DEFAULT_VOICE']];
 const ASKS = ['uncovered', 'always'] as const;
 const NUMBER = /^\d+(?:\.\d+)?$/;

@@ -64,7 +64,7 @@ an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_F
 | `eur_per_usd` | `{rate, checked, source}`: the € per $ rate and the day it was read |
 | `endpoints.<id>` | one endpoint, its fal id (lower case, `owner/model`, more `/parts` allowed) |
 | `.label` | its name on cards and rows (`service` is `fal.ai · <label>`) |
-| `.kind` | `3d-text`, `3d-image`, `rig`, `image`, `voice`, `voice-clone` or `sfx` |
+| `.kind` | `3d-text`, `3d-image`, `rig`, `image`, `voice`, `voice-clone`, `sfx` or `list` (free: it lists, as Hyper3D's stock clips do; read by its tool, never quoted) |
 | `.on` | on unless the setting says otherwise |
 | `.default_for` | the default of its kind (one per kind, on and not blocked) |
 | `.blocked` | why it can never be used; naming it anywhere is refused or warned with these words (Hunyuan3D: its licence does not cover the EU) |
@@ -93,7 +93,7 @@ request) is an own rig's, for an animal or a creature (#76, `tools/blender/rig_h
 The catalogue pins a GLB out (`geometry_file_format`), `shell` skinning, and `in_place` (a looping stock clip comes
 without root motion). Its file is `model_mesh`, the rigged model with every clip, and the receipt keeps each clip's
 action name (`animations.*.action_id`). Hyper3D's stock clip ids come from a second endpoint,
-`hyper3d/rigging/animations`, which is free: `rig_hyper3d.py clips [--category canine]` lists them. Its page shows
+`hyper3d/rigging/animations` (kind `list`, $0), which is free: `rig_hyper3d.py clips [--category canine]` lists them. Its page shows
 $0.20 a request with no add-on for clips. fal's estimate does not price it yet ("not supported", 2026-12-24), so its
 quote uses the catalogue's price, and `settle` reads what fal billed.
 

@@ -32,7 +32,8 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
                                                  "animations.*.action_id")
     load_quote(film, qid) -> dict, gate(film, qid) -> dict   (gate raises Waiting or Closed)
     quotes(film) -> [dict], open_quotes(film) -> [(quote, eur)], open_eur(film) -> eur   the film's quotes; those not run
-                                                 yet, card not closed, and their € (path D counts them against the cap)
+                                                 yet, card not closed, and their € (the paid rigs count them against
+                                                 the cap: rig_meshy.py, rig_hyper3d.py)
     save_quote(film, q)                          a quote written back (a tool's own key on it: rig_meshy.py's retried_by)
     run(film, qid, out_dir, name, timeout=900) -> [receipt]   the catalogue's "keep" result keys in its "result"
     settle(film) -> (settled, not_billed)
@@ -64,7 +65,7 @@ from schema import day
 CATALOGUE = os.path.join(HERE, 'endpoints.json')
 HOSTS = {'queue': 'https://queue.fal.run', 'api': 'https://api.fal.ai', 'rest': 'https://rest.fal.ai'}
 TEST_URL = re.compile(r'^http://(?:127\.0\.0\.1|localhost):\d{1,5}$')
-KINDS = ('3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx')
+KINDS = ('3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx', 'list')   # list: free, read, never quoted
 ASKS = ('uncovered', 'always')                      # HARNESS_FAL_ASK: a covered job runs, or every job waits
 DEFAULT_SETTINGS = {'3d-text': 'HARNESS_FAL_DEFAULT_3D_TEXT', '3d-image': 'HARNESS_FAL_DEFAULT_3D_IMAGE',
                     'image': 'HARNESS_FAL_DEFAULT_IMAGE', 'voice': 'HARNESS_FAL_DEFAULT_VOICE'}
@@ -1024,11 +1025,14 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
     its cap: then it is a record without "ask", and the job may run. Over the cap it always asks. note: a line for the
     card under the words. pending_eur: what earlier quotes of the same batch will spend, not run yet; it counts against
     the cap as if spent; pending_from says what it is on the card, 'batch' or 'open' (the film's open quotes, open_eur():
-    path D's rig_meshy.py alone for now). Every word given goes through scrub() before it is written anywhere."""
+    the paid rigs', rig_meshy.py and rig_hyper3d.py, for now). An endpoint of kind list (free: it lists, as Hyper3D's stock
+    clips) is never quoted. Every word given goes through scrub() before it is written anywhere."""
     film = _film(film)
     what, stage, label, go, note = (scrub(x) if isinstance(x, str) else x for x in (what, stage, label, go, note))
     s = settings()
     ep = endpoint(eid, s)
+    if ep['kind'] == 'list':
+        raise FalError(f'{eid} is free and lists (kind list): it is read by its tool, never quoted')
     payloads = _inputs(film, ep, items)
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', for_ or ''):
         raise FalError(f'--for names a character, scene or "film" (C01, S3, film); got {for_!r}')
