@@ -304,7 +304,7 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
         fd = os.path.join(od, 'frames-take-%d' % take); os.makedirs(fd, exist_ok=True)
         mp4 = os.path.join(od, '%s-previz-take-%d.mp4' % (G, take))
     sc.render.filepath = os.path.join(fd, 'f'); sc.render.image_settings.file_format = 'PNG'
-    bpy.ops.wm.save_as_mainfile(filepath=blend, compress=bool(B))
+    bpy.ops.wm.save_as_mainfile(filepath=blend)
     t0_ = time.time(); bpy.ops.render.render(animation=True); render_s = time.time() - t0_
     if not B:
         subprocess.run(['ffmpeg', '-y', '-v', 'error', '-framerate', str(S.fps), '-i', os.path.join(fd, 'f%04d.png'), '-c:v', 'libx264', '-crf', '18',
