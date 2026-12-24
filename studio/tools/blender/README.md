@@ -1130,11 +1130,23 @@ grey figure's thighs take that thickness; a lie rests the body's lowest point on
 and each bone's box (`body.extent_corners`: a big head, a thick arm); the hands that pass the torso (`front`, `behind`,
 `wrists_front`, `crossed`) move their fingertips and elbow poles clear of it by as much as the torso and the arms are
 thicker than the grey parts (`body.clear()`, `body.fold()`, `body.crossed()`). The grey previz and the bound character
-key exactly the same, but the grey parts are thinner than the body, so a pinned figure's grey previz can hover in a lie
-(up to about 0.11 m on cute-v2 v4's back lie, 0.06 m on the blocky controls) where the character rests on the floor; a
-follow-up sizes the grey parts from the extents. A pinned
+key exactly the same, and the grey parts are drawn as thick as the body (#99, below). A pinned
 version without the file takes the grey parts' radii (`thigh_top` is `thigh_r`), and the kit says so once. How a path C
 version's bones and shared vertices count is under `### extents.json`, below.
+
+**The grey parts' shape** (#99, `figures.py` `_fill`, on every path). Each bone's grey parts fill the box of its extents,
+so a control's `lie.*_lowest` is within 0.02 of its bound version's. They stay round, except for a rigid-parts
+version's skull. The extents say how far a body goes, not how round it is, so the shape was chosen by the lies, each
+control's lowest point against its bound version's (m, simulated on eight versions; back lies agree within 0.004 in every row):
+
+| each bone's shape | front lies | side lies |
+|---|---|---|
+| a box | 0.03 to 0.10 too low on the round heads (it lies on a corner they do not have), within 0.01 on the blocky ones and Mixamo | up to 0.035 too low (the arms) |
+| one ellipsoid | 0.03 too high on the two blocky heads and Mixamo's feet, 0.02 too low on one chibi | within 0.015 |
+| as built: the kit's own round parts stretched, a rigid-parts skull a box | within 0.016 | within 0.013 |
+
+A control takes the skull's shape from the version's `model.json`: give `--proportions` that file, not a bare
+proportions record (then the skull is round).
 
 **A rig preview, to judge a near miss by eye** (#75). `rig.py --path B|D ... --bends <control> --preview`, in a scratch
 film under `studio/scratch.nosync/` only (elsewhere it is refused), binds the rig
@@ -1395,6 +1407,8 @@ live in `kit/body.py` (`check_extents`); the previz kit refuses a file with prob
 | `from` | string | The `.blend` measured |
 | `bones` | all 16 kit bones, each `{front, back, left, right, up, down, past_head, past_tail, vertices}` | Over the vertices with more than half their weight on the bone: the farthest one from the bone's line (head to tail), perpendicular to it along the rest pose's axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along it past its head and past its tail (each ≥ 0; 0 when none is that side); `vertices`, how many |
 
+The grey previz parts are drawn to these numbers (`body.extent_box`; a bone with 0 vertices keeps its
+own grey size, and the hips' and the neck's, often a few vertices' only, never get narrower than it).
 The moves take `thigh_top` from the thighs' `front` (seated, their top); the lie every bone's box (all eight numbers);
 the hands that pass the torso its front or back (`spine` and `hips`, the farther) and the arms' depth (`uarm` and
 `farm`, `front` + `back`). Each number is the farthest vertex that side, so one stray vertex sets it, and every move keeps it:
