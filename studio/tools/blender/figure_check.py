@@ -68,7 +68,9 @@ A version's grey control is this run with its proportions (--proportions <the mo
 when it has them): its "bends" are rig.py's --bends. Nothing is waived: --control (a control's run, whose failures a
 bound run's matched) is gone with #88, every bound fixture passing whole.
 --extents <v<N>/check/extents.json> (with --proportions): the grey control takes its version's extents (rig.py
---extents), as the version's grey previz in a film does (kit/cast.py), so it keys the moves the bound run keys.
+--extents), as the version's grey previz in a film does (kit/cast.py), so it keys the moves the bound run keys and its
+parts are as thick as the body (#99): its lie.*_lowest are within 0.02 of the bound run's. Give --proportions the version's
+model.json: a rigid-parts version's grey skull is a box, which a bare proportions record does not say.
 hands.lap_*_to_thigh_top above +0.05 (the hand too high) is out_of_reach, not a failure, when the
 figure's arm cannot reach any point of its thigh's top (body.lap()), the kit said so (its lap WARN line) and the posed
 arm is at full stretch (its fingertip at least 0.97 of REACH of the arm's length from the shoulder): the gap is the
@@ -212,7 +214,8 @@ if PROP:
     rec = body.load(PROP, h)
 if EXTENTS:                  # a grey control keys as its version's grey previz does: with the version's extents
     if not PROP: sys.exit('figure_check: --extents goes with --proportions (the grey control of a version that has them)')
-    try: fig_rec = body.from_record(rec, h, kcast.read_extents(EXTENTS, h or body.record_height(rec)))
+    rigid = os.path.isfile(PROP) and body.rigid_parts(json.load(open(PROP)))     # (the version's model.json: a blocky one's head is a box)
+    try: fig_rec = body.from_record(rec, h, kcast.read_extents(EXTENTS, h or body.record_height(rec)), rigid)
     except kcast.CastError as e: sys.exit('figure_check: %s' % e)
     print('FIGURE CHECK extents %s (thigh_top %.4f m)' % (EXTENTS, fig_rec['thigh_top'] * (h or body.record_height(rec)) / body.H))
 if PV:
@@ -540,7 +543,7 @@ for i, st in enumerate(('both', 'left', 'right')):
 for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):
     at(t_); lo_, what = lowest_part(PARTS); pel = bw('hips')
     measure('lie.%s_lowest' % sd, lo_, '>= -0.02', lo_ >= -0.02, what)
-    over_ = meshfit.lie_float(lo_, HT) if CHAR else None       # (a grey control's thin parts hover by design)
+    over_ = meshfit.lie_float(lo_, HT) if CHAR else None       # (a grey control floats as its bound character does)
     if over_ is not None: print('FIGURE CHECK WARN lie.%s_lowest %.4f floats above the floor, past %g (reported, never a fail: %s)' % (sd, lo_, over_, what))
     d_ = (pel.xy - Vector(SPOT)).length; measure('lie.%s_pelvis_to_loc' % sd, d_, '<= 0.05', d_ <= 0.05)
 

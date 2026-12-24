@@ -4,7 +4,7 @@ map() and hand() giving back what they were given); the fits of the spike's thre
 what wrote the record (body.from_landmarks v1 by default); the fit of the mannequin's own bones lands within 2 % of each
 literal; metres and body units round-trip; map() keeps its anchors, its order and the hands inside their reach; and the
 helpers' sums (sit, walk, the walk's toe pitch, reach); the lap on the thighs' top (in reach, slid back toward the hip,
-out of reach), and the extents file (thigh_top from it, the grey radii without it, its check).
+out of reach), and the extents file (thigh_top from it, the grey radii without it, its check, the box the grey parts fill).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_body.py [-v]
 No Blender: body.py is plain Python."""
 import json, math, os, sys, unittest
@@ -285,6 +285,52 @@ class Corners(unittest.TestCase):
         self.assertEqual(body.extent_corners(body.from_record(rec, 0.9, E), 'neck'), [])
         self.assertEqual(body.extent_corners(body.from_record(rec, 0.9), 'head'), [])
         self.assertEqual(body.extent_corners(body.MANNEQUIN, 'head'), [])
+
+
+class GreyBox(unittest.TestCase):
+    def setUp(self):
+        self.rec = body.load(os.path.join(FIXTURES, 'blocky.json'), 0.9); self.k = body.H / 0.9
+
+    def ends(self, P, n):
+        """each axis of bone n's box: how far it goes before and past the bone's head (body units)"""
+        mid, axes, half = body.extent_box(P, n); dot = lambda a, b: sum(x * y for x, y in zip(a, b))
+        for i in range(3):
+            for j in range(3): self.assertAlmostEqual(dot(axes[i], axes[j]), float(i == j), delta=1e-12)       # square to each other
+        c = [dot(body._sub(mid, body.bones(P)[n][0]), a) for a in axes]
+        return axes, [(c_ - h_, c_ + h_) for c_, h_ in zip(c, half)]
+
+    def close(self, got, want):
+        for g, w in zip(got, want):
+            for a, b in zip(g, w): self.assertAlmostEqual(a, b, delta=1e-9)
+
+    def test_an_upright_bones_box_is_its_extents(self):
+        E = extents_file(0.9); E['bones']['head'].update(front=0.1, back=0.2, left=0.03, right=0.04, past_head=0.01, past_tail=0.02)
+        P = body.from_record(self.rec, 0.9, E); k = self.k
+        axes, ends = self.ends(P, 'head')
+        self.close(axes, ((1, 0, 0), (0, 1, 0), (0, 0, 1)))                                        # the figure's left, its back, up the bone
+        self.close(ends, ((-0.04 * k, 0.03 * k), (-0.1 * k, 0.2 * k), (-0.01 * k, body._bone_len(body.bones(P), 'head') + 0.02 * k)))
+
+    def test_a_foots_box_takes_its_height_from_up_and_down(self):
+        E = extents_file(0.9)
+        for s in 'LR': E['bones']['foot.' + s].update(up=0.02, down=0.06, front=0.3, back=0.3)       # front and back run along a foot: not its thickness
+        P = body.from_record(self.rec, 0.9, E); axes, ends = self.ends(P, 'foot.L')
+        self.assertGreater(axes[1][2], abs(axes[1][1]))                                             # across the foot: up
+        self.close(ends[1:2], ((-0.06 * self.k / axes[1][2], 0.02 * self.k / axes[1][2]),))         # the sole as far below the bone as measured
+
+    def test_no_box_keeps_the_grey_size(self):
+        E = extents_file(0.9); E['bones']['hips']['vertices'] = 0
+        P = body.from_record(self.rec, 0.9, E)
+        self.assertIsNone(body.extent_box(P, 'hips'))                                               # a chibi's hips: no vertex mostly theirs
+        self.assertIsNotNone(body.extent_box(P, 'spine'))
+        for Q in (body.from_record(self.rec, 0.9), body.MANNEQUIN): self.assertIsNone(body.extent_box(Q, 'spine'))
+
+    def test_rigid_changes_nothing_else(self):
+        """a rigid-parts version's P says so, only with extents; every number the moves read is the same"""
+        self.assertTrue(body.rigid_parts({'rig': {'kind': 'rigid_parts'}}))
+        for m in ({}, {'rig': None}, {'rig': {'kind': 'auto_weights'}}): self.assertFalse(body.rigid_parts(m))
+        E = extents_file(0.9); P = body.from_record(self.rec, 0.9, E, True)
+        self.assertEqual(P, dict(body.from_record(self.rec, 0.9, E), rigid=True))
+        self.assertEqual(body.from_record(self.rec, 0.9, None, True), body.from_record(self.rec, 0.9))
 
 
 class Sums(unittest.TestCase):

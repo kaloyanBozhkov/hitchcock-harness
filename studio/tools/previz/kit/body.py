@@ -22,8 +22,9 @@ more than half their weight on it. What the moves read: the thighs' front (thigh
 joint); the lie, every bone's box (extent_corners: the body's lowest point, lying); the crossed arms, the torso's front
 (spine, hips) and the arms' depth (uarm, farm). The farthest vertex each way, not a percentile: figure_check measures the
 lowest vertex and the parts' penetration by vertex, so a stray vertex the moves left out would be the one that sinks.
-Without the file the moves take the grey parts' radii (thigh_top is thigh_r). from_record(block, height, extents) turns
-it into body units, P['extents'].
+Without the file the moves take the grey parts' radii (thigh_top is thigh_r). The grey parts are drawn as thick as the
+extents too (extent_box, figures.py _fill), but no move reads how they are drawn. from_record(block, height, extents)
+turns it into body units, P['extents'].
 
     from_landmarks(L, height, fit=) -> record   rig_fit.landmarks()' dict of a T-pose mesh: the spike's joint formulas, the
                                             arms then turned to hang as the kit's (shoulder kept, lengths kept)
@@ -32,6 +33,7 @@ it into body units, P['extents'].
     mannequin_record(height=1.70) -> record    the mannequin as a record (a fitted figure with the mannequin's shape)
     load(path, height=None) -> record       a fixture (landmarks), a record, a model.json's block, or 'mannequin'
     from_record(block, height=None) -> P    body-unit proportions; height: the model's (default the record's head_top)
+    rigid_parts(model) -> bool              a model.json's rig is rigid parts (from_record's rigid: its grey head a box)
     proportions(x, height=None) -> P        a record or P as P
     check(block, height=None) -> [str]      a record's problems, one plain line each
     check_extents(E, height=None) -> [str]  an extents file's problems, one plain line each
@@ -43,6 +45,7 @@ it into body units, P['extents'].
     fold(P, x, tip) -> tip                  a fingertip moved toward its own side until within FOLD of the arm
     clear(P, preset, limb) -> offset        front, behind, wrists_front, crossed: a thick arm moved clear of the torso
     extent_corners(P, bone) -> [point]      a bone's extents as the 16 corners of a box about its rest line
+    extent_box(P, bone) -> (middle, axes, half) | None   the box a bone's grey parts fill (drawn, never planned on)
     lap(P, x) -> (tip, short)               'lap's fingertip on the thigh's top, slid back toward the hip into reach
     sit_root_z, sit_feet, walk_defaults, walk_drop, toe_pitch, reach_past   the helpers' sums"""
 import json, math
@@ -65,7 +68,7 @@ REACH = 0.98          # a hand or foot target is kept inside this much of its ch
 FOLD = 0.85           # the CLEAR presets on a thick body (fold()): the fingertips at most this much of the arm from the shoulder
 CLEAR = {'crossed': -1, 'front': -1, 'wrists_front': -1, 'behind': 1}   # the presets whose hands pass the torso: in front (-y) or behind
 # the grey figure's parts (figures.py builds them; a fitted figure's keep these radii, its thighs aside): the torso's
-# ellipsoids' radii (x, y, z) and the limbs' radii
+# ellipsoids' radii (x, y, z) and the limbs' radii. With extents they are drawn thicker (figures.py _fill); the moves keep these
 BODY = dict(chest=(0.16, 0.1, 0.14), belly=(0.135, 0.09, 0.11), pelvis=(0.15, 0.1, 0.1), uarm=0.045, farm=0.036, thigh=THIGH_R, knee=0.052, shin=0.046)
 EXTENT_KEYS = ('front', 'back', 'left', 'right', 'up', 'down', 'past_head', 'past_tail')   # an extents file's, per bone (m)
 EXTENT_TOP = ('fit', 'height', 'made', 'from', 'bones')
@@ -94,7 +97,7 @@ def _bone_len(b, n): return _len(_sub(b[n][1], b[n][0]))
 def _tup(v): return tuple(float(x) for x in v)
 
 
-def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit, extents=None):
+def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit, extents=None, rigid=False):
     """body-unit proportions from body-unit bones and the record's other numbers (extents: body units, or None: the grey
     parts' radii)"""
     hip_h = _avg(lambda s: b['thigh.' + s][0][2]); hip_x = _avg(lambda s: abs(b['thigh.' + s][0][0]))
@@ -106,7 +109,7 @@ def _derive(b, eyes, head_top, thigh_r, half_width, half_depth, source, fit, ext
                 leg=leg, shoulder_h=shoulder_h, shoulder_x=shoulder_x,
                 arm=_avg(lambda s: sum(_bone_len(b, n + s) for n in ('uarm.', 'farm.', 'hand.'))),
                 neck_h=b['neck'][0][2], head_base=hb[2], head_len=head_len, head_top=head_top,
-                thigh_r=thigh_r, half_width=half_width, half_depth=half_depth, extents=extents,
+                thigh_r=thigh_r, half_width=half_width, half_depth=half_depth, extents=extents, **({'rigid': True} if extents and rigid else {}),
                 thigh_top=_avg(lambda s: extents['thigh.' + s]['front']) if extents and all(extents['thigh.' + s]['vertices'] for s in 'LR') else thigh_r,
                 kneel_drop=_avg(lambda s: b['shin.' + s][0][2]) - KNEE_R, lie_pelvis=hip_h + 0.03,
                 head_c=(HEAD_C * head_len, 0.0), eyes=(eyes[2] - hb[2], hb[1] - eyes[1]),
@@ -202,14 +205,20 @@ def load(path, height=None):
     return d['proportions'] if 'proportions' in d else d
 
 
-def from_record(block, height=None, extents=None):
+def from_record(block, height=None, extents=None, rigid=False):
     """body-unit proportions from a record in metres at `height` (the model's; default the record's head_top), with the
-    version's extents file (metres at the same height) when it has one"""
+    version's extents file (metres at the same height) when it has one; rigid: its rig is rigid parts (rigid_parts()),
+    which only its grey head's shape reads, P['rigid'] (kept only with extents)"""
     h = float(height or block['head_top']); k = H / h
     b = {n: (_mul(_tup(block['bones'][n][0]), k), _mul(_tup(block['bones'][n][1]), k)) for n in BONES}
     E = {n: dict({k_: float(v) * k for k_, v in e.items() if k_ in EXTENT_KEYS}, vertices=int(e['vertices'])) for n, e in extents['bones'].items()} if extents else None
     return _derive(b, _mul(_tup(block['eyes']), k), float(block['head_top']) * k, float(block['thigh_r']) * k,
-                   float(block['half_width']) * k, float(block['half_depth']) * k, block.get('source', 'manual'), block.get('fit', ''), E)
+                   float(block['half_width']) * k, float(block['half_depth']) * k, block.get('source', 'manual'), block.get('fit', ''), E, rigid)
+
+
+def rigid_parts(model):
+    """whether a model.json's rig is rigid parts (path A, the blocky bodies: cut hard, their heads boxes)"""
+    return (model.get('rig') or {}).get('kind') == 'rigid_parts'
 
 
 def proportions(x, height=None):
@@ -391,6 +400,23 @@ def extent_corners(P, n):
     return [_add(_add(h, _mul(d, a)), (x_, y_, z_)) for a in (-e['past_head'], _len(_sub(t, h)) + e['past_tail'])
             for x_ in (-e['right'], e['left']) for y_ in (-e['front'], e['back']) for z_ in (-e['down'], e['up'])]
 
+
+def extent_box(P, n):
+    """the box bone n's grey parts fill (figures.py _fill; the moves plan on extent_corners() instead): (its middle, its
+    three axes, its half sizes) in body coords. The axes are square to each other: across the bone toward the figure's
+    left, across it to the back (a foot's: up), and along it. None without extents, or with no vertex on the bone (its grey
+    parts keep their own size)"""
+    e = (P.get('extents') or {}).get(n)
+    if not e or not e['vertices']: return None
+    h, t = bones(P)[n][:2]; w = _unit(_sub(t, h)); u = _unit(_sub((1.0, 0.0, 0.0), _mul(w, w[0])))
+    v = (w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0])
+    i = 1 if abs(v[1]) >= abs(v[2]) else 2                     # an upright bone's other way is front to back, a foot's down to up
+    if v[i] < 0: v = _mul(v, -1.0)
+    lo = (-e['right'], -e[('front', 'down')[i - 1]] / v[i], -e['past_head'])
+    hi = (e['left'], e[('back', 'up')[i - 1]] / v[i], _len(_sub(t, h)) + e['past_tail'])
+    mid = h
+    for a, l_, h_ in zip((u, v, w), lo, hi): mid = _add(mid, _mul(a, (l_ + h_) / 2))
+    return mid, (u, v, w), tuple((h_ - l_) / 2 for l_, h_ in zip(lo, hi))
 
 
 def lap(P, x):

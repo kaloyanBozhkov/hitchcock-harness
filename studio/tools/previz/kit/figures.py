@@ -10,7 +10,8 @@ its lengths from them (body.map() moves the mannequin's numbers onto it); the ma
 An own rig (#76: model.json rig.kind own, an animal or a creature with its own skeleton and clips) or its stand-in is no
 mannequin: figure() builds it through kit/clips.py, and each helper below hands it to clips.py at its top, which plays its
 clips (a humanoid's moves are refused there with one line); the humanoid code is untouched."""
-import bpy, json, math, os, random, sys
+import bpy, itertools, json, math, os, random, sys
+import numpy as np
 from mathutils import Vector, Matrix, Euler
 from .core import S, F, sec, mat, grey, box, cyl, ell, seg, empty, fcurve, fcurves, k
 from . import body
@@ -92,7 +93,7 @@ def figure(name, height=None, build=None, proportions=None, own=False, size=None
                   ('shin.' + s, ell(n + '-ankle' + s, (fx, 0.005, 0.075), (0.036, 0.04, 0.04), m)),
                   ('foot.' + s, ell(n + '-foot' + s, (fx, -0.05, 0.04), (0.045, 0.12, 0.04), m)),
                   ('foot.' + s, ell(n + '-toes' + s, (fx - x * 0.004, -0.145, 0.025), (0.042, 0.032, 0.022), m))]
-    if not mq: _refit(parts, FB, n)
+    if not mq: _refit(parts, FB, n); _fill(parts, P, n)
     for bone, o in parts: att(o, bone)
     T = {}
     for s, x in (('L', 1), ('R', -1)):
@@ -130,6 +131,45 @@ def _refit(parts, FB, n):
             st = Matrix.Identity(3) + Matrix([[a * b * (r - 1) for b in d0] for a in d0])
             M[fb] = Matrix.Translation(h1) @ (d0.rotation_difference(d1).to_matrix() @ st).to_4x4() @ Matrix.Translation(-h0)
         o.data.transform(o.matrix_basis.inverted() @ M[fb] @ o.matrix_basis); o.data.update()   # (not parented yet: basis is world)
+_LONG = ('uarm', 'farm', 'shin')     # the limbs whose grey parts _fill makes as thick as the extents (the thighs: _thigh)
+def _fill(parts, P, n):
+    """a figure with extents: each bone's grey parts stretched to fill its extents' box (body.extent_box), so the grey
+    figure is as thick as the character. They stay ellipsoids and round limbs: most bodies are round, and a box lies on a
+    corner they do not have. The one box is the skull of a rigid-parts version (P.rigid: path A, the blocky bodies).
+    The torso, the head, a hand and a foot fill their box as one shape; an arm's or a shin's parts each fill its width and
+    depth and keep their lengths, so the joints stay round. The ears and the nose end at the head's box, the face as far
+    behind the nose's tip as it was; the head goes no lower than it did (long hair hangs below it, and its eyes would sink
+    with the box). A bone with no vertex keeps its parts, and so does a thigh (_thigh() made it as thick as the body).
+    The moves never read these shapes: each part keeps the mesh it had as o['plan'], and _lowest() measures that, so how
+    a figure is drawn never changes its keys"""
+    of = {}
+    for b, o in parts: of.setdefault('uarm.' + o.name[-1] if o.name.startswith(n + '-shoulder') else b, []).append(o)   # (as _refit)
+    is_ = lambda o, *names: o.name[len(n) + 1:].startswith(names)
+    for b, objs in of.items():
+        box_ = body.extent_box(P, b)
+        if box_ is None or b.startswith('thigh'): continue
+        mid, ax, half = (np.array(v) for v in box_); a, z = ax @ mid - half, ax @ mid + half     # the box, along its own axes
+        for group in [[o] for o in objs] if b[:-2] in _LONG else [objs]:
+            co = [(o, _co(o) @ ax.T) for o in group]
+            main = np.concatenate([c for o, c in co if not is_(o, 'ear', 'nose')]); lo, hi = main.min(0), main.max(0)
+            to, end = a.copy(), z.copy()
+            if b == 'head': to[1:] = a[1] + lo[1] - min(c[:, 1].min() for o, c in co if is_(o, 'nose')), lo[2]
+            if b[:-2] in _LONG: to[2], end[2] = lo[2], hi[2]
+            for o, c in co:
+                c = to + (c - lo) * (end - to) / (hi - lo)
+                if is_(o, 'nose'): c[:, 1] += a[1] - c[:, 1].min()
+                if is_(o, 'earL'): c[:, 0] += z[0] - c[:, 0].max()
+                if is_(o, 'earR'): c[:, 0] += a[0] - c[:, 0].min()
+                o['plan'] = o.data; o.data = o.data.copy()
+                if P.get('rigid') and is_(o, 'skull'):
+                    c = np.array(list(itertools.product(*zip(c.min(0), c.max(0)))))
+                    o.data.clear_geometry(); o.data.from_pydata(c.tolist(), [], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
+                o.data.vertices.foreach_set('co', (c @ ax).astype(np.float32).ravel())
+                o.data.transform(o.matrix_basis.inverted()); o.data.update()
+def _co(o):
+    """a grey part's vertices in body coords, before it rides its bone: (n, 3)"""
+    co = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get('co', co)
+    m = np.array(o.matrix_basis); return co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
 def _body(x):
     """the figure's proportions (body units, kit/body.py): its own, else the mannequin's"""
     return FIGS.get(_fig(x)[0].name, {}).get('body') or body.MANNEQUIN
@@ -147,14 +187,15 @@ def girth(fig, wide, deep):
         if nm.startswith(_TORSO): ax = None
         elif nm.startswith(_LIMBS): ax = body.bones(_body(arm)).get(o.parent_bone)
         else: continue
-        if nm.startswith(('-shoulder', '-elbow', '-knee')):          # a joint ball: about its own centre
-            c_ = sum((v.co for v in o.data.vertices), Vector()) / max(1, len(o.data.vertices)); ax = ((c_.x, c_.y, c_.z), (c_.x, c_.y, c_.z + 1))
-        h_, t_ = (Vector((0, 0, 0)), Vector((0, 0, 1))) if ax is None else (Vector(ax[0]), Vector(ax[1]))
-        d_ = (t_ - h_); d_ = d_.normalized() if d_.length > 1e-6 else Vector((0, 0, 1))
-        for v in o.data.vertices:
-            p_ = h_ + d_ * (v.co - h_).dot(d_); r_ = v.co - p_     # the point on the bone's line, and the offset from it
-            v.co = p_ + Vector((r_.x * wide, r_.y * deep, r_.z))
-        o.data.update()
+        for me in filter(None, (o.data, o.get('plan'))):             # a filled part's mesh for the moves too (_fill)
+            if nm.startswith(('-shoulder', '-elbow', '-knee')):      # a joint ball: about its own centre
+                c_ = sum((v.co for v in me.vertices), Vector()) / max(1, len(me.vertices)); ax = ((c_.x, c_.y, c_.z), (c_.x, c_.y, c_.z + 1))
+            h_, t_ = (Vector((0, 0, 0)), Vector((0, 0, 1))) if ax is None else (Vector(ax[0]), Vector(ax[1]))
+            d_ = (t_ - h_); d_ = d_.normalized() if d_.length > 1e-6 else Vector((0, 0, 1))
+            for v in me.vertices:
+                p_ = h_ + d_ * (v.co - h_).dot(d_); r_ = v.co - p_     # the point on the bone's line, and the offset from it
+                v.co = p_ + Vector((r_.x * wide, r_.y * deep, r_.z))
+            me.update()
     arm['build'] = [round(wide, 3), round(deep, 3)]
 def fix_scaled_builds():
     """a figure whose armature was scaled unevenly (x or y unlike z) to make it broader: the scale made even again and the
@@ -403,8 +444,9 @@ def kneel(fig, t, loc, facing, style='both', hands='side', lean=0.0, floor=0.0):
     if hands: globals()['hands'](arm, t, hands)
     pose_bone(arm, 'spine', f, lean)
 def _lowest(arm, f):
-    """the body's lowest world z at FRAME f: its grey parts' vertices (hidden in the beauty pass, still there) and, for a
-    pinned model with extents, each bone's box (body.extent_corners), so the grey previz and the bound character key alike"""
+    """the body's lowest world z at FRAME f: its grey parts' vertices (hidden in the beauty pass, still there; a part
+    _fill() stretched, its mesh before that) and, for a pinned model with extents, each bone's box (body.extent_corners),
+    so the grey previz and the bound character key alike"""
     e = _rig(arm, f)
     if e is None: S.sc.frame_set(f); e = arm
     P = _body(arm); mw = e.matrix_world; low = math.inf
@@ -415,7 +457,7 @@ def _lowest(arm, f):
         if o.type != 'MESH' or o.parent_type != 'BONE': continue
         pb = e.pose.bones[o.parent_bone]
         M = mw @ pb.matrix @ Matrix.Translation((0, pb.bone.length, 0)) @ o.matrix_parent_inverse @ o.matrix_basis
-        low = min(low, min((M @ v.co).z for v in o.data.vertices))
+        low = min(low, min((M @ v.co).z for v in (o.get('plan') or o.data).vertices))
     return low
 def lie(fig, t, loc, heading, side='back', floor=0.0):
     """lying at t: loc = (x, y) of the pelvis, heading = compass deg the head points, side 'back'|'front'|'left'|'right' (the side DOWN).
