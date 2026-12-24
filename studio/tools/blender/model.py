@@ -111,7 +111,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'previz'))
 import style as styles
-from schema import CID, TAG, RIG_KINDS, day, character_id, Leaf, REQUIRED, number, integer, text, one_of, flag, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json, parse, replace_whole, Changed
+from schema import CID, TAG, RIG_KINDS, day, character_id, Leaf, REQUIRED, number, integer, text, one_of, flag, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json, parse, replace_whole, locked, Changed
 from kit.film import Film                                       # plain Python outside Blender
 from kit import body as bodies                                  # the proportions record's check (plain Python)
 
@@ -120,7 +120,7 @@ SLUG = styles.STYLE_ID                                          # a library id a
 VERSION_DIR = re.compile(r'^v([1-9]\d*)$')
 IMPORT = os.path.join('check', 'import.json')                   # an import's facts (import_model.py); an own rig's bones and actions
 EXTENTS = os.path.join('check', 'extents.json')                 # a rigged version's bone extents (rig.py --extents; kit/cast.py reads them)
-PART_DIR = re.compile(r'^\.v([1-9]\d*)\.part-(\d+)$')             # an import building v<N> (import_model.py)
+PART_DIR = re.compile(r'^\.(?:v[1-9]\d*|bench|source)\.part-(\d+)$')   # what a run (its process) is still building: v<N>, a bench, a source file's copy
 PICK = re.compile(r'^pick-model(?:-v([1-9]\d*))?\.png$')        # a model's turntable picked; never the sheet's pick.png
 LIBRARY_REF = r'library:[a-z0-9][a-z0-9-]*@v[1-9]\d*'
 FROM = re.compile(f'^{LIBRARY_REF}$')
@@ -650,15 +650,20 @@ def _alive(pid):
     return True
 
 
+def _clear_dead(d):
+    """d's part folders whose process is gone (a failed run's) removed; one still building is left alone."""
+    for name in os.listdir(d) if os.path.isdir(d) else ():
+        m = PART_DIR.fullmatch(name)
+        if m and int(m.group(1)) != os.getpid() and not _alive(int(m.group(1))):
+            shutil.rmtree(os.path.join(d, name), ignore_errors=True)
+
+
 def reserve_version(film, cid):
     """The version an import builds next: the one after the highest v<N> in cast/<cid>-<name>/model/ (1 when there is
     none). A part folder (.v<N>.part-<pid>, an import still building) is not a version; one whose process is gone is
     removed (a failed run's). NoModel when the film has no one cast folder of cid."""
     d = _cast_dir(film, cid)
-    for name in os.listdir(d) if os.path.isdir(d) else ():
-        m = PART_DIR.fullmatch(name)
-        if m and int(m.group(2)) != os.getpid() and not _alive(int(m.group(2))):
-            shutil.rmtree(os.path.join(d, name), ignore_errors=True)
+    _clear_dead(d)
     return max(versions(d), default=0) + 1
 
 
@@ -1485,11 +1490,6 @@ def _unlinked(folder, path):
     return not inner.startswith('..') and os.path.realpath(path) == os.path.join(os.path.realpath(folder), inner)
 
 
-def _bench_refusal(folder, bench):
-    return (f'refused: {rel(bench, folder)}/ is not a folder of the model\'s own (a symbolic link on the way, or a file); a '
-            'bench lives inside the model\'s folder')
-
-
 def bench_folder(folder):
     """<model>/bench, the model's bench. NoModel when there is none; ModelError when it is not a folder of the model's
     own (a symbolic link, or a file)."""
@@ -1497,7 +1497,8 @@ def bench_folder(folder):
     if not os.path.lexists(bench):
         raise NoModel(f'{os.path.basename(os.path.abspath(folder))} has no bench yet; model.py bench makes it')
     if not os.path.isdir(bench) or not _unlinked(folder, bench):
-        raise ModelError(_bench_refusal(folder, bench))
+        raise ModelError(f'refused: {BENCH}/ is not a folder of the model\'s own (a symbolic link on the way, or a file); a '
+                         'bench lives inside the model\'s folder')
     return bench
 
 
@@ -1507,10 +1508,16 @@ def bench_tag(name):
     return tag if TAG.fullmatch(tag) else 'MODEL'
 
 
+def _one_line(s):
+    """s with every run of spaces and line breaks as one space: words that cannot start a line of their own in a brief."""
+    return ' '.join(s.split())
+
+
 def _bench_files(meta, height, fal_cap):
-    """The bench's files but its frozen style and work file, as {path in the bench: text}."""
-    name, tag, title = meta['name'], bench_tag(meta['name']), f'Workshop · {meta["name"]}'
-    asked = meta['rounds'][0]['asked']
+    """The bench's files but its frozen style and work file, as {path in the bench: text}. The name and the brief are the
+    owner's words: on one line in the markdown (a "fal budget" line in them would set the cap), a literal in spec.py."""
+    name, asked = _one_line(meta['name']), meta['rounds'][0]['asked']
+    tag, title = bench_tag(name), f'Workshop · {name}'
     spec = {BENCH_CID: {'name': name, 'desc': asked, 'instruction': '',
                         'text': (f'This is how I look and this is how I sound. My name is {name}, and this is my voice, '
                                  'calm and clear. I say it once, slowly, so that you can hear every word I say.')}}
@@ -1528,15 +1535,15 @@ It is never in films.txt, never cast and never released.
 - fal budget: €{fal_cap} (the setup default)
 
 ## Cast
-- **{BENCH_CID} {name}** (tag {tag}, {n(height)} m): {asked}
+- **{BENCH_CID} {name}** (tag {tag}, {n(height)} m): {_one_line(asked)}
 """,
         os.path.join('previz', 'film.json'): js({'title': title, 'ratio': '16:9', 'fps': 24, 'res': 540,
                                                  'cast': {tag: {'height': height, 'name': name}}}),
         os.path.join('blender', 'cast.json'): js({'cast': {tag: {'cid': BENCH_CID, 'version': 1}}}),
         'spend.md': f'# Spend · {title}\n\nfal budget: €{fal_cap}. One line per paid job, written when it is submitted; '
                     f'a blocked job at 0.\n\n{SPEND_TABLE}',
-        os.path.join('voices', 'spec.py'): (f'"""{title}: the bench\'s tables for the voice scripts (tools/voices/'
-                                            f'spec_template.py), written by model.py bench."""\n\nTITLE = {title!r}\n\n'
+        os.path.join('voices', 'spec.py'): ('"""The bench\'s tables for the voice scripts (tools/voices/spec_template.py), '
+                                            f'written by model.py bench."""\n\nTITLE = {title!r}\n\n'
                                             f'SPEC = {spec!r}\n\nLINES = []\n'),
     }
 
@@ -1546,14 +1553,13 @@ def make_bench(folder, height=None):
     and moved into place, so a failure leaves nothing. It holds brief.md (on Blender in the model's style, voices on
     fal, the fal budget), blender/style.json (frozen), previz/film.json (one tag, the model's name in capitals, at
     height), blender/cast.json (the tag pinned to C01 v1, for import_model.py's height), spend.md, voices/spec.py
-    (C01's candidate text) and the empty work file cast/C01-<id>/model/source/<id>-work.blend. NoModel, ModelError."""
+    (C01's candidate text) and the empty work file cast/C01-<id>/model/source/<id>-work.blend. When another run made the
+    bench meanwhile, that one is returned. NoModel, ModelError."""
     meta, _, _ = _library(folder)
     folder = os.path.abspath(folder)
     bench = os.path.join(folder, BENCH)
     if os.path.lexists(bench):
-        if not os.path.isdir(bench) or not _unlinked(folder, bench):
-            raise ModelError(_bench_refusal(folder, bench))
-        return bench, False
+        return bench_folder(folder), False
     if height is None or not SCHEMA['height'].ok(height):
         raise ModelError(f'refused: a new bench needs --height <m>, {SCHEMA["height"].want} (got {got(height)}): the '
                          'model\'s standing height, which import_model.py scales it to')
@@ -1567,6 +1573,7 @@ def make_bench(folder, height=None):
         raise ModelError(f'refused: the fal settings cannot be read: {e}') from None
     part = os.path.join(folder, f'.{BENCH}.part-{os.getpid()}')
     try:
+        _clear_dead(folder)
         for name, text in _bench_files(meta, height, fal_cap).items():
             path = os.path.join(part, name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1579,6 +1586,11 @@ def make_bench(folder, height=None):
         os.makedirs(source)
         shutil.copyfile(WORK, os.path.join(source, f'{meta["id"]}-work.blend'))
         os.rename(part, bench)
+    except OSError as e:
+        shutil.rmtree(part, ignore_errors=True)
+        if os.path.lexists(bench):                                # another run made it meanwhile
+            return bench_folder(folder), False
+        raise ModelError(f'refused: {BENCH}/ could not be made ({e}); nothing written') from None
     except BaseException:
         shutil.rmtree(part, ignore_errors=True)
         raise
@@ -1604,14 +1616,59 @@ def _unchecked(data):
             if not (v == 'pass' or (v == 'n/a' and (prop or (own and c == 'proportions'))))]
 
 
+def _missing_from_library(folder, d, data):
+    """The source files a bench record names that are not in the model's source/ yet, as [(the bench's, the library's)] (d:
+    the bench's model/). ModelError when either is reached through a symbolic link, or the library's has other content."""
+    out = []
+    for key, name in sources(data):
+        have, dest = os.path.join(d, 'source', name), os.path.join(folder, 'source', name)
+        for path in (have, dest):
+            if not _unlinked(folder, path):
+                raise ModelError(f'refused: {rel(path, folder)} ({key}) is reached through a symbolic link; a model holds its '
+                                 'own files (copy it in)')
+        if not os.path.lexists(dest):
+            out.append((have, dest))
+        elif not os.path.isfile(dest) or file_sum(dest) != file_sum(have):
+            raise ModelError(f'refused: source/{name} ({key}) is in the library model already, with other content; '
+                             'rename the file in the bench and import it again')
+    return out
+
+
+def _move_in(folder, d, data, part, staged, target):
+    """The staged source files the library has not got linked into source/, never over another file, and the part folder
+    moved into place as target: onto nothing or an empty folder (the Mac's own files are taken out), so os.rename fails
+    when anything else is there. A failure takes out what was added. Under meta.json's lock, so that no other publish
+    counts on a source file this one takes out again. OSError, Changed, ModelError."""
+    source, added = os.path.join(folder, 'source'), []
+    with locked(os.path.join(folder, META_FILE)):
+        made = not os.path.isdir(source)
+        try:
+            for _, dest in _missing_from_library(folder, d, data):    # again: another publish may have run meanwhile
+                os.makedirs(source, exist_ok=True)
+                os.link(os.path.join(staged, os.path.basename(dest)), dest)
+                added.append(dest)
+            for x in os.listdir(target) if os.path.isdir(target) else ():
+                if JUNK.match(x):
+                    os.remove(os.path.join(target, x))
+            os.rename(part, target)
+        except BaseException:
+            for dest in added:
+                os.remove(dest)
+            if made and os.path.isdir(source):
+                os.rmdir(source)
+            raise
+
+
 def publish_bench(folder, k):
     """Bench C01 v<k> copied into the model's open version v<n> (made when it is not there yet), as (n, k): its files as
     they are, the .blend named <id>-model-v<n>.blend, model.json's id and version rewritten (every other key as it
-    was), check/bench.json written {bench_version, from, at, sha256 of the bench .blend}, and the source files the
-    record names copied into the model's source/. Built whole beside v<n> and moved into place. Refused, with nothing
-    written, unless the last round is open, v<n>/ is empty, the bench is the model's own, bench v<k> holds no symbolic
-    link, its model.json passes the check (the folder check, and meta.json's type and style) and its proportions,
-    weights and mouth checks pass, and each source file is not in source/ with other content. NoModel, ModelError."""
+    was), check/bench.json written {bench_version, from, at, sha256 of the .blend}, and the source files the
+    record names copied into the model's source/. Built whole beside v<n> and moved into place (_move_in). Refused, with
+    nothing written, unless the last round is open, v<n>/ is empty, the bench is the model's own, bench v<k> holds no
+    symbolic link, its model.json passes the check (the folder check, and meta.json's type and style) and its
+    proportions, weights and mouth checks pass, and each source file is reached through no symbolic link and is not in
+    source/ with other content. A failure on the way, or a file that appears in v<n>/ meanwhile, is refused too and
+    leaves the model as it was. NoModel, ModelError."""
     meta, state, _ = _library(folder)
     _refuse_unless_open(state)
     folder, n = os.path.abspath(folder), state['lockedThrough'] + 1
@@ -1642,39 +1699,31 @@ def publish_bench(folder, k):
                                     or any(not JUNK.match(x) for x in os.listdir(target))):
         raise ModelError(f'refused: v{n}/ holds files already{_published_from(target)}; publish never writes over a '
                          f'version: hand it in, or take its files out first')
-    copies = []
-    for key, name in sources(data):
-        have, dest = os.path.join(d, 'source', name), os.path.join(folder, 'source', name)
-        if os.path.lexists(dest) and (os.path.islink(dest) or file_sum(dest) != file_sum(have)):
-            raise ModelError(f'refused: source/{name} ({key}) is in the library model already, with other content; '
-                             'rename the file in the bench and import it again')
-        if not os.path.lexists(dest):
-            copies.append((have, dest))
+    _missing_from_library(folder, d, data)                        # refused before anything is written
     with open(path, encoding='utf-8') as fh:
         record = dict(json.load(fh), id=meta['id'], version=n)        # the keys in their places
-    blend = os.path.join(src, f'{BENCH_CID}-model-v{k}.blend')
-    stamp_ = {'bench_version': k, 'from': rel(src, folder), 'at': now(), 'sha256': file_sum(blend)}
-    part = os.path.join(folder, f'.v{n}.part-{os.getpid()}')
+    part, staged = (os.path.join(folder, f'.{x}.part-{os.getpid()}') for x in (f'v{n}', 'source'))
     try:
+        _clear_dead(folder)
         shutil.copytree(src, part, ignore=lambda _, names: [x for x in names if JUNK.match(x)])
-        os.rename(os.path.join(part, os.path.basename(blend)), os.path.join(part, f'{meta["id"]}-model-v{n}.blend'))
+        blend = os.path.join(part, f'{meta["id"]}-model-v{n}.blend')
+        os.rename(os.path.join(part, f'{BENCH_CID}-model-v{k}.blend'), blend)
+        stamp_ = {'bench_version': k, 'from': rel(src, folder), 'at': now(), 'sha256': file_sum(blend)}   # the copy's
         for name, out in (('model.json', record), (BENCH_JSON, stamp_)):
             os.makedirs(os.path.dirname(os.path.join(part, name)), exist_ok=True)
             with open(os.path.join(part, name), 'w', encoding='utf-8') as fh:
                 fh.write(json.dumps(out, indent=1, ensure_ascii=False) + '\n')
-        for have, dest in copies:
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            with open(have, 'rb') as a, open(dest, 'xb') as b:
-                shutil.copyfileobj(a, b)
-        for x in os.listdir(target) if os.path.isdir(target) else ():
-            os.remove(os.path.join(target, x))                    # the Mac's own files, nothing else (above)
-        os.rename(part, target)                                   # onto the empty open folder, or a new one
+        os.mkdir(staged)
+        for _, name in sources(data):
+            shutil.copyfile(os.path.join(d, 'source', name), os.path.join(staged, name))
+        _move_in(folder, d, data, part, staged, target)
     except OSError as e:
-        shutil.rmtree(part, ignore_errors=True)
         raise ModelError(f'refused: v{n}/ could not be written ({e}); nothing published') from None
-    except BaseException:
-        shutil.rmtree(part, ignore_errors=True)
-        raise
+    except Changed as e:
+        raise ModelError(f'refused: {e}') from None
+    finally:
+        for x in (part, staged):                                  # part is v<n>/ by now, unless it failed
+            shutil.rmtree(x, ignore_errors=True)
     return n, k
 
 

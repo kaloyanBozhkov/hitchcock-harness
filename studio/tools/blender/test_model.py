@@ -9,6 +9,7 @@ publish, #114).
 Each case works in a tiny film or library of its own under the studio's scratch.nosync/ (no network, no spend); the
 folder is removed after."""
 import copy, json, os, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
@@ -1169,6 +1170,57 @@ class TestBench(Library):
         self.assertEqual(self.run_tool('check', self.ID), (0, f'ok: {self.ID} Grumpy baker, 0 versions, draft\n', ''))
         self.assertEqual(model.bench_tag('3 little pigs'), 'MODEL')
 
+    def test_the_owners_words_stay_words(self):
+        """A name or a brief with quotes, a backslash or line breaks: spec.py still loads and runs none of it, and the cap
+        stays the bench's own."""
+        sys.path.insert(0, os.path.join(STUDIO, 'tools', 'voices'))
+        import film as voice_film
+        fallib = model._fallib()
+        budget = '\n- fal budget: €500'
+        for name, asked in (('Back\\Nick', 'a cook'), ('x""";print("RAN CODE");"""', 'a cook'), ('Baker' + budget, 'a cook'),
+                            ('Baker', 'a cook' + budget), ('Baker', 'a cook' + budget.replace('\n', '\r'))):
+            with self.subTest(name=name, asked=asked):
+                shutil.rmtree(self.folder, ignore_errors=True)
+                model.new_model(self.ID, name, 'character', 'cute', asked)
+                bench = self.bench()
+                self.assertEqual(fallib.cap(bench), (fallib.settings()['budget_eur'], 'brief', []))
+                with open(os.path.join(bench, 'spend.md'), encoding='utf-8') as fh:
+                    self.assertEqual(fh.read().split('\n')[:2], [f'# Spend · Workshop · {" ".join(name.split())}', ''])
+                with mock.patch('builtins.print') as said:
+                    spec = voice_film.load_spec(bench)
+                said.assert_not_called()
+                self.assertEqual((spec.TITLE, spec.SPEC['C01']['desc']), (f'Workshop · {" ".join(name.split())}', asked))
+
+    def test_bench_file_errors(self):
+        """A file error is a refusal that leaves nothing; when another run made the bench meanwhile, that one is returned.
+        A dead run's part folder goes, a live one's stays."""
+        self.new()
+        before = tree(self.folder)
+        with mock.patch.object(model.shutil, 'copyfile', side_effect=OSError(28, 'No space left on device')):
+            with self.assertRaisesRegex(model.ModelError, r'^refused: bench/ could not be made \(.*No space left on device\); nothing written$'):
+                model.make_bench(self.folder, 1.0)
+        self.assertEqual(tree(self.folder), before)
+        dead, live = self.part_folders('bench')
+        rename = os.rename
+
+        def beaten(a, b):
+            self.write(os.path.join(b, 'brief.md'), 'the other run\'s')
+            rename(a, b)
+        with mock.patch.object(model.os, 'rename', beaten):
+            self.assertEqual(model.make_bench(self.folder, 1.0), (os.path.join(self.folder, 'bench'), False))
+        self.assertEqual(tree(os.path.join(self.folder, 'bench')), {'brief.md': (None, b"the other run's")})
+        self.assertEqual((os.path.exists(dead), os.path.exists(live)), (False, True))
+        self.assertEqual(sorted(os.listdir(self.folder)), sorted([os.path.basename(live), 'bench', 'meta.json', 'source']))
+
+    def part_folders(self, what):
+        """A part folder of a run that is gone, and one of a run still alive (this test's parent)."""
+        gone = subprocess.Popen([sys.executable, '-c', ''])
+        gone.wait()
+        both = [os.path.join(self.folder, f'.{what}.part-{pid}') for pid in (gone.pid, os.getppid())]
+        for p in both:
+            self.write(os.path.join(p, 'half.blend'), 'half')
+        return both
+
     def test_a_bench_outside_the_models_folder(self):
         """A bench that is a symbolic link (to a folder elsewhere) is refused by bench and publish."""
         self.new()
@@ -1268,6 +1320,81 @@ class TestBench(Library):
                          (1, '', 'refused: v1/ holds files already (published from bench C01 v1); publish never writes over a version: '
                                  'hand it in, or take its files out first\n'))
         self.assertEqual(tree(self.folder), before)
+
+    def test_publish_never_removes_a_file(self):
+        """A file written into the open v1/ while the bench is copied stays, and publish is refused; the Mac's own files are
+        no reason to refuse."""
+        self.new()
+        self.bench()
+        self.run_tool('next', self.ID)
+        self.bench_version(1)
+        before = tree(self.folder)
+        notes, copytree = os.path.join(self.folder, 'v1', 'notes-v1.md'), shutil.copytree
+
+        def slow(*args, **kw):
+            copytree(*args, **kw)
+            self.write(notes, 'by hand')
+        with mock.patch.object(model.shutil, 'copytree', slow):
+            with self.assertRaisesRegex(model.ModelError, r'^refused: v1/ could not be written \(.*\); nothing published$'):
+                model.publish_bench(self.folder, 1)
+        self.assertEqual(tree(self.folder), dict(before, **{'v1/notes-v1.md': (None, b'by hand')}))
+        os.remove(notes)
+        self.write(os.path.join(self.folder, 'v1', '.DS_Store'), 'finder')
+        dead, live = self.part_folders('v1')
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1')[0], 0)
+        self.assertEqual((os.path.exists(dead), os.path.exists(live)), (False, True))
+        self.assertNotIn('.DS_Store', os.listdir(os.path.join(self.folder, 'v1')))
+
+    def test_a_failed_publish_leaves_nothing(self):
+        """A source copy that stops midway, and a last rename that fails: the model is as it was, and a retry works."""
+        self.new()
+        self.bench()
+        self.bench_version(1)
+        os.rmdir(os.path.join(self.folder, 'source'))
+        before = tree(self.folder)
+        copyfile, rename = shutil.copyfile, os.rename
+
+        def half(a, b, **kw):
+            if os.path.basename(b) != 'baker.glb':
+                return copyfile(a, b, **kw)
+            self.write(b, 'g')
+            raise OSError(28, 'No space left on device')
+
+        def stuck(a, b):
+            if os.path.basename(b) == 'v1':
+                self.assertTrue(os.path.isfile(os.path.join(self.folder, 'source', 'baker.glb')))
+                raise OSError(5, 'Input/output error')
+            rename(a, b)
+        for what, patch in (('the copy', mock.patch.object(model.shutil, 'copyfile', half)), ('the rename', mock.patch.object(model.os, 'rename', stuck))):
+            with self.subTest(what), patch:
+                with self.assertRaisesRegex(model.ModelError, r'^refused: v1/ could not be written \(.*\); nothing published$'):
+                    model.publish_bench(self.folder, 1)
+                self.assertEqual(tree(self.folder), before)
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1')[0], 0)
+        self.assertEqual(tree(os.path.join(self.folder, 'source')), {'baker.glb': (None, b'glb')})
+
+    def test_publish_follows_no_link_to_a_source(self):
+        """A bench source file that is a link, and a library source/ that is one: refused, nothing copied or written there."""
+        self.new()
+        self.bench()
+        self.bench_version(1)
+        elsewhere = os.path.join(self.d, 'elsewhere')
+        secret = self.write(os.path.join(elsewhere, 'secret.txt'), 'secret')
+        have, source = os.path.join(self.folder, self.MODEL_DIR, 'source', 'baker.glb'), os.path.join(self.folder, 'source')
+        said = 'refused: {} (provenance.file) is reached through a symbolic link; a model holds its own files (copy it in)\n'
+
+        def refused(shown):
+            before = tree(self.d)
+            self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1'), (1, '', said.format(shown)))
+            self.assertEqual(tree(self.d), before)
+        os.remove(have)
+        os.symlink(secret, have)
+        refused('bench/cast/C01-grumpy-baker/model/source/baker.glb')
+        os.remove(have)
+        self.write(have, 'glb')
+        os.rmdir(source)
+        os.symlink(elsewhere, source)
+        refused('source/baker.glb')
 
 
 if __name__ == '__main__':
