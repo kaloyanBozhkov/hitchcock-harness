@@ -53,7 +53,7 @@ if in_repo "$PY_REAL"; then warn "python3 on your PATH runs a Python inside the 
 # runner.py as the last commit has it; scripts/blender-runner/ must be that commit's
 GIT="$(command -v git || true)"
 [ -n "$GIT" ] && ! in_repo "$(real "$GIT")" || { warn "no git outside the repo on your PATH; nothing installed"; exit 1; }
-{ [ -d "$ROOT/.git" ] && [ ! -L "$ROOT/.git" ]; } || { warn "the repo's .git is not a real folder; nothing installed"; exit 1; }
+{ [ -d "$ROOT/.git" ] && [ ! -L "$ROOT/.git" ]; } || { warn "the repo's .git is not a real folder (in a git worktree? run the main checkout's install.sh); nothing installed"; exit 1; }
 G() { env GIT_DIR="$ROOT/.git" GIT_WORK_TREE="$ROOT" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_PAGER=cat GIT_OPTIONAL_LOCKS=0 "$GIT" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

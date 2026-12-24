@@ -27,6 +27,12 @@ The sandbox can write anything in the repo folder, ignored files included, so no
     starting with ~ or .) must, with every link followed, land inside the repo or inside HH_RUNNER_ASSETS (studio/assets'
     real place, when it is a link to another disk), and the program gets that real path; a URL or protocol
     (`name:...`) is refused;
+  - a job from a git worktree (below) runs only when the worktree is a real folder <repo>/.claude/worktrees/<name>, reached
+    through no link, that the repo's own .git knows (.git/worktrees/<name>, a real folder whose gitdir file names that
+    place and whose commondir is that .git). The runner reads that itself and names every folder to git: the worktree was made in the sandbox, so the
+    paths git wrote are the sandbox's, and `git worktree list` here would call it gone. All of the rules above then hold
+    for the worktree in the repo's place: studio/tools/ is its own last commit's, and its files stay inside it (or
+    HH_RUNNER_ASSETS, when that neither holds the repo nor is inside it), never the main checkout or another worktree;
   - a job file is at most 256 KB, with at most 256 arguments of at most 4096 characters; more than 50 jobs waiting are
     refused from the 51st; done/ keeps the newest 200 jobs. A refusal names the rule, never the value.
 
@@ -36,12 +42,15 @@ a job runs). Each job adds one JSON line to harness/blender-runner.log: when, it
 (cut at 200 characters), its exit and seconds.
 
 A job: {"id": "[a-z0-9-]{1,64}" (its file's name), "tool": "blender" | "rhubarb" | "ffprobe", "script": (Blender only),
-"args": [strings], "timeout_s": 900 (at most 3600)}. Each job runs in the repo folder, in a process group of its own:
+"args": [strings], "timeout_s": 900 (at most 3600)}. From a git worktree the tool is "<tool>@<worktree>" (#120): a runner
+from before that knows no such tool and refuses it, so it never runs the job on the main checkout instead; `"worktrees":
+true` in the heartbeat says this runner takes them. Its log line also has "worktree", and its Blender runs share the main
+checkout's render slots and memory check. Each job runs in the repo folder (or its worktree), in a process group of its own:
 past timeout_s the group is stopped (TERM, then KILL 5 s later), and what is left of it when the job ends is killed too
 (best effort: a process that starts a group of its own escapes). result.json: {exit, signal, started, finished, seconds,
 refused?, timed_out?, stopped?, error?, stdout_tail, stderr_tail}; the tails are the last 8 KB of each log. A job left in
 running/ by a runner that stopped is moved to done/ at the next start, marked "lost". Standard library only, Python 3.9+."""
-import fcntl, hashlib, json, os, re, shutil, signal, stat, subprocess, sys, time
+import collections, fcntl, hashlib, json, os, re, shutil, signal, stat, subprocess, sys, time
 
 ID = re.compile(r'[a-z0-9-]{1,64}')
 TOOLS = ('blender', 'rhubarb', 'ffprobe')
@@ -75,6 +84,11 @@ RHUBARB_FLAGS.update({'-f': re.compile(r'tsv|xml|json|dat'), '--exportFormat': r
                       '--extendedShapes': re.compile(r'[A-Z]{0,8}'), '-d': PATH, '--dialogFile': PATH, '--threads': NUM,
                       '--datFrameRate': NUM, '--consoleLevel': re.compile(r'trace|debug|info|warning|error|fatal')})
 REPO = ROOTS = None                                         # set by configure()
+WORKTREE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}')   # one folder name, never . or .. or a path
+WORKTREES = os.path.join('.claude', 'worktrees')            # where a job's worktree may be (Claude Code makes them there)
+# the checkout a job runs in: its folder, the git folder with its HEAD and index, the roots its files may be in, its name
+# in a refusal
+Checkout = collections.namedtuple('Checkout', 'root git_dir roots what')
 
 
 class Refused(Exception):
@@ -230,14 +244,46 @@ def prune(q):
 
 
 def beat(q, job_id):
-    try: write_new('heartbeat', q.jobs, json.dumps(dict(at=now(), pid=os.getpid(), job=job_id)).encode())
+    try: write_new('heartbeat', q.jobs, json.dumps(dict(at=now(), pid=os.getpid(), job=job_id, worktrees=True)).encode())
     except OSError: pass
 
 
 # ---- what a job may run
 
-def in_roots(path):
-    return any(inside(path, r) for r in ROOTS)
+def in_roots(path, roots=None):
+    return any(inside(path, r) for r in roots or ROOTS)
+
+
+def main_checkout():
+    return Checkout(REPO, os.path.join(REPO, '.git'), ROOTS, 'repo')
+
+
+def real_folder(path):
+    """whether a path under REPO is a folder, with no link anywhere on the way"""
+    return os.path.realpath(path) == path and os.path.isdir(path)
+
+
+def worktree(name):
+    """the git worktree a job names, or Refused. The paths in its .git file and in the repo's record of it are the
+    sandbox's, so neither is ever followed: both folders are found by the name, and the record must be for that place."""
+    if not WORKTREE.fullmatch(name): raise Refused('a worktree is named by its folder under .claude/worktrees/')
+    root = os.path.join(REPO, WORKTREES, name)
+    git_dir = os.path.join(REPO, '.git', 'worktrees', name)
+    if not real_folder(root): raise Refused('no such worktree: it must be a real folder under .claude/worktrees/, with no link on the way')
+    if read_file(os.path.join(root, '.git'), None, tail=True) is None: raise Refused("that folder is not a git worktree (its .git is not a plain file)")
+    if not real_folder(git_dir): raise Refused("the repo's .git has no such worktree")
+    place = (read_file(os.path.join(git_dir, 'gitdir'), None, tail=True) or b'').rstrip(b'\n')
+    if not place.endswith(os.fsencode(os.path.join(os.sep, WORKTREES, name, '.git'))): raise Refused("the repo's .git has that worktree in another place")
+    # where git finds that record's commits and branches: always the .git it is in, as git itself writes it
+    if (read_file(os.path.join(git_dir, 'commondir'), None, tail=True) or b'').strip() != b'../..': raise Refused("the repo's .git has that worktree's record wrong (its commondir)")
+    shared = tuple(r for r in ROOTS[1:] if not inside(r, REPO) and not inside(REPO, r))   # the assets, when they are a place of their own
+    return Checkout(root, git_dir, (root,) + shared, 'worktree')
+
+
+def tool_of(tool):
+    """(the program, the worktree's name or None) of a job's "tool" """
+    what, at, name = tool.partition('@') if isinstance(tool, str) else (tool, '', '')
+    return what, name if at else None
 
 
 def outside_program(p):
@@ -262,15 +308,15 @@ def program(name):
     return real
 
 
-def file_arg(v, i):
-    """a file argument: its real path, which must be inside the repo or the assets' real place"""
+def file_arg(v, i, co):
+    """a file argument: its real path, which must be inside the job's checkout or the assets' real place"""
     if SCHEME.match(v): raise Refused('argument %d is a URL or protocol, not a file' % i)
-    real = os.path.realpath(os.path.join(REPO, os.path.expanduser(v)))
-    if not in_roots(real): raise Refused('argument %d is a path outside the repo' % i)
+    real = os.path.realpath(os.path.join(co.root, os.path.expanduser(v)))
+    if not in_roots(real, co.roots): raise Refused('argument %d is a path outside the %s' % (i, co.what))
     return real
 
 
-def flagged(args, flags):
+def flagged(args, flags, co):
     """ffprobe's or Rhubarb's arguments: only the listed flags, each value checked; the rest are files"""
     out, i = [], 0
     while i < len(args):
@@ -282,36 +328,37 @@ def flagged(args, flags):
             if rule is not None:
                 if i + 1 >= len(args): raise Refused('argument %d needs a value' % (i + 1))
                 i += 1
-                if rule is PATH: out.append(file_arg(args[i], i + 1))
+                if rule is PATH: out.append(file_arg(args[i], i + 1, co))
                 elif rule.fullmatch(args[i]): out.append(args[i])
                 else: raise Refused('argument %d is not a value its flag takes' % (i + 1))
         else:
-            out.append(file_arg(a, i + 1))
+            out.append(file_arg(a, i + 1, co))
         i += 1
     return out
 
 
-def blender_args(args):
+def blender_args(args, co):
     """a scene script's arguments: never a fast-lane flag; a value with a / (or starting with ~ or .) is a file"""
     out = []
     for i, a in enumerate(args, 1):
         flag, eq, v = a.partition('=') if a.startswith('-') and '=' in a else ('', '', a)
         if (flag or a) in FAST_FLAGS: raise Refused('argument %d asks for the fast lane, which a job may not choose' % i)
         if not a.startswith('-') or eq:
-            if SCHEME.match(v) or v.startswith(('~', '.')) or '/' in v: v = file_arg(v, i)
+            if SCHEME.match(v) or v.startswith(('~', '.')) or '/' in v: v = file_arg(v, i, co)
         out.append(flag + eq + v)
     return out if out[:1] == ['--'] else ['--'] + out
 
 
-def git(*args):
-    """git's output for the repo: its .git a real folder, named outright (GIT_DIR, GIT_WORK_TREE), with no config of the
-    system's or the user's, and no fsmonitor or hook (a program the repo's own config could name); Refused when it fails"""
+def git(co, *args):
+    """git's output for a checkout: the repo's .git a real folder, named outright (GIT_DIR, GIT_WORK_TREE; a
+    worktree's is its record in there), with no config of the system's or the user's, and no fsmonitor or hook (a program
+    the repo's own config could name); Refused when it fails"""
     dot_git = os.path.join(REPO, '.git')
     if not stat.S_ISDIR(os.lstat(dot_git).st_mode if os.path.lexists(dot_git) else 0): raise Refused("the repo's .git is not a real folder")
     env = dict(PATH=os.environ.get('PATH', '/usr/bin:/bin'), HOME=os.environ.get('HOME', '/'), LC_ALL='C', GIT_OPTIONAL_LOCKS='0',
-               GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0', GIT_DIR=dot_git, GIT_WORK_TREE=REPO)
+               GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0', GIT_DIR=co.git_dir, GIT_WORK_TREE=co.root)
     try:
-        r = subprocess.run([program('git'), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + os.devnull] + list(args), cwd=REPO, env=env,
+        r = subprocess.run([program('git'), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + os.devnull] + list(args), cwd=co.root, env=env,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         raise Refused('git could not read the repo')
@@ -319,29 +366,29 @@ def git(*args):
     return r.stdout
 
 
-def unchanged(folder):
-    """Refused unless every file under the repo's `folder` is the last commit's, byte for byte, and nothing else is there
+def unchanged(folder, co):
+    """Refused unless every file under the checkout's `folder` is the last commit's, byte for byte, and nothing else is there
     (__pycache__ folders aside, which no job's Python reads): no file changed, added or missing, and none that git is
     told to skip (assume-unchanged, skip-worktree). Blobs are hashed here, so no filter of .gitattributes ever runs."""
     head = {}
-    for rec in git('ls-tree', '-r', '-z', 'HEAD', '--', folder).split(b'\0'):
+    for rec in git(co, 'ls-tree', '-r', '-z', 'HEAD', '--', folder).split(b'\0'):
         if rec:
             meta, path = rec.split(b'\t', 1)
             mode, _, oid = meta.split()
             head[os.fsdecode(path)] = (mode, oid.decode())
-    if any(f[:1].islower() or f[:1] == b'S' for f in git('ls-files', '-v', '-z', '--', folder).split(b'\0') if f):
+    if any(f[:1].islower() or f[:1] == b'S' for f in git(co, 'ls-files', '-v', '-z', '--', folder).split(b'\0') if f):
         raise Refused('git is told to skip changes under %s (assume-unchanged or skip-worktree)' % folder)
     seen = set()
     def unreadable(_):
         raise Refused('a folder under %s cannot be read' % folder)
-    for d, dirs, files in os.walk(os.path.join(REPO, folder), onerror=unreadable):
+    for d, dirs, files in os.walk(os.path.join(co.root, folder), onerror=unreadable):
         links = [x for x in dirs if os.path.islink(os.path.join(d, x))]
         dirs[:] = [x for x in dirs if x not in links and x != '__pycache__']
         for name in files + links:
-            rel = os.path.relpath(os.path.join(d, name), REPO)
+            rel = os.path.relpath(os.path.join(d, name), co.root)
             mode, oid = head.get(rel, (None, None))
             if mode is None: raise Refused('%s has a file that is not in the last commit' % folder)
-            path = os.path.join(REPO, rel)
+            path = os.path.join(co.root, rel)
             if mode == b'120000': data = os.fsencode(os.readlink(path)) if os.path.islink(path) else None
             else: data = read_file(path, None)
             if data is None or hashlib.new('sha1' if len(oid) == 40 else 'sha256', b'blob %d\0' % len(data) + data).hexdigest() != oid:
@@ -351,11 +398,11 @@ def unchanged(folder):
 
 
 def plan(job, name):
-    """(argv, the environment, timeout_s) for a job, or Refused"""
+    """(argv, the environment, timeout_s, the folder it runs in) for a job, or Refused"""
     if not isinstance(job, dict): raise Refused('a job is a JSON object')
     if not isinstance(job.get('id'), str) or not ID.fullmatch(job['id']): raise Refused('id must be 1 to 64 of a-z, 0-9 and -')
     if job['id'] != name: raise Refused('the id is not the file name')
-    tool = job.get('tool')
+    tool, tree = tool_of(job.get('tool'))
     if tool not in TOOLS: raise Refused('unknown tool: blender, rhubarb or ffprobe')
     args = job.get('args', [])
     if not isinstance(args, list) or not all(isinstance(a, str) for a in args): raise Refused('args must be a list of strings')
@@ -367,24 +414,29 @@ def plan(job, name):
     t = job.get('timeout_s', TIMEOUT_S)
     if isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 < t <= MAX_TIMEOUT_S:
         raise Refused('timeout_s must be a number of seconds above 0, at most %d' % MAX_TIMEOUT_S)
+    co = main_checkout() if tree is None else worktree(tree)
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
     script = job.get('script')
     if tool != 'blender':
         if script is not None: raise Refused('only a blender job has a script')
-        return [program(tool)] + (FFPROBE_FIRST if tool == 'ffprobe' else []) + flagged(args, RHUBARB_FLAGS if tool == 'rhubarb' else FFPROBE_FLAGS), env, t
+        return [program(tool)] + (FFPROBE_FIRST if tool == 'ffprobe' else []) + flagged(args, RHUBARB_FLAGS if tool == 'rhubarb' else FFPROBE_FLAGS, co), env, t, co.root
     if not isinstance(script, str) or not script or '\0' in script or len(script) > MAX_ARG_LEN:
         raise Refused('a blender job needs its script (a .py under studio/tools/)')
-    tools = os.path.join(REPO, 'studio', 'tools')
+    tools = os.path.join(co.root, 'studio', 'tools')
     wrapper = os.path.join(tools, 'previz', 'blender_run.py')
     if os.path.realpath(tools) != tools or os.path.realpath(wrapper) != wrapper: raise Refused('studio/tools/ or blender_run.py is a link')
-    real = os.path.realpath(os.path.join(REPO, script))
+    real = os.path.realpath(os.path.join(co.root, script))
     if not inside(real, tools) or not real.endswith('.py') or not os.path.isfile(real):
         raise Refused('the script must be a .py file inside studio/tools/ (links followed)')
     if os.path.basename(real) in FAST_SCRIPTS: raise Refused('the script runs in the fast lane, which a job may not choose')
-    rest = blender_args(args)
-    unchanged(os.path.join('studio', 'tools'))   # the script, blender_run.py and every module they can import from there
+    rest = blender_args(args, co)
+    unchanged(os.path.join('studio', 'tools'), co)   # the script, blender_run.py and every module they can import from there
     env['BLENDER_BIN'] = program('blender')
-    return [sys.executable, '-I', '-B', wrapper, real] + rest, env, t
+    if tree is not None:   # one line of render slots, one memory check and one log for every checkout: the main one's
+        line = os.path.join(REPO, 'studio', 'scratch.nosync', 'previz-blender')
+        env['BLENDER_RUN_PREFIX'] = env.get('BLENDER_RUN_PREFIX') or os.path.join(line, 'line')
+        env['BLENDER_RUN_LOG'] = env.get('BLENDER_RUN_LOG') or os.path.join(line, 'blender-runs.log')
+    return [sys.executable, '-I', '-B', wrapper, real] + rest, env, t, co.root
 
 
 # ---- running a job
@@ -403,13 +455,13 @@ def stop(p):
     return p.returncode
 
 
-def run(q, argv, env, timeout, job_fd, job_id):
+def run(q, argv, env, timeout, cwd, job_fd, job_id):
     """(exit code, timed out): the job in its own process group, its output into the folder's two new logs"""
     out = os.open('stdout.log', NEW, 0o644, dir_fd=job_fd)
     try:
         err = os.open('stderr.log', NEW, 0o644, dir_fd=job_fd)
         try:
-            p = subprocess.Popen(argv, cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True)
+            p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True)
         except OSError as e:
             raise Refused('could not start the program: %s' % e.strerror)
         finally:
@@ -433,8 +485,10 @@ def log(q, job, folder_id, result):
     job = job if isinstance(job, dict) else {}
     args = job.get('args') if isinstance(job.get('args'), list) else []
     s = lambda v: v[:200] if isinstance(v, str) else None
-    line = dict(at=result['finished'], id=folder_id, tool=s(job.get('tool')) if job.get('tool') in TOOLS else None, script=s(job.get('script')),
+    tool, tree = tool_of(job.get('tool'))
+    line = dict(at=result['finished'], id=folder_id, tool=tool if tool in TOOLS else None, script=s(job.get('script')),
                 args=' '.join(map(str, args[:MAX_ARGS]))[:200], exit=result['exit'], signal=result['signal'], seconds=result['seconds'])
+    if tool in TOOLS and tree is not None and WORKTREE.fullmatch(tree): line['worktree'] = tree
     line.update({k: result[k] for k in ('refused', 'timed_out', 'lost', 'stopped', 'error') if k in result})
     append('blender-runner.log', q.harness, json.dumps(line))
 
@@ -480,8 +534,8 @@ def process(q, entry, refuse=None):
             if refuse: raise Refused(refuse)
             job = read_job(job_fd)
             if folder_id != name: raise Refused('this id was already used' if ID.fullmatch(name) else 'the file name is not a job id')
-            argv, env, timeout = plan(job, name)
-            rc, timed_out = run(q, argv, env, timeout, job_fd, folder_id)
+            argv, env, timeout, cwd = plan(job, name)
+            rc, timed_out = run(q, argv, env, timeout, cwd, job_fd, folder_id)
             result.update(exit=rc if rc >= 0 else None, signal=-rc if rc < 0 else None)
             if timed_out: result['timed_out'] = True
         except Refused as e:
@@ -545,7 +599,7 @@ def main(argv):
     once = '--once' in argv
     left_out = configure(argv[argv.index('--repo') + 1] if '--repo' in argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
     if '--check' in argv:   # install.sh: whether a folder is the last commit's
-        try: unchanged(argv[argv.index('--check') + 1])
+        try: unchanged(argv[argv.index('--check') + 1], main_checkout())
         except Refused as e: print(e); return 1
         return 0
     if left_out: say(left_out)
