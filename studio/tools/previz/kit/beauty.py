@@ -1,7 +1,8 @@
 """The beauty run: a scene script rendered with the film's characters, --beauty draft (480p) or final (1080p). It has its own
 folder, previz/<G>/beauty/, so nothing it writes is ever taken for a previz:
     <G>-beauty-<n>.mp4, .json   the render and its record: the previz take json's shape, and a "beauty" block (record())
-    <G>-beauty.blend, <G>-facts.json, check/    the scene as rendered, its facts, --check's and --mannequin's stills
+    <G>-beauty-<n>.blend        the scene a final was rendered from (the drafts share <G>-beauty-draft.blend)
+    <G>-facts.json, check/      the scene's facts, --check's and --mannequin's stills
 The previz's own files (its takes, facts, .blend, boards, plates and the generation's shots file) are never touched.
 
 The call points. run() (kit/output.py) calls prepare() once in a beauty run that renders: after the cameras are made and the
@@ -14,6 +15,7 @@ rigs are baked, before the first picture. prepare() sets the size and the sample
 Each works on the scene as built (S.sc, S.film; the shots and the cut in cameras.SHOTS and PLAN) and may move the scene's
 frame. What it returns is written in the record as it is (so: plain JSON), as background, look and lipsync; None says it did
 nothing. It refuses by raising Refused('<one plain line>'): the run stops there, nothing rendered.
+The three files must import without Blender (the offline tests import them): import bpy inside the functions.
 B, the one argument:
     level       'draft' or 'final'
     style       the film's frozen style, complete (tools/blender/style.py load(): materials, lighting, render, face ...)
@@ -23,20 +25,26 @@ B, the one argument:
     lines       the spoken lines, by start: [{who, text, t: [t0, t1]}] in seconds (and id when the script gives one)
     models      {tag: {cid, version, rig, dir, data, meshes}}: each character in the scene, dir its version's folder, data its
                 model.json, meshes its objects (those with o['hh_face'] are the face: 'mouth' the card, 'lids' the eyelids)
+                Two tags may pin the same model: what is done to one's materials or keys is done per object, or on copies
     background, look, lipsync   what the call points before this one returned
+lipsync is {'mode': open_close | shapes | visemes | none, 'cues': [the cue files read, film-relative paths]}, as
+tools/takes/record_sent.py takes it; None is written as mode none.
+An exposure of a shot's own (shot(exposure=)) is keyed on the scene at every cut (cameras.shot_plan()), so it overrides one
+the look sets: the look adds to those keys, or refuses.
 One agreement between two of them: a background that should light the scene returns 'light': {'compass': degrees, 'rgb':
 [r, g, b]}, where its light comes FROM (0 east, 90 north, as sun()'s) and its colour (linear, 0 to 1); the look reads it.
 
-After the three, nothing grey may be left: an object that would render with one of the kit's greys on it, or with no material,
-is refused by name (grey_left()). Plain Python outside Blender but for what touches the scene: tools/previz/test_beauty.py."""
-import os, re, shutil, subprocess, sys
+After the three, nothing grey may be left: what would render with one of the kit's greys on its faces, or with faces of no
+material (an empty slot too), is refused by name (grey_left()), instanced or not. A slot no face uses doesn't count, nor
+does a grey painted another colour. Plain Python outside Blender but for what touches the scene: tools/previz/test_beauty.py."""
+import json, os, re, shutil, subprocess
 from types import SimpleNamespace
 from . import cast
 
 SHORT_SIDE = {'draft': 480, 'final': 1080}
 PREVIZ_ONLY = ('--panels', '--plate', '--shots-file', '--grey')      # what these make is the previz's
 NO_LIPSYNC = {'mode': 'none', 'cues': []}                            # record_sent.py's shape
-SOLID = ('MESH', 'CURVE', 'SURFACE', 'FONT', 'META')
+SOLID = ('MESH', 'CURVE', 'SURFACE', 'FONT', 'META')            # what a mesh is made of
 
 
 class Refused(Exception):
@@ -86,78 +94,177 @@ def put_on(B):
     from .style import apply as set_look
     from .faces import apply as set_faces
     B.background = set_background(B); B.look = set_look(B); B.lipsync = set_faces(B)
+    for k, v in (('background', B.background), ('look', B.look), ('lipsync', B.lipsync)):    # before the render, not after it
+        try: json.dumps(v)
+        except (TypeError, ValueError) as e: raise Refused('the %s cannot be written in the record: %s' % (k, e))
 
 
 def prepare(lines):
     """the beauty run's own work between the build and the first picture (see the module doc); returns B"""
-    from .core import S, arg
+    from .core import S, F, arg
+    from .cameras import PLAN
+    if S.location:
+        raise Refused('a scene with a location\'s shared file cannot be a beauty run yet: location(\'%s\') brings its figures in grey, '
+                      'pinned or not. Build the scene without location()' % S.location['lid'])
     level = cast.beauty(); style = film_style(S.film_dir)
-    S.res = int(arg('--res', SHORT_SIDE[level])); S.samples = int(arg('--samples', style['render']['samples_' + level]))
+    res = str(arg('--res', SHORT_SIDE[level])); samples = str(arg('--samples', style['render']['samples_' + level]))
+    if not res.isdigit() or int(res) < 2 or int(res) % 2: raise Refused('--res is the short side in pixels, an even number (got %s)' % res)
+    if not samples.isdigit() or int(samples) < 1: raise Refused('--samples is a whole number above 0 (got %s)' % samples)
+    S.res, S.samples = int(res), int(samples)
     w, h = S.film.size(S.res); S.sc.render.resolution_x = w; S.sc.render.resolution_y = h; S.sc.eevee.taa_render_samples = S.samples
     B = SimpleNamespace(level=level, style=style, size=(w, h), samples=S.samples, gen=S.gen, folder=S.film.generation_dir(S.gen),
                         fps=S.fps, frames=S.nf, lines=lines, models=models(), background=None, look=None, lipsync=None)
     print('previz kit: beauty %s: %dx%d, %d samples, style %s v%d, %s' % (level, w, h, S.samples, style['id'], style['version'],
           ', '.join('%s %s v%d' % (t, m['cid'], m['version']) for t, m in B.models.items()) or 'no model'))
     put_on(B)
-    left = grey_left(S.sc.objects, S.nf)
+    left = grey_left(S.sc, S.nf, sorted({F(t0) for _, _, t0, _ in PLAN}))
     if left:
         raise Refused('grey stand-ins would show in the beauty render, so nothing is rendered:\n%s\nPin a figure\'s model in '
                       'blender/cast.json; give the rest a material of its own, hide it or leave it out' % grey_lines(left))
     return B
 
 
-def renders(o, frames):
-    """whether an object renders at some frame of the take (its hide_render, keyed or not)"""
+def in_picture(layer):
+    """the objects of a view layer (its layer_collection) whose collections render: not excluded, nor with renders off"""
+    if layer.collection.hide_render: return []
+    return ([] if layer.exclude else list(layer.collection.objects)) + [o for c in layer.children for o in in_picture(c)]
+
+
+def renders(o, scene, frames):
+    """whether an object renders at some frame of the take: its hide_render, keyed or not (by an NLA strip or a driver too)"""
     from .core import fcurve
+    ad = o.animation_data
+    if ad and (len(ad.nla_tracks) or any(d.data_path == 'hide_render' for d in ad.drivers)):
+        for f in range(1, frames + 1):
+            scene.frame_set(f)
+            if not o.hide_render: return True
+        return False
     fc = fcurve(o, 'hide_render')
     if fc is None or fc.mute: return not o.hide_render
     return any(fc.evaluate(f) < 0.5 for f in range(1, frames + 1))
 
 
-def grey_left(objects, frames):
-    """the objects that would render grey: one of the kit's greys on them (core.grey() marks them kit_grey), or no material"""
-    out = []
-    for o in objects:
-        if o.type not in SOLID: continue
-        mats = [sl.material for sl in o.material_slots if sl.material is not None]
-        if (not mats or any(m.get('kit_grey') for m in mats)) and renders(o, frames): out.append(o)
-    return out
+def is_grey(m):
+    """whether a material is a stand-in's: none at all, or one of the kit's greys (core.grey() marks them) still grey"""
+    if m is None: return True
+    if not m.get('kit_grey'): return False
+    b = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if b is None or b.inputs['Base Color'].is_linked: return False
+    rgb = list(b.inputs['Base Color'].default_value)[:3]
+    return max(rgb) - min(rgb) < 1e-3                      # (a copy of grey() painted another colour is no stand-in)
+
+
+def worn(o):
+    """the materials an evaluated object shows, None for an empty slot or no slot: those its faces use; [] with no surface"""
+    if o.type in ('CURVES', 'POINTCLOUD'): return (list(o.data.materials) or [None]) if len(o.data.points) else []
+    if o.type not in SOLID: return []
+    me = o.data if o.type == 'MESH' else o.to_mesh()       # (a curve's or a text's surface: none without thickness)
+    try:
+        if me is None: return []
+        mats = list(me.materials)
+        for i, sl in enumerate(o.material_slots):
+            if sl.link == 'OBJECT' and i < len(mats): mats[i] = sl.material
+        return [mats[min(i, len(mats) - 1)] if mats else None for i in sorted({f.material_index for f in me.polygons})]
+    finally:
+        if o.type != 'MESH': o.to_mesh_clear()
+
+
+def grey_left(scene, frames, cuts):
+    """[(object, name)] of what would render grey (is_grey()): an object, or what an object instances (by a collection, by
+    particles, by geometry nodes), looked at on the frames cuts"""
+    import bpy
+    shown = {o.name: o for vl in scene.view_layers if vl.use for o in in_picture(vl.layer_collection)}
+    shown = {n: o for n, o in shown.items() if renders(o, scene, frames)}
+    out, seen = {}, set()
+    def look(owner, o, name):
+        if (owner.name, name, o.type) in seen: return
+        seen.add((owner.name, name, o.type))
+        if any(is_grey(m) for m in worn(o)): out.setdefault((owner.name, name), (owner, name))
+    for f in cuts:
+        scene.frame_set(f); dg = bpy.context.evaluated_depsgraph_get()
+        for n, o in shown.items():
+            if o.show_instancer_for_render: look(o, o.evaluated_get(dg), n)
+        for it in dg.object_instances:                      # (one object can give several kinds of surface: each comes here)
+            owner = shown.get((it.parent if it.is_instance else it.object).original.name)
+            if owner is None or not (it.is_instance or owner.show_instancer_for_render): continue
+            src = it.object.original                        # (hidden, it still shows by particles and nodes, not by a collection)
+            if it.is_instance and owner.instance_type == 'COLLECTION' and src.hide_render: continue
+            look(owner, it.object, src.name)
+    return list(out.values())
 
 
 def grey_lines(left, most=4):
-    """grey_left()'s objects by name, a line for each thing they belong to (a figure, a prop, a chair), the first few of its parts"""
+    """grey_left()'s finds by name, a line for each thing they belong to (a figure, a prop, a chair), the first few of its parts"""
     whole = {}
-    for o in left:
-        top = o
-        while top.parent is not None: top = top.parent
-        whole.setdefault(top.name, []).append(o.name)
+    for o, name in left:
+        while o.parent is not None: o = o.parent
+        whole.setdefault(o.name, []).append(name)
     rest = lambda n: ' and %d more' % (n - most) if n > most else ''
     return '\n'.join('  %s' % top if names == [top] else '  %s: %s%s' % (top, ', '.join(names[:most]), rest(len(names))) for top, names in whole.items())
 
 
-def record(B, render_s):
-    """the take json's "beauty" block; style, cast, samples and lipsync are in the shape record_sent.py takes (its --settings)"""
+def record(B, render_s, blend):
+    """the take json's "beauty" block; style, cast, samples, lipsync and blend (film-relative: blend_path()'s) are in the shape
+    record_sent.py takes (its --settings)"""
     return dict(level=B.level, style=dict(id=B.style['id'], version=B.style['version']),
                 cast={t: dict(cid=m['cid'], version=m['version'], rig=m['rig']) for t, m in B.models.items()},
                 background=B.background, look=B.look, lipsync=B.lipsync or dict(NO_LIPSYNC), samples=B.samples, size=list(B.size),
-                render_s=round(render_s, 1))
+                render_s=round(render_s, 1), blend=blend)
 
 
-def claim(d, gen):
-    """(n, its frames folder, made): the next beauty number in folder d, past every render there and every run still at work"""
-    used = [int(m.group(1)) for x in os.listdir(d) for m in [re.fullmatch(r'(?:%s-beauty-|frames-)(\d+)(?:\..+)?' % re.escape(gen), x)] if m]
+def mb(n): return '%.0f MB' % (n / 1e6) if n < 1e9 else '%.1f GB' % (n / 1e9)
+
+
+def claim(d, B):
+    """(n, its frames folder, made, its mp4): the next beauty number in folder d, past every render there and every run still
+    at work. Says which frames other runs left there; Refused when the disk hasn't room for this one's (as large as
+    pictures that do not compress)"""
+    need, free = B.size[0] * B.size[1] * 3 * B.frames, shutil.disk_usage(d).free
+    if free < need: raise Refused('the disk has %s free and %d frames can take %s: make room, then render' % (mb(free), B.frames, mb(need)))
+    used = []
+    for x in sorted(os.listdir(d)):
+        m = re.fullmatch(r'(?:%s-beauty-|frames-)(\d+)(?:\..+)?' % re.escape(B.gen), x)
+        if not m: continue
+        used.append(int(m.group(1))); p = os.path.join(d, x)
+        if os.path.isdir(p):
+            print('previz kit: %s holds %s of frames, of a run that stopped or is still rendering: delete it when none is' % (
+                p, mb(sum(e.stat().st_size for e in os.scandir(p)))))
     n = max(used, default=0) + 1
     while True:
         fd = os.path.join(d, 'frames-%d' % n)
-        try: os.mkdir(fd); return n, fd
+        try: os.mkdir(fd); return n, fd, os.path.join(d, '%s-beauty-%d.mp4' % (B.gen, n))
         except FileExistsError: n += 1
 
 
-def encode(frames, fps, mp4):
-    """the frames as mp4 (H.264, BT.709 and marked so, for a player to show the colours as rendered), written whole; the
-    frames are deleted (a 1080p second is some 50 MB of them)"""
-    part = mp4[:-4] + '.part.mp4'
-    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-framerate', str(fps), '-i', os.path.join(frames, 'f%04d.png'),
-                    '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '18', '-colorspace', 'bt709',
-                    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-movflags', '+faststart', part], check=True)
-    os.replace(part, mp4); shutil.rmtree(frames)
+def blend_path(mp4, B):
+    """the scene as rendered: a final's own <G>-beauty-<n>.blend, which no later run replaces; the drafts share one"""
+    return mp4[:-4] + '.blend' if B.level == 'final' else os.path.join(os.path.dirname(mp4), '%s-beauty-draft.blend' % B.gen)
+
+
+def encode(frames, fps, n, out):
+    """the n frames as an mp4 at out (H.264, BT.709 and marked so, for a player to show the colours as rendered); Refused
+    when one is missing or damaged (a full disk cuts them short)"""
+    r = subprocess.run(['ffmpeg', '-y', '-v', 'error', '-xerror', '-framerate', str(fps), '-start_number', '1', '-i', os.path.join(frames, 'f%04d.png'),
+                        '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '18', '-colorspace', 'bt709',
+                        '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-movflags', '+faststart', '-f', 'mp4', out],
+                       capture_output=True, text=True)
+    if r.returncode: raise Refused('ffmpeg could not make the mp4 (%s)' % ((r.stderr.strip().splitlines() or ['no reason given'])[-1]))
+    r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v', '-count_packets', '-show_entries', 'stream=nb_read_packets',
+                        '-of', 'csv=p=0', out], capture_output=True, text=True)
+    got = r.stdout.strip().strip(',')
+    if got != str(n): raise Refused('the mp4 has %s of %d frames' % (got or 'none', n))
+
+
+def finish(frames, mp4, data, B):
+    """the take's end: the mp4 from its frames and its record beside it, both whole or neither, then the frames deleted.
+    Refused, the frames kept, when anything fails"""
+    js = mp4[:-4] + '.json'
+    try:
+        encode(frames, B.fps, B.frames, mp4 + '.part')
+        with open(js + '.part', 'w') as fh: json.dump(data, fh, indent=1)
+        os.replace(js + '.part', js); os.replace(mp4 + '.part', mp4)
+    except (Refused, OSError) as e:
+        for p in (mp4 + '.part', js + '.part'):
+            if os.path.exists(p): os.remove(p)
+        raise Refused('no take was made: %s. The disk has %s free; the frames are kept in %s' % (e, mb(shutil.disk_usage(frames).free), frames))
+    shutil.rmtree(frames)
