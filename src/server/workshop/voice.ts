@@ -18,6 +18,7 @@ import { falId, ModelRefused, ownFile, sumOf, voiceProblems, type ModelEntry, ty
 import { readJson } from '../library/sources';
 import { getEntry, listLibrary, type LibraryMeta } from '../library/store';
 import { contentTypeOf } from '../media';
+import { voiceName } from '../../lib/workshop';
 import { voiceClicks, type ApprovalLine } from './click';
 
 // ---- Which voices may be a default
@@ -75,7 +76,7 @@ const factsOf = (v: { endpoint: string; voice: string; settings: Record<string, 
   const preset = s?.presets.get(v.voice);
   const number = (x: unknown) => (typeof x === 'number' && x > 0 ? x : undefined);
   const clone = preset === undefined && (v.cloned || s?.kind === 'clones') && !v.voice.startsWith('ref:');
-  const own = v.voice.startsWith('ref:') ? 'A copied recording' : clone ? 'A cloned voice' : v.voice.replace(/_/g, ' ');
+  const own = v.voice.startsWith('ref:') ? 'A copied recording' : clone ? 'A cloned voice' : voiceName(v.voice);
   const words = [more.known ? own : '', preset].filter(Boolean).join(', ');
   return {
     name: more.known ?? own, ...(words ? { words } : {}), service: s?.label ?? v.endpoint, hz: number(more.hz), seconds: number(more.seconds),

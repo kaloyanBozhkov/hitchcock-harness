@@ -434,7 +434,7 @@ async function main(): Promise<void> {
   check('…Alma makes it ready first: its path, where it is from in their words, the picture apart, then the Modeler', words.includes(`The file it starts from is ${annaFile}`) && words.includes('“I made it in Blockbench”') && words.includes('"A start from a file"') && words.includes('`modeler · Anna · anna`')
     && words.includes(`attached reference pictures or files, in the model's source/: ${path.join(models, 'anna', 'source', 'scarf.png')}.`), words);
 
-  check('…and kept in the model, for a message that is lost and for model.py base', JSON.stringify(json(path.join(models, 'anna', 'start.json'))) === JSON.stringify({ file: annaFile, from: 'I made it in Blockbench' }));
+  check('…and kept in the model, for a message that is lost and for model.py base', JSON.stringify(json(path.join(models, 'anna', 'start.json'))) === JSON.stringify({ file: 'source/anna.glb', from: 'I made it in Blockbench' }));
   sentSoFar = told().length;
   await askAgain('anna', recipe);
   words = await heard(sentSoFar + 1);
@@ -497,7 +497,7 @@ async function main(): Promise<void> {
   const claim = put(path.join(sentDir, 'C01-model-1.1'), '');
   generate('quote', bench, '--cid', 'C01', '--prompt', 'a cook again');
   const warned = (await workshopView('cook'))!.jobs.prices;
-  check('a job that may have been paid for and lost: the next price says so, and the first has no such words', warned.length === 2 && warned[1].quote === 'C01-model-2' && warned[1].lost === 'C01-model-1' && warned[0].lost === undefined, warned.map((x) => [x.quote, x.lost]));
+  check('a job that may have been paid for and lost: the next price says so, and the first has no such words', warned.length === 1 && warned[0].quote === 'C01-model-2' && warned[0].lost === 'C01-model-1' && job.lost === undefined, warned.map((x) => [x.quote, x.lost]));
   rmSync(claim);
   rmSync(path.join(bench, 'fal', 'quotes', 'C01-model-2.json'));
   { const d = json<{ sections: { cards: { id: string }[] }[] }>(path.join(bench, 'review', 'cards.json')); d.sections[0].cards = d.sections[0].cards.filter((c) => c.id !== 'GO-FAL-C01-model-2'); put(path.join(bench, 'review', 'cards.json'), d); }
@@ -510,7 +510,7 @@ async function main(): Promise<void> {
   const changedQuote = async (change: (q: Q) => void) => { const q = JSON.parse(quotedText) as Q; change(q); writeFileSync(quoteFile, JSON.stringify(q)); const r = [(await workshopView('cook'))!.jobs.prices.length, (await go(asked)).status]; writeFileSync(quoteFile, quotedText); return r.join(); };
   check('…for a quote changed since it was asked, its price, its words or the text the page reads: not shown, and the press refused, nothing on the card', (await changedQuote((q) => { q.price.eur = 5; })) === '0,409'
     && (await changedQuote((q) => { q.items[0].input.prompt = 'x'.repeat(4000); })) === '0,409' && (await changedQuote((q) => { q.sealed = q.sealed.replace('flat cap', 'tall hat'); q.items[0].input.prompt = String(q.items[0].input.prompt).replace('flat cap', 'tall hat'); })) === '0,409'
-    && (await changedQuote((q) => { q.card = 'GO-FAL-C01-model-2'; })) === '0,409' && cardOf().answer === undefined);
+    && (await changedQuote((q) => { (q as unknown as { jobs: { state: string }[] }).jobs[0].state = 'done'; })) === '0,409' && (await changedQuote((q) => { q.card = 'GO-FAL-C01-model-2'; })) === '0,409' && cardOf().answer === undefined);
   const spend = path.join(bench, 'spend.md');
   const unspent = readFileSync(spend, 'utf8');
   writeFileSync(spend, `${unspent}| 2026-12-24 | 2 Characters | fal.ai · Tripo | abc | 1 request | $10.60 | $10.60 (€9.90) | x | y | z |\n| 2026-12-24 | 5 | Higgsfield | abc | 1 | 1 | $50 | x | y | z |\n`);
@@ -550,6 +550,12 @@ async function main(): Promise<void> {
   await asRun((q) => { q.price.eur = 5; });
   check('…being made, made, failed in plain words, nobody knows, changed after the yes', JSON.stringify(states) === JSON.stringify(['C01-model-1 · making · ', 'C01-model-1 · done · ', 'C01-model-1 · failed · fal.ai said: no mesh', 'C01-model-1 · failed · The service was too busy.',
     'C01-model-1 · unknown · ', 'C01-model-1 · changed · It changed after your yes, so it will not run.']), states);
+  const crafted = async (change: (q: Run & { items: unknown[] }) => void) => { const q = JSON.parse(afterYes) as Run & { items: unknown[] }; change(q); writeFileSync(quoteFile, JSON.stringify(q)); const r = (await workshopView('cook'))!.jobs; writeFileSync(quoteFile, afterYes); return r; };
+  const three = (...s: string[]) => (q: Run & { items: unknown[] }) => { q.items = [q.items[0], q.items[0], q.items[0]]; q.price.per_item_usd = [0.1, 0.2, 0.4]; q.price.eur_per_usd = 1; q.jobs = s.map((x, i) => ({ item: i + 1, state: x, ...(x === 'failed' ? { error: 'no' } : {}) })); };
+  const [part, cut, halfway] = [await crafted(three('done', 'failed', 'done')), await crafted(three('done', 'unknown', 'quoted')), await crafted(three('done', 'quoted', 'quoted'))].map((x) => x.answered[0]);
+  check('a batch is told by its items: one of three failed, one lost, one stopped partway, each with what it comes to', part.state === 'failed' && JSON.stringify(part.batch) === JSON.stringify({ of: 3, made: 2, failed: 1, lost: 0, madeEur: 0.5, lostEur: 0 })
+    && cut.state === 'unknown' && JSON.stringify(cut.batch) === JSON.stringify({ of: 3, made: 1, failed: 0, lost: 1, madeEur: 0.1, lostEur: 0.2 }) && halfway.state === 'making' && halfway.batch?.made === 1 && given.batch === undefined, [part, cut, halfway]);
+  check('…one with broken jobs is changed, never made', (await crafted((q) => { q.jobs = []; })).answered[0].state === 'changed' && (await crafted((q) => { q.jobs[0].state = 'splendid'; })).answered[0].state === 'changed');
   put(claim, '');
   const going = await jobLines();
   utimesSync(claim, 1, 1);
@@ -579,6 +585,10 @@ async function main(): Promise<void> {
   check('No: the card is closed without a go, the tool will not run it, and Alma asks what instead', no.status === 200 && second.quote === 'C01-model-2' && (cardOf().answer as { option?: string }).option === 'no' && generate('run', bench, '--quote', 'C01-model-2').status === 3
     && /model-no-go/.test(words) && words.includes('Do not quote it again by yourself'), [no, words]);
   generate('quote', bench, '--cid', 'C01', '--prompt', 'a third');
+  const third = (await workshopView('cook'))!.jobs.prices[0];
+  await go({ card: third.card, sum: third.sum, yes: true });
+  const lostAt = async (ms: number) => { const q = JSON.parse(afterYes) as Run; Object.assign(q.jobs[0], { state: 'unknown', submitted: new Date(ms).toISOString() }); writeFileSync(quoteFile, JSON.stringify(q)); const r = (await jobLines()).join(); writeFileSync(quoteFile, afterYes); return r; };
+  check('a yes to a price quoted before a job was lost says nothing of that job, as the prices of one round do; one quoted after it takes its place', (await lostAt(Date.now() + 60_000)).includes('C01-model-1 · unknown') && !(await lostAt(Date.now() - 3_600_000)).includes('C01-model-1'));
   await discard('cook', true);
   check('a discarded model asks for nothing', (await workshopView('cook'))!.jobs.prices.length === 0);
   for (const x of ['anna', 'bert', 'moy-pekar', 'model', 'cook']) rmSync(path.join(models, x), { recursive: true });

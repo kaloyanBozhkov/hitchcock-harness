@@ -37,6 +37,9 @@ export const euros = (n: number): string => (n > 0 && n < 0.005 ? 'under €0.01
 /** What the services ask, which count in dollars: "about $0.20", "under $0.01". */
 export const dollars = (n: number): string => (n > 0 && n < 0.005 ? 'under $0.01' : `about $${n.toFixed(2)}`);
 
+/** A preset's name as it is said: "Deep_Voice_Man" is Deep Voice Man, Kokoro's "am_adam" is Adam. */
+export const voiceName = (id: string): string => { const v = id.replace(/^[a-z]{2}_(?=[a-z])/, '').replace(/_/g, ' '); return v.charAt(0).toUpperCase() + v.slice(1); };
+
 /** How high a voice is, for the ear: a man's usual pitch is low, a woman's or a child's high. */
 export const pitchWord = (hz: number): string => (hz < 140 ? 'low' : hz < 185 ? 'neither low nor high' : 'high');
 

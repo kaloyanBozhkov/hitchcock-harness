@@ -59,6 +59,7 @@ const ROUTE = 'calls the Workshop, or opens it';
 const FOLDER = 'one model whole';
 const APPROVALS = "writes a model's approvals";
 const OWN = 'the approvals log, or the hooks';
+const START = "names a library model's start.json";
 const ELSEWHERE = 'to another place for the app';
 const PAGE_ONLY = 'what only the Workshop page writes';
 const LOCKED = 'a version that is handed in';
@@ -71,6 +72,12 @@ const REFUSED: [string, object, string][] = [
   ['Write to meta.json', write(path.join(baker, 'meta.json')), META],
   ['Edit of meta.json', edit(path.join(baker, 'meta.json'), 'b'), META],
   ['MultiEdit of meta.json', tool('MultiEdit', { file_path: path.join(baker, 'meta.json'), edits: [{ old_string: 'a', new_string: 'b' }] }), META],
+  ['the user\'s words about a file, by Write', write(path.join(baker, 'start.json')), START],
+  ['…by Edit', edit(path.join(baker, 'start.json'), 'free to use'), START],
+  ['…by a redirect', bash(`echo '{"from": "free"}' > assets/library/models/baker/start.json`), START],
+  ['…removed', bash('rm assets/library/models/baker/start.json'), START],
+  ['…from inside the model', bash("python3 -c \"open('start.json', 'w')\"", { cwd: baker }), START],
+  ['…by a pattern', bash('cp /tmp/s assets/library/models/baker/start.j*'), START],
   ['Write through a linked folder', write(path.join(root, 'link', 'meta.json')), META],
   ['Write to a link to the file', write(path.join(root, 'notes.json')), META],
   ['Write with ".." on the way', write(`${baker}/v1/../meta.json`), META],
@@ -227,6 +234,8 @@ const ALLOWED: [string, object][] = [
   ['…from inside the bench', bash('cat review/cards.json | head -20; ls fal/quotes/', { cwd: path.join(baker, 'bench') })],
   ['a picture copied into the bench, by the folder alone', bash('cp /tmp/front.png assets/library/models/baker/bench/ && cp /tmp/a.png /tmp/b.png assets/library/models/baker/bench/review/')],
   ['the app\'s folder set for something else, a fal tool with no such thing', bash('HARNESS_DIR=/tmp/h npx tsx ../scripts/chest.ts; .venv/bin/python tools/film/new_film.py x')],
+  ['the user\'s words about a file looked at', bash('cat assets/library/models/baker/start.json && jq -r .from assets/library/models/baker/start.json')],
+  ['a start.json of something else', bash('echo {} > /tmp/start.json; cat assets/films/x/start.json')],
   ['a commit that names them', bash('git add tools && git commit -m "The bench of models: review/cards.json and fal/quotes/ are read"')],
   ['a film\'s own cards and quotes by python, by sed, by mv', bash("cd assets/films/x && python3 -c \"open('review/cards.json', 'w')\" && sed -i 's/a/b/' fal/quotes/C01-voice-1.json && mv /tmp/c review/cards.json")],
   ['a film\'s quote by Write', write(path.join(studio, 'assets', 'films', 'x', 'fal', 'quotes', 'C01-voice-1.json'))],
@@ -312,7 +321,7 @@ const MALFORMED: [string, unknown][] = [
 ];
 
 function main(): void {
-  for (const [what, call, said] of REFUSED) { const r = run(call); check(`refused · ${what}`, r.code === 0 && !!r.reason?.includes(said) && /Do not send it again/.test(r.reason) === (said !== META && said !== LOCKED && said !== ELSEWHERE), r); }
+  for (const [what, call, said] of REFUSED) { const r = run(call); check(`refused · ${what}`, r.code === 0 && !!r.reason?.includes(said) && /Do not send it again/.test(r.reason) === (said !== META && said !== LOCKED && said !== ELSEWHERE && said !== START), r); }
   for (const [what, call] of ALLOWED) { const r = run(call); check(`allowed · ${what}`, r.code === 0 && r.out === '', r); }
   for (const [what, call] of UNSEEN) { const r = run(call); check(`not seen (a limit, as documented) · ${what}`, r.code === 0 && r.out === '', r); }
   for (const [what, call] of MALFORMED) { const r = run(call); check(`malformed is refused · ${what}`, r.code === 0 && !!r.reason?.includes('could not read this call'), r); }

@@ -10,6 +10,7 @@
 #  - an approvals key being written;
 #  - a command that names a model's meta.json other than to look at it; a write to that file, to a version that is
 #    handed in, or of a script that names it;
+#  - the same for a model's start.json, the user's words about the file it starts from;
 #  - moving, copying over or removing the library, its models or one model whole;
 #  - a write into a model's voice/ (its default voice, which the page's click makes);
 #  - a command or a script that names a bench's review/cards.json or fal/quotes/ (what a paid job there costs, and its go)
@@ -35,6 +36,7 @@ import time
 from urllib.parse import unquote
 
 META = 'meta.json'
+START = 'start.json'                                         # the user's own words about the file a model starts from, the app's to write
 MAX_SCRIPT = 256 * 1024
 MAX_SCRIPTS = 20
 HARNESS = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -74,6 +76,7 @@ SAYS = {
     'route': 'this calls the Workshop, or opens it. Its buttons are the user\'s alone.',
     'approvals': 'this writes a model\'s approvals. Only the user\'s click makes one.',
     'meta': 'this names a library model\'s meta.json and could write it. To look at it, use cat, jq or grep on it, in a command of its own when this one does more, or model.py check <id>. model.py new, next and hand-in write what is yours to write.',
+    'start': 'this names a library model\'s start.json and could change it. It holds the user\'s own words about where their file is from, and the app writes it. To look at it, use cat or jq on it, in a command of its own; model.py base reads it by itself.',
     'locked': 'this writes into a version that is handed in, which never changes again. Work in the folder model.py next <id> prints.',
     'folder': 'this moves, replaces or removes the library, its models or one model whole. Work on files inside a model\'s open version or its bench; the user discards a model on the Workshop page.',
     'page': 'this writes what only the Workshop page writes: a model\'s default voice (voice/), or the paid jobs of its bench and their go (review/cards.json, fal/quotes/; the fal tools write theirs by themselves). To look at them, use ls, cat, jq or sed -n in a command of its own, not Python.',
@@ -81,7 +84,7 @@ SAYS = {
     'own': 'this changes the approvals log, or the hooks that guard it.',
     'unreadable': 'the hook could not read this call. If it is a long command, split it into shorter ones.',
 }
-ENDS = {'elsewhere': '', 'page': ' Do not send it again or another way round. Choosing a voice, and the go for a paid job, are the user\'s own clicks on that page.', 'meta': '', 'locked': '', 'unreadable': ' Do not send it again as it is.'}
+ENDS = {'elsewhere': '', 'start': '', 'page': ' Do not send it again or another way round. Choosing a voice, and the go for a paid job, are the user\'s own clicks on that page.', 'meta': '', 'locked': '', 'unreadable': ' Do not send it again as it is.'}
 ASK = ' Do not send it again or another way round. Approving a version is the user\'s own click on the Workshop page: tell them what is ready there, and go on with the rest.'
 
 
@@ -111,6 +114,8 @@ def held(text, script=False, page=True, bench=False):
         raise Refused('approvals')
     if script and META in low and 'models' in low:
         raise Refused('meta')
+    if script and re.search(r'\bstart\.json\b', low) and 'models' in low:
+        raise Refused('start')
     if script and PAID.search(low) and (bench or BENCH.search(low)):
         raise Refused('page')
     if script and 'workshop-approvals' in low:
@@ -147,6 +152,8 @@ class Library:
         parts = self.parts(path)
         if parts and len(parts) == 2 and (parts[1].startswith(META) or fnmatch.fnmatch(META, parts[1])):
             raise Refused('meta', path)
+        if parts and len(parts) == 2 and fnmatch.fnmatch(START, parts[1]):
+            raise Refused('start', path)
         if parts and len(parts) > 1 and (parts[1] == 'voice' or parts[1:] in (['bench'], ['bench', 'review'], ['bench', 'fal']) or parts[1:4] == ['bench', 'fal', 'quotes']
                                          or (parts[1:3] == ['bench', 'review'] and len(parts) == 4 and fnmatch.fnmatch('cards.json', parts[3]))):
             raise Refused('page', path)
@@ -240,6 +247,8 @@ def shell(command, cwd, lib, studio):
     if META in low and ('models' in low or (re.search(r'\blibrary\b', low) and not re.search(r'library/(?:faces|voices|characters|locations)\b', low)) or lib.parts(cwd) is not None) \
             and names(command, raw, parts, re.compile(re.escape(META))):
         raise Refused('meta')
+    if re.search(r'\bstart\.json\b', low) and ('models' in low or lib.parts(cwd) is not None) and names(command, raw, parts, re.compile(r'\bstart\.json\b'), lambda w: w[:2] == ['git', 'commit']):
+        raise Refused('start')
     here, scripts = cwd, []
     for text, w in zip(raw, parts):
         if text.lstrip().startswith('('):

@@ -15,6 +15,7 @@ import { falSettings } from '../fal';
 import { jobClicks } from './click';
 import { Writer, WriteRefused } from '../actions/writes';
 import { ModelRefused, type ModelEntry } from '../library/models';
+import { voiceName } from '../../lib/workshop';
 
 export interface PaidJob {
   /** Its place among the model's jobs, the oldest first: it keeps it whatever becomes of it. */
@@ -46,7 +47,7 @@ export interface PaidJob {
 /** A job after the owner's yes, until what it made is on the page. `given`: not sent yet; `unknown`: it may have been sent and
  *  paid for, and nothing came back; `changed`: it is no longer what was quoted, or no press of the owner's is behind its
  *  answer, so the tools will not run it. */
-export interface JobLine { quote: string; card: string; order: number; kind: string; service: string; eur?: number; usd?: number; voices?: string[]; state: 'given' | 'making' | 'done' | 'failed' | 'unknown' | 'changed'; /** When the owner said yes. */ at?: string; /** In plain words: what stands in its way, or what went wrong. */ why?: string }
+export interface JobLine { quote: string; card: string; order: number; kind: string; service: string; eur?: number; usd?: number; voices?: string[]; state: 'given' | 'making' | 'done' | 'failed' | 'unknown' | 'changed'; /** A batch, by its items: how many it has, and how many are made, failed or lost, with what those made and those lost come to, €. */ batch?: { of: number; made: number; failed: number; lost: number; madeEur: number; lostEur: number }; /** When the owner said yes. */ at?: string; /** In plain words: what stands in its way, or what went wrong. */ why?: string }
 /** `spent` and `cap`: what the model has cost on fal.ai by now, and its limit, €. */
 export interface ModelJobs { prices: PaidJob[]; answered: JobLine[]; spent: number; cap: number }
 
@@ -89,9 +90,10 @@ function spentIn(text: string, eurPerUsd: number): number {
 
 const cardsIn = (d: Loose): Loose[] => list(d.sections).flatMap((s) => list(s.cards));
 
+const time = (v: unknown): number => Date.parse(str(v) ?? '') || 0;
 const kindOf = (quote: string): string => /^[^-]+-(.+)-\d+$/.exec(quote)?.[1] ?? '';
 const serviceOf = (q: Loose): string => (str(q.service) ?? 'fal.ai').replace(/^fal\.ai · /, '');
-const voicesOf = (inputs: Loose[]): string[] => inputs.flatMap((i) => str(i.voice) ?? str(obj(i.voice_setting).voice_id) ?? []).map((v) => v.replace(/_/g, ' '));
+const voicesOf = (inputs: Loose[]): string[] => inputs.flatMap((i) => str(i.voice) ?? str(obj(i.voice_setting).voice_id) ?? []).map(voiceName);
 const OFFERED = ['id', 'card', 'made', 'for', 'label', 'what', 'endpoint', 'service', 'items', 'price', 'asks', 'go', 'lost'];
 
 /** One card with its quote; undefined for a card that is no paid job's, or whose quote is not there, does not read, or is not
@@ -125,19 +127,23 @@ const asks = (c: Loose): boolean => c.ask === 'go' && (c.answer === undefined ||
 const CLAIM_FRESH = 300;
 
 /** The items of a quote as they stand, by the quote's own record and the files a run leaves in fal/sent/ before it sends. */
-async function itemStates(m: ModelEntry, quote: string, q: Loose): Promise<{ states: string[]; lost: number[] }> {
+async function itemStates(m: ModelEntry, quote: string, q: Loose): Promise<{ states: string[]; lost: number[]; lostAt: number }> {
   const lost: number[] = [];
+  let lostAt = 0;
   const states = await Promise.all(list(q.jobs).map(async (j, i) => {
     if (j.state !== 'quoted') return str(j.state) ?? '';
     const claim = await fs.stat(path.join(benchOf(m), 'fal', 'sent', `${quote}.${String(j.item)}`)).catch(() => undefined);
     if (!claim) return 'quoted';
     if (Date.now() - claim.mtimeMs < CLAIM_FRESH * 1000) return 'submitted';
     lost.push(i);
+    lostAt = Math.max(lostAt, claim.mtimeMs);
     return 'unknown';
   }));
-  return { states, lost };
+  return { states, lost, lostAt };
 }
 
+/** The states the tools give a job (fallib.py). */
+const STATES = ['quoted', 'submitted', 'done', 'failed', 'unknown'];
 const FAILED: Record<string, string> = { service_unavailable: 'The service was too busy.', content_policy_violation: 'The service refused the words or the picture.' };
 
 /** Every paid job of the model that still says something to the owner, each kind, the oldest first. */
@@ -153,32 +159,37 @@ export async function modelJobs(m: ModelEntry): Promise<ModelJobs> {
   const presses = (await jobClicks()).filter((x) => x.model === path.basename(m.dir));
   const handed = Math.max(0, ...m.meta.rounds.map((r) => (r.handed ? Date.parse(r.handed) : 0)));
   const stem = (k: number): string => String(cards[k].id).replace(/-\d+$/, '');
-  const later = (k: number, yes: boolean): boolean => cards.some((c, n) => n > k && stem(n) === stem(k) && (!yes || c.answer === true));
+  // one quoted after `ended`: the cards of one round are quoted together, each for another service, and none stands for another
+  const later = (k: number, ended: number, yes: boolean): boolean => cards.some((c, n) => n > k && stem(n) === stem(k) && time(quotes[n].made) > ended && (!yes || c.answer === true));
   const prices: PaidJob[] = [];
   const answered: JobLine[] = [];
   for (const [k, c] of cards.entries()) {
     const open = asks(c);
     if (!open && c.answer !== true) continue;
-    const job = await jobOfCard(m, c, k, spent);
-    if (open && job) { prices.push(job); continue; }
     const quote = CARD.exec(String(c.id))![1];
     const q = quotes[k];
-    const press = presses.findLast((x) => x.quote === quote && x.sum === c.sum);
     const { states } = items[k];
+    // the quote's jobs are one for each item, in states the tools write; and none was touched before the answer
+    const whole = states.length > 0 && states.length === list(q.items).length && list(q.jobs).every((j, i) => j.item === i + 1) && states.every((s) => (open ? s === 'quoted' : STATES.includes(s)));
+    const job = whole ? await jobOfCard(m, c, k, spent) : undefined;
+    if (open && job) { prices.push(job); continue; }
+    const press = presses.findLast((x) => x.quote === quote && x.sum === c.sum);
     const any = (...s: string[]) => states.some((x) => s.includes(x));
-    const state: JobLine['state'] = any('unknown') ? 'unknown' : any('submitted') || (any('quoted') && any('done', 'failed')) ? 'making' : any('failed') ? 'failed' : states.length > 0 && !any('quoted') ? 'done' : job && press ? 'given' : 'changed';
+    const state: JobLine['state'] = open || !whole ? 'changed' : any('unknown') ? 'unknown' : any('submitted') || (any('quoted') && any('done', 'failed')) ? 'making' : any('failed') ? 'failed' : !any('quoted') ? 'done' : job && press ? 'given' : 'changed';
     const kind = kindOf(quote);
-    const ended = Math.max(0, ...list(q.jobs).map((j) => Date.parse(str(j.finished) ?? '') || 0)) || Date.parse(press?.at ?? '') || 0;
+    const ended = Math.max(items[k].lostAt, ...list(q.jobs).map((j) => time(j.finished) || time(j.submitted))) || time(press?.at) || time(q.made);
     // what it made is on the page, or a later one for the same has taken its place
-    if ((state === 'done' && kind.startsWith('voice')) || (state !== 'given' && state !== 'making' && ((ended > 0 && handed > ended) || later(k, !open)))) continue;
+    if ((state === 'done' && kind.startsWith('voice')) || (state !== 'given' && state !== 'making' && ((ended > 0 && handed > ended) || later(k, ended, !open)))) continue;
     const failed = list(q.jobs).find((j) => j.state === 'failed');
     const why = state === 'failed' ? FAILED[str(failed?.error_type) ?? ''] ?? (str(failed?.error) ? `fal.ai said: ${str(failed?.error)!.slice(0, 200)}` : undefined)
       : state === 'changed' ? (open ? 'What was quoted changed since, so this price no longer holds.' : job ? 'It has an answer that no press of yours made, so it will not run.' : 'It changed after your yes, so it will not run.')
         : state === 'given' && job!.budget.over && !job!.budget.said ? 'It would now take the model past its limit, so it will not run.' : undefined;
+    const total = (s: string): [number, number] => states.reduce<[number, number]>(([n, sum], x, i) => (x === s ? [n + 1, sum + each(q, i)] : [n, sum]), [0, 0]);
+    const [[made, madeEur], [lost, lostEur], [broke]] = [total('done'), total('unknown'), total('failed')];
     const eur = job?.eur ?? num(obj(q.price).eur);
     const usd = job?.usd ?? num(obj(q.price).usd);
     const voices = job?.voices ?? voicesOf(list(q.items).map((i) => obj(i.input)));
-    answered.push({ quote, card: String(c.id), order: k, kind, service: serviceOf(q), ...(eur !== undefined ? { eur } : {}), ...(usd !== undefined ? { usd } : {}), ...(voices.length ? { voices } : {}), state, ...(press ? { at: press.at } : {}), ...(why ? { why } : {}) });
+    answered.push({ quote, card: String(c.id), order: k, kind, service: serviceOf(q), ...(eur !== undefined ? { eur } : {}), ...(usd !== undefined ? { usd } : {}), ...(voices.length ? { voices } : {}), state, ...(whole && states.length > 1 ? { batch: { of: states.length, made, failed: broke, lost, madeEur, lostEur } } : {}), ...(press ? { at: press.at } : {}), ...(why ? { why } : {}) });
   }
   return { prices, answered, spent: Math.round(spent * 1e6) / 1e6, cap };
 }

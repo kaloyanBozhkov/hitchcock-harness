@@ -114,7 +114,7 @@ export function roundUnderWay(view: WorkshopView): { state: 'asked' | 'priced' |
   const count = (list: { kind: string; voices?: string[] }[]) => list.filter((j) => j.kind.startsWith('voice')).reduce((n, j) => n + (j.voices?.length ?? 1), 0);
   const inState = (...of: string[]) => count(view.jobs.answered.filter((j) => of.includes(j.state)));
   const making = inState('making');
-  if (making) return { state: 'making', words: `${voicesWords(making)} ${making === 1 ? 'is' : 'are'} being made. You can hear ${making === 1 ? 'it' : 'them'} here in a minute or two.` };
+  if (making) return { state: 'making', words: `${voicesWords(making)} ${making === 1 ? 'is' : 'are'} being made. ${making === 1 ? 'It shows' : 'They show'} here to hear and choose.` };
   const given = inState('given');
   if (given) return { state: 'given', words: `You said yes to ${voicesWords(given)}. ${given === 1 ? 'It shows' : 'They show'} here once Alma has had ${given === 1 ? 'it' : 'them'} made.` };
   const priced = count(view.jobs.prices);

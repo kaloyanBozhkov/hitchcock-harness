@@ -97,14 +97,14 @@ export function parseNewModel(b: Record<string, unknown>): NewModel {
 }
 
 /** Where a refine start's file is and where the user says it is from, kept in the model as start.json: the form asked for
- *  it, a message can be lost, and model.py base writes the words into the provenance. `file`: its full path, in source/ or,
- *  when it could not be copied there, where the app kept it. */
+ *  it, a message can be lost, and model.py base writes the words into the provenance. `file`: source/<name>, so that the
+ *  library may move, or the full path where the app kept it when it could not be copied there. */
 interface StartFile { file?: string; from: string }
 const startFile = (dir: string): string => path.join(dir, 'start.json');
 const startText = (s: StartFile): string => `${JSON.stringify(s, null, 1)}\n`;
 async function readStart(m: ModelEntry): Promise<StartFile | undefined> {
   const s = await readJson(startFile(m.dir));
-  return s && typeof s.from === 'string' ? { from: s.from, ...(typeof s.file === 'string' ? { file: s.file } : {}) } : undefined;
+  return s && typeof s.from === 'string' ? { from: s.from, ...(typeof s.file === 'string' ? { file: path.resolve(m.dir, s.file) } : {}) } : undefined;
 }
 /** The file a round begins from, in the message to Alma: every ask for round 1 says it. */
 async function startWords(m: ModelEntry): Promise<string> {
@@ -173,7 +173,7 @@ export async function newModel(input: NewModel, recipe: string = MODEL_RECIPE): 
   const refs = input.pending ? await adoptPending(input.pending.id, input.pending.files, path.join(folder, 'source'), w) : undefined;
   const base = input.start === 'refine' ? refs?.moved.find((f) => isModelFile(f.to)) : undefined;
   if (input.from) {
-    const file = base?.to ?? refs?.failed.find((f) => isModelFile(f.file))?.at;
+    const file = base ? path.relative(folder, base.to) : refs?.failed.find((f) => isModelFile(f.file))?.at;
     await w.replaceWhole(startFile(folder), startText({ from: input.from }), startText({ ...(file ? { file } : {}), from: input.from }));
   }
   const m = (await getModel(id))!;

@@ -1900,15 +1900,15 @@ def _copy_same(have, to, was):
 
 def _said_from(folder, path):
     """Where the user said a model file is from, when they started the model with it in the app: start.json's words
-    (src/server/workshop/actions.ts), for the very file it names"""
+    (src/server/workshop/actions.ts), for the very file it names: source/<name> in the
+    model, or the full path of one that could not be put there"""
     try:
         with open(os.path.join(folder, 'start.json'), encoding='utf-8') as fh:
             said = json.load(fh)
         file, words = said.get('file'), said.get('from')
     except (OSError, ValueError, AttributeError):
         return None
-    ours = isinstance(file, str) and (os.path.realpath(file) == os.path.realpath(path)
-                                      or os.path.realpath(path) == os.path.join(os.path.realpath(folder), 'source', os.path.basename(file)))
+    ours = isinstance(file, str) and os.path.realpath(os.path.join(folder, file)) == os.path.realpath(path)
     return words if ours and isinstance(words, str) and words.strip() else None
 
 
@@ -1944,12 +1944,15 @@ def base_from(folder, ref, provenance=None):
         if not os.path.getsize(path):
             raise ModelError(f'refused: {os.path.basename(path)} is empty')
         name = (re.sub(r'[^A-Za-z0-9._-]+', '-', latin(stem)).strip('-.') or 'model') + ext.lower()
-        if os.path.dirname(path) != source and re.match(re.escape(meta['id']) + r'-(?:work|built|fused)\b', name):
+        if os.path.dirname(path) != source and re.match(re.escape(meta['id']) + r'-(?:work|built|fused)\b', name, re.I):
             name = f'start-{name}'                               # never taken for the Modeler's own files (recipes/model.md)
         receipt = os.path.splitext(path)[0] + '.fal.json'          # beside a generated file, in the bench that made it
         p = provenance if provenance is not None else provenance_from_receipt(receipt) if os.path.isfile(receipt) else {'kind': 'user'}
         if isinstance(p, dict) and p.get('kind') == 'user':
             said = _said_from(folder, path)
+            if said and p.get('from') not in (None, said):
+                raise ModelError(f'refused: the user said where {os.path.basename(path)} is from when they started the model: "{said}" '
+                                 '(start.json). Leave "from" out, and their words are kept; what they told you since goes into the notes')
             p = {**({'from': said} if said else {}), **p, 'file': name}
         block = {'kind': 'built', 'by': 'modeler', 'base': {'ref': f'source/{name}', 'provenance': p}}
     probs = [x for x in problems({'id': meta['id'], 'name': meta['name'], 'version': 1, 'made': meta['made'], 'height': 1, 'provenance': block,
@@ -1971,6 +1974,7 @@ def base_from(folder, ref, provenance=None):
     for have in [dest] + ([os.path.join(folder, 'source', name)] if block['base'] and block['base']['ref'] == f'source/{name}' else []):
         if os.path.lexists(have) and not (os.path.isfile(have) and file_sum(have) == sums[path]):
             raise ModelError(f'refused: {rel(have, folder)} is there already, with other content; copy the file under another name and give that')
+    made = []
     try:
         for have, to in ((have, os.path.join(source, n_)) for have, n_ in copies):
             if os.path.lexists(to):
@@ -1979,11 +1983,16 @@ def base_from(folder, ref, provenance=None):
             try:
                 _copy_same(have, part, sums[have])
                 os.rename(part, to)
+                made.append(to)
             finally:
                 if os.path.lexists(part):
                     os.remove(part)
         write_whole(os.path.join(source, f'{meta["id"]}-base.json'), json.dumps(block, indent=1, ensure_ascii=False) + '\n')
-    except OSError as e:
+    except (OSError, ModelError) as e:
+        for to in made:                                           # all of it, or nothing
+            os.remove(to)
+        if isinstance(e, ModelError):
+            raise
         raise ModelError(f'refused: {name} could not be copied into the bench ({e})') from None
     return dest, block
 

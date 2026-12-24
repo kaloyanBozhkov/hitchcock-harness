@@ -1423,9 +1423,14 @@ def _claim_file(film, qid, i):
     return os.path.join(film, 'fal', 'sent', f'{qid}.{i}')
 
 
+def _claimed_at(film, qid, i):
+    """When a command took the item to send it, as _now() writes a time"""
+    return datetime.datetime.fromtimestamp(os.path.getmtime(_claim_file(film, qid, i)), datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
 def _written_off(film, q, i):
     """An item a stopped command may have sent: unknown from now on, with a spend row that counts it, as SentUnknown leaves it"""
-    next(j for j in q['jobs'] if j['item'] == i).update({'state': 'unknown', 'submitted': _now()})
+    next(j for j in q['jobs'] if j['item'] == i).update({'state': 'unknown', 'submitted': _claimed_at(film, q['id'], i)})
     save_quote(film, q)
     add_row(film, _row(q, i, UNKNOWN_JOB))
 
@@ -1445,17 +1450,20 @@ def _found_lost(film):
 
 def _maybe_paid(film, stem):
     """The last quote of this character (or scene) and kind with an item that may have reached fal and been lost, unless the user
-    has said yes to a later one since; None when there is none. Its successor is never covered by words given before."""
+    has said yes to one quoted after it was lost (the quotes of one batch are made together, so a yes to the next of them says
+    nothing of it); None when there is none. Its successor is never covered by words given before."""
     try:
         answers = {c.get('id'): c.get('answer') for s in _cards(film)[1].get('sections', []) for c in s.get('cards', []) if isinstance(c, dict)}
     except (OSError, ValueError):
         answers = {}
     mine = sorted((q for q in quotes(film) if re.fullmatch(re.escape(stem) + r'-\d+', str(q.get('id')))), key=lambda q: int(q['id'].rsplit('-', 1)[1]))
-    lost = None
+    lost, since = None, ''
     for q in mine:
-        if any(j.get('state') == 'unknown' or (j.get('state') == 'quoted' and os.path.exists(_claim_file(film, q['id'], j.get('item')))) for j in q.get('jobs') or []):
-            lost = q['id']
-        elif q.get('asks') and answers.get(q.get('card')) is True:
+        gone = [j.get('submitted') or '' if j.get('state') == 'unknown' else _claimed_at(film, q['id'], j['item']) for j in q.get('jobs') or []
+                if j.get('state') == 'unknown' or (j.get('state') == 'quoted' and os.path.exists(_claim_file(film, q['id'], j.get('item'))))]
+        if gone:
+            lost, since = q['id'], max(gone)
+        elif q.get('asks') and answers.get(q.get('card')) is True and str(q.get('made')) > since:
             lost = None
     return lost
 
