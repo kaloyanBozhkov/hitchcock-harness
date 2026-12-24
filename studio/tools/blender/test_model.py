@@ -811,11 +811,17 @@ class Library(Case):
         return self.write(os.path.join(v, 'model.json'), record(**{'id': self.ID, 'version': k, 'style': {'id': 'cute', 'version': 1},
                                                                    'provenance': self.BUILT, **over}))
 
+    def sheet(self, k):
+        """v<k>'s review sheet, a stand-in for review_sheet.py's: its index and the sums it was made from."""
+        v = os.path.join(self.folder, f'v{k}')
+        self.write(os.path.join(v, 'review', 'index.json'), {'made_from': model.made_from(self.ID, k, model._files(v)[0])})
+
     def round(self, k):
         """Round k, made with next and handed in."""
         code, out, _ = self.run_tool('next', self.ID)
         self.assertEqual((code, out.splitlines()[0]), (0, os.path.join(self.folder, f'v{k}')))
         self.version(k)
+        self.sheet(k)
         self.assertEqual(self.run_tool('hand-in', self.ID)[:2], (0, f'handed in: {self.ID} v{k}\n'))
 
     def notes(self, text='Rounder belly, smaller hat'):
@@ -868,6 +874,7 @@ class TestLibraryModel(Library):
                                           'v1/model.json: provenance.cost: missing (a generated model records its service, endpoint, job id and cost)\n'))
         self.assertEqual(model.model_state(self.meta(), [1])['status'], 'draft')
         self.version(1)
+        self.sheet(1)
         self.assertEqual(self.run_tool('hand-in', self.ID), (0, f'handed in: {self.ID} v1\n', ''))
         r = self.meta()['rounds'][0]
         self.assertEqual((r['v'], model.stamp(r['handed']) is not None), (1, True))
@@ -890,6 +897,7 @@ class TestLibraryModel(Library):
         self.notes()
         self.assertEqual(self.run_tool('next', self.ID), (0, f'{self.folder}/v2\nv2, new: v1 is handed in and locked\n', ''))
         self.version(2)
+        self.sheet(2)
         self.run_tool('hand-in', self.ID)
         self.approve(2)
         self.assertEqual(self.run_tool('check', self.ID), (0, f'ok: {self.ID} Grumpy baker, 2 versions, approved v2\n', ''))
@@ -976,15 +984,47 @@ class TestLibraryModel(Library):
         self.assertEqual((code, err), (1, 'v1/review: a symbolic link; a version holds its own files (copy it in)\n'))
         os.remove(os.path.join(self.folder, 'v1', 'review'))
         self.write(os.path.join(self.folder, 'v1', 'review', 'turntable.mp4'), 'mp4')
+        self.sheet(1)
         self.write(os.path.join(self.folder, 'v1', '.DS_Store'), 'finder')
         self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
-        self.assertEqual(sorted(self.meta()['rounds'][0]['sums']), [f'{self.ID}-model-v1.blend', 'model.json', 'review/turntable.mp4'])
+        self.assertEqual(sorted(self.meta()['rounds'][0]['sums']), [f'{self.ID}-model-v1.blend', 'model.json', 'review/index.json', 'review/turntable.mp4'])
+
+    def test_hand_in_wants_the_review_sheet(self):
+        """Refused without a sheet, and with one of other files; --no-sheet lets it through and the round keeps the reason."""
+        self.new()
+        self.run_tool('next', self.ID)
+        self.version(1)
+        make = (f'and none can be made once it is handed in; make it with .venv/bin/python tools/previz/blender_run.py tools/blender/review_sheet.py -- '
+                f'{self.ID} --beauty draft, or hand it in with --no-sheet "<why>"\n')
+        self.assertEqual(self.run_tool('hand-in', self.ID), (1, '', f'refused: v1 has no review sheet, {make}'))
+        self.sheet(1)
+        self.version(1, notes='another model')
+        self.assertEqual(self.run_tool('hand-in', self.ID), (1, '', f'refused: v1 changed after its review sheet was made, {make}'))
+        self.sheet(1)
+        self.write(os.path.join(self.folder, 'v1', f'{self.ID}-model-v1.blend'), 'another mesh')
+        self.assertEqual(self.run_tool('hand-in', self.ID), (1, '', f'refused: v1 changed after its review sheet was made, {make}'))
+        self.write(os.path.join(self.folder, 'v1', 'review', 'index.json'), '[')
+        self.assertEqual(self.run_tool('hand-in', self.ID), (1, '', f'refused: v1 has a review sheet that cannot be read, {make}'))
+        self.assertEqual(self.run_tool('hand-in', self.ID, '--no-sheet', ' ')[::2], (1, 'refused: --no-sheet needs the reason, in words\n'))
+        self.assertNotIn('v', self.meta()['rounds'][0])
+        self.assertEqual(self.run_tool('hand-in', self.ID, '--no-sheet', 'the Mac is away'),
+                         (0, f'handed in: {self.ID} v1, without a review sheet: the Mac is away\n', ''))
+        self.assertEqual(self.meta()['rounds'][0]['no_sheet'], 'the Mac is away')
+        self.assertEqual(self.run_tool('check', self.ID)[0], 0)
+        self.notes()
+        self.run_tool('next', self.ID)
+        self.version(2)
+        self.sheet(2)
+        self.assertEqual(self.run_tool('hand-in', self.ID, '--no-sheet', 'x')[::2], (1, 'refused: v2 has its review sheet; hand it in without --no-sheet\n'))
+        rounds = self.meta()['rounds']
+        self.assertEqual(keys(model.meta_problems(dict(self.meta(), rounds=[rounds[0], dict(rounds[1], no_sheet='x')]))), ['rounds.1.no_sheet'])
 
     def test_meta_json_lock(self):
         """meta.json is written under meta.json.lock, the app's too: a held lock refuses, a stale one is taken over."""
         self.new()
         self.run_tool('next', self.ID)
         self.version(1)
+        self.sheet(1)
         lock = os.path.join(self.folder, 'meta.json.lock')
         self.write(lock, '')
         code, _, err = self.run_tool('hand-in', self.ID)
@@ -1259,6 +1299,7 @@ class TestBench(Library):
             self.assertEqual(tree(v1)[name], before[os.path.join('cast', 'C01-grumpy-baker', 'model', 'v1', name)])
         self.assertEqual(tree(os.path.join(self.folder, 'source')), {'baker.glb': (None, b'glb')})
         self.assertEqual(self.run_tool('check', self.ID)[0], 0)
+        self.sheet(1)
         self.assertEqual(self.run_tool('hand-in', self.ID), (0, f'handed in: {self.ID} v1\n', ''))
         self.assertEqual(self.run_tool('check', self.ID), (0, f'ok: {self.ID} Grumpy baker, 1 version, in review\n', ''))
         self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1'),
@@ -1266,6 +1307,7 @@ class TestBench(Library):
         self.notes()
         self.bench_version(2)
         self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '2'), (0, f'published: {self.ID} v2 from bench C01 v2\n', ''))
+        self.sheet(2)
         self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
         self.approve(2)
         self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '2'),

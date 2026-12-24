@@ -27,6 +27,7 @@ export interface ModelRound {
   v?: number;                   // v, handed and sums: set together by model.py hand-in
   handed?: string;
   sums?: Record<string, string>;      // each file of v<N>/ as handed in: "sha256:<hex>" (model.py check compares)
+  no_sheet?: string;            // why v<N> was handed in without a review sheet (model.py hand-in --no-sheet); shown in its place
 }
 
 export interface ModelMeta {
