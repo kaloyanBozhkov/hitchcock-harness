@@ -1,12 +1,12 @@
 """Offline tests of a Blender scene's take (take.py), on a tiny film and a stand-in Blender: a whole take (the clip's streams
 and size, its sound in step, its records, card, spend row and job id), the next take, what is refused before a render, a
-render that is refused, stopped, killed outright or run twice at once, a landing that fails and is done by the next run, the
-quote, the quick look, and an hour as the most on the Mac's runner.
+render that is refused, stopped, killed outright or run twice at once, a landing that failed or was stopped and is done by the next run
+(never when the scene has changed since), the quote, the quick look, and an hour as the most on the Mac's runner.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_take.py [-v]
 Needs ffmpeg and ffprobe. Each case makes its film under the studio's scratch.nosync/ (a tone burst for its one line) and
 removes it after. BLENDER_BIN is a small Python script that writes what a beauty run of the kit writes (kit/beauty.py,
 record()), and does what the film's previz/stand-in.json tells it; lipsync.py has a stand-in too, which writes down when it ran."""
-import array, json, math, os, re, shutil, signal, subprocess, sys, tempfile, time, unittest
+import array, fcntl, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, unittest
 from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -15,34 +15,36 @@ sys.path.insert(0, HERE)
 import film_video, take
 SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
 BLENDER = '''#!%s
-import json, os, subprocess, sys, time
+import glob, json, os, subprocess, sys, time
 a = sys.argv; F = a[a.index('--film') + 1]; script = a[a.index('-P') + 1]; level = a[a.index('--beauty') + 1]
+G = os.path.basename(script)[:-3]; style = json.load(open(F + '/blender/style.json'))
 do = json.load(open(F + '/previz/stand-in.json'))
 print('previz kit: beauty', level, flush=True)
-if do.get('refuse'): print('previz kit: S1: ' + do['refuse'], flush=True); sys.exit(1)
-d = F + '/previz/S1/beauty'; os.makedirs(d + '/check', exist_ok=True)
+if do.get('refuse'): print('previz kit: ' + G + ': ' + do['refuse'], flush=True); sys.exit(1)
+d = F + '/previz/' + G + '/beauty'; os.makedirs(d + '/check', exist_ok=True)
 if '--check' in a:
     for i in range(6): open(d + '/check/shot%%02d-1.png' %% i, 'w').close(); time.sleep(do.get('still', 0.05))
     print('CHECK DONE'); sys.exit(0)
 if do.get('sleep'): open(F + '/previz/pid', 'w').write(str(os.getpid())); time.sleep(do['sleep'])
-T = json.load(open(F + '/previz/S1/S1-previz-take-1.json')); T.update(do.get('take', {}))
-n = 1 + len([x for x in os.listdir(d) if x.endswith('.mp4')]); mp4 = d + '/S1-beauty-%%d.mp4' %% n
+T = json.load(open(sorted(glob.glob(F + '/previz/' + G + '/' + G + '-previz-take-*.json'))[-1])); T.update(do.get('take', {}))
+n = 1 + len([x for x in os.listdir(d) if x.endswith('.mp4')]); mp4 = d + '/%%s-beauty-%%d.mp4' %% (G, n)
 short = 1080 if level == 'final' else 480; size = do.get('size') or [short, {1080: 1920, 480: 854}[short]]
 subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=navy:s=%%dx%%d:r=%%d' %% (*size, T['fps']), '-frames:v', str(T['frames']),
                 '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', mp4], check=True)
 open(mp4[:-4] + '.blend', 'w').close()
-T['beauty'] = dict(level=level, style=dict(id='cute', version=2), cast=dict(ANNA=dict(cid='C01', version=1, rig='auto_weights')), background=None,
-                   look=None, lipsync=dict(mode='none', cues=[]), samples=16, size=size, render_s=T['frames'] * 2.0,
-                   blend='previz/S1/beauty/S1-beauty-%%d.blend' %% n)
+T['beauty'] = dict(level=level, style=dict(id=style['id'], version=style['version']), cast=dict(ANNA=dict(cid='C01', version=1, rig='auto_weights')), background=None,
+                   look=None, lipsync=dict(mode='none', cues=[]), samples=style['render']['samples_final'], size=size, render_s=T['frames'] * 2.0,
+                   blend=os.path.relpath(mp4[:-4] + '.blend', F))
 json.dump(T, open(mp4[:-4] + '.json', 'w'))
 print('WROTE /somewhere/else' + mp4)
 if do.get('break_cards'): open(F + '/review/cards.json', 'w').write('{')
+if do.get('block'): os.mkdir(sorted(glob.glob(F + '/generations/S1/takes/take*'))[-1] + '/S1-take1-action.txt')     # (no landing can write it)
 ''' % sys.executable
 LIPSYNC = '''import os, sys
-F = sys.argv[sys.argv.index('--film') + 1]; d = F + '/generations/S1/blender/'
-open(F + '/cues.log', 'a').write('%d %s\\n' % (os.path.exists(d + 'S1-dialogue.json'), '--phonetic' in sys.argv))
+F = sys.argv[sys.argv.index('--film') + 1]; G = sys.argv[sys.argv.index('--id') + 1]; d = F + '/generations/' + G + '/blender/'
+open(F + '/cues.log', 'a').write('%d %s\\n' % (os.path.exists(d + G + '-dialogue.json'), '--phonetic' in sys.argv))
 '''
-DRIVER = 'import sys; sys.path.insert(0, %r); import take; take.LIPSYNC = sys.argv.pop(1); sys.exit(take.main())' % HERE
+DRIVER = 'import sys; sys.path.insert(0, %r); import take; take.LIPSYNC = sys.argv.pop(1); exec(sys.argv.pop(1)); sys.exit(take.main())' % HERE
 SPEND = '| date | stage | service | job id | units | rate | cost | version or take | purpose | the user\'s go |\n' + '|---' * 10 + '|\n'
 YES = {'id': 'ASK-previz', 'ask': 'yes', 'at': 'previz', 'title': 'The whole-film previz', 'answer': {'option': 'yes', 'at': '2999-01-01T00:00:00Z'}}
 AT = 0.5                                                   # s: where the line's first word is
@@ -65,6 +67,7 @@ class Film(unittest.TestCase):
         self.put('previz/scenes/S1.py', '# the scene\n'); self.stand_in()
         os.makedirs(self.at('generations/S1'))
         shutil.copytree(os.path.join(STUDIO, 'styles', 'cute'), self.at('blender'), dirs_exist_ok=True)
+        self.put('blender/cast.json', {'cast': {'ANNA': {'cid': 'C01', 'version': 1}}})
         os.makedirs(self.at('audio/lines'))
         subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:r=44100:d=0.5', '-af', 'volume=4,adelay=100,apad=pad_dur=0.2', '-ac', '1', self.at('audio/lines/V01.wav')], check=True)
         self.put('audio/lines.json', [dict(id='V01', character='C01', name='Anna', file='audio/lines/V01.wav', text='Not again.', seconds=0.8, speech_start=0.1, speech_end=0.6)])
@@ -78,25 +81,42 @@ class Film(unittest.TestCase):
     def cards(self, *cards): self.put('review/cards.json', {'title': 'x', 'sections': [{'heading': 'Previz', 'cards': [{'type': 'group', 'title': 'All', 'cards': list(cards)}]}]})
     def stand_in(self, **do): self.put('previz/stand-in.json', do)
 
-    def previz(self, frames=48, **more):
-        script = '/Users/someone/the-film/previz/scenes/S1.py'       # (a previz made on the Mac: its folder there)
+    def previz(self, frames=48, G='S1', n=1, **more):
+        script = f'/Users/someone/the-film/previz/scenes/{G}.py'     # (a previz made on the Mac: its folder there)
         shots = [dict(id='1', t0=0.0, t1=0.99, board='medium of Anna'), dict(id='2', t0=0.99, t1=frames / 24, board='close-up of Anna')]
-        self.put('previz/S1/S1-previz-take-1.json', dict(dict(generation='S1', take=1, fps=24, frames=frames, duration=frames / 24, ratio='9:16', shots=shots,
+        self.put(f'previz/{G}/{G}-previz-take-{n}.json', dict(dict(generation=G, take=n, fps=24, frames=frames, duration=frames / 24, ratio='9:16', shots=shots,
                  shot_plan=[dict(label=s['id'], t0=s['t0'], t1=s['t1']) for s in shots], moves=[dict(who='ANNA', what='shrugs', t=[1.2, 1.5])],
                  lines=[dict(who='ANNA', text='Not again.', t=[AT, 1.0])], script=script,
-                 built_from={script: take.hashlib.sha256(b'# the scene\n').hexdigest()[:16]}), **more))
+                 built_from={script: self.sha(f'previz/scenes/{G}.py')}), **more))
+
+    def sha(self, rel):
+        with open(self.at(rel), 'rb') as fh: return take.hashlib.sha256(fh.read()).hexdigest()[:16]
+    def harness(self, **answer):
+        """a cut with the scene's two planned shots, and an app that gives every drop into it this answer; the drops' notes"""
+        clips = [dict(id=f'p{i}', at=i, out=1, plan='shot', scene='S1', **{'in': 0}) for i in (0, 1)]
+        self.put('cut/working.json', dict(rev=1, fps=24, markers=[], tracks=[dict(id='V1', kind='video', clips=clips), dict(id='A1', kind='audio', clips=[])]))
+        notes, over = [], threading.Event(); self.addCleanup(over.set)
+        def app():
+            while not over.wait(0.05):
+                d = self.at('cut/alma')
+                for x in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+                    if x.endswith('.json') and not x.endswith('.answer.json') and not os.path.exists(f'{d}/{x[:-5]}.answer.json'):
+                        notes.append(rjson(f'{d}/{x}')['note']); self.put(f'cut/alma/{x[:-5]}.answer.json', answer)
+        threading.Thread(target=app, daemon=True).start()
+        return notes
 
     def env(self, **more):
         return dict(os.environ, PYTHONDONTWRITEBYTECODE='1', BLENDER_BIN=self.at('../blender'), BLENDER_RUN_PREFIX=self.at('../line'),
                     BLENDER_RUN_LOG=self.at('../runs.log'), MEM_CHECK='0', HARNESS_DIR=self.at('../harness'), HARNESS_UV='/nowhere/uv', **more)
-    def start(self, *args):
-        return subprocess.Popen([sys.executable, '-c', DRIVER, self.at('../lipsync.py'), '--film', self.film, '--id', 'S1', *args], env=self.env(),
+    patch = ''                                              # Python the run does first
+    def start(self, *args, G='S1'):
+        return subprocess.Popen([sys.executable, '-c', DRIVER, self.at('../lipsync.py'), self.patch, '--film', self.film, '--id', G, *args], env=self.env(),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
-    def take(self, *args):
-        p = self.start(*args); out = p.communicate(timeout=120)[0]
+    def take(self, *args, **kw):
+        p = self.start(*args, **kw); out = p.communicate(timeout=120)[0]
         return p.returncode, out
-    def ok(self, *args):
-        code, out = self.take(*args); self.assertEqual(code, 0, out); return out
+    def ok(self, *args, **kw):
+        code, out = self.take(*args, **kw); self.assertEqual(code, 0, out); return out
     def refused(self, words, code=1):
         got, out = self.take()
         self.assertEqual(got, code, out); self.assertIn(words, out.strip().splitlines()[-1])
@@ -145,7 +165,7 @@ class Film(unittest.TestCase):
         sent = rjson(os.path.join(d, 'S1-take1-sent.json')); st = sent['settings']
         self.assertEqual((sent['model'], sent['job_id'], sent['spend'], sent['differences']), ('blender', job, {'row': True, 'cost': '0 cr'}, []))
         self.assertEqual((st['resolution'], st['samples'], st['script'], st['previz_take'], st['final']),
-                         ('1080p', 16, 'previz/scenes/S1.py', 'previz/S1/S1-previz-take-1.json', False))
+                         ('1080p', rjson(self.at('blender/style.json'))['render']['samples_final'], 'previz/scenes/S1.py', 'previz/S1/S1-previz-take-1.json', False))
         self.assertIn('ANNA: "Not again."', sent['prompt']['text'])
         row = [c.strip() for c in self.rows()[0].strip().strip('|').split('|')]
         self.assertEqual((len(self.rows()), row[2:4], row[6], 'ASK-previz' in row[9]), (1, ['Blender (local) · EEVEE 1080p', job], '0 cr', True))
@@ -167,6 +187,17 @@ class Film(unittest.TestCase):
         self.assertEqual((self.takes(), len(self.rows()), os.stat(clip).st_mtime_ns), (['take1', 'take2'], 2, was))
         self.assertIn('S1-take2-480p.mp4', self.names(2))
 
+    def test_landed_but_not_on_the_timeline(self):
+        notes = self.harness(taken=False, why='the cut is locked')
+        code, out = self.take()
+        self.assertEqual((code, len(notes)), (3, 1), out); self.assertIn('the cut is locked', out)
+        self.assertTrue(rjson(os.path.join(self.folder(1), 'S1-take1-run.json'))['landed'])
+
+    def test_a_stop_during_the_checks_says_the_take_has_landed(self):
+        self.patch = 'def cut(*a): raise take.Stopped("the run was stopped")\ntake.verify = cut'
+        self.assertIn('checks: not finished (the run was stopped); the take has landed', self.ok())
+        self.assertNotIn('failed.txt', self.names(1))
+
     # ---- refused before anything is made
 
     def test_the_yes_on_the_previz(self):
@@ -181,8 +212,19 @@ class Film(unittest.TestCase):
         self.cards(no); self.put('../harness/answers.json', {'the-film': {'ASK-previz': {'option': 'yes', 'at': '2999-01-01T00:00:00Z', 'kind': 'yes'}}})
         self.ok()                                           # the click alone, before Alma marks the card
 
+    def test_what_a_card_is_about(self):
+        for text, about in (('The whole-film previz v2', 'S1 S2 S3 S2b'), ('S1 to S3: the previz', 'S1 S2 S3 S2b'), ('S1–S2', 'S1 S2'), ('S1 and S3', 'S1 S3'),
+                            ('FIX-S1-door', ''), ('FIX-door-S1 and S2', 'S2'), ('S2.1', '')):
+            with self.subTest(text=text): self.assertEqual([g for g in ('S1', 'S2', 'S3', 'S2b') if take.covers(text, g)], sorted(about.split(), key='S1 S2 S3 S2b'.split().index))
+
+    def test_a_helper_script_that_went(self):
+        self.put('previz/scenes/moves.py', 'x'); self.previz(built_from={'/Users/someone/the-film/previz/scenes/moves.py': self.sha('previz/scenes/moves.py'),
+                                                                       '/Users/someone/tools/previz/other.py': 'not on this machine'})
+        with mock.patch.object(take, 'on_runner', lambda: False): self.assertTrue(take.scene_script(self.film, 'S1', self.at('previz/S1/S1-previz-take-1.json'), None))
+        os.remove(self.at('previz/scenes/moves.py')); self.refused('moves.py changed or went after S1-previz-take-1')
+
     def test_what_a_render_would_be_wasted_on(self):
-        for rel, body, words in (('previz/scenes/S1.py', '# changed\n', 'S1.py changed after S1-previz-take-1'), ('review/cards.json', '{', 'cards.json is missing or not valid'),
+        for rel, body, words in (('previz/scenes/S1.py', '# changed\n', 'S1.py changed or went after S1-previz-take-1'), ('review/cards.json', '{', 'cards.json is missing or not valid'),
                                  ('spend.md', '# Spend\n', 'no spend table'), ('audio/lines.json', [], 'no recorded line for ANNA'),
                                  ('brief.md', '# The film\n\n- Video: Higgsfield\n', 'S1 is not on Blender')):
             with self.subTest(rel=rel):
@@ -213,8 +255,18 @@ class Film(unittest.TestCase):
             with self.subTest(words=words):
                 self.stand_in(**do); self.refused(words); n = len(self.takes())
                 self.assertEqual([x for x in self.names(n) if '.mp4' in x], []); self.assertIn(words, self.why(n))
-                shutil.rmtree(self.folder(n))
-        self.assertEqual(rjson(self.at('review/cards.json'))['sections'][0]['heading'], 'Previz')
+                self.stand_in(); self.assertNotIn('landing it now', self.ok())      # (and is never tried again)
+                self.assertIn(f'S1-take{n + 1}-480p.mp4', self.names(n + 1)); shutil.rmtree(self.at('generations/S1/takes'))
+
+    def test_only_a_whole_clip_passes(self):
+        def clip(*sound):
+            subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=navy:s=64x64:r=24:d=2', *sound, '-pix_fmt', 'yuv420p', '-f', 'mp4', self.at('c.part')], check=True)
+            return self.at('c.part'), (64, 64), 24, 48
+        tone = lambda s: ('-f', 'lavfi', '-i', f'sine=r=48000:d={s}')
+        take.check_clip(*clip(*tone(2)))
+        for sound, words in ((tone(1.9), 'the sound runs from'), (tone(2.1), 'the sound runs from'), (('-itsoffset', '0.1', *tone(1.98)), 'the sound runs from 0.0[78]'),
+                             ((), 'no AAC sound')):
+            with self.subTest(sound=sound), self.assertRaisesRegex(take.Refused, words): take.check_clip(*clip(*sound))
 
     def test_a_run_that_is_stopped(self):
         for how in (signal.SIGTERM, signal.SIGKILL):
@@ -236,6 +288,47 @@ class Film(unittest.TestCase):
         self.assertIn('S1 take 1', rjson(self.at('review/cards.json'))['sections'][0]['cards'][0]['title'])
         self.stand_in(); self.ok(); self.assertEqual(self.takes(), ['take1', 'take2'])
 
+    def test_a_landing_that_failed_twice_is_left(self):
+        self.stand_in(block=True); self.assertEqual(self.take()[0], 1)
+        self.stand_in(refuse='it must not render'); code, out = self.take()
+        self.assertEqual(code, 1); self.assertIn('landing it now', out)
+        self.stand_in(); self.assertNotIn('landing it now', self.ok())
+        self.assertIn('failed.txt', self.names(1)); self.assertIn('S1-take2-480p.mp4', self.names(2))
+
+    def test_a_landing_that_was_stopped_waits_for_the_next_run(self):
+        """stopped twice while another scene's take is landing, and landed by the third run with nothing rendered again"""
+        self.stand_in(sleep=1); p = self.start(); self.until(lambda: os.path.exists(self.at('previz/pid'))); self.stand_in(refuse='it must not render')
+        with open(self.at('blender/.landing.lock'), 'w') as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            for turn in range(2):
+                if turn: p = self.start()
+                self.until(lambda: os.path.exists(os.path.join(self.folder(1), 'S1-take1-sent.json')) and 'S1-take1-480p.mp4.part' in self.names(1)); time.sleep(0.5)
+                self.assertEqual((p.poll(), 'S1-take1-480p.mp4' in self.names(1)), (None, False))
+                p.terminate(); p.communicate(timeout=30); self.assertIn('stopped', self.why(1))
+        self.assertIn('landing it now', self.ok()); self.assertEqual((self.takes(), 'failed.txt' in self.names(1)), (['take1'], False))
+
+    def test_a_render_from_before_a_change_never_lands_as_the_scene(self):
+        """a line recorded again, another version of the character, another style, a new previz: a new take each time"""
+        def line():
+            subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=f=880:r=44100:d=0.8', self.at('audio/lines/V01.wav')], check=True)
+        def scene():
+            self.put('previz/scenes/S1.py', '# other moves\n'); self.previz(n=2)
+        changes = (line, lambda: self.put('blender/cast.json', {'cast': {'ANNA': {'cid': 'C01', 'version': 2}}}),
+                   lambda: self.put('blender/style.json', dict(rjson(self.at('blender/style.json')), version=99)), scene)
+        for k, change in enumerate(changes):
+            with self.subTest(change=k):
+                self.stand_in(block=True); self.assertEqual(self.take()[0], 1)
+                change(); self.stand_in(); self.assertNotIn('landing it now', self.ok())
+                self.assertIn('failed.txt', self.names(1)); self.assertIn('S1-take2-480p.mp4', self.names(2)); shutil.rmtree(self.at('generations/S1/takes'))
+
+    def test_a_clip_from_before_a_change_gets_no_place_on_the_timeline(self):
+        with open(self.at('review/cards.json')) as fh: cards = fh.read()
+        self.stand_in(break_cards=True); self.assertEqual(self.take()[0], 1); self.assertIn('S1-take1-480p.mp4', self.names(1))
+        self.put('review/cards.json', cards); self.stand_in(); self.put('previz/scenes/S1.py', '# other moves\n'); self.previz(n=2)
+        notes = self.harness(taken=True, rev=2, version='v2'); self.ok()
+        self.assertEqual((len(notes), 'take 2' in notes[0], self.takes()), (1, True, ['take1', 'take2']))
+        self.assertEqual([c['title'][:9] for x in rjson(self.at('review/cards.json'))['sections'][:2] for c in x['cards']], ['S1 take 2', 'S1 take 1'])
+
     # ---- the quote and the look
 
     def test_the_quote_is_measured(self):
@@ -244,11 +337,22 @@ class Film(unittest.TestCase):
         self.stand_in(still=0.2); self.cards(); self.ok('--quote'); q = quoted()
         self.assertRegex(q['basis'], r'^48 frames at 0\.1\d to 0\.[3-9]\d s each with %d samples, measured on 6 stills of S1' % samples)
         self.assertTrue(0 < q['minutes_low'] < q['minutes'] < 2, q); self.assertEqual((q['resolution'], self.takes()), ('1080p', []))
-        self.put('blender/style.json', dict(rjson(self.at('blender/style.json')), render=dict(rjson(self.at('blender/style.json'))['render'], samples_final=16)))
-        self.cards(YES); self.ok()                          # (the stand-in's record: 16 samples, 2 s a frame)
+        self.cards(YES); self.ok()                          # (the stand-in's record: 2 s a frame)
         self.stand_in(refuse='nothing to measure'); self.ok('--quote'); q = quoted()
-        self.assertIn('48 frames at 1.45 to 3.80 s each with 16 samples, measured on 1 take of this film', q['basis'])
+        self.assertIn(f'48 frames at 1.45 to 3.80 s each with {samples} samples, measured on 1 take of S1', q['basis'])
         self.assertTrue(1.1 <= q['minutes_low'] < 1.4 and 3.0 <= q['minutes'] < 3.4, q)
+        style = rjson(self.at('blender/style.json')); self.stand_in(still=0.2)
+        for other in (dict(style, version=99), dict(style, render=dict(style['render'], samples_final=128))):
+            self.put('blender/style.json', other); self.ok('--quote'); self.assertIn('stills of S1', quoted()['basis'])
+
+    def test_a_scene_is_never_quoted_on_another(self):
+        self.ok(); self.put('previz/scenes/S2.py', '# heavier\n'); self.previz(G='S2'); os.makedirs(self.at('generations/S2'))
+        self.stand_in(still=0.5); self.ok('--quote', G='S2'); q = rjson(self.at('blender/S2/S2-render-quote.json'))
+        self.assertRegex(q['basis'], r'48 frames at 0\.3\d to .* measured on 6 stills of S2')
+
+    def test_minutes_in_words(self):
+        for q, words in (((4.7, 7.4), '5 to 8 min'), ((7.1, 7.4), '8 min'), ((50, 70), '50 min to 1 h 10 min'), ((60, 60), '1 h')):
+            self.assertEqual(take.minutes_words(dict(minutes_low=q[0], minutes=q[1])), words)
 
     def test_a_look_is_no_take(self):
         self.cards(); self.ok('--look', '--phonetic')

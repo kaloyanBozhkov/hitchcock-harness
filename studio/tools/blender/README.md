@@ -2006,9 +2006,10 @@ Start a take in the background, with a time limit well over its quote: a run sto
   - another run of `take.py` on the scene is still at work;
   - the scene is not on Blender, the cards file or the spend table can't take the take, or a line has no recording;
   - the user's yes on the previz is not on file: the newest card with `"ask": "yes"` and `"at": "previz"` that is about the
-    scene has no answer, or its answer is no yes. A click in the app counts before the card says it. The scene's first take
+    scene has no answer, or its answer is no yes. A card about "S1 to S3" is about S2 too; one about a pick-up
+    (`FIX-door-S1`) alone is not about S1. A click in the app counts before the card says it. The scene's first take
     also needs the yes to be newer than the previz take; a take rendered again does not;
-  - the scene script changed after its newest previz take: render the previz again first. A take is what its previz shows.
+  - the scene script, or a file it uses, changed or went after its newest previz take: render the previz again first. A take is what its previz shows.
 - **The take** is `generations/<G>/takes/take<N>/<G>-take<N>-480p.mp4`. The name is the one every tool finds a take by; the
   picture is 1080p, so it needs no 1080p pass. H.264 with the scene's sound as AAC, every frame, both as long as the scene:
   a clip that is not all of that never lands. Beside it: the job id, `-sent.json` (what it was rendered with), `cuts.json`
@@ -2017,9 +2018,13 @@ Start a take in the background, with a time limit well over its quote: a run sto
   first one its place on the timeline. Exit code 3 says it landed but the timeline did not take it, and why.
 - **It is safe to run again.** Every run makes the next take, and none is written over.
   - A run that fails, is refused by the render or is stopped leaves `failed.txt` in its take's folder, with the reason. The
-    app then says the take failed. A run that is killed outright is marked by a small second process; one cut off
-    because the Mac restarted is told by its start time.
-  - When the render was whole and only the landing failed, the next run lands it and renders nothing. It tries that once.
+    app then says the take failed. A run that is killed outright is marked by a small second process. When that is gone
+    too (a log out), the app sees within a minute or so that the run's process, named in `-run.json`, is no longer there.
+  - When the render was whole and only the landing failed or was stopped, the next run lands it and renders nothing. A
+    landing that failed twice, or a clip that was refused as not whole, is left, and a new take is made.
+  - It lands such a render only while the scene is still the one it shows: the same previz take, script, sound, characters
+    and style. Otherwise that take is marked failed (or, with its clip in place already, gets its card and no place on the
+    timeline) and the run makes a new one.
   - Two runs on one scene at the same time: the second is refused. (The lock is a file lock, which Docker's shared folders
     don't keep: on the Mac it holds, between two runs in a sandbox it doesn't.)
 - **An hour is the most** a job on the Mac's runner may take. From a sandbox, a scene whose quote goes over it is refused before it
@@ -2031,9 +2036,10 @@ Start a take in the background, with a time limit well over its quote: a run sto
 `--quote` writes `blender/<G>/<G>-render-quote.json` (`minutes_low` to `minutes`), which the Go page shows and waits for. It is
 measured, not planned:
 
-- **Before the film's first take** it renders a few stills of the scene (`--check`, three a shot) at the take's own size, with the
+- **Before the scene's first take** it renders a few stills of the scene (`--check`, three a shot) at the take's own size, with the
   style's `samples_final`, and times them. That is under a minute for two shots, and it shows early what a render would refuse.
-- **After that** it takes the seconds a frame of the film's own takes with the same samples, and renders nothing.
+- **After that** it takes the seconds a frame of the scene's own takes with the same samples and style version, and renders
+  nothing. Another scene's never count: one can take many times as long as another.
 - **It is a range,** because nobody knows how busy the Mac will be. On 2026-12-24 the same 1080p frames took 0.76 s each, and
   1.40 s ten minutes earlier. The low end is a little under the quickest frame measured, the high end the slowest, or 1.9 times
   the quickest when that is more. The mouth cues are in it: Rhubarb needs about a second for each second of a line, and up

@@ -2,7 +2,6 @@
 // Length and shots come from the scene file (S<n>-scene.md, then S<n>-shots.json), never from the plan;
 // the plan's numbers ride along so the UI can grey them as "superseded". Takes come from *.jobid files
 // and the take videos (a take's full-size job file, "<G>-take<N>-1080p.jobid", is that take's job, not a take:); pick-ups (FIX-<what>/) join the scene they fix.
-import os from 'node:os';
 import { readStands, standsScenes } from '@/components/shots/stands';
 import type { CutSource, SceneRef, ShotView, TakeRef } from '../../types';
 import { shotViewsOf } from './shotViews';
@@ -15,6 +14,7 @@ import { abs, exists, isoDay, list, natCmp, readJson, readText, statOf, tables, 
 import { reSceneId } from '@/lib/scene-id';
 import { videoOf, type FilmVideo } from '@/lib/video';
 import { renderQuoteRef } from './prompts';
+import { runGone } from './renderRun';
 
 export interface TakeExtra {
   folder: string;                 // the scene or pick-up folder the take lives in
@@ -240,11 +240,10 @@ async function readTakes(
     const plain = `take${num ?? ''}`;
     const takeMisses = misses.filter((m) => m.take === id || (m.take === plain && !ids.has(plain) && id.endsWith(plain))).flatMap((m) => m.misses);
     const stop = main ? undefined : stoppedIn.get(jf ? jf.split('/').slice(-2)[0] : id);
-    // a Blender take is rendered by a run on this Mac (tools/blender/take.py, its -run.json), which marks what fails; one
-    // from before the Mac last started was cut off with it, and nothing was left to mark it
-    const run = main || stop ? undefined : asRecord(await (under.has(`${prefix}-${id}-run.json`) ? readJson(ctx, `${rel}/takes/${under.get(`${prefix}-${id}-run.json`)}`) : undefined));
-    const cutOff = typeof run?.started === 'string' && Date.parse(run.started) < Date.now() - os.uptime() * 1000;
-    const stopWhy = cutOff ? 'the Mac restarted before the take was done' : stop ? (await readText(abs(ctx, stop.file)))?.trim().split('\n')[0]?.replace(/^status:\s*/i, '').slice(0, 200) : undefined;
+    // a Blender take whose run is gone, with nobody left to mark it (renderRun.ts)
+    const runFile = under.get(`${prefix}-${id}-run.json`);
+    const cutOff = !main && !stop && runFile ? await runGone(abs(ctx, `${rel}/takes/${runFile}`)) : undefined;
+    const stopWhy = cutOff ?? (stop ? (await readText(abs(ctx, stop.file)))?.trim().split('\n')[0]?.replace(/^status:\s*/i, '').slice(0, 200) : undefined);
     // the take's own check, when its folder holds one
     const dir = main && under.get(main)!.includes('/') ? under.get(main)!.split('/')[0] : undefined;
     const md = dir ? await readText(abs(ctx, `${rel}/takes/${dir}/findings.md`)) : undefined;

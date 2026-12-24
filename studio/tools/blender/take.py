@@ -22,10 +22,11 @@ Written: generations/<G>/takes/take<N>/ holds <G>-take<N>-480p.mp4 (the name eve
 --quote writes blender/<G>/<G>-render-quote.json, --look blender/<G>/<G>-look-<n>.mp4.
 It is safe to run again. Each run makes the next take and none is written over. A run that fails or is stopped leaves
 failed.txt in its take's folder, which the app shows in place of "rendering", also when it is killed outright (guard()).
-When only the end of a run failed, the next one lands that render instead of making another.
+When only the landing failed or was stopped, the next run lands that render instead of making another, unless the scene has
+changed since.
 Exit codes: 0 done, 1 refused or failed, 2 no film, no such scene id or no previz take, 3 landed, but not on the timeline
 (land.py's reason is printed). ffmpeg and ffprobe on the PATH. Tested by tools/blender/test_take.py."""
-import argparse, contextlib, datetime, fcntl, glob, hashlib, itertools, json, math, os, re, shutil, signal, subprocess, sys, time, uuid
+import argparse, contextlib, datetime, fcntl, glob, hashlib, itertools, json, math, os, re, shutil, signal, socket, subprocess, sys, time, uuid
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -165,6 +166,12 @@ def fail(folder, why):
     if not os.path.exists(clip_of(folder)): write(os.path.join(folder, 'failed.txt'), why + '\n')
 
 
+def process_start():
+    """when this process started, as ps says it (UTC): with its number, what the app looks for while the take is made"""
+    try: return subprocess.run(['/bin/ps', '-o', 'lstart=', '-p', str(os.getpid())], capture_output=True, text=True, env=dict(os.environ, LC_ALL='C', TZ='UTC')).stdout.strip()
+    except OSError: return ''
+
+
 def takes(gd):
     """{N: folder} of the takes folder's takes"""
     d = os.path.join(gd, 'takes')
@@ -232,6 +239,15 @@ def cards(nodes):
             yield from cards(c.get('cards'))
 
 
+def covers(text, G):
+    """whether a card about text is about scene G: it names G, a run of scenes with G in it ("S1 to S3"), or no scene at all (the
+    whole film). A pick-up's name is no scene: a card about FIX-door-S1 alone is not about S1"""
+    plain = re.sub(scene_id.FIX_NAME, ' ', text); key = scene_id.scene_sort_key
+    named = re.findall(r'\b' + scene_id.SCENE_WORD_L, plain)
+    spans = re.findall(r'\b(%s)\s*(?:to|-|–|—)\s*(%s)' % ((scene_id.SCENE_WORD_L,) * 2), plain)
+    return G in named or any(key(a) <= key(G) <= key(b) for a, b in spans) or not named and plain == text
+
+
 def previz_yes(F, G, previz, first):
     """the user's yes on the previz, in words for the spend row: the newest answer on a card that asks for it (its own, or
     the click the app keeps in harness/answers.json). Refused without one, and for the scene's first take also when the
@@ -241,8 +257,7 @@ def previz_yes(F, G, previz, first):
     for c in cards([{'cards': s.get('cards')} for s in (load(os.path.join(F, 'review', 'cards.json')) or {}).get('sections') or [] if isinstance(s, dict)]):
         if c.get('ask') != 'yes' or c.get('at') != 'previz': continue
         for_ = c.get('for') or c.get('title') or ''
-        about = set(re.findall(r'\b' + scene_id.SCENE_WORD_L, ' '.join(for_) if isinstance(for_, list) else str(for_)))
-        if about and G not in about: continue
+        if not covers(' '.join(map(str, for_)) if isinstance(for_, list) else str(for_), G): continue
         a = c.get('answer') or clicks.get(c.get('id'))
         a = {'option': a} if isinstance(a, str) else a if isinstance(a, dict) else {} if a else None
         asked.append((when((a or {}).get('at') or c.get('updated')) or 0, a, c))
@@ -259,10 +274,14 @@ def previz_yes(F, G, previz, first):
 def scene_script(F, G, previz, given):
     """the scene's script: given, else the previz take's own. Refused when the scene has changed since that take"""
     T = load(previz) or {}
-    changed = [os.path.basename(q) for p, h in (T.get('built_from') or {}).items() for q in [here(F, p) or p]
-               if h != 'missing' and '/previz/kit/' not in q and not q.endswith(('.blend', '.blend.json', '.lock')) and os.path.isfile(q) and hashlib.sha256(open(q, 'rb').read()).hexdigest()[:16] != h]
+    def differs(p, h):                     # (a file outside the film may be another machine's: only what is here is compared)
+        q = here(F, p) or p
+        if h == 'missing' or '/previz/kit/' in q or q.endswith(('.blend', '.blend.json', '.lock')): return False
+        if not os.path.isfile(q): return here(F, p) is not None
+        with open(q, 'rb') as fh: return hashlib.sha256(fh.read()).hexdigest()[:16] != h
+    changed = [os.path.basename(p) for p, h in (T.get('built_from') or {}).items() if differs(p, h)]
     if changed:
-        raise Refused(1, f'{G}: {", ".join(sorted(changed))} changed after {os.path.basename(previz)[:-5]}: render the previz again, so the take is what it shows')
+        raise Refused(1, f'{G}: {", ".join(sorted(changed))} changed or went after {os.path.basename(previz)[:-5]}: render the previz again, so the take is what it shows')
     script = os.path.abspath(os.path.expanduser(given)) if given else here(F, T.get('script')) or T.get('script')
     if not script or not os.path.isfile(script): raise Refused(1, f'{G}: the scene script is not there ({given or T.get("script")}): give --script')
     if on_runner() and not submit: raise Refused(1, 'Blender is not installed (./setup.sh)')
@@ -308,9 +327,11 @@ def beauty(F, G, script, level):
 def track(F, G): return load(os.path.join(out_dir(F, G), f'{G}-dialogue.json'))
 
 
-def sound(F, G, more):
-    """the dialogue track, then the mouth cues (more: lipsync.py's own flags), both made again; the seconds the cues took"""
-    step([DIALOGUE, '--film', F, '--id', G])
+def dialogue(F, G): step([DIALOGUE, '--film', F, '--id', G])
+
+
+def cues(F, G, more):
+    """the mouth cues, made again from the dialogue track (more: lipsync.py's own flags); the seconds they took"""
     t = time.monotonic(); step([LIPSYNC, '--film', F, '--id', G, *more])
     return time.monotonic() - t
 
@@ -363,15 +384,16 @@ def settings(F, G, data, previz, script):
                 lipsync=b['lipsync'], previz_take=rel(previz), final=False)
 
 
-def finish(F, G, n, folder):
-    """the take's end, from its finished render: the clip, its records, the landing and the checks. Safe to do again"""
+def finish(F, G, n, folder, *flags):
+    """the take's end, from its finished render: the clip, its records, the landing (flags: land.py's own) and the checks. Safe to
+    do again"""
     J, name = load(journal_of(folder)), stem(folder)
     mp4, wav = os.path.join(F, J['beauty']), os.path.join(out_dir(F, G), f'{G}-dialogue.wav')
     data, clip, part = load(mp4[:-4] + '.json'), clip_of(folder), clip_of(folder) + '.part'
     if not os.path.exists(clip):
-        if not data or filehash.sha1(wav) != J['wav_sha1']: raise Refused(1, 'its render or its sound is gone')
         mux(mp4, wav, part)
-        check_clip(part, Film(F).size(min(data['beauty']['size'])), data['fps'], data['frames'])
+        try: check_clip(part, Film(F).size(min(data['beauty']['size'])), data['fps'], data['frames'])
+        except Refused: note(folder, useless=True); raise          # (landing it again would refuse it again)
         write(os.path.join(folder, 'cuts.json'), {'cuts': [round(round(s['t0'] * data['fps']) / data['fps'], 6) for s in data['shot_plan'] if s['t0'] > 0]})
         words, sets = (os.path.join(folder, f'{name}-{x}') for x in ('action.txt', 'render.json'))
         write(words, action(data)); write(sets, settings(F, G, data, os.path.join(F, J['previz']), J['script']))
@@ -379,51 +401,75 @@ def finish(F, G, n, folder):
     with locked(os.path.join(F, 'blender', '.landing.lock')):       # (land.py reads and writes the film's cards and its cut)
         code, lines = run([sys.executable, LAND, F, '--kind', 'take', '--backend', 'blender', '--id', G, '--take', str(n), '--job', J['job'],
                            '--file', clip if os.path.exists(clip) else part, '--credits', '0', '--title', f'{G} take {n} (Blender 1080p)',
-                           '--section', f'{G} · take {n} · landed · {datetime.date.today().isoformat()}'])
+                           '--section', f'{G} · take {n} · landed · {datetime.date.today().isoformat()}', *flags])
     if code not in (0, 2) or not os.path.exists(clip): raise Refused(1, next((l for l in reversed(lines) if l.strip()), 'land.py failed'))
     note(folder, landed=now())
     with contextlib.suppress(FileNotFoundError): os.remove(os.path.join(folder, 'failed.txt'))
     say(f'{G} take {n} landed: {os.path.relpath(clip, F)}, 0 credits')
+    try: verify(F, folder)
+    except Exception as e: say(f'checks: not finished ({e}); the take has landed')
+    return 3 if code else 0
+
+
+def verify(F, folder):
+    """verify_clip.py's checks of the landed take, said in a line"""
     if run([sys.executable, VERIFY, folder, '--film', F], quiet=True)[0]: run([sys.executable, VERIFY, folder, '--film', F, '--no-stt'], quiet=True)
     c = load(os.path.join(folder, 'check.json')) or {}
     say('checks: ' + ('did not run' if not c else ', '.join([
         'words not heard (no Whisper here)' if 'transcript' not in c else 'every word is there' if c.get('words_match', True) else f'words missing {c["missing"]}, extra {c["extra"]}',
         f'cuts seen at {c["cuts"] or "none"}', f'look at {c["sheet"]}'])))
-    return 3 if code else 0
 
 
 # ---- the three commands
 
-def left_over(gd):
-    """the run before this one, when it never landed its take: (N, folder) when its render is whole and can land now, tried
-    once; a take left without a word is marked failed"""
-    for n, folder in sorted(takes(gd).items(), reverse=True)[:1]:
-        J = load(journal_of(folder))
-        if not J or J.get('landed'): return None
-        if J.get('beauty') and not J.get('again'):
-            note(folder, again=True)
-            return n, folder
-        fail(folder, (load(journal_of(folder)) or {}).get('why') or 'the run was killed before the take was done')
+def pinned(F):
+    """{TAG: (cid, version)} of the film's cast list"""
+    c = (load(os.path.join(F, 'blender', 'cast.json')) or {}).get('cast') or {}
+    return {t: (p.get('cid'), p.get('version')) for t, p in c.items() if isinstance(p, dict)}
+
+
+def still_true(F, G, J, previz, script):
+    """whether a render that never landed is the scene as it is now: its previz the newest, the same script, sound, characters
+    and style (scene_script() has seen to the scene's files)"""
+    data = load(os.path.join(F, J['beauty'][:-4] + '.json')); wav = os.path.join(out_dir(F, G), f'{G}-dialogue.wav')
+    if not data or J['previz'] != os.path.relpath(previz, F) or J['script'] != script or J['wav_sha1'] != filehash.sha1(wav): return False
+    b, pins, style = data['beauty'], pinned(F), styles.load(None, film=F)
+    return b['style'] == {'id': style['id'], 'version': style['version']} and b['samples'] == style['render']['samples_final'] \
+        and all(pins.get(t) == (c['cid'], c['version']) for t, c in b['cast'].items())
+
+
+def left_over(F, G, gd, previz, script):
+    """the run before this one, when it never landed its take: its exit code when its render is landed now, else None, and a new
+    take is made. A landing that failed is tried once more; one that was stopped doesn't count. A render of the scene as it was
+    before a change never takes the boards' place"""
+    if not takes(gd): return None
+    n, folder = max(takes(gd).items()); J = load(journal_of(folder))
+    if not J or J.get('landed'): return None
+    if J.get('beauty') and not J.get('useless') and J.get('failed', 0) < 2 and still_true(F, G, J, previz, script):
+        say(f'{G} take {n} was rendered and never landed: landing it now, nothing is rendered. Run this again for a new take')
+        return guarded(folder, lambda: finish(F, G, n, folder))
+    if os.path.exists(clip_of(folder)):    # in the app's list already: its card, and nothing more
+        try: guarded(folder, lambda: finish(F, G, n, folder, '--no-timeline'))
+        except Refused as e: say(f'{G} take {n} has no card in the app: {e}')
+    else: fail(folder, J.get('why') or ('the scene changed before it landed' if J.get('beauty') else 'the run was killed before the take was done'))
     return None
 
 
 def make(F, G, gd, script, more):
     """the take (see the module doc); the exit code"""
     can_land(F)
-    old = left_over(gd)
-    if old:
-        n, folder = old
-        say(f'{G} take {n} was rendered and never landed: landing it now, nothing is rendered. Run this again for a new take')
-        return guarded(folder, lambda: finish(F, G, n, folder))
     previz = take_json(F, G)
-    first = not any(os.path.exists(clip_of(d)) for d in takes(gd).values())
+    first = not any(os.path.exists(clip_of(d)) and (landed(d) or not load(journal_of(d))) for d in takes(gd).values())
     go = previz_yes(F, G, previz, first)
     script = scene_script(F, G, previz, script)
     q = load(quote_path(F, G)) or {}
     if not isinstance(q.get('minutes'), (int, float)): q = {}
     if on_runner() and q and q['minutes'] * 60 > HOUR:
         raise Refused(1, f'{G} needs up to {math.ceil(q["minutes"])} minutes, and a job on the Mac\'s runner gets an hour: run it on the Mac itself, or split the scene')
-    sound(F, G, more)
+    dialogue(F, G)                         # (a line recorded again since makes another track)
+    old = left_over(F, G, gd, previz, script)
+    if old is not None: return old
+    cues(F, G, more)
     D = track(F, G)
     n, folder = claim(gd)
     job = str(uuid.uuid4())
@@ -444,19 +490,21 @@ def make(F, G, gd, script, more):
 def guarded(folder, work):
     """work() on a take's folder; whatever ends it early, the take is marked failed and no part of a clip is left"""
     guard.start(folder)
+    note(folder, host=socket.gethostname(), pid=os.getpid(), pid_start=process_start())
     try: return work()
     except BaseException as e:
         why = str(e) if isinstance(e, (Refused, Stopped)) else f'{type(e).__name__}: {e}'
         with contextlib.suppress(OSError):
             for p in glob.glob(os.path.join(glob.escape(folder), '*.part')): os.remove(p)
-            fail(folder, why); note(folder, why=why)
+            J = load(journal_of(folder)) or {}
+            fail(folder, why); note(folder, why=why, failed=J.get('failed', 0) + (bool(J.get('beauty')) and not isinstance(e, Stopped)))
         raise
 
 
 def look(F, G, script, more):
     """the scene at 480p with its sound, to look at: no take, no yes needed"""
     script = scene_script(F, G, take_json(F, G), script)
-    sound(F, G, more)
+    dialogue(F, G); cues(F, G, more)
     mp4 = beauty(F, G, script, 'draft')[0]
     out = os.path.join(F, 'blender', G, os.path.basename(mp4).replace('-beauty-', '-look-'))
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -471,15 +519,16 @@ def quote_path(F, G): return os.path.join(F, 'blender', G, f'{G}-render-quote.js
 def minutes_words(q):
     """a quote's minutes as the app says them: "4 to 7 min", "1 min" """
     lo, hi = math.ceil(q.get('minutes_low') or q['minutes']), math.ceil(q['minutes'])
-    return f'{lo} to {hi} min' if lo < hi else f'{hi} min'
+    words = lambda m: f'{m} min' if m < 60 else f'{m // 60} h' + (f' {m % 60} min' if m % 60 else '')
+    return words(hi) if lo >= hi else f'{lo} to {hi} min' if hi < 60 else f'{words(lo)} to {words(hi)}'
 
 
-def measured(F, samples):
-    """[(s a frame, s before the first)] of the film's takes rendered with that many samples"""
+def measured(F, G, style):
+    """[(s a frame, s before the first)] of the scene's own takes, rendered with the style as it is now"""
     out = []
-    for p in glob.glob(os.path.join(glob.escape(F), 'generations', '*', 'takes', '*', '*-run.json')):
+    for p in glob.glob(os.path.join(glob.escape(os.path.join(F, 'generations', G)), 'takes', '*', '*-run.json')):
         J = load(p) or {}; d = load(os.path.join(F, J['beauty'][:-4] + '.json')) if J.get('beauty') else None
-        if d and d['beauty']['samples'] == samples: out.append((d['beauty']['render_s'] / d['frames'], J.get('build_s', 0.0)))
+        if d and d['beauty']['samples'] == style['render']['samples_final'] and d['beauty']['style'] == {k: style[k] for k in ('id', 'version')}: out.append((d['beauty']['render_s'] / d['frames'], J.get('build_s', 0.0)))
     return out
 
 
@@ -496,12 +545,12 @@ def stills(F, G, script):
 
 def quote(F, G, script, more):
     """the scene's render quote, a range, as nobody knows how busy the Mac was when it was measured or will be: LOAD's root under
-    the quickest frame, to the slowest, or LOAD times the quickest where that is more. The film's own takes are the measure;
-    before the first, a few stills of the scene"""
+    the quickest frame, to the slowest, or LOAD times the quickest where that is more. The scene's own takes are the measure;
+    before the first, a few stills of it: another scene can be many times as heavy"""
     script = scene_script(F, G, take_json(F, G), script)
-    cues_s = sound(F, G, more)
-    D, samples = track(F, G), styles.load(None, film=F)['render']['samples_final']
-    takes_ = measured(F, samples); got = takes_ or stills(F, G, script)
+    dialogue(F, G); cues_s = cues(F, G, more)
+    D, style = track(F, G), styles.load(None, film=F); samples = style['render']['samples_final']
+    takes_ = measured(F, G, style); got = takes_ or stills(F, G, script)
     each, built = zip(*got)
     lo, hi = min(each) / LOAD ** 0.5, max(max(each), LOAD * min(each))
     heard = sum(l['sound'][1] - l['sound'][0] for p in glob.glob(os.path.join(glob.escape(out_dir(F, G)), f'{G}-mouth-*.json'))
@@ -510,7 +559,7 @@ def quote(F, G, script, more):
     low, high = lo * D['frames'] + min(built) + cues_s, hi * D['frames'] + LOAD * max(built) + most
     q = dict(minutes=math.ceil(high / 6) / 10, minutes_low=math.ceil(low / 6) / 10, resolution='1080p', written=datetime.date.today().isoformat(),
              basis=f'{D["frames"]} frames at {lo:.2f} to {hi:.2f} s each with {samples} samples, measured on '
-                   f'{"%d take%s of this film" % (len(takes_), "s" * (len(takes_) > 1)) if takes_ else "%d stills of %s" % (len(got) + 1, G)}'
+                   f'{"%d take%s of %s" % (len(takes_), "s" * (len(takes_) > 1), G) if takes_ else "%d stills of %s" % (len(got) + 1, G)}'
                    f'; a wait for another render is not in it')
     write(quote_path(F, G), q)
     say(f'{G}: 0 credits, {minutes_words(q)} to render ({q["basis"]}) → {os.path.relpath(quote_path(F, G), F)}')
