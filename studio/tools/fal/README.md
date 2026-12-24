@@ -139,8 +139,14 @@ python tools/fal/fal.py quote <film> --endpoint <id> --input FILE --for <C01|S3|
   - `spend.md` has no more rows for the quote than its jobs were sent;
   - the model is still within its cap, looked at again before each request, unless the card itself said that it goes over.
 
-  This keeps a job from being paid for by habit or by mistake. It is no wall: whoever can write every file of the app can
-  write the log too, which is why Alma's hook guards all of them (`scripts/workshop-approve-hook.py`).
+  This keeps a job from being paid for by habit or by mistake. It is no wall. What gets past it: a copy of the bench made
+  somewhere else, which counts as an ordinary film; a log of one's own, by running a tool with another `HARNESS_DIR` or
+  `HARNESS_APP`; and Python that replaces the gate or calls fal itself. Alma's hook refuses the plain ways to write these files
+  or to set those two (`scripts/workshop-approve-hook.py`).
+- **After a job that may have been lost, the card asks as well.** When a command is killed right after sending, all that is left
+  is its file in `fal/sent/`. The next quote of the film, or the same run again, finds it after five minutes: the item becomes
+  `unknown`, with a `spend.md` row that counts against the cap. Until the user says yes to a later quote for the same character
+  (or scene) and kind, nothing covers one: its card says that the earlier job may have been paid for.
 - **Open quotes** (`fallib.open_eur`: the film's quotes not run yet, their cards not closed without a go) count against
   the cap as if spent, and the card says "in open quotes not run yet". For now only the paid rigs count them (path D's
   `tools/blender/rig_meshy.py`, an own rig's `tools/blender/rig_hyper3d.py`); the other tools count a batch's own earlier quotes ("more quoted in this
@@ -169,7 +175,7 @@ Run the same command again at any time: an item with a job id is polled again an
 skipped. Two commands at once on one quote do not pay twice: the second says so and stops (exit 5), by a lock in
 `/tmp/hh-fal-<uid>/`; and whatever the disk, a request goes out only for the command that made its file in the film's
 `fal/sent/`. The file stays, and goes only when fal is known not to have the request. When a command was killed between
-sending and writing the job id down, that item is not sent again either: check fal.ai › Requests. A submission is retried only when fal answered 429 or 5xx, or the connection was refused before anything was
+sending and writing the job id down, that item is not sent again either, and is written down as `unknown`: check fal.ai › Requests. A submission is retried only when fal answered 429 or 5xx, or the connection was refused before anything was
 sent (three tries, at 1, 2 and 4 s). When the answer to a submission is lost after sending, the item is marked
 `unknown` and never sent again: check fal.ai › Requests before quoting again. An output that is there with other bytes
 is refused.

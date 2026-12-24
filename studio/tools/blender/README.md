@@ -1478,7 +1478,7 @@ side is the one down, and the inward side's box stays above the lower thigh.
 
 | `kind` | Keys | Refused when |
 |---|---|---|
-| `generated` | `service` (string 1–80, the `spend.md` service cell), `endpoint` (a fal endpoint id, as a style's `generator`), `job_id` (string 1–200), `cost` (`{amount: number ≥ 0, currency: EUR \| USD}`), `prompt` (string 1–4000), `images` (a list of one or more paths, from the model folder) | `service`, `endpoint`, `job_id` or `cost` is missing; neither `prompt` nor `images` is given |
+| `generated` | `service` (string 1–80, the `spend.md` service cell), `endpoint` (a fal endpoint id, as a style's `generator`), `job_id` (string 1–200), `cost` (`{amount: number ≥ 0, currency: EUR \| USD}`), `prompt` (string 1–4000), `images` (a list of one or more paths, from the model folder; publish makes them `source/<name>`) | `service`, `endpoint`, `job_id` or `cost` is missing; neither `prompt` nor `images` is given |
 | `asset` | `source` (`polyhaven` \| `polypizza` \| `sketchfab` \| `other`), `id` (the source's id), `url` (`https://…`), `title` (string 1–200), `licence` (below), `author`, `attribution` (the credit line exactly as the source gives it), `licence_ok` (the owner's yes, `"<YYYY-MM-DD> · <the owner's words>"`) | `licence` is missing or not in the list; a `BY` licence has neither `author` nor `attribution`; an `NC` or `ND` licence has no `licence_ok` |
 | `user` | `file` (a file name in `model/source/`, no `/`), `from` (who made it, where it came from) | `file` is missing, or (the folder check) not in `source/` |
 | `built` | `by` (string, default `"modeler"`), `base`: `null`, or `{ref, provenance}`. `ref` is `library:<id>@v<n>`, `film:<CID>@v<n>` or `source/<file>`; `provenance` is the base's own, of any kind, checked by these same rules (its keys named `provenance.base.provenance.…`), at most 4 deep | `base` has no `ref` or no `provenance`; a bad `ref`; a problem of the base's provenance (a model built from an NC asset still needs that asset's `licence_ok`) |
@@ -1568,7 +1568,7 @@ a library id (lower case, digits and hyphens).
 ```
 models/<id>/
   meta.json        the model: name, type, style, its rounds and approvals
-  source/          the files as received, for every version
+  source/          the files as received, for every version, and what each version was made from (publish, below)
   bench/           the model's working film (The bench, below): never a version, never cast, never listed
   v1/              <id>-model-v1.blend, model.json, notes-v1.md, review/ (The review sheet, below), check/ (bench.json,
                    extents.json ...)
@@ -1753,21 +1753,49 @@ as `kind: character`, so publish refuses a prop's.
     adds its own `BAKER` pin);
   - `cast/C01-<id>/model/source/<id>-work.blend`, an empty file to open in the GUI Blender (a copy of
     `templates/blender/work.blend`);
+  - `review/cards.json`, empty: `tools/fal/fallib.py` writes the card of each quote there, and refuses a film without the
+    file. A bench made before #115 is given one by the same command, and nothing else in it changes;
   - `spend.md`, its fal jobs' rows, and `voices/spec.py`, with `C01`'s candidate text for a voice round.
+
+  **Money in a bench.** A quote there always asks for the go on its own card, whatever `--go` says (`fallib.is_bench`). The
+  model's page in the app shows the card with its price, and the user's press there is the only thing that writes the
+  answer (`src/server/workshop/jobs.ts`); the tool that runs the job reads it first.
 
   The bench is never in `films.txt`, the Films page or the Library page, never cast and never released; `model.py
   check <id>` leaves it out (it checks the `v<N>/` folders), and the app neither lists nor serves its files. A bench
   that is a symbolic link, or a file, is refused: it lives inside the model's folder. Blender MCP's guard lets the
   library thread use it (its folders are `studio/scratch.nosync/` and `<library>/models/`).
+- `model.py base <id> --from <a model file | library:<other>@v<n>> [--provenance <json>]`: makes ready a model that starts
+  from another one (`--start refine`). It copies the file into the bench's `source/` and writes `<id>-base.json` beside it, the
+  provenance the import takes: `built`, with `base.ref` and the base's own provenance under it.
+  - **A file** (`.glb`, `.vrm`, `.fbx` or `.blend`: whole in one file) is only read. Its name is made plain (`My baker (2).glb`:
+    `My-baker-2.glb`), and `base.ref` is `source/<name>`. Its provenance is `--provenance` (an asset, with its licence), else
+    its fal receipt's when it has one beside it (a generated file, with the pictures it was made from copied too), else the
+    user's own file. The copy never has a receipt beside it: the import would call the result generated.
+  - **A library version**, once it is handed in and as it was then: what is copied is the original it was made from (its
+    `check/import.json`, by the sum), since a rigged version has no T-pose left; a version built by hand gives its separate
+    parts. It is looked for in that model's `source/`, then in its bench (published before #115). The copy is
+    `<other>-v<n>-<name>`, and `base.ref` is `library:<other>@v<n>`, so `credits` finds what is owed through it.
+  - **The model's own version** (a later round): the base that version had is handed on, or the generated or received file
+    it was made from; never the version itself, so the bases do not nest deeper with each round.
+
+  It prints the copy, then `base: <ref> (<kind>)`. Refused, with nothing written: a round that is not open, no bench, a `.gltf`
+  or an `.obj` (their colours are in other files), a licence with NC or ND and no `licence_ok`, more than 4 provenances deep,
+  a version not handed in or changed since, an original that is gone, another file of that name.
 - `model.py publish <id> --bench-version <k>`: copies bench `C01` v`<k>` into the model's open version `v<n>/` (made
   when it is not there yet), built whole beside it and moved into place:
   - its files as they are (`check/`, `face/`, the sheets), the `.blend` renamed `<id>-model-v<n>.blend`; the objects
     in it keep their `C01-` names (`C01-root`, `C01-rig`, `C01-mouth`): casting renames them to the film's CID;
-  - `model.json` with `id` and `version` rewritten, every other key as it was (`rig.armature` stays `C01-rig`);
+  - `model.json` with `id` and `version` rewritten, every other key as it was (`rig.armature` stays `C01-rig`), but for the
+    paths of its provenance's pictures: they are in `source/` from here on;
   - `check/bench.json`, `{bench_version, from, at, sha256}`: the bench version it came from, its folder, when, and
     the `.blend`'s sum;
-  - the source file the record names (`provenance.file`, `base.ref: source/<file>`) copied into the model's
-    `source/`.
+  - into the model's `source/`, what it takes to make the version again without its bench: the source file the record names
+    (`provenance.file`, `base.ref: source/<file>`), the file it was imported from (`check/import.json`, checked against the sum
+    it had then) with its fal receipt, the separate parts when that is a fused file of the Modeler's (`<id>-built-r<n>.blend`
+    for `<id>-fused-r<n>.blend`), and the pictures a generated model was made from (one with a taken name gets its sum's
+    first eight digits after its own). The check asks only for the files the record names, as before, so versions
+    published before #115 pass as they are.
 
   It prints `published: <id> v<n> from bench C01 v<k>`; then `review_sheet.py` makes its sheet (above) and `hand-in`
   locks both. Refused, with nothing written, when
@@ -1775,11 +1803,11 @@ as `kind: character`, so publish refuses a prop's.
   hand it in, or take its files out first), the bench is not the model's own, bench `v<k>` holds or is reached through
   a symbolic link, its `model.json` fails the check (the folder check, and `meta.json`'s type and style), its
   `checks.proportions`, `weights` and `mouth` are not `pass` (`n/a` for a prop, and an own rig's proportions), or a
-  source file is in `source/` already with other content, or is reached through a symbolic link. A failed copy, or a
+  source file is in `source/` already with other content, or is reached through a symbolic link; the file it was imported
+  from is gone or changed, or a picture is not in the bench any more. A failed copy, or a
   file that appears in `v<n>/` meanwhile, is refused too, and leaves the model as it was.
 
-  Keep the bench: until story 8c (generate and refine), a generated or hand-built model's original (the service's file,
-  the work `.blend`) is only in `bench/`, as publish copies just the source file the record names.
+  Keep the bench all the same: a later round goes on in it.
 
 #### By hand
 
@@ -1872,6 +1900,40 @@ there at both ends of their heights (0.7 and 1.2 or 1.3 m), and the cute baker a
 `bpy` module on Linux gave the same numbers, and the ranges above were swept there.
 
 `scripts/blender-guard-test.ts` sends the same calls to the MCP guard.
+
+#### Received
+
+A character that starts from a generated model or a file (`recipes/model.md`, "From a received body") goes through the same
+chain and the same gates; none is eased for it. One generated character of each kind was put
+through all of it at each height, from the file as it was paid for (`build_heights.json`, `received`; the app's form reads it):
+
+| Received body | Path | Passed | Failed |
+|---|---|---|---|
+| Tripo H3.1, blocky (`blocky-tripo`) | A | 0.8 to 1.1 m | 0.7: the legs stand bent, the walk goes under the floor. 1.2: `penetration_outside_joint_at_bend`. 1.7: the same, the cup, the mouth |
+| Meshy 6, blocky (`blocky-meshy`) | A | 0.8 to 1.1 m | 0.7: the walk goes under the floor. 1.2 and 1.3: `penetration_outside_joint`, and the mouth's card stands too far off |
+| Tripo H3.1, cute (`cute-v2`, its third try) | B, bone heat | 0.8 to 1.2 m | 0.7: `joint_stretch_p99` and `joint_collapse` at the hips. 1.3, 1.4 and 1.7: the mouth's card is 3.1 to 4.0 mm from the face (3) |
+
+On the Mac: both Tripo bodies at their default heights (0.9 and 1.0 m), through the review sheet and hand-in, and at 1.0 and
+1.1 m (blocky), 0.8 and 1.2 m (cute); a library model started from each (`library:<id>@v1`: the cute one as it was, the
+blocky one with a cap added); and the Meshy body as a user's own file, with a cap. The rest ran in Blender 5.3.1's own `bpy` module on Linux. The range is narrower than for a figure
+built by hand, because the limits are in metres and a body that nobody shaped for them starts nearer to them. Three bodies are thin
+evidence: a new try may fail at the default height. In the cute style two of the three tries paid for were refused for their
+shape, and neither of the two short-legged characters that path D was tried on passed with it (Rigging, above).
+
+What was learned from changing one:
+
+- **A received body is changed as an import left it**, before its rig: a rigged version is cut or turned to the kit's rest pose.
+  The Modeler brings the body of an unrigged import into the work file (the recipe's "bring the body in"), adds pieces, saves the
+  parts and imports that file with `--up z --turn 0`. Nothing is fused.
+- **A piece on the head can send `face.py` wrong while it says `ok`.** It takes the most common colour for skin, so a brown cap on
+  the cute baker made its chin the mouth (the card 57 mm off: `fail`), a cream one left the mouth right but took the brows for the
+  eyes (`ok`), and one on the blocky baker lost the eyes (`blink none`). `--again` with the places read off `face-front.png`
+  mended the blocky one, and the cap on the Tripo body needed nothing.
+- **The cute body has nothing to spare.** With a belt around its hips the kneel's `joint_collapse` was 0.297 of 0.305, and the
+  rig was refused.
+
+`fixtures/hand_built.py --body <k> --extra fixtures/hand-built/cap-on-a-body.py` sends the recipe's calls for it, and `--stops`
+checks that each one stops at someone else's file.
 
 ## Dialogue track
 
