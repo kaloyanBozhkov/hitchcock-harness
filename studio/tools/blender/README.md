@@ -1791,7 +1791,7 @@ measured off the generated characters that pass the same gates:
 | thigh | 0.6 to 1.1 | 0.7 to 1.05 |
 | shin | 0.6 to 1.25 | 0.7 to 1.05 |
 | foot | 0.6 to 1.1 | 0.7 to 1.1 |
-| the legs' length (`--legs`) | 0.75 to 1.1 | 0.75 to 1.13 |
+| the legs' length (`--legs`) | 0.85 to 1.1 | 0.75 to 1.13 |
 
 Both arms and both legs whole were also run, at the ends where their parts allow it. Past them: a thicker arm reaches the
 neck joint and its corner is taken for the head's; a thicker chest is in the folded arms' way; thicker rounded legs grow
@@ -1813,9 +1813,9 @@ What the gates asked of the parts, found by building them:
 - **The eyes and other loose details are sunk into the body**, with no other skin between them and the bone (a cap of hair
   that goes through the head). One that sees no bone gets no bone heat, and the whole mesh falls back to the proxy's
   weights, which pass by less.
-- **A small part on a box is measured to the micron.** `penetration_outside_joint` used to let rounding decide whether
-  a seam's own farthest corner was past the joint's ball: a box arm passed or failed by 0.4 micron. It now has to be
-  past it by 0.1 mm. `blocky-tripo` v14 reads 0.0110 instead of 0.0129, `blocky-meshy` v12 0.0142 as before.
+- **Boxes and rounding.** `penetration_outside_joint` used to let rounding decide whether a seam's own farthest corner was
+  past the joint's ball: 4 of 12 box figures failed at an upper arm nothing had changed (0.4 micron past). A corner now
+  has to be past it by 0.1 mm. `blocky-tripo` v14 reads 0.0110 instead of 0.0129, `blocky-meshy` v12 0.0142 as before.
 
 `fixtures/hand_built.py` proves the recipe and the guide together, without the GUI: it runs the recipe's own Python with
 the guide's numbers and the bench's paths filled in, each call in the 3D Viewport's context as the add-on runs it. Then
@@ -1831,7 +1831,8 @@ every call stops and no file changes.
 | `hand-built/baker-cute.py`: a round belly, a puffy cap, a scarf, hair and ears | B, bone heat | PASS | the reaching elbow's, 1.20 times | ok |
 | `hand-built/notes-cute.py` on it: "a rounder belly", "a smaller hat" (`--from 1 --round 2`) | B, bone heat | PASS | v1's built file unchanged | ok |
 
-These are from Blender 5.3.1's own `bpy` module on Linux (#36), its pictures rendered by Cycles in place of EEVEE.
+These are the Mac's (#36), the first four through publish, the review sheet and hand-in. Blender 5.3.1's own `bpy` module on Linux gave the
+same numbers, and the ranges above were swept there.
 
 `scripts/blender-guard-test.ts` sends the same calls to the MCP guard.
 

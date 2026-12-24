@@ -50,7 +50,7 @@ RANGE = {
                   hand=(0.6, 1.25), thigh=(0.6, 1.1), shin=(0.6, 1.25), foot=(0.6, 1.1)),
     'rounded': dict(hips=(0.7, 1.25), spine=(0.7, 1.1), neck=(0.7, 1.25), head=(0.8, 1.2), uarm=(0.7, 1.25), farm=(0.7, 1.25),
                     hand=(0.7, 1.25), thigh=(0.7, 1.05), shin=(0.7, 1.05), foot=(0.7, 1.1))}
-LEGS = {'boxes': (0.75, 1.1), 'rounded': (0.75, 1.13)}      # the legs' length, times the guide's own, the same way
+LEGS = {'boxes': (0.85, 1.1), 'rounded': (0.75, 1.13)}      # the legs' length, times the guide's own, the same way
 EYE_X, EYE = 0.22, (0.13, 0.17)     # each eye's middle off the centre line, and its width and height: shares of the head's
 EYE_DEEP, EYE_SUNK = (0.16, 0.55), (0.0, 0.2)   # an eye's thickness and how far its middle lies behind the face, shares of its
                                     # width, a box and a round one. Thicker out of the face, a closed lid stands off it; a round
