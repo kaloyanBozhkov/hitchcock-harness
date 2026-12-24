@@ -54,7 +54,9 @@ if in_repo "$PY_REAL"; then warn "python3 on your PATH runs a Python inside the 
 GIT="$(command -v git || true)"
 [ -n "$GIT" ] && ! in_repo "$(real "$GIT")" || { warn "no git outside the repo on your PATH; nothing installed"; exit 1; }
 { [ -d "$ROOT/.git" ] && [ ! -L "$ROOT/.git" ]; } || { warn "the repo's .git is not a real folder (in a git worktree? run the main checkout's install.sh); nothing installed"; exit 1; }
-G() { env GIT_DIR="$ROOT/.git" GIT_WORK_TREE="$ROOT" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_PAGER=cat GIT_OPTIONAL_LOCKS=0 "$GIT" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+# as runner.py: git looks nowhere else, and starts no program the repo's config names
+{ [ ! -e "$ROOT/.git/commondir" ] && [ ! -L "$ROOT/.git/commondir" ]; } || { warn "the repo's .git has a commondir file, which only a worktree's record has; nothing installed"; exit 1; }
+G() { env GIT_DIR="$ROOT/.git" GIT_COMMON_DIR="$ROOT/.git" GIT_WORK_TREE="$ROOT" GIT_ALLOW_PROTOCOL= GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_PAGER=cat GIT_OPTIONAL_LOCKS=0 "$GIT" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 G cat-file blob HEAD:scripts/blender-runner/runner.py > "$TMP/runner.py" 2>/dev/null || { warn "the last commit has no scripts/blender-runner/runner.py; nothing installed"; exit 1; }

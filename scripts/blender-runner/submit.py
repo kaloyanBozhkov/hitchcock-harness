@@ -18,11 +18,12 @@ the job (it never ran; the rule is printed); 202 no result within --wait (a job 
 runner lost or stopped the job, or failed on it; 204 the inbox is full (50 jobs waiting); 205 a wrong command line; 206
 this is a worktree and the Mac's runner was installed before it took jobs from one (nothing was sent).
 Standard library only."""
-import argparse, json, os, sys, time
+import argparse, json, os, re, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 WORKTREES = os.path.join('.claude', 'worktrees')
+WORKTREE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}')   # runner.py's WORKTREE
 
 
 def main_checkout():
@@ -90,6 +91,9 @@ def main(argv):
         return e.code if not e.code else own(USAGE, 'see submit.py -h')
     if (o.tool == 'blender') != bool(o.script): return own(USAGE, '--script is for a blender job, and a blender job needs one')
     if not 0 < o.timeout <= 3600: return own(USAGE, '--timeout must be 1 to 3600 seconds')
+    if WORKTREE and not WORKTREE_NAME.fullmatch(WORKTREE):
+        return own(USAGE, "a worktree's folder name may have only letters, digits and . _ - (first a letter or digit), at most 64 of them: "
+                   'this is %r; make the worktree again under another name' % WORKTREE)
     if stale() is not None: return own(NOT_RUN, NOT_RUNNING)
     if WORKTREE and not takes_worktrees(): return own(OLD, TOO_OLD)
     try: waiting = sum(1 for f in os.listdir(os.path.join(JOBS, 'inbox')) if f.endswith('.json') and not f.startswith('.'))
