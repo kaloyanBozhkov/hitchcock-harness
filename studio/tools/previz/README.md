@@ -402,7 +402,7 @@ A talker in a close-up needs no built set: `backdrop()` stands a picture or a pl
 shot of the scene. Call it once, after the last `shot()`. Two characters with a camera each work too, on a place
 (wide as it is made) or a colour:
 ```python
-backdrop(picture='locations/L01-bakery/L01-bakery-pick.png')     # a path in the film folder
+backdrop(picture='locations/L01-bakery/L01-bakery-pick-r1-1.png')     # a path in the film folder
 backdrop(colours='mint')                                         # the fallback: or peach, lilac, sky, butter; or ['#A0D5C4', '#5FA39E', '#E3F9E2']
 ```
 Where the picture comes from, in this order:
