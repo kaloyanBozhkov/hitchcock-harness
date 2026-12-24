@@ -506,7 +506,8 @@ folder, the clock, the lines, each character's model with its meshes, and what t
 `kit/style.py` puts the film's frozen style (`tools/blender/README.md`, Styles) on the scene. Its doc has the how; what to know:
 - **The light is the style's,** not the script's: the scene's own lamps, suns and candles go out (the record's `look.lights_off`
   names them). One sun as the key, from the backdrop's bright side when `kit/backdrop.py` gives one, else from the lens's
-  right. It stays where it is through the cut. The view's exposure is left at the script's: leave it at 0.
+  right, and at most 36° to the side of where the faces look, so a talking face is mostly lit. It stays where it is through
+  the cut. The view's exposure is left at the script's: leave it at 0.
 - **A face turned to the lens shows its texture's own colours,** a little under white, so skin is not blown out. Before a bright
   backdrop a character with no ink line (`flat`) is lit up to a fifth less, or its lit side would melt into it.
 - **White cloth is white.** A generated texture has warm light painted into it: cream whites and orange skin, close to each
@@ -515,6 +516,8 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   sinks behind the skin (the body's shape key `look_shut`, driven by the lids' `hh_blink`) and the lid lies flat on the face.
   With `toon`, a painted eye with no light in it gets two small ones, on the key's side.
 - **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height.
+- **A film frozen in an older version of its style** keeps that look. The run says so before it renders, with the keys that
+  differ and the command that brings the film up to date, and the record has it (`look.newer_style`).
 - **Left alone:** the backdrop, things that glow, a character's own materials with `principled`.
 - **What it can't mend** in a generated model: flecks where the texture's pieces meet, and shadows painted into the texture.
 
@@ -525,20 +528,22 @@ Look at it, and measure it, on stills before you render a take:
 `previz/LOOK/beauty/check/look.png` shows the character close, turned and chest-up, each at rest, mouth open and eyes closed.
 A line a still gives its numbers, and the run ends with exit 1 when one does not hold: face skin blown out at most 1 %; the
 head's edge at least 0.10 lighter or darker than what is behind; less fine detail behind than in the face; the chin above 65 %
-and the head's top below 8 % of the frame. `--behind` takes a colour (`r,g,b`, or two, `r,g,b:r,g,b`, top and bottom), `--light` where the light comes from, `--set
-materials.saturation=0.8` tries a style's key without changing the film's, and `--times 16,64` times a frame.
+and the head's top below 8 % of the frame. `--backdrop` takes a picture in the film folder or a colour of `kit/backdrop.py`,
+`--behind` a plain colour (`r,g,b`, or two, top and bottom: `r,g,b:r,g,b`), `--light` where the light comes from.
+`--set materials.saturation=0.8` tries a style's key without changing the film's, and `--times 16,64` times a frame.
 
 Seconds a frame at 1080x1920 on the owner's M4 Max, one character and a plain backdrop, the frames written as PNG:
 
 | samples | cute (toon, outline) | blocky (flat) |
 |---|---|---|
-| 16 | 0.80 to 0.92 | 0.65 |
-| 32 | 0.94 to 1.09 | 1.13 |
+| 16 | 0.56 to 0.92 | 0.36 to 0.65 |
+| 32 | 0.87 to 1.09 | 0.76 to 1.13 |
 | 64 | 1.37 to 1.83 | 1.81 |
 
-The same picture took up to half as long again when the Mac was busy, and 0.2 to 0.5 s of each frame is its PNG. The shipped
+The lower numbers are 3 s takes, the rest 12 frames of a still; what else the Mac does counts as much as the samples do, and
+0.2 to 0.5 s of each frame is its PNG. The shipped
 styles render finals at 16: against 64 the still differs by 0.2 of 255 on average, and nowhere by more than 8 at a phone's
-width. `--samples 64` is there for a still, or for grain in a wide soft shadow. `examples/beauty/g_turn.py` shows the look
+width; a moving take flickers no more. `--samples 64` is there for a still, or for grain in a wide soft shadow. `examples/beauty/g_turn.py` shows the look
 in motion.
 
 ## What it writes

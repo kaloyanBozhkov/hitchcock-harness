@@ -51,8 +51,9 @@ class Light(unittest.TestCase):
     def test_a_face_to_the_lens_is_lit_a_little_under_white(self):
         for rig, r in look.RIGS.items():
             for fill in (0.0, 0.5, 1.0):
-                L = look.levels(style(BLOCKY, lighting__rig=rig, lighting__fill_ratio=fill)); front = np.cos(np.radians(r['up'])) * np.cos(np.radians(r['side']))
-                self.assertAlmostEqual(L['key'] * front + L['ambient'], look.LIT, places=6)
+                for turn in (None, 0, -36):
+                    L = look.levels(style(BLOCKY, lighting__rig=rig, lighting__fill_ratio=fill), turn=turn); front = np.cos(np.radians(r['up'])) * np.cos(np.radians(r['side'] if turn is None else turn))
+                    self.assertAlmostEqual(L['key'] * front + L['ambient'], look.LIT, places=6)
         self.assertTrue(all(c <= look.LIT + 1e-9 for c in look.levels(CUTE, dict(rgb=[4.0, 3.0, 2.0]))['lit']))
 
     def test_the_toon_shadow_is_a_tint_of_the_light(self):
@@ -68,9 +69,24 @@ class Light(unittest.TestCase):
         self.assertEqual(key[0], look.levels(BLOCKY)['key']); self.assertEqual(key[0], key[1]); self.assertAlmostEqual(key[2] / key[0], 1 - look.DIM)
         self.assertEqual(look.levels(CUTE, dict(behind=0.9))['lit'], look.levels(CUTE)['lit'])
 
+    def test_the_key_stays_beside_a_talking_face(self):
+        near = lambda got, want: self.assertTrue(all(abs(look.between(a, b)) < 0.01 for a, b in zip(got, want)), (got, want))
+        near(look.faced(300, 270, [270]), (300, 270))                       # near enough: as it came
+        near(look.faced(199, 248, [270, 268, 272]), (270 - look.MOST, 270)); near(look.faced(350, 292, [270]), (270 + look.MOST, 270))
+        near(look.faced(10, 0, [350, 355, 345]), (10, 350))                 # across north
+        near(look.faced(330, 270, [200, 340]), (330, 270)); near(look.faced(330, 270, [90]), (330, 270)); near(look.faced(330, 270, []), (330, 270))   # two who face each other, a back, nobody
+
     def test_the_key_takes_the_backgrounds_colour(self):
         L = look.levels(BLOCKY, dict(rgb=[1.0, 0.8, 0.6], fill=[0.2, 0.4, 1.0])); self.assertEqual(L['tint'], [1.0, 0.8, 0.6])
         self.assertGreater(L['sky'][2] / L['sky'][0], 1.0); self.assertEqual(look.levels(BLOCKY)['tint'], [1.0, 1.0, 1.0])
+
+
+class Frozen(unittest.TestCase):
+    def test_an_older_style_is_told_of(self):
+        old = style(version=CUTE['version'] - 1, materials__white_balance=0); got = look.newer_style(old, 'films/a')
+        self.assertEqual((got['version'], got['changed']), (CUTE['version'], ['materials.white_balance 0, now %s' % CUTE['materials']['white_balance']]))
+        self.assertEqual(got['command'], '.venv/bin/python tools/blender/style.py copy --film films/a --replace')
+        for s in (CUTE, style(version=CUTE['version'] - 1), style(id='no-such-style', version=1)): self.assertIsNone(look.newer_style(s))
 
 
 class Whites(unittest.TestCase):

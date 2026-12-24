@@ -3,7 +3,8 @@ style's materials, outline, lights and render settings on what is there and retu
 
 The light. One key, a sun, so every place in the scene is lit alike whatever the character's size: from B.background's light
 when it gives one ({'compass', 'rgb', 'fill', 'behind'}, all optional: beauty.py), else from the lens's right,
-turned by the rig's own angle (RIGS). The scene script's own lights are for the previz and go out. Nothing is placed for a
+turned by the rig's own angle (RIGS); never more than MOST to the side of where the faces look (faced()), so a talking face is
+mostly lit. The scene script's own lights are for the previz and go out. Nothing is placed for a
 shot: the light stays where it is through the cut. The levels are set so that a face turned to the lens shows its texture's own
 colours at LIT, a little under white: skin is not blown out by any style.
 The shaders, on the characters' and the scene's own materials (their base colour and alpha are kept, the rest is replaced):
@@ -32,7 +33,8 @@ GLOSS = 0.74            # the same with the model's own materials, which shine o
 # each rig's key: degrees to the side of the lens and up, and the sun's width with hard and with soft shadows
 RIGS = {'sun_sky': dict(side=32, up=36, hard=0.5, soft=8), 'three_point': dict(side=42, up=35, hard=3, soft=18),
         'soft_key': dict(side=34, up=34, hard=5, soft=30)}
-STEP, EDGE = 0.24, {'soft': 0.10, 'hard': 0.012}    # toon: the key's share where the shadow ends, and half its edge
+MOST = 36               # the key is at most this many degrees to the side of where the faces look
+STEP, EDGE = 0.20, {'soft': 0.10, 'hard': 0.012}    # toon: the key's share where the shadow ends, and half its edge
 GLINTS = ((0.24, 0.34, 0.27), (-0.28, -0.34, 0.13)) # a painted eye's lights: across (to the key), up, radius, in half eyes
 WIDER = 1.25            # shut(): the lid is made this much wider, its drawing as it was, so it covers the whole slope of the eye
 LID_GROW = 1.25         # tools/blender/face.py's: a lid is the eye's box times this
@@ -85,14 +87,30 @@ def unused(style):
     return out
 
 
-def levels(style, light=None):
+def newer_style(style, folder=None):
+    """what a film frozen in an older version of its style goes without: {version, changed: its keys for the look that differ,
+    command: what brings the film up to date}; None when there is nothing. The frozen style itself is never changed here"""
+    from . import cast
+    styles = cast._model().styles; found = styles.find(style['id'])
+    try: now = styles.load(found[0]) if found else None
+    except styles.StyleError: return None
+    if now is None or now['version'] <= style['version']: return None
+    def diff(a, b, at):
+        for k in b:
+            if isinstance(b[k], dict): yield from diff(a.get(k) or {}, b[k], at + k + '.')
+            elif a.get(k) != b[k]: yield '%s%s %s, now %s' % (at, k, a.get(k), b[k])
+    changed = [d for block in ('materials', 'lighting', 'render') for d in diff(style[block], now[block], block + '.')]
+    return dict(version=now['version'], changed=changed, command='.venv/bin/python tools/blender/style.py copy --film %s --replace' % (folder or '<film>')) if changed else None
+
+
+def levels(style, light=None, turn=None):
     """the numbers of the light: key (the sun's share at a surface square to it), ambient, and the colours lit and dark (toon),
-    all linear. light: B.background's, or None"""
+    all linear. light: B.background's, or None; turn: the degrees between the key and the way the faces look (the rig's own side)"""
     li, m = style['lighting'], style['materials']; rig = RIGS[li['rig']]; light = light or {}
     tint = full(light.get('rgb') or (1, 1, 1)); sky = [(1 + x) / 2 for x in even_light(li['world'])]
     if light.get('fill'): sky = [(a + b) / 2 for a, b in zip(sky, [(1 + x) / 2 for x in even_light(light['fill'])])]
     top = (LIT if m['shader'] != 'principled' else GLOSS) * li['key_power']; fill = li['fill_ratio']
-    front = math.cos(math.radians(rig['up'])) * math.cos(math.radians(rig['side']))      # how square a face to the lens is to the key
+    front = math.cos(math.radians(rig['up'])) * math.cos(math.radians(rig['side'] if turn is None else min(75.0, abs(turn))))      # how square the faces are to the key
     behind = light.get('behind'); top *= 1 - DIM * min(1.0, max(0.0, (srgb(behind) - 0.6) / 0.2)) if behind is not None and m['shader'] != 'toon' else 1; rim = m['toon']['rim'] * (1.0 if behind is None else 1.4 - 0.8 * min(1.0, max(0.0, behind)))
     key = top / (front + fill) if m['shader'] != 'toon' else 1.0
     return dict(key=key, ambient=0.0 if m['shader'] == 'toon' else key * fill, tint=tint, sky=sky, lit=[top * c for c in tint],
@@ -400,14 +418,42 @@ def to_lens():
     return math.degrees(math.atan2(y, x))
 
 
-def light(style, given):
+def between(a, b):
+    """the degrees from compass b to compass a, the short way: -180 to 180"""
+    return (a - b + 180) % 360 - 180
+
+
+def faced(way, lens, faces):
+    """the key's compass: way (where the light would come from) brought within MOST degrees of where the faces look, so that its
+    shadow falls beside a talking face and not across it. faces: their compasses over the cut; people turned from the lens, or
+    to each other, are left out of it"""
+    near = [f for f in faces if abs(between(f, lens)) < 75]
+    if not near: return way, lens
+    x, y = (sum(g(math.radians(f)) for f in near) / len(near) for g in (math.cos, math.sin))
+    if math.hypot(x, y) < 0.85: return way, lens
+    face = math.degrees(math.atan2(y, x)); return face + max(-MOST, min(MOST, between(way, face))), face
+
+
+def looks(tags):
+    """the compass each of these figures' faces looks at, three times a shot"""
+    from .cameras import SHOTS, PLAN
+    from .figures import eyes_world, head_world
+    out = []
+    for tag in tags:
+        for _, i, t0, t1 in PLAN:
+            if tag not in SHOTS[i]['in_frame']: continue
+            for k in (0.15, 0.5, 0.85): t = t0 + (t1 - t0) * k; d = eyes_world(tag, t) - head_world(tag, t); out.append(math.degrees(math.atan2(d.y, d.x)))
+    return out
+
+
+def light(style, given, tags=()):
     """the rig in the scene, the script's own lights out; returns levels() with the key's compass and the rim's direction"""
     from .core import S, heading
     from .lights import sun
-    li = style['lighting']; rig = RIGS[li['rig']]; L = levels(style, given); front = to_lens(); toon = style['materials']['shader'] == 'toon'
+    li = style['lighting']; rig = RIGS[li['rig']]; front = to_lens(); toon = style['materials']['shader'] == 'toon'
     off = [o for o in S.sc.objects if o.type == 'LIGHT']
     for o in off: o.animation_data_clear(); o.hide_render = True
-    at = (given or {}).get('compass'); at = front + rig['side'] if at is None else float(at); side = 1 if (at - front + 180) % 360 - 180 > 0 else -1
+    at = (given or {}).get('compass'); at, face = faced(front + rig['side'] if at is None else float(at), front, looks(tags)); side = 1 if between(at, front) > 0 else -1; L = levels(style, given, between(at, face))
     k = sun('look-key', at, rig['up'], math.pi * L['key'], (1, 1, 1) if toon else L['tint'], rig[li['shadows']]); k.data.shadow_maximum_resolution = 0.0004        # m: a face's own shadows, close, without teeth
     if li['rig'] == 'three_point' and not toon:
         sun('look-fill', front - side * 50, 15, math.pi * L['ambient'], L['sky'], 40); L['ambient'] *= 0.38; sun('look-rim', at + 180, 35, math.pi * L['key'] * 0.8, L['tint'], 10)
@@ -504,12 +550,13 @@ def apply(B):
     if bad: raise Refused('the film\'s style asks what the look cannot do:\n' + '\n'.join('  ' + b for b in bad))
     vs = S.sc.view_settings; vs.view_transform = r['view_transform']; vs.look = r['look']; S.sc.render.filter_size = r['filter_px']; S.sc.render.use_motion_blur = r['motion_blur']
     if vs.exposure: print('previz kit: WARN the scene\'s exposure is %g: the look lights for 0, and this lifts or sinks the whole picture' % vs.exposure)
-    L = light(style, (B.background or {}).get('light')); who = {tag: dress(style, L, M['meshes'], M['data'].get('height') or 1.0) for tag, M in B.models.items()}
+    L = light(style, (B.background or {}).get('light'), list(B.models)); who = {tag: dress(style, L, M['meshes'], M['data'].get('height') or 1.0) for tag, M in B.models.items()}
     if mt['shader'] != 'principled':
         theirs = {s.material for M in B.models.values() for o in M['meshes'] for s in o.material_slots}
         rest = {s.material for o in S.sc.objects if o.type in SOLID and not o.get('hh_backdrop') and not o.name.endswith('-ink') for s in o.material_slots if s.material is not None}
         for m in sorted(rest - theirs, key=lambda m: m.name):
             if base(m) and not m.get('kit_grey') and not glows(m): shade(m, style, L)
-    idle = unused(style)
+    idle = unused(style); newer = newer_style(style, S.film_dir)
+    if newer: print('previz kit: NOTE the film\'s style is %s v%d, frozen; v%d is there and renders otherwise: %s. To take it: %s' % (style['id'], style['version'], newer['version'], '; '.join(newer['changed']), newer['command']))
     print('previz kit: look %s: %s, the key from %d°%s%s' % (style['id'], mt['shader'], round(L['compass']), '; the script\'s own lights are out: ' + ', '.join(L['off']) if L['off'] else '', '; no effect here: ' + ', '.join(idle) if idle else ''))
-    return dict(shader=mt['shader'], rig=style['lighting']['rig'], key=dict(compass=round(L['compass'], 1), rgb=[round(x, 4) for x in L['tint']]), lights_off=L['off'], unused=idle, characters=who)
+    return dict(shader=mt['shader'], rig=style['lighting']['rig'], key=dict(compass=round(L['compass'], 1), rgb=[round(x, 4) for x in L['tint']]), lights_off=L['off'], unused=idle, characters=who, **(dict(newer_style=newer) if newer else {}))
