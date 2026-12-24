@@ -57,7 +57,9 @@ def inputs_now():
     script, every file it and the kit read, its helper modules), else the script, film.json and the location's files. The
     take json and the storyboard version keep it, so precheck.py can say a take is older than a change to a shared file."""
     bp, jp = paths(); j = saved.read_json(jp)
-    if S.reuse is None and j and j.get('inputs') and os.path.exists(bp): return j['inputs']
+    if S.reuse is None and j and j.get('inputs') and os.path.exists(bp):
+        from .cast import beauty
+        return saved.file_hashes(j['inputs']) if beauty() else j['inputs']      # (a beauty run built afresh: the files as they are now)
     fs = [f for f in [script_path(), S.film.config_path] if f]
     if S.location:
         from . import shared

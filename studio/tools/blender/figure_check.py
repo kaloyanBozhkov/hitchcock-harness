@@ -107,7 +107,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 from kit import *  # noqa: F401,F403
-from kit import body, core, output, cast as kcast
+from kit import beauty, body, core, output, cast as kcast
 import face as faces, meshfit, model as models, rig as rigs
 from kit.figures import FIGS, _body, _lowest, remove_figure
 from kit.cameras import fill_of
@@ -330,7 +330,7 @@ try:
     run(moves=[dict(who='BAKER', what='walks to the chair, sits, reaches for the cup', t=[0.3, 5.2])])
 except SystemExit as e:
     if e.code not in (0, None): raise
-with open(os.path.join(S.outdir, '%s-facts.json' % S.gen)) as fh: FACTS = json.load(fh)
+with open(os.path.join(beauty.out_dir(), '%s-facts.json' % S.gen)) as fh: FACTS = json.load(fh)
 
 
 # ---------------------------------------------------------------- the measures (world metres)

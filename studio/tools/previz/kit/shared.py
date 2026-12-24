@@ -30,6 +30,7 @@ import bpy, json, math, os, sys, time
 from mathutils import Vector
 from .core import S, MATS, RESET, scene_settings, F
 from . import saved
+from .cast import beauty as _beauty
 from .figures import FIGS, figure, stand, clear_probes
 from .lights import LIGHTS
 from .props import PROPS, prop_box, prop_cyl, rod, blade
@@ -146,6 +147,8 @@ def ensure(lid, force=False):
         ok, old2 = fresh()
         if ok:
             print('previz kit: %s shared file was built by another run while this one waited' % lid); return path, st, False
+        if _beauty(): sys.exit('previz kit: the %s shared file is missing or out of date, and a beauty run does not build it (its figures '
+                               'would be the models, in the previz\'s own file): run the scene\'s previz first' % lid)
         why = 'rebuild asked' if force else saved.what_changed(old2 or old, st)
         print('previz kit: %s shared file %s (%s): building it once' % (lid, 'missing' if not os.path.exists(path) else 'out of date', why), flush=True)
         _build(lid, path, st)
