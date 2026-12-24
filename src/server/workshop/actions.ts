@@ -198,13 +198,14 @@ export async function askAgain(id: string, recipe: string = MODEL_RECIPE): Promi
   return { view: await viewOf(m), ...(untold ? { untold } : {}) };
 }
 
-/** The press on a paid job's price: `yes` lets that one job run, anything else closes it. `cost`: the price as the page
- *  showed it. Written into the log before it is written on the card, as an approval is; what runs is the tool's own check
+/** The press on a paid job's price: `yes` lets that one job run, anything else closes it. `sum`: over all that was
+ *  quoted, as the page showed it. Written into the log before it is written on the card, as an approval is; what runs is the tool's own check
  *  of the card. */
-export async function answerPaid(id: string, card: unknown, cost: unknown, yes: boolean, headers: Headers, recipe: string = MODEL_RECIPE): Promise<Done> {
+export async function answerPaid(id: string, card: unknown, sum: unknown, yes: boolean, headers: Headers, recipe: string = MODEL_RECIPE): Promise<Done> {
   const m = kept(await found(id));
-  const job = await askedJob(m, card, cost);
-  const line = { model: id, v: null, what: 'job' as const, why: `${yes ? 'go' : 'not now'}: ${job.quote}, ${job.cost}`, origin: originOf(headers) };
+  const job = await askedJob(m, card, sum, yes);
+  const price = `€${job.eur}, about $${job.usd}`;
+  const line = { model: path.basename(m.dir), v: null, what: 'job' as const, quote: job.quote, sum: job.sum, yes, why: `${job.service}, ${price}`, origin: originOf(headers) };
   try {
     await logApproval({ ...line, decision: 'clicked' });
   } catch (e) {
@@ -213,10 +214,10 @@ export async function answerPaid(id: string, card: unknown, cost: unknown, yes: 
   try {
     await answerJob(m, job, yes, writer(`${yes ? 'go' : 'not now'} ${id}`));
   } catch (e) {
-    await logApproval({ ...line, decision: 'not made', why: `${line.why}: ${e instanceof Error ? e.message : String(e)}` }).catch(() => undefined);
+    await logApproval({ ...line, decision: 'not made', why: `${e instanceof Error ? e.message : String(e)}` }).catch(() => undefined);
     throw e;
   }
-  const what = `the paid job ${job.quote} of the model ${m.meta.name} (${job.service}, ${job.cost})`;
+  const what = `the paid job ${job.quote} of the model ${m.meta.name} (${job.service}, ${price})`;
   const next = job.kind !== 'model' ? 'Then go on with what it was for.' : `Once its file is there: ${dispatchWords(m, recipe)}`;
   const untold = await tell(tag(yes ? 'model-go' : 'model-no-go', { model: id, name: m.meta.name, quote: job.quote }) + defuse(yes
     ? `The user gave the go for ${what} on the Workshop page. The app wrote it on the card. Run it now, from the studio folder: \`${await runWords(m, job)}\`. The go is for this one quote; anything else that costs money is quoted again. ${next}`

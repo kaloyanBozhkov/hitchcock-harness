@@ -22,7 +22,7 @@ function whatOf(j: PaidJob): { title: string; about: string } {
 
 function Job({ j, busy, onAnswer }: { j: PaidJob; busy: Busy; onAnswer: (yes: boolean) => void }) {
   const what = whatOf(j);
-  const { spent, cap, after, over } = j.budget;
+  const { spent, cap, after, over, said } = j.budget;
   return (
     <article data-paid-job={j.quote} aria-label={what.title} className="flex min-w-0 flex-col gap-3 rounded-[10px] border border-edge-strong bg-panel px-4 py-3.5">
       <div className="flex min-w-0 items-center gap-2">
@@ -37,10 +37,10 @@ function Job({ j, busy, onAnswer }: { j: PaidJob; busy: Busy; onAnswer: (yes: bo
         </details>
       )}
       <p className={over ? 'm-0 text-[12.5px] leading-normal text-warn' : 'm-0 text-[12.5px] leading-normal text-sub'}>
-        {over ? `This goes past the model’s limit of ${euros(cap)}: it would have cost ${euros(after)}.` : `${spent ? `This model has cost ${euros(spent)} so far` : 'This model has cost nothing so far'}, and may cost ${euros(cap)}.`} You pay it on your fal.ai account, about ${j.usd.toFixed(2)} in dollars.
+        {over ? `This goes past the model’s limit of ${euros(cap)}: it has cost ${euros(spent)}, and would have cost ${euros(after)}.${said ? '' : ' That was not so when Alma asked for the price, so ask her for it once more.'}` : `${spent ? `This model has cost ${euros(spent)} so far` : 'This model has cost nothing so far'}, and may cost ${euros(cap)}.`} You pay it on your fal.ai account, about ${j.usd.toFixed(2)} in dollars.
       </p>
       <div className="flex flex-wrap gap-2">
-        <Btn primary disabled={!!busy} onClick={() => onAnswer(true)}>{busy === 'go' ? 'Sending…' : `Yes, pay ${euros(j.eur)}`}</Btn>
+        <Btn primary disabled={!!busy || (over && !said)} onClick={() => onAnswer(true)}>{busy === 'go' ? 'Sending…' : `Yes, pay ${euros(j.eur)}`}</Btn>
         <Btn disabled={!!busy} onClick={() => onAnswer(false)}>Not now</Btn>
       </div>
     </article>

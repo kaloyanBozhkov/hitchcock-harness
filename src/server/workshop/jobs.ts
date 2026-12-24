@@ -3,8 +3,15 @@
 // review/cards.json that asks. In a bench nothing else covers a job, whatever Alma's command says (fallib.is_bench), and the
 // tool that runs it reads the card first: only `"answer": true` lets it run, any other answer closes it. The bench is no
 // film, so its cards show here alone, on the model's page (PaidJobs.tsx), and the press there is what writes the answer.
+// A go is for the job as it was quoted. The quote keeps that as one text (`sealed`: the words, the files' sums, the service,
+// the price) and the card has the text's sum. The page shows what the text says and sends the sum back; the press is logged with
+// it (click.ts); and the tool pays only when the text, the card, the logged press and the quote as it is then all agree, and the
+// model is still within its limit (fallib.py _bench_gate).
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { falSettings } from '../fal';
 import { Writer, WriteRefused } from '../actions/writes';
 import { ModelRefused, type ModelEntry } from '../library/models';
 
@@ -22,10 +29,11 @@ export interface PaidJob {
   words?: string;
   /** The model's own files that are sent, by their names. */
   files: string[];
-  /** What the model has spent on fal.ai, what it may, and what it will have spent after this, €. */
-  budget: { spent: number; cap: number; after: number; over: boolean };
-  /** The card's own price line: a press sends it back, so that a go is for the price the page showed. */
-  cost: string;
+  /** What the model has spent on fal.ai by now, what it may, and what it will have spent after this, €. `over`: that is past
+   *  what it may; `said`: the quote says so itself, so a yes is a yes to that. */
+  budget: { spent: number; cap: number; after: number; over: boolean; said: boolean };
+  /** The sum over all that was quoted: a press sends it back, so that a go is for what the page showed. */
+  sum: string;
 }
 
 type Loose = Record<string, unknown>;
@@ -50,24 +58,47 @@ const parsed = (text: string | undefined): Loose => { try { return obj(JSON.pars
 
 const CARDS = path.join('review', 'cards.json');
 const CARD = /^GO-FAL-([A-Za-z0-9][A-Za-z0-9.-]*)$/;
+/** What the model has spent on fal.ai by now, €: the fal.ai rows of the bench's spend.md, as fallib.spent counts them. */
+function spentIn(text: string, eurPerUsd: number): number {
+  let [head, sum] = [undefined as string[] | undefined, 0];
+  for (const line of text.split('\n')) {
+    if (!line.trimStart().startsWith('|')) continue;
+    const cells = line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+    const lower = cells.map((c) => c.toLowerCase());
+    if (!head) { if (lower.includes('date') && lower.includes('cost')) head = lower; continue; }
+    if (!cells[head.indexOf('service')]?.startsWith('fal.ai')) continue;
+    const cost = cells[head.indexOf('cost')] ?? '';
+    sum += Number(/\(€\s*(\d+(?:\.\d+)?)\)/.exec(cost)?.[1] ?? Number(/\$\s*(\d+(?:\.\d+)?)/.exec(cost)?.[1] ?? 0) * eurPerUsd);
+  }
+  return Math.round(sum * 1e6) / 1e6;
+}
+
 const cardsIn = (d: Loose): Loose[] => list(d.sections).flatMap((s) => list(s.cards));
 
-/** One card with its quote; undefined for a card that is no paid job's, or whose quote is not there or does not read. */
+const OFFERED = ['id', 'card', 'made', 'for', 'label', 'what', 'endpoint', 'service', 'items', 'price', 'asks', 'go'];
+
+/** One card with its quote; undefined for a card that is no paid job's, or whose quote is not there, does not read, or is not
+ *  what the card was written for any more. */
 async function jobOfCard(m: ModelEntry, c: Loose): Promise<PaidJob | undefined> {
   const quote = CARD.exec(str(c.id) ?? '')?.[1];
-  const cost = str(c.cost);
-  if (!quote || !cost) return undefined;
+  const sum = str(c.sum);
+  if (!quote || !sum) return undefined;
   const q = parsed(await ownText(m, path.join('fal', 'quotes', `${quote}.json`)));
-  const price = obj(q.price);
-  const budget = obj(q.budget);
-  const [eur, usd, cap, spent, after] = [num(price.eur), num(price.usd), num(budget.cap_eur), num(budget.spent_eur), num(budget.after_eur)];
-  if (q.card !== c.id || eur === undefined || usd === undefined || cap === undefined || spent === undefined || after === undefined) return undefined;
-  const inputs = list(q.items).map((i) => obj(i.input));
+  const sealed = str(q.sealed) ?? '';
+  const o = parsed(sealed);
+  if (`sha256:${createHash('sha256').update(sealed).digest('hex')}` !== sum || o.model !== path.basename(m.dir) || o.id !== quote || o.card !== c.id
+    || !OFFERED.every((k) => isDeepStrictEqual(o[k] ?? null, q[k] ?? null))) return undefined;
+  const price = obj(o.price);
+  const [eur, usd, cap] = [num(price.eur), num(price.usd), num(o.cap_eur)];
+  if (eur === undefined || usd === undefined || cap === undefined) return undefined;
+  const spent = spentIn((await ownText(m, 'spend.md')) ?? '', falSettings().eurPerUsd);
+  const after = spent + eur;
+  const inputs = list(o.items).map((i) => obj(i.input));
   const words = inputs.map((i) => str(i.prompt) ?? str(i.text)).find(Boolean);
   const files = inputs.flatMap((i) => Object.values(i)).flatMap((v) => str(obj(v).file) ?? []).map((f) => path.basename(f));
   return {
-    card: `GO-FAL-${quote}`, quote, kind: /^[^-]+-(.+)-\d+$/.exec(quote)?.[1] ?? '', service: (str(q.service) ?? 'fal.ai').replace(/^fal\.ai · /, ''), eur, usd,
-    ...(words ? { words } : {}), files: [...new Set(files)], budget: { spent, cap, after, over: budget.over === true }, cost,
+    card: `GO-FAL-${quote}`, quote, kind: /^[^-]+-(.+)-\d+$/.exec(quote)?.[1] ?? '', service: (str(o.service) ?? 'fal.ai').replace(/^fal\.ai · /, ''), eur, usd,
+    ...(words ? { words } : {}), files: [...new Set(files)], budget: { spent, cap, after, over: after > cap + 1e-9, said: o.over === true }, sum,
   };
 }
 
@@ -79,15 +110,20 @@ export async function paidJobs(m: ModelEntry): Promise<PaidJob[]> {
   return (await Promise.all(cards.map((c) => jobOfCard(m, c)))).filter((j): j is PaidJob => !!j);
 }
 
-/** The job a press is about, as it is now: refused when it is not asked any more, or costs something else than the page said. */
-export async function askedJob(m: ModelEntry, card: unknown, cost: unknown): Promise<PaidJob> {
+/** The job a press is about, as it is now: refused when it is not asked any more, is not what the page showed, or (a yes)
+ *  would now go past the model's limit without its quote having said so. */
+export async function askedJob(m: ModelEntry, card: unknown, sum: unknown, yes: boolean): Promise<PaidJob> {
   const c = cardsIn(parsed(await ownText(m, CARDS))).find((x) => x.id === card);
-  const job = c && await jobOfCard(m, c);
-  if (!c || !job) throw new ModelRefused('That paid job is not there any more: look again', 404);
+  if (!c) throw new ModelRefused('That paid job is not there any more: look again', 404);
   if (!asks(c)) throw new ModelRefused('That paid job is answered already: look again');
-  if (job.cost !== cost) throw new ModelRefused('The price changed since this page loaded it: look again. Nothing was paid');
+  const job = await jobOfCard(m, c);
+  if (!job || job.sum !== sum) throw new ModelRefused('This paid job changed since the page loaded it: look again, or ask Alma for its price once more. Nothing was paid');
+  if (yes && job.budget.over && !job.budget.said) throw new ModelRefused(PAST);
   return job;
 }
+
+/** Why a yes is refused that would take the model past its limit when the price was asked before that was so. */
+const PAST = 'Nothing was paid: this would now take the model past its limit, which its price did not say. Ask Alma for the price once more';
 
 /** The press written onto the card, which the tool reads before it pays: `true` for the go, and anything else closes it. */
 export async function answerJob(m: ModelEntry, job: PaidJob, yes: boolean, w: Writer): Promise<void> {

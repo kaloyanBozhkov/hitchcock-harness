@@ -26,7 +26,7 @@ export function modelContext(view: WorkshopView | undefined, id: string): Worksh
     `Model: ${view.id} (${one(view.name)}) · ${view.type} · style ${view.style} · ${view.discarded ? 'discarded' : view.status}`,
     ...view.versions.map((v) => `- v${v.v}${v.current ? ' (approved, the one films get)' : v.approved ? ' (approved before)' : ''}: ${verdict(v.gates).words}${v.noSheet ? ` · no review sheet: ${one(v.noSheet)}` : ''} · asked: ${one(v.asked)}`),
     view.open ? `Being made: v${view.open.v}, round ${view.open.round} · asked: ${one(view.open.asked)}` : '',
-    ...view.paid.map((j) => `Waits for the user's press on this page, nothing paid yet: ${j.quote}, ${j.service}, ${j.cost}`),
+    ...view.paid.map((j) => `Waits for the user's press on this page, nothing paid yet: ${j.quote}, ${j.service}, €${j.eur}`),
     view.capped ? `${view.rounds} rounds are made: the page asks the user how to go on before another one` : '',
   ].filter(Boolean);
   return { pinned: `Workshop · ${one(view.name, 40)} · ${view.discarded ? 'discarded' : view.status}`, chip: { id: WORKSHOP_CHIP, label: `Model ${view.id}`, ref: lines.join('\n') } };

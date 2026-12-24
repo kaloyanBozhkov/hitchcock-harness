@@ -128,8 +128,19 @@ python tools/fal/fal.py quote <film> --endpoint <id> --input FILE --for <C01|S3|
   `HARNESS_FAL_ASK` is `uncovered`: then the card is written without `ask`, as a record ending "Covered by: <words>.
   Runs now.", and the job runs.
 - **Over the cap, the card always asks**, whatever `--go` says, and says by how much.
-- **In a library model's bench the card always asks too** (`<library>/models/<id>/bench`, `fallib.is_bench`): a model has no
-  script lock that could cover a job. The app shows the card on the model's page, and only the user's press there answers it.
+- **In a library model's bench the card always asks too** (`fallib.is_bench`: the folder it really is, whatever link or
+  spelling led there, lies beside a model's `meta.json`): a model has no script lock that could cover a job. The app shows the
+  card on the model's page, and only the user's press there answers it. A go there is for the job as it was quoted and for
+  nothing else (`_bench_gate`), so `run` also asks that
+  - the quote is the card's own, and its words, its files, its service and its price are what they were. `quote` keeps them as
+    one text in the quote (`sealed`) and that text's sum on the card (`sum`), which the page shows from and the press sends back;
+  - the press is in the app's log of the user's clicks (`<HARNESS_DIR or harness>/workshop-approvals.jsonl`) with that sum. An
+    answer on the card with no press behind it is exit 3, and so is no log;
+  - `spend.md` has no more rows for the quote than its jobs were sent;
+  - the model is still within its cap, looked at again before each request, unless the card itself said that it goes over.
+
+  This keeps a job from being paid for by habit or by mistake. It is no wall: whoever can write every file of the app can
+  write the log too, which is why Alma's hook guards all of them (`scripts/workshop-approve-hook.py`).
 - **Open quotes** (`fallib.open_eur`: the film's quotes not run yet, their cards not closed without a go) count against
   the cap as if spent, and the card says "in open quotes not run yet". For now only the paid rigs count them (path D's
   `tools/blender/rig_meshy.py`, an own rig's `tools/blender/rig_hyper3d.py`); the other tools count a batch's own earlier quotes ("more quoted in this
@@ -155,7 +166,10 @@ When fal answers that the account is locked for an exhausted balance, the step s
 up: top up at fal.ai › Billing", and nothing is sent again: the key is fine, the balance is not.
 
 Run the same command again at any time: an item with a job id is polled again and **never sent again**; one done is
-skipped. A submission is retried only when fal answered 429 or 5xx, or the connection was refused before anything was
+skipped. Two commands at once on one quote do not pay twice: the second says so and stops (exit 5), by a lock in
+`/tmp/hh-fal-<uid>/`; and whatever the disk, a request goes out only for the command that made its file in the film's
+`fal/sent/`. The file stays, and goes only when fal is known not to have the request. When a command was killed between
+sending and writing the job id down, that item is not sent again either: check fal.ai › Requests. A submission is retried only when fal answered 429 or 5xx, or the connection was refused before anything was
 sent (three tries, at 1, 2 and 4 s). When the answer to a submission is lost after sending, the item is marked
 `unknown` and never sent again: check fal.ai › Requests before quoting again. An output that is there with other bytes
 is refused.

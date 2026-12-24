@@ -129,7 +129,7 @@ export function ModelPage() {
             onTalk={() => about({ id: WORKSHOP_CHIP, label: `Model ${view.id}`, ref: modelContext(view, id).chip?.ref }, `How to go on with the model ${view.name} after ${view.rounds} rounds: no new round starts from this message, the user opens it on the Workshop page`, 'What still bothers you about it?')} />
         )}
         {view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => undefined} onRestore={() => void act('restore')} onDelete={() => void act('delete')} />}
-        <PaidJobs view={view} busy={busy} onAnswer={(j, yes) => void act('go', { card: j.card, cost: j.cost, yes }, true)} />
+        <PaidJobs view={view} busy={busy} onAnswer={(j, yes) => void act('go', { card: j.card, sum: j.sum, yes }, true)} />
         <PresetCard view={view} />
         <Versions view={view} t={t} onApprove={ask} making={<Progress view={view} job={job} busy={busy} onAgain={() => void act('again', {}, true)} />} />
         {!view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => void act('discard', {}, !!view.open)} onRestore={() => undefined} onDelete={() => undefined} />}

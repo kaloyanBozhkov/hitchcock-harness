@@ -1,5 +1,5 @@
 // POST /api/workshop/<id>/<button> → {view, untold?} (src/server/workshop/actions.ts):
-//   approve {v, files} (the version's sum as the page showed it) · go {card, cost, yes} (a paid job's price as the page showed it) · notes {text, v, more?} · again · discard · restore · delete → {deleted: true}
+//   approve {v, files} (the version's sum as the page showed it) · go {card, sum, yes} (a paid job, with the sum of what the page showed) · notes {text, v, more?} · again · discard · restore · delete → {deleted: true}
 // Each is the owner's own click: 403 unless the request carries what a browser puts on a page's own fetch
 // (workshop/click.ts). A press of approve is logged with where it came from, let through or refused.
 import { connection } from 'next/server';
@@ -12,7 +12,7 @@ type Act = (id: string, body: Record<string, unknown>, headers: Headers) => Prom
 const ACTS: Record<string, Act> = {
   approve: (id, b, headers) => approve(id, b.v, b.files, headers),
   notes: (id, b) => sendNotes(id, typeof b.text === 'string' ? b.text : '', b.v, b.more === true),
-  go: (id, b, headers) => answerPaid(id, b.card, b.cost, b.yes === true, headers),
+  go: (id, b, headers) => answerPaid(id, b.card, b.sum, b.yes === true, headers),
   again: (id) => askAgain(id),
   discard: (id) => discard(id, true),
   restore: (id) => discard(id, false),
