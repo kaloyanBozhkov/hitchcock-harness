@@ -5,7 +5,7 @@
 // said to be so. Nothing here needs a film.
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
-import { deletable, getModel, isDiscarded, listModels, modelFile, modelsRoot, notAsHandedIn, presetOf, unreadableModels, type ModelEntry, type ModelPreset, type ModelRound, type ModelStatus, type ModelType, type ModelVersion } from '../library/models';
+import { deletable, getModel, handedInAs, isDiscarded, listModels, modelFile, modelsRoot, notAsHandedIn, presetOf, unreadableModels, type ModelEntry, type ModelPreset, type ModelRound, type ModelStatus, type ModelType, type ModelVersion } from '../library/models';
 import { libraryReachable, libraryRoot } from '../library/store';
 import { readJson } from '../library/sources';
 import { contentTypeOf, limited, MediaError, type Resolved } from '../media';
@@ -45,6 +45,8 @@ export interface WorkshopVersion {
   noClick?: boolean;
   /** Why it is not what was handed in: "changed since it was handed in: model.json". */
   changed?: string;
+  /** One sum over the files it was handed in with: a press of Approve sends back the one the page showed. */
+  files?: string;
   /** The Modeler's notes-v<n>.md. */
   notes?: string;
   /** Why it was handed in without a review sheet: shown in its place, and with a sheet that is of other files. */
@@ -227,9 +229,10 @@ async function versionOf(m: ModelEntry, x: ModelVersion, r: ModelRound, noClick 
   const own = !r.no_sheet && sheet.gates;
   const rig = obj(record.rig);
   const face = obj(record.face);
+  const files = handedInAs(m, x.v);
   return {
     v: x.v, round: r.n, asked: r.asked, by: r.by, askedAt: r.at, handed: r.handed ?? '', approved: x.approved, current: m.approved === x.v,
-    ...(noClick ? { noClick: true } : {}), ...(changed ? { changed } : {}),
+    ...(files ? { files } : {}), ...(noClick ? { noClick: true } : {}), ...(changed ? { changed } : {}),
     ...(notes ? { notes } : {}), ...(r.no_sheet ? { noSheet: r.no_sheet } : {}),
     ...(sheet.items ? { items: sheet.items } : {}), ...(sheet.problem ? { sheetProblem: sheet.problem } : {}),
     gates: own || gatesOfRecord(record), ...(own ? {} : { gatesFromRecord: true }),

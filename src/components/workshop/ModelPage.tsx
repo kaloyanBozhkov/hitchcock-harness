@@ -71,7 +71,8 @@ export function ModelPage() {
   // the notes box is open on one version: when another is handed in, or a round opens, it closes, its words kept
   const [on, setOn] = useState<{ v: number; more: boolean }>();
   const writing = !!on && on.v === newest && !view?.open;
-  const [sure, setSure] = useState<number>();
+  // the version asked about, with its files as they were when the owner pressed
+  const [sure, setSure] = useState<{ v: number; files?: string }>();
   const notes = useNotes(id, newest);
   const t = useTurn();
   const { about } = useUIActions();
@@ -98,7 +99,9 @@ export function ModelPage() {
     again();
     return true;
   }
-  const approve = (v: number) => { void act('approve', { v }).then(() => setSure(undefined)); };
+  const filesOf = (v: number) => view.versions.find((x) => x.v === v)?.files;
+  const ask = (v?: number) => setSure(v === undefined ? undefined : { v, files: filesOf(v) });
+  const approve = (v: number) => { void act('approve', { v, files: sure?.v === v ? sure.files : filesOf(v) }).then(() => setSure(undefined)); };
   const write = (more: boolean) => { setFailed(undefined); if (newest !== undefined) setOn({ v: newest, more }); };
   // past the cap, opening the box is the yes: Alma's "One more round", or "Ask for a change" on an approved model
   const send = () => { if (on) void act('notes', { text: notes.text, v: on.v, more: on.more }, true).then((ok) => { if (!ok) return;
@@ -123,12 +126,12 @@ export function ModelPage() {
         )}
         {view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => undefined} onRestore={() => void act('restore')} onDelete={() => void act('delete')} />}
         <PresetCard view={view} />
-        <Versions view={view} t={t} onApprove={setSure} making={<Progress view={view} job={job} busy={busy} onAgain={() => void act('again', {}, true)} />} />
+        <Versions view={view} t={t} onApprove={ask} making={<Progress view={view} job={job} busy={busy} onAgain={() => void act('again', {}, true)} />} />
         {!view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => void act('discard', {}, !!view.open)} onRestore={() => undefined} onDelete={() => undefined} />}
         {view.discarded && failed && <p role="alert" className="m-0 text-[12.5px] text-bad">{failed.text}</p>}
       </section>
       <DecideBar view={view} busy={busy} error={failed?.text} clearError={() => setFailed(undefined)} notes={notes} writing={writing} setWriting={(b) => (b ? write(!!view.preset) : setOn(undefined))}
-        sure={sure} setSure={setSure} onApprove={approve} onNotes={send} />
+        sure={sure?.v} setSure={ask} onApprove={approve} onNotes={send} />
     </>
   );
 }

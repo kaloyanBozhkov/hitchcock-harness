@@ -64,7 +64,7 @@ function Large({ id, v, t, closer }: { id: string; v: WorkshopVersion; t: Turn; 
     <figure className="m-0 flex size-full min-h-0 min-w-0 flex-col items-center gap-1.5">
       <figcaption className="flex max-w-full flex-none items-baseline gap-3 text-[13px]"><span className="flex-none text-[15px] font-semibold">v{v.v}</span><VerdictLine v={verdict(v.gates)} className="text-[12.5px]" /></figcaption>
       <div className="grid min-h-0 w-full flex-1 place-items-center [container-type:size]">
-        <Turntable src={modelFileUrl(id, clip.src)} poster={clip.poster && modelFileUrl(id, clip.poster)} label={`v${v.v}, the turntable, large`} t={t} closer={closer} className="size-[min(100cqw,100cqh)]" />
+        <Turntable src={modelFileUrl(id, clip.src, undefined, v.files)} poster={clip.poster && modelFileUrl(id, clip.poster, undefined, v.files)} label={`v${v.v}, the turntable, large`} t={t} closer={closer} className="size-[min(100cqw,100cqh)]" />
       </div>
     </figure>
   );

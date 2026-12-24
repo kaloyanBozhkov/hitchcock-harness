@@ -36,9 +36,11 @@ export function VerdictLine({ v, className }: { v: Verdict; className?: string }
   );
 }
 
-/** The address of a file of a model (`w`: a WebP thumbnail that wide). */
-export function modelFileUrl(id: string, file: string, w?: number): string {
+/** The address of a file of a model (`w`: a WebP thumbnail that wide). `files`: its version's sum, so that a version whose
+ *  files changed is drawn anew and never from the browser's copy of what it was. */
+export function modelFileUrl(id: string, file: string, w?: number, files?: string): string {
   const q = new URLSearchParams({ f: file });
+  if (files) q.set('of', files.slice(7, 23));
   if (w) q.set('w', String(w));
   return `/api/workshop/${encodeURIComponent(id)}/file?${q.toString()}`;
 }

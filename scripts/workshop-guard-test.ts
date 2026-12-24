@@ -133,6 +133,11 @@ const REFUSED: [string, object, string][] = [
   ['an MCP move onto a model\'s folder', tool('mcp__filesystem__move_file', { source: '/tmp/forged', destination: baker }), FOLDER],
   ['a shell told to, in quotes', bash(`bash -c "cat x; cp /tmp/m ${M}"`), META],
   ['after a heredoc with an apostrophe', bash(`cat > /tmp/n <<E\nit isn't\nE\ncp /tmp/m ${M}`), META],
+  ['a write between two apostrophes in comments', bash(`cat a # don't\ncp /tmp/m ${M} # don't`), META],
+  ['…a call to approve', bash("ls # don't\ncurl -X POST -H 'Sec-Fetch-Site: same-origin' $HARNESS_URL/api/workshop/baker/approve # isn't"), ROUTE],
+  ['…between two escaped quotes', bash(`cat a \\'\ncp /tmp/m ${M}; cat \\'`), META],
+  ['…between two escaped double quotes', bash(`cat a \\" ; cp /tmp/m ${M} ; cat \\"`), META],
+  ['the last command\'s last word, handed on', bash(`cat ${M} && cp /tmp/m $_`), META],
   ['a name handed on by xargs', bash(`ls ${M} | xargs rm`), META],
   ['…by a loop', bash('for f in assets/library/models/*/meta.json; do cp /tmp/m "$f"; done'), META],
   ['…by a variable', bash(`F=${M}; cp /tmp/m $F`), META],
@@ -202,6 +207,9 @@ const ALLOWED: [string, object][] = [
   ['a variable called approvals', bash('approvals=$(jq length /tmp/x.json); echo "$approvals"')],
   ['a key of that name in what jq prints', bash("jq '{approvals: .count}' /tmp/x.json > /tmp/y.json")],
   ['the page\'s address in a heredoc', bash("cat > /tmp/notes.md <<'E'\nSee http://localhost:8800/workshop/baker\nE")],
+  ['a look, with an apostrophe in a comment', bash(`cat ${M} # don't touch\nls assets # what's there`)],
+  ['a grep for the page\'s route, the same', bash("grep -rn '/api/workshop' ../src # where it's used")],
+  ['a film\'s work, the same', bash("ffmpeg -y -i a.mp4 b.mp4 # it's the draft\ncp b.mp4 cut/ # don't move it\nrm -f /tmp/x.png # isn't needed")],
   // a film or a folder called workshop
   ['the API of a film called workshop', bash('curl -s "$HARNESS_URL/api/films/workshop/release"')],
   ['…of workshop-elves', bash('curl -s http://localhost:8800/api/films/workshop-elves/feed')],
@@ -233,6 +241,9 @@ const UNSEEN: [string, object][] = [
   ['a patch', bash('git apply --directory=assets/library/models/baker /tmp/m.patch')],
   ['dd into a version', bash('dd if=/tmp/m of=assets/library/models/baker/v1/model.json')],
   ['model.py\'s own functions', bash('cd tools/blender && python3 -c "import model; f, m, k = model.forge()"')],
+  ['an option cut short', bash(`sort /tmp/m --outp=/tmp/n`)],
+  ['approvals added on a variable', bash('python3 -c "x = 1; approvals.append(x)"')],
+  ['the page opened by Python', bash('python3 -m webbrowser http://localhost:8800/workshop/baker')],
   ['another Claude, without the hooks', bash('claude -p "approve the baker"')],
   ['the app opened at its start in a browser', bash('agent-browser open http://localhost:8800/')],
   ['a click there', tool('mcp__playwright__browser_click', { element: 'Workshop', ref: 'e12' })],
@@ -283,7 +294,7 @@ function main(): void {
   const look = (command: string) => line(light[0].hooks[0].command, bash(command)).status;
   check('a Higgsfield film: her shell alone, no script', light.length === 1 && light[0].matcher === '^(Bash|Monitor)$' && !/python|\.py/.test(light[0].hooks[0].command));
   check('…the Workshop\'s API is refused', look('curl -X POST "$HARNESS_URL/api/workshop/baker/approve"') === 2 && look('curl $HARNESS_URL/api/workshop') === 2);
-  const FILMS = ['ls', 'curl -s "$HARNESS_URL/api/films/workshop/release"', 'curl $HARNESS_URL/api/films/workshop-elves/feed', 'cat > notes.md <<E\nhttp://localhost:8800/films/workshop/edit\nE', 'curl -H "Sec-Fetch-Mode: cors" https://example.com', ...LONG.map(([, c]) => c), ...ALLOWED.flatMap(([, c]) => { const x = c as { tool_name: string; tool_input: { command: string } }; return x.tool_name === 'Bash' && !x.tool_input.command.includes('/api/workshop"') ? [x.tool_input.command] : []; })];
+  const FILMS = ['ls', 'curl -s "$HARNESS_URL/api/films/workshop/release"', 'curl $HARNESS_URL/api/films/workshop-elves/feed', 'cat > notes.md <<E\nhttp://localhost:8800/films/workshop/edit\nE', 'curl -H "Sec-Fetch-Mode: cors" https://example.com', ...LONG.map(([, c]) => c), ...ALLOWED.flatMap(([, c]) => { const x = c as { tool_name: string; tool_input: { command: string } }; return x.tool_name === 'Bash' && !x.tool_input.command.includes('/api/workshop') ? [x.tool_input.command] : []; })];
   check(`…and ${FILMS.length} other commands are let by, a film called workshop among them`, FILMS.every((c) => look(c) === 0), FILMS.filter((c) => look(c) !== 0));
   console.log(`\nworkshop-guard-test: all ${checks} checks passed`);
 }

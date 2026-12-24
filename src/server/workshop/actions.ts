@@ -165,8 +165,9 @@ export async function askAgain(id: string, recipe: string = MODEL_RECIPE): Promi
   return { view: await viewOf(m), ...(untold ? { untold } : {}) };
 }
 
-/** The press of Approve, already told apart from a call that is no click (the route): logged, then made. */
-export async function approve(id: string, v: unknown, headers: Headers): Promise<Done> {
+/** The press of Approve, already told apart from a call that is no click (the route): logged, then made. `shown`: the sum
+ *  of the version's files as the page showed them (WorkshopVersion.files); the owner says yes to those and to no others. */
+export async function approve(id: string, v: unknown, shown: unknown, headers: Headers): Promise<Done> {
   const m = await getModel(id);
   const files = m && typeof v === 'number' ? handedInAs(m, v) : undefined;
   const line = { model: id, v: typeof v === 'number' ? v : null, ...(files ? { files } : {}), origin: originOf(headers) };
@@ -179,6 +180,7 @@ export async function approve(id: string, v: unknown, headers: Headers): Promise
     throw new WorkshopError(`Not approved: the click could not be written into the approvals log (${e instanceof Error ? e.message : String(e)})`, 500);
   }
   try {
+    if (files !== undefined && shown !== files) throw new ModelRefused(`Not approved: v${String(v)} changed since this page loaded it: look again`);
     if (again) {
       const why = await notAsHandedIn(kept(m), m.approved!);
       if (why) throw new ModelRefused(`v${m.approved} was not approved: ${why}. Ask for a new version instead`);

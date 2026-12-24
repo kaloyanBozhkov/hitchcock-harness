@@ -14,7 +14,8 @@
 #  - the approvals log, this hook and the hooks' settings files.
 # It cannot see: a name put together while something runs (base64, chr(), a variable set elsewhere, two edits with half
 # each); a write into a model by a program that names no meta.json (tar, unzip, patch, git apply, dd, rsync from inside);
-# Python that goes through model.py's own functions; what a program or another Claude does by itself; osascript, or a browser opened on the app that then clicks to the page; an MCP
+# Python that goes through model.py's own functions, or that writes to names it reads from a pipe; approvals.append(...) on
+# a variable of that name; sort --outp=... (an option cut short); python3 -m webbrowser <the page>; what a program or another Claude does by itself; osascript, or a browser opened on the app that then clicks to the page; an MCP
 # server the matcher does not name; edits of the app's own code, of .env.local or of her Claude settings. #46 is the
 # wider tripwire.
 # It fails closed: an error, an input it does not understand or eight seconds without an answer refuse the call. A refusal
@@ -51,6 +52,7 @@ PAGE = re.compile(HOST + r'/+workshop' + END)
 APPROVE = re.compile(r'/approve' + END)
 WEB = re.compile(r'\b(?:curl|wget|fetch|requests|urllib|httpx|aiohttp|axios|netcat|nc)\b|/dev/tcp/')
 OPENS = re.compile(r'\b(?:open|xdg-open|agent-browser|osascript|playwright|puppeteer|chrome|chromium|safari|firefox)\b')
+ACTS = re.compile(r'(?:^|[\s;|&(/])(?:curl|wget|nc|open|osascript|agent-browser|python3?|node|perl|ruby|bash|sh|zsh|cp|mv|rm|ln|dd|tee|touch|truncate|sed|rsync|install)\s')
 # a model's approvals being written: "approvals": [ · (approvals=x · ['approvals'] += · .approvals |= · .approvals.push(; not
 # a variable of that name
 KEY = re.compile(r'''(?:["']|[.(,{\[]\s*)approvals\b["'\\\]]*\s*(?::\s*\[|(?:[+|/]{0,2})=(?!=)|,\s*\[|\.\s*(?:append|extend|insert|push|unshift|splice)\b)''')
@@ -172,7 +174,7 @@ def only_reads(command, parts):
 def names_meta(command, raw, parts):
     """meta.json named by a part of the command that does more than look at it: a redirect into it, a program, or a name
     that is handed on (a loop, a variable, xargs)"""
-    on = any(os.path.basename(w[0]) in HAND_ON for w in parts if w)
+    on = '$_' in command or any(os.path.basename(w[0]) in HAND_ON for w in parts if w)
     there = [(t, w) for t, w in zip(raw, parts) if META in plain(t)]
     return not there or any(on or not w or not looks(w) or INSIDE.search(t) or META in plain(redirects(t).partition('>')[2]) for t, w in there)
 
@@ -187,13 +189,16 @@ def words(part):
 
 def shell(command, cwd, lib, studio):
     command = re.sub(r'\\\r?\n', '', command)
-    # a | or a ; between quotes is part of a word (jq '.rounds | length'); with a heredoc the quotes are the text's
+    # a | or a ; between quotes is part of a word (jq '.rounds | length')
     apart = redirects(command)
-    if '<<' not in apart:
+    # …and no quote is taken for one when a comment, an escape or a heredoc may hold a stray one
+    stray = re.search(r'''(?:^|\s)#|\\["']|<<''', command)
+    if not stray:
         apart = re.sub(r"'[^']*'" + r'|"[^"]*"', lambda m: re.sub(r'[|;&\n]', ' ', m.group(0)), apart)
     raw = re.split(r'\|\||&&|[|;&\n]', apart)
     parts = [words(p) for p in raw]
-    if only_reads(command, parts):
+    # what only looks may name anything; but where a stray quote could hide a command, one that could act is read in full
+    if only_reads(command, parts) and not (stray and ACTS.search(command)):
         return
     low = held(command)
     if OWN.search(low):

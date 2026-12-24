@@ -32,7 +32,7 @@ function openAcross(view: WorkshopView, v: WorkshopVersion, key: string, f: Shee
   const labels = at(v).map((x) => x.label);
   const order = [...labels.slice(labels.indexOf(f.label)), ...labels.slice(0, labels.indexOf(f.label))];
   const versions = [v, ...view.versions.filter((x) => x !== v)];
-  zoomItems(order.flatMap((label) => versions.flatMap((x) => at(x).filter((y) => y.label === label).map((y) => ({ src: modelFileUrl(view.id, pathOf(x.v, y.file)), alt: `v${x.v} · ${label}` })))), 0);
+  zoomItems(order.flatMap((label) => versions.flatMap((x) => at(x).filter((y) => y.label === label).map((y) => ({ src: modelFileUrl(view.id, pathOf(x.v, y.file), undefined, x.files), alt: `v${x.v} · ${label}` })))), 0);
 }
 
 function Item({ view, v, item }: { view: WorkshopView; v: WorkshopVersion; item: SheetItem }) {
@@ -47,7 +47,7 @@ function Item({ view, v, item }: { view: WorkshopView; v: WorkshopVersion; item:
             <button key={f.file} type="button" onClick={() => openAcross(view, v, item.key, f)} aria-label={`See v${v.v}, ${f.label}, full size`}
               className="relative block w-full cursor-zoom-in overflow-hidden rounded-lg border border-line bg-tile p-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={modelFileUrl(view.id, pathOf(v.v, f.file), 960)} alt={`v${v.v}, ${f.label}`} width={f.w} height={f.h} loading="lazy" className="block h-auto w-full" />
+              <img src={modelFileUrl(view.id, pathOf(v.v, f.file), 960, v.files)} alt={`v${v.v}, ${f.label}`} width={f.w} height={f.h} loading="lazy" className="block h-auto w-full" />
               {pictures.length > 1 && <span className="absolute bottom-1 left-1 rounded-[4px] bg-black/60 px-1.5 py-px text-[10.5px] text-ink-3">{f.label}</span>}
             </button>
           ))}
@@ -57,7 +57,7 @@ function Item({ view, v, item }: { view: WorkshopView; v: WorkshopVersion; item:
         <div className="grid grid-cols-2 gap-1.5">
           {clips.map((f) => (
             <figure key={f.file} className="m-0 flex min-w-0 flex-col gap-1">
-              <video src={modelFileUrl(view.id, pathOf(v.v, f.file))} controls muted loop playsInline preload="metadata" aria-label={`v${v.v}, ${f.label}`} className="block w-full rounded-lg border border-line bg-black" />
+              <video src={modelFileUrl(view.id, pathOf(v.v, f.file), undefined, v.files)} controls muted loop playsInline preload="metadata" aria-label={`v${v.v}, ${f.label}`} className="block w-full rounded-lg border border-line bg-black" />
               <figcaption className="truncate text-[11.5px] text-sub">{f.label}</figcaption>
             </figure>
           ))}
@@ -138,7 +138,7 @@ function Version({ view, v, keys, t, rows }: { view: WorkshopView; v: WorkshopVe
   const picture = (
     <div className="flex min-w-0 flex-col gap-2">
       <Wrong v={v} />
-      {clip ? <Turntable src={modelFileUrl(view.id, clip.src)} poster={clip.poster && modelFileUrl(view.id, clip.poster)} label={`v${v.v}, the turntable`} t={t} />
+      {clip ? <Turntable src={modelFileUrl(view.id, clip.src, undefined, v.files)} poster={clip.poster && modelFileUrl(view.id, clip.poster, undefined, v.files)} label={`v${v.v}, the turntable`} t={t} />
         : <Missing tall>{v.noSheet ? <span><b className="font-medium text-ink">Handed in without a review sheet.</b><br />{v.noSheet}</span> : v.sheetProblem ? `v${v.v}: ${v.sheetProblem}.` : v.items?.find((i) => i.key === 'turntable')?.missing ?? 'No review sheet with this version.'}</Missing>}
       {other && <span data-other-files="" className="rounded-lg border border-warn/50 px-2.5 py-2 text-[12px] leading-snug text-ink-2">These pictures are of other files than this version. It was handed in without a sheet of its own: {v.noSheet}</span>}
     </div>

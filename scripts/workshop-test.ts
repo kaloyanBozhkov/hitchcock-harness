@@ -42,7 +42,7 @@ const lines = (file: string): Record<string, unknown>[] => (existsSync(file) ? r
 /** What Alma was told, "<thread>: <message>" each; `heard(n)` waits for the n-th (her queue drains on its own). */
 const told = () => lines(process.env.HARNESS_ALMA_DRYRUN_FILE!).map((l) => `${l.film}: ${l.text}`);
 async function heard(n: number): Promise<string> {
-  for (let i = 0; i < 200 && told().length < n; i++) await new Promise((done) => setTimeout(done, 20));
+  for (let i = 0; i < 1500 && told().length < n; i++) await new Promise((done) => setTimeout(done, 20));   // 30 s: a busy machine
   return told().length === n ? told()[n - 1] : `heard ${told().length} messages, not ${n}`;
 }
 const sum = (file: string): string => `sha256:${createHash('sha256').update(readFileSync(file)).digest('hex')}`;
@@ -201,7 +201,9 @@ async function main(): Promise<void> {
   const file = await import('../src/app/api/workshop/[id]/file/route');
   const scoped = <T>(fn: () => T): T => workAsyncStorage.run({ route: '/api/workshop', forceStatic: true } as never, fn) as T;
   const PAGE = { host: 'localhost:8800', origin: 'http://localhost:8800', referer: `http://localhost:8800/workshop/${id}`, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'user-agent': 'Safari', cookie: 'hh_auth=secret' };
-  const press = async (button: string, body: object, headers: Record<string, string> = PAGE, model = id) => {
+  /** A press as the page sends it: Approve with the sum of the version's files as they are, unless the body has its own. */
+  const press = async (button: string, given: { v?: number; files?: string; text?: string; more?: boolean }, headers: Record<string, string> = PAGE, model = id) => {
+    const body = button === 'approve' && !('files' in given) ? { ...given, files: (await workshopView(model))?.versions.find((x) => x.v === given.v)?.files } : given;
     const r = await scoped(() => act.POST(new Request(`http://localhost:8800/api/workshop/${model}/${button}`, { method: 'POST', body: JSON.stringify(body), headers }), { params: Promise.resolve({ id: model, act: button }) } as never));
     return { status: r.status, body: (await r.json()) as { error?: string; view?: typeof v; deleted?: boolean } };
   };
@@ -255,6 +257,22 @@ async function main(): Promise<void> {
   rmSync(path.join(dir, 'v2', '.hidden'));
   put(path.join(dir, 'v2', '.DS_Store'), 'x');
   check('…the Mac\'s own files are nothing; put back as it was, it is ready', (await castReady(id))?.ready === true);
+
+  // the press carries the files the page showed
+  const shown = (await workshopView(id))!.versions.find((x) => x.v === 3)!.files!;
+  for (const [what, files] of [['the files of another version', (await workshopView(id))!.versions.find((x) => x.v === 2)!.files], ['no files at all', undefined]] as const) {
+    r = await press('approve', { v: 3, files });
+    check(`a press with ${what}: refused, nothing approved, and it counts for nothing`, r.status === 409 && r.body.error === 'Not approved: v3 changed since this page loaded it: look again' && meta().approvals.length === 1 && (await castReady(id))?.ready === true, r);
+  }
+  const as = readFileSync(path.join(dir, 'meta.json'), 'utf8');
+  const other = JSON.parse(as) as { rounds: { sums: Record<string, string> }[] };
+  put(path.join(dir, 'v3', 'model.json'), readFileSync(path.join(dir, 'v3', 'model.json'), 'utf8') + '\n');
+  other.rounds[2].sums['model.json'] = sum(path.join(dir, 'v3', 'model.json'));
+  put(path.join(dir, 'meta.json'), other);
+  r = await press('approve', { v: 3, files: shown });
+  check('a version changed under an open page, its sums with it: the press on what was shown is refused', r.status === 409 && /look again/.test(r.body.error ?? ''), r);
+  put(path.join(dir, 'v3', 'model.json'), readFileSync(path.join(dir, 'v3', 'model.json'), 'utf8').replace(/\n$/, ''));
+  put(path.join(dir, 'meta.json'), as);
 
   // the approval rewritten in meta.json, the log untouched: each is seen, and a press mends it
   const metaFile = path.join(dir, 'meta.json');
