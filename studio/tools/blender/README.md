@@ -546,6 +546,27 @@ imported as an own rig. Meshy's rigging (path D) is for humanoids only. On fal, 
 6. That import makes the own rig. The receipt names vN's rig-in file, so the record keeps vN's provenance (the
    generated mesh, rule `rig-in`, turn 0), and `rig.paid` comes from the receipt. `clip_check.py` is its gate.
 
+The `--own` import also does two things a generated creature needs. It drops each mesh's small loose pieces away from
+its body: under 1 % of its vertices and more than 1 % of its largest extent off it (a WARN, `rig.strays_dropped`). And
+when the idle clip stands more than 1 mm under the floor, it lifts the root by that much, the same for every clip (a
+WARN, `rig.normalise.lift`). The rest pose then stands that much above the floor.
+
+On the Mac (#96, film `scratch.nosync/m76e/dog`, about €0.37: $0.20 for the mesh, $0.20 for the rig):
+
+| Step | Result |
+|---|---|
+| Tripo H3.1 dog, `--kind creature`, cute style, 0.6 m | 29,314 triangles. The plain import laid it on its side and left it 45 degrees off -Y: it needed `--up z --turn -45` (#118: a creature's own up and facing rules) |
+| `rig_in.py` | 3.8 MB GLB, +Y up 0 to 0.6 m, the head at +Z, 3 textures |
+| Hyper3D, `quadruped`, clips `canine_000001` idle, `canine_000007` walk, `canine_000002` run | 33 bones (Hips, a spine of 3, a neck, a head, 4 legs with feet and toes, a 4-bone tail). The actions came back named by their ids, sorted by id |
+| `--own` import | Up by the bones, faced by its head bone (agrees with the rig-in's turn), feet the four toe bones, the look on Head; walk stride 0.3946 m. One stray piece dropped (81 vertices, 4.7 cm under the belly); idle stood 2.04 cm under the floor, so the root is lifted 0.0204 m |
+| `clip_check.py` | **PASS** with idle and walk: lowest idle -0.00003, walk -0.0132 (gait limit -0.027); walk slide 0.013 mean, 0.023 worst; drift at most 0.0004; look 0.48 degrees; no unweighted vertex. Reported past path B's: p99 4.24, p999 11.8, max 28.8, joint p99 8.27, collapse 0.37 (Hyper3D's weights) |
+| g_dog's path (`--walk-only`: no wag or sit clip), grey and beauty draft | Builds; the walk plays at 1.6 times its clip (a WARN) |
+
+The run clip (`canine_000002`, "galloping at full speed") sank to -0.0307 against the gait limit of -0.027, even with
+the lift, so it was dropped from the table (`model.py clips --drop run`). The limits stay as they are. The success
+criterion asks for idle and walk only. A gallop can be rigged again later (`canine_000033` is the other one).
+Without the stray piece and the lift, every clip failed: idle -0.0204, walk -0.0411, run -0.0511.
+
 ### Rigging
 
 ```
