@@ -51,7 +51,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     FalError (exit 1), NoFilm (2), Waiting and Closed (3), NoKey (4), StillRunning (5), NoBalance (6),
     SentUnknown and NetError (1)
 Standard library only (urllib). Tested by tools/fal/test_fal.py against tools/fal/standin.py, never the real fal."""
-import datetime, http.client, json, mimetypes, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import contextlib, datetime, fcntl, hashlib, http.client, json, mimetypes, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.request
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -686,9 +686,12 @@ def submit(eid, payload, key):
     rid = j.get('request_id')
     if not isinstance(rid, str) or not rid:
         raise SentUnknown('fal answered without a request id; check fal.ai › Requests before quoting again')
-    return {'request_id': rid, 'status_path': _queue_path(j.get('status_url')),
-            'response_path': _queue_path(j.get('response_url')),
-            'cancel_path': _queue_path(j['cancel_url']) if j.get('cancel_url') else None}
+    try:
+        return {'request_id': rid, 'status_path': _queue_path(j.get('status_url')),
+                'response_path': _queue_path(j.get('response_url')),
+                'cancel_path': _queue_path(j['cancel_url']) if j.get('cancel_url') else None}
+    except FalError as e:                               # fal has the job, wherever it says to look for it
+        raise SentUnknown(str(e)) from None
 
 
 def _pace():
@@ -922,11 +925,17 @@ def _film(film):
 
 
 def is_bench(film):
-    """A library model's bench (tools/blender/model.py bench): <model>/bench beside the model's meta.json. Nothing covers a
-    paid job there ahead of time (there is no script lock): each one waits for the go on its own card, which the app shows
-    on the model's page."""
-    film = os.path.abspath(os.path.expanduser(film))
-    return os.path.basename(film) == 'bench' and os.path.isfile(os.path.join(os.path.dirname(film), 'meta.json'))
+    """A library model's bench (tools/blender/model.py bench): the folder it really is, whatever link or spelling led there,
+    lies in a model's folder, the one with a meta.json. Nothing covers a paid job there ahead of time (there is no script
+    lock): each one waits for the go on its own card, which the app shows on the model's page (_bench_gate). When it cannot be
+    told, it is one."""
+    try:
+        os.stat(os.path.join(os.path.dirname(os.path.realpath(os.path.expanduser(film))), 'meta.json'))
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
 
 
 def film_file(film, rel):
@@ -1032,6 +1041,7 @@ def _priced_as(ep, payloads):
                                f'{json.dumps(v)}, or quote it with a FAL_KEY so that fal prices it')
 
 
+CLAIM_FRESH = 300                                   # seconds a command may take from claiming a request to writing its job id down
 PENDING = {'batch': 'more quoted in this batch', 'open': 'in open quotes not run yet'}   # where pending_eur comes from
 
 
@@ -1123,6 +1133,9 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
                     'after_eur': after, 'over': over},
          'go': go, 'asks': asks, 'warnings': warnings,
          'jobs': [{'item': k, 'job_id': None, 'state': 'quoted'} for k in range(1, len(payloads) + 1)]}
+    if is_bench(film):
+        q['sealed'] = json.dumps(dict(_offer(film, q), nonce=secrets.token_hex(8)), ensure_ascii=False, sort_keys=True)
+        card['sum'] = _sum(q['sealed'])
     if dry_run:
         return {'quote': q, 'card': card}
     os.makedirs(_quotes_dir(film), exist_ok=True)
@@ -1144,6 +1157,88 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
         os.remove(qp)
         raise
     return q
+
+
+def _sum(text):
+    return 'sha256:' + hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def _file_sum(path):
+    with open(path, 'rb') as fh:
+        return 'sha256:' + hashlib.sha256(fh.read()).hexdigest()
+
+
+def _offer(film, q):
+    """What a go in a bench is for: the model, the quote and its card, the endpoint, the items as they will be sent with the
+    sums of their files, the price, and whether the card said that it goes over the cap. quote() keeps it as text in the
+    quote ("sealed", with a word of its own so that no two are the same) and that text's sum on the card; the app reads the
+    page's words from the same text, and the press sends the sum back (src/server/workshop/jobs.ts)."""
+    files = sorted({v['file'] for i in q['items'] for v in i['input'].values() if is_file(v)})
+    return {'model': os.path.basename(os.path.dirname(os.path.realpath(film))),
+            **{k: q.get(k) for k in ('id', 'card', 'made', 'for', 'label', 'what', 'endpoint', 'service', 'items', 'price', 'asks', 'go')},
+            'files': {f: _file_sum(os.path.join(os.path.realpath(film), film_file(film, f))) for f in files},
+            'cap_eur': q['budget']['cap_eur'], 'over': q['budget']['over']}
+
+
+def _harness_dir():
+    """The app's own folder of records (src/server/claude/config.ts harnessDir)"""
+    return os.path.join(os.path.dirname(_env_file()), setting('HARNESS_DIR') or 'harness')
+
+
+def _pressed(q, model):
+    """Whether the app's log of the owner's clicks (src/server/workshop/click.ts, workshop-approvals.jsonl) has a yes to this
+    quote as it is: a line with its sum, and none after it that says the press was not made. A line that does not read is
+    skipped; no log is no press."""
+    try:
+        with open(os.path.join(_harness_dir(), 'workshop-approvals.jsonl'), encoding='utf-8') as fh:
+            lines = fh.read().split('\n')
+    except (OSError, ValueError):
+        return False
+    said, want = False, {'what': 'job', 'model': model, 'quote': q['id'], 'sum': _sum(q['sealed']), 'yes': True}
+    for line in lines:
+        try:
+            x = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(x, dict) and all(x.get(k) == v and type(x.get(k)) is type(v) for k, v in want.items()):
+            said = x.get('decision') == 'clicked' or (said and x.get('decision') != 'not made')
+    return said
+
+
+def _bench_cap(film, q, items):
+    """FalError when the items (numbers) would now take the model past its cap and the card did not say so"""
+    offer = json.loads(q['sealed'])
+    if offer['over'] or not items:
+        return
+    have, most = spent(film)[0], min(cap(film)[0], offer['cap_eur'])
+    if have + items_eur(q['price']['per_item_usd'], q['price']['eur_per_usd'], items) > most + 1e-9:
+        raise FalError(f'{q["id"]} would now take the model past its fal budget: €{cents(have)} of €{money(most)} is spent, and its '
+                       'card did not say so; quote it again')
+
+
+def _bench_gate(film, qid, q, card):
+    """A bench's own gate, for a card answered with a go: the quote is this card's and nothing in it changed since it was
+    quoted (its items, files, price: _offer), nothing of it was sent that it does not say, the owner's press is in the app's
+    log with the quote's sum, and the model stays within its cap."""
+    again = f'{qid} is not what was quoted: %s; quote it again'
+    if q.get('id') != qid or q.get('card') != f'GO-FAL-{qid}' or card.get('id') != q['card']:
+        raise FalError(again % 'its card is another\'s')
+    try:
+        offer = json.loads(q['sealed'])
+        offer.pop('nonce')
+        same = _sum(q['sealed']) == card.get('sum') and offer == json.loads(json.dumps(_offer(film, q)))
+    except (KeyError, TypeError, ValueError, AttributeError, OSError, FalError):
+        same = False
+    if not same:
+        raise FalError(again % 'its words, its files or its price changed after')
+    if [j.get('item') for j in q.get('jobs') or []] != list(range(1, len(q['items']) + 1)):
+        raise FalError(again % 'its jobs changed after')
+    sent = sum(row.get("the user's go") == f'go on {q["card"]}' for _, row in _fal_rows(film)[2])
+    if sent > sum(j['state'] != 'quoted' for j in q['jobs']):
+        raise FalError(f'{qid} was sent already ({sent} row{"s" if sent > 1 else ""} in spend.md), though the quote does not say so: it is never sent twice')
+    if not _pressed(q, offer['model']):
+        raise Waiting(f'{q["card"]} has a go that no press on the model\'s page stands behind: only the user\'s own click there counts')
+    _bench_cap(film, q, [j['item'] for j in q['jobs'] if j['state'] == 'quoted'])
 
 
 def quote_line(q):
@@ -1217,6 +1312,8 @@ def gate(film, qid):
         raise FalError(f'no card {q["card"]} in review/cards.json: every paid fal job has its card; quote it again')
     answer = card.get('answer')
     if answer is True:
+        if is_bench(film):
+            _bench_gate(film, qid, q, card)
         return q
     if answer is not None:
         note = answer.get('note') or answer.get('option') if isinstance(answer, dict) else answer
@@ -1286,11 +1383,58 @@ def _row(q, i, job_cell):
             "the user's go": f'{q["go"]} (card {q["card"]})' if not q['asks'] else f'go on {q["card"]}'}
 
 
+@contextlib.contextmanager
+def _alone(film, name, wait_for=False):
+    """One command at a time in here for this film and name on this computer, held by the system until the block ends or the
+    process dies. Another one inside: StillRunning, or waited for. The lock is in /tmp, since a film's disk may take a lock and
+    hold nobody off (a shared folder does); where there is none to be had, _claim alone keeps a request from going out twice."""
+    key_ = hashlib.sha256(f'{os.path.realpath(film)}/{name}'.casefold().encode('utf-8')).hexdigest()
+    fh = None
+    try:
+        folder = f'/tmp/hh-fal-{os.getuid()}'
+        os.makedirs(folder, exist_ok=True)
+        fh = open(os.path.join(folder, key_ + '.lock'), 'a')
+        fcntl.flock(fh, fcntl.LOCK_EX | (0 if wait_for else fcntl.LOCK_NB))
+    except BlockingIOError:
+        fh.close()
+        raise StillRunning(f'{name} is being run by another command: wait for that one, or run the same command again when it is done') from None
+    except OSError:
+        pass
+    try:
+        yield
+    finally:
+        if fh:
+            fh.close()
+
+
+def _claim(film, q, i):
+    """The right to send item i of a quote, which one command gets once: a file in the film's fal/sent/, there from then on
+    (removed only when fal is known not to have the request). Its path. Another command that finds it sends nothing: that one is
+    being sent (StillRunning), or the command that made it died before it wrote the job id down."""
+    path = os.path.join(film, 'fal', 'sent', f'{q["id"]}.{i}')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        return path
+    except FileExistsError:
+        if time.time() - os.path.getmtime(path) < CLAIM_FRESH:
+            raise StillRunning(f'{q["id"]}, item {i}, is being sent by another command: run the same command again in a few minutes') from None
+        raise FalError(f'item {i}: a command that was stopped may have sent it, and it is never sent again: check fal.ai › Requests before '
+                       'quoting again') from None
+
+
 def run(film, qid, out_dir, name, timeout=900):
+    """_run(), one command at a time for a quote: a second one at once would send what the first has not written down yet.
+    It gets StillRunning (exit 5), as a job still at fal does."""
+    film = _film(film)
+    with _alone(film, load_quote(film, qid)['id']):
+        return _run(film, qid, out_dir, name, timeout)
+
+
+def _run(film, qid, out_dir, name, timeout):
     """Run a quoted job after its gate: per item, upload its files, submit (job id written to the quote and its spend
     row before any polling), wait, download <out>/<name><ext> (<name>-<k><ext> in a batch) and write
     <name>.fal.json beside it. An item with a job id is polled again, never sent again; one already done is skipped."""
-    film = _film(film)
     q = gate(film, qid)
     k = key()
     if not k:
@@ -1331,25 +1475,35 @@ def run(film, qid, out_dir, name, timeout=900):
                     raise FalError(f'item {i}: {key_} is not a film file as written ({{"file": …}} alone); quote it again')
                 # checked again here: a file swapped for a link out of the film since the quote is refused
                 payload[key_] = upload(os.path.join(os.path.realpath(film), film_file(film, v['file'])), k) if is_file(v) else v
-            try:
-                sent = submit(q['endpoint'], payload, k)
-            except NoBalance:
-                done = [j['item'] for j in q['jobs'] if j['state'] in ('submitted', 'done')]
-                if not done:
+            with _alone(film, 'submit', wait_for=True):              # two quotes at once: each counts the other's row
+                if is_bench(film):
+                    _bench_cap(film, q, [i])
+                claim = _claim(film, q, i)
+                try:
+                    try:
+                        sent = submit(q['endpoint'], payload, k)
+                    except SentUnknown:
+                        raise
+                    except FalError:
+                        os.remove(claim)                            # fal does not have it: it may be sent again
+                        raise
+                except NoBalance:
+                    done = [j['item'] for j in q['jobs'] if j['state'] in ('submitted', 'done')]
+                    if not done:
+                        raise
+                    raise NoBalance(f'{NO_BALANCE}; item{"s" if len(done) > 1 else ""} {", ".join(map(str, done))} of '
+                                    f'{len(q["jobs"])} {"were" if len(done) > 1 else "was"} sent ({"their spend rows are" if len(done) > 1 else "its spend row is"} written), '
+                                    f'item {i} and after were not: run the same command again after topping up to finish the batch')
+                except SentUnknown:
+                    job.update({'state': 'unknown', 'submitted': _now()})
+                    save_quote(film, q)
+                    add_row(film, _row(q, i, UNKNOWN_JOB))  # it may be charged: it counts against the cap
                     raise
-                raise NoBalance(f'{NO_BALANCE}; item{"s" if len(done) > 1 else ""} {", ".join(map(str, done))} of '
-                                f'{len(q["jobs"])} {"were" if len(done) > 1 else "was"} sent ({"their spend rows are" if len(done) > 1 else "its spend row is"} written), '
-                                f'item {i} and after were not: run the same command again after topping up to finish the batch')
-            except SentUnknown:
-                job.update({'state': 'unknown', 'submitted': _now()})
+                job.update({'job_id': sent['request_id'], 'state': 'submitted', 'submitted': _now(),
+                            'status_path': sent['status_path'], 'response_path': sent['response_path'],
+                            'cancel_path': sent['cancel_path']})
                 save_quote(film, q)
-                add_row(film, _row(q, i, UNKNOWN_JOB))  # it may be charged: it counts against the cap
-                raise
-            job.update({'job_id': sent['request_id'], 'state': 'submitted', 'submitted': _now(),
-                        'status_path': sent['status_path'], 'response_path': sent['response_path'],
-                        'cancel_path': sent['cancel_path']})
-            save_quote(film, q)
-            add_row(film, _row(q, i, sent['request_id']))
+                add_row(film, _row(q, i, sent['request_id']))
         result = wait(job, k, deadline)
         if 'error_type' in result:
             job.update({'state': 'failed', 'error_type': result['error_type'], 'error': result['error'], 'finished': _now()})

@@ -465,9 +465,23 @@ async function main(): Promise<void> {
   const go = (body: object, headers?: Record<string, string>, model = 'cook') => press('go', body as Go, headers, model);
   sentSoFar = told().length;
   const logged = log().length;
-  const asked = { card: job.card, cost: job.cost, yes: true };
+  const asked = { card: job.card, sum: job.sum, yes: true };
   check('a go that is no click: 403, logged, nothing on the card', (await go(asked, {})).status === 403 && cardOf().answer === undefined && log().length === logged + 1 && log().at(-1)!.what === 'job' && log().at(-1)!.decision === 'refused');
-  check('…for another price than the page showed, or for no such job: refused', (await go({ ...asked, cost: '€0.01' })).status === 409 && (await go({ ...asked, card: 'GO-FAL-C01-model-9' })).status === 404 && (await go({ yes: true })).status === 404 && cardOf().answer === undefined);
+  check('…for something else than the page showed, or for no such job: refused', (await go({ ...asked, sum: `sha256:${'0'.repeat(64)}` })).status === 409 && (await go({ ...asked, sum: undefined })).status === 409 && (await go({ ...asked, card: 'GO-FAL-C01-model-9' })).status === 404 && (await go({ yes: true })).status === 404 && cardOf().answer === undefined);
+  const quoteFile = path.join(bench, 'fal', 'quotes', 'C01-model-1.json');
+  const quotedText = readFileSync(quoteFile, 'utf8');
+  type Q = { price: Record<string, unknown>; items: { input: Record<string, unknown> }[]; sealed: string; card: string };
+  const changedQuote = async (change: (q: Q) => void) => { const q = JSON.parse(quotedText) as Q; change(q); writeFileSync(quoteFile, JSON.stringify(q)); const r = [(await workshopView('cook'))!.paid.length, (await go(asked)).status]; writeFileSync(quoteFile, quotedText); return r.join(); };
+  check('…for a quote changed since it was asked, its price, its words or the text the page reads: not shown, and the press refused, nothing on the card', (await changedQuote((q) => { q.price.eur = 5; })) === '0,409'
+    && (await changedQuote((q) => { q.items[0].input.prompt = 'x'.repeat(4000); })) === '0,409' && (await changedQuote((q) => { q.sealed = q.sealed.replace('flat cap', 'tall hat'); q.items[0].input.prompt = String(q.items[0].input.prompt).replace('flat cap', 'tall hat'); })) === '0,409'
+    && (await changedQuote((q) => { q.card = 'GO-FAL-C01-model-2'; })) === '0,409' && cardOf().answer === undefined);
+  const spend = path.join(bench, 'spend.md');
+  const unspent = readFileSync(spend, 'utf8');
+  writeFileSync(spend, `${unspent}| 2026-12-24 | 2 Characters | fal.ai · Tripo | abc | 1 request | $10.60 | $10.60 (€9.90) | x | y | z |\n| 2026-12-24 | 5 | Higgsfield | abc | 1 | 1 | $50 | x | y | z |\n`);
+  const late = (await workshopView('cook'))!.paid[0];
+  const past = await go(asked);
+  check('…once it would take the model past its limit, though its price did not say so: the page shows what is spent now, the yes is refused', late.budget.spent === 9.9 && late.budget.over && !late.budget.said && past.status === 409 && (past.body.error ?? '').includes('past its limit') && cardOf().answer === undefined, [late, past]);
+  writeFileSync(spend, unspent);
   const elsewhere = path.join(root, 'elsewhere.json');
   writeFileSync(elsewhere, readFileSync(cards));
   rmSync(cards);
@@ -478,9 +492,14 @@ async function main(): Promise<void> {
   check('…and the tool still waits', generate('run', bench, '--quote', 'C01-model-1').status === 3 && told().length === sentSoFar);
   const yes = await go(asked);
   words = await heard(sentSoFar + 1);
-  check('the go: written on the card, logged, off the page', yes.status === 200 && cardOf().answer === true && yes.body.view?.paid.length === 0 && log().at(-1)!.what === 'job' && log().at(-1)!.decision === 'clicked' && String(log().at(-1)!.why).startsWith('go: C01-model-1, €'), yes);
+  check('the go: written on the card, logged, off the page', yes.status === 200 && cardOf().answer === true && yes.body.view?.paid.length === 0 && log().at(-1)!.what === 'job' && log().at(-1)!.decision === 'clicked' && log().at(-1)!.quote === 'C01-model-1' && log().at(-1)!.sum === job.sum && log().at(-1)!.yes === true, yes);
   check('…Alma is told to run that one quote, then to send the Modeler', words.includes(`generate.py run "${bench}" --quote C01-model-1`) && /model-go/.test(words) && words.includes('for this one quote') && words.includes('`modeler · Cook · cook`'), words);
+  const pressLog = readFileSync(approvalsLog(), 'utf8');
   check('…now the tool may run it: only the key is missing', generate('run', bench, '--quote', 'C01-model-1').status === 4);
+  writeFileSync(approvalsLog(), pressLog.split('\n').filter((l) => !l.includes('"what":"job"')).join('\n'));
+  const unpressed = generate('run', bench, '--quote', 'C01-model-1');
+  check('…but not on the card\'s answer alone: without the press in the log it waits', unpressed.status === 3 && unpressed.stderr.includes('no press on the model\'s page stands behind'), unpressed.stderr);
+  writeFileSync(approvalsLog(), pressLog);
   check('…a second press: answered already', (await go(asked)).status === 409);
   check('…and it is no approval', (await clicks()).every((c) => c.model !== 'cook'));
   sentSoFar = told().length;
@@ -490,7 +509,7 @@ async function main(): Promise<void> {
   generate('quote', bench, '--cid', 'C01', '--prompt', 'a cook with a tall hat');
   sentSoFar = told().length;
   const second = (await workshopView('cook'))!.paid[0];
-  const no = await go({ card: second.card, cost: second.cost, yes: false });
+  const no = await go({ card: second.card, sum: second.sum, yes: false });
   words = await heard(sentSoFar + 1);
   check('Not now: the card is closed without a go, the tool will not run it, and Alma asks what instead', no.status === 200 && second.quote === 'C01-model-2' && (cardOf().answer as { option?: string }).option === 'no' && generate('run', bench, '--quote', 'C01-model-2').status === 3
     && /model-no-go/.test(words) && words.includes('Do not quote it again by yourself'), [no, words]);

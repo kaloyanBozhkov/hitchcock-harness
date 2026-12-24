@@ -538,7 +538,7 @@ class FalVoices(Fal):
             code, _, err = self.tts('run', '--quote', qid, env=env)
             self.assertEqual(code, 3, err)
         self.assertEqual(self.stand.payloads, [])
-        self.answer('GO-FAL-C01-voice-1', True)
+        self.press(self.film, 'C01-voice-1')
         code, out, err = self.tts('run', '--quote', 'C01-voice-1', env=env)
         self.assertEqual((code, err), (0, ''), out)
         o = self.jfile('voices/options.json')['C01']['options'][1]
@@ -552,10 +552,10 @@ class FalVoices(Fal):
         audio(long, 12)
         self.assertEqual(self.tts('clone', 'quote', 'C01', '--from', 'voices/options/C01-baker-r1-1.mp3', env=env)[0], 0)
         self.assertIn('come next, on a card of their own', self.card('GO-FAL-C01-voice-clone-1')['text'])
-        self.answer('GO-FAL-C01-voice-clone-1', True)
+        self.press(self.film, 'C01-voice-clone-1')
         self.assertEqual(self.tts('run', '--quote', 'C01-voice-clone-1', env=env)[0], 3)
         self.assertEqual(self.card('GO-FAL-C01-voice-4')['ask'], 'go')
-        self.answer('GO-FAL-C01-voice-4', True)
+        self.press(self.film, 'C01-voice-4')
         self.assertEqual(self.tts('run', '--quote', 'C01-voice-4', env=env)[0], 0)
         self.assertEqual(self.jfile('voices/options.json')['C01']['options'][-1]['fal']['clone_of'], 'voices/options/C01-baker-r1-1.mp3')
 

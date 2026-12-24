@@ -37,7 +37,7 @@ export function originOf(headers: Headers): Record<string, string> {
 /** `files`: one sum over the version's files as handed in (library/models.ts handedInAs), so a press says yes to them and
  *  not to whatever meta.json calls that version later. `clicked`: let through (written before the approval is made); `refused`: not a click; `not made`: a click the model
  *  could not take (no such version, already approved, changed files). */
-export interface ApprovalLine { at: string; model: string; v: number | null; /** Not an approval: a default voice, a paid job's go. */ what?: 'voice' | 'job'; /** The voice's sum (voice.ts voiceSum). */ voice?: string; files?: string; decision: 'clicked' | 'refused' | 'not made'; why?: string; origin: Record<string, string> }
+export interface ApprovalLine { at: string; model: string; v: number | null; /** Not an approval: a default voice, a paid job's go. */ what?: 'voice' | 'job'; /** The voice's sum (voice.ts voiceSum). */ voice?: string; /** A paid job's quote, its sum as the card has it, and the answer: the tool that pays reads them here (studio/tools/fal/fallib.py _pressed). */ quote?: string; sum?: string; yes?: boolean; files?: string; decision: 'clicked' | 'refused' | 'not made'; why?: string; origin: Record<string, string> }
 
 export async function logApproval(line: Omit<ApprovalLine, 'at'>): Promise<void> {
   const file = approvalsLog();

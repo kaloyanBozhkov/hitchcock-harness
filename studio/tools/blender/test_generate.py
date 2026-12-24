@@ -197,7 +197,8 @@ class Generate(Fal):
             self.assertEqual(self.gen('run', bench, '--quote', 'C01-model-1')[0], 3, change)
         self.assertEqual((self.stand.submits, '| fal.ai' in self.spend(bench)), (0, False))
         with open(os.path.join(bench, 'review', 'cards.json'), 'w', encoding='utf-8') as fh:
-            json.dump({**cards, 'sections': [{**cards['sections'][0], 'cards': [{**card, 'answer': True}]}]}, fh)
+            json.dump(cards, fh)
+        self.press(bench)
         code, out, err = self.gen('run', bench, '--quote', 'C01-model-1')
         self.assertEqual((code, err, self.stand.submits), (0, '', 1))
         block = json.loads(out.split('\n', 1)[1])['generated']
@@ -222,7 +223,7 @@ class Generate(Fal):
     def test_a_bench_is_known_by_its_model(self):
         _, bench = self.library_model()
         self.assertEqual((fal.is_bench(bench), fal.is_bench(bench + '/'), fal.is_bench(self.film)), (True, True, False))
-        self.assertFalse(fal.is_bench(self.new_film('bench')))                   # a film of that name
+        self.assertFalse(fal.is_bench(self.new_film('bench')))                   # a film of that name (more: test_fal.py, Bench)
 
 
 if __name__ == '__main__':
