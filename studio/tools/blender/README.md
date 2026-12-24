@@ -62,6 +62,9 @@ from the studio folder with `.venv/bin/python`.
 - `dialogue.py`: a scene's dialogue track, the film's recorded lines at the previz times (Dialogue track, below).
   `dialogue.py --film <film> --id <G> [--take N | --from <take json>] [--json]`. Tested by `test_dialogue.py` and the
   app's `scripts/blender-dialogue-test.ts`.
+- `take.py`: a scene's take in one command: its sound and mouth cues, the 1080p render, the clip, and the landing in the app
+  (Takes, below). `take.py --film <film> --id <G> [--quote | --look]`. Tested by `test_take.py` and the app's
+  `scripts/blender-take-test.ts`.
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
@@ -84,7 +87,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_take.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -1985,3 +1988,55 @@ end cut off it. `spans` lists each character's speech, sorted. `from` with `from
 whether its track is older than the plan or a line re-recorded since; running `dialogue.py` again is always safe.
 Both files are written whole, the JSON last, and a write that fails leaves no part file. Exit codes: 0 written, 1 a
 line or a file refused (or the write failed), 2 no film, no such scene id, or no take JSON (or one with no frames).
+
+## Takes
+
+`take.py` makes a Blender scene's take and lands it, at 0 credits. From the studio folder:
+
+```bash
+.venv/bin/python tools/blender/take.py --film $FILM --id S1 --quote    # how long it will need: before the user is asked
+.venv/bin/python tools/blender/take.py --film $FILM --id S1            # the take, after the yes on the previz
+.venv/bin/python tools/blender/take.py --film $FILM --id S1 --look     # a 480p clip with sound to look at, no take
+```
+
+Start a take in the background, with a time limit well over its quote: a run stopped at its limit is a failed take.
+`--phonetic` (with any of the three) is `lipsync.py`'s, for lines that are not English.
+
+- **Before anything is made** a run is refused, in one line and with no take, when the render would be wasted:
+  - another run of `take.py` on the scene is still at work;
+  - the scene is not on Blender, the cards file or the spend table can't take the take, or a line has no recording;
+  - the user's yes on the previz is not on file: the newest card with `"ask": "yes"` and `"at": "previz"` that is about the
+    scene has no answer, or its answer is no yes. A click in the app counts before the card says it. The scene's first take
+    also needs the yes to be newer than the previz take; a take rendered again does not;
+  - the scene script changed after its newest previz take: render the previz again first. A take is what its previz shows.
+- **The take** is `generations/<G>/takes/take<N>/<G>-take<N>-480p.mp4`. The name is the one every tool finds a take by; the
+  picture is 1080p, so it needs no 1080p pass. H.264 with the scene's sound as AAC, every frame, both as long as the scene:
+  a clip that is not all of that never lands. Beside it: the job id, `-sent.json` (what it was rendered with), `cuts.json`
+  (the scene's own cuts), and `-run.json` (how far the run got). Its `spend.md` row is `Blender (local)`, `0 cr`.
+- **In the app** it shows as rendering from the moment it has its job id, and lands like any take: its card, and for the
+  first one its place on the timeline. Exit code 3 says it landed but the timeline did not take it, and why.
+- **It is safe to run again.** Every run makes the next take, and none is written over.
+  - A run that fails, is refused by the render or is stopped leaves `failed.txt` in its take's folder, with the reason. The
+    app then says the take failed. A run that is killed outright is marked by a small second process; one cut off
+    because the Mac restarted is told by its start time.
+  - When the render was whole and only the landing failed, the next run lands it and renders nothing. It tries that once.
+  - Two runs on one scene at the same time: the second is refused. (The lock is a file lock, which Docker's shared folders
+    don't keep: on the Mac it holds, between two runs in a sandbox it doesn't.)
+- **An hour is the most** a job on the Mac's runner may take. From a sandbox, a scene whose quote goes over it is refused before it
+  renders, and one that is stopped there says so. On the Mac itself, where Alma runs it, there is no limit. The runner
+  takes only a script committed in `studio/tools`, so a film's own scene script always needs the Mac itself.
+
+### The render quote
+
+`--quote` writes `blender/<G>/<G>-render-quote.json` (`minutes_low` to `minutes`), which the Go page shows and waits for. It is
+measured, not planned:
+
+- **Before the film's first take** it renders a few stills of the scene (`--check`, three a shot) at the take's own size, with the
+  style's `samples_final`, and times them. That is under a minute for two shots, and it shows early what a render would refuse.
+- **After that** it takes the seconds a frame of the film's own takes with the same samples, and renders nothing.
+- **It is a range,** because nobody knows how busy the Mac will be. On 2026-12-24 the same 1080p frames took 0.76 s each, and
+  1.40 s ten minutes earlier. The low end is a little under the quickest frame measured, the high end the slowest, or 1.9 times
+  the quickest when that is more. The mouth cues are in it: Rhubarb needs about a second for each second of a line, and up
+  to 9 on a busy Mac. Waiting for another render to finish is not.
+
+Measured then, on the cute baker at 64 samples with no look yet: 4 s in two shots, quoted from 6 stills, took 143 s in Blender.

@@ -487,7 +487,8 @@ A Blender film's own picture: the same scene script, shots and moves as its prev
 - **Not yet: a scene with `location()`.** A location's shared file brings its figures in grey, pinned or not, so such a scene
   is refused with that reason, and a beauty run never builds the file. Build a scene for a beauty run without it.
 
-`examples/beauty/g_line.py` is the smallest scene that runs both ways.
+`examples/beauty/g_line.py` is the smallest scene that runs both ways, `examples/beauty/g_take.py` one a take can be made of
+(`tools/blender/take.py`): a recorded line, two shots.
 
 **The call points.** Before the first picture `prepare()` calls three functions, each in a file of its own, in this order:
 
