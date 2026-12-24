@@ -1920,3 +1920,33 @@ end cut off it. `spans` lists each character's speech, sorted. `from` with `from
 whether its track is older than the plan or a line re-recorded since; running `dialogue.py` again is always safe.
 Both files are written whole, the JSON last, and a write that fails leaves no part file. Exit codes: 0 written, 1 a
 line or a file refused (or the write failed), 2 no film, no such scene id, or no take JSON (or one with no frames).
+
+## Mouth cues
+
+`lipsync.py --film <film> --id <G>` reads the scene's `<G>-dialogue.json` (Dialogue track, above) and writes, beside it,
+one file for each character who speaks: `blender/<G>-mouth-<CID>.json`. The kit's faces (#22) read it in a beauty render.
+A real one is `fixtures/mouth-cues/S1-mouth-C01.json`.
+
+```json
+{"about": "...", "generation": "S1", "character": "C01",
+ "wav": "S1-dialogue.wav", "wav_sha1": "<the track's>", "fps": 24, "frames": 120, "duration": 5.0,
+ "mode": "visemes", "method": "rhubarb",
+ "lines": [{"id": "V01", "spoken": "Who left flour all over my counter? Not again.", "sha1": "<the line file's>",
+            "speech": [1.0, 3.8], "method": "rhubarb"}],
+ "cues": [{"start": 0.0, "end": 1.01, "value": "X"}, {"start": 1.01, "end": 1.11, "value": "F"}, ...],
+ "warnings": []}
+```
+
+- **`cues`** are in scene seconds, sorted, and cover the whole scene with no gap and no overlap: the first starts at 0,
+  each starts where the one before it ends, the last ends at `duration` (`frames / fps`), and two in a row never have the
+  same `value`. So every moment of the scene has exactly one cue.
+- **`value`** is one of Rhubarb's letters, `A B C D E F G H X`, always: a reader maps it through the model's own
+  `face.shapes`. `X` is the mouth at rest: outside the lines, and in their pauses. `A` is lips pressed together inside
+  speech. Loudness (below) only ever gives `X A B D`.
+- **Times are not on frames,** and a cue may be shorter than a frame. Frame `f` (1 is the first) shows the cue at its
+  middle, so a cue that starts at `t` first shows on frame `round(t x fps) + 1`. The style's `min_hold_frames` is the
+  reader's to keep.
+- **`mode`** is the face's `lipsync` (`visemes`, `shapes` or `open_close`), `method` how the cues were made (`rhubarb` or
+  `loudness`; each line has its own, and the file's is `mixed` when they differ).
+- **`wav_sha1`** is the sum of the track the cues belong to: a reader refuses cues whose track has changed since.
+- A character with no line in the scene has no file, and an old one is removed.
