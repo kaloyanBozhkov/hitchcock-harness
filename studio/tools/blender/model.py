@@ -97,13 +97,16 @@ such version; publish: no bench, or no such bench version).
     new_model(id, name, type, style, asked, start=None, by='owner') -> folder
     next_version(folder, asked=None) -> (folder, why)            the folder to write into; ModelError when refused
     hand_in(folder) -> n                       locks the open version; ModelError when refused
+    open_version(folder) -> (n, path)          the open version a review sheet may be written into; refused as hand_in is
+    review_part(folder) -> path                an empty part folder beside the versions, where a sheet is built (#37)
+    put_review(folder, n, part) -> path        it moved into place as v<n>/review/, while v<n> is still open
     BENCH, BENCH_CID, BENCH_JSON               bench/, its one character C01, a version's check/bench.json (#114)
     bench_folder(folder) -> path               the model's bench; NoModel when there is none, ModelError when not its own
     bench_tag(name) -> tag                     the bench's previz tag, the name in capitals (GRUMPY_BAKER)
     make_bench(folder, height=None) -> (path, made)   the bench, made or as it is
     publish_bench(folder, k) -> (n, k)         bench C01 v<k> copied into the open v<n>; ModelError when refused
 The schema is built with tools/blender/schema.py, its style words from style.py.
-Standard library only. Tested by tools/blender/test_model.py and the app's scripts/blender-model-test.ts and
+Standard library only. Tested by tools/blender/test_model.py (and test_review_sheet.py) and the app's scripts/blender-model-test.ts and
 scripts/library-model-test.ts (with src/server/library/models.ts, the app's side of library models)."""
 import argparse, datetime, glob, hashlib, json, math, os, re, shutil, sys
 
@@ -120,7 +123,7 @@ SLUG = styles.STYLE_ID                                          # a library id a
 VERSION_DIR = re.compile(r'^v([1-9]\d*)$')
 IMPORT = os.path.join('check', 'import.json')                   # an import's facts (import_model.py); an own rig's bones and actions
 EXTENTS = os.path.join('check', 'extents.json')                 # a rigged version's bone extents (rig.py --extents; kit/cast.py reads them)
-PART_DIR = re.compile(r'^\.(?:v[1-9]\d*|bench|source)\.part-(\d+)$')   # what a run (its process) is still building: v<N>, a bench, a source file's copy
+PART_DIR = re.compile(r'^\.(?:v[1-9]\d*|bench|source|review|review-old)\.part-(\d+)$')   # what a run (its process) is still building: v<N>, a bench, a source file's copy, a review sheet
 PICK = re.compile(r'^pick-model(?:-v([1-9]\d*))?\.png$')        # a model's turntable picked; never the sheet's pick.png
 LIBRARY_REF = r'library:[a-z0-9][a-z0-9-]*@v[1-9]\d*'
 FROM = re.compile(f'^{LIBRARY_REF}$')
@@ -1445,11 +1448,9 @@ def next_version(folder, asked=None):
     return target, why
 
 
-def hand_in(folder):
-    """Lock the open version and ask for the owner's review: the last round gets its v, handed and the sums of the
-    version's files (check names any file added, missing or changed after). Refused unless the last round is open and
-    its version folder holds a model.json with no problems and no symbolic link. Returns the version. NoModel,
-    ModelError."""
+def _open_version(folder):
+    """The open version, whole, as (meta, k, sums, before): hand-in's and the review sheet's rule. Refused unless the last
+    round is open and v<k>/ holds a model.json with no problems and no symbolic link. NoModel, ModelError."""
     meta, state, before = _library(folder)
     _refuse_unless_open(state)
     k = state['lockedThrough'] + 1
@@ -1459,9 +1460,65 @@ def hand_in(folder):
     probs = _version(folder, meta, k) + [f'v{k}/{name}: a symbolic link; a version holds its own files (copy it in)' for name in links]
     if probs:
         raise ModelError('\n'.join(probs))
+    return meta, k, sums, before
+
+
+def hand_in(folder):
+    """Lock the open version and ask for the owner's review: the last round gets its v, handed and the sums of the
+    version's files (check names any file added, missing or changed after). Refused as _open_version() says. Returns the
+    version. NoModel, ModelError."""
+    meta, k, sums, before = _open_version(folder)
     meta['rounds'][-1].update(v=k, handed=now(), sums=sums)
     _save(folder, before, meta)
     return k
+
+
+def open_version(folder):
+    """The open version as (its number, its folder), which review_sheet.py may write a review/ into: refused for one handed
+    in, as hand-in refuses it. NoModel, ModelError."""
+    folder = os.path.abspath(folder)
+    k = _open_version(folder)[1]
+    v = os.path.join(folder, f'v{k}')
+    if not _unlinked(folder, v):
+        raise ModelError(f'refused: v{k} is a symbolic link; a model holds its own versions')
+    return k, v
+
+
+def review_part(folder):
+    """<model>/.review.part-<this process>, empty: where a review sheet is built, beside the versions, before put_review()
+    moves it into place (a dead run's are removed)"""
+    folder = os.path.abspath(folder)
+    _clear_dead(folder)
+    part = os.path.join(folder, f'.{REVIEW}.part-{os.getpid()}')
+    shutil.rmtree(part, ignore_errors=True)
+    os.mkdir(part)
+    return part
+
+
+def put_review(folder, k, part):
+    """part/ moved into place as v<k>/review/, the one there replaced whole and nothing else touched. Under meta.json's
+    lock, and only while v<k> is still open: a version handed in while its sheet rendered is never written to. A failed
+    move puts the old one back. Returns its folder. NoModel, ModelError."""
+    folder = os.path.abspath(folder)
+    target, old = os.path.join(folder, f'v{k}', REVIEW), os.path.join(folder, f'.{REVIEW}-old.part-{os.getpid()}')
+    try:
+        with locked(os.path.join(folder, META_FILE)):
+            if _library(folder)[1]['open'] != k:
+                raise ModelError(f'refused: v{k} was handed in while its review sheet was being made; nothing written')
+            if os.path.lexists(target):
+                os.rename(target, old)
+            try:
+                os.rename(part, target)
+            except OSError:
+                if os.path.lexists(old):
+                    os.rename(old, target)
+                raise
+    except OSError as e:
+        raise ModelError(f'refused: v{k}/{REVIEW}/ could not be written ({e}); nothing written') from None
+    except Changed as e:
+        raise ModelError(f'refused: {e}') from None
+    shutil.rmtree(old, ignore_errors=True)
+    return target
 
 
 def _refuse_unless_open(state):
@@ -1478,6 +1535,7 @@ def _refuse_unless_open(state):
 # model's open version.
 BENCH, BENCH_CID = 'bench', 'C01'
 BENCH_JSON = os.path.join('check', 'bench.json')               # the bench version a library version was published from
+REVIEW = 'review'                                              # a library version's review sheet (review_sheet.py), v<n>/review/
 WORK = os.path.join(styles.STUDIO, 'templates', 'blender', 'work.blend')   # an empty .blend (fixtures/empty_blend.py)
 SPEND_TABLE = ('| date | stage | service | job id | units | rate | cost | version or take | purpose | the user\'s go |\n'
                '|---|---|---|---|---|---|---|---|---|---|\n')   # tools/film/new_film.py's
