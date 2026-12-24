@@ -10,7 +10,7 @@
 // hash, never the code. Then the command line with no python, the folders a start gets (blenderRoots, with the
 // registry and the brief injected), the switch and the environment. Temp folder deleted after; never a real film or Blender.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -364,9 +364,10 @@ function recipeCalls(source: string): [string, string][] {
   return ['blocky', 'cute'].flatMap((style) => {
     const line = guide(style);
     const build = blocks.find((b) => b.startsWith("# build the guide's parts"))!;
-    const more = readFileSync(path.resolve('studio', 'tools', 'blender', 'fixtures', 'hand-built', `baker-${style}.py`), 'utf8');
+    const built = path.resolve('studio', 'tools', 'blender', 'fixtures', 'hand-built');
+    const more = readdirSync(built).filter((f) => f.endsWith(`-${style}.py`)).sort();
     return [...blocks.map((b): [string, string] => [`${style}: ${b.split('\n')[0].slice(2)}`, fill(b, line)]),
-      [`${style}: one more call with the parts' code (fixtures/hand-built/baker-${style}.py)`, fill(build, line).split('for bone, p in ')[0] + more] as [string, string]];
+      ...more.map((f): [string, string] => [`${style}: one more call with the parts' code (fixtures/hand-built/${f})`, fill(build, line).split('for bone, p in ')[0] + readFileSync(path.join(built, f), 'utf8')])];
   });
 }
 
@@ -406,7 +407,7 @@ async function main(): Promise<void> {
   const calls = recipeCalls(source);
   console.log(`\n== recipes/model.md: every call of the Modeler's is allowed on the library's thread (${calls.length})`);
   const named = ['first look', 'open the work file', 'open the newest built file', 'take the parts over', "build the guide's parts", 'add a detail with a modifier', 'save the parts', 'fuse the boxes', 'fuse the rounded parts', 'back to the parts'];
-  check('the calls are all there, and no other', JSON.stringify(calls.filter(([n]) => n.startsWith('cute: ')).slice(0, -1).map(([n]) => n)) === JSON.stringify(named.map((n) => `cute: ${n}`)), calls.map(([n]) => n));
+  check('the calls are all there, and no other', JSON.stringify(calls.map(([n]) => n).filter((n) => n.startsWith('cute: ') && !n.includes('one more call'))) === JSON.stringify(named.map((n) => `cute: ${n}`)), calls.map(([n]) => n));
   // whose file is open (hand_built.py --stops proves in Blender that each one stops)
   const opens = /: open the /, look = /: first look$/;
   check('every call after an open starts with the check of the open file', calls.filter(([n]) => !opens.test(n) && !look.test(n)).every(([, c]) => /^(#.*\n|import .*\n|from .*\n)+if bpy\.data\.filepath != '[^']+\.blend':\n    raise RuntimeError\('another file is open in Blender: stop'\)\n/.test(c)));

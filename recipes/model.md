@@ -231,7 +231,7 @@ body.name = 'body'
 bpy.ops.wm.save_as_mainfile(filepath='<source>/<id>-fused-r<n>.blend', copy=True)
 ```
 
-Rounded parts (path B), one smooth skin for each colour. `VOXEL` is the guide's `voxel`; the colours of the arms and legs get it, so they bend well, and the rest a coarser one, so the whole stays under the style's triangles:
+Rounded parts (path B), one smooth skin for each colour. `VOXEL` is the guide's `voxel`; the colours of the arms, legs and feet get it, so they bend well and stay apart, and the rest a coarser one, so the whole stays under the style's triangles:
 
 ```python
 # fuse the rounded parts
@@ -242,7 +242,7 @@ if bpy.context.scene.get('fused'):
     raise RuntimeError('the parts are fused already')
 bpy.context.scene['fused'] = True
 VOXEL = <voxel>
-bends = {o.active_material.name for o in bpy.data.objects if o.get('fuse') and o.name.split('.')[0] in ('uarm', 'farm', 'thigh', 'shin')}
+bends = {o.active_material.name for o in bpy.data.objects if o.get('fuse') and o.name.split('.')[0] in ('uarm', 'farm', 'thigh', 'shin', 'foot')}
 for paint in sorted({o.active_material.name for o in bpy.data.objects if o.get('fuse')}):
     same = [o for o in bpy.data.objects if o.get('fuse') and o.active_material.name == paint]
     bpy.ops.object.select_all(action='DESELECT')

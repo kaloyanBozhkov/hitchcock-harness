@@ -1661,37 +1661,57 @@ as `kind: character`, so publish refuses a prop's.
 #### By hand
 
 The Modeler (`recipes/model.md` in the app) builds a character in the owner's open Blender through MCP and takes it
-through the bench. `build_guide.py` gives it the measures: the kit's body below the head, scaled so the head takes the
-style's `head_to_height`, as the import would measure it (its landmarks) and as `body.from_landmarks` makes the joints of
-that, with a part for each bone. A figure made of those parts passes every gate as it is. What the gates asked of the
-parts, found by building them:
+through the bench. `build_guide.py` gives it the measures: a part for each bone at the style's `head_to_height`, with the
+thinnest and the thickest it may be, and the joints the rig will bend it at. A figure made of those parts passes every
+gate as it is.
+
+**Where the sizes come from.** The kit does not fix them. The import fits the kit's skeleton to the mesh, so the legs'
+length and the limbs' girth are the mesh's to choose; a style says only the head's share of the height. The guide's first
+sizes were the kit's own mannequin under the style's head: an adult's long legs (the hip at 0.47 of the height) and an
+adult's thin arms (0.024 thick from the middle), which passed and looked like no style. The two builds (`BUILDS`) are now
+measured off the generated characters that pass the same gates:
+
+| Shares of the height | blocky-tripo v14 | the boxes | cute-v2 v4 | the rounded parts |
+|---|---|---|---|---|
+| hip joint | 0.31 | 0.38 | 0.35 | 0.34 |
+| arm, middle to side | 0.041 | 0.052 | 0.045 | 0.044 |
+| leg, across | 0.12 | 0.124 | 0.119 | 0.124 |
+| hand, across | 0.124 | 0.116 | 0.037 (a flat one) | 0.108 |
+| chest, half its width | 0.128 | 0.112 | 0.122 | 0.115 |
+
+**How far they may move** (`RANGE`, `LEGS`; times the guide's own size, that part alone, every gate passed):
+
+@@RANGES@@
+
+What the gates asked of the parts, found by building them:
 
 - **The parts are fused before the import**, on both paths. Boxes left loose have no seams at the shoulder, the elbow,
   the hip or the knee (`rig.py` finds a seam where it cuts), so any overlap of a bent joint counts as one part going
-  through another (0.025 m against 0.02). Rounded parts left loose tear at the knees and the elbows (`disjoint_faces`,
-  `joint_collapse` 0.15 to 0.29).
-- **Boxes:** the chest is a little narrower than the kit's shoulder joints (0.15 of its body units against 0.18), or a
-  folded arm's elbow goes into it; `rig.py` moves the shoulder joint out by the arm's half thickness. The hips are wider than the two
-  thighs, or a raised thigh's inner corner goes into them; and they end below the waist joint, since above it whatever
-  is past the chest's sides is cut off with the arm.
-- **Rounded parts:** a voxel of 0.0085 of the height. At 0.010 to 0.013 the inside of a bent elbow or a kneeling knee
-  collapses past the limit on some builds; much finer is over the poly budget.
-- **The eyes and other loose details are sunk into the body.** One lying all outside it gets no bone heat, and the whole
-  mesh falls back to the proxy's weights, which pass by less.
+  through another. Rounded parts left loose tear at the knees and the elbows (`disjoint_faces`, `joint_collapse`).
+- **Boxes:** a wide chest is in a folded arm's way. Hips and legs wider than the chest help: the import reads the shoulder
+  at the widest thing that reaches down the body, so the arm's joint moves out. The hips are as wide as the legs and
+  deeper, or a raised thigh's corner goes into them; and they end below the waist joint, since above it whatever is out
+  past the shoulder line is cut off with the arm. An arm's top stays under the neck joint.
+- **Rounded parts:** the colours of the arms and legs are fused at a voxel of 0.0095 of the height, the rest at half as
+  much again. With one voxel for all, the head and the clothes take the triangles, the import decimates the whole to the
+  style's budget, and the inside of a kneeling knee or a bent elbow collapses on some builds and not on others. The legs
+  stand at least two and a half voxels apart, or the fusing makes a web between them.
+- **The eyes and other loose details are sunk into the body**, with no other skin between them and the bone (a cap of hair
+  that goes through the head). One that sees no bone gets no bone heat, and the whole mesh falls back to the proxy's
+  weights, which pass by less.
+- **A small part on a box is measured to the micron.** `penetration_outside_joint` used to let rounding decide whether
+  a seam's own farthest corner was past the joint's ball: a box arm passed or failed by 0.4 micron. It now has to be
+  past it by 0.1 mm. `blocky-tripo` v14 reads 0.0110 instead of 0.0129, `blocky-meshy` v12 0.0142 as before.
 
 `fixtures/hand_built.py` proves the recipe and the guide together, without the GUI: it runs the recipe's own Python with
 the guide's numbers and the bench's paths filled in, each call in the 3D Viewport's context as the add-on runs it. Then
-the recipe's chain (import, rig, face, extents, `figure_check.py`, publish, hand-in):
+the recipe's chain (import, rig, face, extents, `figure_check.py`, publish, hand-in). `--from <round>` runs a later round
+from the built file of an earlier one, and `--stops` opens someone else's file in the middle of a round and checks that
+every call stops and no file changes.
 
-| Character | Path | `figure_check.py` | The number nearest its limit | Face |
-|---|---|---|---|---|
-| the guide's parts, blocky, 0.9 m | A | PASS | `rig.penetration_outside_joint` 0.0173 (0.02) | mouth and blink ok |
-| `hand-built/baker-blocky.py`: a flat cap, a belly, a bib, brows, a moustache | A | PASS | 0.0049 (0.02) | ok |
-| the guide's parts, cute, 1.0 m | B, bone heat | PASS | the kneeling knee's `joint_collapse` 0.385 (at least 0.332) | ok |
-| `hand-built/baker-cute.py`: a round belly, a soft cap | B, bone heat | PASS | the same, 0.394 (0.332) | ok |
+@@PROOF@@
 
-These are from Blender 5.3.1's own `bpy` module on Linux (#36), its pictures rendered by Cycles in place of EEVEE; the
-Mac runs are still to come. `scripts/blender-guard-test.ts` sends the same calls to the MCP guard.
+`scripts/blender-guard-test.ts` sends the same calls to the MCP guard.
 
 ## Dialogue track
 

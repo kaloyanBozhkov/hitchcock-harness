@@ -43,12 +43,14 @@ BUILDS = {
                   foot=(0.066, 0.055, 0.09), chest_y=0.085, hips=(0.145, 0.085), neck=0.045),
     'rounded': dict(head=0.30, arm_z=0.61, chest=0.115, shoulder=0.145, reach=0.44, crotch=0.31, leg_x=0.078, toe=-0.12,
                     arm=(0.044, 0.044), farm=(0.042, 0.042), hand=(0.054, 0.054), leg=(0.062, 0.064), shin=(0.06, 0.062),
-                    foot=(0.068, 0.08, 0.085), chest_y=0.11, hips=(0.128, 0.11), neck=0.048)}
+                    foot=(0.064, 0.08, 0.085), chest_y=0.11, hips=(0.128, 0.11), neck=0.048)}
 # How thin and how thick a part may be across, times the guide's own, with every gate passed (figure_check.py's too)
 RANGE = {
-    'boxes': dict(hips=(1, 1), spine=(1, 1), neck=(1, 1), head=(1, 1), uarm=(1, 1), farm=(1, 1), hand=(1, 1), thigh=(1, 1), shin=(1, 1), foot=(1, 1)),
-    'rounded': dict(hips=(1, 1), spine=(1, 1), neck=(1, 1), head=(1, 1), uarm=(1, 1), farm=(1, 1), hand=(1, 1), thigh=(1, 1), shin=(1, 1), foot=(1, 1))}
-LEGS = {'boxes': (1, 1), 'rounded': (1, 1)}      # the legs' length, times the guide's own, the same way
+    'boxes': dict(hips=(0.8, 1.25), spine=(0.6, 1.1), neck=(0.6, 1.25), head=(0.8, 1.25), uarm=(0.6, 1.1), farm=(0.6, 1.25),
+                  hand=(0.6, 1.25), thigh=(0.6, 1.1), shin=(0.6, 1.25), foot=(0.6, 1.1)),
+    'rounded': dict(hips=(0.7, 1.25), spine=(0.7, 1.1), neck=(0.7, 1.25), head=(0.8, 1.2), uarm=(0.7, 1.25), farm=(0.7, 1.25),
+                    hand=(0.7, 1.25), thigh=(0.7, 1.05), shin=(0.7, 1.05), foot=(0.7, 1.05))}
+LEGS = {'boxes': (0.75, 1.1), 'rounded': (0.75, 1.13)}      # the legs' length, times the guide's own, the same way
 EYE_X, EYE = 0.22, (0.13, 0.17)     # each eye's middle off the centre line, and its width and height: shares of the head's
 EYE_DEEP, EYE_SUNK = (0.16, 0.55), (0.0, 0.2)   # an eye's thickness and how far its middle lies behind the face, shares of its
                                     # width, a box and a round one. Thicker out of the face, a closed lid stands off it; a round
