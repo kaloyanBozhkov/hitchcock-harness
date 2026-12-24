@@ -362,6 +362,7 @@ class TestRules(unittest.TestCase):
         self.assertEqual(maps['oculus']['shapes']['D'], 'viseme_aa')
         self.assertEqual(maps['vroid']['shapes']['A'], {})
         self.assertEqual(maps['arkit']['shapes']['D'], {'jawOpen': 0.7})
+        self.assertEqual(maps['vroid']['shapes']['B'], {'Fcl_MTH_I': 1})     # at 0.4, a VRM's teeth looked like its closed mouth
         with self.assertRaises(ValueError):
             face.load_maps(('nope',))
 
@@ -543,6 +544,25 @@ class TestRules(unittest.TestCase):
         self.assertEqual(face.first_eyes(moved, old), rec['proportions']['eyes'])        # --again keeps the real before
         self.assertEqual(face.first_eyes(moved, {}), [0.0, -0.08, 0.93])
         self.assertEqual(face.first_eyes(rec, old), rec['proportions']['eyes'])
+
+    def test_path_c_s_eyes_it_cannot_vouch_for(self):
+        self.assertIsNone(face.eyes_off(-0.0005, 1.0, 0.0))                              # rigify-human's
+        self.assertIsNone(face.eyes_off(0.0, 1.7, 0.0))                                  # the inset alone
+        self.assertIn('16 mm beside the head\'s', face.eyes_off(0.01172, 1.0, -0.00431))  # cute-tripo's: the hat's shadow
+        self.assertIsNone(face.eyes_off(0.0095, 1.0, 0.0))                               # with the inset, just within
+        self.assertIsNotNone(face.eyes_off(0.0097, 1.0, 0.0))                            # figure_check's eyes.to_painted
+        eyes = face.not_kept({'found_by': 'painted', 'surface': [0, -0.2, 0.7]}, 'why', [0, -0.1, 0.8])
+        os.makedirs(os.path.join(self.folder, 'check'))
+        with open(os.path.join(self.folder, 'check', 'face.json'), 'w') as fh:
+            json.dump({'eyes': eyes}, fh)
+        self.assertIsNone(face.eyes_of(self.folder))                                     # figure_check holds nothing to them
+
+    def test_the_proportions_before_any_face(self):
+        rec = record()
+        self.assertEqual(face.unmoved(rec, {}), rec['proportions'])
+        moved = dict(rec, proportions=face.with_eyes(rec['proportions'], [0, -0.07, 0.8]))
+        self.assertEqual(face.unmoved(moved, {'eyes': {'before': rec['proportions']['eyes']}}), rec['proportions'])
+        self.assertEqual(face.unmoved(moved, {}), moved['proportions'])                  # nothing says where they were
 
     def test_lid_reasons(self):
         lids = {'mode': 'texture', 'lids': {'misses': 0}, 'uncovered': 0, 'open_m': 0.0,

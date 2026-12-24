@@ -83,7 +83,12 @@ stand-ins, as on the kit's own versions, and the .blend is written with the auth
 drivers as they were, the shape keys at 0. The card and the lids are then put on the rig (mount()): carried from the kit's
 rest pose into the head bone's own rest, children of the armature with its modifier, the vertex group named by the rig's
 head bone. face.json adds head_bone and the card's corners in the record's frame (figure_check.py's face.follows_head). A
-path C version has no grey control (its hidden mannequin is it), so no line names one.
+path C version has no grey control (its hidden mannequin is it), so no line names one. A path C face whose checks.mouth
+fails is not put on the version (leave()), as rig.py's path B leaves a failed rig off: its .blend, face and eyes stay as
+they were, the facts and pictures go to check/face-failed/, model.json gets checks.mouth fail (a face from before,
+--again, is kept with its own check), the run's line says NOT PUT ON THE VERSION, exit 1. Eyes it cannot vouch for do not
+move proportions.eyes either (a WARN, face.json's eyes.dropped): a pair whose middle is not the head's (eyes_off(): the
+kit's eyes are on it), and a painted pair whose lids fail. Paths A, B and D write a failed face, as ever.
 checks.mouth: pass when every mouth measure holds, else fail with the reasons; face.json's checks.lids says the same of
 the lids. Lids that fail are not kept: the .blend is saved without them, face.blink is none (face.json's blink.why
 gives the reasons) and the run's line says fail. The sheet still shows them (its blink tile), to see why.
@@ -96,7 +101,8 @@ the nearest misses: give --keys or --route texture), --keys whose map's detect k
 nothing above the head base; no face surface in front at the mouth or the eyes given; an image name the art set cannot
 draw and no --images PNG gives (the line names them).
 Prints the facts, the grey control's line when the eyes moved, then FACE <CID> v<N> ok <route>; blink <mode> (exit 0),
-FACE <CID> v<N> ok shape_keys <map>; blink <mode>, FACE <CID> v<N> fail <why>; blink <mode> (exit 0: written, with checks.mouth fail when the mouth's measures fail),
+FACE <CID> v<N> ok shape_keys <map>; blink <mode>, FACE <CID> v<N> fail <why>; blink <mode> (exit 0: written, with
+checks.mouth fail when the mouth's measures fail; on path C exit 1, NOT PUT ON THE VERSION),
 FACE <CID> refused: <why> (exit 1), or no such film, model or version (exit 2).
 The rules (head_bone(), refusal(), route(), the face maps, the record, the eyes' point, blink_of(), key_blink(),
 eyes_of()) are plain Python,
@@ -125,6 +131,8 @@ GAP = 0.003                     # the card within this (m) of the face at rest, 
 GAP_MOST = 0.006                # plus the painted mouth's relief when it stands proud of the skin, to this at most
 LID_GAP_MOST = 0.015            # the closed lids: plus the painted eyes' relief (a moulded eye), to this at most at
                                 # 1.70 m tall (scaled by the height; GAP and GAP_MOST are not: #87's cards hold them)
+TO_PAINTED = 0.01               # figure_check.py: the kit's eyes within this (m) of the face between the painted ones
+FAILED = os.path.join('check', 'face-failed')   # path C: a failed face's facts and pictures (the version is left as it was)
 LID_AT = 0.005                  # figure_check.py: a closed lid's middle within this (m) of its painted eye, posed
 OPAQUE = 0.99                   # the backing's alpha that covers
 TILE = 384                      # the sheet's tiles, px
@@ -375,6 +383,29 @@ def first_eyes(rec, old):
     if rec['proportions'].get('fit', '').endswith(FIT_EYES) and (old.get('eyes') or {}).get('before'):
         return old['eyes']['before']
     return rec['proportions']['eyes']
+
+
+def unmoved(rec, old):
+    """The record's proportions with their eyes where they were before face.py first moved them (first_eyes()), the fit
+    as it was then"""
+    P, eyes = rec['proportions'], first_eyes(rec, old)
+    return dict(P, eyes=eyes, fit=P['fit'][:-len(FIT_EYES)]) if eyes != P['eyes'] else P
+
+
+def eyes_off(x, height, head_x):
+    """Why a pair of eyes whose middle is at x cannot be the figure's, or None: the kit's eyes are on its head's middle
+    (head_x), INSET behind the face, and figure_check.py holds them within TO_PAINTED of the face between the pair"""
+    far = math.hypot(x - head_x, INSET * height / 1.70)
+    if far <= TO_PAINTED:
+        return None
+    return (f'their middle is {abs(x - head_x) * 1000:.0f} mm beside the head\'s, where the kit\'s eyes are: probably not its '
+            'eyes (give --eyes XL,ZL,XR,ZR from face-front.png)')
+
+
+def not_kept(eyes, why, kept):
+    """face.json's eyes on path C when the pair measured does not go into proportions.eyes (they stay kept): found_by none,
+    so nothing is held to them, the pair itself under dropped"""
+    return {'found_by': 'none', 'why': why, 'kept': kept, 'dropped': eyes}
 
 
 def old_info(folder):
@@ -1267,14 +1298,23 @@ def run(A):
     else:
         info['eyes'] = {'found_by': 'none', 'why': 'no painted eyes found: proportions.eyes keeps its head ratio',
                         'kept': rec['proportions']['eyes']}
+    off = eyes_off(ex, height, rec['proportions']['bones']['head'][0][0]) if ext and eyes else None
+    if ext and (off or not eyes):                        # path C: no eyes to hold the kit's to, so they are as before any face
+        proportions = unmoved(rec, old)
+        info['eyes']['kept'] = proportions['eyes']
+    if off:
+        info['eyes'] = not_kept(info['eyes'], f'the eyes {eyes_by} are not used: {off}', proportions['eyes'])
+        info['warnings'].append(info['eyes']['why'])
     if info['eyes'].get('rule') == 'under_brows':
         info['warnings'].append('the eyes are the pair right under a thin pair taken for the brows (eyes_rule under_brows): '
                                 'check face-front.png, and give --eyes XL,ZL,XR,ZR when it is off')
     elif info['eyes'].get('rule') == 'best_near_brows':
         info['warnings'].append('a pair right under the chosen eyes looks like eyes (eyes_rule best_near_brows): check '
                                 'face-front.png, or give --eyes XL,ZL,XR,ZR')
-    mode, why_b, warn = blink_of(style, A.no_blink, eyes)
-    if warn:
+    mode, why_b, warn = blink_of(style, A.no_blink, None if off else eyes)
+    if off and warn:
+        why_b = f'no eyes to close: {info["eyes"]["why"]}'
+    elif warn:
         info['warnings'].append(warn)
     lids, lid_imgs = None, []
     if mode == 'texture':
@@ -1304,7 +1344,7 @@ def run(A):
                     'grid': [COLS, ROWS], 'lift_m': round(lift, 5), **built, 'backing': [round(c, 4) for c in sk[:3]],
                     'ink': [round(c, 4) for c in ink[:3]], 'art': 'own' if imgs_own and len(imgs_own) == len(names) else art,
                     'own_images': sorted(imgs_own), 'images': names}
-    tmp = os.path.join(folder, f'.face-{os.getpid()}')
+    tmp, left = os.path.join(folder, f'.face-{os.getpid()}'), None
     os.makedirs(tmp, exist_ok=True)
     try:
         info['gap_m'] = gaps(body, card, rec)
@@ -1333,6 +1373,10 @@ def run(A):
         if lid_failed:                       # the record never claims a blink that failed: no lids saved, blink none
             mode, lids, lid_imgs = 'none', None, []
             info['blink'].update(mode='none', why='the lids failed: ' + '; '.join(lid_failed), built=True)
+            if ext and eyes_by == 'painted':  # path C: eyes the lids do not fit are not taken for the figure's either
+                proportions = unmoved(rec, old)
+                info['eyes'] = not_kept(info['eyes'], 'the eyes painted are not used: the lids built on them failed', proportions['eyes'])
+                info['warnings'].append(info['eyes']['why'])
         far = max(info['gap_m'][p] for p, _ in POSES)
         info['checks'] = {'gap_m': {'value': far, 'limit': info['gap_m']['limit'], 'relief_allowance': info['gap_m']['relief_allowance'],
                                     'ok': far <= info['gap_m']['limit']},
@@ -1344,13 +1388,16 @@ def run(A):
         pngs = {f'{nm}.png': px for nm, px in zip(names, images)}
         pngs.update({f'lid-{sd}.png': px for sd, px in zip('LR', lid_imgs)})
         faces = [card] + ([lids] if lids else [])
-        if ext:
+        if ext and failed:
+            left = leave(folder, rec, info, tmp)
+        elif ext:
             info['card']['corners'] = [[round(c, 6) for c in card.data.vertices[i].co] for i in corner_ids(len(card.data.vertices))]
             for o in faces:
                 mount(o, ext, rec['rig'].get('skinning', 'lbs'))
-        save(folder, A.cid, n, record, info, saved | set(faces), pngs)
-        for f in ('mouth-sheet.png', 'face-front.png'):
-            os.replace(os.path.join(tmp, f), os.path.join(check, f))
+        if left is None:
+            save(folder, A.cid, n, record, info, saved | set(faces), pngs)
+            for f in ('mouth-sheet.png', 'face-front.png'):
+                os.replace(os.path.join(tmp, f), os.path.join(check, f))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for w_ in info['warnings']:
@@ -1358,14 +1405,14 @@ def run(A):
     for k in ('found', 'card', 'gap_m', 'uncovered', 'eyes', 'blink', 'sheet', 'checks', 'seconds'):
         print(f'FACE {k} {json.dumps(info[k], ensure_ascii=False)}')
     print(f'FACE folder {info["folder"]}')
-    if ext:
+    if ext and left is None:
         print(f'FACE {A.cid} v{n} rides {ext["bone"]} (the {rec["rig"]["map"]} bone map\'s head)')
-    if eyes and info['eyes']['moved'] and info['eyes']['control']:
+    if eyes and info['eyes'].get('moved') and info['eyes']['control']:
         print(f'FACE {A.cid} v{n} control: proportions.eyes moved, so the grey control is stale; re-make it: {info["eyes"]["control"]}')
     allow = info['gap_m']['relief_allowance']
     print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(info["failed"])}' if info['failed'] else 'ok texture')
-          + f'; blink {mode}' + (f' (relief allowance {allow * 1000:.1f} mm)' if allow else ''))
-    return 0
+          + f'; blink {mode}' + (f' (relief allowance {allow * 1000:.1f} mm)' if allow else '') + (left or ''))
+    return 1 if left else 0
 
 
 def run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0):
@@ -1392,7 +1439,7 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0):
     far, pts = key_moves(body, mapped, poses, [key_zone(head, rec, 'mouth')] * len(KEY_ORDER) + [key_zone(head, rec, 'head')] * bool(blink))
     moves = dict(zip(KEY_ORDER, far))
     labels = [f'{c} {key_label(shapes[c])}' for c in KEY_ORDER] + (['blink'] if blink else [])
-    tmp = os.path.join(folder, f'.face-{os.getpid()}')
+    tmp, left = os.path.join(folder, f'.face-{os.getpid()}'), None
     os.makedirs(tmp, exist_ok=True)
     try:
         mouth, eyes = key_sheet(body, mapped, poses, labels, head, os.path.join(tmp, 'mouth-sheet.png'),
@@ -1414,11 +1461,14 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0):
         record = dict(rec, face=face_record('shape_keys', shapes, blink=mode, preset=fmap['id'], blink_key=blink),
                       checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))
         info.update(failed=failed + lid_failed, seconds=round(time.time() - t0, 1))
-        save(folder, A.cid, n, record, info, saved, {})
-        check = os.path.join(folder, 'check')
-        os.replace(os.path.join(tmp, 'mouth-sheet.png'), os.path.join(check, 'mouth-sheet.png'))
-        if os.path.isfile(os.path.join(check, 'face-front.png')):   # --again after a texture face: no face map here
-            os.remove(os.path.join(check, 'face-front.png'))
+        if ext and failed:
+            left = leave(folder, rec, info, tmp)
+        else:
+            save(folder, A.cid, n, record, info, saved, {})
+            check = os.path.join(folder, 'check')
+            os.replace(os.path.join(tmp, 'mouth-sheet.png'), os.path.join(check, 'mouth-sheet.png'))
+            if os.path.isfile(os.path.join(check, 'face-front.png')):   # --again after a texture face: no face map here
+                os.remove(os.path.join(check, 'face-front.png'))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for w_ in info['warnings']:
@@ -1426,8 +1476,8 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0):
     for k in ('preset', 'keys', 'shapes', 'moves_m', 'blink', 'sheet', 'checks', 'seconds'):
         print(f'FACE {k} {json.dumps(info[k], ensure_ascii=False)}')
     print(f'FACE folder {info["folder"]}')
-    print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(info["failed"])}' if info['failed'] else f'ok shape_keys {fmap["id"]}') + f'; blink {mode}')
-    return 0
+    print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(info["failed"])}' if info['failed'] else f'ok shape_keys {fmap["id"]}') + f'; blink {mode}' + (left or ''))
+    return 1 if left else 0
 
 
 def measure_lids(blink, S, fm, found, body, lids, eyes, head, art, rec):
@@ -1506,9 +1556,29 @@ def key_blink_reasons(blink):
     return []
 
 
+def leave(folder, rec, info, tmp):
+    """A path C face whose mouth fails is not put on the version, as rig.py's path B leaves a rig that fails off its own:
+    its .blend, its face and its proportions (the eyes) stay as they were, so what passed in a scene still does. The facts
+    (face.json) and pictures (tmp's) go to check/face-failed/; model.json gets checks.mouth fail, unless it has a face from
+    before (--again), whose check that is. Returns what the run's line adds"""
+    out, path = os.path.join(folder, FAILED), os.path.join(folder, 'model.json')
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out)
+    for f in ('mouth-sheet.png', 'face-front.png'):
+        if os.path.isfile(os.path.join(tmp, f)):
+            os.replace(os.path.join(tmp, f), os.path.join(out, f))
+    write_json(os.path.join(out, 'face.json'), info)
+    if rec.get('face') is None:
+        write_json(path + '.part', dict(rec, checks=dict(rec['checks'], mouth='fail')))
+        os.replace(path + '.part', path)
+    kept = 'it has no face' if rec.get('face') is None else 'the face it had is kept'
+    return (f'. NOT PUT ON THE VERSION: {kept}, and its .blend and its eyes are as they were. See {FAILED}/, then run again with '
+            + ('--mouth X,Z, --mouth-w W and --eyes XL,ZL,XR,ZR' if info['route'] == 'texture' else '--keys <face map> or --route texture'))
+
+
 def save(folder, cid, n, record, info, saved, pngs):
     """model.json checked first, then face/<name>.png, the .blend (body and face meshes, images packed), model.json and
-    check/face.json; last, any other PNG in face/ removed (the record no longer names it)"""
+    check/face.json; last, any other PNG in face/ removed (the record no longer names it), and a failed try's facts (leave())"""
     path = os.path.join(folder, 'model.json')
     problems = models.problems(record, path)
     if problems:
@@ -1528,6 +1598,7 @@ def save(folder, cid, n, record, info, saved, pngs):
     if os.path.isdir(faces) and not os.listdir(faces):
         os.rmdir(faces)
     write_json(os.path.join(folder, 'check', 'face.json'), info)
+    shutil.rmtree(os.path.join(folder, FAILED), ignore_errors=True)
 
 
 def main():
