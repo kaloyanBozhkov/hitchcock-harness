@@ -663,7 +663,9 @@ def tear(lay, arm, rec, kind='rigid_parts', end=''):
             p = Vector(co[kids[j]])
             if inside(bvh, p):
                 deep[j] = bvh.find_nearest(p)[3]
-        far = np.linalg.norm(posed[kids] - pivot[child], axis=1) > balls[child]
+        # past the ball by more than one point's width: the seam's farthest corner is on it, and rounding alone (0.4 micron
+        # on a box arm, #36) put it in or out
+        far = np.linalg.norm(posed[kids] - pivot[child], axis=1) > balls[child] + meshfit.COINCIDENT
         beyond[child] = float(deep[far].max()) if far.any() else 0.0
         within[child] = float(deep[~far].max()) if (~far).any() else 0.0
     top = lambda d: max(d.values(), default=0.0)
