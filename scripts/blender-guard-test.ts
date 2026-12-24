@@ -5,7 +5,8 @@
 // and its line; allowed code prints nothing; any error is a refusal; a sub-agent's call is checked alike; Blender MCP's
 // paid tools are always refused (told by the end of the tool's name, Higgsfield's tools of the same names left alone); a
 // thread with no folders (a film not on Blender) has every Blender tool refused; the security review's attack inputs
-// are each refused (three allowed on purpose); realistic scene building is allowed; each call is one log line with a
+// are each refused (three allowed on purpose); realistic scene building is allowed, and every call recipes/model.md gives
+// the Modeler, filled in as it says, on the library thread's folders; each call is one log line with a
 // hash, never the code. Then the command line with no python, the folders a start gets (blenderRoots, with the
 // registry and the brief injected), the switch and the environment. Temp folder deleted after; never a real film or Blender.
 import { spawnSync } from 'node:child_process';
@@ -15,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { almaSettings, hookPython } from '../src/server/claude/almaSettings';
 import { blenderGuardOn, blenderRoots, withBlenderEnv } from '../src/server/claude/blenderGuard';
+import { pythonBin } from '../src/server/config';
 
 const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'blender-guard-test-')));
 const HOOK = path.resolve('scripts', 'blender-code-guard-hook.py');
@@ -349,7 +351,26 @@ bpy.context.scene.camera = cam`],
   ['_ as a name; "subprocess" in a comment and a string', '# never use subprocess here\nnote = "subprocess is not allowed"\nfor _ in range(2):\n    print(note)'],
 ];
 
-function main(): void {
+/** The Modeler's calls as recipes/model.md writes them (its python blocks, by their first comment), the placeholders
+ *  filled in as it fills them: the build guide's own line, and the bench's source folder in the library. */
+function recipeCalls(source: string): [string, string][] {
+  const blocks = [...readFileSync(path.resolve('recipes', 'model.md'), 'utf8').matchAll(/^```python\n([\s\S]*?)^```/gm)].map((m) => m[1]);
+  const guide = (style: string) => {
+    const r = spawnSync(pythonBin(), [path.resolve('studio', 'tools', 'blender', 'build_guide.py'), style, '--height', '1', '--kind', 'character', '--json'], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`build_guide.py ${style}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const fill = (code: string, line: string) => code.replaceAll('<source>', source).replaceAll('<id>', 'baker').replaceAll('<n>', '1').replace('<guide>', line).replace('<voxel>', String(JSON.parse(line).voxel));
+  return ['blocky', 'cute'].flatMap((style) => {
+    const line = guide(style);
+    const build = blocks.find((b) => b.startsWith("# build the guide's parts"))!;
+    const more = readFileSync(path.resolve('studio', 'tools', 'blender', 'fixtures', 'hand-built', `baker-${style}.py`), 'utf8');
+    return [...blocks.map((b): [string, string] => [`${style}: ${b.split('\n')[0].slice(2)}`, fill(b, line)]),
+      [`${style}: one more call with the parts' code (fixtures/hand-built/baker-${style}.py)`, fill(build, line).split('for bone, p in ')[0] + more] as [string, string]];
+  });
+}
+
+async function main(): Promise<void> {
   console.log('\n== execute_blender_code: refused, each with its reason and line');
   for (const [what, code, rules, said] of REFUSED) {
     const before = logLines().length;
@@ -378,6 +399,28 @@ function main(): void {
     const r = run(codeCall(code));
     check(`${what}: allowed`, allowed(r), r);
   }
+  // the Modeler works from the library's thread: its folders only (scratch and the models), as blenderRoots gives them
+  const libraryRoots = JSON.stringify(await blenderRoots('library', { studio, library }));
+  const source = path.join(library, 'models', 'baker', 'bench', 'cast', 'C01-baker', 'model', 'source');
+  mkdirSync(source, { recursive: true });
+  const calls = recipeCalls(source);
+  console.log(`\n== recipes/model.md: every call of the Modeler's is allowed on the library's thread (${calls.length})`);
+  check('the calls are all there: the look, the open, the parts, a modifier, the save, the two fuses', ['first look', 'open the work file', "build the guide's parts", 'add a detail with a modifier', 'save the parts', 'fuse the boxes', 'fuse the rounded parts'].every((c) => calls.some(([n]) => n === `cute: ${c}`)));
+  for (const [what, code] of calls) {
+    const r = run(codeCall(code, { agent_id: 'a1', agent_type: 'general-purpose' }), libraryRoots);
+    check(`${what}: allowed`, !/<[a-z]+>/.test(code) && allowed(r), r);
+  }
+  for (const [what, was, now] of [
+    ['the same open outside the library', source, '/Users/k/Desktop'],
+    ['the same save with its path put together in code', `filepath='${source}/`, `filepath='${source}' + '/`],
+    ['the same open without use_scripts=False', ', use_scripts=False', ''],
+  ]) {
+    const bad = calls.filter(([, c]) => c.includes(was) && /wm\.(open|save_as)_mainfile/.test(c)).map(([, c]) => c.replaceAll(was, now));
+    check(`${what}: refused`, bad.length > 0 && bad.every((c) => denied(run(codeCall(c), libraryRoots))));
+  }
+  for (const [tool, tool_input] of [['look', { mode: 'angles', views: ['front', 'right', 'three_quarter'], shading: 'material' }], ['get_viewport_screenshot', { max_size: 800 }]] as const)
+    check(`its looks are allowed: ${tool}`, allowed(run({ ...base, agent_id: 'a1', tool_name: `mcp__blender__${tool}`, tool_input }, libraryRoots)));
+
   check('a sub-agent\'s call (agent_id) is checked like hers', denied(run(codeCall('import socket', { agent_id: 'a1', agent_type: 'modeler' }))) && allowed(run(codeCall('x = 1', { agent_id: 'a1' }))));
   check('the server under its other name (blender-mcp) is checked too', denied(run({ ...codeCall('import socket'), tool_name: 'mcp__blender-mcp__execute_blender_code' })));
   check('a server under any name (a plugin\'s): told by the end of the tool\'s name', denied(run({ ...codeCall('import socket'), tool_name: 'mcp__plugin_blender-kit_blender__execute_blender_code' })) && denied(run({ ...base, tool_name: 'mcp__studio3d__generate_3d', tool_input: {} })));

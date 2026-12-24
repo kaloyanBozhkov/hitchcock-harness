@@ -28,6 +28,9 @@ from the studio folder with `.venv/bin/python`.
   `--style`, so one film can try several styles, each quote named by its style (`C01 Baker model · style cute v1`).
   An endpoint the catalogue marks `"characters": false` (TRELLIS 2: open meshes in pieces) is refused for a character,
   and passed over, with a warning, as a style's generator; a prop may still use it through `tools/fal/fal.py`.
+- `build_guide.py`: the measures a character is built to by hand (By hand, below).
+  `build_guide.py <style> --height <m> --kind character [--json]` prints the T-pose joints, a part for each bone, the
+  eyes, the mouth zone and the limits; tested by `test_build_guide.py` and the app's `scripts/blender-build-guide-test.ts`.
 - `import_model.py`: a model file in `cast/<CID>-<name>/model/source/` made into the character's next version (Models,
   Import, below). A Blender script, run through `tools/previz/blender_run.py`. `meshfit.py` is its numpy core (which way
   is up, which way it faces, the landmarks, the arm line, the head), tested by `test_meshfit.py` and the app's
@@ -70,14 +73,16 @@ from the studio folder with `.venv/bin/python`.
   by bone heat and writes a `.blend` for `import_model.py --keep-rig` (`--blend <v.blend> --record <model.json> --out
   <film>/cast/C01-<name>/model/source/<name>.blend [--metarig basic_human|human]`; Human's palms, fingers and face
   carried with the hand and the head).
+- `fixtures/hand_built.py`: the Modeler's calls to Blender, taken from `recipes/model.md` and run headless with the build
+  guide's numbers in a bench (By hand, below); `fixtures/hand-built/`: what it adds for two bakers (`--extra`).
 - `fixtures/face_keys.py`: the shape-key fixture (#89), a Blender script that writes a 1 m chibi as a GLB whose face
   carries oculus and arkit keys (`--set full`) or a few that no face map matches (`--set partial`), for
   `import_model.py`, `rig.py` and `face.py` (Faces, below).
-- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
-Alma (and the Modeler) build sets and models in the owner's open Blender through Blender MCP's `execute_blender_code`.
+Alma (and the Modeler, `recipes/model.md` in the app) build sets and models in the owner's open Blender through Blender MCP's `execute_blender_code`.
 Every piece of that code is checked first by the app's guard (`scripts/blender-code-guard-hook.py`), and MCP code is for
 building scenes only:
 
@@ -96,7 +101,10 @@ building scenes only:
   Write the path out in full; a path built in code (`root + "/x.blend"`, `os.path.join`) is refused.
 - **Renders, scripts and files go through the studio tools:** never render, run a script, write a file with `open()`,
   save an image, touch the preferences or the clipboard, or make text blocks or drivers through MCP. Renders run headless through
-  `tools/previz/blender_run.py`.
+  `tools/previz/blender_run.py`. The server's `look` renders too when its `shading` is left out (its default is
+  `rendered`): give `material` or `solid`.
+- **Blender does not mark code's changes as unsaved.** After edits made through MCP `bpy.data.is_dirty` stays `False`
+  (it is the user's own edits, through the interface, that set it), so save your work before another job opens a file.
 
 A refusal names the rule and the line; rewrite the code and send it again.
 
@@ -1554,6 +1562,41 @@ as `kind: character`, so publish refuses a prop's.
 
   Keep the bench: until story 8c (generate and refine), a generated or hand-built model's original (the service's file,
   the work `.blend`) is only in `bench/`, as publish copies just the source file the record names.
+
+#### By hand
+
+The Modeler (`recipes/model.md` in the app) builds a character in the owner's open Blender through MCP and takes it
+through the bench. `build_guide.py` gives it the measures: the kit's body below the head, scaled so the head takes the
+style's `head_to_height`, as the import would measure it (its landmarks) and as `body.from_landmarks` makes the joints of
+that, with a part for each bone. A figure made of those parts passes every gate as it is. What the gates asked of the
+parts, found by building them:
+
+- **The parts are fused before the import**, on both paths. Boxes left loose have no seams at the shoulder, the elbow,
+  the hip or the knee (`rig.py` finds a seam where it cuts), so any overlap of a bent joint counts as one part going
+  through another (0.025 m against 0.02). Rounded parts left loose tear at the knees and the elbows (`disjoint_faces`,
+  `joint_collapse` 0.15 to 0.29).
+- **Boxes:** the chest is a little narrower than the kit's shoulder joints (0.15 of its body units against 0.18), or a
+  folded arm's elbow goes into it; `rig.py` moves the shoulder joint out by the arm's half thickness. The hips are wider than the two
+  thighs, or a raised thigh's inner corner goes into them; and they end below the waist joint, since above it whatever
+  is past the chest's sides is cut off with the arm.
+- **Rounded parts:** a voxel of 0.0085 of the height. At 0.010 to 0.013 the inside of a bent elbow or a kneeling knee
+  collapses past the limit on some builds; much finer is over the poly budget.
+- **The eyes and other loose details are sunk into the body.** One lying all outside it gets no bone heat, and the whole
+  mesh falls back to the proxy's weights, which pass by less.
+
+`fixtures/hand_built.py` proves the recipe and the guide together, without the GUI: it runs the recipe's own Python with
+the guide's numbers and the bench's paths filled in, each call in the 3D Viewport's context as the add-on runs it. Then
+the recipe's chain (import, rig, face, extents, `figure_check.py`, publish, hand-in):
+
+| Character | Path | `figure_check.py` | The number nearest its limit | Face |
+|---|---|---|---|---|
+| the guide's parts, blocky, 0.9 m | A | PASS | `rig.penetration_outside_joint` 0.0173 (0.02) | mouth and blink ok |
+| `hand-built/baker-blocky.py`: a flat cap, a belly, a bib, brows, a moustache | A | PASS | 0.0049 (0.02) | ok |
+| the guide's parts, cute, 1.0 m | B, bone heat | PASS | the kneeling knee's `joint_collapse` 0.385 (at least 0.332) | ok |
+| `hand-built/baker-cute.py`: a round belly, a soft cap | B, bone heat | PASS | the same, 0.394 (0.332) | ok |
+
+These are from Blender 5.3.1's own `bpy` module on Linux (#36), its pictures rendered by Cycles in place of EEVEE; the
+Mac runs are still to come. `scripts/blender-guard-test.ts` sends the same calls to the MCP guard.
 
 ## Dialogue track
 
