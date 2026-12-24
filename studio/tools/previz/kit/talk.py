@@ -398,7 +398,7 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
         off = _clip(said[-1]['t1'] - (0.05 if gap > REST_PAUSE else -0.1), g['hit'] + HOLD[0], g['hit'] + HOLD[1])
         nxt = G[i + 1]['on'] if i + 1 < len(G) else math.inf
         g['back'] = nxt if off + BACK > nxt else None                                     # straight on into the next gesture
-        g['off'] = min(off, nxt); g['down'] = BACK * R.uniform(0.9, 1.2); at = g['hit']; g['again'] = []; k = 0.2 if g['name'] == 'chest' else 1.0      # (a hand on the chest stays on it)
+        g['off'] = min(off, nxt); g['down'] = BACK * R.uniform(0.9, 1.2); at = g['hit']; g['again'] = []; k = 0.2 if g['name'] == 'chest' else 0.4 if any(h['room'] < 0.15 for h in g['hands'].values()) else 1.0      # (a hand on the chest stays on it; one near the frame's edge moves less)
         g['cut'] = next((c for c in sorted(cuts) if g['on'] < c < (g['off'] if g['back'] is None else nxt) + BACK and inside
                          and any(inside(s, c, h['tip']) < abs(h['tip'][0]) - 0.02 for s, h in g['hands'].items())), math.inf)
         for w in (w for l in lines for w in l['accents'] if g['hit'] < w['at'] < g['off'] - 0.05):    # held on, it lands anew on the next accents
@@ -601,19 +601,20 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
         snd, stt = _sound(l, recs[i]) if i in recs else (None, None); heard += snd is not None; l['words'] = hear(l.get('text'), l['t'], snd, stt)
     idle = _style_idle() if idle is None else float(idle)
     rest = {s: (tuple(_loc_at(T['hand.' + s], f0)), tuple(_loc_at(T['elbow.' + s], f0))) for s in 'LR'}
-    on = lambda t: next((s for s in SHOTS if s['t0'] - 1e-6 <= t < s['t1'] - 1e-6 and key in s['in_frame']), None)
+    on = lambda t: next((s for s in SHOTS if F(s['t0']) <= F(t) < F(s['t1']) and key in s['in_frame']), None)      # by frames, as the cut is made: a cut between two
+    cut = lambda t: sec(F(t))
     def inside(side, t, tip):
         """how far across the hand may be for the shot that is on at t to hold it whole, to its end; below 0: nowhere there"""
         s_ = on(t); x = 1 if side == 'L' else -1; M = _world_at(arm, F(t)); room = abs(tip[0]); rad = thick(P, 'hand')
         while s_ is not None and room >= 0:
             at = [project(s_, w, M @ Vector((x * (room + dx * rad), tip[1], tip[2] - rad))) for w in (t, s_['t1']) for dx in (-1, 1)]
-            if all(v[2] > 0 and 0.04 < v[0] < 0.96 and v[1] < 0.98 for v in at): break
+            if all(v[2] > 0 and 0.07 < v[0] < 0.93 and v[1] < 0.98 for v in at): break
             room -= 0.02
         return room
     shots = [s for s in SHOTS if key in s['in_frame'] and s['t0'] < t1 and s['t1'] > t0]
-    try: S_ = plan(P, mine, t0, t1, energy, idle, seed, rest, inside, [s['t0'] for s in shots if s['t0'] > t0])
+    try: S_ = plan(P, mine, t0, t1, energy, idle, seed, rest, inside, [cut(s['t0']) for s in shots if s['t0'] > t0])
     except ValueError as e: sys.exit('previz kit: talk(): %s: %s' % (key, e))
-    if S_['hang']: S_['tuck'] = {s: [(q['t0'], q['t1']) for q in shots if q.get('holds') is False] for s in 'LR'}
+    if S_['hang']: S_['tuck'] = {s: [(cut(q['t0']), cut(q['t1'])) for q in shots if q.get('holds') is False] for s in 'LR'}
     pb = arm.pose.bones; B = {b: arm.data.bones[b].matrix_local.to_3x3() for b in ('hips', 'spine', 'neck', 'head')}; at_spine = arm.data.bones['spine'].head_local.copy()
     curve = lambda b, i: fcurve(arm, 'pose.bones["%s"].rotation_euler' % b, i)
     base = [math.degrees(curve('spine', i).evaluate(f0)) if curve('spine', i) else 0.0 for i in range(3)]
@@ -632,7 +633,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
         E = Euler([r(v) for v in (base[0] + X['lean'], base[1] + X['twist'], base[2] + X['sway'])]); D = B['spine'] @ E.to_matrix() @ B['spine'].inverted(); hips = Vector((X['shift'], 0, X['dip']))
         pb['spine'].rotation_euler = E; pb['hips'].location = B['hips'].inverted() @ hips
         carry = lambda p: at_spine + hips + D @ (Vector(p) - at_spine)
-        s_ = on(t) or next((s for s in reversed(SHOTS) if s['t1'] <= t + 1e-6 and key in s['in_frame']), None)
+        s_ = on(t) or next((s for s in reversed(SHOTS) if F(s['t1']) <= f and key in s['in_frame']), None)
         if look is None and s_ is None: yaw = pitch = 0.0                                                   # no shot: straight ahead
         else:
             v = _world_at(arm, f).inverted() @ Vector(look if look is not None else cam_state(s_, t)[0]) - carry(eyes)
@@ -730,7 +731,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
         chest = min(down(hip + 0.35 * (P['shoulder_h'] - hip)), down(hand_top) * (1 - push)); high = max(tight * (1.0 if chest < tight else 1.05), chest)
     if size == 'medium':
         high = max(1.15 * high, down(hip))
-        if down(hand_top) < high / (1 - push): holds = True; high = max(high, down(hand_low), 2 * (max([abs(v.x) for v in tips] + [P['shoulder_x'] + 0.1 * P['arm']]) + r_ + 0.02) / 0.96 / ratio)
+        if down(hand_top) < high / (1 - push): holds = True; high = max(high, down(hand_low), 2 * (max([abs(v.x) for v in tips] + [P['shoulder_x'] + 0.1 * P['arm']]) + r_ + 0.02) / 0.88 / ratio)
     top = min(0.17, top + 0.2 * max(0.0, HEAD - tall / high)); eye = P['bones']['head'][0][2] if not P['mannequin'] else body.BONES['head'][0][2]
     eye += P['eyes'][0]; by = top + (hi - eye) / high                                                     # where the eyes land, from the frame's top
     c = M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], eye)); D = high * k / (2 * math.tan(math.radians(vfov(diag) / 2)))

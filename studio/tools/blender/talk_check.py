@@ -14,6 +14,7 @@ The measures (world metres; a limit times height / 1.70 where it says so):
   control.*            the middle of the torso and of the head read as inside: > 0
   reach                how far a fingertip is from its target: <= 0.02 (past it, the arm is stretched)
   jump                 the most a fingertip's speed changes from one frame to the next, a cut aside: <= 0.055 (a pop)
+  cut                  how far the face turns from a shot's first frame to its second: <= 4 degrees (it is on the new lens at once)
   repeat               the share of the talk's seconds that look like another one of them (the pose's channels within a tenth
                        of their spread): 0 (no loop)
   frame.*              the framing rule on a close_up() size (talk.framing()): top >= 0.08, chin <= 0.65, the head's sides in frame
@@ -133,6 +134,9 @@ measure('reach', gap[0], '<= 0.02', gap[0] <= 0.02, gap[1])
 cut = lambda f: any(abs(f - F(x['t0'])) <= 1 for x in SHOTS)                       # (the shot changes there: the hands may be elsewhere)
 acc = max((float(a), '%s hand at %.2fs' % (sd, sec(i + 2))) for sd, p in tips.items() for i, a in enumerate(np.linalg.norm(np.diff(np.array(p), 2, axis=0), axis=1)) if not cut(i + 2))
 measure('jump', acc[0], '<= %.3f' % (0.055 * HT / 1.70), acc[0] <= 0.055 * HT / 1.70, acc[1])
+def face(f): S.sc.frame_set(f); return (arm.matrix_world @ arm.pose.bones['head'].matrix).to_3x3() @ Vector((0, 0, 1))
+turned = max((math.degrees(face(F(x['t0'])).angle(face(F(x['t0']) + 1))), 'shot ' + x['id']) for x in SHOTS[1:])
+measure('cut', turned[0], '<= 4 deg', turned[0] <= 4, turned[1])
 X = [K.frame(score, i / 12) for i in range(int(S.dur * 12))]; X = np.array([[x[k] for k in ('lean', 'twist', 'sway', 'nod', 'turn', 'tilt', 'shift')] + list(x['hands']['L'][0] + x['hands']['R'][0]) for x in X]); X = X / (X.std(0) + 1e-9)
 w = np.stack([X[i:i + 12].ravel() for i in range(len(X) - 12)]); same = sum(any(np.abs(w[i] - w[j]).mean() < 0.1 for j in range(i + 12, len(w))) for i in range(len(w))) / len(w)
 measure('repeat', same, '0', same == 0)

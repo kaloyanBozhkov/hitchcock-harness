@@ -4,7 +4,7 @@ The film: film.json beside this script (the BAKER is a mannequin until blender/c
 (audio/lines.json) the gestures land on the loud syllables; without, on the words the text stresses."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))); from kit import *
 
-setup('G01', 15.4, title='Who left flour')
+setup('S1', 15.4, title='Who left flour')
 if not has('--beauty'): room('L01')                            # (its walls are grey: a beauty run stands before a background)
 world((0.35, 0.35, 0.35))
 baker = figure('BAKER', height=float(arg('--height')) if arg('--height') else None)
