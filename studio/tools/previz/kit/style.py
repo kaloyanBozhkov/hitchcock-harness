@@ -15,7 +15,8 @@ The shaders, on the characters' and the scene's own materials (their base colour
 On the way in the base colour is balanced (white_balance: a generated texture has warm light painted into it, so its whites are
 cream; balance()) and its saturation scaled.
 The face's own meshes (hh_face) are shaded as the skin around them: they take the skin's normals, evened out over the card
-(sit()), so a moulded eye under a closed lid does not show; an even skin colour behind the drawing (clean()), or, in pixel art,
+(sit()), so a moulded eye under a closed lid does not show; the eye itself sinks with the blink
+(shut()); an even skin colour behind the drawing (clean()), or, in pixel art,
 no skin at all where nothing painted has to be covered (open_up()). No outline is drawn round them. A painted eye with no light
 of its own gets a small one on the key's side (glint(), toon only); it is painted on the eye, so a closed lid covers it.
 The outline is the body's shell, pushed out along its normals and seen from inside, as wide as width_px of a 1080 frame at any
@@ -31,6 +32,7 @@ RIGS = {'sun_sky': dict(side=32, up=36, hard=0.5, soft=8), 'three_point': dict(s
         'soft_key': dict(side=34, up=34, hard=5, soft=30)}
 STEP, EDGE = 0.24, {'soft': 0.10, 'hard': 0.012}    # toon: the key's share where the shadow ends, and half its edge
 GLINTS = ((0.24, 0.34, 0.27), (-0.28, -0.34, 0.13)) # a painted eye's lights: across (to the key), up, radius, in half eyes
+WIDER = 1.25            # shut(): the lid is made this much wider, its drawing as it was, so it covers the whole slope of the eye
 LID_GROW = 1.25         # tools/blender/face.py's: a lid is the eye's box times this
 FOLD = 0.012            # outline(): a fold shallower than this share of the character's height draws no line
 PINK = 0.6              # balance(): green goes this share of blue's way: cream turns white by way of pink, not of lemon
@@ -200,7 +202,7 @@ class Skin:
     def __init__(self, body):
         from mathutils import Matrix
         from mathutils.bvhtree import BVHTree
-        me = body.data; me.calc_loop_triangles(); self.me, self.uv = me, me.uv_layers.active; self.place(Matrix())
+        me = body.data; me.calc_loop_triangles(); self.me, self.uv, self.turned = me, me.uv_layers.active, [n.vector.copy() for n in me.corner_normals]; self.place(Matrix())
         self.tris = [(tuple(t.vertices), tuple(t.loops), t.material_index) for t in me.loop_triangles]; self.co = [v.co.copy() for v in me.vertices]
         self.tree = BVHTree.FromPolygons(self.co, [t[0] for t in self.tris])
         found = [base(s.material) if s.material else None for s in body.material_slots]; self.tex = [Texture(f[0]) if f else None for f in found]
@@ -209,9 +211,15 @@ class Skin:
         from mathutils import Vector
         from mathutils.interpolate import poly_3d_calc
         q, _, i, _ = self.tree.find_nearest(self.M @ p); vs, ls, mat = self.tris[i]; w = poly_3d_calc([self.co[v] for v in vs], q)
-        n = self.N @ sum((self.me.corner_normals[l].vector * x for l, x in zip(ls, w)), Vector()); tex = self.tex[mat] if mat < len(self.tex) else None
+        n = self.N @ sum((self.turned[l] * x for l, x in zip(ls, w)), Vector()); tex = self.tex[mat] if mat < len(self.tex) else None
         if tex is None or (tex.px is not None and self.uv is None): return n.normalized(), None
         u = sum((self.uv.data[l].uv * x for l, x in zip(ls, w)), Vector((0, 0))) if tex.px is not None else (0, 0); return n.normalized(), tex.at(*u)
+    def corners(self, loops):
+        """the base colour at each of these corners of the mesh"""
+        import numpy as np
+        mat = np.zeros(len(self.me.loops), int)
+        for p in self.me.polygons: mat[p.loop_start:p.loop_start + p.loop_total] = p.material_index
+        grey = np.full(3, 0.5); return np.array([(lambda t: grey if t is None or (t.px is not None and self.uv is None) else t.at(*(self.uv.data[l].uv if t.px is not None else (0, 0))))(self.tex[mat[l]] if mat[l] < len(self.tex) else None) for l in loops])
     def texels(self):
         import numpy as np
         return np.concatenate([(t.px[::16, ::16].reshape(-1, 3) / 255 if t.px is not None else np.array([t.rgb] * 16)) for t in self.tex if t is not None and (t.px is not None or t.rgb is not None)] or [np.zeros((0, 3))])
@@ -226,6 +234,13 @@ class Patches:
         co = np.empty(3 * len(self.points)); self.points.foreach_get('co', co); self.co = co.reshape(-1, 3)
         q = o.data.polygons[0].vertices; self.across = q[3] - q[0]; n = len(o.data.vertices); cells = 2 if o['hh_face'] == 'lids' else 1
         self.grids = [np.arange(n)[i * n // cells:(i + 1) * n // cells].reshape(-1, self.across) for i in range(cells)]
+    def frame(self, g):
+        """grid g's middle, its half across, its half up and the way out of the face. face.py lays the grid evenly and then
+        moves each point out onto the face, so what bends it is that way"""
+        import numpy as np
+        P = self.co[g]; bend = np.concatenate([np.diff(P, 2, 0).reshape(-1, 3), np.diff(P, 2, 1).reshape(-1, 3)]); a, u = (P[0, -1] - P[0, 0]) / 2, (P[-1, 0] - P[0, 0]) / 2; out = np.cross(a, u); out /= np.linalg.norm(out)
+        if np.abs(bend).max() > 1e-3 * np.linalg.norm(a): way = np.linalg.svd(bend, full_matrices=False)[2][0]; out = way if way @ out > 0 else -way
+        return P.reshape(-1, 3).mean(0), a - (a @ out) * out, u - (u @ out) * out, out
     def at(self, g, x, y):
         """the place on grid g at x, y (0 to 1)"""
         r, c = y * (g.shape[0] - 1), x * (g.shape[1] - 1); i, j = min(int(r), g.shape[0] - 2), min(int(c), g.shape[1] - 2); a, b = r - i, c - j; P = self.co[g]
@@ -245,12 +260,13 @@ def sit(o, patches, skin):
     so they turn with the head"""
     import bpy, numpy as np
     from mathutils import Vector
-    want = np.zeros_like(patches.co)
+    want = np.zeros_like(patches.co); patches.planes = []
     for g in patches.grids:
-        P = patches.co[g]; mid = P.reshape(-1, 3).mean(0); out = Vector(np.cross(P[0, -1] - P[0, 0], P[-1, 0] - P[0, 0])).normalized()
+        P = patches.co[g]; mid, _, _, out = patches.frame(g); out = Vector(out)
         rim = np.concatenate([P[0], P[-1], P[1:-1, 0], P[1:-1, -1]]); at = np.concatenate([mid + (rim - mid) * k for k in (1.0, 1.3, 1.6)])
         got = [(p - mid, n) for p in at for n in [skin.near(Vector(p))[0]] if n.dot(out) > 0.6]      # (round the head's edge is not the face)
-        n = np.repeat([out], g.size, 0) if len(got) < 12 else np.c_[np.ones(g.size), P.reshape(-1, 3) - mid] @ even(np.array([[1, *d] for d, _ in got]), np.array([n for _, n in got]))
+        q = np.array([out, *np.zeros((3, 3))]) if len(got) < 12 else even(np.array([[1, *d] for d, _ in got]), np.array([n for _, n in got])); patches.planes.append((mid, q, np.array(out)))
+        n = np.c_[np.ones(g.size), P.reshape(-1, 3) - mid] @ q
         want[g.ravel()] = n / np.linalg.norm(n, axis=1)[:, None]
     h = bpy.data.objects.new('look-sit', o.data.copy()); t = h.data
     if t.shape_keys: h.shape_key_clear()
@@ -259,42 +275,79 @@ def sit(o, patches, skin):
     bpy.data.objects.remove(h); bpy.data.meshes.remove(t)
 
 
-def drape(o, patches):
-    """the lids' points drawn over the eye like a cloth: none lower than face.py put it, none in a dent between its neighbours,
-    so the lash line does not break where the eye's bulge ends"""
+def around(home, patches, g, skin):
+    """the body's points as grid g sees them: (their places from its middle, where on it, in half patches (across, up), the
+    unit direction out of the face, the matrix from the body's coordinates), in the face mesh's space"""
     import numpy as np
+    me = home.data; co = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('co', co); back = np.linalg.inv(np.array(skin.M)); mid, a, u, out = patches.frame(g)
+    d = co.reshape(-1, 3) @ back[:3, :3].T + back[:3, 3] - mid; x, y = d @ a / (a @ a), d @ u / (u @ u); return d, np.stack([x, y], -1), out, back
+
+
+def shut(home, o, patches, skin):
+    """a moulded eye goes with the blink: under a closed lid (hh_blink) the body's eye sinks behind the skin's own surface, taken
+    from the skin round it and carried on across, and the lid lies on that surface: flat on the face, not on the eye's bulge."""
+    import numpy as np
+    me = home.data; nor = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('normal', nor); move = np.zeros((len(me.vertices), 3))
+    form = lambda x, y: np.stack([np.ones(len(x)), x, y, x * x, x * y, y * y], -1)
     for g in patches.grids:
-        P = patches.co[g]; out = np.cross(P[0, -1] - P[0, 0], P[-1, 0] - P[0, 0]); out /= np.linalg.norm(out); low = P @ out; d = low.copy()
-        for _ in range(60): d[1:-1, 1:-1] = np.maximum(low[1:-1, 1:-1], (d[:-2, 1:-1] + d[2:, 1:-1] + d[1:-1, :-2] + d[1:-1, 2:]) / 4)
-        patches.co[g] = P + (d - low)[..., None] * out
-    patches.points.foreach_set('co', patches.co.ravel()); o.data.update()
+        d, q, _, _ = around(home, patches, g, skin); r = np.hypot(*q.T); mid, a, u, out = patches.frame(g); wide = 2 * np.linalg.norm(a); G = patches.co[g]
+        n = np.cross(G[0, -1] - G[0, 0], G[-1, 0] - G[0, 0]); n /= np.linalg.norm(n); e = a - (a @ n) * n; e /= np.linalg.norm(e) * wide / 2; k = np.cross(n, e)      # the skin's own slope there: the surface is a height over it
+        deep = d @ n; front = (nor.reshape(-1, 3) @ np.array(skin.N).T @ n > 0) & (np.abs(deep) < 0.8 * wide); ring = np.where(front & (r > 1.1) & (r < 1.8))[0]
+        f = even(form(d[ring] @ e, d[ring] @ k), deep[ring][:, None], 0.7, 4) if len(ring) > 23 else np.zeros((6, 1)); face = lambda p: (form(p @ e, p @ k) @ f)[:, 0]; lift = 0.012 * wide
+        sink = np.where((np.abs(deep) < 0.8 * wide) & (r < 0.97))[0]; down = np.minimum(0, face(d[sink]) - lift - deep[sink]) * np.clip((0.97 - r[sink]) / 0.10, 0, 1); move[sink] += down[:, None] * n
+        P = G.reshape(-1, 3) - mid; P = P + (WIDER - 1) * (P - (P @ out)[:, None] * out)
+        for _ in range(8): P = P + ((face(P) + lift - P @ n) / (out @ n))[:, None] * out          # each point out or in, never sideways: the drawing keeps its shape
+        patches.co[g] = (P + mid).reshape(G.shape)
+    patches.points.foreach_set('co', patches.co.ravel()); o.data.update(); key = None if me.shape_keys else home.shape_key_add(name='Basis', from_mix=False); key = home.shape_key_add(name='look_shut', from_mix=False)
+    co = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('co', co); key.data.foreach_set('co', (co.reshape(-1, 3) + move @ np.array(skin.M)[:3, :3].T).ravel())
+    drv = key.driver_add('value').driver; drv.type = 'AVERAGE'; v = drv.variables.new(); v.type = 'SINGLE_PROP'; v.targets[0].id_type, v.targets[0].id, v.targets[0].data_path = 'OBJECT', o, '["hh_blink"]'
+
+
+def calm(home, patches, skin):
+    """the skin right round a face mesh shaded as the mesh is: near a moulded eye or mouth a generated surface is dented, and the
+    dents would ring a closed lid. Only skin (its colour says), and less and less further out"""
+    import numpy as np
+    me = home.data; n = len(me.loops); vi = np.empty(n, int); me.loops.foreach_get('vertex_index', vi); nor = np.empty(3 * n); me.corner_normals.foreach_get('vector', nor)
+    R = np.array(skin.N); own = nor.reshape(-1, 3) @ R.T; own /= np.linalg.norm(own, axis=1)[:, None]      # in the face mesh's space
+    for g, (mid, q, _) in zip(patches.grids, patches.planes):
+        d, at, out, _ = around(home, patches, g, skin); far = np.hypot(*at.T); a = patches.frame(g)[1]
+        near = np.where((far < 1.9)[vi] & (np.abs(d @ out) < 1.2 * np.linalg.norm(a))[vi] & (own @ out > 0.1))[0]
+        if not len(near): continue
+        rgb = skin.corners(near); tone = np.median(rgb[far[vi[near]] > 1.1], axis=0) if (far[vi[near]] > 1.1).any() else rgb.mean(0)
+        w = np.clip((1.9 - far[vi[near]]) / 0.7, 0, 1) * np.clip((0.30 - np.linalg.norm(rgb - tone, axis=1)) / 0.10, 0, 1)
+        want = np.c_[np.ones(len(near)), d[vi[near]]] @ q; want /= np.linalg.norm(want, axis=1)[:, None]; own[near] += (want - own[near]) * w[:, None]
+    own /= np.linalg.norm(own, axis=1)[:, None]; nor = own @ np.linalg.inv(R).T; nor /= np.linalg.norm(nor, axis=1)[:, None]; me.normals_split_custom_set(nor.tolist())
 
 
 def redraw(o, patches, skin, gains):
     """the face mesh's images with a better skin behind the drawing: clean() for smooth art, open_up() for pixel art. Only the
-    skin takes the body's gains (balance()): teeth are white already"""
+    skin takes the body's gains (balance()): teeth are white already. Returns whether it is pixel art"""
     import numpy as np
     m = o.material_slots[0].material; tex = next((n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE' and n.image), None)
-    if tex is None: return
+    if tex is None: return False
     w, h = tex.image.size; n = len(o['hh_images']) if o['hh_face'] == 'mouth' else len(patches.grids); cw = w // n
     px = np.empty(w * h * 4, np.float32); tex.image.pixels.foreach_get(px); px = px.reshape(h, w, 4); pixel = tex.interpolation == 'Closest'
     for i in range(n):
         cell = px[:, i * cw:(i + 1) * cw]
-        drawn = open_up(cell, patches, patches.grids[i % len(patches.grids)], skin) if pixel else clean(cell)
+        drawn = open_up(cell, patches, patches.grids[i % len(patches.grids)], skin) if pixel else clean(cell, WIDER if o['hh_face'] == 'lids' else 1.0)
         if drawn is not None: cell[..., :3] *= 1 + (np.array([srgb(1 / g) for g in gains]) - 1) * drawn[..., None]
-    im = tex.image.copy(); im.name = tex.image.name + '-look'; im.pixels.foreach_set(px.ravel()); im.update(); im.pack(); tex.image = im
+    im = tex.image.copy(); im.name = tex.image.name + '-look'; im.pixels.foreach_set(px.ravel()); im.update(); im.pack(); tex.image = im; return pixel
 
 
-def clean(cell):
-    """smooth art (h, w, rgba), in place: the skin behind the drawing is the colours round the image's edge, evened out over it,
+def clean(cell, wider=1.0):
+    """smooth art (h, w, rgba), in place, the drawing `wider` times smaller in it: the skin behind the drawing is the colours round the image's edge, evened out over it,
     not the face map's cells, which carry specks of the painted eye or mouth, and it fades out round, so no square is seen.
     Returns how far each pixel is the drawing's"""
     import numpy as np
     h, w = cell.shape[:2]; y, x = np.mgrid[0:h, 0:w]; u, v = x / w - 0.5, y / h - 0.5; X = np.stack([np.ones_like(u), u, v], -1)
     ring = (np.maximum(abs(u), abs(v)) > 0.36) & (cell[..., 3] > 0.5)
     if ring.sum() < 12: return None
-    skin = X @ even(X[ring], cell[ring][:, :3], 0.8, 4); away = cell[..., :3] - skin; drawn = np.clip((np.linalg.norm(away, axis=-1) - 0.30) / 0.15, 0, 1); cell[..., :3] = skin + away * drawn[..., None]
-    fade = np.clip((1.0 - np.hypot(2 * u, 2 * v)) / 0.16, 0, 1); cell[..., 3] = np.minimum(cell[..., 3], np.maximum(drawn, fade * fade * (3 - 2 * fade))); return drawn
+    q = even(X[ring], cell[ring][:, :3], 0.8, 4); skin = X @ q; away = cell[..., :3] - skin; drawn = np.clip((np.linalg.norm(away, axis=-1) - 0.30) / 0.15, 0, 1); cell[..., :3] = skin + away * drawn[..., None]
+    if wider > 1:
+        r, c = (v + 0.5 for v in ((wider * v * h, wider * u * w))); r, c = r + h / 2 - 0.5, c + w / 2 - 0.5; inside = (r > 0) & (c > 0) & (r < h - 1) & (c < w - 1); r, c = np.clip(r, 0, h - 1.001), np.clip(c, 0, w - 1.001)
+        i, j = r.astype(int), c.astype(int); a, b = (r - i)[..., None], (c - j)[..., None]; both = np.dstack([away * drawn[..., None], drawn])
+        got = ((1 - a) * ((1 - b) * both[i, j] + b * both[i, j + 1]) + a * ((1 - b) * both[i + 1, j] + b * both[i + 1, j + 1])) * inside[..., None]; cell[..., :3] = np.clip(X * (1, wider, wider) @ q + got[..., :3], 0, 1); drawn = got[..., 3]; cell[..., 3] = 1.0
+    fade = np.clip((1.0 - np.hypot(2 * u, 2 * v)) / 0.10, 0, 1); cell[..., 3] = np.minimum(cell[..., 3], np.maximum(drawn, fade * fade * (3 - 2 * fade))); return drawn
 
 
 def open_up(cell, patches, g, skin):
@@ -327,7 +380,7 @@ def painted_eyes(patches, skin, M, key):
     from mathutils import Vector
     out = []
     for g in patches.grids:
-        P = patches.co[g]; c = Vector((P[0, 0] + P[-1, -1]) / 2); a, u = Vector(P[0, -1] - P[0, 0]) / 2 / LID_GROW, Vector(P[-1, 0] - P[0, 0]) / 2 / LID_GROW
+        c, a, u, _ = (Vector(v) for v in patches.frame(g)); a, u = a / LID_GROW, u / LID_GROW
         own = [skin.near(Vector(patches.at(g, 0.5 + 0.28 * x, 0.5 + 0.28 * y)))[1] for x in np.linspace(-1, 1, 9) for y in np.linspace(-1, 1, 9) if x * x + y * y < 1]
         if any(rgb is None or min(rgb) > 0.72 for rgb in own): continue
         side = 1.0 if a.dot(key) >= 0 else -1.0; R = M.to_3x3(); axis = lambda v: (R @ v) / (R @ v).length_squared
@@ -415,10 +468,11 @@ def dress(style, L, meshes, height):
         gains = balance(np.concatenate([(skin if b is home else Skin(b)).texels() for b in body]), mt['white_balance'])
     for o in cards:
         M = home.matrix_world.inverted() @ o.matrix_world; skin.place(M); patches = Patches(o)
-        if o['hh_face'] == 'lids': drape(o, patches)
-        sit(o, patches, skin); redraw(o, patches, skin, gains)
         if o['hh_face'] == 'lids' and mt['shader'] == 'toon':
             eyes = painted_eyes(patches, skin, M, o.matrix_world.to_3x3().inverted() @ L['key_from']); home.add_rest_position_attribute = True
+        pixel = redraw(o, patches, skin, gains)
+        if o['hh_face'] == 'lids' and not pixel: shut(home, o, patches, skin)
+        sit(o, patches, skin); calm(home, patches, skin)
     mine = {}
     for o in body + cards:          # (on copies: another character may wear the same material)
         for sl in o.material_slots:

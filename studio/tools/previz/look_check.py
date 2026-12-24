@@ -81,7 +81,11 @@ def measure(px, what):
     h, w = px.shape[:2]; gh, gw = what.shape; big = what[np.minimum(np.arange(h) * gh // h, gh - 1)][:, np.minimum(np.arange(w) * gw // w, gw - 1)]; lum = px @ np.array([0.2126, 0.7152, 0.0722]); k = max(1, w // gw)
     skin = big == 3; blown = float((px[skin].max(1) >= 250 / 255).mean()) if skin.any() else None; pool = lum[:h // k * k, :w // k * k].reshape(h // k, k, w // k, k).mean((1, 3))      # (evened to the grid: not the dither's grain)
     fine = np.maximum(0, np.abs(4 * pool[1:-1, 1:-1] - pool[:-2, 1:-1] - pool[2:, 1:-1] - pool[1:-1, :-2] - pool[1:-1, 2:]) - 0.004); inner = big[k // 2::k, k // 2::k][:h // k, :w // k][1:-1, 1:-1]
-    detail = float(fine[inner == 0].mean() / max(1e-6, fine[inner >= 2].mean())) if (inner == 0).any() and (inner >= 2).any() else None
+    def within(m, k=4):       # (well inside: the head's own edge is neither's detail)
+        for _ in range(k): m = m & np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1)
+        return m
+    back, face = within(inner == 0), within(inner >= 2)
+    detail = float(fine[back].mean() / max(1e-6, fine[face].mean())) if back.any() and face.any() else None
     small = lum[(np.arange(gh) * h // gh)[:, None] + h // gh // 2, np.arange(gw) * w // gw + w // gw // 2]; diffs = []
     for y in range(gh):
         row = what[y]
