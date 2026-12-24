@@ -4,7 +4,8 @@ clip at the path's speed, 1.0x), wags its tail over the walk (act('wag'), the ov
 it has no turn clip), sits, looks to the north (look_at by its Head bone), and stands again. The film is this folder's film.json (the yard L01),
 copied into the film when it has none. Without a pin DOG is the stand-in from its bounds (figure(own=True, size=...)).
     python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/examples/own-rig/g_dog.py -- --film <film> \\
-        [--beauty draft] [--check | --facts | --res 270] [--feet] [--try <refusal>]
+        [--beauty draft] [--check | --facts | --res 270] [--feet] [--try <refusal>] [--walk-only]
+--walk-only leaves out the wag and the sit, for a dog that has no clip for them (#96's Hyper3D dog: idle, walk, run).
 --feet prints the walk's FEET line (feet.py) and stops; --stall its STALL line (a frame held at the loop's wrap).
 The film (the golden's too: fixtures/golden/g_dog.json), made the same each time, from the studio folder through the runner:
     blender --script tools/blender/fixtures/own-rig/quad.py -- --out <film>/cast/C01-quad/model/source [--short]
@@ -44,11 +45,14 @@ if TRY in ('kneel', 'reach', 'head_turn', 'hands', 'grip', 'fetch', 'lie', 'seat
 elif TRY:
     sys.exit('g_dog: --try %s is not one of the refusals' % TRY)
 
+WALK_ONLY = has('--walk-only')
 stand(dog, 0.0, loc=A, facing=0)                           # facing east, down the yard
 walk(dog, [A, B], 1.0, 9.0)                                 # 4 m in 8 s: 0.5 m/s, its clip's own speed
-act(dog, 3.0, 'wag', 7.0)                                   # the tail over the walk
+if not WALK_ONLY:
+    act(dog, 3.0, 'wag', 7.0)                               # the tail over the walk
 turn(dog, 9.5, 10.5, 90)                                    # to face north (no turn clip: its walk, shuffled)
-sit(dog, 11.0, B)                                           # on the floor where it stands
+if not WALK_ONLY:
+    sit(dog, 11.0, B)                                       # on the floor where it stands
 look_at(dog, 12.0, (5.2, 4.5, 0.9))                         # to the north, by its Head bone
 stand(dog, 13.0)
 
