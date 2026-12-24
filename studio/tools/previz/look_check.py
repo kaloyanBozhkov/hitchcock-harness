@@ -1,12 +1,12 @@
 """The look, checked: stills of one of a film's characters in the film's style, close in the film's ratio, and the numbers a look
 is held to (#17). A Blender script, run through the slot wrapper:
     .venv/bin/python tools/previz/blender_run.py tools/previz/look_check.py -- --film <film> --beauty draft|final
-        [--who ANNA] [--shots close,turned,chest] [--faces rest,open,blink] [--behind mint|light|dark|sky|'r,g,b[/r,g,b]']
+        [--who ANNA] [--shots close,turned,chest] [--faces rest,open,blink] [--behind mint|light|dark|sky|r,g,b[:r,g,b]]
         [--light <compass>[:r,g,b]] [--set materials.saturation=1;...] [--res 540] [--samples 16] [--times 16,64] [--name look]
 --who: the character's tag (default the first one blender/cast.json pins). --faces: the mouth's image by name, or rest, open (the
 widest there is) and blink. --behind: a plain colour behind, one or top/bottom (linear; the set of backgrounds is kit/backdrop.py's).
 --light: where a background's light would come from, and its colour. --set: the frozen style's keys changed for this run only.
---times: seconds a frame at each number of samples, on the first shot, rendered as a take is.
+--times: seconds a frame at each number of samples, on the first shot, rendered as a take is; the still at each is kept, <name>-<n>samples.png.
 Writes previz/LOOK/beauty/check/<name>-<shot>-<face>.png, <name>.png (all of them in a row, a row a shot) and <name>.json, and
 prints one line a still. The numbers (LIMITS), read off each still where a ray through the pixel says what it shows:
     blown       the share of the face's skin with a channel at 250 or more of 255
@@ -33,7 +33,7 @@ GRID = 270              # the rays across the frame
 
 def colours(s):
     if s in BEHIND: return BEHIND[s]
-    a, _, b = s.partition('/'); a = tuple(float(x) for x in a.split(',')); return a, tuple(float(x) for x in b.split(',')) if b else a
+    a, _, b = s.partition(':'); a = tuple(float(x) for x in a.split(',')); return a, tuple(float(x) for x in b.split(',')) if b else a
 
 
 def behind(B):
@@ -156,7 +156,8 @@ def main():
         S.sc.camera = SHOTS[0]['obj']; S.sc.eevee.taa_render_samples = s; S.sc.render.filepath = os.path.join(od, 'time-'); S.sc.frame_start, S.sc.frame_end = 1, 1
         bpy.ops.render.render(animation=True); S.sc.frame_end = TIMED; t = time.time(); bpy.ops.render.render(animation=True); t = (time.time() - t) / TIMED
         png = time.time(); bpy.data.images['Render Result'].save_render(os.path.join(od, 'time-0001.png')); png = time.time() - png
-        for f in range(1, TIMED + 1): os.remove(os.path.join(od, 'time-%04d.png' % f))
+        os.replace(os.path.join(od, 'time-0001.png'), os.path.join(od, '%s-%dsamples.png' % (name, s)))
+        for f in range(2, TIMED + 1): os.remove(os.path.join(od, 'time-%04d.png' % f))
         times[s] = dict(frame=round(t, 3), png=round(png, 3)); print('LOOK TIME %d samples, %dx%d: %.2f s a frame, %.2f s of it writing the PNG' % (s, *B.size, t, png))
     with open(os.path.join(od, name + '.json'), 'w') as fh: json.dump(dict(who=who, style=dict(id=B.style['id'], version=B.style['version']), changed=changes, size=list(B.size), samples=B.samples, look=B.look, background=B.background, limits=LIMITS, stills=out, times=times), fh, indent=1)
     print('LOOK %s: %s' % ('ok' if ok else 'fail', os.path.join(od, name + '.png'))); sys.exit(0 if ok else 1)

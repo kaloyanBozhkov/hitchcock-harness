@@ -27,6 +27,7 @@ import math
 
 __all__ = []
 LIT = 0.92              # a face turned to the lens shows its texture's colour times this, at key_power 1
+GLOSS = 0.74            # the same with the model's own materials, which shine on top of it
 # each rig's key: degrees to the side of the lens and up, and the sun's width with hard and with soft shadows
 RIGS = {'sun_sky': dict(side=32, up=36, hard=0.5, soft=8), 'three_point': dict(side=42, up=35, hard=3, soft=18),
         'soft_key': dict(side=34, up=34, hard=5, soft=30)}
@@ -89,7 +90,7 @@ def levels(style, light=None):
     li, m = style['lighting'], style['materials']; rig = RIGS[li['rig']]; light = light or {}
     tint = full(light.get('rgb') or (1, 1, 1)); sky = [(1 + x) / 2 for x in even_light(li['world'])]
     if light.get('fill'): sky = [(a + b) / 2 for a, b in zip(sky, [(1 + x) / 2 for x in even_light(light['fill'])])]
-    top = LIT * li['key_power']; fill = li['fill_ratio']
+    top = (LIT if m['shader'] != 'principled' else GLOSS) * li['key_power']; fill = li['fill_ratio']
     front = math.cos(math.radians(rig['up'])) * math.cos(math.radians(rig['side']))      # how square a face to the lens is to the key
     behind = light.get('behind'); rim = m['toon']['rim'] * (1.0 if behind is None else 1.4 - 0.8 * min(1.0, max(0.0, behind)))
     key = top / (front + fill) if m['shader'] != 'toon' else 1.0
@@ -407,7 +408,7 @@ def light(style, given):
     at = (given or {}).get('compass'); at = front + rig['side'] if at is None else float(at); side = 1 if (at - front + 180) % 360 - 180 > 0 else -1
     k = sun('look-key', at, rig['up'], math.pi * L['key'], (1, 1, 1) if toon else L['tint'], rig[li['shadows']]); k.data.shadow_maximum_resolution = 0.0004        # m: a face's own shadows, close, without teeth
     if li['rig'] == 'three_point' and not toon:
-        sun('look-fill', front - side * 50, 15, math.pi * L['ambient'] * 0.6, L['sky'], 40); sun('look-rim', at + 180, 35, math.pi * L['key'] * 0.8, L['tint'], 10)
+        sun('look-fill', front - side * 50, 15, math.pi * L['ambient'], L['sky'], 40); L['ambient'] *= 0.38; sun('look-rim', at + 180, 35, math.pi * L['key'] * 0.8, L['tint'], 10)
     nt = S.sc.world.node_tree; seen = nt.nodes['Background']; seen.inputs['Color'].default_value = (*li['world'], 1); seen.inputs['Strength'].default_value = 1.0
     amb = nt.nodes.new('ShaderNodeBackground'); amb.inputs['Color'].default_value = (*L['sky'], 1); amb.inputs['Strength'].default_value = L['ambient']      # what lights is not what is seen
     ray, mx = nt.nodes.new('ShaderNodeLightPath'), nt.nodes.new('ShaderNodeMixShader')
@@ -437,7 +438,8 @@ def outline(style, meshes, height):
     push = node('ShaderNodeVectorMath', 'SCALE', _0=new('GeometryNodeInputNormal').outputs[0], Scale=node('ShaderNodeMath', 'MULTIPLY', _0=far.outputs['Value'], _1=wide.outputs[0]).outputs[0])
     away = node('ShaderNodeVectorMath', 'SCALE', _0=node('ShaderNodeVectorMath', 'NORMALIZE', _0=node('ShaderNodeVectorMath', 'SUBTRACT', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location']).outputs[0]).outputs[0])
     away.inputs['Scale'].default_value = FOLD * height; push = node('ShaderNodeVectorMath', 'ADD', _0=push.outputs[0], _1=away.outputs[0])        # straight back from the lens: the line stays where it is
-    shell = node('GeometryNodeSetMaterial', Geometry=node('GeometryNodeFlipFaces', Mesh=node('GeometryNodeSetPosition', Geometry=shape.outputs['Geometry'], Offset=push.outputs[0]).outputs[0]).outputs[0])
+    bare = node('GeometryNodeRemoveAttribute', Geometry=node('GeometryNodeSetPosition', Geometry=shape.outputs['Geometry'], Offset=push.outputs[0]).outputs[0]); bare.inputs['Pattern Mode'].default_value = 'Wildcard'; bare.inputs['Name'].default_value = '*'      # (the body's normals and UVs, a second time a frame, for nothing)
+    shell = node('GeometryNodeSetMaterial', Geometry=node('GeometryNodeFlipFaces', Mesh=bare.outputs[0]).outputs[0])
     shell.inputs['Material'].default_value = m; link(shell.outputs[0], new('NodeGroupOutput').inputs[0])
     for _, i, t0, t1 in PLAN:       # the line's width a metre from the lens, for the lens of each shot (every frame of a zoom)
         zoom = 'diag' in (SHOTS[i]['move'] or {})
@@ -499,6 +501,7 @@ def apply(B):
     style, r, mt = B.style, B.style['render'], B.style['materials']; bad = refusals(style)
     if bad: raise Refused('the film\'s style asks what the look cannot do:\n' + '\n'.join('  ' + b for b in bad))
     vs = S.sc.view_settings; vs.view_transform = r['view_transform']; vs.look = r['look']; S.sc.render.filter_size = r['filter_px']; S.sc.render.use_motion_blur = r['motion_blur']
+    if vs.exposure: print('previz kit: WARN the scene\'s exposure is %g: the look lights for 0, and this lifts or sinks the whole picture' % vs.exposure)
     L = light(style, (B.background or {}).get('light')); who = {tag: dress(style, L, M['meshes'], M['data'].get('height') or 1.0) for tag, M in B.models.items()}
     if mt['shader'] != 'principled':
         theirs = {s.material for M in B.models.values() for o in M['meshes'] for s in o.material_slots}
