@@ -860,7 +860,7 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   All five pass with extents, none `out_of_reach`. **The chibis float face down**, 0.08 and 0.10 m, past the 0.018 m that
   prints the WARN: the turned head's box rests on its corner, not on the head's round surface (`body.extent_corners()`,
   every path's). A closer shape is #123. The other three float 0.02 to 0.04 m in some lies, with the same WARN, as the
-  kit's own rigs do (blocky-tripo's side lies 0.035, cute-v2's front 0.030).
+  kit's own rigs do (blocky-tripo's side lies 0.036, cute-v2's front 0.030).
 
   Meshy's weights stretch the seat and the arms well past path B's limits at the sit and the reach, as
   path D on Meshy's joints showed: the rig sheet is the owner's card. The M0 scene (`spike/rig_scene.py`, BAKER pinned
