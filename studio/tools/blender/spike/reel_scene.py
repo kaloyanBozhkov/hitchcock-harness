@@ -5,6 +5,8 @@ Through the slot wrapper (or the Mac runner):
     tools/previz/blender_run.py tools/blender/spike/reel_scene.py -- --beauty draft --version <model/vN folder>
         --cues <cues.json> --audio <line.wav> --out <clip.mp4> [--look '{"key": 2.0}'] [--stills 1,30,60]
 
+    ... -- --sheet <clip.mp4>      only <clip>-sheet.png: every second frame of a finished clip, decoded, 10 in a row
+
 LOOKS holds each style's numbers; --look changes some for one run. --stills renders those frames only, for a quick check.
 Writes <out> (H.264, AAC), <out>-f<N>.png for four telling frames, and <out>.json: the seconds a frame and, on each of
 those frames, the share of face skin with a colour channel at 250 or more (skin: the texture's own colour, unlit, within
@@ -294,6 +296,12 @@ def pixels(path):
     return px
 
 
+def sheet(clip):
+    ff = shutil.which('ffmpeg') or '/opt/homebrew/bin/ffmpeg'
+    subprocess.run([ff, '-y', '-loglevel', 'error', '-i', clip, '-vf', r'select=not(mod(n\,2)),scale=192:-2,tile=10x6',
+                    '-frames:v', '1', '-update', '1', clip[:-4] + '-sheet.png'], check=True)
+
+
 def main():
     import rig
     from bpy_extras.object_utils import world_to_camera_view
@@ -421,4 +429,4 @@ def main():
     print('reel: ' + json.dumps({k: made[k] for k in ('frames', 's_per_frame', 'face_skin')}))
 
 
-main()
+sheet(os.path.abspath(arg('--sheet'))) if '--sheet' in ARGV else main()
