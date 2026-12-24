@@ -354,13 +354,23 @@ async function main(): Promise<void> {
   const startsPicked = starts().length;
   await picked.setModel('opus');
   check('picked: Opus in the header: she starts at once on it, same session, though the accounts are still marked', await until(() => starts().length === startsPicked + 1) && starts()[startsPicked].model === 'opus' && !!starts()[startsPicked].resume, starts().slice(startsPicked));
-  check('picked: the thread says so, and the limit offer ends', said()[2] === 'Alma resumes on the Opus model · picked while every account was at its limit' && !lastTurnHitLimit(picked.liveEvents()), said());
+  check('picked: the thread says so, and the limit offer ends', /^Alma resumes on the Opus model · picked at \d{1,2}:\d{2}:\d{2} [ap]m, while every account was at its limit$/.test(said()[2]) && !lastTurnHitLimit(picked.liveEvents()), said());
   check('picked: what was cut off first, then the waiting message', await until(() => lines().at(-1)?.text === 'sent while she waits') && /Alma resumes on the Opus model .*\nYour last turn was cut off/.test(lines().at(-2)?.text ?? ''), lines().slice(-2));
   await until(() => !picked.busy);
   await picked.send(`#limit:${far}`);
   check('picked: refused on the new model too: she waits again, no loop', await until(() => said().at(-1)!.startsWith('Both accounts are at their limit') && !picked.alive), said());
   await sleep(500);
   check('…one start for the one pick', starts().length === startsPicked + 1);
+  await picked.setModel('');
+  check('picked: Default: "the default model"', await until(() => /^Alma resumes on the default model · /.test(said().at(-1)!)), said());
+  await until(() => !picked.busy);
+  await picked.send(`#limit:${far}`);
+  await until(() => said().at(-1)!.startsWith('Both accounts are at their limit') && !picked.alive);
+  await picked.setModel('opus');
+  await until(() => !picked.busy);
+  const shown = mergeEvents((await readHistory(repo, SID, acc.claudeHome('picked-film'))).events, picked.liveEvents());
+  check('picked: Opus a second time is a line of its own, once each in the history too, and no limit offer once it got through',
+    shown.filter((e) => e.kind === 'system' && e.text.startsWith('Alma resumes on the Opus model')).length === 2 && !lastTurnHitLimit(shown), shown.flatMap((e) => (e.kind === 'system' ? [e.text] : [])));
   stopOwnAlmas();
 
   // ---- the setting unset: no switch, as before

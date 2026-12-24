@@ -6,9 +6,9 @@
 #  - on a thread on Blender (a Blender film, the library thread), an agent that builds in Blender runs on the film's own
 #    model, whatever the call says: the thread header's choice, else BLENDER_DEFAULT. Such an agent is known by the
 #    whole job in its name, "<job> · <target>" (recipes/dispatch.md): one of BLENDER_JOBS and nothing more, so a job
-#    not listed ("scene prompts", "previz qc") keeps the model it was sent with. The two variables that say where the choice is kept are
-#    set on those threads only (src/server/claude/model.ts), and the file is read at each call, so a change in the
-#    header needs no restart.
+#    not listed ("scene prompts", "previz qc") keeps the model it was sent with. The two variables that say where the
+#    choice is kept are set on those threads only (src/server/claude/model.ts), and the file is read at each call, so a
+#    change in the header needs no restart.
 # The tool is "Agent" (Claude Code 2.1.346; "Task" is its old name, matched too), its flag the boolean
 # run_in_background (both seen in a real hook input), its model an alias. A sub-agent's own calls (the hook input carries
 # agent_id) are left as they are. Prints nothing (no change) when nothing changes; any error is a no-op, never a refusal.

@@ -217,6 +217,11 @@ async function unit(): Promise<void> {
     let err: unknown;
     try { await c.mirror('f').send('hello'); } catch (e) { err = e; }
     check('3 · a keeper that does not answer: KeeperUnavailable within the wait, in the words every caller shows ("…the message was not sent")', err instanceof K.KeeperUnavailable && Date.now() - t0 < 9000 && err.message.startsWith(K.NOT_SENT_WORDS) && K.NOT_SENT_WORDS.includes('not sent'), String(err));
+    // a page that opens then: the session id waits for a keeper once, and the info after it not again
+    await c.mirror('f').currentSessionId();
+    const t1 = Date.now();
+    const info = await c.mirror('f').freshInfo();
+    check('3 · ... a page\'s info after that wait is what is known, at once', info.keeper === 'reconnecting' && Date.now() - t1 < 500, { ms: Date.now() - t1, info });
     check('3 · ... and no keeper was started for that folder', !existsSync(path.join(dir, 'keeper', 'keeper.cjs')));
     c.close();
     silent.close();

@@ -118,7 +118,7 @@ function blenderModelWords(): string {
   const follow = process.env.HARNESS_ALMA_PERMISSIONS === 'ask'
     ? 'Alma follows it; with HARNESS_ALMA_PERMISSIONS=ask her helpers run on the model she names for them'
     : 'Alma and her helpers that build in Blender follow it';
-  return `Blender work runs on ${model}, the most capable model, or on ${fallback} while ${model} is busy or not on your plan. Pick another at the top of a thread and ${follow}. ${model}'s own usage limit is not covered: when she stops on it, pick ${fallback} there.`;
+  return `Blender work runs on ${model}, the most capable model, or on ${fallback} while ${model} is busy or not on your plan. Pick another at the top of a thread and ${follow}. If ${model}'s own usage limit stops her, pick ${fallback} there.`;
 }
 
 /** `fresh`: Blender's facts are read again rather than taken from their ten-minute keep (the Blender row's Check). */

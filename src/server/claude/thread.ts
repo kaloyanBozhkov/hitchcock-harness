@@ -25,9 +25,10 @@ export async function knownThread(film: string, find: (slug: string) => Promise<
   return !!(await find(film));
 }
 
-export async function threadHistory(film: string): Promise<{ events: ThreadEvent[]; warnings: string[] }> {
+/** `known`: the session id, when the caller has just asked for it (with the keeper away, asking waits for it). */
+export async function threadHistory(film: string, known?: string): Promise<{ events: ThreadEvent[]; warnings: string[] }> {
   const alma = almaOf(film);
-  const sessionId = await alma.currentSessionId();
+  const sessionId = known ?? (await alma.currentSessionId());
   const live = alma.liveEvents();
   if (!sessionId) return { events: live, warnings: [] };
   const h = await readHistory(alma.cwd, sessionId, claudeHome(film));
@@ -46,7 +47,8 @@ export async function threadHistory(film: string): Promise<{ events: ThreadEvent
 
 export async function threadInfo(film: string): Promise<ThreadInfo> {
   const alma = almaOf(film);
-  const h = (await alma.currentSessionId()) ? await threadHistory(film) : undefined;
+  const sessionId = await alma.currentSessionId();
+  const h = sessionId ? await threadHistory(film, sessionId) : undefined;
   // last: what the page is told is what is known when the answer goes out
   const info = await alma.freshInfo();
   return h ? { ...info, messageCount: h.events.filter((e) => e.kind === 'user').length } : info;

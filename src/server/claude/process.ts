@@ -742,11 +742,14 @@ export class AlmaSession {
     if (this.waitTimer && !this.switching && this.runsOn !== was) {
       clearTimeout(this.waitTimer);
       this.waitTimer = null;
-      this.postLine(modelResumedLine(ALMA_MODELS.find((m) => m.id === this.runsOn)?.label ?? this.runsOn));
+      this.postLine(modelResumedLine(ALMA_MODELS.find((m) => m.id && m.id === this.runsOn)?.label ?? 'default'));
       this.pump();
     } else if (this.child && !this.closing) {
+      const child = this.child;
       const r = await this.sendControl(this.runsOn ? { subtype: 'set_model', model: this.runsOn } : { subtype: 'set_model' });
-      if (!r.ok) {
+      if (this.child !== child) {
+        // it ended before it answered: nothing is left to close, and the next start is on the new model
+      } else if (!r.ok) {
         if (this.busy || this.tasks.running().length) this.restartWhenIdle = true;
         else { this.closing = true; this.child?.stdin.end(); }
       } else if (!!this.onFallback !== this.wantsFallback) {
@@ -759,8 +762,8 @@ export class AlmaSession {
   }
   private restartWhenIdle = false;
 
-  /** A change that needs a new process (the model the CLI would not switch to, the fallback model, the reserve switch) waits for a
-   *  moment with no turn in flight and no background job running; then stdin is closed, the CLI finishes and exits,
+  /** A change that needs a new process (the model the CLI would not switch to, the fallback model, the reserve switch) waits
+   *  for a moment with no turn in flight and no background job running; then stdin is closed, the CLI finishes and exits,
    *  and the next message resumes the same session (--resume) with the new arguments and environment. */
   private restartIfIdle(): void {
     if (!this.restartWhenIdle || this.inFlight || this.tasks.running().length || (this.bgCount ?? 0) > 0 || !this.child || this.closing) return;

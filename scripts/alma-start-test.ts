@@ -50,7 +50,7 @@ process.env.HARNESS_DRIVE_ROOT = path.join(repo, 'assets');
 process.env.HARNESS_LIBRARY = path.join(repo, 'assets', 'library');
 
 writeFileSync(bin, `#!/usr/bin/env node
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 const sid = 'sid-' + process.pid;
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== '_' && k !== 'ALMA_START_DUMP' && k !== 'OLDPWD' && k !== 'PWD' && k !== 'SHLVL').sort());
@@ -58,6 +58,7 @@ appendFileSync(process.env.STANDIN_LOG, JSON.stringify({ argv: process.argv.slic
 createInterface({ input: process.stdin }).on('line', (l) => {
   const m = JSON.parse(l);
   if (m.type === 'control_request') {
+    if (existsSync(process.env.STANDIN_LOG + '.exits')) process.exit(0); // it ends without an answer
     appendFileSync(process.env.STANDIN_LOG + '.control', JSON.stringify(m.request) + '\\n');
     return process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } }) + '\\n');
   }
@@ -319,8 +320,11 @@ async function main(): Promise<void> {
   check('header · Default: the entry gone, the running CLI told Fable, not its own setting', !('alma-start-blender' in saved()) && told()?.model === 'fable', told());
   check('header · …and, started without the fallback, she ends once idle', await until(() => !alma.alive));
   check('header · the next start is on Fable with its fallback, the session resumed', (await next()) === DEFAULT && starts().at(-1)!.argv.includes('--resume'), starts().at(-1)!.argv.filter((x) => x.length < 200));
+  writeFileSync(`${log}.exits`, '');
+  await alma.setModel('opus');
+  rmSync(`${log}.exits`);
+  check('header · the CLI ended before it answered the change: the next message still starts her, on the new model', !alma.alive && (await next()) === '--model opus', modelOf(starts().at(-1)!));
   await alma.setModel('sonnet');
-  await until(() => !alma.alive);
   const { setAlmaModel } = await import('../src/server/claude/model');
   await setAlmaModel('alma-start-g', 'opus');
   const hf = await startWith('alma-start-g', ALL_OFF);
