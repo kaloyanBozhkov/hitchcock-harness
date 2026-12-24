@@ -94,7 +94,7 @@ walk.foot_turn_after (reported): the largest frame-to-frame turn of a foot again
 walk, as its feet blend back to the sit's (a snap would be the walk's whole foot pitch in one frame). The grey figures'
 level feet stand 2 to 4 mm above the floor in the walk (walk.lowest_point +0.002 to +0.004): their foot parts' rest pose,
 not a fault.
-It writes <film>/previz/FIGCHK-<name>/figure-check.json (each measure: value, limit, pass), the facts, and six stills
+It writes <film>/previz/FIGCHK-<name>/figure-check.json (each measure: value, limit, pass), the facts (a beauty run's in beauty/), and six stills
 (sheet-<pose>.png: stand, walk, sit, reach, look, kneel) tiled 3 by 2 in rig-sheet.png, and prints FIGURE CHECK PASS or
 FAIL <n failed> (exit 1); out_of_reach measures are named, and pass."""
 import datetime, json, math, os, shutil, statistics, sys, time
@@ -107,7 +107,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 from kit import *  # noqa: F401,F403
-from kit import body, core, output, cast as kcast
+from kit import beauty, body, core, output, cast as kcast
 import face as faces, meshfit, model as models, rig as rigs
 from kit.figures import FIGS, _body, _lowest, remove_figure
 from kit.cameras import fill_of
@@ -330,7 +330,7 @@ try:
     run(moves=[dict(who='BAKER', what='walks to the chair, sits, reaches for the cup', t=[0.3, 5.2])])
 except SystemExit as e:
     if e.code not in (0, None): raise
-with open(os.path.join(S.outdir, '%s-facts.json' % S.gen)) as fh: FACTS = json.load(fh)
+with open(os.path.join(beauty.out_dir(), '%s-facts.json' % S.gen)) as fh: FACTS = json.load(fh)
 
 
 # ---------------------------------------------------------------- the measures (world metres)

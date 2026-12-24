@@ -120,7 +120,8 @@ async function stageOf(dir: string, delivered: boolean): Promise<Stage | undefin
     if (await has(lay, /\.jobid$|-take\w*-\d+p\.mp4$/, 2)) return (await has('cut', VIDEO_RE, 1)) ? 9 : 7;
     if (await has(lay, /-prompt-v\d+.*\.txt$/, 2)) return 6;
   }
-  if (await has('previz', /\.mp4$/, 2)) return 5;
+  // (never a Blender film's own render, previz/<G>/beauty/<G>-beauty-<n>.mp4: kit/beauty.py)
+  if (await has('previz', /^(?!.*-beauty-\d+\.).*\.mp4$/, 2)) return 5;
   if (await has('locations', /master.*\.(png|jpe?g)$/i, 2)) return 4;
   if (await has('elements', /\.mp4$/, 3)) return 3;
   if (await has('cast', /\.(png|jpe?g)$/i, 2)) return 2;

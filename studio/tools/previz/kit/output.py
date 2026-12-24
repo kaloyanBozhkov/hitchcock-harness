@@ -12,20 +12,24 @@
   hands in use out of frame or covered)
   --shots-file                only write the generation's shots file
   --build                     only build the scene (with setup(reuse=True): and save it for the next runs); prints BUILD DONE
-  (none)                      the take: frames -> OUTDIR/<G>-previz-take-N.mp4 (+ .json: shots, shot_plan, moves, lines; in beauty
-                              mode rigs: each baked rig's follow and keys digest) + .blend; the shots file
+  (none)                      the take: frames -> OUTDIR/<G>-previz-take-N.mp4 (+ .json: shots, shot_plan, moves, lines) + .blend;
+                              the shots file
   --grey (with any mode) every surface one grey, every light white; --res <short side> --samples <n> --exposure <EV>
 In beauty mode (--beauty draft|final) each mode but --build first bakes every bound rig of its own to keys, once (kit/cast.py
-bake_all(): path C's external rigs, their follow printed), after the saved build.
+bake_all(): path C's external rigs, their follow printed), after the saved build. A beauty run writes only to OUTDIR/beauty/:
+its render is <G>-beauty-<n>.mp4 + .json, never a previz take (the json also has rigs, each baked rig's follow and keys
+digest), and it leaves the shots file, the boards and the plates alone. Its background, look and faces are put on by
+kit/beauty.py prepare(), whose doc has their call points.
 The shots file (for the pre-submit check): <G>-shots.json in the generation's folder (generations/<G>, else blocks/<G>, as the check finds it):
 {"duration": s, "shots": [{"id": "1", "t0", "t1", "in_frame": [...]}, ...]}, merged into an existing file by id (its other keys
 kept; shots this previz no longer has move to "retired_shots")."""
-import bpy, json, math, os, subprocess, sys
+import bpy, json, math, os, subprocess, sys, time
 from mathutils import Vector
 from .core import S, F, sec, ARGV, arg, has, grey_world
 from .figures import FIGS, fig_objects, head_world, facing_now, fig_tag, clear_probes, fix_scaled_builds, _body
 from .cameras import SHOTS, PLAN, make_cameras, shot_plan, cam, _shot, cam_state, frame_on, lens_mm, vfov, camera_line, shot_record, _cam_data
 from .core import fcurve
+from . import beauty as _beauty
 
 
 def _no_markers():
@@ -164,7 +168,7 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     """Render per the command-line mode (see the module doc). panels: [(shot id, t[, caption]), ...] (default three per cut);
     moves: [dict(who, what, t=[t0, t1])] (sorted by start); lines: [dict(who, text, t=[t0, t1])]; points: {name: world point |
     object | callable(t)} for --project; extra: more keys for the take json; header: the board header."""
-    sc = S.sc; od = S.outdir; G = S.gen
+    sc = S.sc; od = _beauty.out_dir(); G = S.gen
     if not SHOTS: sys.exit('previz kit: no shots declared')
     clear_probes()              # the pose questions' side scenes go before anything is saved, checked or rendered
     fix_scaled_builds()         # an armature scaled unevenly tears its shoulders and elbows: made even, the breadth in the parts
@@ -187,6 +191,10 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     if has('--facts'):          # the scene's facts only (fast lane, nothing rendered): <G>-facts.json for precheck.py
         from .facts import write_facts
         write_facts(numbered, moves, lines); sys.exit(0)
+    B = None
+    if _cast.beauty() and not has('--project'):     # a beauty run's size, background, look and faces, before the first picture
+        try: B = _beauty.prepare(lines)
+        except (_beauty.Refused, _cast.CastError) as e: sys.exit('previz kit: %s: %s' % (G, e))
     if has('--grey'): grey_world()
     if has('--shots-file'): write_shots_file(); sys.exit(0)
     if has('--project'):
@@ -281,18 +289,26 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
         for j, (lab, i, t0, t1) in enumerate(PLAN, 1):
             if only and lab not in only and str(j) not in only: continue
             for tt in (t0 + 0.1, (t0 + t1) / 2, t1 - 0.1): still(SHOTS[i]['obj'], tt, os.path.join(cd_, 'shot%02d-%s-%05.2f.png' % (j, lab, tt)))
-        bpy.ops.wm.save_as_mainfile(filepath=blend); print('CHECK DONE', cd_); sys.exit(0)
+        if not B: bpy.ops.wm.save_as_mainfile(filepath=blend)
+        print('CHECK DONE', cd_); sys.exit(0)
     from .facts import write_facts
     facts = write_facts(numbered, moves, lines)
-    take = 1
-    while os.path.exists(os.path.join(od, '%s-previz-take-%d.mp4' % (G, take))): take += 1
-    fd = os.path.join(od, 'frames-take-%d' % take); os.makedirs(fd, exist_ok=True)
+    if B:
+        try: take, fd, mp4 = _beauty.claim(od, B)
+        except _beauty.Refused as e: sys.exit('previz kit: %s: %s' % (G, e))
+        blend = _beauty.blend_path(mp4, B)
+        if os.path.exists(blend): os.remove(blend)          # (a draft's: no .blend1 beside it)
+    else:
+        take = 1
+        while os.path.exists(os.path.join(od, '%s-previz-take-%d.mp4' % (G, take))): take += 1
+        fd = os.path.join(od, 'frames-take-%d' % take); os.makedirs(fd, exist_ok=True)
+        mp4 = os.path.join(od, '%s-previz-take-%d.mp4' % (G, take))
     sc.render.filepath = os.path.join(fd, 'f'); sc.render.image_settings.file_format = 'PNG'
     bpy.ops.wm.save_as_mainfile(filepath=blend)
-    bpy.ops.render.render(animation=True)
-    mp4 = os.path.join(od, '%s-previz-take-%d.mp4' % (G, take))
-    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-framerate', str(S.fps), '-i', os.path.join(fd, 'f%04d.png'), '-c:v', 'libx264', '-crf', '18',
-                    '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4], check=True)
+    t0_ = time.time(); bpy.ops.render.render(animation=True); render_s = time.time() - t0_
+    if not B:
+        subprocess.run(['ffmpeg', '-y', '-v', 'error', '-framerate', str(S.fps), '-i', os.path.join(fd, 'f%04d.png'), '-c:v', 'libx264', '-crf', '18',
+                        '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4], check=True)
     data = dict(generation=G, block=G, title=S.title, take=take, fps=S.fps, frames=S.nf, duration=S.dur, ratio=S.ratio,
                 res=[sc.render.resolution_x, sc.render.resolution_y], grey=has('--grey'),
                 shots=[shot_record(lab, i, t0, t1) for lab, i, t0, t1 in PLAN],
@@ -303,5 +319,11 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     own = _clips.record()
     if own: data['clips'] = own              # an own rig's plays and its strips' and root keys' digests (#76)
     data.update(extra or {})
-    with open(mp4[:-4] + '.json', 'w') as fh: json.dump(data, fh, indent=1)
-    write_shots_file(); print('WROTE', mp4)
+    if B:
+        data['beauty'] = _beauty.record(B, render_s, os.path.relpath(blend, S.film_dir))
+        try: _beauty.finish(fd, mp4, data, B)
+        except _beauty.Refused as e: sys.exit('previz kit: %s: %s' % (G, e))
+    else:
+        with open(mp4[:-4] + '.json', 'w') as fh: json.dump(data, fh, indent=1)
+        write_shots_file()              # (the shots file says what the previz shows: a beauty run leaves it)
+    print('WROTE', mp4)

@@ -298,19 +298,21 @@ class Track(unittest.TestCase):
         self.take([dict(who='ANNA', text='Hello.', t=[0.5, 1.0])], n=1)
         self.take([dict(who='ANNA', text='Hello.', t=[1.5, 2.0])], n=2)
         self.take([dict(who='ANNA', text='Hello.', t=[2.5, 3.0])], n=10)
+        # a beauty run's record, as kit/beauty.py names it, with a higher number: never the newest previz take
+        beauty = 'previz/S3/beauty/S3-beauty-99.json'
+        os.makedirs(os.path.join(self.film, 'previz/S3/beauty'))
+        self.json(beauty, dict(generation='S3', take=99, fps=24, frames=96, duration=4.0, beauty=dict(level='final', samples=64),
+                               lines=[dict(who='ANNA', text='Hello.', t=[3.0, 3.5])]))
         self.assertEqual(run('--film', self.film, '--id', 'S3')[0], 0)
         self.assertEqual(self.made()[2]['from'], 'previz/S3/S3-previz-take-10.json')
         self.assertEqual(self.made()[2]['from_sha1'], dialogue.filehash.sha1(os.path.join(self.film, 'previz/S3/S3-previz-take-10.json')))
         code, out, _ = run('--film', self.film, '--id', 'S3', '--take', '2', '--json')
         self.assertEqual((code, json.loads(out)['lines'][0]['t']), (0, [1.5, 2.0]))
-        beauty = dict(generation='S3', fps=24, frames=96, duration=4.0, style='blocky', samples=64,
-                      lines=[dict(who='ANNA', text='Hello.', t=[3.0, 3.5])])
-        self.json('generations/beauty.json', beauty)
-        code, out, err = run('--film', self.film, '--id', 'S3', '--from', 'generations/beauty.json')
+        code, out, err = run('--film', self.film, '--id', 'S3', '--from', beauty)
         self.assertEqual(code, 0, err)
         _, a, data = self.made()
-        self.assertEqual((data['from'], len(a), data['spans']), ('generations/beauty.json', 4 * RATE, {'C01': [[3.0, 3.5]]}))
-        self.assertEqual(data['from_sha1'], dialogue.filehash.sha1(os.path.join(self.film, 'generations/beauty.json')))
+        self.assertEqual((data['from'], len(a), data['spans']), (beauty, 4 * RATE, {'C01': [[3.0, 3.5]]}))
+        self.assertEqual(data['from_sha1'], dialogue.filehash.sha1(os.path.join(self.film, beauty)))
 
     def test_generation_folder(self):
         self.take([])
