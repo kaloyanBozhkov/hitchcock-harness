@@ -1343,17 +1343,12 @@ def c_contract(root, arm, meshes, riders, height, far):
 
 def rig_paid(folder, receipt):
     """rig.paid from the rigged file's receipt (import.json's rig.receipt) when it is a rigging job's (the catalogue's
-    kind rig: Meshy's); None for none, or another job's"""
+    kind rig: model.paid_from_receipt); None for none, or another job's"""
     if not receipt:
         return None
-    path = os.path.join(os.path.dirname(folder), 'source', receipt)
     try:
-        with open(path, encoding='utf-8') as fh:
-            ep = json.load(fh).get('endpoint')
-        if (rig_meshy.fal.catalogue()['endpoints'].get(ep) or {}).get('kind') != 'rig':
-            return None
-        return rig_meshy.paid_from_receipt(path)[0]
-    except (OSError, ValueError, AttributeError, rig_meshy.MapError) as e:
+        return models.paid_from_receipt(os.path.join(os.path.dirname(folder), 'source', receipt))
+    except models.ModelError as e:
         raise Refused(f'the rigged file\'s receipt {receipt}: {e}')
 
 

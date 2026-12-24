@@ -64,6 +64,8 @@ such version).
     provenance_from_receipt(path) -> dict      a generated provenance from a fal receipt (<stem>.fal.json)
     rigged_from_receipt(path, cid) -> (n, provenance) | None   a rigging job's receipt: the version it rigged, and its
                                                provenance (import_model.py; ModelError when it names none, or another's)
+    paid_from_receipt(path) -> paid | None     rig.paid from a rigging job's receipt (Meshy's, Hyper3D's); None for
+                                               another job's (rig.py --path C, import_model.py --own; ModelError)
     pick(film, cid, n) -> path                 v<n>/turntable.png copied as the cast folder's next pick-model.png
     VERB, KIT_VERBS, STRIDED, CLIP, LOOK       an own rig's clip keys, the kit's verbs, those with a stride, a clip's and
                                                a look's keys (#76)
@@ -763,6 +765,20 @@ def rigged_from_receipt(path, cid):
         return n, load(rec)['provenance']
     except ModelError as e:
         raise ModelError(f'{name} rigged v{n}, whose record gives the provenance: {e}') from None
+
+
+def paid_from_receipt(path):
+    """rig.paid, {service, endpoint, job_id, cost}, from a rigging job's receipt (<stem>.fal.json beside the rigged file;
+    its endpoint's catalogue kind is rig: Meshy's, Hyper3D's); None for another job's receipt. ModelError, one line,
+    when the file is not a receipt"""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            r = json.load(fh)
+        if (_fallib().catalogue()['endpoints'].get(r.get('endpoint')) or {}).get('kind') != 'rig':
+            return None
+        return {k: r[k] for k in ('service', 'endpoint', 'job_id', 'cost')}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise ModelError(f'{os.path.basename(path)}: not a fal receipt ({e})') from None
 
 
 def pick(film, cid, n):

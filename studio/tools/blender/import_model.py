@@ -39,11 +39,12 @@ travels is a WARN (not stripped), and so is a strip that leaves more than SEAM_M
 root (the body bone: from the top bone down, the first that branches or whose location a clip keys), feet
 (foot_bones(): the leaf bones named foot, paw, hoof or toe, and those named hand at the floor, else those within FEET of the height of the
 floor at rest), look (the bone named head, its neck, the eyes on its front: a guess to confirm), hold null, clips
-(model.draft_clips: --clip first, a verb for each action, walk's and run's stride, --stride over it)}, size {length,
-width}, proportions null and checks.proportions n/a. Refused with no idle clip ("give --clip idle=<action>"), or a
+(model.draft_clips: --clip first, a verb for each action, walk's and run's stride, --stride over it), paid (a rigging
+job's receipt beside the file, Hyper3D's: rig_hyper3d.py; else null)}, size {length, width}, proportions null and
+checks.proportions n/a. Refused with no idle clip ("give --clip idle=<action>"), or a
 walk or run with no stride ("give --stride").
 Writes clips.png too: each clip at 0, 1/4, 1/2 and 3/4 of its frames, side on, one row each in the table's order.
-A rigging job's receipt (the catalogue's kind rig: Meshy's, path D) gives the provenance of the version whose rig-in file
+A rigging job's receipt (the catalogue's kind rig: Meshy's, path D; Hyper3D's, an own rig's) gives the provenance of the version whose rig-in file
 it rigged (<CID>-v<N>-rig-in.glb in its inputs) and a turn of 0 (rule rig-in: that file is the version, facing -Y).
 A record whose source file (--provenance's file or base) is not in model/source/ is refused before a version is taken.
 Height: --height, else the film.json cast height of the tag blender/cast.json pins to this CID, else refused.
@@ -1367,7 +1368,9 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
                               ({'landmarks': None, 'arm_angle_deg': None, 'head_to_height': None}, None, 'n/a', None))
     record.update(version=n, proportions=rec, checks=dict(record['checks'], proportions=check))
     if own:
-        record.update(rig=S['own'][0], size=S['own'][1])
+        receipt = os.path.splitext(src)[0] + '.fal.json'
+        paid = models.paid_from_receipt(receipt) if os.path.isfile(receipt) else None
+        record.update(rig=dict(S['own'][0], paid=paid), size=S['own'][1])
     blend = os.path.join(part, f'{A.cid}-model-v{n}.blend')
     bpy.data.libraries.write(blend, S['saved'], fake_user=True)
     if S['rig'] is not None:
