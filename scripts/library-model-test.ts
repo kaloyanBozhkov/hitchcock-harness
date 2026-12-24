@@ -2,7 +2,7 @@
 // Library models (src/server/library/models.ts with studio/tools/blender/model.py) on a temp library: a model made
 // through model.py new, next and hand-in, the owner's notes making v2 beside v1 and the owner's approval of v2, read
 // back with its status, versions and approved version; notes while a round is open, an unhanded or twice-approved
-// version refused; notes after the approval making v3 while v2 stays approved; an older version approved later (the
+// version refused; hand-in refused without the version's review sheet, --no-sheet's reason kept; notes after the approval making v3 while v2 stays approved; an older version approved later (the
 // latest approval made counts) and a version approved again after going back; one writer at a time, model.py and the
 // app sharing meta.json.lock; a meta.json changed under a write refused with nothing written; files only from v<N>/
 // and source/; modelState and model.py's model_state on one shared fixture; a version published from the model's bench
@@ -10,6 +10,7 @@
 // kinds unchanged.
 // Runs the studio's tool with its Python (it fails when there is none); the temp folder is deleted after.
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promises, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -46,6 +47,11 @@ function put(file: string, data: unknown): string {
 }
 
 const CC0 = { kind: 'asset', source: 'polyhaven', id: 'chair', url: 'https://polyhaven.com/a/chair', title: 'Chair', licence: 'CC0-1.0' };
+const sum = (file: string): string => `sha256:${createHash('sha256').update(readFileSync(file)).digest('hex')}`;
+/** A version's review sheet: the index's sums of the two files it was made from, which hand-in wants (review_sheet.py writes it). */
+function sheet(dir: string, blend: string): void {
+  put(path.join(dir, 'review', 'index.json'), { made_from: { [blend]: sum(path.join(dir, blend)), 'model.json': sum(path.join(dir, 'model.json')) } });
+}
 /** v<v>/ written: the .blend, a review and its record (built from a library model). */
 function made(v: number): void {
   const dir = path.join(folder, `v${v}`);
@@ -53,6 +59,7 @@ function made(v: number): void {
   put(path.join(dir, 'review', 'turntable.mp4'), 'mp4');
   put(path.join(dir, 'model.json'), { id: ID, name: 'Grumpy baker', version: v, made: '2026-12-21', height: 1.2, style: { id: 'cute', version: 1 },
     provenance: { kind: 'built', base: { ref: 'library:other@v1', provenance: CC0 } } });
+  sheet(dir, `${ID}-model-v${v}.blend`);
 }
 
 /** One round: the folder model.py next gives, a version written there (with its review), handed in. */
@@ -94,7 +101,7 @@ async function main(): Promise<void> {
   check('status approved, versions [1, 2] both locked, approved 2, castable, two rounds', !!m && m.status === 'approved'
     && JSON.stringify(m.versions.map((v) => [v.v, v.locked, v.approved])) === '[[1,true,false],[2,true,true]]'
     && m.approved === 2 && JSON.stringify(m.approvedVersions) === '[2]' && m.castable && m.meta.rounds.length === 2, m && { ...m, dir: undefined });
-  check('a version lists its files, review/ included, and its record', !!m && JSON.stringify(m.versions[1].files) === JSON.stringify(['grumpy-baker-model-v2.blend', 'model.json', 'review/turntable.mp4'])
+  check('a version lists its files, review/ included, and its record', !!m && JSON.stringify(m.versions[1].files) === JSON.stringify(['grumpy-baker-model-v2.blend', 'model.json', 'review/index.json', 'review/turntable.mp4'])
     && m.versions[1].record?.version === 2, m?.versions[1]);
   check('model.py check agrees', run('check', ID).out === `ok: ${ID} Grumpy baker, 2 versions, approved v2\n`, run('check', ID));
   check('each write is a line of writes.log', readFileSync(log, 'utf8').trim().split('\n').length === 2);
@@ -198,11 +205,14 @@ async function main(): Promise<void> {
     provenance: { kind: 'built', base: null }, checks: { proportions: 'n/a', weights: 'n/a', mouth: 'n/a' } });
   const published = run('publish', PROP, '--bench-version', '1');
   check('model.py publish copies bench v1 into v1', published.code === 0 && published.out === `published: ${PROP} v1 from bench C01 v1\n`, published);
-  check('model.py hand-in takes it', run('hand-in', PROP).code === 0);
+  const bare = run('hand-in', PROP);
+  check('model.py hand-in refuses it without a review sheet', bare.code === 1 && bare.err.startsWith('refused: v1 has no review sheet,'), bare);
+  check('model.py hand-in --no-sheet takes it', run('hand-in', PROP, '--no-sheet', 'a cup, looked at in the bench').code === 0);
   const cup = await getModel(PROP);
   check('getModel: one version, v1, locked, its files (bench/ is none of them) and its record as the library\'s', !!cup && cup.status === 'in review'
     && JSON.stringify(cup.versions.map((v) => [v.v, v.locked])) === '[[1,true]]'
     && JSON.stringify(cup.versions[0].files) === JSON.stringify(['bench-cup-model-v1.blend', 'check/bench.json', 'model.json'])
+    && cup.meta.rounds[0].no_sheet === 'a cup, looked at in the bench'
     && cup.versions[0].record?.id === PROP && cup.versions[0].record?.version === 1, cup && { ...cup, dir: undefined });
   check('listModels has both models, the bench none', (await listModels()).map((x) => x.meta.id).sort().join() === [PROP, ID].sort().join());
   for (const rel of ['bench/brief.md', `bench/cast/C01-${PROP}/model/v1/model.json`]) check(`modelFile ${rel}: undefined`, (await modelFile(PROP, rel)) === undefined);

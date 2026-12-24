@@ -253,12 +253,17 @@ def replace_whole(path, before, text):
     """Write path whole (write_whole) while holding its lock, once it still holds before; before None: there must be no
     file yet. Changed when it does not, or when another writer keeps the lock."""
     with locked(path):
-        try:
-            with open(path, encoding='utf-8', newline='') as fh:
-                now = fh.read()
-        except FileNotFoundError:
-            now = None
-        if now != before:
-            raise Changed(f'{os.path.basename(path)} ' + ('is there already' if before is None else 'changed while it was being written')
-                          + '; nothing written')
-        write_whole(path, text, path if now is not None else None)
+        replace_held(path, before, text)
+
+
+def replace_held(path, before, text):
+    """replace_whole() for a writer that holds the lock already, as it had more to do under it"""
+    try:
+        with open(path, encoding='utf-8', newline='') as fh:
+            now = fh.read()
+    except FileNotFoundError:
+        now = None
+    if now != before:
+        raise Changed(f'{os.path.basename(path)} ' + ('is there already' if before is None else 'changed while it was being written')
+                      + '; nothing written')
+    write_whole(path, text, path if now is not None else None)

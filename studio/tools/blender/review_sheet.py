@@ -6,7 +6,8 @@ in its beauty lane; from the sandbox through the Mac's runner:
         <id | models/<id> folder> --beauty draft
 Run it after model.py publish and before model.py hand-in: the sheet is of the open version, and is locked with it. Outside
 the wrapper, or without --beauty draft, it is refused; so is a version that is handed in, one whose model.json fails
-the check, and one holding a symbolic link, as hand-in refuses them. Run again it replaces that version's review/ whole and
+the check, and one holding a symbolic link, as hand-in refuses them. hand-in in turn wants the sheet, of the version as it is: the
+index holds the sums of the .blend and model.json it was made from. Run again it replaces that version's review/ whole and
 touches nothing else; it is built beside the versions and moved into place, so a failed run leaves the old one.
 
 It writes, in v<n>/review/:
@@ -20,7 +21,7 @@ It writes, in v<n>/review/:
     index.json           what there is, in order, for the page (index())
 The keys of both, and what a missing part says: tools/blender/README.md, The review sheet.
 The talking test waits for lip-sync (#21, #22): talk() is its place, and its item is in every index already.
-Prints a line for each part and REVIEW <id> v<n> ok; or REVIEW refused: <why> (exit 1), or no such model or version (exit 2).
+Prints a line for each part, one for each gate that did not pass clean, and REVIEW <id> v<n> ok; or REVIEW refused: <why> (exit 1), or no such model or version (exit 2).
 What the index and the stats say is plain Python, tested by tools/blender/test_review_sheet.py."""
 import argparse, json, math, os, shutil, struct, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,15 +59,21 @@ def talk(rec):
 
 
 def rig_files(rec, folder):
-    """(the rig's files as [(in the version, label)], why there are none)"""
+    """(the rig's files as [(in the version, label)], what is missing of them)"""
     rig = rec.get('rig')
     if rec.get('kind') == 'prop':
         return [], 'a prop has no rig'
+    if rig is None and (rec.get('checks') or {}).get('weights') == 'fail':       # a path B or D rig is not kept
+        return [], f'the rig failed its checks: {", ".join((read(folder, "rig.json") or {}).get("failed") or []) or "see check/rig.json"}'
     if rig is None:
         return [], 'not rigged yet'
-    own = rig['kind'] == 'own'
-    wanted = [('check/clip-sheet.png', 'clips')] + [(f'check/clip-{v}.mp4', v) for v in rig['clips']] if own else [('check/rig-sheet.png', 'poses')]
-    return _there(folder, wanted, f'rigged, not checked yet ({"clip_check.py" if own else "figure_check.py --model"} makes the sheet)')
+    if rig['kind'] != 'own':
+        return _there(folder, [('check/rig-sheet.png', 'poses')], 'rigged, not checked yet (figure_check.py --model makes the sheet)')
+    clips = list(rig['clips'])
+    wanted = [('check/clip-sheet.png', f'clips, top to bottom: {", ".join(clips)}')] + [(f'check/clip-{v}.mp4', v) for v in clips]
+    have, why = _there(folder, wanted, 'rigged, not checked yet (clip_check.py makes the sheet)')
+    lost = [os.path.basename(f) for f, _ in wanted if f not in dict(have)]
+    return have, f'not there: {", ".join(lost)} (clip_check.py makes them)' if have and lost else why
 
 
 def face_files(rec, folder, name, label):
@@ -90,7 +97,7 @@ def _there(folder, wanted, why):
 
 def parts(rec, folder):
     """The sheet's collected items after the turntable and the stills, always these and in this order, as (key, title,
-    [(file in the version, label)], why it is empty or None)"""
+    [(file in the version, label)], what is missing of it or None)"""
     return [('rig', 'Rig', *rig_files(rec, folder)),
             ('mouth', 'Mouth shapes', *face_files(rec, folder, 'mouth-sheet.png', 'mouth shapes')),
             ('face', 'Face', *face_files(rec, folder, 'face-front.png', 'face map')),
@@ -125,9 +132,10 @@ def entry(folder, name, label, **more):
     return {'file': name, 'kind': 'video' if video else 'image', 'label': label, **(mp4_size if video else png_size)(path), **more}
 
 
-def index(rec, folder, part):
+def index(rec, folder, part, made_from, results):
     """index.json: the version's collected files copied into part (which has the turntable and the stills already), and
-    every item in its place, each with its files or with missing, why it has none"""
+    every item in its place, with its files and, in missing, what it has not got. made_from: the sums of the files the
+    sheet is of (model.py's, which hand-in compares); results: each gate's"""
     turn = entry(part, 'turntable.mp4', 'turntable', poster='front.png')
     if turn['frames'] != FRAMES:
         raise models.ModelError(f'refused: turntable.mp4 plays {turn["frames"]} frames, not {FRAMES}')
@@ -141,18 +149,21 @@ def index(rec, folder, part):
             out.append(entry(part, name, label))
         items.append({'key': key, 'title': title, 'files': out, **({'missing': why} if why else {})})
     return {'schema': SCHEMA, 'id': rec['id'], 'name': rec['name'], 'version': rec['version'], 'kind': rec.get('kind', 'character'),
-            'style': rec['style'], 'made': models.now(), 'stats': STATS, 'items': items}
+            'style': rec['style'], 'made': models.now(), 'made_from': made_from, 'gates': results, 'stats': STATS, 'items': items}
 
 
 # ---------------------------------------------------------------- the numbers (plain Python)
 def read(folder, name):
-    """A check file's JSON, None when it is not there. ModelError when it cannot be read."""
+    """A check file's JSON object, None when it is not there. ModelError when it cannot be read."""
     path = os.path.join(folder, 'check', name)
     if not os.path.isfile(path):
         return None
     try:
         with open(path, encoding='utf-8') as fh:
-            return json.load(fh)
+            data = json.load(fh)
+        if not isinstance(data, dict):
+            raise ValueError('not a JSON object')
+        return data
     except ValueError as e:
         raise models.ModelError(f'refused: check/{name} cannot be read ({e})') from None
 
@@ -181,9 +192,10 @@ def rig_measures(facts):
     posed = [('at rest', facts.get('static') or {})] + sorted((facts.get('joint_test') or {}).items())
     for where, got in posed:
         for name, m in got.items():
-            if not (isinstance(m, dict) and 'value' in m and m['value'] is not None):
-                continue                                        # the joints' own notes
-            over = (not m.get('ok', True), -m['value'] if name in meshfit.AT_LEAST else m['value'])
+            if name == 'joints':
+                continue                                        # the seams' own numbers, not a measure
+            v, bad = m['value'], not m['ok']                    # (null: it could not be measured)
+            over = (bad, (math.inf if bad else -math.inf) if v is None else -v if name in meshfit.AT_LEAST else v)
             if name not in worst or over > worst[name][0]:
                 worst[name] = (over, where, m)
     def one(name, where, m):
@@ -220,20 +232,26 @@ def scene_measures(facts):
 
 def gates(rec, folder):
     """The version's gates, always these four and in this order: {key, title, result, from, failed, measures}. result is the
-    record's check (pass, fail, not_run, n/a), the scene's its file's; from is null when there is no such file"""
+    record's check (pass, fail, not_run, n/a), the scene's its file's (an own rig's is the record's weights, clip_check.py's
+    verdict); a pass whose file names a failure (a blink face.py dropped) is warn. from is null when there is no such file"""
     checks, rig = {c: 'not_run' for c in models.WANTED} | (rec.get('checks') or {}), rec.get('rig') or {}
     own, prop = rig.get('kind') == 'own', rec.get('kind') == 'prop'
-    def gate(key, title, name, result, measures, failed=None):
+    def gate(key, title, name, result, measures, failed=lambda facts: facts.get('failed') or []):
         facts = read(folder, name)
         if facts is None:
             return {'key': key, 'title': title, 'result': result or ('n/a' if prop else 'not_run'), 'from': None, 'failed': [], 'measures': []}
-        bad = failed(facts) if failed else facts.get('failed') or []
-        return {'key': key, 'title': title, 'result': result or ('fail' if bad else 'pass'), 'from': f'check/{name}', 'failed': bad, 'measures': measures(facts)}
+        try:
+            bad, got = failed(facts), measures(facts)
+        except (KeyError, TypeError, AttributeError, ValueError) as e:
+            raise models.ModelError(f'refused: check/{name} is not as its tool writes it ({type(e).__name__}: {e})') from None
+        wrong = bool(bad) or any(m['state'] == 'fail' for m in got)
+        said = result or ('fail' if wrong else 'pass')
+        return {'key': key, 'title': title, 'result': 'warn' if said == 'pass' and wrong else said, 'from': f'check/{name}', 'failed': bad, 'measures': got}
     why = lambda facts: [w for w in [(facts.get('proportions') or {}).get('why')] if w]
     return [gate('import', 'Import', 'import.json', checks['proportions'], import_measures, why),
             gate('rig', 'Rig', 'rig.json', 'n/a' if own else checks['weights'], rig_measures),
             gate('face', 'Face', 'face.json', checks['mouth'], face_measures),
-            gate('scene', *(('Clip check', 'clip-check.json') if own else ('Figure check', 'figure-check.json')), None, scene_measures)]
+            gate('scene', *(('Clip check', 'clip-check.json', checks['weights']) if own else ('Figure check', 'figure-check.json', None)), scene_measures)]
 
 
 def cost(folder):
@@ -248,15 +266,40 @@ def cost(folder):
         raise models.ModelError(f'refused: the bench\'s spend cannot be read: {e}') from None
 
 
+def rig_path(rig):
+    """A rig's path, A to D; None for an own rig, which has none"""
+    return 'D' if rig['kind'] == 'auto_weights' and rig.get('map') else PATHS.get(rig['kind'])
+
+
 def stats(rec, folder, model_folder, drawn):
     """stats.json: the version in numbers. drawn: what Blender counted in its .blend (polys, materials)"""
     rig, face, facts = rec.get('rig'), rec.get('face'), read(folder, 'import.json') or {}
     return {'schema': SCHEMA, 'id': rec['id'], 'version': rec['version'], 'height': rec.get('height'),
             'polys': {**drawn['polys'], 'imported': facts.get('triangles_out'), 'budget': facts.get('budget')}, 'materials': drawn['materials'],
-            'rig': rig and {'kind': rig['kind'], 'path': 'D' if rig['kind'] == 'auto_weights' and rig.get('map') else PATHS.get(rig['kind']),
-                            'map': rig.get('map'), 'skinning': rig.get('skinning'), 'clips': sorted(rig.get('clips') or {}), 'paid': rig.get('paid')},
+            'rig': rig and {'kind': rig['kind'], 'path': rig_path(rig), 'map': rig.get('map'), 'skinning': rig.get('skinning'), 'clips': sorted(rig.get('clips') or {}), 'paid': rig.get('paid')},
             'face': face and {'mouth': face['mouth'], 'images': len(face.get('images') or []), 'blink': face.get('blink', 'none')},
             'gates': gates(rec, folder), 'provenance': rec['provenance'], 'cost': cost(model_folder)}
+
+
+# ---------------------------------------------------------------- the turntable's files (ffmpeg)
+def frame(i): return 'f%04d.png' % i
+
+
+def stills(frames, part):
+    """The four stills, frames of the turn, in part"""
+    for name, deg in STILLS:
+        shutil.copyfile(os.path.join(frames, frame(FRAMES * deg // 360)), os.path.join(part, f'{name}.png'))
+
+
+def film(frames, part):
+    """turntable.mp4 of the frames, in part: H.264 every browser plays (yuv420p), BT.709 and tagged so, a keyframe every
+    half second, so a page can scrub it"""
+    r = subprocess.run(['ffmpeg', '-y', '-v', 'error', '-framerate', str(FPS), '-i', os.path.join(frames, 'f%04d.png'),
+                        '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '18', '-g', str(FPS // 2),
+                        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+                        '-movflags', '+faststart', os.path.join(part, 'turntable.mp4')], capture_output=True, text=True)
+    if r.returncode:
+        raise models.ModelError(f'refused: ffmpeg could not make turntable.mp4: {r.stderr.strip()[-300:]}')
 
 
 # ---------------------------------------------------------------- the turntable (Blender)
@@ -310,30 +353,38 @@ def turntable(spin, meshes, height, part):
     os.makedirs(frames)
     for i in range(FRAMES):
         spin.rotation_euler = (0, 0, math.radians(-360 * i / FRAMES))
-        sc.render.filepath = os.path.join(frames, 'f%04d.png' % i)
+        sc.render.filepath = os.path.join(frames, frame(i))
         bpy.ops.render.render(write_still=True)
-    for name, deg in STILLS:
-        shutil.copyfile(os.path.join(frames, 'f%04d.png' % (FRAMES * deg // 360)), os.path.join(part, f'{name}.png'))
-    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-framerate', str(FPS), '-i', os.path.join(frames, 'f%04d.png'), '-c:v', 'libx264', '-crf', '18',
-                    '-pix_fmt', 'yuv420p', '-movflags', '+faststart', os.path.join(part, 'turntable.mp4')], check=True)
+    stills(frames, part)
+    film(frames, part)
     shutil.rmtree(frames)
 
 
+def write(part, name, data):
+    """index.json or stats.json in part. ModelError for a number no JSON reader takes (NaN)"""
+    try:
+        text = json.dumps(data, indent=1, ensure_ascii=False, allow_nan=False)
+    except ValueError:
+        raise models.ModelError(f'refused: {name} would hold a number that is not one (NaN or infinite), from a file in check/') from None
+    with open(os.path.join(part, name), 'w', encoding='utf-8') as fh:
+        fh.write(text + '\n')
+
+
 def make(ref):
-    """The open version's sheet made: (its number, its review/, the index)"""
+    """The open version's sheet made: (its number, its review/, the index, the gates)"""
     folder = os.path.abspath(models.model_folder(ref))
-    k, v = models.open_version(folder)
+    k, v, made_from = models.open_version(folder)
     rec = models.load(os.path.join(v, 'model.json'))
     part = models.review_part(folder)
     try:
         spin, meshes = load(os.path.join(v, f'{rec["id"]}-model-v{k}.blend'))
         drawn = count(meshes)
         turntable(spin, meshes, rec.get('height'), part)
-        sheet = index(rec, v, part)
-        for name, data in ((STATS, stats(rec, v, folder, drawn)), (INDEX, sheet)):
-            with open(os.path.join(part, name), 'w', encoding='utf-8') as fh:
-                fh.write(json.dumps(data, indent=1, ensure_ascii=False) + '\n')
-        return k, models.put_review(folder, k, part), sheet
+        numbers = stats(rec, v, folder, drawn)
+        sheet = index(rec, v, part, made_from, {g['key']: g['result'] for g in numbers['gates']})
+        write(part, STATS, numbers)
+        write(part, INDEX, sheet)
+        return k, models.put_review(folder, k, part), sheet, numbers['gates']
     finally:
         shutil.rmtree(part, ignore_errors=True)                 # review/ by now, unless it failed
 
@@ -357,15 +408,21 @@ def main(argv):
         print(f'REVIEW refused: {why}', file=sys.stderr)
         return 1
     try:
-        k, folder, sheet = make(A.ref)
+        k, folder, sheet, checked = make(A.ref)
     except models.NoModel as e:
         print(f'REVIEW {e}', file=sys.stderr)
         return 2
     except models.ModelError as e:
         print('\n'.join('REVIEW ' + (line if line.startswith('refused') else f'refused: {line}') for line in str(e).split('\n')), file=sys.stderr)
         return 1
+    except OSError as e:                                        # a full disk, a .blend that does not load
+        print(f'REVIEW refused: {e}', file=sys.stderr)
+        return 1
     for item in sheet['items']:
-        print(f'REVIEW {item["key"]}: ' + (', '.join(f['file'] for f in item['files']) or f'none, {item["missing"]}'))
+        print(f'REVIEW {item["key"]}: ' + '; '.join(filter(None, [', '.join(f['file'] for f in item['files']), item.get('missing')])))
+    for g in checked:
+        if g['result'] in ('fail', 'warn'):
+            print(f'REVIEW gate {g["key"]}: {g["result"]}, {"; ".join(g["failed"]) or "see " + STATS}')
     print(f'REVIEW {sheet["id"]} v{k} ok -> {folder} ({time.time() - t0:.1f} s)')
     return 0
 
