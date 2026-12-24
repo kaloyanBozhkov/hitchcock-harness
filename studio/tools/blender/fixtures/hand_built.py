@@ -2,12 +2,15 @@
 guide's numbers and a bench's paths filled in, so the recipe and tools/blender/build_guide.py are proved together before
 anyone builds in the GUI. A Blender script:
     python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/fixtures/hand_built.py -- --bench <bench>
-        [--round 1] [--extra <file.py>] [--from <round>] [--stops]
+        [--round 1] [--extra <file.py>] [--from <round> | --body <k>] [--stops]
 --bench: a library model's bench (model.py bench; make it in a scratch library, HARNESS_LIBRARY under
 studio/scratch.nosync/), whose frozen style and cast height give the guide. --extra: one more call after the parts (a
 hat, a belly), a file of Python as the recipe's: it may use COLOURS, colour, part and GUIDE, which are put before it.
 --from: a later round: that round's built file opened and its parts taken over into the work file, then --extra's change
-alone, saved as --round. --stops: after the round, someone else's file is opened in the middle of one, and every call must
+alone, saved as --round. --body: a start from a generated model or a file (#115): the body of the bench's unrigged import
+v<k> brought into the empty work file, --extra's change made on it, and the parts saved as --round, which is what the import
+takes then (nothing is fused), with the provenance model.py base or generate.py left; <id>-built.json is not written.
+--stops: after the round, someone else's file is opened in the middle of one, and every call must
 stop without a change to it: the owner's work is never taken over, saved or lost.
 Each call runs alone and in the 3D Viewport's context, as the MCP add-on runs it, and prints one CALL line. It writes
 <id>-built-r<n>.blend and <id>-fused-r<n>.blend into the bench's source/ and <id>-built.json, the provenance; the chain
@@ -22,7 +25,7 @@ import bpy
 import build_guide, style as styles
 
 RECIPE = os.path.join(os.path.dirname(os.path.dirname(TOOLS)), 'recipes', 'model.md')
-BUILD, SAVE, BACK = "build the guide's parts", 'save the parts', 'back to the parts'
+BUILD, SAVE, BACK, BODY = "build the guide's parts", 'save the parts', 'back to the parts', 'bring the body in'
 
 
 def argv():
@@ -31,10 +34,13 @@ def argv():
     ap.add_argument('--round', default='1', help='the files\' round: 1, or 1b after a failed gate')
     ap.add_argument('--extra', help='a file of Python sent after the parts')
     ap.add_argument('--from', dest='before', help='a later round: the built round it starts from')
+    ap.add_argument('--body', type=int, help='a start from another model: the bench version, imported and not rigged, whose body it is')
     ap.add_argument('--stops', action='store_true', help='then check that every call stops at someone else\'s file')
     A = ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
-    if A.before and not A.extra:
-        ap.error('--from needs --extra, the change')
+    if (A.before or A.body) and not A.extra:
+        ap.error('--from and --body need --extra, the change')
+    if A.before and A.body:
+        ap.error('--from or --body, one of them')
     return A
 
 
@@ -120,19 +126,21 @@ def main():
         with open(A.extra, encoding='utf-8') as fh:
             calls['the change'] = calls[BUILD].split('for bone, p in ')[0] + fh.read()
     fill = lambda code: (code.replace('<source>', source).replace('<id>', mid).replace('<n>', A.round).replace('<k>', A.before or A.round)
+                         .replace('<version>', os.path.join(os.path.dirname(source), f'v{A.body or 1}')).replace('<v>', str(A.body or 1))
                          .replace('<guide>', json.dumps(guide)).replace('<voxel>', repr(guide['voxel'])))
     calls = {name: fill(code) for name, code in calls.items()}
-    names = (['open the newest built file', 'take the parts over'] if A.before else ['open the work file', BUILD, 'add a detail with a modifier'])
+    names = (['open the newest built file', 'take the parts over'] if A.before else ['open the work file', BODY] if A.body else ['open the work file', BUILD, 'add a detail with a modifier'])
     names += ['the change'] if A.extra else []
-    names += [SAVE, 'fuse the boxes' if guide['path'] == 'A' else 'fuse the rounded parts', BACK]
+    names += [SAVE] if A.body else [SAVE, 'fuse the boxes' if guide['path'] == 'A' else 'fuse the rounded parts', BACK]
     bpy.ops.wm.read_factory_settings()
     for name in ['first look'] + names:
         call(name, calls[name])
-    with open(os.path.join(source, f'{mid}-built.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'kind': 'built', 'by': 'modeler', 'base': None}, fh)
+    if not A.body:
+        with open(os.path.join(source, f'{mid}-built.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'kind': 'built', 'by': 'modeler', 'base': None}, fh)
     if A.stops:
         stops(calls, source, mid)
-    print(f'HAND BUILT {mid} r{A.round} ok, path {guide["path"]}, {height:g} m: {source}/{mid}-fused-r{A.round}.blend')
+    print(f'HAND BUILT {mid} r{A.round} ok, path {guide["path"]}, {height:g} m: {source}/{mid}-{"built" if A.body else "fused"}-r{A.round}.blend')
 
 
 if __name__ == '__main__':
