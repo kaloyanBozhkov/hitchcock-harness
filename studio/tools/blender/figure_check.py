@@ -46,7 +46,8 @@ middle stays within face.LID_AT of its painted eye (face.json's eyes.points) car
 poses (face.lids_to_eyes). On path C (#106) the head is the rig's own (its bone map's), from where it stands at the rest
 correction (carry()), and the corners' places at rest are face.json's (the card's corners, the lids' hidden_at): the
 mesh's own vertices are in the author's rest, so a face put on the rig wrongly fails face.follows_head. A shape-key face (#89): face.keys, every key its face.shapes and face.blink_key name on the
-swapped body; face.keys_move, cue D's mix (else the first cue that names keys) at its weights moves it MOVED or more.
+swapped body; face.keys_at_rest, those keys at 0 every 12 frames (a clip of the file's own on them would play over the
+cues); face.keys_move, cue D's mix (else the first cue that names keys) at its weights moves it MOVED or more.
 The eyes: eyes.ray_to_face (from the eyes along the head's centre to them, to the face) is held to 0.06 m, and to 0.02
 when the version's check/face.json says face.py measured its eyes (found_by painted or given; face.eyes_of()); then
 eyes.to_painted holds the kit's eyes within 0.01 m of the face's point between the painted eyes.
@@ -669,6 +670,11 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
 
 
 # ---------------------------------------------------------------- the face: its meshes ride the head
+def rests(o):
+    """on path C, whether face.json says where the face mesh was measured (face.measured_at())"""
+    return not C_RIG or bool(FACE_AT.get(o['hh_face']))
+
+
 def head_local(o, fr):
     """The face mesh's four corners at frame fr, in world metres where the head's rest frame puts them (rest: where
     they are at rest; posed: where the head carries them). On path C at rest is where face.py measured them on the face
@@ -688,10 +694,13 @@ if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
     span = lambda o: float(np.ptp(rigs.posed_verts(o) * o.matrix_world.to_scale()[0], axis=0).max())   # m, its vertices' spread
     for pose, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
         for o in FACE:
+            if not rests(o): continue
             d_ = max((a - b).length for a, b in head_local(o, fr))
             if d_ > far: far, where = d_, '%s at %s' % (o.name, pose)
         spread = max([spread] + [span(o) for o in LIDS])
-    measure('face.follows_head', far if FACE else None, '<= 0.001 (its corners from where the head carries them)', bool(FACE) and far <= 0.001,
+    lost_ = [o.name for o in FACE if not rests(o)]
+    measure('face.follows_head', far if FACE and not lost_ else None, '<= 0.001 (its corners from where the head carries them)', bool(FACE) and not lost_ and far <= 0.001,
+            'check/face.json does not say where %s was measured: run face.py again (--again)' % ', '.join(lost_) if lost_ else
             ('worst %s' % where if where else None) if FACE else 'the record has a texture mouth, but no face mesh was swapped in')
     if LIDS:
         measure('face.lids_open', spread, '<= 0.0001 (hh_blink 0: every vertex at one point, inside the head)', spread <= 0.0001)
@@ -720,6 +729,12 @@ if (PIN_FACE or {}).get('mouth') == 'shape_keys':     # the shape-key route (#89
     miss_ = [k for k in faces.keys_named(PIN_FACE) if k not in have_]
     measure('face.keys', len(miss_), '== 0 (every key face.shapes and face.blink_key name, on the swapped body)', not miss_,
             'missing ' + ', '.join(miss_) if miss_ else None)
+    named_ = set(faces.keys_named(PIN_FACE)); own_ = (0.0, None)
+    for fr in range(F(0.0), F(T_END) + 1, EVERY):         # nothing plays them but the scene: a clip of the file's own would show here
+        S.sc.frame_set(fr)
+        own_ = max([own_] + [(abs(kb.value), '%s at frame %d' % (kb.name, fr)) for o in CHAR if o.data.shape_keys for kb in o.data.shape_keys.key_blocks if kb.name in named_],
+                   key=lambda t: t[0])
+    measure('face.keys_at_rest', own_[0], '<= 0.0001 (no clip of the file\'s own plays the face\'s keys)', own_[0] <= 1e-4, own_[1] if own_[0] else None)
     cue_ = next((c for c in 'DCEFBAGH' if faces.mix_of(PIN_FACE['shapes'][c])), None)   # the wide-open cue, else the first that moves
     if cue_ and not miss_:
         at(0.0); keyed_ = [o for o in CHAR if o.data.shape_keys]; mix_ = faces.mix_of(PIN_FACE['shapes'][cue_])

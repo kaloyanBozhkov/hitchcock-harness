@@ -364,6 +364,16 @@ class TestRules(unittest.TestCase):
         self.assertEqual(maps['arkit']['shapes']['D'], {'jawOpen': 0.7})
         with self.assertRaises(ValueError):
             face.load_maps(('nope',))
+        self.assertEqual(maps['vroid']['shapes']['B'], {'Fcl_MTH_I': 1})     # at 0.4, a VRM's teeth looked like its closed mouth
+        was, face.MAPS = face.MAPS, self.tmp
+        try:
+            for bad in ('(', 5, None):
+                with open(os.path.join(self.tmp, 'x.json'), 'w') as fh:
+                    json.dump(dict(maps['vroid'], id='x', strip=bad), fh)
+                with self.assertRaisesRegex(ValueError, r'facemaps/x\.json: strip: not a regex'):
+                    face.load_maps(('x',))
+        finally:
+            face.MAPS = was
 
     def test_match(self):
         maps = face.load_maps()
@@ -387,6 +397,17 @@ class TestRules(unittest.TestCase):
             f = face.face_record('shape_keys', shapes, blink='shape_keys', preset='vroid', blink_key=blink)
             self.assertLessEqual(set(face.keys_named(f)), set(keys))
             self.assertEqual(model.problems(record(face=f, checks={'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'})), [])
+        clean = ['Face.' + k for k in m['detect'] + ['Fcl_EYE_Close']]
+        self.assertEqual(face.key_clashes(m, clean), [])
+        shown = ['Hidden_Fcl_MTH_A'] + m['detect'] + ['Fcl_EYE_Close', 'Hidden_Fcl_HA_Hide', 'Fcl_HA_Hide']
+        shapes, _, blink = face.key_face(m, shown)                                   # the mesh's exact name wins, wherever it is
+        self.assertEqual((shapes['D'], blink), ({'Fcl_MTH_A': 1}, ['Fcl_EYE_Close']))
+        self.assertEqual(face.key_clashes(m, shown), ['the shape keys Fcl_MTH_A, Hidden_Fcl_MTH_A are all Fcl_MTH_A to the vroid face '
+                                                      'map: Fcl_MTH_A is used'])       # not of a key the map does not name
+        two = ['FaceTongue.Fcl_MTH_A', 'Body.Fcl_EYE_Close'] + clean                 # neither exact: the first, and said so
+        self.assertEqual(face.key_face(m, two)[0]['D'], {'FaceTongue.Fcl_MTH_A': 1})
+        self.assertEqual([w.rsplit(': ', 1)[1] for w in face.key_clashes(m, two)], ['FaceTongue.Fcl_MTH_A is used', 'Body.Fcl_EYE_Close is used'])
+        self.assertEqual(face.key_clashes(maps['oculus'], OCULUS + OCULUS), [])      # a map without a strip
         some = ['Face_Blendshape.Fcl_MTH_' + v for v in 'AIU']
         self.assertIn('the nearest, vroid, misses Fcl_MTH_E, Fcl_MTH_O ', face.match(some, maps)[1])
         self.assertEqual(face.match(['x.viseme_aa'] + ['x.' + k for k in OCULUS], maps)[0], None)      # only a map with a strip
@@ -428,6 +449,10 @@ class TestRules(unittest.TestCase):
         self.assertEqual(model.problems(record(face=f, checks=ok)), [])
         a_shapes = face.key_face(maps['arkit'], ARKIT)[0]
         self.assertEqual(model.problems(record(face=face.face_record('shape_keys', a_shapes, preset='arkit'), checks=ok)), [])
+
+    def test_keys_the_file_drives(self):
+        self.assertEqual(face.driven_reason('the cues\' keys', []), [])
+        self.assertIn('the cues\' keys jawOpen: driven by the file itself', face.driven_reason('the cues\' keys', ['jawOpen'])[0])
 
     def test_key_reasons(self):
         shapes = face.load_maps()['vroid']['shapes']

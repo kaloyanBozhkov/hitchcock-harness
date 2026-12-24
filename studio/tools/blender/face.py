@@ -72,7 +72,9 @@ map's first list of blink keys all there (blink shape_keys, blink_key the list),
 the head box below the eyes (moves_m: the mouth's; key_zone()), and the blink keys' alone, in the head box; a key
 above 0 in the version is put back to 0, with a WARN (face.json's keys_at); the sheet (key_sheet()) a column per cue, X (the rest) first, labelled with its keys, then
 the blink, each tile keyed as #22 keys them. checks.mouth passes when each cue whose mix names keys moves the mouth
-MOVED or more and its front tile differs from X's over what the cues move; a blink that moves the eyes less, or looks
+MOVED or more and its front tile differs from X's over what the cues move, and the file drives none of those keys itself
+(key_drivers()); a WARN names the keys the map's strip makes one (key_clashes()); a clip of the file's own on its shape
+keys is off meanwhile, never keyed into, and saved as it was (rigs.silence(), kit/cast.py quiet_keys()); a blink that moves the eyes less, or looks
 like the open eyes, is not kept (blink none, face.json's blink.why). No card and no lids: the .blend is saved with
 every key at 0 (the mapped ones and the rest), its old face meshes removed (--again).
 A path C version (rig.kind external, #106) keeps its own rig: its rest pose, its bones' axes, its weights and its scale are
@@ -228,8 +230,8 @@ def load_maps(ids=MAP_ORDER):
                   if not (isinstance(v, str) or isinstance(v, dict) and all(isinstance(w, (int, float)) and 0 <= w <= 1 for w in v.values()))]
         probs += [] if all(isinstance(b, list) and b for b in blink) else ['blink: a list of lists of key names']
         try:
-            re.compile(m.get('strip') or '')
-        except re.error as e:
+            re.compile(m.get('strip', ''))
+        except (re.error, TypeError) as e:
             probs.append(f'strip: not a regex ({e})')
         if probs:
             raise ValueError(f'facemaps/{i}.json: ' + '; '.join(probs))
@@ -274,6 +276,21 @@ def key_face(m, keys):
               for c, v in ((c, m['shapes'][c]) for c in mouths.LETTERS)}
     lost = sorted({k for v in m['shapes'].values() for k in mix_of(v)} - set(on))
     return shapes, lost, next(([on[k] for k in b] for b in m['blink'] if all(k in on for k in b)), None)
+
+
+def key_clashes(m, keys):
+    """A line for each of the mesh's keys that face map m's strip makes one with another (bonemap.clashes()), of those the
+    map names: the one used is the one named so exactly, else the first on the mesh"""
+    named = set(m['detect']) | {k for v in m['shapes'].values() for k in mix_of(v)} | {k for b in m['blink'] for k in b}
+    return [f'the shape keys {", ".join(ns)} are all {a} to the {m["id"]} face map: {ns[0]} is used'
+            for a, ns in bonemap.clashes(m, keys).items() if a in named]
+
+
+def driven_reason(what, driven):
+    """Why keys the file drives itself cannot be a face's (a list of one line, [] without any): a driver sets its key
+    whatever is keyed on it"""
+    return [f'{what} {", ".join(driven)}: driven by the file itself, so keying them does nothing (remove the drivers in the '
+            'file and import again)'] if driven else []
 
 
 def keys_named(face):
@@ -497,7 +514,8 @@ def load_objects(blend):
 def stand_in(o, arm, kit_of):
     """A path C mesh in the form the kit's paths keep theirs, for the measures and the sheet: a new object at an identity
     transform, its vertices and each shape key's where the rig poses them now (rigs.posed_world(): the kit's rest pose,
-    metres), its vertex groups the kit's bones (rigs.skin_weights()), its materials and UVs the author's"""
+    metres), its vertex groups the kit's bones (rigs.skin_weights()), its materials and UVs the author's; the author's clips
+    on its shape keys off"""
     probe, me = o.copy(), o.data.copy()                        # the probe: posed by the rig, one shape at a time
     probe.data = o.data.copy()
     bpy.context.scene.collection.objects.link(probe)
@@ -520,6 +538,7 @@ def stand_in(o, arm, kit_of):
         me.materials[i] = slot.material
     me.update()
     out = bpy.data.objects.new(f'{o.name}-kit', me)
+    kcast.quiet_keys([out])                                     # the copy plays the author's own clip: the sheet would be keyed into it
     bpy.context.scene.collection.objects.link(out)
     rigs.set_weights(out, rigs.skin_weights(o, arm, kit_of))
     bpy.data.meshes.remove(probe.data)                          # (the probe with it)
@@ -540,6 +559,7 @@ def external_version(cid, n, folder, rec):
         body = [stand_in(o, arm, kit_of) for o in mine]
         carry = pb.bone.matrix_local @ pb.matrix.inverted() @ arm.matrix_world.inverted()
     arm.data.pose_position = 'POSE'                             # as rig.py --path C writes it (kept_rig() rests it)
+    set_keys(mine, set(key_names(mine)), {})                    # at rest, as the import leaves them, not at a frame of a clip's
     for o in [root, arm] + mine:
         for c in list(o.users_collection):
             c.objects.unlink(o)
@@ -1070,6 +1090,13 @@ def key_names(meshes):
     return out
 
 
+def key_drivers(meshes):
+    """The meshes' shape keys the file drives itself (a driver on the key's value, not muted)"""
+    blocks = [o.data.shape_keys for o in meshes if o.data.shape_keys and o.data.shape_keys.animation_data]
+    return {kb.name for ks in blocks for kb in ks.key_blocks
+            if any(d.data_path == kb.path_from_id('value') and not d.mute for d in ks.animation_data.drivers)}
+
+
 def set_keys(meshes, mapped, values):
     """Each mapped shape key on the meshes at its value in values (0 when not there)"""
     for o in meshes:
@@ -1112,7 +1139,8 @@ def corners(pts):
 
 def key_sheet(meshes, mapped, poses, labels, head, out, mouth, eyes):
     """mouth-sheet.png for the shape-key route (tiles()): pose k's keys keyed at frame k + 1, CONSTANT (as #22 keys
-    them), the keys' animation removed after (their drivers kept) and every mapped key left at 0. mouth and eyes: the
+    them), the keys' animation removed after (their drivers kept) and every mapped key left at 0. The meshes' own clips are
+    off (rigs.silence(), stand_in()), so nothing is keyed into the author's action. mouth and eyes: the
     world points of what the cues and the blink move. Returns ({k: the mouth's crop}, {k: the eyes' crop})"""
     def key():
         for k, p in enumerate(poses):
@@ -1122,15 +1150,15 @@ def key_sheet(meshes, mapped, poses, labels, head, out, mouth, eyes):
                     if kb.name in mapped:
                         kb.keyframe_insert('value', frame=k + 1)
     keyed = [o.data.shape_keys for o in meshes if o.data.shape_keys]
-    was = [ks.animation_data.action if ks.animation_data else None for ks in keyed]
+    had = [ks.animation_data is not None for ks in keyed]
     constant(key)
     got = tiles(head, out, labels, {'mouth': (corners(mouth), range(len(KEY_ORDER))), 'eyes': (corners(eyes), (0, len(KEY_ORDER)))})
-    for ks, a in zip(keyed, was):
-        act = ks.animation_data.action
-        ks.animation_data.action = a
-        if act is not None and act != a:
+    for ks, own in zip(keyed, had):
+        act = ks.animation_data.action if ks.animation_data else None
+        if act is not None:
+            ks.animation_data.action = None
             bpy.data.actions.remove(act)
-        if a is None and not ks.animation_data.drivers:
+        if ks.animation_data and not own:                      # (a clip's place on it, and drivers, stay)
             ks.animation_data_clear()
     set_keys(meshes, mapped, {})
     return got['mouth'], got['eyes']
@@ -1169,6 +1197,7 @@ def run(A):
     blend = os.path.join(folder, f'{A.cid}-model-v{n}.blend')
     body, old, ext = (external_version(A.cid, n, folder, rec) if rec['rig']['kind'] == 'external' else (*load_objects(blend), None))
     saved = ext['saved'] if ext else set(body)                   # what the .blend is written with, besides the face
+    clips = [] if ext else rigs.silence([o.data.shape_keys for o in body if o.data.shape_keys])   # the file's own clips, off until save()
     mine = {s.format(cid=A.cid) for s in OBJECTS}
     if any(o.name not in mine for o in old):
         raise Refused(f'{os.path.basename(blend)} holds face meshes that are not this tool\'s: {", ".join(o.name for o in old if o.name not in mine)}')
@@ -1204,11 +1233,11 @@ def run(A):
     old = old_info(folder)                                      # before this run writes over it (--again)
     if rt == 'none':
         record = dict(rec, face=face_record('none'), checks=dict(rec['checks'], mouth='n/a'))
-        save(folder, A.cid, n, record, info, saved, {})
+        save(folder, A.cid, n, record, info, saved, {}, clips)
         print(f'FACE {A.cid} v{n} ok none')
         return 0
     if rt == 'shape_keys':
-        return run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0)
+        return run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info, t0)
     head = head_box(rec, body)
     S = surface(body)
     fm = face_map(S, head)
@@ -1348,7 +1377,7 @@ def run(A):
             info['card']['corners'] = [[round(c, 6) for c in card.data.vertices[i].co] for i in corner_ids(len(card.data.vertices))]
             for o in faces:
                 mount(o, ext, rec['rig'].get('skinning', 'lbs'))
-        save(folder, A.cid, n, record, info, saved | set(faces), pngs)
+        save(folder, A.cid, n, record, info, saved | set(faces), pngs, clips)
         for f in ('mouth-sheet.png', 'face-front.png'):
             os.replace(os.path.join(tmp, f), os.path.join(check, f))
     finally:
@@ -1368,7 +1397,7 @@ def run(A):
     return 0
 
 
-def run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0):
+def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info, t0):
     """The shape-key route (#89): the body's own keys mapped by face map fmap (key_face(): a key its mixes name that the
     mesh lacks dropped, with a WARN), the blink its blink keys (key_blink()); measured (key_moves(): each cue's mix and
     the blink against the rest) and shown (key_sheet()); the record's face and checks.mouth written, the .blend saved
@@ -1378,7 +1407,7 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0):
     if above:
         info['warnings'].append('shape keys above 0 in the version, put back to 0 (the rest): ' + ', '.join(f'{k} {v:g}' for k, v in above.items()))
     info['keys_at'] = above
-    set_keys(body + (ext['meshes'] if ext else []), set(keys), {})   # every key at 0, the rest (#22 keys the mapped ones)
+    set_keys(body, set(keys), {})                    # every key at 0, the rest (#22 keys the mapped ones)
     shapes, lost, blink = key_face(fmap, keys)
     mode, why_b, warn = key_blink(style, A.no_blink, blink, fmap)
     blink = blink if mode == 'shape_keys' else None
@@ -1387,6 +1416,7 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0):
         info['warnings'].append(f'the {fmap["id"]} face map names keys the mesh lacks, left out of its mixes: {", ".join(lost)}')
     if warn:
         info['warnings'].append(warn)
+    info['warnings'] += key_clashes(fmap, keys)
     poses = [mix_of(shapes[c]) for c in KEY_ORDER] + ([dict.fromkeys(blink, 1.0)] if blink else [])
     head = head_box(rec, body)
     far, pts = key_moves(body, mapped, poses, [key_zone(head, rec, 'mouth')] * len(KEY_ORDER) + [key_zone(head, rec, 'head')] * bool(blink))
@@ -1400,11 +1430,12 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0):
         shown = {c: round(differ(mouth[k], mouth[0]), 4) if k in mouth and 0 in mouth else None for k, c in enumerate(KEY_ORDER)}
         info.update(preset=fmap['id'], keys={'on_mesh': len(keys), 'mapped': sorted(mapped), 'lost': lost},
                     shapes=shapes, moves_m=moves, sheet={'differs_from_rest': shown, 'mouth_px': list(mouth[0].shape[:2]) if 0 in mouth else None})
-        failed = key_reasons(shapes, moves, shown)
+        cued, driven = set(keys_named({'shapes': shapes})), key_drivers(body)
+        failed = driven_reason('the cues\' keys', sorted(cued & driven)) + key_reasons(shapes, moves, shown)
         if blink:
             info['blink'] = {'mode': 'shape_keys', 'keys': blink, 'moves_m': far[-1],
                              'differs_from_rest': round(differ(eyes[len(KEY_ORDER)], eyes[0]), 4) if len(eyes) == 2 else None}
-            lid_failed = key_blink_reasons(info['blink'])
+            lid_failed = driven_reason('the blink\'s keys', sorted(set(blink) & driven)) + key_blink_reasons(info['blink'])
             if lid_failed:                   # the record never claims a blink that failed
                 mode, blink = 'none', None
                 info['blink'].update(mode='none', why='the blink keys failed: ' + '; '.join(lid_failed))
@@ -1414,7 +1445,7 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0):
         record = dict(rec, face=face_record('shape_keys', shapes, blink=mode, preset=fmap['id'], blink_key=blink),
                       checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))
         info.update(failed=failed + lid_failed, seconds=round(time.time() - t0, 1))
-        save(folder, A.cid, n, record, info, saved, {})
+        save(folder, A.cid, n, record, info, saved, {}, clips)
         check = os.path.join(folder, 'check')
         os.replace(os.path.join(tmp, 'mouth-sheet.png'), os.path.join(check, 'mouth-sheet.png'))
         if os.path.isfile(os.path.join(check, 'face-front.png')):   # --again after a texture face: no face map here
@@ -1506,9 +1537,10 @@ def key_blink_reasons(blink):
     return []
 
 
-def save(folder, cid, n, record, info, saved, pngs):
+def save(folder, cid, n, record, info, saved, pngs, clips=()):
     """model.json checked first, then face/<name>.png, the .blend (body and face meshes, images packed), model.json and
-    check/face.json; last, any other PNG in face/ removed (the record no longer names it)"""
+    check/face.json; last, any other PNG in face/ removed (the record no longer names it). clips: the file's own on the
+    saved meshes' shape keys (rigs.silence()), put back first"""
     path = os.path.join(folder, 'model.json')
     problems = models.problems(record, path)
     if problems:
@@ -1519,6 +1551,7 @@ def save(folder, cid, n, record, info, saved, pngs):
         for f, px in pngs.items():
             save_png(px, os.path.join(faces, f), 'face-' + f)
     rigs.pack_images(info)
+    rigs.replay(clips)
     rigs.write_blend(os.path.join(folder, f'{cid}-model-v{n}.blend'), saved)
     write_json(path + '.part', record)
     os.replace(path + '.part', path)

@@ -197,7 +197,8 @@ class Pins(Case):
         r, _ = self.resolve()
         self.assertEqual(cast.rig_kind('BAKER', r['model']), 'external')
         with self.assertRaises(cast.CastError) as e: cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'external', 'map': 'meshy'})))
-        self.assertEqual(str(e.exception), 'BAKER: model C01 v1 is an external rig with no rig.armature: rig it again with tools/blender/rig.py --path C')
+        self.assertEqual(str(e.exception), 'BAKER: model C01 v1 is an external rig with no rig.armature: ' + cast.RIG_AGAIN)
+        self.assertIn('import_model.py --keep-rig', cast.RIG_AGAIN)          # rig.py refuses a version rigged already
         self.assertEqual(cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'auto_weights'}))), 'auto_weights')
         self.assertEqual(cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'own'}))), 'own')
 

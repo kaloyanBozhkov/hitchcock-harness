@@ -1255,18 +1255,32 @@ def kit_groups(mesh, arm, gmap):
     return W, stray
 
 
+def silence(blocks):
+    """The clips on these data blocks (an armature, a mesh's shape keys) off, action and NLA, so nothing plays into them
+    and nothing keyed on them goes into the author's action; what replay() puts back"""
+    was = [(b, b.animation_data.action, getattr(b.animation_data, 'action_slot', None), b.animation_data.use_nla) for b in blocks if b.animation_data]
+    for b, *_ in was:
+        b.animation_data.action, b.animation_data.use_nla = None, False
+    return was
+
+
+def replay(was):
+    """silence()'s clips back on their data blocks"""
+    for b, action, slot, nla in was:
+        b.animation_data.action, b.animation_data.use_nla = action, nla
+        if slot is not None:                                   # Blender 5: which part of the action plays here
+            b.animation_data.action_slot = slot
+
+
 @contextlib.contextmanager
 def still(arm):
     """A path C rig held still while it is posed: every bone's pose cleared first (a clip's last frame, an importer's
     pose), its action, NLA, constraints and drivers off (a Rigify DEF bone follows its controls); all put back after,
     the pose cleared, also on an error"""
-    ad, pos = arm.animation_data, arm.data.pose_position
-    was = (ad.action, ad.use_nla) if ad else None
+    ad, pos, was = arm.animation_data, arm.data.pose_position, silence([arm])   # nothing keyed turns the bones while they are posed
     muted = [(x, x.mute) for x in [c for pb in arm.pose.bones for c in pb.constraints] + list(ad.drivers if ad else ())]
     try:
         arm.data.pose_position = 'POSE'
-        if ad:
-            ad.action, ad.use_nla = None, False                # nothing keyed turns the bones while they are posed
         for x, _ in muted:
             x.mute = True
         for pb in arm.pose.bones:
@@ -1278,8 +1292,7 @@ def still(arm):
             pb.matrix_basis = Matrix.Identity(4)
         for x, m in muted:
             x.mute = m
-        if ad:
-            ad.action, ad.use_nla = was
+        replay(was)
         arm.data.pose_position = pos
         bpy.context.view_layer.update()
 
@@ -1608,7 +1621,10 @@ def posed_joints(arm, rc, folder):
     """{kit bone: where its joint's head stands in the world as the rig is posed now}: the joint read at the rig's rest
     (check/rig.json's joints) carried by its driven bone (rc: rest_correction's record)"""
     with open(os.path.join(folder, 'check', 'rig.json'), encoding='utf-8') as fh:
-        joints = json.load(fh)['joints']
+        joints = json.load(fh).get('joints') or {}
+    miss = [k for k in body.BONES if not joints.get(k)]
+    if miss:
+        raise Refused(f'check/rig.json has no joints for {", ".join(miss)}: import the file again and rig it with --path C')
     w = arm.matrix_world
     turn = lambda b: w @ arm.pose.bones[b].matrix @ arm.data.bones[b].matrix_local.inverted() @ w.inverted()
     return {k: (turn(rc[k]['bone']) @ Vector(joints[k][0]))[:] for k in body.BONES}
@@ -1663,6 +1679,7 @@ def external_skin(cid, n, folder, body_mesh, rec):
         bpy.data.objects.remove(o)
     _, arm, meshes, riders, _ = kept_rig(folder, cid, n)
     kcast.loosen(arm)
+    kcast.quiet_keys(meshes + riders)                           # measured at rest, not at a frame of the file's face clip
     _, kit_of = kit_pose(arm, cid, n, folder, rec)
     skin = [o for o in meshes + riders if body_mesh(o)]
     if not skin:
