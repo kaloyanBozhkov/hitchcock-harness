@@ -12,7 +12,7 @@ import { useJson } from '@/components/pages/postCommon';
 import { Btn, Card } from '@/components/shell/atoms';
 import { IconCheck, IconChevronDown } from '@/components/shell/icons';
 import { Reveal } from '@/components/shell/Reveal';
-import { euros, pitchWord, WORDS_MAX } from '@/lib/workshop';
+import { euros, pitchWord, voicesComing, WORDS_MAX } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
 import type { Busy } from './Decide';
 import { bringIntoView, Question } from './common';
@@ -112,7 +112,7 @@ function LibraryList({ id, of, ...pick }: Pick & { id: string; of?: string }) {
  *  none is under way. After `asked` and `failed` the owner may ask again. */
 export function roundUnderWay(view: WorkshopView): { state: 'asked' | 'priced' | 'given' | 'making' | 'failed'; words: string } | undefined {
   const count = (list: { kind: string; voices?: string[] }[]) => list.filter((j) => j.kind.startsWith('voice')).reduce((n, j) => n + (j.voices?.length ?? 1), 0);
-  const inState = (...of: string[]) => count(view.jobs.answered.filter((j) => of.includes(j.state)));
+  const inState = (state: string) => count(view.jobs.answered.filter((j) => j.state === state && voicesComing(j)));
   const making = inState('making');
   if (making) return { state: 'making', words: `${voicesWords(making)} ${making === 1 ? 'is' : 'are'} being made. ${making === 1 ? 'It shows' : 'They show'} here to hear and choose.` };
   const given = inState('given');
@@ -121,7 +121,7 @@ export function roundUnderWay(view: WorkshopView): { state: 'asked' | 'priced' |
   if (priced) return { state: 'priced', words: `The price of ${voicesWords(priced)} waits for your yes, at the top of this page.` };
   const asked = view.voice?.asked;
   if (asked) return { state: 'asked', words: `Alma was asked for voices at ${new Date(asked.at).toTimeString().slice(0, 5)}. Their price shows at the top of this page first; nothing is paid before your yes.` };
-  return inState('failed', 'unknown', 'changed') ? { state: 'failed', words: 'The voices you said yes to were not all made: the top of this page says why.' } : undefined;
+  return count(view.jobs.answered.filter((j) => j.state !== 'done')) ? { state: 'failed', words: 'The voices you said yes to are not all here: the top of this page says why. You can ask for others.' } : undefined;
 }
 
 /** New voices to hear, as a row of the waiting area at the top of the page; undefined with none. A price and voices being

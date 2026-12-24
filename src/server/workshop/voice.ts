@@ -132,7 +132,7 @@ const obj = (v: unknown): Loose => (v && typeof v === 'object' && !Array.isArray
 const fileUrl = (id: string, rel: string, of?: string): string => `/api/workshop/${encodeURIComponent(id)}/file?${new URLSearchParams({ f: rel, ...(of ? { of: of.slice(7, 23) } : {}) }).toString()}`;
 
 /** A voice's source when it came from the library, as fromLibrary writes it: whose it was, and the film. */
-const FROM_LIBRARY = /^library: (.+) · ([^·]+)$/;
+const FROM_LIBRARY = /^library: (.+?)(?: · ([^·]+))?$/;
 /** A voice meta.json holds (the default, or one before it), its recordings looked at now. */
 async function held(m: ModelEntry, v: ModelVoice, key: string, all: Map<string, Service>): Promise<VoiceOption> {
   const ref = v.fal.voice.startsWith('ref:') ? v.fal.voice.slice(4) : undefined;
@@ -224,7 +224,7 @@ async function fromLibrary(entry: LibraryMeta, dir: string, all: Map<string, Ser
   const preview = file && path.basename(file) === file ? await recording(dir, file) : undefined;
   const play = preview && `/api/library/file/voice/${encodeURIComponent(entry.id)}/${encodeURIComponent(file!)}`;
   const key = `library:${entry.id}`;
-  const film = entry.film.title;
+  const film = entry.film?.title;
   const fal = FAL_VOICE.exec(v?.voiceId ?? '');
   if (!fal) {
     const refused = v?.voiceIdKind === 'deleted voice' ? 'This voice was deleted from Higgsfield.'
@@ -233,7 +233,7 @@ async function fromLibrary(entry: LibraryMeta, dir: string, all: Map<string, Ser
     return { option: { key, film, name: entry.name, service: '', settings: [], hz: v?.hz, seconds: v?.seconds, play, refused } };
   }
   const settings = v?.settings ?? settingsIn(v?.note ?? '', all.get(fal[1])?.settings ?? []);
-  const found = offered(key, { endpoint: fal[1], voice: fal[2], settings, hz: v?.hz, seconds: v?.seconds, known: entry.name, source: `library: ${entry.name} · ${film.replace(/·/g, '-')}` }, preview, play, all);
+  const found = offered(key, { endpoint: fal[1], voice: fal[2], settings, hz: v?.hz, seconds: v?.seconds, known: entry.name, source: `library: ${entry.name}${film ? ` · ${film.replace(/·/g, '-')}` : ''}` }, preview, play, all);
   return { ...found, option: { ...found.option, film } };
 }
 
@@ -242,7 +242,7 @@ export async function libraryVoices(m: ModelEntry): Promise<VoiceOption[]> {
   const all = await services();
   const now = await voiceNow(m, await voiceClicks(), all);
   const items = (await listLibrary()).items.filter((i) => i.kind === 'voice');
-  const found = await Promise.all(items.map(async (i) => { const e = await getEntry('voice', i.id); return e && (await fromLibrary(e.meta, e.dir, all)).option; }));
+  const found = await Promise.all(items.map(async (i) => { const e = await getEntry('voice', i.id); return e && (await fromLibrary(e.meta, e.dir, all).then((f) => f.option, (): VoiceOption => ({ key: `library:${i.id}`, name: i.name ?? i.id, service: '', settings: [], refused: 'Its entry in the library cannot be read.' }))); }));
   return found.filter((o): o is VoiceOption => !!o).map((o) => (now?.use && o.of === now.of ? { ...o, current: true as const } : o)).sort((a, b) => Number(!!a.refused) - Number(!!b.refused));
 }
 

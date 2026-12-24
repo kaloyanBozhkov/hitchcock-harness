@@ -12,7 +12,7 @@ import type { JobLine, PaidJob } from '@/server/workshop/jobs';
 import type { WorkshopView } from '@/server/workshop/view';
 import { Btn, Dot } from '@/components/shell/atoms';
 import { fmtDate } from '@/components/lib/format';
-import { dollars, euros } from '@/lib/workshop';
+import { dollars, euros, longAgo } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
 import type { Busy } from './Decide';
 
@@ -86,10 +86,6 @@ export function lineOf(j: JobLine, idle: boolean): { text: string; more?: string
     default: return { text: `The price for ${it} has changed. ${yes}`, more: `${j.why ? `${j.why} ` : ''}${j.at ? '' : 'Nothing was paid. '}Ask Alma for a new price.`, tone: 'warn' };
   }
 }
-
-/** Minutes after which a job that is under way may be asked after, whatever Alma is doing. */
-const LONG_MIN = 15;
-const longAgo = (at?: string): boolean => !!at && new Date().getTime() - Date.parse(at) > LONG_MIN * 60_000;
 
 const BOX = 'flex min-w-0 flex-col gap-3 rounded-[10px] border bg-panel px-4 py-3.5';
 const DOT = { warn: 'bg-warn', bad: 'bg-bad' } as const;

@@ -16,7 +16,7 @@
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { defuse } from '@/lib/defuse';
-import { FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, isModelFile, isPicture, MODEL_FILES, NAME_MAX, STARTS, WORDS_MAX, heightWarning, type Start } from '@/lib/workshop';
+import { FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, isModelFile, isPicture, MODEL_FILES, NAME_MAX, STARTS, WORDS_MAX, heightWarning, voicesComing, type Start } from '@/lib/workshop';
 import { pythonBin, studioDir } from '../config';
 import { latin } from '@/lib/latin';
 import { runTool } from '../actions/newFilm';
@@ -311,7 +311,7 @@ export async function askVoices(id: string, text: string): Promise<Done> {
   const jobs = await modelJobs(m);
   const voices = (j: { kind: string }) => j.kind.startsWith('voice');
   if (jobs.prices.some(voices)) throw new WorkshopError('Voices are priced already, and wait for your yes or your no, at the top of the page', 409);
-  if (jobs.answered.some((j) => voices(j) && (j.state === 'given' || j.state === 'making'))) throw new WorkshopError('Voices are being made already', 409);
+  if (jobs.answered.some(voicesComing)) throw new WorkshopError('Voices are being made already', 409);
   const round = await nextRound(m);
   const bench = path.join(m.dir, 'bench');
   const untold = await tell(tag('model-voices', { model: id, name: m.meta.name, round }) + defuse(

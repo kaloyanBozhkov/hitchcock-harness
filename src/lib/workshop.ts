@@ -37,6 +37,14 @@ export const euros = (n: number): string => (n > 0 && n < 0.005 ? 'under €0.01
 /** What the services ask, which count in dollars: "about $0.20", "under $0.01". */
 export const dollars = (n: number): string => (n > 0 && n < 0.005 ? 'under $0.01' : `about $${n.toFixed(2)}`);
 
+/** Minutes after which a job that is under way may be asked after, whatever Alma is doing. */
+const LONG_MIN = 15;
+export const longAgo = (at?: string): boolean => !!at && Date.now() - Date.parse(at) > LONG_MIN * 60_000;
+/** Whether voices the owner said yes to are still to come, so that no others are asked for: not when they will never be sent
+ *  (`why`), and not when they are long overdue, since fal may no longer have what it made. */
+export const voicesComing = (j: { kind: string; state: string; at?: string; why?: string }): boolean =>
+  j.kind.startsWith('voice') && ((j.state === 'given' && !j.why) || (j.state === 'making' && !!j.at && !longAgo(j.at)));
+
 /** A preset's name as it is said: "Deep_Voice_Man" is Deep Voice Man, Kokoro's "am_adam" is Adam. */
 export const voiceName = (id: string): string => { const v = id.replace(/^[a-z]{2}_(?=[a-z])/, '').replace(/_/g, ' '); return v.charAt(0).toUpperCase() + v.slice(1); };
 

@@ -134,6 +134,22 @@ async function main(): Promise<void> {
   said = await became('submitted', 'submitted');
   check('one under way for long is said to take long, not to have nobody', /taking long/.test(said) && !/Nobody/.test(said), said);
   put(quoted, asQuoted);
+  // nothing that will never come keeps the owner from asking for others
+  const mayAsk = async () => (await press('ask-voices', {})).status === 200;
+  const spend = path.join(bench, 'spend.md');
+  const spent = readFileSync(spend, 'utf8');
+  put(spend, `${spent.trimEnd()}\n| 2026-12-24 | 2 Characters | fal.ai · Tripo | x-1 | 1 request | $10 | $10.70 (€10.00) | v1 | model | go |\n`);
+  const stuck = (await view()).jobs.answered[0];
+  check('a yes that the limit now keeps from being sent does not keep the owner from asking for others', stuck.state === 'given' && !!stuck.why && await mayAsk(), stuck);
+  put(spend, spent);
+  check('…within the limit it does', !(await mayAsk()));
+  await became('submitted', 'submitted');
+  check('…and so do voices that are being made', !(await mayAsk()));
+  const { longAgo, voicesComing } = await import('../src/lib/workshop');
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  check('…for 15 minutes, and no longer', !longAgo(ago(14)) && voicesComing({ kind: 'voice', state: 'making', at: ago(14) }) && !voicesComing({ kind: 'voice', state: 'making', at: ago(16) }) && !voicesComing({ kind: 'model', state: 'making', at: ago(1) }));
+  put(quoted, asQuoted);
+  rmSync(path.join(bench, 'voices', 'page.json'));
 
   // ---- the voices of a round, as fal_tts.py records them
   const at = (n: number, ext = 'mp3') => `voices/options/C01-baker-r1-${n}.${ext}`;
@@ -296,6 +312,13 @@ async function main(): Promise<void> {
   entry('recorded', { voiceIdKind: 'picked preview', model: 'Chatterbox HD' });
   entry('deleted', { voiceIdKind: 'deleted voice' });
   entry('silent', { voiceId: `fal:${ELEVEN}#Sarah`, voiceIdKind: 'fal voice' }, null);
+  put(path.join(library, 'voices', 'filmless', 'preview.mp3'), 'library filmless');
+  put(path.join(library, 'voices', 'filmless', 'meta.json'), { id: 'filmless', kind: 'voice', name: 'Filmless', status: 'saved', dates: { saved: '2026-12-01' }, tags: [], files: [{ role: 'preview', file: 'preview.mp3', source: 'x' }], voice: { voiceId: `fal:${ELEVEN}#Sarah`, voiceIdKind: 'fal voice' } });
+  put(path.join(library, 'voices', 'broken', 'meta.json'), { id: 'broken', kind: 'voice', name: 'Broken', dates: { saved: '2026-12-01' } });
+  const odd = Object.fromEntries((await libraryVoices((await getModel(id))!)).map((o) => [o.key.slice(8), o]));
+  check('an entry without its film, or one that cannot be read, takes no other with it', !odd.filmless.refused && odd.broken.refused === 'Its entry in the library cannot be read.' && !odd.noted.refused, odd);
+  await use('library:filmless');
+  check('…and the first can be chosen', meta().voice!.source === 'library: Filmless' && (await view()).voice!.now!.name === 'Filmless');
   const noted = (await libraryVoices((await getModel(id))!)).find((o) => o.key === 'library:noted')!;
   check('a library voice goes by its own name, the preset behind it after', noted.name === 'noted' && /^Laura/.test(noted.words ?? '') && noted.film === 'The Film', noted);
   const lib = Object.fromEntries((await libraryVoices((await getModel(id))!)).map((o) => [o.key.slice(8), o]));
