@@ -3,7 +3,8 @@
 // goes into one file, built here, and the start passes it with a single --settings:
 //  - the foreground cap (foreground.ts): PreToolUse on Bash, scripts/foreground-cap-hook.py, when the cap is on the
 //    hook way;
-//  - her sub-agents in the background (below): PreToolUse on Agent|Task, scripts/agents-background-hook.py;
+//  - her sub-agents in the background, and on a thread on Blender the model of those that build in Blender (below):
+//    PreToolUse on Agent|Task, scripts/agents-background-hook.py;
 //  - the flow's card after a compaction (flow.ts): SessionStart on "compact", scripts/flow-card-hook.py, when the live
 //    flow folder has a card;
 //  - the Blender guard (blenderGuard.ts): PreToolUse on Blender MCP's tools, scripts/blender-code-guard-hook.py, on every
@@ -16,6 +17,11 @@
 // sub-agent's own calls (agent_id in the hook input) are left alone. The hook answers "allow" with the changed input,
 // so like the cap's hook it is used only with permissions off (with HARNESS_ALMA_PERMISSIONS=ask it is off).
 // HARNESS_ALMA_AGENTS_BACKGROUND=off in .env.local switches it off. Read at each Alma start.
+//
+// Her Blender agents' model (model.ts): on a thread on Blender the same hook gives her Agent calls that build in Blender
+// (by the job word of their name) the film's own model in place of the one the flow names for every agent. One script for
+// both: a hook answers with the whole changed input, so two on one call could undo each other. On such a thread the hook
+// is there with the background switched off too, and then changes the model alone.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { HARNESS_ROOT } from '../recipes';
@@ -31,6 +37,12 @@ export interface AlmaHooks { cap: boolean; agents: boolean; card: boolean; blend
  *  permissions off (the hook's "allow" would approve the call otherwise). */
 export function agentsBackground(env: Env = process.env): boolean {
   return env.HARNESS_ALMA_AGENTS_BACKGROUND?.trim() !== 'off' && env.HARNESS_ALMA_PERMISSIONS !== 'ask';
+}
+
+/** Whether a start carries the hook on her Agent calls: to move them to the background, or, on a thread on Blender, for
+ *  her Blender agents' model. */
+export function agentsHook(onBlender: boolean, env: Env = process.env): boolean {
+  return agentsBackground(env) || (onBlender && env.HARNESS_ALMA_PERMISSIONS !== 'ask');
 }
 
 /** The python the hooks run with (they use the standard library only): HARNESS_HOOK_PYTHON, else python3 on the PATH. */

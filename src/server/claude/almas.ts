@@ -17,6 +17,8 @@ export interface AlmaHandle {
   takeGap?(): number | undefined;
   currentSessionId(): Promise<string | undefined>;
   info(): ThreadInfo;
+  /** info() for a page that opens (process.ts). */
+  freshInfo(): Promise<ThreadInfo>;
   runningTasks(): TaskCard[];
   liveEvents(): ThreadEvent[];
   hiddenIds(): ReadonlySet<string>;

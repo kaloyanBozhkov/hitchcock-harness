@@ -7,6 +7,7 @@ import { ALMA_MODELS, type AlmaModel } from '@/server/types';
 import { setNewFilmModel, useNewFilmModel } from '@/components/data/newFilmModel';
 import { IconSend } from './icons';
 import { useSize } from '@/components/lib/sizes';
+import { defaultLabel, defaultWords } from '@/components/lib/almaModel';
 import { Edge } from './Edge';
 
 export function NewFilmThread() {
@@ -25,10 +26,10 @@ export function NewFilmThread() {
     <>
       <label className="sr-only" htmlFor={id}>The model Alma starts on</label>
       <select id={id} value={model} onChange={(e) => setNewFilmModel(e.target.value as AlmaModel)}
-        title={`The model Alma starts this film on.${model ? '' : ` Default is Claude Code's own setting${fallback ? ` (${fallback})` : ''}.`}`}
+        title={`The model Alma starts this film on.${model ? '' : ` ${defaultWords(fallback)}`}`}
         className="h-8 max-w-[172px] flex-none cursor-pointer truncate rounded-lg border border-edge bg-bg px-2 text-[12px] text-ink outline-none hover:bg-raised focus-visible:border-edge-strong">
         {ALMA_MODELS.map((m) => (
-          <option key={m.id} value={m.id}>{m.id ? m.label : `Default${fallback ? ` · ${fallback}` : ''}`}</option>
+          <option key={m.id} value={m.id}>{m.id ? m.label : defaultLabel(fallback)}</option>
         ))}
       </select>
     </>

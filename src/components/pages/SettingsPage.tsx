@@ -184,6 +184,7 @@ export function SettingsPage() {
               <span className="text-sub"> · {v.uses}</span>
               {v.link && <> · <a href={v.link} target="_blank" rel="noreferrer" className="text-sub underline hover:text-ink">{v.link.replace(/^https:\/\//, '')}</a></>}
               {v.detail && <span className="block font-mono text-[11.5px] text-mute">{v.detail}</span>}
+              {v.note && <span className="block text-[12px] text-sub">{v.note}</span>}
             </Row>
           ))}
           {s.envFile && (
