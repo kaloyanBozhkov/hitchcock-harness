@@ -1,0 +1,696 @@
+"""Acting while talking, and the close-up (#19, story R6): a standing or seated figure plays its lines to the lens.
+
+    close_up('BAKER', 'medium close-up', 0.0, 4.0, id='1')     the 9:16 shot (cameras.shot()): the lens, the place, the focus
+    talk('BAKER', lines)                                       every line of the scene the figure says, after its shots
+
+talk() has three steps, the first two plain Python (tools/previz/test_talk.py runs them outside Blender):
+  1. hear(): when each word of a line is spoken and how strongly. A recorded line (audio/lines.json, found as
+     tools/blender/dialogue.py finds it) is heard: its pauses, its loud syllables, its cached Whisper word times when there
+     are some. A line without a recording is timed from its text over its t.
+  2. plan(): the score. Accents (the stressed words, ACCENT_GAP apart), phrases (the words between two pauses), and one or
+     two gestures a line (one more for every LONG seconds past six), each landing on an accent and chosen by the line's words (MEANS), never the same twice in a row, held while
+     its phrase lasts and back to rest in the pause. frame(score, t) is the whole pose at t: a sum of eased moves and slow
+     drifts whose periods never meet, so nothing in it repeats.
+  3. the keys: every frame of the span, on the spine, neck, head, hips and the hands' targets, poles and turns.
+The previz and the beauty pass key alike: only the proportions, the extents and the line files are read, never a mesh.
+
+Where a hand goes is given in arms from its shoulder (GESTURES), so it fits short arms; settle() then moves it, its forearm
+and its elbow out of the torso and the head (regions(): the extents' sizes), so it fits big heads."""
+import json, math, os, random, re, sys, unicodedata
+from . import body
+
+# ---------------------------------------------------------------- the numbers
+ACCENT_GAP = 0.42             # s between two accents at least
+ACCENT_LEAST = 0.45           # a word this strong or more can take an accent
+PAUSE = 0.16                  # s of silence that parts two phrases
+REST_PAUSE = 0.45             # s of silence the hands go back to rest in
+PREP, BACK = 0.42, 0.62       # s a hand takes to its gesture, and back to rest
+HOLD = (0.55, 2.4)            # s a gesture is held: at least, at most
+LONG = 3.0                    # a line past 6 s gets one more gesture for every LONG s
+GLANCE = (17.0, 6.0)          # deg: how far aside, and up or down, a glance in a pause goes
+STEADY = 0.6                  # the head's share of the torso's sway it takes back, so the face stays on the lens
+NECK = 0.4                    # the neck's share of the head's turn (look_at's)
+MAX_YAW, MAX_PITCH = 60, 35   # deg: the farthest the head turns to a lens
+TUCK = 0.22                   # arms: a resting hand the shot would cut is held this much farther out, past the frame's edge
+WRIST = 30                    # deg: the hand bent back this far before the arm is solved, at a gesture's wrist 1
+IN_REACH = 0.92               # a gesture's fingertip within this much of the arm: the elbow keeps a bend
+IDLE = 0.3                    # the style's idle_amount when the film has no style (tools/blender/style.py's default)
+# (out, forward, up) of the fingertip and of the elbow's pole from the shoulder, in arms; the hand's turn about itself (palm: deg,
+# + the palm in and down, - up) and how far its wrist bends back (wrist: 0 the solver's own, 1 the fingers up); what the body does with it: lean (+ forward), turn (toward the hand), tilt, nod (deg)
+GESTURES = {
+    'open':  dict(tip=(0.26, 0.52, -0.18), pole=(0.8, 0.3, -0.9), palm=-60, wrist=0.6, lean=2.0, turn=2.0, tilt=1.0, nod=0.0),
+    'up':    dict(tip=(0.16, 0.50, 0.08), pole=(0.8, 0.1, -1.0), palm=-5, wrist=1.0, lean=0.5, turn=3.5, tilt=2.0, nod=-1.5),
+    'point': dict(tip=(0.02, 0.88, -0.10), pole=(0.8, 0.2, -0.9), palm=25, wrist=0.0, lean=3.0, turn=-3.0, tilt=0.0, nod=1.5),
+    'chest': dict(tip=None, pole=(1.0, 0.45, -0.75), palm=0, wrist=0.0, lean=-1.0, turn=-1.5, tilt=3.5, nod=1.5),
+    'shrug': dict(tip=(0.44, 0.44, -0.10), pole=(1.0, -0.1, -0.7), palm=-50, wrist=0.9, lean=-2.5, turn=0.0, tilt=6.0, nod=-1.0)}
+BOTH = ('open', 'shrug')      # the gestures of two hands (an 'open' is one hand's about one time in three)
+# the words that ask for a gesture (English; a line in another language gets the seed's choice)
+MEANS = {'chest': 'i me my mine myself heart love feel sorry please promise swear honest honestly',
+         'point': 'you your yours yourself this that these those there here look see',
+         'shrug': 'who why what how whatever maybe perhaps guess know idea anyway somebody someone nobody',
+         'open': 'all every everything everyone everybody we us our whole big so really welcome world nothing',
+         'up': 'one first never no not must only wait stop listen hey hello hi again now again always just'}
+MEANS = {g: frozenset(w.split()) for g, w in MEANS.items()}
+NO = frozenset("no not never nothing nobody don't doesn't didn't won't can't cannot isn't wasn't aren't".split())
+WEAK = frozenset(("a an the and or but nor of to in on at by for from with as is are was were be been am do does did have has had i you he she it we "
+                  "they me him her us them my your his its our their this that there so if then than over into up out just will would can could "
+                  "should i'm it's i've i'll you're we're they're he's she's that's there's").split())
+VOWELS = 'aeiouyаеиоуъюяыэёіїєαεηιουω'
+
+
+def _add(a, b): return tuple(x + y for x, y in zip(a, b))
+def _sub(a, b): return tuple(x - y for x, y in zip(a, b))
+def _mul(a, k): return tuple(x * k for x in a)
+def _dot(a, b): return sum(x * y for x, y in zip(a, b))
+def _len(a): return math.sqrt(_dot(a, a))
+def _unit(a): n = _len(a); return _mul(a, 1 / n) if n > 1e-9 else (0.0, 0.0, 0.0)
+def _mix(a, b, u): return tuple(x + (y - x) * u for x, y in zip(a, b))
+def _clip(v, lo, hi): return max(lo, min(hi, v))
+def ease(u): u = _clip(u, 0.0, 1.0); return u * u * u * (10 + u * (6 * u - 15))          # a move at rest at both its ends
+def hump(t, at, half): u = (t - at) / half; return 0.5 + 0.5 * math.cos(math.pi * u) if abs(u) < 1 else 0.0
+
+
+# ---------------------------------------------------------------- 1. hearing a line
+def tokens(text):
+    """a line's words as spoken: [{text, gap: the silence its punctuation asks for (s), end: '' | ',' | '.' | '?' | '!'}],
+    [directions] left out, a written (beat) a pause after the word before it"""
+    out = []
+    for w in re.sub(r'\(beat\)', ' \x00 ', re.sub(r'\[[^\]]*\]', ' ', text or ''), flags=re.I).replace('…', '...').split():
+        if w == '\x00':
+            if out: out[-1]['gap'] = 0.8
+            continue
+        tail = re.search(r'[^\w\'’]*$', w).group(); core = w.strip('.,;:!?…"“”()—–-*_')
+        end = '?' if '?' in tail else '!' if '!' in tail else '.' if '.' in tail else ',' if re.search('[,;:—–-]', tail) else ''
+        if not re.search(r'\w', core):                       # a dash on its own
+            if out and not out[-1]['end']: out[-1].update(end=',', gap=0.18)
+            continue
+        out.append(dict(text=core, end=end, gap={'': 0.0, ',': 0.18}.get(end, 0.38)))
+    return out
+
+
+def syllables(w):
+    s = ''.join(c for c in unicodedata.normalize('NFD', w.lower()) if not unicodedata.combining(c))
+    if any(c.isdigit() for c in s): return 1.5 * sum(c.isdigit() for c in s)
+    n = len(re.findall('[%s]+' % VOWELS, s))
+    if n > 1 and s.endswith('e') and s[-2:] not in ('le', 'ee'): n -= 1
+    return max(1, n) if n or len(s) < 6 else len(s) / 3.0
+
+
+def timed(toks, segs):
+    """each word's (t0, t1): the words laid over the voiced stretches segs [(t0, t1), ...] by their syllables, each silence
+    between two stretches put at the gap between two words that fits best, one with punctuation first"""
+    w = [0.35 + syllables(k['text']) for k in toks]; n = len(w); m = min(len(segs), n)
+    if len(segs) > m: segs = list(segs[:m - 1]) + [(segs[m - 1][0], segs[-1][1])]
+    cum = [0.0]
+    for x in w: cum.append(cum[-1] + x)
+    rate = sum(b - a for a, b in segs) / cum[-1]
+    best = {(0, 0): (0.0, None)}                             # (words said, stretches used) -> (cost, the words said before)
+    for k, (a, b) in enumerate(segs):
+        for i in range(k + 1, n - (m - k - 1) + 1):
+            if k == m - 1 and i < n: continue
+            opts = [(best[(j, k)][0] + abs((b - a) - rate * (cum[i] - cum[j])) + (0.0 if i == n or toks[i - 1]['gap'] else 0.3), j)
+                    for j in range(k, i) if (j, k) in best]
+            if opts: best[(i, k + 1)] = min(opts)
+    cuts = [n]
+    for k in range(m, 0, -1): cuts.append(best[(cuts[-1], k)][1])
+    cuts.reverse(); out = []
+    for (a, b), i, j in zip(segs, cuts, cuts[1:]):
+        r = (b - a) / (cum[j] - cum[i]); out += [(a + (cum[x] - cum[i]) * r, a + (cum[x + 1] - cum[i]) * r) for x in range(i, j)]
+    return out
+
+
+def level(samples, rate, hop=0.01):
+    """a sound's loudness (dB under its loudest, one value every hop s, smoothed over 50 ms): what its syllables stand out in"""
+    import numpy as np
+    x = np.asarray(samples, np.float64); n = max(1, int(rate * hop)); x = x[:len(x) // n * n].reshape(-1, n)
+    p = np.convolve((x * x).mean(1), np.hanning(7)[1:-1] / np.hanning(7).sum(), 'same')
+    return 10 * np.log10(np.maximum(p, 1e-12) / max(1e-12, p.max()))
+
+
+def voiced(db, hop=0.01, floor=-32.0):
+    """the stretches of a sound with speech in them [(t0, t1), ...] (s): louder than floor dB, silences under PAUSE bridged"""
+    out = []
+    for i in (i for i, v in enumerate(db) if v > floor):
+        if out and i * hop - out[-1][1] < PAUSE: out[-1][1] = (i + 1) * hop
+        else: out.append([i * hop, (i + 1) * hop])
+    return [tuple(s) for s in out if s[1] - s[0] > 0.05]
+
+
+def hear(text, t, sound=None, stt=None):
+    """a line's words on the scene's clock: [{text, end, t0, t1, at: its loudest moment, s: how strongly it is said, 0 to 1}].
+    t: the line's (t0, t1). sound: {db: level(), hop, start: where the file's first sample lies on the clock}; stt: Whisper's
+    words of the file [{text, start, end}], used when they are as many as the line's"""
+    toks = tokens(text)
+    if not toks: return []
+    db = sound and sound['db']; hop = sound['hop'] if sound else 0.01; at0 = sound['start'] if sound else 0.0
+    if sound and stt and len(stt) == len(toks): times = [(at0 + w['start'], at0 + w['end']) for w in stt]
+    else:
+        segs = [(at0 + a, at0 + b) for a, b in voiced(db, hop)] if sound else []
+        if not segs:                                         # no sound: the punctuation's silences, all of it scaled to t
+            w = [0.35 + syllables(k['text']) for k in toks]; gaps = [k['gap'] for k in toks[:-1]] + [0.0]
+            r = (t[1] - t[0]) / (0.17 * sum(w) + sum(gaps)); x = t[0]; segs = [[x, x]]
+            for w_, g in zip(w, gaps):
+                segs[-1][1] = x = x + 0.17 * w_ * r
+                if g * r >= PAUSE: x += g * r; segs.append([x, x])
+        times = timed(toks, segs)
+    loud = [None] * len(toks); mean = 0.0
+    if sound:
+        for i, (a, b) in enumerate(times):
+            lo = _clip(int((a - at0) / hop), 0, len(db) - 1); hi = _clip(int((b - at0) / hop) + 1, lo + 1, len(db))
+            j = max(range(lo, hi), key=lambda x: db[x]); loud[i] = (at0 + j * hop, float(db[j]))
+        mean = sum(v for _, v in loud) / len(loud)
+    out = []; caps = lambda w: len(w) > 1 and w.isupper()
+    shout = sum(caps(k['text']) for k in toks) > len(toks) / 2                         # a line all in capitals stresses none
+    for i, (k, (a, b)) in enumerate(zip(toks, times)):
+        low = k['text'].lower().replace('’', "'"); weak = low in WEAK
+        last = next((j for j in range(i, len(toks)) if toks[j]['end']), len(toks) - 1)
+        tail = all(toks[j]['text'].lower() in WEAK for j in range(i + 1, last + 1))   # the phrase's last word with meaning carries it
+        s = (0.15 if weak else 0.5) + (0.45 if caps(k['text']) and not shout else 0) + (0.2 if tail and not weak else 0) + (0.1 if toks[last]['end'] == '!' else 0)
+        s += 0.08 if low in NO else 0
+        if loud[i]: s += 0.25 * _clip((loud[i][1] - mean) / 6, -1, 1)
+        out.append(dict(text=k['text'], end=k['end'], t0=a, t1=b, at=loud[i][0] if loud[i] else a + 0.35 * min(b - a, 0.5), s=_clip(s, 0.0, 1.0)))
+    return out
+
+
+def accents(words):
+    """the stressed words, strongest first until none is ACCENT_GAP from those taken, in the order they are said"""
+    got = []
+    for w in sorted((w for w in words if w['s'] >= ACCENT_LEAST), key=lambda w: (-w['s'], w['at'])):
+        if all(abs(w['at'] - g['at']) >= ACCENT_GAP for g in got): got.append(w)
+    return sorted(got, key=lambda w: w['at'])
+
+
+def phrases(words):
+    """the words in the stretches they are said in: a new one after a silence of PAUSE or more"""
+    out = []
+    for w in words:
+        if out and w['t0'] - out[-1][-1]['t1'] < PAUSE: out[-1].append(w)
+        else: out.append([w])
+    return out
+
+
+# ---------------------------------------------------------------- the arm and what it must stay out of (body coords)
+def regions(P):
+    """(torso, head): each dict(c, half, back, n): a rounded box round c (its half sizes; back: its y half behind c; n: how
+    square, 2 an ellipsoid; chest: the torso's front gets shallower from this height, to this much of it at the neck) from the figure's extents, else from its grey parts"""
+    B = body.bones(P); E = P.get('extents'); n = 6 if P.get('rigid') else 2.4
+    hip, neck = B['hips'][0], B['spine'][1]; cy = (hip[1] + neck[1]) / 2; mid = (hip[2] + neck[2]) / 2
+    ey = {k: max(E['spine'][k], E['hips'][k]) for k in ('front', 'back', 'left', 'right')} if E else \
+        dict(front=body.BODY['chest'][1], back=body.BODY['chest'][1], left=body.BODY['chest'][0], right=body.BODY['chest'][0])
+    torso = dict(chest=(hip[2] + 0.65 * (neck[2] - hip[2]), 1.0 if P.get('rigid') else 0.72, neck[2]), c=(0.0, cy, mid), half=(max(ey['left'], ey['right']), ey['front'], (neck[2] - hip[2]) / 2 * 1.25), back=ey['back'], n=n)
+    x, y, lo, hi = head_box(P)
+    head = dict(c=((x[0] + x[1]) / 2, B['head'][0][1], (lo + hi) / 2), half=((x[1] - x[0]) / 2, B['head'][0][1] - y[0], (hi - lo) / 2), back=y[1] - B['head'][0][1], n=n)
+    return torso, head
+
+
+def head_box(P):
+    """the head's box in the rest pose: ((x lo, x hi), (y front, y back), its chin's z, its top's z). Long hair hanging below
+    the head's joint is no chin: at most 0.15 of the head counts"""
+    h, t = body.bones(P)['head'][:2]; e = (P.get('extents') or {}).get('head'); L = P['head_len']
+    if not e or not e['vertices']:
+        r = 0.09 * L / 0.23; return (h[0] - r, h[0] + r), (h[1] - 1.25 * r, h[1] + 1.15 * r), h[2] - 0.02 * L / 0.23, max(P['head_top'], t[2])
+    return (h[0] - e['right'], h[0] + e['left']), (h[1] - e['front'], h[1] + e['back']), h[2] - min(e['past_head'], 0.15 * L), t[2] + e['past_tail']
+
+
+def thick(P, bone):
+    """a hand's or a forearm's radius: the middle of its two half widths across (body units)"""
+    e = (P.get('extents') or {}).get(bone + '.L')
+    return (max(e['left'], e['right']) + max(e['front'], e['back'])) / 2 if e and e['vertices'] else {'hand': 0.035}.get(bone, body.BODY['farm'])
+
+
+def push(R, p, r, flat=False):
+    """how far to move p so a ball of radius r round it is out of region R: away from its middle (flat: along the floor only).
+    (0, 0, 0) when it is out already"""
+    d = _sub(p, R['c']); z0, k, z1 = R.get('chest', (0.0, 1.0, 1.0)); n = R['n']
+    h = (R['half'][0] + r, (R['half'][1] * (1 - (1 - k) * ease((p[2] - z0) / (z1 - z0))) if d[1] < 0 else R['back']) + r, R['half'][2] + r)
+    v = [abs(x / k) ** n for x, k in zip(d, h)]
+    if flat:
+        room, v = 1 - abs(d[2] / h[2]) ** 4, v[0] + v[1]
+        return (0.0, 0.0, 0.0) if room <= 0 or v >= room or v < 1e-9 else _mul((d[0], d[1], 0.0), (room / v) ** (1 / n) - 1)
+    return (0.0, 0.0, 0.0) if sum(v) >= 1 or sum(v) < 1e-9 else _mul(d, sum(v) ** (-1 / n) - 1)
+
+
+def arm(P, side, tip, pole, wrist=0.0):
+    """(elbow, wrist) of the arm as Blender's solver bends it (figures.figure(): one chain of the three bones, the elbow toward
+    its pole, the wrist a share of what the elbow does, more with the hand bent back before it is solved, WRIST deg at wrist 1;
+    fitted to the solver on the test bodies: within 6 % of the arm)"""
+    B = body.bones(P); a, b, c = (_len(_sub(B[k + side][1], B[k + side][0])) for k in ('uarm.', 'farm.', 'hand.'))
+    sh = B['uarm.' + side][0]; d = _sub(tip, sh); D = _len(d)
+    def bent(e):
+        w = max(0.0, (0.54 + 0.30 * wrist) * e - 0.232 + 0.595 * wrist); return (a, 0.0), (a + b * math.cos(e), -b * math.sin(e)), (a + b * math.cos(e) + c * math.cos(e + w), -b * math.sin(e) - c * math.sin(e + w))
+    lo, hi = 0.0, 2.6
+    for _ in range(24):
+        m = (lo + hi) / 2
+        if math.hypot(*bent(m)[2]) > D: lo = m
+        else: hi = m
+    el, wr, tp = bent(lo); q = math.atan2(-tp[1], tp[0]); u = _unit(d); v = _sub(pole, sh); v = _unit(_sub(v, _mul(u, _dot(v, u))))
+    at = lambda p: _add(sh, _add(_mul(u, p[0] * math.cos(q) - p[1] * math.sin(q)), _mul(v, p[0] * math.sin(q) + p[1] * math.cos(q))))
+    return at(el), at(wr)
+
+
+def reach(P, side, p, most=IN_REACH):
+    """p kept within most of the arm from its shoulder, and off the shoulder itself"""
+    sh = body.shoulder(P, side); d = _sub(p, sh); return _add(sh, _mul(_unit(d), _clip(_len(d), 0.3 * P['arm'], most * P['arm'])))
+
+
+def settle(P, side, tip, pole, wrist=0.0, passes=16):
+    """(tip, pole, off): a hand's target and its elbow's pole moved until the hand, the wrist and the forearm are out of the
+    torso and the head, inside the arm's reach; off: how deep the worst of them still is (body units, 0 when it is clear)"""
+    torso, head = regions(P); rh, rf = thick(P, 'hand'), thick(P, 'farm'); x = 1 if side == 'L' else -1; off = 0.0
+    for _ in range(passes):
+        tip = reach(P, side, tip); el, wr = arm(P, side, tip, pole, wrist); off = 0.0; move = (0.0, 0.0, 0.0)
+        for p, r in ((_mix(wr, tip, 0.75), rh), (_mix(wr, tip, 0.2), rh), (_mix(el, wr, 0.6), rf), (_mix(el, wr, 0.25), 0.6 * rf)):
+            for R, flat in ((torso, True), (head, False)):
+                m = push(R, p, r, flat)
+                if not flat or m[1] < 0: m = (0.35 * m[0], 1.4 * m[1], 1.4 * m[2])      # forward from the body, down from under a head: not out of the frame
+                if _len(m) > _len(move): move = m
+        off = _len(move)
+        if off < 1e-4: return tip, pole, 0.0
+        tip = _add(tip, _mul(move, 1.1)); pole = _add(pole, (x * 0.6 * off, 0.0, 0.0))
+    return tip, pole, off
+
+
+def aim(P, side, name, vary=(0.0, 0.0, 0.0), inside=None):
+    """a gesture's (tip, pole, off) for this figure: GESTURES' place in arms from the shoulder, vary arms added, brought inside
+    the shot (inside(tip): how far across a hand may be there, from the figure's middle; None for a tip it cannot hold) and
+    settled; lowered and brought outward while something is still in the way (a head wider than the shoulders). (None, None,
+    0) when the shot cannot hold the hand whole: a hand cut by the frame's edge reads as a mistake"""
+    g = GESTURES[name]; sh = body.shoulder(P, side); x = 1 if side == 'L' else -1; A = P['arm']
+    at = lambda o: (sh[0] + x * o[0] * A, sh[1] - o[1] * A, sh[2] + o[2] * A)
+    if g['tip'] is None:                                      # the chest: its upper front, short of its middle
+        torso = regions(P)[0]; tip = (x * (0.2 * abs(sh[0]) + vary[0] * A), torso['c'][1] - 0.8 * torso['half'][1] - thick(P, 'hand'), sh[2] - 0.2 * (sh[2] - P['hip_h']) + 0.5 * vary[2] * A)
+    else: tip = at(_add(g['tip'], vary))
+    if inside: tip = (x * max(0.3 * abs(sh[0]), min(x * tip[0], inside(tip))),) + tip[1:]
+    for i in range(8):
+        t_ = _add(tip, (x * 0.08 * i * A, 0.0, 0.0) if g['tip'] is None else (x * 0.04 * i * A, 0.0, -0.08 * i * A))
+        if g['tip'] is None and i < 7 and _len(_sub(t_, sh)) > 0.95 * IN_REACH * A: continue              # as far across as the arm goes
+        got = settle(P, side, t_, at(g['pole']), 0.0 if P.get('rigid') else g['wrist'])
+        if got[2] < 0.004: break
+    return (None, None, 0.0) if inside and inside(got[0]) < x * got[0][0] - 0.02 else got
+
+
+def can(P, name):
+    """whether this figure's arm makes the gesture: short arms on a thick body do not reach its chest"""
+    if name != 'chest': return True
+    tip, _, off = aim(P, 'L', name); return off < 0.004 and tip[0] < 0.5 * body.shoulder(P, 'L')[0]
+
+
+# ---------------------------------------------------------------- 2. the score
+def _pick(R, line, w, out):
+    """a gesture's name for the accent w of a line: by the words near it (MEANS), none of those left out"""
+    ws = line['words']; i = ws.index(w); W = {}
+    for g, mean in MEANS.items():
+        if g in out: continue
+        W[g] = 1.0 + sum(k for k, j in ((4.0, i), (2.0, i - 1), (1.5, i + 1), (1.0, i - 2)) if 0 <= j < len(ws) and ws[j]['text'].lower().replace('’', "'") in mean)
+    if next((v['end'] for v in ws[i:] if v['end'] in ('.', '?', '!')), '') == '?' and 'shrug' in W: W['shrug'] += 2.0
+    x = R.uniform(0, sum(W.values()))
+    for g, v in sorted(W.items()):
+        x -= v
+        if x <= 0: return g
+    return g
+
+
+def _asked(line):
+    """the gestures a line's script asks for: its gestures = {word (or word number, from 1): name}; [(word, name)]"""
+    out = []
+    for k, g in (line.get('gestures') or {}).items():
+        if g not in GESTURES: raise ValueError('no gesture %r (there are %s)' % (g, ', '.join(GESTURES)))
+        n = [w for i, w in enumerate(line['words'], 1) if str(k) == str(i) or w['text'].lower() == str(k).lower()]
+        if not n: raise ValueError('the line "%s" has no word %r for its gesture' % (line.get('text', ''), k))
+        out.append((n[0], g))
+    return sorted(out, key=lambda o: o[0]['at'])
+
+
+def _strokes(line):
+    """the accents of a line its one or two gestures land on (more past 6 s): the strongest in each equal part of it"""
+    ws = line['words']; A = line['accents']; a, b = ws[0]['t0'], ws[-1]['t1']
+    n = 1 + (b - a > 2.2) + max(0, int((b - a - 6.0) / LONG)); out = []
+    for k in range(n):
+        lo, hi = a + (b - a) * k / n, a + (b - a) * (k + 1) / n
+        got = [w for w in A if lo <= w['at'] < hi + 1e-6 and (not out or w['at'] - out[-1]['at'] >= PREP + HOLD[0])]
+        if got: out.append(max(got, key=lambda w: w['s']))
+    return out or [max(ws, key=lambda w: w['s'])]
+
+
+def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None, cuts=()):
+    """the score of a figure's lines [{text, words: hear()'s[, gestures]}, ...] between t0 and t1: a dict frame() plays.
+    rest: {side: (tip, pole)}, the hands before and between the gestures (default the 'side' preset's). inside(side, t, tip): how far from its
+    middle a hand may be there to stay in the shot that is on (None: no limit); a gesture the shot cannot hold is the body's
+    and the head's alone (its hands {}). cuts: when
+    the shot changes: a hand still up that the next shot cannot hold is down when it starts. One seed, one score"""
+    R = random.Random('talk %s' % seed); A = P['arm']; dirs = {'L': 1, 'R': -1}
+    rest = rest or {s: (body.hand(P, 'side', x, body.HANDS['side'](x)[0]), body.elbow(P, 'side', x, body.HANDS['side'](x)[1])) for s, x in dirs.items()}
+    lines = sorted((dict(l, accents=accents(l['words'])) for l in lines if l['words']), key=lambda l: l['words'][0]['t0'])
+    words = [w for l in lines for w in l['words']]; ph = phrases(words)
+    # the gestures: where they land, what they are, when they end
+    G = []; last, hand = None, R.choice('LR'); run_ = 0; cant = tuple(g for g in GESTURES if not can(P, g))
+    for l in lines:
+        asked = _asked(l)
+        for w, name in asked or [(w, None) for w in _strokes(l)]:
+            hit = max(w['at'], t0 + PREP * 0.8)
+            if G and hit - G[-1]['hit'] < PREP + 0.25: continue               # (two lines close together)
+            name = name or _pick(R, l, w, cant + (last,)); last = name
+            two = name in BOTH and (name != 'open' or bool(asked) or R.random() < 0.67)
+            if R.random() < (0.35 if run_ == 0 else 0.8): hand = 'LR'[hand == 'L']; run_ = 0
+            else: run_ += 1
+            side = [hand] + (['LR'[hand == 'L']] if two else []); hs = {}
+            for i, s in enumerate(side):
+                v = (R.uniform(-0.05, 0.05), R.uniform(-0.06, 0.03), R.uniform(-0.05, 0.05) - 0.05 * i)
+                tip, pole, off = aim(P, s, name, v, inside and (lambda p, s=s: inside(s, hit, p)))
+                palm, late = GESTURES[name]['palm'] * R.uniform(0.85, 1.1), 0.0 if i == 0 else R.uniform(0.04, 0.09)
+                if tip: hs[s] = dict(tip=tip, pole=pole, palm=palm, wrist=0.0 if P.get('rigid') else GESTURES[name]['wrist'], late=late, off=off)    # (rigid parts part at a bent wrist)
+            if two and len(hs) < 2: hs = {}                                   # one of two hands in the shot is no gesture of two
+            prep = min(PREP * R.uniform(0.9, 1.15), hit - t0)
+            G.append(dict(name=name, word=w['text'], hit=hit, on=hit - prep, hands=hs, side=hand, big=R.uniform(0.9, 1.05)))
+    for i, g in enumerate(G):
+        said = next(p for p in ph if p[-1]['t1'] >= g['hit'] - 1e-6 or p is ph[-1])            # held while its phrase lasts
+        gap = next((q[0]['t0'] for q in ph if q[0]['t0'] > said[-1]['t1']), t1) - said[-1]['t1']
+        off = _clip(said[-1]['t1'] - (0.05 if gap > REST_PAUSE else -0.1), g['hit'] + HOLD[0], g['hit'] + HOLD[1])
+        nxt = G[i + 1]['on'] if i + 1 < len(G) else math.inf
+        g['back'] = nxt if off + BACK > nxt else None                                     # straight on into the next gesture
+        g['off'] = min(off, nxt); g['down'] = BACK * R.uniform(0.9, 1.2); at = g['hit']; g['again'] = []
+        g['cut'] = next((c for c in sorted(cuts) if g['on'] < c < (g['off'] if g['back'] is None else nxt) + BACK and inside
+                         and any(inside(s, c, h['tip']) < abs(h['tip'][0]) - 0.02 for s, h in g['hands'].items())), math.inf)
+        for w in (w for l in lines for w in l['accents'] if g['hit'] < w['at'] < g['off'] - 0.05):    # held on, it lands anew on the next accents
+            if w['at'] - at >= 0.5: at = w['at']; g['again'].append((at, 0.3, R.uniform(-0.16, 0.16), R.uniform(-0.08, 0.14), R.uniform(-0.16, 0.08)))
+    # the posture: a new one for every phrase, the head first, the chest after it, the hips last
+    posture = {k: [] for k in ('turn', 'tilt', 'nod', 'lean', 'twist', 'shift')}; sign = R.choice((-1, 1)); hip = R.choice((-1, 1))
+    for i, p in enumerate(ph):
+        a, b = p[0]['t0'], p[-1]['t1']; sign = -sign if R.random() < 0.75 else sign; q = p[-1]['end'] == '?'
+        if i and a - ph[i - 1][-1]['t1'] < 0.25 and b - a < 0.5: continue                 # a word or two: the posture stays
+        for k, lead, dur, v in (('turn', 0.16, 0.5, sign * R.uniform(2.5, 6.0)), ('tilt', 0.12, 0.6, -sign * R.uniform(1.5, 6.0)),
+                                ('nod', 0.14, 0.5, R.uniform(-2.0, 1.5)), ('lean', 0.06, 0.75, R.uniform(-0.5, 2.5)),
+                                ('twist', 0.04, 0.85, sign * R.uniform(1.5, 4.5))):
+            posture[k].append((a - lead, dur * R.uniform(0.9, 1.2), v * energy))
+        if q: posture['tilt'].append((max(a, b - 0.55), 0.5, -sign * R.uniform(4.0, 6.0) * energy)); posture['nod'].append((max(a, b - 0.5), 0.5, -3.0 * energy))
+        if i == 0 or b - a > 1.2 or R.random() < 0.4: hip = -hip; posture['shift'].append((a + 0.05, 1.1 * R.uniform(0.9, 1.3), hip * R.uniform(0.35, 1.0)))
+        after = ph[i + 1][0]['t0'] if i + 1 < len(ph) else t1
+        if after - b > REST_PAUSE:                                                        # the pause: the head and chest come to rest
+            for k in ('turn', 'tilt', 'nod', 'lean', 'twist'): posture[k].append((b + R.uniform(0.0, 0.12), 0.8, posture[k][-1][2] * 0.25))
+    # a glance aside in a pause, as a thought comes, and back on the lens by the first stress of what is said next
+    glances = []
+    for i, p in enumerate(ph):
+        a, b = (ph[i - 1][-1]['t1'] if i else t0), p[0]['t0']; back = next((w['at'] for w in p if w['s'] >= ACCENT_LEAST), b + 0.3)
+        if a < t0 + 1e-6 or b - a < 0.25 or (glances and b - glances[-1]['on'] < 3.5) or (glances and R.random() < 0.3): continue
+        on_ = max(a + 0.02, back - 1.15); x = R.choice((-1, 1)) * R.uniform(0.8, 1.15); down = R.random() < 0.4
+        end = max(back - 0.1, on_ + 0.6); cut = next((c for c in sorted(cuts) if on_ < c < end), None)
+        if cut and cut - on_ < 0.55: on_ = cut - 0.55; end = max(end, cut)                # the shot ends on it, and the next one opens on the lens
+        glances.append(dict(on=on_, back=end, cut=cut or math.inf, turn=GLANCE[0] * x, nod=(GLANCE[1] if down else -GLANCE[1]) * R.uniform(0.7, 1.2)))
+    # the beats on the accents, and the breaths before the phrases
+    beats = []
+    for l in lines:
+        for w in l['accents']:
+            kind = 'no' if w['text'].lower().replace('’', "'") in NO else 'nod' if R.random() < 0.85 else 'lift'
+            beats.append(dict(at=w['at'], s=w['s'] * R.uniform(0.75, 1.15), kind=kind, side=R.choice((-1, 1)) * R.uniform(0.2, 1.0)))
+    breaths = [(p[0]['t0'], min(1.0, 0.5 + (p[0]['t0'] - (ph[i - 1][-1]['t1'] if i else t0)) / 1.2)) for i, p in enumerate(ph)
+               if not i or p[0]['t0'] - ph[i - 1][-1]['t1'] > 0.25]
+    return dict(P=P, t0=t0, t1=t1, energy=energy, idle=idle, rest=rest, lines=lines, phrases=ph, gestures=G, posture=posture, glances=glances, beats=beats, breaths=breaths,
+                drift={k: [(p * R.uniform(0.9, 1.1), R.uniform(0, math.tau)) for p in (2.3, 3.7, 6.1)]
+                       for k in ('turn', 'tilt', 'nod', 'lean', 'twist', 'shift', 'sway', 'Lx', 'Ly', 'Lz', 'Rx', 'Ry', 'Rz')},
+                breath=R.uniform(0, math.tau), hang=all(math.hypot(*_sub(rest[s][0], body.shoulder(P, s))[:2]) < 0.5 * A for s in 'LR'))
+
+
+def drift(S_, k, t):
+    """a slow wander, -1 to 1: three waves whose periods never meet"""
+    return sum(a * math.sin(math.tau * t / p + f) for a, (p, f) in zip((0.3, 0.35, 0.35), S_['drift'][k]))
+def _track(moves, t):
+    """a channel's value at t: each move (its start, how long, its value) eases on from the one before, over it when they meet"""
+    v = was = 0.0
+    for a, d, x in moves:
+        if t <= a: break
+        v += (x - was) * ease((t - a) / d); was = x
+    return v
+def _beat(t, at):
+    """an accent's stroke: a small lift, the hit at the accent, a small rebound"""
+    return hump(t, at + 0.01, 0.17) - 0.35 * hump(t, at - 0.19, 0.16) - 0.18 * hump(t, at + 0.24, 0.18)
+def _held(g, t, late=0.0):
+    """how much of a gesture is on at t, 0 to 1"""
+    return ease((t - g['on'] - late) / (g['hit'] - g['on'])) * (1 - ease((t - g['off'] - late) / (g['down'] if g['back'] is None else 0.3)))
+def _arc(sh, a, b, u):
+    """from a to b on an arc about the shoulder: its direction and its distance eased apart, as an arm swings"""
+    p, q = _sub(a, sh), _sub(b, sh); lp, lq = _len(p), _len(q); w = math.acos(_clip(_dot(p, q) / max(1e-9, lp * lq), -1, 1))
+    if w < 1e-3: return _mix(a, b, u)
+    d = _add(_mul(p, math.sin((1 - u) * w) / math.sin(w) / lp), _mul(q, math.sin(u * w) / math.sin(w) / lq)); return _add(sh, _mul(d, lp + (lq - lp) * u))
+
+
+def _hand(S_, s, t):
+    """(tip, pole, palm, wrist) of hand s at t, the torso at rest"""
+    P, A = S_['P'], S_['P']['arm']; sh = body.shoulder(P, s); x = 1 if s == 'L' else -1; tip, pole = S_['rest'][s]; palm = 0.0; w = 0.0
+    if S_['hang'] and not P.get('rigid'): tip = reach(P, s, _add(tip, (0.02 * x * A, -0.09 * A, 0.04 * A)), 0.97)         # a hanging arm, not a stiff one
+    if any(a - 1e-6 <= t < b - 1e-6 for a, b in S_.get('tuck', {}).get(s, ())): tip = _add(tip, (TUCK * x * A, 0.5 * TUCK * A, 0.0)); pole = _add(pole, (TUCK * x * A, 0.0, 0.0))
+    home = (tip, pole, 0.0, 0.0); at = home; on = False
+    to = lambda a, b, u, v=None: (_arc(sh, a[0], b[0], u if v is None else v), _mix(a[1], b[1], u), a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u)
+    for g in S_['gestures']:
+        h = g['hands'].get(s); late = h['late'] if h else 0.0
+        if t <= g['on'] + late - 0.2: break
+        if h is None:                                        # the other hand's gesture: this one goes home if it was still up
+            if on: u = ease((t - g['on']) / BACK); at = to(at, home, u); w *= 1 - u; on = u < 1
+            continue
+        if t >= g['cut'] - 1e-6: at, w, on = home, 0.0, False; continue
+        d = g['hit'] - g['on']; v = t - g['on'] - late; u = ease(v / d); big = min(1.0, (0.7 + 0.3 * S_['energy']) * g['big'])
+        top = (_mix(home[0], h['tip'], big), h['pole'], h['palm'], h['wrist'])
+        at = to(at, top, u, u - 0.05 * hump(v, 0.02, 0.2) + 0.05 * hump(v, d + 0.03, 0.2))    # drawn back first, and a little past at the hit
+        w = max(w * (1 - u), u); on = True
+        move = [_track([(a[0] - a[1], a[1], a[k]) for a in g['again']], t - late) * A for k in (2, 3, 4)]
+        beat = 0.2 * A * S_['energy'] * sum(b['s'] * _beat(t - late, b['at']) for b in S_['beats'] if g['hit'] + 0.3 < b['at'] < g['off'] + 0.05)
+        at = (_add(at[0], (x * move[0], -move[1] - 0.25 * beat, move[2] - beat)),) + at[1:]
+        if g['back'] is None and t > g['off'] + late:
+            u = ease((t - g['off'] - late) / g['down']); at = to(at, home, u); w *= 1 - u; on = u < 1
+    tip, pole, palm, wrist = at; amp = (0.012 + 0.022 * w) * A * (0.5 + S_['idle'])
+    tip = _add(tip, _mul(tuple(drift(S_, s + k, t) for k in 'xyz'), amp))
+    if w < 1:                                                # at rest the arm still gives a little on the accents
+        tip = _add(tip, _mul((0.0, -0.3, -1.0), 0.03 * A * (1 - w) * S_['energy'] * sum(b['s'] * _beat(t - 0.05, b['at']) for b in S_['beats'])))
+    if w > 1e-3:
+        out = settle(P, s, tip, pole, wrist, 6); k = ease(w / 0.25); tip, pole = _mix(tip, out[0], k), _mix(pole, out[1], k)
+    return tip, pole, palm, wrist
+
+
+def frame(S_, t):
+    """the pose at t: lean, twist, sway (the spine, deg: + forward, to its left, to its right), shift and dip (the hips, body
+    units), nod, turn, tilt (the head from the way to the lens, deg: + down, to its left, to its right), hands {side: (tip, pole,
+    palm, wrist)} with the torso at rest, and w, how much of a gesture is on"""
+    e, i = S_['energy'], S_['idle']; c = {k: _track(S_['posture'][k], t) for k in S_['posture']}; d = lambda k: drift(S_, k, t)
+    br = math.sin(math.tau * t / 4.3 + S_['breath'] + 0.8 * math.sin(math.tau * t / 11.0))
+    inhale = sum(a * (ease((t - x + 0.45) / 0.4) - ease((t - x + 0.02) / 1.4)) for x, a in S_['breaths'])   # in before the words, out over them
+    lean = c['lean'] - 1.3 * br * i + d('lean') * i - 2.2 * inhale * (0.4 + i); twist = c['twist'] + d('twist') * 1.6 * i; sway = d('sway') * 1.6 * i
+    nod = c['nod'] + d('nod') * 2.2 * i - 1.6 * inhale * e; turn = c['turn'] + d('turn') * 2.6 * i; tilt = c['tilt'] + d('tilt') * 2.0 * i; w = 0.0
+    for g in S_['gestures']:
+        k = _held(g, t); G = GESTURES[g['name']]; x = 1 if g['side'] == 'L' else -1; w = max(w, k)
+        if k: lean += k * G['lean'] * e; twist += k * x * G['turn'] * e; tilt -= k * x * G['tilt'] * e; nod += k * G['nod'] * e; sway -= k * x * 0.25 * G['tilt'] * e
+    for b in S_['beats']:
+        k = b['s'] * e
+        if b['kind'] == 'no':                                 # a small shake that dies out, with half a nod
+            v = t - b['at'] + 0.1; turn += k * 5.0 * b['side'] / abs(b['side']) * math.sin(math.tau * v / 0.42) * hump(t, b['at'] + 0.2, 0.42)
+            nod += 2.0 * k * _beat(t, b['at'])
+        else: nod += k * (9.0 if b['kind'] == 'nod' else -6.0) * _beat(t + 0.02, b['at']); tilt += 2.0 * k * b['side'] * _beat(t, b['at'])
+        lean += 1.8 * k * _beat(t - 0.03, b['at']); twist += 1.4 * k * b['side'] * _beat(t - 0.03, b['at'])
+    for g in S_['glances']:                                   # quick there, a moment held, quick back; the chest follows a little
+        if t >= g['cut'] - 1e-6: continue
+        k = ease((t - g['on']) / 0.24) * (1 - ease((t - g['back'] + 0.28) / 0.28)); turn = turn * (1 - k) + k * g['turn']; nod += k * g['nod']; twist += 0.15 * k * g['turn']
+    if S_['P'].get('rigid'): tilt *= 0.6                      # a cube tilted far looks fallen, and its corners leave the frame
+    shift = 0.024 * (c['shift'] + 0.5 * i * d('shift')) * (1.0 if S_['hang'] else 0.0) * min(1.2, 0.5 + 0.5 * e)
+    return dict(lean=lean, twist=twist, sway=sway + 45 * shift, shift=shift, dip=-0.004 - shift * shift, nod=nod, turn=turn, tilt=tilt, w=w,
+                hands={s: _hand(S_, s, t) for s in 'LR'})
+
+
+# ---------------------------------------------------------------- 3. the keys (inside Blender)
+TALKS = {}                    # figure -> [(t0, t1), ...] talked: close_up() checks the framing of a shot made after
+def _reset(): TALKS.clear()
+
+
+def _style_idle():
+    """the film style's idle_amount (blender/style.json, frozen in the film), else IDLE"""
+    from .core import S
+    p = os.path.join(S.film_dir, 'blender', 'style.json')
+    if not os.path.isfile(p): return IDLE
+    with open(p) as fh: return float((json.load(fh).get('animation') or {}).get('idle_amount', IDLE))
+
+
+def _recorded(lines):
+    """{line number: its record in audio/lines.json}, matched as the scene's dialogue track matches them (tools/blender/
+    dialogue.py match(): by id, else by who and words, in order, none twice); a line without one is left out"""
+    from .core import S
+    import importlib.util
+    if not os.path.isfile(os.path.join(S.film_dir, 'audio', 'lines.json')): return {}
+    spec = importlib.util.spec_from_file_location('previz_dialogue', os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'blender', 'dialogue.py'))
+    D = importlib.util.module_from_spec(spec); was = list(sys.path); spec.loader.exec_module(D); sys.path[:] = was
+    records = D.voices.load_lines(S.film_dir); p = os.path.join(S.film_dir, 'voices', 'cast.json'); cast = {}; out = {}
+    if os.path.isfile(p):
+        with open(p) as fh: cast = json.load(fh)
+    for i in sorted(range(len(lines)), key=lambda i: (not lines[i].get('id'), lines[i]['t'][0])):
+        try: r = D.match(S.gen, [lines[i]], records, cast)[0][1]
+        except D.Refused: continue
+        out[i] = dict(r, path=D.voices.path_of(S.film_dir, r['file'])); records = [x for x in records if x is not r]
+    return out
+
+
+def _sound(line, rec):
+    """a recorded line's sound for hear(), and its Whisper words when they are cached (beside its file, or in
+    audio/caption-words.json); (None, None) for a file that is no 16-bit wav"""
+    import numpy as np, wave
+    from .core import S
+    try:
+        with open(rec['path'], 'rb') as fh, wave.open(fh) as w:
+            if w.getsampwidth() != 2: raise wave.Error('not 16-bit')
+            rate, ch = w.getframerate(), w.getnchannels(); x = np.frombuffer(w.readframes(w.getnframes()), '<i2').reshape(-1, ch).mean(1)
+    except (OSError, EOFError, wave.Error) as e:
+        print('previz kit: WARN %s cannot be heard (%s): the line is timed from its text' % (rec['file'], e)); return None, None
+    stt = None
+    for p, key in ((os.path.splitext(rec['path'])[0] + '.stt.json', None), (os.path.join(S.film_dir, 'audio', 'caption-words.json'), '%s:%s' % (rec['id'], rec.get('seconds')))):
+        if stt is None and os.path.isfile(p):
+            with open(p) as fh: d = json.load(fh)
+            stt = d.get(key) if key else d['words'] if isinstance(d, dict) else d
+    if stt: stt = [w for w in stt if w.get('type', 'word') == 'word']
+    return dict(db=level(x, rate), hop=0.01, start=line['t'][0] - float(rec.get('speech_start') or 0.0)), stt
+
+
+def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
+    """the figure says its lines to the lens between t0 and t1 (default the whole scene): run()'s own list
+    [{who, text, t: [first word, last word]}, ...], the others' lines left out. Call it after the figure's pose (stand, sit:
+    its hands there are the rest the gestures come from and go back to) and after its shots: the face is on the lens of
+    whichever shot is on, a cut included; look: a world point instead. energy: 0.5 calm, 1, 1.5 excited. idle: the breathing
+    and sway (default the style's idle_amount). A line may say its own gestures: gestures={'flour': 'point'} (a word of it, or
+    its number: a name of GESTURES). Another seed is another performance. Returns the score"""
+    from .core import S, F, sec, fcurve, fcurves
+    from .figures import _fig, _body, _loc_at, _clips, facing_now, _world_at
+    from .cameras import SHOTS, cam_state, project
+    from mathutils import Vector, Matrix, Euler, Quaternion
+    if _clips.is_own(fig): return _clips.refuse(fig, 'talk')
+    arm, T = _fig(fig); P = _body(arm); key = arm.name; t1 = S.dur if t1 is None else float(t1); f0, f1 = F(t0), F(t1)
+    mine = [dict(l, t=[float(v) for v in l['t']], who=key) for l in lines if str(l.get('who', '')).upper() == key and t0 <= float(l['t'][0]) < t1]
+    if not mine: sys.exit('previz kit: talk(): %s has no line between %.2f and %.2f s' % (key, t0, t1))
+    recs = _recorded(mine); heard = 0
+    for i, l in enumerate(mine):
+        snd, stt = _sound(l, recs[i]) if i in recs else (None, None); heard += snd is not None; l['words'] = hear(l.get('text'), l['t'], snd, stt)
+    idle = _style_idle() if idle is None else float(idle)
+    rest = {s: (tuple(_loc_at(T['hand.' + s], f0)), tuple(_loc_at(T['elbow.' + s], f0))) for s in 'LR'}
+    on = lambda t: next((s for s in SHOTS if s['t0'] - 1e-6 <= t < s['t1'] - 1e-6 and key in s['in_frame']), None)
+    def inside(side, t, tip):
+        """how far across the hand may be for the shot that is on at t to hold it whole, to its end; below 0: nowhere there"""
+        s_ = on(t); x = 1 if side == 'L' else -1; M = _world_at(arm, F(t)); room = abs(tip[0]); rad = 1.1 * thick(P, 'hand')
+        while s_ is not None and room >= 0:
+            at = [project(s_, w, M @ Vector((x * (room + dx * rad), tip[1], tip[2] - rad))) for w in (t, s_['t1']) for dx in (-1, 1)]
+            if all(v[2] > 0 and 0.03 < v[0] < 0.97 and v[1] < 0.98 for v in at): break
+            room -= 0.02
+        return room
+    shots = [s for s in SHOTS if key in s['in_frame'] and s['t0'] < t1 and s['t1'] > t0]
+    try: S_ = plan(P, mine, t0, t1, energy, idle, seed, rest, inside, [s['t0'] for s in shots if s['t0'] > t0])
+    except ValueError as e: sys.exit('previz kit: talk(): %s: %s' % (key, e))
+    if S_['hang']: S_['tuck'] = {s: [(q['t0'], q['t1']) for q in shots if q.get('close_up') and inside(s, q['t0'], rest[s][0]) < abs(rest[s][0][0])] for s in 'LR'}
+    pb = arm.pose.bones; B = {b: arm.data.bones[b].matrix_local.to_3x3() for b in ('hips', 'spine', 'neck', 'head')}; at_spine = arm.data.bones['spine'].head_local.copy()
+    curve = lambda b, i: fcurve(arm, 'pose.bones["%s"].rotation_euler' % b, i)
+    base = [math.degrees(curve('spine', i).evaluate(f0)) if curve('spine', i) else 0.0 for i in range(3)]
+    paths = ['pose.bones["%s"].rotation_euler' % b for b in ('spine', 'neck', 'head', 'hand.L', 'hand.R')] + ['pose.bones["hips"].location']
+    for o, want in [(arm, paths)] + [(T[k + s], ['location']) for k in ('hand.', 'elbow.') for s in 'LR']:       # this span is talk()'s
+        for fc in fcurves(o):
+            if fc.data_path in want:
+                for kp in reversed([kp for kp in fc.keyframe_points if f0 <= kp.co.x <= f1]): fc.keyframe_points.remove(kp, fast=True)
+                fc.update()
+    r = math.radians; I = Quaternion(); ex, ey, ez = Vector((1, 0, 0)), Vector((0, -1, 0)), Vector((0, 0, 1)); was = {'neck': Euler(), 'head': Euler()}; hand = {'L': Euler(), 'R': Euler()}
+    eyes = Vector(P['bones']['head'][0] if not P['mannequin'] else body.BONES['head'][0]) + Vector((0, -P['eyes'][1], P['eyes'][0])); far = 0.0
+    for f in range(f0, f1 + 1):
+        t = sec(f); X = frame(S_, t)
+        E = Euler([r(v) for v in (base[0] + X['lean'], base[1] + X['twist'], base[2] + X['sway'])]); D = B['spine'] @ E.to_matrix() @ B['spine'].inverted(); hips = Vector((X['shift'], 0, X['dip']))
+        pb['spine'].rotation_euler = E; pb['hips'].location = B['hips'].inverted() @ hips
+        carry = lambda p: at_spine + hips + D @ (Vector(p) - at_spine)
+        s_ = on(t) or next((s for s in reversed(SHOTS) if s['t1'] <= t + 1e-6 and key in s['in_frame']), None)
+        if look is None and s_ is None: yaw = pitch = 0.0                                                   # no shot: straight ahead
+        else:
+            v = _world_at(arm, f).inverted() @ Vector(look if look is not None else cam_state(s_, t)[0]) - carry(eyes)
+            yaw, pitch = math.degrees(math.atan2(v.x, -v.y)), -math.degrees(math.atan2(v.z, math.hypot(v.x, v.y))); far = max(far, abs(yaw) - MAX_YAW, abs(pitch) - MAX_PITCH)
+        yaw, pitch = _clip(yaw, -MAX_YAW, MAX_YAW), _clip(pitch, -MAX_PITCH, MAX_PITCH); q = D.to_quaternion()
+        want = q.slerp(I, STEADY) @ Quaternion(ez, r(yaw + X['turn'])) @ Quaternion(ex, r(pitch + X['nod'])) @ Quaternion(ey, r(X['tilt']))
+        rel = q.inverted() @ want; n = I.slerp(rel, NECK)
+        for b, m in (('neck', n), ('head', n.inverted() @ rel)):
+            was[b] = (B[b].inverted() @ m.to_matrix() @ B[b]).to_euler('XYZ', was[b]); pb[b].rotation_euler = was[b]
+        for s in 'LR':
+            tip, pole, palm, wrist = X['hands'][s]; c = 1.0 if S_['hang'] else ease(X['w'])       # hands on the lap stay there while the chest sways
+            T['hand.' + s].location = Vector(tip).lerp(carry(tip), c); T['elbow.' + s].location = Vector(pole).lerp(carry(pole), c)
+            hand[s] = (Matrix.Rotation(r(-WRIST * wrist), 3, 'X') @ Matrix.Rotation(r(palm if s == 'L' else -palm), 3, 'Y')).to_euler('XYZ', hand[s]); pb['hand.' + s].rotation_euler = hand[s]
+            T['hand.' + s].keyframe_insert('location', frame=f); T['elbow.' + s].keyframe_insert('location', frame=f); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
+        for b in ('spine', 'neck', 'head'): pb[b].keyframe_insert('rotation_euler', frame=f)
+        pb['hips'].keyframe_insert('location', frame=f)
+    if far > 0: print('previz kit: WARN %s talks to a lens %.0f deg past its neck\'s turn: turn its body toward the camera' % (key, far))
+    TALKS.setdefault(key, []).append((t0, t1))
+    print('previz kit: %s talks %.2f-%.2f s: %d line%s (%d heard, %d timed from the text), %d accents; %s' % (key, t0, t1, len(mine), 's' * (len(mine) != 1), heard, len(mine) - heard,
+          sum(len(l['accents']) for l in S_['lines']), ', '.join('%s%s on "%s" %.2f' % (g['name'], '' if g['hands'] else ' (its hands out of the shot)', g['word'], g['hit']) for g in S_['gestures']) + '; %d glances aside' % len(S_['glances'])))
+    for g in S_['gestures']:
+        for s, h in g['hands'].items():
+            if h['off'] > 0.004: print('previz kit: WARN %s\'s %s at %.2fs has its %s hand %.2f m too close to its body' % (key, g['name'], g['hit'], 'left' if s == 'L' else 'right', h['off'] * arm.scale[0]))
+    for s in SHOTS:
+        if s.get('close_up') == key: framing(s)
+    return S_
+
+
+# ---------------------------------------------------------------- the close-up
+CLOSE = {'close-up': 34, 'medium close-up': 38, 'medium': 44}      # the sizes and their lens (deg, the diagonal's)
+HEAD, WIDE = 0.46, 0.84       # the head's most of the frame's height (chin to top) and of its width
+TOP, CHIN = 0.08, 0.65        # the framing rule: the head's top below, the chin above (from the frame's top); the subtitles go under it
+def _head_points(P):
+    """points round the head (body coords, rest), for where it lands in a frame: [(what, point)]"""
+    x, y, lo, hi = head_box(P); mx, my = (x[0] + x[1]) / 2, body.bones(P)['head'][0][1]; box = P.get('rigid')
+    out = [('chin', (mx, y[0] + (0.0 if box else 0.3 * (my - y[0])), lo))]
+    if box: return out + [('top', (a, b, hi)) for a in x for b in y] + [('side', (a, y[0], (lo + hi) / 2)) for a in x]
+    for a in range(0, 360, 45):
+        for u in (0.0, 0.35, 0.6): out.append(('top', (mx + (x[1] - mx) * u * math.cos(math.radians(a)), my + (y[1] - my) * u * math.sin(math.radians(a)), lo + (hi - lo) * (0.5 + 0.5 * math.sqrt(1 - u * u)))))
+    return out + [('side', (a, my, (lo + hi) / 2)) for a in x]
+
+
+def framing(shot, every=3):
+    """the framing rule on a close-up, every few frames of it: the head's top below TOP, the chin above CHIN (what subtitles
+    need), its sides in frame. A WARN with the worst of what breaks. Returns {top, chin, left, right}: the closest each comes"""
+    from .core import F, sec
+    from .figures import _fig, _body, _rig
+    from .cameras import project, _shot
+    from mathutils import Vector
+    s_ = _shot(shot); arm = _fig(s_['close_up'])[0]; P = _body(arm); pts = _head_points(P); inv = arm.data.bones['head'].matrix_local.inverted(); worst = {}
+    for f in range(F(s_['t0']), F(s_['t1']), every):
+        e = _rig(arm, f); M = e.matrix_world @ e.pose.bones['head'].matrix @ inv
+        for what, p in pts:
+            x, y, z = project(s_, sec(f), M @ Vector(p))
+            for k, v, sign in (('top', y, 1),) if what == 'top' else (('chin', y, -1),) if what == 'chin' else (('left', x, 1), ('right', x, -1)):
+                if k not in worst or v * sign < worst[k][0] * sign: worst[k] = (v, sec(f))
+    for k, lim, sign, say in (('top', TOP, 1, 'the head\'s top is %.0f %% down the frame (at least 8)'), ('chin', CHIN, -1, 'the chin is %.0f %% down the frame (at most 65: the subtitles)'),
+                              ('left', 0.0, 1, 'the head leaves the frame (%.0f %% across)'), ('right', 1.0, -1, 'the head leaves the frame (%.0f %% across)')):
+        if (worst[k][0] - lim) * sign < 0: print('previz kit: WARN shot %s at %.2fs: %s' % (s_['id'], worst[k][1], say % (100 * worst[k][0])))
+    return {k: round(v[0], 4) for k, v in worst.items()}
+
+
+def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, push=0.06, lens=None, up=0.0, **more):
+    """a shot() of one figure talking to the lens, whatever its height and however big its head: the head clear of the frame's
+    top and of the subtitles (the framing rule), and its resting hands whole in the frame or whole out of it. size:
+    'close-up', as near as the head allows; 'medium close-up', the chest, no resting hands; 'medium', the hips, or lower to hold
+    hands that hang there. side: the camera this many degrees to the figure's left (- to its right); up: this many above its
+    eyes. push: a slow push in, this share of the distance (0 for none). lens: deg (default the size's). The face is in focus,
+    and hands before it too. in_frame and everything else as shot()'s. Returns the shot's id"""
+    from .core import S, F, ring
+    from .figures import _fig, _body, _rig, _clips, _loc_at, facing_now
+    from .cameras import shot, SHOTS, vfov, lens_mm
+    from mathutils import Vector
+    if _clips.is_own(fig): return _clips.refuse(fig, 'close_up')
+    if size not in CLOSE: sys.exit('previz kit: close_up() has no size %r (%s)' % (size, ', '.join(CLOSE)))
+    arm, T = _fig(fig); P = _body(arm); k = arm.scale[0]; t1 = S.dur if t1 is None else t1; diag = lens or CLOSE[size]
+    x, y, lo, hi = head_box(P); e = _rig(arm, F(t0)); M = e.matrix_world @ e.pose.bones['head'].matrix @ arm.data.bones['head'].matrix_local.inverted()
+    tall, wide = hi - lo, x[1] - x[0]; ratio = S.aspect[0] / S.aspect[1]; hip = P['hip_h']; top = 0.13
+    if P.get('rigid'): tall, wide = tall + 0.12 * wide, wide + 0.25 * tall                    # a cube's corners swing out as it tilts
+    # (body units) high: the frame's height at the head, when the shot ends; it shows the body down to hi - (1 - top) * high
+    down = lambda z: (hi - z) / (1 - top); tight = high = max(tall / HEAD, wide / (WIDE * ratio))
+    tips = [_loc_at(T['hand.' + s], F(t0)) for s in 'LR']; r_ = 1.15 * thick(P, 'hand'); L_ = _len(_sub(*body.bones(P)['hand.L'][:2]))
+    hand_top, hand_low = max(v.z for v in tips) + L_ + r_, min(v.z for v in tips) - 0.5 * r_
+    if size != 'close-up':
+        chest = min(down(hip + 0.35 * (P['shoulder_h'] - hip)), down(hand_top) * (1 - push)); high = max(tight * (1.0 if chest < tight else 1.05), chest)
+    if size == 'medium':
+        high = max(1.15 * high, down(hip))
+        if down(hand_top) < high / (1 - push): high = max(high, down(hand_low), 2 * (max(abs(v.x) for v in tips) + r_ + 0.03) / ratio)
+    top = min(0.17, top + 0.2 * max(0.0, HEAD - tall / high)); eye = P['bones']['head'][0][2] if not P['mannequin'] else body.BONES['head'][0][2]
+    eye += P['eyes'][0]; by = top + (hi - eye) / high                                                     # where the eyes land, from the frame's top
+    c = M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], eye)); D = high * k / (2 * math.tan(math.radians(vfov(diag) / 2)))
+    ang = facing_now(arm, t0) + side; at = lambda d: ring(c, ang, d * math.cos(math.radians(up)), d * math.sin(math.radians(up)))
+    f_ = lens_mm(diag); near = D - 0.9 * P['arm'] * k                                                     # sharp from the hands before the face to its ears
+    stop = more.pop('fstop', None) or round(max(2.8, f_ * f_ / (D * 1000) * (D - near) / near / (0.006 * 24)), 1)
+    sid = shot(id if id is not None else str(len(SHOTS) + 1), t0, t1, diag, at(D / (1 - push)), c, in_frame=more.pop('in_frame', [arm.name]), fy=1 - 2 * by, focus=arm.name, fstop=stop,
+               move=more.pop('move', None) or (dict(pos=at(D)) if push else None), **more)
+    SHOTS[-1]['close_up'] = arm.name
+    if any(a < t1 and b > t0 for a, b in TALKS.get(arm.name, [])):
+        print('previz kit: WARN shot %s is made after %s\'s talk(): its face is not on this lens (make the shots first)' % (sid, arm.name)); framing(sid)
+    return sid
