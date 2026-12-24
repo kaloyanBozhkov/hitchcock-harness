@@ -3,14 +3,14 @@ face, one not rigged yet, an own rig, a prop), the gates' numbers and their stat
 nothing else, a handed-in or changed version gets none, one writer at a time, a failed or killed run leaves the old sheet). No Blender: the turntable is a
 stand-in, its files are headers. film(), the mp4 itself, is made for real with ffmpeg.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_review_sheet.py [-v]"""
-import json, math, os, shutil, struct, subprocess, sys, tempfile, unittest
+import json, math, os, shutil, struct, subprocess, sys, unittest
 from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import model, review_sheet as sheet
 from kit import body as bodies
-from test_model import STUDIO, Library
+from test_model import STUDIO, Case, Library
 
 PNG = b'\x89PNG\r\n\x1a\n' + struct.pack('>I4s', 13, b'IHDR') + struct.pack('>II', 640, 360)
 PLAYS = {'w': 480, 'h': 480, 'fps': 24.0, 'frames': sheet.FRAMES, 'seconds': 6.0}
@@ -351,12 +351,8 @@ class TestLoad(unittest.TestCase):
         kcast.quiet_keys.assert_called_once_with([body])
 
 
-class TestFilm(unittest.TestCase):
+class TestFilm(Case):
     """The turntable's files from its frames, with ffmpeg."""
-
-    def setUp(self):
-        self.d = tempfile.mkdtemp(prefix='sheet-', dir=os.path.join(STUDIO, 'scratch.nosync'))
-        self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
 
     def test_the_stills_are_their_sides(self):
         for i in range(sheet.FRAMES):
