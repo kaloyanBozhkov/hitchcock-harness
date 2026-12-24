@@ -144,6 +144,18 @@ class Orientation(unittest.TestCase):
         self.assertEqual(meshfit.parts(3, [(0, 1), (1, 2)]), 1)
         self.assertEqual(meshfit.parts(4, []), 4)
 
+    def test_islands_away_from_the_body_only(self):
+        body = [(x, y, z) for x in range(10) for y in range(10) for z in range(10)]    # 1000 vertices, 0 to 9 m
+        edges = [(i, i + 1) for i in range(999)]
+        v = body + [(4, 4, 9.05), (4.1, 4, 9.05)] + [(4, 4, -1), (4.1, 4, -1)] + [(20, 20, 20)] * 6
+        edges += [(1000, 1001), (1002, 1003)] + [(1004 + k, 1005 + k) for k in range(5)]
+        drop, pieces = meshfit.islands(v, edges)
+        self.assertEqual(drop.tolist(), [1002, 1003])                 # 1 m under it; the eye 5 cm off its top is kept
+        self.assertEqual(pieces, [{'vertices': 2, 'off': round(1 / 21, 4)}])          # 21 m: the largest extent
+        drop, _ = meshfit.islands(v, edges, share=0.01)                # the 6 far away are small at a 1 % share
+        self.assertEqual(drop.tolist(), [1002, 1003] + list(range(1004, 1010)))
+        self.assertEqual(meshfit.islands(body, edges[:999])[0].tolist(), [])
+
 
 class Creature(unittest.TestCase):
     """An own rig's facing and an in-place walk's stride (#76): a box dog, 0.6 m tall and 1 m long, its head at -Y"""

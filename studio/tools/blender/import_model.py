@@ -26,7 +26,10 @@ distance as above; never decimated (over the poly budget is a WARN: a rigged mes
 dropped, as it always was.
 --own (#76: an animal, a creature, a rig with its own clips) is --keep-rig for a character that keeps its rig and plays
 its own clips, never mapped onto the kit: the armature named <CID>-rig, its NLA tracks and active action cleared (the
-clips are the .blend's actions, played by the kit), the pose saved at rest; refused with no action keying the armature.
+clips are the .blend's actions, played by the kit), the pose saved at rest; each deformed mesh's small loose pieces away
+from its body dropped after the merge (drop_strays(), meshfit.islands: under 0.5 % of its vertices and more than 1 % of
+its largest extent off the body; a generator's stray bits, which sink through the floor in a clip), a WARN with the count
+and check/import.json's rig.strays_dropped {mesh: [{vertices, off}]}; refused with no action keying the armature.
 Its up: its bones' (meshfit.up_bones: its feet lowest, its head above them), else the importer's (a WARN asking for
 --up when Z is the smallest extent), never the humanoid rule. Its facing: its long axis, the end its head bone (a bone
 named head) is at forward (meshfit.facing_head), else "facing unsure"; y centred on its box (no ankles to read). Each
@@ -74,7 +77,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(TOOLS, 'previz'))
-import bpy
+import bmesh, bpy
 import numpy as np
 from mathutils import Matrix
 import meshfit, model as models
@@ -575,6 +578,26 @@ def merge(mesh, distance):
     return n0 - len(mesh.data.vertices)
 
 
+def drop_strays(mesh):
+    """--own: the mesh's small loose pieces away from its body (meshfit.islands: a generator's stray bits) deleted, with a
+    WARN; [{vertices, off}] each piece dropped"""
+    me = mesh.data
+    e = np.empty(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get('vertices', e)
+    drop, pieces = meshfit.islands(verts(mesh), e.reshape(-1, 2))
+    if pieces:
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bm.verts.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[bm.verts[int(i)] for i in drop], context='VERTS')
+        bm.to_mesh(me)
+        bm.free()
+        me.update()
+        warn(f'{mesh.name}: {len(pieces)} loose piece{"s" if len(pieces) > 1 else ""} away from the body dropped '
+             f'({len(drop)} vertices, under {meshfit.ISLAND_SHARE:.1%} of the mesh each): a generator\'s stray bits')
+    return pieces
+
+
 def openness(mesh):
     """(boundary edges, edges, loose parts)"""
     me = mesh.data
@@ -918,6 +941,7 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
     merged = sum(merge(o, far / float(o.matrix_world.to_scale()[0])) for o in every)
     drop(probe)
     merged_open = summed(openness(o) for o in every)
+    strays = {o.name: got for o in meshes if (got := drop_strays(o))} if own_rig else {}
     budget = int(st['modelling']['poly_budget'])
     n = sum(tris(o) for o in every)
     if n > budget:
@@ -951,6 +975,7 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
     rig = rig_facts(root, arm, meshes, riders, actions, dict(scale=s, turn_z=turn['deg'], up_x=up['deg']))
     record = None
     if own_rig:
+        rig['strays_dropped'] = strays
         for name, f in clips.items():
             rig['actions'][name].update(f)
         record = own_record(A, arm, clips, guess, v)

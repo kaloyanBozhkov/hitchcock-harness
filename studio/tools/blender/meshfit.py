@@ -26,6 +26,8 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
     head_to_height(L) -> ratio              the head (head base to top) over the height
     parts(n, edges) -> int                  the connected pieces of a mesh of n vertices
     part_labels(n, edges) -> labels         each vertex's piece (the smallest vertex index in it)
+    islands(v, edges, share, gap) -> (drop, pieces)   the vertices of the small loose pieces away from the body (an own
+                                            rig's import drops them, #96): their indices, and [{vertices, off}] each
 Rig path A, rigid parts (tools/blender/rig.py cuts the mesh with bmesh; these say where and measure the result):
     clearance(p, L) -> L                    the shoulder joint moved out by the arm's half thickness (arm_half), so a
                                             rigid arm hung about it clears the torso; torso_x keeps the shoulder line,
@@ -560,6 +562,32 @@ def head_to_height(L):
 def parts(n, edges):
     """The connected pieces of a mesh of n vertices joined by edges [(a, b)]; a vertex on no edge is a piece of its own"""
     return int(len(np.unique(part_labels(n, edges))))
+
+
+ISLAND_SHARE = 0.005                # islands(): a loose piece under this share of the mesh's vertices
+ISLAND_GAP = 0.01                   # islands(): and farther than this share of the mesh's largest extent from the body
+
+
+def islands(v, edges, share=ISLAND_SHARE, gap=ISLAND_GAP):
+    """The small loose pieces away from the body (a generator's stray bits: Tripo's dog had one at its paws, #96): each
+    connected piece but the largest (the body) with under share of the vertices whose nearest vertex is more than gap
+    of the mesh's largest extent from the body's. (their vertex indices sorted, [{vertices, off}] each, off its gap as a
+    share of that extent). A small piece on or close to the body (an eye, a nose, a collar) is kept"""
+    v = np.asarray(v, float)
+    lab = part_labels(len(v), edges)
+    ids, counts = np.unique(lab, return_counts=True)
+    body = v[lab == ids[np.argmax(counts)]]
+    size = float(np.ptp(v, 0).max()) or 1.0
+    drop, pieces = [], []
+    for i, c in zip(ids, counts):
+        if i == ids[np.argmax(counts)] or c >= share * len(v):
+            continue
+        at = np.flatnonzero(lab == i)
+        off = min(float(np.sqrt(((body - q) ** 2).sum(1)).min()) for q in v[at]) / size
+        if off > gap:
+            drop.append(at)
+            pieces.append({'vertices': int(c), 'off': round(off, 4)})
+    return (np.sort(np.concatenate(drop)) if drop else np.empty(0, int)), pieces
 
 
 def part_labels(n, edges):
