@@ -72,7 +72,9 @@ from the studio folder with `.venv/bin/python`.
   carried with the hand and the head).
 - `fixtures/face_keys.py`: the shape-key fixture (#89), a Blender script that writes a 1 m chibi as a GLB whose face
   carries oculus and arkit keys (`--set full`) or a few that no face map matches (`--set partial`), for
-  `import_model.py`, `rig.py` and `face.py` (Faces, below).
+  `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
+  `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
+  clips on a version's shape keys and their digest: the same before and after `face.py`.
 - `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
@@ -796,7 +798,8 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      13c's Rigify and #76): constraints on the objects themselves (the root, the rig, the meshes), drivers on the
      armature data (`rig.data`, such as a bone's B-Bone or custom properties), drivers on the rig object's own
      channels (its transform, its custom properties), drivers on the meshes and their shape keys (a face's), and the
-     meshes' modifiers. None is in the Meshy files; a rig that needs one of them removed or kept working says so in its
+     meshes' modifiers. A clip of the file's own on its shape keys is not played (`quiet_keys()`, on every path; one
+     line names it): the scene plays the character, and it would play over the face's keys. The `.blend` keeps it. None is in the Meshy files; a rig that needs one of them removed or kept working says so in its
      bind;
   2. `retarget()`: the rig's own clip is unassigned (Meshy's one-frame `Armature|clip0|baselayer` keys all 24 bones
      and would fight the constraints; it stays in the file), its NLA turned off (Xbot's seven clips) and its pose
@@ -1141,7 +1144,8 @@ mesh in the file, and the card rides the rig's head bone (on path C the rig's ow
   so such a model matches only when its mesh keys carry one of the names above (else `--route texture`).
 
   A face map's `strip` is a regex taken off the mesh's key names before they are matched, as a bone map's; the record
-  keeps the mesh's own names, which the scene keys.
+  keeps the mesh's own names, which the scene keys. When it makes two of them one (`Fcl_MTH_A` and `Hidden_Fcl_MTH_A`),
+  the one named so exactly is used, else the first on the mesh, and a WARN names them all.
 
   A key a mix names that the mesh lacks is left out of it, with a WARN (`--keys arkit` on a model without
   `mouthShrugUpper`). `face` becomes `{mouth: shape_keys, preset, shapes, blink: shape_keys, blink_key: [...]}`; with
@@ -1151,8 +1155,10 @@ mesh in the file, and the card rides the rig's head bone (on path C the rig's ow
   mix names keys moves the mouth 1 mm or more and its sheet tile differs from X's over what the cues move
   (`sheet.differs_from_rest`); a blink that moves the eyes less, or looks like the open eyes, is not kept (`blink:
   none`, `blink.why`). The sheet is a column per cue, X first, labelled with its keys (`D viseme_aa`), then `blink`.
-  The `.blend` is saved with every key at 0. `figure_check.py --model` adds `face.keys` (every mapped key came through
-  the swap) and `face.keys_move` (cue D's mix moves the swapped body 1 mm or more).
+  The `.blend` is saved with every key at 0. A clip of the file's own on those keys (a GLB that comes talking) is off
+  while they are measured and keyed for the sheet, and saved as it was. A key the file drives itself (a driver) fails
+  the check, by name: keying it does nothing. `figure_check.py --model` adds `face.keys` (every mapped key came through
+  the swap), `face.keys_at_rest` (they stay at 0 over the take: no clip of the file's own plays them) and `face.keys_move` (cue D's mix moves the swapped body 1 mm or more).
 - **On a path C version** (#106) the rig's rest pose, its bones' axes, its weights and its scale are the author's (a T-pose
   whose hands reach above a chibi's head base; Mixamo's 0.01 armature), so no step reads them:
   1. the head bone is the one the bone map drives for the kit's head, as `rig.py --path C` resolved it into
@@ -1168,6 +1174,10 @@ mesh in the file, and the card rides the rig's head bone (on path C the rig's ow
      the head bone;
   4. `face.json` adds `head_bone` and the card's `corners` in the record's frame, for `figure_check.py`. There is no grey
      control to make again, so the run names none.
+
+  When the finder takes something else for the eyes or the mouth (Meshy's cute-tripo: two specks at the sides of its head),
+  `figure_check.py` fails `eyes.to_painted`: read the eyes off `check/face-front.png` and run it again with `--again
+  --eyes XL,ZL,XR,ZR` (and `--mouth X,Z --mouth-w W`).
 
   A `.vrm`'s unlit materials have no base colour the face map can read, so `--route texture` finds no painted face on one
   (the card goes at the head ratio, with the WARN): its own keys are its route.
