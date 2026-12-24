@@ -16,7 +16,9 @@ and a key's mean move turned with its part. A creature (#76): a box dog's facing
 with its head in the middle or off the long axis; a box lizard's up from its bones (kept, and turned back when it lies
 in a Y-up file), and an in-place walk's stride from its planted feet (a still foot ignored, a cycle a frame short); the
 clip check's limits (#95): scaled by the height, a gait's floor and its cap, the seam's pop and bone, past a limit, a joint
-region by an own rig's bone names.
+region by an own rig's bone names. A creature with no bones (#118): box dogs, a cat, a lizard, a horse, a stride, a
+raised bushy tail, a table, a snake, one on a base, on two legs or lying along X, stood on their feet and faced by their mirror
+plane, toes and head, or unsure and why.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
 import math, os, sys, unittest
@@ -277,6 +279,114 @@ class Creature(unittest.TestCase):
         self.assertIsNone(meshfit.planted_stride(lifted, 0.6))
         both = tails.copy(); both[:, :2, 1] *= -1                     # two feet slide forward, two back: they disagree
         self.assertIsNone(meshfit.planted_stride(both, 0.6))
+
+
+def beast(length=0.6, legs=0.28, width=0.24, tall=0.16, toe=0.05, head=(0.16, 0.42, 0.62), muzzle=0.08, look=0,
+          tail=(0.06, 0.4, 0.46, 0.25), step=0.0, foot=0.06):
+    """A creature of boxes facing -Y, its feet on z 0, its body centred: the body length long on legs legs tall, each
+    foot reaching toe forward of its leg, the front left and back right leg swung step ahead, the others behind; the
+    head (its width, bottom and top) at the front with a muzzle, looking look degrees aside; the tail (its thickness,
+    bottom, top and length) at the back; None: no head, no tail"""
+    y, t = length / 2, foot
+    parts = [box((-width / 2, -y, legs), (width / 2, y, legs + tall))]
+    for sx, sy in ((1, -1), (-1, -1), (1, 1), (-1, 1)):
+        x, at, swing = sx * (width / 2 - t / 2), sy * (y - t / 2), step * sx * sy
+        v, f = box((x - t / 2, at - t / 2, 0), (x + t / 2, at + t / 2, legs))
+        parts.append((v + np.c_[0 * v[:, 0], swing * (1 - v[:, 2] / legs), 0 * v[:, 0]] if step else v, f))
+        parts.append(box((x - t / 2, at - t / 2 - toe + swing, 0), (x + t / 2, at + t / 2 + swing, 0.035)))
+    if head:
+        w, lo, hi = head
+        c, s = math.cos(math.radians(look)), math.sin(math.radians(look))
+        for v, f in (box((-w / 2, -y - w * 0.8, lo), (w / 2, -y + w * 0.2, hi)),
+                     box((-w / 4, -y - w * 0.8 - muzzle, lo), (w / 4, -y - w * 0.8, lo + (hi - lo) / 2))):
+            v = v - (0, -y, 0)
+            parts.append((np.c_[v[:, 0] * c - v[:, 1] * s, v[:, 0] * s + v[:, 1] * c, v[:, 2]] + (0, -y, 0), f))
+    if tail:
+        w, lo, hi, n = tail
+        parts.append(box((-w / 2, y, lo), (w / 2, y + n, hi)))
+    return joined(parts)
+
+
+BEASTS = {'dog': beast(), 'dog looking aside': beast(look=60), 'dog walking': beast(step=0.05),
+          'dog, a big head': beast(length=0.4, head=(0.5, 0.42, 0.7)), 'dog, head down': beast(head=(0.14, 0.1, 0.3)),
+          'cat, tail up': beast(head=(0.14, 0.4, 0.56), tail=(0.04, 0.42, 0.85, 0.04))}
+HORSE = beast(length=0.7, legs=0.5, toe=0, head=(0.12, 0.8, 1.05), muzzle=0.15, tail=(0.04, 0.35, 0.65, 0.05))
+LIZARD = beast(length=0.9, legs=0.05, width=0.3, tall=0.06, toe=0.03, foot=0.04, head=(0.12, 0.05, 0.12), tail=(0.05, 0.05, 0.09, 0.5))
+SQUIRREL = beast(toe=0, head=(0.12, 0.3, 0.42), muzzle=0.04, tail=(0.2, 0.4, 0.85, 0.15))      # a bushy tail held up, no toes
+
+
+def sampled(verts, tris):
+    return meshfit.surface(verts, tris, 50000)
+
+
+class CreatureMesh(unittest.TestCase):
+    """--kind creature's up and facing (#118): meshes with no bones, of several bodies and poses"""
+
+    def stood(self, p):
+        """p stood up and turned as creature_up and creature_facing say: (points, up, sure, turn, sure, its evidence)"""
+        up, up_sure, _ = meshfit.creature_up(p)
+        p = turn(p, meshfit.rot_x(up))
+        deg, sure, ev = meshfit.creature_facing(p)
+        return turn(p, meshfit.rot_z(deg or 0)), up, up_sure, deg, sure, ev
+
+    def test_stood_up_and_facing_front(self):
+        """each body, at any angle about Z, as the importer leaves it, lying in a Y-up file or on its back: turned back"""
+        for name, mesh in BEASTS.items():
+            want = sampled(*mesh)
+            for heading, lie in ((0, 0), (45, 0), (-135, 0), (90, -90), (180, 180), (30, 90)):
+                got, up, up_sure, deg, sure, ev = self.stood(turn(want, meshfit.rot_x(lie) @ meshfit.rot_z(heading)))
+                self.assertEqual(((up + lie) % 360, up_sure, sure), (0, True, True), (name, heading, lie, ev))
+                self.assertLessEqual(abs((deg + heading + 180) % 360 - 180), 3, (name, heading, ev))
+
+    def test_the_humanoid_rules_would_not(self):
+        """#96's case: a dog 45 degrees off, taller than neither way across it, was laid on its side"""
+        p = turn(sampled(*beast(length=0.7, tail=(0.06, 0.4, 0.46, 0.15))), meshfit.rot_z(45))
+        self.assertNotEqual(meshfit.up_axis(p)[0], 0)
+        self.assertEqual(self.stood(p)[1:5], (0, True, -45, True))
+
+    def test_no_toes_is_a_guess(self):
+        """no toes to read: stood up for sure, but its front is a guess (a horse's hooves: its head's end; a lizard's low
+        feet, its head level with its back: the smaller turn; a bushy tail held up rises like a head, so a head alone is
+        never sure)"""
+        for name, mesh, heading, want in (('horse', HORSE, 135, -135), ('lizard', LIZARD, 135, 45), ('squirrel', SQUIRREL, 0, 180)):
+            _, up, up_sure, deg, sure, ev = self.stood(turn(sampled(*mesh), meshfit.rot_z(heading)))
+            self.assertEqual((up, up_sure, sure), (0, True, False), (name, ev))
+            self.assertLessEqual(abs((deg - want + 180) % 360 - 180), 3, (name, ev))
+            self.assertTrue(ev['by'].startswith('facing unsure'), ev)
+
+    def test_no_feet_is_unsure(self):
+        """nothing to stand on: the importer's up is kept, unsure (a snake, one lying on its belly, one on a base, one
+        lying along X, which no turn about X stands up, one on two legs)"""
+        dog, flat = beast(), beast(legs=0.0)
+        base = joined([beast(), box((-0.4, -0.7, -0.03), (0.4, 0.7, 0.0))])
+        two = joined([box((-0.1, -0.2, 0.3), (0.1, 0.4, 0.5)), *(box((x - 0.03, -0.05, 0), (x + 0.03, 0.05, 0.3)) for x in (-0.07, 0.07))])
+        for name, mesh in {'snake': box((-0.03, -0.6, 0), (0.03, 0.6, 0.06)), 'belly': flat, 'base': base, 'two legs': two}.items():
+            deg, sure, ev = meshfit.creature_up(sampled(*mesh))
+            self.assertEqual((deg, sure), (0, False), (name, ev))
+            self.assertTrue(ev['by'].startswith('up unsure'), ev)
+        along_x = np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])
+        self.assertEqual(meshfit.creature_up(turn(sampled(*dog), along_x))[:2], (0, False))
+
+    def test_no_axis_is_unsure(self):
+        """a body the same both ways across (a table's), or legs in a stride wider than its shape says: no plane is
+        clearly its middle, so there is no turn to guess"""
+        for mesh in (beast(length=0.5, width=0.5, toe=0, head=None, tail=None), beast(step=0.2)):
+            self.assertEqual(meshfit.creature_facing(sampled(*mesh))[:2], (None, False))
+
+    def test_the_end_decided(self):
+        """creature_end on its plain numbers: (head, toes, turn) -> (turn, sure)"""
+        for args, want in (((1, 1, -45), (-45, True)), ((0, 1, -45), (-45, True)), ((0, -1, -45), (135, True)),
+                           ((-1, -1, 90), (-90, True)), ((1, 0, -45), (-45, False)), ((-1, 0, -45), (135, False)),
+                           ((-1, 1, 0), (0, False)), ((1, -1, 0), (180, False)),               # they disagree: the toes, unsure
+                           ((0, 0, -30), (-30, False)), ((0, 0, -170), (10, False))):          # neither: the smaller turn
+            self.assertEqual(meshfit.creature_end(*args)[:2], want, args)
+
+    def test_over_its_feet(self):
+        feet = np.array([(1, 1), (-1, 1), (1, -1), (-1, -1)], float)
+        self.assertTrue(meshfit.over_feet(feet, (0.5, 0.2)))
+        self.assertTrue(meshfit.over_feet(feet, (1.2, 0)))               # a big head's overhang
+        self.assertFalse(meshfit.over_feet(feet, (1.5, 0)))
+        self.assertFalse(meshfit.over_feet(feet[:2], (0, 1)))            # two feet: nothing on every side
 
 
 class Landmarks(unittest.TestCase):
