@@ -94,7 +94,7 @@ walk.foot_turn_after (reported): the largest frame-to-frame turn of a foot again
 walk, as its feet blend back to the sit's (a snap would be the walk's whole foot pitch in one frame). The grey figures'
 level feet stand 2 to 4 mm above the floor in the walk (walk.lowest_point +0.002 to +0.004): their foot parts' rest pose,
 not a fault.
-It writes <film>/previz/FIGCHK-<name>/figure-check.json (each measure: value, limit, pass), the facts, and six stills
+It writes <film>/previz/FIGCHK-<name>/figure-check.json (each measure: value, limit, pass), the facts (a beauty run's in beauty/), and six stills
 (sheet-<pose>.png: stand, walk, sit, reach, look, kneel) tiled 3 by 2 in rig-sheet.png, and prints FIGURE CHECK PASS or
 FAIL <n failed> (exit 1); out_of_reach measures are named, and pass."""
 import datetime, json, math, os, shutil, statistics, sys, time
