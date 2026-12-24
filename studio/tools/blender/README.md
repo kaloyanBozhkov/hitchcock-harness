@@ -1399,7 +1399,8 @@ a library id (lower case, digits and hyphens).
 models/<id>/
   meta.json        the model: name, type, style, its rounds and approvals
   source/          the files as received, for every version
-  v1/              <id>-model-v1.blend, <id>-model-v1.glb, model.json, notes-v1.md, review/
+  bench/           the model's working film (The bench, below): never a version, never cast, never listed
+  v1/              <id>-model-v1.blend, model.json, notes-v1.md, review/, check/ (bench.json, extents.json ...)
   v2/              ...
 ```
 
@@ -1462,6 +1463,54 @@ writes it only when it is as it was read. Otherwise nothing is written, and the 
 **The owner's actions are the app's** (`src/server/library/models.ts`, behind the Workshop's buttons): notes on a
 handed-in version start the next round (`next` then gives its folder), and **approve**. There is no command for it;
 an approval is only ever made by the owner's click in the Workshop.
+
+#### The bench
+
+Every Blender tool (`import_model.py`, `rig.py`, `face.py`, `figure_check.py`, `clip_check.py`, `generate.py`) and
+`tools/voices/fal_tts.py` works on a film, and the fal budget is a film's. So a library model is made in a small
+Blender film of its own, its **bench**, `models/<id>/bench/`, where they all run unchanged on its one character, `C01`
+(`--film <library>/models/<id>/bench --cid C01`, `--model C01@<k>`; `FILM=<bench>` for the voices). A finished bench
+version is then published into the model's open version. Characters only for now: `import_model.py` writes every record
+as `kind: character`, so publish refuses a prop's.
+
+- `model.py bench <id> [--height <m>]`: prints the bench's folder, and on a second line whether it was made. A new
+  bench needs `--height` (the model's standing height); an existing one is returned as it is, nothing written. It holds
+  only:
+  - `brief.md`: the title `Workshop · <name>`, `- Video: Blender, style <style>`, `- Voices: fal` and
+    `- fal budget: €10` (`HARNESS_FAL_BUDGET_EUR`, else €10, as a new Blender film's; `fallib.cap` reads it), with
+    the model's brief as its cast line;
+  - `blender/style.json`, the model's style frozen (`style.py copy`);
+  - `previz/film.json`, one cast tag at the height: the model's name in capitals (`Grumpy baker`: `GRUMPY_BAKER`);
+  - `blender/cast.json`, that tag pinned to `C01` v1, so `import_model.py` finds the height (`figure_check.py --model`
+    adds its own `BAKER` pin);
+  - `cast/C01-<id>/model/source/<id>-work.blend`, an empty file to open in the GUI Blender (a copy of
+    `templates/blender/work.blend`);
+  - `spend.md`, its fal jobs' rows, and `voices/spec.py`, with `C01`'s candidate text for a voice round.
+
+  The bench is never in `films.txt`, the Films page or the Library page, never cast and never released; `model.py
+  check <id>` leaves it out (it checks the `v<N>/` folders), and the app neither lists nor serves its files. A bench
+  that is a symbolic link, or a file, is refused: it lives inside the model's folder. Blender MCP's guard lets the
+  library thread use it (its folders are `studio/scratch.nosync/` and `<library>/models/`).
+- `model.py publish <id> --bench-version <k>`: copies bench `C01` v`<k>` into the model's open version `v<n>/` (made
+  when it is not there yet), built whole beside it and moved into place:
+  - its files as they are (`check/`, `face/`, the sheets), the `.blend` renamed `<id>-model-v<n>.blend`; the objects
+    in it keep their `C01-` names (`C01-root`, `C01-rig`, `C01-mouth`): casting renames them to the film's CID;
+  - `model.json` with `id` and `version` rewritten, every other key as it was (`rig.armature` stays `C01-rig`);
+  - `check/bench.json`, `{bench_version, from, at, sha256}`: the bench version it came from, its folder, when, and
+    the `.blend`'s sum;
+  - the source file the record names (`provenance.file`, `base.ref: source/<file>`) copied into the model's
+    `source/`.
+
+  It prints `published: <id> v<n> from bench C01 v<k>`; then `hand-in` locks it. Refused, with nothing written, when
+  the last round is not open (handed in, or approved), `v<n>/` holds files already (a version is never written over:
+  hand it in, or take its files out first), the bench is not the model's own, bench `v<k>` holds or is reached through
+  a symbolic link, its `model.json` fails the check (the folder check, and `meta.json`'s type and style), its
+  `checks.proportions`, `weights` and `mouth` are not `pass` (`n/a` for a prop, and an own rig's proportions), or a
+  source file is in `source/` already with other content, or is reached through a symbolic link. A failed copy, or a
+  file that appears in `v<n>/` meanwhile, is refused too, and leaves the model as it was.
+
+  Keep the bench: until story 8c (generate and refine), a generated or hand-built model's original (the service's file,
+  the work `.blend`) is only in `bench/`, as publish copies just the source file the record names.
 
 ## Dialogue track
 
