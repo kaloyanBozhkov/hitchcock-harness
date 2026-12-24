@@ -60,6 +60,9 @@ export const QC_SPECS: QCSpec[] = [
 export const qcNoteWords = (spec: QCSpec): string => `the flow note ${spec.note}`;
 
 export const qcSpec = (stage: QCStage): QCSpec => QC_SPECS.find((s) => s.stage === stage)!;
+/** The frames check where no take was made full size on Higgsfield (a Blender film): the takes themselves are full size. */
+export const FRAMES_AS_MADE: QCSpec = { ...qcSpec('frames'), reads: 'frames of the 1080p master beside the takes',
+  checks: ['Faces and hands sharp, edges clean', 'Framing as the takes, nothing cropped', 'No flicker from frame to frame'] };
 export const qcSpecsFor = (node: FlowKey): QCSpec[] => QC_SPECS.filter((s) => s.node === node);
 export const qcKeyOf = (stage: string, target: string) => `${stage}-${target}`;
 

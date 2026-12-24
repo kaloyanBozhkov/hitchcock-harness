@@ -24,7 +24,7 @@ ELEVEN, MINIMAX, CLONE, KOKORO = ('elevenlabs/tts/eleven-v4', 'fal-ai/minimax/sp
                                   'fal-ai/kokoro/american-english')
 RATE = fallib.catalogue()['eur_per_usd']['rate']
 SETTINGS = ('FAL_KEY', 'HARNESS_FAL_ENDPOINTS', 'HARNESS_FAL_DEFAULT_3D_TEXT', 'HARNESS_FAL_DEFAULT_3D_IMAGE', 'HARNESS_FAL_DEFAULT_IMAGE',
-            'HARNESS_FAL_DEFAULT_VOICE', 'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL', 'HARNESS_APP')
+            'HARNESS_FAL_DEFAULT_VOICE', 'HARNESS_FAL_BUDGET_EUR', 'HARNESS_FAL_EUR_PER_USD', 'HARNESS_FAL_ASK', 'HARNESS_FAL_TEST_URL', 'HARNESS_APP', 'HARNESS_DIR')
 
 
 def tmpdir(prefix):
@@ -133,6 +133,40 @@ class Fal(unittest.TestCase):
         next(c for s in d['sections'] for c in s['cards'] if c.get('id') == cid)['answer'] = value
         with open(os.path.join(self.film, 'review', 'cards.json'), 'w', encoding='utf-8') as fh:
             json.dump(d, fh)
+
+    def bench(self, model='anna'):
+        """A library model's folder with a bench in it: a film as model.py bench leaves it, as far as the fal client goes"""
+        folder = os.path.join(self.d, 'library', 'models', model)
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'meta.json'), 'w') as fh:
+            fh.write('{}')
+        bench = os.path.join(folder, 'bench')
+        shutil.copytree(self.film, bench)
+        return bench
+
+    def press(self, film, qid='C01-model-1', log=True, **line):
+        """The owner's yes on the model's page, as the app leaves it (src/server/workshop/actions.ts answerPaid): a line in the
+        log of clicks with the quote's sum, then the answer on the card"""
+        c = self.card(f'GO-FAL-{qid}', film)
+        if log:
+            os.makedirs(os.path.join(self.app, 'harness'), exist_ok=True)
+            with open(os.path.join(self.app, 'harness', 'workshop-approvals.jsonl'), 'a', encoding='utf-8') as fh:
+                fh.write(json.dumps({'at': '2026-12-24T10:00:00Z', 'model': os.path.basename(os.path.dirname(os.path.realpath(film))), 'v': None, 'what': 'job',
+                                     'quote': qid, 'sum': c['sum'], 'yes': True, 'decision': 'clicked', 'origin': {}, **line}) + '\n')
+        self.edit(film, qid, lambda q, card: card.update(answer=True))
+
+    def edit(self, film, qid, change):
+        """change(quote, card) made by hand in both files"""
+        paths = [os.path.join(film, 'fal', 'quotes', f'{qid}.json'), os.path.join(film, 'review', 'cards.json')]
+        with open(paths[0], encoding='utf-8') as a, open(paths[1], encoding='utf-8') as b:
+            q, d = json.load(a), json.load(b)
+        change(q, next(c for s in d['sections'] for c in s['cards'] if c.get('id') == f'GO-FAL-{qid}'))
+        for p, data in zip(paths, (q, d)):
+            with open(p, 'w', encoding='utf-8') as fh:
+                json.dump(data, fh)
+
+    def run_in(self, film, qid='C01-model-1'):
+        return self.fal('run', film, '--quote', qid, '--out', 'cast/C01-anna/model/source', '--name', qid)
 
     def spend(self, film=None):
         with open(os.path.join(film or self.film, 'spend.md'), encoding='utf-8') as fh:
@@ -779,6 +813,8 @@ class Run(Fal):
         self.assertEqual(code, 1)
         self.assertIn('not on its queue host', err)
         self.assertNotIn('foreign', ''.join(p for _, p, _ in self.stand.log))
+        self.stand.scenario['foreign'] = False                                   # fal has the job all the same: not sent again
+        self.assertEqual((self.run_quote()[0], self.stand.submits, len(self.fal_rows())), (1, 1, 1))
 
     def test_network_errors_are_one_line(self):
         self.go()
@@ -1003,6 +1039,224 @@ class Redact(unittest.TestCase):
         with mock.patch.dict(os.environ, {'FAL_KEY': KEY}):
             self.assertEqual(fallib.scrub(f'k {KEY} OTHER_KEY=abcdef123 Key {"z" * 20} at https://fal.media/x?y=1'),
                              'k [redacted] OTHER_KEY=[redacted] Key [redacted] at <link removed>')
+
+
+class Bench(Fal):
+    """A paid job in a library model's bench: only the owner's press on the model's page lets it run, for the quote as it was"""
+
+    def test_a_link_or_another_spelling_is_still_the_bench(self):
+        bench = self.bench()
+        link, whole = os.path.join(self.d, 'b2'), os.path.join(self.d, 'model')
+        os.symlink(bench, link)
+        os.symlink(os.path.dirname(bench), whole)
+        spelled = [link, link + '/', os.path.join(whole, 'bench'), os.path.join(bench, '..', 'bench'), os.path.join(bench, '.')]
+        upper = os.path.join(os.path.dirname(bench), 'Bench')
+        spelled += [upper] if os.path.isdir(upper) else []                      # a disk that takes one for the other, the Mac's
+        for film in spelled:
+            self.assertTrue(fallib.is_bench(film), film)
+            code, out, _ = self.quote('--go', 'the user said yes', film=film)
+            self.assertEqual((code, 'waits for the go on' in out), (0, True), film)
+            qid = out.split(':')[0].split()[1]
+            self.assertEqual(self.run_in(film, qid)[0], 3)
+        self.assertEqual(self.stand.submits, 0)
+        moved = os.path.join(os.path.dirname(bench), 'Bench')                    # renamed in its model: another name, the same folder
+        os.rename(bench, moved + '-x')
+        os.remove(link)
+        self.assertTrue(fallib.is_bench(moved + '-x'))
+        self.assertFalse(fallib.is_bench(self.film))
+        with mock.patch.object(fallib.os, 'stat', side_effect=PermissionError):  # it cannot be told
+            self.assertTrue(fallib.is_bench(self.film))
+
+    def test_the_press_lets_it_run_once(self):
+        bench = self.bench()
+        self.assertEqual(self.quote('--go', 'the user said yes', film=bench)[0], 0)
+        self.assertEqual(self.run_in(bench)[0], 3)
+        self.press(bench)
+        self.assertEqual((self.run_in(bench)[0], self.stand.submits), (0, 1))
+        self.assertEqual((self.run_in(bench)[0], self.stand.submits), (0, 1))
+        self.edit(bench, 'C01-model-1', lambda q, card: q['jobs'][0].update(state='quoted', job_id=None))     # made to look unsent
+        code, _, err = self.run_in(bench)
+        self.assertEqual((code, self.stand.submits), (1, 1))
+        self.assertIn('was sent already (1 row in spend.md)', err)
+
+    def test_two_presses_at_once(self):
+        """Two tabs, one price: two clicks in the log and one of them not made. The other one stands"""
+        bench = self.bench()
+        self.quote(film=bench)
+        self.press(bench)
+        self.press(bench)
+        self.press(bench, decision='not made')
+        self.assertEqual((self.run_in(bench)[0], self.stand.submits), (0, 1))
+
+    def test_a_go_is_for_the_quote_as_it_was(self):
+        """Anything changed after the yes, a card of another quote, a go with no press behind it: nothing is sent"""
+        bench = self.bench()
+        self.quote(film=bench, input={'image_url': {'file': 'cast/C01-anna/pick.png'}, 'texture': 'standard'})
+        self.quote(film=bench)
+        clean = {}
+        for n in ('fal/quotes/C01-model-1.json', 'fal/quotes/C01-model-2.json', 'review/cards.json'):
+            with open(os.path.join(bench, n), encoding='utf-8') as fh:
+                clean[n] = fh.read()
+        log = os.path.join(self.app, 'harness', 'workshop-approvals.jsonl')
+        picture = os.path.join(bench, 'cast', 'C01-anna', 'pick.png')
+        changed, press = 'quote it again', 'no press on the model\'s page stands behind'
+
+        def other_picture():
+            self.press(bench)
+            with open(picture, 'ab') as fh:
+                fh.write(b'more')
+
+        def pressed(change=None, qid='C01-model-1', **line):
+            self.press(bench, **line)
+            if change: self.edit(bench, qid, change)
+        cases = [
+            ('its words', lambda: pressed(lambda q, c: q['items'][0]['input'].update(prompt='x' * 4000)), 1, changed),
+            ('its price', lambda: pressed(lambda q, c: q['price'].update(eur=5, per_item_usd=[5.35])), 1, changed),
+            ('its endpoint', lambda: pressed(lambda q, c: q.update(endpoint=MESHY)), 1, changed),
+            ('one more job of it', lambda: pressed(lambda q, c: q['jobs'].append(dict(q['jobs'][0]))), 1, changed),
+            ('quote and sealed text, not the card', lambda: pressed(lambda q, c: q.update(sealed=q['sealed'].replace('standard', 'HD'), items=json.loads(q['sealed'].replace('standard', 'HD'))['items'])), 1, changed),
+            ('quote, sealed text and card', lambda: pressed(lambda q, c: (q.update(sealed=q['sealed'].replace('standard', 'HD'), items=json.loads(q['sealed'].replace('standard', 'HD'))['items']),
+                                                                       c.update(sum=fallib._sum(q['sealed'])))), 3, press),
+            ('no sealed text', lambda: pressed(lambda q, c: (q.pop('sealed'), c.pop('sum'))), 1, changed),
+            ('its picture', other_picture, 1, changed),
+            ('another quote on this one\'s card', lambda: pressed(lambda q, c: q.update(card='GO-FAL-C01-model-1'), 'C01-model-2'), 1, changed),
+            ('an answer with no press', lambda: self.press(bench, log=False), 3, press),
+            ('a press on another model', lambda: self.press(bench, model='bert'), 3, press),
+            ('a press for another sum', lambda: self.press(bench, sum='sha256:' + '0' * 64), 3, press),
+            ('a press that was not made', lambda: (self.press(bench), self.press(bench, decision='not made')), 3, press),
+            ('two presses, neither made', lambda: (self.press(bench), self.press(bench), self.press(bench, decision='not made'), self.press(bench, decision='not made')), 3, press),
+            ('a call that was no click', lambda: self.press(bench, decision='refused'), 3, press),
+            ('Not now', lambda: self.press(bench, yes=False), 3, press),
+        ]
+        for what, make, code, said in cases:
+            with self.subTest(what):
+                for n, text in clean.items():
+                    with open(os.path.join(bench, n), 'w', encoding='utf-8') as fh:
+                        fh.write(text)
+                with open(picture, 'wb') as fh:
+                    fh.write(b'\x89PNG anna')
+                if os.path.exists(log): os.remove(log)
+                make()
+                got = self.run_in(bench, 'C01-model-2' if 'another quote' in what else 'C01-model-1')
+                self.assertEqual((got[0], self.stand.submits), (code, 0), got)
+                self.assertIn(said, got[2])
+
+    def test_the_cap_holds_when_it_runs(self):
+        """Two quotes answered while the model was under its cap: the second may not take it past"""
+        bench = self.bench()
+        fallib.add_row(bench, {'date': '2026-12-20', 'stage': '2 Characters', 'service': 'fal.ai · TRELLIS 2', 'job id': '1', 'cost': '$10.00 (€9.60)'})
+        self.quote(film=bench)
+        self.quote(film=bench)
+        for n in (1, 2):
+            self.assertFalse(json.loads(self.quote_in(bench, n)['sealed'])['over'])
+            self.press(bench, f'C01-model-{n}')
+        self.assertEqual((self.run_in(bench)[0], self.stand.submits), (0, 1))
+        code, _, err = self.run_in(bench, 'C01-model-2')
+        self.assertEqual((code, self.stand.submits), (1, 1))
+        self.assertIn('C01-model-2 would now take the model past its fal budget: €9.8803 of €10 is spent, and its card did not say so', err)
+        self.quote(film=bench)                                                   # one whose card says it goes over: the yes is to that
+        self.assertTrue(json.loads(self.quote_in(bench, 3)['sealed'])['over'])
+        self.press(bench, 'C01-model-3')
+        self.assertEqual((self.run_in(bench, 'C01-model-3')[0], self.stand.submits), (0, 2))
+
+    def test_a_job_that_was_lost_is_counted_and_asked_after(self):
+        """A command killed right after sending: nothing but its claim is left. The next quote for the same writes the lost one off
+        (unknown, a spend row, the cap) and is not covered by the script lock; another kind's is, and so is one after a yes"""
+        self.quote('--go', 'the script lock')
+        claim = fallib._claim(self.film, fallib.load_quote(self.film, 'C01-model-1'), 1)
+        self.assertIn('waits for the go on GO-FAL-C01-model-2', self.quote('--go', 'the script lock')[1])      # just now: it may still be going out
+        self.assertEqual((self.fal_rows(), self.quote_file()['jobs'][0]['state']), ([], 'quoted'))
+        os.utime(claim, (1, 1))
+        code, out, _ = self.quote('--go', 'the script lock')
+        self.assertEqual((code, out.endswith('waits for the go on GO-FAL-C01-model-3\n')), (0, True), out)
+        self.assertEqual((len(self.fal_rows()), self.quote_file()['jobs'][0]['state']), (1, 'unknown'))
+        self.assertIn('unknown: check fal.ai › Requests', self.fal_rows()[0])
+        c = self.card('GO-FAL-C01-model-3')
+        self.assertIn('C01-model-1 for the same may have reached fal.ai and been paid for', c['text'])
+        self.assertIn(f'€{say(0.3)} spent of €10', c['text'])
+        self.assertEqual((self.run_quote(qid='C01-model-3')[0], self.stand.submits), (3, 0))
+        inp = self.put('input.json', {'image_url': {'file': 'cast/C01-anna/pick.png'}})
+        other = self.fal('quote', self.film, '--endpoint', TRIPO, '--input', inp, '--for', 'C02', '--kind', 'model', '--what', 'x', '--stage', 'y', '--go', 'the script lock')
+        self.assertTrue(other[1].endswith('run it now\n'), other)
+        self.assertEqual(self.quote_file('C01-model-3')['lost'], 'C01-model-1')
+        self.answer('GO-FAL-C01-model-3', True)
+        self.assertTrue(self.quote('--go', 'the script lock')[1].endswith('run it now\n'))
+
+    def test_a_yes_to_the_same_batch_says_nothing_of_a_lost_one(self):
+        """Two quotes made together, both said yes to, the first lost after: the second's yes is no answer to it"""
+        for n in (1, 2):
+            self.quote()
+            self.answer(f'GO-FAL-C01-model-{n}', True)
+        made = self.quote_file()['made']
+        claim = fallib._claim(self.film, fallib.load_quote(self.film, 'C01-model-1'), 1)
+        lost = datetime.datetime.fromisoformat(made.replace('Z', '+00:00')).timestamp() + 60
+        os.utime(claim, (lost, lost))
+        with mock.patch.object(fallib.time, 'time', lambda: lost + 1000):
+            fallib._found_lost(self.film)
+        self.assertEqual((self.quote_file()['jobs'][0]['state'], fallib._maybe_paid(self.film, 'C01-model')), ('unknown', 'C01-model-1'))
+        self.edit(self.film, 'C01-model-2', lambda q, c: q.update(made='2099-01-01T00:00:00Z'))      # quoted after it was lost
+        self.assertIsNone(fallib._maybe_paid(self.film, 'C01-model'))
+
+    def test_a_number_that_was_sent_is_never_used_again(self):
+        """The quote and its card deleted, its claim left: the next quote has the next number, and nothing false is written"""
+        self.quote('--go', 'the script lock')
+        self.assertEqual(self.run_quote()[0], 0)
+        rows = self.fal_rows()
+        os.remove(os.path.join(self.film, 'fal', 'quotes', 'C01-model-1.json'))
+        d = self.cards()
+        with open(os.path.join(self.film, 'review', 'cards.json'), 'w', encoding='utf-8') as fh:
+            json.dump({**d, 'sections': []}, fh)
+        self.assertTrue(self.quote('--go', 'the script lock')[1].startswith('quote C01-model-2: '))
+        self.assertEqual((self.fal_rows(), self.quote_file('C01-model-2')['jobs'][0]['state']), (rows, 'quoted'))
+
+    def quote_in(self, film, n):
+        with open(os.path.join(film, 'fal', 'quotes', f'C01-model-{n}.json'), encoding='utf-8') as fh:
+            return json.load(fh)
+
+    def test_two_runs_at_once_pay_once(self):
+        """The same quote run by five commands at once, on a film and in a bench: each request goes out once, the others wait
+        their turn or say that it is being run (exit 5), and running it again gives what the first one made"""
+        bench = self.bench()
+        for film in (self.film, bench):
+            with self.subTest(film):
+                self.stand.submits = 0
+                pictures = [{'image_url': {'file': 'cast/C01-anna/pick.png'}}] * 2
+                self.quote('--go', 'the script lock', film=film, input=pictures)
+                if film == bench: self.press(bench)
+                args = [sys.executable, FAL, 'run', film, '--quote', 'C01-model-1', '--out', 'cast/C01-anna/model/source', '--name', 'anna']
+                runs = [subprocess.Popen(args, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=STUDIO) for _ in range(5)]
+                said = [(r.communicate(timeout=60), r.returncode) for r in runs]
+                self.assertEqual(self.stand.submits, 2, said)
+                self.assertEqual({code for _, code in said} - {0, 5}, set(), said)
+                self.assertIn(0, [code for _, code in said])
+                self.assertEqual(self.fal(*args[2:])[0], 0)
+                self.assertEqual((self.stand.submits, self.spend(film).count('| fal.ai')), (2, 2))
+
+    def test_a_request_goes_out_once_without_any_lock(self):
+        """Where there are no locks, and after a command that was killed: a request another command took is not sent"""
+        self.quote('--go', 'the script lock')
+        taken = os.path.join(self.film, 'fal', 'sent', 'C01-model-1.1')
+        q = fallib.load_quote(self.film, 'C01-model-1')
+        with mock.patch.object(fallib.fcntl, 'flock', side_effect=OSError(45, 'Operation not supported')):
+            with fallib._alone(self.film, 'C01-model-1'):
+                self.assertEqual(fallib._claim(self.film, q, 1), taken)
+        code, _, err = self.run_quote()
+        self.assertEqual((code, self.stand.submits), (5, 0))
+        self.assertIn('is being sent by another command', err)
+        os.utime(taken, (1, 1))
+        code, _, err = self.run_quote()
+        self.assertEqual((code, self.stand.submits), (1, 0))
+        self.assertIn('may have sent it, and it is never sent again', err)
+        self.assertEqual((self.quote_file()['jobs'][0]['state'], len(self.fal_rows()), fallib.spent(self.film)), ('unknown', 1, (eur(0.3), 0)))
+        self.assertEqual((self.run_quote()[0], len(self.fal_rows())), (1, 1))
+        self.quote('--go', 'the script lock')
+        self.answer('GO-FAL-C01-model-2', True)
+        taken = taken.replace('model-1', 'model-2')
+        self.run_quote = lambda: Fal.run_quote(self, qid='C01-model-2')
+        self.stand.scenario['submit'] = 'exhausted'                              # fal said no: it has nothing, so it may go again
+        self.assertEqual((self.run_quote()[0], os.path.exists(taken)), (6, False))
+        self.stand.scenario['submit'] = 'ok'
+        self.assertEqual((self.run_quote()[0], self.stand.submits), (0, 1))
 
 
 if __name__ == '__main__':

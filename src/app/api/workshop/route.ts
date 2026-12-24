@@ -1,5 +1,6 @@
 // GET /api/workshop → WorkshopList (src/server/workshop/view.ts): the library's models, the newest round first.
-// POST {name, idea, style, height, pending?, attachments?} → 201 {view, untold?}: a new model, by hand (workshop/actions.ts).
+// POST {name, idea, style, height, start?, from?, pending?, attachments?} → 201 {view, untold?}: a new model, by hand unless
+// start says generate or refine (workshop/actions.ts).
 // The owner's own click, as every button of the Workshop (workshop/click.ts): 403 without a page's own headers.
 // 400 a bad field · 409 nothing can be made now, or an attached file is gone · 422 model.py's refusal, or a prop · 503 no library.
 import { connection } from 'next/server';
