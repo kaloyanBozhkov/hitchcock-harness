@@ -2,11 +2,12 @@
 maps (two eyes and a mouth, a mouth off the centre line, a blank face that falls back to the ratio, noise that is no
 feature, a moustache band too wide to be a mouth, brows right over the eyes); the images' sizes, their order (the X
 cue's first) and labels, the backing (opaque for pixel art, feathered for smooth), an owner's image over it, the lids'
-images; face-front.png's drawing; the refusals (a prop, a locked library version, an unrigged version, path C and a
-rig of your own, a face already set, mouth bone, an image name the art set cannot draw); the route and the record,
+images; face-front.png's drawing; the refusals (a prop, a locked library version, an unrigged version, a rig of your
+own, a path C version without its rest correction, a face already set, mouth bone, an image name the art set cannot
+draw); path C's head bone (#106: the rig's own, from check/rig.json); the route and the record,
 which model.py checks; the shape-key route (#89): the face maps (each loads, maps every cue, and its record passes
-model.py), the match (the order, --keys, keys no map matches named with what the nearest misses), the mixes without
-the keys the mesh lacks, the blink keys, the record and its reasons; the eyes into the proportions (the point, the
+model.py), the match (the order, --keys, keys no map matches named with what the nearest misses, a map's strip: a VRoid
+file's prefixed names), the mixes without the keys the mesh lacks, the blink keys, the record and its reasons; the eyes into the proportions (the point, the
 fit, --eyes), the blink's mode (no eyes: off with a WARN) and figure_check.py's reading of face.json.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_face.py [-v]
 No Blender: face.py's Blender part is not imported outside it."""
@@ -294,11 +295,25 @@ class TestRules(unittest.TestCase):
         self.assertEqual(self.refused(record(kind='prop')), 'a prop has no face')
         self.assertEqual(self.refused(record(rig=None)),
                          'v3 is not rigged: rig it first (tools/blender/rig.py); the card rides the rig\'s head bone')
-        self.assertIn('#13', self.refused(record(rig={'kind': 'external', 'map': 'mixamo'})))
         self.assertIn('#76', self.refused(record(rig={'kind': 'own'})))
         self.assertEqual(self.refused(record(face={'mouth': 'texture'})),
                          'v3 has its face already (mouth texture): give --again to do it again')
         self.assertIsNone(self.refused(record(face={'mouth': 'texture'}), again=True))
+
+    def test_path_c_rides_the_rig_s_own_head_bone(self):
+        rec = record(rig={'kind': 'external', 'map': 'mixamo', 'armature': 'C01-rig'})
+        self.assertIn('check/rig.json cannot be read', self.refused(rec))                 # nothing resolved its bone map
+        self.assertIn('rig.py --path C', self.refused(rec))
+        self.assertIsNone(face.head_bone(rec)[0])
+        os.makedirs(os.path.join(self.folder, 'check'))
+        rc = {b: {'bone': 'mixamorig:' + b, 'quaternion': [1, 0, 0, 0], 'deg': 0} for b in model.bodies.BONES}
+        with open(os.path.join(self.folder, 'check', 'rig.json'), 'w') as fh:
+            json.dump({'rest_correction': dict(rc, head=dict(rc['head'], bone='mixamorig:Head'))}, fh)
+        self.assertEqual(face.head_bone(rec, self.folder), ('mixamorig:Head', None))
+        self.assertIsNone(self.refused(rec))
+        with open(os.path.join(self.folder, 'check', 'rig.json'), 'w') as fh:
+            json.dump({'rest_correction': {b: c for b, c in rc.items() if b != 'head'}}, fh)
+        self.assertIn('rest_correction has no head', self.refused(rec))
 
     def test_a_locked_library_version(self):
         meta = {'id': 'anna', 'name': 'Anna', 'type': 'character', 'style': 'cute',
@@ -316,7 +331,7 @@ class TestRules(unittest.TestCase):
         self.assertEqual(face.route(BLOCKY), ('texture', None, None))
         self.assertEqual(face.route(CUTE, 'none'), ('none', None, None))
         self.assertEqual(face.route(dict(CUTE, face=dict(CUTE['face'], mouth='bone'))),
-                         (None, None, 'mouth bone needs a jaw bone, and the kit rig has none; external rigs come with #13'))
+                         (None, None, 'mouth bone needs a jaw bone, and the kit rig has none: give --route texture or shape_keys'))
         self.assertEqual(face.route(CUTE, 'shape_keys')[2], 'the model has no shape keys for the shape-key route: give --route texture')
         self.assertIn('(the style\'s face.mouth)', face.route(dict(CUTE, face=dict(CUTE['face'], mouth='shape_keys')))[2])
 
@@ -358,6 +373,23 @@ class TestRules(unittest.TestCase):
         self.assertEqual(face.match(OCULUS + ARKIT, maps)[0]['id'], 'oculus')                 # the order
         self.assertEqual(face.match(OCULUS, maps, 'arkit'), (None, 'the arkit face map needs jawOpen, mouthFunnel, mouthPucker, mouthClose: not on the mesh'))
         self.assertIn('no face map zzz', face.match(OCULUS, maps, 'zzz')[1])
+
+    def test_a_vroid_file_s_prefixed_keys(self):
+        """pixiv's VRM sample names its keys Face_Blendshape.Fcl_MTH_A: matched after the map's strip, and recorded by the
+        mesh's own names, which figure_check.py and the scene look for"""
+        maps = face.load_maps()
+        for pre in ('', 'Face_Blendshape.', 'Face.M_F00_000_00_'):
+            keys = [pre + k for k in ['Fcl_ALL_Neutral', 'Fcl_EYE_Close', 'Fcl_EYE_Close_L'] + ['Fcl_MTH_' + v for v in 'AIUEO']]
+            rt, m, why = face.route(CUTE, None, keys, maps)
+            self.assertEqual((rt, m['id'], why), ('shape_keys', 'vroid', None), pre)
+            shapes, lost, blink = face.key_face(m, keys)
+            self.assertEqual((shapes['D'], shapes['X'], lost, blink), ({pre + 'Fcl_MTH_A': 1}, {}, [], [pre + 'Fcl_EYE_Close']), pre)
+            f = face.face_record('shape_keys', shapes, blink='shape_keys', preset='vroid', blink_key=blink)
+            self.assertLessEqual(set(face.keys_named(f)), set(keys))
+            self.assertEqual(model.problems(record(face=f, checks={'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'})), [])
+        some = ['Face_Blendshape.Fcl_MTH_' + v for v in 'AIU']
+        self.assertIn('the nearest, vroid, misses Fcl_MTH_E, Fcl_MTH_O ', face.match(some, maps)[1])
+        self.assertEqual(face.match(['x.viseme_aa'] + ['x.' + k for k in OCULUS], maps)[0], None)      # only a map with a strip
 
     def test_the_mixes_and_the_blink_keys(self):
         maps = face.load_maps()
@@ -555,6 +587,16 @@ class TestRules(unittest.TestCase):
             self.assertEqual(face.eyes_of(self.folder) is not None, want, by)
         self.assertIn('--extents', face.control_line('f', 'cast/C01-anna/model/v3', 0.9, True))
         self.assertIn('--height 0.9 ', face.control_line('f', 'cast/C01-anna/model/v3', 0.9, True))
+
+    def test_figure_check_reads_where_path_c_s_face_was_measured(self):
+        os.makedirs(os.path.join(self.folder, 'check'))
+        self.assertEqual(face.measured_at(self.folder), {'mouth': None, 'lids': None})
+        at = [[-0.03, -0.1, 0.7], [0.03, -0.1, 0.7], [0.03, -0.1, 0.73], [-0.03, -0.1, 0.73]]
+        with open(os.path.join(self.folder, 'check', 'face.json'), 'w') as fh:
+            json.dump({'card': {'corners': at}, 'blink': {'lids': {'hidden_at': [0, 0.03, 0.67]}}}, fh)
+        self.assertEqual(face.measured_at(self.folder), {'mouth': at, 'lids': [[0, 0.03, 0.67]] * 4})
+        n = (face.ROWS + 1) * (face.COLS + 1)                                  # the card's: the bottom row, then the top
+        self.assertEqual(face.corner_ids(n), [0, face.COLS, n - 1, n - 1 - face.COLS])
 
     def test_parse_mouth(self):
         self.assertEqual(face.parse_mouth('0.01,0.09'), (0.01, 0.09))

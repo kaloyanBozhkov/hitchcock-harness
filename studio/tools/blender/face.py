@@ -5,8 +5,8 @@ blender --script studio/tools/blender/face.py -- ...):
         [--route texture|shape_keys|none] [--mouth X,Z] [--mouth-w W] [--eyes XL,ZL,XR,ZR] [--no-blink]
         [--images <folder of name.png>] [--keys <face map id>] [--again]
 The order is import, rig, face: path A cuts every mesh in the file (a card would be cut too), and the card rides the
-rig's head bone (head_bone(): paths A, B and D's "head"). It writes in place, as rig.py does: the version's .blend
-(the body and the face meshes, the images packed), model.json (face, checks.mouth and proportions.eyes) and check/:
+rig's head bone (head_bone(): paths A, B and D's "head"; path C's own, by its bone map, below). It writes in place, as rig.py does: the
+version's .blend (the body and the face meshes, the images packed), model.json (face, checks.mouth and proportions.eyes) and check/:
 face.json (the facts), face-front.png (the face map with what was found) and mouth-sheet.png. --version: the newest by
 default.
 The route (route()): --route; else shape_keys when the body carries shape keys (whatever the style says: #1's Q2),
@@ -64,7 +64,8 @@ The texture route, in this order:
      neutral light (#17 brings the style's look); #37 renders a version's sheet by the same function.
 The shape-key route (#89, run_keys()): the body's own keys (an import joins the file's meshes, keys and all, into one;
 rig.py keeps them) mapped by a face map, facemaps/<id>.json (load_maps(): oculus, vrchat, vroid, arkit, tried in that
-order; match(): the first whose detect keys are all on the mesh, or --keys <id>): face.shapes each cue's key or mix
+order; match(): the first whose detect keys are all on the mesh, by name after the map's strip, a regex taken off the
+mesh's names first (vroid's: Face_Blendshape.Fcl_MTH_A is Fcl_MTH_A), or --keys <id>): face.shapes each cue's key or mix
 {key: weight} from the map, a key a mix names that the mesh lacks left out with a WARN (key_face()); the blink the
 map's first list of blink keys all there (blink shape_keys, blink_key the list), else blink none with a WARN
 (key_blink()). Measured: each cue's mix keyed against the rest (every mapped key 0), the farthest vertex it moves in
@@ -74,12 +75,22 @@ the blink, each tile keyed as #22 keys them. checks.mouth passes when each cue w
 MOVED or more and its front tile differs from X's over what the cues move; a blink that moves the eyes less, or looks
 like the open eyes, is not kept (blink none, face.json's blink.why). No card and no lids: the .blend is saved with
 every key at 0 (the mapped ones and the rest), its old face meshes removed (--again).
+A path C version (rig.kind external, #106) keeps its own rig: its rest pose, its bones' axes, its weights and its scale are
+the author's, so nothing above reads them. external_version() poses the rig in the kit's rest pose (rig.py kit_pose():
+check/rig.json's rest_correction, as the scene binds it) and makes a stand_in() of each mesh there: at an identity
+transform, in metres, its weights added up on the kit's bones, its shape keys posed with it. Every step above runs on the
+stand-ins, as on the kit's own versions, and the .blend is written with the author's objects, actions, constraints and
+drivers as they were, the shape keys at 0. The card and the lids are then put on the rig (mount()): carried from the kit's
+rest pose into the head bone's own rest, children of the armature with its modifier, the vertex group named by the rig's
+head bone. face.json adds head_bone and the card's corners in the record's frame (figure_check.py's face.follows_head). A
+path C version has no grey control (its hidden mannequin is it), so no line names one.
 checks.mouth: pass when every mouth measure holds, else fail with the reasons; face.json's checks.lids says the same of
 the lids. Lids that fail are not kept: the .blend is saved without them, face.blink is none (face.json's blink.why
 gives the reasons) and the run's line says fail. The sheet still shows them (its blink tile), to see why.
 Refused, one line each, nothing written (refusal(), route()): a prop; a locked library version; an unrigged version
-("rig it first"); path C and a rig of your own (#13, #76); a face already set without --again (--again removes only
-<CID>-mouth and <CID>-lids and does it again); mouth bone; shape keys that no face map matches (the line names what
+("rig it first"); a rig of your own (#76); a path C version whose check/rig.json has no head bone, or does not pose its rig
+in the kit's rest pose, or (texture) whose head bone deforms nothing; a face already set without --again (--again removes
+only <CID>-mouth and <CID>-lids and does it again); mouth bone; shape keys that no face map matches (the line names what
 the nearest misses: give --keys or --route texture), --keys whose map's detect keys are not there, --keys with
 --route texture or none, the shape-key route with no shape keys, or with --mouth, --mouth-w, --eyes or --images;
 nothing above the head base; no face surface in front at the mouth or the eyes given; an image name the art set cannot
@@ -90,7 +101,7 @@ FACE <CID> refused: <why> (exit 1), or no such film, model or version (exit 2).
 The rules (head_bone(), refusal(), route(), the face maps, the record, the eyes' point, blink_of(), key_blink(),
 eyes_of()) are plain Python,
 tested by tools/blender/test_face.py with face_find.py and mouths.py."""
-import json, math, os, shutil, sys, time
+import json, math, os, re, shutil, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -100,7 +111,8 @@ try:
     import bpy
 except ImportError:
     bpy = None                  # outside Blender: the rules only (test_face.py)
-import face_find, mouths, model as models
+import bonemap, face_find, mouths, model as models
+from kit import cast as kcast
 
 GRID = 160                      # the face map's rays across and down
 COLS, ROWS = 12, 6              # the card's quads
@@ -134,14 +146,18 @@ LABEL_CHARS = 24                # a label longer than this is drawn smaller, to 
 
 
 # ---------------------------------------------------------------- the rules (plain Python)
-def head_bone(rec):
-    """(the bone the face rides, None) or (None, why): paths A, B and D's head; path C (#13) and a rig of your own
-    (#76) each add their case here"""
+def head_bone(rec, folder=None):
+    """(the bone the face rides, None) or (None, why): paths A, B and D's head; path C's the rig's own bone its bone map
+    drives for the kit's head, as rig.py --path C resolved it into the version's check/rig.json and the scene turns it
+    (kit/cast.py rest_correction()); a rig of your own (#76) adds its case here"""
     kind = (rec.get('rig') or {}).get('kind')
     if kind in ('rigid_parts', 'auto_weights'):
         return 'head', None
     if kind == 'external':
-        return None, 'an external rig\'s head bone comes with its bone map (path C, #13); not yet here'
+        try:
+            return kcast.rest_correction(rec['id'], {'cid': rec['id'], 'version': rec['version'], 'dir': folder or ''})['head']['bone'], None
+        except kcast.CastError as e:
+            return None, str(e)
     return None, f'a rig of your own ({kind}) names its head bone with #76; not yet here'
 
 
@@ -171,7 +187,7 @@ def refusal(rec, n, folder, again=False):
         return why
     if rec.get('rig') is None:
         return f'v{n} is not rigged: rig it first (tools/blender/rig.py); the card rides the rig\'s head bone'
-    why = head_bone(rec)[1]
+    why = head_bone(rec, folder)[1]
     if why:
         return why
     if rec.get('face') is not None and not again:
@@ -186,7 +202,7 @@ def route(style, given=None, keys=(), maps=None, forced=None):
         return None, None, f'--keys is the shape-key route\'s, not --route {given}\'s'
     r = given or ('shape_keys' if keys or forced else style['face']['mouth'])
     if r == 'bone':
-        return None, None, 'mouth bone needs a jaw bone, and the kit rig has none; external rigs come with #13'
+        return None, None, 'mouth bone needs a jaw bone, and the kit rig has none: give --route texture or shape_keys'
     if r == 'shape_keys':
         if not keys:
             return None, None, ('the model has no shape keys for the shape-key route' + (' (the style\'s face.mouth)' if not given else '')
@@ -211,27 +227,37 @@ def load_maps(ids=MAP_ORDER):
         probs += [f'shapes.{c}: a key name or a mix {{key: weight 0 to 1}}' for c, v in shapes.items()
                   if not (isinstance(v, str) or isinstance(v, dict) and all(isinstance(w, (int, float)) and 0 <= w <= 1 for w in v.values()))]
         probs += [] if all(isinstance(b, list) and b for b in blink) else ['blink: a list of lists of key names']
+        try:
+            re.compile(m.get('strip') or '')
+        except re.error as e:
+            probs.append(f'strip: not a regex ({e})')
         if probs:
             raise ValueError(f'facemaps/{i}.json: ' + '; '.join(probs))
         out[i] = m
     return out
 
 
+def lacking(m, keys):
+    """The detect keys of face map m the mesh's keys lack, by the map's names (bonemap.aliases(): its strip taken off the
+    mesh's)"""
+    on = bonemap.aliases(m, keys)
+    return [k for k in m['detect'] if k not in on]
+
+
 def match(keys, maps, forced=None):
     """(the face map for these shape keys, None) or (None, why): --keys' map (its detect keys there), else the first of
     maps whose detect keys are all there; none, the nearest (the most of its detect keys there) named with what it misses"""
-    keys = set(keys)
     if forced:
         if forced not in maps:
             return None, f'--keys: no face map {forced} (tools/blender/facemaps/ has {", ".join(maps)})'
-        miss = [k for k in maps[forced]['detect'] if k not in keys]
+        miss = lacking(maps[forced], keys)
         return (None, f'the {forced} face map needs {", ".join(miss)}: not on the mesh') if miss else (maps[forced], None)
-    m = next((m for m in maps.values() if all(k in keys for k in m['detect'])), None)
+    m = next((m for m in maps.values() if not lacking(m, keys)), None)
     if m:
         return m, None
-    near = max(maps.values(), key=lambda m: sum(k in keys for k in m['detect']))
+    near = max(maps.values(), key=lambda m: len(m['detect']) - len(lacking(m, keys)))
     return None, (f'shape keys present but no face map matches: the nearest, {near["id"]}, misses '
-                  f'{", ".join(k for k in near["detect"] if k not in keys)} (tools/blender/facemaps/); give --keys <id> or --route texture')
+                  f'{", ".join(lacking(near, keys))} (tools/blender/facemaps/); give --keys <id> or --route texture')
 
 
 def mix_of(v):
@@ -240,13 +266,14 @@ def mix_of(v):
 
 
 def key_face(m, keys):
-    """(face.shapes from face map m, the keys its mixes name that the mesh lacks (dropped: a key name lacking is the
-    rest, {}), the blink's keys (the first of the map's lists all there) or None)"""
-    keys = set(keys)
-    shapes = {c: (v if v in keys else {}) if isinstance(v, str) else {k: w for k, w in v.items() if k in keys}
+    """(face.shapes from face map m, by the mesh's own key names (the map's strip taken off them to find each), the keys
+    its mixes name that the mesh lacks (dropped: a key name lacking is the rest, {}), the blink's keys (the first of the
+    map's lists all there) or None)"""
+    on = bonemap.aliases(m, keys)
+    shapes = {c: on.get(v, {}) if isinstance(v, str) else {on[k]: w for k, w in v.items() if k in on}
               for c, v in ((c, m['shapes'][c]) for c in mouths.LETTERS)}
-    lost = sorted({k for v in m['shapes'].values() for k in mix_of(v)} - keys)
-    return shapes, lost, next((list(b) for b in m['blink'] if all(k in keys for k in b)), None)
+    lost = sorted({k for v in m['shapes'].values() for k in mix_of(v)} - set(on))
+    return shapes, lost, next(([on[k] for k in b] for b in m['blink'] if all(k in on for k in b)), None)
 
 
 def keys_named(face):
@@ -367,6 +394,20 @@ def eyes_of(folder):
     return eyes if eyes.get('found_by') in ('painted', 'given') and eyes.get('surface') else None
 
 
+def corner_ids(count):
+    """A face mesh's four corners, of its count vertices (the lids': the first eye's first two, the last eye's last)"""
+    return [0, COLS, count - 1, count - 1 - COLS]
+
+
+def measured_at(folder):
+    """Where a path C version's face meshes were measured on its face, for figure_check.py's face.follows_head: {hh_face:
+    its four corners (corner_ids()), metres in the record's frame}, from its check/face.json: the card's corners, and the
+    open lids' hidden_at (every vertex at one point)"""
+    info = old_info(folder)
+    lids = (info.get('blink') or {}).get('lids') or {}
+    return {'mouth': (info.get('card') or {}).get('corners'), 'lids': [lids['hidden_at']] * 4 if lids else None}
+
+
 def control_line(film, folder, height, extents):
     """The figure_check.py line that re-makes the version's grey control (its proportions.eyes moved)"""
     v = os.path.join(film, folder)
@@ -437,7 +478,7 @@ def argv():
 # ---------------------------------------------------------------- Blender: the version, the face map
 if bpy is not None:
     from bpy_extras.object_utils import world_to_camera_view
-    from mathutils import Vector
+    from mathutils import Matrix, Vector
     from mathutils.bvhtree import BVHTree
     import rig as rigs
     from import_model import NoSuch, Refused, neutral_scene, write_json
@@ -451,6 +492,69 @@ def load_objects(blend):
     for o in objs:
         bpy.context.scene.collection.objects.link(o)
     return ([o for o in objs if o.type == 'MESH' and not is_face(o)], [o for o in objs if is_face(o)])
+
+
+def stand_in(o, arm, kit_of):
+    """A path C mesh in the form the kit's paths keep theirs, for the measures and the sheet: a new object at an identity
+    transform, its vertices and each shape key's where the rig poses them now (rigs.posed_world(): the kit's rest pose,
+    metres), its vertex groups the kit's bones (rigs.skin_weights()), its materials and UVs the author's"""
+    probe, me = o.copy(), o.data.copy()                        # the probe: posed by the rig, one shape at a time
+    probe.data = o.data.copy()
+    bpy.context.scene.collection.objects.link(probe)
+    if probe.data.shape_keys:
+        probe.shape_key_clear()
+
+    def posed(data):
+        co = np.empty(3 * len(data))
+        data.foreach_get('co', co)
+        probe.data.vertices.foreach_set('co', co)
+        probe.data.update()
+        probe.update_tag()
+        bpy.context.view_layer.update()
+        return rigs.posed_world(probe).ravel()
+    keys = o.data.shape_keys
+    me.vertices.foreach_set('co', posed(keys.reference_key.data if keys else o.data.vertices))
+    for kb in keys.key_blocks if keys else ():
+        me.shape_keys.key_blocks[kb.name].data.foreach_set('co', posed(kb.data))
+    for i, slot in enumerate(o.material_slots):                # a material on the object, not its mesh
+        me.materials[i] = slot.material
+    me.update()
+    out = bpy.data.objects.new(f'{o.name}-kit', me)
+    bpy.context.scene.collection.objects.link(out)
+    rigs.set_weights(out, rigs.skin_weights(o, arm, kit_of))
+    bpy.data.meshes.remove(probe.data)                          # (the probe with it)
+    return out
+
+
+def external_version(cid, n, folder, rec):
+    """A path C version's .blend (rigs.kept_rig()) made ready for the steps the kit's paths take: (its body meshes as
+    stand_in()s in the kit's rest pose, its old face meshes, ext). ext: the rig's head bone, its armature, its body meshes,
+    everything the .blend is written back with (saved: the author's, as it was), and carry, the matrix from the kit's rest
+    pose in the world to the head bone's own rest in the armature (mount()). The author's objects are out of the scene
+    meanwhile: neither measured nor rendered"""
+    root, arm, meshes, riders, actions = rigs.kept_rig(folder, cid, n)
+    old, mine = [o for o in meshes if is_face(o)], [o for o in meshes + riders if not is_face(o)]
+    with rigs.still(arm):
+        rc, kit_of = rigs.kit_pose(arm, cid, n, folder, rec)
+        pb = arm.pose.bones[rc['head']['bone']]
+        body = [stand_in(o, arm, kit_of) for o in mine]
+        carry = pb.bone.matrix_local @ pb.matrix.inverted() @ arm.matrix_world.inverted()
+    arm.data.pose_position = 'POSE'                             # as rig.py --path C writes it (kept_rig() rests it)
+    for o in [root, arm] + mine:
+        for c in list(o.users_collection):
+            c.objects.unlink(o)
+    return body, old, {'bone': pb.name, 'arm': arm, 'meshes': mine, 'saved': {root, arm, *mine, *actions}, 'carry': carry}
+
+
+def mount(o, ext, skinning):
+    """A face mesh built on the kit's rest pose put on a path C version's rig: its vertices and shape keys carried into the
+    head bone's rest, its vertex group named by that bone, the armature its parent at an identity transform, as the
+    author's meshes are (rig.py c_contract()), and its modifier; kit/cast.py swap_rig() brings it with the rest"""
+    o.data.transform(ext['carry'], shape_keys=True)
+    o.data.update()
+    o.vertex_groups['head'].name = ext['bone']
+    o.parent, o.matrix_parent_inverse, o.matrix_basis = ext['arm'], Matrix.Identity(4), Matrix.Identity(4)
+    rigs.deform(o, ext['arm'], skinning)
 
 
 def is_face(o):
@@ -1063,7 +1167,8 @@ def run(A):
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
     blend = os.path.join(folder, f'{A.cid}-model-v{n}.blend')
-    body, old = load_objects(blend)
+    body, old, ext = (external_version(A.cid, n, folder, rec) if rec['rig']['kind'] == 'external' else (*load_objects(blend), None))
+    saved = ext['saved'] if ext else set(body)                   # what the .blend is written with, besides the face
     mine = {s.format(cid=A.cid) for s in OBJECTS}
     if any(o.name not in mine for o in old):
         raise Refused(f'{os.path.basename(blend)} holds face meshes that are not this tool\'s: {", ".join(o.name for o in old if o.name not in mine)}')
@@ -1079,6 +1184,9 @@ def run(A):
     texture_only = [f for f, v in (('--mouth', A.mouth), ('--mouth-w', A.mouth_w), ('--eyes', A.eyes), ('--images', A.images)) if v]
     if rt == 'shape_keys' and texture_only:
         raise Refused(f'{", ".join(texture_only)}: the texture route\'s, and the route is shape_keys (give --route texture for a card)')
+    if ext and rt == 'texture' and not ext['arm'].data.bones[ext['bone']].use_deform:
+        raise Refused(f'the rig\'s head bone {ext["bone"]} deforms nothing, so a card on it would stay behind: the bone map '
+                      f'({rec["rig"]["map"]}) has to drive the head by a deform bone')
     shapes = shapes_of(rec, style)
     names, art = mouths.names(shapes), art_of(style)
     own = sorted(f[:-4] for f in os.listdir(A.images) if f.endswith('.png')) if A.images and os.path.isdir(A.images) else []
@@ -1090,16 +1198,17 @@ def run(A):
     height = float(rec['height'])
     info = {'cid': A.cid, 'version': n, 'route': rt, 'style': {'id': style['id'], 'version': style['version']},
             'folder': os.path.relpath(folder, film), 'height': height, 'again': bool(A.again), 'removed': removed,
-            'warnings': [], 'blink': {'mode': 'none', 'why': 'mouth none: no face set up'}}
+            'warnings': [], 'blink': {'mode': 'none', 'why': 'mouth none: no face set up'},
+            **({'head_bone': ext['bone']} if ext else {})}
     check = os.path.join(folder, 'check')
     old = old_info(folder)                                      # before this run writes over it (--again)
     if rt == 'none':
         record = dict(rec, face=face_record('none'), checks=dict(rec['checks'], mouth='n/a'))
-        save(folder, A.cid, n, record, info, set(body), {})
+        save(folder, A.cid, n, record, info, saved, {})
         print(f'FACE {A.cid} v{n} ok none')
         return 0
     if rt == 'shape_keys':
-        return run_keys(A, rec, n, folder, style, body, fmap, keys, info, t0)
+        return run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0)
     head = head_box(rec, body)
     S = surface(body)
     fm = face_map(S, head)
@@ -1154,7 +1263,7 @@ def run(A):
                                    for e, p in zip(eyes, hits[1:])],
                         'inset_m': round(INSET * height / 1.70, 5), 'before': first_eyes(rec, old), 'was': rec['proportions']['eyes'],
                         'after': point, 'moved': point != list(rec['proportions']['eyes']),
-                        'control': control_line(A.film, info['folder'], height, os.path.isfile(os.path.join(folder, 'check', 'extents.json')))}
+                        'control': None if ext else control_line(A.film, info['folder'], height, os.path.isfile(os.path.join(folder, 'check', 'extents.json')))}
     else:
         info['eyes'] = {'found_by': 'none', 'why': 'no painted eyes found: proportions.eyes keeps its head ratio',
                         'kept': rec['proportions']['eyes']}
@@ -1234,7 +1343,12 @@ def run(A):
         info.update(failed=failed + lid_failed, seconds=round(time.time() - t0, 1))
         pngs = {f'{nm}.png': px for nm, px in zip(names, images)}
         pngs.update({f'lid-{sd}.png': px for sd, px in zip('LR', lid_imgs)})
-        save(folder, A.cid, n, record, info, set(body) | {card} | ({lids} if lids else set()), pngs)
+        faces = [card] + ([lids] if lids else [])
+        if ext:
+            info['card']['corners'] = [[round(c, 6) for c in card.data.vertices[i].co] for i in corner_ids(len(card.data.vertices))]
+            for o in faces:
+                mount(o, ext, rec['rig'].get('skinning', 'lbs'))
+        save(folder, A.cid, n, record, info, saved | set(faces), pngs)
         for f in ('mouth-sheet.png', 'face-front.png'):
             os.replace(os.path.join(tmp, f), os.path.join(check, f))
     finally:
@@ -1244,7 +1358,9 @@ def run(A):
     for k in ('found', 'card', 'gap_m', 'uncovered', 'eyes', 'blink', 'sheet', 'checks', 'seconds'):
         print(f'FACE {k} {json.dumps(info[k], ensure_ascii=False)}')
     print(f'FACE folder {info["folder"]}')
-    if eyes and info['eyes']['moved']:
+    if ext:
+        print(f'FACE {A.cid} v{n} rides {ext["bone"]} (the {rec["rig"]["map"]} bone map\'s head)')
+    if eyes and info['eyes']['moved'] and info['eyes']['control']:
         print(f'FACE {A.cid} v{n} control: proportions.eyes moved, so the grey control is stale; re-make it: {info["eyes"]["control"]}')
     allow = info['gap_m']['relief_allowance']
     print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(info["failed"])}' if info['failed'] else 'ok texture')
@@ -1252,17 +1368,17 @@ def run(A):
     return 0
 
 
-def run_keys(A, rec, n, folder, style, body, fmap, keys, info, t0):
+def run_keys(A, rec, n, folder, style, body, ext, saved, fmap, keys, info, t0):
     """The shape-key route (#89): the body's own keys mapped by face map fmap (key_face(): a key its mixes name that the
     mesh lacks dropped, with a WARN), the blink its blink keys (key_blink()); measured (key_moves(): each cue's mix and
     the blink against the rest) and shown (key_sheet()); the record's face and checks.mouth written, the .blend saved
-    with every key at 0. Returns the exit code"""
+    (saved: the body, or on path C, ext, the author's own objects) with every key at 0. Returns the exit code"""
     above = {kb.name: round(kb.value, 4) for o in body for kb in (o.data.shape_keys.key_blocks if o.data.shape_keys else ())
              if kb != o.data.shape_keys.reference_key and kb.value > 0}
     if above:
         info['warnings'].append('shape keys above 0 in the version, put back to 0 (the rest): ' + ', '.join(f'{k} {v:g}' for k, v in above.items()))
     info['keys_at'] = above
-    set_keys(body, set(keys), {})                    # every key at 0, the rest (#22 keys the mapped ones)
+    set_keys(body + (ext['meshes'] if ext else []), set(keys), {})   # every key at 0, the rest (#22 keys the mapped ones)
     shapes, lost, blink = key_face(fmap, keys)
     mode, why_b, warn = key_blink(style, A.no_blink, blink, fmap)
     blink = blink if mode == 'shape_keys' else None
@@ -1298,7 +1414,7 @@ def run_keys(A, rec, n, folder, style, body, fmap, keys, info, t0):
         record = dict(rec, face=face_record('shape_keys', shapes, blink=mode, preset=fmap['id'], blink_key=blink),
                       checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))
         info.update(failed=failed + lid_failed, seconds=round(time.time() - t0, 1))
-        save(folder, A.cid, n, record, info, set(body), {})
+        save(folder, A.cid, n, record, info, saved, {})
         check = os.path.join(folder, 'check')
         os.replace(os.path.join(tmp, 'mouth-sheet.png'), os.path.join(check, 'mouth-sheet.png'))
         if os.path.isfile(os.path.join(check, 'face-front.png')):   # --again after a texture face: no face map here
