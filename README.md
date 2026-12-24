@@ -93,7 +93,7 @@ A few more things you will find in the app:
 
 - **The bell** at the top of every page lists the latest events of all your films, the cards waiting for you first, so a stopped job or a question is never missed.
 - **Experiments**, in the menu: when a shot will not come out right, Alma can make it again two or three ways and put the results side by side, with what each way cost, for you to choose.
-- **The Workshop**, in the menu on a computer with Blender: characters for your Blender films, made with Alma outside any film. You say who it is, look at each version side by side with its checks, give notes, and approve the one your films may use. Only your click approves.
+- **The Workshop**, in the menu on a computer with Blender: characters for your Blender films, made with Alma outside any film. You say who it is and how it starts (by hand, from a generated model whose price you say yes to first, or from a file of yours), look at each version side by side with its checks, give notes, and approve the one your films may use. Only your click approves.
 - **On the phone** the Edit page plays the working cut as one stream; pause it and write a note for Alma at that moment. On New takes, **Ask Alma to use it** puts a take in the cut from the phone.
 
 Every step of a film opens with a few words from Alma: what you do there and why it comes at that point. **Hide**, after her last word, hides that step's intro, and **Show intro**, left in its place, brings it back. The **Step intros** switch in Settings turns all of them off, or back on.
