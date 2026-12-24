@@ -389,8 +389,8 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
             while not hs and not asks and set(tried) < set(GESTURES):         # the shot cannot hold it: one it can
                 other = _pick(R, l, w, tried); tried += (other,); hs = play(other, hand, hit, False); name = other if hs else name
             last = name
-            far = max((_len(_sub(h['tip'], rest[q][0])) for q, h in hs.items()), default=0.0)       # a longer way takes longer
-            prep = min(PREP * _clip(math.sqrt(far / (0.8 * A)), 0.85, 1.3) * R.uniform(0.9, 1.12), hit - t0)
+            far = max((_len(_sub(h['tip'], home[q][0])) + (TUCK * A if inside and inside(q, hit, home[q][0]) < abs(home[q][0][0]) else 0.0) for q, h in hs.items()), default=0.0)       # a longer way takes longer, from past the frame's edge too
+            prep = min(PREP * _clip(math.sqrt(far / (0.65 * A)), 0.85, 1.45) * R.uniform(0.9, 1.12), hit - t0)
             G.append(dict(name=name, word=w['text'], hit=hit, on=hit - prep, hands=hs, side=hand, big=R.uniform(0.9, 1.05)))
     for i, g in enumerate(G):
         said = next(p for p in ph if p[-1]['t1'] >= g['hit'] - 1e-6 or p is ph[-1])            # held while its phrase lasts
@@ -466,7 +466,7 @@ def _arc(sh, a, b, u):
 def _hand(S_, s, t):
     """(tip, pole, palm, wrist) of hand s at t, the torso at rest"""
     P, A = S_['P'], S_['P']['arm']; sh = body.shoulder(P, s); x = 1 if s == 'L' else -1; tip, pole = S_['rest'][s]; palm = 0.0; w = 0.0
-    if any(a - 1e-6 <= t < b - 1e-6 for a, b in S_.get('tuck', {}).get(s, ())): tip = _add(tip, (TUCK * x * A, 0.5 * TUCK * A, 0.0)); pole = _add(pole, (TUCK * x * A, 0.0, 0.0))
+    if any(a - 1e-6 <= t < b - 1e-6 for a, b in S_.get('tuck', {}).get(s, ())): tip = reach(P, s, _add(tip, (TUCK * x * A, 0.5 * TUCK * A, 0.0)), 0.97); pole = _add(pole, (TUCK * x * A, 0.0, 0.0))
     home = (tip, pole, 0.0, 0.0); at = home; on = False
     to = lambda a, b, u, v=None: (_arc(sh, a[0], b[0], u if v is None else v), _mix(a[1], b[1], u), a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u)
     for g in S_['gestures']:
