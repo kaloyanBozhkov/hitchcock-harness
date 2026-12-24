@@ -17,7 +17,7 @@ import { ownFile, sumOf, voiceProblems, type ModelEntry, type ModelVoice, type N
 import { readJson } from '../library/sources';
 import { getEntry, listLibrary, type LibraryMeta } from '../library/store';
 import { contentTypeOf } from '../media';
-import type { ApprovalLine } from './click';
+import { voiceClicks, type ApprovalLine } from './click';
 
 // ---- Which voices may be a default
 
@@ -213,16 +213,16 @@ async function fromLibrary(entry: LibraryMeta, dir: string, all: Map<string, Ser
 /** The library's voices, the ones that may be a default first. */
 export async function libraryVoices(m: ModelEntry): Promise<VoiceOption[]> {
   const all = await services();
-  const now = m.meta.voice && !voiceProblems(m.meta.voice).length ? (await held(m, m.meta.voice, 'now', all)).of : undefined;
+  const now = await voiceNow(m, await voiceClicks(), all);
   const items = (await listLibrary()).items.filter((i) => i.kind === 'voice');
   const found = await Promise.all(items.map(async (i) => { const e = await getEntry('voice', i.id); return e && (await fromLibrary(e.meta, e.dir, all)).option; }));
-  return found.filter((o): o is VoiceOption => !!o).map((o) => (o.of && o.of === now ? { ...o, current: true as const } : o)).sort((a, b) => Number(!!a.refused) - Number(!!b.refused));
+  return found.filter((o): o is VoiceOption => !!o).map((o) => (now?.use && o.of === now.of ? { ...o, current: true as const } : o)).sort((a, b) => Number(!!a.refused) - Number(!!b.refused));
 }
 
 export async function voiceView(m: ModelEntry, pressed: ApprovalLine[]): Promise<WorkshopVoice> {
   const all = await services();
   const now = await voiceNow(m, pressed, all);
-  const mark = (o: VoiceOption): VoiceOption => (o.of && o.of === now?.of ? { ...o, current: true } : o);
+  const mark = (o: VoiceOption): VoiceOption => (now?.use && o.of === now.of ? { ...o, current: true } : o);
   const made = await candidates(m, all);
   const rounds = [...new Set(made.map((c) => c.round))].reverse().map((round) => ({ round, options: made.filter((c) => c.round === round).map((c) => mark(c.option)) }));
   const before = Array.isArray(m.meta.voices) ? m.meta.voices : [];

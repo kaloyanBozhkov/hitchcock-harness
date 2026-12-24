@@ -23,7 +23,8 @@ Object.assign(process.env, {
   HARNESS_FILM_REPO: STUDIO, HARNESS_DRIVE_ROOT: path.join(root, 'assets'), HARNESS_LIBRARY: library, HARNESS_DIR: path.join(root, 'harness'),
   HARNESS_ALMA_DRYRUN: '1', HARNESS_ALMA_DRYRUN_FILE: path.join(root, 'told.jsonl'), HARNESS_NO_CUT_WATCH: '1', PYTHONDONTWRITEBYTECODE: '1',
 });
-for (const k of Object.keys(process.env)) if (k === 'MOCK' || k === 'FAL_KEY' || k.startsWith('HARNESS_FAL_')) delete process.env[k];
+const noKey = (): void => { for (const k of Object.keys(process.env)) if (k === 'MOCK' || k === 'FAL_KEY' || k.startsWith('HARNESS_FAL_')) delete process.env[k]; };
+noKey();
 
 let checks = 0;
 function check(what: string, ok: boolean, got?: unknown): void {
@@ -43,7 +44,8 @@ const CHATTER = 'resemble-ai/chatterboxhd/text-to-speech';
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');
   const python = pythonBin();
-  process.chdir(root);                                   // the app's .env.local is this folder's: never the owner's
+  process.chdir(root);                                   // the app's .env.local is this folder's from here on, never the owner's
+  noKey();                                               // …whose key pythonBin() may have read
   const { getModel, voiceProblems, presetOf } = await import('../src/server/library/models');
   type Voice = import('../src/server/library/models').ModelVoice;
   const { workshopView } = await import('../src/server/workshop/view');
@@ -185,6 +187,7 @@ async function main(): Promise<void> {
     check(`meta.json rewritten · ${what}: the voice is not used, v1 is still ready`, x.ready && !x.voice.use && said.test(x.voice.why ?? '') && !!x.voice.noClick === noClick, x);
   };
   await forge('the earlier voice put back', (m) => { m.voice = first; }, /not the voice you chose last/);
+  check('…and nothing on the page calls it the default', !(await options()).some((o) => o.current) && !(await libraryVoices((await getModel(id))!)).some((o) => o.current));
   const forged = readFileSync(path.join(dir, 'meta.json'), 'utf8');
   r = await use('now');
   check('…pressing Use this voice on it is the click that was missing, and writes nothing', r.status === 200 && r.body.view?.voice?.now?.use === true && readFileSync(path.join(dir, 'meta.json'), 'utf8') === forged, r.body.error);
