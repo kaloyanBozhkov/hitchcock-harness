@@ -1,5 +1,5 @@
 """Offline tests of the beauty run's plain Python, kit/beauty.py (#17): what --beauty takes and which modes it refuses, the
-film's style asked for, the render's number and frames folder (never a render's or another run's), which objects are grey
+film's style asked for, the three call points in their order, the render's number and frames folder (never a render's or another run's), which objects are grey
 stand-ins and how they are named, the record's shape (record_sent.py takes its style, cast and lipsync), and the mp4.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_beauty.py [-v]
 Needs ffmpeg and ffprobe on PATH. Its folder, under the studio's scratch.nosync/, is removed after (no Blender, no network)."""
@@ -50,6 +50,23 @@ class Beauty(unittest.TestCase):
         shutil.copy(os.path.join(STUDIO, 'styles', 'cute', 'style.json'), os.path.join(self.d, 'blender', 'style.json'))
         style = beauty.film_style(self.d)
         self.assertEqual((style['id'], style['render']['samples_draft'], style['render']['samples_final']), ('cute', 16, 64))
+
+    def test_the_call_points(self):
+        """each called once with B, in order, seeing what the ones before returned; a helper named as its module (backdrop(),
+        which kit/__init__.py puts on the package over the module) does not get in the way"""
+        import kit, kit.backdrop, kit.faces, kit.style
+        mods = {n: sys.modules['kit.' + n] for n in ('backdrop', 'style', 'faces')}; seen = []
+        def point(name, answer):
+            return lambda B: seen.append((name, B.background, B.look, B.lipsync)) or answer
+        B = NS(background=None, look=None, lipsync=None); helper = lambda **kw: None
+        with mock.patch.object(mods['backdrop'], 'apply', point('backdrop', {'kind': 'colours'})), \
+                mock.patch.object(mods['style'], 'apply', point('style', {'shader': 'toon'})), \
+                mock.patch.object(mods['faces'], 'apply', point('faces', None)), \
+                mock.patch.object(kit, 'backdrop', helper), mock.patch.object(kit, 'style', helper), mock.patch.object(kit, 'faces', helper):
+            beauty.put_on(B)
+        self.assertEqual(seen, [('backdrop', None, None, None), ('style', {'kind': 'colours'}, None, None),
+                                ('faces', {'kind': 'colours'}, {'shader': 'toon'}, None)])
+        self.assertEqual((B.background, B.look, B.lipsync), ({'kind': 'colours'}, {'shader': 'toon'}, None))
 
     def test_each_render_has_its_own_number(self):
         self.assertEqual(beauty.claim(self.d, 'S1'), (1, os.path.join(self.d, 'frames-1')))

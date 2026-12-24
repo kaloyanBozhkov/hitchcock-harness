@@ -78,10 +78,19 @@ def models():
     return out
 
 
+def put_on(B):
+    """the three call points, in their order, each one's answer put in B for the next"""
+    # (each function from its module, never `from . import backdrop`: the kit gives a scene script the helper backdrop(), and
+    # that name on the package is then the function, not the module)
+    from .backdrop import apply as set_background
+    from .style import apply as set_look
+    from .faces import apply as set_faces
+    B.background = set_background(B); B.look = set_look(B); B.lipsync = set_faces(B)
+
+
 def prepare(lines):
     """the beauty run's own work between the build and the first picture (see the module doc); returns B"""
     from .core import S, arg
-    from . import backdrop, faces, style as look
     level = cast.beauty(); style = film_style(S.film_dir)
     S.res = int(arg('--res', SHORT_SIDE[level])); S.samples = int(arg('--samples', style['render']['samples_' + level]))
     w, h = S.film.size(S.res); S.sc.render.resolution_x = w; S.sc.render.resolution_y = h; S.sc.eevee.taa_render_samples = S.samples
@@ -89,7 +98,7 @@ def prepare(lines):
                         fps=S.fps, frames=S.nf, lines=lines, models=models(), background=None, look=None, lipsync=None)
     print('previz kit: beauty %s: %dx%d, %d samples, style %s v%d, %s' % (level, w, h, S.samples, style['id'], style['version'],
           ', '.join('%s %s v%d' % (t, m['cid'], m['version']) for t, m in B.models.items()) or 'no model'))
-    B.background = backdrop.apply(B); B.look = look.apply(B); B.lipsync = faces.apply(B)
+    put_on(B)
     left = grey_left(S.sc.objects, S.nf)
     if left:
         raise Refused('grey stand-ins would show in the beauty render, so nothing is rendered:\n%s\nPin a figure\'s model in '
