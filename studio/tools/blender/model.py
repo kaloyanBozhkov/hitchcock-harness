@@ -2169,6 +2169,9 @@ def _check_film(film):
         print(f'no such film: {film}', file=sys.stderr)
         return 2
     files = _film_files(film)
+    for part in glob.glob(os.path.join(glob.escape(film), '.cast-*.nosync', 'journal.json')):
+        print(f'{rel(os.path.dirname(part), film)}: a character is being cast into the film, or that was cut off; the Characters page '
+              'of the app puts the film back as it was')
     if not files:
         print(f'no models in {film} yet')
     results = [_report(path, data, probs, rel(path, film)) for path, data, probs in files]
@@ -2284,6 +2287,8 @@ def _cast(A):
         print(e, file=sys.stderr)
         return 2
     except said.ModelError as e:
+        if A.json and isinstance(e, cast_model.Ask):
+            print(json.dumps(e.asks))
         print(e, file=sys.stderr)
         return 1
     print(json.dumps(got_, ensure_ascii=False) if A.json else

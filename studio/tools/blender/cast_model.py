@@ -16,10 +16,10 @@ In this order (cast()):
      what the owner approved (the app's handedInAs), so that it is the very version castReady() spoke of;
   3. the film: on Blender, its cast list and previz/film.json read without problems. A character who has a model already
      is given another only with --over, the version it has now; a height film.json has already is changed only with
-     --height-was, what it says now. So the owner says yes to what is there, and not to what was there before;
+     --height-was, what it says now (--json says which: {"ask": "height", "was", "is"}). So the owner says yes to what is there, and not to what was there before;
   4. built whole in <film>/.cast-<name>.nosync/, which nothing reads: the version's files, each checked by its sum as it is
-     copied, without its review sheet (review/, whose rig, mouth and clip sheets are in check/ too), rig previews and
-     check/bench.json; the .blend's names made the film's, in Blender (this script, below; a C01 needs none and is copied
+     copied, without its review sheet (review/, but its picture from the front, kept as front.png; the rig, mouth and clip
+     sheets are in check/ too), rig previews and check/bench.json; the .blend's names made the film's, in Blender (this script, below; a C01 needs none and is copied
      byte for byte); model.json's id, version and rig names, and the same names in check/*.json; check/library.json, where
      it came from; the source files the record names;
   5. the library looked at once more, then everything moved into place at once (_commit()): the version folder, source
@@ -51,9 +51,17 @@ from model import ModelError, NoModel
 OLD = models.BENCH_CID + '-'
 JOURNAL = 'journal.json'
 LEFT_OUT = re.compile(r'^(?:review|preview)/|^check/bench\.json$')      # the Workshop's, not a film's
+FRONT = 'review/front.png'                                      # but the picture from the front, kept as front.png
 FROM_LIBRARY = os.path.join('check', 'library.json')
 FILM_JSON, CAST_JSON, VOICES_JSON = (os.path.join(*p) for p in (('previz', 'film.json'), ('blender', 'cast.json'), ('voices', 'cast.json')))
 SAME_HEIGHT = 0.005                                             # m: a height that differs by less is the same
+
+
+class Ask(ModelError):
+    """Refused until the owner says yes to one thing; asks: what it is, as data (--json prints it)"""
+    def __init__(self, words, **asks):
+        super().__init__(words)
+        self.asks = asks
 
 
 def _json(data):
@@ -325,12 +333,12 @@ def _copy_version(folder, v, sums, to, blend):
     """v<v>'s files copied to the folder to, its .blend to blend, each still what it was handed in as"""
     top = os.path.join(folder, f'v{v}')
     for name, was in sums.items():
-        if LEFT_OUT.search(name):
+        if LEFT_OUT.search(name) and name != FRONT:
             continue
         have = os.path.join(top, name)
         if not models._unlinked(top, have):
             raise ModelError(f'refused: {name} is reached through a symbolic link')
-        dest = blend if name == f'{os.path.basename(folder)}-model-v{v}.blend' else os.path.join(to, name)
+        dest = blend if name == f'{os.path.basename(folder)}-model-v{v}.blend' else os.path.join(to, 'front.png' if name == FRONT else name)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         models._copy_same(have, dest, was)
 
@@ -431,11 +439,11 @@ def _cast(film, cid, ref, name, over, height_was, voice, renamer, folder, meta, 
     for t in tags:
         at = planned.get(t, (t, {}))[1].get('height')
         if models.is_num(at) and abs(at - height) > SAME_HEIGHT and not (height_was is not None and abs(at - height_was) <= SAME_HEIGHT):
-            raise ModelError(f'refused: the film has {name} at {models.n(at)} m and the character is {models.n(height)} m tall; --height-was {models.n(at)} takes the character\'s')
+            raise Ask(f'refused: the film has {name} at {models.n(at)} m and the character is {models.n(height)} m tall; --height-was {models.n(at)} takes the character\'s', **{'ask': 'height', 'was': at, 'is': height})
 
     part = os.path.join(film, f'.cast-{secrets.token_hex(4)}.nosync')
-    os.mkdir(part)
     try:
+        os.mkdir(part)
         k = max(models.versions(os.path.join(film, here)), default=0) + 1
         version = os.path.join(here, f'v{k}')
         built = os.path.join(part, version)
