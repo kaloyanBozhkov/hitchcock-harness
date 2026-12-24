@@ -19,7 +19,7 @@ go: The user's ask for the character; it builds in their open Blender, so say th
 status: untried
 ---
 ## Steps
-The recipe is `recipes/model.md`. Read "Before you dispatch", then send one background sub-agent named `modeler · <model name>` with that file's path; it does the rest and reports to you.
+The recipe is `recipes/model.md`. Read "Before you dispatch", then send one background sub-agent named `modeler · <name> · <id>` with that file's path; it does the rest and reports to you.
 
 1. `model.py new` when the model does not exist yet; `model.py next` says whether it has an open round.
 2. Save your own work in Blender, dispatch, and leave Blender alone until the report.

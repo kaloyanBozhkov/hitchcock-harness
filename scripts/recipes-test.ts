@@ -63,10 +63,11 @@ if (ids !== 'S3,C05-C06,L01') fail(`ids read as "${ids}"`);
 
 // a library model made by hand: its job name is no film's step, dispatch says one at a time, and the recipe keeps the rules
 // that protect the user's open Blender and the gates (its calls are checked against the guard in blender-guard-test)
-if (node('modeler · Grumpy baker')) fail(`"modeler · Grumpy baker" should light no step, lights ${node('modeler · Grumpy baker')}`);
-if (!dispatch.includes('`modeler · <model name>`') || !dispatch.includes('through the recipe `recipes/model.md`. One at a time')) fail('dispatch.md does not send a library model to recipes/model.md, one at a time');
+const job = 'modeler · Grumpy baker · grumpy-baker';
+if (node(job)) fail(`"${job}" should light no step, lights ${node(job)}`);
+if (!dispatch.includes(`\`modeler · <name> · <id>\` (\`${job}\`)`) || !dispatch.includes('through the recipe `recipes/model.md`. One at a time')) fail('dispatch.md does not send a library model to recipes/model.md, one at a time');
 const model = readFileSync(RECIPES.model, 'utf8');
-for (const line of ['`modeler · <model name>`', '**One user of the open Blender at a time.**', '- `unsaved`: stop. Send nothing more to Blender', '**Never save the user\'s file.**',
+for (const line of ['`modeler · <name> · <id>`', `\`${job}\``, '**One user of the open Blender at a time.**', '- `unsaved`: stop. Send nothing more to Blender', '**Never save the user\'s file.**',
   '**A new built file each time, never one written over.**', '**Every path is written out in full, as one piece of text**', '**Nothing is rendered from the open Blender.**',
   '**A gate that fails is fixed in the built file, never waived.**', 'After three tries on the same gate, stop and report its numbers.', '**You report to Alma and never ask the user.**',
   'Hand-in refuses without it.', '`{"kind": "built", "by": "modeler", "base": null}`', 'A prop, or a character with no mouth, cannot be published yet'])
