@@ -116,9 +116,15 @@ def _read(path):
     except (OSError, ValueError): return None
 
 
+def speaker(line, models):
+    """The tag of the figure in the scene who says a line of the dialogue track: the one its who names (CUTE BAKER is CUTE_BAKER),
+    else the first with its character's model; None for one off screen. (Two tags may have one model, each with lines of its own)"""
+    tag = line['who'].replace(' ', '_')
+    return tag if tag in models else next((t for t, m in models.items() if m['cid'] == line['character']), None)
+
+
 def spoken(B):
-    """{tag: its cue file's data}, for the characters in the scene who speak, and {cid} of those who speak off screen; Refused.
-    Of two tags with one model the one a line names speaks (who CUTE BAKER is CUTE_BAKER), else the first"""
+    """({tag: its cue file's data, with only the lines that tag says}, {the characters who speak off screen}); Refused"""
     from .beauty import Refused
     if not B.lines: return {}, set()
     d = os.path.join(B.folder, 'blender'); T = _read(os.path.join(d, '%s-dialogue.json' % B.gen))
@@ -130,26 +136,28 @@ def spoken(B):
     try:
         with open(os.path.join(d, T['wav']), 'rb') as fh: sha1 = hashlib.sha1(fh.read()).hexdigest()
     except OSError: raise Refused('the dialogue track %s is missing: %s' % (T['wav'], again))
-    named = {l['who'].replace(' ', '_') for l in T['lines']}; here = {}; out = {}
-    for tag, m in sorted(B.models.items(), key=lambda x: x[0] not in named): here.setdefault(m['cid'], (tag, m))
-    for cid in sorted({l['character'] for l in T['lines']} & set(here)):
-        tag, m = here[cid]; name = '%s-mouth-%s.json' % (B.gen, cid); C = _read(os.path.join(d, name))
+    out, off = {}, set()
+    for l in T['lines']:
+        tag = speaker(l, B.models); m = B.models.get(tag); name = '%s-mouth-%s.json' % (B.gen, l['character'])
+        if m is None: off.add(l['who']); continue
         if (m['data'].get('face') or {}).get('mouth') in (None, 'none'):
-            raise Refused('%s speaks, and its model %s v%d has no mouth: give it one (tools/blender/face.py)' % (tag, cid, m['version']))
+            raise Refused('%s speaks, and its model %s v%d has no mouth: give it one (tools/blender/face.py)' % (tag, m['cid'], m['version']))
+        C = out[tag] if tag in out else _read(os.path.join(d, name))
         if C is None: raise Refused('%s speaks and has no mouth cues (%s): run tools/blender/lipsync.py --id %s' % (tag, name, B.gen))
         if C['wav_sha1'] != sha1 or (C['fps'], C['frames']) != (B.fps, B.frames):
             raise Refused('%s\'s mouth cues (%s) are not this dialogue track\'s: run tools/blender/lipsync.py --id %s again' % (tag, name, B.gen))
         out[tag] = C
-    return out, {str(l['character']) for l in T['lines']} - set(here)
+    by = {l['id']: speaker(l, B.models) for l in T['lines']}
+    return {tag: dict(C, lines=[l for l in C['lines'] if by[l['id']] == tag]) for tag, C in out.items()}, off
 
 
 def play(face, cues, fps, frames, hold):
     """(the letter each frame asks for, the shape it shows: an image's name or a mix) for a face and its cue file's data (None:
     it does not speak)"""
-    said = letters(cues['cues'], fps) if cues else ['X'] * frames
+    may = sounding([l['sound'] for l in cues['lines']], fps, frames) if cues else [False] * frames
+    said = [c if m else 'X' for c, m in zip(letters(cues['cues'], fps), may)] if cues else ['X'] * frames
     keys = {c: json.dumps(v, sort_keys=True) for c, v in face['shapes'].items()}      # a mix is no dict's key: its words are
     heard = {'A': PRESSED} if cues and cues['method'] != 'loudness' else {}           # (a loudness A is any quiet moment)
-    may = sounding([l['sound'] for l in cues['lines']], fps, frames) if cues else [False] * frames
     return said, [json.loads(k) for k in held([keys[c] for c in said], keys['X'], may, hold, [heard.get(c, 1.0) for c in said])]
 
 
@@ -207,5 +215,5 @@ def apply(B):
             key_blinks(face, m['meshes'], [int(any(b <= f < b + shut for b in at)) for f in range(1, B.frames + 1)])
             taken |= {f for b in at for f in range(b - gap, b + shut + gap)}; shut = len(at)
         print('previz kit: %s: the mouth changes %d times (%s), %d blink%s' % (tag, n, C['mode'] if C else 'at rest: no line', shut, 's' * (shut != 1)))
-    paths = [os.path.relpath(os.path.join(B.folder, 'blender', '%s-mouth-%s.json' % (B.gen, c)), S.film_dir) for c in sorted(B.models[t]['cid'] for t in cues)]
+    paths = [os.path.relpath(os.path.join(B.folder, 'blender', '%s-mouth-%s.json' % (B.gen, c)), S.film_dir) for c in sorted({C['character'] for C in cues.values()})]
     return dict(mode=max(modes, key=MODES.index), cues=paths)

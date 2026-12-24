@@ -122,7 +122,7 @@ class Files(unittest.TestCase):
                     models={'BAKER': dict(cid='C01', version=4, data={'face': CUTE}, meshes=[])})
         with open(os.path.join(self.d, 'blender', 'S1-dialogue.wav'), 'wb') as fh: fh.write(b'sound')
         self.track = {'fps': 24, 'frames': 48, 'wav': 'S1-dialogue.wav', 'lines': [dict(self.LINES[0], character='C01', id='V01')]}
-        self.cues = cue_file('X' * 12 + 'D' * 18 + 'X' * 18, [(12, 30)], wav_sha1=hashlib.sha1(b'sound').hexdigest())
+        self.cues = cue_file('X' * 12 + 'D' * 18 + 'X' * 18, [(12, 30)], character='C01', wav_sha1=hashlib.sha1(b'sound').hexdigest())
         self.write('S1-dialogue.json', self.track); self.write('S1-mouth-C01.json', self.cues)
 
     def tearDown(self): shutil.rmtree(self.d, ignore_errors=True)
@@ -157,14 +157,24 @@ class Files(unittest.TestCase):
             self.B.models['BAKER']['data'] = {'face': face}; self.refused('BAKER speaks, and its model C01 v4 has no mouth')
 
     def test_two_figures_with_one_model(self):
-        """the one a line names speaks, whichever was made first; else the first; never both"""
-        baker = self.B.models['BAKER']
-        self.B.models = {'TWIN': baker, 'BAKER': baker}; self.assertEqual(list(faces.spoken(self.B)[0]), ['BAKER'])
-        self.B.models = {'TWIN': baker, 'OTHER': baker}; self.assertEqual(list(faces.spoken(self.B)[0]), ['TWIN'])
+        """each says its own lines and rests in the other's, from one cue file or from two; a line that names neither is the first's"""
+        baker = self.B.models['BAKER']; self.B.models = {'BAKER': baker, 'TWIN': baker}
+        self.assertEqual(list(faces.spoken(self.B)[0]), ['BAKER'])                          # the twin has no line
+        self.B.lines = [self.LINES[0], {'who': 'TWIN', 'text': 'Again.', 't': [1.25, 1.5]}]
+        cues = cue_file('X' * 12 + 'D' * 24 + 'X' * 12, [(12, 30), (30, 36)], character='C01', wav_sha1=self.cues['wav_sha1']); cues['lines'][1]['id'] = 'V02'
+        for cid in ('C01', 'C02'):                                                          # C02: a voice of its own, on C01's model
+            self.write('S1-dialogue.json', dict(self.track, lines=self.track['lines'] + [dict(self.B.lines[1], character=cid, id='V02')]))
+            self.write('S1-mouth-C01.json', cues); self.write('S1-mouth-C02.json', dict(cues, character='C02'))
+            got, off = faces.spoken(self.B); self.assertEqual((sorted(got), off), (['BAKER', 'TWIN'], set()))
+            self.assertEqual(got['TWIN']['character'], cid)
+            play = lambda tag: ''.join(faces.play(CUTE, got[tag], 24, 48, 2)[1])
+            self.assertEqual((play('BAKER'), play('TWIN')), ('x' * 12 + 'd' * 18 + 'x' * 18, 'x' * 30 + 'd' * 6 + 'x' * 12))
+        self.B.models = {'OTHER': baker, 'TWO': baker}
+        self.assertEqual(list(faces.spoken(self.B)[0]), ['OTHER'])
 
     def test_a_voice_off_screen(self):
         self.B.models = {}
-        self.assertEqual(faces.spoken(self.B), ({}, {'C01'}))
+        self.assertEqual(faces.spoken(self.B), ({}, {'BAKER'}))
 
 
 if __name__ == '__main__':
