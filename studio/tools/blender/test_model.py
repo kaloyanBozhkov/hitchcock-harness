@@ -3,7 +3,8 @@ their licence and spend rules, rig (rig.py's path A, B, C and D records too; an 
 actions in a model folder, the table guessed from the actions' names, and model.py clips, in place and refused once pinned; --loop; a changed table's
 checks.weights back to not_run), face, the folder check), the cast list, check --film and credits --film, an import's
 versions (reserve_version, publish), its provenance from a fal receipt and the turntable picked, and a library model's new,
-next, hand-in and check, with its derived state (fixtures/model-states.json, the app's too).
+next, hand-in and check, with its derived state (fixtures/model-states.json, the app's too), and its bench (bench and
+publish, #114).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_model.py [-v]
 Each case works in a tiny film or library of its own under the studio's scratch.nosync/ (no network, no spend); the
 folder is removed after."""
@@ -771,8 +772,8 @@ class TestCredits(Case):
         self.assertIn('cast.ANNA: C01 v1 cannot be read for its credits', err)
 
 
-class TestLibraryModel(Case):
-    """A library model, <library>/models/<id>/: new, next, hand-in and check, and the derived state."""
+class Library(Case):
+    """A case in a library of its own, with one model's helpers."""
     ID = 'grumpy-baker'
     BUILT = {'kind': 'built', 'base': {'ref': 'library:other@v1', 'provenance': CC0}}
 
@@ -822,6 +823,10 @@ class TestLibraryModel(Case):
 
     def approve(self, v):
         self.meta(approvals=self.meta()['approvals'] + [{'v': v, 'at': model.now(), 'by': 'owner'}])
+
+
+class TestLibraryModel(Library):
+    """A library model, <library>/models/<id>/: new, next, hand-in and check, and the derived state."""
 
     def test_new_and_check(self):
         self.new()
@@ -1089,6 +1094,180 @@ class TestLibraryModel(Case):
             self.assertEqual(model.model_state(row['meta'], row['versions']), row['want'], row['name'])
             self.assertEqual(model.meta_problems(dict(row['meta'], id=self.ID, kind='model', name='B', type='prop', style='cute',
                                                       made='2026-12-21')), [], row['name'])
+
+
+def tree(top):
+    """Every path under top, a file with its content and a link with its target: to tell that nothing was written."""
+    out = {}
+    for d, dirs, files in os.walk(top):
+        for name in dirs + files:
+            p = os.path.join(d, name)
+            with (open(p, 'rb') if name in files and not os.path.islink(p) else open(os.devnull, 'rb')) as fh:
+                out[os.path.relpath(p, top)] = (os.readlink(p) if os.path.islink(p) else None, fh.read())
+    return out
+
+
+class TestBench(Library):
+    """A library model's bench (#114): its working film, made once, left out of the model's check; publish copies a
+    finished bench version into the open library version, and refuses with nothing written."""
+    MODEL_DIR = os.path.join('bench', 'cast', 'C01-grumpy-baker', 'model')
+
+    def bench(self, *args):
+        self.assertEqual(self.run_tool('bench', self.ID, '--height', '1.0', *args)[0], 0)
+        return os.path.join(self.folder, 'bench')
+
+    def bench_version(self, k, **over):
+        """Bench C01 v<k>, rigged on path A with a texture mouth, every check passed: its .blend, record, face and checks,
+        and its source file."""
+        fixtures = os.path.join(STUDIO, 'tools', 'previz', 'fixtures', 'proportions')
+        with open(os.path.join(fixtures, 'blocky.json')) as fh:
+            L = json.load(fh)['landmarks']
+        fit = model.bodies.from_landmarks(dict(L, shoulder_x=L['shoulder_x'] + 0.02), 0.9, fit='rig A shoulder clearance, joints on seams v1')
+        d = os.path.join(self.folder, self.MODEL_DIR)
+        v = os.path.join(d, f'v{k}')
+        self.write(os.path.join(d, 'source', 'baker.glb'), 'glb')
+        self.write(os.path.join(v, f'C01-model-v{k}.blend'), f'blend {k}')
+        self.write(os.path.join(v, 'face', 'closed.png'), 'png')
+        self.write(os.path.join(v, 'check', 'extents.json'), '{"bones": {}}')
+        self.write(os.path.join(v, 'turntable.png'), 'png')
+        return self.write(os.path.join(v, 'model.json'), json.dumps(record(**{
+            'version': k, 'height': 0.9, 'style': {'id': 'cute', 'version': 2}, 'provenance': {'kind': 'user', 'file': 'baker.glb'},
+            'rig': {'kind': 'rigid_parts'}, 'face': {'mouth': 'texture'}, 'proportions': fit,
+            'checks': {'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'}, **over}), indent=1) + '\n')
+
+    def test_bench_made_once(self):
+        self.new()
+        code, out, err = self.run_tool('bench', self.ID)
+        self.assertEqual((code, out), (1, ''))
+        self.assertTrue(err.startswith('refused: a new bench needs --height <m>, a number from 0.05 to 20 (got null)'), err)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, 'bench')))
+        self.assertEqual(self.run_tool('bench', self.ID, '--height', '1.0'),
+                         (0, f'{self.folder}/bench\nmade: the bench, C01 in the model\'s style\n', ''))
+        bench = os.path.join(self.folder, 'bench')
+        self.assertEqual(sorted(k for k, (_, data) in tree(bench).items() if data), [
+            'blender/cast.json', 'blender/style.json', 'brief.md', 'cast/C01-grumpy-baker/model/source/grumpy-baker-work.blend',
+            'previz/film.json', 'spend.md', 'voices/spec.py'])
+        with open(os.path.join(bench, 'previz', 'film.json')) as fh:
+            self.assertEqual(json.load(fh)['cast'], {'GRUMPY_BAKER': {'height': 1.0, 'name': 'Grumpy baker'}})
+        self.assertEqual(model.cast_list(bench), {'GRUMPY_BAKER': {'cid': 'C01', 'version': 1}})
+        with open(model.WORK, 'rb') as a, open(os.path.join(bench, 'cast', 'C01-grumpy-baker', 'model', 'source', 'grumpy-baker-work.blend'), 'rb') as b:
+            self.assertEqual(a.read(), b.read())
+        self.assertEqual((model.styles.load(None, bench)['id'], model.styles.load(None, bench)['version']), ('cute', model.styles.load('cute')['version']))
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'film_video.py'), bench], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, 'blender, style cute\n'))
+        fallib = model._fallib()
+        self.assertEqual(fallib.cap(bench)[:2], (fallib.settings()['budget_eur'], 'brief'))
+        sys.path.insert(0, os.path.join(STUDIO, 'tools', 'voices'))
+        import film as voice_film
+        self.assertEqual(voice_film.load_spec(bench).SPEC['C01']['desc'], 'A grumpy baker, flour on his apron')
+        r = subprocess.run([sys.executable, os.path.join(STUDIO, 'tools', 'voices', 'fal_tts.py'), 'voices'], capture_output=True,
+                           text=True, env=dict(os.environ, FILM=bench, PYTHONDONTWRITEBYTECODE='1'), cwd=STUDIO)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        before = tree(self.folder)
+        self.assertEqual(self.run_tool('bench', self.folder), (0, f'{self.folder}/bench\nthere already, kept as it is\n', ''))
+        self.assertEqual(tree(self.folder), before)
+        self.assertEqual(self.run_tool('check', self.ID), (0, f'ok: {self.ID} Grumpy baker, 0 versions, draft\n', ''))
+        self.assertEqual(model.bench_tag('3 little pigs'), 'MODEL')
+
+    def test_a_bench_outside_the_models_folder(self):
+        """A bench that is a symbolic link (to a folder elsewhere) is refused by bench and publish."""
+        self.new()
+        elsewhere = os.path.join(self.d, 'elsewhere')
+        os.makedirs(elsewhere)
+        os.symlink(elsewhere, os.path.join(self.folder, 'bench'))
+        said = 'refused: bench/ is not a folder of the model\'s own (a symbolic link on the way, or a file); a bench lives inside the model\'s folder\n'
+        self.assertEqual(self.run_tool('bench', self.ID, '--height', '1.0'), (1, '', said))
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1'), (1, '', said))
+        self.assertEqual(os.listdir(elsewhere), [])
+
+    def test_publish(self):
+        self.new()
+        bench = self.bench()
+        self.run_tool('next', self.ID)
+        src = self.bench_version(1)
+        with open(src, encoding='utf-8') as fh:
+            was = json.load(fh)
+        before = tree(bench)
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1'), (0, f'published: {self.ID} v1 from bench C01 v1\n', ''))
+        self.assertEqual(tree(bench), before)
+        v1 = os.path.join(self.folder, 'v1')
+        self.assertEqual(sorted(tree(v1)), ['check', 'check/bench.json', 'check/extents.json', 'face', 'face/closed.png',
+                                            f'{self.ID}-model-v1.blend', 'model.json', 'turntable.png'])
+        with open(os.path.join(v1, 'model.json'), encoding='utf-8') as fh:
+            now = json.load(fh)
+        self.assertEqual((now['id'], now['version'], list(now)), (self.ID, 1, list(was)))
+        self.assertEqual({k: v for k, v in now.items() if k not in ('id', 'version')}, {k: v for k, v in was.items() if k not in ('id', 'version')})
+        with open(os.path.join(v1, 'check', 'bench.json'), encoding='utf-8') as fh:
+            stamp = json.load(fh)
+        self.assertEqual({k: stamp[k] for k in ('bench_version', 'from', 'sha256')},
+                         {'bench_version': 1, 'from': 'bench/cast/C01-grumpy-baker/model/v1',
+                          'sha256': model.file_sum(os.path.join(os.path.dirname(src), 'C01-model-v1.blend'))})
+        self.assertIsNotNone(model.stamp(stamp['at']))
+        for name in ('face/closed.png', 'check/extents.json', 'turntable.png'):
+            self.assertEqual(tree(v1)[name], before[os.path.join('cast', 'C01-grumpy-baker', 'model', 'v1', name)])
+        self.assertEqual(tree(os.path.join(self.folder, 'source')), {'baker.glb': (None, b'glb')})
+        self.assertEqual(self.run_tool('check', self.ID)[0], 0)
+        self.assertEqual(self.run_tool('hand-in', self.ID), (0, f'handed in: {self.ID} v1\n', ''))
+        self.assertEqual(self.run_tool('check', self.ID), (0, f'ok: {self.ID} Grumpy baker, 1 version, in review\n', ''))
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1'),
+                         (1, '', 'refused: v1 is handed in already and waits for the owner\'s review\n'))
+        self.notes()
+        self.bench_version(2)
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '2'), (0, f'published: {self.ID} v2 from bench C01 v2\n', ''))
+        self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
+        self.approve(2)
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '2'),
+                         (1, '', 'refused: v2 is handed in already and approved; a later change starts with model.py next --asked\n'))
+
+    def test_publish_refused_with_nothing_written(self):
+        self.new()
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1'), (2, '', f'{self.ID} has no bench yet; model.py bench makes it\n'))
+        bench = self.bench()
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1'),
+                         (2, '', 'the bench has no C01 v1 (bench/cast/C01-grumpy-baker/model/v1)\n'))
+        cases = [
+            ('weights not run', lambda: self.bench_version(1, checks={'proportions': 'pass', 'weights': 'not_run', 'mouth': 'pass'}),
+             'refused: bench C01 v1 is not checked: checks.weights is not_run; publish takes a version whose proportions, weights and '
+             'mouth checks pass (rig.py, face.py, figure_check.py)\n'),
+            ('no mouth', lambda: self.bench_version(1, face=None, checks={'proportions': 'pass', 'weights': 'fail'}),
+             'refused: bench C01 v1 is not checked: checks.weights is fail, checks.mouth is not_run; publish takes a version whose '
+             'proportions, weights and mouth checks pass (rig.py, face.py, figure_check.py)\n'),
+            ('fails the check', lambda: self.bench_version(1, version=2),
+             'refused: bench C01 v1/model.json: version: 2 but the folder is v1\n'),
+            ('another style', lambda: self.bench_version(1, style={'id': 'blocky', 'version': 2}),
+             'refused: bench C01 v1/model.json: style.id: "blocky" but meta.json says style cute\n'),
+            ('a link inside', lambda: (self.bench_version(1), os.symlink(os.path.join(self.folder, 'source'),
+                                                                         os.path.join(bench, 'cast', 'C01-grumpy-baker', 'model', 'v1', 'review'))),
+             'refused: bench C01 v1/review: a symbolic link; a version holds its own files (copy it in)\n'),
+        ]
+        for what, make, said in cases:
+            with self.subTest(what):
+                v1 = os.path.join(bench, 'cast', 'C01-grumpy-baker', 'model', 'v1')
+                shutil.rmtree(v1, ignore_errors=True)
+                make()
+                before = tree(self.folder)
+                self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1'), (1, '', said))
+                self.assertEqual(tree(self.folder), before)
+        shutil.rmtree(v1)
+        self.bench_version(1)
+        elsewhere = os.path.join(self.d, 'elsewhere-v3')
+        shutil.copytree(v1, elsewhere)
+        os.symlink(elsewhere, os.path.join(bench, 'cast', 'C01-grumpy-baker', 'model', 'v3'))
+        before = tree(self.folder)
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '3'),
+                         (1, '', 'refused: bench C01 v3 is reached through a symbolic link (bench/cast/C01-grumpy-baker/model/v3); a bench holds its own files\n'))
+        self.write(os.path.join(self.folder, 'source', 'baker.glb'), 'another glb')
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1'),
+                         (1, '', 'refused: source/baker.glb (provenance.file) is in the library model already, with other content; '
+                                 'rename the file in the bench and import it again\n'))
+        self.write(os.path.join(self.folder, 'source', 'baker.glb'), 'glb')
+        self.assertEqual(tree(self.folder), dict(before, **{'source/baker.glb': (None, b'glb')}))
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1')[0], 0)
+        before = tree(self.folder)
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1'),
+                         (1, '', 'refused: v1/ holds files already (published from bench C01 v1); publish never writes over a version: '
+                                 'hand it in, or take its files out first\n'))
+        self.assertEqual(tree(self.folder), before)
 
 
 if __name__ == '__main__':
