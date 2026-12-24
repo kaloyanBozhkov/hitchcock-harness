@@ -48,7 +48,7 @@ def check(argv, level):
     if not any(a == '--beauty' or a.startswith('--beauty=') for a in argv): return None
     if level not in SHORT_SIDE: return '--beauty takes draft or final (got %s)' % (level or 'nothing')
     bad = [f for f in PREVIZ_ONLY if f in argv]
-    if bad: return '%s makes the previz\'s own files: run it without --beauty' % ' and '.join(bad)
+    if bad: return 'a beauty run takes no %s: what that makes is the previz\'s' % ' or '.join(bad)
     return None
 
 
