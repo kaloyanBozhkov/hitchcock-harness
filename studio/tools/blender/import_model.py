@@ -29,7 +29,9 @@ its own clips, never mapped onto the kit: the armature named <CID>-rig, its NLA 
 clips are the .blend's actions, played by the kit), the pose saved at rest; each deformed mesh's small loose pieces away
 from its body dropped after the merge (drop_strays(), meshfit.islands: under 1 % of its vertices and more than 1 % of
 its largest extent off the body; a generator's stray bits, which sink through the floor in a clip), a WARN with the count
-and check/import.json's rig.strays_dropped {mesh: [{vertices, off}]}; refused with no action keying the armature.
+and check/import.json's rig.strays_dropped {mesh: [{vertices, off}]}; when its idle clip stands more than LIFT_MIN
+under the floor (Hyper3D's stock clips do), the root lifted by that much, the same for every clip (floor_lift(): a WARN,
+rig.normalise.lift in metres, the rest pose then that much above the floor); refused with no action keying the armature.
 Its up: its bones' (meshfit.up_bones: its feet lowest, its head above them), else the importer's (a WARN asking for
 --up when Z is the smallest extent), never the humanoid rule. Its facing: its long axis, the end its head bone (a bone
 named head) is at forward (meshfit.facing_head), else "facing unsure"; y centred on its box (no ankles to read). Each
@@ -92,6 +94,7 @@ H2H_BAND = 0.25                     # head_to_height within +-25 % of the style'
 VIEW = 512
 VIEWS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))
 STRIP = models.STRIP                # --own: root motion forward or sideways over this share of the height is stripped
+LIFT_MIN = 0.001                    # --own: idle's lowest point this far under the floor (m) lifts the root (floor_lift())
 SEAM_DEG, SEAM_M = 2.0, 0.01        # --own: a clip whose last frame is within this of its first (each bone, the body) loops
 OPEN_LOOP = 1.5                     # --own: a cycle may end a frame before its loop point: its seam within this many of
                                     # its largest step (a bone's turn, the body's move between two frames in a row)
@@ -972,7 +975,8 @@ def rigged(A, new, height, st, cat_turn, actions, fps=None):
         except models.ModelError as e:
             raise Refused(str(e))
         clips, guess = own_clips(arm, every, clipped, height, fps, verbs)
-    rig = rig_facts(root, arm, meshes, riders, actions, dict(scale=s, turn_z=turn['deg'], up_x=up['deg']))
+    lift = floor_lift(root, clips, next((a for a, v in verbs.items() if v == 'idle'), None)) if own_rig else 0.0
+    rig = rig_facts(root, arm, meshes, riders, actions, dict(scale=s, turn_z=turn['deg'], up_x=up['deg'], lift=lift))
     record = None
     if own_rig:
         rig['strays_dropped'] = strays
@@ -1023,6 +1027,7 @@ def rig_facts(root, arm, meshes, riders, actions, norm):
             'actions': {a.name: dict(channels(a), frames=list(meshfit.frame_span(*a.frame_range)),
                                      root_motion=root_motion(arm, a)) for a in actions},
             'normalise': {'scale': round(norm['scale'], 6), 'turn_z': norm['turn_z'], 'up_x': norm['up_x'],
+                          'lift': round(norm.get('lift', 0.0), 4),
                           'offset': pt(root.matrix_world.translation), 'matrix': rows(root.matrix_world),
                           'armature_matrix': rows(arm.matrix_basis),
                           'metres_per_unit': round(float(w.to_scale()[0]), 6)}}
@@ -1355,6 +1360,22 @@ def own_record(A, arm, facts, guess, v):
     rig = {'kind': 'own', 'armature': arm.name, 'root': body, **({'feet': feet} if feet else {}),
            **({'look': dict(look, max_yaw=60, max_pitch=35)} if look else {}), 'hold': None, 'clips': clips, 'paid': None}
     return rig, {'length': round(float(np.ptp(v[:, 1])), 4), 'width': round(float(np.ptp(v[:, 0])), 4)}
+
+
+def floor_lift(root, clips, idle):
+    """--own: when the idle clip's lowest point is more than LIFT_MIN under the floor (a rig whose clips stand lower than
+    its rest pose: Hyper3D's stock clips, #96), the root (its N) lifted by that much, every clip with it, their lowest
+    points too, with a WARN; the lift (m), 0 when none"""
+    low = min(clips[idle]['lowest'], default=0.0) if idle in clips else 0.0
+    if low >= -LIFT_MIN:
+        return 0.0
+    root.matrix_world = Matrix.Translation((0.0, 0.0, -low)) @ root.matrix_world
+    bpy.context.view_layer.update()
+    for f in clips.values():
+        f['lowest'] = [round(z - low, 4) for z in f['lowest']]
+    warn(f'idle ({idle}) stands {-low:.4f} m under the floor: the root is lifted {-low:.4f} m, every clip with it '
+         '(check/import.json rig.normalise.lift)')
+    return -low
 
 
 def file_fps(path):
