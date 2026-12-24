@@ -14,7 +14,8 @@ land where the voice scripts already look.
 preview: at most 6 candidates a round, each a preset (tools/voices/fal_voices.json) speaking the character's candidate text
 (SPEC[<CID>]['text'] in voices/spec.py); one quote per endpoint, the default voice endpoint (HARNESS_FAL_DEFAULT_VOICE)
 when a --voice names none. A character's first round is covered by the script lock;
-a later one needs the user's words (--go). --set puts a setting under every candidate (voice_setting.emotion=sad): only
+a later one needs the user's words (--go). In a library model's bench there is no script lock: every quote waits for the
+user's go on its card, on the model's Workshop page, whatever --go says (fallib.is_bench). --set puts a setting under every candidate (voice_setting.emotion=sad): only
 the endpoint's own settings in fal_voices.json, plain values; speed is never set (record.py's TEMPO speeds the lines). Resemble's Chatterbox copies a film file with --voice
 resemble-ai/chatterboxhd/text-to-speech#ref:<film file>. run: each candidate into voices/options/ and
 voices/options.json (hf_candidates.py's add, kind and voice type "fal", voice id "fal:<endpoint>#<voice>"), ready for
@@ -269,7 +270,7 @@ def preview_quote(F, cid, rnd, voices, pairs, go, dry):
         check_settings(ep, sets)
         by_ep.setdefault(eid, (ep, []))[1].append(check_voice(F, eid, voice))
     first = not ((_json(os.path.join(F, 'voices', 'options.json'), {}).get(cid) or {}).get('options'))
-    go = go or ('the script lock (the first voice round)' if first else None)
+    go = go or ('the script lock (the first voice round)' if first and not fal.is_bench(F) else None)
     qs = []
     for eid, (ep, vs) in by_ep.items():
         plan = {'kind': 'preview', 'cid': cid, 'round': rnd, 'items': [{'voice': v, 'settings': sets} for v in vs]}
@@ -290,8 +291,9 @@ def clone_quote(F, cid, src, rnd, go, dry):
     it = {ep['fields']['text']: text, ep['fields']['reference']: {'file': rel}}
     plan = {'kind': 'clone', 'cid': cid, 'round': rnd, 'source': rel}
     q = _quote(F, CLONE, [it], plan, cid, 'voice-clone', f'{cid} {name} voice clone', f'{cid} clone of {os.path.basename(rel)}',
-               go, f'A clone of {rel}. Its first words in MiniMax Speech 2.8 HD follow at once (a candidate, and what '
-               'keeps the clone from being deleted after 7 days).', dry)
+               go, f'A clone of {rel}. Its first words in MiniMax Speech 2.8 HD '
+               + ('come next, on a card of their own' if fal.is_bench(F) else 'follow at once')
+               + ' (a candidate, and what keeps the clone from being deleted after 7 days).', dry)
     print(_table(cid, name, 1, 'clone', len(text), q))
     _say([q], dry)
     return q

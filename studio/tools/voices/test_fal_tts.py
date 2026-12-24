@@ -485,6 +485,49 @@ class FalVoices(Fal):
         code, out, err = self.tts('run', '--quote', 'C01-voice-clone-1')            # again: nothing sent, nothing added
         self.assertEqual((code, len(self.stand.payloads), len(self.jfile('voices/options.json')['C01']['options'])), (0, 2, 3))
 
+    def test_a_bench_round_waits_for_its_go(self):
+        """A library model's voices (#116), in its bench: one quote per service, each waiting for the go on its card even
+        with --go, since there is no script lock there; then the candidates in options.json with what the Workshop reads,
+        and a clone whose first words are a card of their own."""
+        env = {'HARNESS_LIBRARY': os.path.join(self.d, 'library')}
+        run_ = lambda *args: subprocess.run([sys.executable, os.path.join(TOOLS, 'blender', 'model.py'), *args], env={**self.env, **env}, capture_output=True, text=True, cwd=STUDIO)
+        for args in (('new', 'baker', '--name', 'Baker', '--type', 'character', '--style', 'cute', '--asked', 'A grumpy baker'), ('bench', 'baker', '--height', '1.0')):
+            r = run_(*args)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.film = os.path.join(self.d, 'library', 'models', 'baker', 'bench')
+        code, out, err = self.tts('preview', 'quote', 'C01', '--round', 'r1', '--voice', f'{ELEVEN}#Roger', '--voice', f'{ELEVEN}#Aria',
+                                  '--voice', f'{MINIMAX}#Deep_Voice_Man', env=env)
+        self.assertEqual((code, err), (0, ''))
+        qs = self.quotes(out)
+        self.assertEqual(qs, ['C01-voice-1', 'C01-voice-2'])           # one for each service
+        for qid in qs:
+            card = self.card(f'GO-FAL-{qid}')
+            self.assertEqual((card['ask'], card['at']), ('go', 'voices'))
+            self.assertNotIn('script lock', card['text'])
+            code, _, err = self.tts('run', '--quote', qid, env=env)
+            self.assertEqual(code, 3, err)
+        self.assertEqual(self.stand.payloads, [])
+        self.answer('GO-FAL-C01-voice-1', True)
+        code, out, err = self.tts('run', '--quote', 'C01-voice-1', env=env)
+        self.assertEqual((code, err), (0, ''), out)
+        o = self.jfile('voices/options.json')['C01']['options'][1]
+        self.assertEqual({k: o[k] for k in ('option', 'round', 'file', 'kind', 'voice_id', 'fal')},
+                         {'option': 2, 'round': 'r1', 'file': 'voices/options/C01-baker-r1-2.mp3', 'kind': 'fal', 'voice_id': f'fal:{ELEVEN}#Aria',
+                          'fal': {'endpoint': ELEVEN, 'voice': 'Aria', 'settings': {}}})
+        self.assertEqual(len(self.stand.payloads), 2)                  # the service without a go was sent nothing
+        self.assertEqual(self.tts('preview', 'quote', 'C01', '--round', 'r2', '--voice', f'{ELEVEN}#Aria', '--go', 'the user said yes', env=env)[0], 0)
+        self.assertEqual(self.card('GO-FAL-C01-voice-3')['ask'], 'go')
+        long = os.path.join(self.film, 'voices', 'options', 'C01-baker-r1-1.mp3')
+        audio(long, 12)
+        self.assertEqual(self.tts('clone', 'quote', 'C01', '--from', 'voices/options/C01-baker-r1-1.mp3', env=env)[0], 0)
+        self.assertIn('come next, on a card of their own', self.card('GO-FAL-C01-voice-clone-1')['text'])
+        self.answer('GO-FAL-C01-voice-clone-1', True)
+        self.assertEqual(self.tts('run', '--quote', 'C01-voice-clone-1', env=env)[0], 3)
+        self.assertEqual(self.card('GO-FAL-C01-voice-4')['ask'], 'go')
+        self.answer('GO-FAL-C01-voice-4', True)
+        self.assertEqual(self.tts('run', '--quote', 'C01-voice-4', env=env)[0], 0)
+        self.assertEqual(self.jfile('voices/options.json')['C01']['options'][-1]['fal']['clone_of'], 'voices/options/C01-baker-r1-1.mp3')
+
 
 class HiggsfieldUnchanged(unittest.TestCase):
     """A Higgsfield film's voices stage prints and writes what it did before #40."""
