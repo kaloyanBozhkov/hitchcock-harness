@@ -128,6 +128,8 @@ python tools/fal/fal.py quote <film> --endpoint <id> --input FILE --for <C01|S3|
   `HARNESS_FAL_ASK` is `uncovered`: then the card is written without `ask`, as a record ending "Covered by: <words>.
   Runs now.", and the job runs.
 - **Over the cap, the card always asks**, whatever `--go` says, and says by how much.
+- **In a library model's bench the card always asks too** (`<library>/models/<id>/bench`, `fallib.is_bench`): a model has no
+  script lock that could cover a job. The app shows the card on the model's page, and only the user's press there answers it.
 - **Open quotes** (`fallib.open_eur`: the film's quotes not run yet, their cards not closed without a go) count against
   the cap as if spent, and the card says "in open quotes not run yet". For now only the paid rigs count them (path D's
   `tools/blender/rig_meshy.py`, an own rig's `tools/blender/rig_hyper3d.py`); the other tools count a batch's own earlier quotes ("more quoted in this
