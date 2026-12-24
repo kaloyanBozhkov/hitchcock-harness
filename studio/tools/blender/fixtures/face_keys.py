@@ -2,7 +2,7 @@
 keys named as the oculus and arkit face maps name them (tools/blender/facemaps/), built from data and written as a GLB
 for import_model.py. A Blender script, from the sandbox through the Mac's runner:
     python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/fixtures/face_keys.py -- \
-        --out <film>/cast/C01-<name>/model/source/face-keys.glb [--set full|partial] [--weight KEY=VALUE]
+        --out <film>/cast/C01-<name>/model/source/face-keys.glb [--set full|partial] [--weight KEY=VALUE] [--rig [--clip]]
 The body: spheres, ellipsoids and capsules on a chibi's joints (the head 0.325 of the height, as the cute style's
 head_to_height wants), remeshed into one surface (voxel, VOXEL m) and smoothed; skin, a shirt and trousers by where each
 face is; a dark mouth painted on the head's front (a material, so face_find finds it for --route texture). The eyes are
@@ -21,6 +21,10 @@ lower lip down (open), the upper lip up, the corners out (wide) or in and forwar
              refuses, naming what the nearest map misses; --route texture then gives it a card)
 --weight KEY=VALUE (again for more): that key exported at that value, as a file whose default weights are above 0
 (import_model.py WARNs, records it in import.json's shape_keys_at and puts it back to 0).
+--rig (#106): the figure on an armature of its own, Mixamo's bones on its joints (JOINTS), each vertex on its nearest one,
+so it goes through path C: import_model.py --keep-rig, rig.py --path C, face.py. --clip: and the file's only clip
+animates the face, not the bones (CLIP: viseme_aa and the blink over 30 frames), as a talking GLB does: face.py may not
+change a key of it (fixtures/key_clips.py prints them), and a scene may not play it (figure_check.py's face.keys_at_rest).
 Then, as any model: import_model.py --height 1 --style cute, rig.py (path B: its first run, the grey control,
 then --bends), face.py. Prints each key's farthest move (mm) and FACE-KEYS <out> ok."""
 import math, os, sys
@@ -48,6 +52,22 @@ SETS = {'full': list(MOVES), 'partial': ['viseme_aa', 'viseme_O', 'viseme_U', 'j
 SLEEVE = (0.25, 0.4, 0.010)          # sleeveLeft: the left arm's vertices from x 0.25 to 0.4 raised this much (m)
 
 
+# --rig: Mixamo's bones at the figure's joints (where import_model.py's landmarks find them; the left side's, +x), each with
+# its parent, head and tail
+JOINTS = {'Hips': (None, (0, 0, 0.335), (0, 0, 0.4)), 'Spine': ('Hips', (0, 0, 0.4), (0, 0, 0.46)), 'Spine1': ('Spine', (0, 0, 0.46), (0, 0, 0.52)),
+          'Spine2': ('Spine1', (0, 0, 0.52), (0, 0, 0.645)), 'Neck': ('Spine2', (0, 0, 0.645), (0, 0, 0.675)), 'Head': ('Neck', (0, 0, 0.675), (0, 0, 0.995))}
+SIDE = {'Shoulder': ('Spine2', (0.02, 0, 0.585), (0.15, 0, 0.585)), 'Arm': ('Shoulder', (0.15, 0, 0.585), (0.285, 0, 0.585)),
+        'ForeArm': ('Arm', (0.285, 0, 0.585), (0.39, 0, 0.585)), 'Hand': ('ForeArm', (0.39, 0, 0.585), (0.465, 0, 0.585)),
+        'UpLeg': ('Hips', (0.075, 0, 0.335), (0.075, -0.01, 0.198)), 'Leg': ('UpLeg', (0.075, -0.01, 0.198), (0.075, 0, 0.06)),
+        'Foot': ('Leg', (0.075, 0, 0.06), (0.075, -0.07, 0.03)), 'ToeBase': ('Foot', (0.075, -0.07, 0.03), (0.075, -0.13, 0.03))}
+for part, (up, a, z) in SIDE.items():
+    for side, s in (('Left', 1), ('Right', -1)):
+        JOINTS[side + part] = (side + up if up in SIDE else up, (s * a[0], *a[1:]), (s * z[0], *z[1:]))
+# --clip: {key: [(frame, value)]}
+CLIP = {'viseme_aa': [(1, 0.0), (8, 1.0), (15, 0.2), (22, 0.8), (30, 0.0)], 'eyeBlinkLeft': [(1, 0.0), (12, 1.0), (16, 0.0)],
+        'eyeBlinkRight': [(1, 0.0), (12, 1.0), (16, 0.0)]}
+
+
 def argv():
     import argparse
     ap = argparse.ArgumentParser(prog='face_keys.py', description=__doc__.split('\n')[0])
@@ -55,6 +75,8 @@ def argv():
     ap.add_argument('--set', choices=sorted(SETS), default='full')
     ap.add_argument('--weight', action='append', default=[], metavar='KEY=VALUE',
                     help='export this key at this value (0 to 1), as a file whose default weights are above 0')
+    ap.add_argument('--rig', action='store_true', help='on a Mixamo-named armature of its own, for path C')
+    ap.add_argument('--clip', action='store_true', help='with --rig: a clip on the face\'s keys, the file\'s only one')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 
@@ -204,8 +226,50 @@ def keys(o, shapes):
     return far
 
 
+def rig(meshes, rides):
+    """--rig: the armature on JOINTS, each mesh its child with an Armature modifier, each vertex 1.0 on the bone rides names
+    for the mesh, else on the bone nearest to it"""
+    ad = bpy.data.armatures.new('face-keys-rig')
+    arm = bpy.data.objects.new('face-keys-rig', ad)
+    bpy.context.scene.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode='EDIT')
+    for b, (up, h, t) in JOINTS.items():
+        e = ad.edit_bones.new('mixamorig:' + b)
+        e.head, e.tail, e.parent = h, t, ad.edit_bones['mixamorig:' + up] if up else None
+    bpy.ops.object.mode_set(mode='OBJECT')
+    names, a, z = list(JOINTS), *(np.array([j[k] for j in JOINTS.values()], float) for k in (1, 2))
+    for o in meshes:
+        v, d = coords(o), z - a
+        t = np.clip(((v[:, None] - a) * d).sum(2) / (d * d).sum(1), 0, 1)
+        near = np.linalg.norm(v[:, None] - (a + t[..., None] * d), axis=2).argmin(1)
+        for k, b in enumerate(names):
+            on = list(range(len(v))) if rides.get(o) == b else [] if o in rides else np.nonzero(near == k)[0].tolist()
+            if on:
+                o.vertex_groups.new(name='mixamorig:' + b).add(on, 1.0, 'REPLACE')
+        o.parent = arm
+        o.modifiers.new('Armature', 'ARMATURE').object = arm
+    return arm
+
+
+def clip(meshes):
+    """--clip: CLIP keyed on the meshes' shape keys, one action a mesh, as the file's own animation"""
+    for o in meshes:
+        for name, ks in CLIP.items():
+            kb = o.data.shape_keys.key_blocks.get(name)
+            for f, x in ks if kb else ():
+                kb.value = x
+                kb.keyframe_insert('value', frame=f)
+        o.data.shape_keys.animation_data.action.name = f'talk-{o.name}'
+    sc = bpy.context.scene
+    sc.frame_start, sc.frame_end = 1, max(f for ks in CLIP.values() for f, _ in ks)
+    sc.frame_set(1)
+
+
 def main():
     A = argv()
+    if A.clip and not A.rig:
+        sys.exit('FACE-KEYS refused: --clip goes with --rig')
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
     b, e, w_ = body(), eyes(), bow()
@@ -218,8 +282,11 @@ def main():
         next(o for o in (b, e) if o.data.shape_keys.key_blocks.get(k)).data.shape_keys.key_blocks[k].value = float(v)
     out = os.path.abspath(A.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
+    arm = rig((b, e, w_), {e: 'Head', w_: 'Spine2'}) if A.rig else None
+    if A.clip:
+        clip((b, e))
     for o in bpy.data.objects:
-        o.select_set(o in (b, e, w_))
+        o.select_set(o in (b, e, w_, arm))
     bpy.context.view_layer.objects.active = b
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=True, export_morph=True)
     tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in (b, e, w_)}

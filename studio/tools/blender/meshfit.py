@@ -26,7 +26,7 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
     bands(p, L) -> L                        L with thigh_r, half_width and half_depth (figure_check's bands, lifted here)
     kit_shares(G, names, kit_of, deform)    a path C mesh's own vertex groups as each vertex's shares of the kit's bones
     lie_float(low, height) -> limit | None  the float limit a lie's lowest point is above (a WARN)
-    skin_reported(name, extents) -> str | None   why figure_check.py reports a path C figure's measure, None: gated
+    skin_reported(name, extents, eyes) -> str | None   why figure_check.py reports a path C figure's measure, None: gated
     bone_extents(rest, W, bones) -> {bone: {front, back, left, right, up, down, past_head, past_tail, vertices}}
                                             a rigged mesh's thickness about each bone at rest (rig.py --extents)
     tpose_angle(p, L) -> degrees            the arm line's angle below horizontal; 90 when the arms are not out at all
@@ -779,10 +779,13 @@ def lie_float(low, height):
     return lim if low > lim else None
 
 
-def skin_reported(name, extents):
+def skin_reported(name, extents, eyes=None):
     """Why figure_check.py reports a path C figure's measure and does not gate it (one phrase), or None: it is gated, as on
     paths A, B and D. The author's skin is reported (ON_SKIN, #13 Q2); its contacts the kit plans from the version's
-    extents (the lies' lowest points, the lap's hands) are reported only for a version without check/extents.json"""
+    extents (the lies' lowest points, the lap's hands) are reported only for a version without check/extents.json, and
+    the ray from its eyes to its face only for one whose eyes face.py has not measured on the face (eyes: face.eyes_of())"""
+    if name == 'eyes.ray_to_face' and eyes:
+        return None
     if name.startswith(ON_SKIN):
         return 'the author\'s skin (#13 Q2)'
     contact = (name.startswith('lie.') and name.endswith('_lowest')) or (name.startswith('hands.lap_') and name.endswith('_to_thigh_top'))

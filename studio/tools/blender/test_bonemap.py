@@ -209,6 +209,11 @@ class BoneMaps(unittest.TestCase):
         self.assertEqual(bonemap.aliases(MIXAMO, names)['Hips'], 'mixamorig:Hips')
         self.assertEqual(bonemap.clashes(bonemap.load_map('meshy'), self.names), {})
 
+    def test_a_name_that_is_exactly_the_map_s_wins(self):
+        names = ['mixamorig1:Hips', 'mixamorig:Hips', 'Hips', 'mixamorig:Neck']
+        self.assertEqual(bonemap.aliases(MIXAMO, names), {'Hips': 'Hips', 'Neck': 'mixamorig:Neck'})
+        self.assertEqual(bonemap.clashes(MIXAMO, names), {'Hips': ['Hips', 'mixamorig1:Hips', 'mixamorig:Hips']})   # the used one first
+
     def test_the_legs_hang_straight_down(self):
         """Path C's rest pose: each leg turned about its hip until the ankle is below it, each bone's length kept; with the
         arms hung (body.hang_arms) the captured Meshy joints make a record body.check takes"""
