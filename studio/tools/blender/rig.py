@@ -150,7 +150,7 @@ the author's rest pose and weights are never applied or rewritten), in this orde
      (checks.proportions stays the import's landmark check, which path C does not need); check/rig.json with path C, the source file and its sha256, family, bones_unmapped, joints (the rig's, at
      its rest), rest_correction, mirrored_m, the joint test and its static measures. It prints RIG <CID> v<N> ok
      (external, <map>). The beauty pass binds and bakes it (kit/cast.py swap_rig, retarget, bake_all; #13b)."""
-import json, math, os, sys, time
+import contextlib, json, math, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 SCRATCH = os.path.join(os.path.dirname(TOOLS), 'scratch.nosync')   # --preview: only in a scratch film under here
@@ -1255,6 +1255,48 @@ def kit_groups(mesh, arm, gmap):
     return W, stray
 
 
+def silence(blocks):
+    """The clips on these data blocks (an armature, a mesh's shape keys) off, action and NLA, so nothing plays into them
+    and nothing keyed on them goes into the author's action; what replay() puts back"""
+    was = [(b, b.animation_data.action, getattr(b.animation_data, 'action_slot', None), b.animation_data.use_nla) for b in blocks if b.animation_data]
+    for b, *_ in was:
+        b.animation_data.action, b.animation_data.use_nla = None, False
+    return was
+
+
+def replay(was):
+    """silence()'s clips back on their data blocks"""
+    for b, action, slot, nla in was:
+        b.animation_data.action, b.animation_data.use_nla = action, nla
+        if slot is not None:                                   # Blender 5: which part of the action plays here
+            b.animation_data.action_slot = slot
+
+
+@contextlib.contextmanager
+def still(arm):
+    """A path C rig held still while it is posed: every bone's pose cleared first (a clip's last frame, an importer's
+    pose), its action, NLA, constraints and drivers off (a Rigify DEF bone follows its controls); all put back after,
+    the pose cleared, also on an error"""
+    ad, pos, was = arm.animation_data, arm.data.pose_position, silence([arm])   # nothing keyed turns the bones while they are posed
+    muted = [(x, x.mute) for x in [c for pb in arm.pose.bones for c in pb.constraints] + list(ad.drivers if ad else ())]
+    try:
+        arm.data.pose_position = 'POSE'
+        for x, _ in muted:
+            x.mute = True
+        for pb in arm.pose.bones:
+            pb.matrix_basis = Matrix.Identity(4)
+        bpy.context.view_layer.update()
+        yield
+    finally:
+        for pb in arm.pose.bones:
+            pb.matrix_basis = Matrix.Identity(4)
+        for x, m in muted:
+            x.mute = m
+        replay(was)
+        arm.data.pose_position = pos
+        bpy.context.view_layer.update()
+
+
 def rest_correction(arm, rest, target, drive, at, loose):
     """Path C's rest correction: the pose that turns the rig from its own rest pose (rest: the kit joints read from it)
     into the kit's (target: its arms hung, its legs straight down), each mapped chain turned about its joints, the rest
@@ -1264,22 +1306,10 @@ def rest_correction(arm, rest, target, drive, at, loose):
     bonemap.loose) is posed by its kit bone's turn, in the rig's hierarchy order. Returns ({kit bone: {bone,
     quaternion (w, x, y, z: the driven bone's pose rotation, its own frame), deg, loose: {bone: its quaternion}}}, (how
     far the posed joint heads (at: kit bone to the rig bone at its head) are from the target's (m), the kit bone where
-    they are farthest)). The rig is still while it is posed: every bone's pose cleared first (a clip's last frame, an
-    importer's pose), its action, NLA, constraints and drivers off (a Rigify DEF bone follows its controls), all put
-    back after, also on an error. The author's rest pose and weights are never applied or rewritten"""
-    ad, pos = arm.animation_data, arm.data.pose_position
-    was = (ad.action, ad.use_nla) if ad else None
-    muted = [(x, x.mute) for x in [c for pb in arm.pose.bones for c in pb.constraints] + list(ad.drivers if ad else ())]
+    they are farthest)). The rig is still() while it is posed. The author's rest pose and weights are never applied or
+    rewritten"""
     depth = lambda b: len(arm.pose.bones[b].parent_recursive)
-    try:
-        arm.data.pose_position = 'POSE'
-        if ad:
-            ad.action, ad.use_nla = None, False                # nothing keyed turns the bones while they are posed
-        for x, _ in muted:
-            x.mute = True
-        for pb in arm.pose.bones:
-            pb.matrix_basis = Matrix.Identity(4)
-        bpy.context.view_layer.update()
+    with still(arm):
         rot = arm.matrix_world.decompose()[1]                  # the root's N and the armature's own, both
         turn = {}
         for k, (_, _, parent) in body.BONES.items():           # parents first
@@ -1305,15 +1335,6 @@ def rest_correction(arm, rest, target, drive, at, loose):
                       'loose': {b: quat(b) for b in loose[k]}}
         posed = {k: arm.matrix_world @ arm.pose.bones[at[k]].head for k in body.BONES}
         far = max(((posed[k] - Vector(target[k][0])).length, k) for k in body.BONES)
-    finally:
-        for pb in arm.pose.bones:
-            pb.matrix_basis = Matrix.Identity(4)
-        for x, m in muted:
-            x.mute = m
-        if ad:
-            ad.action, ad.use_nla = was
-        arm.data.pose_position = pos
-        bpy.context.view_layer.update()
     return out, far
 
 
@@ -1600,7 +1621,10 @@ def posed_joints(arm, rc, folder):
     """{kit bone: where its joint's head stands in the world as the rig is posed now}: the joint read at the rig's rest
     (check/rig.json's joints) carried by its driven bone (rc: rest_correction's record)"""
     with open(os.path.join(folder, 'check', 'rig.json'), encoding='utf-8') as fh:
-        joints = json.load(fh)['joints']
+        joints = json.load(fh).get('joints') or {}
+    miss = [k for k in body.BONES if not joints.get(k)]
+    if miss:
+        raise Refused(f'check/rig.json has no joints for {", ".join(miss)}: import the file again and rig it with --path C')
     w = arm.matrix_world
     turn = lambda b: w @ arm.pose.bones[b].matrix @ arm.data.bones[b].matrix_local.inverted() @ w.inverted()
     return {k: (turn(rc[k]['bone']) @ Vector(joints[k][0]))[:] for k in body.BONES}
@@ -1618,17 +1642,12 @@ def kit_skin(cid, n, folder, body_mesh, rec):
     return np.vstack([verts(o) for o in meshes]), np.vstack([weights(o) for o in meshes])
 
 
-def external_skin(cid, n, folder, body_mesh, rec):
-    """--extents on path C: (the author's vertices (m) with the rig posed at check/rig.json's rest_correction, as the scene
-    binds it (kit/cast.py pose_corrected()), so in the kit's rest pose; their shares of the kit's bones (skin_weights())),
-    of the meshes body_mesh says yes to. Refused when the posed joints do not stand at the record's (rec;
-    bonemap.misposed()): a body measured in another pose would pass figure_check.py's lies, floating. The .blend is
-    read, never written"""
-    for o in list(bpy.data.objects):
-        bpy.data.objects.remove(o)
+def kit_pose(arm, cid, n, folder, rec):
+    """A path C rig posed at check/rig.json's rest_correction, as the scene binds it (kit/cast.py pose_corrected()), so in
+    the kit's rest pose: (rest_correction's record, {each of its bones: the kit bone it rides}). Its own constraints
+    and drivers are off already (kcast.loosen(), or still()). Refused when the posed joints do not stand at the
+    record's (rec; bonemap.misposed()): what is measured on a body in another pose would pass figure_check.py, wrong"""
     model = {'cid': cid, 'version': n, 'dir': folder}
-    _, arm, meshes, riders, _ = kept_rig(folder, cid, n)
-    kcast.loosen(arm)
     try:
         rc = kcast.rest_correction(cid, model)
         _, _, carry = kcast.pose_corrected(cid, arm, rc, model)
@@ -1640,16 +1659,32 @@ def external_skin(cid, n, folder, body_mesh, rec):
     if why:
         raise Refused(f'the rig posed at check/rig.json\'s rest_correction does not stand as the kit\'s rest pose: {why}; '
                       'nothing measured. Import the file again and rig it with --path C')
-    kit_of, skin = kcast.kit_of(carry, parents_of(arm)), [o for o in meshes + riders if body_mesh(o)]
+    return rc, kcast.kit_of(carry, parents_of(arm))
+
+
+def posed_world(o):
+    """The mesh's vertices in the world (m) as its rig poses it now, one for each of its own; Refused when a modifier
+    besides the armature's makes or drops some (none of those has weights to read)"""
+    co = posed_verts(o)
+    if len(co) != len(o.data.vertices):
+        raise Refused(f'{o.name}: a modifier besides the armature\'s changes its vertices, so none has weights to read; '
+                      'apply it in the file and import again')
+    return (np.c_[co, np.ones(len(co))] @ np.array(o.matrix_world).T)[:, :3]
+
+
+def external_skin(cid, n, folder, body_mesh, rec):
+    """--extents on path C: (the author's vertices (m) with the rig in the kit's rest pose (kit_pose()); their shares of
+    the kit's bones (skin_weights())), of the meshes body_mesh says yes to. The .blend is read, never written"""
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    _, arm, meshes, riders, _ = kept_rig(folder, cid, n)
+    kcast.loosen(arm)
+    kcast.quiet_keys(meshes + riders)                           # measured at rest, not at a frame of the file's face clip
+    _, kit_of = kit_pose(arm, cid, n, folder, rec)
+    skin = [o for o in meshes + riders if body_mesh(o)]
     if not skin:
         raise Refused(f'{cid}-model-v{n}.blend has no mesh')
-    posed = {o: posed_verts(o) for o in skin}
-    made = [o.name for o in skin if len(posed[o]) != len(o.data.vertices)]
-    if made:
-        raise Refused(f'{", ".join(made)}: a modifier besides the armature\'s changes its vertices, so none has weights to '
-                      'read; apply it in the file and import again')
-    world = lambda o: (np.c_[posed[o], np.ones(len(posed[o]))] @ np.array(o.matrix_world).T)[:, :3]
-    return np.vstack([world(o) for o in skin]), np.vstack([skin_weights(o, arm, kit_of) for o in skin])
+    return np.vstack([posed_world(o) for o in skin]), np.vstack([skin_weights(o, arm, kit_of) for o in skin])
 
 
 def extents(A, n, folder, rec):
