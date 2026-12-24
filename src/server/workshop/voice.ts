@@ -13,7 +13,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { studioDir } from '../config';
 import { falSettings } from '../fal';
-import { ownFile, sumOf, voiceProblems, type ModelEntry, type ModelVoice, type NewVoice, type VoiceFile, type VoiceSetting } from '../library/models';
+import { isFile, WriteRefused, type Writer } from '../actions/writes';
+import { falId, ModelRefused, ownFile, sumOf, voiceProblems, type ModelEntry, type ModelVoice, type NewVoice, type VoiceFile, type VoiceSetting } from '../library/models';
 import { readJson } from '../library/sources';
 import { getEntry, listLibrary, type LibraryMeta } from '../library/store';
 import { contentTypeOf } from '../media';
@@ -135,7 +136,7 @@ export interface VoiceNow extends VoiceOption, VoiceReady {}
 export async function voiceNow(m: ModelEntry, pressed: ApprovalLine[], all?: Map<string, Service>): Promise<VoiceNow | undefined> {
   const v = m.meta.voice;
   if (v === undefined) return undefined;
-  if (voiceProblems(v).length) return { key: 'now', name: 'A voice that cannot be read', service: '', settings: [], use: false, why: 'What meta.json says of this voice cannot be read. Ask Alma to look at it.' };
+  if (voiceProblems(v).length) return { key: 'now', name: 'A voice that cannot be read', service: '', settings: [], use: false, why: 'What was written down of this voice cannot be read.' };
   const now = await held(m, v, 'now', all ?? (await services()));
   const mine = pressed.filter((c) => c.model === m.meta.id);
   const last = mine.at(-1);
@@ -265,4 +266,45 @@ export async function voiceChosen(m: ModelEntry, key: string): Promise<{ of?: st
   if (!v || voiceProblems(v).length) return undefined;
   const o = await held(m, v, key, all);
   return { of: o.of, refused: o.refused, ...(key === 'now' ? {} : { next: { earlier: v.preview } }) };
+}
+
+// ---- A default voice in a film
+
+/** Gives a film a model's default voice as its pick for one character: the voice's recordings copied into the film's
+ *  voices/options/ as a library voice's are (fal_tts.py LIBRARY_COPY), and the row in voices/cast.json that its tools speak
+ *  from, whichever of the three kinds of voice it is. The voice the character had goes to the row's `history`, as pick.py
+ *  keeps it. `at` is the default's own, so that a newer default can be told from it. Nothing is overwritten, and nothing of
+ *  the model is changed. For the model's own bench, and for casting (#39), once castReady says `voice.use`. */
+export async function giveVoice(film: { dir: string; cid: string; slug: string; name: string }, m: Pick<ModelEntry, 'dir' | 'meta'>, w: Writer, v?: number): Promise<void> {
+  const voice = m.meta.voice;
+  if (!voice || voiceProblems(voice).length) throw new ModelRefused(`${m.meta.id} has no default voice that can be read`);
+  const bring = async (rel: string): Promise<string> => {
+    const from = await recording(m.dir, rel);
+    if (!from) throw new ModelRefused(`${rel} of ${m.meta.id} is not there`);
+    const to = `voices/options/${film.cid}-${film.slug}-library-${path.basename(rel).toLowerCase()}`;
+    const there = path.join(film.dir, to);
+    if (!(await isFile(there))) await w.copyNew(from.file, there, `the default voice of the library model ${m.meta.id}`);
+    if ((await sumOf(there)) !== from.sum) throw new ModelRefused(`${to} is there already, and is another recording`);
+    return to;
+  };
+  const { endpoint, voice: name, settings, clone_of } = voice.fal;
+  const preview = await bring(voice.preview);
+  const said = name.startsWith('ref:') ? `ref:${await bring(name.slice(4))}` : name;
+  const fal = { endpoint, voice: said, settings, ...(clone_of ? { clone_of: await bring(clone_of) } : {}) };
+  const file = path.join(film.dir, 'voices', 'cast.json');
+  const before = (await isFile(file)) ? await fs.readFile(file, 'utf8') : undefined;
+  const cast = before === undefined ? {} : (JSON.parse(before) as Loose);
+  const { history, ...was } = obj(cast[film.cid]);
+  const kept = Object.fromEntries(['voice_id', 'voice_type', 'source', 'preview', 'note', 'fal'].filter((k) => k in was).map((k) => [k, was[k]]));
+  const row = {
+    name: film.name, voice_id: falId(endpoint, said), voice_type: 'fal', source: `library: model ${m.meta.id}${v ? ` v${v}` : ''}, its default voice`, preview, model: voice.model, fal, at: voice.at,
+    ...(Object.keys(kept).length ? { history: [...(Array.isArray(history) ? history : []), kept] } : {}),
+  };
+  const text = `${JSON.stringify({ ...cast, [film.cid]: row }, null, 1)}\n`;
+  try {
+    if (before === undefined) await w.writeNew(file, text, `${film.cid}: the default voice of ${m.meta.id}`);
+    else await w.replaceWhole(file, before, text, `${film.cid}: the default voice of ${m.meta.id}`);
+  } catch (e) {
+    throw e instanceof WriteRefused ? new ModelRefused(e.message) : e;
+  }
 }

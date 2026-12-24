@@ -485,6 +485,37 @@ class FalVoices(Fal):
         code, out, err = self.tts('run', '--quote', 'C01-voice-clone-1')            # again: nothing sent, nothing added
         self.assertEqual((code, len(self.stand.payloads), len(self.jfile('voices/options.json')['C01']['options'])), (0, 2, 3))
 
+    def test_a_models_default_voice_speaks_the_lines(self):
+        """A library model's default voice, as the app's giveVoice puts it into a film's cast.json (tools/blender/README.md,
+        The default voice), speaks its lines: a preset, a copied recording and a clone; the clone can be made again from its
+        clip. A recording under another name, or a row that is not the library's, is refused as before."""
+        opts = os.path.join(self.film, 'voices', 'options')
+        os.makedirs(opts)
+        copy = lambda what, ext='mp3': f'voices/options/C01-agnes-library-baker-voice-1{what}.{ext}'
+        for rel in (copy(''), copy('-copied'), copy('-cloned'), 'voices/options/someone.mp3'):
+            audio(os.path.join(self.film, rel), 12)
+        chatter = 'resemble-ai/chatterboxhd/text-to-speech'
+        def row(eid, voice, source='library: model baker v3, its default voice', **more):
+            with open(os.path.join(self.film, 'voices', 'cast.json'), 'w') as fh:
+                json.dump({'C01': {'name': 'Agnes', 'voice_id': f'fal:{eid}#{voice}', 'voice_type': 'fal', 'model': 'x', 'source': source, 'preview': copy(''),
+                                   'fal': {'endpoint': eid, 'voice': voice, 'settings': {}, **more}, 'at': '2026-12-24T10:00:00Z'}}, fh)
+        kinds = ((ELEVEN, 'Roger', {}), (chatter, 'ref:' + copy('-copied'), {}), (MINIMAX, 'Voice0a1b2c', {'clone_of': copy('-cloned')}))
+        for eid, voice, more in kinds:
+            row(eid, voice, **more)
+            code, out, err = self.tts('record', 'quote', 'C01', '--dry-run')
+            self.assertEqual((code, err), (0, ''), voice)
+        self.assertEqual(self.tts('clone', 'quote', 'C01', '--from', copy('-cloned'), '--dry-run')[0], 0)
+        row(chatter, 'ref:voices/options/someone.mp3')
+        self.assertIn('not a voice the studio made', self.tts('record', 'quote', 'C01', '--dry-run')[2])
+        for eid, voice, more in kinds[1:]:
+            row(eid, voice, 'by hand', **more)
+            self.assertEqual(self.tts('record', 'quote', 'C01', '--dry-run')[0], 1, voice)
+        row(*kinds[1][:2])
+        qid = self.quotes(self.tts('record', 'quote', 'C01')[1])[0]
+        self.stand.payloads.clear()
+        self.assertEqual(self.tts('run', '--quote', qid)[0], 0)
+        self.assertTrue(self.stand.payloads and all(p.get('audio_url') for p in self.stand.payloads))
+
     def test_a_bench_round_waits_for_its_go(self):
         """A library model's voices (#116), in its bench: one quote per service, each waiting for the go on its card even
         with --go, since there is no script lock there; then the candidates in options.json with what the Workshop reads,

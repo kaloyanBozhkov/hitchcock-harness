@@ -196,6 +196,17 @@ async function main(): Promise<void> {
   await use('now');
   await forge('a setting changed', (m) => { m.voice!.fal.settings = { stability: 0.9 }; }, /not the voice you chose last/);
   await forge('a shape nobody can read', (m) => { m.voice = { ...m.voice!, preview: '../../x.mp3' }; }, /cannot be read/, false);
+  check('…it holds up nothing: approving, notes, discarding', (await press('approve', { v: 1, files })).body.error === 'v1 is the approved version already' && (await press('discard', {})).status === 200 && (await press('restore', {})).status === 200);
+  r = await use('option:4');
+  check('…and another voice takes its place; what cannot be mended is in the writes log', r.status === 200 && meta().voices!.length === 1 && meta().voices![0].fal.voice === 'Roger' && readFileSync(path.join(root, 'harness', 'writes.log'), 'utf8').includes('taken out: {') && py('check', id).startsWith('ok:'), [r.body.error, meta().voices]);
+  put(path.join(dir, 'meta.json'), good);
+  await forge('one key too many', (m) => { m.voice = { ...m.voice!, speed: 1.2 } as never; }, /cannot be read/, false);
+  r = await use('option:4');
+  check('…the one that can be mended is kept among the earlier ones', r.status === 200 && meta().voices!.at(-1)!.fal.voice === 'Aria' && !('speed' in meta().voices!.at(-1)!) && py('check', id).startsWith('ok:'), [r.body.error, meta().voices]);
+  put(path.join(dir, 'meta.json'), good);
+  for (const n of readdirSync(path.join(dir, 'voice')).filter((x) => /-voice-[67]/.test(x))) rmSync(path.join(dir, 'voice', n));
+  await use('option:2');
+  await forge('a shape nobody can read, looked at', (m) => { m.voice = { ...m.voice!, preview: '../../x.mp3' }; }, /cannot be read/, false);
   check('…the page still opens, and says so', (await view()).voice?.now?.use === false && (await view()).preset?.voice === null);
   put(path.join(dir, 'meta.json'), good);
   const kept = readFileSync(path.join(dir, meta().voice!.preview), 'utf8');
@@ -216,6 +227,24 @@ async function main(): Promise<void> {
   check('the voices before it, in the order they were left', meta().voices!.map((x) => x.fal.voice.slice(0, 5)).join() === 'Roger,Aria,ref:v', meta().voices);
   r = await use('earlier:0');
   check('an earlier voice again: it moves back, nothing is copied, and the clone is kept', r.status === 200 && meta().voice!.preview === first.preview && meta().voices!.map((x) => x.fal.voice.slice(0, 5)).join() === 'Aria,ref:v,Voice' && readdirSync(path.join(dir, 'voice')).filter((n) => n.includes('-voice-8')).length === 0 && (await castReady(id))!.voice.use, r.body.error);
+
+  const cast = () => json<{ C01: { voice_id: string; preview: string; source: string; at: string; fal: { voice: string }; history?: unknown[] } }>(path.join(bench, 'voices', 'cast.json')).C01;
+  check('…the bench speaks in it too', cast().voice_id === first.voice_id && cast().source === 'library: model baker, its default voice' && cast().preview === `voices/options/C01-baker-library-${path.basename(first.preview)}` && existsSync(path.join(bench, cast().preview)) && cast().at === meta().voice!.at && !!cast().history?.length, cast());
+  r = await use(`earlier:${meta().voices!.findIndex((x) => x.fal.voice.startsWith('ref:'))}`);
+  check('…a copied recording, by the bench\'s own copy of it', cast().fal.voice === `ref:voices/options/C01-baker-library-${path.basename(meta().voice!.fal.voice)}` && cast().voice_id.endsWith(cast().fal.voice), cast());
+  const n1 = meta().voices!.length;
+  const key = `earlier:${meta().voices!.findIndex((x) => x.fal.voice === 'Aria')}`;
+  const sum1 = (await view()).voice!.earlier.find((o) => o.key === key)!.of;
+  const twice = await Promise.all([press('voice', { key, of: sum1 }), press('voice', { key, of: sum1 })]);
+  check('the same voice pressed twice at once: chosen once', twice.map((x) => x.status).sort().join() === '200,409' && meta().voices!.length === n1 && (await castReady(id))!.voice.use, twice.map((x) => x.body.error));
+  const two = await Promise.all([1, 2].map(() => press('voice', { key: 'option:1', of: of(1).of })));
+  check('…a candidate as well', two.map((x) => x.status).sort().join() === '200,409' && !meta().voices!.some((x) => x.preview === meta().voice!.preview), two.map((x) => x.body.error));
+  const last = meta().voice!.preview;
+  await use('option:2');
+  rmSync(path.join(dir, last));
+  await use('option:3');
+  check('a recording that is gone: its name is never given to another', !meta().voice!.preview.includes(path.basename(last)) && Number(/voice-(\d+)/.exec(meta().voice!.preview)![1]) > Number(/voice-(\d+)/.exec(last)![1]), [last, meta().voice!.preview]);
+  put(path.join(dir, last), 'recording 1');
 
   // ---- the library's voices
   const entry = (eid: string, voice: object, file: string | null = 'preview.mp3') => {

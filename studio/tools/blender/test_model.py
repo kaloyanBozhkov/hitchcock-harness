@@ -1178,6 +1178,16 @@ class TestLibraryModel(Library):
         self.assertEqual(self.run_tool('next', self.ID)[0], 0)
         with open(path) as fh:
             self.assertEqual(json.load(fh)['voice'], voices['a copied recording'])
+        meta['voice'] = broken = dict(voices['a copied recording'], speed=1.2)       # check names it; the round goes on
+        with open(path, 'w') as fh:
+            json.dump(meta, fh)
+        code, out, _ = self.run_tool('check', self.ID)
+        self.assertEqual((code, out.split(' (')[0]), (1, 'meta.json: voice.speed: not a voice key'))
+        self.assertEqual(self.run_tool('next', self.ID)[0], 0)
+        self.version(1)
+        self.assertEqual(self.run_tool('hand-in', self.ID, '--no-sheet', 'x')[:1], (0,))
+        with open(path) as fh:
+            self.assertEqual(json.load(fh)['voice'], broken)
 
 
 def tree(top):

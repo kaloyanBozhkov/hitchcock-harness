@@ -1675,7 +1675,7 @@ the owner's click on the Workshop; there is no command for it. The voice it repl
 | `note` | optional: the owner's words |
 
 Every file is a path from the model's folder, in `voice/`, named `<id>-voice-<k>` with `-copied` or `-cloned` for the
-other two; none is ever overwritten or deleted. Which voices may be one: a preset of a service that is on, a copied
+other two; none is ever overwritten or deleted, and a number in `meta.json` is never given out again. Which voices may be one: a preset of a service that is on, a copied
 recording, and a clone that has its clip (`src/server/workshop/voice.ts`). `check` holds the shape and wants the files
 there; `fixtures/model-states.json` has it for both languages.
 
@@ -1697,11 +1697,29 @@ whatever casts a model (#39) asks first:
   this voice, its settings and its recordings as they are now, and its service is on.
 - `ready` and not `voice.use`: cast the version and give the film no voice; it runs its own voice round. `voice.why` is the
   line to show, `voice.value` is `null` when there is no voice at all.
-- With `voice.use`, the film copies `preview` (and the file of a `ref:`, or `clone_of`) into its own `voices/options/`,
-  points `fal.voice` or `fal.clone_of` at the copies, and records `voice_id`, `model`, `fal` with its settings and `source`
-  in `voices/cast.json`. From then on it is the film's own, and an override of one film or scene (#117) changes nothing
-  here. A newer default shows as a `voice` whose `voice_id`, `settings` or `at` differ from what the film was cast with, so
-  keep `at` with the copy.
+- With `voice.use`, `giveVoice` (`src/server/workshop/voice.ts`) puts the voice into the film; the model's own bench gets it
+  the same way. It copies the recordings into the film's `voices/options/` and writes the character's row in
+  `voices/cast.json`, which `fal_tts.py record` speaks from for each kind of voice:
+
+  ```json
+  "C01": {"name": "Grumpy Baker", "voice_id": "fal:<endpoint>#<voice>", "voice_type": "fal", "model": "ElevenLabs v4",
+          "source": "library: model grumpy-baker v3, its default voice",
+          "preview": "voices/options/C01-grumpy-baker-library-grumpy-baker-voice-1.mp3",
+          "fal": {"endpoint": "<endpoint>", "voice": "<voice>", "settings": {}}, "at": "2026-12-24T10:00:00Z"}
+  ```
+
+  - a preset: `fal.voice` as it is;
+  - a copied recording: `fal.voice` is `ref:` and the film's own copy of it (`…-voice-1-copied.mp3`), and `voice_id` ends the same;
+  - a clone: `fal.voice` is its id, and `fal.clone_of` the film's copy of its clip (`…-voice-1-cloned.mp3`). When fal has
+    deleted the clone, `fal_tts.py clone quote <CID> --from <that file>` makes it again, on its own price and go.
+
+  Two things `fal_tts.py` checks hold it together: `source` starts with `library:`, and each copy is named
+  `<CID>-<slug>-library-<the file's name here>`. The model's own `source` is not taken over: "option 2" in it would be read
+  as the film's. From then on the voice is the film's own, and an override of one film or scene (#117) changes nothing here.
+  A default chosen later has another `at` than the row.
+- A voice that cannot be read (an unknown key, a missing one) stops no round and no approval: `check` names it, the page
+  shows it as not used, and the owner's next choice takes its place. It goes to `voices` when it can be mended, else into
+  the app's `writes.log` as it was.
 
 #### The review sheet
 

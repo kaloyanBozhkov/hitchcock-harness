@@ -20,13 +20,13 @@ import { FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, isModelFile, isPicture, MODEL_FILES, 
 import { pythonBin, studioDir } from '../config';
 import { runTool } from '../actions/newFilm';
 import { Writer } from '../actions/writes';
-import { addNotes, approveModel, deleteModel, discardModel, getModel, handedInAs, isDiscarded, ModelRefused, modelsRoot, notAsHandedIn, setVoice, type ModelEntry } from '../library/models';
+import { addNotes, approveModel, deleteModel, discardModel, getModel, handedInAs, isDiscarded, ModelRefused, modelsRoot, notAsHandedIn, ownFile, setVoice, type ModelEntry } from '../library/models';
 import { libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
 import { adoptPending, missingPending, pendingThread } from '../uploads';
 import { clicks, logApproval, originOf, voiceClicks } from './click';
 import { answerJob, askedJob, paidJobs, runWords } from './jobs';
 import { behindOf } from './ready';
-import { nextRound, noRound, voiceChosen, voiceNow } from './voice';
+import { giveVoice, nextRound, noRound, voiceChosen, voiceNow } from './voice';
 import { capped } from './rounds';
 import { blockedWhy, generateStart, jobOf, MODEL_RECIPE, modelStyles, viewOf, type WorkshopView } from './view';
 
@@ -284,9 +284,23 @@ async function pickInBench(m: ModelEntry, option: number, w: Writer): Promise<vo
   if (!ok) throw new WorkshopError(`The voice was not chosen: ${said || 'pick.py did not finish'}`, 422);
 }
 
+/** One press of "Use this voice" at a time for a model: the second of two finds what the first one made. */
+const g = globalThis as unknown as { __voicePresses?: Map<string, Promise<unknown>> };
+const presses = (g.__voicePresses ??= new Map());
+export async function chooseVoice(id: string, key: unknown, shown: unknown, headers: Headers): Promise<Done> {
+  const before = presses.get(id);
+  const mine = (async () => { await before?.catch(() => undefined); return choose(id, key, shown, headers); })();
+  presses.set(id, mine);
+  try {
+    return await mine;
+  } finally {
+    if (presses.get(id) === mine) presses.delete(id);
+  }
+}
+
 /** The press of "Use this voice": `key` names it (voice.ts VoiceOption), `shown` is its sum as the page played it. Logged
  *  before it is made, as an approval is. The voice the model has already, without that click behind it, is only logged. */
-export async function chooseVoice(id: string, key: unknown, shown: unknown, headers: Headers): Promise<Done> {
+async function choose(id: string, key: unknown, shown: unknown, headers: Headers): Promise<Done> {
   const m = kept(await found(id));
   const chosen = typeof key === 'string' && m.meta.type === 'character' ? await voiceChosen(m, key) : undefined;
   const line = { model: id, v: null, what: 'voice' as const, ...(chosen?.of ? { voice: chosen.of } : {}), origin: originOf(headers) };
@@ -307,7 +321,11 @@ export async function chooseVoice(id: string, key: unknown, shown: unknown, head
     if (!chosen.next) throw new ModelRefused('There is no such voice any more: look again');
     const w = writer(`voice ${id}`);
     if (chosen.option !== undefined) await pickInBench(m, chosen.option, w);
-    return { view: await viewOf(await setVoice(id, chosen.next, w)) };
+    const chose = await setVoice(id, chosen.next, w);
+    // a voice of the library or from before is no option of the bench: it goes in as a cast character's does. The choice is
+    // made by then, so a bench that cannot take it is a line in the log and no refusal
+    if (chosen.option === undefined && await ownFile(m.dir, 'bench/voices/spec.py')) await giveVoice({ dir: path.join(m.dir, 'bench'), cid: 'C01', slug: id, name: m.meta.name }, chose, w).catch((e: unknown) => w.ran('the default voice into the bench', w.show(m.dir), `failed: ${e instanceof Error ? e.message : String(e)}`));
+    return { view: await viewOf(chose) };
   } catch (e) {
     await logApproval({ ...line, decision: 'not made', why: e instanceof Error ? e.message : String(e) }).catch(() => undefined);
     throw e;

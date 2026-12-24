@@ -137,7 +137,8 @@ export function modelState(meta: Pick<ModelMeta, 'rounds' | 'approvals'>, versio
   };
 }
 
-const text = (v: unknown, most: number): boolean => typeof v === 'string' && v.length >= 1 && v.length <= most;
+/** Counted in characters, as Python counts them, not in the two halves of an emoji. */
+const text = (v: unknown, most: number): boolean => typeof v === 'string' && v.length >= 1 && [...v].length <= most;
 const between = (v: unknown, most: number): boolean => v === null || (typeof v === 'number' && v >= 0 && v <= most);
 const VOICE_FILE = /^voice\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const voiceFile = (v: unknown): boolean => typeof v === 'string' && VOICE_FILE.test(v);
@@ -209,13 +210,14 @@ function isMeta(v: unknown, id: string): v is ModelMeta {
 }
 
 const whole = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
-const stamped = (v: unknown): boolean => typeof v === 'string' && STAMP.test(v) && !Number.isNaN(Date.parse(v));
+/** A real time: a day the month does not have, or 24:00, reads as another one, and model.py refuses it. */
+const stamped = (v: unknown): boolean => typeof v === 'string' && STAMP.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 19) === v.slice(0, 19);
 
-/** A meta.json fit to be written on: whole numbers and UTC times where model.py check wants them (it holds the rest). */
+/** A meta.json fit to be written on: whole numbers and UTC times where model.py check wants them (it holds the rest). A
+ *  default voice that cannot be read stops nothing, as in model.py's _blocking: setVoice is what puts another in its place. */
 function writable(m: ModelMeta): boolean {
   return m.rounds.every((r, i) => r.n === i + 1 && stamped(r.at) && (r.v === undefined || (whole(r.v) && stamped(r.handed))))
-    && m.approvals.every((a) => !!a && whole(a.v) && stamped(a.at))
-    && (m.voice === undefined || !voiceProblems(m.voice).length) && (m.voices === undefined || (Array.isArray(m.voices) && !m.voices.some((v) => voiceProblems(v).length)));
+    && m.approvals.every((a) => !!a && whole(a.v) && stamped(a.at));
 }
 
 async function filesUnder(dir: string, rel = ''): Promise<string[]> {
@@ -405,16 +407,35 @@ export interface NewVoice extends Pick<ModelVoice, 'model' | 'f0' | 'seconds' | 
   cloned?: VoiceFile;
 }
 
+/** A voice that cannot be read as it can be kept: without the keys nobody knows and the optional ones that are wrong, its
+ *  id as its fal block says; undefined when what it needs is missing or wrong. */
+function mendedVoice(v: unknown): ModelVoice | undefined {
+  if (!voiceProblems(v).length) return v as ModelVoice;
+  const block = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
+  const known = (x: Record<string, unknown>, rules: Record<string, Rule>) => Object.fromEntries(Object.entries(x).filter(([k, y]) => Object.hasOwn(rules, k) && !(rules[k][2] && !rules[k][1](y))));
+  const fal = known(block(block(v).fal), FAL_RULES);
+  const mended = { ...known(block(v), VOICE_RULES), fal, voice_id: falId(String(fal.endpoint), String(fal.voice)) };
+  return voiceProblems(mended).length ? undefined : (mended as unknown as ModelVoice);
+}
+
 /** Makes a voice the model's default: a new one, its recordings copied into voice/ under new names (<id>-voice-<k>…,
  *  nothing overwritten, no link followed, each one what the owner heard), or one of the voices before, by its recording (`earlier`, its `preview`).
- *  The voice it replaces goes to the end of `voices`. No version is touched. Only ever the owner's own click. */
+ *  The voice it replaces goes to the end of `voices`; one that cannot be read, there or before, is mended for it, or, when
+ *  it cannot be, written into the writes log as it was. No version is touched. Only ever the owner's own click. */
 export async function setVoice(id: string, next: NewVoice | { earlier: string }, w: Writer): Promise<ModelEntry> {
   const { entry, text: before } = await toChange(id);
-  const { voice: was, voices = [], ...rest } = entry.meta;
+  const { voice: old, voices: earlier, ...rest } = entry.meta;
   if (rest.type !== 'character') throw new ModelRefused('a prop has no voice');
   if (isDiscarded(rest)) throw new ModelRefused(`${id} is discarded; bring it back first`);
-  const write = (voice: ModelVoice, kept: ModelVoice[]): Promise<ModelEntry> =>
-    save(entry, before, { ...rest, voice, ...(kept.length || was ? { voices: [...kept, ...(was ? [was] : [])] } : {}) }, w, `default voice: ${voice.voice_id}`);
+  const all: unknown[] = [...(Array.isArray(earlier) ? earlier : earlier === undefined ? [] : [earlier]), ...(old === undefined ? [] : [old])];
+  const lost = all.filter((v) => !mendedVoice(v));
+  const was = old === undefined ? undefined : mendedVoice(old);
+  const voices = (Array.isArray(earlier) ? earlier : []).flatMap((v) => mendedVoice(v) ?? []);
+  const write = async (voice: ModelVoice, kept: ModelVoice[]): Promise<ModelEntry> => {
+    const now = await save(entry, before, { ...rest, voice, ...(kept.length || was ? { voices: [...kept, ...(was ? [was] : [])] } : {}) }, w, `default voice: ${voice.voice_id}`);
+    for (const v of lost) await w.wrote(w.show(path.join(entry.dir, 'meta.json')), `an earlier voice that could not be read, taken out: ${JSON.stringify(v).slice(0, 2000)}`);
+    return now;
+  };
   if ('earlier' in next) {
     const back = voices.find((v) => v.preview === next.earlier);
     if (!back) throw new ModelRefused('there is no such earlier voice');
@@ -424,7 +445,9 @@ export async function setVoice(id: string, next: NewVoice | { earlier: string },
   await w.mkdir(dir);
   if (!(await fs.lstat(dir)).isDirectory()) throw new ModelRefused(`${id}'s voice folder is a link, or no folder; nothing written`);
   const stem = `${id}-voice-`;
-  const k = 1 + Math.max(0, ...(await fs.readdir(dir)).map((n) => (n.startsWith(stem) ? Number.parseInt(n.slice(stem.length), 10) || 0 : 0)));
+  // after every number in the folder and in meta.json: the name of a recording that is gone is never given to another
+  const named = [...(await fs.readdir(dir)), ...[...JSON.stringify(all).matchAll(/voice\/([A-Za-z0-9._-]+)/g)].map((x) => x[1])];
+  const k = 1 + Math.max(0, ...named.map((n) => (n.startsWith(stem) ? Number.parseInt(n.slice(stem.length), 10) || 0 : 0)));
   const made: string[] = [];
   const take = async (from: VoiceFile, what: string): Promise<string> => {
     const name = `${stem}${k}${what}${path.extname(from.file).toLowerCase()}`;

@@ -93,20 +93,28 @@ def _write(path, obj):
         fh.write('\n')
 
 
+def _recordings(row):
+    """The files a picked voice in voices/cast.json names: its preview, the recording it copies, its clone's clip."""
+    block = row.get('fal') or {}
+    voice = str(block.get('voice') or '')
+    return [f for f in (row.get('preview'), voice[4:] if voice.startswith('ref:') else None, block.get('clone_of')) if f]
+
+
 # The owner's question Q1 on #40 is open: until the flow says otherwise, a voice is cloned only from a voice the studio
 # made (a candidate in voices/options.json, or a library voice's preview picked into the film), never from a recording of
 # a person. This function is that rule's one home in the code; relax it here.
 def clone_source(F, rel, min_seconds=MIN_CLONE_S):
     """The film-relative path of a voice that may be cloned or copied; FalError when it is outside the film, missing, not
     a voice the studio made, or shorter than min_seconds. Studio-made: a file under voices/options/ that is an option in
-    voices/options.json, or a picked preview in voices/cast.json whose source is the library ("library: …") and whose
-    name is the one the app gives a library voice's copy (LIBRARY_COPY), so a file copied there by hand never counts."""
+    voices/options.json, or a recording a picked voice in voices/cast.json has when its source is the library
+    ("library: …"): its preview, the one it copies (fal.voice "ref:…"), the clip its clone was made from (fal.clone_of).
+    Such a file has the name the app gives a library voice's copy (LIBRARY_COPY), so one copied there by hand never counts."""
     rel = fal.film_file(F, rel)
     O = _json(os.path.join(F, 'voices', 'options.json'), {})
     C = _json(os.path.join(F, 'voices', 'cast.json'), {})
     options = {o.get('file') for v in O.values() for o in v.get('options') or []}
-    made = options | {c.get('preview') for cid, c in C.items() if str(c.get('source') or '').startswith('library:')
-                      and LIBRARY_COPY(cid).match(os.path.basename(c.get('preview') or ''))}
+    made = options | {f for cid, c in C.items() if str(c.get('source') or '').startswith('library:')
+                      for f in _recordings(c) if LIBRARY_COPY(cid).match(os.path.basename(f))}
     if not (rel.startswith(OPTIONS) and rel in made):
         raise fal.FalError(f'{rel}: not a voice the studio made (a candidate in voices/options.json, or a library voice picked '
                            'into voices/options/); a voice is never cloned from a recording of a person')
@@ -123,7 +131,7 @@ def presets():
 def check_voice(F, eid, voice, cid=None):
     """A voice the endpoint takes: one of its presets, an ElevenLabs voice id, a clone made for this film (MiniMax), or
     the clone character cid already speaks in when it came from the library (cast.json, source "library: …"), or
-    ref:<film file> (Chatterbox, a voice the studio made; never taken from the library); FalError otherwise."""
+    ref:<film file> (Chatterbox, a voice the studio made: clone_source); FalError otherwise."""
     p = presets().get(eid)
     if p is None:
         raise fal.FalError(f'{eid}: not a voice endpoint fal_tts.py knows (tools/voices/fal_voices.json)')

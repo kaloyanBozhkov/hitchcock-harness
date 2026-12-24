@@ -1474,6 +1474,12 @@ def library_problems(folder):
     return meta, state, out, notes
 
 
+def _blocking(data, where=None):
+    """meta.json's problems that stop work on the model: all but its default voice's. The voice is no part of a version, and
+    only the owner's next choice in the app mends it, so a voice that cannot be read holds up no round (check names it)."""
+    return [p for p in meta_problems(data, where) if not re.match(r'voices?[.:]', p)]
+
+
 def _library(folder):
     """A library model's meta.json as (meta, state, text), when it has no problems. NoModel, ModelError."""
     path = os.path.join(folder, META_FILE)
@@ -1481,7 +1487,7 @@ def _library(folder):
         raise NoModel(f'no library model at {folder} (no {META_FILE})')
     with open(path, encoding='utf-8', newline='') as fh:
         text = fh.read()                                        # as read: _save refuses a file changed since
-    meta, probs = parse(text, meta_problems, path)
+    meta, probs = parse(text, _blocking, path)
     if probs:
         raise ModelError('\n'.join(f'{META_FILE}: {p}' for p in probs))
     return meta, model_state(meta, versions(folder)), text
@@ -1492,8 +1498,8 @@ def _dump(meta):
 
 
 def _checked(meta):
-    """ModelError naming a meta.json's problems, before it is written"""
-    probs = meta_problems(meta)
+    """ModelError naming a meta.json's problems, before it is written (its voice's aside: _blocking)"""
+    probs = _blocking(meta)
     if probs:
         raise ModelError('\n'.join(f'{META_FILE}: {p}' for p in probs))
 
