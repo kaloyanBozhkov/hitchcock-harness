@@ -1606,7 +1606,9 @@ writes it only when it is as it was read. Otherwise nothing is written, and the 
 
 **The owner's actions are the app's** (`src/server/library/models.ts`, behind the Workshop's buttons): notes on a
 handed-in version start the next round (`next` then gives its folder), and **approve**. There is no command for it;
-an approval is only ever made by the owner's click in the Workshop, and one with no click behind it is named there.
+an approval is only ever made by the owner's click in the Workshop, and one with no click behind it is not ready
+for a film: `castable` here says only that `meta.json` has an approval; whether the approved version may be used is the
+app's word (`castReady` in `src/server/workshop/ready.ts`: a click behind it, and its files as they were handed in).
 **Discard** hides a model from the Workshop's list by the tag `discarded` in its `meta.json` and deletes nothing; only a
 discarded model that was never approved can then be deleted, whole, on a second confirm.
 

@@ -390,7 +390,7 @@ The Workshop page (left menu, `/workshop`, and `/workshop/<id>` for one model) s
 
 What reaches you from it, each with what to do in its text:
 
-- `<harness-action kind="new-model" model="<id>" name="…"/>`: the model and its bench are made; send `modeler · <name>` for round 1.
+- `<harness-action kind="new-model" model="<id>" name="…"/>`: the model and its bench are made; send the Modeler for round 1, by the name the message gives (`modeler · <name> · <id>`: the page finds its job by it).
 - `<harness-action kind="model-notes" model="<id>" name="…" v="1" round="2"/>`: the user's notes on v1; send the Modeler for round 2.
 - `<harness-action kind="model-again" …/>`: a round is open and nobody is at work on it. Say first what the last report needs from the user, if anything.
 - `<harness-action kind="model-discarded" …/>`: stop its Modeler; delete nothing.
