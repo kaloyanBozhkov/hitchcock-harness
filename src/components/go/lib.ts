@@ -55,14 +55,22 @@ export function fmtMinutes(n: number): string {
   const m = Math.ceil(n);
   return m < 60 ? `about ${m} min` : `about ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
+/** What the scenes' render quotes come to: "14 to 19 min" ("50 min to 1 h 10 min") when any of them is a range, else
+ *  "about 31 min". */
+export function renderTime(scenes: GoScene[]): string {
+  const most = totalMinutes(scenes), least = scenes.reduce((a, s) => a + (s.render ? s.render.low ?? s.render.minutes : 0), 0);
+  if (Math.ceil(least) >= Math.ceil(most)) return fmtMinutes(most);
+  const words = (n: number) => fmtMinutes(Math.ceil(n)).replace(/^about /, '');
+  return most > 59 ? `${words(least)} to ${words(most)}` : `${Math.ceil(least)} to ${Math.ceil(most)} min`;
+}
 /** Only Blender renders: no generation, so the 0 credits are exact (no "≈"), and no seedance rate is spoken of. The
  *  functions below take it from the scenes they are given; the page passes its own when none of them is ready yet. */
 export const onlyRenders = (scenes: GoScene[]): boolean => scenes.length > 0 && scenes.every(isRender);
 
-/** The go's quote: "≈ 171 cr", or "0 cr" when it only renders; and "about 31 min" when it renders on Blender. */
+/** The go's quote: "≈ 171 cr", or "0 cr" when it only renders; and "about 31 min" (or a range) when it renders on Blender. */
 export function goQuote(scenes: GoScene[], only = onlyRenders(scenes)): { cr: string; time?: string } {
   const renders = scenes.filter(isRender);
-  return { cr: `${only ? '' : '≈ '}${fmtCr(totalCredits(scenes))}`, ...(renders.length ? { time: fmtMinutes(totalMinutes(renders)) } : {}) };
+  return { cr: `${only ? '' : '≈ '}${fmtCr(totalCredits(scenes))}`, ...(renders.length ? { time: renderTime(renders) } : {}) };
 }
 
 /** The page's title and its button: "3 generations · ≈ 171 cr", "2 renders · 0 cr · about 31 min" when it only renders,
@@ -82,7 +90,7 @@ export function goCounts(scenes: GoScene[], rate?: GoRate, only = onlyRenders(sc
     only ? '' : plural(gens.length, 'generation'),
     only || renders.length ? plural(renders.length, 'render') : '',
     only ? `${totalSeconds(renders)} s` : `${totalSeconds(gens)} s${rate ? ` at ${rate.crPerSec} cr/s` : ''}`,
-    renders.length ? `${fmtMinutes(totalMinutes(renders))} to render` : '',
+    renders.length ? `${renderTime(renders)} to render` : '',
   ].filter(Boolean).join(' · ');
 }
 
@@ -105,7 +113,7 @@ export function goMessage(scenes: GoScene[]): string {
 }
 
 /** A Blender scene's quote on its card: "0 cr · about 14 min to render". */
-export const renderWords = (s: GoScene): string => (s.render ? `${fmtCr(0)} · ${fmtMinutes(s.render.minutes)} to render` : 'no quote');
+export const renderWords = (s: GoScene): string => (s.render ? `${fmtCr(0)} · ${renderTime([s])} to render` : 'no quote');
 
 /** The credits basis for a hover: "25 s × 3 cr/s · 3 cr/s at 480p draft: …"; a Blender scene's, where its minutes came
  *  from and its quote file (or why it has no quote). */

@@ -9,7 +9,8 @@
 //   - A Blender film: #23's fixture (studio/tools/takes/fixtures/blender-sent/film), copied, with the take landed as
 //     land.py leaves it (its job file, its video, its -sent.json, its card). Its spend row is Blender (local) at 0
 //     credits, its chip "Blender · 480p", its Sent panel's "Rendered with" block, its take in flight on Blender (local),
-//     and the go keeps the seedance warnings and rate off its Blender scene and on a Seedance one.
+//     and
+//     failed once the Mac has restarted since; the go keeps the seedance warnings and rate off its Blender scene and on a Seedance one.
 // No real film is read or written.
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
@@ -182,6 +183,12 @@ async function blenderFilm(): Promise<void> {
     const fl = flying.find((s) => s.id === 'S1')?.takes.find((t) => t.id === 'take1')?.flight;
     const words = flightRows({ scenes: flying }, soon).map((r) => flightWords(r, soon).what);
     check(fl?.on === 'Blender (local)' && fl.model === 'Blender' && words[0] === 'S1 take 1 · Blender · rendering on Blender (local)', `in flight, from ${what}: "${words[0]}"`);
+  }
+  // cut off by a restart of the Mac, which leaves nobody to mark it (take.py's own -run.json says when it began)
+  for (const [started, stopped] of [[new Date(Date.now() - os.uptime() * 1000 - 60_000), 'failed'], [new Date(), undefined]] as const) {
+    await fs.writeFile(path.join(dir, `${TAKE}/S1-take1-run.json`), JSON.stringify({ started: started.toISOString() }));
+    const t = (await readScenes({ dir, warn: new Warnings() }, [...lines], [])).scenes.find((s) => s.id === 'S1')?.takes.find((x) => x.id === 'take1');
+    check(t?.stopped === stopped && !t?.flight === !!stopped, `a run from ${stopped ? 'before' : 'after'} the Mac last started: ${t?.stoppedWhy ?? 'in flight'}`);
   }
 }
 

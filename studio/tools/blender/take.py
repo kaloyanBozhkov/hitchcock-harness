@@ -47,6 +47,7 @@ LAND = os.path.join(TOOLS, 'film', 'land.py')
 HOUR = 3600                              # s: the longest job the Mac's runner takes
 QUEUE = 4 * HOUR                         # s to wait there for the jobs before ours
 BUSY = 9                                 # s a busy Mac's Rhubarb took for each second of a line (lipsync.py's PATIENCE)
+LOAD = 1.5                               # the same picture took up to this many times as long, by what else the Mac did (2026-12-24)
 NO = re.compile(r'^(no|removed|replaced by\b.*)$', re.I)       # a yes card's answers that are no yes (the app's isYes)
 ABOUT = 'How far this take\'s run got (tools/blender/take.py).'
 
@@ -290,7 +291,7 @@ def render(F, G, script, *flags):
 
 
 def beauty(F, G, script, level):
-    """the mp4 of a beauty render of the scene, on this run's clock and lines, whole"""
+    """(the mp4 of a beauty render of the scene, whole, on this run's clock and lines; the seconds before its first frame)"""
     lines, ran = render(F, G, script, level)
     name = next((m.group(1) for l in reversed(lines) for m in [re.match(r'WROTE .*?(%s-beauty-\d+\.mp4)$' % re.escape(G), l)] if m), None)
     mp4 = name and os.path.join(F, 'previz', G, 'beauty', name)
@@ -300,7 +301,7 @@ def beauty(F, G, script, level):
     same = lambda a: [(l.get('text'), [round(float(t), 3) for t in l['t']]) for l in a.get('lines') or []]
     if (data['fps'], data['frames'], same(data)) != (D['fps'], D['frames'], same(D)):
         raise Refused(1, f'the render\'s length or lines are not the previz take\'s ({D["from"]}): render the previz again')
-    return mp4
+    return mp4, round(max(0.0, ran - data['beauty']['render_s']), 1)
 
 
 def track(F, G): return load(os.path.join(out_dir(F, G), f'{G}-dialogue.json'))
@@ -433,8 +434,8 @@ def make(F, G, gd, script):
                                'units': f'{D["frames"] / D["fps"]:g} s', 'rate': '0 cr', 'cost': '0 cr', 'version or take': f'{G} take {n}',
                                'purpose': f'{G}, {"first take" if first else "rendered again"}', "the user's go": go})
         say(f'{G} take {n} is under way (job {job}){"; about %s" % minutes_words(q) if q else ""}')
-        mp4 = beauty(F, G, script, 'final')
-        note(folder, beauty=os.path.relpath(mp4, F), wav_sha1=filehash.sha1(os.path.join(out_dir(F, G), f'{G}-dialogue.wav')))
+        mp4, build_s = beauty(F, G, script, 'final')
+        note(folder, beauty=os.path.relpath(mp4, F), build_s=build_s, wav_sha1=filehash.sha1(os.path.join(out_dir(F, G), f'{G}-dialogue.wav')))
         return finish(F, G, n, folder)
     return guarded(folder, work)
 
@@ -455,7 +456,7 @@ def look(F, G, script):
     """the scene at 480p with its sound, to look at: no take, no yes needed"""
     script = scene_script(F, G, take_json(F, G), script)
     sound(F, G)
-    mp4 = beauty(F, G, script, 'draft')
+    mp4 = beauty(F, G, script, 'draft')[0]
     out = os.path.join(F, 'blender', G, os.path.basename(mp4).replace('-beauty-', '-look-'))
     os.makedirs(os.path.dirname(out), exist_ok=True)
     mux(mp4, os.path.join(out_dir(F, G), f'{G}-dialogue.wav'), out)
@@ -472,30 +473,42 @@ def minutes_words(q):
     return f'{lo} to {hi} min' if lo < hi else f'{hi} min'
 
 
+def measured(F, samples):
+    """[(s a frame, s before the first)] of the film's takes rendered with that many samples"""
+    out = []
+    for p in glob.glob(os.path.join(glob.escape(F), 'generations', '*', 'takes', '*', '*-run.json')):
+        J = load(p) or {}; d = load(os.path.join(F, J['beauty'][:-4] + '.json')) if J.get('beauty') else None
+        if d and d['beauty']['samples'] == samples: out.append((d['beauty']['render_s'] / d['frames'], J.get('build_s', 0.0)))
+    return out
+
+
+def stills(F, G, script):
+    """the same, measured on the scene now: the stills of --check, three a shot, at the take's own size and samples"""
+    there = lambda: {p: os.stat(p).st_mtime_ns for p in glob.glob(os.path.join(glob.escape(os.path.join(F, 'previz', G, 'beauty', 'check')), 'shot*.png'))}
+    before = there()
+    ran = render(F, G, script, 'final', '--check')[1]
+    at = sorted(t / 1e9 for p, t in there().items() if before.get(p) != t)
+    each = [b - a for a, b in zip(at, at[1:])]              # (the first still also builds the scene and its shaders)
+    if not each: raise Refused(1, f'{G}: the check render left no stills to measure')
+    return [(s, max(0.0, ran - sum(each))) for s in each]
+
+
 def quote(F, G, script):
-    """the scene's render quote, measured on the scene itself: the stills of --check (three a shot) at the take's own size and
-    samples, and what a frame took in the scene's earlier takes. From the quickest to the slowest of them"""
+    """the scene's render quote: from the quickest frame measured, on a quiet Mac, to the slowest, or LOAD times the quickest
+    where that is more. The film's own takes are the measure; before the first, a few stills of the scene"""
     script = scene_script(F, G, take_json(F, G), script)
     cues_s = sound(F, G)
-    D = track(F, G)
-    want = styles.load(None, film=F)['render']['samples_final']
-    stills = lambda: {p: os.stat(p).st_mtime_ns for p in glob.glob(os.path.join(glob.escape(os.path.join(F, 'previz', G, 'beauty', 'check')), 'shot*.png'))}
-    before = stills()
-    ran = render(F, G, script, 'final', '--check')[1]
-    at = sorted(t / 1e9 for p, t in stills().items() if before.get(p) != t)
-    each = [b - a for a, b in zip(at, at[1:])]         # (the first still also builds the scene and its shaders)
-    if not each: raise Refused(1, f'{G}: the check render left no stills to measure')
-    setup_s = max(0.0, ran - sum(each))
-    old = [d['beauty']['render_s'] / d['frames'] for p in glob.glob(os.path.join(glob.escape(os.path.join(F, 'previz', G, 'beauty')), f'{G}-beauty-*.json'))
-           for d in [load(p)] if d and d.get('beauty', {}).get('level') == 'final' and d['beauty']['samples'] == want and d['frames'] == D['frames']]
-    lo, hi = min(each + old), max(each + old)
+    D, samples = track(F, G), styles.load(None, film=F)['render']['samples_final']
+    takes_ = measured(F, samples); got = takes_ or stills(F, G, script)
+    lo, hi = min(s for s, _ in got), max(s for s, _ in got); hi = max(hi, LOAD * lo)
+    built = [b for _, b in got]
     heard = sum(l['sound'][1] - l['sound'][0] for p in glob.glob(os.path.join(glob.escape(out_dir(F, G)), f'{G}-mouth-*.json'))
                 for l in (load(p) or {}).get('lines') or [] if l.get('method') == 'rhubarb')
-    low, high = (setup_s + s * D['frames'] + c for s, c in ((lo, cues_s), (hi, max(cues_s, BUSY * heard))))
-    q = dict(minutes=round(high / 60, 1) or 0.1, minutes_low=round(low / 60, 1) or 0.1, resolution='1080p', written=datetime.date.today().isoformat(),
-             basis=f'{D["frames"]} frames at {lo:.2f} to {hi:.2f} s each with {want} samples, measured on {len(at)} stills of {G}'
-                   f'{" and %d earlier render%s of it" % (len(old), "s" * (len(old) > 1)) if old else ""}, {setup_s:.0f} s to build it and '
-                   f'{cues_s:.0f} s for the mouth cues; a wait for another render is not in it')
+    low, high = lo * D['frames'] + min(built) + cues_s, hi * D['frames'] + LOAD * max(built) + max(cues_s, BUSY * heard)
+    q = dict(minutes=math.ceil(high / 6) / 10, minutes_low=math.ceil(low / 6) / 10, resolution='1080p', written=datetime.date.today().isoformat(),
+             basis=f'{D["frames"]} frames at {lo:.2f} to {hi:.2f} s each with {samples} samples, measured on '
+                   f'{"%d take%s of this film" % (len(takes_), "s" * (len(takes_) > 1)) if takes_ else "%d stills of %s" % (len(got) + 1, G)}'
+                   f'; a wait for another render is not in it')
     write(quote_path(F, G), q)
     say(f'{G}: 0 credits, {minutes_words(q)} to render ({q["basis"]}) → {os.path.relpath(quote_path(F, G), F)}')
     if q['minutes'] * 60 > HOUR: say(f'{G}: over an hour is more than a job on the Mac\'s runner gets: it can only be rendered on the Mac itself')

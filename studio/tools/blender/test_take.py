@@ -238,14 +238,17 @@ class Film(unittest.TestCase):
 
     # ---- the quote and the look
 
-    def test_the_quote_is_measured_on_the_scene(self):
-        self.stand_in(still=0.2); self.cards(); self.ok('--quote')
-        q = rjson(self.at('blender/S1/S1-render-quote.json'))
+    def test_the_quote_is_measured(self):
+        quoted = lambda: rjson(self.at('blender/S1/S1-render-quote.json'))
         samples = rjson(self.at('blender/style.json'))['render']['samples_final']
-        self.assertIn('48 frames at 0.2', q['basis']); self.assertIn(f'with {samples} samples, measured on 6 stills', q['basis'])
-        self.assertTrue(0 < q['minutes_low'] <= q['minutes'] < 2, q); self.assertEqual((q['resolution'], self.takes()), ('1080p', []))
-        self.previz(frames=4800); self.ok('--quote')
-        self.assertGreater(rjson(self.at('blender/S1/S1-render-quote.json'))['minutes'], 15)
+        self.stand_in(still=0.2); self.cards(); self.ok('--quote'); q = quoted()
+        self.assertRegex(q['basis'], r'^48 frames at 0\.2\d to 0\.[3-9]\d s each with %d samples, measured on 6 stills of S1' % samples)
+        self.assertTrue(0 < q['minutes_low'] < q['minutes'] < 2, q); self.assertEqual((q['resolution'], self.takes()), ('1080p', []))
+        self.put('blender/style.json', dict(rjson(self.at('blender/style.json')), render=dict(rjson(self.at('blender/style.json'))['render'], samples_final=16)))
+        self.cards(YES); self.ok()                          # (the stand-in's record: 16 samples, 2 s a frame)
+        self.stand_in(refuse='nothing to measure'); self.ok('--quote'); q = quoted()
+        self.assertIn('48 frames at 2.00 to 3.00 s each with 16 samples, measured on 1 take of this film', q['basis'])
+        self.assertTrue(1.6 <= q['minutes_low'] < 2 and 2.4 <= q['minutes'] < 3, q)
 
     def test_a_look_is_no_take(self):
         self.cards(); self.ok('--look')

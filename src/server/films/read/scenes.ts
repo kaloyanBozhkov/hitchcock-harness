@@ -2,6 +2,7 @@
 // Length and shots come from the scene file (S<n>-scene.md, then S<n>-shots.json), never from the plan;
 // the plan's numbers ride along so the UI can grey them as "superseded". Takes come from *.jobid files
 // and the take videos (a take's full-size job file, "<G>-take<N>-1080p.jobid", is that take's job, not a take:); pick-ups (FIX-<what>/) join the scene they fix.
+import os from 'node:os';
 import { readStands, standsScenes } from '@/components/shots/stands';
 import type { CutSource, SceneRef, ShotView, TakeRef } from '../../types';
 import { shotViewsOf } from './shotViews';
@@ -239,7 +240,11 @@ async function readTakes(
     const plain = `take${num ?? ''}`;
     const takeMisses = misses.filter((m) => m.take === id || (m.take === plain && !ids.has(plain) && id.endsWith(plain))).flatMap((m) => m.misses);
     const stop = main ? undefined : stoppedIn.get(jf ? jf.split('/').slice(-2)[0] : id);
-    const stopWhy = stop ? (await readText(abs(ctx, stop.file)))?.trim().split('\n')[0]?.replace(/^status:\s*/i, '').slice(0, 200) : undefined;
+    // a Blender take is rendered by a run on this Mac (tools/blender/take.py, its -run.json), which marks what fails; one
+    // from before the Mac last started was cut off with it, and nothing was left to mark it
+    const run = main || stop ? undefined : asRecord(await (under.has(`${prefix}-${id}-run.json`) ? readJson(ctx, `${rel}/takes/${under.get(`${prefix}-${id}-run.json`)}`) : undefined));
+    const cutOff = typeof run?.started === 'string' && Date.parse(run.started) < Date.now() - os.uptime() * 1000;
+    const stopWhy = cutOff ? 'the Mac restarted before the take was done' : stop ? (await readText(abs(ctx, stop.file)))?.trim().split('\n')[0]?.replace(/^status:\s*/i, '').slice(0, 200) : undefined;
     // the take's own check, when its folder holds one
     const dir = main && under.get(main)!.includes('/') ? under.get(main)!.split('/')[0] : undefined;
     const md = dir ? await readText(abs(ctx, `${rel}/takes/${dir}/findings.md`)) : undefined;
@@ -248,7 +253,7 @@ async function readTakes(
     const sentName = `${prefix}-${id}-sent.json`;
     const sent = under.has(sentName) ? `${rel}/takes/${under.get(sentName)}` : undefined;
     // sent and not back: a job id, no video, no blocked/failed file, no refund row for its job
-    const flight = !main && !stop && jf && jobId && !paid.some((l) => l.more.refund || /\bfail/i.test(l.more.costText))
+    const flight = !main && !stop && !cutOff && jf && jobId && !paid.some((l) => l.more.refund || /\bfail/i.test(l.more.costText))
       ? await flightOf(ctx, sent, paid, st?.mtime) : undefined;
     // its full-size jobs still being made: no complete file beside the job file (the Edit page's rule), no refund or
     // failed row for the job; once the file is there the job is done and says nothing
@@ -267,7 +272,7 @@ async function readTakes(
       sent,
       verdict: found.verdict,
       finding: found.finding,
-      stopped: stop?.how,
+      stopped: cutOff ? 'failed' : stop?.how,
       stoppedWhy: stopWhy || undefined,
       id: kind === 'pickup' ? `${prefix} · ${id.replace(/take(\d)/, 'take $1').replace(/-/g, ' ')}` : id,
       path: main ? `${rel}/takes/${under.get(main)}` : undefined,
