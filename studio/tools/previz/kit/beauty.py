@@ -117,7 +117,7 @@ def prepare(lines):
     print('previz kit: beauty %s: %dx%d, %d samples, style %s v%d, %s' % (level, w, h, S.samples, style['id'], style['version'],
           ', '.join('%s %s v%d' % (t, m['cid'], m['version']) for t, m in B.models.items()) or 'no model'))
     put_on(B)
-    left = grey_left(S.sc, S.nf, sorted({F(t0) for _, _, t0, _ in PLAN}))
+    left = grey_left(S.sc, S.nf, {min(max(f, 1), S.nf) for _, _, t0, t1 in PLAN for f in (F(t0), F(t1) - 1)})
     if left:
         raise Refused('grey stand-ins would show in the beauty render, so nothing is rendered:\n%s\nPin a figure\'s model in '
                       'blender/cast.json; give the rest a material of its own, hide it or leave it out' % grey_lines(left))
@@ -131,17 +131,18 @@ def in_picture(layer):
 
 
 def renders(o, scene, frames):
-    """whether an object renders at some frame of the take: its hide_render, keyed or not (by an NLA strip or a driver too)"""
+    """the first frame of the take an object renders at, None for never: its hide_render, keyed or not (by an NLA strip or a
+    driver too)"""
     from .core import fcurve
     ad = o.animation_data
     if ad and (len(ad.nla_tracks) or any(d.data_path == 'hide_render' for d in ad.drivers)):
         for f in range(1, frames + 1):
             scene.frame_set(f)
-            if not o.hide_render: return True
-        return False
+            if not o.hide_render: return f
+        return None
     fc = fcurve(o, 'hide_render')
-    if fc is None or fc.mute: return not o.hide_render
-    return any(fc.evaluate(f) < 0.5 for f in range(1, frames + 1))
+    if fc is None or fc.mute: return None if o.hide_render else 1
+    return next((f for f in range(1, frames + 1) if fc.evaluate(f) < 0.5), None)
 
 
 def is_grey(m):
@@ -171,25 +172,33 @@ def worn(o):
 
 def grey_left(scene, frames, cuts):
     """[(object, name)] of what would render grey (is_grey()): an object, or what an object instances (by a collection, by
-    particles, by geometry nodes), looked at on the frames cuts"""
+    particles, by geometry nodes). Looked at on the frames cuts (each shot's first and last) and on the first frame each
+    object renders at: hidden, a curve has no surface yet and an instancer gives nothing"""
     import bpy
     shown = {o.name: o for vl in scene.view_layers if vl.use for o in in_picture(vl.layer_collection)}
-    shown = {n: o for n, o in shown.items() if renders(o, scene, frames)}
-    out, seen = {}, set()
+    first = {n: renders(o, scene, frames) for n, o in shown.items()}
+    shown = {n: o for n, o in shown.items() if first[n]}
+    itself = lambda o: o.show_instancer_for_render or (o.instance_type == 'NONE' and not len(o.particle_systems))   # (else only its instances)
+    nodes = [(m, m.show_viewport) for o in shown.values() for m in o.modifiers if m.type == 'NODES']
+    out = {}
     def look(owner, o, name):
-        if (owner.name, name, o.type) in seen: return
+        if (owner.name, name) in out or (owner.name, name, o.type) in seen: return
         seen.add((owner.name, name, o.type))
-        if any(is_grey(m) for m in worn(o)): out.setdefault((owner.name, name), (owner, name))
-    for f in cuts:
-        scene.frame_set(f); dg = bpy.context.evaluated_depsgraph_get()
-        for n, o in shown.items():
-            if o.show_instancer_for_render: look(o, o.evaluated_get(dg), n)
-        for it in dg.object_instances:                      # (one object can give several kinds of surface: each comes here)
-            owner = shown.get((it.parent if it.is_instance else it.object).original.name)
-            if owner is None or not (it.is_instance or owner.show_instancer_for_render): continue
-            src = it.object.original                        # (hidden, it still shows by particles and nodes, not by a collection)
-            if it.is_instance and owner.instance_type == 'COLLECTION' and src.hide_render: continue
-            look(owner, it.object, src.name)
+        if any(is_grey(m) for m in worn(o)): out[owner.name, name] = (owner, name)
+    try:
+        for m, _ in nodes: m.show_viewport = m.show_render         # what is looked at is what renders
+        for f in sorted(set(cuts) | {first[n] for n in shown}):
+            scene.frame_set(f); dg = bpy.context.evaluated_depsgraph_get(); seen = set()
+            for n, o in shown.items():
+                if itself(o): look(o, o.evaluated_get(dg), n)
+            for it in dg.object_instances:                  # (one object can give several kinds of surface: each comes here)
+                owner = shown.get((it.parent if it.is_instance else it.object).original.name)
+                if owner is None or not (it.is_instance or itself(owner)): continue
+                src = it.object.original                    # (hidden, it still shows by particles and nodes, not by a collection)
+                if it.is_instance and owner.instance_type == 'COLLECTION' and src.hide_render: continue
+                look(owner, it.object, src.name)
+    finally:
+        for m, was in nodes: m.show_viewport = was
     return list(out.values())
 
 
@@ -241,9 +250,21 @@ def blend_path(mp4, B):
     return mp4[:-4] + '.blend' if B.level == 'final' else os.path.join(os.path.dirname(mp4), '%s-beauty-draft.blend' % B.gen)
 
 
+def bad_frame(frames, n):
+    """the first of the n frames that is missing or cut short (a PNG ends with its IEND chunk), in words; None when all are whole"""
+    for f in range(1, n + 1):
+        p = os.path.join(frames, 'f%04d.png' % f)
+        if not os.path.isfile(p): return 'frame %d of %d is missing' % (f, n)
+        with open(p, 'rb') as fh: fh.seek(max(0, os.path.getsize(p) - 12)); whole = fh.read() == b'\0\0\0\0IEND\xaeB`\x82'
+        if not whole: return 'frame %d of %d is cut short' % (f, n)
+    return None
+
+
 def encode(frames, fps, n, out):
     """the n frames as an mp4 at out (H.264, BT.709 and marked so, for a player to show the colours as rendered); Refused
     when one is missing or damaged (a full disk cuts them short)"""
+    bad = bad_frame(frames, n)
+    if bad: raise Refused(bad)
     r = subprocess.run(['ffmpeg', '-y', '-v', 'error', '-xerror', '-framerate', str(fps), '-start_number', '1', '-i', os.path.join(frames, 'f%04d.png'),
                         '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '18', '-colorspace', 'bt709',
                         '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-movflags', '+faststart', '-f', 'mp4', out],
@@ -267,4 +288,5 @@ def finish(frames, mp4, data, B):
         for p in (mp4 + '.part', js + '.part'):
             if os.path.exists(p): os.remove(p)
         raise Refused('no take was made: %s. The disk has %s free; the frames are kept in %s' % (e, mb(shutil.disk_usage(frames).free), frames))
-    shutil.rmtree(frames)
+    try: shutil.rmtree(frames)
+    except OSError as e: print('previz kit: WARN the take is whole, but its frames could not be deleted (%s): %s' % (e, frames))

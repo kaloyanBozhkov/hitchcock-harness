@@ -35,6 +35,7 @@ GREY, OWN = Mat(kit=True), Mat((0.8, 0.3, 0.1))
 def thing(name, *mats, faces=(0,), parent=None, type='MESH', hidden=False):
     """a stand-in for an object: its name, type, parent, slots and the slot each of its faces uses"""
     o = NS(name=name, type=type, parent=parent, hide_render=hidden, animation_data=None, show_instancer_for_render=True, instance_type='NONE',
+           modifiers=[], particle_systems=[],
            material_slots=[NS(material=m, link='DATA') for m in mats],
            data=NS(materials=list(mats), polygons=[NS(material_index=i) for i in faces], points=[0] * len(faces)))
     o.original = o; o.evaluated_get = lambda dg: o; o.to_mesh = lambda: o.data; o.to_mesh_clear = lambda: None
@@ -127,12 +128,12 @@ class Beauty(unittest.TestCase):
 
     def prepared(self, *argv, objects=(), location=None):
         """prepare() on a stand-in scene of these objects: (B, S), with what the call points saw in self.saw"""
-        self.saw = []
+        self.saw, self.looked = [], []
         scene, bpy = scene_of(layer(*objects))
         with kit_in_blender(list(argv), self.film()) as S, mock.patch.dict(sys.modules, {'bpy': bpy}), \
                 mock.patch.object(beauty, 'put_on', lambda B: self.saw.append((S.sc.render.resolution_x, S.sc.eevee.taa_render_samples))), \
                 contextlib.redirect_stdout(io.StringIO()):
-            S.sc.view_layers, S.sc.frame_set, S.sc.objects = scene.view_layers, scene.frame_set, list(objects)
+            S.sc.view_layers, S.sc.frame_set, S.sc.objects = scene.view_layers, self.looked.append, list(objects)
             S.location = location
             sys.modules['kit.figures'].FIGS['BAKER'] = {}
             return beauty.prepare([{'who': 'BAKER', 'text': 'Hm.', 't': [0.5, 1.0]}]), S
@@ -147,6 +148,7 @@ class Beauty(unittest.TestCase):
                 self.assertEqual((B.level, B.size, B.samples, B.gen, B.fps, B.frames), (argv[1], size, samples, 'S1', 24, 48))
                 self.assertEqual((S.sc.render.resolution_x, S.sc.render.resolution_y, S.sc.eevee.taa_render_samples), (*size, samples))
                 self.assertEqual(self.saw, [(size[0], samples)])                             # set before the call points, called once
+                self.assertEqual(self.looked, [1, 24, 25, 48])                               # for grey: each shot's first and last frame
                 self.assertEqual((B.folder, B.lines[0]['text']), (os.path.join(self.d, 'blocks', 'S1'), 'Hm.'))
                 m = B.models['BAKER']
                 self.assertEqual((m['cid'], m['version'], m['rig'], m['meshes'], os.path.basename(m['dir'])), ('C01', 4, 'rigid_parts', [body], 'v4'))
@@ -216,21 +218,40 @@ class Beauty(unittest.TestCase):
             scene, bpy = scene_of(layer(owner), [NS(is_instance=True, parent=owner, object=src), NS(is_instance=False, parent=None, object=owner)])
             with kit_in_blender([], None), mock.patch.dict(sys.modules, {'bpy': bpy}): return beauty.grey_lines(beauty.grey_left(scene, 24, [1]))
         self.assertEqual([by('COLLECTION'), by('NONE'), by('NONE', src_hidden=True)], ['  host: grain'] * 3)
+        def host(nodes=None, **kw):
+            o = thing('host', GREY); o.modifiers = [nodes] if nodes else []; o.show_instancer_for_render = False
+            for k, v in kw.items(): setattr(o, k, v)
+            scene, bpy = scene_of(layer(o)); self.saw = []
+            scene.frame_set = lambda f: self.saw.append(nodes and nodes.show_viewport)
+            with kit_in_blender([], None), mock.patch.dict(sys.modules, {'bpy': bpy}): return beauty.grey_lines(beauty.grey_left(scene, 24, [1]))
+        # "show instancer" off hides only what instances; nodes are looked at as they render, and left as they were
+        self.assertEqual([host(), host(instance_type='VERTS'), host(particle_systems=[1])], ['  host', '', ''])
+        nodes = NS(type='NODES', show_viewport=False, show_render=True); host(nodes)
+        self.assertEqual((self.saw, nodes.show_viewport), ([True], False))
         self.assertEqual([by('COLLECTION', src_hidden=True), by('NONE', owner_hidden=True)], ['', ''])
 
+    def test_what_shows_between_two_cuts(self):
+        """a grey tube hidden on every shot's first frame: a curve has no surface while it is hidden"""
+        tube = thing('tube', GREY, type='CURVE', hidden=True); own = thing('own', OWN); now = []
+        tube.curve = NS(mute=False, evaluate=lambda f: 0.0 if 4 <= f <= 8 else 1.0)
+        tube.to_mesh = lambda: tube.data if 4 <= now[-1] <= 8 else None
+        scene, bpy = scene_of(layer(tube, own)); scene.frame_set = now.append
+        with kit_in_blender([], None), mock.patch.dict(sys.modules, {'bpy': bpy}): left = beauty.grey_left(scene, 48, [1, 24, 25, 48])
+        self.assertEqual((beauty.grey_lines(left), now), ('  tube', [1, 4, 24, 25, 48]))
+
     def test_what_renders(self):
-        """hide_render over the take: as it is, keyed, or set by an NLA strip or a driver"""
+        """hide_render over the take, the first frame it shows: as it is, keyed, or set by an NLA strip or a driver"""
         curve = lambda shown, mute=False: NS(mute=mute, evaluate=lambda f: 0.0 if f in shown else 1.0)
         o = thing('x'); scene = NS()
         def at(f): o.hide_render = f not in self.shown
         scene.frame_set = at
         with kit_in_blender([], None):
-            for hidden, fc, ad, shown, want in ((False, None, None, (), True), (True, None, None, (), False),
-                                                (True, curve((24,)), None, (), True), (False, curve((25,)), None, (), False),
-                                                (False, curve((), mute=True), None, (), True),
-                                                (False, None, NS(nla_tracks=[1], drivers=[]), (), False), (True, None, NS(nla_tracks=[1], drivers=[]), (24,), True),
-                                                (False, None, NS(nla_tracks=[], drivers=[NS(data_path='hide_render')]), (), False),
-                                                (False, None, NS(nla_tracks=[], drivers=[NS(data_path='location')]), (), True)):
+            for hidden, fc, ad, shown, want in ((False, None, None, (), 1), (True, None, None, (), None),
+                                                (True, curve((20, 24)), None, (), 20), (False, curve((25,)), None, (), None),
+                                                (False, curve((), mute=True), None, (), 1),
+                                                (False, None, NS(nla_tracks=[1], drivers=[]), (), None), (True, None, NS(nla_tracks=[1], drivers=[]), (24,), 24),
+                                                (False, None, NS(nla_tracks=[], drivers=[NS(data_path='hide_render')]), (), None),
+                                                (False, None, NS(nla_tracks=[], drivers=[NS(data_path='location')]), (), 1)):
                 o.hide_render, o.curve, o.animation_data, self.shown = hidden, fc, ad, shown
                 with self.subTest(hidden=hidden, keyed=fc is not None, ad=ad, shown=shown): self.assertEqual(beauty.renders(o, scene, 24), want)
 
@@ -275,14 +296,28 @@ class Beauty(unittest.TestCase):
         def cut(p):
             with open(p % 4, 'r+b') as fh: fh.truncate(os.path.getsize(p % 4) // 2)
         def empty(p): open(p % 6, 'w').close()
-        for spoil in (missing, last, cut, empty):
+        def broken(p):                                              # as long as it was, and ended, but not a picture: ffmpeg's to find
+            with open(p % 2, 'r+b') as fh: fh.seek(45); fh.write(b'\xff' * 20)
+        for spoil, says in ((missing, 'frame 4 of 6 is missing'), (last, 'frame 6 of 6 is missing'), (cut, 'frame 4 of 6 is cut short'),
+                            (empty, 'frame 6 of 6 is cut short'), (broken, 'ffmpeg could not make the mp4')):
             with self.subTest(spoil.__name__):
                 fd, mp4, B = self.frames(); spoil(os.path.join(fd, 'f%04d.png')); left = sorted(os.listdir(fd))
                 with self.assertRaises(beauty.Refused) as e: beauty.finish(fd, mp4, {'take': 1}, B)
-                self.assertRegex(str(e.exception), r'^no take was made: .+ free; the frames are kept in .+frames-1$')
+                self.assertRegex(str(e.exception), r'^no take was made: %s.+ free; the frames are kept in .+frames-1$' % says)
                 self.assertNotIn('\n', str(e.exception))
                 self.assertEqual((os.listdir(self.d), sorted(os.listdir(fd))), (['frames-1'], left))
                 shutil.rmtree(fd)
+
+    def test_an_mp4_with_too_few_frames_is_no_take(self):
+        fd, mp4, B = self.frames(5)
+        with mock.patch.object(beauty, 'bad_frame', lambda *a: None), self.assertRaises(beauty.Refused) as e: beauty.finish(fd, mp4, {'take': 1}, B)
+        self.assertIn('the mp4 has 5 of 6 frames', str(e.exception)); self.assertEqual(os.listdir(self.d), ['frames-1'])
+
+    def test_a_whole_take_whose_frames_stay_is_a_take(self):
+        fd, mp4, B = self.frames(); out = io.StringIO()
+        with mock.patch.object(beauty.shutil, 'rmtree', side_effect=OSError(66, 'Directory not empty')), contextlib.redirect_stdout(out):
+            beauty.finish(fd, mp4, {'take': 1}, B)
+        self.assertIn('WARN the take is whole', out.getvalue()); self.assertTrue(os.path.isfile(mp4))
 
     def test_a_record_that_cannot_be_written_keeps_the_frames(self):
         fd, mp4, B = self.frames()
@@ -303,6 +338,8 @@ class Run(unittest.TestCase):
             for n in [n for n in sys.modules if n == 'kit' or n.startswith('kit.')]: del sys.modules[n]
             from kit import cameras, cast, clips, core, facts, output
             S, B = core.S, sys.modules['kit.beauty']
+            for kind in ('floor', 'figure', 'eye'):                 # what grey_left() knows a stand-in by
+                core.MATS.clear(); core.grey(kind).__setitem__.assert_called_with('kit_grey', True)
             S.film_dir = self.d; S.film = NS(folder=self.d, generation_dir=lambda g: os.path.join(self.d, 'generations', g)); S.gen = 'S1'
             S.outdir = os.path.join(self.d, 'previz', 'S1'); S.nf, S.fps, S.dur, S.sc, S.location, S.reuse = 6, 24, 0.25, mock.MagicMock(), None, None
             S.sc.render.resolution_x, S.sc.render.resolution_y = 48, 86
@@ -359,7 +396,7 @@ class Run(unittest.TestCase):
         out, code, called, saved = self.run_kit('--beauty', 'final', refuse='the floor is grey')
         self.assertEqual((code, saved, self.made()), ('previz kit: S1: the floor is grey', [], []))
         out, code, called, saved = self.run_kit('--beauty', 'final', frames=5)                     # the disk was full for the last frame
-        self.assertRegex(code, r'^previz kit: S1: no take was made: the mp4 has 5 of 6 frames\.')
+        self.assertRegex(code, r'^previz kit: S1: no take was made: frame 6 of 6 is missing\.')
         self.assertNotIn('WROTE', out)
         self.assertEqual(self.made(), ['beauty/frames-1/f%04d.png' % f for f in range(1, 6)])
 

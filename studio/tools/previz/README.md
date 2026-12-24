@@ -476,7 +476,7 @@ A Blender film's own picture: the same scene script, shots and moves as its prev
 - **Nothing grey is rendered.** Before the first picture a run is refused, and the objects named, when something would show
   with one of the kit's greys on its faces or with no material on them: a room, a prop, a figure with no pinned model, a
   grey thing that a collection, particles or geometry nodes repeat. What is hidden for the whole take doesn't count, nor
-  does a slot no face uses.
+  does a slot no face uses. It looks at each shot's first and last frame, and at the first frame each thing shows.
   ```
   previz kit: S1: grey stand-ins would show in the beauty render, so nothing is rendered:
     L01-floor
