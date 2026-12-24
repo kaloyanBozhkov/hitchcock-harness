@@ -215,7 +215,8 @@ PROVED_RANGE = {
                   hand=(0.6, 1.25), thigh=(0.6, 1.1), shin=(0.6, 1.25), foot=(0.6, 1.1)),
     'rounded': dict(hips=(0.7, 1.25), spine=(0.7, 1.1), neck=(0.7, 1.25), head=(0.8, 1.2), uarm=(0.7, 1.25), farm=(0.7, 1.25),
                     hand=(0.7, 1.25), thigh=(0.7, 1.05), shin=(0.7, 1.05), foot=(0.7, 1.1))}
-PROVED_HEIGHTS = {'boxes': dict(default=0.9, least=0.7, most=1.2), 'rounded': dict(default=1.0, least=0.7, most=1.3)}
+PROVED_HEIGHTS = {'boxes': dict(default=0.9, least=0.7, most=1.2), 'rounded': dict(default=1.0, least=0.7, most=1.3),
+                  'received': {'boxes': dict(default=0.9, least=0.8, most=1.1), 'rounded': dict(default=1.0, least=0.8, most=1.2)}}
 PROVED_LEGS = {'boxes': (0.85, 1.1), 'rounded': (0.75, 1.13)}
 
 
