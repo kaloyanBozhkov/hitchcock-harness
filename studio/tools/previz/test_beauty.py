@@ -68,6 +68,9 @@ class Beauty(unittest.TestCase):
         self.assertEqual(seen, [('backdrop', None, None, None), ('style', {'kind': 'colours'}, None, None),
                                 ('faces', {'kind': 'colours'}, {'shader': 'toon'}, None)])
         self.assertEqual((B.background, B.look, B.lipsync), ({'kind': 'colours'}, {'shader': 'toon'}, None))
+        with mock.patch.object(mods['style'], 'apply', lambda B: {'light': object()}), self.assertRaises(beauty.Refused) as e:
+            beauty.put_on(B)                                        # said before a long render, not after it
+        self.assertIn('the look cannot be written in the record', str(e.exception))
 
     def test_each_render_has_its_own_number(self):
         self.assertEqual(beauty.claim(self.d, 'S1'), (1, os.path.join(self.d, 'frames-1')))

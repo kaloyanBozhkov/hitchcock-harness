@@ -29,7 +29,7 @@ One agreement between two of them: a background that should light the scene retu
 
 After the three, nothing grey may be left: an object that would render with one of the kit's greys on it, or with no material,
 is refused by name (grey_left()). Plain Python outside Blender but for what touches the scene: tools/previz/test_beauty.py."""
-import os, re, shutil, subprocess, sys
+import json, os, re, shutil, subprocess
 from types import SimpleNamespace
 from . import cast
 
@@ -86,6 +86,9 @@ def put_on(B):
     from .style import apply as set_look
     from .faces import apply as set_faces
     B.background = set_background(B); B.look = set_look(B); B.lipsync = set_faces(B)
+    for k, v in (('background', B.background), ('look', B.look), ('lipsync', B.lipsync)):    # before the render, not after it
+        try: json.dumps(v)
+        except (TypeError, ValueError) as e: raise Refused('the %s cannot be written in the record: %s' % (k, e))
 
 
 def prepare(lines):
@@ -155,7 +158,7 @@ def claim(d, gen):
 
 def encode(frames, fps, mp4):
     """the frames as mp4 (H.264, BT.709 and marked so, for a player to show the colours as rendered), written whole; the
-    frames are deleted (a 1080p second is some 50 MB of them)"""
+    frames are deleted"""
     part = mp4[:-4] + '.part.mp4'
     subprocess.run(['ffmpeg', '-y', '-v', 'error', '-framerate', str(fps), '-i', os.path.join(frames, 'f%04d.png'),
                     '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '18', '-colorspace', 'bt709',
