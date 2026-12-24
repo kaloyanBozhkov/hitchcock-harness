@@ -386,14 +386,23 @@ What an experiment may spend, and when one of its jobs needs a go card or a stil
 
 ## The Workshop: models for Blender films
 
-The Workshop page (left menu, `/workshop`, and `/workshop/<id>` for one model) shows the library's models outside any film; you answer there in the library's thread. Its buttons are the user's alone: making a model, giving notes, approving, discarding. You never call them, open the page to press them, or write a model's `meta.json`; a hook refuses it, and a yes in the chat is no approval: tell the user the button is on the page (`[Grumpy baker](/workshop/grumpy-baker)` links it).
+The Workshop page (left menu, `/workshop`, and `/workshop/<id>` for one model) shows the library's models outside any film; you answer there in the library's thread. Its buttons are the user's alone: making a model, giving notes, approving, choosing its voice, the go for a paid job, discarding. You never call them, open the page to press them, or write a model's `meta.json`; a hook refuses it, and a yes in the chat is no approval: tell the user the button is on the page (`[Grumpy baker](/workshop/grumpy-baker)` links it).
 
 What reaches you from it, each with what to do in its text:
 
 - `<harness-action kind="new-model" model="<id>" name="…"/>`: the model and its bench are made; send the Modeler for round 1, by the name the message gives (`modeler · <name> · <id>`: the page finds its job by it).
 - `<harness-action kind="model-notes" model="<id>" name="…" v="1" round="2"/>`: the user's notes on v1; send the Modeler for round 2.
 - `<harness-action kind="model-again" …/>`: a round is open and nobody is at work on it. Say first what the last report needs from the user, if anything.
+- `<harness-action kind="model-voices" model="<id>" name="…" round="r1"/>`: the user wants voices to choose from (A character's voice, below).
 - `<harness-action kind="model-discarded" …/>`: stop its Modeler; delete nothing.
+
+**A character's voice.** A character can have a default voice, which every film that casts it gets. The user chooses it on the model's page, from a round of voices made there, from the library, or from the ones it had before.
+
+1. On `model-voices`, pick up to six presets that fit who the character is and what the user said (`tools/voices/fal_tts.py voices` lists them with a word on each). Take ones that differ, so there is a choice; more than one service is fine, each is a quote of its own.
+2. Quote them in the bench with the command the message gives. A quote is free, and it runs nothing: in a bench every job waits for the user's press on its price, on the model's page, whatever `--go` says. Never write an answer into the bench's `review/cards.json`.
+3. When the go comes, run that quote and no other. The voices show on the page by themselves.
+
+Choosing is the user's click there, as approving is; you never write `meta.json` or put a file into the model's `voice/`. Only voices a film can speak in again later can be chosen: presets of the services that are on, a recording Chatterbox copies (`--voice resemble-ai/chatterboxhd/text-to-speech#ref:<a voice made in the bench>`), and a MiniMax clone of a voice made in the bench (`fal_tts.py clone quote`, about €1.45: only when the user asks for one). A voice on Higgsfield cannot. The page says "Not used" of a voice the user did not choose with a click: tell them to listen to it there and choose.
 
 After three rounds the page asks the user how to go on, in your voice. When they come to talk it over, look at the versions and their checks with them; the next round still starts only from the page. The context block has `page="/workshop/<id>"`, the pinned line and one item with the model's folder, its versions with their checks, and what was asked.
 

@@ -1569,6 +1569,7 @@ a library id (lower case, digits and hyphens).
 models/<id>/
   meta.json        the model: name, type, style, its rounds and approvals
   source/          the files as received, for every version
+  voice/           the recordings its default voices need (The default voice, below); written by the app only
   bench/           the model's working film (The bench, below): never a version, never cast, never listed
   v1/              <id>-model-v1.blend, model.json, notes-v1.md, review/ (The review sheet, below), check/ (bench.json,
                    extents.json ...)
@@ -1602,6 +1603,7 @@ A model with an approved v2 and an open round 3 is `draft`, and v2 can still be 
 | `made` | `YYYY-MM-DD` |
 | `rounds` | one or more: `{n, at, by, asked, start?, v?, handed?, sums?, no_sheet?}`. `n` runs 1, 2, 3 …; `at` and `handed` are UTC (`2026-12-21T10:02:11Z`); `by` is `owner` \| `alma`; `asked` is the brief or the notes (1–4000 characters); `start` (`build` \| `generate` \| `refine`) only on round 1. `v`, `handed` and `sums` (each file of the version, `{"review/turntable.mp4": "sha256:<hex>"}`) are set together by `hand-in`, and round `n` hands in `v<n>`. `no_sheet` (1–4000 characters) is why it was handed in without a review sheet: a page shows it in the sheet's place. Only the last round may be open |
 | `approvals` | `{v, at, by: "owner"}` each, possibly none: a handed-in version, not the one the approval before it approved, at or after its hand-in |
+| `voice`, `voices` | optional, a character's only: its default voice, and the ones before it, the latest last (The default voice, below) |
 
 Times never go backwards: each round's `at` and `handed` come after the ones before, and so do the approvals'.
 | `tags`, `note` | optional, as other library entries |
@@ -1643,6 +1645,63 @@ app's word (`castReady` in `src/server/workshop/ready.ts`: the owner's last clic
 those files, and they are as they were handed in).
 **Discard** hides a model from the Workshop's list by the tag `discarded` in its `meta.json` and deletes nothing; only a
 discarded model that was never approved can then be deleted, whole, on a second confirm.
+
+#### The default voice
+
+A character can have a default voice, so that it sounds the same in every film. It belongs to the model and to no
+version: choosing one makes no version, and approving one touches no voice. Only the app writes it (`setVoice`), behind
+the owner's click on the Workshop; there is no command for it. The voice it replaces goes to the end of `voices`.
+
+```json
+"voice": {
+ "voice_id": "fal:elevenlabs/tts/eleven-v4#Roger", "voice_type": "fal", "model": "ElevenLabs v4",
+ "fal": {"endpoint": "elevenlabs/tts/eleven-v4", "voice": "Roger", "settings": {"stability": 0.5}},
+ "preview": "voice/grumpy-baker-voice-1.mp3", "f0": 112.4, "seconds": 13.1,
+ "source": "Workshop voice round r1, option 2", "at": "2026-12-24T10:00:00Z", "by": "owner"
+},
+"voices": []
+```
+
+| Key | Rule |
+|---|---|
+| `voice_id` | `fal:<endpoint>#<voice>`, always what the `fal` block says; `voice_type` is `fal` |
+| `model` | the service's label, as `voices/cast.json` has it |
+| `fal.voice` | a preset's name; a clone's id; or `ref:voice/<file>`, the recording Chatterbox copies |
+| `fal.settings` | plain values under the service's own keys (`tools/voices/fal_voices.json`), `{}` for its defaults |
+| `fal.clone_of` | a clone's only: the clip it was made from. fal deletes a clone 7 days after its last use, and then it is cloned again from this |
+| `preview` | its recording |
+| `f0`, `seconds` | its pitch in Hz and its length, or `null` |
+| `source`, `at`, `by` | where it came from, when it was chosen (UTC), `owner` |
+| `note` | optional: the owner's words |
+
+Every file is a path from the model's folder, in `voice/`, named `<id>-voice-<k>` with `-copied` or `-cloned` for the
+other two; none is ever overwritten or deleted. Which voices may be one: a preset of a service that is on, a copied
+recording, and a clone that has its clip (`src/server/workshop/voice.ts`). `check` holds the shape and wants the files
+there; `fixtures/model-states.json` has it for both languages.
+
+**What a film gets** is `preset_of` here and `presetOf` in the app, the same object, `null` until a version is approved:
+
+```json
+{"v": 3, "style": {"id": "cute", "version": 2}, "height": 1.1, "rig": {"kind": "auto_weights", "map": null},
+ "face": {"mouth": "texture", "blink": "texture"}, "voice": {"voice_id": "…"}, "castable": true}
+```
+
+It says what the files say. Whether they may be used is the app's `castReady(id)` (`src/server/workshop/ready.ts`), which
+whatever casts a model (#39) asks first:
+
+```json
+{"v": 3, "ready": true, "voice": {"value": {"voice_id": "…"}, "use": false, "noClick": true, "why": "This is not the voice you chose last with your own click."}}
+```
+
+- `ready` is about the version alone. `voice.use` is about the voice alone: `true` only when the owner's last click was for
+  this voice, its settings and its recordings as they are now, and its service is on.
+- `ready` and not `voice.use`: cast the version and give the film no voice; it runs its own voice round. `voice.why` is the
+  line to show, `voice.value` is `null` when there is no voice at all.
+- With `voice.use`, the film copies `preview` (and the file of a `ref:`, or `clone_of`) into its own `voices/options/`,
+  points `fal.voice` or `fal.clone_of` at the copies, and records `voice_id`, `model`, `fal` with its settings and `source`
+  in `voices/cast.json`. From then on it is the film's own, and an override of one film or scene (#117) changes nothing
+  here. A newer default shows as a `voice` whose `voice_id`, `settings` or `at` differ from what the film was cast with, so
+  keep `at` with the copy.
 
 #### The review sheet
 
@@ -1730,7 +1789,7 @@ external rig's own weights, a hand that cannot reach) or `reported` (held to no 
 joint, at rest and in the joint test. Names are the same in every version, so two versions compare by `name`.
 
 **The talking test** (`review/talk.mp4`: one line in the model's default voice, its mouth moving) waits for lip-sync (#21,
-#22) and the default voice. `review_sheet.py`'s `talk()` is its place; its item is in every index already.
+#22); the voice is `meta.json`'s `voice`. `review_sheet.py`'s `talk()` is its place; its item is in every index already.
 
 #### The bench
 
@@ -1756,7 +1815,7 @@ as `kind: character`, so publish refuses a prop's.
   - `spend.md`, its fal jobs' rows, and `voices/spec.py`, with `C01`'s candidate text for a voice round.
 
   The bench is never in `films.txt`, the Films page or the Library page, never cast and never released; `model.py
-  check <id>` leaves it out (it checks the `v<N>/` folders), and the app neither lists nor serves its files. A bench
+  check <id>` leaves it out (it checks the `v<N>/` folders), and the app shows of it only the paid jobs that wait for a go and the voices of its voice rounds. A bench
   that is a symbolic link, or a file, is refused: it lives inside the model's folder. Blender MCP's guard lets the
   library thread use it (its folders are `studio/scratch.nosync/` and `<library>/models/`).
 - `model.py publish <id> --bench-version <k>`: copies bench `C01` v`<k>` into the model's open version `v<n>/` (made

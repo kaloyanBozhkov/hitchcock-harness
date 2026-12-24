@@ -12,12 +12,14 @@ import { contentTypeOf, limited, MediaError, type Resolved } from '../media';
 import { STUDIO_MISSING, studioDir } from '../config';
 import { blenderHere } from '../blenderSettings';
 import { HARNESS_ROOT } from '../recipes';
+import { falSettings, type FalSettings } from '../fal';
 import { clicks, voiceClicks, type ApprovalLine } from './click';
+import { paidJobs, type PaidJob } from './jobs';
 import { readyOf, type Ready } from './ready';
 import { capped } from './rounds';
 import { voiceView, type WorkshopVoice } from './voice';
 import { runInPlace } from '../films/optional';
-import { gateResult, HEIGHT_MAX, HEIGHT_MIN, type Gate, type Heights, type Measure } from '../../lib/workshop';
+import { gateResult, HEIGHT_MAX, HEIGHT_MIN, type Gate, type Heights, type Measure, type Start } from '../../lib/workshop';
 
 export interface SheetFile { file: string; kind: 'image' | 'video'; label: string; w?: number; h?: number; poster?: string }
 export interface SheetItem { key: string; title: string; files: SheetFile[]; missing?: string }
@@ -29,7 +31,8 @@ export interface VersionStats {
   imported?: number;
   budget?: number;
   materials?: number;
-  madeFrom?: { kind: string; service?: string; cost?: string };
+  /** `on`: what it was built on, when it was built on another model: that one's kind, or "grumpy-baker v2". */
+  madeFrom?: { kind: string; service?: string; cost?: string; on?: { kind: string; model?: string } };
   cost?: { eur: number; cap: number };
 }
 export interface WorkshopVersion {
@@ -82,7 +85,12 @@ export interface WorkshopRow {
   notReady?: string;
   /** The newest version was handed in after the last approval, or nothing is approved: it is the owner's turn. */
   waits: boolean;
+  /** Paid jobs that wait for the owner's go. */
+  paid?: number;
 }
+/** What a generated start costs a try, from words and from a picture, by the endpoints that are on; `why` it cannot be
+ *  made here. The real price is on the quote card of each try. */
+export interface GenerateStart { text?: { eur: number; service: string }; image?: { eur: number; service: string }; checked?: string; why?: string }
 /** A style of the New model form, with the heights its hand-made characters pass at when they are known. */
 export interface ModelStyle { id: string; name: string; heights?: Heights }
 export interface WorkshopList {
@@ -92,6 +100,7 @@ export interface WorkshopList {
   /** Models whose files cannot be read, by their folders' names. */
   unreadable: string[];
   styles: ModelStyle[];
+  generate: GenerateStart;
   /** Why no model can be made or changed now, in plain words; absent when one can. */
   blocked?: string;
   note?: string;
@@ -116,6 +125,10 @@ export interface WorkshopView {
   versions: WorkshopVersion[];
   /** The round being made: its version, what was asked and since when. */
   open?: { v: number; round: number; asked: string; by: 'owner' | 'alma'; at: string };
+  /** What its first round started from. */
+  start: Start;
+  /** The paid jobs that wait for the owner's go, each with its price (jobs.ts). */
+  paid: PaidJob[];
   /** What a film gets, and whether it may (ready.ts). */
   preset?: ModelPreset & Ready;
   /** Its default voice and what can be chosen instead (voice.ts); a prop has none. */
@@ -203,6 +216,9 @@ function gatesOfRecord(record: Loose): Gate[] {
 function statsOf(s: Loose): VersionStats {
   const polys = obj(s.polys);
   const from = obj(s.provenance);
+  const base = obj(from.base);
+  const under = str(obj(base.provenance).kind);
+  const model = /^library:(.+)@(v\d+)$/.exec(str(base.ref) ?? '');
   const paid = obj(from.cost);
   const cost = obj(s.cost);
   const eur = num(cost.eur);
@@ -210,7 +226,7 @@ function statsOf(s: Loose): VersionStats {
   const kind = str(from.kind);
   return {
     height: num(s.height), triangles: num(polys.triangles), imported: num(polys.imported), budget: num(polys.budget), materials: Array.isArray(s.materials) ? s.materials.length : undefined,
-    ...(kind ? { madeFrom: { kind, service: str(from.service), ...(num(paid.amount) !== undefined ? { cost: `${num(paid.amount)!.toFixed(2)} ${str(paid.currency) ?? ''}`.trim() } : {}) } } : {}),
+    ...(kind ? { madeFrom: { kind, service: str(from.service), ...(num(paid.amount) !== undefined ? { cost: `${num(paid.amount)!.toFixed(2)} ${str(paid.currency) ?? ''}`.trim() } : {}), ...(under ? { on: { kind: under, ...(model ? { model: `${model[1]} ${model[2]}` } : {}) } } : {}) } } : {}),
     ...(eur !== undefined && cap !== undefined ? { cost: { eur, cap } } : {}),
   };
 }
@@ -273,12 +289,14 @@ async function rowOf(m: ModelEntry, pressed: ApprovalLine[]): Promise<WorkshopRo
   const round = newest && m.meta.rounds.find((r) => r.v === newest.v);
   const v = newest && round ? await versionOf(m, newest, round) : undefined;
   const pictures = v?.items?.flatMap((i) => i.files).filter((f) => f.kind === 'image') ?? [];
+  const paid = isDiscarded(m.meta) ? 0 : (await paidJobs(m)).length;
   const picture = (pictures.find((f) => f.label === 'front') ?? pictures[0])?.file;
   return {
     id: m.meta.id, name: m.meta.name, type: m.meta.type, style: m.meta.style, status: m.status, rounds: m.meta.rounds.length, at: last.handed ?? last.at,
     asked: m.meta.rounds[0].asked, approved: m.approved, waits: waitsFor(m), ...(ready?.why ? { notReady: ready.why } : {}),
     ...(v ? { v: v.v, gates: v.gates?.map(({ title, result }) => ({ title, result })) } : {}),
     ...(v && picture ? { picture: `v${v.v}/review/${picture}` } : {}),
+    ...(paid ? { paid } : {}),
   };
 }
 
@@ -309,6 +327,18 @@ export async function modelStyles(heights: string = path.join(studioDir(), 'tool
   return [...found.values()];
 }
 
+/** What a generated start would cost, by the fal settings as they are now (the tools' own: ../fal.ts). */
+export function generateStart(f: FalSettings = falSettings()): GenerateStart {
+  const of = (kind: string) => {
+    const e = f.endpoints.find((x) => x.kind === kind && x.isDefault);
+    return e?.usd === undefined ? undefined : { eur: e.usd * f.eurPerUsd, service: e.label, checked: e.checked };
+  };
+  const [text, image] = [of('3d-text'), of('3d-image')];
+  const checked = [text?.checked, image?.checked].filter(Boolean).sort()[0];
+  const why = !f.keySet ? 'It needs a key of fal.ai, the service that makes them. Settings, Services says how to add one.' : !text && !image ? 'No service that makes models is switched on. Settings, Services lists them.' : undefined;
+  return { ...(text ? { text: { eur: text.eur, service: text.service } } : {}), ...(image ? { image: { eur: image.eur, service: image.service } } : {}), ...(checked ? { checked } : {}), ...(why ? { why } : {}) };
+}
+
 export async function workshopList(): Promise<WorkshopList> {
   const root = modelsRoot();
   const [models, bad, styles, up, pressed] = await Promise.all([listModels(), unreadableModels(), modelStyles(), libraryReachable(), clicks()]);
@@ -317,7 +347,7 @@ export async function workshopList(): Promise<WorkshopList> {
   const rows = read.flatMap(({ row, off }) => (row ? [{ row, off }] : []));
   const unreadable = [...bad, ...read.filter((r) => !r.row).map((r) => r.id)];
   const blocked = up ? blockedWhy() : STUDIO_MISSING;
-  return { root, models: rows.filter((r) => !r.off).map((r) => r.row), discarded: rows.filter((r) => r.off).map((r) => r.row), unreadable, styles, ...(blocked ? { blocked } : {}), ...(up ? {} : { note: STUDIO_MISSING }) };
+  return { root, models: rows.filter((r) => !r.off).map((r) => r.row), discarded: rows.filter((r) => r.off).map((r) => r.row), unreadable, styles, generate: generateStart(), ...(blocked ? { blocked } : {}), ...(up ? {} : { note: STUDIO_MISSING }) };
 }
 
 export async function viewOf(m: ModelEntry): Promise<WorkshopView> {
@@ -334,6 +364,7 @@ export async function viewOf(m: ModelEntry): Promise<WorkshopView> {
     capped: capped(m), waits: waitsFor(m), jobs: await jobsOf(m),
     versions: versions.reverse(),
     ...(m.status === 'draft' ? { open: { v: m.lockedThrough + 1, round: last.n, asked: last.asked, by: last.by, at: last.at } } : {}),
+    start: m.meta.rounds[0].start ?? 'build', paid: isDiscarded(m.meta) ? [] : await paidJobs(m),
     ...(preset ? { preset: { ...preset, ...ready } } : {}), ...(m.meta.type === 'character' ? { voice: await voiceView(m, await voiceClicks()) } : {}), discarded: isDiscarded(m.meta), deletable: deletable(m.meta), ...(blocked ? { blocked } : {}),
     source: (await fs.readdir(path.join(m.dir, 'source')).catch(() => [] as string[])).filter((n) => !n.startsWith('.')).sort(),
   };

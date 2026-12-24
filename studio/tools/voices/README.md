@@ -55,8 +55,14 @@ then run after its go with `fal_tts.py run --quote <QID>`. A Higgsfield-voiced f
   `run` records each through `hf_candidates.py`'s add: `kind` and `voice_type` `fal`, `voice_id`
   `fal:<endpoint>#<voice>`, a `fal` block (`endpoint`, `voice`, `settings`).
 - `pick.py <CID> <N>` on a fal option copies the id, the type, the `fal` block and the endpoint's label (as `model`) into
-  `cast.json`; `--voice-id fal:… --voice-type fal` records one from the library (never a `#ref:` voice). The settings do
-  not travel through the library: a fal voice reused on another film speaks with the endpoint's own settings.
+  `cast.json`; `--voice-id fal:… --voice-type fal` records one from the library (never a `#ref:` voice). A pick
+  saved to the library keeps its settings there (`voice.settings`), and a model's default voice takes them, but `--voice-id`
+  does not: a fal voice reused on another film speaks with the endpoint's own settings.
+- In a library model's bench (`FILM=<library>/models/<id>/bench`, one character, `C01`) a round makes the voices its owner
+  chooses the default from, on the model's Workshop page. There is no script lock there, so every quote waits for the go
+  on its card, whatever `--go` says, and a clone's first words are quoted on a card of their own. The page runs `pick.py
+  C01 <N>` in the bench at the choice; the default voice itself is `meta.json`'s, with its settings
+  (`tools/blender/README.md`, The default voice).
 - `clone quote <CID> --from <file>`: a MiniMax clone of a candidate in `voices/options.json`, or of a library voice
   picked into `voices/options/`, of 10 s or more (never a recording of a person; `clone_source()` is that rule), then its first words in MiniMax Speech 2.8 HD as an option
   (`fal.clone_of`, `fal.clone_quote`). A Chatterbox candidate copies a file with `--voice …#ref:<file>`.

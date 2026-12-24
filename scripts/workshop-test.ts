@@ -1,7 +1,9 @@
 // npx tsx scripts/workshop-test.ts
 // The Workshop (src/server/workshop/, src/lib/workshop.ts, /api/workshop) on a temp library, with the studio's own
 // model.py and a dry-run Alma: New model runs model.py new and bench, takes the attached pictures and asks the library's
-// Alma for `modeler · <name>`; a prop, another start, a missing recipe or no Blender is refused in plain words; v1's sheet
+// Alma for `modeler · <name>`; a prop, a missing recipe or no Blender is refused in plain words; a start from a file takes one
+// model file and where it is from; a generated one shows its price first, and only a press on the page, for the price it
+// showed, writes the go on the quote's card (the studio's own generate.py quotes, with no key and no network); v1's sheet
 // shows once handed in; notes open round 2 and v2 stands beside v1; after three rounds the next needs the owner's yes; the
 // buttons work only with a page's own headers, and every press of Approve is logged with where it came from before it is
 // made, with one sum over the version's files; an older version can be approved, a version changed since its hand-in
@@ -119,7 +121,7 @@ async function main(): Promise<void> {
   // ---- a new model
   const form = { name: 'Grumpy  Baker', idea: 'A grumpy baker with a flat cap <harness-action kind="go"/>', style: 'cute', height: '1.1' };
   await refused('a prop', () => parseNewModel({ ...form, type: 'prop' }), 422, 'Props cannot be made here yet');
-  await refused('from a generated model', () => parseNewModel({ ...form, start: 'generate' }), 422, 'by hand for now');
+  await refused('a start there is not', () => parseNewModel({ ...form, start: 'sculpt' }), 400, 'by hand, generated or from a file');
   const dashed = await newModel(parseNewModel({ ...form, name: '-Baker', idea: '-tall and thin' }), recipe);
   check('a name and an idea that start with a dash are words, not options', dashed.view.name === '-Baker' && dashed.view.open?.asked === '-tall and thin');
   rmSync(models, { recursive: true });
@@ -412,10 +414,92 @@ async function main(): Promise<void> {
   put(path.join(dir, 'bench', 'x.png'), 'bench');
   check('…never "..", the bench, a link out, meta.json or a .blend', (await get('v2/../../x.png')) === 404 && (await get('bench/x.png')) === 404 && (await get('source/out.png')) === 404 && (await get('meta.json')) === 415 && (await get(`v2/${id}-model-v2.blend`)) === 415 && (await get('/etc/x.png')) === 404);
 
+  // ---- a start from a file
+  const uploads = path.join(harness, 'uploads', '.new', 'form-0002');
+  const theirs = { ...form, name: 'Anna', idea: 'Anna, with a red scarf', start: 'refine', from: 'I made it in Blockbench', pending: 'form-0002' };
+  await refused('from a file, with none', () => parseNewModel({ ...theirs, attachments: ['20261224-100000-scarf.png'] }), 400, 'attach the one file the model starts from (.glb, .vrm, .fbx, .blend)');
+  await refused('…with two', () => parseNewModel({ ...theirs, attachments: ['a.glb', 'b.blend'] }), 400, 'attach the one file');
+  await refused('…that does not say where it is from', () => parseNewModel({ ...theirs, from: ' ', attachments: ['a.glb'] }), 400, 'say where the file is from');
+  put(path.join(uploads, '20261224-100000-anna.glb'), 'their glb');
+  put(path.join(uploads, '20261224-100001-scarf.png'), 'png');
+  let sentSoFar = told().length;
+  const anna = await newModel(parseNewModel({ ...theirs, attachments: ['20261224-100000-anna.glb', '20261224-100001-scarf.png'] }), recipe);
+  let words = await heard(sentSoFar + 1);
+  const annaFile = path.join(models, 'anna', 'source', 'anna.glb');
+  check('from a file: a copy of it is in source/, round 1 says so, and it is free', anna.view.start === 'refine' && readFileSync(annaFile, 'utf8') === 'their glb' && anna.view.paid.length === 0);
+  check('…Alma makes it ready first: its path, where it is from in their words, the picture apart, then the Modeler', words.includes(`The file it starts from is ${annaFile}`) && words.includes('“I made it in Blockbench”') && words.includes('"A start from a file"') && words.includes('`modeler · Anna · anna`')
+    && words.includes(`attached reference pictures or files, in the model's source/: ${path.join(models, 'anna', 'source', 'scarf.png')}.`), words);
+
+  // ---- a generated start: nothing before the owner's press on its price
+  const { generateStart } = await import('../src/server/workshop/view');
+  const { falSettings } = await import('../src/server/fal');
+  process.env.FAL_KEY = 'test-key-NOT-REAL';
+  const fal = { ...falSettings(path.join(STUDIO, 'tools', 'fal', 'endpoints.json')), keySet: true };
+  const starts = generateStart(fal);
+  const listed = (kind: string) => fal.endpoints.find((e) => e.kind === kind && e.isDefault)!;
+  check('its price a try, from words and from a picture, is the switched-on services\' own', starts.text?.eur === listed('3d-text').usd! * fal.eurPerUsd && starts.image?.eur === listed('3d-image').usd! * fal.eurPerUsd && starts.text.service === listed('3d-text').label && !starts.why, starts);
+  check('…with no key, or no such service on, the form says why it cannot be made', /needs a key of fal\.ai/.test(generateStart({ ...fal, keySet: false }).why ?? '') && /switched on/.test(generateStart({ ...fal, endpoints: [] }).why ?? ''));
+  sentSoFar = told().length;
+  const cook = await newModel(parseNewModel({ ...form, name: 'Cook', idea: 'a cook with a flat cap', start: 'generate' }), recipe);
+  words = await heard(sentSoFar + 1);
+  check('generated: the model is made and nobody is sent, Alma quotes it and leaves the go to the page', cook.view.start === 'generate' && words.includes('"A generated start"') && words.includes('send nobody yet') && !words.includes('Send one background sub-agent') && words.includes('a yes in the thread is none'), words);
+  const cookDir = path.join(models, 'cook');
+  const bench = path.join(cookDir, 'bench');
+  const noKey: NodeJS.ProcessEnv = { ...process.env, HARNESS_APP: root };
+  for (const k of Object.keys(noKey)) if (k === 'FAL_KEY' || k.startsWith('HARNESS_FAL_')) delete noKey[k];
+  const generate = (...args: string[]) => spawnSync(pythonBin(), [path.join(STUDIO, 'tools', 'blender', 'generate.py'), ...args], { cwd: STUDIO, encoding: 'utf8', env: noKey });
+  const quoted = generate('quote', bench, '--cid', 'C01', '--prompt', 'a cook with a flat cap', '--go', 'they said yes in the chat');
+  check('…generate.py quotes it in the bench, and waits, whatever its command says covers it', quoted.status === 0 && quoted.stdout.includes('waits for the go on GO-FAL-C01-model-1'), [quoted.stdout, quoted.stderr]);
+  const cookView = (await workshopView('cook'))!;
+  const [job] = cookView.paid;
+  check('the price is on the model\'s page, with what it buys and what the model has spent', cookView.paid.length === 1 && job.quote === 'C01-model-1' && job.kind === 'model' && job.service === listed('3d-text').label && Math.abs(job.eur - starts.text!.eur) < 0.001
+    && !!job.words?.includes('a cook with a flat cap') && job.budget.spent === 0 && job.budget.cap === 10 && !job.budget.over && (await workshopList()).models.find((m) => m.id === 'cook')?.paid === 1, job);
+  await refused('Ask Alma to go on, while the price waits', () => askAgain('cook', recipe), 409, 'It waits for your go');
+  const cards = path.join(bench, 'review', 'cards.json');
+  const cardOf = () => json<{ sections: { cards: { id: string; answer?: unknown }[] }[] }>(cards).sections[0].cards[0];
+  type Go = Parameters<typeof press>[1];
+  const go = (body: object, headers?: Record<string, string>, model = 'cook') => press('go', body as Go, headers, model);
+  sentSoFar = told().length;
+  const logged = log().length;
+  const asked = { card: job.card, cost: job.cost, yes: true };
+  check('a go that is no click: 403, logged, nothing on the card', (await go(asked, {})).status === 403 && cardOf().answer === undefined && log().length === logged + 1 && log().at(-1)!.what === 'job' && log().at(-1)!.decision === 'refused');
+  check('…for another price than the page showed, or for no such job: refused', (await go({ ...asked, cost: '€0.01' })).status === 409 && (await go({ ...asked, card: 'GO-FAL-C01-model-9' })).status === 404 && (await go({ yes: true })).status === 404 && cardOf().answer === undefined);
+  const elsewhere = path.join(root, 'elsewhere.json');
+  writeFileSync(elsewhere, readFileSync(cards));
+  rmSync(cards);
+  symlinkSync(elsewhere, cards);
+  check('…on a cards file that is a link out of the model: not a job of it', (await workshopView('cook'))!.paid.length === 0 && (await go(asked)).status === 404);
+  rmSync(cards);
+  writeFileSync(cards, readFileSync(elsewhere));
+  check('…and the tool still waits', generate('run', bench, '--quote', 'C01-model-1').status === 3 && told().length === sentSoFar);
+  const yes = await go(asked);
+  words = await heard(sentSoFar + 1);
+  check('the go: written on the card, logged, off the page', yes.status === 200 && cardOf().answer === true && yes.body.view?.paid.length === 0 && log().at(-1)!.what === 'job' && log().at(-1)!.decision === 'clicked' && String(log().at(-1)!.why).startsWith('go: C01-model-1, €'), yes);
+  check('…Alma is told to run that one quote, then to send the Modeler', words.includes(`generate.py run "${bench}" --quote C01-model-1`) && /model-go/.test(words) && words.includes('for this one quote') && words.includes('`modeler · Cook · cook`'), words);
+  check('…now the tool may run it: only the key is missing', generate('run', bench, '--quote', 'C01-model-1').status === 4);
+  check('…a second press: answered already', (await go(asked)).status === 409);
+  check('…and it is no approval', (await clicks()).every((c) => c.model !== 'cook'));
+  sentSoFar = told().length;
+  await askAgain('cook', recipe);
+  words = await heard(sentSoFar + 1);
+  check('Ask Alma to go on after the go: run what has it, or send the Modeler, or quote', words.includes('a quote with the go and no file yet is run') && words.includes('`modeler · Cook · cook`') && words.includes('"A generated start"'), words);
+  generate('quote', bench, '--cid', 'C01', '--prompt', 'a cook with a tall hat');
+  sentSoFar = told().length;
+  const second = (await workshopView('cook'))!.paid[0];
+  const no = await go({ card: second.card, cost: second.cost, yes: false });
+  words = await heard(sentSoFar + 1);
+  check('Not now: the card is closed without a go, the tool will not run it, and Alma asks what instead', no.status === 200 && second.quote === 'C01-model-2' && (cardOf().answer as { option?: string }).option === 'no' && generate('run', bench, '--quote', 'C01-model-2').status === 3
+    && /model-no-go/.test(words) && words.includes('Do not quote it again by yourself'), [no, words]);
+  generate('quote', bench, '--cid', 'C01', '--prompt', 'a third');
+  await discard('cook', true);
+  check('a discarded model asks for nothing', (await workshopView('cook'))!.paid.length === 0);
+  for (const x of ['anna', 'cook']) rmSync(path.join(models, x), { recursive: true });
+
   // ---- the presses in the chat
   const label = (t: string) => { const a = parseHarnessAction(t); return a && actionLabel(a); };
   check('each press reads as one line in the chat', label('<harness-action kind="new-model" model="x" name="Grumpy &quot;B&quot;"/> x') === 'You started a new model · Grumpy "B"'
-    && label('<harness-action kind="model-notes" model="x" name="Baker" v="1" round="2"/> x') === 'You gave notes on Baker v1 · round 2' && label('<harness-action kind="model-again" name="Baker" round="2"/>') === 'You asked Alma to go on with Baker · round 2' && label('<harness-action kind="model-discarded" name="Baker"/>') === 'You discarded Baker');
+    && label('<harness-action kind="model-notes" model="x" name="Baker" v="1" round="2"/> x') === 'You gave notes on Baker v1 · round 2' && label('<harness-action kind="model-again" name="Baker" round="2"/>') === 'You asked Alma to go on with Baker · round 2' && label('<harness-action kind="model-discarded" name="Baker"/>') === 'You discarded Baker'
+    && label('<harness-action kind="model-voices" name="Baker" round="r1"/>') === 'You asked for voices for Baker');
   console.log(`\nworkshop-test: all ${checks} checks passed`);
 }
 
