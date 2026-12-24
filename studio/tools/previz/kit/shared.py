@@ -147,8 +147,8 @@ def ensure(lid, force=False):
         ok, old2 = fresh()
         if ok:
             print('previz kit: %s shared file was built by another run while this one waited' % lid); return path, st, False
-        if _beauty(): sys.exit('previz kit: the %s shared file is missing or out of date, and a beauty run does not build it (its figures '
-                               'would be the models, in the previz\'s own file): run the scene\'s previz first' % lid)
+        if _beauty(): sys.exit('previz kit: a scene with location(\'%s\') cannot be a beauty run yet, and a beauty run never builds the shared '
+                               'file (its figures would be the models, in the previz\'s own file)' % lid)
         why = 'rebuild asked' if force else saved.what_changed(old2 or old, st)
         print('previz kit: %s shared file %s (%s): building it once' % (lid, 'missing' if not os.path.exists(path) else 'out of date', why), flush=True)
         _build(lid, path, st)

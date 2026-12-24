@@ -458,27 +458,34 @@ A Blender film's own picture: the same scene script, shots and moves as its prev
 .venv/bin/python tools/previz/blender_run.py $FILM/previz/scenes/S1.py -- --film $FILM --beauty final
 ```
 - **Size and samples:** `draft` is 480p and `final` 1080p (the short side), with the film's style's `samples_draft` or
-  `samples_final`. `--res` and `--samples` win. The film needs its frozen style (`tools/blender/style.py copy`).
+  `samples_final`. `--res` (an even number) and `--samples` win. The film needs its frozen style (`tools/blender/style.py copy`).
 - **What it writes,** all in `previz/<G>/beauty/`: `<G>-beauty-<n>.mp4` (H.264, BT.709, no sound yet) and its `.json`,
-  `<G>-beauty.blend`, `<G>-facts.json`, and `check/` for `--check` and `--mannequin`. Its last line is `WROTE <the mp4>`. The
-  frames are deleted once the mp4 is made. Each run takes the next number, two at the same time too.
+  the `.blend`, `<G>-facts.json`, and `check/` for `--check` and `--mannequin`. Its last line is `WROTE <the mp4>`. Each run
+  takes the next number, two at the same time too. A final keeps the scene it came from, `<G>-beauty-<n>.blend`; the drafts
+  share `<G>-beauty-draft.blend`, and `--check` saves none.
+- **The frames** (`frames-<n>/`) are deleted only when the mp4 has every one of them and the record is written. When a frame
+  is missing or damaged (a full disk), no take is made: the run stops with one line and exit 1, and the frames stay. A run
+  is refused before it renders when the disk hasn't room for its frames, uncompressed. A run that was stopped leaves its
+  frames; the next one names the folder and its size.
 - **What it leaves alone:** the previz takes, facts, `.blend`, boards and plates, and the generation's shots file. No tool and
   no page takes a beauty render for a previz take: they read `<G>-previz-take-<n>` in `previz/<G>/` itself.
 - **The record** has the previz take json's shape, so `tools/blender/dialogue.py --from <beauty json>` reads it, and a
   `beauty` block: `level`, `style` (`id`, `version`), `cast` (`{TAG: {cid, version, rig}}`), `background`, `look`, `lipsync`
-  (`{mode, cues}`), `samples`, `size` and `render_s` (the frames' seconds). `style`, `cast` and `lipsync` are as
-  `record_sent.py --settings` takes them. `built_from` holds the scene's files as they were for this run.
+  (`{mode, cues}`), `samples`, `size`, `render_s` (the frames' seconds) and `blend` (film-relative). `style`, `cast`,
+  `lipsync` and `blend` are as `record_sent.py --settings` takes them. `built_from` holds the scene's files as they were for this run.
 - **Nothing grey is rendered.** Before the first picture a run is refused, and the objects named, when something would show
-  with one of the kit's greys on it or with no material: a room, a prop, a figure with no pinned model. What is hidden for
-  the whole take doesn't count.
+  with one of the kit's greys on its faces or with no material on them: a room, a prop, a figure with no pinned model, a
+  grey thing that a collection, particles or geometry nodes repeat. What is hidden for the whole take doesn't count, nor
+  does a slot no face uses.
   ```
   previz kit: S1: grey stand-ins would show in the beauty render, so nothing is rendered:
     L01-floor
     CASE: CASE-box
     ANNA: ANNA-skull, ANNA-face, ANNA-jaw, ANNA-chin and 42 more
   ```
-  `--facts` and `--project` render nothing, so they work on such a scene. A location's shared file is never built by a
-  beauty run (its figures would be the models, in the previz's own file): run the scene's previz first.
+  `--facts` and `--project` render nothing, so they work on such a scene.
+- **Not yet: a scene with `location()`.** A location's shared file brings its figures in grey, pinned or not, so such a scene
+  is refused with that reason, and a beauty run never builds the file. Build a scene for a beauty run without it.
 
 `examples/beauty/g_line.py` is the smallest scene that runs both ways.
 
