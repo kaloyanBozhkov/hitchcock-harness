@@ -24,11 +24,11 @@ BLINKS = (0.35, 2.3, 4.3)
 
 # wide, close: the frame's width in m at the first and last frame; top: the share of the frame above the head
 LOOKS = {
-    'cute': dict(wide=0.47, close=0.415, top=0.11, key=2.1, fill=0.5, rim=2.6, world=0.42, soft=25, rough=0.7,
+    'cute': dict(wide=0.42, close=0.37, top=0.075, key=2.5, fill=0.7, bounce=0.6, rim=3.0, world=0.5, soft=25, rough=0.7, yaw=8, tilt=1, glint=0.0042,
                  key_rgb=(1, 0.95, 0.9), world_rgb=(0.86, 0.84, 1.0), rim_rgb=(0.85, 0.93, 1), mouth=1.3, blur=16, pixel=0,
                  wall=((0.42, 0.67, 0.72), (0.60, 0.78, 0.78)), wood=(0.80, 0.55, 0.48), bread=(0.93, 0.70, 0.45), glow=(1.0, 0.88, 0.70)),
-    'blocky': dict(wide=0.40, close=0.345, top=0.13, key=2.6, fill=0.5, rim=2.4, world=0.42, soft=2, rough=1.0,
-                   key_rgb=(1, 0.96, 0.9), world_rgb=(0.85, 0.9, 1.0), rim_rgb=(0.9, 0.95, 1), mouth=1.15, blur=1.5, pixel=20,
+    'blocky': dict(wide=0.365, close=0.32, top=0.10, key=2.5, fill=0.5, bounce=0.4, rim=2.4, world=0.45, soft=2, rough=1.0, yaw=14, tilt=0.5, glint=0,
+                   key_rgb=(1, 0.96, 0.9), world_rgb=(0.85, 0.9, 1.0), rim_rgb=(0.9, 0.95, 1), mouth=1.0, blur=1.5, pixel=20,
                    wall=((0.20, 0.42, 0.46), (0.30, 0.54, 0.54)), wood=(0.45, 0.29, 0.20), bread=(0.85, 0.58, 0.30), glow=(1.0, 0.84, 0.55)),
 }
 
@@ -85,7 +85,7 @@ def loudness(path):
     return np.convolve(out, np.hanning(7) / np.hanning(7).sum(), 'same')
 
 
-def act(arm, volume):
+def act(arm, volume, L):
     """a sway, nods on the loud words, both hands up in a complaint on the question, a head shake on "Not again" """
     pbs, last = arm.pose.bones, fr(DUR) - 1
     X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
@@ -94,15 +94,15 @@ def act(arm, volume):
         s = t - AT
         hands = ease(s, [(-0.25, 0), (0.2, 1), (1.7, 0.85), (2.15, 0.15), (2.9, 0.1), (3.6, 0)])
         shake = ease(s, [(2.0, 0), (2.25, 1), (2.5, -1), (2.75, 0.7), (3.05, 0)])
-        tilt = ease(s, [(-0.3, 0), (0.25, 1), (1.8, 0.6), (2.2, -0.5), (3.2, 0)])
+        tilt = L['tilt'] * ease(s, [(-0.3, 0), (0.25, 1), (1.8, 0.6), (2.2, -0.5), (3.2, 0)])
         breath = math.sin(2 * math.pi * t / 2.6)
-        pose(pbs['spine'], ((X, 0.8 * breath + 2.0 * hands), (Z, 2.5 * math.sin(t * 1.5)), (Y, 1.2 * math.sin(t * 1.1 + 1))), f)
-        pose(pbs['head'], ((X, -5.0 * volume[f] + 1.5 * hands), (Z, 9 * shake - 5 * tilt), (Y, 4 * tilt + 1.0 * math.sin(t * 1.9))), f)
+        pose(pbs['hips'], ((X, 0.8 * breath + 1.5 * hands), (Z, L['yaw'] + 2.5 * math.sin(t * 1.5)), (Y, 1.2 * math.sin(t * 1.1 + 1))), f)
+        pose(pbs['head'], ((X, -5.0 * volume[f] + 1.5 * hands), (Z, 9 * shake - 5 * tilt - 0.4 * L['yaw']), (Y, 4 * tilt + 1.0 * math.sin(t * 1.9))), f)
         for side, sx in (('L', 1), ('R', -1)):
             lift = hands * (1 if side == 'R' else 0.85)
             beat = 6 * volume[f] * hands
-            pose(pbs['uarm.' + side], ((X, -14 * lift), (Y, -sx * (14 * lift + 1.5 * breath))), f)
-            pose(pbs['farm.' + side], ((X, -78 * lift - beat), (Z, sx * 28 * lift)), f)
+            pose(pbs['uarm.' + side], ((X, -14 * lift), (Y, -sx * (7 * lift + 1.5 * breath))), f)
+            pose(pbs['farm.' + side], ((X, -78 * lift - beat), (Z, -sx * 8 * lift)), f)
 
 
 def blurred(img, r):
@@ -154,6 +154,61 @@ def bakery(L):
     if L['pixel']:
         img = np.repeat(np.repeat(img, 8, 0), 8, 1)
     return np.clip(blurred(img, L['blur']), 0, 1)
+
+
+def bigger_mouth(card, grow):
+    """the card grow times its size, its top edge where it was (the eyes are right above), and its images' skin gone but
+    for a feather around the mouth and a spot over the model's own painted mouth: no square shows on the cheeks"""
+    v = np.array([p.co for p in card.data.vertices])
+    lo, hi = v.min(axis=0), v.max(axis=0)
+    for p in card.data.vertices:
+        p.co = Vector(((lo[0] + hi[0]) / 2 + (p.co.x - (lo[0] + hi[0]) / 2) * grow, p.co.y - 0.001, hi[2] + (p.co.z - hi[2]) * grow))
+    im = next(n.image for n in card.data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE')
+    n, (w, h) = len(card['hh_images']), im.size
+    px = np.empty(w * h * 4, np.float32)
+    im.pixels.foreach_get(px)
+    px, cw = px.reshape(h, w, 4), w // n
+    y, x = np.mgrid[0:h, 0:cw]
+    spot = np.clip(2.2 - 2.2 * np.hypot((x / cw - 0.5) / 0.30, (y / h - (1 - 0.5 / grow)) / 0.24), 0, 1)
+    for k in range(n):
+        cell = px[:, k * cw:(k + 1) * cw]
+        skin = np.median(cell[h // 8:-h // 8, cw // 12:cw // 7, :3].reshape(-1, 3), axis=0)
+        ink = (np.linalg.norm(cell[..., :3] - skin, axis=2) > 0.33).astype(float)
+        near = blurred(np.repeat(ink[..., None], 3, 2), 3)[..., 0]
+        cell[..., 3] *= np.maximum(np.clip(near * 3, 0, 1), spot)
+    im.pixels.foreach_set(px.ravel())
+    im.update()
+
+
+def glints(sc, arm, lids, r):
+    """a small light in each eye, gone while it blinks"""
+    shut = np.array([k.co for k in lids.data.shape_keys.key_blocks['closed'].data])
+    co, faces = [], []
+    for eye in np.array_split(shut, 2):
+        mid = (eye.min(axis=0) + eye.max(axis=0)) / 2
+        for dx, dz, size in ((-0.006, 0.0075, r), (0.006, -0.007, r * 0.45)):
+            x, z = mid[0] + dx, mid[2] + dz
+            y = eye[np.argmin(np.hypot(eye[:, 0] - x, eye[:, 2] - z)), 1] - 0.0015
+            faces.append(tuple(range(len(co), len(co) + 20)))
+            co += [(x + size * math.sin(a), y, z + size * math.cos(a)) for a in np.linspace(0, 2 * math.pi, 20, endpoint=False)]
+    me = bpy.data.meshes.new('glints')
+    me.from_pydata(co, [], faces)
+    mat = bpy.data.materials.new('glint')
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    em, out = nt.nodes.new('ShaderNodeEmission'), nt.nodes.new('ShaderNodeOutputMaterial')
+    em.inputs['Color'].default_value = (1, 0.96, 0.9, 1)
+    nt.links.new(em.outputs[0], out.inputs['Surface'])
+    me.materials.append(mat)
+    o = bpy.data.objects.new('glints', me)
+    sc.collection.objects.link(o)
+    o.parent, o.visible_shadow = arm, False
+    o.vertex_groups.new(name='head').add(list(range(len(co))), 1.0, 'REPLACE')
+    o.modifiers.new('arm', 'ARMATURE').object = arm
+    for f, hide in [(1, False)] + [k for t in BLINKS for k in ((fr(t), True), (fr(t) + 3, False))]:
+        o.hide_render = hide
+        o.keyframe_insert('hide_render', frame=f)
 
 
 def backdrop(sc, L, wide_m, z, y):
@@ -217,6 +272,7 @@ def light(sc, L):
         sc.collection.objects.link(o)
     sun('key', L['key'], (62, 0, -32), L['key_rgb'], L['soft'])
     sun('fill', L['fill'], (75, 0, 45), L['world_rgb'], 40)
+    sun('bounce', L['bounce'], (115, 0, -10), L['key_rgb'], 40)
     sun('rim-l', L['rim'], (62, 0, 205), L['rim_rgb'], 10)
     sun('rim-r', L['rim'], (62, 0, 155), L['rim_rgb'], 10)
     bg = sc.world.node_tree.nodes['Background'].inputs
@@ -262,19 +318,17 @@ def main():
     last = fr(DUR) - 1
     sc.frame_start, sc.frame_end = 1, last
 
-    # the mouth a little bigger than its card, so it reads on a phone
-    v = np.array([p.co for p in card.data.vertices])
-    mid = (v.min(axis=0) + v.max(axis=0)) / 2
-    for p in card.data.vertices:
-        p.co = Vector((mid[0] + (p.co.x - mid[0]) * L['mouth'], p.co.y - 0.002, mid[2] + (p.co.z - mid[2]) * L['mouth']))
-
+    if L['mouth'] > 1:
+        bigger_mouth(card, L['mouth'])
+    if L['glint']:
+        glints(sc, arm, lids, L['glint'])
     with open(arg('--cues')) as f:
         cues = json.load(f)['mouthCues']
     images, shapes = list(card['hh_images']), rec['face']['shapes']
     mouth = sorted({1: 0, **{fr(AT + c['start']): images.index(shapes[c['value']]) for c in cues}}.items())
     constant(card, 'hh_mouth', mouth)
     constant(lids, 'hh_blink', [(1, 0)] + [k for t in BLINKS for k in ((fr(t), 1), (fr(t) + 3, 0))])
-    act(arm, loudness(arg('--audio')))
+    act(arm, loudness(arg('--audio')), L)
 
     neutral_scene(W)
     for o in [o for o in sc.objects if o.type == 'LIGHT']:
@@ -282,6 +336,7 @@ def main():
     sc.render.resolution_x, sc.render.resolution_y, sc.render.fps = W, H, FPS
     sc.render.use_motion_blur = False
     sc.eevee.taa_render_samples = 32
+    sc.view_settings.view_transform = 'Khronos PBR Neutral'    # rolls the brights off, keeps the hue
     matte(meshes, L['rough'])
     light(sc, L)
 
@@ -300,7 +355,7 @@ def main():
         cam.keyframe_insert('location', frame=f)
     far = 0.9
     need = L['wide'] * (1 + (far - face_y) / (L['wide'] * 60 / 36))     # the frame's width where the backdrop stands
-    drop = backdrop(sc, L, need * 1.55, top - 0.3 * L['wide'], far)
+    drop = backdrop(sc, L, need * 1.75, top - 0.62 * L['wide'], far)
 
     opened = next(f for f, k in mouth if images[k] in ('open', 'd', 'c'))
     told = [int(f) for f in arg('--stills', '').split(',') if f] or [opened, fr(BLINKS[1]) + 1, fr(AT + 2.45), last]
