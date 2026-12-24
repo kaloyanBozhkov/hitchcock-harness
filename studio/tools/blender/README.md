@@ -339,27 +339,36 @@ inputs; the `.blend` holds the same mesh), its turn 0 (rule `rig-in`: that file 
 makes. The rules above read a person: a stocky dog standing at 45 degrees is widest across, so they lay it on its side.
 Its own rules read the mesh too (`meshfit.py`, numpy only), after `--up` and `--turn`:
 
-- up (`creature_up`): the up that stands it on its feet. Separate patches touch the floor (3 or more, the lowest 4 % of
-  the height), on every side of its middle. On its side, its back or its nose it touches the floor in a patch or two. The
-  importer's up is kept when it fits; a turn about X is used only when it alone fits, on 4 feet or more;
+- up (`creature_up`): the up that stands it on its feet. Separate patches touch the floor (4 or more, the lowest 4 % of
+  the height), on every side of its middle. On its side, its back or its nose it touches the floor in a patch or two. It is
+  sure when one up alone fits; else the importer's is kept, unsure. Three feet are not enough: a lying dog's paws and
+  hip are three too;
 - facing (`creature_facing`), first the axis: the vertical plane it mirrors itself about, at any angle (within 3 degrees
   of a multiple of 45, that multiple: a turned head or a stride tilts the measure a degree or two). The longest way
   across would be wrong for a bird with its wings out, and not exact for a dog as wide at the ears as it is long;
-- then the front: the end its toes point to, every foot agreeing, by 1 % of the height or more. Its head, what rises
-  above its back at one end, must not contradict them. A head alone is only a guess, since a bushy tail held up rises too;
+- then the front: the end its toes point to. Every foot must agree by 1 % of the height, reaching past its leg by a median
+  of 5 % or more, and be longer than its leg (by 0.5 %): a leg that leans back carries its hoof with it, and that is no
+  toe. Real animals (the Tripo dog, the Fox, the fixture quad) reach 6 to 13 %. Its head, what rises above its back at
+  one end, must not contradict them. A head alone is only a guess, since a bushy tail held up rises too. The facing is
+  never sure while the up is not.
+  Limits: a tuft or a dewclaw that lies on the floor behind each hoof, 5 % of the height long or more, reads as toes
+  pointing back, and with a level head it is sure and wrong. So do short toes on legs that all lean back 25 degrees or
+  more. Hooves with no tuft stayed unsure up to 40 degrees of lean;
 - the catalogue's `turn` was measured on people in a T-pose, so it is recorded (`turn.catalogue`) and not used. A rig-in
-  file's 0 is used.
+  file's 0 is used, with a WARN when the mesh is sure of another facing.
 
 `up` and `turn` in `check/import.json` have the rule `creature`, their evidence, and `sure`. When `sure` is false, a WARN
 says why and which flag to give:
 
 | Unsure | Used | Typical |
 |---|---|---|
-| "up unsure: no up stands it on separate feet" (or two do) | the importer's up; `--up y` if it lies | two legs, a snake, one lying down, a raised paw, a base under it, a file lying along X |
-| "facing unsure" with an end guessed | the head's end, else the smaller turn; the WARN gives the `--turn` for the other end | hooves (a horse, a pig), a low lizard, toes and head at opposite ends |
+| "up unsure: no up stands it on separate feet" (or two do) | the importer's up; `--up y` if it lies. Settle it first: the facing is read standing up so | two legs, a snake, one lying down, a raised paw ("only three feet"), a base under it, a file lying along X |
+| "faced by its raised head (no toes to confirm it)" | the head's end; the WARN gives the `--turn` for the other end if the front view shows the tail | hooves under a raised head (a horse, a deer) |
+| "facing unsure" with an end guessed | the toes' end when the head contradicts them, else the smaller turn; the WARN gives the `--turn` for the other end | a pig (hooves, its head level with its back), a low lizard |
 | "facing unsure: it mirrors itself about more than one way across" | left as it is; `--turn` | a table, a very wide stride |
 
-Check the turntable's front view when it warns, before a paid rig. Its box is centred in x and y, as `--own`'s. It has no
+Check the turntable's front view when it warns, before a paid rig (`rig_in.py` repeats what the import was not sure of).
+A flat mesh is refused. Its box is centred in x and y, as `--own`'s. It has no
 T-pose, so there are no landmarks, `proportions` is `null` and `checks.proportions` is `n/a` (paths A, B and D refuse it;
 `rig.py` names Hyper3D). `--kind creature` is refused with `--keep-rig` or `--own`: `--own` reads the up and the facing from the bones.
 A plain import without it, of a file whose receipt's prompt is a creature's, is a WARN.

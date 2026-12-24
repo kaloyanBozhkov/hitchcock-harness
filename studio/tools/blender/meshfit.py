@@ -310,8 +310,7 @@ def facing_head(p, head):
 # vertical plane it faces along
 CONTACT = 0.04              # creature_feet: the points within this share of the height of the floor touch it
 PATCH = 0.02                # creature_feet: patches of them closer than about this share of the footprint are one foot
-STANDS = 3                  # creature_up: the fewest feet the importer's up needs (one may be raised) ...
-STANDS_TURNED = 4           # ... and another up, to be used over the importer's
+STANDS = 4                  # creature_up: the fewest feet an up needs to be sure, or to be used over the importer's
 OVERHANG = 1.25             # over_feet: the middle may be this many times as far out as the feet (a big head hangs past them)
 MIRROR_CLEAR = 1.25         # creature_facing: the next best mirror plane is this many times worse, or the axis is unsure
 MIRROR_APART = 25           # degrees: a plane nearer than this to the best is the same one
@@ -320,7 +319,23 @@ MIRROR_SNAP = 3             # degrees: within this of a multiple of 45, that mul
 HEAD_MOST = 0.5             # head_end: this much more of the body's rise at one end (of all that rises above its back)
 HEAD_LEAST = 0.02           # head_end: a rise under this share of the trunk says nothing
 HEAD_WIDE = 0.35            # head_end: a rise narrower than this share of the trunk's width is a tail
+TOE_LEAST = 0.05            # toe_end: toes reach this share of the height past their legs (real animals' 0.063 to 0.133; a
+                            # leg leaning 3 to 10 degrees, 0.01 to 0.04)
+TOE_EXTRA = 0.005           # toe_end: and are this much of the height longer than them (real animals' 0.012 to 0.028; a
+                            # hoof's 0, at any lean)
+SOLID = 1e-4                # a mesh thinner than this share of its largest extent is flat
+UP_FIRST = 'facing unsure while its up is: settle the up first (%s)'
 SIDE = 24                   # the side view's cells, along the axis and up
+
+
+class Flat(ValueError):
+    """a mesh with no thickness: nothing to stand up"""
+
+
+def _solid(p):
+    ext = extents(p)
+    if ext.min() <= SOLID * ext.max():
+        raise Flat('the mesh is flat (%s): a creature has a body' % ' by '.join('%.3g' % x for x in ext))
 
 
 def _patches(q, cell):
@@ -359,21 +374,23 @@ def over_feet(feet, centre):
 def creature_up(p):
     """The turn about X (degrees: 0, 90, -90 or 180) that stands a creature with no bones on its feet, whether that is
     sure, and why. An up fits when separate feet touch the floor on every side of its middle: a creature on its side,
-    its back or its nose touches it with a patch or two. The importer's own up (0) is kept when it fits and no other
-    does; another is used only when it alone fits, on STANDS_TURNED feet. Else the importer's, unsure: no feet to read
-    (a snake, a bird on two legs, one lying down), or two ups that fit"""
+    its back or its nose touches it with a patch or two. It is sure when one up alone fits, on STANDS feet or more. Else
+    the importer's own (0) is kept, unsure: no feet to read (a snake, a bird on two legs, one lying down), two ups that
+    fit, or three feet only (a raised paw, or a lying one's paws and hip: it may be on its side). Flat: no body"""
+    _solid(p)
     seen = {}
     for deg in (0, 90, -90, 180):
         q = p @ rot_x(deg).T
         feet = creature_feet(q)
         seen[deg] = {'feet': len(feet), 'over_feet': over_feet(feet, q[:, :2].mean(0))}
-    fits = [d for d, s in seen.items() if s['over_feet'] and s['feet'] >= (STANDS_TURNED if d else STANDS)]
+    fits = [d for d, s in seen.items() if s['over_feet'] and s['feet'] >= STANDS]
     ev = {'extents': [_rnd(x) for x in extents(p)], 'stands': {str(d): s for d, s in seen.items()}}
     if len(fits) == 1:
         d = fits[0]
         return d, True, {**ev, 'by': '%d feet on the floor on every side of its middle%s' % (
             seen[d]['feet'], '' if d == 0 else ', and none as the importer left it')}
-    why = 'two or more ups stand it on its feet' if fits else 'no up stands it on separate feet'
+    why = ('two or more ups stand it on its feet' if fits else 'only three feet touch the floor (a raised paw, or it lies)'
+           if seen[0]['over_feet'] else 'no up stands it on separate feet')
     return 0, False, {**ev, 'by': f'up unsure: {why}; the importer\'s is kept'}
 
 
@@ -424,29 +441,41 @@ def head_end(q, feet):
 
 
 def toe_end(q, feet):
-    """Which way a creature facing along Y points its toes: +1 to -Y, -1 to +Y, 0 unsure; and each foot's offset, how far
-    it reaches past its leg to -Y less to +Y, as a share of the height (None: no foot and leg apart to read, a low
-    creature's). Every foot must say the same, by UNSURE or more: the legs of a stride or a splayed stance lean both
-    ways"""
+    """Which way a creature facing along Y points its toes: +1 to -Y, -1 to +Y, 0 unsure; and each foot's [offset, extra]
+    as shares of the height: how far it reaches past its leg to -Y less to +Y, and how much longer its longest slice is
+    than its leg's (None: no foot and leg apart to read, a low creature's). A leg that leans carries its foot along with
+    no toe on it, so the toes speak only when every foot says the same, by UNSURE or more, their median offset is
+    TOE_LEAST or more, and their median extra TOE_EXTRA: a hoof on a leaning leg is no longer than the leg"""
     H, offs = float(np.ptp(q[:, 2])), []
     h = q[:, 2] - q[:, 2].min()
     for i, f in enumerate(feet):
         reach = min([0.2 * H] + [float(np.linalg.norm(g - f)) / 2 for j, g in enumerate(feet) if j != i])
         out = np.linalg.norm(q[:, :2] - f, axis=1)
-        foot, leg = (q[(out < reach) & band, 1] for band in (h < CONTACT * H, (h > 0.1 * H) & (h < 0.15 * H)))
+        at = lambda a, b: q[(out < reach) & (h >= a * H) & (h < b * H), 1]
+        foot, leg = at(0, CONTACT), at(0.1, 0.15)
         whole = np.count_nonzero((h < CONTACT * H) & (out < reach) & (out > 0.9 * reach)) < 0.02 * len(foot)   # not cut off
         if len(foot) < 20 or len(leg) < 20 or not whole:
             offs.append(None)
             continue
         (f0, f1), (l0, l1) = np.percentile(foot, (2, 98)), np.percentile(leg, (2, 98))
-        offs.append(_rnd(((l0 - f0) - (f1 - l1)) / H, 3))
-    ways = {0 if o is None or abs(o) < UNSURE else int(np.sign(o)) for o in offs}
-    return (ways.pop() if len(offs) >= 2 and len(ways) == 1 else 0), offs
+        long = [float(np.ptp(np.percentile(s, (2, 98)))) if len(s) >= 20 else 0.0
+                for s in (at(a, a + 0.02) for a in (0, 0.02, 0.04, 0.06, 0.1, 0.12, 0.14))]
+        offs.append([_rnd(((l0 - f0) - (f1 - l1)) / H, 3), _rnd((max(long[:4]) - max(long[4:])) / H, 3)])
+    if len(offs) < 2 or None in offs:
+        return 0, offs
+    ways = {0 if abs(o) < UNSURE else int(np.sign(o)) for o, _ in offs}
+    off, extra = np.median(np.abs([o for o, _ in offs])), np.median([e for _, e in offs])
+    return (ways.pop() if len(ways) == 1 and off >= TOE_LEAST and extra >= TOE_EXTRA else 0), offs
 
 
 def half_turn(deg):
     """The turn half a turn from deg, in (-180, 180]"""
     return deg - 180 if deg > 0 else deg + 180
+
+
+def apart(a, b):
+    """How far turn a is from turn b, in [-180, 180)"""
+    return (a - b + 180) % 360 - 180
 
 
 def creature_end(head, toes, turn):
@@ -461,15 +490,16 @@ def creature_end(head, toes, turn):
     if toes:
         return deg, True, 'its toes point there' + (' and its head rises above its back there' if head else '')
     if head:
-        return deg, False, 'facing unsure: something as wide as a head rises above its back at one end, but no toes agree (hooves, or a stride)'
+        return deg, False, 'faced by its raised head (no toes to confirm it)'
     return deg, False, 'facing unsure: no toes and nothing rising above its back say which end is the front'
 
 
-def creature_facing(p):
+def creature_facing(p, up_sure=True):
     """The turn about Z (degrees) that makes an upright creature with no bones face -Y, whether that is sure, and why.
     Its axis: the vertical plane it mirrors itself about (its longest way across is not it for a bird with its wings
     out, or a dog as wide at the ears as it is long), at any angle. Its front: the end its toes point to (toe_end) and
-    its head rises at (head_end): creature_end. (None, False, why) when no plane is clearly the best: there is no axis to guess from"""
+    its head rises at (head_end): creature_end. Never sure while the up is not (up_sure): it was read standing up so. (None, False, why) when no plane is clearly the best: there is no axis to guess from"""
+    _solid(p)
     p = p[::max(1, len(p) // 50000)]
     off = lambda deg, q=p: _mirror_off(q @ rot_z(-deg).T)                   # deg: the heading, from -Y towards +X
     coarse = {d: off(d) for d in range(0, 180, 3)}
@@ -483,12 +513,13 @@ def creature_facing(p):
     ev = {'extents': [_rnd(x) for x in extents(p)],
           'mirror': {'heading': float(head), 'off': _rnd(fine[head], 3), 'next': _rnd(coarse[far], 3), 'next_heading': far}}
     if coarse[far] < MIRROR_CLEAR * coarse[best]:
-        return None, False, {**ev, 'by': 'facing unsure: it mirrors itself about more than one way across, so it has no clear axis'}
+        by = 'facing unsure: it mirrors itself about more than one way across, so it has no clear axis'
+        return None, False, {**ev, 'by': by if up_sure else UP_FIRST % by}
     q = p @ rot_z(turn).T
     feet = creature_feet(q)
     (h, over), (t, offs) = head_end(q, feet), toe_end(q, feet)
     deg, sure, by = creature_end(h, t, turn)
-    return deg, sure, {**ev, 'head': over, 'toes': offs, 'by': by}
+    return deg, sure and up_sure, {**ev, 'head': over, 'toes': offs, 'by': by if up_sure else UP_FIRST % by}
 
 
 PLANTED = 0.02              # planted_stride: a foot within this share of the height of its lowest is on the floor

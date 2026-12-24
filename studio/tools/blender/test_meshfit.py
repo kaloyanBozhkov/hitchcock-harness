@@ -18,7 +18,7 @@ with its head in the middle or off the long axis; a box lizard's up from its bon
 in a Y-up file), and an in-place walk's stride from its planted feet (a still foot ignored, a cycle a frame short); the
 clip check's limits (#95): scaled by the height, a gait's floor and its cap, the seam's pop and bone, past a limit, a joint
 region by an own rig's bone names. A creature with no bones (#118): box dogs, a cat, a lizard, a horse, a stride, a
-raised bushy tail, a table, a snake, one on a base, on two legs or lying along X, stood on their feet and faced by their mirror
+raised bushy tail, a table, legs that lean, three feet, a flat mesh, a snake, one on a base, on two legs or lying along X, stood on their feet and faced by their mirror
 plane, toes and head, or unsure and why.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
@@ -316,6 +316,15 @@ LIZARD = beast(length=0.9, legs=0.05, width=0.3, tall=0.06, toe=0.03, foot=0.04,
 SQUIRREL = beast(toe=0, head=(0.12, 0.3, 0.42), muzzle=0.04, tail=(0.2, 0.4, 0.85, 0.15))      # a bushy tail held up, no toes
 
 
+COW = beast(length=0.9, legs=0.4, toe=0, head=(0.16, 0.45, 0.6), muzzle=0.1, tail=(0.04, 0.3, 0.6, 0.04))   # its head level
+
+
+def leaning(mesh, deg, legs):
+    """The mesh with its legs (legs tall) leaning, its feet moved back along +Y, its body as it was"""
+    v, t = mesh
+    return v + np.c_[0 * v[:, 0], math.tan(math.radians(deg)) * np.clip(legs - v[:, 2], 0, None), 0 * v[:, 0]], t
+
+
 def sampled(verts, tris):
     return meshfit.surface(verts, tris, 50000)
 
@@ -353,7 +362,38 @@ class CreatureMesh(unittest.TestCase):
             _, up, up_sure, deg, sure, ev = self.stood(turn(sampled(*mesh), meshfit.rot_z(heading)))
             self.assertEqual((up, up_sure, sure), (0, True, False), (name, ev))
             self.assertLessEqual(abs((deg - want + 180) % 360 - 180), 3, (name, ev))
-            self.assertTrue(ev['by'].startswith('facing unsure'), ev)
+            said = 'facing unsure' if name == 'lizard' else 'faced by its raised head (no toes to confirm it)'
+            self.assertTrue(ev['by'].startswith(said), ev)
+
+    def test_leaning_legs_are_not_toes(self):
+        """a leg that leans back puts its hoof behind it, as toes pointing back would: with no toes it is never sure, and a
+        raised head still says which end is the front; real toes on a leg that leans a little still say it"""
+        for deg in (3, 5, 8, 15, -5, -8):
+            _, sure, ev = meshfit.creature_facing(sampled(*leaning(COW, deg, 0.4)))
+            self.assertFalse(sure, (deg, ev))
+            self.assertEqual(meshfit.creature_facing(sampled(*leaning(HORSE, deg, 0.5)))[:2], (0, False), deg)
+        self.assertEqual(meshfit.creature_facing(sampled(*leaning(beast(), 5, 0.28)))[:2], (0, True))
+
+    def test_three_feet_are_unsure(self):
+        """a raised paw stands on three feet, but so does a lying dog's paws and hip: the importer's up, unsure"""
+        three = joined([box((-0.12, -0.3, 0.28), (0.12, 0.3, 0.44)),
+                        *(box((x - 0.03, y - 0.03, 0), (x + 0.03, y + 0.03, 0.28)) for x, y in ((0, -0.25), (-0.09, 0.25), (0.09, 0.25)))])
+        deg, sure, ev = meshfit.creature_up(sampled(*three))
+        self.assertEqual((deg, sure, ev['stands']['0']), (0, False, {'feet': 3, 'over_feet': True}))
+        self.assertIn('only three feet', ev['by'])
+
+    def test_facing_waits_for_the_up(self):
+        """toes and head agree, but the up was a guess: so is the facing, the same turn kept"""
+        deg, sure, ev = meshfit.creature_facing(turn(sampled(*beast()), meshfit.rot_z(90)), up_sure=False)
+        self.assertEqual((deg, sure), (-90, False))
+        self.assertIn('settle the up first', ev['by'])
+
+    def test_a_flat_mesh_is_refused(self):
+        p = np.random.default_rng(0).random((1000, 3))
+        for axis in range(3):
+            q = p.copy(); q[:, axis] = 0.5
+            for f in (meshfit.creature_up, meshfit.creature_facing):
+                self.assertRaisesRegex(meshfit.Flat, 'the mesh is flat', f, q)
 
     def test_no_feet_is_unsure(self):
         """nothing to stand on: the importer's up is kept, unsure (a snake, one lying on its belly, one on a base, one

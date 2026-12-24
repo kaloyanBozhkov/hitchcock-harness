@@ -24,7 +24,8 @@ itself about, at any angle, the end its toes point to in front, its head agreein
 catalogue's turn, measured on T-pose characters, is recorded and not used; a rig-in file's 0 is. Each says "sure": when it
 is false a WARN says why and which flag to give, and the up is the importer's, the turn the best guess (0 with no clear
 axis). It is centred on its box, has no landmarks and proportions null, and checks.proportions is n/a. A plain import
-without it of a file whose receipt's prompt is a creature's is a WARN.
+without it of a file whose receipt's prompt is a creature's is a WARN. The turn is never sure while the up is not (settle
+the up first), and a flat mesh is refused.
 --keep-rig (path C, #13; own rigs, #76): the file's one armature, its weights, shape keys and actions kept (keep_rig():
 the armature at the top, each mesh it deforms its child at an identity transform; joined only when none has shape keys;
 a mesh parented to it kept as it is; refused with no armature, more than one, or a mesh neither deformed by it nor
@@ -599,28 +600,36 @@ def orient_creature(mesh, A, cat_turn):
     creature_facing, --up and --turn first, then a rig-in file's turn (it faces -Y); the catalogue's turn, measured on
     T-pose characters, is recorded and not used. (up, turn) facts, each rule's "sure", a WARN when it is not"""
     p = points(mesh)
-    if A.up:
-        up = {'rule': 'given', 'deg': 90 if A.up == 'y' else 0, 'evidence': f'--up {A.up}'}
-    else:
-        deg, sure, ev = meshfit.creature_up(p)
-        up = {'rule': 'creature', 'deg': deg, 'sure': sure, 'evidence': ev}
-        if not sure:
-            warn(f'{ev["by"]}; look at the turntable: if it does not stand, give --up y (it lies in a Y-up file), or stand it '
-                 'up in a copy of the file')
-    geo, sure, ev = meshfit.creature_facing(p @ meshfit.rot_x(up['deg']).T)
-    turn = {'geometry': geo, 'sure': sure, 'evidence': ev}
+    try:
+        deg, up_sure, ev = meshfit.creature_up(p)
+        if A.up:
+            up, up_sure = {'rule': 'given', 'deg': 90 if A.up == 'y' else 0, 'evidence': f'--up {A.up}'}, True
+        else:
+            up = {'rule': 'creature', 'deg': deg, 'sure': up_sure, 'evidence': ev}
+        geo, sure, by = meshfit.creature_facing(p @ meshfit.rot_x(up['deg']).T, up_sure)
+    except meshfit.Flat as e:
+        raise Refused(str(e))
+    if not up_sure:
+        warn(f'{ev["by"]}; look at the turntable: if it does not stand, give --up y (it lies in a Y-up file), or stand it up '
+             'in a copy of the file')
+    fixed = A.turn is not None or (cat_turn is not None and cat_turn[1] == 'rig-in')
+    turn = {'geometry': geo if sure or not fixed else None, 'evidence': by}
     if cat_turn is not None and cat_turn[1] == 'catalogue':
         turn['catalogue'] = cat_turn[0]
     if A.turn is not None:
         turn.update(rule='given', deg=A.turn)
-    elif cat_turn is not None and cat_turn[1] == 'rig-in':
-        turn.update(rule='rig-in', deg=cat_turn[0])
+    elif fixed:
+        deg = cat_turn[0]
+        turn.update(rule='rig-in', deg=deg, agrees=abs(meshfit.apart(geo, deg)) <= meshfit.MIRROR_SNAP if sure else None)
+        if turn['agrees'] is False:
+            warn(f'the rig-in file the rigging job rigged faces -Y (turn {deg:g}), the mesh says {geo:g} ({by["by"]}); the '
+                 'rig-in\'s is used (give --turn to choose)')
     else:
-        turn.update(rule='creature', deg=0 if geo is None else geo)
+        turn.update(rule='creature', deg=0 if geo is None else geo, sure=sure)
         if geo is None:
-            warn(f'{ev["by"]}: it is left as it is; give --turn <deg> if it does not face -Y in the turntable')
+            warn(f'{by["by"]}: it is left as it is; give --turn <deg> if it does not face -Y in the turntable')
         elif not sure:
-            warn(f'{ev["by"]}; turned {geo:g} degrees as a guess: if the turntable\'s front view shows its tail, import it '
+            warn(f'{by["by"]}: turned {geo:g} degrees; check the turntable\'s front view: if it shows the tail, import it '
                  f'again with --turn {meshfit.half_turn(geo):g}')
     transform(mesh, meshfit.rot_z(turn['deg']) @ meshfit.rot_x(up['deg']))
     return up, turn

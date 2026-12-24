@@ -59,6 +59,17 @@ def rig_in(cid, n):
     return os.path.join('hyper3d', f'{cid}-v{n}-rig-in.glb')
 
 
+def unsure(folder):
+    """What the version's import was not sure of (check/import.json's up and turn, sure false: a --kind creature import,
+    #118): ["up: <why>", "turn: <why>"], [] when it was sure or did not say. rig_in.py prints it before the paid quote"""
+    try:
+        with open(os.path.join(folder, model.IMPORT), encoding='utf-8') as fh:
+            facts = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    return [f'{k}: {facts[k]["evidence"]["by"]}' for k in ('up', 'turn') if (facts.get(k) or {}).get('sure') is False]
+
+
 def rigged_name(cid, n):
     """The rigged file's stem in model/source/"""
     return f'{cid}-hyper3d-rig-v{n}'
