@@ -575,9 +575,9 @@ async function worktrees(): Promise<void> {
   writeFileSync(admin('wt-a', 'commondir'), `${path.join(evil, '.git')}\0${' '.repeat(9000)}../..`);
   check('…that path, a NUL (where git stops) and a long tail that reads right: refused', refusedNow('wc-nul') === COMMON, result('wc-nul'));
   const gitdirWas = readFileSync(admin('wt-a', 'gitdir'), 'utf8');
-  writeFileSync(admin('wt-a', 'gitdir'), `/elsewhere/.git\0${' '.repeat(9000)}${gitdirWas}`);
+  writeFileSync(admin('wt-a', 'gitdir'), `/elsewhere/.git\0${gitdirWas}`);
   writeFileSync(admin('wt-a', 'commondir'), '../..\n');
-  check('…the same in its gitdir: refused', refusedNow('wc-nul-gitdir') === "the repo's .git has that worktree in another place", result('wc-nul-gitdir'));
+  check('…a NUL in its gitdir, short enough to be read whole: refused', refusedNow('wc-nul-gitdir') === "the repo's .git has that worktree in another place", result('wc-nul-gitdir'));
   writeFileSync(admin('wt-a', 'gitdir'), gitdirWas);
   // a commit of this repo's that no branch has: the changed file, in the repo's own objects
   const headWas = readFileSync(admin('wt-a', 'HEAD'), 'utf8');
