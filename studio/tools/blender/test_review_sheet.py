@@ -337,7 +337,10 @@ class TestLoad(unittest.TestCase):
     def test_the_model_stands_still_and_alone(self):
         """load(), on a stand-in for Blender: the shape keys' own clips are off, the armature is at rest, and a bone's
         drawn shape is no mesh of the model's"""
-        thing = lambda kind, **more: mock.Mock(type=kind, parent=None, **more)
+        def thing(kind, **more):
+            o = mock.Mock(type=kind, **more)
+            o.parent = None                                      # (Mock's own argument, when it is given above)
+            return o
         widget, body = thing('MESH'), thing('MESH')
         arm = thing('ARMATURE', pose=mock.Mock(bones=[mock.Mock(custom_shape=widget), mock.Mock(custom_shape=None)]))
         bpy, kcast, file = mock.MagicMock(), mock.Mock(), mock.Mock(objects=[arm, body, widget])
