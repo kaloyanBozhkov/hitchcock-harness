@@ -130,7 +130,7 @@ async function main(): Promise<void> {
   let said = await became('done', 'failed');
   check('a round with a voice that failed names it', said.startsWith('1 of 2 voices was made, Aria failed.'), said);
   said = await became('unknown', 'quoted');
-  check('a lost one is named, what it may have cost is not "for nothing", and one never sent is said to be', /nobody knows whether Roger was sent/.test(said) && /You may have paid €0\.01 and got nothing/.test(said) && /One of them was never sent, and cost nothing\./.test(said) && !/paid for nothing/.test(said), said);
+  check('a lost one is named, what it may have cost is not "for nothing", and one never sent is said to be', /nobody knows whether Roger was sent/.test(said) && /You may have paid €0\.01 and got nothing/.test(said) && /Aria was never sent, and cost nothing\./.test(said) && !/paid for nothing/.test(said), said);
   said = await became('submitted', 'submitted');
   check('one under way for long is said to take long, not to have nobody', /taking long/.test(said) && !/Nobody/.test(said), said);
   put(quoted, asQuoted);

@@ -66,7 +66,7 @@ export function lineOf(j: JobLine, idle: boolean): { text: string; more?: string
   const made = (n: number) => `${n} of ${b!.of} ${things} ${n === 1 ? 'was' : 'were'} made`;
   const failed = b?.names?.failed.length ? `${listOf(b.names.failed)} failed` : `${b?.failed} failed`;
   const lost = b?.names?.lost.length ? listOf(b.names.lost) : `${b?.lost}`;
-  const unsent = b?.unsent ? ` ${b.unsent === 1 ? 'One' : b.unsent} of them ${b.unsent === 1 ? 'was' : 'were'} never sent, and cost nothing.` : '';
+  const unsent = b?.unsent ? ` ${b.names?.unsent.length ? listOf(b.names.unsent) : `${b.unsent} of the ${b.of} ${things}`} ${b.unsent === 1 ? 'was' : 'were'} never sent, and cost nothing.` : '';
   const forNothing = (eur?: number) => `The connection broke or the work was stopped. You may have paid ${eur === undefined ? 'for it' : euros(eur)} and got nothing, and it is counted here. Look under Requests on fal.ai before you say yes to another.`;
   const forMade = b?.made ? ` You paid ${euros(b.madeEur)} for what was made.` : '';
   switch (j.state) {
