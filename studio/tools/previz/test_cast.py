@@ -125,6 +125,7 @@ class Extents(Case):
         self.assertEqual(said, '')
         self.assertAlmostEqual(r['P']['thigh_top'], 0.03 * body.H / 0.9, delta=1e-12)
         self.assertEqual([len(body.extent_corners(r['P'], n)) for n in body.BONES], [16] * 16)   # the lie by every bone's box too
+        self.assertTrue(r['P']['rigid'])                                                            # the test model's rigid parts: a box head
         r2, _ = self.resolve(proportions=body.mannequin_record(0.9))               # the script's own record: no version, no extents
         self.assertIsNone(r2['P']['extents'])
 
@@ -197,7 +198,8 @@ class Pins(Case):
         r, _ = self.resolve()
         self.assertEqual(cast.rig_kind('BAKER', r['model']), 'external')
         with self.assertRaises(cast.CastError) as e: cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'external', 'map': 'meshy'})))
-        self.assertEqual(str(e.exception), 'BAKER: model C01 v1 is an external rig with no rig.armature: rig it again with tools/blender/rig.py --path C')
+        self.assertEqual(str(e.exception), 'BAKER: model C01 v1 is an external rig with no rig.armature: ' + cast.RIG_AGAIN)
+        self.assertIn('import_model.py --keep-rig', cast.RIG_AGAIN)          # rig.py refuses a version rigged already
         self.assertEqual(cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'auto_weights'}))), 'auto_weights')
         self.assertEqual(cast.rig_kind('BAKER', dict(r['model'], data=dict(m, rig={'kind': 'own'}))), 'own')
 

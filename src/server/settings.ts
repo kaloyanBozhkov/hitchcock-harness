@@ -16,9 +16,11 @@ import { flowDir, flowVersionOf } from './flow';
 import { listSlow } from './films/util';
 import { falBudgetDefault, falService, falSettings } from './fal';
 import { blenderRunnerService, blenderService } from './blenderSettings';
+import { ALMA_MODELS, BLENDER_MODEL } from './types';
 
 export interface FolderFact { label: string; path: string; shown: string; state: 'connected' | 'missing' | 'no answer' | 'not set'; note?: string }
-export interface ServiceFact { name: string; how: string; state: 'connected' | 'present' | 'missing' | 'key present' | 'no key' | 'failed' | 'not seen' | 'n/a' | 'not checked' | 'set up · add-on not running' | 'running' | 'not running' | 'not installed'; detail?: string; uses: string; link?: string }
+/** `note`: a sentence under the row, in plain words (`detail` is what a program said). */
+export interface ServiceFact { name: string; how: string; state: 'connected' | 'present' | 'missing' | 'key present' | 'no key' | 'failed' | 'not seen' | 'n/a' | 'not checked' | 'set up · add-on not running' | 'running' | 'not running' | 'not installed'; detail?: string; note?: string; uses: string; link?: string }
 
 export interface SettingsInfo {
   account: { state: 'signed in' | 'signed out' | 'unknown'; method?: string; plan?: string; tier?: string; expires?: string; checkedAt: string; note?: string };
@@ -109,6 +111,15 @@ async function folder(label: string, p: string | undefined, slow = false, note?:
   }
 }
 
+/** The model Blender work runs on (claude/model.ts). With permissions asked for, the hook that gives it to her helpers is
+ *  left out (claude/almaSettings.ts). */
+function blenderModelWords(): string {
+  const follow = process.env.HARNESS_ALMA_PERMISSIONS === 'ask'
+    ? 'Alma follows it; with HARNESS_ALMA_PERMISSIONS=ask her helpers run on the model she names for them'
+    : 'Alma and her helpers that build in Blender follow it';
+  return `Blender work runs on ${ALMA_MODELS.find((m) => m.id === BLENDER_MODEL)?.label}. Pick another model at the top of a thread and ${follow}.`;
+}
+
 /** `fresh`: Blender's facts are read again rather than taken from their ten-minute keep (the Blender row's Check). */
 export async function readSettings({ fresh = false }: { fresh?: boolean } = {}): Promise<SettingsInfo> {
   const cfg = harnessConfig();
@@ -165,7 +176,7 @@ export async function readSettings({ fresh = false }: { fresh?: boolean } = {}):
         ? 'not set up: run ./setup.sh again (it adds the server), then type /mcp in claude and sign in to Higgsfield'
         : mcp ? `${mcp.name} · ${mcp.status} at Alma's last start${mcp.status === 'connected' ? '' : ': type /mcp in claude and sign in to Higgsfield'}`
           : 'set up; Alma\'s first start shows whether it is signed in (if not: type /mcp in claude and sign in)' },
-    blender,
+    { ...blender, note: blenderModelWords() },
     runner,
     falService(fal),
   ];

@@ -5,7 +5,7 @@
 // the port and "connected" with a listener there (connected to and closed, no byte sent), with Blender's and Rhubarb's
 // versions (Rhubarb missing, or needing Rosetta 2). The version, the server and Rhubarb are kept ten minutes and `fresh`
 // reads them again. The claude status checks get no key; no key reaches the row or the whole Settings JSON. Then the
-// route passes ?fresh=1 through. The Blender runner row (#61): not installed, installed but not running (no heartbeat,
+// route passes ?fresh=1 through. The Blender row's note says which model Blender work runs on (#90). The Blender runner row (#61): not installed, installed but not running (no heartbeat,
 // or one older than a minute), running with no job yet, and running with its job now and its last job from the log
 // (only its last 4 KB read; a log or heartbeat that is a link is never read).
 // Everything in a temp folder, deleted after.
@@ -171,6 +171,11 @@ async function main(): Promise<void> {
   const settings = await readSettings({ fresh: true });
   check('Services: Claude Code, Higgsfield, Blender, Blender runner, fal.ai', settings.services.map((s) => s.name).join() === 'Claude Code,Higgsfield,Blender,Blender runner,fal.ai', settings.services.map((s) => s.name));
   check('…the Higgsfield row still from claude mcp get higgsfield', settings.services[1].state === 'present', settings.services[1]);
+  const NOTE = (follow: string) => `Blender work runs on Opus. Pick another model at the top of a thread and ${follow}.`;
+  check('…the Blender row says which model Blender work runs on, no other row does', settings.services[2].note === NOTE('Alma and her helpers that build in Blender follow it') && settings.services.filter((s) => s.note).length === 1, settings.services[2]);
+  process.env.HARNESS_ALMA_PERMISSIONS = 'ask';
+  check('…with permissions asked for: not her helpers', (await readSettings()).services[2].note === NOTE('Alma follows it; with HARNESS_ALMA_PERMISSIONS=ask her helpers run on the model she names for them'));
+  delete process.env.HARNESS_ALMA_PERMISSIONS;
   const json = JSON.stringify({ settings, rows });
   check('no key in the Settings JSON or any row', Object.values(SENTINELS).every((s) => !json.includes(s)));
   const route = readFileSync(path.join(APP, 'src', 'app', 'api', 'settings', 'route.ts'), 'utf8');

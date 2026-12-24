@@ -1,5 +1,8 @@
 // harness/alma-model.json: which model each film's Alma runs on, chosen in the thread header.
-// No entry means Claude Code's own setting (the `model` line of the account's settings.json, ~/.claude's) decides.
+// No entry means Claude Code's own setting (the `model` line of the account's settings.json, ~/.claude's) decides, but on a
+// thread on Blender (blenderGuard.ts blenderRoots: a Blender film, the library thread), which then runs on BLENDER_MODEL.
+// There her Blender agents run on the film's model too: the hook on her Agent calls (scripts/agents-background-hook.py)
+// reads this file at each call, by the two variables below, so a change in the header needs no restart.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ALMA_MODELS, type AlmaModel } from '../types';
@@ -8,6 +11,20 @@ import { claudeConfig } from './config';
 
 const file = () => path.join(claudeConfig().harnessDir, 'alma-model.json');
 let writeChain: Promise<void> = Promise.resolve();
+
+/** The variables the hook on her Agent calls reads this file by: its path, and the film whose entry counts. */
+export const MODEL_FILE_VAR = 'HARNESS_ALMA_MODEL_FILE';
+export const MODEL_FILM_VAR = 'HARNESS_ALMA_MODEL_FILM';
+
+/** Alma's environment with those two on a thread on Blender, and without them otherwise (so any other thread starts with
+ *  the environment it always had, and the hook leaves its models alone). */
+export function withModelEnv<E extends Record<string, string | undefined>>(env: E, film: string, onBlender: boolean): E {
+  const e: Record<string, string | undefined> = env;
+  delete e[MODEL_FILE_VAR];
+  delete e[MODEL_FILM_VAR];
+  if (onBlender) Object.assign(e, { [MODEL_FILE_VAR]: file(), [MODEL_FILM_VAR]: film });
+  return env;
+}
 
 export function isAlmaModel(v: unknown): v is AlmaModel {
   return typeof v === 'string' && ALMA_MODELS.some((m) => m.id === v);

@@ -29,7 +29,9 @@ posed at check/rig.json's rest_correction and the figure at rest, one Empty per 
 bone's world matrix in that pose (so the Empty takes up the rolls, the rest poses and the rig's own unmirrored joints),
 and on each driven bone a Copy Rotation (world to world) from its Empty, on the hips' a Copy Location too (and on each
 bone check/rig.json lists as loose, its kit bone's own bones not carrying it: a Rigify DEF bone hung from a control,
-VRoid's twist helpers beside the arms). The rig is
+VRoid's twist helpers beside the arms). The meshes face.py added (#106: the
+card and the lids, hh_face) are in the root's tree, on the rig's own head bone: swap_rig() brings them as it does the body,
+the lids' driver with them. The rig is
 registered in RIGGED; run() (kit/output.py) calls bake_all() once per take in beauty mode, after the saved build and
 before any mode renders or writes facts: each rig is baked to plain keys over the take (a new action: the file's own is
 left as it is), its constraints cleared and its Empties deleted, and the follow measured (follow(): every kit bone's
@@ -48,6 +50,7 @@ from . import body
 
 TOOLS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PREVIEW = '%s: model %s v%d is a rig preview (rig.py --preview, %s): never cast or bound into a film'
+RIG_AGAIN = 'import its file again (tools/blender/import_model.py --keep-rig) and rig that version with rig.py --path C'   # (a rigged version is not rigged twice)
 _M = []
 RIGGED = {}         # key -> {rig, bake: f(key, entry) -> its facts, baked: those facts once baked}: bake_all()'s rigs (path C; #76's own)
 FOLLOW_EVERY = 12   # the follow is measured every this many frames of the take
@@ -113,7 +116,7 @@ def resolve(film, key, height=None, proportions=None):
         if E is None:
             print('previz kit: %s: model %s v%d has no %s: the grey parts\' radii (tools/blender/rig.py --extents measures a '
                   'rigged version)' % (key, pin['cid'], pin['version'], _model().EXTENTS))
-        return dict(P=body.from_record(d['proportions'], mh, E), height=mh, model=pin)
+        return dict(P=body.from_record(d['proportions'], mh, E, body.rigid_parts(d)), height=mh, model=pin)
     print('previz kit: %s: model %s v%d has no proportions: the mannequin\'s' % (key, pin['cid'], pin['version']))
     return dict(P=body.MANNEQUIN, height=mh, model=pin)
 
@@ -172,8 +175,8 @@ def rig_kind(key, model):
     if model['data'].get('preview'): raise CastError(PREVIEW % (key, model['cid'], model['version'], model['data']['preview']))
     rig = model['data'].get('rig') or {}
     if rig.get('kind') == 'external' and not rig.get('armature'):
-        raise CastError('%s: model %s v%d is an external rig with no rig.armature: rig it again with tools/blender/rig.py --path C' % (
-            key, model['cid'], model['version']))
+        raise CastError('%s: model %s v%d is an external rig with no rig.armature: %s' % (
+            key, model['cid'], model['version'], RIG_AGAIN))
     return rig.get('kind')
 
 
@@ -240,7 +243,7 @@ def swap(arm, key, blend, data, label, kind):
         md.use_deform_preserve_volume = (data.get('rig') or {}).get('skinning') == 'dqs'
     for o in dst.objects:
         if o is not None and o.type != 'MESH': bpy.data.objects.remove(o)
-    n = _hide_grey(arm, key)
+    n = _hide_grey(arm, key); _say_quiet(key, quiet_keys(meshes))
     print('previz kit: %s: %s swapped in (%s, %d mesh%s); %d grey parts hidden' % (
         key, label, kind or 'no rig kind', len(meshes), '' if len(meshes) == 1 else 'es', n))
     return meshes
@@ -250,9 +253,10 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
     """bind()'s append of a model that keeps its own rig (path C's external; #76's own rigs): the .blend's <CID>-root Empty,
     its armature (data's rig.armature) and meshes (the root's tree; anything else in the file is left out), renamed <KEY>.root, <KEY>.rig and <KEY>.model.<name>; the root parented
     to the figure's armature, its basis diag(k) (metres to body units) times the import's N (on the root already); every
-    constraint and driver on the foreign pose bones removed (a Rigify DEF chain stops following its controls); the grey parts
-    hidden. Returns the foreign armature. No bone-map logic: retarget() is path C's. kind: the record's; an own rig keeps
-    its constraints and drivers (its IK plays its clips) and the line says how many"""
+    constraint and driver on the foreign pose bones removed (a Rigify DEF chain stops following its controls); the clips on
+    the meshes' own shape keys off (quiet_keys()); the grey parts hidden. Returns the foreign armature. No bone-map logic:
+    retarget() is path C's. kind: the record's; an own rig is the exception: it keeps its constraints
+    and drivers (its IK plays its clips), the line saying how many, and any clip on its shape keys (no quiet_keys())"""
     import bpy
     from mathutils import Matrix
     name = (data.get('rig') or {}).get('armature')
@@ -281,12 +285,31 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
     if kind == 'own':                   # its own IK and drivers play its clips: kept
         n = sum(len(pb.constraints) for pb in rig.pose.bones) + (len([d for d in ad.drivers if d.data_path.startswith('pose.bones')]) if ad else 0)
     else:
-        n = loosen(rig)
+        n = loosen(rig); _say_quiet(key, quiet_keys(meshes))
     g = _hide_grey(arm, key)
     print('previz kit: %s: %s swapped in (%s, its own rig %s, %d bones, %d mesh%s); %d grey parts hidden; %d of its own '
           'constraints and drivers %s' % (key, label, kind, name, len(rig.pose.bones), len(meshes), '' if len(meshes) == 1 else 'es', g, n,
                                           'kept' if kind == 'own' else 'removed'))
     return rig
+
+
+def quiet_keys(meshes):
+    """the author's own clips on these meshes' shape keys off (action, NLA): the scene plays the character, and a clip would
+    play over it and over a face's keys (#22). Those keys at 0, the rest (their values may be a frame of the clip's); a driver
+    stays (face.py's lids). The names of the clips, or their meshes'"""
+    out = []
+    for o in meshes:
+        ks = o.data.shape_keys; ad = ks.animation_data if ks else None
+        if ad is None or (ad.action is None and not len(ad.nla_tracks)): continue
+        out.append(ad.action.name if ad.action else o.name)
+        ad.action = None; ad.use_nla = False
+        for kb in ks.key_blocks:
+            if kb != ks.reference_key: kb.value = 0.0
+    return out
+
+
+def _say_quiet(key, clips):
+    if clips: print('previz kit: %s: the clips on its own shape keys are not played (%s)' % (key, ', '.join(clips)))
 
 
 def loosen(rig):
@@ -374,15 +397,15 @@ def rest_correction(key, model):
     try:
         with open(p) as fh: rc = json.load(fh).get('rest_correction') or {}
     except (OSError, ValueError) as e:
-        raise CastError('%s: model %s v%d: check/rig.json cannot be read (%s): rig it again with tools/blender/rig.py --path C' % (key, model['cid'], model['version'], e))
+        raise CastError('%s: model %s v%d: check/rig.json cannot be read (%s): %s' % (key, model['cid'], model['version'], e, RIG_AGAIN))
     miss = [b for b in body.BONES if not (rc.get(b) or {}).get('bone') or len((rc.get(b) or {}).get('quaternion') or ()) != 4]
     if miss:
-        raise CastError('%s: model %s v%d: check/rig.json\'s rest_correction has no %s: rig it again with tools/blender/rig.py --path C' % (
-            key, model['cid'], model['version'], ', '.join(miss)))
+        raise CastError('%s: model %s v%d: check/rig.json\'s rest_correction has no %s: %s' % (
+            key, model['cid'], model['version'], ', '.join(miss), RIG_AGAIN))
     bones = [c['bone'] for c in rc.values()]; twice = sorted({b for b in bones if bones.count(b) > 1})
     if twice:
         raise CastError('%s: model %s v%d: check/rig.json\'s rest_correction drives %s from two kit bones: one rig bone takes one '
-                        'kit bone\'s turn (fix the bone map\'s drive, then rig.py --path C again)' % (key, model['cid'], model['version'], ', '.join(twice)))
+                        'kit bone\'s turn (fix the bone map\'s drive, then %s)' % (key, model['cid'], model['version'], ', '.join(twice), RIG_AGAIN))
     return rc
 
 
@@ -462,13 +485,14 @@ def retarget(arm, key, rig, model):
         K, W = ride('%s-drive-%s' % (key, k), k, rig.pose.bones[drive[k]],
                     ('COPY_ROTATION',) + (('COPY_LOCATION',) if k == 'hips' or drive[k] in loose[k] else ()))
         K0.append(_rot(K)); F0.append(_rot(W))
+        if k == 'head': head0 = arm.matrix_world.inverted() @ W     # where a face stands, in the figure's space (figure_check.py)
         for b in [b for b in loose[k] if b != drive[k]]:    # a bone of the kit bone's its own bones do not carry
             ride('%s-carry-%s' % (key, b), k, rig.pose.bones[b], ('COPY_ROTATION', 'COPY_LOCATION'))
     hips = (arm.matrix_world @ arm.data.bones['hips'].head_local - rig.matrix_world @ rig.pose.bones[drive['hips']].head).length
     arm.data.pose_position = pos
     bpy.context.view_layer.update()
     rides = kit_of(carry, {b.name: b.parent.name if b.parent else None for b in rig.data.bones})
-    RIGGED[key] = dict(rig=rig, arm=arm, bake=_bake_external, drive=drive, empties=empties, K0=K0, F0=F0, kit_of=rides, baked=None)
+    RIGGED[key] = dict(rig=rig, arm=arm, bake=_bake_external, drive=drive, empties=empties, K0=K0, F0=F0, kit_of=rides, head0=head0, baked=None)
     print('previz kit: %s: path C drives %s by %d Empties on the kit\'s bones (its hips %.1f mm from the kit\'s at rest)' % (
         key, rig.name, len(empties), hips * 1000))
 

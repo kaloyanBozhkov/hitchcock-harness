@@ -25,11 +25,13 @@ at each sheet pose, beside path B's limits) and the measures on its mesh (walk.l
 sit.hanging_foot, stand.mesh_top, eyes.ray_to_face), each one past the kit's limit printed as FIGURE CHECK WARN
 <measure> ... and marked past_limit. What the kit plans from the version's extents (rig.py --extents) is gated as on
 paths A, B and D (#105): the lies' lowest points (lie.*_lowest) and the lap (hands.lap_*_to_thigh_top); a version without
-the file has them reported too, the WARN naming the command. The measures by bone read its vertex groups as the kit bone
+the file has them reported too, the WARN naming the command. Once face.py has measured its eyes on the face (#106),
+eyes.ray_to_face is gated at 0.02 m as on the other paths. The measures by bone read its vertex groups as the kit bone
 each rig bone rides, their weights added up (rigs.skin_weights()).
 A bound character, on any path, whose lowest point in a lie stands more than 0.03 x height / 1.70 above the floor (an own
 rig's float limit) prints FIGURE CHECK WARN lie.<side>_lowest ... floats above the floor: a line, never a fail, and no
-measure of its own. A lap with no vertex mostly a thigh's (a robe) fails with the value None: it cannot be measured.
+measure of its own. A lap with no vertex mostly a thigh's (a robe) cannot be measured: its value is None, and it fails,
+but on a path C version without extents, whose lap is reported, it is reported with the same WARN.
 Every beauty run gates beauty.mannequin_parts_visible 0 (cast.mannequin(): no grey part renders).
 --preview C01@N: a rig preview (rig.py --preview: v<N>/preview/, bound even past its gates) looked at, never cast: the
 figure is built in the preview's proportions and its mesh swapped in by kit/cast.py's swap() (bind() refuses a preview;
@@ -41,8 +43,11 @@ four corners within 1 mm of where the head carries them, at the sheet's poses an
 texture mouth and no face mesh fails it); the lids are hidden at hh_blink 0 at those frames (face.lids_open: every
 vertex at one point) and show at 1 (face.lids_closed), so their driver came through the swap; closed, each lid's
 middle stays within face.LID_AT of its painted eye (face.json's eyes.points) carried by the head, at the sheet's
-poses (face.lids_to_eyes). A shape-key face (#89): face.keys, every key its face.shapes and face.blink_key name on the
-swapped body; face.keys_move, cue D's mix (else the first cue that names keys) at its weights moves it MOVED or more.
+poses (face.lids_to_eyes). On path C (#106) the head is the rig's own (its bone map's), from where it stands at the rest
+correction (carry()), and the corners' places at rest are face.json's (the card's corners, the lids' hidden_at): the
+mesh's own vertices are in the author's rest, so a face put on the rig wrongly fails face.follows_head. A shape-key face (#89): face.keys, every key its face.shapes and face.blink_key name on the
+swapped body; face.keys_at_rest, those keys at 0 every 12 frames (a clip of the file's own on them would play over the
+cues); face.keys_move, cue D's mix (else the first cue that names keys) at its weights moves it MOVED or more.
 The eyes: eyes.ray_to_face (from the eyes along the head's centre to them, to the face) is held to 0.06 m, and to 0.02
 when the version's check/face.json says face.py measured its eyes (found_by painted or given; face.eyes_of()); then
 eyes.to_painted holds the kit's eyes within 0.01 m of the face's point between the painted eyes.
@@ -68,7 +73,11 @@ A version's grey control is this run with its proportions (--proportions <the mo
 when it has them): its "bends" are rig.py's --bends. Nothing is waived: --control (a control's run, whose failures a
 bound run's matched) is gone with #88, every bound fixture passing whole.
 --extents <v<N>/check/extents.json> (with --proportions): the grey control takes its version's extents (rig.py
---extents), as the version's grey previz in a film does (kit/cast.py), so it keys the moves the bound run keys.
+--extents), as the version's grey previz in a film does (kit/cast.py), so it keys the moves the bound run keys and its
+parts are as thick as the body (#99): its lie.*_lowest are within 0.02 of the bound run's. Give --proportions the version's
+model.json: a rigid-parts version's grey skull is a box, which a bare proportions record does not say. The run gates
+lie.keys_apart_from_shape: the lowest point lie() plans on stays the same when every stretched part is drawn 3 times as big,
+and the mesh each keeps for it is the part of the same figure built without extents.
 hands.lap_*_to_thigh_top above +0.05 (the hand too high) is out_of_reach, not a failure, when the
 figure's arm cannot reach any point of its thigh's top (body.lap()), the kit said so (its lap WARN line) and the posed
 arm is at full stretch (its fingertip at least 0.97 of REACH of the arm's length from the shoulder): the gap is the
@@ -100,7 +109,7 @@ from mathutils import Vector
 from kit import *  # noqa: F401,F403
 from kit import body, core, output, cast as kcast
 import face as faces, meshfit, model as models, rig as rigs
-from kit.figures import FIGS, _body, remove_figure
+from kit.figures import FIGS, _body, _lowest, remove_figure
 from kit.cameras import fill_of
 from bpy_extras.object_utils import world_to_camera_view as w2c
 
@@ -185,11 +194,12 @@ PV = preview(os.path.abspath(arg('--film')), PREVIEW) if PREVIEW else None
 setup('FIGCHK-' + NAME, T_END, title='figure check ' + NAME)
 R = room(KITCHEN, name='L01')
 M = {}                       # the measures: name -> dict(value, limit, pass[, note])
+PAINTED = None               # the eyes face.py measured on the face (face.eyes_of()), once the figure is bound
 C_RIG = None                 # a path C figure's kit/cast.py RIGGED entry: meshfit.skin_reported() says which measures it reports
 
 
 def measure(name, value, limit, ok, note=None):
-    why = meshfit.skin_reported(name, P['extents']) if C_RIG else None
+    why = meshfit.skin_reported(name, P['extents'], PAINTED) if C_RIG else None
     past = bool(why) and not ok
     if past: print('FIGURE CHECK WARN %s %s is past the kit\'s limit %s (reported on path C: %s)' % (name, value, limit, why))
     if why: limit, ok = 'reported (%s for the kit\'s own rigs; path C: %s)' % (limit, why), True
@@ -212,7 +222,8 @@ if PROP:
     rec = body.load(PROP, h)
 if EXTENTS:                  # a grey control keys as its version's grey previz does: with the version's extents
     if not PROP: sys.exit('figure_check: --extents goes with --proportions (the grey control of a version that has them)')
-    try: fig_rec = body.from_record(rec, h, kcast.read_extents(EXTENTS, h or body.record_height(rec)))
+    rigid = os.path.isfile(PROP) and body.rigid_parts(json.load(open(PROP)))     # (the version's model.json: a blocky one's head is a box)
+    try: fig_rec = body.from_record(rec, h, kcast.read_extents(EXTENTS, h or body.record_height(rec)), rigid)
     except kcast.CastError as e: sys.exit('figure_check: %s' % e)
     print('FIGURE CHECK extents %s (thigh_top %.4f m)' % (EXTENTS, fig_rec['thigh_top'] * (h or body.record_height(rec)) / body.H))
 if PV:
@@ -276,6 +287,7 @@ for o in arm.children:
 CHAR = [o for o in arm.children_recursive if o.get('character') and not faces.is_face(o)]   # the body: face.py's meshes apart
 FACE = [o for o in arm.children_recursive if o.get('character') and faces.is_face(o)]
 PARTS = CHAR or [o for o in arm.children if o.type == 'MESH' and not o.hide_render]
+PAINTED = faces.eyes_of(PINNED[2]) if PINNED and CHAR else None
 
 
 # ---------------------------------------------------------------- the scene
@@ -505,16 +517,22 @@ fit_rec = rec or ((kcast.pinned(S.film, 'BAKER') or {}).get('data') or {}).get('
 if CHAR and fit_rec:                 # the fit's eye height, in the record (metres at the figure's height)
     ez = fit_rec['eyes'][2] * HT / body.record_height(fit_rec)
     measure('eyes.to_fit_eye_height', abs(e.z - ez), '<= 0.03', abs(e.z - ez) <= 0.03)
-PAINTED = faces.eyes_of(PINNED[2]) if PINNED and CHAR else None    # the eyes face.py measured on the face
 if CHAR:
     dg = bpy.context.evaluated_depsgraph_get(); face = (e - head_world(arm, 0.0)).normalized()
     hit, loc, *_ = S.sc.ray_cast(dg, e, face, distance=1.0); lim_ = 0.02 if PAINTED else 0.06
     measure('eyes.ray_to_face', (loc - e).length if hit else None, '<= %g' % lim_, hit and (loc - e).length <= lim_,
             'the eyes measured on the face (face.py, found_by %s)' % PAINTED['found_by'] if PAINTED else None)
 TO_BODY = None                       # the pinned record's metres to body units
+if (PAINTED or C_RIG) and fit_rec:
+    TO_BODY = body.H / float((kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('height') or body.record_height(fit_rec))
+HEAD = (C_RIG['rig'], C_RIG['drive']['head'], C_RIG['head0']) if C_RIG else (arm, 'head', arm.data.bones['head'].matrix_local)
+def carry():
+    """how the head carries the face now: a point of the figure's rest (body units) to the world. The bone the face rides,
+    from where it stands at rest: the kit's head, or on path C the rig's own (its bone map's), from its place at the rest
+    correction (kit/cast.py retarget()'s head0)"""
+    who, bone, rest = HEAD; return who.matrix_world @ who.pose.bones[bone].matrix @ rest.inverted()
 if PAINTED and fit_rec:              # the face's point between the painted eyes, from the record's frame to the head's
-    hp_ = arm.pose.bones['head']; TO_BODY = body.H / float((kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('height') or body.record_height(fit_rec))
-    g_ = (e - arm.matrix_world @ hp_.matrix @ hp_.bone.matrix_local.inverted() @ (Vector(PAINTED['surface']) * TO_BODY)).length
+    g_ = (e - carry() @ (Vector(PAINTED['surface']) * TO_BODY)).length
     measure('eyes.to_painted', g_, '<= 0.01', g_ <= 0.01, 'from the face between the painted eyes (check/face.json, found_by %s)' % PAINTED['found_by'])
 for t_, tg, nm in ((4.2, Vector(CUP), 'cup'), (6.2, Vector(AWAY), 'away'), (25.8, LOOK, 'ahead')):
     at(t_); ey = eyes_world(arm, t_); fc = ey - head_world(arm, t_)
@@ -540,9 +558,20 @@ for i, st in enumerate(('both', 'left', 'right')):
 for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):
     at(t_); lo_, what = lowest_part(PARTS); pel = bw('hips')
     measure('lie.%s_lowest' % sd, lo_, '>= -0.02', lo_ >= -0.02, what)
-    over_ = meshfit.lie_float(lo_, HT) if CHAR else None       # (a grey control's thin parts hover by design)
+    over_ = meshfit.lie_float(lo_, HT) if CHAR else None       # (a grey control floats as its bound character does)
     if over_ is not None: print('FIGURE CHECK WARN lie.%s_lowest %.4f floats above the floor, past %g (reported, never a fail: %s)' % (sd, lo_, over_, what))
     d_ = (pel.xy - Vector(SPOT)).length; measure('lie.%s_pelvis_to_loc' % sd, d_, '<= 0.05', d_ <= 0.05)
+
+if EXTENTS:                  # how the grey parts are drawn must not reach the keys (#99): lie() measures each stretched part's o['plan']
+    co_ = lambda me: np.array([v.co for v in me.vertices]); plain = figure('PLAIN', height=HT, proportions=body.from_record(rec, HT))[0]
+    drawn = [(o, o.data) for o in arm.children if o.get('plan')]; f_ = F(LIE[0]); low_ = _lowest(arm, f_)
+    other = [o.name for o, _ in drawn if not np.array_equal(co_(o['plan']), co_(bpy.data.objects['PLAIN' + o.name[len('BAKER'):]].data))]
+    for o, me in drawn: o.data = me.copy(); o.data.transform(Matrix.Scale(3, 4))
+    moved = abs(_lowest(arm, f_) - low_)
+    for o, me in drawn: o.data = me
+    remove_figure(plain); clear_probes()
+    measure('lie.keys_apart_from_shape', moved, '0 (the stretched parts drawn 3 times as big), each keeping its unstretched mesh',
+            bool(drawn) and moved == 0 and not other, 'not the unstretched mesh: ' + ', '.join(other[:5]) if other else '%d stretched parts' % len(drawn))
 
 # the kit's bends (rig.py's path B joint test takes them from a control's run)
 BENDS = {}                   # name -> (degrees, where)
@@ -657,26 +686,37 @@ if CHAR and fit_rec and KIND in meshfit.LIMITS:
 
 
 # ---------------------------------------------------------------- the face: its meshes ride the head
+def rests(o):
+    """on path C, whether face.json says where the face mesh was measured (face.measured_at())"""
+    return not C_RIG or bool(FACE_AT.get(o['hh_face']))
+
+
 def head_local(o, fr):
     """The face mesh's four corners at frame fr, in world metres where the head's rest frame puts them (rest: where
-    they are at rest; posed: where the head carries them)"""
-    S.sc.frame_set(fr); co = rigs.posed_verts(o); hb = arm.pose.bones['head']
-    ends = [0, faces.COLS, len(co) - 1, len(co) - 1 - faces.COLS]
-    to_rest = arm.matrix_world @ hb.matrix @ hb.bone.matrix_local.inverted() @ arm.matrix_world.inverted()
-    rest = [o.matrix_world @ o.data.vertices[i].co for i in ends]
+    they are at rest; posed: where the head carries them). On path C at rest is where face.py measured them on the face
+    (face.json: the card's corners, the open lids' hidden_at), not the mesh's own vertices: those are in the author's rest"""
+    S.sc.frame_set(fr); co = rigs.posed_verts(o); ends = faces.corner_ids(len(co))
+    if C_RIG:
+        rest = [Vector(p_) * TO_BODY for p_ in FACE_AT[o['hh_face']]]; to_rest = carry()
+    else:
+        rest = [o.matrix_world @ o.data.vertices[i].co for i in ends]; to_rest = carry() @ arm.matrix_world.inverted()
     return [(to_rest @ p_, o.matrix_world @ Vector(co[i])) for p_, i in zip(rest, ends)]
 
 
 PIN_FACE = (kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('face') if CHAR and not GLB and not PV else None
+FACE_AT = faces.measured_at(kcast.pinned(S.film, 'BAKER')['dir']) if C_RIG and FACE else {}
 if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
     far, where, LIDS, spread = 0.0, None, [o for o in FACE if o.get('hh_face') == 'lids'], 0.0
     span = lambda o: float(np.ptp(rigs.posed_verts(o) * o.matrix_world.to_scale()[0], axis=0).max())   # m, its vertices' spread
     for pose, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
         for o in FACE:
+            if not rests(o): continue
             d_ = max((a - b).length for a, b in head_local(o, fr))
             if d_ > far: far, where = d_, '%s at %s' % (o.name, pose)
         spread = max([spread] + [span(o) for o in LIDS])
-    measure('face.follows_head', far if FACE else None, '<= 0.001 (its corners from where the head carries them)', bool(FACE) and far <= 0.001,
+    lost_ = [o.name for o in FACE if not rests(o)]
+    measure('face.follows_head', far if FACE and not lost_ else None, '<= 0.001 (its corners from where the head carries them)', bool(FACE) and not lost_ and far <= 0.001,
+            'check/face.json does not say where %s was measured: run face.py again (--again)' % ', '.join(lost_) if lost_ else
             ('worst %s' % where if where else None) if FACE else 'the record has a texture mouth, but no face mesh was swapped in')
     if LIDS:
         measure('face.lids_open', spread, '<= 0.0001 (hh_blink 0: every vertex at one point, inside the head)', spread <= 0.0001)
@@ -685,14 +725,14 @@ if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
             for o in LIDS: o['hh_blink'] = v; o.update_tag(); o.data.shape_keys.update_tag()
             bpy.context.view_layer.update()
         blink(1); shut_ = min(span(o) for o in LIDS); off_, where_ = 0.0, None
-        if TO_BODY and PAINTED.get('points'):   # each closed lid's middle against its painted eye, both carried by the head
+        if PAINTED and TO_BODY and PAINTED.get('points'):   # each closed lid's middle against its painted eye, both carried by the head
             n_ = (faces.ROWS + 1) * (faces.COLS + 1); mid_ = faces.ROWS // 2 * (faces.COLS + 1) + faces.COLS // 2
             for pose, t_ in SHEET:
-                at(t_); hp_ = arm.pose.bones['head']; carry = arm.matrix_world @ hp_.matrix @ hp_.bone.matrix_local.inverted()
+                at(t_); head_ = carry()
                 for o in LIDS:
                     co_ = rigs.posed_verts(o)
                     for i_, pt in enumerate(PAINTED['points']):
-                        d_ = (o.matrix_world @ Vector(co_[i_ * n_ + mid_]) - carry @ (Vector(pt) * TO_BODY)).length
+                        d_ = (o.matrix_world @ Vector(co_[i_ * n_ + mid_]) - head_ @ (Vector(pt) * TO_BODY)).length
                         if d_ > off_: off_, where_ = d_, '%s eye at %s' % ('left' if i_ == 0 else 'right', pose)
         blink(0)
         measure('face.lids_closed', shut_, '>= 0.01 (hh_blink 1: the lids over the eyes)', shut_ >= 0.01)
@@ -705,6 +745,12 @@ if (PIN_FACE or {}).get('mouth') == 'shape_keys':     # the shape-key route (#89
     miss_ = [k for k in faces.keys_named(PIN_FACE) if k not in have_]
     measure('face.keys', len(miss_), '== 0 (every key face.shapes and face.blink_key name, on the swapped body)', not miss_,
             'missing ' + ', '.join(miss_) if miss_ else None)
+    named_ = set(faces.keys_named(PIN_FACE)); own_ = (0.0, None)
+    for fr in range(F(0.0), F(T_END) + 1, EVERY):         # nothing plays them but the scene: a clip of the file's own would show here
+        S.sc.frame_set(fr)
+        own_ = max([own_] + [(abs(kb.value), '%s at frame %d' % (kb.name, fr)) for o in CHAR if o.data.shape_keys for kb in o.data.shape_keys.key_blocks if kb.name in named_],
+                   key=lambda t: t[0])
+    measure('face.keys_at_rest', own_[0], '<= 0.0001 (no clip of the file\'s own plays the face\'s keys)', own_[0] <= 1e-4, own_[1] if own_[0] else None)
     cue_ = next((c for c in 'DCEFBAGH' if faces.mix_of(PIN_FACE['shapes'][c])), None)   # the wide-open cue, else the first that moves
     if cue_ and not miss_:
         at(0.0); keyed_ = [o for o in CHAR if o.data.shape_keys]; mix_ = faces.mix_of(PIN_FACE['shapes'][cue_])

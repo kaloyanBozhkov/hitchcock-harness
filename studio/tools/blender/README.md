@@ -77,7 +77,9 @@ from the studio folder with `.venv/bin/python`.
   guide's numbers in a bench (By hand, below); `fixtures/hand-built/`: what it adds for two bakers (`--extra`).
 - `fixtures/face_keys.py`: the shape-key fixture (#89), a Blender script that writes a 1 m chibi as a GLB whose face
   carries oculus and arkit keys (`--set full`) or a few that no face map matches (`--set partial`), for
-  `import_model.py`, `rig.py` and `face.py` (Faces, below).
+  `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
+  `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
+  clips on a version's shape keys and their digest: the same before and after `face.py`.
 - `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
@@ -848,7 +850,8 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      13c's Rigify and #76): constraints on the objects themselves (the root, the rig, the meshes), drivers on the
      armature data (`rig.data`, such as a bone's B-Bone or custom properties), drivers on the rig object's own
      channels (its transform, its custom properties), drivers on the meshes and their shape keys (a face's), and the
-     meshes' modifiers. None is in the Meshy files; a rig that needs one of them removed or kept working says so in its
+     meshes' modifiers. A clip of the file's own on its shape keys is not played (`quiet_keys()`, on every path; one
+     line names it): the scene plays the character, and it would play over the face's keys. The `.blend` keeps it. None is in the Meshy files; a rig that needs one of them removed or kept working says so in its
      bind;
   2. `retarget()`: the rig's own clip is unassigned (Meshy's one-frame `Armature|clip0|baselayer` keys all 24 bones
      and would fight the constraints; it stays in the file), its NLA turned off (Xbot's seven clips) and its pose
@@ -875,22 +878,25 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      constraints that no bind registered is a `WARN` (it would play live, unbaked). A beauty run never reuses a saved
      build, so the bind is always fresh. `cast._before_bake()` is the spot for the style's animation feel (#19).
 
-  The previz (grey) is untouched: the goldens are the same. `face.py` still refuses a path C version (its head bone
-  comes with the bone map; a later story).
+  The previz (grey) is untouched: the goldens are the same. `face.py` gives a path C version its face (#106; Faces,
+  below, says how): the card and the lids are meshes of the rig's own, on its mapped head bone, so `swap_rig()` brings
+  them with the body, and the author's shape keys come through it untouched.
 
   `figure_check.py --model C01@<N>` on a path C version needs no control (the hidden mannequin is it, in the same
   run): it gates `follow.worst_deg` <= 3, `follow.hips_m` <= 0.01, `follow.constraints_left` 0 and
   `beauty.mannequin_parts_visible` 0, with the kit's own measures as ever, and reports the author's skin (#13 Q2): its
   edge stretch (`rig.edge_stretch_p99`, `_p999`, `_max`, worst and at each sheet pose, beside path B's limits) and the
-  measures on its mesh (`walk.lowest_point`, `sit.thigh_low`, `sit.hanging_foot`, `stand.mesh_top`, `eyes.ray_to_face`):
+  measures on its mesh (`walk.lowest_point`, `sit.thigh_low`, `sit.hanging_foot`, `stand.mesh_top`, and
+  `eyes.ray_to_face` until `face.py` has measured the version's eyes on its face, then gated at 0.02 m):
   each one past the kit's limit prints `FIGURE CHECK WARN <measure> <value> is past the kit's limit ...` and is marked
   `past_limit`. Once the version has its extents (`rig.py --extents`, Extents below; #105), what the kit plans from them
   is gated as on paths A, B and D: `lie.*_lowest` >= -0.02 and `hands.lap_*_to_thigh_top` within 0.05, or `out_of_reach`
   with the same proof. A version without the file has those two reported too, past the limit with the same WARN (it names
-  the command), so a head through the floor in a lie is never silent. Two more, on every path: a bound character whose
+  the command), so a head through the floor in a lie is never silent. On every path, a bound character whose
   lowest point in a lie stands more than 0.03 x height / 1.70 above the floor prints `FIGURE CHECK WARN lie.<side>_lowest
-  <value> floats above the floor ...` (a line, never a fail), and a lap with no vertex mostly a thigh's (a robe) fails
-  with the value `None`, for it cannot be measured. On the two Meshy chibis (1.0 m, 648 frames), the follow and the skin,
+  <value> floats above the floor ...` (a line, never a fail). A lap with no vertex mostly a thigh's (a robe) cannot be
+  measured, so its value is `None`: on paths A, B and D, and on a path C version with its extents, it fails; on a path C
+  version without them it is reported with the WARN, as that version's lap is. On the two Meshy chibis (1.0 m, 648 frames), the follow and the skin,
   without extents:
 
   | version | follow worst | hips | p99 worst (sit, reach, look) | p99 stand, walk, kneel | p999 |
@@ -1135,11 +1141,23 @@ grey figure's thighs take that thickness; a lie rests the body's lowest point on
 and each bone's box (`body.extent_corners`: a big head, a thick arm); the hands that pass the torso (`front`, `behind`,
 `wrists_front`, `crossed`) move their fingertips and elbow poles clear of it by as much as the torso and the arms are
 thicker than the grey parts (`body.clear()`, `body.fold()`, `body.crossed()`). The grey previz and the bound character
-key exactly the same, but the grey parts are thinner than the body, so a pinned figure's grey previz can hover in a lie
-(up to about 0.11 m on cute-v2 v4's back lie, 0.06 m on the blocky controls) where the character rests on the floor; a
-follow-up sizes the grey parts from the extents. A pinned
+key exactly the same, and the grey parts are drawn as thick as the body (#99, below). A pinned
 version without the file takes the grey parts' radii (`thigh_top` is `thigh_r`), and the kit says so once. How a path C
 version's bones and shared vertices count is under `### extents.json`, below.
+
+**The grey parts' shape** (#99, `figures.py` `_fill`, on every path). Each bone's grey parts fill the box of its extents,
+so a control's `lie.*_lowest` is within 0.02 of its bound version's. They stay round, except for a rigid-parts
+version's skull. The extents say how far a body goes, not how round it is, so the shape was chosen by the lies, each
+control's lowest point against its bound version's (m, simulated on eight versions; back lies agree within 0.004 in every row):
+
+| each bone's shape | front lies | side lies |
+|---|---|---|
+| a box | 0.03 to 0.10 too low on the round heads (it lies on a corner they do not have), within 0.01 on the blocky ones and Mixamo | up to 0.035 too low (the arms) |
+| one ellipsoid | 0.03 too high on the two blocky heads and Mixamo's feet, 0.02 too low on one chibi | within 0.015 |
+| as built: the kit's own round parts stretched, a rigid-parts skull a box | within 0.016 | within 0.013 |
+
+A control takes the skull's shape from the version's `model.json`: give `--proportions` that file, not a bare
+proportions record (then the skull is round).
 
 **A rig preview, to judge a near miss by eye** (#75). `rig.py --path B|D ... --bends <control> --preview`, in a scratch
 film under `studio/scratch.nosync/` only (elsewhere it is refused), binds the rig
@@ -1160,7 +1178,7 @@ Path A has no preview: it writes its rig, pass or fail.
 #88, shape keys #89). From the sandbox: `python3 scripts/blender-runner/submit.py blender --script
 studio/tools/blender/face.py -- --film <film> --cid C01 [--version N] [--route texture|shape_keys|none] [--mouth X,Z]
 [--mouth-w W] [--eyes XL,ZL,XR,ZR] [--no-blink] [--images <folder>] [--keys <face map id>] [--again]`. The order is import, rig, face: path A cuts every
-mesh in the file, and the card rides the rig's head bone. It writes in place, as `rig.py` does: the version's `.blend`
+mesh in the file, and the card rides the rig's head bone (on path C the rig's own, by its bone map). It writes in place, as `rig.py` does: the version's `.blend`
 (the body and the face meshes, the images packed), `model.json` (`face`, `checks.mouth` and `proportions.eyes`),
 `v<N>/face/<name>.png` (the mouth images, and `lid-L.png`, `lid-R.png`) and `v<N>/check/`: `face.json` (the facts),
 `face-front.png` and `mouth-sheet.png`.
@@ -1182,12 +1200,16 @@ mesh in the file, and the card rides the rig's head bone. It writes in place, as
   |---|---|---|
   | `oculus` (Ready Player Me, Character Creator, many GLBs) | the 15 `viseme_sil` … `viseme_U` | `eyeBlinkLeft` + `eyeBlinkRight`, or `eyesClosed` |
   | `vrchat` | the 15 `vrc.v_sil` … `vrc.v_ou` | `vrc.blink_left` + `vrc.blink_right`, `vrc.blink` or `Blink` |
-  | `vroid` (VRM 0.x from VRoid) | `Fcl_MTH_A`, `I`, `U`, `E`, `O` (weighted vowels; A and X the rest) | `Fcl_EYE_Close`, or its `_L` + `_R` |
+  | `vroid` (VRM 0.x and 1.0 from VRoid) | `Fcl_MTH_A`, `I`, `U`, `E`, `O` (weighted vowels; A and X the rest), after its `strip`: what stands before `Fcl_` (`Face_Blendshape.Fcl_MTH_A`) | `Fcl_EYE_Close`, or its `_L` + `_R` |
   | `arkit` (52 blendshapes) | `jawOpen`, `mouthFunnel`, `mouthPucker`, `mouthClose` (mixes: D `{jawOpen: 0.7}` …) | `eyeBlinkLeft` + `eyeBlinkRight` |
 
   A VRM 1.0 model from elsewhere than VRoid names its mouth and blink as expressions (`aa`, `ih`, `ou`, `ee`, `oh`,
   `blink`) in the file's VRMC_vrm extension, which point at mesh keys of any name: no face map reads the extension yet,
   so such a model matches only when its mesh keys carry one of the names above (else `--route texture`).
+
+  A face map's `strip` is a regex taken off the mesh's key names before they are matched, as a bone map's; the record
+  keeps the mesh's own names, which the scene keys. When it makes two of them one (`Fcl_MTH_A` and `Hidden_Fcl_MTH_A`),
+  the one named so exactly is used, else the first on the mesh, and a WARN names them all.
 
   A key a mix names that the mesh lacks is left out of it, with a WARN (`--keys arkit` on a model without
   `mouthShrugUpper`). `face` becomes `{mouth: shape_keys, preset, shapes, blink: shape_keys, blink_key: [...]}`; with
@@ -1197,8 +1219,33 @@ mesh in the file, and the card rides the rig's head bone. It writes in place, as
   mix names keys moves the mouth 1 mm or more and its sheet tile differs from X's over what the cues move
   (`sheet.differs_from_rest`); a blink that moves the eyes less, or looks like the open eyes, is not kept (`blink:
   none`, `blink.why`). The sheet is a column per cue, X first, labelled with its keys (`D viseme_aa`), then `blink`.
-  The `.blend` is saved with every key at 0. `figure_check.py --model` adds `face.keys` (every mapped key came through
-  the swap) and `face.keys_move` (cue D's mix moves the swapped body 1 mm or more).
+  The `.blend` is saved with every key at 0. A clip of the file's own on those keys (a GLB that comes talking) is off
+  while they are measured and keyed for the sheet, and saved as it was; the keys themselves are put to 0, on the texture
+  route too, since what they hold may be a frame of the clip's (a card would be measured on an open mouth). A key the file drives itself (a driver) fails
+  the check, by name: keying it does nothing. `figure_check.py --model` adds `face.keys` (every mapped key came through
+  the swap), `face.keys_at_rest` (they stay at 0 over the take: no clip of the file's own plays them) and `face.keys_move` (cue D's mix moves the swapped body 1 mm or more).
+- **On a path C version** (#106) the rig's rest pose, its bones' axes, its weights and its scale are the author's (a T-pose
+  whose hands reach above a chibi's head base; Mixamo's 0.01 armature), so no step reads them:
+  1. the head bone is the one the bone map drives for the kit's head, as `rig.py --path C` resolved it into
+     `check/rig.json`'s `rest_correction` and the scene turns it (`Head`, `mixamorig:Head`, `J_Bip_C_Head`,
+     `DEF-spine.006`). A version without one is refused (rig it again), and so is a texture face on a head bone that
+     deforms nothing;
+  2. the rig is posed at that rest correction (the kit's rest pose, `rig.py`'s `kit_pose()`), and each mesh gets a
+     stand-in there: metres, an identity transform, its weights added up on the kit's bones, each shape key posed with
+     it. Both routes then run on the stand-ins as on the other paths, with the same limits;
+  3. the `.blend` is written with the author's root, armature, meshes, actions, constraints and drivers as they were,
+     every shape key at 0. The card and the lids are carried from the kit's rest pose into the head bone's own rest and
+     put on the rig: children of the armature at an identity transform, an Armature modifier, the vertex group named by
+     the head bone;
+  4. `face.json` adds `head_bone` and the card's `corners` in the record's frame, for `figure_check.py`. There is no grey
+     control to make again, so the run names none.
+
+  When the finder takes something else for the eyes or the mouth (Meshy's cute-tripo: two specks at the sides of its head),
+  `figure_check.py` fails `eyes.to_painted`: read the eyes off `check/face-front.png` and run it again with `--again
+  --eyes XL,ZL,XR,ZR` (and `--mouth X,Z --mouth-w W`).
+
+  A `.vrm`'s unlit materials have no base colour the face map can read, so `--route texture` finds no painted face on one
+  (the card goes at the head ratio, with the WARN): its own keys are its route.
 - **Finding the mouth**: a 160 x 160 grid of front rays over the head box (the head bone's span, the mesh's width above
   the head base) samples each hit's base colour (the image at its UV, else the material's colour). The skin is their
   median; features are hits more than ΔE 18 from it, in 4-connected pieces. Two pieces mirrored about the centre line
@@ -1271,7 +1318,8 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
 - **Refused**, one line each, nothing written: a prop; a locked library version (or one whose `meta.json` cannot be
   read; `face.py` reaches versions through `--film` only, and a film's versions are never locked, so this guards a
   library model's folder handed in another way); an unrigged version ("rig it first");
-  an external rig (path C, #13) and a rig of your own (#76); a version whose `face` is set, without `--again` (which
+  a rig of your own (#76); a path C version whose `check/rig.json` has no rest correction, or whose rig does not stand in
+  the kit's rest pose at it; a version whose `face` is set, without `--again` (which
   removes only `<CID>-mouth` and `<CID>-lids`, and the `face/` images no longer named, and does it again); `mouth: bone` (no jaw on the kit rig);
   shape keys that no face map matches ("shape keys present but no face map matches: the nearest, oculus, misses
   viseme_sil, … ; give --keys <id> or --route texture"); `--keys` whose map's `detect` keys are not all there; `--keys`
@@ -1284,8 +1332,8 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
 
 | What | Where | Meaning |
 |---|---|---|
-| `<CID>-mouth` | a mesh in the version's `.blend` | Vertex group `head` at 1.0 on every vertex, so `kit/cast.py` `swap()` binds it and it rides the head. After `swap()` it is `<KEY>.model.<CID>-mouth` (`BAKER.model.C01-mouth`): #22 finds it by `hh_face`, not by its name |
-| `<CID>-lids` | a mesh in the version's `.blend` | The blink, when `face.blink` is `texture`: vertex group `head` at 1.0, its basis hidden inside the head, its `closed` shape key over the eyes, driven by `hh_blink` |
+| `<CID>-mouth` | a mesh in the version's `.blend` | Vertex group `head` (path C: the rig's own head bone, `face.json`'s `head_bone`) at 1.0 on every vertex, so `kit/cast.py` `swap()` (path C: `swap_rig()`) binds it and it rides the head. After it, the mesh is `<KEY>.model.<CID>-mouth` (`BAKER.model.C01-mouth`): #22 finds it by `hh_face`, not by its name |
+| `<CID>-lids` | a mesh in the version's `.blend` | The blink, when `face.blink` is `texture`: the card's vertex group at 1.0, its basis hidden inside the head, its `closed` shape key over the eyes, driven by `hh_blink` |
 | `hh_face` | the mesh's custom property | `"mouth"` or `"lids"`. `figure_check.py` and `rig.py --extents` leave out of the body's measures a mesh marked so and named `…-mouth` or `…-lids`; the no-mannequin check never sees them (never named `*-face*`); `import_model.py` strips every `hh_*` property from an imported file |
 | `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). #22 keys it `CONSTANT` |
 | `hh_images` | the mesh's custom property | The image names, in `face.images`' order |
@@ -1298,7 +1346,8 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
 corners within 1 mm of where the head carries them, at the sheet's poses and every 12 frames; `face.lids_open` (every
 lid vertex at one point at those frames) and `face.lids_closed` (`hh_blink` 1 shows them), so the driver came through
 the swap; `face.lids_to_eyes`: closed, each lid's middle within 5 mm of its painted eye carried by the head, at the
-sheet's poses. For a version whose `face.json` says its eyes were measured, `eyes.ray_to_face` is held to 0.02 m (0.06
+sheet's poses. On path C the head is the rig's own, and where the corners stand at rest is read from `face.json`, not
+from the mesh: a face put on the rig wrongly fails. For a version whose `face.json` says its eyes were measured, `eyes.ray_to_face` is held to 0.02 m (0.06
 otherwise) and `eyes.to_painted` holds the kit's eyes within 0.01 m of the face between the painted eyes.
 
 ### Rules
@@ -1369,6 +1418,8 @@ live in `kit/body.py` (`check_extents`); the previz kit refuses a file with prob
 | `from` | string | The `.blend` measured |
 | `bones` | all 16 kit bones, each `{front, back, left, right, up, down, past_head, past_tail, vertices}` | Over the vertices with more than half their weight on the bone: the farthest one from the bone's line (head to tail), perpendicular to it along the rest pose's axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along it past its head and past its tail (each ≥ 0; 0 when none is that side); `vertices`, how many |
 
+The grey previz parts are drawn to these numbers (`body.extent_box`; a bone with 0 vertices keeps its
+own grey size, and the hips' and the neck's, often a few vertices' only, never get narrower than it).
 The moves take `thigh_top` from the thighs' `front` (seated, their top); the lie every bone's box (all eight numbers);
 the hands that pass the torso its front or back (`spine` and `hips`, the farther) and the arms' depth (`uarm` and
 `farm`, `front` + `back`). Each number is the farthest vertex that side, so one stray vertex sets it, and every move keeps it:

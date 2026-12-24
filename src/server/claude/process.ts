@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, promises as fsp, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import type { AlmaModel, HarnessContext, TaskCard, ThreadEvent, ThreadInfo } from '../types';
+import { ALMA_MODELS, BLENDER_MODEL, type AlmaModel, type HarnessContext, type TaskCard, type ThreadEvent, type ThreadInfo } from '../types';
 import { prefixContext } from '../context';
 import { defuse } from '../../lib/defuse';
 import { cardBlock, readCard, withCardEnv, type Card } from '../flow';
@@ -13,12 +13,12 @@ import { claudeConfig } from './config';
 import { harnessConfig, harnessUrl } from '../config';
 import { redact } from './redact';
 import { HARNESS_ROOT, RECIPES } from '../recipes';
-import { claudeCodeDefaultModel, getAlmaModel, setAlmaModel } from './model';
+import { claudeCodeDefaultModel, getAlmaModel, setAlmaModel, withModelEnv } from './model';
 import { getSession, updateSession } from './sessions';
 import { StreamParser, type StreamSignals } from './stream';
 import { recordInit } from './lastInit';
 import { CAP_LINE, capHow, foregroundCapMs, withForegroundCap } from './foreground';
-import { AGENTS_LINE, agentsBackground, almaSettingsArgs } from './almaSettings';
+import { AGENTS_LINE, agentsBackground, agentsHook, almaSettingsArgs } from './almaSettings';
 import { blenderGuardOn, blenderRoots, withBlenderEnv } from './blenderGuard';
 import { addReserveSpend, almaEnv, hasReserveKey, readReserve, reserveKeyForStart } from './reserve';
 import { lastStepOf, TaskTracker } from './tasks';
@@ -26,7 +26,7 @@ import { hideable, quietScheduled, type Turn } from './quietTurns';
 import { readHistory, type History } from './transcript';
 import {
   accountEnv, accountHomes, accountLabel, accountLineId, bothAtLimitLine, chooseTarget, claudeHome, copyPlan, earlyDecision,
-  earlyNote, fallbackNote, higgsfieldState, stillAtLimitLine, movedEarlyLine, movedLimitLine, noteFilmSession, pickAfterWait, readAccountsState,
+  earlyNote, fallbackNote, higgsfieldState, stillAtLimitLine, movedEarlyLine, modelResumedLine, movedLimitLine, noteFilmSession, pickAfterWait, readAccountsState,
   readRateLimit, recordHiggsfield, recordLimited, recordUsage, resumeMarginMs, resumedLine, runCopyPlan, setFilmHome,
   subagentsDir, switchAt, switchingOn, transcriptFile, usageNow, type CutOff, type LimitHit,
 } from './accounts';
@@ -147,7 +147,7 @@ export class AlmaSession {
   private lastTotal: number | undefined;
   private loading: Promise<void> | null = null;
   private model: AlmaModel = '';
-  private defaultModel: string | undefined;
+  private defaultModel: string | null | undefined; // null: read, and none is set
   private servedModel: string | undefined;
   private idleTimer: NodeJS.Timeout | null = null;
   private closing = false;            // stdin closed, waiting for the CLI to exit; new messages wait for a fresh start
@@ -159,7 +159,7 @@ export class AlmaSession {
   private earlierNote: string | undefined;  // told to Alma with her next message: an earlier Alma was stopped
   private onKey = false;              // the running process was started on the reserve API key
   private card: Card | undefined;     // the live flow's card, read fresh before each start (flow.ts); none in an older flow
-  private blender: string[] | undefined; // the folders Blender may use, read fresh before each start (blenderGuard.ts); none off Blender
+  private blender: string[] | undefined; // on Blender: the folders Blender may use, read fresh before each start (blenderGuard.ts); none off Blender
   private dryStarted = false;         // a dry run recorded what its first start would have been
   // account switching (accounts.ts): nothing changes while HARNESS_CLAUDE_ACCOUNTS names fewer than two accounts
   private runHome: string | undefined;          // the config folder the running process was started with
@@ -189,7 +189,10 @@ export class AlmaSession {
   private load(): Promise<void> {
     this.loading ??= (async () => {
       if (this.fresh) return;
-      [this.model, this.defaultModel] = await Promise.all([getAlmaModel(this.film), claudeCodeDefaultModel(claudeHome(this.film))]);
+      const [model, dflt] = await Promise.all([getAlmaModel(this.film), claudeCodeDefaultModel(claudeHome(this.film))]);
+      [this.model, this.defaultModel] = [model, dflt ?? null];
+      // not waited for: the first look at the films registry can be slow, and a thread's history never waits on it
+      void this.readBlender();
       const rec = await getSession(this.film);
       if (rec && !this.sessionId) {
         this.sessionId = rec.sessionId;
@@ -222,8 +225,15 @@ export class AlmaSession {
     const hasKey = hasReserveKey();
     // with no process running, the next start follows the setting, so nothing is pending
     const onKey = this.child && !this.closing ? !!this.onKey : r.on && hasKey;
-    return { film: this.film, sessionId: this.sessionId, messageCount: this.messageCount, since: this.since, running: this.tasks.running(), model: this.model ?? '', defaultModel: this.defaultModel, servedModel: this.servedModel, reserve: { on: r.on, hasKey, onKey },
+    return { film: this.film, sessionId: this.sessionId, messageCount: this.messageCount, since: this.since, running: this.tasks.running(), model: this.model ?? '', ...(this.blender ? { defaultModel: BLENDER_MODEL, defaultWhy: 'blender' as const } : { defaultModel: this.defaultModel }), servedModel: this.servedModel, reserve: { on: r.on, hasKey, onKey },
       turn: { working: this.busy, ...(this.inFlight?.startedAt ? { since: this.inFlight.startedAt } : {}), queued: this.queue.length } };
+  }
+  /** info() for a page that opens: with no process there, whether the film is on Blender is read again, as her next start
+   *  will read it. While she runs, what she was started on stands. */
+  async freshInfo(): Promise<ThreadInfo> {
+    await this.load();
+    if (!this.child && !this.starting) await this.readBlender();
+    return this.info();
   }
   /** The transcript shows some jobs ended that the live stream never reported: take that over. */
   learnEnded(from: Pick<TaskTracker, 'get'>): void {
@@ -384,8 +394,7 @@ export class AlmaSession {
     this.dryStarted = true;
     const start = first ? (async () => {
       this.card = await readCard().catch(() => undefined);
-      // the Blender folders are not read here: they go to the environment only, which a dry run does not record, and
-      // reading them looks the film up in the registry (a build of it, when none is kept), after the turn has ended
+      await this.readBlender(); // as a real start does: load does not wait for it
       const args = this.args();
       const i = args.indexOf('--append-system-prompt');
       const settings = args.indexOf('--settings');
@@ -426,9 +435,9 @@ export class AlmaSession {
     // one --settings file with every hook of this start (almaSettings.ts; two files do not merge): the foreground cap
     // the hook way, her sub-agents in the background, the card again after each compaction, the Blender guard. None: no
     // --settings.
-    a.push(...almaSettingsArgs(claudeConfig().harnessDir, { cap: cap !== undefined && capHow() === 'hook', agents, card: !!this.card, blender: blenderGuardOn() }));
+    a.push(...almaSettingsArgs(claudeConfig().harnessDir, { cap: cap !== undefined && capHow() === 'hook', agents: agentsHook(!!this.blender), card: !!this.card, blender: blenderGuardOn() }));
     for (const dir of addDirs(this.cwd)) a.push('--add-dir', dir);
-    if (this.model) a.push('--model', this.model);
+    if (this.runsOn) a.push('--model', this.runsOn);
     if (this.sessionId) a.push('--resume', this.sessionId);
     else a.push('--name', `Alma · ${this.film}`);
     return [...a, ...this.extraArgs];
@@ -440,14 +449,24 @@ export class AlmaSession {
     // CLAUDE_CONFIG_DIR is the film's account (accounts.ts); unchanged while HARNESS_CLAUDE_ACCOUNTS is not set
     // a foreground command moves to the background after a minute (foreground.ts), so the thread never waits on one;
     // the card's file for the after-compaction hook (flow.ts), only when there is a card; the folders Blender may use
-    // (blenderGuard.ts), only on a Blender film or the library thread
-    return withBlenderEnv(withCardEnv(withForegroundCap(accountEnv(almaShellEnv(reserveKey), home), foregroundCapMs(), capHow()), this.card), this.blender);
+    // (blenderGuard.ts) and where her Blender agents' model is read (model.ts), only on a Blender film or the library thread
+    const env = withCardEnv(withForegroundCap(accountEnv(almaShellEnv(reserveKey), home), foregroundCapMs(), capHow()), this.card);
+    return withModelEnv(withBlenderEnv(env, blenderGuardOn() ? this.blender : undefined), this.film, !!this.blender);
   }
 
-  /** The folders Blender may use from this thread (blenderGuard.ts), never fatal: none when the guard is off or the
-   *  film is not on Blender (then the guard refuses every Blender tool). */
-  private blenderFolders(): Promise<string[] | undefined> {
-    return blenderGuardOn() ? blenderRoots(this.film).catch(() => undefined) : Promise.resolve(undefined);
+  /** Whether this thread is on Blender, and the folders Blender may then use (blenderGuard.ts), read again; never fatal:
+   *  none when the film is not on Blender (then the guard refuses every Blender tool). With the guard off the folders go
+   *  nowhere, and the thread still has Blender's default model. The open pages hear of a change (the header's Default). */
+  private async readBlender(): Promise<void> {
+    const was = !!this.blender;
+    this.blender = await blenderRoots(this.film).catch(() => undefined);
+    if (was !== !!this.blender) this.emitInfo();
+  }
+
+  /** The model she is started on or told to switch to: the choice, else Blender's default on a thread on Blender, else ''
+   *  (Claude Code's own setting). */
+  private get runsOn(): AlmaModel {
+    return this.model || (this.blender ? BLENDER_MODEL : '');
   }
 
   /** One Alma per film: an earlier Alma of this film that this server does not own (left by a server that crashed
@@ -461,7 +480,7 @@ export class AlmaSession {
       if (ok && !this.child) await this.prepareStart();
       // read fresh at each start, never fatal (readCard logs and gives undefined)
       if (ok && !this.child) this.card = await readCard().catch(() => undefined);
-      if (ok && !this.child) this.blender = await this.blenderFolders();
+      if (ok && !this.child) await this.readBlender();
     } catch (e) {
       this.emit({ kind: 'error', id: randomUUID(), at: new Date().toISOString(), text: redact(`Could not check for an earlier Alma: ${String(e)}`) });
     } finally {
@@ -678,6 +697,7 @@ export class AlmaSession {
     this.closing = false;
     this.pump();
     this.emitInfo();
+    void this.readBlender(); // the film may have moved to Blender while she ran: her next start follows it
     // the CLI ended by itself after the limit refused a request: the fallback moves her on
     if (limited && !this.switching) void this.fallback();
   }
@@ -701,16 +721,26 @@ export class AlmaSession {
 
   /** Changes the model this film's Alma runs on, kept across restarts. A running CLI is told to switch, which takes
    *  effect from the next turn and keeps the conversation; if it will not, it is closed once idle, and the next
-   *  message resumes the same session on the new model. */
+   *  message resumes the same session on the new model. While she waits for a reset she tries again at
+   *  once on the new model: the limit may be the old model's own. Refused again, she waits again. */
   async setModel(model: AlmaModel): Promise<{ ok: boolean; error?: string }> {
     await this.load();
     if (model === this.model) return { ok: true };
+    const was = this.runsOn;
     this.model = model;
     this.servedModel = undefined;
-    await setAlmaModel(this.film, model);
-    if (this.child && !this.closing) {
-      const r = await this.sendControl(model ? { subtype: 'set_model', model } : { subtype: 'set_model' });
-      if (!r.ok) {
+    await Promise.all([setAlmaModel(this.film, model), this.readBlender()]);
+    if (this.waitTimer && !this.switching && this.runsOn !== was) {
+      clearTimeout(this.waitTimer);
+      this.waitTimer = null;
+      this.postLine(modelResumedLine(ALMA_MODELS.find((m) => m.id && m.id === this.runsOn)?.label ?? 'default'));
+      this.pump();
+    } else if (this.child && !this.closing) {
+      const child = this.child;
+      const r = await this.sendControl(this.runsOn ? { subtype: 'set_model', model: this.runsOn } : { subtype: 'set_model' });
+      if (this.child !== child) {
+        // it ended before it answered: nothing is left to close, and the next start is on the new model
+      } else if (!r.ok) {
         if (this.busy || this.tasks.running().length) this.restartWhenIdle = true;
         else { this.closing = true; this.child?.stdin.end(); }
       }

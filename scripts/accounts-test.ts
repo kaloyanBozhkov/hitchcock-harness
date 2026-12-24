@@ -47,7 +47,7 @@ const dir = path.join(configDir || path.join(process.env.HOME, '.claude'), 'proj
 const subs = path.join(dir, sid, 'subagents');
 mkdirSync(subs, { recursive: true });
 const log = (o) => appendFileSync(process.env.STANDIN_LOG, JSON.stringify({ pid: process.pid, configDir, ...o }) + '\\n');
-log({ kind: 'start', resume: argv.includes('--resume') ? sid : null });
+log({ kind: 'start', resume: argv.includes('--resume') ? sid : null, model: argv.includes('--model') ? argv[argv.indexOf('--model') + 1] : null });
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: sid, ...o }) + '\\n');
 const tool = (id, name, input, parent = null) => out({ type: 'assistant', parent_tool_use_id: parent, message: { id: 'msg_' + id, role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
 const subStep = (agent, name, input) => appendFileSync(path.join(subs, 'agent-' + agent + '.jsonl'), JSON.stringify({ type: 'assistant', isSidechain: true, message: { role: 'assistant', content: [{ type: 'tool_use', id: 't' + Date.now(), name, input }] } }) + '\\n');
@@ -104,7 +104,7 @@ async function until(ok: () => boolean, ms = 8000): Promise<boolean> {
   while (Date.now() - t0 < ms) { if (ok()) return true; await sleep(30); }
   return ok();
 }
-type Rec = { pid: number; configDir: string | null; kind: 'start' | 'line'; resume?: string | null; text?: string };
+type Rec = { pid: number; configDir: string | null; kind: 'start' | 'line'; resume?: string | null; model?: string | null; text?: string };
 const recs = (): Rec[] => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Rec) : []);
 const starts = () => recs().filter((r) => r.kind === 'start');
 const lines = () => recs().filter((r) => r.kind === 'line');
@@ -339,6 +339,39 @@ async function main(): Promise<void> {
   check('a failed move: the thread says why and that she stays', await until(() => broken.liveEvents().some((e) => e.kind === 'error' && /^Alma could not move to account 2 \(.+\); she stays on account 1$/.test(e.text))), broken.liveEvents().filter((e) => e.kind === 'error'));
   await sleep(800);
   check('a failed move: no restart by herself, no loop', starts().length === startsBroken && !broken.alive && !broken.liveEvents().some((e) => e.kind === 'system' && /^Alma moved/.test(e.text)));
+  stopOwnAlmas();
+
+  // ---- every account at its limit, and another model picked in the header: she tries again at once on that model
+  process.env.HARNESS_CLAUDE_ACCOUNTS = `${path.join(root, 'acct-m1')}:${path.join(root, 'acct-m2')}`;
+  const picked = getAlma('picked-film', { cwd: repo });
+  const said = () => picked.liveEvents().flatMap((e) => (e.kind === 'system' && /^(Alma moved|Alma resumes|Both accounts)/.test(e.text) ? [e.text] : []));
+  const far = Math.ceil(Date.now() / 1000) + 3600;
+  await picked.send(`#limit:${far}`);
+  await until(() => said().length === 1 && !picked.busy);
+  await picked.send(`#limit:${far}`);
+  check('picked: both accounts at the limit, she waits', await until(() => said().length === 2 && !picked.alive) && said()[1].startsWith('Both accounts are at their limit'), said());
+  await picked.send('sent while she waits');
+  const startsPicked = starts().length;
+  await picked.setModel('opus');
+  check('picked: Opus in the header: she starts at once on it, same session, though the accounts are still marked', await until(() => starts().length === startsPicked + 1) && starts()[startsPicked].model === 'opus' && !!starts()[startsPicked].resume, starts().slice(startsPicked));
+  check('picked: the thread says so, and the limit offer ends', /^Alma resumes on the Opus model · picked at \d{1,2}:\d{2}:\d{2} [ap]m, while every account was at its limit$/.test(said()[2]) && !lastTurnHitLimit(picked.liveEvents()), said());
+  check('picked: what was cut off first, then the waiting message', await until(() => lines().at(-1)?.text === 'sent while she waits') && /Alma resumes on the Opus model .*\nYour last turn was cut off/.test(lines().at(-2)?.text ?? ''), lines().slice(-2));
+  await until(() => !picked.busy);
+  await picked.send(`#limit:${far}`);
+  check('picked: refused on the new model too: she waits again, no loop', await until(() => said().at(-1)!.startsWith('Both accounts are at their limit') && !picked.alive), said());
+  await sleep(500);
+  check('…one start for the one pick', starts().length === startsPicked + 1);
+  await picked.setModel('');
+  check('picked: Default: "the default model"', await until(() => /^Alma resumes on the default model · /.test(said().at(-1)!)), said());
+  await until(() => !picked.busy);
+  await picked.send(`#limit:${far}`);
+  await until(() => said().at(-1)!.startsWith('Both accounts are at their limit') && !picked.alive);
+  await sleep(1000); // the line has its time to the second: a person's two picks, a limit between them, are further apart
+  await picked.setModel('opus');
+  await until(() => !picked.busy);
+  const shown = mergeEvents((await readHistory(repo, SID, acc.claudeHome('picked-film'))).events, picked.liveEvents());
+  check('picked: Opus a second time is a line of its own, once each in the history too, and no limit offer once it got through',
+    shown.filter((e) => e.kind === 'system' && e.text.startsWith('Alma resumes on the Opus model')).length === 2 && !lastTurnHitLimit(shown), shown.flatMap((e) => (e.kind === 'system' ? [e.text] : [])));
   stopOwnAlmas();
 
   // ---- the setting unset: no switch, as before

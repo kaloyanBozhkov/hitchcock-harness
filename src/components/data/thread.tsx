@@ -22,6 +22,7 @@
 import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { HIDEABLE_KINDS, type AlmaModel, type HarnessContext, type SpendLine, type TaskCard, type ThreadEvent, type ThreadInfo } from '@/server/types';
 import { latestTasks } from '@/components/lib/derive';
+import { headerModel, type HeaderModel } from '@/components/lib/almaModel';
 import { cardCost, lineKey } from '@/components/shell/TaskCardCost';
 import { useFilm } from './film';
 import { almaFetch, arrived, onPosted, outbound, subscribeOutbox } from './almaOutbox';
@@ -45,8 +46,8 @@ interface ThreadValue {
   workingSince?: number;
   /** Shows the message in the thread at once and sends it; true once the server took it. Sends go out in order. */
   send: (text: string, context: HarnessContext) => Promise<boolean>;
-  /** The model this film's Alma runs on: the choice ('' = Claude Code's own setting), what that setting is, and what the CLI last reported. */
-  model: { choice: AlmaModel; fallback?: string; served?: string };
+  /** The model this film's Alma runs on: the choice ('' = the default), what the default is and why, and what the CLI last reported. */
+  model: HeaderModel;
   setModel: (m: AlmaModel) => Promise<boolean>;
   /** The reserve switch, as the server last told it; undefined until it has. */
   reserve?: NonNullable<ThreadInfo['reserve']>;
@@ -281,13 +282,13 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
       })
       .catch(() => { if (live) { setError('The harness server is not answering'); setFresh(true); openStream(undefined); } });
     const heard = () => { lastHeard.current = Date.now(); };
-    const takeInfo = (i: ThreadInfo) => { if (live) setModelState({ choice: i.model ?? '', fallback: i.defaultModel, served: i.servedModel }); };
+    const modelIn = headerModel();
+    const takeInfo = (i: ThreadInfo, from: 'answer' | 'stream') => { const m = live && modelIn(i, from); if (m) setModelState(m); };
     const takeReserve = (i: ThreadInfo) => { if (live && i.reserve) setReserve(i.reserve); };
-    fetch(`/api/films/${film}/thread?info=1`, { cache: 'no-store' }).then(async (r) => { if (r.ok) { const i = (await r.json()) as ThreadInfo; takeInfo(i); takeReserve(i); } }).catch(() => undefined);
+    fetch(`/api/films/${film}/thread?info=1`, { cache: 'no-store' }).then(async (r) => { if (r.ok) { const i = (await r.json()) as ThreadInfo; takeInfo(i, 'answer'); takeReserve(i); } }).catch(() => undefined);
     const onInfo = (m: Event) => {
       heard();
-      // the first frame of a stream can come before the saved choice is read: only a frame that knows the default counts
-      try { const i = JSON.parse((m as MessageEvent<string>).data) as ThreadInfo; if (i.defaultModel !== undefined || i.model) takeInfo(i); takeReserve(i); } catch { /* a partial frame */ }
+      try { const i = JSON.parse((m as MessageEvent<string>).data) as ThreadInfo; takeInfo(i, 'stream'); takeReserve(i); } catch { /* a partial frame */ }
     };
     // Events are applied in batches, a few hundredths of a second apart: on connect the stream replays up to 500
     // events, which were 500 renders of the whole thread, and a task replayed as running and then as finished

@@ -6,6 +6,7 @@ import { ALMA_MODELS, type AlmaModel, type TaskCard as Task, type ThreadEvent } 
 import { usePendingSends, useThread } from '@/components/data/thread';
 import { useFilm } from '@/components/data/film';
 import { useUI } from '@/components/data/ui';
+import { defaultLabel, defaultWords } from '@/components/lib/almaModel';
 import { fmtDate } from '@/components/lib/format';
 import { Composer } from './Composer';
 import { AlmaText } from './AlmaText';
@@ -501,10 +502,10 @@ export function ThreadColumn({ film, onCollapse, head, who }: { film: string; on
         <ReserveMarker reserve={reserve} />
         <label className="sr-only" htmlFor="alma-model">The model Alma runs on</label>
         <select id="alma-model" value={model.choice} onChange={(e) => void setModel(e.target.value as AlmaModel)}
-          title={`The model Alma runs on, from her next turn. ${model.choice ? '' : `Default is Claude Code's own setting${model.fallback ? ` (${model.fallback})` : ''}. `}${model.served ? `Running now: ${model.served}.` : ''}`}
+          title={`The model Alma runs on, from her next turn. ${model.choice ? '' : `${defaultWords(model.fallback, model.why, film === 'library')} `}${model.served ? `Running now: ${model.served}.` : ''}`}
           className="h-8 max-w-[172px] flex-none cursor-pointer truncate rounded-lg border border-edge bg-bg px-2 text-[12px] text-ink outline-none hover:bg-raised focus-visible:border-edge-strong">
           {ALMA_MODELS.map((m) => (
-            <option key={m.id} value={m.id}>{m.id ? m.label : `Default${model.fallback ? ` · ${model.fallback}` : ''}`}</option>
+            <option key={m.id} value={m.id}>{m.id ? m.label : defaultLabel(model.fallback, model.why)}</option>
           ))}
         </select>
         {onCollapse && (
