@@ -1,7 +1,7 @@
 """One command for a Blender scene's take: its sound and mouth cues, the 1080p beauty render, the clip with its sound, and the
 take landed in the app, at 0 credits.
 
-    python tools/blender/take.py --film <film> --id <G> [--script <scene script>]
+    python tools/blender/take.py --film <film> --id <G> [--script <scene script>] [--phonetic]
     python tools/blender/take.py --film <film> --id <G> --quote     how long the take will need: writes the render quote
     python tools/blender/take.py --film <film> --id <G> --look      a 480p clip with sound to look at; nothing lands
 
@@ -14,7 +14,8 @@ A take, in this order:
   5. the clip: the render and the dialogue track, its sound AAC, checked whole, under a name the app doesn't read
   6. cuts.json, record_sent.py, then land.py: the clip gets its name in one step, its card, and its place on the timeline
   7. verify_clip.py; what it finds never unmakes the take
-The scene script is --script, else the one the newest previz take was made from.
+The scene script is --script, else the one the newest previz take was made from. --phonetic (with --quote and --look too) is
+lipsync.py's: for lines that are not English.
 
 Written: generations/<G>/takes/take<N>/ holds <G>-take<N>-480p.mp4 (the name every tool finds a take by; it is 1080p),
 .jobid, -sent.json, cuts.json, -action.txt, -render.json (record_sent.py's settings) and -run.json (how far the run got);
@@ -47,7 +48,7 @@ LAND = os.path.join(TOOLS, 'film', 'land.py')
 HOUR = 3600                              # s: the longest job the Mac's runner takes
 QUEUE = 4 * HOUR                         # s to wait there for the jobs before ours
 BUSY = 9                                 # s a busy Mac's Rhubarb took for each second of a line (lipsync.py's PATIENCE)
-LOAD = 1.5                               # the same picture took up to this many times as long, by what else the Mac did (2026-12-24)
+LOAD = 1.9                               # a busy Mac over a quiet one: the same 1080p frames took 0.76 to 1.40 s each within ten minutes (2026-12-24)
 NO = re.compile(r'^(no|removed|replaced by\b.*)$', re.I)       # a yes card's answers that are no yes (the app's isYes)
 ABOUT = 'How far this take\'s run got (tools/blender/take.py).'
 
@@ -307,10 +308,10 @@ def beauty(F, G, script, level):
 def track(F, G): return load(os.path.join(out_dir(F, G), f'{G}-dialogue.json'))
 
 
-def sound(F, G):
-    """the dialogue track, then the mouth cues, both made again; the seconds the cues took"""
+def sound(F, G, more):
+    """the dialogue track, then the mouth cues (more: lipsync.py's own flags), both made again; the seconds the cues took"""
     step([DIALOGUE, '--film', F, '--id', G])
-    t = time.monotonic(); step([LIPSYNC, '--film', F, '--id', G])
+    t = time.monotonic(); step([LIPSYNC, '--film', F, '--id', G, *more])
     return time.monotonic() - t
 
 
@@ -371,7 +372,7 @@ def finish(F, G, n, folder):
         if not data or filehash.sha1(wav) != J['wav_sha1']: raise Refused(1, 'its render or its sound is gone')
         mux(mp4, wav, part)
         check_clip(part, Film(F).size(min(data['beauty']['size'])), data['fps'], data['frames'])
-        write(os.path.join(folder, 'cuts.json'), {'cuts': [round(s['t0'], 6) for s in data['shot_plan'] if s['t0'] > 0]})
+        write(os.path.join(folder, 'cuts.json'), {'cuts': [round(round(s['t0'] * data['fps']) / data['fps'], 6) for s in data['shot_plan'] if s['t0'] > 0]})
         words, sets = (os.path.join(folder, f'{name}-{x}') for x in ('action.txt', 'render.json'))
         write(words, action(data)); write(sets, settings(F, G, data, os.path.join(F, J['previz']), J['script']))
         step([RECORD, F, '--backend', 'blender', '--id', G, '--take', str(n), '--job', J['job'], '--settings', sets, '--prompt', words, '--submitted', J['started']])
@@ -406,7 +407,7 @@ def left_over(gd):
     return None
 
 
-def make(F, G, gd, script):
+def make(F, G, gd, script, more):
     """the take (see the module doc); the exit code"""
     can_land(F)
     old = left_over(gd)
@@ -422,7 +423,7 @@ def make(F, G, gd, script):
     if not isinstance(q.get('minutes'), (int, float)): q = {}
     if on_runner() and q and q['minutes'] * 60 > HOUR:
         raise Refused(1, f'{G} needs up to {math.ceil(q["minutes"])} minutes, and a job on the Mac\'s runner gets an hour: run it on the Mac itself, or split the scene')
-    sound(F, G)
+    sound(F, G, more)
     D = track(F, G)
     n, folder = claim(gd)
     job = str(uuid.uuid4())
@@ -452,10 +453,10 @@ def guarded(folder, work):
         raise
 
 
-def look(F, G, script):
+def look(F, G, script, more):
     """the scene at 480p with its sound, to look at: no take, no yes needed"""
     script = scene_script(F, G, take_json(F, G), script)
-    sound(F, G)
+    sound(F, G, more)
     mp4 = beauty(F, G, script, 'draft')[0]
     out = os.path.join(F, 'blender', G, os.path.basename(mp4).replace('-beauty-', '-look-'))
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -493,18 +494,20 @@ def stills(F, G, script):
     return [(s, max(0.0, ran - sum(each))) for s in each]
 
 
-def quote(F, G, script):
-    """the scene's render quote: from the quickest frame measured, on a quiet Mac, to the slowest, or LOAD times the quickest
-    where that is more. The film's own takes are the measure; before the first, a few stills of the scene"""
+def quote(F, G, script, more):
+    """the scene's render quote, a range, as nobody knows how busy the Mac was when it was measured or will be: LOAD's root under
+    the quickest frame, to the slowest, or LOAD times the quickest where that is more. The film's own takes are the measure;
+    before the first, a few stills of the scene"""
     script = scene_script(F, G, take_json(F, G), script)
-    cues_s = sound(F, G)
+    cues_s = sound(F, G, more)
     D, samples = track(F, G), styles.load(None, film=F)['render']['samples_final']
     takes_ = measured(F, samples); got = takes_ or stills(F, G, script)
-    lo, hi = min(s for s, _ in got), max(s for s, _ in got); hi = max(hi, LOAD * lo)
-    built = [b for _, b in got]
+    each, built = zip(*got)
+    lo, hi = min(each) / LOAD ** 0.5, max(max(each), LOAD * min(each))
     heard = sum(l['sound'][1] - l['sound'][0] for p in glob.glob(os.path.join(glob.escape(out_dir(F, G)), f'{G}-mouth-*.json'))
                 for l in (load(p) or {}).get('lines') or [] if l.get('method') == 'rhubarb')
-    low, high = lo * D['frames'] + min(built) + cues_s, hi * D['frames'] + LOAD * max(built) + max(cues_s, BUSY * heard)
+    most = BUSY * heard; cues_s = min(cues_s, most)       # (more was a wait in the runner's queue)
+    low, high = lo * D['frames'] + min(built) + cues_s, hi * D['frames'] + LOAD * max(built) + most
     q = dict(minutes=math.ceil(high / 6) / 10, minutes_low=math.ceil(low / 6) / 10, resolution='1080p', written=datetime.date.today().isoformat(),
              basis=f'{D["frames"]} frames at {lo:.2f} to {hi:.2f} s each with {samples} samples, measured on '
                    f'{"%d take%s of this film" % (len(takes_), "s" * (len(takes_) > 1)) if takes_ else "%d stills of %s" % (len(got) + 1, G)}'
@@ -518,6 +521,7 @@ def quote(F, G, script):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='take.py', description='A Blender scene\'s take: rendered, with its sound, and landed in the app.')
     ap.add_argument('--film'); ap.add_argument('--id', required=True); ap.add_argument('--script', help='the scene script (the newest previz take\'s)')
+    ap.add_argument('--phonetic', action='store_true', help='for lines in a language other than English (lipsync.py\'s flag)')
     g = ap.add_mutually_exclusive_group()
     g.add_argument('--quote', action='store_true', help='measure how long the take needs and write its render quote; no take')
     g.add_argument('--look', action='store_true', help='a quick 480p clip with sound; no take')
@@ -527,7 +531,8 @@ def main(argv=None):
     try:
         F, G, gd = film_and_scene(a.film, a.id)
         with locked(os.path.join(F, 'blender', G, '.take.lock'), f'{G} is being rendered by another run of take.py: wait for it, or stop it first'):
-            return quote(F, G, a.script) if a.quote else look(F, G, a.script) if a.look else make(F, G, gd, a.script)
+            more = ['--phonetic'] if a.phonetic else []
+            return quote(F, G, a.script, more) if a.quote else look(F, G, a.script, more) if a.look else make(F, G, gd, a.script, more)
     except (Refused, Stopped, styles.StyleError, fallib.FalError) as e:
         print(f'take.py: {e}', file=sys.stderr)
         return getattr(e, 'code', 1) if isinstance(e, Refused) else 1

@@ -40,7 +40,7 @@ if do.get('break_cards'): open(F + '/review/cards.json', 'w').write('{')
 ''' % sys.executable
 LIPSYNC = '''import os, sys
 F = sys.argv[sys.argv.index('--film') + 1]; d = F + '/generations/S1/blender/'
-open(F + '/cues.log', 'a').write('%d\\n' % os.path.exists(d + 'S1-dialogue.json'))
+open(F + '/cues.log', 'a').write('%d %s\\n' % (os.path.exists(d + 'S1-dialogue.json'), '--phonetic' in sys.argv))
 '''
 DRIVER = 'import sys; sys.path.insert(0, %r); import take; take.LIPSYNC = sys.argv.pop(1); sys.exit(take.main())' % HERE
 SPEND = '| date | stage | service | job id | units | rate | cost | version or take | purpose | the user\'s go |\n' + '|---' * 10 + '|\n'
@@ -80,7 +80,7 @@ class Film(unittest.TestCase):
 
     def previz(self, frames=48, **more):
         script = '/Users/someone/the-film/previz/scenes/S1.py'       # (a previz made on the Mac: its folder there)
-        shots = [dict(id='1', t0=0.0, t1=1.0, board='medium of Anna'), dict(id='2', t0=1.0, t1=frames / 24, board='close-up of Anna')]
+        shots = [dict(id='1', t0=0.0, t1=0.99, board='medium of Anna'), dict(id='2', t0=0.99, t1=frames / 24, board='close-up of Anna')]
         self.put('previz/S1/S1-previz-take-1.json', dict(dict(generation='S1', take=1, fps=24, frames=frames, duration=frames / 24, ratio='9:16', shots=shots,
                  shot_plan=[dict(label=s['id'], t0=s['t0'], t1=s['t1']) for s in shots], moves=[dict(who='ANNA', what='shrugs', t=[1.2, 1.5])],
                  lines=[dict(who='ANNA', text='Not again.', t=[AT, 1.0])], script=script,
@@ -151,7 +151,7 @@ class Film(unittest.TestCase):
         self.assertEqual((len(self.rows()), row[2:4], row[6], 'ASK-previz' in row[9]), (1, ['Blender (local) · EEVEE 1080p', job], '0 cr', True))
         card = rjson(self.at('review/cards.json'))['sections'][0]['cards'][0]
         self.assertEqual((card['file'], card['sub']), (os.path.relpath(clip, self.film), 'Blender · 2.0 s · 1080x1920 · 0 credits'))
-        with open(self.at('cues.log')) as fh: self.assertEqual(fh.read(), '1\n')      # the cues, after the track
+        with open(self.at('cues.log')) as fh: self.assertEqual(fh.read(), '1 False\n')      # the cues, after the track
 
     def test_the_sound_is_in_step(self):
         self.ok()
@@ -194,7 +194,7 @@ class Film(unittest.TestCase):
         self.put('blender/S1/S1-render-quote.json', dict(minutes=61, minutes_low=40, basis='x'))
         with mock.patch.object(take, 'on_runner', lambda: True), mock.patch.object(take, 'scene_script', lambda *a: 'x'):
             with self.assertRaisesRegex(take.Refused, 'up to 61 minutes, and a job on the Mac\'s runner gets an hour'):
-                take.make(self.film, 'S1', self.at('generations/S1'), None)
+                take.make(self.film, 'S1', self.at('generations/S1'), None, [])
         with mock.patch.object(take, 'on_runner', lambda: True), mock.patch.object(take, 'run', lambda *a: (143, [])):
             with self.assertRaisesRegex(take.Refused, 'limit of an hour'): take.render(self.film, 'S1', 'x', 'final')
 
@@ -242,16 +242,17 @@ class Film(unittest.TestCase):
         quoted = lambda: rjson(self.at('blender/S1/S1-render-quote.json'))
         samples = rjson(self.at('blender/style.json'))['render']['samples_final']
         self.stand_in(still=0.2); self.cards(); self.ok('--quote'); q = quoted()
-        self.assertRegex(q['basis'], r'^48 frames at 0\.2\d to 0\.[3-9]\d s each with %d samples, measured on 6 stills of S1' % samples)
+        self.assertRegex(q['basis'], r'^48 frames at 0\.1\d to 0\.[3-9]\d s each with %d samples, measured on 6 stills of S1' % samples)
         self.assertTrue(0 < q['minutes_low'] < q['minutes'] < 2, q); self.assertEqual((q['resolution'], self.takes()), ('1080p', []))
         self.put('blender/style.json', dict(rjson(self.at('blender/style.json')), render=dict(rjson(self.at('blender/style.json'))['render'], samples_final=16)))
         self.cards(YES); self.ok()                          # (the stand-in's record: 16 samples, 2 s a frame)
         self.stand_in(refuse='nothing to measure'); self.ok('--quote'); q = quoted()
-        self.assertIn('48 frames at 2.00 to 3.00 s each with 16 samples, measured on 1 take of this film', q['basis'])
-        self.assertTrue(1.6 <= q['minutes_low'] < 2 and 2.4 <= q['minutes'] < 3, q)
+        self.assertIn('48 frames at 1.45 to 3.80 s each with 16 samples, measured on 1 take of this film', q['basis'])
+        self.assertTrue(1.1 <= q['minutes_low'] < 1.4 and 3.0 <= q['minutes'] < 3.4, q)
 
     def test_a_look_is_no_take(self):
-        self.cards(); self.ok('--look')
+        self.cards(); self.ok('--look', '--phonetic')
+        with open(self.at('cues.log')) as fh: self.assertEqual(fh.read(), '1 True\n')
         self.assertEqual((os.path.exists(self.at('blender/S1/S1-look-1.mp4')), self.takes(), self.rows()), (True, [], []))
 
 
