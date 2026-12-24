@@ -11,8 +11,9 @@
 #  - a command that names a model's meta.json other than to look at it; a write to that file, to a version that is
 #    handed in, or of a script that names it;
 #  - moving, copying over or removing the library, its models or one model whole;
-#  - a model's voice/ (its default voice, which the page's click makes) and a bench's review/cards.json (the go of a paid
-#    job there), other than to look at them;
+#  - a write into a model's voice/ (its default voice, which the page's click makes);
+#  - a command or a script that names a bench's review/cards.json or fal/quotes/ (what a paid job there costs, and its go)
+#    other than to look at them, and a write to them; a film's own are hers;
 #  - the approvals log, this hook and the hooks' settings files.
 # It cannot see: a name put together while something runs (base64, chr(), a variable set elsewhere, two edits with half
 # each); a write into a model by a program that names no meta.json (tar, unzip, patch, git apply, dd, rsync from inside);
@@ -61,6 +62,9 @@ QUOTED = re.compile(r'''\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^
 # a model's approvals being written: "approvals": [ · (approvals=x · ['approvals'] += · .approvals |= · .approvals.push(; not
 # a variable of that name
 KEY = re.compile(r'''(?:["']|[.(,{\[]\s*)approvals\b["'\\\]]*\s*(?::\s*\[|(?:[+|/]{0,2})=(?!=)|,\s*\[|\.\s*(?:append|extend|insert|push|unshift|splice)\b)''')
+# a bench's paid jobs, as a path or as its parts in quotes; and a command that has to do with a bench
+PAID = re.compile(r'\bcards\.json|\bfal(?:/+|\s*,\s*)quotes\b|\bquotes/')
+BENCH = re.compile(r'\bmodels\b.*\bbench\b', re.S)
 OWN = re.compile(r'workshop-approvals|workshop-approve-hook|alma-hooks\.')
 
 SAYS = {
@@ -69,7 +73,7 @@ SAYS = {
     'meta': 'this names a library model\'s meta.json and could write it. To look at it, use cat, jq or grep on it, in a command of its own when this one does more, or model.py check <id>. model.py new, next and hand-in write what is yours to write.',
     'locked': 'this writes into a version that is handed in, which never changes again. Work in the folder model.py next <id> prints.',
     'folder': 'this moves, replaces or removes the library, its models or one model whole. Work on files inside a model\'s open version or its bench; the user discards a model on the Workshop page.',
-    'page': 'this writes what only the Workshop page writes: a model\'s default voice (voice/), or the cards of the paid jobs in its bench (review/cards.json; the fal tools add theirs by themselves). To look at them, use ls, cat or jq in a command of its own.',
+    'page': 'this writes what only the Workshop page writes: a model\'s default voice (voice/), or the paid jobs of its bench and their go (review/cards.json, fal/quotes/; the fal tools write theirs by themselves). To look at them, use ls, cat, jq or sed -n in a command of its own, not Python.',
     'own': 'this changes the approvals log, or the hooks that guard it.',
     'unreadable': 'the hook could not read this call. If it is a long command, split it into shorter ones.',
 }
@@ -93,7 +97,7 @@ def plain(text):
     return ' '.join([text] + more)
 
 
-def held(text, script=False, page=True):
+def held(text, script=False, page=True, bench=False):
     """What a text holds that it may not, wherever it is: a command, a file (page=False: it may name the page), a tool's words"""
     low = plain(text)
     opens = WEB.search(low) or OPENS.search(low)
@@ -103,6 +107,10 @@ def held(text, script=False, page=True):
         raise Refused('approvals')
     if script and META in low and 'models' in low:
         raise Refused('meta')
+    if script and PAID.search(low) and (bench or BENCH.search(low)):
+        raise Refused('page')
+    if script and 'workshop-approvals' in low:
+        raise Refused('own')
     return low
 
 
@@ -135,8 +143,11 @@ class Library:
         parts = self.parts(path)
         if parts and len(parts) == 2 and (parts[1].startswith(META) or fnmatch.fnmatch(META, parts[1])):
             raise Refused('meta', path)
-        if parts and len(parts) > 1 and (parts[1] == 'voice' or parts[1:] == ['bench', 'review', 'cards.json']):
+        if parts and len(parts) > 1 and (parts[1] == 'voice' or parts[1:] in (['bench'], ['bench', 'review'], ['bench', 'fal']) or parts[1:4] == ['bench', 'fal', 'quotes']
+                                         or (parts[1:3] == ['bench', 'review'] and len(parts) == 4 and fnmatch.fnmatch('cards.json', parts[3]))):
             raise Refused('page', path)
+        if self.log(path):
+            raise Refused('own', path)
         if parts and len(parts) > 1 and re.fullmatch(r'v[1-9]\d*', parts[1]):
             try:
                 with open(os.path.join(self.models, parts[0], META), encoding='utf-8') as f:
@@ -150,9 +161,13 @@ class Library:
         """Refuses moving or removing the whole library or model, or the harness folder and its log"""
         if self.whole(path):
             raise Refused('folder', path)
-        real = os.path.realpath(path).lower()
-        if real == self.harness or (os.path.dirname(real) == self.harness and fnmatch.fnmatch('workshop-approvals.jsonl', os.path.basename(real))):
+        if os.path.realpath(path).lower() == self.harness or self.log(path):
             raise Refused('own', path)
+
+    def log(self, path):
+        """The approvals log, by its name or a pattern of it"""
+        real = os.path.realpath(path).lower()
+        return os.path.dirname(real) == self.harness and fnmatch.fnmatch('workshop-approvals.jsonl', os.path.basename(real))
 
 
 INSIDE = re.compile(r'\$\(|`|[<>=]\(|\(\s*\)|--pre\b')               # a command inside, or a function
@@ -165,6 +180,8 @@ def redirects(text):
 
 def looks(w):
     """One command that can only look: a reader, without the options that write or run something"""
+    if w[0] == 'sed':
+        return len(w) > 2 and w[1] == '-n' and bool(re.fullmatch(r'[\d,$]+p', w[2])) and not any(a.startswith('-') for a in w[3:])
     if w[0] not in READERS:
         return False
     if w[0] == 'find':
@@ -179,12 +196,12 @@ def only_reads(command, parts):
     return not INSIDE.search(command) and '>' not in redirects(command) and all(w[0] in CARRIERS or looks(w) for w in parts if w)
 
 
-def names_meta(command, raw, parts):
-    """meta.json named by a part of the command that does more than look at it: a redirect into it, a program, or a name
-    that is handed on (a loop, a variable, xargs)"""
+def names(command, raw, parts, file, free=lambda w: False):
+    """A file (its pattern) named by a part of the command that does more than look at it: a redirect into it, a program, or a
+    name that is handed on (a loop, a variable, xargs). free: a command that may name it all the same"""
     on = re.search(r'\$(?:_\b|\{_\b)', command) or any(os.path.basename(w[0]) in HAND_ON for w in parts if w)
-    there = [(t, w) for t, w in zip(raw, parts) if META in plain(t)]
-    return not there or any(on or not w or not looks(w) or INSIDE.search(t) or META in plain(redirects(t).partition('>')[2]) for t, w in there)
+    there = [(t, w) for t, w in zip(raw, parts) if file.search(plain(t))]
+    return not there or any(on or not w or not (looks(w) or free(w)) or INSIDE.search(t) or file.search(plain(redirects(t).partition('>')[2])) for t, w in there)
 
 
 def words(part):
@@ -211,10 +228,11 @@ def shell(command, cwd, lib, studio):
     low = held(command)
     if OWN.search(low):
         raise Refused('own')
-    if re.search(r'\bbench/+review/+cards\.json', low):
+    bench = bool(BENCH.search(low)) or (lib.parts(cwd) or [])[1:2] == ['bench']
+    if bench and PAID.search(low) and names(command, raw, parts, PAID, lambda w: w[:2] == ['git', 'commit']):
         raise Refused('page')
     if META in low and ('models' in low or (re.search(r'\blibrary\b', low) and not re.search(r'library/(?:faces|voices|characters|locations)\b', low)) or lib.parts(cwd) is not None) \
-            and names_meta(command, raw, parts):
+            and names(command, raw, parts, re.compile(re.escape(META))):
         raise Refused('meta')
     here, scripts = cwd, []
     for text, w in zip(raw, parts):
@@ -253,7 +271,7 @@ def shell(command, cwd, lib, studio):
         real = os.path.realpath(path)
         if not any(real.startswith(o) for o in own) and os.path.isfile(real) and os.path.getsize(real) <= MAX_SCRIPT:
             with open(real, encoding='utf-8', errors='replace') as f:
-                held(f.read(), script=True)
+                held(f.read(), script=True, bench=bench)
 
 
 def strings(v, key=''):
