@@ -69,7 +69,7 @@ export function WorkshopPage() {
           sub="Characters made with Alma, one version at a time. Look at each version, send notes, and approve the one your Blender films may use."
           right={data && !data.blocked && !open && <Btn primary onClick={() => setMaking(true)}><IconPlus size={13} />New model</Btn>} />
         <StepIntro step="workshop" />
-        <LostLine since={lost} />
+        <LostLine lost={lost} />
         {data?.blocked && <p role="status" data-blocked="" className="m-0 max-w-[720px] rounded-[9px] border border-dashed border-edge-strong px-4 py-3 text-[12.5px] leading-normal text-sub">New models can’t be made now. {data.blocked}</p>}
         <Reveal open={open}>{data && <NewModel list={data} onClose={() => setMaking(false)} />}</Reveal>
         {!data ? (

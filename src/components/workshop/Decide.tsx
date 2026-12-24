@@ -58,7 +58,7 @@ function SureApprove({ view, v, busy, onYes, onNo }: { view: WorkshopView; v: nu
     x?.changed ? `It is not what was handed in: ${x.changed}.` : '',
     (x && againstApproving({ gates: x.gates, sheet: !!x.items, noSheet: x.noSheet })) ?? '',
   ].filter(Boolean).join(' ');
-  const then = x?.current ? 'It is approved already, with no click of yours; this is that click.' : view.preset ? `Films get v${v} from then on, in place of v${view.preset.v}.` : 'Blender films may use it from then on.';
+  const then = x?.current ? 'It is approved already, but not by your last click; this is that click.' : view.preset ? `Films get v${v} from then on, in place of v${view.preset.v}.` : 'Blender films may use it from then on.';
   return (
     <Question label={`Approve v${v}?`} back={v === newest?.v && !x?.current ? 'approve' : `approve-${v}`} onNo={onNo} data-sure={v} className="text-[13px]">
       <span className="min-w-0 flex-[1_1_260px] leading-normal"><b className="font-medium">Approve v{v}{why ? ' all the same' : ''}?</b> <span className="text-sub">{why} {then}</span></span>

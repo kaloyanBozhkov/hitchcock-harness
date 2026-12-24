@@ -113,7 +113,8 @@ function Words({ v }: { v: WorkshopVersion }) {
 /** A column's version, in the row over the pictures that stays in sight: its number, what it is, and its own Approve. */
 function Head({ view, v, onApprove }: { view: WorkshopView; v: WorkshopVersion; onApprove?: () => void }) {
   return (
-    <div data-head={v.v} className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 py-1">
+    // relative: it holds its own sr-only words, which would else widen the page as the row scrolls
+    <div data-head={v.v} className="relative flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 py-1">
       <h2 className="m-0 text-[16px] font-semibold tracking-[-0.01em]">v{v.v}</h2>
       {v.current ? <span className="inline-flex h-5 flex-none items-center gap-1 rounded-[10px] bg-ink px-[7px] text-[11px] font-medium text-bg"><IconCheck size={11} />Approved</span>
         : v.approved && <span className="text-[12px] text-sub">approved before</span>}
@@ -126,7 +127,7 @@ function Head({ view, v, onApprove }: { view: WorkshopView; v: WorkshopVersion; 
 
 /** What is wrong with the files or the approval of a version, over its pictures. */
 function Wrong({ v }: { v: WorkshopVersion }) {
-  const words = [v.changed && `v${v.v} is not what was handed in: ${v.changed}.`, v.noClick && `The app has no click of yours for the approval of v${v.v}.`].filter(Boolean);
+  const words = [v.changed && `v${v.v} is not what was handed in: ${v.changed}.`, v.noClick && `Your last click on Approve was not for v${v.v} as it is now.`].filter(Boolean);
   return words.length ? <span data-wrong="" className="rounded-lg border border-bad/60 px-2.5 py-2 text-[12px] leading-snug text-ink-2 [overflow-wrap:anywhere]">{words.join(' ')}</span> : null;
 }
 
@@ -164,7 +165,7 @@ function Making({ view, children, rows }: { view: WorkshopView; children: React.
   const o = view.open;
   if (!o) return null;
   return (
-    <Card as="article" dashed aria-label={`v${o.v}, being made`} data-making={o.v} style={rows ? { gridRow: `1 / span ${rows}` } : undefined} className="flex min-w-0 snap-start flex-col gap-4 self-start p-4">
+    <Card as="article" dashed aria-label={`v${o.v}, being made`} data-making={o.v} tabIndex={-1} style={rows ? { gridRow: `1 / span ${rows}` } : undefined} className="flex min-w-0 snap-start flex-col gap-4 self-start p-4 outline-none">
       {children}
       <div className="flex flex-col gap-1.5">
         <Label>{o.round === 1 ? 'The idea' : o.by === 'owner' ? 'Your notes' : 'What Alma asked for'}</Label>

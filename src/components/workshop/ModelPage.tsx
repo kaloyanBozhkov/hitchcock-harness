@@ -7,6 +7,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { TaskCard } from '@/server/types';
 import type { WorkshopView } from '@/server/workshop/view';
+import { onceMoved, type Said } from '@/lib/workshop';
 import { useThread } from '@/components/data/thread';
 import { useUIActions } from '@/components/data/ui';
 import { StepIntro } from '@/components/intro/StepIntro';
@@ -66,7 +67,7 @@ export function ModelPage() {
   const view = newer && newer.over === data ? newer.view : data;
   const newest = view?.versions[0]?.v;
   const [busy, setBusy] = useState<Busy>();
-  const [failed, setFailed] = useState<string>();
+  const [failed, setFailed] = useState<Said>();
   // the notes box is open on one version: when another is handed in, or a round opens, it closes, its words kept
   const [on, setOn] = useState<{ v: number; more: boolean }>();
   const writing = !!on && on.v === newest && !view?.open;
@@ -76,10 +77,9 @@ export function ModelPage() {
   const { about } = useUIActions();
   const job = useModeler(view?.jobs, view?.open?.at);
   useWorkshopContext(modelContext(view, id), 'Ask Alma about this model…');
-  // what a refused press said is about the model as it was: it goes once that has moved on
   const moment = view && `${newest}·${view.open?.v}·${view.preset?.v}·${view.discarded}`;
-  const [said, setSaid] = useState(moment);
-  if (said !== moment) { setSaid(moment); if (said !== undefined && !busy) setFailed(undefined); }
+  const [seen, setSeen] = useState(moment);
+  if (seen !== moment) { setSeen(moment); if (seen !== undefined && !busy) setFailed(onceMoved); }
   if (on && newest !== undefined && (on.v !== newest || view?.open)) setOn(undefined);
 
   const crumbs = [{ label: 'Workshop', href: '/workshop' }, { label: view?.name ?? decodeURIComponent(id) }];
@@ -91,24 +91,29 @@ export function ModelPage() {
     setFailed(undefined);
     const r = await press(`${url}/${kind}`, body, tells);
     setBusy(undefined);
-    if (r.error) { setFailed(r.error); again(); return false; }
+    if (r.error) { setFailed({ text: r.error }); again(); return false; }
     if (r.deleted) { router.push('/workshop'); return true; }
     if (r.view) setNewer({ over: data, view: r.view });
-    if (r.untold) setFailed(untoldWords(r.untold));
+    if (r.untold) setFailed({ text: untoldWords(r.untold), keep: true });
     again();
     return true;
   }
   const approve = (v: number) => { void act('approve', { v }).then(() => setSure(undefined)); };
   const write = (more: boolean) => { setFailed(undefined); if (newest !== undefined) setOn({ v: newest, more }); };
   // past the cap, opening the box is the yes: Alma's "One more round", or "Ask for a change" on an approved model
-  const send = () => { if (on) void act('notes', { text: notes.text, v: on.v, more: on.more }, true).then((ok) => { if (ok) { notes.set(''); setOn(undefined); } }); };
+  const send = () => { if (on) void act('notes', { text: notes.text, v: on.v, more: on.more }, true).then((ok) => { if (!ok) return;
+    notes.set('');
+    setOn(undefined);
+    // the box is gone: the keyboard goes on to what it started, unless the owner has taken it elsewhere
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-making]')?.focus(); }));
+  }); };
   const next = view.discarded ? '' : standingOf(view).next;
 
   return (
     <>
       <Header crumbs={crumbs} back={back} meta={`${view.styleName} · ${view.type} · round ${view.rounds}`} phoneSub={`${view.styleName} · round ${view.rounds}`} />
       <section className="box-border flex w-full max-w-[2400px] flex-col gap-5 px-6 pb-8 pt-6 max-[760px]:px-4 max-[760px]:pt-5">
-        <LostLine since={lost} />
+        <LostLine lost={lost} />
         <StageTitle kicker={`Workshop · ${view.styleName} ${view.type}`} title={<span className="[overflow-wrap:anywhere]">{view.name}</span>} sub={next || undefined}
           right={!view.discarded && <StatusChip status={view.status === 'in review' && !view.waits ? 'approved' : view.status} />} />
         <StepIntro step="model" />
@@ -120,9 +125,9 @@ export function ModelPage() {
         <PresetCard view={view} />
         <Versions view={view} t={t} onApprove={setSure} making={<Progress view={view} job={job} busy={busy} onAgain={() => void act('again', {}, true)} />} />
         {!view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => void act('discard', {}, !!view.open)} onRestore={() => undefined} onDelete={() => undefined} />}
-        {view.discarded && failed && <p role="alert" className="m-0 text-[12.5px] text-bad">{failed}</p>}
+        {view.discarded && failed && <p role="alert" className="m-0 text-[12.5px] text-bad">{failed.text}</p>}
       </section>
-      <DecideBar view={view} busy={busy} error={failed} clearError={() => setFailed(undefined)} notes={notes} writing={writing} setWriting={(b) => (b ? write(!!view.preset) : setOn(undefined))}
+      <DecideBar view={view} busy={busy} error={failed?.text} clearError={() => setFailed(undefined)} notes={notes} writing={writing} setWriting={(b) => (b ? write(!!view.preset) : setOn(undefined))}
         sure={sure} setSure={setSure} onApprove={approve} onNotes={send} />
     </>
   );

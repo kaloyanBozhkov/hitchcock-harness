@@ -50,9 +50,14 @@ export function turntableOf(v: WorkshopVersion): { src: string; poster?: string 
 }
 
 const EVERY_MS = 5000;
+/** Since when a read fails, and what the server said when it did answer. */
+export interface Lost { since: string; said?: string }
+/** useJson's words when nothing answered at all. */
+const NO_ANSWER = 'The harness server is not answering';
 /** A Workshop read, made again every few seconds while the page is in view (a version lands from the Modeler's side), and
- *  at once by `again`. The same answer draws nothing. `lost`: when it stopped answering, while something older shows. */
-export function useFresh<T>(url: string | undefined): { data?: T; error?: string; lost?: string; again: () => void } {
+ *  at once by `again`. The same answer draws nothing. `lost`: since when it could not be read, and what the server
+ *  said if it did answer, while something older shows. */
+export function useFresh<T>(url: string | undefined): { data?: T; error?: string; lost?: Lost; again: () => void } {
   const [n, setN] = useState(0);
   useEffect(() => {
     const look = () => { if (document.visibilityState === 'visible') setN((x) => x + 1); };
@@ -66,15 +71,16 @@ export function useFresh<T>(url: string | undefined): { data?: T; error?: string
   const [since, setSince] = useState<string>();
   if (error && data && !since) setSince(new Date().toTimeString().slice(0, 5));
   if (!error && since) setSince(undefined);
-  return { data, error, again, ...(error && data ? { lost: since } : {}) };
+  return { data, error, again, ...(error && data && since ? { lost: { since, ...(error === NO_ANSWER ? {} : { said: error }) } } : {}) };
 }
 
-/** What shows is from before the server went quiet. */
-export function LostLine({ since }: { since?: string }) {
-  if (!since) return null;
+/** What shows is from before a read that failed: the server is away, or it answered that it cannot. */
+export function LostLine({ lost }: { lost?: Lost }) {
+  if (!lost) return null;
   return (
     <p role="alert" data-lost="" className="m-0 flex items-baseline gap-2 rounded-[9px] border border-warn/60 px-4 py-3 text-[13px] leading-normal">
-      <ToneDot tone="warn" /><span>The app’s server has not answered since {since}. What you see may be old, and buttons will not work until it is back.</span>
+      <ToneDot tone="warn" />
+      <span>{lost.said ? `This could not be read again since ${lost.since}: ${lost.said.replace(/\.$/, '')}. What you see may be old.` : `The app’s server has not answered since ${lost.since}. What you see may be old, and buttons will not work until it is back.`}</span>
     </p>
   );
 }
@@ -101,7 +107,7 @@ export async function press(url: string, body: object = {}, tells = false): Prom
     const j = (await r.json().catch(() => ({}))) as Pressed;
     return r.ok ? j : { error: j.error ?? `It did not work (${r.status})` };
   } catch {
-    return { error: 'The harness server is not answering' };
+    return { error: NO_ANSWER };
   }
 }
 
