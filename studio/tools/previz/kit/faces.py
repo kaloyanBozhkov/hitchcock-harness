@@ -1,7 +1,204 @@
-"""The mouth and the blinks in a beauty run, from the scene's cue files. Nothing yet (#22)."""
+"""The mouth and the blinks in a beauty run (#22), the third call point of kit/beauty.py.
+
+    apply(B) -> {mode, cues}    every character's face played over the scene; what is returned is the record's lipsync
+
+The mouth. Each character who speaks has a cue file in the generation folder's blender/, <G>-mouth-<CID>.json (tools/blender/
+lipsync.py; README, Mouth cues): a letter for every moment. Each frame asks for the letter at its middle; the model's own
+face.shapes says what that is on this face, an image of its mouth card (hh_mouth) or a mix of its shape keys. held() then
+gives no shape less than the style's face.min_hold_frames, staying as near to the cues as that allows, and shows the X
+shape on every frame outside the lines' sound. A character with no line rests on X for the whole scene.
+The blinks (hh_blink on the lids, or the model's face.blink_key): blinks() places them EVERY s apart, from a seed made of the
+scene and the character, so a take rendered again blinks the same. They go to a pause when one is near, never on a wide-open
+vowel (the loud middle of a stressed word) unless nothing else is free, not over a cut, and not beside another character's.
+Every key is CONSTANT, set on the keys: Blender 5 ignores the preference for new keys, and a mouth keyed so slides through
+every image between two cues.
+Refused, nothing rendered: a line with no dialogue track, or one that was made for other lines, times or length; a speaker
+without a cue file, or one whose track has changed since; a speaker whose model has no mouth. A line whose character has no
+model in the scene is said off screen, and one line says so.
+apply() works in Blender; the rest is plain Python: tools/previz/test_faces.py."""
+import hashlib, json, os, random
+
 __all__ = []
+
+BLINK = 0.125            # s the eyes stay shut: 3 frames at 24
+EVERY = (3.0, 6.0)       # s from one blink to the next, the least and the most
+EDGE = (0.5, 0.25)       # s with no blink at the scene's start (its first frame is the reel's cover) and at its end
+APART = 0.25             # s between two characters' blinks, at least
+WIDE = 'CD'              # the wide-open vowels' cues: where a word is stressed
+STRAIN = {'X': 0.0, 'wide': 4.0, 'speech': 1.0, 'cut': 4.0}     # what a frame of a blink costs there (blinks())
+PRESSED = 1.5            # held(): a heard m, b or p counts this much more than another frame, being the first a viewer misses
+FORBIDDEN = 1e6
+MODES = ('none', 'open_close', 'shapes', 'visemes')             # record_sent.py's, from the least to the most
+
+
+def letters(cues, fps):
+    """The cue shown on each frame, frame 1 first: the one at the frame's middle"""
+    return [c['value'] for c in cues for _ in range(int(round(c['start'] * fps)), int(round(c['end'] * fps)))]
+
+
+def sounding(spans, fps, frames):
+    """Whether each frame's middle is inside one of the spans (s)"""
+    on = {f for a, b in spans for f in range(int(round(a * fps)), int(round(b * fps)))}
+    return [f in on for f in range(frames)]
+
+
+def held(want, rest, may, hold, weight=None):
+    """The shape shown on each frame: want's (one a frame), but every shape held for hold frames or more, and rest on every
+    frame where may is False. Of all such plays the one that leaves want on the fewest frames (each counting its weight);
+    of equals, the one that changes less"""
+    n = len(want); hold = min(max(1, hold), n); weight = weight or [1.0] * n
+    shapes = [rest] + sorted({w for w in want} - {rest}, key=want.index)
+    total = {}                                      # total[s][f]: what showing s on the first f frames costs
+    for s in shapes:
+        t = total[s] = [0.0]
+        for w, m, k in zip(want, may, weight):
+            t.append(t[-1] + (FORBIDDEN if not m and s != rest else 0.0 if s == w else k))
+    best, back = [{} for _ in range(n + 1)], [{} for _ in range(n + 1)]     # by the frames shown so far, and the last shape
+    for f in range(hold, n + 1):
+        for s in shapes:
+            ways = [(best[f - 1][s] + total[s][f] - total[s][f - 1], 1, s)] if s in best[f - 1] else []
+            if f == hold: ways.append((total[s][f], hold, None))
+            elif best[f - hold]:
+                p = min(best[f - hold], key=best[f - hold].get)
+                ways.append((best[f - hold][p] + total[s][f] - total[s][f - hold], hold, p))
+            if ways: best[f][s], *back[f][s] = min(ways, key=lambda w: (round(w[0], 6), w[1]))
+    out, f, s = [], n, min(best[n], key=best[n].get)
+    while f:
+        k, p = back[f][s]; out = [s] * k + out; f, s = f - k, p
+    return out
+
+
+def changes(values):
+    """[(frame, value)] where a value starts, frame 1 first"""
+    return [(f, v) for f, v in enumerate(values, 1) if f == 1 or v != values[f - 2]]
+
+
+def strains(said, cuts=()):
+    """What a blink's frame costs on each frame: at rest nothing, in speech a little, in a wide-open vowel or at a cut a lot"""
+    out = [STRAIN['X'] if c == 'X' else STRAIN['wide' if c in WIDE else 'speech'] for c in said]
+    for c in cuts:                                  # (the cut's own frame, its number counted from 1, and the one before)
+        for f in (c - 2, c - 1):
+            if 0 <= f < len(out): out[f] += STRAIN['cut']
+    return out
+
+
+def blinks(seed, fps, strain, taken=()):
+    """The frames the eyes shut on, for BLINK s each. Each blink comes EVERY s after the one before, near a moment drawn from
+    the seed, on the frames around it that cost least (strain, strains()); never on taken's frames"""
+    R = random.Random(seed); n = len(strain); shut = blink_frames(fps); lo, hi = (e * fps for e in EVERY); out = []
+    first, last = int(EDGE[0] * fps) + 1, n - int(EDGE[1] * fps) - shut + 1
+    at = -R.uniform(0, lo)                          # the blink before the scene
+    while True:
+        want = at + R.uniform(lo, hi)
+        if want > last: return out
+        free = [f for f in range(max(first, int(round(at + lo))), min(last, int(at + hi)) + 1) if not any(x in taken for x in range(f, f + shut))]
+        if not free: at += hi; continue
+        at = min(free, key=lambda f: (sum(strain[f - 1:f - 1 + shut]) + 3.0 * abs(f - want) / (hi - lo), f)); out.append(at)
+
+
+def blink_frames(fps): return max(2, int(round(BLINK * fps)))
+
+
+def mix(shape):
+    """A shape-key face's shape as {key: value}: a key's name is that key at 1"""
+    return {shape: 1.0} if isinstance(shape, str) else dict(shape)
+
+
+# ---------------------------------------------------------------- the cue files
+def _read(path):
+    try:
+        with open(path, encoding='utf-8') as fh: return json.load(fh)
+    except (OSError, ValueError): return None
+
+
+def spoken(B):
+    """{cid: its cue file's data}, for the characters in the scene who speak, and {cid} of those who speak off screen; Refused"""
+    from .beauty import Refused
+    if not B.lines: return {}, set()
+    d = os.path.join(B.folder, 'blender'); T = _read(os.path.join(d, '%s-dialogue.json' % B.gen))
+    again = 'run tools/blender/dialogue.py --id %s, then lipsync.py' % B.gen
+    if T is None: raise Refused('the scene has %d line%s and no dialogue track: %s' % (len(B.lines), 's' * (len(B.lines) != 1), again))
+    said = lambda L: [(l['who'], l.get('text', ''), [round(float(t), 3) for t in l['t']]) for l in L]
+    if said(T['lines']) != said(B.lines) or (T['fps'], T['frames']) != (B.fps, B.frames):
+        raise Refused('the dialogue track was made for other lines, times or length than the scene has now: %s' % again)
+    try:
+        with open(os.path.join(d, T['wav']), 'rb') as fh: sha1 = hashlib.sha1(fh.read()).hexdigest()
+    except OSError: raise Refused('the dialogue track %s is missing: %s' % (T['wav'], again))
+    here = {m['cid']: (tag, m) for tag, m in B.models.items()}; out = {}
+    for cid in sorted({l['character'] for l in T['lines']} & set(here)):
+        tag, m = here[cid]; name = '%s-mouth-%s.json' % (B.gen, cid); C = _read(os.path.join(d, name))
+        if (m['data'].get('face') or {}).get('mouth') in (None, 'none'):
+            raise Refused('%s speaks, and its model %s v%d has no mouth: give it one (tools/blender/face.py)' % (tag, cid, m['version']))
+        if C is None: raise Refused('%s speaks and has no mouth cues (%s): run tools/blender/lipsync.py --id %s' % (tag, name, B.gen))
+        if C['wav_sha1'] != sha1 or (C['fps'], C['frames']) != (B.fps, B.frames):
+            raise Refused('%s\'s mouth cues (%s) are not this dialogue track\'s: run tools/blender/lipsync.py --id %s again' % (tag, name, B.gen))
+        out[cid] = C
+    return out, {str(l['character']) for l in T['lines']} - set(here)
+
+
+def play(face, cues, fps, frames, hold):
+    """(the letter each frame asks for, the shape it shows: an image's name or a mix) for a face and its cue file's data (None:
+    it does not speak)"""
+    said = letters(cues['cues'], fps) if cues else ['X'] * frames
+    keys = {c: json.dumps(v, sort_keys=True) for c, v in face['shapes'].items()}      # a mix is no dict's key: its words are
+    heard = {'A': PRESSED} if cues and cues['method'] != 'loudness' else {}           # (a loudness A is any quiet moment)
+    may = sounding([l['sound'] for l in cues['lines']], fps, frames) if cues else [False] * frames
+    return said, [json.loads(k) for k in held([keys[c] for c in said], keys['X'], may, hold, [heard.get(c, 1.0) for c in said])]
+
+
+# ---------------------------------------------------------------- the scene
+def key_values(idb, set_, path, values, owner=None):
+    """idb's path keyed at each value in values (one a frame) where it changes, every value held to the next; set_(v) sets it.
+    owner: the ID the keys are on, when idb is a part of one (a shape key's)"""
+    from .core import set_interp
+    for f, v in changes(values):
+        set_(v); idb.keyframe_insert(path, frame=f)
+    set_interp(owner or idb, 'CONSTANT')
+
+
+def key_mouth(face, meshes, shown):
+    """the shapes shown, on the mouth card or on the body's shape keys"""
+    if face['mouth'] == 'texture':
+        for o in meshes:
+            if o.get('hh_face') == 'mouth':
+                images = list(o['hh_images']); key_values(o, lambda v, o=o: o.__setitem__('hh_mouth', v), '["hh_mouth"]', [images.index(s) for s in shown])
+    else:
+        mixes = [mix(s) for s in shown]
+        for name in sorted({k for s in face['shapes'].values() for k in mix(s)}): key_shape(meshes, name, [float(m.get(name, 0.0)) for m in mixes])
+
+
+def key_shape(meshes, name, values):
+    """a shape key, on every mesh that has it"""
+    for o in meshes:
+        ks = o.data.shape_keys; kb = ks.key_blocks.get(name) if ks else None
+        if kb is not None: key_values(kb, lambda v, kb=kb: setattr(kb, 'value', v), 'value', values, owner=ks)
+
+
+def key_blinks(face, meshes, shut):
+    """the eyes shut (1) or open (0) on each frame: the lids, or the model's blink keys"""
+    if face['blink'] == 'texture':
+        for o in meshes:
+            if o.get('hh_face') == 'lids': key_values(o, lambda v, o=o: o.__setitem__('hh_blink', v), '["hh_blink"]', shut)
+    else:
+        names = face['blink_key']
+        for name in [names] if isinstance(names, str) else names: key_shape(meshes, name, [float(v) for v in shut])
 
 
 def apply(B):
-    """the beauty run's third call point (kit/beauty.py says what B is and what to return): nothing yet"""
-    return None
+    """the beauty run's third call point (kit/beauty.py says what B is): the mouth and the blinks of every model in the scene"""
+    from .core import F, S
+    from .cameras import PLAN
+    cues, off = spoken(B); st = B.style['face']; cuts = [F(p[2]) for p in PLAN[1:]]; taken, modes = set(), ['none']
+    if off: print('previz kit: %s speak%s off screen: no model of theirs in the scene, so no mouth moves' % (', '.join(sorted(off)), 's' * (len(off) == 1)))
+    for tag, m in B.models.items():
+        face = m['data'].get('face') or {}; C = cues.get(m['cid']); n = shut = 0; said = ['X'] * B.frames
+        if face.get('mouth') not in (None, 'none'):
+            said, shown = play(face, C, B.fps, B.frames, st['min_hold_frames']); key_mouth(face, m['meshes'], shown); n = len(changes(shown)) - 1
+            if C: modes.append(C['mode'])
+        if st['blink'] and face.get('blink') not in (None, 'none'):
+            at = blinks('%s %s' % (B.gen, tag), B.fps, strains(said, cuts), taken); shut = blink_frames(B.fps); gap = int(round(APART * B.fps))
+            key_blinks(face, m['meshes'], [int(any(b <= f < b + shut for b in at)) for f in range(1, B.frames + 1)])
+            taken |= {f for b in at for f in range(b - gap, b + shut + gap)}; shut = len(at)
+        print('previz kit: %s: the mouth changes %d times (%s), %d blink%s' % (tag, n, C['mode'] if C else 'at rest: no line', shut, 's' * (shut != 1)))
+    paths = [os.path.relpath(os.path.join(B.folder, 'blender', '%s-mouth-%s.json' % (B.gen, c)), S.film_dir) for c in sorted(cues)]
+    return dict(mode=max(modes, key=MODES.index), cues=paths)
