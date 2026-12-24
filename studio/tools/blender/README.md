@@ -1856,14 +1856,15 @@ every call stops and no file changes.
 
 | Character | Path | `figure_check.py` | The number nearest its limit | Face |
 |---|---|---|---|---|
-| the guide's parts, blocky, 0.9 m | A | PASS | `rig.penetration_outside_joint` 0.0135 (0.02) | mouth and blink ok |
-| `hand-built/baker-blocky.py`: a flat cap, an apron, rolled sleeves, boots, a moustache | A | PASS | 0.0128 (0.02) | ok |
-| the guide's parts, cute, 1.0 m | B, bone heat | PASS | the kneeling knee's `joint_collapse` 1.13 times its limit | ok |
+| the guide's parts, blocky, 0.9 m | A | PASS | `rig.penetration_outside_joint` 0.0143 (0.02) | mouth and blink ok |
+| `hand-built/baker-blocky.py`: a flat cap, an apron, rolled sleeves, boots, a moustache | A | PASS | 0.0129 (0.02) | ok |
+| the guide's parts, cute, 1.0 m | B, bone heat | PASS | the kneeling knee's `joint_collapse` 1.12 times its limit | ok |
 | `hand-built/baker-cute.py`: a round belly, a puffy cap, a scarf, hair and ears | B, bone heat | PASS | the reaching elbow's, 1.20 times | ok |
 | `hand-built/notes-cute.py` on it: "a rounder belly", "a smaller hat" (`--from 1 --round 2`) | B, bone heat | PASS | v1's built file unchanged | ok |
 
-These are the Mac's (#36), the first four through publish, the review sheet and hand-in. Blender 5.3.1's own `bpy` module on Linux gave the
-same numbers, and the ranges above were swept there.
+These are the Mac's (#36), the first four through publish, the review sheet and hand-in. The same four passed
+there at both ends of their heights (0.7 and 1.2 or 1.3 m), and the cute baker at 0.9 and 1.1 m. Blender 5.3.1's own
+`bpy` module on Linux gave the same numbers, and the ranges above were swept there.
 
 `scripts/blender-guard-test.ts` sends the same calls to the MCP guard.
 
