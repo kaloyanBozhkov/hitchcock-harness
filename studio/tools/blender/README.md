@@ -830,17 +830,39 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   run): it gates `follow.worst_deg` <= 3, `follow.hips_m` <= 0.01, `follow.constraints_left` 0 and
   `beauty.mannequin_parts_visible` 0, with the kit's own measures as ever, and reports the author's skin (#13 Q2): its
   edge stretch (`rig.edge_stretch_p99`, `_p999`, `_max`, worst and at each sheet pose, beside path B's limits) and the
-  measures on its mesh (`walk.lowest_point`, `lie.*_lowest`, `sit.thigh_low`, `stand.mesh_top`,
-  `hands.lap_*_to_thigh_top`, `eyes.ray_to_face`): each one past the kit's limit prints `FIGURE CHECK WARN <measure>
-  <value> is past the kit's limit ...` and is marked `past_limit`, so a head through the floor in a lie is never silent
-  (the lie and the lap stay reported until path C has extents). On the two Meshy chibis (1.0 m, 648 frames):
+  measures on its mesh (`walk.lowest_point`, `sit.thigh_low`, `sit.hanging_foot`, `stand.mesh_top`, `eyes.ray_to_face`):
+  each one past the kit's limit prints `FIGURE CHECK WARN <measure> <value> is past the kit's limit ...` and is marked
+  `past_limit`. Once the version has its extents (`rig.py --extents`, Extents below; #105), what the kit plans from them
+  is gated as on paths A, B and D: `lie.*_lowest` >= -0.02 and `hands.lap_*_to_thigh_top` within 0.05, or `out_of_reach`
+  with the same proof. A version without the file has those two reported too, past the limit with the same WARN (it names
+  the command), so a head through the floor in a lie is never silent. Two more, on every path: a bound character whose
+  lowest point in a lie stands more than 0.03 x height / 1.70 above the floor prints `FIGURE CHECK WARN lie.<side>_lowest
+  <value> floats above the floor ...` (a line, never a fail), and a lap with no vertex mostly a thigh's (a robe) fails
+  with the value `None`, for it cannot be measured. On the two Meshy chibis (1.0 m, 648 frames), the follow and the skin,
+  without extents:
 
-  | version | follow worst | hips | p99 worst (sit, reach, look) | p99 stand, walk, kneel | p999 | lowest in the lies |
-  |---|---|---|---|---|---|---|
-  | cute-tripo C01 v19 | 0.04 deg (shin.L) | 0.0 mm | 2.00 (1.95, 1.95, 1.90) | 1.31, 1.50, 1.35 | 4.01 | -0.147 m (the head, lying back) |
-  | cute-meshy C01 v13 | 0.04 deg (hips) | 0.0 mm | 2.37 (2.37, 2.36, 2.30) | 1.42, 1.68, 1.25 | 4.33 | -0.123 m (the head, lying back) |
+  | version | follow worst | hips | p99 worst (sit, reach, look) | p99 stand, walk, kneel | p999 |
+  |---|---|---|---|---|---|
+  | cute-tripo C01 v19 | 0.04 deg (shin.L) | 0.0 mm | 2.00 (1.95, 1.95, 1.90) | 1.31, 1.50, 1.35 | 4.01 |
+  | cute-meshy C01 v13 | 0.04 deg (hips) | 0.0 mm | 2.37 (2.37, 2.36, 2.30) | 1.42, 1.68, 1.25 | 4.33 |
 
-  Both pass. Meshy's weights stretch the seat and the arms well past path B's limits at the sit and the reach, as
+  The lap (the hands from the thighs' top, both the same) and the lies' lowest points (m, by the side down), without
+  extents (reported) and with them (gated; #105):
+
+  | version | lap | back | front | left | right |
+  |---|---|---|---|---|---|
+  | cute-tripo C01 v19 | +0.087 to +0.027 | -0.147 to 0.000 | -0.013 to +0.080 | -0.035 to +0.001 | -0.030 to +0.001 |
+  | cute-meshy C01 v13 | +0.135 to +0.022 | -0.123 to 0.000 | +0.026 to +0.099 | -0.038 to 0.000 | -0.023 to 0.000 |
+  | mixamo, Xbot (1.8 m) | -0.003 to +0.007 | -0.022 to +0.004 | 0.000 to +0.009 | +0.006 to +0.041 | +0.006 to +0.041 |
+  | vrm, pixiv's sample (1.55 m) | +0.053 to +0.043 | -0.053 to 0.000 | +0.023 to +0.039 | -0.010 to +0.029 | -0.010 to +0.029 |
+  | rigify, Human (1.0 m) | +0.058 to +0.017 | -0.103 to 0.000 | -0.039 to +0.030 | -0.025 to +0.023 | -0.025 to +0.023 |
+
+  All five pass with extents, none `out_of_reach`. **The chibis float face down**, 0.08 and 0.10 m, past the 0.018 m that
+  prints the WARN: the turned head's box rests on its corner, not on the head's round surface (`body.extent_corners()`,
+  every path's). A closer shape is #123. The other three float 0.02 to 0.04 m in some lies, with the same WARN, as the
+  kit's own rigs do (blocky-tripo's side lies 0.036, cute-v2's front 0.030).
+
+  Meshy's weights stretch the seat and the arms well past path B's limits at the sit and the reach, as
   path D on Meshy's joints showed: the rig sheet is the owner's card. The M0 scene (`spike/rig_scene.py`, BAKER pinned
   to either version, `--beauty draft`) renders with a follow of 0.02 to 0.03 deg.
 
@@ -850,7 +872,7 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   pass; the model files in `scratch.nosync/m13c/`, never in git; each armature captured by
   `fixtures/armature_fixture.py`):
 
-  | family, file | bones (mapped bind) | follow worst | hips | removed at the bind | p99 worst (stand, walk, sit, kneel, reach, look) | p999 | lowest in the lies |
+  | family, file | bones (mapped bind) | follow worst | hips | removed at the bind | p99 worst (stand, walk, sit, kneel, reach, look) | p999 | lowest in the lies, without extents |
   |---|---|---|---|---|---|---|---|
   | mixamo: three.js `Xbot.glb` (MIT), 1.8 m, 0.01 armature scale, seven clips | 67 (16 Empties) | 0.04 deg (hand.R) | 0.0 mm | 0 | 1.00 (1.00 at each) | 5.24 | -0.022 m |
   | vrm: pixiv's `VRM1_Constraint_Twist_Sample.vrm` (VRM 1.0, VRM Public License 1.0: redistribution allowed), 1.55 m, three meshes, 57 shape keys | 154 (22: 6 aim helpers) | 0.04 deg (thigh.L) | 0.0 mm | 0 | 1.52 (1.14, 1.20, 1.50, 1.20, 1.50, 1.52) | 2.90 | -0.053 m |
@@ -1053,9 +1075,9 @@ figure's arms cannot reach any point of its thighs' top (`body.lap()`, the gap i
 of `REACH` of the arm's length from the shoulder): a chibi whose hanging hands are at its belly (the cute fixture, the
 old cute style; #66). Its figure-check.json lists them in `out_of_reach`.
 
-**Extents** (#66). `rig.py --film <film> --cid C01 --version N --extents` measures a rigged version once (paths A, B
-and D; refused when it is not rigged by the kit or already has the file) and writes only `vN/check/extents.json`. The
-previz kit reads it for that pinned version in the grey previz and the beauty pass alike (`kit/cast.py`), so the
+**Extents** (#66, path C #105). `rig.py --film <film> --cid C01 --version N --extents` measures a rigged version once
+(paths A to D; refused for an own rig, an unrigged version and one that already has the file) and writes only
+`vN/check/extents.json`. The previz kit reads it for that pinned version in the grey previz and the beauty pass alike (`kit/cast.py`), so the
 approved previz keys what renders: the lap's hands land on the thighs' top (`thigh_top`, the thighs' front), and the
 grey figure's thighs take that thickness; a lie rests the body's lowest point on the floor, the lower of the grey parts
 and each bone's box (`body.extent_corners`: a big head, a thick arm); the hands that pass the torso (`front`, `behind`,
@@ -1064,7 +1086,8 @@ thicker than the grey parts (`body.clear()`, `body.fold()`, `body.crossed()`). T
 key exactly the same, but the grey parts are thinner than the body, so a pinned figure's grey previz can hover in a lie
 (up to about 0.11 m on cute-v2 v4's back lie, 0.06 m on the blocky controls) where the character rests on the floor; a
 follow-up sizes the grey parts from the extents. A pinned
-version without the file takes the grey parts' radii (`thigh_top` is `thigh_r`), and the kit says so once.
+version without the file takes the grey parts' radii (`thigh_top` is `thigh_r`), and the kit says so once. How a path C
+version's bones and shared vertices count is under `### extents.json`, below.
 
 **A rig preview, to judge a near miss by eye** (#75). `rig.py --path B|D ... --bends <control> --preview`, in a scratch
 film under `studio/scratch.nosync/` only (elsewhere it is refused), binds the rig
@@ -1282,9 +1305,9 @@ the head, a `head_top` more than 0.02 from `height`, and a key that is not one o
 
 ### `extents.json`
 
-A rigged version's thickness about each bone, measured once from its `.blend`'s rest mesh (`rig.py --extents`,
-`meshfit.bone_extents`), in metres at the model's height. The rules live in `kit/body.py` (`check_extents`); the previz
-kit refuses a file with problems.
+A rigged version's thickness about each bone, measured once from its `.blend`'s mesh in the kit's rest pose
+(`rig.py --extents`, `meshfit.bone_extents`), in metres at the model's height; the same record on every path. The rules
+live in `kit/body.py` (`check_extents`); the previz kit refuses a file with problems.
 
 | Key | Type / allowed | Meaning |
 |---|---|---|
@@ -1301,6 +1324,26 @@ the figure_check measures are by vertex too (the thighs' highest, the lowest poi
 percentile would leave out the very vertex that fails. A path A part cut at the middle carries the crotch: `thigh.L`'s
 `right` (inward) can be several times its `left` (blocky-tripo v12: 0.092 against 0.020); lying on a side, the outward
 side is the one down, and the inward side's box stays above the lower thigh.
+
+**On path C** (#105) the skin is the author's, so what counts for a kit bone is decided so:
+- the pose: the rig stands at `check/rig.json`'s `rest_correction`, as the scene binds it (`kit/cast.py`
+  `pose_corrected()`), so the numbers are along the kit's rest pose like the other paths' (the author's rest may be a T).
+  The `.blend` is only read. The posed joints must stand at the record's, within what its mirroring can move them
+  (`bonemap.misposed()`: 0.026 of the height and 1 mm), or nothing is measured: a body measured in its own T would pass
+  the gates, floating;
+- a rig bone with no kit counterpart (a finger, a toe, a twist or extra spine bone, hair, a skirt) counts for the kit bone
+  it rides in a scene, its nearest driven parent's (`kit/cast.py` `kit_of()`, the bone map's own answer on every family:
+  `test_bonemap.py`), its weights added to that bone's (the deform bones' alone, their sum made 1, as the Armature
+  modifier weighs them: `meshfit.kit_shares()`): long hair is in the head's numbers and a skirt in the hips'. A
+  bone that rides none stays with the figure's root, as the hips do: the hips';
+- a mesh parented to a bone (a hat) is wholly that bone's; one parented to the armature itself is the hips';
+- a vertex shared between bones is the one's that has more than half of its (summed) weight, else no bone's: the rule of
+  the other paths and of `figure_check.py`'s thighs, so the lap is planned on the surface it is measured on. The run
+  prints how many are no bone's (`RIG extents shared ...`). Meshy blends a chibi's crotch so widely that no vertex is
+  mostly the hips', whose `vertices` is then 0 and every number 0, as for a chibi's `neck`. What a reader does with such
+  a bone: `thigh_top` falls back to `thigh_r`, the lie skips its box (the grey part still counts), and the hands that
+  pass the torso read 0 and rest on the spine's, the farther of the two.
+  The lies are still measured over every vertex, the shared ones too.
 
 ### `provenance`
 

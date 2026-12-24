@@ -11,7 +11,8 @@ hand left alone, the leg clamp and its band, a split pair tied, 6 influences add
 two-bone cylinder bent 90 degrees, its joint_collapse and joint_stretch_p99 against the values worked out by hand
 (and at 60 and 90 degrees joint_collapse on the LBS ceiling, cos^2 of half the bend). The extents (rig.py --extents): a
 box thigh about its bone, each side's distance and past each end, its half-weight vertices left out, a bone with none 0,
-and the keys kit/body.py reads. A model's shape keys through the rig (#89): a lost, a flattened and a never-moving key,
+and the keys kit/body.py reads; and what figure_check.py gates on a path C figure once it has them (its measure() too), a path C mesh's groups as shares
+of the kit's bones, and a lie that floats. A model's shape keys through the rig (#89): a lost, a flattened and a never-moving key,
 and a key's mean move turned with its part. A creature (#76): a box dog's facing by its head bone, turned and back, unsure
 with its head in the middle or off the long axis; a box lizard's up from its bones (kept, and turned back when it lies
 in a Y-up file), and an in-place walk's stride from its planted feet (a still foot ignored, a cycle a frame short); the
@@ -19,7 +20,7 @@ clip check's limits (#95): scaled by the height, a gait's floor and its cap, the
 region by an own rig's bone names.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_meshfit.py [-v]
 No Blender, no files: numpy only."""
-import math, os, sys, unittest
+import ast, contextlib, io, math, os, sys, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -500,6 +501,55 @@ class Extents(unittest.TestCase):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'previz')); from kit import body
         self.assertEqual(set(E['thigh.L']), set(body.EXTENT_KEYS) | {'vertices'})
         self.assertEqual(set(E), set(body.BONES))
+
+    def test_path_c_gates_the_lie_and_the_lap_once_it_has_extents(self):
+        """skin_reported(): with the version's extents the lies' lowest points and the lap are gated on path C as on the
+        others; without them they are reported, the reason naming the command; the author's skin is reported either way"""
+        contacts = ['lie.%s_lowest' % s for s in ('back', 'front', 'left', 'right')] + ['hands.lap_%s_to_thigh_top' % s for s in 'LR']
+        for name in contacts:
+            self.assertIsNone(meshfit.skin_reported(name, {'spine': {}}), name)
+            self.assertIn('rig.py --extents', meshfit.skin_reported(name, None), name)
+        for name in ('walk.lowest_point', 'sit.thigh_low@4', 'stand.mesh_top@0', 'eyes.ray_to_face', 'rig.edge_stretch_p99@sit'):
+            for E in (None, {'spine': {}}): self.assertIn('the author\'s skin', meshfit.skin_reported(name, E), name)
+        for name in ('lie.back_pelvis_to_loc', 'hands.lap_L_tip_to_target', 'follow.worst_deg', 'sit.hip_z@4', 'eyes.to_proportions'):
+            self.assertIsNone(meshfit.skin_reported(name, None), name)                     # the kit's own: always gated
+
+
+    def test_a_path_c_mesh_groups_as_shares_of_the_kit_bones(self):
+        """kit_shares(): a twist bone's weight added to its limb's, the sum made 1, a control bone's leftover group and a
+        group that is no bone's not counted, a vertex on no deform bone the hips'"""
+        kit_of = {'Arm': 'uarm.L', 'ArmTwist': 'uarm.L', 'Chest': 'spine', 'CTRL-hand': 'hand.L'}
+        names = ['Arm', 'ArmTwist', 'Chest', 'CTRL-hand', 'pinned']
+        G = [[0.3, 0.3, 0.4, 0.0, 0.0], [0.4, 0.4, 1.2, 0.0, 0.0], [0.5, 0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0, 1.0]]
+        W = meshfit.kit_shares(G, names, kit_of, {'Arm', 'ArmTwist', 'Chest'})
+        Z = meshfit.ZONES.index
+        np.testing.assert_allclose(W[:, [Z('uarm.L'), Z('spine'), Z('hand.L'), Z('hips')]],
+                                   [[0.6, 0.4, 0, 0], [0.4, 0.6, 0, 0], [1, 0, 0, 0], [0, 0, 0, 1]])
+        np.testing.assert_allclose(W.sum(1), 1.0)
+
+    def test_a_lie_that_floats_is_past_an_own_rig_s_limit(self):
+        self.assertIsNone(meshfit.lie_float(-0.05, 1.7))
+        self.assertIsNone(meshfit.lie_float(0.03, 1.7))
+        self.assertEqual(meshfit.lie_float(0.031, 1.7), 0.03)
+        self.assertEqual(meshfit.lie_float(0.02, 1.0), 0.01765)                       # by the height
+
+    def test_figure_check_records_a_measure_by_the_figure_s_own_extents(self):
+        """figure_check.py's measure(), taken out of the scene script (it runs in Blender alone): a path C lie past its limit
+        fails once the figure has extents, and is reported with a WARN without; a lap with nothing to measure to fails;
+        a figure of the kit's own rigs is gated either way"""
+        with open(os.path.join(HERE, 'figure_check.py'), encoding='utf-8') as fh: src = ast.parse(fh.read())
+        code = compile(ast.Module([n for n in src.body if isinstance(n, ast.FunctionDef) and n.name == 'measure'], []), 'figure_check.py', 'exec')
+        def run(c_rig, extents, name, value):
+            env = dict(meshfit=meshfit, C_RIG=c_rig, P={'extents': extents}, M={}); exec(code, env); out = io.StringIO()
+            with contextlib.redirect_stdout(out): env['measure'](name, value, '>= -0.02', False)
+            return env['M'][name], out.getvalue()
+        for name, value in (('lie.back_lowest', -0.15), ('hands.lap_L_to_thigh_top', None)):
+            got, said = run({'rig': 1}, {'spine': {}}, name, value)
+            self.assertEqual((got['value'], got['ok'], got.get('past_limit'), said), (value, False, None, ''), name)
+            got, said = run({'rig': 1}, None, name, value)
+            self.assertEqual((got['ok'], got['past_limit']), (True, True), name)
+            self.assertIn('FIGURE CHECK WARN %s' % name, said)
+            for E in (None, {'spine': {}}): self.assertFalse(run(None, E, name, value)[0]['ok'], name)
 
 
 class TearMetrics(unittest.TestCase):
