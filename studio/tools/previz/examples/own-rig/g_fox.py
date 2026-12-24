@@ -6,6 +6,7 @@ its eyes), runs back down the yard and stops. The film is this folder's film.jso
 film when it has none.
     python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/examples/own-rig/g_fox.py -- --film <film> \\
         [--beauty draft] [--check | --facts | --panels | --project <shot> t1,t2 | --res 270] [--feet] [--looks] [--try fly]
+In --beauty only --facts, --project, --feet and --looks run: the yard is grey, and a beauty run renders nothing grey.
 --feet prints the straight walk's and the run's FEET lines (feet.py) and stops; --trace a foot's path too. --looks prints
 the look's LOOK lines (looks.py) and stops. --try fly asks act() for a clip the Fox has not."""
 import os, shutil, sys

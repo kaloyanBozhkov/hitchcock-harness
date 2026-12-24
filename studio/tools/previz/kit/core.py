@@ -24,7 +24,8 @@ def V(*a): return Vector(a)
 def setup(gen, duration, title=None, exposure=None, reuse=False):
     """A fresh scene for generation `gen` (the folder name: S1, G03, ...), `duration` s long. Reads the film config
     (--film <folder> is required), sets EEVEE + AgX, the film's ratio at --res (short side, default the film's res),
-    --samples (default 16), the film's fps, volumetrics, a black world. Output goes to <film>/previz/<gen>/.
+    --samples (default 16), the film's fps, volumetrics, a black world. Output goes to <film>/previz/<gen>/ (a beauty run's to
+    its beauty/ folder, at its own size and samples: kit/beauty.py).
     title: the generation's title for the board header. exposure: this script's choice (else the room's; --exposure beats both).
     reuse=True: when nothing this script builds from has changed since its last run (the script, the files it read, the
     location's shared file, the kit), the run opens the scene as that run built it and does only its own mode's work, without
@@ -32,6 +33,9 @@ def setup(gen, duration, title=None, exposure=None, reuse=False):
     if bpy.app.background and not os.environ.get('PREVIZ_SLOT'):
         sys.exit('previz kit: run Blender only through the slot wrapper (eight renders at once):\n'
                  '    .venv/bin/python tools/previz/blender_run.py <script>.py -- --film <film> [flags]')
+    from . import beauty as _beauty, cast as _cast
+    wrong = _beauty.check(ARGV, _cast.beauty())
+    if wrong: sys.exit('previz kit: %s' % wrong)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     MATS.clear()
     for fn in RESET: fn()
@@ -155,9 +159,11 @@ def grey(kind='prop', alpha=1.0, rough=None):
     part of the lighting, so it stays in --grey"""
     if kind in OWN_GREY:
         g = OWN_GREY[kind]; r = (0.05 if kind == 'water' else 0.75) if rough is None else float(rough)
-        return mat('grey-%s%s%s' % (kind, '' if alpha >= 1 else '-a%.2f' % alpha, '' if rough is None else '-r%.2f' % r), (g, g, g), r, alpha=alpha, grey=g)
-    g = GREYS.get(kind, 0.25); r = 0.75 if rough is None else float(rough)
-    return mat('grey-%s%s%s' % (kind, '' if alpha >= 1 else '-a%.2f' % alpha, '' if rough is None else '-r%.2f' % r), (g, g, g), r, alpha=alpha)
+        m = mat('grey-%s%s%s' % (kind, '' if alpha >= 1 else '-a%.2f' % alpha, '' if rough is None else '-r%.2f' % r), (g, g, g), r, alpha=alpha, grey=g)
+    else:
+        g = GREYS.get(kind, 0.25); r = 0.75 if rough is None else float(rough)
+        m = mat('grey-%s%s%s' % (kind, '' if alpha >= 1 else '-a%.2f' % alpha, '' if rough is None else '-r%.2f' % r), (g, g, g), r, alpha=alpha)
+    m['kit_grey'] = True; return m            # a stand-in: a beauty run refuses to render it (beauty.grey_left())
 def glow_mat(name, strength, rgb=(1, 1, 1)):
     """an emissive surface (screens, flames, glowing cores): keys with key_glow(name, t, strength)"""
     return mat(name, (0.02, 0.02, 0.02), 0.5, emit=rgb, strength=strength)

@@ -32,7 +32,7 @@ sys.path.insert(0, HERE)
 os.environ['PREVIZ_NO_REUSE'] = '1'          # a Blender job gets no environment of its own: set here
 import bpy
 import kit
-from kit import core, output
+from kit import beauty, core, output
 from kit.core import S, ARGV, arg, fcurves
 
 MINIMAL = os.path.join(HERE, 'examples', 'minimal', 'film.json')
@@ -146,7 +146,7 @@ def capture():
         S.sc.frame_set(f)
         pose[str(f)] = {n: {pb.name: [list(_posed(n).matrix_world @ pb.head), list(_posed(n).matrix_world @ pb.tail)]
                             for pb in (_posed(n).pose.bones if _posed(n).pose else ())} for n in sorted(FIGS)}
-    with open(os.path.join(S.outdir, '%s-facts.json' % S.gen)) as fh: facts = json.load(fh)
+    with open(os.path.join(beauty.out_dir(), '%s-facts.json' % S.gen)) as fh: facts = json.load(fh)
     for k_ in DROP: facts.pop(k_, None)
     return dict(meta=dict(blender=bpy.app.version_string, kit_commit=kit_commit(), scene=os.path.relpath(SCENE, HERE), gen=S.gen),
                 figures=figs, shots=shots, plan=[list(p) for p in PLAN], pose=pose, facts=facts, printed=kit_lines())
