@@ -1989,11 +1989,13 @@ A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01
 - **A recording with no voice in it** (its loud parts under -62 dBFS, or under -50 dBFS and nearly as even as the room) leaves
   the mouth at rest, with a `WARN` that names the file. A voice turned down by 40 dB still works.
 - **Shapes shorter than 0.04 s** join the longer shape they touch.
-- **Rhubarb** is `RHUBARB_BIN` (the app's `.env.local`, else the environment; a path that is no program is said), else the one `setup.sh` installed, else `rhubarb` on the PATH, else the Mac's job runner
-  (`scripts/blender-runner/submit.py rhubarb`, from a sandbox, for a film in the repo folder). With none of them, or when it
-  fails on a line, the loudness is used instead and one `WARN` line says so, also in `warnings`. A run may take 60 s and 15 s
+- **Rhubarb** is `RHUBARB_BIN` (the environment, else the app's `.env.local`, read as `setup.sh` reads it), else the
+  one `setup.sh` installed, else `rhubarb` on the PATH, else the Mac's job runner (`scripts/blender-runner/submit.py rhubarb`,
+  from a sandbox, for a film in the repo folder). With none of them, or when it fails on a line, the loudness is used instead and one `WARN` line says so, also in `warnings`. A run may take 60 s and 15 s
   for each second of the line. When it takes longer, or the job runner stopped it, it is not asked for the lines after it.
-  Through the job runner, only the last 8 KB of its answer comes back, about 2 minutes of speech: a longer line goes by loudness.
+  When `RHUBARB_BIN` names no program on this machine, as the Mac's path in a sandbox, a `WARN` line says so and the others are
+  tried. Through the job runner, only the last 8 KB of its answer comes back, about 2 minutes of speech: a longer line goes
+  by loudness.
 - **Other languages:** Rhubarb's word recogniser knows English only. Words with a letter outside the Latin alphabet (Cyrillic,
   Greek, Chinese) are left to its sound-by-sound mode (`-r phonetic`), which does not look at the words, and a `WARN` line says
   so. Spanish, Italian and others in Latin letters cannot be told from English: give `--phonetic`, or they are heard as
@@ -2004,7 +2006,7 @@ A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01
 
 ### How well it is timed
 
-Measured on 2026-12-24 on 102 lines whose every sound has a known time: 90 sentences by three speakers, and 12 lines of two
+Measured on 2026-12-25 on 102 lines whose every sound has a known time: 90 sentences by three speakers, and 12 lines of two
 with a written `(beat)` of 0.2 to 0.8 s. None of them was used to set the levels or the rules. In milliseconds, + is late; a
 frame at 24 fps is 42.
 
@@ -2029,8 +2031,9 @@ frame at 24 fps is 42.
 - **Rhubarb's sound-by-sound mode** was measured against its word mode on 27 of these lines, in English. The best shift was -10 ms
   in both, 9 in 10 lines within 58 ms (with the words, 24), and m, b and p shut in 81 % (with the words, 100 %). It was not
   measured on another language.
-- **A breath put before each of 90 sentences** opened the mouth early in none of them up to 25 dB under the voice, though the
-  record's own `speech` began on it in 8. At 20 dB under, when it runs straight into the word, 5 of 90; at 16 dB, 18.
+- **A breath put before each of 90 sentences** opened the mouth early in none of them up to 20 dB under the voice, though the
+  record's own `speech` began on it in 79 of them at 20 dB. At 16 dB under, it did in 1 of 90, with a gap before the word.
+  (A made-up breath: shaped noise, 0.3 s long. On sentences 91 to 150, which chose this rule, 4 of 540 at 16 dB.)
 - These are studio recordings in English. The times they are held to come from aligning the words to the sound by machine;
   how far off those are was not measured. Whether it looks right is the eye's to say, on a rendered clip.
 

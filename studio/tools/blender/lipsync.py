@@ -12,8 +12,8 @@ How a line's cues are made follows the character's face (its pinned model's face
 PAUSE or more; where Rhubarb rests in the middle of sound, the loudness fills in; a shape shorter than CRUMB joins its
 neighbour. The line's sound is its speech (the track's), and up to REACH more on either side where a soft first or last
 sound runs on from it. A breath, a click and the room's noise are none of it (quiet() and heard() say how they are told).
-Rhubarb is RHUBARB_BIN (the app's .env.local, else the environment), else the one setup.sh installed, else rhubarb on the
-PATH, else the Mac's job runner (scripts/blender-runner/submit.py: from the sandbox, for a film in the repo folder). With
+Rhubarb is RHUBARB_BIN (the environment, else the app's .env.local; a line says so when it names no program here, as a Mac's
+path does in the sandbox), else the one setup.sh installed, else rhubarb on the PATH, else the Mac's job runner (scripts/blender-runner/submit.py: from the sandbox, for a film in the repo folder). With
 none of them, when it fails on a line, or once it has not answered in time, the loudness is used and one line says so.
 It knows English words only. Words in another alphabet are left to its sound-by-sound mode, and a line says so; --phonetic
 asks for that mode on every line (Spanish, Italian, ...). A recording with nothing in it leaves the mouth at rest, said too.
@@ -26,9 +26,9 @@ import argparse, glob, json, os, re, shutil, subprocess, sys, tempfile, unicoded
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
-sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), 'lib'), os.path.join(os.path.dirname(HERE), 'fal')]
+sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), 'lib')]
 import numpy as np
-import fallib, filehash, filmpath, scene_id
+import filehash, filmpath, scene_id
 import model as models, style as styles
 from dialogue import RATE, Refused, decode, out_dir
 
@@ -40,7 +40,8 @@ NOT_RUN = 200                            # submit.py's own exit codes start here
 RETURNED = 8192                          # and it gives back only this much of the end of what Rhubarb printed
 TIMED_OUT = (143, 137)                   # and its codes for a job stopped at its time limit
 PATIENCE = (60, 15)                      # Rhubarb's time limit: s, and s for each s of the line (a busy Mac took 9)
-# times are whole milliseconds; the levels were set on 90 lines of three speakers with phone times (README, Mouth cues)
+# times are whole milliseconds; the levels were set on 90 lines of three speakers with phone times. After a change to any of
+# them, run fixtures/mouth-cues/measure_cues.py: the tests do not hold them all (README, How well it is timed)
 HOP, WINDOW = 10, 30                     # the loudness is measured over WINDOW, every HOP
 PAUSE = 150                              # the shortest silence that rests the mouth: a p, t or k is shut for less
 CRUMB = 40                               # a shorter shape is not seen (a frame at 24 fps is 42)
@@ -133,15 +134,13 @@ def empty(x):
 
 
 def quiet(e):
-    """Whether each hop is silent, from the levels e (0 is the line's loud parts): under the line's own threshold, or in a
-    breath or a click, a sound between two silences of WINDOW or more, one of them a PAUSE or the file's edge, that never
-    gets as loud as BREATH (every word has a vowel, and a vowel does)."""
-    silent = runs((e < min(max(SILENT, np.percentile(e, 3) + FLOOR), SILENT_MOST)).tolist())
-    sounds = joined([(a, b, False if hush and b - a < WINDOW else hush) for a, b, hush in silent])
+    """The silences, as pieces, from the levels e (0 is the line's loud parts): under the line's own threshold, or in a
+    breath or a click, a sound between two silences, one of them a PAUSE or the file's edge, that never gets as loud as
+    BREATH (every word has a vowel, and a vowel does)."""
+    sounds = runs((e < min(max(SILENT, np.percentile(e, 3) + FLOOR), SILENT_MOST)).tolist())
     wide = lambda k: not 0 <= k < len(sounds) or sounds[k][1] - sounds[k][0] >= PAUSE or k in (0, len(sounds) - 1)
-    out = joined([(a, b, hush or ((wide(k - 1) or wide(k + 1)) and max(e[(a + HOP - 1) // HOP:b // HOP + 1]) < BREATH))
-                  for k, (a, b, hush) in enumerate(sounds)])
-    return over([p for p in silent if p[2]], [p for p in out if p[2]])
+    return [(a, b, True) for k, (a, b, hush) in enumerate(sounds)
+            if hush or ((wide(k - 1) or wide(k + 1)) and max(e[(a + HOP - 1) // HOP:b // HOP + 1]) < BREATH)]
 
 
 def hear(samples):
@@ -172,21 +171,41 @@ def heard(silences, speech, length):
 
 # ---- Rhubarb ----
 
+def program(path):
+    """Whether the path is a file that may be run, by its own mode: on the sandbox's shared folder os.access() says yes to all."""
+    return os.path.isfile(path) and bool(os.stat(path).st_mode & 0o111)
+
+
+def rhubarb_setting():
+    """RHUBARB_BIN as scripts/blender-setup.sh's setting() reads it: the environment, else its last line in the app's
+    .env.local without a trailing " # comment" and quotes, a leading ~/ made the home folder; '' when it is not set."""
+    given = os.environ.get('RHUBARB_BIN')
+    if given: return given
+    app = os.environ.get('HARNESS_APP') or os.path.dirname(STUDIO)
+    try:
+        with open(os.path.join(app, '.env.local'), encoding='utf-8', errors='replace') as fh:
+            found = re.findall(r'^[ \t]*(?:export[ \t]+)?RHUBARB_BIN=(.*)$', fh.read(), re.M)
+    except OSError:
+        return ''
+    v = re.sub(r'\s+#.*$', '', found[-1]).rstrip() if found else ''
+    v = re.sub(r'["\']$', '', re.sub(r'^["\']', '', v))
+    return os.path.expanduser(v) if v.startswith('~/') else v
+
+
 def rhubarb_command(seconds):
     """Rhubarb on this machine, else through the Mac's job runner, and the time limit of a run here (the runner keeps its
     job's own, and submit.py how long the job may wait for its turn)."""
-    given = fallib.setting('RHUBARB_BIN')
-    if given and not (os.path.isfile(given) and os.access(given, os.X_OK)):
-        raise NoRhubarb(f'RHUBARB_BIN is {given}, which is no program', True)
-    here = given or (SETUP if os.path.exists(SETUP) else shutil.which('rhubarb'))
+    here = next(filter(program, (rhubarb_setting(), SETUP)), None) or shutil.which('rhubarb')
     if here: return [here], seconds
     if os.path.isfile(SUBMIT): return [sys.executable, SUBMIT, 'rhubarb', '--timeout', str(min(seconds, 3600)), '--'], None
     raise NoRhubarb('it is not installed (./setup.sh)', True)
 
 
 def other_alphabet(words):
-    """Whether the words have a letter that is not a Latin one: Rhubarb would drop them without a word."""
-    return any(c.isalpha() and not unicodedata.name(c, '').startswith('LATIN') for c in words)
+    """Whether the words have a letter of another alphabet: Rhubarb would drop them without a word. Not one: a letter-like
+    sign of a Latin text (the apostrophe U+02BC, 1ª, the µ of 5 µm)."""
+    return any(unicodedata.category(c) in ('Lu', 'Ll', 'Lt', 'Lo') and c != '\u03bc' and not unicodedata.name(c, '').startswith('LATIN')
+               for c in unicodedata.normalize('NFKC', words))
 
 
 def rhubarb(d, samples, words):
@@ -274,6 +293,7 @@ def build(F, G, d, method=None, phonetic=False):
     ms = lambda s: int(round(s * 1000))
     end, sha1 = ms(T['frames'] / T['fps']), filehash.sha1(wav)
     out, gone = {}, None                 # gone: why Rhubarb cannot be asked any more
+    given = rhubarb_setting(); wrong = given and not program(given)
     for l in T['lines']:
         cid = l['character']; mode = own.get(cid, style)
         c = out.setdefault(cid, dict(mode=mode, lines=[], talk=[], warnings=[]))
@@ -285,6 +305,9 @@ def build(F, G, d, method=None, phonetic=False):
             c['warnings'].append(f'{G} {l["id"]}: no voice in {l["file"]}, so the mouth stays at rest: listen to it, and record it again')
         if how == 'rhubarb':
             by_sound = phonetic or other_alphabet(l['spoken'])
+            if wrong:                    # said once
+                c['warnings'].append(f'{G} {l["id"]}: RHUBARB_BIN is {given}, which is no program here: looking for Rhubarb elsewhere')
+                wrong = False
             try:
                 if gone: raise NoRhubarb(gone, True)
                 pieces = over(pieces, rhubarb(d, samples, None if by_sound else l['spoken']))

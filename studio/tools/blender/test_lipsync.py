@@ -205,18 +205,37 @@ class Mouth(unittest.TestCase):
 
     def test_which_rhubarb(self):
         self.line(); self.track(1.0)
-        given = self.rhubarb('0.00\tC\n1.60\tX\n')
-        with open(os.path.join(self.dir, '.env.local'), 'w') as fh: fh.write(f'RHUBARB_BIN={given}\n')
-        self.assertEqual(self.made()[0]['method'], 'rhubarb')
-        for bad in ('/no/such', self.dir):
-            with open(os.path.join(self.dir, '.env.local'), 'w') as fh: fh.write(f'RHUBARB_BIN={bad}\n')
+        def env(s):
+            with open(os.path.join(self.dir, '.env.local'), 'w') as fh: fh.write(s)
+        def letter():                                    # which stand-in answered: the shape it gives
             data, err = self.made()
-            self.assertEqual(data['method'], 'loudness'); self.assertIn(f'RHUBARB_BIN is {bad}, which is no program', err)
+            return self.at(data, 1.1), data['method'], err
+        B, C, E, F = (self.rhubarb(f'0.00\t{v}\n1.60\tX\n', name=v) for v in 'BCEF')
+        os.environ['HOME'] = self.dir
+        for line in (f'RHUBARB_BIN={C}', f'RHUBARB_BIN=/old\n  export RHUBARB_BIN={C}  \n#RHUBARB_BIN=/x', f'RHUBARB_BIN={C}   # the Mac\'s',
+                     f'RHUBARB_BIN="{C}"', f'RHUBARB_BIN=\'{C}\' # mine', 'RHUBARB_BIN=~/C', 'RHUBARB_BIN="~/C" # mine'):
+            with self.subTest(line): env(line + '\n'); self.assertEqual(letter(), ('C', 'rhubarb', ''))
+        os.environ['RHUBARB_BIN'] = B; self.assertEqual(letter(), ('B', 'rhubarb', ''))      # the environment first
+        os.environ['RHUBARB_BIN'] = ''; self.assertEqual(letter(), ('C', 'rhubarb', ''))
+        # a path that is no program here (the Mac's, in the sandbox; a folder): said once, then setup's, the PATH, the runner
+        not_run = os.path.join(self.dir, 'not-a-program'); open(not_run, 'w').close()
+        self.line('V02', text='Three.'); self.track(1.0, 3.2)
+        for bad in ('/no/such', self.dir, not_run):
+            env(f'RHUBARB_BIN={bad}\n')
+            for where, p in (('setup', mock.patch.object(lipsync, 'SETUP', E)), ('PATH', mock.patch.object(lipsync.shutil, 'which', lambda _: F)),
+                             ('runner', mock.patch.object(lipsync, 'SUBMIT', B))):
+                with self.subTest(bad=bad, where=where), p:
+                    v, method, err = letter()
+                    self.assertEqual((v, method, err.count('WARN')), (dict(setup='E', PATH='F', runner='B')[where], 'rhubarb', 1))
+                    self.assertIn(f'RHUBARB_BIN is {bad}, which is no program here', err)
+            v, method, err = letter()
+            self.assertEqual((method, err.count('WARN')), ('loudness', 2)); self.assertIn('not installed', err)
 
     def test_other_languages(self):
         os.environ['RHUBARB_BIN'] = self.rhubarb('0.00\tC\n1.60\tX\n')
         for text, flag, by_sound, says in (('Кой е там?', (), True, True), ('Who is Иван?', (), True, True), ('谁？', (), True, True),
-                                           ('¿Quién está ahí? Perché, Größe, Łódź.', (), False, False), ('“Who” 😀 — 12!', (), False, False),
+                                           ('Привет, 5 µm', (), True, True), ('¿Quién está ahí? Perché, Größe, Łódź.', (), False, False),
+                                           ('I don\u02bct know, 1ª, 5 µm, 5 \u03bcm.', (), False, False), ('“Who” 😀 — 12!', (), False, False),
                                            ('¿Quién está ahí?', ('--phonetic',), True, False)):
             with self.subTest(text):
                 if os.path.exists(self.log): os.remove(self.log)

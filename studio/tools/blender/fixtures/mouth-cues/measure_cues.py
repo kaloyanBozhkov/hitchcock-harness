@@ -6,7 +6,7 @@ The speech is CMU ARCTIC's (festvox.org/cmu_arctic): three American speakers rea
 bdl and rms (men), with the phone times its makers got by aligning the words to the sound. Free for any use, with its
 copyright notice kept: Copyright (c) 2003 Carnegie Mellon University. The files are downloaded into
 scratch.nosync/arctic/ and never committed. lipsync.py's levels were set on sentences 1 to 30, its edge and breath rules on
-31 to 60; the README's numbers are from 61 to 90.
+31 to 60, the breath rule again on 91 to 150; the README's numbers are from 61 to 90.
 Each sentence becomes a recorded line as record.py makes one (voices/film.py's trim, a (beat) as silence between two), and
 dialogue.py and lipsync.py run on it, scene by scene: by loudness, and by Rhubarb when it is found. Prints, for each:
     the time from a sound's own start or end to the mouth's, in ms (+ is late), at the lines' ends and at pauses
@@ -45,7 +45,12 @@ def kept(speaker, rel):
     p = os.path.join(KEPT, speaker, os.path.basename(rel))
     if not os.path.exists(p):
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with urllib.request.urlopen(URL.format(speaker) + rel, timeout=60) as r, open(p + '.part', 'wb') as fh: shutil.copyfileobj(r, fh)
+        for left in (3, 2, 1, 0):        # the server is slow to answer now and then
+            try:
+                with urllib.request.urlopen(URL.format(speaker) + rel, timeout=30) as r, open(p + '.part', 'wb') as fh: shutil.copyfileobj(r, fh)
+                break
+            except OSError:
+                if not left: raise
         os.replace(p + '.part', p)
     return p
 
