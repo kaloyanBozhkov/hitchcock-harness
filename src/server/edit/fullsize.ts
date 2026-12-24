@@ -13,8 +13,8 @@
 //   - a made piece (a title card) has its full-size original beside it: `…-480x854.mp4` → `…-1080x1920.mp4` (the cut's
 //     size); a picture file that is already at the cut's size is its own original (14 Nov).
 // The master render reads the same (render.ts, through picturePieces).
-// `blender` names the clips whose take Blender rendered (server/films/read/blenderTakes.ts): the pages offer no paid
-// full-size job for those. The key is absent when the cut has none.
+// `makers` says what made each take, on a film with a sign of Blender only (lib/paidWork.ts): the pages offer paid
+// full-size work by it. A Higgsfield film's answer has no such key.
 // The takes looked at are those of the working cut (cut/working.json, the unsaved edits the Edit page shows) as well as
 // the saved versions' (a take put in after the last save and already upscaled once read as 480p, and the page offered
 // to upscale it again).
@@ -34,8 +34,7 @@ import { fileComplete as complete } from './complete';
 import type { FilmTarget } from '../actions/film';
 import { readVersion, readVersions, resolveSrc } from './timeline';
 import { diskStore, peekWorking } from './working';
-import { blenderTakes } from '../films/read/blenderTakes';
-import { takeFile } from '@/components/edit/shots';
+import { filmMakers } from '../films/read/takeMakers';
 
 const exists = (p: string) => fs.access(p).then(() => true, () => false);
 
@@ -99,8 +98,7 @@ export async function readFullSize(film: FilmTarget, also: Timeline[] = []): Pro
   const W = tls[0]?.width ?? 1080, H = tls[0]?.height ?? 1920;
   // a full-size file beside a clip's own: there and complete (never one still being written)
   const on = (src: string) => { const p = resolveSrc(film, src); return p ? done(p) : Promise.resolve(false); };
-  const clips = tls.flatMap((t) => t.tracks.filter((x) => x.kind === 'video').flatMap((x) => x.clips.filter((c) => c.src)));
-  const srcs = new Set(clips.map((c) => c.src!));
+  const srcs = new Set(tls.flatMap((t) => t.tracks.filter((x) => x.kind === 'video').flatMap((x) => x.clips.flatMap((c) => (c.src ? [c.src] : [])))));
   const sizes: Record<string, ResClass> = {};
   for (const src of srcs) {
     if (/-480p\.[a-z0-9]+$/i.test(src)) {
@@ -135,8 +133,6 @@ export async function readFullSize(film: FilmTarget, also: Timeline[] = []): Pro
     const st = a ? await fs.stat(a).catch(() => undefined) : undefined;
     if (st) times[p] = st.mtime.toISOString();
   }
-  // a processed copy of a take is that take's (takeFile)
-  const rendered = await blenderTakes(film, clips.map((c) => takeFile(c)!));
-  const blender = [...new Set(clips.filter((c) => rendered.has(takeFile(c)!)).map((c) => c.src!))];
-  return { bases, takes, upscaled, originals, label, times, sizes, ...(blender.length ? { blender } : {}) };
+  const makers = await filmMakers(film, tls.flatMap((t) => t.tracks.filter((x) => x.kind === 'video').flatMap((x) => x.clips)));
+  return { bases, takes, upscaled, originals, label, times, sizes, ...(makers ? { makers } : {}) };
 }

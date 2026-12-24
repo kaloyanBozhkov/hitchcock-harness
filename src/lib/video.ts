@@ -28,6 +28,11 @@ export const ANY_VIDEO_LINE = String.raw`^[ \t>*-]*video(?:\**[ \t]*[:=–—]|\
 /** A style id: lower case, digits and hyphens, as a film folder's name. */
 export const STYLE_ID = /^[a-z0-9][a-z0-9-]*$/;
 
+/** Whether a brief names Blender on a Video line, the film's or a scene's, in any way it can be written: a line with a
+ *  bad style, or one that does not read, counts too (lib/paidWork.ts: a sign of Blender). */
+export const namesBlender = (markdown: string): boolean =>
+  /^[ \t>*-]*video(?:[ \t]+for[ \t]+[^\s:=]+)?\**[ \t]*[:=–—-][ \t*]*blender/im.test(markdown);
+
 /** The words after a line that starts as a Video line but is not one. */
 const NOT_A_LINE = 'does not read as a Video line ("- Video: Blender, style <id>" or "- Video for S3: Higgsfield"); the line is ignored';
 
@@ -51,10 +56,6 @@ export const voicesOnFal = (s: { video?: FilmVideo; voices?: VoicesRoute }): boo
 
 /** The film's route: its brief's, else Higgsfield (a new object each time). */
 export const filmVideo = (state: { video?: FilmVideo }): FilmVideo => state.video ?? { backend: DEFAULT_VIDEO.backend, scenes: {} };
-
-/** Whether a film has anything on Blender: the film's own route, or one scene's. */
-export const hasBlender = (video: FilmVideo | undefined): boolean =>
-  !!video && (video.backend === 'blender' || Object.values(video.scenes).some((s) => s.backend === 'blender'));
 
 /** The style as written: the rest of the line, without its spaces and one full stop at the end. */
 function styleWords(raw: string | undefined): string | undefined {
