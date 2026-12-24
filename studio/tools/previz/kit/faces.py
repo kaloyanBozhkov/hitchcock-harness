@@ -104,6 +104,11 @@ def mix(shape):
     return {shape: 1.0} if isinstance(shape, str) else dict(shape)
 
 
+def names_of(blink_key):
+    """a face's blink_key, one name or a list of them, as a list"""
+    return [blink_key] if isinstance(blink_key, str) else list(blink_key)
+
+
 # ---------------------------------------------------------------- the cue files
 def _read(path):
     try:
@@ -181,8 +186,7 @@ def key_blinks(face, meshes, shut):
         for o in meshes:
             if o.get('hh_face') == 'lids': key_values(o, lambda v, o=o: o.__setitem__('hh_blink', v), '["hh_blink"]', shut)
     else:
-        names = face['blink_key']
-        for name in [names] if isinstance(names, str) else names: key_shape(meshes, name, [float(v) for v in shut])
+        for name in names_of(face['blink_key']): key_shape(meshes, name, [float(v) for v in shut])
 
 
 def apply(B):
