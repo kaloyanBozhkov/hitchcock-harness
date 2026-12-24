@@ -3,9 +3,20 @@
 // Everything comes from the film folder and its record (spend.md, review/cards.json, taste.md); the masters
 // are probed with ffprobe (header only). Facts the record states in prose are quoted with their source.
 // Served by GET /api/films/[film]/finish; the Finish page reads it.
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import type { Timeline, TimelineClip } from '../../types';
+import type { FilmTarget } from '../../actions/film';
 import type { FilmStateX } from '../state';
 import { probe } from '../../edit/probe';
+import { findTakes } from '../../edit/shots';
+import { readFullSize } from '../../edit/fullsize';
+import { filmTarget } from '../../actions/film';
+import { isFull, videoLayout } from '@/components/edit/fullsize';
+import { hasPlanned } from '@/components/edit/planned';
+import { takeFile } from '@/components/edit/shots';
+import { offerOf } from '@/lib/paidWork';
+import { filmMakers, isTakeFile } from './takeMakers';
 import { abs, asRecord, asNumber, asString, list, natCmp, readJson, readText, VIDEO_RE, Warnings, type FilmCtx } from '../util';
 import { fileFact, findFact, findFacts, reviewSections, sentences, spendRows, srtFacts, type RecordFact, type RecordSource, type ReviewSection, type SpendRow } from './record';
 
@@ -33,6 +44,9 @@ export interface SrtFact extends FileFact {
 }
 
 export interface MasterCheck { label: string; state: 'ok' | 'flag' | 'confirm' | 'unknown'; text: string; from?: string }
+
+/** A take and whether it is full size already. */
+export interface FinishTake { name: string; full: boolean }
 
 export interface FinishInfo {
   film: string;
@@ -68,6 +82,11 @@ export interface FinishInfo {
     flags: RecordFact[];
   };
   checks: MasterCheck[];
+  /** The cut's takes by what made them, on a film with a sign of Blender only (lib/paidWork.ts): Blender's, the ones known
+   *  to be Higgsfield's, which alone may be offered paid work, and the ones with nothing on record. Before a take is in
+   *  the cut (`cut` absent), the newest take of each scene and pick-up. `planned`: a scene of the cut has no take yet.
+   *  Absent on every other film, whose page is as it always was. */
+  video?: { blender: FinishTake[]; higgsfield: FinishTake[]; unknown: FinishTake[]; cut?: true; planned?: true };
   warnings: string[];
 }
 
@@ -107,12 +126,42 @@ function timelineFrames(s: FilmStateX): number | undefined {
   return end ? Math.round(end * tl.fps) : undefined;
 }
 
+type Clip = Pick<TimelineClip, 'src' | 'madeFrom'>;
+/** The newest take of each scene and pick-up, as clips. */
+async function newestTakes(film: FilmTarget): Promise<Clip[]> {
+  const takes = await Promise.all((await findTakes(film)).filter((t) => !t.making).map(async (t) => ({ src: film.show(t.abs), at: (await fs.stat(t.abs).catch(() => undefined))?.mtimeMs ?? 0 })));
+  const newest = new Map<string, { src: string; at: number }>();
+  for (const t of takes) { const dir = t.src.slice(0, t.src.lastIndexOf('/takes/')), had = newest.get(dir); if (!had || t.at > had.at) newest.set(dir, t); }
+  return [...newest.values()].map(({ src }) => ({ src })).sort((a, b) => natCmp(a.src, b.src));
+}
+/** FinishInfo.video: the takes the cut shows (muted clips, boards and title cards left out), by what made them. */
+async function readVideo(s: FilmStateX): Promise<FinishInfo['video']> {
+  const film = await filmTarget(s.film.slug, s.film.repo);
+  if (!film) return undefined;
+  const tl = s.cut?.current;
+  const inCut = tl ? videoLayout(tl).flatMap((l) => l.clips.map((p) => p.c)).filter((c) => isTakeFile(takeFile(c))) : [];
+  const makers = await filmMakers(film, inCut);
+  if (!makers) return undefined;
+  const clips: Clip[] = inCut.length ? inCut : await newestTakes(film);
+  const info = await readFullSize(film, [{ width: tl?.width ?? 1080, height: tl?.height ?? 1920, tracks: [{ kind: 'video', clips }] } as unknown as Timeline]);
+  const out = { paid: new Map<string, FinishTake>(), blender: new Map<string, FinishTake>(), ask: new Map<string, FinishTake>() };
+  for (const c of clips) {
+    const take = c.madeFrom ?? c.src!, offer = offerOf(makers, take);
+    const name = path.basename(take).replace(/(-\d+p)?\.[^.]+$/, '').replace(/-take(?=\d)/, ' take ');
+    out[offer === 'none' ? 'ask' : offer].set(take, { name, full: isFull(info, c.src!) });
+  }
+  return {
+    blender: [...out.blender.values()], higgsfield: [...out.paid.values()], unknown: [...out.ask.values()],
+    ...(inCut.length ? { cut: true as const } : {}), ...(hasPlanned(tl) ? { planned: true as const } : {}),
+  };
+}
+
 export async function readFinish(s: FilmStateX): Promise<FinishInfo> {
   const warn = new Warnings();
   const ctx: FilmCtx = { dir: s.film.folder, warn };
   const slug = s.film.slug;
   const fps = s.cut?.fps ?? 24;
-  const [rows, secs] = await Promise.all([spendRows(ctx), reviewSections(ctx)]);
+  const [rows, secs, video] = await Promise.all([spendRows(ctx), reviewSections(ctx), readVideo(s)]);
   const newestRows = [...rows].sort((a, b) => natCmp(b.date, a.date) || b.line - a.line);
   // the record, newest first: spend rows, then the review sections (both carry dates)
   const sources = [...newestRows.map(spendSource), ...secs.map(reviewSource)].sort((a, b) => natCmp(b.date ?? '', a.date ?? ''));
@@ -336,6 +385,7 @@ export async function readFinish(s: FilmStateX): Promise<FinishInfo> {
       flags: capFlags,
     },
     checks: checksOut,
+    ...(video ? { video } : {}),
     warnings: warn.list,
   };
 }

@@ -21,6 +21,15 @@ export interface Intro {
   phone?: string;
 }
 
+/** The Finish step's words on a film with Blender in it (components/pages/finishVideo.ts): Blender made the cut's takes, all
+ *  of them or some; or what made some of them is not known, whether they are full size or not. */
+export const FINISH_BLENDER = {
+  blender: 'Blender makes your takes at full quality, 1080p, on your own computer, so there’s no 1080p to pay for. What’s left is the master: the whole cut in one file, with its sound.',
+  mixed: 'Finishing brings your film to full quality, 1080p. The takes from Blender are made at full quality and cost nothing more. The others were quick drafts at 480p; they are made again with the same frames, only sharper. That’s the other big cost, so it has its own price and waits for your go-ahead.',
+  unknown: 'I don’t know yet what made some of these takes, so I can’t plan their 1080p. Ask me and I’ll find out. Nothing is made for them before that.',
+  full: 'Your takes are all at full quality already, 1080p. What’s left is the master: the whole cut in one file, with its sound.',
+};
+
 export const INTROS: Record<IntroKey, Intro> = {
   idea: {
     name: 'the idea and Higgsfield',
