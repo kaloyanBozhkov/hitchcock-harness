@@ -11,6 +11,8 @@
 #  - a command that names a model's meta.json other than to look at it; a write to that file, to a version that is
 #    handed in, or of a script that names it;
 #  - moving, copying over or removing the library, its models or one model whole;
+#  - a model's voice/ (its default voice, which the page's click makes) and a bench's review/cards.json (the go of a paid
+#    job there), other than to look at them;
 #  - the approvals log, this hook and the hooks' settings files.
 # It cannot see: a name put together while something runs (base64, chr(), a variable set elsewhere, two edits with half
 # each); a write into a model by a program that names no meta.json (tar, unzip, patch, git apply, dd, rsync from inside);
@@ -67,10 +69,11 @@ SAYS = {
     'meta': 'this names a library model\'s meta.json and could write it. To look at it, use cat, jq or grep on it, in a command of its own when this one does more, or model.py check <id>. model.py new, next and hand-in write what is yours to write.',
     'locked': 'this writes into a version that is handed in, which never changes again. Work in the folder model.py next <id> prints.',
     'folder': 'this moves, replaces or removes the library, its models or one model whole. Work on files inside a model\'s open version or its bench; the user discards a model on the Workshop page.',
+    'page': 'this writes what only the Workshop page writes: a model\'s default voice (voice/), or the cards of the paid jobs in its bench (review/cards.json; the fal tools add theirs by themselves). To look at them, use ls, cat or jq in a command of its own.',
     'own': 'this changes the approvals log, or the hooks that guard it.',
     'unreadable': 'the hook could not read this call. If it is a long command, split it into shorter ones.',
 }
-ENDS = {'meta': '', 'locked': '', 'unreadable': ' Do not send it again as it is.'}
+ENDS = {'page': ' Do not send it again or another way round. Choosing a voice, and the go for a paid job, are the user\'s own clicks on that page.', 'meta': '', 'locked': '', 'unreadable': ' Do not send it again as it is.'}
 ASK = ' Do not send it again or another way round. Approving a version is the user\'s own click on the Workshop page: tell them what is ready there, and go on with the rest.'
 
 
@@ -132,6 +135,8 @@ class Library:
         parts = self.parts(path)
         if parts and len(parts) == 2 and (parts[1].startswith(META) or fnmatch.fnmatch(META, parts[1])):
             raise Refused('meta', path)
+        if parts and len(parts) > 1 and (parts[1] == 'voice' or parts[1:] == ['bench', 'review', 'cards.json']):
+            raise Refused('page', path)
         if parts and len(parts) > 1 and re.fullmatch(r'v[1-9]\d*', parts[1]):
             try:
                 with open(os.path.join(self.models, parts[0], META), encoding='utf-8') as f:
@@ -206,6 +211,8 @@ def shell(command, cwd, lib, studio):
     low = held(command)
     if OWN.search(low):
         raise Refused('own')
+    if re.search(r'\bbench/+review/+cards\.json', low):
+        raise Refused('page')
     if META in low and ('models' in low or (re.search(r'\blibrary\b', low) and not re.search(r'library/(?:faces|voices|characters|locations)\b', low)) or lib.parts(cwd) is not None) \
             and names_meta(command, raw, parts):
         raise Refused('meta')
