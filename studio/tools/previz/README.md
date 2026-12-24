@@ -515,6 +515,8 @@ and its mouth cues first, made from its previz take:
   scene always blinks the same. A blink goes to a pause when there is one near, keeps off a wide-open vowel, a cut and the
   scene's first half second, and two characters never blink within a quarter of a second of each other. `face.blink: false`
   in the style turns them off, and a model with `blink: none` has none.
+- **To check a face on a new model,** `examples/beauty/g_face.py` has it say the film's recorded lines close up, then reads
+  the mouth and the eyes back from the scene, frame by frame: `FACE CHECK ok`, or what is wrong.
 - **Refused before anything renders:** a scene with lines and no dialogue track; a track made for other lines, times or
   length than the scene has now; a speaker without a cue file, with one of an older track, or whose model has no mouth. A
   line said by a character with no model in the scene plays off screen, and the run says so.
