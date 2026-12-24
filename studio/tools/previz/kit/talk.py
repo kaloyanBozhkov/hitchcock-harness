@@ -608,7 +608,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
         s_ = on(t); x = 1 if side == 'L' else -1; M = _world_at(arm, F(t)); room = abs(tip[0]); rad = thick(P, 'hand')
         while s_ is not None and room >= 0:
             at = [project(s_, w, M @ Vector((x * (room + dx * rad), tip[1], tip[2] - rad))) for w in (t, s_['t1']) for dx in (-1, 1)]
-            if all(v[2] > 0 and 0.07 < v[0] < 0.93 and v[1] < 0.98 for v in at): break
+            if all(v[2] > 0 and 0.05 < v[0] < 0.95 and v[1] < 0.98 for v in at): break
             room -= 0.02
         return room
     shots = [s for s in SHOTS if key in s['in_frame'] and s['t0'] < t1 and s['t1'] > t0]
@@ -731,7 +731,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
         chest = min(down(hip + 0.35 * (P['shoulder_h'] - hip)), down(hand_top) * (1 - push)); high = max(tight * (1.0 if chest < tight else 1.05), chest)
     if size == 'medium':
         high = max(1.15 * high, down(hip))
-        if down(hand_top) < high / (1 - push): holds = True; high = max(high, down(hand_low), 2 * (max([abs(v.x) for v in tips] + [P['shoulder_x'] + 0.1 * P['arm']]) + r_ + 0.02) / 0.88 / ratio)
+        if down(hand_top) < high / (1 - push): holds = True; high = max(high, down(hand_low), 2 * (max([abs(v.x) for v in tips] + [P['shoulder_x'] + 0.1 * P['arm']]) + r_ + 0.02) / 0.95 / ratio)
     top = min(0.17, top + 0.2 * max(0.0, HEAD - tall / high)); eye = P['bones']['head'][0][2] if not P['mannequin'] else body.BONES['head'][0][2]
     eye += P['eyes'][0]; by = top + (hi - eye) / high                                                     # where the eyes land, from the frame's top
     c = M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], eye)); D = high * k / (2 * math.tan(math.radians(vfov(diag) / 2)))
