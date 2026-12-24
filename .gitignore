@@ -57,6 +57,9 @@ __pycache__/
 # the keeper test's own data folders (scripts/keeper-test.ts)
 /.keeper-test/
 
+# Claude Code's git worktrees, one per story (scripts/blender-runner/README.md: jobs from a worktree)
+/.claude/worktrees/
+
 # Alma's keeper (docs/keeper.md): its bundle and its socket
 harness/keeper/
 harness/keeper*.sock
