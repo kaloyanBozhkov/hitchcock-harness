@@ -231,9 +231,9 @@ moves the mannequin's numbers (a pole, a preset) onto the figure. Which body a f
 
 Height: `height=` wins (with proportions it scales the whole fitted body evenly), else the model's height, else the cast's in
 film.json, else 1.70 m; when the model's and film.json's differ by more than 1 cm the kit says `WARN` and uses the model's. A pinned version's
-`check/extents.json` (`tools/blender/rig.py --extents`, once per rigged version: each bone's thickness on its rest mesh)
-goes into its proportions, in the grey previz and the beauty pass alike; without it the kit takes the grey parts' radii
-and says `previz kit: <TAG>: model <CID> v<N> has no check/extents.json: the grey parts' radii (...)`. A
+`check/extents.json` (`tools/blender/rig.py --extents`, once per rigged version: each bone's thickness on its mesh in the
+rest pose, a path C version's too) goes into its proportions, in the grey previz and the beauty pass alike; without it
+the kit takes the grey parts' radii and says `previz kit: <TAG>: model <CID> v<N> has no check/extents.json: the grey parts' radii (...)`. A
 figure without proportions builds and keys as before, apart from the moves #66 fixed (look_at, turn, walk's feet, lie): `golden.py` checks its
 keys, rest bones, parts, sampled pose, cameras, facts and printed lines (WARN lines too) against the captures in
 `fixtures/golden/`, made at the #66 commits, at tolerance 0 (and `g_dog.json`, an own rig's, #93: its film from

@@ -23,6 +23,7 @@ family of a rig a model kept (import_model.py --keep-rig) and drives it from the
     sides(joints) -> str | None            why a rig's left and right are not the kit's (+x the left), or None
     vrm_names(path) -> {human bone: node}  a .vrm's own humanoid table (VRM 0.x or 1.0), None without one
     vrm_constraints(path)                  a .vrm's own node constraints (VRM 1.0's aim, roll and rotation), {} without
+    misposed(heads, bones, height) -> str | None   why a rig posed at its rest correction is not in the kit's rest pose
     kit_joints, extent, symmetrise, upright, joints_off, hang_legs   the joints the proportions are made from
 A map: id, family, bones (each kit bone's source bones: every one must be in the rig, the family check), fingers
 (a source bone whose name starts with one of these, and is not in bones, rides that kit bone), joints (where each kit
@@ -41,6 +42,7 @@ from kit import body                                            # plain Python o
 
 MAPS = os.path.join(HERE, 'bonemaps')
 MIRROR = 0.01                                       # mapped joints this far from mirrored (m) are symmetrised (body.check)
+MIRROR_MAX = 0.03                                   # path C: a pair this far from mirrored (a share of the height) is a joint mapped wrong
 CHAIN = {'hips': 'spine', 'spine': 'neck', 'neck': 'head', 'uarm': 'farm', 'farm': 'hand', 'thigh': 'shin', 'shin': 'foot'}
 HUMANOID = ('vrm',)
 HINT = 'add a bone map (bonemaps/<id>.json), or keep it as its own rig: import the file again with --own (#76: animals, creatures, own clips)'
@@ -354,6 +356,19 @@ def upright(bones, height):
 def joints_off(bones, ref):
     """{kit bone: how far its head is from ref's (m)}"""
     return {k: round(math.dist(bones[k][0], ref[k][0]), 4) for k in ref if k in bones}
+
+
+def misposed(heads, bones, height):
+    """Why a rig posed at its rest correction (heads: {kit bone: where its joint stands}, m) is not in the kit's rest pose
+    (bones: the record's {kit bone: (head, tail)}), one phrase, or None: each head within the most the record's mirroring
+    can move it (symmetrise() takes a pair's mean: half of MIRROR_MAX of the height on each axis, a pair further apart
+    being refused at the rig) and 1 mm. What a rig left in its own rest, a T, fails by its arms"""
+    most = math.sqrt(3) * MIRROR_MAX / 2 * height + 0.001
+    far = {k: d for k, d in joints_off({k: (h,) for k, h in heads.items()}, bones).items() if d > most}
+    if not far:
+        return None
+    k = max(far, key=far.get)
+    return f'{len(far)} of its joints are off the kit\'s rest pose, the most {k} by {far[k]:.3f} m (limit {most:.3f})'
 
 
 def sides(joints):

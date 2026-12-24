@@ -20,10 +20,16 @@ own rig is bound and driven by kit/cast.py (swap_rig, retarget) and baked once b
 (each driven bone's turn from its corrected rest against its kit bone's from rest, every 12 frames of the take, after
 the bake: cast.follow()), follow.hips_m <= 0.01 (the driven hips' head from the kit's), follow.constraints_left 0 and
 beauty.mannequin_parts_visible 0, with the kit's own measures (the mannequin's bones) as ever. The author's skin is
-reported, never gated (#13 Q2): its edge stretch (rig.edge_stretch_p99, _p999 and _max, worst and at each sheet pose,
-beside path B's limits) and the measures on its mesh (the floor: walk.lowest_point, lie.*_lowest; sit.thigh_low,
-stand.mesh_top, hands.lap_*, eyes.ray_to_face), its vertex groups read as the kit bone each rig bone rides; each one
-past the kit's limit prints FIGURE CHECK WARN <measure> ... and is marked past_limit (path C has no extents yet).
+reported, never gated (#13 Q2, meshfit.skin_reported()): its edge stretch (rig.edge_stretch_p99, _p999 and _max, worst and
+at each sheet pose, beside path B's limits) and the measures on its mesh (walk.lowest_point, sit.thigh_low,
+sit.hanging_foot, stand.mesh_top, eyes.ray_to_face), each one past the kit's limit printed as FIGURE CHECK WARN
+<measure> ... and marked past_limit. What the kit plans from the version's extents (rig.py --extents) is gated as on
+paths A, B and D (#105): the lies' lowest points (lie.*_lowest) and the lap (hands.lap_*_to_thigh_top); a version without
+the file has them reported too, the WARN naming the command. The measures by bone read its vertex groups as the kit bone
+each rig bone rides, their weights added up (rigs.skin_weights()).
+A bound character, on any path, whose lowest point in a lie stands more than 0.03 x height / 1.70 above the floor (an own
+rig's float limit) prints FIGURE CHECK WARN lie.<side>_lowest ... floats above the floor: a line, never a fail, and no
+measure of its own. A lap with no vertex mostly a thigh's (a robe) fails with the value None: it cannot be measured.
 Every beauty run gates beauty.mannequin_parts_visible 0 (cast.mannequin(): no grey part renders).
 --preview C01@N: a rig preview (rig.py --preview: v<N>/preview/, bound even past its gates) looked at, never cast: the
 figure is built in the preview's proportions and its mesh swapped in by kit/cast.py's swap() (bind() refuses a preview;
@@ -179,16 +185,14 @@ PV = preview(os.path.abspath(arg('--film')), PREVIEW) if PREVIEW else None
 setup('FIGCHK-' + NAME, T_END, title='figure check ' + NAME)
 R = room(KITCHEN, name='L01')
 M = {}                       # the measures: name -> dict(value, limit, pass[, note])
-C_RIG = None                 # a path C figure's kit/cast.py RIGGED entry: its skin's measures reported, not gated (#13 Q2)
-ON_SKIN = ('sit.thigh_low', 'sit.hanging_foot', 'stand.mesh_top', 'walk.lowest_point', 'eyes.ray_to_face', 'rig.')
+C_RIG = None                 # a path C figure's kit/cast.py RIGGED entry: meshfit.skin_reported() says which measures it reports
 
 
 def measure(name, value, limit, ok, note=None):
-    if C_RIG and (name.startswith(ON_SKIN) or (name.startswith('lie.') and name.endswith('_lowest')) or
-                  (name.startswith('hands.lap_') and name.endswith('_to_thigh_top'))):
-        if not ok: print('FIGURE CHECK WARN %s %s is past the kit\'s limit %s (reported on path C: no extents yet)' % (name, value, limit))
-        limit, ok, past = 'reported (%s for the kit\'s own rigs; path C gates the follow, #13 Q2)' % limit, True, not ok
-    else: past = False
+    why = meshfit.skin_reported(name, P['extents']) if C_RIG else None
+    past = bool(why) and not ok
+    if past: print('FIGURE CHECK WARN %s %s is past the kit\'s limit %s (reported on path C: %s)' % (name, value, limit, why))
+    if why: limit, ok = 'reported (%s for the kit\'s own rigs; path C: %s)' % (limit, why), True
     M[name] = dict(value=None if value is None else (round(value, 4) if isinstance(value, float) else value), limit=limit, ok=bool(ok))
     if past: M[name]['past_limit'] = True
     if note: M[name]['note'] = note
@@ -227,7 +231,7 @@ if rec is not None:          # a proportioned figure builds in about the mannequ
             '%.3f s against %.3f s' % (t_build['proportioned'], t_build['mannequin']))
 arm, T = figure('BAKER', height=h or (body.record_height(rec) if fig_rec else None), proportions=fig_rec or rec)
 P = _body(arm); s = arm.scale[0]; HT = FIGS['BAKER']['height']; C_RIG = kcast.RIGGED.get('BAKER')
-KIT_OF = (C_RIG or {}).get('kit_of', {})    # a path C rig's bones (its vertex groups) to the kit bone each rides
+KIT_W = {}                   # a path C figure's meshes: each vertex's share on each kit bone (rigs.skin_weights), once worked out
 
 
 def kit_rest(mesh):
@@ -340,14 +344,21 @@ def lowest_part(objs):
             if g is not None: name += ' ' + o.vertex_groups[g.group].name
         out.append((float(v[i, 2]), name))
     return min(out, default=(None, None))
+def most_on(o, bones):
+    """the character mesh's vertices with more than half their weight on one of these kit bones (their indices); a path C
+    rig's weights added up by the kit bone each of its bones rides, as rig.py --extents counts them"""
+    if C_RIG:
+        if o.name not in KIT_W: KIT_W[o.name] = rigs.skin_weights(o, C_RIG['rig'], C_RIG['kit_of'])
+        return np.nonzero((KIT_W[o.name][:, [meshfit.ZONES.index(b) for b in bones]] > meshfit.MOST).any(1))[0].tolist()
+    idx = {g.index for g in o.vertex_groups if g.name in bones}
+    return [i for i, v in enumerate(o.data.vertices) if any(g.group in idx and g.weight > 0.5 for g in v.groups)]
 def group_parts(bones):
     """the parts (or the character's vertices) that ride these bones"""
     if CHAR:
         out = []
         for o in CHAR:
-            idx = {g.index for g in o.vertex_groups if KIT_OF.get(g.name, g.name) in bones}
+            keep = most_on(o, bones)
             dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg); me = e.to_mesh()
-            keep = [i for i, v in enumerate(o.data.vertices) if any(g.group in idx and g.weight > 0.5 for g in v.groups)]
             co = np.array([tuple(e.matrix_world @ me.vertices[i].co) for i in keep]) if keep else np.zeros((0, 3)); e.to_mesh_clear(); out.append(co)
         return np.vstack(out)
     return verts([o for o in PARTS if o.parent_bone in bones])
@@ -475,8 +486,10 @@ th = group_parts(('thigh.L', 'thigh.R')); top_th = float(th[:, 2].max()) if len(
 lines = ''.join(TEE.lines).splitlines()
 for sd, x in (('L', 1), ('R', -1)):
     z = bw('hand.' + sd, True).z
-    if top_th is None: continue
-    k_ = 'hands.lap_%s_to_thigh_top' % sd; measure(k_, z - top_th, '+-0.05', abs(z - top_th) <= 0.05)
+    k_ = 'hands.lap_%s_to_thigh_top' % sd
+    if top_th is None:                    # (a robe, a skirt: the lap cannot be measured, so it does not pass)
+        measure(k_, None, '+-0.05', False, 'no vertex has more than half its weight on a thigh: no thigh\'s top to measure to'); continue
+    measure(k_, z - top_th, '+-0.05', abs(z - top_th) <= 0.05)
     short = body.lap(P, x)[1] * s if not P['mannequin'] else 0.0          # no point of the thigh's top in the arm's reach
     said = any('WARN BAKER lap at 4.40s' in l and ('its left' if sd == 'L' else 'its right') in l for l in lines)
     stretched = (bw('hand.' + sd, True) - bw('uarm.' + sd)).length >= 0.97 * body.REACH * P['arm'] * s   # the arm measured at full stretch
@@ -527,6 +540,8 @@ for i, st in enumerate(('both', 'left', 'right')):
 for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):
     at(t_); lo_, what = lowest_part(PARTS); pel = bw('hips')
     measure('lie.%s_lowest' % sd, lo_, '>= -0.02', lo_ >= -0.02, what)
+    over_ = meshfit.lie_float(lo_, HT) if CHAR else None       # (a grey control's thin parts hover by design)
+    if over_ is not None: print('FIGURE CHECK WARN lie.%s_lowest %.4f floats above the floor, past %g (reported, never a fail: %s)' % (sd, lo_, over_, what))
     d_ = (pel.xy - Vector(SPOT)).length; measure('lie.%s_pelvis_to_loc' % sd, d_, '<= 0.05', d_ <= 0.05)
 
 # the kit's bends (rig.py's path B joint test takes them from a control's run)

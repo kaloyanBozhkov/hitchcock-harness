@@ -20,6 +20,9 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
     leg_gap_top(p, H, top) -> z | None      where the gap between legs closer than 0.03 of the height closes: their crotch
     head_base(p, L) -> (z | None, how)      the neck notch, or the step at the bottom of a head box; None: neither
     bands(p, L) -> L                        L with thigh_r, half_width and half_depth (figure_check's bands, lifted here)
+    kit_shares(G, names, kit_of, deform)    a path C mesh's own vertex groups as each vertex's shares of the kit's bones
+    lie_float(low, height) -> limit | None  the float limit a lie's lowest point is above (a WARN)
+    skin_reported(name, extents) -> str | None   why figure_check.py reports a path C figure's measure, None: gated
     bone_extents(rest, W, bones) -> {bone: {front, back, left, right, up, down, past_head, past_tail, vertices}}
                                             a rigged mesh's thickness about each bone at rest (rig.py --extents)
     tpose_angle(p, L) -> degrees            the arm line's angle below horizontal; 90 when the arms are not out at all
@@ -110,6 +113,8 @@ INFLUENCES, LEAST = 6, 0.01 # path B: a vertex keeps its 6 largest weights, none
                             # Armature modifier has no limit; a glTF export would need its own 4-influence pass)
 FILL = 0.005                # path B: zero-weight vertices are filled from a neighbour up to this share of the vertices
 MOST = 0.5                  # bone_extents: a vertex is a bone's with more than this weight on it
+# figure_check.py on a path C figure: the measures of the author's skin, reported and never gated (skin_reported())
+ON_SKIN = ('sit.thigh_low', 'sit.hanging_foot', 'stand.mesh_top', 'walk.lowest_point', 'eyes.ray_to_face', 'rig.')
 JOINT_REGION = 0.1          # a joint's region: the vertices with this weight or more on both its bones
 LIMITS = {'rigid_parts': {'zero_weight': 0, 'disjoint_faces': 0, 'head_flaps': 0, 'edge_stretch_max': 1.01,
                           'crack_max': 0.001, 'head_rigid': 0.002, 'seam_detach': 0.02,
@@ -519,7 +524,8 @@ def bone_extents(rest, W, bones, most=MOST):
     """each kit bone's extents (m) in the rest pose, over the vertices with more than `most` of their weight on it (as
     figure_check.py's group_parts takes a bone's): from the bone's line (head to tail) to the farthest of them,
     perpendicular to it along the rest pose's axes (front -Y, back +Y, left +X, right -X, up +Z, down -Z), and along it
-    past its head and past its tail; each 0 when no vertex is that side, and vertices, how many. rest: (n, 3); W: (n, 16)
+    past its head and past its tail; each 0 when no vertex is that side, and vertices, how many. A vertex shared so that no
+    bone has more than `most` of it is no bone's (figure_check.py still measures it: the lowest point lying). rest: (n, 3); W: (n, 16)
     by ZONES; bones: {bone: (head, tail)} in the same coordinates (the record's). rig.py --extents writes them; kit/body.py
     reads them (EXTENT_KEYS)"""
     rest, out = np.asarray(rest, float), {}
@@ -530,6 +536,37 @@ def bone_extents(rest, W, bones, most=MOST):
         out[b] = dict(front=top(-r[:, 1]), back=top(r[:, 1]), left=top(r[:, 0]), right=top(-r[:, 0]), up=top(r[:, 2]), down=top(-r[:, 2]),
                       past_head=top(-a), past_tail=top(a - n), vertices=int(len(p)))
     return out
+
+
+def kit_shares(G, names, kit_of, deform):
+    """(n, 16) by ZONES: the share of each vertex's weight each kit bone has, from a mesh's own vertex groups. G: (n, groups)
+    their weights, names theirs in order; kit_of: {a rig's bone: the kit bone it rides} (kit/cast.py kit_of()). As the
+    Armature modifier weighs them: only the groups of the rig's deform bones (deform) count, and their sum is made 1. A
+    vertex on none of them is not deformed, it stays with the figure: the hips'"""
+    G, W = np.asarray(G, float), np.zeros((len(G), len(ZONES)))
+    for i, name in enumerate(names):
+        if name in deform:
+            W[:, ZONES.index(kit_of[name])] += G[:, i]
+    total = W.sum(1)
+    W[total <= 0, ZONES.index('hips')] = 1.0
+    return W / np.where(total > 0, total, 1.0)[:, None]
+
+
+def lie_float(low, height):
+    """The most a lying figure's lowest point (low, m) may stand above the floor at its height, an own rig's float limit
+    (own_limits()), when low is past it; else None. figure_check.py prints a WARN for it, never a fail"""
+    lim = own_limits(height)['float']
+    return lim if low > lim else None
+
+
+def skin_reported(name, extents):
+    """Why figure_check.py reports a path C figure's measure and does not gate it (one phrase), or None: it is gated, as on
+    paths A, B and D. The author's skin is reported (ON_SKIN, #13 Q2); its contacts the kit plans from the version's
+    extents (the lies' lowest points, the lap's hands) are reported only for a version without check/extents.json"""
+    if name.startswith(ON_SKIN):
+        return 'the author\'s skin (#13 Q2)'
+    contact = (name.startswith('lie.') and name.endswith('_lowest')) or (name.startswith('hands.lap_') and name.endswith('_to_thigh_top'))
+    return 'the version has no check/extents.json: rig.py --extents measures it' if contact and not extents else None
 
 
 def tpose_angle(p, L):
