@@ -1470,7 +1470,8 @@ Every Blender tool (`import_model.py`, `rig.py`, `face.py`, `figure_check.py`, `
 `tools/voices/fal_tts.py` works on a film, and the fal budget is a film's. So a library model is made in a small
 Blender film of its own, its **bench**, `models/<id>/bench/`, where they all run unchanged on its one character, `C01`
 (`--film <library>/models/<id>/bench --cid C01`, `--model C01@<k>`; `FILM=<bench>` for the voices). A finished bench
-version is then published into the model's open version.
+version is then published into the model's open version. Characters only for now: `import_model.py` writes every record
+as `kind: character`, so publish refuses a prop's.
 
 - `model.py bench <id> [--height <m>]`: prints the bench's folder, and on a second line whether it was made. A new
   bench needs `--height` (the model's standing height); an existing one is returned as it is, nothing written. It holds
@@ -1496,7 +1497,7 @@ version is then published into the model's open version.
     in it keep their `C01-` names (`C01-root`, `C01-rig`, `C01-mouth`): casting renames them to the film's CID;
   - `model.json` with `id` and `version` rewritten, every other key as it was (`rig.armature` stays `C01-rig`);
   - `check/bench.json`, `{bench_version, from, at, sha256}`: the bench version it came from, its folder, when, and
-    the bench `.blend`'s sum;
+    the `.blend`'s sum;
   - the source file the record names (`provenance.file`, `base.ref: source/<file>`) copied into the model's
     `source/`.
 
@@ -1505,7 +1506,11 @@ version is then published into the model's open version.
   hand it in, or take its files out first), the bench is not the model's own, bench `v<k>` holds or is reached through
   a symbolic link, its `model.json` fails the check (the folder check, and `meta.json`'s type and style), its
   `checks.proportions`, `weights` and `mouth` are not `pass` (`n/a` for a prop, and an own rig's proportions), or a
-  source file is in `source/` already with other content.
+  source file is in `source/` already with other content, or is reached through a symbolic link. A failed copy, or a
+  file that appears in `v<n>/` meanwhile, is refused too, and leaves the model as it was.
+
+  Keep the bench: until story 8c (generate and refine), a generated or hand-built model's original (the service's file,
+  the work `.blend`) is only in `bench/`, as publish copies just the source file the record names.
 
 ## Dialogue track
 
