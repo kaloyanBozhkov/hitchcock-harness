@@ -81,9 +81,10 @@ const asksFor = readFileSync(path.resolve('src', 'server', 'workshop', 'actions.
 for (const name of ['A generated start', 'A start from a file']) if (!asksFor.includes(`"${name}"`) || !model.includes(`### ${name}`)) fail(`the app's message to Alma and model.md do not both have "${name}"`);
 // the heights it names are the ones the build guide warns outside of (measured, build_heights.json)
 type Heights = Record<'default' | 'least' | 'most', number>;
-const { boxes, rounded } = JSON.parse(readFileSync(path.resolve('studio', 'tools', 'blender', 'build_heights.json'), 'utf8')) as Record<'boxes' | 'rounded', Heights>;
+const { boxes, rounded, received } = JSON.parse(readFileSync(path.resolve('studio', 'tools', 'blender', 'build_heights.json'), 'utf8')) as Record<'boxes' | 'rounded', Heights> & { received: Record<'boxes' | 'rounded', Heights> };
 for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall and a cute one ${rounded.default.toFixed(1)} m`,
-  `A blocky one passes the gates from ${boxes.least} to ${boxes.most} m, a cute one from ${rounded.least} to ${rounded.most} m`])
+  `A blocky one passes the gates from ${boxes.least} to ${boxes.most} m, a cute one from ${rounded.least} to ${rounded.most} m`,
+  `pass from ${received.boxes.least} to ${received.boxes.most} m (blocky) and from ${received.rounded.least} to ${received.rounded.most} m (cute)`])
   if (!model.includes(line)) fail(`model.md does not say: ${line}`);
 
 const show = readFileSync(RECIPES.show, 'utf8');

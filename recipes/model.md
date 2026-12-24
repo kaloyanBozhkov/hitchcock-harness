@@ -27,7 +27,7 @@ Say plainly what each is good for when they ask: by hand is clean and simple, pa
 
 Every try costs money, so the price comes first and only the user's press on it lets the job run.
 
-1. Make the bench if it is not there (`model.py bench <id> --height <h>`; the app has made it for a model from the Workshop). Stay at the style's own height, 0.9 m for blocky and 1.0 m for cute: a generated body passes in a narrower range than one built by hand (the table below).
+1. Make the bench if it is not there (`model.py bench <id> --height <h>`; the app has made it for a model from the Workshop). Stay near the style's own height, 0.9 m for blocky and 1.0 m for cute. The range is narrower than for one built by hand: the generated characters that were measured pass from 0.8 to 1.1 m (blocky) and from 0.8 to 1.2 m (cute). Say so before they pay for one of another height.
 2. Quote it. From words, one line that says who it is, what they wear and the colours; the tool puts the style's words around it:
 
    ```sh
@@ -72,10 +72,10 @@ No gate is eased for them, and most of what fails here cannot be mended by hand.
 | `not a T-pose`, `head_to_height … is outside` | the figure has the wrong shape | generated: one more try with other words (a new price); a file: the same one in a T-pose. After two generated tries that failed, offer to build it by hand, which is free |
 | `open mesh` | it is made of loose sheets | the same |
 | path B's `joint_stretch`, `joint_collapse`, `edge_stretch` at the hips | the legs are too short, or an apron or a skirt hangs between them | another try without the garment, or by hand. There is also path D, a bought rig for about €0.19 (its commands are in what `rig.py` prints; its quote shows on the model's page like any other): say that it did not rescue either of the two characters it was tried on |
-| `penetration_outside_joint…`, `shoulder_ball`, a leg bent at rest, the walk under the floor | often the height | a model at the style's own height, begun anew; the paid file need not be paid again: start that one from this file |
-| `closed lids`, `the card is …`, no eyes found | the painted face is not where the tool looks | the Modeler has tried by hand already; another try |
+| `penetration_outside_joint…`, `shoulder_ball`, a leg bent at rest, the walk under the floor | often the height, below 0.8 m or above 1.1 | a model at the style's own height, begun anew; the paid file need not be paid again: start that one from this file |
+| `closed lids`, `the card is …`, no eyes found | the painted face stands out of the head, or is not where the tool looks; a tall one fails here first | a lower height, begun anew as above; else another try |
 
-What passed when it was measured, on the Mac and in Blender's own module, one model of each kind (README, "Received"): see its table before you promise a height.
+These numbers come from three generated characters (`tools/blender/README.md`, "Received"), so promise nobody that a try will pass. Of the three cute ones that were paid for in this style, two were refused for their shape.
 
 ## The rules (the Modeler)
 
