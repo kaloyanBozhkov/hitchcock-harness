@@ -1169,18 +1169,6 @@ mesh in the file, and the card rides the rig's head bone (on path C the rig's ow
   4. `face.json` adds `head_bone` and the card's `corners` in the record's frame, for `figure_check.py`. There is no grey
      control to make again, so the run names none.
 
-  **A failed face is not put on a path C version.** When `checks.mouth` fails, the version's `.blend`, its `face` and its
-  `proportions` (the eyes) stay as they were, so a version that passed in a scene still does. The run says so (`… fail
-  <why> … NOT PUT ON THE VERSION: …`, exit 1), puts its facts and pictures in `check/face-failed/` (`face.json`,
-  `face-front.png`, `mouth-sheet.png`; a run that passes removes the folder) and marks `checks.mouth: fail`; with
-  `--again`, the face the version had is kept with its own check. That is how path B leaves a rig that fails. Eyes the run
-  cannot vouch for do not move `proportions.eyes` either, with a WARN and the pair under `face.json`'s `eyes.dropped`: a
-  pair whose middle is off the head's (the kit's eyes are on it, and `eyes.to_painted` holds them within 0.01 m), and a
-  painted pair whose lids fail. (On paths A, B and D a failed face is written, eyes and all, with `checks.mouth: fail`.)
-  Meshy's cute-tripo is such a face: the pink shade baked into its right side is as far from the skin as a feature, so the
-  hat, that cheek and the right eye are one piece of the map. The only mirrored pair left is two specks at the hat's
-  edge, 3 and 6 cells at x -0.22 and +0.25 (the real eyes are at -0.10 and +0.10), and the left eye is then taken for the mouth.
-
   A `.vrm`'s unlit materials have no base colour the face map can read, so `--route texture` finds no painted face on one
   (the card goes at the head ratio, with the WARN): its own keys are its route.
 - **Finding the mouth**: a 160 x 160 grid of front rays over the head box (the head bone's span, the mesh's width above

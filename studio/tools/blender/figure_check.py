@@ -527,7 +527,7 @@ def carry():
     who, bone, rest = HEAD; return who.matrix_world @ who.pose.bones[bone].matrix @ rest.inverted()
 if PAINTED and fit_rec:              # the face's point between the painted eyes, from the record's frame to the head's
     g_ = (e - carry() @ (Vector(PAINTED['surface']) * TO_BODY)).length
-    measure('eyes.to_painted', g_, '<= %g' % faces.TO_PAINTED, g_ <= faces.TO_PAINTED, 'from the face between the painted eyes (check/face.json, found_by %s)' % PAINTED['found_by'])
+    measure('eyes.to_painted', g_, '<= 0.01', g_ <= 0.01, 'from the face between the painted eyes (check/face.json, found_by %s)' % PAINTED['found_by'])
 for t_, tg, nm in ((4.2, Vector(CUP), 'cup'), (6.2, Vector(AWAY), 'away'), (25.8, LOOK, 'ahead')):
     at(t_); ey = eyes_world(arm, t_); fc = ey - head_world(arm, t_)
     a_ = math.degrees(fc.angle(tg - ey))
