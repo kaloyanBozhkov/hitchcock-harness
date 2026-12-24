@@ -1,5 +1,5 @@
 """What stands behind the character in a beauty run: a picture or a colour. Nothing yet (#16)."""
-__all__ = []
+__all__ = []            # what a scene script gets from here (from kit import *)
 
 
 def apply(B):
