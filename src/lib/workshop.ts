@@ -33,7 +33,9 @@ export const heightWarning = (n: number, h: Heights | undefined, start: Start = 
   (h && Number.isFinite(n) && (n < h.least || n > h.most) ? `${start === 'build' ? 'Built by hand, a' : start === 'generate' ? 'Generated, a' : 'A'} character ${metres(n)} m tall usually fails its checks. You can go on all the same.` : undefined);
 
 /** Euros as the page says them: "€0.19", "€10". */
-export const euros = (n: number): string => `€${Number.isInteger(n) ? n : n.toFixed(2)}`;
+export const euros = (n: number): string => (n > 0 && n < 0.005 ? 'under €0.01' : `€${Number.isInteger(n) ? n : n.toFixed(2)}`);
+/** What the services ask, which count in dollars: "about $0.20", "under $0.01". */
+export const dollars = (n: number): string => (n > 0 && n < 0.005 ? 'under $0.01' : `about $${n.toFixed(2)}`);
 
 export type GateResult = 'pass' | 'warn' | 'fail' | 'not_run' | 'n/a' | 'unknown';
 export interface Measure { name: string; value: number | string | null; limit: string | null; state: 'ok' | 'fail' | 'warn' | 'reported'; note?: string }

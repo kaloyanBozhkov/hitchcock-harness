@@ -14,9 +14,9 @@ import { StepIntro } from '@/components/intro/StepIntro';
 import { Btn, Dot } from '@/components/shell/atoms';
 import { Header } from '@/components/shell/Header';
 import { Loading, StageTitle } from '@/components/shell/StageTitle';
-import { LostLine, press, StatusChip, untoldWords, useFresh } from './common';
+import { LostLine, press, StatusChip, untoldJobWords, untoldWords, useFresh } from './common';
 import { modelContext, WORKSHOP_CHIP } from './context';
-import { PaidJobs } from './PaidJobs';
+import { WaitingArea } from './PaidJobs';
 import { CapAsk, DecideBar, DiscardRow, PresetCard, standingOf, useNotes, type Busy } from './Decide';
 import { useTurn } from './turn';
 import { useWorkshopContext } from './useWorkshopContext';
@@ -38,7 +38,8 @@ function useModeler(jobs: string[] | undefined, since: string | undefined): Task
 function Progress({ view, job, busy, onAgain }: { view: WorkshopView; job?: TaskCard; busy: Busy; onAgain: () => void }) {
   const { workingSince } = useThread();
   const at = !view.discarded && job && (job.state === 'running' || job.state === 'queued');
-  const price = view.paid.some((j) => j.kind === 'model');
+  const price = view.jobs.prices.find((j) => j.kind === 'model' || j.kind === 'rig');
+  const making = view.jobs.answered.find((j) => (j.kind === 'model' || j.kind === 'rig') && (j.state === 'given' || j.state === 'making') && !j.why);
   const generated = view.start === 'generate' && view.rounds === 1;
   if (at) {
     return (
@@ -50,7 +51,7 @@ function Progress({ view, job, busy, onAgain }: { view: WorkshopView; job?: Task
     );
   }
   if (view.discarded) return <span data-progress="stopped" className="text-[12.5px] leading-normal text-sub">Stopped: the model is discarded.</span>;
-  if (price) return <div data-progress="price" className="flex items-center gap-2 rounded-lg border border-line bg-well px-3 py-2.5 text-[12.5px] leading-normal"><Dot state="waiting" />Nothing is made before you answer the price above.</div>;
+  if (price || making) return <div data-progress={price ? 'price' : 'paid'} className="flex items-center gap-2 rounded-lg border border-line bg-well px-3 py-2.5 text-[12.5px] leading-normal"><Dot state="waiting" />{price ? `It goes on once you answer the price of its ${price.kind === 'rig' ? 'bones' : 'model'}, at the top of this page.` : `It goes on once its ${making!.kind === 'rig' ? 'bones are' : 'model is'} made: see the top of this page.`}</div>;
   const alma = workingSince !== undefined;
   return (
     <div data-progress={alma ? 'alma' : 'nobody'} className="flex flex-col items-start gap-2 rounded-lg border border-line bg-well px-3 py-2.5 text-[12.5px] leading-normal">
@@ -80,7 +81,10 @@ export function ModelPage() {
   const notes = useNotes(id, newest);
   const t = useTurn();
   const { about } = useUIActions();
-  const job = useModeler(view?.jobs, view?.open?.at);
+  // what a press answered that belongs to the prices, or has no bar at the foot to be said in: said at the top
+  const [said, setSaid] = useState<string>();
+  const { workingSince } = useThread();
+  const job = useModeler(view?.modelers, view?.open?.at);
   useWorkshopContext(modelContext(view, id), 'Ask Alma about this model…');
   const moment = view && `${newest}·${view.open?.v}·${view.preset?.v}·${view.discarded}`;
   const [seen, setSeen] = useState(moment);
@@ -92,14 +96,17 @@ export function ModelPage() {
   if (!view) return <><Header crumbs={crumbs} back={back} /><Loading error={error ?? 'Reading the model…'} /></>;
 
   async function act(kind: NonNullable<Busy>, body: object = {}, tells = false): Promise<boolean> {
+    const top = kind === 'go' || kind === 'tell' || newest === undefined;
     setBusy(kind);
     setFailed(undefined);
+    setSaid(undefined);
     const r = await press(`${url}/${kind}`, body, tells);
     setBusy(undefined);
-    if (r.error) { setFailed({ text: r.error }); again(); return false; }
+    if (r.error) { if (top) setSaid(r.error); else setFailed({ text: r.error }); again(); return false; }
     if (r.deleted) { router.push('/workshop'); return true; }
     if (r.view) setNewer({ over: data, view: r.view });
-    if (r.untold) setFailed({ text: untoldWords(r.untold), keep: true });
+    if (r.untold && top) setSaid(kind === 'go' || kind === 'tell' ? untoldJobWords(r.untold, kind === 'tell' || (body as { yes?: boolean }).yes === true) : untoldWords(r.untold));
+    else if (r.untold) setFailed({ text: untoldWords(r.untold), keep: true });
     again();
     return true;
   }
@@ -123,17 +130,18 @@ export function ModelPage() {
         <LostLine lost={lost} />
         <StageTitle kicker={`Workshop · ${view.styleName} ${view.type}`} title={<span className="[overflow-wrap:anywhere]">{view.name}</span>} sub={next || undefined}
           right={!view.discarded && <StatusChip status={view.status === 'in review' && !view.waits ? 'approved' : view.status} />} />
+        <WaitingArea view={view} busy={busy} alma={workingSince !== undefined} said={said} onDismiss={() => setSaid(undefined)}
+          onAnswer={(j, yes) => act('go', { card: j.card, sum: j.sum, yes }, true)} onTell={(j) => void act('tell', { card: j.card }, true)} />
         <StepIntro step="model" />
         {view.capped && !view.preset && !view.discarded && !writing && (
           <CapAsk view={view} busy={busy} onMore={() => write(true)}
             onTalk={() => about({ id: WORKSHOP_CHIP, label: `Model ${view.id}`, ref: modelContext(view, id).chip?.ref }, `How to go on with the model ${view.name} after ${view.rounds} rounds: no new round starts from this message, the user opens it on the Workshop page`, 'What still bothers you about it?')} />
         )}
         {view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => undefined} onRestore={() => void act('restore')} onDelete={() => void act('delete')} />}
-        <PaidJobs view={view} busy={busy} onAnswer={(j, yes) => void act('go', { card: j.card, sum: j.sum, yes }, true)} />
         <PresetCard view={view} />
         <Versions view={view} t={t} onApprove={ask} making={<Progress view={view} job={job} busy={busy} onAgain={() => void act('again', {}, true)} />} />
         {!view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => void act('discard', {}, !!view.open)} onRestore={() => undefined} onDelete={() => undefined} />}
-        {view.discarded && failed && <p role="alert" className="m-0 text-[12.5px] text-bad">{failed.text}</p>}
+        {view.discarded && newest !== undefined && failed && <p role="alert" className="m-0 text-[12.5px] text-bad">{failed.text}</p>}
       </section>
       <DecideBar view={view} busy={busy} error={failed?.text} clearError={() => setFailed(undefined)} notes={notes} writing={writing} setWriting={(b) => (b ? write(!!view.preset) : setOn(undefined))}
         sure={sure?.v} setSure={ask} onApprove={approve} onNotes={send} />

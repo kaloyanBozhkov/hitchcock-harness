@@ -1085,8 +1085,10 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
     cards_p, d = _cards(film)
     ids = _card_ids(d)
     taken = set(os.listdir(_quotes_dir(film))) if os.path.isdir(_quotes_dir(film)) else set()
+    sent = os.path.join(film, 'fal', 'sent')        # a number whose request was claimed is taken, its quote there or not
+    claimed = {x.rsplit('.', 1)[0] for x in os.listdir(sent)} if os.path.isdir(sent) else set()
     n = 1
-    while f'{stem}-{n}.json' in taken or f'GO-FAL-{stem}-{n}' in ids:
+    while f'{stem}-{n}.json' in taken or f'GO-FAL-{stem}-{n}' in ids or f'{stem}-{n}' in claimed:
         n += 1
     qid = f'{stem}-{n}'
     card_id = f'GO-FAL-{qid}'
@@ -1141,6 +1143,8 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
                     'after_eur': after, 'over': over},
          'go': go, 'asks': asks, 'warnings': warnings,
          'jobs': [{'item': k, 'job_id': None, 'state': 'quoted'} for k in range(1, len(payloads) + 1)]}
+    if lost:
+        q['lost'] = lost                            # what the card says of it, for the app's page
     if is_bench(film):
         q['sealed'] = json.dumps(dict(_offer(film, q), nonce=secrets.token_hex(8)), ensure_ascii=False, sort_keys=True)
         card['sum'] = _sum(q['sealed'])
@@ -1183,7 +1187,7 @@ def _offer(film, q):
     page's words from the same text, and the press sends the sum back (src/server/workshop/jobs.ts)."""
     files = sorted({v['file'] for i in q['items'] for v in i['input'].values() if is_file(v)})
     return {'model': os.path.basename(os.path.dirname(os.path.realpath(film))),
-            **{k: q.get(k) for k in ('id', 'card', 'made', 'for', 'label', 'what', 'endpoint', 'service', 'items', 'price', 'asks', 'go')},
+            **{k: q.get(k) for k in ('id', 'card', 'made', 'for', 'label', 'what', 'endpoint', 'service', 'items', 'price', 'asks', 'go', 'lost')},
             'files': {f: _file_sum(os.path.join(os.path.realpath(film), film_file(film, f))) for f in files},
             'cap_eur': q['budget']['cap_eur'], 'over': q['budget']['over']}
 

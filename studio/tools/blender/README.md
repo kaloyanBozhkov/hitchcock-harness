@@ -1568,6 +1568,7 @@ a library id (lower case, digits and hyphens).
 ```
 models/<id>/
   meta.json        the model: name, type, style, its rounds and approvals
+  start.json       a start from a file, the app's: the file, and where the user says it is from ({file, from})
   source/          the files as received, for every version, and what each version was made from (publish, below)
   bench/           the model's working film (The bench, below): never a version, never cast, never listed
   v1/              <id>-model-v1.blend, model.json, notes-v1.md, review/ (The review sheet, below), check/ (bench.json,
@@ -1768,10 +1769,12 @@ as `kind: character`, so publish refuses a prop's.
 - `model.py base <id> --from <a model file | library:<other>@v<n>> [--provenance <json>]`: makes ready a model that starts
   from another one (`--start refine`). It copies the file into the bench's `source/` and writes `<id>-base.json` beside it, the
   provenance the import takes: `built`, with `base.ref` and the base's own provenance under it.
-  - **A file** (`.glb`, `.vrm`, `.fbx` or `.blend`: whole in one file) is only read. Its name is made plain (`My baker (2).glb`:
-    `My-baker-2.glb`), and `base.ref` is `source/<name>`. Its provenance is `--provenance` (an asset, with its licence), else
+  - **A file** (`.glb`, `.vrm`, `.fbx` or `.blend`: whole in one file) is only read. Its name is made plain, in Latin letters (`Мой пекарь (2).glb`:
+    `Moy-pekar-2.glb`; one that looks like the Modeler's own files gets `start-` before it), and `base.ref` is `source/<name>`. Its provenance is `--provenance` (an asset, with its licence), else
     its fal receipt's when it has one beside it (a generated file, with the pictures it was made from copied too), else the
-    user's own file. The copy never has a receipt beside it: the import would call the result generated.
+    user's own file, `from` the words in `start.json`. A file that changes while it is copied is refused, as `publish` refuses
+    one, and so is an empty one. Pictures that an `.fbx` or a `.blend` keeps in other files do not come along: the import then
+    warns that they could not be found. The copy never has a receipt beside it: the import would call the result generated.
   - **A library version**, once it is handed in and as it was then: what is copied is the original it was made from (its
     `check/import.json`, by the sum), since a rigged version has no T-pose left; a version built by hand gives its separate
     parts. It is looked for in that model's `source/`, then in its bench (published before #115). The copy is

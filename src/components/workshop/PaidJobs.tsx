@@ -1,12 +1,23 @@
 'use client';
-// What costs money on a model's page: each paid job Alma had quoted for it, with its price, what is sent and what the model
-// has spent, and the owner's two answers. Nothing is paid before the first of them. The server writes the press on the
-// job's card (workshop/jobs.ts), and refuses one for a price that changed since the page showed it.
-import type { PaidJob } from '@/server/workshop/jobs';
+// "Waiting for you", at the top of a character's page: every paid job Alma had quoted for it. One that waits shows its price,
+// what is sent and the owner's two answers; an answered one stays as a line (being made, failed, nobody knows if it was sent)
+// until what it made is on the page; and what the model has cost always shows. All of it is the server's (workshop/jobs.ts), so
+// a reload shows the same. Nothing is paid before a yes: the server writes the press on the job's card, and refuses one for
+// anything but what the page showed. `children`: other rows that wait for the owner, above the prices.
+//
+// One press never answers two jobs: an answered card keeps its place and its height for a while, and whenever the list changes
+// under the pointer the buttons rest for a moment.
+import { useEffect, useRef, useState } from 'react';
+import type { JobLine, PaidJob } from '@/server/workshop/jobs';
 import type { WorkshopView } from '@/server/workshop/view';
-import { Btn } from '@/components/shell/atoms';
-import { euros } from '@/lib/workshop';
+import { Btn, Dot } from '@/components/shell/atoms';
+import { fmtDate } from '@/components/lib/format';
+import { dollars, euros } from '@/lib/workshop';
+import { cn } from '@/lib/utils';
 import type { Busy } from './Decide';
+
+const REST_MS = 1200;
+const HOLD_MS = 6000;
 
 const listOf = (names: string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
@@ -16,43 +27,164 @@ function whatOf(j: PaidJob): { title: string; about: string } {
     return { title: `Generate the model for ${euros(j.eur)}?`, about: `${j.service} makes the whole figure ${j.files.length ? `from ${listOf(j.files)}` : 'from the words below'}, in a few minutes. The Modeler then gives it bones, a mouth and a blink, and checks it. Some come out in a shape the checks refuse; another try is another price, and is asked again.` };
   }
   if (j.kind === 'rig') return { title: `Buy its bones for ${euros(j.eur)}?`, about: `${j.service} works out how the figure bends, since the Modeler’s own way did not pass the checks. It may not pass them either.` };
-  if (j.kind.startsWith('voice')) return { title: `Make these voices for ${euros(j.eur)}?`, about: `${j.service} speaks a line in each voice, so that you can choose one.` };
+  if (j.kind === 'voice-clone') return { title: `Clone a voice for ${euros(j.eur)}?`, about: `${j.service} copies ${listOf(j.files) || 'a voice made here'} into a voice that can say anything. Hearing it speak is a second, small price, asked on its own.` };
+  if (j.kind === 'voice') {
+    const [n, names] = [j.voices?.length ?? 0, listOf(j.voices ?? [])];
+    return { title: `${n === 1 ? 'Make one voice' : n ? `Make ${n} voices` : 'Make these voices'} for ${euros(j.eur)}?`, about: `${j.service} speaks the character’s line${n === 1 ? ` as ${names}` : n ? ` as ${names}, once each` : ''}. You hear ${n === 1 ? 'it' : 'them'} on this page and choose.` };
+  }
   return { title: `Pay ${euros(j.eur)} for ${j.service}?`, about: 'Alma asked for this for the model.' };
 }
 
-function Job({ j, busy, onAnswer }: { j: PaidJob; busy: Busy; onAnswer: (yes: boolean) => void }) {
+/** An answered job by what it makes: "the generated model". */
+function nameOf(j: Pick<JobLine, 'kind' | 'service' | 'voices'>): { it: string; many: boolean } {
+  if (j.kind === 'model') return { it: 'The generated model', many: false };
+  if (j.kind === 'rig') return { it: 'Its bought bones', many: true };
+  if (j.kind === 'voice-clone') return { it: 'The cloned voice', many: false };
+  if (j.kind === 'voice') return j.voices?.length === 1 ? { it: 'One voice', many: false } : { it: j.voices?.length ? `${j.voices.length} voices` : 'The voices', many: true };
+  return { it: `The job at ${j.service}`, many: false };
+}
+
+/** "at 22:54", with its day when that was not today. */
+function when(at?: string): string {
+  if (!at) return '';
+  const d = new Date(at);
+  return ` at ${d.toTimeString().slice(0, 5)}${d.toDateString() === new Date().toDateString() ? '' : `, ${fmtDate(at)}`}`;
+}
+
+const dot = (s: string): string => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+
+/** An answered job in one plain line, and what the owner may do about it. */
+function lineOf(j: JobLine): { text: string; more?: string; tone: 'running' | 'waiting' | 'done' | 'warn' | 'bad' } {
+  const { it, many } = nameOf(j);
+  const [is, was, has] = many ? ['are', 'were', 'have'] : ['is', 'was', 'has'];
+  const price = j.eur === undefined ? '' : ` for ${euros(j.eur)}`;
+  const yes = j.at ? `You said yes${when(j.at)}.` : '';
+  switch (j.state) {
+    case 'given': return j.why ? { text: `${it} will not be made${price}. ${yes}`, more: `${j.why} Nothing was paid. Ask Alma for a new price.`, tone: 'warn' } : { text: `${it} ${is} to be made${price}. ${yes}`, more: 'Alma has not sent it to the service yet, so nothing is paid so far.', tone: 'waiting' };
+    case 'making': return { text: `${it} ${is} being made${price}. ${yes}`, tone: 'running' };
+    case 'done': return { text: `${it} ${is} made${price}. ${yes}`, more: j.kind === 'model' || j.kind === 'rig' ? 'The Modeler works on from there; the version shows below once it is handed in.' : undefined, tone: 'done' };
+    case 'failed': return { text: `${it} could not be made. ${yes}`, more: `${j.why ? `${dot(j.why)} ` : ''}It is counted as €0 here; Billing on fal.ai says whether it was charged. Another try is a new price.`, tone: 'bad' };
+    case 'unknown': return { text: `Nobody knows whether ${it.charAt(0).toLowerCase()}${it.slice(1)} ${was} sent. ${yes}`, more: `The connection broke or the work was stopped, so it may have been paid for${j.eur === undefined ? '' : ` (${euros(j.eur)})`}, and is counted here as if it ${was}. Look under Requests on fal.ai before you say yes to another.`, tone: 'warn' };
+    default: return { text: `${it} ${has} no price that holds. ${yes}`, more: `${j.why ? `${j.why} ` : ''}Nothing is paid for it. Ask Alma for a new price.`, tone: 'warn' };
+  }
+}
+
+const BOX = 'flex min-w-0 flex-col gap-3 rounded-[10px] border bg-panel px-4 py-3.5';
+const DOT = { warn: 'bg-warn', bad: 'bg-bad' } as const;
+
+function Line({ j, alma, busy, rest, onTell }: { j: JobLine; alma: boolean; busy: Busy; rest: boolean; onTell: () => void }) {
+  const x = lineOf(j);
+  return (
+    <div data-job-line={j.quote} data-state={j.state} className="flex min-w-0 flex-col gap-1.5 text-[13px] leading-normal">
+      <span className="flex min-w-0 items-baseline gap-2">
+        {x.tone === 'warn' || x.tone === 'bad' ? <span aria-hidden="true" className={cn('size-2 flex-none rounded-full', DOT[x.tone])} /> : <Dot state={x.tone} />}
+        <span className={cn('min-w-0 [overflow-wrap:anywhere]', x.tone === 'bad' && 'text-bad')}>{x.text.trim()}</span>
+      </span>
+      {x.more && <span className="max-w-[760px] pl-4 text-[12.5px] text-sub [overflow-wrap:anywhere]">{x.more}</span>}
+      {j.state === 'given' && !j.why && (alma
+        ? <span className="pl-4 text-[12.5px] text-sub">Alma is on it.</span>
+        : <Btn disabled={!!busy || rest} onClick={onTell} className="ml-4 h-7 w-fit px-2.5 text-[12.5px] max-[760px]:h-9">{busy === 'tell' ? 'Telling her…' : 'Tell Alma again'}</Btn>)}
+    </div>
+  );
+}
+
+function Price({ j, several, busy, pressed, rest, onAnswer }: { j: PaidJob; /** More than one waits: the words tell them apart. */ several: boolean; busy: Busy; pressed: boolean; rest: boolean; onAnswer: (yes: boolean, box: HTMLElement) => void }) {
   const what = whatOf(j);
   const { spent, cap, after, over, said } = j.budget;
+  const box = useRef<HTMLElement>(null);
   return (
-    <article data-paid-job={j.quote} aria-label={what.title} className="flex min-w-0 flex-col gap-3 rounded-[10px] border border-edge-strong bg-panel px-4 py-3.5">
+    <article ref={box} data-paid-job={j.quote} aria-label={what.title} className={cn(BOX, 'border-edge-strong')}>
       <div className="flex min-w-0 items-center gap-2">
         <span aria-hidden="true" className="box-border size-[7px] flex-none rounded-full border-[1.5px] border-ink bg-bg" />
         <h2 className="m-0 min-w-0 text-[14px] font-medium leading-snug">{what.title}</h2>
       </div>
       <p className="m-0 max-w-[760px] text-[13px] leading-normal text-ink-3">{what.about}</p>
       {j.words && (
-        <details className="max-w-[760px] text-[12.5px] leading-normal text-sub">
+        <details open={several} className="max-w-[760px] text-[12.5px] leading-normal text-sub">
           <summary className="w-fit cursor-pointer hover:text-ink">The words that are sent</summary>
           <p className="m-0 mt-1.5 whitespace-pre-wrap rounded-lg border border-line bg-well px-3 py-2 text-ink-3 [overflow-wrap:anywhere]">{j.words}</p>
         </details>
       )}
-      <p className={over ? 'm-0 text-[12.5px] leading-normal text-warn' : 'm-0 text-[12.5px] leading-normal text-sub'}>
-        {over ? `This goes past the model’s limit of ${euros(cap)}: it has cost ${euros(spent)}, and would have cost ${euros(after)}.${said ? '' : ' That was not so when Alma asked for the price, so ask her for it once more.'}` : `${spent ? `This model has cost ${euros(spent)} so far` : 'This model has cost nothing so far'}, and may cost ${euros(cap)}.`}{(!over || said) && <> You pay it on your fal.ai account, about ${j.usd.toFixed(2)} in dollars.</>}
-      </p>
+      {over ? (
+        <p className="m-0 max-w-[760px] text-[12.5px] leading-normal text-warn">This goes past the model’s limit of {euros(cap)}: it has cost {euros(spent)}, and would have cost {euros(after)}.{said ? '' : ' That was not so when Alma asked for the price, so ask her for it once more.'}</p>
+      ) : <p className="m-0 text-[12.5px] leading-normal text-sub">You pay it on your fal.ai account, {dollars(j.usd)} in dollars.</p>}
+      {j.lost && (
+        <p role="note" data-lost-job={j.lost} className="m-0 max-w-[760px] text-[12.5px] leading-normal text-warn">
+          An earlier try of the same may have been paid for already, and nothing came back. Look under Requests on fal.ai before you say yes.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
-        <Btn primary disabled={!!busy || (over && !said)} onClick={() => onAnswer(true)}>{busy === 'go' ? 'Sending…' : `Yes, pay ${euros(j.eur)}`}</Btn>
-        <Btn disabled={!!busy} onClick={() => onAnswer(false)}>Not now</Btn>
+        <Btn primary disabled={!!busy || rest || (over && !said)} onClick={() => onAnswer(true, box.current!)}>{pressed && busy === 'go' ? 'Sending…' : `Yes, pay ${euros(j.eur)}`}</Btn>
+        <Btn disabled={!!busy || rest} onClick={() => onAnswer(false, box.current!)}>No, don’t make it</Btn>
       </div>
     </article>
   );
 }
 
-export function PaidJobs({ view, busy, onAnswer }: { view: WorkshopView; busy: Busy; onAnswer: (j: PaidJob, yes: boolean) => void }) {
-  if (!view.paid.length) return null;
+export function WaitingArea({ view, busy, alma, said, onAnswer, onTell, onDismiss, children }: {
+  view: WorkshopView; busy: Busy; /** Alma is at work in the thread. */ alma: boolean; /** What the last press answered, when that has to be read. */ said?: string;
+  onAnswer: (j: PaidJob, yes: boolean) => Promise<boolean>; onTell: (j: JobLine) => void; onDismiss: () => void; children?: React.ReactNode;
+}) {
+  const { prices, answered, spent, cap } = view.jobs;
+  // the card just answered: it keeps its place and height until the hold ends
+  const [held, setHeld] = useState<{ j: PaidJob; yes: boolean; height: number }>();
+  const [pressed, setPressed] = useState<string>();
+  const head = useRef<HTMLHeadingElement>(null);
+  const kept = useRef<HTMLDivElement>(null);
+  const alert = useRef<HTMLDivElement>(null);
+  // the list as it stands; when it changes, the buttons rest
+  const list = [...prices.map((j) => j.card), ...answered.map((j) => `${j.card}:${j.state}`), held?.j.card ?? ''].join();
+  const [seen, setSeen] = useState(list);
+  const [resting, setResting] = useState(false);
+  if (seen !== list) { setSeen(list); setResting(true); }
+  useEffect(() => { if (!resting) return; const t = setTimeout(() => setResting(false), REST_MS); return () => clearTimeout(t); }, [resting, seen]);
+  // the keyboard goes to what the press made of the card, and on to the heading when that goes
+  useEffect(() => {
+    if (!held) return;
+    kept.current?.focus({ preventScroll: true });
+    const t = setTimeout(() => { if (kept.current?.contains(document.activeElement)) head.current?.focus({ preventScroll: true }); setHeld(undefined); }, HOLD_MS);
+    return () => clearTimeout(t);
+  }, [held]);
+  useEffect(() => { if (said) { alert.current?.focus({ preventScroll: true }); alert.current?.scrollIntoView({ block: 'nearest' }); } }, [said]);
+
+  async function answer(j: PaidJob, yes: boolean, box: HTMLElement) {
+    const height = box.offsetHeight;
+    setPressed(j.card);
+    if (await onAnswer(j, yes)) setHeld({ j, yes, height });
+    setPressed(undefined);
+  }
+  const rows = [
+    ...prices.filter((j) => j.card !== held?.j.card).map((j) => ({ order: j.order, key: j.card, price: j, line: undefined as JobLine | undefined })),
+    ...answered.map((j) => ({ order: j.order, key: j.card, price: undefined as PaidJob | undefined, line: j as JobLine | undefined })),
+    ...(held && !answered.some((j) => j.card === held.j.card) ? [{ order: held.j.order, key: held.j.card, price: undefined, line: undefined }] : []),
+  ].sort((a, b) => a.order - b.order);
+  const other = children !== undefined && children !== null && children !== false;
+  const waits = prices.length > 0 || other;
+  const sum = prices.reduce((n, j) => n + j.eur, 0);
+  const title = prices.length > 1 ? `Waiting for you · ${prices.length} prices, ${euros(sum)} together` : prices.length ? `Waiting for you · a price, ${euros(sum)}` : waits ? 'Waiting for you' : 'Paid on fal.ai';
   return (
-    <section aria-label="Waiting for your yes" data-paid={view.paid.length} className="flex flex-col gap-2.5">
-      <span className="lbl">Waiting for you · {view.paid.length === 1 ? 'a price' : `${view.paid.length} prices`}</span>
-      {view.paid.map((j) => <Job key={j.card} j={j} busy={busy} onAnswer={(yes) => onAnswer(j, yes)} />)}
+    <section aria-label={waits ? 'Waiting for you' : 'Paid on fal.ai'} data-paid={prices.length} className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 ref={head} tabIndex={-1} className="lbl m-0 outline-none">{title}</h2>
+        <span data-spent={spent} className="text-[12.5px] text-sub tabular-nums">Spent {euros(spent)} of {euros(cap)}</span>
+      </div>
+      {said && (
+        <div ref={alert} role="alert" tabIndex={-1} data-said="" className="flex items-baseline gap-3 rounded-[10px] border border-bad/60 px-4 py-3 text-[13px] leading-normal text-bad outline-none">
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{dot(said)}</span>
+          <button type="button" onClick={() => { onDismiss(); head.current?.focus({ preventScroll: true }); }} className="flex-none cursor-pointer text-[12.5px] text-sub underline underline-offset-2 hover:text-ink">Dismiss</button>
+        </div>
+      )}
+      {children}
+      {rows.map(({ key, price, line }) => {
+        if (price) return <Price key={key} j={price} several={prices.length > 1} busy={busy} pressed={pressed === key} rest={resting} onAnswer={(yes, box) => void answer(price, yes, box)} />;
+        const mine = held?.j.card === key ? held : undefined;
+        return (
+          <div key={key} ref={mine ? kept : undefined} tabIndex={-1} style={mine && { minHeight: mine.height }} className={cn(BOX, 'border-line outline-none', mine && 'border-edge-strong')}>
+            {line ? <Line j={line} alma={alma} busy={busy} rest={resting} onTell={() => onTell(line)} />
+              : <span data-answered={mine?.yes ? 'yes' : 'no'} className="text-[13px] leading-normal">{mine?.yes ? 'You said yes. It is on its way.' : 'You said no. Nothing was paid, and this price is closed.'}</span>}
+          </div>
+        );
+      })}
     </section>
   );
 }
