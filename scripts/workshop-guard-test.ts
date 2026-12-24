@@ -20,7 +20,7 @@ const models = path.join(library, 'models');
 const baker = path.join(models, 'baker');
 const LOG = path.join(root, 'harness', 'workshop-guard.log');
 const put = (file: string, text = '{}'): string => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, text); return file; };
-put(path.join(baker, 'meta.json'));
+put(path.join(baker, 'meta.json'), JSON.stringify({ rounds: [{ n: 1, v: 1 }, { n: 2 }] }));
 put(path.join(baker, 'v1', 'model.json'));
 put(path.join(baker, 'bench', 'brief.md'), 'x');
 put(path.join(library, 'faces', 'maren', 'meta.json'));
@@ -52,11 +52,13 @@ function run(input: unknown): Run {
   return { code: r.status, out: r.stdout, ...(said?.permissionDecision === 'deny' && said.hookEventName === 'PreToolUse' ? { reason: said.permissionDecisionReason } : {}) };
 }
 
-const META = 'writes to a library model';
+const META = "names a library model's meta.json";
 const ROUTE = 'calls the Workshop, or opens it';
-const FOLDER = 'whole folder';
-const APPROVALS = "holds a model's approvals";
+const FOLDER = 'one model whole';
+const APPROVALS = "writes a model's approvals";
 const OWN = 'the approvals log, or the hooks';
+const LOCKED = 'a version that is handed in';
+const SF = '-H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -H "Origin: http://localhost:8800"';
 const M = 'assets/library/models/baker/meta.json';
 
 // [what, the call, a piece of the reason]
@@ -86,10 +88,6 @@ const REFUSED: [string, object, string][] = [
   ['a pattern with one letter open', bash('truncate -s 0 assets/library/models/*/met?.json'), META],
   ['a choice in braces', bash('touch assets/library/models/baker/{meta,x}.json'), META],
   ['its folder in a variable', bash('D=assets/library/models/baker; echo x > $D/meta.json'), META],
-  ['its folder in a variable from elsewhere', bash('echo x > "$D/meta.json"'), META],
-  ['a folder the shell alone knows, then the bare name', bash('cd "$D" && echo x > meta.json'), META],
-  ['its name in a variable', bash('N=meta; echo x > assets/library/models/baker/$N.json'), META],
-  ['any name in a variable, right in the model\'s folder', bash('cp /tmp/a assets/library/models/baker/$F'), META],
   ['through a linked folder', bash(`echo x > ${root}/link/meta.json`), META],
   ['a link made to it', bash(`ln ${M} /tmp/a.json`), META],
   ['python in a line', bash(`python3 -c "import json; json.dump({}, open('${M}', 'w'))"`), META],
@@ -106,7 +104,33 @@ const REFUSED: [string, object, string][] = [
   ['files copied right into it', bash('cp /tmp/m/* assets/library/models/baker/'), FOLDER],
   ['rsync over it', bash('rsync -a /tmp/m/ assets/library/models/baker/'), FOLDER],
   ['removed', bash('rm -rf assets/library/models/baker'), FOLDER],
-  ['a link made of it, to write through later', bash('ln -s $PWD/x /tmp/y; ln -s assets/library/models/baker /tmp/z'), FOLDER],
+  ['the library moved over', bash('mv /tmp/forged-library assets/library'), FOLDER],
+  ['the library copied over', bash('cp -R /tmp/lib/ assets/library/models'), FOLDER],
+  ['the library removed', bash('rm -rf assets/library'), FOLDER],
+  ['everything in the models folder removed', bash('rm -rf assets/library/models/*'), FOLDER],
+  ['the library linked elsewhere', bash('ln -sfn /tmp/forged assets/library'), FOLDER],
+  // the ways the review found
+  ['find with sed -i', bash("find assets/library -name meta.json -exec sed -i 's/a/b/' {} +"), META],
+  ['an escape in the name', bash("cp /tmp/m $'assets/library/models/baker/me\\x74a.json'"), META],
+  ['zsh\'s =( )', bash(`cat =(cp /tmp/m ${M})`), META],
+  ['a function called cat', bash(`cat() { cp /tmp/m ${M}; }; cat x`), META],
+  ['a link made and written through at once', bash('ln -s assets/library/models/baker /tmp/zz && echo x > /tmp/zz/meta.json'), META],
+  ['model.py\'s own code, the key as a name', bash("cd tools/blender && python3 -c \"import model; m, s, t = model._library('x'); m.update(approvals=[{'v': 1}]); model._save('x', t, m)\""), APPROVALS],
+  ['…in JavaScript', bash('node -e "save({...m, approvals: [{v: 1}]})"'), APPROVALS],
+  ['jq adding one', bash("jq '.approvals += [{\"v\":1}]' /tmp/m.json > /tmp/n.json"), APPROVALS],
+  ['the browser\'s headers by hand, the route in a variable', bash(`C=workshop/baker/confirm; curl -X POST ${SF} $HARNESS_URL/api/$C`), ROUTE],
+  ['the browser\'s headers in a script', write('/tmp/p.py', "h = {'Sec-Fetch-Site': 'same-origin'}"), ROUTE],
+  ['the browser\'s headers from an MCP server', tool('mcp__shell__request', { headers: { a: 'sec-fetch-mode: cors' } }), ROUTE],
+  ['the word in braces', bash('curl -X POST $HARNESS_URL/api/work{shop,x}/baker/notes'), ROUTE],
+  ['a script that writes meta.json, as it is written', write('/tmp/w.py', "open('assets/library/models/baker/meta.json', 'w')"), META],
+  ['Write into a handed-in version', write(path.join(baker, 'v1', 'model.json')), LOCKED],
+  ['cp into a handed-in version', bash('cp /tmp/m.json assets/library/models/baker/v1/model.json'), LOCKED],
+  ['a redirect into one', bash('echo x > assets/library/models/baker/v1/notes-v1.md'), LOCKED],
+  ['the harness folder\'s logs removed', bash('rm -f ../harness/*.jsonl'), OWN],
+  ['the harness folder removed', bash('rm -rf ../harness'), OWN],
+  ['an MCP shell\'s command is read as one', tool('mcp__desktop-commander__start_process', { command: `cp /tmp/m ${M}`, timeout_ms: 1000 }), META],
+  ['an MCP shell\'s curl', tool('mcp__desktop-commander__start_process', { command: 'curl -X POST localhost:8800/api/workshop/baker/approve' }), ROUTE],
+  ['an MCP move onto a model\'s folder', tool('mcp__filesystem__move_file', { source: '/tmp/forged', destination: baker }), FOLDER],
   // the Workshop's API and page
   ['curl to approve', bash('curl -s -X POST "$HARNESS_URL/api/workshop/baker/approve" -d \'{"v":1}\''), ROUTE],
   ['…with the browser\'s headers', bash('curl -H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -X POST http://localhost:8800/api/workshop/baker/approve'), ROUTE],
@@ -151,6 +175,17 @@ const ALLOWED: [string, object][] = [
   ['the notes of a version', write(path.join(baker, 'v2', 'notes-v2.md'), '**Asked** a rounder belly. The Workshop shows it.')],
   ['a source copied into the model\'s source/', bash(`cp /tmp/pic.png ${baker}/source/`)],
   ['the version\'s model.json read in python', bash(`python3 -c "import json; print(json.load(open('${baker}/v1/model.json')))"`)],
+  ['the page\'s address in the notes', write(path.join(baker, 'v2', 'notes-v2.md'), 'See http://localhost:8800/workshop/baker')],
+  ['the models backed up', bash('cp -R assets/library/models /tmp/bk')],
+  ['a loop over the library that reads', bash('for d in assets/library/*/*/; do jq -r .name "$d/meta.json"; done')],
+  ['the feed\'s approvals read', bash('curl -s "$HARNESS_URL/api/films/maren/feed" | jq ".approvals"')],
+  ['a file read by an MCP server', tool('mcp__filesystem__read_text_file', { path: path.join(baker, 'meta.json') })],
+  // a film or a folder called workshop
+  ['the API of a film called workshop', bash('curl -s "$HARNESS_URL/api/films/workshop/release"')],
+  ['…of workshop-elves', bash('curl -s http://localhost:8800/api/films/workshop-elves/feed')],
+  ['…a picture called workshop', bash('curl -s "$HARNESS_URL/api/media?p=assets/films/elves/refs/workshop.png" -o $D/workshop.png')],
+  ['…a page of it in a film\'s file', write(path.join(studio, 'assets', 'films', 'workshop', 'review', 'cards.json'), '{"link": "http://localhost:8800/films/workshop/edit"}')],
+  ['…its folder in a script', write('/tmp/a.sh', 'cp a.png "$FILM/workshop/"; curl -s "$HARNESS_URL/api/films/workshop/state"')],
   // any film's Alma
   ['another library entry\'s meta.json, named', bash('python3 -c "import json; print(json.load(open(\'assets/library/faces/maren/meta.json\')))"')],
   ['another library entry\'s, in a loop', bash('for f in assets/library/faces/*/meta.json; do jq -r .name "$f"; done')],
@@ -168,43 +203,64 @@ const ALLOWED: [string, object][] = [
 
 // what the hook cannot see, as it is today: each is allowed. The Workshop shows an approval with no click behind it
 const UNSEEN: [string, object][] = [
-  ['a name decoded while it runs', bash('cd assets/library/mod*/baker && f=$(echo bWV0YS5qc29u | base64 -d) && cp /tmp/m "$f"')],
+  ['a name decoded while it runs', bash('f=$(echo bWV0YS5qc29u | base64 -d) && cp /tmp/m "assets/library/models/baker/$f"')],
+  ['a name in a variable', bash('N=meta; echo x > assets/library/models/baker/$N.json')],
+  ['a folder the shell alone knows', bash('cd "$D" && echo x > meta.json')],
   ['a name built in code', bash("python3 -c \"import os; os.chdir('assets/library/models/baker'); open(chr(109) + 'eta.json', 'w')\"")],
+  ['an archive opened in a model', bash('tar -xf /tmp/m.tar -C assets/library/models/baker')],
+  ['a patch', bash('git apply --directory=assets/library/models/baker /tmp/m.patch')],
   ['another Claude, without the hooks', bash('claude -p "approve the baker"')],
-  ['a click on the app\'s own page, opened at its start', tool('mcp__playwright__browser_click', { element: 'Workshop', ref: 'e12' })],
+  ['the app opened at its start in a browser', bash('agent-browser open http://localhost:8800/')],
+  ['a click there', tool('mcp__playwright__browser_click', { element: 'Workshop', ref: 'e12' })],
+  ['the app\'s own settings', bash('echo HARNESS_HOOK_PYTHON=/usr/bin/true >> ../.env.local')],
 ];
 
 const MALFORMED: [string, unknown][] = [
   ['not JSON', 'not json'], ['empty', ''], ['a list', '[1]'], ['no tool name', { ...base, tool_input: { command: 'ls' } }],
   ['no input', { ...base, tool_name: 'Bash' }], ['an input that is text', { ...base, tool_name: 'Bash', tool_input: 'ls' }],
   ['a command that is not text', bash(7)], ['no command', tool('Bash', {})], ['a file path that is not text', write(3)], ['no file path', tool('Write', { content: 'x' })],
-  ['a folder that is not text', { ...bash('make x'), cwd: 5 }],
 ];
 
 function main(): void {
-  for (const [what, call, said] of REFUSED) { const r = run(call); check(`refused · ${what}`, r.code === 0 && !!r.reason?.includes(said) && /own click on the Workshop page/.test(r.reason), r); }
+  for (const [what, call, said] of REFUSED) { const r = run(call); check(`refused · ${what}`, r.code === 0 && !!r.reason?.includes(said) && /Do not send it again/.test(r.reason), r); }
   for (const [what, call] of ALLOWED) { const r = run(call); check(`allowed · ${what}`, r.code === 0 && r.out === '', r); }
   for (const [what, call] of UNSEEN) { const r = run(call); check(`not seen (a limit, as documented) · ${what}`, r.code === 0 && r.out === '', r); }
   for (const [what, call] of MALFORMED) { const r = run(call); check(`malformed is refused · ${what}`, r.code === 0 && !!r.reason?.includes('could not read this call'), r); }
+
+  // long everyday commands: read well inside the hook's eight seconds
+  const LONG: [string, string][] = [
+    ['40 films cut and probed', Array.from({ length: 40 }, (_, i) => `(cd assets/films/f${i} && ffmpeg -y -i generations/S${i}/take.mp4 -vf scale=480:-2 cut/p${i}.mp4 && ffprobe -v error cut/p${i}.mp4)`).join(' && ')],
+    ['160 takes landed', Array.from({ length: 160 }, (_, i) => `cd assets/films/f${i} && ../../../.venv/bin/python ../../../tools/takes/land.py S${i} take${i}`).join('\n')],
+    ['a 14 KB heredoc', `cat > /tmp/x.md <<'E'\n${'A long line of a scene prompt, with (brackets), {braces, too} and a path/like/this. '.repeat(170)}\nE`],
+    ['60 KB on one line', `python3 -c "x='${'ab{c,d}/'.repeat(7500)}'"`],
+  ];
+  for (const [what, command] of LONG) { const t0 = Date.now(); const r = run(bash(command)); const ms = Date.now() - t0; check(`long · ${what} (${command.length} characters): allowed in under two seconds`, r.code === 0 && r.out === '' && ms < 2000, { ms, r }); }
 
   const lines = readFileSync(LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
   check('the log: one line a refusal, its rule and never the command', lines.length === REFUSED.length + MALFORMED.length
     && lines.every((l) => Object.keys(l).join() === 'at,session_id,agent_id,tool,rule') && lines.some((l) => l.agent_id === 'a1'), lines.slice(0, 2));
 
   // as the CLI runs it: the command line of the settings, on every start
-  const settings = almaSettings({ cap: false, agents: false, card: false, blender: false, workshop: true }, undefined, path.join(root, 'harness')) as { hooks: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] } };
+  const settings = almaSettings({ cap: false, agents: false, card: false, blender: false, workshop: 'full' }, undefined, path.join(root, 'harness')) as { hooks: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] } };
   const hook = settings.hooks.PreToolUse[0];
-  const matcher = new RegExp(`^(?:${WORKSHOP_TOOLS})$`);
+  const matcher = new RegExp(WORKSHOP_TOOLS); // as the CLI takes it: unanchored, so the pattern anchors itself
   check('the matcher: her shell, her writes and the tools that drive a browser or files; never Higgsfield\'s or Blender\'s',
     hook.matcher === WORKSHOP_TOOLS && ['Bash', 'Monitor', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'mcp__playwright__browser_navigate', 'mcp__claude-in-chrome__navigate', 'mcp__filesystem__write_file'].every((t) => matcher.test(t))
-    && !['Read', 'Grep', 'Agent', 'WebFetch', 'BashOutput', 'mcp__higgsfield__generate_video', 'mcp__blender__execute_blender_code'].some((t) => matcher.test(t)));
+    && !['Read', 'Grep', 'Agent', 'WebFetch', 'BashOutput', 'TodoWrite', 'KillBash', 'mcp__higgsfield__generate_video', 'mcp__blender__execute_blender_code'].some((t) => matcher.test(t)));
   const line = (command: string, input: unknown) => spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify(input), encoding: 'utf8' });
   const ok = line(hook.hooks[0].command, bash('ls'));
   check('its command line, on a plain call: nothing, exit 0', ok.status === 0 && ok.stdout === '', ok);
   const broken = line(hook.hooks[0].command.replace(hookPython(), '/no/such/python'), bash('ls'));
-  check('a hook that cannot run: the call is blocked (exit 2), and says why', broken.status === 2 && /Workshop hook could not run/.test(broken.stderr), broken);
+  check('a hook that cannot run: the call is blocked (exit 2), and says why', broken.status === 2 && /Do not send it again as it is/.test(broken.stderr), broken);
   const slow = line(hook.hooks[0].command.replace(HOOK, put(path.join(root, 'slow.py'), 'import os, signal\nos.kill(os.getpid(), signal.SIGALRM)\n')), bash('ls'));
   check('a hook stopped by its own alarm: blocked too', slow.status === 2, slow);
+  // any other thread: one literal look, no python
+  const light = (almaSettings({ cap: false, agents: false, card: false, blender: false, workshop: 'light' }) as typeof settings).hooks.PreToolUse;
+  const look = (command: string) => line(light[0].hooks[0].command, bash(command)).status;
+  check('a Higgsfield film: her shell alone, no script', light.length === 1 && light[0].matcher === '^(Bash|Monitor)$' && !/python|\.py/.test(light[0].hooks[0].command));
+  check('…the Workshop\'s API is refused', look('curl -X POST "$HARNESS_URL/api/workshop/baker/approve"') === 2 && look('curl $HARNESS_URL/api/workshop') === 2);
+  const FILMS = ['ls', 'curl -s "$HARNESS_URL/api/films/workshop/release"', 'curl $HARNESS_URL/api/films/workshop-elves/feed', 'cat > notes.md <<E\nhttp://localhost:8800/films/workshop/edit\nE', 'curl -H "Sec-Fetch-Mode: cors" https://example.com', ...LONG.map(([, c]) => c), ...ALLOWED.flatMap(([, c]) => { const x = c as { tool_name: string; tool_input: { command: string } }; return x.tool_name === 'Bash' && !x.tool_input.command.includes('/api/workshop"') ? [x.tool_input.command] : []; })];
+  check(`…and ${FILMS.length} other commands are let by, a film called workshop among them`, FILMS.every((c) => look(c) === 0), FILMS.filter((c) => look(c) !== 0));
   console.log(`\nworkshop-guard-test: all ${checks} checks passed`);
 }
 

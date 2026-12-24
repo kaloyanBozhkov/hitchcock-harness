@@ -5,15 +5,18 @@
 // said to be so. Nothing here needs a film.
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
-import { deletable, getModel, isDiscarded, listModels, modelFile, modelsRoot, presetOf, type ModelEntry, type ModelPreset, type ModelRound, type ModelStatus, type ModelType, type ModelVersion } from '../library/models';
+import { deletable, getModel, isDiscarded, listModels, modelFile, modelsRoot, notAsHandedIn, presetOf, unreadableModels, type ModelEntry, type ModelPreset, type ModelRound, type ModelStatus, type ModelType, type ModelVersion } from '../library/models';
 import { libraryReachable, libraryRoot } from '../library/store';
 import { readJson } from '../library/sources';
 import { contentTypeOf, limited, MediaError, type Resolved } from '../media';
 import { STUDIO_MISSING, studioDir } from '../config';
 import { blenderHere } from '../blenderSettings';
 import { HARNESS_ROOT } from '../recipes';
-import { clicks, withoutClick } from './click';
-import { gateResult, ROUND_CAP, type Gate, type Measure } from '../../lib/workshop';
+import { clicks, withoutClick, type ApprovalLine } from './click';
+import { readyOf, type Ready } from './ready';
+import { capped } from './rounds';
+import { runInPlace } from '../films/optional';
+import { gateResult, type Gate, type Measure } from '../../lib/workshop';
 
 export interface SheetFile { file: string; kind: 'image' | 'video'; label: string; w?: number; h?: number; poster?: string }
 export interface SheetItem { key: string; title: string; files: SheetFile[]; missing?: string }
@@ -38,6 +41,10 @@ export interface WorkshopVersion {
   /** Approved at any time; `current` is the one films get. */
   approved: boolean;
   current: boolean;
+  /** Approved in meta.json with no press of the button behind it (click.ts). */
+  noClick?: boolean;
+  /** Why it is not what was handed in: "changed since it was handed in: model.json". */
+  changed?: string;
   /** The Modeler's notes-v<n>.md. */
   notes?: string;
   /** Why it was handed in without a review sheet: shown in its place, and with a sheet that is of other files. */
@@ -68,11 +75,17 @@ export interface WorkshopRow {
   picture?: string;
   gates?: Pick<Gate, 'title' | 'result'>[];
   approved: number | null;
+  /** Why the approved version cannot go into a film (ready.ts). */
+  notReady?: string;
+  /** The newest version was handed in after the last approval, or nothing is approved: it is the owner's turn. */
+  waits: boolean;
 }
 export interface WorkshopList {
   root: string;
   models: WorkshopRow[];
   discarded: WorkshopRow[];
+  /** Models whose files cannot be read, by their folders' names. */
+  unreadable: string[];
   styles: { id: string; name: string }[];
   /** Why no model can be made or changed now, in plain words; absent when one can. */
   blocked?: string;
@@ -84,20 +97,25 @@ export interface WorkshopView {
   name: string;
   type: ModelType;
   style: string;
+  /** The style's name ("Cute"). */
+  styleName: string;
   status: ModelStatus;
   rounds: number;
-  /** Rounds are at the cap: the next one needs the owner's yes to Alma's question. */
+  /** Rounds are at the cap: the next one needs the owner's yes (rounds.ts). */
   capped: boolean;
+  /** As on the list: the newest version is the owner's to decide on. */
+  waits: boolean;
+  /** The Modeler's job on this model, by the names it may have in the thread. */
+  jobs: string[];
   /** Handed-in versions, the newest first. */
   versions: WorkshopVersion[];
   /** The round being made: its version, what was asked and since when. */
   open?: { v: number; round: number; asked: string; by: 'owner' | 'alma'; at: string };
-  preset?: ModelPreset;
+  /** What a film gets, and whether it may (ready.ts). */
+  preset?: ModelPreset & Ready;
   discarded: boolean;
   deletable: boolean;
   blocked?: string;
-  /** Approved versions with no press of the button behind them (click.ts). */
-  withoutClick: number[];
   /** The reference pictures and files it was started with, in source/. */
   source: string[];
 }
@@ -110,9 +128,10 @@ export function blockedWhy(recipe: string = MODEL_RECIPE): string | undefined {
   return undefined;
 }
 
-/** The Workshop is in the menu of a computer with Blender on it, or with a model in its library. */
+/** The Workshop is in the menu of a computer with Blender on it, or with a model in its library. The films list asks, so
+ *  a library that does not answer is given up after a second, and not tried again until it does (films/optional.ts). */
 export async function workshopShown(): Promise<boolean> {
-  return blenderHere() || (await fs.readdir(modelsRoot()).catch(() => [])).some((n) => !n.startsWith('.'));
+  return blenderHere() || !!(await runInPlace(modelsRoot(), '/bin/ls', ['-1', modelsRoot()])).out?.trim();
 }
 
 // ---- A version's review sheet
@@ -137,7 +156,8 @@ function itemsOf(index: Loose, files: string[]): SheetItem[] {
     });
     const there = named.filter((f) => files.includes(`review/${f.file}`));
     const gone = named.filter((f) => !there.includes(f)).map((f) => f.file);
-    const missing = [str(x.missing), gone.length ? `not in the folder: ${gone.join(', ')}` : ''].filter(Boolean).join('; ') || (there.length ? undefined : 'nothing here, and the sheet does not say why');
+    // sheets made before #38 name issues in their words, which say nothing to the owner
+    const missing = [str(x.missing)?.replace(/\s*\((?:#\d+(?:,\s*)?)+\)/g, ''), gone.length ? `not in the folder: ${gone.join(', ')}` : ''].filter(Boolean).join('; ') || (there.length ? undefined : 'nothing here, and the sheet does not say why');
     return [{ key, title: str(x.title) ?? key, files: there, ...(missing ? { missing } : {}) }];
   });
 }
@@ -199,7 +219,7 @@ async function sheetOf(dir: string, x: ModelVersion): Promise<Sheet> {
 }
 
 const NOTES_MAX = 20_000;
-async function versionOf(m: ModelEntry, x: ModelVersion, r: ModelRound): Promise<WorkshopVersion> {
+async function versionOf(m: ModelEntry, x: ModelVersion, r: ModelRound, noClick: number[] = [], changed?: string): Promise<WorkshopVersion> {
   const sheet = await sheetOf(m.dir, x);
   const notes = (await fs.readFile(path.join(m.dir, `v${x.v}`, `notes-v${x.v}.md`), 'utf8').catch(() => '')).trim().slice(0, NOTES_MAX);
   const record = obj(x.record);
@@ -209,6 +229,7 @@ async function versionOf(m: ModelEntry, x: ModelVersion, r: ModelRound): Promise
   const face = obj(record.face);
   return {
     v: x.v, round: r.n, asked: r.asked, by: r.by, askedAt: r.at, handed: r.handed ?? '', approved: x.approved, current: m.approved === x.v,
+    ...(noClick.includes(x.v) ? { noClick: true } : {}), ...(changed ? { changed } : {}),
     ...(notes ? { notes } : {}), ...(r.no_sheet ? { noSheet: r.no_sheet } : {}),
     ...(sheet.items ? { items: sheet.items } : {}), ...(sheet.problem ? { sheetProblem: sheet.problem } : {}),
     gates: own || gatesOfRecord(record), ...(own ? {} : { gatesFromRecord: true }),
@@ -220,7 +241,25 @@ async function versionOf(m: ModelEntry, x: ModelVersion, r: ModelRound): Promise
 
 // ---- The two reads
 
-async function rowOf(m: ModelEntry): Promise<WorkshopRow> {
+/** Whether the newest version is the owner's to decide on: handed in, and nothing approved since. Approving an older one
+ *  with a newer one there is a decision on both. */
+function waitsFor(m: ModelEntry): boolean {
+  const handed = m.meta.rounds[m.meta.rounds.length - 1].handed;
+  const approved = m.meta.approvals.at(-1)?.at;
+  return m.status === 'in review' && !(approved && handed && approved >= handed);
+}
+
+/** What the Modeler's job on a model is called: its name and its library id, since two models may have one name. */
+export const jobOf = (m: ModelEntry): string => `modeler · ${m.meta.name} · ${m.meta.id}`;
+/** …and by the name alone, as the recipe has it, while no other model has that name. */
+async function jobsOf(m: ModelEntry): Promise<string[]> {
+  const name = m.meta.name.toLowerCase();
+  const twin = (await listModels()).some((x) => x.meta.id !== m.meta.id && x.meta.name.toLowerCase() === name);
+  return [jobOf(m), ...(twin ? [] : [`modeler · ${m.meta.name}`])];
+}
+
+async function rowOf(m: ModelEntry, pressed: ApprovalLine[]): Promise<WorkshopRow> {
+  const ready = m.approved === null ? undefined : await readyOf(m, pressed);
   const last = m.meta.rounds[m.meta.rounds.length - 1];
   const newest = m.versions.filter((x) => x.locked).at(-1);
   const round = newest && m.meta.rounds.find((r) => r.v === newest.v);
@@ -229,7 +268,7 @@ async function rowOf(m: ModelEntry): Promise<WorkshopRow> {
   const picture = (pictures.find((f) => f.label === 'front') ?? pictures[0])?.file;
   return {
     id: m.meta.id, name: m.meta.name, type: m.meta.type, style: m.meta.style, status: m.status, rounds: m.meta.rounds.length, at: last.handed ?? last.at,
-    asked: m.meta.rounds[0].asked, approved: m.approved,
+    asked: m.meta.rounds[0].asked, approved: m.approved, waits: waitsFor(m), ...(ready?.why ? { notReady: ready.why } : {}),
     ...(v ? { v: v.v, gates: v.gates?.map(({ title, result }) => ({ title, result })) } : {}),
     ...(v && picture ? { picture: `v${v.v}/review/${picture}` } : {}),
   };
@@ -249,10 +288,13 @@ export async function modelStyles(): Promise<{ id: string; name: string }[]> {
 
 export async function workshopList(): Promise<WorkshopList> {
   const root = modelsRoot();
-  const [models, styles, up] = await Promise.all([listModels(), modelStyles(), libraryReachable()]);
-  const rows = await Promise.all(models.map(async (m) => ({ row: await rowOf(m), off: isDiscarded(m.meta) })));
+  const [models, bad, styles, up, pressed] = await Promise.all([listModels(), unreadableModels(), modelStyles(), libraryReachable(), clicks()]);
+  // one model that cannot be read never takes the others with it
+  const read = await Promise.all(models.map(async (m) => ({ id: m.meta.id, off: isDiscarded(m.meta), row: await rowOf(m, pressed).catch(() => undefined) })));
+  const rows = read.flatMap(({ row, off }) => (row ? [{ row, off }] : []));
+  const unreadable = [...bad, ...read.filter((r) => !r.row).map((r) => r.id)];
   const blocked = up ? blockedWhy() : STUDIO_MISSING;
-  return { root, models: rows.filter((r) => !r.off).map((r) => r.row), discarded: rows.filter((r) => r.off).map((r) => r.row), styles, ...(blocked ? { blocked } : {}), ...(up ? {} : { note: STUDIO_MISSING }) };
+  return { root, models: rows.filter((r) => !r.off).map((r) => r.row), discarded: rows.filter((r) => r.off).map((r) => r.row), unreadable, styles, ...(blocked ? { blocked } : {}), ...(up ? {} : { note: STUDIO_MISSING }) };
 }
 
 export async function viewOf(m: ModelEntry): Promise<WorkshopView> {
@@ -260,13 +302,16 @@ export async function viewOf(m: ModelEntry): Promise<WorkshopView> {
   const last = m.meta.rounds[m.meta.rounds.length - 1];
   const preset = presetOf(m);
   const blocked = blockedWhy();
+  const pressed = await clicks();
+  const noClick = withoutClick(m.meta.id, m.meta.approvals, pressed);
+  const versions: WorkshopVersion[] = [];
+  for (const { x, r } of handed) versions.push(await versionOf(m, x, r, noClick, await notAsHandedIn(m, x.v)));
   return {
-    id: m.meta.id, dir: m.dir, name: m.meta.name, type: m.meta.type, style: m.meta.style, status: m.status, rounds: m.meta.rounds.length,
-    capped: m.status !== 'draft' && m.meta.rounds.length >= ROUND_CAP,
-    versions: (await Promise.all(handed.map(({ x, r }) => versionOf(m, x, r)))).reverse(),
+    id: m.meta.id, dir: m.dir, name: m.meta.name, type: m.meta.type, style: m.meta.style, styleName: (await modelStyles()).find((s) => s.id === m.meta.style)?.name ?? m.meta.style, status: m.status, rounds: m.meta.rounds.length,
+    capped: capped(m), waits: waitsFor(m), jobs: await jobsOf(m),
+    versions: versions.reverse(),
     ...(m.status === 'draft' ? { open: { v: m.lockedThrough + 1, round: last.n, asked: last.asked, by: last.by, at: last.at } } : {}),
-    ...(preset ? { preset } : {}), discarded: isDiscarded(m.meta), deletable: deletable(m.meta), ...(blocked ? { blocked } : {}),
-    withoutClick: withoutClick(m.meta.id, m.meta.approvals, await clicks()),
+    ...(preset ? { preset: { ...preset, ...(await readyOf(m, pressed)) } } : {}), discarded: isDiscarded(m.meta), deletable: deletable(m.meta), ...(blocked ? { blocked } : {}),
     source: (await fs.readdir(path.join(m.dir, 'source')).catch(() => [] as string[])).filter((n) => !n.startsWith('.')).sort(),
   };
 }

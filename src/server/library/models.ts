@@ -126,11 +126,13 @@ export function presetOf(m: Pick<ModelEntry, 'meta' | 'approved' | 'versions'>):
 /** The folder of a library id, or undefined. */
 const folderOf = (id: string): string | undefined => (LIBRARY_ID.test(id) ? path.join(modelsRoot(), id) : undefined);
 
-/** Enough of a meta.json to read it by (model.py check holds the whole rule). */
+/** Enough of a meta.json to read it by (model.py check holds the whole rule): what a reader sorts, counts or shows. */
 function isMeta(v: unknown, id: string): v is ModelMeta {
   const m = v as ModelMeta | undefined;
-  return !!m && typeof m === 'object' && m.kind === 'model' && m.id === id && Array.isArray(m.rounds) && m.rounds.length > 0
-    && m.rounds.every((r) => !!r && typeof r === 'object') && Array.isArray(m.approvals);
+  return !!m && typeof m === 'object' && m.kind === 'model' && m.id === id && typeof m.name === 'string' && typeof m.style === 'string'
+    && Array.isArray(m.rounds) && m.rounds.length > 0 && m.rounds.every((r) => !!r && typeof r === 'object' && typeof r.at === 'string' && typeof r.asked === 'string')
+    && Array.isArray(m.approvals) && m.approvals.every((a) => !!a && typeof a === 'object' && typeof a.v === 'number' && typeof a.at === 'string')
+    && (m.tags === undefined || Array.isArray(m.tags));
 }
 
 const whole = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
@@ -184,7 +186,14 @@ export async function getModel(id: string): Promise<ModelEntry | undefined> {
   return (await load(id))?.entry;
 }
 
-/** Every model, the newest round first; a folder without a readable meta.json is skipped. */
+/** The models whose meta.json is there and cannot be read (not JSON, or not a model's): their folders' names. */
+export async function unreadableModels(): Promise<string[]> {
+  const names = (await fs.readdir(modelsRoot()).catch(() => [] as string[])).filter((n) => LIBRARY_ID.test(n)).sort();
+  const bad = await Promise.all(names.map(async (n) => (await isFile(path.join(modelsRoot(), n, 'meta.json'))) && !(await load(n))));
+  return names.filter((_, i) => bad[i]);
+}
+
+/** Every model, the newest round first; a folder without a readable meta.json is skipped (unreadableModels names it). */
 export async function listModels(): Promise<ModelEntry[]> {
   const names = (await fs.readdir(modelsRoot()).catch(() => [] as string[])).filter((n) => !n.startsWith('.'));
   const models = (await Promise.all(names.map(getModel))).filter((m): m is ModelEntry => !!m);
@@ -239,22 +248,47 @@ export async function addNotes(id: string, text: string, w: Writer): Promise<Mod
   return save(entry, before, { ...entry.meta, rounds: [...entry.meta.rounds, { n, at: stamp(), by: 'owner', asked }] }, w, `notes: round ${n}`);
 }
 
-async function sumOf(file: string): Promise<string> {
+/** Each file's sum with the state of the file it was read from: a page that looks every few seconds sums a file again only
+ *  when its size, times or inode changed (the change time cannot be set back). */
+const summed = new Map<string, { of: string; sum: string }>();
+async function sumOf(file: string): Promise<string | undefined> {
+  const st = await fs.lstat(file).catch(() => undefined);
+  if (!st?.isFile()) return undefined;
+  const of = [st.ino, st.size, st.mtimeMs, st.ctimeMs].join();
+  const had = summed.get(file);
+  if (had?.of === of) return had.sum;
   const h = createHash('sha256');
   for await (const chunk of createReadStream(file)) h.update(chunk as Buffer);
-  return `sha256:${h.digest('hex')}`;
+  const sum = `sha256:${h.digest('hex')}`;
+  if (summed.size > 5000) summed.clear();
+  summed.set(file, { of, sum });
+  return sum;
 }
 
-/** The files of a handed-in version that are not as they were handed in (changed, missing, added, or now a link), as
- *  model.py check finds them: what the owner approves is what was handed in. */
-async function changedSince(dir: string, sums: Record<string, string>): Promise<string[]> {
+/** Every name under a version's folder but the Mac's own (model.py's JUNK), hidden files and links included. */
+async function namesUnder(dir: string, rel = ''): Promise<string[]> {
   const out: string[] = [];
-  for (const [name, was] of Object.entries(sums)) {
-    const file = path.join(dir, name);
-    const plain = (await fs.lstat(file).catch(() => undefined))?.isFile();
-    if (!plain || (await sumOf(file)) !== was) out.push(name);
+  for (const e of await fs.readdir(path.join(dir, rel), { withFileTypes: true }).catch(() => [])) {
+    if (/^(\.DS_Store|\._.*)$/.test(e.name)) continue;
+    const name = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) out.push(...(await namesUnder(dir, name)));
+    else out.push(name);
   }
-  return [...out, ...(await filesUnder(dir)).filter((f) => !(f in sums))];
+  return out;
+}
+
+/** Why a handed-in version is not what was handed in, as model.py check finds it (a file changed, missing, added, or now a
+ *  link; its folder gone; no sums to tell by); undefined when it is. What the owner approves, and what a film gets, is
+ *  what was handed in. */
+export async function notAsHandedIn(m: Pick<ModelEntry, 'dir' | 'meta'>, v: number): Promise<string | undefined> {
+  const sums = m.meta.rounds.find((r) => r.v === v)?.sums;
+  if (!sums || !Object.keys(sums).length) return 'it was handed in without the sums of its files, so nothing shows that they are the same';
+  const dir = path.join(m.dir, `v${v}`);
+  if (!(await isDir(dir))) return 'its folder is gone';
+  const out: string[] = [];
+  for (const [name, was] of Object.entries(sums)) if ((await sumOf(path.join(dir, name))) !== was) out.push(name);
+  out.push(...(await namesUnder(dir)).filter((f) => !(f in sums)));
+  return out.length ? `changed since it was handed in: ${out.slice(0, 3).join(', ')}${out.length > 3 ? ` and ${out.length - 3} more` : ''}` : undefined;
 }
 
 /** The owner's approval of a handed-in version, any of them (an older one too, or one approved before); the latest
@@ -264,8 +298,8 @@ export async function approveModel(id: string, v: number, w: Writer): Promise<Mo
   if (!Number.isInteger(v) || v < 1 || v > entry.lockedThrough) throw new ModelRefused(`v${v} is not handed in; only a handed-in version can be approved`);
   if (entry.approved === v) throw new ModelRefused(`v${v} is the approved version already`);
   if (isDiscarded(entry.meta)) throw new ModelRefused(`${id} is discarded; bring it back first`);
-  const changed = await changedSince(path.join(entry.dir, `v${v}`), entry.meta.rounds.find((r) => r.v === v)?.sums ?? {});
-  if (changed.length) throw new ModelRefused(`v${v} is not as it was handed in (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ` and ${changed.length - 3} more` : ''}); not approved. Ask Alma to run model.py check ${id}`);
+  const why = await notAsHandedIn(entry, v);
+  if (why) throw new ModelRefused(`v${v} was not approved: ${why}. Ask for a new version instead`);
   return save(entry, before, { ...entry.meta, approvals: [...entry.meta.approvals, { v, at: stamp(), by: 'owner' }] }, w, `approve v${v}`);
 }
 

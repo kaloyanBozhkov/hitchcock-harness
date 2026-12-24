@@ -1,23 +1,26 @@
 // The Workshop's buttons (POST /api/workshop and /api/workshop/<id>/<button>), each the owner's own click (click.ts):
 // - New model: model.py new and model.py bench make the model and its working film, the attached pictures go into its
 //   source/, and the library's Alma is asked to send `modeler · <name>` for round 1 (recipes/model.md);
-// - Notes: the next round, and the same ask; past ROUND_CAP rounds only with the owner's yes to Alma's question;
+// - Notes: the next round, and the same ask; past the cap (rounds.ts) only with the owner's yes. They name the version they
+//   were written on, and are refused when a newer one was handed in meanwhile;
 // - Ask again: the same ask for a round nobody is at work on;
-// - Approve: the version, logged with where the click came from before it is made. Nothing is sent to Alma;
+// - Approve: the version, logged with where the click came from before it is made. The approved version once more, when no
+//   click stands behind its approval, logs the click and changes nothing else. Nothing is sent to Alma;
 // - Discard, bring back, delete: library/models.ts. Discarding while a round is open tells Alma to stop its Modeler.
 // Only characters, by hand: a prop cannot be published yet (#121), and the other starts are #115.
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { defuse } from '@/lib/defuse';
-import { HEIGHT_MAX, HEIGHT_MIN, NAME_MAX, ROUND_CAP, WORDS_MAX } from '@/lib/workshop';
+import { HEIGHT_MAX, HEIGHT_MIN, NAME_MAX, WORDS_MAX } from '@/lib/workshop';
 import { pythonBin, studioDir } from '../config';
 import { runTool } from '../actions/newFilm';
 import { Writer } from '../actions/writes';
-import { addNotes, approveModel, deleteModel, discardModel, getModel, isDiscarded, ModelRefused, modelsRoot, type ModelEntry } from '../library/models';
+import { addNotes, approveModel, deleteModel, discardModel, getModel, isDiscarded, ModelRefused, modelsRoot, notAsHandedIn, type ModelEntry } from '../library/models';
 import { libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
 import { adoptPending, missingPending, pendingThread } from '../uploads';
-import { logApproval, originOf } from './click';
-import { blockedWhy, MODEL_RECIPE, modelStyles, viewOf, type WorkshopView } from './view';
+import { clicks, logApproval, originOf, withoutClick } from './click';
+import { capped } from './rounds';
+import { blockedWhy, jobOf, MODEL_RECIPE, modelStyles, viewOf, type WorkshopView } from './view';
 
 /** The thread the Workshop's Alma answers in: the library's. */
 export const WORKSHOP_THREAD = 'library';
@@ -47,8 +50,8 @@ const tag = (kind: string, attrs: Record<string, string | number>): string =>
 
 /** What every ask for a round says: who goes, by which recipe, and the two rules that are Alma's to keep. */
 function dispatchWords(m: ModelEntry, recipe: string): string {
-  const { id, name } = m.meta;
-  return `Send one background sub-agent described exactly \`modeler · ${name}\` for round ${m.meta.rounds.length}, as the recipe ${recipe} says (read "Before you dispatch" first; the Modeler reads the rest). The model's library id is ${id}, its folder ${m.dir}. ` +
+  const { id } = m.meta;
+  return `Send one background sub-agent described exactly \`${jobOf(m)}\` for round ${m.meta.rounds.length}, as the recipe ${recipe} says (read "Before you dispatch" first; the Modeler reads the rest). The model's library id is ${id}, its folder ${m.dir}. ` +
     'Only one Modeler, or you, uses the open Blender at a time: when one is at work, this one goes out once it is back. Say in one line that it went out, then end your turn. The Workshop page shows the version once it is handed in; approving it is the user\'s own click there, never yours.';
 }
 
@@ -105,7 +108,7 @@ export async function newModel(input: NewModel, recipe: string = MODEL_RECIPE): 
   const id = freeId(input.name);
   const folder = path.join(modelsRoot(), id);
   const w = writer(`new model ${id}`);
-  await modelPy(w, folder, ['new', id, '--name', input.name, '--type', 'character', '--style', input.style, '--asked', input.idea, '--start', 'build', '--by', 'owner']);
+  await modelPy(w, folder, ['new', id, `--name=${input.name}`, '--type', 'character', '--style', input.style, `--asked=${input.idea}`, '--start', 'build', '--by', 'owner']);
   try {
     await modelPy(w, folder, ['bench', id, '--height', String(input.height)]);
   } catch (e) {
@@ -137,13 +140,14 @@ const found = async (id: string): Promise<ModelEntry> => {
   throw new ModelRefused(`no such model: ${id}`, 404);
 };
 
-/** `more`: the owner said yes to another round, when Alma asked. */
-export async function sendNotes(id: string, text: string, more: boolean, recipe: string = MODEL_RECIPE): Promise<Done> {
+/** `v`: the version the notes were written on. `more`: the owner said yes to another round past the cap. */
+export async function sendNotes(id: string, text: string, v: unknown, more: boolean, recipe: string = MODEL_RECIPE): Promise<Done> {
   await ready(recipe);
   const before = kept(await found(id));
   const n = before.meta.rounds.length;
-  if (before.status !== 'draft' && n >= ROUND_CAP && !more) throw new WorkshopError(`${n} rounds are made; Alma asks how to go on before another one starts`, 409);
   const about = before.lockedThrough;
+  if (before.status !== 'draft' && v !== about) throw new WorkshopError(`Not sent: these notes are on v${String(v)}, and v${about} was handed in meanwhile. Look at v${about} first; your words are kept`, 409);
+  if (capped(before) && !more) throw new WorkshopError(`Not sent: ${n} rounds are made, and another one needs your yes. Press “One more round” first; your words are kept`, 409);
   const m = await addNotes(id, text, writer(`notes ${id}`));
   const untold = await tell(tag('model-notes', { model: id, name: m.meta.name, v: about, round: n + 1 }) + defuse(
     `The user gave notes on v${about} of the model ${m.meta.name} on the Workshop page, which opens round ${n + 1} (v${m.lockedThrough + 1}). ${dispatchWords(m, recipe)} The notes, in the user's words:\n\n${text.trim()}`));
@@ -156,32 +160,32 @@ export async function askAgain(id: string, recipe: string = MODEL_RECIPE): Promi
   if (m.status !== 'draft') throw new ModelRefused(`v${m.lockedThrough} is handed in; there is no round to go on with`);
   const round = m.meta.rounds[m.meta.rounds.length - 1];
   const untold = await tell(tag('model-again', { model: id, name: m.meta.name, round: round.n }) + defuse(
-    `The user asks you to go on with round ${round.n} of the model ${m.meta.name}: no Modeler is at work on it and v${m.lockedThrough + 1} is not handed in. When its last report named something the user has to do or decide (a Blender file to save, a check it could not pass), say that first and send nobody until it is settled. Else: ${dispatchWords(m, recipe)} What the round asks, in the user's words:\n\n${round.asked}`));
+    `The user asks you to go on with round ${round.n} of the model ${m.meta.name}: no Modeler is at work on it and v${m.lockedThrough + 1} is not handed in. When its last report named something the user has to do or decide (a Blender file to save, a check it could not pass), say that first and send nobody until it is settled. Else: ${dispatchWords(m, recipe)} What the round asks, in ${round.by === 'owner' ? "the user's words" : 'your own words'}:\n\n${round.asked}`));
   return { view: await viewOf(m), ...(untold ? { untold } : {}) };
 }
 
 /** The press of Approve, already told apart from a call that is no click (the route): logged, then made. */
 export async function approve(id: string, v: unknown, headers: Headers): Promise<Done> {
   const line = { model: id, v: typeof v === 'number' ? v : null, origin: originOf(headers) };
+  const m = await getModel(id);
+  // the approved version again, with no click behind it: the press is what was missing, and meta.json stays as it is
+  const again = !!m && m.approved === v && withoutClick(id, m.meta.approvals, await clicks()).includes(m.approved);
   try {
     await logApproval({ ...line, decision: 'clicked' });
   } catch (e) {
     throw new WorkshopError(`Not approved: the click could not be written into the approvals log (${e instanceof Error ? e.message : String(e)})`, 500);
   }
   try {
+    if (again) {
+      const why = await notAsHandedIn(kept(m), m.approved!);
+      if (why) throw new ModelRefused(`v${m.approved} was not approved: ${why}. Ask for a new version instead`);
+      return { view: await viewOf(m) };
+    }
     return { view: await viewOf(await approveModel(id, v as number, writer(`approve ${id}`))) };
   } catch (e) {
     await logApproval({ ...line, decision: 'not made', why: e instanceof Error ? e.message : String(e) }).catch(() => undefined);
     throw e;
   }
-}
-
-/** The owner says an approval the app has no click for was theirs: a line in the log, nothing in the model. */
-export async function confirmApproval(id: string, v: unknown, headers: Headers): Promise<Done> {
-  const m = await found(id);
-  if (typeof v !== 'number' || !m.approvedVersions.includes(v)) throw new ModelRefused(`v${String(v)} is not an approved version`);
-  await logApproval({ model: id, v, decision: 'confirmed', origin: originOf(headers) });
-  return { view: await viewOf(m) };
 }
 
 export async function discard(id: string, on: boolean): Promise<Done> {

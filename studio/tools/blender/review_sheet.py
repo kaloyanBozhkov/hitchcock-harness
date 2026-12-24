@@ -43,7 +43,7 @@ INDEX, STATS = 'index.json', 'stats.json'
 SIDE, FPS, TURN_S = 480, 24, 6                  # the turntable: px, frames a second, seconds a turn
 FRAMES = FPS * TURN_S
 STILLS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))   # degrees, as import_model.py's turntable
-TALK_LATER = 'talking test after lip-sync (#21, #22)'
+TALK_LATER = 'the talking test comes with lip-sync'
 PATHS = {'rigid_parts': 'A', 'auto_weights': 'B', 'external': 'C'}            # path D: auto_weights with a bone map
 
 

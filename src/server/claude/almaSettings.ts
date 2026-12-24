@@ -9,9 +9,10 @@
 //    flow folder has a card;
 //  - the Blender guard (blenderGuard.ts): PreToolUse on Blender MCP's tools, scripts/blender-code-guard-hook.py, on every
 //    start unless HARNESS_BLENDER_GUARD=off. Its command names the log in the harness folder;
-//  - the hook around the Workshop's approvals (server/workshop/click.ts): PreToolUse on her shell, her writes and the
-//    tools that drive a browser or files, scripts/workshop-approve-hook.py, on every start, with no switch: any Alma could
-//    reach the library and the app's address. The last PreToolUse entry.
+//  - the tripwire around the Workshop's approvals (server/workshop/click.ts), the last PreToolUse entry, with no switch. On
+//    a thread on Blender, where approvals come up: scripts/workshop-approve-hook.py on her shell, her writes and the tools
+//    that drive a browser or files. On any other thread one literal look at her shell commands, for the Workshop's API and
+//    nothing else (no python, no paths): a film must never be held up by a guard of something it does not use.
 // With none of them the start passes no --settings at all. Each combination has its own file
 // (alma-hooks.<parts>.json in the harness folder), so an Alma started with one set never sees her file rewritten by a
 // start with another.
@@ -34,7 +35,7 @@ import { claudeConfig } from './config';
 type Env = Record<string, string | undefined>;
 
 /** Which hooks a start carries. */
-export interface AlmaHooks { cap: boolean; agents: boolean; card: boolean; blender: boolean; workshop: boolean }
+export interface AlmaHooks { cap: boolean; agents: boolean; card: boolean; blender: boolean; workshop: 'full' | 'light' | false }
 
 /** Her sub-agents are moved to the background: on unless HARNESS_ALMA_AGENTS_BACKGROUND=off, and only with
  *  permissions off (the hook's "allow" would approve the call otherwise). */
@@ -65,10 +66,12 @@ export const BLENDER_GUARD_LOG = 'blender-guard.log';
 
 /** The tools the Workshop's hook reads: her shell and her writes, and an MCP server's that drives a browser, a shell or
  *  the files. Never Higgsfield's or Blender's. */
-export const WORKSHOP_TOOLS = 'Bash|Monitor|Write|Edit|MultiEdit|NotebookEdit|mcp__.*(browser|playwright|puppeteer|chrome|devtools|filesystem|desktop|terminal|shell).*';
+export const WORKSHOP_TOOLS = '^(Bash|Monitor|Write|Edit|MultiEdit|NotebookEdit|mcp__.*(browser|playwright|puppeteer|chrome|devtools|filesystem|desktop|terminal|shell).*)$';
 /** It fails closed too: exit 2 when the script cannot run or ends itself (after 8 seconds), and `onFailure: 'block'` for
  *  whatever else goes wrong in the CLI's own running of it. */
-const WORKSHOP_FAILED = ` || { echo "The Workshop hook could not run; refused." >&2; exit 2; }`;
+const WORKSHOP_FAILED = ` || { echo "The Workshop hook could not read this call in time, or could not run at all; refused. Do not send it again as it is: split a long command into shorter ones, and if a short one is refused too, tell the user the hook is broken (python3)." >&2; exit 2; }`;
+/** The other threads' one look: refused when the Workshop's API stands in the command, let by in every other case. */
+const WORKSHOP_LIGHT = `if grep -qiE 'api/workshop([^[:alnum:]_.-]|$)'; then echo "This calls the Workshop, whose buttons are the user's alone; refused. Do not send it another way: tell the user the button is on the Workshop page." >&2; exit 2; fi; exit 0`;
 /** The hook's refusals, one JSON line each, in the harness folder. */
 export const WORKSHOP_GUARD_LOG = 'workshop-guard.log';
 
@@ -82,7 +85,8 @@ export function almaSettings(h: AlmaHooks, scripts: (name: string) => string = s
   if (h.cap) pre.push({ matcher: 'Bash', hooks: [{ type: 'command', command: py(scripts('foreground-cap-hook.py')), timeout: 10 }] });
   if (h.agents) pre.push({ matcher: 'Agent|Task', hooks: [{ type: 'command', command: py(scripts('agents-background-hook.py')), timeout: 10 }] });
   if (h.blender) pre.push({ matcher: BLENDER_TOOLS, hooks: [{ type: 'command', command: `${py(scripts('blender-code-guard-hook.py'))} ${quote(path.join(harnessDir, BLENDER_GUARD_LOG))}${GUARD_FAILED}`, timeout: 10 }] });
-  if (h.workshop) pre.push({ matcher: WORKSHOP_TOOLS, hooks: [{ type: 'command', command: `${py(scripts('workshop-approve-hook.py'))} ${quote(modelsDir())} ${quote(studioDir())} ${quote(path.join(harnessDir, WORKSHOP_GUARD_LOG))}${WORKSHOP_FAILED}`, timeout: 10, onFailure: 'block' }] });
+  if (h.workshop === 'light') pre.push({ matcher: '^(Bash|Monitor)$', hooks: [{ type: 'command', command: WORKSHOP_LIGHT, timeout: 10 }] });
+  if (h.workshop === 'full') pre.push({ matcher: WORKSHOP_TOOLS, hooks: [{ type: 'command', command: `${py(scripts('workshop-approve-hook.py'))} ${quote(modelsDir())} ${quote(studioDir())} ${quote(path.join(harnessDir, WORKSHOP_GUARD_LOG))}${WORKSHOP_FAILED}`, timeout: 10, onFailure: 'block' }] });
   const hooks: Record<string, unknown[]> = {};
   if (pre.length) hooks.PreToolUse = pre;
   if (h.card) hooks.SessionStart = [{ matcher: 'compact', hooks: [{ type: 'command', command: py(scripts('flow-card-hook.py')), timeout: 10 }] }];
@@ -91,7 +95,7 @@ export function almaSettings(h: AlmaHooks, scripts: (name: string) => string = s
 
 /** The file a combination is written to. */
 export function almaSettingsFile(harnessDir: string, h: AlmaHooks): string {
-  const parts = (['cap', 'agents', 'card', 'blender', 'workshop'] as const).filter((k) => h[k]);
+  const parts = [...(['cap', 'agents', 'card', 'blender'] as const).filter((k) => h[k]), ...(h.workshop ? [h.workshop === 'full' ? 'workshop' : 'workshop-light'] : [])];
   return path.join(harnessDir, `alma-hooks.${parts.join('+')}.json`);
 }
 

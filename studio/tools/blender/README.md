@@ -1656,7 +1656,7 @@ line up row by row, by `key`:
   {"key": "rig", "title": "Rig", "files": [{"file": "rig-sheet.png", "kind": "image", "label": "poses", "w": 2880, "h": 1080}]},
   {"key": "mouth", "title": "Mouth shapes", "files": [], "missing": "no face yet"},
   {"key": "face", "title": "Face", "files": [], "missing": "no face yet"},
-  {"key": "talk", "title": "Talking test", "files": [], "missing": "talking test after lip-sync (#21, #22)"}
+  {"key": "talk", "title": "Talking test", "files": [], "missing": "the talking test comes with lip-sync"}
  ]
 }
 ```

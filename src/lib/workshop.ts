@@ -57,6 +57,23 @@ export function againstApproving(v: { gates?: Gate[]; sheet: boolean; noSheet?: 
   return parts.length ? parts.join(' ') : undefined;
 }
 
+/** Where a model stands, in one line for its page's title (`next`), its bar (`bar`) and its card on the list. The version
+ *  films get is always the approved one, which need not be the newest. */
+export interface Standing { newest?: number; open?: { v: number; round: number; mine: boolean }; approved?: number; notReady?: boolean; newestApproved?: boolean; waits: boolean; rounds: number }
+export function standing(s: Standing): { next: string; bar: string } {
+  const { newest: n, approved: a } = s;
+  const films = a === undefined ? '' : s.notReady ? `v${a} is approved, but films cannot use it yet` : `v${a} is approved, and films get it`;
+  if (s.open) {
+    const made = s.open.v === 1 ? 'Round 1 is open. The first version shows here once the Modeler hands it in.' : `Round ${s.open.round} is open, from ${s.open.mine ? 'your notes' : 'what Alma asked for'}. It makes v${s.open.v}.`;
+    return { next: films ? `${made} Meanwhile ${films}.` : made, bar: films || `v${s.open.v} is being made` };
+  }
+  if (n === undefined) return { next: '', bar: '' };
+  if (a === n) return { next: `${films}. A change makes a new version, and v${a} stays as it is.`, bar: films };
+  const newer = s.newestApproved ? `v${n} is newer, and was approved before` : `v${n} is newer and not approved`;
+  if (a !== undefined && !s.waits) return { next: `${films}. ${newer}.`, bar: `v${a} is approved; ${newer}` };
+  return { next: `v${n} waits for you: turn it, read the checks, then approve it or give notes.${films ? ` Until then ${films}.` : ''}`, bar: a === undefined ? `v${n} waits for you` : `v${n} waits for you; films get v${a}` };
+}
+
 export interface RigFacts { kind: string; map?: string | null }
 export interface FaceFacts { mouth?: string; blink?: string | boolean | null }
 

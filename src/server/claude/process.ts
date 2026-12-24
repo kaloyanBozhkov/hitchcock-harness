@@ -434,8 +434,8 @@ export class AlmaSession {
     ];
     // one --settings file with every hook of this start (almaSettings.ts; two files do not merge): the foreground cap
     // the hook way, her sub-agents in the background, the card again after each compaction, the Blender guard, and
-    // on every start the hook around the Workshop's approvals.
-    a.push(...almaSettingsArgs(claudeConfig().harnessDir, { cap: cap !== undefined && capHow() === 'hook', agents: agentsHook(!!this.blender), card: !!this.card, blender: blenderGuardOn(), workshop: true }));
+    // the tripwire around the Workshop's approvals, whole on a thread on Blender.
+    a.push(...almaSettingsArgs(claudeConfig().harnessDir, { cap: cap !== undefined && capHow() === 'hook', agents: agentsHook(!!this.blender), card: !!this.card, blender: blenderGuardOn(), workshop: this.blender ? 'full' : 'light' }));
     for (const dir of addDirs(this.cwd)) a.push('--add-dir', dir);
     if (this.runsOn) a.push('--model', this.runsOn);
     if (this.sessionId) a.push('--resume', this.sessionId);

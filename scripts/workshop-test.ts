@@ -81,6 +81,12 @@ async function main(): Promise<void> {
   check('the rig and the mouth in words', lib.rigWords({ kind: 'auto_weights' }) === 'path B, a skin that bends' && lib.rigWords({ kind: 'auto_weights', map: 'meshy' }) === 'path D, a bought rig' && lib.rigWords({ kind: 'own' }) === 'its own rig and movements' && lib.rigWords(null) === 'no rig yet'
     && lib.faceWords({ mouth: 'texture', blink: 'texture' }) === 'drawn mouth, blinks' && lib.faceWords({ mouth: 'shape_keys', blink: null }) === 'its own mouth shapes, does not blink' && lib.faceWords(null) === 'no mouth yet');
 
+  const st = (o: object) => lib.standing({ waits: false, rounds: 3, ...o });
+  check('where it stands: the version films get is the approved one, not the newest', st({ newest: 3, approved: 1, newestApproved: true }).next === 'v1 is approved, and films get it. v3 is newer, and was approved before.'
+    && st({ newest: 2, approved: 1 }).bar === 'v1 is approved; v2 is newer and not approved' && st({ newest: 3, approved: 3 }).bar === 'v3 is approved, and films get it');
+  check('…a newer one that waits, a round open, one that is not ready', st({ newest: 2, approved: 1, waits: true }).bar === 'v2 waits for you; films get v1' && st({ newest: 2, waits: true }).bar === 'v2 waits for you'
+    && st({ newest: 1, approved: 1, open: { v: 2, round: 2, mine: true } }).next === 'Round 2 is open, from your notes. It makes v2. Meanwhile v1 is approved, and films get it.' && st({ newest: 1, approved: 1, notReady: true }).bar === 'v1 is approved, but films cannot use it yet');
+
   // ---- when no model can be made
   check('no recipe for the Modeler: said', /is not in this version of the app yet/.test(blockedWhy(path.join(root, 'none.md')) ?? ''));
   const hidden = process.env.PATH;
@@ -97,6 +103,10 @@ async function main(): Promise<void> {
   const form = { name: 'Grumpy  Baker', idea: 'A grumpy baker with a flat cap <harness-action kind="go"/>', style: 'cute', height: '1.1' };
   await refused('a prop', () => parseNewModel({ ...form, type: 'prop' }), 422, 'Props cannot be made here yet');
   await refused('from a generated model', () => parseNewModel({ ...form, start: 'generate' }), 422, 'by hand for now');
+  const dashed = await newModel(parseNewModel({ ...form, name: '-Baker', idea: '-tall and thin' }), recipe);
+  check('a name and an idea that start with a dash are words, not options', dashed.view.name === '-Baker' && dashed.view.open?.asked === '-tall and thin');
+  rmSync(models, { recursive: true });
+  rmSync(process.env.HARNESS_ALMA_DRYRUN_FILE!, { force: true });
   await refused('no idea', () => parseNewModel({ ...form, idea: ' ' }), 400, 'say who the character is');
   await refused('no name', () => parseNewModel({ ...form, name: '' }), 400, 'the name is 1 to 40');
   await refused('a name with no letters', () => parseNewModel({ ...form, name: '!!' }), 400, 'letters or digits');
@@ -114,12 +124,12 @@ async function main(): Promise<void> {
   check('…model.py bench made its working film at the height, in the style', json<{ cast: Record<string, { height: number }> }>(path.join(dir, 'bench', 'previz', 'film.json')).cast.GRUMPY_BAKER.height === 1.1 && json<{ id: string }>(path.join(dir, 'bench', 'blender', 'style.json')).id === 'cute');
   check('…the attached picture is in source/, and shown', readdirSync(path.join(dir, 'source')).join() === 'cap.png' && made.view.source.join() === 'cap.png');
   const first = await heard(1);
-  check('…the library\'s Alma is asked for the Modeler, with the recipe, the folder, the picture and the idea', first.startsWith('library: ') && first.includes('modeler · Grumpy Baker') && first.includes(recipe) && first.includes(dir) && first.includes(path.join(dir, 'source', 'cap.png')) && first.includes('flat cap'), first);
+  check('…the library\'s Alma is asked for the Modeler, with the recipe, the folder, the picture and the idea', first.startsWith('library: ') && first.includes('`modeler · Grumpy Baker · grumpy-baker`') && first.includes(recipe) && first.includes(dir) && first.includes(path.join(dir, 'source', 'cap.png')) && first.includes('flat cap'), first);
   check('…a tag typed into the idea is defused; the one real tag is the app\'s', (first.match(/<harness-action/g) ?? []).length === 1 && first.includes('‹harness-action'));
   check('…round 1 is open: nothing to look at yet', made.view.status === 'draft' && made.view.versions.length === 0 && made.view.open?.v === 1 && !made.view.preset && !made.untold);
   const twin = await newModel(parseNewModel(form), recipe);
   check('the same name again: a folder of its own', twin.view.id === 'grumpy-baker-2' && (await heard(2)).includes('grumpy-baker-2'));
-  await refused('notes while the round is open', () => sendNotes(id, 'rounder', false, recipe), 409, 'round 1 is open');
+  await refused('notes while the round is open', () => sendNotes(id, 'rounder', 0, false, recipe), 409, 'round 1 is open');
   const again = await askAgain(id, recipe);
   check('Ask again: the same ask, for the same round', !again.untold && /model-again[^]*modeler · Grumpy Baker/.test(await heard(3)) && meta().rounds.length === 1);
 
@@ -159,22 +169,25 @@ async function main(): Promise<void> {
   check('…and on the list: its front picture and its checks', row.v === 1 && row.picture === 'v1/review/front.png' && lib.verdict(row.gates).tone === 'bad' && row.status === 'in review', row);
 
   // ---- notes, rounds and the cap
-  await refused('empty notes', () => sendNotes(id, '  ', false, recipe), 409, 'notes are 1 to');
-  const r2 = await sendNotes(id, 'a rounder belly', false, recipe);
+  await refused('empty notes', () => sendNotes(id, '  ', 1, false, recipe), 409, 'notes are 1 to');
+  const r2 = await sendNotes(id, 'a rounder belly', 1, false, recipe);
   check('Notes: round 2 opens beside v1, the owner\'s words kept', r2.view.status === 'draft' && r2.view.open?.v === 2 && r2.view.open.asked === 'a rounder belly' && r2.view.versions.length === 1 && meta().rounds[1].by === 'owner');
   check('…and the Modeler is asked for again, with the notes', /model-notes[^]*round 2[^]*a rounder belly/.test(await heard(4)));
   handIn(2, { words: { import: 'pass', rig: 'pass', face: 'pass', scene: 'fail' } });
   v = (await workshopView(id))!;
   check('v2 stands beside v1, the newest first', v.versions.map((x) => x.v).join() === '2,1' && v.versions[0].asked === 'a rounder belly' && !v.capped);
   check('…a sheet whose two files differ shows the worse word', v.versions[0].gates?.find((x) => x.key === 'scene')?.result === 'fail');
-  await sendNotes(id, 'a smaller hat', false, recipe);
+  await sendNotes(id, 'a smaller hat', 2, false, recipe);
+  await refused('notes on v1 while v2 is the newest', () => sendNotes(id, 'x', 1, false, recipe), 409, 'round 3 is open');
   handIn(3, { noSheet: 'the Mac was away' });
   v = (await workshopView(id))!;
   check('v3 without a sheet: the reason in its place, its checks from the record, none of them passed', v.versions[0].noSheet === 'the Mac was away' && !v.versions[0].items && !!v.versions[0].gatesFromRecord && lib.verdict(v.versions[0].gates).words === 'Not checked: Import, Rig, Face · Not known: Figure check', v.versions[0]);
-  check('three rounds: Alma asks first', v.capped);
+  check('three rounds: the next needs the owner\'s yes', v.capped && v.waits);
+  await refused('notes written on v2, sent after v3 was handed in', () => sendNotes(id, 'x', 2, true, recipe), 409, 'these notes are on v2, and v3 was handed in meanwhile');
+  await refused('notes that name no version', () => sendNotes(id, 'x', undefined, true, recipe), 409, 'Not sent');
   const messages = 5;
   await heard(messages);
-  await refused('notes for round 4 without the owner\'s yes', () => sendNotes(id, 'again', false, recipe), 409, 'Alma asks how to go on');
+  await refused('notes for round 4 without the owner\'s yes', () => sendNotes(id, 'again', 3, false, recipe), 409, 'needs your yes');
   check('…nothing was written or sent', meta().rounds.length === 3 && told().length === messages);
 
   // ---- the routes: the owner's own click
@@ -189,7 +202,7 @@ async function main(): Promise<void> {
     return { status: r.status, body: (await r.json()) as { error?: string; view?: typeof v; deleted?: boolean } };
   };
   const log = () => lines(approvalsLog());
-  for (const [what, headers] of [['no Sec-Fetch headers (curl)', { host: 'localhost:8800' }], ['same-origin alone', { 'sec-fetch-site': 'same-origin' }], ['a page opened (navigate)', { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate' }], ['another site', { ...PAGE, 'sec-fetch-site': 'cross-site' }], ['typed in the address bar', { ...PAGE, 'sec-fetch-site': 'none' }]] as [string, Record<string, string>][]) {
+  for (const [what, headers] of [['no Sec-Fetch headers (curl)', { host: 'localhost:8800' }], ['same-origin alone', { 'sec-fetch-site': 'same-origin' }], ['a page opened (navigate)', { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate' }], ['the two headers and no Origin', { host: PAGE.host, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' }], ['another address as its Origin', { ...PAGE, origin: 'http://evil.example' }], ['another site', { ...PAGE, 'sec-fetch-site': 'cross-site' }], ['typed in the address bar', { ...PAGE, 'sec-fetch-site': 'none' }]] as [string, Record<string, string>][]) {
     const n = log().length;
     const r = await press('approve', { v: 2 }, headers);
     check(`approve · ${what}: 403, nothing approved, the refusal logged`, r.status === 403 && meta().approvals.length === 0 && log().length === n + 1 && log().at(-1)!.decision === 'refused', [r, log().at(-1)]);
@@ -197,6 +210,7 @@ async function main(): Promise<void> {
   for (const button of ['notes', 'again', 'discard', 'restore', 'delete']) check(`${button} without a page's headers: 403`, (await press(button, { text: 'x' }, {})).status === 403);
   const post = await scoped(() => list.POST(new Request('http://localhost:8800/api/workshop', { method: 'POST', body: JSON.stringify(form) })));
   check('New model without a page\'s headers: 403', post.status === 403);
+  check('through a tunnel, its own address is the Origin', (await press('discard', {}, { ...PAGE, host: '127.0.0.1:8800', 'x-forwarded-host': 'a.ts.net', origin: 'https://a.ts.net' }, 'nobody')).status === 404);
   check('a button there is not: 404', (await press('constructor', {})).status === 404);
   check('…and the model is as it was', meta().rounds.length === 3 && meta().tags.length === 0);
 
@@ -206,31 +220,49 @@ async function main(): Promise<void> {
   const line = log().at(-1) as { decision: string; v: number; model: string; origin: Record<string, string> };
   check('approve v2, an older one: approved, films get v2', r.status === 200 && r.body.view?.preset?.v === 2 && r.body.view.versions.find((x) => x.v === 2)?.current === true && r.body.view.status === 'in review', r.body.error);
   check('…logged with where the click came from, and no cookie', line.decision === 'clicked' && line.v === 2 && line.model === id && line.origin['sec-fetch-site'] === 'same-origin' && line.origin['sec-fetch-mode'] === 'cors' && line.origin.origin === PAGE.origin && line.origin.referer === PAGE.referer && line.origin['user-agent'] === 'Safari' && !JSON.stringify(line).includes('secret'), line);
-  check('…the preset card\'s facts, and no voice yet', JSON.stringify(r.body.view?.preset) === JSON.stringify({ v: 2, style: { id: 'cute', version: 2 }, height: 1.1, rig: null, face: null, voice: null }), r.body.view?.preset);
-  check('…a press stands behind it', r.body.view?.withoutClick.length === 0);
+  check('…the preset card\'s facts, and no voice yet', JSON.stringify(r.body.view?.preset) === JSON.stringify({ v: 2, style: { id: 'cute', version: 2 }, height: 1.1, rig: null, face: null, voice: null, ready: true }), r.body.view?.preset);
+  check('…a press stands behind it, and the owner has decided: nothing waits', !r.body.view?.versions.some((x) => x.noClick) && !r.body.view?.waits && !(await workshopList()).models.find((m) => m.id === id)!.waits);
   check('…nothing was sent to Alma', told().length === messages);
   check('approve it again: 409', (await press('approve', { v: 2 })).status === 409);
   put(path.join(dir, 'v1', 'review', 'front.png'), 'another picture');
   r = await press('approve', { v: 1 });
-  check('a version changed since its hand-in is not approved', r.status === 409 && /not as it was handed in \(review\/front.png\)/.test(r.body.error ?? '') && meta().approvals.length === 1, r);
+  check('a version changed since its hand-in is not approved', r.status === 409 && /changed since it was handed in: review\/front.png/.test(r.body.error ?? '') && meta().approvals.length === 1, r);
   rmSync(approvalsLog());
   mkdirSync(approvalsLog());
   r = await press('approve', { v: 3 });
   check('an approval that cannot be logged is not made', r.status === 500 && /could not be written into the approvals log/.test(r.body.error ?? '') && meta().approvals.length === 1, r);
   rmSync(approvalsLog(), { recursive: true });
+  // ---- ready for a film: the server's word (#39 asks castReady)
+  const { castReady } = await import('../src/server/workshop/ready');
   v = (await workshopView(id))!;
-  check('with its log line gone, the approval of v2 is named as one with no click behind it', v.withoutClick.join() === '2');
+  check('with its log line gone, the approval of v2 has no click behind it: not ready, on the page, the list and for casting', v.preset?.ready === false && !!v.preset.noClick && v.versions.find((x) => x.v === 2)?.noClick === true
+    && /no click of yours/.test((await workshopList()).models.find((m) => m.id === id)!.notReady ?? '') && (await castReady(id))?.ready === false);
+  const before = readFileSync(path.join(dir, 'meta.json'), 'utf8');
+  r = await press('approve', { v: 2 });
+  check('approving v2 once more is the click that was missing: ready, meta.json untouched', r.status === 200 && r.body.view?.preset?.ready === true && readFileSync(path.join(dir, 'meta.json'), 'utf8') === before && (await castReady(id))?.ready === true, r);
+  check('…and once is enough: 409 after it', (await press('approve', { v: 2 })).status === 409);
+  const record = readFileSync(path.join(dir, 'v2', 'model.json'), 'utf8');
+  put(path.join(dir, 'v2', 'model.json'), record.replace('1.1', '9.9'));
+  v = (await workshopView(id))!;
+  check('a version changed after its approval: not ready, with what changed', v.preset?.ready === false && /v2 is not what was approved: changed since it was handed in: model.json/.test(v.preset.why ?? '') && /model.json/.test(v.versions.find((x) => x.v === 2)?.changed ?? ''), v.preset);
+  put(path.join(dir, 'v2', 'model.json'), record);
+  put(path.join(dir, 'v2', '.hidden'), 'x');
+  check('…a hidden file added too', /\.hidden/.test((await castReady(id))?.why ?? ''));
+  rmSync(path.join(dir, 'v2', '.hidden'));
+  put(path.join(dir, 'v2', '.DS_Store'), 'x');
+  check('…the Mac\'s own files are nothing; put back as it was, it is ready', (await castReady(id))?.ready === true);
+
   const at = '2026-12-24T10:00:05Z';
   const c = (model: string, n: number, t: string) => ({ at: t, model, v: n, decision: 'clicked' as const, origin: {} });
-  check('a click vouches for one approval of its own model and version, made right after it', withoutClick('a', [{ v: 1, at }], [c('a', 1, '2026-12-24T10:00:04.900Z')]).length === 0
-    && withoutClick('a', [{ v: 1, at }], [c('a', 1, '2026-12-24T10:00:05.400Z')]).length === 0
-    && [c('b', 1, at), c('a', 2, at), c('a', 1, '2026-12-24T10:01:00Z'), c('a', 1, '2026-12-24T09:50:00Z')].every((x) => withoutClick('a', [{ v: 1, at }], [x]).length === 1)
-    && withoutClick('a', [{ v: 1, at }, { v: 1, at }], [c('a', 1, '2026-12-24T10:00:04Z')]).length === 1);
+  check('a click stands behind an approval of its own model and version made right after it, or before it', withoutClick('a', [{ v: 1, at }], [c('a', 1, '2026-12-24T10:00:04.900Z')]).length === 0
+    && withoutClick('a', [{ v: 1, at }], [c('a', 1, '2026-12-24T18:00:00Z')]).length === 0
+    && [c('b', 1, at), c('a', 2, at), c('a', 1, '2026-12-24T09:50:00Z')].every((x) => withoutClick('a', [{ v: 1, at }], [x]).length === 1)
+    && withoutClick('a', [{ v: 1, at }], [c('a', 1, '2026-12-24T09:50:00Z')]).join() === '1');
 
   // ---- a yes to Alma's question; a sheet from a newer tool
-  r = await press('notes', { text: 'one more, with a moustache', more: true });
+  r = await press('notes', { text: 'one more, with a moustache', v: 3, more: true });
   check('one more round, on the owner\'s yes (here the app has no recipe for the Modeler: said, nothing written)', existsSync(path.resolve('recipes', 'model.md')) ? r.status === 200 : r.status === 409 && meta().rounds.length === 3, r.body.error);
-  if (meta().rounds.length === 3) await sendNotes(id, 'one more, with a moustache', true, recipe);
+  if (meta().rounds.length === 3) await sendNotes(id, 'one more, with a moustache', 3, true, recipe);
   handIn(4, { schema: 2 });
   v = (await workshopView(id))!;
   check('a sheet newer than this page reads: said, its checks from the record', v.versions[0].v === 4 && /newer version of the tools/.test(v.versions[0].sheetProblem ?? '') && !v.versions[0].items && !!v.versions[0].gatesFromRecord);
@@ -244,7 +276,7 @@ async function main(): Promise<void> {
   check('…it is under the discarded ones', !l.models.some((m) => m.id === id) && l.discarded.some((m) => m.id === id));
   const said = spawnSync(pythonBin(), [path.join(STUDIO, 'tools', 'blender', 'model.py'), 'check', id], { cwd: STUDIO, encoding: 'utf8', env: process.env }).stdout;
   check('…model.py finds nothing wrong with its meta.json, only the picture changed above', said.includes('v1/review/front.png: changed') && !said.includes('meta.json:'), said);
-  await refused('…notes on it', () => sendNotes(id, 'x', true, recipe), 409, 'bring it back first');
+  await refused('…notes on it', () => sendNotes(id, 'x', 4, true, recipe), 409, 'bring it back first');
   check('…approving it is refused until it is back', (await press('approve', { v: 3 })).status === 409);
   r = await press('delete', {});
   check('…its files stay: an approved version may be in a film', r.status === 409 && /a film may use/.test(r.body.error ?? '') && r.body.view === undefined && existsSync(path.join(dir, 'v2')), r);
@@ -263,12 +295,18 @@ async function main(): Promise<void> {
 
   // ---- an approval made around the button
   await approveModel(id, 3, new Writer('test', (x) => x));
-  check('an approval in meta.json that no press made: named on the page', (await workshopView(id))!.withoutClick.join() === '2,3');
+  v = (await workshopView(id))!;
+  check('an approval that no press made: v3 is not ready, v2 keeps its click', v.preset?.v === 3 && v.preset.ready === false && v.versions.filter((x) => x.noClick).map((x) => x.v).join() === '3');
 
-  check('…confirming needs a page\'s headers too, and is logged when it has none', (await press('confirm', { v: 3 }, {})).status === 403 && log().at(-1)!.decision === 'refused');
-  check('…and a version that is approved', (await press('confirm', { v: 1 })).status === 409);
-  r = await press('confirm', { v: 3 });
-  check('the owner says it was theirs: logged, the model as it was', r.body.view?.withoutClick.join() === '2' && log().at(-1)!.decision === 'confirmed' && meta().approvals.length === 2, r);
+  // ---- the Modeler's job, and a broken model
+  put(path.join(models, 'grumpy-baker-9', 'meta.json'), { ...meta(), id: 'grumpy-baker-9' });
+  check('the Modeler\'s job is told by the id, and by the name alone only while one model has it', v.jobs.join('|') === 'modeler · Grumpy Baker · grumpy-baker|modeler · Grumpy Baker' && (await workshopView(id))!.jobs.join('|') === 'modeler · Grumpy Baker · grumpy-baker');
+  const { at: _at, ...noTime } = meta().rounds[0];
+  void _at;
+  put(path.join(models, 'grumpy-baker-9', 'meta.json'), { ...meta(), id: 'grumpy-baker-9', rounds: [noTime] });
+  put(path.join(models, 'broken', 'meta.json'), '{');
+  l = await workshopList();
+  check('models that cannot be read are named, and the others are as they were', l.unreadable.join() === 'broken,grumpy-baker-9' && l.models.some((m) => m.id === id), l.unreadable);
 
   // ---- the file route
   const get = async (f: string) => (await scoped(() => file.GET(new Request(`http://localhost:8800/api/workshop/${id}/file?f=${encodeURIComponent(f)}`), { params: Promise.resolve({ id }) } as never))).status;

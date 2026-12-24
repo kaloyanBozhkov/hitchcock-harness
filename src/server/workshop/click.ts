@@ -1,13 +1,14 @@
 // The owner's own click. Every button of the Workshop is theirs, approving above all, and Alma runs on the same Mac with
 // permissions off. Three things stand between her and an approval, none of them a wall:
 //  1. a request of the Workshop's buttons must carry what a browser puts on a page's own fetch, Sec-Fetch-Site:
-//     same-origin and Sec-Fetch-Mode: cors, which no page can set. This only deters: curl can send both;
+//     same-origin, Sec-Fetch-Mode: cors, and the app's own address as its Origin, none of which a page can set. This only
+//     deters: curl can send them;
 //  2. a hook on her shell, her writes and her browser tools refuses such a call, and any write to a model's meta.json
-//     (scripts/workshop-approve-hook.py, on every start: claude/almaSettings.ts);
+//     (scripts/workshop-approve-hook.py: claude/almaSettings.ts);
 //  3. every press of Approve, let through or refused, is a line here with the headers it came with
 //     (harness/workshop-approvals.jsonl), written before the approval is made: one that cannot be written down is not
-//     made. The page then says so of an approval in meta.json that no line here stands behind, and the owner can say
-//     it was theirs (a `confirmed` line: a library brought from another computer, a harness folder made anew).
+//     made. An approval in meta.json that no line here stands behind is not ready for a film (ready.ts), and approving
+//     that version once more, with the same button and the same checks, is what makes it so.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { claudeConfig } from '../claude/config';
@@ -16,7 +17,10 @@ export const approvalsLog = (): string => path.join(claudeConfig().harnessDir, '
 
 /** Why a request is not a click on the app's own page; undefined when it reads as one. */
 export function notAClick(headers: Headers): string | undefined {
-  if (headers.get('sec-fetch-site') === 'same-origin' && headers.get('sec-fetch-mode') === 'cors') return undefined;
+  let from: string | undefined;
+  try { from = new URL(headers.get('origin') ?? '').host; } catch { from = undefined; }
+  const own = !!from && [headers.get('host'), headers.get('x-forwarded-host')].includes(from);
+  if (own && headers.get('sec-fetch-site') === 'same-origin' && headers.get('sec-fetch-mode') === 'cors') return undefined;
   return 'This is the owner’s own button: it works only from the Workshop page, in a browser';
 }
 
@@ -27,8 +31,8 @@ export function originOf(headers: Headers): Record<string, string> {
 }
 
 /** `clicked`: let through (written before the approval is made); `refused`: not a click; `not made`: a click the model
- *  could not take (no such version, already approved); `confirmed`: the owner stands behind an approval already there. */
-export interface ApprovalLine { at: string; model: string; v: number | null; decision: 'clicked' | 'confirmed' | 'refused' | 'not made'; why?: string; origin: Record<string, string> }
+ *  could not take (no such version, already approved, changed files). */
+export interface ApprovalLine { at: string; model: string; v: number | null; decision: 'clicked' | 'refused' | 'not made'; why?: string; origin: Record<string, string> }
 
 export async function logApproval(line: Omit<ApprovalLine, 'at'>): Promise<void> {
   const file = approvalsLog();
@@ -44,9 +48,9 @@ export async function clicks(): Promise<ApprovalLine[]> {
   for (const l of text.split('\n')) {
     let x: ApprovalLine | null;
     try { x = JSON.parse(l) as ApprovalLine | null; } catch { continue; }
-    if (x?.decision === 'clicked' || x?.decision === 'confirmed') out.push(x);
+    if (x?.decision === 'clicked') out.push(x);
     else if (x?.decision === 'not made') {
-      const i = out.findLastIndex((c) => c.decision === 'clicked' && c.model === x.model && c.v === x.v);
+      const i = out.findLastIndex((c) => c.model === x.model && c.v === x.v);
       if (i >= 0) out.splice(i, 1);
     }
   }
@@ -56,17 +60,9 @@ export async function clicks(): Promise<ApprovalLine[]> {
 /** How long after its press an approval may be stamped (the version's files are summed in between). */
 const WITHIN_MS = 120_000;
 
-/** The approvals of a model that no press here stands behind: each press of Approve vouches for one, made right after it;
- *  a confirmation for every one of its version made before it. */
+/** The versions of a model with an approval that no press here stands behind. A press of Approve stands behind the
+ *  approval it made, and behind any earlier one of the same version: the owner looked at that version and said yes. */
 export function withoutClick(model: string, approvals: { v: number; at: string }[], pressed: ApprovalLine[]): number[] {
   const mine = pressed.filter((c) => c.model === model);
-  const left = mine.filter((c) => c.decision === 'clicked');
-  return approvals.flatMap((a) => {
-    if (mine.some((c) => c.decision === 'confirmed' && c.v === a.v && Date.parse(c.at) >= Date.parse(a.at))) return [];
-    // the approval's time is in whole seconds
-    const i = left.findIndex((c) => c.v === a.v && Date.parse(a.at) - Date.parse(c.at) > -1000 && Date.parse(a.at) - Date.parse(c.at) < WITHIN_MS);
-    if (i < 0) return [a.v];
-    left.splice(i, 1);
-    return [];
-  });
+  return [...new Set(approvals.filter((a) => !mine.some((c) => c.v === a.v && Date.parse(c.at) > Date.parse(a.at) - WITHIN_MS)).map((a) => a.v))];
 }

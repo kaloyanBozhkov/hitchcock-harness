@@ -1,18 +1,17 @@
 // POST /api/workshop/<id>/<button> → {view, untold?} (src/server/workshop/actions.ts):
-//   approve {v} · confirm {v} (an approval with no click behind it was the owner's) · notes {text, more?} · again · discard · restore · delete → {deleted: true}
+//   approve {v} · notes {text, v, more?} · again · discard · restore · delete → {deleted: true}
 // Each is the owner's own click: 403 unless the request carries what a browser puts on a page's own fetch
 // (workshop/click.ts). A press of approve is logged with where it came from, let through or refused.
 import { connection } from 'next/server';
 import { isMock } from '@/fixtures/mock';
-import { approve, askAgain, confirmApproval, discard, remove, sendNotes, type Done } from '@/server/workshop/actions';
+import { approve, askAgain, discard, remove, sendNotes, type Done } from '@/server/workshop/actions';
 import { logApproval, notAClick, originOf } from '@/server/workshop/click';
 import { failure } from '@/server/workshop/failure';
 
 type Act = (id: string, body: Record<string, unknown>, headers: Headers) => Promise<Done | { deleted: true }>;
 const ACTS: Record<string, Act> = {
   approve: (id, b, headers) => approve(id, b.v, headers),
-  confirm: (id, b, headers) => confirmApproval(id, b.v, headers),
-  notes: (id, b) => sendNotes(id, typeof b.text === 'string' ? b.text : '', b.more === true),
+  notes: (id, b) => sendNotes(id, typeof b.text === 'string' ? b.text : '', b.v, b.more === true),
   again: (id) => askAgain(id),
   discard: (id) => discard(id, true),
   restore: (id) => discard(id, false),
@@ -27,7 +26,7 @@ export async function POST(req: Request, { params }: RouteContext<'/api/workshop
   const body = ((await req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
   const no = notAClick(req.headers);
   if (no) {
-    if (act === 'approve' || act === 'confirm') await logApproval({ model: id.slice(0, 200), v: typeof body.v === 'number' ? body.v : null, decision: 'refused', why: no, origin: originOf(req.headers) }).catch(() => undefined);
+    if (act === 'approve') await logApproval({ model: id.slice(0, 200), v: typeof body.v === 'number' ? body.v : null, decision: 'refused', why: no, origin: originOf(req.headers) }).catch(() => undefined);
     return Response.json({ error: no }, { status: 403 });
   }
   if (isMock()) return Response.json({ error: 'the sample server changes no models' }, { status: 409 });

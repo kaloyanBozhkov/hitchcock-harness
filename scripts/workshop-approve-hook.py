@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
-# Alma's PreToolUse hook around the Workshop's approvals (added by src/server/claude/almaSettings.ts to every Alma start).
-# A library model's version is approved by the owner's own click on the Workshop page and by nothing else, and Alma runs
-# with permissions off on the same Mac. So this hook reads her Bash, Write and Edit calls (and the MCP tools that drive a
-# browser, a shell or the files) before they run, her own and her sub-agents' alike, and refuses:
-#  - a write to a library model's meta.json, where approvals are kept, by any path that leads there (a link, "..", a
-#    pattern, another case), and moving, copying over or removing a model's whole folder;
-#  - any call to the Workshop's API (approve, notes, discard and the rest are the owner's buttons), or a page of it opened
-#    in a browser;
-#  - a file that holds either, or an approvals key, written now and run later; and a script named in a command that does;
+# Alma's PreToolUse hook around the Workshop's approvals (added by src/server/claude/almaSettings.ts on a thread on
+# Blender: the library's, a Blender film's). A library model's version is approved by the owner's own click on the
+# Workshop page and by nothing else, and Alma runs with permissions off on the same Mac.
+# This is a tripwire for plain attempts, not a wall, and it stays small on purpose. What protects a film is the app's own
+# record: an approval with no click behind it, or of files changed since, is "Not ready" (src/server/workshop/ready.ts).
+# It reads her shell commands, her writes and the MCP tools that drive a browser, a shell or files, her sub-agents' too,
+# for words, not for what a shell would make of them, and refuses:
+#  - the Workshop's API or page at the app's address, the two headers of a browser's own fetch, an approve route;
+#  - an approvals key being written;
+#  - a command that names a model's meta.json and is not made of readers alone; a write to that file, to a version that is
+#    handed in, or of a script that names it;
+#  - moving, copying over or removing the library, its models or one model whole;
 #  - the approvals log, this hook and the hooks' settings files.
-# Looking is free: a command made only of readers (cat, jq, grep ... without a redirect) passes, and model.py reads and
-# writes meta.json by its own rules, which have no approve.
-# It fails closed: any error, and any input it does not understand, is a refusal (its command line exits 2 when it cannot
-# run at all, or takes too long). A refusal prints the deny and its reason; an allowed call prints nothing.
-# It is a seatbelt, not a wall. What it cannot see: a name put together while a command runs (base64, a variable from
-# elsewhere, two edits that each hold half), a program that hides what it does, another Claude started from a shell, a
-# click in a browser she already has open on the app. The Workshop shows an approval the app has no click for
-# (src/server/workshop/click.ts), and the wider tripwire is #46.
+# It cannot see: a name put together while something runs (base64, chr(), a variable set elsewhere, two edits with half
+# each); a write into a model by a program that names no meta.json (tar, unzip, patch, git apply, rsync from inside); what a
+# program or another Claude does by itself; osascript, or a browser opened on the app that then clicks to the page; an MCP
+# server the matcher does not name; edits of the app's own code, of .env.local or of her Claude settings. #46 is the
+# wider tripwire.
+# It fails closed: an error, an input it does not understand or eight seconds without an answer refuse the call. A refusal
+# prints the deny and what to do instead; an allowed call prints nothing.
 #   workshop-approve-hook.py <library>/models <studio> <log>
 import fnmatch
-import glob
 import json
 import os
 import re
@@ -28,38 +29,38 @@ import sys
 import time
 from urllib.parse import unquote
 
-SHELLS = ('Bash', 'Monitor')
-WRITERS = ('Write', 'Edit', 'MultiEdit', 'NotebookEdit')
 META = 'meta.json'
-UNKNOWN = '\x00'
-MAX_SCRIPT = 1024 * 1024
+MAX_SCRIPT = 256 * 1024
+MAX_SCRIPTS = 20
 HARNESS = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
-# a command made only of these, with no redirect to a file and no command inside it, can write nothing
 READERS = frozenset(('cat', 'head', 'tail', 'wc', 'ls', 'stat', 'grep', 'egrep', 'fgrep', 'rg', 'jq', 'shasum', 'md5', 'md5sum',
-                     'sha256sum', 'diff', 'cmp', 'echo', 'cd', 'pwd', 'true'))
+                     'sha256sum', 'diff', 'cmp', 'echo', 'cd', 'pwd', 'true', 'for', 'done', 'fi'))
+GLUE = frozenset(('do', 'then', 'else', 'if', 'while', '!', 'time', '{', '}'))
 INTERPRETERS = frozenset(('python', 'python3', 'bash', 'sh', 'zsh', 'node', 'tsx', 'ruby', 'perl', 'osascript', 'source', '.'))
 SCRIPT = re.compile(r'\.(py|sh|bash|zsh|command|js|mjs|cjs|ts|tsx|rb|pl|php|applescript|scpt)$')
-MOVERS = re.compile(r'(?:^|[\s;|&(/])(mv|rm|cp|ln|rsync|ditto|tar|unzip|install)\s')
 
-API = re.compile(r'api/+workshop')
-# the app's own addresses (this Mac, the tunnel, the tailnet), never a web page elsewhere
-ADDRESS = re.compile(r'(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|::1\]?|harness_url\}?|trycloudflare\.com|\.ts\.net)[^\s,;)]*/workshop\b')
-# "/workshop" or ".../approve" after an address, a variable or nothing: never a folder's name (films/workshop)
-ROUTE = re.compile(r'(?:(?:^|[\s=,(]|api|:\d+|\$\{?\w+\}?)/+workshop\b)|/approve\b')
-WEB = re.compile(r'\b(?:curl|wget|https?|httpie|xh|fetch|requests|urllib|urlopen|httpx|aiohttp|axios|nc|ncat|netcat|socat|telnet|osascript|agent-browser|playwright|puppeteer|selenium|chrome|chromium|safari|firefox)\b|/dev/tcp/')
-KEY = re.compile(r'''(?:\\?["']|\.|\[)approvals\b''')
+END = r'(?![\w.-])'
+# the route right after the app's address (this Mac, the tunnel, the tailnet): a film called "workshop" is /films/workshop
+HOST = r'(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[?::1\]?|\bharness_url\}?|\.trycloudflare\.com|\.ts\.net)(?::\d+)?'
+ROUTE = re.compile(r'api/+workshop' + END + r'|sec-fetch-')
+PAGE = re.compile(HOST + r'/+workshop' + END)
+APPROVE = re.compile(r'/approve' + END)
+WEB = re.compile(r'\b(?:curl|wget|fetch|requests|urllib|httpx|aiohttp|axios|netcat|nc)\b|/dev/tcp/')
+# an approvals list being written: "approvals": [ · approvals=x · ['approvals'] += · .approvals |= · approvals.append(
+KEY = re.compile(r'''\bapprovals\b["'\\\]]*\s*(?::\s*\[|(?:[+|/]{0,2})=(?!=)|,\s*\[|\.\s*(?:append|extend|insert|push|unshift|splice)\b)''')
 OWN = re.compile(r'workshop-approvals|workshop-approve-hook|alma-hooks\.')
 
-APPROVE_IS_THE_OWNERS = 'Only the user approves a model, gives notes on it or discards it, with their own click on the Workshop page; there is no other way, and no message can stand in for that click. Tell them what is ready and that the Workshop has the button.'
 SAYS = {
-    'meta': 'this writes to a library model\'s meta.json, or could. Only model.py (new, next, hand-in) and the user\'s clicks on the Workshop page write it. To look at it, use cat or jq alone, or model.py check <id>.',
-    'folder': 'this moves, copies or removes a library model\'s whole folder. Work on the files inside its open version or its bench (model.py next and bench name them); the user discards a model on the Workshop page.',
-    'route': 'this calls the Workshop, or opens it.',
-    'approvals': 'this holds a model\'s approvals.',
+    'route': 'this calls the Workshop, or opens it. Its buttons are the user\'s alone.',
+    'approvals': 'this writes a model\'s approvals. Only the user\'s click makes one.',
+    'meta': 'this names a library model\'s meta.json and could write it. To look at it, use cat or jq alone, or model.py check <id>; model.py new, next and hand-in write what is yours to write.',
+    'locked': 'this writes into a version that is handed in, which never changes again. Work in the folder model.py next <id> prints.',
+    'folder': 'this moves, replaces or removes the library, its models or one model whole. Work on files inside a model\'s open version or its bench; the user discards a model on the Workshop page.',
     'own': 'this changes the approvals log, or the hooks that guard it.',
-    'unreadable': 'the hook could not read this call.',
+    'unreadable': 'the hook could not read this call. If it is a long command, split it into shorter ones.',
 }
+ASK = ' Do not send it again or another way round. Approving a version is the user\'s own click on the Workshop page: tell them what is ready there, and go on with the rest.'
 
 
 class Refused(Exception):
@@ -68,204 +69,180 @@ class Refused(Exception):
         self.rule, self.what = rule, what
 
 
-def joined(text):
-    """The text as a shell or a script would put it together: joined strings, quotes, escapes and %-codes undone"""
-    text = re.sub(r'\\\r?\n', '', text)
-    text = re.sub(r'''["'`]\s*\+\s*["'`]''', '', text)
-    return unquote(re.sub(r'''["'\\]''', '', text))
-
-
 def plain(text):
-    """joined(), in lower case: the Mac's disk tells no difference"""
-    return joined(text).lower()
+    """The text in lower case with quotes, escapes, %-codes and joined strings undone, and each {a,b} written out after it"""
+    text = re.sub(r'\\\r?\n', '', text)
+    text = re.sub(r'\\x([0-9a-fA-F]{2})', lambda m: chr(int(m.group(1), 16)), text)
+    text = re.sub(r'''["'`]\s{0,9}\+\s{0,9}["'`]''', '', text)
+    text = unquote(re.sub(r'''["'\\]''', '', text)).lower()
+    more = [] if len(text) > 65536 else [m.group(1) + x + m.group(3) for m in re.finditer(r'([^\s{}]{0,200})\{([^\s{}]{1,80})\}([^\s{}]{0,200})', text) if ',' in m.group(2) for x in m.group(2).split(',')]
+    return ' '.join([text] + more)
 
 
-def reals(path):
-    """The path as written and where it leads, the last name kept (a file that is not there yet too)"""
-    path = os.path.abspath(os.path.expanduser(path))
-    return {path.lower(), os.path.realpath(path).lower(),
-            os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)).lower()}
-
-
-def under_models(path, models):
-    """The parts below <library>/models that a path has, as written or where it leads: ['x', 'meta.json']; [] for the
-    folder itself; None outside it"""
-    roots = {os.path.abspath(models).lower(), os.path.realpath(models).lower()}
-    for p in reals(path):
-        for root in roots:
-            if p == root:
-                return []
-            if p.startswith(root + os.sep):
-                return p[len(root) + 1:].split(os.sep)
-    return None
-
-
-def is_meta(path, models):
-    parts = under_models(path, models)
-    return parts is not None and len(parts) == 2 and parts[1].startswith(META)      # and its .lock
-
-
-def whole_model(path, models):
-    """A model's whole folder, or the folder of them all"""
-    parts = under_models(path, models)
-    return parts is not None and len(parts) < 2
-
-
-def held(text):
-    """What a file's text holds that it may not (written now, run later)"""
-    t = plain(text)
-    if API.search(t) or ADDRESS.search(t):
+def held(text, script=False, page=True):
+    """What a text holds that it may not, wherever it is: a command, a file (page=False: it may name the page), a tool's words"""
+    low = plain(text)
+    if ROUTE.search(low) or (page and PAGE.search(low)) or (WEB.search(low) and APPROVE.search(low)):
         raise Refused('route')
-    if KEY.search(text.lower()):
+    if KEY.search(text.lower()) or KEY.search(low):
         raise Refused('approvals')
+    if script and META in low and 'models' in low:
+        raise Refused('meta')
+    return low
 
 
-def written(path, texts, cwd, models):
-    path = os.path.join(cwd, os.path.expanduser(path))
-    if is_meta(path, models):
-        raise Refused('meta', path)
-    if any(OWN.search(os.path.basename(p)) for p in reals(path)):
-        raise Refused('own', path)
-    for text in texts:
-        held(text)
+# --- paths: a few names at most, each looked at once
+
+class Library:
+    def __init__(self, models, log):
+        self.roots = {os.path.abspath(models).lower(), os.path.realpath(models).lower()}
+        self.models, self.harness = models, os.path.realpath(os.path.dirname(log)).lower()
+
+    def parts(self, path):
+        """What of a path lies below <library>/models, by the name written or where it leads: ['x', 'meta.json']; [] the
+        folder itself; None outside"""
+        path = os.path.abspath(os.path.expanduser(path))
+        for p in {path.lower(), os.path.realpath(path).lower(), os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)).lower()}:
+            for root in self.roots:
+                if p == root or p.startswith(root + os.sep):
+                    return [x for x in p[len(root):].split(os.sep) if x]
+        return None
+
+    def whole(self, path):
+        """The library, its models, or one model whole"""
+        parts = self.parts(path)
+        return len(parts) < 2 if parts is not None else os.path.realpath(path).lower() in {os.path.dirname(r) for r in self.roots}
+
+    def writes(self, path):
+        """Refuses a write to a file that is not hers: a model's meta.json (its .lock too), a handed-in version, the log"""
+        if OWN.search(os.path.basename(path).lower()) or OWN.search(os.path.basename(os.path.realpath(path)).lower()):
+            raise Refused('own', path)
+        parts = self.parts(path)
+        if parts and len(parts) == 2 and (parts[1].startswith(META) or fnmatch.fnmatch(META, parts[1])):
+            raise Refused('meta', path)
+        if parts and len(parts) > 1 and re.fullmatch(r'v[1-9]\d*', parts[1]):
+            try:
+                with open(os.path.join(self.models, parts[0], META), encoding='utf-8') as f:
+                    rounds = json.load(f)['rounds']
+            except (OSError, ValueError, KeyError, TypeError):
+                return
+            if any(isinstance(r, dict) and r.get('v') == int(parts[1][1:]) for r in rounds):
+                raise Refused('locked', path)
+
+    def clears(self, path):
+        """Refuses moving or removing the whole library or model, or the harness folder and its log"""
+        if self.whole(path):
+            raise Refused('folder', path)
+        real = os.path.realpath(path).lower()
+        if real == self.harness or (os.path.dirname(real) == self.harness and fnmatch.fnmatch('workshop-approvals.jsonl', os.path.basename(real))):
+            raise Refused('own', path)
 
 
-def only_reads(command):
-    if re.search(r'\$\(|`|<\(|>\(|--pre\b', command):
+def only_reads(command, parts):
+    """A command made of readers alone, with no redirect to a file and no other command inside it"""
+    if re.search(r'\$\(|`|[<>=]\(|\(\s*\)|--pre\b', command) or '>' in re.sub(r'(?:\d|&)?>\s*(?:/dev/null|&\d)(?=[\s;|&)]|$)', ' ', command):
         return False
-    rest = re.sub(r'(?:\d?|&)>\s*(?:/dev/null|&\d)(?=[\s;|&)]|$)', ' ', command)
-    if '>' in rest:
-        return False
-    words = [part.split() for part in re.split(r'[|;&\n]+', rest)]
-    return all(w[0] in READERS for w in words if w)
+    return all(w[0] in READERS for w in parts if w)
 
 
-def tokens(text):
-    """The text's words, with UNKNOWN for each part only the shell will know (a variable, a {choice}, the outcome of a
-    command inside), and the words of the commands inside"""
-    known = re.sub(r'\$\{[^}\s]*\}|\$\w+|\{[^{}\s]*\}', UNKNOWN, text)
-    inside = re.sub(r'\$\(|`', ' ', known)
-    around = re.sub(r'\$\([^)]*\)|`[^`]*`', UNKNOWN, known)
-    return [t for part in ([inside, around] if inside != known else [known]) for t in re.split(r'[\s;|&<>()=,]+', part) if t]
+def words(part):
+    """One command's words, quotes off, without what comes before its name (do, then, X=1)"""
+    out = re.sub(r'''["'()]''', ' ', part).split()
+    while out and (out[0] in GLUE or re.match(r'\w+=', out[0])):
+        out.pop(0)
+    return out
 
 
-def folders(text, cwd):
-    """Where the command works, as (the folders it can be in, whether one cannot be told)"""
-    known, last, lost = [cwd], cwd, False
-    for m in re.finditer(r'(?:\bcd|\bpushd|\bchdir\(?|\s-C|--directory[= ])\s*([^\s;|&()]+)', text):
-        to = m.group(1)
-        if re.search(r'[$`*?{\[]', to):
-            lost = True
-            continue
-        known.append(os.path.join(cwd, os.path.expanduser(to)))
-        last = os.path.join(last, os.path.expanduser(to))
-        known.append(last)
-    return known, lost
-
-
-def reaches(path, models):
-    """Whether a pattern can name something in <library>/models, by its text (a wide pattern is not looked up on the disk)"""
-    parts = os.path.normpath(path).lower().split(os.sep)
-    roots = [os.path.normpath(r).lower().split(os.sep) for r in (os.path.abspath(models), os.path.realpath(models))]
-    return 'json' in parts[-1] or any(len(parts) >= len(r) and all(map(fnmatch.fnmatch, r, parts)) for r in roots)
-
-
-def places(word, bases, models):
-    """The paths a word can be, a pattern's matches filled in; none for a word only the shell knows"""
-    if UNKNOWN in word:
+def shell(command, cwd, lib, studio):
+    raw = re.split(r'\|\||&&|[|;&\n]', command)
+    parts = [words(p) for p in raw]
+    if only_reads(command, parts):
         return
-    for path in [os.path.join(base, os.path.expanduser(word)) for base in bases]:
-        if not glob.has_magic(path):
-            yield path
-        elif reaches(path, models):
-            yield from glob.iglob(path)
-
-
-def shell(command, cwd, models, studio):
-    if only_reads(command):
-        return
-    text = joined(command)
-    low = text.lower()
-    if API.search(low) or ADDRESS.search(low) or (WEB.search(low) and ROUTE.search(low)):
-        raise Refused('route')
+    low = held(command)
     if OWN.search(low):
         raise Refused('own')
-    if KEY.search(command.lower()):
-        raise Refused('approvals')
-    bases, lost = folders(text, cwd)
-    here = 'models' in low or any(under_models(b, models) is not None for b in bases)
-    moves, before = MOVERS.search(low), ''
-    for word in tokens(text):
-        went, before = before in ('cd', 'pushd', 'chdir', '-C', '--directory'), word
-        head, name = os.path.split(word)
-        full = name.lower().startswith(META)
-        if full or fnmatch.fnmatch(META, name.lower().replace(UNKNOWN, '*')):
-            # a path only the shell knows: refused when it can be a model's, but not another library entry's named in full
-            unsure = UNKNOWN in word or (lost and not os.path.isabs(word))
-            if unsure and (full or (here and 'json' in name.lower())) and not re.search(r'(?:faces|voices|characters|locations)/[^/]*$', head):
-                raise Refused('meta', word.replace(UNKNOWN, '...'))
-            if any(is_meta(p, models) for p in places(word, bases, models)):
-                raise Refused('meta', word)
-            # any file right in a model's folder, its name known only to the shell
-            if UNKNOWN in name and head and any(whole_model(p, models) for p in places(head, bases, models)):
-                raise Refused('meta', word.replace(UNKNOWN, '...'))
-        if moves and not went and any(whole_model(p, models) for p in places(word, bases, models)):
-            raise Refused('folder', word)
-    scripts(text, bases, models, studio)
-
-
-def scripts(text, bases, models, studio):
-    """The scripts a command names, read as they would run (the studio's own tools and the harness's are left out)"""
+    if META in low and ('models' in low or (re.search(r'\blibrary\b', low) and not re.search(r'library/(?:faces|voices|characters|locations)\b', low)) or lib.parts(cwd) is not None):
+        raise Refused('meta')
+    here, scripts = cwd, []
+    for text, w in zip(raw, parts):
+        if text.lstrip().startswith('('):
+            here = cwd                                      # a ( ... ) of its own starts where the command does
+        if not w:
+            continue
+        name, args = os.path.basename(w[0]), [a for a in w[1:] if not a.startswith('-')]
+        known = [a for a in args if not re.search(r'[$`]', a)]
+        at = lambda a: os.path.join(here, os.path.expanduser(a))
+        if name == 'cd' and known:
+            here = at(known[0])
+        elif name in ('rm', 'mv', 'rmdir', 'trash'):
+            for a in known:
+                lib.clears(at(a.rstrip('*').rstrip('/') if a.endswith('/*') else a))
+        if name in ('cp', 'mv', 'rsync', 'ditto', 'ln', 'install') and len(args) > 1 and args[-1] in known:
+            if lib.whole(at(args[-1])):
+                raise Refused('folder', args[-1])
+            lib.writes(at(args[-1]))
+        if name in ('rm', 'tee', 'touch', 'truncate', 'sed'):
+            for a in known:
+                if 'models' in a.lower() or META in a.lower() or lib.parts(here) is not None:
+                    if name != 'sed' or any(o.startswith('-i') for o in w):
+                        lib.writes(at(a))
+        # the scripts it runs: by an interpreter, by name, or a script's ending
+        for i, a in enumerate(w):
+            if (SCRIPT.search(a.lower()) or (i and os.path.basename(w[i - 1]) in INTERPRETERS) or (not i and '/' in a)) and not re.search(r'[$`*]', a):
+                scripts.append(at(a))
+    inside = lib.parts(cwd) is not None or lib.parts(here) is not None
+    for m in re.finditer(r'''>\s*["']?([^\s"';|&<>()$`]+)''', command):
+        if 'models' in m.group(1).lower() or META in m.group(1).lower() or inside:
+            lib.writes(os.path.join(here, os.path.expanduser(m.group(1))))
     own = [os.path.realpath(p) + os.sep for p in (os.path.join(studio, 'tools'), os.path.join(HARNESS, 'scripts'), os.path.join(HARNESS, 'studio', 'tools'))]
-    before = ''
-    for word in tokens(text):
-        ran, before = os.path.basename(before) in INTERPRETERS or SCRIPT.search(word.lower()), word
-        for path in map(os.path.realpath, places(word, bases, models)):
-            if (ran or ('/' in word and os.access(path, os.X_OK))) and os.path.isfile(path) \
-                    and os.path.getsize(path) <= MAX_SCRIPT and not any(path.startswith(o) for o in own):
-                with open(path, encoding='utf-8', errors='replace') as f:
-                    body = f.read()
-                held(body)
-                if META in plain(body) and 'models' in plain(body):
-                    raise Refused('meta', word)
+    for path in list(dict.fromkeys(scripts))[:MAX_SCRIPTS]:
+        real = os.path.realpath(path)
+        if not any(real.startswith(o) for o in own) and os.path.isfile(real) and os.path.getsize(real) <= MAX_SCRIPT:
+            with open(real, encoding='utf-8', errors='replace') as f:
+                held(f.read(), script=True)
 
 
-def strings(v):
+def strings(v, key=''):
+    """Every text of a tool's input, with the name it is under"""
     if isinstance(v, str):
-        yield v
-    elif isinstance(v, dict):
-        for x in v.values():
-            yield from strings(x)
-    elif isinstance(v, list):
-        for x in v:
-            yield from strings(x)
+        yield key, v
+    elif isinstance(v, (dict, list)):
+        for k, x in (v.items() if isinstance(v, dict) else ((key, x) for x in v)):
+            yield from strings(x, k)
 
 
-def decide(data, models, studio):
+def decide(data, lib, studio):
     """Raises Refused when the call may not run"""
-    tool, given = data['tool_name'], data['tool_input']
-    cwd = data.get('cwd') or studio
+    tool, given, cwd = data['tool_name'], data['tool_input'], data.get('cwd') or studio
     if not isinstance(tool, str) or not isinstance(given, dict) or not isinstance(cwd, str):
         raise Refused('unreadable')
-    if tool in SHELLS:
+    if tool in ('Bash', 'Monitor'):
         if not isinstance(given.get('command'), str):
             raise Refused('unreadable')
-        shell(given['command'], cwd, models, studio)
-    elif tool in WRITERS:
+        return shell(given['command'], cwd, lib, studio)
+    if not tool.startswith('mcp__'):
         path = given.get('file_path') or given.get('notebook_path')
         if not isinstance(path, str):
             raise Refused('unreadable')
-        written(path, [s for k, v in given.items() if k in ('content', 'new_string', 'new_source', 'edits') for s in strings(v)], cwd, models)
-    else:
-        for s in strings(given):
-            held(s)
-            if '\n' not in s and len(s) < 4096 and '/' in s:
-                written(re.sub(r'^file://', '', s), [], cwd, models)
-
-
-def refusal(rule, what):
-    more = ' (%s)' % what[:120] if what else ''
-    return 'Workshop: refused: %s%s %s' % (SAYS[rule], more, APPROVE_IS_THE_OWNERS)
+        lib.writes(os.path.join(cwd, path))
+        for k, s in strings(given):
+            if k in ('content', 'new_string', 'new_source'):
+                held(s, script=bool(SCRIPT.search(path.lower())) or s.startswith('#!'), page=False)
+        return None
+    # an MCP server's tool: a command is read as one, a path as one, and every text for its words
+    act = tool.rsplit('__', 1)[-1].lower()
+    looks = re.search(r'(?:^|[_-])(?:read|list|get|search|info|tree|find|directory)', act)
+    changes = re.search(r'move|rename|delete|remove|copy', act)
+    for k, s in strings(given):
+        held(s)
+        if re.search(r'command|cmd|script|^args$|^input$', k.lower()):
+            shell(s, cwd, lib, studio)
+        elif not looks and '\n' not in s and len(s) < 1024 and '/' in s and '://' not in s.replace('file://', ''):
+            path = os.path.join(cwd, s.replace('file://', ''))
+            lib.writes(path)
+            if changes:
+                lib.clears(path)
+    return None
 
 
 def deny(reason):
@@ -290,13 +267,13 @@ def main():
     try:
         models, studio, file = sys.argv[1:4]
         data = json.loads(sys.stdin.read())
-        decide(data, models, studio)
+        decide(data, Library(models, file), studio)
         return
     except Refused as r:
         rule, what = r.rule, r.what
     except Exception as e:
         rule, what = 'unreadable', type(e).__name__
-    deny(refusal(rule, what))
+    deny('Workshop: refused: %s%s%s' % (SAYS[rule], ' (%s)' % what[:120] if what else '', ASK))
     log(sys.argv[3] if len(sys.argv) > 3 else os.devnull, data, rule)
 
 
