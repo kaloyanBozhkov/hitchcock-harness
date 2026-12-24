@@ -193,12 +193,15 @@ def phrases(words):
 # ---------------------------------------------------------------- the arm and what it must stay out of (body coords)
 def regions(P):
     """(torso, legs, head): each dict(c, half, back, n): a rounded box round c (its half sizes; back: its y half behind c; n: how
-    square, 2 an ellipsoid; chest: the torso's front gets shallower from this height, to this much of it at the neck) from the figure's extents, else from its grey parts"""
+    square, 2 an ellipsoid; chest: from this height to the neck's its front gets shallower, to this much of it, and an
+    egg's sides narrower, to the shoulders) from the figure's extents, else from its grey parts"""
     B = body.bones(P); E = P.get('extents'); n = 6 if P.get('rigid') else 2.4
     hip, neck = B['hips'][0], B['spine'][1]; cy = (hip[1] + neck[1]) / 2; mid = (hip[2] + neck[2]) / 2
     ey = {k: max(E['spine'][k], E['hips'][k]) for k in ('front', 'back', 'left', 'right')} if E else \
         dict(front=body.BODY['chest'][1], back=body.BODY['chest'][1], left=body.BODY['chest'][0], right=body.BODY['chest'][0])
-    torso = dict(chest=(hip[2] + 0.65 * (neck[2] - hip[2]), 1.0 if P.get('rigid') else 0.72, neck[2]), c=(0.0, cy, mid), half=(max(ey['left'], ey['right']), ey['front'], (neck[2] - hip[2]) / 2 * 1.25), back=ey['back'], n=n)
+    wide, deep = max(ey['left'], ey['right']), ey['front']
+    if E: wide, deep = max(wide, P['half_width']), max(deep, 0.9 * P['half_depth'])     # (a chibi's belly may be no bone's most)
+    torso = dict(chest=(hip[2] + (0.65 if wide < abs(B['uarm.L'][0][0]) else 0.4) * (neck[2] - hip[2]), neck[2], 1.0 if P.get('rigid') else 0.72, min(1.0, abs(B['uarm.L'][0][0]) / wide)), c=(0.0, cy, mid), half=(wide, deep, (neck[2] - hip[2]) / 2 * 1.25), back=ey['back'], n=n)
     x, y, lo, hi = head_box(P)
     head = dict(c=((x[0] + x[1]) / 2, B['head'][0][1], (lo + hi) / 2), half=((x[1] - x[0]) / 2, B['head'][0][1] - y[0], (hi - lo) / 2), back=y[1] - B['head'][0][1], n=n)
     side = P['hip_x'] + E['thigh.L']['left'] if E and E['thigh.L']['vertices'] else max(P['hip_x'] + P['thigh_r'], body.BODY['pelvis'][0] * P['wk'])
@@ -225,8 +228,8 @@ def thick(P, bone):
 def push(R, p, r, flat=False):
     """how far to move p so a ball of radius r round it is out of region R: away from its middle (flat: along the floor only,
     outward beside it, forward before it). (0, 0, 0) when it is out already"""
-    d = _sub(p, R['c']); z0, k, z1 = R.get('chest', (0.0, 1.0, 1.0)); n = R['n']
-    h = (R['half'][0] + r, (R['half'][1] * (1 - (1 - k) * ease((p[2] - z0) / (z1 - z0))) if d[1] < 0 else R['back']) + r, R['half'][2] + r)
+    d = _sub(p, R['c']); z0, z1, kf, ks = R.get('chest', (0.0, 1.0, 1.0, 1.0)); n = R['n']; u = ease((p[2] - z0) / (z1 - z0))
+    h = (R['half'][0] * (1 - (1 - ks) * u) + r, (R['half'][1] * (1 - (1 - kf) * u) if d[1] < 0 else R['back']) + r, R['half'][2] + r)
     v = [abs(x / k) ** n for x, k in zip(d, h)]
     if flat:
         room = 1 - abs(d[2] / h[2]) ** 4
@@ -304,7 +307,7 @@ def at_rest(P, rest):
     A = P['arm']; hang = all(math.hypot(*_sub(rest[s][0], body.shoulder(P, s))[:2]) < 0.5 * A for s in 'LR')
     if not hang: return dict(rest), False
     bend = (0.0, 0.0, 0.0) if P.get('rigid') else (0.0, -0.09 * A, 0.04 * A)
-    return {s: settle(P, s, _add(rest[s][0], bend), rest[s][1], most=0.97, snug=0.5)[:2] for s in 'LR'}, True
+    return {s: settle(P, s, _add(rest[s][0], bend), rest[s][1], most=0.97, snug=0.8)[:2] for s in 'LR'}, True
 
 
 def can(P, name):
