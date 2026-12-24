@@ -1,6 +1,7 @@
 """Offline tests of the beauty run's plain Python, kit/beauty.py (#17): what --beauty takes and which modes it refuses, the
-film's style asked for, the three call points in their order, the render's number and frames folder (never a render's or another run's), which objects are grey
-stand-ins and how they are named, the record's shape (record_sent.py takes its style, cast and lipsync), and the mp4.
+film's style asked for, the three call points in their order, the render's number and frames folder (never a render's or
+another run's), which objects are grey stand-ins and how they are named, the record's shape (record_sent.py takes its
+style, cast and lipsync), and the mp4.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_beauty.py [-v]
 Needs ffmpeg and ffprobe on PATH. Its folder, under the studio's scratch.nosync/, is removed after (no Blender, no network)."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
