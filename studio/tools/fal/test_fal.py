@@ -1197,6 +1197,20 @@ class Bench(Fal):
         self.edit(self.film, 'C01-model-2', lambda q, c: q.update(made='2099-01-01T00:00:00Z'))      # quoted after it was lost
         self.assertIsNone(fallib._maybe_paid(self.film, 'C01-model'))
 
+    def test_an_older_quote_lost_last_is_still_asked_after(self):
+        """Quote 2 is lost, quote 3 is made after it and gets a yes, and only then quote 1 is run and lost: that yes knew nothing of
+        quote 1, so the next quote is not covered by words given before"""
+        for n in (1, 2, 3):
+            self.quote()
+        lost = lambda at: lambda q, c: q['jobs'][0].update(state='unknown', submitted=at)
+        self.edit(self.film, 'C01-model-2', lost('2026-12-24T10:00:00Z'))
+        self.edit(self.film, 'C01-model-3', lambda q, c: (q.update(made='2026-12-24T11:00:00Z'), c.update(answer=True)))
+        self.assertIsNone(fallib._maybe_paid(self.film, 'C01-model'))
+        self.edit(self.film, 'C01-model-1', lost('2026-12-24T12:00:00Z'))
+        self.assertIsNotNone(fallib._maybe_paid(self.film, 'C01-model'))
+        self.quote('--go', 'the script lock')
+        self.assertEqual(self.card('GO-FAL-C01-model-4')['ask'], 'go')
+
     def test_a_number_that_was_sent_is_never_used_again(self):
         """The quote and its card deleted, its claim left: the next quote has the next number, and nothing false is written"""
         self.quote('--go', 'the script lock')

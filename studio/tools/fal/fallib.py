@@ -1457,12 +1457,12 @@ def _maybe_paid(film, stem):
     except (OSError, ValueError):
         answers = {}
     mine = sorted((q for q in quotes(film) if re.fullmatch(re.escape(stem) + r'-\d+', str(q.get('id')))), key=lambda q: int(q['id'].rsplit('-', 1)[1]))
-    lost, since = None, ''
+    lost, since = None, ''                          # since: when the latest of them was lost, whatever the order they were quoted in
     for q in mine:
         gone = [j.get('submitted') or '' if j.get('state') == 'unknown' else _claimed_at(film, q['id'], j['item']) for j in q.get('jobs') or []
                 if j.get('state') == 'unknown' or (j.get('state') == 'quoted' and os.path.exists(_claim_file(film, q['id'], j.get('item'))))]
         if gone:
-            lost, since = q['id'], max(gone)
+            lost, since = q['id'], max(since, *gone)
         elif q.get('asks') and answers.get(q.get('card')) is True and str(q.get('made')) > since:
             lost = None
     return lost

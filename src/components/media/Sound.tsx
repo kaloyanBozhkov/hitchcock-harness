@@ -47,8 +47,12 @@ function toggle(src: string, at?: number) {
   else a.pause();
 }
 
+/** A sound's address: a file of the film repo's through the media route, or an address of the app's own (a library model's
+ *  voice, /api/workshop/…) as it is. */
+const srcOf = (path: string): string => (path.startsWith('/api/') ? path : mediaUrl(path));
+
 /** Plays this file (from `at`, a fraction of it, when given), or pauses it when it plays and no place is given. */
-export const playSound = (path: string, at?: number): void => toggle(mediaUrl(path), at);
+export const playSound = (path: string, at?: number): void => toggle(srcOf(path), at);
 
 // The play buttons drawn now, per file. When the last button of the file that plays goes (the page was left, the
 // card was folded away), the sound stops: it played on with no control anywhere on screen to stop it.
@@ -75,7 +79,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 
 /** The round play button for one sound file; `path` is relative to the film repo (as for Media). */
 export function PlayButton({ path, label, className }: { path: string; label: string; className?: string }) {
-  const src = mediaUrl(path);
+  const src = srcOf(path);
   const s = useSound(src);
   useDrawn(src);
   return (
@@ -91,7 +95,7 @@ export function PlayButton({ path, label, className }: { path: string; label: st
 /** The line that fills while this file plays, with the time; nothing while it does not. Click to seek. */
 /** `idle`: while another file (or none) plays, a quiet line in its place, with the file's length when known (as drawn). */
 export function PlayLine({ path, className, idle, seconds }: { path: string; className?: string; idle?: boolean; seconds?: number }) {
-  const s = useSound(mediaUrl(path));
+  const s = useSound(srcOf(path));
   if (!s.src) return !idle ? null : (
     <span className={cn('flex items-center gap-2', className)} aria-hidden="true">
       <span className="h-0.5 min-w-0 flex-1 rounded-full bg-edge-strong" />

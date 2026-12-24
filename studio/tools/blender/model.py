@@ -53,8 +53,9 @@ from (check/import.json's, by its sum) with its fal receipt, the parts a fused f
 provenance names; it prints "published: <id> v<n> from bench C01 v<k>"; refused, nothing written, unless the round is open, v<n>/ is empty, the bench is the model's own,
 and bench v<k> passes the check with its proportions, weights and mouth checks passed and holds no symbolic link.
 check of a library model prints "ok: <id> <name>, <k> versions, <status>[, approved v<n>]", or every problem: meta.json,
-each version's model.json (the open one's are listed and do not fail), and every file of a locked version added,
-missing or changed since it was handed in (by its sums).
+each version's model.json (the open one's are listed and do not fail), every file of a locked version added,
+missing or changed since it was handed in (by its sums), and the files its default voice needs. The default voice is
+chosen in the app only, by the owner; there is no command for it.
 pick copies a film model's v<N>/turntable.png (import_model.py renders it) to its cast folder as pick-model.png, or as the
 next pick-model-v<k>.png when there is one (the newest is the pick; one is never overwritten), and prints the file. The 2D
 sheet's pick.png and pick-v<k>.png are never touched.
@@ -108,6 +109,8 @@ such version; base: no such model, version or file; publish: no bench, or no suc
     models_root(), model_folder(ref)           <library>/models; a model's folder from its id (or the folder itself)
     meta_problems(data, where=None) -> [str]   meta.json's problems; where enables the folder check
     versions(folder) -> [int]                  the v<N> folders there are
+    VOICE, VOICE_FAL, voice_files(meta)        its default voice's keys, and the files its voices need (#116)
+    preset_of(meta, state, record) -> dict | None   what a film gets: {v, style, height, rig, face, voice, castable}
     model_state(meta, versions) -> {status, lockedThrough, open, approved, approvedVersions, castable}   derived, never stored
     library_problems(folder) -> (meta, state, [problems], [open lines])   a library model's check
     new_model(id, name, type, style, asked, start=None, by='owner') -> folder
@@ -1176,6 +1179,30 @@ META = {
     'approvals': Leaf(REQUIRED, 'a list of approvals (empty when there is none)', _is(list), None),
     'tags': Leaf(None, 'a list of strings', _is(list, lambda v: all(isinstance(t, str) for t in v)), None),
     'note': text(None, 400),
+    'voice': _block(None, 'voice_id, voice_type, model, fal, preview, source, at and by'),
+    'voices': Leaf(None, 'a list of the default voices before this one', _is(list), None),
+}
+VOICE_FILE = re.compile(r'^voice/[A-Za-z0-9][A-Za-z0-9._-]*$')    # a file of the model's voice/ folder, from the model's
+_voice_file = lambda default: Leaf(default, 'a file of the model\'s own voice folder, "voice/<name>"', _is(str, VOICE_FILE.fullmatch), None)
+VOICE = {                                                       # the default voice, and each one before it (#116); written by the app
+    'voice_id': text(REQUIRED, 400),
+    'voice_type': one_of(REQUIRED, 'fal'),
+    'model': text(REQUIRED, 80),
+    'fal': _block(REQUIRED, 'endpoint, voice and settings'),
+    'preview': _voice_file(REQUIRED),
+    'f0': or_null(number(None, 0, 2000)),
+    'seconds': or_null(number(None, 0, 3600)),
+    'source': text(REQUIRED, 400),
+    'at': _stamp(REQUIRED),
+    'by': one_of(REQUIRED, 'owner'),
+    'note': text(None, 400),
+}
+VOICE_FAL = {
+    'endpoint': SPEND['endpoint'],
+    'voice': text(REQUIRED, 200),
+    'settings': Leaf(REQUIRED, 'an object of plain values (text, numbers, true, false or null)',
+                     _is(dict, lambda v: all(x is None or isinstance(x, (str, int, float, bool)) for x in v.values())), None),
+    'clone_of': _voice_file(None),
 }
 ROUND = {
     'n': integer(REQUIRED, 1),
@@ -1233,6 +1260,46 @@ def _rounds(data, out):
     return handed
 
 
+def _voice(v, path, out):
+    """One voice's problems: its keys, and that its id is its fal block's, a copied voice (ref:) naming a file of voice/."""
+    walk(v, VOICE, path, 'a voice', out, 'voice key', 'a voice has voice_id, voice_type, model, fal, preview, source, at and by')
+    fal = valid(v, VOICE, 'fal')
+    if fal is None:
+        return
+    walk(fal, VOICE_FAL, f'{path}fal.', 'fal', out, 'fal key', 'a voice\'s fal block has endpoint, voice and settings')
+    endpoint, name = valid(fal, VOICE_FAL, 'endpoint'), valid(fal, VOICE_FAL, 'voice')
+    if name and name.startswith('ref:') and not VOICE_FILE.fullmatch(name[4:]):
+        out.append(f'{path}fal.voice: a copied voice names the recording it copies, "ref:voice/<name>" (got {got(name)})')
+    if endpoint and name and valid(v, VOICE, 'voice_id') not in (None, f'fal:{endpoint}#{name}'):
+        out.append(f'{path}voice_id: {got(v["voice_id"])} but its fal block says {got(f"fal:{endpoint}#{name}")}')
+
+
+def _voices(data, out):
+    """The default voice's problems and those of the ones before it. Only a character speaks."""
+    if data.get('type') == 'prop':
+        out += [f'{key}: a prop has no voice' for key in ('voice', 'voices') if key in data]
+        return
+    voice = valid(data, META, 'voice')
+    if voice is not None:
+        _voice(voice, 'voice.', out)
+    for i, v in enumerate(valid(data, META, 'voices') or []):
+        if isinstance(v, dict):
+            _voice(v, f'voices.{i}.', out)
+        else:
+            out.append(f'voices.{i}: an object with {", ".join(VOICE)} (got {got(v)})')
+
+
+def voice_files(meta):
+    """The files the default voice and the ones before it need, from the model's folder: each one's recording, the one a
+    copied voice copies (ref:), the clip a clone was made from (clone_of)."""
+    out = []
+    for v in [meta.get('voice'), *(meta.get('voices') or [])]:
+        if v:
+            name = v['fal']['voice']
+            out += [v['preview'], *([name[4:]] if name.startswith('ref:') else []), *([v['fal']['clone_of']] if v['fal'].get('clone_of') else [])]
+    return sorted(set(out))
+
+
 def meta_problems(data, where=None):
     """Every problem of a library model's meta.json, one per line as "<dotted.key>: <problem>"; [] for a good one. where
     is the file: its folder's name is the id."""
@@ -1261,6 +1328,7 @@ def meta_problems(data, where=None):
         elif stamp(a.get('at')) and stamp(a['at']) < stamp(handed[v]):
             out.append(f'approvals.{i}.at: {a["at"]} is before v{v} was handed in ({handed[v]}); times never go backwards')
         before = v
+    _voices(data, out)
     folder = os.path.basename(os.path.dirname(os.path.abspath(where))) if where else None
     if folder and isinstance(data.get('id'), str) and data['id'] != folder:
         out.append(f'id: {got(data["id"])} but the folder is {got(folder)}')
@@ -1281,6 +1349,19 @@ def model_state(meta, versions):
             'open': locked + 1 if status == 'draft' and locked + 1 in versions else None,
             'approved': int(approvals[-1]['v']) if approvals else None, 'approvedVersions': approved,
             'castable': bool(approvals)}
+
+
+def preset_of(meta, state, record):
+    """The character preset an approved model is, never stored: its approved version (record: that version's model.json)
+    and the default voice in meta.json. None until a version is approved. As the app's presetOf(); like castable, it says
+    what the files say: whether a film may use the version, or the voice, is the app's word (castReady)."""
+    if state['approved'] is None:
+        return None
+    pick = lambda block, *keys: {k: block.get(k) for k in keys} if isinstance(block, dict) and block.get(keys[0]) else None
+    style = record.get('style') if isinstance(record.get('style'), dict) else {}
+    return {'v': state['approved'], 'style': {'id': style.get('id') or meta['style'], 'version': style.get('version')},
+            'height': record.get('height'), 'rig': pick(record.get('rig'), 'kind', 'map'), 'face': pick(record.get('face'), 'mouth', 'blink'),
+            'voice': meta.get('voice'), 'castable': state['castable']}
 
 
 def models_root():
@@ -1395,7 +1476,17 @@ def library_problems(folder):
             changed, written = _changed(folder, k, handed[k])
             out += _version(folder, meta, k) + changed
             notes += written
+    for name in voice_files(meta):
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path) or not _unlinked(folder, path):
+            out.append(f'{name}: missing, or a symbolic link (a voice in {META_FILE} needs it)')
     return meta, state, out, notes
+
+
+def _blocking(data, where=None):
+    """meta.json's problems that stop work on the model: all but its default voice's. The voice is no part of a version, and
+    only the owner's next choice in the app mends it, so a voice that cannot be read holds up no round (check names it)."""
+    return [p for p in meta_problems(data, where) if not re.match(r'voices?[.:]', p)]
 
 
 def _library(folder):
@@ -1405,7 +1496,7 @@ def _library(folder):
         raise NoModel(f'no library model at {folder} (no {META_FILE})')
     with open(path, encoding='utf-8', newline='') as fh:
         text = fh.read()                                        # as read: _save refuses a file changed since
-    meta, probs = parse(text, meta_problems, path)
+    meta, probs = parse(text, _blocking, path)
     if probs:
         raise ModelError('\n'.join(f'{META_FILE}: {p}' for p in probs))
     return meta, model_state(meta, versions(folder)), text
@@ -1416,8 +1507,8 @@ def _dump(meta):
 
 
 def _checked(meta):
-    """ModelError naming a meta.json's problems, before it is written"""
-    probs = meta_problems(meta)
+    """ModelError naming a meta.json's problems, before it is written (its voice's aside: _blocking)"""
+    probs = _blocking(meta)
     if probs:
         raise ModelError('\n'.join(f'{META_FILE}: {p}' for p in probs))
 
