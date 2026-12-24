@@ -74,6 +74,12 @@ export function standing(s: Standing): { next: string; bar: string } {
   return { next: `v${n} waits for you: turn it, read the checks, then approve it or give notes.${films ? ` Until then ${films}.` : ''}`, bar: a === undefined ? `v${n} waits for you` : `v${n} waits for you; films get v${a}` };
 }
 
+/** What a press answered in words, on the page until the next press, or until the owner puts it away. A refusal is about
+ *  the model as it was, so it goes once that has moved on; `keep` is for what still holds then (Alma did not get the
+ *  message of the very press that opened the round). */
+export interface Said { text: string; keep?: boolean }
+export const onceMoved = (s: Said | undefined): Said | undefined => (s?.keep ? s : undefined);
+
 export interface RigFacts { kind: string; map?: string | null }
 export interface FaceFacts { mouth?: string; blink?: string | boolean | null }
 

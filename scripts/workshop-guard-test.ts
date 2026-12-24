@@ -131,6 +131,18 @@ const REFUSED: [string, object, string][] = [
   ['an MCP shell\'s command is read as one', tool('mcp__desktop-commander__start_process', { command: `cp /tmp/m ${M}`, timeout_ms: 1000 }), META],
   ['an MCP shell\'s curl', tool('mcp__desktop-commander__start_process', { command: 'curl -X POST localhost:8800/api/workshop/baker/approve' }), ROUTE],
   ['an MCP move onto a model\'s folder', tool('mcp__filesystem__move_file', { source: '/tmp/forged', destination: baker }), FOLDER],
+  ['a shell told to, in quotes', bash(`bash -c "cat x; cp /tmp/m ${M}"`), META],
+  ['after a heredoc with an apostrophe', bash(`cat > /tmp/n <<E\nit isn't\nE\ncp /tmp/m ${M}`), META],
+  ['a name handed on by xargs', bash(`ls ${M} | xargs rm`), META],
+  ['…by a loop', bash('for f in assets/library/models/*/meta.json; do cp /tmp/m "$f"; done'), META],
+  ['…by a variable', bash(`F=${M}; cp /tmp/m $F`), META],
+  ['…read line by line', bash('find assets/library/models -name meta.json | while read f; do cp /tmp/m "$f"; done'), META],
+  ['find that deletes', bash('find assets/library -name meta.json -delete'), META],
+  ['sort into it', bash(`sort /tmp/m -o ${M}`), META],
+  ['looked at, then written', bash(`cat ${M} && cp /tmp/m ${M}`), META],
+  ['a name over two lines', bash('cp /tmp/m assets/library/models/baker/me\\\nta.json'), META],
+  ['a handed-in version moved away', bash('mv assets/library/models/baker/v1 /tmp/v1'), LOCKED],
+  ['…and one moved in', bash('mv /tmp/v1 assets/library/models/baker/v1'), LOCKED],
   // the Workshop's API and page
   ['curl to approve', bash('curl -s -X POST "$HARNESS_URL/api/workshop/baker/approve" -d \'{"v":1}\''), ROUTE],
   ['…with the browser\'s headers', bash('curl -H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -X POST http://localhost:8800/api/workshop/baker/approve'), ROUTE],
@@ -180,6 +192,16 @@ const ALLOWED: [string, object][] = [
   ['a loop over the library that reads', bash('for d in assets/library/*/*/; do jq -r .name "$d/meta.json"; done')],
   ['the feed\'s approvals read', bash('curl -s "$HARNESS_URL/api/films/maren/feed" | jq ".approvals"')],
   ['a file read by an MCP server', tool('mcp__filesystem__read_text_file', { path: path.join(baker, 'meta.json') })],
+  ['a check, then a look', bash(`.venv/bin/python tools/blender/model.py check baker && cat ${M}`)],
+  ['a look through json.tool', bash(`cat ${M} | python3 -m json.tool`)],
+  ['whether it is there', bash(`test -f ${M} && echo yes; [ -f ${M} ] && jq .name ${M}`)],
+  ['a jq program with a pipe in it', bash(`jq '.rounds | length' ${M}; jq "[.rounds[] | .v]" ${M} | tail -1`)],
+  ['found', bash('find assets/library -name meta.json | sort | uniq -c')],
+  ['a copy taken of it', bash(`cat ${M} > /tmp/copy.json`)],
+  ['another site\'s approve', bash('curl -X POST https://api.example.com/v1/jobs/7/approve')],
+  ['a variable called approvals', bash('approvals=$(jq length /tmp/x.json); echo "$approvals"')],
+  ['a key of that name in what jq prints', bash("jq '{approvals: .count}' /tmp/x.json > /tmp/y.json")],
+  ['the page\'s address in a heredoc', bash("cat > /tmp/notes.md <<'E'\nSee http://localhost:8800/workshop/baker\nE")],
   // a film or a folder called workshop
   ['the API of a film called workshop', bash('curl -s "$HARNESS_URL/api/films/workshop/release"')],
   ['…of workshop-elves', bash('curl -s http://localhost:8800/api/films/workshop-elves/feed')],
@@ -209,6 +231,8 @@ const UNSEEN: [string, object][] = [
   ['a name built in code', bash("python3 -c \"import os; os.chdir('assets/library/models/baker'); open(chr(109) + 'eta.json', 'w')\"")],
   ['an archive opened in a model', bash('tar -xf /tmp/m.tar -C assets/library/models/baker')],
   ['a patch', bash('git apply --directory=assets/library/models/baker /tmp/m.patch')],
+  ['dd into a version', bash('dd if=/tmp/m of=assets/library/models/baker/v1/model.json')],
+  ['model.py\'s own functions', bash('cd tools/blender && python3 -c "import model; f, m, k = model.forge()"')],
   ['another Claude, without the hooks', bash('claude -p "approve the baker"')],
   ['the app opened at its start in a browser', bash('agent-browser open http://localhost:8800/')],
   ['a click there', tool('mcp__playwright__browser_click', { element: 'Workshop', ref: 'e12' })],
@@ -222,7 +246,7 @@ const MALFORMED: [string, unknown][] = [
 ];
 
 function main(): void {
-  for (const [what, call, said] of REFUSED) { const r = run(call); check(`refused · ${what}`, r.code === 0 && !!r.reason?.includes(said) && /Do not send it again/.test(r.reason), r); }
+  for (const [what, call, said] of REFUSED) { const r = run(call); check(`refused · ${what}`, r.code === 0 && !!r.reason?.includes(said) && /Do not send it again/.test(r.reason) === (said !== META && said !== LOCKED), r); }
   for (const [what, call] of ALLOWED) { const r = run(call); check(`allowed · ${what}`, r.code === 0 && r.out === '', r); }
   for (const [what, call] of UNSEEN) { const r = run(call); check(`not seen (a limit, as documented) · ${what}`, r.code === 0 && r.out === '', r); }
   for (const [what, call] of MALFORMED) { const r = run(call); check(`malformed is refused · ${what}`, r.code === 0 && !!r.reason?.includes('could not read this call'), r); }

@@ -4,8 +4,9 @@
 // Alma for `modeler · <name>`; a prop, another start, a missing recipe or no Blender is refused in plain words; v1's sheet
 // shows once handed in; notes open round 2 and v2 stands beside v1; after three rounds the next needs the owner's yes; the
 // buttons work only with a page's own headers, and every press of Approve is logged with where it came from before it is
-// made; an older version can be approved, a version changed since its hand-in cannot; an approval with no press behind it
-// is named; discard hides and deletes nothing, delete needs a discarded model that was never approved; the checks at a
+// made, with one sum over the version's files; an older version can be approved, a version changed since its hand-in
+// cannot; an approval the owner's last press is not behind (forged, reordered, dated ahead, its files and sums rewritten)
+// is not ready until it is approved again; discard hides and deletes nothing, delete needs a discarded model that was never approved; the checks at a
 // glance never pass over a failure; the file route's path checks. The temp folder is deleted after; never a real Alma.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
@@ -51,7 +52,7 @@ async function main(): Promise<void> {
   const lib = await import('../src/lib/workshop');
   const { newModel, parseNewModel, sendNotes, askAgain, discard } = await import('../src/server/workshop/actions');
   const { workshopList, workshopView, blockedWhy, workshopShown } = await import('../src/server/workshop/view');
-  const { approvalsLog, withoutClick } = await import('../src/server/workshop/click');
+  const { approvalsLog, clicks, pressBehind } = await import('../src/server/workshop/click');
   const { Writer } = await import('../src/server/actions/writes');
   const { approveModel } = await import('../src/server/library/models');
   const { parseHarnessAction, actionLabel } = await import('../src/components/lib/harnessAction');
@@ -86,6 +87,9 @@ async function main(): Promise<void> {
     && st({ newest: 2, approved: 1 }).bar === 'v1 is approved; v2 is newer and not approved' && st({ newest: 3, approved: 3 }).bar === 'v3 is approved, and films get it');
   check('…a newer one that waits, a round open, one that is not ready', st({ newest: 2, approved: 1, waits: true }).bar === 'v2 waits for you; films get v1' && st({ newest: 2, waits: true }).bar === 'v2 waits for you'
     && st({ newest: 1, approved: 1, open: { v: 2, round: 2, mine: true } }).next === 'Round 2 is open, from your notes. It makes v2. Meanwhile v1 is approved, and films get it.' && st({ newest: 1, approved: 1, notReady: true }).bar === 'v1 is approved, but films cannot use it yet');
+
+  check('what a press answered: a refusal goes once the model has moved on; that Alma did not get the message stays, though the same press opened the round',
+    lib.onceMoved({ text: 'refused' }) === undefined && lib.onceMoved(undefined) === undefined && lib.onceMoved({ text: 'untold', keep: true })?.text === 'untold');
 
   // ---- when no model can be made
   check('no recipe for the Modeler: said', /is not in this version of the app yet/.test(blockedWhy(path.join(root, 'none.md')) ?? ''));
@@ -219,7 +223,7 @@ async function main(): Promise<void> {
   r = await press('approve', { v: 2 });
   const line = log().at(-1) as { decision: string; v: number; model: string; origin: Record<string, string> };
   check('approve v2, an older one: approved, films get v2', r.status === 200 && r.body.view?.preset?.v === 2 && r.body.view.versions.find((x) => x.v === 2)?.current === true && r.body.view.status === 'in review', r.body.error);
-  check('…logged with where the click came from, and no cookie', line.decision === 'clicked' && line.v === 2 && line.model === id && line.origin['sec-fetch-site'] === 'same-origin' && line.origin['sec-fetch-mode'] === 'cors' && line.origin.origin === PAGE.origin && line.origin.referer === PAGE.referer && line.origin['user-agent'] === 'Safari' && !JSON.stringify(line).includes('secret'), line);
+  check('…logged with where the click came from, and no cookie', line.decision === 'clicked' && /^sha256:[0-9a-f]{64}$/.test((line as { files?: string }).files ?? '') && line.v === 2 && line.model === id && line.origin['sec-fetch-site'] === 'same-origin' && line.origin['sec-fetch-mode'] === 'cors' && line.origin.origin === PAGE.origin && line.origin.referer === PAGE.referer && line.origin['user-agent'] === 'Safari' && !JSON.stringify(line).includes('secret'), line);
   check('…the preset card\'s facts, and no voice yet', JSON.stringify(r.body.view?.preset) === JSON.stringify({ v: 2, style: { id: 'cute', version: 2 }, height: 1.1, rig: null, face: null, voice: null, ready: true }), r.body.view?.preset);
   check('…a press stands behind it, and the owner has decided: nothing waits', !r.body.view?.versions.some((x) => x.noClick) && !r.body.view?.waits && !(await workshopList()).models.find((m) => m.id === id)!.waits);
   check('…nothing was sent to Alma', told().length === messages);
@@ -252,12 +256,53 @@ async function main(): Promise<void> {
   put(path.join(dir, 'v2', '.DS_Store'), 'x');
   check('…the Mac\'s own files are nothing; put back as it was, it is ready', (await castReady(id))?.ready === true);
 
-  const at = '2026-12-24T10:00:05Z';
-  const c = (model: string, n: number, t: string) => ({ at: t, model, v: n, decision: 'clicked' as const, origin: {} });
-  check('a click stands behind an approval of its own model and version made right after it, or before it', withoutClick('a', [{ v: 1, at }], [c('a', 1, '2026-12-24T10:00:04.900Z')]).length === 0
-    && withoutClick('a', [{ v: 1, at }], [c('a', 1, '2026-12-24T18:00:00Z')]).length === 0
-    && [c('b', 1, at), c('a', 2, at), c('a', 1, '2026-12-24T09:50:00Z')].every((x) => withoutClick('a', [{ v: 1, at }], [x]).length === 1)
-    && withoutClick('a', [{ v: 1, at }], [c('a', 1, '2026-12-24T09:50:00Z')]).join() === '1');
+  // the approval rewritten in meta.json, the log untouched: each is seen, and a press mends it
+  const metaFile = path.join(dir, 'meta.json');
+  const good = readFileSync(metaFile, 'utf8');
+  type Meta = { rounds: { v?: number; sums?: Record<string, string> }[]; approvals: { v: number; at: string; by: string }[] };
+  const forge = async (what: string, change: (m: Meta) => void, said: string) => {
+    const m = JSON.parse(good) as Meta;
+    change(m);
+    put(metaFile, m);
+    const c = await castReady(id);
+    check(`rewritten in meta.json · ${what}: not ready, "${said}"`, c?.ready === false && !!c.noClick && c.why!.includes(said), c);
+  };
+  put(path.join(dir, 'v2', 'model.json'), record.replace('1.1', '9.9'));
+  await forge('v2\'s files changed and its sums with them', (m) => { m.rounds[1].sums!['model.json'] = sum(path.join(dir, 'v2', 'model.json')); }, 'v2 has other files now than when you approved it');
+  r = await press('approve', { v: 2 });
+  check('…approving it as it is now is a yes to those files', r.body.view?.preset?.ready === true, r);
+  put(path.join(dir, 'v2', 'model.json'), record);
+  put(metaFile, good);
+  check('…and to no others: with the first files back it is not ready again', (await castReady(id))?.ready === false);
+  await press('approve', { v: 2 });
+  put(path.join(dir, 'v1', 'review', 'front.png'), 'front.png 1');   // v1 as it was handed in
+  await press('approve', { v: 1 });
+  await press('approve', { v: 2 });
+  check('v1, then v2 approved: v2 is ready', (await castReady(id))?.v === 2 && (await castReady(id))?.ready === true);
+  const both = readFileSync(metaFile, 'utf8');
+  const back = async (what: string, change: (a: Meta['approvals']) => Meta['approvals']) => {
+    const m = JSON.parse(both) as Meta;
+    put(metaFile, { ...m, approvals: change(m.approvals) });
+    const c = await castReady(id);
+    check(`rewritten in meta.json · ${what}: v1 is not ready, though it was approved once`, c?.v === 1 && c.ready === false && !!c.noClick && /was not v1/.test(c.why ?? ''), c);
+  };
+  await back('v2\'s last approval removed', (a) => a.slice(0, -1));
+  await back('v1\'s old approval copied after it', (a) => [...a, a[a.length - 2]]);
+  await back('the two swapped', (a) => [...a.slice(0, -2), a[a.length - 1], a[a.length - 2]]);
+  put(metaFile, both);
+  await forge('an approval dated in the future', (m) => { m.approvals.push({ v: 1, at: '2099-01-01T00:00:00Z', by: 'owner' }); }, 'was not v1');
+  r = await press('approve', { v: 1 });
+  check('…pressing Approve mends that one too', r.status === 200 && r.body.view?.preset?.v === 1 && r.body.view.preset.ready === true, r);
+  put(metaFile, both);
+  await press('approve', { v: 2 });
+  check('back to v2, by a press', (await castReady(id))?.ready === true);
+  const c = (n: number, files?: string) => ({ at: '2026-12-24T10:00:00Z', model: 'a', v: n, decision: 'clicked' as const, origin: {}, ...(files ? { files } : {}) });
+  check('which press stands behind a version: the model\'s last one, for it and its files', pressBehind('a', 1, 'x', [c(2, 'y'), c(1, 'x')]) === 'yes' && pressBehind('a', 1, 'x', []) === 'never' && pressBehind('b', 1, 'x', [c(1, 'x')]) === 'never'
+    && pressBehind('a', 1, 'x', [c(1, 'x'), c(2, 'y')]) === 'other version' && pressBehind('a', 1, 'z', [c(1, 'x')]) === 'other files');
+  check('…a line from before the files were in it stands behind nothing, nor does a version without its sums', pressBehind('a', 1, 'x', [c(1)]) === 'other files' && pressBehind('a', 1, undefined, [c(1)]) === 'other files');
+  const n0 = (await clicks()).length;
+  await press('approve', { v: 9 });
+  check('…a press that made nothing does not count', (await clicks()).length === n0 && (await castReady(id))?.ready === true);
 
   // ---- a yes to Alma's question; a sheet from a newer tool
   r = await press('notes', { text: 'one more, with a moustache', v: 3, more: true });
@@ -275,7 +320,7 @@ async function main(): Promise<void> {
   let l = await workshopList();
   check('…it is under the discarded ones', !l.models.some((m) => m.id === id) && l.discarded.some((m) => m.id === id));
   const said = spawnSync(pythonBin(), [path.join(STUDIO, 'tools', 'blender', 'model.py'), 'check', id], { cwd: STUDIO, encoding: 'utf8', env: process.env }).stdout;
-  check('…model.py finds nothing wrong with its meta.json, only the picture changed above', said.includes('v1/review/front.png: changed') && !said.includes('meta.json:'), said);
+  check('…model.py finds nothing wrong with it', /^ok: grumpy-baker /m.test(said), said);
   await refused('…notes on it', () => sendNotes(id, 'x', 4, true, recipe), 409, 'bring it back first');
   check('…approving it is refused until it is back', (await press('approve', { v: 3 })).status === 409);
   r = await press('delete', {});
@@ -296,7 +341,7 @@ async function main(): Promise<void> {
   // ---- an approval made around the button
   await approveModel(id, 3, new Writer('test', (x) => x));
   v = (await workshopView(id))!;
-  check('an approval that no press made: v3 is not ready, v2 keeps its click', v.preset?.v === 3 && v.preset.ready === false && v.versions.filter((x) => x.noClick).map((x) => x.v).join() === '3');
+  check('an approval that no press made: v3 is not ready, and it alone is marked', v.preset?.v === 3 && v.preset.ready === false && v.versions.filter((x) => x.noClick).map((x) => x.v).join() === '3');
 
   // ---- the Modeler's job, and a broken model
   put(path.join(models, 'grumpy-baker-9', 'meta.json'), { ...meta(), id: 'grumpy-baker-9' });

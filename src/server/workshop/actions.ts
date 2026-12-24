@@ -15,10 +15,11 @@ import { HEIGHT_MAX, HEIGHT_MIN, NAME_MAX, WORDS_MAX } from '@/lib/workshop';
 import { pythonBin, studioDir } from '../config';
 import { runTool } from '../actions/newFilm';
 import { Writer } from '../actions/writes';
-import { addNotes, approveModel, deleteModel, discardModel, getModel, isDiscarded, ModelRefused, modelsRoot, notAsHandedIn, type ModelEntry } from '../library/models';
+import { addNotes, approveModel, deleteModel, discardModel, getModel, handedInAs, isDiscarded, ModelRefused, modelsRoot, notAsHandedIn, type ModelEntry } from '../library/models';
 import { libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
 import { adoptPending, missingPending, pendingThread } from '../uploads';
-import { clicks, logApproval, originOf, withoutClick } from './click';
+import { clicks, logApproval, originOf } from './click';
+import { behindOf } from './ready';
 import { capped } from './rounds';
 import { blockedWhy, jobOf, MODEL_RECIPE, modelStyles, viewOf, type WorkshopView } from './view';
 
@@ -166,10 +167,12 @@ export async function askAgain(id: string, recipe: string = MODEL_RECIPE): Promi
 
 /** The press of Approve, already told apart from a call that is no click (the route): logged, then made. */
 export async function approve(id: string, v: unknown, headers: Headers): Promise<Done> {
-  const line = { model: id, v: typeof v === 'number' ? v : null, origin: originOf(headers) };
   const m = await getModel(id);
-  // the approved version again, with no click behind it: the press is what was missing, and meta.json stays as it is
-  const again = !!m && m.approved !== null && m.approved === v && withoutClick(id, m.meta.approvals, await clicks()).includes(m.approved);
+  const files = m && typeof v === 'number' ? handedInAs(m, v) : undefined;
+  const line = { model: id, v: typeof v === 'number' ? v : null, ...(files ? { files } : {}), origin: originOf(headers) };
+  // the approved version again, without the owner's last press behind it: that press is what was missing, and meta.json
+  // stays as it is
+  const again = !!m && m.approved !== null && m.approved === v && behindOf(m, await clicks()) !== 'yes';
   try {
     await logApproval({ ...line, decision: 'clicked' });
   } catch (e) {

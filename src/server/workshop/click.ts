@@ -7,7 +7,8 @@
 //     (scripts/workshop-approve-hook.py: claude/almaSettings.ts);
 //  3. every press of Approve, let through or refused, is a line here with the headers it came with
 //     (harness/workshop-approvals.jsonl), written before the approval is made: one that cannot be written down is not
-//     made. An approval in meta.json that no line here stands behind is not ready for a film (ready.ts), and approving
+//     made. The line holds the version and one sum over the files it was handed in with. An approval in meta.json that
+//     the model's last press does not stand behind, version and files alike, is not ready for a film (ready.ts), and approving
 //     that version once more, with the same button and the same checks, is what makes it so.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -30,9 +31,10 @@ export function originOf(headers: Headers): Record<string, string> {
   return Object.fromEntries(ORIGIN.flatMap((k) => { const v = headers.get(k); return v === null ? [] : [[k, v.slice(0, 300)]]; }));
 }
 
-/** `clicked`: let through (written before the approval is made); `refused`: not a click; `not made`: a click the model
+/** `files`: one sum over the version's files as handed in (library/models.ts handedInAs), so a press says yes to them and
+ *  not to whatever meta.json calls that version later. `clicked`: let through (written before the approval is made); `refused`: not a click; `not made`: a click the model
  *  could not take (no such version, already approved, changed files). */
-export interface ApprovalLine { at: string; model: string; v: number | null; decision: 'clicked' | 'refused' | 'not made'; why?: string; origin: Record<string, string> }
+export interface ApprovalLine { at: string; model: string; v: number | null; files?: string; decision: 'clicked' | 'refused' | 'not made'; why?: string; origin: Record<string, string> }
 
 export async function logApproval(line: Omit<ApprovalLine, 'at'>): Promise<void> {
   const file = approvalsLog();
@@ -57,12 +59,14 @@ export async function clicks(): Promise<ApprovalLine[]> {
   return out;
 }
 
-/** How long after its press an approval may be stamped (the version's files are summed in between). */
-const WITHIN_MS = 120_000;
-
-/** The versions of a model with an approval that no press here stands behind. A press of Approve stands behind the
- *  approval it made, and behind any earlier one of the same version: the owner looked at that version and said yes. */
-export function withoutClick(model: string, approvals: { v: number; at: string }[], pressed: ApprovalLine[]): number[] {
+/** The press that stands behind a model's approved version: its last one that counted, when that was for this version
+ *  with these files. Nothing of meta.json's own is asked (its times, its order, an older approval): it can be rewritten,
+ *  and this cannot be without this log too. A line with no `files` (none was ever written outside a test) stands behind
+ *  nothing; pressing Approve once more mends that, as it does every other case. */
+export type Behind = 'yes' | 'never' | 'other version' | 'other files';
+export function pressBehind(model: string, v: number, files: string | undefined, pressed: ApprovalLine[]): Behind {
   const mine = pressed.filter((c) => c.model === model);
-  return [...new Set(approvals.filter((a) => !mine.some((c) => c.v === a.v && Date.parse(c.at) > Date.parse(a.at) - WITHIN_MS)).map((a) => a.v))];
+  if (!mine.some((c) => c.v === v)) return 'never';
+  const last = mine[mine.length - 1];
+  return last.v !== v ? 'other version' : files !== undefined && last.files === files ? 'yes' : 'other files';
 }

@@ -115,7 +115,7 @@ export function presetOf(m: Pick<ModelEntry, 'meta' | 'approved' | 'versions'>):
   const rec = (m.versions.find((x) => x.v === m.approved)?.record ?? {}) as { style?: { id?: unknown; version?: unknown }; height?: unknown; rig?: ModelPreset['rig']; face?: ModelPreset['face'] };
   return {
     v: m.approved,
-    style: { id: m.meta.style, ...(typeof rec.style?.version === 'number' ? { version: rec.style.version } : {}) },
+    style: { id: typeof rec.style?.id === 'string' ? rec.style.id : m.meta.style, ...(typeof rec.style?.version === 'number' ? { version: rec.style.version } : {}) },
     ...(typeof rec.height === 'number' ? { height: rec.height } : {}),
     rig: rec.rig && typeof rec.rig.kind === 'string' ? rec.rig : null,
     face: rec.face && typeof rec.face === 'object' ? rec.face : null,
@@ -275,6 +275,14 @@ async function namesUnder(dir: string, rel = ''): Promise<string[]> {
     else out.push(name);
   }
   return out;
+}
+
+/** One sum over the sums a version was handed in with: what a press of Approve says yes to (workshop/click.ts). Undefined
+ *  without them. */
+export function handedInAs(m: Pick<ModelEntry, 'meta'>, v: number): string | undefined {
+  const sums = m.meta.rounds.find((r) => r.v === v)?.sums;
+  if (!sums || !Object.keys(sums).length) return undefined;
+  return `sha256:${createHash('sha256').update(JSON.stringify(Object.entries(sums).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))).digest('hex')}`;
 }
 
 /** Why a handed-in version is not what was handed in, as model.py check finds it (a file changed, missing, added, or now a

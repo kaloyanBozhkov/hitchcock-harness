@@ -12,7 +12,7 @@ import { contentTypeOf, limited, MediaError, type Resolved } from '../media';
 import { STUDIO_MISSING, studioDir } from '../config';
 import { blenderHere } from '../blenderSettings';
 import { HARNESS_ROOT } from '../recipes';
-import { clicks, withoutClick, type ApprovalLine } from './click';
+import { clicks, type ApprovalLine } from './click';
 import { readyOf, type Ready } from './ready';
 import { capped } from './rounds';
 import { runInPlace } from '../films/optional';
@@ -41,7 +41,7 @@ export interface WorkshopVersion {
   /** Approved at any time; `current` is the one films get. */
   approved: boolean;
   current: boolean;
-  /** Approved in meta.json with no press of the button behind it (click.ts). */
+  /** The approved one, with the owner's last press not behind it (ready.ts). */
   noClick?: boolean;
   /** Why it is not what was handed in: "changed since it was handed in: model.json". */
   changed?: string;
@@ -219,7 +219,7 @@ async function sheetOf(dir: string, x: ModelVersion): Promise<Sheet> {
 }
 
 const NOTES_MAX = 20_000;
-async function versionOf(m: ModelEntry, x: ModelVersion, r: ModelRound, noClick: number[] = [], changed?: string): Promise<WorkshopVersion> {
+async function versionOf(m: ModelEntry, x: ModelVersion, r: ModelRound, noClick = false, changed?: string): Promise<WorkshopVersion> {
   const sheet = await sheetOf(m.dir, x);
   const notes = (await fs.readFile(path.join(m.dir, `v${x.v}`, `notes-v${x.v}.md`), 'utf8').catch(() => '')).trim().slice(0, NOTES_MAX);
   const record = obj(x.record);
@@ -229,7 +229,7 @@ async function versionOf(m: ModelEntry, x: ModelVersion, r: ModelRound, noClick:
   const face = obj(record.face);
   return {
     v: x.v, round: r.n, asked: r.asked, by: r.by, askedAt: r.at, handed: r.handed ?? '', approved: x.approved, current: m.approved === x.v,
-    ...(noClick.includes(x.v) ? { noClick: true } : {}), ...(changed ? { changed } : {}),
+    ...(noClick ? { noClick: true } : {}), ...(changed ? { changed } : {}),
     ...(notes ? { notes } : {}), ...(r.no_sheet ? { noSheet: r.no_sheet } : {}),
     ...(sheet.items ? { items: sheet.items } : {}), ...(sheet.problem ? { sheetProblem: sheet.problem } : {}),
     gates: own || gatesOfRecord(record), ...(own ? {} : { gatesFromRecord: true }),
@@ -303,15 +303,15 @@ export async function viewOf(m: ModelEntry): Promise<WorkshopView> {
   const preset = presetOf(m);
   const blocked = blockedWhy();
   const pressed = await clicks();
-  const noClick = withoutClick(m.meta.id, m.meta.approvals, pressed);
+  const ready = await readyOf(m, pressed);
   const versions: WorkshopVersion[] = [];
-  for (const { x, r } of handed) versions.push(await versionOf(m, x, r, noClick, await notAsHandedIn(m, x.v)));
+  for (const { x, r } of handed) versions.push(await versionOf(m, x, r, x.v === m.approved && !!ready.noClick, await notAsHandedIn(m, x.v)));
   return {
     id: m.meta.id, dir: m.dir, name: m.meta.name, type: m.meta.type, style: m.meta.style, styleName: (await modelStyles()).find((s) => s.id === m.meta.style)?.name ?? m.meta.style, status: m.status, rounds: m.meta.rounds.length,
     capped: capped(m), waits: waitsFor(m), jobs: await jobsOf(m),
     versions: versions.reverse(),
     ...(m.status === 'draft' ? { open: { v: m.lockedThrough + 1, round: last.n, asked: last.asked, by: last.by, at: last.at } } : {}),
-    ...(preset ? { preset: { ...preset, ...(await readyOf(m, pressed)) } } : {}), discarded: isDiscarded(m.meta), deletable: deletable(m.meta), ...(blocked ? { blocked } : {}),
+    ...(preset ? { preset: { ...preset, ...ready } } : {}), discarded: isDiscarded(m.meta), deletable: deletable(m.meta), ...(blocked ? { blocked } : {}),
     source: (await fs.readdir(path.join(m.dir, 'source')).catch(() => [] as string[])).filter((n) => !n.startsWith('.')).sort(),
   };
 }
