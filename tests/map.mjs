@@ -182,7 +182,7 @@ export default [
   { file: 'scripts/working-test.ts', tier: 'quick', covers: ['src/server/edit/working*.ts', 'src/components/edit/history.ts', 'src/server/edit/timeline.ts'], secs: 4 },
   { file: 'scripts/words-test.ts', tier: 'quick', covers: ['src/server/edit/localWords.ts', 'scripts/words.ts'], secs: 3 },
   { file: 'scripts/workshop-guard-test.ts', tier: 'quick', covers: ['scripts/workshop-approve-hook.py', 'src/server/claude/almaSettings.ts'], secs: 3 },
-  { file: 'scripts/workshop-test.ts', tier: 'quick', covers: ['src/server/workshop/**', 'src/lib/workshop.ts', 'src/app/api/workshop/**', 'src/server/library/models.ts', 'src/server/blenderSettings.ts', 'src/components/lib/harnessAction.ts', 'studio/tools/blender/model.py', 'studio/tools/blender/review_sheet.py'], secs: 3 },
+  { file: 'scripts/workshop-test.ts', tier: 'quick', covers: ['src/server/workshop/**', 'src/lib/workshop.ts', 'src/app/api/workshop/**', 'src/server/library/models.ts', 'src/server/blenderSettings.ts', 'src/components/lib/harnessAction.ts', 'studio/tools/blender/model.py', 'studio/tools/blender/review_sheet.py', 'studio/tools/blender/build_heights.json', 'recipes/model.md'], secs: 3 },
   { file: 'scripts/zoom-math-test.ts', tier: 'quick', covers: ['src/components/media/zoomMath.ts', 'src/components/media/useZoom.ts'], secs: 1 },
   { file: 'scripts/zoom-set-test.ts', tier: 'quick', covers: ['src/components/media/zoomSet.ts', 'src/components/media/Lightbox.tsx'], secs: 1 },
 ];

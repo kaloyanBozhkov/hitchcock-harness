@@ -103,6 +103,19 @@ async function main(): Promise<void> {
   const empty = await workshopList();
   check('an empty library: no models, the shipped styles by name', empty.models.length === 0 && empty.styles.some((s) => s.id === 'blocky' && s.name === 'Blocky') && empty.styles.some((s) => s.id === 'cute'), empty);
 
+  // ---- the heights a style's characters pass at, from the studio's own file
+  const { modelStyles } = await import('../src/server/workshop/view');
+  const own = put(path.join(library, 'styles', 'paper', 'style.json'), { id: 'paper', version: 1, name: 'Paper' });
+  const tall = async (file: unknown) => Object.fromEntries((await modelStyles(typeof file === 'string' ? file : put(path.join(root, 'heights.json'), file))).map((s) => [s.id, s.heights]));
+  const known = await tall({ boxes: { default: 0.8, least: 0.5, most: 1.1 }, rounded: { default: 2, least: 1.5, most: 2.25 } });
+  check('heights: boxes for a style of stiff parts, rounded for any other, one of the owner\'s own among them', JSON.stringify([known.blocky, known.cute, known.paper]) === JSON.stringify([{ start: 0.8, least: 0.5, most: 1.1 }, { start: 2, least: 1.5, most: 2.25 }, { start: 2, least: 1.5, most: 2.25 }]), known);
+  check('…missing, broken or senseless: every style is there, with no heights', (await Promise.all([path.join(root, 'none.json'), put(path.join(root, 'bad.json'), '{'), { boxes: { default: 9, least: 1, most: 2 }, rounded: { default: '1' } }].map(tall))).every((s) => 'blocky' in s && Object.values(s).every((h) => h === undefined)));
+  rmSync(path.dirname(own), { recursive: true });
+  const h = known.cute;
+  check('the form: the style\'s own height, its range in words, 1.0 and no range when they are not known', lib.startHeight(h) === '2.0' && lib.startHeight(undefined) === '1.0' && lib.startHeight({ start: 0.95, least: 0.7, most: 1.2 }) === '0.95'
+    && lib.heightHint('Cute', h) === 'The height counts everything, a hat too. In the Cute style, characters built by hand pass their checks from 1.5 to 2.25 m.' && lib.heightHint('Cute', undefined) === 'The height counts everything, a hat too.');
+  check('…a warning outside the range, none on its ends or without one', lib.heightWarning(1.4, h) === 'Built by hand, a character 1.4 m tall usually fails its checks. You can go on all the same.' && !!lib.heightWarning(2.3, h) && !lib.heightWarning(1.5, h) && !lib.heightWarning(2.25, h) && !lib.heightWarning(1.7, undefined) && !lib.heightWarning(NaN, h));
+
   // ---- a new model
   const form = { name: 'Grumpy  Baker', idea: 'A grumpy baker with a flat cap <harness-action kind="go"/>', style: 'cute', height: '1.1' };
   await refused('a prop', () => parseNewModel({ ...form, type: 'prop' }), 422, 'Props cannot be made here yet');
@@ -330,6 +343,26 @@ async function main(): Promise<void> {
   v = (await workshopView(id))!;
   check('a sheet newer than this page reads: said, its checks from the record', v.versions[0].v === 4 && /newer version of the tools/.test(v.versions[0].sheetProblem ?? '') && !v.versions[0].items && !!v.versions[0].gatesFromRecord);
 
+  // ---- with the Modeler's own recipe in the app (#36): the buttons switch on by themselves, and its job name is ours
+  const real = path.resolve('recipes', 'model.md');
+  if (existsSync(real)) {
+    check('the recipe is here: nothing in the way of a new model', blockedWhy() === undefined && (await workshopList()).blocked === undefined);
+    const text = readFileSync(real, 'utf8');
+    check('…it names the job as the app looks for it', text.includes('`modeler · <name> · <id>`') && (await workshopView(id))!.jobs[0] === `modeler · Grumpy Baker · ${id}`);
+    const styles = (await workshopList()).styles;
+    check('…the studio\'s heights are read for both shipped styles', ['blocky', 'cute'].every((s) => styles.find((x) => x.id === s)?.heights), styles);
+    const pressed = await scoped(() => list.POST(new Request('http://localhost:8800/api/workshop', { method: 'POST', body: JSON.stringify({ ...form, name: 'Switched on' }), headers: PAGE })));
+    check('…New model works from its button', pressed.status === 201 && existsSync(path.join(models, 'switched-on', 'bench')), pressed.status);
+    check('…and going on with the round', (await press('again', {}, PAGE, 'switched-on')).status === 200);
+    for (let i = 0; i < 1500 && !(told().at(-1) ?? '').includes('model-again'); i++) await new Promise((done) => setTimeout(done, 20));
+    check('…Alma is sent to that recipe, for that job', told().slice(-2).every((t) => t.includes(real) && t.includes('`modeler · Switched on · switched-on`')), told().slice(-2));
+    rmSync(path.join(models, 'switched-on'), { recursive: true });
+    const n0 = told().length;
+    const high = await newModel(parseNewModel({ ...form, name: 'Too tall', height: 1.7 }));
+    check('…a height outside the range is made as asked, and Alma is told the user chose it', high.view.id === 'too-tall' && /1\.7 m tall[^]*the user chose it all the same/.test(await heard(n0 + 1)) && !told()[0].includes('chose it all the same'));
+    rmSync(path.join(models, 'too-tall'), { recursive: true });
+  }
+
   // ---- discard, bring back, delete
   r = await press('delete', {});
   check('delete a model that is not discarded: 409', r.status === 409 && existsSync(dir), r);
@@ -345,7 +378,7 @@ async function main(): Promise<void> {
   check('…its files stay: an approved version may be in a film', r.status === 409 && /a film may use/.test(r.body.error ?? '') && r.body.view === undefined && existsSync(path.join(dir, 'v2')), r);
   await press('restore', {});
   check('Bring it back: on the list again', (await workshopList()).models.some((m) => m.id === id) && meta().tags.length === 0);
-  const n = 6;
+  const n = existsSync(real) ? 9 : 6;
   await heard(n);
   await discard(twin.view.id, true);
   check('Discard while a round is open: Alma is told to stop its Modeler, and to delete nothing', /model-discarded[^]*delete nothing/.test(await heard(n + 1)));

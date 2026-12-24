@@ -53,6 +53,9 @@ APPROVE = re.compile(r'/approve' + END)
 WEB = re.compile(r'\b(?:curl|wget|fetch|requests|urllib|httpx|aiohttp|axios|netcat|nc)\b|/dev/tcp/')
 OPENS = re.compile(r'\b(?:open|xdg-open|agent-browser|osascript|playwright|puppeteer|chrome|chromium|safari|firefox)\b')
 ACTS = re.compile(r'(?:^|[\s;|&(/])(?:curl|wget|nc|open|osascript|agent-browser|python3?|node|perl|ruby|bash|sh|zsh|cp|mv|rm|ln|dd|tee|touch|truncate|sed|rsync|install)\s')
+# read from the left, as a shell does, so that an escaped quote or one in a comment opens nothing: an escape, $'...', '...',
+# "...", a comment
+QUOTED = re.compile(r'''\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;|&()])#[^\n]*''', re.S)
 # a model's approvals being written: "approvals": [ · (approvals=x · ['approvals'] += · .approvals |= · .approvals.push(; not
 # a variable of that name
 KEY = re.compile(r'''(?:["']|[.(,{\[]\s*)approvals\b["'\\\]]*\s*(?::\s*\[|(?:[+|/]{0,2})=(?!=)|,\s*\[|\.\s*(?:append|extend|insert|push|unshift|splice)\b)''')
@@ -174,7 +177,7 @@ def only_reads(command, parts):
 def names_meta(command, raw, parts):
     """meta.json named by a part of the command that does more than look at it: a redirect into it, a program, or a name
     that is handed on (a loop, a variable, xargs)"""
-    on = '$_' in command or any(os.path.basename(w[0]) in HAND_ON for w in parts if w)
+    on = re.search(r'\$(?:_\b|\{_\b)', command) or any(os.path.basename(w[0]) in HAND_ON for w in parts if w)
     there = [(t, w) for t, w in zip(raw, parts) if META in plain(t)]
     return not there or any(on or not w or not looks(w) or INSIDE.search(t) or META in plain(redirects(t).partition('>')[2]) for t, w in there)
 
@@ -189,12 +192,12 @@ def words(part):
 
 def shell(command, cwd, lib, studio):
     command = re.sub(r'\\\r?\n', '', command)
-    # a | or a ; between quotes is part of a word (jq '.rounds | length')
+    # a | or a ; in a quote or a comment is no new command (jq '.rounds | length' ... # how many); a heredoc is not a
+    # shell's text, so nothing in it is taken for a quote
     apart = redirects(command)
-    # …and no quote is taken for one when a comment, an escape or a heredoc may hold a stray one
+    if '<<' not in command:
+        apart = QUOTED.sub(lambda m: re.sub(r'[|;&]', ' ', m.group(0)) if m.group(0)[0] == '#' else re.sub(r'[|;&\n]', ' ', m.group(0)), apart)
     stray = re.search(r'''(?:^|\s)#|\\["']|<<''', command)
-    if not stray:
-        apart = re.sub(r"'[^']*'" + r'|"[^"]*"', lambda m: re.sub(r'[|;&\n]', ' ', m.group(0)), apart)
     raw = re.split(r'\|\||&&|[|;&\n]', apart)
     parts = [words(p) for p in raw]
     # what only looks may name anything; but where a stray quote could hide a command, one that could act is read in full

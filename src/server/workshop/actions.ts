@@ -11,7 +11,7 @@
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { defuse } from '@/lib/defuse';
-import { HEIGHT_MAX, HEIGHT_MIN, NAME_MAX, WORDS_MAX } from '@/lib/workshop';
+import { HEIGHT_MAX, HEIGHT_MIN, NAME_MAX, WORDS_MAX, heightWarning } from '@/lib/workshop';
 import { pythonBin, studioDir } from '../config';
 import { runTool } from '../actions/newFilm';
 import { Writer } from '../actions/writes';
@@ -103,7 +103,10 @@ async function ready(recipe: string): Promise<void> {
 
 export async function newModel(input: NewModel, recipe: string = MODEL_RECIPE): Promise<Done> {
   await ready(recipe);
-  if (!(await modelStyles()).some((s) => s.id === input.style)) throw new WorkshopError('choose a style');
+  const style = (await modelStyles()).find((s) => s.id === input.style);
+  if (!style) throw new WorkshopError('choose a style');
+  // the page warned of it and the owner went on: said to Alma, so that nobody asks them again
+  const chose = heightWarning(input.height, style.heights) ? 'That height is outside the ones hand-made characters pass their checks at: the page said so and the user chose it all the same, so put that in the brief and do not ask again. ' : '';
   const gone = input.pending ? await missingPending(input.pending.id, input.pending.files) : [];
   if (gone.length) throw new WorkshopError(`Attached files are no longer kept (a form waits a day): ${gone.join(', ')}. Remove them and attach them again`, 409);
   const id = freeId(input.name);
@@ -124,7 +127,7 @@ export async function newModel(input: NewModel, recipe: string = MODEL_RECIPE): 
     refs?.failed.length ? `These could not be copied there and are still where the app kept them: ${refs.failed.map((f) => f.at || f.file).join(', ')}. ` : '',
   ].join('');
   const untold = await tell(tag('new-model', { model: id, name: input.name }) + defuse(
-    `The user started a new model on the Workshop page: ${input.name}, a character ${input.height} m tall in the style ${input.style}, built by hand. The app made the model and its bench. ${dispatchWords(m, recipe)} ${pictures}The idea, in the user's words:\n\n${input.idea}`));
+    `The user started a new model on the Workshop page: ${input.name}, a character ${input.height} m tall in the style ${input.style}, built by hand. The app made the model and its bench. ${chose}${dispatchWords(m, recipe)} ${pictures}The idea, in the user's words:\n\n${input.idea}`));
   return { view: await viewOf(m), ...(untold ? { untold } : {}) };
 }
 

@@ -16,7 +16,7 @@ import { clicks, type ApprovalLine } from './click';
 import { readyOf, type Ready } from './ready';
 import { capped } from './rounds';
 import { runInPlace } from '../films/optional';
-import { gateResult, type Gate, type Measure } from '../../lib/workshop';
+import { gateResult, HEIGHT_MAX, HEIGHT_MIN, type Gate, type Heights, type Measure } from '../../lib/workshop';
 
 export interface SheetFile { file: string; kind: 'image' | 'video'; label: string; w?: number; h?: number; poster?: string }
 export interface SheetItem { key: string; title: string; files: SheetFile[]; missing?: string }
@@ -82,13 +82,15 @@ export interface WorkshopRow {
   /** The newest version was handed in after the last approval, or nothing is approved: it is the owner's turn. */
   waits: boolean;
 }
+/** A style of the New model form, with the heights its hand-made characters pass at when they are known. */
+export interface ModelStyle { id: string; name: string; heights?: Heights }
 export interface WorkshopList {
   root: string;
   models: WorkshopRow[];
   discarded: WorkshopRow[];
   /** Models whose files cannot be read, by their folders' names. */
   unreadable: string[];
-  styles: { id: string; name: string }[];
+  styles: ModelStyle[];
   /** Why no model can be made or changed now, in plain words; absent when one can. */
   blocked?: string;
   note?: string;
@@ -277,16 +279,31 @@ async function rowOf(m: ModelEntry, pressed: ApprovalLine[]): Promise<WorkshopRo
   };
 }
 
+/** The heights a character built by hand passes its checks at, for a style's build: measured by the Modeler's tools and
+ *  kept in the studio (tools/blender/build_heights.json, whose reader is build_guide.py): `boxes` for a style rigged in
+ *  stiff parts, `rounded` for any other. Undefined when the file is not there or does not read. */
+async function heightsFor(file: string): Promise<(style: Loose) => Heights | undefined> {
+  const all = obj(await readJson(file));
+  return (style) => {
+    const x = obj(all[obj(style.rig).default === 'rigid_parts' ? 'boxes' : 'rounded']);
+    const [start, least, most] = [num(x.default), num(x.least), num(x.most)];
+    return start !== undefined && least !== undefined && most !== undefined && least >= HEIGHT_MIN && least <= start && start <= most && most <= HEIGHT_MAX ? { start, least, most } : undefined;
+  };
+}
+
 /** The styles a model can be made in: the shipped ones and the library's own, a library one over a shipped one by id. */
-export async function modelStyles(): Promise<{ id: string; name: string }[]> {
-  const found = new Map<string, string>();
+export async function modelStyles(heights: string = path.join(studioDir(), 'tools', 'blender', 'build_heights.json')): Promise<ModelStyle[]> {
+  const found = new Map<string, ModelStyle>();
+  const at = await heightsFor(heights);
   for (const root of [path.join(studioDir(), 'styles'), path.join(libraryRoot(), 'styles')]) {
     for (const id of (await fs.readdir(/*turbopackIgnore: true*/ root).catch(() => [] as string[])).sort()) {
       const s = await readJson(path.join(root, id, 'style.json'));
-      if (s && s.id === id) found.set(id, str(s.name) ?? id);
+      if (!s || s.id !== id) continue;
+      const h = at(s);
+      found.set(id, { id, name: str(s.name) ?? id, ...(h ? { heights: h } : {}) });
     }
   }
-  return [...found].map(([id, name]) => ({ id, name }));
+  return [...found.values()];
 }
 
 export async function workshopList(): Promise<WorkshopList> {

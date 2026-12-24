@@ -138,6 +138,9 @@ const REFUSED: [string, object, string][] = [
   ['…between two escaped quotes', bash(`cat a \\'\ncp /tmp/m ${M}; cat \\'`), META],
   ['…between two escaped double quotes', bash(`cat a \\" ; cp /tmp/m ${M} ; cat \\"`), META],
   ['the last command\'s last word, handed on', bash(`cat ${M} && cp /tmp/m $_`), META],
+  ['…written the other way', bash(`cat ${M} && cp /tmp/m \${_}`), META],
+  ['a jq filter beside a comment, then a write', bash(`jq '.rounds | length' ${M} # it's fine\ncp /tmp/m ${M}`), META],
+  ['a write behind a comment\'s own quote', bash(`cat a; # \"\ncp /tmp/m ${M} # \"`), META],
   ['a name handed on by xargs', bash(`ls ${M} | xargs rm`), META],
   ['…by a loop', bash('for f in assets/library/models/*/meta.json; do cp /tmp/m "$f"; done'), META],
   ['…by a variable', bash(`F=${M}; cp /tmp/m $F`), META],
@@ -210,6 +213,8 @@ const ALLOWED: [string, object][] = [
   ['a look, with an apostrophe in a comment', bash(`cat ${M} # don't touch\nls assets # what's there`)],
   ['a grep for the page\'s route, the same', bash("grep -rn '/api/workshop' ../src # where it's used")],
   ['a film\'s work, the same', bash("ffmpeg -y -i a.mp4 b.mp4 # it's the draft\ncp b.mp4 cut/ # don't move it\nrm -f /tmp/x.png # isn't needed")],
+  ['a jq filter with a pipe, and a comment', bash(`jq '.rounds | length' ${M} # how many; it's three`)],
+  ['…the comment first, over two lines', bash(`# the rounds, and who asked\njq -r '.rounds[] | .asked' ${M} | head -3 # don't edit`)],
   // a film or a folder called workshop
   ['the API of a film called workshop', bash('curl -s "$HARNESS_URL/api/films/workshop/release"')],
   ['…of workshop-elves', bash('curl -s http://localhost:8800/api/films/workshop-elves/feed')],

@@ -9,7 +9,7 @@ import type { WorkshopList } from '@/server/workshop/view';
 import { AttachButton, AttachedChips, AttachStatus, pasteFiles, useAttach, useFileDrop } from '@/components/shell/attach';
 import { dropPending, newPendingId, uploadChipId, type Attached } from '@/components/lib/uploads';
 import { Btn, Card, CardHead, Dot } from '@/components/shell/atoms';
-import { HEIGHT_MAX, HEIGHT_MIN, NAME_MAX, WORDS_MAX } from '@/lib/workshop';
+import { HEIGHT_MAX, HEIGHT_MIN, heightHint, heightWarning, NAME_MAX, startHeight, WORDS_MAX } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
 import { press } from './common';
 
@@ -31,7 +31,10 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
   const [name, setName] = useState('');
   const [idea, setIdea] = useState('');
   const [style, setStyle] = useState(list.styles[0]?.id ?? '');
-  const [height, setHeight] = useState('1.0');
+  // until the owner types a height it is the style's own, and changes with it
+  const [typed, setTyped] = useState<string>();
+  const chosen = list.styles.find((s) => s.id === style);
+  const height = typed ?? startHeight(chosen?.heights);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [pending] = useState(newPendingId);
@@ -41,6 +44,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
   const chips: Chip[] = attached.map((f) => ({ id: uploadChipId({ pending }, f.file), label: f.name ?? f.file, ref: f.path }));
   const h = Number(height.replace(',', '.'));
   const heightBad = !Number.isFinite(h) || h < HEIGHT_MIN || h > HEIGHT_MAX;
+  const warning = heightBad ? undefined : heightWarning(h, chosen?.heights);
   const missing = [!idea.trim() && 'who it is', !name.trim() && 'a name', heightBad && `a height from ${HEIGHT_MIN} to ${HEIGHT_MAX} metres`, !style && 'a style'].filter(Boolean).join(', ');
   const ready = !!name.trim() && !!idea.trim() && !!style && !heightBad && !busy && !files.uploading;
 
@@ -85,10 +89,13 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
           </div>
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${id}-height`} className="lbl">Height, in metres</label>
-            <input id={`${id}-height`} value={height} inputMode="decimal" aria-invalid={heightBad} onChange={(e) => setHeight(e.target.value.replace(/[^\d.,]/g, '').slice(0, 6))}
+            <input id={`${id}-height`} value={height} inputMode="decimal" aria-invalid={heightBad} aria-describedby={`${id}-height-hint`} onChange={(e) => setTyped(e.target.value.replace(/[^\d.,]/g, '').slice(0, 6))}
               className={cn(box, 'h-10 px-3 text-[14px] tabular-nums max-[760px]:text-[16px]', heightBad ? 'border-bad' : 'border-edge')} />
           </div>
-          <span className="-mt-2 text-[12px] leading-normal text-sub min-[761px]:col-span-2">The height counts everything, a hat too. A child is about 1 m, a grown-up about 1.7 m.</span>
+          <span id={`${id}-height-hint`} className="-mt-2 flex flex-col gap-1 text-[12px] leading-normal text-sub min-[761px]:col-span-2">
+            {heightHint(chosen?.name ?? '', chosen?.heights)}
+            {warning && <span role="status" data-height-warning="" className="text-warn">{warning}</span>}
+          </span>
         </div>
         <div className="flex flex-wrap gap-x-8 gap-y-4">
           <div className="flex flex-col gap-1.5" role="group" aria-label="Style">
