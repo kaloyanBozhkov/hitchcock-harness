@@ -273,7 +273,8 @@ path C, #13) keeps its own skeleton: it is appended under the figure and each of
 turn (`kit/cast.py`: `swap_rig`, `retarget`); `run()` then bakes it to plain keys once per take, before any mode, deletes
 the constraints and prints its follow (`previz kit: BAKER: path C baked 192 frames, follow worst 0.03 deg ...`). The grey
 mannequin never renders in beauty mode: the bind refuses a figure whose grey parts would, and `show()` and `hide_figure()`
-leave them (and a path C rig's internals) hidden. The take's JSON gets `rigs`, each bake's follow and keys digest.
+leave them (and a path C rig's internals) hidden. The take's JSON gets `rigs`, each bake's follow and keys digest. What a
+beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 
 | helper | does |
 |---|---|
@@ -444,8 +445,62 @@ A film's scene script lives in `$FILM/previz/scenes/` and reaches the kit five f
 
 `--project`, `--shots-file` and `--build` render nothing and run in the wrapper's fast lane.
 
+With `--beauty draft|final` a run renders the film's characters and writes to `beauty/` only (Beauty runs, below); it takes
+no `--panels`, `--plate`, `--shots-file` or `--grey`.
+
 With any mode: `--grey` (every surface one grey, every light and glow white, the lighting's shape kept: the boards for the
 video model), `--res <short side>`, `--samples <n>`, `--exposure <EV>` (beats the room's and the script's).
+
+## Beauty runs (`--beauty draft|final`)
+A Blender film's own picture: the same scene script, shots and moves as its previz, with the characters pinned in
+`blender/cast.json`. `kit/beauty.py` holds all of it.
+```bash
+.venv/bin/python tools/previz/blender_run.py $FILM/previz/scenes/S1.py -- --film $FILM --beauty final
+```
+- **Size and samples:** `draft` is 480p and `final` 1080p (the short side), with the film's style's `samples_draft` or
+  `samples_final`. `--res` (an even number) and `--samples` win. The film needs its frozen style (`tools/blender/style.py copy`).
+- **What it writes,** all in `previz/<G>/beauty/`: `<G>-beauty-<n>.mp4` (H.264, BT.709, no sound yet) and its `.json`,
+  the `.blend`, `<G>-facts.json`, and `check/` for `--check` and `--mannequin`. Its last line is `WROTE <the mp4>`. Each run
+  takes the next number, two at the same time too. A final keeps the scene it came from, `<G>-beauty-<n>.blend`; the drafts
+  share `<G>-beauty-draft.blend`, and `--check` saves none.
+- **The frames** (`frames-<n>/`) are deleted only when the mp4 has every one of them and the record is written. When a frame
+  is missing or damaged (a full disk), no take is made: the run stops with one line and exit 1, and the frames stay. A run
+  is refused before it renders when the disk hasn't room for its frames, uncompressed. A run that was stopped leaves its
+  frames; the next one names the folder and its size.
+- **What it leaves alone:** the previz takes, facts, `.blend`, boards and plates, and the generation's shots file. No tool and
+  no page takes a beauty render for a previz take: they read `<G>-previz-take-<n>` in `previz/<G>/` itself.
+- **The record** has the previz take json's shape, so `tools/blender/dialogue.py --from <beauty json>` reads it, and a
+  `beauty` block: `level`, `style` (`id`, `version`), `cast` (`{TAG: {cid, version, rig}}`), `background`, `look`, `lipsync`
+  (`{mode, cues}`), `samples`, `size`, `render_s` (the frames' seconds) and `blend` (film-relative). `style`, `cast`,
+  `lipsync` and `blend` are as `record_sent.py --settings` takes them. `built_from` holds the scene's files as they were for this run.
+- **Nothing grey is rendered.** Before the first picture a run is refused, and the objects named, when something would show
+  with one of the kit's greys on its faces or with no material on them: a room, a prop, a figure with no pinned model, a
+  grey thing that a collection, particles or geometry nodes repeat. What is hidden for the whole take doesn't count, nor
+  does a slot no face uses. It looks at each shot's first and last frame, and at the first frame each thing shows.
+  ```
+  previz kit: S1: grey stand-ins would show in the beauty render, so nothing is rendered:
+    L01-floor
+    CASE: CASE-box
+    ANNA: ANNA-skull, ANNA-face, ANNA-jaw, ANNA-chin and 42 more
+  ```
+  `--facts` and `--project` render nothing, so they work on such a scene.
+- **Not yet: a scene with `location()`.** A location's shared file brings its figures in grey, pinned or not, so such a scene
+  is refused with that reason, and a beauty run never builds the file. Build a scene for a beauty run without it.
+
+`examples/beauty/g_line.py` is the smallest scene that runs both ways.
+
+**The call points.** Before the first picture `prepare()` calls three functions, each in a file of its own, in this order:
+
+| file | puts on | returns, for the record |
+|---|---|---|
+| `kit/backdrop.py` `apply(B)` | what stands behind the character | `background` |
+| `kit/style.py` `apply(B)` | the style's materials, outline, lights and colour | `look` |
+| `kit/faces.py` `apply(B)` | the mouth and the blinks | `lipsync` |
+
+All three do nothing yet (`None`). `B` gives them the level, the style, the size, the samples, the scene's id and generation
+folder, the clock, the lines, each character's model with its meshes, and what the ones before returned; one refuses with
+`raise Refused('<one plain line>')`. The full list is in `kit/beauty.py`'s doc. A look is changed in these files, never in
+`output.py` or `core.py`.
 
 ## What it writes
 - **Take json** `<G>-previz-take-N.json`: `generation, take, fps, frames, duration, ratio, res, grey`, `shots` (per cut: `id`,

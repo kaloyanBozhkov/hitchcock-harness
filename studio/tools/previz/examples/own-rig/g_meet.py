@@ -4,6 +4,7 @@ the turn); BEN looks down at the dog's eyes. Shot 2 is aimed at the dog's eyes. 
 yard L01), copied into the film when it has none; the film is g_dog.py's (its recipe).
     python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/examples/own-rig/g_meet.py -- --film <film> \\
         [--beauty draft] [--check | --facts | --panels | --project <shot> t1,t2 | --res 270] [--looks] [--try hold|past]
+In --beauty only --facts, --project and --looks run: the yard is grey, and a beauty run renders nothing grey.
 --looks prints each look's LOOK line (looks.py) at the middle of the looks and stops. --try hold gives the dog a ball to
 hold from 0.5 s (hold(): refused on a dog whose model.json has no rig.hold; on its mouth's bone when it has one); --try
 past adds a look behind the dog at 7.5 s (past its turn: a WARN); --try turn turns the dog to face north from 4.0 to
