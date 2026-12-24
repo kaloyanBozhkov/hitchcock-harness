@@ -18,6 +18,10 @@ from the studio folder with `.venv/bin/python`.
   [--set <verb>=<action>] [--drop <verb>] [--stride <verb>=<m>] [--loop <verb>=yes|no]` (an own rig's clip table, #76). Later tools read a record with
   `model.load(path)`, which returns it or raises `ModelError`. Library models (Library models, below):
   `model.py new|next|hand-in|check <id>`.
+- `review_sheet.py <id | models/<id> folder> --beauty draft`: a library version's review sheet (Library models, The review
+  sheet, below): its turntable mp4, the pictures the other tools made of it, its stats and the index the app reads, in
+  `v<n>/review/`. A Blender script, in the wrapper's beauty lane only. Tested by `test_review_sheet.py` and the app's
+  `scripts/blender-review-sheet-test.ts`.
 - `generate.py`: a character's model generated on fal.ai in the film's style (tools/fal/README.md).
   `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--kind character|creature] [--style <id | path>] [--endpoint <id>] [--go "<words>"]`
   writes the quote and its go card; after the go, `generate.py run <film> --quote <QID>` puts the file in
@@ -80,7 +84,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -1546,7 +1550,8 @@ models/<id>/
   meta.json        the model: name, type, style, its rounds and approvals
   source/          the files as received, for every version
   bench/           the model's working film (The bench, below): never a version, never cast, never listed
-  v1/              <id>-model-v1.blend, model.json, notes-v1.md, review/, check/ (bench.json, extents.json ...)
+  v1/              <id>-model-v1.blend, model.json, notes-v1.md, review/ (The review sheet, below), check/ (bench.json,
+                   extents.json ...)
   v2/              ...
 ```
 
@@ -1575,7 +1580,7 @@ A model with an approved v2 and an open round 3 is `draft`, and v2 can still be 
 | `type` | `character` \| `prop`; every version's `model.json` `kind` is the same |
 | `style` | a style id there is (shipped or the library's); every version's `model.json` `style.id` is the same (its style version may differ) |
 | `made` | `YYYY-MM-DD` |
-| `rounds` | one or more: `{n, at, by, asked, start?, v?, handed?, sums?}`. `n` runs 1, 2, 3 …; `at` and `handed` are UTC (`2026-12-21T10:02:11Z`); `by` is `owner` \| `alma`; `asked` is the brief or the notes (1–4000 characters); `start` (`build` \| `generate` \| `refine`) only on round 1. `v`, `handed` and `sums` (each file of the version, `{"review/turntable.mp4": "sha256:<hex>"}`) are set together by `hand-in`, and round `n` hands in `v<n>`. Only the last round may be open |
+| `rounds` | one or more: `{n, at, by, asked, start?, v?, handed?, sums?, no_sheet?}`. `n` runs 1, 2, 3 …; `at` and `handed` are UTC (`2026-12-21T10:02:11Z`); `by` is `owner` \| `alma`; `asked` is the brief or the notes (1–4000 characters); `start` (`build` \| `generate` \| `refine`) only on round 1. `v`, `handed` and `sums` (each file of the version, `{"review/turntable.mp4": "sha256:<hex>"}`) are set together by `hand-in`, and round `n` hands in `v<n>`. `no_sheet` (1–4000 characters) is why it was handed in without a review sheet: a page shows it in the sheet's place. Only the last round may be open |
 | `approvals` | `{v, at, by: "owner"}` each, possibly none: a handed-in version, not the one the approval before it approved, at or after its hand-in |
 
 Times never go backwards: each round's `at` and `handed` come after the ones before, and so do the approvals'.
@@ -1590,9 +1595,13 @@ Times never go backwards: each round's `at` and `handed` come after the ones bef
   open version (made when it is not there yet). Refused while the latest version waits for the owner's review. On an
   approved model it is refused unless `--asked` opens a new round, Alma's: the approved version stays as it is, and
   the new one needs the owner's approval before a film can use it.
-- `model.py hand-in <id>`: locks the open version and asks for the owner's review, once its `model.json` passes the
-  check (the folder check, and the type and style of `meta.json`) and it holds no symbolic link (a version holds its
-  own files). It records the sums of its files. Prints `handed in: <id> v<n>`.
+- `model.py hand-in <id> [--no-sheet "<why>"]`: locks the open version and asks for the owner's review, once its
+  `model.json` passes the check (the folder check, and the type and style of `meta.json`), it holds no symbolic link (a
+  version holds its own files) and it has its review sheet (below), made from its `.blend` and `model.json` as they are
+  now. A locked version can never get one, so without it hand-in is refused, with the command that makes it. `--no-sheet
+  "<why>"` lets it through, and the round keeps the reason (`no_sheet`); it is refused when the sheet is there. It
+  records the sums of its files, under `meta.json`'s lock from the first sum to the write. Prints `handed in: <id> v<n>`
+  (`, without a review sheet: <why>`).
 - `model.py check <id>`: `ok: <id> <name>, <k> versions, <status>[, approved v<n>]`, or every problem, one
   `<file>: <problem>` line each: `meta.json`'s; each locked version's `model.json` (a locked version must be there);
   a version folder no round makes; and every file of a locked version added (a link too), missing or changed since its
@@ -1609,6 +1618,94 @@ writes it only when it is as it was read. Otherwise nothing is written, and the 
 **The owner's actions are the app's** (`src/server/library/models.ts`, behind the Workshop's buttons): notes on a
 handed-in version start the next round (`next` then gives its folder), and **approve**. There is no command for it;
 an approval is only ever made by the owner's click in the Workshop.
+
+#### The review sheet
+
+What the owner looks at to say yes or give notes: one folder per version, `v<n>/review/`, made between `publish` and
+`hand-in` and locked with the version. From the sandbox:
+
+```sh
+python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/review_sheet.py -- <id | models/<id> folder> --beauty draft
+```
+
+`review_sheet.py` renders the turntable and copies the rest from the version's `check/`, where `face.py`,
+`figure_check.py` and `clip_check.py` left it; it makes none of their pictures again. It renders only through
+`blender_run.py`'s beauty lane and is refused anywhere else. It takes the open version, as `hand-in` does: a version that
+is handed in is refused, also when that happened while the sheet was rendering, and so is one whose `model.json` fails the
+check or that holds a symbolic link. A sheet whose `.blend` or `model.json` changed while it rendered is refused too: run
+it again. A re-run replaces that version's `review/` whole and touches nothing else. The new
+one is built beside the versions and moved into place, so a failed run leaves the old one. It costs nothing.
+
+| File | What it is |
+|---|---|
+| `turntable.mp4` | One turn in 6 s, 480 × 480, 24 fps, H.264 (yuv420p, BT.709), a keyframe every half second, so it scrubs. The version's `.blend` as it stands (paths A, B and D with the arms down, an external or own rig in its author's rest), with its face, in its own materials under the import's neutral light. It loops without a repeated frame. The style's own look comes with beauty mode (#17) |
+| `front.png`, `three-quarter.png`, `side.png`, `back.png` | Four of its frames (0, 45, 90 and 180 degrees). The import's `turntable.png` shows the same sides before the rig and the face |
+| `rig-sheet.png` | `figure_check.py`'s six poses. For an own rig, `clip_check.py`'s `clip-sheet.png` and one `clip-<verb>.mp4` a clip |
+| `mouth-sheet.png`, `face-front.png` | `face.py`'s: every mouth shape on the face, and the face map with what was found (none for a face of shape keys) |
+| `stats.json`, `index.json` | Below |
+
+A version with no `review/index.json` was handed in before this tool, or with `--no-sheet`: its round's `no_sheet` in
+`meta.json` says why. When a round has `no_sheet` and there is a sheet all the same, that sheet is of other files: show the
+reason with it.
+
+**`index.json`** is what a page reads. `items` holds the same six keys in the same order in every index, so two versions
+line up row by row, by `key`:
+
+```json
+{
+ "schema": 1,
+ "id": "grumpy-baker", "name": "Grumpy Baker", "version": 2, "kind": "character",
+ "style": {"id": "cute", "version": 2}, "made": "2026-12-24T15:04:10Z",
+ "made_from": {"grumpy-baker-model-v2.blend": "sha256:<hex>", "model.json": "sha256:<hex>"},
+ "gates": {"import": "pass", "rig": "pass", "face": "warn", "scene": "pass"},
+ "stats": "stats.json",
+ "items": [
+  {"key": "turntable", "title": "Turntable", "files": [{"file": "turntable.mp4", "kind": "video", "label": "turntable", "w": 480, "h": 480, "fps": 24.0, "frames": 144, "seconds": 6.0, "poster": "front.png"}]},
+  {"key": "stills", "title": "Four sides", "files": [{"file": "front.png", "kind": "image", "label": "front", "w": 480, "h": 480}, "… three-quarter, side, back"]},
+  {"key": "rig", "title": "Rig", "files": [{"file": "rig-sheet.png", "kind": "image", "label": "poses", "w": 2880, "h": 1080}]},
+  {"key": "mouth", "title": "Mouth shapes", "files": [], "missing": "no face yet"},
+  {"key": "face", "title": "Face", "files": [], "missing": "no face yet"},
+  {"key": "talk", "title": "Talking test", "files": [], "missing": "talking test after lip-sync (#21, #22)"}
+ ]
+}
+```
+
+- `file` is a name in `review/`, never a path. `kind` is `image` or `video`. `w` and `h` are its pixels, so a page can
+  keep its place before it loads.
+- `missing` is there when something is not: one plain line to show, always when `files` is empty (`not rigged yet`, `the
+  rig failed its checks: …`, `no face yet`, `a prop has no rig`, `rigged, not checked yet (…)`), and also beside the files
+  there are, naming the ones there are not (`not there: clip-sit.mp4 (clip_check.py makes them)`).
+- `gates` is each gate's `result` (below), always these four. Show anything but `pass` and `n/a`; `stats.json` has the
+  numbers and what failed. The tool prints a `REVIEW gate` line for each `fail` and `warn`.
+- `made_from` is the sums of the files the sheet is of; `hand-in` compares them.
+- `schema` goes up when a key changes its meaning or goes. A new key, or a new item at the end, does not raise it, so a
+  reader skips what it does not know and refuses only a higher `schema`.
+
+**`stats.json`**, the version in numbers, with the same `schema`:
+
+| Key | What |
+|---|---|
+| `id`, `version`, `height` | The record's |
+| `polys` | `{triangles, vertices, face_triangles, imported, budget}`: the model's own, `face.py`'s mouth card and lids apart, the triangles as imported and the style's `poly_budget` they were held to (path A's cuts add faces after it) |
+| `materials` | `[{name, textures: [{name, w, h}]}]`, the face's too |
+| `rig` | `null`, or `{kind, path, map, skinning, clips, paid}`; `path` is `A` to `D`, `null` for an own rig |
+| `face` | `null`, or `{mouth, images, blink}`; `images` is how many |
+| `gates` | Always `import`, `rig`, `face` and `scene`, in that order: `{key, title, result, from, failed, measures}` (below) |
+| `provenance` | The record's, with a generated model's cost |
+| `cost` | `null` without a bench, or `{eur, cap_eur, from}`: what the model has cost on fal.ai so far, every round, from its bench's `spend.md`. A model generated somewhere else shows its price only in `provenance` |
+
+A gate's `result` is `pass`, `warn`, `fail`, `not_run` or `n/a`: the record's `checks` for `import` (proportions), `rig`
+(weights) and `face` (mouth), and for `scene` whether `figure_check.py` failed anything. An own rig's weights are
+`clip_check.py`'s verdict, so they are its `scene` result, and its `rig` is `n/a`. `warn` is a pass whose check file names a
+failure all the same: `face.py` drops lids or blink keys that fail and still passes the mouth, so the character does not
+blink and the gate is `warn`, never a clean pass. `from`
+is the check file (`null` when there is none) and `failed` the names or reasons that failed. A measure is `{name, value,
+limit, state, note?}`: `value` is `null` when it could not be measured, `limit` is words, or `null`; `state` is `ok`, `fail`, `warn` (past the limit, and allowed to be: an
+external rig's own weights, a hand that cannot reach) or `reported` (held to no limit). `rig`'s are each at its worst
+joint, at rest and in the joint test. Names are the same in every version, so two versions compare by `name`.
+
+**The talking test** (`review/talk.mp4`: one line in the model's default voice, its mouth moving) waits for lip-sync (#21,
+#22) and the default voice. `review_sheet.py`'s `talk()` is its place; its item is in every index already.
 
 #### The bench
 
@@ -1647,7 +1744,8 @@ as `kind: character`, so publish refuses a prop's.
   - the source file the record names (`provenance.file`, `base.ref: source/<file>`) copied into the model's
     `source/`.
 
-  It prints `published: <id> v<n> from bench C01 v<k>`; then `hand-in` locks it. Refused, with nothing written, when
+  It prints `published: <id> v<n> from bench C01 v<k>`; then `review_sheet.py` makes its sheet (above) and `hand-in`
+  locks both. Refused, with nothing written, when
   the last round is not open (handed in, or approved), `v<n>/` holds files already (a version is never written over:
   hand it in, or take its files out first), the bench is not the model's own, bench `v<k>` holds or is reached through
   a symbolic link, its `model.json` fails the check (the folder check, and `meta.json`'s type and style), its

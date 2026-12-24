@@ -10,7 +10,7 @@ tools/blender/README.md, Models.
     python tools/blender/model.py credits --film <film> [--json]
     python tools/blender/model.py new <id> --name <name> --type character|prop --style <id> --asked "<brief>" [--start build|generate|refine] [--by owner|alma]
     python tools/blender/model.py next <id | models/<id> folder> [--asked "<what changes>"]
-    python tools/blender/model.py hand-in <id | models/<id> folder>
+    python tools/blender/model.py hand-in <id | models/<id> folder> [--no-sheet "<why>"]
     python tools/blender/model.py bench <id | models/<id> folder> [--height <m>]
     python tools/blender/model.py publish <id | models/<id> folder> --bench-version <k>
     python tools/blender/model.py pick <film> <CID> <N>
@@ -31,8 +31,9 @@ tools/blender/README.md, Library models.)
 new makes the model's folder, source/ and meta.json, with round 1 open. next prints the folder to write into (the open
 version, made when it is not there yet) and, on a second line, why; it never gives a locked one. It is refused while the
 latest version waits for the owner's review; on an approved model it needs --asked to open a new round, Alma's.
-hand-in locks the open version, once its model.json passes the check and it holds no symbolic link, records the sums
-of its files and asks for the owner's review. meta.json is written under meta.json.lock, which the app takes too.
+hand-in locks the open version, once its model.json passes the check, it holds no symbolic link and it has a review sheet
+of itself as it is (review_sheet.py; --no-sheet "<why>" lets it through without one, and the round keeps the reason),
+records the sums of its files and asks for the owner's review. meta.json is written under meta.json.lock, which the app takes too.
 bench prints the model's bench, <model>/bench/, and on a second line whether it was made: its working film, a Blender
 film with one character, C01, in the model's style, where every Blender tool and fal_tts.py run as in a film (a new
 one needs --height; an existing one is kept as it is). It is never a version, never cast and never listed, and check
@@ -96,14 +97,19 @@ such version; publish: no bench, or no such bench version).
     library_problems(folder) -> (meta, state, [problems], [open lines])   a library model's check
     new_model(id, name, type, style, asked, start=None, by='owner') -> folder
     next_version(folder, asked=None) -> (folder, why)            the folder to write into; ModelError when refused
-    hand_in(folder) -> n                       locks the open version; ModelError when refused
+    hand_in(folder, no_sheet=None) -> n        locks the open version; ModelError when refused
+    open_version(folder) -> (n, path, made_from)   the open version a review sheet may be written into; refused as hand_in is
+    made_from(id, n, sums) -> {file: sum}      the files a sheet is of, as its index.json keeps them
+    sheet_problem(review, made_from) -> str | None   why review/ is no sheet of those files
+    review_part(folder) -> path                an empty part folder beside the versions, where a sheet is built (#37)
+    put_review(folder, n, part) -> path        it moved into place as v<n>/review/, while v<n> is still open
     BENCH, BENCH_CID, BENCH_JSON               bench/, its one character C01, a version's check/bench.json (#114)
     bench_folder(folder) -> path               the model's bench; NoModel when there is none, ModelError when not its own
     bench_tag(name) -> tag                     the bench's previz tag, the name in capitals (GRUMPY_BAKER)
     make_bench(folder, height=None) -> (path, made)   the bench, made or as it is
     publish_bench(folder, k) -> (n, k)         bench C01 v<k> copied into the open v<n>; ModelError when refused
 The schema is built with tools/blender/schema.py, its style words from style.py.
-Standard library only. Tested by tools/blender/test_model.py and the app's scripts/blender-model-test.ts and
+Standard library only. Tested by tools/blender/test_model.py (and test_review_sheet.py) and the app's scripts/blender-model-test.ts and
 scripts/library-model-test.ts (with src/server/library/models.ts, the app's side of library models)."""
 import argparse, datetime, glob, hashlib, json, math, os, re, shutil, sys
 
@@ -111,7 +117,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'previz'))
 import style as styles
-from schema import CID, TAG, RIG_KINDS, day, character_id, Leaf, REQUIRED, number, integer, text, one_of, flag, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json, parse, replace_whole, locked, Changed
+from schema import CID, TAG, RIG_KINDS, day, character_id, Leaf, REQUIRED, number, integer, text, one_of, flag, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json, parse, replace_whole, replace_held, locked, Changed
 from kit.film import Film                                       # plain Python outside Blender
 from kit import body as bodies                                  # the proportions record's check (plain Python)
 
@@ -120,7 +126,8 @@ SLUG = styles.STYLE_ID                                          # a library id a
 VERSION_DIR = re.compile(r'^v([1-9]\d*)$')
 IMPORT = os.path.join('check', 'import.json')                   # an import's facts (import_model.py); an own rig's bones and actions
 EXTENTS = os.path.join('check', 'extents.json')                 # a rigged version's bone extents (rig.py --extents; kit/cast.py reads them)
-PART_DIR = re.compile(r'^\.(?:v[1-9]\d*|bench|source)\.part-(\d+)$')   # what a run (its process) is still building: v<N>, a bench, a source file's copy
+PART_DIR = re.compile(r'^\.(?:v[1-9]\d*|bench|source|review|review-v[1-9]\d*)\.part-(\d+)$')   # what a run (its process) is still building: v<N>, a bench, a source file's copy, a review sheet
+OLD_REVIEW = re.compile(r'^\.review-v([1-9]\d*)\.part-(\d+)$')   # v<N>'s review sheet, set aside while the new one moves in (put_review)
 PICK = re.compile(r'^pick-model(?:-v([1-9]\d*))?\.png$')        # a model's turntable picked; never the sheet's pick.png
 LIBRARY_REF = r'library:[a-z0-9][a-z0-9-]*@v[1-9]\d*'
 FROM = re.compile(f'^{LIBRARY_REF}$')
@@ -1159,6 +1166,7 @@ ROUND = {
     'handed': _stamp(None),
     'sums': Leaf(None, 'an object of the version\'s files, each "sha256:<hex>"',
                  _is(dict, lambda v: all(k and isinstance(x, str) and SUM.fullmatch(x) for k, x in v.items())), None),
+    'no_sheet': text(None, 4000),
 }
 APPROVAL = {'v': integer(REQUIRED, 1), 'at': _stamp(REQUIRED), 'by': one_of(REQUIRED, 'owner')}
 
@@ -1190,6 +1198,8 @@ def _rounds(data, out):
             out.append(f'{path}start: only round 1 says how the model was started')
         _later(times, f'{path}at', r.get('at'), out)
         given = [key for key in HANDED if key in r]
+        if 'no_sheet' in r and not given:
+            out.append(f'{path}no_sheet: only a round that is handed in says why it has no review sheet')
         if given and len(given) < len(HANDED):
             out += [f'{path}{key}: missing (hand-in sets v, handed and sums together)' for key in HANDED if key not in r]
         elif given:
@@ -1384,12 +1394,17 @@ def _dump(meta):
     return json.dumps(meta, indent=1, ensure_ascii=False) + '\n'
 
 
-def _save(folder, before, meta):
-    """meta.json written whole, once it is checked and still holds before (None: a new one), under the lock the app
-    takes too (schema.replace_whole)."""
+def _checked(meta):
+    """ModelError naming a meta.json's problems, before it is written"""
     probs = meta_problems(meta)
     if probs:
         raise ModelError('\n'.join(f'{META_FILE}: {p}' for p in probs))
+
+
+def _save(folder, before, meta):
+    """meta.json written whole, once it is checked and still holds before (None: a new one), under the lock the app
+    takes too (schema.replace_whole)."""
+    _checked(meta)
     try:
         replace_whole(os.path.join(folder, META_FILE), before, _dump(meta))
     except Changed as e:
@@ -1445,23 +1460,135 @@ def next_version(folder, asked=None):
     return target, why
 
 
-def hand_in(folder):
-    """Lock the open version and ask for the owner's review: the last round gets its v, handed and the sums of the
-    version's files (check names any file added, missing or changed after). Refused unless the last round is open and
-    its version folder holds a model.json with no problems and no symbolic link. Returns the version. NoModel,
-    ModelError."""
+def _open_version(folder):
+    """The open version, whole, as (meta, k, sums, before): hand-in's and the review sheet's rule. Refused unless the last
+    round is open and v<k>/, a folder of the model's own, holds a model.json with no problems and no symbolic link.
+    NoModel, ModelError."""
     meta, state, before = _library(folder)
     _refuse_unless_open(state)
     k = state['lockedThrough'] + 1
     if state['open'] is None:
         raise ModelError(f'refused: there is no v{k}/ yet; model.py next {meta["id"]} makes it')
-    sums, links = _files(os.path.join(folder, f'v{k}'))
+    v = os.path.join(folder, f'v{k}')
+    if not _unlinked(folder, v):
+        raise ModelError(f'refused: v{k} is a symbolic link; a model holds its own versions')
+    sums, links = _files(v)
     probs = _version(folder, meta, k) + [f'v{k}/{name}: a symbolic link; a version holds its own files (copy it in)' for name in links]
     if probs:
         raise ModelError('\n'.join(probs))
-    meta['rounds'][-1].update(v=k, handed=now(), sums=sums)
-    _save(folder, before, meta)
+    return meta, k, sums, before
+
+
+def hand_in(folder, no_sheet=None):
+    """Lock the open version and ask for the owner's review: the last round gets its v, handed and the sums of the
+    version's files (check names any file added, missing or changed after). Refused as _open_version() says, and without a
+    review sheet of the version as it is, since a locked one can never get it: no_sheet, why there is none, lets it
+    through, and the round keeps it. All of it under meta.json's lock, so no sheet moves in between the sums and the
+    write. Returns the version. NoModel, ModelError."""
+    if no_sheet is not None and not no_sheet.strip():
+        raise ModelError('refused: --no-sheet needs the reason, in words')
+    _library(folder)                                              # no such model: before there is a lock to take
+    path = os.path.join(folder, META_FILE)
+    try:
+        with locked(path):
+            meta, k, sums, before = _open_version(folder)
+            why = sheet_problem(os.path.join(folder, f'v{k}', REVIEW), made_from(meta['id'], k, sums))
+            if why and no_sheet is None:
+                raise ModelError(f'refused: v{k} {why}, and none can be made once it is handed in; make it with {_sheet_command(folder, meta["id"])}, '
+                                 'or hand it in with --no-sheet "<why>"')
+            if no_sheet is not None and not why:
+                raise ModelError(f'refused: v{k} has its review sheet; hand it in without --no-sheet')
+            meta['rounds'][-1].update(v=k, handed=now(), sums=sums, **({'no_sheet': no_sheet.strip()} if why else {}))
+            _checked(meta)
+            replace_held(path, before, _dump(meta))
+    except Changed as e:
+        raise ModelError(f'refused: {e}') from None
     return k
+
+
+def _sheet_command(folder, model_id):
+    """What makes a review sheet, run in the studio folder"""
+    ref = model_id if os.path.realpath(model_folder(model_id)) == os.path.realpath(folder) else os.path.abspath(folder)
+    return f'.venv/bin/python tools/previz/blender_run.py tools/blender/review_sheet.py -- {ref} --beauty draft'
+
+
+def made_from(model_id, k, sums):
+    """The files a review sheet is of, and their sums (from the version's): its index.json's made_from"""
+    return {name: sums.get(name) for name in (f'{model_id}-model-v{k}.blend', 'model.json')}
+
+
+def sheet_problem(review, want):
+    """Why review/ is no sheet of the version whose files are want (made_from()), as words after "v<k> "; None when it is"""
+    path = os.path.join(review, 'index.json')
+    if not os.path.isfile(path):
+        return 'has no review sheet'
+    try:
+        with open(path, encoding='utf-8') as fh:
+            got_ = json.load(fh).get('made_from')
+    except (OSError, ValueError, AttributeError):
+        return 'has a review sheet that cannot be read'
+    return None if got_ == want else 'changed after its review sheet was made'
+
+
+def open_version(folder):
+    """The open version as (its number, its folder, made_from()), which review_sheet.py may write a review/ into: refused
+    for one handed in, as hand-in refuses it. NoModel, ModelError."""
+    folder = os.path.abspath(folder)
+    meta, k, sums, _ = _open_version(folder)
+    return k, os.path.join(folder, f'v{k}'), made_from(meta['id'], k, sums)
+
+
+def review_part(folder):
+    """<model>/.review.part-<this process>, empty: where a review sheet is built, beside the versions, before put_review()
+    moves it into place. A dead run's are cleared; the sheet it had set aside goes back first. ModelError."""
+    folder = os.path.abspath(folder)
+    try:
+        with locked(os.path.join(folder, META_FILE)):
+            k = _library(folder)[1]['open']
+            target = os.path.join(folder, f'v{k}', REVIEW)
+            for name in os.listdir(folder):
+                m = OLD_REVIEW.fullmatch(name)
+                if m and int(m.group(1)) == k and not _alive(int(m.group(2))) and not os.path.lexists(target):
+                    os.rename(os.path.join(folder, name), target)
+    except Changed as e:
+        raise ModelError(f'refused: {e}') from None
+    _clear_dead(folder)
+    part = os.path.join(folder, f'.{REVIEW}.part-{os.getpid()}')
+    shutil.rmtree(part, ignore_errors=True)
+    os.mkdir(part)
+    return part
+
+
+def put_review(folder, k, part):
+    """part/ moved into place as v<k>/review/, the one there replaced whole and nothing else touched. Under meta.json's
+    lock, and only while v<k> is still open and its files are the ones the sheet was made from (its index.json): a version
+    handed in, or changed, while its sheet rendered gets none. A failed move puts the old one back. Returns its folder.
+    NoModel, ModelError."""
+    folder = os.path.abspath(folder)
+    v = os.path.join(folder, f'v{k}')
+    target, old = os.path.join(v, REVIEW), os.path.join(folder, f'.{REVIEW}-v{k}.part-{os.getpid()}')
+    try:
+        with locked(os.path.join(folder, META_FILE)):
+            meta, state, _ = _library(folder)
+            if state['open'] != k:
+                raise ModelError(f'refused: v{k} was handed in while its review sheet was being made; nothing written')
+            here = {name: file_sum(os.path.join(v, name)) for name in made_from(meta['id'], k, {})}
+            if sheet_problem(part, here):
+                raise ModelError(f'refused: v{k} changed while its review sheet was being made; nothing written, make it again')
+            if os.path.lexists(target):
+                os.rename(target, old)
+            try:
+                os.rename(part, target)
+            except OSError:
+                if os.path.lexists(old):
+                    os.rename(old, target)
+                raise
+    except OSError as e:
+        raise ModelError(f'refused: v{k}/{REVIEW}/ could not be written ({e}); nothing written') from None
+    except Changed as e:
+        raise ModelError(f'refused: {e}') from None
+    shutil.rmtree(old, ignore_errors=True)
+    return target
 
 
 def _refuse_unless_open(state):
@@ -1478,6 +1605,7 @@ def _refuse_unless_open(state):
 # model's open version.
 BENCH, BENCH_CID = 'bench', 'C01'
 BENCH_JSON = os.path.join('check', 'bench.json')               # the bench version a library version was published from
+REVIEW = 'review'                                              # a library version's review sheet (review_sheet.py), v<n>/review/
 WORK = os.path.join(styles.STUDIO, 'templates', 'blender', 'work.blend')   # an empty .blend (fixtures/empty_blend.py)
 SPEND_TABLE = ('| date | stage | service | job id | units | rate | cost | version or take | purpose | the user\'s go |\n'
                '|---|---|---|---|---|---|---|---|---|---|\n')   # tools/film/new_film.py's
@@ -1813,8 +1941,8 @@ def _library_command(A):
             print(f'published: {os.path.basename(os.path.abspath(folder))} v{n_} from bench {BENCH_CID} v{k}')
         else:
             folder = model_folder(A.ref)
-            k = hand_in(folder)
-            print(f'handed in: {os.path.basename(os.path.abspath(folder))} v{k}')
+            k = hand_in(folder, A.no_sheet)
+            print(f'handed in: {os.path.basename(os.path.abspath(folder))} v{k}' + (f', without a review sheet: {A.no_sheet.strip()}' if A.no_sheet else ''))
     except NoModel as e:
         print(e, file=sys.stderr)
         return 2
@@ -1878,6 +2006,7 @@ def main():
     p.add_argument('--asked', help='open a new round on an approved model, Alma\'s: what changes')
     p = sub.add_parser('hand-in', help='lock the open version and ask for the owner\'s review')
     p.add_argument('ref', help='the library id, or the model\'s folder')
+    p.add_argument('--no-sheet', metavar='WHY', help='hand it in without a review sheet, which it can never get after: why')
     p = sub.add_parser('bench', help='the model\'s bench, its working film: made, or returned as it is')
     p.add_argument('ref', help='the library id, or the model\'s folder')
     p.add_argument('--height', type=float, help='metres: the model\'s standing height (a new bench needs it)')
