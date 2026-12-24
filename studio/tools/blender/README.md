@@ -1773,13 +1773,29 @@ measured off the generated characters that pass the same gates:
 |---|---|---|---|---|
 | hip joint | 0.31 | 0.38 | 0.35 | 0.34 |
 | arm, middle to side | 0.041 | 0.052 | 0.045 | 0.044 |
-| leg, across | 0.12 | 0.124 | 0.119 | 0.124 |
+| leg, across | 0.124 | 0.124 | 0.119 | 0.124 |
 | hand, across | 0.124 | 0.116 | 0.037 (a flat one) | 0.108 |
 | chest, half its width | 0.128 | 0.112 | 0.122 | 0.115 |
 
 **How far they may move** (`RANGE`, `LEGS`; times the guide's own size, that part alone, every gate passed):
 
-@@RANGES@@
+| Part | Boxes | Rounded |
+|---|---|---|
+| head | 0.8 to 1.25 | 0.8 to 1.2 |
+| neck | 0.6 to 1.25 | 0.7 to 1.25 |
+| chest and belly | 0.6 to 1.1 | 0.7 to 1.1 |
+| hips | 0.8 to 1.25 | 0.7 to 1.25 |
+| upper arm | 0.6 to 1.1 | 0.7 to 1.25 |
+| forearm | 0.6 to 1.25 | 0.7 to 1.25 |
+| hand | 0.6 to 1.25 | 0.7 to 1.25 |
+| thigh | 0.6 to 1.1 | 0.7 to 1.05 |
+| shin | 0.6 to 1.25 | 0.7 to 1.05 |
+| foot | 0.6 to 1.1 | 0.7 to 1.1 |
+| the legs' length (`--legs`) | 0.75 to 1.1 | 0.75 to 1.13 |
+
+Both arms and both legs whole were also run, at the ends where their parts allow it. Past them: a thicker arm reaches the
+neck joint and its corner is taken for the head's; a thicker chest is in the folded arms' way; thicker rounded legs grow
+together; a higher or longer foot pulls the ankle line forward and the leg stands bent.
 
 What the gates asked of the parts, found by building them:
 
@@ -1807,7 +1823,15 @@ the recipe's chain (import, rig, face, extents, `figure_check.py`, publish, hand
 from the built file of an earlier one, and `--stops` opens someone else's file in the middle of a round and checks that
 every call stops and no file changes.
 
-@@PROOF@@
+| Character | Path | `figure_check.py` | The number nearest its limit | Face |
+|---|---|---|---|---|
+| the guide's parts, blocky, 0.9 m | A | PASS | `rig.penetration_outside_joint` 0.0135 (0.02) | mouth and blink ok |
+| `hand-built/baker-blocky.py`: a flat cap, an apron, rolled sleeves, boots, a moustache | A | PASS | 0.0128 (0.02) | ok |
+| the guide's parts, cute, 1.0 m | B, bone heat | PASS | the kneeling knee's `joint_collapse` 1.13 times its limit | ok |
+| `hand-built/baker-cute.py`: a round belly, a puffy cap, a scarf, hair and ears | B, bone heat | PASS | the reaching elbow's, 1.20 times | ok |
+| `hand-built/notes-cute.py` on it: "a rounder belly", "a smaller hat" (`--from 1 --round 2`) | B, bone heat | PASS | v1's built file unchanged | ok |
+
+These are from Blender 5.3.1's own `bpy` module on Linux (#36), its pictures rendered by Cycles in place of EEVEE.
 
 `scripts/blender-guard-test.ts` sends the same calls to the MCP guard.
 

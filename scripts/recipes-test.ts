@@ -69,7 +69,7 @@ const model = readFileSync(RECIPES.model, 'utf8');
 for (const line of ['`modeler · <model name>`', '**One user of the open Blender at a time.**', '- `unsaved`: stop. Send nothing more to Blender', '**Never save the user\'s file.**',
   '**A new built file each time, never one written over.**', '**Every path is written out in full, as one piece of text**', '**Nothing is rendered from the open Blender.**',
   '**A gate that fails is fixed in the built file, never waived.**', 'After three tries on the same gate, stop and report its numbers.', '**You report to Alma and never ask the user.**',
-  '`{"kind": "built", "by": "modeler", "base": null}`', 'A prop, or a character with no mouth, cannot be published yet'])
+  'Hand-in refuses without it.', '`{"kind": "built", "by": "modeler", "base": null}`', 'A prop, or a character with no mouth, cannot be published yet'])
   if (!model.includes(line)) fail(`model.md does not say: ${line}`);
 
 const show = readFileSync(RECIPES.show, 'utf8');

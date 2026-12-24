@@ -38,9 +38,9 @@ VOXEL = 0.0095                      # rounded parts: the voxel that fuses them, 
 #   where the import should find the figure: arm_z, chest (the torso's half width), reach (the hand's end), crotch, leg_x, toe
 #   the parts' half thickness: arm and hand (z, y), leg and shin (x, y), foot (x, height, heel), chest_y, hips (x, y), neck
 BUILDS = {
-    'boxes': dict(head=0.25, arm_z=0.655, chest=0.112, shoulder=0.146, reach=0.48, crotch=0.35, leg_x=0.082, toe=-0.095,
+    'boxes': dict(head=0.25, arm_z=0.655, chest=0.112, shoulder=0.146, reach=0.48, crotch=0.35, leg_x=0.082, toe=-0.1,
                   arm=(0.052, 0.058), farm=(0.047, 0.053), hand=(0.058, 0.064), leg=(0.062, 0.067), shin=(0.056, 0.061),
-                  foot=(0.066, 0.055, 0.09), chest_y=0.085, hips=(0.145, 0.085), neck=0.045),
+                  foot=(0.066, 0.055, 0.085), chest_y=0.085, hips=(0.145, 0.085), neck=0.045),
     'rounded': dict(head=0.30, arm_z=0.61, chest=0.115, shoulder=0.145, reach=0.44, crotch=0.31, leg_x=0.078, toe=-0.12,
                     arm=(0.044, 0.044), farm=(0.042, 0.042), hand=(0.054, 0.054), leg=(0.062, 0.064), shin=(0.06, 0.062),
                     foot=(0.064, 0.08, 0.085), chest_y=0.11, hips=(0.128, 0.11), neck=0.048)}
@@ -49,7 +49,7 @@ RANGE = {
     'boxes': dict(hips=(0.8, 1.25), spine=(0.6, 1.1), neck=(0.6, 1.25), head=(0.8, 1.25), uarm=(0.6, 1.1), farm=(0.6, 1.25),
                   hand=(0.6, 1.25), thigh=(0.6, 1.1), shin=(0.6, 1.25), foot=(0.6, 1.1)),
     'rounded': dict(hips=(0.7, 1.25), spine=(0.7, 1.1), neck=(0.7, 1.25), head=(0.8, 1.2), uarm=(0.7, 1.25), farm=(0.7, 1.25),
-                    hand=(0.7, 1.25), thigh=(0.7, 1.05), shin=(0.7, 1.05), foot=(0.7, 1.05))}
+                    hand=(0.7, 1.25), thigh=(0.7, 1.05), shin=(0.7, 1.05), foot=(0.7, 1.1))}
 LEGS = {'boxes': (0.75, 1.1), 'rounded': (0.75, 1.13)}      # the legs' length, times the guide's own, the same way
 EYE_X, EYE = 0.22, (0.13, 0.17)     # each eye's middle off the centre line, and its width and height: shares of the head's
 EYE_DEEP, EYE_SUNK = (0.16, 0.55), (0.0, 0.2)   # an eye's thickness and how far its middle lies behind the face, shares of its
@@ -121,6 +121,7 @@ def parts(L, B, rounded):
     limb = lambda name, a, b, r: _pair(name, shape, (a, -r[1], L['arm_z'] - r[0]), (b, r[1], L['arm_z'] + r[0]), 'x')
     long = lambda name, a, b, r: _pair(name, shape, (x - r[0], -r[1], a), (x + r[0], r[1], b))
     arm, farm, hand, leg, shin, (wide, high, heel), hips, neck = (B[k] for k in ('arm', 'farm', 'hand', 'leg', 'shin', 'foot', 'hips', 'neck'))
+    neck = min(neck, 0.35 * tall)                                        # a tiny head's neck is thinner than it
     out = {'hips': _part(shape, (-hips[0], -hips[1], L['crotch']), (hips[0], hips[1], waist + (0.04 if rounded else -TUCK / 2))),
            'spine': _part(shape, (-sx, -B['chest_y'], waist - (0.05 if rounded else 1.5 * TUCK)), (sx, B['chest_y'], L['neck'])),
            'neck': _part(shape, (-neck, -neck, L['neck'] - into(neck)), (neck, neck, L['head'] + into(neck))),

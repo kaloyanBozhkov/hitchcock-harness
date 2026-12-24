@@ -23,11 +23,11 @@ The recipe is `recipes/model.md`. Read "Before you dispatch", then send one back
 
 1. `model.py new` when the model does not exist yet; `model.py next` says whether it has an open round.
 2. Save your own work in Blender, dispatch, and leave Blender alone until the report.
-3. Show the version's turntable, mouth sheet and rig sheet, and ask for notes or a yes (the show recipe).
+3. Show the version's review sheet (`review/`: the turntable, the mouth sheet, the rig sheet), and ask for notes or a yes (the show recipe).
 
 ## How to check
 - `model.py check <id>` says `in review`, and the version's `notes-v<n>.md` gives each gate's last line with nothing waived.
-- Look at the turntable and the sheets yourself before you show them.
+- Look at the review sheet yourself before you show them.
 
 ## Evidence
 The recipe's own calls were run without a window in Blender 5.3.1 and passed every gate on both paths, four characters (`studio/tools/blender/README.md`, "By hand"). Not yet made in the open Blender.

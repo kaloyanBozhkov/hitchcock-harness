@@ -313,7 +313,15 @@ blender tools/blender/figure_check.py -- --film <bench> --model C01@<k>         
 .venv/bin/python tools/blender/model.py publish <id> --bench-version <k>
 ```
 
-Write `notes-v<n>.md` in the version's folder: **Asked** (the brief, or each note in the user's words with what you did about it), **Changed**, **Open** (what you would still change), and **Gates** (each step's last line, the numbers near a limit, every `WARN`, and the gates that failed on the way with what fixed them). The review sheet will be made here too; it is not built yet, and until then the version's own pictures are what the user looks at. Then lock it:
+Make the review sheet, two to three minutes; it ends `REVIEW <id> v<n> ok`. Hand-in refuses without it. Read every `REVIEW gate` line, and put it in your notes.
+
+```sh
+blender tools/blender/review_sheet.py -- <id> --beauty draft
+```
+
+If `model.json` or the `.blend` changes after that, make it again. Use `--no-sheet "<why>"` only when Alma says so. Look at `review/turntable.mp4` and the pictures beside it, in the version's folder: it is what the user judges, and after the hand-in it cannot be made again.
+
+Write `notes-v<n>.md` in the version's folder: **Asked** (the brief, or each note in the user's words with what you did about it), **Changed**, **Open** (what you would still change), and **Gates** (each step's last line, the numbers near a limit, every `WARN`, and the gates that failed on the way with what fixed them). Then lock it:
 
 ```sh
 .venv/bin/python tools/blender/model.py hand-in <id>
@@ -353,6 +361,6 @@ Every piece of code is read by a guard before it runs, and the log keeps what wa
 The four headings of the dispatch recipe, about a dozen lines:
 
 - **Verdict:** `done`, `stopped (unsaved work in Blender)`, `stopped (another file was opened)`, `stopped (Blender does not answer)` or `stopped (a gate)`, and one sentence why.
-- **Frames:** the turntable, the mouth sheet and the rig sheet of the version.
+- **Frames:** the version's `review/`: the turntable, the mouth sheet and the rig sheet.
 - **Faults:** the gates' last lines, the numbers close to a limit, what failed on the way, any refusal by the guard.
 - **Files:** the version's folder, the built and fused files, `notes-v<n>.md`, and the file that was open in Blender when you came, so the user can open it again.
