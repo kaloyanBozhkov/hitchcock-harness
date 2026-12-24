@@ -254,8 +254,9 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
     its armature (data's rig.armature) and meshes (the root's tree; anything else in the file is left out), renamed <KEY>.root, <KEY>.rig and <KEY>.model.<name>; the root parented
     to the figure's armature, its basis diag(k) (metres to body units) times the import's N (on the root already); every
     constraint and driver on the foreign pose bones removed (a Rigify DEF chain stops following its controls); the clips on
-    the meshes' own shape keys off (quiet_keys()); the grey parts hidden. Returns the foreign armature. No bone-map logic: retarget() is path C's. kind: the record's; an own rig keeps
-    its constraints and drivers (its IK plays its clips) and the line says how many"""
+    the meshes' own shape keys off (quiet_keys()); the grey parts hidden. Returns the foreign armature. No bone-map logic:
+    retarget() is path C's. kind: the record's; an own rig is the exception: it keeps its constraints
+    and drivers (its IK plays its clips), the line saying how many, and any clip on its shape keys (no quiet_keys())"""
     import bpy
     from mathutils import Matrix
     name = (data.get('rig') or {}).get('armature')

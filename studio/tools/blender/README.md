@@ -1156,7 +1156,8 @@ mesh in the file, and the card rides the rig's head bone (on path C the rig's ow
   (`sheet.differs_from_rest`); a blink that moves the eyes less, or looks like the open eyes, is not kept (`blink:
   none`, `blink.why`). The sheet is a column per cue, X first, labelled with its keys (`D viseme_aa`), then `blink`.
   The `.blend` is saved with every key at 0. A clip of the file's own on those keys (a GLB that comes talking) is off
-  while they are measured and keyed for the sheet, and saved as it was. A key the file drives itself (a driver) fails
+  while they are measured and keyed for the sheet, and saved as it was; the keys themselves are put to 0, on the texture
+  route too, since what they hold may be a frame of the clip's (a card would be measured on an open mouth). A key the file drives itself (a driver) fails
   the check, by name: keying it does nothing. `figure_check.py --model` adds `face.keys` (every mapped key came through
   the swap), `face.keys_at_rest` (they stay at 0 over the take: no clip of the file's own plays them) and `face.keys_move` (cue D's mix moves the swapped body 1 mm or more).
 - **On a path C version** (#106) the rig's rest pose, its bones' axes, its weights and its scale are the author's (a T-pose

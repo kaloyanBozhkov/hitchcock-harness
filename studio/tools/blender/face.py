@@ -1198,6 +1198,8 @@ def run(A):
     body, old, ext = (external_version(A.cid, n, folder, rec) if rec['rig']['kind'] == 'external' else (*load_objects(blend), None))
     saved = ext['saved'] if ext else set(body)                   # what the .blend is written with, besides the face
     clips = [] if ext else rigs.silence([o.data.shape_keys for o in body if o.data.shape_keys])   # the file's own clips, off until save()
+    if clips:                                                    # the keys may hold a frame of the clip's (a mouth open): at rest, as the import leaves them
+        set_keys(body, set(key_names(body)), {})
     mine = {s.format(cid=A.cid) for s in OBJECTS}
     if any(o.name not in mine for o in old):
         raise Refused(f'{os.path.basename(blend)} holds face meshes that are not this tool\'s: {", ".join(o.name for o in old if o.name not in mine)}')
