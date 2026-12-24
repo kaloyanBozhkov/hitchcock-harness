@@ -402,11 +402,19 @@ A talker in a close-up needs no built set: `backdrop()` stands a picture or a pl
 shot of the scene. Call it once, after the last `shot()`:
 ```python
 backdrop(picture='locations/L01-bakery/L01-bakery-pick.png')     # a path in the film folder
-backdrop(colours='mint')                                         # or peach, lilac, sky, butter; or ['#A0D5C4', '#5FA39E', '#E3F9E2']
+backdrop(colours='mint')                                         # the fallback: or peach, lilac, sky, butter; or ['#A0D5C4', '#5FA39E', '#E3F9E2']
 ```
+Where the picture comes from, in this order:
+1. **A place made here, free, in the film's own style:** a script of 20 to 30 lines with the blocks of `tools/blender/place.py`,
+   from one of its examples (`places/bakery.py` indoors, `places/village.py` outdoors). This is the default for a scene.
+   **Look at the picture before you use it.** If the script fails twice, or the picture isn't a place anyone would know, use a colour.
+2. **The owner's own photo**, when they give one: through `tools/blender/photo.py`, which turns it upright and leaves the original alone.
+3. **A generated picture**, when they ask for one: paid, behind its card (`tools/fal/README.md`, A background picture).
+4. **A plain colour**, free and never wrong: the fallback, or the owner's choice.
+
 | Word | Meaning |
 |---|---|
-| `picture` | a png, jpg or webp in the film. FLUX.2 makes one (`tools/fal/README.md`, A background picture); the owner's own photo goes through `tools/blender/photo.py` first, which turns it upright |
+| `picture` | a png, jpg or webp in the film |
 | `colours` | free: a gradient, a glow beside the head and a few large blurred shapes (square tiles in a style of crisp pixels). A name, or one to three `#rrggbb`: the base, the deep one (the lower edge, the shapes), the glow; what is left out is made from the base |
 | `blur` | how soft, a share of the frame's height: 0 as it is, 0.005 a little, 0.012 soft, 0.03 only shapes. Left out, the style's: 0.012, or 0.002 where its textures are crisp pixels (`texture_filter` `Closest`). The camera's own depth of field comes on top |
 | `flip` | the picture turned left to right, and with it the side the light comes from |
@@ -501,7 +509,7 @@ A Blender film's own picture: the same scene script, shots and moves as its prev
 - **Nothing grey is rendered.** Before the first picture a run is refused, and the objects named, when something would show
   with one of the kit's greys on its faces or with no material on them: a room, a prop, a figure with no pinned model, a
   grey thing that a collection, particles or geometry nodes repeat. What is hidden for the whole take doesn't count, nor
-  does a slot no face uses.
+  does a slot no face uses. It looks at each shot's first and last frame, and at the first frame each thing shows.
   ```
   previz kit: S1: grey stand-ins would show in the beauty render, so nothing is rendered:
     L01-floor
