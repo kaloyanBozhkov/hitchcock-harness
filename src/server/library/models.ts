@@ -6,7 +6,8 @@
 // reads models here and records the owner's actions: notes (the next round); approve, which is the owner's only (no shell
 // command makes it; server/workshop/click.ts keeps the click); discard, a tag that hides the model from the Workshop's
 // list and deletes nothing; and, for a discarded model that was never approved, deleting its folder. meta.json is written under meta.json.lock, which model.py takes too
-// (Writer.replaceWhole). Status and the approved version are derived, never stored: modelState, the same rule as
+// (Writer.replaceWhole). The default voice (`voice`, those before it in `voices`, their files in voice/) is the owner's
+// choice too, and no version's: setVoice writes it, server/workshop/voice.ts says which voices may be one. Status and the approved version are derived, never stored: modelState, the same rule as
 // model.py's model_state (one shared fixture, studio/tools/blender/fixtures/model-states.json).
 // Not a LibraryKind: models are not in listLibrary or the Library page (the Workshop shows them).
 import { createHash } from 'node:crypto';
@@ -43,6 +44,27 @@ export interface ModelMeta {
   approvals: { v: number; at: string; by: 'owner' }[];
   tags?: string[];
   note?: string;
+  voice?: ModelVoice;           // the default voice; a film gets it with the model
+  voices?: ModelVoice[];        // the default voices before it, the latest last
+}
+
+export type VoiceSetting = string | number | boolean | null;
+/** A default voice (model.py's VOICE): a voice on fal.ai, with what it takes to speak in it again. Files are paths from
+ *  the model's folder, all in voice/. */
+export interface ModelVoice {
+  voice_id: string;             // "fal:<endpoint>#<voice>", as in a film's voices/cast.json
+  voice_type: 'fal';
+  model: string;                // the endpoint's label, "ElevenLabs v4"
+  /** `voice`: a preset, a clone's id, or "ref:voice/<file>" for a recording Chatterbox copies. `clone_of`: the clip a
+   *  clone was made from, since fal deletes a clone 7 days after its last use. */
+  fal: { endpoint: string; voice: string; settings: Record<string, VoiceSetting>; clone_of?: string };
+  preview: string;              // its recording
+  f0?: number | null;           // Hz
+  seconds?: number | null;
+  source: string;               // "Workshop voice round r1, option 2"
+  at: string;                   // UTC, …Z: when it was made the default
+  by: 'owner';
+  note?: string;
 }
 
 export interface ModelState {
@@ -62,14 +84,17 @@ export interface ModelVersion {
   files: string[];                    // names under v<N>/, review/ included
 }
 
-/** What a film gets when it casts the model: its approved version, never stored. The default voice comes with #116. */
+/** What a film gets when it casts the model: its approved version and its default voice, never stored (model.py's
+ *  preset_of). It says what the files say; whether a film may use the version, or the voice, is castReady's word
+ *  (server/workshop/ready.ts). */
 export interface ModelPreset {
   v: number;
-  style: { id: string; version?: number };
-  height?: number;
-  rig: { kind: string; map?: string | null } | null;
-  face: { mouth?: string; blink?: string | boolean | null } | null;
-  voice: null;
+  style: { id: string; version: number | null };
+  height: number | null;
+  rig: { kind: string; map: string | null } | null;
+  face: { mouth: string; blink: string | boolean | null } | null;
+  voice: ModelVoice | null;
+  castable: boolean;
 }
 
 export interface ModelEntry extends ModelState { meta: ModelMeta; dir: string; versions: ModelVersion[] }
@@ -84,6 +109,9 @@ export class ModelRefused extends Error {
 /** meta.json's tag of a model the owner discarded. */
 export const DISCARDED = 'discarded';
 export const isDiscarded = (m: Pick<ModelMeta, 'tags'>): boolean => !!m.tags?.includes(DISCARDED);
+
+/** Where a voice round of the model's bench leaves its candidates (tools/voices/hf_candidates.py). */
+export const BENCH_VOICES = 'bench/voices/options/';
 
 const VERSION = /^v([1-9]\d*)$/;
 const NOTES = 4000;
@@ -109,17 +137,62 @@ export function modelState(meta: Pick<ModelMeta, 'rounds' | 'approvals'>, versio
   };
 }
 
-/** The character preset an approved model is, from its approved version's record; undefined until one is approved. */
-export function presetOf(m: Pick<ModelEntry, 'meta' | 'approved' | 'versions'>): ModelPreset | undefined {
-  if (m.approved === null) return undefined;
-  const rec = (m.versions.find((x) => x.v === m.approved)?.record ?? {}) as { style?: { id?: unknown; version?: unknown }; height?: unknown; rig?: ModelPreset['rig']; face?: ModelPreset['face'] };
+const text = (v: unknown, most: number): boolean => typeof v === 'string' && v.length >= 1 && v.length <= most;
+const between = (v: unknown, most: number): boolean => v === null || (typeof v === 'number' && v >= 0 && v <= most);
+const VOICE_FILE = /^voice\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const voiceFile = (v: unknown): boolean => typeof v === 'string' && VOICE_FILE.test(v);
+const ENDPOINT = /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9._-]+)+$/;
+type Rule = [want: string, ok: (v: unknown) => boolean, optional?: true];
+const VOICE_RULES: Record<keyof ModelVoice, Rule> = {
+  voice_id: ['a string of 1 to 400 characters', (v) => text(v, 400)],
+  voice_type: ['fal', (v) => v === 'fal'],
+  model: ['a string of 1 to 80 characters', (v) => text(v, 80)],
+  fal: ['an object with endpoint, voice and settings', (v) => !!v && typeof v === 'object' && !Array.isArray(v)],
+  preview: ['a file of the model\'s own voice folder, "voice/<name>"', voiceFile],
+  f0: ['a number from 0 to 2000, or null', (v) => between(v, 2000), true],
+  seconds: ['a number from 0 to 3600, or null', (v) => between(v, 3600), true],
+  source: ['a string of 1 to 400 characters', (v) => text(v, 400)],
+  at: ['a UTC time, YYYY-MM-DDTHH:MM:SSZ', (v) => stamped(v)],
+  by: ['owner', (v) => v === 'owner'],
+  note: ['a string of 1 to 400 characters', (v) => text(v, 400), true],
+};
+const FAL_RULES: Record<keyof ModelVoice['fal'], Rule> = {
+  endpoint: ['a fal endpoint id in lower case, owner/model', (v) => typeof v === 'string' && ENDPOINT.test(v)],
+  voice: ['a string of 1 to 200 characters', (v) => text(v, 200)],
+  settings: ['an object of plain values', (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => x === null || ['string', 'number', 'boolean'].includes(typeof x))],
+  clone_of: ['a file of the model\'s own voice folder, "voice/<name>"', voiceFile, true],
+};
+function ruled(v: Record<string, unknown>, rules: Record<string, Rule>, at: string): string[] {
+  const unknown = Object.keys(v).filter((k) => !Object.hasOwn(rules, k)).map((k) => `${at}${k}: not a key of a voice (${Object.keys(rules).join(', ')})`);
+  return [...unknown, ...Object.entries(rules).flatMap(([k, [want, ok, optional]]) => (v[k] === undefined ? (optional ? [] : [`${at}${k}: missing`]) : ok(v[k]) ? [] : [`${at}${k}: ${want}`]))];
+}
+/** Every problem of a voice in meta.json, "<key>: <problem>", by the same rule and the same keys as model.py's _voice. */
+export function voiceProblems(v: unknown, at = 'voice'): string[] {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return [`${at}: an object with voice_id, voice_type, model, fal, preview, source, at and by`];
+  const x = v as Record<string, unknown>;
+  const out = ruled(x, VOICE_RULES, `${at}.`);
+  if (!VOICE_RULES.fal[1](x.fal)) return out;
+  const fal = x.fal as Record<string, unknown>;
+  out.push(...ruled(fal, FAL_RULES, `${at}.fal.`));
+  if (typeof fal.voice !== 'string' || !FAL_RULES.voice[1](fal.voice)) return out;
+  if (fal.voice.startsWith('ref:') && !voiceFile(fal.voice.slice(4))) out.push(`${at}.fal.voice: a copied voice names the recording it copies, "ref:voice/<name>"`);
+  if (FAL_RULES.endpoint[1](fal.endpoint) && VOICE_RULES.voice_id[1](x.voice_id) && x.voice_id !== falId(String(fal.endpoint), fal.voice)) out.push(`${at}.voice_id: not what its fal block says`);
+  return out;
+}
+export const falId = (endpoint: string, voice: string): string => `fal:${endpoint}#${voice}`;
+
+/** The character preset an approved model is, from its approved version's record; null until one is approved. */
+export function presetOf(m: Pick<ModelEntry, 'meta' | 'approved' | 'castable' | 'versions'>): ModelPreset | null {
+  if (m.approved === null) return null;
+  const rec = (m.versions.find((x) => x.v === m.approved)?.record ?? {}) as { style?: { id?: unknown; version?: unknown }; height?: unknown; rig?: Partial<NonNullable<ModelPreset['rig']>> | null; face?: Partial<NonNullable<ModelPreset['face']>> | null };
   return {
     v: m.approved,
-    style: { id: typeof rec.style?.id === 'string' ? rec.style.id : m.meta.style, ...(typeof rec.style?.version === 'number' ? { version: rec.style.version } : {}) },
-    ...(typeof rec.height === 'number' ? { height: rec.height } : {}),
-    rig: rec.rig && typeof rec.rig.kind === 'string' ? rec.rig : null,
-    face: rec.face && typeof rec.face === 'object' ? rec.face : null,
-    voice: null,
+    style: { id: typeof rec.style?.id === 'string' ? rec.style.id : m.meta.style, version: typeof rec.style?.version === 'number' ? rec.style.version : null },
+    height: typeof rec.height === 'number' ? rec.height : null,
+    rig: typeof rec.rig?.kind === 'string' ? { kind: rec.rig.kind, map: rec.rig.map ?? null } : null,
+    face: typeof rec.face?.mouth === 'string' ? { mouth: rec.face.mouth, blink: rec.face.blink ?? null } : null,
+    voice: m.meta.voice !== undefined && !voiceProblems(m.meta.voice).length ? m.meta.voice : null,
+    castable: m.castable,
   };
 }
 
@@ -141,7 +214,8 @@ const stamped = (v: unknown): boolean => typeof v === 'string' && STAMP.test(v) 
 /** A meta.json fit to be written on: whole numbers and UTC times where model.py check wants them (it holds the rest). */
 function writable(m: ModelMeta): boolean {
   return m.rounds.every((r, i) => r.n === i + 1 && stamped(r.at) && (r.v === undefined || (whole(r.v) && stamped(r.handed))))
-    && m.approvals.every((a) => !!a && whole(a.v) && stamped(a.at));
+    && m.approvals.every((a) => !!a && whole(a.v) && stamped(a.at))
+    && (m.voice === undefined || !voiceProblems(m.voice).length) && (m.voices === undefined || (Array.isArray(m.voices) && !m.voices.some((v) => voiceProblems(v).length)));
 }
 
 async function filesUnder(dir: string, rel = ''): Promise<string[]> {
@@ -201,12 +275,13 @@ export async function listModels(): Promise<ModelEntry[]> {
   return models.sort((a, b) => latest(b).localeCompare(latest(a)) || a.meta.id.localeCompare(b.meta.id));
 }
 
-/** A file of a model under v<N>/ (any depth) or source/, for the Workshop's file route: no "..", no absolute path, and
- *  a symlink that leads out of the model's folder is refused. */
+/** A file of a model under v<N>/ (any depth), source/ or voice/, or a voice candidate of its bench (bench/voices/options/,
+ *  nothing else of the bench), for the Workshop's file route: no "..", no absolute path, and a symlink that leads out of
+ *  the model's folder is refused. */
 export async function modelFile(id: string, rel: string): Promise<string | undefined> {
   const parts = rel.split(/[\\/]/);
   if (path.isAbsolute(rel) || parts.length < 2 || parts.some((p) => !p || p === '.' || p === '..')) return undefined;
-  if (parts[0] !== 'source' && !VERSION.test(parts[0])) return undefined;
+  if (!['source', 'voice'].includes(parts[0]) && !VERSION.test(parts[0]) && !(parts.length === 4 && rel.startsWith(BENCH_VOICES))) return undefined;
   const dir = folderOf(id);
   if (!dir || !(await isFile(path.join(dir, 'meta.json')))) return undefined;
   const file = path.join(dir, ...parts);
@@ -251,7 +326,7 @@ export async function addNotes(id: string, text: string, w: Writer): Promise<Mod
 /** Each file's sum with the state of the file it was read from: a page that looks every few seconds sums a file again only
  *  when its size, times or inode changed (the change time cannot be set back). */
 const summed = new Map<string, { of: string; sum: string }>();
-async function sumOf(file: string): Promise<string | undefined> {
+export async function sumOf(file: string): Promise<string | undefined> {
   const st = await fs.lstat(file).catch(() => undefined);
   if (!st?.isFile()) return undefined;
   const of = [st.ino, st.size, st.mtimeMs, st.ctimeMs].join();
@@ -309,6 +384,74 @@ export async function approveModel(id: string, v: number, w: Writer): Promise<Mo
   const why = await notAsHandedIn(entry, v);
   if (why) throw new ModelRefused(`v${v} was not approved: ${why}. Ask for a new version instead`);
   return save(entry, before, { ...entry.meta, approvals: [...entry.meta.approvals, { v, at: stamp(), by: 'owner' }] }, w, `approve v${v}`);
+}
+
+/** Whether `rel` is a file of `dir`'s own, with no link on the way to it (`dir` itself may be one). */
+export async function ownFile(dir: string, rel: string): Promise<boolean> {
+  const [at, real] = await Promise.all([path.join(dir, rel), dir].map((p) => fs.realpath(p).catch(() => undefined)));
+  return !!at && !!real && at === path.join(real, rel) && at.startsWith(real + path.sep) && (await isFile(at));
+}
+
+/** A recording to copy into voice/: where it is, and its sum as the owner heard it. */
+export interface VoiceFile { file: string; sum: string }
+/** A voice to become the default: what meta.json keeps of it, and its recordings, not in voice/ yet. `copied`: the one a
+ *  Chatterbox voice copies; `cloned`: the clip a clone was made from. */
+export interface NewVoice extends Pick<ModelVoice, 'model' | 'f0' | 'seconds' | 'source'> {
+  endpoint: string;
+  voice?: string;               // left out for `copied`
+  settings: Record<string, VoiceSetting>;
+  preview: VoiceFile;
+  copied?: VoiceFile;
+  cloned?: VoiceFile;
+}
+
+/** Makes a voice the model's default: a new one, its recordings copied into voice/ under new names (<id>-voice-<k>…,
+ *  nothing overwritten, no link followed, each one what the owner heard), or, by its number, one of the voices before.
+ *  The voice it replaces goes to the end of `voices`. No version is touched. Only ever the owner's own click. */
+export async function setVoice(id: string, next: NewVoice | { earlier: number }, w: Writer): Promise<ModelEntry> {
+  const { entry, text: before } = await toChange(id);
+  const { voice: was, voices = [], ...rest } = entry.meta;
+  if (rest.type !== 'character') throw new ModelRefused('a prop has no voice');
+  if (isDiscarded(rest)) throw new ModelRefused(`${id} is discarded; bring it back first`);
+  const write = (voice: ModelVoice, kept: ModelVoice[]): Promise<ModelEntry> =>
+    save(entry, before, { ...rest, voice, ...(kept.length || was ? { voices: [...kept, ...(was ? [was] : [])] } : {}) }, w, `default voice: ${voice.voice_id}`);
+  if ('earlier' in next) {
+    const back = voices[next.earlier];
+    if (!back) throw new ModelRefused('there is no such earlier voice');
+    return write({ ...back, at: stamp(), by: 'owner' }, voices.filter((v) => v !== back));
+  }
+  const dir = path.join(entry.dir, 'voice');
+  await w.mkdir(dir);
+  if (!(await fs.lstat(dir)).isDirectory()) throw new ModelRefused(`${id}'s voice folder is a link, or no folder; nothing written`);
+  const stem = `${id}-voice-`;
+  const k = 1 + Math.max(0, ...(await fs.readdir(dir)).map((n) => (n.startsWith(stem) ? Number.parseInt(n.slice(stem.length), 10) || 0 : 0)));
+  const made: string[] = [];
+  const take = async (from: VoiceFile, what: string): Promise<string> => {
+    const name = `${stem}${k}${what}${path.extname(from.file).toLowerCase()}`;
+    await w.copyNew(from.file, path.join(dir, name), `default voice of ${id}`).catch((e: NodeJS.ErrnoException) => {
+      throw e.code === 'EEXIST' ? new ModelRefused(`${id}'s voice was being chosen at the same time; nothing written, look again`) : e;
+    });
+    made.push(name);
+    if ((await sumOf(path.join(dir, name))) !== from.sum) throw new ModelRefused('the recording changed while it was copied; nothing written, look again');
+    return `voice/${name}`;
+  };
+  try {
+    const preview = await take(next.preview, '');
+    const voice = next.copied ? `ref:${await take(next.copied, '-copied')}` : next.voice ?? '';
+    const clone = next.cloned && (await take(next.cloned, '-cloned'));
+    const voiceNow: ModelVoice = {
+      voice_id: falId(next.endpoint, voice), voice_type: 'fal', model: next.model, fal: { endpoint: next.endpoint, voice, settings: next.settings, ...(clone ? { clone_of: clone } : {}) },
+      preview, f0: next.f0 ?? null, seconds: next.seconds ?? null, source: next.source, at: stamp(), by: 'owner',
+    };
+    const wrong = voiceProblems(voiceNow);
+    if (wrong.length) throw new ModelRefused(`this voice cannot be written down (${wrong[0]})`);
+    return await write(voiceNow, voices);
+  } catch (e) {
+    // the copies this press made go again, unless meta.json names them already (written, and its line in the log was not)
+    const kept = await fs.readFile(path.join(entry.dir, 'meta.json'), 'utf8').catch(() => '');
+    for (const name of made.filter((n) => !kept.includes(`voice/${n}`))) await fs.rm(path.join(dir, name), { force: true });
+    throw e;
+  }
 }
 
 /** Hides the model from the Workshop's list (`on`), or brings it back: a tag in meta.json, nothing deleted. */
