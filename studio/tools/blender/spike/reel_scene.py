@@ -24,10 +24,10 @@ BLINKS = (0.35, 2.3, 4.3)
 
 # wide, close: the frame's width in m at the first and last frame; top: the share of the frame above the head
 LOOKS = {
-    'cute': dict(wide=0.395, close=0.35, top=0.06, exposure=0.22, key=2.5, fill=0.7, bounce=0.6, rim=3.0, world=0.5, soft=25, rough=0.7, yaw=-6, tilt=1, glint=0.0042,
+    'cute': dict(wide=0.395, close=0.35, top=0.06, exposure=0.22, key=2.5, fill=0.7, bounce=0.6, rim=3.0, world=0.5, soft=25, rough=0.7, yaw=-6, hands=1, rest=6, tilt=1, glint=0.0042,
                  key_rgb=(1, 0.98, 0.96), world_rgb=(0.86, 0.84, 1.0), rim_rgb=(0.85, 0.93, 1), mouth=1.3, blur=11, pixel=0,
                  wall=((0.42, 0.67, 0.72), (0.60, 0.78, 0.78)), wood=(0.80, 0.55, 0.48), bread=(0.93, 0.70, 0.45), glow=(1.0, 0.88, 0.70)),
-    'blocky': dict(wide=0.35, close=0.31, top=0.09, exposure=0.15, key=2.5, fill=0.5, bounce=0.4, rim=2.4, world=0.45, soft=2, rough=1.0, yaw=14, tilt=0.5, glint=0,
+    'blocky': dict(wide=0.37, close=0.325, top=0.09, exposure=0.15, key=2.5, fill=0.5, bounce=0.4, rim=2.4, world=0.45, soft=2, rough=1.0, yaw=11, hands=0.35, rest=0, tilt=0.5, glint=0,
                    key_rgb=(1, 0.96, 0.9), world_rgb=(0.85, 0.9, 1.0), rim_rgb=(0.9, 0.95, 1), mouth=1.0, blur=1.5, pixel=20,
                    wall=((0.20, 0.42, 0.46), (0.30, 0.54, 0.54)), wood=(0.45, 0.29, 0.20), bread=(0.85, 0.58, 0.30), glow=(1.0, 0.84, 0.55)),
 }
@@ -107,9 +107,9 @@ def act(arm, volume, L):
         pose(pbs['hips'], ((X, 0.8 * breath + 1.5 * hands), (Z, L['yaw'] + 2.5 * math.sin(t * 1.5)), (Y, 1.2 * math.sin(t * 1.1 + 1))), f)
         pose(pbs['head'], ((X, -5.0 * volume[f] + 1.5 * hands), (Z, 9 * shake - 5 * tilt - 0.4 * L['yaw']), (Y, 4 * tilt + 1.0 * math.sin(t * 1.9))), f)
         for side, sx in (('L', 1), ('R', -1)):
-            lift = hands * (1 if side == 'R' else 0.85)
+            lift = L['hands'] * hands * (1 if side == 'R' else 0.85)
             beat = 6 * volume[f] * hands
-            pose(pbs['uarm.' + side], ((X, -14 * lift), (Y, -sx * (7 * lift - 6 * (1 - lift) + 1.5 * breath))), f)
+            pose(pbs['uarm.' + side], ((X, -14 * lift), (Y, -sx * (7 * lift - L['rest'] * (1 - lift) + 1.5 * breath))), f)
             pose(pbs['farm.' + side], ((X, -78 * lift - beat), (Z, -sx * 8 * lift)), f)
 
 
