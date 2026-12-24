@@ -24,10 +24,10 @@ BLINKS = (0.35, 2.3, 4.3)
 
 # wide, close: the frame's width in m at the first and last frame; top: the share of the frame above the head
 LOOKS = {
-    'cute': dict(wide=0.42, close=0.37, top=0.075, key=2.5, fill=0.7, bounce=0.6, rim=3.0, world=0.5, soft=25, rough=0.7, yaw=8, tilt=1, glint=0.0042,
-                 key_rgb=(1, 0.95, 0.9), world_rgb=(0.86, 0.84, 1.0), rim_rgb=(0.85, 0.93, 1), mouth=1.3, blur=16, pixel=0,
+    'cute': dict(wide=0.395, close=0.35, top=0.06, exposure=0.3, key=2.5, fill=0.7, bounce=0.6, rim=3.0, world=0.5, soft=25, rough=0.7, yaw=-6, tilt=1, glint=0.0042,
+                 key_rgb=(1, 0.98, 0.96), world_rgb=(0.86, 0.84, 1.0), rim_rgb=(0.85, 0.93, 1), mouth=1.3, blur=11, pixel=0,
                  wall=((0.42, 0.67, 0.72), (0.60, 0.78, 0.78)), wood=(0.80, 0.55, 0.48), bread=(0.93, 0.70, 0.45), glow=(1.0, 0.88, 0.70)),
-    'blocky': dict(wide=0.365, close=0.32, top=0.10, key=2.5, fill=0.5, bounce=0.4, rim=2.4, world=0.45, soft=2, rough=1.0, yaw=14, tilt=0.5, glint=0,
+    'blocky': dict(wide=0.35, close=0.31, top=0.09, exposure=0.15, key=2.5, fill=0.5, bounce=0.4, rim=2.4, world=0.45, soft=2, rough=1.0, yaw=14, tilt=0.5, glint=0,
                    key_rgb=(1, 0.96, 0.9), world_rgb=(0.85, 0.9, 1.0), rim_rgb=(0.9, 0.95, 1), mouth=1.0, blur=1.5, pixel=20,
                    wall=((0.20, 0.42, 0.46), (0.30, 0.54, 0.54)), wood=(0.45, 0.29, 0.20), bread=(0.85, 0.58, 0.30), glow=(1.0, 0.84, 0.55)),
 }
@@ -42,13 +42,20 @@ def fr(t):
 
 
 def constant(o, prop, keys):
-    """o[prop] keyed at each (frame, value), CONSTANT (as face.sheet() keys it)"""
-    edit = bpy.context.preferences.edit
-    was, edit.keyframe_new_interpolation_type = edit.keyframe_new_interpolation_type, 'CONSTANT'
+    """o[prop] keyed at each (frame, value), each value held to the next key. The interpolation is set on the keys: the
+    preference hello_scene.py sets (keyframe_new_interpolation_type) does nothing here, and the mouth slid through every
+    image between two cues"""
+    from bpy_extras.anim_utils import action_get_channelbag_for_slot
+    path = f'["{prop}"]'
     for f, v in keys:
         o[prop] = v
-        o.keyframe_insert(f'["{prop}"]', frame=f)
-    edit.keyframe_new_interpolation_type = was
+        o.keyframe_insert(path, frame=f)
+    ad = o.animation_data
+    for fc in action_get_channelbag_for_slot(ad.action, ad.action_slot).fcurves:
+        if fc.data_path == path:
+            print('reel: new keys were', {k.interpolation for k in fc.keyframe_points})
+            for k in fc.keyframe_points:
+                k.interpolation = 'CONSTANT'
 
 
 def pose(pb, turns, frame):
@@ -101,7 +108,7 @@ def act(arm, volume, L):
         for side, sx in (('L', 1), ('R', -1)):
             lift = hands * (1 if side == 'R' else 0.85)
             beat = 6 * volume[f] * hands
-            pose(pbs['uarm.' + side], ((X, -14 * lift), (Y, -sx * (7 * lift + 1.5 * breath))), f)
+            pose(pbs['uarm.' + side], ((X, -14 * lift), (Y, -sx * (7 * lift - 6 * (1 - lift) + 1.5 * breath))), f)
             pose(pbs['farm.' + side], ((X, -78 * lift - beat), (Z, -sx * 8 * lift)), f)
 
 
@@ -139,16 +146,16 @@ def bakery(L):
     for z in (215, 385):
         put((abs(y - z) < 9) * 1.0, wood)
         put((abs(y - z + 13) < 5) * 1.0, wood * 0.72)
-        for i, cx in enumerate((38, 112, 186, 354, 428, 502)):
-            rx, ry = (33, 25) if (i + z) % 2 else (26, 36)
+        for i, cx in enumerate((24, 82, 140, 198, 342, 400, 458, 516)):
+            rx, ry = (26, 22) if (i + z) % 2 else (21, 34)
             loaf = (abs(x - cx) < rx) & (y > z + 9) & (y < z + 9 + 1.5 * ry) if L['pixel'] else \
                 (((x - cx) / rx) ** 2 + ((y - z - 6) / (1.5 * ry)) ** 2 < 1) & (y > z + 9)
             put(loaf * 1.0, bread * (0.86 + 0.07 * (i % 3)))
             put((loaf & (y > z + 9 + 0.95 * ry)) * 1.0, np.minimum(bread * 1.1, 1), 0.7)
     glow = np.array(L['glow'])
-    for cx in (95, 445):
+    for cx in (165, 375):
         d = np.hypot(x - cx, y - 540)
-        put(np.exp(-(d / 105) ** 2), glow, 0.55)
+        put(np.exp(-(d / 80) ** 2), glow, 0.55)
         put((np.maximum(abs(x - cx), abs(y - 540)) < 22 if L['pixel'] else d < 24) * 1.0, np.minimum(glow * 1.05, 1))
     put(np.exp(-(((x - 270) / 170) ** 2 + ((y - 330) / 210) ** 2)), glow, 0.30)   # a halo behind the head
     if L['pixel']:
@@ -169,7 +176,7 @@ def bigger_mouth(card, grow):
     im.pixels.foreach_get(px)
     px, cw = px.reshape(h, w, 4), w // n
     y, x = np.mgrid[0:h, 0:cw]
-    spot = np.clip(2.2 - 2.2 * np.hypot((x / cw - 0.5) / 0.30, (y / h - (1 - 0.5 / grow)) / 0.24), 0, 1)
+    spot = np.clip(2.2 - 2.2 * np.hypot((x / cw - 0.5) / 0.44, (y / h - (1 - 0.5 / grow)) / 0.24), 0, 1)
     for k in range(n):
         cell = px[:, k * cw:(k + 1) * cw]
         skin = np.median(cell[h // 8:-h // 8, cw // 12:cw // 7, :3].reshape(-1, 3), axis=0)
@@ -272,7 +279,7 @@ def light(sc, L):
         sc.collection.objects.link(o)
     sun('key', L['key'], (62, 0, -32), L['key_rgb'], L['soft'])
     sun('fill', L['fill'], (75, 0, 45), L['world_rgb'], 40)
-    sun('bounce', L['bounce'], (115, 0, -10), L['key_rgb'], 40)
+    sun('bounce', L['bounce'], (115, 0, -10), (1, 0.9, 0.97), 40)
     sun('rim-l', L['rim'], (62, 0, 205), L['rim_rgb'], 10)
     sun('rim-r', L['rim'], (62, 0, 155), L['rim_rgb'], 10)
     bg = sc.world.node_tree.nodes['Background'].inputs
@@ -337,6 +344,7 @@ def main():
     sc.render.use_motion_blur = False
     sc.eevee.taa_render_samples = 32
     sc.view_settings.view_transform = 'Khronos PBR Neutral'    # rolls the brights off, keeps the hue
+    sc.view_settings.exposure = L['exposure']
     matte(meshes, L['rough'])
     light(sc, L)
 
