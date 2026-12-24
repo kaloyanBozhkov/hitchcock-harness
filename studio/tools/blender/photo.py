@@ -10,16 +10,17 @@ Takes jpg, png, webp and what else Pillow opens; HEIC (iPhones) through the Mac'
 Says when a photo is small for a 1080x1920 frame, and when it lies wide, so that only its middle shows (backdrop's across=).
 Exit 0 ok, 1 refused (not a picture, a location that needs a name), 2 no such film or photo.
 Tested by tools/blender/test_photo.py."""
-import argparse, io, os, re, subprocess, sys, tempfile
+import argparse, io, os, subprocess, sys, tempfile
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib'))
+from filmpath import location_dir
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 
 MOST = 3840                                         # px of the copy's long side: twice the frame's height
 PIXELS = 250_000_000                                # the biggest a phone makes is 200 megapixels
 HEIC = ('.heic', '.heif', '.hif')
 FRAME = (1080, 1920)
-LID = re.compile(r'L\d+')
 SIPS = '/usr/bin/sips'
 
 
@@ -77,26 +78,13 @@ def clean(path):
         Image.MAX_IMAGE_PIXELS = limit
 
 
-def place(film, lid, name):
-    """locations/<LID>-<name>, the one there or a new one (made)"""
-    if not LID.fullmatch(lid):
-        raise Refused(f'--location is a location\'s id, as L01 (got {lid})')
-    root = os.path.join(film, 'locations')
-    there = sorted(d for d in (os.listdir(root) if os.path.isdir(root) else ()) if d.startswith(lid + '-') and os.path.isdir(os.path.join(root, d)))
-    if there:
-        return os.path.join(root, there[0])
-    slug = re.sub(r'[^a-z0-9]+', '-', (name or '').lower()).strip('-')
-    if not slug:
-        raise Refused(f'{lid} is a new location: say its --name, as bakery')
-    d = os.path.join(root, f'{lid}-{slug}')
-    os.makedirs(d)
-    return d
-
-
 def add(film, photo, lid, name=None):
     """the photo's clean copy in the location's folder: (its path from the film folder, [what to know about it])"""
     im, size = clean(photo)
-    d = place(film, lid, name)
+    try:
+        d = location_dir(film, lid, name)
+    except ValueError as e:
+        raise Refused(str(e))
     stem, n = f'{os.path.basename(d)}-pick', 1
     taken = {os.path.splitext(f)[0] for f in os.listdir(d)}
     while (stem if n == 1 else f'{stem}-v{n}') in taken:

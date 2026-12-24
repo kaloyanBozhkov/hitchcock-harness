@@ -188,9 +188,9 @@ def _painted(img, view):
     import bpy
     import numpy as np
     from .core import S
-    h, w = img.shape[:2]; im = bpy.data.images.new(NAME, w, h, float_buffer=True)
+    h, w = img.shape[:2]; im = bpy.data.images.new(NAME, w, h, float_buffer=view == 'Standard')
     if view != 'Standard':                                       # the picture through the view's inverse, so that it comes out as itself
-        im.colorspace_settings.name = 'AgX Base sRGB'; img = pictures.srgb(img)
+        im.colorspace_settings.name = 'AgX Base sRGB'; img = pictures.srgb(img)      # (Blender does that for 8 bits only)
     im.pixels.foreach_set(np.dstack([img, np.ones((h, w))]).astype(np.float32).ravel()); im.update(); im.pack()
     m = bpy.data.materials.new(NAME); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
     tex, em, out = (nt.nodes.new(n) for n in ('ShaderNodeTexImage', 'ShaderNodeEmission', 'ShaderNodeOutputMaterial'))

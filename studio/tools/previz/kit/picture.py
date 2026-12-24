@@ -8,6 +8,7 @@ Python with numpy only, no bpy: tools/previz/test_backdrop.py.
     look(img) -> {side, rgb, fill, behind}      where its light is, and the light's colours
     COLOURS, colours(c) -> 3 x rgb  the ready-made colours by name; one name, or one to three '#rrggbb', as base, deep, glow
     sweep(w, h, three, at, soft)    the colour background: a gradient, a glow near the head, a few large blurred shapes
+    rgb(c)                          one '#rrggbb', linear
     lies(path)                      whether a jpeg only looks upright because of its EXIF note (Blender does not read it)"""
 import numpy as np
 
@@ -54,7 +55,7 @@ def _even(rgb):
 
 def look(img):
     """the light in the picture. side: where its bright part is, -1 the left edge to 1 the right (bright counts double: a window
-    beats a pale wall). rgb: that part's colour, a quarter of it in white, so skin stays skin. fill: the whole picture's colour.
+    beats a pale wall). rgb: that part's colour, a quarter as strong, so skin stays skin. fill: the whole picture's colour.
     behind: how bright it is around the head (0 to 1): the middle third, above the lower quarter"""
     s = shrunk(img, 256); h, w = s.shape[:2]; y = s @ LUMA; bright = y ** 2 + 1e-9
     x = (np.arange(w) + 0.5) / w * 2 - 1
@@ -70,10 +71,11 @@ _TO_LMS = np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0
 _TO_LAB = np.array([[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099], [0.0259040371, 0.7827717662, -0.8086757660]])
 _FROM_LAB, _FROM_LMS = np.linalg.inv(_TO_LAB), np.linalg.inv(_TO_LMS)
 def _lab(rgb): return np.cbrt(np.asarray(rgb) @ _TO_LMS.T) @ _TO_LAB.T          # OKLab: colours mixed in it stay clean (no grey middle)
-def _rgb(lab): return np.clip((lab @ _FROM_LAB.T) ** 3 @ _FROM_LMS.T, 0, 1)
+def _unlab(lab): return np.clip((lab @ _FROM_LAB.T) ** 3 @ _FROM_LMS.T, 0, 1)
 
 
-def _hex(c):
+def rgb(c):
+    """a '#rrggbb' as linear numbers"""
     c = str(c).strip().lstrip('#')
     try:
         if len(c) != 6: raise ValueError
@@ -85,9 +87,9 @@ def colours(c):
     """base, deep and glow (linear). A colour left out is made from the base: the deep one darker and richer, the glow lighter"""
     c = COLOURS.get(c.strip().lower(), (c,)) if isinstance(c, str) else tuple(c)
     if not 1 <= len(c) <= 3: raise ValueError('colours takes a name (%s) or one to three colours, got %d' % (', '.join(COLOURS), len(c)))
-    given = [_hex(x) for x in c]; base = _lab(given[0])
-    deep = given[1] if len(given) > 1 else _rgb(base * [0.80, 1.25, 1.25])
-    glow = given[2] if len(given) > 2 else _rgb(np.array([base[0] + 0.65 * (0.97 - base[0]), base[1] * 0.45, base[2] * 0.45]))
+    given = [rgb(x) for x in c]; base = _lab(given[0])
+    deep = given[1] if len(given) > 1 else _unlab(base * [0.80, 1.25, 1.25])
+    glow = given[2] if len(given) > 2 else _unlab(np.array([base[0] + 0.65 * (0.97 - base[0]), base[1] * 0.45, base[2] * 0.45]))
     return given[0], deep, glow
 
 
@@ -114,7 +116,7 @@ def sweep(w, h, three, at=(0.5, 0.6), soft=True, frame=1.0):
         shade = np.sin(i * 12.9898 + j * 78.233) * 43758.5453
         lab = lab * [1, 1, 1] + ((shade - np.floor(shade)) - 0.5)[..., None] * [0.05, 0, 0]
     g = 0.75 * np.exp(-(((u + 0.13) / 0.30) ** 2 + ((v - 0.74) / 0.36) ** 2))[..., None]              # up and to the left of the head
-    return _rgb(lab * (1 - g) + glow * g)
+    return _unlab(lab * (1 - g) + glow * g)
 
 
 # ---------------------------------------------------------------- phones

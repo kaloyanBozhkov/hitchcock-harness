@@ -85,7 +85,7 @@ class Photo(unittest.TestCase):
     def test_the_command(self):
         run = lambda *a: subprocess.run([sys.executable, TOOL, *a], capture_output=True, text=True)
         p = os.path.join(self.d, 'x.jpg'); scene(1080, 1920).save(p); t = os.path.join(self.d, 'x.txt'); self.write(t, 'no picture')
-        r = run(p, '--film', self.film, '--location', 'L02'); self.assertEqual((r.returncode, r.stderr), (1, 'L02 is a new location: say its --name, as bakery\n'))
+        r = run(p, '--film', self.film, '--location', 'L02'); self.assertEqual((r.returncode, r.stderr), (1, 'L02 is a new location: say its name, as bakery\n'))
         r = run(p, '--film', self.film, '--location', 'L02', '--name', 'The Beach!')
         self.assertEqual((r.returncode, r.stdout), (0, "locations/L02-the-beach/L02-the-beach-pick.jpg (your photo is untouched)\nbackdrop(picture='locations/L02-the-beach/L02-the-beach-pick.jpg')\n"))
         self.assertEqual(run(t, '--film', self.film, '--location', 'L02').returncode, 1)
