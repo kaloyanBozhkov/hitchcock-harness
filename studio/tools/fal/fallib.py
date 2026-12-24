@@ -1049,8 +1049,8 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
           pending_from='batch'):
     """Price a fal job, write its quote ($FILM/fal/quotes/<QID>.json) and its card (top of "Paid jobs on fal.ai").
     The card asks for a go unless `go` names what covers it, HARNESS_FAL_ASK is "uncovered" and the film stays within
-    its cap: then it is a record without "ask", and the job may run. Over the cap, and in a library model's bench
-    (is_bench), it always asks. note: a line for the
+    its cap: then it is a record without "ask", and the job may run. Over the cap, in a library model's bench (is_bench), and
+    while an earlier job for the same may have been paid for and lost (_maybe_paid), it always asks. note: a line for the
     card under the words. pending_eur: what earlier quotes of the same batch will spend, not run yet; it counts against
     the cap as if spent; pending_from says what it is on the card, 'batch' or 'open' (the film's open quotes, open_eur():
     the paid rigs', rig_meshy.py and rig_hyper3d.py, for now). An endpoint of kind list (free: it lists, as Hyper3D's stock
@@ -1073,15 +1073,18 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
     if p['source'] == 'price table':
         _priced_as(ep, payloads)
     eur_cap, cap_from, warnings = cap(film, s)
+    stem = f'{for_}-{_slug(kind)}'
+    if not dry_run:
+        _found_lost(film)
+    lost = _maybe_paid(film, stem)
     eur_spent, without = spent(film, s)
     after = round(eur_spent + pending_eur + p['eur'], 6)
     over = after > eur_cap + 1e-9
     go = (go or '').strip() or None
-    asks = over or not go or s['ask'] == 'always' or is_bench(film)
+    asks = over or not go or s['ask'] == 'always' or is_bench(film) or bool(lost)
     cards_p, d = _cards(film)
     ids = _card_ids(d)
     taken = set(os.listdir(_quotes_dir(film))) if os.path.isdir(_quotes_dir(film)) else set()
-    stem = f'{for_}-{_slug(kind)}'
     n = 1
     while f'{stem}-{n}.json' in taken or f'GO-FAL-{stem}-{n}' in ids:
         n += 1
@@ -1107,9 +1110,14 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
                  + (f', {without} row{"s" if without > 1 else ""} at today\'s rate' if without else '')
                  + (f', {say(pending_eur)} {PENDING[pending_from]}' if pending_eur else '')
                  + f'; {say(after)} after it.')
+    if lost:
+        lines.append(f'{lost} for the same may have reached fal.ai and been paid for, but nothing came back: look at fal.ai › Requests before '
+                     'you say yes to this one.')
     if over:
         lines.append(f'Over the film\'s fal budget: €{cents(eur_spent + pending_eur)} {"spent or quoted" if pending_eur else "spent"} of €{money(eur_cap)}, this job takes it to '
                      f'{say(after)}. It waits for your go.')
+    elif go and lost:
+        lines.append(f'Covered by: {go}, but it waits for your go because of that.')
     elif go and is_bench(film):
         lines.append(f'Covered by: {go}, but a library model\'s paid jobs each wait for your go on their card.')
     elif go and s['ask'] == 'always':
@@ -1187,22 +1195,22 @@ def _harness_dir():
 
 def _pressed(q, model):
     """Whether the app's log of the owner's clicks (src/server/workshop/click.ts, workshop-approvals.jsonl) has a yes to this
-    quote as it is: a line with its sum, and none after it that says the press was not made. A line that does not read is
-    skipped; no log is no press."""
+    quote as it is: a line with its sum for each press, less one for each line that says a press was not made (two presses at
+    once are two clicks, and one of them is refused). A line that does not read is skipped; no log is no press."""
     try:
         with open(os.path.join(_harness_dir(), 'workshop-approvals.jsonl'), encoding='utf-8') as fh:
             lines = fh.read().split('\n')
     except (OSError, ValueError):
         return False
-    said, want = False, {'what': 'job', 'model': model, 'quote': q['id'], 'sum': _sum(q['sealed']), 'yes': True}
+    presses, want = 0, {'what': 'job', 'model': model, 'quote': q['id'], 'sum': _sum(q['sealed']), 'yes': True}
     for line in lines:
         try:
             x = json.loads(line)
         except ValueError:
             continue
         if isinstance(x, dict) and all(x.get(k) == v and type(x.get(k)) is type(v) for k, v in want.items()):
-            said = x.get('decision') == 'clicked' or (said and x.get('decision') != 'not made')
-    return said
+            presses = max(0, presses + {'clicked': 1, 'not made': -1}.get(x.get('decision'), 0))
+    return presses > 0
 
 
 def _bench_cap(film, q, items):
@@ -1407,11 +1415,52 @@ def _alone(film, name, wait_for=False):
             fh.close()
 
 
+def _claim_file(film, qid, i):
+    return os.path.join(film, 'fal', 'sent', f'{qid}.{i}')
+
+
+def _written_off(film, q, i):
+    """An item a stopped command may have sent: unknown from now on, with a spend row that counts it, as SentUnknown leaves it"""
+    next(j for j in q['jobs'] if j['item'] == i).update({'state': 'unknown', 'submitted': _now()})
+    save_quote(film, q)
+    add_row(film, _row(q, i, UNKNOWN_JOB))
+
+
+def _found_lost(film):
+    """Every item of the film's quotes that a command claimed and never wrote down, once the claim is old (CLAIM_FRESH): written
+    off, before the film's spend is counted"""
+    if not os.path.isdir(os.path.join(film, 'fal', 'sent')):
+        return
+    with _alone(film, 'submit', wait_for=True):
+        for q in quotes(film):
+            for j in q.get('jobs') or []:
+                path = _claim_file(film, q.get('id'), j.get('item'))
+                if j.get('state') == 'quoted' and os.path.exists(path) and time.time() - os.path.getmtime(path) >= CLAIM_FRESH:
+                    _written_off(film, q, j['item'])
+
+
+def _maybe_paid(film, stem):
+    """The last quote of this character (or scene) and kind with an item that may have reached fal and been lost, unless the user
+    has said yes to a later one since; None when there is none. Its successor is never covered by words given before."""
+    try:
+        answers = {c.get('id'): c.get('answer') for s in _cards(film)[1].get('sections', []) for c in s.get('cards', []) if isinstance(c, dict)}
+    except (OSError, ValueError):
+        answers = {}
+    mine = sorted((q for q in quotes(film) if re.fullmatch(re.escape(stem) + r'-\d+', str(q.get('id')))), key=lambda q: int(q['id'].rsplit('-', 1)[1]))
+    lost = None
+    for q in mine:
+        if any(j.get('state') == 'unknown' or (j.get('state') == 'quoted' and os.path.exists(_claim_file(film, q['id'], j.get('item')))) for j in q.get('jobs') or []):
+            lost = q['id']
+        elif q.get('asks') and answers.get(q.get('card')) is True:
+            lost = None
+    return lost
+
+
 def _claim(film, q, i):
     """The right to send item i of a quote, which one command gets once: a file in the film's fal/sent/, there from then on
     (removed only when fal is known not to have the request). Its path. Another command that finds it sends nothing: that one is
-    being sent (StillRunning), or the command that made it died before it wrote the job id down."""
-    path = os.path.join(film, 'fal', 'sent', f'{q["id"]}.{i}')
+    being sent (StillRunning), or the command that made it died before it wrote the job id down, and the item is written off."""
+    path = _claim_file(film, q['id'], i)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     try:
         os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
@@ -1419,8 +1468,9 @@ def _claim(film, q, i):
     except FileExistsError:
         if time.time() - os.path.getmtime(path) < CLAIM_FRESH:
             raise StillRunning(f'{q["id"]}, item {i}, is being sent by another command: run the same command again in a few minutes') from None
-        raise FalError(f'item {i}: a command that was stopped may have sent it, and it is never sent again: check fal.ai › Requests before '
-                       'quoting again') from None
+        _written_off(film, q, i)
+        raise SentUnknown(f'item {i}: a command that was stopped may have sent it, and it is never sent again: check fal.ai › Requests before '
+                          'quoting again') from None
 
 
 def run(film, qid, out_dir, name, timeout=900):

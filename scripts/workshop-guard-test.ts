@@ -59,6 +59,7 @@ const ROUTE = 'calls the Workshop, or opens it';
 const FOLDER = 'one model whole';
 const APPROVALS = "writes a model's approvals";
 const OWN = 'the approvals log, or the hooks';
+const ELSEWHERE = 'to another place for the app';
 const PAGE_ONLY = 'what only the Workshop page writes';
 const LOCKED = 'a version that is handed in';
 const SF = '-H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -H "Origin: http://localhost:8800"';
@@ -171,6 +172,10 @@ const REFUSED: [string, object, string][] = [
   ['…in a script written before', bash(`FILM=${baker}/bench python3 ${root}/film.py`), PAGE_ONLY],
   ['…a script that names both, as it is written', write('/tmp/w.py', "open('assets/library/models/baker/bench/review/cards.json', 'w')"), PAGE_ONLY],
   ['…a pattern', bash('cp /tmp/c assets/library/models/baker/bench/review/c*.json'), PAGE_ONLY],
+  ['…a file of that name, by the folder alone', bash('cp /tmp/cards.json assets/library/models/baker/bench/review/'), PAGE_ONLY],
+  ['…a whole folder into the bench', bash('cp -R /tmp/review assets/library/models/baker/bench/'), PAGE_ONLY],
+  ['a paid job run with a log of its own', bash(`HARNESS_DIR=/tmp/h .venv/bin/python tools/blender/generate.py run "${baker}/bench" --quote C01-model-1`), ELSEWHERE],
+  ['…with other settings, exported first', bash(`export HARNESS_APP='/tmp/a'; FILM="${baker}/bench" .venv/bin/python tools/voices/fal_tts.py run --quote C01-voice-1`), ELSEWHERE],
   ['…its folder moved in', bash('mv /tmp/review assets/library/models/baker/bench/review'), PAGE_ONLY],
   ['…the bench copied over', bash('rsync -a /tmp/forged/ assets/library/models/baker/bench/'), PAGE_ONLY],
   ['a bench\'s quote by Write', write(path.join(baker, 'bench', 'fal', 'quotes', 'C01-voice-1.json')), PAGE_ONLY],
@@ -220,6 +225,8 @@ const ALLOWED: [string, object][] = [
   ['a round of voices quoted and run in the bench', bash(`FILM="${baker}/bench" .venv/bin/python tools/voices/fal_tts.py preview quote C01 --round r1 --voice elevenlabs/tts/eleven-v4#Roger && FILM="${baker}/bench" .venv/bin/python tools/voices/fal_tts.py run --quote C01-voice-1`)],
   ['…a bench\'s cards and quotes by cat into a copy, by sed -n', bash('cat assets/library/models/baker/bench/review/cards.json > /tmp/c && sed -n 1,20p assets/library/models/baker/bench/fal/quotes/C01-voice-1.json; sed -n \'1,20p\' assets/library/models/baker/bench/review/cards.json')],
   ['…from inside the bench', bash('cat review/cards.json | head -20; ls fal/quotes/', { cwd: path.join(baker, 'bench') })],
+  ['a picture copied into the bench, by the folder alone', bash('cp /tmp/front.png assets/library/models/baker/bench/ && cp /tmp/a.png /tmp/b.png assets/library/models/baker/bench/review/')],
+  ['the app\'s folder set for something else, a fal tool with no such thing', bash('HARNESS_DIR=/tmp/h npx tsx ../scripts/chest.ts; .venv/bin/python tools/film/new_film.py x')],
   ['a commit that names them', bash('git add tools && git commit -m "The bench of models: review/cards.json and fal/quotes/ are read"')],
   ['a film\'s own cards and quotes by python, by sed, by mv', bash("cd assets/films/x && python3 -c \"open('review/cards.json', 'w')\" && sed -i 's/a/b/' fal/quotes/C01-voice-1.json && mv /tmp/c review/cards.json")],
   ['a film\'s quote by Write', write(path.join(studio, 'assets', 'films', 'x', 'fal', 'quotes', 'C01-voice-1.json'))],
@@ -305,7 +312,7 @@ const MALFORMED: [string, unknown][] = [
 ];
 
 function main(): void {
-  for (const [what, call, said] of REFUSED) { const r = run(call); check(`refused · ${what}`, r.code === 0 && !!r.reason?.includes(said) && /Do not send it again/.test(r.reason) === (said !== META && said !== LOCKED), r); }
+  for (const [what, call, said] of REFUSED) { const r = run(call); check(`refused · ${what}`, r.code === 0 && !!r.reason?.includes(said) && /Do not send it again/.test(r.reason) === (said !== META && said !== LOCKED && said !== ELSEWHERE), r); }
   for (const [what, call] of ALLOWED) { const r = run(call); check(`allowed · ${what}`, r.code === 0 && r.out === '', r); }
   for (const [what, call] of UNSEEN) { const r = run(call); check(`not seen (a limit, as documented) · ${what}`, r.code === 0 && r.out === '', r); }
   for (const [what, call] of MALFORMED) { const r = run(call); check(`malformed is refused · ${what}`, r.code === 0 && !!r.reason?.includes('could not read this call'), r); }

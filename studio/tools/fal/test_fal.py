@@ -1079,6 +1079,15 @@ class Bench(Fal):
         self.assertEqual((code, self.stand.submits), (1, 1))
         self.assertIn('was sent already (1 row in spend.md)', err)
 
+    def test_two_presses_at_once(self):
+        """Two tabs, one price: two clicks in the log and one of them not made. The other one stands"""
+        bench = self.bench()
+        self.quote(film=bench)
+        self.press(bench)
+        self.press(bench)
+        self.press(bench, decision='not made')
+        self.assertEqual((self.run_in(bench)[0], self.stand.submits), (0, 1))
+
     def test_a_go_is_for_the_quote_as_it_was(self):
         """Anything changed after the yes, a card of another quote, a go with no press behind it: nothing is sent"""
         bench = self.bench()
@@ -1115,6 +1124,7 @@ class Bench(Fal):
             ('a press on another model', lambda: self.press(bench, model='bert'), 3, press),
             ('a press for another sum', lambda: self.press(bench, sum='sha256:' + '0' * 64), 3, press),
             ('a press that was not made', lambda: (self.press(bench), self.press(bench, decision='not made')), 3, press),
+            ('two presses, neither made', lambda: (self.press(bench), self.press(bench), self.press(bench, decision='not made'), self.press(bench, decision='not made')), 3, press),
             ('a call that was no click', lambda: self.press(bench, decision='refused'), 3, press),
             ('Not now', lambda: self.press(bench, yes=False), 3, press),
         ]
@@ -1148,6 +1158,28 @@ class Bench(Fal):
         self.assertTrue(json.loads(self.quote_in(bench, 3)['sealed'])['over'])
         self.press(bench, 'C01-model-3')
         self.assertEqual((self.run_in(bench, 'C01-model-3')[0], self.stand.submits), (0, 2))
+
+    def test_a_job_that_was_lost_is_counted_and_asked_after(self):
+        """A command killed right after sending: nothing but its claim is left. The next quote for the same writes the lost one off
+        (unknown, a spend row, the cap) and is not covered by the script lock; another kind's is, and so is one after a yes"""
+        self.quote('--go', 'the script lock')
+        claim = fallib._claim(self.film, fallib.load_quote(self.film, 'C01-model-1'), 1)
+        self.assertIn('waits for the go on GO-FAL-C01-model-2', self.quote('--go', 'the script lock')[1])      # just now: it may still be going out
+        self.assertEqual((self.fal_rows(), self.quote_file()['jobs'][0]['state']), ([], 'quoted'))
+        os.utime(claim, (1, 1))
+        code, out, _ = self.quote('--go', 'the script lock')
+        self.assertEqual((code, out.endswith('waits for the go on GO-FAL-C01-model-3\n')), (0, True), out)
+        self.assertEqual((len(self.fal_rows()), self.quote_file()['jobs'][0]['state']), (1, 'unknown'))
+        self.assertIn('unknown: check fal.ai › Requests', self.fal_rows()[0])
+        c = self.card('GO-FAL-C01-model-3')
+        self.assertIn('C01-model-1 for the same may have reached fal.ai and been paid for', c['text'])
+        self.assertIn(f'€{say(0.3)} spent of €10', c['text'])
+        self.assertEqual((self.run_quote(qid='C01-model-3')[0], self.stand.submits), (3, 0))
+        inp = self.put('input.json', {'image_url': {'file': 'cast/C01-anna/pick.png'}})
+        other = self.fal('quote', self.film, '--endpoint', TRIPO, '--input', inp, '--for', 'C02', '--kind', 'model', '--what', 'x', '--stage', 'y', '--go', 'the script lock')
+        self.assertTrue(other[1].endswith('run it now\n'), other)
+        self.answer('GO-FAL-C01-model-3', True)
+        self.assertTrue(self.quote('--go', 'the script lock')[1].endswith('run it now\n'))
 
     def quote_in(self, film, n):
         with open(os.path.join(film, 'fal', 'quotes', f'C01-model-{n}.json'), encoding='utf-8') as fh:
@@ -1187,7 +1219,12 @@ class Bench(Fal):
         code, _, err = self.run_quote()
         self.assertEqual((code, self.stand.submits), (1, 0))
         self.assertIn('may have sent it, and it is never sent again', err)
-        os.remove(taken)
+        self.assertEqual((self.quote_file()['jobs'][0]['state'], len(self.fal_rows()), fallib.spent(self.film)), ('unknown', 1, (eur(0.3), 0)))
+        self.assertEqual((self.run_quote()[0], len(self.fal_rows())), (1, 1))
+        self.quote('--go', 'the script lock')
+        self.answer('GO-FAL-C01-model-2', True)
+        taken = taken.replace('model-1', 'model-2')
+        self.run_quote = lambda: Fal.run_quote(self, qid='C01-model-2')
         self.stand.scenario['submit'] = 'exhausted'                              # fal said no: it has nothing, so it may go again
         self.assertEqual((self.run_quote()[0], os.path.exists(taken)), (6, False))
         self.stand.scenario['submit'] = 'ok'

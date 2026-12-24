@@ -41,7 +41,7 @@ function Job({ j, busy, onAnswer }: { j: PaidJob; busy: Busy; onAnswer: (yes: bo
         </details>
       )}
       <p className={over ? 'm-0 text-[12.5px] leading-normal text-warn' : 'm-0 text-[12.5px] leading-normal text-sub'}>
-        {over ? `This goes past the model’s limit of ${euros(cap)}: it has cost ${euros(spent)}, and would have cost ${euros(after)}.${said ? '' : ' That was not so when Alma asked for the price, so ask her for it once more.'}` : `${spent ? `This model has cost ${euros(spent)} so far` : 'This model has cost nothing so far'}, and may cost ${euros(cap)}.`} You pay it on your fal.ai account, about ${j.usd.toFixed(2)} in dollars.
+        {over ? `This goes past the model’s limit of ${euros(cap)}: it has cost ${euros(spent)}, and would have cost ${euros(after)}.${said ? '' : ' That was not so when Alma asked for the price, so ask her for it once more.'}` : `${spent ? `This model has cost ${euros(spent)} so far` : 'This model has cost nothing so far'}, and may cost ${euros(cap)}.`}{(!over || said) && <> You pay it on your fal.ai account, about ${j.usd.toFixed(2)} in dollars.</>}
       </p>
       <div className="flex flex-wrap gap-2">
         <Btn primary disabled={!!busy || (over && !said)} onClick={() => onAnswer(true)}>{busy === 'go' ? 'Sending…' : `Yes, pay ${euros(j.eur)}`}</Btn>

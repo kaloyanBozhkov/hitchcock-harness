@@ -14,7 +14,8 @@
 #  - a write into a model's voice/ (its default voice, which the page's click makes);
 #  - a command or a script that names a bench's review/cards.json or fal/quotes/ (what a paid job there costs, and its go)
 #    other than to look at them, and a write to them; a film's own are hers;
-#  - the approvals log, this hook and the hooks' settings files.
+#  - the approvals log, this hook and the hooks' settings files; and a fal tool sent elsewhere for that log or the app's
+#    settings (HARNESS_DIR=, HARNESS_APP= in the same command).
 # It cannot see: a name put together while something runs (base64, chr(), a variable set elsewhere, two edits with half
 # each); a write into a model by a program that names no meta.json (tar, unzip, patch, git apply, dd, rsync from inside);
 # Python that goes through model.py's own functions, or that writes to names it reads from a pipe; approvals.append(...) on
@@ -65,6 +66,8 @@ KEY = re.compile(r'''(?:["']|[.(,{\[]\s*)approvals\b["'\\\]]*\s*(?::\s*\[|(?:[+|
 # a bench's paid jobs, as a path or as its parts in quotes; and a command that has to do with a bench
 PAID = re.compile(r'\bcards\.json|\bfal(?:/+|\s*,\s*)quotes\b|\bquotes/')
 BENCH = re.compile(r'\bmodels\b.*\bbench\b', re.S)
+ELSEWHERE = re.compile(r'\bharness_(?:dir|app)\b\s*=')
+FAL = re.compile(r'\b(?:fal|fallib|fal_tts|generate|rig_meshy|rig_hyper3d)\b(?:\.py)?')
 OWN = re.compile(r'workshop-approvals|workshop-approve-hook|alma-hooks\.')
 
 SAYS = {
@@ -74,10 +77,11 @@ SAYS = {
     'locked': 'this writes into a version that is handed in, which never changes again. Work in the folder model.py next <id> prints.',
     'folder': 'this moves, replaces or removes the library, its models or one model whole. Work on files inside a model\'s open version or its bench; the user discards a model on the Workshop page.',
     'page': 'this writes what only the Workshop page writes: a model\'s default voice (voice/), or the paid jobs of its bench and their go (review/cards.json, fal/quotes/; the fal tools write theirs by themselves). To look at them, use ls, cat, jq or sed -n in a command of its own, not Python.',
+    'elsewhere': 'this sends a fal tool to another place for the app\'s settings and its log of the user\'s clicks (HARNESS_DIR, HARNESS_APP). Run it without them: they are set right already.',
     'own': 'this changes the approvals log, or the hooks that guard it.',
     'unreadable': 'the hook could not read this call. If it is a long command, split it into shorter ones.',
 }
-ENDS = {'page': ' Do not send it again or another way round. Choosing a voice, and the go for a paid job, are the user\'s own clicks on that page.', 'meta': '', 'locked': '', 'unreadable': ' Do not send it again as it is.'}
+ENDS = {'elsewhere': '', 'page': ' Do not send it again or another way round. Choosing a voice, and the go for a paid job, are the user\'s own clicks on that page.', 'meta': '', 'locked': '', 'unreadable': ' Do not send it again as it is.'}
 ASK = ' Do not send it again or another way round. Approving a version is the user\'s own click on the Workshop page: tell them what is ready there, and go on with the rest.'
 
 
@@ -228,6 +232,8 @@ def shell(command, cwd, lib, studio):
     low = held(command)
     if OWN.search(low):
         raise Refused('own')
+    if ELSEWHERE.search(low) and FAL.search(low):
+        raise Refused('elsewhere')
     bench = bool(BENCH.search(low)) or (lib.parts(cwd) or [])[1:2] == ['bench']
     if bench and PAID.search(low) and names(command, raw, parts, PAID, lambda w: w[:2] == ['git', 'commit']):
         raise Refused('page')
@@ -252,7 +258,11 @@ def shell(command, cwd, lib, studio):
         if name in ('cp', 'mv', 'rsync', 'ditto', 'ln', 'install') and len(args) > 1 and args[-1] in known:
             if lib.whole(at(args[-1])):
                 raise Refused('folder', args[-1])
-            lib.writes(at(args[-1]))
+            # a plain file copied into the bench or its review/ by the folder's name lands under its own
+            into = (lib.parts(at(args[-1])) or [])[1:] in (['bench'], ['bench', 'review'])
+            plain_files = name == 'cp' and args == known and not re.search(r'[*?\[{]', ' '.join(args)) and not any(re.match(r'-(?:\w*[rRaT]|-)', o) for o in w[1:])
+            for to in ([os.path.join(at(args[-1]), os.path.basename(a.rstrip('/'))) for a in args[:-1]] if into and plain_files else [at(args[-1])]):
+                lib.writes(to)
         if name in ('rm', 'tee', 'touch', 'truncate', 'sed'):
             for a in known:
                 if 'models' in a.lower() or META in a.lower() or lib.parts(here) is not None:
