@@ -1338,7 +1338,7 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
 - **The sheet**, `mouth-sheet.png`: a column per image, its letters (`C D -> open`) under the front tile, then `blink`
   (`hh_blink` keyed to 1) when there are lids, front over three-quarter, 384 px each, the model's own materials under
   the turntable's neutral light (#17 brings the style's look). Each tile is made by keying `hh_mouth` (and `hh_blink`)
-  as #22 keys them. `face.sheet()` is the same render for #37.
+  as `kit/faces.py` keys them. `face.sheet()` is the same render for #37.
 - **Refused**, one line each, nothing written: a prop; a locked library version (or one whose `meta.json` cannot be
   read; `face.py` reaches versions through `--film` only, and a film's versions are never locked, so this guards a
   library model's folder handed in another way); an unrigged version ("rig it first");
@@ -1352,18 +1352,18 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
   the eyes; a malformed `--eyes`; an image name with no art and no PNG. Exit 0 ok or fail, 1 refused,
   2 no such film or version.
 
-**The contract** (#22 keys it, #17 shades it, #37 renders it, #76 reuses it):
+**The contract** (`kit/faces.py` keys it, #17 shades it, #37 renders it, #76 reuses it):
 
 | What | Where | Meaning |
 |---|---|---|
-| `<CID>-mouth` | a mesh in the version's `.blend` | Vertex group `head` (path C: the rig's own head bone, `face.json`'s `head_bone`) at 1.0 on every vertex, so `kit/cast.py` `swap()` (path C: `swap_rig()`) binds it and it rides the head. After it, the mesh is `<KEY>.model.<CID>-mouth` (`BAKER.model.C01-mouth`): #22 finds it by `hh_face`, not by its name |
+| `<CID>-mouth` | a mesh in the version's `.blend` | Vertex group `head` (path C: the rig's own head bone, `face.json`'s `head_bone`) at 1.0 on every vertex, so `kit/cast.py` `swap()` (path C: `swap_rig()`) binds it and it rides the head. After it, the mesh is `<KEY>.model.<CID>-mouth` (`BAKER.model.C01-mouth`): `kit/faces.py` finds it by `hh_face`, not by its name |
 | `<CID>-lids` | a mesh in the version's `.blend` | The blink, when `face.blink` is `texture`: the card's vertex group at 1.0, its basis hidden inside the head, its `closed` shape key over the eyes, driven by `hh_blink` |
 | `hh_face` | the mesh's custom property | `"mouth"` or `"lids"`. `figure_check.py` and `rig.py --extents` leave out of the body's measures a mesh marked so and named `…-mouth` or `…-lids`; the no-mannequin check never sees them (never named `*-face*`); `import_model.py` strips every `hh_*` property from an imported file |
-| `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). #22 keys it `CONSTANT` |
+| `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). `kit/faces.py` keys it `CONSTANT` |
 | `hh_images` | the mesh's custom property | The image names, in `face.images`' order |
-| `hh_blink` | the lids' custom property, 0 or 1 | 0 open (at rest), 1 closed. #22 keys it `CONSTANT` |
-| the body's shape keys | `face.mouth: shape_keys` | #22 keys each key `face.shapes` names for a cue (a name at 1, a mix at its weights, every other mapped key 0) and the `face.blink_key` keys (1 closed), `CONSTANT`. The `.blend` leaves every key at 0. `figure_check.py --model` checks they came through the swap (`face.keys`) |
-| motion blur | on every `hh_face` mesh | #22 and #17 turn it off on these meshes: the lids open and close by a shape key in one frame, so blurred they would streak from inside the head |
+| `hh_blink` | the lids' custom property, 0 or 1 | 0 open (at rest), 1 closed. `kit/faces.py` keys it `CONSTANT` |
+| the body's shape keys | `face.mouth: shape_keys` | `kit/faces.py` keys each key `face.shapes` names for a cue (a name at 1, a mix at its weights, every other mapped key 0) and the `face.blink_key` keys (1 closed), `CONSTANT`. The `.blend` leaves every key at 0. `figure_check.py --model` checks they came through the swap (`face.keys`) |
+| motion blur | on every `hh_face` mesh | The lids open and close by a shape key from one frame to the next, so blurred they would streak from inside the head. EEVEE cannot turn motion blur off for one mesh, so `kit/faces.py` sets each key half a frame early, outside the shutter: nothing moves while it is open |
 | the material | on the mesh | An atlas of the images, image k in cell k; an Attribute node (Object, `hh_mouth`) moves the UV to its cell, at the style's `texture_filter` (the lids' UVs name their own cells). #17 shades it like the model's surfaces, with no outline |
 
 `figure_check.py --model C01@N` binds the card and the lids with the body and adds `face.follows_head`: their four

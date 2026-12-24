@@ -11,7 +11,7 @@ The blinks (hh_blink on the lids, or the model's face.blink_key): blinks() place
 scene and the character, so a take rendered again blinks the same. They go to a pause when one is near, never on a wide-open
 vowel (the loud middle of a stressed word) unless nothing else is free, not over a cut, and not beside another character's.
 Every key is CONSTANT, set on the keys: Blender 5 ignores the preference for new keys, and a mouth keyed so slides through
-every image between two cues.
+every image between two cues. How the card and the lids are shaded and drawn is kit/style.py's.
 Refused, nothing rendered: a line with no dialogue track, or one that was made for other lines, times or length; a speaker
 without a cue file, or one whose track has changed since; a speaker whose model has no mouth. A line whose character has no
 model in the scene is said off screen, and one line says so.
@@ -149,10 +149,11 @@ def play(face, cues, fps, frames, hold):
 # ---------------------------------------------------------------- the scene
 def key_values(idb, set_, path, values, owner=None):
     """idb's path keyed at each value in values (one a frame) where it changes, every value held to the next; set_(v) sets it.
-    owner: the ID the keys are on, when idb is a part of one (a shape key's)"""
+    owner: the ID the keys are on, when idb is a part of one (a shape key's). A key stands half a frame before its frame, out of
+    the shutter: with motion blur a lid that shuts on the frame itself would streak out of the head (it opens to inside it)"""
     from .core import set_interp
     for f, v in changes(values):
-        set_(v); idb.keyframe_insert(path, frame=f)
+        set_(v); idb.keyframe_insert(path, frame=max(1, f - 0.5))
     set_interp(owner or idb, 'CONSTANT')
 
 

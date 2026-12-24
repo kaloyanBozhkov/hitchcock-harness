@@ -488,10 +488,30 @@ A Blender film's own picture: the same scene script, shots and moves as its prev
 | `kit/style.py` `apply(B)` | the style's materials, outline, lights and colour | `look` |
 | `kit/faces.py` `apply(B)` | the mouth and the blinks | `lipsync` |
 
-All three do nothing yet (`None`). `B` gives them the level, the style, the size, the samples, the scene's id and generation
+The first two do nothing yet (`None`). `B` gives them the level, the style, the size, the samples, the scene's id and generation
 folder, the clock, the lines, each character's model with its meshes, and what the ones before returned; one refuses with
 `raise Refused('<one plain line>')`. The full list is in `kit/beauty.py`'s doc. A look is changed in these files, never in
 `output.py` or `core.py`.
+
+**The mouth and the blinks** (`kit/faces.py`) need nothing in the scene script. A scene with lines needs its dialogue track
+and its mouth cues first, made from its previz take:
+```bash
+.venv/bin/python tools/blender/dialogue.py --film $FILM --id S1 && .venv/bin/python tools/blender/lipsync.py --film $FILM --id S1
+```
+- **The mouth** shows, on each frame, the cue at the frame's middle, as the model's own `face.shapes` draws it: an image on
+  its mouth card, or a mix of its shape keys. No shape shows for fewer frames than the style's `face.min_hold_frames`: a
+  shorter one goes, or takes a frame from its neighbour, whichever stays nearer to the cues, and the pressed lips of an m, b
+  or p are kept. Outside a line's `sound`, and on a character without a line, the mouth is at rest.
+- **The blinks** come 3 to 6 s apart and last 3 frames at 24 fps. The scene's id and the character are the seed, so the same
+  scene always blinks the same. A blink goes to a pause when there is one near, keeps off a wide-open vowel, a cut and the
+  scene's first half second, and two characters never blink within a quarter of a second of each other. `face.blink: false`
+  in the style turns them off, and a model with `blink: none` has none.
+- **Refused before anything renders:** a scene with lines and no dialogue track; a track made for other lines, times or
+  length than the scene has now; a speaker without a cue file, with one of an older track, or whose model has no mouth. A
+  line said by a character with no model in the scene plays off screen, and the run says so.
+  ```
+  previz kit: S1: BAKER speaks and has no mouth cues (S1-mouth-C01.json): run tools/blender/lipsync.py --id S1
+  ```
 
 ## What it writes
 - **Take json** `<G>-previz-take-N.json`: `generation, take, fps, frames, duration, ratio, res, grey`, `shots` (per cut: `id`,
