@@ -78,6 +78,10 @@ Stories that run in parallel each have a git worktree of their own in `.claude/w
 - The job runs in the worktree, with the worktree's last commit. Commit `studio/tools/` there first. Relative paths are
   from the worktree's folder.
 - The worktree's branch needs this `submit.py`. An older one finds no heartbeat and exits 200: merge `main` into the branch.
+- The folder's name may have only letters, digits and `. _ -`, at most 64 of them (so not `feature+foo`).
+- Do not rename one with `git worktree move`: git keeps its record under the old name, and the runner then refuses its
+  jobs ("the repo's .git has no such worktree"). Make a new worktree instead.
+- When the worktree has no branch checked out, its commit must be on some branch or tag of the repo.
 - Only worktrees directly in the main checkout's `.claude/worktrees/` count. In one anywhere else, `submit.py` exits 200.
 - When the runner on the Mac is from before worktrees, `submit.py` sends nothing, exits 206 and says to run `install.sh`
   again. An older runner refuses such a job too, as an unknown tool: it never runs it on the main checkout instead.
@@ -106,7 +110,10 @@ broke, never the job's value.
   script, `blender_run.py` and every module they can import. A changed, added or missing file, or one git is told to
   skip (`assume-unchanged`, `skip-worktree`), refuses the job. This is a tripwire, not a wall: it makes an
   ordinary change show up in `git log`, but a determined sandbox can swap a file after the check and back again, or
-  rewrite history, because it can write the repo and `.git`. `.git` must be a real folder; git runs with its fsmonitor and hooks off. Blender keeps
+  rewrite history, because it can write the repo and `.git`. The runner reads the commit's id once, checks against that id and logs it, so
+  a branch moved for a moment still leaves the id that ran in `harness/blender-runner.log`. `.git` must be a real folder
+  with no `commondir` file (that sends git to another repo). Git runs with its fsmonitor and hooks off, ignores replaced
+  objects, and may fetch nothing, since a remote in the repo's config can name a program. Blender keeps
   its compiled Python files in `~/Library/Caches/hitchcock-harness/pycache`, so a `.pyc` in a `__pycache__` folder is
   never loaded.
 - **ffprobe and Rhubarb take only the flags on their lists.** No output file (`-o`), no forced format (ffprobe's
@@ -117,8 +124,8 @@ broke, never the job's value.
   protocol (`file:`, `concat:` and the like) is refused. A program inside either place is refused.
 - **A worktree's job obeys all of these rules in its own worktree.** The worktree must be a real folder in
   `.claude/worktrees/`, with no link on the way, and the repo's `.git` must have it on record for that place. The runner
-  does not follow the paths git wrote (they are the sandbox's): it finds both folders by the worktree's name and tells
-  git where they are. `studio/tools/` must be that worktree's last commit, and file arguments must stay in that worktree,
+  does not follow the paths git wrote (they are the sandbox's): it finds both folders by the worktree's name, reads the
+  worktree's branch itself, and looks that up in the repo's own `.git`. `studio/tools/` must be that worktree's last commit, and file arguments must stay in that worktree,
   or in the `studio/assets` you allowed when that is a place of its own. The main checkout and the other worktrees are
   refused.
 - **No shell, ever.** Each job is one program and its list of arguments.
@@ -130,7 +137,8 @@ broke, never the job's value.
   - At most 50 jobs wait; more are refused.
   - `done/` keeps the newest 200 jobs.
 - **One job at a time**, in the order they were sent.
-- **Every job is logged**, one line each in `harness/blender-runner.log`.
+- **Every job is logged**, one line each in `harness/blender-runner.log`: a Blender job with the `commit` it ran, and a
+  worktree's job with its `worktree`.
 - **The queue never follows a link.** Its files are created anew and read only when they are regular files. Its
   folders must be real folders; when they are not, the runner says so in its own log and waits.
 
@@ -145,8 +153,14 @@ stop it.
 
 ffprobe reads media files from the repo; its whitelists keep it to local files of the usual formats.
 
-Install the runner only while you want the sandbox to run Blender on your Mac. Check `git status` and
-`harness/blender-runner.log` now and then, and run `uninstall.sh` when you are done.
+Install the runner only while you want the sandbox to run Blender on your Mac, and run `uninstall.sh` when you are done.
+Now and then, look at what it ran:
+
+- `harness/blender-runner.log` names each Blender job's `commit`, and the `worktree` a job came from (a line without one is
+  the main checkout's). `git show <commit>` shows that commit.
+- `git log --all` shows the commits of every branch, the worktrees' too. A `commit` of the log that is not in it was
+  taken away after it ran: ask why.
+- `git status` shows changes in the main checkout only, never those in a worktree.
 
 ## For developers
 
