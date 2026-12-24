@@ -90,6 +90,10 @@ class Light(unittest.TestCase):
             l = picture.look(img); self.assertEqual(l['fill'], [1, 1, 1])
             self.assertIn(bd.key_compass(90, l['side']), (240.0, 300.0))
 
+    def test_deeper_mid_tones_leave_the_window_bright(self):
+        img = self.room(); img[30:70, 8:40] = 1.0; out = picture.deepened(img, 0.5)
+        self.assertAlmostEqual(out[0, 0, 0], 0.04); self.assertAlmostEqual(out[50, 20, 0], 1.0); self.assertIs(picture.deepened(img, 1.0), img)
+
     def test_the_blur(self):
         img = self.room(); out = picture.blurred(img, 6)
         self.assertEqual(out.shape, img.shape); self.assertAlmostEqual(out.mean(), img.mean(), delta=0.01)
@@ -106,7 +110,7 @@ class Colours(unittest.TestCase):
                     img = picture.sweep(90, 160, picture.colours(name), (0.5, 0.6), soft); y = picture.srgb(img) @ picture.LUMA
                     self.assertTrue(0.3 < y.min() < y.max() < 0.92, (y.min(), y.max()))
                     self.assertGreater(y.max() - y.min(), 0.15)                                           # not one flat colour
-                    self.assertLess(picture.look(img)['side'], 0)                                         # its glow, and so the key, on the left
+                    self.assertLess(picture.look(img)['side'], 0)                                         # its glow on the left
 
     def test_what_colours_takes(self):
         self.assertTrue(np.allclose(picture.colours(['#ffffff', '000000'])[:2], [[1, 1, 1], [0, 0, 0]]))

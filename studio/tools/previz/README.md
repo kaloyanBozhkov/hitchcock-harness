@@ -402,7 +402,7 @@ A talker in a close-up needs no built set: `backdrop()` stands a picture or a pl
 shot of the scene. Call it once, after the last `shot()`:
 ```python
 backdrop(picture='locations/L01-bakery/L01-bakery-pick.png')     # a path in the film folder
-backdrop(colours='mint')                                         # or peach, lilac, sky, butter; or ['#9BD0BF', '#5B9F9A', '#DDF3DC']
+backdrop(colours='mint')                                         # or peach, lilac, sky, butter; or ['#A0D5C4', '#5FA39E', '#E3F9E2']
 ```
 | Word | Meaning |
 |---|---|
@@ -415,7 +415,8 @@ backdrop(colours='mint')                                         # or peach, lil
 
 The previz shows a plain grey plane; the beauty run paints it. It gives off its own colours: no light, exposure or view
 transform changes them, and it casts nothing on anyone. The look reads its light (`background.light` in the beauty json): the key
-comes from the cameras' side, 30 to 60 degrees toward the picture's bright side, in a hint of its colour.
+comes from the cameras' side, 30 to 60 degrees toward the picture's bright side, in a hint of its colour (with a plain colour, away
+from its glow). So that a pale head stands out, a soft style gets the picture's mid tones at half their brightness; its lights stay.
 
 It is refused, in the previz already, when a shot or a move would show past its edge (`shot 3 at 4.20 s would show past the
 backdrop's edge`: that camera is too far round from the others) or when the picture is too small (with the size it needs; it may be

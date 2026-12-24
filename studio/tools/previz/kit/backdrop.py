@@ -14,7 +14,8 @@ whose frame would show past the edge (named, with its time) and a picture too sm
 It is made for a talker in one place: it stops working when a figure walks or the cameras go round it.
 
 What the look gets from it, 'light': compass, where the key comes FROM (sun()'s way), always on the camera's side of the
-character, SIDE degrees off the cameras toward the picture's bright side; rgb, that light's colour; fill, the whole picture's
+character, SIDE degrees off the cameras toward the picture's bright side (with a
+colour away from its glow, which then sets off the head's shadow side); rgb, that light's colour; fill, the whole picture's
 colour; behind, how bright it is around the head (all linear, picture.look()). The plane is the object with o['hh_backdrop'].
 stand() and fault() are plain Python: tools/previz/test_backdrop.py."""
 import hashlib, json, math, os, statistics, sys
@@ -24,6 +25,7 @@ __all__ = ['backdrop']  # what a scene script gets from here (from kit import *)
 NAME = 'backdrop'
 FILES = ('.png', '.jpg', '.jpeg', '.webp')
 BLUR = {True: 0.012, False: 0.002}      # by whether the style's textures are soft (Linear) or crisp pixels (Closest)
+DEEP = {True: 0.5, False: 1.0}          # a picture's mid tones, by the same: a soft style's pale head stands out from darker ones
 SIDE = (30, 60)         # deg: the key's least and most turn from the cameras' side
 LOPSIDED = 0.3          # picture.look()'s side at which the turn is the most
 ROOM = 2.5              # the plane is at most this many times what the widest framing shows, looking straight at it
@@ -231,9 +233,11 @@ def apply(B):
         img = pictures.sweep(max(8, round(H * w / h)), H, pictures.colours(spec['colours']), (1 - x if spec['flip'] else x, y), soft, share)
     if spec['flip']: img = img[:, ::-1]
     img = pictures.blurred(img, blur * share * img.shape[0])
+    if path: img = pictures.deepened(img, DEEP[soft])
     h, w = img.shape[:2]; l, r, lo, hi = min(b[0] for b in boxes), max(b[1] for b in boxes), min(b[2] for b in boxes), max(b[3] for b in boxes)
     seen = img[max(0, int(lo * h)):math.ceil(hi * h), max(0, int(l * w)):math.ceil(r * w)]        # what the shots show of it
     light = pictures.look(seen); side = light.pop('side')
+    if not path: side = -side                                    # a colour's glow is no lamp: it stands behind the head's shadow side
     _plane(o, place); o.data.materials.append(_painted(img, B.style['render']['view_transform']))
     out = dict(kind='picture' if path else 'colour', blur=blur, flip=spec['flip'], size=[round(s, 3) for s in place['size']], light=dict(compass=key_compass(place['compass'], side), **light))
     if path:

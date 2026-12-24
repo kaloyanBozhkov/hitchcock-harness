@@ -5,6 +5,7 @@ Python with numpy only, no bpy: tools/previz/test_backdrop.py.
     lin(s), srgb(l)                 the sRGB curve, both ways
     shrunk(img, most)               at most `most` px high (whole blocks averaged)
     blurred(img, sigma)             under a gaussian of sigma px, its edges held
+    deepened(img, k)                its mid tones k times as bright, its lights as they are
     look(img) -> {side, rgb, fill, behind}      where its light is, and the light's colours
     COLOURS, colours(c) -> 3 x rgb  the ready-made colours by name; one name, or one to three '#rrggbb', as base, deep, glow
     sweep(w, h, three, at, soft)    the colour background: a gradient, a glow near the head, a few large blurred shapes
@@ -13,13 +14,14 @@ Python with numpy only, no bpy: tools/previz/test_backdrop.py.
 import numpy as np
 
 LUMA = np.array([0.2126, 0.7152, 0.0722])
-# base, deep (the lower edge and the shapes), glow (the light near the head). None is near white: the face stays the brightest.
+# base, deep (the lower edge and the shapes), glow (the light near the head). All as bright as each other, a little
+# brighter than a head: a cute head stands off by the 0.10 the look is held to (look_check.py); a blocky one, without an outline, not in every close-up.
 COLOURS = {
-    'peach': ('#F0B79C', '#D9826E', '#FFE0C4'),
-    'mint': ('#9BD0BF', '#5B9F9A', '#DDF3DC'),
-    'lilac': ('#B9A8E0', '#7F72BE', '#EFDCF5'),
-    'sky': ('#94C3E8', '#5689C9', '#DDF0FA'),
-    'butter': ('#EDC878', '#D3944A', '#FFEDBE'),
+    'peach': ('#F7BEA3', '#D8806D', '#FFF2D6'),
+    'mint': ('#A0D5C4', '#5FA39E', '#E3F9E2'),
+    'lilac': ('#D3C1FC', '#9A8DDC', '#FFEEFF'),
+    'sky': ('#A0D0F5', '#669ADB', '#E3F6FF'),
+    'butter': ('#EAC676', '#C98B40', '#FFF4C4'),
 }
 # the shapes: (centre across, centre up, radius) as shares of the frame's height, across from its middle, and how much deeper
 # (+) or lighter (-) than the gradient each is
@@ -46,6 +48,12 @@ def blurred(img, sigma):
     g = np.exp(-2 * (np.pi * sigma) ** 2 * (fx ** 2 + fy ** 2))[..., None]
     out = np.fft.irfft2(np.fft.rfft2(a, axes=(0, 1)) * g, s=a.shape[:2], axes=(0, 1))
     return np.maximum(out[p:-p, p:-p], 0)
+
+
+def deepened(img, k):
+    """the mid tones, where a head's own brightness is, turned down to k times; what is bright (a window, a lamp) stays bright"""
+    if k >= 1: return img
+    return img * (k + (1 - k) * _smooth(((img @ LUMA) - 0.45) / 0.45))[..., None]
 
 
 def _even(rgb):
