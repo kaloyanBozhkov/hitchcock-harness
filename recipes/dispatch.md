@@ -26,6 +26,8 @@ Both chains start together at the lock. Inside a chain a step waits only for the
 
 A unit is something that can be finished without anyone else's result: one character's face round, one location's style image, one scene's prompt, one voice's options, one take's checks, one clip's upscale. Start each as its own background sub-agent, on the model the standing rules name (say the model in the line that announces the launch, as they ask), and keep answering the user while they run.
 
+**Agents that build in Blender run on the film's Blender model.** On a Blender film, and in the library's thread, the harness gives your sub-agents that build in Blender the thread's own model, whatever model the call names: Fable, or the one picked in the thread's header. It knows them by the job word: `previz`, `scene`, `set`, `location`, `model` or `modeler`, `rig`, `beauty`, `blender` (`modeler · Chick`, `rig · C01`). Use one of those words for that work and for no other, and say that model in the launch line. Every other sub-agent, and every sub-agent of a Higgsfield film, runs on the model you give it.
+
 - Do not chain inside one sub-agent what the user has to pick between (faces, then clothing for the picked face): end the sub-agent at the pick.
 - Do not split what shares one result (the two characters of one two-shot board).
 - **Video generations are not units.** You submit each take yourself; sub-agents write the prompts before and run the checks after, side by side. Which takes go together, in one message, and which wait for the one before to land is the flow's rule (its card, the standing rules and the flow note 7 Takes say when and on which go). Stills, voices, music and upscales follow their own stage notes.

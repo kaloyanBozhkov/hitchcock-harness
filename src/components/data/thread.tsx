@@ -46,7 +46,7 @@ interface ThreadValue {
   /** Shows the message in the thread at once and sends it; true once the server took it. Sends go out in order. */
   send: (text: string, context: HarnessContext) => Promise<boolean>;
   /** The model this film's Alma runs on: the choice ('' = Claude Code's own setting), what that setting is, and what the CLI last reported. */
-  model: { choice: AlmaModel; fallback?: string; served?: string };
+  model: { choice: AlmaModel; fallback?: string; why?: ThreadInfo['defaultWhy']; served?: string };
   setModel: (m: AlmaModel) => Promise<boolean>;
   /** The reserve switch, as the server last told it; undefined until it has. */
   reserve?: NonNullable<ThreadInfo['reserve']>;
@@ -281,7 +281,7 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
       })
       .catch(() => { if (live) { setError('The harness server is not answering'); setFresh(true); openStream(undefined); } });
     const heard = () => { lastHeard.current = Date.now(); };
-    const takeInfo = (i: ThreadInfo) => { if (live) setModelState({ choice: i.model ?? '', fallback: i.defaultModel, served: i.servedModel }); };
+    const takeInfo = (i: ThreadInfo) => { if (live) setModelState({ choice: i.model ?? '', fallback: i.defaultModel, why: i.defaultWhy, served: i.servedModel }); };
     const takeReserve = (i: ThreadInfo) => { if (live && i.reserve) setReserve(i.reserve); };
     fetch(`/api/films/${film}/thread?info=1`, { cache: 'no-store' }).then(async (r) => { if (r.ok) { const i = (await r.json()) as ThreadInfo; takeInfo(i); takeReserve(i); } }).catch(() => undefined);
     const onInfo = (m: Event) => {

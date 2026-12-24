@@ -19,7 +19,7 @@ export interface KeptThread {
   olderMessages?: number;
   older?: TaskCard[];
   facts?: ThreadFacts;
-  model: { choice: AlmaModel; fallback?: string; served?: string };
+  model: { choice: AlmaModel; fallback?: string; why?: ThreadInfo['defaultWhy']; served?: string };
   reserve?: NonNullable<ThreadInfo['reserve']>;
 }
 

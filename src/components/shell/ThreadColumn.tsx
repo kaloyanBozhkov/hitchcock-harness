@@ -6,6 +6,7 @@ import { ALMA_MODELS, type AlmaModel, type TaskCard as Task, type ThreadEvent } 
 import { usePendingSends, useThread } from '@/components/data/thread';
 import { useFilm } from '@/components/data/film';
 import { useUI } from '@/components/data/ui';
+import { defaultLabel, defaultWords } from '@/components/lib/almaModel';
 import { fmtDate } from '@/components/lib/format';
 import { Composer } from './Composer';
 import { AlmaText } from './AlmaText';
@@ -279,6 +280,7 @@ export function ThreadColumn({ film, onCollapse, head, who }: { film: string; on
   // one line that never wraps; the film's name is in the page header, so it is not repeated here
   const count = loaded || messages ? `${messages} ${messages === 1 ? 'message' : 'messages'}` : '';
   const sub = [count, stage ? `stage ${stage}` : ''].filter(Boolean).join(' · ');
+  const blender = model.why && (film === 'library' ? 'library' : 'film');
   const title = film === 'library' ? 'Library · across films' : film === 'settings' ? 'Settings' : state?.film.title ?? film;
   const subTitle = `Thread · ${title}${lastUser ? ` · your last message ${fmtDate(lastUser.at)}` : ''}`;
   // the turn Alma is in now: its steps show as they come; a finished turn folds them to one grey line
@@ -501,10 +503,10 @@ export function ThreadColumn({ film, onCollapse, head, who }: { film: string; on
         <ReserveMarker reserve={reserve} />
         <label className="sr-only" htmlFor="alma-model">The model Alma runs on</label>
         <select id="alma-model" value={model.choice} onChange={(e) => void setModel(e.target.value as AlmaModel)}
-          title={`The model Alma runs on, from her next turn. ${model.choice ? '' : `Default is Claude Code's own setting${model.fallback ? ` (${model.fallback})` : ''}. `}${model.served ? `Running now: ${model.served}.` : ''}`}
+          title={`The model Alma runs on, from her next turn. ${model.choice ? '' : `${defaultWords(model.fallback, blender)} `}${model.served ? `Running now: ${model.served}.` : ''}`}
           className="h-8 max-w-[172px] flex-none cursor-pointer truncate rounded-lg border border-edge bg-bg px-2 text-[12px] text-ink outline-none hover:bg-raised focus-visible:border-edge-strong">
           {ALMA_MODELS.map((m) => (
-            <option key={m.id} value={m.id}>{m.id ? m.label : `Default${model.fallback ? ` · ${model.fallback}` : ''}`}</option>
+            <option key={m.id} value={m.id}>{m.id ? m.label : defaultLabel(model.fallback, blender)}</option>
           ))}
         </select>
         {onCollapse && (

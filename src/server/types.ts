@@ -597,11 +597,16 @@ export const ALMA_MODELS = [
   { id: 'haiku', label: 'Haiku' },
 ] as const;
 export type AlmaModel = (typeof ALMA_MODELS)[number]['id'];
+/** What a thread on Blender (a Blender film, the library thread) runs on while no model is chosen for it: the most
+ *  capable one, and the one that takes a turn it cannot (busy, or not on the account). */
+export const BLENDER_MODEL = { id: 'fable', fallback: 'opus' } as const satisfies Record<string, AlmaModel>;
 export interface ThreadInfo {
   film: string; sessionId?: string; messageCount: number; stage?: Stage; since?: string; running: TaskCard[];
-  /** The model chosen for this film's Alma ('' = Claude Code's own setting, named in `defaultModel`). */
+  /** The model chosen for this film's Alma ('' = the default, named in `defaultModel`). */
   model?: AlmaModel;
+  /** What the default is: Claude Code's own setting, or BLENDER_MODEL on a thread on Blender (`defaultWhy`). */
   defaultModel?: string;
+  defaultWhy?: 'blender';
   /** The model the CLI last said it is running, e.g. "claude-fable-5-2[1m]"; unset until a turn has started. */
   servedModel?: string;
   /** The reserve switch: `on` is the setting, `hasKey` whether a key is saved (never the key), `onKey`

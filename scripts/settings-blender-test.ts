@@ -5,7 +5,7 @@
 // the port and "connected" with a listener there (connected to and closed, no byte sent), with Blender's and Rhubarb's
 // versions (Rhubarb missing, or needing Rosetta 2). The version, the server and Rhubarb are kept ten minutes and `fresh`
 // reads them again. The claude status checks get no key; no key reaches the row or the whole Settings JSON. Then the
-// route passes ?fresh=1 through. The Blender runner row (#61): not installed, installed but not running (no heartbeat,
+// route passes ?fresh=1 through. The Blender row's note says which model Blender work runs on (#90). The Blender runner row (#61): not installed, installed but not running (no heartbeat,
 // or one older than a minute), running with no job yet, and running with its job now and its last job from the log
 // (only its last 4 KB read; a log or heartbeat that is a link is never read).
 // Everything in a temp folder, deleted after.
@@ -171,6 +171,13 @@ async function main(): Promise<void> {
   const settings = await readSettings({ fresh: true });
   check('Services: Claude Code, Higgsfield, Blender, Blender runner, fal.ai', settings.services.map((s) => s.name).join() === 'Claude Code,Higgsfield,Blender,Blender runner,fal.ai', settings.services.map((s) => s.name));
   check('…the Higgsfield row still from claude mcp get higgsfield', settings.services[1].state === 'present', settings.services[1]);
+  const NOTE = "Blender work runs on Fable (most capable), Opus if Fable is busy or not on your plan. A film's header choice overrides it, for Alma and her Blender agents.";
+  check('…the Blender row says which model Blender work runs on, no other row does', settings.services[2].note === NOTE && settings.services.filter((s) => s.note).length === 1, settings.services[2]);
+  const lastInit = (thread: string) => writeFileSync(path.join(root, 'harness', 'last-init.json'), JSON.stringify({ at: '2026-12-24T10:00:00Z', thread, model: 'claude-fable-5-2[1m]', mcp: [] }));
+  lastInit('library');
+  check('…and what it last ran on, when the last start was on Blender', (await readSettings()).services[2].note === `${NOTE} Last ran on claude-fable-5-2[1m].`);
+  lastInit('settings');
+  check('…not when it was any other thread', (await readSettings()).services[2].note === NOTE);
   const json = JSON.stringify({ settings, rows });
   check('no key in the Settings JSON or any row', Object.values(SENTINELS).every((s) => !json.includes(s)));
   const route = readFileSync(path.join(APP, 'src', 'app', 'api', 'settings', 'route.ts'), 'utf8');
