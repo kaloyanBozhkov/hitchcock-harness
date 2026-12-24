@@ -18,6 +18,8 @@ from the studio folder with `.venv/bin/python`.
   [--set <verb>=<action>] [--drop <verb>] [--stride <verb>=<m>] [--loop <verb>=yes|no]` (an own rig's clip table, #76). Later tools read a record with
   `model.load(path)`, which returns it or raises `ModelError`. Library models (Library models, below):
   `model.py new|next|hand-in|check <id>`.
+- `cast_model.py`: a library character cast into a film (Casting into a film, below); run by the app as `model.py cast`, never by
+  Alma. Tested by `test_cast_model.py` and the app's `scripts/blender-cast-model-test.ts` and `scripts/workshop-cast-test.ts`.
 - `review_sheet.py <id | models/<id> folder> --beauty draft`: a library version's review sheet (Library models, The review
   sheet, below): its turntable mp4, the pictures the other tools made of it, its stats and the index the app reads, in
   `v<n>/review/`. A Blender script, in the wrapper's beauty lane only. Tested by `test_review_sheet.py` and the app's
@@ -1545,7 +1547,8 @@ One of each:
 - The keys of `cast` are previz tags: upper case, digits and `_`, from a letter. Each pin is `cid` (a CID), `version`
   (integer ≥ 1) and, optionally, `from`: the library version it was copied from, `library:<id>@v<n>`. Two tags may
   pin the same CID.
-- It is written by hand from `templates/blender/cast.json` for now.
+- Casting a character from the library writes its pin (Casting into a film, below); one made in the film is pinned by hand,
+  from `templates/blender/cast.json`.
 
 **`check --film <film>`** checks every `cast/*/model/v*/model.json`, then `blender/cast.json`, one line per file (ok or
 its problems), and also names: a CID with two cast folders; a pin that finds no `cast/<cid>-*/model/v<version>/model.json`,
@@ -1691,7 +1694,7 @@ there; `fixtures/model-states.json` has it for both languages.
 ```
 
 It says what the files say. Whether they may be used is the app's `castReady(id)` (`src/server/workshop/ready.ts`), which
-whatever casts a model (#39) asks first:
+casting asks first (Casting into a film, below):
 
 ```json
 {"v": 3, "ready": true, "voice": {"value": {"voice_id": "…"}, "use": false, "noClick": true, "why": "This is not the voice you chose last with your own click."}}
@@ -1724,6 +1727,45 @@ whatever casts a model (#39) asks first:
 - A voice that cannot be read (an unknown key, a missing one) stops no round and no approval: `check` names it, the page
   shows it as not used, and the owner's next choice takes its place. It goes to `voices` when it can be mended, else into
   the app's `writes.log` as it was.
+
+#### Casting into a film
+
+"Cast from the library" on a Blender film's Characters page copies a character's approved version into the film, as one of
+its people. It is the owner's press and nobody else's: the app asks `castReady(id)` and then runs
+
+```sh
+.venv/bin/python tools/blender/model.py cast <film> <CID> --from library:<id>@v<n> [--name "<who, in the film>"]
+    [--files <sum>] [--over <v>] [--height-was <m>] [--voice <folder>] [--json]
+```
+
+Alma's shell may not (`scripts/workshop-approve-hook.py`): the command alone cannot see the owner's click. It does this:
+
+| What | How |
+|---|---|
+| the version | its files into `cast/<CID>-<name>/model/v<k>/`, `k` the film's next version of that character, each checked against its hand-in sum as it is copied. Not `review/` (but its `front.png`), `preview/` and `check/bench.json`. The source files the record names go into the film's `model/source/` |
+| the names | every datablock `C01-…` in the `.blend` becomes `<CID>-…`, in Blender, in about 2 seconds: objects, meshes, the armature, materials, images, shape keys, actions. What points at one follows it (parents, modifiers, drivers, constraints). Bones, vertex groups, the shape keys' own names and action slots are the model's and stay. The copy is opened again and compared with the library's file. A character cast as C01 needs no change, and no Blender |
+| the records | `model.json` with the film's `id` and `version`, `rig.armature` and an own rig's actions renamed; the same names in `check/*.json`, with their `cid` and `version`; `check/library.json`: `{from, at, sha256, names}`. What a check says it was run on, a file name or a folder, stays as it was written |
+| the pin | `blender/cast.json`: `{cid, version, from}` under the character's previz tag: the one they have, else the tag of `previz/film.json` that has their name, else a new one from it |
+| the height | the model's, in `previz/film.json` (made when there is none; whatever else it says stays) |
+| the picture | `pick-model.png`, or the next one (`model.py pick`'s rule) |
+| the voice | with `--voice`, a folder the app made with `giveVoice`: its recordings, and the row in `voices/cast.json` |
+
+**Refused, with nothing written** (exit 1, the reason on stderr; 2 for no such film or model): the library model does not
+pass `check`, now or once Blender is done; `v<n>` is not its approved version, or its files are not those of `--files`; it is
+a prop, or discarded; it was made in another style, or another version of the style, than the film's; the film is not on
+Blender, or its cast list or plan cannot be read; the same version is that character already. Two things need the owner's yes,
+given by naming what is there now: `--over <v>` for a character who has a model (the earlier version stays in its folder, and
+takes made with it stay as they are), `--height-was <m>` when `previz/film.json` has another height (`--json` prints
+`{"ask": "height", "was": 1.7, "is": 1.0}`).
+
+**All or nothing.** Everything is built in `<film>/.cast-<name>.nosync/` and moved in at the end, with a list of the moves
+written first. A failure or a stop signal takes them back at once. After a kill or a power cut the next cast does it, or
+`model.py cast <film> --undo`, which the app runs when its page finds such a folder; `check --film` names it. What others
+wrote into the same JSON files meanwhile stays. One cast at a time in a film. The library is only read.
+
+Checked with Blender 5.3 on every kind of rig (rigid parts, automatic weights, Mixamo, VRM, Meshy and Rigify rigs, shape-key
+faces, an own rig): `figure_check.py` on a copy gives the numbers of the library's file to the last digit, and the mouth and
+the blinks play as before (`kit/faces.py`).
 
 #### The review sheet
 

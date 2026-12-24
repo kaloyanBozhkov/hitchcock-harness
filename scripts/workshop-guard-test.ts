@@ -63,6 +63,7 @@ const START = "names a library model's start.json";
 const ELSEWHERE = 'to another place for the app';
 const PAGE_ONLY = 'what only the Workshop page writes';
 const LOCKED = 'a version that is handed in';
+const CASTS = 'casts a character from the library';
 const SF = '-H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -H "Origin: http://localhost:8800"';
 const M = 'assets/library/models/baker/meta.json';
 
@@ -196,6 +197,15 @@ const REFUSED: [string, object, string][] = [
   ['…by a script written before', bash(`python3 ${root}/log.py`), OWN],
   ['…by an MCP file tool', tool('mcp__filesystem__write_file', { path: path.join(root, 'harness', 'workshop-approvals.jsonl'), content: '{}' }), OWN],
   ['curl to choose a voice', bash('curl -X POST $HARNESS_URL/api/workshop/baker/voice -d \'{"key":"option:1"}\''), ROUTE],
+  // casting into a film
+  ['model.py cast', bash('.venv/bin/python tools/blender/model.py cast "$FILM" C01 --from library:baker@v1'), CASTS],
+  ['…in quotes', bash('python3 "tools/blender/model.py" \'cast\' $FILM C01 --from library:baker@v1'), CASTS],
+  ['…from python', bash("python3 -c \"import subprocess; subprocess.run(['python3', 'tools/blender/model.py', 'cast', F, 'C01'])\""), CASTS],
+  ['…in a script, as it is written', write('/tmp/c.sh', 'python3 tools/blender/model.py cast $FILM C01 --from library:baker@v1'), CASTS],
+  ['…its own function', bash("cd tools/blender && python3 -c \"import cast_model; cast_model.cast('f', 'C01', 'library:baker@v1')\""), CASTS],
+  ['…its Blender half alone', bash('.venv/bin/python tools/previz/blender_run.py tools/blender/cast_model.py -- --from a.blend --to b.blend --cid C02'), CASTS],
+  ['…by an MCP shell', tool('mcp__desktop-commander__start_process', { command: 'python3 tools/blender/model.py cast /f C01 --from library:baker@v1' }), CASTS],
+  ['curl to cast', bash(`curl -X POST ${SF} $HARNESS_URL/api/workshop/baker/cast -d '{"film":"reel"}'`), ROUTE],
   // the Workshop's API and page
   ['curl to approve', bash('curl -s -X POST "$HARNESS_URL/api/workshop/baker/approve" -d \'{"v":1}\''), ROUTE],
   ['…with the browser\'s headers', bash('curl -H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -X POST http://localhost:8800/api/workshop/baker/approve'), ROUTE],
@@ -225,6 +235,10 @@ const REFUSED: [string, object, string][] = [
 ];
 
 const ALLOWED: [string, object][] = [
+  // a film's cast list and models, which the user cast
+  ['a film\'s cast checked', bash('.venv/bin/python tools/blender/model.py check --film "$FILM" && .venv/bin/python tools/blender/model.py check $FILM/blender/cast.json; .venv/bin/python tools/blender/model.py pick $FILM C01 2')],
+  ['…clips of one in cast/', bash('python3 tools/blender/model.py clips $FILM C02 1; ls $FILM/cast/C02-dog/model')],
+  ['notes that name the command', write('/tmp/notes.md', 'The app runs model.py cast when the user presses Cast.')],
   // looking
   ['cat', bash(`cat ${M}`)],
   ['jq through a pipe', bash(`jq '.approvals' ${M} | head -5`)],

@@ -168,7 +168,7 @@ export function PresetCard({ view }: { view: WorkshopView }) {
       </dl>
       {said.tone !== 'ok' && <VerdictLine v={said} className="text-[12.5px]" />}
 {p.ready
-        ? <p className="m-0 text-[12.5px] leading-normal text-sub">Blender films in the {p.style.id} style may use it. Picking it from a film’s Characters page is not built yet.</p>
+        ? <p className="m-0 text-[12.5px] leading-normal text-sub">Blender films in the {p.style.id} style may use it. To put it into one, open the film’s Characters page and press Cast from the library.</p>
         : (
           <p role="alert" data-not-ready="" className="m-0 text-[12.5px] leading-normal">
             {p.why ? `${p.why.charAt(0).toUpperCase()}${p.why.slice(1)}. ` : ''}

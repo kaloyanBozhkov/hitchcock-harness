@@ -36,7 +36,7 @@ function Who({ on, disabled, onClick, children }: { on: boolean; disabled: boole
 function Effects({ m, who, name, takes }: { m: CastModel; who?: CastPerson; name: string; takes: number }) {
   const lines: React.ReactNode[] = [
     who?.now && <><b className="font-medium text-warn">{who.name} has a 3D character already</b>{who.now.name ? `, ${who.now.name}${who.now.v ? ` v${who.now.v}` : ''}` : ''}. {m.name} takes its place. The earlier one is kept in the film’s folder.{takes > 0 && ` The ${takes === 1 ? 'take' : `${takes} takes`} this film has ${takes === 1 ? 'stays as it is, and shows' : 'stay as they are, and show'} the earlier character: make a scene again if it should match.`}</>,
-    who?.ownVoice ? <>{who.name} keeps the voice this film chose.</> : 'name' in m.voice ? <>Its voice, {m.voice.name}, comes along.</> : <>{m.voice.why} The film chooses one for {name} in its Voices step.</>,
+    who?.voice === 'own' ? <>{who.name} keeps the voice this film chose.</> : 'name' in m.voice ? <>Its voice, {m.voice.name}, comes along.{who?.voice && who.now?.id !== m.id && ` ${who.name}’s lines recorded so far are in the earlier voice, and are recorded again in the new one.`}</> : who?.voice ? <>{m.voice.why} {who.name} keeps the voice they have now.</> : <>{m.voice.why} This film then makes voices for {name} to choose from, in its Voices step.</>,
     <>The film gets a copy of its own. The character in the Workshop stays as it is, and later changes there do not change this film.</>,
   ];
   return <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[12.5px] leading-normal text-sub">{lines.filter(Boolean).map((l, i) => <li key={i} className="grid grid-cols-[10px_minmax(0,1fr)] gap-1.5"><span aria-hidden="true">·</span><span>{l}</span></li>)}</ul>;
@@ -118,7 +118,7 @@ function Done({ d, base, onClose }: { d: CastDone; base: string; onClose: () => 
         <b className="font-medium">{sameName(d.name, d.model) ? `${as} is in the film` : as}, {metres(d.height)} tall{d.voice === 'came' && d.voiceName ? `, with its voice, ${d.voiceName}` : ''}.</b>{' '}
         <span className="text-sub">
           {d.voice === 'came' ? `Next, ${d.name}’s lines are recorded in that voice, once the script is ready.`
-            : d.voice === 'kept' ? `${d.name} keeps the voice this film chose. Next come the scenes.`
+            : d.voice === 'kept' ? `${d.name} keeps the voice they had. Next come the scenes.`
               : <>Next, choose a voice for {d.name} if they speak: Alma makes a few to hear, in the <Link href={`${base}?open=voices`} className="text-ink underline underline-offset-2">Voices step</Link>.</>}
           {' '}{d.untold ? `Alma did not get the message about it (${d.untold}): tell her in the chat.` : 'Alma knows, and goes on from here.'}
         </span>

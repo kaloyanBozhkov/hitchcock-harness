@@ -53,8 +53,8 @@ export interface CastPerson {
   name: string;
   /** The model they have now: its library id and version when it came from there, and its version in the film. */
   now?: { version: number; id?: string; v?: number; name?: string };
-  /** The film chose a voice for them itself: it stays. */
-  ownVoice?: true;
+  /** The voice they have now: the film's own choice, which stays, or the default of an earlier character, which gives way. */
+  voice?: 'own' | 'default';
 }
 export interface Castables {
   models: CastModel[];
@@ -135,7 +135,7 @@ async function peopleOf(film: FilmTarget): Promise<{ people: CastPerson[]; free:
     return {
       cid, name,
       ...(num(pin?.version) ? { now: { version: num(pin?.version)!, ...(from ? { id: from[1], v: Number(from[2]), name: models.get(from[1]) } : {}) } } : {}),
-      ...(str(row.voice_id) && !/^library: model /.test(str(row.source) ?? '') ? { ownVoice: true as const } : {}),
+      ...(str(row.voice_id) ? { voice: /^library: model /.test(str(row.source) ?? '') ? 'default' as const : 'own' as const } : {}),
     };
   }).sort((a, b) => a.cid.localeCompare(b.cid, undefined, { numeric: true }));
   const taken = [...names.keys(), ...folders.flatMap((f) => FOLDER.exec(f)?.[1].split('-') ?? []), ...Object.keys(obj(voices)), ...pins.map((p) => String(p.cid)), ...(script?.names.keys() ?? [])];
@@ -184,7 +184,7 @@ export async function castables(slug: string): Promise<Castables> {
 // ---- The press
 
 export interface CastInput { film: string; cid: string; name?: string; v: unknown; files: unknown; over?: unknown; heightWas?: unknown }
-/** What was cast, for the page to say. `voice`: it came along, the film's own stayed, or there is none to use. */
+/** What was cast, for the page to say. `voice`: it came along, the one the person had stayed, or there is none to use. */
 export interface CastDone {
   cid: string; name: string; model: string; v: number; version: number; height: number; over?: number;
   voice: 'came' | 'kept' | 'none'; voiceName?: string; untold?: string;
@@ -228,7 +228,7 @@ export async function castInto(id: string, input: CastInput): Promise<CastDone |
     if (v !== input.v || !files || files !== input.files) throw new ModelRefused(`Not cast: v${v} is the approved version now, and the page showed you another. Look again`);
     const no = against(m, ready, await styleOf(film), new Map((await modelStyles()).map((s) => [s.id, s.name]))).cannot;
     if (no) throw new ModelRefused(`Not cast: ${no}`);
-    const comes = ready.voice.use && !person?.ownVoice;
+    const comes = ready.voice.use && person?.voice !== 'own';
     if (comes) staged = await stageVoice(film, m, { cid: input.cid, name }, v);
     const more = [...(num(input.over) ? ['--over', String(input.over)] : []), ...(num(input.heightWas) ? ['--height-was', String(input.heightWas)] : []), ...(staged ? ['--voice', staged.dir] : [])];
     const r = await castTool([film.dir, input.cid, '--from', `library:${id}@v${v}`, `--name=${name}`, '--files', files, '--json', ...more], 900);
@@ -242,7 +242,7 @@ export async function castInto(id: string, input: CastInput): Promise<CastDone |
     const now = comes ? await voiceNow(m, await voiceClicks()) : undefined;
     const done: CastDone = {
       cid: input.cid, name, model: m.meta.name, v, version: num(got.version)!, height: num(got.height)!, ...(num(got.over) ? { over: num(got.over) } : {}),
-      voice: comes ? 'came' : person?.ownVoice ? 'kept' : 'none', ...(now ? { voiceName: now.name } : {}),
+      voice: comes ? 'came' : person?.voice ? 'kept' : 'none', ...(now ? { voiceName: now.name } : {}),
     };
     const untold = await tell(film, id, done, String(got.folder), (Array.isArray(got.tags) ? got.tags : []).join(', '), !person);
     return { ...done, ...(untold ? { untold } : {}) };
@@ -255,8 +255,8 @@ export async function castInto(id: string, input: CastInput): Promise<CastDone |
 /** The film's Alma hears of it: what is there now, and what is hers to do next. Why she did not, when she did not. */
 async function tell(film: FilmTarget, id: string, d: CastDone, folder: string, tags: string, added: boolean): Promise<string | undefined> {
   const attrs = Object.entries({ kind: 'cast-model', model: d.model, name: d.name, target: d.cid }).map(([k, v]) => `${k}="${v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`).join(' ');
-  const voice = d.voice === 'came' ? `Its default voice, ${d.voiceName ?? 'as chosen in the Workshop'}, came along and is picked in voices/cast.json: no voice round; the lines are recorded in it, behind their own price as always.`
-    : d.voice === 'kept' ? 'The film had chosen a voice for them itself, and it stays.' : 'It brought no voice: a speaking character gets the film’s normal voice round.';
+  const voice = d.voice === 'came' ? `Its default voice, ${d.voiceName ?? 'as chosen in the Workshop'}, came along and is picked in voices/cast.json: no voice round; the lines are recorded in it, behind their own price as always, and any recorded in another voice again (record.py --changed).`
+    : d.voice === 'kept' ? 'They keep the voice they had in this film.' : 'It brought no voice: a speaking character gets the film’s normal voice round.';
   const message = `<harness-action ${attrs}/> ${defuse(
     `The user cast ${d.model} (library model ${id}, v${d.v}) as ${d.name} (${d.cid}) on the Characters page. The app has done all of it: the film's own copy is ${folder}/model/v${d.version}/, blender/cast.json shows it under the previz tag ${tags}, and previz/film.json has it ${d.height} m tall. Name figures by that tag. ` +
     `${voice} It needs no face, clothing, sheet or video element. ${added ? `${d.cid} is new in this film: write ${d.name} into the script's ID table and the brief's cast when they are not there. ` : ''}` +

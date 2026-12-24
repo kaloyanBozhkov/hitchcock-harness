@@ -15,6 +15,8 @@
 #  - a write into a model's voice/ (its default voice, which the page's click makes);
 #  - a command or a script that names a bench's review/cards.json or fal/quotes/ (what a paid job there costs, and its go)
 #    other than to look at them, and a write to them; a film's own are hers;
+#  - casting a library character into a film (model.py cast, cast_model.py), which is the press on the film's Characters
+#    page: the command alone cannot see the click;
 #  - the approvals log, this hook and the hooks' settings files; and a fal tool sent elsewhere for that log or the app's
 #    settings (HARNESS_DIR=, HARNESS_APP= in the same command).
 # It cannot see: a name put together while something runs (base64, chr(), a variable set elsewhere, two edits with half
@@ -70,6 +72,8 @@ PAID = re.compile(r'\bcards\.json|\bfal(?:/+|\s*,\s*)quotes\b|\bquotes/')
 BENCH = re.compile(r'\bmodels\b.*\bbench\b', re.S)
 ELSEWHERE = re.compile(r'\bharness_(?:dir|app)\b\s*=')
 FAL = re.compile(r'\b(?:fal|fallib|fal_tts|generate|rig_meshy|rig_hyper3d)\b(?:\.py)?')
+# model.py cast, or its Blender half run by itself; not a path of the film's cast/ or its cast.json, nor the test
+CAST = re.compile(r'\bmodel\.py[\s,]+cast(?![\w./-])|(?<![\w-])cast_model\.py\s+--|\bcast_model\.(?:cast|undo|rename)\s*\(')
 OWN = re.compile(r'workshop-approvals|workshop-approve-hook|alma-hooks\.')
 
 SAYS = {
@@ -80,11 +84,12 @@ SAYS = {
     'locked': 'this writes into a version that is handed in, which never changes again. Work in the folder model.py next <id> prints.',
     'folder': 'this moves, replaces or removes the library, its models or one model whole. Work on files inside a model\'s open version or its bench; the user discards a model on the Workshop page.',
     'page': 'this writes what only the Workshop page writes: a model\'s default voice (voice/), or the paid jobs of its bench and their go (review/cards.json, fal/quotes/; the fal tools write theirs by themselves). To look at them, use ls, cat, jq or sed -n in a command of its own, not Python.',
+    'cast': 'this casts a character from the library into a film. That is the user\'s own press, "Cast from the library" on the film\'s Characters page, which does all of it.',
     'elsewhere': 'this sends a fal tool to another place for the app\'s settings and its log of the user\'s clicks (HARNESS_DIR, HARNESS_APP). Run it without them: they are set right already.',
     'own': 'this changes the approvals log, or the hooks that guard it.',
     'unreadable': 'the hook could not read this call. If it is a long command, split it into shorter ones.',
 }
-ENDS = {'elsewhere': '', 'start': '', 'page': ' Do not send it again or another way round. Choosing a voice, and the go for a paid job, are the user\'s own clicks on that page.', 'meta': '', 'locked': '', 'unreadable': ' Do not send it again as it is.'}
+ENDS = {'cast': ' Do not send it again or another way round. Tell them who is ready there, and go on with the rest.', 'elsewhere': '', 'start': '', 'page': ' Do not send it again or another way round. Choosing a voice, and the go for a paid job, are the user\'s own clicks on that page.', 'meta': '', 'locked': '', 'unreadable': ' Do not send it again as it is.'}
 ASK = ' Do not send it again or another way round. Approving a version is the user\'s own click on the Workshop page: tell them what is ready there, and go on with the rest.'
 
 
@@ -112,6 +117,8 @@ def held(text, script=False, page=True, bench=False):
         raise Refused('route')
     if KEY.search(text.lower()) or KEY.search(low):
         raise Refused('approvals')
+    if (script or page) and CAST.search(low):
+        raise Refused('cast')
     if script and META in low and 'models' in low:
         raise Refused('meta')
     if script and re.search(r'\bstart\.json\b', low) and 'models' in low:
