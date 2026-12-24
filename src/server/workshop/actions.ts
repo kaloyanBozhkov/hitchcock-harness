@@ -26,7 +26,7 @@ import { adoptPending, missingPending, pendingThread } from '../uploads';
 import { clicks, logApproval, originOf, voiceClicks } from './click';
 import { answerJob, askedJob, paidJobs, runWords } from './jobs';
 import { behindOf } from './ready';
-import { giveVoice, nextRound, noRound, voiceChosen, voiceNow } from './voice';
+import { giveVoice, keepOnPage, nextRound, noRound, voiceChosen, voiceNow, voiceView } from './voice';
 import { capped } from './rounds';
 import { blockedWhy, generateStart, jobOf, MODEL_RECIPE, modelStyles, viewOf, type WorkshopView } from './view';
 
@@ -266,13 +266,23 @@ export async function askVoices(id: string, text: string): Promise<Done> {
   if (words.length > WORDS_MAX) throw new WorkshopError(`say it in at most ${WORDS_MAX} characters`);
   const blocked = await noRound(m);
   if (blocked) throw new WorkshopError(blocked, 409);
+  if ((await paidJobs(m)).some((j) => j.kind.startsWith('voice'))) throw new WorkshopError('Voices are priced already, and wait for your yes or your “Not now”', 409);
   const round = await nextRound(m);
   const bench = path.join(m.dir, 'bench');
   const untold = await tell(tag('model-voices', { model: id, name: m.meta.name, round }) + defuse(
     `The user asks for voices to choose from for the model ${m.meta.name} on the Workshop page: round ${round}. Choose up to 6 presets that fit (\`tools/voices/fal_tts.py voices\` lists them) and quote them in its bench, from the studio folder: ` +
     `\`FILM="${bench}" .venv/bin/python tools/voices/fal_tts.py preview quote C01 --round ${round} --voice <endpoint>#<voice> …\`. A quote is free. Its card, with the price, shows on the model's page, and only the user's press there pays for it: run nothing now, write no answer yourself, say in one line what you quoted and why, then end your turn. ` +
     `Choosing the default voice is the user's own click on that page too, never yours. The recipe show.md, "A character's voice", has the rest.\n\nWho the character is, in the user's words:\n\n${m.meta.rounds[0].asked}${words ? `\n\nWhat it should sound like, in the user's words:\n\n${words}` : ''}`));
+  if (untold === undefined) await keepOnPage(m, { asked: { round, at: new Date().toISOString() } }, writer(`voices ${id}`));
   return { view: await viewOf(m), ...(untold ? { untold } : {}) };
+}
+
+/** The owner went to hear a round: with a default in use, it is not said to wait any more. */
+export async function heardVoices(id: string, round: unknown): Promise<Done> {
+  const m = kept(await found(id));
+  if (typeof round !== 'string' || (await voiceView(m, await voiceClicks())).ready?.round !== round) return { view: await viewOf(m) };
+  await keepOnPage(m, { heard: round }, writer(`voices heard ${id}`));
+  return { view: await viewOf(m) };
 }
 
 /** pick.py on the bench's option, so that its tools speak in the voice chosen (voices/cast.json). It calls no service. */

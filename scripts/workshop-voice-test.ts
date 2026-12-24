@@ -9,7 +9,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -104,6 +104,18 @@ async function main(): Promise<void> {
   check('Ask for voices: the library\'s Alma is told to quote the next round in the bench, and to run nothing', r.status === 200 && told.length === 1 && told[0].startsWith('library: ') && told[0].includes('kind="model-voices"') && told[0].includes(`FILM="${bench}"`) && told[0].includes('--round r2') && told[0].includes('run nothing now') && told[0].includes('A grumpy baker') && told[0].includes('Low and gruff'), told);
   check('…a tag typed into the words is defused, the key is nowhere', (told[0].match(/<harness-action/g) ?? []).length === 1 && !JSON.stringify([told, r.body]).includes('not-a-key'));
 
+  check('…the page says so after a reload, until something comes of it', (await view()).voice!.asked?.round === 'r2' && !(await view()).voice!.ready);
+  // a real quote in the bench: no key and no app folder with one, so it is priced from the list and nothing is called
+  const quote = spawnSync(python, [path.join(STUDIO, 'tools', 'voices', 'fal_tts.py'), 'preview', 'quote', 'C01', '--round', 'r2', '--voice', `${ELEVEN}#Roger`, '--voice', `${ELEVEN}#Aria`], { cwd: STUDIO, encoding: 'utf8', env: { ...process.env, FILM: bench, FAL_KEY: undefined, HARNESS_APP: path.join(root, 'nowhere') } as unknown as NodeJS.ProcessEnv });
+  v = await view();
+  check('…its price ends the ask, and is on the page', quote.status === 0 && !v.voice!.asked && v.jobs.prices.length === 1 && v.jobs.prices[0].voices?.join() === 'Roger,Aria', [quote.stderr, v.jobs]);
+  r = await press('ask-voices', {});
+  check('no second round while a price waits', r.status === 409 && /priced already/.test(r.body.error ?? ''), r);
+  r = await press('go', { card: v.jobs.prices[0].card, sum: v.jobs.prices[0].sum, yes: true });
+  v = await view();
+  check('after the yes it is under way, on every reload', r.status === 200 && v.jobs.prices.length === 0 && v.jobs.answered.map((j) => `${j.kind} ${j.state}`).join() === 'voice given', [r.body.error, v.jobs]);
+  check('…and no second round then either', (await press('ask-voices', {})).status === 409);
+
   // ---- the voices of a round, as fal_tts.py records them
   const at = (n: number, ext = 'mp3') => `voices/options/C01-baker-r1-${n}.${ext}`;
   const fal = (endpoint: string, voice: string, more: object = {}) => ({ kind: 'fal', voice_type: 'fal', voice_id: `fal:${endpoint}#${voice}`, fal: { endpoint, voice, settings: {}, ...more } });
@@ -129,6 +141,8 @@ async function main(): Promise<void> {
   const of = (n: number) => all.find((o) => o.key === `option:${n}`)!;
   check('a round is offered as it was made: names, services, pitch, settings', of(1).name === 'Roger' && of(1).words === 'confident, American' && of(1).service === 'ElevenLabs v4' && of(1).hz === 112.4 && of(1).settings.join() === 'stability 0.5' && !!of(1).of && !!of(1).play, of(1));
   check('a copied recording, and a clone with its clip, may be a default', of(3).name === 'A copied recording' && !of(3).refused && of(4).name === 'A cloned voice' && !of(4).refused && !!of(4).clone, [of(3), of(4)]);
+  check('…numbered as in the bench, and the new round is ready to hear', all.map((o) => o.n).join() === '1,2,3,4,5,6,7,8,9,10,11,12' && JSON.stringify((await view()).voice!.ready) === JSON.stringify({ round: 'r1', n: 4 }), (await view()).voice!.ready);
+  check('…a clone with what a new one costs, from the price list', Math.abs((of(4).clone?.eur ?? 0) - 1.4) < 0.05 && ((await view()).voice!.six ?? 0) > 0.05, of(4).clone);
   const LINES: [number, RegExp, string][] = [
     [5, /^This is a clone, and the recording it was made from is not kept with it\./, 'a clone without its clip'],
     [6, /^This is not one of the ElevenLabs v4 presets/, 'an ElevenLabs voice by its number'],
@@ -165,6 +179,10 @@ async function main(): Promise<void> {
   const line = log().at(-1) as { decision: string; what: string; voice: string; v: unknown; origin: Record<string, string> };
   check('…logged with its sum and where the click came from, and no cookie', line.decision === 'clicked' && line.what === 'voice' && line.voice === of(1).of && line.v === null && line.origin.origin === PAGE.origin && !JSON.stringify(line).includes('secret'), line);
   check('…used, and marked in its round', r.body.view?.voice?.now?.use === true && r.body.view.voice.rounds[0].options[0].current === true && !r.body.view.preset);
+  check('…and nothing waits to be heard any more', !r.body.view?.voice?.ready);
+  utimesSync(path.join(bench, at(2)), new Date(Date.now() + 5000), new Date(Date.now() + 5000));
+  check('a voice that landed after the choice is ready to hear', (await view()).voice!.ready?.round === 'r1');
+  check('…until the owner went to hear it, since they have one already', (await press('heard-voices', { round: 'r1' })).status === 200 && !(await view()).voice!.ready);
   r = await use('option:1');
   check('the same again: refused, it is the default already', r.status === 409 && r.body.error === 'It is the default voice already' && (await view()).voice!.now!.use, r.body);
 
@@ -259,13 +277,15 @@ async function main(): Promise<void> {
   entry('recorded', { voiceIdKind: 'picked preview', model: 'Chatterbox HD' });
   entry('deleted', { voiceIdKind: 'deleted voice' });
   entry('silent', { voiceId: `fal:${ELEVEN}#Sarah`, voiceIdKind: 'fal voice' }, null);
+  const noted = (await libraryVoices((await getModel(id))!)).find((o) => o.key === 'library:noted')!;
+  check('a library voice goes by its own name, the preset behind it after', noted.name === 'noted' && /^Laura/.test(noted.words ?? '') && noted.film === 'The Film', noted);
   const lib = Object.fromEntries((await libraryVoices((await getModel(id))!)).map((o) => [o.key.slice(8), o]));
   check('the library: what can be used and, in one line each, why the rest cannot', !lib.noted.refused && !lib.kept.refused && !lib.bare.refused
     && lib.cloned.refused!.startsWith('This is a clone, and the recording') && lib.higgs.refused === 'This voice is on Higgsfield, and Blender films speak on fal.ai.' && lib.recorded.refused === 'Only its recording is in the library, not the voice behind it.'
     && lib.deleted.refused === 'This voice was deleted from Higgsfield.' && lib.silent.refused!.startsWith('Its recording is not there'), lib);
   check('settings written in a note: only the ones its service takes', JSON.stringify(settingsIn('a stability=0.3, seed=7; language_code="en" xstability=1 speed=2', ['stability', 'seed', 'language_code'])) === '{"stability":0.3,"seed":7,"language_code":"en"}');
   await use('library:noted');
-  check('a library voice: its id, and the settings in its note', meta().voice!.voice_id === `fal:${ELEVEN}#Laura` && JSON.stringify(meta().voice!.fal.settings) === '{"stability":0.3}' && meta().voice!.source === 'library: noted · The Film' && meta().voice!.f0 === 200, meta().voice);
+  check('a library voice: its id, and the settings in its note', meta().voice!.voice_id === `fal:${ELEVEN}#Laura` && JSON.stringify(meta().voice!.fal.settings) === '{"stability":0.3}' && meta().voice!.source === 'library: noted · The Film' && (await view()).voice!.now!.name === 'noted' && meta().voice!.f0 === 200, meta().voice);
   await use('library:kept');
   check('…the settings it was saved with come before its note', JSON.stringify(meta().voice!.fal.settings) === '{"voice_setting.emotion":"sad"}');
   r = await use('library:bare');

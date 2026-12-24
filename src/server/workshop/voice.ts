@@ -54,34 +54,48 @@ export function refusal(v: { endpoint: string; voice: string; settings: Record<s
 // ---- One voice, wherever it is
 
 export interface VoiceFacts {
-  /** "Roger"; "A copied recording"; "A cloned voice". */
+  /** What the owner knows it as: "Roger", "A copied recording", "A cloned voice"; a library voice's own name, "Ada". */
   name: string;
-  /** "confident, American" */
+  /** "confident, American"; the preset behind a library voice first, "Sarah, soft, young". */
   words?: string;
   service: string;
   hz?: number;
   seconds?: number;
   /** "stability 0.5" */
   settings: string[];
-  /** A clone is deleted after 7 unused days: said beside it. */
-  clone?: true;
+  /** A clone is deleted after 7 unused days: said beside it, with what a new one costs when that is known (the price list's, €). */
+  clone?: { eur?: number };
 }
-/** A voice to hear and choose. `play`: its recording's address. `of`: its sum, sent back with the press; none when it
+/** A voice to hear and choose. `play`: its recording's address. `n`: its number in the bench, by which the page and Alma call it ("Voice 2"). `of`: its sum, sent back with the press; none when it
  *  cannot be chosen. */
-export interface VoiceOption extends VoiceFacts { key: string; play?: string; of?: string; refused?: string; current?: true; title?: string }
+export interface VoiceOption extends VoiceFacts { key: string; n?: number; play?: string; of?: string; refused?: string; current?: true; film?: string }
 
-const factsOf = (v: { endpoint: string; voice: string; settings: Record<string, unknown>; cloned?: boolean }, all: Map<string, Service>, more: { hz?: unknown; seconds?: unknown }): VoiceFacts => {
+const factsOf = (v: { endpoint: string; voice: string; settings: Record<string, unknown>; cloned?: boolean }, all: Map<string, Service>, more: { hz?: unknown; seconds?: unknown; known?: string }): VoiceFacts => {
   const s = all.get(v.endpoint);
   const preset = s?.presets.get(v.voice);
   const number = (x: unknown) => (typeof x === 'number' && x > 0 ? x : undefined);
   const clone = preset === undefined && (v.cloned || s?.kind === 'clones') && !v.voice.startsWith('ref:');
+  const own = v.voice.startsWith('ref:') ? 'A copied recording' : clone ? 'A cloned voice' : v.voice.replace(/_/g, ' ');
+  const words = [more.known ? own : '', preset].filter(Boolean).join(', ');
   return {
-    name: v.voice.startsWith('ref:') ? 'A copied recording' : clone ? 'A cloned voice' : v.voice.replace(/_/g, ' '),
-    ...(preset ? { words: preset } : {}), service: s?.label ?? v.endpoint, hz: number(more.hz), seconds: number(more.seconds),
+    name: more.known ?? own, ...(words ? { words } : {}), service: s?.label ?? v.endpoint, hz: number(more.hz), seconds: number(more.seconds),
     settings: Object.entries(v.settings).filter(([, x]) => plain(x)).map(([k, x]) => `${k.split('.').at(-1)!.replace(/_/g, ' ')} ${String(x)}`),
-    ...(clone ? { clone: true as const } : {}),
+    ...(clone ? { clone: clonePrice() } : {}),
   };
 };
+
+/** What a new clone costs, from the price list at the day's rate; its first words are a cent or two more. */
+function clonePrice(): { eur?: number } {
+  const f = falSettings();
+  const usd = f.endpoints.find((e) => e.kind === 'voice-clone')?.usd;
+  return usd === undefined ? {} : { eur: usd * f.eurPerUsd };
+}
+/** What a round of six voices costs at most, €: the dearest service that is on, for a line of about 200 characters. */
+function sixCost(all: Map<string, Service>): number | undefined {
+  const f = falSettings();
+  const usd = Math.max(0, ...f.endpoints.filter((e) => all.has(e.id)).map((e) => e.usd ?? 0));
+  return usd ? usd * f.eurPerUsd * 0.2 * 6 : undefined;
+}
 
 /** One sum over what a voice is: its service, its voice, its settings and its recordings, whatever they are named. */
 const sumOfVoice = (v: { endpoint: string; voice: string; settings: Record<string, unknown> }, preview: string, copied?: string, cloned?: string): string =>
@@ -97,7 +111,7 @@ async function recording(dir: string, rel: unknown): Promise<VoiceFile | undefin
 }
 
 interface Found { option: VoiceOption; next?: NewVoice }
-type Raw = { endpoint: string; voice: string; settings: Record<string, unknown>; copied?: VoiceFile; cloned?: VoiceFile; hz?: unknown; seconds?: unknown; source: string };
+type Raw = { endpoint: string; voice: string; settings: Record<string, unknown>; copied?: VoiceFile; cloned?: VoiceFile; hz?: unknown; seconds?: unknown; known?: string; source: string };
 /** A voice from outside meta.json as the page shows it and, when it may be a default, as setVoice takes it. */
 function offered(key: string, raw: Raw, preview: VoiceFile | undefined, play: string | undefined, all: Map<string, Service>): Found {
   const facts = factsOf({ ...raw, cloned: !!raw.cloned }, all, raw);
@@ -116,14 +130,17 @@ type Loose = Record<string, unknown>;
 const obj = (v: unknown): Loose => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Loose) : {});
 const fileUrl = (id: string, rel: string, of?: string): string => `/api/workshop/${encodeURIComponent(id)}/file?${new URLSearchParams({ f: rel, ...(of ? { of: of.slice(7, 23) } : {}) }).toString()}`;
 
+/** A voice's source when it came from the library, as fromLibrary writes it: whose it was, and the film. */
+const FROM_LIBRARY = /^library: (.+) · ([^·]+)$/;
 /** A voice meta.json holds (the default, or one before it), its recordings looked at now. */
 async function held(m: ModelEntry, v: ModelVoice, key: string, all: Map<string, Service>): Promise<VoiceOption> {
   const ref = v.fal.voice.startsWith('ref:') ? v.fal.voice.slice(4) : undefined;
   const [preview, copied, cloned] = await Promise.all([v.preview, ref, v.fal.clone_of].map((f) => recording(m.dir, f)));
-  const facts = factsOf({ ...v.fal, cloned: !!v.fal.clone_of }, all, { hz: v.f0, seconds: v.seconds });
+  const [, known, film] = FROM_LIBRARY.exec(v.source) ?? [];
+  const facts = factsOf({ ...v.fal, cloned: !!v.fal.clone_of }, all, { hz: v.f0, seconds: v.seconds, known });
   const gone = !preview ? 'Its recording is not there any more.' : undefined;
   const why = gone ?? refusal({ ...v.fal, copied: !!copied, cloned: !!cloned }, all);
-  return { ...facts, key, title: v.source, ...(preview ? { play: fileUrl(m.meta.id, v.preview, preview.sum), of: sumOfVoice(v.fal, preview.sum, copied?.sum, cloned?.sum) } : {}), ...(why ? { refused: why } : {}) };
+  return { ...facts, key, ...(film ? { film } : {}), ...(preview ? { play: fileUrl(m.meta.id, v.preview, preview.sum), of: sumOfVoice(v.fal, preview.sum, copied?.sum, cloned?.sum) } : {}), ...(why ? { refused: why } : {}) };
 }
 
 // ---- The default it has, and whether it is the owner's
@@ -156,6 +173,12 @@ export interface WorkshopVoice {
   rounds: VoiceRound[];
   /** The latest first. */
   earlier: VoiceOption[];
+  /** Voices were asked for, and neither a price nor a voice of that round is there yet. */
+  asked?: { round: string; at: string };
+  /** The newest round landed after the owner last chose a voice: how many of it can be chosen. */
+  ready?: { round: string; n: number };
+  /** What six new voices cost at most, €. */
+  six?: number;
   /** Why no voices can be made for it now, in plain words. */
   blocked?: string;
 }
@@ -170,15 +193,17 @@ async function candidates(m: ModelEntry, all: Map<string, Service>): Promise<(Fo
     const fal = obj(o.fal);
     const round = String(o.round ?? '');
     const key = `option:${String(o.option)}`;
+    const n = Number(o.option);
     const rel = inOptions(o.file);
     const preview = await recording(m.dir, rel);
     const play = rel && preview ? fileUrl(m.meta.id, rel, preview.sum) : undefined;
     if (o.kind !== 'fal' || typeof fal.endpoint !== 'string' || typeof fal.voice !== 'string') {
-      return { round, option: { key, name: `Option ${String(o.option)}`, service: '', settings: [], play, refused: 'This voice is not on fal.ai, where Blender films speak.' } };
+      return { round, option: { key, n, name: 'A Higgsfield voice', service: '', settings: [], play, refused: 'This voice is not on fal.ai, where Blender films speak.' } };
     }
     const voice = fal.voice;
     const [copied, cloned] = await Promise.all([voice.startsWith('ref:') ? inOptions(voice.slice(4)) : undefined, inOptions(fal.clone_of)].map((f) => recording(m.dir, f)));
-    return { round, ...offered(key, { endpoint: fal.endpoint, voice, settings: obj(fal.settings), copied, cloned, hz: o.f0, seconds: o.seconds, source: `Workshop voice round ${round}, option ${String(o.option)}` }, preview, play, all) };
+    const found = offered(key, { endpoint: fal.endpoint, voice, settings: obj(fal.settings), copied, cloned, hz: o.f0, seconds: o.seconds, source: `Workshop voice round ${round}, option ${String(o.option)}` }, preview, play, all);
+    return { round, ...found, option: { ...found.option, n } };
   }));
 }
 
@@ -198,17 +223,17 @@ async function fromLibrary(entry: LibraryMeta, dir: string, all: Map<string, Ser
   const preview = file && path.basename(file) === file ? await recording(dir, file) : undefined;
   const play = preview && `/api/library/file/voice/${encodeURIComponent(entry.id)}/${encodeURIComponent(file!)}`;
   const key = `library:${entry.id}`;
-  const title = `${entry.name} · ${entry.film.title}`;
+  const film = entry.film.title;
   const fal = FAL_VOICE.exec(v?.voiceId ?? '');
   if (!fal) {
     const refused = v?.voiceIdKind === 'deleted voice' ? 'This voice was deleted from Higgsfield.'
       : all.size && [...all.values()].some((s) => s.label === v?.model) ? 'Only its recording is in the library, not the voice behind it.'
         : 'This voice is on Higgsfield, and Blender films speak on fal.ai.';
-    return { option: { key, title, name: entry.name, service: '', settings: [], hz: v?.hz, seconds: v?.seconds, play, refused } };
+    return { option: { key, film, name: entry.name, service: '', settings: [], hz: v?.hz, seconds: v?.seconds, play, refused } };
   }
   const settings = v?.settings ?? settingsIn(v?.note ?? '', all.get(fal[1])?.settings ?? []);
-  const found = offered(key, { endpoint: fal[1], voice: fal[2], settings, hz: v?.hz, seconds: v?.seconds, source: `library: ${title}` }, preview, play, all);
-  return { ...found, option: { ...found.option, title } };
+  const found = offered(key, { endpoint: fal[1], voice: fal[2], settings, hz: v?.hz, seconds: v?.seconds, known: entry.name, source: `library: ${entry.name} · ${film.replace(/·/g, '-')}` }, preview, play, all);
+  return { ...found, option: { ...found.option, film } };
 }
 
 /** The library's voices, the ones that may be a default first. */
@@ -228,8 +253,41 @@ export async function voiceView(m: ModelEntry, pressed: ApprovalLine[]): Promise
   const rounds = [...new Set(made.map((c) => c.round))].reverse().map((round) => ({ round, options: made.filter((c) => c.round === round).map((c) => mark(c.option)) }));
   const before = Array.isArray(m.meta.voices) ? m.meta.voices : [];
   const earlier = (await Promise.all(before.map(async (v, i) => (voiceProblems(v).length ? undefined : mark(await held(m, v, `earlier:${i}`, all)))))).filter((o): o is VoiceOption => !!o).reverse();
-  const blocked = await noRound(m);
-  return { ...(now ? { now } : {}), rounds, earlier, ...(blocked ? { blocked } : {}) };
+  const keeps = await pageKeeps(m);
+  const [blocked, asked, ready] = [await noRound(m), await askedFor(m, keeps), now?.use && keeps.heard === made.at(-1)?.round ? undefined : await landed(m, made, pressed)];
+  const six = sixCost(all);
+  return { ...(now ? { now } : {}), rounds, earlier, ...(asked ? { asked } : {}), ...(ready ? { ready } : {}), ...(six ? { six } : {}), ...(blocked ? { blocked } : {}) };
+}
+
+/** What the app keeps of the page's voices, beside the round's own files: when the owner last asked for a round, and the
+ *  last round they went to hear while they had a default already. */
+const PAGE = 'bench/voices/page.json';
+interface PageKeeps { asked?: { round: string; at: string }; heard?: string }
+async function pageKeeps(m: ModelEntry): Promise<PageKeeps> {
+  if (!(await ownFile(m.dir, PAGE))) return {};
+  const x = obj(await readJson(path.join(m.dir, PAGE)));
+  const { round, at } = obj(x.asked);
+  return {
+    ...(typeof round === 'string' && typeof at === 'string' && !Number.isNaN(Date.parse(at)) ? { asked: { round, at } } : {}),
+    ...(typeof x.heard === 'string' ? { heard: x.heard } : {}),
+  };
+}
+export async function keepOnPage(m: ModelEntry, more: PageKeeps, w: Writer): Promise<void> {
+  const file = path.join(m.dir, PAGE);
+  const text = `${JSON.stringify({ about: 'What the app keeps of this character\'s voices for its Workshop page.', ...(await pageKeeps(m)), ...more }, null, 1)}\n`;
+  if (await ownFile(m.dir, PAGE)) await w.replaceWhole(file, await fs.readFile(file, 'utf8'), text);
+  else await w.writeNew(file, text);
+}
+/** The ask, while nothing has come of it: the round's quote (voices/fal/) or its voices end it. */
+const askedFor = async (m: ModelEntry, { asked }: PageKeeps): Promise<PageKeeps['asked']> => (asked && numberOf(await nextRound(m)) <= numberOf(asked.round) ? asked : undefined);
+/** The newest round, when a voice of it landed after the owner's last choice (or before any). */
+async function landed(m: ModelEntry, made: (Found & { round: string })[], pressed: ApprovalLine[]): Promise<{ round: string; n: number } | undefined> {
+  const round = made.at(-1)?.round;
+  const can = made.filter((c) => c.round === round && c.next);
+  if (round === undefined || !can.length) return undefined;
+  const at = Math.max(...await Promise.all(can.map((c) => fs.stat(c.next!.preview.file).then((s) => s.mtimeMs, () => 0))));
+  const chose = pressed.filter((c) => c.model === m.meta.id).at(-1)?.at;
+  return chose && Date.parse(chose) >= at ? undefined : { round, n: can.length };
 }
 
 /** Why no voice round can be asked for: its bench is not there, or fal.ai has no key. */
@@ -238,13 +296,14 @@ export async function noRound(m: ModelEntry): Promise<string | undefined> {
   if (!falSettings().keySet) return 'New voices are made on fal.ai, and no fal.ai key is set. Settings, Services says how to set it.';
   return undefined;
 }
+const numberOf = (round: unknown): number => Number(/^r?(\d+)$/.exec(String(round))?.[1] ?? 0);
 /** What the next round is called: r1, r2 … after every one there is, quoted ones too (voices/fal/<QID>.plan.json). */
 export async function nextRound(m: ModelEntry): Promise<string> {
   const voices = path.join(m.dir, 'bench', 'voices');
   const options = obj(obj(await readJson(path.join(voices, 'options.json'))).C01).options;
   const quoted = (await fs.readdir(path.join(voices, 'fal')).catch(() => [] as string[])).filter((n) => n.endsWith('.plan.json'));
   const plans = await Promise.all(quoted.map((n) => readJson(path.join(voices, 'fal', n))));
-  const rounds = [...(Array.isArray(options) ? options : []), ...plans].map((o) => Number(/^r?(\d+)$/.exec(String(obj(o).round))?.[1] ?? 0));
+  const rounds = [...(Array.isArray(options) ? options : []), ...plans].map((o) => numberOf(obj(o).round));
   return `r${1 + Math.max(0, ...rounds)}`;
 }
 

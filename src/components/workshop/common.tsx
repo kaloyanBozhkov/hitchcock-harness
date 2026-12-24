@@ -87,11 +87,26 @@ export function LostLine({ lost }: { lost?: Lost }) {
   );
 }
 
+/** Scrolls something of a Workshop page into view, as little as it takes, clear of the bar at the foot (which is drawn over the
+ *  page) and of the header; and puts the keyboard there when asked. */
+export function bringIntoView(el: HTMLElement | null | undefined, focus = false): void {
+  if (!el) return;
+  const bar = document.querySelector<HTMLElement>('[data-decide]');
+  if (!bar?.contains(el)) {
+    el.style.scrollMarginBottom = `${(bar?.offsetHeight ?? 0) + 16}px`;
+    el.style.scrollMarginTop = '16px';
+    const tall = el.offsetHeight > window.innerHeight * 0.6;
+    el.scrollIntoView({ block: tall ? 'start' : 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  if (focus) el.focus({ preventScroll: true });
+}
+
 /** A second question in the place of the button that asked for it: the keyboard goes to its safe answer, Escape is that
  *  answer, and on the way out the keyboard goes back to the button (`back`, found again by its mark). */
 export function Question({ label, back, onNo, children, className, ...rest }: { label: string; back: string; onNo: () => void; children: React.ReactNode; className?: string } & Record<`data-${string}`, string | number>) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    bringIntoView(box.current);
     box.current?.querySelector<HTMLElement>('[data-no]')?.focus({ preventScroll: true });
     return () => { requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) (document.querySelector<HTMLElement>(`[data-ask="${back}"]`) ?? document.querySelector<HTMLElement>('[data-decide]'))?.focus({ preventScroll: true }); }); };
   }, [back]);

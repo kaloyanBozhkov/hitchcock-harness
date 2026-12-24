@@ -35,6 +35,9 @@ export const heightWarning = (n: number, h: Heights | undefined, start: Start = 
 /** Euros as the page says them: "€0.19", "€10". */
 export const euros = (n: number): string => (n > 0 && n < 0.005 ? 'under €0.01' : `€${Number.isInteger(n) ? n : n.toFixed(2)}`);
 
+/** How high a voice is, for the ear: a man's usual pitch is low, a woman's or a child's high. */
+export const pitchWord = (hz: number): string => (hz < 140 ? 'low' : hz < 185 ? 'neither low nor high' : 'high');
+
 export type GateResult = 'pass' | 'warn' | 'fail' | 'not_run' | 'n/a' | 'unknown';
 export interface Measure { name: string; value: number | string | null; limit: string | null; state: 'ok' | 'fail' | 'warn' | 'reported'; note?: string }
 export interface Gate { key: string; title: string; result: GateResult; failed: string[]; measures: Measure[] }

@@ -20,7 +20,7 @@ import { PaidJobs } from './PaidJobs';
 import { CapAsk, DecideBar, DiscardRow, PresetCard, standingOf, useNotes, type Busy } from './Decide';
 import { useTurn } from './turn';
 import { useWorkshopContext } from './useWorkshopContext';
-import { VoiceCard } from './Voice';
+import { goToRound, VoiceCard, voiceRows } from './Voice';
 import { Versions } from './Versions';
 
 /** The Modeler's latest job on this model, from the library's thread: named exactly as the server says it is (`jobs`: by
@@ -74,6 +74,7 @@ export function ModelPage() {
   const [busy, setBusy] = useState<Busy>();
   const [failed, setFailed] = useState<Said>();
   const [voiceFailed, setVoiceFailed] = useState<Said>();
+  const [others, setOthers] = useState(false);
   // the notes box is open on one version: when another is handed in, or a round opens, it closes, its words kept
   const [on, setOn] = useState<{ v: number; more: boolean }>();
   const writing = !!on && on.v === newest && !view?.open;
@@ -118,6 +119,13 @@ export function ModelPage() {
     // the box is gone: the keyboard goes on to what it started, unless the owner has taken it elsewhere
     requestAnimationFrame(() => requestAnimationFrame(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-making]')?.focus(); }));
   }); };
+  const hear = () => {
+    const round = view.voice?.ready?.round;
+    if (!round) return;
+    setOthers(true);
+    goToRound(round);
+    void act('heard-voices', { round }, false, setVoiceFailed);
+  };
   const next = view.discarded ? '' : standingOf(view).next;
 
   return (
@@ -135,8 +143,8 @@ export function ModelPage() {
         {view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => undefined} onRestore={() => void act('restore')} onDelete={() => void act('delete')} />}
         <PaidJobs view={view} busy={busy} onAnswer={(j, yes) => void act('go', { card: j.card, sum: j.sum, yes }, true)} />
         <PresetCard view={view} />
+        <VoiceCard view={view} busy={busy} error={voiceFailed?.text} others={others} setOthers={setOthers} onUse={(o) => act('voice', { key: o.key, of: o.of }, false, setVoiceFailed)} onAsk={(text) => act('ask-voices', { text }, true, setVoiceFailed)} />
         <Versions view={view} t={t} onApprove={ask} making={<Progress view={view} job={job} busy={busy} onAgain={() => void act('again', {}, true)} />} />
-        <VoiceCard view={view} busy={busy} error={voiceFailed?.text} onUse={(o) => act('voice', { key: o.key, of: o.of }, false, setVoiceFailed)} onAsk={(text) => act('ask-voices', { text }, true, setVoiceFailed)} />
         {!view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => void act('discard', {}, !!view.open)} onRestore={() => undefined} onDelete={() => undefined} />}
         {view.discarded && failed && <p role="alert" className="m-0 text-[12.5px] text-bad">{failed.text}</p>}
       </section>

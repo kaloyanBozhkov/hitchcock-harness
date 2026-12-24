@@ -404,7 +404,7 @@ A model's paid jobs (a generated model, a bought rig, a round of voices) are quo
 
 1. On `model-voices`, pick up to six presets that fit who the character is and what the user said (`tools/voices/fal_tts.py voices` lists them with a word on each). Take ones that differ, so there is a choice; more than one service is fine, each is a quote of its own.
 2. Quote them in the bench with the command the message gives. A quote is free, and it runs nothing: it waits for the user's yes on the page (above), whatever `--go` says.
-3. On `model-go`, run that quote and no other. The voices show on the page by themselves.
+3. On `model-go`, run that quote and no other. The voices show on the page by themselves, numbered as in the bench's `voices/options.json`: option 2 is "Voice 2" there, so call it that.
 
 Choosing is the user's click there, as approving is; you never write `meta.json` or put a file into the model's `voice/`. Only voices a film can speak in again later can be chosen: presets of the services that are on, a recording Chatterbox copies (`--voice resemble-ai/chatterboxhd/text-to-speech#ref:<a voice made in the bench>`), and a MiniMax clone of a voice made in the bench (`fal_tts.py clone quote`, about €1.45: only when the user asks for one). A voice on Higgsfield cannot. The page says "Not used" of a voice the user did not choose with a click: tell them to listen to it there and choose.
 
