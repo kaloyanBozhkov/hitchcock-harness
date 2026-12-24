@@ -62,6 +62,9 @@ from the studio folder with `.venv/bin/python`.
 - `dialogue.py`: a scene's dialogue track, the film's recorded lines at the previz times (Dialogue track, below).
   `dialogue.py --film <film> --id <G> [--take N | --from <take json>] [--json]`. Tested by `test_dialogue.py` and the
   app's `scripts/blender-dialogue-test.ts`.
+- `lipsync.py`: each speaking character's mouth cues, from the dialogue track (Mouth cues, below).
+  `lipsync.py --film <film> --id <G> [--method rhubarb|loudness] [--json]`. Tested by `test_lipsync.py` and the app's
+  `scripts/blender-lipsync-test.ts`; `fixtures/mouth-cues/measure_cues.py` measures its timing.
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
@@ -84,7 +87,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -121,7 +124,7 @@ A refusal names the rule and the line; rewrite the code and send it again.
 
 A film's look is data. A style is one JSON file that says how its models are prompted, how their surfaces, light and
 render look, how they move, which rig path a new model tries first, and how mouths speak. Nothing in Blender reads it
-yet: the kit's beauty mode, import, animation and lip-sync do, in later milestones.
+yet but lip-sync (`lipsync.py`): the kit's beauty mode, import and animation do, in later milestones.
 
 ### Where styles live
 
@@ -1876,8 +1879,8 @@ there at both ends of their heights (0.7 and 1.2 or 1.3 m), and the cute baker a
 ## Dialogue track
 
 A Blender take's sound is its scene's recorded lines on the previz clock, so the take's audio, its cuts and its mouth
-shapes keep one timeline. `dialogue.py --film <film> --id <G>` makes it; `take.py` calls it for every take, and
-`lipsync.py` reads its JSON (later milestones).
+shapes keep one timeline. `dialogue.py --film <film> --id <G>` makes it; `lipsync.py` reads its JSON (Mouth cues, below),
+and `take.py` calls it for every take (a later milestone).
 
 - **The plan:** the scene's previz take JSON, `previz/<G>/<G>-previz-take-N.json` (`--take N`, else the newest), or any
   take JSON of that shape (`--from`, such as a beauty render's plan, which keeps the previz `lines`). Its `fps`,
@@ -1925,15 +1928,15 @@ line or a file refused (or the write failed), 2 no film, no such scene id, or no
 
 `lipsync.py --film <film> --id <G>` reads the scene's `<G>-dialogue.json` (Dialogue track, above) and writes, beside it,
 one file for each character who speaks: `blender/<G>-mouth-<CID>.json`. The kit's faces (#22) read it in a beauty render.
-A real one is `fixtures/mouth-cues/S1-mouth-C01.json`.
+A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01.json`.
 
 ```json
 {"about": "...", "generation": "S1", "character": "C01",
- "wav": "S1-dialogue.wav", "wav_sha1": "<the track's>", "fps": 24, "frames": 120, "duration": 5.0,
+ "wav": "S1-dialogue.wav", "wav_sha1": "<the track's>", "fps": 24, "frames": 115, "duration": 4.792,
  "mode": "visemes", "method": "rhubarb",
  "lines": [{"id": "V01", "spoken": "Who left flour all over my counter? Not again.", "sha1": "<the line file's>",
-            "speech": [1.0, 3.8], "method": "rhubarb"}],
- "cues": [{"start": 0.0, "end": 1.01, "value": "X"}, {"start": 1.01, "end": 1.11, "value": "F"}, ...],
+            "speech": [1.0, 3.81], "sound": [1.0, 3.825], "method": "rhubarb"}],
+ "cues": [{"start": 0.0, "end": 1.0, "value": "X"}, {"start": 1.0, "end": 1.1, "value": "F"}, ...],
  "warnings": []}
 ```
 
@@ -1941,12 +1944,81 @@ A real one is `fixtures/mouth-cues/S1-mouth-C01.json`.
   each starts where the one before it ends, the last ends at `duration` (`frames / fps`), and two in a row never have the
   same `value`. So every moment of the scene has exactly one cue.
 - **`value`** is one of Rhubarb's letters, `A B C D E F G H X`, always: a reader maps it through the model's own
-  `face.shapes`. `X` is the mouth at rest: outside the lines, and in their pauses. `A` is lips pressed together inside
-  speech. Loudness (below) only ever gives `X A B D`.
-- **Times are not on frames,** and a cue may be shorter than a frame. Frame `f` (1 is the first) shows the cue at its
+  `face.shapes`. `X` is the mouth at rest: outside the lines' `sound`, and in their pauses. `A` is lips pressed together
+  inside speech. Loudness (below) only ever gives `X A B D`.
+- **`lines[].speech`** is the dialogue track's: the first and last word as `record.py` measured them. **`lines[].sound`** is
+  where the line is really heard, and what the cues follow: a reader or a check that wants the mouth shut looks outside
+  `sound`, not `speech`. It reaches at most 0.1 s outside `speech` (How they are made, below).
+- **Times are not on frames.** A shape lasts 0.04 s or more, which can still be under a frame. Frame `f` (1 is the first) shows the cue at its
   middle, so a cue that starts at `t` first shows on frame `round(t x fps) + 1`. The style's `min_hold_frames` is the
   reader's to keep.
 - **`mode`** is the face's `lipsync` (`visemes`, `shapes` or `open_close`), `method` how the cues were made (`rhubarb` or
   `loudness`; each line has its own, and the file's is `mixed` when they differ).
 - **`wav_sha1`** is the sum of the track the cues belong to: a reader refuses cues whose track has changed since.
 - A character with no line in the scene has no file, and an old one is removed.
+
+### How they are made
+
+| The face's `lipsync` | How | Shapes |
+|---|---|---|
+| `visemes` | Rhubarb Lip Sync, told the line's words (`spoken`) | all 9 |
+| `shapes`, `open_close` | the line's loudness between 300 and 3000 Hz, where open vowels are strong and m, b, p, s and f weak | `D` loud, `B` softer, `A` nearly shut |
+
+- **The face** is the character's pinned model's (`blender/cast.json`), by how many different mouths its `face.shapes`
+  names: 2, 3 to 5, or more. A character with no pinned model, or a model with no face yet, has the film's style's `lipsync`.
+  `--method` picks one way for every line.
+- **Each line is heard in its own file,** so another character talking over it does not move this mouth. When a
+  character's own lines overlap, the later one has the mouth.
+- **Rest:** a silence of 0.15 s or more is `X`, whatever Rhubarb says: it keeps the mouth open in a pause. A shorter one is
+  the shut part of a p, t or k. Where Rhubarb rests in the middle of sound, the loudness fills in.
+- **Where a line's sound starts and ends:** `record.py`'s `speech` starts at -38 dBFS, which is after a soft first h, f or
+  th, so the mouth would open late. The sound that is there when the speech starts is followed back to where it began, and
+  the last one on to where it stops, at most 0.1 s, never out of the line's own file or the scene, nor into another line of
+  the same character.
+- **A breath, a click or the room's noise does not open the mouth:**
+  - sound that goes on past that 0.1 s, or into the file's 0.04 s fade, is no first sound: the start stays at `speech`;
+  - only sound that touches the speech counts, so a click or a breath with a gap after it is left out;
+  - a sound of its own next to a pause or the line's edge that never comes within 14 dB of the line's loud parts is a breath,
+    in a pause too, and also when `record.py` took it for the first word (every word has a vowel, and a vowel is louder);
+  - silence is 35 dB under the loud parts, or 6 dB over the recording's own background when that is higher.
+- **Shapes shorter than 0.04 s** join the longer shape they touch.
+- **Rhubarb** is `RHUBARB_BIN`, else the one `setup.sh` installed, else `rhubarb` on the PATH, else the Mac's job runner
+  (`scripts/blender-runner/submit.py rhubarb`, from a sandbox, for a film in the repo folder). With none of them, or when it
+  fails on a line, the loudness is used instead and one `WARN` line says so, also in `warnings`. It knows English only.
+- **Refused, nothing written:** a line file changed since the track was made (its `sha1`) or missing, a changed previz take,
+  a missing track. Run `dialogue.py` again. The same track always gives the same files, byte for byte. Exit codes: 0
+  written, 1 refused, 2 no film, no such scene id or no dialogue track.
+
+### How well it is timed
+
+Measured on 2026-12-24 on 102 lines whose every sound has a known time: 90 sentences by three speakers, and 12 lines of two
+with a written `(beat)` of 0.2 to 0.8 s. None of them was used to set the levels or the rules. In milliseconds, + is late; a
+frame at 24 fps is 42.
+
+| | Error, median | 9 in 10 within | Within 1 frame | Within 2 frames |
+|---|---|---|---|---|
+| The mouth opens at the line's start | +15 | 55 | 85 % | 96 % |
+| It shuts at the line's end | +15 | 90 | 67 % | 86 % |
+| It rests when a pause starts (19) | +24 | 153 | 47 % | 74 % |
+| It opens when the pause ends (19) | +36 | 153 | 58 % | 84 % |
+| Shift that fits the whole line best, loudness | 0 | 20 | 98 % | 99 % |
+| Shift that fits the whole line best, Rhubarb | -20 | 60 | 84 % | 98 % |
+
+| | Loudness | Rhubarb |
+|---|---|---|
+| Open vowels that show an open mouth (`C`, `D`) | 94 % | 76 % |
+| m, b and p that show a shut one (`A`, `X`), give or take a frame | 89 % | 99 % |
+| Vowels that show a shut mouth at their middle (wrong) | 4 % | 3 % |
+
+- The ends and the pauses are the same in both ways, as both follow the line's sound.
+- All 12 written beats were found. The misses are the speakers' own short breaks: one under about 0.2 s may not rest the mouth.
+- Loudness cannot tell sounds apart: it also shuts the mouth on many an s, f, t or k.
+- **A breath put before each of 90 sentences** opened the mouth early in none of them up to 25 dB under the voice, though the
+  record's own `speech` began on it in 8. At 20 dB under, when it runs straight into the word, 5 of 90; at 16 dB, 18.
+- These are studio recordings in English. The times they are held to come from aligning the words to the sound by machine,
+  and are themselves some 10 to 20 ms rough. Whether it looks right is the eye's to say, on a rendered clip.
+
+To run it again: `.venv/bin/python tools/blender/fixtures/mouth-cues/measure_cues.py` (`--no-rhubarb` for loudness alone, a
+few minutes). It downloads the speech, about 20 MB, into `scratch.nosync/arctic/`; no recording is in the repo. It is
+CMU ARCTIC (festvox.org/cmu_arctic), Copyright (c) 2003 Carnegie Mellon University: free to use, copy and change for any
+purpose, as long as its copyright notice, conditions and disclaimer are kept with it.
