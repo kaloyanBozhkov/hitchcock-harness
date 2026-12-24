@@ -1641,7 +1641,7 @@ line up row by row, by `key`:
  "items": [
   {"key": "turntable", "title": "Turntable", "files": [{"file": "turntable.mp4", "kind": "video", "label": "turntable", "w": 480, "h": 480, "fps": 24.0, "frames": 144, "seconds": 6.0, "poster": "front.png"}]},
   {"key": "stills", "title": "Four sides", "files": [{"file": "front.png", "kind": "image", "label": "front", "w": 480, "h": 480}, "… three-quarter, side, back"]},
-  {"key": "rig", "title": "Rig", "files": [{"file": "rig-sheet.png", "kind": "image", "label": "poses", "w": 1281, "h": 480}]},
+  {"key": "rig", "title": "Rig", "files": [{"file": "rig-sheet.png", "kind": "image", "label": "poses", "w": 2880, "h": 1080}]},
   {"key": "mouth", "title": "Mouth shapes", "files": [], "missing": "no face yet"},
   {"key": "face", "title": "Face", "files": [], "missing": "no face yet"},
   {"key": "talk", "title": "Talking test", "files": [], "missing": "talking test after lip-sync (#21, #22)"}
