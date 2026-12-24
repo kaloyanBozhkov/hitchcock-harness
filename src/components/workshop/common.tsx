@@ -1,13 +1,13 @@
 'use client';
 // Pieces shared by the Workshop's list and a model's page: the status word, the checks in one line, the file route's
 // address, a read that stays fresh while Alma works, and a press of one of its buttons.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { almaFetch } from '@/components/data/almaOutbox';
 import { forgetGet } from '@/components/lib/sharedGet';
 import { useJson } from '@/components/pages/postCommon';
 import { Dot } from '@/components/shell/atoms';
 import type { ModelStatus } from '@/server/library/models';
-import type { WorkshopView } from '@/server/workshop/view';
+import type { WorkshopVersion, WorkshopView } from '@/server/workshop/view';
 import type { Tone, Verdict } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
 
@@ -43,10 +43,16 @@ export function modelFileUrl(id: string, file: string, w?: number): string {
   return `/api/workshop/${encodeURIComponent(id)}/file?${q.toString()}`;
 }
 
+/** The files of a version's turntable, as paths in the model; undefined without one. */
+export function turntableOf(v: WorkshopVersion): { src: string; poster?: string } | undefined {
+  const f = v.items?.find((i) => i.key === 'turntable')?.files[0];
+  return f && { src: `v${v.v}/review/${f.file}`, ...(f.poster ? { poster: `v${v.v}/review/${f.poster}` } : {}) };
+}
+
 const EVERY_MS = 5000;
 /** A Workshop read, made again every few seconds while the page is in view (a version lands from the Modeler's side), and
- *  at once by `again`. The same answer draws nothing. */
-export function useFresh<T>(url: string | undefined): { data?: T; error?: string; again: () => void } {
+ *  at once by `again`. The same answer draws nothing. `lost`: when it stopped answering, while something older shows. */
+export function useFresh<T>(url: string | undefined): { data?: T; error?: string; lost?: string; again: () => void } {
   const [n, setN] = useState(0);
   useEffect(() => {
     const look = () => { if (document.visibilityState === 'visible') setN((x) => x + 1); };
@@ -56,7 +62,34 @@ export function useFresh<T>(url: string | undefined): { data?: T; error?: string
   }, []);
   const { data, error } = useJson<T>(url, String(n));
   const again = useCallback(() => { if (url) forgetGet(url); setN((x) => x + 1); }, [url]);
-  return { data, error, again };
+  // the time it went quiet, kept until it answers again
+  const [since, setSince] = useState<string>();
+  if (error && data && !since) setSince(new Date().toTimeString().slice(0, 5));
+  if (!error && since) setSince(undefined);
+  return { data, error, again, ...(error && data ? { lost: since } : {}) };
+}
+
+/** What shows is from before the server went quiet. */
+export function LostLine({ since }: { since?: string }) {
+  if (!since) return null;
+  return (
+    <p role="alert" data-lost="" className="m-0 flex items-baseline gap-2 rounded-[9px] border border-warn/60 px-4 py-3 text-[13px] leading-normal">
+      <ToneDot tone="warn" /><span>The app’s server has not answered since {since}. What you see may be old, and buttons will not work until it is back.</span>
+    </p>
+  );
+}
+
+/** A second question in the place of the button that asked for it: the keyboard goes to its safe answer, Escape is that
+ *  answer, and on the way out the keyboard goes back to the button (`back`, found again by its mark). */
+export function Question({ label, back, onNo, children, className, ...rest }: { label: string; back: string; onNo: () => void; children: React.ReactNode; className?: string } & Record<`data-${string}`, string | number>) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>('[data-no]')?.focus({ preventScroll: true });
+    return () => { requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) (document.querySelector<HTMLElement>(`[data-ask="${back}"]`) ?? document.querySelector<HTMLElement>('[data-decide]'))?.focus({ preventScroll: true }); }); };
+  }, [back]);
+  return (
+    <div ref={box} role="alertdialog" aria-label={label} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onNo(); } }} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2', className)} {...rest}>{children}</div>
+  );
 }
 
 export interface Pressed { view?: WorkshopView; untold?: string; deleted?: boolean; error?: string }

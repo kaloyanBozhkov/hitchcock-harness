@@ -12,16 +12,18 @@ import { Btn, Card } from '@/components/shell/atoms';
 import { Reveal } from '@/components/shell/Reveal';
 import { IconChevronDown, IconPlus } from '@/components/shell/icons';
 import { fmtDate } from '@/components/lib/format';
-import { verdict } from '@/lib/workshop';
+import { standing, verdict } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
-import { modelFileUrl, StatusChip, useFresh, VerdictLine } from './common';
+import { LostLine, modelFileUrl, StatusChip, useFresh, VerdictLine } from './common';
 import { listContext } from './context';
 import { NewModel } from './NewModel';
 import { useWorkshopContext } from './useWorkshopContext';
 
 function ModelCard({ m, styles, dim }: { m: WorkshopRow; styles: WorkshopList['styles']; dim?: boolean }) {
   const style = styles.find((s) => s.id === m.style)?.name ?? m.style;
-  const waits = m.status === 'in review' && !dim;
+  const waits = m.waits && !dim;
+  // an older version approved, with a newer one there: said in words, and it is no longer the owner's turn
+  const older = m.status === 'in review' && !m.waits && m.approved !== null;
   const facts = [style, m.type === 'prop' ? 'prop' : '', m.v ? `v${m.v}` : 'no version yet', m.approved && (m.approved !== m.v || m.status === 'draft') ? `v${m.approved} approved` : '', m.status === 'draft' && m.v ? `v${m.v + 1} being made` : '', fmtDate(m.at)].filter(Boolean).join(' · ');
   return (
     <Link href={`/workshop/${m.id}`} data-model={m.id}
@@ -33,12 +35,14 @@ function ModelCard({ m, styles, dim }: { m: WorkshopRow; styles: WorkshopList['s
         ) : (
           <span className="absolute inset-0 flex items-center justify-center px-4 text-center text-[12.5px] leading-normal text-mute">{m.v ? `v${m.v} has no picture` : 'Being made'}</span>
         )}
-        <StatusChip status={m.status} className="absolute left-2.5 top-2.5 bg-bg/85 backdrop-blur" />
+        <StatusChip status={older ? 'approved' : m.status} className="absolute left-2.5 top-2.5 bg-bg/85 backdrop-blur" />
       </span>
       <span className="flex min-w-0 flex-col gap-1.5 px-3.5 pb-3.5 pt-3">
         <span className="line-clamp-2 text-[14px] font-medium leading-snug [overflow-wrap:anywhere]" title={m.name}>{m.name}</span>
         <span className="truncate text-[12px] text-sub" title={facts}>{facts}</span>
         {m.v && <VerdictLine v={verdict(m.gates)} className="text-[12px] leading-snug" />}
+        {older && <span className="text-[12px] leading-snug text-ink-2">{standing({ newest: m.v, approved: m.approved ?? undefined, waits: false, rounds: m.rounds }).bar}</span>}
+        {m.notReady && <span data-not-ready="" className="text-[12px] leading-snug text-bad">Not ready: {m.notReady}</span>}
         {waits && (
           <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
             <span aria-hidden="true" className="box-border size-[7px] flex-none rounded-full border-[1.5px] border-ink bg-bg" />Waiting for you
@@ -52,7 +56,7 @@ function ModelCard({ m, styles, dim }: { m: WorkshopRow; styles: WorkshopList['s
 const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3 max-[760px]:grid-cols-2 max-[760px]:gap-2.5 max-[420px]:grid-cols-1';
 
 export function WorkshopPage() {
-  const { data, error } = useFresh<WorkshopList>('/api/workshop');
+  const { data, error, lost } = useFresh<WorkshopList>('/api/workshop');
   const [making, setMaking] = useState(false);
   const [showOld, setShowOld] = useState(false);
   useWorkshopContext(listContext(data), 'Ask Alma about a model…');
@@ -65,6 +69,7 @@ export function WorkshopPage() {
           sub="Characters made with Alma, one version at a time. Look at each version, send notes, and approve the one your Blender films may use."
           right={data && !data.blocked && !open && <Btn primary onClick={() => setMaking(true)}><IconPlus size={13} />New model</Btn>} />
         <StepIntro step="workshop" />
+        <LostLine since={lost} />
         {data?.blocked && <p role="status" data-blocked="" className="m-0 max-w-[720px] rounded-[9px] border border-dashed border-edge-strong px-4 py-3 text-[12.5px] leading-normal text-sub">New models can’t be made now. {data.blocked}</p>}
         <Reveal open={open}>{data && <NewModel list={data} onClose={() => setMaking(false)} />}</Reveal>
         {!data ? (
@@ -75,6 +80,12 @@ export function WorkshopPage() {
           </Card>
         ) : (
           <div className={cn(GRID, 'duration-200 animate-in fade-in motion-reduce:animate-none')}>{data.models.map((m) => <ModelCard key={m.id} m={m} styles={data.styles} />)}</div>
+        )}
+        {!!data?.unreadable.length && (
+          <Card dashed data-unreadable={data.unreadable.join()} className="px-4 py-3.5 text-[13px] leading-normal text-sub">
+            {data.unreadable.length === 1 ? 'One model could not be read' : `${data.unreadable.length} models could not be read`}: {data.unreadable.map((n) => <span key={n} className="mr-2 font-mono text-[12px] text-ink-3">{n}</span>)}
+            <span className="block">Its meta.json is broken. Nothing is lost: ask Alma to look at it.</span>
+          </Card>
         )}
         {!!data?.discarded.length && (
           <div className="flex flex-col">

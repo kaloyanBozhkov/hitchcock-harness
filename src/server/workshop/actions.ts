@@ -169,7 +169,7 @@ export async function approve(id: string, v: unknown, headers: Headers): Promise
   const line = { model: id, v: typeof v === 'number' ? v : null, origin: originOf(headers) };
   const m = await getModel(id);
   // the approved version again, with no click behind it: the press is what was missing, and meta.json stays as it is
-  const again = !!m && m.approved === v && withoutClick(id, m.meta.approvals, await clicks()).includes(m.approved);
+  const again = !!m && m.approved !== null && m.approved === v && withoutClick(id, m.meta.approvals, await clicks()).includes(m.approved);
   try {
     await logApproval({ ...line, decision: 'clicked' });
   } catch (e) {

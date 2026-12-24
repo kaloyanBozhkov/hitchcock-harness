@@ -41,6 +41,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
   const chips: Chip[] = attached.map((f) => ({ id: uploadChipId({ pending }, f.file), label: f.name ?? f.file, ref: f.path }));
   const h = Number(height.replace(',', '.'));
   const heightBad = !Number.isFinite(h) || h < HEIGHT_MIN || h > HEIGHT_MAX;
+  const missing = [!idea.trim() && 'who it is', !name.trim() && 'a name', heightBad && `a height from ${HEIGHT_MIN} to ${HEIGHT_MAX} metres`, !style && 'a style'].filter(Boolean).join(', ');
   const ready = !!name.trim() && !!idea.trim() && !!style && !heightBad && !busy && !files.uploading;
 
   async function make() {
@@ -110,6 +111,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
           <Btn ghost disabled={busy} onClick={onClose}>Cancel</Btn>
           <span className="min-w-0 flex-[1_1_280px] text-[12.5px] leading-normal text-sub">Alma’s Modeler builds it in the Blender open on your Mac, so save your own work there first.</span>
         </div>
+        {!busy && (missing || files.uploading > 0) && <p role="status" data-missing-fields="" className="m-0 text-[12.5px] leading-normal text-sub">{missing ? `Still needed: ${missing}.` : 'Waiting for the attached files…'}</p>}
         {error && <p role="alert" className="m-0 text-[12.5px] leading-normal text-bad">{error}</p>}
       </div>
     </Card>

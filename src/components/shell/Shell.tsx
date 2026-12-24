@@ -276,7 +276,7 @@ function Frame({ film, thread, borrowed, threadHead, threadWho, wrapThread, foot
             window the root shrank to the window's height and its content spilled out below it. The choices bar comes
             after the root and a sticky box can only rise from its own place, never sink, so once scrolled it stayed
             where the root ended: mid-page (only on a page taller than the window). */}
-        <main ref={mainRef} className={cn('scroll flex h-dvh min-w-0 flex-1 flex-col overflow-y-auto [&>*]:shrink-0', (film || thread) && 'max-[760px]:pb-[var(--hh-phone-bar,150px)] max-[760px]:transition-[padding] max-[760px]:duration-200')}>{film && <UpdatingMark />}{children}{film && <ChoicesTray film={film} />}</main>
+        <main ref={mainRef} className={cn('scroll flex h-dvh min-w-0 flex-1 flex-col overflow-y-auto [&>*]:shrink-0', (film || thread) && 'max-[760px]:pb-[var(--hh-phone-bar,150px)] max-[760px]:transition-[padding] max-[760px]:duration-200')}>{film && <UpdatingMark />}{children}{borrowed ? foot : film && <ChoicesTray film={film} />}</main>
         {film ? (wrapThread ?? ((c: React.ReactNode) => c))(
           // Alma's column folds to a rail and back like the films list: the width slides, the column fades out as
           // the rail fades in. On a phone the column is a sheet of its own, so the frame steps aside (contents).

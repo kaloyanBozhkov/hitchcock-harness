@@ -14,6 +14,8 @@ const TONE_OF: Record<GateResult, Tone> = { pass: 'ok', 'n/a': 'ok', warn: 'warn
 const nameWords = (s: string): string => s.replace(/\./g, ': ').replace(/_/g, ' ');
 const valueWords = (v: Measure['value']): string => (v === null ? 'not measured' : typeof v === 'number' ? String(Math.round(v * 10_000) / 10_000) : v);
 
+const STATE_WORD: Partial<Record<Measure['state'], string>> = { fail: 'failed', warn: 'past the limit' };
+
 function Numbers({ list }: { list: Measure[] }) {
   return (
     <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -21,7 +23,7 @@ function Numbers({ list }: { list: Measure[] }) {
         <li key={`${m.name}-${i}`} className="flex min-w-0 flex-col text-[12px] leading-snug">
           <span className="flex items-baseline justify-between gap-3">
             <span className="min-w-0 text-ink-3 [overflow-wrap:anywhere]">{nameWords(m.name)}</span>
-            <span className={cn('flex-none font-mono text-[11.5px] tabular-nums', m.state === 'fail' ? 'text-bad' : m.state === 'warn' ? 'text-warn' : 'text-ink-2')}>{valueWords(m.value)}</span>
+            <span className={cn('flex-none font-mono text-[11.5px] tabular-nums', m.state === 'fail' ? 'text-bad' : m.state === 'warn' ? 'text-warn' : 'text-ink-2')}>{STATE_WORD[m.state] && <span className="font-sans">{STATE_WORD[m.state]} · </span>}{valueWords(m.value)}</span>
           </span>
           {(m.limit || m.note) && <span className="text-[11.5px] text-mute [overflow-wrap:anywhere]">{[m.limit && m.state !== 'reported' && !/^reported/.test(m.limit) ? `wanted ${m.limit}` : m.limit, m.note].filter(Boolean).join(' · ')}</span>}
         </li>

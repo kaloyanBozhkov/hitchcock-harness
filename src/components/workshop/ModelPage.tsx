@@ -6,30 +6,30 @@
 import { useParams, useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { TaskCard } from '@/server/types';
-import type { WorkshopList, WorkshopView } from '@/server/workshop/view';
+import type { WorkshopView } from '@/server/workshop/view';
 import { useThread } from '@/components/data/thread';
 import { useUIActions } from '@/components/data/ui';
 import { StepIntro } from '@/components/intro/StepIntro';
-import { useJson } from '@/components/pages/postCommon';
-import { Btn, Card, Dot } from '@/components/shell/atoms';
+import { Btn, Dot } from '@/components/shell/atoms';
 import { Header } from '@/components/shell/Header';
 import { Loading, StageTitle } from '@/components/shell/StageTitle';
-import { againstApproving } from '@/lib/workshop';
-import { press, StatusChip, untoldWords, useFresh } from './common';
+import { LostLine, press, StatusChip, untoldWords, useFresh } from './common';
 import { modelContext, WORKSHOP_CHIP } from './context';
-import { CapAsk, DecideBar, DiscardRow, PresetCard, useNotesDraft, type Busy } from './Decide';
-import { TurnBar, useTurn } from './turn';
+import { CapAsk, DecideBar, DiscardRow, PresetCard, standingOf, useNotes, type Busy } from './Decide';
+import { useTurn } from './turn';
 import { useWorkshopContext } from './useWorkshopContext';
 import { Versions } from './Versions';
 
-/** The Modeler's latest job on this model, from the library's thread (its name is "modeler · <model name>"). */
-function useModeler(name: string | undefined, since: string | undefined): TaskCard | undefined {
+/** The Modeler's latest job on this model, from the library's thread: named exactly as the server says it is (`jobs`: by
+ *  the model's id, or its name while no other has it), with or without its round. */
+function useModeler(jobs: string[] | undefined, since: string | undefined): TaskCard | undefined {
   const { tasks } = useThread();
+  const names = jobs?.join('\n').toLowerCase();
   return useMemo(() => {
-    if (!name || !since) return undefined;
-    const want = `modeler · ${name}`.toLowerCase();
-    return tasks.filter((t) => t.title.replace(/^Alma\s*›\s*/, '').toLowerCase().startsWith(want) && t.startedAt >= since).at(-1);
-  }, [tasks, name, since]);
+    if (!names || !since) return undefined;
+    const want = new Set(names.split('\n'));
+    return tasks.filter((t) => want.has(t.title.replace(/^Alma\s*›\s*/, '').replace(/[ ,]+round \d+$/i, '').trim().toLowerCase()) && t.startedAt >= since).at(-1);
+  }, [tasks, names, since]);
 }
 
 /** In the place of the version being made: who is at work on it, or that nobody is and how to go on. */
@@ -56,34 +56,31 @@ function Progress({ view, job, busy, onAgain }: { view: WorkshopView; job?: Task
   );
 }
 
-function nextWords(view: WorkshopView): string {
-  const v = view.versions[0]?.v;
-  if (view.discarded) return '';
-  if (view.open) return view.open.v === 1 ? 'Round 1 is open. The first version shows here once the Modeler hands it in.' : `Round ${view.open.round} is open, made from ${view.open.by === 'owner' ? 'your notes' : 'what Alma asked for'}. Meanwhile, v${v} is here to compare.`;
-  if (view.status === 'approved') return `v${v} is approved: Blender films may use it. A change makes a new version, and v${v} stays as it is.`;
-  if (view.capped) return `v${v} waits for you.`;
-  return `v${v} waits for you: turn it, read the checks, then approve it or give notes for round ${view.rounds + 1}.`;
-}
-
 export function ModelPage() {
   const id = useParams<{ id: string }>()?.id ?? '';
   const router = useRouter();
   const url = id ? `/api/workshop/${encodeURIComponent(id)}` : undefined;
-  const { data, error, again } = useFresh<WorkshopView>(url);
-  const { data: list } = useJson<WorkshopList>('/api/workshop');
+  const { data, error, lost, again } = useFresh<WorkshopView>(url);
   // what a press answered, until the next read has it too
   const [newer, setNewer] = useState<{ over?: WorkshopView; view: WorkshopView }>();
   const view = newer && newer.over === data ? newer.view : data;
+  const newest = view?.versions[0]?.v;
   const [busy, setBusy] = useState<Busy>();
   const [failed, setFailed] = useState<string>();
-  const [writing, setWriting] = useState(false);
-  const [more, setMore] = useState(false);
+  // the notes box is open on one version: when another is handed in, or a round opens, it closes, its words kept
+  const [on, setOn] = useState<{ v: number; more: boolean }>();
+  const writing = !!on && on.v === newest && !view?.open;
   const [sure, setSure] = useState<number>();
-  const [notes, setNotes] = useNotesDraft(id);
+  const notes = useNotes(id, newest);
   const t = useTurn();
   const { about } = useUIActions();
-  const job = useModeler(view?.name, view?.open?.at);
+  const job = useModeler(view?.jobs, view?.open?.at);
   useWorkshopContext(modelContext(view, id), 'Ask Alma about this model…');
+  // what a refused press said is about the model as it was: it goes once that has moved on
+  const moment = view && `${newest}·${view.open?.v}·${view.preset?.v}·${view.discarded}`;
+  const [said, setSaid] = useState(moment);
+  if (said !== moment) { setSaid(moment); if (said !== undefined && !busy) setFailed(undefined); }
+  if (on && newest !== undefined && (on.v !== newest || view?.open)) setOn(undefined);
 
   const crumbs = [{ label: 'Workshop', href: '/workshop' }, { label: view?.name ?? decodeURIComponent(id) }];
   const back = { label: 'Back to the Workshop', href: '/workshop', soft: true };
@@ -94,50 +91,38 @@ export function ModelPage() {
     setFailed(undefined);
     const r = await press(`${url}/${kind}`, body, tells);
     setBusy(undefined);
-    if (r.error) { setFailed(r.error); return false; }
+    if (r.error) { setFailed(r.error); again(); return false; }
     if (r.deleted) { router.push('/workshop'); return true; }
     if (r.view) setNewer({ over: data, view: r.view });
     if (r.untold) setFailed(untoldWords(r.untold));
     again();
     return true;
   }
-  const approve = (v: number) => { void act('approve', { v }).then((ok) => { if (ok) setSure(undefined); }); };
-  /** From a version's own column: at once when nothing stands against it, else the bar asks once more. */
-  const pick = (v: number) => {
-    const x = view.versions.find((y) => y.v === v);
-    if (x && !view.preset && !againstApproving({ gates: x.gates, sheet: !!x.items, noSheet: x.noSheet })) approve(v);
-    else setSure(v);
-  };
-  const send = () => { void act('notes', { text: notes, ...(more ? { more: true } : {}) }, true).then((ok) => { if (ok) { setNotes(''); setWriting(false); setMore(false); } }); };
-  const style = list?.styles.find((s) => s.id === view.style)?.name ?? view.style;
-  const turns = view.versions.filter((v) => v.items?.some((i) => i.key === 'turntable' && i.files.length)).length;
-  const next = nextWords(view);
+  const approve = (v: number) => { void act('approve', { v }).then(() => setSure(undefined)); };
+  const write = (more: boolean) => { setFailed(undefined); if (newest !== undefined) setOn({ v: newest, more }); };
+  // past the cap, opening the box is the yes: Alma's "One more round", or "Ask for a change" on an approved model
+  const send = () => { if (on) void act('notes', { text: notes.text, v: on.v, more: on.more }, true).then((ok) => { if (ok) { notes.set(''); setOn(undefined); } }); };
+  const next = view.discarded ? '' : standingOf(view).next;
 
   return (
     <>
-      <Header crumbs={crumbs} back={back} meta={`${style} · ${view.type} · round ${view.rounds}`} phoneSub={`${style} · round ${view.rounds}`} />
-      <section className="box-border flex w-full max-w-[1320px] flex-col gap-5 px-6 pb-8 pt-6 max-[760px]:px-4 max-[760px]:pt-5">
-        <StageTitle kicker={`Workshop · ${style} ${view.type}`} title={<span className="[overflow-wrap:anywhere]">{view.name}</span>} sub={next || undefined} right={!view.discarded && <StatusChip status={view.status} />} />
+      <Header crumbs={crumbs} back={back} meta={`${view.styleName} · ${view.type} · round ${view.rounds}`} phoneSub={`${view.styleName} · round ${view.rounds}`} />
+      <section className="box-border flex w-full max-w-[2400px] flex-col gap-5 px-6 pb-8 pt-6 max-[760px]:px-4 max-[760px]:pt-5">
+        <LostLine since={lost} />
+        <StageTitle kicker={`Workshop · ${view.styleName} ${view.type}`} title={<span className="[overflow-wrap:anywhere]">{view.name}</span>} sub={next || undefined}
+          right={!view.discarded && <StatusChip status={view.status === 'in review' && !view.waits ? 'approved' : view.status} />} />
         <StepIntro step="model" />
-        {view.withoutClick.length > 0 && (
-          <Card role="alert" data-without-click={view.withoutClick.join()} className="border-bad/60 px-4 py-3.5 text-[13px] leading-normal">
-            <b className="font-medium">The app has no click of yours for the approval of {[...new Set(view.withoutClick)].map((v) => `v${v}`).join(' and ')}.</b>{' '}
-            <span className="text-sub">Only the button on this page approves a version, and each press is written down (harness/workshop-approvals.jsonl). If you did not approve it, look at the versions again and approve the one you want. If you did, on another computer or before the app’s folder was made anew, say so.</span>
-            <span className="mt-2.5 flex flex-wrap gap-2">{[...new Set(view.withoutClick)].map((v) => <Btn key={v} disabled={!!busy} onClick={() => void act('confirm', { v })}>Approving v{v} was me</Btn>)}</span>
-          </Card>
-        )}
-        {view.capped && !view.discarded && !writing && (
-          <CapAsk view={view} busy={busy} onMore={() => { setMore(true); setWriting(true); }}
+        {view.capped && !view.preset && !view.discarded && !writing && (
+          <CapAsk view={view} busy={busy} onMore={() => write(true)}
             onTalk={() => about({ id: WORKSHOP_CHIP, label: `Model ${view.id}`, ref: modelContext(view, id).chip?.ref }, `How to go on with the model ${view.name} after ${view.rounds} rounds: no new round starts from this message, the user opens it on the Workshop page`, 'What still bothers you about it?')} />
         )}
         {view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => undefined} onRestore={() => void act('restore')} onDelete={() => void act('delete')} />}
         <PresetCard view={view} />
-        {turns > 0 && <TurnBar t={t} many={turns > 1} />}
-        <Versions view={view} t={t} onApprove={pick} making={<Progress view={view} job={job} busy={busy} onAgain={() => void act('again', {}, true)} />} />
+        <Versions view={view} t={t} onApprove={setSure} making={<Progress view={view} job={job} busy={busy} onAgain={() => void act('again', {}, true)} />} />
         {!view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => void act('discard', {}, !!view.open)} onRestore={() => undefined} onDelete={() => undefined} />}
         {view.discarded && failed && <p role="alert" className="m-0 text-[12.5px] text-bad">{failed}</p>}
       </section>
-      <DecideBar view={view} busy={busy} error={failed} notes={notes} setNotes={setNotes} writing={writing} setWriting={(b) => { setWriting(b); if (!b) setMore(false); }}
+      <DecideBar view={view} busy={busy} error={failed} clearError={() => setFailed(undefined)} notes={notes} writing={writing} setWriting={(b) => (b ? write(!!view.preset) : setOn(undefined))}
         sure={sure} setSure={setSure} onApprove={approve} onNotes={send} />
     </>
   );
