@@ -64,7 +64,7 @@ an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_F
 | `eur_per_usd` | `{rate, checked, source}`: the € per $ rate and the day it was read |
 | `endpoints.<id>` | one endpoint, its fal id (lower case, `owner/model`, more `/parts` allowed) |
 | `.label` | its name on cards and rows (`service` is `fal.ai · <label>`) |
-| `.kind` | `3d-text`, `3d-image`, `rig`, `image`, `voice`, `voice-clone`, `sfx` or `list` (free: it lists, as Hyper3D's stock clips do; read by its tool, never quoted) |
+| `.kind` | `3d-text`, `3d-image`, `rig`, `image`, `voice`, `voice-clone`, `sfx` or `list` (free: it lists, as Hyper3D's stock clips do; read by its tool, never quoted, never a default, and on whenever the endpoint its id is under is on: `hyper3d/rigging/animations` with `hyper3d/rigging`) |
 | `.on` | on unless the setting says otherwise |
 | `.default_for` | the default of its kind (one per kind, on and not blocked) |
 | `.blocked` | why it can never be used; naming it anywhere is refused or warned with these words (Hunyuan3D: its licence does not cover the EU) |

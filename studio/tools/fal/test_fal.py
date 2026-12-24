@@ -361,6 +361,16 @@ class Picture(Fal):
                           fallib.dig({'images': []}, 'images.*.url')), (['a', 'b'], r['images'], None, []))
         self.assertEqual(fallib._kept(['a', f'see {self.stand.url}/x', 2, None]), ['a', 'see <link removed>', 2, None])
 
+    def test_a_list_endpoint_follows_its_parent_and_is_no_default(self):
+        s = fallib.settings()
+        self.assertIn('hyper3d/rigging/animations', s['on'])
+        self.assertIsNone(s['defaults']['list'])
+        self.setting('HARNESS_FAL_ENDPOINTS=hyper3d/rigging\n')
+        self.assertEqual(fallib.settings()['on'], ['hyper3d/rigging', 'hyper3d/rigging/animations'])
+        self.setting('HARNESS_FAL_ENDPOINTS=tripo3d/h3.1/text-to-3d\n')
+        self.assertEqual(fallib.settings()['on'], ['tripo3d/h3.1/text-to-3d'])
+        self.assertEqual((fallib.parent('hyper3d/rigging/animations'), fallib.parent('fal-ai/flux-2')), ('hyper3d/rigging', None))
+
     def test_a_list_endpoint_is_never_quoted(self):
         code, out, err = self.quote(endpoint='hyper3d/rigging/animations', input={'category': 'canine'})
         self.assertEqual((code, out), (1, ''))

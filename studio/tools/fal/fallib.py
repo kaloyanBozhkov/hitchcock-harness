@@ -11,6 +11,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     key() -> str | None                          FAL_KEY: os.environ, else .env.local (never printed, never in a record)
     catalogue() -> dict, catalogue_problems(cat) -> [str]   endpoints.json, and every problem in it
     settings() -> {key_set, endpoints, on, defaults, budget_eur, budget_from, eur_per_usd, rate_checked, ask, warnings}
+                                                 (a list endpoint is on with its parent, parent(id), and no default)
     endpoint(id, s=None) -> dict                 a usable endpoint (its id in "id"); FalError when unknown, off or blocked
     Budget
     brief_budget(markdown) -> (eur or None, [warnings])     the brief's "- fal budget: €10" line
@@ -337,6 +338,11 @@ def cents(x):
     return f'{whole}.{part.ljust(2, "0")}'
 
 
+def parent(eid):
+    """The endpoint an endpoint's id is under (hyper3d/rigging for hyper3d/rigging/animations), or None for owner/model"""
+    return eid.rsplit('/', 1)[0] if eid.count('/') > 1 else None
+
+
 def settings():
     """The fal settings as they apply now, with a warning for every bad value (the app's Settings row says the same)."""
     cat = catalogue()
@@ -358,8 +364,10 @@ def settings():
             on = named
         else:
             warnings.append('HARNESS_FAL_ENDPOINTS: names no endpoint that can be used; the catalogue\'s are on')
-    defaults = {}
-    for kind in KINDS:
+    on += [eid for eid, e in eps.items() if e.get('kind') == 'list' and not e.get('blocked') and eid not in on
+           and parent(eid) in on]                    # a list is on with the endpoint it lists for (Hyper3D's clips)
+    defaults = {'list': None}                        # a list is no kind's default: it is read, never chosen
+    for kind in (k for k in KINDS if k != 'list'):
         cat_default = next((eid for eid in on if eps[eid].get('default_for') == kind), None)
         defaults[kind] = cat_default or next((eid for eid in on if eps[eid].get('kind') == kind), None)
     for kind, name in DEFAULT_SETTINGS.items():

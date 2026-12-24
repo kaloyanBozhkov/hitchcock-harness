@@ -80,6 +80,8 @@ class Hyper3D(Fal):
         self.assertFalse(os.path.isdir(os.path.join(self.film, 'fal', 'quotes')) and os.listdir(os.path.join(self.film, 'fal', 'quotes')))
         env = {k: v for k, v in self.env.items() if k != 'FAL_KEY'}
         self.assertEqual(self.h3d('clips', env=env), (4, '', fal.NO_KEY + '\n'))
+        self.setting('HARNESS_FAL_ENDPOINTS=hyper3d/rigging\n')           # the list comes on with its parent
+        self.assertEqual(self.h3d('clips', '--category', 'canine')[0], 0)
 
     def test_quote_card_asks_with_the_pinned_defaults(self):
         code, out, err = self.quoted()
