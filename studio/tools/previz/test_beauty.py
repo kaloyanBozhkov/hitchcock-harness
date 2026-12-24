@@ -1,6 +1,7 @@
 """Offline tests of the beauty run's plain Python, kit/beauty.py (#17): what --beauty takes and which modes it refuses, the
-film's style asked for, the three call points in their order, the render's number and frames folder (never a render's or another run's), which objects are grey
-stand-ins and how they are named, the record's shape (record_sent.py takes its style, cast and lipsync), and the mp4.
+film's style asked for, the three call points in their order, the render's number and frames folder (never a render's or
+another run's), which objects are grey stand-ins and how they are named, the record's shape (record_sent.py takes its
+style, cast and lipsync), and the mp4.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_beauty.py [-v]
 Needs ffmpeg and ffprobe on PATH. Its folder, under the studio's scratch.nosync/, is removed after (no Blender, no network)."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
@@ -67,6 +68,9 @@ class Beauty(unittest.TestCase):
         self.assertEqual(seen, [('backdrop', None, None, None), ('style', {'kind': 'colours'}, None, None),
                                 ('faces', {'kind': 'colours'}, {'shader': 'toon'}, None)])
         self.assertEqual((B.background, B.look, B.lipsync), ({'kind': 'colours'}, {'shader': 'toon'}, None))
+        with mock.patch.object(mods['style'], 'apply', lambda B: {'light': object()}), self.assertRaises(beauty.Refused) as e:
+            beauty.put_on(B)                                        # said before a long render, not after it
+        self.assertIn('the look cannot be written in the record', str(e.exception))
 
     def test_each_render_has_its_own_number(self):
         self.assertEqual(beauty.claim(self.d, 'S1'), (1, os.path.join(self.d, 'frames-1')))
