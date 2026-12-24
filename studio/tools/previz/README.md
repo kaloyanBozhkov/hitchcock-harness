@@ -251,9 +251,20 @@ poles move by as much as the torso and the arms are thicker than the grey parts,
 their own side (within 0.85 of the arm, the elbow bent and out); `crossed` folds the forearms on the torso's front, as
 far below the shoulder as the mannequin's by the arm. Every figure's `lie` rests its lowest point on the floor: the lowest of its grey parts, posed, and
 with extents of each bone's box (a big head or a thick arm no longer sinks). The grey previz and the beauty pass key
-exactly the same, but a pinned figure's grey parts are thinner than its body, so its grey previz can hover in a lie (up
-to about 0.11 m on cute-v2 v4) while the rendered character rests on the floor; a follow-up sizes the grey parts from
-the extents.
+exactly the same.
+
+With extents the grey parts are drawn as thick as the body too (#99): each bone's parts stretch to fill its extents' box
+(`body.extent_box`), so a lying grey figure touches the floor where the character does (every lie's lowest point within
+0.02 m of it, floats included) and the gaps between arms, torso and head read true. They stay ellipsoids and round
+limbs; only a rigid-parts version's (path A, the blocky bodies) skull is a box. What keeps its own size: a bone with 0
+vertices in the file (a chibi's hips and neck), the thighs (they already have the body's front and back, above), and the
+head below its base (long hair would pull the drawn eyes down). The pelvis and the neck get wider and deeper but never
+narrower than they were: on a skinned body few vertices are mostly theirs (cute-v2 v4's hips have 93), and a box around
+those few is a sliver. How a part is drawn never changes a key: the lie still
+measures the parts as they were before the stretch (each keeps that mesh as `o['plan']`; `figure_check.py --extents`
+gates it). The facts do follow the drawn body: a thicker figure can cover another's head or hands (`head_covered`,
+`hands.*.covered`), so an existing film with a pinned version can print new `WARN` lines on its next previz build. A
+figure without extents is drawn as before.
 In beauty mode (`--beauty draft|final`) the pinned model is swapped in: its mesh is bound to the figure's armature and the
 grey parts hidden. The model file's contract (`kit/cast.py`): `<cid>-model-v<n>.blend` beside `model.json`, its meshes at an
 identity transform, in metres at the model's height, in the kit's rest pose, with vertex groups named by the kit bones, and

@@ -58,9 +58,13 @@ def kit_lines():
 
 def kit_commit():
     """the checkout's commit, read from .git (no git program needed)"""
-    g = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), '.git')
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+    g = own = os.path.join(repo, '.git')
+    if os.path.isfile(g):   # a git worktree, <main>/.claude/worktrees/<name> (#120): its HEAD is in the main checkout's .git
+        g = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(repo))), '.git')
+        own = os.path.join(g, 'worktrees', os.path.basename(repo))
     try:
-        with open(os.path.join(g, 'HEAD')) as fh: ref = fh.read().strip()
+        with open(os.path.join(own, 'HEAD')) as fh: ref = fh.read().strip()
         if not ref.startswith('ref: '): return ref
         p = os.path.join(g, ref[5:])
         if os.path.exists(p):
