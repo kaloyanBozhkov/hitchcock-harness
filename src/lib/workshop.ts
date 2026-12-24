@@ -49,7 +49,7 @@ export const voicesComing = (j: { kind: string; state: string; at?: string; why?
 export const voiceName = (id: string): string => { const v = id.replace(/^[a-z]{2}_(?=[a-z])/, '').replace(/_/g, ' '); return v.charAt(0).toUpperCase() + v.slice(1); };
 
 /** How high a voice is, for the ear: a man's usual pitch is low, a woman's or a child's high. */
-export const pitchWord = (hz: number): string => (hz < 140 ? 'low' : hz < 185 ? 'neither low nor high' : 'high');
+export const pitchWord = (hz: number): string => (hz < 140 ? 'low' : hz < 185 ? 'medium' : 'high');
 
 export type GateResult = 'pass' | 'warn' | 'fail' | 'not_run' | 'n/a' | 'unknown';
 export interface Measure { name: string; value: number | string | null; limit: string | null; state: 'ok' | 'fail' | 'warn' | 'reported'; note?: string }

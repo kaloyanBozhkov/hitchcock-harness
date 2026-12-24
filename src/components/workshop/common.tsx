@@ -97,7 +97,9 @@ export function bringIntoView(el: HTMLElement | null | undefined, focus = false,
     const page = el.closest('main');
     const under = page ? Math.max(bar ? page.getBoundingClientRect().bottom - bar.getBoundingClientRect().top : 0, Number.parseFloat(getComputedStyle(page).paddingBottom) || 0) : 0;
     el.style.scrollMarginBottom = `${Math.round(under) + 16}px`;
-    el.style.scrollMarginTop = '16px';
+    // the desktop's header stays at the top of the page; on a phone that one is not drawn, and the other scrolls away
+    const over = Math.max(0, ...[...(page?.querySelectorAll('header') ?? [])].filter((h) => getComputedStyle(h).position === 'sticky').map((h) => h.offsetHeight));
+    el.style.scrollMarginTop = `${over + 16}px`;
     const tall = el.offsetHeight > window.innerHeight * 0.6;
     el.scrollIntoView({ block: tall || top ? 'start' : 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }

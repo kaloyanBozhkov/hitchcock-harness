@@ -151,8 +151,10 @@ export function VoiceCard({ view, busy, error, others, setOthers, onUse, onAsk }
   const voice = view.voice;
   if (!voice || view.discarded) return null;
   const { now, blocked } = voice;
-  // the default stands at the top of the card, and nowhere else in it
-  const rounds = voice.rounds.map((r) => ({ ...r, options: r.options.filter((o) => !o.of || o.of !== now?.of) })).filter((r) => r.options.length);
+  // every voice stands in one place: the default at the top of the card, one it had before among the earlier ones, any other
+  // in its round
+  const elsewhere = new Set([now?.of, ...voice.earlier.map((o) => o.of)]);
+  const rounds = voice.rounds.map((r) => ({ ...r, options: r.options.filter((o) => !o.of || !elsewhere.has(o.of)) })).filter((r) => r.options.length);
   const under = roundUnderWay(view);
   const later = (f: () => void) => requestAnimationFrame(() => requestAnimationFrame(f));
   const choose = (o: VoiceOption) => { void onUse(o).then((ok) => { setSure(undefined); if (ok) { setOthers(false); later(() => bringIntoView(chosen.current, true)); } }); };
