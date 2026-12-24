@@ -476,7 +476,7 @@ A Blender film's own picture: the same scene script, shots and moves as its prev
 - **Nothing grey is rendered.** Before the first picture a run is refused, and the objects named, when something would show
   with one of the kit's greys on its faces or with no material on them: a room, a prop, a figure with no pinned model, a
   grey thing that a collection, particles or geometry nodes repeat. What is hidden for the whole take doesn't count, nor
-  does a slot no face uses.
+  does a slot no face uses. It looks at each shot's first and last frame, and at the first frame each thing shows.
   ```
   previz kit: S1: grey stand-ins would show in the beauty render, so nothing is rendered:
     L01-floor
@@ -511,6 +511,7 @@ and its mouth cues first, made from its previz take:
   its mouth card, or a mix of its shape keys. No shape shows for fewer frames than the style's `face.min_hold_frames`: a
   shorter one goes, or takes a frame from its neighbour, whichever stays nearer to the cues, and the pressed lips of an m, b
   or p are kept. Outside a line's `sound`, and on a character without a line, the mouth is at rest.
+  Two figures with one model each say the lines that name them (`who`).
 - **The blinks** come 3 to 6 s apart and last 3 frames at 24 fps. The scene's id and the character are the seed, so the same
   scene always blinks the same. A blink goes to a pause when there is one near, keeps off a wide-open vowel, a cut and the
   scene's first half second, and two characters never blink within a quarter of a second of each other. `face.blink: false`
