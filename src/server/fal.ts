@@ -25,7 +25,7 @@ export interface FalSettings {
   warnings: string[];
 }
 
-const KINDS = ['3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx'];
+const KINDS = ['3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx', 'list'];
 const DEFAULT_SETTINGS: [string, string][] = [['3d-text', 'HARNESS_FAL_DEFAULT_3D_TEXT'], ['3d-image', 'HARNESS_FAL_DEFAULT_3D_IMAGE'], ['image', 'HARNESS_FAL_DEFAULT_IMAGE'], ['voice', 'HARNESS_FAL_DEFAULT_VOICE']];
 const ASKS = ['uncovered', 'always'] as const;
 const NUMBER = /^\d+(?:\.\d+)?$/;
@@ -55,8 +55,11 @@ export function falSettings(catalogueFile = path.join(harnessConfig().filmRepo, 
     if (named.length) on = named;
     else warnings.push("HARNESS_FAL_ENDPOINTS: names no endpoint that can be used; the catalogue's are on");
   }
+  // a list is on with the endpoint it lists for (Hyper3D's clips), and is no kind's default: it is read, never chosen
+  const parent = (id: string) => (id.split('/').length > 2 ? id.slice(0, id.lastIndexOf('/')) : undefined);
+  on = [...on, ...Object.keys(eps).filter((id) => eps[id].kind === 'list' && !eps[id].blocked && !on.includes(id) && on.includes(parent(id) ?? ''))];
   const defaults: Record<string, string | undefined> = {};
-  for (const kind of KINDS) defaults[kind] = on.find((id) => eps[id].default_for === kind) ?? on.find((id) => eps[id].kind === kind);
+  for (const kind of KINDS.filter((k) => k !== 'list')) defaults[kind] = on.find((id) => eps[id].default_for === kind) ?? on.find((id) => eps[id].kind === kind);
   for (const [kind, name] of DEFAULT_SETTINGS) {
     const v = setting(name);
     if (!v) continue;

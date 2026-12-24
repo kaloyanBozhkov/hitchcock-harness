@@ -11,6 +11,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     key() -> str | None                          FAL_KEY: os.environ, else .env.local (never printed, never in a record)
     catalogue() -> dict, catalogue_problems(cat) -> [str]   endpoints.json, and every problem in it
     settings() -> {key_set, endpoints, on, defaults, budget_eur, budget_from, eur_per_usd, rate_checked, ask, warnings}
+                                                 (a list endpoint is on with its parent, parent(id), and no default)
     endpoint(id, s=None) -> dict                 a usable endpoint (its id in "id"); FalError when unknown, off or blocked
     Budget
     brief_budget(markdown) -> (eur or None, [warnings])     the brief's "- fal budget: €10" line
@@ -28,10 +29,12 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     quote_line(q) -> str                         the line a quote prints
     is_file(v), film_file(film, rel) -> rel      a film file in an input; its film-relative path, or FalError (outside, missing)
     dig(obj, path), put(obj, path, value)        a value at a dotted input or result key ("voice_setting.voice_id"; dig
-                                                 reads a number as a list's index, "images.0")
+                                                 reads a number as a list's index, "images.0", and * as each item's,
+                                                 "animations.*.action_id")
     load_quote(film, qid) -> dict, gate(film, qid) -> dict   (gate raises Waiting or Closed)
     quotes(film) -> [dict], open_quotes(film) -> [(quote, eur)], open_eur(film) -> eur   the film's quotes; those not run
-                                                 yet, card not closed, and their € (path D counts them against the cap)
+                                                 yet, card not closed, and their € (the paid rigs count them against
+                                                 the cap: rig_meshy.py, rig_hyper3d.py)
     save_quote(film, q)                          a quote written back (a tool's own key on it: rig_meshy.py's retried_by)
     run(film, qid, out_dir, name, timeout=900) -> [receipt]   the catalogue's "keep" result keys in its "result"
     settle(film) -> (settled, not_billed)
@@ -63,7 +66,7 @@ from schema import day
 CATALOGUE = os.path.join(HERE, 'endpoints.json')
 HOSTS = {'queue': 'https://queue.fal.run', 'api': 'https://api.fal.ai', 'rest': 'https://rest.fal.ai'}
 TEST_URL = re.compile(r'^http://(?:127\.0\.0\.1|localhost):\d{1,5}$')
-KINDS = ('3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx')
+KINDS = ('3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx', 'list')   # list: free, read, never quoted
 ASKS = ('uncovered', 'always')                      # HARNESS_FAL_ASK: a covered job runs, or every job waits
 DEFAULT_SETTINGS = {'3d-text': 'HARNESS_FAL_DEFAULT_3D_TEXT', '3d-image': 'HARNESS_FAL_DEFAULT_3D_IMAGE',
                     'image': 'HARNESS_FAL_DEFAULT_IMAGE', 'voice': 'HARNESS_FAL_DEFAULT_VOICE'}
@@ -288,7 +291,7 @@ def catalogue_problems(cat):
                     out.append(f'{at}.price: a unit of characters ("1000 characters") goes with by, and by with it')
         out += _style_fields_problems(at, e.get('style_fields'))
         if 'keep' in e and not (isinstance(e['keep'], list) and all(isinstance(k, str) and k for k in e['keep'])):
-            out.append(f'{at}.keep: a list of result keys to keep in the receipt (a dotted path allowed)')
+            out.append(f'{at}.keep: a list of result keys to keep in the receipt (a dotted path allowed, * for each item of a list)')
         d = e.get('default_for')
         if d is not None:
             if d != e.get('kind'):
@@ -335,6 +338,11 @@ def cents(x):
     return f'{whole}.{part.ljust(2, "0")}'
 
 
+def parent(eid):
+    """The endpoint an endpoint's id is under (hyper3d/rigging for hyper3d/rigging/animations), or None for owner/model"""
+    return eid.rsplit('/', 1)[0] if eid.count('/') > 1 else None
+
+
 def settings():
     """The fal settings as they apply now, with a warning for every bad value (the app's Settings row says the same)."""
     cat = catalogue()
@@ -356,8 +364,10 @@ def settings():
             on = named
         else:
             warnings.append('HARNESS_FAL_ENDPOINTS: names no endpoint that can be used; the catalogue\'s are on')
-    defaults = {}
-    for kind in KINDS:
+    on += [eid for eid, e in eps.items() if e.get('kind') == 'list' and not e.get('blocked') and eid not in on
+           and parent(eid) in on]                    # a list is on with the endpoint it lists for (Hyper3D's clips)
+    defaults = {'list': None}                        # a list is no kind's default: it is read, never chosen
+    for kind in (k for k in KINDS if k != 'list'):
         cat_default = next((eid for eid in on if eps[eid].get('default_for') == kind), None)
         defaults[kind] = cat_default or next((eid for eid in on if eps[eid].get('kind') == kind), None)
     for kind, name in DEFAULT_SETTINGS.items():
@@ -1023,11 +1033,14 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
     its cap: then it is a record without "ask", and the job may run. Over the cap it always asks. note: a line for the
     card under the words. pending_eur: what earlier quotes of the same batch will spend, not run yet; it counts against
     the cap as if spent; pending_from says what it is on the card, 'batch' or 'open' (the film's open quotes, open_eur():
-    path D's rig_meshy.py alone for now). Every word given goes through scrub() before it is written anywhere."""
+    the paid rigs', rig_meshy.py and rig_hyper3d.py, for now). An endpoint of kind list (free: it lists, as Hyper3D's stock
+    clips) is never quoted. Every word given goes through scrub() before it is written anywhere."""
     film = _film(film)
     what, stage, label, go, note = (scrub(x) if isinstance(x, str) else x for x in (what, stage, label, go, note))
     s = settings()
     ep = endpoint(eid, s)
+    if ep['kind'] == 'list':
+        raise FalError(f'{eid} is free and lists (kind list): it is read by its tool, never quoted')
     payloads = _inputs(film, ep, items)
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', for_ or ''):
         raise FalError(f'--for names a character, scene or "film" (C01, S3, film); got {for_!r}')
@@ -1210,8 +1223,13 @@ def gate(film, qid):
 
 
 def dig(obj, path):
-    """The value at a dotted path ("voice_setting.voice_id"), or None; a number is a list's index ("images.0")."""
-    for part in path.split('.'):
+    """The value at a dotted path ("voice_setting.voice_id"), or None; a number is a list's index ("images.0"), and * each
+    item's ("animations.*.action_id": a list)."""
+    parts = path.split('.')
+    for k, part in enumerate(parts):
+        if part == '*':
+            rest = '.'.join(parts[k + 1:])
+            return [dig(x, rest) if rest else x for x in obj] if isinstance(obj, list) else None
         if isinstance(obj, list) and part.isdigit():
             obj = obj[int(part)] if int(part) < len(obj) else None
         else:
@@ -1230,7 +1248,9 @@ def put(obj, path, value):
 
 
 def _kept(v):
-    """A result value kept in the receipt (the catalogue's "keep"), its words scrubbed."""
+    """A result value kept in the receipt (the catalogue's "keep"), its words scrubbed; a list (a * key's) item by item."""
+    if isinstance(v, list):
+        return [_kept(x) for x in v]
     return scrub(v) if isinstance(v, str) else v if _num(v) or v is None or isinstance(v, bool) else scrub(json.dumps(v))
 
 

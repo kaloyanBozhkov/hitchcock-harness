@@ -61,6 +61,7 @@ class Fal(unittest.TestCase):
         self.stand.submits = 0
         self.stand.payloads.clear()
         self.stand.rids.clear()
+        self.stand.jobs.clear()
         self.stand.audio = FILE_BYTES
         self.stand.uploads.clear()
         self.stand.billing_calls.clear()
@@ -356,6 +357,25 @@ class Picture(Fal):
         self.assertEqual((fallib.dig(r, 'images.0'), fallib.dig(r, 'images.1.url'), fallib.dig(r, 'images.2'),
                           fallib.dig(r, 'images.x')), ({'url': 'a'}, 'b', None, None))
         self.assertEqual(fallib.put({}, 'a.0', 1), {'a': {'0': 1}})
+        self.assertEqual((fallib.dig(r, 'images.*.url'), fallib.dig(r, 'images.*'), fallib.dig(r, 'url.*'),
+                          fallib.dig({'images': []}, 'images.*.url')), (['a', 'b'], r['images'], None, []))
+        self.assertEqual(fallib._kept(['a', f'see {self.stand.url}/x', 2, None]), ['a', 'see <link removed>', 2, None])
+
+    def test_a_list_endpoint_follows_its_parent_and_is_no_default(self):
+        s = fallib.settings()
+        self.assertIn('hyper3d/rigging/animations', s['on'])
+        self.assertIsNone(s['defaults']['list'])
+        self.setting('HARNESS_FAL_ENDPOINTS=hyper3d/rigging\n')
+        self.assertEqual(fallib.settings()['on'], ['hyper3d/rigging', 'hyper3d/rigging/animations'])
+        self.setting('HARNESS_FAL_ENDPOINTS=tripo3d/h3.1/text-to-3d\n')
+        self.assertEqual(fallib.settings()['on'], ['tripo3d/h3.1/text-to-3d'])
+        self.assertEqual((fallib.parent('hyper3d/rigging/animations'), fallib.parent('fal-ai/flux-2')), ('hyper3d/rigging', None))
+
+    def test_a_list_endpoint_is_never_quoted(self):
+        code, out, err = self.quote(endpoint='hyper3d/rigging/animations', input={'category': 'canine'})
+        self.assertEqual((code, out), (1, ''))
+        self.assertTrue(err.startswith('hyper3d/rigging/animations is free and lists (kind list)'), err)
+        self.assertEqual(fallib.endpoint('hyper3d/rigging/animations')['price']['usd'], 0)
 
     def test_image_kind_default_and_setting(self):
         s = fallib.settings()

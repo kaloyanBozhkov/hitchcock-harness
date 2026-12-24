@@ -16,11 +16,14 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
       page:     billing events per page (a cursor for the next);  cursor_loop: True gives the same next_cursor forever
       refuse:   a path start whose keyed calls get 403 ('/api/v1/models/pricing', '/api/v1/models/billing-events')
     s.log: one (method, path, auth) per request; auth is 'key' (Authorization: Key <the test key>), 'other' or None.
-    s.submits: how many jobs reached the queue;  s.payloads: the JSON body of each, in order.
+    s.submits: how many jobs reached the queue;  s.payloads: the JSON body of each, in order;  s.jobs: {request id:
+      (its endpoint id, its body)}.
     s.estimates: the JSON body of each pricing/estimate call, in order.
     s.audio: the bytes a .mp3 or .wav file on the CDN serves (FILE_BYTES and its name otherwise). Every result has an
       audio file, duration_ms, custom_voice_id "standin-voice-<n>" and rig_task_id "standin-rig-<n>" (n: the job's
-      place in s.payloads), beside the 3D models' keys and a picture's images list.
+      place in s.payloads), beside the 3D models' keys and a picture's images list; a rigging job's animations, one
+      {action_id <the id>, animation_glb} per animation_presets id it sent, sorted by id (as fal gave them). hyper3d/rigging/animations answers
+      STOCK, only its category's when the input names one.
 Standard library only."""
 import json, os, threading, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +31,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 FILE_BYTES = b'glTF-standin-'
 CATALOGUE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'endpoints.json')
 FILE_ROLES = ('image', 'model')                     # the roles fal's estimators need to see (a link) to price a job
+LISTS = 'hyper3d/rigging/animations'                # Hyper3D's stock clips, listed (STOCK); made-up ids, never fal's
+STOCK = [{'animation_id': f'standin-{c}-{v}', 'category': c, 'display_name': f'{c.title()} {v}', 'content_description':
+          f'a stand-in {v}', 'frames': 61, 'duration_seconds': 2.0,
+          'loop': {'kind': 'travel' if v == 'walk' else 'in_place', 'alignment': 'none', 'period_frames': 60,
+                   'displacement': [0.0, 0.0, 0.5 if v == 'walk' else 0.0]}}
+         for c in ('canine', 'human') for v in ('idle', 'walk')]
 
 
 def _estimate_item(i, it, endpoints):
@@ -50,7 +59,7 @@ class StandIn:
         self.scenario = {'submit': 'ok', 'status': 'ok', 'foreign': False, 'estimate': 'ok', 'unit_price': 0.25,
                          'unit': 'request', 'billed': {}, 'refuse': None, 'redirect': None, 'page': 100,
                          'cursor_loop': False}
-        self.payloads, self.rids, self.audio, self.estimates = [], [], FILE_BYTES, []
+        self.payloads, self.rids, self.audio, self.estimates, self.jobs = [], [], FILE_BYTES, [], {}
         self.billing_calls = []                     # the request ids of each billing-events call
         self.log, self.submits, self.polls, self.uploads = [], 0, {}, {}
         self.server = None
@@ -121,6 +130,7 @@ class StandIn:
                         return
                     rid = str(uuid.uuid4())
                     stand.rids.append(rid)
+                    stand.jobs[rid] = (path[len('/queue/'):], stand.payloads[-1])
                     app = '/'.join(path[len('/queue/'):].split('/')[:2])
                     host = 'http://foreign.example' if stand.scenario['foreign'] else base
                     return self._send(200, {'request_id': rid,
@@ -150,9 +160,15 @@ class StandIn:
                     audio = {'url': f'{base}/cdn/{rid}.mp3', 'content_type': 'audio/mpeg', 'file_name': f'{rid}.mp3',
                              'file_size': len(stand.audio)}
                     picture = {'url': f'{base}/cdn/{rid}.png', 'content_type': 'image/png', 'width': 1024, 'height': 1024}
+                    eid, sent = stand.jobs.get(rid, (None, None))
+                    sent = sent if isinstance(sent, dict) else {}
+                    if eid == LISTS:
+                        return self._send(200, {'animations': [a for a in STOCK if sent.get('category') in (None, a['category'])]})
+                    clips = [{'action_id': p, 'animation_glb': dict(f, url=f'{base}/cdn/{rid}-{p}.glb')}
+                             for p in sorted(sent.get('animation_presets') or [])]
                     return self._send(200, {'model_mesh': f, 'model_glb': f, 'rigged_character_glb': f,
                                             'model_urls': {'glb': f}, 'task_id': 't1', 'rig_task_id': f'standin-rig-{n}', 'audio': audio, 'images': [picture],
-                                            'duration_ms': 1200, 'custom_voice_id': f'standin-voice-{n}'})
+                                            'duration_ms': 1200, 'custom_voice_id': f'standin-voice-{n}', 'animations': clips})
                 if method == 'GET' and path.startswith('/cdn/'):
                     if stand.scenario['redirect'] == 'cdn':
                         return self._redirect()

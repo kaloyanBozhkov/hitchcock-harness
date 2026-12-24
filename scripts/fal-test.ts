@@ -58,15 +58,16 @@ async function main(): Promise<void> {
   const row = falService(none);
   check('no .env.local: no key', !none.keySet && row.state === 'no key', row);
   check('…its words', row.detail === 'no FAL_KEY: add FAL_KEY=… to .env.local in the harness folder (fal.ai › API keys); Higgsfield films do not need it', row.detail);
-  check('…the catalogue\'s endpoints and €10', none.endpoints.length === 12 && none.budgetEur === 10 && none.ask === 'uncovered' && !none.warnings.length, none);
+  check('…the catalogue\'s endpoints and €10', none.endpoints.length === 14 && none.budgetEur === 10 && none.ask === 'uncovered' && !none.warnings.length, none);
   check('…the image kind is listed: FLUX.2 text-to-image, its default (#51)', none.endpoints.some((e) => e.id === 'fal-ai/flux-2' && e.kind === 'image' && e.isDefault), none.endpoints);
+  check('…a list endpoint is never a default: Hyper3D stock clips', none.endpoints.some((e) => e.kind === 'list') && !none.endpoints.some((e) => e.kind === 'list' && e.isDefault), none.endpoints);
   check('the defaults line', falBudgetDefault(none).value.startsWith('€10 a film (HARNESS_FAL_BUDGET_EUR), unless the brief says "- fal budget: €N"; Blender films only'), falBudgetDefault(none));
 
   envLocal(`FAL_KEY="${KEY}"\n`);
   const keyed = falSettings(CATALOGUE);
   const keyedRow = falService(keyed);
   check('FAL_KEY in .env.local: key present', keyed.keySet && keyedRow.state === 'key present', keyedRow);
-  check('…the detail names what is on, the prices\' date and the cap', /^12 endpoints on: Tripo H3\.1 text-to-3D \(default\), Tripo v2\.5 image-to-3D \(default\), TRELLIS 2, .*ElevenLabs v4 \(default\), .* · prices checked \d{4}-\d\d-\d\d · €10 a film$/.test(keyedRow.detail ?? ''), keyedRow.detail);
+  check('…the detail names what is on, the prices\' date and the cap', /^14 endpoints on: Tripo H3\.1 text-to-3D \(default\), Tripo v2\.5 image-to-3D \(default\), TRELLIS 2, .*ElevenLabs v4 \(default\), .* · prices checked \d{4}-\d\d-\d\d · €10 a film$/.test(keyedRow.detail ?? ''), keyedRow.detail);
   check('…and never the key\'s value', !JSON.stringify({ keyed, keyedRow, d: falBudgetDefault(keyed) }).includes(KEY));
 
   envLocal(`FAL_KEY=${KEY}\nHARNESS_FAL_ENDPOINTS=fal-ai/trellis-2,tripo3d/h3.1/text-to-3d\nHARNESS_FAL_DEFAULT_3D_IMAGE=fal-ai/trellis-2\nHARNESS_FAL_BUDGET_EUR=80\nHARNESS_FAL_ASK=always\n`);
@@ -83,6 +84,12 @@ async function main(): Promise<void> {
   const hy = falSettings(CATALOGUE);
   check('Hunyuan3D named: never on, the licence words', !hy.endpoints.some((e) => e.id === HUNYUAN) && hy.warnings[0] === `HARNESS_FAL_ENDPOINTS: ${HUNYUAN} stays off: Hunyuan3D's licence does not cover the EU`, hy.warnings);
   check('…the same words as the studio\'s', same(hy.warnings, pyWarnings()), { app: hy.warnings, studio: pyWarnings() });
+
+  envLocal('HARNESS_FAL_ENDPOINTS=hyper3d/rigging\n');
+  const h3d = falSettings(CATALOGUE);
+  check('a list endpoint is on with its parent: hyper3d/rigging brings its stock clips', same(h3d.endpoints.map((e) => [e.id, e.isDefault]), [['hyper3d/rigging', true], ['hyper3d/rigging/animations', false]]) && !h3d.warnings.length, h3d);
+  envLocal('HARNESS_FAL_ENDPOINTS=tripo3d/h3.1/text-to-3d\n');
+  check('…and off without it', !falSettings(CATALOGUE).endpoints.some((e) => e.kind === 'list'), falSettings(CATALOGUE).endpoints);
 
   envLocal('HARNESS_FAL_DEFAULT_VOICE=fal-ai/kokoro/american-english\n');
   const voice = falSettings(CATALOGUE);

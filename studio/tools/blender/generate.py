@@ -1,7 +1,8 @@
 """A character's 3D model, generated on fal.ai in the film's style: the quote and card, then the run after the go.
 
     python tools/blender/generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>)
-                                     [--style <id | path>] [--endpoint <id>] [--go "<the words that cover it>"] [--at <place>]
+                                     [--kind character|creature] [--style <id | path>] [--endpoint <id>]
+                                     [--go "<the words that cover it>"] [--at <place>]
     python tools/blender/generate.py run <film> --quote <QID> [--timeout SECONDS]
 
 quote: the style is the film's frozen one (blender/style.json); --style may name it, never another (a film keeps its
@@ -10,7 +11,8 @@ A film without one (an experiment) needs --style, and its quote's words name the
 ("C01 Baker model · style cute v1"). The endpoint is --endpoint, else the style's modelling.generator when it is on, of
 the right kind and for characters (else a warning), else the settings' default for text-to-3D (--prompt) or image-to-3D
 (--image); an endpoint the catalogue marks "characters": false (TRELLIS 2) is refused. A prompt is assembled from the
-style and the character line, as prompt.py does; an image is a file inside the film. The style's
+style and the character line, as prompt.py does (--kind creature: a four-legged animal for an own rig, #76, rigged
+after by tools/blender/rig_hyper3d.py --template quadruped; with --prompt only); an image is a file inside the film. The style's
 poly_budget and avoid words go to the inputs the endpoint's catalogue style_fields name (Tripo face_limit and
 negative_prompt, TRELLIS decimation_target, Meshy target_polycount); a budget outside the endpoint's range is clamped to
 it, with a warning, and the quote's words name the faces sent ("· 15,000 faces"). The quote is tools/fal/fal.py's
@@ -116,13 +118,16 @@ def pick_endpoint(st, kind, given, s):
     return d, warnings
 
 
-def quote(film, cid, prompt_line=None, image=None, endpoint_id=None, go=None, at=None, style_ref=None):
+def quote(film, cid, prompt_line=None, image=None, endpoint_id=None, go=None, at=None, style_ref=None, kind_of='character'):
     film = os.path.abspath(os.path.expanduser(film))
     folder = _folder(film, cid)
     name = model.cast_name(folder)
     st, chosen = film_style(film, style_ref)
     s = fal.settings()
     kind = '3d-text' if prompt_line is not None else '3d-image'
+    if kind_of != 'character' and image is not None:
+        raise fal.FalError(f'--kind {kind_of} sets the prompt\'s words, and an image has none: draw the picture four-legged '
+                           'and side on instead')
     eid, warnings = pick_endpoint(st, kind, endpoint_id, s)
     ep = fal.endpoint(eid, s)
     if ep['kind'] != kind:
@@ -130,7 +135,7 @@ def quote(film, cid, prompt_line=None, image=None, endpoint_id=None, go=None, at
     if kind == '3d-text':
         if not prompts.clean_description(prompt_line):
             raise fal.FalError('the character line is empty; say who the character is, e.g. "a grumpy baker in an apron"')
-        item = {ep['fields']['prompt']: prompts.assemble(st, prompt_line)}
+        item = {ep['fields']['prompt']: prompts.assemble(st, prompt_line, kind_of)}
     else:
         item = {ep['fields']['image']: {'file': fal.film_file(film, image)}}
     limits, faces, more = style_inputs(ep, st)
@@ -173,6 +178,8 @@ def main():
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument('--prompt', help='the character line (text-to-3D)')
     src.add_argument('--image', help='a picture in the film, from the film folder (image-to-3D)')
+    p.add_argument('--kind', choices=('character', 'creature'), default='character',
+                   help='the prompt\'s words: a person (default) or a four-legged animal, for an own rig (#76; --prompt only)')
     p.add_argument('--style', help='the style: the film\'s frozen one, or any for a film without one (an experiment)')
     p.add_argument('--endpoint')
     p.add_argument('--go', help='the words that cover it (the script lock\'s first model, the owner\'s standing word)')
@@ -185,7 +192,7 @@ def main():
 
     def act():
         if A.command == 'quote':
-            q, warnings = quote(A.film, A.cid, A.prompt, A.image, A.endpoint, A.go, A.at, A.style)
+            q, warnings = quote(A.film, A.cid, A.prompt, A.image, A.endpoint, A.go, A.at, A.style, A.kind)
             for w in warnings:
                 print(f'warning: {w}', file=sys.stderr)
             print(fal.quote_line(q))

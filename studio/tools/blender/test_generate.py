@@ -40,6 +40,16 @@ class Generate(Fal):
                                                   'prompt': prompts.assemble(st, 'a grumpy baker in an apron')})
         self.assertEqual((q['what'], q['label'], q['stage']), ('C01 Anna model · 15,000 faces', 'C01 model v1 source', '2 Characters'))
 
+    def test_creature_prompt(self):
+        code, _, err = self.gen('quote', self.film, '--cid', 'C01', '--prompt', 'a brown dog', '--kind', 'creature')
+        self.assertEqual((code, err), (0, ''))
+        st = styles.load(None, self.film)
+        self.assertEqual(self.quote_file()['items'][0]['input']['prompt'], prompts.assemble(st, 'a brown dog', 'creature'))
+        self.assertTrue(prompts.assemble(st, 'a brown dog', 'creature').endswith(', a brown dog, ' + prompts.CREATURE))
+        code, out, err = self.gen('quote', self.film, '--cid', 'C01', '--image', 'cast/C01-anna/pick.png', '--kind', 'creature')
+        self.assertEqual((code, out), (1, ''))
+        self.assertTrue(err.startswith('--kind creature sets the prompt\'s words, and an image has none'), err)
+
     def test_style_limits_per_endpoint(self):
         for eid, want in ((MESHY, {'target_polycount': 15000}), (TRIPO, {'face_limit': 15000})):
             code, _, err = self.gen('quote', self.film, '--cid', 'C01', '--image', 'cast/C01-anna/pick.png', '--endpoint', eid)

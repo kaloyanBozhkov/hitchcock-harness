@@ -10,14 +10,16 @@ from the studio folder with `.venv/bin/python`.
   `style.py copy [<id>] --film <film> [--replace]`. Later tools read a style with `style.load(id)` or
   `style.load(None, film)`, which returns it complete (every default filled in) or raises `StyleError`.
 - `prompt.py`: the modelling prompt for a model in a style.
-  `prompt.py <id | path> "<description>" [--kind character|prop] [--film <film>] [--json]`.
+  `prompt.py <id | path> "<description>" [--kind character|creature|prop] [--film <film>] [--json]`. A creature (a
+  four-legged animal for an own rig, #76; `generate.py quote --prompt` only, and a bird or a dragon has no words yet) gets "four-legged, standing on all fours, side on, legs apart, full body, plain background"
+  in place of the style's character words, which describe a person in a T-pose.
 - `model.py`: the model records and the film's cast list (Models, below). `model.py check <model.json | v<N> folder | cast.json>`,
   `model.py check --film <film>`, `model.py credits --film <film> [--json]`, `model.py clips <film> <CID> <N>
   [--set <verb>=<action>] [--drop <verb>] [--stride <verb>=<m>] [--loop <verb>=yes|no]` (an own rig's clip table, #76). Later tools read a record with
   `model.load(path)`, which returns it or raises `ModelError`. Library models (Library models, below):
   `model.py new|next|hand-in|check <id>`.
 - `generate.py`: a character's model generated on fal.ai in the film's style (tools/fal/README.md).
-  `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--style <id | path>] [--endpoint <id>] [--go "<words>"]`
+  `generate.py quote <film> --cid C01 (--prompt "<character line>" | --image <film file>) [--kind character|creature] [--style <id | path>] [--endpoint <id>] [--go "<words>"]`
   writes the quote and its go card; after the go, `generate.py run <film> --quote <QID>` puts the file in
   `cast/<CID>-<name>/model/source/` with its receipt and prints the `generated` provenance for `model.json`. The style's
   `poly_budget` and `avoid` words go to the inputs the endpoint takes for them (its catalogue `style_fields`), and the
@@ -45,6 +47,11 @@ from the studio folder with `.venv/bin/python`.
 - `rig_meshy.py`: path D's paid step on fal.ai, `rig_meshy.py quote <film> --cid C01 [--version N] [--go "<words>"]`
   and, after the go, `rig_meshy.py run <film> --quote <QID>`; and the bone map's code (`bonemaps/meshy.json`). Tested
   by `test_rig_meshy.py` and the app's `scripts/blender-rig-meshy-test.ts`, on the fal stand-in.
+- `rig_hyper3d.py`: an own rig's paid rig on fal.ai, Hyper3D (#76): `rig_hyper3d.py clips [--category canine]` lists
+  its stock clips (free), `rig_hyper3d.py quote <film> --cid C02 [--version N] --template quadruped|bird|dragon|kaiju|auto
+  --clip idle=<clip id> [--clip walk=<clip id> ...] [--go "<words>"]` and, after the go, `rig_hyper3d.py run <film>
+  --quote <QID>` (Import, Hyper3D, below). `rig_in.py` writes the file it rigs (a Blender script). Tested by
+  `test_rig_hyper3d.py` and the app's `scripts/blender-rig-hyper3d-test.ts`, on the fal stand-in.
 - `dialogue.py`: a scene's dialogue track, the film's recorded lines at the previz times (Dialogue track, below).
   `dialogue.py --film <film> --id <G> [--take N | --from <take json>] [--json]`. Tested by `test_dialogue.py` and the
   app's `scripts/blender-dialogue-test.ts`.
@@ -66,7 +73,7 @@ from the studio folder with `.venv/bin/python`.
 - `fixtures/face_keys.py`: the shape-key fixture (#89), a Blender script that writes a 1 m chibi as a GLB whose face
   carries oculus and arkit keys (`--set full`) or a few that no face map matches (`--set partial`), for
   `import_model.py`, `rig.py` and `face.py` (Faces, below).
-- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -289,7 +296,7 @@ beauty pass and the Model Workshop do, in later milestones.
 ```
 .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01 \
     --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>] \
-    [--keep-rig] [--own [--clip <verb>=<action> ...] [--stride <verb>=<m> ...]]
+    [--keep-rig] [--own [--clip <verb>=<action> ...] [--stride <verb>=<m> ...] [--lift] [--keep-strays]]
 .venv/bin/python tools/blender/model.py pick <film> <CID> <N>
 .venv/bin/python tools/blender/model.py clips <film> <CID> <N> [--set <verb>=<action>] [--drop <verb>] [--stride <verb>=<m>]
 ```
@@ -495,6 +502,79 @@ The import calls a clip whose seam is past 2 degrees a one-shot. If you mean it 
 | quad `--sink 0.014` imported at 1.70 m | FAIL 1: `walk.lowest` | −0.0399 against the cap −0.03 (uncapped, −0.0765 would pass it) |
 | quad `--sink --seam --unweighted`, then `--loop idle=yes` | FAIL 4: `walk.lowest`, `idle.loop_seam_deg`, `rig.zero_weight`, `idle.lowest` | walk −0.0402; idle seam 10.0 degrees at the Spine; 1 vertex on the exporter's `neutral_bone`; the 10 degree pop also sinks the idle −0.0307 |
 | Khronos Fox, 0.5 m | PASS | lowest: Survey −0.0001, walk −0.0117, run −0.0214 (gait limit −0.0225, 1.1 mm to spare). Walk slide 0.025 mean (0.035 worst, 22 steps); the run has no planted step (WARN). Look 0.57 degrees. Reported past path B's (WARN): p99 2.63, p999 4.71, max 5.83 (the shoulder's body-to-arm edges in the gallop), joint p99 2.66, collapse 0.03 (Tail02; the import guesses a glTF bone's tail, so a distance from the bone is a rough measure) |
+
+**Hyper3D** (#76, story 76e: `rig_hyper3d.py`) rigs a generated animal or creature on fal.ai: Hyper3D Rigging
+(`hyper3d/rigging`, $0.20 a request) makes its skeleton, its weights and up to 10 stock clips, and the result is
+imported as an own rig. Meshy's rigging (path D) is for humanoids only. On fal, a quadruped needs Hyper3D.
+
+```
+.venv/bin/python tools/blender/generate.py quote <film> --cid C02 --prompt "a brown dog" --kind creature
+.venv/bin/python tools/blender/generate.py run <film> --quote <QID>                       # after the go
+.venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C02 \
+    --source C02-h3-1-text-to-3d-1.glb --height 0.6                                         # v1: the mesh, rig null
+.venv/bin/python tools/previz/blender_run.py tools/blender/rig_in.py -- --film <film> --cid C02 --version 1
+.venv/bin/python tools/blender/rig_hyper3d.py clips --category canine                     # the stock clips' ids
+.venv/bin/python tools/blender/rig_hyper3d.py quote <film> --cid C02 --version 1 --template quadruped \
+    --clip idle=<clip id> --clip walk=<clip id> [--go "<the owner's words>"]
+.venv/bin/python tools/blender/rig_hyper3d.py run <film> --quote <QID>                    # after the go
+.venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C02 \
+    --source C02-hyper3d-rig-v1.glb --height 0.6 --own --clip idle=<action> --clip walk=<action>   # v2: the own rig
+```
+
+1. The mesh is a creature's (`--kind creature`: four legs, standing, side on, legs apart, in place of the style's
+   T-pose words). Its plain import has no T-pose, so `checks.proportions` fails. Hyper3D does not need it.
+2. `rig_in.py` writes that version's mesh as `v<N>/hyper3d/<CID>-v<N>-rig-in.glb`. It is glTF binary, +Y up, facing +Z
+   (the kit's -Y), with +X the character's left, as Hyper3D asks. Its textures are in the file and its shape keys are
+   left out. It is refused for a version rigged already.
+3. `rig_hyper3d.py clips` lists Hyper3D's stock clips through fal (`hyper3d/rigging/animations`, free, so there is no
+   card and no row; it needs the key): each one's id, name, category (`canine`, `bird`, `leanhooved`, …), loop and
+   seconds.
+4. `rig_hyper3d.py quote` quotes the rig through the fal client (`tools/fal/README.md`): kind `rig`, stage
+   "2 Characters", label "C02 rig v1 hyper3d". The input is the catalogue's pinned defaults (a GLB, `shell` skinning,
+   looping clips `in_place`), the file, `--template` as `bone_template` and the `--clip` ids as `animation_presets`.
+   The verbs are kept on the quote. The card asks for the go unless `--go` names the owner's words, and over the film's
+   cap it asks anyway. The film's open quotes count against the cap. Refused, one line each: a version rigged
+   already, no rig-in file (it names `rig_in.py`), a Hyper3D rig of vN already in `model/source/` (it names the
+   import), a quote of vN still open, no `idle` clip, more than 10 clips, and a verb or an id given twice.
+5. `rig_hyper3d.py run` is `fal.py run`'s, into `model/source/<CID>-hyper3d-rig-v<N>.glb` (fal's `model_mesh`: the rig
+   with every clip) with its receipt and its `spend.md` row. The receipt's `result` keeps each clip's action name
+   (`animations.*.action_id`). A failed job writes no file, so no version is made. It prints the import: `--own` with
+   `--clip <verb>=<action>`, at vN's height. Hyper3D names each action by its clip id and gives them back in its own
+   order (#96's run: sorted by id), so each verb gets the action named by its id. When the ids do not come back as the
+   actions' names, it gives no `--clip` (the order says nothing) and asks you to name each one on the import, from the
+   receipt's actions. Check them on its `clips.png`, and fix the table with `model.py clips` if needed.
+6. That import makes the own rig. The receipt names vN's rig-in file, so the record keeps vN's provenance (the
+   generated mesh, rule `rig-in`, turn 0), and `rig.paid` comes from the receipt. `clip_check.py` is its gate.
+
+When the file is a paid rigging job's (its receipt beside it: Hyper3D's), the `--own` import does two more things a
+generated creature needs. Any other file gets neither, so the clip check's floor gate sees its clips as they are (the
+76d fixtures still fail on a sunk clip).
+- It drops the small loose pieces away from the body: under 1 % of the vertices and more than 1 % of the largest extent
+  off it, the body measured across every deformed mesh (a WARN, `rig.strays_dropped`). `--keep-strays` keeps them.
+- When the idle clip stands more than 1 mm under the floor, it lifts the root by that much, the same for every clip,
+  and the look's eyes and the box with it (a WARN, `rig.normalise.lift`). The rest pose then stands that much above
+  the floor. `--lift` does this for a file without a receipt.
+
+On the Mac (#96, film `scratch.nosync/m76e/dog`, about €0.37: $0.20 for the mesh, $0.20 for the rig, the list prices;
+what fal billed is not confirmed, since the key has no BILLING scope for `fal.py settle`):
+
+| Step | Result |
+|---|---|
+| Tripo H3.1 dog, `--kind creature`, cute style, 0.6 m | 29,314 triangles. The plain import laid it on its side and left it 45 degrees off -Y: it needed `--up z --turn -45` (#118: a creature's own up and facing rules) |
+| `rig_in.py` | 3.8 MB GLB, +Y up 0 to 0.6 m, the head at +Z, 3 textures |
+| Hyper3D, `quadruped`, clips `canine_000001` idle, `canine_000007` walk, `canine_000002` run | 33 bones (Hips, a spine of 3, a neck, a head, 4 legs with feet and toes, a 4-bone tail). The actions came back named by their ids, sorted by id |
+| `--own` import | Up by the bones, faced by its head bone (agrees with the rig-in's turn), feet the four toe bones, the look on Head; walk stride 0.3946 m. One stray piece dropped (81 vertices, 4.7 cm under the belly); idle stood 2.04 cm under the floor, so the root is lifted 0.0204 m |
+| `clip_check.py` | **PASS** with idle and walk: lowest idle -0.00003, walk -0.0132 (gait limit -0.027); walk slide 0.013 mean, 0.023 worst; drift at most 0.0004; look 0.48 degrees; no unweighted vertex. Reported past path B's: p99 4.24, p999 11.8, max 28.8, joint p99 8.27, collapse 0.37 (Hyper3D's weights) |
+| g_dog's path (`--walk-only`: no wag or sit clip), grey and beauty draft | Builds; the walk plays at 1.6 times its clip (a WARN) |
+
+The run clip (`canine_000002`, "galloping at full speed") sank to -0.0307 against the gait limit of -0.027, even with
+the lift, so it was dropped from the table (`model.py clips --drop run`). The limits stay as they are. The success
+criterion asks for idle and walk only. A gallop can be rigged again later (`canine_000033` is the other one).
+Without the stray piece and the lift, every clip failed: idle -0.0204, walk -0.0411, run -0.0511.
+With the lift and the strays only for a paid rigging job's file (#96 review), v9 of the dog passes the same (its eyes
+lifted to 0.4997 m with the root; the run's action, guessed as a verb of its own, dropped again), and the 76d fixtures
+are as before: the broken quad (`--sink --seam --unweighted`, `--loop idle=yes`) fails its 4, `idle.loop_seam_deg`,
+`idle.lowest`, `rig.zero_weight` and `walk.lowest`, with no lift and no WARN, and the clean quad and the Fox pass.
 
 ### Rigging
 
@@ -1253,7 +1333,7 @@ One of each:
 |---|---|---|
 | `kind` | `rigid_parts` \| `auto_weights` \| `external` \| `own` (**required**) | The rig path (the style's `rig.default` is the one a new model tries first); `external` is path C, the model's own rig mapped onto the kit; `own` (#76) a rig that keeps its skeleton and plays its own clips (`import_model.py --own`), never mapped. #14's identity-transform rule is relaxed for `external` and `own`: their `.blend` holds the `<CID>-root` Empty with the import's matrix N, the armature under it, not applied |
 | `map` | a bone-map id (lower case, digits and hyphens) | **Required** for `external` (`mixamo`, `meshy`, `rigify`, `vrm`, …); with `auto_weights`, the map its weights came through (path D: `meshy`); absent or `null` for `rigid_parts` |
-| `paid` | `null`, or `{service, endpoint, job_id, cost}` as `generated`'s | A paid rigging job: `external`, or `auto_weights` with its `map` (path D, the fal receipt's); never with `rigid_parts` |
+| `paid` | `null`, or `{service, endpoint, job_id, cost}` as `generated`'s | A paid rigging job: `external`, `auto_weights` with its `map` (path D, the fal receipt's), or `own` (Hyper3D's, the import's from the receipt); never with `rigid_parts` |
 | `skinning` | `lbs` \| `dqs` (default `lbs`) | `auto_weights` and `external`: the beauty pass deforms the mesh by a linear blend, or preserving volume (dual quaternions; path C takes it from the file's Armature modifier); never with `rigid_parts` |
 | `armature` | the armature's name in the `.blend` | **Required** for `external` (`<CID>-rig`, path C writes it) and `own` (`<CID>-rig`, the import writes it); never with the kit's own kinds |
 | `root` | a bone of `armature` | **Required** for `own`: the bone that carries the body (the facts' hips, the root motion's) |
