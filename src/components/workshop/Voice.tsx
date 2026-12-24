@@ -119,23 +119,17 @@ export function roundUnderWay(view: WorkshopView): { state: 'asked' | 'priced' |
   return asked && { state: 'asked', words: `Alma was asked for voices at ${new Date(asked.at).toTimeString().slice(0, 5)}. Their price shows at the top of this page first; nothing is paid before your yes.` };
 }
 
-const ROW = 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border border-edge-strong bg-panel px-4 py-3 text-[13px] leading-normal';
-/** What waits at the top of the page of the character's voices, as rows of its waiting area: voices to hear, and an ask that
- *  nothing has come of yet. A price, and voices being made, are the paid jobs' own rows there. Undefined with neither. */
-export function voiceRows(view: WorkshopView, onHear: () => void): React.ReactNode {
+/** New voices to hear, as a row of the waiting area at the top of the page; undefined with none. A price and voices being
+ *  made are the paid jobs' own rows there. */
+export function voiceRow(view: WorkshopView, onHear: () => void): React.ReactNode {
   const ready = view.voice?.ready;
-  const asked = roundUnderWay(view)?.state === 'asked' ? view.voice?.asked : undefined;
-  if (view.discarded || (!ready && !asked)) return undefined;
+  if (view.discarded || !ready) return undefined;
+  const one = ready.n === 1;
   return (
-    <>
-      {ready && (
-        <div data-voices-ready={ready.round} className={ROW}>
-          <span className="flex min-w-0 flex-[1_1_220px] items-center gap-2"><span aria-hidden="true" className="box-border size-[7px] flex-none rounded-full border-[1.5px] border-ink bg-bg" /><span className="font-medium">{voicesWords(ready.n)} {ready.n === 1 ? 'is' : 'are'} ready to hear</span></span>
-          <Btn onClick={onHear}>Hear {ready.n === 1 ? 'it' : 'them'}</Btn>
-        </div>
-      )}
-      {asked && <div data-voices-asked={asked.round} className={ROW}><span className="text-sub">Alma was asked for voices at {new Date(asked.at).toTimeString().slice(0, 5)}. Their price shows here first.</span></div>}
-    </>
+    <div data-voices-ready={ready.round} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border border-edge-strong bg-panel px-4 py-3 text-[13px] leading-normal">
+      <span className="flex min-w-0 flex-[1_1_220px] items-center gap-2"><span aria-hidden="true" className="box-border size-[7px] flex-none rounded-full border-[1.5px] border-ink bg-bg" /><span className="font-medium">{voicesWords(ready.n)} {one ? 'is' : 'are'} ready to hear</span></span>
+      <Btn onClick={onHear}>Hear {one ? 'it' : 'them'}</Btn>
+    </div>
   );
 }
 

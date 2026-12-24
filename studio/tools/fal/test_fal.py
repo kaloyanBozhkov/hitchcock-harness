@@ -1178,8 +1178,21 @@ class Bench(Fal):
         inp = self.put('input.json', {'image_url': {'file': 'cast/C01-anna/pick.png'}})
         other = self.fal('quote', self.film, '--endpoint', TRIPO, '--input', inp, '--for', 'C02', '--kind', 'model', '--what', 'x', '--stage', 'y', '--go', 'the script lock')
         self.assertTrue(other[1].endswith('run it now\n'), other)
+        self.assertEqual(self.quote_file('C01-model-3')['lost'], 'C01-model-1')
         self.answer('GO-FAL-C01-model-3', True)
         self.assertTrue(self.quote('--go', 'the script lock')[1].endswith('run it now\n'))
+
+    def test_a_number_that_was_sent_is_never_used_again(self):
+        """The quote and its card deleted, its claim left: the next quote has the next number, and nothing false is written"""
+        self.quote('--go', 'the script lock')
+        self.assertEqual(self.run_quote()[0], 0)
+        rows = self.fal_rows()
+        os.remove(os.path.join(self.film, 'fal', 'quotes', 'C01-model-1.json'))
+        d = self.cards()
+        with open(os.path.join(self.film, 'review', 'cards.json'), 'w', encoding='utf-8') as fh:
+            json.dump({**d, 'sections': []}, fh)
+        self.assertTrue(self.quote('--go', 'the script lock')[1].startswith('quote C01-model-2: '))
+        self.assertEqual((self.fal_rows(), self.quote_file('C01-model-2')['jobs'][0]['state']), (rows, 'quoted'))
 
     def quote_in(self, film, n):
         with open(os.path.join(film, 'fal', 'quotes', f'C01-model-{n}.json'), encoding='utf-8') as fh:

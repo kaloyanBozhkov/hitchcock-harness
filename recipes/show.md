@@ -392,13 +392,13 @@ What reaches you from it, each with what to do in its text:
 
 - `<harness-action kind="new-model" model="<id>" name="…"/>`: the model and its bench are made; send the Modeler for round 1, by the name the message gives (`modeler · <name> · <id>`: the page finds its job by it). For one that starts generated, quote it first and send nobody; for one that starts from a file, make that ready first (the model recipe, "A generated start", "A start from a file").
 - `<harness-action kind="model-go" model="<id>" name="…" quote="C01-model-1"/>`: the user pressed yes on that quote's price on the model's page. The app has written it on the card. Run the command the message gives, for that quote and no other.
-- `<harness-action kind="model-no-go" …/>`: they pressed Not now. Nothing was paid; ask what they want instead.
+- `<harness-action kind="model-no-go" …/>`: they said no to the price. Nothing was paid; ask what they want instead.
 - `<harness-action kind="model-notes" model="<id>" name="…" v="1" round="2"/>`: the user's notes on v1; send the Modeler for round 2.
 - `<harness-action kind="model-again" …/>`: a round is open and nobody is at work on it. Say first what the last report needs from the user, if anything.
 - `<harness-action kind="model-voices" model="<id>" name="…" round="r1"/>`: the user wants voices to choose from (A character's voice, below).
 - `<harness-action kind="model-discarded" …/>`: stop its Modeler; delete nothing.
 
-A model's paid jobs (a generated model, a bought rig, a round of voices) are quoted in its bench, and the page shows each price by itself, with a yes and a "Not now". Those are the only answers: you never write one on a bench's card, and a yes in the thread is none. Say where the button is.
+A model's paid jobs (a generated model, a bought rig, a round of voices) are quoted in its bench, and the page shows each price by itself, with a yes and a no, and what became of each one they said yes to. Those are the only answers: you never write one on a bench's card, and a yes in the thread is none. Say where the button is. The message of a yes can come twice, when they press "Tell Alma again": running the same quote again pays for nothing twice.
 
 **A character's voice.** A character can have a default voice, which every film that casts it gets. The user chooses it on the model's page, from a round of voices made there, from the library, or from the ones it had before.
 

@@ -13,7 +13,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -354,7 +354,7 @@ async function main(): Promise<void> {
   if (existsSync(real)) {
     check('the recipe is here: nothing in the way of a new model', blockedWhy() === undefined && (await workshopList()).blocked === undefined);
     const text = readFileSync(real, 'utf8');
-    check('…it names the job as the app looks for it', text.includes('`modeler · <name> · <id>`') && (await workshopView(id))!.jobs[0] === `modeler · Grumpy Baker · ${id}`);
+    check('…it names the job as the app looks for it', text.includes('`modeler · <name> · <id>`') && (await workshopView(id))!.modelers[0] === `modeler · Grumpy Baker · ${id}`);
     const styles = (await workshopList()).styles;
     check('…the studio\'s heights are read for both shipped styles', ['blocky', 'cute'].every((s) => styles.find((x) => x.id === s)?.heights), styles);
     const pressed = await scoped(() => list.POST(new Request('http://localhost:8800/api/workshop', { method: 'POST', body: JSON.stringify({ ...form, name: 'Switched on' }), headers: PAGE })));
@@ -402,7 +402,7 @@ async function main(): Promise<void> {
 
   // ---- the Modeler's job, and a broken model
   put(path.join(models, 'grumpy-baker-9', 'meta.json'), { ...meta(), id: 'grumpy-baker-9' });
-  check('the Modeler\'s job is told by the id, and by the name alone only while one model has it', v.jobs.join('|') === 'modeler · Grumpy Baker · grumpy-baker|modeler · Grumpy Baker' && (await workshopView(id))!.jobs.join('|') === 'modeler · Grumpy Baker · grumpy-baker');
+  check('the Modeler\'s job is told by the id, and by the name alone only while one model has it', v.modelers.join('|') === 'modeler · Grumpy Baker · grumpy-baker|modeler · Grumpy Baker' && (await workshopView(id))!.modelers.join('|') === 'modeler · Grumpy Baker · grumpy-baker');
   const { at: _at, ...noTime } = meta().rounds[0];
   void _at;
   put(path.join(models, 'grumpy-baker-9', 'meta.json'), { ...meta(), id: 'grumpy-baker-9', rounds: [noTime] });
@@ -430,9 +430,36 @@ async function main(): Promise<void> {
   const anna = await newModel(parseNewModel({ ...theirs, attachments: ['20261224-100000-anna.glb', '20261224-100001-scarf.png'] }), recipe);
   let words = await heard(sentSoFar + 1);
   const annaFile = path.join(models, 'anna', 'source', 'anna.glb');
-  check('from a file: a copy of it is in source/, round 1 says so, and it is free', anna.view.start === 'refine' && readFileSync(annaFile, 'utf8') === 'their glb' && anna.view.paid.length === 0);
+  check('from a file: a copy of it is in source/, round 1 says so, and it is free', anna.view.start === 'refine' && readFileSync(annaFile, 'utf8') === 'their glb' && anna.view.jobs.prices.length === 0 && anna.view.jobs.spent === 0 && anna.view.jobs.cap === 10);
   check('…Alma makes it ready first: its path, where it is from in their words, the picture apart, then the Modeler', words.includes(`The file it starts from is ${annaFile}`) && words.includes('“I made it in Blockbench”') && words.includes('"A start from a file"') && words.includes('`modeler · Anna · anna`')
     && words.includes(`attached reference pictures or files, in the model's source/: ${path.join(models, 'anna', 'source', 'scarf.png')}.`), words);
+
+  check('…and kept in the model, for a message that is lost and for model.py base', JSON.stringify(json(path.join(models, 'anna', 'start.json'))) === JSON.stringify({ file: annaFile, from: 'I made it in Blockbench' }));
+  sentSoFar = told().length;
+  await askAgain('anna', recipe);
+  words = await heard(sentSoFar + 1);
+  check('…Ask Alma to go on says the file and where it is from once more', words.includes(annaFile) && words.includes('“I made it in Blockbench”') && words.includes('"A start from a file"'), words);
+  py('base', 'anna', '--from', annaFile);
+  check('…and base writes the words into the provenance', json<{ base: { provenance: { from?: string } } }>(path.join(models, 'anna', 'bench', 'cast', 'C01-anna', 'model', 'source', 'anna-base.json')).base.provenance.from === 'I made it in Blockbench');
+  const stuck = put(path.join(harness, 'uploads', '.new', 'form-0003', '20261224-100000-bert.glb'), 'glb');
+  chmodSync(stuck, 0o000);
+  sentSoFar = told().length;
+  await newModel(parseNewModel({ ...theirs, name: 'Bert', pending: 'form-0003', attachments: ['20261224-100000-bert.glb'] }), recipe);
+  words = await heard(sentSoFar + 1);
+  chmodSync(stuck, 0o600);
+  check('a file that could not be put into source/: where it is and where it is from are said all the same, and kept', words.includes(`The file it starts from is ${stuck}`) && words.includes('could not be put into') && words.includes('“I made it in Blockbench”') && json<{ file: string }>(path.join(models, 'bert', 'start.json')).file === stuck, words);
+
+  // ---- names in another alphabet
+  const { latin, LATIN } = await import('../src/lib/latin');
+  check('letters in Latin: Cyrillic, typed or taken apart as the Mac does, Greek, accents; one with no such letter goes', latin('Мой пекарь') === 'Moy pekar' && latin('Йордан Щърбев'.normalize('NFD')) === 'Yordan Shtarbev' && latin('Кръстьо') === 'Krastyo' && latin('Ψαράς Zoë Łódź') === 'Psaras Zoe Lodz' && latin('Grumpy baker 2') === 'Grumpy baker 2');
+  const table = spawnSync(pythonBin(), ['-c', 'import json, sys; sys.path.insert(0, sys.argv[1]); import model; print(json.dumps([model.LATIN, model.latin("Мой ПЕКАРЬ Щ Zoë 面")]))', path.join(STUDIO, 'tools', 'blender')], { encoding: 'utf8' });
+  check('…the same letters in model.py', JSON.stringify(JSON.parse(table.stdout)) === JSON.stringify([LATIN, latin('Мой ПЕКАРЬ Щ Zoë 面')]), table.stderr);
+  const pekar = await newModel(parseNewModel({ ...form, name: 'Мой пекарь' }), recipe);
+  check('a character named in Cyrillic: its folder in plain letters, its own name on every page', pekar.view.id === 'moy-pekar' && pekar.view.name === 'Мой пекарь' && 'MOY_PEKAR' in json<{ cast: object }>(path.join(models, 'moy-pekar', 'bench', 'previz', 'film.json')).cast && /^ok: moy-pekar Мой пекарь/.test(py('check', 'moy-pekar')));
+  const zh = await newModel(parseNewModel({ ...form, name: '面包师' }), recipe);
+  check('…in letters with no Latin ones: a folder all the same', zh.view.id === 'model' && zh.view.name === '面包师');
+  const { saveUpload } = await import('../src/server/uploads');
+  check('…an attached file keeps its name in plain letters', /-moy-pekar-2\.glb$/.test((await saveUpload('.new/form-0004', 'Мой пекарь (2).GLB', '', new Uint8Array([1]))).file));
 
   // ---- a generated start: nothing before the owner's press on its price
   const { generateStart } = await import('../src/server/workshop/view');
@@ -455,30 +482,39 @@ async function main(): Promise<void> {
   const quoted = generate('quote', bench, '--cid', 'C01', '--prompt', 'a cook with a flat cap', '--go', 'they said yes in the chat');
   check('…generate.py quotes it in the bench, and waits, whatever its command says covers it', quoted.status === 0 && quoted.stdout.includes('waits for the go on GO-FAL-C01-model-1'), [quoted.stdout, quoted.stderr]);
   const cookView = (await workshopView('cook'))!;
-  const [job] = cookView.paid;
-  check('the price is on the model\'s page, with what it buys and what the model has spent', cookView.paid.length === 1 && job.quote === 'C01-model-1' && job.kind === 'model' && job.service === listed('3d-text').label && Math.abs(job.eur - starts.text!.eur) < 0.001
-    && !!job.words?.includes('a cook with a flat cap') && job.budget.spent === 0 && job.budget.cap === 10 && !job.budget.over && (await workshopList()).models.find((m) => m.id === 'cook')?.paid === 1, job);
-  await refused('Ask Alma to go on, while the price waits', () => askAgain('cook', recipe), 409, 'It waits for your go');
+  const [job] = cookView.jobs.prices;
+  check('the price is on the model\'s page, with what it buys and what the model has spent', cookView.jobs.prices.length === 1 && job.quote === 'C01-model-1' && job.kind === 'model' && job.service === listed('3d-text').label && Math.abs(job.eur - starts.text!.eur) < 0.001
+    && !!job.words?.includes('a cook with a flat cap') && job.budget.spent === 0 && job.budget.cap === 10 && !job.budget.over && (await workshopList()).models.find((m) => m.id === 'cook')?.paid?.n === 1, job);
+  await refused('Ask Alma to go on, while the price waits', () => askAgain('cook', recipe), 409, 'It waits for your yes or no');
   const cards = path.join(bench, 'review', 'cards.json');
   const cardOf = () => json<{ sections: { cards: { id: string; answer?: unknown }[] }[] }>(cards).sections[0].cards[0];
   type Go = Parameters<typeof press>[1];
   const go = (body: object, headers?: Record<string, string>, model = 'cook') => press('go', body as Go, headers, model);
   sentSoFar = told().length;
   const logged = log().length;
+  const sentDir = path.join(bench, 'fal', 'sent');
+  mkdirSync(sentDir, { recursive: true });
+  const claim = put(path.join(sentDir, 'C01-model-1.1'), '');
+  generate('quote', bench, '--cid', 'C01', '--prompt', 'a cook again');
+  const warned = (await workshopView('cook'))!.jobs.prices;
+  check('a job that may have been paid for and lost: the next price says so, and the first has no such words', warned.length === 2 && warned[1].quote === 'C01-model-2' && warned[1].lost === 'C01-model-1' && warned[0].lost === undefined, warned.map((x) => [x.quote, x.lost]));
+  rmSync(claim);
+  rmSync(path.join(bench, 'fal', 'quotes', 'C01-model-2.json'));
+  { const d = json<{ sections: { cards: { id: string }[] }[] }>(path.join(bench, 'review', 'cards.json')); d.sections[0].cards = d.sections[0].cards.filter((c) => c.id !== 'GO-FAL-C01-model-2'); put(path.join(bench, 'review', 'cards.json'), d); }
   const asked = { card: job.card, sum: job.sum, yes: true };
   check('a go that is no click: 403, logged, nothing on the card', (await go(asked, {})).status === 403 && cardOf().answer === undefined && log().length === logged + 1 && log().at(-1)!.what === 'job' && log().at(-1)!.decision === 'refused');
   check('…for something else than the page showed, or for no such job: refused', (await go({ ...asked, sum: `sha256:${'0'.repeat(64)}` })).status === 409 && (await go({ ...asked, sum: undefined })).status === 409 && (await go({ ...asked, card: 'GO-FAL-C01-model-9' })).status === 404 && (await go({ yes: true })).status === 404 && cardOf().answer === undefined);
   const quoteFile = path.join(bench, 'fal', 'quotes', 'C01-model-1.json');
   const quotedText = readFileSync(quoteFile, 'utf8');
   type Q = { price: Record<string, unknown>; items: { input: Record<string, unknown> }[]; sealed: string; card: string };
-  const changedQuote = async (change: (q: Q) => void) => { const q = JSON.parse(quotedText) as Q; change(q); writeFileSync(quoteFile, JSON.stringify(q)); const r = [(await workshopView('cook'))!.paid.length, (await go(asked)).status]; writeFileSync(quoteFile, quotedText); return r.join(); };
+  const changedQuote = async (change: (q: Q) => void) => { const q = JSON.parse(quotedText) as Q; change(q); writeFileSync(quoteFile, JSON.stringify(q)); const r = [(await workshopView('cook'))!.jobs.prices.length, (await go(asked)).status]; writeFileSync(quoteFile, quotedText); return r.join(); };
   check('…for a quote changed since it was asked, its price, its words or the text the page reads: not shown, and the press refused, nothing on the card', (await changedQuote((q) => { q.price.eur = 5; })) === '0,409'
     && (await changedQuote((q) => { q.items[0].input.prompt = 'x'.repeat(4000); })) === '0,409' && (await changedQuote((q) => { q.sealed = q.sealed.replace('flat cap', 'tall hat'); q.items[0].input.prompt = String(q.items[0].input.prompt).replace('flat cap', 'tall hat'); })) === '0,409'
     && (await changedQuote((q) => { q.card = 'GO-FAL-C01-model-2'; })) === '0,409' && cardOf().answer === undefined);
   const spend = path.join(bench, 'spend.md');
   const unspent = readFileSync(spend, 'utf8');
   writeFileSync(spend, `${unspent}| 2026-12-24 | 2 Characters | fal.ai · Tripo | abc | 1 request | $10.60 | $10.60 (€9.90) | x | y | z |\n| 2026-12-24 | 5 | Higgsfield | abc | 1 | 1 | $50 | x | y | z |\n`);
-  const late = (await workshopView('cook'))!.paid[0];
+  const late = (await workshopView('cook'))!.jobs.prices[0];
   const past = await go(asked);
   check('…once it would take the model past its limit, though its price did not say so: the page shows what is spent now, the yes is refused', late.budget.spent === 9.9 && late.budget.over && !late.budget.said && past.status === 409 && (past.body.error ?? '').includes('past its limit') && cardOf().answer === undefined, [late, past]);
   writeFileSync(spend, unspent);
@@ -486,15 +522,43 @@ async function main(): Promise<void> {
   writeFileSync(elsewhere, readFileSync(cards));
   rmSync(cards);
   symlinkSync(elsewhere, cards);
-  check('…on a cards file that is a link out of the model: not a job of it', (await workshopView('cook'))!.paid.length === 0 && (await go(asked)).status === 404);
+  check('…on a cards file that is a link out of the model: not a job of it', (await workshopView('cook'))!.jobs.prices.length === 0 && (await go(asked)).status === 404);
   rmSync(cards);
   writeFileSync(cards, readFileSync(elsewhere));
   check('…and the tool still waits', generate('run', bench, '--quote', 'C01-model-1').status === 3 && told().length === sentSoFar);
   const yes = await go(asked);
   words = await heard(sentSoFar + 1);
-  check('the go: written on the card, logged, off the page', yes.status === 200 && cardOf().answer === true && yes.body.view?.paid.length === 0 && log().at(-1)!.what === 'job' && log().at(-1)!.decision === 'clicked' && log().at(-1)!.quote === 'C01-model-1' && log().at(-1)!.sum === job.sum && log().at(-1)!.yes === true, yes);
+  check('the go: written on the card, logged, off the page', yes.status === 200 && cardOf().answer === true && yes.body.view?.jobs.prices.length === 0 && log().at(-1)!.what === 'job' && log().at(-1)!.decision === 'clicked' && log().at(-1)!.quote === 'C01-model-1' && log().at(-1)!.sum === job.sum && log().at(-1)!.yes === true, yes);
   check('…Alma is told to run that one quote, then to send the Modeler', words.includes(`generate.py run "${bench}" --quote C01-model-1`) && /model-go/.test(words) && words.includes('for this one quote') && words.includes('`modeler · Cook · cook`'), words);
   const pressLog = readFileSync(approvalsLog(), 'utf8');
+  // ---- after the yes: what became of it, from the quote's own file and what a run leaves
+  const jobLines = async () => (await workshopView('cook'))!.jobs.answered.map((j) => [j.quote, j.state, j.why ?? ''].join(' · '));
+  const given = (await workshopView('cook'))!.jobs.answered[0];
+  check('a job said yes to stays as a line, with when: given, and not sent yet', given.state === 'given' && given.eur === job.eur && given.at === log().at(-1)!.at && given.service === job.service, given);
+  sentSoFar = told().length;
+  const again1 = await press('tell', { card: job.card } as Go, undefined, 'cook');
+  check('Tell Alma again: the same message once more, and nothing else written', again1.status === 200 && (await heard(sentSoFar + 1)) === words && cardOf().answer === true && (await press('tell', { card: 'GO-FAL-C01-model-9' } as Go, undefined, 'cook')).status === 409);
+  const afterYes = readFileSync(quoteFile, 'utf8');
+  type Run = { jobs: Record<string, unknown>[]; price: Record<string, unknown> };
+  const states: string[] = [];
+  const asRun = async (change: (q: Run) => void) => { const q = JSON.parse(afterYes) as Run; change(q); writeFileSync(quoteFile, JSON.stringify(q)); states.push((await jobLines()).join()); writeFileSync(quoteFile, afterYes); };
+  await asRun((q) => { q.jobs[0].state = 'submitted'; });
+  await asRun((q) => { q.jobs[0].state = 'done'; q.jobs[0].finished = '2026-12-24T10:00:00Z'; });
+  await asRun((q) => { Object.assign(q.jobs[0], { state: 'failed', error_type: 'x', error: 'no mesh' }); });
+  await asRun((q) => { Object.assign(q.jobs[0], { state: 'failed', error_type: 'service_unavailable', error: 'x' }); });
+  await asRun((q) => { q.jobs[0].state = 'unknown'; });
+  await asRun((q) => { q.price.eur = 5; });
+  check('…being made, made, failed in plain words, nobody knows, changed after the yes', JSON.stringify(states) === JSON.stringify(['C01-model-1 · making · ', 'C01-model-1 · done · ', 'C01-model-1 · failed · fal.ai said: no mesh', 'C01-model-1 · failed · The service was too busy.',
+    'C01-model-1 · unknown · ', 'C01-model-1 · changed · It changed after your yes, so it will not run.']), states);
+  put(claim, '');
+  const going = await jobLines();
+  utimesSync(claim, 1, 1);
+  const gone = (await workshopView('cook'))!.jobs;
+  rmSync(claim);
+  check('…a request that a command took a moment ago is being made; one from long ago is lost, and counted as spent before the tools write it down', going.join().includes('making') && gone.answered[0].state === 'unknown' && Math.abs(gone.spent - job.eur) < 0.001, [going, gone]);
+  writeFileSync(spend, `${unspent}| 2026-12-24 | 2 Characters | fal.ai · Tripo | abc | 1 request | $10.60 | $10.60 (€9.90) | x | y | z |\n`);
+  check('…one that would now go past the limit says why it will not run', (await jobLines()).join().includes('given · It would now take the model past its limit'));
+  writeFileSync(spend, unspent);
   check('…now the tool may run it: only the key is missing', generate('run', bench, '--quote', 'C01-model-1').status === 4);
   writeFileSync(approvalsLog(), pressLog.split('\n').filter((l) => !l.includes('"what":"job"')).join('\n'));
   const unpressed = generate('run', bench, '--quote', 'C01-model-1');
@@ -508,15 +572,16 @@ async function main(): Promise<void> {
   check('Ask Alma to go on after the go: run what has it, or send the Modeler, or quote', words.includes('a quote with the go and no file yet is run') && words.includes('`modeler · Cook · cook`') && words.includes('"A generated start"'), words);
   generate('quote', bench, '--cid', 'C01', '--prompt', 'a cook with a tall hat');
   sentSoFar = told().length;
-  const second = (await workshopView('cook'))!.paid[0];
+  const second = (await workshopView('cook'))!.jobs.prices[0];
+  check('…a try after it waits beside what became of the first', (await jobLines()).length === 1 && (await workshopView('cook'))!.jobs.prices.length === 1);
   const no = await go({ card: second.card, sum: second.sum, yes: false });
   words = await heard(sentSoFar + 1);
-  check('Not now: the card is closed without a go, the tool will not run it, and Alma asks what instead', no.status === 200 && second.quote === 'C01-model-2' && (cardOf().answer as { option?: string }).option === 'no' && generate('run', bench, '--quote', 'C01-model-2').status === 3
+  check('No: the card is closed without a go, the tool will not run it, and Alma asks what instead', no.status === 200 && second.quote === 'C01-model-2' && (cardOf().answer as { option?: string }).option === 'no' && generate('run', bench, '--quote', 'C01-model-2').status === 3
     && /model-no-go/.test(words) && words.includes('Do not quote it again by yourself'), [no, words]);
   generate('quote', bench, '--cid', 'C01', '--prompt', 'a third');
   await discard('cook', true);
-  check('a discarded model asks for nothing', (await workshopView('cook'))!.paid.length === 0);
-  for (const x of ['anna', 'cook']) rmSync(path.join(models, x), { recursive: true });
+  check('a discarded model asks for nothing', (await workshopView('cook'))!.jobs.prices.length === 0);
+  for (const x of ['anna', 'bert', 'moy-pekar', 'model', 'cook']) rmSync(path.join(models, x), { recursive: true });
 
   // ---- the presses in the chat
   const label = (t: string) => { const a = parseHarnessAction(t); return a && actionLabel(a); };

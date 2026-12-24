@@ -8,7 +8,7 @@ publish, #114).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_model.py [-v]
 Each case works in a tiny film or library of its own under the studio's scratch.nosync/ (no network, no spend); the
 folder is removed after."""
-import copy, json, os, shutil, subprocess, sys, tempfile, unittest
+import copy, json, os, shutil, subprocess, sys, tempfile, unicodedata, unittest
 from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1483,7 +1483,7 @@ class TestBench(Library):
              'or an .obj keeps its colours in other files: export it as .glb\n'),
             ((self.write(os.path.join(self.d, 'other', 'My-Anna-2.glb'), 'another'),), 1, f'refused: {self.MODEL_DIR}/source/My-Anna-2.glb is there '
              'already, with other content; copy the file under another name and give that\n'),
-            ((self.write(os.path.join(self.d, f'{self.ID}-work.blend'), 'theirs'),), 1, None),
+            ((self.write(os.path.join(self.d, 'nothing.glb'), ''),), 1, 'refused: nothing.glb is empty\n'),
         ]
         for args, code, said in cases:
             with self.subTest(args):
@@ -1502,6 +1502,68 @@ class TestBench(Library):
         self.sheet(1)
         self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
         self.assertEqual(self.run_tool('base', self.ID, '--from', theirs), (1, '', 'refused: v1 is handed in already and waits for the owner\'s review\n'))
+
+    def test_base_names_a_file_in_plain_letters(self):
+        """Cyrillic, as it is typed and as the Mac writes it apart, Greek, accents; a script with no Latin letters; and a name like the
+        Modeler's own files, which would be taken for them"""
+        self.new()
+        self.bench()
+        for given, name in (('Мой пекарь (2).GLB', 'Moy-pekar-2.glb'), (unicodedata.normalize('NFD', 'Йордан Щърбев.glb'), 'Yordan-Shtarbev.glb'), ('Кръстьо.glb', 'Krastyo.glb'),
+                            ('Ψαράς Zoë.fbx', 'Psaras-Zoe.fbx'), ('面包师.blend', 'model.blend'), (f'{self.ID}-built-r1.blend', f'start-{self.ID}-built-r1.blend'),
+                            (f'{self.ID}-work.blend', f'start-{self.ID}-work.blend'), (f'{self.ID}-builtin.glb', f'{self.ID}-builtin.glb')):
+            with self.subTest(given):
+                code, out, err = self.run_tool('base', self.ID, '--from', self.write(os.path.join(self.d, 'theirs', given), given))
+                self.assertEqual((code, os.path.basename(out.split('\n')[0]), err), (0, name, ''))
+                self.assertEqual(self.based()['base'], {'ref': f'source/{name}', 'provenance': {'kind': 'user', 'file': name}})
+
+    def test_base_keeps_where_the_user_said_it_is_from(self):
+        """start.json, the app's: for the file it names, in source/ or where the app kept it, and for no other"""
+        self.new()
+        self.bench()
+        put, start = self.write(os.path.join(self.folder, 'source', 'anna.glb'), 'glb'), os.path.join(self.folder, 'start.json')
+        kept, other = (self.write(os.path.join(self.d, x, x + '.glb'), x) for x in ('kept', 'other'))
+        for file, path, said in (('/Users/k/library/models/grumpy-baker/source/anna.glb', put, True), (kept, kept, True), (put, other, False)):
+            self.write(start, {'file': file, 'from': 'Я сам го направих'})
+            self.assertEqual(self.run_tool('base', self.ID, '--from', path)[0], 0)
+            self.assertEqual(self.based()['base']['provenance'].get('from'), 'Я сам го направих' if said else None, path)
+        self.write(start, {'file': put, 'from': 'mine'})
+        self.run_tool('base', self.ID, '--from', put, '--provenance', '{"kind": "user", "from": "Jo made it for me"}')
+        self.assertEqual(self.based()['base']['provenance'], {'from': 'Jo made it for me', 'kind': 'user', 'file': 'anna.glb'})
+        self.run_tool('base', self.ID, '--from', put, '--provenance', json.dumps(CC_BY))
+        self.assertEqual(self.based()['base']['provenance'], CC_BY)
+        self.write(start, '[]')
+        self.assertEqual(self.run_tool('base', self.ID, '--from', put)[0], 0)
+        self.assertEqual(self.run_tool('check', self.ID)[0], 0)
+
+    def test_a_file_that_changes_while_it_is_copied(self):
+        """base and publish: the source rewritten during the copy, and right after it: refused, and nothing is left"""
+        self.new()
+        self.bench()
+        theirs, copyfile = self.write(os.path.join(self.d, 'theirs.glb'), 'a' * 100), shutil.copyfile
+
+        def rewritten(first):
+            def copy_(a, b, **kw):
+                if not os.fspath(a).endswith('.glb'):
+                    return copyfile(a, b, **kw)
+                if first: self.write(a, 'b' * 100)
+                copyfile(a, b, **kw)
+                if not first: self.write(a, 'b' * 100)
+            return mock.patch.object(model.shutil, 'copyfile', copy_)
+        for first in (True, False):
+            self.write(theirs, 'a' * 100)
+            before = tree(self.folder)
+            with rewritten(first), self.assertRaisesRegex(model.ModelError, '^refused: theirs.glb changed while it was being copied'):
+                model.base_from(self.folder, theirs)
+            self.assertEqual(tree(self.folder), before)
+        self.bench_version(1, provenance=GENERATED)
+        for first in (True, False):
+            path = self.imported(1, 'C01-tripo-1.glb', 'glb')
+            before = {k: v for k, v in tree(self.folder).items() if not k.endswith('C01-tripo-1.glb')}
+            with rewritten(first), self.assertRaisesRegex(model.ModelError, '^refused: C01-tripo-1.glb changed while it was being copied'):
+                model.publish_bench(self.folder, 1)
+            self.assertEqual({k: v for k, v in tree(self.folder).items() if not k.endswith('C01-tripo-1.glb')}, before)
+            self.assertFalse(os.path.exists(os.path.join(self.folder, 'source', 'C01-tripo-1.glb')))
+            os.remove(path)
 
     def test_base_from_a_generated_file(self):
         """A generated file changed by hand, and one another model's bench paid for: built on a generated model, with its cost and

@@ -128,5 +128,9 @@ export async function press(url: string, body: object = {}, tells = false): Prom
   }
 }
 
+/** The same for a yes or a no to a price, whose line at the top of the page has a button of its own. */
+export const untoldJobWords = (why: string, yes: boolean): string => (yes
+  ? `Your yes is saved, but Alma did not get the message (${why}). Nothing is made or paid until she does: press “Tell Alma again” below.`
+  : `Your no is saved and nothing was paid, but Alma did not get the message (${why}). Tell her in the thread what you want instead.`);
 /** Alma did not get a message a button sent: what was done holds, and how to go on. */
 export const untoldWords = (why: string): string => `It is saved, but Alma did not get the message (${why}). Press “Ask Alma to go on” on the model’s page to send it again.`;

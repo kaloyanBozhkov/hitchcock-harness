@@ -126,7 +126,7 @@ such version; base: no such model, version or file; publish: no bench, or no suc
 The schema is built with tools/blender/schema.py, its style words from style.py.
 Standard library only. Tested by tools/blender/test_model.py (and test_review_sheet.py) and the app's scripts/blender-model-test.ts and
 scripts/library-model-test.ts (with src/server/library/models.ts, the app's side of library models)."""
-import argparse, datetime, glob, hashlib, json, math, os, re, shutil, sys
+import argparse, datetime, glob, hashlib, json, math, os, re, shutil, sys, unicodedata
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1707,6 +1707,11 @@ def _refuse_unless_open(state):
 # unchanged. It is never a version, never cast and never listed; publish copies a finished bench version into the
 # model's open version.
 BENCH, BENCH_CID = 'bench', 'C01'
+_LATIN = ('а a б b в v г g д d е e ж zh з z и i й y к k л l м m н n о o п p р r с s т t у u ф f х h ц ts ч ch ш sh щ sht ъ a ю yu я ya '
+          'ё yo ы y э e і i ї yi є ye ґ g ў u ј j љ lj њ nj ћ c ђ dj џ dz ѓ g ќ k ѕ dz '
+          'α a β v γ g δ d ε e ζ z η i θ th ι i κ k λ l μ m ν n ξ x ο o π p ρ r σ s ς s τ t υ y φ f χ ch ψ ps ω o '
+          'ß ss ø o ł l đ d æ ae œ oe ı i ð d þ th').split()
+LATIN = dict(zip(_LATIN[::2], _LATIN[1::2]))                     # latin()
 FILES = ('.glb', '.vrm', '.fbx', '.blend')                      # a model whole in one file; import_model.py reads .gltf and .obj too
 BENCH_JSON = os.path.join('check', 'bench.json')               # the bench version a library version was published from
 CARDS = os.path.join('review', 'cards.json')                    # the bench's quote cards (tools/fal/fallib.py)
@@ -1740,7 +1745,7 @@ def bench_folder(folder):
 
 def bench_tag(name):
     """The bench's previz tag: the model's name in capitals ("Grumpy baker": GRUMPY_BAKER); MODEL when that is no tag."""
-    tag = re.sub(r'[^A-Z0-9]+', '_', name.upper()).strip('_')
+    tag = re.sub(r'[^A-Z0-9]+', '_', latin(name).upper()).strip('_')
     return tag if TAG.fullmatch(tag) else 'MODEL'
 
 
@@ -1871,6 +1876,42 @@ def _from_version(ref, own):
     return found, p if p['kind'] == 'built' else {'kind': 'built', 'by': 'modeler', 'base': {'ref': f'source/{name}', 'provenance': p}}
 
 
+def latin(s):
+    """A name's letters in the Latin alphabet, as the app writes them (src/lib/latin.ts, where the why is)"""
+    out, s = [], unicodedata.normalize('NFC', s)
+    for c in re.sub('ь', '', re.sub('ь(?=о)', 'й', s, flags=re.I), flags=re.I):
+        bare = ''.join(x for x in unicodedata.normalize('NFKD', c) if not unicodedata.category(x).startswith('M'))
+        to = next((LATIN[x] for x in (c, c.lower(), bare, bare.lower()) if x in LATIN), None)
+        if to is None:
+            out.append(bare)
+        else:
+            out.append(to if c == c.lower() else to[:1].upper() + to[1:])
+    return ''.join(out)
+
+
+def _copy_same(have, to, was):
+    """have copied to a new file, whole and still what it was: its sum before (was), the copy's and its own after are one, or
+    there is no copy and ModelError says so (another program was writing it)"""
+    shutil.copyfile(have, to)
+    if file_sum(to) != was or file_sum(have) != was:
+        os.remove(to)
+        raise ModelError(f'refused: {os.path.basename(have)} changed while it was being copied; wait until it is saved, and try again')
+
+
+def _said_from(folder, path):
+    """Where the user said a model file is from, when they started the model with it in the app: start.json's words
+    (src/server/workshop/actions.ts), for the very file it names"""
+    try:
+        with open(os.path.join(folder, 'start.json'), encoding='utf-8') as fh:
+            said = json.load(fh)
+        file, words = said.get('file'), said.get('from')
+    except (OSError, ValueError, AttributeError):
+        return None
+    ours = isinstance(file, str) and (os.path.realpath(file) == os.path.realpath(path)
+                                      or os.path.realpath(path) == os.path.join(os.path.realpath(folder), 'source', os.path.basename(file)))
+    return words if ours and isinstance(words, str) and words.strip() else None
+
+
 def base_from(folder, ref, provenance=None):
     """A model that starts from another one (refine, #115): the file copied into the bench's source/ and <id>-base.json written
     beside it, the built provenance import_model.py takes, as (the copy, the provenance). ref: library:<id>@v<n> (the
@@ -1900,11 +1941,16 @@ def base_from(folder, ref, provenance=None):
         if ext.lower() not in FILES:
             raise ModelError(f'refused: {os.path.basename(path)}: a model starts from one whole file ({", ".join(FILES)}); a .gltf or an '
                              '.obj keeps its colours in other files: export it as .glb')
-        name = (re.sub(r'[^A-Za-z0-9._-]+', '-', stem).strip('-.') or 'model') + ext.lower()
+        if not os.path.getsize(path):
+            raise ModelError(f'refused: {os.path.basename(path)} is empty')
+        name = (re.sub(r'[^A-Za-z0-9._-]+', '-', latin(stem)).strip('-.') or 'model') + ext.lower()
+        if os.path.dirname(path) != source and re.match(re.escape(meta['id']) + r'-(?:work|built|fused)\b', name):
+            name = f'start-{name}'                               # never taken for the Modeler's own files (recipes/model.md)
         receipt = os.path.splitext(path)[0] + '.fal.json'          # beside a generated file, in the bench that made it
         p = provenance if provenance is not None else provenance_from_receipt(receipt) if os.path.isfile(receipt) else {'kind': 'user'}
         if isinstance(p, dict) and p.get('kind') == 'user':
-            p = dict(p, file=name)
+            said = _said_from(folder, path)
+            p = {**({'from': said} if said else {}), **p, 'file': name}
         block = {'kind': 'built', 'by': 'modeler', 'base': {'ref': f'source/{name}', 'provenance': p}}
     probs = [x for x in problems({'id': meta['id'], 'name': meta['name'], 'version': 1, 'made': meta['made'], 'height': 1, 'provenance': block,
                                   'style': {'id': meta['style'], 'version': 1}}) if x.startswith('provenance')]
@@ -1921,8 +1967,9 @@ def base_from(folder, ref, provenance=None):
     dest = os.path.join(source, name)
     if not _unlinked(folder, dest):
         raise ModelError(f'refused: {rel(dest, folder)} is reached through a symbolic link; a bench holds its own files')
+    sums = {have: file_sum(have) for have, _ in copies}
     for have in [dest] + ([os.path.join(folder, 'source', name)] if block['base'] and block['base']['ref'] == f'source/{name}' else []):
-        if os.path.lexists(have) and not (os.path.isfile(have) and file_sum(have) == file_sum(path)):
+        if os.path.lexists(have) and not (os.path.isfile(have) and file_sum(have) == sums[path]):
             raise ModelError(f'refused: {rel(have, folder)} is there already, with other content; copy the file under another name and give that')
     try:
         for have, to in ((have, os.path.join(source, n_)) for have, n_ in copies):
@@ -1930,7 +1977,7 @@ def base_from(folder, ref, provenance=None):
                 continue
             part = f'{to}.part-{os.getpid()}'
             try:
-                shutil.copyfile(have, part)
+                _copy_same(have, part, sums[have])
                 os.rename(part, to)
             finally:
                 if os.path.lexists(part):
@@ -2006,12 +2053,13 @@ def _picture_name(path, others):
 
 def _to_keep(folder, d, src, data):
     """What publish copies from the bench into the model's source/ so that the version can be made again without its bench,
-    as [(key, the bench's file, its name in source/)], and the record with its pictures' paths as they are there
+    as [(key, the bench's file, its name in source/, its sum)], and the record with its pictures' paths as they are there
     (source/<name>, from the model's folder): the files the record names (sources()), the file the version was imported from,
     with the sum it had then, its fal receipt and its parts, and the pictures. sources() stays as it is: the check asks for
     its files in versions published before, which have only those. ModelError when one is not there or is not the same file."""
     source, record = os.path.join(d, 'source'), json.loads(json.dumps(data))
-    keep = [(key, os.path.join(source, name), name) for key, name in sources(data)]
+    entry = lambda key, have, name: (key, have, name, file_sum(have) if os.path.isfile(have) else None)   # None: refused after, a broken link
+    keep = [entry(key, os.path.join(source, name), name) for key, name in sources(data)]
     made_from_ = _original(src)
     if made_from_:
         name, was = made_from_
@@ -2020,10 +2068,10 @@ def _to_keep(folder, d, src, data):
             raise ModelError(f'refused: source/{name} ({IMPORT}) is not in the bench any more; the version was made from it: put it back')
         if file_sum(path) != was:
             raise ModelError(f'refused: source/{name} ({IMPORT}) changed since the version was made from it; import it again')
-        keep.append((IMPORT, path, name))
+        keep.append((IMPORT, path, name, was))
         for more in (os.path.splitext(name)[0] + '.fal.json', _parts_of(name)):
             if more and os.path.lexists(os.path.join(source, more)):
-                keep.append((IMPORT, os.path.join(source, more), more))
+                keep.append(entry(IMPORT, os.path.join(source, more), more))
     bench = os.path.dirname(os.path.dirname(os.path.dirname(d)))
     for key, given, block in _pictures(d, record):
         path = os.path.normpath(os.path.join(d, given))
@@ -2031,10 +2079,10 @@ def _to_keep(folder, d, src, data):
             continue                                              # an earlier version's, as its own publish left it
         if os.path.isabs(given) or not path.startswith(bench + os.sep) or not os.path.isfile(path):
             raise ModelError(f'refused: {given} ({key}) is not a file of the bench; the model was made from that picture: put it back')
-        name = _picture_name(path, [have for _, have, _ in keep] + [os.path.join(folder, 'source', os.path.basename(path))])
-        keep.append((key, path, name))
+        name = _picture_name(path, [k[1] for k in keep] + [os.path.join(folder, 'source', os.path.basename(path))])
+        keep.append(entry(key, path, name))
         block['images'] = [f'source/{name}' if x == given else x for x in block['images']]
-    seen = {name: (key, have, name) for key, have, name in reversed(keep)}      # each once, by its first key
+    seen = {k[2]: k for k in reversed(keep)}                      # each once, by its first key
     return list(seen.values())[::-1], record
 
 
@@ -2042,7 +2090,7 @@ def _missing_from_library(folder, keep):
     """The files of keep (_to_keep) that are not in the model's source/ yet, as [(the bench's, the library's)]. ModelError
     when either is reached through a symbolic link, or the library's has other content."""
     out = []
-    for key, have, name in keep:
+    for key, have, name, was in keep:
         dest = os.path.join(folder, 'source', name)
         for path in (have, dest):
             if not _unlinked(folder, path):
@@ -2050,7 +2098,7 @@ def _missing_from_library(folder, keep):
                                  'own files (copy it in)')
         if not os.path.lexists(dest):
             out.append((have, dest))
-        elif not os.path.isfile(dest) or file_sum(dest) != file_sum(have):
+        elif not os.path.isfile(dest) or file_sum(dest) != was:
             raise ModelError(f'refused: source/{name} ({key}) is in the library model already, with other content; '
                              'rename the file in the bench and import it again')
     return out
@@ -2136,8 +2184,8 @@ def publish_bench(folder, k):
             with open(os.path.join(part, name), 'w', encoding='utf-8') as fh:
                 fh.write(json.dumps(out, indent=1, ensure_ascii=False) + '\n')
         os.mkdir(staged)
-        for _, have, name in keep:
-            shutil.copyfile(have, os.path.join(staged, name))
+        for _, have, name, was in keep:
+            _copy_same(have, os.path.join(staged, name), was)
         _move_in(folder, keep, part, staged, target)
     except OSError as e:
         raise ModelError(f'refused: v{n}/ could not be written ({e}); nothing published') from None

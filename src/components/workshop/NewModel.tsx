@@ -32,7 +32,7 @@ const tryPrice = (g: GenerateStart, picture: boolean) => (picture ? g.image ?? g
 /** One start in plain words, under the three choices. */
 function StartWords({ start, g }: { start: Start; g: GenerateStart }) {
   if (start === 'build') return <>Alma’s Modeler builds it from simple shapes and flat colours. It looks clean and plain, and any part of it can be changed later.</>;
-  if (start === 'refine') return <>From a model you have, one file: {MODEL_FILES.join(', ')}. It stands on two legs with its arms straight out to the sides. The app works on a copy, and your file stays as it is.</>;
+  if (start === 'refine') return <>From a model you have, one file: {MODEL_FILES.join(', ')}. It must stand on two legs with its arms straight out to the sides, and have its pictures (textures) packed in the file: an .fbx or a .blend can keep them outside, a .glb has them in it. The app works on a copy, and your file stays as it is.</>;
   return (
     <>
       A service makes the whole figure, with painted colours, in a few minutes: {[g.text && `about ${euros(g.text.eur)} from your words`, g.image && `about ${euros(g.image.eur)} from a picture`].filter(Boolean).join(', ')}. <b className="font-medium text-ink-3">Nothing is paid yet:</b> the exact price waits on the model’s page for your yes.
@@ -67,6 +67,8 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
   const price = tryPrice(list.generate, attached.some((f) => isPicture(f.file)));
   const models = attached.filter((f) => isModelFile(f.file)).length;
   const refine = start === 'refine';
+  // neither a model a start can be made from nor a picture to look at
+  const unusable = refine ? attached.filter((f) => !isModelFile(f.file) && !isPicture(f.file)).map((f) => f.name ?? f.file) : [];
   const missing = [refine && models !== 1 && (models ? 'one model file, not several' : 'the model file'), refine && !from.trim() && 'where the file is from', !idea.trim() && 'who it is', !name.trim() && 'a name', heightBad && `a height from ${HEIGHT_MIN} to ${HEIGHT_MAX} metres`, !style && 'a style'].filter(Boolean).join(', ');
   const ready = !missing && !busy && !files.uploading;
 
@@ -114,6 +116,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
           </div>
           {models > 0 && !refine && <p role="status" className="m-0 text-[12.5px] leading-normal text-warn">You attached a model file. To start from it, choose “From a file” above.</p>}
         </div>
+        {unusable.length > 0 && <p role="status" data-unusable="" className="-mt-2 m-0 text-[12.5px] leading-normal text-warn [overflow-wrap:anywhere]">{unusable.join(', ')} can’t be used: attach a {MODEL_FILES.slice(0, -1).join(', ')} or {MODEL_FILES.at(-1)}.</p>}
         {refine && (
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${id}-from`} className="lbl">Where is the file from?</label>

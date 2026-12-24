@@ -14,7 +14,7 @@ import { blenderHere } from '../blenderSettings';
 import { HARNESS_ROOT } from '../recipes';
 import { falSettings, type FalSettings } from '../fal';
 import { clicks, voiceClicks, type ApprovalLine } from './click';
-import { paidJobs, type PaidJob } from './jobs';
+import { modelJobs, type ModelJobs } from './jobs';
 import { readyOf, type Ready } from './ready';
 import { capped } from './rounds';
 import { voiceView, type WorkshopVoice } from './voice';
@@ -85,8 +85,8 @@ export interface WorkshopRow {
   notReady?: string;
   /** The newest version was handed in after the last approval, or nothing is approved: it is the owner's turn. */
   waits: boolean;
-  /** Paid jobs that wait for the owner's go. */
-  paid?: number;
+  /** The prices that wait for the owner's yes: how many, and what they come to, €. */
+  paid?: { n: number; eur: number };
 }
 /** What a generated start costs a try, from words and from a picture, by the endpoints that are on; `why` it cannot be
  *  made here. The real price is on the quote card of each try. */
@@ -121,15 +121,15 @@ export interface WorkshopView {
   /** As on the list: the newest version is the owner's to decide on. */
   waits: boolean;
   /** The Modeler's job on this model, by the names it may have in the thread. */
-  jobs: string[];
+  modelers: string[];
   /** Handed-in versions, the newest first. */
   versions: WorkshopVersion[];
   /** The round being made: its version, what was asked and since when. */
   open?: { v: number; round: number; asked: string; by: 'owner' | 'alma'; at: string };
   /** What its first round started from. */
   start: Start;
-  /** The paid jobs that wait for the owner's go, each with its price (jobs.ts). */
-  paid: PaidJob[];
+  /** Its paid jobs, those that wait for the owner's yes and those that were answered, and what it has spent (jobs.ts). */
+  jobs: ModelJobs;
   /** What a film gets, and whether it may (ready.ts). */
   preset?: ModelPreset & Ready;
   /** Its default voice and what can be chosen instead (voice.ts); a prop has none. */
@@ -290,14 +290,14 @@ async function rowOf(m: ModelEntry, pressed: ApprovalLine[]): Promise<WorkshopRo
   const round = newest && m.meta.rounds.find((r) => r.v === newest.v);
   const v = newest && round ? await versionOf(m, newest, round) : undefined;
   const pictures = v?.items?.flatMap((i) => i.files).filter((f) => f.kind === 'image') ?? [];
-  const paid = isDiscarded(m.meta) ? 0 : (await paidJobs(m)).length;
+  const prices = isDiscarded(m.meta) ? [] : (await modelJobs(m)).prices;
   const picture = (pictures.find((f) => f.label === 'front') ?? pictures[0])?.file;
   return {
     id: m.meta.id, name: m.meta.name, type: m.meta.type, style: m.meta.style, status: m.status, rounds: m.meta.rounds.length, at: last.handed ?? last.at,
     asked: m.meta.rounds[0].asked, approved: m.approved, waits: waitsFor(m), ...(ready?.why ? { notReady: ready.why } : {}),
     ...(v ? { v: v.v, gates: v.gates?.map(({ title, result }) => ({ title, result })) } : {}),
     ...(v && picture ? { picture: `v${v.v}/review/${picture}` } : {}),
-    ...(paid ? { paid } : {}),
+    ...(prices.length ? { paid: { n: prices.length, eur: prices.reduce((n, j) => n + j.eur, 0) } } : {}),
   };
 }
 
@@ -363,10 +363,10 @@ export async function viewOf(m: ModelEntry): Promise<WorkshopView> {
   for (const { x, r } of handed) versions.push(await versionOf(m, x, r, x.v === m.approved && !!ready.noClick, await notAsHandedIn(m, x.v)));
   return {
     id: m.meta.id, dir: m.dir, name: m.meta.name, type: m.meta.type, style: m.meta.style, styleName: (await modelStyles()).find((s) => s.id === m.meta.style)?.name ?? m.meta.style, status: m.status, rounds: m.meta.rounds.length,
-    capped: capped(m), waits: waitsFor(m), jobs: await jobsOf(m),
+    capped: capped(m), waits: waitsFor(m), modelers: await jobsOf(m),
     versions: versions.reverse(),
     ...(m.status === 'draft' ? { open: { v: m.lockedThrough + 1, round: last.n, asked: last.asked, by: last.by, at: last.at } } : {}),
-    start: m.meta.rounds[0].start ?? 'build', paid: isDiscarded(m.meta) ? [] : await paidJobs(m),
+    start: m.meta.rounds[0].start ?? 'build', jobs: await modelJobs(m).then((j) => (isDiscarded(m.meta) ? { ...j, prices: [], answered: [] } : j)),
     ...(preset ? { preset: { ...preset, ...ready } } : {}), ...(m.meta.type === 'character' ? { voice: await voiceView(m, await voiceClicks()) } : {}), discarded: isDiscarded(m.meta), deletable: deletable(m.meta), ...(blocked ? { blocked } : {}),
     source: (await fs.readdir(path.join(m.dir, 'source')).catch(() => [] as string[])).filter((n) => !n.startsWith('.')).sort(),
   };

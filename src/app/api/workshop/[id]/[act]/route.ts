@@ -1,12 +1,12 @@
 // POST /api/workshop/<id>/<button> → {view, untold?} (src/server/workshop/actions.ts):
 //   approve {v, files} (the version's sum as the page showed it) · go {card, sum, yes} (a paid job, with the sum of what the page showed)
-//   · notes {text, v, more?} · again · voice {key, of} (the voice's sum as the page played it) · ask-voices {text?} · heard-voices {round}
+//   · tell {card} (a yes that Alma may not have got) · notes {text, v, more?} · again · voice {key, of} (the voice's sum as the page played it) · ask-voices {text?} · heard-voices {round}
 //   · discard · restore · delete → {deleted: true}
 // Each is the owner's own click: 403 unless the request carries what a browser puts on a page's own fetch
 // (workshop/click.ts). A press of approve or voice is logged with where it came from, let through or refused.
 import { connection } from 'next/server';
 import { isMock } from '@/fixtures/mock';
-import { answerPaid, approve, askAgain, askVoices, chooseVoice, discard, heardVoices, remove, sendNotes, type Done } from '@/server/workshop/actions';
+import { answerPaid, approve, askAgain, askVoices, chooseVoice, discard, heardVoices, remove, sendNotes, tellAgain, type Done } from '@/server/workshop/actions';
 import { logApproval, notAClick, originOf } from '@/server/workshop/click';
 import { failure } from '@/server/workshop/failure';
 
@@ -15,6 +15,7 @@ const ACTS: Record<string, Act> = {
   approve: (id, b, headers) => approve(id, b.v, b.files, headers),
   notes: (id, b) => sendNotes(id, typeof b.text === 'string' ? b.text : '', b.v, b.more === true),
   go: (id, b, headers) => answerPaid(id, b.card, b.sum, b.yes === true, headers),
+  tell: (id, b) => tellAgain(id, b.card),
   again: (id) => askAgain(id),
   voice: (id, b, headers) => chooseVoice(id, b.key, b.of, headers),
   'heard-voices': (id, b) => heardVoices(id, b.round),

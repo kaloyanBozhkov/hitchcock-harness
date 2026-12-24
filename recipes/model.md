@@ -51,14 +51,14 @@ Every try costs money, so the price comes first and only the user's press on it 
 
 The user's file is only ever read. What is worked on is a copy.
 
-1. **Where is it from?** Their own work needs nothing. One from a website has a licence: open its page and read it, never guess it. Write it down as the asset it is, and give it to the command below as `--provenance`: `{"kind": "asset", "source": "sketchfab", "id": "<its id>", "url": "https://…", "title": "<title>", "author": "<author>", "licence": "CC-BY-4.0"}` (the sources and the licences there are: `tools/blender/README.md`, `provenance`). A licence with NC or ND in it is refused, because a film may earn money and rigging is a change: tell the user what it says and ask. Only their own words make `"licence_ok": "<date> · <their words>"`. A licence that is not on the list, or none to be found, is a no until they settle it.
+1. **Where is it from?** The Workshop's form asked them; their words are in the message and in the model's `start.json`, and `base` below writes them into the record. For a file named in the thread, ask, and give the words yourself: `--provenance '{"kind": "user", "from": "<their words>"}'`. Their own work needs no more than that. One from a website has a licence: open its page and read it, never guess it. Write it down as the asset it is, and give it to the command below as `--provenance`: `{"kind": "asset", "source": "sketchfab", "id": "<its id>", "url": "https://…", "title": "<title>", "author": "<author>", "licence": "CC-BY-4.0"}` (the sources and the licences there are: `tools/blender/README.md`, `provenance`). A licence with NC or ND in it is refused, because a film may earn money and rigging is a change: tell the user what it says and ask. Only their own words make `"licence_ok": "<date> · <their words>"`. A licence that is not on the list, or none to be found, is a no until they settle it.
 2. Make the copy and its record:
 
    ```sh
    .venv/bin/python tools/blender/model.py base <id> --from "<the file>" [--provenance <json, or a file holding it>]
    ```
 
-   From the Workshop the file is already in the model's `source/`: give that path. For one the user names in the thread, make the model and its bench first, then give the path they said. It takes one whole file (`.glb`, `.vrm`, `.fbx`, `.blend`). It prints the copy's path and what the model is built on.
+   From the Workshop the file is already in the model's `source/`: give that path. For one the user names in the thread, make the model and its bench first, then give the path they said. It takes one whole file (`.glb`, `.vrm`, `.fbx`, `.blend`), with its pictures packed in (in Blender: File > External Data > Pack Resources). It prints the copy's path and what the model is built on.
 3. **From another library model** (`--from library:<other id>@v<n>`, a version that is handed in): it brings the file that version was made from, not the rigged version. Keep the other model's style, and make the bench at its height. When what it prints is a `-built-r<n>.blend`, the other one was built by hand and its parts are there: tell the Modeler to go by "A round" from step 2 with that file in place of its newest built file, and with `<source>/<id>-base.json` as the provenance.
 4. It has to stand on two legs with its arms straight out to the sides. One with its arms down, or sitting, is refused at the import: ask for the same file saved in a T-pose. A `.vrm`, or a rigged character from Mixamo, usually is in one. Its own bones are dropped and it gets the kit's.
 5. Dispatch the Modeler with the copy's path.
@@ -356,7 +356,7 @@ blender tools/blender/import_model.py -- --film <bench> --cid C01 --source <file
 blender tools/blender/import_model.py -- --film <bench> --cid C01 --source <file> --provenance <source>/<id>-base.json             # a file, a library model
 ```
 
-Look at `turntable.png` before anything else: does it stand on its feet, face you in the first picture, with its arms out, and is it the character that was asked for? When it only faces another way, or lies down, import again with `--turn <degrees>` or `--up y`. When the shape is wrong, stop here and say so: nothing after this mends it.
+Look at `turntable.png` before anything else: does it stand on its feet, face you in the first picture, with its arms out, and is it the character that was asked for? When it only faces another way, or lies down, import again with `--turn <degrees>` or `--up y`. When the shape is wrong, stop here and say so: nothing after this mends it. Stop as well when the import warns that `texture image(s) could not be found`: an `.fbx` or a `.blend` can keep its pictures in other files, and without them the character has lost its colours and its face. Ask, through Alma, for the file with its textures packed in, or as a `.glb`.
 
 **2. Nothing to change by hand?** Go on with the rig ("5. The checks, headless", after its import) and to the end.
 

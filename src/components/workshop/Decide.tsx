@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
 import { Question, VerdictLine } from './common';
 import { PresetVoice } from './Voice';
 
-export type Busy = 'notes' | 'approve' | 'go' | 'again' | 'discard' | 'restore' | 'delete' | 'voice' | 'ask-voices' | 'heard-voices' | undefined;
+export type Busy = 'notes' | 'approve' | 'go' | 'tell' | 'again' | 'discard' | 'restore' | 'delete' | 'voice' | 'ask-voices' | 'heard-voices' | undefined;
 
 /** Where the model stands, in words (lib/workshop.ts). */
 export const standingOf = (view: WorkshopView): { next: string; bar: string } => standing({

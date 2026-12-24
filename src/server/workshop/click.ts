@@ -68,6 +68,9 @@ export const clicks = (): Promise<ApprovalLine[]> => counted((x) => x.what === u
 /** The presses that chose a default voice. */
 export const voiceClicks = (): Promise<ApprovalLine[]> => counted((x) => x.what === 'voice', (a, b) => a.voice === b.voice);
 
+/** The owner's yeses to paid jobs. */
+export const jobClicks = (): Promise<ApprovalLine[]> => counted((x) => x.what === 'job' && x.yes === true, (a, b) => a.quote === b.quote && a.sum === b.sum && b.yes === true);
+
 /** The press that stands behind a model's approved version: its last one that counted, when that was for this version
  *  with these files. Nothing of meta.json's own is asked (its times, its order, an older approval): it can be rewritten,
  *  and this cannot be without this log too. A line with no `files` (none was ever written outside a test) stands behind
