@@ -1,26 +1,42 @@
 """A character says its film's recorded lines (audio/lines.json) in one close shot, and in a beauty run the face is read back
 from the scene and checked against the cue files. Any Blender film with a character pinned in blender/cast.json, its style
-frozen and its lines recorded will do. First the previz, then the track and the cues, then the beauty run:
+frozen and its lines recorded will do. It is a scene of its own, under an --id the film does not use (S99): it writes that scene's
+previz, track and cues, so it stops at an id that another script's scene has. Delete previz/S99 and generations/S99 after.
+First the previz, then the track and the cues, then the beauty run:
     python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/examples/beauty/g_face.py -- --film <film> \\
-        --tag BAKER [--id S1] [--lead 0.8] [--gap 1.0] [--heads 2.2] [--beauty draft|final]
-    .venv/bin/python tools/blender/dialogue.py --film <film> --id S1 && .venv/bin/python tools/blender/lipsync.py --film <film> --id S1
+        --tag BAKER --id S99 [--lead 0.8] [--gap 1.0] [--heads 2.2] [--beauty draft|final]
+    .venv/bin/python tools/blender/dialogue.py --film <film> --id S99 && .venv/bin/python tools/blender/lipsync.py --film <film> --id S99
 --lead: the first line starts at this second, --gap: the time between two lines and after the last; --heads: how many head
 heights the frame shows. Prints FACE CHECK ok, or FAIL and what is wrong (exit 1), with the frames the eyes are shut on:
     the face in the middle of the ten longest cues is the cue's; no shape is shorter than the style's min_hold_frames; the
     mouth is at rest on every frame outside the lines' sound"""
-import json, os, sys
+import glob, json, os, sys
 from itertools import groupby
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE))); from kit import *
 from kit import beauty, faces
 from kit.core import S, arg as _arg
 
-FILM, TAG = _arg('--film'), _arg('--tag'); lead, gap = float(_arg('--lead', 0.8)), float(_arg('--gap', 1.0))
+FILM, TAG, ID = _arg('--film'), _arg('--tag'), _arg('--id')
+
+
+def takes_id():
+    """why this scene may not have the id asked for, or None: it is another scene's of the film"""
+    if not ID: return 'give --id, a scene id the film does not use (S99): this makes a scene of its own'
+    ours = []
+    for p in glob.glob(os.path.join(glob.escape(os.path.join(FILM, 'previz', ID)), '%s-previz-take-*.json' % glob.escape(ID))):
+        with open(p) as fh: ours.append(os.path.basename(json.load(fh).get('script') or '') == os.path.basename(__file__))
+    there = [d for d in ('previz', 'generations', 'blocks') if os.path.isdir(os.path.join(FILM, d, ID))]
+    if there and not (ours and all(ours)): return '%s is a scene of this film already (%s/%s): give --id one it does not use (S99)' % (ID, there[0], ID)
+
+
+if takes_id(): sys.exit('g_face: ' + takes_id())
+lead, gap = float(_arg('--lead', 0.8)), float(_arg('--gap', 1.0))
 with open(os.path.join(FILM, 'audio', 'lines.json')) as fh: said = json.load(fh)
 lines, t = [], lead
 for l in said:
     n = l['speech_end'] - l['speech_start']; lines.append(dict(id=l['id'], who=l['name'], text=l['text'], t=[t, t + n])); t += n + gap
-setup(_arg('--id') or 'S1', round(t, 2), title='The face')
+setup(ID, round(t, 2), title='The face')
 who = figure(TAG); stand(who, 0.0, loc=(0, 0), facing=270); idle(who, 0.0, t)
 sun('key', 240, 40, 2.0); world((0.5, 0.5, 0.55))
 e = eyes_world(who, 0.0); head = who[0].pose.bones['head'].bone.length * who[0].matrix_world.to_scale().z; diag = 40

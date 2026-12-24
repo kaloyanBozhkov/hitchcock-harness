@@ -510,16 +510,18 @@ and its mouth cues first, made from its previz take:
 - **The mouth** shows, on each frame, the cue at the frame's middle, as the model's own `face.shapes` draws it: an image on
   its mouth card, or a mix of its shape keys. No shape shows for fewer frames than the style's `face.min_hold_frames`: a
   shorter one goes, or takes a frame from its neighbour, whichever stays nearer to the cues, and the pressed lips of an m, b
-  or p are kept. Outside a line's `sound`, and on a character without a line, the mouth is at rest.
+  or p always stay. Outside a line's `sound`, and on a character without a line, the mouth is at rest.
   Two figures with one model each say the lines that name them (`who`).
 - **The blinks** come 3 to 6 s apart and last 3 frames at 24 fps. The scene's id and the character are the seed, so the same
   scene always blinks the same. A blink goes to a pause when there is one near, keeps off a wide-open vowel, a cut and the
-  scene's first half second, and two characters never blink within a quarter of a second of each other. `face.blink: false`
-  in the style turns them off, and a model with `blink: none` has none.
+  scene's first half second, and two characters never blink within a quarter of a second of each other. A scene of 3 s or
+  more has one at least. `face.blink: false` in the style turns them off, and a model with `blink: none` has none.
 - **To check a face on a new model,** `examples/beauty/g_face.py` has it say the film's recorded lines close up, then reads
-  the mouth and the eyes back from the scene, frame by frame: `FACE CHECK ok`, or what is wrong.
-- **Refused before anything renders:** a scene with lines and no dialogue track; a track made for other lines, times or
-  length than the scene has now; a speaker without a cue file, with one of an older track, or whose model has no mouth. A
+  the mouth and the eyes back from the scene, frame by frame: `FACE CHECK ok`, or what is wrong. It makes a scene of its own:
+  give it an `--id` the film doesn't use (`S99`), and delete `previz/S99` and `generations/S99` after.
+- **Refused before anything renders:** a scene with lines and no dialogue track; a track made for other lines, recordings,
+  times or length than the scene has now, or before a line was recorded again; a speaker without a cue file, with a broken
+  one, with one of an older track or without one of its lines, or whose model has no mouth (a jaw bone isn't played yet). A
   line said by a character with no model in the scene plays off screen, and the run says so.
   ```
   previz kit: S1: BAKER speaks and has no mouth cues (S1-mouth-C01.json): run tools/blender/lipsync.py --id S1
