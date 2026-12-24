@@ -295,8 +295,8 @@ beauty pass and the Model Workshop do, in later milestones.
 
 ```
 .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01 \
-    --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>] \
-    [--keep-rig] [--own [--clip <verb>=<action> ...] [--stride <verb>=<m> ...] [--lift] [--keep-strays]]
+    --source <file in model/source/> [--height <m>] [--style <id>] [--kind character|creature] [--turn <deg>] [--up y|z] \
+    [--provenance <json>] [--keep-rig] [--own [--clip <verb>=<action> ...] [--stride <verb>=<m> ...] [--lift] [--keep-strays]]
 .venv/bin/python tools/blender/model.py pick <film> <CID> <N>
 .venv/bin/python tools/blender/model.py clips <film> <CID> <N> [--set <verb>=<action>] [--drop <verb>] [--stride <verb>=<m>]
 ```
@@ -312,7 +312,8 @@ version, in the normal form every later step (rig, face, beauty) starts from:
    check (`meshfit.py`): Z the smallest extent is a figure lying along Y (a Y-up `.blend`), turned about X so the end
    where its legs split goes down; X the smallest is a figure facing sideways, turned 90 degrees about Z; the toes,
    where the feet reach past the ankles, say which way. A figure with no ankle to read (a chibi's round feet, a
-   symmetric blob) is "facing unsure", a WARN that asks for `--turn`;
+   symmetric blob) is "facing unsure", a WARN that asks for `--turn`. An animal's mesh needs `--kind creature` (below):
+   these are a person's rules;
 3. seams merged by distance (0.1 mm at the final scale, sharp edges kept from the custom normals), then decimated
    (collapse) to the style's `modelling.poly_budget` when above it;
 4. scaled so its height is the height, feet on z 0, x centred, the ankles on y 0 (where the kit's root is);
@@ -333,6 +334,35 @@ TRELLIS 2), else `--provenance`, else `user` with the file's name. A rigging job
 not a generation: the provenance is that of the version whose rig-in file it rigged (`<CID>-v<N>-rig-in.glb` in its
 inputs; the `.blend` holds the same mesh), its turn 0 (rule `rig-in`: that file faces -Y), and its cost becomes
 `rig.paid` at `rig.py --path C`. `rig` and `face` are `null`; `weights` and `mouth` stay `not_run`.
+
+**`--kind creature`** (#118) is for an animal's or a creature's mesh with no bones, such as `generate.py --kind creature`
+makes. The rules above read a person: a stocky dog standing at 45 degrees is widest across, so they lay it on its side.
+Its own rules read the mesh too (`meshfit.py`, numpy only), after `--up` and `--turn`:
+
+- up (`creature_up`): the up that stands it on its feet. Separate patches touch the floor (3 or more, the lowest 4 % of
+  the height), on every side of its middle. On its side, its back or its nose it touches the floor in a patch or two. The
+  importer's up is kept when it fits; a turn about X is used only when it alone fits, on 4 feet or more;
+- facing (`creature_facing`), first the axis: the vertical plane it mirrors itself about, at any angle (within 3 degrees
+  of a multiple of 45, that multiple: a turned head or a stride tilts the measure a degree or two). The longest way
+  across would be wrong for a bird with its wings out, and not exact for a dog as wide at the ears as it is long;
+- then the front: the end its toes point to, every foot agreeing, by 1 % of the height or more. Its head, what rises
+  above its back at one end, must not contradict them. A head alone is only a guess, since a bushy tail held up rises too;
+- the catalogue's `turn` was measured on people in a T-pose, so it is recorded (`turn.catalogue`) and not used. A rig-in
+  file's 0 is used.
+
+`up` and `turn` in `check/import.json` have the rule `creature`, their evidence, and `sure`. When `sure` is false, a WARN
+says why and which flag to give:
+
+| Unsure | Used | Typical |
+|---|---|---|
+| "up unsure: no up stands it on separate feet" (or two do) | the importer's up; `--up y` if it lies | two legs, a snake, one lying down, a raised paw, a base under it, a file lying along X |
+| "facing unsure" with an end guessed | the head's end, else the smaller turn; the WARN gives the `--turn` for the other end | hooves (a horse, a pig), a low lizard, toes and head at opposite ends |
+| "facing unsure: it mirrors itself about more than one way across" | left as it is; `--turn` | a table, a very wide stride |
+
+Check the turntable's front view when it warns, before a paid rig. Its box is centred in x and y, as `--own`'s. It has no
+T-pose, so there are no landmarks, `proportions` is `null` and `checks.proportions` is `n/a` (paths A, B and D refuse it;
+`rig.py` names Hyper3D). `--kind creature` is refused with `--keep-rig` or `--own`: `--own` reads the up and the facing from the bones.
+A plain import without it, of a file whose receipt's prompt is a creature's, is a WARN.
 
 **`--keep-rig`** (path C, #13; a rig of your own, #76) keeps the file's rig instead of dropping it:
 
@@ -511,7 +541,7 @@ imported as an own rig. Meshy's rigging (path D) is for humanoids only. On fal, 
 .venv/bin/python tools/blender/generate.py quote <film> --cid C02 --prompt "a brown dog" --kind creature
 .venv/bin/python tools/blender/generate.py run <film> --quote <QID>                       # after the go
 .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C02 \
-    --source C02-h3-1-text-to-3d-1.glb --height 0.6                                         # v1: the mesh, rig null
+    --source C02-h3-1-text-to-3d-1.glb --height 0.6 --kind creature                         # v1: the mesh, rig null
 .venv/bin/python tools/previz/blender_run.py tools/blender/rig_in.py -- --film <film> --cid C02 --version 1
 .venv/bin/python tools/blender/rig_hyper3d.py clips --category canine                     # the stock clips' ids
 .venv/bin/python tools/blender/rig_hyper3d.py quote <film> --cid C02 --version 1 --template quadruped \
@@ -522,7 +552,8 @@ imported as an own rig. Meshy's rigging (path D) is for humanoids only. On fal, 
 ```
 
 1. The mesh is a creature's (`--kind creature`: four legs, standing, side on, legs apart, in place of the style's
-   T-pose words). Its plain import has no T-pose, so `checks.proportions` fails. Hyper3D does not need it.
+   T-pose words), and so is its import (`--kind creature` again: stood on its feet and faced front, `checks.proportions`
+   `n/a`). Hyper3D does not turn the model, so when the import warns, look at the turntable's front view before the quote.
 2. `rig_in.py` writes that version's mesh as `v<N>/hyper3d/<CID>-v<N>-rig-in.glb`. It is glTF binary, +Y up, facing +Z
    (the kit's -Y), with +X the character's left, as Hyper3D asks. Its textures are in the file and its shape keys are
    left out. It is refused for a version rigged already.
@@ -560,7 +591,7 @@ what fal billed is not confirmed, since the key has no BILLING scope for `fal.py
 
 | Step | Result |
 |---|---|
-| Tripo H3.1 dog, `--kind creature`, cute style, 0.6 m | 29,314 triangles. The plain import laid it on its side and left it 45 degrees off -Y: it needed `--up z --turn -45` (#118: a creature's own up and facing rules) |
+| Tripo H3.1 dog, `--kind creature`, cute style, 0.6 m | 29,314 triangles. The plain import laid it on its side and left it 45 degrees off -Y: it needed `--up z --turn -45`. `--kind creature` (#118) reads both from the file's vertices: 4 feet on the floor, its mirror plane 47 degrees off (45 used), toes and head at one end |
 | `rig_in.py` | 3.8 MB GLB, +Y up 0 to 0.6 m, the head at +Z, 3 textures |
 | Hyper3D, `quadruped`, clips `canine_000001` idle, `canine_000007` walk, `canine_000002` run | 33 bones (Hips, a spine of 3, a neck, a head, 4 legs with feet and toes, a 4-bone tail). The actions came back named by their ids, sorted by id |
 | `--own` import | Up by the bones, faced by its head bone (agrees with the rig-in's turn), feet the four toe bones, the look on Head; walk stride 0.3946 m. One stray piece dropped (81 vertices, 4.7 cm under the belly); idle stood 2.04 cm under the floor, so the root is lifted 0.0204 m |

@@ -3,7 +3,8 @@ character's next version, v<N>: normalised, measured and saved with its record a
 through the slot wrapper (the render lane: it renders the turntable); from the sandbox through the Mac's runner (python3
 scripts/blender-runner/submit.py blender --script studio/tools/blender/import_model.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01
-        --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>]
+        --source <file in model/source/> [--height <m>] [--style <id>] [--kind character|creature] [--turn <deg>]
+        [--up y|z] [--provenance <json>]
         [--keep-rig] [--own [--clip <verb>=<action> ...] [--stride <verb>=<m> ...] [--lift] [--keep-strays]]
 In this order: the file imported (FBX and OBJ with their importers' axis handling) and its meshes joined (every mesh's
 shape keys kept, by name, each at 0 (a WARN names those above 0): refused when one is lost, or when a mesh with
@@ -16,6 +17,14 @@ Up and turn, the first rule that applies wins (check/import.json says which, wit
   tools/fal/endpoints.json (the geometric check still runs and a WARN names a disagreement; the catalogue's value is
   used; "agrees" is null when the check is unsure); else the geometric check (meshfit.up_axis, meshfit.facing).
   "facing unsure" is a WARN that asks for --turn.
+--kind creature (#118: an animal's or a creature's mesh with no bones, generate.py --kind creature's; not with --keep-rig
+or --own, which has bones to read) has its own up and turn rules (orient_creature()), after --up and --turn: up, the one
+that stands it on separate feet with its middle over them (meshfit.creature_up); the turn, the vertical plane it mirrors
+itself about, at any angle, the end its toes point to in front, its head agreeing (meshfit.creature_facing). The
+catalogue's turn, measured on T-pose characters, is recorded and not used; a rig-in file's 0 is. Each says "sure": when it
+is false a WARN says why and which flag to give, and the up is the importer's, the turn the best guess (0 with no clear
+axis). It is centred on its box, has no landmarks and proportions null, and checks.proportions is n/a. A plain import
+without it of a file whose receipt's prompt is a creature's is a WARN.
 --keep-rig (path C, #13; own rigs, #76): the file's one armature, its weights, shape keys and actions kept (keep_rig():
 the armature at the top, each mesh it deforms its child at an identity transform; joined only when none has shape keys;
 a mesh parented to it kept as it is; refused with no armature, more than one, or a mesh neither deformed by it nor
@@ -86,7 +95,7 @@ import bmesh, bpy
 import numpy as np
 from mathutils import Matrix
 import meshfit, model as models
-from generate import NOT_FOR_CHARACTERS, fal, film_style
+from generate import NOT_FOR_CHARACTERS, fal, film_style, prompts
 from kit import body
 from kit.film import Film
 
@@ -101,6 +110,8 @@ SEAM_DEG, SEAM_M = 2.0, 0.01        # --own: a clip whose last frame is within t
 OPEN_LOOP = 1.5                     # --own: a cycle may end a frame before its loop point: its seam within this many of
                                     # its largest step (a bone's turn, the body's move between two frames in a row)
 SHEET = 256                         # clips.png: each tile, px
+CREATURE_WHY = ('a creature has no T-pose, so no kit path (nor path D, #34) rigs it: write its rig-in file with rig_in.py, then '
+                'rig_hyper3d.py (#76)')       # --kind creature: checks.proportions n/a (rig.py's refusal says it)
 PHASES = (0, 0.25, 0.5, 0.75)       # clips.png: each clip at these shares of its frames
 WARNINGS = []                       # this import's (run() starts it empty)
 KEYS_AT = {}                        # this import's shape keys set above 0 in the file (join(): put back to 0)
@@ -127,6 +138,8 @@ def argv():
     ap.add_argument('--source', required=True, help='the file, in cast/<CID>-<name>/model/source/')
     ap.add_argument('--height', type=float, help='metres (else the cast height of the tag blender/cast.json pins to it)')
     ap.add_argument('--style', help='the film\'s frozen style, or any for a film without one')
+    ap.add_argument('--kind', choices=('character', 'creature'), default='character', help='a creature: an animal\'s mesh with '
+                    'no bones (#118), stood on its feet and faced by its own rules (default: a person in a T-pose)')
     ap.add_argument('--turn', type=float, help='degrees about Z that make it face -Y (beats every other rule)')
     ap.add_argument('--up', choices=('y', 'z'), help='the mesh\'s up axis as the importer leaves it (y: lying, turned '
                     'up about X), beating the geometric check')
@@ -576,6 +589,43 @@ def orient(mesh, A, cat_turn, head=None, feet=None):
     return up, turn
 
 
+def is_creature(A):
+    """--kind creature (an import_check.py Namespace has no kind: a character)"""
+    return getattr(A, 'kind', 'character') == 'creature'
+
+
+def orient_creature(mesh, A, cat_turn):
+    """orient() for --kind creature (#118), a mesh with no bones: stood up and turned to face -Y by meshfit.creature_up and
+    creature_facing, --up and --turn first, then a rig-in file's turn (it faces -Y); the catalogue's turn, measured on
+    T-pose characters, is recorded and not used. (up, turn) facts, each rule's "sure", a WARN when it is not"""
+    p = points(mesh)
+    if A.up:
+        up = {'rule': 'given', 'deg': 90 if A.up == 'y' else 0, 'evidence': f'--up {A.up}'}
+    else:
+        deg, sure, ev = meshfit.creature_up(p)
+        up = {'rule': 'creature', 'deg': deg, 'sure': sure, 'evidence': ev}
+        if not sure:
+            warn(f'{ev["by"]}; look at the turntable: if it does not stand, give --up y (it lies in a Y-up file), or stand it '
+                 'up in a copy of the file')
+    geo, sure, ev = meshfit.creature_facing(p @ meshfit.rot_x(up['deg']).T)
+    turn = {'geometry': geo, 'sure': sure, 'evidence': ev}
+    if cat_turn is not None and cat_turn[1] == 'catalogue':
+        turn['catalogue'] = cat_turn[0]
+    if A.turn is not None:
+        turn.update(rule='given', deg=A.turn)
+    elif cat_turn is not None and cat_turn[1] == 'rig-in':
+        turn.update(rule='rig-in', deg=cat_turn[0])
+    else:
+        turn.update(rule='creature', deg=0 if geo is None else geo)
+        if geo is None:
+            warn(f'{ev["by"]}: it is left as it is; give --turn <deg> if it does not face -Y in the turntable')
+        elif not sure:
+            warn(f'{ev["by"]}; turned {geo:g} degrees as a guess: if the turntable\'s front view shows its tail, import it '
+                 f'again with --turn {meshfit.half_turn(geo):g}')
+    transform(mesh, meshfit.rot_z(turn['deg']) @ meshfit.rot_x(up['deg']))
+    return up, turn
+
+
 def merge(mesh, distance):
     """Merge by distance, sharp edges kept from the custom normals; returns the vertices merged"""
     n0 = len(mesh.data.vertices)
@@ -663,7 +713,8 @@ def decimate(mesh, budget):
 
 def place(mesh, height, middle=False):
     """Scaled to height, feet on z 0, x centred on the box, the ankles (meshfit's leg_y) on y 0 (middle: y centred on
-    the box too, an own rig's: a creature has no ankles to read); returns the surface points, placed as the mesh"""
+    the box too, an own rig's or --kind creature's: a creature has no ankles to read); returns the surface points, placed as
+    the mesh"""
     v = verts(mesh)
     lo, hi = v.min(0), v.max(0)
     s = height / (hi[2] - lo[2])
@@ -880,6 +931,9 @@ def run(A):
     src = source_file(d, A.source)
     if (getattr(A, 'lift', False) or getattr(A, 'keep_strays', False)) and not getattr(A, 'own', False):
         raise Refused('--lift and --keep-strays are --own\'s (an animal or a creature with its own clips)')
+    if is_creature(A) and (A.keep_rig or getattr(A, 'own', False)):
+        raise Refused('--kind creature is for a mesh with no bones (the rig is dropped): a creature with its rig and clips is --own\'s, '
+                      'which finds its up and its facing from the bones')
     if getattr(A, 'own', False):
         A.keep_rig = True
         try:
@@ -903,6 +957,9 @@ def run(A):
                                        for key, name in models.missing_sources(record, d)]
     if probs:
         raise Refused('the record would have problems: ' + '; '.join(probs))
+    if not (is_creature(A) or A.keep_rig) and prompts.CREATURE in str(prov.get('prompt') or ''):
+        warn('the prompt that made this mesh is a creature\'s (generate.py --kind creature), but it is imported as a character: '
+             'its up and its facing are a person\'s rules; import it with --kind creature')
     sha_before = models.file_sum(src)
     n = models.reserve_version(film, A.cid)
     part = models.part_folder(film, A.cid, n)
@@ -919,13 +976,14 @@ def plain(A, new, height, st, cat_turn):
     objects to save, the object the turntable turns}"""
     mesh = join(new, f'{A.cid}-model')
     tris_in = tris(mesh)
-    up, turn = orient(mesh, A, cat_turn)
+    creature = is_creature(A)
+    up, turn = (orient_creature if creature else orient)(mesh, A, cat_turn)
     merged = merge(mesh, MERGE_M * float(np.ptp(verts(mesh)[:, 2])) / height)
     merged_open = openness(mesh)
     budget = int(st['modelling']['poly_budget'])
     passes = decimate(mesh, budget)
     opened = open_warn(openness(mesh))
-    p = place(mesh, height)
+    p = place(mesh, height, creature)
     tex = textures(mesh, st['materials']['texture_filter'])
     return dict(tris_in=tris_in, up=up, turn=turn, merged=merged, merged_open=merged_open, budget=budget, passes=passes,
                 opened=opened, p=p, tex=tex, v=verts(mesh), tris_out=tris(mesh), shape_keys=key_moves(mesh), saved={mesh},
@@ -1441,8 +1499,10 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
     boundary, edges, loose = S['opened']
     filt = st['materials']['texture_filter']
     filtered, packed, missing = S['tex']
-    facts, rec, check, why = (fit(p, height, st, S['rig'] is not None) if not own else
-                              ({'landmarks': None, 'arm_angle_deg': None, 'head_to_height': None}, None, 'n/a', None))
+    no_body = own or is_creature(A)                                 # no T-pose to measure: neither landmarks nor proportions
+    facts, rec, check, why = (fit(p, height, st, S['rig'] is not None) if not no_body else
+                              ({'landmarks': None, 'arm_angle_deg': None, 'head_to_height': None}, None, 'n/a',
+                               None if own else CREATURE_WHY))
     record.update(version=n, proportions=rec, checks=dict(record['checks'], proportions=check))
     if own:
         record.update(rig=dict(S['own'][0], paid=paid), size=S['own'][1])
@@ -1469,7 +1529,7 @@ def build(A, film, src, part, n, height, tag, st, record, prov_from, cat_turn, s
             'vertices_merged': merged, 'merge_distance_m': MERGE_M,
             'height': height, 'height_from': '--height' if A.height else f'film.json cast {tag}',
             'box': {'min': [round(float(x), 5) for x in v.min(0)], 'max': [round(float(x), 5) for x in v.max(0)]},
-            'toe_offset_y': None if own else round(meshfit.toes(p, 1), 5), **facts,
+            'toe_offset_y': None if no_body else round(meshfit.toes(p, 1), 5), **facts,
             'proportions': {'check': check, 'why': why},
             'boundary_edges': boundary, 'edges': edges, 'loose_parts': loose, 'open': boundary > OPEN * edges,
             'after_merge': merged_open,

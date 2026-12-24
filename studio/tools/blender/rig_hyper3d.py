@@ -7,8 +7,8 @@ stock clips; the clip list, the quote and card, then the run after the go.
     python tools/blender/rig_hyper3d.py run <film> --quote <QID> [--timeout SECONDS]
 
 In this order (tools/blender/README.md, Import, Hyper3D):
-  1. the mesh: generate.py quote --kind creature and run, then import_model.py without --keep-rig (rig null; a creature
-     has no T-pose, so its checks.proportions fails, which this path does not need);
+  1. the mesh: generate.py quote --kind creature and run, then import_model.py --kind creature (#118: stood on its
+     feet and faced to -Y; rig null, checks.proportions n/a, which this path does not need);
   2. rig_in.py (on the Mac) writes that version's mesh as v<N>/hyper3d/<CID>-v<N>-rig-in.glb, glTF facing +Z, as Hyper3D
      asks (+Y up, +Z forward, +X the character's left);
   3. clips: Hyper3D's stock clips from hyper3d/rigging/animations (free at fal, so no card and no spend row; it needs the
