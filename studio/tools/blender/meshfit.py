@@ -564,7 +564,7 @@ def parts(n, edges):
     return int(len(np.unique(part_labels(n, edges))))
 
 
-ISLAND_SHARE = 0.005                # islands(): a loose piece under this share of the mesh's vertices
+ISLAND_SHARE = 0.01                 # islands(): a loose piece under this share of the mesh's vertices (#96's: 0.55 %)
 ISLAND_GAP = 0.01                   # islands(): and farther than this share of the mesh's largest extent from the body
 
 

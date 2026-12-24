@@ -149,10 +149,10 @@ class Orientation(unittest.TestCase):
         edges = [(i, i + 1) for i in range(999)]
         v = body + [(4, 4, 9.05), (4.1, 4, 9.05)] + [(4, 4, -1), (4.1, 4, -1)] + [(20, 20, 20)] * 6
         edges += [(1000, 1001), (1002, 1003)] + [(1004 + k, 1005 + k) for k in range(5)]
-        drop, pieces = meshfit.islands(v, edges)
+        drop, pieces = meshfit.islands(v, edges, share=0.004)
         self.assertEqual(drop.tolist(), [1002, 1003])                 # 1 m under it; the eye 5 cm off its top is kept
         self.assertEqual(pieces, [{'vertices': 2, 'off': round(1 / 21, 4)}])          # 21 m: the largest extent
-        drop, _ = meshfit.islands(v, edges, share=0.01)                # the 6 far away are small at a 1 % share
+        drop, _ = meshfit.islands(v, edges)                            # the 6 far away are small at the 1 % share
         self.assertEqual(drop.tolist(), [1002, 1003] + list(range(1004, 1010)))
         self.assertEqual(meshfit.islands(body, edges[:999])[0].tolist(), [])
 

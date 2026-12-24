@@ -27,7 +27,7 @@ dropped, as it always was.
 --own (#76: an animal, a creature, a rig with its own clips) is --keep-rig for a character that keeps its rig and plays
 its own clips, never mapped onto the kit: the armature named <CID>-rig, its NLA tracks and active action cleared (the
 clips are the .blend's actions, played by the kit), the pose saved at rest; each deformed mesh's small loose pieces away
-from its body dropped after the merge (drop_strays(), meshfit.islands: under 0.5 % of its vertices and more than 1 % of
+from its body dropped after the merge (drop_strays(), meshfit.islands: under 1 % of its vertices and more than 1 % of
 its largest extent off the body; a generator's stray bits, which sink through the floor in a clip), a WARN with the count
 and check/import.json's rig.strays_dropped {mesh: [{vertices, off}]}; refused with no action keying the armature.
 Its up: its bones' (meshfit.up_bones: its feet lowest, its head above them), else the importer's (a WARN asking for
