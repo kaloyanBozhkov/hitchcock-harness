@@ -27,6 +27,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
           pending_eur=0, pending_from='batch') -> dict   pending_eur: the batch's earlier quotes (or the film's open ones,
                                                  pending_from 'open'), not run yet, count against the cap
     quote_line(q) -> str                         the line a quote prints
+    is_bench(film) -> bool                      a library model's bench: every job there waits for its card's go, --go or not
     is_file(v), film_file(film, rel) -> rel      a film file in an input; its film-relative path, or FalError (outside, missing)
     dig(obj, path), put(obj, path, value)        a value at a dotted input or result key ("voice_setting.voice_id"; dig
                                                  reads a number as a list's index, "images.0", and * as each item's,
@@ -920,6 +921,14 @@ def _film(film):
     return film
 
 
+def is_bench(film):
+    """A library model's bench (tools/blender/model.py bench): <model>/bench beside the model's meta.json. Nothing covers a
+    paid job there ahead of time (there is no script lock): each one waits for the go on its own card, which the app shows
+    on the model's page."""
+    film = os.path.abspath(os.path.expanduser(film))
+    return os.path.basename(film) == 'bench' and os.path.isfile(os.path.join(os.path.dirname(film), 'meta.json'))
+
+
 def film_file(film, rel):
     """A film-relative path of a file inside the film, normalised; FalError when it is outside or missing."""
     if not isinstance(rel, str) or not rel or os.path.isabs(rel):
@@ -1030,7 +1039,8 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
           pending_from='batch'):
     """Price a fal job, write its quote ($FILM/fal/quotes/<QID>.json) and its card (top of "Paid jobs on fal.ai").
     The card asks for a go unless `go` names what covers it, HARNESS_FAL_ASK is "uncovered" and the film stays within
-    its cap: then it is a record without "ask", and the job may run. Over the cap it always asks. note: a line for the
+    its cap: then it is a record without "ask", and the job may run. Over the cap, and in a library model's bench
+    (is_bench), it always asks. note: a line for the
     card under the words. pending_eur: what earlier quotes of the same batch will spend, not run yet; it counts against
     the cap as if spent; pending_from says what it is on the card, 'batch' or 'open' (the film's open quotes, open_eur():
     the paid rigs', rig_meshy.py and rig_hyper3d.py, for now). An endpoint of kind list (free: it lists, as Hyper3D's stock
@@ -1057,7 +1067,7 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
     after = round(eur_spent + pending_eur + p['eur'], 6)
     over = after > eur_cap + 1e-9
     go = (go or '').strip() or None
-    asks = over or not go or s['ask'] == 'always'
+    asks = over or not go or s['ask'] == 'always' or is_bench(film)
     cards_p, d = _cards(film)
     ids = _card_ids(d)
     taken = set(os.listdir(_quotes_dir(film))) if os.path.isdir(_quotes_dir(film)) else set()
@@ -1090,6 +1100,8 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
     if over:
         lines.append(f'Over the film\'s fal budget: €{cents(eur_spent + pending_eur)} {"spent or quoted" if pending_eur else "spent"} of €{money(eur_cap)}, this job takes it to '
                      f'{say(after)}. It waits for your go.')
+    elif go and is_bench(film):
+        lines.append(f'Covered by: {go}, but a library model\'s paid jobs each wait for your go on their card.')
     elif go and s['ask'] == 'always':
         lines.append(f'Covered by: {go}, but every fal job waits for your go (HARNESS_FAL_ASK=always).')
     elif go:
@@ -1209,7 +1221,7 @@ def gate(film, qid):
     if answer is not None:
         note = answer.get('note') or answer.get('option') if isinstance(answer, dict) else answer
         raise Closed(f'{q["card"]} was closed without a go ({scrub(note)})')
-    if q['asks'] or card.get('ask'):
+    if q['asks'] or card.get('ask') or is_bench(film):
         raise Waiting(f'waiting for the go on {q["card"]}')
     s = settings()
     if s['ask'] == 'always':                        # switched since the quote: a covered job no longer runs by itself
