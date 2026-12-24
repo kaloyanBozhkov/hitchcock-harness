@@ -5,12 +5,18 @@ scripts/blender-runner/submit.py blender --script studio/tools/blender/rig.py --
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B|C|D]
         [--bends <figure-check.json>] [--skinning lbs|dqs] [--preview] [--export | --rigged <file in model/source/>] [--map <id>]
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 --version N --extents
---extents: a rigged version (paths A, B and D) measured once: each kit bone's thickness on its rest mesh
+--extents: a rigged version (any path) measured once: each kit bone's thickness on its mesh in the kit's rest pose
 (meshfit.bone_extents, over the vertices with more than half their weight on it; face.py's meshes, hh_face, left out)
 written to v<N>/check/extents.json, the
 only file it writes (the version is not re-rigged, model.json is untouched). The kit's moves read it (kit/cast.py: the
-lap's hands on the thighs' top), in the grey previz and the beauty pass alike. Refused for a version not rigged by the
-kit, and for one that has the file already (a version is measured once). Prints RIG <CID> v<N> extents <file>.
+lap's hands on the thighs' top), in the grey previz and the beauty pass alike. Paths A, B and D: the mesh at rest, by its
+kit-bone groups. Path C (external_skin(); #105): the author's mesh posed at check/rig.json's rest_correction, each of its
+deform bones' weights added to the kit bone it rides in a scene (kit/cast.py kit_of(): a finger the hand's, a twist bone its
+limb's, hair the head's, a skirt bone the hips'; a bone that rides none stays with the figure, the hips'), a mesh
+parented to a bone that bone's; a vertex shared so that no kit bone has more than half of it is no bone's, as on the
+other paths (how many is printed). Refused for an own rig or an unrigged version, for a path C rig whose posed joints do
+not stand at the record's (bonemap.misposed()), and for one that has the file already (a version is measured once).
+Prints RIG <CID> v<N> extents <file>.
 --version: the newest by default. --path: C for a version that kept its rig (import_model.py --keep-rig), else the
 style's rig.default (the film's frozen style, else the model's; never D).
 Paths B and D: --bends, a grey control's figure_check.py run at the path's proportions and height (figure_check.py
@@ -157,7 +163,7 @@ from mathutils.bvhtree import BVHTree
 import bonemap, meshfit, model as models, rig_meshy
 from import_model import (MERGE_M, NoSuch, Refused, _active, apply, drop, key_moves, key_shifts, keys_kept, merge, points,
                           rest_copy, verts, write_json)
-from kit import body
+from kit import body, cast as kcast
 
 KIND = {'A': 'rigid_parts', 'B': 'auto_weights', 'C': 'external', 'D': 'auto_weights'}
 NEXT = ('Next: path D, Meshy rigging through fal (#34; paid, a quote card first), or a rig of your own (path C, #13: '
@@ -174,7 +180,6 @@ FIT_A = 'rig A shoulder clearance, joints on seams v1'
 FIT_B = 'rig B shoulder clearance v1'
 FIT_D = 'rig D Meshy\'s joints v1'
 FIT_C = 'rig C bone map v1'
-MIRROR_MAX = 0.03               # path C: a pair this far from mirrored (a share of the height) is a joint mapped wrong
 SKINNING = ('lbs', 'dqs')       # path B: the Armature modifier's linear blend, or preserve volume (dual quaternions)
 SAME = 0.001                    # landmarks and rest bones: this close (m) is the same
 TOP = 0.02                      # the mesh's top within this of the height (#14's contract)
@@ -206,7 +211,7 @@ def argv():
                     'v<N>/preview/ (never model.json or the version\'s .blend), for figure_check.py --preview to look at')
     ap.add_argument('--export', action='store_true', help='path D: write the T-pose mesh Meshy rigs (v<N>/meshy/)')
     ap.add_argument('--rigged', help='path D: Meshy\'s rigged file in model/source/ (rig_meshy.py run downloads it)')
-    ap.add_argument('--extents', action='store_true', help='a rigged version\'s bone extents from its rest mesh, written once '
+    ap.add_argument('--extents', action='store_true', help='a rigged version\'s bone extents (any path) from its mesh in the kit\'s rest pose, written once '
                     'to v<N>/check/extents.json (the kit\'s moves read them)')
     return ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
@@ -1406,8 +1411,8 @@ def path_c(A, n, folder, rec, t0):
     target = bonemap.hang_legs(body.hang_arms(rest))
     joints, info['mirrored_m'] = bonemap.symmetrise(bonemap.upright(target, height))
     worst = max(info['mirrored_m'].items(), key=lambda kv: kv[1], default=None)
-    if worst and worst[1] > MIRROR_MAX * height:
-        raise Refused(f'the rig\'s {worst[0]} joints are {worst[1]:g} m from mirrored, past {MIRROR_MAX:g} of the height: a '
+    if worst and worst[1] > bonemap.MIRROR_MAX * height:
+        raise Refused(f'the rig\'s {worst[0]} joints are {worst[1]:g} m from mirrored, past {bonemap.MIRROR_MAX:g} of the height: a '
                       f'joint is probably mapped to the wrong bone; check bonemaps/{m["id"]}.json')
     if info['mirrored_m']:
         info['warnings'].append('the rig\'s joints are not mirrored past 1 cm (' + ', '.join(f'{k} {d:g} m' for k, d in info['mirrored_m'].items())
@@ -1575,29 +1580,99 @@ def run(A):
     return 0
 
 
-def extents(A, n, folder, rec):
-    """--extents: the rigged version's meshes (its .blend, at rest) measured by meshfit.bone_extents against the record's
-    bones and written to check/extents.json, checked by body.check_extents. Returns the exit code"""
-    out = os.path.join(folder, models.EXTENTS)
-    if (rec.get('rig') or {}).get('kind') not in ('rigid_parts', 'auto_weights'):
-        raise Refused(f'v{n} is not rigged by the kit (rig.py paths A, B or D): it has no kit-bone weights to measure')
-    if os.path.exists(out):
-        raise Refused(f'v{n} has its {models.EXTENTS} already (a version is measured once)')
-    blend = os.path.join(folder, f'{A.cid}-model-v{n}.blend')
+def skin_weights(mesh, rig, kit_of):
+    """(n, 16): the share of each vertex's weight each kit bone has, a path C mesh's: its deform bones' groups added up by the
+    kit bone each rides (kit_of: kit/cast.py's, every bone of the rig; meshfit.kit_shares()). A mesh the rig does not
+    deform rides what it is parented to: all of it is that bone's, or the hips' (the figure's)"""
+    if not any(md.type == 'ARMATURE' and md.object == rig for md in mesh.modifiers):
+        k = kit_of[mesh.parent_bone] if mesh.parent_type == 'BONE' else 'hips'
+        return np.tile(np.eye(len(meshfit.ZONES))[meshfit.ZONES.index(k)], (len(mesh.data.vertices), 1))
+    names = [g.name for g in mesh.vertex_groups]
+    G = np.zeros((len(mesh.data.vertices), len(names)))
+    for v in mesh.data.vertices:
+        for g in v.groups:
+            if g.group < len(names):
+                G[v.index, g.group] = g.weight
+    return meshfit.kit_shares(G, names, kit_of, {b.name for b in rig.data.bones if b.use_deform})
+
+
+def posed_joints(arm, rc, folder):
+    """{kit bone: where its joint's head stands in the world as the rig is posed now}: the joint read at the rig's rest
+    (check/rig.json's joints) carried by its driven bone (rc: rest_correction's record)"""
+    with open(os.path.join(folder, 'check', 'rig.json'), encoding='utf-8') as fh:
+        joints = json.load(fh)['joints']
+    w = arm.matrix_world
+    turn = lambda b: w @ arm.pose.bones[b].matrix @ arm.data.bones[b].matrix_local.inverted() @ w.inverted()
+    return {k: (turn(rc[k]['bone']) @ Vector(joints[k][0]))[:] for k in body.BONES}
+
+
+def kit_skin(cid, n, folder, body_mesh, rec):
+    """--extents on paths A, B and D: (the version's vertices as its .blend has them, in the kit's rest pose; their weights
+    on the kit's bones), of the meshes body_mesh says yes to"""
+    blend = os.path.join(folder, f'{cid}-model-v{n}.blend')
     with bpy.data.libraries.load(blend, link=False) as (src, dst):
         dst.objects = list(src.objects)
-    from face import is_face                         # here: face.py imports this file
-    meshes = [o for o in dst.objects if o is not None and o.type == 'MESH' and not is_face(o)]   # face.py's meshes apart
+    meshes = [o for o in dst.objects if o is not None and o.type == 'MESH' and body_mesh(o)]
     if not meshes:
         raise Refused(f'{os.path.basename(blend)} has no mesh')
-    E = dict(fit='rig.py --extents v1', height=float(rec['height']), made=time.strftime('%Y-%m-%d'), **{'from': os.path.basename(blend)},
-             bones=meshfit.bone_extents(np.vstack([verts(o) for o in meshes]), np.vstack([weights(o) for o in meshes]), rec['proportions']['bones']))
+    return np.vstack([verts(o) for o in meshes]), np.vstack([weights(o) for o in meshes])
+
+
+def external_skin(cid, n, folder, body_mesh, rec):
+    """--extents on path C: (the author's vertices (m) with the rig posed at check/rig.json's rest_correction, as the scene
+    binds it (kit/cast.py pose_corrected()), so in the kit's rest pose; their shares of the kit's bones (skin_weights())),
+    of the meshes body_mesh says yes to. Refused when the posed joints do not stand at the record's (rec;
+    bonemap.misposed()): a body measured in another pose would pass figure_check.py's lies, floating. The .blend is
+    read, never written"""
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    model = {'cid': cid, 'version': n, 'dir': folder}
+    _, arm, meshes, riders, _ = kept_rig(folder, cid, n)
+    kcast.loosen(arm)
+    try:
+        rc = kcast.rest_correction(cid, model)
+        _, _, carry = kcast.pose_corrected(cid, arm, rc, model)
+    except kcast.CastError as e:
+        raise Refused(str(e))
+    arm.data.pose_position = 'POSE'
+    bpy.context.view_layer.update()
+    why = bonemap.misposed(posed_joints(arm, rc, folder), rec['proportions']['bones'], float(rec['height']))
+    if why:
+        raise Refused(f'the rig posed at check/rig.json\'s rest_correction does not stand as the kit\'s rest pose: {why}; '
+                      'nothing measured. Import the file again and rig it with --path C')
+    kit_of, skin = kcast.kit_of(carry, parents_of(arm)), [o for o in meshes + riders if body_mesh(o)]
+    if not skin:
+        raise Refused(f'{cid}-model-v{n}.blend has no mesh')
+    posed = {o: posed_verts(o) for o in skin}
+    made = [o.name for o in skin if len(posed[o]) != len(o.data.vertices)]
+    if made:
+        raise Refused(f'{", ".join(made)}: a modifier besides the armature\'s changes its vertices, so none has weights to '
+                      'read; apply it in the file and import again')
+    world = lambda o: (np.c_[posed[o], np.ones(len(posed[o]))] @ np.array(o.matrix_world).T)[:, :3]
+    return np.vstack([world(o) for o in skin]), np.vstack([skin_weights(o, arm, kit_of) for o in skin])
+
+
+def extents(A, n, folder, rec):
+    """--extents: the rigged version's body in the kit's rest pose (kit_skin(), external_skin()) measured by
+    meshfit.bone_extents against the record's bones and written to check/extents.json, checked by body.check_extents.
+    Returns the exit code"""
+    out, kind = os.path.join(folder, models.EXTENTS), (rec.get('rig') or {}).get('kind')
+    if kind not in KIND.values():
+        raise Refused(f'v{n} is not rigged to the kit (rig.py paths A to D): it has no kit-bone weights to measure')
+    if os.path.exists(out):
+        raise Refused(f'v{n} has its {models.EXTENTS} already (a version is measured once)')
+    from face import is_face                         # here: face.py imports this file
+    p, W = (external_skin if kind == 'external' else kit_skin)(A.cid, n, folder, lambda o: not is_face(o), rec)   # face.py's meshes apart
+    E = dict(fit='rig.py --extents v1', height=float(rec['height']), made=time.strftime('%Y-%m-%d'), **{'from': f'{A.cid}-model-v{n}.blend'},
+             bones=meshfit.bone_extents(p, W, rec['proportions']['bones']))
     probs = body.check_extents(E, rec['height'])
     if probs:
         raise Refused('the extents have problems: ' + '; '.join(probs))
     write_json(out, E)
     for b, e in E['bones'].items():
         print(f'RIG extents {b} ' + ' '.join(f'{k} {e[k]}' for k in body.EXTENT_KEYS + ('vertices',)))
+    shared = int((W.max(1) <= meshfit.MOST).sum())
+    print(f'RIG extents shared {shared} of {len(W)} vertices (no bone has more than half of one: in no bone\'s extents)')
     print(f'RIG {A.cid} v{n} extents {os.path.relpath(out, os.path.abspath(A.film))}')
     return 0
 
