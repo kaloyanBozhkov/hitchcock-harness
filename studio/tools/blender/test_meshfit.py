@@ -511,6 +511,8 @@ class Extents(unittest.TestCase):
             self.assertIn('rig.py --extents', meshfit.skin_reported(name, None), name)
         for name in ('walk.lowest_point', 'sit.thigh_low@4', 'stand.mesh_top@0', 'eyes.ray_to_face', 'rig.edge_stretch_p99@sit'):
             for E in (None, {'spine': {}}): self.assertIn('the author\'s skin', meshfit.skin_reported(name, E), name)
+        self.assertIsNone(meshfit.skin_reported('eyes.ray_to_face', None, {'found_by': 'painted'}))   # face.py's eyes: gated (#106)
+        self.assertIn('the author\'s skin', meshfit.skin_reported('stand.mesh_top@0', None, {'found_by': 'painted'}))
         for name in ('lie.back_pelvis_to_loc', 'hands.lap_L_tip_to_target', 'follow.worst_deg', 'sit.hip_z@4', 'eyes.to_proportions'):
             self.assertIsNone(meshfit.skin_reported(name, None), name)                     # the kit's own: always gated
 
@@ -540,7 +542,7 @@ class Extents(unittest.TestCase):
         with open(os.path.join(HERE, 'figure_check.py'), encoding='utf-8') as fh: src = ast.parse(fh.read())
         code = compile(ast.Module([n for n in src.body if isinstance(n, ast.FunctionDef) and n.name == 'measure'], []), 'figure_check.py', 'exec')
         def run(c_rig, extents, name, value):
-            env = dict(meshfit=meshfit, C_RIG=c_rig, P={'extents': extents}, M={}); exec(code, env); out = io.StringIO()
+            env = dict(meshfit=meshfit, C_RIG=c_rig, PAINTED=None, P={'extents': extents}, M={}); exec(code, env); out = io.StringIO()
             with contextlib.redirect_stdout(out): env['measure'](name, value, '>= -0.02', False)
             return env['M'][name], out.getvalue()
         for name, value in (('lie.back_lowest', -0.15), ('hands.lap_L_to_thigh_top', None)):

@@ -29,7 +29,9 @@ posed at check/rig.json's rest_correction and the figure at rest, one Empty per 
 bone's world matrix in that pose (so the Empty takes up the rolls, the rest poses and the rig's own unmirrored joints),
 and on each driven bone a Copy Rotation (world to world) from its Empty, on the hips' a Copy Location too (and on each
 bone check/rig.json lists as loose, its kit bone's own bones not carrying it: a Rigify DEF bone hung from a control,
-VRoid's twist helpers beside the arms). The rig is
+VRoid's twist helpers beside the arms). The meshes face.py added (#106: the
+card and the lids, hh_face) are in the root's tree, on the rig's own head bone: swap_rig() brings them as it does the body,
+the lids' driver with them. The rig is
 registered in RIGGED; run() (kit/output.py) calls bake_all() once per take in beauty mode, after the saved build and
 before any mode renders or writes facts: each rig is baked to plain keys over the take (a new action: the file's own is
 left as it is), its constraints cleared and its Empties deleted, and the follow measured (follow(): every kit bone's
@@ -462,13 +464,14 @@ def retarget(arm, key, rig, model):
         K, W = ride('%s-drive-%s' % (key, k), k, rig.pose.bones[drive[k]],
                     ('COPY_ROTATION',) + (('COPY_LOCATION',) if k == 'hips' or drive[k] in loose[k] else ()))
         K0.append(_rot(K)); F0.append(_rot(W))
+        if k == 'head': head0 = arm.matrix_world.inverted() @ W     # where a face stands, in the figure's space (figure_check.py)
         for b in [b for b in loose[k] if b != drive[k]]:    # a bone of the kit bone's its own bones do not carry
             ride('%s-carry-%s' % (key, b), k, rig.pose.bones[b], ('COPY_ROTATION', 'COPY_LOCATION'))
     hips = (arm.matrix_world @ arm.data.bones['hips'].head_local - rig.matrix_world @ rig.pose.bones[drive['hips']].head).length
     arm.data.pose_position = pos
     bpy.context.view_layer.update()
     rides = kit_of(carry, {b.name: b.parent.name if b.parent else None for b in rig.data.bones})
-    RIGGED[key] = dict(rig=rig, arm=arm, bake=_bake_external, drive=drive, empties=empties, K0=K0, F0=F0, kit_of=rides, baked=None)
+    RIGGED[key] = dict(rig=rig, arm=arm, bake=_bake_external, drive=drive, empties=empties, K0=K0, F0=F0, kit_of=rides, head0=head0, baked=None)
     print('previz kit: %s: path C drives %s by %d Empties on the kit\'s bones (its hips %.1f mm from the kit\'s at rest)' % (
         key, rig.name, len(empties), hips * 1000))
 
