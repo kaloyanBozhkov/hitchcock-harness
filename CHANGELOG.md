@@ -14,6 +14,7 @@ What changed in each version of Hitchcock Harness, newest first.
 - **Another model during a usage limit.** Pick one while Alma waits for a limit to reset, and she tries again on it at once.
 - **A character can have a voice of its own.** On its page in the Workshop, ask Alma for voices, see what they cost before any is made, hear them, and choose one; or take one from your library. It is kept with the character, for every film that will use it, and the voices it had before stay to go back to.
 - **The Workshop**, in the menu on a computer with Blender: characters for Blender films, outside any film. Say who it is, and Alma's Modeler builds it by hand in your Blender; each version comes back with a turntable, its rig, its mouth and its checks, beside the ones before, all turning together. Give notes for the next round or approve a version. Only your own click approves; Alma is kept from it, and each press is written down.
+- **Finishing a Blender film costs no credits.** The Finish page says a Blender film's takes are full size and leads to Render master; a take that isn't full size is rendered again in Blender. In a film with Blender in it, the paid 1080p is offered only for a take known to be Higgsfield's; one whose maker isn't on record says so, with a button to ask Alma, and a title card or added clip gets a full-size copy made on your computer. Higgsfield films finish as before.
 
 ## 0.6.0 (20 December 2026)
 
