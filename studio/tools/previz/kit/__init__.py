@@ -16,6 +16,7 @@ if bpy is not None:
     from .cameras import *
     from .output import *
     from .shared import location
+    from .backdrop import *
     from . import core as _core, lights as _lights, rooms as _rooms, figures as _figures, props as _props, cameras as _cameras, talk as _talk
     from .talk import talk, close_up      # (after the module's own import above: kit.talk is the function from here on)
     from .film import Film

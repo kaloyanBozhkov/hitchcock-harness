@@ -584,16 +584,19 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
     its hands there are the rest the gestures come from and go back to) and after its shots: the face is on the lens of
     whichever shot is on, a cut included; look: a world point instead. After a move (t0 > 0) it takes over from the pose there
     in half a second. energy: 0.5 calm, 1, 1.5 excited. idle: the breathing and sway (default the style's idle_amount). A line may say its own gestures: gestures={'flour': 'point'} (a word of it, or
-    its number: a name of GESTURES). Another seed is another performance. Returns the score"""
+    its number: a name of GESTURES). Another seed is another performance. An own rig (an animal) plays
+    its talk clip under each line, when it has one. Returns the score (an own rig: None)"""
     from .core import S, F, sec, fcurve, fcurves
     from .figures import _fig, _body, _loc_at, _clips, _world_at
     from .cameras import SHOTS, cam_state, project
     from mathutils import Vector, Matrix, Euler, Quaternion
-    if _clips.is_own(fig): return _clips.refuse(fig, 'talk')
-    arm, T = _fig(fig); P = _body(arm); key = arm.name; t1 = S.dur if t1 is None else float(t1); f0, f1 = F(t0), F(t1)
+    arm, T = _fig(fig); key = arm.name; t1 = S.dur if t1 is None else float(t1); f0, f1 = F(t0), F(t1)
     mine = [dict(l, t=[float(v) for v in l['t']], who=key) for l in lines if str(l.get('who', '')).upper() == key and t0 <= float(l['t'][0]) < t1]
     if not mine: sys.exit('previz kit: talk(): %s has no line between %.2f and %.2f s' % (key, t0, t1))
-    recs = _recorded(mine); heard = 0
+    if _clips.is_own(fig):
+        for l in mine: _clips.act(fig, l['t'][0], 'talk', l['t'][1], loop=True)                   # its own talk clip, or act()'s line that it has none
+        return None
+    P = _body(arm); recs = _recorded(mine); heard = 0
     for i, l in enumerate(mine):
         snd, stt = _sound(l, recs[i]) if i in recs else (None, None); heard += snd is not None; l['words'] = hear(l.get('text'), l['t'], snd, stt)
     idle = _style_idle() if idle is None else float(idle)

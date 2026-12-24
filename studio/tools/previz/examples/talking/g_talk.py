@@ -5,7 +5,8 @@ The film: film.json beside this script (the BAKER is a mannequin until blender/c
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))); from kit import *
 
 setup('G01', 15.4, title='Who left flour')
-R = room('L01')
+if not has('--beauty'): room('L01')                            # (its walls are grey: a beauty run stands before a background)
+world((0.35, 0.35, 0.35))
 baker = figure('BAKER', height=float(arg('--height')) if arg('--height') else None)
 stand(baker, 0.0, loc=(0, 0), facing=270)                      # facing south, toward the camera
 s = baker[0].scale[0]
