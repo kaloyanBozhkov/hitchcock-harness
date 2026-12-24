@@ -19,6 +19,7 @@ import { modelContext, WORKSHOP_CHIP } from './context';
 import { CapAsk, DecideBar, DiscardRow, PresetCard, standingOf, useNotes, type Busy } from './Decide';
 import { useTurn } from './turn';
 import { useWorkshopContext } from './useWorkshopContext';
+import { VoiceCard } from './Voice';
 import { Versions } from './Versions';
 
 /** The Modeler's latest job on this model, from the library's thread: named exactly as the server says it is (`jobs`: by
@@ -68,6 +69,7 @@ export function ModelPage() {
   const newest = view?.versions[0]?.v;
   const [busy, setBusy] = useState<Busy>();
   const [failed, setFailed] = useState<Said>();
+  const [voiceFailed, setVoiceFailed] = useState<Said>();
   // the notes box is open on one version: when another is handed in, or a round opens, it closes, its words kept
   const [on, setOn] = useState<{ v: number; more: boolean }>();
   const writing = !!on && on.v === newest && !view?.open;
@@ -87,17 +89,19 @@ export function ModelPage() {
   const back = { label: 'Back to the Workshop', href: '/workshop', soft: true };
   if (!view) return <><Header crumbs={crumbs} back={back} /><Loading error={error ?? 'Reading the model…'} /></>;
 
-  async function act(kind: NonNullable<Busy>, body: object = {}, tells = false): Promise<boolean> {
+  /** `say`: where a refusal is shown, at the foot of the page or beside the voices. */
+  async function act(kind: NonNullable<Busy>, body: object = {}, tells = false, say = setFailed): Promise<boolean> {
     setBusy(kind);
     setFailed(undefined);
+    setVoiceFailed(undefined);
     const r = await press(`${url}/${kind}`, body, tells);
     setBusy(undefined);
-    if (r.error) { setFailed({ text: r.error }); again(); return false; }
+    if (r.error) { say({ text: r.error }); again(); return false; }
     if (r.deleted) { router.push('/workshop'); return true; }
     if (r.view) setNewer({ over: data, view: r.view });
-    if (r.untold) setFailed({ text: untoldWords(r.untold), keep: true });
+    if (r.untold) say({ text: kind === 'ask-voices' ? `Alma did not get the message (${r.untold}). Ask again.` : untoldWords(r.untold), keep: true });
     again();
-    return true;
+    return !r.untold || kind !== 'ask-voices';
   }
   const filesOf = (v: number) => view.versions.find((x) => x.v === v)?.files;
   const ask = (v?: number) => setSure(v === undefined ? undefined : { v, files: filesOf(v) });
@@ -127,6 +131,7 @@ export function ModelPage() {
         {view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => undefined} onRestore={() => void act('restore')} onDelete={() => void act('delete')} />}
         <PresetCard view={view} />
         <Versions view={view} t={t} onApprove={ask} making={<Progress view={view} job={job} busy={busy} onAgain={() => void act('again', {}, true)} />} />
+        <VoiceCard view={view} busy={busy} error={voiceFailed?.text} onUse={(o) => act('voice', { key: o.key, of: o.of }, false, setVoiceFailed)} onAsk={(text) => act('ask-voices', { text }, true, setVoiceFailed)} />
         {!view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => void act('discard', {}, !!view.open)} onRestore={() => undefined} onDelete={() => undefined} />}
         {view.discarded && failed && <p role="alert" className="m-0 text-[12.5px] text-bad">{failed.text}</p>}
       </section>

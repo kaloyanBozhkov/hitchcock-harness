@@ -239,7 +239,7 @@ async function main(): Promise<void> {
   const line = log().at(-1) as { decision: string; v: number; model: string; origin: Record<string, string> };
   check('approve v2, an older one: approved, films get v2', r.status === 200 && r.body.view?.preset?.v === 2 && r.body.view.versions.find((x) => x.v === 2)?.current === true && r.body.view.status === 'in review', r.body.error);
   check('…logged with where the click came from, and no cookie', line.decision === 'clicked' && /^sha256:[0-9a-f]{64}$/.test((line as { files?: string }).files ?? '') && line.v === 2 && line.model === id && line.origin['sec-fetch-site'] === 'same-origin' && line.origin['sec-fetch-mode'] === 'cors' && line.origin.origin === PAGE.origin && line.origin.referer === PAGE.referer && line.origin['user-agent'] === 'Safari' && !JSON.stringify(line).includes('secret'), line);
-  check('…the preset card\'s facts, and no voice yet', JSON.stringify(r.body.view?.preset) === JSON.stringify({ v: 2, style: { id: 'cute', version: 2 }, height: 1.1, rig: null, face: null, voice: null, ready: true }), r.body.view?.preset);
+  check('…the preset card\'s facts, and no voice yet', JSON.stringify(r.body.view?.preset) === JSON.stringify({ v: 2, style: { id: 'cute', version: 2 }, height: 1.1, rig: null, face: null, voice: null, castable: true, ready: true }), r.body.view?.preset);
   check('…a press stands behind it, and the owner has decided: nothing waits', !r.body.view?.versions.some((x) => x.noClick) && !r.body.view?.waits && !(await workshopList()).models.find((m) => m.id === id)!.waits);
   check('…nothing was sent to Alma', told().length === messages);
   check('approve it again: 409', (await press('approve', { v: 2 })).status === 409);
