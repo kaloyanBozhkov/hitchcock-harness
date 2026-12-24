@@ -353,7 +353,8 @@ Its own rules read the mesh too (`meshfit.py`, numpy only), after `--up` and `--
   never sure while the up is not.
   Limits: a tuft or a dewclaw that lies on the floor behind each hoof, 5 % of the height long or more, reads as toes
   pointing back, and with a level head it is sure and wrong. So do short toes on legs that all lean back 25 degrees or
-  more. Hooves with no tuft stayed unsure up to 40 degrees of lean;
+  more, and hooves wider than their legs (1.2 times) on legs that all lean back 17 degrees or more. Hooves no wider than
+  their legs stayed unsure up to 40;
 - the catalogue's `turn` was measured on people in a T-pose, so it is recorded (`turn.catalogue`) and not used. A rig-in
   file's 0 is used, with a WARN when the mesh is sure of another facing.
 

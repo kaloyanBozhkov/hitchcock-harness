@@ -321,8 +321,8 @@ HEAD_LEAST = 0.02           # head_end: a rise under this share of the trunk say
 HEAD_WIDE = 0.35            # head_end: a rise narrower than this share of the trunk's width is a tail
 TOE_LEAST = 0.05            # toe_end: toes reach this share of the height past their legs (real animals' 0.063 to 0.133; a
                             # leg leaning 3 to 10 degrees, 0.01 to 0.04)
-TOE_EXTRA = 0.005           # toe_end: and are this much of the height longer than them (real animals' 0.012 to 0.028; a
-                            # hoof's 0, at any lean)
+TOE_EXTRA = 0.005           # toe_end: and are this much of the height longer than them (real animals' 0.008 to 0.029; a
+                            # hoof's 0 when it is no wider than its leg)
 SOLID = 1e-4                # a mesh thinner than this share of its largest extent is flat
 UP_FIRST = 'facing unsure while its up is: settle the up first (%s)'
 SIDE = 24                   # the side view's cells, along the axis and up
