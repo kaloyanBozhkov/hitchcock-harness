@@ -129,8 +129,8 @@ python tools/fal/fal.py quote <film> --endpoint <id> --input FILE --for <C01|S3|
   Runs now.", and the job runs.
 - **Over the cap, the card always asks**, whatever `--go` says, and says by how much.
 - **Open quotes** (`fallib.open_eur`: the film's quotes not run yet, their cards not closed without a go) count against
-  the cap as if spent, and the card says "in open quotes not run yet". For now only path D's
-  `tools/blender/rig_meshy.py` counts them; the other tools count a batch's own earlier quotes ("more quoted in this
+  the cap as if spent, and the card says "in open quotes not run yet". For now only the paid rigs count them (path D's
+  `tools/blender/rig_meshy.py`, an own rig's `tools/blender/rig_hyper3d.py`); the other tools count a batch's own earlier quotes ("more quoted in this
   batch").
 
 ## Run, after the go
