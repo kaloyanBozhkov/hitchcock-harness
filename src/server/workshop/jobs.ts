@@ -15,6 +15,7 @@ import { falSettings } from '../fal';
 import { jobClicks } from './click';
 import { Writer, WriteRefused } from '../actions/writes';
 import { ModelRefused, type ModelEntry } from '../library/models';
+import { voiceName } from '../../lib/workshop';
 
 export interface PaidJob {
   /** Its place among the model's jobs, the oldest first: it keeps it whatever becomes of it. */
@@ -46,7 +47,7 @@ export interface PaidJob {
 /** A job after the owner's yes, until what it made is on the page. `given`: not sent yet; `unknown`: it may have been sent and
  *  paid for, and nothing came back; `changed`: it is no longer what was quoted, or no press of the owner's is behind its
  *  answer, so the tools will not run it. */
-export interface JobLine { quote: string; card: string; order: number; kind: string; service: string; eur?: number; usd?: number; voices?: string[]; state: 'given' | 'making' | 'done' | 'failed' | 'unknown' | 'changed'; /** A batch, by its items: how many it has, and how many are made, failed or lost, with what those made and those lost come to, €. */ batch?: { of: number; made: number; failed: number; lost: number; madeEur: number; lostEur: number }; /** When the owner said yes. */ at?: string; /** In plain words: what stands in its way, or what went wrong. */ why?: string }
+export interface JobLine { quote: string; card: string; order: number; kind: string; service: string; eur?: number; usd?: number; voices?: string[]; state: 'given' | 'making' | 'done' | 'failed' | 'unknown' | 'changed'; /** A batch, by its items: how many it has, and how many are made, failed or lost, with what those made and those lost come to, €. */ batch?: { of: number; made: number; failed: number; lost: number; /** Not sent: nothing sends them once one of the batch is lost. */ unsent: number; /** The voices of each, by name. */ names?: { failed: string[]; lost: string[]; unsent: string[] }; madeEur: number; lostEur: number }; /** When the owner said yes. */ at?: string; /** In plain words: what stands in its way, or what went wrong. */ why?: string }
 /** `spent` and `cap`: what the model has cost on fal.ai by now, and its limit, €. */
 export interface ModelJobs { prices: PaidJob[]; answered: JobLine[]; spent: number; cap: number }
 
@@ -92,8 +93,7 @@ const cardsIn = (d: Loose): Loose[] => list(d.sections).flatMap((s) => list(s.ca
 const time = (v: unknown): number => Date.parse(str(v) ?? '') || 0;
 const kindOf = (quote: string): string => /^[^-]+-(.+)-\d+$/.exec(quote)?.[1] ?? '';
 const serviceOf = (q: Loose): string => (str(q.service) ?? 'fal.ai').replace(/^fal\.ai · /, '');
-const voicesOf = (inputs: Loose[]): string[] => inputs.flatMap((i) => str(i.voice) ?? str(obj(i.voice_setting).voice_id) ?? [])
-  .map((v) => v.replace(/^[a-z]{2}_(?=[a-z])/, '').replace(/_/g, ' ')).map((v) => v.charAt(0).toUpperCase() + v.slice(1));   // Kokoro's am_adam is Adam
+const voicesOf = (inputs: Loose[]): string[] => inputs.flatMap((i) => str(i.voice) ?? str(obj(i.voice_setting).voice_id) ?? []).map(voiceName);
 const OFFERED = ['id', 'card', 'made', 'for', 'label', 'what', 'endpoint', 'service', 'items', 'price', 'asks', 'go', 'lost'];
 
 /** One card with its quote; undefined for a card that is no paid job's, or whose quote is not there, does not read, or is not
@@ -189,7 +189,8 @@ export async function modelJobs(m: ModelEntry): Promise<ModelJobs> {
     const eur = job?.eur ?? num(obj(q.price).eur);
     const usd = job?.usd ?? num(obj(q.price).usd);
     const voices = job?.voices ?? voicesOf(list(q.items).map((i) => obj(i.input)));
-    answered.push({ quote, card: String(c.id), order: k, kind, service: serviceOf(q), ...(eur !== undefined ? { eur } : {}), ...(usd !== undefined ? { usd } : {}), ...(voices.length ? { voices } : {}), state, ...(whole && states.length > 1 ? { batch: { of: states.length, made, failed: broke, lost, madeEur, lostEur } } : {}), ...(press ? { at: press.at } : {}), ...(why ? { why } : {}) });
+    const named = (s: string): string[] => voices.filter((_, i) => states[i] === s);
+    answered.push({ quote, card: String(c.id), order: k, kind, service: serviceOf(q), ...(eur !== undefined ? { eur } : {}), ...(usd !== undefined ? { usd } : {}), ...(voices.length ? { voices } : {}), state, ...(whole && states.length > 1 ? { batch: { of: states.length, made, failed: broke, lost, unsent: total('quoted')[0], ...(voices.length === states.length ? { names: { failed: named('failed'), lost: named('unknown'), unsent: named('quoted') } } : {}), madeEur, lostEur } } : {}), ...(press ? { at: press.at } : {}), ...(why ? { why } : {}) });
   }
   return { prices, answered, spent: Math.round(spent * 1e6) / 1e6, cap };
 }

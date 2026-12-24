@@ -1,12 +1,13 @@
 """The look in motion: a character close in the frame turns its head from side to side, nods, blinks and moves its mouth, 3 s.
 For the light on a moving face, the outline and the closed lids; any Blender film with a pinned character will do:
     .venv/bin/python tools/previz/blender_run.py tools/previz/examples/beauty/g_turn.py -- --film <film> --tag BAKER --beauty draft
-It keys the mouth and the lids itself (kit/faces.py does that from a line's cues) and has no backdrop: the style's world shows."""
+It keys the mouth and the lids itself (in kit/faces.py's place, which does it from a line's cues) and has no backdrop: the style's world shows."""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE))); from kit import *
 from kit.core import arg as _arg, set_interp, F
 
+sys.modules['kit.faces'].apply = lambda B: None
 setup(_arg('--id') or 'TURN', 3.0, title='A turn of the head')
 who = figure(_arg('--tag')); stand(who, 0.0, loc=(0, 0), facing=270); idle(who, 0.0, 3.0)
 for t, nod, turn, tilt in ((0, 0, 0, 0), (0.6, 0, 28, 3), (1.1, 6, 24, 2), (1.9, 0, -28, -3), (2.4, -5, -20, 0), (2.9, 0, 0, 0)): head_turn(who, t, nod, turn, tilt)

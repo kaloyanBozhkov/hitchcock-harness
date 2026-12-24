@@ -8,23 +8,27 @@
 // - Ask again: the same ask for a round nobody is at work on;
 // - Approve: the version, logged with where the click came from before it is made. The approved version once more, when no
 //   click stands behind its approval, logs the click and changes nothing else. Nothing is sent to Alma;
+// - Ask for voices: the library's Alma is asked to quote a round of voices in the model's bench. Nothing is paid until
+//   the owner's go on the quote's card, on the model's page;
+// - Use this voice: the default voice, logged and made as an approval is (voice.ts says which voices may be one);
 // - Discard, bring back, delete: library/models.ts. Discarding while a round is open tells Alma to stop its Modeler.
 // Only characters: a prop cannot be published yet (#121).
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { defuse } from '@/lib/defuse';
-import { FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, isModelFile, isPicture, MODEL_FILES, NAME_MAX, STARTS, WORDS_MAX, heightWarning, type Start } from '@/lib/workshop';
+import { FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, isModelFile, isPicture, MODEL_FILES, NAME_MAX, STARTS, WORDS_MAX, heightWarning, voicesComing, type Start } from '@/lib/workshop';
 import { pythonBin, studioDir } from '../config';
 import { latin } from '@/lib/latin';
 import { runTool } from '../actions/newFilm';
 import { Writer } from '../actions/writes';
-import { addNotes, approveModel, deleteModel, discardModel, getModel, handedInAs, isDiscarded, ModelRefused, modelsRoot, notAsHandedIn, type ModelEntry } from '../library/models';
+import { addNotes, approveModel, deleteModel, discardModel, getModel, handedInAs, isDiscarded, ModelRefused, modelsRoot, notAsHandedIn, ownFile, setVoice, type ModelEntry } from '../library/models';
 import { readJson } from '../library/sources';
 import { libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
 import { adoptPending, missingPending, pendingThread } from '../uploads';
-import { clicks, logApproval, originOf } from './click';
+import { clicks, logApproval, originOf, voiceClicks } from './click';
 import { answerJob, askedJob, modelJobs, runWords, type PaidJob } from './jobs';
 import { behindOf } from './ready';
+import { giveVoice, keepOnPage, nextRound, noRound, voiceChosen, voiceNow, voiceView } from './voice';
 import { capped } from './rounds';
 import { blockedWhy, generateStart, jobOf, MODEL_RECIPE, modelStyles, viewOf, type WorkshopView } from './view';
 
@@ -228,7 +232,7 @@ type Told = Pick<PaidJob, 'quote' | 'kind' | 'service'> & { eur?: number; usd?: 
 const whatJob = (m: ModelEntry, job: Told): string => `the paid job ${job.quote} of the model ${m.meta.name} (${job.service}, €${job.eur}, about $${job.usd})`;
 /** The message of a yes: the one command it is for, and what comes after. */
 async function goWords(m: ModelEntry, job: Told, recipe: string): Promise<string> {
-  const next = job.kind !== 'model' ? 'Then go on with what it was for.' : `Once its file is there: ${dispatchWords(m, recipe)}`;
+  const next = job.kind.startsWith('voice') ? 'The voices show on the model\'s page as they land, where the user hears them and chooses; say in one line that they are there, then end your turn.' : job.kind !== 'model' ? 'Then go on with what it was for.' : `Once its file is there: ${dispatchWords(m, recipe)}`;
   return tag('model-go', { model: m.meta.id, name: m.meta.name, quote: job.quote }) + defuse(
     `The user gave the go for ${whatJob(m, job)} on the Workshop page. The app wrote it on the card. Run it now, from the studio folder: \`${await runWords(m, job)}\`. The go is for this one quote; anything else that costs money is quoted again. ${next}`);
 }
@@ -289,6 +293,95 @@ export async function approve(id: string, v: unknown, shown: unknown, headers: H
       return { view: await viewOf(m) };
     }
     return { view: await viewOf(await approveModel(id, v as number, writer(`approve ${id}`))) };
+  } catch (e) {
+    await logApproval({ ...line, decision: 'not made', why: e instanceof Error ? e.message : String(e) }).catch(() => undefined);
+    throw e;
+  }
+}
+
+/** Alma is asked to quote voices for the owner to choose from; what they should sound like is theirs to say, or not. */
+export async function askVoices(id: string, text: string): Promise<Done> {
+  if (!(await libraryReachable())) throw new LibraryUnavailable();
+  const m = kept(await found(id));
+  if (m.meta.type !== 'character') throw new ModelRefused('a prop has no voice');
+  const words = text.trim();
+  if (words.length > WORDS_MAX) throw new WorkshopError(`say it in at most ${WORDS_MAX} characters`);
+  const blocked = await noRound(m);
+  if (blocked) throw new WorkshopError(blocked, 409);
+  const jobs = await modelJobs(m);
+  const voices = (j: { kind: string }) => j.kind.startsWith('voice');
+  if (jobs.prices.some(voices)) throw new WorkshopError('Voices are priced already, and wait for your yes or your no, at the top of the page', 409);
+  if (jobs.answered.some(voicesComing)) throw new WorkshopError('Voices are being made already', 409);
+  const round = await nextRound(m);
+  const bench = path.join(m.dir, 'bench');
+  const untold = await tell(tag('model-voices', { model: id, name: m.meta.name, round }) + defuse(
+    `The user asks for voices to choose from for the model ${m.meta.name} on the Workshop page: round ${round}. Choose up to 6 presets that fit (\`tools/voices/fal_tts.py voices\` lists them) and quote them in its bench, from the studio folder: ` +
+    `\`FILM="${bench}" .venv/bin/python tools/voices/fal_tts.py preview quote C01 --round ${round} --voice <endpoint>#<voice> …\`. A quote is free. Its card, with the price, shows on the model's page, and only the user's press there pays for it: run nothing now, write no answer yourself, say in one line what you quoted and why, then end your turn. ` +
+    `Choosing the default voice is the user's own click on that page too, never yours. The recipe show.md, "A character's voice", has the rest.\n\nWho the character is, in the user's words:\n\n${m.meta.rounds[0].asked}${words ? `\n\nWhat it should sound like, in the user's words:\n\n${words}` : ''}`));
+  if (untold === undefined) await keepOnPage(m, { asked: { round, at: new Date().toISOString() } }, writer(`voices ${id}`));
+  return { view: await viewOf(m), ...(untold ? { untold } : {}) };
+}
+
+/** The owner went to hear a round: with a default in use, it is not said to wait any more. */
+export async function heardVoices(id: string, round: unknown): Promise<Done> {
+  const m = kept(await found(id));
+  if (typeof round !== 'string' || (await voiceView(m, await voiceClicks())).ready?.round !== round) return { view: await viewOf(m) };
+  await keepOnPage(m, { heard: round }, writer(`voices heard ${id}`));
+  return { view: await viewOf(m) };
+}
+
+/** pick.py on the bench's option, so that its tools speak in the voice chosen (voices/cast.json). It calls no service. */
+async function pickInBench(m: ModelEntry, option: number, w: Writer): Promise<void> {
+  const bench = path.join(m.dir, 'bench');
+  const r = await runTool('perl', ['-e', 'alarm 60; exec @ARGV', pythonBin(), path.join(studioDir(), 'tools', 'voices', 'pick.py'), '--film', bench, 'C01', String(option), '--note', `The user, ${new Date().toISOString().slice(0, 10)}, chose it on the Workshop page`], studioDir());
+  const ok = r.code === 0 && !r.signal;
+  const said = (r.stderr.trim() || r.stdout.trim()).split('\n').at(-1) ?? '';
+  await w.ran(`tools/voices/pick.py C01 ${option}`, w.show(bench), ok ? undefined : `failed: ${said}`);
+  if (!ok) throw new WorkshopError(`The voice was not chosen: ${said || 'pick.py did not finish'}`, 422);
+}
+
+/** One press of "Use this voice" at a time for a model: the second of two finds what the first one made. */
+const g = globalThis as unknown as { __voicePresses?: Map<string, Promise<unknown>> };
+const presses = (g.__voicePresses ??= new Map());
+export async function chooseVoice(id: string, key: unknown, shown: unknown, headers: Headers): Promise<Done> {
+  const before = presses.get(id);
+  const mine = (async () => { await before?.catch(() => undefined); return choose(id, key, shown, headers); })();
+  presses.set(id, mine);
+  try {
+    return await mine;
+  } finally {
+    if (presses.get(id) === mine) presses.delete(id);
+  }
+}
+
+/** The press of "Use this voice": `key` names it (voice.ts VoiceOption), `shown` is its sum as the page played it. Logged
+ *  before it is made, as an approval is. The voice the model has already, without that click behind it, is only logged. */
+async function choose(id: string, key: unknown, shown: unknown, headers: Headers): Promise<Done> {
+  const m = kept(await found(id));
+  const chosen = typeof key === 'string' && m.meta.type === 'character' ? await voiceChosen(m, key) : undefined;
+  const line = { model: id, v: null, what: 'voice' as const, ...(chosen?.of ? { voice: chosen.of } : {}), origin: originOf(headers) };
+  const now = await voiceNow(m, await voiceClicks());
+  try {
+    await logApproval({ ...line, decision: 'clicked' });
+  } catch (e) {
+    throw new WorkshopError(`Not chosen: the click could not be written into the approvals log (${e instanceof Error ? e.message : String(e)})`, 500);
+  }
+  try {
+    if (!chosen) throw new ModelRefused(m.meta.type === 'character' ? 'There is no such voice any more: look again' : 'a prop has no voice');
+    if (chosen.refused) throw new ModelRefused(`It cannot be the default voice. ${chosen.refused}`);
+    if (!chosen.of || shown !== chosen.of) throw new ModelRefused('Not chosen: this voice changed since the page loaded it. Listen again');
+    if (now?.of === chosen.of) {
+      if (now.use) throw new ModelRefused('It is the default voice already');
+      return { view: await viewOf(m) };
+    }
+    if (!chosen.next) throw new ModelRefused('There is no such voice any more: look again');
+    const w = writer(`voice ${id}`);
+    if (chosen.option !== undefined) await pickInBench(m, chosen.option, w);
+    const chose = await setVoice(id, chosen.next, w);
+    // a voice of the library or from before is no option of the bench: it goes in as a cast character's does. The choice is
+    // made by then, so a bench that cannot take it is a line in the log and no refusal
+    if (chosen.option === undefined && await ownFile(m.dir, 'bench/voices/spec.py')) await giveVoice({ dir: path.join(m.dir, 'bench'), cid: 'C01', slug: id, name: m.meta.name }, chose, w).catch((e: unknown) => w.ran('the default voice into the bench', w.show(m.dir), `failed: ${e instanceof Error ? e.message : String(e)}`));
+    return { view: await viewOf(chose) };
   } catch (e) {
     await logApproval({ ...line, decision: 'not made', why: e instanceof Error ? e.message : String(e) }).catch(() => undefined);
     throw e;

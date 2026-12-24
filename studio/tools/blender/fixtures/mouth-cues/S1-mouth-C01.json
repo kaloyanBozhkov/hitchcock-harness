@@ -1,0 +1,52 @@
+{
+ "about": "One character's mouth cues in a scene (tools/blender/lipsync.py), in scene seconds. Read by the kit's faces and take.py.",
+ "generation": "S1",
+ "character": "C01",
+ "wav": "S1-dialogue.wav",
+ "wav_sha1": "c24d3afd28890ad59fa181a4a477fef308051af1",
+ "fps": 24,
+ "frames": 115,
+ "duration": 4.792,
+ "mode": "visemes",
+ "method": "rhubarb",
+ "lines": [
+  {
+   "id": "V01",
+   "spoken": "Who left flour all over my counter? Not again.",
+   "sha1": "f089ecf593829af1190656301dd56803b6fbeaaa",
+   "speech": [
+    1.0,
+    3.81
+   ],
+   "sound": [
+    1.0,
+    3.825
+   ],
+   "method": "rhubarb"
+  }
+ ],
+ "cues": [
+  {"start": 0.0, "end": 1.0, "value": "X"},
+  {"start": 1.0, "end": 1.1, "value": "F"},
+  {"start": 1.1, "end": 1.15, "value": "E"},
+  {"start": 1.15, "end": 1.22, "value": "H"},
+  {"start": 1.22, "end": 1.29, "value": "C"},
+  {"start": 1.29, "end": 1.43, "value": "B"},
+  {"start": 1.43, "end": 1.5, "value": "G"},
+  {"start": 1.5, "end": 1.57, "value": "C"},
+  {"start": 1.57, "end": 1.99, "value": "E"},
+  {"start": 1.99, "end": 2.06, "value": "F"},
+  {"start": 2.06, "end": 2.13, "value": "G"},
+  {"start": 2.13, "end": 2.2, "value": "E"},
+  {"start": 2.2, "end": 2.29, "value": "A"},
+  {"start": 2.29, "end": 2.53, "value": "C"},
+  {"start": 2.53, "end": 2.6, "value": "E"},
+  {"start": 2.6, "end": 2.67, "value": "B"},
+  {"start": 2.67, "end": 2.955, "value": "E"},
+  {"start": 2.955, "end": 3.165, "value": "X"},
+  {"start": 3.165, "end": 3.31, "value": "D"},
+  {"start": 3.31, "end": 3.825, "value": "C"},
+  {"start": 3.825, "end": 4.792, "value": "X"}
+ ],
+ "warnings": []
+}

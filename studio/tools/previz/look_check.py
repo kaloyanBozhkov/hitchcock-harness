@@ -79,6 +79,13 @@ def seen(c, arm, head):
     return out
 
 
+def oklab(rgb):
+    """sRGB (0 to 1) as OKLab: lightness 0 to 1 and two of colour, where equal distances look equally far apart"""
+    c = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    lms = np.cbrt(c @ np.array([[0.4122214708, 0.2119034982, 0.0883024619], [0.5363325363, 0.6806995451, 0.2817188376], [0.0514459929, 0.1073969566, 0.6299787005]]))
+    return lms @ np.array([[0.2104542553, 1.9779984951, 0.0259040371], [0.7936177850, -2.4285922050, 0.7827717662], [-0.0040720468, 0.4505937099, -0.8086757660]])
+
+
 def measure(px, what):
     """a still's numbers from its pixels and seen()"""
     h, w = px.shape[:2]; gh, gw = what.shape; big = what[np.minimum(np.arange(h) * gh // h, gh - 1)][:, np.minimum(np.arange(w) * gw // w, gw - 1)]; lum = px @ np.array([0.2126, 0.7152, 0.0722]); k = max(1, w // gw)
@@ -89,14 +96,16 @@ def measure(px, what):
         return m
     back, face = within(inner == 0), within(inner >= 2)
     detail = float(fine[back].mean() / max(1e-6, fine[face].mean())) if back.any() and face.any() else None
-    spots = ((np.arange(gh) * h // gh)[:, None] + h // gh // 2, np.arange(gw) * w // gw + w // gw // 2); small, rgb = lum[spots], px[spots]; diffs, tints = [], []
+    spots = ((np.arange(gh) * h // gh)[:, None] + h // gh // 2, np.arange(gw) * w // gw + w // gw // 2); lab = oklab(px[spots]); steps = []
     for y in range(gh):
         row = what[y]
         for x in range(3, gw - 3):
             for s in (1, -1):
                 if row[x] >= 2 and (row[x + s * np.arange(1, 4)] == 0).all() and row[x - s * 2] >= 2: 
-                    into, out = x - s * np.arange(3), x + s * np.arange(1, 4); diffs.append(abs(small[y, into].mean() - small[y, out].mean())); tints.append(np.abs(rgb[y, into].mean(0) - rgb[y, out].mean(0)).max())
-    rows = np.where((what >= 2).any(1))[0]; return dict(blown=blown, edge=float(np.median(diffs)) if diffs else None, edge_colour=float(np.median(tints)) if tints else None, detail=detail, top=round(1 - (rows.max() + 1) / gh, 3) if len(rows) else None)
+                    into, out = x - s * np.arange(3), x + s * np.arange(1, 4); steps.append(lab[y, into].mean(0) - lab[y, out].mean(0))
+    rows = np.where((what >= 2).any(1))[0]; steps = np.array(steps); dist = np.linalg.norm(steps, axis=1) if len(steps) else None
+    q = lambda a: [round(float(x), 3) for x in np.quantile(a, (0.25, 0.5, 0.75))]
+    return dict(blown=blown, edge=float(np.median(dist)) if dist is not None else None, edge_light=float(np.median(np.abs(steps[:, 0]))) if dist is not None else None, quart=(q(dist), q(np.abs(steps[:, 0]))) if dist is not None else None, detail=detail, top=round(1 - (rows.max() + 1) / gh, 3) if len(rows) else None)
 
 
 def verdict(n, framed):
@@ -132,6 +141,7 @@ def main():
             for q in path: at = at[q]
             at[last] = json.loads(v)
         return d
+    sys.modules['kit.faces'].apply = lambda B: None         # (the stills set the mouth and the lids themselves)
     beauty.film_style = style; sys.modules['kit.backdrop'].apply = sys.modules['kit.backdrop'].apply if real_back else behind
     try: B = beauty.prepare([])
     except (beauty.Refused, cast.CastError) as e: sys.exit('look_check: %s' % e)
@@ -153,7 +163,8 @@ def main():
             bpy.context.view_layer.update(); p = os.path.join(od, '%s-%s-%s.png' % (name, n, f)); S.sc.render.filepath = p; t = time.time(); bpy.ops.render.render(write_still=True); t = time.time() - t
             px = pixels(p); r = measure(px, what); r['chin'] = round(project(SHOTS[i], i * D, up(0))[1], 3); bad = verdict(r, n in ('close', 'turned')); ok = ok and not bad
             out.append(dict(shot=n, face=f, seconds=round(t, 2), holds=not bad, why=bad, **r)); row.append(px)
-            print('LOOK %-7s %-5s blown %s  edge %s (colour %s)  detail %s  chin %.2f  top %s  %.2f s  %s' % (n, f, *('%.4f' % r[k] if r[k] is not None else '-' for k in ('blown', 'edge', 'edge_colour', 'detail')), r['chin'], r['top'], t, ', '.join(bad) or 'ok'))
+            print(r['quart'])
+            print('LOOK %-7s %-5s blown %s  edge %s (light %s)  detail %s  chin %.2f  top %s  %.2f s  %s' % (n, f, *('%.4f' % r[k] if r[k] is not None else '-' for k in ('blown', 'edge', 'edge_light', 'detail')), r['chin'], r['top'], t, ', '.join(bad) or 'ok'))
         rows.append(np.concatenate(row, 1))
     save(np.concatenate(rows[::-1], 0), os.path.join(od, name + '.png')); times = {}
     for s in [int(x) for x in (arg('--times') or '').split(',') if x]:
