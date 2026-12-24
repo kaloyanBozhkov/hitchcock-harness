@@ -9,12 +9,12 @@
  "detect": ["Fcl_MTH_A", "Fcl_MTH_I", "Fcl_MTH_U", "Fcl_MTH_E", "Fcl_MTH_O"],
  "shapes": {
   "A": {},
-  "B": {"Fcl_MTH_I": 0.4},
+  "B": {"Fcl_MTH_I": 1},
   "C": {"Fcl_MTH_E": 0.7},
   "D": {"Fcl_MTH_A": 1},
   "E": {"Fcl_MTH_O": 0.6},
   "F": {"Fcl_MTH_U": 0.8},
-  "G": {"Fcl_MTH_I": 0.2, "Fcl_MTH_U": 0.2},
+  "G": {"Fcl_MTH_I": 0.3, "Fcl_MTH_U": 0.2},
   "H": {"Fcl_MTH_A": 0.3},
   "X": {}
  },
