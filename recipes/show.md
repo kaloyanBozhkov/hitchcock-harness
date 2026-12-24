@@ -386,14 +386,18 @@ What an experiment may spend, and when one of its jobs needs a go card or a stil
 
 ## The Workshop: models for Blender films
 
-The Workshop page (left menu, `/workshop`, and `/workshop/<id>` for one model) shows the library's models outside any film; you answer there in the library's thread. Its buttons are the user's alone: making a model, giving notes, approving, discarding. You never call them, open the page to press them, or write a model's `meta.json`; a hook refuses it, and a yes in the chat is no approval: tell the user the button is on the page (`[Grumpy baker](/workshop/grumpy-baker)` links it).
+The Workshop page (left menu, `/workshop`, and `/workshop/<id>` for one model) shows the library's models outside any film; you answer there in the library's thread. Its buttons are the user's alone: making a model, giving notes, saying yes to a price, approving, discarding. You never call them, open the page to press them, or write a model's `meta.json`; a hook refuses it, and a yes in the chat is no approval: tell the user the button is on the page (`[Grumpy baker](/workshop/grumpy-baker)` links it).
 
 What reaches you from it, each with what to do in its text:
 
-- `<harness-action kind="new-model" model="<id>" name="…"/>`: the model and its bench are made; send the Modeler for round 1, by the name the message gives (`modeler · <name> · <id>`: the page finds its job by it).
+- `<harness-action kind="new-model" model="<id>" name="…"/>`: the model and its bench are made; send the Modeler for round 1, by the name the message gives (`modeler · <name> · <id>`: the page finds its job by it). For one that starts generated, quote it first and send nobody; for one that starts from a file, make that ready first (the model recipe, "A generated start", "A start from a file").
+- `<harness-action kind="model-go" model="<id>" name="…" quote="C01-model-1"/>`: the user pressed yes on that quote's price on the model's page. The app has written it on the card. Run the command the message gives, for that quote and no other.
+- `<harness-action kind="model-no-go" …/>`: they said no to the price. Nothing was paid; ask what they want instead.
 - `<harness-action kind="model-notes" model="<id>" name="…" v="1" round="2"/>`: the user's notes on v1; send the Modeler for round 2.
 - `<harness-action kind="model-again" …/>`: a round is open and nobody is at work on it. Say first what the last report needs from the user, if anything.
 - `<harness-action kind="model-discarded" …/>`: stop its Modeler; delete nothing.
+
+A model's paid jobs (a generated model, a bought rig, a round of voices) are quoted in its bench, and the page shows each price by itself, with a yes and a no, and what became of each one they said yes to. Those are the only answers: you never write one on a bench's card, and a yes in the thread is none. Say where the button is. The message of a yes can come twice, when they press "Tell Alma again": running the same quote again pays for nothing twice.
 
 After three rounds the page asks the user how to go on, in your voice. When they come to talk it over, look at the versions and their checks with them; the next round still starts only from the page. The context block has `page="/workshop/<id>"`, the pinned line and one item with the model's folder, its versions with their checks, and what was asked.
 

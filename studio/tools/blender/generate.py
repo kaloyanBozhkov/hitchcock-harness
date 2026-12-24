@@ -17,7 +17,8 @@ creature, #118); an image is a file inside the film. The style's
 poly_budget and avoid words go to the inputs the endpoint's catalogue style_fields name (Tripo face_limit and
 negative_prompt, TRELLIS decimation_target, Meshy target_polycount); a budget outside the endpoint's range is clamped to
 it, with a warning, and the quote's words name the faces sent ("· 15,000 faces"). The quote is tools/fal/fal.py's
-(fallib.quote), for <CID>, kind model, stage "2 Characters", label "<CID> model v<n> source".
+(fallib.quote), for <CID>, kind model, stage "2 Characters", label "<CID> model v<n> source". In a library model's bench it
+always waits for the user's press on the model's page, whatever --go says (fallib.is_bench).
 run: tools/fal/fal.py's run, into cast/<CID>-<name>/model/source/<CID>-<endpoint>-<n>.glb with its receipt beside it, then
 prints the model's `generated` provenance, checked with model.py, ready for model.json.
 Exit codes as tools/fal/fal.py's (0 ok, 1 refused or failed, 2 no such film, 3 waiting for the go, 4 no key, 5 still

@@ -673,7 +673,7 @@ function CutViewer({ tl, frame, rate, total, onFrame, onEnd, className, solo, fu
       <canvas ref={veil} data-landed-veil aria-hidden className="pointer-events-none absolute inset-0 size-full object-contain" style={{ opacity: 0 }} />
       {pieces && (
         <span data-source={here?.kind} className={`pointer-events-none absolute bottom-2 left-2 whitespace-nowrap rounded-[4px] bg-black/60 px-1.5 py-px font-mono text-[10px] transition-colors duration-200 ${here?.kind === 'small' ? 'text-warn' : 'text-sub'}`}>
-          {here ? (here.kind === 'small' ? '480p · not upscaled' : `1080p · ${here.label}`) : 'no picture'}
+          {here ? (here.kind === 'small' ? `480p · ${here.label}` : `1080p · ${here.label}`) : 'no picture'}
         </span>
       )}
     </span>

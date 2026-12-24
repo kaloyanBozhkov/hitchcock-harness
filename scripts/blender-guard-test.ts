@@ -360,12 +360,12 @@ function recipeCalls(source: string): [string, string][] {
     if (r.status !== 0) throw new Error(`build_guide.py ${style}: ${r.stderr}`);
     return r.stdout.trim();
   };
-  const fill = (code: string, line: string) => code.replaceAll('<source>', source).replaceAll('<id>', 'baker').replaceAll('<n>', '2').replaceAll('<k>', '1').replace('<guide>', line).replace('<voxel>', String(JSON.parse(line).voxel));
+  const fill = (code: string, line: string) => code.replaceAll('<source>', source).replaceAll('<id>', 'baker').replaceAll('<n>', '2').replaceAll('<k>', '1').replaceAll('<version>', path.join(path.dirname(source), 'v1')).replaceAll('<v>', '1').replace('<guide>', line).replace('<voxel>', String(JSON.parse(line).voxel));
   return ['blocky', 'cute'].flatMap((style) => {
     const line = guide(style);
     const build = blocks.find((b) => b.startsWith("# build the guide's parts"))!;
     const built = path.resolve('studio', 'tools', 'blender', 'fixtures', 'hand-built');
-    const more = readdirSync(built).filter((f) => f.endsWith(`-${style}.py`)).sort();
+    const more = readdirSync(built).filter((f) => f.endsWith(`-${style}.py`) || f === 'cap-on-a-body.py').sort();
     return [...blocks.map((b): [string, string] => [`${style}: ${b.split('\n')[0].slice(2)}`, fill(b, line)]),
       ...more.map((f): [string, string] => [`${style}: one more call with the parts' code (fixtures/hand-built/${f})`, fill(build, line).split('for bone, p in ')[0] + readFileSync(path.join(built, f), 'utf8')])];
   });
@@ -406,7 +406,7 @@ async function main(): Promise<void> {
   mkdirSync(source, { recursive: true });
   const calls = recipeCalls(source);
   console.log(`\n== recipes/model.md: every call of the Modeler's is allowed on the library's thread (${calls.length})`);
-  const named = ['first look', 'open the work file', 'open the newest built file', 'take the parts over', "build the guide's parts", 'add a detail with a modifier', 'save the parts', 'fuse the boxes', 'fuse the rounded parts', 'back to the parts'];
+  const named = ['first look', 'open the work file', 'open the newest built file', 'take the parts over', "build the guide's parts", 'add a detail with a modifier', 'save the parts', 'fuse the boxes', 'fuse the rounded parts', 'back to the parts', 'bring the body in'];
   check('the calls are all there, and no other', JSON.stringify(calls.map(([n]) => n).filter((n) => n.startsWith('cute: ') && !n.includes('one more call'))) === JSON.stringify(named.map((n) => `cute: ${n}`)), calls.map(([n]) => n));
   // whose file is open (hand_built.py --stops proves in Blender that each one stops)
   const opens = /: open the /, look = /: first look$/;
