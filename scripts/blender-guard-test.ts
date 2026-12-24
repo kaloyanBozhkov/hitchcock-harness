@@ -360,7 +360,7 @@ function recipeCalls(source: string): [string, string][] {
     if (r.status !== 0) throw new Error(`build_guide.py ${style}: ${r.stderr}`);
     return r.stdout.trim();
   };
-  const fill = (code: string, line: string) => code.replaceAll('<source>', source).replaceAll('<id>', 'baker').replaceAll('<n>', '1').replace('<guide>', line).replace('<voxel>', String(JSON.parse(line).voxel));
+  const fill = (code: string, line: string) => code.replaceAll('<source>', source).replaceAll('<id>', 'baker').replaceAll('<n>', '2').replaceAll('<k>', '1').replace('<guide>', line).replace('<voxel>', String(JSON.parse(line).voxel));
   return ['blocky', 'cute'].flatMap((style) => {
     const line = guide(style);
     const build = blocks.find((b) => b.startsWith("# build the guide's parts"))!;
@@ -405,7 +405,12 @@ async function main(): Promise<void> {
   mkdirSync(source, { recursive: true });
   const calls = recipeCalls(source);
   console.log(`\n== recipes/model.md: every call of the Modeler's is allowed on the library's thread (${calls.length})`);
-  check('the calls are all there: the look, the open, the parts, a modifier, the save, the two fuses', ['first look', 'open the work file', "build the guide's parts", 'add a detail with a modifier', 'save the parts', 'fuse the boxes', 'fuse the rounded parts'].every((c) => calls.some(([n]) => n === `cute: ${c}`)));
+  const named = ['first look', 'open the work file', 'open the newest built file', 'take the parts over', "build the guide's parts", 'add a detail with a modifier', 'save the parts', 'fuse the boxes', 'fuse the rounded parts', 'back to the parts'];
+  check('the calls are all there, and no other', JSON.stringify(calls.filter(([n]) => n.startsWith('cute: ')).slice(0, -1).map(([n]) => n)) === JSON.stringify(named.map((n) => `cute: ${n}`)), calls.map(([n]) => n));
+  // whose file is open (hand_built.py --stops proves in Blender that each one stops)
+  const opens = /: open the /, look = /: first look$/;
+  check('every call after an open starts with the check of the open file', calls.filter(([n]) => !opens.test(n) && !look.test(n)).every(([, c]) => /^(#.*\n|import .*\n|from .*\n)+if bpy\.data\.filepath != '[^']+\.blend':\n    raise RuntimeError\('another file is open in Blender: stop'\)\n/.test(c)));
+  check('each open refuses unsaved work that is not its own, in the same call', calls.filter(([n]) => opens.test(n)).every(([, c]) => c.indexOf('if bpy.data.is_dirty and bpy.data.filepath !=') > 0 && c.indexOf('is_dirty') < c.indexOf('open_mainfile')));
   for (const [what, code] of calls) {
     const r = run(codeCall(code, { agent_id: 'a1', agent_type: 'general-purpose' }), libraryRoots);
     check(`${what}: allowed`, !/<[a-z]+>/.test(code) && allowed(r), r);
@@ -418,8 +423,7 @@ async function main(): Promise<void> {
     const bad = calls.filter(([, c]) => c.includes(was) && /wm\.(open|save_as)_mainfile/.test(c)).map(([, c]) => c.replaceAll(was, now));
     check(`${what}: refused`, bad.length > 0 && bad.every((c) => denied(run(codeCall(c), libraryRoots))));
   }
-  for (const [tool, tool_input] of [['look', { mode: 'angles', views: ['front', 'right', 'three_quarter'], shading: 'material' }], ['get_viewport_screenshot', { max_size: 800 }]] as const)
-    check(`its looks are allowed: ${tool}`, allowed(run({ ...base, agent_id: 'a1', tool_name: `mcp__blender__${tool}`, tool_input }, libraryRoots)));
+  check('its look is allowed', allowed(run({ ...base, agent_id: 'a1', tool_name: 'mcp__blender__look', tool_input: { mode: 'angles', views: ['front', 'right', 'three_quarter'], shading: 'material' } }, libraryRoots)));
 
   check('a sub-agent\'s call (agent_id) is checked like hers', denied(run(codeCall('import socket', { agent_id: 'a1', agent_type: 'modeler' }))) && allowed(run(codeCall('x = 1', { agent_id: 'a1' }))));
   check('the server under its other name (blender-mcp) is checked too', denied(run({ ...codeCall('import socket'), tool_name: 'mcp__blender-mcp__execute_blender_code' })));
@@ -451,7 +455,17 @@ async function main(): Promise<void> {
     check(`${tool}: refused, money goes through fal`, denied(r) && !!r.reason?.includes(`${tool} spends money outside fal and the quote cards`), r.reason);
   }
   check('render_cloud: refused, renders go through the kit', !!run({ ...base, tool_name: 'mcp__blender__render_cloud', tool_input: {} }).reason?.includes('never a paid cloud render'));
-  check('look, get_scene_info, import_asset: allowed', ['look', 'get_scene_info', 'import_asset'].every((t) => allowed(run({ ...base, tool_name: `mcp__blender__${t}`, tool_input: {} }))));
+  check('get_scene_info, import_asset: allowed', ['get_scene_info', 'import_asset'].every((t) => allowed(run({ ...base, tool_name: `mcp__blender__${t}`, tool_input: {} }))));
+  const looked = (tool_input: unknown, server = 'blender') => run({ ...base, tool_name: `mcp__${server}__look`, tool_input });
+  for (const shading of ['solid', 'material', 'wireframe', 'xray']) check(`look with shading ${shading}: allowed`, allowed(looked({ mode: 'angles', shading })));
+  check('look at an image: allowed, it renders nothing', allowed(looked({ image: 'Render Result' })));
+  for (const [what, input] of [['no shading (the server renders then)', {}], ['shading rendered', { shading: 'rendered' }], ['shading null', { shading: null }], ['a shading there is not', { shading: 'Material' }], ['a list for a shading', { shading: ['solid'] }], ['no input', undefined]] as const) {
+    const before = logLines().length;
+    const r = looked(input);
+    const line = logLines()[before];
+    check(`look, ${what}: refused, naming the fix`, denied(r) && !!r.reason?.includes('Send it again with shading "material"') && JSON.stringify(line?.rules) === '["look"]', { r, line });
+  }
+  check('a server under another name with blender in it: the same', denied(looked({}, 'plugin_blender-kit_blender')) && allowed(looked({}, 'camera')));
 
   console.log('\n== a thread whose film is not on Blender (no folders): every Blender tool refused');
   for (const tool of ['execute_blender_code', 'get_scene_info', 'look']) {
@@ -471,6 +485,9 @@ async function main(): Promise<void> {
     && ok.code_chars === secret.length && ok.code_sha256 === createHash('sha256').update(secret).digest('hex') && ok.first_line === 'import bpy # the secret words' && typeof ok.at === 'string'
     && !text.includes('primitive_ico_sphere_add'), ok);
   check('a refused call: one line with its rules and reasons, agent_id null', no?.decision === 'deny' && JSON.stringify(no.rules) === '["import"]' && no.reasons[0].startsWith('importing socket') && no.agent_id === null, no);
+  const m = logLines().length;
+  looked({ shading: 'solid' }); looked({});
+  check('a look is logged with its shading, null when it had none', JSON.stringify(logLines().slice(m).map((l) => [l.tool, l.decision, l.shading])) === '[["look","allow","solid"],["look","deny",null]]' && !('shading' in ok), logLines().slice(m));
   check('a log that cannot be written: the same decisions', denied(run(codeCall('import socket'), JSON.stringify(ROOTS), '/dev/null/x.log')) && allowed(run(codeCall('x = 1'), JSON.stringify(ROOTS), '/dev/null/x.log')));
   writeFileSync(LOG, `${'x'.repeat(5 * 1024 * 1024 + 1)}\n`);
   run(codeCall('x = 1'));

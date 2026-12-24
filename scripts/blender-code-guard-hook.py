@@ -11,7 +11,8 @@
 # counts for nothing); no cache bakes, no orphans purge, no clipboard writes; no bpy.utils, no bpy.app but a few
 # reads, no preferences, no text blocks, drivers or file writers of bpy data. Files, renders and scripts go through the
 # studio tools and the headless blender_run.py. Blender MCP's paid generators and
-# its cloud render are always refused (paid models go through fal). A thread whose film is not on Blender has no
+# its cloud render are always refused (paid models go through fal), and so is a look at the scene that would render
+# (its shading left out, or "rendered"): the log keeps each look's shading. A thread whose film is not on Blender has no
 # HARNESS_BLENDER_ROOTS: every Blender tool is refused there. The tool is told by the end of its name, so a server
 # under another name (a plugin's, an alias) is guarded the same. Her own calls and her sub-agents' are checked alike.
 # A refusal prints the deny with every problem and its line; an allowed call prints nothing (never "allow").
@@ -33,6 +34,9 @@ PAID_ANY = ('generate_3d', 'generate_gaussian_world')
 # paid tools refused only from a server named for Blender: Higgsfield's MCP has tools of the same names
 PAID_BLENDER = ('generate_image', 'generate_video')
 CLOUD = 'render_cloud'
+# Blender MCP's look at the scene: with no shading named it makes a real render, so it is allowed only with one of these
+LOOK = 'look'
+LOOK_SHADING = ('solid', 'material', 'wireframe', 'xray')
 MAX_CODE = 200000
 MAX_SHOWN = 10
 CUT = 80
@@ -472,6 +476,19 @@ def tool_of(data):
     return tool, server
 
 
+def shading_of(data):
+    """look's shading as it was sent, for the log: None when it was left out"""
+    tool_input = data.get('tool_input') if isinstance(data, dict) else None
+    return tool_input.get('shading') if isinstance(tool_input, dict) else None
+
+
+def renders(tool_input):
+    """whether a look renders: any but one of the scene in one of LOOK_SHADING; one that shows an image does not"""
+    if not isinstance(tool_input, dict):
+        return True
+    return tool_input.get('image') is None and tool_input.get('shading') not in LOOK_SHADING
+
+
 def decide(data):
     """(the code or None, the code's problems, a refusal of the whole call or None). The tool is told by the end of its
     name, so a server under another name is guarded the same."""
@@ -491,9 +508,12 @@ def decide(data):
     if tool == CLOUD:
         return None, [], whole('paid', 'render_cloud spends money outside fal and the quote cards; renders go through the '
                                'kit\'s render lane, never a paid cloud render.')
+    tool_input = data.get('tool_input')
+    if tool == LOOK and 'blender' in server.lower() and renders(tool_input):
+        return None, [], whole('look', 'look renders unless its shading says otherwise, and nothing is rendered in the open '
+                               'Blender. Send it again with shading "material" (or %s).' % ', '.join('"%s"' % s for s in LOOK_SHADING if s != 'material'))
     if tool != CODE_TOOL:
         return None, [], None
-    tool_input = data.get('tool_input')
     code = tool_input.get('code') if isinstance(tool_input, dict) else None
     if not isinstance(code, str):
         return None, [(0, 'unreadable', 'no code to read')], None
@@ -533,6 +553,7 @@ def main():
             'code_chars': len(text) if text is not None else 0,
             'code_sha256': hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest() if text is not None else None,
             'first_line': short(text.strip().split('\n')[0]) if text and text.strip() else None,
+            **({'shading': short(shading_of(data)) if shading_of(data) is not None else None} if tool == LOOK else {}),
         })
     except Exception:
         pass
