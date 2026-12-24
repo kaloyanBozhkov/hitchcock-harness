@@ -6,7 +6,7 @@ is held to (#17). A Blender script, run through the slot wrapper:
 --who: the character's tag (default the first one blender/cast.json pins). --faces: the mouth's image by name, or rest, open (the
 widest there is) and blink. --behind: a plain colour behind, one or top/bottom (linear; the set of backgrounds is kit/backdrop.py's).
 --light: where a background's light would come from, and its colour. --set: the frozen style's keys changed for this run only.
---times: seconds a frame at each number of samples, on the first shot, the first frame (the shaders' build) left out.
+--times: seconds a frame at each number of samples, on the first shot, rendered as a take is.
 Writes previz/LOOK/beauty/check/<name>-<shot>-<face>.png, <name>.png (all of them in a row, a row a shot) and <name>.json, and
 prints one line a still. The numbers (LIMITS), read off each still where a ray through the pixel says what it shows:
     blown       the share of the face's skin with a channel at 250 or more of 255
@@ -27,6 +27,7 @@ LIMITS = dict(blown=0.01, edge=0.10, detail=1.0, chin=0.65, top=0.08)
 SHOTS_ = {'close': (1.95, 0.64, 0), 'turned': (1.95, 0.64, 32), 'chest': (2.7, 0.48, -22), 'face': (1.25, 0.74, -14), 'side': (1.95, 0.64, -50)}   # head heights in the frame, the chin's place down it, degrees round
 BEHIND = {'mint': ((0.55, 0.80, 0.70), (0.25, 0.50, 0.55)), 'light': ((0.93, 0.90, 0.84), (0.80, 0.84, 0.90)), 'dark': ((0.05, 0.05, 0.09), (0.02, 0.02, 0.04)),
           'sky': ((0.45, 0.72, 0.95), (0.62, 0.84, 0.98)), 'peach': ((0.98, 0.62, 0.52), (0.40, 0.55, 0.80))}
+TIMED = 12              # frames rendered to time one
 GRID = 270              # the rays across the frame
 
 
@@ -77,8 +78,9 @@ def seen(c, arm, head):
 
 def measure(px, what):
     """a still's numbers from its pixels and seen()"""
-    h, w = px.shape[:2]; gh, gw = what.shape; big = what[np.minimum(np.arange(h) * gh // h, gh - 1)][:, np.minimum(np.arange(w) * gw // w, gw - 1)]; lum = px @ np.array([0.2126, 0.7152, 0.0722])
-    skin = big == 3; blown = float((px[skin].max(1) >= 250 / 255).mean()) if skin.any() else None; fine = np.maximum(0, np.abs(4 * lum[1:-1, 1:-1] - lum[:-2, 1:-1] - lum[2:, 1:-1] - lum[1:-1, :-2] - lum[1:-1, 2:]) - 0.012); inner = big[1:-1, 1:-1]
+    h, w = px.shape[:2]; gh, gw = what.shape; big = what[np.minimum(np.arange(h) * gh // h, gh - 1)][:, np.minimum(np.arange(w) * gw // w, gw - 1)]; lum = px @ np.array([0.2126, 0.7152, 0.0722]); k = max(1, w // gw)
+    skin = big == 3; blown = float((px[skin].max(1) >= 250 / 255).mean()) if skin.any() else None; pool = lum[:h // k * k, :w // k * k].reshape(h // k, k, w // k, k).mean((1, 3))      # (evened to the grid: not the dither's grain)
+    fine = np.maximum(0, np.abs(4 * pool[1:-1, 1:-1] - pool[:-2, 1:-1] - pool[2:, 1:-1] - pool[1:-1, :-2] - pool[1:-1, 2:]) - 0.004); inner = big[k // 2::k, k // 2::k][:h // k, :w // k][1:-1, 1:-1]
     detail = float(fine[inner == 0].mean() / max(1e-6, fine[inner >= 2].mean())) if (inner == 0).any() and (inner >= 2).any() else None
     small = lum[(np.arange(gh) * h // gh)[:, None] + h // gh // 2, np.arange(gw) * w // gw + w // gw // 2]; diffs = []
     for y in range(gh):
@@ -105,9 +107,10 @@ def main():
     if not cast.beauty(): sys.exit('look_check: give --beauty draft or final')
     who = (arg('--who') or next(iter(cast._model().cast_list(S.film.folder)), '')).upper(); fig = figure(who); arm = fig[0]; stand(fig, 0.0, loc=(0, 0), facing=270)
     b = arm.pose.bones['head'].bone; low, high = (arm.matrix_world @ v for v in (b.head_local, b.tail_local)); tall = high.z - low.z; up = lambda k: Vector((0, 0, low.z + k * tall))
-    wide = max(((o.matrix_world @ v.co).xy.length for o in S.sc.objects if o.type == 'MESH' and o.get('character') == who and not o.get('hh_face') for v in o.data.vertices if (o.matrix_world @ v.co).z > low.z), default=0.0) * 2 / tall
+    top = [(o.matrix_world @ v.co) for o in S.sc.objects if o.type == 'MESH' and o.get('character') == who and not o.get('hh_face') for v in o.data.vertices if (o.matrix_world @ v.co).z > low.z]
     for i, n in enumerate(which):       # (a head wider than it is tall sets the frame by its width)
-        size, chin, az = SHOTS_[n]; size = max(size, wide / 0.9 * S.aspect[1] / S.aspect[0]) if n != 'face' else size; mid = (chin - 0.5) * size; diag = 40; far = size * tall / 2 / math.tan(math.radians(vfov(diag) / 2)); a = math.radians(270 + az); p = up(mid)
+        size, chin, az = SHOTS_[n]; r = math.radians(az); wide = 2 * max((abs(v.x * math.cos(r) + v.y * math.sin(r)) for v in top), default=0.0) / tall
+        size = max(size, wide / 0.94 * S.aspect[1] / S.aspect[0]) if n != 'face' else size; mid = (chin - 0.5) * size; diag = 40; far = size * tall / 2 / math.tan(math.radians(vfov(diag) / 2)); a = math.radians(270 + az); p = up(mid)
         shot(n, i * D, (i + 1) * D, diag, p + Vector((far * math.cos(a), far * math.sin(a), 0.02)), p, in_frame=[who], focus=who)
     make_cameras(); shot_plan(); cast.bake_all()
     from kit.film import Film
@@ -144,11 +147,13 @@ def main():
         rows.append(np.concatenate(row, 1))
     save(np.concatenate(rows[::-1], 0), os.path.join(od, name + '.png')); times = {}
     for s in [int(x) for x in (arg('--times') or '').split(',') if x]:
-        S.sc.camera = SHOTS[0]['obj']; S.sc.frame_set(1); S.sc.eevee.taa_render_samples = s; took = []
         for o in S.sc.objects:
             if o.get('hh_backdrop'): o.hide_render = o.get('shot') != which[0]
-        for k in range(4): S.sc.render.filepath = os.path.join(od, 'time.png'); t = time.time(); bpy.ops.render.render(write_still=k < 3); took.append(time.time() - t)
-        os.remove(os.path.join(od, 'time.png')); times[s] = dict(frame=round(sum(took[1:3]) / 2, 3), without_png=round(took[3], 3)); print('LOOK TIME %d samples, %dx%d: %.2f s a frame, %.2f s of it before the PNG' % (s, *B.size, times[s]['frame'], times[s]['without_png']))
+        S.sc.camera = SHOTS[0]['obj']; S.sc.eevee.taa_render_samples = s; S.sc.render.filepath = os.path.join(od, 'time-'); S.sc.frame_start, S.sc.frame_end = 1, 1
+        bpy.ops.render.render(animation=True); S.sc.frame_end = TIMED; t = time.time(); bpy.ops.render.render(animation=True); t = (time.time() - t) / TIMED
+        png = time.time(); bpy.data.images['Render Result'].save_render(os.path.join(od, 'time-0001.png')); png = time.time() - png
+        for f in range(1, TIMED + 1): os.remove(os.path.join(od, 'time-%04d.png' % f))
+        times[s] = dict(frame=round(t, 3), png=round(png, 3)); print('LOOK TIME %d samples, %dx%d: %.2f s a frame, %.2f s of it writing the PNG' % (s, *B.size, t, png))
     with open(os.path.join(od, name + '.json'), 'w') as fh: json.dump(dict(who=who, style=dict(id=B.style['id'], version=B.style['version']), changed=changes, size=list(B.size), samples=B.samples, look=B.look, background=B.background, limits=LIMITS, stills=out, times=times), fh, indent=1)
     print('LOOK %s: %s' % ('ok' if ok else 'fail', os.path.join(od, name + '.png'))); sys.exit(0 if ok else 1)
 

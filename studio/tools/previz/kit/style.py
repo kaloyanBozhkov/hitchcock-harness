@@ -32,6 +32,9 @@ RIGS = {'sun_sky': dict(side=32, up=36, hard=0.5, soft=8), 'three_point': dict(s
 STEP, EDGE = 0.24, {'soft': 0.10, 'hard': 0.012}    # toon: the key's share where the shadow ends, and half its edge
 GLINTS = ((0.24, 0.34, 0.27), (-0.28, -0.34, 0.13)) # a painted eye's lights: across (to the key), up, radius, in half eyes
 LID_GROW = 1.25         # tools/blender/face.py's: a lid is the eye's box times this
+FOLD = 0.012            # outline(): a fold shallower than this share of the character's height draws no line
+PINK = 0.6              # balance(): green goes this share of blue's way: cream turns white by way of pink, not of lemon
+FINE = 1024             # an image wider than this is a picture of pixels, not pixels: Linear, or its own texels show as teeth
 CREAM = 0.45            # balance(): whites are bright texels less saturated than this
 
 
@@ -57,7 +60,7 @@ def full(c):
 
 
 def even_light(c):
-    """a colour at luminance 1, no channel past 1.6: the world tints the light and does not dim it"""
+    """a colour at luminance 1, no channel past 1.6: the world (half of it) tints the light and does not dim it"""
     y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; return [min(1.6, x / y) for x in c] if y > 0 else [1.0, 1.0, 1.0]
 
 
@@ -82,8 +85,8 @@ def levels(style, light=None):
     """the numbers of the light: key (the sun's share at a surface square to it), ambient, and the colours lit and dark (toon),
     all linear. light: B.background's, or None"""
     li, m = style['lighting'], style['materials']; rig = RIGS[li['rig']]; light = light or {}
-    tint = full(light.get('rgb') or (1, 1, 1)); sky = even_light(li['world'])
-    if light.get('fill'): sky = [(a + b) / 2 for a, b in zip(sky, even_light(light['fill']))]
+    tint = full(light.get('rgb') or (1, 1, 1)); sky = [(1 + x) / 2 for x in even_light(li['world'])]
+    if light.get('fill'): sky = [(a + b) / 2 for a, b in zip(sky, [(1 + x) / 2 for x in even_light(light['fill'])])]
     top = LIT * li['key_power']; fill = li['fill_ratio']
     front = math.cos(math.radians(rig['up'])) * math.cos(math.radians(rig['side']))      # how square a face to the lens is to the key
     behind = light.get('behind'); rim = m['toon']['rim'] * (1.0 if behind is None else 1.4 - 0.8 * min(1.0, max(0.0, behind)))
@@ -99,7 +102,7 @@ def balance(texels, amount):
     t = np.asarray(texels, float).reshape(-1, 3); hi, lo = t.max(1), t.min(1)
     white = t[(hi > 0.88) & (hi - lo < CREAM * hi)]
     if amount <= 0 or len(white) < 0.04 * len(t): return [1.0, 1.0, 1.0]
-    w = [linear(x) for x in np.median(white, axis=0)]; return [round((max(w) / x) ** amount, 4) for x in w]
+    w = [linear(x) for x in np.median(white, axis=0)]; return [round((max(w) / x) ** (amount * k), 4) for x, k in zip(w, (1, PINK, 1))]
 
 
 # ---------------------------------------------------------------- nodes
@@ -151,7 +154,7 @@ def shade(m, style, L, gains=(1, 1, 1), card=None, eyes=()):
     """material m in the style's shader; card: the UV map of a face mesh (sit()'s normals), eyes: glint()'s"""
     mt = style['materials']; colour, alpha, out = base(m); nt = m.node_tree; new, link = nt.nodes.new, nt.links.new
     for n in nt.nodes:
-        if n.type == 'TEX_IMAGE': n.interpolation = mt['texture_filter']
+        if n.type == 'TEX_IMAGE' and n.image: n.interpolation = 'Linear' if max(n.image.size) > FINE and card is None else mt['texture_filter']
     if colour.links: c = colour.links[0].from_socket
     else: rgb = new('ShaderNodeRGB'); rgb.outputs[0].default_value = colour.default_value; c = rgb.outputs[0]
     if tuple(gains) != (1, 1, 1): c = _mix(nt, 1.0, c, gains, 'MULTIPLY')
@@ -165,7 +168,7 @@ def shade(m, style, L, gains=(1, 1, 1), card=None, eyes=()):
         steps = [_ramp(nt, k, e - w, e + w) for e in (STEP + (0.92 - STEP) * i / n for i in range(n))]; band = steps[0]
         for s in steps[1:]: band = _math(nt, 'ADD', band, s)
         lit = _mix(nt, _math(nt, 'DIVIDE', band, n), _mix(nt, 1.0, c, L['dark'], 'MULTIPLY'), _mix(nt, 1.0, c, L['lit'], 'MULTIPLY'))
-        soft = new('ShaderNodeVectorMath'); soft.operation = 'SCALE'; link(lit, soft.inputs[0]); link(_ramp(nt, k, 0, 1, 0.93, 1, 'LINEAR'), soft.inputs['Scale']); c = soft.outputs[0]    # a little form left inside a band
+        soft = new('ShaderNodeVectorMath'); soft.operation = 'SCALE'; link(lit, soft.inputs[0]); link(_ramp(nt, k, 0, 1, 0.88, 1, 'LINEAR'), soft.inputs['Scale']); c = soft.outputs[0]    # a little form left inside a band
         if L['rim'] > 0:
             face = new('ShaderNodeLayerWeight'); face.inputs['Blend'].default_value = 0.5
             if card: link(normal, face.inputs['Normal'])
@@ -256,6 +259,17 @@ def sit(o, patches, skin):
     bpy.data.objects.remove(h); bpy.data.meshes.remove(t)
 
 
+def drape(o, patches):
+    """the lids' points drawn over the eye like a cloth: none lower than face.py put it, none in a dent between its neighbours,
+    so the lash line does not break where the eye's bulge ends"""
+    import numpy as np
+    for g in patches.grids:
+        P = patches.co[g]; out = np.cross(P[0, -1] - P[0, 0], P[-1, 0] - P[0, 0]); out /= np.linalg.norm(out); low = P @ out; d = low.copy()
+        for _ in range(60): d[1:-1, 1:-1] = np.maximum(low[1:-1, 1:-1], (d[:-2, 1:-1] + d[2:, 1:-1] + d[1:-1, :-2] + d[1:-1, 2:]) / 4)
+        patches.co[g] = P + (d - low)[..., None] * out
+    patches.points.foreach_set('co', patches.co.ravel()); o.data.update()
+
+
 def redraw(o, patches, skin, gains):
     """the face mesh's images with a better skin behind the drawing: clean() for smooth art, open_up() for pixel art. Only the
     skin takes the body's gains (balance()): teeth are white already"""
@@ -338,7 +352,7 @@ def light(style, given):
     off = [o for o in S.sc.objects if o.type == 'LIGHT']
     for o in off: o.animation_data_clear(); o.hide_render = True
     at = (given or {}).get('compass'); at = front + rig['side'] if at is None else float(at); side = 1 if (at - front + 180) % 360 - 180 > 0 else -1
-    sun('look-key', at, rig['up'], math.pi * L['key'], (1, 1, 1) if toon else L['tint'], rig[li['shadows']])
+    k = sun('look-key', at, rig['up'], math.pi * L['key'], (1, 1, 1) if toon else L['tint'], rig[li['shadows']]); k.data.shadow_maximum_resolution = 0.0004        # m: a face's own shadows, close, without teeth
     if li['rig'] == 'three_point' and not toon:
         sun('look-fill', front - side * 50, 15, math.pi * L['ambient'] * 0.6, L['sky'], 40); sun('look-rim', at + 180, 35, math.pi * L['key'] * 0.8, L['tint'], 10)
     nt = S.sc.world.node_tree; seen = nt.nodes['Background']; seen.inputs['Color'].default_value = (*li['world'], 1); seen.inputs['Strength'].default_value = 1.0
@@ -348,9 +362,10 @@ def light(style, given):
     back = heading(front + 180 - 30 * side); L.update(compass=at % 360, key_from=heading(at), rim_from=(0.9 * back.x, 0.9 * back.y, 0.43), off=[o.name for o in off]); return L
 
 
-def outline(style, meshes):
+def outline(style, meshes, height):
     """an ink line round each mesh: its shell as posed, pushed out by the line's width at its distance from the lens, its faces
-    turned in, so only the far side shows, past the body's edge. An object of its own: it casts no shadow on the body"""
+    turned in, so only the far side shows, past the body's edge. The shell also stands FOLD of the character's height further back, so a crease shallower than that draws
+    no line. An object of its own: it casts no shadow on the body"""
     import bpy
     from .core import S, F, fcurve, set_interp
     from .cameras import SHOTS, PLAN, cam_state, hfov, vfov
@@ -367,6 +382,8 @@ def outline(style, meshes):
     shape.transform_space = lens.transform_space = 'RELATIVE'; wide = new('ShaderNodeValue')
     far = node('ShaderNodeVectorMath', 'DISTANCE', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location'])
     push = node('ShaderNodeVectorMath', 'SCALE', _0=new('GeometryNodeInputNormal').outputs[0], Scale=node('ShaderNodeMath', 'MULTIPLY', _0=far.outputs['Value'], _1=wide.outputs[0]).outputs[0])
+    away = node('ShaderNodeVectorMath', 'SCALE', _0=node('ShaderNodeVectorMath', 'NORMALIZE', _0=node('ShaderNodeVectorMath', 'SUBTRACT', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location']).outputs[0]).outputs[0])
+    away.inputs['Scale'].default_value = FOLD * height; push = node('ShaderNodeVectorMath', 'ADD', _0=push.outputs[0], _1=away.outputs[0])        # straight back from the lens: the line stays where it is
     shell = node('GeometryNodeSetMaterial', Geometry=node('GeometryNodeFlipFaces', Mesh=node('GeometryNodeSetPosition', Geometry=shape.outputs['Geometry'], Offset=push.outputs[0]).outputs[0]).outputs[0])
     shell.inputs['Material'].default_value = m; link(shell.outputs[0], new('NodeGroupOutput').inputs[0])
     for _, i, t0, t1 in PLAN:       # the line's width a metre from the lens, for the lens of each shot (every frame of a zoom)
@@ -388,7 +405,7 @@ def settle(m, card):
     if p is not None: nt.links.new(_card_normal(nt, card), p.inputs['Normal'])
 
 
-def dress(style, L, meshes):
+def dress(style, L, meshes, height):
     """a character's meshes in the style: {white: balance()'s gains, glints: how many eyes got a light}"""
     mt = style['materials']; cards = [o for o in meshes if o.get('hh_face')]; body = [o for o in meshes if o not in cards]; eyes = []; gains = (1, 1, 1); own = mt['shader'] == 'principled'
     home = body[0] if len(body) == 1 or not cards else min(body, key=lambda b: _off(b, cards[0]))      # the mesh the face's meshes lie on
@@ -397,16 +414,21 @@ def dress(style, L, meshes):
         import numpy as np
         gains = balance(np.concatenate([(skin if b is home else Skin(b)).texels() for b in body]), mt['white_balance'])
     for o in cards:
-        M = home.matrix_world.inverted() @ o.matrix_world; skin.place(M); patches = Patches(o); sit(o, patches, skin); redraw(o, patches, skin, gains)
+        M = home.matrix_world.inverted() @ o.matrix_world; skin.place(M); patches = Patches(o)
+        if o['hh_face'] == 'lids': drape(o, patches)
+        sit(o, patches, skin); redraw(o, patches, skin, gains)
         if o['hh_face'] == 'lids' and mt['shader'] == 'toon':
             eyes = painted_eyes(patches, skin, M, o.matrix_world.to_3x3().inverted() @ L['key_from']); home.add_rest_position_attribute = True
-    done = set()
-    for o in body + cards:
-        for m in [s.material for s in o.material_slots if s.material is not None and s.material.name not in done and base(s.material)]:
-            done.add(m.name); uv = o.data.uv_layers[0].name if o in cards else None
+    mine = {}
+    for o in body + cards:          # (on copies: another character may wear the same material)
+        for sl in o.material_slots:
+            m = sl.material
+            if m is None or not base(m): continue
+            if m.name in mine: sl.material = mine[m.name]; continue
+            m = mine[m.name] = sl.material = m.copy(); uv = o.data.uv_layers[0].name if o in cards else None
             if not own: shade(m, style, L, gains, uv, eyes if o is home else ())
             elif uv: settle(m, uv)
-    if mt['outline']['on']: outline(style, body)
+    if mt['outline']['on']: outline(style, body, height)
     return dict(white=list(gains), glints=len(eyes))
 
 
@@ -423,7 +445,7 @@ def apply(B):
     style, r, mt = B.style, B.style['render'], B.style['materials']; bad = refusals(style)
     if bad: raise Refused('the film\'s style asks what the look cannot do:\n' + '\n'.join('  ' + b for b in bad))
     vs = S.sc.view_settings; vs.view_transform = r['view_transform']; vs.look = r['look']; S.sc.render.filter_size = r['filter_px']; S.sc.render.use_motion_blur = r['motion_blur']
-    L = light(style, (B.background or {}).get('light')); who = {tag: dress(style, L, M['meshes']) for tag, M in B.models.items()}
+    L = light(style, (B.background or {}).get('light')); who = {tag: dress(style, L, M['meshes'], M['data'].get('height') or 1.0) for tag, M in B.models.items()}
     if mt['shader'] != 'principled':
         theirs = {s.material for M in B.models.values() for o in M['meshes'] for s in o.material_slots}
         rest = {s.material for o in S.sc.objects if o.type in SOLID and not o.get('hh_backdrop') and not o.name.endswith('-ink') for s in o.material_slots if s.material is not None}
