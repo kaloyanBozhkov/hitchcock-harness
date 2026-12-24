@@ -31,7 +31,8 @@ GLANCE = (17.0, 6.0)          # deg: how far aside, and up or down, a glance in 
 STEADY = 0.6                  # the head's share of the torso's sway it takes back, so the face stays on the lens
 NECK = 0.4                    # the neck's share of the head's turn (look_at's)
 MAX_YAW, MAX_PITCH = 60, 35   # deg: the farthest the head turns to a lens
-TUCK = 0.22                   # arms: a resting hand the shot would cut is held this much farther out, past the frame's edge
+SNUG = (1.25, 0.8)            # how much of the arm's thickness a hanging arm keeps off the body (a cube body's hangs closer: its boxes' corners count)
+TUCK = 0.35                   # arms: a resting hand the shot would cut is held this much farther out, past the frame's edge
 WRIST = 30                    # deg: the hand bent back this far before the arm is solved, at a gesture's wrist 1
 IN_REACH = 0.92               # a gesture's fingertip within this much of the arm: the elbow keeps a bend
 IDLE = 0.3                    # the style's idle_amount when the film has no style (tools/blender/style.py's default)
@@ -41,7 +42,7 @@ GESTURES = {
     'open':  dict(tip=(0.26, 0.52, -0.18), pole=(0.8, 0.3, -0.9), palm=-60, wrist=0.6, lean=2.0, turn=2.0, tilt=1.0, nod=0.0),
     'up':    dict(tip=(0.16, 0.50, 0.08), pole=(0.8, 0.1, -1.0), palm=-5, wrist=1.0, lean=0.5, turn=3.5, tilt=2.0, nod=-1.5),
     'point': dict(tip=(0.02, 0.88, -0.10), pole=(0.8, 0.2, -0.9), palm=25, wrist=0.0, lean=3.0, turn=-3.0, tilt=0.0, nod=1.5),
-    'chest': dict(tip=None, pole=(1.0, 0.45, -0.75), palm=0, wrist=0.0, lean=-1.0, turn=-1.5, tilt=3.5, nod=1.5),
+    'chest': dict(tip=None, pole=(0.5, 0.25, -1.0), palm=0, wrist=0.0, lean=-1.0, turn=-1.5, tilt=3.5, nod=1.5),
     'shrug': dict(tip=(0.44, 0.44, 0.02), pole=(1.0, -0.1, -0.7), palm=-50, wrist=0.9, lean=-2.5, turn=0.0, tilt=6.0, nod=-1.0)}
 BOTH = ('open', 'shrug')      # the gestures of two hands (an 'open' is one hand's about one time in three)
 # the words that ask for a gesture (English; a line in another language gets the seed's choice)
@@ -275,7 +276,7 @@ def settle(P, side, tip, pole, wrist=0.0, passes=16, most=IN_REACH, snug=1.0):
                 if _len(m) > _len(move): move = m
         off = _len(move)
         if off < 1e-4: return tip, pole, 0.0
-        tip = _add(tip, _mul(move, 1.1)); pole = _add(pole, (x * 0.6 * off, 0.0, 0.0))
+        tip = _add(tip, _mul(move, 1.1)); pole = _add(pole, (x * 0.3 * off, 0.0, 0.0))
     return tip, pole, off
 
 
@@ -307,7 +308,7 @@ def at_rest(P, rest):
     A = P['arm']; hang = all(math.hypot(*_sub(rest[s][0], body.shoulder(P, s))[:2]) < 0.5 * A for s in 'LR')
     if not hang: return dict(rest), False
     bend = (0.0, 0.0, 0.0) if P.get('rigid') else (0.0, -0.09 * A, 0.04 * A)
-    return {s: settle(P, s, _add(rest[s][0], bend), rest[s][1], most=0.97, snug=0.8)[:2] for s in 'LR'}, True
+    return {s: settle(P, s, _add(rest[s][0], bend), rest[s][1], most=0.97, snug=SNUG[bool(P.get('rigid'))])[:2] for s in 'LR'}, True
 
 
 def can(P, name):
@@ -397,11 +398,11 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
         off = _clip(said[-1]['t1'] - (0.05 if gap > REST_PAUSE else -0.1), g['hit'] + HOLD[0], g['hit'] + HOLD[1])
         nxt = G[i + 1]['on'] if i + 1 < len(G) else math.inf
         g['back'] = nxt if off + BACK > nxt else None                                     # straight on into the next gesture
-        g['off'] = min(off, nxt); g['down'] = BACK * R.uniform(0.9, 1.2); at = g['hit']; g['again'] = []
+        g['off'] = min(off, nxt); g['down'] = BACK * R.uniform(0.9, 1.2); at = g['hit']; g['again'] = []; k = 0.2 if g['name'] == 'chest' else 1.0      # (a hand on the chest stays on it)
         g['cut'] = next((c for c in sorted(cuts) if g['on'] < c < (g['off'] if g['back'] is None else nxt) + BACK and inside
                          and any(inside(s, c, h['tip']) < abs(h['tip'][0]) - 0.02 for s, h in g['hands'].items())), math.inf)
         for w in (w for l in lines for w in l['accents'] if g['hit'] < w['at'] < g['off'] - 0.05):    # held on, it lands anew on the next accents
-            if w['at'] - at >= 0.5: at = w['at']; g['again'].append((at, 0.3, R.uniform(-0.2, 0.2), R.uniform(-0.1, 0.16), R.uniform(-0.2, 0.08)))
+            if w['at'] - at >= 0.5: at = w['at']; g['again'].append((at, 0.3, *(k * v for v in (R.uniform(-0.2, 0.2), R.uniform(-0.1, 0.16), R.uniform(-0.2, 0.08)))))
     # the posture: a new one for every phrase, the head first, the chest after it, the hips last
     posture = {k: [] for k in ('turn', 'tilt', 'nod', 'lean', 'twist', 'shift')}; sign = R.choice((-1, 1)); hip = R.choice((-1, 1))
     for i, p in enumerate(ph):
@@ -488,8 +489,9 @@ def _hand(S_, s, t):
     tip = _add(tip, _mul(tuple(drift(S_, s + k, t) for k in 'xyz'), amp))
     if w < 1:                                                # at rest the arm still gives a little on the accents
         tip = _add(tip, _mul((0.0, -0.3, -1.0), 0.03 * A * (1 - w) * S_['energy'] * sum(b['s'] * _beat(t - 0.05, b['at']) for b in S_['beats'])))
-    if w > 1e-3:
-        out = settle(P, s, tip, pole, wrist, 6); k = ease(w / 0.8); tip, pole = _mix(tip, out[0], k), _mix(pole, out[1], k)
+    if S_['hang'] or w > 1e-3:                               # clear all the way, a lap's or a table's hands as they leave it
+        k = 1.0 if S_['hang'] else ease(w / 0.8); low = SNUG[bool(P.get('rigid'))]
+        out = settle(P, s, tip, pole, wrist, 6, 0.97, low + (1.0 - low) * ease(w)); tip, pole = _mix(tip, out[0], k), _mix(pole, out[1], k)
     return reach(P, s, tip, 0.97), pole, palm, wrist
 
 
@@ -659,7 +661,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
     for g in S_['gestures']:
         if not can(P, g['name']): print('previz kit: WARN %s\'s arms are too short for %s at %.2fs: the hand stops before it (another gesture reads better)' % (key, g['name'], g['hit']))
         for s, h in g['hands'].items():
-            if h['off'] > 0.004: print('previz kit: WARN %s\'s %s at %.2fs has its %s hand %.2f m too close to its body' % (key, g['name'], g['hit'], 'left' if s == 'L' else 'right', h['off'] * arm.scale[0]))
+            if h['off'] > 0.02: print('previz kit: WARN %s\'s %s at %.2fs has its %s hand %.2f m too close to its body' % (key, g['name'], g['hit'], 'left' if s == 'L' else 'right', h['off'] * arm.scale[0]))
     for s in SHOTS:
         if s.get('close_up') == key: framing(s)
     return S_
