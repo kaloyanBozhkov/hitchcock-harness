@@ -47,7 +47,7 @@ PATHS = {'rigid_parts': 'A', 'auto_weights': 'B', 'external': 'C'}            # 
 
 
 # ---------------------------------------------------------------- what the sheet holds (plain Python)
-def talk(rec, folder):
+def talk(rec):
     """(the talking test's files, why there is none): one line in the model's own voice, its mouth moving, review/talk.mp4.
     It waits for #21 and #22, and then needs the model's default voice (story 8e)"""
     if rec.get('kind') == 'prop':
@@ -94,7 +94,7 @@ def parts(rec, folder):
     return [('rig', 'Rig', *rig_files(rec, folder)),
             ('mouth', 'Mouth shapes', *face_files(rec, folder, 'mouth-sheet.png', 'mouth shapes')),
             ('face', 'Face', *face_files(rec, folder, 'face-front.png', 'face map')),
-            ('talk', 'Talking test', *talk(rec, folder))]
+            ('talk', 'Talking test', *talk(rec))]
 
 
 def png_size(path):

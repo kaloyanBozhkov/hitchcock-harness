@@ -1539,7 +1539,8 @@ models/<id>/
   meta.json        the model: name, type, style, its rounds and approvals
   source/          the files as received, for every version
   bench/           the model's working film (The bench, below): never a version, never cast, never listed
-  v1/              <id>-model-v1.blend, model.json, notes-v1.md, review/, check/ (bench.json, extents.json ...)
+  v1/              <id>-model-v1.blend, model.json, notes-v1.md, review/ (The review sheet, below), check/ (bench.json,
+                   extents.json ...)
   v2/              ...
 ```
 
@@ -1716,7 +1717,8 @@ as `kind: character`, so publish refuses a prop's.
   - the source file the record names (`provenance.file`, `base.ref: source/<file>`) copied into the model's
     `source/`.
 
-  It prints `published: <id> v<n> from bench C01 v<k>`; then `hand-in` locks it. Refused, with nothing written, when
+  It prints `published: <id> v<n> from bench C01 v<k>`; then `review_sheet.py` makes its sheet (above) and `hand-in`
+  locks both. Refused, with nothing written, when
   the last round is not open (handed in, or approved), `v<n>/` holds files already (a version is never written over:
   hand it in, or take its files out first), the bench is not the model's own, bench `v<k>` holds or is reached through
   a symbolic link, its `model.json` fails the check (the folder check, and `meta.json`'s type and style), its
