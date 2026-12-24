@@ -4,7 +4,7 @@ proportions (the mannequin, with one note), a pinned model's extents (check/exte
 it the grey radii and one note; a broken one refused), the heights (the model's over film.json's, a WARN past 1 cm), a film without
 blender/ untouched, the files a location's stamp takes (an own rig's .blend and import facts too), an external rig bound by its armature (refused without one), an own rig
 given to figure() (#76, #93: its clip facts read from check/import.json, refused without them; never bound onto a mannequin), its rest
-correction read from check/rig.json, path C's follow measure (cast.follow()), path D's rig bound as path B's, and a
+correction read from check/rig.json, the kit bone each of its bones counts for (cast.kit_of()), path C's follow measure (cast.follow()), path D's rig bound as path B's, and a
 rig preview (rig.py --preview) never cast or bound.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_cast.py [-v]
 Each case makes a tiny film of its own under the studio's scratch.nosync/ (no Blender, no network, no spend); the folder is
@@ -231,6 +231,15 @@ class Pins(Case):
         self.assertEqual((carry['Aim.L'], carry['Shoulder.L'], carry['Xuarm.L']), ('uarm.L', 'spine', 'uarm.L'))
         self.assertEqual(loose['neck'], {})
 
+    def test_kit_of_a_bone_with_no_kit_counterpart(self):
+        """kit_of(): a rig bone the kit does not drive counts for its nearest driven or loose parent's kit bone (a finger, a
+        twist bone, hair, a skirt), and one that rides none for the hips (it stays with the figure's root, as they do)"""
+        parents = {'Root': None, 'Hips': 'Root', 'Spine': 'Hips', 'Spine1': 'Spine', 'Head': 'Spine1', 'Hair1': 'Head', 'Hair2': 'Hair1',
+                   'Arm': 'Spine1', 'ArmTwist': 'Arm', 'Hand': 'Arm', 'Thumb1': 'Hand', 'Thumb2': 'Thumb1', 'Skirt': 'Hips', 'Cape': None}
+        carry = {'Hips': 'hips', 'Spine': 'spine', 'Head': 'head', 'Arm': 'uarm.L', 'Hand': 'hand.L'}
+        self.assertEqual(cast.kit_of(carry, parents), {
+            'Root': 'hips', 'Hips': 'hips', 'Spine': 'spine', 'Spine1': 'spine', 'Head': 'head', 'Hair1': 'head', 'Hair2': 'head',
+            'Arm': 'uarm.L', 'ArmTwist': 'uarm.L', 'Hand': 'hand.L', 'Thumb1': 'hand.L', 'Thumb2': 'hand.L', 'Skirt': 'hips', 'Cape': 'hips'})
 
     def test_path_d_rig_binds_as_path_b(self):
         """rig.py's path D record (#34): automatic weights through the meshy map, paid; pinned and bound as path B's"""
