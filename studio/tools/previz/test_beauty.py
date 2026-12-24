@@ -107,7 +107,9 @@ class Beauty(unittest.TestCase):
         self.assertEqual(seen, [('backdrop', None, None, None), ('style', {'kind': 'colours'}, None, None),
                                 ('faces', {'kind': 'colours'}, {'shader': 'toon'}, None)])
         self.assertEqual((B.background, B.look, B.lipsync), ({'kind': 'colours'}, {'shader': 'toon'}, None))
-        with mock.patch.object(mods['style'], 'apply', lambda B: {'light': object()}), self.assertRaises(beauty.Refused) as e:
+        nothing = lambda B: None                                    # (never the real ones: they need Blender)
+        with mock.patch.object(mods['backdrop'], 'apply', nothing), mock.patch.object(mods['faces'], 'apply', nothing), \
+                mock.patch.object(mods['style'], 'apply', lambda B: {'light': object()}), self.assertRaises(beauty.Refused) as e:
             beauty.put_on(B)                                        # said before a long render, not after it
         self.assertIn('the look cannot be written in the record', str(e.exception))
 
