@@ -9,8 +9,7 @@ import { harnessConfig } from './config';
 import { claudeStatusEnv } from './childEnv';
 import { mcpServer, run } from './claudeStatus';
 import { claudeConfig } from './claude/config';
-import { blenderRoots } from './claude/blenderGuard';
-import { readLastInit, type LastInit } from './claude/lastInit';
+import { readLastInit } from './claude/lastInit';
 import { reserveView, type ReserveView } from './claude/reserve';
 import { readSessions } from './claude/sessions';
 import { flowDir, flowVersionOf } from './flow';
@@ -112,11 +111,14 @@ async function folder(label: string, p: string | undefined, slow = false, note?:
   }
 }
 
-/** The model Blender work runs on (claude/model.ts), and what the last start ran on when it was a thread on Blender. */
-async function blenderModelWords(lastInit: LastInit | undefined): Promise<string> {
+/** The model Blender work runs on (claude/model.ts). With permissions asked for, the hook that gives it to her helpers is
+ *  left out (claude/almaSettings.ts). */
+function blenderModelWords(): string {
   const [model, fallback] = [BLENDER_MODEL.id, BLENDER_MODEL.fallback].map((id) => ALMA_MODELS.find((m) => m.id === id)?.label ?? id);
-  const last = lastInit?.model && (await blenderRoots(lastInit.thread).catch(() => undefined)) ? ` Last ran on ${lastInit.model}.` : '';
-  return `Blender work runs on ${model} (most capable), ${fallback} if ${model} is busy or not on your plan. A film's header choice overrides it, for Alma and her Blender agents.${last}`;
+  const follow = process.env.HARNESS_ALMA_PERMISSIONS === 'ask'
+    ? 'Alma follows it; with HARNESS_ALMA_PERMISSIONS=ask her helpers run on the model she names for them'
+    : 'Alma and her helpers that build in Blender follow it';
+  return `Blender work runs on ${model}, the most capable model, or on ${fallback} while ${model} is busy or not on your plan. Pick another at the top of a thread and ${follow}. ${model}'s own usage limit is not covered: when she stops on it, pick ${fallback} there.`;
 }
 
 /** `fresh`: Blender's facts are read again rather than taken from their ten-minute keep (the Blender row's Check). */
@@ -175,7 +177,7 @@ export async function readSettings({ fresh = false }: { fresh?: boolean } = {}):
         ? 'not set up: run ./setup.sh again (it adds the server), then type /mcp in claude and sign in to Higgsfield'
         : mcp ? `${mcp.name} · ${mcp.status} at Alma's last start${mcp.status === 'connected' ? '' : ': type /mcp in claude and sign in to Higgsfield'}`
           : 'set up; Alma\'s first start shows whether it is signed in (if not: type /mcp in claude and sign in)' },
-    { ...blender, note: await blenderModelWords(lastInit) },
+    { ...blender, note: blenderModelWords() },
     runner,
     falService(fal),
   ];

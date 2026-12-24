@@ -604,8 +604,9 @@ export interface ThreadInfo {
   film: string; sessionId?: string; messageCount: number; stage?: Stage; since?: string; running: TaskCard[];
   /** The model chosen for this film's Alma ('' = the default, named in `defaultModel`). */
   model?: AlmaModel;
-  /** What the default is: Claude Code's own setting, or BLENDER_MODEL on a thread on Blender (`defaultWhy`). */
-  defaultModel?: string;
+  /** What the default is: Claude Code's own setting (null: it names no model), or BLENDER_MODEL on a thread on Blender
+   *  (`defaultWhy`). Absent: the thread's choice and default are not read yet, so the model fields say nothing. */
+  defaultModel?: string | null;
   defaultWhy?: 'blender';
   /** The model the CLI last said it is running, e.g. "claude-fable-5-2[1m]"; unset until a turn has started. */
   servedModel?: string;

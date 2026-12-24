@@ -171,13 +171,11 @@ async function main(): Promise<void> {
   const settings = await readSettings({ fresh: true });
   check('Services: Claude Code, Higgsfield, Blender, Blender runner, fal.ai', settings.services.map((s) => s.name).join() === 'Claude Code,Higgsfield,Blender,Blender runner,fal.ai', settings.services.map((s) => s.name));
   check('…the Higgsfield row still from claude mcp get higgsfield', settings.services[1].state === 'present', settings.services[1]);
-  const NOTE = "Blender work runs on Fable (most capable), Opus if Fable is busy or not on your plan. A film's header choice overrides it, for Alma and her Blender agents.";
-  check('…the Blender row says which model Blender work runs on, no other row does', settings.services[2].note === NOTE && settings.services.filter((s) => s.note).length === 1, settings.services[2]);
-  const lastInit = (thread: string) => writeFileSync(path.join(root, 'harness', 'last-init.json'), JSON.stringify({ at: '2026-12-24T10:00:00Z', thread, model: 'claude-fable-5-2[1m]', mcp: [] }));
-  lastInit('library');
-  check('…and what it last ran on, when the last start was on Blender', (await readSettings()).services[2].note === `${NOTE} Last ran on claude-fable-5-2[1m].`);
-  lastInit('settings');
-  check('…not when it was any other thread', (await readSettings()).services[2].note === NOTE);
+  const NOTE = (follow: string) => `Blender work runs on Fable, the most capable model, or on Opus while Fable is busy or not on your plan. Pick another at the top of a thread and ${follow}. Fable's own usage limit is not covered: when she stops on it, pick Opus there.`;
+  check('…the Blender row says which model Blender work runs on, no other row does', settings.services[2].note === NOTE('Alma and her helpers that build in Blender follow it') && settings.services.filter((s) => s.note).length === 1, settings.services[2]);
+  process.env.HARNESS_ALMA_PERMISSIONS = 'ask';
+  check('…with permissions asked for: not her helpers', (await readSettings()).services[2].note === NOTE('Alma follows it; with HARNESS_ALMA_PERMISSIONS=ask her helpers run on the model she names for them'));
+  delete process.env.HARNESS_ALMA_PERMISSIONS;
   const json = JSON.stringify({ settings, rows });
   check('no key in the Settings JSON or any row', Object.values(SENTINELS).every((s) => !json.includes(s)));
   const route = readFileSync(path.join(APP, 'src', 'app', 'api', 'settings', 'route.ts'), 'utf8');

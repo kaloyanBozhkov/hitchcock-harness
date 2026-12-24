@@ -131,6 +131,12 @@ export class RemoteAlma {
     const base: ThreadInfo = this.lastInfo ?? { film: this.film, sessionId: this.st.sessionId, messageCount: 0, running: [] };
     return this.client.ready ? base : { ...base, keeper: 'reconnecting' };
   }
+  /** The keeper's `open` with `fresh`; one from before it ignores that and sends no info, and what is known here stands. */
+  async freshInfo(): Promise<ThreadInfo> {
+    const r = (await this.client.call('open', this.film, { fresh: true }, true).catch(() => undefined)) as { info?: ThreadInfo } | undefined;
+    if (r?.info) this.lastInfo = r.info;
+    return this.info();
+  }
   runningTasks(): TaskCard[] { return this.lastInfo?.running ?? []; }
   liveEvents(): ThreadEvent[] { return [...this.buffer]; }
   hiddenIds(): ReadonlySet<string> { return this.hidden; }

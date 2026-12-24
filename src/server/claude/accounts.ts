@@ -404,6 +404,10 @@ export function stillAtLimitLine(untilMs: number): string {
 export function resumedLine(label: string): string {
   return `Alma resumes on ${label} · its limit has reset`;
 }
+/** The user picked another model while she waited for a reset. */
+export function modelResumedLine(model: string): string {
+  return `Alma resumes on the ${model} model · picked while every account was at its limit`;
+}
 
 /** The lines above as the thread shows them: one id per line, the same live and from the transcript, so they merge. */
 export function accountLineId(line: string): string {

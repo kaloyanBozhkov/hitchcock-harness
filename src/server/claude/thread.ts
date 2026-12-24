@@ -46,13 +46,10 @@ export async function threadHistory(film: string): Promise<{ events: ThreadEvent
 
 export async function threadInfo(film: string): Promise<ThreadInfo> {
   const alma = almaOf(film);
-  await alma.currentSessionId();
-  const info = alma.info();
-  if (info.sessionId) {
-    const h = await threadHistory(film);
-    info.messageCount = h.events.filter((e) => e.kind === 'user').length;
-  }
-  return info;
+  const h = (await alma.currentSessionId()) ? await threadHistory(film) : undefined;
+  // last: what the page is told is what is known when the answer goes out
+  const info = await alma.freshInfo();
+  return h ? { ...info, messageCount: h.events.filter((e) => e.kind === 'user').length } : info;
 }
 
 function isChip(v: unknown): v is { id: string; label: string; ref?: string; about?: string; command?: string } {

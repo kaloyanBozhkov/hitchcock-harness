@@ -4,8 +4,9 @@
 #  - a sub-agent she starts in the foreground is started in the background instead, so her thread is free again at once
 #    and she is told when it finishes. HARNESS_ALMA_AGENTS_BACKGROUND=off leaves the call where she put it;
 #  - on a thread on Blender (a Blender film, the library thread), an agent that builds in Blender runs on the film's own
-#    model, whatever the call says: the thread header's choice, else BLENDER_DEFAULT. Such an agent is known by the job
-#    word of its name, "<job> · <target>" (recipes/dispatch.md). The two variables that say where the choice is kept are
+#    model, whatever the call says: the thread header's choice, else BLENDER_DEFAULT. Such an agent is known by the
+#    whole job in its name, "<job> · <target>" (recipes/dispatch.md): one of BLENDER_JOBS and nothing more, so a job
+#    not listed ("scene prompts", "previz qc") keeps the model it was sent with. The two variables that say where the choice is kept are
 #    set on those threads only (src/server/claude/model.ts), and the file is read at each call, so a change in the
 #    header needs no restart.
 # The tool is "Agent" (Claude Code 2.1.346; "Task" is its old name, matched too), its flag the boolean
@@ -20,7 +21,12 @@ import sys
 ALIASES = ('fable', 'opus', 'sonnet', 'haiku')
 # BLENDER_MODEL.id in src/server/types.ts (alma-start-test holds the two together)
 BLENDER_DEFAULT = 'fable'
-BLENDER_JOB = re.compile(r'\b(previz|scenes?|sets?|locations?|model(s|l?ers?|l?ing)?|rigs?|rigging|beauty|blender)\b')
+BLENDER_JOBS = frozenset((
+    'previz', 'scene', 'scenes', 'scene file', 'scene files', 'set', 'sets', 'model', 'models', 'modeler', 'modeller',
+    'rig', 'rigs', 'beauty', 'blender',
+))
+# "·" with or without its spaces; "modeler: Chick" and "modeler - Chick" are read too
+SEPARATOR = re.compile(r'\s*[·:]\s*|\s+[-–—]\s+')
 
 
 def film_model():
@@ -39,8 +45,8 @@ def film_model():
 
 
 def builds_in_blender(description):
-    job, *target = re.split(r'\s+·\s+', description if isinstance(description, str) else '', maxsplit=1)
-    return bool(target) and bool(BLENDER_JOB.search(job.lower()))
+    job, *target = SEPARATOR.split(description if isinstance(description, str) else '', maxsplit=1)
+    return bool(target) and ' '.join(job.lower().split()) in BLENDER_JOBS
 
 
 def main():

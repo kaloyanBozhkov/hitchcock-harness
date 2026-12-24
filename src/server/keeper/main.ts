@@ -306,8 +306,9 @@ async function call(op: string, film: string | undefined, args: Record<string, u
     case 'open': {
       const a = ensure(need());
       const sessionId = await a.currentSessionId();
+      const info = args.fresh ? await a.freshInfo() : undefined;
       pushState(a.film);
-      return { sessionId };
+      return { sessionId, ...(info ? { info } : {}) };
     }
     case 'send': {
       // the same key is the same message only for the same film and the same words: two pages' keys that happen to
