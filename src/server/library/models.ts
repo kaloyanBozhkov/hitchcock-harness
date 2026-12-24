@@ -3,12 +3,14 @@
 // handed in; from then on it is locked and every change goes into v<N+1>. An approved version is a locked one the
 // owner approved; it stays approved, and films pin it. The rule's one home: studio/tools/blender/README.md, Library
 // models. studio/tools/blender/model.py makes a model, gives the folder to write into and hands a version in; the app
-// reads models here and records the owner's two actions: notes (the next round) and approve, which is the owner's only
-// (no shell command makes it). meta.json is written under meta.json.lock, which model.py takes too
+// reads models here and records the owner's actions: notes (the next round); approve, which is the owner's only (no shell
+// command makes it; server/workshop/click.ts keeps the click); discard, a tag that hides the model from the Workshop's
+// list and deletes nothing; and, for a discarded model that was never approved, deleting its folder. meta.json is written under meta.json.lock, which model.py takes too
 // (Writer.replaceWhole). Status and the approved version are derived, never stored: modelState, the same rule as
 // model.py's model_state (one shared fixture, studio/tools/blender/fixtures/model-states.json).
 // Not a LibraryKind: models are not in listLibrary or the Library page (the Workshop shows them).
-import { promises as fs } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { isDir, isFile, WriteRefused, type Writer } from '../actions/writes';
 import { realInside } from './save';
@@ -60,6 +62,16 @@ export interface ModelVersion {
   files: string[];                    // names under v<N>/, review/ included
 }
 
+/** What a film gets when it casts the model: its approved version, never stored. The default voice comes with #116. */
+export interface ModelPreset {
+  v: number;
+  style: { id: string; version?: number };
+  height?: number;
+  rig: { kind: string; map?: string | null } | null;
+  face: { mouth?: string; blink?: string | boolean | null } | null;
+  voice: null;
+}
+
 export interface ModelEntry extends ModelState { meta: ModelMeta; dir: string; versions: ModelVersion[] }
 
 /** A refused change, in plain words: #38's routes answer it with its status (409, or 404 for no such model). */
@@ -68,6 +80,10 @@ export class ModelRefused extends Error {
     super(message);
   }
 }
+
+/** meta.json's tag of a model the owner discarded. */
+export const DISCARDED = 'discarded';
+export const isDiscarded = (m: Pick<ModelMeta, 'tags'>): boolean => !!m.tags?.includes(DISCARDED);
 
 const VERSION = /^v([1-9]\d*)$/;
 const NOTES = 4000;
@@ -90,6 +106,20 @@ export function modelState(meta: Pick<ModelMeta, 'rounds' | 'approvals'>, versio
     approved: meta.approvals.at(-1)?.v ?? null,
     approvedVersions,
     castable: meta.approvals.length > 0,
+  };
+}
+
+/** The character preset an approved model is, from its approved version's record; undefined until one is approved. */
+export function presetOf(m: Pick<ModelEntry, 'meta' | 'approved' | 'versions'>): ModelPreset | undefined {
+  if (m.approved === null) return undefined;
+  const rec = (m.versions.find((x) => x.v === m.approved)?.record ?? {}) as { style?: { id?: unknown; version?: unknown }; height?: unknown; rig?: ModelPreset['rig']; face?: ModelPreset['face'] };
+  return {
+    v: m.approved,
+    style: { id: m.meta.style, ...(typeof rec.style?.version === 'number' ? { version: rec.style.version } : {}) },
+    ...(typeof rec.height === 'number' ? { height: rec.height } : {}),
+    rig: rec.rig && typeof rec.rig.kind === 'string' ? rec.rig : null,
+    face: rec.face && typeof rec.face === 'object' ? rec.face : null,
+    voice: null,
   };
 }
 
@@ -209,11 +239,66 @@ export async function addNotes(id: string, text: string, w: Writer): Promise<Mod
   return save(entry, before, { ...entry.meta, rounds: [...entry.meta.rounds, { n, at: stamp(), by: 'owner', asked }] }, w, `notes: round ${n}`);
 }
 
+async function sumOf(file: string): Promise<string> {
+  const h = createHash('sha256');
+  for await (const chunk of createReadStream(file)) h.update(chunk as Buffer);
+  return `sha256:${h.digest('hex')}`;
+}
+
+/** The files of a handed-in version that are not as they were handed in (changed, missing, added, or now a link), as
+ *  model.py check finds them: what the owner approves is what was handed in. */
+async function changedSince(dir: string, sums: Record<string, string>): Promise<string[]> {
+  const out: string[] = [];
+  for (const [name, was] of Object.entries(sums)) {
+    const file = path.join(dir, name);
+    const plain = (await fs.lstat(file).catch(() => undefined))?.isFile();
+    if (!plain || (await sumOf(file)) !== was) out.push(name);
+  }
+  return [...out, ...(await filesUnder(dir)).filter((f) => !(f in sums))];
+}
+
 /** The owner's approval of a handed-in version, any of them (an older one too, or one approved before); the latest
  *  approval made is the model's approved version. Only ever the owner's own click. */
 export async function approveModel(id: string, v: number, w: Writer): Promise<ModelEntry> {
   const { entry, text: before } = await toChange(id);
   if (!Number.isInteger(v) || v < 1 || v > entry.lockedThrough) throw new ModelRefused(`v${v} is not handed in; only a handed-in version can be approved`);
   if (entry.approved === v) throw new ModelRefused(`v${v} is the approved version already`);
+  if (isDiscarded(entry.meta)) throw new ModelRefused(`${id} is discarded; bring it back first`);
+  const changed = await changedSince(path.join(entry.dir, `v${v}`), entry.meta.rounds.find((r) => r.v === v)?.sums ?? {});
+  if (changed.length) throw new ModelRefused(`v${v} is not as it was handed in (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ` and ${changed.length - 3} more` : ''}); not approved. Ask Alma to run model.py check ${id}`);
   return save(entry, before, { ...entry.meta, approvals: [...entry.meta.approvals, { v, at: stamp(), by: 'owner' }] }, w, `approve v${v}`);
+}
+
+/** Hides the model from the Workshop's list (`on`), or brings it back: a tag in meta.json, nothing deleted. */
+export async function discardModel(id: string, on: boolean, w: Writer): Promise<ModelEntry> {
+  const { entry, text: before } = await toChange(id);
+  if (isDiscarded(entry.meta) === on) return entry;
+  const tags = (entry.meta.tags ?? []).filter((t) => t !== DISCARDED);
+  return save(entry, before, { ...entry.meta, tags: on ? [...tags, DISCARDED] : tags }, w, on ? 'discard' : 'bring back');
+}
+
+/** Whether the model's files may be deleted: only one the owner discarded, and only one that was never approved, since a
+ *  film may have pinned an approved version. */
+export const deletable = (m: Pick<ModelMeta, 'tags' | 'approvals'>): boolean => isDiscarded(m) && m.approvals.length === 0;
+
+/** Deletes a discarded, never approved model's folder, for good. It is first moved out of the way under a hidden name, so
+ *  no other writer finds it, and read again there: an approval made meanwhile puts it back. */
+export async function deleteModel(id: string, w: Writer): Promise<void> {
+  const { entry } = await toChange(id);
+  const refuse = (m: ModelMeta): void => {
+    if (!isDiscarded(m)) throw new ModelRefused(`${id} is not discarded; only a discarded model can be deleted`);
+    if (!deletable(m)) throw new ModelRefused(`${id} has an approved version, which a film may use; it stays, hidden`);
+  };
+  refuse(entry.meta);
+  if (!(await fs.lstat(entry.dir)).isDirectory()) throw new ModelRefused(`${id} is a link, not a folder; nothing deleted`);
+  const gone = path.join(path.dirname(entry.dir), `.deleted-${id}-${Date.now()}`);
+  await fs.rename(entry.dir, gone);
+  try {
+    refuse(JSON.parse(await fs.readFile(path.join(gone, 'meta.json'), 'utf8')) as ModelMeta);
+  } catch (e) {
+    await fs.rename(gone, entry.dir);
+    throw e;
+  }
+  await fs.rm(gone, { recursive: true, force: true });
+  await w.wrote(w.show(entry.dir), 'deleted for good');
 }

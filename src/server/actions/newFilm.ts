@@ -163,7 +163,8 @@ export function firstMessage(slug: string, title: string, setup: NewFilmSetup, i
     `${idea || '(the user gave no idea text yet)'}\n\n${attached}${output}`);
 }
 
-function run(cmd: string, args: string[], cwd: string): Promise<{ code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }> {
+/** One run of a studio tool, its output kept (the Workshop's model.py too). */
+export function runTool(cmd: string, args: string[], cwd: string): Promise<{ code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     execFile(cmd, args, { cwd, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }), maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
       const e = err as (Error & { code?: unknown; signal?: NodeJS.Signals | null }) | null;
@@ -233,7 +234,7 @@ export async function startFilm(input: NewFilmInput, opts: { repo?: string } = {
     const cmd = `${py === path.join(/*turbopackIgnore: true*/ repo, '.venv', 'bin', 'python') ? '.venv/bin/python' : py} tools/film/new_film.py ${shown} ${args.slice(1).map(q).join(' ')}`;
     const writer = new Writer(`new film ${slug}`, showPathFor(repo, dir));
     // macOS has no `timeout`: perl's alarm puts the 60 s limit on it
-    const r = await run('perl', ['-e', 'alarm 60; exec @ARGV', py, script, ...args], repo);
+    const r = await runTool('perl', ['-e', 'alarm 60; exec @ARGV', py, script, ...args], repo);
     const output = [r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n').slice(0, 8000);
     if (r.signal === 'SIGALRM') {
       await writer.ran(cmd, shown, 'stopped after 60 s');

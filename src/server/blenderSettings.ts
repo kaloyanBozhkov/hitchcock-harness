@@ -10,6 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { kept, mcpServer, run } from './claudeStatus';
+import { onPath } from './config';
 import type { ServiceFact } from './settings';
 
 const MAC_BLENDER = '/Applications/Blender.app/Contents/MacOS/Blender';
@@ -51,6 +52,8 @@ const findBlender = (): string => {
   const set = process.env.BLENDER_BIN;
   return executable(set) ? set : existsSync(MAC_BLENDER) ? MAC_BLENDER : 'blender';
 };
+/** Whether Blender is on this computer (nothing is run): the Workshop's page and menu item ask. */
+export const blenderHere = (): boolean => { const b = findBlender(); return b !== 'blender' || onPath(b) !== b; };
 /** RHUBARB_BIN, else the one setup installed, else rhubarb on the PATH. */
 const findRhubarb = (): string => {
   const set = process.env.RHUBARB_BIN;

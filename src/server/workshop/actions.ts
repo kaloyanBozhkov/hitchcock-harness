@@ -1,0 +1,183 @@
+// The Workshop's buttons (POST /api/workshop and /api/workshop/<id>/<button>), each the owner's own click (click.ts):
+// - New model: model.py new and model.py bench make the model and its working film, the attached pictures go into its
+//   source/, and the library's Alma is asked to send `modeler · <name>` for round 1 (recipes/model.md);
+// - Notes: the next round, and the same ask; past ROUND_CAP rounds only with the owner's yes to Alma's question;
+// - Ask again: the same ask for a round nobody is at work on;
+// - Approve: the version, logged with where the click came from before it is made. Nothing is sent to Alma;
+// - Discard, bring back, delete: library/models.ts. Discarding while a round is open tells Alma to stop its Modeler.
+// Only characters, by hand: a prop cannot be published yet (#121), and the other starts are #115.
+import { existsSync, promises as fs } from 'node:fs';
+import path from 'node:path';
+import { defuse } from '@/lib/defuse';
+import { HEIGHT_MAX, HEIGHT_MIN, NAME_MAX, ROUND_CAP, WORDS_MAX } from '@/lib/workshop';
+import { pythonBin, studioDir } from '../config';
+import { runTool } from '../actions/newFilm';
+import { Writer } from '../actions/writes';
+import { addNotes, approveModel, deleteModel, discardModel, getModel, ModelRefused, modelsRoot, type ModelEntry } from '../library/models';
+import { libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
+import { adoptPending, missingPending, pendingThread } from '../uploads';
+import { logApproval, originOf } from './click';
+import { blockedWhy, MODEL_RECIPE, modelStyles, viewOf, type WorkshopView } from './view';
+
+/** The thread the Workshop's Alma answers in: the library's. */
+export const WORKSHOP_THREAD = 'library';
+
+export class WorkshopError extends Error {
+  constructor(message: string, readonly status = 400) { super(message); }
+}
+
+/** `untold`: why Alma did not get the message, when she did not; what the button does itself is done all the same. */
+export interface Done { view: WorkshopView; untold?: string }
+
+const show = (abs: string): string => { const r = path.relative(studioDir(), abs); return r.startsWith('..') ? abs : r; };
+const writer = (action: string): Writer => new Writer(`workshop ${action}`, show);
+
+async function tell(message: string): Promise<string | undefined> {
+  try {
+    const { sendToAlma } = await import('../claude/thread');
+    await sendToAlma(WORKSHOP_THREAD, message);
+    return undefined;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
+const tag = (kind: string, attrs: Record<string, string | number>): string =>
+  `<harness-action kind="${kind}" ${Object.entries(attrs).map(([k, v]) => `${k}="${String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`).join(' ')}/> `;
+
+/** What every ask for a round says: who goes, by which recipe, and the two rules that are Alma's to keep. */
+function dispatchWords(m: ModelEntry, recipe: string): string {
+  const { id, name } = m.meta;
+  return `Send one background sub-agent described exactly \`modeler · ${name}\` for round ${m.meta.rounds.length}, as the recipe ${recipe} says (read "Before you dispatch" first; the Modeler reads the rest). The model's library id is ${id}, its folder ${m.dir}. ` +
+    'Only one Modeler, or you, uses the open Blender at a time: when one is at work, this one goes out once it is back. Say in one line that it went out, then end your turn. The Workshop page shows the version once it is handed in; approving it is the user\'s own click there, never yours.';
+}
+
+/** A new model, by hand. */
+export interface NewModel { name: string; idea: string; style: string; height: number; pending?: { id: string; files: string[] } }
+
+/** Checks a POST body; throws with the first problem. */
+export function parseNewModel(b: Record<string, unknown>): NewModel {
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  if (b.type !== undefined && b.type !== 'character') throw new WorkshopError('Props cannot be made here yet: the tools hand in characters only. A prop still goes into a film the way it did', 422);
+  if (b.start !== undefined && b.start !== 'build') throw new WorkshopError('A model starts by hand for now; from a generated model or an upload comes later', 422);
+  const name = str(b.name).replace(/\s+/g, ' ');
+  if (!name || name.length > NAME_MAX) throw new WorkshopError(`the name is 1 to ${NAME_MAX} characters`);
+  if (!libraryId(name)) throw new WorkshopError('the name needs letters or digits, to name its folder');
+  const idea = typeof b.idea === 'string' ? b.idea.replace(/\r\n/g, '\n').trim() : '';
+  if (!idea || idea.length > WORDS_MAX) throw new WorkshopError(`say who the character is, in 1 to ${WORDS_MAX} characters`);
+  const height = Number(b.height);
+  if (!Number.isFinite(height) || height < HEIGHT_MIN || height > HEIGHT_MAX) throw new WorkshopError(`the height is ${HEIGHT_MIN} to ${HEIGHT_MAX} metres`);
+  const files = Array.isArray(b.attachments) ? b.attachments : [];
+  if (files.length > 20 || !files.every((f): f is string => typeof f === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/.test(f) && !f.includes('..'))) throw new WorkshopError('the attached files are not names the app kept');
+  if (files.length && !pendingThread(str(b.pending))) throw new WorkshopError('bad form id for the attached files');
+  return { name, idea, style: str(b.style), height, ...(files.length ? { pending: { id: str(b.pending), files: [...new Set(files)] } } : {}) };
+}
+
+/** An id nothing in the library's models has: "grumpy-baker", "grumpy-baker-2" … */
+function freeId(name: string): string {
+  const base = libraryId(name).slice(0, 100);
+  for (let n = 1; ; n++) {
+    const id = n === 1 ? base : `${base}-${n}`;
+    if (!existsSync(path.join(modelsRoot(), id))) return id;
+  }
+}
+
+/** One model.py run in the studio, logged; its own words when it refuses. */
+async function modelPy(w: Writer, folder: string, args: string[]): Promise<void> {
+  const r = await runTool('perl', ['-e', 'alarm 60; exec @ARGV', pythonBin(), path.join(studioDir(), 'tools', 'blender', 'model.py'), ...args], studioDir());
+  const said = [r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n').slice(0, 2000);
+  const ok = r.code === 0 && !r.signal;
+  await w.ran(`tools/blender/model.py ${args.slice(0, 2).join(' ')}`, w.show(folder), ok ? undefined : `failed: ${said.split('\n').pop()}`);
+  if (!ok) throw new WorkshopError(r.signal === 'SIGALRM' ? 'model.py did not finish within a minute' : `The model was not made. ${said || `model.py ended with ${r.code}`}`, 422);
+}
+
+async function ready(recipe: string): Promise<void> {
+  if (!(await libraryReachable())) throw new LibraryUnavailable();
+  const blocked = blockedWhy(recipe);
+  if (blocked) throw new WorkshopError(blocked, 409);
+}
+
+export async function newModel(input: NewModel, recipe: string = MODEL_RECIPE): Promise<Done> {
+  await ready(recipe);
+  if (!(await modelStyles()).some((s) => s.id === input.style)) throw new WorkshopError('choose a style');
+  const gone = input.pending ? await missingPending(input.pending.id, input.pending.files) : [];
+  if (gone.length) throw new WorkshopError(`Attached files are no longer kept (a form waits a day): ${gone.join(', ')}. Remove them and attach them again`, 409);
+  const id = freeId(input.name);
+  const folder = path.join(modelsRoot(), id);
+  const w = writer(`new model ${id}`);
+  await modelPy(w, folder, ['new', id, '--name', input.name, '--type', 'character', '--style', input.style, '--asked', input.idea, '--start', 'build', '--by', 'owner']);
+  try {
+    await modelPy(w, folder, ['bench', id, '--height', String(input.height)]);
+  } catch (e) {
+    // a model without its bench cannot be worked on: what this press made a moment ago goes again, so it can be pressed again
+    await fs.rm(folder, { recursive: true, force: true });
+    throw e;
+  }
+  const refs = input.pending ? await adoptPending(input.pending.id, input.pending.files, path.join(folder, 'source'), w) : undefined;
+  const m = (await getModel(id))!;
+  const pictures = [
+    refs?.moved.length ? `The user attached reference pictures or files, in the model's source/: ${refs.moved.map((f) => f.to).join(', ')}. Give the Modeler their paths. ` : '',
+    refs?.failed.length ? `These could not be copied there and are still where the app kept them: ${refs.failed.map((f) => f.at || f.file).join(', ')}. ` : '',
+  ].join('');
+  const untold = await tell(tag('new-model', { model: id, name: input.name }) + defuse(
+    `The user started a new model on the Workshop page: ${input.name}, a character ${input.height} m tall in the style ${input.style}, built by hand. The app made the model and its bench. ${dispatchWords(m, recipe)} ${pictures}The idea, in the user's words:\n\n${input.idea}`));
+  return { view: await viewOf(m), ...(untold ? { untold } : {}) };
+}
+
+const found = async (id: string): Promise<ModelEntry> => {
+  const m = await getModel(id);
+  if (m) return m;
+  if (!(await libraryReachable())) throw new LibraryUnavailable();
+  throw new ModelRefused(`no such model: ${id}`, 404);
+};
+
+/** `more`: the owner said yes to another round, when Alma asked. */
+export async function sendNotes(id: string, text: string, more: boolean, recipe: string = MODEL_RECIPE): Promise<Done> {
+  await ready(recipe);
+  const before = await found(id);
+  const n = before.meta.rounds.length;
+  if (before.status !== 'draft' && n >= ROUND_CAP && !more) throw new WorkshopError(`${n} rounds are made; Alma asks how to go on before another one starts`, 409);
+  const about = before.lockedThrough;
+  const m = await addNotes(id, text, writer(`notes ${id}`));
+  const untold = await tell(tag('model-notes', { model: id, name: m.meta.name, v: about, round: n + 1 }) + defuse(
+    `The user gave notes on v${about} of the model ${m.meta.name} on the Workshop page, which opens round ${n + 1} (v${m.lockedThrough + 1}). ${dispatchWords(m, recipe)} The notes, in the user's words:\n\n${text.trim()}`));
+  return { view: await viewOf(m), ...(untold ? { untold } : {}) };
+}
+
+export async function askAgain(id: string, recipe: string = MODEL_RECIPE): Promise<Done> {
+  await ready(recipe);
+  const m = await found(id);
+  if (m.status !== 'draft') throw new ModelRefused(`v${m.lockedThrough} is handed in; there is no round to go on with`);
+  const round = m.meta.rounds[m.meta.rounds.length - 1];
+  const untold = await tell(tag('model-again', { model: id, name: m.meta.name, round: round.n }) + defuse(
+    `The user asks you to go on with round ${round.n} of the model ${m.meta.name}: no Modeler is at work on it and v${m.lockedThrough + 1} is not handed in. When its last report named something the user has to do or decide (a Blender file to save, a check it could not pass), say that first and send nobody until it is settled. Else: ${dispatchWords(m, recipe)} What the round asks, in the user's words:\n\n${round.asked}`));
+  return { view: await viewOf(m), ...(untold ? { untold } : {}) };
+}
+
+/** The press of Approve, already told apart from a call that is no click (the route): logged, then made. */
+export async function approve(id: string, v: unknown, headers: Headers): Promise<Done> {
+  const line = { model: id, v: typeof v === 'number' ? v : null, origin: originOf(headers) };
+  try {
+    await logApproval({ ...line, decision: 'clicked' });
+  } catch (e) {
+    throw new WorkshopError(`Not approved: the click could not be written into the approvals log (${e instanceof Error ? e.message : String(e)})`, 500);
+  }
+  try {
+    return { view: await viewOf(await approveModel(id, v as number, writer(`approve ${id}`))) };
+  } catch (e) {
+    await logApproval({ ...line, decision: 'not made', why: e instanceof Error ? e.message : String(e) }).catch(() => undefined);
+    throw e;
+  }
+}
+
+export async function discard(id: string, on: boolean): Promise<Done> {
+  const m = await discardModel(id, on, writer(`${on ? 'discard' : 'bring back'} ${id}`));
+  const untold = on && m.status === 'draft'
+    ? await tell(tag('model-discarded', { model: id, name: m.meta.name }) + defuse(`The user discarded the model ${m.meta.name} (${id}) on the Workshop page while round ${m.meta.rounds.length} was open. Stop its Modeler if one is at work, and send no other. Its files stay where they are; delete nothing.`))
+    : undefined;
+  return { view: await viewOf(m), ...(untold ? { untold } : {}) };
+}
+
+export async function remove(id: string): Promise<void> {
+  await deleteModel(id, writer(`delete ${id}`));
+}
