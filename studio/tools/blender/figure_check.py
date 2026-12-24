@@ -27,6 +27,9 @@ sit.hanging_foot, stand.mesh_top, eyes.ray_to_face), each one past the kit's lim
 paths A, B and D (#105): the lies' lowest points (lie.*_lowest) and the lap (hands.lap_*_to_thigh_top); a version without
 the file has them reported too, the WARN naming the command. The measures by bone read its vertex groups as the kit bone
 each rig bone rides, their weights added up (rigs.skin_weights()).
+A bound character, on any path, whose lowest point in a lie stands more than 0.03 x height / 1.70 above the floor (an own
+rig's float limit) prints FIGURE CHECK WARN lie.<side>_lowest ... floats above the floor: a line, never a fail, and no
+measure of its own. A lap with no vertex mostly a thigh's (a robe) fails with the value None: it cannot be measured.
 Every beauty run gates beauty.mannequin_parts_visible 0 (cast.mannequin(): no grey part renders).
 --preview C01@N: a rig preview (rig.py --preview: v<N>/preview/, bound even past its gates) looked at, never cast: the
 figure is built in the preview's proportions and its mesh swapped in by kit/cast.py's swap() (bind() refuses a preview;
@@ -483,8 +486,10 @@ th = group_parts(('thigh.L', 'thigh.R')); top_th = float(th[:, 2].max()) if len(
 lines = ''.join(TEE.lines).splitlines()
 for sd, x in (('L', 1), ('R', -1)):
     z = bw('hand.' + sd, True).z
-    if top_th is None: continue
-    k_ = 'hands.lap_%s_to_thigh_top' % sd; measure(k_, z - top_th, '+-0.05', abs(z - top_th) <= 0.05)
+    k_ = 'hands.lap_%s_to_thigh_top' % sd
+    if top_th is None:                    # (a robe, a skirt: the lap cannot be measured, so it does not pass)
+        measure(k_, None, '+-0.05', False, 'no vertex has more than half its weight on a thigh: no thigh\'s top to measure to'); continue
+    measure(k_, z - top_th, '+-0.05', abs(z - top_th) <= 0.05)
     short = body.lap(P, x)[1] * s if not P['mannequin'] else 0.0          # no point of the thigh's top in the arm's reach
     said = any('WARN BAKER lap at 4.40s' in l and ('its left' if sd == 'L' else 'its right') in l for l in lines)
     stretched = (bw('hand.' + sd, True) - bw('uarm.' + sd)).length >= 0.97 * body.REACH * P['arm'] * s   # the arm measured at full stretch
@@ -535,6 +540,8 @@ for i, st in enumerate(('both', 'left', 'right')):
 for t_, sd in zip(LIE, ('back', 'front', 'left', 'right')):
     at(t_); lo_, what = lowest_part(PARTS); pel = bw('hips')
     measure('lie.%s_lowest' % sd, lo_, '>= -0.02', lo_ >= -0.02, what)
+    over_ = meshfit.lie_float(lo_, HT) if CHAR else None       # (a grey control's thin parts hover by design)
+    if over_ is not None: print('FIGURE CHECK WARN lie.%s_lowest %.4f floats above the floor, past %g (reported, never a fail: %s)' % (sd, lo_, over_, what))
     d_ = (pel.xy - Vector(SPOT)).length; measure('lie.%s_pelvis_to_loc' % sd, d_, '<= 0.05', d_ <= 0.05)
 
 # the kit's bends (rig.py's path B joint test takes them from a control's run)

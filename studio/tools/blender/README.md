@@ -835,8 +835,11 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   `past_limit`. Once the version has its extents (`rig.py --extents`, Extents below; #105), what the kit plans from them
   is gated as on paths A, B and D: `lie.*_lowest` >= -0.02 and `hands.lap_*_to_thigh_top` within 0.05, or `out_of_reach`
   with the same proof. A version without the file has those two reported too, past the limit with the same WARN (it names
-  the command), so a head through the floor in a lie is never silent. On the two Meshy chibis (1.0 m, 648 frames), before
-  they had extents (so the lies are the reported ones):
+  the command), so a head through the floor in a lie is never silent. Two more, on every path: a bound character whose
+  lowest point in a lie stands more than 0.03 x height / 1.70 above the floor prints `FIGURE CHECK WARN lie.<side>_lowest
+  <value> floats above the floor ...` (a line, never a fail: a chibi lying face down rests on a corner of its turned
+  head's box), and a lap with no vertex mostly a thigh's (a robe) fails with the value `None`, for it cannot be
+  measured. On the two Meshy chibis (1.0 m, 648 frames), before they had extents (so the lies are the reported ones):
 
   | version | follow worst | hips | p99 worst (sit, reach, look) | p99 stand, walk, kneel | p999 | lowest in the lies |
   |---|---|---|---|---|---|---|
@@ -1309,16 +1312,21 @@ side is the one down, and the inward side's box stays above the lower thigh.
 **On path C** (#105) the skin is the author's, so what counts for a kit bone is decided so:
 - the pose: the rig stands at `check/rig.json`'s `rest_correction`, as the scene binds it (`kit/cast.py`
   `pose_corrected()`), so the numbers are along the kit's rest pose like the other paths' (the author's rest may be a T).
-  The `.blend` is only read;
+  The `.blend` is only read. The posed joints must stand at the record's, within what its mirroring can move them
+  (`bonemap.misposed()`: 0.026 of the height and 1 mm), or nothing is measured: a body measured in its own T would pass
+  the gates, floating;
 - a rig bone with no kit counterpart (a finger, a toe, a twist or extra spine bone, hair, a skirt) counts for the kit bone
   it rides in a scene, its nearest driven parent's (`kit/cast.py` `kit_of()`, the bone map's own answer on every family:
-  `test_bonemap.py`), its weights added to that bone's: long hair is in the head's numbers and a skirt in the hips'. A
+  `test_bonemap.py`), its weights added to that bone's (the deform bones' alone, their sum made 1, as the Armature
+  modifier weighs them: `meshfit.kit_shares()`): long hair is in the head's numbers and a skirt in the hips'. A
   bone that rides none stays with the figure's root, as the hips do: the hips';
 - a mesh parented to a bone (a hat) is wholly that bone's; one parented to the armature itself is the hips';
 - a vertex shared between bones is the one's that has more than half of its (summed) weight, else no bone's: the rule of
   the other paths and of `figure_check.py`'s thighs, so the lap is planned on the surface it is measured on. The run
   prints how many are no bone's (`RIG extents shared ...`). Meshy blends a chibi's crotch so widely that no vertex is
-  mostly the hips', whose `vertices` is then 0 (a reader keeps its own size for such a bone, as for a chibi's `neck`).
+  mostly the hips', whose `vertices` is then 0 and every number 0, as for a chibi's `neck`. What a reader does with such
+  a bone: `thigh_top` falls back to `thigh_r`, the lie skips its box (the grey part still counts), and the hands that
+  pass the torso read 0 and rest on the spine's, the farther of the two.
   The lies are still measured over every vertex, the shared ones too.
 
 ### `provenance`

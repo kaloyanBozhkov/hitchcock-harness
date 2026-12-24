@@ -277,7 +277,7 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
     root.matrix_basis = Matrix.Diagonal((k, k, k, 1.0)) @ N
     root.hide_render = rig.hide_render = True; rig.hide_viewport = False; rig.data.pose_position = 'POSE'
     root['beauty_hidden'] = rig['beauty_hidden'] = True
-    n = 0; ad = rig.animation_data
+    ad = rig.animation_data
     if kind == 'own':                   # its own IK and drivers play its clips: kept
         n = sum(len(pb.constraints) for pb in rig.pose.bones) + (len([d for d in ad.drivers if d.data_path.startswith('pose.bones')]) if ad else 0)
     else:

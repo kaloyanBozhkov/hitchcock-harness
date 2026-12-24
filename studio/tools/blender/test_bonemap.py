@@ -8,7 +8,7 @@ path C's rest pose. The captured armatures (fixtures/<family>-armature.json: Mes
 pixiv's sample with its node constraints, Rigify from make_rigify.py's fixtures) each found by its own map, facing the
 kit and mirrored; VRoid's aim bones joining their bone and its roll bones riding their parents (bonemap.helpers), and
 Rigify's DEF bones hung from its controls (bonemap.loose), the Human meta-rig's fingers and face by their counterparts; and the kit bone a scene counts each rig bone for
-(kit/cast.py kit_of()) the map's own on every family.
+(kit/cast.py kit_of()) the map's own on every family; a rig left in its own rest told from one in the kit's (misposed).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_bonemap.py [-v]
 Its test maps and files live in a folder of their own under the studio's scratch.nosync/, removed after."""
 import json, math, os, shutil, struct, sys, tempfile, unittest
@@ -345,6 +345,25 @@ class CapturedFamilies(unittest.TestCase):
             rc = {k: {'bone': drive[k], 'quaternion': [1, 0, 0, 0], 'loose': {b: [1, 0, 0, 0] for b in loose[k]}} for k in body.BONES}
             got, want = cast.kit_of(cast.drives(rc)[2], a['bones']), bonemap.rides(gmap, a['bones'])
             self.assertEqual({b: got[b] for b in deform}, {b: want[b] for b in deform}, family)
+
+    def test_a_rig_left_in_its_own_rest_is_misposed(self):
+        """misposed(), what rig.py --extents asks of a posed rig: the kit's rest pose passes against the mirrored record,
+        also from a pair as far from mirrored as the rig allows; the rig's own rest (a T: the pose never took) is refused,
+        its hands the worst, and so is one arm left in it"""
+        for family in ('meshy', 'mixamo', 'vrm', 'rigify'):
+            a, _, m, _, _, alias, _ = self.found(family)
+            rest = bonemap.kit_joints(m, {n: a['heads'][b] for n, b in alias.items()}, lambda k: [])
+            height = max(h[2] for h in a['heads'].values()) * 1.1
+            heads = lambda j: {k: h for k, (h, _) in j.items()}
+            target = bonemap.hang_legs(body.hang_arms(rest))
+            record = bonemap.symmetrise(target)[0]
+            self.assertIsNone(bonemap.misposed(heads(target), record, height), family)
+            why = bonemap.misposed(heads(rest), record, height)
+            self.assertRegex(why or '', r'the most hand\.[LR] by', family)
+            self.assertIn('hand.L', bonemap.misposed(dict(heads(target), **{'hand.L': rest['hand.L'][0]}), record, height), family)
+            by = 0.999 * bonemap.MIRROR_MAX * height                      # one arm that far from mirrored, on every axis
+            lop = dict(target, **{'farm.L': tuple([abs(x) + by, y + by, z + by] for x, y, z in target['farm.R'])})
+            self.assertIsNone(bonemap.misposed(heads(lop), bonemap.symmetrise(lop)[0], height), family)
 
 
 if __name__ == '__main__':

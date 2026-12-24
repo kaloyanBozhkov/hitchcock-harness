@@ -20,6 +20,8 @@ built with numpy. Blender's axes: Z up; a figure faces -Y with its left at +X.
     leg_gap_top(p, H, top) -> z | None      where the gap between legs closer than 0.03 of the height closes: their crotch
     head_base(p, L) -> (z | None, how)      the neck notch, or the step at the bottom of a head box; None: neither
     bands(p, L) -> L                        L with thigh_r, half_width and half_depth (figure_check's bands, lifted here)
+    kit_shares(G, names, kit_of, deform)    a path C mesh's own vertex groups as each vertex's shares of the kit's bones
+    lie_float(low, height) -> limit | None  the float limit a lie's lowest point is above (a WARN)
     skin_reported(name, extents) -> str | None   why figure_check.py reports a path C figure's measure, None: gated
     bone_extents(rest, W, bones) -> {bone: {front, back, left, right, up, down, past_head, past_tail, vertices}}
                                             a rigged mesh's thickness about each bone at rest (rig.py --extents)
@@ -534,6 +536,27 @@ def bone_extents(rest, W, bones, most=MOST):
         out[b] = dict(front=top(-r[:, 1]), back=top(r[:, 1]), left=top(r[:, 0]), right=top(-r[:, 0]), up=top(r[:, 2]), down=top(-r[:, 2]),
                       past_head=top(-a), past_tail=top(a - n), vertices=int(len(p)))
     return out
+
+
+def kit_shares(G, names, kit_of, deform):
+    """(n, 16) by ZONES: the share of each vertex's weight each kit bone has, from a mesh's own vertex groups. G: (n, groups)
+    their weights, names theirs in order; kit_of: {a rig's bone: the kit bone it rides} (kit/cast.py kit_of()). As the
+    Armature modifier weighs them: only the groups of the rig's deform bones (deform) count, and their sum is made 1. A
+    vertex on none of them is not deformed, it stays with the figure: the hips'"""
+    G, W = np.asarray(G, float), np.zeros((len(G), len(ZONES)))
+    for i, name in enumerate(names):
+        if name in deform:
+            W[:, ZONES.index(kit_of[name])] += G[:, i]
+    total = W.sum(1)
+    W[total <= 0, ZONES.index('hips')] = 1.0
+    return W / np.where(total > 0, total, 1.0)[:, None]
+
+
+def lie_float(low, height):
+    """The most a lying figure's lowest point (low, m) may stand above the floor at its height, an own rig's float limit
+    (own_limits()), when low is past it; else None. figure_check.py prints a WARN for it, never a fail"""
+    lim = own_limits(height)['float']
+    return lim if low > lim else None
 
 
 def skin_reported(name, extents):
