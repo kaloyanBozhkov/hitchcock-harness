@@ -6,6 +6,7 @@
 // and her environment is as it was. The hook's command names its log, <harnessDir>/blender-guard.log (almaSettings.ts),
 // so one settings file still serves every film. HARNESS_BLENDER_GUARD=off in .env.local leaves the guard out of every
 // start. Read at each Alma start: a film switched to Blender while its Alma runs gets its folders at her next start.
+// The same read says which threads are on Blender for the default model (model.ts), with the guard on or off.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { briefVideo } from '../../lib/video';

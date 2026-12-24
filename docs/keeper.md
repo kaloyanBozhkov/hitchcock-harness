@@ -52,7 +52,7 @@ browser ──HTTP/SSE──▶ web app (next dev / next start) ──unix socke
   client: `hello`, `snap` (a film's whole state), `ev` (one thread event with its emission number), `info`, `st`
   (busy, midTurn, alive, session id), `res {id, ok, value | error, code}`.
 - Ops: `open`, `send`, `interrupt`, `setModel`, `stopTask`, `messageTask`, `tellNext`, `hide`, `learnEnded`, `findTaskOwner`,
-  `reserveChanged`, `status`, `restartWhenIdle`.
+  `reserveChanged`, `status`, `restartWhenIdle`. `open` with `fresh` (a page that opens) also answers the thread's info, read again.
 - A client that falls far behind (64 MB unread on its socket) is cut off; it reconnects and gets fresh snapshots.
 
 ## Start, lock and adoption

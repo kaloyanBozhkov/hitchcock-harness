@@ -404,6 +404,12 @@ export function stillAtLimitLine(untilMs: number): string {
 export function resumedLine(label: string): string {
   return `Alma resumes on ${label} · its limit has reset`;
 }
+/** The user picked another model while she waited for a reset. With the time to the second: a line's id is made from its
+ *  words (below), and the same model picked again is a line of its own. */
+export function modelResumedLine(model: string, at = new Date()): string {
+  const time = at.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }).replace(/\s+/g, ' ');
+  return `Alma resumes on the ${model} model · picked at ${time}, while every account was at its limit`;
+}
 
 /** The lines above as the thread shows them: one id per line, the same live and from the transcript, so they merge. */
 export function accountLineId(line: string): string {

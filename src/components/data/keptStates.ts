@@ -4,7 +4,7 @@
 // thread.tsx). A few films at most, the one left longest ago out first, and no more than a set size of state text in all.
 import type { FilmState, TaskCard, ThreadEvent, ThreadInfo } from '@/server/types';
 import type { ThreadFacts } from '@/lib/threadTail';
-import type { AlmaModel } from '@/server/types';
+import type { HeaderModel } from '@/components/lib/almaModel';
 
 const MAX_FILMS = 6;
 /** The states' text in all (a delivered film's state is several MB): past it the oldest go, the newest always stays. */
@@ -19,7 +19,7 @@ export interface KeptThread {
   olderMessages?: number;
   older?: TaskCard[];
   facts?: ThreadFacts;
-  model: { choice: AlmaModel; fallback?: string; served?: string };
+  model: HeaderModel;
   reserve?: NonNullable<ThreadInfo['reserve']>;
 }
 
