@@ -66,6 +66,7 @@ export function pickedVoice(c: CharacterRef) {
 
 /** "picked 11 Nov", "from the library", "made with the sheet": the line on a person's face (a group has none). */
 function faceCaption(c: CharacterRef): string {
+  if (c.model) return c.model.id ? 'from the Workshop' : 'made for this film';
   if (c.reused) return 'from the library';
   const p = c.face?.pick;
   if (!p) {
@@ -132,7 +133,7 @@ const LINE_LABEL: Partial<Record<CastTile['key'], string>> = { face: 'Face', clo
  *  person's own; a look's parts show on the look, in the card's picture). */
 function linesOf(m: CastMember): { key: CastTile['key']; label: string; mark: CastMark }[] {
   const out: { key: CastTile['key']; label: string; mark: CastMark }[] = [];
-  for (const k of ['face', 'clothing', 'sheet', 'voice', 'element'] as CastTile['key'][]) {
+  for (const k of m.ref?.model ? ['face', 'voice'] as CastTile['key'][] : ['face', 'clothing', 'sheet', 'voice', 'element'] as CastTile['key'][]) {
     const t = m.tiles.find((x) => x.key === k);
     if (!t && k === 'sheet' && m.group) {
       const ls = m.tiles.filter((x) => x.key === 'look');
@@ -140,7 +141,7 @@ function linesOf(m: CastMember): { key: CastTile['key']; label: string; mark: Ca
       continue;
     }
     if (!t) { if (k === 'face' || k === 'voice') out.push({ key: k, label: LINE_LABEL[k]!, mark: 'none' }); continue; }
-    const label = k === 'element' ? (t.label === 'Image el.' ? 'Image element' : 'Video element') : k === 'sheet' && t.label === 'Group picture' ? 'Group picture' : LINE_LABEL[k]!;
+    const label = k === 'element' ? (t.label === 'Image el.' ? 'Image element' : 'Video element') : (k === 'sheet' && t.label === 'Group picture') || (k === 'face' && m.ref?.model) ? t.label : LINE_LABEL[k]!;
     out.push({ key: k, label, mark: t.mark });
   }
   return out;

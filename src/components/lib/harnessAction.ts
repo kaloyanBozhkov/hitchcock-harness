@@ -77,6 +77,7 @@ export function actionLabel(a: HarnessAction): string {
     case 'model-go': return `You said yes to a price for ${at.name ?? 'a model'}`;
     case 'model-no-go': return `You said no to a price for ${at.name ?? 'a model'}`;
     case 'model-discarded': return `You discarded ${at.name ?? 'a model'}`;
+    case 'cast-model': return `You cast ${at.model ?? 'a character'}${at.name && at.name !== at.model ? ` as ${at.name}` : ''}`;
     default: return `You pressed a button: ${words(a.kind)}`;
   }
 }

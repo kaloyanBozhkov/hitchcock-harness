@@ -112,6 +112,8 @@ function facePathOf(c?: CharacterRef): string | undefined {
   const id = c.face?.pick?.candidateId;
   return (id ? c.face?.rounds.flatMap((r) => r.candidates).find((k) => k.id === id)?.path : undefined) ?? c.picks?.face;
 }
+/** The picked voice's recording, to hear a character that has no element line (a Blender film's). */
+const pickedVoiceFile = (c: CharacterRef): string | undefined => c.voice?.rounds.flatMap((r) => r.candidates).find((k) => k.id === c.voice?.pick?.candidateId)?.path;
 /** "the lamp boy (no lines)" → "the lamp boy": the script's note on a silent person is not part of the name. */
 export const plainName = (name: string): string => name.replace(/\s*\((?:no lines|silent|non-speaking)\)\s*$/i, '').trim() || name;
 function wardrobePathOf(c?: CharacterRef): string | undefined {
@@ -242,11 +244,17 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
         badge: ts.length > 1 ? (made && made < ts.length ? `${made}+${ts.length - made}` : String(ts.length)) : undefined };
     };
     let tiles: CastTile[];
-    const face = group ? undefined : faceShown(ref) ?? looksIn.map((l) => faceShown(l.c)).find(Boolean);
+    const face = group ? undefined : ref.model?.picture ?? faceShown(ref) ?? looksIn.map((l) => faceShown(l.c)).find(Boolean);
     const ownElement: CastTile = talks
       ? { key: 'element', label: 'Video el.', mark: videoMark(ref), path: ref.element?.path, media: ref.element?.path ? 'video' : 'none' }
       : { key: 'element', label: 'Image el.', mark: imageMark(ref), path: imagePath(ref), media: imagePath(ref) ? 'image' : 'none', words: imageWords(ref) };
-    if (group && many) {
+    if (ref.model && !group) {
+      // a Blender film's: the 3D character is its face, its clothing and what the scenes show; beside it, its voice
+      tiles = [
+        { key: 'face', label: '3D character', mark: 'done', path: ref.model.picture, media: ref.model.picture ? 'image' : 'none' },
+        { key: 'voice', label: talks ? 'Voice' : 'No voice', mark: voiceMark, path: talks ? ref.voice?.elementLine?.path ?? pickedVoiceFile(ref) : undefined, media: talks ? 'audio' : 'none' },
+      ];
+    } else if (group && many) {
       // a group in looks: its group picture per look, and its image elements
       tiles = [
         ...looks.map((l): CastTile => { const t = l.tiles[0]; return { ...t, key: 'look', label: l.name }; }),
@@ -409,7 +417,7 @@ export function memberOf(cast: CastByKind, id: string): CastMember | undefined {
  *  from The Tide Line"); one designed here says when it was picked. The candidate's note follows only when it
  *  is words, never a file path. */
 export function voiceDoneLine(c: CharacterRef | undefined, note?: string): string {
-  const head = c?.reused ? `Brought from ${c.reusedFrom?.title ?? 'the library'}`
+  const head = c?.model?.id && c.voice?.pick?.candidateId === 'preview' && /^library: model /.test(note ?? '') ? 'Its own voice, from the Workshop' : c?.reused ? `Brought from ${c.reusedFrom?.title ?? 'the library'}`
     : c?.voice?.pick ? `Picked${c.voice.pick.date ? ` ${fmtDate(c.voice.pick.date)}` : ''}` : 'Picked';
-  return [head, wordsOnly(note)].filter(Boolean).join(' · ');
+  return [head, /^library: model /.test(note ?? '') ? '' : wordsOnly(note)].filter(Boolean).join(' · ');
 }

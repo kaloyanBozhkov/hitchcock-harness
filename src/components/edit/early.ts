@@ -71,7 +71,7 @@ export function earlySteps(s: FilmState, tl?: Pick<Timeline, 'tracks'>): EarlySt
 
   // 3. characters: a face picked and a sheet approved for each (a group has its sheet only)
   const cast = s.characters;
-  const ready = (c: (typeof cast)[number]) => (c.extra || faceDone(c)) && (!!c.sheet?.approved || !!c.reused);
+  const ready = (c: (typeof cast)[number]) => (c.extra || faceDone(c)) && (!!c.sheet?.approved || !!c.reused || !!c.model);
   if (!locked && !cast.length) steps.push({ id: 'characters', done: false, facts: after('the script'), row: { kind: 'page', page: 'character' } });
   else if (!cast.length) steps.push({ id: 'characters', done: false, facts: 'no characters yet', row: { kind: 'page', page: 'character' } });
   else {

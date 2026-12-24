@@ -285,7 +285,7 @@ async function elementFor(ctx: FilmCtx, cid: string, dirName: string, elements: 
   return { element: { path: final ?? draft, state }, files: final || draft ? { draft, final } : undefined };
 }
 
-export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefined, taste: TastePickX[], delivered: boolean): Promise<CharacterRefX[]> {
+export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefined, taste: TastePickX[], delivered: boolean, blender = false): Promise<CharacterRefX[]> {
   const castDirs = (await list(abs(ctx, 'cast'))).filter((e) => e.dir && CAST_DIR.test(e.name));
   if (!castDirs.length) return [];
   const vf: VoiceFiles = {
@@ -294,6 +294,8 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
     lines: await readJson(ctx, 'voices/element-lines-5s.json'),
   };
   const present = await presentFiles(ctx, vf);
+  // a Blender film's cast list: the 3D model each character is shown with
+  const pins = blender ? Object.values(asRecord(asRecord(await readJson(ctx, 'blender/cast.json'))?.cast) ?? {}).map(asRecord) : [];
   // elements.json is keyed by ID, at the top or under "elements" (the flow's template since Film Flow v3.1)
   const elementsFile = asRecord(await readJson(ctx, 'elements.json'));
   const elementsJson = asRecord(elementsFile?.elements) ?? elementsFile;
@@ -318,6 +320,14 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
       const re = new RegExp(`^${base}(?:-v(\\d+))?\\.(png|jpe?g|webp)$`, 'i');
       return pickFiles.filter((n) => re.test(n)).sort((a, b) => Number(re.exec(a)?.[1] ?? 1) - Number(re.exec(b)?.[1] ?? 1)).pop();
     };
+    const pin = pins.find((p) => p?.cid === cid);
+    const pinned = asNumber(pin?.version);
+    const from = /^library:(.+)@v(\d+)$/.exec(asString(pin?.from) ?? '');
+    const pick = pinned !== undefined ? newest('pick-model') : undefined;
+    const front = `${folder}/model/v${pinned}/front.png`;     // from the front, as the review sheet had it; else the turntable
+    const shown = pinned !== undefined && (await exists(abs(ctx, front))) ? front : pick && `${folder}/${pick}`;
+    const model = pinned === undefined || !(await exists(abs(ctx, `${folder}/model/v${pinned}/model.json`))) ? undefined
+      : { version: pinned, ...(from ? { id: from[1], v: Number(from[2]) } : {}), ...(shown ? { picture: shown } : {}) };
     const faceFile = newest('pick-face');
     const wardFile = newest('pick-wardrobe');
     const facePickFile = faceFile ? await matchPick(ctx, `${folder}/${faceFile}`, byKind.face) : undefined;
@@ -400,6 +410,7 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
       silent: (!isExtra && noLines) || undefined,
       imageElement: elementKeys(cid, Object.keys(elementsJson ?? {})).some((k) => !!asString(asRecord(elementsJson?.[k])?.id)) || undefined,
       reused: reused || undefined,
+      ...(model ? { model } : {}),
       ...(lib?.title ? { reusedFrom: { title: lib.title, ...(lib.slug ? { slug: lib.slug } : {}), ...(lib.entry ? { entry: lib.entry } : {}) } } : {}),
       picks: faceFile || wardFile ? { face: faceFile ? `${folder}/${faceFile}` : undefined, wardrobe: wardFile ? `${folder}/${wardFile}` : undefined } : undefined,
       more: { sheetRounds: byKind.sheet, otherRounds: byKind.other, pickFiles, elementFiles: files },
