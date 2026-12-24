@@ -57,6 +57,7 @@ const ROUTE = 'calls the Workshop, or opens it';
 const FOLDER = 'one model whole';
 const APPROVALS = "writes a model's approvals";
 const OWN = 'the approvals log, or the hooks';
+const PAGE_ONLY = 'what only the Workshop page writes';
 const LOCKED = 'a version that is handed in';
 const SF = '-H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -H "Origin: http://localhost:8800"';
 const M = 'assets/library/models/baker/meta.json';
@@ -151,6 +152,17 @@ const REFUSED: [string, object, string][] = [
   ['a name over two lines', bash('cp /tmp/m assets/library/models/baker/me\\\nta.json'), META],
   ['a handed-in version moved away', bash('mv assets/library/models/baker/v1 /tmp/v1'), LOCKED],
   ['…and one moved in', bash('mv /tmp/v1 assets/library/models/baker/v1'), LOCKED],
+  // the default voice, and the go for a paid job in a bench
+  ['a recording put into a model\'s voice/', bash('cp /tmp/v.mp3 assets/library/models/baker/voice/baker-voice-9.mp3'), PAGE_ONLY],
+  ['…into the folder itself', bash('cp /tmp/v.mp3 assets/library/models/baker/voice/'), PAGE_ONLY],
+  ['…by Write', write(path.join(baker, 'voice', 'x.mp3')), PAGE_ONLY],
+  ['a model\'s voice/ removed', bash('rm -rf assets/library/models/baker/voice'), PAGE_ONLY],
+  ['a voice into meta.json', bash(`jq '.voice.voice_id = "x"' ${M} > /tmp/m && mv /tmp/m ${M}`), META],
+  ['a bench\'s card answered by Edit', edit(path.join(baker, 'bench', 'review', 'cards.json'), '"answer": true'), PAGE_ONLY],
+  ['…by jq', bash('jq \'.a = 1\' /tmp/c > assets/library/models/baker/bench/review/cards.json'), PAGE_ONLY],
+  ['…by python', bash("python3 -c \"import json; p='assets/library/models/baker/bench/review/cards.json'; json.dump({}, open(p, 'w'))\""), PAGE_ONLY],
+  ['…from inside the bench', bash('cp /tmp/c review/cards.json', { cwd: path.join(baker, 'bench') }), PAGE_ONLY],
+  ['curl to choose a voice', bash('curl -X POST $HARNESS_URL/api/workshop/baker/voice -d \'{"key":"option:1"}\''), ROUTE],
   // the Workshop's API and page
   ['curl to approve', bash('curl -s -X POST "$HARNESS_URL/api/workshop/baker/approve" -d \'{"v":1}\''), ROUTE],
   ['…with the browser\'s headers', bash('curl -H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -X POST http://localhost:8800/api/workshop/baker/approve'), ROUTE],
@@ -183,6 +195,9 @@ const ALLOWED: [string, object][] = [
   // looking
   ['cat', bash(`cat ${M}`)],
   ['jq through a pipe', bash(`jq '.approvals' ${M} | head -5`)],
+  ['a bench\'s cards and a model\'s voices looked at', bash('jq .sections assets/library/models/baker/bench/review/cards.json; ls assets/library/models/baker/voice')],
+  ['a round of voices quoted and run in the bench', bash(`FILM="${baker}/bench" .venv/bin/python tools/voices/fal_tts.py preview quote C01 --round r1 --voice elevenlabs/tts/eleven-v4#Roger && FILM="${baker}/bench" .venv/bin/python tools/voices/fal_tts.py run --quote C01-voice-1`)],
+  ['a film\'s own cards answered', edit(path.join(studio, 'assets', 'films', 'x', 'review', 'cards.json'), '"answer": true')],
   ['jq over every model, errors dropped', bash('jq -r .name assets/library/models/*/meta.json 2>/dev/null')],
   ['cd there and look', bash('cd assets/library/models/baker && cat meta.json && ls -la')],
   ['grep for the page\'s name', bash('grep -rn "/api/workshop" ../src')],
