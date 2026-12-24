@@ -12,7 +12,7 @@ The record (model.json's "proportions", in metres at the model's height; the sch
      "eyes": [x, y, z], "head_top": z, "thigh_r": m, "half_width": m, "half_depth": m}
 The 16 bones are the truth; every length a helper needs is derived from them.
 
-A pinned model's extents (its version's check/extents.json, written once from the rigged .blend's rest mesh by
+A pinned model's extents (its version's check/extents.json, written once from the rigged .blend's mesh in the kit's rest pose by
 tools/blender/rig.py --extents; metres at the model's height; the file's home is tools/blender/README.md, Models):
     {"fit": "<what wrote it>", "height": m, "made": "<date>", "from": "<the .blend>",
      "bones": {<kit bone>: {"front", "back", "left", "right", "up", "down", "past_head", "past_tail": m, "vertices": n}, ... all 16}}
