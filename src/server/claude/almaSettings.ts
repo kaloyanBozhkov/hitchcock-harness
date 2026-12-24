@@ -8,7 +8,10 @@
 //  - the flow's card after a compaction (flow.ts): SessionStart on "compact", scripts/flow-card-hook.py, when the live
 //    flow folder has a card;
 //  - the Blender guard (blenderGuard.ts): PreToolUse on Blender MCP's tools, scripts/blender-code-guard-hook.py, on every
-//    start unless HARNESS_BLENDER_GUARD=off; the last PreToolUse entry. Its command names the log in the harness folder.
+//    start unless HARNESS_BLENDER_GUARD=off. Its command names the log in the harness folder;
+//  - the hook around the Workshop's approvals (server/workshop/click.ts): PreToolUse on her shell, her writes and the
+//    tools that drive a browser or files, scripts/workshop-approve-hook.py, on every start, with no switch: any Alma could
+//    reach the library and the app's address. The last PreToolUse entry.
 // With none of them the start passes no --settings at all. Each combination has its own file
 // (alma-hooks.<parts>.json in the harness folder), so an Alma started with one set never sees her file rewritten by a
 // start with another.
@@ -25,13 +28,13 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { HARNESS_ROOT } from '../recipes';
-import { onPath } from '../config';
+import { harnessConfig, onPath, studioDir } from '../config';
 import { claudeConfig } from './config';
 
 type Env = Record<string, string | undefined>;
 
 /** Which hooks a start carries. */
-export interface AlmaHooks { cap: boolean; agents: boolean; card: boolean; blender: boolean }
+export interface AlmaHooks { cap: boolean; agents: boolean; card: boolean; blender: boolean; workshop: boolean }
 
 /** Her sub-agents are moved to the background: on unless HARNESS_ALMA_AGENTS_BACKGROUND=off, and only with
  *  permissions off (the hook's "allow" would approve the call otherwise). */
@@ -60,13 +63,26 @@ const GUARD_FAILED = ` || { echo "Blender guard could not run; refused." >&2; ex
 /** The guard's log, one JSON line per call, in the harness folder. */
 export const BLENDER_GUARD_LOG = 'blender-guard.log';
 
-/** The settings of a start: the hooks that apply, in one object; undefined when none does. The guard's log is in
+/** The tools the Workshop's hook reads: her shell and her writes, and an MCP server's that drives a browser, a shell or
+ *  the files. Never Higgsfield's or Blender's. */
+export const WORKSHOP_TOOLS = 'Bash|Monitor|Write|Edit|MultiEdit|NotebookEdit|mcp__.*(browser|playwright|puppeteer|chrome|devtools|filesystem|desktop|terminal|shell).*';
+/** It fails closed too: exit 2 when the script cannot run or ends itself (after 8 seconds), and `onFailure: 'block'` for
+ *  whatever else goes wrong in the CLI's own running of it. */
+const WORKSHOP_FAILED = ` || { echo "The Workshop hook could not run; refused." >&2; exit 2; }`;
+/** The hook's refusals, one JSON line each, in the harness folder. */
+export const WORKSHOP_GUARD_LOG = 'workshop-guard.log';
+
+/** The library's models, as library/store.ts libraryRoot says it (not imported: it would bring the whole library in). */
+const modelsDir = (): string => path.join(harnessConfig().library ?? path.join(harnessConfig().driveRoot, 'library'), 'models');
+
+/** The settings of a start: the hooks that apply, in one object; undefined when none does. The guards' logs are in
  *  harnessDir. */
 export function almaSettings(h: AlmaHooks, scripts: (name: string) => string = script, harnessDir: string = claudeConfig().harnessDir): Record<string, unknown> | undefined {
   const pre: unknown[] = [];
   if (h.cap) pre.push({ matcher: 'Bash', hooks: [{ type: 'command', command: py(scripts('foreground-cap-hook.py')), timeout: 10 }] });
   if (h.agents) pre.push({ matcher: 'Agent|Task', hooks: [{ type: 'command', command: py(scripts('agents-background-hook.py')), timeout: 10 }] });
   if (h.blender) pre.push({ matcher: BLENDER_TOOLS, hooks: [{ type: 'command', command: `${py(scripts('blender-code-guard-hook.py'))} ${quote(path.join(harnessDir, BLENDER_GUARD_LOG))}${GUARD_FAILED}`, timeout: 10 }] });
+  if (h.workshop) pre.push({ matcher: WORKSHOP_TOOLS, hooks: [{ type: 'command', command: `${py(scripts('workshop-approve-hook.py'))} ${quote(modelsDir())} ${quote(studioDir())} ${quote(path.join(harnessDir, WORKSHOP_GUARD_LOG))}${WORKSHOP_FAILED}`, timeout: 10, onFailure: 'block' }] });
   const hooks: Record<string, unknown[]> = {};
   if (pre.length) hooks.PreToolUse = pre;
   if (h.card) hooks.SessionStart = [{ matcher: 'compact', hooks: [{ type: 'command', command: py(scripts('flow-card-hook.py')), timeout: 10 }] }];
@@ -75,12 +91,13 @@ export function almaSettings(h: AlmaHooks, scripts: (name: string) => string = s
 
 /** The file a combination is written to. */
 export function almaSettingsFile(harnessDir: string, h: AlmaHooks): string {
-  const parts = (['cap', 'agents', 'card', 'blender'] as const).filter((k) => h[k]);
+  const parts = (['cap', 'agents', 'card', 'blender', 'workshop'] as const).filter((k) => h[k]);
   return path.join(harnessDir, `alma-hooks.${parts.join('+')}.json`);
 }
 
-/** The --settings arguments of a start: the one file (written when it differs), or none when no hook applies or the
- *  harness folder cannot be written (then Alma starts without the hooks rather than not at all; one log line). */
+/** The --settings arguments of a start: the one file (written when it differs), or none when no hook applies. When the
+ *  harness folder cannot be written the settings go on the command line instead (Claude Code takes either), so she never
+ *  starts without her hooks (one log line). */
 export function almaSettingsArgs(harnessDir: string, h: AlmaHooks): string[] {
   const settings = almaSettings(h, script, harnessDir);
   if (!settings) return [];
@@ -96,8 +113,8 @@ export function almaSettingsArgs(harnessDir: string, h: AlmaHooks): string[] {
       renameSync(tmp, file);
     }
   } catch (e) {
-    console.log(`[harness] alma: could not write the hook settings (${String(e)}); Alma starts without her hooks`);
-    return [];
+    console.log(`[harness] alma: could not write the hook settings (${String(e)}); given on the command line`);
+    return ['--settings', JSON.stringify(settings)];
   }
   return ['--settings', file];
 }
