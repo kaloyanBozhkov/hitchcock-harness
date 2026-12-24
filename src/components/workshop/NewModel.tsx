@@ -103,7 +103,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
           <label htmlFor={`${id}-idea`} className="lbl">{refine ? 'Who is it, and what should change?' : 'Who is it?'}</label>
           <textarea id={`${id}-idea`} autoFocus value={idea} maxLength={WORDS_MAX} rows={4} {...drop.props}
             onChange={(e) => { setIdea(e.target.value); setError(undefined); }} onPaste={(e) => { pasteFiles(e, files.attach); }}
-            placeholder={refine ? 'A grumpy baker. Give him a flat cap and a darker apron' : 'A grumpy baker with a flat cap, a big moustache and a round belly'}
+            placeholder={refine ? 'A grumpy baker. Give him a flat cap and a belt' : start === 'generate' ? 'A grumpy baker with a flat cap, a white shirt and dark trousers' : 'A grumpy baker with a flat cap, a big moustache and a round belly'}
             className={cn(box, 'scroll min-h-[96px] resize-y px-3.5 py-3 text-[14px] leading-[1.6] max-[760px]:text-[16px]', drop.over ? 'border-ink' : 'border-edge')} />
           <AttachStatus s={files} />
           <div className="flex items-start gap-2">

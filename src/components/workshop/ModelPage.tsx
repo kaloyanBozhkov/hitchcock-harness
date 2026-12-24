@@ -55,7 +55,7 @@ function Progress({ view, job, busy, onAgain }: { view: WorkshopView; job?: Task
   return (
     <div data-progress={alma ? 'alma' : 'nobody'} className="flex flex-col items-start gap-2 rounded-lg border border-line bg-well px-3 py-2.5 text-[12.5px] leading-normal">
       <span className="flex items-center gap-2"><Dot state={alma ? 'running' : 'waiting'} />{alma ? 'Alma is on it.' : job ? `The Modeler stopped before handing v${view.open?.v} in.` : 'No Modeler is at work on it.'}</span>
-      {!alma && <span className="text-[12px] text-sub">{job ? 'Its report is in the thread with Alma: what it needs from you, or the check it could not pass.' : generated ? 'Alma asks its price first. It shows on this page, and nothing is paid before you say yes.' : 'Alma sends one when the open Blender is free.'}</span>}
+      {!alma && <span className="text-[12px] text-sub">{job ? 'Its report is in the thread with Alma: what it needs from you, or the check it could not pass.' : generated ? 'Alma puts its price on this page first. After your yes she has it made and sends the Modeler.' : 'Alma sends one when the open Blender is free.'}</span>}
       {!alma && (view.blocked ? <span className="text-[12px] text-sub">{view.blocked}</span> : <Btn disabled={!!busy} onClick={onAgain} className="h-7 px-2.5 text-[12.5px]">{busy === 'again' ? 'Asking…' : 'Ask Alma to go on'}</Btn>)}
     </div>
   );

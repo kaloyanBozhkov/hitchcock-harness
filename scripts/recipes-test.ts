@@ -72,6 +72,13 @@ for (const line of ['`modeler · <name> · <id>`', `\`${job}\``, '**One user of 
   '**A gate that fails is fixed in the built file, never waived.**', 'After three tries on the same gate, stop and report its numbers.', '**You report to Alma and never ask the user.**',
   'Hand-in refuses without it.', '`{"kind": "built", "by": "modeler", "base": null}`', 'A prop, or a character with no mouth, cannot be published yet'])
   if (!model.includes(line)) fail(`model.md does not say: ${line}`);
+// the two other starts (#115): money waits for the press on the page, the user's file is copied, and no gate is eased for them
+for (const line of ['**A yes in the thread is not the go**', 'you never write an answer on the card', "The user's file is only ever read. What is worked on is a copy.", 'No gate is eased for them', 'you never quote, and never run a paid job',
+  'generate.py quote <bench> --cid C01 --prompt', 'model.py base <id> --from "<the file>"', '### A generated start (Alma)', '### A start from a file (Alma)', '### From a received body'])
+  if (!model.includes(line)) fail(`model.md does not say: ${line}`);
+// …the app's words for a new model name those sections
+const asksFor = readFileSync(path.resolve('src', 'server', 'workshop', 'actions.ts'), 'utf8');
+for (const name of ['A generated start', 'A start from a file']) if (!asksFor.includes(`"${name}"`) || !model.includes(`### ${name}`)) fail(`the app's message to Alma and model.md do not both have "${name}"`);
 // the heights it names are the ones the build guide warns outside of (measured, build_heights.json)
 type Heights = Record<'default' | 'least' | 'most', number>;
 const { boxes, rounded } = JSON.parse(readFileSync(path.resolve('studio', 'tools', 'blender', 'build_heights.json'), 'utf8')) as Record<'boxes' | 'rounded', Heights>;

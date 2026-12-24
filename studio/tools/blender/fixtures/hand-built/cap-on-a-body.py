@@ -1,8 +1,8 @@
-"""A flat cap for a body the Modeler did not build (a generated one, a file; hand_built.py --body <k> --extra): what the
+"""A flat cap for a body the Modeler did not build (a generated one, a file; hand_built.py --body, --extra): what the
 recipe's "bring the body in" is followed by. Worth copying:
 - its places come from the body itself, read off its own vertices, since the guide's parts are not what stands there;
 - the cap is one piece that sits on the head alone and is sunk into it, so it moves with the head;
-- it covers the top of the head, so little of the height is the cap's: the import scales the whole figure to the height."""
+- it covers the top of the head, so little of the height is the cap's: the whole figure, cap and all, is scaled to the height again."""
 COLOURS.update({'Cap': (0.30, 0.25, 0.20)})
 body = bpy.data.objects['body']
 points = [body.matrix_world @ v.co for v in body.data.vertices]
