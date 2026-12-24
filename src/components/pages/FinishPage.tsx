@@ -101,7 +101,7 @@ export function FinishPage() {
                 Ask Alma to render {plan.redo.length === 1 ? 'it' : 'them'} again in Blender
               </Btn>}
               {toMaster && <>
-                <Link href={`${base}/edit?tab=renders`} className={cn('inline-flex h-8 items-center gap-1 self-start rounded-lg px-3 text-[13px] font-medium no-underline max-[760px]:hidden', master ? 'border border-edge-strong text-ink hover:bg-raised' : 'bg-ink text-bg hover:bg-ink-3')}>
+                <Link href={`${base}/edit?tab=renders`} className={cn('inline-flex min-h-8 items-center gap-1 self-start rounded-lg px-3 py-1.5 text-[13px] font-medium no-underline max-[760px]:hidden', master ? 'border border-edge-strong text-ink hover:bg-raised' : 'bg-ink text-bg hover:bg-ink-3')}>
                   Render master on the Edit page<IconChevronRight size={13} />
                 </Link>
                 <Btn primary={!master} className="hidden h-auto min-h-8 self-start whitespace-normal py-1.5 text-left max-[760px]:inline-flex" onClick={() => ui.command({ id: toMaster.id, label: toMaster.label }, toMaster.text)}>Ask Alma to render the master</Btn>

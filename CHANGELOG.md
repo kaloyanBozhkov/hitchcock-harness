@@ -13,6 +13,7 @@ What changed in each version of Hitchcock Harness, newest first.
 - **Blender work follows the model you pick.** On a Blender film and in the Library, Alma runs on Opus unless you pick another model at the top of the thread, and her helpers that build in Blender run on the same one. Settings says so. Higgsfield films run on what they did before.
 - **Another model during a usage limit.** Pick one while Alma waits for a limit to reset, and she tries again on it at once.
 - **The Workshop**, in the menu on a computer with Blender: characters for Blender films, outside any film. Say who it is, and Alma's Modeler builds it by hand in your Blender; each version comes back with a turntable, its rig, its mouth and its checks, beside the ones before, all turning together. Give notes for the next round or approve a version. Only your own click approves; Alma is kept from it, and each press is written down.
+- **Finishing a Blender film costs no credits.** The Finish page says a Blender film's takes are full size and leads to Render master; a take that isn't full size is rendered again in Blender. No page offers a paid 1080p job for a Blender take, also in a film that has Higgsfield takes beside it. Higgsfield films finish as before.
 
 ## 0.6.0 (20 December 2026)
 
