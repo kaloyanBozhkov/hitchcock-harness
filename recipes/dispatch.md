@@ -58,6 +58,7 @@ Write every sub-agent's description as `<job> · <target>`. The harness lights t
 - `master` alone means a location's master image. For the film's 1080p file say `1080p`.
 - A check names its target and the word `qc`: `qc · S4 take 2` lights Scenes, on S4. A check that names only an ID goes by the ID's kind (`qc · C01` lights Sheet, `qc · L01` Locations, `qc · S3` Scenes, `qc · film` Edit). Its report goes through the QC recipe.
 - IDs in the target (`C01`, `L01`, `P01`, `S3`, `C05-C06` for a range) put the task on that character, location, prop or scene. Without one it shows on the step only. A pick-up that covers two scenes names both: `pick-up · FIX-S2S3-gull` shows on S2 and on S3.
+- **A library model made by hand** is `modeler · <model name>` (`modeler · Grumpy baker`), that job word and nothing beside it, on the library's thread and through the recipe `recipes/model.md`. One at a time, whatever else runs side by side: it builds in the user's open Blender, and so do you when you use it. It lights no step, since no film owns it.
 
 ## Who writes what
 

@@ -1,0 +1,287 @@
+# Model · the recipe
+
+How a character is made by hand in the user's Blender and becomes a version of a library model: one background sub-agent, `modeler · <model name>`, builds it, takes it through the checks and hands it in. Alma reads "Before you dispatch"; the Modeler reads the rest. The commands run from the studio folder, and the tools' own pages are in `tools/blender/README.md` there (Library models, The bench, Import, Rigging, Faces); this file says the order and the rules.
+
+**What it makes today:** a character with a mouth, on two legs, built from shapes and flat colours. A prop, or a character with no mouth, cannot be published yet: say so and stop. There are no painted textures and no sculpting.
+
+## Before you dispatch (Alma)
+
+1. The model exists: `.venv/bin/python tools/blender/model.py new <id> --name "<name>" --type character --style <style> --asked "<the user's words>" --start build`. A model that exists needs an open round, and only the user's notes open one, on the Workshop page. That page is not built yet: when `model.py next <id>` says a version waits for review, tell the user so.
+2. **One user of the open Blender at a time.** It has one file open, and every Modeler and you share it. Send one Modeler, and do no Blender work of your own until its report is in. Save your own work in Blender first: Blender does not mark changes made by code as unsaved, so the Modeler cannot see that they would be lost.
+3. The brief gives: the idea in the user's words, the library id, the style, the height in metres, reference pictures if there are any (their paths in the model's `source/`), the start (`build`), and this file's path to read first.
+4. When it stops because the user's file has unsaved changes, ask the user to save it or close it, then send the Modeler again. When it reports a gate it could not pass, read its numbers and decide with the user; never tell it to go past one.
+
+Two more ways to start will come here: from a generated model and from an upload or another model (`--start generate`, `--start refine`). They are not built yet; this recipe is `build`.
+
+## The rules (the Modeler)
+
+- **Look before you open.** The first call of every stretch of work in Blender is "First look" below, also when you come back to Blender after the headless steps: the user may have used it meanwhile. Unsaved changes: stop there, open nothing, and report whose file it is.
+- **Never save the user's file.** Save only to the full paths below. Never `save_mainfile`: it saves whatever is open.
+- **A new built file each time, never one written over.** `ls` the bench's `source/` first and take a name that is not there.
+- **Every path is written out in full, as one piece of text**, inside the model's folder. The guard on Blender refuses a path put together in code, and a path outside.
+- **Nothing is rendered from the open Blender.** Look with `look` (`get_viewport_screenshot` in an older add-on), always with `shading` set to `material` or `solid`: left out, it renders. The turntable and the sheets come from the headless tools.
+- **A gate that fails is fixed in the built file, never waived.** No limit is changed, no record is edited by hand, no flag is used to get past it. After three tries on the same gate, stop and report its numbers.
+- **You report to Alma and never ask the user.** You write only in the model's folder, and never run git.
+
+## A round
+
+Names: `<id>` the model's id, `<n>` the round. Run these first, and keep the folder they print:
+
+```sh
+.venv/bin/python tools/blender/model.py next <id>                        # the open version's folder, v<n>
+.venv/bin/python tools/blender/model.py bench <id> --height <h>          # the bench, the model's working film: <bench>
+.venv/bin/python tools/blender/build_guide.py <style> --height <h> --kind character
+.venv/bin/python tools/blender/build_guide.py <style> --height <h> --kind character --json
+```
+
+The guide gives the joints, one part to start from for each bone, the eyes, the mouth's place and the limits, in metres. Built as it is, it passes every gate, so change it step by step: a good character starts from its parts and gets its shape from how you change them and what you add.
+
+`<source>` below is `<bench>/cast/C01-<id>/model/source`, written out in full in every call.
+
+### 1. First look
+
+```python
+# first look
+import bpy
+print('unsaved' if bpy.data.is_dirty else 'saved', repr(bpy.data.filepath), [o.name for o in bpy.data.objects][:20])
+```
+
+- `unsaved`: stop. Send nothing more to Blender, and report the file's name.
+- `saved` and a path: go on. Note the path for your report, so the user can open it again.
+- `saved` and no path (`''`): go on when it holds nothing, or only Blender's own `Camera`, `Cube` and `Light`. Anything else was made and never saved: stop, as above.
+
+### 2. Open the work file
+
+Round 1 opens the empty work file the bench made. A later round opens the newest `<id>-built-r<k>.blend` (the parts, not the fused one). Send the call alone.
+
+```python
+# open the work file
+import bpy
+bpy.ops.wm.open_mainfile(filepath='<source>/<id>-work.blend', load_ui=False, use_scripts=False)
+```
+
+In a later round, save it as the work file at once (the first line of "Save"), so the built file stays as it was.
+
+### 3. Build
+
+Paste the guide's `--json` line as `GUIDE`. Change the colours and who wears them to the character's.
+
+```python
+# build the guide's parts
+import bpy
+import bmesh
+from math import radians
+from mathutils import Matrix
+
+GUIDE = <guide>
+COLOURS = {'Skin': (0.80, 0.50, 0.36), 'Shirt': (0.75, 0.16, 0.12), 'Trousers': (0.10, 0.16, 0.36), 'Shoes': (0.12, 0.07, 0.05), 'Eyes': (0.03, 0.02, 0.02)}
+WEARS = {'head': 'Skin', 'neck': 'Skin', 'hand': 'Skin', 'spine': 'Shirt', 'uarm': 'Shirt', 'farm': 'Shirt',
+         'hips': 'Trousers', 'thigh': 'Trousers', 'shin': 'Trousers', 'foot': 'Shoes'}
+
+def colour(name):
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    bsdf.inputs['Base Color'].default_value = (*COLOURS[name], 1.0)
+    bsdf.inputs['Roughness'].default_value = 1.0
+    mat.diffuse_color = (*COLOURS[name], 1.0)
+    return mat
+
+def part(name, shape, centre, size, paint, axis='z', fuse=True, turn=0.0):
+    if name in bpy.data.objects:
+        bpy.data.objects.remove(bpy.data.objects[name])
+    half, long, bm = [s / 2 for s in size], 'xyz'.index(axis), bmesh.new()
+    if shape == 'box':
+        bmesh.ops.create_cube(bm, size=2.0)
+    else:
+        bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=16, radius=1.0)
+    cap = min(half) if shape == 'capsule' else half[long]
+    for v in bm.verts:
+        end = 0 if abs(v.co[long]) < 1e-5 else (1 if v.co[long] > 0 else -1)
+        v.co = [c * h for c, h in zip(v.co, half)]
+        v.co[long] = v.co[long] / half[long] * cap + end * (half[long] - cap)
+    bmesh.ops.transform(bm, matrix=Matrix.Translation(centre) @ Matrix.Rotation(radians(turn), 4, 'Z'), verts=bm.verts)
+    for f in bm.faces:
+        f.smooth = shape != 'box'
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.data.materials.append(colour(paint))
+    obj['fuse'] = fuse
+    return obj
+
+for bone, p in GUIDE['parts'].items():
+    part(bone, p['shape'], p['centre'], p['size'], WEARS[bone.split('.')[0]], p['axis'])
+eyes = GUIDE['eyes']
+for side, centre, way in zip('LR', eyes['centres'], (1, -1)):
+    part('eye.' + side, 'box' if GUIDE['path'] == 'A' else 'ellipsoid', centre, eyes['size'], 'Eyes', fuse=False, turn=way * eyes['turn'])
+print(len(bpy.data.objects), 'parts')
+```
+
+Each call starts afresh: a call that adds a part carries `COLOURS`, `colour` and `part` again. A part with a name already there replaces it, so a change is the same call with a new size. Blender's own shapes and modifiers work too, their arguments written as plain numbers, each modifier applied:
+
+```python
+# add a detail with a modifier
+import bpy
+bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.03, depth=0.012, location=(0.0, 0.0, 0.57), rotation=(1.5708, 0.0, 0.0))
+badge = bpy.context.active_object
+badge.name, badge.location.y = 'badge', bpy.data.objects['spine'].bound_box[0][1]
+badge.data.materials.append(bpy.data.materials['Shoes'])
+badge['fuse'] = False
+bevel = badge.modifiers.new('Bevel', 'BEVEL')
+bevel.width, bevel.segments = 0.003, 2
+bpy.ops.object.modifier_apply(modifier='Bevel')
+```
+
+**What keeps the gates passing:**
+
+- **T-pose, facing -Y, its feet on z 0.** The arms stay straight out along x.
+- **The height counts everything.** A hat is part of it: the import scales the whole figure, hat included, to the height, and measures the head from its base to the very top, within a quarter of the style's share. Keep a cap low, and lower the top of the head under it.
+- **Between the waist and the shoulders nothing but the arms goes past the sides of the chest.** What does is cut off with the arm. A round belly grows forward (-Y), not sideways; a wider body is a wider chest, and then folded arms may go into it.
+- **Nothing between or in front of the legs below the hips:** no apron, skirt or long coat. The gap between the legs is how the import finds the hips.
+- **Keep the guide's limits** for the arms, the gap between the legs and the feet, and its narrow neck: the head's base is found where the neck is narrowest.
+- **The eyes are yours, the mouth is not.** `face.py` finds the eyes by their colour: two dark shapes level with each other, lying on the face. Move them with the head when you change it. Leave the mouth zone bare skin; `face.py` puts the mouth there.
+- **Nothing else dark in the middle of the face below the eyes:** `face.py` takes it for a painted mouth. A nose is skin-coloured; a moustache is two halves with a gap between them, above the mouth zone.
+- **Every material is a Principled BSDF with a plain Base Color**, as `colour()` makes it. That colour is what `face.py` reads; any other shader is read as grey. The style adds its own shading later.
+- **Hair, a hat, a belt, buttons: `fuse=False`** when it is a thing of its own on the body, well inside one part's place (all of a hat on the head). It then moves whole with that part. Sink it into the body deeper than it stands out: on a rounded character, a piece lying loose on the skin makes the rig fall back to rougher weights (`RIG weights` says `"route": "heat"` when all is well, `proxy` when not).
+
+Two characters built this way, from the guide's parts and one more call each, are in `tools/blender/fixtures/hand-built/`: a grumpy blocky baker and a cute one.
+
+Look after each step: `look` with `mode: "angles"`, `views: ["front", "right", "three_quarter"]`, `shading: "material"`.
+
+### 4. Save, then fuse
+
+The built file holds the parts, so a later round can change one of them.
+
+```python
+# save the parts
+import bpy
+bpy.ops.wm.save_as_mainfile(filepath='<source>/<id>-work.blend')
+bpy.ops.wm.save_as_mainfile(filepath='<source>/<id>-built-r<n>.blend', copy=True)
+```
+
+Then the parts are made one body, in the file the import takes. Send the one for the guide's path. Boxes (path A), joined clean:
+
+```python
+# fuse the boxes
+import bpy
+parts = [o for o in bpy.data.objects if o.get('fuse')]
+body = parts[0]
+bpy.context.view_layer.objects.active = body
+for o in parts[1:]:
+    union = body.modifiers.new('Union', 'BOOLEAN')
+    union.operation, union.solver, union.material_mode, union.object = 'UNION', 'EXACT', 'TRANSFER', o
+    bpy.ops.object.modifier_apply(modifier='Union')
+    bpy.data.objects.remove(o)
+body.name = 'body'
+bpy.ops.wm.save_as_mainfile(filepath='<source>/<id>-fused-r<n>.blend', copy=True)
+```
+
+Rounded parts (path B), one smooth skin for each colour. `VOXEL` is the guide's `voxel`:
+
+```python
+# fuse the rounded parts
+import bpy
+VOXEL = <voxel>
+for paint in sorted({o.active_material.name for o in bpy.data.objects if o.get('fuse')}):
+    same = [o for o in bpy.data.objects if o.get('fuse') and o.active_material.name == paint]
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in same:
+        o.select_set(True)
+    skin = same[0]
+    bpy.context.view_layer.objects.active = skin
+    bpy.ops.object.join()
+    skin.name = paint
+    fuse = skin.modifiers.new('Fuse', 'REMESH')
+    fuse.mode, fuse.voxel_size, fuse.use_smooth_shade = 'VOXEL', VOXEL, True
+    bpy.ops.object.modifier_apply(modifier='Fuse')
+    soft = skin.modifiers.new('Soft', 'SMOOTH')
+    soft.factor, soft.iterations = 0.5, 6
+    bpy.ops.object.modifier_apply(modifier='Soft')
+bpy.ops.wm.save_as_mainfile(filepath='<source>/<id>-fused-r<n>.blend', copy=True)
+```
+
+Last, send "Open the work file" again: the parts are back, and nothing unsaved is left behind.
+
+### 5. The checks, headless
+
+Write the provenance once, as a file, `<source>/<id>-built.json`: `{"kind": "built", "by": "modeler", "base": null}`. Then, one after the other, reading the last lines of each:
+
+```sh
+RUN=".venv/bin/python tools/previz/blender_run.py"; V=<bench>/cast/C01-<id>/model/v<k>      # again in every new shell
+$RUN tools/blender/import_model.py -- --film <bench> --cid C01 --source <id>-fused-r<n>.blend --provenance <source>/<id>-built.json   # IMPORT C01 v<k> ok
+```
+
+`<k>` is the version the import made. Look at `$V/turntable.png`: it stands, faces you in the first picture, and is the character you built. Then the rig, on the style's path. Boxes:
+
+```sh
+$RUN tools/blender/rig.py -- --film <bench> --cid C01 --version <k>                     # RIG C01 v<k> ok
+```
+
+Rounded parts take three runs; the first two make the grey control the weights are tested against:
+
+```sh
+$RUN tools/blender/rig.py -- --film <bench> --cid C01 --version <k>                     # writes $V/path-b/proportions.json
+$RUN tools/blender/figure_check.py -- --film <bench> --proportions $V/path-b/proportions.json --height <h> --name b-C01-v<k>
+$RUN tools/blender/rig.py -- --film <bench> --cid C01 --version <k> --bends <bench>/previz/FIGCHK-b-C01-v<k>/figure-check.json   # RIG C01 v<k> ok
+```
+
+And for both:
+
+```sh
+$RUN tools/blender/face.py -- --film <bench> --cid C01 --version <k>                    # FACE C01 v<k> ok texture; blink texture
+$RUN tools/blender/rig.py -- --film <bench> --cid C01 --version <k> --extents
+$RUN tools/blender/figure_check.py -- --film <bench> --model C01@<k>                    # FIGURE CHECK PASS
+```
+
+`face.py` warns that it found no painted mouth: that is right here. Look at `$V/check/face-front.png`, `mouth-sheet.png` and `rig-sheet.png` all the same. A `WARN` is read and put in your notes; it is not a failure.
+
+### 6. Publish and hand in
+
+```sh
+.venv/bin/python tools/blender/model.py publish <id> --bench-version <k>
+```
+
+Write `notes-v<n>.md` in the version's folder: **Asked** (the brief, or each note in the user's words with what you did about it), **Changed**, **Open** (what you would still change), and **Gates** (each step's last line, the numbers near a limit, every `WARN`, and the gates that failed on the way with what fixed them). The review sheet will be made here too; it is not built yet, and until then the version's own pictures are what the user looks at. Then lock it:
+
+```sh
+.venv/bin/python tools/blender/model.py hand-in <id>
+.venv/bin/python tools/blender/model.py check <id>
+```
+
+## When a gate fails
+
+Read the measure that failed and its number, change the parts, and go again from "First look": the next file is `<id>-built-r<n>b.blend` and `-fused-r<n>b.blend`, then `c`, and the import makes the next `v<k>`. One change at a time, so you know what fixed it.
+
+| It says | Look at |
+|---|---|
+| `not a T-pose` | the arms straight out along x, both the same height |
+| `head_to_height … is outside` | a hat or hair that is too tall, a thick or missing neck |
+| `rig.penetration_outside_joint` at an arm | the chest too wide, or something past its sides |
+| `rig.penetration_outside_joint` at a thigh | the hips narrower than the two legs together |
+| `joint_collapse` at an elbow or a knee (path B) | `RIG weights`: on `proxy`, a detail or an eye that is not sunk in; else thicker arms or legs, or a voxel a tenth coarser |
+| `edge_stretch`, `joint_stretch` (path B) | a sharp step or a thin fold near that joint |
+| `the closed lids are … from the face` | the eyes too thick, or not lying on the face |
+| `the card is … from the face`, `cells of the painted mouth show` | something dark in the middle of the face (above), or a feature in the mouth zone |
+| no eyes found | their colour too near the skin's, or not level |
+
+After the third try on the same gate, stop: leave the files, hand nothing in, and report the gate, its number and its limit at each try, and what you changed.
+
+## A later round
+
+The user's notes open it, and `model.py next <id>` gives the new version's folder. Open the newest `<id>-built-r<k>.blend`, change only what the notes ask for, and save as the new round's `-built-r<n>.blend`. A note about a part is that part again with a new size; what the notes do not name stays as it was. The versions before are locked: nothing in them is touched. `notes-v<n>.md` answers each note under its own words. For a round on the same model the provenance stays `"base": null`.
+
+## What Blender takes from you
+
+Every piece of code is read by a guard before it runs, and the log keeps what was refused and why. What this recipe sends is allowed. Beyond it: import only `bpy`, `bmesh`, `mathutils`, `math` and `random`; write each `bpy.ops` call in full where it is used, its arguments by name as plain numbers, text and lists (a computed place goes on the object afterwards, or through `bmesh`); no name that starts with `_`. A refusal says the line and the rule: write it another way, once, and put the refusal in your notes. The whole list is in `tools/blender/README.md`, "Blender MCP". Never use Blender's own generators (`generate_3d` and the like): a paid model goes through fal, on a quote card.
+
+## The report
+
+The four headings of the dispatch recipe, about a dozen lines:
+
+- **Verdict:** `done`, `stopped (unsaved work in Blender)` or `stopped (a gate)`, and one sentence why.
+- **Frames:** the turntable, the mouth sheet and the rig sheet of the version.
+- **Faults:** the gates' last lines, the numbers close to a limit, what failed on the way, any refusal by the guard.
+- **Files:** the version's folder, the built and fused files, `notes-v<n>.md`, and the file that was open in Blender when you came, so the user can open it again.

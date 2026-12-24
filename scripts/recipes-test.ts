@@ -61,6 +61,17 @@ const two = aimOf({ title: 'Alma › pick-up · FIX-S2S3-gull' } as TaskCard);
 if (two.ids.join(',') !== 'S2,S3' || two.node !== 'scenes') fail(`"FIX-S2S3-gull" read as ${two.node} on "${two.ids.join(',')}"`);
 if (ids !== 'S3,C05-C06,L01') fail(`ids read as "${ids}"`);
 
+// a library model made by hand: its job name is no film's step, dispatch says one at a time, and the recipe keeps the rules
+// that protect the user's open Blender and the gates (its calls are checked against the guard in blender-guard-test)
+if (node('modeler · Grumpy baker')) fail(`"modeler · Grumpy baker" should light no step, lights ${node('modeler · Grumpy baker')}`);
+if (!dispatch.includes('`modeler · <model name>`') || !dispatch.includes('through the recipe `recipes/model.md`. One at a time')) fail('dispatch.md does not send a library model to recipes/model.md, one at a time');
+const model = readFileSync(RECIPES.model, 'utf8');
+for (const line of ['`modeler · <model name>`', '**One user of the open Blender at a time.**', '- `unsaved`: stop. Send nothing more to Blender', '**Never save the user\'s file.**',
+  '**A new built file each time, never one written over.**', '**Every path is written out in full, as one piece of text**', '**Nothing is rendered from the open Blender.**',
+  '**A gate that fails is fixed in the built file, never waived.**', 'After three tries on the same gate, stop and report its numbers.', '**You report to Alma and never ask the user.**',
+  '`{"kind": "built", "by": "modeler", "base": null}`', 'A prop, or a character with no mouth, cannot be published yet'])
+  if (!model.includes(line)) fail(`model.md does not say: ${line}`);
+
 const show = readFileSync(RECIPES.show, 'utf8');
 const atLine = show.split('\n').find((l) => l.startsWith('- `"at"`')) ?? '';
 const said = [...atLine.split('One of')[1]?.split('. ')[0]?.matchAll(/`([a-z]+)`/g) ?? []].map((m) => m[1]);
