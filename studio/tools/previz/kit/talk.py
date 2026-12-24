@@ -573,7 +573,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
     """the figure says its lines to the lens between t0 and t1 (default the whole scene): run()'s own list
     [{who, text, t: [first word, last word]}, ...], the others' lines left out. Call it after the figure's pose (stand, sit:
     its hands there are the rest the gestures come from and go back to) and after its shots: the face is on the lens of
-    whichever shot is on, a cut included; look: a world point instead. energy: 0.5 calm, 1, 1.5 excited. idle: the breathing
+    whichever shot is on, a cut included (after a move, from t0 > 0, it takes over from the pose there in half a second); look: a world point instead. energy: 0.5 calm, 1, 1.5 excited. idle: the breathing
     and sway (default the style's idle_amount). A line may say its own gestures: gestures={'flour': 'point'} (a word of it, or
     its number: a name of GESTURES). Another seed is another performance. Returns the score"""
     from .core import S, F, sec, fcurve, fcurves
@@ -605,6 +605,8 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
     pb = arm.pose.bones; B = {b: arm.data.bones[b].matrix_local.to_3x3() for b in ('hips', 'spine', 'neck', 'head')}; at_spine = arm.data.bones['spine'].head_local.copy()
     curve = lambda b, i: fcurve(arm, 'pose.bones["%s"].rotation_euler' % b, i)
     base = [math.degrees(curve('spine', i).evaluate(f0)) if curve('spine', i) else 0.0 for i in range(3)]
+    turned = lambda b: Euler([curve(b, i).evaluate(f0) if curve(b, i) else 0.0 for i in range(3)])
+    first = {b: turned(b) for b in ('spine', 'neck', 'head')}; join = 0.5 if t0 > 0 else 0.0              # after a move, the talk takes over from its pose
     paths = ['pose.bones["%s"].rotation_euler' % b for b in ('spine', 'neck', 'head', 'hand.L', 'hand.R')] + ['pose.bones["hips"].location']
     for o, want in [(arm, paths)] + [(T[k + s], ['location']) for k in ('hand.', 'elbow.') for s in 'LR']:       # this span is talk()'s
         for fc in fcurves(o):
@@ -633,6 +635,11 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
             T['hand.' + s].location = Vector(tip).lerp(carry(tip), c); T['elbow.' + s].location = Vector(pole).lerp(carry(pole), c)
             hand[s] = (Matrix.Rotation(r(-WRIST * wrist), 3, 'X') @ Matrix.Rotation(r(palm if s == 'L' else -palm), 3, 'Y')).to_euler('XYZ', hand[s]); pb['hand.' + s].rotation_euler = hand[s]
             T['hand.' + s].keyframe_insert('location', frame=f); T['elbow.' + s].keyframe_insert('location', frame=f); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
+        if t < t0 + join:
+            u = ease((t - t0) / join); pb['hips'].location *= u
+            for b, e in first.items(): pb[b].rotation_euler = Euler([a + (v - a) * u for a, v in zip(e, pb[b].rotation_euler)])
+            for s in 'LR':
+                for k, v in zip(('hand.', 'elbow.'), rest[s]): T[k + s].location = Vector(v).lerp(T[k + s].location, u); T[k + s].keyframe_insert('location', frame=f)
         for b in ('spine', 'neck', 'head'): pb[b].keyframe_insert('rotation_euler', frame=f)
         pb['hips'].keyframe_insert('location', frame=f)
     if far > 0: print('previz kit: WARN %s talks to a lens %.0f deg past its neck\'s turn: turn its body toward the camera' % (key, far))
