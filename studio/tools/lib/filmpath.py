@@ -1,6 +1,7 @@
 """Find a film folder: --film PATH or NAME (a name under the studio's assets/films/), else $FILM, else the film
 folder the working directory sits in (assets/films/<film>/...). Shared by the tools/release scripts and
-tools/blender/dialogue.py. location_dir(film, "L01", "bakery"): a location's folder in it (tools/blender/photo.py, place.py)."""
+tools/blender/dialogue.py. location_dir(film, "L01", "bakery"): a location's folder in it, and next_round(folder): that
+location's next round of pictures (tools/blender/photo.py, place.py)."""
 import os, re, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -40,5 +41,18 @@ def location_dir(film, lid, name=None):
     if not slug:
         raise ValueError(f'{lid} is a new location: say its name, as bakery')
     d = os.path.join(root, slug if there else f'{lid}-{slug}')
+    if not os.path.realpath(d).startswith(os.path.realpath(film) + os.sep):
+        raise ValueError(f'{os.path.relpath(d, film)} is a link out of the film: nothing is written there')
     os.makedirs(d, exist_ok=True)
     return d
+
+
+def next_round(folder):
+    """a new round of pictures in a location's folder, made: (r<n>'s path, its name). Two at once never get the same one"""
+    n = 1 + max((int(m.group(1)) for d in os.listdir(folder) for m in [re.match(r'r(\d+)', d)] if m), default=0)
+    while True:
+        try:
+            os.mkdir(os.path.join(folder, f'r{n}'))
+            return os.path.join(folder, f'r{n}'), f'r{n}'
+        except FileExistsError:
+            n += 1

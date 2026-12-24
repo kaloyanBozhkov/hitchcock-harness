@@ -54,6 +54,8 @@ def shot(id, t0, t1, diag, pos, pt, in_frame=(), name=None, fx=0.0, fy=0.0, focu
     move = dict(pos=, pt=, fx=, fy=, focus=, diag=, t0=, t1=, ease='both'|'in'|'out'|'linear'): travels and re-aims between
     move t0 and t1 (default the shot's). exposure: this shot's EV (keyed at its cut). board: the storyboard camera line
     (default: written from the camera). Returns id."""
+    from .backdrop import late
+    late(id)
     SHOTS.append(dict(id=str(id), name=name or str(id), t0=float(t0), t1=float(t1), diag=float(diag), pos=Vector(pos), pt=Vector(pt), fx=fx, fy=fy,
                       focus=(Vector(focus) if focus is not None and not isinstance(focus, str) else Vector(pt)),
                       focus_fig=(str(focus).upper() if isinstance(focus, str) else None), focus_auto=focus is None, handheld=float(handheld), move=move, fstop=fstop, jolts=list(jolts),

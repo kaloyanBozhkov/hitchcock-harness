@@ -2,14 +2,16 @@
 P3, HEIC, very large, lying wide) becomes a clean upright copy in the location's folder, and the photo itself is never changed.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_photo.py [-v]
 No network, no money. A HEIC is opened by a stand-in for the Mac's sips."""
-import os, stat, subprocess, sys, tempfile, unittest
+import os, stat, struct, subprocess, sys, tempfile, unittest
 from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), 'previz'), os.path.join(os.path.dirname(HERE), 'lib')]
+import numpy as np
 from PIL import Image, ImageCms
 import photo
 from filehash import sha1
+from filmpath import location_dir, next_round
 from kit import picture
 
 TOOL = os.path.join(HERE, 'photo.py')
@@ -67,11 +69,38 @@ class Photo(unittest.TestCase):
         self.add('small.jpg', scene(300, 400)); self.assertIn('small (300x400 px)', self.notes[0])
         self.add('good.jpg', scene(1080, 1920)); self.assertEqual(self.notes, [])
 
-    def test_nothing_is_written_over(self):
-        first = self.add('a.png', scene()).tobytes(); self.assertEqual(self.rel, 'locations/L01-bakery/L01-bakery-pick.jpg')
-        self.add('b.png', scene().convert('RGBA')); self.assertEqual(self.rel, 'locations/L01-bakery/L01-bakery-pick-v2.jpg')
-        self.assertEqual(Image.open(os.path.join(self.film, 'locations/L01-bakery/L01-bakery-pick.jpg')).tobytes(), first)
-        self.assertEqual(sorted(os.listdir(os.path.join(self.film, 'locations/L01-bakery'))), ['L01-bakery-pick-v2.jpg', 'L01-bakery-pick.jpg'])
+    def test_every_photo_is_a_new_round(self):
+        first = self.add('a.png', scene()).tobytes(); self.assertEqual(self.rel, 'locations/L01-bakery/r1/L01-r1-1.jpg')      # as the Locations page reads one
+        os.makedirs(os.path.join(self.film, 'locations/L01-bakery/r7-lanterns'))
+        self.add('b.png', scene().convert('RGBA')); self.assertEqual(self.rel, 'locations/L01-bakery/r8/L01-r8-1.jpg')
+        self.assertEqual(Image.open(os.path.join(self.film, 'locations/L01-bakery/r1/L01-r1-1.jpg')).tobytes(), first)
+
+    def test_two_at_once_get_a_round_each(self):
+        d = location_dir(self.film, 'L01', 'Bakery'); there = mock.patch('filmpath.os.listdir', return_value=[])              # both looked before either wrote
+        with there: self.assertEqual([next_round(d)[1] for _ in range(3)], ['r1', 'r2', 'r3'])
+
+    def test_what_cannot_be_read_or_written_is_said_in_a_line(self):
+        def broken(name, share=0.5):
+            p = os.path.join(self.d, name); Image.effect_noise((600, 900), 60).convert('RGB').save(p)
+            with open(p, 'rb') as fh: b = fh.read()
+            with open(p, 'wb') as fh: fh.write(b[:int(len(b) * share)])
+            return p
+        for name, share in (('cut.png', 0.5), ('cut.jpg', 0.5), ('cut.webp', 0.5), ('empty.png', 0), ('head.png', 0.00005)):
+            with self.subTest(name=name), self.assertRaisesRegex(photo.Refused, 'is damaged|is not a picture'): photo.add(self.film, broken(name, share), 'L01', 'x')
+        whole = os.path.join(self.d, 'whole.jpg'); scene().save(whole)
+        for error in (ValueError('x'), struct.error('x'), SyntaxError('broken PNG file')):                                    # (a damaged note or chunk)
+            with self.subTest(error=error), mock.patch.object(photo.ImageOps, 'exif_transpose', side_effect=error), self.assertRaisesRegex(photo.Refused, 'whole.jpg is damaged'): photo.clean(whole)
+        self.assertEqual(os.listdir(self.film), [])
+        p = os.path.join(self.d, 'ok.jpg'); scene().save(p)
+        with mock.patch.object(photo.os, 'replace', side_effect=PermissionError(13, 'Permission denied')), self.assertRaisesRegex(photo.Refused, r'cannot be written in the film \(Permission denied\)'):
+            photo.add(self.film, p, 'L01', 'x')
+        self.assertEqual(os.listdir(os.path.join(self.film, 'locations/L01-x')), [])                                          # no empty round left
+        out = os.path.join(self.d, 'outside'); os.makedirs(out); os.symlink(out, os.path.join(self.film, 'locations', 'L03-z'))
+        with self.assertRaisesRegex(photo.Refused, 'link out of the film'): photo.add(self.film, p, 'L03')
+        self.assertEqual(os.listdir(out), [])
+
+    def test_sixteen_bits_of_grey(self):
+        im = Image.fromarray(np.full((30, 40), 40000, np.uint16)); self.near(self.add('g16.png', im), (5, 5), (156, 156, 156), by=1)
 
     def test_a_heic_goes_through_the_macs_own_tool(self):
         p = os.path.join(self.d, 'IMG_1.HEIC'); jpg = os.path.join(self.d, 'as.jpg'); self.write(p, 'a heic')
@@ -87,7 +116,7 @@ class Photo(unittest.TestCase):
         p = os.path.join(self.d, 'x.jpg'); scene(1080, 1920).save(p); t = os.path.join(self.d, 'x.txt'); self.write(t, 'no picture')
         r = run(p, '--film', self.film, '--location', 'L02'); self.assertEqual((r.returncode, r.stderr), (1, 'L02 is a new location: say its name, as bakery\n'))
         r = run(p, '--film', self.film, '--location', 'L02', '--name', 'The Beach!')
-        self.assertEqual((r.returncode, r.stdout), (0, "locations/L02-the-beach/L02-the-beach-pick.jpg (your photo is untouched)\nbackdrop(picture='locations/L02-the-beach/L02-the-beach-pick.jpg')\n"))
+        self.assertEqual((r.returncode, r.stdout), (0, "locations/L02-the-beach/r1/L02-r1-1.jpg (your photo is untouched)\nbackdrop(picture='locations/L02-the-beach/r1/L02-r1-1.jpg')\n"))
         self.assertEqual(run(t, '--film', self.film, '--location', 'L02').returncode, 1)
         self.assertEqual(run('nothing.jpg', '--film', self.film, '--location', 'L02').returncode, 2)
 

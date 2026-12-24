@@ -4,37 +4,41 @@ It costs nothing, and it matches the character: round and soft in a soft style, 
 A place is a small script of its own, kept with its pictures as $FILM/locations/<LID>-<name>/<name>.py; places/bakery.py
 (indoors) and places/village.py (outdoors) are the ones to start from. Run it from the studio folder:
 
-    .venv/bin/python tools/previz/blender_run.py <script> -- --film <film> --location L01
+    .venv/bin/python tools/previz/blender_run.py <script> -- --film <film> --location L01 [--wide 1.6] [--size 1]
 
-It writes a new round, locations/L01-bakery/r1/L01-r1-1.png (then r2, r3: nothing is written over), 1080 px on its short side,
-which the Locations page shows to be picked. Look at the picture before you use it: a script can run and still make a poor place.
+It writes a new round, locations/L01-bakery/r1/L01-r1-1.png (then r2, r3: nothing is written over),
+which the Locations page shows to be picked. --wide: how many times as wide as the film's frame (1.6), so that cameras from
+several sides, or two characters, still have the place behind them; --size: how many times the frame's pixels (1), for a scene
+with a wide shot and a very close one. backdrop() says when a scene needs more of either. Look at the picture before you use it: a script can run and still make a poor place.
 If two tries don't make it a place anyone would know, use a plain colour (kit/backdrop.py backdrop(colours=...)).
 
     place('bakery')                       first: the empty scene; the location's name when it is new
     wall, floor, shelf, counter, window, lamp       indoors
     sky, floor, house, tree                         outdoors
     box, ball                                       anything else
-    light('left', ...)                    the one light from a side: the character's key light follows it
+    light('left', ...)                    the one light from a side, kept in the picture: the character's key light follows it
     picture()                             last: renders and says where
 
 Metres: x to the right, y away from the camera, z up; `at` is the middle of a thing's foot. The camera stands at (0, -2), EYE
-high, and looks level along y. At the back wall (y = BACK) the frame shows about x -1.3 to 1.3 and z -0.4 to 4.3. The character
+high, and looks level along y. At the back wall (y = BACK) an upright frame shows about x -1.3 to 1.3 and z -0.4 to 4.3, and
+the picture goes on to 2.1 on both sides: put the main things in the frame, and something quiet beside them. The character
 will cover the middle, from the bottom to about z 2.9: what says where we are belongs beside its head and above it.
 Colours are '#rrggbb'."""
-import math, os, random, re, sys
+import math, os, random, shutil, sys
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(os.path.dirname(HERE), 'previz'), os.path.join(os.path.dirname(HERE), 'lib')]
 import bpy
-from filmpath import film_dir, location_dir
-from kit.beauty import Refused, film_style
+import style as styles
+from filmpath import film_dir, location_dir, next_round
 from kit.film import Film
-from kit.picture import rgb
+from kit.picture import mark, rgb
 
-BACK, EYE = 3.0, 1.95
+BACK, EYE, NEAR = 3.0, 1.95, -2.0                   # m: the back wall's y; the camera's height, and its y
+TALL = 12 / 26                                      # half the frame's height over its distance (a 26 mm lens, 24 mm high)
 SAMPLES = 32
-S = {}                                              # what place() read: film, lid, name, soft, rnd
+S = {}                                              # what place() read: film, dir, lid, soft, rnd, px (the picture's size), side (light()'s)
 
 
 def _arg(k):
@@ -45,8 +49,12 @@ def _arg(k):
 def place(name):
     """an empty scene in the film's style; the same name gives the same picture again (its random sizes and shades)"""
     film, lid = film_dir(_arg('--film'), 'place'), _arg('--location')
-    try: S.update(film=film, name=name, dir=location_dir(film, lid or '', name), lid=lid, rnd=random.Random(name), soft=film_style(film)['materials']['texture_filter'] != 'Closest')
-    except (ValueError, Refused) as e: sys.exit(f'place: {e}')
+    try:
+        wide, size = (float(_arg(k) or d) for k, d in (('--wide', 1.6), ('--size', 1)))
+        if not (1 <= wide <= 3 and 1 <= size <= 3): raise ValueError('--wide and --size go from 1 to 3')
+        soft = styles.load(None, film=film)['materials']['texture_filter'] != 'Closest'; w, h = Film(film).size(round(1080 * size))
+        S.update(film=film, dir=location_dir(film, lid or '', name), lid=lid, rnd=random.Random(name), soft=soft, px=(2 * round(w * wide / 2), h), side=None)
+    except (ValueError, styles.StyleError) as e: sys.exit(f'place: {e}')
     bpy.ops.wm.read_factory_settings(use_empty=True)
     w = bpy.data.worlds.new('world'); bpy.context.scene.world = w; w.use_nodes = True
     w.node_tree.nodes['Background'].inputs[0].default_value = (0.62, 0.60, 0.72, 1); w.node_tree.nodes['Background'].inputs[1].default_value = 0.35
@@ -96,6 +104,11 @@ def ball(at, r, colour, squash=(1, 1, 1), glow=0.0):
     o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons)); return o
 
 
+def _half(y):
+    """how far to each side the picture sees at y"""
+    return (y - NEAR) * TALL * S['px'][0] / S['px'][1]
+
+
 def _shades(colour, spread):
     """five shades of a colour, and which one is next"""
     return [_paint(colour, 0, 1 - spread + spread * i / 2) for i in range(5)], lambda: S['rnd'].randrange(5)
@@ -104,13 +117,13 @@ def _shades(colour, spread):
 # ---------------------------------------------------------------- indoors
 def wall(colour, tile=0.25):
     """the back wall, in tiles, each its own shade (more so in a style of blocks)"""
-    paints, pick = _shades(colour, 0.04 if S['soft'] else 0.13); n = math.ceil(4 / tile); g = 0.006 if S['soft'] else 0
+    paints, pick = _shades(colour, 0.04 if S['soft'] else 0.13); n = math.ceil(max(4, _half(BACK + 0.2)) / tile) + 1; g = 0.006 if S['soft'] else 0
     _boxes('wall', [((i * tile + tile / 2, BACK + 0.06, j * tile), (tile - g, 0.12, tile - g), pick()) for i in range(-n, n) for j in range(-1, math.ceil(5 / tile))], paints, 0.012)
 
 
 def floor(colour, board=0.25, far=BACK):
     """the ground, in boards or strips that run away from the camera to y = far"""
-    paints, pick = _shades(colour, 0.1); n = math.ceil(max(4, far / 2) / board)
+    paints, pick = _shades(colour, 0.1); n = math.ceil(max(4, _half(min(far, 20))) / board) + 1
     _boxes('floor', [((i * board + board / 2, (far - 2) / 2, -0.08), (board, far + 2, 0.08), pick()) for i in range(-n, n)], paints, 0.01)
 
 
@@ -151,14 +164,14 @@ def lamp(x, y, z, shade, glow='#ffd9a0'):
 # ---------------------------------------------------------------- outdoors
 def sky(top, low, clouds=5):
     """the sky, from top down to low at the horizon, and its clouds"""
-    o = _mesh('sky', [(-60, 60, -5), (60, 60, -5), (60, 60, 45), (-60, 60, 45)], [(0, 1, 2, 3)], [m := bpy.data.materials.new('sky')]); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
+    a = _half(60) + 2; o = _mesh('sky', [(-a, 60, -5), (a, 60, -5), (a, 60, 45), (-a, 60, 45)], [(0, 1, 2, 3)], [m := bpy.data.materials.new('sky')]); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
     uv, sep, ramp, em, out = (nt.nodes.new('ShaderNode' + k) for k in ('TexCoord', 'SeparateXYZ', 'ValToRGB', 'Emission', 'OutputMaterial'))
     ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.12, 0.65
     for e, c in zip(ramp.color_ramp.elements, (low, top)): e.color = (*rgb(c), 1)
     for a, b in ((uv.outputs['Generated'], sep.inputs[0]), (sep.outputs['Z'], ramp.inputs[0]), (ramp.outputs[0], em.inputs[0]), (em.outputs[0], out.inputs[0])): nt.links.new(a, b)
     o.visible_shadow = False; r = S['rnd']
     for i in range(clouds):
-        x, z = (i + 0.5) / clouds * 26 - 13 + r.uniform(-1, 1), r.uniform(11, 18)
+        x, z = ((i + 0.5) / clouds * 2 - 1) * 0.9 * _half(45) + r.uniform(-1, 1), r.uniform(11, 18)
         for k in range(3): ball((x + (k - 1) * 1.3, 45, z + (0.4 if k == 1 else 0)), 1.3 if k == 1 else 0.95, '#ffffff', (1.2, 0.6, 0.6), glow=0.35)
 
 
@@ -185,7 +198,8 @@ def tree(x, y, h, leaves, trunk='#7a5238'):
 def light(side='left', colour='#ffe0b0', outdoors=False):
     """the light, from the left or the right: the sun outdoors, else a wide soft light and a cool one from the camera"""
     from mathutils import Vector
-    k = -1 if side == 'left' else 1
+    if side not in ('left', 'right'): sys.exit(f"place: light() comes from the 'left' or the 'right' (got {side!r})")
+    k = -1 if side == 'left' else 1; S['side'] = side
     def put(kind, at, to, power, tint, size):
         d = bpy.data.lights.new('light', kind); d.energy, d.color = power, rgb(tint)
         if kind == 'SUN': d.angle = math.radians(size)
@@ -197,11 +211,13 @@ def light(side='left', colour='#ffe0b0', outdoors=False):
 
 def picture():
     """renders the place into the location's next round"""
-    sc = bpy.context.scene; c = bpy.data.cameras.new('camera'); c.sensor_fit, c.sensor_height, c.lens = 'VERTICAL', 24, 26
-    o = bpy.data.objects.new('camera', c); o.location = (0, -2, EYE); o.rotation_euler = (math.radians(90), 0, 0); sc.collection.objects.link(o); sc.camera = o
-    sc.render.engine = 'BLENDER_EEVEE'; sc.eevee.taa_render_samples = SAMPLES; sc.render.resolution_x, sc.render.resolution_y = Film(S['film']).size(1080)
+    sc = bpy.context.scene; c = bpy.data.cameras.new('camera'); c.sensor_fit, c.sensor_height, c.lens = 'VERTICAL', 24, 12 / TALL
+    o = bpy.data.objects.new('camera', c); o.location = (0, NEAR, EYE); o.rotation_euler = (math.radians(90), 0, 0); sc.collection.objects.link(o); sc.camera = o
+    sc.render.engine = 'BLENDER_EEVEE'; sc.eevee.taa_render_samples = SAMPLES; sc.render.resolution_x, sc.render.resolution_y = S['px']
     sc.view_settings.view_transform = 'Standard'; sc.render.image_settings.file_format = 'PNG'
-    n = 1 + max((int(m.group(1)) for d in os.listdir(S['dir']) for m in [re.match(r'r(\d+)', d)] if m), default=0)
-    p = os.path.join(S['dir'], f'r{n}', f"{S['lid']}-r{n}-1.png"); sc.render.filepath = p; bpy.ops.render.render(write_still=True)
+    if S['side'] is None: sys.exit("place: the picture has no light(): the character's light follows it")
+    d, n = next_round(S['dir']); p = os.path.join(d, f"{S['lid']}-{n}-1.png"); sc.render.filepath = p
+    try: bpy.ops.render.render(write_still=True); mark(p, S['side'])
+    except BaseException: shutil.rmtree(d, ignore_errors=True); raise          # (no empty round on the page)
     rel = os.path.relpath(p, S['film']).replace(os.sep, '/')
     print(f"place: {rel}\nplace: look at it before you use it; then backdrop(picture='{rel}'), or the file its pick makes")

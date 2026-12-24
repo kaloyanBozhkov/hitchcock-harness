@@ -1041,18 +1041,18 @@ def _priced_as(ep, payloads):
     """FalError when an input differs from what the catalogue's prices are for (its priced_as, or one of price.also): without
     fal's estimate such a job has no true price. A key left out takes fal's default, which priced_as is."""
     p = ep.get('price') or {}
-    want = p.get('priced_as') or {}
+    kinds = [a['priced_as'] for a in (p, *(p.get('also') or ())) if a.get('priced_as')]
+    wrong = lambda pl, want: [k for k, v in want.items() if dig(pl, k) not in (None, v)]
     for n, pl in enumerate(payloads, 1):
-        if _also(ep, pl):
+        if not kinds or not all(wrong(pl, want) for want in kinds):
             continue
+        want = min(kinds, key=lambda w: len(wrong(pl, w)))      # the price it comes nearest to says which key is wrong
+        k = wrong(pl, want)[0]
         at = f'input {n}' if len(payloads) > 1 else 'the input'
-        for k, v in want.items():
-            got = dig(pl, k)
-            if got is not None and got != v:
-                others = ''.join(f' or {json.dumps(a["priced_as"][k])}' for a in p.get('also') or () if k in a['priced_as'])
-                raise FalError(f'{at}: {k} is {json.dumps(got)}, but the catalogue\'s price of {ep["id"]} is for {k} '
-                               f'{json.dumps(v)}{others}, and fal gave no estimate, so the price is not known: give {k} '
-                               f'{json.dumps(v)}{others}, or quote it with a FAL_KEY so that fal prices it')
+        good = ' or '.join(dict.fromkeys(json.dumps(w[k]) for w in kinds if k in w))
+        raise FalError(f'{at}: {k} is {json.dumps(dig(pl, k))}, but the catalogue\'s price of {ep["id"]} is for {k} {good}, and '
+                       f'fal gave no estimate, so the price is not known: give {k} {good}, or quote it with a FAL_KEY so that '
+                       'fal prices it')
 
 
 CLAIM_FRESH = 300                                   # seconds a command may take from claiming a request to writing its job id down

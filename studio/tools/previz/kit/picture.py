@@ -3,17 +3,20 @@ one shows. A picture here is an array (height, width, 3), linear light, its firs
 Python with numpy only, no bpy: tools/previz/test_backdrop.py.
 
     lin(s), srgb(l)                 the sRGB curve, both ways
-    shrunk(img, most)               at most `most` px high (whole blocks averaged)
+    shrunk(img, least)              smaller, whole blocks averaged, but never under `least` px high
     blurred(img, sigma)             under a gaussian of sigma px, its edges held
     deepened(img, k)                its mid tones k times as bright, its lights as they are
-    look(img) -> {side, rgb, fill, behind}      where its light is, and the light's colours
+    look(img, side) -> {side, rgb, fill, behind}      where its light is (or the side given), and the light's colours
     COLOURS, colours(c) -> 3 x rgb  the ready-made colours by name; one name, or one to three '#rrggbb', as base, deep, glow
     sweep(w, h, three, at, soft)    the colour background: a gradient, a glow near the head, a few large blurred shapes
     rgb(c)                          one '#rrggbb', linear
+    mark(path, side), marked(path)  the side a picture's light is on, 'left' or 'right', kept in the png itself (place.py)
     lies(path)                      whether a jpeg only looks upright because of its EXIF note (Blender does not read it)"""
+import zlib
 import numpy as np
 
 LUMA = np.array([0.2126, 0.7152, 0.0722])
+FILL = 0.4              # look()'s fill: its smallest channel, linear
 # base, deep (the lower edge and the shapes), glow (the light near the head). All as bright as each other, a little
 # brighter than a head: a cute head stands off by the 0.10 the look is held to (look_check.py); a blocky one, without an outline, not in every close-up.
 COLOURS = {
@@ -34,8 +37,8 @@ def srgb(l):
     l = np.asarray(l, float); return np.where(l <= 0.0031308, l * 12.92, 1.055 * np.maximum(l, 0) ** (1 / 2.4) - 0.055)
 
 
-def shrunk(img, most):
-    k = -(-img.shape[0] // most)
+def shrunk(img, least):
+    k = img.shape[0] // least
     if k <= 1: return img
     h, w = (n // k * k for n in img.shape[:2])
     return img[:h, :w].reshape(h // k, k, w // k, k, -1).mean(axis=(1, 3))
@@ -61,16 +64,22 @@ def _even(rgb):
     m = float(np.max(rgb)); return np.ones(3) if m < 1e-6 else np.asarray(rgb) / m
 
 
-def look(img):
+def _pale(rgb):
+    """a colour at full strength mixed with white until its smallest channel is FILL"""
+    low = float(np.min(rgb)); return rgb if low >= FILL else 1 - (1 - rgb) * (1 - FILL) / (1 - low)
+
+
+def look(img, side=None):
     """the light in the picture. side: where its bright part is, -1 the left edge to 1 the right (bright counts double: a window
-    beats a pale wall). rgb: that part's colour, a quarter as strong, so skin stays skin. fill: the whole picture's colour.
-    behind: how bright it is around the head (0 to 1): the middle third, above the lower quarter"""
+    beats a pale wall). rgb: that part's colour, a quarter as strong, so skin stays skin. fill: the whole picture's colour, no channel
+    under FILL: a sunset must not turn the shadows red.
+    behind: how bright it is around the head (0 to 1): the middle third, above the lower quarter. side: known already, else measured"""
     s = shrunk(img, 256); h, w = s.shape[:2]; y = s @ LUMA; bright = y ** 2 + 1e-9
     x = (np.arange(w) + 0.5) / w * 2 - 1
-    side = float((bright * x).sum() / bright.sum())
+    if side is None: side = float((bright * x).sum() / bright.sum())
     near = bright * np.clip(1 + x * np.sign(side), 0, 1)          # the half the light is in, the other half fading out
     rgb = (s * near[..., None]).sum(axis=(0, 1)) / near.sum()
-    return dict(side=side, rgb=[round(float(v), 4) for v in 0.75 + _even(rgb) / 4], fill=[round(float(v), 4) for v in _even(s.mean(axis=(0, 1)))],
+    return dict(side=side, rgb=[round(float(v), 4) for v in 0.75 + _even(rgb) / 4], fill=[round(float(v), 4) for v in _pale(_even(s.mean(axis=(0, 1))))],
                 behind=round(float(y[h // 4:, w // 3:w - w // 3].mean()), 4))
 
 
@@ -127,7 +136,29 @@ def sweep(w, h, three, at=(0.5, 0.6), soft=True, frame=1.0):
     return _unlab(lab * (1 - g) + glow * g)
 
 
-# ---------------------------------------------------------------- phones
+# ---------------------------------------------------------------- what a file says
+PNG, NOTE = b'\x89PNG\r\n\x1a\n', b'hh-light\0'                 # a png text chunk: a copy of the file keeps it
+
+
+def mark(path, side):
+    with open(path, 'rb') as fh: b = fh.read()
+    if b[:8] != PNG: raise ValueError('%s is not a png' % path)
+    body = b'tEXt' + NOTE + side.encode(); at = 8 + 12 + int.from_bytes(b[8:12], 'big')                    # right after the header
+    with open(path, 'wb') as fh: fh.write(b[:at] + (len(body) - 4).to_bytes(4, 'big') + body + zlib.crc32(body).to_bytes(4, 'big') + b[at:])
+
+
+def marked(path):
+    with open(path, 'rb') as fh:
+        if fh.read(8) != PNG: return None
+        while True:
+            head = fh.read(8); n = int.from_bytes(head[:4], 'big')
+            if len(head) < 8 or head[4:] in (b'IDAT', b'IEND'): return None
+            if head[4:] == b'tEXt':
+                body = fh.read(n); fh.seek(4, 1)
+                if body.startswith(NOTE) and body[len(NOTE):] in (b'left', b'right'): return body[len(NOTE):].decode()
+            else: fh.seek(n + 4, 1)
+
+
 def lies(path):
     """True for a jpeg whose EXIF note says to turn it before showing it (orientation 2 to 8)"""
     with open(path, 'rb') as fh: head = fh.read(256 * 1024)

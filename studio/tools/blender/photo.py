@@ -2,19 +2,20 @@
 
     python tools/blender/photo.py <photo> --film <film> --location L01 [--name bakery]
 
-writes locations/<LID>-<name>/<LID>-<name>-pick.jpg (then -pick-v2, -v3: nothing is written over), the picture the app shows
-as the place's own, and prints the backdrop() line for the scene script. The copy stands upright (a phone keeps the turn as a note
-in the file, which Blender does not read), has sRGB colours (iPhones write Display P3), is at most MOST px on its long
-side, and carries no note of where or when it was taken. --name is needed for a new location only.
+writes a new round of the location, locations/L01-bakery/r1/L01-r1-1.jpg (then r2, r3: nothing is written over), which the
+Locations page shows to be picked, and prints the backdrop() line for the scene script. The copy stands upright (a phone keeps
+the turn as a note in the file, which Blender does not read), has sRGB colours (iPhones write Display P3), is at most MOST px
+on its long side, and carries no note of where or when it was taken. --name is needed for a new location only.
 Takes jpg, png, webp and what else Pillow opens; HEIC (iPhones) through the Mac's own sips, or pillow-heif where there is one.
 Says when a photo is small for a 1080x1920 frame, and when it lies wide, so that only its middle shows (backdrop's across=).
 Exit 0 ok, 1 refused (not a picture, a location that needs a name), 2 no such film or photo.
 Tested by tools/blender/test_photo.py."""
-import argparse, io, os, subprocess, sys, tempfile
+import argparse, io, os, shutil, struct, subprocess, sys, tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib'))
-from filmpath import location_dir
+from filmpath import location_dir, next_round
+import numpy as np
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 
 MOST = 3840                                         # px of the copy's long side: twice the frame's height
@@ -42,25 +43,22 @@ def _open(path, tmp):
             if r.returncode or not os.path.exists(jpg):
                 raise Refused(f'the Mac cannot open {os.path.basename(path)}: save it as a JPEG first')
             path = jpg
-    try:
-        return Image.open(path)
-    except (UnidentifiedImageError, Image.DecompressionBombError, OSError):
-        raise Refused(f'{os.path.basename(path)} is not a picture that can be read')
+    return Image.open(path)
 
 
 def clean(path):
     """(the photo upright, in sRGB, at most MOST px, with nothing noted in it; its own size in px, upright)"""
     limit, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, PIXELS
+    name = os.path.basename(path)
     try:
         with tempfile.TemporaryDirectory() as tmp:
             im = _open(path, tmp)
             size, turned = im.size, im.getexif().get(0x0112, 1) in (5, 6, 7, 8)
             icc = im.info.get('icc_profile')
             im.draft('RGB', (MOST, MOST))            # a big jpeg is read at a half or a quarter: seconds and memory saved
-            try:
-                im = ImageOps.exif_transpose(im)
-            except (OSError, SyntaxError):
-                raise Refused(f'{os.path.basename(path)} is damaged: it cannot be read to its end')
+            im = ImageOps.exif_transpose(im)
+        if im.mode.startswith('I'):                  # 16 bits of grey
+            im = Image.fromarray((np.asarray(im).astype(float) / 257).clip(0, 255).astype('uint8'))
         im.thumbnail((MOST, MOST), Image.LANCZOS)
         if im.mode in ('RGBA', 'LA', 'PA', 'P'):     # see-through parts on white
             im = im.convert('RGBA')
@@ -74,25 +72,30 @@ def clean(path):
         im = im.convert('RGB')
         im.info.clear()
         return im, size[::-1] if turned else size
+    except (UnidentifiedImageError, Image.DecompressionBombError):
+        raise Refused(f'{name} is not a picture that can be read')
+    except (OSError, SyntaxError, ValueError, struct.error):      # what Pillow raises on a file cut short
+        raise Refused(f'{name} is damaged: it cannot be read to its end')
     finally:
         Image.MAX_IMAGE_PIXELS = limit
 
 
 def add(film, photo, lid, name=None):
-    """the photo's clean copy in the location's folder: (its path from the film folder, [what to know about it])"""
+    """the photo's clean copy as the location's next round: (its path from the film folder, [what to know about it])"""
     im, size = clean(photo)
+    d = None
     try:
-        d = location_dir(film, lid, name)
+        d, n = next_round(location_dir(film, lid, name))
+        out = os.path.join(d, f'{lid}-{n}-1.jpg')
+        with open(out + '.part', 'wb') as fh:
+            im.save(fh, 'JPEG', quality=93, subsampling=0)
+        os.replace(out + '.part', out)
     except ValueError as e:
         raise Refused(str(e))
-    stem, n = f'{os.path.basename(d)}-pick', 1
-    taken = {os.path.splitext(f)[0] for f in os.listdir(d)}
-    while (stem if n == 1 else f'{stem}-v{n}') in taken:
-        n += 1
-    out = os.path.join(d, (stem if n == 1 else f'{stem}-v{n}') + '.jpg')
-    with open(out + '.part', 'wb') as fh:
-        im.save(fh, 'JPEG', quality=93, subsampling=0)
-    os.replace(out + '.part', out)
+    except OSError as e:
+        if d:
+            shutil.rmtree(d, ignore_errors=True)
+        raise Refused(f'the copy cannot be written in the film ({e.strerror or e})')
     w, h = size
     notes = []
     if min(w / FRAME[0], h / FRAME[1]) < 0.5:

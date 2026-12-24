@@ -1,6 +1,8 @@
 """A village street on a sunny afternoon: houses on both sides, trees, hills, the sun on the right (tools/blender/place.py says how)."""
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # in a film: '../../../../../tools/blender' from the script
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# in a film, $FILM/locations/<LID>-<name>/village.py, that line is:
+# sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../../../tools/blender')))
 from place import *
 
 place('village')

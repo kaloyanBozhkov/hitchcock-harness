@@ -455,6 +455,10 @@ class Picture(Fal):
         code, _, err = self.quote('--at', 'loc', input={**words, 'image_size': 'portrait_16_9'}, endpoint=FLUX, env={'FAL_KEY': ''})
         self.assertEqual(code, 1)
         self.assertIn('is for image_size "square_hd" or {"width": 1056, "height": 1888}, and fal gave no estimate', err)
+        code, _, err = self.quote('--at', 'loc', input={**words, 'num_images': 4}, endpoint=FLUX, env={'FAL_KEY': ''})
+        self.assertEqual(code, 1)
+        self.assertIn('num_images is 4, but', err)                       # the count is what is wrong, not the size
+        self.assertNotIn('image_size', err)
 
     def test_ten_pictures_count_their_parts_of_a_cent_against_the_cap(self):
         os.environ.pop('FAL_KEY', None)
