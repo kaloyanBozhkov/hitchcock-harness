@@ -10,10 +10,11 @@ good_for:
 not_for:
   - Props, and characters with no mouth or not on two legs
   - Painted textures, sculpted detail, a likeness
+  - A character taller than the recipe's heights (about 1.2 m)
   - While anyone else, you included, is working in the open Blender
 needs:
   - Blender open on the Mac with the MCP add-on started, and the user's own file saved
-  - The library's thread, a style id and a height
+  - The library's thread, a style id, and a height when the user has one in mind (the recipe has a default for each style)
 cost: No money. About 15 to 30 minutes a round on the Mac
 go: The user's ask for the character; it builds in their open Blender, so say that it starts
 status: untried

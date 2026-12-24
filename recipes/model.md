@@ -7,9 +7,10 @@ How a character is made by hand in the user's Blender and becomes a version of a
 ## Before you dispatch (Alma)
 
 1. The model exists. The user made it in the app's Workshop, or you make it: `.venv/bin/python tools/blender/model.py new <id> --name "<name>" --type character --style <style> --asked "<the user's words>" --start build`. A model that exists needs an open round. On a version that waits for review only the user opens one, with their notes in the Workshop: when `model.py next <id>` says it waits, tell them so, and never write `meta.json` yourself. A change to an approved model starts with `model.py next <id> --asked "<what changes>"`.
-2. **One user of the open Blender at a time.** It has one file open, and the user, every Modeler and you share it. Tell the user, before you dispatch, to leave Blender alone until you say the round is over. Send one Modeler, and do no Blender work of your own until its report is in, in another thread either. Save your own work in Blender first: Blender does not mark changes made by code as unsaved, so the Modeler cannot see that they would be lost.
+2. **One user of the open Blender at a time.** It has one file open, and the user, every Modeler and you share it. Tell the user, before you dispatch, to leave Blender alone until you say the round is over, and to change nothing in the character's own file: a call cannot tell their work in it from the Modeler's, and saves over it. When it is over, tell them that this file is still open, and to use File > Open before they start work of their own; name the file they had open. Send one Modeler, and do no Blender work of your own until its report is in, in another thread either. Save your own work in Blender first: Blender does not mark changes made by code as unsaved, so the Modeler cannot see that they would be lost.
 3. Describe the sub-agent `modeler · <name> · <id>`, the model's name and its library id (`modeler · Grumpy baker · grumpy-baker`): two models may share a name, and the app finds the job by the id. The brief gives: the idea in the user's words, the library id, the style, the height in metres, reference pictures if there are any (their paths in the model's `source/`), the start (`build`), and this file's path to read first.
-4. When it stops because the user's file has unsaved changes, ask the user to save it or close it, then send the Modeler again. When it stops because another file was opened, or Blender does not answer, say so to the user, and send it again once Blender is free: it goes on from its files. When it reports a gate it could not pass, read its numbers and decide with the user; never tell it to go past one.
+4. **The height.** Unless the user gives one, a blocky character is 0.9 m tall and a cute one 1.0 m. A blocky one passes the gates from 0.7 to 1.2 m, a cute one from 0.7 to 1.3 m; the height counts a hat too. When the user wants a taller one, or the Workshop's model has another height, say before you dispatch: "A character built by hand passes the checks up to 1.2 m (cute: 1.3 m). The checks are measured in metres, and a taller one goes past them. I can build it at 1.2 m with the same look; a grown-up then reads as one next to shorter characters and a set built to match." Then do what they choose. A bench keeps its height, so a model made at another one is made anew; the user starts it again in the Workshop when they made it there. If they still want it taller, put that in the brief, so that the Modeler does not stop at the guide's warning, and tell them it may end at a gate that no change mends.
+5. When it stops because the user's file has unsaved changes, ask the user to save it or close it, then send the Modeler again. When it stops because another file was opened, or Blender does not answer, say so to the user, and send it again once Blender is free: it goes on from its files. When it reports a gate it could not pass, read its numbers and decide with the user; never tell it to go past one.
 
 Two more ways to start will come here: from a generated model and from an upload or another model (`--start generate`, `--start refine`). They are not built yet; this recipe is `build`.
 
@@ -37,9 +38,9 @@ Names: `<id>` the model's id, `<n>` the round. Run these first, and keep the fol
 
 The bench keeps the style as it was when the model was begun, so the guide is always read from there. A bench that is there already keeps its height too: `<h>` is then the one in `<bench>/previz/film.json`.
 
-The guide gives the joints, a part to start from for each bone with the thinnest and the thickest it may be, the eyes and the mouth's place, in metres. Built as it is, it passes every gate, so change it step by step: a good character starts from its parts and gets its shape from how you change them and what you add.
+The guide gives the joints, a part to start from for each bone with the thinnest and the thickest it may be, the eyes and the mouth's place, in metres. Built as it is, at a height from 0.7 to 1.2 m (blocky) or 1.3 m (cute), it passes every gate, so change it step by step: a good character starts from its parts and gets its shape from how you change them and what you add. When it prints `WARN … is outside`, stop and report the height, unless the brief says that the user chose it.
 
-`<source>` below is `<bench>/cast/C01-<id>/model/source`, written out in full in every call. `ls` it now. When there is a built file and this round has nothing published, an earlier Modeler was stopped here: take its newest built file over (step 2) and go on from there. Its headless steps are done again from the import; that makes the next `v<k>`.
+`<source>` below is `<bench>/cast/C01-<id>/model/source`, written out in full in every call. `ls` it now. When there is a built file of this round (`-built-r<n>`) and the round has nothing published, an earlier Modeler was stopped here: take its newest built file over (step 2) and go on from there. Its headless steps are done again from the import; that makes the next `v<k>`.
 
 ### 1. First look
 
@@ -152,15 +153,20 @@ Each call starts afresh: a call that adds a part carries the check, `COLOURS`, `
 ```python
 # add a detail with a modifier
 import bpy
+from mathutils import Matrix
 if bpy.data.filepath != '<source>/<id>-work.blend':
     raise RuntimeError('another file is open in Blender: stop')
-bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.014, depth=0.05, location=(0.0, 0.0, 0.54), rotation=(1.5708, 0.0, 0.0))
+GUIDE = <guide>
+tall, chest = GUIDE['height'], GUIDE['parts']['spine']
+bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.015, depth=0.055, rotation=(1.5708, 0.0, 0.0))
 badge = bpy.context.active_object
-badge.name, badge.location.y = 'badge', bpy.data.objects['spine'].bound_box[0][1] + 0.019
+badge.name = 'badge'
+badge.data.transform(Matrix.Scale(tall, 4))
+badge.location = (0.0, chest['centre'][1] - chest['size'][1] / 2 + 0.021 * tall, chest['centre'][2])
 badge.data.materials.append(bpy.data.materials['Shoes'])
 badge['fuse'] = False
 bevel = badge.modifiers.new('Bevel', 'BEVEL')
-bevel.width, bevel.segments = 0.003, 2
+bevel.width, bevel.segments = 0.003 * tall, 2
 bpy.ops.object.modifier_apply(modifier='Bevel')
 ```
 
@@ -174,9 +180,9 @@ bpy.ops.object.modifier_apply(modifier='Bevel')
 **What keeps the gates passing:**
 
 - **T-pose, facing -Y, its feet on z 0.** The arms stay straight out along x.
-- **Each part between its `thin` and its `thick`.** Those passed with that one part changed; change several and the gates decide. A foot keeps its underside on the floor. For shorter or longer legs, ask the guide again with `--legs <times>`: the hips, the body and the knees move with them, and the skeleton fits itself to the mesh.
+- **Each part between its `thin` and its `thick`.** Those passed at the default height with that one part changed; change several, or build taller, and the gates decide. A foot keeps its underside on the floor. For shorter or longer legs, ask the guide again with `--legs <times>`: the hips, the body and the knees move with them, and the skeleton fits itself to the mesh.
 - **The height counts everything.** A hat is part of it: the import scales the whole figure, hat included, to the height, and measures the head from its base to the very top, within a quarter of the style's share. Keep a cap low, and lower the top of the head under it.
-- **A round belly grows forward (-Y)**, not past the hips' sides: between the waist and the shoulders, what is out there is cut off with the arm.
+- **A round belly grows forward (-Y)**, not past the hips' sides: between the waist and the shoulders, what is out there is cut off with the arm (`shoulder_ball`). Hips past their `thick` pass every gate and look wrong all the same: they move the shoulder joint out along the arm.
 - **Clothes sit on one part each.** On boxes, an apron is a bib on the chest and a front on the hips. Nothing hangs between or in front of the legs below the hips, no skirt or long coat: the gap between the legs is how the import finds the hips.
 - **The neck stays the narrowest place** between the head and the body: that is where the import finds the head's base.
 - **The eyes are yours, the mouth is not.** `face.py` finds the eyes by their colour: two dark shapes level with each other, lying on the face. Move them with the head when you change it, clear of the brows. Leave the mouth zone bare skin; `face.py` puts the mouth there.
@@ -209,7 +215,7 @@ else:
 
 (Code in Blender may not look into folders. Reading the file as a picture says whether it is there, and nothing is written.)
 
-Then the parts are made one body, in the file the import takes. Send the one for the guide's path. Boxes (path A), joined clean:
+Then the parts are made one body, in the file the import takes. When this call stops with an error halfway, some parts are joined and some are not: send "back to the parts" below first, then change what failed. Send the one for the guide's path. Boxes (path A), joined clean:
 
 ```python
 # fuse the boxes
@@ -217,7 +223,7 @@ import bpy
 if bpy.data.filepath != '<source>/<id>-work.blend':
     raise RuntimeError('another file is open in Blender: stop')
 if bpy.context.scene.get('fused'):
-    raise RuntimeError('the parts are fused already')
+    raise RuntimeError('the parts are fused already: send "back to the parts" first')
 bpy.context.scene['fused'] = True
 parts = [o for o in bpy.data.objects if o.get('fuse')]
 body = parts[0]
@@ -239,7 +245,7 @@ import bpy
 if bpy.data.filepath != '<source>/<id>-work.blend':
     raise RuntimeError('another file is open in Blender: stop')
 if bpy.context.scene.get('fused'):
-    raise RuntimeError('the parts are fused already')
+    raise RuntimeError('the parts are fused already: send "back to the parts" first')
 bpy.context.scene['fused'] = True
 VOXEL = <voxel>
 bends = {o.active_material.name for o in bpy.data.objects if o.get('fuse') and o.name.split('.')[0] in ('uarm', 'farm', 'thigh', 'shin', 'foot')}
@@ -336,8 +342,9 @@ Read the measure that failed and its number, then go again from "First look": op
 |---|---|
 | `not a T-pose` | the arms straight out along x, both the same height |
 | `head_to_height … is outside` | a hat or hair that is too tall, a thick or missing neck |
-| `head_flaps`, `head_rigid` | an arm so thick, or so high, that it reaches the neck |
+| `head_flaps`, `head_rigid` | an arm so thick, or so high, that it reaches the neck; a chest or a belly far wider than the shoulders |
 | `leg … bent … degrees at rest` | a foot too high or too far forward, legs too short |
+| `shoulder_ball` | the chest, the belly or something on them is as wide as the shoulders, so its sides are cut off with the arms and swing with them. The line says how far from the middle it may reach, and between which heights. Make it narrower there; let a belly grow forward |
 | `rig.penetration_outside_joint` at an arm | the chest or the arm too thick, or something past the chest's sides |
 | `rig.penetration_outside_joint` at a thigh | the hips thinner than their `thin` |
 | `joint_collapse` at an elbow or a knee (path B) | `RIG weights`: on `proxy`, a detail or an eye that is not sunk in; else thicker arms or legs, or a voxel a tenth coarser |

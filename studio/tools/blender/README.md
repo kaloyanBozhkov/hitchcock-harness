@@ -33,7 +33,7 @@ from the studio folder with `.venv/bin/python`.
   An endpoint the catalogue marks `"characters": false` (TRELLIS 2: open meshes in pieces) is refused for a character,
   and passed over, with a warning, as a style's generator; a prop may still use it through `tools/fal/fal.py`.
 - `build_guide.py`: the measures a character is built to by hand (By hand, below).
-  `build_guide.py <style> --height <m> --kind character [--json]` prints the T-pose joints, a part for each bone, the
+  `build_guide.py <style> --height <m> --kind character [--legs <times>] [--json]` prints the T-pose joints, a part for each bone, the
   eyes, the mouth zone and the limits; tested by `test_build_guide.py` and the app's `scripts/blender-build-guide-test.ts`.
 - `import_model.py`: a model file in `cast/<CID>-<name>/model/source/` made into the character's next version (Models,
   Import, below). A Blender script, run through `tools/previz/blender_run.py`. `meshfit.py` is its numpy core (which way
@@ -982,7 +982,8 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `edge_stretch_p99_swing`, `joint_stretch_p99_swing` | the same, at the walk's hip bends (`rig.py`) and in the walk's frames (`figure_check.py`) | — | reported, "short-torso chibi: hip swing stretches the seat region" |
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
 | `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint (by more than 0.1 mm: the seam's own farthest corner is on it) | ≤ 0.02 m | — |
-| `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
+| `shoulder_ball` | the larger shoulder seam's radius from its joint over the arm's half thickness, on the T-pose (`rig.py` alone). What reaches past the shoulder line under the arm is cut off with it and moves with it, where no other measure looks: inside the radius the depth is only reported | ≤ 2.5 | — |
+| `joint_overlap` | the same as `penetration_outside_joint`, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
 | `seam_detach_at_bend` | `seam_detach` at the hips and knees (left out of the one above) | reported, "rigid parts: capped gap at bend" | — |
 | `penetration_outside_joint_at_bend` | `penetration_outside_joint` at the knees (left out of the one above) | ≤ 0.04 m, "rigid parts: capped gap at bend" (they meet deeper bent, by design; the ceiling catches a gross fault) | — |
 
@@ -1120,6 +1121,25 @@ joints' stay gated at 0.02 m.
 The seam metrics find the seams by the mesh's `rig_seam` point attribute, which path A writes: on each seam vertex, the
 index (in `meshfit.ZONES`) of the bone across the seam, plus 1; 0 elsewhere. A mesh without it has no seams to measure
 by: `seam_detach`, `penetration_outside_joint` and `joint_overlap` are `None`, "no seams", and never pass.
+
+**What is cut off with an arm (`shoulder_ball`, #36).** The arm is everything out past the shoulder line between the hips
+bone and the head base, so a chest or a belly that reaches that far loses its sides to the arms, and they swing with them.
+Those sides are part of the seam, which makes the joint's ball large, and depth inside the ball has no limit: the figure
+passed every gate with its body in pieces. So the ball is held to the arm it belongs to, and a failure says where the body
+must stay (`RIG shoulder_ball`: past which x, between which heights).
+
+| Rig | The ball over the arm's half thickness |
+|---|---|
+| `blocky-tripo` v4 and v14, `blocky-trellis` v1 and v2 | 1.7 to 1.8 |
+| `blocky-meshy` v3 and v12 | 2.1 |
+| a figure of the guide's boxes, 0.4 to 1.7 m, and the baker | 1.8 |
+| the same with a belly 0.30 or 0.32 of the height wide | 3.5: its sides swing with the arms |
+| with a chest 1.35 or 1.5 times as wide | 4.6, 4.8: shards at the shoulders |
+
+A little narrower (a belly of 0.285, a chest of 1.2 to 1.3 times) nothing is cut off, and `penetration_outside_joint`
+fails instead. The hips have no such limit. An apron in the legs' seam makes that ball large by design (3.2 times the
+shin's half thickness on `blocky-meshy`, which looks right), and hips 1.6 times as wide have a smaller one (2.9). Nothing
+is torn off by wide hips; past their `thick` they move the shoulder joint out along the arm, which only the eye sees.
 
 `figure_check.py --model C01@<N>` proves a rigged version in the kit (path C's gates are in Path C, above): it pins BAKER to
 that version in the film's `blender/cast.json`, runs the beauty pass's swap (every beauty run gates
@@ -1761,7 +1781,16 @@ as `kind: character`, so publish refuses a prop's.
 The Modeler (`recipes/model.md` in the app) builds a character in the owner's open Blender through MCP and takes it
 through the bench. `build_guide.py` gives it the measures: a part for each bone at the style's `head_to_height`, with the
 thinnest and the thickest it may be, and the joints the rig will bend it at. A figure made of those parts passes every
-gate as it is.
+gate as it is, at these heights (`build_heights.json`; metres, a hat counted):
+
+| Build | Default | Passed | Failed |
+|---|---|---|---|
+| boxes, `blocky` | 0.9 | 0.7 to 1.2, and 1.3 by a hair (`penetration_outside_joint` 0.019 of 0.02) | 0.4 to 0.6: the legs stand bent and the walk goes under the floor. 1.4 and 1.7: `penetration_outside_joint`, the raised thigh |
+| rounded parts, `cute` | 1.0 | 0.7 to 1.4 | 0.6: the walk goes under the floor. 1.5 and 1.7: the cup does not sit in the hand (`look.cup_angle`) |
+
+The bare parts and the two bakers below were run through the chain, the baker of each at 0.1 m steps over the range. `least` and `most` stop one step short
+of the failures (1.2 and 1.3 at the top); outside them the guide prints a `WARN` on stderr and its numbers all the same.
+The Workshop's form can read the file: `boxes` is for a style whose `rig.default` is `rigid_parts`, `rounded` for the others.
 
 **Where the sizes come from.** The kit does not fix them. The import fits the kit's skeleton to the mesh, so the legs'
 length and the limbs' girth are the mesh's to choose; a style says only the head's share of the height. The guide's first
@@ -1777,7 +1806,7 @@ measured off the generated characters that pass the same gates:
 | hand, across | 0.124 | 0.116 | 0.037 (a flat one) | 0.108 |
 | chest, half its width | 0.128 | 0.112 | 0.122 | 0.115 |
 
-**How far they may move** (`RANGE`, `LEGS`; times the guide's own size, that part alone, every gate passed):
+**How far they may move** (`RANGE`, `LEGS`; times the guide's own size, that part alone, at the default height, every gate passed):
 
 | Part | Boxes | Rounded |
 |---|---|---|
@@ -1809,7 +1838,9 @@ What the gates asked of the parts, found by building them:
 - **Rounded parts:** the colours of the arms and legs are fused at a voxel of 0.0095 of the height, the rest at half as
   much again. With one voxel for all, the head and the clothes take the triangles, the import decimates the whole to the
   style's budget, and the inside of a kneeling knee or a bent elbow collapses on some builds and not on others. The legs
-  stand at least two and a half voxels apart, or the fusing makes a web between them.
+  stand at least two and a half voxels apart, or the fusing makes a web between them. The voxel is given to the micron:
+  rounded to 0.1 mm it was a slightly different share at each height, and the baker's kneeling knee collapsed (0.95 and
+  0.97 of its limit) at 0.9 and 1.1 m but not at 0.8, 1.0 or 1.2. Now it reads 1.19 or 1.2 from 0.7 to 1.5 m.
 - **The eyes and other loose details are sunk into the body**, with no other skin between them and the bone (a cap of hair
   that goes through the head). One that sees no bone gets no bone heat, and the whole mesh falls back to the proxy's
   weights, which pass by less.

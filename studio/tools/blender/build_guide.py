@@ -14,12 +14,17 @@ same way, the arms out straight, so a figure made of its parts is bent where the
 The parts, one for each bone, run into their neighbours, to be fused into one body before the import (recipes/model.md,
 "Save, then fuse"): boxes left loose have no seams at the joints, so every overlap of a bent one counts as one part going
 through another; loose rounded parts are torn apart at the knees and the elbows.
-Each part has its size, and the thinnest and the thickest that still pass every gate, that part alone changed (RANGE;
-several at once: change, build, look at the gates). --legs makes the legs shorter or longer, 1 as they are (LEGS).
+Each part has its size, and the thinnest and the thickest that still pass every gate, that part alone changed, at the
+default height (RANGE; several at once, or a taller figure: change, build, look at the gates). --legs makes the legs
+shorter or longer, 1 as they are (LEGS).
+Built as it is, a figure passes every gate at the heights in build_heights.json, all measured: for each build the least
+and the most, and the default, the height for a character nobody gave one. The gates' limits are mostly metres: a taller
+one goes past them, and a smaller one walks under the floor. Outside, a WARN goes to stderr and the guide is printed all
+the same. The app may read the file too: boxes for a style whose rig.default is rigid_parts, rounded for any other.
     guide(style, height, legs=1) -> dict    what --json prints, for a resolved style (style.load)
-Characters only: a prop goes no further than its import yet (#121). Exit 0 ok, 1 a bad height, legs out of range or a
-style with problems, 2 no such style. Tested by tools/blender/test_build_guide.py and the app's
-scripts/blender-build-guide-test.ts; the numbers are proved in Blender by fixtures/hand_built.py."""
+Characters only: a prop goes no further than its import yet (#121). Exit 0 ok (a WARN too), 1 a bad
+height, legs out of range or a style with problems, 2 no such style. Tested by tools/blender/test_build_guide.py and the
+app's scripts/blender-build-guide-test.ts; the numbers are proved in Blender by fixtures/hand_built.py."""
 import argparse, json, math, os, sys
 
 sys.dont_write_bytecode = True
@@ -51,6 +56,8 @@ RANGE = {
     'rounded': dict(hips=(0.7, 1.25), spine=(0.7, 1.1), neck=(0.7, 1.25), head=(0.8, 1.2), uarm=(0.7, 1.25), farm=(0.7, 1.25),
                     hand=(0.7, 1.25), thigh=(0.7, 1.05), shin=(0.7, 1.05), foot=(0.7, 1.1))}
 LEGS = {'boxes': (0.85, 1.1), 'rounded': (0.75, 1.13)}      # the legs' length, times the guide's own, the same way
+with open(os.path.join(HERE, 'build_heights.json'), encoding='utf-8') as fh:
+    HEIGHTS = json.load(fh)         # {build: {default, least, most}}, metres, the guide as it is and the bakers
 EYE_X, EYE = 0.22, (0.13, 0.17)     # each eye's middle off the centre line, and its width and height: shares of the head's
 EYE_DEEP, EYE_SUNK = (0.16, 0.55), (0.0, 0.2)   # an eye's thickness and how far its middle lies behind the face, shares of its
                                     # width, a box and a round one. Thicker out of the face, a closed lid stands off it; a round
@@ -197,30 +204,42 @@ def guide(style, height, legs=1):
             'parts': {n: {k: pt(v) if isinstance(v, tuple) else v for k, v in p.items()} for n, p in P.items()},
             'eyes': {'line': m(eyes['line']), 'centres': [pt(c) for c in eyes['centres']], 'size': pt(eyes['size']), 'turn': _r(eyes['turn'])},
             'mouth': {'centre': pt(mouth['centre']), 'size': pt(mouth['size'])},
-            'voxel': m(VOXEL) if rounded else 0.0,
-            'limits': {'leg_gap': m(LEG_GAP), 'legs': list(LEGS[name])}}
+            'voxel': round(VOXEL * height, 6) if rounded else 0.0,       # to 0.1 mm it is another share at each height: a knee collapsed at 0.9 and 1.1 m
+            'limits': {'leg_gap': m(LEG_GAP), 'legs': list(LEGS[name]), 'heights': HEIGHTS[name]}}
+
+
+def unproven(style, height):
+    """What to know before a figure is built at a height outside the ones that passed; None inside them"""
+    at = HEIGHTS[build(style)[0]]
+    if at['least'] <= height <= at['most']:
+        return None
+    return (f'{height:g} m is outside {at["least"]:g} to {at["most"]:g} m, the heights a {style["id"]} character built by hand passes the '
+            f'gates at ({at["default"]:g} m by default): expect gates to fail that no change of a part mends')
 
 
 def lines(g):
     """The guide in words, one fact a line"""
     p = lambda v: '(%s)' % ', '.join(f'{c:.3f}' for c in v)
     route = ('boxes, fused into one body (path A, rigid parts)' if g['path'] == 'A' else
-             f'rounded parts, fused into one skin at a voxel of {g["voxel"]:.4f} (path B, automatic weights)')
+             f'rounded parts, fused into one skin at a voxel of {g["voxel"]:g} (path B, automatic weights)')
     out = [f'BUILD GUIDE {g["style"]} v{g["style_version"]}, a {g["kind"]} {g["height"]:g} m tall, in metres',
            f'floor z 0, facing {g["facing"]}, its left {g["left"]}, arms straight out (T-pose)',
            f'made of {route}, at most {g["poly_budget"]:,} triangles',
            f'head {g["head_to_height"]:g} of the height: from z {g["landmarks"]["head"]:.3f} to {g["height"]:.3f}',
            '', 'joints (head -> tail)']
     out += [f'  {n:<8} {p(h)} -> {p(t)}' for n, (h, t) in g['joints'].items()]
-    out += ['', 'parts (shape, middle, size x y z; across: thinnest and thickest that pass every gate)']
+    out += ['', f'parts (shape, middle, size x y z; across: thinnest and thickest, each passed at {g["limits"]["heights"]["default"]:g} m '
+                'with that part alone changed, not all at once)']
     for n, q in g['parts'].items():
         few, many = (' x '.join(f'{q[k][i]:.3f}' for i in across(q)) for k in ('thin', 'thick'))
         out.append(f'  {n:<8} {q["shape"] + (" along " + q["axis"] if q["shape"] == "capsule" else ""):<16} {p(q["centre"])} {p(q["size"])}  '
                    f'{" and ".join("xyz"[i] for i in across(q))}: {few} to {many}')
     e, mo, li = g['eyes'], g['mouth'], g['limits']
+    hs = li['heights']
     out += ['', f'eye line z {e["line"]:.3f}: eyes at {p(e["centres"][0])} and {p(e["centres"][1])}, each {p(e["size"])}, turned {e["turn"]:.0f} degrees outward',
             f'mouth zone, left bare for face.py: {p(mo["centre"])}, {p(mo["size"])} wide and tall',
-            f'the legs {li["leg_gap"]:.3f} apart or more; shorter or longer with --legs {li["legs"][0]:g} to {li["legs"][1]:g}']
+            f'the legs {li["leg_gap"]:.3f} apart or more; shorter or longer with --legs {li["legs"][0]:g} to {li["legs"][1]:g}',
+            f'proven {hs["least"]:g} to {hs["most"]:g} m tall']
     return out
 
 
@@ -248,6 +267,8 @@ def main():
     if not few <= A.legs <= many:
         print(f'--legs: {few:g} to {many:g} times the {st["id"]} guide\'s own (got {A.legs:g})', file=sys.stderr)
         sys.exit(1)
+    if unproven(st, A.height):
+        print(f'WARN {unproven(st, A.height)}', file=sys.stderr)
     g = guide(st, A.height, A.legs)
     print(json.dumps(g) if A.json else '\n'.join(lines(g)))
 

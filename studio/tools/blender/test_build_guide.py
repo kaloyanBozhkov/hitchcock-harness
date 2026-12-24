@@ -187,6 +187,20 @@ class Gates(unittest.TestCase):
         self.assertEqual(build_guide.BUILDS, PROVED)
         self.assertEqual(build_guide.RANGE, PROVED_RANGE)
         self.assertEqual(build_guide.LEGS, PROVED_LEGS)
+        self.assertEqual(build_guide.HEIGHTS, PROVED_HEIGHTS)
+
+    def test_a_height_outside_the_proven_ones_is_warned_of(self):
+        for sid, name in (('blocky', 'boxes'), ('cute', 'rounded')):
+            at = PROVED_HEIGHTS[name]
+            self.assertEqual(guide(sid, 1.0)['limits']['heights'], at)
+            for height in (at['least'], at['default'], at['most']):
+                code, _, err = run(sid, '--height', str(height), '--kind', 'character')
+                self.assertEqual((code, err), (0, ''), f'{sid} {height}')
+            for height in (0.4, at['least'] - 0.01, at['most'] + 0.01, 1.7):
+                code, out, err = run(sid, '--height', str(height), '--kind', 'character', '--json')
+                self.assertEqual((code, err.count('\n')), (0, 1))
+                self.assertIn(f'WARN {height:g} m is outside {at["least"]:g} to {at["most"]:g} m', err)
+                self.assertEqual(json.loads(out)['height'], height)                      # the line of JSON stays clean
 
 
 PROVED = {
@@ -201,6 +215,7 @@ PROVED_RANGE = {
                   hand=(0.6, 1.25), thigh=(0.6, 1.1), shin=(0.6, 1.25), foot=(0.6, 1.1)),
     'rounded': dict(hips=(0.7, 1.25), spine=(0.7, 1.1), neck=(0.7, 1.25), head=(0.8, 1.2), uarm=(0.7, 1.25), farm=(0.7, 1.25),
                     hand=(0.7, 1.25), thigh=(0.7, 1.05), shin=(0.7, 1.05), foot=(0.7, 1.1))}
+PROVED_HEIGHTS = {'boxes': dict(default=0.9, least=0.7, most=1.2), 'rounded': dict(default=1.0, least=0.7, most=1.3)}
 PROVED_LEGS = {'boxes': (0.85, 1.1), 'rounded': (0.75, 1.13)}
 
 

@@ -72,6 +72,12 @@ for (const line of ['`modeler · <name> · <id>`', `\`${job}\``, '**One user of 
   '**A gate that fails is fixed in the built file, never waived.**', 'After three tries on the same gate, stop and report its numbers.', '**You report to Alma and never ask the user.**',
   'Hand-in refuses without it.', '`{"kind": "built", "by": "modeler", "base": null}`', 'A prop, or a character with no mouth, cannot be published yet'])
   if (!model.includes(line)) fail(`model.md does not say: ${line}`);
+// the heights it names are the ones the build guide warns outside of (measured, build_heights.json)
+type Heights = Record<'default' | 'least' | 'most', number>;
+const { boxes, rounded } = JSON.parse(readFileSync(path.resolve('studio', 'tools', 'blender', 'build_heights.json'), 'utf8')) as Record<'boxes' | 'rounded', Heights>;
+for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall and a cute one ${rounded.default.toFixed(1)} m`,
+  `A blocky one passes the gates from ${boxes.least} to ${boxes.most} m, a cute one from ${rounded.least} to ${rounded.most} m`])
+  if (!model.includes(line)) fail(`model.md does not say: ${line}`);
 
 const show = readFileSync(RECIPES.show, 'utf8');
 const atLine = show.split('\n').find((l) => l.startsWith('- `"at"`')) ?? '';

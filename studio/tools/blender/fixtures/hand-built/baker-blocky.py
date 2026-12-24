@@ -32,5 +32,5 @@ for side, x in (('L', 1), ('R', -1)):
     part('cuff.' + side, 'box', (cuff, 0, uarm['centre'][2]), (0.036 * h, 1.1 * uarm['size'][1], 1.1 * uarm['size'][2]), 'Apron', fuse=False)
     part('boot.' + side, 'box', (shin['centre'][0], 0, 0.082 * h), (1.1 * shin['size'][0], 1.1 * shin['size'][1], 0.075 * h), 'Shoes', fuse=False)
     part('strap.' + side, 'box', (x * 0.068 * h, 0, 0.7 * h), (0.032 * h, 1.1 * chest['size'][1], 0.05 * h), 'Apron', fuse=False)
-    part('moustache.' + side, 'box', (x * 0.031 * h, face - 0.004 * h, 0.834 * h), (0.054 * h, 0.028 * h, 0.022 * h), 'Hair', fuse=False)
+    part('moustache.' + side, 'box', (x * 0.031 * h, face - 0.004 * h, 0.841 * h), (0.054 * h, 0.028 * h, 0.019 * h), 'Hair', fuse=False)
     part('brow.' + side, 'box', (x * 0.056 * h, face - 0.004 * h, 0.914 * h), (0.064 * h, 0.022 * h, 0.014 * h), 'Hair', fuse=False)
