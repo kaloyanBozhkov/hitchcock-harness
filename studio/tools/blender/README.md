@@ -1883,7 +1883,7 @@ shapes keep one timeline. `dialogue.py --film <film> --id <G>` makes it; `lipsyn
 and `take.py` calls it for every take (a later milestone).
 
 - **The plan:** the scene's previz take JSON, `previz/<G>/<G>-previz-take-N.json` (`--take N`, else the newest), or any
-  take JSON of that shape (`--from`, such as a beauty render's plan, which keeps the previz `lines`). Its `fps`,
+  take JSON of that shape (`--from`, such as a beauty run's `previz/<G>/beauty/<G>-beauty-<n>.json`, which keeps the previz `lines`). Its `fps`,
   `frames` and `lines` (`{who, text, t: [t0, t1]}`) are read.
 - **The lines:** each previz line is matched to its record in `audio/lines.json` (`tools/voices/record.py`). The
   lines with their own `id` (`id: 'V03'` in the scene script) are matched first, and their `who` must be the

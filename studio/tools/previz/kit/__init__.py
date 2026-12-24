@@ -16,6 +16,7 @@ if bpy is not None:
     from .cameras import *
     from .output import *
     from .shared import location
+    from .backdrop import *
     from . import core as _core, lights as _lights, rooms as _rooms, figures as _figures, props as _props, cameras as _cameras
     from .film import Film
     for _m in (_lights, _rooms, _figures, _props, _cameras):

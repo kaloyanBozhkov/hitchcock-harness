@@ -15,6 +15,7 @@ import bpy, json, math, os, re, time
 from mathutils import Vector
 from .core import S, F, sec
 from .figures import FIGS, fig_tag, _body
+from .beauty import out_dir
 from .cameras import SHOTS, PLAN, cam_state, compass8, shot_size, fill_of, lens_ff, vfov, hfov, camera_line
 from .props import PROPS
 
@@ -329,7 +330,7 @@ def build_facts(panels, moves, lines):
 
 def write_facts(panels, moves, lines):
     f = build_facts(panels, moves, lines)
-    p = os.path.join(S.outdir, '%s-facts.json' % S.gen)
+    p = os.path.join(out_dir(), '%s-facts.json' % S.gen)
     with open(p, 'w') as fh: json.dump(f, fh, indent=1)
     print('FACTS %s (%d shots, %.1f s)' % (p, len(f['shots']), f['seconds']))
     return f
