@@ -16,6 +16,7 @@ import { Header } from '@/components/shell/Header';
 import { Loading, StageTitle } from '@/components/shell/StageTitle';
 import { LostLine, press, StatusChip, untoldWords, useFresh } from './common';
 import { modelContext, WORKSHOP_CHIP } from './context';
+import { PaidJobs } from './PaidJobs';
 import { CapAsk, DecideBar, DiscardRow, PresetCard, standingOf, useNotes, type Busy } from './Decide';
 import { useTurn } from './turn';
 import { useWorkshopContext } from './useWorkshopContext';
@@ -37,21 +38,24 @@ function useModeler(jobs: string[] | undefined, since: string | undefined): Task
 function Progress({ view, job, busy, onAgain }: { view: WorkshopView; job?: TaskCard; busy: Busy; onAgain: () => void }) {
   const { workingSince } = useThread();
   const at = !view.discarded && job && (job.state === 'running' || job.state === 'queued');
+  const price = view.paid.some((j) => j.kind === 'model');
+  const generated = view.start === 'generate' && view.rounds === 1;
   if (at) {
     return (
       <div data-progress="working" className="flex flex-col gap-1.5 rounded-lg border border-line bg-well px-3 py-2.5 text-[12.5px] leading-normal">
-        <span className="flex items-center gap-2"><Dot state="running" />The Modeler is building it in Blender.</span>
+        <span className="flex items-center gap-2"><Dot state="running" />{generated ? 'The Modeler is rigging the generated model and checking it.' : 'The Modeler is building it in Blender.'}</span>
         {job.liveLine && <span className="truncate text-[12px] text-sub" title={job.liveLine}>{job.liveLine}</span>}
         <span className="text-[12px] text-mute">A round takes about 15 to 30 minutes. It shows here once it is handed in.</span>
       </div>
     );
   }
   if (view.discarded) return <span data-progress="stopped" className="text-[12.5px] leading-normal text-sub">Stopped: the model is discarded.</span>;
+  if (price) return <div data-progress="price" className="flex items-center gap-2 rounded-lg border border-line bg-well px-3 py-2.5 text-[12.5px] leading-normal"><Dot state="waiting" />Nothing is made before you answer the price above.</div>;
   const alma = workingSince !== undefined;
   return (
     <div data-progress={alma ? 'alma' : 'nobody'} className="flex flex-col items-start gap-2 rounded-lg border border-line bg-well px-3 py-2.5 text-[12.5px] leading-normal">
       <span className="flex items-center gap-2"><Dot state={alma ? 'running' : 'waiting'} />{alma ? 'Alma is on it.' : job ? `The Modeler stopped before handing v${view.open?.v} in.` : 'No Modeler is at work on it.'}</span>
-      {!alma && <span className="text-[12px] text-sub">{job ? 'Its report is in the thread with Alma: what it needs from you, or the check it could not pass.' : 'Alma sends one when the open Blender is free.'}</span>}
+      {!alma && <span className="text-[12px] text-sub">{job ? 'Its report is in the thread with Alma: what it needs from you, or the check it could not pass.' : generated ? 'Alma asks its price first. It shows on this page, and nothing is paid before you say yes.' : 'Alma sends one when the open Blender is free.'}</span>}
       {!alma && (view.blocked ? <span className="text-[12px] text-sub">{view.blocked}</span> : <Btn disabled={!!busy} onClick={onAgain} className="h-7 px-2.5 text-[12.5px]">{busy === 'again' ? 'Asking…' : 'Ask Alma to go on'}</Btn>)}
     </div>
   );
@@ -125,6 +129,7 @@ export function ModelPage() {
             onTalk={() => about({ id: WORKSHOP_CHIP, label: `Model ${view.id}`, ref: modelContext(view, id).chip?.ref }, `How to go on with the model ${view.name} after ${view.rounds} rounds: no new round starts from this message, the user opens it on the Workshop page`, 'What still bothers you about it?')} />
         )}
         {view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => undefined} onRestore={() => void act('restore')} onDelete={() => void act('delete')} />}
+        <PaidJobs view={view} busy={busy} onAnswer={(j, yes) => void act('go', { card: j.card, cost: j.cost, yes }, true)} />
         <PresetCard view={view} />
         <Versions view={view} t={t} onApprove={ask} making={<Progress view={view} job={job} busy={busy} onAgain={() => void act('again', {}, true)} />} />
         {!view.discarded && <DiscardRow view={view} busy={busy} onDiscard={() => void act('discard', {}, !!view.open)} onRestore={() => undefined} onDelete={() => undefined} />}

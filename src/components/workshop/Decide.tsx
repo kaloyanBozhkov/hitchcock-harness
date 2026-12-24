@@ -13,7 +13,7 @@ import { againstApproving, faceWords, rigWords, standing, verdict, WORDS_MAX } f
 import { cn } from '@/lib/utils';
 import { Question, VerdictLine } from './common';
 
-export type Busy = 'notes' | 'approve' | 'again' | 'discard' | 'restore' | 'delete' | undefined;
+export type Busy = 'notes' | 'approve' | 'go' | 'again' | 'discard' | 'restore' | 'delete' | undefined;
 
 /** Where the model stands, in words (lib/workshop.ts). */
 export const standingOf = (view: WorkshopView): { next: string; bar: string } => standing({

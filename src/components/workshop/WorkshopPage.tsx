@@ -43,6 +43,7 @@ function ModelCard({ m, styles, dim }: { m: WorkshopRow; styles: WorkshopList['s
         {m.v && <VerdictLine v={verdict(m.gates)} className="text-[12px] leading-snug" />}
         {older && <span className="text-[12px] leading-snug text-ink-2">{standing({ newest: m.v, approved: m.approved ?? undefined, waits: false, rounds: m.rounds }).bar}</span>}
         {m.notReady && <span data-not-ready="" className="text-[12px] leading-snug text-bad">Not ready: {m.notReady}</span>}
+        {!!m.paid && <span data-paid={m.paid} className="text-[12px] leading-snug text-ink-2">Its price waits for your yes</span>}
         {waits && (
           <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
             <span aria-hidden="true" className="box-border size-[7px] flex-none rounded-full border-[1.5px] border-ink bg-bg" />Waiting for you
