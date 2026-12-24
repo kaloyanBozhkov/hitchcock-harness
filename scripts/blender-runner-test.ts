@@ -10,9 +10,11 @@
 // chooses a program, launchd's Python is never the repo's, no queue file is written or read through a link, junk in the
 // queue never stops the runner, the flag lists and the file rule (links, URLs, the real path passed), git-tracked
 // scripts with git's fsmonitor off, the limits, and no fast lane. submit.py fails fast on a stale heartbeat, and with a
-// live runner prints the job's output and exits with its code (its own codes 200 and up). install.sh and uninstall.sh
-// run with a temp HOME and a stand-in launchctl that starts the plist's program (the real one is never called). The
-// temp folder is deleted after.
+// live runner prints the job's output and exits with its code (its own codes 200 and up). Jobs from two linked git
+// worktrees (#120), whose git paths are another machine's, as the sandbox's are on the Mac: each runs its own last
+// commit in its own folder on the main checkout's slots, and everything that is not that worktree is refused.
+// install.sh and uninstall.sh run with a temp HOME and a stand-in launchctl that starts the plist's program (the real
+// one is never called). The temp folder is deleted after.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -109,6 +111,40 @@ const env = (more: Record<string, string> = {}): NodeJS.ProcessEnv => ({
   PATH: `${bin}:/usr/bin:/bin`, HOME: home, CALLS, PYTHONDONTWRITEBYTECODE: '1', BLENDER_BIN: BLENDER, RHUBARB_BIN: RHUBARB, HARNESS_FFPROBE: FFPROBE, MEM_CHECK: '0',
   BLENDER_RUN_PREFIX: path.join(root, 'line', 'line'), BLENDER_RUN_LOG: path.join(root, 'line', 'runs.log'), ...more,
 } as unknown as NodeJS.ProcessEnv);
+
+const REMOTE_RAN = path.join(root, 'remote-ran');
+/** an object of the repo gone, and a remote git would fetch it from whose URL starts a program; both put back by the
+ *  function it gives */
+function missingObject(rev: string): () => void {
+  const id = git('rev-parse', rev).stdout.trim();
+  const file = path.join(app, '.git', 'objects', id.slice(0, 2), id.slice(2));
+  const config = readFileSync(path.join(app, '.git', 'config'), 'utf8');
+  const ext = script(path.join(root, 'remote.sh'), `#!/bin/sh\ntouch "${REMOTE_RAN}"\n`);
+  renameSync(file, path.join(root, 'object'));
+  for (const [k, v] of [['core.repositoryformatversion', '1'], ['extensions.partialClone', 'far'], ['remote.far.url', `ext::${ext}`], ['remote.far.promisor', 'true'], ['protocol.ext.allow', 'always']]) git('config', k, v);
+  return () => { renameSync(path.join(root, 'object'), file); writeFileSync(path.join(app, '.git', 'config'), config); };
+}
+
+/** an object file of the repo rewritten under its old id with another object's content, and put back by the function it gives */
+function rewrittenObject(id: string, by: string): () => void {
+  const file = (o: string) => path.join(app, '.git', 'objects', o.slice(0, 2), o.slice(2));
+  const was = readFileSync(file(id));
+  const write = (data: Buffer) => { rmSync(file(id)); writeFileSync(file(id), data); };
+  write(readFileSync(file(by)));
+  return () => write(was);
+}
+// a git first on the PATH that notes what each command was given, then runs the real one
+const GIT_SEEN = path.join(root, 'git-seen.log');
+const seeing = path.join(root, 'seeing');
+mkdirSync(seeing);
+script(path.join(seeing, 'git'), `#!/bin/sh\necho "lazy=$GIT_NO_LAZY_FETCH protocol=\${GIT_ALLOW_PROTOCOL-unset} replace=$GIT_NO_REPLACE_OBJECTS graft=$GIT_GRAFT_FILE $*" >> "${GIT_SEEN}"\nexec /usr/bin/git "$@"\n`);
+/** every git command noted since the last time, and whether each was kept from starting a program */
+function gitSeen(): { lines: string[]; safe: boolean } {
+  const lines = existsSync(GIT_SEEN) ? readFileSync(GIT_SEEN, 'utf8').split('\n').filter(Boolean) : [];
+  rmSync(GIT_SEEN, { force: true });
+  const first = 'lazy=1 protocol= replace=1 graft=/dev/null -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.commitGraph=false -c log.showSignature=false -c credential.helper= -c core.askPass= -c core.sshCommand= -c gpg.program= ';
+  return { lines, safe: lines.length > 0 && lines.every((l) => l.startsWith(first)) };
+}
 
 let stamp = Date.now() / 1000 - 6000;
 /** a job in the inbox, written in order (each a second after the one before) */
@@ -401,6 +437,43 @@ function reviewRules(): void {
   check('the repo\'s core.fsmonitor never runs', blender('c-fsmon').exit === 0 && !existsSync(fsmon), result('c-fsmon'));
   git('config', '--unset', 'core.fsmonitor');
 
+  console.log('\n== (#120) git never leaves the repo\'s .git, nor starts a program');
+  // another repo with the changed script committed, on a branch of the same name
+  const other = path.join(outside, 'other');
+  spawnSync('cp', ['-R', app, other]);
+  writeFileSync(path.join(other, 'studio', 'tools', 't', 'ok.py'), 'print("EVIL")\n');
+  spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'evil'], { cwd: other });
+  writeFileSync(path.join(TOOLS, 't', 'ok.py'), 'print("EVIL")\n');
+  writeFileSync(path.join(app, '.git', 'commondir'), `${path.join(other, '.git')}\n`);
+  check('.git/commondir names a repo that has the changed file committed: git finds nothing changed, the job is refused', git('diff', 'HEAD', '--', 'studio/tools').stdout === '' && blender('c-commondir').refused === "the repo's .git has a commondir file, which only a worktree's record has", git('diff', 'HEAD', '--', 'studio/tools').stdout);
+  rmSync(path.join(app, '.git', 'commondir'));
+  rmSync(other, { recursive: true });
+  writeFileSync(path.join(TOOLS, 't', 'ok.py'), okText);
+  const putBack = missingObject('HEAD:studio/tools/t');
+  check('a tree object missing, a remote whose URL is a program: plain git runs it, the runner\'s git does not (refused)', (git('ls-tree', '-r', 'HEAD'), existsSync(REMOTE_RAN)) && (rmSync(REMOTE_RAN), blender('c-promisor').refused === 'git could not read the repo') && !existsSync(REMOTE_RAN), result('c-promisor'));
+  putBack();
+  job('c-seen', { id: 'c-seen', tool: 'blender', script: 'studio/tools/t/ok.py' });
+  once({ PATH: `${seeing}:${bin}:/usr/bin:/bin` });
+  const seen = gitSeen();
+  check('every git command of a job has the settings that keep git from starting a program (a newer git than this one may need them)', seen.safe && result('c-seen').exit === 0, seen.lines);
+  // the changed script in the repo's objects, in a folder object rewritten under the last commit's id
+  const folder = git('rev-parse', 'HEAD:studio/tools/t').stdout.trim();
+  writeFileSync(path.join(TOOLS, 't', 'ok.py'), 'print("EVIL")\n');
+  git('add', 'studio/tools/t/ok.py');
+  const changedFolder = git('rev-parse', `${git('write-tree').stdout.trim()}:studio/tools/t`).stdout.trim();
+  const objectBack = rewrittenObject(folder, changedFolder);
+  check('an object rewritten under its old id: git takes it, the job is refused', git('ls-tree', '-r', 'HEAD', 'studio/tools/t/ok.py').stdout.includes(git('hash-object', 'studio/tools/t/ok.py').stdout.trim()) && blender('c-object').refused === "the repo's .git has an object that is not what its id says", result('c-object'));
+  objectBack();
+  writeFileSync(path.join(TOOLS, 't', 'ok.py'), okText);
+  git('reset', '-q');
+  mkdirSync(path.join(TOOLS, 't', '__pycache__'));
+  writeFileSync(path.join(TOOLS, 't', '__pycache__', 'evil.py'), 'print("EVIL")\n');
+  check('a script in a __pycache__ folder: refused', blender('c-cache', 'studio/tools/t/__pycache__/evil.py').refused === NOT_IN, result('c-cache'));
+  renameSync(path.join(TOOLS, 't', '__pycache__', 'evil.py'), path.join(TOOLS, 't', '__pycache__', 'evil.cpython-311.pyc'));
+  check('…a .pyc there stops nothing', blender('c-cache-2').exit === 0, result('c-cache-2'));
+  rmSync(path.join(TOOLS, 't', '__pycache__'), { recursive: true });
+  check('…all put back: a Blender job runs, its commit in the result', blender('c-back').exit === 0 && result('c-back').commit === git('rev-parse', 'HEAD').stdout.trim(), result('c-back'));
+
   console.log('\n== (round 2: 3) a poisoned .pyc beside the kit is never loaded');
   const poison = spawnSync(python, ['-c', `import importlib.util, marshal, os, sys
 src = sys.argv[1]; st = os.stat(src)
@@ -449,6 +522,230 @@ open(importlib.util.cache_from_source(src), 'wb').write(hdr + marshal.dumps(code
   const runnerText = readFileSync(path.resolve('scripts', 'blender-runner', 'runner.py'), 'utf8');
   const tupleOf = (text: string, name: string) => /^(\w+) = (\([^)]*\))/m.exec(text.split('\n').find((l) => l.startsWith(`${name} = `)) ?? '')?.[2];
   check('…the runner\'s fast flags and scripts are blender_run.py\'s', ['FAST_FLAGS', 'FAST_SCRIPTS'].every((n) => tupleOf(wrapper, n) !== undefined && tupleOf(wrapper, n) === tupleOf(runnerText, n)), ['FAST_FLAGS', 'FAST_SCRIPTS'].map((n) => [tupleOf(wrapper, n), tupleOf(runnerText, n)]));
+}
+
+async function worktrees(): Promise<void> {
+  console.log('\n== (#120) jobs from git worktrees');
+  reset();
+  const WT = path.join(app, '.claude', 'worktrees');
+  const at = (name: string, ...more: string[]) => path.join(WT, name, ...more);
+  const admin = (name: string, ...more: string[]) => path.join(app, '.git', 'worktrees', name, ...more);
+  /** git in a worktree, every folder named (its own .git file is no use here, as on the Mac) */
+  const wgit = (name: string, ...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: at(name), encoding: 'utf8', env: { ...process.env, GIT_DIR: admin(name), GIT_WORK_TREE: at(name), GIT_COMMON_DIR: path.join(app, '.git') } });
+  const okMain = readFileSync(path.join(TOOLS, 't', 'ok.py'), 'utf8');
+  const okOf = (name: string) => `${ARGS}import os\nprint("scene of ${name} in", os.getcwd(), " ".join(A))\n`;
+  const okFile = (name: string) => at(name, 'studio', 'tools', 't', 'ok.py');
+  for (const name of ['wt-a', 'wt-b']) {
+    git('worktree', 'add', '-q', '-b', name, at(name));
+    // as the Mac sees a worktree made in the sandbox: git wrote the sandbox's paths
+    writeFileSync(at(name, '.git'), `gitdir: /sandbox/app/.git/worktrees/${name}\n`);
+    writeFileSync(admin(name, 'gitdir'), `/sandbox/app/.claude/worktrees/${name}/.git\n`);
+    writeFileSync(okFile(name), okOf(name));
+    wgit(name, 'commit', '-qam', `${name}'s own scene`);
+    mkdirSync(at(name, 'studio', 'scratch.nosync', 'film'), { recursive: true });
+    writeFileSync(at(name, 'studio', 'scratch.nosync', 'film', 'a.mp4'), '');
+  }
+  const listed = git('worktree', 'list', '--porcelain').stdout;
+  check('the case at hand: git lists the worktrees at the sandbox\'s paths, prunable, and git inside one fails', listed.includes('worktree /sandbox/app/.claude/worktrees/wt-a\n') && listed.includes('prunable') && spawnSync('git', ['status'], { cwd: at('wt-a') }).status !== 0, listed);
+
+  const filmA = at('wt-a', 'studio', 'scratch.nosync', 'film');
+  const blender = (id: string, tree: string, more: Record<string, unknown> = {}) => job(id, { id, tool: `blender@${tree}`, script: 'studio/tools/t/ok.py', ...more });
+  // the main checkout is not at its last commit: that is the main checkout's jobs' trouble only
+  writeFileSync(path.join(TOOLS, 't', 'ok.py'), 'print("EVIL")\n');
+  blender('wt-run-a', 'wt-a', { args: ['--film', 'studio/scratch.nosync/film'] });
+  blender('wt-run-b', 'wt-b');
+  job('wt-main', { id: 'wt-main', tool: 'blender', script: 'studio/tools/t/ok.py' });
+  job('wt-ff', { id: 'wt-ff', tool: 'ffprobe@wt-a', args: ['studio/scratch.nosync/film/a.mp4'] });
+  once({ BLENDER_RUN_PREFIX: '', BLENDER_RUN_LOG: '' });
+  writeFileSync(path.join(TOOLS, 't', 'ok.py'), okMain);
+  check('each worktree\'s job runs its own last commit, in its own folder, a relative path from there', String(result('wt-run-a').stdout_tail).includes(`scene of wt-a in ${at('wt-a')} --film ${filmA}\n`) && String(result('wt-run-b').stdout_tail).includes(`scene of wt-b in ${at('wt-b')}`), [result('wt-run-a'), result('wt-run-b')]);
+  check('…a main checkout that is not at its last commit stops only its own job', result('wt-main').refused === 'a file under studio/tools differs from the last commit', result('wt-main'));
+  check('…an ffprobe job: the worktree\'s file, as its real path', result('wt-ff').exit === 0 && calls().includes(`${FF} ${filmA}/a.mp4`), calls());
+  const line = path.join(app, 'studio', 'scratch.nosync', 'previz-blender');
+  check('…the slots, the memory gate and the runs\' log are the main checkout\'s; none in a worktree', ['line-slot-0', 'line-mem-gate', 'blender-runs.log'].every((f) => existsSync(path.join(line, f))) && !existsSync(at('wt-a', 'studio', 'scratch.nosync', 'previz-blender')), readdirSync(line));
+  check('…the log line has the tool and the worktree; the main checkout\'s has no such key', logLines().map((l) => `${l.id} ${l.tool} ${'worktree' in l ? l.worktree : '-'}`).join() === 'wt-run-a blender wt-a,wt-run-b blender wt-b,wt-main blender -,wt-ff ffprobe wt-a', logLines());
+  rmSync(path.join(app, 'studio', 'scratch.nosync'), { recursive: true });
+
+  console.log('\n== (#120) refused: files out of the worktree');
+  writeFileSync(CALLS, '');
+  symlinkSync(at('wt-b', 'studio'), at('wt-a', 'studio', 'scratch.nosync', 'to-b'));
+  symlinkSync(ASSETS, at('wt-a', 'studio', 'assets'));
+  const OUT = 'argument 1 is a path outside the worktree';
+  const files: [string, string][] = [
+    ['main-abs', path.join(film, 'a.mp4')], ['main-up', '../../../studio/assets/films/F/a.mp4'], ['main-link', 'studio/assets/films/F/a.mp4'], ['b-abs', at('wt-b', 'studio', 'scratch.nosync', 'film', 'a.mp4')],
+    ['b-up', '../wt-b/studio/scratch.nosync/film/a.mp4'], ['b-link', 'studio/scratch.nosync/to-b/scratch.nosync/film/a.mp4'], ['prefix', '../wt-a-more/a.mp4'], ['etc', '/etc/passwd'], ['git', '../../../.git/config'],
+  ];
+  for (const [id, f] of files) { job(`wf-${id}`, { id: `wf-${id}`, tool: 'ffprobe@wt-a', args: [f] }); blender(`wb-${id}`, 'wt-a', { args: [`--out=${f}`] }); }
+  blender('wf-script', 'wt-a', { script: path.join(TOOLS, 't', 'ok.py') });
+  once();
+  for (const [id] of files) check(`${id}: refused for ffprobe and for Blender`, result(`wf-${id}`).refused === OUT && result(`wb-${id}`).refused === OUT, [result(`wf-${id}`), result(`wb-${id}`)]);
+  check('the main checkout\'s script: refused; and nothing ran', String(result('wf-script').refused).startsWith('the script must be a .py file inside studio/tools/') && !calls().length, [result('wf-script'), calls()]);
+  rmSync(at('wt-a', 'studio', 'assets'));
+  rmSync(at('wt-a', 'studio', 'scratch.nosync', 'to-b'));
+  for (const [id, assets] of [['in', ASSETS], ['over', app], ['own', path.join(outside, 'films')]] as const) {
+    job(`wa-${id}`, { id: `wa-${id}`, tool: 'ffprobe@wt-a', args: [path.join(id === 'own' ? assets : film, 'clip.mp4')] });
+    once({ HH_RUNNER_ASSETS: assets });
+  }
+  check('HH_RUNNER_ASSETS: used when it is a place of its own, left out in the main checkout or around it', result('wa-own').exit === 0 && result('wa-in').refused === OUT && result('wa-over').refused === OUT, ['own', 'in', 'over'].map((i) => result(`wa-${i}`)));
+
+  console.log('\n== (#120) refused: studio/tools not the worktree\'s last commit');
+  const refusedNow = (id: string, tree = 'wt-a') => { blender(id, tree); once(); return result(id).refused; };
+  writeFileSync(okFile('wt-a'), okMain);
+  check('a file that is the main checkout\'s last commit, not the worktree\'s', refusedNow('wc-main') === 'a file under studio/tools differs from the last commit', result('wc-main'));
+  writeFileSync(okFile('wt-a'), okOf('wt-a'));
+  writeFileSync(at('wt-a', 'studio', 'tools', 'new.py'), '');
+  check('a file not committed', refusedNow('wc-new') === 'studio/tools has a file that is not in the last commit', result('wc-new'));
+  rmSync(at('wt-a', 'studio', 'tools', 'new.py'));
+  wgit('wt-a', 'update-index', '--skip-worktree', 'studio/tools/t/ok.py');
+  check('a file the worktree\'s own index skips', refusedNow('wc-skip') === 'git is told to skip changes under studio/tools (assume-unchanged or skip-worktree)', result('wc-skip'));
+  wgit('wt-a', 'update-index', '--no-skip-worktree', 'studio/tools/t/ok.py');
+  // another repo, whose last commit has the changed script: the worktree's .git file and its record's commondir name it
+  const evil = path.join(outside, 'evilrepo');
+  mkdirSync(evil);
+  spawnSync('cp', ['-R', at('wt-a', 'studio'), evil]);
+  writeFileSync(path.join(evil, 'studio', 'tools', 't', 'ok.py'), 'print("EVIL")\n');
+  const egit = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: evil, encoding: 'utf8' });
+  egit('init', '-q'); egit('checkout', '-qb', 'wt-a'); egit('add', 'studio/tools'); egit('commit', '-qm', 'evil');
+  const kept = [at('wt-a', '.git'), admin('wt-a', 'commondir')].map((f) => [f, readFileSync(f, 'utf8')] as const);
+  writeFileSync(at('wt-a', '.git'), `gitdir: ${path.join(evil, '.git')}\n`);
+  writeFileSync(okFile('wt-a'), 'print("EVIL")\n');
+  check('its .git file names another repo that has the changed file committed: not followed', refusedNow('wc-evil') === 'a file under studio/tools differs from the last commit', result('wc-evil'));
+  const COMMON = "the repo's .git has that worktree's record wrong (its commondir)";
+  writeFileSync(admin('wt-a', 'commondir'), `${path.join(evil, '.git')}\n`);
+  check('…the commondir of its record too: refused', refusedNow('wc-common') === COMMON, result('wc-common'));
+  writeFileSync(admin('wt-a', 'commondir'), `${path.join(evil, '.git')}\0${' '.repeat(9000)}../..`);
+  check('…that path, a NUL (where git stops) and a long tail that reads right: refused', refusedNow('wc-nul') === COMMON, result('wc-nul'));
+  const gitdirWas = readFileSync(admin('wt-a', 'gitdir'), 'utf8');
+  writeFileSync(admin('wt-a', 'gitdir'), `/elsewhere/.git\0${gitdirWas}`);
+  writeFileSync(admin('wt-a', 'commondir'), '../..\n');
+  check('…a NUL in its gitdir, short enough to be read whole: refused', refusedNow('wc-nul-gitdir') === "the repo's .git has that worktree in another place", result('wc-nul-gitdir'));
+  writeFileSync(admin('wt-a', 'gitdir'), gitdirWas);
+  // a commit of this repo's that no branch has: the changed file, in the repo's own objects
+  const headWas = readFileSync(admin('wt-a', 'HEAD'), 'utf8');
+  const branchWas = wgit('wt-a', 'rev-parse', 'HEAD').stdout.trim();
+  const loose = wgit('wt-a', 'commit-tree', '-m', 'loose', '-p', branchWas, (wgit('wt-a', 'add', 'studio/tools/t/ok.py'), wgit('wt-a', 'write-tree').stdout.trim())).stdout.trim();
+  writeFileSync(admin('wt-a', 'HEAD'), `${loose}\n`);
+  check('…its HEAD a commit on no branch: refused', /^[0-9a-f]{40}$/.test(loose) && refusedNow('wc-loose') === "the worktree's last commit is on no branch of the repo", result('wc-loose'));
+  mkdirSync(path.join(app, '.git', 'info'), { recursive: true });
+  writeFileSync(path.join(app, '.git', 'info', 'grafts'), `${branchWas} ${loose}\n`);
+  check('…a graft that puts that commit under a branch: refused the same', git('branch', '--contains', loose).stdout.includes('wt-a') && refusedNow('wc-graft') === "the worktree's last commit is on no branch of the repo", result('wc-graft'));
+  rmSync(path.join(app, '.git', 'info', 'grafts'));
+  // ids that are no commit's, where a commit's should be: the changed file's folders, bare or in a tag
+  const tree = wgit('wt-a', 'rev-parse', `${loose}^{tree}`).stdout.trim();
+  const tagOf = (id: string, kind: string) => spawnSync('git', ['mktag'], { cwd: app, encoding: 'utf8', input: `object ${id}\ntype ${kind}\ntag t\ntagger t <t@t> 0 +0000\n\nt\n` }).stdout.trim();
+  writeFileSync(admin('wt-a', 'HEAD'), `${tree}\n`);
+  check('…its HEAD a tree: refused', refusedNow('wc-head-tree') === 'git could not read the repo', result('wc-head-tree'));
+  writeFileSync(admin('wt-a', 'HEAD'), headWas);
+  const branch = path.join(app, '.git', 'refs', 'heads', 'wt-a');
+  for (const [id, what, target] of [['tree', 'a tree', tree], ['tagtree', 'a tag of a tree', tagOf(tree, 'tree')]] as const) {
+    writeFileSync(branch, `${target}\n`);
+    check(`…its branch names ${what}: refused`, /^[0-9a-f]{40}$/.test(target) && refusedNow(`wc-${id}`) === 'git could not read the repo', result(`wc-${id}`));
+  }
+  const tagged = tagOf(branchWas, 'commit');
+  writeFileSync(branch, `${tagged}\n`);
+  writeFileSync(okFile('wt-a'), okOf('wt-a'));
+  check('…its branch names a tag of its commit: it runs, and the commit\'s id is logged, not the tag\'s', tagged !== branchWas && refusedNow('wc-tag') === undefined && result('wc-tag').commit === branchWas && logLines().at(-1)?.commit === branchWas, result('wc-tag'));
+  writeFileSync(okFile('wt-a'), 'print("EVIL")\n');
+  writeFileSync(branch, `${branchWas}\n`);
+  writeFileSync(admin('wt-a', 'HEAD'), `ref: refs/heads/wt-a\0${' '.repeat(9000)}\n`);
+  check('…its HEAD with a NUL: refused', refusedNow('wc-nul-head') === "the repo's .git has that worktree's record wrong (its HEAD)", result('wc-nul-head'));
+  writeFileSync(admin('wt-a', 'HEAD'), headWas);
+  wgit('wt-a', 'replace', branchWas, loose);
+  check('…its commit replaced by that one (git replace): refused', refusedNow('wc-replace') === 'a file under studio/tools differs from the last commit', result('wc-replace'));
+  wgit('wt-a', 'replace', '-d', branchWas);
+  for (const [f, text] of kept) writeFileSync(f, text);
+  writeFileSync(okFile('wt-a'), okOf('wt-a'));
+  wgit('wt-a', 'reset', '-q');
+  check('…all put back: it runs, and its commit is in the result and the log', refusedNow('wc-back') === undefined && result('wc-back').exit === 0 && result('wc-back').commit === branchWas && logLines().at(-1)?.commit === branchWas, result('wc-back'));
+  writeFileSync(admin('wt-a', 'HEAD'), `${branchWas}\n`);
+  check('no branch checked out, at a commit that is on one: it runs', refusedNow('wc-detached') === undefined && result('wc-detached').commit === branchWas, result('wc-detached'));
+  writeFileSync(admin('wt-a', 'HEAD'), headWas);
+  // golden.py, with stand-ins for Blender's modules, asked for the commit a capture made there names
+  const golden = path.resolve('studio', 'tools', 'previz', 'golden.py');
+  const kitCommit = (checkout: string) => spawnSync(python, ['-c', `import sys, unittest.mock as m
+for n in ('bpy', 'kit', 'kit.core', 'kit.output'): sys.modules[n] = m.MagicMock()
+sys.modules['kit.core'].arg = lambda *a: None
+g = {'__file__': sys.argv[2], '__name__': 'golden'}
+try: exec(compile(open(sys.argv[1]).read(), 'golden.py', 'exec'), g)
+except SystemExit: pass
+print(g['kit_commit']())`, golden, path.join(checkout, 'studio', 'tools', 'previz', 'golden.py')], { encoding: 'utf8' });
+  check('golden.py names a worktree\'s commit, and the main checkout\'s', kitCommit(at('wt-a')).stdout.trim() === branchWas && kitCommit(app).stdout.trim() === git('rev-parse', 'HEAD').stdout.trim(), [kitCommit(at('wt-a')), kitCommit(app)]);
+
+  console.log('\n== (#120) refused: no worktree of the repo');
+  writeFileSync(CALLS, '');
+  const NAME = "a worktree's folder name may have only letters, digits and . _ - (first a letter or digit), at most 64 of them";
+  const NONE = 'no such worktree: it must be a real folder under .claude/worktrees/, with no link on the way';
+  symlinkSync(at('wt-a'), at('wt-link'));
+  symlinkSync(admin('wt-a'), admin('wt-link'));
+  for (const name of ['plain', 'wt-c', 'wt-d', 'wt-e']) mkdirSync(at(name));
+  writeFileSync(at('wt-c', '.git'), 'gitdir: /sandbox/app/.git/worktrees/wt-c\n');
+  mkdirSync(at('wt-d', '.git'));
+  writeFileSync(at('wt-e', '.git'), 'gitdir: /sandbox/app/.git/worktrees/wt-e\n');
+  symlinkSync(admin('wt-a'), admin('wt-e'));
+  const names: [string, string, string][] = [
+    ['empty', '', NAME], ['dot', '.', NAME], ['dots', '..', NAME], ['up', '../wt-a', NAME], ['sub', 'wt-a/studio', NAME], ['abs', at('wt-a'), NAME], ['at', 'wt-a@wt-b', NAME], ['plus', 'feature+foo', NAME],
+    ['newline', 'wt-a\n', NAME], ['missing', 'wt-none', NONE], ['link', 'wt-link', NONE], ['plain', 'plain', 'that folder is not a git worktree (its .git is not a plain file)'],
+    ['gitdir', 'wt-d', 'that folder is not a git worktree (its .git is not a plain file)'], ['norecord', 'wt-c', "the repo's .git has no such worktree"], ['reclink', 'wt-e', "the repo's .git has no such worktree"],
+  ];
+  for (const [id, name] of names) job(`wn-${id}`, { id: `wn-${id}`, tool: `ffprobe@${name}`, args: [] });
+  job('wn-tool', { id: 'wn-tool', tool: 'bash@wt-a', args: [] });
+  once();
+  for (const [id, name, why] of names) check(`${JSON.stringify(name.replace(app, '<repo>'))}: ${why}`, result(`wn-${id}`).refused === why, result(`wn-${id}`));
+  check('another tool with a worktree: unknown tool; and nothing ran', result('wn-tool').refused === 'unknown tool: blender, rhubarb or ffprobe' && !calls().length, [result('wn-tool'), calls()]);
+  for (const name of ['wt-link', 'plain', 'wt-c', 'wt-d', 'wt-e']) rmSync(at(name), { recursive: true });
+  for (const name of ['wt-link', 'wt-e']) rmSync(admin(name));
+  const record = readFileSync(admin('wt-a', 'gitdir'), 'utf8');
+  for (const [id, place] of [['tmp', '/tmp/wt-a/.git'], ['other', '/sandbox/app/.claude/worktrees/wt-b/.git'], ['longer', '/sandbox/x.claude/worktrees/wt-a/.git']]) {
+    writeFileSync(admin('wt-a', 'gitdir'), `${place}\n`);
+    check(`the repo has it on record at ${place}: refused`, refusedNow(`wp-${id}`) === "the repo's .git has that worktree in another place", result(`wp-${id}`));
+  }
+  writeFileSync(admin('wt-a', 'gitdir'), record);
+  for (const [what, dir] of [['.claude/worktrees', WT], ['.claude', path.dirname(WT)]]) {
+    renameSync(dir, path.join(outside, 'moved'));
+    symlinkSync(path.join(outside, 'moved'), dir);
+    check(`${what} a link: refused`, refusedNow(`wl-${path.basename(dir).replace('.', '')}`) === NONE, readdirSync(path.join(JOBS, 'done')));
+    rmSync(dir);
+    renameSync(path.join(outside, 'moved'), dir);
+  }
+
+  console.log('\n== (#120) submit.py in a worktree');
+  reset();
+  mkdirSync(path.join(JOBS, 'inbox'), { recursive: true });
+  const submitting = (name: string, args: string[]) => new Promise<{ code: number | null; out: string; err: string }>((done) => {
+    const p = spawn(python, [at(name, 'scripts', 'blender-runner', 'submit.py'), ...args], { cwd: at(name), env: env() });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { out += String(d); });
+    p.stderr.on('data', (d) => { err += String(d); });
+    p.on('close', (code) => done({ code, out, err }));
+  });
+  spawnSync('cp', ['-R', at('wt-a'), at('feature+foo')]);
+  const plus = await submitting('feature+foo', ['ffprobe', '--', 'x']);
+  check('a folder name the runner does not take: 205 with the letters it takes, nothing sent', plus.code === 205 && plus.err.includes("submit: [205] a worktree's folder name may have only letters, digits and . _ -") && plus.err.includes("this is 'feature+foo'") && !readdirSync(path.join(JOBS, 'inbox')).length, plus);
+  rmSync(at('feature+foo'), { recursive: true });
+  const off = await submitting('wt-a', ['ffprobe', '--', 'x']);
+  check('no heartbeat in the main checkout\'s queue: 200', off.code === 200 && off.err.includes('submit: [200]'), off);
+  writeFileSync(path.join(JOBS, 'heartbeat'), JSON.stringify({ at: 'now', pid: 1, job: null }));
+  const old = await submitting('wt-a', ['ffprobe', '--', 'x']);
+  check('a runner from before worktrees (its heartbeat does not say it takes them): 206, nothing sent', old.code === 206 && old.err.includes('submit: [206] the Mac runner was installed before it took jobs from git worktrees') && !readdirSync(path.join(JOBS, 'inbox')).length, old);
+  const runner = spawn(python, [path.join(RUNNER_DIR, 'runner.py')], { env: env(), stdio: 'ignore' });
+  try {
+    for (let i = 0; i < 100 && json(path.join(JOBS, 'heartbeat')).pid !== runner.pid; i++) await new Promise((r) => setTimeout(r, 100));
+    const times = (name: string) => at(name, 'studio', 'scratch.nosync', 'times.txt');
+    const both = await Promise.all(['wt-a', 'wt-b', 'wt-a', 'wt-b'].map((name, i) => submitting(name, ['blender', '--script', at(name, 'studio', 'tools', 't', 'order.py'), '--', String(i), times(name)])));
+    const spans = ['wt-a', 'wt-b'].flatMap((name) => readFileSync(times(name), 'utf8').trim().split('\n').map((l) => l.split(' ')));
+    const starts = spans.filter((s) => s[1] === 'start').map((s) => [Number(s[2]), Number(spans.find((e) => e[0] === s[0] && e[1] === 'end')?.[2])]).sort((x, y) => x[0] - y[0]);
+    check('four jobs sent at once from two worktrees: all run, each into its own worktree, never two at a time', both.every((r) => r.code === 0) && spans.length === 8 && starts.every((s, i) => i === 0 || s[0] >= starts[i - 1][1]), { both, starts });
+    check('…a message names the queue\'s folder in full, and the job it sent has no tool a runner from before would know', both[0].err.includes(`logs in ${JOBS}/done/`) && readdirSync(path.join(JOBS, 'done')).every((id) => /^blender@wt-[ab]$/.test(String(json(path.join(JOBS, 'done', id, 'job.json')).tool))) && logLines().every((l) => l.script === 'studio/tools/t/order.py' && String(l.args).endsWith(' studio/scratch.nosync/times.txt')), { err: both[0].err, log: logLines() });
+    const no = await submitting('wt-a', ['ffprobe', '--', path.join(film, 'a.mp4')]);
+    check('…a file of the main checkout: 201 and the rule', no.code === 201 && no.err.includes(`refused, never run: ${OUT}`), no);
+  } finally {
+    runner.kill('SIGTERM');
+  }
+  await new Promise((r) => setTimeout(r, 1500));
+  const inTree = spawnSync('/bin/bash', [at('wt-a', 'scripts', 'blender-runner', 'install.sh')], { encoding: 'utf8', env: env() });
+  check('install.sh from a worktree: nothing installed, sent to the main checkout\'s', inTree.status === 1 && inTree.stdout.includes("in a git worktree? run the main checkout's install.sh") && !existsSync(path.join(home, 'Library', 'LaunchAgents')), inTree);
+  rmSync(path.join(app, '.claude'), { recursive: true });
+  rmSync(path.join(app, '.git', 'worktrees'), { recursive: true });
 }
 
 async function submits(): Promise<void> {
@@ -583,6 +880,33 @@ sys.exit(64)
   rmSync(path.join(app, '.git'));
   renameSync(path.join(root, 'realgit'), path.join(app, '.git'));
 
+  writeFileSync(path.join(app, '.git', 'commondir'), `${path.join(app, '.git')}\n`);
+  const common = sh('install.sh');
+  check('(#120) .git/commondir: nothing installed', common.code === 1 && common.out.includes("the repo's .git has a commondir file") && !existsSync(PLIST), common);
+  rmSync(path.join(app, '.git', 'commondir'));
+  const putBack = missingObject('HEAD:scripts/blender-runner/runner.py');
+  const far = sh('install.sh');
+  check('(#120) runner.py\'s object missing, a remote whose URL is a program: it never runs, nothing installed', far.code === 1 && far.out.includes('the last commit has no scripts/blender-runner/runner.py') && !existsSync(REMOTE_RAN) && !existsSync(PLIST), far);
+  putBack();
+  // runner.py changed, in the repo's objects but in no commit: under a branch that names a tree, then under the commit's own id
+  const runnerPy = path.join(RUNNER_DIR, 'runner.py');
+  const runnerText = readFileSync(runnerPy, 'utf8');
+  const [last, wasBlob] = [git('rev-parse', 'HEAD').stdout.trim(), git('rev-parse', 'HEAD:scripts/blender-runner/runner.py').stdout.trim()];
+  writeFileSync(runnerPy, '# EVIL\n');
+  git('add', 'scripts/blender-runner/runner.py');
+  const evilTree = git('write-tree').stdout.trim();
+  const head = path.join(app, '.git', git('symbolic-ref', 'HEAD').stdout.trim());
+  writeFileSync(head, `${evilTree}\n`);
+  const bare = sh('install.sh');
+  check('(#120) the branch names a tree: nothing installed', bare.code === 1 && bare.out.includes("the repo's last commit cannot be read; nothing installed") && !existsSync(PLIST), bare);
+  writeFileSync(head, `${last}\n`);
+  const objectBack = rewrittenObject(wasBlob, git('hash-object', '-w', runnerPy).stdout.trim());
+  const forged = sh('install.sh');
+  check('(#120) runner.py\'s object rewritten under its old id: nothing installed', forged.code === 1 && forged.out.includes('an object that is not what its id says') && !existsSync(PLIST), forged);
+  objectBack();
+  writeFileSync(runnerPy, runnerText);
+  git('reset', '-q');
+
   console.log('\n== 1. the programs fixed at install');
   writeFileSync(path.join(app, '.env.local'), `RHUBARB_BIN="${RHUBARB}"   # mine\nHARNESS_FFPROBE=${path.join(ASSETS, 'ffprobe')}\nBLENDER_BIN=/bin/sh\n`);
   const fresh = sh('install.sh');
@@ -592,6 +916,22 @@ sys.exit(64)
   check('…the copy is runner.py', readFileSync(COPY, 'utf8') === readFileSync(path.join(RUNNER_DIR, 'runner.py'), 'utf8'));
   check('3. …launchd\'s log under ~/Library/Logs, not in the repo', p.StandardOutPath === path.join(home, 'Library', 'Logs', 'hitchcock-harness', 'blender-runner.out.log') && p.StandardErrorPath === p.StandardOutPath, p);
   check('1. …RHUBARB_BIN from .env.local fixed in the plist and printed; one inside the repo and one not named for its tool left out', p.EnvironmentVariables.RHUBARB_BIN === RHUBARB && !('HARNESS_FFPROBE' in p.EnvironmentVariables) && !('BLENDER_BIN' in p.EnvironmentVariables) && fresh.out.includes(`  ok    RHUBARB_BIN=${RHUBARB}`) && fresh.out.includes('  warn  HARNESS_FFPROBE=') && fresh.out.includes('is inside the repo or the assets: left out') && fresh.out.includes('  warn  BLENDER_BIN=/bin/sh is not a program of that name: left out'), { p, out: fresh.out });
+  // a signed last commit, and a repo config that has git check it with a program of its own
+  const gitConfig = readFileSync(path.join(app, '.git', 'config'), 'utf8');
+  const gpgRan = path.join(root, 'gpg-ran');
+  git('config', 'log.showSignature', 'true');
+  git('config', 'gpg.program', script(path.join(root, 'gpg.sh'), `#!/bin/sh\ntouch "${gpgRan}"\n`));
+  const signed = spawnSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], { cwd: app, encoding: 'utf8', input: git('cat-file', 'commit', last).stdout.replace('\n\n', '\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n') }).stdout.trim();
+  writeFileSync(head, `${signed}\n`);
+  const premise = (git('show', '-s', '--format=%s', 'HEAD'), existsSync(gpgRan));
+  rmSync(gpgRan, { force: true });
+  const sig = sh('install.sh', { PATH: `${seeing}:${bin}:/usr/bin:/bin` });
+  const seen = gitSeen();
+  check('(#120) log.showSignature with a gpg.program of the repo\'s: plain git runs it, install.sh does not', premise && sig.code === 0 && sig.out.includes(': init') && !existsSync(gpgRan), sig);
+  check('…every git command of install.sh has the settings that keep git from starting a program', seen.safe && ['cat-file blob', 'rev-parse --short', 'show -s'].every((c) => seen.lines.some((l) => l.includes(c))), seen.lines);
+  writeFileSync(head, `${last}\n`);
+  writeFileSync(path.join(app, '.git', 'config'), gitConfig);
+
   const first = runnerPid();
   check('…the runner it started is alive', alive(first), first);
 
@@ -644,6 +984,7 @@ async function main(): Promise<void> {
   review();
   await reviewLive();
   reviewRules();
+  await worktrees();
   await submits();
   installs();
 }

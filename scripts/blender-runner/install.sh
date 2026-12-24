@@ -53,15 +53,23 @@ if in_repo "$PY_REAL"; then warn "python3 on your PATH runs a Python inside the 
 # runner.py as the last commit has it; scripts/blender-runner/ must be that commit's
 GIT="$(command -v git || true)"
 [ -n "$GIT" ] && ! in_repo "$(real "$GIT")" || { warn "no git outside the repo on your PATH; nothing installed"; exit 1; }
-{ [ -d "$ROOT/.git" ] && [ ! -L "$ROOT/.git" ]; } || { warn "the repo's .git is not a real folder; nothing installed"; exit 1; }
-G() { env GIT_DIR="$ROOT/.git" GIT_WORK_TREE="$ROOT" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_PAGER=cat GIT_OPTIONAL_LOCKS=0 "$GIT" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+{ [ -d "$ROOT/.git" ] && [ ! -L "$ROOT/.git" ]; } || { warn "the repo's .git is not a real folder (in a git worktree? run the main checkout's install.sh); nothing installed"; exit 1; }
+# as runner.py: git looks nowhere else, and starts no program the repo's config names
+{ [ ! -e "$ROOT/.git/commondir" ] && [ ! -L "$ROOT/.git/commondir" ]; } || { warn "the repo's .git has a commondir file, which only a worktree's record has; nothing installed"; exit 1; }
+G() { env GIT_DIR="$ROOT/.git" GIT_COMMON_DIR="$ROOT/.git" GIT_WORK_TREE="$ROOT" GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_PAGER=cat GIT_OPTIONAL_LOCKS=0 "$GIT" -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.commitGraph=false -c log.showSignature=false -c credential.helper= -c core.askPass= -c core.sshCommand= -c gpg.program= "$@"; }
+# the last commit's id, read once (HEAD must be a commit: a branch can also name a bare folder of files)
+COMMIT="$(G rev-parse --verify --quiet 'HEAD^{commit}')" || { warn "the repo's last commit cannot be read; nothing installed"; exit 1; }
+# an object of the commit is what its id says (git takes an object file rewritten under its old name)
+genuine() { [ "$(G cat-file "$1" "$2" 2>/dev/null | G hash-object -t "$1" --stdin 2>/dev/null)" = "$2" ]; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-G cat-file blob HEAD:scripts/blender-runner/runner.py > "$TMP/runner.py" 2>/dev/null || { warn "the last commit has no scripts/blender-runner/runner.py; nothing installed"; exit 1; }
+BLOB="$(G rev-parse --verify --quiet "$COMMIT:scripts/blender-runner/runner.py")" && G cat-file blob "$BLOB" > "$TMP/runner.py" 2>/dev/null || { warn "the last commit has no scripts/blender-runner/runner.py; nothing installed"; exit 1; }
+{ genuine commit "$COMMIT" && genuine tree "$(G rev-parse "$COMMIT:")" && genuine tree "$(G rev-parse "$COMMIT:scripts")" && genuine tree "$(G rev-parse "$COMMIT:scripts/blender-runner")" \
+  && [ "$(G hash-object --no-filters "$TMP/runner.py")" = "$BLOB" ]; } || { warn "the repo's .git has an object that is not what its id says (git fsck says which); nothing installed"; exit 1; }
 if ! WHY="$(cd "$HOME" && "$PY_REAL" -I -B "$TMP/runner.py" --repo "$ROOT" --check scripts/blender-runner)"; then
   warn "scripts/blender-runner/ is not the last commit's ($WHY): commit or undo the change, then run this again; nothing installed"; exit 1
 fi
-ok "runner.py from commit $(G rev-parse --short HEAD): $(G show -s --format=%s HEAD)"
+ok "runner.py from commit $(G rev-parse --short "$COMMIT"): $(G show -s --format=%s "$COMMIT")"
 
 ENV_ARGS=()
 # studio/assets' real place, when it is out of the repo: never a folder that is or holds the home folder or a system
