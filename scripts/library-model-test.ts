@@ -5,7 +5,9 @@
 // version refused; notes after the approval making v3 while v2 stays approved; an older version approved later (the
 // latest approval made counts) and a version approved again after going back; one writer at a time, model.py and the
 // app sharing meta.json.lock; a meta.json changed under a write refused with nothing written; files only from v<N>/
-// and source/; modelState and model.py's model_state on one shared fixture; and the four library kinds unchanged.
+// and source/; modelState and model.py's model_state on one shared fixture; a version published from the model's bench
+// (model.py bench and publish, #114) read back as the library's, the bench never listed or served; and the four library
+// kinds unchanged.
 // Runs the studio's tool with its Python (it fails when there is none); the temp folder is deleted after.
 import { spawn, spawnSync } from 'node:child_process';
 import { promises, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -183,6 +185,27 @@ async function main(): Promise<void> {
   const fixture = JSON.parse(readFileSync(path.join(STUDIO, 'tools', 'blender', 'fixtures', 'model-states.json'), 'utf8')) as { rows: { name: string; meta: Parameters<typeof modelState>[0]; versions: number[]; want: unknown }[] };
   for (const row of fixture.rows) check(`modelState: ${row.name}`, JSON.stringify(modelState(row.meta, row.versions)) === JSON.stringify(row.want), modelState(row.meta, row.versions));
   check('listModels has the model', (await listModels()).map((x) => x.meta.id).join() === ID);
+
+  console.log('\n== a version published from the bench (model.py bench and publish, #114)');
+  const PROP = 'bench-cup';
+  const propDir = path.join(library, 'models', PROP);
+  run('new', PROP, '--name', 'Bench cup', '--type', 'prop', '--style', 'cute', '--asked', 'A chipped cup');
+  const bench = run('bench', PROP, '--height', '0.12');
+  check('model.py bench makes the bench', bench.code === 0 && bench.out.split('\n')[0] === path.join(propDir, 'bench'), bench);
+  const benchV1 = path.join(propDir, 'bench', 'cast', `C01-${PROP}`, 'model', 'v1');
+  put(path.join(benchV1, 'C01-model-v1.blend'), 'blend');
+  put(path.join(benchV1, 'model.json'), { id: 'C01', name: 'Bench cup', kind: 'prop', version: 1, made: '2026-12-24', style: { id: 'cute', version: 2 },
+    provenance: { kind: 'built', base: null }, checks: { proportions: 'n/a', weights: 'n/a', mouth: 'n/a' } });
+  const published = run('publish', PROP, '--bench-version', '1');
+  check('model.py publish copies bench v1 into v1', published.code === 0 && published.out === `published: ${PROP} v1 from bench C01 v1\n`, published);
+  check('model.py hand-in takes it', run('hand-in', PROP).code === 0);
+  const cup = await getModel(PROP);
+  check('getModel: one version, v1, locked, its files (bench/ is none of them) and its record as the library\'s', !!cup && cup.status === 'in review'
+    && JSON.stringify(cup.versions.map((v) => [v.v, v.locked])) === '[[1,true]]'
+    && JSON.stringify(cup.versions[0].files) === JSON.stringify(['bench-cup-model-v1.blend', 'check/bench.json', 'model.json'])
+    && cup.versions[0].record?.id === PROP && cup.versions[0].record?.version === 1, cup && { ...cup, dir: undefined });
+  check('listModels has both models, the bench none', (await listModels()).map((x) => x.meta.id).sort().join() === [PROP, ID].sort().join());
+  for (const rel of ['bench/brief.md', `bench/cast/C01-${PROP}/model/v1/model.json`]) check(`modelFile ${rel}: undefined`, (await modelFile(PROP, rel)) === undefined);
 
   console.log('\n== AC 4: faces, voices, characters and locations unchanged');
   check('listLibrary: the same counts and items with models/ there', JSON.stringify(await listLibrary()) === before, await listLibrary());
