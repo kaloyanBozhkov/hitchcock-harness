@@ -1182,6 +1182,21 @@ class Bench(Fal):
         self.answer('GO-FAL-C01-model-3', True)
         self.assertTrue(self.quote('--go', 'the script lock')[1].endswith('run it now\n'))
 
+    def test_a_yes_to_the_same_batch_says_nothing_of_a_lost_one(self):
+        """Two quotes made together, both said yes to, the first lost after: the second's yes is no answer to it"""
+        for n in (1, 2):
+            self.quote()
+            self.answer(f'GO-FAL-C01-model-{n}', True)
+        made = self.quote_file()['made']
+        claim = fallib._claim(self.film, fallib.load_quote(self.film, 'C01-model-1'), 1)
+        lost = datetime.datetime.fromisoformat(made.replace('Z', '+00:00')).timestamp() + 60
+        os.utime(claim, (lost, lost))
+        with mock.patch.object(fallib.time, 'time', lambda: lost + 1000):
+            fallib._found_lost(self.film)
+        self.assertEqual((self.quote_file()['jobs'][0]['state'], fallib._maybe_paid(self.film, 'C01-model')), ('unknown', 'C01-model-1'))
+        self.edit(self.film, 'C01-model-2', lambda q, c: q.update(made='2099-01-01T00:00:00Z'))      # quoted after it was lost
+        self.assertIsNone(fallib._maybe_paid(self.film, 'C01-model'))
+
     def test_a_number_that_was_sent_is_never_used_again(self):
         """The quote and its card deleted, its claim left: the next quote has the next number, and nothing false is written"""
         self.quote('--go', 'the script lock')

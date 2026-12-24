@@ -1457,7 +1457,7 @@ class TestBench(Library):
         self.bench()
         for given, name in (('Мой пекарь (2).GLB', 'Moy-pekar-2.glb'), (unicodedata.normalize('NFD', 'Йордан Щърбев.glb'), 'Yordan-Shtarbev.glb'), ('Кръстьо.glb', 'Krastyo.glb'),
                             ('Ψαράς Zoë.fbx', 'Psaras-Zoe.fbx'), ('面包师.blend', 'model.blend'), (f'{self.ID}-built-r1.blend', f'start-{self.ID}-built-r1.blend'),
-                            (f'{self.ID}-work.blend', f'start-{self.ID}-work.blend'), (f'{self.ID}-builtin.glb', f'{self.ID}-builtin.glb')):
+                            (f'{self.ID}-work.blend', f'start-{self.ID}-work.blend'), ('Grumpy-Baker-Fused-r2.blend', 'start-Grumpy-Baker-Fused-r2.blend'), (f'{self.ID}-builtin.glb', f'{self.ID}-builtin.glb')):
             with self.subTest(given):
                 code, out, err = self.run_tool('base', self.ID, '--from', self.write(os.path.join(self.d, 'theirs', given), given))
                 self.assertEqual((code, os.path.basename(out.split('\n')[0]), err), (0, name, ''))
@@ -1469,13 +1469,18 @@ class TestBench(Library):
         self.bench()
         put, start = self.write(os.path.join(self.folder, 'source', 'anna.glb'), 'glb'), os.path.join(self.folder, 'start.json')
         kept, other = (self.write(os.path.join(self.d, x, x + '.glb'), x) for x in ('kept', 'other'))
-        for file, path, said in (('/Users/k/library/models/grumpy-baker/source/anna.glb', put, True), (kept, kept, True), (put, other, False)):
+        for file, path, said in (('source/anna.glb', put, True), (kept, kept, True), ('source/anna.glb', other, False)):
             self.write(start, {'file': file, 'from': 'Я сам го направих'})
             self.assertEqual(self.run_tool('base', self.ID, '--from', path)[0], 0)
             self.assertEqual(self.based()['base']['provenance'].get('from'), 'Я сам го направих' if said else None, path)
-        self.write(start, {'file': put, 'from': 'mine'})
-        self.run_tool('base', self.ID, '--from', put, '--provenance', '{"kind": "user", "from": "Jo made it for me"}')
-        self.assertEqual(self.based()['base']['provenance'], {'from': 'Jo made it for me', 'kind': 'user', 'file': 'anna.glb'})
+        self.write(start, {'file': 'source/anna.glb', 'from': 'I made it in Blockbench'})
+        before = tree(self.folder)
+        code, out, err = self.run_tool('base', self.ID, '--from', put, '--provenance', '{"kind": "user", "from": "bought, free to use"}')
+        self.assertEqual((code, out, tree(self.folder)), (1, '', before))                  # nobody puts other words in their mouth
+        self.assertIn('the user said where anna.glb is from when they started the model: "I made it in Blockbench"', err)
+        self.assertEqual(self.run_tool('base', self.ID, '--from', put, '--provenance', '{"kind": "user", "from": "I made it in Blockbench"}')[0], 0)
+        self.run_tool('base', self.ID, '--from', other, '--provenance', '{"kind": "user", "from": "Jo made it for me"}')      # another file: theirs to say
+        self.assertEqual(self.based()['base']['provenance'], {'from': 'Jo made it for me', 'kind': 'user', 'file': 'other.glb'})
         self.run_tool('base', self.ID, '--from', put, '--provenance', json.dumps(CC_BY))
         self.assertEqual(self.based()['base']['provenance'], CC_BY)
         self.write(start, '[]')
@@ -1533,6 +1538,16 @@ class TestBench(Library):
         self.imported(1, f'{self.ID}-built-r1.blend', 'with a cap')
         self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1')[0], 0)
         self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'source'))), sorted([name, f'{self.ID}-built-r1.blend', 'tripo-1.glb']))
+        fresh, copyfile = model.new_model('fresh', 'Fresh', 'character', 'cute', 'x', 'refine'), shutil.copyfile     # its picture changes under the copy
+        model.make_bench(fresh, 1.0)
+        before = tree(fresh)
+
+        def slow(a, b, **kw):
+            copyfile(a, b, **kw)
+            if os.fspath(a) == picture: self.write(picture, 'another')
+        with mock.patch.object(model.shutil, 'copyfile', slow), self.assertRaisesRegex(model.ModelError, 'front.png changed while it was being copied'):
+            model.base_from(fresh, os.path.join(there, 'source', 'tripo-1.glb'))
+        self.assertEqual(tree(fresh), before)
         os.remove(picture)
         self.assertIn('is not there any more', self.run_tool('base', self.ID, '--from', os.path.join(there, 'source', 'tripo-1.glb'))[2])
         # its own bench's

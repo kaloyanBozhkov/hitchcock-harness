@@ -35,14 +35,15 @@ function whatOf(j: PaidJob): { title: string; about: string } {
   return { title: `Pay ${euros(j.eur)} for ${j.service}?`, about: 'Alma asked for this for the model.' };
 }
 
-/** An answered job by what it makes: "the generated model". */
+/** An answered job by what it makes, for the middle of a line: "the generated model", "Blade’s voice". */
 function nameOf(j: Pick<JobLine, 'kind' | 'service' | 'voices'>): { it: string; many: boolean } {
-  if (j.kind === 'model') return { it: 'The generated model', many: false };
-  if (j.kind === 'rig') return { it: 'Its bought bones', many: true };
-  if (j.kind === 'voice-clone') return { it: 'The cloned voice', many: false };
-  if (j.kind === 'voice') return j.voices?.length === 1 ? { it: 'One voice', many: false } : { it: j.voices?.length ? `${j.voices.length} voices` : 'The voices', many: true };
-  return { it: `The job at ${j.service}`, many: false };
+  if (j.kind === 'model') return { it: 'the generated model', many: false };
+  if (j.kind === 'rig') return { it: 'its bought bones', many: true };
+  if (j.kind === 'voice-clone') return { it: 'the cloned voice', many: false };
+  if (j.kind === 'voice') return j.voices?.length === 1 ? { it: `${j.voices[0]}’s voice`, many: false } : { it: j.voices?.length ? `the voices of ${listOf(j.voices)}` : 'the voices', many: true };
+  return { it: `the job at ${j.service}`, many: false };
 }
+const first = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** "at 22:54", with its day when that was not today. */
 function when(at?: string): string {
@@ -53,27 +54,47 @@ function when(at?: string): string {
 
 const dot = (s: string): string => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 
-/** An answered job in one plain line, and what the owner may do about it. */
-function lineOf(j: JobLine): { text: string; more?: string; tone: 'running' | 'waiting' | 'done' | 'warn' | 'bad' } {
+/** An answered job in one plain line, and what the owner may do about it. `idle`: Alma is not at work, so nobody waits for it. */
+function lineOf(j: JobLine, idle: boolean): { text: string; more?: string; tone: 'running' | 'waiting' | 'done' | 'warn' | 'bad' } {
   const { it, many } = nameOf(j);
-  const [is, was, has] = many ? ['are', 'were', 'have'] : ['is', 'was', 'has'];
+  const [is, was] = many ? ['are', 'were'] : ['is', 'was'];
   const price = j.eur === undefined ? '' : ` for ${euros(j.eur)}`;
   const yes = j.at ? `You said yes${when(j.at)}.` : '';
+  const b = j.batch;
+  const things = j.kind.startsWith('voice') ? 'voices' : 'parts';
+  const made = (n: number) => `${n} of ${b!.of} ${things} ${n === 1 ? 'was' : 'were'} made`;
+  const forMade = b?.made ? ` You paid ${euros(b.madeEur)} for what was made.` : '';
   switch (j.state) {
-    case 'given': return j.why ? { text: `${it} will not be made${price}. ${yes}`, more: `${j.why} Nothing was paid. Ask Alma for a new price.`, tone: 'warn' } : { text: `${it} ${is} to be made${price}. ${yes}`, more: 'Alma has not sent it to the service yet, so nothing is paid so far.', tone: 'waiting' };
-    case 'making': return { text: `${it} ${is} being made${price}. ${yes}`, tone: 'running' };
-    case 'done': return { text: `${it} ${is} made${price}. ${yes}`, more: j.kind === 'model' || j.kind === 'rig' ? 'The Modeler works on from there; the version shows below once it is handed in.' : undefined, tone: 'done' };
-    case 'failed': return { text: `${it} could not be made. ${yes}`, more: `${j.why ? `${dot(j.why)} ` : ''}It is counted as €0 here; Billing on fal.ai says whether it was charged. Another try is a new price.`, tone: 'bad' };
-    case 'unknown': return { text: `Nobody knows whether ${it.charAt(0).toLowerCase()}${it.slice(1)} ${was} sent. ${yes}`, more: `The connection broke or the work was stopped, so it may have been paid for${j.eur === undefined ? '' : ` (${euros(j.eur)})`}, and is counted here as if it ${was}. Look under Requests on fal.ai before you say yes to another.`, tone: 'warn' };
-    default: return { text: `${it} ${has} no price that holds. ${yes}`, more: `${j.why ? `${j.why} ` : ''}Nothing is paid for it. Ask Alma for a new price.`, tone: 'warn' };
+    case 'given': return j.why ? { text: `${first(it)} will not be made${price}. ${yes}`, more: `${j.why} Nothing was paid. Ask Alma for a new price.`, tone: 'warn' } : { text: `${first(it)} ${is} to be made${price}. ${yes}`, more: 'Alma has not sent it to the service yet, so nothing is paid so far.', tone: 'waiting' };
+    case 'making': {
+      const some = b && b.made + b.failed ? `${made(b.made)}${b.failed ? `, ${b.failed} failed` : ''} so far. ` : '';
+      return idle ? { text: `${first(it)} ${is} not here yet. ${yes}`, more: b ? `${some}What was sent is paid for. Nobody is waiting for the rest now.` : `It was sent and paid for${j.eur === undefined ? '' : ` (${euros(j.eur)})`}. Nobody is waiting for it now.`, tone: 'warn' }
+        : { text: `${first(it)} ${is} being made${price}. ${yes}`, more: some.trim() || undefined, tone: 'running' };
+    }
+    case 'done': return { text: `${first(it)} ${is} made${price}. ${yes}`, more: j.kind === 'model' || j.kind === 'rig' ? 'The version made from it shows below once the Modeler hands it in.' : undefined, tone: 'done' };
+    case 'failed': return b && b.failed < b.of
+      ? { text: `${made(b.made)}, ${b.failed} failed. ${yes}`, more: `${j.why ? `${dot(j.why)} ` : ''}What failed is counted as €0 here; Billing on fal.ai says whether it was charged.${forMade}`, tone: 'bad' }
+      : { text: `${first(it)} could not be made. ${yes}`, more: `${j.why ? `${dot(j.why)} ` : ''}Counted as €0 here; Billing on fal.ai says whether it was charged. Another try is a new price.`, tone: 'bad' };
+    case 'unknown': return b && b.lost < b.of
+      ? { text: `${made(b.made)}${b.failed ? `, ${b.failed} failed` : ''}; nobody knows whether ${b.lost} ${b.lost === 1 ? 'was' : 'were'} sent. ${yes}`, more: `The connection broke or the work was stopped, so ${euros(b.lostEur)} may have been paid for nothing, and is counted here. Look under Requests on fal.ai before you say yes to another.${forMade}`, tone: 'warn' }
+      : { text: `Nobody knows whether ${it} ${was} sent. ${yes}`, more: `The connection broke or the work was stopped, so ${j.eur === undefined ? 'it' : euros(j.eur)} may have been paid for nothing, and is counted here. Look under Requests on fal.ai before you say yes to another.`, tone: 'warn' };
+    default: return { text: `The price for ${it} has changed. ${yes}`, more: `${j.why ? `${j.why} ` : ''}${j.at ? '' : 'Nothing was paid. '}Ask Alma for a new price.`, tone: 'warn' };
   }
 }
+
+/** Minutes after which a job that is under way may be asked after, whatever Alma is doing. */
+const LONG_MIN = 15;
+const longAgo = (at?: string): boolean => !!at && new Date().getTime() - Date.parse(at) > LONG_MIN * 60_000;
 
 const BOX = 'flex min-w-0 flex-col gap-3 rounded-[10px] border bg-panel px-4 py-3.5';
 const DOT = { warn: 'bg-warn', bad: 'bg-bad' } as const;
 
-function Line({ j, alma, busy, rest, onTell }: { j: JobLine; alma: boolean; busy: Busy; rest: boolean; onTell: () => void }) {
-  const x = lineOf(j);
+function Line({ j, alma, busy, rest, onTell }: { j: JobLine; alma: boolean; busy: Busy; rest: boolean; onTell: () => Promise<boolean> }) {
+  const open = (j.state === 'given' && !j.why) || j.state === 'making';
+  const idle = !alma || longAgo(j.at);
+  const x = lineOf(j, idle);
+  // the button is off while it sends, which takes the keyboard from it: it goes on to this job's box
+  const tell = async (box: HTMLElement | null) => { if (await onTell()) box?.focus({ preventScroll: true }); };
   return (
     <div data-job-line={j.quote} data-state={j.state} className="flex min-w-0 flex-col gap-1.5 text-[13px] leading-normal">
       <span className="flex min-w-0 items-baseline gap-2">
@@ -81,9 +102,13 @@ function Line({ j, alma, busy, rest, onTell }: { j: JobLine; alma: boolean; busy
         <span className={cn('min-w-0 [overflow-wrap:anywhere]', x.tone === 'bad' && 'text-bad')}>{x.text.trim()}</span>
       </span>
       {x.more && <span className="max-w-[760px] pl-4 text-[12.5px] text-sub [overflow-wrap:anywhere]">{x.more}</span>}
-      {j.state === 'given' && !j.why && (alma
-        ? <span className="pl-4 text-[12.5px] text-sub">Alma is on it.</span>
-        : <Btn disabled={!!busy || rest} onClick={onTell} className="ml-4 h-7 w-fit px-2.5 text-[12.5px] max-[760px]:h-9">{busy === 'tell' ? 'Telling her…' : 'Tell Alma again'}</Btn>)}
+      {open && !idle && <span className="pl-4 text-[12.5px] text-sub">Alma is on it.</span>}
+      {open && idle && (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-4">
+          <Btn disabled={!!busy || rest} onClick={(e) => void tell(e.currentTarget.closest<HTMLElement>('[data-job-box]'))} className="h-7 px-2.5 text-[12.5px] max-[760px]:h-9">{busy === 'tell' ? 'Telling her…' : 'Tell Alma again'}</Btn>
+          <span className="min-w-0 flex-[1_1_220px] text-[12.5px] text-sub">You can press this again: it is paid for once.</span>
+        </span>
+      )}
     </div>
   );
 }
@@ -123,7 +148,7 @@ function Price({ j, several, busy, pressed, rest, onAnswer }: { j: PaidJob; /** 
 
 export function WaitingArea({ view, busy, alma, said, onAnswer, onTell, onDismiss, children }: {
   view: WorkshopView; busy: Busy; /** Alma is at work in the thread. */ alma: boolean; /** What the last press answered, when that has to be read. */ said?: string;
-  onAnswer: (j: PaidJob, yes: boolean) => Promise<boolean>; onTell: (j: JobLine) => void; onDismiss: () => void; children?: React.ReactNode;
+  onAnswer: (j: PaidJob, yes: boolean) => Promise<boolean>; onTell: (j: JobLine) => Promise<boolean>; onDismiss: () => void; children?: React.ReactNode;
 }) {
   const { prices, answered, spent, cap } = view.jobs;
   // the card just answered: it keeps its place and height until the hold ends
@@ -179,7 +204,7 @@ export function WaitingArea({ view, busy, alma, said, onAnswer, onTell, onDismis
         if (price) return <Price key={key} j={price} several={prices.length > 1} busy={busy} pressed={pressed === key} rest={resting} onAnswer={(yes, box) => void answer(price, yes, box)} />;
         const mine = held?.j.card === key ? held : undefined;
         return (
-          <div key={key} ref={mine ? kept : undefined} tabIndex={-1} style={mine && { minHeight: mine.height }} className={cn(BOX, 'border-line outline-none', mine && 'border-edge-strong')}>
+          <div key={key} data-job-box={key} ref={mine ? kept : undefined} tabIndex={-1} style={mine && { minHeight: mine.height }} className={cn(BOX, 'border-line outline-none', mine && 'border-edge-strong')}>
             {line ? <Line j={line} alma={alma} busy={busy} rest={resting} onTell={() => onTell(line)} />
               : <span data-answered={mine?.yes ? 'yes' : 'no'} className="text-[13px] leading-normal">{mine?.yes ? 'You said yes. It is on its way.' : 'You said no. Nothing was paid, and this price is closed.'}</span>}
           </div>
