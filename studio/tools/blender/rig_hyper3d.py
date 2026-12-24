@@ -26,8 +26,9 @@ In this order (tools/blender/README.md, Import, Hyper3D):
      cast/<CID>-<name>/model/source/<CID>-hyper3d-rig-v<N>.glb (model_mesh: the rig with every clip) with its receipt
      beside it (each clip's action name in its "result", animations.*.action_id) and its spend.md row. A failed job
      leaves no file, so no version. It prints the import that makes the own rig: import_model.py --own, with --clip
-     <verb>=<action> for the verbs in the order sent against the actions in the order they came back (when as many came
-     back: the clip sheet shows them), at v<N>'s height. That import keeps v<N>'s provenance (the receipt names its
+     <verb>=<action> for each verb whose clip id came back as an action's name (Hyper3D's actions are named by their
+     ids, in its own order: #96's run gave them sorted), else the verbs in the order sent against the actions in the
+     order they came back (when as many came back: the clip sheet shows them), at v<N>'s height. That import keeps v<N>'s provenance (the receipt names its
      rig-in file) and takes rig.paid from the receipt; clip_check.py is its gate.
 Exit codes as tools/fal/fal.py's (0 ok, 1 refused or failed, 2 no such film, 3 waiting for the go, 4 no key, 5 still
 running at fal, 6 the fal balance is used up).
@@ -69,11 +70,17 @@ def blender(script, film, cid, *more):
                      '--cid', cid, *more])
 
 
-def import_cmd(film, cid, file, height, verbs, actions):
-    """import_model.py --own's command line for the rigged file: --clip verb=action for the verbs as sent against the
-    actions as they came back, when as many came back"""
-    paired = len(verbs) == len(actions) and all(isinstance(a, str) and a for a in actions)
-    clips = [f'--clip {v}={a}' for v, a in zip(verbs, actions)] if paired else []
+def import_cmd(film, cid, file, height, sent, actions):
+    """import_model.py --own's command line for the rigged file: --clip verb=action for each verb of sent ({verb: clip
+    id}) whose id came back as an action's name (Hyper3D names each action by its clip id, and gives them in its own
+    order); else, when as many came back, the verbs as sent against the actions as they came back"""
+    if all(i in actions for i in sent.values()):
+        pairs = sent.items()
+    elif len(sent) == len(actions) and all(isinstance(a, str) and a for a in actions):
+        pairs = zip(sent, actions)
+    else:
+        pairs = ()
+    clips = [f'--clip {v}={a}' for v, a in pairs]
     return blender('import_model.py', film, cid, '--source', file, '--height', f'{height:g}', '--own', *clips)
 
 
@@ -179,7 +186,7 @@ def run(film, qid, timeout=900):
     out = os.path.relpath(os.path.join(_folder(film, cid), 'model', 'source'), film)
     receipt = fal.run(film, qid, out, rigged_name(cid, n), timeout)[0]
     actions = (receipt.get('result') or {}).get(ACTIONS) or []
-    return receipt, import_cmd(os.path.relpath(film), cid, receipt['file'], float(rec['height']), list(q.get('clips') or {}),
+    return receipt, import_cmd(os.path.relpath(film), cid, receipt['file'], float(rec['height']), q.get('clips') or {},
                                actions)
 
 

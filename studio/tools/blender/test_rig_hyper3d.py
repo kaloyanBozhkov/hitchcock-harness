@@ -164,27 +164,29 @@ class Hyper3D(Fal):
         self.assertEqual(self.stand.submits, 0)
 
     def test_run_after_the_go_into_source_with_its_receipt(self):
-        self.assertEqual(self.quoted()[0], 0)
+        code, _, err = self.h3d('quote', self.film, '--cid', 'C02', '--template', 'quadruped', '--clip', f'walk={WALK}',
+                                '--clip', f'idle={IDLE}')                # Hyper3D gives the actions back in its own order
+        self.assertEqual((code, err), (0, ''))
         self.answer('GO-FAL-C02-rig-1', True)
         code, out, err = self.h3d('run', self.film, '--quote', 'C02-rig-1')
         self.assertEqual((code, err), (0, ''))
         self.assertEqual(self.stand.payloads, [{'geometry_file_format': 'glb', 'skinning_method': 'shell', 'in_place': True,
                                                 'model_url': self.stand.payloads[0]['model_url'], 'bone_template': 'quadruped',
-                                                'animation_presets': [IDLE, WALK]}])
+                                                'animation_presets': [WALK, IDLE]}])
         self.assertTrue(self.stand.payloads[0]['model_url'].startswith(self.stand.url + '/cdn/'))   # the uploaded rig-in file
         src = os.path.join(self.cast, 'model', 'source')
         self.assertEqual(sorted(os.listdir(src)), ['C02-h3-1-text-to-3d-1.glb', 'C02-hyper3d-rig-v1.fal.json',
                                                    'C02-hyper3d-rig-v1.glb'])
         rid = self.quote_file('C02-rig-1')['jobs'][0]['job_id']
         film = os.path.relpath(self.film, STUDIO)
-        self.assertEqual(out, f'C02-hyper3d-rig-v1.glb: fal.ai · Hyper3D rigging, job {rid}, clips {IDLE}-action, {WALK}-action\n'
+        self.assertEqual(out, f'C02-hyper3d-rig-v1.glb: fal.ai · Hyper3D rigging, job {rid}, clips {IDLE}, {WALK}\n'
                               f'next (on the Mac): .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- '
                               f'--film {film} --cid C02 --source C02-hyper3d-rig-v1.glb --height 0.6 --own '
-                              f'--clip idle={IDLE}-action --clip walk={WALK}-action\n')
+                              f'--clip walk={WALK} --clip idle={IDLE}\n')
         receipt = os.path.join(src, 'C02-hyper3d-rig-v1.fal.json')
         with open(receipt, encoding='utf-8') as fh:
             r = json.load(fh)
-        self.assertEqual((r['inputs'], r['result']), ([RIG_IN], {rig_hyper3d.ACTIONS: [f'{IDLE}-action', f'{WALK}-action']}))
+        self.assertEqual((r['inputs'], r['result']), ([RIG_IN], {rig_hyper3d.ACTIONS: [IDLE, WALK]}))
         paid = model.paid_from_receipt(receipt)
         self.assertEqual(paid, {'service': 'fal.ai · Hyper3D rigging', 'endpoint': H3D, 'job_id': rid,
                                 'cost': {'amount': 0.2, 'currency': 'USD'}})
@@ -193,22 +195,27 @@ class Hyper3D(Fal):
         rec = dict(v1, version=2, proportions=None, size={'length': 0.8, 'width': 0.3},
                    checks={'proportions': 'n/a', 'weights': 'not_run', 'mouth': 'not_run'},
                    rig={'kind': 'own', 'armature': 'C02-rig', 'root': 'Root', 'hold': None, 'paid': paid,
-                        'clips': {'idle': {'action': f'{IDLE}-action', 'loop': True}}})
+                        'clips': {'idle': {'action': IDLE, 'loop': True}}})
         self.assertEqual(model.problems(rec), [])
         rows = self.fal_rows()
         self.assertEqual(len(rows), 1)
         self.assertIn(f'| {rid} |', rows[0])
-        self.assertIn('| C02 rig v1 hyper3d | C02 Rex rig v1 · Hyper3D quadruped, clips idle, walk | go on GO-FAL-C02-rig-1 |', rows[0])
+        self.assertIn('| C02 rig v1 hyper3d | C02 Rex rig v1 · Hyper3D quadruped, clips walk, idle | go on GO-FAL-C02-rig-1 |', rows[0])
         self.assertEqual(len(self.stand.uploads), 1)
         self.assertEqual(self.h3d('run', self.film, '--quote', 'C02-rig-1')[0], 0)   # again: nothing sent again
         self.assertEqual(self.stand.submits, 1)
         code, _, err = self.quoted()
         self.assertTrue(code == 1 and err.startswith('v1 has its Hyper3D rig already'), err)
 
-    def test_clips_not_paired_when_fewer_came_back(self):
-        self.assertEqual(rig_hyper3d.import_cmd('f', 'C02', 'x.glb', 0.6, ['idle', 'walk'], ['Idle']),
-                         '.venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film f --cid C02 '
-                         '--source x.glb --height 0.6 --own')
+    def test_clips_paired_by_id_else_by_order(self):
+        cmd = '.venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film f --cid C02 --source x.glb --height 0.6 --own'
+        sent = {'idle': 'canine_000001', 'walk': 'canine_000007', 'run': 'canine_000002'}
+        got = ['canine_000001', 'canine_000002', 'canine_000007']             # as fal gave #96's run's: sorted
+        self.assertEqual(rig_hyper3d.import_cmd('f', 'C02', 'x.glb', 0.6, sent, got),
+                         cmd + ' --clip idle=canine_000001 --clip walk=canine_000007 --clip run=canine_000002')
+        self.assertEqual(rig_hyper3d.import_cmd('f', 'C02', 'x.glb', 0.6, sent, ['Idle', 'Run', 'Walk']),
+                         cmd + ' --clip idle=Idle --clip walk=Run --clip run=Walk')        # other names: as sent
+        self.assertEqual(rig_hyper3d.import_cmd('f', 'C02', 'x.glb', 0.6, sent, ['Idle']), cmd)   # fewer: no table
 
     def test_a_failed_job_leaves_no_file_and_no_version(self):
         self.stand.scenario['status'] = 'failed'

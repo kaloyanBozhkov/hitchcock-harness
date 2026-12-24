@@ -22,7 +22,7 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
     s.audio: the bytes a .mp3 or .wav file on the CDN serves (FILE_BYTES and its name otherwise). Every result has an
       audio file, duration_ms, custom_voice_id "standin-voice-<n>" and rig_task_id "standin-rig-<n>" (n: the job's
       place in s.payloads), beside the 3D models' keys and a picture's images list; a rigging job's animations, one
-      {action_id "<preset>-action", animation_glb} per animation_presets id it sent. hyper3d/rigging/animations answers
+      {action_id <the id>, animation_glb} per animation_presets id it sent, sorted by id (as fal gave them). hyper3d/rigging/animations answers
       STOCK, only its category's when the input names one.
 Standard library only."""
 import json, os, threading, urllib.parse, uuid
@@ -164,8 +164,8 @@ class StandIn:
                     sent = sent if isinstance(sent, dict) else {}
                     if eid == LISTS:
                         return self._send(200, {'animations': [a for a in STOCK if sent.get('category') in (None, a['category'])]})
-                    clips = [{'action_id': f'{p}-action', 'animation_glb': dict(f, url=f'{base}/cdn/{rid}-{p}.glb')}
-                             for p in sent.get('animation_presets') or []]
+                    clips = [{'action_id': p, 'animation_glb': dict(f, url=f'{base}/cdn/{rid}-{p}.glb')}
+                             for p in sorted(sent.get('animation_presets') or [])]
                     return self._send(200, {'model_mesh': f, 'model_glb': f, 'rigged_character_glb': f,
                                             'model_urls': {'glb': f}, 'task_id': 't1', 'rig_task_id': f'standin-rig-{n}', 'audio': audio, 'images': [picture],
                                             'duration_ms': 1200, 'custom_voice_id': f'standin-voice-{n}', 'animations': clips})
