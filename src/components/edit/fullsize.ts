@@ -44,6 +44,9 @@ export interface FullInfo {
   /** Each take's own size, judged by the file's real picture (a probe), by the clip's src (a take
    *  made at 1920x1080 can land as "…-480p.mp4"). Only the takes named "…-480p" are here. */
   sizes?: Record<string, ResClass>;
+  /** The clips' files whose take Blender rendered (server/films/read/blenderTakes.ts): such a take is never upscaled or
+   *  redone in Seedance, it is rendered again in Blender. Absent when the cut has none. */
+  blender?: string[];
 }
 
 // ---- a file's size class, by its real picture, not its name (a take made at full size can carry a -480p name)
@@ -70,6 +73,11 @@ export const madeFull = (info: Pick<FullInfo, 'sizes'> | undefined, src: string)
  *  itself. A take that is both (a full-size "…-480p" with a "…-1080p" copy beside it) is one take, counted once. */
 export const hasOwnFull = (info: Pick<FullInfo, 'takes' | 'sizes'> | undefined, src: string): boolean =>
   !!info?.takes[src] || madeFull(info, src);
+/** A take Blender rendered: no paid full-size job is ever offered for it. */
+export const madeInBlender = (info: Pick<FullInfo, 'blender'> | undefined, src: string): boolean => !!info?.blender?.includes(src);
+/** A Blender take at full size: its own file, whatever its name, or a full-size file beside it. */
+export const blenderFull = (info: Pick<FullInfo, 'takes' | 'sizes' | 'originals'>, src: string): boolean =>
+  hasOwnFull(info, src) || !!info.originals?.[src];
 
 // ---- a full-size file that lands while a page is open (it once needed a reload to show). The server listed a take's "…-1080p.mp4" the moment it existed, still being written
 // (48 bytes, no index yet): the page put it in the player, the browser could not read it and the 1080p view fell back
@@ -114,8 +122,9 @@ export function hasFull(info: FullInfo | undefined): boolean {
 export type PieceKind = 'take' | 'upscaled' | 'original' | 'base' | 'small';
 /** A stretch of the timeline [from, to) in frames, played from `src` starting at `t0` seconds, `rate` seconds of file
  *  per second of film. `drawn`: the player and the master draw the clip's mirror and fades over it (a file of the
- *  clip's own). `fades`: a base piece over which the clip's fades are drawn (a fade the base does not have). */
-export interface Piece { from: number; to: number; src: string; t0: number; rate: number; kind: PieceKind; clip: TimelineClip; drawn: boolean; fades?: boolean; label: string }
+ *  clip's own). `fades`: a base piece over which the clip's fades are drawn (a fade the base does not have).
+ *  `blender`: the clip's take was rendered in Blender. */
+export interface Piece { from: number; to: number; src: string; t0: number; rate: number; kind: PieceKind; clip: TimelineClip; drawn: boolean; fades?: boolean; label: string; blender?: true }
 
 const vn = (v: string) => Number(/\d+/.exec(v)?.[0] ?? 0);
 
@@ -261,10 +270,11 @@ export function picturePieces(tl: Timeline, info?: FullInfo, base?: { b: FullBas
   const bLooks = base ? pictureLooks(base.tl, Math.max(0, ...bsegs.map((s) => s.to))) : [];
   for (const seg of segs) {
     const c = seg.clip, sp = speedOf(c), src = c.src ?? '';
+    const bl = madeInBlender(info, src) ? { blender: true as const } : {};
     const sAt = (f: number) => c.in + ((f - frameOf(c.at, fps)) * sp) / fps;
-    const small = (from: number, to: number): Piece => ({ from, to, src, t0: sAt(from), rate: sp, kind: 'small', clip: c, drawn: true, label: 'not upscaled' });
-    const own = (kind: PieceKind, file: string, label: string): Piece => ({ from: seg.from, to: seg.to, src: file, t0: sAt(seg.from), rate: sp, kind, clip: c, drawn: true, label });
-    if (info?.takes[src]) { push(own('take', info.takes[src], 'Seedance')); continue; }
+    const small = (from: number, to: number): Piece => ({ from, to, src, t0: sAt(from), rate: sp, kind: 'small', clip: c, drawn: true, label: bl.blender ? 'render again in Blender' : 'not upscaled', ...bl });
+    const own = (kind: PieceKind, file: string, label: string): Piece => ({ from: seg.from, to: seg.to, src: file, t0: sAt(seg.from), rate: sp, kind, clip: c, drawn: true, label, ...bl });
+    if (info?.takes[src]) { push(own('take', info.takes[src], bl.blender ? 'Blender' : 'Seedance')); continue; }
     if (info?.upscaled?.[src]) { push(own('upscaled', info.upscaled[src], 'upscaled take')); continue; }
     if (info?.originals?.[src]) { push(own('original', info.originals[src], 'original')); continue; }
     if (!base) { push(small(seg.from, seg.to)); continue; }
@@ -302,7 +312,7 @@ export function picturePieces(tl: Timeline, info?: FullInfo, base?: { b: FullBas
         let r1 = r0 + 1;
         while (r1 < k.b && state(r1) === st) r1++;
         if (st === 'none') push(small(r0, r1));
-        else push({ from: r0, to: r1, src: base.b.path, t0: k.t0 + ((r0 - k.a) / fps) * k.rate, rate: k.rate, kind: 'base', clip: c, drawn: false, ...(st === 'fade' ? { fades: true } : {}), label: base.b.label });
+        else push({ from: r0, to: r1, src: base.b.path, t0: k.t0 + ((r0 - k.a) / fps) * k.rate, rate: k.rate, kind: 'base', clip: c, drawn: false, ...(st === 'fade' ? { fades: true } : {}), label: base.b.label, ...bl });
         r0 = r1;
       }
       at = k.b;

@@ -17,7 +17,7 @@ import { useUIActions } from '@/components/data/ui';
 import { liveMarks, markOf, marksLabel, marksText, refreshMarks, shotLabel, type CutTake, type SeedanceMark } from './marks';
 import { lenF, startF } from './model';
 import { sceneOf, shotNo, type BySrc } from './shots';
-import { hasOwnFull, madeFull, type FullInfo, type Piece } from './fullsize';
+import { blenderFull, hasOwnFull, madeFull, madeInBlender, type FullInfo, type Piece } from './fullsize';
 import { forgetGet, gotJson, keptGet } from '@/components/lib/sharedGet';
 
 type Cut = { takes: CutTake[]; version: string; fps: number };
@@ -112,8 +112,15 @@ export function SeedanceMarksLink({ film, seedance, takes, version, fps }: { fil
 }
 
 export interface CheckShot { clip: TimelineClip; from: number; len: number; at: string; scene?: string; n?: number; still: string; kind: Piece['kind']; label: string }
-/** `own`: the take needs no redo (its own full-size file, or full size itself); `full`: made at full size itself. */
-export interface CheckTake { src: string; name: string; shots: CheckShot[]; own: boolean; full?: boolean }
+/** `own`: the take needs no redo (its own full-size file, or full size itself); `full`: made at full size itself;
+ *  `blender`: rendered in Blender, so it is rendered again there and never sent to Seedance or the upscaler. */
+export interface CheckTake { src: string; name: string; shots: CheckShot[]; own: boolean; full?: boolean; blender?: boolean }
+/** The takes Higgsfield can make full size: every one but Blender's. */
+export const paidTakes = (takes: CheckTake[]): CheckTake[] => takes.filter((t) => !t.blender);
+/** The Blender takes that are not full size. */
+export const blenderLeft = (takes: CheckTake[]): CheckTake[] => takes.filter((t) => t.blender && !t.own);
+/** Whether Blender rendered every take. */
+export const allBlender = (takes: CheckTake[]): boolean => takes.length > 0 && takes.every((t) => t.blender);
 
 /** The film's shots in film order, each with a still from its full-size picture, grouped by take in the order the
  *  takes first appear. */
@@ -134,7 +141,8 @@ export function checkTakes(tl: Timeline, pieces: Piece[], by: BySrc, names: Map<
   const takes = new Map<string, CheckTake>();
   for (const s of shots) {
     const src = s.clip.src ?? '';
-    if (!takes.has(src)) takes.set(src, { src, name: names.get(src) ?? s.clip.takeRef?.take ?? src.split('/').pop() ?? src, shots: [], own: hasOwnFull(info, src), ...(madeFull(info, src) ? { full: true } : {}) });
+    const blender = madeInBlender(info, src);
+    if (!takes.has(src)) takes.set(src, { src, name: names.get(src) ?? s.clip.takeRef?.take ?? src.split('/').pop() ?? src, shots: [], own: blender ? blenderFull(info, src) : hasOwnFull(info, src), ...(madeFull(info, src) || (blender && info.originals?.[src] === src) ? { full: true } : {}), ...(blender ? { blender } : {}) });
     takes.get(src)!.shots.push(s);
   }
   return { shots, takes: [...takes.values()] };
@@ -153,12 +161,16 @@ export function seedanceAsk(takes: CheckTake[], version: string, tc: (s: number)
 export function upscaleAsk(takes: CheckTake[], version: string, tc: (s: number) => string, fps: number): string {
   return `Upscale these takes on Higgsfield for cut ${version}, each whole take so later trims stay covered; these shots play at 480p in the 1080p view:\n${takeLines(takes, tc, fps, (s) => s.kind === 'small')}\n`;
 }
+export function blenderAsk(takes: CheckTake[], version: string, tc: (s: number) => string, fps: number): string {
+  return `Render these takes again in Blender at full size (1080p) for cut ${version}, on this computer, no credits:\n${takeLines(takes, tc, fps)}\n`;
+}
 
-/** The slim bar over the lower panel in the 1080p view: how much of the film is full size, the two requests (Seedance 2.5
- *  first, the Higgsfield upscale second), the keys. */
-export function FullBar({ shots, takes, marks, onUpscale, onSeedance }: { shots: CheckShot[]; takes: CheckTake[]; marks: Set<string>; onUpscale: () => void; onSeedance: () => void }) {
+/** The slim bar over the lower panel in the 1080p view: how much of the film is full size, the requests (Seedance 2.5
+ *  first, the Higgsfield upscale second, Blender's takes to Blender), the keys. */
+export function FullBar({ shots, takes, marks, onUpscale, onSeedance, onBlender }: { shots: CheckShot[]; takes: CheckTake[]; marks: Set<string>; onUpscale: () => void; onSeedance: () => void; onBlender: () => void }) {
   const small = shots.filter((s) => s.kind === 'small').length;
   const marked = takes.filter((t) => marks.has(t.src));
+  const paid = paidTakes(takes).some((t) => t.shots.some((s) => s.kind === 'small'));
   const n = marked.reduce((k, t) => k + t.shots.length, 0);
   const btn = 'inline-flex h-7 cursor-pointer items-center rounded-lg border px-2.5 text-[12px] font-medium transition-colors duration-200';
   return (
@@ -166,7 +178,8 @@ export function FullBar({ shots, takes, marks, onUpscale, onSeedance }: { shots:
       <span><span className="text-ink">Full size</span> · {shots.length - small} of {shots.length} shots{small ? <span className="text-warn"> · {small} at 480p</span> : ''}</span>
       {marked.length > 0 && <span className="text-warn">· {marked.length} {marked.length === 1 ? 'take' : 'takes'} marked for Seedance 2.5 · {n} {n === 1 ? 'shot' : 'shots'} will be replaced</span>}
       {marked.length > 0 && <button type="button" onClick={onSeedance} className={cn(btn, 'border-warn/70 text-warn hover:bg-warn/10')}>Ask Alma for 1080p in Seedance 2.5</button>}
-      {small > 0 && <button type="button" onClick={onUpscale} className={cn(btn, 'border-edge-strong text-ink hover:bg-raised')}>Upscale on Higgsfield</button>}
+      {paid && <button type="button" onClick={onUpscale} className={cn(btn, 'border-edge-strong text-ink hover:bg-raised')}>Upscale on Higgsfield</button>}
+      {blenderLeft(takes).length > 0 && <button type="button" onClick={onBlender} className={cn(btn, 'border-edge-strong text-ink hover:bg-raised')}>Render again in Blender</button>}
       <span className="ml-auto font-mono text-[11px] text-mute">↑ ↓ shot by shot · hold C to see the 480p</span>
     </div>
   );
@@ -176,11 +189,13 @@ export function UpscaleCheck({ tl, takes, shots, marks, onToggle, frame, fps, la
   tl: Timeline; takes: CheckTake[]; shots: CheckShot[]; marks: Set<string>; onToggle: (src: string) => void; frame: number; fps: number; label: string;
   onPlay: (s: CheckShot) => void;
 }) {
+  const blender = allBlender(takes);
   const cur = shots.find((s) => s.from <= frame && s.from + s.len > frame);
   return (
     <section aria-label="Checking the 1080p" className="flex min-w-0 flex-col gap-3 duration-300 animate-in fade-in-0">
       <span className="text-[12.5px] leading-normal text-sub">
-        Each take of cut {tl.version}, with its shots at full size. Click a shot to watch it. If a take did not come out well with {label}, mark it to redo in Seedance: every shot from that take is replaced.
+        Each take of cut {tl.version}, with its shots at full size. Click a shot to watch it. {blender ? 'A take that is not full size is rendered again in Blender, with no credits.'
+          : `If a take did not come out well with ${label}, mark it to redo in Seedance: every shot from that take is replaced.${takes.some((t) => t.blender) ? ' A Blender take is rendered again in Blender instead.' : ''}`}
       </span>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {takes.map((t) => {
@@ -193,7 +208,9 @@ export function UpscaleCheck({ tl, takes, shots, marks, onToggle, frame, fps, la
                   <span className="truncate font-mono text-[11px] text-mute">{t.src.split('/').pop()}</span>
                 </span>
                 {t.own ? (
-                  <span className="text-[12px] text-sub">{t.full ? '1080p · made at full size' : 'Seedance · its own full-size file'}</span>
+                  <span className="text-[12px] text-sub">{t.full ? '1080p · made at full size' : `${t.blender ? 'Blender' : 'Seedance'} · its own full-size file`}</span>
+                ) : t.blender ? (
+                  <span className="text-[12px] text-warn">Not full size · render again in Blender</span>
                 ) : (
                   <button type="button" role="switch" aria-checked={on} onClick={() => onToggle(t.src)}
                     className={cn('inline-flex h-7 cursor-pointer items-center gap-2 rounded-[14px] border px-2.5 text-[12px] transition-colors duration-200', on ? 'border-warn text-warn' : 'border-edge-strong text-sub hover:text-ink')}>
@@ -206,7 +223,7 @@ export function UpscaleCheck({ tl, takes, shots, marks, onToggle, frame, fps, la
               </div>
               <div className="flex flex-wrap gap-2">
                 {t.shots.map((s) => (
-                  <button key={s.clip.id} type="button" data-shot={s.clip.id} onClick={() => onPlay(s)} title={`${shotName(s)} · ${secs(s.len, fps)} · ${s.kind === 'small' ? '480p · not upscaled' : s.label}`}
+                  <button key={s.clip.id} type="button" data-shot={s.clip.id} onClick={() => onPlay(s)} title={`${shotName(s)} · ${secs(s.len, fps)} · ${s.kind === 'small' ? `480p · ${s.label}` : s.label}`}
                     className={cn('flex w-[84px] [[data-frame=wide]_&]:w-[132px] cursor-pointer flex-col gap-1 rounded-[7px] border bg-transparent p-1 text-left transition-colors duration-200',
                       cur?.clip.id === s.clip.id ? 'border-ink' : on ? 'border-dashed border-warn' : 'border-edge hover:border-sub')}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- a WebP still from /api/media */}

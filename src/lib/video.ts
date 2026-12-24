@@ -52,6 +52,10 @@ export const voicesOnFal = (s: { video?: FilmVideo; voices?: VoicesRoute }): boo
 /** The film's route: its brief's, else Higgsfield (a new object each time). */
 export const filmVideo = (state: { video?: FilmVideo }): FilmVideo => state.video ?? { backend: DEFAULT_VIDEO.backend, scenes: {} };
 
+/** Whether a film has anything on Blender: the film's own route, or one scene's. */
+export const hasBlender = (video: FilmVideo | undefined): boolean =>
+  !!video && (video.backend === 'blender' || Object.values(video.scenes).some((s) => s.backend === 'blender'));
+
 /** The style as written: the rest of the line, without its spaces and one full stop at the end. */
 function styleWords(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined;

@@ -9,7 +9,7 @@
 // The same read says which threads are on Blender for the default model (model.ts), with the guard on or off.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
-import { briefVideo } from '../../lib/video';
+import { briefVideo, hasBlender } from '../../lib/video';
 import { harnessConfig, studioDir } from '../config';
 import { filmFolder } from '../films/folder';
 
@@ -43,7 +43,7 @@ export async function blenderRoots(film: string, deps: RootsDeps = {}): Promise<
   const folder = await (deps.folder ?? filmFolder)(film);
   const brief = folder ? await (deps.readBrief ?? readBriefMd)(folder) : undefined;
   const video = brief === undefined ? undefined : briefVideo(brief);
-  if (!folder || !video || (video.backend !== 'blender' && !Object.values(video.scenes).some((s) => s.backend === 'blender'))) return undefined;
+  if (!folder || !hasBlender(video)) return undefined;
   return [path.join(folder, 'blender'), path.join(folder, 'cast', '*', 'model'), ...shared];
 }
 

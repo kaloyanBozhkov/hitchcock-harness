@@ -225,8 +225,9 @@ export function subsCounts(tl: Pick<Timeline, 'tracks'>, cues: (c: TimelineClip)
 
 /** The shots of the cut and how many have a full-size picture (the 1080p view's pieces, fullsize.ts picturePieces): a
  *  shot is a picture clip; it is full size when no frame of it is scaled up from 480p. And the takes marked to redo in
- *  Seedance among the cut's shots, with how many shots they are. */
-export function fullCounts(pieces: { kind: string; clip: Pick<TimelineClip, 'id' | 'src'> }[], marks: Set<string>): { shots: number; full: number; takes: number; markedShots: number } {
+ *  Seedance among the cut's shots, with how many shots they are. `blender`: every shot not full size is Blender's, so
+ *  what is left is rendered again there, not asked of Seedance. */
+export function fullCounts(pieces: { kind: string; clip: Pick<TimelineClip, 'id' | 'src'>; blender?: true }[], marks: Set<string>): { shots: number; full: number; takes: number; markedShots: number; blender?: true } {
   const small = new Map<string, boolean>();
   const src = new Map<string, string>();
   for (const p of pieces) {
@@ -236,7 +237,8 @@ export function fullCounts(pieces: { kind: string; clip: Pick<TimelineClip, 'id'
   const marked = new Set<string>();
   let markedShots = 0;
   for (const s of src.values()) if (marks.has(s)) { marked.add(s); markedShots++; }
-  return { shots: small.size, full: [...small.values()].filter((x) => !x).length, takes: marked.size, markedShots };
+  const left = pieces.filter((p) => p.kind === 'small');
+  return { shots: small.size, full: [...small.values()].filter((x) => !x).length, takes: marked.size, markedShots, ...(left.length && left.every((p) => p.blender) ? { blender: true as const } : {}) };
 }
 
 // ---- the seven steps
@@ -264,7 +266,7 @@ export type LeftDo =
   | { kind: 'tick'; tick: TickId }
   | { kind: 'start' }                   // the playhead to the start of the film
   | { kind: 'upscale' }                 // the Upscale tab, in the 1080p view
-  | { kind: 'upscaled' }                  // no full-size picture at all: the Seedance 2.5 ask in Alma's box
+  | { kind: 'upscaled' }                  // no full-size picture at all: the Seedance 2.5 ask in Alma's box (Blender takes: to render them again)
   | { kind: 'sound' }                   // the sound tracks' first clip selected, the playhead to the start
   | { kind: 'subs' }                    // the Subtitles track scrolled to, its first line selected
   | { kind: 'subs-ask' }                // the existing "Create subtitles" ask
@@ -320,7 +322,7 @@ export interface LeftInput {
   approved?: { version: string; card?: string };
   /** fullCounts of the current version; undefined while the full-size pictures are read. `has`: any full-size
    *  picture exists (the 1080p view can be opened). */
-  full?: { shots: number; full: number; takes: number; markedShots: number; has: boolean };
+  full?: ReturnType<typeof fullCounts> & { has: boolean };
   sound: { music: number; effects: number };
   subs: { lines: number; srt: number; unread: number };
   /** The master of the current version as the page follows it, and the newest master of any version. `stale`: why
@@ -427,7 +429,7 @@ export function whatIsLeft(i: LeftInput): LeftView {
     const head = !f.shots ? 'no shots in the cut' : f.full === f.shots ? `all ${plural(f.shots, 'shot')} full size` : `${f.full} of ${plural(f.shots, 'shot')} full size`;
     const marks = f.takes ? ` · ${plural(f.takes, 'take')} to redo in Seedance, which is ${plural(f.markedShots, 'shot')}` : '';
     drafts.push({ id: 'full', done: f.shots > 0 && f.full === f.shots && f.takes === 0, facts: head + marks, row: go,
-      act: { label: f.has ? 'Go through them' : 'Ask Alma for 1080p in Seedance 2.5', do: go } });
+      act: { label: f.has ? 'Go through them' : f.blender ? 'Ask Alma to render them again in Blender' : 'Ask Alma for 1080p in Seedance 2.5', do: go } });
   }
 
   // 3. sound and music: only the user knows it was listened through

@@ -6,6 +6,12 @@
 import path from 'node:path';
 import type { FilmStateX } from '../state';
 import { probe } from '../../edit/probe';
+import { readFullSize } from '../../edit/fullsize';
+import { filmTarget } from '../../actions/film';
+import { blenderFull, hasOwnFull, videoLayout } from '@/components/edit/fullsize';
+import { takeFile } from '@/components/edit/shots';
+import { hasBlender, videoOf } from '@/lib/video';
+import { blenderTakes, isTakeFile } from './blenderTakes';
 import { abs, asRecord, asNumber, asString, list, natCmp, readJson, readText, VIDEO_RE, Warnings, type FilmCtx } from '../util';
 import { fileFact, findFact, findFacts, reviewSections, sentences, spendRows, srtFacts, type RecordFact, type RecordSource, type ReviewSection, type SpendRow } from './record';
 
@@ -33,6 +39,9 @@ export interface SrtFact extends FileFact {
 }
 
 export interface MasterCheck { label: string; state: 'ok' | 'flag' | 'confirm' | 'unknown'; text: string; from?: string }
+
+/** A take of the cut and whether it is full size already; before there is a cut, a scene (its takes are not known). */
+export interface FinishTake { name: string; full?: boolean }
 
 export interface FinishInfo {
   film: string;
@@ -68,6 +77,10 @@ export interface FinishInfo {
     flags: RecordFact[];
   };
   checks: MasterCheck[];
+  /** What makes the cut's takes, only when Blender made one of them (before a cut: when a scene is on Blender): those
+   *  are full size as rendered and never go to a paid 1080p job; `higgsfield` holds the others. Absent on a Higgsfield
+   *  film, whose page is as it always was. */
+  video?: { blender: FinishTake[]; higgsfield: FinishTake[] };
   warnings: string[];
 }
 
@@ -107,12 +120,36 @@ function timelineFrames(s: FilmStateX): number | undefined {
   return end ? Math.round(end * tl.fps) : undefined;
 }
 
+/** FinishInfo.video: the takes the cut shows (muted clips and title cards left out), by what made them. */
+async function readVideo(s: FilmStateX): Promise<FinishInfo['video']> {
+  const tl = s.cut?.current;
+  const clips = tl ? videoLayout(tl).flatMap((l) => l.clips.map((p) => p.c)).filter((c) => isTakeFile(takeFile(c))) : [];
+  if (!clips.length) {
+    if (!hasBlender(s.video)) return undefined;
+    const on = (backend: string) => s.scenes.filter((x) => videoOf(s, x.id).backend === backend).map((x) => ({ name: x.id }));
+    const blender = on('blender'), higgsfield = on('higgsfield');
+    return blender.length || !higgsfield.length ? { blender, higgsfield } : undefined;
+  }
+  const film = await filmTarget(s.film.slug, s.film.repo);
+  if (!film) return undefined;
+  const rendered = await blenderTakes(film, clips.map((c) => takeFile(c)!));
+  if (!rendered.size) return undefined;
+  const info = await readFullSize(film);
+  const out = { blender: new Map<string, FinishTake>(), higgsfield: new Map<string, FinishTake>() };
+  for (const c of clips) {
+    const take = takeFile(c)!, mine = rendered.has(take);
+    const full = mine ? blenderFull(info, c.src!) : hasOwnFull(info, c.src!) || !!info.upscaled?.[c.src!];
+    out[mine ? 'blender' : 'higgsfield'].set(take, { name: path.basename(take).replace(/(-\d+p)?\.[^.]+$/, '').replace(/-take(?=\d)/, ' take '), full });
+  }
+  return { blender: [...out.blender.values()], higgsfield: [...out.higgsfield.values()] };
+}
+
 export async function readFinish(s: FilmStateX): Promise<FinishInfo> {
   const warn = new Warnings();
   const ctx: FilmCtx = { dir: s.film.folder, warn };
   const slug = s.film.slug;
   const fps = s.cut?.fps ?? 24;
-  const [rows, secs] = await Promise.all([spendRows(ctx), reviewSections(ctx)]);
+  const [rows, secs, video] = await Promise.all([spendRows(ctx), reviewSections(ctx), readVideo(s)]);
   const newestRows = [...rows].sort((a, b) => natCmp(b.date, a.date) || b.line - a.line);
   // the record, newest first: spend rows, then the review sections (both carry dates)
   const sources = [...newestRows.map(spendSource), ...secs.map(reviewSource)].sort((a, b) => natCmp(b.date ?? '', a.date ?? ''));
@@ -336,6 +373,7 @@ export async function readFinish(s: FilmStateX): Promise<FinishInfo> {
       flags: capFlags,
     },
     checks: checksOut,
+    ...(video ? { video } : {}),
     warnings: warn.list,
   };
 }

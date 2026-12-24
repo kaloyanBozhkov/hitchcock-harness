@@ -1,7 +1,8 @@
 'use client';
 // Finish (stage 10): the 1080p path, the sharpness A/B, the music in the master, the captions and the checks on the
 // master. design/boards/Finish.dc.html. Read-only: every action puts a message in the composer for Alma
-// (1080p runs only on the user's word, per action). Data: the film state plus GET /api/films/[film]/finish.
+// (1080p runs only on the user's word, per action). A take Blender made is never offered a paid job (finishVideo.ts).
+// Data: the film state plus GET /api/films/[film]/finish.
 import Link from 'next/link';
 import type { FinishInfo, MasterCheck, SrtFact } from '@/server/films/read/finish';
 import { usePage } from '@/components/data/ui';
@@ -20,6 +21,9 @@ import { Feed, ShownLink } from '@/components/feed/Feed';
 import { StepRunning } from '@/components/flow/RunningNow';
 import { FullCutLink } from '@/components/media/MasterPlayer';
 import { StepIntro } from '@/components/intro/StepIntro';
+import { FINISH_BLENDER } from '@/components/intro/intros';
+import { namerOf } from '@/components/data/sceneNames';
+import { finishPlan } from './finishVideo';
 import { aspectStyle, isWide } from '@/lib/frame';
 import { refData } from '@/components/lib/refPick';
 
@@ -31,7 +35,7 @@ export function FinishPage() {
   usePage(state && f ? `stage 10 · ${master ? `1080p master ${f.cut?.render ? `of ${f.cut.render}` : ''}`.trim() : '1080p not run'}${f.captions.srts.length ? ' · captions' : ''}` : undefined,
     'Ask about the 1080p, the music or the captions…',
     [f?.sharpness && !f.sharpness.applied ? 'Use soft for the kit' : '', f?.music.peak ? 'Leave the peak' : ''].filter(Boolean),
-    ['What did the 1080p cost?', 'Which captions went out?']);
+    [f?.video && !f.video.higgsfield.length ? '' : 'What did the 1080p cost?', 'Which captions went out?'].filter(Boolean));
   if (!state || !f) return <Loading error={error ?? ferr} />;
 
   const fps = f.fps;
@@ -46,6 +50,11 @@ export function FinishPage() {
   const burned = f.captions.srts.find((x) => x.role === 'burned' && x.current);
   // on a film that went out the page is a record: the buttons that start a job, and the facts still to confirm, go quiet (the composer is always there to ask)
   const settled = state.film.status === 'delivered';
+  const plan = finishPlan(f.video, cutV, settled);
+  const allBlender = plan.kind === 'blender';
+  const shown = namerOf(state.sceneNames).text;
+  // Render master is on the Edit page, which on the phone has no button for it: there the ask goes in Alma's box
+  const toMaster = !settled && plan.master && state.cut?.current ? plan.master : undefined;
   // the kit's own captioned files; variants kept beside them are finished films, listed on Release
   const kitCaptioned = f.captions.captioned.filter((c) => /final-captioned(-480p)?\.[a-z0-9]+$/i.test(c.path));
   const captioned = kitCaptioned.length ? kitCaptioned : f.captions.captioned;
@@ -59,9 +68,9 @@ export function FinishPage() {
         actions={<ShownLink places={['finish']} />} />
       <PageBody wide>
         <StageTitle kicker="Stage 10 · Finish and 1080p" title="Finish"
-          sub={`The 1080p master and the captions of ${f.cut?.render ?? cutV}, with the music that is in it.${settled ? '' : ' 1080p runs only on your word, per action.'}`}
+          sub={`The 1080p master and the captions of ${f.cut?.render ?? cutV}, with the music that is in it.${settled ? '' : allBlender ? ' Blender’s takes cost no credits to finish.' : ' 1080p runs only on your word, per action.'}`}
           right={<QCChip spec={qcSpec('captions')} targets={{ target: FILM_TARGET, label: 'captions', entry: qcEntry(state, 'captions', FILM_TARGET), ready: f.captions.srts.length > 0, waitsFor: f.captions.srts.length ? 'the caption file against the spoken lines' : 'the captions' }} />} />
-        <StepIntro step="finish" />
+        <StepIntro step="finish" say={plan.kind === 'higgsfield' ? undefined : FINISH_BLENDER[plan.kind]} />
         <StepRunning step="finish" />
 
         {/* ---- the 1080p cut, first: what exists, and the way into the timeline's 1080p view (ASKS 37) */}
@@ -70,29 +79,37 @@ export function FinishPage() {
         <div className="grid grid-cols-3 items-start gap-4 max-[1380px]:grid-cols-2 max-[1080px]:grid-cols-1">
           {/* ---- 1080p */}
           <Card>
-            <PanelHead title="1080p" sub={settled ? 'Seedance 2.5' : 'Seedance 2.5 · per take, on your word'}
-              right={<QCChip spec={qcSpec('frames')} targets={{ target: FILM_TARGET, label: 'frames', entry: qcEntry(state, 'frames', FILM_TARGET), ready: !!master, waitsFor: master ? 'frames of the 1080p master beside the 480p' : 'the 1080p master' }} />} />
+            <PanelHead title="1080p" sub={plan.sub}
+              right={<QCChip spec={qcSpec('frames')} targets={{ target: FILM_TARGET, label: 'frames', entry: qcEntry(state, 'frames', FILM_TARGET), ready: !!master, waitsFor: master ? (allBlender ? 'frames of the 1080p master' : 'frames of the 1080p master beside the 480p') : 'the 1080p master' }} />} />
             <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
               <SubLabel>{settled ? 'The run' : 'Next run'}</SubLabel>
               {/* the setup default: each take finalized at 1080p in Seedance 2.5 (…-1080p.mp4 beside its 480p) */}
               {!settled && <div className="flex flex-col gap-2">
-                <div className="flex items-start gap-2.5 rounded-lg border border-sub bg-raised px-3 py-2.5 text-left">
-                  <span aria-hidden="true" className="mt-[3px] flex size-3.5 flex-none items-center justify-center rounded-full border border-ink"><span className="size-1.5 rounded-full bg-ink" /></span>
-                  <span className="flex flex-col gap-0.5"><span className="text-[13px] font-medium">Seedance 2.5</span><span className="text-[12px] text-sub">per take, on your word</span></span>
-                </div>
+                {!allBlender && <Route name="Seedance 2.5" line={plan.paid.length ? `${shown(plan.paid.join(', '))} · per take, on your word` : plan.kind === 'mixed' ? 'every take full size' : 'per take, on your word'} />}
+                {plan.blender && <Route name="Blender" line={plan.blender} />}
               </div>}
-              {f.upscale.lastRun && (
+              {!settled && plan.redo.map((n) => <KV key={n} k={shown(n)}><span className="text-warn">render again in Blender</span></KV>)}
+              {!allBlender && f.upscale.lastRun && (
                 <p className="m-0 text-[12.5px] leading-normal text-sub">
                   {settled ? '' : 'Last run: '}{f.upscale.lastRun.service ?? 'Higgsfield upscale'} · {fmtDate(f.upscale.lastRun.date)} · {f.upscale.segments.length ? `${f.upscale.segments.length} segments, ` : ''}{f.upscale.source?.frames ? `${Math.round(f.upscale.source.frames / fps)} s, ` : ''}{f.upscale.lastRun.cost ?? ''}
                 </p>
               )}
-              {!settled && <Btn primary={!master} className="h-auto min-h-8 self-start whitespace-normal py-1.5 text-left" onClick={() => ui.command({ id: 'finish:1080', label: `Make the 1080p · ${cutV}` }, `Make the 1080p of ${cutV} with Seedance 2.5: finalize each take at 1080p, then render the master.`)}>
+              {!settled && plan.make && <Btn primary={!master} className="h-auto min-h-8 self-start whitespace-normal py-1.5 text-left" onClick={() => ui.command({ id: plan.make!.id, label: plan.make!.label }, plan.make!.text)}>
                 {master ? `Render ${cutV} again` : `Render the 1080p master of ${cutV}`}
               </Btn>}
+              {!settled && plan.again && <Btn primary={!master && !plan.make} className="h-auto min-h-8 self-start whitespace-normal py-1.5 text-left" onClick={() => ui.command({ id: plan.again!.id, label: plan.again!.label }, plan.again!.text)}>
+                Ask Alma to render {plan.redo.length === 1 ? 'it' : 'them'} again in Blender
+              </Btn>}
+              {toMaster && <>
+                <Link href={`${base}/edit?tab=renders`} className={cn('inline-flex h-8 items-center gap-1 self-start rounded-lg px-3 text-[13px] font-medium no-underline max-[760px]:hidden', master ? 'border border-edge-strong text-ink hover:bg-raised' : 'bg-ink text-bg hover:bg-ink-3')}>
+                  Render master on the Edit page<IconChevronRight size={13} />
+                </Link>
+                <Btn primary={!master} className="hidden h-auto min-h-8 self-start whitespace-normal py-1.5 text-left max-[760px]:inline-flex" onClick={() => ui.command({ id: toMaster.id, label: toMaster.label }, toMaster.text)}>Ask Alma to render the master</Btn>
+              </>}
             </div>
 
             {/* the path the last run took: split → upscale → fill and crop → join */}
-            {f.upscale.segments.length > 0 && (
+            {!allBlender && f.upscale.segments.length > 0 && (
               <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
                 <SubLabel right="video/1080/">The path</SubLabel>
                 <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-[12.5px]">
@@ -135,7 +152,7 @@ export function FinishPage() {
                 <span className="break-all font-mono text-[11px] text-mute">{master.path}</span>
               </div>
             ) : (
-              <p className="m-0 border-b border-line px-4 py-3 text-[12.5px] leading-normal text-sub">No 1080p master yet. It waits for your word on {cutV}; the frames QC runs on it once it lands.</p>
+              <p className="m-0 border-b border-line px-4 py-3 text-[12.5px] leading-normal text-sub">No 1080p master yet. {allBlender ? `${plan.redo.length ? 'It waits for the takes above' : state.cut?.current ? 'Render it from the cut as it is' : 'It is rendered once the takes are in the cut'};` : `It waits for your word on ${cutV};`} the frames QC runs on it once it lands.</p>
             )}
 
             {f.upscale.checks.length > 0 && (
@@ -308,7 +325,7 @@ export function FinishPage() {
               ))}
             </div>
           ) : (
-            <p className="m-0 px-4 py-3.5 text-[12.5px] text-sub">They run on the 1080p master: its length against the cut’s frame count, the true peak of the mix, black level and warmth per shot, the edges of the upscale’s fill.</p>
+            <p className="m-0 px-4 py-3.5 text-[12.5px] text-sub">They run on the 1080p master: its length against the cut’s frame count, the true peak of the mix, black level and warmth per shot{allBlender ? '' : ', the edges of the upscale’s fill'}.</p>
           )}
         </Card>
         <ReadingNotes notes={f.warnings} />
@@ -329,6 +346,16 @@ function checkSummary(c: MasterCheck[], master: boolean, settled?: boolean): str
   const notes = c.filter((x) => x.state !== 'ok').length;
   if (settled) return [`${c.length - notes} ok`, notes ? `${plural(notes, 'note')} in the record` : ''].filter(Boolean).join(' · ');
   return [flags ? `${flags} ${flags === 1 ? 'flag' : 'flags'}` : 'no flag', confirm ? `${confirm} to confirm` : ''].filter(Boolean).join(' · ');
+}
+
+/** How the cut's takes are made full size, as a row of the 1080p card. */
+function Route({ name, line }: { name: string; line: string }) {
+  return (
+    <div className="flex items-start gap-2.5 rounded-lg border border-sub bg-raised px-3 py-2.5 text-left">
+      <span aria-hidden="true" className="mt-[3px] flex size-3.5 flex-none items-center justify-center rounded-full border border-ink"><span className="size-1.5 rounded-full bg-ink" /></span>
+      <span className="flex flex-col gap-0.5"><span className="text-[13px] font-medium">{name}</span><span className="text-[12px] text-sub">{line}</span></span>
+    </div>
+  );
 }
 
 function PathStep({ done, label, detail }: { done: boolean; label: string; detail: string }) {
