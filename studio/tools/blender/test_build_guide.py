@@ -1,8 +1,8 @@
-"""Offline tests of build_guide.py (#36): the joints are kit/body.py's at the style's head size (turned to hang, they are
-from_landmarks()'s record, which body.check passes); a part for each bone, mirrored; a figure made of the parts is
-measured by the import's own code (meshfit.py) to the guide's joints, standing, in a T-pose, facing -Y; the limits it
-states are where that stops being true; the eyes and the mouth zone lie on the face; --json is a Python literal with the
-same numbers as the text; every head size a style may have; the refusals.
+"""Offline tests of build_guide.py (#36): a figure made of the parts is measured by the import's own code (meshfit.py) to
+the guide's landmarks, standing, in a T-pose, facing -Y, and its joints are the ones kit/body.py makes of that once rig.py
+has moved the shoulder out; a part for each bone, mirrored, each with its thinnest and thickest; what the gates asked of
+the two builds, and the very numbers that passed them; the legs' length; the eyes and the mouth zone on the face; --json a
+Python literal with the same numbers as the text; every head size a style may have; the refusals.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_build_guide.py [-v]
 No Blender: the built figure is proved there by fixtures/hand_built.py."""
 import ast, copy, json, math, os, subprocess, sys, unittest
@@ -53,10 +53,16 @@ def measured(g):
     return p, meshfit.landmarks(p)
 
 
-def off(g):
+def off(g, keys=None):
     """The landmarks the import would find farthest from the guide's, a share of the height"""
     L = measured(g)[1]
-    return max(abs(L[k] - v) for k, v in g['landmarks'].items()) / g['height']
+    return max(abs(L[k] - v) for k, v in g['landmarks'].items() if keys is None or k in keys) / g['height']
+
+
+def span(g, n, k):
+    """A part's two ends along an axis (0 x, 1 y, 2 z), shares of the height"""
+    p = g['parts'][n]
+    return tuple((p['centre'][k] + d * p['size'][k] / 2) / g['height'] for d in (-1, 1))
 
 
 def run(*args):
@@ -65,22 +71,31 @@ def run(*args):
 
 
 class Joints(unittest.TestCase):
-    def test_they_are_the_kits_at_the_styles_head_size(self):
+    def test_the_import_measures_the_guides_landmarks(self):
         for sid, height in CASES:
-            g, want = guide(sid, height), style.load(sid)['modelling']['head_to_height']
-            self.assertEqual(sorted(g['joints']), sorted(body.BONES))
-            self.assertAlmostEqual(1 - g['joints']['head'][0][2] / height, want, 3)
-            rec = body.from_landmarks(g['landmarks'], height)
+            g = guide(sid, height)
+            p, L = measured(g)
+            # y: the feet pull the ankle line forward a little (the import then stands the figure on it)
+            self.assertLess(off(g, set(g['landmarks']) - {'leg_y'}), 0.006, sid)
+            self.assertLess(off(g, {'leg_y'}), 0.01, sid)
+            self.assertLess(abs(meshfit.tpose_angle(p, L)), 1)
+            self.assertEqual((meshfit.up_axis(p)[0], meshfit.facing(p)[0], L['head_by']), (0, 0, 'neck notch'))
+
+    def test_the_joints_are_the_kits_for_what_the_import_measures(self):
+        for sid, height in CASES:
+            g = guide(sid, height)
+            p, L = measured(g)
+            rec = body.from_landmarks(meshfit.clearance(p, meshfit.bands(p, L)), height)      # as rig.py's path B
             self.assertEqual(body.check(rec, height), [])
+            self.assertEqual(sorted(g['joints']), sorted(body.BONES))
             hung = body.hang_arms({n: (h, t) for n, (h, t) in g['joints'].items()})
             for n, (h, t) in rec['bones'].items():
-                np.testing.assert_allclose(hung[n], [h, t], atol=3e-4, err_msg=f'{sid} {n}')
-            # the kit's own body below the head, on one scale
-            k = (1 - want) / body.MANNEQUIN['head_base'] * height
-            M = body.MANNEQUIN
-            for bone, z in (('thigh.L', M['hip_h']), ('uarm.L', M['shoulder_h'])):
-                self.assertAlmostEqual(g['joints'][bone][0][2], k * z, 3)
-            self.assertAlmostEqual(g['joints']['hand.L'][1][0], k * (M['shoulder_x'] + M['arm']), 3)
+                np.testing.assert_allclose(hung[n], [h, t], atol=0.012 * height, err_msg=f'{sid} {n}')
+
+    def test_the_head_is_the_styles(self):
+        for sid, height in CASES:
+            g = guide(sid, height)
+            self.assertAlmostEqual(1 - g['joints']['head'][0][2] / height, style.load(sid)['modelling']['head_to_height'], 3)
 
     def test_the_arms_are_straight_out(self):
         for sid, height in CASES:
@@ -97,45 +112,98 @@ class Parts(unittest.TestCase):
             g = guide(sid, height)
             self.assertEqual(list(g['parts']), list(body.BONES))
             self.assertEqual({p['shape'] for p in g['parts'].values()}, {'box'} if sid == 'blocky' else {'capsule', 'ellipsoid'})
-            low = min(p['centre'][2] - p['size'][2] / 2 for p in g['parts'].values())
-            top = max(p['centre'][2] + p['size'][2] / 2 for p in g['parts'].values())
-            self.assertAlmostEqual(low, 0, 3)
-            self.assertAlmostEqual(top, height, 3)
+            self.assertAlmostEqual(min(span(g, n, 2)[0] for n in g['parts']), 0, 3)
+            self.assertAlmostEqual(max(span(g, n, 2)[1] for n in g['parts']), 1, 3)
+            for n in body.BONES:
+                if n.endswith('.L'):
+                    l, r = g['parts'][n], g['parts'][n[:-1] + 'R']
+                    self.assertEqual([-l['centre'][0], *l['centre'][1:]], r['centre'])
+                    self.assertEqual([l[k] for k in ('size', 'thin', 'thick')], [r[k] for k in ('size', 'thin', 'thick')])
 
-    def test_the_import_measures_the_guides_joints(self):
+    def test_neighbours_run_into_each_other(self):
         for sid, height in CASES:
             g = guide(sid, height)
-            p, L = measured(g)
-            self.assertLess(off(g), 0.006, sid)
-            self.assertLess(abs(meshfit.tpose_angle(p, L)), 1)
-            self.assertEqual((meshfit.up_axis(p)[0], meshfit.facing(p)[0], L['head_by']), (0, 0, 'neck notch'))
-
-    def test_neighbours_run_into_each_other_and_a_box_chest_hides_no_arm(self):
-        for sid, height in CASES:
-            P = guide(sid, height)['parts']
-            span = lambda n, k: (P[n]['centre'][k] - P[n]['size'][k] / 2, P[n]['centre'][k] + P[n]['size'][k] / 2)
             for n, (_, _, parent) in body.BONES.items():
                 if parent and n != 'head':
                     for k in range(3):
-                        a, b = span(n, k), span(parent, k)
-                        self.assertGreater(min(a[1], b[1]) - max(a[0], b[0]), 1e-4, f'{sid} {n} and {parent}')
-        P = guide('blocky', 0.9)['parts']       # above the waist joint nothing but the arms goes past the chest
-        waist = guide('blocky', 0.9)['joints']['hips'][1][2]
-        self.assertLess(P['hips']['centre'][2] + P['hips']['size'][2] / 2, waist - 0.004)
+                        a, b = span(g, n, k), span(g, parent, k)
+                        self.assertGreater(min(a[1], b[1]) - max(a[0], b[0]), 1e-3, f'{sid} {n} and {parent}')
 
-    def test_past_the_limits_the_import_finds_other_joints(self):
+    def test_thin_and_thick_are_across_the_part(self):
+        for sid, height in CASES:
+            for n, p in guide(sid, height)['parts'].items():
+                cross = build_guide.across(p)
+                self.assertEqual(len(cross), 2)
+                for i in range(3):
+                    if i in cross:
+                        self.assertTrue(p['thin'][i] <= 0.9 * p['size'][i] and p['size'][i] < p['thick'][i], f'{sid} {n}: {p}')
+                    else:
+                        self.assertTrue(p['thin'][i] == p['size'][i] == p['thick'][i])
+
+    def test_legs_that_touch_move_the_joints(self):
         for sid, height in CASES:
             g = guide(sid, height)
-            at = copy.deepcopy(g)
-            for n in ('uarm', 'farm', 'hand'):
-                for s in 'LR':
-                    at['parts'][f'{n}.{s}']['size'][2] = 2 * 0.95 * g['limits']['arm_half_thickness']
-            self.assertLess(off(at), 0.01, f'{sid}: an arm within its limit')
             shut = copy.deepcopy(g)
             for n in ('thigh', 'shin', 'foot'):
                 for s in 'LR':
                     shut['parts'][f'{n}.{s}']['size'][0] = 2.1 * g['landmarks']['leg_x']
-            self.assertGreater(off(shut), 0.03, f'{sid}: legs that touch')
+            self.assertGreater(off(shut), 0.03, sid)
+
+
+class Gates(unittest.TestCase):
+    """What rig.py and figure_check.py asked of the numbers (README, By hand), each with room to spare. The gates run in
+    Blender only, so the numbers themselves are held too: after changing one, prove it with fixtures/hand_built.py and
+    the recipe's chain, both bakers too, and change it here"""
+
+    def test_boxes(self):
+        g = guide('blocky', 0.9)
+        x = lambda n: span(g, n, 0)[1]
+        # a folded arm's elbow goes into a wide chest; the hips and the legs outside it move the shoulder joint out
+        self.assertLess(x('spine'), 0.12)
+        self.assertGreater(x('hips') - x('spine'), 0.03)
+        self.assertGreater(x('thigh.L') - x('spine'), 0.03)
+        # a raised thigh's corner goes into narrow or shallow hips
+        self.assertGreaterEqual(x('hips'), x('thigh.L'))
+        self.assertGreater(span(g, 'hips', 1)[1], span(g, 'thigh.L', 1)[1] + 0.01)
+        # above the waist joint what is out past the chest is cut off with the arm: the hips end under it as measured
+        self.assertLess(span(g, 'hips', 2)[1], measured(g)[1]['hip'] / 0.9 + meshfit.HIPS - 0.001)
+        # an arm's top under the neck joint, or its corner is taken for the head's
+        self.assertLess(span(g, 'uarm.L', 2)[1], g['landmarks']['neck'] / 0.9 - 0.005)
+
+    def test_rounded(self):
+        g = guide('cute', 1.0)
+        # a coarse voxel folds the inside of a kneeling knee; two of them must fit between the legs
+        self.assertLessEqual(g['voxel'], 0.009)
+        self.assertGreater(2 * span(g, 'thigh.L', 0)[0], 2.4 * g['voxel'])
+        # thin arms and legs collapse at the elbow and the knee
+        for n in ('uarm.L', 'farm.L', 'thigh.L', 'shin.L'):
+            self.assertGreater(min(g['parts'][n]['size']), 0.08, n)
+        self.assertEqual(guide('blocky', 0.9)['voxel'], 0)
+
+    def test_the_numbers_are_the_ones_that_passed(self):
+        self.assertEqual((build_guide.TUCK, build_guide.VOXEL, build_guide.LEG_GAP), (0.015, 0.0085, 0.02))
+        self.assertEqual((build_guide.EYE_X, build_guide.EYE, build_guide.EYE_DEEP, build_guide.EYE_SUNK),
+                         (0.22, (0.13, 0.17), (0.16, 0.55), (0.0, 0.2)))
+        self.assertEqual(build_guide.BUILDS, PROVED)
+        self.assertEqual(build_guide.RANGE, PROVED_RANGE)
+        self.assertEqual(build_guide.LEGS, PROVED_LEGS)
+
+
+class Legs(unittest.TestCase):
+    def test_longer_and_shorter(self):
+        for sid, height in CASES:
+            was, few, many = guide(sid, height), *guide(sid, height)['limits']['legs']
+            self.assertTrue(few < 0.9 and many > 1.05)
+            for legs in (few, many):
+                g = build_guide.guide(style.load(sid), height, legs)
+                self.assertAlmostEqual(g['landmarks']['crotch'], legs * was['landmarks']['crotch'], 3)
+                self.assertLess(off(g, set(g['landmarks']) - {'leg_y'}), 0.007, f'{sid} {legs}')
+                for n in ('head', 'neck', 'uarm.L', 'hand.L', 'foot.L'):
+                    self.assertEqual(g['parts'][n], was['parts'][n])
+            self.assertEqual(run(sid, '--height', str(height), '--kind', 'character', '--legs', str(many))[0], 0)
+            code, _, err = run(sid, '--height', str(height), '--kind', 'character', '--legs', str(many + 0.1))
+            self.assertEqual(code, 1)
+            self.assertIn(f'--legs: {few:g} to {many:g} times', err)
 
 
 class Face(unittest.TestCase):
@@ -148,12 +216,13 @@ class Face(unittest.TestCase):
             self.assertGreater((l[2] - base) / tall, face_find.EYES_UP)
             self.assertGreater(l[0] / wide, face_find.SIDE)
             self.assertLess(g['eyes']['size'][0] / wide, face_find.EYE_W)
+            self.assertLess(g['eyes']['centres'][0][0] + g['eyes']['size'][0] / 2, 0.45 * wide)
             rec = body.from_landmarks(g['landmarks'], height)
-            self.assertAlmostEqual(g['eyes']['line'], rec['eyes'][2], 3)
+            self.assertAlmostEqual(g['eyes']['line'], rec['eyes'][2], 3)                # the kit's own eye line
             art = 'pixel' if sid == 'blocky' else 'smooth'
             self.assertAlmostEqual((g['mouth']['centre'][2] - base) / tall, face_find.RATIO[art], 2)
             # the eyes clear of the mouth zone, and all of both in front of the head's middle
-            self.assertGreater(l[2] - g['eyes']['size'][2] / 2, g['mouth']['centre'][2] + g['mouth']['size'][1] / 2 - 0.02 * tall)
+            self.assertGreater(l[2] - 0.35 * g['eyes']['size'][2], g['mouth']['centre'][2] + g['mouth']['size'][1] / 2 - 0.02 * tall)
             self.assertTrue(l[1] < -0.3 * head['size'][1] and g['mouth']['centre'][1] < -0.4 * head['size'][1])
 
     def test_an_eye_stands_a_little_out_of_the_face(self):

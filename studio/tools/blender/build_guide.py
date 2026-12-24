@@ -1,26 +1,25 @@
 """The measures a character is built to by hand (the Modeler, recipes/model.md): where the kit's 16 joints lie in the T-pose
 at a style's head size, a part to start from for each bone, and where the face goes. Plain Python on kit/body.py.
 
-    python tools/blender/build_guide.py <style id | path> --height <m> --kind character [--json]
+    python tools/blender/build_guide.py <style id | path> --height <m> --kind character [--legs <times>] [--json]
 
 prints the guide in metres: the floor on z 0, the figure facing -Y, its left on +X. --json prints the same numbers as one
 line of JSON that is also a Python literal, to paste into MCP code as it is (no null, true or false in it).
-The body is the kit's own (body.MANNEQUIN) below the head, scaled so that the head takes the style's
-modelling.head_to_height (a style that gives none: the kit's). The joints are the ones the import finds: it measures a
-mesh (meshfit.landmarks()) and body.from_landmarks() makes the joints of what it measured, so the guide starts from the
-measures ("landmarks") and makes the joints the same way, the arms out straight. A figure made of the guide's parts is
-measured to the guide's joints (test_build_guide.py).
-The parts, one for each bone, by the style's rig path (rig.default), each running into its neighbours, to be fused into
-one body before the import (recipes/model.md, "Save, then fuse"; the numbers below are what the gates asked for, #36):
-  rigid_parts   boxes, path A. rig.py cuts the body at the joints itself; boxes left loose have no seams there, and every
-                overlap of a bent joint counts as one part going through another;
-  the others    rounded parts, path B: capsules that run past their joints, and a round head. Left loose, the weights tear
-                them apart at the knees and the elbows.
-What the import reads off the mesh limits what may be changed ("limits"): thicker arms, or legs that touch, move the
-joints it finds.
-    guide(style, height) -> dict        what --json prints, for a resolved style (style.load)
-Characters only: a prop goes no further than its import yet (#121). Exit 0 ok, 1 a bad height or a style with problems, 2
-no such style. Tested by tools/blender/test_build_guide.py and the app's scripts/blender-build-guide-test.ts."""
+The body is one of two builds (BUILDS), by the style's rig path (rig.default), at the style's modelling.head_to_height:
+rigid_parts is the boxes, Minecraft's proportions within what the kit's poses allow; the others are the rounded parts, a
+small child's, measured off the generated characters that pass the same gates (#36). The kit has no body of its own to
+match below the head: the import fits its skeleton to the mesh. It measures the mesh (meshfit.landmarks()), rig.py moves
+the shoulder out by the arm's half thickness, and body.from_landmarks() makes the joints; the guide's joints are made the
+same way, the arms out straight, so a figure made of its parts is bent where the guide says (test_build_guide.py).
+The parts, one for each bone, run into their neighbours, to be fused into one body before the import (recipes/model.md,
+"Save, then fuse"): boxes left loose have no seams at the joints, so every overlap of a bent one counts as one part going
+through another; loose rounded parts are torn apart at the knees and the elbows.
+Each part has its size, and the thinnest and the thickest that still pass every gate, that part alone changed (RANGE;
+several at once: change, build, look at the gates). --legs makes the legs shorter or longer, 1 as they are (LEGS).
+    guide(style, height, legs=1) -> dict    what --json prints, for a resolved style (style.load)
+Characters only: a prop goes no further than its import yet (#121). Exit 0 ok, 1 a bad height, legs out of range or a
+style with problems, 2 no such style. Tested by tools/blender/test_build_guide.py and the app's
+scripts/blender-build-guide-test.ts; the numbers are proved in Blender by fixtures/hand_built.py."""
 import argparse, json, math, os, sys
 
 sys.dont_write_bytecode = True
@@ -31,20 +30,27 @@ from face_find import RATIO
 from kit import body
 from meshfit import ARM_SPLIT, HIPS, NECK
 
-M = body.MANNEQUIN
 ANKLE, CROTCH = 0.06, 0.03          # meshfit.landmarks(): the ankle at this share of the height, the crotch this far under the hip
-FOOT = 0.04                         # a foot's height, share of the figure's: under the band the import reads the ankle line in
-TUCK = 0.015                        # a box runs this share of the height into the thicker one beside it
-# boxes: the torso's half width (the kit's body units; its shoulder joint is at 0.18, where rig.py moves this one out to) and
-# the hips' (times leg_x). Wider at the chest, a folded arm's elbow goes into the ribs; narrower at the hips than the two
-# thighs, a raised thigh's inner corner goes into them (figure_check.py's rig.penetration_outside_joint, 0.02 m at most)
-CHEST, SEAT = 0.15, 2.08
-# rounded parts: the voxel that fuses them, a share of the height. Coarser, a kneeling knee's inside collapses (path B's
-# joint_collapse); finer, the skin is over the 30,000 triangles both the style and the import allow
-VOXEL = 0.0085
-ARM_MOST, LEG_GAP = 0.04, 0.02      # the limits, shares of the height: an arm's half thickness, the gap between the legs
+LEG_GAP = 0.02                      # the least gap between the legs, a share of the height
+TUCK = 0.015                        # a box runs this share of the height into the one beside it
+VOXEL = 0.0095                      # rounded parts: the voxel that fuses them, a share of the height
+# The two builds, shares of the height at their own head size (head); another head size scales what is below it.
+#   where the import should find the figure: arm_z, chest (the torso's half width), reach (the hand's end), crotch, leg_x, toe
+#   the parts' half thickness: arm and hand (z, y), leg and shin (x, y), foot (x, height, heel), chest_y, hips (x, y), neck
+BUILDS = {
+    'boxes': dict(head=0.25, arm_z=0.655, chest=0.112, shoulder=0.146, reach=0.48, crotch=0.35, leg_x=0.082, toe=-0.095,
+                  arm=(0.052, 0.058), farm=(0.047, 0.053), hand=(0.058, 0.064), leg=(0.062, 0.067), shin=(0.056, 0.061),
+                  foot=(0.066, 0.055, 0.09), chest_y=0.085, hips=(0.145, 0.085), neck=0.045),
+    'rounded': dict(head=0.30, arm_z=0.61, chest=0.115, shoulder=0.145, reach=0.44, crotch=0.31, leg_x=0.078, toe=-0.12,
+                    arm=(0.044, 0.044), farm=(0.042, 0.042), hand=(0.054, 0.054), leg=(0.062, 0.064), shin=(0.06, 0.062),
+                    foot=(0.068, 0.08, 0.085), chest_y=0.11, hips=(0.128, 0.11), neck=0.048)}
+# How thin and how thick a part may be across, times the guide's own, with every gate passed (figure_check.py's too)
+RANGE = {
+    'boxes': dict(hips=(1, 1), spine=(1, 1), neck=(1, 1), head=(1, 1), uarm=(1, 1), farm=(1, 1), hand=(1, 1), thigh=(1, 1), shin=(1, 1), foot=(1, 1)),
+    'rounded': dict(hips=(1, 1), spine=(1, 1), neck=(1, 1), head=(1, 1), uarm=(1, 1), farm=(1, 1), hand=(1, 1), thigh=(1, 1), shin=(1, 1), foot=(1, 1))}
+LEGS = {'boxes': (1, 1), 'rounded': (1, 1)}      # the legs' length, times the guide's own, the same way
 EYE_X, EYE = 0.22, (0.13, 0.17)     # each eye's middle off the centre line, and its width and height: shares of the head's
-EYE_DEEP, EYE_SUNK = (0.16, 0.4), (0.0, 0.125)   # an eye's thickness and how far its middle lies behind the face, shares of its
+EYE_DEEP, EYE_SUNK = (0.16, 0.55), (0.0, 0.2)   # an eye's thickness and how far its middle lies behind the face, shares of its
                                     # width, a box and a round one. Thicker out of the face, a closed lid stands off it; a round
                                     # one all outside the head gets no bone heat, and path B's weights fall back to the proxy
 MOUTH = 0.36                        # the mouth zone's width, a share of the head's (face.py's card takes 0.22 at least)
@@ -58,14 +64,27 @@ def _point(p):
     return [_r(c) for c in p]
 
 
-def landmarks(head_to_height, rounded):
-    """What the import should measure, shares of the height: the kit's body below the head, scaled to the height the head leaves"""
-    k = (1 - head_to_height) / M['head_base']
-    hip, head = k * M['hip_h'], 1 - head_to_height
-    return {'H': 1.0, 'arm_z': k * M['shoulder_h'], 'arm_y': 0.0, 'shoulder_x': k * (M['shoulder_x'] if rounded else CHEST),
-            'hand_x': k * (M['shoulder_x'] + M['arm']), 'crotch': hip - CROTCH, 'hip': hip, 'knee': (hip + ANKLE) / 2,
-            'ankle': ANKLE, 'leg_x': k * M['hip_x'], 'leg_y': 0.0, 'toe_y': k * body.BONES['foot.L'][1][1],
-            'neck': max(k * M['shoulder_h'], head - NECK), 'head': head}
+def build(style, legs=1):
+    """(the build's name, its numbers at the style's head size, its legs that many times as long)"""
+    name = 'boxes' if style['rig']['default'] == 'rigid_parts' else 'rounded'
+    B = BUILDS[name]
+    k = (1 - (style['modelling']['head_to_height'] or B['head'])) / (1 - B['head'])
+    scaled = {n: tuple(k * x for x in v) if isinstance(v, tuple) else k * v for n, v in B.items()}
+    return name, dict(scaled, head=1 - k * (1 - B['head']), crotch=legs * scaled['crotch'])
+
+
+def landmarks(B):
+    """What the import should measure of the build B, shares of the height"""
+    hip, head = B['crotch'] + CROTCH, 1 - B['head']
+    return {'H': 1.0, 'arm_z': B['arm_z'], 'arm_y': 0.0, 'shoulder_x': B['shoulder'], 'hand_x': B['reach'], 'crotch': B['crotch'],
+            'hip': hip, 'knee': (hip + ANKLE) / 2, 'ankle': ANKLE, 'leg_x': B['leg_x'], 'leg_y': 0.0, 'toe_y': B['toe'],
+            'neck': max(B['arm_z'], head - NECK), 'head': head}
+
+
+def rigged(L, B):
+    """The landmarks as rig.py bends the figure: the shoulder joint moved out by the arm's half thickness (both paths:
+    meshfit.clearance()), and the elbow and the wrist with it"""
+    return dict(L, shoulder_x=L['shoulder_x'] + B['arm'][0])
 
 
 def joints(L, height):
@@ -91,40 +110,44 @@ def _pair(name, shape, lo, hi, axis='z'):
             name + '.R': _part(shape, (-hi[0], lo[1], lo[2]), (-lo[0], hi[1], hi[2]), axis)}
 
 
-def parts(L, rounded):
-    """{bone: its part}, shares of the height. Every part runs into its neighbour: a box the thinner into the thicker
-    (TUCK), a capsule by its own round end, so that fused they are one body with no two faces in one plane"""
-    k = L['head'] / M['head_base']
-    sx, reach = L['shoulder_x'], L['hand_x'] - L['shoulder_x']
-    elbow, wrist = (sx + f * reach for f in ARM_SPLIT)
-    waist, tall = L['hip'] + HIPS, 1 - L['head']
-    leg = L['leg_x'] - LEG_GAP / 2
-    room = max(L['neck'] - L['arm_z'], k * body.BODY['uarm'])              # a big head leaves none: the kit's own arm then
-    arm = (1.15 if rounded else 0.92) * room                              # a box arm's top just under the torso's
-    shape, past = ('capsule', arm) if rounded else ('box', TUCK)
-    into = past if rounded else 0.0                                      # a box ends at the joint where its neighbour is the thinner
-    limb = lambda name, a, b, r: _pair(name, shape, (a, -r, L['arm_z'] - r), (b, r, L['arm_z'] + r), 'x')
-    long = lambda name, a, b, r: _pair(name, shape, (L['leg_x'] - r, -r, a), (L['leg_x'] + r, r, b))
-    deep, neck = 1.15 * k * body.BODY['chest'][1], (1.1 if rounded else 1.3) * k * body.BODY['uarm']
-    seat = 0.96 * sx if rounded else SEAT * L['leg_x']
-    out = {'hips': _part(shape, (-seat, -0.94 * deep, L['crotch']), (seat, 0.94 * deep, waist + (into or -TUCK / 2))),
-           'spine': _part(shape, (-sx, -deep, waist - (into or 1.5 * TUCK)), (sx, deep, L['neck'])),
-           'neck': _part(shape, (-neck, -neck, L['neck'] - past), (neck, neck, L['head'] + past)),
+def parts(L, B, rounded):
+    """{bone: its part}, shares of the height. Every part runs into its neighbours, so that fused they are one body"""
+    sx = B['chest']
+    elbow, wrist = (L['shoulder_x'] + f * (L['hand_x'] - L['shoulder_x']) for f in ARM_SPLIT)
+    waist, tall, x = L['hip'] + HIPS, 1 - L['head'], L['leg_x']
+    shape, into = ('capsule', lambda r: r) if rounded else ('box', lambda r: TUCK)       # how far it runs past a joint
+    limb = lambda name, a, b, r: _pair(name, shape, (a, -r[1], L['arm_z'] - r[0]), (b, r[1], L['arm_z'] + r[0]), 'x')
+    long = lambda name, a, b, r: _pair(name, shape, (x - r[0], -r[1], a), (x + r[0], r[1], b))
+    arm, farm, hand, leg, shin, (wide, high, heel), hips, neck = (B[k] for k in ('arm', 'farm', 'hand', 'leg', 'shin', 'foot', 'hips', 'neck'))
+    out = {'hips': _part(shape, (-hips[0], -hips[1], L['crotch']), (hips[0], hips[1], waist + (0.04 if rounded else -TUCK / 2))),
+           'spine': _part(shape, (-sx, -B['chest_y'], waist - (0.05 if rounded else 1.5 * TUCK)), (sx, B['chest_y'], L['neck'])),
+           'neck': _part(shape, (-neck, -neck, L['neck'] - into(neck)), (neck, neck, L['head'] + into(neck))),
            'head': _head(L, neck) if rounded else _part('box', (-tall / 2, -tall / 2, L['head']), (tall / 2, tall / 2, 1.0))}
-    out.update(limb('uarm', sx - past, elbow + into, arm))
-    out.update(limb('farm', elbow - past, wrist + past, 0.9 * arm))
-    out.update(limb('hand', wrist - into, L['hand_x'], arm))
-    out.update(long('thigh', L['knee'] - into, L['crotch'] + past, leg))
-    out.update(long('shin', FOOT - past, L['knee'] + past, (1.0 if rounded else 0.86) * leg))
-    out.update(_pair('foot', shape, (L['leg_x'] - leg, L['toe_y'], 0.0), (L['leg_x'] + leg, k * body.THIGH_R, FOOT), 'y'))
+    out.update(limb('uarm', sx - into(arm[0]), elbow + into(arm[0]), arm))
+    out.update(limb('farm', elbow - into(farm[0]), wrist + into(farm[0]), farm))
+    out.update(limb('hand', wrist - TUCK, L['hand_x'], hand))
+    out.update(long('thigh', L['knee'] - into(leg[0]), L['crotch'] + into(leg[0]), leg))
+    out.update(long('shin', high - TUCK, L['knee'] + into(shin[0]), shin))
+    out.update(_pair('foot', shape, (x - wide, L['toe_y'], 0.0), (x + wide, heel, high), 'y'))
     return {n: out[n] for n in body.BONES}
+
+
+def across(p):
+    """The two axes a part is thin or thick along (0 x, 1 y, 2 z): not its long one (a head's is its height)"""
+    return [i for i in range(3) if i != 'xyz'.index(p['axis'])]
+
+
+def ranged(p, few, many):
+    """The part with its thin and thick sizes"""
+    times = lambda f: tuple(f * v if i in across(p) else v for i, v in enumerate(p['size']))
+    return dict(p, thin=times(few), thick=times(many))
 
 
 def _head(L, neck):
     """A round head: an ellipsoid with its top at the height that is as wide as the neck at the head base, so the import
     finds the base there"""
     tall = 1 - L['head']
-    w = 0.52 * tall
+    w = 0.55 * tall
     q = math.sqrt(1 - (neck / w) ** 2)                                 # the base is this much of the half height below the middle
     a = tall / (1 + q)
     return _part('ellipsoid', (-w, -0.96 * w, 1 - 2 * a), (w, 0.96 * w, 1.0))
@@ -152,26 +175,27 @@ def face(L, head, art):
             {'centre': (0.0, _front(head, 0.0, mz)[0], mz), 'size': (w, w / mouths.ASPECT)})
 
 
-def guide(style, height):
+def guide(style, height, legs=1):
     """The guide for a resolved style at height, in metres"""
-    h2h = style['modelling']['head_to_height'] or M['head_len'] / body.H
-    rounded = style['rig']['default'] != 'rigid_parts'
+    name, B = build(style, legs)
+    rounded = name == 'rounded'
     art = 'pixel' if style['materials']['texture_filter'] == 'Closest' else 'smooth'      # face.py's art_of()
-    L = landmarks(h2h, rounded)
-    P = parts(L, rounded)
+    L = landmarks(B)
+    R = rigged(L, B)
+    P = {n: ranged(p, *RANGE[name][n.split('.')[0]]) for n, p in parts(R, B, rounded).items()}
     eyes, mouth = face(L, P['head'], art)
     m = lambda v: _r(v * height)
     pt = lambda p: [m(c) for c in p]
     return {'style': style['id'], 'style_version': style['version'], 'kind': 'character', 'height': _r(height),
-            'path': 'B' if rounded else 'A', 'poly_budget': int(style['modelling']['poly_budget']), 'head_to_height': _r(h2h),
+            'path': 'B' if rounded else 'A', 'poly_budget': int(style['modelling']['poly_budget']), 'head_to_height': _r(B['head']),
             'floor': 0.0, 'facing': '-Y', 'left': '+X',
-            'joints': {n: [_point(h), _point(t)] for n, (h, t) in joints({k: v * height for k, v in L.items()}, height).items()},
+            'joints': {n: [_point(h), _point(t)] for n, (h, t) in joints({k: v * height for k, v in R.items()}, height).items()},
             'landmarks': {k: m(v) for k, v in L.items()},
-            'parts': {n: dict(p, centre=pt(p['centre']), size=pt(p['size'])) for n, p in P.items()},
+            'parts': {n: {k: pt(v) if isinstance(v, tuple) else v for k, v in p.items()} for n, p in P.items()},
             'eyes': {'line': m(eyes['line']), 'centres': [pt(c) for c in eyes['centres']], 'size': pt(eyes['size']), 'turn': _r(eyes['turn'])},
             'mouth': {'centre': pt(mouth['centre']), 'size': pt(mouth['size'])},
             'voxel': m(VOXEL) if rounded else 0.0,
-            'limits': {'arm_half_thickness': m(ARM_MOST), 'leg_gap': m(LEG_GAP), 'foot_height': m(FOOT)}}
+            'limits': {'leg_gap': m(LEG_GAP), 'legs': list(LEGS[name])}}
 
 
 def lines(g):
@@ -185,13 +209,15 @@ def lines(g):
            f'head {g["head_to_height"]:g} of the height: from z {g["landmarks"]["head"]:.3f} to {g["height"]:.3f}',
            '', 'joints (head -> tail)']
     out += [f'  {n:<8} {p(h)} -> {p(t)}' for n, (h, t) in g['joints'].items()]
-    out += ['', 'parts (shape, middle, size x y z)']
-    out += [f'  {n:<8} {q["shape"] + (" along " + q["axis"] if q["shape"] == "capsule" else ""):<16} {p(q["centre"])} {p(q["size"])}' for n, q in g['parts'].items()]
+    out += ['', 'parts (shape, middle, size x y z; across: thinnest and thickest that pass every gate)']
+    for n, q in g['parts'].items():
+        few, many = (' x '.join(f'{q[k][i]:.3f}' for i in across(q)) for k in ('thin', 'thick'))
+        out.append(f'  {n:<8} {q["shape"] + (" along " + q["axis"] if q["shape"] == "capsule" else ""):<16} {p(q["centre"])} {p(q["size"])}  '
+                   f'{" and ".join("xyz"[i] for i in across(q))}: {few} to {many}')
     e, mo, li = g['eyes'], g['mouth'], g['limits']
     out += ['', f'eye line z {e["line"]:.3f}: eyes at {p(e["centres"][0])} and {p(e["centres"][1])}, each {p(e["size"])}, turned {e["turn"]:.0f} degrees outward',
             f'mouth zone, left bare for face.py: {p(mo["centre"])}, {p(mo["size"])} wide and tall',
-            f'limits: an arm at most {li["arm_half_thickness"]:.3f} from its middle to its side; the legs {li["leg_gap"]:.3f} apart or more; '
-            f'a foot {li["foot_height"]:.3f} high or less']
+            f'the legs {li["leg_gap"]:.3f} apart or more; shorter or longer with --legs {li["legs"][0]:g} to {li["legs"][1]:g}']
     return out
 
 
@@ -201,19 +227,25 @@ def main():
     ap.add_argument('style', help='a style id (shipped or the library\'s) or a style.json')
     ap.add_argument('--height', type=float, required=True, help='the figure\'s standing height, metres')
     ap.add_argument('--kind', choices=('character',), required=True, help='a character (a prop has no guide yet, #121)')
+    ap.add_argument('--legs', type=float, default=1, help='the legs this many times as long')
     ap.add_argument('--json', action='store_true', help='the numbers as one line of JSON, also a Python literal')
     A = ap.parse_args()
     if not model.SCHEMA['height'].ok(A.height):
         print(f'--height: {model.SCHEMA["height"].want} (got {A.height:g})', file=sys.stderr)
         sys.exit(1)
     try:
-        g = guide(styles.load(A.style), A.height)
+        st = styles.load(A.style)
     except styles.NoStyle as e:
         print(e, file=sys.stderr)
         sys.exit(2)
     except styles.StyleError as e:
         print(e, file=sys.stderr)
         sys.exit(1)
+    few, many = LEGS[build(st)[0]]
+    if not few <= A.legs <= many:
+        print(f'--legs: {few:g} to {many:g} times the {st["id"]} guide\'s own (got {A.legs:g})', file=sys.stderr)
+        sys.exit(1)
+    g = guide(st, A.height, A.legs)
     print(json.dumps(g) if A.json else '\n'.join(lines(g)))
 
 

@@ -102,9 +102,12 @@ building scenes only:
 - **Renders, scripts and files go through the studio tools:** never render, run a script, write a file with `open()`,
   save an image, touch the preferences or the clipboard, or make text blocks or drivers through MCP. Renders run headless through
   `tools/previz/blender_run.py`. The server's `look` renders too when its `shading` is left out (its default is
-  `rendered`): give `material` or `solid`.
+  `rendered`), so the guard refuses that: send `look` with `shading` `material`, `solid`, `wireframe` or `xray` (a look
+  at an `image` needs none). The guard's log keeps each look's shading.
 - **Blender does not mark code's changes as unsaved.** After edits made through MCP `bpy.data.is_dirty` stays `False`
   (it is the user's own edits, through the interface, that set it), so save your work before another job opens a file.
+  What does tell whose work is open is `bpy.data.filepath`: the Modeler's calls each check it before they change or save
+  anything (`recipes/model.md`), and a set built over several calls should do the same.
 
 A refusal names the rule and the line; rewrite the code and send it again.
 
@@ -968,7 +971,7 @@ The tear metrics (`meshfit.py`; `rig.py` reads them off Blender):
 | `edge_stretch_p99_seated`, `joint_stretch_p99_seated` | the two p99s over the lower body's edges (both ends ride the hips, a thigh, a shin or a foot, or rest below the waist) at the sit and kneel bends (`rig.py`) and in the seated and kneeling frames (`figure_check.py`), left out of the two above; the rest of the body's edges stay gated | — | reported, "seated or kneeling stretch at short legs under an apron or skirt; known limit" |
 | `edge_stretch_p99_swing`, `joint_stretch_p99_swing` | the same, at the walk's hip bends (`rig.py`) and in the walk's frames (`figure_check.py`) | — | reported, "short-torso chibi: hip swing stretches the seat region" |
 | `seam_detach` | per joint, how much farther apart its two seam loops' middles are posed than at rest (the gap at rest, `seam_rest_gap_m` in `check/rig.json`, is 0 but at the shoulders, which the clearance parts) | ≤ 0.02 m | — |
-| `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint | ≤ 0.02 m | — |
+| `penetration_outside_joint` | how deep a part's vertices lie inside its parent part, past the seam's radius from the joint (by more than 0.1 mm: the seam's own farthest corner is on it) | ≤ 0.02 m | — |
 | `joint_overlap` | the same, inside that radius (rigid parts bent 90 degrees overlap there by about the limb's radius) | reported | — |
 | `seam_detach_at_bend` | `seam_detach` at the hips and knees (left out of the one above) | reported, "rigid parts: capped gap at bend" | — |
 | `penetration_outside_joint_at_bend` | `penetration_outside_joint` at the knees (left out of the one above) | ≤ 0.04 m, "rigid parts: capped gap at bend" (they meet deeper bent, by design; the ceiling catches a gross fault) | — |
