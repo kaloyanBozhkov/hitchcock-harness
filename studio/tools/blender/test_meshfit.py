@@ -11,7 +11,7 @@ hand left alone, the leg clamp and its band, a split pair tied, 6 influences add
 two-bone cylinder bent 90 degrees, its joint_collapse and joint_stretch_p99 against the values worked out by hand
 (and at 60 and 90 degrees joint_collapse on the LBS ceiling, cos^2 of half the bend). The extents (rig.py --extents): a
 box thigh about its bone, each side's distance and past each end, its half-weight vertices left out, a bone with none 0,
-and the keys kit/body.py reads. A model's shape keys through the rig (#89): a lost, a flattened and a never-moving key,
+and the keys kit/body.py reads; and what figure_check.py gates on a path C figure once it has them. A model's shape keys through the rig (#89): a lost, a flattened and a never-moving key,
 and a key's mean move turned with its part. A creature (#76): a box dog's facing by its head bone, turned and back, unsure
 with its head in the middle or off the long axis; a box lizard's up from its bones (kept, and turned back when it lies
 in a Y-up file), and an in-place walk's stride from its planted feet (a still foot ignored, a cycle a frame short); the
@@ -500,6 +500,18 @@ class Extents(unittest.TestCase):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'previz')); from kit import body
         self.assertEqual(set(E['thigh.L']), set(body.EXTENT_KEYS) | {'vertices'})
         self.assertEqual(set(E), set(body.BONES))
+
+    def test_path_c_gates_the_lie_and_the_lap_once_it_has_extents(self):
+        """skin_reported(): with the version's extents the lies' lowest points and the lap are gated on path C as on the
+        others; without them they are reported, the reason naming the command; the author's skin is reported either way"""
+        contacts = ['lie.%s_lowest' % s for s in ('back', 'front', 'left', 'right')] + ['hands.lap_%s_to_thigh_top' % s for s in 'LR']
+        for name in contacts:
+            self.assertIsNone(meshfit.skin_reported(name, {'spine': {}}), name)
+            self.assertIn('rig.py --extents', meshfit.skin_reported(name, None), name)
+        for name in ('walk.lowest_point', 'sit.thigh_low@4', 'stand.mesh_top@0', 'eyes.ray_to_face', 'rig.edge_stretch_p99@sit'):
+            for E in (None, {'spine': {}}): self.assertIn('the author\'s skin', meshfit.skin_reported(name, E), name)
+        for name in ('lie.back_pelvis_to_loc', 'hands.lap_L_tip_to_target', 'follow.worst_deg', 'sit.hip_z@4', 'eyes.to_proportions'):
+            self.assertIsNone(meshfit.skin_reported(name, None), name)                     # the kit's own: always gated
 
 
 class TearMetrics(unittest.TestCase):
