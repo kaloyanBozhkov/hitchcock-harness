@@ -1,0 +1,156 @@
+"""Offline tests of the acting while talking, kit/talk.py's plain half: a line's words, pauses and stresses heard from its sound
+or read from its text; the gestures (on a stressed word, one or two a line, never the same twice in a row, back to rest in
+the pauses, chosen by the words or asked for by the script); one seed, one performance; no part of it twice; no jump; the
+hands in reach and out of the body and the head on the mannequin and on the two test bakers' proportions
+(fixtures/talking/: a big round head on short arms, a cube one); a cut and a tight shot take the hands away whole.
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_talk.py [-v]
+No Blender: the same on the real meshes is tools/blender/talk_check.py's, with close_up()'s framing."""
+import json, math, os, sys, unittest
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from kit import body, talk as K
+
+TEXT = (('Who left flour all over my counter? Not again.', (0.6, 3.3)), ('I baked these at four in the morning, and somebody ate every single one.', (3.8, 7.4)),
+        ("You know what? I don't even want to know who it was.", (8.4, 11.2)), ('Just bring me more butter.', (12.4, 13.9)))
+END = 15.0
+
+
+def baker(n):
+    with open(os.path.join(HERE, 'fixtures', 'talking', n + '.json')) as fh: d = json.load(fh)
+    return body.from_record(d['proportions'], d['height'], d['extents'], d['rigid'])
+
+
+BODIES = {'mannequin': body.MANNEQUIN, 'cute': baker('cute'), 'blocky': baker('blocky')}
+
+
+def lines(**more): return [dict(text=x, words=K.hear(x, t), **more) for x, t in TEXT]
+def score(P=body.MANNEQUIN, seed=1, **k): return K.plan(P, k.pop('lines', None) or lines(), 0.0, END, seed=seed, **k)
+def numbers(X): return [X[k] for k in ('lean', 'twist', 'sway', 'shift', 'dip', 'nod', 'turn', 'tilt')] + [v for s in 'LR' for p in X['hands'][s][:2] for v in p] + list(X['hands']['L'][2:] + X['hands']['R'][2:])
+
+
+class Hearing(unittest.TestCase):
+    def test_words_ends_and_pauses(self):
+        T = K.tokens('[sighs] Well... (beat) no, I mean — YES!')
+        self.assertEqual([(t['text'], t['end']) for t in T], [('Well', '.'), ('no', ','), ('I', ''), ('mean', ','), ('YES', '!')])
+        self.assertEqual(T[0]['gap'], 0.8)
+
+    def test_text_alone_fills_the_line_and_pauses_at_its_marks(self):
+        for x, (a, b) in TEXT:
+            W = K.hear(x, (a, b))
+            self.assertAlmostEqual(W[0]['t0'], a, 6); self.assertAlmostEqual(W[-1]['t1'], b, 6)
+            self.assertTrue(all(w['t1'] > w['t0'] and w['t0'] - 1e-6 <= w['at'] <= w['t1'] + 1e-6 for w in W))
+            self.assertTrue(all(v['t0'] >= w['t1'] - 1e-6 for w, v in zip(W, W[1:])))
+        P = K.phrases(K.hear(*TEXT[0])); self.assertEqual([p[-1]['text'] for p in P], ['counter', 'again'])
+
+    def test_sound_puts_the_pause_and_the_stress_where_they_are_heard(self):
+        rate = 8000; loud = {(0.1, 1.5): 0.2, (0.6, 0.7): 0.9, (2.2, 2.9): 0.3}          # two stretches, one loud syllable in the first
+        x = [0.0] * int(3.2 * rate)
+        for (a, b), v in loud.items():
+            for i in range(int(a * rate), int(b * rate)): x[i] = v * math.sin(i * 0.7)
+        db = K.level(x, rate); self.assertEqual([tuple(round(v, 1) for v in s) for s in K.voiced(db)], [(0.1, 1.5), (2.2, 2.9)])
+        W = K.hear('We never had any flour. Not again.', (10.1, 12.9), dict(db=db, hop=0.01, start=10.0))
+        self.assertEqual([w['text'] for w in W if w['end']], ['flour', 'again'])
+        self.assertAlmostEqual(W[4]['t1'], 11.5, 1); self.assertAlmostEqual(W[5]['t0'], 12.2, 1)
+        top = max(W, key=lambda w: w['s']); self.assertTrue(10.55 <= top['at'] <= 10.75, top)
+
+    def test_whispers_words_are_taken_as_they_are(self):
+        db = K.level([math.sin(i * 0.7) for i in range(8000)], 8000)
+        W = K.hear('Not again', (5, 6), dict(db=db, hop=0.01, start=5.0), [dict(text='Not', start=0.1, end=0.3), dict(text='again', start=0.6, end=0.9)])
+        self.assertEqual([(round(w['t0'], 3), round(w['t1'], 3)) for w in W], [(5.1, 5.3), (5.6, 5.9)])
+
+    def test_stress(self):
+        W = {w['text']: w['s'] for w in K.hear('I said NOT the butter', (0, 2))}
+        self.assertEqual(max(W, key=W.get), 'NOT'); self.assertGreater(W['butter'], W['said']); self.assertLess(W['the'], K.ACCENT_LEAST)
+        for x, t in TEXT:
+            at = [w['at'] for w in K.accents(K.hear(x, t))]; self.assertTrue(at); self.assertTrue(all(b - a >= K.ACCENT_GAP for a, b in zip(at, at[1:])))
+
+    def test_another_alphabet(self):
+        W = K.hear('Кой остави брашно навсякъде? Не пак.', (0, 3)); self.assertEqual(len(W), 6); self.assertEqual(K.syllables('навсякъде'), 4); self.assertTrue(K.accents(W))
+
+
+class Score(unittest.TestCase):
+    def test_one_seed_one_performance(self):
+        a, b, c = score(), score(), score(seed=2); T = [i * 0.13 for i in range(110)]
+        self.assertEqual([numbers(K.frame(a, t)) for t in T], [numbers(K.frame(b, t)) for t in T])
+        self.assertNotEqual([numbers(K.frame(a, t)) for t in T], [numbers(K.frame(c, t)) for t in T])
+
+    def test_gestures_land_on_stresses_and_never_twice_in_a_row(self):
+        for seed in range(30):
+            S = score(seed=seed); G = S['gestures']; at = [w['at'] for l in S['lines'] for w in l['accents']]
+            self.assertTrue(all(g['name'] != h['name'] for g, h in zip(G, G[1:])), [g['name'] for g in G])
+            for g in G: self.assertTrue(any(abs(g['hit'] - a) < 1e-6 for a in at)); self.assertLess(g['on'], g['hit']); self.assertGreaterEqual(g['off'], g['hit'])
+            for l in S['lines']:
+                n = sum(l['words'][0]['t0'] <= g['hit'] <= l['words'][-1]['t1'] for g in G); self.assertTrue(1 <= n <= 2, (seed, l['text'], n))
+
+    def test_words_choose_the_gesture(self):
+        def share(text, name): return sum(g['name'] == name for s in range(200) for g in score(seed=s, lines=[dict(text=text, words=K.hear(text, (1, 2.5)))])['gestures']) / 200
+        self.assertGreater(share('I love my MINE', 'chest'), 0.4); self.assertGreater(share('Look at YOU', 'point'), 0.4); self.assertLess(share('Look at YOU', 'chest'), 0.2)
+
+    def test_the_script_asks(self):
+        L = lines(); L[0]['gestures'] = {'counter': 'point'}; L[3]['gestures'] = {5: 'open'}; S = score(lines=L)
+        self.assertEqual([(g['name'], g['word']) for g in S['gestures'] if g['hit'] < 3.4 or g['hit'] > 12], [('point', 'counter'), ('open', 'butter')])
+        for bad in ({'counter': 'wave'}, {'spoon': 'point'}):
+            L[0]['gestures'] = bad
+            with self.assertRaises(ValueError): score(lines=L)
+
+    def test_rest_in_the_pauses(self):
+        for seed in range(8):
+            S = score(seed=seed); self.assertLess(K.frame(S, 0.05)['w'], 0.01); self.assertLess(K.frame(S, 11.95)['w'], 0.05)
+
+    def test_nods_on_the_stresses(self):
+        S = score()
+        for b in S['beats']:
+            if b['kind'] == 'nod' and b['s'] > 0.5 and not any(abs(g['back'] - b['at']) < 0.6 or abs(g['on'] - b['at']) < 0.6 for g in S['glances']):
+                self.assertGreater(K.frame(S, b['at'])['nod'], K.frame(S, b['at'] - 0.2)['nod'] + 1.0, b)
+
+    def test_no_loop(self):
+        S = score(); X = [numbers(K.frame(S, i / 8)) for i in range(int(END * 8))]; n = len(X[0])
+        lo, hi = [min(x[k] for x in X) for k in range(n)], [max(x[k] for x in X) for k in range(n)]
+        Y = [[(x[k] - lo[k]) / (hi[k] - lo[k] + 1e-9) for k in range(n)] for x in X]
+        for i in range(len(Y) - 8):                                       # no second of it like another
+            for j in range(i + 8, len(Y) - 8):
+                self.assertGreater(sum(abs(a - b) for m in range(8) for a, b in zip(Y[i + m], Y[j + m])) / (8 * n), 0.02, (i / 8, j / 8))
+
+    def test_still_with_no_idle_and_calmer_with_less_energy(self):
+        move = lambda S: sum(abs(a - b) for i in range(200) for a, b in zip(numbers(K.frame(S, i / 24))[:8], numbers(K.frame(S, (i + 1) / 24))[:8]))
+        self.assertLess(move(score(energy=0.5)), 0.75 * move(score(energy=1.0)))
+        S = score(idle=0.0); self.assertLess(max(abs(v) for v in numbers(K.frame(S, 0.05))[:8] if v != -0.004), 0.05)
+
+
+class Body(unittest.TestCase):
+    def test_every_gesture_in_reach_and_clear(self):
+        for n, P in BODIES.items():
+            for g in K.GESTURES:
+                if not K.can(P, g): continue
+                for s in 'LR':
+                    tip, pole, off = K.aim(P, s, g); sh = body.shoulder(P, s)
+                    self.assertLess(off, 0.004, (n, g)); self.assertLessEqual(math.dist(tip, sh), K.IN_REACH * P['arm'] + 1e-6, (n, g))
+        self.assertTrue(K.can(BODIES['mannequin'], 'chest')); self.assertFalse(K.can(BODIES['blocky'], 'chest'))
+
+    def test_the_whole_way_is_clear_and_smooth(self):
+        for n, P in BODIES.items():
+            torso, _, head = K.regions(P); r = 0.6 * K.thick(P, 'hand')
+            for seed in range(4):
+                S = score(P, seed); X = [K.frame(S, i / 24) for i in range(int(END * 24))]
+                for s in 'LR':
+                    p = [x['hands'][s][0] for x in X]
+                    self.assertLess(max(math.dist(a, [2 * v - u for u, v in zip(c, b)]) for c, b, a in zip(p, p[1:], p[2:])), 0.1 * P['arm'], (n, seed))
+                    for i, x in enumerate(X):
+                        el, wr = K.arm(P, s, *x['hands'][s][:2], x['hands'][s][3])
+                        for q in (p[i], wr):
+                            self.assertEqual(K.push(head, q, r), (0.0, 0.0, 0.0), (n, seed, i / 24))
+                            if x['w'] > 0.5 or q == p[i]: self.assertLess(math.hypot(*K.push(torso, q, r, True)[:2]), 0.03, (n, seed, i / 24))
+
+    def test_never_picks_what_short_arms_do_not_make(self):
+        self.assertFalse([g for s in range(20) for g in score(BODIES['blocky'], s)['gestures'] if g['name'] == 'chest'])
+
+    def test_a_shot_that_cannot_hold_the_hands(self):
+        S = score(inside=lambda side, t, tip: -1.0 if t > 3.5 else abs(tip[0]), cuts=[3.5]); G = S['gestures']
+        self.assertTrue(all(not g['hands'] for g in G if g['hit'] > 3.5)); self.assertTrue(any(g['hands'] for g in G if g['hit'] < 3.5))
+        home = K.frame(S, 7.9)['hands']
+        for s in 'LR': self.assertLess(math.dist(K.frame(S, 3.5)['hands'][s][0], home[s][0]), 0.05, 'down when the next shot starts')
+
+
+if __name__ == '__main__':
+    unittest.main()

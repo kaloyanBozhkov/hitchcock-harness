@@ -280,6 +280,7 @@ leave them (and a path C rig's internals) hidden. The take's JSON gets `rigs`, e
 | `stand(fig, t, loc=None, facing=None, hands='side', spine=0, head=(0,0))` | standing; with loc/facing also places it |
 | `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front`; `lap` on a fitted figure: on the thighs' top, slid back toward the hip into reach (a `WARN` when no point of it is in reach); with extents, `front`, `behind`, `wrists_front` and `crossed` clear a thick torso and arms |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
+| `talk(fig, lines, t0=0, t1=None, energy=1, idle=None, seed=1, look=None)` | it says its lines to the lens: nods and gestures on the stressed words, rest in the pauses, breathing (below) |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level (a grey fitted figure's stand 2 to 4 mm above the floor: its foot parts' rest pose): the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
@@ -290,6 +291,38 @@ leave them (and a path C rig's internals) hidden. The take's JSON gets `rigs`, e
 | `hide_figure(fig)` | hidden in stills (not keyed) |
 | `place(fig, F(t), loc, rot)`, `pose_bone(fig, bone, F(t), rx, ry, rz)`, `tgt(fig, key, F(t), local)` | the low-level keyers (frames) |
 | `act(fig, t0, verb, t1=None, loop=None, layer=None)` | an own rig's clip by its verb (below); refused on a humanoid |
+
+**Talking to the lens (#19: `kit/talk.py`).** Two calls after the figure's pose (`stand` or `sit`; its hands there are the
+rest its gestures come from and go back to), the shots first, so the face is on the lens of the shot that is on:
+```python
+close_up(baker, 'medium', 0.0, 3.55, id='1')                    # 'close-up', 'medium close-up' or 'medium'
+close_up(baker, 'medium close-up', 3.55, 7.75, id='2', side=18) # the camera 18 degrees to its left
+talk(baker, LINES)                                              # the list run(lines=LINES) gets
+```
+- **What moves.** Every stressed word gets a nod (a *no* or *never* a small shake) that the chest and hands follow. A line
+  gets one or two gestures (one more for every 3 s past six): `open`, `up` (one hand up), `point`, `chest`, `shrug`, each
+  landing on a stress, chosen by the words near it (English; in another language by the seed), never the same twice in a
+  row, held while the phrase lasts and back to rest in the pause. Each phrase has its own posture, the weight shifts, a
+  breath comes before the words, and a pause may bring a glance aside. Nothing is a cycle: no second is like another.
+- **Where the stresses are.** A recorded line (`audio/lines.json`, matched as `tools/blender/dialogue.py` matches it) is
+  heard: its silences, its loud syllables, its Whisper word times when they are cached. Without a recording the words are
+  timed over the line's `t` from the text; words in CAPITALS are stressed. Record a line again and the previz changes with it.
+- **To direct it.** `energy`: 0.5 calm, 1, 1.5 excited. `seed`: another performance; the same seed always gives the same keys,
+  in the previz and in the beauty pass. A line's `gestures={'flour': 'point'}` (a word of it, or its number) takes the place
+  of the chosen ones. `idle`: the breathing and sway (default the style's `idle_amount`, 0.3 without a style). `look`: a world
+  point instead of the lens.
+- **Bodies.** Places are in arms from the shoulder, then moved out of the torso and the head by the model's extents, so short
+  arms and big heads work on rig paths A to D. Arms too short for the chest never pick `chest`; a rigid-parts
+  body keeps its wrists straight (they come apart bent). An own rig (an animal) is refused: it has no hands to talk with.
+- **`close_up()`** works out the lens, the place, the focus and the aperture for any height and head: the head's top at
+  least 8 % down, the chin at most 65 % (the subtitles sit under it), the resting hands whole in the frame or whole out of
+  it, a slow push in (`push=0.06` of the distance). On a big head the sizes lie closer together, and `medium` shows the legs
+  to hold the hands. A gesture the shot cannot hold whole is played by the body and head alone; a hand still up at a cut to
+  such a shot is down when it starts. `talk()` checks the rule on every close-up and prints a `WARN` with the time.
+- **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
+  look. Its size words go by an adult's body, so a big-headed character's close-up may read there as `medium` or `full`.
+- The example is `examples/talking/` (9:16, 15 s, four shots; `--height <m>`). `tools/blender/talk_check.py` measures every
+  gesture on the real mesh of a pinned model.
 
 **Own rigs (#76: an animal, a creature, a rig that plays its own clips).** A tag pinned to a version whose `rig.kind` is
 `own` (`tools/blender/import_model.py --own`) is no mannequin: `figure('DOG')` appends the version's `<CID>-root`, its
@@ -394,6 +427,7 @@ the size from how many frame heights the subject's height makes, the lens apart)
 point between its eyes, followed as it moves); left out, the camera focuses on the nearest face in frame turned toward the lens
 among the shot's `in_frame` figures, else the nearest head, else `pt`.
 The cut defaults to one cut per shot at its own times; `shot_plan([(label, shot id, t0, t1), ...])` reuses a camera.
+`close_up(fig, size, t0, t1, id=, side=0, push=0.06)` is a `shot()` of one character talking to the lens (Talking, above).
 Helpers: `ring(center, compass, dist, dz)`, `frame_on`, `free_cam`, `cam(id)`.
 
 ## A scene script (complete minimal example)
