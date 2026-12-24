@@ -71,6 +71,10 @@ export function actionLabel(a: HarnessAction): string {
       if (lib) return `You picked ${lib} from the library for ${what}`;
       return `You picked ${at.candidate ?? 'one'} for ${what}`;
     }
+    case 'new-model': return `You started a new model${at.name ? ` · ${at.name}` : ''}`;
+    case 'model-notes': return `You gave notes on ${at.name ?? 'a model'}${at.v ? ` v${at.v}` : ''}${at.round ? ` · round ${at.round}` : ''}`;
+    case 'model-again': return `You asked Alma to go on with ${at.name ?? 'a model'}${at.round ? ` · round ${at.round}` : ''}`;
+    case 'model-discarded': return `You discarded ${at.name ?? 'a model'}`;
     default: return `You pressed a button: ${words(a.kind)}`;
   }
 }

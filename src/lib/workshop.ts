@@ -1,0 +1,111 @@
+// The Workshop's rules and words that the page and the server share: how many rounds go by before Alma asks, what a
+// version's checks come to at a glance, and what its rig and mouth are in plain words. Pure: no React, no node.
+// The checks come from the version's review sheet (studio/tools/blender/README.md, The review sheet).
+
+/** Rounds of one model before Alma asks how to go on, instead of the next one starting by itself. */
+export const ROUND_CAP = 3;
+
+/** What one round of notes, or a brief, may hold (model.py's own limit). */
+export const WORDS_MAX = 4000;
+export const NAME_MAX = 40;
+export const HEIGHT_MIN = 0.05;
+export const HEIGHT_MAX = 20;
+
+/** Metres: the height a style's new character starts at, and the least and the most one built by hand passes its checks at. */
+export interface Heights { start: number; least: number; most: number }
+const metres = (n: number): string => (Number.isInteger(n) ? n.toFixed(1) : String(n));
+/** The height the form starts at; 1.0 where the style's own is not known. */
+export const startHeight = (h: Heights | undefined): string => metres(h?.start ?? 1);
+export const heightHint = (style: string, h: Heights | undefined): string =>
+  `The height counts everything, a hat too.${h ? ` In the ${style} style, characters built by hand pass their checks from ${metres(h.least)} to ${metres(h.most)} m.` : ''}`;
+/** What to know before making one of another height; undefined inside the range, or with none known. */
+export const heightWarning = (n: number, h: Heights | undefined): string | undefined =>
+  (h && Number.isFinite(n) && (n < h.least || n > h.most) ? `Built by hand, a character ${metres(n)} m tall usually fails its checks. You can go on all the same.` : undefined);
+
+export type GateResult = 'pass' | 'warn' | 'fail' | 'not_run' | 'n/a' | 'unknown';
+export interface Measure { name: string; value: number | string | null; limit: string | null; state: 'ok' | 'fail' | 'warn' | 'reported'; note?: string }
+export interface Gate { key: string; title: string; result: GateResult; failed: string[]; measures: Measure[] }
+
+const RESULTS: readonly GateResult[] = ['pass', 'warn', 'fail', 'not_run', 'n/a'];
+/** A result as written; a word nobody knows is "unknown", never a pass. */
+export const gateResult = (v: unknown): GateResult => (RESULTS.includes(v as GateResult) ? (v as GateResult) : 'unknown');
+
+export const GATE_WORD: Record<GateResult, string> = {
+  pass: 'Passed', warn: 'Passed, with a warning', fail: 'Failed', not_run: 'Not checked', 'n/a': 'Not needed', unknown: 'Not known',
+};
+/** What each check looks at, for someone who never opened Blender. */
+export const GATE_ABOUT: Record<string, string> = {
+  import: 'the size, the pose and the proportions', rig: 'the bones, and how the body bends', face: 'the mouth and the blink', scene: 'standing, walking, sitting and reaching',
+};
+
+export type Tone = 'ok' | 'warn' | 'bad' | 'unknown';
+export interface Verdict { tone: Tone; words: string }
+
+/** A version's checks in one line, the worst first: a failure is never hidden behind what passed, and a check that did
+ *  not run is never counted as one that did. */
+export function verdict(gates: Pick<Gate, 'title' | 'result'>[] | undefined): Verdict {
+  if (!gates?.length) return { tone: 'unknown', words: 'No checks were kept with this version' };
+  const of = (...r: GateResult[]) => gates.filter((g) => r.includes(g.result)).map((g) => g.title);
+  const failed = of('fail');
+  const warned = of('warn');
+  const open = of('not_run');
+  const dark = of('unknown');
+  const passed = of('pass');
+  if (!failed.length && !warned.length && !open.length && !dark.length) return passed.length ? { tone: 'ok', words: 'All checks passed' } : { tone: 'unknown', words: 'Nothing here needed a check' };
+  const words = [
+    failed.length ? `Failed: ${failed.join(', ')}` : '',
+    warned.length ? `A warning: ${warned.join(', ')}` : '',
+    open.length ? `Not checked: ${open.join(', ')}` : '',
+    dark.length ? `Not known: ${dark.join(', ')}` : '',
+  ].filter(Boolean).join(' · ');
+  return { tone: failed.length ? 'bad' : warned.length ? 'warn' : 'unknown', words };
+}
+
+/** What stands against approving a version, in one line for the second press; undefined when nothing does. */
+export function againstApproving(v: { gates?: Gate[]; sheet: boolean; noSheet?: string }): string | undefined {
+  const said = verdict(v.gates);
+  const parts = [said.tone === 'ok' ? '' : `${said.words}.`, v.noSheet ? 'It has no review sheet of its own.' : !v.sheet ? 'It has no review sheet.' : ''].filter(Boolean);
+  return parts.length ? parts.join(' ') : undefined;
+}
+
+/** Where a model stands, in one line for its page's title (`next`), its bar (`bar`) and its card on the list. The version
+ *  films get is always the approved one, which need not be the newest. */
+export interface Standing { newest?: number; open?: { v: number; round: number; mine: boolean }; approved?: number; notReady?: boolean; newestApproved?: boolean; waits: boolean; rounds: number }
+export function standing(s: Standing): { next: string; bar: string } {
+  const { newest: n, approved: a } = s;
+  const films = a === undefined ? '' : s.notReady ? `v${a} is approved, but films cannot use it yet` : `v${a} is approved, and films get it`;
+  if (s.open) {
+    const made = s.open.v === 1 ? 'Round 1 is open. The first version shows here once the Modeler hands it in.' : `Round ${s.open.round} is open, from ${s.open.mine ? 'your notes' : 'what Alma asked for'}. It makes v${s.open.v}.`;
+    return { next: films ? `${made} Meanwhile ${films}.` : made, bar: films || `v${s.open.v} is being made` };
+  }
+  if (n === undefined) return { next: '', bar: '' };
+  if (a === n) return { next: `${films}. A change makes a new version, and v${a} stays as it is.`, bar: films };
+  const newer = s.newestApproved ? `v${n} is newer, and was approved before` : `v${n} is newer and not approved`;
+  if (a !== undefined && !s.waits) return { next: `${films}. ${newer}.`, bar: `v${a} is approved; ${newer}` };
+  return { next: `v${n} waits for you: turn it, read the checks, then approve it or give notes.${films ? ` Until then ${films}.` : ''}`, bar: a === undefined ? `v${n} waits for you` : `v${n} waits for you; films get v${a}` };
+}
+
+/** What a press answered in words, on the page until the next press, or until the owner puts it away. A refusal is about
+ *  the model as it was, so it goes once that has moved on; `keep` is for what still holds then (Alma did not get the
+ *  message of the very press that opened the round). */
+export interface Said { text: string; keep?: boolean }
+export const onceMoved = (s: Said | undefined): Said | undefined => (s?.keep ? s : undefined);
+
+export interface RigFacts { kind: string; map?: string | null }
+export interface FaceFacts { mouth?: string; blink?: string | boolean | null }
+
+/** The rig's path as the tools name it, A to D; undefined for one the model brought itself (review_sheet.py rig_path). */
+export const rigPath = (r: RigFacts): string | undefined => (r.kind === 'auto_weights' && r.map ? 'D' : ({ rigid_parts: 'A', auto_weights: 'B', external: 'C' } as Record<string, string>)[r.kind]);
+/** "path B, a skin that bends" */
+export function rigWords(r: RigFacts | null | undefined): string {
+  if (!r) return 'no rig yet';
+  const path = rigPath(r);
+  const what = path === 'A' ? 'stiff parts' : path === 'B' ? 'a skin that bends' : path === 'C' ? 'the rig it came with' : path === 'D' ? 'a bought rig' : r.kind === 'own' ? 'its own rig and movements' : r.kind;
+  return path ? `path ${path}, ${what}` : what;
+}
+/** "drawn mouth, blinks" */
+export function faceWords(f: FaceFacts | null | undefined): string {
+  if (!f) return 'no mouth yet';
+  const mouth = f.mouth === 'texture' ? 'drawn mouth' : f.mouth ? 'its own mouth shapes' : 'no mouth';
+  return `${mouth}, ${f.blink ? 'blinks' : 'does not blink'}`;
+}

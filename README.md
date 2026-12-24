@@ -93,6 +93,7 @@ A few more things you will find in the app:
 
 - **The bell** at the top of every page lists the latest events of all your films, the cards waiting for you first, so a stopped job or a question is never missed.
 - **Experiments**, in the menu: when a shot will not come out right, Alma can make it again two or three ways and put the results side by side, with what each way cost, for you to choose.
+- **The Workshop**, in the menu on a computer with Blender: characters for your Blender films, made with Alma outside any film. You say who it is, look at each version side by side with its checks, give notes, and approve the one your films may use. Only your click approves.
 - **On the phone** the Edit page plays the working cut as one stream; pause it and write a note for Alma at that moment. On New takes, **Ask Alma to use it** puts a take in the cut from the phone.
 
 Every step of a film opens with a few words from Alma: what you do there and why it comes at that point. **Hide**, after her last word, hides that step's intro, and **Show intro**, left in its place, brings it back. The **Step intros** switch in Settings turns all of them off, or back on.
@@ -130,7 +131,7 @@ These are instructions she follows, not locks. To lower the risk:
 | Where | What |
 |---|---|
 | `studio/assets/films/<film>/` | Each film: its story, script, pictures, voices, takes, the cut, the record of what was spent |
-| `studio/assets/library/` | Faces, voices, characters and places saved to use again in later films |
+| `studio/assets/library/` | Faces, voices, characters and places saved to use again in later films, and the Workshop's models (`models/`) |
 | `studio/assets/final-cuts/<date> <Title>/` | The finished films, ready to watch and post |
 | `studio/flow/` | The film rules Alma follows: a card of ten rules she is given at every start, a page for each kind of task (with the retake drawer and its tools), and one note per stage |
 | `studio/assets/experiments/` | The experiments: one shot made in several ways, shown on the Experiments page |

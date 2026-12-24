@@ -20,7 +20,7 @@ CHECKS = {'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'}
 KEYS = ['turntable', 'stills', 'rig', 'mouth', 'face', 'talk']
 PROPORTIONS = bodies.load(os.path.join(STUDIO, 'tools', 'previz', 'fixtures', 'proportions', 'cute.json'), 1.0)
 CLIP = {'action': 'Idle', 'loop': True}
-TALKS_LATER = 'talking test after lip-sync (#21, #22)'
+TALKS_LATER = 'the talking test comes with lip-sync'
 ok = lambda value, limit, good=True: {'value': value, 'limit': limit, 'ok': good}
 
 

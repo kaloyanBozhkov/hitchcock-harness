@@ -1,19 +1,19 @@
 // npm run alma-start:test            (add -- --against main to compare the guard-only start with main's no-hook start)
 // The one settings file of an Alma start (src/server/claude/almaSettings.ts): the builder for each
-// combination of the four hooks (the foreground cap, her sub-agents in the background, the flow's card after a
-// compaction, the Blender guard), the standing text, the switches, the sub-agents' hook script
+// combination of the five hooks (the foreground cap, her sub-agents in the background, the flow's card after a
+// compaction, the Blender guard, the tripwire around the Workshop's approvals, whole on Blender and one literal look elsewhere), the standing text, the switches, the sub-agents' hook script
 // (scripts/agents-background-hook.py) on sample inputs shaped like the real one (Claude Code 2.1.346: tool "Agent",
 // boolean run_in_background), and starts through a stand-in CLI that records its arguments and environment: exactly one
 // --settings, holding the hooks that apply; the Blender guard's folders only on a Blender film and the library thread
-// (the guard's own cases are in blender-guard:test). The model of a start (src/server/claude/model.ts): Opus on
+// (the guard's own cases are in blender-guard:test, the Workshop hook's in workshop-guard-test). The model of a start (src/server/claude/model.ts): Opus on
 // those two when no model is chosen, the choice when there is one, nothing on any other film, never a fallback model; the header's
 // change told to the running CLI, and her Blender agents' model by the same hook script. In a temp folder (deleted after); never a real Alma, never the
 // real setting, never a write in a flow folder.
 //
 // --against <ref>: the same start with the other hooks off (a Higgsfield film: the guard alone) is also run from a copy
 // of <ref> (git archive into the temp folder, this repo's node_modules linked), and both recordings, the temp and repo
-// paths replaced by placeholders, must be equal but for the one --settings with the guard alone (a ref from before the
-// guard starts with none; one with the guard is equal byte for byte).
+// paths replaced by placeholders, must be equal but for the one --settings (a ref from before the guard starts with none;
+// one from before the Workshop's hook has the guard alone; one with both is equal byte for byte).
 // ALMA_START_DUMP=<file> (used by that copy): only that start, its recording and its settings file written to the file.
 // the standing text differs from main's on purpose (the spend rules left to the flow, notes named
 // without a version): the --against check masks the standing text in both recordings and compares the rest byte for
@@ -126,7 +126,7 @@ async function main(): Promise<void> {
   const read = (args: string[]) => (args.length === 2 ? JSON.parse(readFileSync(args[1], 'utf8')) : undefined);
 
   // the builder, each combination
-  const NONE = { cap: false, agents: false, card: false, blender: false };
+  const NONE = { cap: false, agents: false, card: false, blender: false, workshop: false as const };
   check('none: no settings, no --settings, no file', st.almaSettings(NONE) === undefined && st.almaSettingsArgs(hdir, NONE).length === 0 && !existsSync(hdir));
   const cap = read(st.almaSettingsArgs(hdir, { ...NONE, cap: true }));
   check('cap only: one PreToolUse hook on Bash (the cap script), nothing else', JSON.stringify(cap) === JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: script('foreground-cap-hook.py'), timeout: 10 }] }] } }), cap);
@@ -134,7 +134,7 @@ async function main(): Promise<void> {
   check('card only: one SessionStart hook on "compact" (the card script), no PreToolUse', JSON.stringify(card) === JSON.stringify({ hooks: { SessionStart: [{ matcher: 'compact', hooks: [{ type: 'command', command: script('flow-card-hook.py'), timeout: 10 }] }] } }), card);
   const agents = read(st.almaSettingsArgs(hdir, { ...NONE, agents: true }));
   check('agents only: one PreToolUse hook on Agent|Task (the agents script)', JSON.stringify(agents) === JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Agent|Task', hooks: [{ type: 'command', command: script('agents-background-hook.py'), timeout: 10 }] }] } }), agents);
-  const allArgs = st.almaSettingsArgs(hdir, { cap: true, agents: true, card: true, blender: false });
+  const allArgs = st.almaSettingsArgs(hdir, { ...NONE, cap: true, agents: true, card: true });
   const all = read(allArgs);
   check('all three: one file, PreToolUse Bash then Agent|Task, SessionStart compact',
     allArgs[0] === '--settings' && JSON.stringify(all) === JSON.stringify({ hooks: { PreToolUse: [cap.hooks.PreToolUse[0], agents.hooks.PreToolUse[0]], SessionStart: card.hooks.SessionStart } }), all);
@@ -145,14 +145,23 @@ async function main(): Promise<void> {
   check('the guard\'s matcher: Blender MCP under any name, never Higgsfield\'s tools',
     ['mcp__blender__execute_blender_code', 'mcp__blender-mcp__look', 'mcp__plugin_x_blender__get_scene_info', 'mcp__other__execute_blender_code', 'mcp__other__generate_3d', 'mcp__other__render_cloud'].every((t) => tools.test(t))
     && !['mcp__higgsfield__generate_video', 'mcp__higgsfield__generate_image', 'Bash', 'mcp__higgsfield__jobs_wait'].some((t) => tools.test(t)));
-  const fourArgs = st.almaSettingsArgs(hdir, { cap: true, agents: true, card: true, blender: true });
+  const fourArgs = st.almaSettingsArgs(hdir, { ...NONE, cap: true, agents: true, card: true, blender: true });
   const four = read(fourArgs);
   check('all four: one file, PreToolUse Bash, Agent|Task then the guard last, SessionStart compact',
     fourArgs[1] === path.join(hdir, 'alma-hooks.cap+agents+card+blender.json') && JSON.stringify(four) === JSON.stringify({ hooks: { PreToolUse: [cap.hooks.PreToolUse[0], agents.hooks.PreToolUse[0], guard.hooks.PreToolUse[0]], SessionStart: card.hooks.SessionStart } }), four);
-  check('every script named is there', ['foreground-cap-hook.py', 'agents-background-hook.py', 'flow-card-hook.py', 'blender-code-guard-hook.py'].every((n) => existsSync(path.join(REPO, 'scripts', n))));
+  const lib = path.join(repo, 'assets', 'library', 'models');
+  const shop = read(st.almaSettingsArgs(hdir, { ...NONE, workshop: 'full' }));
+  check('workshop only: one PreToolUse hook on her shell, writes and browser tools (the approvals\' script with the library\'s models, the studio and its log), blocking when it fails',
+    JSON.stringify(shop).replace(/\|\| \{ .*?exit 2; \}/, '|| { ') === JSON.stringify({ hooks: { PreToolUse: [{ matcher: st.WORKSHOP_TOOLS, hooks: [{ type: 'command', command: `${script('workshop-approve-hook.py')} '${lib}' '${repo}' '${path.join(hdir, 'workshop-guard.log')}' || { `, timeout: 10, onFailure: 'block' }] }] } }), shop);
+  const five = { cap: true, agents: true, card: true, blender: true, workshop: 'full' as const };
+  const light = read(st.almaSettingsArgs(hdir, { ...NONE, workshop: 'light' }));
+  check('workshop, off Blender: one literal look at her shell commands, no script', light.hooks.PreToolUse.length === 1 && light.hooks.PreToolUse[0].matcher === '^(Bash|Monitor)$' && /^if grep -qiE 'api\/workshop/.test(light.hooks.PreToolUse[0].hooks[0].command), light);
+  check('all five: the Workshop\'s hook is the last PreToolUse entry', JSON.stringify(read(st.almaSettingsArgs(hdir, five)).hooks.PreToolUse) === JSON.stringify([...four.hooks.PreToolUse, shop.hooks.PreToolUse[0]]));
+  check('every script named is there', ['foreground-cap-hook.py', 'agents-background-hook.py', 'flow-card-hook.py', 'blender-code-guard-hook.py', 'workshop-approve-hook.py'].every((n) => existsSync(path.join(REPO, 'scripts', n))));
   const files = readdirSync(hdir).sort();
-  check('one file per combination, named by its parts, no temp left', JSON.stringify(files) === JSON.stringify(['alma-hooks.agents.json', 'alma-hooks.blender.json', 'alma-hooks.cap+agents+card+blender.json', 'alma-hooks.cap+agents+card.json', 'alma-hooks.cap.json', 'alma-hooks.card.json']), files);
-  check('a folder that cannot be written: no --settings, no throw', st.almaSettingsArgs('/dev/null/x', { cap: true, agents: true, card: true, blender: true }).length === 0);
+  check('one file per combination, named by its parts, no temp left', JSON.stringify(files) === JSON.stringify(['alma-hooks.agents.json', 'alma-hooks.blender.json', 'alma-hooks.cap+agents+card+blender+workshop.json', 'alma-hooks.cap+agents+card+blender.json', 'alma-hooks.cap+agents+card.json', 'alma-hooks.cap.json', 'alma-hooks.card.json', 'alma-hooks.workshop-light.json', 'alma-hooks.workshop.json']), files);
+  const inline = st.almaSettingsArgs('/dev/null/x', five);
+  check('a folder that cannot be written: the same settings on the command line, never a start without them', inline.length === 2 && inline[0] === '--settings' && inline[1] === JSON.stringify(st.almaSettings(five, undefined, '/dev/null/x')), inline);
   const bg = await import('../src/server/claude/blenderGuard');
   check('guard: on by default and with any other word, off by the setting', bg.blenderGuardOn({}) && bg.blenderGuardOn({ HARNESS_BLENDER_GUARD: 'on' }) && !bg.blenderGuardOn({ HARNESS_BLENDER_GUARD: ' off ' }));
 
@@ -237,17 +246,21 @@ async function main(): Promise<void> {
     && capHook({ ...base, agent_id: 'a1', tool_name: 'Bash', tool_input: { command: 'sleep 90' } }) === '' && capHook({ ...base, tool_name: 'Agent', tool_input: own }) === '');
 
   // real starts through the stand-in: one --settings each, holding what applies
-  const G = JSON.stringify(st.BLENDER_TOOLS);
+  // the guard and the Workshop's tripwire, the last two: G off Blender (the light one), GB on it
+  const W = JSON.stringify('^(Bash|Monitor)$');
+  const WB = JSON.stringify(st.WORKSHOP_TOOLS);
+  const GB = `${JSON.stringify(st.BLENDER_TOOLS)},${WB}`;
+  const G = `${JSON.stringify(st.BLENDER_TOOLS)},${W}`;
   const noRoots = (s: Start) => !('HARNESS_BLENDER_ROOTS' in s.env);
   const noModel = (s: Start) => modelOf(s) === '' && !Object.keys(s.env).some((k) => k.startsWith('HARNESS_ALMA_MODEL_'));
   const s0 = await startWith('alma-start-a', { ...ALL_OFF, HARNESS_BLENDER_GUARD: 'off' });
-  check('start, all off (the guard too): no --settings, the prompt is ALMA_APPEND_PROMPT, no hook variables',
-    settingsOf(s0).length === 0 && s0.argv[s0.argv.indexOf('--append-system-prompt') + 1] === ALMA_APPEND_PROMPT && !['HARNESS_FOREGROUND_CAP_MS', 'HARNESS_FLOW_CARD', 'BASH_MAX_TIMEOUT_MS', 'HARNESS_BLENDER_ROOTS'].some((k) => k in s0.env), { argv: s0.argv.filter((x) => x.length < 200), keys: Object.keys(s0.env) });
+  check('start, all off (the guard too): the Workshop\'s hook alone, the prompt is ALMA_APPEND_PROMPT, no hook variables',
+    matchers(hooksOf(s0)[0] ?? { hooks: {} }) === `[${W}]` && s0.argv[s0.argv.indexOf('--append-system-prompt') + 1] === ALMA_APPEND_PROMPT && !['HARNESS_FOREGROUND_CAP_MS', 'HARNESS_FLOW_CARD', 'BASH_MAX_TIMEOUT_MS', 'HARNESS_BLENDER_ROOTS'].some((k) => k in s0.env), { argv: s0.argv.filter((x) => x.length < 200), keys: Object.keys(s0.env) });
   const sg = await startWith('alma-start-f', { ...ALL_OFF, HARNESS_BLENDER_GUARD: undefined });
   const jg = hooksOf(sg);
   check('start, a Higgsfield film with no model chosen: no --model, no --fallback-model, no model variables', noModel(sg), modelOf(sg));
-  check('start, a Higgsfield film with the other hooks off: one --settings with the guard alone, no folders for it, the prompt is ALMA_APPEND_PROMPT',
-    jg.length === 1 && JSON.stringify(jg[0]) === JSON.stringify(guard).split(hdir).join(path.join(root, 'harness')) && noRoots(sg) && sg.argv[sg.argv.indexOf('--append-system-prompt') + 1] === ALMA_APPEND_PROMPT, jg);
+  check('start, a Higgsfield film with the other hooks off: one --settings with the guard and the Workshop\'s hook alone, no folders for the guard, the prompt is ALMA_APPEND_PROMPT',
+    jg.length === 1 && JSON.stringify(jg[0]) === JSON.stringify({ hooks: { PreToolUse: [guard.hooks.PreToolUse[0], light.hooks.PreToolUse[0]] } }).split(hdir).join(path.join(root, 'harness')) && noRoots(sg) && sg.argv[sg.argv.indexOf('--append-system-prompt') + 1] === ALMA_APPEND_PROMPT, jg);
   const s1 = await startWith('alma-start-b', { HARNESS_ALMA_FOREGROUND_MS: undefined, HARNESS_ALMA_AGENTS_BACKGROUND: undefined, HARNESS_FLOW_DIR: noCard });
   const j1 = hooksOf(s1);
   check('start, the defaults (cap, agents and the guard, no card): one --settings with Bash, Agent|Task and the guard, the cap variable, both lines',
@@ -279,12 +292,12 @@ async function main(): Promise<void> {
   const sb = await startWith('alma-start-blender', ALL_OFF);
   const jb = hooksOf(sb);
   check('start, a Blender film: one --settings with the guard and, the background off too, the hook on her Agent calls; the film\'s folders for the guard',
-    jb.length === 1 && matchers(jb[0]) === `["Agent|Task",${G}]` && sb.env.HARNESS_BLENDER_ROOTS === JSON.stringify([path.join(film, 'blender'), path.join(film, 'cast', '*', 'model'), ...shared]), { jb, roots: sb.env.HARNESS_BLENDER_ROOTS });
+    jb.length === 1 && matchers(jb[0]) === `["Agent|Task",${GB}]` && sb.env.HARNESS_BLENDER_ROOTS === JSON.stringify([path.join(film, 'blender'), path.join(film, 'cast', '*', 'model'), ...shared]), { jb, roots: sb.env.HARNESS_BLENDER_ROOTS });
   const sl = await startWith('library', ALL_OFF);
   check('start, the library thread: the same two hooks, and the library\'s folders for the guard',
-    matchers(hooksOf(sl)[0] ?? { hooks: {} }) === `["Agent|Task",${G}]` && sl.env.HARNESS_BLENDER_ROOTS === JSON.stringify(shared), sl.env.HARNESS_BLENDER_ROOTS);
+    matchers(hooksOf(sl)[0] ?? { hooks: {} }) === `["Agent|Task",${GB}]` && sl.env.HARNESS_BLENDER_ROOTS === JSON.stringify(shared), sl.env.HARNESS_BLENDER_ROOTS);
   const so = await startWith('alma-start-blender', { ...ALL_OFF, HARNESS_BLENDER_GUARD: 'off' });
-  check('start, the same Blender film with HARNESS_BLENDER_GUARD=off: the hook on her Agent calls alone, no folders', matchers(hooksOf(so)[0] ?? { hooks: {} }) === '["Agent|Task"]' && noRoots(so), { argv: so.argv.filter((x) => x.length < 200), roots: so.env.HARNESS_BLENDER_ROOTS });
+  check('start, the same Blender film with HARNESS_BLENDER_GUARD=off: the hook on her Agent calls and the Workshop\'s, no folders', matchers(hooksOf(so)[0] ?? { hooks: {} }) === `["Agent|Task",${WB}]` && noRoots(so), { argv: so.argv.filter((x) => x.length < 200), roots: so.env.HARNESS_BLENDER_ROOTS });
   delete process.env.HARNESS_BLENDER_GUARD;
 
   // the model of a start
@@ -295,7 +308,7 @@ async function main(): Promise<void> {
   check('model · …and with the guard off', modelOf(so) === DEFAULT, modelOf(so));
   check('model · …where the hook reads the choice: the file and the thread', modelEnv(sb) === `${modelFile},alma-start-blender` && modelEnv(sl) === `${modelFile},library` && modelEnv(so) === modelEnv(sb), [modelEnv(sb), modelEnv(sl)]);
   const sk = await startWith('alma-start-blender', { ...ALL_OFF, HARNESS_ALMA_PERMISSIONS: 'ask' });
-  check('model · with permissions asked for: the same default, no hook on her Agent calls (its answer would allow the call)', modelOf(sk) === DEFAULT && matchers(hooksOf(sk)[0]) === `[${G}]`, matchers(hooksOf(sk)[0]));
+  check('model · with permissions asked for: the same default, no hook on her Agent calls (its answer would allow the call)', modelOf(sk) === DEFAULT && matchers(hooksOf(sk)[0]) === `[${GB}]`, matchers(hooksOf(sk)[0]));
   delete process.env.HARNESS_ALMA_PERMISSIONS;
 
   // the header's choice: kept in the file, told to the running CLI, and the next start's model; Default takes it back
@@ -427,12 +440,18 @@ async function main(): Promise<void> {
     type Dump = Start & { settings: string | null };
     const dm = JSON.parse(strip(readFileSync(mine, 'utf8'))) as Dump;
     const dt = JSON.parse(strip(readFileSync(theirs, 'utf8'))) as Dump;
-    // the guard is the one hook this start carries (a Higgsfield film, the other hooks off): its file holds the guard
-    // alone, its log in the harness folder; taken out when <ref> is from before the guard (no --settings there)
+    // the guard and the Workshop's hook are what this start carries (a Higgsfield film, the other hooks off): the guard's
+    // command, its log in the harness folder; taken out when <ref> is from before the guard (no --settings there)
     const only = dm.settings === null ? undefined : JSON.parse(dm.settings);
-    check('this start: one --settings with the guard alone',
+    check('this start: one --settings with the guard and the Workshop\'s hook',
       settingsOf(dm).length === 1 && JSON.stringify(Object.keys(only?.hooks ?? {})) === '["PreToolUse"]' && matchers(only) === `[${G}]`
       && String(only.hooks.PreToolUse[0].hooks[0].command).includes(`/blender-code-guard-hook.py' '<root>/harness/blender-guard.log' || `), dm.settings);
+    // …and the Workshop's hook, taken out too when <ref> has the guard but not that one
+    if (dt.settings !== null && !dt.settings.includes('api/workshop')) {
+      only.hooks.PreToolUse.pop();
+      dm.settings = JSON.stringify(only, null, 2) + '\n';
+      dm.argv = dm.argv.map((x) => x.replace('blender+workshop-light.json', 'blender.json'));
+    }
     if (dt.settings === null && settingsOf(dt).length === 0) {
       dm.argv.splice(dm.argv.indexOf('--settings'), 2);
       dm.settings = null;

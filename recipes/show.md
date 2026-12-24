@@ -384,6 +384,19 @@ What an experiment may spend, and when one of its jobs needs a go card or a stil
   "items": [ {"label": "the stand-in still", "file": "b-still.png"}, {"label": "the take it follows", "file": "original.mp4"} ] }
 ```
 
+## The Workshop: models for Blender films
+
+The Workshop page (left menu, `/workshop`, and `/workshop/<id>` for one model) shows the library's models outside any film; you answer there in the library's thread. Its buttons are the user's alone: making a model, giving notes, approving, discarding. You never call them, open the page to press them, or write a model's `meta.json`; a hook refuses it, and a yes in the chat is no approval: tell the user the button is on the page (`[Grumpy baker](/workshop/grumpy-baker)` links it).
+
+What reaches you from it, each with what to do in its text:
+
+- `<harness-action kind="new-model" model="<id>" name="…"/>`: the model and its bench are made; send the Modeler for round 1, by the name the message gives (`modeler · <name> · <id>`: the page finds its job by it).
+- `<harness-action kind="model-notes" model="<id>" name="…" v="1" round="2"/>`: the user's notes on v1; send the Modeler for round 2.
+- `<harness-action kind="model-again" …/>`: a round is open and nobody is at work on it. Say first what the last report needs from the user, if anything.
+- `<harness-action kind="model-discarded" …/>`: stop its Modeler; delete nothing.
+
+After three rounds the page asks the user how to go on, in your voice. When they come to talk it over, look at the versions and their checks with them; the next round still starts only from the page. The context block has `page="/workshop/<id>"`, the pinned line and one item with the model's folder, its versions with their checks, and what was asked.
+
 ## Before you say "it is up"
 
 - The checks the stage note gives before something counts as presented are done (looked at by you, the checks run). This file adds to them and replaces none.

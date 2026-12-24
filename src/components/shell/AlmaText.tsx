@@ -21,7 +21,7 @@ const linkCls = 'text-ink underline decoration-edge-strong underline-offset-2 ho
 /** Where a link target leads: a path inside the app, an outside address, or nothing we know. */
 export function pageHref(film: string, target: string): { href: string; outside?: boolean } | undefined {
   if (/^https?:\/\//.test(target)) return { href: target, outside: true };
-  if (target.startsWith('/films/') || target === '/library' || target === '/settings') return { href: target };
+  if (target.startsWith('/films/') || target === '/library' || target === '/settings' || /^\/workshop(\/[a-z0-9-]+)?$/.test(target)) return { href: target };
   // page:scenes/S2#tests keeps its #part: the place on that page to jump to
   const [tq, hash] = target.replace(/^page:/, '').replace(/^\/+/, '').split('#');
   const frag = hash ? `#${hash}` : '';

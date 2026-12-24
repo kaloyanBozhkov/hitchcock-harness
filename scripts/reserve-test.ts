@@ -114,10 +114,10 @@ async function main(): Promise<void> {
     check('cap · off: nothing set', !('HARNESS_FOREGROUND_CAP_MS' in f.withForegroundCap({}, undefined, 'hook')) && !('BASH_MAX_TIMEOUT_MS' in f.withForegroundCap({}, undefined, 'env')));
     const hdir = path.join(root, 'hookdir');
     const st = await import('../src/server/claude/almaSettings');
-    const args = st.almaSettingsArgs(hdir, { cap: true, agents: false, card: false, blender: false });
+    const args = st.almaSettingsArgs(hdir, { cap: true, agents: false, card: false, blender: false, workshop: false });
     const hs = args.length === 2 ? JSON.parse(readFileSync(args[1], 'utf8')) : undefined;
     check('cap · hook: --settings names a file with one PreToolUse hook on Bash running the hook script', args[0] === '--settings' && hs?.hooks?.PreToolUse?.[0]?.matcher === 'Bash' && /foreground-cap-hook\.py'$/.test(hs.hooks.PreToolUse[0].hooks[0].command), hs);
-    check('cap · env or off (nothing else on) pass no settings', st.almaSettingsArgs(hdir, { cap: false, agents: false, card: false, blender: false }).length === 0);
+    check('cap · env or off (nothing else on) pass no settings', st.almaSettingsArgs(hdir, { cap: false, agents: false, card: false, blender: false, workshop: false }).length === 0);
     // the hook script itself, as the CLI runs it
     const { spawnSync } = await import('node:child_process');
     const hook = (input: object, cap = '60000'): string => spawnSync('/usr/bin/python3', [path.join(process.env.HARNESS_ROOT_FOR_TEST!, 'scripts', 'foreground-cap-hook.py')], { input: JSON.stringify(input), env: { PATH: '/usr/bin:/bin', HARNESS_FOREGROUND_CAP_MS: cap } as unknown as NodeJS.ProcessEnv }).stdout.toString();

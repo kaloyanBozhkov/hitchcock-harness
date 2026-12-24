@@ -15,8 +15,9 @@ import { useNotify } from '@/components/notify/NotifyProvider';
 
 export interface LibraryCounts { faces: number; voices: number; characters: number; locations: number; note?: string }
 /** drive: the x-harness-drive header of GET /api/films ("connected" | "not connected"). quiet: its
- *  x-harness-not-answering header, the optional places not answering ("final cuts in the studio"). */
-interface FilmsState { films: FilmRef[]; library?: LibraryCounts; drive?: 'connected' | 'not connected'; quiet?: string; error?: string; loaded: boolean }
+ *  x-harness-not-answering header, the optional places not answering ("final cuts in the studio"). workshop: its
+ *  x-harness-workshop header, whether the menu has the Workshop. */
+interface FilmsState { films: FilmRef[]; library?: LibraryCounts; drive?: 'connected' | 'not connected'; quiet?: string; workshop?: boolean; error?: string; loaded: boolean }
 interface FilmsValue extends FilmsState {
   /** Films started in this window, newest first: the sidebar puts them at the top of "In progress". */
   started: string[];
@@ -37,7 +38,8 @@ async function load(): Promise<FilmsState> {
   const h = f?.headers.get('x-harness-drive');
   const drive = h === 'not connected' ? 'not connected' : h === 'connected' || f?.ok ? 'connected' : undefined;
   const quiet = f?.headers.get('x-harness-not-answering') || undefined;
-  return { films, library, drive, quiet, error, loaded: true };
+  const workshop = h !== undefined && f!.headers.has('x-harness-workshop');
+  return { films, library, drive, quiet, workshop, error, loaded: true };
 }
 
 export function FilmsProvider({ children }: { children: React.ReactNode }) {

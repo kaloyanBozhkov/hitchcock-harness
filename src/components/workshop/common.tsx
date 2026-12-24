@@ -1,0 +1,117 @@
+'use client';
+// Pieces shared by the Workshop's list and a model's page: the status word, the checks in one line, the file route's
+// address, a read that stays fresh while Alma works, and a press of one of its buttons.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { almaFetch } from '@/components/data/almaOutbox';
+import { forgetGet } from '@/components/lib/sharedGet';
+import { useJson } from '@/components/pages/postCommon';
+import { Dot } from '@/components/shell/atoms';
+import type { ModelStatus } from '@/server/library/models';
+import type { WorkshopVersion, WorkshopView } from '@/server/workshop/view';
+import type { Tone, Verdict } from '@/lib/workshop';
+import { cn } from '@/lib/utils';
+
+const STATUS: Record<ModelStatus, { word: string; dot: 'running' | 'waiting' | 'done' }> = {
+  draft: { word: 'Draft', dot: 'running' }, 'in review': { word: 'In review', dot: 'waiting' }, approved: { word: 'Approved', dot: 'done' },
+};
+export function StatusChip({ status, className }: { status: ModelStatus; className?: string }) {
+  const s = STATUS[status];
+  return (
+    <span data-model-status={status} className={cn('inline-flex h-5 flex-none items-center gap-1.5 rounded-[10px] border border-edge-strong bg-bg px-[7px] text-[11px] font-medium text-ink', className)}>
+      <Dot state={s.dot} />{s.word}
+    </span>
+  );
+}
+
+const TONE: Record<Tone, string> = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad', unknown: 'border border-dashed border-sub' };
+/** A check's mark: green passed, amber a warning, red failed, a dashed ring for not checked or not known. */
+export const ToneDot = ({ tone, className }: { tone: Tone; className?: string }) => <span aria-hidden="true" className={cn('box-border inline-block size-2 flex-none rounded-full', TONE[tone], className)} />;
+
+export function VerdictLine({ v, className }: { v: Verdict; className?: string }) {
+  return (
+    <span data-verdict={v.tone} className={cn('flex min-w-0 items-baseline gap-2', className)}>
+      <ToneDot tone={v.tone} className="translate-y-[0.5px]" />
+      <span className={cn('min-w-0', v.tone === 'bad' ? 'text-bad' : 'text-ink-2')}>{v.words}</span>
+    </span>
+  );
+}
+
+/** The address of a file of a model (`w`: a WebP thumbnail that wide). `files`: its version's sum, so that a version whose
+ *  files changed is drawn anew and never from the browser's copy of what it was. */
+export function modelFileUrl(id: string, file: string, w?: number, files?: string): string {
+  const q = new URLSearchParams({ f: file });
+  if (files) q.set('of', files.slice(7, 23));
+  if (w) q.set('w', String(w));
+  return `/api/workshop/${encodeURIComponent(id)}/file?${q.toString()}`;
+}
+
+/** The files of a version's turntable, as paths in the model; undefined without one. */
+export function turntableOf(v: WorkshopVersion): { src: string; poster?: string } | undefined {
+  const f = v.items?.find((i) => i.key === 'turntable')?.files[0];
+  return f && { src: `v${v.v}/review/${f.file}`, ...(f.poster ? { poster: `v${v.v}/review/${f.poster}` } : {}) };
+}
+
+const EVERY_MS = 5000;
+/** Since when a read fails, and what the server said when it did answer. */
+export interface Lost { since: string; said?: string }
+/** useJson's words when nothing answered at all. */
+const NO_ANSWER = 'The harness server is not answering';
+/** A Workshop read, made again every few seconds while the page is in view (a version lands from the Modeler's side), and
+ *  at once by `again`. The same answer draws nothing. `lost`: since when it could not be read, and what the server
+ *  said if it did answer, while something older shows. */
+export function useFresh<T>(url: string | undefined): { data?: T; error?: string; lost?: Lost; again: () => void } {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const look = () => { if (document.visibilityState === 'visible') setN((x) => x + 1); };
+    const t = setInterval(look, EVERY_MS);
+    document.addEventListener('visibilitychange', look);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', look); };
+  }, []);
+  const { data, error } = useJson<T>(url, String(n));
+  const again = useCallback(() => { if (url) forgetGet(url); setN((x) => x + 1); }, [url]);
+  // the time it went quiet, kept until it answers again
+  const [since, setSince] = useState<string>();
+  if (error && data && !since) setSince(new Date().toTimeString().slice(0, 5));
+  if (!error && since) setSince(undefined);
+  return { data, error, again, ...(error && data && since ? { lost: { since, ...(error === NO_ANSWER ? {} : { said: error }) } } : {}) };
+}
+
+/** What shows is from before a read that failed: the server is away, or it answered that it cannot. */
+export function LostLine({ lost }: { lost?: Lost }) {
+  if (!lost) return null;
+  return (
+    <p role="alert" data-lost="" className="m-0 flex items-baseline gap-2 rounded-[9px] border border-warn/60 px-4 py-3 text-[13px] leading-normal">
+      <ToneDot tone="warn" />
+      <span>{lost.said ? `This could not be read again since ${lost.since}: ${lost.said.replace(/\.$/, '')}. What you see may be old.` : `The app’s server has not answered since ${lost.since}. What you see may be old, and buttons will not work until it is back.`}</span>
+    </p>
+  );
+}
+
+/** A second question in the place of the button that asked for it: the keyboard goes to its safe answer, Escape is that
+ *  answer, and on the way out the keyboard goes back to the button (`back`, found again by its mark). */
+export function Question({ label, back, onNo, children, className, ...rest }: { label: string; back: string; onNo: () => void; children: React.ReactNode; className?: string } & Record<`data-${string}`, string | number>) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>('[data-no]')?.focus({ preventScroll: true });
+    return () => { requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) (document.querySelector<HTMLElement>(`[data-ask="${back}"]`) ?? document.querySelector<HTMLElement>('[data-decide]'))?.focus({ preventScroll: true }); }); };
+  }, [back]);
+  return (
+    <div ref={box} role="alertdialog" aria-label={label} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onNo(); } }} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2', className)} {...rest}>{children}</div>
+  );
+}
+
+export interface Pressed { view?: WorkshopView; untold?: string; deleted?: boolean; error?: string }
+/** A press of one of the Workshop's buttons. `tells`: the ones that message Alma, so her column says "Sending" at once. */
+export async function press(url: string, body: object = {}, tells = false): Promise<Pressed> {
+  const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+  try {
+    const r = await (tells ? almaFetch('library', url, init) : fetch(url, init));
+    const j = (await r.json().catch(() => ({}))) as Pressed;
+    return r.ok ? j : { error: j.error ?? `It did not work (${r.status})` };
+  } catch {
+    return { error: NO_ANSWER };
+  }
+}
+
+/** Alma did not get a message a button sent: what was done holds, and how to go on. */
+export const untoldWords = (why: string): string => `It is saved, but Alma did not get the message (${why}). Press “Ask Alma to go on” on the model’s page to send it again.`;

@@ -1,5 +1,5 @@
 'use client';
-// Films (in progress, delivered), the library with counts, Experiments and Settings pinned at the bottom, studio folder
+// Films (in progress, delivered), the library with counts, the Workshop (on a computer with Blender), Experiments and Settings pinned at the bottom, studio folder
 // and Alma status.
 // Each group lists the film that moved last first, as ChatGPT and Claude list their chats: a film moves when the user
 // writes in it or something new needs them, never for Alma working in the background. The
@@ -15,7 +15,7 @@ import { useThread } from '@/components/data/thread';
 import { filmSubtitle, listSubtitle, STAGE_SHORT, waitingCount } from '@/components/lib/derive';
 import { releaseFinished } from '@/server/types';
 import { fmtDate } from '@/components/lib/format';
-import { IconFlask, IconLogo, IconPanel, IconPlus, IconSearch, IconSettings } from './icons';
+import { IconCube, IconFlask, IconLogo, IconPanel, IconPlus, IconSearch, IconSettings } from './icons';
 import { cn } from '@/lib/utils';
 import { useNotify } from '@/components/notify/NotifyProvider';
 import { byRecent, holdOrder, rowMark, rowMarkLabel } from './recent';
@@ -76,10 +76,11 @@ function useFlip(list: React.RefObject<HTMLElement | null>, order: string, place
 }
 
 export function Sidebar({ current, onNavigate, onCollapse }: { current?: string; onNavigate?: () => void; onCollapse?: () => void }) {
-  const { films, library, drive: driveState, quiet, loaded, recent } = useFilms();
+  const { films, library, drive: driveState, quiet, loaded, recent, workshop } = useFilms();
   const pathname = usePathname();
   const onNew = pathname === '/films/new';
   const onExperiments = !!pathname && /^\/experiments(\/|$)/.test(pathname);
+  const onWorkshop = !!pathname && /^\/workshop(\/|$)/.test(pathname);
   const { state } = useFilm();
   const thread = useThread();
   const { unread, running, waiting } = useNotify();
@@ -227,8 +228,13 @@ export function Sidebar({ current, onNavigate, onCollapse }: { current?: string;
 
       </div>
 
-      {/* The foot stays put too: Experiments and Settings. */}
+      {/* The foot stays put too: the Workshop, Experiments and Settings. */}
       <div className="flex flex-none flex-col gap-2 border-t border-line px-2.5 pb-3 pt-2.5 text-[12px] text-sub">
+        {/* models for Blender films: only where there is a Blender, or a model already (server/workshop/view.ts) */}
+        {workshop && (
+          <Link href="/workshop" onClick={onNavigate} aria-current={onWorkshop ? 'page' : undefined}
+            className={cn('-mb-1.5 flex h-9 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-[13.5px] no-underline duration-200 animate-in fade-in hover:bg-panel motion-reduce:animate-none', onWorkshop ? 'bg-panel text-ink' : 'text-[#D4D4D8]')}><IconCube />Workshop</Link>
+        )}
         {/* the same shot made in different ways, side by side (the user); a little closer to Settings than
             the foot's gap, so the two read as one group */}
         <Link href="/experiments" onClick={onNavigate} aria-current={onExperiments ? 'page' : undefined}
