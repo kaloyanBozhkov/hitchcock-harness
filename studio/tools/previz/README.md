@@ -480,6 +480,8 @@ A Blender film's own picture: the same scene script, shots and moves as its prev
   `--facts` and `--project` render nothing, so they work on such a scene. A location's shared file is never built by a
   beauty run (its figures would be the models, in the previz's own file): run the scene's previz first.
 
+`examples/beauty/g_line.py` is the smallest scene that runs both ways.
+
 **The call points.** Before the first picture `prepare()` calls three functions, each in a file of its own, in this order:
 
 | file | puts on | returns, for the record |
