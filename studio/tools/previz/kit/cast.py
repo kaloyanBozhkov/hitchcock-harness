@@ -6,8 +6,8 @@ that has proportions wins:
      is rendered (a film whose pinned version changes gets a new previz);
   3. the mannequin's.
 A pinned model's extents (its version's check/extents.json, tools/blender/rig.py --extents: each bone's thickness, measured
-once from the rigged .blend's rest mesh) go into its proportions, so the grey previz and the beauty pass key the same moves
-(the lap's hands on the thighs' top); without the file the moves take the grey parts' radii, and the kit says so once.
+once from the rigged .blend's mesh in the kit's rest pose, an external rig's too) go into its proportions, so the grey
+previz and the beauty pass key the same moves (the lap's hands on the thighs' top); without the file the moves take the grey parts' radii, and the kit says so once.
 Height: an explicit height= wins (with proportions it scales the whole fitted body evenly); else the model's height (the
 record's head_top for a script's record), else film.json's cast height, else 1.70 m. When the model's height and film.json's
 differ by more than 1 cm the kit says so and uses the model's. A film without blender/cast.json is untouched.
@@ -281,14 +281,22 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
     if kind == 'own':                   # its own IK and drivers play its clips: kept
         n = sum(len(pb.constraints) for pb in rig.pose.bones) + (len([d for d in ad.drivers if d.data_path.startswith('pose.bones')]) if ad else 0)
     else:
-        for pb in rig.pose.bones:
-            for c in list(pb.constraints): pb.constraints.remove(c); n += 1
-        for d in [d for d in ad.drivers if d.data_path.startswith('pose.bones')] if ad else []: ad.drivers.remove(d); n += 1
+        n = loosen(rig)
     g = _hide_grey(arm, key)
     print('previz kit: %s: %s swapped in (%s, its own rig %s, %d bones, %d mesh%s); %d grey parts hidden; %d of its own '
           'constraints and drivers %s' % (key, label, kind, name, len(rig.pose.bones), len(meshes), '' if len(meshes) == 1 else 'es', g, n,
                                           'kept' if kind == 'own' else 'removed'))
     return rig
+
+
+def loosen(rig):
+    """every constraint and driver on a foreign rig's pose bones removed (a Rigify DEF chain stops following its controls);
+    how many"""
+    n = 0; ad = rig.animation_data
+    for pb in rig.pose.bones:
+        for c in list(pb.constraints): pb.constraints.remove(c); n += 1
+    for d in [d for d in ad.drivers if d.data_path.startswith('pose.bones')] if ad else []: ad.drivers.remove(d); n += 1
+    return n
 
 
 def own_facts(key, model):
@@ -389,6 +397,35 @@ def drives(rc):
     return drive, loose, carry
 
 
+def kit_of(carry, parents):
+    """{each of a foreign rig's bones (parents: {bone: its parent or None}): the kit bone it rides in a scene}: its own when
+    it is driven or loose (drives()' carry), else its nearest such parent's (a finger the hand's, a twist bone its limb's,
+    hair the head's, a skirt bone the hips'). A bone that rides none stays at rest under the figure's root, as the hips do:
+    the hips'. The kit bone its weights count for (rig.py --extents, figure_check.py's measures by bone). Plain Python
+    (tools/previz/test_cast.py)"""
+    out = {}
+    for b in parents:
+        a = b
+        while a is not None and a not in carry: a = parents.get(a)
+        out[b] = 'hips' if a is None else carry[a]
+    return out
+
+
+def pose_corrected(key, rig, rc, model):
+    """a foreign rig posed at rc (rest_correction()'s: the kit's rest pose): its own clip unassigned, its NLA off, its pose
+    cleared, each driven and loose bone turned. Its own constraints are off already (loosen()). Returns drives()'
+    (drive, loose, carry); CastError when the rig lacks one of the bones"""
+    from mathutils import Matrix, Quaternion
+    drive, loose, carry = drives(rc)
+    miss = sorted(({c['bone'] for c in rc.values()} | {b for bs in loose.values() for b in bs}) - set(rig.pose.bones.keys()))
+    if miss: raise CastError('%s: model %s v%d\'s rig has no bone %s (check/rig.json\'s rest_correction names it)' % (key, model['cid'], model['version'], ', '.join(miss)))
+    if rig.animation_data: rig.animation_data.action = None; rig.animation_data.use_nla = False   # (its clips, as NLA strips too)
+    for pb in rig.pose.bones: pb.matrix_basis = Matrix.Identity(4)
+    for b, q in [(c['bone'], c['quaternion']) for c in rc.values()] + [(b, q) for bs in loose.values() for b, q in bs.items()]:
+        pb = rig.pose.bones[b]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = Quaternion(q)
+    return drive, loose, carry
+
+
 def _rot(M):
     """a world matrix's rotation, as a 3x3 list (its scale taken out)"""
     return [list(r) for r in M.to_3x3().normalized()]
@@ -404,15 +441,8 @@ def retarget(arm, key, rig, model):
     placed from the kit too: a driven one gets the Copy Location as well, another one an Empty of its own on its kit
     bone and both. Registers the rig in RIGGED (bake_all() bakes it per take)"""
     import bpy
-    from mathutils import Matrix, Quaternion
-    rc = rest_correction(key, model)
-    drive, loose, carry = drives(rc)
-    miss = sorted(({c['bone'] for c in rc.values()} | {b for bs in loose.values() for b in bs}) - set(rig.pose.bones.keys()))
-    if miss: raise CastError('%s: model %s v%d\'s rig has no bone %s (check/rig.json\'s rest_correction names it)' % (key, model['cid'], model['version'], ', '.join(miss)))
-    if rig.animation_data: rig.animation_data.action = None; rig.animation_data.use_nla = False   # (its clips, as NLA strips too)
-    for pb in rig.pose.bones: pb.matrix_basis = Matrix.Identity(4)
-    for b, q in [(c['bone'], c['quaternion']) for c in rc.values()] + [(b, q) for bs in loose.values() for b, q in bs.items()]:
-        pb = rig.pose.bones[b]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = Quaternion(q)
+    from mathutils import Matrix
+    drive, loose, carry = pose_corrected(key, rig, rest_correction(key, model), model)
     pos = arm.data.pose_position; arm.data.pose_position = 'REST'
     bpy.context.view_layer.update()
     empties = []; K0, F0 = [], []
@@ -437,12 +467,8 @@ def retarget(arm, key, rig, model):
     hips = (arm.matrix_world @ arm.data.bones['hips'].head_local - rig.matrix_world @ rig.pose.bones[drive['hips']].head).length
     arm.data.pose_position = pos
     bpy.context.view_layer.update()
-    kit_of = {}
-    for b in rig.data.bones:                    # each rig bone's kit bone: its own or its nearest driven or loose parent's
-        a = b
-        while a is not None and a.name not in carry: a = a.parent
-        if a is not None: kit_of[b.name] = carry[a.name]
-    RIGGED[key] = dict(rig=rig, arm=arm, bake=_bake_external, drive=drive, empties=empties, K0=K0, F0=F0, kit_of=kit_of, baked=None)
+    rides = kit_of(carry, {b.name: b.parent.name if b.parent else None for b in rig.data.bones})
+    RIGGED[key] = dict(rig=rig, arm=arm, bake=_bake_external, drive=drive, empties=empties, K0=K0, F0=F0, kit_of=rides, baked=None)
     print('previz kit: %s: path C drives %s by %d Empties on the kit\'s bones (its hips %.1f mm from the kit\'s at rest)' % (
         key, rig.name, len(empties), hips * 1000))
 
