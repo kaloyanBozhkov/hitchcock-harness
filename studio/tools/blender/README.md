@@ -296,7 +296,7 @@ beauty pass and the Model Workshop do, in later milestones.
 ```
 .venv/bin/python tools/previz/blender_run.py tools/blender/import_model.py -- --film <film> --cid C01 \
     --source <file in model/source/> [--height <m>] [--style <id>] [--turn <deg>] [--up y|z] [--provenance <json>] \
-    [--keep-rig] [--own [--clip <verb>=<action> ...] [--stride <verb>=<m> ...]]
+    [--keep-rig] [--own [--clip <verb>=<action> ...] [--stride <verb>=<m> ...] [--lift] [--keep-strays]]
 .venv/bin/python tools/blender/model.py pick <film> <CID> <N>
 .venv/bin/python tools/blender/model.py clips <film> <CID> <N> [--set <verb>=<action>] [--drop <verb>] [--stride <verb>=<m>]
 ```
@@ -546,12 +546,17 @@ imported as an own rig. Meshy's rigging (path D) is for humanoids only. On fal, 
 6. That import makes the own rig. The receipt names vN's rig-in file, so the record keeps vN's provenance (the
    generated mesh, rule `rig-in`, turn 0), and `rig.paid` comes from the receipt. `clip_check.py` is its gate.
 
-The `--own` import also does two things a generated creature needs. It drops each mesh's small loose pieces away from
-its body: under 1 % of its vertices and more than 1 % of its largest extent off it (a WARN, `rig.strays_dropped`). And
-when the idle clip stands more than 1 mm under the floor, it lifts the root by that much, the same for every clip (a
-WARN, `rig.normalise.lift`). The rest pose then stands that much above the floor.
+When the file is a paid rigging job's (its receipt beside it: Hyper3D's), the `--own` import does two more things a
+generated creature needs. Any other file gets neither, so the clip check's floor gate sees its clips as they are (the
+76d fixtures still fail on a sunk clip).
+- It drops the small loose pieces away from the body: under 1 % of the vertices and more than 1 % of the largest extent
+  off it, the body measured across every deformed mesh (a WARN, `rig.strays_dropped`). `--keep-strays` keeps them.
+- When the idle clip stands more than 1 mm under the floor, it lifts the root by that much, the same for every clip,
+  and the look's eyes and the box with it (a WARN, `rig.normalise.lift`). The rest pose then stands that much above
+  the floor. `--lift` does this for a file without a receipt.
 
-On the Mac (#96, film `scratch.nosync/m76e/dog`, about €0.37: $0.20 for the mesh, $0.20 for the rig):
+On the Mac (#96, film `scratch.nosync/m76e/dog`, about €0.37: $0.20 for the mesh, $0.20 for the rig, the list prices;
+what fal billed is not confirmed, since the key has no BILLING scope for `fal.py settle`):
 
 | Step | Result |
 |---|---|
