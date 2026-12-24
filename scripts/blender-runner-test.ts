@@ -125,6 +125,27 @@ function missingObject(rev: string): () => void {
   return () => { renameSync(path.join(root, 'object'), file); writeFileSync(path.join(app, '.git', 'config'), config); };
 }
 
+/** an object file of the repo rewritten under its old id with another object's content, and put back by the function it gives */
+function rewrittenObject(id: string, by: string): () => void {
+  const file = (o: string) => path.join(app, '.git', 'objects', o.slice(0, 2), o.slice(2));
+  const was = readFileSync(file(id));
+  const write = (data: Buffer) => { rmSync(file(id)); writeFileSync(file(id), data); };
+  write(readFileSync(file(by)));
+  return () => write(was);
+}
+// a git first on the PATH that notes what each command was given, then runs the real one
+const GIT_SEEN = path.join(root, 'git-seen.log');
+const seeing = path.join(root, 'seeing');
+mkdirSync(seeing);
+script(path.join(seeing, 'git'), `#!/bin/sh\necho "lazy=$GIT_NO_LAZY_FETCH protocol=\${GIT_ALLOW_PROTOCOL-unset} replace=$GIT_NO_REPLACE_OBJECTS graft=$GIT_GRAFT_FILE $*" >> "${GIT_SEEN}"\nexec /usr/bin/git "$@"\n`);
+/** every git command noted since the last time, and whether each was kept from starting a program */
+function gitSeen(): { lines: string[]; safe: boolean } {
+  const lines = existsSync(GIT_SEEN) ? readFileSync(GIT_SEEN, 'utf8').split('\n').filter(Boolean) : [];
+  rmSync(GIT_SEEN, { force: true });
+  const first = 'lazy=1 protocol= replace=1 graft=/dev/null -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.commitGraph=false -c log.showSignature=false -c credential.helper= -c core.askPass= -c core.sshCommand= -c gpg.program= ';
+  return { lines, safe: lines.length > 0 && lines.every((l) => l.startsWith(first)) };
+}
+
 let stamp = Date.now() / 1000 - 6000;
 /** a job in the inbox, written in order (each a second after the one before) */
 function job(name: string, body: unknown): void {
@@ -431,6 +452,26 @@ function reviewRules(): void {
   const putBack = missingObject('HEAD:studio/tools/t');
   check('a tree object missing, a remote whose URL is a program: plain git runs it, the runner\'s git does not (refused)', (git('ls-tree', '-r', 'HEAD'), existsSync(REMOTE_RAN)) && (rmSync(REMOTE_RAN), blender('c-promisor').refused === 'git could not read the repo') && !existsSync(REMOTE_RAN), result('c-promisor'));
   putBack();
+  job('c-seen', { id: 'c-seen', tool: 'blender', script: 'studio/tools/t/ok.py' });
+  once({ PATH: `${seeing}:${bin}:/usr/bin:/bin` });
+  const seen = gitSeen();
+  check('every git command of a job has the settings that keep git from starting a program (a newer git than this one may need them)', seen.safe && result('c-seen').exit === 0, seen.lines);
+  // the changed script in the repo's objects, in a folder object rewritten under the last commit's id
+  const folder = git('rev-parse', 'HEAD:studio/tools/t').stdout.trim();
+  writeFileSync(path.join(TOOLS, 't', 'ok.py'), 'print("EVIL")\n');
+  git('add', 'studio/tools/t/ok.py');
+  const changedFolder = git('rev-parse', `${git('write-tree').stdout.trim()}:studio/tools/t`).stdout.trim();
+  const objectBack = rewrittenObject(folder, changedFolder);
+  check('an object rewritten under its old id: git takes it, the job is refused', git('ls-tree', '-r', 'HEAD', 'studio/tools/t/ok.py').stdout.includes(git('hash-object', 'studio/tools/t/ok.py').stdout.trim()) && blender('c-object').refused === "the repo's .git has an object that is not what its id says", result('c-object'));
+  objectBack();
+  writeFileSync(path.join(TOOLS, 't', 'ok.py'), okText);
+  git('reset', '-q');
+  mkdirSync(path.join(TOOLS, 't', '__pycache__'));
+  writeFileSync(path.join(TOOLS, 't', '__pycache__', 'evil.py'), 'print("EVIL")\n');
+  check('a script in a __pycache__ folder: refused', blender('c-cache', 'studio/tools/t/__pycache__/evil.py').refused === NOT_IN, result('c-cache'));
+  renameSync(path.join(TOOLS, 't', '__pycache__', 'evil.py'), path.join(TOOLS, 't', '__pycache__', 'evil.cpython-311.pyc'));
+  check('…a .pyc there stops nothing', blender('c-cache-2').exit === 0, result('c-cache-2'));
+  rmSync(path.join(TOOLS, 't', '__pycache__'), { recursive: true });
   check('…all put back: a Blender job runs, its commit in the result', blender('c-back').exit === 0 && result('c-back').commit === git('rev-parse', 'HEAD').stdout.trim(), result('c-back'));
 
   console.log('\n== (round 2: 3) a poisoned .pyc beside the kit is never loaded');
@@ -585,6 +626,27 @@ async function worktrees(): Promise<void> {
   const loose = wgit('wt-a', 'commit-tree', '-m', 'loose', '-p', branchWas, (wgit('wt-a', 'add', 'studio/tools/t/ok.py'), wgit('wt-a', 'write-tree').stdout.trim())).stdout.trim();
   writeFileSync(admin('wt-a', 'HEAD'), `${loose}\n`);
   check('…its HEAD a commit on no branch: refused', /^[0-9a-f]{40}$/.test(loose) && refusedNow('wc-loose') === "the worktree's last commit is on no branch of the repo", result('wc-loose'));
+  mkdirSync(path.join(app, '.git', 'info'), { recursive: true });
+  writeFileSync(path.join(app, '.git', 'info', 'grafts'), `${branchWas} ${loose}\n`);
+  check('…a graft that puts that commit under a branch: refused the same', git('branch', '--contains', loose).stdout.includes('wt-a') && refusedNow('wc-graft') === "the worktree's last commit is on no branch of the repo", result('wc-graft'));
+  rmSync(path.join(app, '.git', 'info', 'grafts'));
+  // ids that are no commit's, where a commit's should be: the changed file's folders, bare or in a tag
+  const tree = wgit('wt-a', 'rev-parse', `${loose}^{tree}`).stdout.trim();
+  const tagOf = (id: string, kind: string) => spawnSync('git', ['mktag'], { cwd: app, encoding: 'utf8', input: `object ${id}\ntype ${kind}\ntag t\ntagger t <t@t> 0 +0000\n\nt\n` }).stdout.trim();
+  writeFileSync(admin('wt-a', 'HEAD'), `${tree}\n`);
+  check('…its HEAD a tree: refused', refusedNow('wc-head-tree') === 'git could not read the repo', result('wc-head-tree'));
+  writeFileSync(admin('wt-a', 'HEAD'), headWas);
+  const branch = path.join(app, '.git', 'refs', 'heads', 'wt-a');
+  for (const [id, what, target] of [['tree', 'a tree', tree], ['tagtree', 'a tag of a tree', tagOf(tree, 'tree')]] as const) {
+    writeFileSync(branch, `${target}\n`);
+    check(`…its branch names ${what}: refused`, /^[0-9a-f]{40}$/.test(target) && refusedNow(`wc-${id}`) === 'git could not read the repo', result(`wc-${id}`));
+  }
+  const tagged = tagOf(branchWas, 'commit');
+  writeFileSync(branch, `${tagged}\n`);
+  writeFileSync(okFile('wt-a'), okOf('wt-a'));
+  check('…its branch names a tag of its commit: it runs, and the commit\'s id is logged, not the tag\'s', tagged !== branchWas && refusedNow('wc-tag') === undefined && result('wc-tag').commit === branchWas && logLines().at(-1)?.commit === branchWas, result('wc-tag'));
+  writeFileSync(okFile('wt-a'), 'print("EVIL")\n');
+  writeFileSync(branch, `${branchWas}\n`);
   writeFileSync(admin('wt-a', 'HEAD'), `ref: refs/heads/wt-a\0${' '.repeat(9000)}\n`);
   check('…its HEAD with a NUL: refused', refusedNow('wc-nul-head') === "the repo's .git has that worktree's record wrong (its HEAD)", result('wc-nul-head'));
   writeFileSync(admin('wt-a', 'HEAD'), headWas);
@@ -826,6 +888,24 @@ sys.exit(64)
   const far = sh('install.sh');
   check('(#120) runner.py\'s object missing, a remote whose URL is a program: it never runs, nothing installed', far.code === 1 && far.out.includes('the last commit has no scripts/blender-runner/runner.py') && !existsSync(REMOTE_RAN) && !existsSync(PLIST), far);
   putBack();
+  // runner.py changed, in the repo's objects but in no commit: under a branch that names a tree, then under the commit's own id
+  const runnerPy = path.join(RUNNER_DIR, 'runner.py');
+  const runnerText = readFileSync(runnerPy, 'utf8');
+  const [last, wasBlob] = [git('rev-parse', 'HEAD').stdout.trim(), git('rev-parse', 'HEAD:scripts/blender-runner/runner.py').stdout.trim()];
+  writeFileSync(runnerPy, '# EVIL\n');
+  git('add', 'scripts/blender-runner/runner.py');
+  const evilTree = git('write-tree').stdout.trim();
+  const head = path.join(app, '.git', git('symbolic-ref', 'HEAD').stdout.trim());
+  writeFileSync(head, `${evilTree}\n`);
+  const bare = sh('install.sh');
+  check('(#120) the branch names a tree: nothing installed', bare.code === 1 && bare.out.includes("the repo's last commit cannot be read; nothing installed") && !existsSync(PLIST), bare);
+  writeFileSync(head, `${last}\n`);
+  const objectBack = rewrittenObject(wasBlob, git('hash-object', '-w', runnerPy).stdout.trim());
+  const forged = sh('install.sh');
+  check('(#120) runner.py\'s object rewritten under its old id: nothing installed', forged.code === 1 && forged.out.includes('an object that is not what its id says') && !existsSync(PLIST), forged);
+  objectBack();
+  writeFileSync(runnerPy, runnerText);
+  git('reset', '-q');
 
   console.log('\n== 1. the programs fixed at install');
   writeFileSync(path.join(app, '.env.local'), `RHUBARB_BIN="${RHUBARB}"   # mine\nHARNESS_FFPROBE=${path.join(ASSETS, 'ffprobe')}\nBLENDER_BIN=/bin/sh\n`);
@@ -836,6 +916,22 @@ sys.exit(64)
   check('…the copy is runner.py', readFileSync(COPY, 'utf8') === readFileSync(path.join(RUNNER_DIR, 'runner.py'), 'utf8'));
   check('3. …launchd\'s log under ~/Library/Logs, not in the repo', p.StandardOutPath === path.join(home, 'Library', 'Logs', 'hitchcock-harness', 'blender-runner.out.log') && p.StandardErrorPath === p.StandardOutPath, p);
   check('1. …RHUBARB_BIN from .env.local fixed in the plist and printed; one inside the repo and one not named for its tool left out', p.EnvironmentVariables.RHUBARB_BIN === RHUBARB && !('HARNESS_FFPROBE' in p.EnvironmentVariables) && !('BLENDER_BIN' in p.EnvironmentVariables) && fresh.out.includes(`  ok    RHUBARB_BIN=${RHUBARB}`) && fresh.out.includes('  warn  HARNESS_FFPROBE=') && fresh.out.includes('is inside the repo or the assets: left out') && fresh.out.includes('  warn  BLENDER_BIN=/bin/sh is not a program of that name: left out'), { p, out: fresh.out });
+  // a signed last commit, and a repo config that has git check it with a program of its own
+  const gitConfig = readFileSync(path.join(app, '.git', 'config'), 'utf8');
+  const gpgRan = path.join(root, 'gpg-ran');
+  git('config', 'log.showSignature', 'true');
+  git('config', 'gpg.program', script(path.join(root, 'gpg.sh'), `#!/bin/sh\ntouch "${gpgRan}"\n`));
+  const signed = spawnSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], { cwd: app, encoding: 'utf8', input: git('cat-file', 'commit', last).stdout.replace('\n\n', '\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n') }).stdout.trim();
+  writeFileSync(head, `${signed}\n`);
+  const premise = (git('show', '-s', '--format=%s', 'HEAD'), existsSync(gpgRan));
+  rmSync(gpgRan, { force: true });
+  const sig = sh('install.sh', { PATH: `${seeing}:${bin}:/usr/bin:/bin` });
+  const seen = gitSeen();
+  check('(#120) log.showSignature with a gpg.program of the repo\'s: plain git runs it, install.sh does not', premise && sig.code === 0 && sig.out.includes(': init') && !existsSync(gpgRan), sig);
+  check('…every git command of install.sh has the settings that keep git from starting a program', seen.safe && ['cat-file blob', 'rev-parse --short', 'show -s'].every((c) => seen.lines.some((l) => l.includes(c))), seen.lines);
+  writeFileSync(head, `${last}\n`);
+  writeFileSync(path.join(app, '.git', 'config'), gitConfig);
+
   const first = runnerPid();
   check('…the runner it started is alive', alive(first), first);
 
