@@ -837,16 +837,32 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   with the same proof. A version without the file has those two reported too, past the limit with the same WARN (it names
   the command), so a head through the floor in a lie is never silent. Two more, on every path: a bound character whose
   lowest point in a lie stands more than 0.03 x height / 1.70 above the floor prints `FIGURE CHECK WARN lie.<side>_lowest
-  <value> floats above the floor ...` (a line, never a fail: a chibi lying face down rests on a corner of its turned
-  head's box), and a lap with no vertex mostly a thigh's (a robe) fails with the value `None`, for it cannot be
-  measured. On the two Meshy chibis (1.0 m, 648 frames), before they had extents (so the lies are the reported ones):
+  <value> floats above the floor ...` (a line, never a fail), and a lap with no vertex mostly a thigh's (a robe) fails
+  with the value `None`, for it cannot be measured. On the two Meshy chibis (1.0 m, 648 frames), the follow and the skin,
+  without extents:
 
-  | version | follow worst | hips | p99 worst (sit, reach, look) | p99 stand, walk, kneel | p999 | lowest in the lies |
-  |---|---|---|---|---|---|---|
-  | cute-tripo C01 v19 | 0.04 deg (shin.L) | 0.0 mm | 2.00 (1.95, 1.95, 1.90) | 1.31, 1.50, 1.35 | 4.01 | -0.147 m (the head, lying back) |
-  | cute-meshy C01 v13 | 0.04 deg (hips) | 0.0 mm | 2.37 (2.37, 2.36, 2.30) | 1.42, 1.68, 1.25 | 4.33 | -0.123 m (the head, lying back) |
+  | version | follow worst | hips | p99 worst (sit, reach, look) | p99 stand, walk, kneel | p999 |
+  |---|---|---|---|---|---|
+  | cute-tripo C01 v19 | 0.04 deg (shin.L) | 0.0 mm | 2.00 (1.95, 1.95, 1.90) | 1.31, 1.50, 1.35 | 4.01 |
+  | cute-meshy C01 v13 | 0.04 deg (hips) | 0.0 mm | 2.37 (2.37, 2.36, 2.30) | 1.42, 1.68, 1.25 | 4.33 |
 
-  Both pass. Meshy's weights stretch the seat and the arms well past path B's limits at the sit and the reach, as
+  The lap (the hands from the thighs' top, both the same) and the lies' lowest points (m, by the side down), without
+  extents (reported) and with them (gated; #105):
+
+  | version | lap | back | front | left | right |
+  |---|---|---|---|---|---|
+  | cute-tripo C01 v19 | +0.087 to +0.027 | -0.147 to 0.000 | -0.013 to +0.080 | -0.035 to +0.001 | -0.030 to +0.001 |
+  | cute-meshy C01 v13 | +0.135 to +0.022 | -0.123 to 0.000 | +0.026 to +0.099 | -0.038 to 0.000 | -0.023 to 0.000 |
+  | mixamo, Xbot (1.8 m) | -0.003 to +0.007 | -0.022 to +0.004 | 0.000 to +0.009 | +0.006 to +0.041 | +0.006 to +0.041 |
+  | vrm, pixiv's sample (1.55 m) | +0.053 to +0.043 | -0.053 to 0.000 | +0.023 to +0.039 | -0.010 to +0.029 | -0.010 to +0.029 |
+  | rigify, Human (1.0 m) | +0.058 to +0.017 | -0.103 to 0.000 | -0.039 to +0.030 | -0.025 to +0.023 | -0.025 to +0.023 |
+
+  All five pass with extents, none `out_of_reach`. **The chibis float face down**, 0.08 and 0.10 m, past the 0.018 m that
+  prints the WARN: the turned head's box rests on its corner, not on the head's round surface (`body.extent_corners()`,
+  every path's). A closer shape is #123. The other three float 0.02 to 0.04 m in some lies, with the same WARN, as the
+  kit's own rigs do (blocky-tripo's side lies 0.035, cute-v2's front 0.030).
+
+  Meshy's weights stretch the seat and the arms well past path B's limits at the sit and the reach, as
   path D on Meshy's joints showed: the rig sheet is the owner's card. The M0 scene (`spike/rig_scene.py`, BAKER pinned
   to either version, `--beauty draft`) renders with a follow of 0.02 to 0.03 deg.
 
@@ -856,7 +872,7 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
   pass; the model files in `scratch.nosync/m13c/`, never in git; each armature captured by
   `fixtures/armature_fixture.py`):
 
-  | family, file | bones (mapped bind) | follow worst | hips | removed at the bind | p99 worst (stand, walk, sit, kneel, reach, look) | p999 | lowest in the lies |
+  | family, file | bones (mapped bind) | follow worst | hips | removed at the bind | p99 worst (stand, walk, sit, kneel, reach, look) | p999 | lowest in the lies, without extents |
   |---|---|---|---|---|---|---|---|
   | mixamo: three.js `Xbot.glb` (MIT), 1.8 m, 0.01 armature scale, seven clips | 67 (16 Empties) | 0.04 deg (hand.R) | 0.0 mm | 0 | 1.00 (1.00 at each) | 5.24 | -0.022 m |
   | vrm: pixiv's `VRM1_Constraint_Twist_Sample.vrm` (VRM 1.0, VRM Public License 1.0: redistribution allowed), 1.55 m, three meshes, 57 shape keys | 154 (22: 6 aim helpers) | 0.04 deg (thigh.L) | 0.0 mm | 0 | 1.52 (1.14, 1.20, 1.50, 1.20, 1.50, 1.52) | 2.90 | -0.053 m |
