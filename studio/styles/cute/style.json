@@ -21,7 +21,7 @@
     "white_balance": 0.7
   },
   "lighting": { "rig": "soft_key", "key_power": 1.0, "fill_ratio": 0.6, "world": [0.95, 0.9, 1.0], "shadows": "soft" },
-  "render": { "samples_draft": 16, "samples_final": 64, "motion_blur": false, "filter_px": 1.5, "view_transform": "Standard", "look": "None" },
+  "render": { "samples_draft": 16, "samples_final": 16, "motion_blur": false, "filter_px": 1.5, "view_transform": "Standard", "look": "None" },
   "animation": { "interp": "BEZIER", "on_twos": false, "idle_amount": 0.5, "walk_bounce": 0.05, "head_follow": 0.7 },
   "rig": { "default": "auto_weights" },
   "face": {

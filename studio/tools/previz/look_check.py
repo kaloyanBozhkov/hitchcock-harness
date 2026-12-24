@@ -46,7 +46,8 @@ def behind(B):
         o = bpy.data.objects.new('behind-' + s_['id'], me); S.sc.collection.objects.link(o); o['hh_backdrop'] = True; o['shot'] = s_['id']
         o.matrix_world = s_['obj'].matrix_world @ Matrix.Translation((0, 0, -4)); o.visible_shadow = o.visible_diffuse = o.visible_glossy = False
     out = dict(mode='colour', colours=[list(top), list(low)])
-    if arg('--light'): c, _, rgb = arg('--light').partition(':'); out['light'] = dict(compass=float(c), rgb=[float(x) for x in rgb.split(',')] if rgb else [1, 1, 1])
+    out['light'] = dict(behind=sum(w * (a + b) / 2 for w, a, b in zip((0.2126, 0.7152, 0.0722), top, low)))
+    if arg('--light'): c, _, rgb = arg('--light').partition(':'); out['light'].update(compass=float(c), rgb=[float(x) for x in rgb.split(',')] if rgb else [1, 1, 1])
     return out
 
 

@@ -507,7 +507,8 @@ folder, the clock, the lines, each character's model with its meshes, and what t
 - **The light is the style's,** not the script's: the scene's own lamps, suns and candles go out (the record's `look.lights_off`
   names them). One sun as the key, from the backdrop's bright side when `kit/backdrop.py` gives one, else from the lens's
   right. It stays where it is through the cut. The view's exposure is left at the script's: leave it at 0.
-- **A face turned to the lens shows its texture's own colours,** a little under white, so no style blows skin out.
+- **A face turned to the lens shows its texture's own colours,** a little under white, so skin is not blown out. Before a bright
+  backdrop a character with no ink line (`flat`) is lit up to a fifth less, or its lit side would melt into it.
 - **White cloth is white.** A generated texture has warm light painted into it: cream whites and orange skin, close to each
   other. `white_balance` takes it out by the whites it finds. A character with hardly any white is left as it is.
 - **Faces:** the mouth card and the lids take the skin's colour and its shading, with no outline. On a blink a moulded eye
@@ -524,10 +525,21 @@ Look at it, and measure it, on stills before you render a take:
 `previz/LOOK/beauty/check/look.png` shows the character close, turned and chest-up, each at rest, mouth open and eyes closed.
 A line a still gives its numbers, and the run ends with exit 1 when one does not hold: face skin blown out at most 1 %; the
 head's edge at least 0.10 lighter or darker than what is behind; less fine detail behind than in the face; the chin above 65 %
-and the head's top below 8 % of the frame. `--behind` takes a colour, `--light` where the light comes from, `--set
+and the head's top below 8 % of the frame. `--behind` takes a colour (`r,g,b`, or two, `r,g,b:r,g,b`, top and bottom), `--light` where the light comes from, `--set
 materials.saturation=0.8` tries a style's key without changing the film's, and `--times 16,64` times a frame.
 
-@@TIMES@@
+Seconds a frame at 1080x1920 on the owner's M4 Max, one character and a plain backdrop, the frames written as PNG:
+
+| samples | cute (toon, outline) | blocky (flat) |
+|---|---|---|
+| 16 | 0.80 to 0.92 | 0.65 |
+| 32 | 0.94 to 1.09 | 1.13 |
+| 64 | 1.37 to 1.83 | 1.81 |
+
+The same picture took up to half as long again when the Mac was busy, and 0.2 to 0.5 s of each frame is its PNG. The shipped
+styles render finals at 16: against 64 the still differs by 0.2 of 255 on average, and nowhere by more than 8 at a phone's
+width. `--samples 64` is there for a still, or for grain in a wide soft shadow. `examples/beauty/g_turn.py` shows the look
+in motion.
 
 ## What it writes
 - **Take json** `<G>-previz-take-N.json`: `generation, take, fps, frames, duration, ratio, res, grey`, `shots` (per cut: `id`,

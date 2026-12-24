@@ -27,6 +27,7 @@ import math
 
 __all__ = []
 LIT = 0.92              # a face turned to the lens shows its texture's colour times this, at key_power 1
+DIM = 0.20              # before a bright background a character with no ink line is this much darker, or its lit side melts into it
 GLOSS = 0.74            # the same with the model's own materials, which shine on top of it
 # each rig's key: degrees to the side of the lens and up, and the sun's width with hard and with soft shadows
 RIGS = {'sun_sky': dict(side=32, up=36, hard=0.5, soft=8), 'three_point': dict(side=42, up=35, hard=3, soft=18),
@@ -92,7 +93,7 @@ def levels(style, light=None):
     if light.get('fill'): sky = [(a + b) / 2 for a, b in zip(sky, [(1 + x) / 2 for x in even_light(light['fill'])])]
     top = (LIT if m['shader'] != 'principled' else GLOSS) * li['key_power']; fill = li['fill_ratio']
     front = math.cos(math.radians(rig['up'])) * math.cos(math.radians(rig['side']))      # how square a face to the lens is to the key
-    behind = light.get('behind'); rim = m['toon']['rim'] * (1.0 if behind is None else 1.4 - 0.8 * min(1.0, max(0.0, behind)))
+    behind = light.get('behind'); top *= 1 - DIM * min(1.0, max(0.0, (srgb(behind) - 0.6) / 0.2)) if behind is not None and m['shader'] != 'toon' else 1; rim = m['toon']['rim'] * (1.0 if behind is None else 1.4 - 0.8 * min(1.0, max(0.0, behind)))
     key = top / (front + fill) if m['shader'] != 'toon' else 1.0
     return dict(key=key, ambient=0.0 if m['shader'] == 'toon' else key * fill, tint=tint, sky=sky, lit=[top * c for c in tint],
                 dark=[top * math.sqrt(fill) * a * min(1.15, (1 + b) / 2) for a, b in zip(m['toon']['shadow_tint'], sky)], rim=min(1.0, rim))
@@ -288,14 +289,15 @@ def shut(home, o, patches, skin):
     """a moulded eye goes with the blink: under a closed lid (hh_blink) the body's eye sinks behind the skin's own surface, taken
     from the skin round it and carried on across, and the lid lies on that surface: flat on the face, not on the eye's bulge."""
     import numpy as np
-    me = home.data; nor = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('normal', nor); move = np.zeros((len(me.vertices), 3))
+    me = home.data; nor = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('normal', nor); move = np.zeros((len(me.vertices), 3)); ends = np.empty(2 * len(me.edges), int); me.edges.foreach_get('vertices', ends); ends = ends.reshape(-1, 2)
     form = lambda x, y: np.stack([np.ones(len(x)), x, y, x * x, x * y, y * y], -1)
     for g in patches.grids:
         d, q, _, _ = around(home, patches, g, skin); r = np.hypot(*q.T); mid, a, u, out = patches.frame(g); wide = 2 * np.linalg.norm(a); G = patches.co[g]
         n = np.cross(G[0, -1] - G[0, 0], G[-1, 0] - G[0, 0]); n /= np.linalg.norm(n); e = a - (a @ n) * n; e /= np.linalg.norm(e) * wide / 2; k = np.cross(n, e)      # the skin's own slope there: the surface is a height over it
         deep = d @ n; front = (nor.reshape(-1, 3) @ np.array(skin.N).T @ n > 0) & (np.abs(deep) < 0.8 * wide); ring = np.where(front & (r > 1.1) & (r < 1.8))[0]
         f = even(form(d[ring] @ e, d[ring] @ k), deep[ring][:, None], 0.7, 4) if len(ring) > 23 else np.zeros((6, 1)); face = lambda p: (form(p @ e, p @ k) @ f)[:, 0]; lift = 0.012 * wide
-        sink = np.where((np.abs(deep) < 0.8 * wide) & (r < 0.97))[0]; down = np.minimum(0, face(d[sink]) - lift - deep[sink]) * np.clip((0.97 - r[sink]) / 0.10, 0, 1); move[sink] += down[:, None] * n
+        reach = r.copy(); np.maximum.at(reach, ends[:, 0], r[ends[:, 1]]); np.maximum.at(reach, ends[:, 1], r[ends[:, 0]])      # (a point whose faces come out from under the lid stays)
+        sink = np.where((np.abs(deep) < 0.8 * wide) & (r < 0.97) & (reach < WIDER * 0.92))[0]; down = np.minimum(0, face(d[sink]) - lift - deep[sink]) * np.clip((0.97 - r[sink]) / 0.10, 0, 1); move[sink] += down[:, None] * n
         P = G.reshape(-1, 3) - mid; P = P + (WIDER - 1) * (P - (P @ out)[:, None] * out)
         for _ in range(8): P = P + ((face(P) + lift - P @ n) / (out @ n))[:, None] * out          # each point out or in, never sideways: the drawing keeps its shape
         patches.co[g] = (P + mid).reshape(G.shape)

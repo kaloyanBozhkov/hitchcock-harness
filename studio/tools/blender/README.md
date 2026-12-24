@@ -231,7 +231,7 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | Key | Type / allowed | Default | Meaning |
 |---|---|---|---|
 | `samples_draft` | integer 1–256 | `16` | Render samples for a 480p draft |
-| `samples_final` | integer 1–1024, and ≥ `samples_draft` | `64` | Samples for the 1080p final |
+| `samples_final` | integer 1–1024, and ≥ `samples_draft` | `64` | Samples for the 1080p final. The shipped styles use 16: `tools/previz/README.md`, The look, has the times and what the difference is |
 | `motion_blur` | boolean | `false` | Render motion blur |
 | `filter_px` | number 0–3 | `1.5` | The pixel filter width (Blender's default 1.5); lower is crisper |
 | `view_transform` | `Standard` \| `AgX` | `Standard` | `Standard` keeps flat toon colours exact; `AgX` is the grey previz's |

@@ -15,6 +15,6 @@ for o in [o for o in bpy.data.objects if o.get('hh_face')]:
     else: keys = [(0, 0), (0.55, 1), (0.8, 0), (1.85, 1), (2.1, 0), (2.7, 1), (2.85, 0)]; k = 'hh_blink'
     for t, v in sorted(keys): o[k] = v; o.keyframe_insert('["%s"]' % k, frame=F(t))
     set_interp(o, 'CONSTANT')
-e = eyes_world(who, 0.0); b = who[0].pose.bones['head'].bone; tall = (b.tail_local - b.head_local).length
+e = eyes_world(who, 0.0); b = who[0].pose.bones['head'].bone; tall = (b.tail_local - b.head_local).length * who[0].matrix_world.median_scale
 shot('1', 0.0, 3.0, 40, (e.x, e.y - 3.4 * tall, e.z), (e.x, e.y, e.z - 0.12 * tall), in_frame=[_arg('--tag')], move=dict(pos=(e.x, e.y - 3.0 * tall, e.z)))
 run()

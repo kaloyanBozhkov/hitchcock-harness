@@ -63,6 +63,11 @@ class Light(unittest.TestCase):
         rim = [look.levels(CUTE, dict(behind=b))['rim'] for b in (0.0, 0.5, 1.0)]
         self.assertEqual(rim, sorted(rim, reverse=True)); self.assertEqual(look.levels(CUTE)['rim'], CUTE['materials']['toon']['rim'])
 
+    def test_flat_is_darker_before_the_bright(self):
+        key = [look.levels(BLOCKY, dict(behind=b))['key'] for b in (0.05, 0.25, 0.9)]
+        self.assertEqual(key[0], look.levels(BLOCKY)['key']); self.assertEqual(key[0], key[1]); self.assertAlmostEqual(key[2] / key[0], 1 - look.DIM)
+        self.assertEqual(look.levels(CUTE, dict(behind=0.9))['lit'], look.levels(CUTE)['lit'])
+
     def test_the_key_takes_the_backgrounds_colour(self):
         L = look.levels(BLOCKY, dict(rgb=[1.0, 0.8, 0.6], fill=[0.2, 0.4, 1.0])); self.assertEqual(L['tint'], [1.0, 0.8, 0.6])
         self.assertGreater(L['sky'][2] / L['sky'][0], 1.0); self.assertEqual(look.levels(BLOCKY)['tint'], [1.0, 1.0, 1.0])
