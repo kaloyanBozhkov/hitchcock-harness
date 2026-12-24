@@ -8,7 +8,7 @@ publish, #114).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_model.py [-v]
 Each case works in a tiny film or library of its own under the studio's scratch.nosync/ (no network, no spend); the
 folder is removed after."""
-import copy, json, os, shutil, subprocess, sys, tempfile, unittest
+import copy, json, os, shutil, subprocess, sys, tempfile, unicodedata, unittest
 from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1187,7 +1187,7 @@ class TestBench(Library):
         bench = os.path.join(self.folder, 'bench')
         self.assertEqual(sorted(k for k, (_, data) in tree(bench).items() if data), [
             'blender/cast.json', 'blender/style.json', 'brief.md', 'cast/C01-grumpy-baker/model/source/grumpy-baker-work.blend',
-            'previz/film.json', 'spend.md', 'voices/spec.py'])
+            'previz/film.json', 'review/cards.json', 'spend.md', 'voices/spec.py'])
         with open(os.path.join(bench, 'previz', 'film.json')) as fh:
             self.assertEqual(json.load(fh)['cast'], {'GRUMPY_BAKER': {'height': 1.0, 'name': 'Grumpy baker'}})
         self.assertEqual(model.cast_list(bench), {'GRUMPY_BAKER': {'cid': 'C01', 'version': 1}})
@@ -1209,6 +1209,16 @@ class TestBench(Library):
         self.assertEqual(tree(self.folder), before)
         self.assertEqual(self.run_tool('check', self.ID), (0, f'ok: {self.ID} Grumpy baker, 0 versions, draft\n', ''))
         self.assertEqual(model.bench_tag('3 little pigs'), 'MODEL')
+        cards = os.path.join(bench, 'review', 'cards.json')               # a bench made before #115 has none
+        with open(cards, encoding='utf-8') as fh:
+            self.assertEqual(json.load(fh), {'title': 'Workshop · Grumpy baker', 'sections': []})
+        shutil.rmtree(os.path.dirname(cards))
+        self.assertEqual(self.run_tool('bench', self.ID)[0], 0)
+        self.assertEqual({k: v[1] for k, v in tree(self.folder).items()}, {k: v[1] for k, v in before.items()})
+        self.write(cards, '{"sections": [{"cards": []}]}')
+        self.assertEqual(self.run_tool('bench', self.ID)[0], 0)
+        with open(cards, encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), '{"sections": [{"cards": []}]}')
 
     def test_the_owners_words_stay_words(self):
         """A name or a brief with quotes, a backslash or line breaks: spec.py still loads and runs none of it, and the cap
@@ -1312,6 +1322,306 @@ class TestBench(Library):
         self.approve(2)
         self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '2'),
                          (1, '', 'refused: v2 is handed in already and approved; a later change starts with model.py next --asked\n'))
+
+    def imported(self, k, name, content, was=None, **more):
+        """Bench v<k>'s check/import.json: made from source/<name>, which is written with content; more: other files there"""
+        d = os.path.join(self.folder, self.MODEL_DIR)
+        path = self.write(os.path.join(d, 'source', name), content)
+        for other, text in more.items():
+            self.write(os.path.join(d, 'source', other), text)
+        self.write(os.path.join(d, f'v{k}', 'check', 'import.json'), {'source': {'name': name, 'sha256_before': was or model.file_sum(path)}})
+        return path
+
+    def test_publish_keeps_what_the_version_was_made_from(self):
+        """#115: a generated model's file with its receipt and its pictures, a hand-built one's fused file with its parts, go into
+        source/ with the version, their paths in the record right from there; versions published before it still pass."""
+        self.new()
+        bench = self.bench()
+        self.bench_version(1, provenance={'kind': 'built', 'by': 'modeler', 'base': None})       # no import.json: as before #115
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1')[0], 0)
+        self.assertEqual(os.listdir(os.path.join(self.folder, 'source')), [])
+        self.sheet(1)
+        self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
+        self.notes()
+        self.write(os.path.join(bench, 'cast', 'C01-grumpy-baker', 'pick.png'), 'a picture')
+        self.write(os.path.join(self.folder, 'source', 'pick.png'), 'another picture')
+        self.bench_version(2, provenance={**GENERATED, 'images': ['../pick.png', 'source/side.png']})
+        self.imported(2, 'C01-tripo-1.glb', 'glb of tripo', **{'C01-tripo-1.fal.json': '{}', 'side.png': 'side', 'C01-tripo-2.glb': 'not this one'})
+        code, _, err = self.run_tool('publish', self.ID, '--bench-version', '2')
+        self.assertEqual((code, err), (0, ''))
+        name = 'pick-' + model.file_sum(os.path.join(bench, 'cast', 'C01-grumpy-baker', 'pick.png'))[7:15] + '.png'
+        self.assertEqual({k: v[1] for k, v in tree(os.path.join(self.folder, 'source')).items()},
+                         {'C01-tripo-1.glb': b'glb of tripo', 'C01-tripo-1.fal.json': b'{}', 'pick.png': b'another picture', name: b'a picture', 'side.png': b'side'})
+        with open(os.path.join(self.folder, 'v2', 'model.json'), encoding='utf-8') as fh:
+            self.assertEqual(json.load(fh)['provenance'], {**GENERATED, 'images': [f'source/{name}', 'source/side.png']})
+        with open(os.path.join(self.folder, self.MODEL_DIR, 'v2', 'model.json'), encoding='utf-8') as fh:
+            self.assertEqual(json.load(fh)['provenance']['images'], ['../pick.png', 'source/side.png'])      # the bench's is not touched
+        self.sheet(2)
+        self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
+        self.notes()
+        # a later round of the same model by hand: its base is the generated file, not the version, and its pictures stay
+        out = self.run_tool('base', self.ID, '--from', f'library:{self.ID}@v2')
+        source = os.path.join(self.folder, self.MODEL_DIR, 'source')
+        self.assertEqual(out, (0, f'{source}/C01-tripo-1.glb\nbase: source/C01-tripo-1.glb (generated)\n', ''))
+        with open(os.path.join(source, f'{self.ID}-base.json'), encoding='utf-8') as fh:
+            block = json.load(fh)
+        self.assertEqual(block['base']['provenance']['images'], [f'source/{name}', 'source/side.png'])
+        self.bench_version(3, provenance=block)
+        self.imported(3, f'{self.ID}-fused-r3b.blend', 'fused', **{f'{self.ID}-built-r3b.blend': 'parts', f'{self.ID}-built-r3.blend': 'older'})
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '3'), (0, f'published: {self.ID} v3 from bench C01 v3\n', ''))
+        kept = os.listdir(os.path.join(self.folder, 'source'))
+        self.assertEqual([x for x in sorted(kept) if x.startswith(self.ID)], [f'{self.ID}-built-r3b.blend', f'{self.ID}-fused-r3b.blend'])
+        self.assertEqual(self.run_tool('check', self.ID)[0], 0)
+
+    def test_publish_refuses_a_lost_or_changed_original(self):
+        self.new()
+        self.bench()
+        self.bench_version(1, provenance=GENERATED)
+        path = self.imported(1, 'C01-tripo-1.glb', 'glb')
+        said = 'refused: source/C01-tripo-1.glb (check/import.json) '
+
+        def refused(why):
+            before = tree(self.folder)
+            self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1'), (1, '', why + '\n'))
+            self.assertEqual(tree(self.folder), before)
+        self.write(path, 'other bytes')
+        refused(said + 'changed since the version was made from it; import it again')
+        os.remove(path)
+        refused(said + 'is not in the bench any more; the version was made from it: put it back')
+        for name in ('../../../../meta.json', '..', '', 7):
+            self.write(os.path.join(self.folder, self.MODEL_DIR, 'v1', 'check', 'import.json'), {'source': {'name': name, 'sha256_before': 'sha256:' + '0' * 64}})
+            refused('refused: check/import.json does not say which file in source/ it was made from; import it again')
+        self.imported(1, 'C01-tripo-1.glb', 'glb')
+        secret = self.write(os.path.join(self.d, 'elsewhere', 'secret.txt'), 'secret')
+        os.symlink(secret, os.path.join(os.path.dirname(path), 'C01-tripo-1.fal.json'))
+        refused('refused: bench/cast/C01-grumpy-baker/model/source/C01-tripo-1.fal.json (check/import.json) is reached through a '
+                'symbolic link; a model holds its own files (copy it in)')
+        os.remove(os.path.join(os.path.dirname(path), 'C01-tripo-1.fal.json'))
+        for image in ('../../../../meta.json', '../gone.png', secret):
+            self.bench_version(1, provenance={**GENERATED, 'images': [image]})
+            refused(f'refused: {image} (provenance.images) is not a file of the bench; the model was made from that picture: put it back')
+
+    def based(self):
+        with open(os.path.join(self.folder, self.MODEL_DIR, 'source', f'{self.ID}-base.json'), encoding='utf-8') as fh:
+            return json.load(fh)
+
+    def test_base_from_a_file(self):
+        """A start from the user's own file (refine): a copy of it, never the file itself, and its licence asked for first"""
+        self.new()
+        theirs = self.write(os.path.join(self.d, 'Desktop', 'My Anna (2).GLB'), 'their glb')
+        self.assertEqual(self.run_tool('base', self.ID, '--from', theirs), (2, '', f'{self.ID} has no bench yet; model.py bench makes it\n'))
+        self.bench()
+        was, source = os.stat(theirs), os.path.join(self.folder, self.MODEL_DIR, 'source')
+        self.assertEqual(self.run_tool('base', self.ID, '--from', theirs), (0, f'{source}/My-Anna-2.glb\nbase: source/My-Anna-2.glb (user)\n', ''))
+        self.assertEqual(tree(source)['My-Anna-2.glb'], (None, b'their glb'))
+        self.assertEqual((os.stat(theirs).st_mtime_ns, os.stat(theirs).st_nlink), (was.st_mtime_ns, 1))      # and no link to it
+        self.assertEqual(self.based(), {'kind': 'built', 'by': 'modeler', 'base': {'ref': 'source/My-Anna-2.glb', 'provenance': {'kind': 'user', 'file': 'My-Anna-2.glb'}}})
+        before = tree(self.folder)
+        self.assertEqual(self.run_tool('base', self.ID, '--from', theirs)[0], 0)
+        self.assertEqual({k: v[1] for k, v in tree(self.folder).items()}, {k: v[1] for k, v in before.items()})
+        nc = {**CC_BY, 'licence': 'CC-BY-NC-4.0'}
+        cases = [
+            ((theirs, '--provenance', json.dumps(nc)), 1, 'refused: provenance.base.provenance.licence: refused: CC-BY-NC-4.0 does not allow use in a film '
+             'you may earn from; licence_ok records the owner\'s yes\n'),
+            ((theirs, '--provenance', '{'), 1, None),
+            ((theirs, '--provenance', '[]'), 1, None),
+            ((os.path.join(self.d, 'none.glb'),), 2, f'no such file: {self.d}/none.glb (give a model file, or library:<id>@v<n>)\n'),
+            ((self.write(os.path.join(self.d, 'a.gltf'), '{}'),), 1, 'refused: a.gltf: a model starts from one whole file (.glb, .vrm, .fbx, .blend); a .gltf '
+             'or an .obj keeps its colours in other files: export it as .glb\n'),
+            ((self.write(os.path.join(self.d, 'other', 'My-Anna-2.glb'), 'another'),), 1, f'refused: {self.MODEL_DIR}/source/My-Anna-2.glb is there '
+             'already, with other content; copy the file under another name and give that\n'),
+            ((self.write(os.path.join(self.d, 'nothing.glb'), ''),), 1, 'refused: nothing.glb is empty\n'),
+        ]
+        for args, code, said in cases:
+            with self.subTest(args):
+                got = self.run_tool('base', self.ID, '--from', *args)
+                self.assertEqual((got[0], got[1]), (code, ''), got)
+                self.assertTrue(got[2].startswith('refused: ') or code == 2, got[2])
+                if said:
+                    self.assertEqual(got[2], said)
+                self.assertEqual({k: v[1] for k, v in tree(self.folder).items()}, {k: v[1] for k, v in before.items()})
+        self.assertEqual(self.run_tool('base', self.ID, '--from', theirs, '--provenance', json.dumps({**nc, 'licence_ok': '2026-12-24 · yes, use it'}))[0], 0)
+        self.assertEqual(self.based()['base']['provenance']['licence'], 'CC-BY-NC-4.0')
+        self.bench_version(1, provenance=self.based())
+        self.imported(1, f'{self.ID}-built-r1.blend', 'changed by hand')
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1')[0], 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'source'))), ['My-Anna-2.glb', f'{self.ID}-built-r1.blend'])
+        self.sheet(1)
+        self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
+        self.assertEqual(self.run_tool('base', self.ID, '--from', theirs), (1, '', 'refused: v1 is handed in already and waits for the owner\'s review\n'))
+
+    def test_base_names_a_file_in_plain_letters(self):
+        """Cyrillic, as it is typed and as the Mac writes it apart, Greek, accents; a script with no Latin letters; and a name like the
+        Modeler's own files, which would be taken for them"""
+        self.new()
+        self.bench()
+        for given, name in (('Мой пекарь (2).GLB', 'Moy-pekar-2.glb'), (unicodedata.normalize('NFD', 'Йордан Щърбев.glb'), 'Yordan-Shtarbev.glb'), ('Кръстьо.glb', 'Krastyo.glb'),
+                            ('Ψαράς Zoë.fbx', 'Psaras-Zoe.fbx'), ('面包师.blend', 'model.blend'), (f'{self.ID}-built-r1.blend', f'start-{self.ID}-built-r1.blend'),
+                            (f'{self.ID}-work.blend', f'start-{self.ID}-work.blend'), ('Grumpy-Baker-Fused-r2.blend', 'start-Grumpy-Baker-Fused-r2.blend'), (f'{self.ID}-builtin.glb', f'{self.ID}-builtin.glb')):
+            with self.subTest(given):
+                code, out, err = self.run_tool('base', self.ID, '--from', self.write(os.path.join(self.d, 'theirs', given), given))
+                self.assertEqual((code, os.path.basename(out.split('\n')[0]), err), (0, name, ''))
+                self.assertEqual(self.based()['base'], {'ref': f'source/{name}', 'provenance': {'kind': 'user', 'file': name}})
+
+    def test_base_keeps_where_the_user_said_it_is_from(self):
+        """start.json, the app's: for the file it names, in source/ or where the app kept it, and for no other"""
+        self.new()
+        self.bench()
+        put, start = self.write(os.path.join(self.folder, 'source', 'anna.glb'), 'glb'), os.path.join(self.folder, 'start.json')
+        kept, other = (self.write(os.path.join(self.d, x, x + '.glb'), x) for x in ('kept', 'other'))
+        for file, path, said in (('source/anna.glb', put, True), (kept, kept, True), ('source/anna.glb', other, False)):
+            self.write(start, {'file': file, 'from': 'Я сам го направих'})
+            self.assertEqual(self.run_tool('base', self.ID, '--from', path)[0], 0)
+            self.assertEqual(self.based()['base']['provenance'].get('from'), 'Я сам го направих' if said else None, path)
+        self.write(start, {'file': 'source/anna.glb', 'from': 'I made it in Blockbench'})
+        before = tree(self.folder)
+        code, out, err = self.run_tool('base', self.ID, '--from', put, '--provenance', '{"kind": "user", "from": "bought, free to use"}')
+        self.assertEqual((code, out, tree(self.folder)), (1, '', before))                  # nobody puts other words in their mouth
+        self.assertIn('the user said where anna.glb is from when they started the model: "I made it in Blockbench"', err)
+        self.assertEqual(self.run_tool('base', self.ID, '--from', put, '--provenance', '{"kind": "user", "from": "I made it in Blockbench"}')[0], 0)
+        self.run_tool('base', self.ID, '--from', other, '--provenance', '{"kind": "user", "from": "Jo made it for me"}')      # another file: theirs to say
+        self.assertEqual(self.based()['base']['provenance'], {'from': 'Jo made it for me', 'kind': 'user', 'file': 'other.glb'})
+        self.run_tool('base', self.ID, '--from', put, '--provenance', json.dumps(CC_BY))
+        self.assertEqual(self.based()['base']['provenance'], CC_BY)
+        self.write(start, '[]')
+        self.assertEqual(self.run_tool('base', self.ID, '--from', put)[0], 0)
+        self.assertEqual(self.run_tool('check', self.ID)[0], 0)
+
+    def test_a_file_that_changes_while_it_is_copied(self):
+        """base and publish: the source rewritten during the copy, and right after it: refused, and nothing is left"""
+        self.new()
+        self.bench()
+        theirs, copyfile = self.write(os.path.join(self.d, 'theirs.glb'), 'a' * 100), shutil.copyfile
+
+        def rewritten(first):
+            def copy_(a, b, **kw):
+                if not os.fspath(a).endswith('.glb'):
+                    return copyfile(a, b, **kw)
+                if first: self.write(a, 'b' * 100)
+                copyfile(a, b, **kw)
+                if not first: self.write(a, 'b' * 100)
+            return mock.patch.object(model.shutil, 'copyfile', copy_)
+        for first in (True, False):
+            self.write(theirs, 'a' * 100)
+            before = tree(self.folder)
+            with rewritten(first), self.assertRaisesRegex(model.ModelError, '^refused: theirs.glb changed while it was being copied'):
+                model.base_from(self.folder, theirs)
+            self.assertEqual(tree(self.folder), before)
+        self.bench_version(1, provenance=GENERATED)
+        for first in (True, False):
+            path = self.imported(1, 'C01-tripo-1.glb', 'glb')
+            before = {k: v for k, v in tree(self.folder).items() if not k.endswith('C01-tripo-1.glb')}
+            with rewritten(first), self.assertRaisesRegex(model.ModelError, '^refused: C01-tripo-1.glb changed while it was being copied'):
+                model.publish_bench(self.folder, 1)
+            self.assertEqual({k: v for k, v in tree(self.folder).items() if not k.endswith('C01-tripo-1.glb')}, before)
+            self.assertFalse(os.path.exists(os.path.join(self.folder, 'source', 'C01-tripo-1.glb')))
+            os.remove(path)
+
+    def test_base_from_a_generated_file(self):
+        """A generated file changed by hand, and one another model's bench paid for: built on a generated model, with its cost and
+        its picture; the receipt stays where it was, so the import does not call the result generated"""
+        self.new()
+        self.bench()
+        source, there = os.path.join(self.folder, self.MODEL_DIR, 'source'), os.path.join(self.d, 'old', 'bench', 'cast', 'C01-old', 'model')
+        receipt = {**{k: GENERATED[k] for k in ('service', 'endpoint', 'job_id', 'cost')}, 'quote': 'C01-model-1', 'inputs': ['cast/C01-old/model/source/front.png']}
+        self.write(os.path.join(there, 'source', 'tripo-1.glb'), 'glb')
+        self.write(os.path.join(there, 'source', 'tripo-1.fal.json'), receipt)
+        picture = self.write(os.path.join(there, 'source', 'front.png'), 'the picture')
+        self.write(os.path.join(source, 'front.png'), 'another')
+        self.assertEqual(self.run_tool('base', self.ID, '--from', os.path.join(there, 'source', 'tripo-1.glb')),
+                         (0, f'{source}/tripo-1.glb\nbase: source/tripo-1.glb (generated)\n', ''))
+        name = 'front-' + model.file_sum(picture)[7:15] + '.png'
+        want = {'kind': 'generated', **{k: receipt[k] for k in ('service', 'endpoint', 'job_id', 'cost')}, 'images': [f'source/{name}']}
+        self.assertEqual(self.based()['base'], {'ref': 'source/tripo-1.glb', 'provenance': want})
+        self.assertEqual((tree(source)[name], 'tripo-1.fal.json' in os.listdir(source)), ((None, b'the picture'), False))
+        self.bench_version(1, provenance=self.based())
+        self.imported(1, f'{self.ID}-built-r1.blend', 'with a cap')
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1')[0], 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'source'))), sorted([name, f'{self.ID}-built-r1.blend', 'tripo-1.glb']))
+        fresh, copyfile = model.new_model('fresh', 'Fresh', 'character', 'cute', 'x', 'refine'), shutil.copyfile     # its picture changes under the copy
+        model.make_bench(fresh, 1.0)
+        before = tree(fresh)
+
+        def slow(a, b, **kw):
+            copyfile(a, b, **kw)
+            if os.fspath(a) == picture: self.write(picture, 'another')
+        with mock.patch.object(model.shutil, 'copyfile', slow), self.assertRaisesRegex(model.ModelError, 'front.png changed while it was being copied'):
+            model.base_from(fresh, os.path.join(there, 'source', 'tripo-1.glb'))
+        self.assertEqual(tree(fresh), before)
+        os.remove(picture)
+        self.assertIn('is not there any more', self.run_tool('base', self.ID, '--from', os.path.join(there, 'source', 'tripo-1.glb'))[2])
+        # its own bench's
+        self.write(os.path.join(source, 'tripo-2.glb'), 'glb 2')
+        self.write(os.path.join(source, 'tripo-2.fal.json'), {**receipt, 'inputs': ['cast/C01-grumpy-baker/model/source/front.png']})
+        self.assertEqual(self.run_tool('base', self.ID, '--from', os.path.join(source, 'tripo-2.glb'))[0], 0)
+        self.assertEqual(self.based()['base']['provenance']['images'], ['source/front.png'])
+
+    def other(self, provenance, name, content, k=1, **files):
+        """Another library model's v<k>, handed in, with the original it was made from in its source/"""
+        mine, self.ID, self.folder = (self.ID, self.folder), 'other', os.path.join(self.d, 'library', 'models', 'other')
+        if k == 1:
+            self.new()
+            self.run_tool('next', self.ID)
+        self.version(k, provenance=provenance)
+        path = self.write(os.path.join(self.folder, 'source', name), content)
+        for more, text in files.items():
+            self.write(os.path.join(self.folder, 'source', more), text)
+        self.write(os.path.join(self.folder, f'v{k}', 'check', 'import.json'), {'source': {'name': name, 'sha256_before': model.file_sum(path)}})
+        self.sheet(k)
+        self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
+        there, (self.ID, self.folder) = self.folder, mine
+        return there
+
+    def test_base_from_a_library_version(self):
+        """A start from another model's version (refine): the original it was made from, with its provenance under the base; its
+        credits are owed through it, and the other model is not changed"""
+        self.new()
+        self.bench()
+        source = os.path.join(self.folder, self.MODEL_DIR, 'source')
+        there = self.other(CC_BY, 'baker.glb', 'the asset', **{'baker.fal.json': '{}'})
+        was = tree(there)
+        self.assertEqual(self.run_tool('base', self.ID, '--from', 'library:other@v1'), (0, f'{source}/other-v1-baker.glb\nbase: library:other@v1 (asset)\n', ''))
+        self.assertEqual({k: v[1] for k, v in tree(source).items() if k.startswith('other')}, {'other-v1-baker.glb': b'the asset'})    # and no receipt
+        self.assertEqual(self.based(), {'kind': 'built', 'by': 'modeler', 'base': {'ref': 'library:other@v1', 'provenance': CC_BY}})
+        self.assertEqual(tree(there), was)
+        self.put('C01-anna', record(provenance=self.based()))
+        self.cast({'ANNA': {'cid': 'C01', 'version': 1}})
+        self.assertEqual(self.run_tool('credits', '--film', self.film), (0, BAKER_LINE + '\n', ''))
+        for args, code, said in ((('library:other@v2',), 1, 'refused: library:other@v2 is not handed in; a model starts from a version that no longer changes\n'),
+                                 (('library:nobody@v1',), 2, None),
+                                 (('library:other@v1', '--provenance', '{}'), 1, 'refused: a library version says itself where it came from; --provenance is for a file\n')):
+            got = self.run_tool('base', self.ID, '--from', *args)
+            self.assertEqual((got[0], got[1]), (code, ''), args)
+            if said: self.assertEqual(got[2], said)
+        # the original only in its bench (published before #115), then nowhere
+        bench = os.path.join(there, 'bench', 'cast', 'C01-other', 'model', 'source', 'baker.glb')
+        os.makedirs(os.path.dirname(bench))
+        os.rename(os.path.join(there, 'source', 'baker.glb'), bench)
+        self.assertEqual(self.run_tool('base', self.ID, '--from', 'library:other@v1')[0], 0)
+        self.write(bench, 'changed')
+        self.assertEqual(self.run_tool('base', self.ID, '--from', 'library:other@v1'),
+                         (1, '', 'refused: the file library:other@v1 was made from, baker.glb, is not kept as it was, in its source/ or its bench\n'))
+        self.write(os.path.join(there, 'v1', 'model.json'), '{}')
+        self.assertIn('changed after v1 was handed in', self.run_tool('base', self.ID, '--from', 'library:other@v1')[2])
+
+    def test_base_from_a_hand_built_version_brings_its_parts(self):
+        self.new()
+        self.bench()
+        self.other({'kind': 'built', 'by': 'modeler', 'base': None}, 'other-fused-r1b.blend', 'fused', **{'other-built-r1b.blend': 'parts'})
+        source = os.path.join(self.folder, self.MODEL_DIR, 'source')
+        self.assertEqual(self.run_tool('base', self.ID, '--from', 'library:other@v1')[:2], (0, f'{source}/other-v1-other-built-r1b.blend\nbase: library:other@v1 (built)\n'))
+        self.assertEqual(tree(source)['other-v1-other-built-r1b.blend'], (None, b'parts'))
+
+    def test_bases_nest_four_deep_at_most(self):
+        self.new()
+        self.bench()
+        p = CC0
+        for k in range(model.DEEPEST - 1):
+            p = {'kind': 'built', 'base': {'ref': f'library:m{k}@v1', 'provenance': p}}
+        self.other(p, 'baker.glb', 'glb')
+        got = self.run_tool('base', self.ID, '--from', 'library:other@v1')
+        self.assertEqual((got[0], got[1]), (1, ''))
+        self.assertIn('more than 4 provenances deep', got[2])
 
     def test_publish_refused_with_nothing_written(self):
         self.new()

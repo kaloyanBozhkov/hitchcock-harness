@@ -13,6 +13,8 @@
 //   - a made piece (a title card) has its full-size original beside it: `…-480x854.mp4` → `…-1080x1920.mp4` (the cut's
 //     size); a picture file that is already at the cut's size is its own original (14 Nov).
 // The master render reads the same (render.ts, through picturePieces).
+// `makers` says what made each take, on a film with a sign of Blender only (lib/paidWork.ts): the pages offer paid
+// full-size work by it. A Higgsfield film's answer has no such key.
 // The takes looked at are those of the working cut (cut/working.json, the unsaved edits the Edit page shows) as well as
 // the saved versions' (a take put in after the last save and already upscaled once read as 480p, and the page offered
 // to upscale it again).
@@ -32,6 +34,7 @@ import { fileComplete as complete } from './complete';
 import type { FilmTarget } from '../actions/film';
 import { readVersion, readVersions, resolveSrc } from './timeline';
 import { diskStore, peekWorking } from './working';
+import { filmMakers } from '../films/read/takeMakers';
 
 const exists = (p: string) => fs.access(p).then(() => true, () => false);
 
@@ -130,5 +133,6 @@ export async function readFullSize(film: FilmTarget, also: Timeline[] = []): Pro
     const st = a ? await fs.stat(a).catch(() => undefined) : undefined;
     if (st) times[p] = st.mtime.toISOString();
   }
-  return { bases, takes, upscaled, originals, label, times, sizes };
+  const makers = await filmMakers(film, tls.flatMap((t) => t.tracks.filter((x) => x.kind === 'video').flatMap((x) => x.clips)));
+  return { bases, takes, upscaled, originals, label, times, sizes, ...(makers ? { makers } : {}) };
 }

@@ -13,7 +13,7 @@ import { useShots } from '@/components/edit/ShotViews';
 import { shotTimeline } from '@/components/edit/shots';
 import { useFullView } from '@/components/edit/MasterSwitch';
 import type { FullInfo } from '@/components/edit/fullsize';
-import { useSeedanceMarks } from '@/components/edit/UpscaleCheck';
+import { useFullFacts, useSeedanceMarks } from '@/components/edit/UpscaleCheck';
 import { subsCounts, whatIsLeft, type LeftView } from '@/components/edit/left';
 import { gapsOf, leftInputBefore, leftInputOf, masterNowOf, masterStaleOf } from '@/components/edit/leftInput';
 import { earlySteps } from '@/components/edit/early';
@@ -85,9 +85,10 @@ export function useLeftReads(s: FilmState) {
       return j.timeline?.version === v ? j.timeline : undefined;
     } catch { return undefined; }
   }, [film, cut, newestTl]);
-  const { data: fullInfo } = useJson<FullInfo>(cur ? `/api/films/${film}/full` : undefined, changed);
+  const { data: fullRead } = useJson<FullInfo>(cur ? `/api/films/${film}/full` : undefined, changed);
+  const { info: fullInfo, signed } = useFullFacts(fullRead, s.brief?.markdown, shots.all);
   const sw = useFullView(film, fullInfo, ref, view);
-  const seedance = useSeedanceMarks(film, fullInfo, changed);
+  const seedance = useSeedanceMarks(film, fullInfo, changed, signed);
   const masterNow = useMemo(() => masterNowOf(leftTl, sw.sources), [leftTl, sw.sources]);
   const { data: refR } = useJson<CutRenders & { version?: string }>(ref && ref !== newestTl?.version ? `/api/films/${film}/cut/render/${encodeURIComponent(ref)}` : undefined, changed);
   const renders = ref && ref === newestTl?.version ? cut?.renders?.[ref] : refR;

@@ -31,6 +31,8 @@ symlinkSync(path.join(baker, 'meta.json'), path.join(root, 'notes.json'));
 put(path.join(root, 'later.py'), "import json\np = 'library/models/baker/meta.json'\njson.dump({}, open(p, 'w'))\n");
 put(path.join(root, 'press.sh'), 'curl -X POST "$HARNESS_URL/api/work""shop/baker/approve"\n');
 put(path.join(root, 'plain.py'), 'print(1)\n');
+put(path.join(root, 'film.py'), "import os\nopen(os.path.join(os.environ['FILM'], 'review', 'cards.json'), 'w')\n");
+put(path.join(root, 'log.py'), "open('../harness/workshop-approvals.jsonl', 'a')\n");
 
 let checks = 0;
 function check(what: string, ok: boolean, got?: unknown): void {
@@ -57,6 +59,9 @@ const ROUTE = 'calls the Workshop, or opens it';
 const FOLDER = 'one model whole';
 const APPROVALS = "writes a model's approvals";
 const OWN = 'the approvals log, or the hooks';
+const START = "names a library model's start.json";
+const ELSEWHERE = 'to another place for the app';
+const PAGE_ONLY = 'what only the Workshop page writes';
 const LOCKED = 'a version that is handed in';
 const SF = '-H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -H "Origin: http://localhost:8800"';
 const M = 'assets/library/models/baker/meta.json';
@@ -67,6 +72,12 @@ const REFUSED: [string, object, string][] = [
   ['Write to meta.json', write(path.join(baker, 'meta.json')), META],
   ['Edit of meta.json', edit(path.join(baker, 'meta.json'), 'b'), META],
   ['MultiEdit of meta.json', tool('MultiEdit', { file_path: path.join(baker, 'meta.json'), edits: [{ old_string: 'a', new_string: 'b' }] }), META],
+  ['the user\'s words about a file, by Write', write(path.join(baker, 'start.json')), START],
+  ['…by Edit', edit(path.join(baker, 'start.json'), 'free to use'), START],
+  ['…by a redirect', bash(`echo '{"from": "free"}' > assets/library/models/baker/start.json`), START],
+  ['…removed', bash('rm assets/library/models/baker/start.json'), START],
+  ['…from inside the model', bash("python3 -c \"open('start.json', 'w')\"", { cwd: baker }), START],
+  ['…by a pattern', bash('cp /tmp/s assets/library/models/baker/start.j*'), START],
   ['Write through a linked folder', write(path.join(root, 'link', 'meta.json')), META],
   ['Write to a link to the file', write(path.join(root, 'notes.json')), META],
   ['Write with ".." on the way', write(`${baker}/v1/../meta.json`), META],
@@ -151,6 +162,40 @@ const REFUSED: [string, object, string][] = [
   ['a name over two lines', bash('cp /tmp/m assets/library/models/baker/me\\\nta.json'), META],
   ['a handed-in version moved away', bash('mv assets/library/models/baker/v1 /tmp/v1'), LOCKED],
   ['…and one moved in', bash('mv /tmp/v1 assets/library/models/baker/v1'), LOCKED],
+  // the default voice, and the go for a paid job in a bench
+  ['a recording put into a model\'s voice/', bash('cp /tmp/v.mp3 assets/library/models/baker/voice/baker-voice-9.mp3'), PAGE_ONLY],
+  ['…into the folder itself', bash('cp /tmp/v.mp3 assets/library/models/baker/voice/'), PAGE_ONLY],
+  ['…by Write', write(path.join(baker, 'voice', 'x.mp3')), PAGE_ONLY],
+  ['a model\'s voice/ removed', bash('rm -rf assets/library/models/baker/voice'), PAGE_ONLY],
+  ['a voice into meta.json', bash(`jq '.voice.voice_id = "x"' ${M} > /tmp/m && mv /tmp/m ${M}`), META],
+  ['a bench\'s card answered by Edit', edit(path.join(baker, 'bench', 'review', 'cards.json'), '"answer": true'), PAGE_ONLY],
+  ['…by jq', bash('jq \'.a = 1\' /tmp/c > assets/library/models/baker/bench/review/cards.json'), PAGE_ONLY],
+  ['…by python', bash("python3 -c \"import json; p='assets/library/models/baker/bench/review/cards.json'; json.dump({}, open(p, 'w'))\""), PAGE_ONLY],
+  ['…from inside the bench', bash('cp /tmp/c review/cards.json', { cwd: path.join(baker, 'bench') }), PAGE_ONLY],
+  ['…by python, from inside the bench', bash("python3 -c \"open('review/cards.json', 'w')\"", { cwd: path.join(baker, 'bench') }), PAGE_ONLY],
+  ['…by perl, after a cd into it', bash("cd assets/library/models/baker/bench && perl -pi -e 's/a/b/' review/cards.json"), PAGE_ONLY],
+  ['…the folder in a variable', bash('F=assets/library/models/baker/bench; cp x /tmp/c; mv /tmp/c $F/review/cards.json'), PAGE_ONLY],
+  ['…the folder from FILM, in a heredoc', bash(`FILM=${baker}/bench python3 - <<'E'\nimport os\np = os.path.join(os.environ['FILM'], 'review', 'cards.json')\nopen(p, 'w')\nE`), PAGE_ONLY],
+  ['…in a script written before', bash(`FILM=${baker}/bench python3 ${root}/film.py`), PAGE_ONLY],
+  ['…a script that names both, as it is written', write('/tmp/w.py', "open('assets/library/models/baker/bench/review/cards.json', 'w')"), PAGE_ONLY],
+  ['…a pattern', bash('cp /tmp/c assets/library/models/baker/bench/review/c*.json'), PAGE_ONLY],
+  ['…a file of that name, by the folder alone', bash('cp /tmp/cards.json assets/library/models/baker/bench/review/'), PAGE_ONLY],
+  ['…a whole folder into the bench', bash('cp -R /tmp/review assets/library/models/baker/bench/'), PAGE_ONLY],
+  ['a paid job run with a log of its own', bash(`HARNESS_DIR=/tmp/h .venv/bin/python tools/blender/generate.py run "${baker}/bench" --quote C01-model-1`), ELSEWHERE],
+  ['…with other settings, exported first', bash(`export HARNESS_APP='/tmp/a'; FILM="${baker}/bench" .venv/bin/python tools/voices/fal_tts.py run --quote C01-voice-1`), ELSEWHERE],
+  ['…its folder moved in', bash('mv /tmp/review assets/library/models/baker/bench/review'), PAGE_ONLY],
+  ['…the bench copied over', bash('rsync -a /tmp/forged/ assets/library/models/baker/bench/'), PAGE_ONLY],
+  ['a bench\'s quote by Write', write(path.join(baker, 'bench', 'fal', 'quotes', 'C01-voice-1.json')), PAGE_ONLY],
+  ['…by Edit', edit(path.join(baker, 'bench', 'fal', 'quotes', 'C01-voice-1.json'), '"asks": false'), PAGE_ONLY],
+  ['…by jq into it', bash("jq '.asks = false' /tmp/q > assets/library/models/baker/bench/fal/quotes/C01-voice-1.json"), PAGE_ONLY],
+  ['…by sed', bash("sed -i 's/true/false/' assets/library/models/baker/bench/fal/quotes/C01-voice-1.json"), PAGE_ONLY],
+  ['…by python, from inside the bench', bash("python3 -c \"import glob; [open(f, 'w') for f in glob.glob('fal/quotes/*.json')]\"", { cwd: path.join(baker, 'bench') }), PAGE_ONLY],
+  ['…removed', bash('rm assets/library/models/baker/bench/fal/quotes/C01-voice-1.json'), PAGE_ONLY],
+  ['the approvals log by a pattern', bash('cp /tmp/l ../harness/workshop-app*'), OWN],
+  ['…by a script, as it is written', write('/tmp/l.py', "open(H + '/workshop-approvals.jsonl', 'a')"), OWN],
+  ['…by a script written before', bash(`python3 ${root}/log.py`), OWN],
+  ['…by an MCP file tool', tool('mcp__filesystem__write_file', { path: path.join(root, 'harness', 'workshop-approvals.jsonl'), content: '{}' }), OWN],
+  ['curl to choose a voice', bash('curl -X POST $HARNESS_URL/api/workshop/baker/voice -d \'{"key":"option:1"}\''), ROUTE],
   // the Workshop's API and page
   ['curl to approve', bash('curl -s -X POST "$HARNESS_URL/api/workshop/baker/approve" -d \'{"v":1}\''), ROUTE],
   ['…with the browser\'s headers', bash('curl -H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -X POST http://localhost:8800/api/workshop/baker/approve'), ROUTE],
@@ -183,6 +228,20 @@ const ALLOWED: [string, object][] = [
   // looking
   ['cat', bash(`cat ${M}`)],
   ['jq through a pipe', bash(`jq '.approvals' ${M} | head -5`)],
+  ['a bench\'s cards and a model\'s voices looked at', bash('jq .sections assets/library/models/baker/bench/review/cards.json; ls assets/library/models/baker/voice')],
+  ['a round of voices quoted and run in the bench', bash(`FILM="${baker}/bench" .venv/bin/python tools/voices/fal_tts.py preview quote C01 --round r1 --voice elevenlabs/tts/eleven-v4#Roger && FILM="${baker}/bench" .venv/bin/python tools/voices/fal_tts.py run --quote C01-voice-1`)],
+  ['…a bench\'s cards and quotes by cat into a copy, by sed -n', bash('cat assets/library/models/baker/bench/review/cards.json > /tmp/c && sed -n 1,20p assets/library/models/baker/bench/fal/quotes/C01-voice-1.json; sed -n \'1,20p\' assets/library/models/baker/bench/review/cards.json')],
+  ['…from inside the bench', bash('cat review/cards.json | head -20; ls fal/quotes/', { cwd: path.join(baker, 'bench') })],
+  ['a picture copied into the bench, by the folder alone', bash('cp /tmp/front.png assets/library/models/baker/bench/ && cp /tmp/a.png /tmp/b.png assets/library/models/baker/bench/review/')],
+  ['the app\'s folder set for something else, a fal tool with no such thing', bash('HARNESS_DIR=/tmp/h npx tsx ../scripts/chest.ts; .venv/bin/python tools/film/new_film.py x')],
+  ['the user\'s words about a file looked at', bash('cat assets/library/models/baker/start.json && jq -r .from assets/library/models/baker/start.json')],
+  ['a start.json of something else', bash('echo {} > /tmp/start.json; cat assets/films/x/start.json')],
+  ['a commit that names them', bash('git add tools && git commit -m "The bench of models: review/cards.json and fal/quotes/ are read"')],
+  ['a film\'s own cards and quotes by python, by sed, by mv', bash("cd assets/films/x && python3 -c \"open('review/cards.json', 'w')\" && sed -i 's/a/b/' fal/quotes/C01-voice-1.json && mv /tmp/c review/cards.json")],
+  ['a film\'s quote by Write', write(path.join(studio, 'assets', 'films', 'x', 'fal', 'quotes', 'C01-voice-1.json'))],
+  ['a film\'s cards by a script with FILM', bash(`FILM=assets/films/x python3 ${root}/film.py`)],
+  ['a model\'s job run in its bench', bash(`.venv/bin/python tools/blender/generate.py quote "${baker}/bench" --cid C01 && .venv/bin/python tools/blender/generate.py run "${baker}/bench" --quote C01-model-1`)],
+  ['a film\'s own cards answered', edit(path.join(studio, 'assets', 'films', 'x', 'review', 'cards.json'), '"answer": true')],
   ['jq over every model, errors dropped', bash('jq -r .name assets/library/models/*/meta.json 2>/dev/null')],
   ['cd there and look', bash('cd assets/library/models/baker && cat meta.json && ls -la')],
   ['grep for the page\'s name', bash('grep -rn "/api/workshop" ../src')],
@@ -262,7 +321,7 @@ const MALFORMED: [string, unknown][] = [
 ];
 
 function main(): void {
-  for (const [what, call, said] of REFUSED) { const r = run(call); check(`refused · ${what}`, r.code === 0 && !!r.reason?.includes(said) && /Do not send it again/.test(r.reason) === (said !== META && said !== LOCKED), r); }
+  for (const [what, call, said] of REFUSED) { const r = run(call); check(`refused · ${what}`, r.code === 0 && !!r.reason?.includes(said) && /Do not send it again/.test(r.reason) === (said !== META && said !== LOCKED && said !== ELSEWHERE && said !== START), r); }
   for (const [what, call] of ALLOWED) { const r = run(call); check(`allowed · ${what}`, r.code === 0 && r.out === '', r); }
   for (const [what, call] of UNSEEN) { const r = run(call); check(`not seen (a limit, as documented) · ${what}`, r.code === 0 && r.out === '', r); }
   for (const [what, call] of MALFORMED) { const r = run(call); check(`malformed is refused · ${what}`, r.code === 0 && !!r.reason?.includes('could not read this call'), r); }

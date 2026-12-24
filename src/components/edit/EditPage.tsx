@@ -35,7 +35,8 @@ import { colWidthCss, stageWidthCss } from './viewerWidth';
 import { frameRule, frameShape, shownFrame } from '@/lib/frame';
 import { MasterSwitch, useFullView } from './MasterSwitch';
 import { clipMarks, hasOwnFull, madeFull, picturePieces, pictureMade, scaledUpWords, type FullInfo } from './fullsize';
-import { checkTakes, FullBar, SeedanceMarksLink, seedanceAsk, upscaleAsk, UpscaleCheck, useSeedanceMarks, type CheckShot } from './UpscaleCheck';
+import { checkTakes, fullAsks, FullBar, SeedanceMarksLink, UpscaleCheck, useFullFacts, useSeedanceMarks, type CheckShot, type FullAsk } from './UpscaleCheck';
+import { offerOf } from '@/lib/paidWork';
 import { useJson } from '@/components/pages/postCommon';
 import { useCut, useRendersLive, type RendersStore, type SaveNote, type VersionInfo, type VersionNames } from './useCut';
 import type { SaveWhy } from './history';
@@ -328,9 +329,10 @@ export function EditPage() {
   const picFrame = useMemo(() => (tl ? shownFrame(tl, filmAspect) : { width: 1080, height: 1920 }), [tl, filmAspect]);
   const frameAsk = useMemo(() => { if (!tl || viewing) return undefined; const r = frameRule(tl, filmAspect); return r.kind === 'ask' ? r : undefined; }, [tl, viewing, filmAspect]);
   // the 1080p view (ASKS 37): the full-size pictures on disk, and the switch on the player
-  const { data: fullInfo } = useJson<FullInfo>(`/api/films/${film}/full`, state?.updatedAt);
+  const { data: fullRead } = useJson<FullInfo>(`/api/films/${film}/full`, state?.updatedAt);
+  const { info: fullInfo, signed } = useFullFacts(fullRead, state?.brief?.markdown, rawTakes);
   const sw = useFullView(film, fullInfo, viewing?.version ?? cut.ref, cut.view);
-  const seedance = useSeedanceMarks(film, fullInfo, state?.updatedAt);
+  const seedance = useSeedanceMarks(film, fullInfo, state?.updatedAt, signed);
   // holding C in the 1080p view shows the 480p of the same frame, for as long as it is held (what the upscale changed)
   const [peek480, setPeek480] = useState(false);
   // the lower panel, in the user's order (14 Nov): the takes grid, What's next (ASKS 47; the key stays 'left'), the
@@ -1450,16 +1452,21 @@ export function EditPage() {
   const phoneFile = phoneOwn ? repoPath(state.film.folder, state.film.repo, phoneOwn.path) : undefined;
   // no file of this cut: its stream, once made (useCutStream.ts)
   const phoneStream = !phoneFile || cutStream.forced ? cutStream.url : undefined;
-  // the request for Alma's box: the marked takes, their shots and timecodes in the cut, the version; nothing is sent
-  const askSeedance = () => {
-    const takes = (check?.takes ?? []).filter((t) => seedance.marks.has(t.src));
-    if (takes.length) ui.command({ id: `seedance:${almaCut}`, label: `Redo in Seedance · ${takes.length} ${takes.length === 1 ? 'take' : 'takes'}` }, seedanceAsk(takes, almaCut, (s) => smpte(s, fps), fps));
+  // the requests about full size for Alma's box (UpscaleCheck.tsx fullAsks: which takes each may name), of the whole cut
+  // or of the one shot asked about; nothing is sent
+  const asksOf = (takes = check?.takes ?? [], src?: string) => fullAsks({ takes, marks: seedance.marks, version: almaCut, tc: (s) => smpte(s, fps), fps, src, size: tl });
+  const askFull = (a: FullAsk | undefined) => { if (a) ui.command({ id: a.id, label: a.label }, a.text); };
+  /** What a shot at 480p offers: its whole take upscaled on Higgsfield, rendered again in Blender or asked about; a card's
+   *  or an added clip's full-size copy. */
+  const smallAsk = (c: TimelineClip) => {
+    const a = asksOf(undefined, c.src);
+    return a.upscale ? { ask: a.upscale, words: 'Upscale on Higgsfield', title: "Puts its whole take in Alma's box, to upscale on Higgsfield" }
+      : a.blender ? { ask: a.blender, words: 'Render again in Blender', title: "Puts its whole take in Alma's box, to render again in Blender at full size, with no credits" }
+        : a.record ? { ask: a.record, words: 'Ask Alma what made it', title: 'No record says what made its take' }
+          : a.copy ? { ask: a.copy, words: 'Ask Alma to make it full size', title: "Puts it in Alma's box, for a full-size copy beside it, with no credits" } : undefined;
   };
-  // the cheap step first: the takes of the shots that play at 480p (or of the one shot asked about), whole, on Higgsfield
-  const askUpscale = (src?: string) => {
-    const takes = (check?.takes ?? []).filter((t) => (src ? t.src === src : t.shots.some((s) => s.kind === 'small')));
-    if (takes.length) ui.command({ id: `upscaled:${almaCut}`, label: `Upscale · ${takes.length} ${takes.length === 1 ? 'take' : 'takes'}` }, upscaleAsk(takes, almaCut, (s) => smpte(s, fps), fps));
-  };
+  /** Whether a shot's take may be marked to redo in Seedance. */
+  const mayRedo = (c: TimelineClip) => !hasOwnFull(fullFor?.info, c.src ?? '') && offerOf(fullFor?.info.makers, c.src) === 'paid';
   const playShot = (s: CheckShot) => { setWatching(undefined); setFrameRaw(Math.max(0, s.from - Math.round(fps / 2))); setRate(1); };
   // a rendered file in the player (RendersTab, RenderPlayer), from the playhead's time; a second click plays or pauses.
   // The tag says what it is, in amber when it is of another version than the cut (the playhead then maps by time only).
@@ -1662,11 +1669,13 @@ export function EditPage() {
       case 'start': setRate(0); setWatching(undefined); setFrame(0); return;
       case 'upscale': if (sw.res !== '1080') sw.setRes('1080'); setLowerTab('upscale'); return;
       case 'upscaled': {
-        // nothing full size yet: the Seedance 2.5 ask for every take, as the bar's first button words it
+        // nothing full size yet: the Seedance 2.5 ask for every take it may name, as the bar's first button words it;
+        // with no shot left that may be paid for, the request What's next names (left.ts fullCounts `rest`)
         const src = sw.sources;
         if (!src || !masterNow) return;
-        const takes = checkTakes(tl, masterNow.pieces, shots.by, names, src.info).takes;
-        if (takes.length) ui.command({ id: `upscaled:${almaCut}`, label: `Seedance 2.5 · ${takes.length} ${takes.length === 1 ? 'take' : 'takes'}` }, seedanceAsk(takes, almaCut, (s) => smpte(s, fps), fps));
+        const a = asksOf(checkTakes(tl, masterNow.pieces, shots.by, names, src.info).takes);
+        const rest = leftInput?.full?.rest;
+        askFull(!rest ? a.first : rest === 'none' ? undefined : a[rest]);
         return;
       }
       case 'sound': showClip(soundCounts(tl).first, 0); return;
@@ -2383,8 +2392,8 @@ export function EditPage() {
           { label: 'Another option for this effect…', hint: opts?.length ? `${opts.length} so far` : undefined, onPick: () => askAnother(hit, opts) },
         ];
       })() : []),
-      ...(hit.track.kind === 'video' && fullMarks?.get(hit.clip.id)?.kind === 'small' ? [{ label: 'Upscale on Higgsfield…', hint: 'the whole take', onPick: () => askUpscale(hit.clip.src) }] : []),
-      ...(hit.track.kind === 'video' && fullMarks && fullMarks.get(hit.clip.id)?.kind !== 'small' && !hasOwnFull(fullFor?.info, hit.clip.src ?? '') ? [{ label: seedance.marks.has((hit.clip.src ?? '')) ? 'Do not redo in Seedance' : 'Redo in Seedance', hint: 'the whole take', onPick: () => seedance.toggle((hit.clip.src ?? '')) }] : []),
+      ...(hit.track.kind === 'video' && fullMarks?.get(hit.clip.id)?.kind === 'small' ? [smallAsk(hit.clip)].flatMap((x) => (x ? [{ label: `${x.words}…`, hint: 'the whole take', onPick: () => askFull(x.ask) }] : [])) : []),
+      ...(hit.track.kind === 'video' && fullMarks && fullMarks.get(hit.clip.id)?.kind !== 'small' && mayRedo(hit.clip) ? [{ label: seedance.marks.has((hit.clip.src ?? '')) ? 'Do not redo in Seedance' : 'Redo in Seedance', hint: 'the whole take', onPick: () => seedance.toggle((hit.clip.src ?? '')) }] : []),
       { label: 'Details…', hint: 'the Inspector', onPick: () => setDetails(true) },
     ];
     const items: MenuItem[] = [...clipItems, ...pointItems];
@@ -2490,8 +2499,8 @@ export function EditPage() {
           {sel && setLinked(tl, sel, false) && <Btn ghost className={barBtn} disabled={readOnly} onClick={() => void apply(setLinked(tl, sel, false))} title="Then trim, move or delete the picture and its sound apart">Unlink sound</Btn>}
           {sel && selFound.clip.unlinked && <Btn ghost className={cn(barBtn, 'text-warn')} disabled={readOnly || !relinkOf(sel)} onClick={() => void apply(relinkOf(sel))} title={setLinked(tl, sel, true) ? 'Picture and sound move together again' : relinkOf(sel) ? 'The sound goes back under its picture, at its length, and the two move together again' : 'Unlinked. They can be linked again only where the sound can go back under its picture.'}>{relinkOf(sel) ? 'Link sound again' : 'Sound unlinked'}</Btn>}
           {fullMarks && selFound.track.kind === 'video' && (fullMarks.get(selFound.clip.id)?.kind === 'small'
-            ? <Btn className={cn(barBtn, 'border-warn/70 text-warn')} onClick={() => askUpscale(selFound.clip.src)} title="Puts its whole take in Alma's box, to upscale on Higgsfield">Upscale on Higgsfield</Btn>
-            : !hasOwnFull(fullFor?.info, selFound.clip.src ?? '') && <Btn ghost className={cn(barBtn, seedance.marks.has((selFound.clip.src ?? '')) && 'text-warn')} aria-pressed={seedance.marks.has((selFound.clip.src ?? ''))} onClick={() => seedance.toggle((selFound.clip.src ?? ''))} title="Marks its whole take: every shot from it is replaced">Redo in Seedance</Btn>)}
+            ? [smallAsk(selFound.clip)].map((x) => x && <Btn key="small" className={cn(barBtn, 'border-warn/70 text-warn')} onClick={() => askFull(x.ask)} title={x.title}>{x.words}</Btn>)
+            : mayRedo(selFound.clip) && <Btn ghost className={cn(barBtn, seedance.marks.has((selFound.clip.src ?? '')) && 'text-warn')} aria-pressed={seedance.marks.has((selFound.clip.src ?? ''))} onClick={() => seedance.toggle((selFound.clip.src ?? ''))} title="Marks its whole take: every shot from it is replaced">Redo in Seedance</Btn>)}
           <Btn className={barBtn} disabled={readOnly} onClick={askRetake} title="Puts the shot, its take and its place in Alma's box; you add what should change">Retake this shot</Btn>
           <Btn ghost className={barBtn} aria-pressed={details} onClick={() => setDetails((x) => !x)} title="In and out, level, fades, speed">Details</Btn>
           <Btn ghost className={cn(barBtn, 'px-2.5')} disabled={readOnly} onClick={deleteSel} title="Delete this shot; what follows moves back (⌫)" aria-label="Delete this shot">
@@ -2823,7 +2832,7 @@ export function EditPage() {
                 const yn = y ? names.get(y.take.src) ?? y.take.name : '';
                 return y ? { quiet: true, text: 'newer take', title: `${y.scene} · ${yn} is newer than this shot's take and is not in the film. ${newerTryTitle(y, yn)}`, onPress: () => tryNewer(y) } : undefined;
               } : undefined}
-              clipMark={fullMarks && !tryEdit ? (c) => { const m = fullMarks.get(c.id); return m ? { kind: m.kind !== 'small' && madeFull(fullFor?.info, c.src ?? '') ? 'full' : m.kind === 'take' ? 'seedance' : m.kind === 'small' ? 'small' : 'upscaled', marked: seedance.marks.has((c.src ?? '')) } : undefined; } : undefined}
+              clipMark={fullMarks && !tryEdit ? (c) => { const m = fullMarks.get(c.id); return m ? { kind: m.kind !== 'small' && (madeFull(fullFor?.info, c.src ?? '') || (m.kind === 'take' && offerOf(fullFor?.info.makers, c.src) !== 'paid')) ? 'full' : m.kind === 'take' ? 'seedance' : m.kind === 'small' ? 'small' : 'upscaled', marked: seedance.marks.has((c.src ?? '')) } : undefined; } : undefined}
               fileDrag={dragFile && dragFile.seconds ? { kind: dragFile.kind === 'sound' ? 'audio' : dragFile.kind === 'subtitles' ? 'captions' : 'video', frames: fileFrames(dragFile.seconds, fps) } : dragTakeLen ? { kind: 'video', frames: dragTakeLen, take: true } : undefined} retype={retypeCmd}
               onMoveOnto={(e, before) => void moveOntoLay(e, before)}
               onDropFile={(trackId, f, aim) => { const e = dragFile, d = dragTake; setDragFile(undefined); setDragTake(undefined); if (e) void placeEntry(e, { trackId, f }); else if (d) void placeTakeAt(d, trackId, f, aim); }}
@@ -2883,7 +2892,7 @@ export function EditPage() {
           <SeedanceMarksLink film={film} seedance={seedance} takes={check?.takes} version={almaCut} fps={fps} />
           {/* the lower panel's tabs, in the user's order (14 Nov): Takes, What's next, Upscale (in the 1080p view) and Renders */}
           <div className="flex flex-col gap-2">
-            {check && fullFor && <FullBar shots={check.shots} takes={check.takes} marks={seedance.marks} onUpscale={() => askUpscale()} onSeedance={askSeedance} />}
+            {check && fullFor && <FullBar shots={check.shots} takes={check.takes} marks={seedance.marks} asks={asksOf()} onAsk={askFull} />}
             {/* how many things wait for the user, for What's next's tab, read apart so the page is drawn only when it changes */}
             <WaitingCount onCount={setWaitingN} />
             <div className="flex flex-wrap items-center gap-1">
@@ -2891,7 +2900,7 @@ export function EditPage() {
               {(check && fullFor ? ['takes', 'left', 'upscale', 'renders', 'history'] as const : ['takes', 'left', 'renders', 'history'] as const).map((k) => (
                 <button key={k} type="button" role="tab" aria-selected={lowerTab === k} onClick={() => setLowerTab(k)} data-tab={k}
                   className={cn('h-7 cursor-pointer whitespace-nowrap rounded-[7px] px-2.5 text-[12.5px] transition-colors duration-200', lowerTab === k ? 'bg-raised text-ink' : 'text-sub hover:text-ink')}>
-                  {k === 'left' ? <LeftLabel left={leftView?.left} waiting={waitingN} /> : k === 'takes' ? 'Takes' : k === 'upscale' ? 'Upscale' : k === 'renders' ? 'Renders' : 'History'}
+                  {k === 'left' ? <LeftLabel left={leftView?.left} waiting={waitingN} /> : k === 'takes' ? 'Takes' : k === 'upscale' ? (signed && !check?.takes.some((t) => t.offer === 'paid') ? 'Full size' : 'Upscale') : k === 'renders' ? 'Renders' : 'History'}
                 </button>
               ))}
             </div>
@@ -2939,7 +2948,7 @@ export function EditPage() {
               p={(() => { const c = (hearEdit ? findClip(hearEdit.tl, sel!)?.clip : undefined) ?? selAt.clip; const a = startF(c, fps), n = lenF(c, fps); return frame >= a && frame <= a + n ? (frame - a) / n : undefined; })()}
               onHear={hearOption} onAnother={() => askAnother()} />
           ) : check && fullFor && lowerTab === 'upscale' ? (
-            <UpscaleCheck tl={tl} takes={check.takes} shots={check.shots} marks={seedance.marks} onToggle={seedance.toggle} frame={frame} fps={fps} label={fullFor.info.label} onPlay={playShot} />
+            <UpscaleCheck tl={tl} takes={check.takes} shots={check.shots} marks={seedance.marks} onToggle={seedance.toggle} frame={frame} fps={fps} label={fullFor.info.label} onPlay={playShot} onCopy={(src) => askFull(asksOf(undefined, src).copy)} />
           ) : gridScene && planned && plannedScene(gridScene.id) && !shots.takes.some((t) => t.scene === gridScene.id && t.state !== 'making') ? (
             // a scene with no take yet (the timeline from day one): its planned shots as the columns, no takes
             <div key={`planned-${gridScene.id}`} className="duration-200 animate-in fade-in-0">

@@ -79,7 +79,9 @@ function sentencePrefixes(text: string): string[] {
 }
 const words = (t: string) => t.trim().split(/\s+/).filter(Boolean).length;
 
-export function StepIntro({ step, className, lines, width }: { step: IntroKey; className?: string;
+export function StepIntro({ step, className, lines, width, say }: { step: IntroKey; className?: string;
+  /** other words for this step on this film, in place of the step's own (a Blender film's Finish) */
+  say?: string;
   /** the right edge of the intro (mark and words) is the right edge of the page's subtitle box: 'full' where the
    *  subtitle runs the whole column; else the subtitle's max width, 600 px (also where a page has none) */
   width?: 'full' | number; /** on the desktop, fold the text to whole sentences within this many lines (1 for the Edit page's work
@@ -87,7 +89,7 @@ export function StepIntro({ step, className, lines, width }: { step: IntroKey; c
   const shows = useIntroShows(step);
   const phone = useIsPhone();
   const intro = INTROS[step];
-  const text = (phone && intro.phone) || intro.text;
+  const text = say ?? ((phone && intro.phone) || intro.text);
   const id = `step-intro-${step}`;
   const back = useRef<HTMLButtonElement>(null);
   const hideBtn = useRef<HTMLButtonElement>(null);
