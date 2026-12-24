@@ -26,7 +26,7 @@ FILES = ('.png', '.jpg', '.jpeg', '.webp')
 BLUR = {True: 0.012, False: 0.002}      # by whether the style's textures are soft (Linear) or crisp pixels (Closest)
 SIDE = (30, 60)         # deg: the key's least and most turn from the cameras' side
 LOPSIDED = 0.3          # picture.look()'s side at which the turn is the most
-ROOM = 2.5              # the plane is at most this many times what the widest framing shows of it
+ROOM = 2.5              # the plane is at most this many times what the widest framing shows, looking straight at it
 SPARE = 1.02            # a little more than the shots see
 GRAZE = 0.25            # a frame corner that looks along the plane, not at it (the cosine to its normal)
 FULL = 1080             # the final render's short side: a draft is judged as the final, so it never passes what that refuses
@@ -49,7 +49,7 @@ def stand(views, aspect=None, distance=1.8, across=0.5):
     n = (x / r_, y / r_, 0.0) if r_ > 1e-6 else (1.0, 0.0, 0.0); right = (n[1], -n[0], 0.0)
     depth = max(dot(v['aim'], n) for v in views) + distance
     where = lambda v: 'shot %s at %.2f s' % (v['shot'], v['t'])
-    seen = []
+    seen, straight = [], []                                      # what each frame shows of the plane (its left, right, low, high); its size there, if it looked straight at it
     for v in views:
         yw, p = math.radians(v['yaw']), math.radians(v['pitch']); tx, ty = (math.tan(math.radians(a)) for a in v['half'])
         f = (math.cos(p) * math.cos(yw), math.cos(p) * math.sin(yw), math.sin(p)); r = (math.sin(yw), -math.cos(yw), 0.0)
@@ -60,11 +60,10 @@ def stand(views, aspect=None, distance=1.8, across=0.5):
                 raise Edge('%s looks past the backdrop: its camera turns too far from the scene\'s other shots. Bring it round, or leave '
                            'the shot out' % where(v))
             pts.append((dot(v['pos'], right) + dot(d, right) * go / a, v['pos'][2] + d[2] * go / a))
-        seen.append((min(q[0] for q in pts), max(q[0] for q in pts), min(q[1] for q in pts), max(q[1] for q in pts)))
+        straight.append((2 * go * tx, 2 * go * ty)); seen.append((min(q[0] for q in pts), max(q[0] for q in pts), min(q[1] for q in pts), max(q[1] for q in pts)))
     l, h = min(b[0] for b in seen), max(b[1] for b in seen); lo, hi = min(b[2] for b in seen), max(b[3] for b in seen)
-    shape = aspect or (h - l) / (hi - lo)
-    cover = lambda w, t: max(w, shape * t)                       # the width that covers w x t in the picture's shape
-    most = ROOM * max(cover(b[1] - b[0], b[3] - b[2]) for b in seen); W = cover(h - l, hi - lo)
+    shape = aspect or (h - l) / (hi - lo); cover = lambda w, t: max(w, shape * t)       # the width that covers w x t in the picture's shape
+    most = ROOM * max(cover(*b) for b in straight); W = cover(h - l, hi - lo)
     if W > most:                                                 # too far apart: the plane where most frames look, and who is outside it
         W = most; cx, cz = (statistics.median((b[i] + b[i + 1]) / 2 for b in seen) for i in (0, 2))
         over = [max(cx - W / 2 - b[0], b[1] - cx - W / 2, cz - W / shape / 2 - b[2], b[3] - cz - W / shape / 2) for b in seen]

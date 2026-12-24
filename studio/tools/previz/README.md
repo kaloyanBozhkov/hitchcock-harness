@@ -397,6 +397,30 @@ among the shot's `in_frame` figures, else the nearest head, else `pt`.
 The cut defaults to one cut per shot at its own times; `shot_plan([(label, shot id, t0, t1), ...])` reuses a camera.
 Helpers: `ring(center, compass, dist, dz)`, `frame_on`, `free_cam`, `cam(id)`.
 
+## Backgrounds
+A talker in a close-up needs no built set: `backdrop()` stands a picture or a plain colour behind the character, sized for every
+shot of the scene. Call it once, after the last `shot()`:
+```python
+backdrop(picture='locations/L01-bakery/L01-bakery-pick.png')     # a path in the film folder
+backdrop(colours='mint')                                         # or peach, lilac, sky, butter; or ['#9BD0BF', '#5B9F9A', '#DDF3DC']
+```
+| Word | Meaning |
+|---|---|
+| `picture` | a png, jpg or webp in the film. FLUX.2 makes one (`tools/fal/README.md`, A background picture); the owner's own photo goes through `tools/blender/photo.py` first, which turns it upright |
+| `colours` | free: a gradient, a glow beside the head and a few large blurred shapes (square tiles in a style of crisp pixels). A name, or one to three `#rrggbb`: the base, the deep one (the lower edge, the shapes), the glow; what is left out is made from the base |
+| `blur` | how soft, a share of the frame's height: 0 as it is, 0.005 a little, 0.012 soft, 0.03 only shapes. Left out, the style's: 0.012, or 0.002 where its textures are crisp pixels (`texture_filter` `Closest`). The camera's own depth of field comes on top |
+| `flip` | the picture turned left to right, and with it the side the light comes from |
+| `across` | which part of a picture wider than the shots need: 0 its left end, 0.5 the middle, 1 its right end |
+| `distance` | metres behind the farthest point a shot aims at (1.8). Farther is softer, and moves less when the camera does |
+
+The previz shows a plain grey plane; the beauty run paints it. It gives off its own colours: no light, exposure or view
+transform changes them, and it casts nothing on anyone. The look reads its light (`background.light` in the beauty json): the key
+comes from the cameras' side, 30 to 60 degrees toward the picture's bright side, in a hint of its colour.
+
+It is refused, in the previz already, when a shot or a move would show past its edge (`shot 3 at 4.20 s would show past the
+backdrop's edge`: that camera is too far round from the others) or when the picture is too small (with the size it needs; it may be
+stretched to twice its size, and to four times under a blur). A figure that walks, or a camera that goes round it, needs a real set.
+
 ## A scene script (complete minimal example)
 `film.json` holds a kitchen like the one above (door, window, table, chair, fridge, the window light and a lamp) and the cast
 `ANNA` 1.68, `BEN` 1.84; the files are `examples/minimal/`.
