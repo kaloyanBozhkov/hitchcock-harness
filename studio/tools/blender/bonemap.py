@@ -103,24 +103,26 @@ def load_map(name='meshy', folder=MAPS):
 
 def aliases(m, names, table=None):
     """{the map's bone name: the rig's} for the rig's bones the map can name: through the VRM table for a humanoid
-    "vrm" map (none without a table), else by name after the map's strip (the first of two that strip the same)"""
+    "vrm" map (none without a table), else by name after the map's strip (clashes(): of two that strip the same, the one named so exactly, else the first).
+    A face map's too (face.py): {its key: the mesh's}"""
     names = list(names)
     if m.get('humanoid') == 'vrm':
         return {h: n for h, n in (table or {}).items() if n in names}
-    out = {}
+    return {a: ns[0] for a, ns in _stripped(m, names).items()}
+
+
+def _stripped(m, names):
+    """{the map's name: [the names its strip makes that]}, the one named so exactly first, then in order"""
+    seen = {}
     for n in names:
-        out.setdefault(re.sub(m['strip'], '', n) if m.get('strip') else n, n)
-    return out
+        seen.setdefault(re.sub(m['strip'], '', n) if m.get('strip') else n, []).append(n)
+    return {a: sorted(ns, key=lambda n: n != a) for a, ns in seen.items()}
 
 
 def clashes(m, names):
     """{alias: [the rig's names]} for two or more of the rig's names that the map's strip makes the same (aliases()
-    keeps the first: a WARN)"""
-    seen = {}
-    for n in names:
-        if m.get('strip') and m.get('humanoid') != 'vrm':
-            seen.setdefault(re.sub(m['strip'], '', n), []).append(n)
-    return {a: ns for a, ns in seen.items() if len(ns) > 1}
+    takes the first of each list: a WARN)"""
+    return {} if m.get('humanoid') == 'vrm' or not m.get('strip') else {a: ns for a, ns in _stripped(m, names).items() if len(ns) > 1}
 
 
 def unmapped(m, alias):
